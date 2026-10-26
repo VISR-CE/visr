@@ -1561,6 +1561,10 @@ static const struct config_setting config_settings[] =
 		"or more of that setting's own separated by commas, in this order and\n"
 		"shown as A, B, ... by position (\"1,0\" for a comparison that does not\n"
 		"say which letter is which). Empty: all of them." },
+	{ "debug.knob_at", _config_string, "\"\"", "HALO_KNOB_AT", _environment_value, _platform_all,
+		"Change settings at given frames as debug.knob_cycle's chord would, for checks:\n"
+		"\"frame:setting=value\", several separated by commas\n"
+		"(\"1230:display.shadow_map_size=256\"); empty none. Read at start." },
 	{ "debug.sense_tuning_chord", _config_boolean, "false", "HALO_SENSE_TUNING_CHORD", _environment_value, _platform_ios,
 		"While a hand aims and Back (Create) is held, controller buttons change aim and\n"
 		"arms tuning as the game runs (laser mode, aim assist, steadying, pitch offset,\n"
@@ -2476,6 +2480,7 @@ static const char *const config_launch_only[] =
 	"debug.telnet_console",
 	"debug.telnet_console_port",
 	"debug.texture_override_directory",
+	"debug.knob_at",
 };
 
 /* the settings this build reads: on Apple builds, Apple Vision Pro's too

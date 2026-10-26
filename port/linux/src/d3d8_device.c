@@ -10286,6 +10286,41 @@ static void render_scale_sweep_frame(void)
 	platform_log("render scale %.3f (sweep step %ld)", render_scale_live, step);
 }
 
+/* debug.knob_at: settings changed at given frames, for a check that compares a change made while the game runs with the
+same setting from launch: "frame:setting=value", several separated by commas (1230:display.shadow_map_size=256).
+Each is set as the chord sets it (config_set_live), as that frame begins */
+static void knob_script_frame(void)
+{
+	static const char *whole;
+	const char *script;
+
+	if (!whole)
+		whole = config_string("debug.knob_at");
+	for (script = whole; *script; )
+	{
+		char *end, name[64], value[64], note[256] = "";
+		unsigned long frame = strtoul(script, &end, 10);
+		const char *equals, *stop;
+
+		if (end == script || *end != ':')
+			return;
+		script = end + 1;
+		stop = script + strcspn(script, ",");
+		equals = memchr(script, '=', (size_t)(stop - script));
+		if (equals && frame == device.frame && (size_t)(equals - script) < sizeof(name) &&
+			(size_t)(stop - equals - 1) < sizeof(value))
+		{
+			snprintf(name, sizeof(name), "%.*s", (int)(equals - script), script);
+			snprintf(value, sizeof(value), "%.*s", (int)(stop - equals - 1), equals + 1);
+			if (config_set_live(name, value, note, sizeof(note)))
+				platform_log("knob: %s=%s (debug.knob_at, frame %lu)", name, value, frame);
+			else
+				platform_log("knob: %s (debug.knob_at, frame %lu)", note, frame);
+		}
+		script = *stop ? stop + 1 : stop;
+	}
+}
+
 /* The screen's targets a resize left behind: render_target_get_layer makes a new target when the screen's size or
 scale (a window resize, a fold, a render scale step, the dynamic resolution ceiling, an anti-aliasing change) differs
 from the one a surface's target has, and the old one is never asked for again. One that nothing has drawn into for two
@@ -10810,6 +10845,7 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		superseded_targets_release();
 	}
 	render_scale_sweep_frame();
+	knob_script_frame();
 	if (knob_release_frame && device.frame >= knob_release_frame)
 		knob_targets_release();
 	scene_precision_frame();

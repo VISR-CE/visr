@@ -2395,6 +2395,18 @@
             "apple"
           ]
         },
+        "knob_at": {
+          "type": "string",
+          "default": "",
+          "description": "Change settings at given frames as debug.knob_cycle's chord would, for checks: \"frame:setting=value\", several separated by commas (\"1230:display.shadow_map_size=256\"); empty none. Read at start.",
+          "x-environment": "HALO_KNOB_AT",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ],
+          "x-live": false
+        },
         "sense_tuning_chord": {
           "type": "boolean",
           "default": false,
