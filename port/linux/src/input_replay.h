@@ -26,6 +26,8 @@ unsigned char input_replay_playing(void);
 unsigned char input_replay_recording(void);
 /* Effective animation mode only while a validated replay owns simulation. */
 int input_replay_enhanced_animations(int configured);
+/* A take recorded before the ground-only throwing turn keeps the airborne turn. */
+unsigned char input_replay_throw_turn_in_air(void);
 int input_replay_suite_suspend(void);
 void input_replay_suite_restore(void);
 int input_replay_suite_suspended(void);

@@ -299,7 +299,8 @@ def test_good_optional_metadata_and_checks(tmp_path):
 
 @pytest.mark.parametrize("metadata", ["lip_sync=original", "lip_sync=simulated stereo=head",
                                       "stereo=off lip_sync=simulated", "enhanced_animations=0",
-                                      "lip_sync=simulated enhanced_animations=1"])
+                                      "lip_sync=simulated enhanced_animations=1",
+                                      "lip_sync=simulated enhanced_animations=1 throw_turn=ground"])
 def test_recording_mouth_metadata(tmp_path, metadata):
     folder = recording(tmp_path / "recordings")
     actions = folder / "test-route.actions"
@@ -310,7 +311,8 @@ def test_recording_mouth_metadata(tmp_path, metadata):
 @pytest.mark.parametrize("metadata", ["lip_sync=unknown", "lip_sync=original lip_sync=simulated",
                                       "lip_sync=simulated stereo=off stereo=head", "enhanced_animations=true",
                                       "enhanced_animations=0 enhanced_animations=1",
-                                      "enhanced_animations=2"])
+                                      "enhanced_animations=2", "throw_turn=air",
+                                      "throw_turn=ground throw_turn=ground"])
 def test_recording_refuses_invalid_mouth_metadata(tmp_path, metadata):
     folder = recording(tmp_path / "recordings")
     actions = folder / "test-route.actions"

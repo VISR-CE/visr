@@ -126,11 +126,18 @@ static void check_controller_action_format(void)
 	assert(environment.action_version == 1 && !environment.controller_aim && environment.enhanced_animations);
 	assert(replay_environment_parse("halo action recording 2 stereo=head aim=controller lip_sync=simulated enhanced_animations=1", &environment));
 	assert(environment.action_version == 2 && environment.controller_aim && environment.enhanced_animations);
+	assert(!environment.throw_turn_ground);
+	assert(replay_environment_parse("halo action recording 1 lip_sync=original enhanced_animations=1 throw_turn=ground", &environment));
+	assert(environment.throw_turn_ground && environment.enhanced_animations);
+	assert(replay_environment_parse("halo action recording 2 throw_turn=ground stereo=head aim=controller", &environment));
+	assert(environment.throw_turn_ground && environment.controller_aim);
 	const char *bad[] = {"halo action recording 2", "halo action recording 2 stereo=head aim=controllerX",
 		"halo action recording 2 stereo=head aim=controller aim=controller", "halo action recording 12",
 		"halo action recording 2 stereo=off aim=controller", "halo action recording 1 aim=controller",
 		"halo action recording 2 stereo=head aim=controller unknown=1",
-		"halo action recording 2 stereo=head aim=controller enhanced_animations=2"};
+		"halo action recording 2 stereo=head aim=controller enhanced_animations=2",
+		"halo action recording 1 throw_turn=ground throw_turn=ground", "halo action recording 1 throw_turn=air",
+		"halo action recording 1 throw_turn="};
 	for (unsigned i=0; i<sizeof(bad)/sizeof(*bad); i++) assert(!replay_environment_parse(bad[i], &environment));
 	const char *headers[] = {"halo action recording 1", "halo action recording 2 stereo=head aim=controller"};
 	for (int version=1; version<=2; version++) {
@@ -442,6 +449,7 @@ static void check_replayed_environment(void)
     clock_tick = 0;
     input_replay_tick_begin(); /* before AI and before the first action hook */
     check_environment_mode(0);
+    assert(input_replay_throw_turn_in_air()); /* a take without throw_turn=ground */
     input_replay_tick_action(action);
     input_replay_tick_end();
     check_environment_mode(0);
@@ -473,7 +481,9 @@ static void check_replayed_environment(void)
         clock_tick = 0;
         input_replay_tick_begin();
         check_environment_mode(i);
+        assert(input_replay_throw_turn_in_air());
         input_replay_begin(NULL, 0);
+        assert(!input_replay_throw_turn_in_air()); /* live play: ground only */
         check_environment_mode(i ? 0 : 1); /* next scene/MP: current configured mode */
         if (i) { enhanced_animations = 1; environment_config_changes++; }
         check_environment_mode(1);
@@ -552,6 +562,7 @@ static void check_recorded_environment(void)
     assert(file && fgets(header, sizeof(header), file));
     fclose(file);
     assert(strstr(header, " enhanced_animations=1"));
+    assert(strstr(header, " throw_turn=ground"));
     assert(replay_environment_parse(header, &replay.environment));
     assert(replay.environment.enhanced_recorded && replay.environment.enhanced_animations);
     clock_ready = 0;
@@ -559,6 +570,7 @@ static void check_recorded_environment(void)
     clock_ready = 1;
     input_replay_tick_begin();
     assert(input_replay_enhanced_animations(0));
+    assert(replay.environment.throw_turn_ground && !input_replay_throw_turn_in_air()); /* new takes: ground only */
     input_replay_begin(NULL, 0);
     replay.await_level = 0;
     strcpy(replay.record_path, "environment.input");

@@ -12,13 +12,16 @@ struct replay_environment {
     int enhanced_animations, enhanced_recorded, original_lip_sync;
     const char *stereo;
     int action_version, controller_aim;
+    /* throw_turn=ground: a player's grenade throw turns the body on the ground only.
+       Takes without it were recorded when the throw also turned in the air. */
+    int throw_turn_ground;
 };
 
 /* One strict grammar for the guest reader, native validator and report reader.
    Accept a whole header with an optional line ending, without modifying its bytes. */
 static inline int replay_environment_parse(const char *line, struct replay_environment *environment)
 {
-    struct replay_environment parsed = {0, 0, 0, "off", 1, 0};
+    struct replay_environment parsed = {0, 0, 0, "off", 1, 0, 0};
     const char *header = "halo action recording ";
     size_t prefix = strlen(header);
     int lip_seen = 0, stereo_seen = 0, aim_seen = 0;
@@ -47,6 +50,9 @@ static inline int replay_environment_parse(const char *line, struct replay_envir
             parsed.stereo = REPLAY_TOKEN("stereo=head") ? "head" :
                 REPLAY_TOKEN("stereo=side_by_side") ? "side_by_side" :
                 REPLAY_TOKEN("stereo=screen") ? "screen" : "off";
+        } else if (REPLAY_TOKEN("throw_turn=ground")) {
+            if (parsed.throw_turn_ground) return 0;
+            parsed.throw_turn_ground = 1;
         } else if (REPLAY_TOKEN("aim=controller")) {
             if (aim_seen++ || parsed.action_version != 2) return 0;
             parsed.controller_aim = 1;

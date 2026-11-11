@@ -1350,6 +1350,14 @@ int input_replay_enhanced_animations(int configured)
     return replay.environment_owned ? replay.environment.enhanced_animations : configured;
 }
 
+/* Whether a player's grenade throw turns the body in the air too, as it did before the
+   ground-only rule: only while a take recorded before that rule owns simulation. Live and
+   network play never own a replay environment, so every peer applies the ground-only rule. */
+unsigned char input_replay_throw_turn_in_air(void)
+{
+    return replay.environment_owned && !replay.environment.throw_turn_ground;
+}
+
 void input_replay_tick_begin(void)
 {
 	long tick;
@@ -1533,8 +1541,9 @@ void input_replay_tick_action(void *action)
 					halo_controller_aim_configured();
 
 				replay.actions_version = aims ? 2 : 1;
-				fprintf(replay.actions_file, "%s %d lip_sync=%s enhanced_animations=%d", ACTION_HEADER, replay.actions_version,
-					input_replay_benchmark_lip_sync() ? "simulated" : "original", replay.record_enhanced_animations);
+				fprintf(replay.actions_file, "%s %d lip_sync=%s enhanced_animations=%d throw_turn=ground", ACTION_HEADER,
+					replay.actions_version, input_replay_benchmark_lip_sync() ? "simulated" : "original",
+					replay.record_enhanced_animations);
 				if (stereo && *stereo && strcmp(stereo, "off"))
 					fprintf(replay.actions_file, " stereo=%s", stereo);
 				if (aims)

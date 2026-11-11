@@ -651,6 +651,11 @@ Simulation features added later must preserve this explicit recording-environmen
 contract. Benchmark reports disclose the mode from the pinned action header with
 scope `while_replay_owns_simulation`; route notes remain unchanged.
 
+New action headers also carry `throw_turn=ground`: a player's grenade throw turns
+the body with the aim on the ground only. Takes without it were recorded when the
+throw turned the body in the air too, and keep that turn while replay owns
+simulation. Live and network play always use the ground-only rule.
+
 ## Simulator
 
 Build with `--simulator`, then select and boot an ARM64 iPhone or iPad simulator
