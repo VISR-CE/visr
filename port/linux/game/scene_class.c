@@ -78,8 +78,11 @@ void host_stereo_cadence_workload(int variable);
 static void scene_level(char *level, size_t size)
 {
 	/* (the menu's own map: main_get_map_name still names the level before it) */
+	/* (the loaded map's own name: main_get_map_name is the last queued solo map, stale in a launch that
+	loads its map another way, such as a benchmark) */
+	const char *loaded = game_loaded_map_name();
 	const char *name = !global_scenario ? NULL : global_scenario->type == _scenario_type_main_menu ? "ui" :
-		global_scenario->type == _scenario_type_multiplayer ? main_get_multiplayer_map_name() : main_get_map_name();
+		*loaded ? loaded : global_scenario->type == _scenario_type_multiplayer ? main_get_multiplayer_map_name() : main_get_map_name();
 	const char *cursor;
 
 	for (cursor = name; cursor && *cursor; cursor++)
