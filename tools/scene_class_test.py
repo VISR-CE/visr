@@ -50,6 +50,7 @@ struct scenario *global_scenario;
 static const char *solo_map;
 static const char *multiplayer_map;
 char *main_get_map_name(void) {{ return (char *)solo_map; }}
+const char *game_loaded_map_name(void) {{ return ""; }}
 char *main_get_multiplayer_map_name(void) {{ return (char *)multiplayer_map; }}
 
 {scene_level}
