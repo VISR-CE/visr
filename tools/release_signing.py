@@ -62,6 +62,7 @@ def validate_profile_entitlements(
     benchmark_upload: bool = False,
     cloud_saves: bool = False,
     container_identifier: str = "iCloud.org.steverice.visr",
+    multicast: bool | None = None,
 ) -> None:
     """Require the capabilities in the exact entitlement file used by release archives."""
     entitlements = profile.get("Entitlements", {})
@@ -80,12 +81,15 @@ def validate_profile_entitlements(
     )
     for name, value in required.items():
         if value is True and entitlements.get(name) is not True:
-            hint = (
-                " (a provisioning profile made before the App ID gained the Multicast Networking capability lacks it; regenerate the profile)"
-                if name == MULTICAST_ENTITLEMENT
-                else ""
-            )
-            raise ValueError(f"{platform} distribution profile must allow {name}{hint}")
+            raise ValueError(f"{platform} distribution profile must allow {name}")
+    # App Store packages sign iOS and visionOS with the multicast entitlement (port/ios/CMakeLists.txt, HALO_MULTICAST)
+    if multicast is None:
+        multicast = platform in ("ios", "visionos")
+    if multicast and entitlements.get(MULTICAST_ENTITLEMENT) is not True:
+        raise ValueError(
+            f"{platform} distribution profile must allow {MULTICAST_ENTITLEMENT} "
+            "(a profile made before the App ID gained the Multicast Networking capability lacks it; regenerate the profile)"
+        )
     if benchmark_upload or cloud_saves:
         services = entitlements.get("com.apple.developer.icloud-services", [])
         containers = entitlements.get("com.apple.developer.icloud-container-identifiers", [])

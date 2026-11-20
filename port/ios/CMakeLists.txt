@@ -391,16 +391,9 @@ else()
     # An iPad Pro (first generation, A9X, 4 GB) has no free 4 GB at a multiple of 4 GB for the guest arena; the
     # entitlement asks for a larger address space (tools/ios_build.py --extended-virtual-addressing). The iCloud
     # keys are added to this file's, not in place of them
-    # Both files carry the multicast entitlement (broadcast LAN discovery, host/host_bonjour.m)
     if(HALO_EXTENDED_VIRTUAL_ADDRESSING)
-        set(HALO_ENTITLEMENTS VISR-iOS-extended.entitlements)
-    elseif(NOT HALO_MAC)
-        # (the Catalyst build signs ad hoc, which cannot carry a restricted entitlement)
-        set(HALO_ENTITLEMENTS VISR-iOS.entitlements)
-    endif()
-    if(HALO_ENTITLEMENTS)
         set_target_properties(VISR PROPERTIES
-            XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/${HALO_ENTITLEMENTS}")
+            XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/VISR-iOS-extended.entitlements")
     endif()
     # the app's page in the Settings app (host/host_texture_settings.m)
     target_sources(VISR PRIVATE "${HALO_SETTINGS_BUNDLE}")
@@ -628,15 +621,24 @@ if(HALO_NATIVE_MAC AND HALO_DEVELOPMENT_TEAM)
     set_target_properties(VISR PROPERTIES
         XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_BINARY_DIR}/VISR-macOS.entitlements")
 endif()
-# The multicast entitlement (spec section 2): with it in the chosen
-# entitlements file, iOS and visionOS may broadcast, and network.lan_broadcast
-# = "auto" does (host/host_bonjour.m)
-if(HALO_ENTITLEMENTS)
-    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${HALO_ENTITLEMENTS}" HALO_ENTITLEMENTS_TEXT)
-    if(HALO_ENTITLEMENTS_TEXT MATCHES "com\\.apple\\.developer\\.networking\\.multicast")
-        target_compile_definitions(VISR PRIVATE HALO_MULTICAST_ENTITLED=1)
-        message(STATUS "the entitlements include multicast: broadcasts on")
+# The multicast entitlement (spec section 2), opt in with tools/ios_build.py --multicast (on for App Store packages):
+# iOS and visionOS may then broadcast, and network.lan_broadcast = "auto" does (host/host_bonjour.m). The key goes
+# into a generated copy of the entitlements the target already signs with, so a development build whose profile
+# lacks the capability (Xcode refuses to sign it) leaves it out. tvOS and the Mac do not take it.
+option(HALO_MULTICAST "Sign iOS and visionOS builds with the multicast entitlement" OFF)
+if(HALO_MULTICAST AND NOT HALO_TVOS AND NOT HALO_NATIVE_MAC AND NOT HALO_MAC)
+    get_target_property(HALO_MULTICAST_BASE_FILE VISR XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
+    if(HALO_MULTICAST_BASE_FILE)
+        file(READ "${HALO_MULTICAST_BASE_FILE}" HALO_MULTICAST_TEXT)
+    else()
+        set(HALO_MULTICAST_TEXT "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n</dict>\n</plist>\n")
     endif()
+    string(REPLACE "</dict>" "\t<key>com.apple.developer.networking.multicast</key>\n\t<true/>\n</dict>" HALO_MULTICAST_TEXT "${HALO_MULTICAST_TEXT}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/VISR-multicast.entitlements" "${HALO_MULTICAST_TEXT}")
+    set_target_properties(VISR PROPERTIES
+        XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_BINARY_DIR}/VISR-multicast.entitlements")
+    target_compile_definitions(VISR PRIVATE HALO_MULTICAST_ENTITLED=1)
+    message(STATUS "the entitlements include multicast: broadcasts on")
 endif()
 
 # The import redraws use the same Overpass file embedded for menu text.

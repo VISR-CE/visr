@@ -108,6 +108,10 @@ def main():
     parser.add_argument('--extended-virtual-addressing', action='store_true',
                         help='sign with the extended virtual addressing entitlement (paid developer '
                              'teams), in case the device refuses the 4 GB guest arena (not for --mac)')
+    parser.add_argument('--multicast', action='store_true',
+                        help='sign an iOS or visionOS build with the multicast entitlement (broadcast LAN discovery); the '
+                             'signing profile must carry it. Default: on for team-signed builds of org.steverice.visr; '
+                             'never for tvOS or the Mac')
     parser.add_argument('--frame-pacing', choices=('on','off'),
                         help="compile in the Metal renderer's presentation pacing (HALO_FRAME_PACING; "
                              'default on, off for --visionos, whose frames the Compositor paces)')
@@ -391,6 +395,7 @@ def main():
              f'-DHALO_BUNDLE_IDENTIFIER={args.bundle_id}', f'-DHALO_DEVELOPMENT_TEAM={args.team or ""}',
              f'-DHALO_RENDER_HEIGHT={args.render_height}', f'-DHALO_RENDERER={renderer}', f'-DHALO_BINK={args.bink.upper()}',
              f'-DHALO_EXTENDED_VIRTUAL_ADDRESSING={"ON" if args.extended_virtual_addressing else "OFF"}', *cloud, *data_packs,
+             f'-DHALO_MULTICAST={"ON" if multicast_enabled(args) else "OFF"}',
              f'-DHALO_DATA_PACK_CHANNEL_NAME={args.data_pack_channel or ""}',
              f'-DHALO_RENDER_VALIDATION={"ON" if validation else "OFF"}',
              *capture_definitions(args),
@@ -589,6 +594,19 @@ def benchmark_upload_aps_environment(
         # the native Mac app signs CloudKit without a push entitlement (port/ios/CMakeLists.txt)
         return "development"
     return profile["Entitlements"]["aps-environment"]
+
+
+def multicast_enabled(args):
+    """Whether this build signs with the multicast entitlement (broadcast LAN discovery). Apple grants the capability to
+    the project's team only, so it goes on for what that team signs (the shipping bundle ID, with a team or as an App
+    Store package) and for --multicast, which names a bundle ID and profile that carry it. Another team's build, an
+    unsigned or simulator build, tvOS and the Mac never take it."""
+    if getattr(args, 'tvos', False) or getattr(args, 'mac', False) or getattr(args, 'native_mac', False):
+        return False
+    if getattr(args, 'multicast', False):
+        return True
+    signed = bool(getattr(args, 'team', None) or getattr(args, 'app_store_package', None))
+    return signed and getattr(args, 'bundle_id', None) == SHIPPING_BUNDLE_ID
 
 
 def development_hooks(args):

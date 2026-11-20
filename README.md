@@ -89,6 +89,8 @@ and falls back to about 2.2 GB if that is refused. If a Vision Pro refuses both,
 launching shows "Could not reserve the game's memory arena". Build with `--extended-virtual-addressing`, which needs a paid
 developer team; it works for iPhone, iPad, Apple TV and Vision Pro builds.
 
+Finding LAN games by broadcast needs Apple's multicast networking entitlement, which Apple grants per team on request. A build for another team leaves it out and still finds games through Bonjour; once your team has the capability and a profile that carries it, add `--multicast`.
+
 ## Game data
 
 You need a disc image (`.iso` or `.xiso`) of the original Xbox release:
