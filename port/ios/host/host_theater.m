@@ -93,6 +93,7 @@ static void frame_drop(void)
 {
 	open_frame = NULL;
 	open_count = 0;
+	host_main_frame_open(0);
 }
 
 /* the layer's nearest allowed near plane (Theater.swift), 0 until it says */
@@ -1000,6 +1001,7 @@ int host_theater_frame_begin(int fresh)
 		}
 		open_frame = frame;
 		open_count = count;
+		host_main_frame_open(1);
 		return 1;
 	}
 	return 0;

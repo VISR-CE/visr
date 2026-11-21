@@ -33,3 +33,7 @@ struct host_main_sync_waits {
 };
 /* the calling thread's waits since its last take, and starts it again from zero */
 void host_main_sync_take(struct host_main_sync_waits *waits);
+
+/* Marks the calling thread as holding a Compositor frame open; a blocking hop to main then logs (aborts
+   with HALO_ABORT_ON_FRAME_HOP set). */
+void host_main_frame_open(int open);

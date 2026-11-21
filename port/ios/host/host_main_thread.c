@@ -1,6 +1,8 @@
 #include "host_main_thread.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 static _Thread_local unsigned wait_forbidden;
@@ -33,6 +35,20 @@ void host_main_sync_take(struct host_main_sync_waits *waits) {
     thread_waits = (struct host_main_sync_waits){ 0 };
 }
 
+/* The thread that owns the Compositor loop marks the frames it holds open (visionOS: host_theater.m).
+   A blocking hop to main from inside one would stall the frame behind UIKit, which adds latency. */
+static _Thread_local int frame_open;
+void host_main_frame_open(int open) {
+    frame_open = open;
+}
+static void frame_hop_check(void) {
+    static atomic_flag reported = ATOMIC_FLAG_INIT;
+    if (!frame_open || host_on_main_thread()) return;
+    if (!atomic_flag_test_and_set(&reported))
+        fprintf(stderr, "halo-ios: host_main_sync inside an open frame (adds latency); set HALO_ABORT_ON_FRAME_HOP to abort\n");
+    if (getenv("HALO_ABORT_ON_FRAME_HOP")) abort();
+}
+
 int host_on_main_thread(void) {
     return pthread_main_np();
 }
@@ -41,6 +57,7 @@ void host_main_async(dispatch_block_t block) {
     else dispatch_async(dispatch_get_main_queue(), block);
 }
 void host_main_sync(dispatch_block_t block) {
+    frame_hop_check();
     if (host_on_main_thread()) block();
     else {
         uint64_t started = uptime_nanoseconds();
@@ -55,6 +72,7 @@ void host_main_async_f(void *context, void (*fn)(void *)) {
     else dispatch_async_f(dispatch_get_main_queue(), context, fn);
 }
 void host_main_sync_f(void *context, void (*fn)(void *)) {
+    frame_hop_check();
     if (host_on_main_thread()) fn(context);
     else {
         uint64_t started = uptime_nanoseconds();
