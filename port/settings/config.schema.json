@@ -3844,8 +3844,7 @@
           "x-environment": "HALO_CHECKPOINT_PERSIST",
           "x-environment-style": "value",
           "x-platforms": [
-            "apple",
-            "desktop"
+            "apple"
           ]
         }
       },
