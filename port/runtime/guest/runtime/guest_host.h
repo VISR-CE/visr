@@ -303,6 +303,9 @@ void host_sdl_cloud_saves_status(char *buffer, unsigned int size);
 void host_save_checkpoint_begin(void);
 void host_save_checkpoint_end(const char *checkpoint_path, const char *target_path, unsigned int size);
 int host_save_write_now(const char *checkpoint_path, const char *target_path, const void *image, unsigned int size);
+/* A profile is about to be deleted (XDeleteSaveGame), before its folder's files are listed: a checkpoint
+   still being written to its saved game is withdrawn and waited for, so the folder can be emptied and go. */
+void host_save_withdraw_folder(const char *folder_path);
 void host_sdl_app_version(char *buffer, unsigned int size);
 
 int host_astc_texture_key(const void *source, unsigned int format, unsigned int width, unsigned int height, unsigned int levels, unsigned int faces, unsigned int source_face_bytes, void *key);
