@@ -2031,33 +2031,18 @@ static void ui_carousel_faded_quad_draw(
 {
 	/* port: the plasma pixel shader ignores vertex alpha (its alpha comes from the map 2 fade constant),
 	   so plasma draws are cut into narrow strips that each carry a constant fade. */
-	enum { MAXIMUM_CUTS = 64 };
 	real frame_x0 = (real)ui_carousel_clip->x0;
 	real frame_x1 = (real)ui_carousel_clip->x1;
 	real left = clipped[0].position.x;
 	real right = clipped[1].position.x;
-	real cuts[MAXIMUM_CUTS];
-	short cut_count = 0;
+	real cuts[HALO_UI_CAROUSEL_MAX_CUTS];
+	short cut_count;
 	short cut_index;
 	unsigned long alpha = (unsigned long)argb >> 24;
 	boolean strips = parameters->doing_plasma_effect ? TRUE : FALSE;
 	real strip_fade = 1.0f;
 
-	cuts[cut_count++] = left;
-	if (strips)
-	{
-		real x;
-		for (x = left + 4.0f; x < right && cut_count < MAXIMUM_CUTS - 1; x += 4.0f)
-			cuts[cut_count++] = x;
-	}
-	else
-	{
-		if (frame_x0 + HALO_UI_CAROUSEL_FADE_WIDTH > left && frame_x0 + HALO_UI_CAROUSEL_FADE_WIDTH < right)
-			cuts[cut_count++] = frame_x0 + HALO_UI_CAROUSEL_FADE_WIDTH;
-		if (frame_x1 - HALO_UI_CAROUSEL_FADE_WIDTH > cuts[cut_count - 1] && frame_x1 - HALO_UI_CAROUSEL_FADE_WIDTH < right)
-			cuts[cut_count++] = frame_x1 - HALO_UI_CAROUSEL_FADE_WIDTH;
-	}
-	cuts[cut_count++] = right;
+	cut_count = (short)halo_ui_carousel_fade_cuts(left, right, frame_x0, frame_x1, strips, cuts, HALO_UI_CAROUSEL_MAX_CUTS);
 	if (strips)
 		parameters->map_fade[2] = &strip_fade;
 	for (cut_index = 0; cut_index + 1 < cut_count; cut_index++)

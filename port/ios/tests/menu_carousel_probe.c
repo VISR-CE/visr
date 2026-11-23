@@ -145,6 +145,38 @@ static void edge_fade(void)
     assert(halo_ui_carousel_fade(320.0f, 0.0f, 640.0f) == 1.0f);
 }
 
+/* A shader that ignores vertex alpha draws the fade as constant-alpha strips: no two neighbors may differ by a
+   visible step (Steve saw 12 to 16 bands at 4 units a strip). */
+static void fade_bands(void)
+{
+    float cuts[HALO_UI_CAROUSEL_MAX_CUTS];
+    float x0 = 0.0f, x1 = 640.0f;
+    float lefts[] = {-100.0f, 0.0f, 20.0f, 300.0f, 575.0f, 600.0f};
+    int i, k;
+
+    for (i = 0; i < (int)(sizeof(lefts) / sizeof(lefts[0])); i++)
+    {
+        float left = lefts[i] < x0 ? x0 : lefts[i];
+        float right = lefts[i] + 238.0f > x1 ? x1 : lefts[i] + 238.0f;
+        int count = halo_ui_carousel_fade_cuts(left, right, x0, x1, 1, cuts, HALO_UI_CAROUSEL_MAX_CUTS);
+        float previous = -1.0f;
+        assert(count >= 2 && count <= HALO_UI_CAROUSEL_MAX_CUTS);
+        assert(cuts[0] == left && cuts[count - 1] == right);
+        for (k = 0; k + 1 < count; k++)
+        {
+            float fade, step;
+            assert(cuts[k + 1] > cuts[k]);
+            fade = halo_ui_carousel_fade(0.5f * (cuts[k] + cuts[k + 1]), x0, x1);
+            /* 8-bit alpha: the step between neighbors, in the alpha a full-opacity card would draw */
+            step = previous < 0.0f ? 0.0f : fade > previous ? fade - previous : previous - fade;
+            assert(step * 255.0f <= 4.0f);
+            previous = fade;
+        }
+    }
+    /* without strips only the two ramp ends are cut */
+    assert(halo_ui_carousel_fade_cuts(0.0f, 238.0f, x0, x1, 0, cuts, HALO_UI_CAROUSEL_MAX_CUTS) == 3);
+}
+
 int main(void)
 {
     binding();
@@ -152,6 +184,7 @@ int main(void)
     controller();
     drag_and_tap();
     edge_fade();
+    fade_bands();
     puts("menu carousel probe: ok");
     return 0;
 }

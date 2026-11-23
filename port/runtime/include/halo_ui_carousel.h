@@ -78,6 +78,40 @@ static inline float halo_ui_carousel_fade(float x, float x0, float x1)
 	return edge <= 0.0f ? 0.0f : edge >= HALO_UI_CAROUSEL_FADE_WIDTH ? 1.0f : edge / HALO_UI_CAROUSEL_FADE_WIDTH;
 }
 
+/* Where a card's quad [left, right) is cut so its fade is smooth. A shader that reads vertex alpha needs a cut only
+   where the fade starts and ends (the linear ramp then comes from the corner colors). A shader that ignores vertex
+   alpha (the plasma combiner takes one constant per draw) needs a strip per step, and the ramp zones are cut every
+   HALO_UI_CAROUSEL_FADE_STRIP units so no step between neighbors is more than FADE_STRIP / FADE_WIDTH of full
+   opacity (about 1.5 percent), below what the eye sees as a band; the opaque middle is one strip. Returns the
+   number of cut positions written to cuts (first is left, last is right), at most max_cuts. */
+#define HALO_UI_CAROUSEL_FADE_STRIP 1.0f
+#define HALO_UI_CAROUSEL_MAX_CUTS 160
+
+static inline int halo_ui_carousel_fade_cuts(float left, float right, float x0, float x1, int strips, float *cuts, int max_cuts)
+{
+	int count = 0;
+	float zone[4], x;
+	int z;
+
+	zone[0] = x0; zone[1] = x0 + HALO_UI_CAROUSEL_FADE_WIDTH;
+	zone[2] = x1 - HALO_UI_CAROUSEL_FADE_WIDTH; zone[3] = x1;
+	cuts[count++] = left;
+	for (z = 0; z < 4; z += 2)
+	{
+		/* a ramp zone: z is its first edge, z + 1 its last */
+		for (x = zone[z]; x < zone[z + 1] + 0.001f; x += strips ? HALO_UI_CAROUSEL_FADE_STRIP : HALO_UI_CAROUSEL_FADE_WIDTH)
+		{
+			if (x > cuts[count - 1] && x < right && count < max_cuts - 1)
+				cuts[count++] = x;
+		}
+		/* the zone's far edge itself (loop above may step past it) */
+		if (zone[z + 1] > cuts[count - 1] && zone[z + 1] < right && count < max_cuts - 1)
+			cuts[count++] = zone[z + 1];
+	}
+	cuts[count++] = right;
+	return count;
+}
+
 /* A settled drag keeps its old focus whenever that item is still full. */
 static inline int halo_ui_carousel_focus_in_window(int focus, int first, int count)
 {
