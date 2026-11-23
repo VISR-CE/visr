@@ -1935,6 +1935,9 @@ static boolean network_game_join_game_from_server_list(
 						which is the newer, and stays in the list) */
 						if (!network_game_client_advertised_game_compatible(global_network_game_client_get(), server, TRUE))
 							return FALSE;
+						/* port: a second press while a join is under way is ignored */
+						if (!network_game_client_can_initiate_join(global_network_game_client_get(), server))
+							return FALSE;
 						transport_client_start(server + 0x18, server + 8, server, 0x141E, &address);
 						if (address.address.long_words[0] != zero && address.port != zero)
 						{
@@ -6200,6 +6203,11 @@ boolean ui_widget_port_join(
 	{
 		return FALSE;
 	}
+	/* port: a second JOIN while a join is under way (or on a client that is not idle)
+	is ignored: it must not reach the assertion in network_game_client_initiate_join_game,
+	and the failure path below (network_game_abort) would end the join under way */
+	if (!network_game_client_can_initiate_join(global_network_game_client_get(), server))
+		return FALSE;
 	transport_client_start(server + 0x18, server + 8, server, 0x141E, &address);
 	if (!address.address.long_words[0] || !address.port)
 	{
