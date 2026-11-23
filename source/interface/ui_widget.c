@@ -8744,7 +8744,8 @@ static void ui_carousel_rebind(struct widget_instance *list);
 its target's item index (never by pressing the d-pad toward it: those presses arrive one a frame, step
 through the neighbors, and scroll the strip under a still pointer). Other lists step as before. */
 static void ui_mouse_focus_slot_target(
-	struct ui_mouse_target *target)
+	struct ui_mouse_target *target,
+	short x)
 {
 	struct widget_instance *list = target->widget->parent;
 
@@ -8755,6 +8756,12 @@ static void ui_mouse_focus_slot_target(
 		int item = target->button_index;
 		int first = state->first;
 
+		float left = halo_ui_carousel_item_x(item, state->drag.offset / HALO_UI_CAROUSEL_PITCH, count);
+
+		/* only the card's drawn rectangle focuses it: a touch zone that reaches into the gaps or out to the
+		frame's edge (a picker's, a strip's step zones) is for fingers, so a mouse over it changes nothing */
+		if (ui_mouse_radius == 0 && (x < (short)roundf(left) || x >= (short)roundf(left) + (short)HALO_UI_CAROUSEL_CARD_WIDTH))
+			return;
 		ui_mouse_give_focus(list);
 		if (item < 0 || item >= count)
 			return;
@@ -9400,7 +9407,7 @@ static void ui_widgets_process_mouse(
 				{
 					target = ui_mouse_target_at(pointer.x, pointer.y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
-						ui_mouse_focus_slot_target(target);
+						ui_mouse_focus_slot_target(target, pointer.x);
 					else if (target)
 						ui_mouse_give_focus(target->widget);
 					ui_hold_focused = TRUE;
@@ -9418,7 +9425,7 @@ static void ui_widgets_process_mouse(
 				{
 					target = ui_mouse_target_at(pointer.x, pointer.y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
-						ui_mouse_focus_slot_target(target);
+						ui_mouse_focus_slot_target(target, pointer.x);
 					else if (target)
 						ui_mouse_give_focus(target->widget);
 					halo_ui_pointer_feedback(4);
@@ -9460,7 +9467,7 @@ static void ui_widgets_process_mouse(
 					ui_mouse_give_focus(target->widget);
 					break;
 				case _ui_mouse_target_list_slot:
-					ui_mouse_focus_slot_target(target);
+					ui_mouse_focus_slot_target(target, pointer.x);
 					break;
 				default:
 					target = NULL;
@@ -9551,7 +9558,7 @@ static void ui_widgets_process_mouse(
 							target->widget->parent->parameters.list.selected_index != target->button_index :
 							target->widget->parent->focused_child != target->widget))
 						halo_ui_pointer_feedback(1);
-					ui_mouse_focus_slot_target(target);
+					ui_mouse_focus_slot_target(target, ui_mouse_hover_x);
 					break;
 				}
 			}
