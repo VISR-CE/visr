@@ -8738,6 +8738,39 @@ static void ui_mouse_step_list_to_slot(
 	return;
 }
 
+static void ui_carousel_rebind(struct widget_instance *list);
+
+/* port: the pointer's focus on a list slot. A carousel's card focuses the item it draws, at once, by
+its target's item index (never by pressing the d-pad toward it: those presses arrive one a frame, step
+through the neighbors, and scroll the strip under a still pointer). Other lists step as before. */
+static void ui_mouse_focus_slot_target(
+	struct ui_mouse_target *target)
+{
+	struct widget_instance *list = target->widget->parent;
+
+	if (list && ui_widget_is_carousel(list))
+	{
+		struct ui_carousel_state *state = ui_carousel_state(list);
+		int count = list->parameters.list.number_of_items;
+		int item = target->button_index;
+		int first = state->first;
+
+		ui_mouse_give_focus(list);
+		if (item < 0 || item >= count)
+			return;
+		if (item < first || item > first + 2)
+		{
+			first = halo_ui_carousel_clamp_first(item < first ? item : item - 2, count);
+			state->first = state->binding_first = first;
+			halo_ui_drag_glide(&state->drag, first * HALO_UI_CAROUSEL_PITCH);
+			ui_carousel_rebind(list);
+		}
+		ui_carousel_focus(list, item, first);
+		return;
+	}
+	ui_mouse_step_list_to_slot(target->widget);
+}
+
 /* the wheel's vertical list, even when focus moved into its horizontal
 button bar; the innermost horizontal list if there is no vertical one */
 static struct widget_instance *ui_mouse_wheel_widget(
@@ -9367,7 +9400,7 @@ static void ui_widgets_process_mouse(
 				{
 					target = ui_mouse_target_at(pointer.x, pointer.y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
-						ui_mouse_step_list_to_slot(target->widget);
+						ui_mouse_focus_slot_target(target);
 					else if (target)
 						ui_mouse_give_focus(target->widget);
 					ui_hold_focused = TRUE;
@@ -9385,7 +9418,7 @@ static void ui_widgets_process_mouse(
 				{
 					target = ui_mouse_target_at(pointer.x, pointer.y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
-						ui_mouse_step_list_to_slot(target->widget);
+						ui_mouse_focus_slot_target(target);
 					else if (target)
 						ui_mouse_give_focus(target->widget);
 					halo_ui_pointer_feedback(4);
@@ -9427,7 +9460,7 @@ static void ui_widgets_process_mouse(
 					ui_mouse_give_focus(target->widget);
 					break;
 				case _ui_mouse_target_list_slot:
-					ui_mouse_step_list_to_slot(target->widget);
+					ui_mouse_focus_slot_target(target);
 					break;
 				default:
 					target = NULL;
@@ -9511,10 +9544,14 @@ static void ui_widgets_process_mouse(
 					/* hovering a slot focuses that slot, as it does an item. Only pointer
 					motion hovers, so a card that slides under a still pointer does not
 					step the list again. */
+					if (ui_carousel_capture)
+						break; /* a drag in progress scrolls; it does not focus */
 					if (!ui_mouse_widget_has_focus(target->widget->parent) ||
-						target->widget->parent->focused_child != target->widget)
+						(ui_widget_is_carousel(target->widget->parent) ?
+							target->widget->parent->parameters.list.selected_index != target->button_index :
+							target->widget->parent->focused_child != target->widget))
 						halo_ui_pointer_feedback(1);
-					ui_mouse_step_list_to_slot(target->widget);
+					ui_mouse_focus_slot_target(target);
 					break;
 				}
 			}

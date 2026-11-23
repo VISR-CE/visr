@@ -41,7 +41,9 @@ static struct widget_instance *widget_instance_get_nth_child(struct widget_insta
 static void widget_instance_give_focus_directly(struct widget_instance *w,struct widget_instance *c){w->focused_child=c;}
 static boolean widget_instance_can_receive_events(struct widget_instance *w) {return w->can_receive;}
 static void ui_play_audio_feedback_sound(int s){(void)s;}
-enum { _ui_mouse_target_list_slot, _ui_mouse_target_carousel_peek };
+enum { _ui_mouse_target_item, _ui_mouse_target_value, _ui_mouse_target_list_slot, _ui_mouse_target_carousel_peek, _ui_mouse_target_button, _ui_mouse_target_action };
+#define ABS(a) ((a)<0?-(a):(a))
+static long ui_redraw_touch_target_units(void) { return 0; }
 struct ui_mouse_target { struct widget_instance *widget; rectangle2d bounds; short kind,button_index; };
 #define UI_MOUSE_MAXIMUM_TARGETS 64
 static struct ui_mouse_target ui_mouse_targets[64];
@@ -56,6 +58,9 @@ static int a_presses;
 #define _gamepad_analog_button_a 0
 static void ui_mouse_press(int button) {assert(button==_gamepad_analog_button_a);a_presses++;}
 static void ui_mouse_give_focus(struct widget_instance *w) {(void)w;}
+static int step_to_slot_calls;
+static short ui_mouse_radius;
+static void ui_mouse_step_list_to_slot(struct widget_instance *slot) {(void)slot;step_to_slot_calls++;}
 static int drawn[64],drawn_count;
 static void ui_carousel_rebind(struct widget_instance *w) { int slot=0; for(struct widget_instance*c=w->child;c;c=c->next) c->bound=ui_widget_port_carousel_first(w)+slot++; }
 static void spinner_list_update(struct widget_instance *w) { for(struct widget_instance*c=w->child;c;c=c->next)c->animation.current_frame_index=c==w->focused_child; }
@@ -117,6 +122,45 @@ int main(void) {
  ui_carousel_activate(&tap);assert(w.parameters.list.selected_index==4 && w.focused_child==&c[2] && a_presses==1);
  ui_carousel_peek(&w,1);assert(state->drag.target==3*167 && w.parameters.list.selected_index==4 && a_presses==1);
  ui_carousel_forget(&w);assert(!ui_carousel_capture);
+ /* Class: mouse hover on any carousel layout. The card under the pointer, by its drawn rectangle, is the
+    focused item at every step; gaps, margins, and peeks change nothing; hovering never presses, steps through
+    neighbors, or posts a step; the same spot again changes nothing. */
+ {
+  static const int counts[]={3,2,10};static const float offsets[]={0,2*167,100,7*167,3.5f*167};
+  for(int ci=0;ci<3;ci++)for(int oi=0;oi<5;oi++){
+   state=ui_carousel_state(&w);
+   int count=counts[ci];float offset=count>3?offsets[oi]:0;
+   if(count<=3&&oi>0)continue;
+   w.parameters.list.number_of_items=count;w.can_receive=1;w.disabled=0;c[0].disabled=0;
+   halo_ui_drag_reset(&state->drag,offset);
+   state->first=state->binding_first=halo_ui_carousel_settled_first(offset,count);
+   state->frame=(rectangle2d){100,0,300,640};
+   w.parameters.list.selected_index=state->first;w.focused_child=&c[0];
+   ui_mouse_target_count=0;ui_carousel_render(&w,(point2d){0,0});
+   int presses=a_presses;
+   for(int x=0;x<640;x++){
+    int before=w.parameters.list.selected_index,expect=-1;
+    int begin,end;halo_ui_carousel_visible_range(offset/167.0f,count,&begin,&end);
+    for(int item=begin;item<end;item++){
+     float left=halo_ui_carousel_item_x(item,offset/167.0f,count);
+     int l=(int)roundf(left);
+     if(x>=l&&x<l+158&&l>=0&&l+158<=640)expect=item;
+    }
+    struct ui_mouse_target *t=ui_mouse_target_at((short)x,200);
+    if(t&&t->kind==_ui_mouse_target_list_slot){
+     ui_mouse_focus_slot_target(t);
+     assert(expect==t->button_index && w.parameters.list.selected_index==expect);
+     int again=w.parameters.list.selected_index,first=state->first;
+     ui_mouse_focus_slot_target(t);assert(w.parameters.list.selected_index==again && state->first==first);
+     assert(w.focused_child==widget_instance_get_nth_child(&w,expect-state->first));
+    }else{
+     assert(expect==-1 || (t&&t->kind==_ui_mouse_target_carousel_peek));
+     assert(w.parameters.list.selected_index==before);
+    }
+   }
+   assert(a_presses==presses && step_to_slot_calls==0);
+  }
+ }
  puts("extracted carousel integration probe: ok");
 }
 '''
@@ -142,6 +186,9 @@ def test_carousel_production_integration():
         probe_source.function_in(source, "ui_carousel_render", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_activate", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_peek", "ui_widget.c"),
+        probe_source.function_in(source, "ui_mouse_distance_squared", "ui_widget.c"),
+        probe_source.function_in(source, "ui_mouse_target_at", "ui_widget.c"),
+        probe_source.function_in(source, "ui_mouse_focus_slot_target", "ui_widget.c"),
         CHECKS,
     ))
     with tempfile.TemporaryDirectory() as directory:
