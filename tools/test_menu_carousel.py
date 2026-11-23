@@ -137,6 +137,13 @@ int main(void) {
    state->frame=(rectangle2d){100,0,300,640};
    w.parameters.list.selected_index=state->first;w.focused_child=&c[0];
    ui_mouse_target_count=0;ui_carousel_render(&w,(point2d){0,0});
+   /* The touch commits give a picker zones that take half of each gap and run to the frame's edges; a mouse
+      over them must still focus only by the drawn card. */
+   if(count<=3)for(int i=0;i<ui_mouse_target_count;i++){
+    float left=halo_ui_carousel_item_x(ui_mouse_targets[i].button_index,0,count),gap=167-158;
+    ui_mouse_targets[i].bounds.x0=ui_mouse_targets[i].button_index==0?0:(short)roundf(left-gap*0.5f);
+    ui_mouse_targets[i].bounds.x1=ui_mouse_targets[i].button_index==count-1?640:(short)roundf(left+167-gap*0.5f);
+   }
    int presses=a_presses;
    for(int x=0;x<640;x++){
     int before=w.parameters.list.selected_index,expect=-1;
@@ -148,10 +155,11 @@ int main(void) {
     }
     struct ui_mouse_target *t=ui_mouse_target_at((short)x,200);
     if(t&&t->kind==_ui_mouse_target_list_slot){
-     ui_mouse_focus_slot_target(t);
+     ui_mouse_focus_slot_target(t,(short)x);
+     if(expect==-1){assert(w.parameters.list.selected_index==before);continue;}
      assert(expect==t->button_index && w.parameters.list.selected_index==expect);
      int again=w.parameters.list.selected_index,first=state->first;
-     ui_mouse_focus_slot_target(t);assert(w.parameters.list.selected_index==again && state->first==first);
+     ui_mouse_focus_slot_target(t,(short)x);assert(w.parameters.list.selected_index==again && state->first==first);
      assert(w.focused_child==widget_instance_get_nth_child(&w,expect-state->first));
     }else{
      assert(expect==-1 || (t&&t->kind==_ui_mouse_target_carousel_peek));
