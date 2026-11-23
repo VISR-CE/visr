@@ -261,10 +261,11 @@ def test_header_lettering_starts_at_the_disc_titles_left_edge_whatever_its_first
         assert 28.0 <= left <= 31.0 and abs(left - title_plate.INK_LEFT) <= 0.5, f'{text}: ink starts at {left}'
 
 
-def test_port_title_texts_agree_between_port_settings_and_menu_titles():
-    """Bug class: one title's text kept in two tables (port_settings.TITLES draws the pictures in ce_menus,
-    menu_titles.VISR draws the plates in draw_headers) drifts apart."""
+def test_port_titles_take_their_text_from_menu_titles():
+    """Bug class: one title's text kept in two tables drifts apart. port_settings.TITLES (the pictures ce_menus
+    draws) is derived from menu_titles.VISR (the plates draw_headers draws), so every name it lists is in VISR."""
     import menu_titles
     import port_settings
+    assert len(set(port_settings.PORT_TITLES)) == len(port_settings.PORT_TITLES)
     for name, text in port_settings.TITLES.items():
-        assert menu_titles.VISR.get('xbox/' + name) == text, f'{name}: {text!r}'
+        assert menu_titles.VISR['xbox/' + name] == text, name

@@ -64,6 +64,7 @@ VISR = {
     f'{MT}/direct_ip/header_direct_ip': 'DIRECT IP',
     f'{MT}/game_options_edit/header_game_options': 'GAME',
     f'{MT}/join_game/filters/header_filters': 'FILTERS',
+    f'{MT}/join_game/filters/header_sort_filter': 'SORT & FILTER',
     f'{MT}/join_game/header_password': 'PASSWORD',
     f'{MT}/join_game/header_server_browser': 'SERVER BROWSER',
     f'{MT}/join_game/header_direct_link': 'DIRECT LINK',

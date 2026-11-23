@@ -22,6 +22,7 @@ from xml.sax.saxutils import quoteattr
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import about_data  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
+import menu_titles  # noqa: E402
 
 # The dispatcher steps a spinner before its direction handlers run. Xbox pages
 # add these handlers to save that value; PC pages keep their explicit OK flow.
@@ -903,27 +904,29 @@ BITMAP_FRAMES = {
     f"{PE}/profile_options": [(XBOX_CONTROLLER_PICTURES, 4 + preset, 279, 279, 0, 34) for preset in range(5)],
 }
 
-# the titles this port has that the PC version has not, set as its headers
-# are (tools/title_plate.py draws them): bitmap name, text
-TITLES = {
-    f"{PE}/about/header_about": "ABOUT",
-    f"{PE}/about/header_open_source_notices": "OPEN SOURCE NOTICES",
-    f"{PE}/graphics/header_graphics": "GRAPHICS",
-    f"{PE}/maps/header_maps": "MAPS",
-    f"{MT}/join_game/header_server_browser": "SERVER BROWSER",
-    f"{MT}/join_game/filters/header_sort_filter": "SORT & FILTER",
-    f"{MT}/join_game/header_direct_link": "DIRECT LINK",
-    f"{MT}/join_game/header_password": "PASSWORD",
-    f"{MT}/lobby/header_lobby": "GAME LOBBY",
-    f"{MT}/coop_options/header_coop_options": "CO-OP OPTIONS",
-    f"{MT}/game_options_edit/header_game_options": "GAME",
-    f"{MT}/respawn_options_edit/header_respawn_options": "RESPAWN OPTIONS",
-    f"{MT}/teams_hud_edit/header_teams_hud": "TEAMS & HUD",
-    f"{MT}/weapons_edit/header_weapons": "CHOOSE WEAPONS",
-    f"{MT}/vehicle_types_edit/header_vehicle_types": "VEHICLE TYPES",
-    f"{MT}/coop/header_player_2": "PLAYER 2 PROFILE",
-    f"{MT}/lobby/header_add_player": "ADD PLAYER",
-}
+# the titles this port has that the PC version has not, set as its headers are (tools/title_plate.py draws them):
+# bitmap name -> text. The text is tools/menu_titles.py's, the one table of title texts; this names which of them
+# the PC menus' strings also carry
+PORT_TITLES = (
+    f"{PE}/about/header_about",
+    f"{PE}/about/header_open_source_notices",
+    f"{PE}/graphics/header_graphics",
+    f"{PE}/maps/header_maps",
+    f"{MT}/join_game/header_server_browser",
+    f"{MT}/join_game/filters/header_sort_filter",
+    f"{MT}/join_game/header_direct_link",
+    f"{MT}/join_game/header_password",
+    f"{MT}/lobby/header_lobby",
+    f"{MT}/coop_options/header_coop_options",
+    f"{MT}/game_options_edit/header_game_options",
+    f"{MT}/respawn_options_edit/header_respawn_options",
+    f"{MT}/teams_hud_edit/header_teams_hud",
+    f"{MT}/weapons_edit/header_weapons",
+    f"{MT}/vehicle_types_edit/header_vehicle_types",
+    f"{MT}/coop/header_player_2",
+    f"{MT}/lobby/header_add_player",
+)
+TITLES = {name: menu_titles.VISR["xbox/" + name] for name in PORT_TITLES}
 
 
 # the in-game pause menu's box, taller for the buttons this port adds
