@@ -16,8 +16,12 @@ markdown-it-py==4.2.0
     # via -r tools/requirements-ci.in
 mdurl==0.1.2
     # via markdown-it-py
+numpy==2.4.6
+    # via -r tools/requirements-ci.in
 packaging==26.3
     # via pytest
+pillow==12.3.0
+    # via -r tools/requirements-ci.in
 pluggy==1.7.0
     # via pytest
 pycparser==3.11
@@ -37,6 +41,7 @@ rpds-py==2026.9.1
     #   jsonschema
     #   referencing
 ruff==0.17.6
+scipy==1.17.1
     # via -r tools/requirements-ci.in
 typing-extensions==4.16.0
     # via referencing

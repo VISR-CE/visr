@@ -10,8 +10,9 @@ OpenCE (port/assets/fonts/OpenCE-Regular.ttf, SIL Open Font License), Roger
 White's public-domain Newtown respaced to set them as the maps do
 (tools/title_font.py). Each
 title keeps the rest of its picture: the text is taken out of the map's
-bitmap (filled in from around it), that background (soft plates and glows)
-is enlarged, and the text set in the font, in its colour, goes over it.
+bitmap (left out of the fit of its plate), that background (soft plates and glows)
+is drawn again (a rounded rectangle with a Gaussian edge, fitted to the
+map's alpha, which is DXT3's 16 steps), and the text set in the font, in its color, goes over it.
 Where the project has a hand-made SVG redraw of the picture (BACKGROUNDS,
 port/assets/titles/svg, needing rsvg-convert), the text goes over the redraw
 instead.
@@ -40,6 +41,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from title_plate import draw_plate, measure_plate, plate_alpha  # noqa: E402,F401
 from hud_assets import FORMATS, XboxMap, decode_bitmap, level0_size, render_svg  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,8 +65,6 @@ SOLID = 0.9
 GAP_TOLERANCE = 0.05
 # how narrow (texels) a gap between two letters must be to be matched
 GAP_NEAR = 0.5
-# how much a plate is blurred (in the map's texels) before it is enlarged
-SMOOTHING = 1.0
 
 MENU = "ui\\shell\\main_menu\\"
 # each title bitmap's text, by bitmap (as the English maps' pictures read)
@@ -105,7 +105,7 @@ TEXTS = {
 
 # where the text is, in the pictures that hold more than their title (texels:
 # left, top, right, bottom, the right and bottom past it): only that part's
-# text is set again, the rest of the picture enlarged as a plate is
+# text is set again, the rest of the picture drawn again as a plate is
 TEXT_BOXES = {
     # (the report's panel, its border line at row 68 under the title)
     "ui\\shell\\bitmaps\\postgame_carnage_report": (58, 36, 556, 67),
@@ -114,7 +114,7 @@ TEXT_BOXES = {
 }
 
 # the pictures whose rest is drawn from a hand-made SVG redraw of it (in
-# port/assets/titles/svg, without its text) rather than enlarged from the map's
+# port/assets/titles/svg, without its text) rather than drawn from the map's
 # picture: sharper, and the project's own drawing
 BACKGROUNDS = {
     "ui\\shell\\bitmaps\\postgame_carnage_report": "postgame_carnage_report.svg",
@@ -154,40 +154,6 @@ def fit_glow(image: np.ndarray, mask: np.ndarray) -> tuple:
         if best is None or error < best[0]:
             best = (error, sigma, gain)
     return best[1], best[2]
-
-
-def fill_in(image: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """image with the masked texels taken from the nearest unmasked ones (then
-    softened), so that the old text leaves no shape behind."""
-    from scipy import ndimage
-
-    if not (~mask).any():
-        return np.zeros_like(image)
-    _, (rows, columns) = ndimage.distance_transform_edt(mask, return_indices=True)
-    filled = image[rows, columns].astype(float)
-    soft = np.stack([ndimage.uniform_filter(filled[..., c], size=3) for c in range(4)], axis=-1)
-    result = image.astype(float).copy()
-    result[mask] = soft[mask]
-    return result
-
-
-def enlarge(image: np.ndarray, scale: int, smoothing: float) -> np.ndarray:
-    """image (straight RGBA, float) scale times larger, filtered with its
-    colour premultiplied, and blurred by smoothing texels first (a plate's
-    gradients are steps of 1/16 in a DXT3 texture's alpha)."""
-    from scipy import ndimage
-
-    alpha = image[..., 3:4] / 255
-    premultiplied = np.concatenate([image[..., :3] * alpha, image[..., 3:4]], axis=-1)
-    if smoothing > 0:
-        premultiplied = np.stack([ndimage.gaussian_filter(premultiplied[..., c], smoothing, mode="nearest")
-                                  for c in range(4)], axis=-1)
-    channels = [np.asarray(Image.fromarray(premultiplied[..., c].astype(np.float32), "F").resize(
-        (image.shape[1] * scale, image.shape[0] * scale), Image.BICUBIC)) for c in range(4)]
-    big = np.clip(np.stack(channels, axis=-1), 0, 255)
-    big_alpha = big[..., 3:4] / 255
-    rgb = np.where(big_alpha > 1e-4, big[..., :3] / np.maximum(big_alpha, 1e-4), 0)
-    return np.concatenate([np.clip(rgb, 0, 255), big[..., 3:4]], axis=-1)
 
 
 def text_coverage(image: np.ndarray) -> np.ndarray:
@@ -554,8 +520,9 @@ def build_title(bitmap: dict, text: str, scale: int, layout=None, region=None, s
         glow = np.minimum(1, gain * ndimage.gaussian_filter(letters, sigma * scale))
         background = np.concatenate([np.broadcast_to(glow_colour, glow.shape + (3,)), glow[..., None] * 255], axis=-1)
     else:
-        # the background (the plate) with the old text and its edge filled in
-        background = enlarge(fill_in(image, edge), scale, SMOOTHING)
+        # the background: the plate, drawn from the measure of the map's
+        background = draw_plate((image.shape[0] * scale, image.shape[1] * scale), scale,
+                                measure_plate(image, edge))
     coverage = letters * opacity
     # the text over the background
     back_alpha = background[..., 3] / 255

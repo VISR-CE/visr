@@ -309,25 +309,12 @@ class Art:
     def title(self, name: str, text: str) -> str:
         """a <bitmap> of a title this port has that the PC version has not:
         the text set in OpenCE (the public-domain Newtown respaced, as the
-        port's titles are: tools/title_assets.py) over the PC headers'
-        backdrop"""
-        from PIL import ImageDraw, ImageFont
-        scale = SCALE
-        probe = ImageFont.truetype(str(TITLE_FONT), 1000)
-        left, top, right, bottom = probe.getbbox("H")
-        font = ImageFont.truetype(str(TITLE_FONT), round(port_settings.TITLE_CAP * scale * 1000 / (bottom - top)))
-        width = font.getlength(text) / scale
-        svg = MENUS / "port_svg" / f"{name}.svg"
-        svg.parent.mkdir(parents=True, exist_ok=True)
-        svg.write_text(port_settings.title_backdrop(width))
-        image = Image.fromarray(render_svg(svg, scale), "RGBA")
-        draw = ImageDraw.Draw(image)
-        cap_top = font.getbbox("H")[1]
-        draw.text((port_settings.TITLE_LEFT * scale, port_settings.TITLE_TOP * scale - cap_top), text,
-                  font=font, fill=port_settings.TITLE_COLOR)
+        port's titles are: tools/title_assets.py) over the plate
+        tools/title_plate.py draws for it"""
+        import title_plate
         png = f"pictures/port/{name}.png"
         (MENUS / png).parent.mkdir(parents=True, exist_ok=True)
-        image.save(MENUS / png, optimize=True)
+        Image.fromarray(title_plate.header_picture(text, SCALE), "RGBA").save(MENUS / png, optimize=True)
         self.pngs.append(png)
         return "\n".join([f"\t<bitmap{attributes([('name', name)])}>",
                           f"\t\t<frame{attributes([('png', png), ('width', 512), ('height', 64)])}/>",
@@ -400,6 +387,13 @@ class Art:
             shutil.copy2(MENUS / "originals" / SERVER_KIND_ICONS[min(index, len(SERVER_KIND_ICONS) - 1)], svg)
             self.svgs.append(svg)
             Image.fromarray(bleed(render_svg(svg, SCALE)), "RGBA").save(output, optimize=True)
+            return
+        # (a title the port sets from text: tools/title_plate.py draws it over its plate, not a redraw)
+        import menu_titles
+        text = menu_titles.VISR.get("xbox/" + relative.removeprefix("shell/"))
+        if text is not None and index == 0:
+            import title_plate
+            Image.fromarray(title_plate.header_picture(text, SCALE), "RGBA").save(output, optimize=True)
             return
         for name in self.frame_sources(relative, index, count):
             svg = self.redraws / f"{name}.svg"

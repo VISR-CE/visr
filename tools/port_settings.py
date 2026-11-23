@@ -904,7 +904,7 @@ BITMAP_FRAMES = {
 }
 
 # the titles this port has that the PC version has not, set as its headers
-# are (port/assets/menus/port_svg): bitmap name, text
+# are (tools/title_plate.py draws them): bitmap name, text
 TITLES = {
     f"{PE}/about/header_about": "ABOUT",
     f"{PE}/about/header_open_source_notices": "OPEN SOURCE NOTICES",
@@ -924,22 +924,6 @@ TITLES = {
     f"{MT}/coop/header_player_2": "PLAYER 2 PROFILE",
     f"{MT}/lobby/header_add_player": "ADD PLAYER",
 }
-
-
-def title_backdrop(width: float) -> str:
-    """a header's dark backdrop, as the PC headers' redraws have it, for text
-    width units wide (the text is set over it in OpenCE: ce_menus.py)"""
-    return "\n".join([
-        '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="64" viewBox="0 0 512 64">',
-        "  <defs>",
-        '    <filter id="soft" filterUnits="userSpaceOnUse" x="-60" y="-60" width="632" height="184">',
-        '      <feGaussianBlur stdDeviation="14.23 13.06"/>', "    </filter>",
-        '    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="64">',
-        '      <rect width="512" height="59" fill="#fff"/>', "    </mask>", "  </defs>",
-        '  <g mask="url(#cut)">',
-        f'    <rect x="29.08" y="28.05" width="{width + 28:.2f}" height="40.95" fill="#021931" fill-opacity="0.893" '
-        'filter="url(#soft)"/>',
-        "  </g>", "</svg>", ""])
 
 
 # the in-game pause menu's box, taller for the buttons this port adds
