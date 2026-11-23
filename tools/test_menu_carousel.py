@@ -30,7 +30,7 @@ typedef int boolean;
 #define _ui_audio_feedback_flag_failure 1
 typedef struct { short y0,x0,y1,x1; } rectangle2d;
 typedef struct { short x,y; } point2d;
-struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds; };
+struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds,list_header_bounds,list_footer_bounds; };
 struct widget_instance { long creation_time; int type,definition_tag_index; short horizontal_offset,vertical_offset; struct {struct {short selected_index;int number_of_items;} list;} parameters; struct widget_instance *child,*next,*focused_child,*parent; struct {int number_of_sprite_frames,current_frame_index;} animation; int visible,bound,disabled,can_receive; };
 static struct ui_widget_definition defs[4];
 static unsigned long now;
@@ -53,7 +53,8 @@ struct halo_ui_pointer { int x,y,radius,down,held,wheel_steps,left_clicks; };
 
 
 STUBS = r'''
-static int halo_menu_pointer_controls(void) { return 0; }
+static int controls;
+static int halo_menu_pointer_controls(void) { return controls; }
 static int a_presses;
 #define _gamepad_analog_button_a 0
 static void ui_mouse_press(int button) {assert(button==_gamepad_analog_button_a);a_presses++;}
@@ -110,6 +111,21 @@ int main(void) {
   assert(r.x0>=100 && r.x1<=600 && r.y0==120 && r.y1==250);
  }
  assert(ui_mouse_targets[2].button_index==3 && ui_mouse_targets[3].button_index==4);
+ /* The two large arrows: a target on every input but touch (controls 2), one step each way like a peek tap,
+    and none for a list that fits its frame. */
+ defs[0].list_header_bounds=(rectangle2d){190,10,230,50};defs[0].list_footer_bounds=(rectangle2d){190,600,230,640};
+ for(controls=0;controls<=2;controls++){
+  ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});
+  int arrows=0;
+  for(int i=0;i<ui_mouse_target_count;i++){
+   rectangle2d r=ui_mouse_targets[i].bounds;
+   if((r.x0==10&&r.x1==50)||(r.x0==600&&r.x1==640)){arrows++;assert(ui_mouse_targets[i].kind==_ui_mouse_target_carousel_peek&&ui_mouse_targets[i].button_index==(r.x0==10?-1:1));}
+  }
+  assert(arrows==(controls==2?0:2));
+ }
+ controls=0;w.parameters.list.number_of_items=3;ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});assert(ui_mouse_target_count==0);
+ w.parameters.list.number_of_items=10;
+ ui_mouse_target_count=0;
  /* Disabled lists and lists without events do not create full-card targets. */
  ui_mouse_target_count=0;w.disabled=1;ui_carousel_render(&w,(point2d){0,0});assert(ui_mouse_target_count==0);
  w.disabled=0;w.can_receive=0;ui_carousel_render(&w,(point2d){0,0});assert(ui_mouse_target_count==0);
@@ -190,6 +206,7 @@ def test_carousel_production_integration():
         probe_source.function_in(source, "ui_list_focus_item", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_child_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_pointer", "ui_widget.c"),
+        probe_source.function_in(source, "ui_carousel_arrow_bounds", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_note_carousel_peeks", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_render", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_activate", "ui_widget.c"),
