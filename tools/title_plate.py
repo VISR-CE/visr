@@ -179,12 +179,30 @@ def lettering_extent(coverage: np.ndarray, scale: int) -> tuple:
     return (columns.min() / scale, rows.min() / scale, (columns.max() + 1) / scale, (rows.max() + 1) / scale)
 
 
+def set_lettering(text: str, font, scale: int, shape: tuple) -> np.ndarray:
+    """The text on transparent (RGBA float) with its drawn ink starting at INK_LEFT: placed from the ink mask, not
+    the font's bearing, which moves the first letter by up to two units."""
+    from PIL import Image, ImageDraw
+
+    import port_settings
+
+    top = port_settings.TITLE_TOP * scale - font.getbbox("H")[1]
+    left = 0.0
+    for _ in range(2):
+        image = Image.new("RGBA", shape[::-1], (0, 0, 0, 0))
+        ImageDraw.Draw(image).text((INK_LEFT * scale + left, top), text, font=font, fill=port_settings.TITLE_COLOR)
+        letters = np.asarray(image).astype(float)
+        drawn = lettering_extent(letters[..., 3] / 255, scale)[0]
+        left += (INK_LEFT - drawn) * scale
+    return letters
+
+
 def header_picture(text: str, scale: int = 4) -> np.ndarray:
     """A title picture (RGBA uint8, 512 by 64 units at scale): the text set in OpenCE on transparent, at the port's
     one title size and place (port_settings.TITLE_*), over `draw_plate`'s plate. A title too long for its plate to
     fade out inside the picture is set smaller until it does."""
     import port_settings
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import ImageFont
 
     face = ROOT / "port/assets/fonts/OpenCE-Regular.ttf"
     probe = ImageFont.truetype(str(face), 1000)
@@ -193,11 +211,7 @@ def header_picture(text: str, scale: int = 4) -> np.ndarray:
     cap = port_settings.TITLE_CAP
     while True:
         font = ImageFont.truetype(str(face), round(cap * scale * 1000 / (h_bottom - h_top)))
-        letters = Image.new("RGBA", shape[::-1], (0, 0, 0, 0))
-        ink_left = font.getbbox(text)[0]
-        ImageDraw.Draw(letters).text((INK_LEFT * scale - ink_left, port_settings.TITLE_TOP * scale - font.getbbox("H")[1]),
-                                     text, font=font, fill=port_settings.TITLE_COLOR)
-        letters = np.asarray(letters).astype(float)
+        letters = set_lettering(text, font, scale, shape)
         coverage = letters[..., 3] / 255
         plate = draw_plate(shape, scale, plate_for_lettering(lettering_extent(coverage, scale), shape[1] / scale))
         plate_a = plate[..., 3] / 255

@@ -13,10 +13,20 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import pytest
 
 
+def need(module):
+    """Import a module these tests require (tools/requirements-ci.txt installs them). A missing one fails the test:
+    a skip here once let every plate test look green on a Python without scipy."""
+    import importlib
+    try:
+        return importlib.import_module(module)
+    except ImportError as error:
+        pytest.fail(f'{module} is required by the title plate tests and is not installed: {error}')
+
+
 def title_assets_module():
-    """`tools/title_assets.py` (it needs numpy and Pillow, which the portable CI job does not install)"""
-    pytest.importorskip('numpy')
-    pytest.importorskip('PIL')
+    """`tools/title_assets.py` (it needs numpy and Pillow)"""
+    need('numpy')
+    need('PIL')
     import title_assets
     return title_assets
 
@@ -94,8 +104,8 @@ def plate_only(image, color):
 
 def shipped_plates():
     """(name, RGBA texels, scale) of every shipped disc title header picture"""
-    np = pytest.importorskip('numpy')
-    Image = pytest.importorskip('PIL.Image')
+    np = need('numpy')
+    Image = need('PIL.Image')
     found = []
     scales = {entry['name']: entry['scale'] for entry in json.loads((TITLES / 'titles.json').read_text())['assets']}
     for path in sorted(TITLES.glob('*__header_*.png')):
@@ -109,9 +119,9 @@ def edge_slope_kink(image, rows=None, scale=SCALE):
     """How abruptly the slope of a plate's soft top edge changes, relative to its mean slope: the
     worst over several columns of the largest change in slope (alpha smoothed over 1.25 map texels), over the rows above the lettering (rows: how many, if there is none).
     About 0.02 for a Gaussian edge; 0.08 to 0.18 or more for the DXT3 steps blurred and enlarged."""
-    np = pytest.importorskip('numpy')
-    ndimage = pytest.importorskip('scipy.ndimage')
-    pytest.importorskip('scipy.special')
+    np = need('numpy')
+    ndimage = need('scipy.ndimage')
+    need('scipy.special')
     if rows is None:
         rows = int(np.argmax(((image[..., 1] > 60) & (image[..., 3] > 0)).any(axis=1)))
     ramp = image[:rows, :, 3].astype(float)
@@ -130,7 +140,7 @@ def test_title_plates_are_smooth_not_stepped():
     """Bug class: a plate's soft edge showing the disc's DXT3 alpha steps (16 levels) as terraces.
 
     Every shipped header's plate edge must have a smooth slope, whatever the title."""
-    np = pytest.importorskip('numpy')
+    np = need('numpy')
     checked = 0
     for name, image, scale in shipped_plates():
         plate = plate_only(image, (0, 25, 47)) & (image[..., 3] > 0)
@@ -142,8 +152,8 @@ def test_title_plates_are_smooth_not_stepped():
 
 def test_a_measured_plate_is_redrawn_from_dxt3_steps_without_them():
     """The fit recovers a rounded rectangle from its 16-step alpha, and draws it smooth at 4x."""
-    np = pytest.importorskip('numpy')
-    pytest.importorskip('scipy.special')
+    np = need('numpy')
+    need('scipy.special')
     module = title_assets_module()
     truth = np.array([20.0, 14.0, 150.0, 80.0, 12.0, 6.0, 0.7])
     alpha = module.plate_alpha((64, 192), 1, truth)
@@ -175,9 +185,9 @@ def test_every_header_picture_the_menus_draw_has_its_plate_drawn_by_draw_plate()
     own, set from text) keeping a blurred rectangle's plate, with its shoulders. Every header picture bitmaps.xml
     names has its text in `port_settings` and a plate equal to the one `draw_plate` makes for its lettering's
     extent, is smooth at its edge, and fades out inside its frame; every disc title header is smooth and fades out."""
-    np = pytest.importorskip('numpy')
-    ndimage = pytest.importorskip('scipy.ndimage')
-    Image = pytest.importorskip('PIL.Image')
+    np = need('numpy')
+    ndimage = need('scipy.ndimage')
+    Image = need('PIL.Image')
     import title_plate
     texts = title_plate.header_texts()
     pictures = [path for path, text in texts.items() if text is not None]
@@ -206,9 +216,9 @@ def test_every_header_picture_the_menus_draw_has_its_plate_drawn_by_draw_plate()
 
 
 def test_header_picture_sets_the_text_over_a_drawn_plate_that_fades_out_inside_the_frame():
-    np = pytest.importorskip('numpy')
-    pytest.importorskip('scipy.optimize')
-    pytest.importorskip('PIL')
+    np = need('numpy')
+    need('scipy.optimize')
+    need('PIL')
     import title_plate
     short = title_plate.header_picture('LOBBY')
     long = title_plate.header_picture('EDIT MULTIPLAYER GAMETYPE WITH A VERY LONG NAME')
@@ -227,7 +237,7 @@ def test_header_picture_sets_the_text_over_a_drawn_plate_that_fades_out_inside_t
 def test_every_header_picture_is_8_bit_rgba_not_a_palette():
     """Bug class: a plate stored with fewer levels than its soft edge needs (a palette or a low bit depth) bands once
     the engine uploads it (hud_hires.c reads 8-bit RGBA and uploads BGRA8, with no compression)."""
-    pytest.importorskip('numpy')
+    need('numpy')
     import title_plate
     pictures = list(TITLES.glob('*__header_*.png')) + title_plate.header_pictures()
     assert len(pictures) >= 50
@@ -235,3 +245,26 @@ def test_every_header_picture_is_8_bit_rgba_not_a_palette():
         header = path.read_bytes()[:33]
         depth, color_type, interlace = header[24], header[25], header[28]
         assert (depth, color_type, interlace) == (8, 6, 0), f'{path.name}: not 8-bit RGBA ({depth}, {color_type}, {interlace})'
+
+
+def test_header_lettering_starts_at_the_disc_titles_left_edge_whatever_its_first_letter():
+    """Bug class: lettering placed from the font's bearing starts anywhere in a two-unit span by first letter; the
+    disc titles' ink starts between 28 and 31 units."""
+    need('numpy')
+    need('PIL')
+    import title_plate
+    from PIL import ImageFont
+    font = ImageFont.truetype(str(ROOT / 'port/assets/fonts/OpenCE-Regular.ttf'), 120)
+    for text in ('ABOUT', 'PASSWORD', 'TEAMS & HUD', 'OPEN SOURCE NOTICES', 'GAME', 'JOIN', 'LOBBY', 'XBOX'):
+        letters = title_plate.set_lettering(text, font, 4, (title_plate.HEADER_UNITS * 4, 512 * 4))
+        left = title_plate.lettering_extent(letters[..., 3] / 255, 4)[0]
+        assert 28.0 <= left <= 31.0 and abs(left - title_plate.INK_LEFT) <= 0.5, f'{text}: ink starts at {left}'
+
+
+def test_port_title_texts_agree_between_port_settings_and_menu_titles():
+    """Bug class: one title's text kept in two tables (port_settings.TITLES draws the pictures in ce_menus,
+    menu_titles.VISR draws the plates in draw_headers) drifts apart."""
+    import menu_titles
+    import port_settings
+    for name, text in port_settings.TITLES.items():
+        assert menu_titles.VISR.get('xbox/' + name) == text, f'{name}: {text!r}'

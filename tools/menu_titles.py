@@ -71,6 +71,7 @@ VISR = {
     f'{MT}/join_game/header_lan': 'LAN LOBBY',
     f'{MT}/lobby/header_lobby': 'GAME LOBBY',
     f'{MT}/lobby/header_add_player': 'ADD PLAYER',
+    f'{MT}/coop/header_player_2': 'PLAYER 2 PROFILE',
     f'{MT}/mp_map_select/header_select_map': 'SELECT MAP',
     f'{MT}/respawn_options_edit/header_respawn_options': 'RESPAWN OPTIONS',
     f'{MT}/server_settings/header_server_settings': 'SERVER SETUP',
