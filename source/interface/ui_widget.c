@@ -6567,6 +6567,49 @@ static void ui_widget_row_draw_slider(struct widget_instance *widget,
 		spinner_string_list_get_string(definition->text_label_string_list.index, (short)selected));
 }
 
+/* port: a carousel with more cards than it shows keeps the list's two large arrows on every input but touch
+(a finger drags and taps the peeks); one place says whether they show and where they sit, for drawing and for
+the pointer's targets alike. */
+static boolean ui_carousel_arrow_bounds(
+	struct widget_instance *list,
+	struct ui_widget_definition *definition,
+	point2d offset,
+	int side,
+	rectangle2d *bounds)
+{
+	if (list->parameters.list.number_of_items <= 3 || halo_menu_pointer_controls() == 2)
+		return FALSE;
+	*bounds = side < 0 ? definition->list_header_bounds : definition->list_footer_bounds;
+	bounds->x0 += offset.x;
+	bounds->x1 += offset.x;
+	bounds->y0 += offset.y;
+	bounds->y1 += offset.y;
+	return bounds->x0 < bounds->x1 && bounds->y0 < bounds->y1;
+}
+
+static void ui_carousel_draw_arrows(
+	struct widget_instance *list,
+	struct ui_widget_definition *definition,
+	rectangle2d *clip_rect,
+	point2d offset,
+	real alpha_modifier)
+{
+	int side;
+	for (side = -1; side <= 1; side += 2)
+	{
+		rectangle2d bounds;
+		struct bitmap_data *bitmap = bitmap_group_get_bitmap_from_sequence(
+			side < 0 ? definition->list_header_bitmap.index : definition->list_footer_bitmap.index, 0, 0);
+		struct rasterizer_dynamic_screen_geometry_parameters parameters;
+
+		if (!bitmap || !ui_carousel_arrow_bounds(list, definition, offset, side, &bounds))
+			continue;
+		csmemset(&parameters, 0, sizeof(parameters));
+		draw_bitmap_in_rect(bitmap, &bounds, &bounds, clip_rect,
+			(fast_ftol(alpha_modifier * 255.0f) << 24) | 0x00FFFFFF, &parameters, FALSE);
+	}
+}
+
 static void widget_instance_render_spinner_list(
 	struct widget_instance *widget,
 	struct ui_widget_definition *definition,
@@ -6588,8 +6631,13 @@ static void widget_instance_render_spinner_list(
 	struct bitmap_data *bitmap;
 	rectangle2d bounds;
 
-	if (!widget->visible || ui_widget_is_carousel(widget))
+	if (!widget->visible)
 		return;
+	if (ui_widget_is_carousel(widget))
+	{
+		ui_carousel_draw_arrows(widget, definition, clip_rect, offset, alpha_modifier);
+		return;
+	}
 	last_list_tab_direction = widget->parameters.list.last_list_tab_direction;
 	if (last_list_tab_direction)
 	{
@@ -7134,8 +7182,23 @@ static void ui_mouse_note_carousel_peeks(
 	struct widget_instance *child = list->child;
 	int count = list->parameters.list.number_of_items;
 	int begin, end, item;
+	int side;
 	if (!child || count <= 3)
 		return;
+	/* port: the large arrows step the strip once, as a peek tap does */
+	for (side = -1; side <= 1; side += 2)
+	{
+		rectangle2d arrow;
+		if (ui_mouse_target_count < UI_MOUSE_MAXIMUM_TARGETS &&
+			ui_carousel_arrow_bounds(list, ui_widget_definition_get(list->definition_tag_index), offset, side, &arrow))
+		{
+			struct ui_mouse_target *target = &ui_mouse_targets[ui_mouse_target_count++];
+			target->widget = list;
+			target->bounds = arrow;
+			target->kind = _ui_mouse_target_carousel_peek;
+			target->button_index = side;
+		}
+	}
 	halo_ui_carousel_visible_range(state->drag.offset / HALO_UI_CAROUSEL_PITCH, count, &begin, &end);
 	for (item = begin; item < end; item++)
 	{
