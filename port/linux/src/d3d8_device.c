@@ -4041,6 +4041,17 @@ static BOOL light_map_bound(void)
 	return light_map.key;
 }
 
+/* debug.flashlight_shadow_ab: TRUE in the frames whose 300-frame block draws no flashlight shadow map (odd blocks,
+as gpu_metal.m's HALO_RT_GPU_LOG blocks count them) */
+int halo_light_map_ab_skip(void)
+{
+	static int ab = -1;
+
+	if (ab < 0)
+		ab = config_boolean("debug.flashlight_shadow_ab") ? 1 : 0;
+	return ab && ((device.frame / 300) & 1);
+}
+
 /* the light draws that follow read map slot (values: nv2a_psh.c's light map block), or with slot -1 no longer do */
 void halo_light_map_key(int slot, const float *values, unsigned long count)
 {

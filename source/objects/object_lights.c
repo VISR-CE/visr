@@ -1909,6 +1909,7 @@ int light_visibility_family(
 }
 
 static void light_visibility_choose_maps(short window);
+int halo_light_map_ab_skip(void); /* d3d8_device.c: debug.flashlight_shadow_ab */
 
 void lights_choose_visibility(
 	void)
@@ -2236,7 +2237,7 @@ static void light_visibility_choose_maps(
 	short slot, at, count = 0;
 
 	light_visibility_windows[window].map_count = 0;
-	if (wanted <= 0 || !should_render_lights())
+	if (wanted <= 0 || !should_render_lights() || halo_light_map_ab_skip())
 		return;
 	wanted = MIN(wanted, LIGHT_VISIBILITY_MAPS);
 	for (slot = 0; slot < light_visibility_windows[window].count; slot++)

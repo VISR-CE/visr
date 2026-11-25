@@ -4225,6 +4225,16 @@
             "apple"
           ]
         },
+        "flashlight_shadow_ab": {
+          "type": "boolean",
+          "default": false,
+          "description": "For cost measurements: with debug.flashlight_shadows, every second block of 300 frames draws no map and no lookup, for an in-run A/B against HALO_RT_GPU_LOG's 300-frame GPU blocks.",
+          "x-environment": "HALO_FLASHLIGHT_SHADOW_AB",
+          "x-environment-style": "set_is_true",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "spike_script": {
           "type": "string",
           "default": "",
