@@ -3652,12 +3652,20 @@ void halo_traced_shadows_cover(float x0, float y0, float x1, float y1)
 	traced_shadows.cover[3] = fmaxf(traced_shadows.cover[3], r[1] + (y1 + 1.0f) * 0.5f * r[3]);
 }
 
+/* TRUE while a flashlight shadow map is bound for the draws (halo_light_map_key) */
+static BOOL light_map_bound(void);
+
 /* the draws that follow are a dynamic light's draws blocked by this source (light_visibility.h's paths; 0 none):
-traced_shadow_casters.c's traced_light_begin and _end */
+traced_shadow_casters.c's traced_light_begin and _end; the map path once halo_light_map_key has bound the light's
+map (rasterizer_xbox_environment.c's rasterizer_light_map_bind) */
 void halo_light_visibility_key(int path)
 {
-	traced_shadows.light = path == LIGHT_VISIBILITY_TRACED && traced_shadows_frame_on() ? LIGHT_VISIBILITY_TRACED :
-		LIGHT_VISIBILITY_NONE;
+	if (path == LIGHT_VISIBILITY_TRACED && traced_shadows_frame_on())
+		traced_shadows.light = LIGHT_VISIBILITY_TRACED;
+	else if (path == LIGHT_VISIBILITY_MAP && light_map_bound())
+		traced_shadows.light = LIGHT_VISIBILITY_MAP;
+	else
+		traced_shadows.light = LIGHT_VISIBILITY_NONE;
 }
 
 /* the view's rectangle in the render target's pixels (x, y, width, height), which a traced light's pass rebuilds
@@ -3949,6 +3957,117 @@ static uint32_t hdr_draw_flags(unsigned roles, const struct gpu_blend_state *ble
 	if (!hdr_in_force())
 		return 0;
 	return hdr_role_flags(roles, blend, target_scene_role, hdr_lamps);
+}
+
+/* ---------- flashlight shadow maps (prototype, debug.flashlight_shadows)
+
+The game draws the characters and objects in a flashlight's beam into a depth map from the light
+(source/objects/object_lights.c's lights_render_light_maps): halo_light_map_target_begin makes one of this file's
+own targets the current one, cleared, and saves the render states the caster draws change; _end puts the window's
+targets and those states back. Each map is its own depth target (a color target of the same size goes with it,
+which nothing writes). halo_light_map_key then hands a map and its values to the backend for that light's diffuse
+draws (rasterizer_xbox_environment.c), whose pixel key says to read it (nv2a_pixel_shader_key light_visibility).
+Metal only. */
+static struct
+{
+	D3DSurface color[LIGHT_VISIBILITY_MAPS], depth[LIGHT_VISIBILITY_MAPS];
+	unsigned long size[LIGHT_VISIBILITY_MAPS];
+	D3DSurface *saved_color, *saved_depth;
+	D3DVIEWPORT8 saved_viewport;
+	DWORD saved_states[8];
+	BOOL drawing;
+	BOOL key;
+} light_map;
+
+static const D3DRENDERSTATETYPE light_map_saved_state_names[8] =
+{
+	D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_ZFUNC, D3DRS_COLORWRITEENABLE, D3DRS_CULLMODE, D3DRS_ALPHATESTENABLE,
+	D3DRS_ALPHABLENDENABLE, D3DRS_STENCILENABLE
+};
+
+int halo_light_map_target_begin(int slot, unsigned long size)
+{
+	int index;
+
+	if (!shader_dialect.msl || slot < 0 || slot >= LIGHT_VISIBILITY_MAPS || light_map.drawing || size < 64 || size > 2048)
+		return 0;
+	IMMEDIATE_FLUSH();
+	/* (a new size is a new allocation; the old one is left, as the prototype changes size rarely) */
+	if (light_map.size[slot] != size)
+	{
+		d3d8_surface_initialize(&light_map.color[slot], D3DFMT_LIN_R5G6B5, size, size);
+		d3d8_surface_initialize(&light_map.depth[slot], D3DFMT_LIN_D24S8, size, size);
+		if (!light_map.color[slot].Data || !light_map.depth[slot].Data)
+		{
+			light_map.size[slot] = 0;
+			return 0;
+		}
+		light_map.size[slot] = size;
+	}
+	light_map.saved_color = device.render_target;
+	light_map.saved_depth = device.depth_stencil;
+	light_map.saved_viewport = device.viewport;
+	for (index = 0; index < 8; index++)
+		light_map.saved_states[index] = D3D__RenderState[light_map_saved_state_names[index]];
+	light_map.drawing = TRUE;
+	D3DDevice_SetRenderTarget(&light_map.color[slot], &light_map.depth[slot]);
+	D3DDevice_Clear(0, NULL, D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
+	D3D__RenderState[D3DRS_ZENABLE] = D3DZB_TRUE;
+	D3D__RenderState[D3DRS_ZWRITEENABLE] = TRUE;
+	D3D__RenderState[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
+	D3D__RenderState[D3DRS_COLORWRITEENABLE] = 0;
+	D3D__RenderState[D3DRS_CULLMODE] = D3DCULL_NONE;
+	D3D__RenderState[D3DRS_ALPHABLENDENABLE] = FALSE;
+	D3D__RenderState[D3DRS_STENCILENABLE] = FALSE;
+	return 1;
+}
+
+void halo_light_map_target_end(void)
+{
+	int index;
+
+	if (!light_map.drawing)
+		return;
+	IMMEDIATE_FLUSH();
+	light_map.drawing = FALSE;
+	D3DDevice_SetRenderTarget(light_map.saved_color, light_map.saved_depth);
+	D3DDevice_SetViewport(&light_map.saved_viewport);
+	for (index = 0; index < 8; index++)
+		D3D__RenderState[light_map_saved_state_names[index]] = light_map.saved_states[index];
+}
+
+static BOOL light_map_bound(void)
+{
+	return light_map.key;
+}
+
+/* the light draws that follow read map slot (values: nv2a_psh.c's light map block), or with slot -1 no longer do */
+void halo_light_map_key(int slot, const float *values, unsigned long count)
+{
+	struct render_target_entry *entry;
+
+	IMMEDIATE_FLUSH();
+	if (slot < 0 || slot >= LIGHT_VISIBILITY_MAPS || !light_map.size[slot] || !values || !count)
+	{
+		if (light_map.key)
+		{
+#ifdef HALO_ILP32
+			host_light_map_bind(0, NULL, 0);
+#endif
+			light_map.key = FALSE;
+		}
+		return;
+	}
+	entry = render_target_get(&light_map.depth[slot]);
+	if (!entry || !entry->target.texture)
+	{
+		halo_light_map_key(-1, NULL, 0);
+		return;
+	}
+#ifdef HALO_ILP32
+	host_light_map_bind(entry->target.texture, values, (uint32_t)count);
+	light_map.key = TRUE;
+#endif
 }
 
 /* debug.rate_map_test, on Metal outside a stereo frame */

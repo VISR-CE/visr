@@ -1378,6 +1378,22 @@ static void capture_ssao_apply(gpu_texture color, gpu_texture depth, const float
 	capture.backend.ssao_apply(color, depth, values, count);
 }
 
+/* a flashlight shadow map for the light draws that follow (0 values end it): the map is a render target the frame
+draws first */
+static void capture_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	if (capture.file)
+	{
+		uint32_t words[2] = { map, values ? count : 0 };
+
+		owner("light_map_bind");
+		if (map)
+			ensure_texture(map);
+		put(GPU_CAPTURE_LIGHT_MAP_BIND, words, 2, NULL, 0, values, words[1] * (uint32_t)sizeof(*values));
+	}
+	capture.backend.light_map_bind(map, values, count);
+}
+
 /* (a present ends the frame's streams, which a replay's present does too) */
 static void capture_stream_frame_end(void)
 {

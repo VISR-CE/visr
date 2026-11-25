@@ -878,6 +878,56 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\tfloat3 traced_normal = cross(dfdx(traced_point), dfdy(traced_point));\n");
 	}
 
+	/* A flashlight shadow map (nv2a_pixel_shader_key light_visibility map; prototype, debug.flashlight_shadows): the level's
+	diffuse light pass (rasterizer_xbox_environment.c) draws each light's surfaces once more, additively. The lit
+	point is rebuilt from the distance attenuation coordinates, which the game's vertex shader makes as
+	0.5 - (light - point) / (2 radius), and projected into the map the game drew from the light this frame
+	(d3d8_device.c's halo_light_map_target_begin: the characters and objects in the beam, reversed depth, 1 at the
+	near plane). The reference is the point's depth along the light's forward axis less the bias, in the map's own
+	depth, so the hardware comparison tells lit (1) from blocked (0). Outside the map's frustum the light is never
+	darkened. light_map_values (d3d8_device.c's light_map_values): 0 position and radius, 1 forward and near,
+	2 right and far, 3 up and the half-angle's tangent, 4 bias, repeats, view and flip, 5 filter and texel size */
+	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
+		xgpu_text_append(&text,
+			"\tfloat light_lit = 1.0, light_inside = 0.0;\n"
+			"\t{\n"
+			"\t\tconstexpr sampler light_map_compare(coord::normalized, filter::linear, address::clamp_to_edge,\n"
+			"\t\t\tcompare_func::greater_equal);\n"
+			"\t\tfloat3 light_offset = (xT2.xyz - 0.5) * (2.0 * light_map_values[0].w);\n"
+			"\t\tfloat light_z = dot(light_offset, light_map_values[1].xyz);\n"
+			"\t\tfloat light_near = light_map_values[1].w, light_far = light_map_values[2].w;\n"
+			"\t\tif (light_z > light_near && light_z < light_far)\n"
+			"\t\t{\n"
+			"\t\t\tfloat2 light_ndc = float2(dot(light_offset, light_map_values[2].xyz),\n"
+			"\t\t\t\tdot(light_offset, light_map_values[3].xyz)) / (light_z * light_map_values[3].w);\n"
+			"\t\t\tif (all(abs(light_ndc) < 1.0))\n"
+			"\t\t\t{\n"
+			"\t\t\t\tfloat2 light_uv = float2(light_ndc.x * 0.5 + 0.5,\n"
+			"\t\t\t\t\tlight_map_values[4].w > 0.5 ? light_ndc.y * 0.5 + 0.5 : 0.5 - light_ndc.y * 0.5);\n"
+			"\t\t\t\tfloat light_zr = max(light_z - light_map_values[4].x, light_near);\n"
+			"\t\t\t\tfloat light_reference = 1.0 - light_far / (light_far - light_near) * (1.0 - light_near / light_zr);\n"
+			"\t\t\t\tfloat light_texel = light_map_values[5].y;\n"
+			"\t\t\t\tint light_repeats = clamp(int(light_map_values[4].y), 1, 64);\n"
+			"\t\t\t\tfloat light_sum = 0.0;\n"
+			"\t\t\t\tfor (int repeat = 0; repeat < 64; repeat++)\n"
+			"\t\t\t\t{\n"
+			"\t\t\t\t\tif (repeat >= light_repeats)\n"
+			"\t\t\t\t\t\tbreak;\n"
+			"\t\t\t\t\tfloat2 at = light_uv + float2(1.0e-7 * float(repeat), 0.0);\n"
+			"\t\t\t\t\tif (light_map_values[5].x > 1.5)\n"
+			"\t\t\t\t\t\tlight_sum += 0.25 * (light_map.sample_compare(light_map_compare, at + float2(-0.5, -0.5) * light_texel, light_reference)\n"
+			"\t\t\t\t\t\t\t+ light_map.sample_compare(light_map_compare, at + float2(0.5, -0.5) * light_texel, light_reference)\n"
+			"\t\t\t\t\t\t\t+ light_map.sample_compare(light_map_compare, at + float2(-0.5, 0.5) * light_texel, light_reference)\n"
+			"\t\t\t\t\t\t\t+ light_map.sample_compare(light_map_compare, at + float2(0.5, 0.5) * light_texel, light_reference));\n"
+			"\t\t\t\t\telse\n"
+			"\t\t\t\t\t\tlight_sum += light_map.sample_compare(light_map_compare, at, light_reference);\n"
+			"\t\t\t\t}\n"
+			"\t\t\t\tlight_lit = light_sum / float(light_repeats);\n"
+			"\t\t\t\tlight_inside = 1.0;\n"
+			"\t\t\t}\n"
+			"\t\t}\n"
+			"\t}\n");
+
 	/* the fog register: rgb is the fog color, alpha the fog factor */
 	if (key->fog_enable)
 	{
@@ -1040,6 +1090,14 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\t\t\t\tsaturate(10.0 * length(traced_depth_point - traced_attenuation_point)), 1.0);\n"
 			"\t}\n");
 	}
+	/* (a flashlight shadow map's light reaches only what the map says is lit; its view tints instead: red blocked,
+	green lit, inside the map) */
+	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
+		xgpu_text_append(&text,
+			"\tif (light_map_values[4].z > 0.5)\n"
+			"\t\tresult.rgb *= mix(float3(1.0), mix(float3(1.0, 0.1, 0.1), float3(0.1, 1.0, 0.1), light_lit), light_inside);\n"
+			"\telse\n"
+			"\t\tresult.rgb *= light_lit;\n");
 	xgpu_text_append(&text, "\tfragment_color = clamp(result, 0.0, 1.0);\n");
 	if (dialect->msl && (key->hdr & XGPU_HDR_LAMP) && (final_abcd || final_efg))
 		xgpu_text_append(&text, "\tfragment_color.rgb = max(result.rgb + fD * (hdr_gain.x - 1.0), 0.0);\n");

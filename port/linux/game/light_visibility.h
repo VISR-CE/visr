@@ -62,6 +62,7 @@ enum
 	LIGHT_VISIBILITY_STAGE_NONE = 0,
 	LIGHT_VISIBILITY_STAGE_SPECULAR = 1,
 	LIGHT_VISIBILITY_STAGE_DIFFUSE = 2,
+	LIGHT_VISIBILITY_MAPS = 4, /* the most flashlight shadow maps a window draws (the map path) */
 	LIGHT_VISIBILITY_EASE_MILLISECONDS = 100,
 	/* the families' bits of the traced lights' instance mask (traced_shadows_format.h) */
 	LIGHT_VISIBILITY_FAMILY_FIRST = TRACED_SHADOWS_FAMILY_FIRST,

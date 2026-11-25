@@ -431,6 +431,16 @@ static void hashed_traced_shadows_resolve(gpu_texture color, gpu_texture depth, 
 	h->next->traced_shadows_resolve(color, depth, term, values, count);
 }
 
+static void hashed_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	struct hasher *h = current;
+	command(h, GPU_OPERATION_light_map_bind);
+	mix64(h, map);
+	mix64(h, count);
+	mix_bytes(h, values, values ? (uint64_t)count * sizeof(*values) : 0);
+	h->next->light_map_bind(map, values, count);
+}
+
 /* the switches (gpu_backend.h's GPU_HOST_SWITCH_OPERATIONS) */
 #define HASHED_SWITCH(name) \
 	static void hashed_##name(int value) \

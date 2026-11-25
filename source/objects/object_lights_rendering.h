@@ -43,6 +43,9 @@ void light_visibility_end(
 (light_visibility.h's caster rule), so the caster walker names its parts (render_objects.c) */
 boolean lights_object_blocks_light(
 	long object_index);
+/* port: flashlight shadow maps (prototype, debug.flashlight_shadows), drawn before lights_render_diffuse */
+void lights_render_light_maps(
+	void);
 void lights_render_specular(
 	void);
 boolean lights_distant_lighting_at_point(

@@ -42,6 +42,10 @@ answer 0.
   from the inputs it checks first, so a producer has the answer before the
   call is made. soft_depth_prepare answers the same, or 0 when an allocation
   it then makes fails.
+- light_map_bind (prototype, debug.flashlight_shadows): a flashlight shadow
+  map's depth texture and its count floats (d3d8_device.c's halo_light_map_key)
+  for the light draws that follow, which read it when their shader does; a
+  count of 0 ends it.
 - soft_depth_prepare, soft_depth_finish, ssao_apply: the guest's
   host_soft_depth_prepare, host_soft_depth_finish and host_ssao_apply with a
   nonzero count (d3d8_device.c), mid-frame.
@@ -79,6 +83,7 @@ answer 0.
 	P(traced_shadows_resolve, \
 		(gpu_texture color, gpu_texture depth, gpu_texture term, const float *values, uint32_t count), \
 		(color, depth, term, values, count)) \
+	P(light_map_bind, (gpu_texture map, const float *values, uint32_t count), (map, values, count)) \
 	P(set_upscaler, (int metalfx), (metalfx)) \
 	F(int, upscaler, (void), ()) \
 	P(set_crt, (int enabled), (enabled)) \

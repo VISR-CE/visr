@@ -191,6 +191,23 @@ static struct rasterizer_model_begin_parameters const *local_parameters = NULL;
 static boolean shadow_setup = FALSE;
 static boolean shadow_used = FALSE;
 
+/* port: what the shadow model functions draw into (rasterizer_light_map_begin): the sun shadow's silhouette, or a
+light's depth map, which takes every part's triangles whatever their winding under its perspective projection */
+static boolean shadow_pass_light_map = FALSE;
+
+/* port: the caster pixel shader both kinds of pass draw parts with: stage 0 (the part's base map) for the alpha
+test, the shadow color for the silhouette */
+static void shadow_caster_pixel_shader_set(
+	void)
+{
+	csmemset(&pixel_shader, 0, sizeof(pixel_shader));
+	pixel_shader.texture_modes = 1;
+	pixel_shader.combiner_count = 1;
+	pixel_shader.final_combiner_inputs_abcd = 0x00000020;
+	pixel_shader.final_combiner_inputs_efg = 0x00001800;
+	rasterizer_set_pixel_shader(&pixel_shader);
+}
+
 /* port: deferred object shadows (render_object_shadows). While a window's
 shadows are generated, each is drawn and blurred into a pair of targets of
 its own (rasterizer_shadow_slot_select, rasterizer_xbox.c) and remembered;
@@ -438,12 +455,7 @@ boolean _rasterizer_environment_shadow_begin(
 		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZENABLE, FALSE);
 		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZBIAS, 0);
 
-		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
-		pixel_shader.texture_modes = 1;
-		pixel_shader.combiner_count = 1;
-		pixel_shader.final_combiner_inputs_abcd = 0x00000020;
-		pixel_shader.final_combiner_inputs_efg = 0x00001800;
-		rasterizer_set_pixel_shader(&pixel_shader);
+		shadow_caster_pixel_shader_set(); /* port */
 
 		inverse_radius = 1.0f / object_bounding_radius;
 
@@ -594,7 +606,7 @@ void _rasterizer_environment_shadow_model_draw(
 				288,
 				local_parameters);
 
-			if (TEST_FLAG(model->flags, _shader_model_two_sided_bit))
+			if (shadow_pass_light_map || TEST_FLAG(model->flags, _shader_model_two_sided_bit)) /* port */
 			{
 				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_NONE);
 			}
@@ -1429,4 +1441,36 @@ static void rasterizer_shadow_convolve(
 	}
 
 	return;
+}
+
+/* port: flashlight shadow maps (prototype, debug.flashlight_shadows; object_lights.c's lights_render_light_maps).
+Between begin and end, render_model's shadow parts (_rasterizer_environment_shadow_model_begin and _draw) draw
+into map slot's depth target (d3d8_device.c's halo_light_map_target_begin) through the light's view-projection:
+rows, five 4-vectors at vertex constants -68 to -64 as _rasterizer_environment_shadow_begin sets them, here x, y,
+the depth and w of a perspective projection */
+int halo_light_map_target_begin(int slot, unsigned long size);
+void halo_light_map_target_end(void);
+
+boolean rasterizer_light_map_begin(
+	short slot,
+	unsigned long size,
+	real const rows[20])
+{
+	if (!halo_light_map_target_begin(slot, size))
+		return FALSE;
+	shadow_caster_pixel_shader_set();
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE, TRUE);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHAREF, 0x7F);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZBIAS, 0);
+	IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, -68, rows, 5);
+	rasterizer_set_stencil_mode(0);
+	shadow_pass_light_map = TRUE;
+	return TRUE;
+}
+
+void rasterizer_light_map_end(
+	void)
+{
+	shadow_pass_light_map = FALSE;
+	halo_light_map_target_end();
 }

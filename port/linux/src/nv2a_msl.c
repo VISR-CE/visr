@@ -349,6 +349,11 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	light (8, traced_shadows_format.h), which gpu_metal.m binds (traced_light_bind) */
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
 		xgpu_text_append(text, "#include <metal_raytracing>\n" TRACED_LIGHT_SHADER_MARK TRACED_SHADOWS_LIGHT_MSL);
+	/* a dynamic light's draw that reads a flashlight shadow map (nv2a_pixel_shader_key light_visibility map;
+	prototype): gpu_metal.m binds the map and its values (gpu_metal_light_map_bind) to the shaders whose source
+	carries the define */
+	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
+		xgpu_text_append(text, "#define LIGHT_MAP 1\n");
 	xgpu_text_append(text, "fragment %s fragment_main(FragmentIn in [[stage_in]], constant Uniforms &u [[buffer(0)]]",
 		writes_depth ? "FragmentWithDepth" : key->alpha_test_samples ? "FragmentOut" : "float4");
 	for (stage = 0; stage < 4; stage++)
@@ -383,6 +388,9 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	map at buffer 1, or a stand-in on a pass without one) */
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED && !foveated)
 		xgpu_text_append(text, ",\n\tconstant rasterization_rate_map_data &rate_map [[buffer(1)]]");
+	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
+		xgpu_text_append(text, ",\n\tdepth2d<float> light_map [[texture(10)]],"
+			"\n\tconstant float4 *light_map_values [[buffer(10)]]");
 	/* per-pixel lighting reads the vertex constants (gpu_metal.m binds them
 	to every pixel shader at buffer 4) */
 	if (lighting)

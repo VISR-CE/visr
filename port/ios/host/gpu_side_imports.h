@@ -50,4 +50,9 @@ void host_traced_shadows_resolve(gpu_texture color, gpu_texture depth, gpu_textu
 	host_gpu_traced_shadows_resolve(color, depth, term, values, count);
 }
 
+void host_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	host_gpu_light_map_bind(map, values, count);
+}
+
 #endif

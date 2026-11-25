@@ -635,6 +635,29 @@ void rasterizer_environment_diffuse_light_draw(
 	struct vertex_buffer const *vertex_buffer);
 void rasterizer_environment_shadows_begin(
 	void);
+/* port: flashlight shadow maps (prototype, debug.flashlight_shadows; rasterizer_xbox_environment.c,
+rasterizer_xbox_shadows.c, object_lights.c's lights_render_light_maps) */
+void rasterizer_light_maps_reset(
+	void);
+boolean rasterizer_light_map_setup(
+	long light_index,
+	short slot,
+	unsigned long size,
+	real tangent_half_angle,
+	real eye_distance,
+	real rows[20],
+	real_point3d *position,
+	real_vector3d *forward);
+boolean rasterizer_light_map_begin(
+	short slot,
+	unsigned long size,
+	real const rows[20]);
+void rasterizer_light_map_end(
+	void);
+boolean rasterizer_light_map_bind(
+	long light_index);
+void rasterizer_light_map_unbind(
+	void);
 boolean rasterizer_environment_shadow_begin(
 	long object_index,
 	real_matrix4x3 const *shadow_matrix,

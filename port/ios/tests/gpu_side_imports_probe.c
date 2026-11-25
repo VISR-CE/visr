@@ -18,6 +18,7 @@ void host_gpu_ssao_apply(gpu_texture color, gpu_texture depth, const float *valu
 uint32_t host_gpu_soft_depth_warm(void);
 uint32_t host_gpu_soft_depth_prepare(gpu_texture depth, const float *values, uint32_t count);
 void host_gpu_soft_depth_finish(void);
+void host_gpu_light_map_bind(gpu_texture map, const float *values, uint32_t count);
 
 void host_gpu_ssao_warm(void)
 {
@@ -92,9 +93,17 @@ uint32_t host_traced_shadows_ready(uint32_t any_gpu);
 void host_traced_shadows_data(uint32_t kind, uint32_t id, const void *bytes, uint32_t size);
 void host_traced_shadows_resolve(gpu_texture color, gpu_texture depth, gpu_texture term, const float *values,
 	uint32_t count);
+void host_gpu_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	(void)map;
+	(void)values;
+	(void)count;
+}
+
 void host_ssao_apply(gpu_texture color, gpu_texture depth, const float *values, uint32_t count);
 uint32_t host_soft_depth_prepare(gpu_texture depth, const float *values, uint32_t count);
 void host_soft_depth_finish(void);
+void host_light_map_bind(gpu_texture map, const float *values, uint32_t count);
 #include "gpu_side_imports.h"
 
 #define CHECK(condition, message) \

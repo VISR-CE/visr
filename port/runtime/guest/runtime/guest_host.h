@@ -302,6 +302,9 @@ as view distances for the transparent geometry drawn next (count floats: near, f
 fade distance, the distances' scale); 1 when it was. Finish ends it */
 uint32_t host_soft_depth_prepare(gpu_texture depth, const float *parameters, uint32_t count);
 void host_soft_depth_finish(void);
+/* flashlight shadow maps (prototype, debug.flashlight_shadows; port/linux/src/d3d8_device.c, gpu_metal.m): the map
+and count floats for the light draws that follow (nv2a_psh.c's light map block); a count of 0 ends it */
+void host_light_map_bind(gpu_texture map, const float *values, uint32_t count);
 /* debug.stereo_replay (port/linux/src/d3d8_device.c's halo_stereo_replay_*, the iOS host's gpu_queue.h): begin
 opens a span for eye 0's pass and answers its mode (HALO_STEREO_REPLAY_*; OFF opens none); eye marks the calls
 after it for one eye (HALO_STEREO_REPLAY_EYE_*) or both; constants holds eye 1's values for count registers from

@@ -649,6 +649,13 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		backend->ssao_apply(mapped(replay, &replay->textures, words[0]), mapped(replay, &replay->textures, words[1]),
 			words[2] ? (const float *)(const void *)(bytes + 12) : NULL, words[2]);
 		return 1;
+	case GPU_CAPTURE_LIGHT_MAP_BIND:
+		NEED(8);
+		if (words[1] > GPU_CAPTURE_VALUES || size - 8 < words[1] * sizeof(float))
+			return 0;
+		backend->light_map_bind(words[0] ? mapped(replay, &replay->textures, words[0]) : 0,
+			words[1] ? (const float *)(const void *)(bytes + 8) : NULL, words[1]);
+		return 1;
 	case GPU_CAPTURE_FRAME_CONTEXT:
 	{
 		char level[GPU_CAPTURE_LEVEL_NAME];

@@ -664,6 +664,61 @@ static void render_far_scenery_eye_matrices(
 real_matrix4x3 const *first_person_legs_shadow_node_matrices(long object_index, real_matrix4x3 const *nodes);
 #include "traced_shadow_casters.h"
 
+/* port: flashlight shadow maps (prototype, debug.flashlight_shadows; object_lights.c's lights_render_light_maps).
+Between rasterizer_light_map_begin and _end, the window's rendered objects inside the light's cone draw their shadow
+parts into its map: units, vehicles, weapons, equipment, devices and scenery, never the light's owner family (the
+owner's root object and everything attached to it: the weapon it holds, the vehicle it rides and that vehicle's
+other riders), projectiles, garbage, or a unit whose camouflage is above half. Answers the casters drawn. The
+shipping design takes casters from a sphere query around the light, not the rendered list. */
+short render_objects_light_map_casters(
+	long owner_object_index,
+	real_point3d const *light_position,
+	real_vector3d const *forward,
+	real tangent_half_angle,
+	real light_radius,
+	short maximum_casters)
+{
+	struct object_render_data data;
+	long owner_root = owner_object_index;
+	short index, casters = 0;
+	real cosine_half_angle = 1.0f / (real)sqrt(1.0f + tangent_half_angle * tangent_half_angle);
+
+	while (owner_root != NONE && object_get(owner_root)->object.parent_object_index != NONE)
+		owner_root = object_get(owner_root)->object.parent_object_index;
+	csmemset(&data, 0, sizeof(data));
+	data.shadow = TRUE;
+	for (index = 0; index < render_object_globals.rendered_object_count && casters < maximum_casters; index++)
+	{
+		long object_index = render_object_globals.rendered_object_indices[index];
+		struct object_datum *object = object_get(object_index);
+		real_point3d center;
+		real radius, along, distance_squared, across;
+		real_vector3d offset;
+
+		if (object_index == owner_root || object->object.parent_object_index != NONE ||
+			TEST_FLAG(FLAG(_object_type_projectile) | FLAG(_object_type_garbage), object->object.type) ||
+			TEST_FLAG(object->object.flags, _object_invisible_bit))
+			continue;
+		if (TEST_FLAG(_object_mask_unit, object->object.type) && unit_get(object_index)->unit.active_camouflage > 0.5f)
+			continue;
+		object_get_bounding_sphere(object_index, &center, &radius);
+		vector_from_points3d(light_position, &center, &offset);
+		along = dot_product3d(&offset, forward);
+		distance_squared = dot_product3d(&offset, &offset);
+		/* (outside the light's sphere, behind it, or outside its cone by more than its radius) */
+		if (distance_squared > (light_radius + radius) * (light_radius + radius) || along < -radius)
+			continue;
+		across = (real)sqrt(MAX(distance_squared - along * along, 0.0f));
+		if (across * cosine_half_angle - along * tangent_half_angle * cosine_half_angle > radius)
+			continue;
+		data.object_index = object_index;
+		data.lighting = object_get_cached_render_lighting(object_index, object_get_level_of_detail_pixels(object_index));
+		render_object_list(&data, NULL, object_index);
+		casters++;
+	}
+	return casters;
+}
+
 void render_object_shadows(
 	void)
 {

@@ -155,6 +155,7 @@ symbols in this file:
 #include "rasterizer/common/rasterizer_common.h"
 #include "rasterizer/rasterizer_geometry.h"
 #include "traced_shadow_casters.h" /* port/linux/game */
+#include "light_visibility.h"
 #include "objects/object_lights_rendering.h"
 #include "rasterizer/rasterizer_lights.h"
 #include "rasterizer/rasterizer_memory_pool.h"
@@ -1208,6 +1209,188 @@ void _rasterizer_environment_diffuse_light_end(
 	return;
 }
 
+/* port: the light's gel orientation this frame (its animated rotation applied), as the diffuse pass projects the
+gel with it; shared with the flashlight shadow maps so the map's frustum is the beam's */
+static void diffuse_light_gel_matrix(
+	struct rasterizer_light_submit_parameters const *light,
+	real_matrix3x3 *gel_matrix)
+{
+	real yaw = periodic_function_evaluate(
+		light->definition->gel.yaw_function,
+		global_frame_parameters.game_time_sec / light->definition->gel.yaw_period) * (2.0f * _pi);
+	real pitch = periodic_function_evaluate(
+		light->definition->gel.pitch_function,
+		global_frame_parameters.game_time_sec / light->definition->gel.pitch_period) * (2.0f * _pi);
+	real roll = periodic_function_evaluate(
+		light->definition->gel.roll_function,
+		global_frame_parameters.game_time_sec / light->definition->gel.roll_period) * (2.0f * _pi);
+	real_matrix4x3 gel_rotation;
+
+	matrix4x3_rotation_from_angles(&gel_rotation, yaw, pitch, roll);
+	matrix4x3_transform_normal(&gel_rotation, &light->forward, &gel_matrix->forward);
+	matrix4x3_transform_normal(&gel_rotation, &light->up, &gel_matrix->up);
+	cross_product3d(&gel_matrix->forward, &gel_matrix->up, &gel_matrix->left);
+	normalize3d(&gel_matrix->left);
+}
+
+/* port: flashlight shadow maps (prototype, debug.flashlight_shadows). object_lights.c's lights_render_light_maps
+sets up a map for each light it picks (rasterizer_light_map_setup: the frustum from the light's gel orientation, the
+map's view-projection rows for the caster draws, the lookup's values) and draws its casters; the light's diffuse
+draws then read it (light_visibility.h's map path: rasterizer_light_map_bind, d3d8_device.c's halo_light_map_key). The table
+holds one window's maps. */
+enum
+{
+	LIGHT_MAP_VALUES = 24
+};
+
+/* the nearest a carried light's map begins past the carrier's eye (the ray-traced path's stop-short rule and its
+debug.traced_light_stop_margin), and the nearest any map begins, world units */
+#define LIGHT_MAP_STOP_MARGIN 0.1f
+#define LIGHT_MAP_NEAR_MINIMUM 0.05f
+
+static struct
+{
+	long light_index;
+	short slot;
+	real values[LIGHT_MAP_VALUES];
+} light_maps[LIGHT_VISIBILITY_MAPS];
+static short light_map_count;
+
+void halo_light_map_key(int slot, const float *values, unsigned long count);
+void halo_light_visibility_key(int path);
+double config_real(const char *name);
+long config_integer(const char *name);
+int config_boolean(const char *name);
+
+void rasterizer_light_maps_reset(
+	void)
+{
+	light_map_count = 0;
+}
+
+boolean rasterizer_light_map_setup(
+	long light_index,
+	short slot,
+	unsigned long size,
+	real tangent_half_angle,
+	real eye_distance,
+	real rows[20],
+	real_point3d *position,
+	real_vector3d *forward)
+{
+	struct rasterizer_light_submit_parameters const *light;
+	real_matrix3x3 gel_matrix;
+	real_vector3d right;
+	real near_plane, far_plane, depth_scale, depth_offset;
+	real *values;
+	short index;
+
+	if (light_index < 0 || light_index >= rasterizer_lights.light_count || light_map_count >= LIGHT_VISIBILITY_MAPS)
+		return FALSE;
+	light = &rasterizer_lights.lights[light_index];
+	if (light->radius <= LIGHT_MAP_NEAR_MINIMUM * 4.0f || !light->definition ||
+		light->definition->gel.yaw_period <= 0.0f || light->definition->gel.pitch_period <= 0.0f ||
+		light->definition->gel.roll_period <= 0.0f)
+		return FALSE;
+	diffuse_light_gel_matrix(light, &gel_matrix);
+	right.i = -gel_matrix.left.i;
+	right.j = -gel_matrix.left.j;
+	right.k = -gel_matrix.left.k;
+	near_plane = eye_distance > 0.0f ? MAX(LIGHT_MAP_NEAR_MINIMUM, eye_distance + LIGHT_MAP_STOP_MARGIN) :
+		LIGHT_MAP_NEAR_MINIMUM;
+	far_plane = light->radius;
+	if (near_plane >= far_plane * 0.5f)
+		return FALSE;
+	/* D3D's depth, 0 at the near plane and 1 at the far: z / w = scale + offset / distance */
+	depth_scale = far_plane / (far_plane - near_plane);
+	depth_offset = -near_plane * far_plane / (far_plane - near_plane);
+	rows[0] = right.i / tangent_half_angle;
+	rows[1] = right.j / tangent_half_angle;
+	rows[2] = right.k / tangent_half_angle;
+	rows[3] = -dot_product3d(&right, (real_vector3d const *)&light->position) / tangent_half_angle;
+	rows[4] = gel_matrix.up.i / tangent_half_angle;
+	rows[5] = gel_matrix.up.j / tangent_half_angle;
+	rows[6] = gel_matrix.up.k / tangent_half_angle;
+	rows[7] = -dot_product3d(&gel_matrix.up, (real_vector3d const *)&light->position) / tangent_half_angle;
+	rows[8] = depth_scale * gel_matrix.forward.i;
+	rows[9] = depth_scale * gel_matrix.forward.j;
+	rows[10] = depth_scale * gel_matrix.forward.k;
+	rows[11] = -depth_scale * dot_product3d(&gel_matrix.forward, (real_vector3d const *)&light->position) + depth_offset;
+	rows[12] = gel_matrix.forward.i;
+	rows[13] = gel_matrix.forward.j;
+	rows[14] = gel_matrix.forward.k;
+	rows[15] = -dot_product3d(&gel_matrix.forward, (real_vector3d const *)&light->position);
+	for (index = 16; index < 20; index++)
+		rows[index] = 0.0f;
+
+	light_maps[light_map_count].light_index = light_index;
+	light_maps[light_map_count].slot = slot;
+	values = light_maps[light_map_count].values;
+	csmemset(values, 0, sizeof(light_maps[light_map_count].values));
+	/* nv2a_psh.c's light map block reads these */
+	values[0] = light->position.x;
+	values[1] = light->position.y;
+	values[2] = light->position.z;
+	values[3] = light->radius;
+	values[4] = gel_matrix.forward.i;
+	values[5] = gel_matrix.forward.j;
+	values[6] = gel_matrix.forward.k;
+	values[7] = near_plane;
+	values[8] = right.i;
+	values[9] = right.j;
+	values[10] = right.k;
+	values[11] = far_plane;
+	values[12] = gel_matrix.up.i;
+	values[13] = gel_matrix.up.j;
+	values[14] = gel_matrix.up.k;
+	values[15] = tangent_half_angle;
+	values[16] = (real)config_real("debug.flashlight_shadow_bias");
+	values[17] = (real)PIN(config_integer("debug.flashlight_shadow_lookup_repeat"), 1, 64);
+	values[18] = config_integer("debug.flashlight_shadow_view") > 0 ? 1.0f : 0.0f;
+	values[19] = config_boolean("debug.flashlight_shadow_flip") ? 1.0f : 0.0f;
+	values[20] = config_integer("debug.flashlight_shadow_pcf") >= 4 ? 4.0f : 1.0f;
+	values[21] = 1.0f / (real)size;
+	light_map_count++;
+	*position = light->position;
+	*forward = gel_matrix.forward;
+	return TRUE;
+}
+
+/* (the map set up for this light in this window, or NONE) */
+static short light_map_find(
+	long light_index)
+{
+	short index;
+
+	for (index = 0; index < light_map_count; index++)
+	{
+		if (light_maps[index].light_index == light_index)
+			return index;
+	}
+	return NONE;
+}
+
+/* light_visibility.h's map path (object_lights.c's light_visibility_begin): the draws that follow read this light's
+map; FALSE when the light has none this window */
+boolean rasterizer_light_map_bind(
+	long light_index)
+{
+	short map = light_map_find(light_index);
+
+	if (map == NONE)
+		return FALSE;
+	halo_light_map_key(light_maps[map].slot, light_maps[map].values, LIGHT_MAP_VALUES);
+	halo_light_visibility_key(LIGHT_VISIBILITY_MAP);
+	return TRUE;
+}
+
+void rasterizer_light_map_unbind(
+	void)
+{
+	if (light_map_count > 0)
+		halo_light_map_key(-1, NULL, 0);
+}
+
 void _rasterizer_environment_diffuse_light_begin(
 	long light_index)
 {
@@ -1255,25 +1438,7 @@ void _rasterizer_environment_diffuse_light_begin(
 		{
 			real_matrix3x3 gel_matrix;
 
-			{
-				real yaw = periodic_function_evaluate(
-					light->definition->gel.yaw_function,
-					global_frame_parameters.game_time_sec / light->definition->gel.yaw_period) * (2.0f * _pi);
-				real pitch = periodic_function_evaluate(
-					light->definition->gel.pitch_function,
-					global_frame_parameters.game_time_sec / light->definition->gel.pitch_period) * (2.0f * _pi);
-				real roll = periodic_function_evaluate(
-					light->definition->gel.roll_function,
-					global_frame_parameters.game_time_sec / light->definition->gel.roll_period) * (2.0f * _pi);
-				real_matrix4x3 gel_rotation;
-
-				matrix4x3_rotation_from_angles(&gel_rotation, yaw, pitch, roll);
-				matrix4x3_transform_normal(&gel_rotation, &light->forward, &gel_matrix.forward);
-				matrix4x3_transform_normal(&gel_rotation, &light->up, &gel_matrix.up);
-			}
-
-			cross_product3d(&gel_matrix.forward, &gel_matrix.up, &gel_matrix.left);
-			normalize3d(&gel_matrix.left);
+			diffuse_light_gel_matrix(light, &gel_matrix); /* port: shared with the flashlight shadow maps */
 
 			{
 				real vertex_constants[20];

@@ -64,7 +64,7 @@ import mac_run  # noqa: E402  (the native runner's launch and comparison helpers
 import game_perf_reports  # noqa: E402  (percentile)
 
 MAGIC = b"VISRCAP\0"
-FORMAT = 3
+FORMAT = 4
 # struct gpu_capture_header up to its capabilities, whose size the header itself gives
 HEADER_HEAD = struct.Struct("<8sIII6II")
 HEADER_TAIL = struct.Struct("<II68s64sI")

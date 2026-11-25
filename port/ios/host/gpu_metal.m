@@ -181,6 +181,8 @@ Handles index tables of these; 0 is none. */
 	/* a pixel shader that traces a dynamic light (nv2a_psh.c's traced light block): its draws bind the blockers
 	and the light (traced_light_bind) */
 	BOOL traced_light;
+	/* a pixel shader that reads a flashlight shadow map (nv2a_msl.c's LIGHT_MAP; prototype) */
+	BOOL reads_light_map;
 	/* a vertex shader's library, and its function specialized for each set
 	of attribute kinds it is drawn with (vertex_function) */
 	id<MTLLibrary> library;
@@ -2703,6 +2705,7 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 		record->reads_constants = stage != GPU_SHADER_VERTEX && strstr(source, "constant float4 *c [[buffer(4)]]") != NULL;
 		record->traced_shadow = stage == GPU_SHADER_PIXEL && strstr(source, TRACED_SHADOWS_SHADER_MARK) != NULL;
 		record->traced_light = stage == GPU_SHADER_PIXEL && strstr(source, TRACED_LIGHT_SHADER_MARK) != NULL;
+		record->reads_light_map = stage != GPU_SHADER_VERTEX && strstr(source, "#define LIGHT_MAP 1") != NULL;
 		/* (each on a worker thread, compiled synchronously there: not with
 		newLibraryWithSource's completion handler, which runs on Metal's
 		compiler queue, where shader_finish's newFunctionWithName waits on
@@ -5709,6 +5712,16 @@ static struct
 	BOOL active, tried, failed;
 } soft;
 
+/* flashlight shadow maps (prototype, debug.flashlight_shadows; gpu_metal_light_map_bind): the map and its values,
+bound to the draws whose shader reads them (texture and fragment buffer GPU_METAL_LIGHT_MAP_SLOT) while they last */
+enum { GPU_METAL_LIGHT_MAP_SLOT = 10, GPU_METAL_LIGHT_MAP_FLOATS = 32 };
+static struct
+{
+	id<MTLTexture> texture;
+	float values[GPU_METAL_LIGHT_MAP_FLOATS];
+	BOOL active;
+} light_map;
+
 static void bind_stages(const struct gpu_draw *draw, unsigned exact)
 {
 	int stage;
@@ -7119,6 +7132,14 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 			traced_draw_bind();
 		if (pixel->traced_light)
 			traced_light_bind();
+		/* a flashlight shadow map (gpu_metal_light_map_bind), on the draws whose shader reads it */
+		if (light_map.active && pixel && pixel->reads_light_map)
+		{
+			[encoder setFragmentTexture:light_map.texture atIndex:GPU_METAL_LIGHT_MAP_SLOT];
+			metal_state_always(&state_cache);
+			[encoder setFragmentBytes:light_map.values length:sizeof(light_map.values) atIndex:GPU_METAL_LIGHT_MAP_SLOT];
+			metal_state_always(&state_cache);
+		}
 		bind_constants(constants, uniforms, pixel && pixel->reads_constants);
 		bind_attributes(draw, &attributes);
 		pass_commands++;
@@ -12925,6 +12946,27 @@ static uint32_t gpu_metal_soft_depth_prepare(gpu_texture depth, const float *val
 static void gpu_metal_soft_depth_finish(void)
 {
 	soft.active = NO;
+}
+
+/* ---------- flashlight shadow maps (prototype, debug.flashlight_shadows; d3d8_device.c's halo_light_map_key)
+
+The map is a depth target the game drew this frame's casters into; the light draws that follow and whose shader
+reads it (nv2a_psh.c's light map block) get it and its values. A count of 0 ends it. */
+static void gpu_metal_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	MetalTexture *record = map ? texture_record(map) : nil;
+
+	if (!count || !values || !record || !record->texture)
+	{
+		light_map.active = NO;
+		light_map.texture = nil;
+		return;
+	}
+	memset(light_map.values, 0, sizeof(light_map.values));
+	memcpy(light_map.values, values, (count < GPU_METAL_LIGHT_MAP_FLOATS ? count : GPU_METAL_LIGHT_MAP_FLOATS) *
+		sizeof(float));
+	light_map.texture = record->texture;
+	light_map.active = YES;
 }
 
 #define GPU_METAL_FUNCTION(type, name, parameters, arguments) .name = gpu_metal_##name,
