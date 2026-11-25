@@ -1346,7 +1346,7 @@ boolean rasterizer_light_map_setup(
 	values[15] = tangent_half_angle;
 	values[16] = (real)config_real("debug.flashlight_shadow_bias");
 	values[17] = (real)PIN(config_integer("debug.flashlight_shadow_lookup_repeat"), 1, 64);
-	values[18] = config_integer("debug.flashlight_shadow_view") > 0 ? 1.0f : 0.0f;
+	values[18] = (real)PIN(config_integer("debug.flashlight_shadow_view"), 0, 2);
 	values[19] = config_boolean("debug.flashlight_shadow_flip") ? 1.0f : 0.0f;
 	values[20] = config_integer("debug.flashlight_shadow_pcf") >= 4 ? 4.0f : 1.0f;
 	values[21] = 1.0f / (real)size;

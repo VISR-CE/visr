@@ -4208,7 +4208,7 @@
         "flashlight_shadow_view": {
           "type": "integer",
           "default": 0,
-          "description": "With debug.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the map's orientation; 0 off.",
+          "description": "With debug.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the map's orientation; 2 shows the map's stored depth in red and the lookup's reference in green; 0 off.",
           "x-environment": "HALO_FLASHLIGHT_SHADOW_VIEW",
           "x-environment-style": "value",
           "x-platforms": [

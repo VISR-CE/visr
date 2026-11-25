@@ -889,7 +889,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	2 right and far, 3 up and the half-angle's tangent, 4 bias, repeats, view and flip, 5 filter and texel size */
 	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
 		xgpu_text_append(&text,
-			"\tfloat light_lit = 1.0, light_inside = 0.0;\n"
+			"\tfloat light_lit = 1.0, light_inside = 0.0, light_stored = 0.0, light_reference_seen = 0.0;\n"
 			"\t{\n"
 			"\t\tconstexpr sampler light_map_compare(coord::normalized, filter::linear, address::clamp_to_edge,\n"
 			"\t\t\tcompare_func::greater_equal);\n"
@@ -924,6 +924,12 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\t\t\t\t}\n"
 			"\t\t\t\tlight_lit = light_sum / float(light_repeats);\n"
 			"\t\t\t\tlight_inside = 1.0;\n"
+			"\t\t\t\tif (light_map_values[4].z > 1.5)\n"
+			"\t\t\t\t{\n"
+			"\t\t\t\t\tconstexpr sampler light_map_plain(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
+			"\t\t\t\t\tlight_stored = light_map.sample(light_map_plain, light_uv);\n"
+			"\t\t\t\t\tlight_reference_seen = light_reference;\n"
+			"\t\t\t\t}\n"
 			"\t\t\t}\n"
 			"\t\t}\n"
 			"\t}\n");
@@ -1091,10 +1097,12 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\t}\n");
 	}
 	/* (a flashlight shadow map's light reaches only what the map says is lit; its view tints instead: red blocked,
-	green lit, inside the map) */
+	green lit, inside the map; view 2 shows the stored depth in red and the lookup's reference in green, times 4) */
 	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
 		xgpu_text_append(&text,
-			"\tif (light_map_values[4].z > 0.5)\n"
+			"\tif (light_map_values[4].z > 1.5)\n"
+			"\t\tresult.rgb = mix(result.rgb, float3(saturate(light_stored * 4.0), saturate(light_reference_seen * 4.0), 0.25), light_inside);\n"
+			"\telse if (light_map_values[4].z > 0.5)\n"
 			"\t\tresult.rgb *= mix(float3(1.0), mix(float3(1.0, 0.1, 0.1), float3(0.1, 1.0, 0.1), light_lit), light_inside);\n"
 			"\telse\n"
 			"\t\tresult.rgb *= light_lit;\n");

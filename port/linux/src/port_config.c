@@ -2216,7 +2216,7 @@ static const struct config_setting config_settings[] =
 	{ "debug.flashlight_shadow_view", _config_integer, "0", "HALO_FLASHLIGHT_SHADOW_VIEW", _environment_value,
 		_platform_ios,
 		"With debug.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the\n"
-		"map's orientation; 0 off." },
+		"map's orientation; 2 shows the map's stored depth in red and the lookup's reference in green; 0 off." },
 	{ "debug.flashlight_shadow_flip", _config_boolean, "false", "HALO_FLASHLIGHT_SHADOW_FLIP", _environment_set_is_true,
 		_platform_ios,
 		"With debug.flashlight_shadows: read the map upside down (an orientation check for the prototype)." },
