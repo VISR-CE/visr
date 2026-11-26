@@ -6580,8 +6580,18 @@ static boolean ui_carousel_arrow_bounds(
 	if (list->parameters.list.number_of_items <= 3 || halo_menu_pointer_controls() == 2)
 		return FALSE;
 	*bounds = side < 0 ? definition->list_header_bounds : definition->list_footer_bounds;
-	bounds->x0 += offset.x;
-	bounds->x1 += offset.x;
+	{
+		/* port: only the arrow's height and width come from the definition; its x follows the visible cards */
+		struct ui_carousel_state *state = ui_carousel_state(list);
+		struct halo_menu_screen screen;
+		long width = bounds->x1 - bounds->x0;
+
+		halo_screen_menu_screen_rect(TRUE, &screen);
+		bounds->x0 = (short)roundf(halo_ui_carousel_arrow_x(side, state->drag.offset / HALO_UI_CAROUSEL_PITCH,
+			list->parameters.list.number_of_items, (float)state->frame.x0, (float)state->frame.x1,
+			(float)width, HALO_UI_CAROUSEL_ARROW_GAP, (float)screen.safe_x0, (float)screen.safe_x1));
+		bounds->x1 = (short)(bounds->x0 + width);
+	}
 	bounds->y0 += offset.y;
 	bounds->y1 += offset.y;
 	return bounds->x0 < bounds->x1 && bounds->y0 < bounds->y1;
@@ -6601,11 +6611,17 @@ static void ui_carousel_draw_arrows(
 		struct bitmap_data *bitmap = bitmap_group_get_bitmap_from_sequence(
 			side < 0 ? definition->list_header_bitmap.index : definition->list_footer_bitmap.index, 0, 0);
 		struct rasterizer_dynamic_screen_geometry_parameters parameters;
+		struct halo_menu_screen screen;
+		rectangle2d reach;
 
 		if (!bitmap || !ui_carousel_arrow_bounds(list, definition, offset, side, &bounds))
 			continue;
+		halo_screen_menu_screen_rect(TRUE, &screen);
+		reach = clip_rect ? *clip_rect : bounds;
+		reach.x0 = (short)screen.x0;
+		reach.x1 = (short)screen.x1;
 		csmemset(&parameters, 0, sizeof(parameters));
-		draw_bitmap_in_rect(bitmap, &bounds, &bounds, clip_rect,
+		draw_bitmap_in_rect(bitmap, &bounds, &bounds, &reach,
 			(fast_ftol(alpha_modifier * 255.0f) << 24) | 0x00FFFFFF, &parameters, FALSE);
 	}
 }
