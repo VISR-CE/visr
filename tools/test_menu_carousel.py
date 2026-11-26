@@ -237,5 +237,27 @@ def test_carousel_production_integration():
         subprocess.run([str(binary)], check=True)
 
 
+def test_hover_during_carousel_drag_does_not_move_focus():
+    source = (ROOT / "source/interface/ui_widget.c").read_text()
+    case = source.index("case _ui_mouse_target_list_slot:", source.index("ui_mouse_hover_pending)\n\t\t{\n\t\t\tui_mouse_hover_pending = FALSE;\n\t\t\ttarget = ui_mouse_target_at"))
+    body = source[case:source.index("break;\n\t\t\t\t}", case)]
+    focus = body.index("ui_mouse_focus_slot_target(")
+    assert "ui_mouse_hover_dragging" in body[:focus] and "ui_carousel_capture" in body[:focus]
+    for guard in ("ui_mouse_hover_dragging", "ui_carousel_capture"):
+        guard_at = body.index(guard)
+        assert "break;" in body[guard_at:focus], guard + " must leave the case before focus moves"
+
+
+def test_carousel_arrows_draw_after_cards():
+    source = (ROOT / "source/interface/ui_widget.c").read_text()
+    render = source.index("\t\tui_carousel_render(widget, offset);")
+    arrows = source.index("ui_carousel_draw_arrows(widget, definition", render)
+    assert arrows - render < 400, "the arrows must be drawn right after the cards, in the same branch"
+    spinner = _function(source, "static void widget_instance_render_spinner_list")
+    assert "ui_carousel_draw_arrows(" not in spinner
+
+
 if __name__ == "__main__":
     test_carousel_production_integration()
+    test_hover_during_carousel_drag_does_not_move_focus()
+    test_carousel_arrows_draw_after_cards()
