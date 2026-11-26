@@ -177,6 +177,22 @@ static void fade_bands(void)
     assert(halo_ui_carousel_fade_cuts(0.0f, 238.0f, x0, x1, 0, cuts, HALO_UI_CAROUSEL_MAX_CUTS) == 3);
 }
 
+static void arrow_position(void)
+{
+    /* ten cards at rest: three full cards 74..566, a faded peek 575..640 on the right, none on the left */
+    float left = halo_ui_carousel_arrow_x(-1, 0.0f, 10, 0.0f, 640.0f, 40.0f, 6.0f, -50.0f, 690.0f);
+    float right = halo_ui_carousel_arrow_x(1, 0.0f, 10, 0.0f, 640.0f, 40.0f, 6.0f, -50.0f, 690.0f);
+    assert(left == 74.0f - 6.0f - 40.0f);
+    assert(right == 640.0f + 6.0f);
+    /* a screen with no margin keeps the arrow inside its limit, over the edge card */
+    assert(halo_ui_carousel_arrow_x(1, 0.0f, 10, 0.0f, 640.0f, 40.0f, 6.0f, 0.0f, 640.0f) == 600.0f);
+    /* scrolled one card: peeks on both sides, so the left arrow is left of the frame's edge */
+    assert(halo_ui_carousel_arrow_x(-1, 1.0f, 10, 0.0f, 640.0f, 40.0f, 6.0f, -50.0f, 690.0f) == -46.0f);
+    /* scrolled to the end: no right peek, the arrow follows the last card */
+    assert(halo_ui_carousel_arrow_x(1, 7.0f, 10, 0.0f, 640.0f, 40.0f, 6.0f, -50.0f, 690.0f) ==
+        halo_ui_carousel_item_x(9, 7.0f, 10) + HALO_UI_CAROUSEL_CARD_WIDTH + 6.0f);
+}
+
 int main(void)
 {
     binding();
@@ -185,6 +201,7 @@ int main(void)
     drag_and_tap();
     edge_fade();
     fade_bands();
+    arrow_position();
     puts("menu carousel probe: ok");
     return 0;
 }

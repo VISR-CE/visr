@@ -15,6 +15,8 @@ its own binding and focus, so rendering a peek never changes the focused item.
 #define HALO_UI_CAROUSEL_FRAME_WIDTH 640.0f
 /* The whole 65-unit peek: a peeking card fades from opaque at its inner edge to nothing at the frame edge. */
 #define HALO_UI_CAROUSEL_FADE_WIDTH 65.0f
+/* the space between an outermost visible card and its side's large arrow */
+#define HALO_UI_CAROUSEL_ARROW_GAP 6.0f
 
 static inline int halo_ui_carousel_max_first(int count)
 {
@@ -110,6 +112,33 @@ static inline int halo_ui_carousel_fade_cuts(float left, float right, float x0, 
 	}
 	cuts[count++] = right;
 	return count;
+}
+
+/* The large arrows sit outside the outermost visible card, a faded peek included: the left one's right edge is
+   gap units left of the leftmost visible card's left edge (as far as the frame shows it), the right one's left edge
+   gap units right of the rightmost visible card's right edge. They move with the visible set, so a peek appearing
+   or going away moves its side's arrow. limit_x0 and limit_x1 are where a control may sit (the screen's safe area):
+   an arrow that would pass them stops there, over the edge card. Returns the arrow's left edge in menu units. */
+static inline float halo_ui_carousel_arrow_x(int side, float scroll, int count, float frame_x0, float frame_x1,
+	float width, float gap, float limit_x0, float limit_x1)
+{
+	int begin, end;
+	float edge;
+
+	halo_ui_carousel_visible_range(scroll, count, &begin, &end);
+	if (begin >= end)
+		begin = 0, end = count > 0 ? count : 1;
+	if (side < 0)
+	{
+		edge = halo_ui_carousel_item_x(begin, scroll, count);
+		edge = edge < frame_x0 ? frame_x0 : edge;
+		edge -= gap + width;
+		return edge < limit_x0 ? limit_x0 : edge;
+	}
+	edge = halo_ui_carousel_item_x(end - 1, scroll, count) + HALO_UI_CAROUSEL_CARD_WIDTH;
+	edge = edge > frame_x1 ? frame_x1 : edge;
+	edge += gap;
+	return edge > limit_x1 - width ? limit_x1 - width : edge;
 }
 
 /* A settled drag keeps its old focus whenever that item is still full. */

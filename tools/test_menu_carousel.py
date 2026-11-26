@@ -54,6 +54,8 @@ struct halo_ui_pointer { int x,y,radius,down,held,wheel_steps,left_clicks; };
 
 STUBS = r'''
 static int controls;
+struct halo_menu_screen { long x0,y0,x1,y1,safe_x0,safe_y0,safe_x1,safe_y1; };
+static void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *s) {(void)zoomed;*s=(struct halo_menu_screen){-60,0,700,480,-50,0,690,480};}
 static int halo_menu_pointer_controls(void) { return controls; }
 static int a_presses;
 #define _gamepad_analog_button_a 0
@@ -111,18 +113,28 @@ int main(void) {
   assert(r.x0>=100 && r.x1<=600 && r.y0==120 && r.y1==250);
  }
  assert(ui_mouse_targets[2].button_index==3 && ui_mouse_targets[3].button_index==4);
- /* The two large arrows: a target on every input but touch (controls 2), one step each way like a peek tap,
-    and none for a list that fits its frame. */
+ /* The two large arrows sit outside the outermost visible card (a faded peek included), gap units clear of it, on
+    every input but touch (controls 2), one step each way like a peek tap, and not at all for a list that fits. */
  defs[0].list_header_bounds=(rectangle2d){190,10,230,50};defs[0].list_footer_bounds=(rectangle2d){190,600,230,640};
  for(controls=0;controls<=2;controls++){
   ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});
-  int arrows=0;
+  int arrows=0,left=-1,right=-1,minx=10000,maxx=-10000;
   for(int i=0;i<ui_mouse_target_count;i++){
    rectangle2d r=ui_mouse_targets[i].bounds;
-   if((r.x0==10&&r.x1==50)||(r.x0==600&&r.x1==640)){arrows++;assert(ui_mouse_targets[i].kind==_ui_mouse_target_carousel_peek&&ui_mouse_targets[i].button_index==(r.x0==10?-1:1));}
+   if(r.y0==190){arrows++;assert(r.x1-r.x0==40&&ui_mouse_targets[i].kind==_ui_mouse_target_carousel_peek&&(ui_mouse_targets[i].button_index==-1||ui_mouse_targets[i].button_index==1));if(ui_mouse_targets[i].button_index<0)left=i;else right=i;}
+   else{if(r.x0<minx)minx=r.x0;if(r.x1>maxx)maxx=r.x1;}
   }
   assert(arrows==(controls==2?0:2));
+  if(controls!=2){
+   assert(ui_mouse_targets[left].bounds.x1==minx-(int)HALO_UI_CAROUSEL_ARROW_GAP);
+   assert(ui_mouse_targets[right].bounds.x0==maxx+(int)HALO_UI_CAROUSEL_ARROW_GAP);
+  }
  }
+ /* a peek appearing moves its side's arrow: scrolled to the end there is no right peek, and the arrow follows the last card */
+ controls=0;halo_ui_drag_reset(&state->drag,7*167);state->first=state->binding_first=7;state->frame=(rectangle2d){120,0,250,640};
+ {rectangle2d a;assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+  assert(a.x0==(int)roundf(halo_ui_carousel_item_x(9,7.0f,10)+HALO_UI_CAROUSEL_CARD_WIDTH+HALO_UI_CAROUSEL_ARROW_GAP));}
+ halo_ui_drag_reset(&state->drag,2*167);state->first=state->binding_first=2;state->frame=(rectangle2d){120,100,250,600};
  controls=0;w.parameters.list.number_of_items=3;ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});assert(ui_mouse_target_count==0);
  w.parameters.list.number_of_items=10;
  ui_mouse_target_count=0;
