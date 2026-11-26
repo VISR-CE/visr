@@ -6567,6 +6567,16 @@ static void ui_widget_row_draw_slider(struct widget_instance *widget,
 		spinner_string_list_get_string(definition->text_label_string_list.index, (short)selected));
 }
 
+/* port: what the last pointer event was: -1 none yet, 0 a mouse, 1 a finger. A capture override of the glyph family
+(debug.controller_glyph_family) can show touch glyphs for a mouse, so the carousel's arrows ask this too. */
+static int ui_last_pointer_finger = -1;
+/* port: whether the menus are driven by a finger: touch controls, unless the last pointer was a mouse (a mouse with
+touch legend pills still needs a click target to step a strip, Nov 23-24). */
+static boolean ui_input_is_finger(void)
+{
+	return halo_menu_pointer_controls() == 2 && ui_last_pointer_finger != 0;
+}
+
 /* port: a carousel with more cards than it shows keeps the list's two large arrows on every input but touch
 (a finger drags and taps the peeks); one place says whether they show and where they sit, for drawing and for
 the pointer's targets alike. */
@@ -6577,7 +6587,7 @@ static boolean ui_carousel_arrow_bounds(
 	int side,
 	rectangle2d *bounds)
 {
-	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || halo_menu_pointer_controls() == 2)
+	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || ui_input_is_finger())
 		return FALSE;
 	*bounds = side < 0 ? definition->list_header_bounds : definition->list_footer_bounds;
 	{
@@ -9347,6 +9357,7 @@ static void ui_widgets_process_mouse(
 			goto post_pointer_presses;
 		}
 		ui_mouse_radius = pointer.radius;
+		ui_last_pointer_finger = pointer.radius > 0;
 		if (ui_slider_process_pointer(&pointer))
 		{
 			ui_mouse_hover_pending = ui_mouse_click_pending = FALSE;
