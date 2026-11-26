@@ -6577,7 +6577,7 @@ static boolean ui_carousel_arrow_bounds(
 	int side,
 	rectangle2d *bounds)
 {
-	if (list->parameters.list.number_of_items <= 3 || halo_menu_pointer_controls() == 2)
+	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || halo_menu_pointer_controls() == 2)
 		return FALSE;
 	*bounds = side < 0 ? definition->list_header_bounds : definition->list_footer_bounds;
 	{
@@ -6647,13 +6647,8 @@ static void widget_instance_render_spinner_list(
 	struct bitmap_data *bitmap;
 	rectangle2d bounds;
 
-	if (!widget->visible)
+	if (!widget->visible || ui_widget_is_carousel(widget))
 		return;
-	if (ui_widget_is_carousel(widget))
-	{
-		ui_carousel_draw_arrows(widget, definition, clip_rect, offset, alpha_modifier);
-		return;
-	}
 	last_list_tab_direction = widget->parameters.list.last_list_tab_direction;
 	if (last_list_tab_direction)
 	{
@@ -10576,6 +10571,8 @@ static void widget_instance_render_recursive(
 	if (render_children && ui_widget_is_carousel(widget))
 	{
 		ui_carousel_render(widget, offset);
+		/* port: the arrows draw after the cards, so one pushed against the screen's edge is not under a peek */
+		ui_carousel_draw_arrows(widget, definition, clip_rect, offset, widget_instance_get_cumulative_alpha_modifier(widget));
 		render_children = FALSE;
 	}
 
