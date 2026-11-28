@@ -162,7 +162,8 @@ def command(sources, *, output=None, std="gnu11", includes=(), defines=(), libs=
     arguments += [f"-D{define}" for define in defines]
     arguments += [f"-I{include}" for include in includes]
     arguments += [str(option) for option in options]
-    inputs = ["-x", language, *sources, "-x", "none"] if language else sources
+    # no closing `-x none`: clang rejects one after the last input under -Werror; build() adds one before the stubs
+    inputs = ["-x", language, *sources] if language else sources
     if syntax_only:
         return [*compiler(apple), *arguments, "-fsyntax-only", *inputs]
     if not link:

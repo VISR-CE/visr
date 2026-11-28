@@ -21,7 +21,7 @@ def test_the_defaults_are_gnu11_wall_werror_and_lm_after_the_sources(monkeypatch
                       language='c') == [
         'clang', '-std=c11', '-Wall', '-Werror', '-Wextra', '-Wno-unused-function', '-m32',
         '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-DX=1', '-Iinc',
-        '-x', 'c', 'a.c', '-x', 'none', '-o', 'out', '-lz', '-lm']
+        '-x', 'c', 'a.c', '-o', 'out', '-lz', '-lm']
 
 
 def test_an_apple_build_uses_xcrun_and_a_mac_build_the_strict_wrapper(monkeypatch):
@@ -160,3 +160,12 @@ def test_a_syntax_check_writes_nothing_and_needs_no_output(monkeypatch):
         cc.command(['a.c'])
     with pytest.raises(ValueError, match='programs only'):
         cc.build(['a.c'], syntax_only=True, port_stubs=True)
+
+
+def test_a_language_closes_only_before_the_stub_objects(monkeypatch):
+    """Bug class: a closing `-x none` after the last input is an error under -Werror, so `language=` failed with
+    `link=False` and `syntax_only=True`."""
+    monkeypatch.setenv('CC', 'clang')
+    assert cc.command(['a.m'], output='a.o', language='objective-c', link=False)[-6:] == [
+        '-c', '-x', 'objective-c', 'a.m', '-o', 'a.o']
+    assert cc.command(['a.m'], language='objective-c', syntax_only=True)[-3:] == ['-x', 'objective-c', 'a.m']
