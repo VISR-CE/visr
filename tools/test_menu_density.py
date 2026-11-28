@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 import menu_geometry
+from probekit import cc
 from test_xbox_menus import generator
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,11 +106,9 @@ def test_comfortable_art_centers_labels_and_controls():
 
 
 def test_runtime_draws_row_art_inside_the_tap_band(tmp_path):
-    import shutil
     import subprocess
 
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required for the row drawing probe')
     source = (ROOT / 'source/interface/ui_widget.c').read_text()
     start = source.index('if (pc_menu_row_tall(widget->definition_tag_index))\n\t\t\tbounds.y1 = MIN(')
@@ -144,8 +143,8 @@ int main(void) {
 '''.replace('__CLAMP__', clamp)
     path, binary = tmp_path / 'row.c', tmp_path / 'row'
     path.write_text(harness)
-    subprocess.run([compiler, '-Wall', '-Wextra', '-Werror', '-iquote', str(ROOT / 'port/linux/include'), str(path),
-                    '-o', str(binary)], check=True)
+    cc.build([path], output=binary, extra_warnings=True, options=['-iquote', str(ROOT / 'port/linux/include')],
+             port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 

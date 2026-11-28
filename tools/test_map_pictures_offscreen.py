@@ -1,16 +1,15 @@
 """Map import frames use Metal's unpresented target without changing benchmark rules."""
 from pathlib import Path
 import subprocess
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_import_offscreen_rule(tmp_path):
     probe = tmp_path / "probe"
-    subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                    "-I", str(ROOT / "port/ios/host"),
-                    str(ROOT / "port/ios/tests/benchmark_offscreen_probe.c"),
-                    "-o", str(probe)], check=True)
+    cc.build([ROOT / "port/ios/tests/benchmark_offscreen_probe.c"], output=probe, std="c99", extra_warnings=True,
+             includes=[ROOT / "port/ios/host"], port_stubs=True)
     subprocess.run([str(probe), "map_pictures_import"], check=True)
 
 

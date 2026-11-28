@@ -7,10 +7,10 @@ probe's widget names say nothing (reading one aborts), so a name-based answer fa
 """
 
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 from unittest import SkipTest
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,8 +32,7 @@ def test_bar_actions_show_by_scope():
     meta = (ROOT / "port/linux/include/halo_menu_meta.h").read_text()
     pieces = [function(source, "static short ui_bar_slot_button(unsigned char slot)"),
               function(source, "static boolean ui_touch_legend_suppressed(struct widget_instance *widget)")]
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the bar scope probe")
     harness = r'''
 #include <assert.h>
@@ -78,6 +77,5 @@ int main(void) {
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(program)
-        subprocess.run([compiler, "-O1", "-Wall", "-Werror", "-Wno-unused-function", str(probe), "-o", str(binary)],
-                       check=True)
+        cc.build([probe], output=binary, relaxed=["unused-function"], options=["-O1"], port_stubs=True)
         subprocess.run([str(binary)], check=True)

@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -54,8 +55,7 @@ int main(void) {
     source = tmp_path / 'selection.c'
     binary = tmp_path / ('selection.exe' if os.name == 'nt' else 'selection')
     source.write_text(program)
-    subprocess.run([shutil.which('clang') or 'cc', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT),
-                    str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, extra_warnings=True, includes=[ROOT], port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 

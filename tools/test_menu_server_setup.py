@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import subprocess
+from probekit import cc
 
 from test_menu_cancel import block
 
@@ -87,7 +88,7 @@ int main(void)
 '''.replace('/* TABLES */', tables).replace('/* ROUTING */', routing).replace('/* ACTIONS */', actions)
     source, binary = tmp_path / 'setup.c', tmp_path / 'setup'
     source.write_text(program)
-    subprocess.run(['cc', '-Wall', '-Werror', str(source), '--output=' + str(binary)], check=True)
+    cc.build([source], output=binary, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -135,7 +136,7 @@ int main(void)
 '''.replace('/* FUNCTIONS */', functions)
     source, binary = tmp_path / 'scope.c', tmp_path / 'scope'
     source.write_text(program)
-    subprocess.run(['cc', '-Wall', '-Werror', str(source), '--output=' + str(binary)], check=True)
+    cc.build([source], output=binary, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -165,7 +166,7 @@ int main(void)
 '''.replace('/* FUNCTION */', function)
     source, binary = tmp_path / 'pointer.c', tmp_path / 'pointer'
     source.write_text(program)
-    subprocess.run(['cc', '-Wall', '-Werror', str(source), '--output=' + str(binary)], check=True)
+    cc.build([source], output=binary, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 

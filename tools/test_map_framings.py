@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import subprocess
+from probekit import cc
 import sys
 
 import pytest
@@ -139,10 +140,8 @@ def native_probe(tmp_path_factory):
     tmp_path = tmp_path_factory.mktemp('native-framing')
     root = Path(__file__).resolve().parents[1]
     executable = tmp_path / 'photo-probe'
-    subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror',
-                    '-I' + str(root / 'port/linux/game'),
-                    str(root / 'port/ios/tests/photo_framing_probe.c'),
-                    str(root / 'port/linux/game/photo_framing.c'), '-lm', '-o', str(executable)], check=True)
+    cc.build([root / 'port/ios/tests/photo_framing_probe.c', root / 'port/linux/game/photo_framing.c'],
+             output=executable, std='c99', extra_warnings=True, includes=[root / 'port/linux/game'], port_stubs=True)
     return executable
 
 

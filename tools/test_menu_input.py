@@ -1,8 +1,8 @@
 """Generated screen counterparts, without game data."""
 import importlib.util
 from pathlib import Path
-import shutil
 import subprocess
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +29,6 @@ int main(void) {
 }
 ''')
     binary = tmp_path / 'probe'
-    subprocess.run([shutil.which('cc'), '-std=c11', '-Dxbox=1', '-Wall', '-Werror', '-Wno-unused-function',
-                    '--include-directory=' + str(ROOT / 'port/linux/include'), str(source), '--output=' + str(binary)], check=True)
+    cc.build([source], output=binary, std='c11', defines=['xbox=1'], includes=[ROOT / 'port/linux/include'],
+             relaxed=['unused-function'], port_stubs=True)
     subprocess.run([str(binary)], check=True)

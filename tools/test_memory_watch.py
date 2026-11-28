@@ -6,14 +6,13 @@ the game.
     python -m pytest --quiet tools/test_memory_watch.py
 """
 
-import os
-import shutil
 import signal
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from probekit import cc
 from probe_timeouts import PROBE_RUN_SECONDS
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux signal and ucontext behavior")
@@ -361,9 +360,8 @@ int main(int argc, char **argv)
 
 @pytest.fixture(scope="module")
 def program(tmp_path_factory):
-    compiler = os.environ.get("CC", "clang")
-    if not shutil.which(compiler):
-        pytest.skip(f"no {compiler}")
+    if not cc.available():
+        pytest.skip("no C compiler")
     work = tmp_path_factory.mktemp("memory_watch")
     # (memory_watch.c's "platform.h" is found beside it first: the source is
     # compiled from a folder that has the test's)
@@ -371,8 +369,8 @@ def program(tmp_path_factory):
     (work / "memory_watch.c").write_text(SOURCE.read_text())
     (work / "main.c").write_text(MAIN)
     executable = work / "watch"
-    subprocess.run([compiler, "-std=gnu11", "-O1", "-g", "-Wall", "-Werror", "-Wno-unused-result", "-D_GNU_SOURCE", "-pthread", "-I", str(work),
-                    str(work / "main.c"), str(work / "memory_watch.c"), "-o", str(executable)], check=True)
+    cc.build([work / "main.c", work / "memory_watch.c"], output=executable, defines=["_GNU_SOURCE"], includes=[work],
+             relaxed=["unused-result"], options=["-O1", "-g", "-pthread"], port_stubs=True)
     return executable
 
 

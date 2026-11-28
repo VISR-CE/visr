@@ -1,8 +1,8 @@
 """Exercise the SDL event pump's press counting without a window."""
 
 from pathlib import Path
-import shutil
 import subprocess
+from probekit import cc
 
 import pytest
 
@@ -44,6 +44,5 @@ int main(void) {
 }
 ''')
     binary = tmp_path / "chord"
-    subprocess.run([shutil.which("cc"), "-std=c11", "-Wall", "-Werror", str(program),
-                    "--output=" + str(binary)], check=True)
+    cc.build([program], output=binary, std="c11", port_stubs=True)
     subprocess.run([str(binary)], check=True)
