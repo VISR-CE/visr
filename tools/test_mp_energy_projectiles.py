@@ -72,6 +72,6 @@ def test_successful_owned_battery_projectiles_exclude_misfires_and_failed_creati
     misfire = probe_source.block_in(fire, "if (!misfired)")
     path, binary = tmp_path / "energy.c", tmp_path / "energy"
     path.write_text(HARNESS.replace("__CREATED__", created).replace("__MISFIRE__", misfire))
-    cc.build([path], output=binary, std="gnu89", defines=["__STRICT_ANSI__"] if strict_math else [], relaxed=["c99-extensions"],
+    cc.build([path], output=binary, std="gnu89", game_unit=strict_math, relaxed=["c99-extensions"],
              sanitize=True, options=["-O2", "-fms-extensions", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
     subprocess.run([str(binary)], check=True)

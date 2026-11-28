@@ -117,3 +117,20 @@ def test_has_package_needs_pkg_config_and_the_package(monkeypatch):
     monkeypatch.setattr(cc.shutil, "which", lambda name: "/usr/bin/pkg-config")
     monkeypatch.setattr(cc.subprocess, "run", lambda query: subprocess.CompletedProcess(query, int(query[-1] != "sdl3")))
     assert cc.has_package("sdl3") and not cc.has_package("missing")
+
+
+def test_game_unit_compiles_as_the_linux_game_build_does():
+    """Bug class: a probe of the game's own code built strictly where the game is not, so it failed on Linux only
+    (glibc hides the C99 functions the game calls under gnu89 with `__STRICT_ANSI__`)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools import linux_build
+
+    assert f"-std={cc.GAME_UNIT_STD}" in linux_build.GAME_FLAGS
+    assert all(f"-D{define}" in linux_build.GAME_FLAGS for define in cc.GAME_UNIT_DEFINES)
+    assert all(f"-Wno-error={warning}" in linux_build.GAME_FLAGS for warning in cc.GAME_UNIT_RELAXED)
+    built = cc.command(["probe.c"], output="probe", std="gnu89", game_unit=True, relaxed=["c99-extensions"])
+    assert built[built.index("-std=gnu89"):built.index("probe.c")] == [
+        "-std=gnu89", "-Wall", "-Werror", "-Wno-implicit-function-declaration", "-Wno-c99-extensions",
+        "-D__STRICT_ANSI__"]
+    with pytest.raises(ValueError, match="compiles as gnu89"):
+        cc.command(["probe.c"], output="probe", std="c11", game_unit=True)

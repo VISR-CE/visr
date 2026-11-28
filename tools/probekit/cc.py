@@ -12,7 +12,7 @@ the same everywhere (tools/test_probe_conventions.py keeps new tests on it). The
 
 `options` adds the caller's other compiler options (`-O2`, `-g`, `-iquote DIR`, `-framework Foundation`, `-fobjc-arc`,
 `-pthread`, `-L DIR`) after the defaults and the structured ones, so the defaults still apply; it takes only the
-shapes `OPTION_SHAPES` and `OPTIONS_WITH_VALUES` name. `available()` says whether there is a compiler to skip on, `has_package(name)` whether pkg-config knows a package, and `package(name)` turns its flags into `includes`, `defines`, `libs` and `options`. `flags` replaces every default with the caller's own options, in the caller's order: the command is the compiler,
+shapes `OPTION_SHAPES` and `OPTIONS_WITH_VALUES` name. `available()` says whether there is a compiler to skip on, `has_package(name)` whether pkg-config knows a package, and `package(name)` turns its flags into `includes`, `defines`, `libs` and `options`. `game_unit=True` compiles a probe of the game's own code the way tools/linux_build.py does (gnu89, `__STRICT_ANSI__`). `flags` replaces every default with the caller's own options, in the caller's order: the command is the compiler,
 `flags`, the sources and `-o OUTPUT`. tools/ios_test.py's probes use it, so moving them onto `build` changed no
 option; they can move to the structured parameters one at a time.
 
@@ -114,8 +114,16 @@ def available(apple: bool = False) -> bool:
     return shutil.which("clang") is not None
 
 
+# How tools/linux_build.py compiles the game's own units (`GAME_FLAGS`): gnu89 with glibc limited to ISO C. glibc
+# then hides the C99 functions (`fabsf`, `hypotf`, `vsnprintf`, ...), and the game calls them implicitly declared, as
+# clang's library builtins; `game_unit=True` compiles a probe the same way, warning on everything else.
+GAME_UNIT_STD = "gnu89"
+GAME_UNIT_DEFINES = ("__STRICT_ANSI__",)
+GAME_UNIT_RELAXED = ("implicit-function-declaration",)
+
+
 def command(sources, *, output, std="gnu11", includes=(), defines=(), libs=(), language=None, extra_warnings=False,
-            relaxed=(), sanitize=False, bits=64, apple=False, options=(), flags=None) -> list[str]:
+            relaxed=(), sanitize=False, bits=64, apple=False, options=(), flags=None, game_unit=False) -> list[str]:
     """The compiler command `build` runs, without the host stub object."""
     sources = [str(source) for source in sources]
     if not sources:
@@ -125,10 +133,14 @@ def command(sources, *, output, std="gnu11", includes=(), defines=(), libs=(), l
         raise ValueError(f"build(options=...) adds options to the defaults; these belong elsewhere: {refused}")
     if flags is not None:
         structured = (std, tuple(includes), tuple(defines), tuple(libs), language, extra_warnings, tuple(relaxed),
-                      sanitize, bits, tuple(options))
-        if structured != ("gnu11", (), (), (), None, False, (), False, 64, ()):
+                      sanitize, bits, tuple(options), game_unit)
+        if structured != ("gnu11", (), (), (), None, False, (), False, 64, (), False):
             raise ValueError("build(flags=...) replaces every default; pass the other options inside flags")
         return [*compiler(apple), *map(str, flags), *sources, "-o", str(output)]
+    if game_unit:
+        if std not in ("gnu11", GAME_UNIT_STD):
+            raise ValueError(f"build(game_unit=True) compiles as {GAME_UNIT_STD}, not {std}")
+        std, defines, relaxed = GAME_UNIT_STD, [*GAME_UNIT_DEFINES, *defines], [*GAME_UNIT_RELAXED, *relaxed]
     arguments = [f"-std={std}", "-Wall", "-Werror"]
     if extra_warnings:
         arguments.append("-Wextra")

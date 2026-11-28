@@ -161,7 +161,7 @@ def test_actual_geometry_staging_respawn_and_input_adapter(tmp_path, strict_math
         raise SkipTest("A C compiler is required for the game arena probe")
     path,binary=tmp_path / "arena-game.c",tmp_path / "arena-game"
     path.write_text(HARNESS.replace("__SOURCE__",str(SOURCE)))
-    cc.build([path], output=binary, std="gnu89", defines=["__STRICT_ANSI__"] if strict_math else [], relaxed=["c99-extensions"],
+    cc.build([path], output=binary, std="gnu89", game_unit=strict_math, relaxed=["c99-extensions"],
              sanitize=True, options=["-O2", "-fms-extensions", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
     subprocess.run([str(binary)],check=True)
 
