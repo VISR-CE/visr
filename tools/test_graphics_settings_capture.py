@@ -187,15 +187,15 @@ int main(int argc, char **argv) {
 def test_performance_graphics_context_has_identical_guest_and_host_layout(tmp_path):
     import shutil
 
-    compiler = shutil.which("clang")
-    if not compiler:
+    if not cc.available():
         pytest.skip("Clang is required for the guest ABI cross-check")
     source = tmp_path / "graphics_abi.c"
     source.write_text('#include "game_perf_graphics.h"\n')
-    common = [compiler, "-std=c11", "-ffreestanding", "-fsyntax-only",
-              "--include-directory=" + str(ROOT / "port/runtime"), str(source)]
-    subprocess.run(common, check=True)
-    subprocess.run([*common, "--target=i386-unknown-none"], check=True)
+    cc.build([source], std="c11", syntax_only=True, includes=[ROOT / "port/runtime"], options=["-ffreestanding"])
+    # another target: build() cannot express --target
+    subprocess.run([shutil.which("clang") or "clang", "-std=c11", "-ffreestanding", "-fsyntax-only",
+                    "--include-directory=" + str(ROOT / "port/runtime"), str(source),
+                    "--target=i386-unknown-none"], check=True)
 
 
 def test_graphics_key_limits_agree_and_leave_headroom():

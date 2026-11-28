@@ -9,6 +9,7 @@ import pytest
 from xml.etree import ElementTree as ET
 import subprocess
 
+from probekit import cc
 from tools.test_controller_glyphs import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -132,8 +133,7 @@ int main(void) {
 """
     probe, binary = tmp_path / 'standard.c', tmp_path / 'standard'
     probe.write_text(program)
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-iquote', str(ROOT / 'port/linux/include'),
-                    str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=['multichar'], options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -216,8 +216,7 @@ int main(void) {
 '''
     probe, binary = tmp_path / 'toggle.c', tmp_path / 'toggle'
     probe.write_text(program)
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-iquote', str(ROOT / 'port/linux/include'),
-                    str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=['multichar'], options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -283,8 +282,8 @@ int main(void) {
 }
 ''')
     binary = tmp_path / 'dropdown'
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-std=c89', '-pedantic',
-                    '-iquote', str(ROOT / 'port/linux/include'), str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, std='c89', warnings=['pedantic'], relaxed=['multichar'],
+             options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -365,9 +364,7 @@ int main(void) {
 '''
     probe, binary = tmp_path / 'dropdown_limits.c', tmp_path / 'dropdown_limits'
     probe.write_text(program)
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar',
-                    '-iquote', str(ROOT / 'port/linux/include'), str(probe),
-                    '-lm', '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=['multichar'], options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -486,8 +483,7 @@ int main(void) {
 '''
     probe, binary = tmp_path / 'modal.c', tmp_path / 'modal'
     probe.write_text(program)
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-iquote', str(ROOT / 'port/linux/include'),
-                    str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=['multichar'], options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -576,8 +572,7 @@ int main(void) {
 '''
     probe, binary = tmp_path / 'drawing.c', tmp_path / 'drawing'
     probe.write_text(program)
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-iquote', str(ROOT / 'port/linux/include'),
-                    str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=['multichar'], options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -614,8 +609,8 @@ int main(void) {
 }
 ''')
     binary = tmp_path / 'slider'
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-std=c89', '-pedantic',
-                    '-iquote', str(ROOT / 'port/linux/include'), str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, std='c89', warnings=['pedantic'], relaxed=['multichar'],
+             options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -654,8 +649,8 @@ int main(void) {
 }
 ''')
     binary = tmp_path / 'held'
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-iquote', str(ROOT / 'port/ios/host'),
-                    '-iquote', str(ROOT / 'port/runtime/include'), str(source), '-o', str(binary), '-lm'], check=True)
+    cc.build([source], output=binary, relaxed=['multichar'],
+             options=['-iquote', str(ROOT / 'port/ios/host'), '-iquote', str(ROOT / 'port/runtime/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -779,8 +774,7 @@ int main(void) {
 '''
     probe, binary = tmp_path / 'capture.c', tmp_path / 'capture'
     probe.write_text(program)
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-iquote', str(ROOT / 'port/linux/include'),
-                    str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=['multichar'], options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 
@@ -869,8 +863,7 @@ int main(void) {
 '''
     probe, binary = tmp_path / 'slider-draw.c', tmp_path / 'slider-draw'
     probe.write_text(program)
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-iquote', str(ROOT / 'port/linux/include'),
-                    str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=['multichar'], options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 

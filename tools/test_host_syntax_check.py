@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc  # noqa: E402
 
 FIXTURE = '''\
 #include <TargetConditionals.h>
@@ -168,7 +169,7 @@ class GuestImageHeader(unittest.TestCase):
 
 
 # Mach-O symbols carry a leading underscore and ELF ones do not, so this runs only where the sweep does.
-@unittest.skipUnless(platform.system() == 'Darwin' and shutil.which('clang') and shutil.which('nm'), 'needs a Mac')
+@unittest.skipUnless(platform.system() == 'Darwin' and cc.available() and shutil.which('nm'), 'needs a Mac')
 class ImportDefinitionCheck(unittest.TestCase):
     """the class: a guest import defined only inside a conditionally compiled file compiles everywhere and
     fails the link where the condition is false"""
@@ -180,7 +181,7 @@ class ImportDefinitionCheck(unittest.TestCase):
             source = Path(folder) / f'{name}.c'
             source.write_text(text)
             obj = Path(folder) / f'0-{name}.o'
-            subprocess.run(['clang', '-c', '-o', str(obj), str(source)], check=True)
+            cc.build([source], output=obj, link=False)
             result.append(obj)
         return host_syntax_check.missing_definitions(result, listed=())
 
