@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from probekit import cc
 from tools import linux_build, net_report, ninja_syntax, profile_fixture
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -87,26 +88,25 @@ def check_compiler():
     in WSL)"""
     if os.name == "nt":
         return None
-    for name in ("clang", "cc", "gcc"):
-        if shutil.which(name):
-            return name
-    return None
+    return "clang" if cc.available() else None
 
 
 def build_check(tmp_path, sanitizers):
-    compiler = check_compiler()
-    if not compiler:
+    if not check_compiler():
         pytest.skip("needs a C compiler with POSIX threads (Linux, WSL)")
     program = tmp_path / ("profile_check" + "".join(f"_{name}" for name in sanitizers))
-    flags = [f"-fsanitize={','.join(sanitizers)}", "-fno-omit-frame-pointer"] if sanitizers else []
-    built = subprocess.run([compiler, "-std=gnu11", "-Wall", "-Werror", "-DHALO_PROFILE", "-pthread", "-g", "-O1",
-                            *flags, "-idirafter", "port/linux/include", "-Iport/linux/src",
-                            "-o", str(program),
-                            "tools/profile_check.c", *PROFILE_SOURCES],
-                           cwd=ROOT, capture_output=True, text=True)
-    if built.returncode != 0 and sanitizers and "sanitize" in built.stderr:
-        pytest.skip(f"{compiler} cannot build with {sanitizers}")
-    assert built.returncode == 0, built.stderr[-4000:]
+    # (thread has no structured parameter: sanitize=True is address and undefined together)
+    options = ["-pthread", "-g", "-O1", "-fno-omit-frame-pointer", "-idirafter", "port/linux/include"]
+    if sanitizers == ["thread"]:
+        options.append("-fsanitize=thread")
+    try:
+        cc.build(["tools/profile_check.c", *PROFILE_SOURCES], output=program, defines=["HALO_PROFILE"],
+                 includes=["port/linux/src"], sanitize=sanitizers == ["address", "undefined"], options=options,
+                 port_stubs=True)
+    except cc.BuildError as failure:
+        if sanitizers and "sanitize" in str(failure):
+            pytest.skip(f"clang cannot build with {sanitizers}")
+        raise
     return program
 
 
@@ -362,8 +362,7 @@ def test_windows_compile_command_parser_preserves_quoted_define_and_paths():
 
 
 def test_console_words_and_record_seconds_use_the_real_parser(tmp_path):
-    compiler = check_compiler()
-    if not compiler:
+    if not check_compiler():
         pytest.skip("needs a C compiler (Linux, WSL)")
     text = (ROOT / "port/linux/game/profile_console.c").read_text()
     word = text[text.index("static char const *profile_console_word("):text.index("/* ---------- public code */")]
@@ -407,8 +406,8 @@ int main(void) {
     return 0;
 }
 ''')
-    subprocess.run([compiler, "-std=gnu11", "-Wall", "-Werror", "-DHALO_PROFILE",
-                    "-I", str(ROOT / "port/linux/include"), str(code), "-o", str(program)], check=True)
+    cc.build([code], output=program, defines=["HALO_PROFILE"], includes=[ROOT / "port/linux/include"],
+             port_stubs=True)
     subprocess.run([str(program)], check=True)
 
 

@@ -3,7 +3,11 @@
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build/ios/probe/astc-encode'
@@ -11,16 +15,17 @@ BUILD = ROOT / 'build/ios/probe/astc-encode'
 
 def main():
     BUILD.mkdir(parents=True, exist_ok=True)
-    cc = ['xcrun', 'clang'] if os.uname().sysname == 'Darwin' else ['cc']
+    apple = os.uname().sysname == 'Darwin'
     cxx = ['xcrun', 'clang++'] if os.uname().sysname == 'Darwin' else ['c++']
     flags = ['-O2', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
-    subprocess.run([*cc, *flags, '--include-directory=port/linux/src', '-c',
-                    'port/linux/src/astc_rewrite.c', '--output', str(BUILD / 'rewrite.o')], cwd=ROOT, check=True)
+    options = ['-O2', '-g']
+    cc.build(['port/linux/src/astc_rewrite.c'], output=BUILD / 'rewrite.o', apple=apple, link=False, sanitize=True,
+             options=options, includes=['port/linux/src'])
     subprocess.run([*cxx, *flags, '-std=c++14', '--include-directory=port/linux/src',
                     'port/ios/tests/astc_alpha_probe.cpp', '--output', str(BUILD / 'alpha-probe')], cwd=ROOT, check=True)
     subprocess.run([str(BUILD / 'alpha-probe')], cwd=ROOT, check=True)
-    subprocess.run([*cc, *flags, '-Wall', '-Wextra', '-Werror',
-                    'port/ios/tests/astc_material_probe.c', '--output', str(BUILD / 'material-probe')], cwd=ROOT, check=True)
+    cc.build(['port/ios/tests/astc_material_probe.c'], output=BUILD / 'material-probe', apple=apple, sanitize=True,
+             extra_warnings=True, options=options, port_stubs=True)
     subprocess.run([str(BUILD / 'material-probe')], cwd=ROOT, check=True)
     source = (ROOT / 'port/linux/src/xbox_textures.c').read_text()
     functions = []
@@ -37,7 +42,8 @@ def main():
     reference += 'enum { _texel_dxt1, _texel_dxt3, _texel_dxt5 };\n' + '\n'.join(functions)
     reference += '\nvoid dxt_reference(int f,const uint8_t *b,unsigned long *p) { dxt_decode_level(f,b,4,4,1,p); }\n'
     (BUILD / 'reference.c').write_text(reference)
-    subprocess.run([*cc, *flags, '-c', str(BUILD / 'reference.c'), '--output', str(BUILD / 'reference.o')], cwd=ROOT, check=True)
+    cc.build([BUILD / 'reference.c'], output=BUILD / 'reference.o', apple=apple, link=False, sanitize=True,
+             options=options)
     vendor = ROOT / 'port/third_party/astcenc'
     subprocess.run([*cxx, *flags, '-std=c++14', '-DASTCENC_BLOCK_MAX_TEXELS=16',
                     '--include-directory=port/linux/src', f'--include-directory={vendor}',

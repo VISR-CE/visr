@@ -3,7 +3,11 @@
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build/ios/probe/astc-rewrite'
@@ -32,13 +36,14 @@ def main():
     reference += 'enum { _texel_dxt1, _texel_dxt3, _texel_dxt5 };\n' + '\n'.join(functions)
     reference += '\nvoid dxt_reference(int format, const uint8_t *block, unsigned long *pixels) { dxt_decode_level((unsigned char)format, block, 4, 4, 1, pixels); }\n'
     (BUILD / 'dxt_reference.c').write_text(reference)
-    cc = ['xcrun', 'clang'] if os.uname().sysname == 'Darwin' else ['cc']
+    apple = os.uname().sysname == 'Darwin'
     cxx = ['xcrun', 'clang++'] if os.uname().sysname == 'Darwin' else ['c++']
     flags = ['-O2', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
+    options = ['-O2', '-g']
     for path, output in [(BUILD / 'dxt_reference.c', BUILD / 'dxt_reference.o'),
                          (ROOT / 'port/linux/src/astc_rewrite.c', BUILD / 'astc_rewrite.o')]:
-        subprocess.run([*cc, *flags, '-Wall', '-Wextra', '-Werror', '--include-directory=port/linux/src',
-                        '-c', str(path), '--output', str(output)], cwd=ROOT, check=True)
+        cc.build([path], output=output, apple=apple, link=False, sanitize=True, extra_warnings=True, options=options,
+                 includes=['port/linux/src'])
     vendor = ROOT / 'port/third_party/astcenc-reference'
     subprocess.run([*cxx, *flags, '-std=c++14', '-DASTCENC_DECOMPRESS_ONLY', '-DASTCENC_BLOCK_MAX_TEXELS=16',
                     '--include-directory=port/linux/src', f'--include-directory={vendor}',

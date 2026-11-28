@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "port/ios/tests/test_tmpdir.h"
 NATIVE_TESTS = sorted([*(ROOT / "port/ios/tests").glob("*.[cm]"), *(ROOT / "port/ios/tests").glob("*.cpp"),
@@ -102,9 +104,7 @@ def program(tmp_path_factory):
     source = work / "probe.c"
     source.write_text(PROGRAM)
     binary = work / "probe"
-    result = subprocess.run([shutil.which("clang") or "cc", "-O0", "-Wall", "-Werror", "-I", str(HEADER.parent),
-                             str(source), "-o", str(binary)], capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
+    cc.build([source], output=binary, options=["-O0"], includes=[HEADER.parent], port_stubs=True)
     return binary
 
 
@@ -127,14 +127,12 @@ def test_a_real_probe_leaves_nothing_in_its_temp_root(tmp_path):
     binary = tmp_path / "config-probe"
     root = tmp_path / "root"
     root.mkdir()
-    try:
-        flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "sdl3"], text=True).split()
-    except (OSError, subprocess.CalledProcessError):
+    if not cc.available(apple=True) or not cc.has_package("sdl3"):
         pytest.skip("sdl3 is not installed")
-    build = subprocess.run([shutil.which("clang") or "cc", "-O2", "-Wl,-dead_strip", "-DHALO_ILP32=1", "-I" + str(ROOT / "port/linux/src"),
-                            "-I" + str(ROOT / "port/third_party/tomlc17"), str(ROOT / "port/ios/tests/config_probe.c"),
-                            *flags, "-o", str(binary)], capture_output=True, text=True)
-    assert build.returncode == 0, build.stderr[-500:]
+    sdl = cc.package("sdl3")
+    cc.build([ROOT / "port/ios/tests/config_probe.c"], output=binary, defines=["HALO_ILP32=1", *sdl["defines"]],
+             includes=[ROOT / "port/linux/src", ROOT / "port/third_party/tomlc17", *sdl["includes"]],
+             libs=sdl["libs"], options=["-O2", *sdl["options"]], apple=True, host_stubs=True)
     environment = {"TMPDIR": str(root), "PATH": "/usr/bin:/bin"}
     run = subprocess.run([str(binary)], env=environment, capture_output=True, cwd=ROOT)
     assert run.returncode == 0, run.stderr
@@ -147,6 +145,7 @@ def test_a_real_probe_leaves_nothing_in_its_temp_root(tmp_path):
 def test_helper_compiles_as_every_language_the_tests_use(tmp_path, language):
     source = tmp_path / "probe.c"
     source.write_text(PROGRAM)
+    # (cc.build(language=...) with syntax_only appends "-x none" after the last input, which -Werror refuses)
     result = subprocess.run([shutil.which("clang") or "cc", "-x", language, "-O0", "-Wall", "-I", str(HEADER.parent),
                              "-fsyntax-only", str(source)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
@@ -156,9 +155,7 @@ def test_a_template_that_does_not_fit_is_refused_not_cut(tmp_path):
     source = tmp_path / "short.c"
     source.write_text(SHORT)
     binary = tmp_path / "short"
-    result = subprocess.run([shutil.which("clang") or "cc", "-I", str(HEADER.parent), str(source), "-o", str(binary)],
-                            capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
+    cc.build([source], output=binary, includes=[HEADER.parent], port_stubs=True)
     long_root = tmp_path / ("x" * 60)
     long_root.mkdir()
     assert subprocess.run([str(binary)], env={"TMPDIR": str(long_root)}).returncode == 0

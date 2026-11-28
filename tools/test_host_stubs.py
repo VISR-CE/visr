@@ -14,12 +14,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import host_stubs
+from probekit import cc
 
 ROOT = host_stubs.ROOT
 STUBS = host_stubs.OUTPUT
 
 
 INCLUDES = host_stubs.INCLUDES
+STUB_INCLUDES = [include[2:] for include in INCLUDES]
 
 
 def ast_functions(header: Path) -> set[str]:
@@ -43,6 +45,7 @@ def ast_functions(header: Path) -> set[str]:
 
 
 def compile_stubs(output: Path, *flags: str) -> None:
+    # (cc.build(language=..., link=False) appends "-x none" after the last input, which -Werror refuses)
     subprocess.run(['xcrun', 'clang', '-c', '-x', 'objective-c', '-fno-objc-arc', '-fblocks', '-Wall', '-Wextra',
                     '-Werror', *INCLUDES, *flags, str(STUBS), '-o', str(output)], cwd=ROOT, check=True)
 
@@ -131,8 +134,9 @@ def main() -> None:
             }
         '''))
         executable = scratch / 'override'
-        subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Wextra', '-Werror', *INCLUDES, str(probe),
-                        str(scratch / 'stubs0.o'), '-o', str(executable)], cwd=ROOT, check=True)
+        # (linked with the stub object the test just compiled, so build()'s own host_stubs stay off)
+        cc.build([probe, scratch / 'stubs0.o'], output=executable, apple=True, std='c11', extra_warnings=True,
+                 includes=STUB_INCLUDES)
         subprocess.run([str(executable)], check=True)
     print('host stubs ok')
 
