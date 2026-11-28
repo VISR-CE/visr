@@ -1,18 +1,19 @@
 """Bound formation and observer input through production helpers and the actual stick consumer."""
 from pathlib import Path
-import shutil
 import subprocess
+import sys
 from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 HEADER = ROOT / "port/linux/include/benchmark_mp_arena.h"
 INPUT = (ROOT / "source/input/input_abstraction.c").read_text()
 
 
 def test_signed_formation_bounds_and_actual_observer_look_signs(tmp_path):
     assert HEADER.is_file(), "The generic signed arena helper is not implemented"
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the arena probe")
     start = INPUT.index("state->yaw = -right_stick.x;")
     end = INPUT.index("break;", start)
@@ -65,6 +66,5 @@ int main(void) {
 '''.replace("__CONSUMER__", consumer)
     path, binary = tmp_path / "arena.c", tmp_path / "arena"
     path.write_text(source)
-    subprocess.run([compiler,"-O2","-fsanitize=address,undefined","-iquote",str(HEADER.parent),
-                    str(path),"-lm","-o",str(binary)],check=True)
+    cc.build([path],output=binary,port_stubs=True,sanitize=True,options=["-O2","-iquote",str(HEADER.parent)])
     subprocess.run([str(binary)],check=True)

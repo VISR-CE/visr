@@ -2,7 +2,6 @@
 """Exercise the production split-screen divider with visible-window counts."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,7 +9,7 @@ from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 SOURCE = "source/interface/interface.c"
 
 
@@ -68,14 +67,13 @@ int main(void) {
 
 
 def test_dividers_follow_visible_windows() -> None:
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if compiler is None:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the divider probe")
     with tempfile.TemporaryDirectory(prefix="mp-divider-") as temporary:
         source = Path(temporary) / "divider.c"
         binary = Path(temporary) / "divider"
         source.write_text(HARNESS.replace("__DIVIDER_SOURCE__", probe_source.function(SOURCE, "interface_splitscreen_render")))
-        subprocess.run([compiler, "-O2", "-Wall", "-Wextra", "-Werror", str(source), "-o", str(binary)], check=True)
+        cc.build([source], output=binary, port_stubs=True, extra_warnings=True, options=["-O2"])
         subprocess.run([str(binary)], check=True)
 
 

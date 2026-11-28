@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 
 PATH = "port/ios/host/gpu_metal.m"
 SOURCE = ROOT / PATH
@@ -35,11 +35,9 @@ def test_zero_border_resource_transitions_select_and_bind_the_correct_sampler():
         generated = directory / "probe.m"
         generated.write_text(fixture.replace("/* PRODUCTION_SAMPLER_AND_BINDING */", actual))
         binary = directory / "probe"
-        subprocess.run([
-            "xcrun", "--sdk", "macosx", "clang", "-fobjc-arc", "-O1",
-            "-fsanitize=address,undefined", "-Iport/linux/src", "-Iport/ios/host",
-            "-framework", "Foundation", "-framework", "Metal", str(generated), "-o", str(binary),
-        ], cwd=ROOT, check=True)
+        cc.build([generated], output=binary, cwd=ROOT, apple=True, host_stubs=True, sanitize=True, relaxed=["unused-variable"],
+                 includes=["port/linux/src", "port/ios/host"],
+                 options=["-fobjc-arc", "-O1", "-framework", "Foundation", "-framework", "Metal"])
         # The capability is immutable in production; each mode needs empty caches.
         for native in ("legacy", "native"):
             subprocess.run([str(binary), native], cwd=ROOT, check=True)

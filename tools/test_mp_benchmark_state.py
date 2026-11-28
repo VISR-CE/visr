@@ -2,7 +2,6 @@
 """Observe real local and synthetic player datums through the production benchmark adapter."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,7 +10,7 @@ from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 SOURCE = "port/linux/game/benchmark_scenario.c"
 
 
@@ -190,8 +189,7 @@ int main(void) {
 
 
 def test_real_synthetic_datum_queue_and_projectile_observation() -> None:
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if compiler is None:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the MP state probe")
     helper = ""
     if probe_source.defined(SOURCE, "benchmark_mp_actor_fill"):
@@ -202,8 +200,7 @@ def test_real_synthetic_datum_queue_and_projectile_observation() -> None:
         path = Path(temporary) / "state.c"
         binary = Path(temporary) / "state"
         path.write_text(source)
-        subprocess.run([compiler, "-O2", "-Wall", "-iquote", str(ROOT / "port/linux/include"),
-                        str(path), "-o", str(binary)], check=True)
+        cc.build([path], output=binary, port_stubs=True, options=["-O2", "-iquote", str(ROOT / "port/linux/include")])
         subprocess.run([str(binary)], check=True)
 
 

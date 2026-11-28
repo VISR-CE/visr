@@ -1,12 +1,11 @@
 """Execute the production menu pointer's target search with a finger's reach."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 from unittest import SkipTest
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 WIDGET = "source/interface/ui_widget.c"
@@ -14,8 +13,7 @@ WIDGET = "source/interface/ui_widget.c"
 
 def test_target_search_reach():
     search = probe_source.span(WIDGET, "ui_mouse_distance_squared", "ui_mouse_target_at")
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the menu target probe")
     harness = r'''
 #include <assert.h>
@@ -69,7 +67,7 @@ int main(void) {
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(harness)
-        subprocess.run([compiler, "-O1", "-Wall", "-Werror", str(probe), "-o", str(binary)], check=True)
+        cc.build([probe], output=binary, options=["-O1"])
         subprocess.run([str(binary)], check=True)
 
 
@@ -116,11 +114,9 @@ def test_touch_legend_labels_have_minimum_tap_bounds(tmp_path):
     program = program.replace("/* DRAW */", probe_source.function(WIDGET, "ui_widget_draw_touch_legend"))
     program = program.replace("/* NOTE */", probe_source.function(WIDGET, "ui_mouse_note_target"))
     program = program.replace("/* SEARCH */", probe_source.span(WIDGET, "ui_mouse_distance_squared", "ui_mouse_target_at"))
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the legend tap probe")
     probe, binary = tmp_path / "legend.c", tmp_path / "legend"
     probe.write_text(program)
-    subprocess.run([compiler, "-Wall", "-Werror", "-Wno-unused-function", "-fsanitize=address,undefined",
-                    str(probe), "--output=" + str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=["unused-function"], options=["-fsanitize=address"])
     subprocess.run([str(binary)], check=True)

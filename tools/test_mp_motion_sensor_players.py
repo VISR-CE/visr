@@ -2,7 +2,6 @@
 """Run the production motion sensor scan with three and four local players."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,7 +9,7 @@ from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 SOURCE = ROOT / "source/interface/motion_sensor.c"
 
 
@@ -105,18 +104,14 @@ int main(void) {
 
 
 def run_probe(path: Path) -> None:
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if compiler is None:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the motion sensor probe")
     production = probe_source.function(path, "motion_sensor_update")
     with tempfile.TemporaryDirectory(prefix="mp-motion-sensor-") as temporary:
         source = Path(temporary) / "motion_sensor.c"
         binary = Path(temporary) / "motion_sensor"
         source.write_text(HARNESS.replace("__PRODUCTION_FUNCTION__", production))
-        subprocess.run([
-            compiler, "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-            str(source), "-o", str(binary),
-        ], check=True)
+        cc.build([source], output=binary, port_stubs=True, sanitize=True, options=["-O1", "-g", "-fno-omit-frame-pointer"])
         subprocess.run([str(binary)], check=True)
 
 

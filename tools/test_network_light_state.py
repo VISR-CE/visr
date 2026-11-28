@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 
 PATH = 'port/linux/game/network_objects.c'
 source = probe_source.read(PATH)
@@ -84,6 +84,5 @@ int main(void) {
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
     (path / 'probe.c').write_text(program)
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    str(path / 'probe.c'), '-o', str(path / 'probe')], check=True)
+    cc.build([path / 'probe.c'], output=path / 'probe', apple=True, host_stubs=True, sanitize=True)
     subprocess.run([str(path / 'probe')], check=True)
