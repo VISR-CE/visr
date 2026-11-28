@@ -601,6 +601,8 @@ int main(void)
         assert(column <= 48);
         assert(breaks == cases[i].breaks);
     }
+    /* help text only: no setting is written and no edit refused */
+    assert(writes == 0 && refusals == 0);
     free(help.parameters.text_box.text);
     return 0;
 }

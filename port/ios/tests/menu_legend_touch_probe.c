@@ -77,10 +77,9 @@ static int fast_ftol(float f) {return (int)f;}
 typedef struct {float i,j;} real_point2d_stub;
 struct dynamic_screen_vertex {pixel32 color;struct {float x,y;} texture_coordinates;struct {float x,y;} position;};
 struct rasterizer_dynamic_screen_geometry_parameters {struct {float i,j;} map_texture_scale[2],map_scale[2];struct bitmap_data *map[2];void *meter_parameters;int point_sampled,alpha_weighted,framebuffer_blend_function;};
-static pixel32 last_color;
 static int slice_count;static float slice_x0[4],slice_x1[4],slice_u0[4],slice_u1[4],slice_y0,slice_y1;
 static void rasterizer_psuedo_dynamic_screen_quad_draw(struct rasterizer_dynamic_screen_geometry_parameters *p,struct dynamic_screen_vertex *v) {
- drawn_bitmap=p->map[0];last_color=v[0].color;draw_count++;
+ drawn_bitmap=p->map[0];draw_count++;
  slice_x0[slice_count]=v[0].position.x;slice_x1[slice_count]=v[1].position.x;
  slice_u0[slice_count]=v[0].texture_coordinates.x;slice_u1[slice_count]=v[1].texture_coordinates.x;
  slice_y0=v[0].position.y;slice_y1=v[2].position.y;slice_count++;

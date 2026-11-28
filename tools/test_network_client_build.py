@@ -101,7 +101,7 @@ int main(void)
         assert(network_client_reliable_connection_read(&connection,message,&size,0));
         assert(size==756 && q.offset==756 && message[0]==0x2f48);
         network_distributed_handle_message(1,message,size);
-        assert(distributed_statistics.received==0 && connection.flags==0);
+        assert(distributed_statistics.received==0 && connection.flags==0 && !distributed_handling_batch);
         size=sizeof(message);
         assert(network_client_reliable_connection_read(&connection,message,&size,0));
         assert(size==8 && ((byte *)message)[2]==9 && q.offset==q.size);

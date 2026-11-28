@@ -47,9 +47,8 @@ static long ui_mouse_target_count;
 static int touch = 2, pills, texts;
 static struct widget_instance *menu_up;
 static struct widget_instance *ui_mouse_menu(void) { return menu_up; }
-static long font;
 int halo_menu_pointer_controls(void) { return touch; }
-static void draw_string_set_font(long index) { font = index; }
+static void draw_string_set_font(long index) { (void)index; }
 static void draw_string_set_format(long a, long b, long c) { (void)a; (void)b; (void)c; }
 static void draw_string_set_indents(long a, long b) { (void)a; (void)b; }
 static void draw_string_set_draw_mode(long a, long b, long c, long d, real_argb_color *e) { (void)a; (void)b; (void)c; (void)d; (void)e; }

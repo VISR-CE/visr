@@ -501,8 +501,11 @@ def test_the_probe_catches_a_relisting_that_finds_nothing_again(tmp_path):
     ui = (ROOT / 'source/interface/player_ui.c').read_text(encoding='latin-1')
 
     def no_op_relisting(functions):
+        # the mutant still reads the edited profile's type, as the real function does, so only behavior changes and
+        # the probe builds under -Wunused-but-set-global
         return _replace_function(functions, 'player_ui_find_cached_profiles_by_path',
-                                 'static void player_ui_find_cached_profiles_by_path(void) { }')
+                                 'static void player_ui_find_cached_profiles_by_path(void) '
+                                 '{ (void)player_ui_edit_profile_type; }')
 
     def no_op_relisted_post(functions):
         return _replace_function(functions, 'player_ui_post_saved_game_files_relisted',
