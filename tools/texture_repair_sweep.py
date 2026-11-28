@@ -14,6 +14,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -25,7 +28,7 @@ def main():
     data = args.data_root or Path(os.environ.get("HALO_REMOTE_ROOT", "")) / "data/Documents"
     if not (data / "maps").is_dir():
         sys.exit(f"no maps folder under {data}")
-    includes = [f"--include-directory={ROOT / p}" for p in
+    includes = [ROOT / p for p in
                 ("port/linux/src", "port/ios/host", "port/runtime", "port/third_party/astcenc", "port/runtime/include")]
     with tempfile.TemporaryDirectory(prefix="texture-repair-sweep-") as temp:
         build = Path(temp)
@@ -36,17 +39,16 @@ def main():
         sources += [str(p.relative_to(ROOT)) for p in sorted((ROOT / "port/third_party/astcenc").glob("*.cpp"))]
         for index, source in enumerate(sources):
             cxx = source.endswith(".cpp")
-            command = ["xcrun", "clang++" if cxx else "clang", "-O2", "-g", "-DASTCENC_BLOCK_MAX_TEXELS=16", *includes]
-            if cxx:
-                command += ["-std=c++14"]
-            if source.endswith(".m"):
-                command += ["-fobjc-arc", "-fblocks", "-DMETAL_GATE_NO_METALFX"]
             obj = build / f"{index}.o"
-            subprocess.run([*command, "-c", str(ROOT / source), "--output", str(obj)], check=True)
-            objects.append(str(obj))
+            # quiet (-w): the old commands had no warning options, and the vendored encoder is not warning-clean
+            cc.build([ROOT / source], output=obj, apple=True, product="object", quiet=True, cxx=cxx,
+                     std="c++14" if cxx else None,
+                     defines=["ASTCENC_BLOCK_MAX_TEXELS=16", *(["METAL_GATE_NO_METALFX"] if source.endswith(".m") else [])],
+                     includes=includes, options=["-O2", "-g", *(["-fobjc-arc", "-fblocks"] if source.endswith(".m") else [])])
+            objects.append(obj)
         executable = build / "sweep"
-        subprocess.run(["xcrun", "clang++", *objects, "-framework", "Foundation", "-framework", "Metal", "-framework",
-                        "AppKit", "-lz", "--output", str(executable)], check=True)
+        cc.build(objects, output=executable, apple=True, cxx=True, quiet=True, host_stubs=True, libs=["z"],
+                 options=["-framework", "Foundation", "-framework", "Metal", "-framework", "AppKit"])
         output = args.table.open("w") if args.table else None
         try:
             result = subprocess.run([str(executable), str(data)], stdout=output)

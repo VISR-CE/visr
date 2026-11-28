@@ -12,6 +12,7 @@ void host_config_string(const char *name,const char *fallback,char *out,size_t s
     snprintf(out,size,"%s",!strcmp(name,"debug.texture_astc")?"force":fallback);
 }
 double host_config_real(const char *name,double fallback) {(void)name;return fallback;}
+/* fake: prints the host log to stderr so a failing synthetic case explains itself */
 void host_logf(int level,const char *format,...) {
     (void)level;va_list args;va_start(args,format);vfprintf(stderr,format,args);va_end(args);fputc('\n',stderr);
 }

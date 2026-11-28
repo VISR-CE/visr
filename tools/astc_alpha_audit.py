@@ -16,7 +16,11 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc  # noqa: E402
 
 
 BRIDGE_HEADER = r'''
@@ -139,9 +143,9 @@ def build_probe(tree, build):
     (build / 'bridge.h').write_text(BRIDGE_HEADER)
     (build / 'bridge.cpp').write_text(BRIDGE_SOURCE)
     (build / 'reference.c').write_text(production_dxt_reference(tree))
-    includes = [f'--include-directory={tree / p}' for p in
+    includes = [tree / p for p in
                 ('port/linux/src', 'port/ios/host', 'port/runtime', 'port/third_party/astcenc', 'port/runtime/include')]
-    includes += [f'--include-directory={build}']
+    includes += [build]
     sources = [tree / p for p in ('port/linux/src/astc_rewrite.c', 'port/runtime/astc_store.c',
                'port/ios/host/host_map_identity.m', 'port/ios/tests/astc_alpha_audit.m',
                'port/linux/src/astc_encode.cpp', 'port/ios/host/host_astc_texture.c',
@@ -153,17 +157,14 @@ def build_probe(tree, build):
     for i, source in enumerate(sources):
         cxx = source.suffix == '.cpp'
         obj = build / f'{i}.o'
-        command = ['xcrun', 'clang++' if cxx else 'clang', '-O2', '-g',
-                   '-DASTCENC_BLOCK_MAX_TEXELS=16', *includes]
-        if cxx:
-            command += ['-std=c++14']
-        if source.suffix == '.m':
-            command += ['-fobjc-arc', '-fblocks', '-DMETAL_GATE_NO_METALFX']
-        subprocess.run([*command, '-c', str(source), '--output', str(obj)], check=True)
-        objects.append(str(obj))
+        # quiet (-w): the old commands had no warning options, and the vendored encoder is not warning-clean
+        cc.build([source], output=obj, apple=True, product='object', quiet=True, cxx=cxx, std='c++14' if cxx else None,
+                 defines=['ASTCENC_BLOCK_MAX_TEXELS=16', *(['METAL_GATE_NO_METALFX'] if source.suffix == '.m' else [])],
+                 includes=includes, options=['-O2', '-g', *(['-fobjc-arc', '-fblocks'] if source.suffix == '.m' else [])])
+        objects.append(obj)
     executable = build / 'audit'
-    subprocess.run(['xcrun', 'clang++', *objects, '-framework', 'Foundation', '-framework', 'Metal',
-                    '-framework', 'AppKit', '-lz', '--output', str(executable)], check=True)
+    cc.build(objects, output=executable, apple=True, cxx=True, quiet=True, host_stubs=True, libs=['z'],
+             options=['-framework', 'Foundation', '-framework', 'Metal', '-framework', 'AppKit'])
     return executable
 
 

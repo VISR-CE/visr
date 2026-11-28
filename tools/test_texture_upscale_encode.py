@@ -15,11 +15,8 @@ BUILD = ROOT / "build/ios/probe/texture-upscale-encode"
 def main():
     BUILD.mkdir(parents=True, exist_ok=True)
     apple = os.uname().sysname == "Darwin"
-    cxx = ["xcrun", "clang++"] if os.uname().sysname == "Darwin" else ["c++"]
-    flags = ["-O2", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
     directories = ("port/linux/src", "port/runtime", "port/ios/host", "port/third_party/bc7enc", "port/third_party/bc7enc16",
                    "port/third_party/astcenc")
-    includes = [f"--include-directory={ROOT / path}" for path in directories]
     common = dict(product="object", apple=apple, sanitize=True, options=["-O2", "-g"], includes=[ROOT / path for path in directories])
     objects = []
     for source in ("port/linux/src/astc_rewrite.c", "port/runtime/texture_cache.c", "port/linux/src/texture_override_cache.c",
@@ -36,10 +33,12 @@ def main():
     cc.build(["port/ios/host/texture_upscale_generate.m"], output=output, language="c", **common)
     objects.append(str(output))
     vendor = ROOT / "port/third_party/astcenc"
-    subprocess.run([*cxx, *flags, "-std=c++14", "-pthread", "-DASTCENC_BLOCK_MAX_TEXELS=16", *includes,
-                    "port/ios/tests/texture_upscale_encode_probe.cpp", "port/ios/host/texture_upscale_encode.cpp",
-                    "port/linux/src/astc_encode.cpp", "port/third_party/bc7enc/bc7enc.cpp", *map(str, sorted(vendor.glob("*.cpp"))), *objects,
-                    "--output", str(BUILD / "probe")], cwd=ROOT, check=True)
+    # quiet: the old command had no warning options, and the vendored encoders are not warning-clean
+    cc.build(["port/ios/tests/texture_upscale_encode_probe.cpp", "port/ios/host/texture_upscale_encode.cpp",
+              "port/linux/src/astc_encode.cpp", "port/third_party/bc7enc/bc7enc.cpp", *map(str, sorted(vendor.glob("*.cpp"))), *objects],
+             output=BUILD / "probe", apple=apple, cxx=True, std="c++14", sanitize=True, quiet=True,
+             options=["-O2", "-g", "-pthread"], defines=["ASTCENC_BLOCK_MAX_TEXELS=16"],
+             includes=[ROOT / path for path in directories])
     subprocess.run([str(BUILD / "probe")], cwd=ROOT, check=True)
 
 

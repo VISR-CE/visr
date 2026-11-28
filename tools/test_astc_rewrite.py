@@ -37,19 +37,17 @@ def main():
     reference += '\nvoid dxt_reference(int format, const uint8_t *block, unsigned long *pixels) { dxt_decode_level((unsigned char)format, block, 4, 4, 1, pixels); }\n'
     (BUILD / 'dxt_reference.c').write_text(reference)
     apple = os.uname().sysname == 'Darwin'
-    cxx = ['xcrun', 'clang++'] if os.uname().sysname == 'Darwin' else ['c++']
-    flags = ['-O2', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
     options = ['-O2', '-g']
     for path, output in [(BUILD / 'dxt_reference.c', BUILD / 'dxt_reference.o'),
                          (ROOT / 'port/linux/src/astc_rewrite.c', BUILD / 'astc_rewrite.o')]:
         cc.build([path], output=output, apple=apple, product="object", sanitize=True, extra_warnings=True, options=options,
                  includes=['port/linux/src'])
     vendor = ROOT / 'port/third_party/astcenc-reference'
-    subprocess.run([*cxx, *flags, '-std=c++14', '-DASTCENC_DECOMPRESS_ONLY', '-DASTCENC_BLOCK_MAX_TEXELS=16',
-                    '--include-directory=port/linux/src', f'--include-directory={vendor}',
-                    'port/ios/tests/astc_rewrite_probe.cpp', *map(str, sorted(vendor.glob('*.cpp'))),
-                    str(BUILD / 'astc_rewrite.o'), str(BUILD / 'dxt_reference.o'), '--output', str(BUILD / 'probe')],
-                   cwd=ROOT, check=True)
+    # quiet: the old command had no warning options, and the vendored decoder is not warning-clean
+    cc.build(['port/ios/tests/astc_rewrite_probe.cpp', *map(str, sorted(vendor.glob('*.cpp'))),
+              BUILD / 'astc_rewrite.o', BUILD / 'dxt_reference.o'],
+             output=BUILD / 'probe', apple=apple, cxx=True, std='c++14', sanitize=True, quiet=True, options=options,
+             defines=['ASTCENC_DECOMPRESS_ONLY', 'ASTCENC_BLOCK_MAX_TEXELS=16'], includes=['port/linux/src', vendor])
     subprocess.run([str(BUILD / 'probe')], cwd=ROOT, check=True)
 
 

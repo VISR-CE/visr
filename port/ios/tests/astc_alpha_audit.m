@@ -11,7 +11,6 @@ void host_config_string(const char *name,const char *fallback,char *out,size_t s
     snprintf(out,size,"%s",!strcmp(name,"debug.texture_astc")?"force":fallback);
 }
 double host_config_real(const char *name,double fallback) {(void)name;return fallback;}
-void host_logf(int level,const char *format,...) {(void)level;(void)format;}
 static void emit(NSDictionary *record,FILE *file) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:nil];
     assert(data);fwrite(data.bytes,1,data.length,file);fputc('\n',file);fflush(file);

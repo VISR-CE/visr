@@ -13,7 +13,6 @@ void host_texture_upscale_map_will_load(const char *name) {(void)name;}
 void host_texture_upscale_game_started(int is_game) {(void)is_game;}
 void host_config_string(const char *name,const char *fallback,char *out,size_t size) {(void)name;snprintf(out,size,"%s",fallback);}
 double host_config_real(const char *name,double fallback) {(void)name;return fallback;}
-void host_logf(int level,const char *format,...) {(void)level;(void)format;}
 
 static struct {
     unsigned long maps,textures,r565,dxt1,changed_textures,changed_texels,texels,violations,listed;
