@@ -4,7 +4,6 @@ port/ios/tests/astc_upload_probe.c.in
 port/ios/tests/astc_worker_probe.m
 port/ios/tests/audio_probe.c
 port/ios/tests/benchmark_menu_probe.m
-port/ios/tests/benchmark_overlay_probe.m
 port/ios/tests/benchmark_overlay_uikit_probe.m
 port/ios/tests/benchmark_startup_probe.c
 port/ios/tests/config_origins_probe.c

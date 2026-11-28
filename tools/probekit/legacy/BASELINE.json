@@ -1,14 +1,11 @@
 {
  "compile.txt": {
-  "test_astc_encode.py": 1,
-  "test_astc_rewrite.py": 1,
   "test_benchmark_menu.py": 1,
   "test_bmp_files.py": 2,
   "test_cache_file_formats.py": 1,
   "test_death_timing.py": 1,
   "test_delta.py": 1,
   "test_frame_workgroup_uikit.py": 1,
-  "test_graphics_settings_capture.py": 1,
   "test_guest_epoch.py": 1,
   "test_host_stubs.py": 1,
   "test_light_render_selection.py": 1,
@@ -20,8 +17,7 @@
   "test_profile.py": 3,
   "test_shadow_minimum_size.py": 1,
   "test_shadow_props.py": 1,
-  "test_texture_upscale_encode.py": 1,
-  "test_touch_menu_rows.py": 4
+  "test_touch_menu_rows.py": 1
  },
  "exempt.txt": {
   "test_linux_strict.py": 2,
@@ -321,12 +317,11 @@
   "test_xbox_menus.py": 20
  },
  "stubs.txt": {
-  "port/ios/tests/astc_alpha_audit.m": 7,
+  "port/ios/tests/astc_alpha_audit.m": 6,
   "port/ios/tests/astc_upload_probe.c.in": 3,
-  "port/ios/tests/astc_worker_probe.m": 7,
+  "port/ios/tests/astc_worker_probe.m": 6,
   "port/ios/tests/audio_probe.c": 8,
   "port/ios/tests/benchmark_menu_probe.m": 9,
-  "port/ios/tests/benchmark_overlay_probe.m": 1,
   "port/ios/tests/benchmark_overlay_uikit_probe.m": 6,
   "port/ios/tests/benchmark_startup_probe.c": 9,
   "port/ios/tests/config_origins_probe.c": 3,
@@ -347,7 +342,7 @@
   "port/ios/tests/game_thread_start_probe.m": 12,
   "port/ios/tests/game_thread_window_probe.c": 9,
   "port/ios/tests/graphics_live_probe.c": 3,
-  "port/ios/tests/host_frame_timeline_probe.c": 3,
+  "port/ios/tests/host_frame_timeline_probe.c": 2,
   "port/ios/tests/import_layout_probe.m": 10,
   "port/ios/tests/input_replay_probe.c": 4,
   "port/ios/tests/memory_probe.c": 1,
@@ -367,7 +362,7 @@
   "port/ios/tests/stereo_lod_probe.c": 1,
   "port/ios/tests/stereo_screen_probe.c": 2,
   "port/ios/tests/texture_repair_host_probe.m": 8,
-  "port/ios/tests/texture_repair_sweep.m": 7,
+  "port/ios/tests/texture_repair_sweep.m": 6,
   "port/ios/tests/texture_upscale_driver_probe.m": 25,
   "port/ios/tests/texture_upscale_generate_probe.c": 21,
   "port/ios/tests/texture_upscale_reader_probe.c": 1,
