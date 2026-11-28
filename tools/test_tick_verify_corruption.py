@@ -137,6 +137,7 @@ int main(int argc, char **argv)
         if (!strcmp(then, "allocate")) { void *another = NULL; phase = "allocate"; memory_pool_block_allocate(pool, &another, 64); }
         phase = "end"; tick_verify_end();
         phase = "next"; memory_pool_block_free(pool, &references[0]);
+        memory_pool_delete(pool); /* (a run that gets here exits leak-free, as LeakSanitizer on Linux checks) */
     }
     else
     {
@@ -155,6 +156,7 @@ int main(int argc, char **argv)
         if (!strcmp(then, "free")) { phase = "free"; lruv_block_delete(cache, block == datum_get(cache->blocks, blocks[1]) ? blocks[1] : blocks[2]); }
         phase = "end"; tick_verify_end();
         phase = "next"; lruv_block_new(cache, 32);
+        lruv_delete(cache);
     }
     printf("never\n");
     return 0;
