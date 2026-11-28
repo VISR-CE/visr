@@ -1,10 +1,9 @@
 """Exercise production HUD phases without advancing motion sensor history per frame."""
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -141,7 +140,7 @@ int main(void) {
         source = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         source.write_text(program.replace("/* FUNCTIONS */", functions))
-        subprocess.run([shutil.which("clang") or "cc", str(source), "-lm", "-o", str(binary)], check=True)
+        cc.build([source], output=binary, relaxed=["char-subscripts", "unused-variable"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 

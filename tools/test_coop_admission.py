@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 
 from harness import function
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -144,7 +145,7 @@ int main(void) {
 '''
     source, binary = tmp_path / 'admission.c', tmp_path / 'admission'
     source.write_text(harness + production + checks)
-    subprocess.run(['clang', '-std=gnu99', '-Werror', str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, std='gnu99', relaxed=['unused-but-set-variable'], port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -205,7 +206,7 @@ int main(void){
 '''
     source, binary = tmp_path / 'closed_join.c', tmp_path / 'closed_join'
     source.write_text(harness + production + checks)
-    subprocess.run(['clang', '-std=c11', '-Werror', str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, std='c11', port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 

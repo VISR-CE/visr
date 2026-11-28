@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 import pytest
-from probekit import source
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,7 +57,7 @@ int main(void) {
 }
 ''')
     binary = tmp_path / "graphics_state"
-    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", str(probe_file), "-o", str(binary)], check=True)
+    cc.build([probe_file], output=binary, extra_warnings=True, port_stubs=True)
     return subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.splitlines()
 
 
@@ -141,8 +141,8 @@ int main(int argc, char **argv) { @autoreleasepool {
 } return 0; }
 ''')
     binary = tmp_path / "validate"
-    subprocess.run(["xcrun", "clang", "-O1", "-Wall", "-Wextra", "-Werror", "-fobjc-arc", "-framework", "Foundation",
-        "-I", str(ROOT / "port/ios/host"), str(probe_file), "-o", str(binary)], check=True)
+    cc.build([probe_file], output=binary, apple=True, extra_warnings=True, includes=[ROOT / "port/ios/host"],
+             options=["-O1", "-fobjc-arc", "-framework", "Foundation"], host_stubs=True)
     subprocess.run([str(binary), *emitted], check=True)
 
 

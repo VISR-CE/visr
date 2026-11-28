@@ -2,6 +2,8 @@
 from pathlib import Path
 import subprocess
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -74,5 +76,5 @@ int main(void) {
 }
 ''')
     binary = tmp_path / "shadow_cache"
-    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", str(source), "-o", str(binary)], check=True)
+    cc.build([source], output=binary, extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)

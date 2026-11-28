@@ -1,12 +1,11 @@
 """The blended camera stays one tick apart after a frame that runs two ticks."""
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
 import pytest
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,7 +75,7 @@ int main(void)
 '''
 
 
-@pytest.mark.skipif(not shutil.which("cc"), reason="needs a C compiler")
+@pytest.mark.skipif(not cc.available(), reason="needs a C compiler")
 def test_camera_previous_is_one_tick_old():
     source = (ROOT / "port/linux/game/render_interpolation.c").read_text()
     names = ["lerp", "point_lerp", "vector_length", "vector_nlerp",
@@ -86,8 +85,7 @@ def test_camera_previous_is_one_tick_old():
         c = Path(directory) / "camera.c"
         binary = Path(directory) / "camera"
         c.write_text(program)
-        subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", "-Wno-unused-function",
-                        str(c), "-lm", "-o", str(binary)], check=True)
+        cc.build([c], output=binary, relaxed=["unused-function"], port_stubs=True)
         result = subprocess.run([str(binary)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
         assert result.stdout.endswith("ok\n")

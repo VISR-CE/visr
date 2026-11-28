@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "port/linux/game"
 
@@ -310,10 +312,8 @@ def test_interpolation_lead_follows_presentation(tmp_path):
     harness = tmp_path / "interpolation_lead_harness.c"
     harness.write_text(PREAMBLE + schedule_section() + DRIVER)
     executable = tmp_path / "interpolation-lead"
-    subprocess.run([
-        "cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(GAME),
-        str(harness), str(GAME / "interpolation_lead.c"), "-lm", "-o", str(executable),
-    ], check=True)
+    cc.build([harness, GAME / "interpolation_lead.c"], output=executable, std="c99", extra_warnings=True,
+             includes=[GAME], port_stubs=True)
     result = subprocess.run([str(executable)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 

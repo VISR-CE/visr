@@ -1,9 +1,8 @@
 """Exercise the production controller chord without launching the game."""
 from pathlib import Path
-import shutil
 import subprocess
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,16 +40,12 @@ static int config_boolean(const char *name){ (void)name; return @ENABLED@; } /* 
 
 
 def build_and_run(tmp_path, name, enabled, main):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    assert compiler, "a C compiler is required"
     source = (ROOT / "port/linux/src/xinput_sdl.c").read_text()
     chord = probe_source.function_in(source, "aim_pitch_offset_chord")
     source_file = tmp_path / (name + ".c")
     binary = tmp_path / name
     source_file.write_text(FIXTURE.replace("@ENABLED@", str(enabled)) + chord + main)
-    compile_result = subprocess.run([compiler, "-std=gnu11", "-O1", "-fsanitize=address,undefined",
-                                     str(source_file), "-lm", "-o", str(binary)], capture_output=True, text=True)
-    assert compile_result.returncode == 0, compile_result.stderr
+    cc.build([source_file], output=binary, sanitize=True, options=["-O1"], port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
@@ -131,16 +126,13 @@ static void platform_log(const char *format, const char *note){ (void)format; sn
 
 
 def run_knob_chord(tmp_path, name, enabled, main):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    assert compiler, "a C compiler is required"
     source = (ROOT / "port/linux/src/xinput_sdl.c").read_text()
     chord = probe_source.function_in(source, "knob_current") + "\n" + probe_source.function_in(source, "knob_cycle_chord")
     source_file = tmp_path / (name + ".c")
     source_file.write_text(KNOB_FIXTURE.replace("@ENABLED@", str(enabled)) + chord + main)
     binary = tmp_path / name
-    compiled = subprocess.run([compiler, "-std=gnu11", "-O1", "-fsanitize=address,undefined", "-I" + str(ROOT / "port/linux/src"),
-                               str(source_file), "-o", str(binary)], capture_output=True, text=True)
-    assert compiled.returncode == 0, compiled.stderr
+    cc.build([source_file], output=binary, sanitize=True, includes=[ROOT / "port/linux/src"], options=["-O1"],
+             port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
@@ -204,8 +196,6 @@ int main(void){
 
 
 def test_anisotropy_returns_to_the_setting_when_the_benchmark_clears_its_value(tmp_path):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    assert compiler, "a C compiler is required"
     source = (ROOT / "port/linux/src/d3d8_device.c").read_text()
     fixture = r'''
 #include <assert.h>
@@ -227,7 +217,5 @@ int main(void){
     source_file = tmp_path / "anisotropy.c"
     source_file.write_text(fixture)
     binary = tmp_path / "anisotropy"
-    compiled = subprocess.run([compiler, "-std=gnu11", "-O1", "-fsanitize=address,undefined", str(source_file), "-o",
-                               str(binary)], capture_output=True, text=True)
-    assert compiled.returncode == 0, compiled.stderr
+    cc.build([source_file], output=binary, sanitize=True, options=["-O1"], port_stubs=True)
     assert subprocess.run([str(binary)], capture_output=True, text=True).returncode == 0

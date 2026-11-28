@@ -1,12 +1,11 @@
 """A built-in default profile stores no name; it must still be able to play multiplayer."""
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 from unittest import SkipTest
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 HANDLERS = (ROOT / "source/interface/ui_widget_event_handler_functions.c").read_text()
@@ -57,8 +56,7 @@ def _condition(text):
 
 
 def _run(default_ok):
-    compiler = shutil.which("cc") or shutil.which("clang")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("no C compiler")
     clean = probe_source.function_in(PLAYERS, "player_name_clean")
     valid = probe_source.function_in(PLAYERS, "player_name_valid")
@@ -73,7 +71,7 @@ def _run(default_ok):
         path = Path(directory) / "probe.c"
         path.write_text(source)
         binary = Path(directory) / "probe"
-        subprocess.run([compiler, "-std=gnu99", "-w", "-o", str(binary), str(path)], check=True)
+        cc.build([path], output=binary, std="gnu99", port_stubs=True)
         return subprocess.run([str(binary)]).returncode
 
 

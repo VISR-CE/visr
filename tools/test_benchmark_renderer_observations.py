@@ -2,6 +2,8 @@
 from pathlib import Path
 import subprocess
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -13,7 +15,7 @@ def compile_and_run(tmp_path, name, source):
     path = tmp_path / (name + ".c")
     path.write_text(source)
     binary = tmp_path / name
-    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", str(path), "-o", str(binary)], check=True)
+    cc.build([path], output=binary, extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
