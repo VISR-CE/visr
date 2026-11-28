@@ -166,8 +166,8 @@ SCREENS = {
         "rows": [
             ("INTERNET PLAY:", "network.online", ON_OFF,
              "Host and join games over the internet by invite\nlinks; off keeps to the local network.", None),
-            ("JOIN FROM CLIPBOARD:", "network.join_from_clipboard", ON_OFF,
-             "Join the game of an invite link copied before\nswitching to the game.", None),
+            ("HOST VERSION:", "network.host_version", [("38", "38"), ("44", "44")],
+             "The version of games you host. 44 is what current\nCustom Edition players run; 38 is VISR's own.", None),
             ("CHECK FOR UPDATES:", "update.auto", ON_OFF,
              "Look for a new version when the game starts.", "desktop"),
             ("ICLOUD SAVES:", "host.cloud_saves", ON_OFF,

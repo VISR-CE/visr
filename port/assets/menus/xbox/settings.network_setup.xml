@@ -20,7 +20,7 @@
 	<widget name="xbox/settings/network_setup/options_menu" type="column_list" width="640" height="335" flags="pass_unhandled_to_focused_child up_down_tabs_children" visible_rows="6" description="xbox/settings/network_setup/help" row_top="73" row_pitch="39">
 		<data input="port settings help" />
 		<child widget="xbox/settings/network_setup/op_online" x="54" y="73" />
-		<child widget="xbox/settings/network_setup/op_join_from_clipboard" x="54" y="112" />
+		<child widget="xbox/settings/network_setup/op_host_version" x="54" y="112" />
 		<child widget="xbox/settings/network_setup/op_auto" x="54" y="151" platform="desktop" />
 		<child widget="xbox/settings/network_setup/op_cloud_saves" x="54" y="151" platform="cloud_saves" />
 		<child widget="xbox/settings/network_setup/op_player_names" x="54" y="190" />
@@ -40,13 +40,13 @@
 		<on event="stick_left" run="port setting changed" />
 		<on event="stick_right" run="port setting changed" />
 	</widget>
-	<widget name="xbox/settings/network_setup/op_join_from_clipboard" width="512" height="39" flags="pass_unhandled_to_focused_child" bitmap="xbox/bitmaps/row_36/option_bkds" color="#FF2896FF" top="0" row="tall">
-		<child widget="xbox/settings/network_setup/join_from_clipboard_label" y="5" />
-		<child widget="xbox/settings/network_setup/join_from_clipboard_spinner" x="319" y="6" />
+	<widget name="xbox/settings/network_setup/op_host_version" width="512" height="39" flags="pass_unhandled_to_focused_child" bitmap="xbox/bitmaps/row_36/option_bkds" color="#FF2896FF" top="0" row="tall">
+		<child widget="xbox/settings/network_setup/host_version_label" y="5" />
+		<child widget="xbox/settings/network_setup/host_version_spinner" x="319" y="6" />
 	</widget>
-	<widget name="xbox/settings/network_setup/join_from_clipboard_label" type="text" controller="1" width="300" height="22" string_list="xbox/settings/network_setup/labels" string_index="1" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
+	<widget name="xbox/settings/network_setup/host_version_label" type="text" controller="1" width="300" height="22" string_list="xbox/settings/network_setup/labels" string_index="1" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4">
 	</widget>
-	<widget name="xbox/settings/network_setup/join_from_clipboard_spinner" type="spinner" left="66" top="2" width="80" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="ON|OFF" strings_ids="xbox.settings_network_setup.xbox_settings_network_setup_join_from_clipboard_spinner.s0|xbox.settings_network_setup.xbox_settings_network_setup_join_from_clipboard_spinner.s1" setting="network.join_from_clipboard" values="true|false" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="xbox/bitmaps/arrow_sm_left" footer_bitmap="xbox/bitmaps/arrow_sm_right" header_bounds="7 57 19 63" footer_bounds="7 149 19 155">
+	<widget name="xbox/settings/network_setup/host_version_spinner" type="spinner" left="66" top="2" width="80" height="20" flags="pass_unhandled_to_focused_child left_right_tabs_items" strings="38|44" strings_ids="xbox.settings_network_setup.xbox_settings_network_setup_host_version_spinner.s0|xbox.settings_network_setup.xbox_settings_network_setup_host_version_spinner.s1" setting="network.host_version" values="38|44" font="ui\large_ui" color="#FF2896FF" align="center" text_y="1" header_bitmap="xbox/bitmaps/arrow_sm_left" footer_bitmap="xbox/bitmaps/arrow_sm_right" header_bounds="7 57 19 63" footer_bounds="7 149 19 155">
 		<on event="created" run="port setting load" />
 		<on event="left" run="port setting changed" />
 		<on event="right" run="port setting changed" />
@@ -122,7 +122,7 @@
 	</widget>
 	<strings name="xbox/settings/network_setup/labels">
 		<string text="INTERNET PLAY:" id="xbox.settings_network_setup.xbox_settings_network_setup_labels.internet_play" />
-		<string text="JOIN FROM CLIPBOARD:" id="xbox.settings_network_setup.xbox_settings_network_setup_labels.join_from_clipboard" />
+		<string text="HOST VERSION:" id="xbox.settings_network_setup.xbox_settings_network_setup_labels.host_version" />
 		<string text="CHECK FOR UPDATES:" id="xbox.settings_network_setup.xbox_settings_network_setup_labels.check_for_updates" />
 		<string text="ICLOUD SAVES:" id="xbox.settings_network_setup.xbox_settings_network_setup_labels.icloud_saves" />
 		<string text="PLAYER NAMES:" id="xbox.settings_network_setup.xbox_settings_network_setup_labels.player_names" />
@@ -132,7 +132,7 @@
 	<strings name="xbox/settings/network_setup/help_strings">
 		<string text="" />
 		<string text="Host and join games over the internet by invite\nlinks; off keeps to the local network." id="xbox.settings_network_setup.xbox_settings_network_setup_help_strings.host_and_join_games_over_the_int_073f36" />
-		<string text="Join the game of an invite link copied before\nswitching to the game." id="xbox.settings_network_setup.xbox_settings_network_setup_help_strings.join_the_game_of_an_invite_link__48a726" />
+		<string text="The version of games you host. 44 is what current\nCustom Edition players run; 38 is VISR's own." id="xbox.settings_network_setup.xbox_settings_network_setup_help_strings.the_version_of_games_you_host_44_787a98" />
 		<string text="Look for a new version when the game starts." id="xbox.settings_network_setup.xbox_settings_network_setup_help_strings.look_for_a_new_version_when_the__dbc4f7" />
 		<string text="Sync saves with iCloud. Turning on applies next\nlaunch; turning off stops syncing now." id="xbox.settings_network_setup.xbox_settings_network_setup_help_strings.sync_saves_with_icloud_turning_o_9960ef" />
 		<string text="In multiplayer, whose names are drawn above their\nheads." id="xbox.settings_network_setup.xbox_settings_network_setup_help_strings.in_multiplayer_whose_names_are_d_56dd26" />

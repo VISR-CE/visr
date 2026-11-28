@@ -2135,20 +2135,20 @@ network_setup = "NETWORK SETUP"
 
 [xbox.settings_network_setup.xbox_settings_network_setup_help_strings]
 host_and_join_games_over_the_int_073f36 = "Host and join games over the internet by invite\\nlinks; off keeps to the local network."
-join_the_game_of_an_invite_link__48a726 = "Join the game of an invite link copied before\\nswitching to the game."
+the_version_of_games_you_host_44_787a98 = "The version of games you host. 44 is what current\\nCustom Edition players run; 38 is VISR's own."
 look_for_a_new_version_when_the__dbc4f7 = "Look for a new version when the game starts."
 sync_saves_with_icloud_turning_o_9960ef = "Sync saves with iCloud. Turning on applies next\\nlaunch; turning off stops syncing now."
 in_multiplayer_whose_names_are_d_56dd26 = "In multiplayer, whose names are drawn above their\\nheads."
 experimental_games_on_custom_edi_810bdd = "Experimental: games on Custom Edition maps, and\\nsharing those maps. Select to change it."
 hide_offensive_words_in_names_an_3dfd19 = "Hide offensive words in names and text from\\nother players, maps, and mods as stars."
 
-[xbox.settings_network_setup.xbox_settings_network_setup_join_from_clipboard_spinner]
-s0 = "ON"
-s1 = "OFF"
+[xbox.settings_network_setup.xbox_settings_network_setup_host_version_spinner]
+s0 = "38"
+s1 = "44"
 
 [xbox.settings_network_setup.xbox_settings_network_setup_labels]
 internet_play = "INTERNET PLAY:"
-join_from_clipboard = "JOIN FROM CLIPBOARD:"
+host_version = "HOST VERSION:"
 check_for_updates = "CHECK FOR UPDATES:"
 icloud_saves = "ICLOUD SAVES:"
 player_names = "PLAYER NAMES:"

@@ -49,7 +49,7 @@ FILE_ONLY_PLAYER = {
     'network.address', 'network.broadcast', 'network.lan_broadcast', 'network.online_ask', 'network.tunnel_port',
     'network.background_grace', 'network.public_lobby', 'network.delta_browse', 'network.delta_table',
     'network.delta_peer', 'network.delta_announce', 'network.delta_url', 'network.host_public',
-    'network.host_version', 'network.map_share', 'network.map_share_upload', 'network.coop_public',
+    'network.join_from_clipboard', 'network.map_share', 'network.map_share_upload', 'network.coop_public',
     'network.coop_friendly_fire', 'network.coop_own_friendly_fire', 'network.coop_ally_friendly_fire',
     'network.coop_enemies_mode', 'network.coop_enemies', 'network.coop_enemies_multiplier',
     'network.brokers_file', 'network.stun_servers', 'network.block_mouse_aim_assist',
