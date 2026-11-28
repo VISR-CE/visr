@@ -28,11 +28,14 @@ def main():
         output = BUILD / (Path(source).stem + ".o")
         cc.build([source], output=output, **common)
         objects.append(str(output))
-    for source, extra in (("port/ios/tests/texture_upscale_generate_probe.c", {"defines": ["main=texture_upscale_generate_probe_main"]}),
-                          ("port/ios/host/texture_upscale_generate.m", {"language": "c"})):
-        output = BUILD / (Path(source).stem + ".o")
-        cc.build([source], output=output, **common, **extra)
-        objects.append(str(output))
+    output = BUILD / "texture_upscale_generate_probe.o"
+    cc.build(["port/ios/tests/texture_upscale_generate_probe.c"], output=output, defines=["main=texture_upscale_generate_probe_main"], **common)
+    objects.append(str(output))
+    # `-x c` on a lone source: build() ends the inputs with `-x none`, which clang rejects as unused (-Werror)
+    output = BUILD / "texture_upscale_generate.o"
+    subprocess.run([*(["xcrun", "clang"] if apple else ["cc"]), *flags, *includes, "-x", "c", "-c",
+                    "port/ios/host/texture_upscale_generate.m", "--output", str(output)], cwd=ROOT, check=True)
+    objects.append(str(output))
     vendor = ROOT / "port/third_party/astcenc"
     subprocess.run([*cxx, *flags, "-std=c++14", "-pthread", "-DASTCENC_BLOCK_MAX_TEXELS=16", *includes,
                     "port/ios/tests/texture_upscale_encode_probe.cpp", "port/ios/host/texture_upscale_encode.cpp",
