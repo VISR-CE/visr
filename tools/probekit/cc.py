@@ -69,7 +69,7 @@ def compiler(apple: bool, cxx: bool = False, target: str | None = None, sdk: str
     if apple:
         return ["xcrun", *(["--sdk", sdk] if sdk else []), "clang++" if cxx else "clang"]
     if cxx:
-        return [os.environ.get("CXX") or "clang++"]
+        return [os.environ.get("CXX") or ("clang++" if shutil.which("clang++") else "c++")]
     if os.environ.get("CC"):
         return [os.environ["CC"]]
     if not target and platform.system() == "Darwin" and os.environ.get("HALO_LINUX_STRICT") != "0":
@@ -130,7 +130,7 @@ def available(apple: bool = False, cxx: bool = False) -> bool:
     if apple:
         return platform.system() == "Darwin" and shutil.which("xcrun") is not None
     if cxx:
-        return shutil.which((os.environ.get("CXX") or "clang++").split()[0]) is not None
+        return shutil.which((os.environ.get("CXX") or "clang++").split()[0]) is not None or shutil.which("c++") is not None
     if os.environ.get("CC"):
         return shutil.which(os.environ["CC"].split()[0]) is not None
     return shutil.which("clang") is not None
@@ -151,7 +151,8 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
     defaults, as `relaxed` turns them off; `quiet=True` builds frozen or vendored code with `-w` in place of
     `-Wall -Werror`. `product` is a "program" (linked, with `-lm`), an "object" (`-c`) or a "syntax" check
     (`-fsyntax-only`, no `output`) or a "shared" library (`-shared -fPIC`); see PRODUCTS. `cxx=True` compiles and
-    links as C++ (clang++, `std` gnu++14 by default; gnu11 for C); `target` builds for another target
+    links as C++ (clang++, else c++; `std` gnu++14 by default, gnu11 for C; it only picks the compiler, so `flags=`
+    takes it too; build C units as objects first, since clang++ warns on a .c input); `target` builds for another target
     (`--target=`); `sdk` names the Apple SDK (`xcrun --sdk`), with apple=True only."""
     sources = [str(source) for source in sources]
     if not sources:
@@ -216,6 +217,9 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
         raise ValueError(f"build(product={product!r}): the stubs are linked into programs only")
     if host_stubs and not options.get("apple"):
         raise ValueError("host_stubs=True needs apple=True: the stubs are Objective-C (port/ios/tests/host_stubs.c)")
+    if host_stubs and (options.get("target") or options.get("sdk")):
+        raise ValueError("host_stubs=True builds a macOS object; it takes no target= or sdk= (keep the probe's own "
+                         "copies, or use port_stubs=True)")
     if host_stubs or port_stubs:
         if str(ROOT / "tools") not in sys.path:
             sys.path.insert(0, str(ROOT / "tools"))
@@ -226,7 +230,9 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
                  if not (str(option).startswith("-std=") and "++" in str(option))]
         directory = Path(stub_directory or output.parent)
         objects = [stubs.stub_object(directory, stub_flags(given))] if host_stubs else []
-        objects.append(stubs.port_stub_object(directory, compiler(bool(options.get("apple"))),
+        # the port stubs build for the probe's own target and SDK (port_stub_flags keeps its --target=)
+        objects.append(stubs.port_stub_object(directory, compiler(bool(options.get("apple")), False,
+                                                                  options.get("target"), options.get("sdk")),
                                               stubs.port_stub_flags(given)))
         at = next(i for i in range(len(arguments) - 1) if arguments[i] == "-o" and arguments[i + 1] == str(output))
         arguments[at:at] = ["-x", "none", *map(str, objects)]   # with the inputs: libraries (-lm) come after them

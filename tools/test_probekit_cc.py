@@ -206,3 +206,19 @@ def test_cxx_target_sdk_and_shared_products(monkeypatch):
         cc.command(['a.c'], output='a', sdk='iphonesimulator')
     with pytest.raises(ValueError, match='programs only'):
         cc.build(['a.c'], output='a.so', product='shared', port_stubs=True)
+
+
+def test_stubs_follow_the_probes_target_and_never_take_a_cxx_standard(monkeypatch, tmp_path):
+    """Bug class: the stubs were built for the host whatever the probe's target, and could get its C++ standard."""
+    import host_stubs
+    calls = []
+    monkeypatch.setattr(host_stubs, 'port_stub_object', lambda directory, compiler, flags: calls.append(
+        (compiler, flags)) or tmp_path / 'port.o')
+    monkeypatch.setattr(cc.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, ''))
+    monkeypatch.setenv('CC', 'clang')
+    cc.build(['a.c'], output=tmp_path / 'a', target='i686-linux-gnu', port_stubs=True)
+    cc.build(['a.cpp'], output=tmp_path / 'b', cxx=True, port_stubs=True)
+    assert '--target=i686-linux-gnu' in calls[0][1]
+    assert not any(flag.startswith('-std=') and '++' in flag for flag in calls[1][1])
+    with pytest.raises(ValueError, match='takes no target'):
+        cc.build(['a.m'], output=tmp_path / 'c', apple=True, sdk='iphonesimulator', host_stubs=True)
