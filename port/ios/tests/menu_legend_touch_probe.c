@@ -55,13 +55,7 @@ typedef float real;
 typedef unsigned int pixel32;
 static int draw_count;
 static short ui_mouse_legend_label_width(struct widget_instance *l,struct ui_widget_definition const *d,short f) {(void)l;(void)d;(void)f;return 70;}
-static long draw_string_get_font(void) {return NONE;}
-static void draw_string_set_font(long f) {(void)f;}
-static void draw_string_set_format(int a,int b,int c) {(void)a;(void)b;(void)c;}
-static void draw_string_set_indents(int a,int b) {(void)a;(void)b;}
 typedef int wchar_stub;
-/* every caption measures 70 wide */
-static short ui_widget_port_text_width(wchar_t const *t) {(void)t;return 70;}
 static float stub_bottom=480.0f,stub_ppu=0.78125f;
 void halo_screen_menu_visible_bottom(float *b,float *p) {*b=stub_bottom;*p=stub_ppu;}
 #define BITMAP_GROUP_TAG 1

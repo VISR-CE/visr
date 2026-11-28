@@ -93,7 +93,7 @@ def test_browser_names_the_advertised_mode_before_join(tmp_path):
                               '"' + str(ROOT / "port/linux/include/halo_network_content.h") + '"')
     probe, binary = tmp_path / "browser.c", tmp_path / "browser"
     probe.write_text(program)
-    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11", relaxed=["unused-function"],
+    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11",
              options=["-pthread", "-iquote", str(ROOT / "port/linux/src"), "-iquote", str(ROOT / "port/linux/include")],
              port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)

@@ -40,10 +40,7 @@ static void text_set(struct widget_instance *widget, wchar_t const *text) { wcsn
 static void browser_name_set(struct widget_instance *widget, wchar_t *text) { text_set(widget, text); }
 static void visible_set(struct widget_instance *widget, int visible) { if (widget == &dedicated_icon) dedicated_visible = visible; }
 static void game_map_name(struct advertised_game *game, wchar_t *text) { (void)game; wcscpy(text, L"Blood Gulch"); }
-static int advertised_in_progress(struct advertised_game *game) { (void)game; return 0; }
 static unsigned advertised_kind(struct advertised_game *game) { (void)game; return kind; }
-static unsigned network_game_client_advertised_game_version(void *client, struct advertised_game *game)
-{ (void)client; (void)game; return version; }
 static void *global_network_game_client_get(void) { return NULL; }
 static int network_game_client_advertised_game_compatible(void *client, struct advertised_game *game, int tell)
 { (void)client; (void)game; (void)tell; return !kind && version == 38; }
@@ -61,10 +58,6 @@ static void usnprintf(wchar_t *text, size_t count, wchar_t const *format, ...)
 	}
 	native[n] = 0; va_start(args, format); vswprintf(text, count, native, args); va_end(args);
 }
-/* (no device limit here: the BIG mark and its ticker text are menu_functions.c's) */
-static long player_capacity(void) { return 0; }
-static int player_capacity_exceeded(long players) { (void)players; return 0; }
-static int player_capacity_marked(long players, long maximum_players) { (void)players; (void)maximum_players; return 0; }
 
 /* DECLARATIONS */
 static void render_row(void)
