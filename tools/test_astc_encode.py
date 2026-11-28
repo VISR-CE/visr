@@ -19,9 +19,8 @@ def main():
     options = ['-O2', '-g']
     cc.build(['port/linux/src/astc_rewrite.c'], output=BUILD / 'rewrite.o', apple=apple, product="object", sanitize=True,
              options=options, includes=['port/linux/src'])
-    # quiet: the old command had no warning options, and the vendored encoder is not warning-clean
     cc.build(['port/ios/tests/astc_alpha_probe.cpp'], output=BUILD / 'alpha-probe', apple=apple, cxx=True, std='c++14',
-             sanitize=True, quiet=True, options=options, includes=['port/linux/src'])
+             sanitize=True, options=options, includes=['port/linux/src'])
     subprocess.run([str(BUILD / 'alpha-probe')], cwd=ROOT, check=True)
     cc.build(['port/ios/tests/astc_material_probe.c'], output=BUILD / 'material-probe', apple=apple, sanitize=True,
              extra_warnings=True, options=options, port_stubs=True)
@@ -44,10 +43,18 @@ def main():
     cc.build([BUILD / 'reference.c'], output=BUILD / 'reference.o', apple=apple, product="object", sanitize=True,
              options=options)
     vendor = ROOT / 'port/third_party/astcenc'
-    cc.build(['port/ios/tests/astc_encode_probe.cpp', 'port/linux/src/astc_encode.cpp',
-              *map(str, sorted(vendor.glob('*.cpp'))), BUILD / 'rewrite.o', BUILD / 'reference.o'],
-             output=BUILD / 'probe', apple=apple, cxx=True, std='c++14', sanitize=True, quiet=True, options=options,
-             defines=['ASTCENC_BLOCK_MAX_TEXELS=16'], includes=['port/linux/src', vendor])
+    define = ['ASTCENC_BLOCK_MAX_TEXELS=16']
+    includes = ['port/linux/src', vendor]
+    vendored = []
+    for source in sorted(vendor.glob('*.cpp')):
+        # the vendored encoder is not warning-clean: -w for it alone
+        vendored.append(BUILD / (source.stem + '.o'))
+        cc.build([source], output=vendored[-1], apple=apple, product='object', cxx=True, std='c++14', sanitize=True,
+                 quiet=True, options=options, defines=define, includes=includes)
+    cc.build(['port/ios/tests/astc_encode_probe.cpp', 'port/linux/src/astc_encode.cpp', *vendored,
+              BUILD / 'rewrite.o', BUILD / 'reference.o'],
+             output=BUILD / 'probe', apple=apple, cxx=True, std='c++14', sanitize=True, options=options,
+             defines=define, includes=includes)
     subprocess.run([str(BUILD / 'probe')], cwd=ROOT, check=True)
 
 

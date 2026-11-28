@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probekit import cc  # noqa: E402
+from astc_probe_build import build_metal_astc_probe  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,27 +28,9 @@ def main():
     data = args.data_root or Path(os.environ.get("HALO_REMOTE_ROOT", "")) / "data/Documents"
     if not (data / "maps").is_dir():
         sys.exit(f"no maps folder under {data}")
-    includes = [ROOT / p for p in
-                ("port/linux/src", "port/ios/host", "port/runtime", "port/third_party/astcenc", "port/runtime/include")]
     with tempfile.TemporaryDirectory(prefix="texture-repair-sweep-") as temp:
-        build = Path(temp)
-        objects = []
-        sources = ["port/runtime/texture_repair.c", "port/linux/src/astc_rewrite.c", "port/runtime/astc_store.c",
-                   "port/ios/host/host_map_identity.m", "port/ios/tests/texture_repair_sweep.m",
-                   "port/linux/src/astc_encode.cpp", "port/ios/host/host_astc_texture.c", "port/ios/host/metal_gate.m"]
-        sources += [str(p.relative_to(ROOT)) for p in sorted((ROOT / "port/third_party/astcenc").glob("*.cpp"))]
-        for index, source in enumerate(sources):
-            cxx = source.endswith(".cpp")
-            obj = build / f"{index}.o"
-            # quiet (-w): the old commands had no warning options, and the vendored encoder is not warning-clean
-            cc.build([ROOT / source], output=obj, apple=True, product="object", quiet=True, cxx=cxx,
-                     std="c++14" if cxx else None,
-                     defines=["ASTCENC_BLOCK_MAX_TEXELS=16", *(["METAL_GATE_NO_METALFX"] if source.endswith(".m") else [])],
-                     includes=includes, options=["-O2", "-g", *(["-fobjc-arc", "-fblocks"] if source.endswith(".m") else [])])
-            objects.append(obj)
-        executable = build / "sweep"
-        cc.build(objects, output=executable, apple=True, cxx=True, quiet=True, host_stubs=True, libs=["z"],
-                 options=["-framework", "Foundation", "-framework", "Metal", "-framework", "AppKit"])
+        executable = build_metal_astc_probe(ROOT, Path(temp), "port/ios/tests/texture_repair_sweep.m",
+                                            extra_sources=["port/runtime/texture_repair.c"], name="sweep")
         output = args.table.open("w") if args.table else None
         try:
             result = subprocess.run([str(executable), str(data)], stdout=output)

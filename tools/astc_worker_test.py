@@ -10,7 +10,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probekit import cc  # noqa: E402
+from astc_probe_build import build_metal_astc_probe  # noqa: E402
 
 
 def put16(data, offset, value):
@@ -209,29 +209,8 @@ def main():
             raise FileNotFoundError(f'Stock benchmark maps are missing under {data}')
     with tempfile.TemporaryDirectory(prefix='astc-worker-') as temp:
         build = Path(temp)
-        includes = [tree / p for p in
-                    ('port/linux/src', 'port/ios/host', 'port/runtime', 'port/third_party/astcenc', 'port/runtime/include')]
         # Keep benchmark timings comparable; synthetic regressions use sanitizers.
-        sanitize = not args.benchmark
-        objects = []
-        sources = ['port/linux/src/astc_rewrite.c', 'port/runtime/astc_store.c',
-                   'port/ios/host/host_map_identity.m', 'port/ios/tests/astc_worker_probe.m',
-                   'port/linux/src/astc_encode.cpp', 'port/ios/host/host_astc_texture.c',
-                   # the GPU-family gate answers host_astc_store.m's BC and ASTC questions
-                   'port/ios/host/metal_gate.m']
-        sources += [str(p.relative_to(tree)) for p in sorted((tree / 'port/third_party/astcenc').glob('*.cpp'))]
-        for i, source in enumerate(sources):
-            cxx = source.endswith('.cpp')
-            obj = build / f'{i}.o'
-            # quiet (-w): the old commands had no warning options, and the vendored encoder is not warning-clean
-            cc.build([tree / source], output=obj, apple=True, product='object', quiet=True, cxx=cxx,
-                     std='c++14' if cxx else None, sanitize=sanitize,
-                     defines=['ASTCENC_BLOCK_MAX_TEXELS=16', *(['METAL_GATE_NO_METALFX'] if source.endswith('.m') else [])],
-                     includes=includes, options=['-O2', '-g', *(['-fobjc-arc', '-fblocks'] if source.endswith('.m') else [])])
-            objects.append(obj)
-        executable = build / 'probe'
-        cc.build(objects, output=executable, apple=True, cxx=True, quiet=True, sanitize=sanitize, host_stubs=True,
-                 libs=['z'], options=['-framework', 'Foundation', '-framework', 'Metal', '-framework', 'AppKit'])
+        executable = build_metal_astc_probe(tree, build, 'port/ios/tests/astc_worker_probe.m', sanitize=not args.benchmark)
         root = build / 'data'
         root.mkdir()
         if args.benchmark_stock:

@@ -33,10 +33,16 @@ def main():
     cc.build(["port/ios/host/texture_upscale_generate.m"], output=output, language="c", **common)
     objects.append(str(output))
     vendor = ROOT / "port/third_party/astcenc"
-    # quiet: the old command had no warning options, and the vendored encoders are not warning-clean
+    vendored = []
+    for source in ("port/third_party/bc7enc/bc7enc.cpp", *map(str, sorted(vendor.glob("*.cpp")))):
+        # the vendored encoders are not warning-clean: -w for them alone
+        vendored.append(BUILD / (Path(source).stem + ".o"))
+        cc.build([source], output=vendored[-1], apple=apple, product="object", cxx=True, std="c++14", sanitize=True,
+                 quiet=True, options=["-O2", "-g", "-pthread"], defines=["ASTCENC_BLOCK_MAX_TEXELS=16"],
+                 includes=[ROOT / path for path in directories])
     cc.build(["port/ios/tests/texture_upscale_encode_probe.cpp", "port/ios/host/texture_upscale_encode.cpp",
-              "port/linux/src/astc_encode.cpp", "port/third_party/bc7enc/bc7enc.cpp", *map(str, sorted(vendor.glob("*.cpp"))), *objects],
-             output=BUILD / "probe", apple=apple, cxx=True, std="c++14", sanitize=True, quiet=True,
+              "port/linux/src/astc_encode.cpp", *vendored, *objects],
+             output=BUILD / "probe", apple=apple, cxx=True, std="c++14", sanitize=True,
              options=["-O2", "-g", "-pthread"], defines=["ASTCENC_BLOCK_MAX_TEXELS=16"],
              includes=[ROOT / path for path in directories])
     subprocess.run([str(BUILD / "probe")], cwd=ROOT, check=True)

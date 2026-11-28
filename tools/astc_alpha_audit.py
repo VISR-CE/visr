@@ -20,7 +20,7 @@ import sys
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probekit import cc  # noqa: E402
+from astc_probe_build import build_metal_astc_probe  # noqa: E402
 
 
 BRIDGE_HEADER = r'''
@@ -143,29 +143,8 @@ def build_probe(tree, build):
     (build / 'bridge.h').write_text(BRIDGE_HEADER)
     (build / 'bridge.cpp').write_text(BRIDGE_SOURCE)
     (build / 'reference.c').write_text(production_dxt_reference(tree))
-    includes = [tree / p for p in
-                ('port/linux/src', 'port/ios/host', 'port/runtime', 'port/third_party/astcenc', 'port/runtime/include')]
-    includes += [build]
-    sources = [tree / p for p in ('port/linux/src/astc_rewrite.c', 'port/runtime/astc_store.c',
-               'port/ios/host/host_map_identity.m', 'port/ios/tests/astc_alpha_audit.m',
-               'port/linux/src/astc_encode.cpp', 'port/ios/host/host_astc_texture.c',
-               # the GPU-family gate answers host_astc_store.m's BC and ASTC questions
-               'port/ios/host/metal_gate.m')]
-    sources += sorted((tree / 'port/third_party/astcenc').glob('*.cpp'))
-    sources += [build / 'bridge.cpp', build / 'reference.c']
-    objects = []
-    for i, source in enumerate(sources):
-        cxx = source.suffix == '.cpp'
-        obj = build / f'{i}.o'
-        # quiet (-w): the old commands had no warning options, and the vendored encoder is not warning-clean
-        cc.build([source], output=obj, apple=True, product='object', quiet=True, cxx=cxx, std='c++14' if cxx else None,
-                 defines=['ASTCENC_BLOCK_MAX_TEXELS=16', *(['METAL_GATE_NO_METALFX'] if source.suffix == '.m' else [])],
-                 includes=includes, options=['-O2', '-g', *(['-fobjc-arc', '-fblocks'] if source.suffix == '.m' else [])])
-        objects.append(obj)
-    executable = build / 'audit'
-    cc.build(objects, output=executable, apple=True, cxx=True, quiet=True, host_stubs=True, libs=['z'],
-             options=['-framework', 'Foundation', '-framework', 'Metal', '-framework', 'AppKit'])
-    return executable
+    return build_metal_astc_probe(tree, build, 'port/ios/tests/astc_alpha_audit.m',
+                                  extra_sources=[build / 'bridge.cpp', build / 'reference.c'], name='audit')
 
 
 def write_png(path, width, height, pixels):

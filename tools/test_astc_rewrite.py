@@ -43,11 +43,17 @@ def main():
         cc.build([path], output=output, apple=apple, product="object", sanitize=True, extra_warnings=True, options=options,
                  includes=['port/linux/src'])
     vendor = ROOT / 'port/third_party/astcenc-reference'
-    # quiet: the old command had no warning options, and the vendored decoder is not warning-clean
-    cc.build(['port/ios/tests/astc_rewrite_probe.cpp', *map(str, sorted(vendor.glob('*.cpp'))),
-              BUILD / 'astc_rewrite.o', BUILD / 'dxt_reference.o'],
-             output=BUILD / 'probe', apple=apple, cxx=True, std='c++14', sanitize=True, quiet=True, options=options,
-             defines=['ASTCENC_DECOMPRESS_ONLY', 'ASTCENC_BLOCK_MAX_TEXELS=16'], includes=['port/linux/src', vendor])
+    define = ['ASTCENC_DECOMPRESS_ONLY', 'ASTCENC_BLOCK_MAX_TEXELS=16']
+    includes = ['port/linux/src', vendor]
+    vendored = []
+    for source in sorted(vendor.glob('*.cpp')):
+        # the vendored decoder is not warning-clean: -w for it alone
+        vendored.append(BUILD / (source.stem + '.o'))
+        cc.build([source], output=vendored[-1], apple=apple, product='object', cxx=True, std='c++14', sanitize=True,
+                 quiet=True, options=options, defines=define, includes=includes)
+    cc.build(['port/ios/tests/astc_rewrite_probe.cpp', *vendored, BUILD / 'astc_rewrite.o', BUILD / 'dxt_reference.o'],
+             output=BUILD / 'probe', apple=apple, cxx=True, std='c++14', sanitize=True, options=options,
+             defines=define, includes=includes)
     subprocess.run([str(BUILD / 'probe')], cwd=ROOT, check=True)
 
 
