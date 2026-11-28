@@ -21,6 +21,7 @@
 #include "port_config.h"
 
 /* copied from headers a plain C probe cannot include */
+void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));  /* port/ios/host/host.h */
 void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));  /* port/linux/src/platform.h */
 
 __attribute__((weak)) int config_benchmark_isolated(void)
@@ -109,5 +110,7 @@ __attribute__((weak)) int config_write(const char *name, const char *value)
 { fprintf(stderr, "port_stubs: probe called config_write without defining it\n"); abort(); }
 __attribute__((weak)) int config_write_boolean(const char *name, int value)
 { fprintf(stderr, "port_stubs: probe called config_write_boolean without defining it\n"); abort(); }
+__attribute__((weak)) void host_logf(int priority, const char *format, ...)
+{ }
 __attribute__((weak)) void platform_log(const char *format, ...)
 { }

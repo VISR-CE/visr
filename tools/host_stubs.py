@@ -353,6 +353,7 @@ def defined_names(text: str) -> set[str]:
 SEAM_HEADERS = [
     {'header': 'port/linux/src/port_config.h', 'includable': True},
     {'header': 'port/linux/src/platform.h', 'includable': False, 'functions': ('platform_log',)},
+    {'header': 'port/ios/host/host.h', 'includable': False, 'functions': ('host_logf',)},
 ]
 PORT_OUTPUT = ROOT / 'port/ios/tests/port_stubs.c'
 PORT_INCLUDES = ['-Iport/linux/src']

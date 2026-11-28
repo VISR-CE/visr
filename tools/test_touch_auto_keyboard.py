@@ -171,13 +171,15 @@ def test_host_retries_presentation_and_restarts_between_fields(tmp_path):
 #define TARGET_OS_VISION 0
 #define HALO_NATIVE_MAC 0
 #define HOST_LOG_INFO 0
+/* host.h needs SDL; port_stubs.c defines host_logf (a no-op) from its declaration there */
+void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 typedef int SDL_Window;
 static int text_input_wanted, text_input_on, text_input_masked, text_input_touch;
 static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
 static int starts, stops, prompts, dismissals, ready, touch = 1;
 static SDL_Window window;
-/* fake: returns the probe's window, whose text input it counts */
+/* fake: returns the probe's window; the default aborts */
 static SDL_Window *host_sdl_window(void) { return &window; }
 static void SDL_StartTextInput(SDL_Window *w) { (void)w; starts++; }
 static void SDL_StopTextInput(SDL_Window *w) { (void)w; stops++; }
@@ -185,8 +187,6 @@ static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w)
 static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
 /* fake: runs the main-thread hop inline, so the counts are set when it returns */
 static void host_main_sync_f(void *context, void (*fn)(void *)) { fn(context); }
-/* fake: drops log lines; a plain C probe cannot link the Objective-C host stubs */
-static void host_logf(int level, const char *text) { (void)level; (void)text; }
 static int host_menu_touch(void) { return touch; }
 static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
     (void)title; (void)text; (void)masked;
