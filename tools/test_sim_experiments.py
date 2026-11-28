@@ -9,6 +9,7 @@ import benchmark_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 
@@ -51,7 +52,6 @@ def test_the_host_catalog_reader_lists_the_same_settings_in_the_same_order():
 
 
 def test_defaults_and_explicit_overrides_across_ticks(tmp_path):
-    import shutil
     import subprocess
     import pytest
     import settings_schema
@@ -59,8 +59,7 @@ def test_defaults_and_explicit_overrides_across_ticks(tmp_path):
     settings = settings_schema.config_settings()
     for name in _names():
         assert settings[name]['default'] is (name != 'debug.static_light_relink')
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required for the simulation probe')
     (tmp_path / 'cseries.h').write_text('typedef int boolean;\n#define FALSE 0\n')
     source = tmp_path / 'probe.c'
@@ -120,9 +119,8 @@ int main(void) {
 }
 ''')
     binary = tmp_path / 'probe'
-    subprocess.run([compiler, '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
-                    '--include-directory=' + str(tmp_path),
-                    '--include-directory=' + str(ROOT / 'port/linux/game'), str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, includes=[tmp_path, ROOT / 'port/linux/game'], extra_warnings=True,
+             sanitize=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -144,12 +142,10 @@ def test_the_run_record_lists_the_same_settings_with_the_configuration_defaults(
 
 
 def test_run_records_use_effective_simulation_values(tmp_path):
-    import shutil
     import subprocess
-    import sys
     import pytest
 
-    if sys.platform != 'darwin' or not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         pytest.skip('Foundation is required for the run-record probe')
     function = _record_function()
     names = _names()
@@ -169,7 +165,7 @@ static NSString *configured_text(const char *name, const char *fallback) {
         if (!strcmp(name, names[bit])) return configured & (1u << bit) ? @"true" : @"false";
     return @(fallback);
 }
-static double host_config_real(const char *name, double fallback) { (void)name; return fallback; }
+double host_config_real(const char *name, double fallback);
 ''' + function + r'''
 int main(void) {
     @autoreleasepool {
@@ -200,24 +196,19 @@ int main(void) {
 }
 ''')
     binary = tmp_path / 'records'
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Wextra', '-Werror', '-fobjc-arc',
-                    '-fsanitize=address,undefined', '-framework', 'Foundation',
-                    '--include-directory=' + str(ROOT / 'port/runtime'), str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, includes=[ROOT / 'port/runtime'], extra_warnings=True, sanitize=True,
+             apple=True, options=['-fobjc-arc', '-framework', 'Foundation'], host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_benchmark_plan_signature_includes_simulation_overrides(tmp_path):
-    import shutil
     import subprocess
     import pytest
 
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required for the benchmark plan probe')
     binary = tmp_path / 'benchmark-plan'
-    subprocess.run([compiler, '-O2', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    '--include-directory=' + str(ROOT / 'port/runtime'),
-                    str(ROOT / 'port/ios/tests/benchmark_probe.c'),
-                    *(str(ROOT / f'port/runtime/benchmark_{part}.c') for part in ('metrics', 'plan', 'journal')),
-                    '-lm', '-o', str(binary)], check=True)
+    cc.build([ROOT / 'port/ios/tests/benchmark_probe.c',
+              *(ROOT / f'port/runtime/benchmark_{part}.c' for part in ('metrics', 'plan', 'journal'))],
+             output=binary, includes=[ROOT / 'port/runtime'], sanitize=True, options=['-O2'], port_stubs=True)
     subprocess.run([str(binary)], check=True)

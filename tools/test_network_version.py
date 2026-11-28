@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -14,8 +16,8 @@ def read(path):
 def test_probe_of_range_gates_and_stamp_window():
     with tempfile.TemporaryDirectory() as directory:
         executable = Path(directory) / "network_version_probe"
-        subprocess.run(["clang", "-pthread", str(ROOT / "port/linux/src/delta_legacy_runtime.c"), "-std=c11", "-Wall", "-Werror", "-o", str(executable),
-                        str(ROOT / "port/ios/tests/network_version_probe.c")], check=True)
+        cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", ROOT / "port/ios/tests/network_version_probe.c"],
+                 output=executable, std="c11", options=["-pthread"], port_stubs=True)
         result = subprocess.run([str(executable)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
 
@@ -60,8 +62,8 @@ def test_coop_friendly_fire_byte_is_byte_two_of_the_input_entry():
 def test_documented_options_content_and_legacy_settings_fixtures():
     with tempfile.TemporaryDirectory() as directory:
         executable = Path(directory) / "network_content_probe"
-        subprocess.run(["clang", "-pthread", str(ROOT / "port/linux/src/delta_legacy_runtime.c"), "-std=c11", "-Wall", "-Werror", "-o", str(executable),
-                        str(ROOT / "port/ios/tests/network_content_probe.c")], check=True)
+        cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", ROOT / "port/ios/tests/network_content_probe.c"],
+                 output=executable, std="c11", options=["-pthread"], port_stubs=True)
         result = subprocess.run([str(executable)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
 

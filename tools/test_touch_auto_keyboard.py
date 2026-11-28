@@ -1,7 +1,7 @@
 """Exercise touch keyboard eligibility and form completion without a window."""
 from pathlib import Path
-import shutil
 import subprocess
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,10 +11,8 @@ def run_probe(tmp_path, source):
     program = tmp_path / "keyboard.c"
     binary = tmp_path / "keyboard"
     program.write_text(source)
-    subprocess.run([shutil.which("cc"), "-std=c11", "-D_DEFAULT_SOURCE", "-Wall", "-Werror",
-                    "--include-directory=" + str(ROOT / "port/ios/host"),
-                    "--include-directory=" + str(ROOT / "port/runtime/include"),
-                    str(program), "--output=" + str(binary)], check=True)
+    cc.build([program], output=binary, std="c11", defines=["_DEFAULT_SOURCE"],
+             includes=[ROOT / "port/ios/host", ROOT / "port/runtime/include"], port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 

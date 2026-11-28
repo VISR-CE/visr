@@ -1,10 +1,11 @@
 """Execute the production touch reader with short taps, held axes and menu changes."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 from unittest import SkipTest
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,8 +39,7 @@ def test_paused_touch_input_and_shared_hardware():
     glyph_state = next(line for line in source.splitlines()
                        if line.startswith("static atomic_int glyph_touch_active"))
     primary_pad = next(line for line in source.splitlines() if line.startswith("static SDL_Gamepad *primary_pad("))
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the touch pause probe")
     harness = r'''
 #include <assert.h>
@@ -261,8 +261,8 @@ int main(void) {
         # SDL itself is not needed (nor installed on every CI runner): host_gamepad_merge.h gets these few names
         (Path(temporary) / "SDL3").mkdir()
         (Path(temporary) / "SDL3/SDL.h").write_text(FAKE_SDL)
-        subprocess.run([compiler, "-O2", "-Wall", "-Wextra", "-Werror", "-I" + temporary, "-I" + str(ROOT / "port/ios/host"),
-                        str(probe), "-o", str(executable)], check=True)
+        cc.build([probe], output=executable, includes=[temporary, ROOT / "port/ios/host"], extra_warnings=True,
+                 options=["-O2"], port_stubs=True)
         subprocess.run([str(executable)], check=True)
 
 

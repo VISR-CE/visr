@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "port/assets/texture-selection-lock.tsv"
 
@@ -13,9 +15,9 @@ def test_the_policy_gives_every_texture_the_shipping_sets_scale(tmp_path):
     subprocess.run([sys.executable, str(ROOT / "tools/embed_texture_policy.py"),
                     str(ROOT / "port/assets/texture-policy.json"), str(table)], check=True)
     probe = tmp_path / "texture-selection-probe"
-    subprocess.run(["cc", "-O1", "-Wall", "-Werror", "-I", str(ROOT / "port/runtime"), "-I", str(ROOT / "port/linux/src"),
-                    str(ROOT / "port/ios/tests/texture_selection_probe.c"), str(ROOT / "port/runtime/texture_policy.c"),
-                    str(table), "-lz", "-o", str(probe)], check=True)
+    cc.build([ROOT / "port/ios/tests/texture_selection_probe.c", ROOT / "port/runtime/texture_policy.c", table],
+             output=probe, includes=[ROOT / "port/runtime", ROOT / "port/linux/src"], libs=["z"], options=["-O1"],
+             port_stubs=True)
     result = subprocess.run([str(probe), str(LOCK)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "861 textures: 2x 706, 4x 129, 8x 26; 0 differ from the set"

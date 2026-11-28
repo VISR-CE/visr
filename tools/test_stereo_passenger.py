@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from probekit import cc
+
 from harness import enum_with, function, read
 
 root = Path(__file__).resolve().parents[1]
@@ -22,9 +24,6 @@ with tempfile.TemporaryDirectory(prefix="visr-seat-predicate-") as folder:
         function(read("port/linux/game/cinematic_screen.c"), "halo_zoom_ordinary_aim_ray")
     )
     executable = temporary / "stereo-passenger-predicate-probe"
-    subprocess.run(
-        ["xcrun", "clang", "-O2", "-fsanitize=address,undefined", "-I", str(temporary),
-         str(root / "port/ios/tests/stereo_passenger_predicate_probe.c"), "-o", str(executable)],
-        cwd=root, check=True,
-    )
+    cc.build([root / "port/ios/tests/stereo_passenger_predicate_probe.c"], output=executable, includes=[temporary],
+             apple=True, sanitize=True, options=["-O2"], host_stubs=True)
     subprocess.run([str(executable)], cwd=root, check=True)

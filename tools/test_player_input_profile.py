@@ -14,17 +14,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 MOVED_KEYS = re.compile(r'"(?:input\.(?:mouse_[a-z_]+|invert_mouse)|controls\.[a-z_]+)"')
 
 
 def test_codec_probe_passes(tmp_path):
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required')
     binary = tmp_path / 'probe'
-    subprocess.run([compiler, '-std=c99', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    str(ROOT / 'port/ios/tests/player_input_profile_probe.c'), '--output=' + str(binary)], check=True)
+    cc.build([ROOT / 'port/ios/tests/player_input_profile_probe.c'], output=binary, std='c99', sanitize=True,
+             port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -415,8 +415,7 @@ int main(void)
 
 
 def _activation_status(tmp_path, ui_source, mutate=None):
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required')
     ui_source = ui_source.replace('\r\n', '\n')
     functions = probe_source.function_in(ui_source, 'player_ui_set_active_player_profile')
@@ -435,8 +434,8 @@ def _activation_status(tmp_path, ui_source, mutate=None):
     program = folder / 'probe.c'
     program.write_text(PROGRAM.replace('/* FUNCTIONS */', functions).replace('"../../port/', '"' + str(ROOT) + '/port/'))
     binary = folder / 'probe'
-    subprocess.run([compiler, '-std=gnu99', '-Wall', '-Wno-unused-function', '-Wno-unused-variable',
-                    '-fsanitize=address,undefined', '-pthread', str(program), '--output=' + str(binary)], check=True)
+    cc.build([program], output=binary, std='gnu99', relaxed=['unused-function', 'unused-variable'], sanitize=True,
+             options=['-pthread'], port_stubs=True)
     return subprocess.run([str(binary)], capture_output=True).returncode
 
 

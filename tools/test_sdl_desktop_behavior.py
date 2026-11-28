@@ -1,12 +1,12 @@
 """Exercise SDL window-mode and mouse capture behavior with an instrumented window."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from harness import function, mutated  # noqa: E402
+from probekit import cc  # noqa: E402
 
 SOURCE = (ROOT / "port/linux/src/sdl_platform.c").read_text()
 PRELUDE = r'''
@@ -76,8 +76,7 @@ int main(void) {
 
 
 def run_probe(tmp_path, *, display_fault=False, mouse_fault=False):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    assert compiler, "A C compiler is required for the SDL behavior probe"
+    assert cc.available(), "A C compiler is required for the SDL behavior probe"
     tmp_path.mkdir(parents=True, exist_ok=True)
     display = function(SOURCE, "platform_display_apply")
     mouse = function(SOURCE, "platform_mouse_capture")
@@ -89,9 +88,7 @@ def run_probe(tmp_path, *, display_fault=False, mouse_fault=False):
     source = tmp_path / "probe.c"
     binary = tmp_path / "probe"
     source.write_text(code)
-    compiled = subprocess.run([compiler, "-std=c99", "-Wall", "-Werror", "-Wno-unused-function",
-                               str(source), "-o", str(binary)], capture_output=True, text=True)
-    assert compiled.returncode == 0, compiled.stderr
+    cc.build([source], output=binary, std="c99", relaxed=["unused-function"], port_stubs=True)
     return subprocess.run([str(binary)], capture_output=True, text=True)
 
 
