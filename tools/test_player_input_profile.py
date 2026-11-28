@@ -5,7 +5,6 @@ profile; a profile write that drops the input extension; a menu row for an input
 hold.
 """
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -29,11 +28,11 @@ def test_codec_probe_passes(tmp_path):
 
 
 def test_codec_is_plain_gnu89_for_the_guest_build(tmp_path):
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required')
-    subprocess.run([compiler, '-std=gnu89', '-Wall', '-Wdeclaration-after-statement', '-Werror', '-c',
-                    str(ROOT / 'port/linux/game/player_input_profile.c'), '--output=' + str(tmp_path / 'o')], check=True)
+    # an object, not a program, with a warning the defaults do not have: `flags` (rule 2's baseline counts it)
+    cc.build([ROOT / 'port/linux/game/player_input_profile.c'], output=tmp_path / 'o',
+             flags=['-std=gnu89', '-Wall', '-Wdeclaration-after-statement', '-Werror', '-c'])
 
 
 def test_no_input_code_reads_a_moved_setting_from_the_config():
