@@ -64,8 +64,9 @@ def target_flag_sets():
 
 
 def compile_with(clang, target, std, output, sources, link, relaxed=(), options=()):
-    """Builds `sources` for one target flag set; returns the compiler's output when it fails, else None. Windows is
-    another target (--target, lld), which `cc.build` does not express, so it runs its own command."""
+    """Builds `sources` for one target flag set; returns the compiler's output when it fails, else None. On Windows it
+    runs its own command: clang from the LLVM install folder (find_clang), which cc.build does not search, and an
+    MSVC link without libm for build's -lm; no workflow runs that branch."""
     if sys.platform == "win32":
         command = [clang, *target, f"-std={std}", *STRICT_FLAGS, *[f"-Wno-{name}" for name in relaxed], *options,
                    f"-I{MODULE.parent}", *map(str, sources), *([] if link else ["-c"]), "-o", str(output)]

@@ -55,7 +55,7 @@ def target_flag_sets():
 
 @pytest.fixture(scope="session")
 def report_tool(tmp_path_factory):
-    clang = find_clang()
+    clang = find_clang() if sys.platform == "win32" else (cc.available() or None)
     if clang is None:
         pytest.skip("clang is needed to build the report tool")
     folder = tmp_path_factory.mktemp("bmp-file-report")
@@ -63,7 +63,7 @@ def report_tool(tmp_path_factory):
     errors = []
     for target in target_flag_sets():
         if sys.platform == "win32":
-            # another target (--target, lld): `cc.build` does not express it, and appends -lm, which that link lacks
+            # Windows: clang from the LLVM install folder (find_clang), which cc.build does not search, and an MSVC link without libm for its -lm; no workflow runs this branch
             command = [clang, *target, "-std=c99", *STRICT_FLAGS, *UB_TRAP_FLAGS, "-O1", "-g",
                        f"-I{MODULE.parent}", str(MODULE), str(TOOL), "-o", str(output)]
             result = subprocess.run(command, capture_output=True, text=True)
@@ -84,13 +84,13 @@ def report_tool(tmp_path_factory):
 def test_module_compiles_as_game_code_without_warnings(tmp_path):
     """The game compiles port/linux/game with -std=gnu89 -w; check the
     warnings it hides."""
-    clang = find_clang()
+    clang = find_clang() if sys.platform == "win32" else (cc.available() or None)
     if clang is None:
         pytest.skip("clang is needed")
     errors = []
     for target in target_flag_sets():
         if sys.platform == "win32":
-            # another target (--target, lld): `cc.build` does not express it
+            # Windows: clang from the LLVM install folder (find_clang), which cc.build does not search, and an MSVC link without libm for its -lm; no workflow runs this branch
             command = [clang, *target, "-std=gnu89", *STRICT_FLAGS, "-Wno-long-long", "-c", str(MODULE),
                        "-o", str(tmp_path / "bmp_files.o")]
             result = subprocess.run(command, capture_output=True, text=True)
