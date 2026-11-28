@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +46,6 @@ def test_owner_gone():
     with tempfile.TemporaryDirectory() as tmp:
         src, exe = Path(tmp) / "p.c", Path(tmp) / "p"
         src.write_text(code)
-        subprocess.run(["cc", "-Wall", "-o", str(exe), str(src)], check=True)
+        cc.build([src], output=exe, port_stubs=True)
         out = subprocess.run([str(exe)], capture_output=True, text=True)
         assert out.returncode == 0 and "ok" in out.stdout, out.stdout

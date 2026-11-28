@@ -4,10 +4,10 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-import shutil
 import subprocess
 
 import pytest
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,13 +35,12 @@ int main(int argc, char **argv) {
 
 
 def measurements(tmp_path: Path, *arguments: str) -> dict:
-    compiler = shutil.which("cc") or shutil.which("clang")
-    if not compiler:
+    if not cc.available():
         pytest.skip("no C compiler")
     (tmp_path / "driver.c").write_text(DRIVER)
     program = tmp_path / "driver"
-    subprocess.run([compiler, "-std=c99", "-I", str(ROOT / "port/runtime"), str(tmp_path / "driver.c"),
-                    str(ROOT / "port/runtime/benchmark_metrics.c"), "-lm", "-o", str(program)], check=True)
+    cc.build([tmp_path / "driver.c", ROOT / "port/runtime/benchmark_metrics.c"], output=program, std="c99",
+             includes=[ROOT / "port/runtime"], port_stubs=True)
     return json.loads(subprocess.run([str(program), *arguments], check=True, capture_output=True, text=True).stdout)
 
 
@@ -288,12 +287,10 @@ int main(int argc, char **argv) { @autoreleasepool {
 } }
 ''')
     binary = tmp_path / "capacity"
-    subprocess.run(["xcrun", "clang", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
-                    "-fsanitize=address,undefined", "-framework", "Foundation",
-                    "--include-directory=" + str(ROOT / "port/runtime"),
-                    "--include-directory=" + str(ROOT / "port/ios/host"), str(source),
-                    str(ROOT / "port/runtime/benchmark_plan.c"), str(ROOT / "port/runtime/benchmark_journal.c"),
-                    "-o", str(binary)], check=True)
+    cc.build([source, ROOT / "port/runtime/benchmark_plan.c", ROOT / "port/runtime/benchmark_journal.c"],
+             output=binary, apple=True, extra_warnings=True, sanitize=True,
+             includes=[ROOT / "port/runtime", ROOT / "port/ios/host"],
+             options=["-fobjc-arc", "-framework", "Foundation"], host_stubs=True)
     subprocess.run([str(binary), scenario], cwd=tmp_path, check=True)
 
 

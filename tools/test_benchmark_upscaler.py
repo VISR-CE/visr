@@ -1,17 +1,17 @@
 """Compile actual renderer classification and report aggregation, including MetalFX fallback."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from unittest import SkipTest
 
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_requested_metalfx_does_not_claim_effective_metalfx_on_fallback(tmp_path):
-    if sys.platform != "darwin" or not shutil.which("xcrun"):
+    if sys.platform != "darwin" or not cc.available(apple=True):
         raise SkipTest("Production JSON metadata requires Foundation")
     gpu = (ROOT / "port/ios/host/gpu_metal.m").read_text()
     report = (ROOT / "port/ios/host/host_benchmark.m").read_text()
@@ -56,14 +56,14 @@ int main(void) { @autoreleasepool {
 } return 0; }
 ''')
     binary = tmp_path / "upscaler"
-    subprocess.run(["xcrun", "clang", "-O1", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
-        "-fsanitize=address,undefined", "-framework", "Foundation", "-I", str(ROOT / "port/ios/host"),
-        str(source), "-o", str(binary)], check=True)
+    cc.build([source], output=binary, apple=True, extra_warnings=True, sanitize=True,
+             includes=[ROOT / "port/ios/host"], options=["-O1", "-fobjc-arc", "-framework", "Foundation"],
+             host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_resolved_graphics_first_last_change_and_json_persistence(tmp_path):
-    if sys.platform != "darwin" or not shutil.which("xcrun"):
+    if sys.platform != "darwin" or not cc.available(apple=True):
         raise SkipTest("Production report metadata requires Foundation")
     report = (ROOT / "port/ios/host/host_benchmark.m").read_text()
     actual = "\n".join(probe_source.function_in(report, name, "host_benchmark.m") for name in (
@@ -138,7 +138,7 @@ int main(void) { @autoreleasepool {
 } return 0; }
 ''')
     binary = tmp_path / "graphics"
-    subprocess.run(["xcrun", "clang", "-O1", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
-        "-fsanitize=address,undefined", "-framework", "Foundation", "-I", str(ROOT / "port/ios/host"),
-        str(source), "-o", str(binary)], check=True)
+    cc.build([source], output=binary, apple=True, extra_warnings=True, sanitize=True,
+             includes=[ROOT / "port/ios/host"], options=["-O1", "-fobjc-arc", "-framework", "Foundation"],
+             host_stubs=True)
     subprocess.run([str(binary)], check=True)

@@ -13,9 +13,9 @@ record it declares and fails on one that does not zero it first.
 
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
+from probekit import cc
 from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,8 +104,7 @@ int main(void) {
 
 
 def test_polled_button_events_are_keys():
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the event probe")
     manager = (ROOT / "source/interface/event_manager.c").read_text()
     widgets = (ROOT / "source/interface/ui_widget.c").read_text()
@@ -116,8 +115,8 @@ def test_polled_button_events_are_keys():
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(program)
-        subprocess.run([compiler, "-O1", "-Wall", "-Werror", "-Wno-unused-function", "-ftrivial-auto-var-init=pattern",
-                        str(probe), "-o", str(binary)], check=True)
+        cc.build([probe], output=binary, relaxed=["unused-function"],
+                 options=["-O1", "-ftrivial-auto-var-init=pattern"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 

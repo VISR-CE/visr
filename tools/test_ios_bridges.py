@@ -58,6 +58,7 @@ def test_replay_touch_notification_preserves_the_integer_flag():
 
 def test_graphics_snapshot_bridge_translates_the_guest_string(tmp_path):
     import subprocess
+    from probekit import cc
     name, bridge = ios_bridges.bridge("void", "host_benchmark_graphics", "const char *json")
     assert name == "host_benchmark_graphics"
     probe = tmp_path / "graphics_bridge.c"
@@ -73,5 +74,5 @@ static void host_benchmark_graphics(const char *json) { snprintf(captured,sizeof
 int main(void) { ios_bridge_host_benchmark_graphics(0x1234); assert(!strcmp(captured,payload)); return 0; }
 ''')
     binary = tmp_path / "graphics_bridge"
-    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", str(probe), "-o", str(binary)], check=True)
+    cc.build([probe], output=binary, extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)

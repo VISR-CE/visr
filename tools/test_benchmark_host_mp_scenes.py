@@ -1,13 +1,13 @@
 """Exercise the production signed-catalog loader and typed scene selector."""
 from pathlib import Path
 import os
-import shutil
 import subprocess
 import sys
 from unittest import SkipTest
 
 import pytest
 
+from probekit import cc
 from test_benchmark_catalog import _cases, _recording, _write_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,20 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 def catalog_probe(tmp_path_factory):
     if sys.platform != "darwin":
         raise SkipTest("The production catalog loader requires Foundation")
-    if not shutil.which("xcrun"):
+    if not cc.available(apple=True):
         raise SkipTest("Xcode's Clang is required for the production catalog probe")
     build = tmp_path_factory.mktemp("benchmark-catalog-host-probe")
     binary = build / "benchmark-catalog-probe"
-    compiled = subprocess.run([
-        "xcrun", "clang", "-O2", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
-        "-fsanitize=address,undefined", "-framework", "Foundation",
-        "-I", str(ROOT / "port/ios/host"), "-I", str(ROOT / "port/runtime"),
-        str(ROOT / "port/ios/tests/benchmark_catalog_probe.m"),
-        str(ROOT / "port/ios/host/host_benchmark_catalog.m"),
-        str(ROOT / "port/runtime/benchmark_plan.c"), "-o", str(binary),
-    ], cwd=ROOT, capture_output=True, text=True)
-    if compiled.returncode:
-        raise AssertionError(compiled.stderr or compiled.stdout or "catalog probe compilation failed")
+    cc.build([ROOT / "port/ios/tests/benchmark_catalog_probe.m", ROOT / "port/ios/host/host_benchmark_catalog.m",
+              ROOT / "port/runtime/benchmark_plan.c"], output=binary, apple=True, extra_warnings=True, sanitize=True,
+             includes=[ROOT / "port/ios/host", ROOT / "port/runtime"],
+             options=["-O2", "-fobjc-arc", "-framework", "Foundation"], host_stubs=True)
     return binary
 
 

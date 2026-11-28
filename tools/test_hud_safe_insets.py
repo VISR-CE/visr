@@ -1,11 +1,11 @@
 """Catch safe-area values lost between the Apple host and the guest's HUD anchors."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
 import pytest
 
+from probekit import cc
 from harness import function
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,9 +126,9 @@ int main(void) {
     source = tmp_path / "probe.c"
     binary = tmp_path / "probe"
     source.write_text(program.replace("/* FUNCTIONS */", functions))
-    defines = ["-DHALO_IOS=1"] if apple_guest else []
-    subprocess.run([shutil.which("clang") or "cc", "-std=gnu11", *defines, str(source),
-                    "-lm", "-pthread", "-o", str(binary)], check=True)
+    defines = ["HALO_IOS=1"] if apple_guest else []
+    cc.build([source], output=binary, defines=defines, relaxed=["unused-variable"], options=["-pthread"],
+             port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -163,6 +163,5 @@ int main(void) {
 }
 ''')
     binary = tmp_path / "probe"
-    subprocess.run([shutil.which("clang") or "cc", str(source), str(table),
-                    "-pthread", "-o", str(binary)], check=True)
+    cc.build([source, table], output=binary, options=["-pthread"], port_stubs=True)
     subprocess.run([str(binary)], check=True)

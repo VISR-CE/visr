@@ -1,9 +1,9 @@
 """Exercise the production video matte draws with a recording D3D device."""
 from pathlib import Path
-import shutil
 import subprocess
 from unittest import SkipTest
 
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,16 +106,14 @@ int main(void) {
 
 
 def test_video_matte_draws_preserve_authored_window(tmp_path):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the cinematic video probe")
     source = SOURCE.read_text()
     helper = probe_source.function_in(source, "rasterizer_screen_effect_video_borders", "rasterizer_xbox_screen_effect.c")
     path = tmp_path / "video-borders.c"
     binary = tmp_path / "video-borders"
     path.write_text(PRELUDE + helper + CHECKS)
-    subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1",
-                    "-fsanitize=address,undefined", str(path), "-o", str(binary)], check=True)
+    cc.build([path], output=binary, std="c11", extra_warnings=True, sanitize=True, options=["-O1"], port_stubs=True)
     subprocess.run([str(binary)], check=True)
     effect = source[source.index("void _rasterizer_screen_effect("):]
     matte = effect.index("rasterizer_screen_effect_video_borders(parameters->video_on, viewport_width, viewport_height)")
