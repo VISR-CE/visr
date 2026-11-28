@@ -102,5 +102,5 @@ int main(void) {
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(program)
-        cc.build([probe], output=binary, options=["-O1"], relaxed=["unused-function"])
+        cc.build([probe], output=binary, options=["-O1"])
         subprocess.run([str(binary)], check=True)

@@ -129,5 +129,5 @@ int main(void)
 """
     source, binary = tmp_path / "predicate.c", tmp_path / "predicate"
     source.write_text(program)
-    cc.build([source], output=binary, relaxed=["unused-function"], sanitize=True)
+    cc.build([source], output=binary, sanitize=True)
     subprocess.run([str(binary)], check=True)
