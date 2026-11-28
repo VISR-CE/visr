@@ -134,3 +134,16 @@ def test_game_unit_compiles_as_the_linux_game_build_does():
         "-D__STRICT_ANSI__"]
     with pytest.raises(ValueError, match="compiles as gnu89"):
         cc.command(["probe.c"], output="probe", std="c11", game_unit=True)
+
+
+def test_an_object_build_compiles_with_added_warnings_and_links_nothing(monkeypatch, tmp_path):
+    """Bug class: a compile-only check (`-c`, an extra `-W...`) had no structured form, so it went to `flags=`."""
+    monkeypatch.setenv('CC', 'clang')
+    assert cc.command(['a.c'], output='a.o', std='gnu89', warnings=['declaration-after-statement'], link=False) == [
+        'clang', '-std=gnu89', '-Wall', '-Werror', '-Wdeclaration-after-statement', '-c', 'a.c', '-o', 'a.o']
+    with pytest.raises(ValueError, match='links no libraries'):
+        cc.command(['a.c'], output='a.o', libs=['z'], link=False)
+    with pytest.raises(ValueError, match='programs only'):
+        cc.build(['a.c'], output=tmp_path / 'a.o', link=False, port_stubs=True)
+    with pytest.raises(ValueError, match='replaces every default'):
+        cc.command(['a.c'], output='a.o', flags=['-c'], link=False)

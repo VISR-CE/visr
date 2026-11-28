@@ -63,7 +63,6 @@
  "flags": {
   "tools/ios_test.py": 192,
   "tools/menu_probe_build.py": 1,
-  "tools/test_player_input_profile.py": 1,
   "tools/test_probekit_cc.py": 2
  },
  "source.txt": {

@@ -123,8 +123,10 @@ GAME_UNIT_RELAXED = ("implicit-function-declaration",)
 
 
 def command(sources, *, output, std="gnu11", includes=(), defines=(), libs=(), language=None, extra_warnings=False,
-            relaxed=(), sanitize=False, bits=64, apple=False, options=(), flags=None, game_unit=False) -> list[str]:
-    """The compiler command `build` runs, without the host stub object."""
+            relaxed=(), warnings=(), sanitize=False, bits=64, apple=False, options=(), flags=None, game_unit=False,
+            link=True) -> list[str]:
+    """The compiler command `build` runs, without the host stub object. `warnings` turns on `-W<name>` on top of the
+    defaults, as `relaxed` turns them off; `link=False` compiles `sources` to an object (`-c`, no libraries)."""
     sources = [str(source) for source in sources]
     if not sources:
         raise ValueError("build() needs at least one source")
@@ -133,8 +135,8 @@ def command(sources, *, output, std="gnu11", includes=(), defines=(), libs=(), l
         raise ValueError(f"build(options=...) adds options to the defaults; these belong elsewhere: {refused}")
     if flags is not None:
         structured = (std, tuple(includes), tuple(defines), tuple(libs), language, extra_warnings, tuple(relaxed),
-                      sanitize, bits, tuple(options), game_unit)
-        if structured != ("gnu11", (), (), (), None, False, (), False, 64, (), False):
+                      tuple(warnings), sanitize, bits, tuple(options), game_unit, link)
+        if structured != ("gnu11", (), (), (), None, False, (), (), False, 64, (), False, True):
             raise ValueError("build(flags=...) replaces every default; pass the other options inside flags")
         return [*compiler(apple), *map(str, flags), *sources, "-o", str(output)]
     if game_unit:
@@ -144,6 +146,7 @@ def command(sources, *, output, std="gnu11", includes=(), defines=(), libs=(), l
     arguments = [f"-std={std}", "-Wall", "-Werror"]
     if extra_warnings:
         arguments.append("-Wextra")
+    arguments += [f"-W{warning}" for warning in warnings]
     arguments += [f"-Wno-{warning}" for warning in relaxed]
     if bits == 32:
         arguments.append("-m32")
@@ -155,15 +158,21 @@ def command(sources, *, output, std="gnu11", includes=(), defines=(), libs=(), l
     arguments += [f"-I{include}" for include in includes]
     arguments += [str(option) for option in options]
     inputs = ["-x", language, *sources, "-x", "none"] if language else sources
+    if not link:
+        if libs:
+            raise ValueError("build(link=False) compiles an object; it links no libraries")
+        return [*compiler(apple), *arguments, "-c", *inputs, "-o", str(output)]
     return [*compiler(apple), *arguments, *inputs, "-o", str(output), *(f"-l{lib}" for lib in libs), "-lm"]
 
 
 def build(sources, *, output, host_stubs=False, port_stubs=False, stub_directory=None, cwd=None, **options) -> Path:
-    """Compile and link `sources` to `output` and return its path. `options` are `command`'s. A failed build raises
+    """Compile and link `sources` to `output` (or only compile, with `link=False`) and return its path. `options` are `command`'s. A failed build raises
     BuildError. `cwd` is where relative sources and options are read from (the repository root by default);
     `stub_directory` holds the host stub objects (the output's folder by default)."""
     output = Path(output)
     arguments = command(sources, output=output, **options)
+    if not options.get("link", True) and (host_stubs or port_stubs):
+        raise ValueError("build(link=False) compiles an object; the stubs are linked into programs only")
     if host_stubs and not options.get("apple"):
         raise ValueError("host_stubs=True needs apple=True: the stubs are Objective-C (port/ios/tests/host_stubs.c)")
     if host_stubs or port_stubs:
