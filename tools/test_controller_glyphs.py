@@ -2,13 +2,18 @@
 from pathlib import Path
 import subprocess
 import tempfile
-import shutil
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
+
+
+def sdl_cflags():
+    """pkg-config's SDL3 compile flags as `cc.build` parameters: include directories and defines."""
+    flags = subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True).split()
+    return ([flag[2:] for flag in flags if flag.startswith('-I')], [flag[2:] for flag in flags if flag.startswith('-D')])
 
 
 def block(source, signature):
@@ -42,7 +47,7 @@ def test_keyboard_backdrop_stretch_uses_the_picture_size_not_the_texture_size():
 
 
 def test_initial_keyboard_owner(tmp_path):
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     keyboard = (ROOT / 'source/interface/virtual_keyboard.c').read_text()
@@ -57,13 +62,12 @@ def test_initial_keyboard_owner(tmp_path):
             program = program.replace(marker, production)
         source, binary = tmp_path / f'{name}.c', tmp_path / name
         source.write_text(program)
-        subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                        str(source), '--output=' + str(binary)], check=True)
+        cc.build([source], output=binary, apple=True, sanitize=True, host_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 
 def test_virtual_keyboard_fallback_and_legend_patches(tmp_path):
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     source = (ROOT / 'source/interface/virtual_keyboard.c').read_text()
@@ -71,13 +75,12 @@ def test_virtual_keyboard_fallback_and_legend_patches(tmp_path):
     program = (ROOT / 'port/ios/tests/controller_glyph_keyboard_probe.c').read_text().replace('/* BACKGROUND */', function).replace('/* GLYPH BLENDS */', glyph_blends())
     probe, binary = tmp_path / 'keyboard.c', tmp_path / 'keyboard'
     probe.write_text(program)
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    str(probe), '--output=' + str(binary)], check=True)
+    cc.build([probe], output=binary, apple=True, sanitize=True, host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_native_controller_bridge_mapping(tmp_path):
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     source = (ROOT / 'port/ios/host/host_sdl.c').read_text()
@@ -85,16 +88,17 @@ def test_native_controller_bridge_mapping(tmp_path):
     program = (ROOT / 'port/ios/tests/controller_glyph_bridge_probe.c').read_text().replace('/* BRIDGE */', function)
     probe, binary = tmp_path / 'bridge.c', tmp_path / 'bridge'
     probe.write_text(program)
-    flags = subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True).split()
+    includes, defines = sdl_cflags()
     for tv in (0, 1):
-        subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined', *flags,
-                        f'-DGLYPH_TEST_TV={tv}', '-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'source'), str(probe),
-                        '--output=' + str(binary)], check=True)
+        cc.build([probe], output=binary, apple=True, sanitize=True, includes=includes,
+                 defines=[*defines, f'GLYPH_TEST_TV={tv}'],
+                 options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'source')],
+                 host_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 
 def test_hud_glyph_layout_color_and_fallback(tmp_path):
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     source = (ROOT / 'source/interface/hud_messaging.c').read_text()
@@ -102,26 +106,23 @@ def test_hud_glyph_layout_color_and_fallback(tmp_path):
     program = (ROOT / 'port/ios/tests/controller_glyph_hud_probe.c').read_text().replace('/* HUD */', function).replace('/* GLYPH BLENDS */', glyph_blends()).replace('/* RENDERER BLENDS */', blend_enums())
     probe, binary = tmp_path / 'hud.c', tmp_path / 'hud'
     probe.write_text(program)
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    str(probe), '--output=' + str(binary)], check=True)
+    cc.build([probe], output=binary, apple=True, sanitize=True, host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_legend_glyph_raise_keeps_box_inside_clip(tmp_path):
     """Bug class: legend glyph clipped by its box or clip, or off its caption's cap height."""
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     binary = tmp_path / 'fit'
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    '-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'source'),
-                    str(ROOT / 'port/ios/tests/controller_glyph_fit_probe.c'),
-                    '--output=' + str(binary)], check=True)
+    cc.build([ROOT / 'port/ios/tests/controller_glyph_fit_probe.c'], output=binary, apple=True, sanitize=True,
+             options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'source')], host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_controller_glyph_draw_cache_and_clipping(tmp_path):
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     source = (ROOT / 'source/interface/ui_widget.c').read_text()
@@ -146,14 +147,13 @@ def test_controller_glyph_draw_cache_and_clipping(tmp_path):
         f'{{ return {final}; }}\n#define GLYPH_FINAL_ALPHA ({alpha})')
     probe, binary = tmp_path / 'draw.c', tmp_path / 'draw'
     probe.write_text(program)
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    '-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'source'), str(probe),
-                    '--output=' + str(binary)], check=True)
+    cc.build([probe], output=binary, apple=True, sanitize=True,
+             options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'source')], host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_controller_glyph_requests(tmp_path):
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     source = (ROOT / 'port/linux/src/xinput_sdl.c').read_text()
@@ -166,18 +166,19 @@ def test_controller_glyph_requests(tmp_path):
     program = program.replace('/* ACTIVITY */', activity)
     probe, binary = tmp_path / 'request.c', tmp_path / 'request'
     probe.write_text(program)
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-Wno-unused-variable',
-                    '-fsanitize=address,undefined', '-iquote', str(ROOT / 'port/linux/include'),
-                    '-iquote', str(ROOT / 'port/runtime/include'), '-iquote', str(ROOT / 'port/linux/src'), '-iquote', str(ROOT / 'port/ios/host'),
-                    *subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True).split(),
-                    str(probe), '--output=' + str(binary)], check=True)
+    includes, defines = sdl_cflags()
+    cc.build([probe], output=binary, apple=True, sanitize=True, relaxed=['unused-variable'],
+             includes=includes, defines=defines,
+             options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'port/runtime/include'),
+                      '-iquote', str(ROOT / 'port/linux/src'), '-iquote', str(ROOT / 'port/ios/host')],
+             host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_controller_glyph_policy(tmp_path):
     # Wrong semantic bindings, shared-player state, or losing shoulder/axis
     # identity must change the request the renderer receives.
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     program = r'''
@@ -206,28 +207,25 @@ int main(void) {
     probe = tmp_path / 'glyphs.c'
     probe.write_text(program)
     binary = tmp_path / 'glyphs'
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    '-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'source'), str(probe),
-                    '--output=' + str(binary)], check=True)
+    cc.build([probe], output=binary, apple=True, sanitize=True,
+             options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'source')], host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_keyboard_symbol_and_original_legend_policy(tmp_path):
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     binary = tmp_path / 'keyboard-symbol-policy'
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-fsanitize=address,undefined',
-                    '-iquote', str(ROOT / 'port/linux/include'),
-                    str(ROOT / 'port/ios/tests/keyboard_symbol_policy_probe.c'),
-                    '--output=' + str(binary)], check=True)
+    cc.build([ROOT / 'port/ios/tests/keyboard_symbol_policy_probe.c'], output=binary, apple=True, sanitize=True,
+             options=['-iquote', str(ROOT / 'port/linux/include')], host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_backspace_is_the_secondary_menu_key_and_still_edits_text(tmp_path):
     """Backspace (the key Mac keyboards label "delete") triggers a list screen's secondary action, forward
     delete is an alias, and on a text-entry screen neither reaches the menu. Runs the real keyboard_gamepad."""
-    if not shutil.which('xcrun'):
+    if not cc.available(apple=True):
         import pytest
         pytest.skip('Apple compiler and frameworks are required')
     source = (ROOT / 'port/linux/src/xinput_sdl.c').read_text()
@@ -237,11 +235,11 @@ def test_backspace_is_the_secondary_menu_key_and_still_edits_text(tmp_path):
         program = program.replace(marker, probe_source.function_in(source, name))
     probe, binary = tmp_path / 'keys.c', tmp_path / 'keys'
     probe.write_text(program)
-    subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-Wno-unused-variable', '-Wno-unused-function',
-                    '-fsanitize=address,undefined', '-iquote', str(ROOT / 'port/linux/include'),
-                    '-iquote', str(ROOT / 'port/linux/src'),
-                    *subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True).split(),
-                    str(probe), '--output=' + str(binary)], check=True)
+    includes, defines = sdl_cflags()
+    cc.build([probe], output=binary, apple=True, sanitize=True, relaxed=['unused-variable', 'unused-function'],
+             includes=includes, defines=defines,
+             options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'port/linux/src')],
+             host_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 

@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 MANAGER = (ROOT / "source/networking/network_client_manager.c").read_text()
 UI = (ROOT / "source/interface/ui_widget_event_handler_functions.c").read_text()
@@ -12,8 +14,7 @@ UI = (ROOT / "source/interface/ui_widget_event_handler_functions.c").read_text()
 def test_probe_of_the_guard_verdicts():
     with tempfile.TemporaryDirectory() as directory:
         executable = Path(directory) / "network_join_guard_probe"
-        subprocess.run(["clang", "-std=c11", "-Wall", "-Werror", "-o", str(executable),
-                        str(ROOT / "port/ios/tests/network_join_guard_probe.c")], check=True)
+        cc.build([ROOT / "port/ios/tests/network_join_guard_probe.c"], output=executable, std="c11", port_stubs=True)
         result = subprocess.run([str(executable)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
 
@@ -80,8 +81,7 @@ int main(void)
 }
 """)
     executable = tmp_path / "sequence"
-    subprocess.run(["clang", "-std=c11", "-Wall", "-Werror", "-I", str(tmp_path),
-                    "-o", str(executable), str(program)], check=True)
+    cc.build([program], output=executable, std="c11", includes=[tmp_path], port_stubs=True)
     assert subprocess.run([str(executable)]).returncode == 0
 
 
@@ -151,7 +151,7 @@ int main(void)
 }
 """)
     executable = tmp_path / "unjoin"
-    subprocess.run(["clang", "-std=c11", "-Wall", "-Werror", "-Wno-unused-function", "-o", str(executable), str(program)], check=True)
+    cc.build([program], output=executable, std="c11", relaxed=["unused-function"], port_stubs=True)
     assert subprocess.run([str(executable)]).returncode == 0
 
 

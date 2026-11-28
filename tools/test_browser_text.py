@@ -1,8 +1,8 @@
 """Exercise measured single-line name truncation."""
 from pathlib import Path
 import subprocess
-import xml.etree.ElementTree as ET
 
+from probekit import cc
 from test_network_discovery import function
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,6 +101,5 @@ int main(void) {
 '''
     probe, binary = tmp_path / 'text.c', tmp_path / 'text'
     probe.write_text(fixture.replace('/* PRODUCTION */', production))
-    subprocess.run(['clang', '-std=c11', '-Wall', '-Werror', '-iquote',
-                    str(ROOT / 'port/linux/src'), str(probe), '--output=' + str(binary)], check=True)
+    cc.build([probe], output=binary, std='c11', options=['-iquote', str(ROOT / 'port/linux/src')], port_stubs=True)
     subprocess.run([str(binary)], check=True)

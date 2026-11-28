@@ -1,18 +1,17 @@
 """Run the host's preference and launch gate functions without an iCloud account."""
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
 import pytest
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("xcrun"), reason="Foundation probe requires macOS")
+@pytest.mark.skipif(sys.platform != "darwin" or not cc.available(apple=True), reason="Foundation probe requires macOS")
 def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
@@ -96,7 +95,8 @@ int main(void) { @autoreleasepool {
     path = tmp_path / "preferences.m"
     path.write_text(source)
     binary = tmp_path / "preferences"
-    subprocess.run(["xcrun", "clang", "-fobjc-arc", "-fblocks", "-framework", "Foundation", str(path), "-o", str(binary)], check=True)
+    cc.build([path], output=binary, apple=True, options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"],
+             host_stubs=True)
     # Even this environment value must not opt the player in.
     environment = {key: value for key, value in os.environ.items()
                    if key not in {"HALO_RUNNER", "HALO_BENCHMARK_SUITE", "HALO_CLOUD_SAVES", "PROBE_SUPPRESS"}}

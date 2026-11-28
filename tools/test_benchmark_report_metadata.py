@@ -1,15 +1,16 @@
 """Compile the production multiplayer report metadata and check its expected-state labels."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from unittest import SkipTest
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_multiplayer_report_metadata_uses_c_strings_and_expected_counts(tmp_path):
-    if sys.platform != "darwin" or not shutil.which("xcrun"):
+    if sys.platform != "darwin" or not cc.available(apple=True):
         raise SkipTest("The production report metadata requires Foundation")
     production = (ROOT / "port/ios/host/host_benchmark.m").read_text()
     start = production.index("    if (scene->kind == BENCHMARK_SCENE_MULTIPLAYER)\n        record[@\"simulation\"]")
@@ -52,7 +53,7 @@ int main(void) {
 }
 ''')
     binary = tmp_path / "report"
-    subprocess.run(["xcrun", "clang", "-O1", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
-                    "-fsanitize=address,undefined", "-framework", "Foundation",
-                    "-I", str(ROOT / "port/runtime"), str(source), "-o", str(binary)], check=True)
+    cc.build([source], output=binary, apple=True, extra_warnings=True, sanitize=True,
+             includes=[ROOT / "port/runtime"], options=["-O1", "-fobjc-arc", "-framework", "Foundation"],
+             host_stubs=True)
     subprocess.run([str(binary)], check=True)

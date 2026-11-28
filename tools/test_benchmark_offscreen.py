@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
 import pytest
+from probekit import cc
 from probe_timeouts import PROBE_RUN_SECONDS
 from probekit import source
 
@@ -15,12 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
-    compiler = shutil.which("cc") or shutil.which("clang")
-    if not compiler:
+    if not cc.available():
         pytest.skip("no C compiler")
     program = tmp_path_factory.mktemp("offscreen") / "probe"
-    subprocess.run([compiler, "-std=c99", "-Wall", "-Werror", "-I", str(ROOT / "port/ios/host"),
-                    str(ROOT / "port/ios/tests/benchmark_offscreen_probe.c"), "-o", str(program)], check=True)
+    cc.build([ROOT / "port/ios/tests/benchmark_offscreen_probe.c"], output=program, std="c99",
+             includes=[ROOT / "port/ios/host"], port_stubs=True)
     return program
 
 
@@ -174,16 +173,14 @@ def test_overlay_window_lifecycle(tmp_path):
 
     if sys.platform != "darwin":
         pytest.skip("Objective-C Foundation probe requires macOS")
-    compiler = shutil.which("clang")
-    if not compiler:
+    if not cc.available():
         pytest.skip("no Objective-C compiler")
     production = source.region("port/ios/host/host_benchmark_page.m", "benchmark-overlay")
     template = (ROOT / "port/ios/tests/benchmark_overlay_probe.m").read_text()
     probe_file = tmp_path / "overlay.m"
     probe_file.write_text(template.replace("// PRODUCTION_OVERLAY", production))
     program = tmp_path / "overlay"
-    subprocess.run([compiler, "-fobjc-arc", "-fblocks", "-Wall", "-Werror",
-                    "-framework", "Foundation", "-I" + str(ROOT / "port/ios/host"),
-                    str(probe_file),
-                    str(ROOT / "port/ios/host/host_main_thread.c"), "-o", str(program)], check=True)
+    cc.build([probe_file, ROOT / "port/ios/host/host_main_thread.c"], output=program,
+             includes=[ROOT / "port/ios/host"], options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"],
+             port_stubs=True)
     subprocess.run([str(program)], check=True, timeout=PROBE_RUN_SECONDS)
