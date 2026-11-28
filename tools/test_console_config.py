@@ -6,7 +6,6 @@ reply that claimed a skip the game declined, and a second skip path that drifted
 port/ios/tests/config_live_probe.c (the class: a set that reports success without changing the value in force)."""
 from pathlib import Path
 import os
-import shlex
 import shutil
 import subprocess
 
@@ -239,12 +238,12 @@ def test_guest_reads_the_development_flag_from_the_host():
 def test_live_set_changes_the_value_in_force(tmp_path):
     if not shutil.which("xcrun") or not shutil.which("pkg-config"):
         pytest.skip("the probe needs xcrun clang and SDL3's pkg-config")
-    sdl = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "sdl3"], text=True))
+    sdl = cc.package("sdl3")
     probe = tmp_path / "config-live-probe"
     cc.build(["port/ios/tests/config_live_probe.c"], output=probe, apple=True,
-             includes=["port/linux/src", "port/third_party/tomlc17", *(t[2:] for t in sdl if t.startswith("-I"))],
-             defines=["HALO_ILP32=1", *(t[2:] for t in sdl if t.startswith("-D"))], libs=[t[2:] for t in sdl if t.startswith("-l")],
-             options=["-O1", "-fsanitize=address", *(t for t in sdl if not t.startswith(("-I", "-D", "-l")))],
+             includes=["port/linux/src", "port/third_party/tomlc17", *sdl["includes"]],
+             defines=["HALO_ILP32=1", *sdl["defines"]], libs=sdl["libs"],
+             options=["-O1", "-fsanitize=address", *sdl["options"]],
              port_stubs=True)
     result = subprocess.run([str(probe)], cwd=ROOT, check=True, capture_output=True, text=True)
     assert "config_live_probe: ok" in result.stdout

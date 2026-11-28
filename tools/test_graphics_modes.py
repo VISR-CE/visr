@@ -81,7 +81,6 @@ def test_crt_effect_is_off_by_default_and_not_a_profile_key():
 def test_live_consumers(tmp_path):
     """Execute the production caches with the real resolver, without the Xbox SDK or a renderer."""
     import platform
-    import shlex
     import subprocess
     import pytest
     from probekit import cc
@@ -108,14 +107,14 @@ def test_live_consumers(tmp_path):
         ('port/linux/src/ui_redraw.c', 'ui_redraw_enabled'),
     ]
     (tmp_path / 'graphics_live_consumers.h').write_text('\n'.join(source.function(*entry) for entry in consumers))
-    sdl_cflags = shlex.split(subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True))
-    sdl_libs = shlex.split(subprocess.check_output(['pkg-config', '--libs', 'sdl3'], text=True))
+    sdl = cc.package('sdl3')
     probe = tmp_path / 'graphics-live-probe'
-    cc.build(['port/ios/tests/graphics_live_probe.c'], output=probe, apple=True, std='gnu17', defines=['HALO_ILP32=1'],
+    cc.build(['port/ios/tests/graphics_live_probe.c'], output=probe, apple=True, std='gnu17',
+             defines=['HALO_ILP32=1', *sdl['defines']],
              includes=['port/linux/src', 'port/third_party/tomlc17', tmp_path,
-                       *(flag[2:] for flag in sdl_cflags if flag.startswith('-I'))],
-             libs=[flag[2:] for flag in sdl_libs if flag.startswith('-l')],
-             options=['-O1', '-fsanitize=address', *(f for f in sdl_libs if f.startswith('-L'))],
+                       *sdl['includes']],
+             libs=sdl['libs'],
+             options=['-O1', '-fsanitize=address', *sdl['options']],
              host_stubs=True, cwd=ROOT)
     result = subprocess.run([str(probe)], cwd=ROOT, check=True, capture_output=True, text=True)
     assert 'graphics_boolean_modes: ok' in result.stdout

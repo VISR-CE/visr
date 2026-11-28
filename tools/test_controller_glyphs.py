@@ -10,12 +10,6 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from probekit import cc, source as probe_source  # noqa: E402
 
 
-def sdl_cflags():
-    """pkg-config's SDL3 compile flags as `cc.build` parameters: include directories and defines."""
-    flags = subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True).split()
-    return ([flag[2:] for flag in flags if flag.startswith('-I')], [flag[2:] for flag in flags if flag.startswith('-D')])
-
-
 def block(source, signature):
     """The text from `signature` through its closing brace. Kept only for the tests that import it
     (rule 3a's legacy list); new code uses probekit.source."""
@@ -88,7 +82,8 @@ def test_native_controller_bridge_mapping(tmp_path):
     program = (ROOT / 'port/ios/tests/controller_glyph_bridge_probe.c').read_text().replace('/* BRIDGE */', function)
     probe, binary = tmp_path / 'bridge.c', tmp_path / 'bridge'
     probe.write_text(program)
-    includes, defines = sdl_cflags()
+    sdl = cc.package('sdl3', link=False)
+    includes, defines = sdl['includes'], sdl['defines']
     for tv in (0, 1):
         cc.build([probe], output=binary, apple=True, sanitize=True, includes=includes,
                  defines=[*defines, f'GLYPH_TEST_TV={tv}'],
@@ -166,7 +161,8 @@ def test_controller_glyph_requests(tmp_path):
     program = program.replace('/* ACTIVITY */', activity)
     probe, binary = tmp_path / 'request.c', tmp_path / 'request'
     probe.write_text(program)
-    includes, defines = sdl_cflags()
+    sdl = cc.package('sdl3', link=False)
+    includes, defines = sdl['includes'], sdl['defines']
     cc.build([probe], output=binary, apple=True, sanitize=True, relaxed=['unused-variable'],
              includes=includes, defines=defines,
              options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'port/runtime/include'),
@@ -235,7 +231,8 @@ def test_backspace_is_the_secondary_menu_key_and_still_edits_text(tmp_path):
         program = program.replace(marker, probe_source.function_in(source, name))
     probe, binary = tmp_path / 'keys.c', tmp_path / 'keys'
     probe.write_text(program)
-    includes, defines = sdl_cflags()
+    sdl = cc.package('sdl3', link=False)
+    includes, defines = sdl['includes'], sdl['defines']
     cc.build([probe], output=binary, apple=True, sanitize=True, relaxed=['unused-variable', 'unused-function'],
              includes=includes, defines=defines,
              options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'port/linux/src')],

@@ -12,7 +12,7 @@ the same everywhere (tools/test_probe_conventions.py keeps new tests on it). The
 
 `options` adds the caller's other compiler options (`-O2`, `-g`, `-iquote DIR`, `-framework Foundation`, `-fobjc-arc`,
 `-pthread`, `-L DIR`) after the defaults and the structured ones, so the defaults still apply; it takes only the
-shapes `OPTION_SHAPES` and `OPTIONS_WITH_VALUES` name. `available()` says whether there is a compiler to skip on. `flags` replaces every default with the caller's own options, in the caller's order: the command is the compiler,
+shapes `OPTION_SHAPES` and `OPTIONS_WITH_VALUES` name. `available()` says whether there is a compiler to skip on, and `package(name)` turns pkg-config's flags into `includes`, `defines`, `libs` and `options`. `flags` replaces every default with the caller's own options, in the caller's order: the command is the compiler,
 `flags`, the sources and `-o OUTPUT`. tools/ios_test.py's probes use it, so moving them onto `build` changed no
 option; they can move to the structured parameters one at a time.
 
@@ -76,6 +76,28 @@ def refused_options(options) -> list[str]:
             refused.append(option)
         index += 1
     return refused
+
+
+def package(name: str, link: bool = True) -> dict[str, list[str]]:
+    """pkg-config's flags for `name` as `build` parameters: `includes`, `defines`, `libs` and `options`.
+
+    Callers spread each list into their own (`includes=[..., *sdl["includes"]]`). A flag that fits none of them is
+    refused rather than dropped, so a package whose flags `build` cannot express fails here."""
+    import shlex
+    query = ["pkg-config", "--cflags", *(["--libs"] if link else []), name]
+    flags = shlex.split(subprocess.check_output(query, text=True))
+    found: dict[str, list[str]] = {"includes": [], "defines": [], "libs": [], "options": []}
+    for flag in flags:
+        for prefix, key in (("-I", "includes"), ("-D", "defines"), ("-l", "libs")):
+            if flag.startswith(prefix) and len(flag) > 2:
+                found[key].append(flag[2:])
+                break
+        else:
+            found["options"].append(flag)
+    refused = refused_options(found["options"])
+    if refused:
+        raise ValueError(f"{' '.join(query)}: build() cannot take {' '.join(refused)}")
+    return found
 
 
 def available(apple: bool = False) -> bool:

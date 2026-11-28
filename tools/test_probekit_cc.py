@@ -96,3 +96,16 @@ def test_options_add_to_the_defaults_and_refuse_what_replaces_them():
                   ['-Iport'], ['-lm'], ['-m32'], ['-x', 'c'], ['--output=x'], ['-fsyntax-only'], ['extra.c']):
         with pytest.raises(ValueError, match='belong elsewhere'):
             cc.command(['a.c'], output='out', options=wrong)
+
+
+def test_package_sorts_pkg_config_flags_into_build_parameters_and_refuses_the_rest(monkeypatch):
+    """Bug class: hand-split pkg-config output kept some flags and silently dropped others (an rpath, the defines)."""
+    def fake(output):
+        monkeypatch.setattr(cc.subprocess, "check_output", lambda query, text: output)
+
+    fake("-I/opt/sdl/include -D_THREAD_SAFE -L/opt/sdl/lib -Wl,-rpath,/opt/sdl/lib -lSDL3 -pthread\n")
+    assert cc.package("sdl3") == {"includes": ["/opt/sdl/include"], "defines": ["_THREAD_SAFE"], "libs": ["SDL3"],
+                                  "options": ["-L/opt/sdl/lib", "-Wl,-rpath,/opt/sdl/lib", "-pthread"]}
+    fake("-I/opt/sdl/include -isystem /opt/sdl/other\n")
+    with pytest.raises(ValueError, match="-isystem /opt/sdl/other"):
+        cc.package("sdl3", link=False)
