@@ -23,6 +23,9 @@ import zlib
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "port/linux/game/cache_file_formats.c"
 TOOL = ROOT / "port/tools/cache_file_report.c"
@@ -34,7 +37,7 @@ TAG_CACHE_BYTES = 0x01700000
 HEADER_BYTES = 0x800
 NONE = 0xFFFFFFFF
 
-STRICT_FLAGS = ["-Wall", "-Wextra", "-Wpedantic", "-Werror"]
+STRICT_FLAGS = ["-Wall", "-Wextra", "-Wpedantic", "-Werror"]   # (the Windows build's own command)
 UB_TRAP_FLAGS = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
 
 
@@ -60,21 +63,35 @@ def target_flag_sets():
     return [["-m32"], []]
 
 
+def compile_with(clang, target, std, output, sources, link, relaxed=(), options=()):
+    """Builds `sources` for one target flag set; returns the compiler's output when it fails, else None. Windows is
+    another target (--target, lld), which `cc.build` does not express, so it runs its own command."""
+    if sys.platform == "win32":
+        command = [clang, *target, f"-std={std}", *STRICT_FLAGS, *[f"-Wno-{name}" for name in relaxed], *options,
+                   f"-I{MODULE.parent}", *map(str, sources), *([] if link else ["-c"]), "-o", str(output)]
+        result = subprocess.run(command, capture_output=True, text=True)
+        return None if result.returncode == 0 else result.stdout + result.stderr
+    try:
+        cc.build(sources, output=output, std=std, includes=[MODULE.parent], extra_warnings=True, warnings=["pedantic"],
+                 relaxed=relaxed, bits=32 if target else 64, options=options, link=link)
+    except cc.BuildError as error:
+        return str(error)
+    return None
+
+
 @pytest.fixture(scope="session")
 def report_tool(tmp_path_factory):
-    clang = find_clang()
+    clang = find_clang() if sys.platform == "win32" else cc.available() or None
     if clang is None:
         pytest.skip("clang is needed to build the report tool")
     folder = tmp_path_factory.mktemp("cache-file-report")
     output = folder / ("cache_file_report.exe" if sys.platform == "win32" else "cache_file_report")
     errors = []
     for target in target_flag_sets():
-        command = [clang, *target, "-std=c99", *STRICT_FLAGS, *UB_TRAP_FLAGS, "-O1", "-g",
-                   f"-I{MODULE.parent}", str(MODULE), str(TOOL), "-o", str(output)]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode == 0:
+        error = compile_with(clang, target, "c99", output, [MODULE, TOOL], True, options=[*UB_TRAP_FLAGS, "-O1", "-g"])
+        if error is None:
             return output
-        errors.append(result.stdout + result.stderr)
+        errors.append(error)
     # a compile error is a failure, not a missing tool: report it
     pytest.fail("could not build the report tool:\n" + "\n".join(errors))
 
@@ -82,16 +99,15 @@ def report_tool(tmp_path_factory):
 def test_module_compiles_as_game_code_without_warnings(tmp_path):
     """The game compiles port/linux/game with -std=gnu89 -w; check the
     warnings it hides."""
-    clang = find_clang()
+    clang = find_clang() if sys.platform == "win32" else cc.available() or None
     if clang is None:
         pytest.skip("clang is needed")
     for target in target_flag_sets():
-        command = [clang, *target, "-std=gnu89", *STRICT_FLAGS, "-Wno-long-long", "-c", str(MODULE),
-                   "-o", str(tmp_path / "cache_file_formats.o")]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode == 0:
+        error = compile_with(clang, target, "gnu89", tmp_path / "cache_file_formats.o", [MODULE], False,
+                             relaxed=["long-long"])
+        if error is None:
             return
-    pytest.fail(result.stdout + result.stderr)
+    pytest.fail(error)
 
 
 def run_report(tool, *arguments):

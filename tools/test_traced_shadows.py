@@ -5,24 +5,23 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from probekit import cc  # noqa: E402
 
 
 def test_records_skinning_and_caster_cache():
-    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-    if not compiler:
+    if not cc.available():
         pytest.skip("no C compiler")
     with tempfile.TemporaryDirectory() as temp:
         executable = pathlib.Path(temp) / "probe"
-        subprocess.run([
-            compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1",
-            "-I", str(ROOT / "port/ios/host"), "-I", str(ROOT / "port/linux/src"),
-            str(ROOT / "port/ios/tests/traced_shadows_probe.c"), "-lm", "--output", str(executable),
-        ], check=True)
+        cc.build([ROOT / "port/ios/tests/traced_shadows_probe.c"], output=executable, std="c11", extra_warnings=True,
+                 includes=[ROOT / "port/ios/host", ROOT / "port/linux/src"], options=["-O1"], port_stubs=True)
         subprocess.run([str(executable)], check=True)
 
 
@@ -30,15 +29,12 @@ def test_the_resolve_filters_what_the_darkened_bounds_hold(tmp_path):
     """port/ios/tests/traced_resolve_probe.m: the resolve's kernels on the Mac's GPU, over the darkened pixels' bounds
     and over the whole covered rectangle, agree on every pixel (class: a filter rectangle that misses pixels the
     filter changes)."""
-    if not shutil.which("xcrun") or subprocess.run(["xcrun", "--find", "clang"], capture_output=True).returncode:
+    if not cc.available(apple=True) or subprocess.run(["xcrun", "--find", "clang"], capture_output=True).returncode:
         pytest.skip("no Apple toolchain")
     executable = tmp_path / "traced-resolve-probe"
-    subprocess.run([
-        "xcrun", "clang", "-O2", "-fobjc-arc", "-Wall", "-Wextra", "-Werror",
-        "-I", str(ROOT / "port/ios/host"), "-I", str(ROOT / "port/linux/src"),
-        str(ROOT / "port/ios/tests/traced_resolve_probe.m"), "-framework", "Foundation", "-framework", "Metal",
-        "--output", str(executable),
-    ], check=True)
+    cc.build([ROOT / "port/ios/tests/traced_resolve_probe.m"], output=executable, apple=True, extra_warnings=True,
+             includes=[ROOT / "port/ios/host", ROOT / "port/linux/src"],
+             options=["-O2", "-fobjc-arc", "-framework", "Foundation", "-framework", "Metal"], host_stubs=True)
     subprocess.run([str(executable)], check=True)
 
 
@@ -88,14 +84,12 @@ def test_no_other_setting_traces_outside_the_class():
 
 
 def _run_rule_program(tmp_path, body):
-    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-    if not compiler:
+    if not cc.available():
         pytest.skip("no C compiler")
     source = tmp_path / "rule.c"
     source.write_text('#include <assert.h>\n#include "light_visibility.h"\nint main(void) {\n' + body + "\nreturn 0;\n}\n")
     executable = tmp_path / "rule"
-    subprocess.run([compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "port/linux/game"),
-                    str(source), "--output", str(executable)], check=True)
+    cc.build([source], output=executable, std="c99", extra_warnings=True, includes=[ROOT / "port/linux/game"])
     subprocess.run([str(executable)], check=True)
 
 
@@ -559,9 +553,7 @@ def test_the_visibility_function_compiles_for_metal(tmp_path):
     # (and the shared depth decode every MSL shader carries, nv2a_msl.c)
     program.write_text('#include <stdio.h>\n#include "traced_shadows_format.h"\n#include "depth_decode.h"\n'
                        'int main(void) { fputs(TRACED_SHADOWS_LIGHT_MSL DEPTH_VIEW_DISTANCE_MSL, stdout); return 0; }\n')
-    compiler = shutil.which("cc") or shutil.which("clang")
-    subprocess.run([compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "port/linux/src"),
-                    str(program), "-o", str(tmp_path / "record")], check=True)
+    cc.build([program], output=tmp_path / "record", std="c99", extra_warnings=True, includes=[ROOT / "port/linux/src"])
     record = subprocess.run([str(tmp_path / "record")], capture_output=True, text=True, check=True).stdout
     source = tmp_path / "light.metal"
     source.write_text(

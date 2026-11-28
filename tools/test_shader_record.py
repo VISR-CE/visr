@@ -10,12 +10,16 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 import data_pack
 from tools import shader_lists
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tools/fixtures/shader-records"
@@ -86,10 +90,10 @@ def folder_with(tmp_path, text, name="a10.txt", sub="in"):
 def probes(tmp_path_factory):
     """the validator as the app had it before the contract, and as it is now, both as `probe FOLDER` commands"""
     build = tmp_path_factory.mktemp("probes")
-    flags = ["cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-D_DARWIN_C_SOURCE=1", "-O1", "-w", f"-I{ROOT / 'port/ios/host'}"]
     legacy = build / "legacy"
-    subprocess.run([*flags, str(ROOT / "port/ios/tests/shader_pack_probe.c"),
-                    str(FIXTURES / "legacy/host_shader_pack_legacy.c"), "-o", str(legacy)], check=True)
+    cc.build([ROOT / "port/ios/tests/shader_pack_probe.c", FIXTURES / "legacy/host_shader_pack_legacy.c"], output=legacy,
+             std="c11", defines=["_POSIX_C_SOURCE=200809L", "_DARWIN_C_SOURCE=1"], includes=[ROOT / "port/ios/host"],
+             options=["-O1"], port_stubs=True)
     return legacy, data_pack.shader_pack_probe()
 
 
@@ -430,15 +434,15 @@ def struct_translation_unit(source):
             + source[start:end] + "int main(void) { return 0; }\n")
 
 
-def compiles(tmp_path, source):
+def check_compiles(tmp_path, source):
+    """Raises cc.BuildError, carrying the compiler's output, when the translation unit does not compile."""
     path = tmp_path / "key.c"
     path.write_text(struct_translation_unit(source))
-    return subprocess.run(["cc", "-std=c11", "-fsyntax-only", f"-I{ROOT / 'port/linux/src'}", str(path)], capture_output=True, text=True)
+    cc.build([path], std="c11", includes=[ROOT / "port/linux/src"], syntax_only=True)
 
 
 def test_the_key_struct_matches_the_table(tmp_path):
-    result = compiles(tmp_path, XGPU)
-    assert result.returncode == 0, result.stderr
+    check_compiles(tmp_path, XGPU)
 
 
 @pytest.mark.parametrize("edit", [
@@ -449,15 +453,17 @@ def test_the_key_struct_matches_the_table(tmp_path):
 ])
 def test_a_struct_and_table_that_disagree_do_not_compile(tmp_path, edit):
     assert edit[0] in XGPU
-    result = compiles(tmp_path, XGPU.replace(*edit, 1))
-    assert result.returncode != 0 and "shader_record.h" in result.stderr
+    with pytest.raises(cc.BuildError) as failure:
+        check_compiles(tmp_path, XGPU.replace(*edit, 1))
+    assert "shader_record.h" in str(failure.value)
 
 
 def test_the_pipeline_ranges_are_asserted_against_the_gpu_enums(tmp_path):
     changed = XGPU.replace("GPU_BLEND_ONE_MINUS_CONSTANT_ALPHA == SHADER_RECORD_FACTOR_MAX", "GPU_BLEND_ONE == SHADER_RECORD_FACTOR_MAX", 1)
     assert changed != XGPU
-    result = compiles(tmp_path, changed)
-    assert result.returncode != 0 and "pipeline ranges" in result.stderr
+    with pytest.raises(cc.BuildError) as failure:
+        check_compiles(tmp_path, changed)
+    assert "pipeline ranges" in str(failure.value)
 
 
 def test_xgpus_canonical_form_and_the_contracts_are_one_function(tmp_path):
@@ -491,7 +497,7 @@ int main(void)
 }
 ''')
     binary = tmp_path / "canon"
-    subprocess.run(["cc", "-std=c11", "-w", str(source), "-o", str(binary)], check=True)
+    cc.build([source], output=binary, std="c11")
     assert subprocess.run([str(binary)]).returncode == 0
 
 
