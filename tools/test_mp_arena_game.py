@@ -50,7 +50,6 @@ static long *machine_get_player_list(long machine) { static long lists[128][4];
     if(machine<0||machine>=target)return NULL;lists[machine][0]=machine;
     lists[machine][1]=lists[machine][2]=lists[machine][3]=NONE;return lists[machine]; }
 static struct player_datum *player_try_and_get(long i) { return i>=0&&i<target?&players[i]:NULL; }
-static long local_player_get_player_index(int i) { return i==0?0:NONE; }
 static void object_get_origin(long i,real_point3d *p) { *p=positions[i]; }
 static void object_set_position(long i,const real_point3d *p,void*a,void*b) { (void)a;(void)b;positions[i]=*p;positions_set++; }
 static void scenario_location_from_point(struct location*l,const real_point3d*p) { (void)p;l->cluster_index=invalid_cluster?NONE:0; }
@@ -162,7 +161,7 @@ def test_actual_geometry_staging_respawn_and_input_adapter(tmp_path, strict_math
         raise SkipTest("A C compiler is required for the game arena probe")
     path,binary=tmp_path / "arena-game.c",tmp_path / "arena-game"
     path.write_text(HARNESS.replace("__SOURCE__",str(SOURCE)))
-    cc.build([path], output=binary, std="gnu89", defines=["__STRICT_ANSI__"] if strict_math else [], relaxed=["c99-extensions", "unused-function"],
+    cc.build([path], output=binary, std="gnu89", defines=["__STRICT_ANSI__"] if strict_math else [], relaxed=["c99-extensions"],
              sanitize=True, options=["-O2", "-fms-extensions", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
     subprocess.run([str(binary)],check=True)
 
@@ -251,6 +250,6 @@ int main(void) {
     path.write_text((prefix + stock).replace("__SOURCE__",str(SOURCE)))
     if not cc.available():
         raise SkipTest("A C compiler is required for the game arena probe")
-    cc.build([path], output=binary, std="gnu89", relaxed=["c99-extensions", "unused-function"], sanitize=True,
+    cc.build([path], output=binary, std="gnu89", relaxed=["c99-extensions"], sanitize=True,
              options=["-O2", "-fms-extensions", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
     subprocess.run([str(binary)],check=True)

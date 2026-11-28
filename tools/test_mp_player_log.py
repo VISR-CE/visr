@@ -79,7 +79,6 @@ static struct player_datum *player_get(long i) { return &players[i]; }
 static int game_engine_can_score(void) { return 1; }
 static int game_engine_running(void) { return 1; }
 static struct { struct { long score_to_win; } universal_variant; } variant;
-static void *game_engine_get_variant(void);
 #define game_engine_get_variant() (&variant)
 static struct { long (*get_player_score)(long,int); } *game_engine;
 /* fake: parses the network test log lines the test counts */
@@ -114,6 +113,6 @@ def test_complete_per_actor_records_do_not_truncate(tmp_path):
     source = source.replace("__LOG__", probe_source.function_in(SOURCE, "network_test_log_players"))
     path, binary = tmp_path / "log.c", tmp_path / "log"
     path.write_text(source)
-    cc.build([path], output=binary, sanitize=True, relaxed=["unused-function"], options=["-O2"],
+    cc.build([path], output=binary, sanitize=True, options=["-O2"],
              port_stubs=True)
     subprocess.run([str(binary)],check=True)
