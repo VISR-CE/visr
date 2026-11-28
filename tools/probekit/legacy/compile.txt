@@ -10,9 +10,7 @@ test_delta.py
 test_frame_workgroup_uikit.py
 test_graphics_settings_capture.py
 test_guest_epoch.py
-test_harness_tmp_clean.py
 test_host_stubs.py
-test_host_syntax_check.py
 test_light_render_selection.py
 test_light_storage.py
 test_linux_port.py
@@ -20,9 +18,7 @@ test_menu_carousel_shapes.py
 test_network_settings.py
 test_portal_clip_nan.py
 test_profile.py
-test_shader_record.py
 test_shadow_minimum_size.py
 test_shadow_props.py
 test_texture_upscale_encode.py
 test_touch_menu_rows.py
-test_traced_shadows.py

@@ -44,10 +44,10 @@ def ast_functions(header: Path) -> set[str]:
     return found
 
 
-def compile_stubs(output: Path, *flags: str) -> None:
-    # (cc.build(language=..., link=False) appends "-x none" after the last input, which -Werror refuses)
-    subprocess.run(['xcrun', 'clang', '-c', '-x', 'objective-c', '-fno-objc-arc', '-fblocks', '-Wall', '-Wextra',
-                    '-Werror', *INCLUDES, *flags, str(STUBS), '-o', str(output)], cwd=ROOT, check=True)
+def compile_stubs(output: Path, *defines: str) -> None:
+    cc.build([STUBS], output=output, apple=True, language='objective-c', link=False, extra_warnings=True,
+             options=['-fno-objc-arc', '-fblocks'], includes=[include.removeprefix('-I') for include in INCLUDES],
+             defines=defines)
 
 
 def main() -> None:
@@ -55,8 +55,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix='host-stubs-') as scratch:
         scratch = Path(scratch)
         # Every define set a probe is built with must still compile against the real headers.
-        for index, flags in enumerate(([], ['-DHALO_NATIVE_MAC=1'], ['-DHALO_IOS=1'], ['-DHALO_TESTER_BUILD=1'])):
-            compile_stubs(scratch / f'stubs{index}.o', *flags)
+        for index, defines in enumerate(([], ['HALO_NATIVE_MAC=1'], ['HALO_IOS=1'], ['HALO_TESTER_BUILD=1'])):
+            compile_stubs(scratch / f'stubs{index}.o', *defines)
 
         # Ground truth from clang, not from the scanner under test: every exported function any host
         # header declares has a weak default (headers that need UIKit are the documented exclusions).
@@ -108,10 +108,10 @@ def main() -> None:
         assert set(found) == expected, sorted(set(found) ^ expected)
         fixture_stub = scratch / 'fixture_stubs.c'
         fixture_stub.write_text(host_stubs.render(found))
-        for flags in ([], ['-DHALO_NATIVE_MAC=1'], ['-DHALO_IOS=1']):
-            subprocess.run(['xcrun', 'clang', '-c', '-x', 'objective-c', '-fno-objc-arc', '-fblocks', '-Wall',
-                            '-Wextra', '-Werror', f'-I{fake_host}', *flags, str(fixture_stub),
-                            '-o', str(scratch / 'fixture.o')], cwd=ROOT, check=True)
+        for defines in ([], ['HALO_NATIVE_MAC=1'], ['HALO_IOS=1']):
+            cc.build([fixture_stub], output=scratch / 'fixture.o', apple=True, language='objective-c', link=False,
+                     extra_warnings=True, options=['-fno-objc-arc', '-fblocks'], includes=[fake_host],
+                     defines=defines)
 
         # A strong definition in the probe wins; a call it does not define gets the weak default.
         probe = scratch / 'override.c'

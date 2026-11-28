@@ -31,10 +31,8 @@ def main():
     output = BUILD / "texture_upscale_generate_probe.o"
     cc.build(["port/ios/tests/texture_upscale_generate_probe.c"], output=output, defines=["main=texture_upscale_generate_probe_main"], **common)
     objects.append(str(output))
-    # `-x c` on a lone source: build() ends the inputs with `-x none`, which clang rejects as unused (-Werror)
     output = BUILD / "texture_upscale_generate.o"
-    subprocess.run([*(["xcrun", "clang"] if apple else ["cc"]), *flags, *includes, "-x", "c", "-c",
-                    "port/ios/host/texture_upscale_generate.m", "--output", str(output)], cwd=ROOT, check=True)
+    cc.build(["port/ios/host/texture_upscale_generate.m"], output=output, language="c", **common)
     objects.append(str(output))
     vendor = ROOT / "port/third_party/astcenc"
     subprocess.run([*cxx, *flags, "-std=c++14", "-pthread", "-DASTCENC_BLOCK_MAX_TEXELS=16", *includes,

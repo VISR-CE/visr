@@ -8,7 +8,6 @@ otherwise, and runs the native helper on every way a program can end.
 """
 
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -145,10 +144,8 @@ def test_a_real_probe_leaves_nothing_in_its_temp_root(tmp_path):
 def test_helper_compiles_as_every_language_the_tests_use(tmp_path, language):
     source = tmp_path / "probe.c"
     source.write_text(PROGRAM)
-    # (cc.build(language=...) with syntax_only appends "-x none" after the last input, which -Werror refuses)
-    result = subprocess.run([shutil.which("clang") or "cc", "-x", language, "-O0", "-Wall", "-I", str(HEADER.parent),
-                             "-fsyntax-only", str(source)], capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
+    cc.build([source], language=language, std="gnu++11" if language == "c++" else "gnu11", options=["-O0"],
+             includes=[HEADER.parent], syntax_only=True)
 
 
 def test_a_template_that_does_not_fit_is_refused_not_cut(tmp_path):
