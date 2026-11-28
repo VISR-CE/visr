@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 SCHEDULE = ROOT / "port/linux/src/screenshot_schedule.h"
 
@@ -97,8 +99,7 @@ def run_probe():
     with tempfile.TemporaryDirectory() as tmp:
         source, binary = Path(tmp) / "probe.c", Path(tmp) / "probe"
         source.write_text(PROBE)
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", f"-I{SCHEDULE.parent}", str(source), "-o", str(binary)],
-                       check=True)
+        cc.build([source], output=binary, std="c11", includes=[SCHEDULE.parent], port_stubs=True)
         output = subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout
     return [block.strip().splitlines() for block in output.split("--")[:-1]]
 

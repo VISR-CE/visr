@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
 import pytest
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "port/ios/host"
@@ -24,13 +25,11 @@ PRESENTS = set(PRESENT_VIEWS)
 
 
 def test_probe(tmp_path):
-    compiler = shutil.which("cc") or shutil.which("clang")
-    if not compiler:
+    if not cc.available():
         pytest.skip("no C compiler")
     program = tmp_path / "probe"
-    subprocess.run([compiler, "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(HOST), "-I", str(ROOT / "port/runtime"),
-                    str(ROOT / "port/ios/tests/stereo_benchmark_frames_probe.c"),
-                    str(ROOT / "port/runtime/benchmark_metrics.c"), "-lm", "-o", str(program)], check=True)
+    cc.build([ROOT / "port/ios/tests/stereo_benchmark_frames_probe.c", ROOT / "port/runtime/benchmark_metrics.c"],
+             output=program, std="c99", extra_warnings=True, includes=[HOST, ROOT / "port/runtime"], port_stubs=True)
     result = subprocess.run([str(program)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 

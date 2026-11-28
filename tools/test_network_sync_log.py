@@ -2,6 +2,8 @@
 from pathlib import Path
 import subprocess
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -69,7 +71,7 @@ int main(void) {
     path = tmp_path / "network_sync.c"
     binary = tmp_path / "network_sync"
     path.write_text(code)
-    subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", str(path), "-o", str(binary)], check=True)
+    cc.build([path], output=binary, std="c99", extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -122,7 +124,7 @@ int main(void) {
 '''
     path, binary = tmp_path / 'state_log.c', tmp_path / 'state_log'
     path.write_text(code)
-    subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', str(path), '-o', str(binary)], check=True)
+    cc.build([path], output=binary, std='c99', extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 

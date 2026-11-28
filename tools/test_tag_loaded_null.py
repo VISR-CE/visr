@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 
@@ -46,8 +47,7 @@ def main():
         path = Path(tmp) / "test.c"
         binary = Path(tmp) / "test"
         path.write_text(code)
-        subprocess.run(["xcrun", "clang", "-std=c11", "-Wall", "-Werror", "-Wno-multichar", "-fsanitize=address,undefined",
-                        str(path), "-o", str(binary)], check=True)
+        cc.build([path], output=binary, std="c11", apple=True, host_stubs=True, sanitize=True, relaxed=["multichar"])
         subprocess.run([str(binary)], check=True)
 
 

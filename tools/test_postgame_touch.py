@@ -8,9 +8,9 @@ functions with the legend's own slot code and checks the buttons exist, sit in A
 overlapping, and deliver exactly one press each.
 """
 from pathlib import Path
-import shutil
 import subprocess
 
+from probekit import cc
 from test_controller_glyphs import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,7 +49,6 @@ static struct widget_instance *menu_up;
 static struct widget_instance *ui_mouse_menu(void) { return menu_up; }
 static long font;
 int halo_menu_pointer_controls(void) { return touch; }
-static long draw_string_get_font(void) { return font; }
 static void draw_string_set_font(long index) { font = index; }
 static void draw_string_set_format(long a, long b, long c) { (void)a; (void)b; (void)c; }
 static void draw_string_set_indents(long a, long b) { (void)a; (void)b; }
@@ -115,10 +114,8 @@ int main(void)
 '''
     probe, binary = tmp_path / 'postgame.c', tmp_path / 'postgame'
     probe.write_text(program)
-    subprocess.run([shutil.which('clang') or shutil.which('cc'), '-std=gnu11', '-Wall', '-Werror',
-                    '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined',
-                    '-iquote', str(ROOT / 'port/linux/include'), str(probe), '--output=' + str(binary)],
-                   check=True)
+    cc.build([probe], output=binary, std='gnu11', sanitize=True, port_stubs=True,
+             options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
 

@@ -5,7 +5,6 @@ A multisampled, alpha-tested, non-blended draw must carry `alpha_test_samples`
 keep it. Blended, single-sample and sample-mask-less draws must not get it.
 The GPU is replaced by stubs; no game data is needed.
 """
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 
@@ -80,14 +80,13 @@ int main(void)
 	return 0;
 }
 '''
-    if os.uname().sysname != "Darwin":
+    if not cc.available(apple=True):
         print("SKIP: the probe compiles with Xcode's clang and its sanitizers")
         return
     with tempfile.TemporaryDirectory() as directory:
         source, binary = Path(directory) / "probe.c", Path(directory) / "probe"
         source.write_text(program)
-        subprocess.run(["xcrun", "clang", "-Wall", "-Werror", "-Wno-unused-variable", "-Wno-unused-function",
-                        "-fsanitize=address,undefined", str(source), "-o", str(binary)], check=True)
+        cc.build([source], output=binary, apple=True, host_stubs=True, sanitize=True)
         subprocess.run([str(binary)], check=True)
     print("PASS: multisampled alpha-tested keys carry alpha_test_samples through canonicalizing")
 

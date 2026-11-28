@@ -5,6 +5,7 @@ alone. The two production functions that decide are compiled out of the source w
 from pathlib import Path
 import subprocess
 
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +54,7 @@ def build(tmp_path):
     harness = tmp_path / "harness.c"
     harness.write_text(HARNESS.replace("/*@usable@*/", usable).replace("/*@traced@*/", traced))
     executable = tmp_path / "shadow-window-paths"
-    subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", str(harness), "-o", str(executable)], check=True)
+    cc.build([harness], output=executable, std="c99", extra_warnings=True, port_stubs=True)
     return executable
 
 

@@ -4,12 +4,13 @@ the pool compacted, before the put-off walk could see it. The probe builds the r
 and `tick_verify.c`, goes wrong inside a tick in each way and reports where the assertion stopped it. With the
 setting off the assertions fall exactly where they fall without `tick_verify.c`."""
 import re
-import shutil
 import subprocess
 from probe_timeouts import PROBE_RUN_SECONDS
 from pathlib import Path
 
 import pytest
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -163,8 +164,7 @@ int main(int argc, char **argv)
 
 @pytest.fixture(scope='module')
 def probe(tmp_path_factory):
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required for the probe')
     folder = tmp_path_factory.mktemp('tick_verify_corruption')
     for name in ('cseries', 'memory'):
@@ -179,10 +179,9 @@ def probe(tmp_path_factory):
     (folder / 'memory/lruv_cache.h').write_text(header, errors='surrogateescape')
     (folder / 'probe.c').write_text(PROBE)
     binary = folder / 'probe'
-    subprocess.run([compiler, '-w', '-fsanitize=undefined', '--include-directory=' + str(folder),
-                    '--include-directory=' + str(ROOT / 'source/memory'), str(folder / 'probe.c'),
-                    str(ROOT / 'source/memory/lruv_cache.c'), str(ROOT / 'source/memory/memory_pool.c'),
-                    str(ROOT / 'port/linux/game/tick_verify.c'), '-o', str(binary), '-lm'], check=True)
+    cc.build([folder / 'probe.c', ROOT / 'source/memory/lruv_cache.c', ROOT / 'source/memory/memory_pool.c',
+              ROOT / 'port/linux/game/tick_verify.c'], output=binary, sanitize=True, port_stubs=True, relaxed=['format'],
+             includes=[folder, ROOT / 'source/memory'])
 
     def run(subject, wrong, then, setting):
         return subprocess.run([str(binary), subject, wrong, then, '1' if setting else '0'], check=True,

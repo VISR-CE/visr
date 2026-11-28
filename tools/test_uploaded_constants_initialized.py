@@ -12,12 +12,13 @@ holds the pattern, across every light count and the debug ambient path.
 """
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 
 import pytest
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -74,7 +75,6 @@ LIMITS
 #define match_vassert(file, line, expr, message) match_assert(file, line, expr)
 #define csprintf(buffer, ...) ""
 #define csmemset memset
-static char temporary[1];
 static void _exit_probe(void) { fflush(stdout); __builtin_trap(); }
 STRUCTS
 struct point_light_definition { struct point_light_geometry_parameters geometry; };
@@ -186,14 +186,12 @@ def test_every_stack_built_constant_upload_is_probed():
 
 @pytest.mark.parametrize("optimization", ["-O0", "-O2"])
 def test_model_lighting_upload_has_no_unwritten_bytes(optimization):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         pytest.skip("A C compiler is required")
     with tempfile.TemporaryDirectory(prefix="uploaded-constants-probe-") as temp:
         source = Path(temp) / "probe.c"
         source.write_text(probe_program())
         executable = Path(temp) / "probe"
-        subprocess.run([compiler, "-std=c11", "-w", optimization, str(source), "-o", str(executable)],
-                       check=True)
+        cc.build([source], output=executable, std="c11", options=[optimization], port_stubs=True)
         result = subprocess.run([str(executable)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr

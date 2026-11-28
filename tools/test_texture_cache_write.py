@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import texture_cache_write as writer  # noqa: E402
+from probekit import cc  # noqa: E402
 
 CHECK = r'''
 #include <stdio.h>
@@ -42,8 +43,7 @@ def checker(tmp_path):
     source = tmp_path / "check.c"
     source.write_text(CHECK)
     binary = tmp_path / "check"
-    subprocess.run(["cc", "-Wall", "-Werror", "-I", str(ROOT / "port/linux/src"), str(source), "-o", str(binary)],
-                   check=True)
+    cc.build([source], output=binary, includes=[ROOT / "port/linux/src"], port_stubs=True)
     return binary
 
 
