@@ -208,7 +208,7 @@ int main(void) {
     cc.build([ROOT / 'port/linux/src/delta_legacy_runtime.c', probe, ROOT / 'port/linux/src/p2p_crypto.c',
               ROOT / 'port/third_party/monocypher/monocypher.c',
               ROOT / 'port/third_party/monocypher/monocypher-ed25519.c'],
-             output=binary, std='c11', relaxed=['unused-function'],
+             output=binary, std='c11',
              includes=[ROOT / 'port/third_party/monocypher'],
              options=['-pthread', '-iquote', ROOT / 'port/linux/src', '-iquote', ROOT / 'port/linux/include'],
              port_stubs=True)

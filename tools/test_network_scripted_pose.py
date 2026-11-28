@@ -185,7 +185,7 @@ int main(void)
     program = program.replace("VERSION_HEADER", str(ROOT / "port/linux/include/halo_network_version.h"))
     (tmp_path / "probe.c").write_text(program)
     executable = tmp_path / "probe"
-    cc.build([tmp_path / "probe.c"], output=executable, std="c11", relaxed=["unused-function"], sanitize=True,
+    cc.build([tmp_path / "probe.c"], output=executable, std="c11", sanitize=True,
              port_stubs=True)
     subprocess.run([str(executable)], check=True)
 

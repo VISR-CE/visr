@@ -118,5 +118,7 @@ def test_touch_legend_labels_have_minimum_tap_bounds(tmp_path):
         raise SkipTest("A C compiler is required for the legend tap probe")
     probe, binary = tmp_path / "legend.c", tmp_path / "legend"
     probe.write_text(program)
-    cc.build([probe], output=binary, relaxed=["unused-function"], options=["-fsanitize=address"])
+    # Every UB check but shift-base: production ui_widget.c packs alpha as a signed 255 << 24; drop the exemption once
+    # that shift is unsigned.
+    cc.build([probe], output=binary, relaxed=["unused-function"], sanitize=True, options=["-fno-sanitize=shift-base"])
     subprocess.run([str(binary)], check=True)

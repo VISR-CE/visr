@@ -140,7 +140,7 @@ int main(void)
     (tmp_path / "probe.c").write_text(program)
     executable = tmp_path / "probe"
     cc.build([tmp_path / "probe.c"], output=executable, std="c11", port_stubs=True, sanitize=True,
-             relaxed=["unused-function", "unused-variable"])
+             relaxed=["unused-function"])
     subprocess.run([str(executable)], check=True)
 
 
@@ -235,7 +235,7 @@ int main(void)
     (tmp_path / "probe.c").write_text(program)
     executable = tmp_path / "probe"
     cc.build([tmp_path / "probe.c"], output=executable, std="c11", port_stubs=True, sanitize=True,
-             relaxed=["unused-function", "unused-variable"])
+             relaxed=["unused-function"])
     subprocess.run([str(executable)], check=True)
 
 

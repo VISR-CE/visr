@@ -117,5 +117,5 @@ int main(void)
     probe.write_text(program)
     executable = tmp_path / "client_build"
     cc.build([probe], output=executable, std="c11", sanitize=True,
-             relaxed=["unused-variable", "unused-function"], port_stubs=True)
+             relaxed=["unused-variable"], port_stubs=True)
     subprocess.run([str(executable)], check=True)

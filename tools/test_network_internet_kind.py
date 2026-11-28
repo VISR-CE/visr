@@ -23,7 +23,6 @@ def test_internet_kind_and_malformed_listings(tmp_path):
     probe, binary = tmp_path / "internet.c", tmp_path / "internet"
     probe.write_text(program)
     cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11",
-             relaxed=["unused-function"],
              options=["-pthread", "-iquote", ROOT / "port/linux/src", "-iquote", ROOT / "port/linux/include"],
              port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)

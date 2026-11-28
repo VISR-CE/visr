@@ -34,7 +34,7 @@ def test_advertised_unsupported_kind_is_refused_before_join(tmp_path):
                                   '"' + str(ROOT / "port/linux/include" / name) + '"')
     probe, binary = tmp_path / "discovery.c", tmp_path / "discovery"
     probe.write_text(program)
-    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11", relaxed=["unused-function"],
+    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11",
              options=["-pthread"], port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -56,7 +56,7 @@ def test_lan_kind_is_retained_and_older_reserved_bytes_are_ignored(tmp_path):
     program = program.replace('"halo_delta.h"', '"' + str(ROOT / "port/linux/include/halo_delta.h") + '"')
     probe, binary = tmp_path / "advertisement.c", tmp_path / "advertisement"
     probe.write_text(program)
-    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11", relaxed=["unused-function"],
+    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11",
              options=["-pthread"], port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
