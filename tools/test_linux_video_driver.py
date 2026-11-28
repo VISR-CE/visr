@@ -1,10 +1,10 @@
 """Exercise the production NVIDIA/Wayland selection code with simulated drivers."""
 
 from pathlib import Path
-import shutil
 import subprocess
 
 import pytest
+from probekit import cc
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,8 +12,7 @@ SOURCE = (ROOT / "port/linux/src/sdl_platform.c").read_text()
 
 
 def test_nvidia_wayland_driver_selection(tmp_path: Path) -> None:
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if compiler is None:
+    if not cc.available():
         pytest.skip("a C compiler is required for the video driver probe")
 
     marker = "static void platform_choose_video_driver(void)"
@@ -122,13 +121,8 @@ int main(void)
 }
 '''.replace("__FUNCTION__", function)
     output = tmp_path / "video-driver-probe"
-    build = subprocess.run(
-        [compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-x", "c", "-", "-o", str(output)],
-        input=harness,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    assert build.returncode == 0, build.stderr
+    source = tmp_path / "video-driver-probe.c"
+    source.write_text(harness)
+    cc.build([source], output=output, std="c11", extra_warnings=True)
     result = subprocess.run([str(output)], text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stderr

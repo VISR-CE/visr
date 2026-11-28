@@ -1,24 +1,21 @@
 """The production C window preserves padded content at the largest fitting scale."""
 from pathlib import Path
-import shutil
 import subprocess
 
 import pytest
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         pytest.skip("A C compiler is required for the menu scale probe")
     binary = tmp_path_factory.mktemp("menu_scale") / "probe"
-    subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
-                    "-I", str(ROOT / "port/linux/src"), "-idirafter", str(ROOT / "port/linux/include"),
-                    str(ROOT / "port/ios/tests/menu_scale_probe.c"),
-                    str(ROOT / "port/linux/src/menu_scale.c"), "-o", str(binary)], check=True)
+    cc.build([ROOT / "port/ios/tests/menu_scale_probe.c", ROOT / "port/linux/src/menu_scale.c"], output=binary,
+             std="c11", extra_warnings=True, includes=[ROOT / "port/linux/src"],
+             options=["-idirafter", str(ROOT / "port/linux/include")], port_stubs=True)
     return binary
 
 
@@ -47,8 +44,7 @@ def test_menu_window(probe, height):
 @pytest.mark.parametrize("apple", [False, True])
 def test_widget_viewport_and_pointer_round_trip(tmp_path, apple):
     """Execute the actual drawing coefficients and input inverse together."""
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         pytest.skip("A C compiler is required for the menu transform probe")
     helpers = probe_source.region("port/linux/src/d3d8_device.c", "menu-window")
     coefficients = probe_source.region("port/linux/src/d3d8_device.c", "menu-zoom-coefficients")
@@ -160,16 +156,14 @@ int main(void) {
 '''.replace("__HELPERS__", helpers).replace("__COEFFICIENTS__", coefficients)
     path, binary = tmp_path / "transform.c", tmp_path / "transform"
     path.write_text(harness)
-    subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
-                    *(["-DHALO_ILP32"] if apple else []),
-                    "-I", str(ROOT / "port/linux/src"), "-I", str(ROOT / "port/linux/include"),
-                    str(path), str(ROOT / "port/linux/src/menu_scale.c"), "-lm", "-o", str(binary)], check=True)
+    cc.build([path, ROOT / "port/linux/src/menu_scale.c"], output=binary, std="c11", extra_warnings=True,
+             defines=["HALO_ILP32"] if apple else [],
+             includes=[ROOT / "port/linux/src", ROOT / "port/linux/include"], port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
 def test_host_uses_window_points(tmp_path):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         pytest.skip("A C compiler is required for the host point-height probe")
     helper = probe_source.function("port/ios/host/host_sdl.c", "host_sdl_menu_height_points")
     harness = r'''
@@ -202,7 +196,7 @@ int main(void) {
 '''.replace("__HELPER__", helper)
     path, binary = tmp_path / "host.c", tmp_path / "host"
     path.write_text(harness)
-    subprocess.run([compiler, "-Wall", "-Wextra", "-Werror", str(path), "-o", str(binary)], check=True)
+    cc.build([path], output=binary, extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -222,8 +216,7 @@ def test_pause_window_table(probe, content_top, content_bottom, height):
 
 
 def test_pause_content_comes_from_the_active_widgets(tmp_path):
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required for the pause bounds probe')
     helper = probe_source.function('source/interface/ui_widget.c', 'ui_widget_content_bounds')
     harness = r'''
@@ -283,5 +276,5 @@ int main(void) {
 '''.replace('__HELPER__', helper)
     path, binary = tmp_path / 'bounds.c', tmp_path / 'bounds'
     path.write_text(harness)
-    subprocess.run([compiler, '-Wall', '-Wextra', '-Werror', str(path), '-o', str(binary)], check=True)
+    cc.build([path], output=binary, extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)

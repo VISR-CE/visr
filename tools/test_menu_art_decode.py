@@ -21,6 +21,8 @@ else:
     pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("xcrun"),
                                     reason="needs the Apple toolchain (xcrun)")
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 DRIVER = r"""
@@ -118,10 +120,8 @@ def build(directory: Path) -> Path:
                .replace("@SLICE@", slice_))
     (directory / "decode.c").write_text(program)
     binary = directory / "decode"
-    subprocess.run(["xcrun", "clang", "-std=gnu11", "-g", "-Wall", "-fsanitize=address,undefined",
-                    "-Wno-unused-function", "-Wno-unused-variable", f"--include-directory={ROOT / 'port/linux/src'}",
-                    str(directory / "decode.c"),
-                    f"--output={binary}"], check=True)
+    cc.build([directory / "decode.c"], output=binary, apple=True, host_stubs=True, options=["-g"], sanitize=True,
+             relaxed=["unused-function", "unused-variable"], includes=[ROOT / "port/linux/src"])
     return binary
 
 

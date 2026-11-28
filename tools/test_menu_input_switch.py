@@ -21,6 +21,7 @@ import subprocess
 
 import pytest
 
+from probekit import cc
 from tools.test_controller_glyphs import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -332,14 +333,15 @@ SHARED = ('static void glyph_input_note(', 'static unsigned int glyph_gamepad_co
           'void halo_controller_glyph_pointer_activity(')
 
 
-def run(tmp_path, name, program, markers, flags):
+def run(tmp_path, name, program, markers, sdl):
     source = SOURCE.read_text()
     functions = '\n'.join(block(source, marker) for marker in markers)
     probe, binary = tmp_path / f'{name}.c', tmp_path / name
     probe.write_text(program.replace('/* FUNCTIONS */', functions))
-    subprocess.run([shutil.which('cc'), '-std=gnu11', '-Wall', '-Werror', '-Wno-unused-function', '-Wno-unused-variable',
-                    '-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'port/runtime/include'),
-                    *flags, str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, relaxed=['unused-function', 'unused-variable'], port_stubs=True,
+             includes=sdl.get('includes', []), defines=sdl.get('defines', []), libs=sdl.get('libs', []),
+             options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'port/runtime/include'),
+                      *sdl.get('options', [])])
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout
@@ -348,14 +350,14 @@ def run(tmp_path, name, program, markers, flags):
 def test_apple_builds_follow_one_input_through_every_event(tmp_path):
     if not shutil.which('pkg-config') or subprocess.run(['pkg-config', '--exists', 'sdl3']).returncode:
         pytest.skip('SDL3 headers are required')
-    flags = subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True).split()
+    sdl = cc.package('sdl3', link=False)
     output = run(tmp_path, 'apple', APPLE, SHARED + ('static int glyph_axis_event_started(',
-                                                   'void halo_controller_glyph_input_event('), flags)
+                                                   'void halo_controller_glyph_input_event('), sdl)
     assert 'steps' in output
 
 
 def test_desktop_builds_follow_one_input_through_polled_state(tmp_path):
-    output = run(tmp_path, 'desktop', DESKTOP, SHARED + ('static void glyph_polled_activity(',), [])
+    output = run(tmp_path, 'desktop', DESKTOP, SHARED + ('static void glyph_polled_activity(',), {})
     assert 'steps' in output
 
 
@@ -398,14 +400,13 @@ def test_the_event_script_reads_ops_that_end_at_a_semicolon(tmp_path):
     scripts through the host's own `event_script_next`, the transition check's among them."""
     if not shutil.which('pkg-config') or subprocess.run(['pkg-config', '--exists', 'sdl3']).returncode:
         pytest.skip('SDL3 headers are required')
-    flags = subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True).split()
+    sdl = cc.package('sdl3', link=False)
     source = (ROOT / 'port/ios/host/host_sdl.c').read_text()
     start = source.index('static struct\n{\n\tint loaded;\n\tconst char *cursor;\n\tunsigned long frame, start;\n\tint kind, step;')
     state = source[start:source.index('} event_script;', start) + len('} event_script;')]
     probe, binary = tmp_path / 'script.c', tmp_path / 'script'
     probe.write_text(SCRIPT.replace('/* FUNCTIONS */', state + '\n' + block(source, 'static void event_script_next(void)')))
-    subprocess.run([shutil.which('cc'), '-std=gnu11', '-Wall', '-Werror', *flags, str(probe), '-o', str(binary)],
-                   check=True)
+    cc.build([probe], output=binary, port_stubs=True, **sdl)
 
     def read(script):
         lines = subprocess.run([str(binary), script], check=True, capture_output=True, text=True).stdout.splitlines()
@@ -428,14 +429,13 @@ def test_the_event_script_says_why_it_stopped(tmp_path):
     script read to its end writes none."""
     if not shutil.which('pkg-config') or subprocess.run(['pkg-config', '--exists', 'sdl3']).returncode:
         pytest.skip('SDL3 headers are required')
-    flags = subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True).split()
+    sdl = cc.package('sdl3', link=False)
     source = (ROOT / 'port/ios/host/host_sdl.c').read_text()
     start = source.index('static struct\n{\n\tint loaded;\n\tconst char *cursor;\n\tunsigned long frame, start;\n\tint kind, step;')
     state = source[start:source.index('} event_script;', start) + len('} event_script;')]
     probe, binary = tmp_path / 'script.c', tmp_path / 'script'
     probe.write_text(SCRIPT.replace('/* FUNCTIONS */', state + '\n' + block(source, 'static void event_script_next(void)')))
-    subprocess.run([shutil.which('cc'), '-std=gnu11', '-Wall', '-Werror', *flags, str(probe), '-o', str(binary)],
-                   check=True)
+    cc.build([probe], output=binary, port_stubs=True, **sdl)
 
     def play(script):
         result = subprocess.run([str(binary), script], check=True, capture_output=True, text=True)

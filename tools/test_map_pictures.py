@@ -4,6 +4,8 @@ import subprocess
 
 import pytest
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -15,8 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_native_map_pictures(tmp_path, name, define, sources):
     game = ROOT / 'port/linux/game'
     executable = tmp_path / name
-    subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror',
-                    '-D' + define, '-I', str(game),
-                    *[str(game / source) for source in sources],
-                    '-lm', '-o', str(executable)], check=True)
+    cc.build([game / source for source in sources], output=executable, std='c99', extra_warnings=True,
+             defines=[define], includes=[game], port_stubs=True)
     subprocess.run([str(executable)], check=True)

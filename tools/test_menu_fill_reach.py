@@ -16,11 +16,10 @@ whole screen and edge controls clear the safe-area insets.
 """
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
 import pytest
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -277,8 +276,7 @@ int main(int argc, char **argv) {
 
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         pytest.skip("A C compiler is required for the menu fill probe")
     device = "port/linux/src/d3d8_device.c"
     widget, keyboard = "source/interface/ui_widget.c", "source/interface/virtual_keyboard.c"
@@ -300,9 +298,9 @@ def probe(tmp_path_factory):
     path.write_text(HARNESS.replace("__HELPERS__", helpers).replace("__CALL_SITES__", call_sites)
                     .replace("__POINTER__", "#define UI_POINTER_SCALE 8.0f\n" + pointer)
                     .replace("__COEFFICIENTS__", probe_source.region(device, "menu-zoom-coefficients")))
-    subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
-                    "-I", str(ROOT / "port/linux/src"), "-I", str(ROOT / "port/runtime/include"), "-idirafter", str(ROOT / "port/linux/include"),
-                    str(path), str(ROOT / "port/linux/src/menu_scale.c"), "-lm", "-o", str(binary)], check=True)
+    cc.build([path, ROOT / "port/linux/src/menu_scale.c"], output=binary, std="c11", extra_warnings=True,
+             relaxed=["unused-function"], includes=[ROOT / "port/linux/src", ROOT / "port/runtime/include"],
+             options=["-idirafter", str(ROOT / "port/linux/include")], port_stubs=True)
     return binary
 
 

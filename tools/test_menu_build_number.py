@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 
+from probekit import cc
 from test_menu_cancel import block
 import shutil
 import sys
@@ -60,7 +61,7 @@ int main(void)
 '''.replace('/* FUNCTION */', function)
     path, binary = tmp_path / 'label.c', tmp_path / 'label'
     path.write_text(program)
-    for flags in (['-DHALO_IOS=1'], []):
-        subprocess.run(['xcrun', 'clang', '-Wall', '-Werror', '-Wno-unused-function',
-                        '-fsanitize=address,undefined', *flags, str(path), '--output=' + str(binary)], check=True)
+    for flags in (['HALO_IOS=1'], []):
+        cc.build([path], output=binary, apple=True, host_stubs=True, relaxed=['unused-function'], sanitize=True,
+                 defines=flags)
         subprocess.run([str(binary)], check=True)

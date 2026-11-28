@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 from xml.etree import ElementTree as ET
 
+from probekit import cc
 from test_menu_cancel import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,8 +76,7 @@ def test_setting_state_shows_the_word_of_the_value_now(tmp_path):
                .replace('SETTING_VALUE_INDEX', block(source, 'static short setting_value_index('))
                .replace('SETTING_STATE_SHOW', block(source, 'static void setting_state_show(')))
     (tmp_path / 'probe.c').write_text(program)
-    subprocess.run(['clang', '-std=gnu11', '-Wall', '-Werror', '-Wno-unused-function', str(tmp_path / 'probe.c'),
-                    '-o', str(tmp_path / 'probe')], check=True)
+    cc.build([tmp_path / 'probe.c'], output=tmp_path / 'probe', relaxed=['unused-function'], port_stubs=True)
     subprocess.run([str(tmp_path / 'probe')], check=True)
 
 
