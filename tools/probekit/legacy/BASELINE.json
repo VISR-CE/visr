@@ -31,7 +31,7 @@
   "test_linux_strict.py": 2,
   "test_probe_ledger.py": 14,
   "test_probe_ledger_compare.py": 10,
-  "test_probekit_cc.py": 5
+  "test_probekit_cc.py": 6
  },
  "harness_not_run.txt": [
   "tools/harness/tests/test_audio_driver.py",
@@ -63,7 +63,7 @@
  "flags": {
   "tools/ios_test.py": 192,
   "tools/menu_probe_build.py": 1,
-  "tools/test_probekit_cc.py": 2
+  "tools/test_probekit_cc.py": 3
  },
  "source.txt": {
   "astc_alpha_audit.py": 2,
