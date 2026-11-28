@@ -5,6 +5,7 @@ is read by the listing worker. All datagrams go through xnet.c's tunnel path. */
 #include "delta_peer.h"
 #include "delta_platform.h"
 #include "halo_delta_peer.h"
+#include "halo_network_version.h"
 #include "halo_host_flags.h"
 #include "../../../source/networking/network_game_protocol.h"
 #include <stdio.h>
@@ -152,7 +153,8 @@ void delta_peer_game_host_idle(const unsigned *addresses, const unsigned char *p
 {
 	unsigned char bytes[DELTA_PEER_MAX_PACKET + 1];
 	int i;
-	if (!config_boolean("network.delta_peer") || !config_boolean("network.delta_announce"))
+	if (!config_boolean("network.delta_peer") || !config_boolean("network.delta_announce") ||
+		!halo_network_version_has_delta_peer(delta_legacy_announce_version()))
 	{ delta_peer_game_host_stop(); return; }
 	if (!host.attempted)
 	{

@@ -119,13 +119,12 @@ def test_join_version_has_one_owner():
 
 def test_only_the_server_sets_the_host_version():
     """Class, the other half: a second owner would appear as another caller of network_game_set_host_version.
-    The server sets it when it is created (the configured version) and resets it when it is disposed."""
+    The server sets it through network_game_server_announce_hosted_version, which create (the configured version), its failure branch and dispose (0) call."""
     callers = []
     for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port").rglob("*.c")) + list((ROOT / "port").rglob("*.m")):
         for line in path.read_text(errors="replace").splitlines():
             if "network_game_set_host_version(" in line and not line.lstrip().startswith(("void ", "*", "/*")):
                 callers.append((path.relative_to(ROOT).as_posix(), line.strip()))
     assert sorted(callers) == [
-        ("source/networking/network_server_manager.c", "network_game_set_host_version(HALO_PORT_NETWORK_VERSION);"),
-        ("source/networking/network_server_manager.c", "network_game_set_host_version(network_game_server_configured_version());"),
+        ("source/networking/network_server_manager.c", "network_game_set_host_version(version ? version : HALO_PORT_NETWORK_VERSION);"),
     ], callers

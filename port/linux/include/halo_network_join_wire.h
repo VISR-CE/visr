@@ -6,6 +6,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "halo_network_version.h"
+
 #define HALO_NETWORK_JOIN_PASS_FIELD_SIZE 234
 /* the client's network version after the pass field (from 42), big-endian */
 #define HALO_NETWORK_JOIN_VERSION_FIELD_SIZE 2
@@ -82,9 +84,10 @@ enum
 	HALO_NETWORK_JOIN_VERSION_TOO_NEW,
 };
 
+/* Any version but the same layout (halo_network_version_same_layout) is refused. */
 static inline int halo_network_join_version_verdict(unsigned host_version, unsigned client_version)
 {
-	if (client_version == host_version)
+	if (halo_network_version_same_layout(host_version, client_version))
 		return HALO_NETWORK_JOIN_VERSION_ADMIT;
 	return client_version < host_version ? HALO_NETWORK_JOIN_VERSION_TOO_OLD : HALO_NETWORK_JOIN_VERSION_TOO_NEW;
 }

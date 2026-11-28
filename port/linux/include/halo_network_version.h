@@ -66,6 +66,14 @@ static inline int halo_network_version_is_shared_release(unsigned version)
 	return version == HALO_NETWORK_VERSION_RIDING || version == HALO_NETWORK_VERSION_MCC;
 }
 
+/* whether a host of `host` admits a client declaring `client`: the same version,
+or a 44 host and a 43 client (44's layout is 43's; they differ only in MCC
+package sharing, which a 43 client never asks for) */
+static inline int halo_network_version_same_layout(unsigned host, unsigned client)
+{
+	return client == host || (host == HALO_NETWORK_VERSION_MCC && client == HALO_NETWORK_VERSION_RIDING);
+}
+
 /* the older versions a client of this build joins, one bit per version from
 the oldest: 29 to 32, and 34 to 36, each checked by joining a host of that
 version. No host of 33 or 37 was released, so neither is joined. */
@@ -210,6 +218,15 @@ and recordings of older versions keep the original simulation */
 static inline int halo_network_version_has_shared_sim_fixes(unsigned version)
 {
 	return version >= HALO_NETWORK_VERSION_SHARED_CONTRACT;
+}
+
+/* whether a game of the version carries a Delta Peer handshake (the tag in its
+advertisement and the side socket). Delta's wire for 42 and later is not proven
+against a current Chupathingy build, so those games advertise none and a
+Chupathingy client joins by the plain number. */
+static inline int halo_network_version_has_delta_peer(unsigned version)
+{
+	return version < HALO_NETWORK_VERSION_SHARED_CONTRACT;
 }
 
 /* whether a host of the version may turn vehicle riding on */

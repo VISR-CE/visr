@@ -89,7 +89,7 @@ int main(void)
 	/* the version a join settles on: a host joining its own server keeps every
 	version it can host, whatever the build's default */
 	{
-		unsigned const hosted[] = { HALO_PORT_NETWORK_VERSION, HALO_NETWORK_VERSION_RIDING };
+		unsigned const hosted[] = { HALO_PORT_NETWORK_VERSION, HALO_NETWORK_VERSION_RIDING, HALO_NETWORK_VERSION_MCC };
 		unsigned index;
 
 		for (index = 0; index < sizeof(hosted) / sizeof(hosted[0]); index++)
@@ -101,6 +101,13 @@ int main(void)
 	assert(halo_network_version_has_join_version_field(44) && halo_network_version_has_settings_digests(44) &&
 		halo_network_version_has_checkpoint_epoch(44) && halo_network_version_has_scripted_poses(44) &&
 		halo_network_version_has_shared_sim_fixes(44) && halo_network_version_has_riding(44));
+	/* only games before 42 carry a Delta Peer handshake */
+	assert(halo_network_version_has_delta_peer(38) && halo_network_version_has_delta_peer(41) &&
+		!halo_network_version_has_delta_peer(42) && !halo_network_version_has_delta_peer(43) && !halo_network_version_has_delta_peer(44));
+	/* a 44 host admits 43 (same layout); nothing else crosses versions */
+	assert(halo_network_version_same_layout(44, 44) && halo_network_version_same_layout(44, 43) &&
+		!halo_network_version_same_layout(43, 44) && !halo_network_version_same_layout(44, 38) &&
+		!halo_network_version_same_layout(38, 43));
 	/* a 44 host's MCC map (nonzero settings digests) is refused with a message; Xbox and Custom Edition maps are not */
 	{
 		unsigned char digests[HALO_NETWORK_SETTINGS_DIGESTS_SIZE] = { 0 };

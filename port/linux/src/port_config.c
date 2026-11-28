@@ -1274,9 +1274,10 @@ static const struct config_setting config_settings[] =
 		"private (only players with its invite link can join). Server Setup's\n"
 		"PUBLIC GAME changes it for each game.", _tier_player },
 	{ "network.host_version", _config_integer, "38", "HALO_NET_HOST_VERSION", _environment_value, _platform_all,
-		"Experimental: the network version a hosted game uses, 38 (default) or\n"
-		"43. Players on other versions cannot join the game. A game\n"
-		"hosted on 43 has no vehicle riding. Any other value hosts 38.", _tier_player },
+		"The network version a hosted game uses: 38 (default), 43, or 44, the\n"
+		"version current OpenCE players run. A game on 44 also admits players on\n"
+		"43. Players on other versions cannot join the game. A game hosted on 43\n"
+		"or 44 has no vehicle riding. Any other value hosts 38.", _tier_player },
 	{ "network.player_capacity", _config_integer, "0", "HALO_NET_PLAYER_CAPACITY", _environment_value, _platform_all,
 		"The most players this device holds at 30 frames a second at the lowest\n"
 		"settings, 2 to 128; 0 (default) names no limit. This remains the measured\n"

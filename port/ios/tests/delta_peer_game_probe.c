@@ -7,6 +7,7 @@ No sockets, service, app, system clock, or game data are used. */
 #include <string.h>
 #include "delta_peer.h"
 #include "halo_delta_peer.h"
+#include "halo_network_version.h"
 
 typedef int SOCKET;
 typedef unsigned long u_long;
@@ -28,6 +29,8 @@ static struct sockaddr_in queued_from;
 static struct delta_peer_packet sent[200];
 static int sent_count;
 void platform_log(const char *format, ...);
+static unsigned hosted_announce = 38;
+unsigned delta_legacy_announce_version(void) { return hosted_announce; }
 /* fake: answers the announce and enable switches the probe sets per case */
 int config_boolean(const char *name)
 {
@@ -73,6 +76,21 @@ static void incoming(int socket, unsigned address, unsigned short port, const st
 	queued_socket = socket; memset(&queued_from, 0, sizeof(queued_from));
 	queued_from.sin_family = AF_INET; queued_from.sin_addr.s_addr = halo_ws_htonl(address);
 	queued_from.sin_port = halo_ws_htons(port);
+}
+/* A game of 42 or later (hosted on 43 or 44) opens no Delta Peer socket and so advertises no tag. */
+static void shared_contract_games_have_no_tag(void)
+{
+	unsigned addresses[128] = {0};
+	unsigned char present[128] = {0};
+	unsigned versions[] = { 42, 43, 44 };
+	unsigned i;
+	for (i = 0; i < 3; i++)
+	{
+		hosted_announce = versions[i];
+		delta_peer_game_host_idle(addresses, present, 0, 128, 0);
+		assert(!delta_peer_host_open() && !host.attempted);
+	}
+	hosted_announce = 38;
 }
 static void roster_changes(void)
 {
@@ -160,6 +178,7 @@ int main(void)
 	unsigned char present[128] = {0};
 	struct delta_peer_packet p;
 	int socket, before;
+	shared_contract_games_have_no_tag();
 	roster_changes();
 	addresses[7] = 42; present[0] = present[7] = 1;
 	busy = 1; delta_peer_game_host_idle(addresses, present, 0, 128, 0);

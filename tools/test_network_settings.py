@@ -392,21 +392,28 @@ static long configured;
 static long config_integer(char const *name) { (void)name; return configured; }
 ''' + configured + r'''
 int main(void) {
-    long values[] = { 0, -1, 29, 38, 39, 40, 41, 42, 44, 300, 43 + 256 };
+    long values[] = { 0, -1, 29, 38, 39, 40, 41, 42, 45, 300, 43 + 256, 44 + 256 };
     for (unsigned i = 0; i < sizeof(values) / sizeof(values[0]); i++) {
         configured = values[i];
         assert(network_game_server_configured_version() == HALO_PORT_NETWORK_VERSION);
     }
     configured = 43;
     assert(network_game_server_configured_version() == HALO_NETWORK_VERSION_RIDING);
+    configured = 44;
+    assert(network_game_server_configured_version() == HALO_NETWORK_VERSION_MCC);
     return 0;
 }
 '''
     compile_run(tmp_path, program.replace("LIMITS_HEADER", str(ROOT / "port/linux/include/halo_port_limits.h")).replace(
         "VERSION_HEADER", str(ROOT / "port/linux/include/halo_network_version.h")))
+    announce_call = "network_game_server_announce_hosted_version("
     create = probe_source.function(manager, "network_game_server_create")
-    assert "network_game_set_host_version(network_game_server_configured_version());" in create
-    assert "delta_legacy_set_hosted_version(network_game_server_configured_version());" in create
+    assert probe_source.calls_in_order(create, announce_call + "network_game_server_configured_version());")
+    # a create that fails after announcing the hosted version takes it back, in the failure branch itself
+    failure = create[create.index("failed to create the server connection"):]
+    assert probe_source.calls_in_order(failure, announce_call + "0);")
     dispose = probe_source.function(manager, "network_game_server_dispose")
-    assert "network_game_set_host_version(HALO_PORT_NETWORK_VERSION);" in dispose
-    assert "delta_legacy_set_hosted_version(0);" in dispose
+    assert probe_source.calls_in_order(dispose, announce_call + "0);")
+    announce = probe_source.function(manager, "network_game_server_announce_hosted_version")
+    assert probe_source.calls_in_order(
+        announce, "network_game_set_host_version(", "delta_legacy_set_hosted_version(version);")

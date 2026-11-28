@@ -44,8 +44,14 @@ int main(void)
 	assert(halo_network_join_version_verdict(43, 43) == HALO_NETWORK_JOIN_VERSION_ADMIT);
 	assert(halo_network_join_version_verdict(42, halo_network_join_request_read_version(frame, sizeof(frame))) ==
 		HALO_NETWORK_JOIN_VERSION_TOO_NEW);
+	/* a 44 host admits a 43 client (the layouts are identical), and no other version */
 	assert(halo_network_join_version_verdict(44, halo_network_join_request_read_version(frame, sizeof(frame))) ==
-		HALO_NETWORK_JOIN_VERSION_TOO_OLD);
+		HALO_NETWORK_JOIN_VERSION_ADMIT);
+	assert(halo_network_join_version_verdict(44, 44) == HALO_NETWORK_JOIN_VERSION_ADMIT);
+	assert(halo_network_join_version_verdict(44, 42) == HALO_NETWORK_JOIN_VERSION_TOO_OLD);
+	assert(halo_network_join_version_verdict(44, 45) == HALO_NETWORK_JOIN_VERSION_TOO_NEW);
+	/* a 43 host does not admit a 44 client (MCC sharing differs; a 44+ client sends 43 to it) */
+	assert(halo_network_join_version_verdict(43, 44) == HALO_NETWORK_JOIN_VERSION_TOO_NEW);
 	/* the same request with a 41 version word is too old for a 43 host */
 	frame[350] = 41;
 	assert(halo_network_join_version_verdict(43, halo_network_join_request_read_version(frame, sizeof(frame))) ==

@@ -151,6 +151,8 @@ static void offer_checks(void)
 	/* a game hosted on 43 (network.host_version) announces 43 until it ends */
 	delta_legacy_set_hosted_version(43);
 	assert(delta_legacy_announce_version() == 43);
+	delta_legacy_set_hosted_version(44); /* a game hosted on 44 announces 44 */
+	assert(delta_legacy_announce_version() == 44);
 	delta_legacy_set_hosted_version(38);
 	assert(delta_legacy_announce_version() == 38);
 	delta_legacy_set_hosted_version(43);
