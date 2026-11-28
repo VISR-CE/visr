@@ -1,6 +1,5 @@
 """Exercise the production scenario geometry, staging, respawn, and movement adapter."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from unittest import SkipTest
@@ -9,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 
 SOURCE = ROOT / "port/linux/game/benchmark_mp_arena.c"
 HARNESS = r'''
@@ -159,14 +158,12 @@ int main(void) {
 @pytest.mark.parametrize("strict_math", [False, True])
 def test_actual_geometry_staging_respawn_and_input_adapter(tmp_path, strict_math):
     assert SOURCE.is_file(), "The generic game arena adapter is not implemented"
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the game arena probe")
     path,binary=tmp_path / "arena-game.c",tmp_path / "arena-game"
     path.write_text(HARNESS.replace("__SOURCE__",str(SOURCE)))
-    flags = ["-D__STRICT_ANSI__"] if strict_math else []
-    subprocess.run([compiler,"-O2","-std=gnu89",*flags,"-fms-extensions","-Wno-c99-extensions","-fsanitize=address,undefined","-iquote",str(ROOT / "port/linux/include"),
-                    str(path),"-lm","-o",str(binary)],check=True)
+    cc.build([path], output=binary, std="gnu89", defines=["__STRICT_ANSI__"] if strict_math else [], relaxed=["c99-extensions", "unused-function"],
+             sanitize=True, options=["-O2", "-fms-extensions", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
     subprocess.run([str(binary)],check=True)
 
 
@@ -252,9 +249,8 @@ int main(void) {
     stock = stock.replace("__SELECTION__", probe_source.function(players_source, "find_best_starting_location_index"))
     path,binary=tmp_path / "arena-stock-spawn.c",tmp_path / "arena-stock-spawn"
     path.write_text((prefix + stock).replace("__SOURCE__",str(SOURCE)))
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the game arena probe")
-    subprocess.run([compiler,"-O2","-std=gnu89","-fms-extensions","-Wno-c99-extensions","-fsanitize=address,undefined","-iquote",str(ROOT / "port/linux/include"),
-                    str(path),"-lm","-o",str(binary)],check=True)
+    cc.build([path], output=binary, std="gnu89", relaxed=["c99-extensions", "unused-function"], sanitize=True,
+             options=["-O2", "-fms-extensions", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
     subprocess.run([str(binary)],check=True)

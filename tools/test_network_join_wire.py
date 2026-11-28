@@ -2,15 +2,17 @@
 import subprocess
 import tempfile
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 
 
 def test_probe_of_join_padding_and_rejection_messages():
     with tempfile.TemporaryDirectory() as directory:
         executable = Path(directory) / "network_join_wire_probe"
-        subprocess.run(["clang", "-std=c11", "-Wall", "-Werror", "-o", str(executable),
-                        str(ROOT / "port/ios/tests/network_join_wire_probe.c")], check=True)
+        cc.build([ROOT / "port/ios/tests/network_join_wire_probe.c"], output=executable, std="c11", port_stubs=True)
         result = subprocess.run([str(executable)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
 
@@ -18,8 +20,7 @@ def test_probe_of_join_padding_and_rejection_messages():
 def test_probe_of_a_captured_43_join_request():
     with tempfile.TemporaryDirectory() as directory:
         executable = Path(directory) / "network_join_capture_probe"
-        subprocess.run(["clang", "-std=c11", "-Wall", "-Werror", "-o", str(executable),
-                        str(ROOT / "port/ios/tests/network_join_capture_probe.c")], check=True)
+        cc.build([ROOT / "port/ios/tests/network_join_capture_probe.c"], output=executable, std="c11", port_stubs=True)
         result = subprocess.run([str(executable)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
 

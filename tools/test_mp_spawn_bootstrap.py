@@ -1,10 +1,9 @@
 """Characterize the real spawn selection assumption used during suite setup."""
 from pathlib import Path
-import shutil
 import subprocess
 from unittest import SkipTest
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = (ROOT / "source/game/game_engine.c").read_text()
@@ -79,11 +78,10 @@ def probe_program(starts):
 
 
 def test_occupied_starts_wait_until_normal_movement_releases_one(tmp_path):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the spawn selection probe")
     source, binary = tmp_path / "spawn.c", tmp_path / "spawn"
     source.write_text(probe_program([(i * 4, 0, 0) for i in range(16)]))
-    subprocess.run([compiler, "-O2", "-std=gnu89", "-fms-extensions", "-Wno-c99-extensions",
-                    "-fsanitize=address,undefined", str(source), "-lm", "-o", str(binary)], check=True)
+    cc.build([source], output=binary, std="gnu89", relaxed=["c99-extensions"], sanitize=True,
+             options=["-O2", "-fms-extensions"], port_stubs=True)
     subprocess.run([str(binary)], check=True)

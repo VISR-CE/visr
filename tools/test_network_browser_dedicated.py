@@ -1,6 +1,7 @@
 """Exercise dedicated-first ordering and the shared browser count formatter."""
 from pathlib import Path
 import subprocess
+from probekit import cc
 from test_network_discovery import function
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,8 +65,7 @@ int main(void) {
     production = production.replace('L"%s %d (', 'L"%ls %d (')
     probe, binary = tmp_path / 'browser.c', tmp_path / 'browser'
     probe.write_text(fixture.replace('/* PRODUCTION */', production))
-    subprocess.run(['clang', '-std=c11', '-Wall', '-Werror', '-iquote',
-                    str(ROOT / 'port/linux/src'), str(probe), '--output=' + str(binary)], check=True)
+    cc.build([probe], output=binary, std='c11', options=['-iquote', str(ROOT / 'port/linux/src')], port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -146,6 +146,5 @@ int main(void) {
 '''
     probe, binary = tmp_path / 'kind.c', tmp_path / 'kind'
     probe.write_text(fixture.replace('/* PRODUCTION */', production))
-    subprocess.run(['clang', '-std=c11', '-Wall', '-Werror', '-iquote',
-                    str(ROOT / 'port/linux/src'), str(probe), '--output=' + str(binary)], check=True)
+    cc.build([probe], output=binary, std='c11', options=['-iquote', str(ROOT / 'port/linux/src')], port_stubs=True)
     subprocess.run([str(binary)], check=True)

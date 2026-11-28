@@ -1,7 +1,6 @@
 """Run the menu's real wheel selector against a focused button bar."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from unittest import SkipTest
@@ -10,14 +9,14 @@ from unittest import SkipTest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from harness import function  # noqa: E402
+from probekit import cc  # noqa: E402
 
 
 SOURCE = ROOT / "source/interface/ui_widget.c"
 
 
 def test_wheel_leaves_horizontal_button_bar_for_vertical_list(tmp_path):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the menu wheel probe")
 
     source = SOURCE.read_text()
@@ -66,6 +65,5 @@ int main(void) {
 }
 ''')
     binary = tmp_path / "wheel"
-    subprocess.run([compiler, "-std=gnu99", "-Wall", "-Werror", "-I", str(tmp_path),
-                    str(program), "-o", str(binary)], check=True)
+    cc.build([program], output=binary, std="gnu99", includes=[tmp_path], port_stubs=True)
     subprocess.run([str(binary)], check=True)

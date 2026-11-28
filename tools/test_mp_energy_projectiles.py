@@ -1,12 +1,11 @@
 """Run the actual successful-projectile and misfire branches for suite evidence."""
 from pathlib import Path
-import shutil
 import subprocess
 from unittest import SkipTest
 
 import pytest
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "source/items/weapons.c").read_text()
@@ -66,16 +65,13 @@ int main(void) {
 
 @pytest.mark.parametrize("strict_math", [False, True])
 def test_successful_owned_battery_projectiles_exclude_misfires_and_failed_creation(tmp_path, strict_math):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the energy projectile probe")
     created = probe_source.block_in(SOURCE, "if (projectile_object_index!=NONE)")
     fire = probe_source.function_in(SOURCE, "weapon_trigger_fire")
     misfire = probe_source.block_in(fire, "if (!misfired)")
     path, binary = tmp_path / "energy.c", tmp_path / "energy"
     path.write_text(HARNESS.replace("__CREATED__", created).replace("__MISFIRE__", misfire))
-    flags = ["-D__STRICT_ANSI__"] if strict_math else []
-    subprocess.run([compiler, "-O2", "-std=gnu89", *flags, "-fms-extensions", "-Wno-c99-extensions",
-                    "-fsanitize=address,undefined", "-iquote", str(ROOT / "port/linux/include"),
-                    str(path), "-lm", "-o", str(binary)], check=True)
+    cc.build([path], output=binary, std="gnu89", defines=["__STRICT_ANSI__"] if strict_math else [], relaxed=["c99-extensions"],
+             sanitize=True, options=["-O2", "-fms-extensions", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
     subprocess.run([str(binary)], check=True)

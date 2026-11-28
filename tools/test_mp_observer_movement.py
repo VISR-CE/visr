@@ -1,19 +1,17 @@
 """Feed the observer stick through the actual controller and biped consumers."""
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 
 
 def test_observer_movement_survives_actual_consumers(tmp_path):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the observer consumer probe")
     xbox = (ROOT / "source/input/input_xbox.c").read_text()
     abstraction = (ROOT / "source/input/input_abstraction.c").read_text()
@@ -129,5 +127,6 @@ int main(void) {
         source = source.replace(key, value)
     path, binary = tmp_path / "observer.c", tmp_path / "observer"
     path.write_text(source)
-    subprocess.run([compiler, "-O2", "-std=gnu89", "-fms-extensions", "-fsanitize=address,undefined", "-iquote", str(ROOT / "port/linux/include"), str(path), "-lm", "-o", str(binary)], check=True)
+    cc.build([path], output=binary, std="gnu89", sanitize=True,
+             options=["-O2", "-fms-extensions", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
     subprocess.run([str(binary)], check=True)

@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 
 
 def function(source, signature):
@@ -34,8 +34,8 @@ def test_advertised_unsupported_kind_is_refused_before_join(tmp_path):
                                   '"' + str(ROOT / "port/linux/include" / name) + '"')
     probe, binary = tmp_path / "discovery.c", tmp_path / "discovery"
     probe.write_text(program)
-    subprocess.run(["clang", "-pthread", str(ROOT / "port/linux/src/delta_legacy_runtime.c"), "-std=c11", "-Wall", "-Werror", "-Wno-unused-function",
-                    str(probe), "--output=" + str(binary)], check=True)
+    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11", relaxed=["unused-function"],
+             options=["-pthread"], port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -56,8 +56,8 @@ def test_lan_kind_is_retained_and_older_reserved_bytes_are_ignored(tmp_path):
     program = program.replace('"halo_delta.h"', '"' + str(ROOT / "port/linux/include/halo_delta.h") + '"')
     probe, binary = tmp_path / "advertisement.c", tmp_path / "advertisement"
     probe.write_text(program)
-    subprocess.run(["clang", "-pthread", str(ROOT / "port/linux/src/delta_legacy_runtime.c"), "-std=c11", "-Wall", "-Werror", "-Wno-unused-function",
-                    str(probe), "--output=" + str(binary)], check=True)
+    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11", relaxed=["unused-function"],
+             options=["-pthread"], port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -93,8 +93,8 @@ def test_browser_names_the_advertised_mode_before_join(tmp_path):
                               '"' + str(ROOT / "port/linux/include/halo_network_content.h") + '"')
     probe, binary = tmp_path / "browser.c", tmp_path / "browser"
     probe.write_text(program)
-    subprocess.run(["clang", "-pthread", str(ROOT / "port/linux/src/delta_legacy_runtime.c"), "-std=c11", "-Wall", "-Werror", "-Wno-unused-function",
-                    "-iquote", str(ROOT / "port/linux/src"), "-iquote", str(ROOT / "port/linux/include"),
-                    str(probe), "--output=" + str(binary)], check=True)
+    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11", relaxed=["unused-function"],
+             options=["-pthread", "-iquote", str(ROOT / "port/linux/src"), "-iquote", str(ROOT / "port/linux/include")],
+             port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

@@ -2,7 +2,6 @@
 """Test the XInput device report using its production function bodies."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,7 +9,7 @@ from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 SOURCE = "port/linux/src/xinput_sdl.c"
 
 
@@ -74,8 +73,7 @@ int main(void)
 
 
 def test_virtual_device_report() -> None:
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if compiler is None:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the device-mask probe")
     functions = "\n\n".join((
         probe_source.function(SOURCE, "connected_gamepads"),
@@ -85,11 +83,8 @@ def test_virtual_device_report() -> None:
         source = Path(temporary) / "device_mask.c"
         executable = Path(temporary) / "device_mask"
         source.write_text(HARNESS.replace("__CONNECTION_FUNCTIONS__", functions))
-        subprocess.run([
-            compiler, "-O2", "-Wall", "-Wextra", "-Werror", "-iquote",
-            str(ROOT / "port/linux/include"), str(source),
-            str(ROOT / "port/linux/src/mp_benchmark_probe.c"), "-o", str(executable),
-        ], check=True)
+        cc.build([source, ROOT / "port/linux/src/mp_benchmark_probe.c"], output=executable, extra_warnings=True,
+                 options=["-O2", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
         subprocess.run([str(executable)], check=True)
 
 
