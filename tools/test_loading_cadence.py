@@ -1,14 +1,14 @@
 """Exercise production loading polling against async completion and VBlank clocks."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
+from probekit import cc
+
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPILER = shutil.which("clang") or shutil.which("cc")
 
 
 def test_blocking_cache_poll_keeps_loading_frames_on_consecutive_refreshes():
@@ -161,10 +161,8 @@ int main(void) {
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(harness + cache_poll + driver)
-        subprocess.run([
-            COMPILER, "-DHALO_IOS=1", "-O2", "-Wall", "-Wextra", "-Werror",
-            "-fsanitize=address,undefined", str(probe), "-o", str(binary),
-        ], check=True)
+        cc.build([probe], output=binary, defines=["HALO_IOS=1"], extra_warnings=True, sanitize=True, options=["-O2"],
+                 port_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 
@@ -215,10 +213,7 @@ int main(void) {
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(harness + actual + driver)
-        subprocess.run([
-            COMPILER, "-O2", "-Wall", "-Wextra", "-Werror", str(probe),
-            "-o", str(binary),
-        ], check=True)
+        cc.build([probe], output=binary, extra_warnings=True, options=["-O2"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 
@@ -269,10 +264,7 @@ int main(void) {
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(harness + actual + driver)
-        subprocess.run([
-            COMPILER, "-O2", "-Wall", "-Wextra", "-Werror",
-            "-fsanitize=address,undefined", str(probe), "-o", str(binary),
-        ], check=True)
+        cc.build([probe], output=binary, extra_warnings=True, sanitize=True, options=["-O2"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 

@@ -2,19 +2,17 @@
 from pathlib import Path
 import subprocess
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_native_map_pictures_import(tmp_path):
     game = ROOT / "port/linux/game"
     executable = tmp_path / "map-pictures-import"
-    subprocess.run([
-        "cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-DMAP_PICTURES_IMPORT_TEST",
-        "-I", str(game), str(game / "map_pictures_import_test.c"),
-        str(game / "map_pictures_scenario.c"), str(game / "map_pictures.c"),
-        str(game / "map_pictures_image.c"), str(game / "bmp_files.c"),
-        "-lm", "-o", str(executable),
-    ], check=True)
+    cc.build([game / "map_pictures_import_test.c", game / "map_pictures_scenario.c", game / "map_pictures.c",
+              game / "map_pictures_image.c", game / "bmp_files.c"], output=executable, std="c99",
+             defines=["MAP_PICTURES_IMPORT_TEST"], includes=[game], extra_warnings=True, port_stubs=True)
     subprocess.run([str(executable), str(tmp_path)], check=True)
 
 
@@ -59,6 +57,5 @@ int main(void)
 }
 '''.replace("CONDITION", condition))
     executable = tmp_path / "photo-capture-gate"
-    subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                    str(probe), "-o", str(executable)], check=True)
+    cc.build([probe], output=executable, std="c99", extra_warnings=True, port_stubs=True)
     subprocess.run([str(executable)], check=True)

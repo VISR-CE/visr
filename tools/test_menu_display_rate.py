@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 
+from probekit import cc
 from test_menu_cancel import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,8 +49,7 @@ int main(void) {
     probe = tmp_path / "display_rate.c"
     binary = tmp_path / "display_rate"
     probe.write_text(program)
-    subprocess.run(["xcrun", "clang", "-Wall", "-Werror", "-fsanitize=address,undefined",
-                    str(probe), "--output=" + str(binary)], check=True)
+    cc.build([probe], output=binary, apple=True, sanitize=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 

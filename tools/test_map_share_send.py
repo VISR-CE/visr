@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from harness import CHECK_FAILED, constant, enum_with, function, mutated, read, structure  # noqa: E402
 from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
+from probekit import cc  # noqa: E402
 
 GAME = ROOT / "port/linux/game"
 MONOCYPHER = ROOT / "port/third_party/monocypher"
@@ -170,10 +171,6 @@ def fixture_stock_table(contents):
                   read("port/runtime/stock_maps.h"))
 
 
-def find_clang():
-    return os.environ.get("CC") or shutil.which("clang")
-
-
 def generated(fault=None, fault_file=None, faulty_function=None):
     """config.inc and under_test.inc, and the policy's source, the fault applied where it is."""
     header = read("port/linux/game/map_share.h")
@@ -214,8 +211,7 @@ def generated(fault=None, fault_file=None, faulty_function=None):
 
 
 def compile_fixture(work, config, text, policy, table):
-    clang = find_clang()
-    if clang is None:
+    if not cc.available():
         pytest.skip("clang is needed")
     (work / "config.inc").write_text(config)
     (work / "under_test.inc").write_text(text)
@@ -225,13 +221,13 @@ def compile_fixture(work, config, text, policy, table):
     (work / "port/linux/game/map_share_policy.c").write_text(policy)
     (work / "port/runtime/stock_maps.h").write_text(table)
     executable = work / "map_share_send"
-    command = [clang, "-std=gnu99", "-O1", "-g", "-Wall", "-Werror", "-Wno-unused-function", "-Wno-unused-variable",
-               "-I", str(ROOT / "tools/harness/include"), "-I", str(work), "-I", str(work / "port/runtime"),
-               "-I", str(GAME), "-I", str(MONOCYPHER), str(FIXTURE), str(work / "port/linux/game/map_share_policy.c"),
-               str(GAME / "cache_file_formats.c"), str(MONOCYPHER / "monocypher.c"), "-o", str(executable)]
-    result = subprocess.run(command, capture_output=True, text=True)
-    if result.returncode:
-        pytest.fail(f"map_share_send.c does not compile:\n{result.stderr}")
+    try:
+        cc.build([FIXTURE, work / "port/linux/game/map_share_policy.c", GAME / "cache_file_formats.c",
+                  MONOCYPHER / "monocypher.c"], output=executable, std="gnu99",
+                 includes=[ROOT / "tools/harness/include", work, work / "port/runtime", GAME, MONOCYPHER],
+                 relaxed=["unused-function", "unused-variable"], options=["-O1", "-g"], port_stubs=True)
+    except cc.BuildError as error:
+        pytest.fail(f"map_share_send.c does not compile:\n{error}")
     return executable
 
 
@@ -479,8 +475,7 @@ def test_real_maps_none_is_sent_under_any_name(real_maps, tmp_path):
     """Every stock map and resource map there, under its own name and renamed, each stock map with an edited header
     checksum, and a singleplayer campaign conversion made from each multiplayer map, is refused; the same copy left a
     multiplayer map is sent; the content hashes are the table's."""
-    clang = find_clang()
-    if clang is None:
+    if not cc.available():
         pytest.skip("clang is needed")
     driver = tmp_path / "judge.c"
     driver.write_text(r'''
@@ -531,8 +526,8 @@ int main(int count, char **arguments)
 }
 ''')
     judge = tmp_path / "judge"
-    subprocess.run([clang, "-std=c99", "-I", str(GAME), str(driver), str(GAME / "map_share_policy.c"),
-                    str(GAME / "cache_file_formats.c"), "-o", str(judge)], check=True)
+    cc.build([driver, GAME / "map_share_policy.c", GAME / "cache_file_formats.c"], output=judge, std="c99",
+             includes=[GAME], port_stubs=True)
     refused = CUSTOM_EDITION_STOCK | {"bitmaps", "sounds", "loc"}
     files = sorted(path for path in real_maps.glob("*.map") if path.stem in refused)
     assert files

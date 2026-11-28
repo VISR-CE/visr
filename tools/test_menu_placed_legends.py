@@ -8,6 +8,8 @@ count may fall as screens move to `<bar>` and may never rise; lower CEILING when
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 CEILING = 65
 
@@ -34,13 +36,11 @@ def test_the_ceiling_follows_the_count_down():
 def test_touch_draws_any_fifth_button_in_the_b_slot():
     """On touch, B's slot is empty (BACK is the title's chevron), so a bar's fifth button (the lobby's SHARE on the
     left stick) is drawn there, wherever its glyph is placed for a controller: run `ui_touch_legend_slot_for_button`."""
-    import shutil
     import subprocess
     import tempfile
     import pytest
 
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required for the slot probe')
     source = (ROOT / 'source/interface/ui_widget.c').read_text()
     start = source.index('static short ui_touch_legend_slot_for_button(')
@@ -59,5 +59,5 @@ def test_touch_draws_any_fifth_button_in_the_b_slot():
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / 'probe.c'
         probe.write_text(program)
-        subprocess.run([compiler, '-Wall', '-Werror', str(probe), '-o', str(probe.with_suffix(''))], check=True)
+        cc.build([probe], output=probe.with_suffix(''), port_stubs=True)
         subprocess.run([str(probe.with_suffix(''))], check=True)

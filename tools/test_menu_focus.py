@@ -9,8 +9,9 @@ loop beside it to show the check catches the class.
 """
 from pathlib import Path
 import re
-import shutil
 import subprocess
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -143,8 +144,7 @@ int main(void)
 def test_no_focus_change_takes_a_rows_own_focus(tmp_path):
     probe, binary = tmp_path / 'focus.c', tmp_path / 'focus'
     probe.write_text(PROBE)
-    subprocess.run([shutil.which('cc'), '-std=c11', '-Wall', '-Werror', '-iquote', str(ROOT / 'port/linux/include'),
-                    str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, std='c11', options=['-iquote', str(ROOT / 'port/linux/include')], port_stubs=True)
     output = subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout
     assert re.search(r'rule: \d+ orders, 0 left', output), output
 
@@ -203,7 +203,7 @@ def test_a_focus_report_names_a_widget_once_and_a_full_table_reports_nothing(tmp
         'struct ui_focus_reports\n', 'static boolean ui_focus_report_once(', 'static void ui_focus_report_withdraw('))
     probe, binary = tmp_path / 'reports.c', tmp_path / 'reports'
     probe.write_text(REPORTS.replace('/* FUNCTIONS */', functions.replace('int count;\n}', 'int count;\n};', 1)))
-    subprocess.run([shutil.which('cc'), '-std=c11', '-Wall', '-Werror', str(probe), '-o', str(binary)], check=True)
+    cc.build([probe], output=binary, std='c11', port_stubs=True)
     output = subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout
     assert re.search(r'^\d+ reports$', output, re.M), output
     # both reports go through it, and neither keeps a table of its own

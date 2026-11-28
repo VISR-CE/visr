@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 
 import pytest
+from probekit import cc
 
 from test_menu_cancel import block
 
@@ -42,6 +43,6 @@ int main(int argc, char **argv) {{
     return 0;
 }}
 """)
-    subprocess.run(["clang", "-Wall", "-Werror", str(source), "--output=" + str(binary)], check=True)
+    cc.build([source], output=binary, port_stubs=True)
     for setting, allowed in [("auto", expected), ("on", 1), ("off", 0)]:
         subprocess.run([str(binary), setting, str(allowed)], check=True)

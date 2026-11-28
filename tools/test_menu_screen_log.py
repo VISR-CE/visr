@@ -11,6 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 SOURCE = "port/linux/game/menu_functions.c"
@@ -46,7 +47,7 @@ def run(body):
     with tempfile.TemporaryDirectory() as tmp:
         src, exe = Path(tmp) / "t.c", Path(tmp) / "t"
         src.write_text(program)
-        subprocess.run(["cc", "-o", str(exe), str(src)], check=True)
+        cc.build([src], output=exe, relaxed=["unused-variable"], port_stubs=True)
         return subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.splitlines()
 
 

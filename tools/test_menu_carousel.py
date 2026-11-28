@@ -5,11 +5,11 @@ ui_widget.c so binding restoration and target clipping regressions execute here.
 """
 
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 from unittest import SkipTest
 
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -123,8 +123,7 @@ int main(void) {
 
 
 def test_carousel_production_integration():
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the carousel integration probe")
     source = (ROOT / "source/interface/ui_widget.c").read_text()
     start = source.index("/* port: three reusable widgets")
@@ -149,11 +148,8 @@ def test_carousel_production_integration():
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(harness)
-        subprocess.run([
-            compiler, "-O2", "-Wall", "-Wextra", "-Werror",
-            "-fsanitize=address,undefined", "-I" + str(ROOT / "port/runtime/include"),
-            str(probe), "-lm", "-o", str(binary),
-        ], check=True)
+        cc.build([probe], output=binary, includes=[ROOT / "port/runtime/include"], extra_warnings=True, sanitize=True,
+                 options=["-O2"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 
