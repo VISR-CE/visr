@@ -14,9 +14,13 @@ import plistlib
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = "org.visr.tests.import-layout"
@@ -66,16 +70,16 @@ def main() -> int:
         icon = ROOT / "port/ios/Assets.xcassets/AppIcon.appiconset/AppIcon-120.png"
         if icon.exists():
             shutil.copyfile(icon, app / "AppIcon60x60.png")
-        sdk = run("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path", capture=True)
-        run("xcrun", "--sdk", "iphonesimulator", "clang", "-target", "arm64-apple-ios16.0-simulator",
-            "-isysroot", sdk, "-fobjc-arc", "-fblocks", "-fmodules", "-Wno-incompatible-pointer-types",
-            "-I", str(ROOT / "port/ios/host"), "-I", str(ROOT / "port/runtime"),
-            "-I", str(ROOT / "port/runtime/include"),
-            str(ROOT / "port/ios/tests/import_layout_probe.m"),
-            str(ROOT / "port/ios/host/host_main_thread.c"),
-            str(ROOT / "port/ios/host/host_orientation.m"), str(ROOT / "port/ios/host/host_upscale_tick.m"),
-            "-framework", "UIKit", "-framework", "Foundation", "-framework", "QuartzCore",
-            "-framework", "UniformTypeIdentifiers", "-o", str(app / "ImportLayout"))
+        host = ROOT / "port/ios/host"
+        # the iOS simulator SDK's clang (xcrun --sdk names the sysroot) for an arm64 simulator target; the shared host
+        # stubs are built for macOS, so this probe keeps its own host_logf
+        cc.build([ROOT / "port/ios/tests/import_layout_probe.m", host / "host_main_thread.c",
+                  host / "host_orientation.m", host / "host_upscale_tick.m"],
+                 output=app / "ImportLayout", apple=True, sdk="iphonesimulator", target="arm64-apple-ios16.0-simulator",
+                 relaxed=["incompatible-pointer-types"],
+                 includes=[host, ROOT / "port/runtime", ROOT / "port/runtime/include"],
+                 options=["-fobjc-arc", "-fblocks", "-fmodules", "-framework", "UIKit", "-framework", "Foundation",
+                          "-framework", "QuartzCore", "-framework", "UniformTypeIdentifiers"])
         run("codesign", "--force", "--sign", "-", str(app))
         try:
             udid = run("xcrun", "simctl", "create", f"VISR Import Layout {uuid.uuid4().hex[:8]}",

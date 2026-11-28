@@ -25,8 +25,8 @@ int classify(int count, wchar_t const **strings, int *on) {
 }
 ''')
     library = tmp_path / 'rows.dylib'
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-shared', '-fPIC',
-                    '-iquote', str(ROOT / 'port/linux/include'), str(source), '-o', str(library)], check=True)
+    cc.build([source], output=library, product='shared', relaxed=['multichar'],
+             options=['-iquote', str(ROOT / 'port/linux/include')])
     classify = ctypes.CDLL(str(library)).classify
     classify.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_wchar_p), ctypes.POINTER(ctypes.c_int)]
 
@@ -795,6 +795,7 @@ _Static_assert(sizeof(struct halo_ui_pointer) == 18, "guest size");
 _Static_assert(offsetof(struct halo_ui_pointer, held) == 16, "guest held offset");
 ''')
     for target in ('arm64-apple-macos', 'arm64_32-apple-watchos'):
+        # -isysroot is not an option build() takes, so this one keeps its own command
         subprocess.run([compiler, '--target=' + target, '-isysroot', str(tmp_path), '-ffreestanding', '-fsyntax-only', '-Wall', '-Werror', '-Wno-multichar',
                         '-iquote', str(ROOT / 'port/runtime/include'),
                         '-iquote', str(ROOT / 'port/linux/include'), str(source)], check=True)
@@ -878,8 +879,8 @@ def test_option_row_arrows_follow_the_input(tmp_path):
                       ' struct halo_menu_row_look l = halo_menu_row_look((enum halo_menu_row_kind)kind, dropdown, input);\n'
                       ' out[0] = l.arrows; out[1] = l.toggle; out[2] = l.dropdown; out[3] = l.slider; return 0; }\n')
     library = tmp_path / 'look.dylib'
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-shared', '-fPIC',
-                    '-iquote', str(ROOT / 'port/linux/include'), str(source), '-o', str(library)], check=True)
+    cc.build([source], output=library, product='shared', relaxed=['multichar'],
+             options=['-iquote', str(ROOT / 'port/linux/include')])
     look = ctypes.CDLL(str(library)).look
     look.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
     static, toggle, enum, range_ = 0, 1, 2, 3
@@ -922,8 +923,8 @@ def test_state_word_sits_in_the_value_column_for_every_input(tmp_path):
                       'int constants(int which) { int v[] = {MENU_SWITCH_WIDTH, MENU_SWITCH_HEIGHT, MENU_TOGGLE_SLOT,'
                       ' MENU_DROPDOWN_SLOT}; return v[which]; }\n')
     library = tmp_path / 'slot.dylib'
-    subprocess.run([shutil.which('cc'), '-Wall', '-Werror', '-Wno-multichar', '-shared', '-fPIC',
-                    '-iquote', str(ROOT / 'port/linux/include'), str(source), '-o', str(library)], check=True)
+    cc.build([source], output=library, product='shared', relaxed=['multichar'],
+             options=['-iquote', str(ROOT / 'port/linux/include')])
     lib = ctypes.CDLL(str(library))
     # the header is generated from the geometry, and the trims are the controls' own sizes
     assert [lib.constants(n) for n in range(4)] == [geometry.SWITCH_WIDTH, geometry.SWITCH_HEIGHT,

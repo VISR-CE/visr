@@ -29,6 +29,7 @@ uint64_t host_controller_age_ns(void)
 	return 1000000;
 }
 
+/* fake: captures the latency line the probe checks */
 void host_logf(int priority, const char *format, ...)
 {
 	va_list arguments;

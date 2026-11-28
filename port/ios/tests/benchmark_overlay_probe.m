@@ -11,7 +11,7 @@ enum { UISceneActivationStateUnattached=-1, UISceneActivationStateForegroundActi
     UISceneActivationStateForegroundInactive, UISceneActivationStateBackground };
 static const double UIWindowLevelNormal=0;
 #define HOST_LOG_INFO 0
-static void host_logf(int level, const char *format, ...) { (void)level; (void)format; }
+void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 
 @interface UIScene : NSObject
 @property NSInteger activationState;

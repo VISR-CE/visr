@@ -16,6 +16,9 @@ import sys
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import cc  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "port/linux/game/bmp_files.c"
 TOOL = ROOT / "port/tools/bmp_file_report.c"
@@ -59,12 +62,21 @@ def report_tool(tmp_path_factory):
     output = folder / ("bmp_file_report.exe" if sys.platform == "win32" else "bmp_file_report")
     errors = []
     for target in target_flag_sets():
-        command = [clang, *target, "-std=c99", *STRICT_FLAGS, *UB_TRAP_FLAGS, "-O1", "-g",
-                   f"-I{MODULE.parent}", str(MODULE), str(TOOL), "-o", str(output)]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode == 0:
-            return output
-        errors.append(result.stdout + result.stderr)
+        if sys.platform == "win32":
+            # another target (--target, lld): `cc.build` does not express it, and appends -lm, which that link lacks
+            command = [clang, *target, "-std=c99", *STRICT_FLAGS, *UB_TRAP_FLAGS, "-O1", "-g",
+                       f"-I{MODULE.parent}", str(MODULE), str(TOOL), "-o", str(output)]
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode == 0:
+                return output
+            errors.append(result.stdout + result.stderr)
+            continue
+        try:
+            # -fsanitize=undefined with -fsanitize-trap=undefined traps; sanitize=True would recover and add address
+            return cc.build([MODULE, TOOL], output=output, std="c99", extra_warnings=True, warnings=["pedantic"],
+                            includes=[MODULE.parent], bits=32 if target else 64, options=[*UB_TRAP_FLAGS, "-O1", "-g"])
+        except cc.BuildError as error:
+            errors.append(error.output)
     # a compile error is a failure, not a missing tool: report it
     pytest.fail("could not build the report tool:\n" + "\n".join(errors))
 
@@ -75,13 +87,24 @@ def test_module_compiles_as_game_code_without_warnings(tmp_path):
     clang = find_clang()
     if clang is None:
         pytest.skip("clang is needed")
+    errors = []
     for target in target_flag_sets():
-        command = [clang, *target, "-std=gnu89", *STRICT_FLAGS, "-Wno-long-long", "-c", str(MODULE),
-                   "-o", str(tmp_path / "bmp_files.o")]
-        result = subprocess.run(command, capture_output=True, text=True)
-        if result.returncode == 0:
+        if sys.platform == "win32":
+            # another target (--target, lld): `cc.build` does not express it
+            command = [clang, *target, "-std=gnu89", *STRICT_FLAGS, "-Wno-long-long", "-c", str(MODULE),
+                       "-o", str(tmp_path / "bmp_files.o")]
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode == 0:
+                return
+            errors.append(result.stdout + result.stderr)
+            continue
+        try:
+            cc.build([MODULE], output=tmp_path / "bmp_files.o", std="gnu89", extra_warnings=True, warnings=["pedantic"],
+                     relaxed=["long-long"], bits=32 if target else 64, product="object")
             return
-    pytest.fail(result.stdout + result.stderr)
+        except cc.BuildError as error:
+            errors.append(error.output)
+    pytest.fail(errors[-1])
 
 
 def report(tool, tmp_path, data, *options):
