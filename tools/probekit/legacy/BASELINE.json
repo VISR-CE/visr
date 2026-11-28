@@ -27,7 +27,7 @@
   "test_linux_strict.py": 2,
   "test_probe_ledger.py": 14,
   "test_probe_ledger_compare.py": 10,
-  "test_probekit_cc.py": 7
+  "test_probekit_cc.py": 8
  },
  "harness_not_run.txt": [
   "tools/harness/tests/test_audio_driver.py",

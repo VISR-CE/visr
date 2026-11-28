@@ -181,7 +181,7 @@ class ImportDefinitionCheck(unittest.TestCase):
             source = Path(folder) / f'{name}.c'
             source.write_text(text)
             obj = Path(folder) / f'0-{name}.o'
-            cc.build([source], output=obj, link=False)
+            cc.build([source], output=obj, product="object")
             result.append(obj)
         return host_syntax_check.missing_definitions(result, listed=())
 

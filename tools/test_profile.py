@@ -104,7 +104,7 @@ def build_check(tmp_path, sanitizers):
                  includes=["port/linux/src"], sanitize=sanitizers == ["address", "undefined"], options=options,
                  port_stubs=True)
     except cc.BuildError as failure:
-        if sanitizers and "sanitize" in str(failure):
+        if sanitizers and "sanitize" in failure.output:
             pytest.skip(f"clang cannot build with {sanitizers}")
         raise
     return program

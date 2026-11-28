@@ -20,13 +20,14 @@ def main():
     directories = ("port/linux/src", "port/runtime", "port/ios/host", "port/third_party/bc7enc", "port/third_party/bc7enc16",
                    "port/third_party/astcenc")
     includes = [f"--include-directory={ROOT / path}" for path in directories]
-    common = dict(link=False, apple=apple, sanitize=True, options=["-O2", "-g"], includes=[ROOT / path for path in directories])
+    common = dict(product="object", apple=apple, sanitize=True, options=["-O2", "-g"], includes=[ROOT / path for path in directories])
     objects = []
     for source in ("port/linux/src/astc_rewrite.c", "port/runtime/texture_cache.c", "port/linux/src/texture_override_cache.c",
                    "port/ios/tests/texture_upscale_reader_probe.c",
                    "port/third_party/bc7enc16/bc7decomp.c"):
         output = BUILD / (Path(source).stem + ".o")
-        cc.build([source], output=output, **common)
+        # vendored code keeps its own warnings: -w, as before
+        cc.build([source], output=output, quiet="third_party" in source, **common)
         objects.append(str(output))
     output = BUILD / "texture_upscale_generate_probe.o"
     cc.build(["port/ios/tests/texture_upscale_generate_probe.c"], output=output, defines=["main=texture_upscale_generate_probe_main"], **common)

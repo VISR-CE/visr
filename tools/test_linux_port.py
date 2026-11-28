@@ -148,7 +148,7 @@ def test_link_check_rejects_undefined_weak_references(tmp_path):
     def compile_object(name: str, text: str) -> Path:
         source = write(tmp_path / f"{name}.c", text)
         output = tmp_path / f"{name}.o"
-        cc.build([source], output=output, link=False)
+        cc.build([source], output=output, product="object")
         return output
 
     caller = compile_object("caller", "#pragma weak helper\nint helper(int);\nint call(void) { return helper(1); }\n")

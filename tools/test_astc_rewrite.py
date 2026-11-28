@@ -42,7 +42,7 @@ def main():
     options = ['-O2', '-g']
     for path, output in [(BUILD / 'dxt_reference.c', BUILD / 'dxt_reference.o'),
                          (ROOT / 'port/linux/src/astc_rewrite.c', BUILD / 'astc_rewrite.o')]:
-        cc.build([path], output=output, apple=apple, link=False, sanitize=True, extra_warnings=True, options=options,
+        cc.build([path], output=output, apple=apple, product="object", sanitize=True, extra_warnings=True, options=options,
                  includes=['port/linux/src'])
     vendor = ROOT / 'port/third_party/astcenc-reference'
     subprocess.run([*cxx, *flags, '-std=c++14', '-DASTCENC_DECOMPRESS_ONLY', '-DASTCENC_BLOCK_MAX_TEXELS=16',

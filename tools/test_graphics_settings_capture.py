@@ -191,7 +191,7 @@ def test_performance_graphics_context_has_identical_guest_and_host_layout(tmp_pa
         pytest.skip("Clang is required for the guest ABI cross-check")
     source = tmp_path / "graphics_abi.c"
     source.write_text('#include "game_perf_graphics.h"\n')
-    cc.build([source], std="c11", syntax_only=True, includes=[ROOT / "port/runtime"], options=["-ffreestanding"])
+    cc.build([source], std="c11", product="syntax", includes=[ROOT / "port/runtime"], options=["-ffreestanding"])
     # another target: build() cannot express --target
     subprocess.run([shutil.which("clang") or "clang", "-std=c11", "-ffreestanding", "-fsyntax-only",
                     "--include-directory=" + str(ROOT / "port/runtime"), str(source),

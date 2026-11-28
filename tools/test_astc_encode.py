@@ -19,7 +19,7 @@ def main():
     cxx = ['xcrun', 'clang++'] if os.uname().sysname == 'Darwin' else ['c++']
     flags = ['-O2', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
     options = ['-O2', '-g']
-    cc.build(['port/linux/src/astc_rewrite.c'], output=BUILD / 'rewrite.o', apple=apple, link=False, sanitize=True,
+    cc.build(['port/linux/src/astc_rewrite.c'], output=BUILD / 'rewrite.o', apple=apple, product="object", sanitize=True,
              options=options, includes=['port/linux/src'])
     subprocess.run([*cxx, *flags, '-std=c++14', '--include-directory=port/linux/src',
                     'port/ios/tests/astc_alpha_probe.cpp', '--output', str(BUILD / 'alpha-probe')], cwd=ROOT, check=True)
@@ -42,7 +42,7 @@ def main():
     reference += 'enum { _texel_dxt1, _texel_dxt3, _texel_dxt5 };\n' + '\n'.join(functions)
     reference += '\nvoid dxt_reference(int f,const uint8_t *b,unsigned long *p) { dxt_decode_level(f,b,4,4,1,p); }\n'
     (BUILD / 'reference.c').write_text(reference)
-    cc.build([BUILD / 'reference.c'], output=BUILD / 'reference.o', apple=apple, link=False, sanitize=True,
+    cc.build([BUILD / 'reference.c'], output=BUILD / 'reference.o', apple=apple, product="object", sanitize=True,
              options=options)
     vendor = ROOT / 'port/third_party/astcenc'
     subprocess.run([*cxx, *flags, '-std=c++14', '-DASTCENC_BLOCK_MAX_TEXELS=16',

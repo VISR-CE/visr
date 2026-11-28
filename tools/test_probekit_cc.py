@@ -139,33 +139,53 @@ def test_game_unit_compiles_as_the_linux_game_build_does():
 def test_an_object_build_compiles_with_added_warnings_and_links_nothing(monkeypatch, tmp_path):
     """Bug class: a compile-only check (`-c`, an extra `-W...`) had no structured form, so it went to `flags=`."""
     monkeypatch.setenv('CC', 'clang')
-    assert cc.command(['a.c'], output='a.o', std='gnu89', warnings=['declaration-after-statement'], link=False) == [
+    assert cc.command(['a.c'], output='a.o', std='gnu89', warnings=['declaration-after-statement'], product="object") == [
         'clang', '-std=gnu89', '-Wall', '-Werror', '-Wdeclaration-after-statement', '-c', 'a.c', '-o', 'a.o']
     with pytest.raises(ValueError, match='links no libraries'):
-        cc.command(['a.c'], output='a.o', libs=['z'], link=False)
+        cc.command(['a.c'], output='a.o', libs=['z'], product="object")
     with pytest.raises(ValueError, match='programs only'):
-        cc.build(['a.c'], output=tmp_path / 'a.o', link=False, port_stubs=True)
+        cc.build(['a.c'], output=tmp_path / 'a.o', product="object", port_stubs=True)
     with pytest.raises(ValueError, match='replaces every default'):
-        cc.command(['a.c'], output='a.o', flags=['-c'], link=False)
+        cc.command(['a.c'], output='a.o', flags=['-c'], product="object")
 
 
 def test_a_syntax_check_writes_nothing_and_needs_no_output(monkeypatch):
     """Bug class: a `-fsyntax-only` check had no structured form, so it wrote its own compiler command."""
     monkeypatch.setenv('CC', 'clang')
-    assert cc.command(['a.c'], std='c11', options=['-ffreestanding'], syntax_only=True) == [
+    assert cc.command(['a.c'], std='c11', options=['-ffreestanding'], product="syntax") == [
         'clang', '-std=c11', '-Wall', '-Werror', '-ffreestanding', '-fsyntax-only', 'a.c']
     with pytest.raises(ValueError, match='takes no output'):
-        cc.command(['a.c'], output='a', syntax_only=True)
-    with pytest.raises(ValueError, match='every other build needs one'):
+        cc.command(['a.c'], output='a', product="syntax")
+    with pytest.raises(ValueError, match='needs an output'):
         cc.command(['a.c'])
     with pytest.raises(ValueError, match='programs only'):
-        cc.build(['a.c'], syntax_only=True, port_stubs=True)
+        cc.build(['a.c'], product="syntax", port_stubs=True)
 
 
 def test_a_language_closes_only_before_the_stub_objects(monkeypatch):
     """Bug class: a closing `-x none` after the last input is an error under -Werror, so `language=` failed with
-    `link=False` and `syntax_only=True`."""
+    `product="object"` and `product="syntax"`."""
     monkeypatch.setenv('CC', 'clang')
-    assert cc.command(['a.m'], output='a.o', language='objective-c', link=False)[-6:] == [
+    assert cc.command(['a.m'], output='a.o', language='objective-c', product="object")[-6:] == [
         '-c', '-x', 'objective-c', 'a.m', '-o', 'a.o']
-    assert cc.command(['a.m'], language='objective-c', syntax_only=True)[-3:] == ['-x', 'objective-c', 'a.m']
+    assert cc.command(['a.m'], language='objective-c', product="syntax")[-3:] == ['-x', 'objective-c', 'a.m']
+
+
+def test_a_build_error_keeps_the_compiler_output_apart_from_the_command(tmp_path):
+    """Bug class: a test matched a word in the BuildError text, which also holds the command and its options, so a
+    `-fsanitize=` option read as the compiler's sanitizer complaint."""
+    if not cc.available():
+        pytest.skip('A C compiler is required')
+    source = tmp_path / 'broken.c'
+    source.write_text('int main(void) { return missing_name; }\n')
+    with pytest.raises(cc.BuildError) as failure:
+        cc.build([source], output=tmp_path / 'broken', sanitize=True)
+    assert 'missing_name' in failure.value.output and '-fsanitize' in ' '.join(failure.value.command)
+    assert '-fsanitize' not in failure.value.output
+
+
+def test_quiet_builds_frozen_code_without_warnings_and_refuses_warning_parameters(monkeypatch):
+    monkeypatch.setenv('CC', 'clang')
+    assert cc.command(['a.c'], output='a', quiet=True)[:3] == ['clang', '-std=gnu11', '-w']
+    with pytest.raises(ValueError, match='no warning parameters'):
+        cc.command(['a.c'], output='a', quiet=True, relaxed=['unused-function'])

@@ -31,7 +31,7 @@ def test_codec_is_plain_gnu89_for_the_guest_build(tmp_path):
     if not cc.available():
         pytest.skip('A C compiler is required')
     cc.build([ROOT / 'port/linux/game/player_input_profile.c'], output=tmp_path / 'o', std='gnu89',
-             warnings=['declaration-after-statement'], link=False)
+             warnings=['declaration-after-statement'], product="object")
 
 
 def test_no_input_code_reads_a_moved_setting_from_the_config():

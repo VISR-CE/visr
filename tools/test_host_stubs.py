@@ -45,8 +45,8 @@ def ast_functions(header: Path) -> set[str]:
 
 
 def compile_stubs(output: Path, *defines: str) -> None:
-    cc.build([STUBS], output=output, apple=True, language='objective-c', link=False, extra_warnings=True,
-             options=['-fno-objc-arc', '-fblocks'], includes=[include.removeprefix('-I') for include in INCLUDES],
+    cc.build([STUBS], output=output, apple=True, language='objective-c', product="object", extra_warnings=True,
+             options=['-fno-objc-arc', '-fblocks'], includes=STUB_INCLUDES,
              defines=defines)
 
 
@@ -109,7 +109,7 @@ def main() -> None:
         fixture_stub = scratch / 'fixture_stubs.c'
         fixture_stub.write_text(host_stubs.render(found))
         for defines in ([], ['HALO_NATIVE_MAC=1'], ['HALO_IOS=1']):
-            cc.build([fixture_stub], output=scratch / 'fixture.o', apple=True, language='objective-c', link=False,
+            cc.build([fixture_stub], output=scratch / 'fixture.o', apple=True, language='objective-c', product="object",
                      extra_warnings=True, options=['-fno-objc-arc', '-fblocks'], includes=[fake_host],
                      defines=defines)
 

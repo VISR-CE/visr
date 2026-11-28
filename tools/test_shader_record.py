@@ -93,7 +93,7 @@ def probes(tmp_path_factory):
     legacy = build / "legacy"
     cc.build([ROOT / "port/ios/tests/shader_pack_probe.c", FIXTURES / "legacy/host_shader_pack_legacy.c"], output=legacy,
              std="c11", defines=["_POSIX_C_SOURCE=200809L", "_DARWIN_C_SOURCE=1"], includes=[ROOT / "port/ios/host"],
-             options=["-O1"], port_stubs=True)
+             options=["-O1"], port_stubs=True, quiet=True)   # the fixture is frozen app code, built -w as it was
     return legacy, data_pack.shader_pack_probe()
 
 
@@ -438,7 +438,7 @@ def check_compiles(tmp_path, source):
     """Raises cc.BuildError, carrying the compiler's output, when the translation unit does not compile."""
     path = tmp_path / "key.c"
     path.write_text(struct_translation_unit(source))
-    cc.build([path], std="c11", includes=[ROOT / "port/linux/src"], syntax_only=True)
+    cc.build([path], std="c11", includes=[ROOT / "port/linux/src"], product="syntax")
 
 
 def test_the_key_struct_matches_the_table(tmp_path):
@@ -455,7 +455,7 @@ def test_a_struct_and_table_that_disagree_do_not_compile(tmp_path, edit):
     assert edit[0] in XGPU
     with pytest.raises(cc.BuildError) as failure:
         check_compiles(tmp_path, XGPU.replace(*edit, 1))
-    assert "shader_record.h" in str(failure.value)
+    assert "shader_record.h" in failure.value.output
 
 
 def test_the_pipeline_ranges_are_asserted_against_the_gpu_enums(tmp_path):
@@ -463,7 +463,7 @@ def test_the_pipeline_ranges_are_asserted_against_the_gpu_enums(tmp_path):
     assert changed != XGPU
     with pytest.raises(cc.BuildError) as failure:
         check_compiles(tmp_path, changed)
-    assert "pipeline ranges" in str(failure.value)
+    assert "pipeline ranges" in failure.value.output
 
 
 def test_xgpus_canonical_form_and_the_contracts_are_one_function(tmp_path):

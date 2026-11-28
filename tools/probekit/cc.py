@@ -39,7 +39,21 @@ OUTPUT_LINES = 40
 
 
 class BuildError(RuntimeError):
-    """A probe that did not build: the command, the first lines of the compiler's output and the probe's path."""
+    """A probe that did not build. Its text gives the probe's path, the command and the compiler's first lines;
+    `command` and `output` (all of the compiler's output) are for tests that check why: match on `output`, never on
+    the text, which also holds the command and its options."""
+
+    def __init__(self, message: str, command: list[str], output: str):
+        super().__init__(message)
+        self.command, self.output = command, output
+
+
+# What `build(product=...)` makes: whether it takes an output path, libraries and stubs, and the option that selects it
+PRODUCTS = {
+    "program": {"output": True, "libraries": True, "option": []},
+    "object": {"output": True, "libraries": False, "option": ["-c"]},
+    "syntax": {"output": False, "libraries": False, "option": ["-fsyntax-only"]},
+}
 
 
 def stub_flags(options) -> list[str]:
@@ -124,31 +138,37 @@ GAME_UNIT_RELAXED = ("implicit-function-declaration",)
 
 def command(sources, *, output=None, std="gnu11", includes=(), defines=(), libs=(), language=None, extra_warnings=False,
             relaxed=(), warnings=(), sanitize=False, bits=64, apple=False, options=(), flags=None, game_unit=False,
-            link=True, syntax_only=False) -> list[str]:
+            product="program", quiet=False) -> list[str]:
     """The compiler command `build` runs, without the host stub object. `warnings` turns on `-W<name>` on top of the
-    defaults, as `relaxed` turns them off; `link=False` compiles `sources` to an object (`-c`, no libraries);
-    `syntax_only=True` only checks them (`-fsyntax-only`) and takes no `output`."""
+    defaults, as `relaxed` turns them off; `quiet=True` builds frozen or vendored code with `-w` in place of
+    `-Wall -Werror`. `product` is a "program" (linked, with `-lm`), an "object" (`-c`) or a "syntax" check
+    (`-fsyntax-only`, no `output`); see PRODUCTS."""
     sources = [str(source) for source in sources]
     if not sources:
         raise ValueError("build() needs at least one source")
-    if syntax_only != (output is None):
-        raise ValueError("build(syntax_only=True) writes nothing and takes no output; every other build needs one")
-    if syntax_only and (not link or libs):
-        raise ValueError("build(syntax_only=True) neither compiles an object nor links libraries")
+    if product not in PRODUCTS:
+        raise ValueError(f"build(product=...) is one of {sorted(PRODUCTS)}, not {product!r}")
+    made = PRODUCTS[product]
+    if made["output"] != (output is not None):
+        raise ValueError(f"build(product={product!r}) " + ("needs an output" if made["output"] else "takes no output"))
+    if libs and not made["libraries"]:
+        raise ValueError(f"build(product={product!r}) links no libraries")
+    if quiet and (extra_warnings or warnings or relaxed or game_unit):
+        raise ValueError("build(quiet=True) turns every warning off; it takes no warning parameters")
     refused = refused_options(options)
     if refused:
         raise ValueError(f"build(options=...) adds options to the defaults; these belong elsewhere: {refused}")
     if flags is not None:
         structured = (std, tuple(includes), tuple(defines), tuple(libs), language, extra_warnings, tuple(relaxed),
-                      tuple(warnings), sanitize, bits, tuple(options), game_unit, link, syntax_only)
-        if structured != ("gnu11", (), (), (), None, False, (), (), False, 64, (), False, True, False):
+                      tuple(warnings), sanitize, bits, tuple(options), game_unit, product, quiet)
+        if structured != ("gnu11", (), (), (), None, False, (), (), False, 64, (), False, "program", False):
             raise ValueError("build(flags=...) replaces every default; pass the other options inside flags")
         return [*compiler(apple), *map(str, flags), *sources, "-o", str(output)]
     if game_unit:
         if std not in ("gnu11", GAME_UNIT_STD):
             raise ValueError(f"build(game_unit=True) compiles as {GAME_UNIT_STD}, not {std}")
         std, defines, relaxed = GAME_UNIT_STD, [*GAME_UNIT_DEFINES, *defines], [*GAME_UNIT_RELAXED, *relaxed]
-    arguments = [f"-std={std}", "-Wall", "-Werror"]
+    arguments = [f"-std={std}", *(["-w"] if quiet else ["-Wall", "-Werror"])]
     if extra_warnings:
         arguments.append("-Wextra")
     arguments += [f"-W{warning}" for warning in warnings]
@@ -164,24 +184,21 @@ def command(sources, *, output=None, std="gnu11", includes=(), defines=(), libs=
     arguments += [str(option) for option in options]
     # no closing `-x none`: clang rejects one after the last input under -Werror; build() adds one before the stubs
     inputs = ["-x", language, *sources] if language else sources
-    if syntax_only:
-        return [*compiler(apple), *arguments, "-fsyntax-only", *inputs]
-    if not link:
-        if libs:
-            raise ValueError("build(link=False) compiles an object; it links no libraries")
-        return [*compiler(apple), *arguments, "-c", *inputs, "-o", str(output)]
-    return [*compiler(apple), *arguments, *inputs, "-o", str(output), *(f"-l{lib}" for lib in libs), "-lm"]
+    written = ["-o", str(output)] if made["output"] else []
+    linked = [*(f"-l{lib}" for lib in libs), "-lm"] if made["libraries"] else []
+    return [*compiler(apple), *arguments, *made["option"], *inputs, *written, *linked]
 
 
 def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_directory=None, cwd=None, **options) -> Path | None:
-    """Compile and link `sources` to `output` and return its path (`link=False`: compile only; `syntax_only=True`:
-    check only, no output, returns None). `options` are `command`'s. A failed build raises
+    """Build `sources` into `output` (a program by default; `product=` in `command`) and return its path, or None for
+    a syntax check. `options` are `command`'s. A failed build raises
     BuildError. `cwd` is where relative sources and options are read from (the repository root by default);
     `stub_directory` holds the host stub objects (the output's folder by default)."""
     output = None if output is None else Path(output)
     arguments = command(sources, output=output, **options)
-    if (not options.get("link", True) or options.get("syntax_only")) and (host_stubs or port_stubs):
-        raise ValueError("build(link=False) compiles an object; the stubs are linked into programs only")
+    product = options.get("product", "program")
+    if (host_stubs or port_stubs) and not PRODUCTS[product]["libraries"]:
+        raise ValueError(f"build(product={product!r}) links nothing; the stubs are linked into programs only")
     if host_stubs and not options.get("apple"):
         raise ValueError("host_stubs=True needs apple=True: the stubs are Objective-C (port/ios/tests/host_stubs.c)")
     if host_stubs or port_stubs:
@@ -202,7 +219,7 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
         shown = result.stdout.splitlines()
         more = f"\n... {len(shown) - OUTPUT_LINES} more lines" if len(shown) > OUTPUT_LINES else ""
         raise BuildError(f"probe {output or sources[0]} did not build (exit {result.returncode}): {' '.join(arguments)}\n"
-                         + "\n".join(shown[:OUTPUT_LINES]) + more)
+                         + "\n".join(shown[:OUTPUT_LINES]) + more, arguments, result.stdout)
     if result.stdout:
         print(result.stdout, end="", flush=True)
     return output

@@ -126,7 +126,10 @@ def test_a_real_probe_leaves_nothing_in_its_temp_root(tmp_path):
     binary = tmp_path / "config-probe"
     root = tmp_path / "root"
     root.mkdir()
-    if not cc.available(apple=True) or not cc.has_package("sdl3"):
+    # Apple only, as ios_test.py builds it: it links the host stubs, where its `-Wl,-dead_strip` link once avoided them
+    if not cc.available(apple=True):
+        pytest.skip("needs the Apple toolchain (xcrun clang)")
+    if not cc.has_package("sdl3"):
         pytest.skip("sdl3 is not installed")
     sdl = cc.package("sdl3")
     cc.build([ROOT / "port/ios/tests/config_probe.c"], output=binary, defines=["HALO_ILP32=1", *sdl["defines"]],
@@ -145,7 +148,7 @@ def test_helper_compiles_as_every_language_the_tests_use(tmp_path, language):
     source = tmp_path / "probe.c"
     source.write_text(PROGRAM)
     cc.build([source], language=language, std="gnu++11" if language == "c++" else "gnu11", options=["-O0"],
-             includes=[HEADER.parent], syntax_only=True)
+             includes=[HEADER.parent], product="syntax")
 
 
 def test_a_template_that_does_not_fit_is_refused_not_cut(tmp_path):
