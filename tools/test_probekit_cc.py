@@ -109,3 +109,11 @@ def test_package_sorts_pkg_config_flags_into_build_parameters_and_refuses_the_re
     fake("-I/opt/sdl/include -isystem /opt/sdl/other\n")
     with pytest.raises(ValueError, match="-isystem /opt/sdl/other"):
         cc.package("sdl3", link=False)
+
+
+def test_has_package_needs_pkg_config_and_the_package(monkeypatch):
+    monkeypatch.setattr(cc.shutil, "which", lambda name: None)
+    assert not cc.has_package("sdl3")
+    monkeypatch.setattr(cc.shutil, "which", lambda name: "/usr/bin/pkg-config")
+    monkeypatch.setattr(cc.subprocess, "run", lambda query: subprocess.CompletedProcess(query, int(query[-1] != "sdl3")))
+    assert cc.has_package("sdl3") and not cc.has_package("missing")

@@ -16,7 +16,6 @@ for it.
 """
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
 import pytest
@@ -348,7 +347,7 @@ def run(tmp_path, name, program, markers, sdl):
 
 
 def test_apple_builds_follow_one_input_through_every_event(tmp_path):
-    if not shutil.which('pkg-config') or subprocess.run(['pkg-config', '--exists', 'sdl3']).returncode:
+    if not cc.has_package('sdl3'):
         pytest.skip('SDL3 headers are required')
     sdl = cc.package('sdl3', link=False)
     output = run(tmp_path, 'apple', APPLE, SHARED + ('static int glyph_axis_event_started(',
@@ -398,7 +397,7 @@ def test_the_event_script_reads_ops_that_end_at_a_semicolon(tmp_path):
     """Bug class: a script word read to the next space, so an op without numbers after its word ("key down",
     "focus") swallowed the ';' and the next op's frame, and the script stopped at its first key. The probe reads
     scripts through the host's own `event_script_next`, the transition check's among them."""
-    if not shutil.which('pkg-config') or subprocess.run(['pkg-config', '--exists', 'sdl3']).returncode:
+    if not cc.has_package('sdl3'):
         pytest.skip('SDL3 headers are required')
     sdl = cc.package('sdl3', link=False)
     source = (ROOT / 'port/ios/host/host_sdl.c').read_text()
@@ -427,7 +426,7 @@ def test_the_event_script_says_why_it_stopped(tmp_path):
     """Bug class: a script that stops early with nothing in the log, so a run that played no events looks like one
     that did. Every way the reader gives up before the end of the script writes a "the script stops" line, and a
     script read to its end writes none."""
-    if not shutil.which('pkg-config') or subprocess.run(['pkg-config', '--exists', 'sdl3']).returncode:
+    if not cc.has_package('sdl3'):
         pytest.skip('SDL3 headers are required')
     sdl = cc.package('sdl3', link=False)
     source = (ROOT / 'port/ios/host/host_sdl.c').read_text()

@@ -12,7 +12,7 @@ the same everywhere (tools/test_probe_conventions.py keeps new tests on it). The
 
 `options` adds the caller's other compiler options (`-O2`, `-g`, `-iquote DIR`, `-framework Foundation`, `-fobjc-arc`,
 `-pthread`, `-L DIR`) after the defaults and the structured ones, so the defaults still apply; it takes only the
-shapes `OPTION_SHAPES` and `OPTIONS_WITH_VALUES` name. `available()` says whether there is a compiler to skip on, and `package(name)` turns pkg-config's flags into `includes`, `defines`, `libs` and `options`. `flags` replaces every default with the caller's own options, in the caller's order: the command is the compiler,
+shapes `OPTION_SHAPES` and `OPTIONS_WITH_VALUES` name. `available()` says whether there is a compiler to skip on, `has_package(name)` whether pkg-config knows a package, and `package(name)` turns its flags into `includes`, `defines`, `libs` and `options`. `flags` replaces every default with the caller's own options, in the caller's order: the command is the compiler,
 `flags`, the sources and `-o OUTPUT`. tools/ios_test.py's probes use it, so moving them onto `build` changed no
 option; they can move to the structured parameters one at a time.
 
@@ -76,6 +76,11 @@ def refused_options(options) -> list[str]:
             refused.append(option)
         index += 1
     return refused
+
+
+def has_package(name: str) -> bool:
+    """Whether pkg-config is here and knows `name`, for a skip before `package`."""
+    return shutil.which("pkg-config") is not None and subprocess.run(["pkg-config", "--exists", name]).returncode == 0
 
 
 def package(name: str, link: bool = True) -> dict[str, list[str]]:
