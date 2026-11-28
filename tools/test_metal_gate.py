@@ -11,10 +11,11 @@ of Apple's table the rows name, and checks that no `supportsFamily:` check is wr
 import csv
 import pathlib
 import re
-import shutil
 import subprocess
 import tempfile
 import unittest
+
+from probekit import cc
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HEADER = ROOT / "port/ios/host/metal_gate.h"
@@ -73,16 +74,12 @@ def raw_capability_checks(source):
 
 class MetalGateTests(unittest.TestCase):
     def test_every_family_answers_as_before(self):
-        compiler = shutil.which("clang") or shutil.which("cc")
-        if not compiler:
+        if not cc.available():
             self.skipTest("A C compiler is required")
         with tempfile.TemporaryDirectory(prefix="metal-gate-probe-") as temp:
             executable = pathlib.Path(temp) / "probe"
-            subprocess.run([
-                compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1",
-                "-I", str(ROOT / "port/ios/host"), str(ROOT / "port/ios/tests/metal_gate_probe.c"),
-                "--output", str(executable),
-            ], check=True)
+            cc.build([ROOT / "port/ios/tests/metal_gate_probe.c"], output=executable, std="c11", extra_warnings=True,
+                     includes=[ROOT / "port/ios/host"], options=["-O1"])
             subprocess.run([str(executable)], check=True)
             blocks = subprocess.run([str(executable), "blocks"], check=True, capture_output=True, text=True).stdout
         # the fleet's oldest GPUs: the A8 has no pipeline archive or base vertex draws; the A10X has them

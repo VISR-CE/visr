@@ -5,6 +5,7 @@ records follow the permitted format description, independent of listing_make.
 """
 from pathlib import Path
 import subprocess
+from probekit import cc
 from test_network_discovery import function
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,9 +22,10 @@ def test_internet_kind_and_malformed_listings(tmp_path):
     program = fixture.replace("/* DECLARATIONS */", declarations).replace("/* PRODUCTION */", production)
     probe, binary = tmp_path / "internet.c", tmp_path / "internet"
     probe.write_text(program)
-    subprocess.run(["clang", "-pthread", str(ROOT / "port/linux/src/delta_legacy_runtime.c"), "-std=c11", "-Wall", "-Werror", "-Wno-unused-function",
-                    "-iquote", str(ROOT / "port/linux/src"), "-iquote", str(ROOT / "port/linux/include"),
-                    str(probe), "--output=" + str(binary)], check=True)
+    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11",
+             relaxed=["unused-function"],
+             options=["-pthread", "-iquote", ROOT / "port/linux/src", "-iquote", ROOT / "port/linux/include"],
+             port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 

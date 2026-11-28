@@ -1,6 +1,7 @@
 """Exercise master listing admission and snapshot merging with the lobby parser."""
 from pathlib import Path
 import subprocess
+from probekit import cc
 from test_network_discovery import function
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,9 +90,10 @@ int main(void)
 '''
     probe, binary = tmp_path / 'master_lobby.c', tmp_path / 'master_lobby'
     probe.write_text(fixture)
-    subprocess.run(['clang', '-pthread', str(ROOT / 'port/linux/src/delta_legacy_runtime.c'), '-std=c11', '-Wall', '-Werror', '-Wno-unused-function',
-                    '-iquote', str(ROOT / 'port/linux/src'), '-iquote', str(ROOT / 'port/linux/include'),
-                    str(probe), '--output=' + str(binary)], check=True)
+    cc.build([ROOT / 'port/linux/src/delta_legacy_runtime.c', probe], output=binary, std='c11',
+             relaxed=['unused-function'],
+             options=['-pthread', '-iquote', ROOT / 'port/linux/src', '-iquote', ROOT / 'port/linux/include'],
+             port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -145,8 +147,9 @@ int main(void) {
         'static int p2p_lobby_games(', 'int p2p_lobby_games(')
     probe, binary = tmp_path / 'browse_only.c', tmp_path / 'browse_only'
     probe.write_text(program.replace('/* HELPER */', helper).replace('/* BRANCH */', branch))
-    subprocess.run(['clang', '-pthread', str(ROOT / 'port/linux/src/delta_legacy_runtime.c'), '-std=c11', '-Wall', '-Werror', '-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'port/linux/src'),
-                    str(probe), '--output=' + str(binary)], check=True)
+    cc.build([ROOT / 'port/linux/src/delta_legacy_runtime.c', probe], output=binary, std='c11',
+             options=['-pthread', '-iquote', ROOT / 'port/linux/include', '-iquote', ROOT / 'port/linux/src'],
+             port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
@@ -202,11 +205,11 @@ int main(void) {
         '/* LISTING */', ','.join(str(value) for value in listing))
     probe, binary = tmp_path / 'master_signed.c', tmp_path / 'master_signed'
     probe.write_text(program)
-    subprocess.run(['clang', '-pthread', str(ROOT / 'port/linux/src/delta_legacy_runtime.c'), '-std=c11', '-Wall', '-Werror', '-Wno-unused-function',
-                    '-iquote', str(ROOT / 'port/linux/src'), '-iquote', str(ROOT / 'port/linux/include'),
-                    '-I' + str(ROOT / 'port/third_party/monocypher'), str(probe),
-                    str(ROOT / 'port/linux/src/p2p_crypto.c'),
-                    str(ROOT / 'port/third_party/monocypher/monocypher.c'),
-                    str(ROOT / 'port/third_party/monocypher/monocypher-ed25519.c'),
-                    '--output=' + str(binary)], check=True)
+    cc.build([ROOT / 'port/linux/src/delta_legacy_runtime.c', probe, ROOT / 'port/linux/src/p2p_crypto.c',
+              ROOT / 'port/third_party/monocypher/monocypher.c',
+              ROOT / 'port/third_party/monocypher/monocypher-ed25519.c'],
+             output=binary, std='c11', relaxed=['unused-function'],
+             includes=[ROOT / 'port/third_party/monocypher'],
+             options=['-pthread', '-iquote', ROOT / 'port/linux/src', '-iquote', ROOT / 'port/linux/include'],
+             port_stubs=True)
     subprocess.run([str(binary)], check=True)

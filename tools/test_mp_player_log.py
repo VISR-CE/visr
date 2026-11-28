@@ -1,9 +1,8 @@
 """Check complete production per-actor telemetry for a full network roster."""
 from pathlib import Path
-import shutil
 import subprocess
 from unittest import SkipTest
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "port/linux/game/network_test.c").read_text()
@@ -109,12 +108,12 @@ int main(void) {
 
 
 def test_complete_per_actor_records_do_not_truncate(tmp_path):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for player telemetry")
     source = HARNESS.replace("__APPEND__", probe_source.function_in(SOURCE, "network_test_append"))
     source = source.replace("__LOG__", probe_source.function_in(SOURCE, "network_test_log_players"))
     path, binary = tmp_path / "log.c", tmp_path / "log"
     path.write_text(source)
-    subprocess.run([compiler,"-O2","-fsanitize=address,undefined",str(path),"-lm","-o",str(binary)],check=True)
+    cc.build([path], output=binary, sanitize=True, relaxed=["unused-function"], options=["-O2"],
+             port_stubs=True)
     subprocess.run([str(binary)],check=True)

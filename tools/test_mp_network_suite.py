@@ -2,7 +2,6 @@
 """Exercise the production private match start and reset without game data."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,7 +9,7 @@ from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 PATH = "port/linux/game/network_test.c"
 SOURCE = probe_source.read(PATH)
 
@@ -144,8 +143,7 @@ int main(void) {
 
 
 def test_private_match_lifecycle() -> None:
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if compiler is None:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the network suite probe")
     state_start = SOURCE.index("struct network_test_weapon_trace\n{")
     state_end = SOURCE.index("} network_test;", state_start) + len("} network_test;")
@@ -161,7 +159,8 @@ def test_private_match_lifecycle() -> None:
         source_path = Path(temporary) / "network_suite.c"
         binary = Path(temporary) / "network_suite"
         source_path.write_text(source)
-        subprocess.run([compiler, "-O2", "-std=gnu89", "-fms-extensions", "-Wno-c99-extensions", "-Wall", "-Wextra", "-Werror", str(source_path), "-o", str(binary)], check=True)
+        cc.build([source_path], output=binary, std="gnu89", extra_warnings=True, relaxed=["c99-extensions"],
+                 options=["-O2", "-fms-extensions"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 

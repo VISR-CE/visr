@@ -4,7 +4,7 @@ import hashlib
 import re
 import subprocess
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -116,7 +116,6 @@ int main(void)
     probe = tmp_path / "client_build.c"
     probe.write_text(program)
     executable = tmp_path / "client_build"
-    subprocess.run(["clang", "-std=c11", "-Wall", "-Werror", "-Wno-unused-variable",
-                    "-Wno-unused-function", "-fsanitize=address,undefined", str(probe),
-                    "--output=" + str(executable)], check=True)
+    cc.build([probe], output=executable, std="c11", sanitize=True,
+             relaxed=["unused-variable", "unused-function"], port_stubs=True)
     subprocess.run([str(executable)], check=True)

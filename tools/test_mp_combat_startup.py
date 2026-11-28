@@ -1,10 +1,9 @@
 """Execute the real scripted-action dispatch guards during private match setup."""
 from pathlib import Path
-import shutil
 import subprocess
 from unittest import SkipTest
 
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "port/linux/game/network_test.c").read_text()
@@ -21,8 +20,7 @@ def condition_before(position):
 
 
 def test_setup_withholds_scripted_damage_kills_and_gather(tmp_path):
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the combat startup probe")
     helper = (probe_source.function_in(SOURCE, "network_test_suite_combat_ready")
               if "static int network_test_suite_combat_ready(" in SOURCE
@@ -61,6 +59,6 @@ int main(void) {
 '''.replace("__HELPER__", helper).replace("__SHOOT__", shoot).replace("__GATHER__", gather).replace("__KILL__", kill)
     path, binary = tmp_path / "startup.c", tmp_path / "startup"
     path.write_text(source)
-    subprocess.run([compiler, "-O2", "-std=gnu89", "-fms-extensions", "-Wno-c99-extensions",
-                    "-fsanitize=address,undefined", str(path), "-o", str(binary)], check=True)
+    cc.build([path], output=binary, std="gnu89", sanitize=True, relaxed=["c99-extensions"],
+             options=["-O2", "-fms-extensions"], port_stubs=True)
     subprocess.run([str(binary)], check=True)

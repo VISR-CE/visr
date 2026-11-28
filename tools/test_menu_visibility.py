@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 
+from probekit import cc
 from test_menu_cancel import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,8 +71,7 @@ int main(void) {
 '''.replace('/* PRODUCTION */', functions)
     probe, binary = tmp_path / 'visibility.c', tmp_path / 'visibility'
     probe.write_text(program)
-    subprocess.run(['cc', '-Wall', '-Werror', '-fsanitize=address,undefined', str(probe),
-                    '--output=' + str(binary)], check=True)
+    cc.build([probe], output=binary, sanitize=True)
     subprocess.run([str(binary)], check=True)
 
 

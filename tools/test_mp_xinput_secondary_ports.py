@@ -2,10 +2,11 @@
 """Exercise the production XInputGetState branch for secondary controller ports."""
 
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 from unittest import SkipTest
+
+from probekit import cc
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,14 +81,13 @@ int main(void) {
 
 
 def test_secondary_virtual_ports_and_physical_fallback() -> None:
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if compiler is None:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the XInput branch probe")
     with tempfile.TemporaryDirectory(prefix="mp-xinput-ports-") as temporary:
         source = Path(temporary) / "secondary_ports.c"
         executable = Path(temporary) / "secondary_ports"
         source.write_text(HARNESS.replace("__SECONDARY_BRANCH__", secondary_branch()))
-        subprocess.run([compiler, "-O2", "-Wall", "-Wextra", "-Werror", str(source), "-o", str(executable)], check=True)
+        cc.build([source], output=executable, extra_warnings=True, options=["-O2"], port_stubs=True)
         subprocess.run([str(executable)], check=True)
 
 
