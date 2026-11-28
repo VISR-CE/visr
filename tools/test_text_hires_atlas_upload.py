@@ -10,6 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 SOURCE = "port/linux/src/text_hires.c"
@@ -60,6 +61,5 @@ def test_atlas_uploads_at_most_once_a_frame(tmp_path):
     program = tmp_path / "atlas.c"
     program.write_text(PROGRAM.replace("/* PRODUCTION */", production))
     binary = tmp_path / "atlas"
-    subprocess.run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror", str(program), "--output=" + str(binary)],
-                   check=True)
+    cc.build([program], output=binary, std="c11", extra_warnings=True)
     subprocess.run([str(binary)], check=True)

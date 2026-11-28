@@ -5,7 +5,6 @@ must read them back to the same BGRA pixels, and a PNG must compare equal to an 
 """
 from pathlib import Path
 import random
-import shutil
 import subprocess
 import sys
 
@@ -13,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mac_run  # noqa: E402
+from probekit import cc  # noqa: E402
 from test_mac_run import _bmp, _result  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,15 +31,15 @@ int main(int argc, char **argv)
 }
 '''
 
-pytestmark = pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler")
+pytestmark = pytest.mark.skipif(not cc.available(), reason="no C compiler")
 
 
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
     folder = tmp_path_factory.mktemp("png_probe")
     (folder / "probe.c").write_text(PROBE)
-    subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "port/linux/src"),
-                    "-o", str(folder / "probe"), str(folder / "probe.c")], check=True)
+    cc.build([folder / "probe.c"], output=folder / "probe", std="c99", extra_warnings=True,
+             includes=[ROOT / "port/linux/src"])
     return folder
 
 

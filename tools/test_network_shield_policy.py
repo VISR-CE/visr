@@ -6,6 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from probekit import source as probe_source  # noqa: E402
+from probekit import cc  # noqa: E402
 
 
 def test_shield_policy_requires_host_stream_and_sends_stock_on_readiness(tmp_path):
@@ -193,6 +194,5 @@ int main(void)
     program = program.replace("VERSION_HEADER", str(ROOT / "port/linux/include/halo_network_version.h"))
     (tmp_path / "probe.c").write_text(program)
     executable = tmp_path / "probe"
-    subprocess.run(["clang", "-std=c11", "-Wall", "-Werror", "-fsanitize=address,undefined",
-                    str(tmp_path / "probe.c"), "-o", str(executable)], check=True)
+    cc.build([tmp_path / "probe.c"], output=executable, std="c11", sanitize=True)
     subprocess.run([str(executable)], check=True)

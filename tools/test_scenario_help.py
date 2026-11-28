@@ -1,10 +1,10 @@
 """Compile the engine's help display code against fake profiles and widgets."""
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
 from harness import function, read
+from probekit import cc
 
 
 def test_scenario_help_profiles():
@@ -27,9 +27,8 @@ def test_scenario_help_profiles():
         work = Path(folder)
         (work / "under_test.inc").write_text("\n".join((mapping, controller, player_mapping, creation, accessor, dialog)))
         (work / "hud_help.inc").write_text(help_expression)
-        compiler = shutil.which("clang") or shutil.which("cc")
-        assert compiler, "a C compiler is required"
+        assert cc.available(), "a C compiler is required"
         executable = work / "scenario_help"
-        subprocess.run([compiler, "-std=c99", "-I", str(work), str(fixture), "-o", str(executable)], check=True)
+        cc.build([fixture], output=executable, std="c99", includes=[work])
         result = subprocess.run([str(executable)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr

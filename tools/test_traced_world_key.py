@@ -5,6 +5,7 @@ index and its load (scenario.c's global_structure_bsp_loads); the decision is co
 from pathlib import Path
 import subprocess
 
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,7 +59,7 @@ def build(tmp_path):
     source = tmp_path / "world-key.c"
     source.write_text(HARNESS.replace("/*@current@*/", current))
     executable = tmp_path / "world-key"
-    subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", str(source), "-o", str(executable)], check=True)
+    cc.build([source], output=executable, std="c99", extra_warnings=True)
     return executable
 
 

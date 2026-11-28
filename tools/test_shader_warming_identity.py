@@ -2,6 +2,8 @@
 from pathlib import Path
 import subprocess
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -26,6 +28,5 @@ int main(void) {
 }
 ''')
     binary = tmp_path / "warming"
-    subprocess.run(["cc", "-Wall", "-Werror", "-I", str(ROOT / "port/ios/host"),
-                    str(probe), "-o", str(binary)], check=True)
+    cc.build([probe], output=binary, includes=[ROOT / "port/ios/host"])
     subprocess.run([str(binary)], check=True)

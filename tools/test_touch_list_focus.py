@@ -9,10 +9,11 @@ the list updaters ask the list for its kind (`ui_list_focus_item`), so they draw
 
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 from unittest import SkipTest
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,8 +38,7 @@ def test_list_rows_draw_focus_on_every_input():
               function(source, "static boolean widget_instance_text_box_is_focused(\n"),
               function(source, "static __inline void spinner_list_update(\n"),
               function(source, "static void column_list_update(\n")]
-    compiler = shutil.which("clang") or shutil.which("cc")
-    if not compiler:
+    if not cc.available():
         raise SkipTest("A C compiler is required for the list focus probe")
     harness = r'''
 #include <assert.h>
@@ -102,6 +102,5 @@ int main(void) {
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         probe.write_text(program)
-        subprocess.run([compiler, "-O1", "-Wall", "-Werror", "-Wno-unused-function", str(probe), "-o", str(binary)],
-                       check=True)
+        cc.build([probe], output=binary, options=["-O1"], relaxed=["unused-function"])
         subprocess.run([str(binary)], check=True)

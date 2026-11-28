@@ -2,18 +2,18 @@
 every subject that asked inside a tick or frame is walked exactly once when it ends, a subject going
 away is walked before it goes, and outside a tick, with the setting off or with no room left the caller walks at
 once. The class of bug is a verification asked for and never made."""
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_a_walk_put_off_is_made_once_by_the_end_of_the_tick(tmp_path):
-    compiler = shutil.which('clang') or shutil.which('cc')
-    if not compiler:
+    if not cc.available():
         pytest.skip('A C compiler is required for the probe')
     (tmp_path / 'cseries.h').write_text('typedef int boolean;\n#define FALSE 0\n#define TRUE 1\n')
     source = tmp_path / 'probe.c'
@@ -64,9 +64,8 @@ int main(void)
 }
 ''')
     binary = tmp_path / 'probe'
-    subprocess.run([compiler, '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
-                    '--include-directory=' + str(tmp_path),
-                    '--include-directory=' + str(ROOT / 'port/linux/game'), str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, extra_warnings=True, sanitize=True,
+             includes=[tmp_path, ROOT / 'port/linux/game'])
     subprocess.run([str(binary)], check=True)
 
 

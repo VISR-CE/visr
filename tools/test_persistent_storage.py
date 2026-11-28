@@ -1,7 +1,6 @@
 """Run the real save opener and Save and Quit call chain against temporary files."""
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -10,6 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SIZE = 65536
 sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 
@@ -32,11 +32,10 @@ def probe(tmp_path_factory):
     # (the Apple path: the host writes the file; the desktop builds keep the in-place write)
     source.write_text(harness.replace("/* PRODUCTION FUNCTIONS */", "#define HALO_IOS 1\n" + functions))
     binary = folder / ("probe.exe" if os.name == "nt" else "probe")
-    compiler = shutil.which(os.environ.get("CC", "clang"))
-    assert compiler, "clang is required for the persistent-storage regression"
-    baseline_flags = ["-Wno-error=format"] if source_root != ROOT else []
-    subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", *baseline_flags, "-Wno-unused-function",
-                    "-Wno-unused-parameter", "-Wno-sign-compare", str(source), "-o", str(binary)], check=True)
+    assert cc.available(), "clang is required for the persistent-storage regression"
+    baseline_relaxed = ["error=format"] if source_root != ROOT else []
+    cc.build([source], output=binary, std="c11", extra_warnings=True,
+             relaxed=[*baseline_relaxed, "unused-function", "unused-parameter", "sign-compare"])
     return binary
 
 

@@ -1,6 +1,8 @@
 """The split-screen row on an iPhone with no game controller connected."""
 from pathlib import Path
+import subprocess
 
+from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,7 +82,6 @@ def test_panel_lines_fit_the_panel_without_clipping():
 def test_disabled_row_predicate_behavior(tmp_path):
     """The real predicate, with the setting and the controller count stubbed: the screen as the start widget with the
     grayed row down the focus chain, the row itself, the rows that stay enabled, and the inputs that are not presses."""
-    import subprocess
     functions = "\n".join(probe_source.function_in(MENU_FUNCTIONS, name) for name in (
         "internet_item_off", "split_item_off", "ui_widget_port_disabled_row_activation"))
     program = r"""
@@ -128,6 +129,5 @@ int main(void)
 """
     source, binary = tmp_path / "predicate.c", tmp_path / "predicate"
     source.write_text(program)
-    subprocess.run(["cc", "-Wall", "-Werror", "-Wno-unused-function", "-fsanitize=address,undefined", str(source),
-                    "--output", str(binary)], check=True)
+    cc.build([source], output=binary, relaxed=["unused-function"], sanitize=True)
     subprocess.run([str(binary)], check=True)
