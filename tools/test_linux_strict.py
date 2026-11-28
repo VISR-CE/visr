@@ -176,3 +176,16 @@ def test_a_source_that_cannot_build_for_x86_64_falls_back_to_the_arm64_check(tmp
     failing = compile_with(tmp_path, "clang", "#ifdef __x86_64__\n#error arm64 only\n#endif\n" + HYPOT,
                            "probe.c", "-o", "probe")
     assert failing.returncode != 0 and "hypotf" in failing.stderr
+
+
+def test_c89_with_strict_ansi_hides_the_c99_library_as_glibc_does(tmp_path: Path) -> None:
+    """Bug class: the Linux game units' gnu89 with `__STRICT_ANSI__` hides glibc's C99 functions, so a probe built that
+    way linked on a Mac and failed on Linux (`vsnprintf` in the arena probe)."""
+    source = ("#include <stdarg.h>\n#include <stdio.h>\n"
+              "int f(char *b, const char *s, ...) { va_list a; int n; va_start(a, s); n = vsnprintf(b, 4, s, a);"
+              " va_end(a); return n; }\n")
+    strict = compile_with(tmp_path, "clang", source, "-std=gnu89", "-D__STRICT_ANSI__", "-Werror", "-c", "probe.c",
+                          "-o", "probe.o")
+    assert strict.returncode != 0 and "linux-strict: compiled with -D_ANSI_SOURCE to match" in strict.stderr
+    assert compile_with(tmp_path, "clang", source, "-std=gnu89", "-Werror", "-c", "probe.c", "-o",
+                        "probe.o").returncode == 0

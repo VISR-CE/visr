@@ -5,9 +5,13 @@
 It runs the real compiler (the next one on PATH) and adds three checks that
 imitate Ubuntu 24.04 with glibc:
 
-1. A command with an ISO `-std=` (c99, c11, ...) and no feature-test macro of
-   its own gets `-D_ANSI_SOURCE -D_C99_SOURCE`, which hides `M_PI`, `strdup`
-   and `clock_gettime` the way glibc's strict mode does.
+1. A command with an ISO `-std=` (c99, c11, ...) or `-D__STRICT_ANSI__` (how
+   the Linux game units compile, tools/linux_build.py `GAME_FLAGS`) and no
+   feature-test macro of its own gets `-D_ANSI_SOURCE -D_C99_SOURCE`
+   (`-D_ANSI_SOURCE` alone for a C89 standard), which hides `M_PI`, `strdup`,
+   `clock_gettime` and, under C89, `vsnprintf` the way glibc's strict mode does. (Apple's math.h still declares the C99 float
+   functions that glibc hides under gnu89; `cc.build(game_unit=True)` builds
+   those probes as the game does.)
 2. Every system header that a file outside the system directories includes
    directly must exist on Ubuntu 24.04 (`linux_headers.txt`). An include that
    only Apple builds reach carries an `/* apple-only */` comment on its line.
@@ -37,6 +41,7 @@ ISO_STANDARDS = re.compile(r"-std=(c89|c90|c99|c9x|c11|c1x|c17|c18|c2x|c23|iso98
 FEATURE_MACROS = ("_POSIX_C_SOURCE", "_XOPEN_SOURCE", "_GNU_SOURCE", "_DEFAULT_SOURCE", "_BSD_SOURCE",
                   "_DARWIN_C_SOURCE", "_ANSI_SOURCE", "_C99_SOURCE")
 STRICT_MACROS = ["-D_ANSI_SOURCE", "-D_C99_SOURCE"]
+C89_STANDARDS = re.compile(r"-std=(c89|c90|gnu89|gnu90|iso9899:1990|iso9899:199409)$")
 # arm64 turns sqrt, floor, ceil, fma, lround and others into instructions, so an arm64 binary hides calls that
 # x86-64 Linux makes. The libm check reads an extra x86-64 build instead, with Linux's -fmath-errno default
 # (Darwin's is -fno-math-errno) and the baseline x86-64 CPU Ubuntu builds for. Options that only fit the arm64 build are left out of it.
@@ -86,6 +91,7 @@ class Command:
         self.math_index = -1
         self.last_input = -1
         self.iso = False
+        self.c89 = False
         self.feature_macro = False
         index = 0
         while index < len(arguments):
@@ -111,14 +117,17 @@ class Command:
                 self.link = False
             elif argument in SHARED:
                 self.shared = True
-            elif ISO_STANDARDS.match(argument):
-                self.iso = True
+            elif ISO_STANDARDS.match(argument) or C89_STANDARDS.match(argument):
+                self.iso = self.iso or bool(ISO_STANDARDS.match(argument))
+                self.c89 = bool(C89_STANDARDS.match(argument))
             elif argument in ("-framework", "-ObjC", "-fobjc-arc", "-iframework") or argument.startswith("-fobjc"):
                 self.apple = True
             elif argument in ("-D", "-U") or argument.startswith(("-D", "-U")):
                 name = (joined if argument in ("-D", "-U") else argument[2:]).split("=")[0]
                 if name in FEATURE_MACROS:
                     self.feature_macro = True
+                elif name == "__STRICT_ANSI__" and argument.startswith("-D"):
+                    self.iso = True
             elif argument.startswith("--target=") or argument in ("-target", "-arch", "-isysroot"):
                 if APPLE_TARGET.search(joined or argument) or argument == "-isysroot":
                     self.apple = True
@@ -296,13 +305,14 @@ def main() -> int:
     if command.c_sources:
         extra.append("-H")
         if strict_macros:
-            extra += STRICT_MACROS
+            strict = STRICT_MACROS[:1] if command.c89 else STRICT_MACROS
+            extra += strict
     result = subprocess.run([compiler, *arguments, *extra], stderr=subprocess.PIPE, text=True, errors="replace")
     trace, diagnostics = split_trace(result.stderr)
     sys.stderr.write(diagnostics)
     if result.returncode != 0:
         if strict_macros and "error" in diagnostics:
-            sys.stderr.write("linux-strict: compiled with -D_ANSI_SOURCE -D_C99_SOURCE to match glibc's strict "
+            sys.stderr.write(f"linux-strict: compiled with {' '.join(strict)} to match glibc's strict "
                              "ISO C headers, which hide M_PI, strdup and clock_gettime; command: "
                              f"{describe(name, arguments)}\n")
         return result.returncode
