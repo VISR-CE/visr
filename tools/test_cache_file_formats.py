@@ -73,7 +73,7 @@ def compile_with(clang, target, std, output, sources, link, relaxed=(), options=
         return None if result.returncode == 0 else result.stdout + result.stderr
     try:
         cc.build(sources, output=output, std=std, includes=[MODULE.parent], extra_warnings=True, warnings=["pedantic"],
-                 relaxed=relaxed, bits=32 if target else 64, options=options, link=link)
+                 relaxed=relaxed, bits=32 if target else 64, options=options, product="program" if link else "object")
     except cc.BuildError as error:
         return str(error)
     return None
