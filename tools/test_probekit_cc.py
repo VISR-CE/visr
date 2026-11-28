@@ -147,3 +147,16 @@ def test_an_object_build_compiles_with_added_warnings_and_links_nothing(monkeypa
         cc.build(['a.c'], output=tmp_path / 'a.o', link=False, port_stubs=True)
     with pytest.raises(ValueError, match='replaces every default'):
         cc.command(['a.c'], output='a.o', flags=['-c'], link=False)
+
+
+def test_a_syntax_check_writes_nothing_and_needs_no_output(monkeypatch):
+    """Bug class: a `-fsyntax-only` check had no structured form, so it wrote its own compiler command."""
+    monkeypatch.setenv('CC', 'clang')
+    assert cc.command(['a.c'], std='c11', options=['-ffreestanding'], syntax_only=True) == [
+        'clang', '-std=c11', '-Wall', '-Werror', '-ffreestanding', '-fsyntax-only', 'a.c']
+    with pytest.raises(ValueError, match='takes no output'):
+        cc.command(['a.c'], output='a', syntax_only=True)
+    with pytest.raises(ValueError, match='every other build needs one'):
+        cc.command(['a.c'])
+    with pytest.raises(ValueError, match='programs only'):
+        cc.build(['a.c'], syntax_only=True, port_stubs=True)
