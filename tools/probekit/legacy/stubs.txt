@@ -73,6 +73,4 @@ tools/test_saved_game_persist.py
 tools/test_sdl_event_callbacks.py
 tools/test_shader_list_record.py
 tools/test_shader_list_warmup.py
-tools/test_touch_auto_keyboard.py
-tools/test_touch_pause.py
 tools/test_traced_release.py

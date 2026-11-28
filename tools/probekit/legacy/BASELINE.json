@@ -400,8 +400,6 @@
   "tools/test_sdl_event_callbacks.py": 3,
   "tools/test_shader_list_record.py": 1,
   "tools/test_shader_list_warmup.py": 5,
-  "tools/test_touch_auto_keyboard.py": 3,
-  "tools/test_touch_pause.py": 2,
   "tools/test_traced_release.py": 1
  }
 }

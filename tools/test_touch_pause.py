@@ -71,7 +71,9 @@ static int paused, sheet_up, audio_panel_up;
 /* the real host_gamepad_merge.h (over the fake SDL3/SDL.h below): the touch pad is id 1, the hardware controller 2 */
 #include "host_gamepad_merge.h"
 static struct host_gamepad_merge merge = {.virtual_id = 1};
+/* fake: reports the sheet state each case sets */
 static int host_window_up(void) { return sheet_up; }
+/* fake: reports the audio panel state each case sets */
 static int host_audio_output_up(void) { return audio_panel_up; }
 static SDL_Gamepad touch = {1, {12000, -18000, 14000, -20000, 9000, 15000}, {0}};
 static SDL_Gamepad hardware = {2, {-24000, 26000, -28000, 30000, 18000, 21000}, {0}};
