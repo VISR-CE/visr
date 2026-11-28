@@ -189,3 +189,20 @@ def test_quiet_builds_frozen_code_without_warnings_and_refuses_warning_parameter
     assert cc.command(['a.c'], output='a', quiet=True)[:3] == ['clang', '-std=gnu11', '-w']
     with pytest.raises(ValueError, match='no warning parameters'):
         cc.command(['a.c'], output='a', quiet=True, relaxed=['unused-function'])
+
+
+def test_cxx_target_sdk_and_shared_products(monkeypatch):
+    """Bug class: C++ links, other targets and shared libraries had no structured form, so they kept raw commands."""
+    monkeypatch.setenv('CC', 'clang')
+    monkeypatch.delenv('CXX', raising=False)
+    assert cc.command(['a.cpp', 'b.o'], output='a', cxx=True)[:5] == ['clang++', '-std=gnu++14', '-Wall', '-Werror',
+                                                                        'a.cpp']
+    assert cc.command(['a.c'], output='a', apple=True, sdk='iphonesimulator')[:4] == [
+        'xcrun', '--sdk', 'iphonesimulator', 'clang']
+    assert cc.command(['a.c'], output='a.o', target='i386-unknown-none', product='object')[:3] == [
+        'clang', '--target=i386-unknown-none', '-std=gnu11']
+    assert cc.command(['a.c'], output='a.so', product='shared')[-6:] == ['-shared', '-fPIC', 'a.c', '-o', 'a.so', '-lm']
+    with pytest.raises(ValueError, match='needs apple=True'):
+        cc.command(['a.c'], output='a', sdk='iphonesimulator')
+    with pytest.raises(ValueError, match='programs only'):
+        cc.build(['a.c'], output='a.so', product='shared', port_stubs=True)

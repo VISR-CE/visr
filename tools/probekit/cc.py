@@ -53,6 +53,7 @@ PRODUCTS = {
     "program": {"output": True, "libraries": True, "option": []},
     "object": {"output": True, "libraries": False, "option": ["-c"]},
     "syntax": {"output": False, "libraries": False, "option": ["-fsyntax-only"]},
+    "shared": {"output": True, "libraries": True, "option": ["-shared", "-fPIC"]},
 }
 
 
@@ -61,12 +62,17 @@ def stub_flags(options) -> list[str]:
     return sorted(option for option in map(str, options) if option.startswith("-D") or option.startswith("-std="))
 
 
-def compiler(apple: bool) -> list[str]:
+def compiler(apple: bool, cxx: bool = False, target: str | None = None, sdk: str | None = None) -> list[str]:
+    """The compiler `build` runs: xcrun's clang (or clang++, for `sdk` when given) for apple=True; else `$CXX` or
+    clang++ for C++, `$CC` or clang for another target, and for the host `$CC`, else the Linux strict wrapper on a
+    Mac, else clang."""
     if apple:
-        return ["xcrun", "clang"]
+        return ["xcrun", *(["--sdk", sdk] if sdk else []), "clang++" if cxx else "clang"]
+    if cxx:
+        return [os.environ.get("CXX") or "clang++"]
     if os.environ.get("CC"):
         return [os.environ["CC"]]
-    if platform.system() == "Darwin" and os.environ.get("HALO_LINUX_STRICT") != "0":
+    if not target and platform.system() == "Darwin" and os.environ.get("HALO_LINUX_STRICT") != "0":
         return [str(STRICT_CLANG)]
     return ["clang"]
 
@@ -119,10 +125,12 @@ def package(name: str, link: bool = True) -> dict[str, list[str]]:
     return found
 
 
-def available(apple: bool = False) -> bool:
-    """Whether `build` has a compiler here: `$CC`, else clang (xcrun's for apple=True)."""
+def available(apple: bool = False, cxx: bool = False) -> bool:
+    """Whether `build` has a compiler here: `$CC`, else clang (xcrun's for apple=True; `$CXX` or clang++ for cxx)."""
     if apple:
         return platform.system() == "Darwin" and shutil.which("xcrun") is not None
+    if cxx:
+        return shutil.which((os.environ.get("CXX") or "clang++").split()[0]) is not None
     if os.environ.get("CC"):
         return shutil.which(os.environ["CC"].split()[0]) is not None
     return shutil.which("clang") is not None
@@ -136,13 +144,15 @@ GAME_UNIT_DEFINES = ("__STRICT_ANSI__",)
 GAME_UNIT_RELAXED = ("implicit-function-declaration",)
 
 
-def command(sources, *, output=None, std="gnu11", includes=(), defines=(), libs=(), language=None, extra_warnings=False,
+def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(), language=None, extra_warnings=False,
             relaxed=(), warnings=(), sanitize=False, bits=64, apple=False, options=(), flags=None, game_unit=False,
-            product="program", quiet=False) -> list[str]:
+            product="program", quiet=False, cxx=False, target=None, sdk=None) -> list[str]:
     """The compiler command `build` runs, without the host stub object. `warnings` turns on `-W<name>` on top of the
     defaults, as `relaxed` turns them off; `quiet=True` builds frozen or vendored code with `-w` in place of
     `-Wall -Werror`. `product` is a "program" (linked, with `-lm`), an "object" (`-c`) or a "syntax" check
-    (`-fsyntax-only`, no `output`); see PRODUCTS."""
+    (`-fsyntax-only`, no `output`) or a "shared" library (`-shared -fPIC`); see PRODUCTS. `cxx=True` compiles and
+    links as C++ (clang++, `std` gnu++14 by default; gnu11 for C); `target` builds for another target
+    (`--target=`); `sdk` names the Apple SDK (`xcrun --sdk`), with apple=True only."""
     sources = [str(source) for source in sources]
     if not sources:
         raise ValueError("build() needs at least one source")
@@ -153,6 +163,10 @@ def command(sources, *, output=None, std="gnu11", includes=(), defines=(), libs=
         raise ValueError(f"build(product={product!r}) " + ("needs an output" if made["output"] else "takes no output"))
     if libs and not made["libraries"]:
         raise ValueError(f"build(product={product!r}) links no libraries")
+    if sdk and not apple:
+        raise ValueError("build(sdk=...) names an Apple SDK; it needs apple=True")
+    if cxx and game_unit:
+        raise ValueError("build(game_unit=True) compiles the game's C units; it takes no cxx=True")
     if quiet and (extra_warnings or warnings or relaxed or game_unit):
         raise ValueError("build(quiet=True) turns every warning off; it takes no warning parameters")
     refused = refused_options(options)
@@ -160,15 +174,16 @@ def command(sources, *, output=None, std="gnu11", includes=(), defines=(), libs=
         raise ValueError(f"build(options=...) adds options to the defaults; these belong elsewhere: {refused}")
     if flags is not None:
         structured = (std, tuple(includes), tuple(defines), tuple(libs), language, extra_warnings, tuple(relaxed),
-                      tuple(warnings), sanitize, bits, tuple(options), game_unit, product, quiet)
-        if structured != ("gnu11", (), (), (), None, False, (), (), False, 64, (), False, "program", False):
+                      tuple(warnings), sanitize, bits, tuple(options), game_unit, product, quiet, target, sdk)
+        if structured != (None, (), (), (), None, False, (), (), False, 64, (), False, "program", False, None, None):
             raise ValueError("build(flags=...) replaces every default; pass the other options inside flags")
-        return [*compiler(apple), *map(str, flags), *sources, "-o", str(output)]
+        return [*compiler(apple, cxx), *map(str, flags), *sources, "-o", str(output)]
     if game_unit:
-        if std not in ("gnu11", GAME_UNIT_STD):
+        if std not in (None, GAME_UNIT_STD):
             raise ValueError(f"build(game_unit=True) compiles as {GAME_UNIT_STD}, not {std}")
         std, defines, relaxed = GAME_UNIT_STD, [*GAME_UNIT_DEFINES, *defines], [*GAME_UNIT_RELAXED, *relaxed]
-    arguments = [f"-std={std}", *(["-w"] if quiet else ["-Wall", "-Werror"])]
+    std = std or ("gnu++14" if cxx else "gnu11")
+    arguments = [*([f"--target={target}"] if target else []), f"-std={std}", *(["-w"] if quiet else ["-Wall", "-Werror"])]
     if extra_warnings:
         arguments.append("-Wextra")
     arguments += [f"-W{warning}" for warning in warnings]
@@ -186,7 +201,7 @@ def command(sources, *, output=None, std="gnu11", includes=(), defines=(), libs=
     inputs = ["-x", language, *sources] if language else sources
     written = ["-o", str(output)] if made["output"] else []
     linked = [*(f"-l{lib}" for lib in libs), "-lm"] if made["libraries"] else []
-    return [*compiler(apple), *arguments, *made["option"], *inputs, *written, *linked]
+    return [*compiler(apple, cxx, target, sdk), *arguments, *made["option"], *inputs, *written, *linked]
 
 
 def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_directory=None, cwd=None, **options) -> Path | None:
@@ -197,8 +212,8 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
     output = None if output is None else Path(output)
     arguments = command(sources, output=output, **options)
     product = options.get("product", "program")
-    if (host_stubs or port_stubs) and not PRODUCTS[product]["libraries"]:
-        raise ValueError(f"build(product={product!r}) links nothing; the stubs are linked into programs only")
+    if (host_stubs or port_stubs) and product != "program":
+        raise ValueError(f"build(product={product!r}): the stubs are linked into programs only")
     if host_stubs and not options.get("apple"):
         raise ValueError("host_stubs=True needs apple=True: the stubs are Objective-C (port/ios/tests/host_stubs.c)")
     if host_stubs or port_stubs:
@@ -206,7 +221,9 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
             sys.path.insert(0, str(ROOT / "tools"))
         import host_stubs as stubs
         flags = options.get("flags")
-        given = arguments if flags is None else flags
+        # the stubs are C or Objective-C: a C++ probe's standard does not apply to them
+        given = [option for option in (arguments if flags is None else flags)
+                 if not (str(option).startswith("-std=") and "++" in str(option))]
         directory = Path(stub_directory or output.parent)
         objects = [stubs.stub_object(directory, stub_flags(given))] if host_stubs else []
         objects.append(stubs.port_stub_object(directory, compiler(bool(options.get("apple"))),
