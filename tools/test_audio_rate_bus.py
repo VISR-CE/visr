@@ -15,9 +15,9 @@ class AudioRateBusTests(unittest.TestCase):
             self.skipTest("A C compiler is required")
         with tempfile.TemporaryDirectory(prefix="audio-rate-bus-probe-") as temp:
             executable = pathlib.Path(temp) / "probe"
-            for flags in (["-O2"], ["-O0", "-fsanitize=address,undefined"]):
+            for flags in ({"options": ["-O2"]}, {"options": ["-O0"], "sanitize": True}):
                 cc.build([ROOT / "port/ios/tests/audio_rate_bus_probe.c"], output=executable, std="c11",
-                         extra_warnings=True, includes=[ROOT / "port/linux/src"], options=flags, port_stubs=True)
+                         extra_warnings=True, includes=[ROOT / "port/linux/src"], port_stubs=True, **flags)
                 subprocess.run([str(executable)], check=True)
                 subprocess.run([str(executable), "far"], check=True)
                 for mutation in ("gain_first", "late_start", "no_ramp"):

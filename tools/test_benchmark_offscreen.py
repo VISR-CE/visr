@@ -173,14 +173,14 @@ def test_overlay_window_lifecycle(tmp_path):
 
     if sys.platform != "darwin":
         pytest.skip("Objective-C Foundation probe requires macOS")
-    if not cc.available():
+    if not cc.available(apple=True):
         pytest.skip("no Objective-C compiler")
     production = source.region("port/ios/host/host_benchmark_page.m", "benchmark-overlay")
     template = (ROOT / "port/ios/tests/benchmark_overlay_probe.m").read_text()
     probe_file = tmp_path / "overlay.m"
     probe_file.write_text(template.replace("// PRODUCTION_OVERLAY", production))
     program = tmp_path / "overlay"
-    cc.build([probe_file, ROOT / "port/ios/host/host_main_thread.c"], output=program,
+    cc.build([probe_file, ROOT / "port/ios/host/host_main_thread.c"], output=program, apple=True,
              includes=[ROOT / "port/ios/host"], options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"],
-             port_stubs=True)
+             host_stubs=True)
     subprocess.run([str(program)], check=True, timeout=PROBE_RUN_SECONDS)
