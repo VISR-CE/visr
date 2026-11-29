@@ -13,7 +13,8 @@ from probekit import cc  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HOST_INCLUDES = ("port/ios/host", "port/linux/src")
-# what every host probe builds with on top of build()'s -Wall -Werror (the Linux-strict wrapper on macOS included)
+# what every host probe builds with on top of build()'s -Wall -Werror (through the Linux-strict wrapper on macOS, unless
+# $CC names another compiler; probekit.cc.compiler)
 STANDARD = "c11"
 OPTIONS = ("-O1", "-pthread")
 
@@ -27,14 +28,17 @@ def sanitizer_launcher():
 
 
 def sanitizer_links(sanitizer: str) -> bool:
-    """Whether the compiler run_probe uses can build and run a program with `-fsanitize=<sanitizer>` (a compiler
-    without that runtime, or a kernel it cannot map its shadow memory on, skips the probe instead of failing it)."""
+    """Whether run_probe's compiler for a probe that is not `darwin_only` can build and run a program with
+    `-fsanitize=<sanitizer>` (a compiler without that runtime, or a kernel it cannot map its shadow memory on, skips
+    the probe instead of failing it). The same program is built once without the sanitizer first, unguarded, so a
+    broken toolchain fails the test instead of reading as a missing runtime."""
     if not cc.available():
         return False
     with tempfile.TemporaryDirectory(prefix="sanitizer-") as temp:
         source = pathlib.Path(temp) / "empty.c"
         executable = pathlib.Path(temp) / "empty"
         source.write_text("int main(void) { return 0; }\n")
+        cc.build([source], output=executable)
         try:
             cc.build([source], output=executable, options=[f"-fsanitize={sanitizer}"])
         except cc.BuildError:
@@ -46,7 +50,8 @@ def run_probe(test: unittest.TestCase, sources, includes=HOST_INCLUDES, sanitize
               launcher=()):
     """Builds `sources` (paths relative to the repository root) with `includes` through probekit.cc.build and runs the
     result, behind `launcher` when given. `sanitize=True` is address and undefined; another sanitizer goes in `options`
-    (`-fsanitize=thread`). Skips the test when no compiler is found, or off macOS when `darwin_only` is set (probes of
+    (`-fsanitize=thread`). The compiler is probekit.cc's (`$CC`, else clang; there is no `cc` fallback). Skips the test
+    when no compiler is found, or off macOS when `darwin_only` is set (probes of
     code that reads the Mach clock, built with Apple's clang and the host stubs; the others link the port stubs)."""
     if darwin_only and sys.platform != "darwin":
         test.skipTest("macOS is required")
