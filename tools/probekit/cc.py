@@ -57,8 +57,8 @@ PRODUCTS = {
     "assembly": {"output": True, "libraries": False, "option": ["-S"]},
     "preprocess": {"output": True, "libraries": False, "option": ["-E"]},
 }
-# what a product or its output already says, so `flags=` may not say it again
-PRODUCT_OPTIONS = {"-c", "-S", "-E", "-fsyntax-only", "-shared", "-o"}
+# what a product or its output already says, so `flags=` may not say it again (-fPIC is an ordinary flag too)
+PRODUCT_OPTIONS = {option for made in PRODUCTS.values() for option in made["option"] if option != "-fPIC"} | {"-o"}
 
 
 def stub_flags(options) -> list[str]:
@@ -66,7 +66,7 @@ def stub_flags(options) -> list[str]:
     return sorted(option for option in map(str, options) if option.startswith("-D") or option.startswith("-std="))
 
 
-def compiler(apple: bool, cxx: bool = False, target: str | None = None, sdk: str | None = None) -> list[str]:
+def choose_compiler(apple: bool, cxx: bool = False, target: str | None = None, sdk: str | None = None) -> list[str]:
     """The compiler `build` runs: xcrun's clang (or clang++, for `sdk` when given) for apple=True; else `$CXX` or
     clang++ for C++, `$CC` or clang for another target, and for the host `$CC`, else the Linux strict wrapper on a
     Mac, else clang."""
@@ -80,8 +80,6 @@ def compiler(apple: bool, cxx: bool = False, target: str | None = None, sdk: str
         return [str(STRICT_CLANG)]
     return ["clang"]
 
-
-compiler_for = compiler   # `command` takes a `compiler` parameter
 
 
 # What `options` may hold: optimization, debug information, code generation and feature switches (`-f...`), threads,
@@ -176,7 +174,9 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
         raise ValueError(f"build(product={product!r}) links no libraries")
     if sdk and not apple:
         raise ValueError("build(sdk=...) names an Apple SDK; it needs apple=True")
-    if compiler is not None and (apple or sdk or cxx or not compiler):
+    if isinstance(compiler, (str, os.PathLike)) or compiler is not None and not list(compiler):
+        raise ValueError("build(compiler=[...]) is a compiler argv: a non-empty list, such as [path]")
+    if compiler is not None and (apple or sdk or cxx):
         raise ValueError("build(compiler=[...]) is the whole compiler choice; it takes no apple, sdk or cxx")
     chosen = [str(part) for part in compiler] if compiler is not None else None
     if cxx and game_unit:
@@ -197,7 +197,7 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
         if repeated:
             raise ValueError(f"build(flags=...) may not hold what product= and output= say: {repeated}")
         written = ["-o", str(output)] if made["output"] else []
-        return [*(chosen or compiler_for(apple, cxx, None, sdk)), *flags, *made["option"], *sources, *written]
+        return [*(chosen or choose_compiler(apple, cxx, None, sdk)), *flags, *made["option"], *sources, *written]
     if game_unit:
         if std not in (None, GAME_UNIT_STD):
             raise ValueError(f"build(game_unit=True) compiles as {GAME_UNIT_STD}, not {std}")
@@ -221,7 +221,7 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
     inputs = ["-x", language, *sources] if language else sources
     written = ["-o", str(output)] if made["output"] else []
     linked = [*(f"-l{lib}" for lib in libs), "-lm"] if made["libraries"] else []
-    return [*(chosen or compiler_for(apple, cxx, target, sdk)), *arguments, *made["option"], *inputs, *written, *linked]
+    return [*(chosen or choose_compiler(apple, cxx, target, sdk)), *arguments, *made["option"], *inputs, *written, *linked]
 
 
 def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_directory=None, cwd=None, **options) -> Path | None:
@@ -252,7 +252,7 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
         directory = Path(stub_directory or output.parent)
         objects = [stubs.stub_object(directory, stub_flags(given))] if host_stubs else []
         # the port stubs build for the probe's own target and SDK (port_stub_flags keeps its --target=)
-        objects.append(stubs.port_stub_object(directory, compiler(bool(options.get("apple")), False,
+        objects.append(stubs.port_stub_object(directory, choose_compiler(bool(options.get("apple")), False,
                                                                   options.get("target"), options.get("sdk")),
                                               stubs.port_stub_flags(given)))
         at = next(i for i in range(len(arguments) - 1) if arguments[i] == "-o" and arguments[i + 1] == str(output))

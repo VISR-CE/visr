@@ -252,3 +252,24 @@ def test_a_runner_build_keeps_its_flags_with_a_product_sdk_or_compiler():
         cc.command(['g.c'], output='g', compiler=llvm, cxx=True)
     with pytest.raises(ValueError, match='links no stubs'):
         cc.build(['g.c'], output='g', flags=['-O2'], compiler=llvm, port_stubs=True)
+    with pytest.raises(ValueError, match='may not hold'):
+        cc.command(['g.c'], output='g', flags=['-O2', '-c'])     # the default program: the one an old caller could hit
+    for bad in ('clang', [], ()):
+        with pytest.raises(ValueError, match='compiler argv'):
+            cc.command(['g.c'], output='g', compiler=bad)
+    # compiler= on the structured path too
+    assert cc.command(['g.c'], output='g.o', std='c11', product='object', compiler=llvm) == [
+        *llvm, '-std=c11', '-Wall', '-Werror', '-c', 'g.c', '-o', 'g.o']
+    # every product's selecting option is refused inside flags
+    assert {option for made in cc.PRODUCTS.values() for option in made['option']} - {'-fPIC'} <= cc.PRODUCT_OPTIONS
+
+
+def test_port_stubs_follow_a_flags_build_s_sdk(monkeypatch, tmp_path):
+    """Bug class: a flags= build with sdk= links the port stubs, which must build with the same SDK's compiler."""
+    seen = []
+    import host_stubs
+    monkeypatch.setattr(host_stubs, 'port_stub_object', lambda directory, compiler, flags: seen.append(compiler) or
+                        tmp_path / 'stubs.o')
+    monkeypatch.setattr(cc.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, ''))
+    cc.build(['g.c'], output=tmp_path / 'g', flags=['-O2'], apple=True, sdk='macosx', port_stubs=True)
+    assert seen == [['xcrun', '--sdk', 'macosx', 'clang']]

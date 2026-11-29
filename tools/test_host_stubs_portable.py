@@ -17,13 +17,13 @@ def test_port_stubs_are_current():
 
 
 def test_port_stubs_compile_as_plain_c(tmp_path):
-    host_stubs.port_stub_object(tmp_path, cc.compiler(False), ['-std=gnu11'])
+    host_stubs.port_stub_object(tmp_path, cc.choose_compiler(False), ['-std=gnu11'])
 
 
 def test_host_stubs_portable_part_compiles_as_plain_c(tmp_path):
     """HOST_STUBS_PORTABLE_ONLY leaves the unguarded part on every host, as Linux does (on a Mac the strict wrapper
     refuses headers Ubuntu lacks)."""
-    subprocess.run([*cc.compiler(False), '-c', '-x', 'c', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
+    subprocess.run([*cc.choose_compiler(False), '-c', '-x', 'c', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
                     '-DHOST_STUBS_PORTABLE_ONLY',
                     *host_stubs.INCLUDES, str(host_stubs.OUTPUT), '-o', str(tmp_path / 'host-stubs.o')],
                    cwd=host_stubs.ROOT, check=True)

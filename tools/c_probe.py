@@ -14,7 +14,7 @@ from probekit import cc  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HOST_INCLUDES = ("port/ios/host", "port/linux/src")
 # what every host probe builds with on top of build()'s -Wall -Werror (through the Linux-strict wrapper on macOS, unless
-# $CC names another compiler; probekit.cc.compiler)
+# $CC names another compiler; probekit.cc.choose_compiler)
 STANDARD = "c11"
 OPTIONS = ("-O1", "-pthread")
 
