@@ -15,7 +15,7 @@ class GpuQueueTests(unittest.TestCase):
         if not sanitizer_links("thread"):
             self.skipTest("ThreadSanitizer does not build or run here")
         run_probe(self, ["port/ios/tests/gpu_queue_probe.c", "port/ios/host/gpu_call_hash.c",
-                         "port/ios/host/gpu_queue.c", "port/ios/host/gpu_owner_check.c"], extra=["-fsanitize=thread"],
+                         "port/ios/host/gpu_queue.c", "port/ios/host/gpu_owner_check.c"], options=["-fsanitize=thread"],
                   launcher=sanitizer_launcher())
 
     def test_second_eye_replay_makes_the_span_again(self):
