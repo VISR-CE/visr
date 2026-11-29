@@ -1,6 +1,7 @@
 """Runtime row classification and pointer control ownership."""
 import ctypes
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -779,7 +780,8 @@ int main(void) {
 
 
 def test_slider_pointer_abi_for_guest_and_host(tmp_path):
-    if not cc.available():
+    # the targets below are clang's, so a $CC that is not clang skips too
+    if not cc.available() or 'clang' not in Path(os.environ.get('CC') or 'clang').name:
         pytest.skip('cross-target layout checks require clang')
     source = tmp_path / 'layout.c'
     source.write_text(r'''

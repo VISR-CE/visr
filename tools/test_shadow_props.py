@@ -58,7 +58,7 @@ int main(void) {
 
 
 def build_and_run(tmp_path, **options):
-    """Builds PROGRAM through cc.build with `options` (std, sanitize, pedantic) on top of -Wall -Wextra -Werror."""
+    """Builds PROGRAM through cc.build with `options` (std, sanitize, warnings, defines) on top of -Wall -Wextra -Werror."""
     source = tmp_path / 'shadow_props.c'
     binary = tmp_path / ('shadow_props.exe' if os.name == 'nt' else 'shadow_props')
     source.write_text(PROGRAM)

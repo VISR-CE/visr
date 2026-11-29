@@ -41,7 +41,7 @@ int main(void) {
 
 
 def build_and_run(tmp_path, **options):
-    """Builds PROGRAM through cc.build with `options` (std, sanitize, pedantic) on top of -Wall -Wextra -Werror."""
+    """Builds PROGRAM through cc.build with `options` (std, sanitize, warnings, defines) on top of -Wall -Wextra -Werror."""
     source = tmp_path / 'shadow_minimum_size.c'
     binary = tmp_path / ('shadow_minimum_size.exe' if os.name == 'nt' else 'shadow_minimum_size')
     source.write_text(PROGRAM)
