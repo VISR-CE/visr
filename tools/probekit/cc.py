@@ -28,6 +28,7 @@ from __future__ import annotations
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -276,3 +277,19 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
     if result.stdout:
         print(result.stdout, end="", flush=True)
     return output
+
+
+def runner_build(runner: str, sources, *, echo=False, **options) -> list[str]:
+    """A test runner's build (tools/ios_test.py, tools/macos_test.py): `build` with `options`, echoed first as
+    `+ command` when `echo` (the command without the stub objects `build` adds), a failure printed whole and turned
+    into SystemExit("<runner>: failed: <command>"). Returns the command, for the runner's ledger."""
+    arguments = command(sources, **{key: value for key, value in options.items()
+                                    if key not in ("host_stubs", "port_stubs", "stub_directory", "cwd")})
+    if echo:
+        print("+ " + shlex.join(arguments), flush=True)
+    try:
+        build(sources, **options)
+    except BuildError as error:
+        print(error.output, end="", flush=True)
+        raise SystemExit(f"{runner}: failed: " + shlex.join(error.command))
+    return arguments

@@ -22,12 +22,7 @@ def mac_probe(name, sources, flags):
     """Build probe `name` from `sources` through cc.build with COMMON and `flags` (no host stubs: these define their
     own boundaries), echo its command as run() does, then run it."""
     sources, flags, output = [str(source) for source in sources], [*COMMON, *map(str, flags)], BUILD / name
-    print('+ ' + shlex.join(cc.command(sources, output=output, flags=flags, apple=True, sdk='macosx')), flush=True)
-    try:
-        cc.build(sources, output=output, flags=flags, apple=True, sdk='macosx', cwd=ROOT)
-    except cc.BuildError as error:
-        print(error.output, end='', flush=True)
-        raise SystemExit('macos_test.py: failed: ' + shlex.join(error.command))
+    cc.runner_build('macos_test.py', sources, output=output, flags=flags, apple=True, sdk='macosx', cwd=ROOT, echo=True)
     run(output)
 
 

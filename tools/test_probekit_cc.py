@@ -280,3 +280,13 @@ def test_the_guest_compiler_is_the_llvm_clang(monkeypatch):
     import host_toolchain
     monkeypatch.setattr(host_toolchain, 'find_llvm', lambda **kwargs: '/opt/llvm')
     assert cc.llvm_compiler() == ['/opt/llvm/bin/clang']
+
+
+def test_a_runner_build_echoes_and_fails_with_the_runner_s_line(monkeypatch, capsys, tmp_path):
+    """The runners' one build, echo and failure handler (cc.runner_build), shared by ios_test.py and macos_test.py."""
+    monkeypatch.setattr(cc.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 1, 'm.m:1: error: no\n'))
+    with pytest.raises(SystemExit, match=r'^macos_test.py: failed: xcrun --sdk macosx clang -O2 m.m -o '):
+        cc.runner_build('macos_test.py', ['m.m'], output=tmp_path / 'm', flags=['-O2'], apple=True, sdk='macosx',
+                        echo=True)
+    printed = capsys.readouterr().out
+    assert printed.startswith('+ xcrun --sdk macosx clang -O2 m.m -o ') and printed.endswith('m.m:1: error: no\n')

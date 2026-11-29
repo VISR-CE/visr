@@ -62,14 +62,9 @@ def run(*args, probe=None):
 def compile_step(sources, output=None, flags=(), product='object', **where):
     sources, flags = [str(source) for source in sources], [str(flag) for flag in flags]
     output = None if output is None else Path(output)
-    command = cc.command(sources, output=output, flags=flags, product=product, **where)
-    refuse_inline_link(command)   # a link is a probe: probe() builds, records and runs it
+    refuse_inline_link(cc.command(sources, output=output, flags=flags, product=product, **where))   # a link is a probe()
+    command = cc.runner_build('ios_test.py', sources, output=output, flags=flags, product=product, cwd=ROOT, **where)
     probes.note_ran(Path(ROOT, command[0]), command[1:])
-    try:
-        cc.build(sources, output=output, flags=flags, product=product, cwd=ROOT, **where)
-    except cc.BuildError as error:
-        print(error.output, end='', flush=True)
-        raise SystemExit('ios_test.py: failed: ' + shlex.join(error.command))
 
 # Every probe executable is built here, by tools/probekit/cc.py with this file's own flags, in order: the command is
 # `xcrun clang`, the flags, the sources and `-o BUILD/name`. A probe with a source in port/ios/tests links the
@@ -81,11 +76,8 @@ def probe(name, sources, flags=(), args=(), run=True):
     output = BUILD / name
     sources, flags = [str(source) for source in sources], [str(flag) for flag in flags]
     command = cc.command(sources, output=output, flags=flags, apple=True)
-    try:
-        cc.build(sources, output=output, flags=flags, apple=True, host_stubs=links_probe(command), stub_directory=BUILD,
-                 cwd=ROOT)
-    except cc.BuildError as error:
-        raise SystemExit(f'ios_test.py: failed: {error}')
+    cc.runner_build('ios_test.py', sources, output=output, flags=flags, apple=True, host_stubs=links_probe(command),
+                    stub_directory=BUILD, cwd=ROOT)
     probes.note_built(output, command)
     if run:
         execute([output, *args])

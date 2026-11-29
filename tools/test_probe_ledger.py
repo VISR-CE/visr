@@ -155,25 +155,61 @@ def inline_links(source):
                   for line, tokens, _ in [run_call(node, source)] if compiler_link(tokens))
 
 
+SUBPROCESS_CALLS = ('run', 'call', 'check_call', 'check_output', 'Popen')
+
+
 def inline_compiles(source):
-    """Lines of run() and execute() calls that run a compiler at all (a link, -c, -S, -E or -fsyntax-only)."""
-    return sorted(line for node in ast.walk(ast.parse(source)) if is_call(node, 'run', 'execute')
-                  for line, tokens, _ in [run_call(node, source)] if compiler_index(tokens) is not None)
+    """Lines of calls that run a compiler at all (a link, -c, -S, -E or -fsyntax-only) outside cc.build: run() and
+    execute(), and subprocess's own calls. A starred argument (`run(*common, ...)`) is expanded from the file's list
+    or tuple assignments to that name."""
+    tree = ast.parse(source)
+    lists = {target.id: node.value.elts for node in ast.walk(tree) if isinstance(node, ast.Assign)
+             and isinstance(node.value, (ast.List, ast.Tuple)) for target in node.targets if isinstance(target, ast.Name)}
+    def tokens(arguments):
+        out = []
+        for argument in arguments:
+            if isinstance(argument, ast.Starred) and isinstance(argument.value, ast.Name) and argument.value.id in lists:
+                out += tokens(lists[argument.value.id])
+            else:
+                out.append(token(argument, source))
+        return out
+    lines = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        function = node.func
+        if isinstance(function, ast.Name) and function.id in ('run', 'execute'):
+            arguments = node.args[0].elts if function.id == 'execute' and node.args and \
+                isinstance(node.args[0], (ast.List, ast.Tuple)) else node.args
+        elif isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name) and \
+                function.value.id == 'subprocess' and function.attr in SUBPROCESS_CALLS and node.args:
+            first = node.args[0]
+            arguments = first.elts if isinstance(first, (ast.List, ast.Tuple)) else [first]
+        else:
+            continue
+        if compiler_index(tokens(arguments)) is not None:
+            lines.append(node.lineno)
+    return sorted(lines)
 
 
-def test_ios_test_runs_no_compiler_by_hand():
+def test_runners_run_no_compiler_by_hand():
     """Bug class: a runner's compile step written as run(clang, ...) bypassed cc.build (its compiler choice, flags
     checks and products); every compile step goes through probe() or compile_step(), and macos_test.py's
     through mac_probe()."""
     for runner in (IOS_TEST, ROOT / 'tools/macos_test.py'):
         inline = inline_compiles(runner.read_text())
         assert not inline, f'{runner.name}: build these through cc.build, not run(): lines {inline}'
-    # negative control: the compile steps this replaced are found
+    # negative control: the forms of the compile steps this replaced are found
     sample = ("run(clang, '--target=aarch64-none-elf', '-c', BUILD/'probe.s', '-o', BUILD/'probe.o')\n"
               "run('xcrun', '--sdk', 'xros', 'clang', '-E', 'port/ios/host/host_stereo.m', '-o', BUILD / 'x.i')\n"
               "run(clang, '-fsyntax-only', '-x', 'c', BUILD / 'gpu_layout_check.h')\n"
-              "run('python3', 'tools/test_clang.py')\n")
-    assert inline_compiles(sample) == [1, 2, 3]
+              "common = ['xcrun', '--sdk', 'macosx', 'clang', '-O2']\n"
+              "run(*common, 'a.c', '-o', BUILD / 'a')\n"
+              "subprocess.run(['xcrun', 'clang', '-c', 'b.c', '-o', 'b.o'], check=True)\n"
+              "subprocess.check_output([*common, '-E', 'c.c'])\n"
+              "run('python3', 'tools/test_clang.py')\n"
+              "subprocess.run(['xcrun', 'nm', '-g', 'b.o'])\n")
+    assert inline_compiles(sample) == [1, 2, 3, 5, 6, 7]
 
 
 def test_every_probe_ios_test_links_is_run_after_each_link():
