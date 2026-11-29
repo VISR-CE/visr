@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 
-from probekit.commands import compiler_link
+from probekit.commands import compiler_index, compiler_link
 
 PROBE_SOURCES = 'port/ios/tests/'
 SOURCE_SUFFIXES = ('.c', '.m', '.cpp')
@@ -132,10 +132,31 @@ def link_parts(command):
     return {'program': program, 'output': output, 'inputs': inputs, 'options': options}
 
 
+# The options that pick what a compiler run makes: where one sits among the other options changes nothing
+# (cc.build's flags= path puts it after the flags; a hand-written command often had it first).
+PRODUCT_OPTIONS = {'-c', '-S', '-E', '-fsyntax-only', '-shared'}
+
+
+def compile_parts(command):
+    """link_parts, with the product options taken out of the options and kept apart, in order."""
+    parts = link_parts(command)
+    parts['product'] = [option for option in parts['options'] if option in PRODUCT_OPTIONS]
+    parts['options'] = [option for option in parts['options'] if option not in PRODUCT_OPTIONS]
+    return parts
+
+
 def comparable(events):
-    """Events with each link as its parts. A run of `xcrun` with a link command is left out: before probe() built every
+    """Events with each link, and each compile step noted as a run of a compiler (an object, a syntax check, assembly,
+    a preprocessed file), as its parts. A run of `xcrun` with a link command is left out: before probe() built every
     link, ios_test.py's run() noted a link of a source outside port/ios/tests as a run of `xcrun`."""
-    return [[kind, rest[0], link_parts(rest[1])] if kind == 'built' else [kind, *rest] for kind, *rest in events
+    def event(kind, *rest):
+        if kind == 'built':
+            return [kind, rest[0], compile_parts(rest[1])]
+        command = [Path(rest[0]).name, *rest[1]] if kind == 'ran' else None
+        if command is not None and compiler_index(command) is not None:
+            return [kind, rest[0], compile_parts(command)]
+        return [kind, *rest]
+    return [event(kind, *rest) for kind, *rest in events
             if not (kind == 'ran' and Path(rest[0]).name == 'xcrun' and compiler_link(['xcrun', *rest[1]]))]
 
 

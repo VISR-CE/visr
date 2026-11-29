@@ -54,3 +54,21 @@ def test_a_link_noted_as_a_run_of_xcrun_is_not_a_run():
     compile_only = ['ran', 'xcrun', ['clang', '-c', 'port/ios/host/a.c', '-o', 'build/a.o']]
     assert compare([link, compile_only], [compile_only]) == []
     assert compare([compile_only], [])
+
+
+def test_a_compile_step_s_product_option_may_move_but_nothing_else():
+    """Bug class: cc.build's flags= path writes the product option (-E, -fsyntax-only, -c, -S) after the flags, where a
+    hand-written run() had it first, so a ledger comparison across that move showed differences for the same builds."""
+    def ran(*arguments):
+        return [['ran', '/repo/xcrun', list(arguments)]]
+    before = ran('--sdk', 'xros', 'clang', '-target', 'arm64-apple-xros26.0', '-E', '-P', '-x', 'objective-c', 's.m', '-o', 's.i')
+    after = ran('--sdk', 'xros', 'clang', '-target', 'arm64-apple-xros26.0', '-P', '-x', 'objective-c', '-E', 's.m', '-o', 's.i')
+    assert compare(before, after) == []
+    syntax = lambda *a: [['ran', '/opt/llvm/bin/clang', ['--target=arm64_32-apple-watchos', *a]]]
+    assert compare(syntax('-fsyntax-only', '-x', 'c', 'h.h'), syntax('-x', 'c', '-fsyntax-only', 'h.h')) == []
+    # a changed option, a different product or a run of something else is still a difference
+    assert compare(before, ran('--sdk', 'xros', 'clang', '-target', 'arm64-apple-xros26.0', '-P', '-x', 'objective-c',
+                               '-c', 's.m', '-o', 's.i'))
+    assert compare(syntax('-fsyntax-only', '-x', 'c', 'h.h'), syntax('-fsyntax-only', '-x', 'c', '-O2', 'h.h'))
+    assert compare([['ran', '/bin/nm', ['-g', 'a.o']]], [['ran', '/bin/nm', ['a.o', '-g']]])
+
