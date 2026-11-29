@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uikit_probe_app
+from probekit import cc
 from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 
 REASON = 'Failed to create work interval'
@@ -26,12 +27,11 @@ def main():
     macos = app / 'Contents/MacOS'
     macos.mkdir(parents=True, exist_ok=True)
     sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
-    subprocess.run([
-        'xcrun', 'clang', '-fobjc-arc', '-Wall', '-Werror', '-target', 'arm64-apple-ios15.0-macabi', '-isysroot', sdk,
-        '-iframework', f'{sdk}/System/iOSSupport/System/Library/Frameworks', '-Iport/ios/host',
-        'port/ios/tests/frame_workgroup_uikit_probe.m', '-framework', 'UIKit', '-framework', 'Foundation',
-        '-framework', 'AudioToolbox', '-o', str(macos / 'FrameWorkgroupProbe'),
-    ], cwd=root, check=True)
+    # Mac Catalyst: the macOS SDK (xcrun --sdk macosx) with the iOS target and its UIKit frameworks
+    cc.build(['port/ios/tests/frame_workgroup_uikit_probe.m'], output=macos / 'FrameWorkgroupProbe', apple=True,
+             sdk='macosx', target='arm64-apple-ios15.0-macabi', includes=['port/ios/host'],
+             options=['-fobjc-arc', '-iframework', f'{sdk}/System/iOSSupport/System/Library/Frameworks',
+                      '-framework', 'UIKit', '-framework', 'Foundation', '-framework', 'AudioToolbox'], cwd=root)
     with (app / 'Contents/Info.plist').open('wb') as output:
         plistlib.dump(dict(CFBundleExecutable='FrameWorkgroupProbe', CFBundleIdentifier='org.visr.tests.frame-workgroup',
                            CFBundleName='FrameWorkgroupProbe', CFBundlePackageType='APPL', LSRequiresIPhoneOS=True,

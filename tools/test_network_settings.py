@@ -5,6 +5,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 
@@ -12,8 +13,7 @@ def compile_run(tmp_path, program):
     source = tmp_path / "probe.c"
     source.write_text(program)
     executable = tmp_path / "probe"
-    subprocess.run(["clang", "-std=c11", "-Wall", "-Werror", "-Wno-unused-function",
-                    str(source), "-o", str(executable)], check=True)
+    cc.build([source], output=executable, std="c11", relaxed=["unused-function"])
     subprocess.run([str(executable)], check=True)
 
 

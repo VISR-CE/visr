@@ -1,7 +1,6 @@
 """Exercise cap membership, protected weapon lights, and deterministic ranking in the real C selector."""
 from pathlib import Path
 import os
-import shutil
 import subprocess
 from probekit import cc
 
@@ -73,6 +72,7 @@ int main(void) {
     return !(diffuse && specular && light.score == 0.25);
 }
 ''')
-    subprocess.run([shutil.which('clang') or 'cc', '-std=c89', '-pedantic-errors', '-D__STRICT_ANSI__',
-                    '-Wall', '-Wextra', '-Werror', '-I', str(ROOT), str(source), '-o', str(binary)], check=True)
+    # -Wpedantic under build()'s -Werror is -pedantic-errors
+    cc.build([source], output=binary, std='c89', warnings=['pedantic'], defines=['__STRICT_ANSI__'], extra_warnings=True,
+             includes=[ROOT])
     subprocess.run([str(binary)], check=True)

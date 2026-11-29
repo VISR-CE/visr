@@ -1,20 +1,10 @@
 # Test files that still write their own compiler command (rule 1 of tools/test_probe_conventions.py).
 # Shrink-only: a migrated file comes off; nothing new goes on (legacy/BASELINE.json).
-test_benchmark_menu.py
 test_bmp_files.py
 test_cache_file_formats.py
 test_death_timing.py
-test_delta.py
-test_frame_workgroup_uikit.py
 test_guest_epoch.py
 test_host_stubs.py
-test_light_render_selection.py
 test_light_storage.py
 test_linux_port.py
-test_menu_carousel_shapes.py
-test_network_settings.py
-test_portal_clip_nan.py
 test_profile.py
-test_shadow_minimum_size.py
-test_shadow_props.py
-test_touch_menu_rows.py

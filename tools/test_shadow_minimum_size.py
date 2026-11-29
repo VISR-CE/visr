@@ -1,8 +1,9 @@
 """Exercise display.shadow_minimum_size's floor, fade and exemptions in the real C header."""
 from pathlib import Path
 import os
-import shutil
 import subprocess
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,21 +40,21 @@ int main(void) {
 '''
 
 
-def build_and_run(tmp_path, flags):
+def build_and_run(tmp_path, **options):
+    """Builds PROGRAM through cc.build with `options` (std, sanitize, pedantic) on top of -Wall -Wextra -Werror."""
     source = tmp_path / 'shadow_minimum_size.c'
     binary = tmp_path / ('shadow_minimum_size.exe' if os.name == 'nt' else 'shadow_minimum_size')
     source.write_text(PROGRAM)
-    subprocess.run([shutil.which('clang') or 'cc', *flags, '-Wall', '-Wextra', '-Werror', '-I', str(ROOT),
-                    str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, extra_warnings=True, includes=[ROOT], **options)
     subprocess.run([str(binary)], check=True)
 
 
 def test_floor_fade_and_exemptions(tmp_path):
-    build_and_run(tmp_path, [])
+    build_and_run(tmp_path)
 
 
 def test_header_is_c89(tmp_path):
-    build_and_run(tmp_path, ['-std=c89', '-pedantic-errors', '-D__STRICT_ANSI__'])
+    build_and_run(tmp_path, std='c89', warnings=['pedantic'], defines=['__STRICT_ANSI__'])
 
 
 def test_render_objects_reads_the_setting_once_a_frame():

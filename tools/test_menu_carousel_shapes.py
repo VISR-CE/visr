@@ -1,20 +1,25 @@
 """Asset-free guards for the source-fitted carousel redraw."""
 import ctypes
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 
+from probekit import cc
+
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def build_shapes(library):
+    """port/ios/host/menu_picture_shapes.c as a shared library for ctypes."""
+    cc.build([ROOT / 'port/ios/host/menu_picture_shapes.c'], output=library, std='c11', extra_warnings=True,
+             product='shared')
 
 
 class CarouselShapesTests(unittest.TestCase):
     def test_unknown_source_and_invalid_output_preserve_upscale(self):
         with tempfile.TemporaryDirectory() as directory:
             library = Path(directory) / 'shapes.dylib'
-            subprocess.run(['cc', '-shared', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            str(ROOT / 'port/ios/host/menu_picture_shapes.c'),
-                            '-lm', '--output', str(library)], check=True)
+            build_shapes(library)
             dll = ctypes.CDLL(str(library))
             identify = dll.menu_carousel_shapes_source
             redraw = dll.menu_carousel_shapes
@@ -31,9 +36,7 @@ class CarouselShapesTests(unittest.TestCase):
     def test_unknown_lock_source_preserves_upscale(self):
         with tempfile.TemporaryDirectory() as directory:
             library = Path(directory) / 'shapes.dylib'
-            subprocess.run(['cc', '-shared', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            str(ROOT / 'port/ios/host/menu_picture_shapes.c'),
-                            '-lm', '--output', str(library)], check=True)
+            build_shapes(library)
             dll = ctypes.CDLL(str(library))
             identify = dll.menu_lock_shapes_source
             redraw = dll.menu_lock_shapes

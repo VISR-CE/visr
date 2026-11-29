@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 
@@ -94,8 +95,7 @@ def main():
         binary = Path(tmp) / "test"
         path.write_text(code)
         # the engine builds without fused multiply-add (tools/ios_guest_build.py); the NaN needs the unfused form
-        subprocess.run(["xcrun", "clang", "-std=c11", "-O0", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror",
-                        str(path), "-o", str(binary)], check=True)
+        cc.build([path], output=binary, std="c11", extra_warnings=True, options=["-O0", "-ffp-contract=off"], apple=True)
         subprocess.run([str(binary)], check=True)
 
 

@@ -1,8 +1,9 @@
 """Exercise display.shadow_props' whitelist and debug.shadow_scenery in the real C header (source/render/shadow_props.h)."""
 from pathlib import Path
 import os
-import shutil
 import subprocess
+
+from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,25 +57,25 @@ int main(void) {
 '''
 
 
-def build_and_run(tmp_path, flags):
+def build_and_run(tmp_path, **options):
+    """Builds PROGRAM through cc.build with `options` (std, sanitize, pedantic) on top of -Wall -Wextra -Werror."""
     source = tmp_path / 'shadow_props.c'
     binary = tmp_path / ('shadow_props.exe' if os.name == 'nt' else 'shadow_props')
     source.write_text(PROGRAM)
-    subprocess.run([shutil.which('clang') or 'cc', *flags, '-Wall', '-Wextra', '-Werror', '-I', str(ROOT),
-                    str(source), '-o', str(binary)], check=True)
+    cc.build([source], output=binary, extra_warnings=True, includes=[ROOT], **options)
     subprocess.run([str(binary)], check=True)
 
 
 def test_shadow_props_as_the_game_compiles_it(tmp_path):
-    build_and_run(tmp_path, ['-std=gnu89'])
+    build_and_run(tmp_path, std='gnu89')
 
 
 def test_header_is_c89(tmp_path):
-    build_and_run(tmp_path, ['-std=c89', '-pedantic-errors', '-D__STRICT_ANSI__'])
+    build_and_run(tmp_path, std='c89', warnings=['pedantic'], defines=['__STRICT_ANSI__'])
 
 
 def test_shadow_props_under_the_sanitizers(tmp_path):
-    build_and_run(tmp_path, ['-std=c99', '-fsanitize=address,undefined'])
+    build_and_run(tmp_path, std='c99', sanitize=True)
 
 
 def test_shadow_props_setting_is_on_by_default_behind_the_graphics_mode_and_documented():

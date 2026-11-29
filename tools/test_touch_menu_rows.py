@@ -779,8 +779,7 @@ int main(void) {
 
 
 def test_slider_pointer_abi_for_guest_and_host(tmp_path):
-    compiler = shutil.which('clang')
-    if not compiler:
+    if not cc.available():
         pytest.skip('cross-target layout checks require clang')
     source = tmp_path / 'layout.c'
     source.write_text(r'''
@@ -795,10 +794,11 @@ _Static_assert(sizeof(struct halo_ui_pointer) == 18, "guest size");
 _Static_assert(offsetof(struct halo_ui_pointer, held) == 16, "guest held offset");
 ''')
     for target in ('arm64-apple-macos', 'arm64_32-apple-watchos'):
-        # -isysroot is not an option build() takes, so this one keeps its own command
-        subprocess.run([compiler, '--target=' + target, '-isysroot', str(tmp_path), '-ffreestanding', '-fsyntax-only', '-Wall', '-Werror', '-Wno-multichar',
-                        '-iquote', str(ROOT / 'port/runtime/include'),
-                        '-iquote', str(ROOT / 'port/linux/include'), str(source)], check=True)
+        # an empty sysroot (only freestanding headers) is no structured option, so these flags pass through as given
+        cc.build([source], product='syntax',
+                 flags=['--target=' + target, '-isysroot', str(tmp_path), '-ffreestanding', '-Wall', '-Werror',
+                        '-Wno-multichar', '-iquote', str(ROOT / 'port/runtime/include'),
+                        '-iquote', str(ROOT / 'port/linux/include')])
 
 
 def test_slider_drawing_uses_menu_art_and_live_number(tmp_path):

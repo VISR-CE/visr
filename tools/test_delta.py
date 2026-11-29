@@ -3,10 +3,10 @@ server on this machine, and the list's parsing and announcing (port/ios/tests/de
 also runs). Nothing here reaches the real service."""
 import http.server
 import json
-import shutil
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -15,9 +15,7 @@ from probe_timeouts import PROBE_RUN_SECONDS
 
 ROOT = Path(__file__).resolve().parents[1]
 MBEDTLS = ROOT / "port/third_party/mbedtls"
-CLANG = shutil.which("clang")
-
-pytestmark = pytest.mark.skipif(not CLANG, reason="needs clang")
+pytestmark = pytest.mark.skipif(not cc.available(), reason="needs clang")
 
 TEST_ENV = {"HALO_TEST_ALLOW_LOCAL_HTTP": "1"}
 LIST = {"games": [{"invite": "a" * 64, "name": "Test", "map": "bloodgulch", "version": 29}]}
@@ -27,18 +25,13 @@ LIST = {"games": [{"invite": "a" * 64, "name": "Test", "map": "bloodgulch", "ver
 def native(tmp_path_factory):
     """Mbed TLS built for this machine, and a directory for the programs that use it"""
     work = tmp_path_factory.mktemp("delta")
-    objects = []
-    processes = []
-    for source in sorted((MBEDTLS / "library").glob("*.c")):
-        object_file = work / (source.stem + ".o")
-        objects.append(str(object_file))
-        processes.append(subprocess.Popen(
-            [CLANG, "-std=gnu11", "-O1", "-w", f"-I{MBEDTLS / 'include'}", f"-I{MBEDTLS / 'library'}", "-c",
-             str(source), "-o", str(object_file)], stderr=subprocess.PIPE, text=True))
-        if len(processes) >= 8:
-            assert processes.pop(0).wait() == 0
-    for process in processes:
-        assert process.wait() == 0, process.stderr.read()[-2000:]
+    sources = sorted((MBEDTLS / "library").glob("*.c"))
+    objects = [str(work / (source.stem + ".o")) for source in sources]
+    # vendored code: quiet (-w), eight at a time
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda pair: cc.build([pair[0]], output=pair[1], product="object", std="gnu11", quiet=True,
+                                            includes=[MBEDTLS / "include", MBEDTLS / "library"], options=["-O1"]),
+                      zip(sources, objects)))
     return work, objects
 
 

@@ -1,23 +1,13 @@
 {
  "compile.txt": {
-  "test_benchmark_menu.py": 1,
   "test_bmp_files.py": 2,
   "test_cache_file_formats.py": 1,
   "test_death_timing.py": 1,
-  "test_delta.py": 1,
-  "test_frame_workgroup_uikit.py": 1,
   "test_guest_epoch.py": 1,
   "test_host_stubs.py": 1,
-  "test_light_render_selection.py": 1,
   "test_light_storage.py": 1,
   "test_linux_port.py": 3,
-  "test_menu_carousel_shapes.py": 2,
-  "test_network_settings.py": 1,
-  "test_portal_clip_nan.py": 1,
-  "test_profile.py": 3,
-  "test_shadow_minimum_size.py": 1,
-  "test_shadow_props.py": 1,
-  "test_touch_menu_rows.py": 1
+  "test_profile.py": 3
  },
  "exempt.txt": {
   "test_linux_strict.py": 2,
@@ -56,7 +46,8 @@
   "tools/ios_test.py": 194,
   "tools/macos_test.py": 2,
   "tools/menu_probe_build.py": 1,
-  "tools/test_probekit_cc.py": 14
+  "tools/test_probekit_cc.py": 14,
+  "tools/test_touch_menu_rows.py": 1
  },
  "source.txt": {
   "astc_alpha_audit.py": 2,

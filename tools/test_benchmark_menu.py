@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uikit_probe_app
+from probekit import cc
 
 def main():
     ROOT = Path(__file__).resolve().parents[1]
@@ -18,14 +19,14 @@ def main():
     MACOS = CONTENTS / 'MacOS'
     MACOS.mkdir(parents=True, exist_ok=True)
     SDK = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
-    subprocess.run([
-        'xcrun', 'clang', '-fobjc-arc', '-fblocks', '-target', 'arm64-apple-ios15.0-macabi', '-isysroot', SDK,
-        '-iframework', f'{SDK}/System/iOSSupport/System/Library/Frameworks',
-        '-Iport/ios/host', '-Iport/runtime', '-Iport/runtime/include', '-DHALO_BENCHMARK_CLOUD=1',
-        'port/ios/tests/benchmark_menu_probe.m',
-        'port/ios/host/host_startup.c', 'port/ios/host/host_startup_platform.m', 'port/ios/host/host_main_thread.c', '-framework', 'UIKit', '-framework', 'Foundation', '-framework', 'CoreText', '-framework', 'CoreGraphics', '-framework', 'QuartzCore',
-        '-o', str(MACOS / 'BenchmarkMenuProbe'),
-    ], cwd=ROOT, check=True)
+    # Mac Catalyst: the macOS SDK (xcrun --sdk macosx) with the iOS target and its UIKit frameworks
+    cc.build(['port/ios/tests/benchmark_menu_probe.m', 'port/ios/host/host_startup.c',
+              'port/ios/host/host_startup_platform.m', 'port/ios/host/host_main_thread.c'],
+             output=MACOS / 'BenchmarkMenuProbe', apple=True, sdk='macosx', target='arm64-apple-ios15.0-macabi',
+             includes=['port/ios/host', 'port/runtime', 'port/runtime/include'], defines=['HALO_BENCHMARK_CLOUD=1'],
+             options=['-fobjc-arc', '-fblocks', '-iframework', f'{SDK}/System/iOSSupport/System/Library/Frameworks',
+                      *(part for name in ('UIKit', 'Foundation', 'CoreText', 'CoreGraphics', 'QuartzCore')
+                        for part in ('-framework', name))], cwd=ROOT)
     with (CONTENTS / 'Info.plist').open('wb') as output:
         plistlib.dump(dict(CFBundleExecutable='BenchmarkMenuProbe', CFBundleIdentifier='org.visr.tests.benchmark-menu',
                            CFBundleName='BenchmarkMenuProbe', CFBundlePackageType='APPL',
