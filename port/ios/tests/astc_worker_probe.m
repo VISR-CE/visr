@@ -1,17 +1,13 @@
 /* Apache-2.0. Exercise the disk worker itself without launching the game. */
 #import "host_astc_store.m"
 #include <stdarg.h>
-void host_texture_upscale_init(const char *root) {(void)root;}
-void host_texture_upscale_scan(void) {}
-void host_texture_upscale_map_will_load(const char *name) {(void)name;}
-void host_texture_upscale_game_started(int is_game) {(void)is_game;}
 #include <assert.h>
 int host_astc_texture_key(const void *,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,void *);
 int host_astc_texture_read(const void *,void *,unsigned);
+/* fake: forces ASTC so the worker encodes every synthetic texture */
 void host_config_string(const char *name,const char *fallback,char *out,size_t size) {
     snprintf(out,size,"%s",!strcmp(name,"debug.texture_astc")?"force":fallback);
 }
-double host_config_real(const char *name,double fallback) {(void)name;return fallback;}
 /* fake: prints the host log to stderr so a failing synthetic case explains itself */
 void host_logf(int level,const char *format,...) {
     (void)level;va_list args;va_start(args,format);vfprintf(stderr,format,args);va_end(args);fputc('\n',stderr);

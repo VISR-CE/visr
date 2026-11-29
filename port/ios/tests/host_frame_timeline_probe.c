@@ -19,11 +19,13 @@ present waited 4 ms for the display and whose barrier waited 6 ms has a display 
 static char last_line[1024];
 static int lines;
 
+/* fake: turns on the latency log the probe reads */
 void host_config_string(const char *name, const char *fallback, char *out, size_t size)
 {
 	snprintf(out, size, "%s", !strcmp(name, "debug.latency_log") ? "true" : fallback);
 }
 
+/* fake: a fixed controller age for the latency line */
 uint64_t host_controller_age_ns(void)
 {
 	return 1000000;

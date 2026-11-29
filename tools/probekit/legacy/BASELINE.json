@@ -317,9 +317,7 @@
   "test_xbox_menus.py": 20
  },
  "stubs.txt": {
-  "port/ios/tests/astc_alpha_audit.m": 6,
   "port/ios/tests/astc_upload_probe.c.in": 3,
-  "port/ios/tests/astc_worker_probe.m": 6,
   "port/ios/tests/audio_probe.c": 8,
   "port/ios/tests/benchmark_menu_probe.m": 9,
   "port/ios/tests/benchmark_overlay_uikit_probe.m": 6,
@@ -342,7 +340,6 @@
   "port/ios/tests/game_thread_start_probe.m": 12,
   "port/ios/tests/game_thread_window_probe.c": 9,
   "port/ios/tests/graphics_live_probe.c": 3,
-  "port/ios/tests/host_frame_timeline_probe.c": 2,
   "port/ios/tests/import_layout_probe.m": 10,
   "port/ios/tests/input_replay_probe.c": 4,
   "port/ios/tests/memory_probe.c": 1,
@@ -362,7 +359,6 @@
   "port/ios/tests/stereo_lod_probe.c": 1,
   "port/ios/tests/stereo_screen_probe.c": 2,
   "port/ios/tests/texture_repair_host_probe.m": 8,
-  "port/ios/tests/texture_repair_sweep.m": 6,
   "port/ios/tests/texture_upscale_driver_probe.m": 25,
   "port/ios/tests/texture_upscale_generate_probe.c": 21,
   "port/ios/tests/texture_upscale_reader_probe.c": 1,

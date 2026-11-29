@@ -1,7 +1,5 @@
 # Files that define a name the shared stubs cover (tools/host_stubs.py) without /* fake: <why> */: drop the copy of the default or mark the fake. Shrink-only (legacy/BASELINE.json "stubs.txt").
-port/ios/tests/astc_alpha_audit.m
 port/ios/tests/astc_upload_probe.c.in
-port/ios/tests/astc_worker_probe.m
 port/ios/tests/audio_probe.c
 port/ios/tests/benchmark_menu_probe.m
 port/ios/tests/benchmark_overlay_uikit_probe.m
@@ -24,7 +22,6 @@ port/ios/tests/game_thread_output_probe.c
 port/ios/tests/game_thread_start_probe.m
 port/ios/tests/game_thread_window_probe.c
 port/ios/tests/graphics_live_probe.c
-port/ios/tests/host_frame_timeline_probe.c
 port/ios/tests/import_layout_probe.m
 port/ios/tests/input_replay_probe.c
 port/ios/tests/memory_probe.c
@@ -44,7 +41,6 @@ port/ios/tests/stereo_head_probe.c
 port/ios/tests/stereo_lod_probe.c
 port/ios/tests/stereo_screen_probe.c
 port/ios/tests/texture_repair_host_probe.m
-port/ios/tests/texture_repair_sweep.m
 port/ios/tests/texture_upscale_driver_probe.m
 port/ios/tests/texture_upscale_generate_probe.c
 port/ios/tests/texture_upscale_reader_probe.c

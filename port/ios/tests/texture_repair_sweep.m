@@ -7,12 +7,6 @@ there (run-job.sh); no map data is committed. */
 #include "texture_repair.h"
 #include <stdarg.h>
 #include <time.h>
-void host_texture_upscale_init(const char *root) {(void)root;}
-void host_texture_upscale_scan(void) {}
-void host_texture_upscale_map_will_load(const char *name) {(void)name;}
-void host_texture_upscale_game_started(int is_game) {(void)is_game;}
-void host_config_string(const char *name,const char *fallback,char *out,size_t size) {(void)name;snprintf(out,size,"%s",fallback);}
-double host_config_real(const char *name,double fallback) {(void)name;return fallback;}
 
 static struct {
     unsigned long maps,textures,r565,dxt1,changed_textures,changed_texels,texels,violations,listed;

@@ -3,14 +3,10 @@
 #include "bridge.h"
 #include <assert.h>
 #include <stdarg.h>
-void host_texture_upscale_init(const char *root) {(void)root;}
-void host_texture_upscale_scan(void) {}
-void host_texture_upscale_map_will_load(const char *name) {(void)name;}
-void host_texture_upscale_game_started(int is_game) {(void)is_game;}
+/* fake: forces ASTC so the audit measures every texture */
 void host_config_string(const char *name,const char *fallback,char *out,size_t size) {
     snprintf(out,size,"%s",!strcmp(name,"debug.texture_astc")?"force":fallback);
 }
-double host_config_real(const char *name,double fallback) {(void)name;return fallback;}
 static void emit(NSDictionary *record,FILE *file) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:nil];
     assert(data);fwrite(data.bytes,1,data.length,file);fputc('\n',file);fflush(file);
