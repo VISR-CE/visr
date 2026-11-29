@@ -420,7 +420,8 @@ def seam_policy():
     """The defaults the port stubs render with: PORT_NEUTRAL and PORT_ZERO_OK for the port's own seams, and for a host
     function that is also a port seam (host_logf) the host stubs' NEUTRAL and ZERO_OK, so the one function gets one
     default in both files. A name in both tables of a kind would be two policies for one function."""
-    assert not set(NEUTRAL) & set(PORT_NEUTRAL) and not ZERO_OK & PORT_ZERO_OK, 'one default per function'
+    if set(NEUTRAL) & set(PORT_NEUTRAL) or ZERO_OK & PORT_ZERO_OK:
+        raise ValueError('one default per function: a name is in both tables of a kind')
     return {**PORT_NEUTRAL, **NEUTRAL}, PORT_ZERO_OK | ZERO_OK
 
 
@@ -433,6 +434,8 @@ def shared_definitions(host_text: str, port_text: str) -> dict:
         for chunk in text.split(MARK)[1:]:
             head, _, rest = chunk.partition('\n')
             name = head.partition('(')[0].split()[-1].lstrip('*')
+            if not name.isidentifier() or name in found:
+                raise ValueError(f'{label}: cannot read one weak default per name from {head!r}')
             found[name] = (head + '\n' + rest.partition('\n')[0]).replace(f'"{label}: ', '"stubs: ')
         return found
     host, port = definitions(host_text, 'host_stubs'), definitions(port_text, 'port_stubs')
@@ -451,9 +454,10 @@ def render_seams(found) -> str:
         out.append('/* copied from headers a plain C probe cannot include */')
         out += [found[name][5] + f'  /* {found[name][0]} */' for name in copied]
     out.append('')
+    neutral, zero_ok = seam_policy()
     for name in sorted(found):
         header, conditions, is_void, noreturn, head, _ = found[name]
-        body = default_body(name, head, is_void, noreturn, *seam_policy(), 'port_stubs')
+        body = default_body(name, head, is_void, noreturn, neutral, zero_ok, 'port_stubs')
         for condition in conditions:
             out.append(f'#if {condition}')
         out.append(f'{MARK}{head}')

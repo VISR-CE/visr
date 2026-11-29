@@ -87,7 +87,17 @@ def test_a_function_in_both_stub_files_has_one_default():
     drifted = {name: pair for name, pair in shared.items() if pair[0] != pair[1]}
     assert not drifted, f'one function, two defaults: {drifted}'
     # negative control: a changed body in one file is caught
-    port = host_stubs.PORT_OUTPUT.read_text().replace('void host_logf(int priority, const char *format, ...)\n{ }',
-                                                      'void host_logf(int priority, const char *format, ...)\n{ abort(); }')
+    port_text = host_stubs.PORT_OUTPUT.read_text()
+    definition = shared['host_logf'][1]
+    assert port_text.count(definition) == 1
+    port = port_text.replace(definition, definition.rpartition('\n')[0] + '\n{ abort(); }')
     changed = host_stubs.shared_definitions(host_stubs.OUTPUT.read_text(), port)['host_logf']
     assert changed[0] != changed[1]
+    # a name rendered twice (two #if branches) is refused, not silently overwritten
+    twice = port_text + host_stubs.MARK + definition + '\n'
+    try:
+        host_stubs.shared_definitions(host_stubs.OUTPUT.read_text(), twice)
+    except ValueError as error:
+        assert 'one weak default per name' in str(error)
+    else:
+        raise AssertionError('a default rendered twice was not reported')
