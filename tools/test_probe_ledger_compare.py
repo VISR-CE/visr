@@ -71,4 +71,15 @@ def test_a_compile_step_s_product_option_may_move_but_nothing_else():
                                '-c', 's.m', '-o', 's.i'))
     assert compare(syntax('-fsyntax-only', '-x', 'c', 'h.h'), syntax('-fsyntax-only', '-x', 'c', '-O2', 'h.h'))
     assert compare([['ran', '/bin/nm', ['-g', 'a.o']]], [['ran', '/bin/nm', ['a.o', '-g']]])
+    # any other moved argument in a compiler run is a difference too
+    assert compare(before, ran('--sdk', 'xros', 'clang', '-target', 'arm64-apple-xros26.0', '-x', 'objective-c', '-P',
+                               '-E', 's.m', '-o', 's.i'))
+    assert compare(syntax('-fsyntax-only', '-x', 'c', 'a.h', '-x', 'c++', 'b.h'),
+                   syntax('-fsyntax-only', '-x', 'c', '-x', 'c++', 'a.h', 'b.h'))
+    # a run of xcrun metal is not a compiler run: its -c does not move
+    metal = lambda *a: [['ran', '/usr/bin/xcrun', ['--sdk', 'xros', 'metal', *a]]]
+    assert compare(metal('-c', 's.metal', '-o', 's.air'), metal('s.metal', '-c', '-o', 's.air'))
+    # a link's -shared may move like its inputs
+    link = lambda *a: [['built', 'build/x.dylib', ['clang', *a]]]
+    assert compare(link('-shared', '-O2', 'a.c', '-o', 'build/x.dylib'), link('-O2', 'a.c', '-shared', '-o', 'build/x.dylib')) == []
 

@@ -146,15 +146,17 @@ def compile_parts(command):
 
 
 def comparable(events):
-    """Events with each link, and each compile step noted as a run of a compiler (an object, a syntax check, assembly,
-    a preprocessed file), as its parts. A run of `xcrun` with a link command is left out: before probe() built every
+    """Events with each link as its parts, and each compile step noted as a run of a compiler (an object, a syntax
+    check, assembly, a preprocessed file) as its arguments in order with the product options set apart. A run of `xcrun` with a link command is left out: before probe() built every
     link, ios_test.py's run() noted a link of a source outside port/ios/tests as a run of `xcrun`."""
     def event(kind, *rest):
         if kind == 'built':
             return [kind, rest[0], compile_parts(rest[1])]
-        command = [Path(rest[0]).name, *rest[1]] if kind == 'ran' else None
-        if command is not None and compiler_index(command) is not None:
-            return [kind, rest[0], compile_parts(command)]
+        if kind == 'ran' and compiler_index([Path(rest[0]).name, *rest[1]]) is not None:
+            # only the product options move; every other argument keeps its place
+            arguments = [str(argument) for argument in rest[1]]
+            return [kind, rest[0], {'arguments': [a for a in arguments if a not in PRODUCT_OPTIONS],
+                                    'product': [a for a in arguments if a in PRODUCT_OPTIONS]}]
         return [kind, *rest]
     return [event(kind, *rest) for kind, *rest in events
             if not (kind == 'ran' and Path(rest[0]).name == 'xcrun' and compiler_link(['xcrun', *rest[1]]))]
