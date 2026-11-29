@@ -273,3 +273,10 @@ def test_port_stubs_follow_a_flags_build_s_sdk(monkeypatch, tmp_path):
     monkeypatch.setattr(cc.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, ''))
     cc.build(['g.c'], output=tmp_path / 'g', flags=['-O2'], apple=True, sdk='macosx', port_stubs=True)
     assert seen == [['xcrun', '--sdk', 'macosx', 'clang']]
+
+
+def test_the_guest_compiler_is_the_llvm_clang(monkeypatch):
+    """The guest steps' compiler is one place's choice (tools/host_toolchain.py's LLVM), not a list a runner writes."""
+    import host_toolchain
+    monkeypatch.setattr(host_toolchain, 'find_llvm', lambda **kwargs: '/opt/llvm')
+    assert cc.llvm_compiler() == ['/opt/llvm/bin/clang']

@@ -82,6 +82,15 @@ def choose_compiler(apple: bool, cxx: bool = False, target: str | None = None, s
 
 
 
+def llvm_compiler() -> list[str]:
+    """The Homebrew LLVM clang (tools/host_toolchain.py) as a `compiler=` argv: the guest builds' compiler, which
+    targets arm64_32 and bare aarch64 where Apple's clang does not."""
+    if str(ROOT / "tools") not in sys.path:
+        sys.path.insert(0, str(ROOT / "tools"))
+    import host_toolchain
+    return [host_toolchain.llvm_tool("clang")]
+
+
 # What `options` may hold: optimization, debug information, code generation and feature switches (`-f...`), threads,
 # and the search paths, rpaths and frameworks no structured parameter covers, each with its value. Everything else either has a
 # parameter (`-std=`, `-D`, `-I`, `-l`, `-x`, `-m32`, `-Wno-` as `relaxed`) or would undo a default or not link a probe.
