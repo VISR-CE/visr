@@ -1725,9 +1725,9 @@ void platform_pump_events(void)
 	that many seconds of frames after the first, so runs end on the same frame */
 	static Uint64 exit_ticks = (Uint64)-1;
 	static unsigned long exit_frame, exit_span;
-	/* debug.test_input is configured: read once with debug.exit_after. The pump runs on the event thread many times a frame, so it
-	reads no setting after its first call (with a per-call debug.test_input lookup here, the Vision Pro app was killed as a 128-player
-	level started; tools/test_pump_reads_settings_once.py) */
+	/* debug.test_input is configured: read once, with debug.exit_after. Builds that looked it up on every pump were killed on the
+	Vision Pro about 26 s into a scripted multiplayer run, for a reason not yet understood; builds without the per-call lookup were
+	not (tools/test_pump_reads_settings_once.py keeps it out) */
 	static int exit_script_configured;
 	SDL_Event event;
 	static BOOL looked_at_clipboard;
