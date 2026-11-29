@@ -5,12 +5,11 @@
 #include <stdarg.h>
 #include <sys/stat.h>
 #include "test_tmpdir.h"
+#include "probe_config.h"
 const struct texture_policy_table texture_policy_embedded={.low=12,.high=30,.sigma=1,.iterations=3,.damage_share=.1f,
     .damage_structure_loss=-1,.damage_bpf_structure_loss=-1,.damage_measure_version=1};
 int host_config_graphics_mode(void) {return GRAPHICS_MODE_ENHANCED;}
-void host_config_string(const char *name,const char *fallback,char *out,size_t size) {
-    snprintf(out,size,"%s",!strcmp(name,"debug.texture_upscale_generate")?"true":fallback);
-}
+PROBE_CONFIG_STRINGS({"debug.texture_upscale_generate", "true"})
 static int retry_logs;
 /* the texture repair shares the cache folder (host_texture_repair.m, its own probe); here only its calls are counted */
 static int repair_cache_deletes;

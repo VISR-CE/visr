@@ -25,7 +25,7 @@ static inline void probe_config_string_read(const struct probe_config_string *st
 	{
 		if (!strcmp(name, strings[index].name))
 		{
-			value = strings[index].value;
+			value = strings[index].value ? strings[index].value : "";
 			break;
 		}
 	}

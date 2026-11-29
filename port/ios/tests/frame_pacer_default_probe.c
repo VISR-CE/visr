@@ -6,10 +6,11 @@ grant, present). Built by tools/ios_test.py with the shared host stubs. */
 #include "ios_host.h"
 
 #include <stdarg.h>
-#include "probe_config.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "probe_config.h"
 
 static int encode_thread, checks, failures;
 static double rate_target;
