@@ -145,7 +145,7 @@ def test_an_object_build_compiles_with_added_warnings_and_links_nothing(monkeypa
         cc.command(['a.c'], output='a.o', libs=['z'], product="object")
     with pytest.raises(ValueError, match='programs only'):
         cc.build(['a.c'], output=tmp_path / 'a.o', product="object", port_stubs=True)
-    with pytest.raises(ValueError, match='replaces every default'):
+    with pytest.raises(ValueError, match='may not hold what product= and output= say'):
         cc.command(['a.c'], output='a.o', flags=['-c'], product="object")
 
 
@@ -222,3 +222,33 @@ def test_stubs_follow_the_probes_target_and_never_take_a_cxx_standard(monkeypatc
     assert not any(flag.startswith('-std=') and '++' in flag for flag in calls[1][1])
     with pytest.raises(ValueError, match='takes no target'):
         cc.build(['a.m'], output=tmp_path / 'c', apple=True, sdk='iphonesimulator', host_stubs=True)
+
+
+def test_a_runner_build_keeps_its_flags_with_a_product_sdk_or_compiler():
+    """Bug class: the runners' own compile steps (an object to `nm`, a header syntax check, the guest's assembly, a
+    visionOS preprocess, a macOS SDK build) had no cc.build form with their pass-through flags, so they ran clang by
+    hand. `flags=` composes with product, sdk and compiler, and emits compiler, flags, product option, sources, -o."""
+    llvm = ['/opt/llvm/bin/clang']
+    assert cc.command(['g.c'], output='g.s', flags=['--target=arm64_32-apple-watchos', '-O2'], product='assembly',
+                      compiler=llvm) == [*llvm, '--target=arm64_32-apple-watchos', '-O2', '-S', 'g.c', '-o', 'g.s']
+    assert cc.command(['h.h'], flags=['-x', 'c'], product='syntax', compiler=llvm) == [
+        *llvm, '-x', 'c', '-fsyntax-only', 'h.h']
+    assert cc.command(['s.m'], output='s.i', flags=['-target', 'arm64-apple-xros26.0', '-P'], product='preprocess',
+                      apple=True, sdk='xros') == [
+        'xcrun', '--sdk', 'xros', 'clang', '-target', 'arm64-apple-xros26.0', '-P', '-E', 's.m', '-o', 's.i']
+    assert cc.command(['v.c'], output='v.o', flags=['-O2'], product='object', apple=True) == [
+        'xcrun', 'clang', '-O2', '-c', 'v.c', '-o', 'v.o']
+    assert cc.command(['m.m'], output='m', flags=['-O2', '-framework', 'AppKit'], apple=True, sdk='macosx') == [
+        'xcrun', '--sdk', 'macosx', 'clang', '-O2', '-framework', 'AppKit', 'm.m', '-o', 'm']
+    # refusals: a target outside flags, a product's own option or an output inside them, compiler with apple or cxx
+    with pytest.raises(ValueError, match='a target too'):
+        cc.command(['g.c'], output='g.o', flags=['-O2'], product='object', target='aarch64-none-elf', compiler=llvm)
+    for repeated in ('-S', '-E', '-fsyntax-only', '-o', '-shared'):
+        with pytest.raises(ValueError, match='may not hold'):
+            cc.command(['g.c'], output='g.s', flags=['-O2', repeated], product='assembly', compiler=llvm)
+    with pytest.raises(ValueError, match='whole compiler choice'):
+        cc.command(['g.c'], output='g.s', flags=['-O2'], product='assembly', compiler=llvm, apple=True)
+    with pytest.raises(ValueError, match='whole compiler choice'):
+        cc.command(['g.c'], output='g', compiler=llvm, cxx=True)
+    with pytest.raises(ValueError, match='links no stubs'):
+        cc.build(['g.c'], output='g', flags=['-O2'], compiler=llvm, port_stubs=True)

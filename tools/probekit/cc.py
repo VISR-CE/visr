@@ -54,7 +54,11 @@ PRODUCTS = {
     "object": {"output": True, "libraries": False, "option": ["-c"]},
     "syntax": {"output": False, "libraries": False, "option": ["-fsyntax-only"]},
     "shared": {"output": True, "libraries": True, "option": ["-shared", "-fPIC"]},
+    "assembly": {"output": True, "libraries": False, "option": ["-S"]},
+    "preprocess": {"output": True, "libraries": False, "option": ["-E"]},
 }
+# what a product or its output already says, so `flags=` may not say it again
+PRODUCT_OPTIONS = {"-c", "-S", "-E", "-fsyntax-only", "-shared", "-o"}
 
 
 def stub_flags(options) -> list[str]:
@@ -75,6 +79,9 @@ def compiler(apple: bool, cxx: bool = False, target: str | None = None, sdk: str
     if not target and platform.system() == "Darwin" and os.environ.get("HALO_LINUX_STRICT") != "0":
         return [str(STRICT_CLANG)]
     return ["clang"]
+
+
+compiler_for = compiler   # `command` takes a `compiler` parameter
 
 
 # What `options` may hold: optimization, debug information, code generation and feature switches (`-f...`), threads,
@@ -146,14 +153,17 @@ GAME_UNIT_RELAXED = ("implicit-function-declaration",)
 
 def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(), language=None, extra_warnings=False,
             relaxed=(), warnings=(), sanitize=False, bits=64, apple=False, options=(), flags=None, game_unit=False,
-            product="program", quiet=False, cxx=False, target=None, sdk=None) -> list[str]:
+            product="program", quiet=False, cxx=False, target=None, sdk=None, compiler=None) -> list[str]:
     """The compiler command `build` runs, without the host stub object. `warnings` turns on `-W<name>` on top of the
     defaults, as `relaxed` turns them off; `quiet=True` builds frozen or vendored code with `-w` in place of
     `-Wall -Werror`. `product` is a "program" (linked, with `-lm`), an "object" (`-c`) or a "syntax" check
     (`-fsyntax-only`, no `output`) or a "shared" library (`-shared -fPIC`); see PRODUCTS. `cxx=True` compiles and
     links as C++ (clang++, else c++; `std` gnu++14 by default, gnu11 for C; it only picks the compiler, so `flags=`
     takes it too; build C units as objects first, since clang++ warns on a .c input); `target` builds for another target
-    (`--target=`); `sdk` names the Apple SDK (`xcrun --sdk`), with apple=True only."""
+    (`--target=`); `sdk` names the Apple SDK (`xcrun --sdk`), with apple=True only. `compiler` is an explicit compiler
+    argv (the guest builds' LLVM clang) in place of the choice above, with no apple, sdk or cxx. `flags=` replaces every
+    default except `product`, `sdk` and `compiler`, and emits `compiler, *flags, *product option, *sources, -o output`
+    (no `-o` for a "syntax" check); a target goes inside `flags`. `flags` may not repeat the product's option or `-o`."""
     sources = [str(source) for source in sources]
     if not sources:
         raise ValueError("build() needs at least one source")
@@ -166,6 +176,9 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
         raise ValueError(f"build(product={product!r}) links no libraries")
     if sdk and not apple:
         raise ValueError("build(sdk=...) names an Apple SDK; it needs apple=True")
+    if compiler is not None and (apple or sdk or cxx or not compiler):
+        raise ValueError("build(compiler=[...]) is the whole compiler choice; it takes no apple, sdk or cxx")
+    chosen = [str(part) for part in compiler] if compiler is not None else None
     if cxx and game_unit:
         raise ValueError("build(game_unit=True) compiles the game's C units; it takes no cxx=True")
     if quiet and (extra_warnings or warnings or relaxed or game_unit):
@@ -175,10 +188,16 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
         raise ValueError(f"build(options=...) adds options to the defaults; these belong elsewhere: {refused}")
     if flags is not None:
         structured = (std, tuple(includes), tuple(defines), tuple(libs), language, extra_warnings, tuple(relaxed),
-                      tuple(warnings), sanitize, bits, tuple(options), game_unit, product, quiet, target, sdk)
-        if structured != (None, (), (), (), None, False, (), (), False, 64, (), False, "program", False, None, None):
-            raise ValueError("build(flags=...) replaces every default; pass the other options inside flags")
-        return [*compiler(apple, cxx), *map(str, flags), *sources, "-o", str(output)]
+                      tuple(warnings), sanitize, bits, tuple(options), game_unit, quiet, target)
+        if structured != (None, (), (), (), None, False, (), (), False, 64, (), False, False, None):
+            raise ValueError("build(flags=...) replaces every default but product, sdk and compiler; pass the other "
+                             "options (a target too) inside flags")
+        flags = [str(flag) for flag in flags]
+        repeated = sorted(PRODUCT_OPTIONS & set(flags))
+        if repeated:
+            raise ValueError(f"build(flags=...) may not hold what product= and output= say: {repeated}")
+        written = ["-o", str(output)] if made["output"] else []
+        return [*(chosen or compiler_for(apple, cxx, None, sdk)), *flags, *made["option"], *sources, *written]
     if game_unit:
         if std not in (None, GAME_UNIT_STD):
             raise ValueError(f"build(game_unit=True) compiles as {GAME_UNIT_STD}, not {std}")
@@ -202,7 +221,7 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
     inputs = ["-x", language, *sources] if language else sources
     written = ["-o", str(output)] if made["output"] else []
     linked = [*(f"-l{lib}" for lib in libs), "-lm"] if made["libraries"] else []
-    return [*compiler(apple, cxx, target, sdk), *arguments, *made["option"], *inputs, *written, *linked]
+    return [*(chosen or compiler_for(apple, cxx, target, sdk)), *arguments, *made["option"], *inputs, *written, *linked]
 
 
 def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_directory=None, cwd=None, **options) -> Path | None:
@@ -217,6 +236,8 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
         raise ValueError(f"build(product={product!r}): the stubs are linked into programs only")
     if host_stubs and not options.get("apple"):
         raise ValueError("host_stubs=True needs apple=True: the stubs are Objective-C (port/ios/tests/host_stubs.c)")
+    if (host_stubs or port_stubs) and options.get("compiler") is not None:
+        raise ValueError("build(compiler=[...]) links no stubs: they build with build()'s own compiler choice")
     if host_stubs and (options.get("target") or options.get("sdk")):
         raise ValueError("host_stubs=True builds a macOS object; it takes no target= or sdk= (keep the probe's own "
                          "copies, or use port_stubs=True)")
