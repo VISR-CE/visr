@@ -63,6 +63,7 @@ def compile_step(sources, output=None, flags=(), product='object', **where):
     sources, flags = [str(source) for source in sources], [str(flag) for flag in flags]
     output = None if output is None else Path(output)
     command = cc.command(sources, output=output, flags=flags, product=product, **where)
+    refuse_inline_link(command)   # a link is a probe: probe() builds, records and runs it
     probes.note_ran(Path(ROOT, command[0]), command[1:])
     try:
         cc.build(sources, output=output, flags=flags, product=product, cwd=ROOT, **where)

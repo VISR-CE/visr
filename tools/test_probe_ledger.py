@@ -15,7 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_test
 from probe_ledger import ProbeLedger, compiles_probe, links_probe, output_of, refuse_inline_link
-from probekit.commands import compiler_link
+from probekit.commands import compiler_index, compiler_link
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / 'tools'
@@ -153,6 +153,25 @@ def inline_links(source):
     """Lines of run() and execute() calls that link with a compiler, however it is spelled."""
     return sorted(line for node in ast.walk(ast.parse(source)) if is_call(node, 'run', 'execute')
                   for line, tokens, _ in [run_call(node, source)] if compiler_link(tokens))
+
+
+def inline_compiles(source):
+    """Lines of run() and execute() calls that run a compiler at all (a link, -c, -S, -E or -fsyntax-only)."""
+    return sorted(line for node in ast.walk(ast.parse(source)) if is_call(node, 'run', 'execute')
+                  for line, tokens, _ in [run_call(node, source)] if compiler_index(tokens) is not None)
+
+
+def test_ios_test_runs_no_compiler_by_hand():
+    """Bug class: a runner's compile step written as run(clang, ...) bypassed cc.build (its compiler choice, flags
+    checks and products); every compile step goes through probe() or compile_step()."""
+    inline = inline_compiles(IOS_TEST.read_text())
+    assert not inline, f'build these with probe() or compile_step(), not run(): lines {inline}'
+    # negative control: the compile steps this replaced are found
+    sample = ("run(clang, '--target=aarch64-none-elf', '-c', BUILD/'probe.s', '-o', BUILD/'probe.o')\n"
+              "run('xcrun', '--sdk', 'xros', 'clang', '-E', 'port/ios/host/host_stereo.m', '-o', BUILD / 'x.i')\n"
+              "run(clang, '-fsyntax-only', '-x', 'c', BUILD / 'gpu_layout_check.h')\n"
+              "run('python3', 'tools/test_clang.py')\n")
+    assert inline_compiles(sample) == [1, 2, 3]
 
 
 def test_every_probe_ios_test_links_is_run_after_each_link():
