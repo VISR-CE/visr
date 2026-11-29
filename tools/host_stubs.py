@@ -416,6 +416,29 @@ def default_body(name, head, is_void, noreturn, neutral, zero_ok, label):
     return f'{ret} _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v;'
 
 
+def seam_policy():
+    """The defaults the port stubs render with: PORT_NEUTRAL and PORT_ZERO_OK for the port's own seams, and for a host
+    function that is also a port seam (host_logf) the host stubs' NEUTRAL and ZERO_OK, so the one function gets one
+    default in both files. A name in both tables of a kind would be two policies for one function."""
+    assert not set(NEUTRAL) & set(PORT_NEUTRAL) and not ZERO_OK & PORT_ZERO_OK, 'one default per function'
+    return {**PORT_NEUTRAL, **NEUTRAL}, PORT_ZERO_OK | ZERO_OK
+
+
+def shared_definitions(host_text: str, port_text: str) -> dict:
+    """{name: (host stubs definition, port stubs definition)} for every weak default both files define, with each
+    file's label in an abort message normalized."""
+    def definitions(text, label):
+        # every rendered default is MARK + its head on one line, then its one-line body (render, render_seams)
+        found = {}
+        for chunk in text.split(MARK)[1:]:
+            head, _, rest = chunk.partition('\n')
+            name = head.partition('(')[0].split()[-1].lstrip('*')
+            found[name] = (head + '\n' + rest.partition('\n')[0]).replace(f'"{label}: ', '"stubs: ')
+        return found
+    host, port = definitions(host_text, 'host_stubs'), definitions(port_text, 'port_stubs')
+    return {name: (host[name], port[name]) for name in set(host) & set(port)}
+
+
 def render_seams(found) -> str:
     out = [PORT_HEADER_NOTE, '#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n',
            '#if defined(__clang__)\n#pragma clang diagnostic ignored "-Wunused-parameter"\n'
@@ -430,7 +453,7 @@ def render_seams(found) -> str:
     out.append('')
     for name in sorted(found):
         header, conditions, is_void, noreturn, head, _ = found[name]
-        body = default_body(name, head, is_void, noreturn, PORT_NEUTRAL, PORT_ZERO_OK, 'port_stubs')
+        body = default_body(name, head, is_void, noreturn, *seam_policy(), 'port_stubs')
         for condition in conditions:
             out.append(f'#if {condition}')
         out.append(f'{MARK}{head}')

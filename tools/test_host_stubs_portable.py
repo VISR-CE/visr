@@ -77,3 +77,17 @@ def test_stand_ins_follow_production(tmp_path):
         assert '`config_integer` is not declared' in str(error)
     else:
         raise AssertionError('a removed declaration was not reported')
+
+
+def test_a_function_in_both_stub_files_has_one_default():
+    """Bug class: a host function that is also a port seam (host_logf) got its weak default from two places, which
+    could drift apart. Both files render it from seam_policy(); this checks the generated text agrees."""
+    shared = host_stubs.shared_definitions(host_stubs.OUTPUT.read_text(), host_stubs.PORT_OUTPUT.read_text())
+    assert 'host_logf' in shared
+    drifted = {name: pair for name, pair in shared.items() if pair[0] != pair[1]}
+    assert not drifted, f'one function, two defaults: {drifted}'
+    # negative control: a changed body in one file is caught
+    port = host_stubs.PORT_OUTPUT.read_text().replace('void host_logf(int priority, const char *format, ...)\n{ }',
+                                                      'void host_logf(int priority, const char *format, ...)\n{ abort(); }')
+    changed = host_stubs.shared_definitions(host_stubs.OUTPUT.read_text(), port)['host_logf']
+    assert changed[0] != changed[1]
