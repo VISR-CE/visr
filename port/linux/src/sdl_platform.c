@@ -1725,6 +1725,10 @@ void platform_pump_events(void)
 	that many seconds of frames after the first, so runs end on the same frame */
 	static Uint64 exit_ticks = (Uint64)-1;
 	static unsigned long exit_frame, exit_span;
+	/* debug.test_input is configured: read once with debug.exit_after. The pump runs on the event thread many times a frame, so it
+	reads no setting after its first call (with a per-call debug.test_input lookup here, the Vision Pro app was killed as a 128-player
+	level started; tools/test_pump_reads_settings_once.py) */
+	static int exit_script_configured;
 	SDL_Event event;
 	static BOOL looked_at_clipboard;
 	BOOL look_at_clipboard = !looked_at_clipboard;
@@ -1743,11 +1747,12 @@ void platform_pump_events(void)
 		__atomic_store_n(&pump_start_ticks, SDL_GetTicks() ? SDL_GetTicks() : 1, __ATOMIC_RELAXED);
 		exit_ticks = seconds > 0.0 ? SDL_GetTicks() + (Uint64)(seconds * 1000.0) : 0;
 		exit_span = exit_frame = halo_virtual_clock_exit_frame(seconds);
+		exit_script_configured = *config_string("debug.test_input") != 0;
 		if (exit_frame)
 			exit_frame += platform_clock_frames();
 	}
 	{
-		struct halo_exit_state state = { platform_fixed_timestep(), platform_clock_frames(), exit_frame, 0, SDL_GetTicks(), exit_ticks, 0, 0, exit_span, *config_string("debug.test_input") != 0 };
+		struct halo_exit_state state = { platform_fixed_timestep(), platform_clock_frames(), exit_frame, 0, SDL_GetTicks(), exit_ticks, 0, 0, exit_span, exit_script_configured };
 
 		state.script_began_next = __atomic_load_n(&exit_script_began_next, __ATOMIC_ACQUIRE);
 		if (state.script_began_next)
