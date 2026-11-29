@@ -46,7 +46,8 @@ void host_main_sync_f(void *context, void (*fn)(void *)) {
     fn(context);
     on_main = previous;
 }
-void host_logf(int level, const char *format, ...) { (void)level; (void)format; }
+/* host.h declares it, but its log levels clash with this probe's; the default is host_stubs.c's */
+void host_logf(int level, const char *format, ...);
 int host_ios_app_on_mac(void) { return app_on_mac; }
 SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags) {
     assert(on_main && sequence++ == 0);

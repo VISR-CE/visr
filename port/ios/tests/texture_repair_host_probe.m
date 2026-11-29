@@ -8,7 +8,6 @@ static int walks;
 /* a measured run (host_texture_measured_run in host_texture_upscale.m, which the upscaler's driver probe covers) */
 static const char *measured;
 const char *host_texture_measured_run(void) { return measured; }
-void host_logf(int level, const char *format, ...) { (void)level; (void)format; }
 int host_device_profile_peek(const char *root, const char *name, char *text, size_t size) { (void)root; (void)name; (void)text; (void)size; return 0; }
 void host_texture_cache_path(const char *root, char *text, size_t size) { (void)root; snprintf(text, size, "%s", cache_root); }
 /* one map with no textures: walking it finishes it */
