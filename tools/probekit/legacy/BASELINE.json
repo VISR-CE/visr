@@ -333,7 +333,7 @@
   "port/ios/tests/external_output_probe.m": 2,
   "port/ios/tests/extra_scene_probe.m": 3,
   "port/ios/tests/feeds_host_probe.m": 2,
-  "port/ios/tests/frame_pacer_default_probe.c": 6,
+  "port/ios/tests/frame_pacer_default_probe.c": 5,
   "port/ios/tests/game_thread_flag_probe.c": 8,
   "port/ios/tests/game_thread_lifecycle_probe.c": 2,
   "port/ios/tests/game_thread_output_probe.c": 2,

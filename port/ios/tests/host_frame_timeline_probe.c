@@ -12,6 +12,7 @@ present waited 4 ms for the display and whose barrier waited 6 ms has a display 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "probe_config.h"
 
 #define CHECK(condition, ...) do { if (!(condition)) { fprintf(stderr, "host_frame_timeline_probe: " __VA_ARGS__); \
 	fprintf(stderr, "\n"); exit(1); } } while (0)
@@ -19,11 +20,8 @@ present waited 4 ms for the display and whose barrier waited 6 ms has a display 
 static char last_line[1024];
 static int lines;
 
-/* fake: turns on the latency log the probe reads */
-void host_config_string(const char *name, const char *fallback, char *out, size_t size)
-{
-	snprintf(out, size, "%s", !strcmp(name, "debug.latency_log") ? "true" : fallback);
-}
+/* turns on the latency log the probe reads */
+PROBE_CONFIG_STRINGS({"debug.latency_log", "true"})
 
 /* fake: a fixed controller age for the latency line */
 uint64_t host_controller_age_ns(void)

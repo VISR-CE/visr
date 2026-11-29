@@ -4,10 +4,9 @@
 #include <assert.h>
 int host_astc_texture_key(const void *,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,void *);
 int host_astc_texture_read(const void *,void *,unsigned);
-/* fake: forces ASTC so the worker encodes every synthetic texture */
-void host_config_string(const char *name,const char *fallback,char *out,size_t size) {
-    snprintf(out,size,"%s",!strcmp(name,"debug.texture_astc")?"force":fallback);
-}
+#include "probe_config.h"
+/* forces ASTC so the worker encodes every synthetic texture */
+PROBE_CONFIG_STRINGS({"debug.texture_astc", "force"})
 /* fake: prints the host log to stderr so a failing synthetic case explains itself */
 void host_logf(int level,const char *format,...) {
     (void)level;va_list args;va_start(args,format);vfprintf(stderr,format,args);va_end(args);fputc('\n',stderr);

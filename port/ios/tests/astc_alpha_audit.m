@@ -3,10 +3,9 @@
 #include "bridge.h"
 #include <assert.h>
 #include <stdarg.h>
-/* fake: forces ASTC so the audit measures every texture */
-void host_config_string(const char *name,const char *fallback,char *out,size_t size) {
-    snprintf(out,size,"%s",!strcmp(name,"debug.texture_astc")?"force":fallback);
-}
+#include "probe_config.h"
+/* forces ASTC so the audit measures every texture */
+PROBE_CONFIG_STRINGS({"debug.texture_astc", "force"})
 static void emit(NSDictionary *record,FILE *file) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:nil];
     assert(data);fwrite(data.bytes,1,data.length,file);fputc('\n',file);fflush(file);

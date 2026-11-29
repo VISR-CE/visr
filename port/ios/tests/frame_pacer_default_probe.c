@@ -6,6 +6,7 @@ grant, present). Built by tools/ios_test.py with the shared host stubs. */
 #include "ios_host.h"
 
 #include <stdarg.h>
+#include "probe_config.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,11 +24,7 @@ int host_frame_rate_unlimited(void) { return 0; }
 double host_frame_rate_cap(void) { return 0.0; }
 double host_frame_rate_target(void) { return rate_target; }
 double host_config_real(const char *name, double fallback) { (void)name; return fallback; }
-void host_config_string(const char *name, const char *fallback, char *out, size_t size)
-{
-    snprintf(out, size, "%s", !strcmp(name, "display.frames_in_flight") ? frames_in_flight :
-        !strcmp(name, "display.frame_source") ? frame_source : fallback);
-}
+PROBE_CONFIG_STRINGS({"display.frames_in_flight", frames_in_flight}, {"display.frame_source", frame_source})
 void platform_log(const char *format, ...);
 
 static int started_in_flight(int thread, const char *setting)
