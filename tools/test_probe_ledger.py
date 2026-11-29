@@ -163,9 +163,11 @@ def inline_compiles(source):
 
 def test_ios_test_runs_no_compiler_by_hand():
     """Bug class: a runner's compile step written as run(clang, ...) bypassed cc.build (its compiler choice, flags
-    checks and products); every compile step goes through probe() or compile_step()."""
-    inline = inline_compiles(IOS_TEST.read_text())
-    assert not inline, f'build these with probe() or compile_step(), not run(): lines {inline}'
+    checks and products); every compile step goes through probe() or compile_step(), and macos_test.py's
+    through mac_probe()."""
+    for runner in (IOS_TEST, ROOT / 'tools/macos_test.py'):
+        inline = inline_compiles(runner.read_text())
+        assert not inline, f'{runner.name}: build these through cc.build, not run(): lines {inline}'
     # negative control: the compile steps this replaced are found
     sample = ("run(clang, '--target=aarch64-none-elf', '-c', BUILD/'probe.s', '-o', BUILD/'probe.o')\n"
               "run('xcrun', '--sdk', 'xros', 'clang', '-E', 'port/ios/host/host_stereo.m', '-o', BUILD / 'x.i')\n"

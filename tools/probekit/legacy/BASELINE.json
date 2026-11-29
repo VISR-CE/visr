@@ -54,6 +54,7 @@
  ],
  "flags": {
   "tools/ios_test.py": 194,
+  "tools/macos_test.py": 2,
   "tools/menu_probe_build.py": 1,
   "tools/test_probekit_cc.py": 14
  },
