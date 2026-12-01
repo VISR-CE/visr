@@ -544,7 +544,8 @@ def test_a_trace_with_frames_but_no_gpu_time_repeats_the_round_without_the_shim(
     m.refresh(config, tmp_path / 'summary.json', tmp_path / 'page.md')
     # round 1 is tried three times without the shim (it has no GPU time at all), then kept with a capture-failure note
     assert shims[:3] == [False, False, False]
-    errors = json.loads((tmp_path / 'raw' / 'errors.json').read_text())
+    [found] = list(tmp_path.rglob('errors.json'))
+    errors = json.loads(found.read_text())
     assert [e['error'] for e in errors if e['scenario'] == 'c10'][:3] == ['no-gpu-time (retrying)', 'no-gpu-time (retrying)', 'no-gpu-time']
 
 
