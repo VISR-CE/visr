@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import argparse
 import csv
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 import math
 import re
 from pathlib import Path
 import sys
 import tomllib
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = ROOT / "docs/benchmarks/results.csv"
@@ -225,18 +226,17 @@ def _mean(values) -> float:
 
 def _to_fixed(value: float, places: int) -> str:
     """Format like JavaScript's `toFixed`: an exact tie rounds away from zero, not to even."""
-    quantum = Decimal(1).scaleb(-places)
-    return str(Decimal(value).quantize(quantum, rounding=ROUND_HALF_UP)) if places else str(Decimal(value).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return str(Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
 
 
 def _geometric_mean(values) -> float:
-    """The page's `geometricMean`: `exp` of the left-to-right mean of the logs, snapped to 12 significant digits. `exp(log(x))` lands an ulp or so from `x` and V8 and the platform's libm land on different sides, which would decide the last shown digit of a tie (a one-window suite showing 2.65 at one decimal)."""
-    return float(f"{math.exp(_mean(math.log(v) for v in values)):.12g}")
+    """The page's `geometricMean`: `exp` of the left-to-right mean of the logs, snapped to 12 significant digits, a tie rounding up as `toPrecision` does. `exp(log(x))` lands an ulp or so from `x` and V8 and the platform's libm land on different sides, which would decide the last shown digit of a tie (a one-window suite showing 2.65 at one decimal)."""
+    return float(Context(prec=12, rounding=ROUND_HALF_UP).create_decimal(math.exp(_mean(math.log(v) for v in values))))
 
 
 def _summarize(column: str, values) -> float:
     """How a suite's windows (or an Overall's suites) combine for a details column. Mirrored by `summarize` in benchmarks.js."""
-    return (_geometric_mean if DETAILS[column][2] == "geometric" else _mean)(values)
+    return (_geometric_mean if DETAILS[column].geometric else _mean)(values)
 
 
 def _number(value: float) -> str:
@@ -255,12 +255,19 @@ def entry_key(entry: dict) -> str:
 
 
 # Extra per-build figures a chart spec can list under `query.details`, shown in the caption beside the fps bars:
-# column -> (unit, description, how the suite's windows combine). Frame times combine as a geometric mean, shares as a mean.
-DETAILS = {"p95_ms": (" ms", "95th-percentile frame time", "geometric", 1),
-           "on_time_pct": ("%", "of frames on time", "arithmetic", 1),
-           "gpu_p50_ms": (" ms", "median GPU time per rendered frame", "geometric", 2),
-           "gpu_p90_ms": (" ms", "90th-percentile GPU time per rendered frame", "geometric", 2),
-           "cpu_p50_ms": (" ms", "median CPU time per frame", "geometric", 2)}
+# column -> how it reads and combines. Frame times combine as a geometric mean, shares as a mean. Mirrors DETAILS in benchmarks.js.
+class Detail(NamedTuple):
+    unit: str
+    description: str
+    geometric: bool
+    places: int
+
+
+DETAILS = {"p95_ms": Detail(" ms", "95th-percentile frame time", True, 1),
+           "on_time_pct": Detail("%", "of frames on time", False, 1),
+           "gpu_p50_ms": Detail(" ms", "median GPU time per rendered frame", True, 2),
+           "gpu_p90_ms": Detail(" ms", "90th-percentile GPU time per rendered frame", True, 2),
+           "cpu_p50_ms": Detail(" ms", "median CPU time per frame", True, 2)}
 
 
 def _details(rows: list[dict], query: dict) -> dict:
@@ -655,10 +662,10 @@ def _detail_text(entry: dict, columns: list[str]) -> str:
     for column in columns:
         value = (entry["value"].get("details") or {}).get(column)
         if value is not None:
-            unit, description, _, places = DETAILS[column]
-            text = _to_fixed(value, places)
+            detail = DETAILS[column]
+            text = _to_fixed(value, detail.places)
             text = text.rstrip("0").rstrip(".") if "." in text else text
-            parts.append(f"{text} ms {description}" if unit == " ms" else f"{text}% {description}")
+            parts.append(f"{text} ms {detail.description}" if detail.unit == " ms" else f"{text}% {detail.description}")
     if parts:
         return ", ".join(parts)
     if entry.get("gpu_note") and all(column.startswith("gpu_") for column in columns):
@@ -713,10 +720,10 @@ def _detail_cells(entry: dict, columns: list[str]) -> tuple[list[str], str]:
         if value is None:
             cells.append("\u2013")
             continue
-        unit, _, _, places = DETAILS[column]
-        text = _to_fixed(value, places)
+        detail = DETAILS[column]
+        text = _to_fixed(value, detail.places)
         text = text.rstrip("0").rstrip(".") if "." in text else text
-        cells.append(text + ("%" if unit == "%" else ""))
+        cells.append(text + ("%" if detail.unit == "%" else ""))
     note = _detail_text(entry, columns) if columns and all(cell == "\u2013" for cell in cells) else ""
     return cells, note
 
