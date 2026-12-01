@@ -88,7 +88,10 @@ STEREO_CADENCE_SETTLE_SECONDS after a map loads or the space opens, before the p
 while the thermal state is above nominal or Low Power Mode is on, when a frame took STEREO_CADENCE_HITCH_REFRESHES
 or more (a load or a shader hitch), and when S is a quarter or more of its late frames: at 45 Hz times rise and the
 own-work rule gives the system most of them, so such a window is the system's pacing, not the game's. It would drop
-when Lt >= T/2 in STEREO_CADENCE_STREAK consecutive counted windows, or Lo >= O/2 in as many. */
+when Lt >= T/2 in STEREO_CADENCE_STREAK consecutive counted windows, or Lo >= O/2 in as many.
+
+These thresholds are not validated: they were set from runs on an unworn headset whose view was mostly sky, so a
+frame cost a fraction of what it costs facing the players. Nothing may act on them until they are measured again. */
 
 #define STEREO_CADENCE_WINDOW_REFRESHES 90
 #define STEREO_CADENCE_SETTLE_SECONDS 5.0
