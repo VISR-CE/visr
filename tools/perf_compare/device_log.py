@@ -67,6 +67,54 @@ def parse_frame_log(text: str) -> list[dict]:
     return entries
 
 
+SETTINGS_PREFIX = 'settings: display.frame_rate = '
+NOT_USED = '(not used: the value is set)'
+PIECE = re.compile(r'(\w+) "([^"]*)"')
+VARIABLE_KINDS = ('match', 'coop', 'bot')   # multiplayer maps: the variable workload context may be in force
+
+
+def configured_caps(stderr: str, scene: str, kind: str) -> list[str | None]:
+    """What each `settings: display.frame_rate = ...` line of the run (one per launch) gives the scene: a number as text, `''`
+    for "display" or "unlimited" (no cap), `None` where the value depends on the workload context the run was in. A scene
+    value wins over the base value; a piece marked "(not used: the value is set)" is skipped (config.toml or the
+    environment set the value, port_config.c); a variable value that differs matters only to multiplayer kinds."""
+    values: list[str | None] = []
+    for line in stderr.splitlines():
+        at = line.find(SETTINGS_PREFIX)
+        if at < 0:
+            continue
+        base, *pieces = line[at:].split('; ')
+        found = re.match(r'settings: display\.frame_rate = "([^"]*)"', base)
+        if not found:
+            values.append(None)
+            continue
+        used = {name: value for name, value in (PIECE.match(p).groups() for p in pieces if PIECE.match(p) and NOT_USED not in p)}
+        value = used.get(scene, found.group(1))
+        if scene not in used and 'variable' in used and used['variable'] != value and kind in VARIABLE_KINDS:
+            values.append(None)
+        else:
+            values.append(value if value.isdigit() else '')
+    return values
+
+
+def effective_cap(window: dict, chosen: list[dict], stderr: str) -> str:
+    """The frame cap in force for the scene the window is named for (a cutscene window: cutscene; any other: gameplay), or
+    `''` when that is not certain. The frame log's `cap=` is 0 whenever the scene has no override of its own, even where the
+    base value caps play (Apple TV HD gameplay reads 0 under a 30 fps profile), so it is not read as "uncapped": the run's
+    `settings:` lines give the configured rate. Blank when launches' lines differ, when the value depends on the variable
+    workload context, when a nonzero logged cap disagrees with it, or when logged entries disagree with each other. Without
+    a `settings:` line only a single nonzero logged cap counts. Low Power Mode's halved rate is not in either source."""
+    scene = 'cutscene' if window['kind'] == 'cutscene' else 'gameplay'
+    logged = {e['cap'] for e in chosen if e['scene'] == scene} - {'0'}
+    configured = set(configured_caps(stderr, scene, window['kind']))
+    if not configured:
+        return logged.pop() if len(logged) == 1 else ''
+    if len(configured) > 1 or None in configured:
+        return ''
+    value = configured.pop()
+    return '' if logged and logged != {value} else value
+
+
 def time_at_frame(entries: list[dict], frame: float) -> float | None:
     """Session second of a guest frame number, interpolated inside the frame-log entry that holds it."""
     for entry in entries:
@@ -135,7 +183,7 @@ def window_columns(window: dict, stderr: str, frame_log: str) -> dict:
         'fps_avg': f'{1000 / weight("mean_ms"):.2f}', 'fps_1pct_low': f'{1000 / weight("p99_ms"):.2f}',
         'p95_ms': f'{weight("p95_ms"):.2f}', 'p99_ms': f'{weight("p99_ms"):.2f}',
         'on_time_pct': f'{100 * (1 - late / frames):.1f}', 'resolution': chosen[0]['size'].replace('x', '×'),
-        'cap_fps': chosen[0]['cap'], 'display_hz': f'{float(chosen[0]["hz"]):g}', 'thermal': chosen[-1]['thermal'],
+        'cap_fps': effective_cap(window, chosen, stderr), 'display_hz': f'{float(chosen[0]["hz"]):g}', 'thermal': chosen[-1]['thermal'],
         'frames': frames, 'seconds': round(seconds, 1),
         'capture_in_span': 'none' if not hit else f'excluded {len(hit)} entries, {excluded:.1f} s',
         **({'shot_tick_note': shot_note} if shot_note else {}),

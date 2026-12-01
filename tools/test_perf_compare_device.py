@@ -81,6 +81,54 @@ def test_battle_window_aligns_on_the_init_marker_by_frame_number():
     assert float(cols['gpu_ms_p50']) == 7.0
 
 
+HD = ('halo-linux: settings: display.frame_rate = "30" [model Apple TV HD] over "display" [default]; '
+      'menu "display" [model Apple TV HD]; cutscene "60" [model Apple TV HD]\n')
+NOT_USED = ('halo-linux: settings: display.frame_rate = "30" [config.toml, chosen] over "display" [model Apple TV HD] over "display" '
+            '[default]; variable "60" [model Apple TV HD] (not used: the value is set); cutscene "60" [model Apple TV HD] '
+            '(not used: the value is set)\n')
+VARIABLE = ('halo-linux: settings: display.frame_rate = "30" [model Apple TV HD] over "display" [default]; '
+            'variable "60" [model Apple TV HD]\n')
+
+
+def cap(window, settings, logged='0'):
+    """`cap_fps` through `window_columns` for a run whose stderr starts with the settings line(s)."""
+    log = frame_log().replace('cap=60', f'cap={logged}')
+    return device_log.window_columns(W[window], settings + stderr(), log)['cap_fps']
+
+
+def test_cap_fps_reads_the_configured_rate_when_the_log_says_zero():
+    # Apple TV HD: base 30 over "display", so gameplay logs cap=0 although a 30 fps cap holds
+    assert cap('c10', HD) == '30'
+    assert cap('c10', HD, logged='30') == '30'
+
+
+def test_cap_fps_is_blank_where_the_value_is_not_certain():
+    assert cap('c10', 'halo-linux: settings: display.frame_rate = "display" [default]\n') == ''  # follows the display
+    assert cap('c10', HD, logged='60') == ''  # the log disagrees with the configuration
+    assert cap('c10', '') == ''  # no settings line and nothing logged
+    assert cap('c10', '', logged='60') == '60'  # no settings line: a single logged cap counts
+
+
+def test_cap_fps_skips_pieces_marked_not_used():
+    # config.toml set the base value, so the profile's scene and variable values do not apply
+    assert cap('c10', NOT_USED) == '30'
+    assert cap('b40-exta', NOT_USED) == '30'
+    assert device_log.effective_cap({'kind': 'cutscene'}, [], NOT_USED) == '30'  # a cutscene window: its own "60" is not used
+    assert cap('coop-c10', NOT_USED) == '30'  # and neither is the variable "60"
+
+
+def test_cap_fps_in_a_multiplayer_window_is_blank_when_the_variable_value_differs():
+    assert cap('coop-c10', VARIABLE) == ''  # the workload context decides between 30 and 60, and the log cannot say
+    assert cap('mp-chillout', VARIABLE) == ''
+    assert cap('c10', VARIABLE) == '30'  # a campaign window is the predictable context
+    assert cap('coop-c10', HD) == '30'  # no variable value: nothing to disagree
+
+
+def test_cap_fps_with_two_launches_needs_matching_settings_lines():
+    assert cap('c10', HD + HD) == '30'
+    assert cap('c10', HD + 'halo-linux: settings: display.frame_rate = "60" [model Apple TV HD] over "display" [default]\n') == ''
+
+
 def test_opening_window_counts_from_the_first_level_scene():
     cols = device_log.window_columns(W['c10'], stderr(), frame_log())
     assert float(cols['fps_1pct_low']) == pytest.approx(1000 / 18.0, abs=0.5) or float(cols['fps_1pct_low']) < 55
