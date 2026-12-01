@@ -337,3 +337,17 @@ def test_window_without_gpu_time_is_a_capture_failure():
     with pytest.raises(RuntimeError, match='no-gpu-time'):
         require_gpu_metrics([])
     assert require_gpu_metrics([(2.0, 1.0), (4.0, 1.0)])['gpu_p50_ms'] == 2.0
+
+
+def test_a_no_gpu_tag_becomes_the_reasons_sentence_and_never_reaches_a_page():
+    from perf_compare import charts
+    reasons = charts.load_reasons()
+    row = {"status": "ok", "gpu_p50_ms": "", "notes": "x [no-gpu: host-retired]"}
+    assert charts.no_gpu_sentence([row], reasons) == reasons["no_gpu"]["host-retired"]
+    assert charts.no_gpu_sentence([{**row, "notes": "[no-gpu: made-up]"}], reasons) == ""
+    assert charts.no_gpu_sentence([{**row, "gpu_p50_ms": "3.1"}], reasons) == ""
+    root = Path(__file__).resolve().parents[1]
+    for page in ("docs/benchmarks.md", "docs/site/benchmarks.html"):
+        assert "[no-gpu:" not in (root / page).read_text(encoding="utf-8")
+    for page in (root / "docs/site/benchmarks").glob("*.svg"):
+        assert "[no-gpu:" not in page.read_text(encoding="utf-8")

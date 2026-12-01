@@ -186,6 +186,21 @@ def load_suite_info(path: Path = SUITE_INFO) -> dict:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
+NO_GPU_TAG = re.compile(r"\[no-gpu: ([^\]]+)\]")
+
+
+def no_gpu_sentence(group: list[dict], reasons: dict) -> str:
+    """The page's sentence for why a build's ok rows carry no GPU time: the `[no-gpu: code]` tag the rows' notes keep as the
+    machine-readable field, looked up in `reasons.toml`'s `no_gpu` table. Empty when no row is tagged or the code is unknown,
+    so the raw tag never reaches a page."""
+    for row in group:
+        if row["status"] == "ok" and not row.get("gpu_p50_ms"):
+            found = NO_GPU_TAG.search(row.get("notes", ""))
+            if found and found[1] in reasons.get("no_gpu", {}):
+                return reasons["no_gpu"][found[1]]
+    return ""
+
+
 def plain_reason(reason: str, reasons: dict) -> str:
     """The page's sentence for a reason code; unknown codes and already-plain notes pass through."""
     if reason in reasons["exact"]:
@@ -391,7 +406,7 @@ def model(rows: list[dict], query: dict, suite: str, device: str | None = None, 
         base = {"port": port, "port_name": group[0]["port_name"], "version": version, "build": build,
                 "label": _without_device((here or group)[0], group), "date": max(row["date"] for row in here or group),
                 "url": next((row.get("release_url", "") for row in group if row.get("release_url", "")), ""),
-                "gpu_note": query.get("no_gpu_notes", {}).get(port, ""),
+                "gpu_note": query.get("no_gpu_notes", {}).get(port, "") or no_gpu_sentence(group, load_reasons()),
                 "port_note": query.get("build_notes", {}).get(port, "")}
         if suite == "overall":
             # Which suites count is decided per chart, from the builds drawn (see `_drawn`); here each build keeps
