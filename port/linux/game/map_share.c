@@ -76,9 +76,7 @@ what it says it has grows.
 
 /* (the C library's allocator, not the game's tracked one (cseries.h): the
 hashing thread allocates what the game's thread frees) */
-#undef malloc
-#undef free
-#undef realloc
+#include "libc_allocator.h"
 
 /* port_config.c's, network_game_globals.c's, network_server_message_handler.c's,
 network_server_manager.c's, cseries_windows.c's */

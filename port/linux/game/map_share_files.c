@@ -32,9 +32,7 @@ pieces' hashes any player sends it, and each piece as it arrives.
 
 /* (the C library's allocator, not the game's tracked one (cseries.h): the
 hashing thread allocates what the game's thread frees) */
-#undef malloc
-#undef free
-#undef realloc
+#include "libc_allocator.h"
 
 /* (p2p_crypto.c's) */
 void p2p_blake2b_256(const void *data, unsigned long size, unsigned char *digest);

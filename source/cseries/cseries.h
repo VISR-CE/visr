@@ -244,6 +244,10 @@ void debug_dump_memory_for_file(
 	const char *file);
 void debug_dump_memory_by_file(
 	void);
+/* A request of this many bytes or more fails (halts in a checked build, gives NULL otherwise); files that size a
+request from data derive their limits from it. */
+#define DEBUG_MEMORY_MAXIMUM_ALLOCATION_BYTES 0x10000000UL
+
 void *debug_malloc(
 	unsigned int size,
 	boolean clear,
@@ -256,6 +260,30 @@ void debug_free(
 void *debug_realloc(
 	void *pointer,
 	unsigned int size,
+	const char *file,
+	long line);
+void *debug_malloc_sized(
+	unsigned long long size,
+	boolean clear,
+	const char *file,
+	long line);
+void *debug_realloc_sized(
+	void *pointer,
+	unsigned long long size,
+	const char *file,
+	long line);
+void *debug_calloc(
+	unsigned long long count,
+	unsigned long long size,
+	const char *file,
+	long line);
+char *debug_strdup(
+	const char *string,
+	const char *file,
+	long line);
+char *debug_strndup(
+	const char *string,
+	unsigned long long maximum,
 	const char *file,
 	long line);
 void debug_dump_memory(
@@ -281,13 +309,30 @@ void stack_walk_disregard_symbol_names(boolean disregard);
 #define strcpy csstrcpy
 #define memcpy csmemcpy
 
-#define match_malloc(file, line, size) debug_malloc(size, FALSE, MATCH_FILE(file), MATCH_LINE(line))
+#define match_malloc(file, line, size) debug_malloc_sized(size, FALSE, MATCH_FILE(file), MATCH_LINE(line))
 #define match_free(file, line, ptr) debug_free(ptr, MATCH_FILE(file), MATCH_LINE(line))
-#define match_realloc(file, line, ptr, size) debug_realloc(ptr, size, MATCH_FILE(file), MATCH_LINE(line))
+#define match_realloc(file, line, ptr, size) debug_realloc_sized(ptr, size, MATCH_FILE(file), MATCH_LINE(line))
+
+#define match_calloc(file, line, count, size) debug_calloc(count, size, MATCH_FILE(file), MATCH_LINE(line))
+#define match_strdup(file, line, string) debug_strdup(string, MATCH_FILE(file), MATCH_LINE(line))
+#define match_strndup(file, line, string, maximum) debug_strndup(string, maximum, MATCH_FILE(file), MATCH_LINE(line))
 
 #define malloc(size) match_malloc(__FILE__, __LINE__, size)
 #define free(ptr) match_free(__FILE__, __LINE__, ptr)
 #define realloc(ptr, size) match_realloc(__FILE__, __LINE__, ptr, size)
+/* Every allocation a file frees with the game's free must come from the game's allocator, which
+checks a signature on free: memory from the C library's own calloc, strdup or strndup halts there.
+The three are mapped to the game's versions; allocators this header cannot map (asprintf, getline,
+realpath, posix_memalign and a library's own malloc'd results) are banned in these files by
+tools/test_allocator_class.py. */
+#undef calloc
+#undef strdup
+#undef _strdup
+#undef strndup
+#define calloc(count, size) match_calloc(__FILE__, __LINE__, count, size)
+#define strdup(string) match_strdup(__FILE__, __LINE__, string)
+#define _strdup(string) match_strdup(__FILE__, __LINE__, string)
+#define strndup(string, maximum) match_strndup(__FILE__, __LINE__, string, maximum)
 #endif
 
 /* ---------- globals */

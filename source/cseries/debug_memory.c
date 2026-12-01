@@ -110,7 +110,7 @@ enum
 	debug_memory_allocated_signature = 0x2D2D2D3E,
 	debug_memory_disposed_signature = 0x3C424144,
 	debug_memory_trailing_signature = 0x3C2D2D2D,
-	MAXIMUM_POINTER_SIZE = 0x10000000,
+	MAXIMUM_POINTER_SIZE = DEBUG_MEMORY_MAXIMUM_ALLOCATION_BYTES,
 	MAXIMUM_FILES_WITH_POINTERS = 512
 };
 
@@ -164,6 +164,35 @@ struct file_pointer_totals
 	long maximum_size;
 	long total_size;
 };
+
+/* port: the debug heap keeps one list with no lock, so it is for one thread. Building with
+DEBUG_MEMORY_SINGLE_THREAD halts the first time a second thread allocates or frees through it. */
+#ifdef DEBUG_MEMORY_SINGLE_THREAD
+#include <pthread.h>
+static pthread_t debug_memory_owner;
+static int debug_memory_owner_known;
+static void debug_memory_check_thread(
+	const char *file,
+	long line)
+{
+	if (!debug_memory_owner_known)
+	{
+		debug_memory_owner = pthread_self();
+		debug_memory_owner_known = 1;
+	}
+	match_vassert(
+		"c:\\halo\\SOURCE\\cseries\\debug_memory.c",
+		0,
+		pthread_equal(debug_memory_owner, pthread_self()),
+		csprintf(
+			temporary,
+			"The debug heap is not thread safe, and a second thread used it. (%s:%d)",
+			file,
+			line));
+}
+#else
+#define debug_memory_check_thread(file, line) ((void)0)
+#endif
 
 /* ---------- prototypes */
 
@@ -459,6 +488,7 @@ void *debug_malloc(
 	struct debug_memory_header *header;
 	void *pointer = NULL;
 
+	debug_memory_check_thread(file, line);
 	match_assert(
 		"c:\\halo\\SOURCE\\cseries\\debug_memory.c",
 		214,
@@ -505,8 +535,15 @@ void debug_free(
 	const char *file,
 	long line)
 {
-	struct debug_memory_header *header =
-		(struct debug_memory_header *)pointer - 1;
+	struct debug_memory_header *header;
+
+	debug_memory_check_thread(file, line);
+	/* port: like the C library's free, the game's free takes NULL (the original halted) */
+	if (pointer == NULL)
+	{
+		return;
+	}
+	header = (struct debug_memory_header *)pointer - 1;
 
 	debug_check_memory_globals(file, line);
 	debug_check_pointer_header(header, file, line);
@@ -532,6 +569,7 @@ void *debug_realloc(
 		size + sizeof(struct debug_memory_header) + sizeof(unsigned long);
 	unsigned long old_size = 0;
 
+	debug_memory_check_thread(file, line);
 	match_assert(
 		"c:\\halo\\SOURCE\\cseries\\debug_memory.c",
 		337,
@@ -590,6 +628,98 @@ void *debug_realloc(
 	}
 
 	return result;
+}
+
+/* port: the size a mapped malloc or realloc asked for, 64-bit and unnarrowed (debug_malloc and debug_realloc keep
+their 32-bit signatures: libtiff declares them itself), checked against the limit instead of being truncated to a small
+block. A size past the limit halts in a checked build and gives NULL otherwise (as the C library does for a size it
+cannot meet; a realloc leaves its block as it was), where a release build's logged assert would carry on with it. */
+
+void *debug_malloc_sized(
+	unsigned long long size,
+	boolean clear,
+	const char *file,
+	long line)
+{
+	match_vassert(
+		"c:\\halo\\SOURCE\\cseries\\debug_memory.c",
+		214,
+		size < MAXIMUM_POINTER_SIZE,
+		csprintf(temporary, "malloc past the limit. (%s:%d)", file, line));
+	if (size >= MAXIMUM_POINTER_SIZE)
+	{
+		return NULL;
+	}
+
+	return debug_malloc((unsigned int)size, clear, file, line);
+}
+
+void *debug_realloc_sized(
+	void *pointer,
+	unsigned long long size,
+	const char *file,
+	long line)
+{
+	match_vassert(
+		"c:\\halo\\SOURCE\\cseries\\debug_memory.c",
+		338,
+		size < MAXIMUM_POINTER_SIZE,
+		csprintf(temporary, "realloc past the limit. (%s:%d)", file, line));
+	if (size >= MAXIMUM_POINTER_SIZE)
+	{
+		return NULL;
+	}
+
+	return debug_realloc(pointer, (unsigned int)size, file, line);
+}
+
+/* port: the C library's calloc, strdup and strndup, from the game's allocator, so their results
+reach the game's free (cseries.h maps the names here) */
+
+void *debug_calloc(
+	unsigned long long count,
+	unsigned long long size,
+	const char *file,
+	long line)
+{
+	/* (checked before the multiply, which a 64-bit count and size could wrap) */
+	if (size != 0 && count > (MAXIMUM_POINTER_SIZE - 1) / size)
+	{
+		return NULL;
+	}
+
+	return debug_malloc_sized(count * size, TRUE, file, line);
+}
+
+char *debug_strndup(
+	const char *string,
+	unsigned long long maximum,
+	const char *file,
+	long line)
+{
+	unsigned long long length = 0;
+	char *copy;
+
+	while (length < maximum && string[length] != '\0')
+	{
+		length++;
+	}
+	copy = debug_malloc_sized(length + 1, FALSE, file, line);
+	if (copy != NULL)
+	{
+		csmemcpy(copy, string, length);
+		copy[length] = '\0';
+	}
+
+	return copy;
+}
+
+char *debug_strdup(
+	const char *string,
+	const char *file,
+	long line)
+{
+	return debug_strndup(string, MAXIMUM_POINTER_SIZE - 1, file, line);
 }
 
 /* ---------- private code */
