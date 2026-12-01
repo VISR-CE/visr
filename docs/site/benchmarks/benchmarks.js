@@ -30,7 +30,8 @@ function parseCsv(text) {
 }
 
 const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length;
-const geometricMean = (values) => Math.exp(mean(values.map(Math.log)));
+// Snapped to 12 significant digits so `exp(log(x))` noise (it differs between engines) cannot decide the last shown digit of a tie. Mirrors _geometric_mean in charts.py.
+const geometricMean = (values) => Number(Math.exp(mean(values.map(Math.log))).toPrecision(12));
 function matches(row, filters) {
   return Object.entries(filters).every(([column, wanted]) =>
     (Array.isArray(wanted) ? wanted : [wanted]).map(String).includes(row[column] ?? ""));
@@ -59,6 +60,8 @@ const DETAILS = { p95_ms: { unit: " ms", text: "95th-percentile frame time", geo
   gpu_p50_ms: { unit: " ms", text: "median GPU time per rendered frame", geometric: true, places: 2 },
   gpu_p90_ms: { unit: " ms", text: "90th-percentile GPU time per rendered frame", geometric: true, places: 2 },
   cpu_p50_ms: { unit: " ms", text: "median CPU time per frame", geometric: true, places: 2 } };
+// How a suite's windows (or an Overall's suites) combine for a details column. Mirrors _summarize in charts.py.
+const summarize = (column, values) => (DETAILS[column].geometric ? geometricMean : mean)(values);
 
 // Whether the row reports what the chart draws: its first metric, or for a `pair` chart (CPU and GPU time, two independent
 // bars) either metric. Mirrors _has_value in charts.py.
@@ -178,7 +181,7 @@ function suiteValue(group, query, suite, device) {
   for (const column of query.details || []) {
     const values = rows.map((r) => r[column] ?? "");
     details[column] = values.some((v) => v === "") ? null
-      : (DETAILS[column].geometric ? geometricMean : mean)(values.map(parseFloat));
+      : summarize(column, values.map(parseFloat));
   }
   // The first metric is the main bar series and the optional second one (a 1% low, or a 90th percentile) the next.
   const second = query.metrics.length > 1 ? query.metrics[1] : null;
@@ -325,7 +328,7 @@ function overallValue(entry, covered) {
   for (const column of new Set(parts.flatMap((p) => Object.keys(p.details || {})))) {
     const values = parts.map((p) => (p.details || {})[column]);
     details[column] = values.some((v) => v === null || v === undefined) ? null
-      : (DETAILS[column].geometric ? geometricMean : mean)(values);
+      : summarize(column, values);
   }
   return { avg: parts.every((p) => p.avg !== null) ? geometricMean(parts.map((p) => p.avg)) : null, details, low: parts.every((p) => p.low !== null) ? geometricMean(parts.map((p) => p.low)) : null, rows: parts.flatMap((p) => p.rows) };
 }
@@ -502,7 +505,7 @@ function plainReason(reason, reasons) {
   return reason;
 }
 
-if (typeof module !== "undefined") module.exports = { readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, SUITES };
+if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, SUITES };
 
 // ---- Page ----
 function readHash() {

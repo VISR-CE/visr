@@ -5,6 +5,8 @@ import csv
 import re
 import io
 import json
+import struct
+import random
 import shutil
 import subprocess
 from pathlib import Path
@@ -1745,9 +1747,31 @@ def test_every_device_text_entry_names_a_device_of_the_results_or_one_of_ours():
     assert set(charts.load_device_text()) <= known
 
 
-def test_the_arithmetic_mean_sums_left_to_right_like_the_page():
-    values = [99.3, 99.4, 99.35]
-    total = 0.0
-    for value in values:
-        total += value
-    assert charts._mean(values) == total / len(values)
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_python_and_the_page_summarize_the_same_numbers_to_the_same_bits_and_digits():
+    rng = random.Random(20261201)
+    tie_values = [x / 20 for x in range(1, 4000, 2)] + [x / 200 for x in range(1, 40000, 2)]
+    lists = [[v] * n for v in tie_values for n in (1, 2, 3)] + [[99.3, 99.4, 99.35], [99.35, 99.35], [0.05, 0.15, 0.25], [16.65, 16.75], [2.5], [0.25, 0.75]]
+    for _ in range(300):
+        size = rng.randint(1, 8)
+        lists.append([round(rng.uniform(0.5, 200), rng.choice((1, 2, 3))) for _ in range(size)])
+    ties = [x / 20 for x in range(1, 4000, 2)]  # every x.x5 from 0.05 to 199.95, where a rounding rule shows
+    script = """
+const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const hex = (x) => { const b = new DataView(new ArrayBuffer(8)); b.setFloat64(0, x); return b.getBigUint64(0).toString(16); };
+console.log(JSON.stringify({
+  mean: input.lists.map((l) => hex(m.mean(l))), geometric: input.lists.map((l) => hex(m.geometricMean(l))),
+  summarize: input.lists.map((l) => [hex(m.summarize('on_time_pct', l)), hex(m.summarize('p95_ms', l))]),
+  number: input.ties.map(m.number),
+  digits: input.lists.map((l) => [m.geometricMean(l).toFixed(1), m.geometricMean(l).toFixed(2)]) }));
+"""
+    done = subprocess.run(["node", "-e", script, str(ROOT)], input=json.dumps({"lists": lists, "ties": ties}), capture_output=True, text=True, check=True)
+    page = json.loads(done.stdout)
+    bits = lambda x: format(struct.unpack(">Q", struct.pack(">d", x))[0], "x")
+    assert page["mean"] == [bits(charts._mean(l)) for l in lists]
+    assert [pair[0] for pair in page["summarize"]] == [bits(charts._summarize("on_time_pct", l)) for l in lists]
+    assert page["geometric"] == [bits(charts._geometric_mean(l)) for l in lists]
+    assert [pair[1] for pair in page["summarize"]] == [bits(charts._summarize("p95_ms", l)) for l in lists]
+    assert page["digits"] == [[charts._to_fixed(charts._geometric_mean(l), 1), charts._to_fixed(charts._geometric_mean(l), 2)] for l in lists]
+    assert page["number"] == [charts._number(x) for x in ties]

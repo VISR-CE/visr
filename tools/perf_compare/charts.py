@@ -12,7 +12,6 @@ from decimal import ROUND_HALF_UP, Decimal
 import math
 import re
 from pathlib import Path
-import statistics
 import sys
 import tomllib
 
@@ -215,8 +214,34 @@ def _nice_ceiling(value: float) -> float:
     return 10 * magnitude
 
 
+def _mean(values) -> float:
+    """Arithmetic mean summed left to right, as the page's `mean` does: `statistics.fmean` and Python 3.12's `sum` compensate the sum, so the two can differ by an ulp, which flips a displayed digit at an exact tie."""
+    values = list(values)
+    total = 0.0
+    for value in values:  # not `sum`: Python 3.12 sums floats with compensation
+        total += value
+    return total / len(values)
+
+
+def _to_fixed(value: float, places: int) -> str:
+    """Format like JavaScript's `toFixed`: an exact tie rounds away from zero, not to even."""
+    quantum = Decimal(1).scaleb(-places)
+    return str(Decimal(value).quantize(quantum, rounding=ROUND_HALF_UP)) if places else str(Decimal(value).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _geometric_mean(values) -> float:
+    """The page's `geometricMean`: `exp` of the left-to-right mean of the logs, snapped to 12 significant digits. `exp(log(x))` lands an ulp or so from `x` and V8 and the platform's libm land on different sides, which would decide the last shown digit of a tie (a one-window suite showing 2.65 at one decimal)."""
+    return float(f"{math.exp(_mean(math.log(v) for v in values)):.12g}")
+
+
+def _summarize(column: str, values) -> float:
+    """How a suite's windows (or an Overall's suites) combine for a details column. Mirrored by `summarize` in benchmarks.js."""
+    return (_geometric_mean if DETAILS[column][2] == "geometric" else _mean)(values)
+
+
 def _number(value: float) -> str:
-    return f"{value:.1f}".removesuffix(".0")
+    """Like the page's `number`: one decimal, a tie rounding as JavaScript's `toFixed` does."""
+    return _to_fixed(value, 1).removesuffix(".0")
 
 
 def version_key(entry: dict) -> tuple:
@@ -247,8 +272,7 @@ def _details(rows: list[dict], query: dict) -> dict:
             found[column] = None
         else:
             numbers = [float(value) for value in values]
-            found[column] = (statistics.geometric_mean(numbers) if DETAILS[column][2] == "geometric"
-                             else _mean(numbers))
+            found[column] = _summarize(column, numbers)
     return found
 
 
@@ -291,8 +315,8 @@ def _suite_value(group: list[dict], query: dict, suite: str, device: str) -> tup
     second = query["metrics"][1] if len(query["metrics"]) > 1 else None
     main = query["metrics"][0]
     # A `pair` chart's two values are independent: each is None unless every window reports it.
-    value = {"avg": (statistics.geometric_mean(float(r[main]) for r in rows) if not query.get("pair") or all(r.get(main, "") != "" for r in rows) else None),
-             "low": (statistics.geometric_mean(float(r[second]) for r in rows)
+    value = {"avg": (_geometric_mean(float(r[main]) for r in rows) if not query.get("pair") or all(r.get(main, "") != "" for r in rows) else None),
+             "low": (_geometric_mean(float(r[second]) for r in rows)
                      if second and all(r.get(second, "") != "" for r in rows) else None),
              "details": _details(rows, query), "windows": sorted(usable), "rows": rows}
     if value["avg"] is None and value["low"] is None:
@@ -479,9 +503,9 @@ def _overall_value(entry: dict, covered: list[str]) -> dict:
     for column in {c for p in parts for c in (p.get("details") or {})}:
         values = [(p.get("details") or {}).get(column) for p in parts]
         details[column] = None if any(v is None for v in values) else (
-            statistics.geometric_mean(values) if DETAILS[column][2] == "geometric" else _mean(values))
-    return {"avg": (statistics.geometric_mean(p["avg"] for p in parts) if all(p["avg"] is not None for p in parts) else None), "details": details,
-            "low": (statistics.geometric_mean(p["low"] for p in parts) if all(p["low"] is not None for p in parts) else None),
+            _summarize(column, values))
+    return {"avg": (_geometric_mean(p["avg"] for p in parts) if all(p["avg"] is not None for p in parts) else None), "details": details,
+            "low": (_geometric_mean(p["low"] for p in parts) if all(p["low"] is not None for p in parts) else None),
             "rows": [r for p in parts for r in p["rows"]]}
 
 
@@ -624,21 +648,6 @@ def legend(spec: dict, built: dict | None = None, selected: set[str] | None = No
     marks = spec["chart"].get("marks", [])
     names = spec["series_labels"] if built is None or has_lows(built, selected) else spec["series_labels"][:1]
     return " ".join(f"{marks[i % len(marks)]} {name}" for i, name in enumerate(names))
-
-
-def _mean(values) -> float:
-    """Arithmetic mean summed left to right, as the page's `mean` does: `statistics.fmean` and Python 3.12's `sum` compensate the sum, so the two can differ by an ulp, which flips a displayed digit at an exact tie."""
-    values = list(values)
-    total = 0.0
-    for value in values:  # not `sum`: Python 3.12 sums floats with compensation
-        total += value
-    return total / len(values)
-
-
-def _to_fixed(value: float, places: int) -> str:
-    """Format like JavaScript's `toFixed`: an exact tie rounds away from zero, not to even."""
-    quantum = Decimal(1).scaleb(-places)
-    return str(Decimal(value).quantize(quantum, rounding=ROUND_HALF_UP)) if places else str(Decimal(value).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def _detail_text(entry: dict, columns: list[str]) -> str:
