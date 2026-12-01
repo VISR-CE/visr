@@ -1619,3 +1619,40 @@ def test_a_device_is_not_listed_until_it_has_a_result_in_a_suite_the_page_shows(
     assert charts.devices([row]) == []
     assert charts.devices([row, {**row, "suite": "combat", "status": "not_measured"}]) == []
     assert [d["label"] for d in charts.devices([row, {**row, "suite": "combat"}])] == ["A12 iPad"]
+
+
+def in_app_row(**changes):
+    row = {**snapshot()[0], "machine": "Apple TV HD", "chip": "A8", "suite": "visr",
+           "method": "VISR in-app benchmark report (Full benchmark, presented frames)",
+           "notes": "VISR's own in-app benchmark reports (ABCD2345,EFGH6789; scene a10-heroic, 2 runs); median"}
+    return {**row, **changes}
+
+
+def test_the_page_holds_only_results_of_devices_we_control():
+    """Reports from devices we do not control are profile-tuning data and never page rows. A new device of ours goes in
+    `own_devices.toml`."""
+    own = sheet_fetch.load_own_devices()
+    for path in ("docs/benchmarks/results.csv", "docs/site/benchmarks/results.csv"):
+        for row in charts.load_snapshot(ROOT / path):
+            where = (path, row["label"], row["host"], row["suite"], row["window"])
+            assert not sheet_fetch.is_outside_report(row, own), where
+            assert f"{row['machine']}|{row['chip']}" in own["devices"], where
+
+
+def test_a_report_is_an_outside_one_unless_its_device_and_every_report_code_are_listed():
+    own = {"devices": ["Apple TV HD|A8"], "reports": ["ABCD2345", "EFGH6789"]}
+    assert not sheet_fetch.is_outside_report(in_app_row(), own)
+    assert sheet_fetch.is_outside_report(in_app_row(machine="iPhone 99"), own)
+    assert sheet_fetch.is_outside_report(in_app_row(), {**own, "reports": ["ABCD2345"]})  # the same model, another owner's report
+    assert sheet_fetch.is_outside_report(in_app_row(notes=""), own)
+    # A report is recognized by its method, its notes or its suite; a run of the harness is not a report.
+    for changes in ({"suite": "campaign"}, {"method": ""}, {"method": "", "suite": "campaign"}):
+        assert sheet_fetch.is_outside_report(in_app_row(**changes), {**own, "reports": []}), changes
+    assert not sheet_fetch.is_outside_report(in_app_row(suite="campaign", method="harness", notes=""), {"devices": [], "reports": []})
+
+
+def test_fetch_drops_outside_reports_even_if_the_sheet_still_has_them():
+    rows = [row for row in snapshot_rows() if row["port"] != "opence-web"]
+    text = sheet_export.to_csv(sheet_export.COLUMNS, [*rows, in_app_row(), in_app_row(suite="campaign", machine="iPhone 99")])
+    cleaned = list(csv.DictReader(io.StringIO(sheet_fetch.validate(text))))
+    assert len(cleaned) == len(rows) and not any(sheet_fetch.is_in_app_report(row) for row in cleaned)

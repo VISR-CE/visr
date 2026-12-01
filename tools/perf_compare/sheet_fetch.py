@@ -6,7 +6,9 @@ import argparse
 import csv
 import io
 from pathlib import Path
+import re
 import sys
+import tomllib
 import urllib.parse
 import urllib.request
 
@@ -17,6 +19,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = ROOT / "docs/benchmarks/results.csv"
+OWN_DEVICES = ROOT / "docs/benchmarks/own_devices.toml"
 EXCLUDED_PORTS = ("opence-web",)  # the web build has no data and will not get any
 SHEET_ID = "1tuTJpOxUTbqgzOSDSW-nSvWKL8HkZMVucvNRUIee0t4"
 
@@ -24,6 +27,26 @@ SHEET_ID = "1tuTJpOxUTbqgzOSDSW-nSvWKL8HkZMVucvNRUIee0t4"
 def export_url(sheet_id: str, gid: str) -> str:
     query = urllib.parse.urlencode({"format": "csv", "gid": gid})
     return f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?{query}"
+
+
+def load_own_devices(path: Path = OWN_DEVICES) -> dict:
+    """The devices whose results the page may show, and the in-app reports that were run on them."""
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def is_in_app_report(row: dict) -> bool:
+    """Whether a row comes from a benchmark report the app sends, rather than from a run of the harness."""
+    return row["suite"] == "visr" or any("in-app benchmark report" in row[column].lower() for column in ("method", "notes"))
+
+
+def is_outside_report(row: dict, own: dict) -> bool:
+    """Whether a row is an in-app report that is not known to be ours: its device is not on the list, or one of its report
+    codes is not (a device we do not control can be the same model). Such reports are profile-tuning data and never page rows."""
+    if not is_in_app_report(row):
+        return False
+    match = re.search(r"in-app benchmark reports? \(([A-Z0-9, ]+)", row["notes"])
+    codes = re.findall(r"[A-Z0-9]+", match[1]) if match else []
+    return f"{row['machine']}|{row['chip']}" not in own["devices"] or not codes or not set(codes) <= set(own["reports"])
 
 
 def validate(text: str) -> str:
@@ -42,7 +65,7 @@ def validate(text: str) -> str:
     if missing:
         raise ValueError("the header lacks results columns: " + ", ".join(missing))
     position = {name: table[0].index(name) for name in COLUMNS if name in table[0]}
-    body = []
+    body, own = [], load_own_devices()
     for row in table[1:]:
         if not any(cell.strip() for cell in row):
             continue
@@ -51,6 +74,8 @@ def validate(text: str) -> str:
             continue
         if record["release_kind"] not in RELEASE_KINDS:
             continue  # the snapshot holds released builds only, whatever the sheet carries
+        if is_outside_report(record, own):
+            continue  # the sheet may hold reports from devices we do not control; the page does not
         # Sheets writes booleans as TRUE/FALSE; the snapshot keeps the export's lowercase spelling.
         if record["reference_box"].lower() in ("true", "false"):
             record["reference_box"] = record["reference_box"].lower()

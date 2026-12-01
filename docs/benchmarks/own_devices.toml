@@ -1,0 +1,20 @@
+# The devices whose results the benchmarks page may show, as each row's `machine` and `chip`. Their setup is under our control.
+# Reports from devices we do not control are profile-tuning data: they never become rows of results.csv. Such a device can be a
+# model listed here, so a row from an in-app report (its `notes` give the report codes) also needs every one of its codes in
+# `reports`. `sheet_fetch.py` drops the rows that do not qualify and the tests fail on them.
+
+reports = []
+
+devices = [
+    "Apple TV 4K|A15",
+    "Apple TV HD|A8",
+    "Mac mini|M4",
+    "Mac mini|M6",
+    "Apple Vision Pro|M2",
+    "iPad Air (4th generation)|A14",
+    "iPad Pro 12.9-inch (2nd generation)|A10X",
+    "iPad Pro 12.9-inch (5th generation)|M1",
+    "iPhone 12 Pro|A14",
+    "iPhone 16 Pro|A18 Pro",
+    "iPhone 17 Pro|A19 Pro",
+]
