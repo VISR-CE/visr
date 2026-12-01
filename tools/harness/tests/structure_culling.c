@@ -108,7 +108,7 @@ static struct structure_bsp *fixture_bsp_get(void) { CHECK(global_structure_bsp_
 #define error(level, ...) (log_count++, snprintf(build_log,sizeof(build_log),__VA_ARGS__))
 static void *fixture_malloc(size_t size) { CHECK(size<0x10000000UL,"engine allocation limit"); ++fixture_malloc_calls; fixture_malloc_size=MAX(fixture_malloc_size,size); return allocation_fails || fixture_malloc_calls==fixture_fail_malloc_call ? NULL : malloc(size); }
 static void *fixture_realloc(void *data, size_t size) { CHECK(FALSE,"engine realloc forbidden for culling cache"); return NULL; }
-static void fixture_free(void *data) { CHECK(data!=NULL,"engine debug_free rejects NULL"); free(data); }
+static void fixture_free(void *data) { CHECK(data!=NULL,"the culling cache frees only what it allocated (debug_free takes NULL, this code never passes it)"); free(data); }
 #define malloc fixture_malloc
 #define realloc fixture_realloc
 #define free fixture_free
