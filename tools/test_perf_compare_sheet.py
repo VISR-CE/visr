@@ -1656,3 +1656,22 @@ def test_fetch_drops_outside_reports_even_if_the_sheet_still_has_them():
     text = sheet_export.to_csv(sheet_export.COLUMNS, [*rows, in_app_row(), in_app_row(suite="campaign", machine="iPhone 99")])
     cleaned = list(csv.DictReader(io.StringIO(sheet_fetch.validate(text))))
     assert len(cleaned) == len(rows) and not any(sheet_fetch.is_in_app_report(row) for row in cleaned)
+
+
+def test_the_shared_defaults_never_shrink_the_suites_overall_covers():
+    rows, texts = snapshot(), charts.load_device_text()
+    specs = charts.load_specs(ROOT / "docs/benchmarks/charts", rows)
+    for item in specs:
+        platform_rows = charts.visible_rows([row for row in rows if row["platform"] == item["query"]["platform"]], texts)
+        for device in charts.devices(platform_rows, "", texts):
+            built = charts.model(rows, item["query"], "overall", device["label"], texts)
+            shared = charts.group_defaults(item, specs, rows, "overall", device["label"], texts)
+            own_suites = charts.overall_split(charts._pool(built, None))[0]
+            assert len(charts.overall_split(charts._pool(built, shared))[0]) >= len(own_suites), (item["name"], device["label"])
+
+
+def test_a_port_whose_every_version_overall_leaves_out_defaults_to_its_newest():
+    def build(port, version, *suites):
+        return {"port": port, "version": version, "build": version, "date": "2026-11-01", "value": {}, "suites": dict.fromkeys(suites, True)}
+    entries = [build("a", "1", "campaign", "combat"), build("b", "1", "campaign", "combat"), build("c", "1", "co-op"), build("c", "2", "cutscenes")]
+    assert charts._default_builds(entries, True)["c"]["version"] == "2"

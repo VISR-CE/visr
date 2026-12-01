@@ -318,7 +318,7 @@ def _fallback(rows: list[dict], query: dict) -> dict:
 def _default_builds(entries: list[dict], overall: bool) -> dict[str, dict]:
     """The build each port draws by default: its newest version with data for the suite. For Overall, a port whose pick
     the shared-suites rule leaves out (see `overall_split`) falls back to its next older version with data, so the
-    default selection and the drawn set agree. Mirrored by `defaultBuilds` in benchmarks.js."""
+    default selection and the drawn set agree; a port whose every version it leaves out keeps its newest. Mirrored by `defaultBuilds` in benchmarks.js."""
     candidates: dict[str, list[dict]] = {}
     for entry in sorted(entries, key=version_key, reverse=True):
         if entry["value"] is not None:
@@ -336,7 +336,11 @@ def _default_builds(entries: list[dict], overall: bool) -> dict[str, dict]:
                 moved = True
         if not moved:
             break
-    return {port: items[index[port]] for port, items in candidates.items()}
+    picked = {port: items[index[port]] for port, items in candidates.items()}
+    if overall:
+        for e in overall_split([e for e in entries if picked.get(e["port"]) is e])[2]:
+            picked[e["port"]] = candidates[e["port"]][0]
+    return picked
 
 
 def model(rows: list[dict], query: dict, suite: str, device: str | None = None, device_text: dict | None = None) -> dict:

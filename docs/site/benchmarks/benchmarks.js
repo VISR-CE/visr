@@ -191,7 +191,8 @@ function suiteValue(group, query, suite, device) {
 }
 
 // The build each port draws by default: its newest version with data for the suite. For Overall, a port whose pick the
-// shared-suites rule leaves out falls back to its next older version with data. Mirrors _default_builds in charts.py.
+// shared-suites rule leaves out falls back to its next older version with data, and keeps its newest when every version is left out.
+// Mirrors _default_builds in charts.py.
 function defaultBuilds(entries, overall) {
   const candidates = new Map();
   for (const entry of [...entries].sort((a, b) => compareBuilds(b, a))) {
@@ -209,7 +210,9 @@ function defaultBuilds(entries, overall) {
     }
     if (!moved) break;
   }
-  return new Map([...candidates].map(([port, items]) => [port, items[index.get(port)]]));
+  const chosen = new Map([...candidates].map(([port, items]) => [port, items[index.get(port)]]));
+  if (overall) for (const e of overallSplit(entries.filter((x) => chosen.get(x.port) === x)).left) chosen.set(e.port, candidates.get(e.port)[0]);
+  return chosen;
 }
 
 function model(rows, query, suite, device = null, deviceText = {}) {
