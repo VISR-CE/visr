@@ -249,7 +249,7 @@ def render_page(summary: dict, rows: list[dict], specs: list[dict]) -> str:
              f"The [results spreadsheet]({SHEET_URL}) holds every number. "
              f"The [interactive version]({SITE_PAGE_URL}) adds suites and a choice of builds. The methodology is at the bottom "
              "of this page.", "",
-             "## Results", "", "Campaign suite, newest build of each port. The charts of a platform show the same builds: a port whose newest build has no numbers for one of them also shows its newest build that does.", "", charts.BEGIN, "",
+             "## Results", "", "Campaign suite, newest build of each port. Where that build has no numbers for one of a platform's charts, the port's newest build that has them is also shown; each chart draws the builds it has numbers for.", "", charts.BEGIN, "",
              charts.render_all(rows, specs).rstrip(), "", charts.END, ""]
     lines.extend(methodology(summary, rows))
     return "\n".join(lines).rstrip() + "\n"

@@ -1636,7 +1636,7 @@ def test_the_page_holds_only_results_of_devices_we_control():
         for row in charts.load_snapshot(ROOT / path):
             where = (path, row["label"], row["host"], row["suite"], row["window"])
             assert not sheet_fetch.is_outside_report(row, own), where
-            assert f"{row['machine']}|{row['chip']}" in own["devices"], where
+            assert charts.device_id(row) in own["devices"], where
 
 
 def test_a_report_is_an_outside_one_unless_its_device_and_every_report_code_are_listed():
@@ -1677,3 +1677,34 @@ def test_a_port_whose_every_version_overall_leaves_out_defaults_to_its_newest():
         return {"port": port, "version": version, "build": version, "date": "2026-11-01", "value": {}, "suites": dict.fromkeys(suites, True)}
     entries = [build("a", "1", "campaign", "combat"), build("b", "1", "campaign", "combat"), build("c", "1", "co-op"), build("c", "2", "cutscenes")]
     assert charts._default_builds(entries, True)["c"]["version"] == "2"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_selection_written_to_the_link_is_the_selection_read_from_it():
+    found = shared_page("""
+const out = {};
+for (const group of groups) {
+  const platform = group[0].query.platform, states = {};
+  for (const name of ['every', 'one', 'none', 'default']) {
+    const all = Object.fromEntries(groups.map((g) => [g[0].query.platform, open(g, 'campaign', g[0].box)]));
+    const state = { ...all[platform], models: Object.assign({}, ...Object.values(all).map((s) => s.models)), selected: Object.assign({}, ...Object.values(all).map((s) => s.selected)), views: {}, devices: {}, defaultDevices: {} };
+    const every = group.flatMap((spec) => state.models[spec.slug].entries.map(m.entryKey));
+    const keys = { every, one: every.slice(0, 1), none: [], default: [...state.selected[platform]] }[name];
+    state.selected[platform] = new Set(keys);
+    let url = '';
+    global.location = { pathname: '/benchmarks.html', search: '' };
+    global.history = { replaceState(a, b, text) { url = text; } };
+    m.writeHash(state, groups);
+    // The browser keeps the fragment as written.
+    global.location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '';
+    states[name] = [[...new Set(keys)].sort(), [...m.requestedBuilds(group, state.models, m.readHash())].sort(), url.includes('builds.')];
+  }
+  out[platform] = states;
+}
+console.log(JSON.stringify(out));
+""")
+    assert set(found) == {"Mac", "iPhone/iPad", "Apple TV", "Vision Pro"}
+    for platform, states in found.items():
+        for name, (chosen, read, in_link) in states.items():
+            assert read == chosen, (platform, name)
+            assert in_link == (name != "default" and chosen != states["default"][0]), (platform, name)

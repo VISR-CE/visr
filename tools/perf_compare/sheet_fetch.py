@@ -13,8 +13,10 @@ import urllib.parse
 import urllib.request
 
 try:
+    from .charts import device_id
     from .sheet_export import COLUMNS, OPTIONAL, RELEASE_KINDS
 except ImportError:
+    from charts import device_id
     from sheet_export import COLUMNS, OPTIONAL, RELEASE_KINDS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,7 +49,7 @@ def is_outside_report(row: dict, own: dict) -> bool:
         return False
     match = re.search(r"in-app benchmark reports? \(([A-Z0-9, ]+)", row["notes"])
     codes = re.findall(r"[A-Z0-9]+", match[1]) if match else []
-    return f"{row['machine']}|{row['chip']}" not in own["devices"] or not codes or not set(codes) <= set(own["reports"])
+    return device_id(row) not in own["devices"] or not codes or not set(codes) <= set(own["reports"])
 
 
 def validate(text: str) -> str:

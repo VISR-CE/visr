@@ -8,7 +8,7 @@ The [results spreadsheet](https://docs.google.com/spreadsheets/d/1tuTJpOxUTbqgzO
 
 ## Results
 
-Campaign suite, newest build of each port. The charts of a platform show the same builds: a port whose newest build has no numbers for one of them also shows its newest build that does.
+Campaign suite, newest build of each port. Where that build has no numbers for one of a platform's charts, the port's newest build that has them is also shown; each chart draws the builds it has numbers for.
 
 <!-- BEGIN CHARTS -->
 
