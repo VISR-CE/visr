@@ -1218,7 +1218,7 @@ def test_the_device_picked_decides_which_rows_a_chart_draws():
 def test_every_devices_frame_budget_is_its_play_cap_or_the_lowest_cap_of_its_runs():
     rows = snapshot()
     texts = charts.load_device_text()
-    expected = {"A10X iPad Pro": 30, "A14 iPad Air": 60, "A19 Pro iPhone 17 Pro": 60, "M1 iPad Pro": 120, "Apple TV 4K": 60, "Apple TV HD": 30, "M2 Vision Pro": 90}
+    expected = {"A10X iPad Pro": 30, "A14 iPad Air": 60, "A14 iPhone 12 Pro": 60, "A19 Pro iPhone 17 Pro": 60, "M1 iPad Pro": 120, "Apple TV 4K": 60, "Apple TV HD": 30, "M2 Vision Pro": 90}
     seen = set()
     for item in charts.load_specs(ROOT / "docs/benchmarks/charts", rows):
         if not item["query"].get("budget"):
@@ -1342,11 +1342,10 @@ def test_merged_devices_have_no_picker_entry_and_no_builds_on_the_page():
     rows, texts = snapshot(), charts.load_device_text()
     phones = [row for row in rows if row["platform"] == "iPhone/iPad"]
     assert [d["label"] for d in charts.devices(charts.visible_rows(phones, texts), "M1 iPad Pro", texts)] == [
-        "M1 iPad Pro", "A14 iPad Air", "A10X iPad Pro", "A19 Pro iPhone 17 Pro"]
-    assert {d["label"] for d in charts.devices(phones)} - {d["label"] for d in charts.devices(charts.visible_rows(phones, texts))} == {
-        "A14 iPhone 12 Pro", "A18 Pro iPhone 16 Pro"}
+        "M1 iPad Pro", "A14 iPad Air", "A10X iPad Pro", "A14 iPhone 12 Pro", "A19 Pro iPhone 17 Pro"]
+    assert {d["label"] for d in charts.devices(phones)} - {d["label"] for d in charts.devices(charts.visible_rows(phones, texts))} == {"A18 Pro iPhone 16 Pro"}
     query = {"platform": "iPhone/iPad", "metrics": ["fps_avg"], "filter": {}}
-    hidden_hosts = {row["host"] for row in phones if row["machine"] in ("iPhone 12 Pro", "iPhone 16 Pro")}
+    hidden_hosts = {row["host"] for row in phones if row["machine"] == "iPhone 16 Pro"}
     for device in ("M1 iPad Pro", "A19 Pro iPhone 17 Pro"):
         built = charts.model(rows, query, "campaign", device, texts)
         assert not [e for e in built["entries"] if e["label"] in hidden_hosts]
@@ -1372,9 +1371,7 @@ def test_hidden_devices_leave_no_port_or_build_out_of_the_page_silently():
             key = (row["port"], row["version"], row["build"])
             if key not in shown:
                 only_hidden.setdefault((platform, *key), set()).add(row["host"])
-    # The iPhone 12 Pro is merged into the iPad Air on the page, so VISR 0.6.13 (measured only on the 12 Pro) stays in results.csv and the sheet.
-    allowed = {("iPhone/iPad", "visr", "0.6.13", "20261106.201647"): {"A14 iPhone 12 Pro"}}
-    assert only_hidden == allowed
+    assert only_hidden == {}
 
 
 def test_the_picker_and_paragraph_use_each_devices_plain_name():
@@ -1383,7 +1380,7 @@ def test_the_picker_and_paragraph_use_each_devices_plain_name():
     for platform in ("iPhone/iPad", "Mac", "Apple TV", "Vision Pro"):
         platform_rows = charts.visible_rows([row for row in rows if row["platform"] == platform], texts)
         names[platform] = [d["name"] for d in charts.devices(platform_rows, "", texts)]
-    assert names == {"iPhone/iPad": ["iPad Air (4th generation)", "iPad Pro (2nd generation)", "iPad Pro M1", "iPhone 17 Pro"],
+    assert names == {"iPhone/iPad": ["iPad Air (4th generation)", "iPad Pro (2nd generation)", "iPad Pro M1", "iPhone 12 Pro", "iPhone 17 Pro"],
                      "Mac": ["Mac mini M4", "Mac mini M6"], "Apple TV": ["Apple TV 4K", "Apple TV HD"], "Vision Pro": ["M2 Vision Pro"]}
     query = {"platform": "iPhone/iPad", "metrics": ["fps_avg"], "filter": {}}
     built = charts.model(rows, query, "campaign", "A19 Pro iPhone 17 Pro", texts)
@@ -1514,6 +1511,12 @@ console.log(JSON.stringify(out));
     rows, texts = snapshot(), charts.load_device_text()
     specs = charts.load_specs(ROOT / "docs/benchmarks/charts", rows)
     assert {tuple(v["view"][:1]) for v in views} == {(s["query"]["platform"],) for s in specs}
+    # Every device the pickers offer was opened, the two A14 devices each with its own builds.
+    assert {tuple(v["view"][:2]) for v in views} == {(platform, d["label"]) for platform in {s["query"]["platform"] for s in specs}
+                                                    for d in charts.devices(charts.visible_rows([r for r in rows if r["platform"] == platform], texts))}
+    ticked = {v["view"][1]: {key for found in v["ticked"].values() for key in found} for v in views
+              if v["view"][0] == "iPhone/iPad" and v["view"][2:] == ["campaign", "default"]}
+    assert all(any(key.startswith("visr@") for key in ticked[device]) for device in ("A14 iPhone 12 Pro", "A14 iPad Air", "M1 iPad Pro"))
     for v in views:
         platform, device, suite, name = v["view"]
         for slug, found in v["bands"].items():
