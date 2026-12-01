@@ -21,26 +21,26 @@ play_fps = 30
 ["A18 Pro iPhone 16 Pro"]
 hidden = true
 
-# Plain names for the picker, the chart titles and the paragraphs (Nov 4, 2026).
+# Plain names for the picker, the chart titles and the paragraphs, with the chip in parentheses for iPhones and iPads.
 
 ["A19 Pro iPhone 17 Pro"]
-display = "iPhone 17 Pro"
+display = "iPhone 17 Pro (A19 Pro)"
 
 ["A14 iPhone 12 Pro"]
-display = "iPhone 12 Pro"
+display = "iPhone 12 Pro (A14)"
 
 ["A20 Pro iPhone Duo"]
-display = "iPhone Duo"
+display = "iPhone Duo (A20 Pro)"
 
 ["A14 iPad Air"]
-display = "iPad Air (4th generation)"
+display = "iPad Air (A14)"
 
 ["M1 iPad Pro"]
-display = "iPad Pro M1"
+display = "iPad Pro (M1)"
 play_fps = 120
 
 ["A10X iPad Pro"]
-display = "iPad Pro (2nd generation)"
+display = "iPad Pro (A10X)"
 
 ["M4 Mac mini"]
 display = "Mac mini M4"

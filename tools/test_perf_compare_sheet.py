@@ -1246,7 +1246,7 @@ def test_paragraphs_name_the_device_shown_and_its_rate():
     assert charts.fill_device_text(paragraph, "Apple TV 4K", texts) == (
         "Measured on an Apple TV 4K (3rd generation) from runs presented at the frame caps of its profile: 60 fps in play, 30 fps in cutscenes.")
     # No entry: the label with its article, and the display rate.
-    assert charts.fill_device_text(paragraph, "M1 iPad Pro", texts) == "Measured on an iPad Pro M1 from runs presented at the display rate."
+    assert charts.fill_device_text(paragraph, "M1 iPad Pro", texts) == "Measured on an iPad Pro (M1) from runs presented at the display rate."
     assert charts.fill_device_text("{device}", "M6 Mac mini", texts) == "a Mac mini M6"
     assert charts.with_article("Mac mini") == "a Mac mini" and charts.with_article("A14 iPad Air") == "an A14 iPad Air"
 
@@ -1380,16 +1380,18 @@ def test_the_picker_and_paragraph_use_each_devices_plain_name():
     for platform in ("iPhone/iPad", "Mac", "Apple TV", "Vision Pro"):
         platform_rows = charts.visible_rows([row for row in rows if row["platform"] == platform], texts)
         names[platform] = [d["name"] for d in charts.devices(platform_rows, "", texts)]
-    assert names == {"iPhone/iPad": ["iPad Air (4th generation)", "iPad Pro (2nd generation)", "iPad Pro M1", "iPhone 12 Pro", "iPhone 17 Pro"],
+    assert names == {"iPhone/iPad": ["iPad Air (A14)", "iPad Pro (A10X)", "iPad Pro (M1)", "iPhone 12 Pro (A14)", "iPhone 17 Pro (A19 Pro)"],
                      "Mac": ["Mac mini M4", "Mac mini M6"], "Apple TV": ["Apple TV 4K", "Apple TV HD"], "Vision Pro": ["M2 Vision Pro"]}
     query = {"platform": "iPhone/iPad", "metrics": ["fps_avg"], "filter": {}}
     built = charts.model(rows, query, "campaign", "A19 Pro iPhone 17 Pro", texts)
-    assert (built["box"], built["name"]) == ("A19 Pro iPhone 17 Pro", "iPhone 17 Pro")
-    assert charts.chart_title({"chart": {}}, built, "campaign").endswith(", iPhone 17 Pro")
-    assert charts.fill_device_text("{device}", built["box"], texts) == "an iPhone 17 Pro"
+    assert (built["box"], built["name"]) == ("A19 Pro iPhone 17 Pro", "iPhone 17 Pro (A19 Pro)")
+    assert charts.chart_title({"chart": {}}, built, "campaign").endswith(", iPhone 17 Pro (A19 Pro)")
+    assert charts.fill_device_text("{device}", built["box"], texts) == "an iPhone 17 Pro (A19 Pro)"
     # The name or the label picks the device alike.
     phones = [row for row in rows if row["platform"] == "iPhone/iPad"]
-    assert charts.pick_device(phones, "iPhone 17 Pro", texts)["label"] == "A19 Pro iPhone 17 Pro"
+    assert charts.pick_device(phones, "iPhone 17 Pro (A19 Pro)", texts)["label"] == "A19 Pro iPhone 17 Pro"
+    # Links hold the label, so the plain name can change without breaking them.
+    assert all(charts.pick_device(phones, d["label"], texts) == d for d in charts.devices(phones, "", texts))
 
 
 def test_every_published_row_with_cpu_or_gpu_time_appears_on_the_page_or_is_an_intentional_exclusion():

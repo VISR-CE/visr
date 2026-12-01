@@ -73,7 +73,7 @@ Not measured: [VISR 0.6.0](https://github.com/VISR-CE/visr/releases/tag/visr-v0.
 
 ### iPhone and iPad
 
-Measured on an iPad Pro M1 from runs presented at the display rate. Bars show median CPU time and median GPU time per frame in milliseconds, CPU above GPU for each build, on an axis that ends at the frame budget at the display rate. Lower is better. A build that reports only one of the two is drawn with that bar alone; builds that report neither are listed as not reported. The FPS view shows average fps with the 1% low fps directly below it.
+Measured on an iPad Pro (M1) from runs presented at the display rate. Bars show median CPU time and median GPU time per frame in milliseconds, CPU above GPU for each build, on an axis that ends at the frame budget at the display rate. Lower is better. A build that reports only one of the two is drawn with that bar alone; builds that report neither are listed as not reported. The FPS view shows average fps with the 1% low fps directly below it.
 
 ```mermaid
 ---
@@ -86,7 +86,7 @@ config:
       plotColorPalette: "#1fa9d4, #ffc24d"
 ---
 xychart-beta horizontal
-    title "Campaign: CPU and GPU Frame Time (ms) against the 8.3 ms frame budget, iPad Pro M1"
+    title "Campaign: CPU and GPU Frame Time (ms) against the 8.3 ms frame budget, iPad Pro (M1)"
     x-axis "Port and version" ["VISR 0.6.23", "Beeman apple-v0.3.0", "ChupathingyCE iOS v0.4.1", "HaloPad v0.3.17"]
     y-axis "Milliseconds per frame" 0 --> 8.3
     bar [3, 5.3, 4.3, 5.1]
@@ -103,7 +103,7 @@ Not measured: [VISR 0.6.18 (iPad Pro 12.9-inch (5th generation))](https://github
 
 #### iPhone and iPad: frame rate
 
-Measured on an iPad Pro M1 from runs presented at the display rate. Frame rate in frames per second; a missed frame shows here even when the work per frame above is low. Bars show average fps and 1% low fps (the slowest 1% of frames); the table lists the share of frames that arrive on time, within 5% of the display interval.
+Measured on an iPad Pro (M1) from runs presented at the display rate. Frame rate in frames per second; a missed frame shows here even when the work per frame above is low. Bars show average fps and 1% low fps (the slowest 1% of frames); the table lists the share of frames that arrive on time, within 5% of the display interval.
 
 ```mermaid
 ---
@@ -116,7 +116,7 @@ config:
       plotColorPalette: "#1fa9d4, #ffc24d"
 ---
 xychart-beta horizontal
-    title "Campaign: fps at display rate, iPad Pro M1"
+    title "Campaign: fps at display rate, iPad Pro (M1)"
     x-axis "Port and version" ["VISR 0.6.23", "117-vision b25332ef9", "Beeman apple-v0.3.0", "ChupathingyCE iOS v0.4.1", "HaloPad v0.3.17"]
     y-axis "Frames per second" 0 --> 200
     bar [120.3, 23.9, 106.9, 119.9, 119.1]
