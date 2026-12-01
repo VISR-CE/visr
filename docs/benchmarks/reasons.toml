@@ -27,6 +27,9 @@
 "no tvOS development profile for this port" = "The release ships a tvOS app, but no tvOS development profile for it lists this Apple TV, so it cannot be installed here, and its timing hook that records frame times exists only for iOS."
 "second split-screen player never joined" = "The host never had both local split-screen players in any of the three rounds, so the co-op window could not be measured."
 "a round did not finish" = "One round did not finish because the app closed its console connection, so fewer than three valid rounds were recorded."
+"ANGLE/Metal context failed on A10X" = "HaloPad 0.3.17 starts and runs the game on this iPad, but the screen stays black: its log says \"Xbox: ANGLE/Metal context failed: EGL 0x3000\", with and without our frame-timing hooks, so no frames are drawn. Tested on November 30, 2026; its README asks for iPadOS 17.4 or later and documents no other renderer."
+"does not run on A10X iPad: ANGLE Metal has no ES3 configuration" = "The app starts and then stops: its own log says \"FATAL: ANGLE Metal has no ES3 configuration\" on this iPad Pro 12.9-inch (2nd generation, A10X, iPadOS 17.7.11). Tested on November 30, 2026 with release apple-v0.3.0."
+"no window on tvOS (v0.9.2b)" = "The Apple TV app, built from the project's source with the steps in its README (version 0.3.0), runs the game but cannot make a window: its log says \"SDL_CreateWindow failed: OpenGL support is either not configured in SDL or not available in current SDL video driver (uikit) or platform\", so nothing is shown, and tvOS ends the app after about 10 seconds. The same error appears in the packaging project's own v0.5.0 Apple TV app. Tested on November 30, 2026 on the Apple TV HD with tvOS 26.6.1."
 
 [patterns]
 # {suite} and {suites} are filled from the code.
