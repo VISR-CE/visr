@@ -1,4 +1,6 @@
-/* A touch press survives until every reader in one guest input frame sees it. */
+/* A press the host makes (a tap, the Siri Remote, a pause of its own) survives until every reader in one guest input
+   frame sees it: the guest reads the pad for the glyphs and again for the game, so a press must not be a one-shot that
+   its first reader takes. */
 #ifndef HALO_HOST_TOUCH_LATCH_H
 #define HALO_HOST_TOUCH_LATCH_H
 #include <stdatomic.h>

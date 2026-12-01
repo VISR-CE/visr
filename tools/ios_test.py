@@ -280,12 +280,12 @@ for sanitizer in ('thread', 'address,undefined'):
 # while main ticks, under the thread sanitizer too
 tv_source = 'port/ios/host/host_tv.m'
 tv_state = [line for line in (ROOT / tv_source).read_text().splitlines() if re.match(
-    r'static (?:_Atomic bool remote_down|struct host_gamepad_merge merge|_Atomic bool text_input_blocked_flag|'
+    r'static (?:_Atomic bool remote_down|struct host_touch_latch remote_latched|struct host_gamepad_merge merge|_Atomic bool text_input_blocked_flag|'
     r'bool text_prompt_gate)\b', line)]
-if len(tv_state) != 4:
+if len(tv_state) != 5:
     raise SystemExit(f'{tv_source}: the remote latch, merge or text gate state moved: {tv_state}')
 (BUILD / 'tv_gamepad_gate.inc').write_text('\n'.join(tv_state + [probe_source.inline(tv_source, name) for name in (
-    'remote_button', 'remote_event', 'remote_read', 'host_ios_touch_reset', 'text_input_blocked_cached',
+    'remote_button', 'remote_event', 'remote_read', 'host_ios_touch_reset', 'host_ios_touch_frame', 'text_input_blocked_cached',
     'text_input_blocked_now', 'host_tv_text_prompt_tick', 'aim_owned', 'host_ios_gamepads', 'host_ios_gamepad_physical',
     'host_ios_gamepad_type', 'host_ios_gamepad_axis', 'host_ios_gamepad_button')]) + '\n')
 for sanitizer in ('thread', 'address,undefined'):

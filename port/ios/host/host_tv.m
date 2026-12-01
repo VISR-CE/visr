@@ -12,6 +12,7 @@
 #include <stdatomic.h>
 #include "host_config.h"
 #include "host_gamepad_merge.h"
+#include "host_touch_latch.h"
 #include <stdlib.h>
 
 /* The Siri Remote isn't a joystick (host_main.m), so SDL delivers its presses
@@ -56,11 +57,12 @@ static bool text_input_blocked_cached(void);
 #else
 #define text_input_blocked_cached() false
 #endif
-/* Remote presses latch until the game reads them: a swipe's key down and up
-   arrive together, and a slow frame could otherwise miss a short press. The
-   event filter writes them on the thread that pushes the key (main) and pad
-   reads take them on whichever thread reads, so they are atomics. */
-static _Atomic bool remote_down[SDL_GAMEPAD_BUTTON_COUNT], remote_latched[SDL_GAMEPAD_BUTTON_COUNT];
+/* Remote presses latch until the game reads them, for the rest of that input frame
+   (host_touch_latch.h): a swipe's key down and up arrive together, and a slow frame could
+   otherwise miss a short press. The event filter writes them on the thread that pushes the
+   key (main) and pad reads see them on whichever thread reads, so they are atomics. */
+static _Atomic bool remote_down[SDL_GAMEPAD_BUTTON_COUNT];
+static struct host_touch_latch remote_latched[SDL_GAMEPAD_BUTTON_COUNT];
 
 static int remote_button(SDL_Scancode key) {
     switch(key) {
@@ -90,13 +92,13 @@ static bool SDLCALL remote_event(void *userdata,SDL_Event *event) {
     if(text_input_blocked_cached())return false;
     if(!event->key.repeat) {
         atomic_store(&remote_down[button],event->key.down);
-        if(event->key.down)atomic_store(&remote_latched[button],true);
+        if(event->key.down)host_touch_latch_press(&remote_latched[button]);
     }
     return false;
 }
 static bool remote_read(int button) {
     if(button<0 || button>=SDL_GAMEPAD_BUTTON_COUNT)return false;
-    bool latched=atomic_exchange(&remote_latched[button],false);
+    bool latched=host_touch_latch_read(&remote_latched[button]);
     return atomic_load(&remote_down[button]) || latched;
 }
 
@@ -117,7 +119,10 @@ void host_ios_touch_initialize(void) {
     SDL_SetEventFilter(remote_event,NULL);
 }
 void host_ios_touch_reset(void) {
-    for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++){atomic_store(&remote_down[i],false);atomic_store(&remote_latched[i],false);}
+    for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++){atomic_store(&remote_down[i],false);atomic_store(&remote_latched[i].state,0);}
+}
+void host_ios_touch_frame(void) {
+    for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)host_touch_latch_frame(&remote_latched[i]);
 }
 
 void host_ios_touch_attach(SDL_Window *window) {

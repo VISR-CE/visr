@@ -680,7 +680,7 @@ static int next_event(SDL_Event *event)
 
 int host_sdl_poll_event(void *event)
 {
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV || TARGET_OS_VISION
 	/* Retire only presses returned by the previous guest input frame. */
 	host_ios_touch_frame();
 #endif

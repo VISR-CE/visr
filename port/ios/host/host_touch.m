@@ -28,7 +28,8 @@ app launch on, the controls stay hidden and take no touches */
 static atomic_int gameplay_active;
 static BOOL touch_overlay_off(void) { return atomic_load(&menu_up)!=0||atomic_load(&gameplay_active)==0; }
 int host_ios_touch_blocked(void) { return host_touch_replay_blocked(&replay_gate); }
-static atomic_int pause_pending;
+/* a press of Start the host makes (host_ios_touch_pause) */
+static struct host_touch_latch pause_latch;
 static struct host_touch_latch button_latches[SDL_GAMEPAD_BUTTON_COUNT];
 static struct host_touch_latch trigger_latches[2];
 int host_ios_app_on_mac(void)
@@ -36,7 +37,7 @@ int host_ios_app_on_mac(void)
     if(@available(iOS 14.0,*)) return NSProcessInfo.processInfo.isiOSAppOnMac?1:0;
     return 0;
 }
-void host_ios_touch_pause(void) { if (!host_touch_replay_blocked(&replay_gate)) atomic_store(&pause_pending,1); }
+void host_ios_touch_pause(void) { if (!host_touch_replay_blocked(&replay_gate)) host_touch_latch_press(&pause_latch); }
 static SDL_Joystick *touch_joystick;
 /* the touch controls' pad and the hardware controller it merges (host_gamepad_merge.h) */
 static struct host_gamepad_merge merge;
@@ -121,7 +122,7 @@ int host_ios_gamepad_button(SDL_Gamepad *pad,int button) {
     int physical_down=physical && SDL_GetGamepadButton(physical,button);
     if(physical_down)atomic_store(&glyph_touch_active,0);
     if(button==SDL_GAMEPAD_BUTTON_START && host_gamepad_merge_is_virtual(&merge,pad) && !host_touch_replay_blocked(&replay_gate) &&
-        atomic_exchange(&pause_pending,0))
+        host_touch_latch_read(&pause_latch))
         return 1;
     return (!(host_gamepad_merge_is_virtual(&merge,pad) && (host_touch_replay_blocked(&replay_gate) ||
                 (touch_menu_up() && !touch_menu_button(button)))) &&
@@ -130,6 +131,8 @@ int host_ios_gamepad_button(SDL_Gamepad *pad,int button) {
         physical_down;
 }
 void host_ios_touch_frame(void) {
+    /* (a pause asked for under a sheet, as when the external display goes away, still counts after it) */
+    host_touch_latch_frame(&pause_latch);
     /* The game's input waits under a share sheet or the audio output panel;
        a tap made there must not reach the game when it closes. */
     if(host_window_up() || host_audio_output_up()) {
@@ -152,7 +155,7 @@ void host_ios_touch_frame(void) {
 void host_ios_touch_reset(void) {
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)atomic_store(&button_latches[i].state,0);
     for(int i=0;i<2;i++)atomic_store(&trigger_latches[i].state,0);
-    atomic_store(&pause_pending,0);
+    atomic_store(&pause_latch.state,0);
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)button_state(i,NO);
     for(int i=0;i<SDL_GAMEPAD_AXIS_COUNT;i++)axis_state(i,i>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER?-1:0);
 }

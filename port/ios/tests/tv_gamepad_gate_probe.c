@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "host_gamepad_merge.h"
+#include "host_touch_latch.h"
 #include "thread_passes.h"
 
 static _Thread_local int on_main;
@@ -106,13 +107,27 @@ int main(void) {
     assert(host_ios_gamepad_physical(&remote) == &hardware);
     assert(host_ios_gamepad_type(&remote) == SDL_GAMEPAD_TYPE_PS5);
 
-    /* a swipe's down and up together: the remote's key is consumed and read once */
-    assert(!key(SDL_SCANCODE_RETURN, true) && !key(SDL_SCANCODE_RETURN, false));
-    assert(host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_SOUTH));
-    assert(!host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_SOUTH));
+    /* a swipe's down and up together, from every key the remote has: it waits through event polls, both of the guest's
+       reads in one input frame see it (xinput_sdl.c reads the pad for the glyphs, then for the game), and the next
+       frame does not. Bug class: a press consumed by a read that is not the game's. */
+    const SDL_Scancode keys[] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_PAUSE };
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(*keys); i++) {
+        int button = remote_button(keys[i]);
+        assert(button >= 0);
+        assert(!key(keys[i], true) && !key(keys[i], false));
+        host_ios_touch_frame();
+        host_ios_touch_frame();
+        assert(host_ios_gamepad_button(&remote, button));
+        assert(host_ios_gamepad_button(&remote, button));
+        host_ios_touch_frame();
+        assert(!host_ios_gamepad_button(&remote, button));
+    }
     /* a held key reads until it is let go */
     key(SDL_SCANCODE_UP, true);
     assert(host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_DPAD_UP));
+    assert(host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_DPAD_UP));
+    host_ios_touch_frame();
     assert(host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_DPAD_UP));
     key(SDL_SCANCODE_UP, false);
     assert(!host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_DPAD_UP));
@@ -131,7 +146,7 @@ int main(void) {
     assert(!host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_WEST));
     assert(host_ios_gamepad_axis(&remote, SDL_GAMEPAD_AXIS_LEFTX) == 0);
     assert(!host_ios_gamepad_button(&hardware, SDL_GAMEPAD_BUTTON_WEST));
-    assert(!key(SDL_SCANCODE_RETURN, true) && !atomic_load(&remote_latched[SDL_GAMEPAD_BUTTON_SOUTH]));
+    assert(!key(SDL_SCANCODE_RETURN, true) && !atomic_load(&remote_latched[SDL_GAMEPAD_BUTTON_SOUTH].state));
     key(SDL_SCANCODE_RETURN, false);
 
     /* the dialog gone with a button still held: still blocked, and a tick off main decides nothing */
@@ -140,7 +155,7 @@ int main(void) {
     host_tv_text_prompt_tick();
     assert(text_input_blocked_cached());
     atomic_store(&hardware_down, false);
-    atomic_store(&remote_latched[SDL_GAMEPAD_BUTTON_SOUTH], true);
+    host_touch_latch_press(&remote_latched[SDL_GAMEPAD_BUTTON_SOUTH]);
     pthread_t thread;
     assert(pthread_create(&thread, NULL, tick_off_main, NULL) == 0 && pthread_join(thread, NULL) == 0);
     assert(text_input_blocked_cached());

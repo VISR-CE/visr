@@ -6,6 +6,7 @@ import tempfile
 from unittest import SkipTest
 
 from probekit import cc
+from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,6 +40,7 @@ def test_paused_touch_input_and_shared_hardware():
     glyph_state = next(line for line in source.splitlines()
                        if line.startswith("static atomic_int glyph_touch_active"))
     primary_pad = next(line for line in source.splitlines() if line.startswith("static SDL_Gamepad *primary_pad("))
+    pause = probe_source.inline("port/ios/host/host_touch.m", "host_ios_touch_pause")
     if not cc.available():
         raise SkipTest("A C compiler is required for the touch pause probe")
     harness = r'''
@@ -61,7 +63,6 @@ enum { SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WES
        SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, SDL_GAMEPAD_BUTTON_TOUCHPAD, SDL_GAMEPAD_BUTTON_MISC2,
        SDL_GAMEPAD_BUTTON_MISC3, SDL_GAMEPAD_BUTTON_MISC4, SDL_GAMEPAD_BUTTON_MISC5,
        SDL_GAMEPAD_BUTTON_MISC6, SDL_GAMEPAD_BUTTON_COUNT };
-static atomic_int pause_pending;
 __GLYPH_STATE__
 enum { SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, SDL_GAMEPAD_AXIS_RIGHTX,
        SDL_GAMEPAD_AXIS_RIGHTY, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_COUNT };
@@ -94,6 +95,13 @@ static void SDL_SetJoystickVirtualAxis(SDL_Gamepad *pad, int axis, Sint16 value)
 __SETTERS__
 __READER__
 __FRAME_RESET__
+__PAUSE__
+/* every button, as sdl_gamepad_state reads the pad */
+static unsigned pad_read(void) {
+    unsigned down = 0;
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) down |= (unsigned)host_ios_gamepad_button(&touch, b) << b;
+    return down;
+}
 int main(void) {
     for (int axis = 0; axis < 6; axis++)
         assert(host_ios_gamepad_axis(&touch, axis) == touch.axes[axis]);
@@ -140,7 +148,7 @@ int main(void) {
     assert(host_ios_gamepad_button(&touch, SDL_GAMEPAD_BUTTON_WEST) == 1);
     merge.primary = 0;
     /* The pause button still works from touch while a menu is up. */
-    touch.buttons[SDL_GAMEPAD_BUTTON_START] = 0; pause_pending = 1;
+    touch.buttons[SDL_GAMEPAD_BUTTON_START] = 0; host_ios_touch_pause();
     assert(host_ios_gamepad_button(&touch, SDL_GAMEPAD_BUTTON_START) == 1);
     /* A released tap survives event polls until a read, then all reads in
        that input frame agree. Removing the latch must fail these checks. */
@@ -161,6 +169,30 @@ int main(void) {
         host_ios_touch_frame();
         assert(host_ios_gamepad_axis(&touch, axis) == 0);
     }
+    /* Every one-shot button a host hands the pad, read as the guest reads it (xinput_sdl.c's XInputGetState): the whole
+       pad for the prompts' glyphs, then the whole pad for the game, in one input frame. The game's read must see it,
+       and the next frame must not. Bug class: a press consumed by a read that is not the game's. The last one is the
+       flat half's PAUSE (and the pause when an external display goes away). */
+    for (int b = 0; b <= SDL_GAMEPAD_BUTTON_COUNT; b++) {
+        int button = b == SDL_GAMEPAD_BUTTON_COUNT ? SDL_GAMEPAD_BUTTON_START : b;
+        if (b == SDL_GAMEPAD_BUTTON_COUNT) host_ios_touch_pause();
+        else { button_state(b, YES); button_state(b, NO); }
+        host_ios_touch_frame(); host_ios_touch_frame();
+        (void)pad_read();
+        assert(pad_read() == 1u << button);
+        host_ios_touch_frame();
+        assert(pad_read() == 0);
+    }
+    /* A share sheet keeps the pause of a display lost under it; the reads under it are not the pad's. */
+    host_ios_touch_pause(); sheet_up = 1; host_ios_touch_frame(); sheet_up = 0; host_ios_touch_frame();
+    (void)pad_read();
+    assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
+    /* Reset and a replay drop it. */
+    host_ios_touch_pause(); host_ios_touch_reset();
+    assert(pad_read() == 0);
+    atomic_store(&replay_gate.active, 1); host_ios_touch_pause();
+    atomic_store(&replay_gate.active, 0);
+    assert(pad_read() == 0);
     /* A new press after a read must survive the next poll even if it was
        released before that poll. */
     button_state(SDL_GAMEPAD_BUTTON_SOUTH, YES); button_state(SDL_GAMEPAD_BUTTON_SOUTH, NO);
@@ -259,6 +291,7 @@ int main(void) {
         executable = Path(temporary) / "touch_pause"
         probe.write_text(harness.replace("__READER__", reader).replace("__GLYPH_STATE__", glyph_state)
                          .replace("__LATCHES__", latches).replace("__SETTERS__", setters)
+                         .replace("__PAUSE__", pause)
                          .replace("__FRAME_RESET__", frame_reset).replace("__PRIMARY_PAD__", primary_pad))
         # SDL itself is not needed (nor installed on every CI runner): host_gamepad_merge.h gets these few names
         (Path(temporary) / "SDL3").mkdir()
