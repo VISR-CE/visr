@@ -1174,18 +1174,24 @@ def snapshot():
     return charts.load_snapshot(ROOT / "docs/benchmarks/results.csv")
 
 
+def frozen_rows():
+    """Rows for the chart-behavior tests below, frozen so that new benchmark data cannot break them: the Apple TV rows as of
+    the 0.6.23 Apple TV HD data, and one row per Mac and Vision Pro host. Tests about the live data read `snapshot()`."""
+    return charts.load_snapshot(ROOT / "tools/fixtures/benchmark-chart-rows.csv")
+
+
 def apple_tv_rows():
-    return [row for row in snapshot() if row["platform"] == "Apple TV"]
+    return [row for row in frozen_rows() if row["platform"] == "Apple TV"]
 
 
 def test_a_platforms_devices_are_listed_by_label_with_the_default_first():
     rows = apple_tv_rows()
     assert [d["label"] for d in charts.devices(rows)] == ["Apple TV 4K", "Apple TV HD"]
     assert [d["label"] for d in charts.devices(rows, "Apple TV HD")] == ["Apple TV HD", "Apple TV 4K"]
-    mac = [row for row in snapshot() if row["platform"] == "Mac"]
+    mac = [row for row in frozen_rows() if row["platform"] == "Mac"]
     assert {d["label"] for d in charts.devices(mac)} == {"M4 Mac mini", "M6 Mac mini"}
     # One device's hosts can differ in spelling; the label is the one that starts with the chip.
-    vision = [row for row in snapshot() if row["platform"] == "Vision Pro"]
+    vision = [row for row in frozen_rows() if row["platform"] == "Vision Pro"]
     assert [d["label"] for d in charts.devices(vision)] == ["M2 Vision Pro"]
 
 
@@ -1343,7 +1349,7 @@ console.log(JSON.stringify(out));
 
 
 def test_merged_devices_have_no_picker_entry_and_no_builds_on_the_page():
-    rows, texts = snapshot(), charts.load_device_text()
+    rows, texts = frozen_rows(), charts.load_device_text()
     phones = [row for row in rows if row["platform"] == "iPhone/iPad"]
     assert [d["label"] for d in charts.devices(charts.visible_rows(phones, texts), "M1 iPad Pro", texts)] == [
         "M1 iPad Pro", "A14 iPad Air", "A10X iPad Pro", "A14 iPhone 12 Pro", "A19 Pro iPhone 17 Pro"]
@@ -1364,9 +1370,9 @@ def test_no_chart_defaults_to_a_merged_device():
 
 
 def test_hidden_devices_leave_no_port_or_build_out_of_the_page_silently():
-    """Lists the builds whose rows are all on merged devices, so each one is a decision. Today there are none; a new case fails
+    """Lists the builds whose rows are all on merged devices (read from the frozen rows, so new data does not trip it), so each one is a decision. Today there are none; a new case fails
     here until it is added to the list (or its device is shown)."""
-    rows, texts = snapshot(), charts.load_device_text()
+    rows, texts = frozen_rows(), charts.load_device_text()
     only_hidden = {}
     for platform in {row["platform"] for row in rows}:
         platform_rows = [row for row in rows if row["platform"] == platform]

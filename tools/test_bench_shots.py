@@ -55,15 +55,25 @@ class BuildRows(HTMLParser):
                 self.row = None
 
 
-# Released builds whose device frames are published before their benchmark rows: the row appears with the rows.
-FRAMES_BEFORE_ROWS = {"visr@0.6.14"}
+# Released builds whose device frames are published before any benchmark row exists for them. Each entry is a decision:
+# `test_frames_before_rows_has_no_stale_entries` fails once the build has a row, so the entry is removed then.
+FRAMES_BEFORE_ROWS: set[str] = set()
+
+
+def released_builds() -> set[str]:
+    with (ROOT / "docs/benchmarks/results.csv").open(newline="", encoding="utf-8") as source:
+        return {f'{row["port"]}@{row["version"]}' for row in csv.DictReader(source)
+                if row["release_kind"] in ("release", "pinned source build")}
+
+
+def test_frames_before_rows_has_no_stale_entries():
+    stale = FRAMES_BEFORE_ROWS & released_builds()
+    assert not stale, f"{sorted(stale)} now have benchmark rows; remove them from FRAMES_BEFORE_ROWS"
 
 
 def test_screenshot_assets_exist_fit_budgets_and_use_known_scenes():
     scenes = {scene["key"] for scene in DATA["scenes"]}
-    with (ROOT / "docs/benchmarks/results.csv").open(newline="", encoding="utf-8") as source:
-        released = {f'{row["port"]}@{row["version"]}' for row in csv.DictReader(source)
-                    if row["release_kind"] in ("release", "pinned source build")}
+    released = released_builds()
     for key, build in DATA["builds"].items():
         assert "@".join(key.split("@")[:2]) in released | FRAMES_BEFORE_ROWS
         assert key.endswith("@" + build["device_id"])
