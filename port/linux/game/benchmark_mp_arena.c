@@ -20,7 +20,7 @@ void platform_log(const char *format, ...);
 static struct
 {
 	struct benchmark_mp_arena_config config;
-	int enabled, geometry_ready, ready, failed, players, combat;
+	int enabled, geometry_ready, ready, failed, players, combat, turned;
 	real_point3d points[BENCHMARK_MP_MAXIMUM_PLAYERS], previous[BENCHMARK_MP_MAXIMUM_PLAYERS];
 	long units[BENCHMARK_MP_MAXIMUM_PLAYERS], stuck_ticks[BENCHMARK_MP_MAXIMUM_PLAYERS], last_tick;
 	unsigned long repositions[BENCHMARK_MP_MAXIMUM_PLAYERS];
@@ -206,6 +206,34 @@ static void arena_place(int actor, struct player_datum *player)
 	platform_log("network test: arena reposition actor %d unit %ld count %lu", actor, player->unit_index, arena.repositions[actor]);
 }
 
+static void arena_group_center(real_point3d *center)
+{
+	int i;
+
+	center->x = center->y = center->z = 0.0f;
+	for (i = 1; i < arena.players; i++)
+	{
+		center->x += arena.points[i].x / (arena.players - 1);
+		center->y += arena.points[i].y / (arena.players - 1);
+		center->z += arena.points[i].z / (arena.players - 1);
+	}
+}
+
+/* a person at actor 0 starts looking level at the group; the stick turns them from then on */
+static void arena_turn(const real_point3d *position)
+{
+	real_point3d center;
+	real_vector3d facing;
+
+	arena_group_center(&center);
+	facing.i = center.x - position->x;
+	facing.j = center.y - position->y;
+	facing.k = 0.0f;
+	if (facing.i != 0.0f || facing.j != 0.0f) player_control_set_facing(0, &facing);
+	arena.turned = 1;
+	platform_log("network test: arena turned actor 0 toward the group");
+}
+
 int benchmark_mp_arena_tick(long tick)
 {
 	int i, missing_actor = NONE;
@@ -234,6 +262,7 @@ int benchmark_mp_arena_tick(long tick)
 		struct player_datum *player = arena_player(i);
 		real_point3d position;
 		float dx, dy, moved_x, moved_y, limit = arena.config.movement_radius * 3.0f + 1.0f;
+		int own;
 
 		if (!player || player->unit_index == NONE)
 		{
@@ -249,18 +278,20 @@ int benchmark_mp_arena_tick(long tick)
 		}
 		/* debug.benchmark_own_input: the leash, the stuck recovery and the place after a death are the simulated
 		players' (and the scripted observer's); a person playing actor 0 goes where they like. The first staging still
-		places them, as the geometry was validated for everyone. */
-		if (i == 0 && arena.ready && mp_benchmark_probe_own_input())
-		{
-			arena.units[0] = player->unit_index;
-			continue;
-		}
+		places them, as the geometry was validated for everyone, and turns them once to face the group. */
+		own = i == 0 && arena.ready && mp_benchmark_probe_own_input();
+		if (own) arena.units[0] = player->unit_index;
 		if (player->unit_index != arena.units[i]) { arena_place(i, player); continue; }
 		object_get_origin(player->unit_index, &position);
 		if (!__builtin_isfinite(position.x) || !__builtin_isfinite(position.y) || !__builtin_isfinite(position.z))
 		{
 			platform_log("network test: arena invalid position: tick %ld actor %d unit %ld", tick, i, player->unit_index);
 			arena.failed = 1; return -1;
+		}
+		if (own)
+		{
+			if (!arena.turned) arena_turn(&position);
+			continue;
 		}
 		dx = position.x - arena.points[i].x; dy = position.y - arena.points[i].y;
 		moved_x = position.x - arena.previous[i].x; moved_y = position.y - arena.previous[i].y;
@@ -332,7 +363,7 @@ int benchmark_mp_arena_gamepad(short port, long tick, struct mp_benchmark_probe_
 {
 	struct game_input_preferences preferences;
 	struct player_datum *player;
-	real_point3d position, target = { 0.0f, 0.0f, 0.0f };
+	real_point3d position, target;
 	real_vector3d facing;
 	float yaw, pitch;
 	int i;
@@ -349,12 +380,7 @@ int benchmark_mp_arena_gamepad(short port, long tick, struct mp_benchmark_probe_
 	input_abstraction_get_local_player_preferences(0, &preferences);
 	if (preferences.joystick_controls != 0) { arena.failed = 1; memset(pad, 0, sizeof(*pad)); return 1; }
 	object_get_origin(player->unit_index, &position);
-	for (i = 1; i < arena.players; i++)
-	{
-		target.x += arena.points[i].x / (arena.players - 1);
-		target.y += arena.points[i].y / (arena.players - 1);
-		target.z += arena.points[i].z / (arena.players - 1);
-	}
+	arena_group_center(&target);
 	player_control_get_facing_direction(0, &facing);
 	yaw = atan2f(target.y - position.y, target.x - position.x) - atan2f(facing.j, facing.i);
 	pitch = atan2f(target.z - position.z, hypotf(target.x - position.x, target.y - position.y)) - atan2f(facing.k, hypotf(facing.i, facing.j));

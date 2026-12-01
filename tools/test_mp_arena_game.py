@@ -63,6 +63,8 @@ static int collision_test_vector(unsigned long flags,const real_point3d*p,const 
 static int collision_test_pill(unsigned long flags,const real_point3d*p,const real_vector3d*v,float r,long ignore,struct collision_result*c) {
     (void)flags;(void)p;(void)v;(void)r;(void)ignore;(void)c;return blocked_clearance; }
 static real_vector3d *player_control_get_facing_direction(short i,real_vector3d *v) { (void)i;v->i=1;v->j=v->k=0;return v; }
+static int turns;static float turned_toward;
+static void player_control_set_facing(short i,real_vector3d const *v) { assert(i==0);turns++;turned_toward=atan2f(v->j,v->i);assert(v->k==0); }
 static void input_abstraction_get_local_player_preferences(short i,struct game_input_preferences*p) {
     (void)i;p->joystick_controls=0;p->invert_look=profile_inverted; }
 static char last_log[512];
@@ -137,25 +139,33 @@ int main(void) {
         walk off and respawn; every other actor, and actor 0 without a person, is still brought back. */
         int person, moves;
         for(person=0;person<2;person++) {
-            own_input=person;positions[0]=starts[0].position;positions_set=0;target=128;
+            own_input=person;positions[0]=starts[0].position;positions_set=0;target=128;turns=0;
             players[0].unit_index=0;
             assert(benchmark_mp_arena_configure(&cfg));assert(benchmark_mp_arena_tick(1)==1&&positions_set==128);
             moves=positions_set;
+            assert(benchmark_mp_arena_tick(2)==1&&turns==person);
+            if(person) { float x=0,y=0;for(i=1;i<128;i++) { x+=positions[i].x-positions[0].x;y+=positions[i].y-positions[0].y; }
+                assert(fabsf(turned_toward-atan2f(y,x))<0.01f); }
             positions[0].x+=50.0f;                        /* out of the leash */
-            assert(benchmark_mp_arena_tick(2)==1&&positions_set==moves+!person);
-            moves=positions_set;
-            positions[0].z+=3.0f;                         /* up a hill */
             assert(benchmark_mp_arena_tick(3)==1&&positions_set==moves+!person);
             moves=positions_set;
-            players[0].unit_index=128;positions[128]=starts[1].position;    /* a new unit after a death */
+            positions[0].z+=3.0f;                         /* up a hill */
             assert(benchmark_mp_arena_tick(4)==1&&positions_set==moves+!person);
-            positions[128].x+=50.0f;moves=positions_set;
+            moves=positions_set;
+            players[0].unit_index=128;positions[128]=starts[1].position;    /* a new unit after a death */
             assert(benchmark_mp_arena_tick(5)==1&&positions_set==moves+!person);
+            positions[128].x+=50.0f;moves=positions_set;
+            assert(benchmark_mp_arena_tick(6)==1&&positions_set==moves+!person);
             moves=positions_set;
             positions[5].x+=50.0f;                        /* a simulated player */
-            assert(benchmark_mp_arena_tick(6)==1&&positions_set==moves+1);
-            for(i=7,moves=0;i<200;i++) { assert(benchmark_mp_arena_tick(i)==1);moves=(int)benchmark_mp_arena_repositions(0); }
+            assert(benchmark_mp_arena_tick(7)==1&&positions_set==moves+1&&turns==person);
+            for(i=8,moves=0;i<200;i++) { assert(benchmark_mp_arena_tick(i)==1);moves=(int)benchmark_mp_arena_repositions(0); }
             assert(person?moves==1:moves>4);              /* standing still for seconds */
+            if(person) {
+                players[0].unit_index=0;positions[0].x=__builtin_nanf("");
+                assert(benchmark_mp_arena_tick(500)==-1&&strstr(last_log,"arena invalid position"));
+                positions[0]=starts[0].position;
+            }
             own_input=0;benchmark_mp_arena_reset();players[0].unit_index=0;
         }
     }
