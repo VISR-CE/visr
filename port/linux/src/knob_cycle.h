@@ -109,7 +109,8 @@ can hide which value a letter is. Returns 0, leaving the knob whole, for a list 
 static inline int knob_state_start(struct knob_state *state, const char *name, const char *values)
 {
 	int index = knob_find(name);
-	static const char *const letters[KNOB_VALUE_MAXIMUM] = { "A", "B", "C", "D", "E", "F" };
+	static const char *const letters[] = { "A", "B", "C", "D", "E", "F" };
+	_Static_assert(sizeof(letters) / sizeof(*letters) >= KNOB_VALUE_MAXIMUM, "a letter for every value");
 	struct knob narrowed;
 
 	knob_state_reset(state);

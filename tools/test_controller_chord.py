@@ -114,7 +114,7 @@ typedef struct { WORD wButtons; BYTE bAnalogButtons[8]; short sThumbRY; } XINPUT
 static char applied[64], message[96], logged[64];
 static int applications;
 static int config_boolean(const char *name){ (void)name; return @ENABLED@; } /* fake: the probe sets whether the chord is enabled */
-static const char *config_string(const char *name){ return strncmp(name, "debug.knob_cycle_", 17) ? "max" : ""; } /* fake: the max quality string; the chord starts on the first knob, whole */
+static const char *config_string(const char *name){ return !strcmp(name, "debug.knob_cycle_start") ? "@START@" : !strcmp(name, "debug.knob_cycle_values") ? "@VALUES@" : "max"; } /* fake: the max quality string, and the chord's start and value list the test gives */
 enum { CONFIG_SCENE_GAMEPLAY };
 static long config_scene_integer(const char *name, int scene){ (void)scene; return !strcmp(name, "display.shadow_map_size") ? 512 : 0; }
 static int config_scene_boolean(const char *name, int scene){ (void)name; (void)scene; return 0; }
@@ -126,11 +126,11 @@ static void platform_log(const char *format, ...){ va_list arguments; va_start(a
 '''
 
 
-def run_knob_chord(tmp_path, name, enabled, main):
+def run_knob_chord(tmp_path, name, enabled, main, start="", values=""):
     source = (ROOT / "port/linux/src/xinput_sdl.c").read_text()
     chord = probe_source.function_in(source, "knob_current") + "\n" + probe_source.function_in(source, "knob_cycle_chord")
     source_file = tmp_path / (name + ".c")
-    source_file.write_text(KNOB_FIXTURE.replace("@ENABLED@", str(enabled)) + chord + main)
+    source_file.write_text(KNOB_FIXTURE.replace("@ENABLED@", str(enabled)).replace("@START@", start).replace("@VALUES@", values) + chord + main)
     binary = tmp_path / name
     cc.build([source_file], output=binary, sanitize=True, includes=[ROOT / "port/linux/src"], options=["-O1"],
              port_stubs=True)
@@ -194,6 +194,39 @@ int main(void){
  return 0;
 }
 ''')
+
+
+NARROWED_MAIN = r'''
+static void press(WORD button){ XINPUT_GAMEPAD pad={0}; pad.wButtons=XINPUT_GAMEPAD_BACK; knob_cycle_chord(&pad);
+ pad.wButtons=(WORD)(XINPUT_GAMEPAD_BACK|button); knob_cycle_chord(&pad); assert(pad.wButtons==XINPUT_GAMEPAD_BACK); }
+int main(void){
+ press(0);
+ press(XINPUT_GAMEPAD_DPAD_RIGHT);
+ @CHECKS@
+ return 0;
+}
+'''
+
+
+def test_knob_chord_steps_only_the_narrowed_values_by_letter(tmp_path):
+    # the fake setting reads 0: B in "1,0", so right is the end, left is A (1), and no press reaches 2
+    run_knob_chord(tmp_path, "knob_narrowed", 1, NARROWED_MAIN.replace("@CHECKS@", r'''
+ assert(!applications && !strcmp(message, "cadence B") && !logged[0]);
+ press(XINPUT_GAMEPAD_DPAD_LEFT);
+ assert(applications==1 && !strcmp(applied, "display.frame_repeat=1") && !strcmp(message, "cadence A"));
+ press(XINPUT_GAMEPAD_DPAD_LEFT);
+ assert(applications==1 && !strcmp(message, "cadence A"));
+ press(XINPUT_GAMEPAD_DPAD_RIGHT);
+ assert(applications==2 && !strcmp(applied, "display.frame_repeat=0") && !strcmp(message, "cadence B"));'''),
+                   start="display.frame_repeat", values="1,0")
+
+
+def test_knob_chord_says_so_and_stays_whole_for_a_bad_value_list(tmp_path):
+    run_knob_chord(tmp_path, "knob_bad_list", 1, NARROWED_MAIN.replace("@CHECKS@", r'''
+ assert(strstr(logged, "debug.knob_cycle_values") || applications==1);
+ assert(applications==1 && !strcmp(applied, "display.frame_repeat=1") && !strcmp(message, "cadence B"));''').replace(
+                       " press(0);\n", " press(0);\n assert(strstr(logged, \"debug.knob_cycle_values\"));\n"),
+                   start="display.frame_repeat", values="1,9")
 
 
 def test_anisotropy_returns_to_the_setting_when_the_benchmark_clears_its_value(tmp_path):
