@@ -45,3 +45,4 @@ partial_suite = "The {suite} suite is only measured for part of its windows (mis
 "visionos-no-performance-trace" = "visionOS has no on-device Performance Trace and the run is unworn, so no GPU time exists for the run."
 "app-telemetry-only" = "The app is a closed build whose only readout is its own engine frame rate; it has no Metal layer to trace."
 "ios-below-27-no-performance-trace" = "The device runs iPadOS 17, which has no on-device Performance Trace, and a Metal System Trace over USB was not usable on it (its export failed), so no GPU time exists for the run."
+"host-retired" = "The Mac mini that measured this row has been retired, so its GPU time cannot be added."
