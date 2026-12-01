@@ -24,7 +24,7 @@ FREE_FORM = frozenset("""
 display.resolution display.window_size debug.orientation debug.test_controller debug.controller_record
 debug.controller_replay debug.controller_aim_axes display.ui_redraw_pictures display.scoreboard_background_color
 network.address network.broadcast network.delta_url network.brokers_file network.stun_servers discord.application_id
-debug.external_mode debug.knob_cycle_start debug.benchmark_staging debug.input_record debug.language
+debug.external_mode debug.knob_cycle_start debug.knob_cycle_values debug.benchmark_staging debug.input_record debug.language
 debug.benchmark_suite debug.input_replay debug.network_test debug.network_test_pickup_weapon debug.network_test_weapon
 debug.controller_glyph_family debug.test_input debug.side_by_side_tangents debug.side_by_side_head_yaw
 debug.head_sweep debug.test_text_answer debug.render_capture debug.render_capture_frames

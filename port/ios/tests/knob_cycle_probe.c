@@ -67,12 +67,30 @@ int main(void)
 	assert(cadence == KNOB_COUNT - 1 && knob_table[cadence].count == 3 && knob_table[cadence].kind == KNOB_INTEGER);
 	assert(!strcmp(knob_table[cadence].values[1], "1") && !strcmp(knob_table[cadence].shown[1], "B"));
 	assert(knob_find("display.frame_repeat") == cadence && knob_find("nope") == -1 && knob_find(NULL) == -1);
-	knob_state_start(&state, "display.frame_repeat");
+	assert(knob_state_start(&state, "display.frame_repeat", ""));
 	assert(state.selected == cadence && state.value[cadence] == -1);
 	assert(knob_cycle_press(&state, 0, 1, current, label, sizeof(label), &name, &value));
 	assert(!strcmp(name, "display.frame_repeat") && !strcmp(value, "1") && !strcmp(label, "cadence B"));
-	knob_state_start(&state, "");
+	assert(knob_state_start(&state, "", NULL));
 	assert(state.selected == 0);
+	/* narrowed to two values in the order given: the letters go by position, C is out of reach, the end stops */
+	assert(knob_state_start(&state, "display.frame_repeat", "1,0"));
+	assert(knob_cycle_press(&state, 0, 1, current, label, sizeof(label), &name, &value) && !strcmp(label, "cadence B"));
+	assert(knob_cycle_press(&state, 0, -1, current, label, sizeof(label), &name, &value) && !strcmp(value, "1"));
+	assert(!strcmp(label, "cadence A") && !knob_cycle_press(&state, 0, -1, current, label, sizeof(label), &name, &value));
+	assert(knob_cycle_press(&state, 0, 1, current, label, sizeof(label), &name, &value) && !strcmp(value, "0"));
+	assert(!knob_cycle_press(&state, 0, 1, current, label, sizeof(label), &name, &value) && !strcmp(label, "cadence B"));
+	/* the other knobs stay whole */
+	assert(!knob_cycle_press(&state, 1, 0, current, label, sizeof(label), &name, &value) && state.selected == 0);
+	assert(knob_at(&state, cadence)->count == 2 && knob_at(&state, 0) == &knob_table[0]);
+	/* a list that is not two or more of the knob's own values leaves it whole */
+	const char *bad[] = { "1", "1,1", "0,9", "0,1,", ",0", "0, 1", "0,1,2,0" };
+	for (unsigned int index = 0; index < sizeof(bad) / sizeof(*bad); index++)
+	{
+		assert(!knob_state_start(&state, "display.frame_repeat", bad[index]));
+		assert(state.selected == cadence && knob_at(&state, cadence)->count == 3);
+	}
+	assert(!knob_state_start(&state, "", "0,1"));
 	puts("PASS: knob cycle selects, steps, stops at the ends and wraps");
 	return 0;
 }

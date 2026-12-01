@@ -1455,6 +1455,11 @@ static const struct config_setting config_settings[] =
 		"The setting debug.knob_cycle's chord starts on, by its config name (for\n"
 		"example \"display.frame_repeat\"), so a session's comparison needs only\n"
 		"left and right. Empty or unknown: the first." },
+	{ "debug.knob_cycle_values", _config_string, "\"\"", "HALO_KNOB_CYCLE_VALUES", _environment_value, _platform_ios,
+		"With debug.knob_cycle_start: the only values its chord steps through, two\n"
+		"or more of that setting's own separated by commas, in this order and\n"
+		"shown as A, B, ... by position (\"1,0\" for a comparison that does not\n"
+		"say which letter is which). Empty: all of them." },
 	{ "debug.sense_tuning_chord", _config_boolean, "false", "HALO_SENSE_TUNING_CHORD", _environment_value, _platform_ios,
 		"While a hand aims and Back (Create) is held, controller buttons change aim and\n"
 		"arms tuning as the game runs (laser mode, aim assist, steadying, pitch offset,\n"

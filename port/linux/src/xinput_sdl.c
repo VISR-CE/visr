@@ -267,7 +267,8 @@ static void knob_cycle_chord(XINPUT_GAMEPAD *pad)
 	if (enabled < 0)
 	{
 		enabled = config_boolean("debug.knob_cycle");
-		knob_state_start(&state, config_string("debug.knob_cycle_start"));
+		if (!knob_state_start(&state, config_string("debug.knob_cycle_start"), config_string("debug.knob_cycle_values")) && enabled)
+			platform_log("knob: debug.knob_cycle_values is not two or more of the starting setting's values; ignored");
 	}
 	if (!enabled)
 		return;

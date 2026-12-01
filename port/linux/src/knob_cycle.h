@@ -70,13 +70,23 @@ struct knob_state
 	int selected;
 	/* each knob's value, -1 until it is first asked for */
 	int value[KNOB_COUNT];
+	/* debug.knob_cycle_values: the knob with only these values, in this order; narrowed_index -1 without them */
+	int narrowed_index;
+	struct knob narrowed;
 };
+
+/* the knob at an index of the table, as the state narrows it */
+static inline const struct knob *knob_at(const struct knob_state *state, int index)
+{
+	return index == state->narrowed_index ? &state->narrowed : &knob_table[index];
+}
 
 static inline void knob_state_reset(struct knob_state *state)
 {
 	int index;
 
 	state->selected = 0;
+	state->narrowed_index = -1;
 	for (index = 0; index < KNOB_COUNT; index++)
 		state->value[index] = -1;
 }
@@ -93,14 +103,49 @@ static inline int knob_find(const char *name)
 }
 
 /* debug.knob_cycle_start: the chord starts on this setting's knob (a session's comparison needs no up or down
-presses); an empty or unknown name starts on the first */
-static inline void knob_state_start(struct knob_state *state, const char *name)
+presses); an empty or unknown name starts on the first. values (debug.knob_cycle_values, a comma-separated list)
+narrows that knob to two or more of its own values in the order given, shown as A, B, ... by position, so a session
+can hide which value a letter is. Returns 0, leaving the knob whole, for a list that is not that */
+static inline int knob_state_start(struct knob_state *state, const char *name, const char *values)
 {
 	int index = knob_find(name);
+	static const char *const letters[KNOB_VALUE_MAXIMUM] = { "A", "B", "C", "D", "E", "F" };
+	struct knob narrowed;
 
 	knob_state_reset(state);
 	if (index >= 0)
 		state->selected = index;
+	if (!values || !*values)
+		return 1;
+	if (index < 0)
+		return 0;
+	narrowed = knob_table[index];
+	narrowed.count = 0;
+	while (*values)
+	{
+		size_t length = strcspn(values, ",");
+		int from, match = -1;
+
+		for (from = 0; from < knob_table[index].count; from++)
+			if (strlen(knob_table[index].values[from]) == length && !strncmp(knob_table[index].values[from], values, length))
+				match = from;
+		if (match < 0)
+			return 0;
+		for (from = 0; from < narrowed.count; from++)
+			if (narrowed.values[from] == knob_table[index].values[match])
+				return 0;
+		narrowed.values[narrowed.count] = knob_table[index].values[match];
+		narrowed.shown[narrowed.count] = letters[narrowed.count];
+		narrowed.count++;
+		values += length;
+		if (*values == ',' && !*++values)
+			return 0;
+	}
+	if (narrowed.count < 2)
+		return 0;
+	state->narrowed = narrowed;
+	state->narrowed_index = index;
+	return 1;
 }
 
 /* the position of the setting's value text among the knob's values: an exact match, else for numbers the nearest */
@@ -142,7 +187,7 @@ static inline int knob_cycle_press(struct knob_state *state, int select_delta, i
 
 	if (select_delta)
 		state->selected = (state->selected + select_delta + KNOB_COUNT) % KNOB_COUNT;
-	knob = &knob_table[state->selected];
+	knob = knob_at(state, state->selected);
 	if (state->value[state->selected] < 0)
 	{
 		char text[64] = "";
