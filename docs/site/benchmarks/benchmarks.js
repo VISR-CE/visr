@@ -345,6 +345,8 @@ function overallNote(built, selected) {
   return note;
 }
 
+const NOT_IN_OVERALL = "not in Overall";
+
 // Why each build the chart does not draw is unavailable, by entry key: {kind, tag, reason}. A build with no data for the
 // suite carries its own reason; for Overall, a build that lacks a suite the other builds cover is unavailable too, and so
 // is an unticked build that ticking would leave out. The available ticked builds are exactly the ones drawn.
@@ -360,7 +362,7 @@ function listStatus(built, selected) {
     } else if (built.overall) {
       const { suites, kept } = overallSplit(keys.has(key) ? shown : [...shown, entry]);
       if (!kept.includes(entry)) {
-        status[key] = { kind: "not_in_overall", tag: "not in Overall", reason: "Overall averages the suites every drawn build has, and this build shares too few of them with the others." };
+        status[key] = { kind: "not_in_overall", tag: NOT_IN_OVERALL, reason: "Overall averages the suites every drawn build has, and this build shares too few of them with the others." };
       }
     }
   }
@@ -491,7 +493,7 @@ function plainReason(reason, reasons) {
   return reason;
 }
 
-if (typeof module !== "undefined") module.exports = { visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, SUITES };
+if (typeof module !== "undefined") module.exports = { requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, SUITES };
 
 // ---- Page ----
 function readHash() {
@@ -499,16 +501,16 @@ function readHash() {
   return params;
 }
 
-function writeHash(state, specs) {
+function writeHash(state, groups) {
   const params = new URLSearchParams();
   if (state.suite !== DEFAULT_SUITE) params.set("suite", state.suite);
   for (const [platform, kind] of Object.entries(state.views || {})) if (kind !== "fps") params.set("view." + platform, kind);
   for (const [platform, label] of Object.entries(state.devices || {})) if (label !== state.defaultDevices[platform]) params.set("device." + platform, label);
-  for (const spec of specs) {
-    const built = state.models[spec.slug];
-    const defaults = built.entries.filter((e) => e.default).map(entryKey).sort().join(",");
-    const chosen = [...state.selected[spec.slug]].sort().join(",");
-    if (chosen !== defaults) params.set(spec.slug, chosen);
+  for (const group of groups) {
+    const platform = group[0].query.platform;
+    const list = (keys) => [...keys].sort().join(",");
+    const chosen = list(state.selected[platform]);
+    if (chosen !== list(requestedBuilds(group, state.models, new URLSearchParams()))) params.set("builds." + platform, chosen);
   }
   const text = params.toString();
   history.replaceState(null, "", text ? "#" + decodeURIComponent(text).replaceAll(" ", "%20") : location.pathname + location.search);
@@ -640,7 +642,7 @@ function finishChartSvg(text, source) {
   return markup;
 }
 
-// A build with no value in a shared chart keeps its band; this says so beside the axis.
+// A build that a shared chart does not draw keeps its band; this says why beside the axis.
 function markUnmeasured(svg, rows) {
   const group = svg.querySelector("g[class^='bar-plot-']");
   if (!group) return;
@@ -655,22 +657,45 @@ function markUnmeasured(svg, rows) {
     text.setAttribute("font-size", "16");
     text.setAttribute("font-style", "italic");
     text.setAttribute("opacity", "0.7");
-    text.textContent = "not measured";
+    text.textContent = row.placeholder;
     group.parentNode.appendChild(text);
   });
 }
 
-// The builds every chart of a platform draws: the union of what each chart draws, in the first chart's order.
+// The ticked builds a platform's charts share: every chart's own defaults together, or the builds a link names. A link holds
+// one `builds.<platform>` list; an older link holds a list per chart (by its slug), and a chart it leaves out keeps its defaults.
+// The defaults mirror group_defaults in charts.py.
+function requestedBuilds(group, models, params) {
+  const keys = (text) => text.split(",").filter(Boolean);
+  const all = params.get("builds." + group[0].query.platform);
+  if (all !== null) return new Set(keys(all));
+  return new Set(group.flatMap((spec) => {
+    const own = params.get(spec.slug);
+    return own !== null ? keys(own) : models[spec.slug].entries.filter((e) => e.default).map(entryKey);
+  }));
+}
+
+// One selection per platform: ticking a build in one chart ticks it in every chart of the platform.
+const selectedBuilds = (state, spec) => state.selected[spec.query.platform];
+
+// What a band without a bar says: the build has no value in this chart, or it has one that Overall cannot average with the rest.
+function placeholderText(entry) {
+  return entry && entry.value !== null ? NOT_IN_OVERALL : "not measured";
+}
+
+// The builds every chart of a platform draws: the union of what each chart draws, in the first chart's order. A build that this
+// chart does not draw keeps its band, and `placeholder` is what the band says.
 function sharedRows(group, state) {
   const found = new Map();
   for (const spec of group) {
-    for (const e of drawn(state.models[spec.slug], state.selected[spec.slug])) if (!found.has(entryKey(e))) found.set(entryKey(e), e);
+    for (const e of drawn(state.models[spec.slug], selectedBuilds(state, spec))) if (!found.has(entryKey(e))) found.set(entryKey(e), e);
   }
   const order = group.flatMap((spec) => state.models[spec.slug].entries.map(entryKey));
   const keys = [...found.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   return Object.fromEntries(group.map((spec) => {
-    const mine = new Map(drawn(state.models[spec.slug], state.selected[spec.slug]).map((e) => [entryKey(e), e]));
-    return [spec.slug, keys.map((key) => mine.get(key) || { ...found.get(key), value: { avg: 0, low: null, fallback: found.get(key).value && found.get(key).value.fallback }, placeholder: true })];
+    const mine = new Map(drawn(state.models[spec.slug], selectedBuilds(state, spec)).map((e) => [entryKey(e), e]));
+    const own = new Map(state.models[spec.slug].entries.map((e) => [entryKey(e), e]));
+    return [spec.slug, keys.map((key) => mine.get(key) || { ...found.get(key), value: { avg: 0, low: null, fallback: found.get(key).value && found.get(key).value.fallback }, placeholder: placeholderText(own.get(key)) })];
   }));
 }
 
@@ -1001,9 +1026,9 @@ function buildItem(entry, spec, state, off) {
     return el("div", { class: "build off", title: reason }, label,
       el("details", { class: "why" }, el("summary", { class: "tag" }, off.tag), el("p", {}, reason)));
   }
-  input.checked = state.selected[spec.slug].has(key);
+  input.checked = selectedBuilds(state, spec).has(key);
   input.addEventListener("change", () => {
-    if (input.checked) state.selected[spec.slug].add(key); else state.selected[spec.slug].delete(key);
+    if (input.checked) selectedBuilds(state, spec).add(key); else selectedBuilds(state, spec).delete(key);
     // Overall's suite set follows the ticked builds, so the rows that are drawn can change with a tick.
     state.refresh(spec, state.models[spec.slug].overall, key);
   });
@@ -1069,7 +1094,7 @@ function unionTable(group, spec, shared, table, state) {
       // draws the build, each part once; a build no view draws gets the reason from the current view.
       const parts = [];
       for (const other of group) {
-        const otherTable = other === spec ? table : captionTable(state.models[other.slug], state.selected[other.slug], other.query.details, other.query.windows);
+        const otherTable = other === spec ? table : captionTable(state.models[other.slug], selectedBuilds(state, other), other.query.details, other.query.windows);
         const row = otherTable && otherTable.rows.find((r) => r.label === e.label);
         for (const part of row ? row.notes.split("; ") : []) if (part && !parts.includes(part)) parts.push(part);
       }
@@ -1103,7 +1128,7 @@ function drawUnionCaption(node, table) {
 }
 
 function drawList(list, spec, built, state) {
-  const status = listStatus(built, state.selected[spec.slug]);
+  const selected = selectedBuilds(state, spec), status = listStatus(built, selected);
   list.hidden = !built.entries.length;
   list.replaceChildren(el("legend", {}, "Builds"));
   for (const group of buildGroups(built)) {
@@ -1112,7 +1137,7 @@ function drawList(list, spec, built, state) {
       const count = group.others.length;
       const id = spec.slug + "/" + group.port;
       // Closed unless the reader opened it; the summary says how many of the folded versions are drawn.
-      const shown = group.others.filter((e) => !status[entryKey(e)] && state.selected[spec.slug].has(entryKey(e))).length;
+      const shown = group.others.filter((e) => !status[entryKey(e)] && selected.has(entryKey(e))).length;
       const more = el("details", { class: "older", "data-port": group.port },
         el("summary", {}, `${count} other version${count === 1 ? "" : "s"}` + (shown ? ` \u00b7 ${shown} shown` : "")), ...group.others.map((e) => buildItem(e, spec, state, status[entryKey(e)])));
       more.open = state.open.has(id);
@@ -1158,31 +1183,27 @@ async function start() {
     state.devices[platform] = found.some((d) => d.label === asked) ? asked : state.defaultDevices[platform];
   }
 
-  function recompute(spec, keepSelection) {
-    state.models[spec.slug] = model(rows, spec.query, state.suite, state.devices[spec.query.platform], deviceText);
-    const built = state.models[spec.slug];
-    const requested = params.get(spec.slug);
-    if (!keepSelection) {
-      state.selected[spec.slug] = new Set(requested !== null && !state.touched
-        ? requested.split(",").filter(Boolean) : built.entries.filter((e) => e.default).map(entryKey));
-    }
+  function recompute(group) {
+    const platform = group[0].query.platform;
+    for (const spec of group) state.models[spec.slug] = model(rows, spec.query, state.suite, state.devices[platform], deviceText);
+    state.selected[platform] = requestedBuilds(group, state.models, state.touched ? new URLSearchParams() : params);
   }
   async function refresh(spec, rebuildList = true, focusKey = null) {
-    const built = state.models[spec.slug], section = sections[spec.slug];
+    const built = state.models[spec.slug], section = sections[spec.slug], selected = selectedBuilds(state, spec);
     const group = groups.find((g) => g.includes(spec));
     const several = group.length > 1;
-    const shared = several ? sharedRows(group, state) : { [spec.slug]: drawn(built, state.selected[spec.slug]) };
+    const shared = several ? sharedRows(group, state) : { [spec.slug]: drawn(built, selected) };
     const rows = several ? shared[spec.slug] : null;
-    await drawChart(section.querySelector(".bench-chart"), spec, built, state.suite, state.selected[spec.slug], rows && rows.length ? rows : null);
+    await drawChart(section.querySelector(".bench-chart"), spec, built, state.suite, selected, rows && rows.length ? rows : null);
     if (rebuildList) {
       drawList(section.querySelector(".bench-rows"), spec, built, state);
       if (focusKey) [...section.querySelectorAll(".bench-rows input")].find((i) => i.value === focusKey)?.focus();
     }
     drawLegend(section.querySelector(".bench-legend"), spec,
-      !built.entries.length ? 0 : drawn(built, state.selected[spec.slug]).some((e) => e.value.low !== null) ? 2 : 1);
-    const table = captionTable(built, state.selected[spec.slug], spec.query.details, spec.query.windows);
+      !built.entries.length ? 0 : drawn(built, selected).some((e) => e.value.low !== null) ? 2 : 1);
+    const table = captionTable(built, selected, spec.query.details, spec.query.windows);
     drawUnionCaption(section.querySelector(".bench-caption"), unionTable(group, spec, shared, table, state));
-    writeHash(state, specs);
+    writeHash(state, groups);
   }
   state.refresh = refresh;
   dark.addEventListener("change", async () => { theme(); for (const spec of specs) if (shown(spec)) await refresh(spec); });
@@ -1192,15 +1213,15 @@ async function start() {
     input.addEventListener("change", async () => {
       state.suite = input.value;
       state.touched = true;
-      for (const spec of specs) recompute(spec, false);
+      for (const group of groups) recompute(group);
       for (const spec of specs) if (shown(spec)) await refresh(spec);
     });
   }
-  for (const spec of specs) recompute(spec, false);
+  for (const group of groups) recompute(group);
   // A platform with more than one chart (frame rate, GPU time, CPU time) is one section with a selector.
   // Every platform's table spans the section's full width, under the chart and the builds list.
   for (const group of groups) if (group.length === 1) sections[group[0].slug].append(sections[group[0].slug].querySelector(".bench-caption"));
-  for (const group of groups) if (group.length > 1) buildSelector(group, sections, state, params, async (spec) => { await refresh(spec); writeHash(state, specs); });
+  for (const group of groups) if (group.length > 1) buildSelector(group, sections, state, params, async (spec) => { await refresh(spec); writeHash(state, groups); });
   for (const group of groups) {
     const platform = group[0].query.platform;
     const lead = group.find((spec) => !spec.sub) || group[0];
@@ -1211,7 +1232,7 @@ async function start() {
     const picker = buildDevicePicker(platform, options, state.devices[platform], async (label) => {
       state.devices[platform] = label;
       state.touched = true;
-      for (const spec of group) recompute(spec, false);
+      recompute(group);
       setIntro();
       for (const spec of group) if (shown(spec)) await refresh(spec);
     });

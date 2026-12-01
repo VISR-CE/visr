@@ -260,7 +260,7 @@ def static_chart_status(rows, specs, charts, site_page):
     status = 0
     expected = set()
     for spec in specs:
-        path, text = site_page.static_chart(spec, rows)
+        path, text = site_page.static_chart(spec, rows, specs)
         expected.add(path.name)
         problems = charts.static_svg_problems(text, path.read_text(encoding='utf-8') if path.exists() else None)
         if problems:

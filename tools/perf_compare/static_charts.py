@@ -27,7 +27,7 @@ def main() -> int:
         page.add_script_tag(path=str(SITE / "benchmarks/benchmarks.js"))
         page.evaluate("mermaid.initialize(mermaidConfig(true))")  # the dark chart theme the live page uses
         for spec in specs:
-            target, text = static_chart(spec, rows)
+            target, text = static_chart(spec, rows, specs)
             if text is None:
                 target.unlink(missing_ok=True)
                 continue

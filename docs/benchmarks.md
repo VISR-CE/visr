@@ -8,7 +8,7 @@ The [results spreadsheet](https://docs.google.com/spreadsheets/d/1tuTJpOxUTbqgzO
 
 ## Results
 
-Campaign suite, newest build of each port.
+Campaign suite, newest build of each port. The charts of a platform show the same builds: a port whose newest build has no numbers for one of them also shows its newest build that does.
 
 <!-- BEGIN CHARTS -->
 
@@ -51,23 +51,23 @@ Measured on a Mac mini M6 with the frame cap and vsync off, the matched-stock se
 config:
   xyChart:
     width: 520
-    height: 354
+    height: 380
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
 ---
 xychart-beta horizontal
     title "Campaign: uncapped fps, Mac mini M6"
-    x-axis "Port and version" ["VISR 0.6.11", "OpenCE-macOS v1.0.2", "CoreCE 0.3.67", "Chupathingy v0.9.0", "Halo OG v0.5.2", "OpenH1 build-2549", "OpenCE for Mac (bitmoda) 0.3.1", "MeshCE 0.3.77", "Halo Content Evolved 144"]
+    x-axis "Port and version" ["VISR 0.6.11", "OpenCE-macOS v1.0.2", "CoreCE 0.3.67", "Chupathingy v0.9.0", "Chupathingy v0.8.1d", "Halo OG v0.5.2", "OpenH1 build-2549", "OpenCE for Mac (bitmoda) 0.3.1", "MeshCE 0.3.77", "Halo Content Evolved 144"]
     y-axis "Frames per second" 0 --> 500
-    bar [390.2, 332.8, 260, 225.7, 84.7, 161.6, 69.1, 207.5, 180.9]
+    bar [390.2, 332.8, 260, 225.7, 205.5, 84.7, 161.6, 69.1, 207.5, 180.9]
 ```
 
 🟦 Average fps
 
 Higher is better.
 
-[VISR 0.6.11](https://github.com/VISR-CE/visr/releases/tag/visr-v0.6.11) (build 20261105.90817, measured 2026-11-06; 2.6 ms median GPU time per rendered frame, 3 ms 90th-percentile GPU time per rendered frame); [OpenCE-macOS v1.0.2](https://github.com/channelramble/OpenCE-macOS/releases/tag/v1.0.2) (build 2, measured 2026-10-28; 5.17 ms median GPU time per rendered frame, 7.57 ms 90th-percentile GPU time per rendered frame); [CoreCE 0.3.67](https://github.com/mastercheese-dev/CoreCE/releases/tag/build-67) (build 67, measured 2026-11-05; 2.96 ms median GPU time per rendered frame, 3.93 ms 90th-percentile GPU time per rendered frame); [Chupathingy v0.9.0 (OpenGL)](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.0) (build 0.9.0, measured 2026-11-07; GPU time per frame not available (OpenGL)); [Halo OG v0.5.2](https://github.com/pfista/halo-og/releases/tag/v0.5.2) (build 101.1, measured 2026-11-22; 5.8 ms median GPU time per rendered frame, 9.37 ms 90th-percentile GPU time per rendered frame); [OpenH1 build-2549](https://github.com/OpenH1/OpenH1/releases/tag/build-2549) (build 2549, measured 2026-11-22; 7.55 ms median GPU time per rendered frame, 9.6 ms 90th-percentile GPU time per rendered frame); [OpenCE for Mac (bitmoda) 0.3.1](https://github.com/bitmoda/MeshCE/releases/tag/opence-build-1) (build 1, measured 2026-11-22; 6.44 ms median GPU time per rendered frame, 9.29 ms 90th-percentile GPU time per rendered frame); [MeshCE 0.3.77](https://github.com/bitmoda/MeshCE/releases/tag/build-77) (build 77, measured 2026-11-22; 3.27 ms median GPU time per rendered frame, 4.92 ms 90th-percentile GPU time per rendered frame); [Halo Content Evolved 144](https://github.com/Watanoge/halo-content-evolved/releases/tag/build-144) (build 144, measured 2026-11-22; 3.43 ms median GPU time per rendered frame, 5.57 ms 90th-percentile GPU time per rendered frame).
+[VISR 0.6.11](https://github.com/VISR-CE/visr/releases/tag/visr-v0.6.11) (build 20261105.90817, measured 2026-11-06; 2.6 ms median GPU time per rendered frame, 3 ms 90th-percentile GPU time per rendered frame); [OpenCE-macOS v1.0.2](https://github.com/channelramble/OpenCE-macOS/releases/tag/v1.0.2) (build 2, measured 2026-10-28; 5.17 ms median GPU time per rendered frame, 7.57 ms 90th-percentile GPU time per rendered frame); [CoreCE 0.3.67](https://github.com/mastercheese-dev/CoreCE/releases/tag/build-67) (build 67, measured 2026-11-05; 2.96 ms median GPU time per rendered frame, 3.93 ms 90th-percentile GPU time per rendered frame); [Chupathingy v0.9.0 (OpenGL)](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.0) (build 0.9.0, measured 2026-11-07; GPU time per frame not available (OpenGL)); [Chupathingy v0.8.1d](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.8.1d) (build 0.8.1d, measured 2026-11-04; 3.21 ms median GPU time per rendered frame, 3.76 ms 90th-percentile GPU time per rendered frame); [Halo OG v0.5.2](https://github.com/pfista/halo-og/releases/tag/v0.5.2) (build 101.1, measured 2026-11-22; 5.8 ms median GPU time per rendered frame, 9.37 ms 90th-percentile GPU time per rendered frame); [OpenH1 build-2549](https://github.com/OpenH1/OpenH1/releases/tag/build-2549) (build 2549, measured 2026-11-22; 7.55 ms median GPU time per rendered frame, 9.6 ms 90th-percentile GPU time per rendered frame); [OpenCE for Mac (bitmoda) 0.3.1](https://github.com/bitmoda/MeshCE/releases/tag/opence-build-1) (build 1, measured 2026-11-22; 6.44 ms median GPU time per rendered frame, 9.29 ms 90th-percentile GPU time per rendered frame); [MeshCE 0.3.77](https://github.com/bitmoda/MeshCE/releases/tag/build-77) (build 77, measured 2026-11-22; 3.27 ms median GPU time per rendered frame, 4.92 ms 90th-percentile GPU time per rendered frame); [Halo Content Evolved 144](https://github.com/Watanoge/halo-content-evolved/releases/tag/build-144) (build 144, measured 2026-11-22; 3.43 ms median GPU time per rendered frame, 5.57 ms 90th-percentile GPU time per rendered frame).
 
 Not measured: [VISR 0.6.0](https://github.com/VISR-CE/visr/releases/tag/visr-v0.6.0) (Only measured with the frame cap on, at another size or with other settings.); [VISR 0.5.1](https://github.com/VISR-CE/visr/releases/tag/visr-v0.5.1) (Only measured with the frame cap on, at another size or with other settings.); [CoreCE 0.3.75 build 75](https://github.com/mastercheese-dev/CoreCE/releases/tag/build-75) (Not run on this device.); [CoreCE 0.3.63](https://github.com/mastercheese-dev/CoreCE/releases/tag/build-63) (Not run on this device.); [CoreCE 0.3.0 build 51](https://github.com/mastercheese-dev/CoreCE/releases/tag/build-51) (Not run on this device.); [OpenH1 build-1910](https://github.com/OpenH1/OpenH1/releases/tag/build-1910) (The timing trace held no frames for this window.); [OpenH1 build-1662](https://github.com/OpenH1/OpenH1/releases/tag/build-1662) (Not run on this device.); [OpenH1 build-1463](https://github.com/OpenH1/OpenH1/releases/tag/build-1463) (Not run on this device.).
 

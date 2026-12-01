@@ -174,16 +174,18 @@ def static_chart_path(spec: dict) -> Path:
     return SITE / f"benchmarks/static-{slug(spec)}.svg"
 
 
-def static_chart(spec: dict, rows: list[dict], suite: str = charts.DEFAULT_SUITE) -> tuple[Path, str | None]:
+def static_chart(spec: dict, rows: list[dict], specs: list[dict], suite: str = charts.DEFAULT_SUITE) -> tuple[Path, str | None]:
     """The pre-rendered SVG path of a chart spec and the chart source it must show (None: the chart draws nothing)."""
     built = charts.model(rows, spec["query"], suite, spec.get("box"))
-    return static_chart_path(spec), charts.source(spec, built, suite)
+    return static_chart_path(spec), charts.source(spec, built, suite, charts.group_defaults(spec, specs, rows, suite))
 
 
-def section(spec: dict, rows: list[dict], suite: str, reasons: dict, device_text: dict | None = None, shots: dict | None = None) -> str:
+def section(spec: dict, rows: list[dict], suite: str, reasons: dict, device_text: dict | None = None, shots: dict | None = None,
+            specs: list[dict] | None = None) -> str:
     built = charts.model(rows, spec["query"], suite, spec.get("box"))
     name = slug(spec)
-    text = charts.source(spec, built, suite)
+    selected = charts.group_defaults(spec, specs or [spec], rows, suite)
+    text = charts.source(spec, built, suite, selected)
     if text is None:
         chart = f'<p class="bench-empty">{escape(charts.empty_text(spec, built))}</p>'
     elif static_chart_path(spec).exists():
@@ -192,11 +194,11 @@ def section(spec: dict, rows: list[dict], suite: str, reasons: dict, device_text
                  f'{escape(charts.SUITE_NAMES[suite])} suite">')
     else:
         chart = f"<pre>{escape(text)}</pre>"
-    rows_html = builds_list(built, reasons, shots=shots, suite=suite)
+    rows_html = builds_list(built, reasons, selected, shots=shots, suite=suite)
     swatches = ""
     if built["entries"]:
         swatches = "  ".join(f'<span class="swatch {kind}" aria-hidden="true"></span> {escape(label)}'
-                             for kind, label in zip(("avg", "low"), spec["series_labels"][:(2 if charts.has_lows(built) else 1)]))
+                             for kind, label in zip(("avg", "low"), spec["series_labels"][:(2 if charts.has_lows(built, selected) else 1)]))
     if spec.get("sub"):
         # A companion chart of the platform above it: a smaller heading and the chart without the device frame.
         title = f'<h3 id="h-{name}">{escape(spec["heading"])}</h3>'
@@ -214,8 +216,8 @@ def section(spec: dict, rows: list[dict], suite: str, reasons: dict, device_text
 <div class="bench-grid">
 <div class="bench-media">{media}
 <p class="bench-legend">{swatches}</p>
-<p class="bench-direction">{escape(charts.direction_note(spec, built))}</p>
-<div class="bench-caption">{caption_html(charts.caption_table(built, None, spec["query"].get("details"), spec["query"].get("windows")))}</div></div>
+<p class="bench-direction">{escape(charts.direction_note(spec, built, selected))}</p>
+<div class="bench-caption">{caption_html(charts.caption_table(built, selected, spec["query"].get("details"), spec["query"].get("windows")))}</div></div>
 <fieldset class="bench-rows"{"" if built["entries"] else " hidden"}>{rows_html}</fieldset>
 </div>
 </section>"""
@@ -235,7 +237,7 @@ def render_site_page(summary: dict, rows: list[dict], specs: list[dict], legal_h
     device_text = charts.load_device_text()
     shots_path = SITE / "benchmarks/shots/shots.json"
     shots = json.loads(shots_path.read_text(encoding="utf-8")) if shots_path.exists() else {}
-    body = "\n".join(section(spec, rows, charts.DEFAULT_SUITE, reasons, device_text, shots) for spec in specs)
+    body = "\n".join(section(spec, rows, charts.DEFAULT_SUITE, reasons, device_text, shots, specs) for spec in specs)
     head = head_tags({"description": DESCRIPTION, "og_title": TITLE, "path": "benchmarks.html"})
     return f"""<!doctype html>
 <html lang="en">

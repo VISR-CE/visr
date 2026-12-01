@@ -1322,13 +1322,12 @@ const specs = JSON.parse(fs.readFileSync(0, 'utf8'));
 const group = m.groupByPlatform(specs)[0];
 for (const device of ['Apple TV 4K', 'Apple TV HD']) {
   const state = { models: {}, selected: {}, reasons: { exact: {}, patterns: {} } };
-  for (const spec of group) {
-    state.models[spec.slug] = m.model(rows, spec.query, 'campaign', device);
-    state.selected[spec.slug] = new Set(state.models[spec.slug].entries.filter((e) => e.default).map(m.entryKey));
-  }
+  for (const spec of group) state.models[spec.slug] = m.model(rows, spec.query, 'campaign', device);
+  const platform = group[0].query.platform;
+  state.selected[platform] = m.requestedBuilds(group, state.models, new URLSearchParams());
   const shared = m.sharedRows(group, state);
   const spec = group[0];
-  const table = m.captionTable(state.models[spec.slug], state.selected[spec.slug], spec.query.details, spec.query.windows);
+  const table = m.captionTable(state.models[spec.slug], state.selected[platform], spec.query.details, spec.query.windows);
   out[device] = m.unionTable(group, spec, shared, table, state).rows.map((r) => [r.label, r.notes]);
 }
 console.log(JSON.stringify(out));
@@ -1455,3 +1454,137 @@ def test_a_build_measured_on_another_device_is_not_run_here_not_blamed_on_that_d
     assert newest(m6)["reason"] == "not measured on this device"
     # Where the newest release was measured, it is the drawn build and the older ones sit behind it.
     assert newest(m4)["default"] is True
+
+
+# A page without a browser: enough of the DOM for `drawList`, whose checkboxes the tests read and click.
+SHARED_PAGE = """
+const fs = require('fs');
+const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
+const rows = m.parseCsv(fs.readFileSync(process.argv[1] + '/docs/benchmarks/results.csv', 'utf8'));
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const node = (tag) => ({ tag, children: [], attributes: {}, listeners: {},
+  setAttribute(name, value) { this.attributes[name] = value; }, append(...items) { this.children.push(...items); },
+  replaceChildren(...items) { this.children = items; }, addEventListener(name, listener) { this.listeners[name] = listener; } });
+global.document = { createElement: node };
+const inputs = (item) => (item.children || []).flatMap((child) => (child.tag === 'input' ? [child] : inputs(child)));
+const groups = m.groupByPlatform(input.specs);
+function open(group, suite, device, hash = '') {
+  const state = { suite, models: {}, selected: {}, shots: null, open: new Set(), reasons: input.reasons, refresh() {} };
+  for (const spec of group) state.models[spec.slug] = m.model(rows, spec.query, suite, device, input.deviceText);
+  state.selected[group[0].query.platform] = m.requestedBuilds(group, state.models, new URLSearchParams(hash));
+  return state;
+}
+function listed(spec, state) {
+  const list = node('fieldset');
+  m.drawList(list, spec, state.models[spec.slug], state);
+  return inputs(list);
+}
+const bands = (group, state) => Object.fromEntries(group.map((spec) => [spec.slug, m.sharedRows(group, state)[spec.slug].map((e) => [m.entryKey(e), e.placeholder || null])]));
+const ticked = (group, state) => Object.fromEntries(group.map((spec) => [spec.slug, listed(spec, state).filter((i) => i.checked && !i.disabled).map((i) => i.attributes.value)]));
+"""
+
+
+def shared_page(script):
+    specs = [{**s, "slug": site_page.slug(s)} for s in charts.load_specs(ROOT / "docs/benchmarks/charts", snapshot())]
+    done = subprocess.run(["node", "-e", SHARED_PAGE + script, str(ROOT)], capture_output=True, text=True, check=True,
+                          input=json.dumps({"specs": specs, "deviceText": charts.load_device_text(), "reasons": charts.load_reasons()}))
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_no_drawn_build_is_unticked_or_called_not_measured_where_it_has_a_value():
+    """Every platform, device and suite, as the page opens, with every build ticked and with only the first chart's builds ticked."""
+    views = shared_page("""
+const out = [];
+for (const group of groups) {
+  const visible = m.visibleRows(rows.filter((r) => r.platform === group[0].query.platform), input.deviceText);
+  for (const device of m.devices(visible, '', input.deviceText)) for (const suite of m.SUITES.concat(['overall'])) {
+    const state = open(group, suite, device.label), platform = group[0].query.platform;
+    const defaults = [...state.selected[platform]].sort();
+    const every = state.models[group[0].slug].entries.map(m.entryKey);
+    for (const [name, keys] of [['default', defaults], ['every', every], ['first', state.models[group[0].slug].entries.filter((e) => e.default).map(m.entryKey)]]) {
+      state.selected[platform] = new Set(keys);
+      out.push({ view: [platform, device.label, suite, name], defaults, bands: bands(group, state), ticked: ticked(group, state),
+        values: Object.fromEntries(group.map((spec) => [spec.slug, state.models[spec.slug].entries.filter((e) => e.value !== null).map(m.entryKey)])) });
+    }
+  }
+}
+console.log(JSON.stringify(out));
+""")
+    rows, texts = snapshot(), charts.load_device_text()
+    specs = charts.load_specs(ROOT / "docs/benchmarks/charts", rows)
+    assert {tuple(v["view"][:1]) for v in views} == {(s["query"]["platform"],) for s in specs}
+    for v in views:
+        platform, device, suite, name = v["view"]
+        for slug, found in v["bands"].items():
+            for key, says in found:
+                where = (*v["view"], slug, key)
+                if says == "not measured":
+                    assert key not in v["values"][slug], where
+                elif says == "not in Overall":
+                    assert suite == "overall" and key in v["values"][slug], where
+                else:
+                    assert says is None and key in v["values"][slug], where
+                assert (says is None) == (key in v["ticked"][slug]), where
+            # Every ticked row has its band, so a build is never ticked and left out.
+            assert set(v["ticked"][slug]) <= {key for key, _ in found}, (*v["view"], slug)
+        # All charts of a platform have the same bands, and the static page opens on the same builds.
+        assert len({json.dumps([key for key, _ in found]) for found in v["bands"].values()}) == 1, v["view"]
+        if name == "default":
+            spec = next(s for s in specs if s["query"]["platform"] == platform)
+            assert sorted(charts.group_defaults(spec, specs, rows, suite, device, texts)) == v["defaults"], v["view"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_tick_in_one_chart_applies_to_every_chart_of_the_platform():
+    found = shared_page("""
+const out = [];
+for (const group of groups.filter((g) => g.length > 1)) {
+  const state = open(group, 'campaign', group[0].box);
+  // A build both charts have a value for.
+  const both = state.models[group[0].slug].entries.filter((e) => group.every((s) => state.models[s.slug].entries.some((x) => m.entryKey(x) === m.entryKey(e) && x.value !== null))).map(m.entryKey);
+  for (const key of both.slice(0, 2)) for (const spec of group) {
+    const box = listed(spec, state).find((i) => i.attributes.value === key);
+    const before = group.map((s) => ticked(group, state)[s.slug].includes(key));
+    box.checked = !box.checked;
+    box.listeners.change();
+    out.push([key, before, group.map((s) => ticked(group, state)[s.slug].includes(key)), group.map((s) => bands(group, state)[s.slug].some(([k, says]) => k === key && says === null))]);
+  }
+}
+console.log(JSON.stringify(out));
+""")
+    assert found
+    for key, before, after, drawn in found:
+        assert len(set(before)) == 1 and after == [not flag for flag in before] == drawn, key
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_link_names_one_selection_per_platform_and_older_links_name_one_per_chart():
+    found = shared_page("""
+const group = groups.find((g) => g[0].query.platform === 'Mac');
+const keys = (hash) => [...open(group, 'campaign', 'M6 Mac mini', hash).selected.Mac].sort();
+const [fps, ms] = group.map((spec) => spec.slug);
+const own = (slug) => open(group, 'campaign', 'M6 Mac mini').models[slug].entries.filter((e) => e.default).map(m.entryKey);
+console.log(JSON.stringify({ fpsOwn: own(fps), msOwn: own(ms), none: keys(''), platform: keys('builds.Mac=a@1@2,b@1@3'), empty: keys('builds.Mac='),
+  oldOne: keys(fps + '=a@1@2'), oldBoth: keys(fps + '=a@1@2&' + ms + '=b@1@3'), oldEmpty: keys(fps + '=&' + ms + '='), newWins: keys('builds.Mac=a@1@2&' + fps + '=b@1@3') }));
+""")
+    assert found["none"] == sorted({*found["fpsOwn"], *found["msOwn"]})
+    assert found["platform"] == ["a@1@2", "b@1@3"] and found["empty"] == []
+    assert found["oldOne"] == sorted({"a@1@2", *found["msOwn"]})  # a chart the link leaves out keeps its defaults, as it did
+    assert found["oldBoth"] == ["a@1@2", "b@1@3"] and found["oldEmpty"] == []
+    assert found["newWins"] == ["a@1@2"]
+
+
+def test_the_static_page_ticks_and_draws_the_platforms_shared_builds_in_every_chart():
+    rows, reasons = snapshot(), charts.load_reasons()
+    specs = charts.load_specs(ROOT / "docs/benchmarks/charts", rows)
+    for item in specs:
+        for suite in charts.SUITE_CHOICES:
+            built = charts.model(rows, item["query"], suite, item["box"])
+            selected = charts.group_defaults(item, specs, rows, suite)
+            drawn = {charts.entry_key(e) for e in charts._drawn(built, selected)}
+            valued = {charts.entry_key(e) for e in built["entries"] if e["value"] is not None}
+            html = site_page.section(item, rows, suite, reasons, specs=specs)
+            assert _listed(html)[0] == drawn, (item["name"], suite)
+            assert suite == "overall" or drawn == selected & valued, (item["name"], suite)
+            assert site_page.static_chart(item, rows, specs, suite)[1] == charts.source(item, built, suite, selected)

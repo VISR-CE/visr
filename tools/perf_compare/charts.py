@@ -380,6 +380,14 @@ def model(rows: list[dict], query: dict, suite: str, device: str | None = None, 
     return built
 
 
+def group_defaults(spec: dict, specs: list[dict], rows: list[dict], suite: str, device: str | None = None, device_text: dict | None = None) -> set[str]:
+    """The builds ticked by default in every chart of the spec's platform: each chart's own defaults together, so the
+    charts share one selection. A chart draws those of them it has a value for. Mirrored by `requestedBuilds` in benchmarks.js."""
+    group = [s for s in specs if s["query"]["platform"] == spec["query"]["platform"]]
+    return {entry_key(entry) for s in group
+            for entry in model(rows, s["query"], suite, device or s.get("box"), device_text)["entries"] if entry["default"]}
+
+
 def _budget_ms(platform_rows: list[dict], query: dict, device: str, play_fps: float | None = None) -> float | None:
     """The frame budget in milliseconds for a per-frame-cost chart: 1000 divided by the lowest rate the charted
     runs on the device that report the charted metric were held to (the frame cap, else the display rate), or of the device's
@@ -573,12 +581,12 @@ def _lower_is_better(column: str) -> bool:
     return column.endswith("_ms") or column.startswith(("gpu_", "cpu_", "frame_cost"))
 
 
-def direction_note(spec: dict, built: dict | None = None) -> str:
+def direction_note(spec: dict, built: dict | None = None, selected: set[str] | None = None) -> str:
     """"Higher is better." or "Lower is better." from the charted metrics; a chart that mixes directions says which
     series each applies to. With `built`, a chart that draws no 1% low series leaves it out."""
     columns = list(spec["query"]["metrics"])
     labels = spec["series_labels"]
-    if built is not None and not has_lows(built):
+    if built is not None and not has_lows(built, selected):
         columns, labels = columns[:1], labels[:1]
     lower = [_lower_is_better(column) for column in columns]
     if all(lower):
@@ -596,9 +604,9 @@ def has_lows(built: dict, selected: set[str] | None = None) -> bool:
     return bool(built.get("pair") and drawn) or any(e["value"]["low"] is not None for e in drawn)
 
 
-def legend(spec: dict, built: dict | None = None) -> str:
+def legend(spec: dict, built: dict | None = None, selected: set[str] | None = None) -> str:
     marks = spec["chart"].get("marks", [])
-    names = spec["series_labels"] if built is None or has_lows(built) else spec["series_labels"][:1]
+    names = spec["series_labels"] if built is None or has_lows(built, selected) else spec["series_labels"][:1]
     return " ".join(f"{marks[i % len(marks)]} {name}" for i, name in enumerate(names))
 
 
@@ -728,16 +736,18 @@ def section_paragraph(spec: dict, built: dict, device_text: dict | None = None) 
                             load_device_text() if device_text is None else device_text)
 
 
-def render_section(spec: dict, rows: list[dict], suite: str = DEFAULT_SUITE, reasons: dict | None = None) -> str:
-    """The Markdown for one platform's default view: the chart if any build has data, else why not."""
+def render_section(spec: dict, rows: list[dict], suite: str = DEFAULT_SUITE, reasons: dict | None = None, specs: list[dict] | None = None) -> str:
+    """The Markdown for one platform's default view: the chart if any build has data, else why not. `specs` holds the
+    page's charts, whose defaults on the same platform are ticked together."""
     reasons = reasons or load_reasons()
     built = model(rows, spec["query"], suite, spec.get("box"))
     parts = [("####" if spec.get("sub") else "###") + f" {spec['heading']}", "", section_paragraph(spec, built), ""]
-    text = source(spec, built, suite)
+    selected = group_defaults(spec, specs or [spec], rows, suite)
+    text = source(spec, built, suite, selected)
     if text is None:
         parts.extend([empty_text(spec, built), ""])
     else:
-        parts.extend(["```mermaid", text, "```", "", legend(spec, built), "", direction_note(spec, built), "", caption(built, None, spec["query"].get("details"), "markdown", spec["query"].get("windows")), ""])
+        parts.extend(["```mermaid", text, "```", "", legend(spec, built, selected), "", direction_note(spec, built, selected), "", caption(built, selected, spec["query"].get("details"), "markdown", spec["query"].get("windows")), ""])
     for kind, heading in (("not_supported", "Not supported"), ("not_measured", "Not measured")):
         skipped = [e for e in built["entries"] if e["value"] is None and e["kind"] == kind]
         if skipped:
@@ -747,7 +757,7 @@ def render_section(spec: dict, rows: list[dict], suite: str = DEFAULT_SUITE, rea
 
 def render_all(rows: list[dict], specs: list[dict], suite: str = DEFAULT_SUITE, reasons: dict | None = None) -> str:
     reasons = reasons or load_reasons()
-    return "\n".join(render_section(spec, rows, suite, reasons) for spec in specs).rstrip() + "\n"
+    return "\n".join(render_section(spec, rows, suite, reasons, specs) for spec in specs).rstrip() + "\n"
 
 
 def apply(page: str, block: str) -> str:
