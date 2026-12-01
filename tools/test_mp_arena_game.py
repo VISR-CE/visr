@@ -63,7 +63,7 @@ static int collision_test_vector(unsigned long flags,const real_point3d*p,const 
 static int collision_test_pill(unsigned long flags,const real_point3d*p,const real_vector3d*v,float r,long ignore,struct collision_result*c) {
     (void)flags;(void)p;(void)v;(void)r;(void)ignore;(void)c;return blocked_clearance; }
 static real_vector3d *player_control_get_facing_direction(short i,real_vector3d *v) { (void)i;v->i=1;v->j=v->k=0;return v; }
-static int turns;static float turned_toward;
+int turns;float turned_toward; /* (not static: one of the two mains never reads them) */
 static void player_control_set_facing(short i,real_vector3d const *v) { assert(i==0);turns++;turned_toward=atan2f(v->j,v->i);assert(v->k==0); }
 static void input_abstraction_get_local_player_preferences(short i,struct game_input_preferences*p) {
     (void)i;p->joystick_controls=0;p->invert_look=profile_inverted; }
