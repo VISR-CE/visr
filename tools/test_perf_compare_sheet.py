@@ -1236,6 +1236,12 @@ def test_every_devices_frame_budget_is_its_play_cap_or_the_lowest_cap_of_its_run
     assert seen == set(expected)
 
 
+def test_the_apple_tv_4k_chart_draws_the_beeman_build_from_the_frozen_rows():
+    query = next(s for s in charts.load_specs(ROOT / "docs/benchmarks/charts") if s["name"] == "30-apple-tv")["query"]
+    built = charts.model(apple_tv_rows(), query, "campaign", "Apple TV 4K")
+    assert [e["label"] for e in built["entries"] if e["port"] == "beeman" and e["default"] and e["value"] is not None] == ["Beeman main e3abbd1"]
+
+
 def test_the_device_can_be_named_by_label_or_id_and_unknown_names_draw_nothing():
     rows = apple_tv_rows()
     query = {"platform": "Apple TV", "metrics": ["fps_avg"], "filter": {"status": "ok"}}
@@ -1370,9 +1376,9 @@ def test_no_chart_defaults_to_a_merged_device():
 
 
 def test_hidden_devices_leave_no_port_or_build_out_of_the_page_silently():
-    """Lists the builds whose rows are all on merged devices (read from the frozen rows, so new data does not trip it), so each one is a decision. Today there are none; a new case fails
+    """Lists the builds whose rows are all on merged devices, so each one is a decision. Today there are none; a new case fails
     here until it is added to the list (or its device is shown)."""
-    rows, texts = frozen_rows(), charts.load_device_text()
+    rows, texts = snapshot(), charts.load_device_text()
     only_hidden = {}
     for platform in {row["platform"] for row in rows}:
         platform_rows = [row for row in rows if row["platform"] == platform]
