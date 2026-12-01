@@ -45,6 +45,8 @@ static int network_test_suite_network_players(void) { return target; }
 static int game_time_initialized(void) { return 1; }
 static int game_in_progress(void) { return 1; }
 static int mp_benchmark_probe_active(void) { return 1; }
+static int own_input;
+int mp_benchmark_probe_own_input(void) { return own_input; }
 static struct scenario *global_scenario_try_and_get(void) { return &scenario; }
 static long *machine_get_player_list(long machine) { static long lists[128][4];
     if(machine<0||machine>=target)return NULL;lists[machine][0]=machine;
@@ -129,6 +131,33 @@ int main(void) {
         assert(benchmark_mp_arena_configure(&cfg));assert(benchmark_mp_arena_tick(450)==0);
         assert(benchmark_mp_arena_tick(451)==-1&&strstr(last_log,"arena readiness timeout"));
         benchmark_mp_arena_reset();players[target-1].unit_index=target-1;
+    }
+    {
+        /* Recovery is for simulated players: a person playing actor 0 is staged once, then free to stand, climb,
+        walk off and respawn; every other actor, and actor 0 without a person, is still brought back. */
+        int person, moves;
+        for(person=0;person<2;person++) {
+            own_input=person;positions[0]=starts[0].position;positions_set=0;target=128;
+            players[0].unit_index=0;
+            assert(benchmark_mp_arena_configure(&cfg));assert(benchmark_mp_arena_tick(1)==1&&positions_set==128);
+            moves=positions_set;
+            positions[0].x+=50.0f;                        /* out of the leash */
+            assert(benchmark_mp_arena_tick(2)==1&&positions_set==moves+!person);
+            moves=positions_set;
+            positions[0].z+=3.0f;                         /* up a hill */
+            assert(benchmark_mp_arena_tick(3)==1&&positions_set==moves+!person);
+            moves=positions_set;
+            players[0].unit_index=128;positions[128]=starts[1].position;    /* a new unit after a death */
+            assert(benchmark_mp_arena_tick(4)==1&&positions_set==moves+!person);
+            positions[128].x+=50.0f;moves=positions_set;
+            assert(benchmark_mp_arena_tick(5)==1&&positions_set==moves+!person);
+            moves=positions_set;
+            positions[5].x+=50.0f;                        /* a simulated player */
+            assert(benchmark_mp_arena_tick(6)==1&&positions_set==moves+1);
+            for(i=7,moves=0;i<200;i++) { assert(benchmark_mp_arena_tick(i)==1);moves=(int)benchmark_mp_arena_repositions(0); }
+            assert(person?moves==1:moves>4);              /* standing still for seconds */
+            own_input=0;benchmark_mp_arena_reset();players[0].unit_index=0;
+        }
     }
     target=128;assert(benchmark_mp_arena_configure(&cfg));assert(benchmark_mp_arena_tick(20)==1);
     assert(benchmark_mp_arena_tick(1)==-1);assert(strstr(last_log,"arena clock regression")&&strstr(last_log,"previous 20 current 1"));

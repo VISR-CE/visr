@@ -247,6 +247,14 @@ int benchmark_mp_arena_tick(long tick)
 			arena.units[i] = NONE;
 			continue;
 		}
+		/* debug.benchmark_own_input: the leash, the stuck recovery and the place after a death are the simulated
+		players' (and the scripted observer's); a person playing actor 0 goes where they like. The first staging still
+		places them, as the geometry was validated for everyone. */
+		if (i == 0 && arena.ready && mp_benchmark_probe_own_input())
+		{
+			arena.units[0] = player->unit_index;
+			continue;
+		}
 		if (player->unit_index != arena.units[i]) { arena_place(i, player); continue; }
 		object_get_origin(player->unit_index, &position);
 		if (!__builtin_isfinite(position.x) || !__builtin_isfinite(position.y) || !__builtin_isfinite(position.z))
