@@ -25,6 +25,9 @@ struct host_topology;
 void host_external_topology_now(struct host_topology *out);
 int host_external_active(void);
 int host_external_size(int *width, int *height);
+/* Any thread: 1 when the game's picture is only part of its window (a folded phone's upper half), and where. */
+struct host_picture_place;
+int host_external_picture_place(struct host_picture_place *out);
 /* the built-in display's safe-area insets as fractions of the window: left, right, top, bottom (zeros on an external display) */
 void host_external_safe_insets(float *insets);
 void *host_external_phone_layer(void);

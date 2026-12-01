@@ -39,37 +39,46 @@
 #define HOST_MENU_POINTER_GAZE_SLOP 20.0f
 
 /* The surface's size in points and the drawable's in pixels (0: unknown), written on whichever thread sees the
-   view change and read on the game thread at each tap: a sequence lock publishes the four as one snapshot, so a tap
-   never maps through one size's width and another's height. */
+   view change and read on the game thread at each tap: a sequence lock publishes them as one snapshot, so a tap
+   never maps through one size's width and another's height. Points come in as the window's; the surface's corner is at
+   left, top there. part: the surface is only part of the window (host_picture_place), and a point off it is not the
+   menus' (0 or 1). */
 struct host_pointer_geometry {
-    float surface_width, surface_height, drawable_width, drawable_height;
+    float surface_width, surface_height, drawable_width, drawable_height, left, top, part;
+};
+#define HOST_POINTER_GEOMETRY_WORDS 7
+_Static_assert(sizeof(struct host_pointer_geometry) == HOST_POINTER_GEOMETRY_WORDS * sizeof(uint32_t), "all published");
+/* where the game's picture is when it is not the whole window (a folded phone's upper half): window points, and the
+   pixels it is drawn at */
+struct host_picture_place {
+    float left, top, width, height, drawable_width, drawable_height;
 };
 struct host_pointer_geometry_lock {
     atomic_flag writing;
     _Atomic unsigned sequence;
-    _Atomic uint32_t bits[4];
+    _Atomic uint32_t bits[HOST_POINTER_GEOMETRY_WORDS];
 };
 
 static inline void host_pointer_geometry_publish(struct host_pointer_geometry_lock *lock,
                                                  const struct host_pointer_geometry *g) {
-    uint32_t bits[4];
+    uint32_t bits[HOST_POINTER_GEOMETRY_WORDS];
     memcpy(bits, g, sizeof(bits));
     while (atomic_flag_test_and_set_explicit(&lock->writing, memory_order_acquire)) {}
     unsigned sequence = atomic_load_explicit(&lock->sequence, memory_order_relaxed);
     atomic_store_explicit(&lock->sequence, sequence + 1, memory_order_relaxed);
     atomic_thread_fence(memory_order_release);
-    for (int i = 0; i < 4; i++) atomic_store_explicit(&lock->bits[i], bits[i], memory_order_relaxed);
+    for (int i = 0; i < HOST_POINTER_GEOMETRY_WORDS; i++) atomic_store_explicit(&lock->bits[i], bits[i], memory_order_relaxed);
     atomic_store_explicit(&lock->sequence, sequence + 2, memory_order_release);
     atomic_flag_clear_explicit(&lock->writing, memory_order_release);
 }
 
 static inline struct host_pointer_geometry host_pointer_geometry_snapshot(struct host_pointer_geometry_lock *lock) {
     struct host_pointer_geometry g;
-    uint32_t bits[4];
+    uint32_t bits[HOST_POINTER_GEOMETRY_WORDS];
     unsigned before, after;
     do {
         before = atomic_load_explicit(&lock->sequence, memory_order_acquire);
-        for (int i = 0; i < 4; i++) bits[i] = atomic_load_explicit(&lock->bits[i], memory_order_relaxed);
+        for (int i = 0; i < HOST_POINTER_GEOMETRY_WORDS; i++) bits[i] = atomic_load_explicit(&lock->bits[i], memory_order_relaxed);
         atomic_thread_fence(memory_order_acquire);
         after = atomic_load_explicit(&lock->sequence, memory_order_relaxed);
     } while ((before & 1) || before != after);
@@ -111,8 +120,28 @@ static inline void host_menu_pointer_clear(struct host_menu_pointer *m) {
 static inline void host_menu_pointer_set_geometry(struct host_menu_pointer *m, float surface_width,
                                                   float surface_height, float drawable_width,
                                                   float drawable_height) {
-    struct host_pointer_geometry g = {surface_width, surface_height, drawable_width, drawable_height};
+    struct host_pointer_geometry g = {surface_width, surface_height, drawable_width, drawable_height, 0, 0, 0};
     host_pointer_geometry_publish(&m->geometry, &g);
+}
+/* the one way a source with window points (a finger, a mouse, a script) says where the menus are: the window and its
+   drawable, or the part of it the picture is on */
+static inline void host_menu_pointer_set_window(struct host_menu_pointer *m, float window_width, float window_height,
+                                                float drawable_width, float drawable_height,
+                                                const struct host_picture_place *part) {
+    if (part) {
+        struct host_pointer_geometry g = {part->width, part->height, part->drawable_width, part->drawable_height,
+                                          part->left, part->top, 1};
+        host_pointer_geometry_publish(&m->geometry, &g);
+    } else {
+        host_menu_pointer_set_geometry(m, window_width, window_height, drawable_width, drawable_height);
+    }
+}
+/* a window point as the surface's own; 0 when it is not the menus' */
+static inline int host_menu_pointer_place(struct host_menu_pointer *m, float *x, float *y) {
+    struct host_pointer_geometry g = host_pointer_geometry_snapshot(&m->geometry);
+    *x -= g.left;
+    *y -= g.top;
+    return !g.part || (*x >= 0 && *y >= 0 && *x < g.surface_width && *y < g.surface_height);
 }
 static inline void host_menu_pointer_set_surface(struct host_menu_pointer *m, float width, float height) {
     host_menu_pointer_set_geometry(m, width, height, 0.0f, 0.0f);
@@ -138,6 +167,7 @@ static inline unsigned long long host_menu_pointer_now_ms(void) {
 
 static inline void host_menu_pointer_touch_begin(struct host_menu_pointer *m, intptr_t finger, float x, float y) {
     if (!host_menu_pointer_listening(m) || m->tracking || m->device_held) return;
+    if (!host_menu_pointer_place(m, &x, &y)) return;
     m->tracking = 1;
     m->finger = finger;
     m->scrolling = 0;
@@ -156,6 +186,7 @@ static inline void host_menu_pointer_gaze_begin(struct host_menu_pointer *m, int
 }
 static inline void host_menu_pointer_touch_move(struct host_menu_pointer *m, intptr_t finger, float x, float y) {
     if (!m->tracking || m->finger != finger || !host_menu_pointer_listening(m)) return;
+    (void)host_menu_pointer_place(m, &x, &y);   /* a drag may leave the picture */
     if (m->touch == 1 && m->swiped) return;
     if (m->touch == 1 && !m->scrolling && m->down_x <= HOST_MENU_POINTER_EDGE_BAND &&
         x - m->down_x >= HOST_MENU_POINTER_EDGE_TRAVEL && fabsf(y - m->down_y) < x - m->down_x) {
@@ -203,6 +234,7 @@ static inline void host_menu_pointer_touch_cancel(struct host_menu_pointer *m, i
 /* a pointer device */
 static inline void host_menu_pointer_device_move(struct host_menu_pointer *m, float x, float y) {
     if (!host_menu_pointer_listening(m)) return;
+    if (!host_menu_pointer_place(m, &x, &y) && !m->device_held) return;
     m->x = x;
     m->y = y;
     m->moved = 1;
@@ -211,13 +243,13 @@ static inline void host_menu_pointer_device_move(struct host_menu_pointer *m, fl
 /* a position report that is not the mouse moving (a focus or pointer-enter change, halo_pointer_gate.h): the pointer
    learns where the cursor is and nothing else changes: no hover step, and the last input stays as it was */
 static inline void host_menu_pointer_device_report(struct host_menu_pointer *m, float x, float y) {
-    if (!host_menu_pointer_listening(m)) return;
+    if (!host_menu_pointer_listening(m) || !host_menu_pointer_place(m, &x, &y)) return;
     m->x = x;
     m->y = y;
 }
 /* A complete synthetic click for scripts and callers without separate button events. */
 static inline void host_menu_pointer_device_click(struct host_menu_pointer *m, int right, float x, float y) {
-    if (!host_menu_pointer_listening(m)) return;
+    if (!host_menu_pointer_listening(m) || !host_menu_pointer_place(m, &x, &y)) return;
     m->touch = 0;
     if (right) {
         m->right_clicks++;
@@ -233,7 +265,7 @@ static inline void host_menu_pointer_device_button(struct host_menu_pointer *m, 
     if (!host_menu_pointer_listening(m)) return;
     host_menu_pointer_device_move(m, x, y);
     if (!down && m->device_held) host_menu_pointer_device_click(m, 0, x, y);
-    m->device_held = down != 0;
+    m->device_held = down && host_menu_pointer_place(m, &x, &y);
 }
 
 /* notches of a wheel: positive away from the user, as the desktop's wheel (up the list) */

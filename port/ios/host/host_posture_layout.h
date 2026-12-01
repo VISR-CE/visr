@@ -44,6 +44,12 @@ static inline struct host_posture_layout host_posture_layout_make(int enabled,
             (top + bottom - 44) / 2, 44, 44};
     return out;
 }
+/* Whether the game's picture goes on the upper half: not while it is on an external display (companion), and the GL
+   renderer's is the whole window. */
+static inline int host_posture_picture_folded(const struct host_posture_layout *layout, int companion, int metal)
+{
+    return layout->laptop && !companion && metal;
+}
 /* Hinge angle samples have their own generation. They do not cancel a tap or
    drain the renderer unless the published layout actually changes. */
 static inline int host_posture_layout_changed(const struct host_posture_layout *a,

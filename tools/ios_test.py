@@ -303,7 +303,8 @@ probe('posture-probe', ['port/ios/tests/posture_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '--include-directory=port/ios/host'])
 
 probe('posture-layout-probe', ['port/ios/tests/posture_layout_probe.c'],
-    flags=['-O2', '-fsanitize=address,undefined', '--include-directory=port/ios/host'])
+    flags=['-O2', '-fsanitize=address,undefined', '--include-directory=port/ios/host',
+    '--include-directory=port/linux/src', '--include-directory=port/runtime/include'])
 
 probe('panel-probe', ['port/ios/tests/panel_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '--include-directory=port/ios/host'])

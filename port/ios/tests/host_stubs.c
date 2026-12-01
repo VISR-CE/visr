@@ -713,6 +713,8 @@ __attribute__((weak)) void host_external_output_resize(void *layer, int width, i
 { }
 __attribute__((weak)) void * host_external_phone_layer(void)
 { fprintf(stderr, "host_stubs: probe called host_external_phone_layer without defining it\n"); abort(); }
+__attribute__((weak)) int host_external_picture_place(struct host_picture_place *out)
+{ fprintf(stderr, "host_stubs: probe called host_external_picture_place without defining it\n"); abort(); }
 __attribute__((weak)) void host_external_poll(void)
 { }
 __attribute__((weak)) int host_external_ready(void)
@@ -988,6 +990,8 @@ __attribute__((weak)) void host_menu_gaze_spatial_event(intptr_t id, int phase, 
 __attribute__((weak)) void host_menu_pointer_attach(void *root_view)
 { }
 __attribute__((weak)) void host_menu_pointer_block(int blocked)
+{ }
+__attribute__((weak)) void host_menu_pointer_note_window(float width, float height)
 { }
 __attribute__((weak)) struct host_menu_pointer * host_menu_pointer_shared(void)
 { fprintf(stderr, "host_stubs: probe called host_menu_pointer_shared without defining it\n"); abort(); }

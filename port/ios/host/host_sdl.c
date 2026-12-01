@@ -1565,21 +1565,24 @@ look and pinch drives it (host_menu_gaze.h); the Apple TV has none, and its
 menus stay as they were. */
 
 static struct host_menu_pointer menu_pointer;
-/* the window's points, and the drawable the picture is fit into (host_picture_drawable, as for touches), else
-the window's pixels */
-static void menu_pointer_note_geometry(SDL_Window *window, int surface_width, int surface_height)
+/* the window's points, and the drawable the picture is fit into (host_picture_drawable), else the window's pixels; or
+the part of the window the picture is on. For every source of window points: fingers, a mouse, and the scripts */
+void host_menu_pointer_note_window(float surface_width, float surface_height)
 {
+	struct host_picture_place part;
+	SDL_Window *window = host_sdl_window();
 	float width = 0.0f, height = 0.0f;
 	int pixel_width = 0, pixel_height = 0;
 
 	host_picture_drawable(&width, &height);
-	if (width < 1.0f || height < 1.0f)
+	if ((width < 1.0f || height < 1.0f) && window)
 	{
 		host_sdl_window_pixels(window, &pixel_width, &pixel_height);
 		width = (float)pixel_width;
 		height = (float)pixel_height;
 	}
-	host_menu_pointer_set_geometry(&menu_pointer, (float)surface_width, (float)surface_height, width, height);
+	host_menu_pointer_set_window(&menu_pointer, surface_width, surface_height, width, height,
+		host_external_picture_place(&part) ? &part : NULL);
 }
 static void (*pointer_feedback)(int);
 static void (*pointer_menus_changed)(int);
@@ -1697,7 +1700,7 @@ static void menu_pointer_event(const SDL_Event *event, int real_motion)
 		return;
 	}
 	if (window && window_size(window, &width, &height))
-		menu_pointer_note_geometry(window, width, height);
+		host_menu_pointer_note_window((float)width, (float)height);
 	switch (event->type)
 	{
 	case SDL_EVENT_MOUSE_MOTION:
@@ -1986,7 +1989,7 @@ static void menu_script_run(void)
 		return;
 	if ((menu_script.kind == 6 || menu_script.kind == 7) && menu_script_pinch())
 		return;
-	menu_pointer_note_geometry(window, width, height);
+	host_menu_pointer_note_window((float)width, (float)height);
 	t = menu_script.kind == 8 ? fminf(1.0f, (float)menu_script.step / 6.0f) :
 		menu_script.steps > 1 ? (float)menu_script.step / (float)(menu_script.steps - 1) : 0.0f;
 	x = (menu_script.x0 + (menu_script.x1 - menu_script.x0) * t) * (float)width;

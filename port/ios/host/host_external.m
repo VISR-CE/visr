@@ -18,6 +18,7 @@
 #include "host_panel.h"
 #include "host_topology_model.h"
 #include "host_posture_layout.h"
+#include "host_menu_pointer.h"
 #include "host_output_cap.h"
 #include "host_geometry.h"
 #include "renderer_build.h"
@@ -45,6 +46,9 @@ static void *phone_layer;
 static int output_failures;
 static _Atomic unsigned long long published_size;
 static void publish_size(void);
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
+static void publish_place(void);
+#endif
 static void safe_insets_refresh(void);
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
 @interface VISRPosturePicture : UIView
@@ -61,7 +65,7 @@ static struct host_posture_layout picture_layout;
 static void posture_picture_commit(void) {
     struct host_posture_layout next;
     host_posture_layout_snapshot(&next);
-    BOOL laptop=next.laptop && !companion_on && metal_enabled;
+    BOOL laptop=host_posture_picture_folded(&next,companion_on,metal_enabled);
     UIView *root=phone_window.rootViewController.view;
     if(companion_on) {posture_output=0;publish_size();posture_picture.hidden=YES;return;}
     if(!root || (!laptop && !posture_output))return;
@@ -91,7 +95,7 @@ static void posture_picture_commit(void) {
         /* a posture change resizes the output: the generation moves, so a benchmark run that spans it is marked */
         snapshot_output(snapshot.external,output_width,output_height,"posture");
     }
-    picture_layout=next;
+    picture_layout=next;publish_place();
     posture_picture.hidden=!laptop;
 }
 /* The game-thread form: UIKit state is read and written on main, and the
@@ -102,7 +106,7 @@ static void posture_picture_commit_threaded(void) {
     __block struct host_posture_layout next;
     host_main_sync(^{
         host_posture_layout_snapshot(&next);
-        laptop=next.laptop && !companion_on && metal_enabled;
+        laptop=host_posture_picture_folded(&next,companion_on,metal_enabled);
         UIView *root=phone_window.rootViewController.view;
         if(companion_on) {posture_output=0;publish_size();posture_picture.hidden=YES;return;}
         if(!root || (!laptop && !posture_output))return;
@@ -124,7 +128,7 @@ static void posture_picture_commit_threaded(void) {
         if(laptop!=posture_output || (laptop && (width!=output_width || height!=output_height))) {
             target=laptop?(CAMetalLayer *)posture_picture.layer:(__bridge CAMetalLayer *)phone_layer;
         } else {
-            picture_layout=next;
+            picture_layout=next;publish_place();
             posture_picture.hidden=!laptop;
             safe_insets_refresh();
         }
@@ -137,10 +141,24 @@ static void posture_picture_commit_threaded(void) {
         posture_output=laptop;
         publish_size();
         snapshot_output(snapshot.external,output_width,output_height,"posture");
-        picture_layout=next;
+        picture_layout=next;publish_place();
         posture_picture.hidden=!laptop;
         safe_insets_refresh();
     });
+}
+#endif
+/* where a folded phone's picture is, as committed: any thread's answer (host_external_picture_place) */
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
+static pthread_mutex_t place_lock=PTHREAD_MUTEX_INITIALIZER;
+static struct host_picture_place place;
+static int place_set;
+static void publish_place(void) {
+    struct host_posture_rect r=picture_layout.upper_half;
+    pthread_mutex_lock(&place_lock);
+    place_set=posture_output && picture_layout.laptop && !companion_on;
+    place=(struct host_picture_place){(float)r.x,(float)r.y,(float)r.width,(float)r.height,
+        (float)output_width,(float)output_height};
+    pthread_mutex_unlock(&place_lock);
 }
 #endif
 static void publish_size(void) {
@@ -150,6 +168,9 @@ static void publish_size(void) {
     int shown=companion_on;
 #endif
     atomic_store(&published_size,shown?((unsigned long long)(unsigned)output_width<<32)|(unsigned)output_height:0);
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
+    publish_place();
+#endif
 }
 
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST
@@ -1466,7 +1487,20 @@ void * host_external_phone_layer(void) {
     return result;
 }
 
+int host_external_picture_place(struct host_picture_place *out) {
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
+    pthread_mutex_lock(&place_lock);
+    *out=place;
+    int set=place_set;
+    pthread_mutex_unlock(&place_lock);
+    return set;
 #else
+    (void)out;return 0;
+#endif
+}
+
+#else
+int host_external_picture_place(struct host_picture_place *out) { (void)out;return 0; }
 void host_external_output_resize(void *target,int width,int height) {(void)target;(void)width;(void)height;}
 void host_external_install(void) {}
 void host_external_topology_now(struct host_topology *out) {

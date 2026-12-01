@@ -69,6 +69,8 @@ void host_ios_touch_reset(void);
 struct host_ui_pointer;
 struct host_menu_pointer;
 struct host_menu_pointer *host_menu_pointer_shared(void);
+/* what the pointer's points are on: the game's window, its size in points (the picture's place in it is asked here) */
+void host_menu_pointer_note_window(float width, float height);
 /* host_menu_pointer.m: fingers on the game's view drive the menus; the touch controls call this when they attach */
 void host_menu_pointer_attach(void *root_view);
 /* host_touch.m: whether a replay holds the touch controls, and a menu coming up or going away */

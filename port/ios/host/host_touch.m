@@ -381,8 +381,7 @@ static void touch_latency_watch(void) {
     host_posture_layout_snapshot(&layout);
     if((self.laptop || layout.laptop) &&
         (self.postureGeneration!=layout.generation || self.laptop!=layout.laptop)) {
-        host_menu_pointer_set_blocked(host_menu_pointer_shared(),
-            host_touch_replay_blocked(&replay_gate) || layout.laptop);
+        host_menu_pointer_set_blocked(host_menu_pointer_shared(),host_touch_replay_blocked(&replay_gate));
         host_menu_pointer_clear(host_menu_pointer_shared());
         self.laptop=layout.laptop;
         [self applyVisibility];
