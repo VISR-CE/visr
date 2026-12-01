@@ -99,6 +99,7 @@ int main(void){
 
 KNOB_FIXTURE = r'''
 #include <assert.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 typedef unsigned short WORD;
@@ -113,7 +114,7 @@ typedef struct { WORD wButtons; BYTE bAnalogButtons[8]; short sThumbRY; } XINPUT
 static char applied[64], message[96], logged[64];
 static int applications;
 static int config_boolean(const char *name){ (void)name; return @ENABLED@; } /* fake: the probe sets whether the chord is enabled */
-static const char *config_string(const char *name){ (void)name; return "max"; } /* fake: the probe wants the max quality string */
+static const char *config_string(const char *name){ return strncmp(name, "debug.knob_cycle_", 17) ? "max" : ""; } /* fake: the max quality string; the chord starts on the first knob, whole */
 enum { CONFIG_SCENE_GAMEPLAY };
 static long config_scene_integer(const char *name, int scene){ (void)scene; return !strcmp(name, "display.shadow_map_size") ? 512 : 0; }
 static int config_scene_boolean(const char *name, int scene){ (void)name; (void)scene; return 0; }
@@ -121,7 +122,7 @@ static int config_scene_string(const char *name, int scene, char *text, unsigned
 static float halo_knob_render_quality(void){ return 0.6f; }
 static int config_set_live(const char *name, const char *value, char *note, size_t size){ snprintf(applied, sizeof(applied), "%s=%s", name, value); snprintf(note, size, "%s = %s", name, value); applications++; return 1; }
 static void halo_knob_message(const char *text){ snprintf(message, sizeof(message), "%s", text); }
-static void platform_log(const char *format, const char *note){ (void)format; snprintf(logged, sizeof(logged), "knob: %s", note); } /* fake: keeps the knob note the test reads back */
+static void platform_log(const char *format, ...){ va_list arguments; va_start(arguments, format); vsnprintf(logged, sizeof(logged), format, arguments); va_end(arguments); } /* fake: keeps the knob note the test reads back */
 '''
 
 
