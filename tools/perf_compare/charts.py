@@ -54,10 +54,17 @@ def device_id(row: dict) -> str:
 
 
 def devices(platform_rows: list[dict], first: str = "", device_text: dict | None = None) -> list[dict]:
+    """The devices a platform's charts can show: those with a result in a suite the page shows, as `_all_devices`
+    gives them. Mirrored by `devices` in benchmarks.js."""
+    charted = {device_id(row) for row in platform_rows if row["status"] == "ok" and row["suite"] in SUITES}
+    return [d for d in _all_devices(platform_rows, first, device_text) if d["id"] in charted]
+
+
+def _all_devices(platform_rows: list[dict], first: str = "", device_text: dict | None = None) -> list[dict]:
     """The platform's devices as {id, label, name}, the one named `first` (a label or id) leading and the rest by name; the name is
     the `display` text devices.toml gives the device, else its label (the picker's pill). A device's
     label is its host name that starts with its chip (`M6 Mac mini`) when it has one, else the first host by name.
-    Mirrored by `devices` in benchmarks.js."""
+    Mirrored by `allDevices` in benchmarks.js."""
     hosts: dict[str, set[str]] = {}
     for row in platform_rows:
         hosts.setdefault(device_id(row), set()).add(row["host"])
@@ -102,7 +109,7 @@ def visible_rows(platform_rows: list[dict], device_text: dict) -> list[dict]:
     """The platform's rows without those of a device that devices.toml marks `hidden` (merged into a similar device): such a
     device has no picker entry and its builds do not appear. The rows stay in the snapshot and the sheet. Mirrored by
     `visibleRows` in benchmarks.js."""
-    hidden = {d["id"] for d in devices(platform_rows) if device_text.get(d["label"], {}).get("hidden")}
+    hidden = {d["id"] for d in _all_devices(platform_rows) if device_text.get(d["label"], {}).get("hidden")}
     return [row for row in platform_rows if device_id(row) not in hidden]
 
 

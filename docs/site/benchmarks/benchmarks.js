@@ -78,8 +78,8 @@ const withoutDevice = (row, group) => {
 
 // The platform's devices as {id, label}, the one named `first` (a label or an id) leading and the rest by label. A device's
 // label is its host name that starts with its chip ("M6 Mac mini") when it has one, else the first host by name.
-// Mirrors devices in charts.py.
-function devices(platformRows, first = "", deviceText = {}) {
+// Mirrors _all_devices in charts.py.
+function allDevices(platformRows, first = "", deviceText = {}) {
   const hosts = new Map();
   for (const row of platformRows) {
     const id = deviceId(row);
@@ -96,6 +96,12 @@ function devices(platformRows, first = "", deviceText = {}) {
   });
   const lead = (d) => (d.id === first || d.label === first ? 0 : 1);
   return found.sort((a, b) => lead(a) - lead(b) || byText(a.name, b.name));
+}
+
+// The devices a platform's charts can show: those with a result in a suite the page shows. Mirrors devices in charts.py.
+function devices(platformRows, first = "", deviceText = {}) {
+  const charted = new Set(platformRows.filter((row) => row.status === "ok" && SUITES.includes(row.suite)).map(deviceId));
+  return allDevices(platformRows, first, deviceText).filter((d) => charted.has(d.id));
 }
 
 // The device a chart shows: the one `wanted` names (a label or an id), else the platform's reference device (the rows
@@ -122,7 +128,7 @@ const sectionParagraph = (spec, built, deviceText) => fillDeviceText(spec.paragr
 // The platform's rows without those of a device that devices.toml marks `hidden` (merged into a similar device): such a device
 // has no picker entry and its builds do not appear. Mirrors visible_rows in charts.py.
 function visibleRows(platformRows, deviceText) {
-  const hidden = new Set(devices(platformRows).filter((d) => ((deviceText || {})[d.label] || {}).hidden).map((d) => d.id));
+  const hidden = new Set(allDevices(platformRows).filter((d) => ((deviceText || {})[d.label] || {}).hidden).map((d) => d.id));
   return platformRows.filter((row) => !hidden.has(deviceId(row)));
 }
 

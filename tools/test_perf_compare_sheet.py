@@ -1218,7 +1218,7 @@ def test_the_device_picked_decides_which_rows_a_chart_draws():
 def test_every_devices_frame_budget_is_its_play_cap_or_the_lowest_cap_of_its_runs():
     rows = snapshot()
     texts = charts.load_device_text()
-    expected = {"A10X iPad Pro": 30, "A12 iPad Air": 30, "A14 iPad Air": 60, "A17 Pro iPhone": 60, "A19 Pro iPhone 17 Pro": 60, "M1 iPad Pro": 120, "Apple TV 4K": 60, "Apple TV HD": 30, "M2 Vision Pro": 90}
+    expected = {"A10X iPad Pro": 30, "A14 iPad Air": 60, "A19 Pro iPhone 17 Pro": 60, "M1 iPad Pro": 120, "Apple TV 4K": 60, "Apple TV HD": 30, "M2 Vision Pro": 90}
     seen = set()
     for item in charts.load_specs(ROOT / "docs/benchmarks/charts", rows):
         if not item["query"].get("budget"):
@@ -1342,7 +1342,7 @@ def test_merged_devices_have_no_picker_entry_and_no_builds_on_the_page():
     rows, texts = snapshot(), charts.load_device_text()
     phones = [row for row in rows if row["platform"] == "iPhone/iPad"]
     assert [d["label"] for d in charts.devices(charts.visible_rows(phones, texts), "M1 iPad Pro", texts)] == [
-        "M1 iPad Pro", "A12 iPad Air", "A14 iPad Air", "A10X iPad Pro", "A17 Pro iPhone", "A19 Pro iPhone 17 Pro"]
+        "M1 iPad Pro", "A14 iPad Air", "A10X iPad Pro", "A19 Pro iPhone 17 Pro"]
     assert {d["label"] for d in charts.devices(phones)} - {d["label"] for d in charts.devices(charts.visible_rows(phones, texts))} == {
         "A14 iPhone 12 Pro", "A18 Pro iPhone 16 Pro"}
     query = {"platform": "iPhone/iPad", "metrics": ["fps_avg"], "filter": {}}
@@ -1383,7 +1383,7 @@ def test_the_picker_and_paragraph_use_each_devices_plain_name():
     for platform in ("iPhone/iPad", "Mac", "Apple TV", "Vision Pro"):
         platform_rows = charts.visible_rows([row for row in rows if row["platform"] == platform], texts)
         names[platform] = [d["name"] for d in charts.devices(platform_rows, "", texts)]
-    assert names == {"iPhone/iPad": ["iPad Air (3rd generation)", "iPad Air (4th generation)", "iPad Pro (2nd generation)", "iPad Pro M1", "iPhone 15 Pro Max", "iPhone 17 Pro"],
+    assert names == {"iPhone/iPad": ["iPad Air (4th generation)", "iPad Pro (2nd generation)", "iPad Pro M1", "iPhone 17 Pro"],
                      "Mac": ["Mac mini M4", "Mac mini M6"], "Apple TV": ["Apple TV 4K", "Apple TV HD"], "Vision Pro": ["M2 Vision Pro"]}
     query = {"platform": "iPhone/iPad", "metrics": ["fps_avg"], "filter": {}}
     built = charts.model(rows, query, "campaign", "A19 Pro iPhone 17 Pro", texts)
@@ -1588,3 +1588,34 @@ def test_the_static_page_ticks_and_draws_the_platforms_shared_builds_in_every_ch
             assert _listed(html)[0] == drawn, (item["name"], suite)
             assert suite == "overall" or drawn == selected & valued, (item["name"], suite)
             assert site_page.static_chart(item, rows, specs, suite)[1] == charts.source(item, built, suite, selected)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_picker_lists_no_device_without_a_result_to_draw():
+    rows, texts = snapshot(), charts.load_device_text()
+    specs = charts.load_specs(ROOT / "docs/benchmarks/charts", rows)
+    listed = {}
+    for platform in {item["query"]["platform"] for item in specs}:
+        group = [item for item in specs if item["query"]["platform"] == platform]
+        platform_rows = [row for row in rows if row["platform"] == platform]
+        found = charts.devices(charts.visible_rows(platform_rows, texts), "", texts)
+        listed[platform] = [d["label"] for d in found]
+        for device in found:
+            assert any(charts.source(item, charts.model(rows, item["query"], suite, device["label"], texts), suite)
+                       for item in group for suite in charts.SUITES), (platform, device["label"])
+        # A device with results only in a suite the page does not show, or one merged away, cannot be picked by a link either.
+        for row in platform_rows:
+            if charts.device_id(row) not in {d["id"] for d in found}:
+                assert charts.pick_device(charts.visible_rows(platform_rows, texts), row["host"], texts) is None, row["host"]
+    browser = shared_page("""
+console.log(JSON.stringify(Object.fromEntries(groups.map((g) => [g[0].query.platform,
+  m.devices(m.visibleRows(rows.filter((r) => r.platform === g[0].query.platform), input.deviceText), '', input.deviceText).map((d) => d.label)]))));
+""")
+    assert browser == listed
+
+
+def test_a_device_is_not_listed_until_it_has_a_result_in_a_suite_the_page_shows():
+    row = {"machine": "iPad", "chip": "A12", "host": "A12 iPad", "status": "ok", "suite": "visr"}
+    assert charts.devices([row]) == []
+    assert charts.devices([row, {**row, "suite": "combat", "status": "not_measured"}]) == []
+    assert [d["label"] for d in charts.devices([row, {**row, "suite": "combat"}])] == ["A12 iPad"]
