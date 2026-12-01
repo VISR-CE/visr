@@ -1711,3 +1711,10 @@ console.log(JSON.stringify(out));
         for name, (chosen, read, in_link) in states.items():
             assert read == chosen, (platform, name)
             assert in_link == (name != "default" and chosen != states["default"][0]), (platform, name)
+
+
+def test_a_display_that_reports_a_fraction_of_a_hertz_has_the_budget_of_its_whole_rate():
+    query = {"filter": {}, "metrics": ["fps_avg"]}
+    row = {"machine": "", "chip": "", "host": "Phone", "fps_avg": "59", "cap_fps": "0"}
+    for reported, rate in (("59.8", 60), ("59.94", 60), ("60", 60), ("119.9", 120)):
+        assert charts._budget_ms([{**row, "display_hz": reported}], query, "Phone") == 1000 / rate

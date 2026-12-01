@@ -268,7 +268,7 @@ function budgetMs(platformRows, query, device, playFps) {
     if (deviceId(row) !== device || !matches(row, query.filter) || !hasValue(row, query)) continue;
     for (const column of ["cap_fps", "display_hz"]) {
       const rate = row[column] === "" || row[column] === undefined ? NaN : Number(row[column]);
-      if (Number.isFinite(rate) && rate > 0) { rates.push(rate); break; }
+      if (Number.isFinite(rate) && rate > 0) { rates.push(Math.round(rate)); break; }  // a 60 Hz display can report 59.8
     }
   }
   if (playFps && rates.length) return 1000 / playFps;

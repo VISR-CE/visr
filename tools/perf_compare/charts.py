@@ -399,6 +399,11 @@ def group_defaults(spec: dict, specs: list[dict], rows: list[dict], suite: str, 
             for entry in model(rows, s["query"], suite, device or s.get("box"), device_text)["entries"] if entry["default"]}
 
 
+def _whole(rate: float) -> int:
+    """A rate to the nearest whole number: a 60 Hz display can report 59.8. Mirrored by `Math.round` in benchmarks.js."""
+    return math.floor(rate + 0.5)
+
+
 def _budget_ms(platform_rows: list[dict], query: dict, device: str, play_fps: float | None = None) -> float | None:
     """The frame budget in milliseconds for a per-frame-cost chart: 1000 divided by the lowest rate the charted
     runs on the device that report the charted metric were held to (the frame cap, else the display rate), or of the device's
@@ -414,7 +419,7 @@ def _budget_ms(platform_rows: list[dict], query: dict, device: str, play_fps: fl
             except ValueError:
                 continue
             if rate > 0:
-                rates.append(rate)
+                rates.append(_whole(rate))
                 break
     if play_fps and rates:
         return 1000 / play_fps
