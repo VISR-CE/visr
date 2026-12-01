@@ -407,19 +407,19 @@
 		<string text="Unable to join game \nbecause it is closed." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.unable_to_join_game_nbecause_it__bad92c" />
 		<string text="Unable to join game." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.unable_to_join_game" />
 		<string text="The game has\nclosed down." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.the_game_has_nclosed_down" />
-		<string text="Halo can't connect to\nthe network." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.halo_can_t_connect_to_nthe_network" />
+		<string text="VISR can't connect to\nthe network." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.visr_can_t_connect_to_nthe_network" />
 		<string text="Network connection lost." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.network_connection_lost" />
 		<string text="Failed to join the game." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.failed_to_join_the_game" />
-		<string text="Your game has\ngone out of sync with\nthe others in\nthe game. Resetting..." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.your_game_has_ngone_out_of_sync__8f91c4" />
+		<string text="VISR has gone out of sync\nwith the other players\nin the game. Resetting..." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.visr_has_gone_out_of_sync_nwith__60d05f" />
 		<string text="Your connection is\nexperiencing\ndifficulties..." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.your_connection_is_nexperiencing_d2436e" />
 		<string text="unused network error" id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.unused_network_error" />
 		<string text="A controller error\nhas occurred." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.a_controller_error_nhas_occurred" />
 		<string text="Please reconnect\ncontroller #%controller.\nPress START to continue\nafter reconnecting." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.please_reconnect_ncontroller_con_39fc78" />
 		<string text="Please reconnect\n#%controller controller." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.please_reconnect_n_controller_controller" />
-		<string text="A controller\nmemory card error\nhas occurred." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.a_controller_nmemory_card_error__9aec74" />
-		<string text="Saving... one moment\nplease." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.saving_one_moment_nplease" />
-		<string text="Creating player profile...\none moment please." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.creating_player_profile_none_mom_b991d4" />
-		<string text="Creating game settings\nfile... one moment please." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.creating_game_settings_nfile_one_2eba72" />
+		<string text="A storage error\nhas occurred." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.a_storage_error_nhas_occurred" />
+		<string text="Saving... please don't\nclose VISR." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.saving_please_don_t_nclose_visr" />
+		<string text="Creating player profile...\nplease don't close VISR." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.creating_player_profile_nplease__92cdc9" />
+		<string text="Creating game settings\nfile... please don't\nclose VISR." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.creating_game_settings_nfile_ple_9ed6ae" />
 		<string text="Player 2 must use a\ndifferent controller\nthan Player 1." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.player_2_must_use_a_ndifferent_c_7bee23" />
 		<string text="unused controller error" id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.unused_controller_error" />
 		<string text="unused controller error" id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.unused_controller_error_2" />
@@ -429,10 +429,10 @@
 		<string text="Are you sure you wish \nto delete this profile? \nAll your progress and \nsettings will be lost." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.are_you_sure_you_wish_nto_delete_147adf" />
 		<string text="Are you sure you wish \nto delete this\ngametype? All your\nsettings will be lost." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.are_you_sure_you_wish_nto_delete_c7a366" />
 		<string text="Sorry, you can't delete\nthe default multiplayer\ngame settings." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.sorry_you_can_t_delete_nthe_defa_0f770e" />
-		<string text="Sorry, there is already \na saved gametype or \nprofile with that name." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.sorry_there_is_already_na_saved__5fa0b9" />
+		<string text="Sorry, there is already \na saved gametype or \nprofile with that name \nin VISR." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.sorry_there_is_already_na_saved__1ee608" />
 		<string text="Do you really want to\nback out without saving\nyour changes?" id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.do_you_really_want_to_nback_out__28c975" />
 		<string text="Sorry, you can't create\na saved game file with\nan empty name." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.sorry_you_can_t_create_na_saved__92a4c3" />
-		<string text="Saving last checkpoint...\none moment please." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.saving_last_checkpoint_none_mome_5fa03f" />
+		<string text="Saving last checkpoint...\nplease don't close VISR." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.saving_last_checkpoint_nplease_d_687df3" />
 		<string text="Unable to load saved\ngame file." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.unable_to_load_saved_ngame_file" />
 		<string text="unused warning" id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.unused_warning" />
 		<string text="Insufficient free space to\nsave game." id="xbox.multiplayer_shared.xbox_strings_displayed_error_messages.insufficient_free_space_to_nsave_game" />
@@ -1287,6 +1287,11 @@
 	<strings name="xbox/main_menu/multiplayer_type_select/join_game/join_game_mode">
 		<string text="Internet" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_join_game_join_game_mode.internet" />
 		<string text="LAN" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_join_game_join_game_mode.lan" />
+	</strings>
+	<strings name="xbox/strings/disc_text">
+		<string text="Waiting for another player" id="xbox.multiplayer_shared.xbox_strings_disc_text.waiting_for_another_player" />
+		<string text="Pit up to four people against\neach other on one screen." id="xbox.multiplayer_shared.xbox_strings_disc_text.pit_up_to_four_people_against_ne_23b036" />
+		<string text="Connect up to four devices\nfor a total of up to\nsixteen players." id="xbox.multiplayer_shared.xbox_strings_disc_text.connect_up_to_four_devices_nfor__12594c" />
 	</strings>
 	<widget name="xbox/error/confirm_delete_profile/legend/b_butn" type="container" width="112" height="53">
 		<data input="port dialog legend update" />

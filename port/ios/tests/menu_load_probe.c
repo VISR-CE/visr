@@ -11,6 +11,7 @@ message, and the exit status is 1. argv[3]: the engine's event handler function 
 
 #include "menu_tags.c"
 #include "menu_files.h"
+#include "../../linux/include/disc_text_redirect.h"
 
 #include <stdarg.h>
 #include <sys/stat.h>
@@ -371,6 +372,23 @@ int main(int argc, char **argv)
 	{
 		printf("FAIL: the shipped menus did not load\n");
 		return 1;
+	}
+	/* every row of the redirect table resolves through the real builder's tag names to a non-empty catalog string */
+	{
+		size_t row;
+
+		for (row = 0; row < sizeof(disc_text_sources) / sizeof(disc_text_sources[0]); row++)
+		{
+			long list_tag = tag_loaded(UNICODE_STRING_LIST_TAG, disc_text_sources[row].catalog_tag);
+			struct string_list *list = list_tag == NONE ? NULL : tag_get(UNICODE_STRING_LIST_TAG, list_tag);
+
+			if (!list || disc_text_sources[row].catalog_index >= list->strings.count ||
+				((struct string_list_entry *)list->strings.address)[disc_text_sources[row].catalog_index].string.size < 4)
+			{
+				printf("FAIL: disc text row %zu (%s) has no catalog string\n", row, disc_text_sources[row].catalog_tag);
+				failures++;
+			}
+		}
 	}
 	return failures != 0;
 }

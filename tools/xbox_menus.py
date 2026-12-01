@@ -2169,6 +2169,11 @@ def legacy_browser_layout(root, widgets, bitmaps):
 ERROR_DIALOGS = tuple(f'error_{mode}_{size}screen' for mode in ('modal', 'nonmodal')
                       for size in ('full', 'half', 'qtr')) + ('error_modal', 'error_non_modal')
 ABORT_DIALOGS = ('error_abort_to_dashboard', 'error_abort_to_dashboard_you_have_no_choice')
+# xbox/strings/disc_text, by index: the lobby's "waiting" line (ui\\multiplayer_game_text 34), then the split screen and
+# System Link rows' descriptions (multiplayer_option_descriptions 1 and 2)
+DISC_TEXT = ('Waiting for another player',
+             'Pit up to four people against\\neach other on one screen.',
+             'Connect up to four devices\\nfor a total of up to\\nsixteen players.')
 WAIT_DIALOGS = ('warning_creating_player_profile_screen', 'warning_saving_file_screen')
 
 
@@ -3010,6 +3015,12 @@ def generate(assets=MENUS):
     documents.update(multiplayer_documents(assets, names))
     documents['dialogs.xml'] = dialog_document()
     shared = documents['multiplayer.shared.xml']
+    # The disc's own lists hold text that names an Xbox console or its TV; where the game reads one of them directly
+    # (source/text/text_group.c through port/linux/include/disc_text_redirect.h) it gets these, so the catalog is the
+    # one place the wording lives.
+    disc_text = ET.SubElement(shared, 'strings', name='xbox/strings/disc_text')
+    for text in DISC_TEXT:
+        ET.SubElement(disc_text, 'string', text=text)
     for kind in ('profile', 'gametype', 'join_big'):
         base = 'xbox/error/confirm_' + (kind if kind == 'join_big' else 'delete_' + kind)
         panel = shared.find(f"widget[@name='{base}']")

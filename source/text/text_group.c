@@ -33,6 +33,7 @@ symbols in this file:
 #include "tag_files/tag_files.h"
 #include "custom_edition_maps.h"
 #include "menu_legend_strings.h" /* port: original menu string-list overrides */
+#include "disc_text_redirect.h" /* port: catalog wording in place of an Xbox console's */
 
 #define MULTIPLAYER_GAME_TEXT_TAG_NAME "ui\\multiplayer_game_text"
 #define FIRST_FALLBACK_MULTIPLAYER_GAME_TEXT_STRING 36
@@ -284,9 +285,16 @@ wchar_t *unicode_string_list_get_string(long tag_index, short string_index)
 				or unrelated scenario and HUD text. */
 				{
 					char const *name = tag_get_name(tag_index);
+					/* port: text that names an Xbox console reads the catalog's wording, but only where the disc's
+					text is the one the table expects (another ui.map is left alone); looked up before the legend change */
+					struct disc_text_source const *source = name ? disc_text_source_for(name, string_index, result) : NULL;
+					long catalog = source ? tag_loaded(UNICODE_STRING_LIST_TAG, source->catalog_tag) : NONE;
+
 					if (name && (strstr(name, "ui\\shell\\") == name ||
 						!strcmp(name, MULTIPLAYER_GAME_TEXT_TAG_NAME)) && !strstr(name, "keyboard"))
 						halo_menu_legend_plain(result);
+					if (catalog != NONE)
+						result = unicode_string_list_get_string(catalog, source->catalog_index);
 				}
 			}
 		}

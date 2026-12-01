@@ -1,0 +1,82 @@
+[
+ {
+  "tag": "ui\\multiplayer_game_text",
+  "index": 34,
+  "hash": 1134288772
+ },
+ {
+  "tag": "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_option_descriptions",
+  "index": 1,
+  "hash": 4260937749
+ },
+ {
+  "tag": "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_option_descriptions",
+  "index": 2,
+  "hash": 4217056500
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 5,
+  "hash": 4101842561
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 6,
+  "hash": 4181299212
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 8,
+  "hash": 3157444310
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 9,
+  "hash": 892453905
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 14,
+  "hash": 195337706
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 15,
+  "hash": 3355904778
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 16,
+  "hash": 2228376205
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 17,
+  "hash": 807087552
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 27,
+  "hash": 818100729
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 30,
+  "hash": 3652685186
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 33,
+  "hash": 678657598
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 34,
+  "hash": 2344518095
+ },
+ {
+  "tag": "ui\\shell\\strings\\displayed_error_messages",
+  "index": 35,
+  "hash": 2239659501
+ }
+]
