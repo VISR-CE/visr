@@ -1334,8 +1334,12 @@ console.log(JSON.stringify(out));
 """
     done = subprocess.run(["node", "-e", script, str(ROOT)], input=json.dumps(specs), capture_output=True, text=True, check=True)
     notes = json.loads(done.stdout)
-    assert notes["Apple TV 4K"] == [["VISR 0.6.19", ""], ["Beeman main e3abbd1", ""]]
-    assert notes["Apple TV HD"] == [["VISR 0.6.19", ""]]
+    texts = charts.load_device_text()
+    for device, table in notes.items():
+        models = [charts.model(rows, spec["query"], "campaign", device, texts) for spec in specs]
+        measured = {entry["label"] for built in models for entry in built["entries"] if entry["default"] and entry["value"] is not None}
+        assert [label for label, _ in table] and {label for label, _ in table} == measured, device
+        assert [note for _, note in table] == [""] * len(table), device
 
 
 def test_merged_devices_have_no_picker_entry_and_no_builds_on_the_page():
