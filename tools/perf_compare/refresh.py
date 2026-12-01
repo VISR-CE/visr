@@ -221,7 +221,7 @@ def failure_code(error):
         return 'permission-denied'
     message = str(error)
     known = {'host-not-quiet', 'display-locked', 'console-unavailable', 'scenario-not-ready',
-             'browser-game-setup-required', 'app-exited', 'browser-hidden', 'no-intervals',
+             'browser-game-setup-required', 'app-exited', 'browser-hidden', 'no-intervals', 'no-gpu-time',
              'scene-unverified', 'short-window', *rejects.CODES, 'app-not-frontmost', 'app-window-unavailable', 'resolution-mismatch'}
     return message if message in known else 'adapter-failed'
 
@@ -342,7 +342,7 @@ def routed_source(route):
 
 
 def refresh(config, summary_path, page_path):
-    from results import gpu_metrics, merge, metrics, parse_hud, parse_metal_trace, parse_metal_trace_gpu, parse_raf
+    from results import gpu_metrics, merge, require_gpu_metrics, metrics, parse_hud, parse_metal_trace, parse_metal_trace_gpu, parse_raf
     bind_routed_visr(config)
     validate_config(config)
     window_keys = windows.resolve(config)
@@ -411,6 +411,7 @@ def refresh(config, summary_path, page_path):
                     record.update(status='unavailable', reason=failure_code(error))
         targets = config['targets']
         retries = {}
+        gpu_retries = {}
         for round_index in range(3):
             rotated = targets[round_index:] + targets[:round_index]
             for target in rotated:
@@ -429,7 +430,7 @@ def refresh(config, summary_path, page_path):
                         record.setdefault('window_status', {})[scenario] = {
                             'status': 'not_measured', 'reason': 'no unattended console'}
                         continue
-                    tries = retries.get((target['id'], scenario, round_index), 0)
+                    tries = retries.get((target['id'], scenario, round_index), 0) + gpu_retries.get((target['id'], scenario, round_index), 0)
                     folder = out / (f'{target["id"]}-{scenario}-{round_index + 1}' + (f'-retry{tries}' if tries else ''))
                     folder.mkdir()
                     print(f'Round {round_index + 1}: {target["id"]} {scenario} '
@@ -455,9 +456,15 @@ def refresh(config, summary_path, page_path):
                             intervals = parse_hud((folder / 'hud.log').read_text())
                         if not intervals:
                             raise RuntimeError('no-intervals')
+                        gpu_failed = False
                         measured = metrics(intervals, config.get('display_hz', 60))
                         if config.get('native_method') == 'metalperftrace' and target['id'] not in ('opence-web', *adapters.GLFT_PORTS) and adapters.timing_method(target, run_config) == 'metalperftrace':
-                            measured.update(gpu_metrics(parse_metal_trace_gpu(json.loads((folder / 'timeline.json').read_text()))))
+                            gpu_samples = parse_metal_trace_gpu(json.loads((folder / 'timeline.json').read_text()))
+                            if gpu_retries.get((target['id'], scenario, round_index), 0) < 2:
+                                measured.update(require_gpu_metrics(gpu_samples))
+                            else:  # two repeats held no GPU time either: keep the frame rate and say so
+                                measured.update(gpu_metrics(gpu_samples))
+                                gpu_failed = True
                         if measured['duration_s'] < 58 and (not win or win['kind'] in ('opening', 'battle', 'match', 'coop')):
                             raise RuntimeError('short-window')
                         if not run_record.pop('scene_verified'):
@@ -469,6 +476,9 @@ def refresh(config, summary_path, page_path):
                                 record.setdefault('rejected', []).append(
                                     {'scenario': scenario, 'round': round_index + 1, 'reason': str(reject)})
                                 raise RuntimeError(str(reject)) from reject
+                        if gpu_failed:
+                            run_record['notes'] = (run_record.get('notes') or '') + ' GPU capture failed: three attempts held no per-frame GPU time.'
+                            errors.append({'target': target['id'], 'scenario': scenario, 'round': round_index + 1, 'error': 'no-gpu-time'})
                         for field in ('browser', 'version', 'build', 'source', 'release_kind', 'network_version'):
                             if run_record.get(field):
                                 record[field] = run_record.pop(field)
@@ -484,6 +494,14 @@ def refresh(config, summary_path, page_path):
                     except Exception as error:
                         record['reason'] = failure_code(error)
                         key = (target['id'], scenario, round_index)
+                        if record['reason'] == 'no-gpu-time':
+                            # Frames but no GPU time: repeat the round on the same method (no swap shim, which has no GPU time at all).
+                            gpu_retries[key] = gpu_retries.get(key, 0) + 1
+                            record['reason'] = ''
+                            pending.insert(0, scenario)
+                            errors.append({'target': target['id'], 'scenario': scenario, 'round': round_index + 1,
+                                           'error': 'no-gpu-time (retrying)'})
+                            continue
                         if record['reason'] == 'no-intervals' and retries.get(key, 0) < 2:
                             # A trace that holds no frames is a transient capture failure: the attempt is rejected and the round repeats.
                             retries[key] = retries.get(key, 0) + 1

@@ -329,3 +329,11 @@ def test_gpu_time_is_split_across_the_frames_rendered_for_each_shown_frame():
     bare = {'pid': 1, 'traces': [[{'PID': 1, 'Layers': [{'Layer ID': 1, 'On-Glass Drawable Timeline': [
         {'Start Mach Continuous Time': 1, 'Duration MCT Seconds': 0.016}]}]}]]}
     assert parse_metal_trace_gpu(bare) == [] and gpu_metrics([]) == {}
+
+
+def test_window_without_gpu_time_is_a_capture_failure():
+    import pytest
+    from perf_compare.results import require_gpu_metrics
+    with pytest.raises(RuntimeError, match='no-gpu-time'):
+        require_gpu_metrics([])
+    assert require_gpu_metrics([(2.0, 1.0), (4.0, 1.0)])['gpu_p50_ms'] == 2.0

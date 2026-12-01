@@ -526,6 +526,28 @@ def test_a_trace_without_frames_repeats_the_round_instead_of_ending_the_target(t
     assert record['window_status'] == {'c10': {'status': 'unavailable', 'reason': 'no frames in the trace'}}
 
 
+def test_a_trace_with_frames_but_no_gpu_time_repeats_the_round_without_the_shim(tmp_path, monkeypatch):
+    m = engine()
+    shims = []
+    monkeypatch.setattr(m, 'fetch', lambda *args: {'version': 'v1', 'sha256': 'a' * 64})
+    monkeypatch.setattr(m.adapters, 'host_state', lambda **kwargs: {})
+    frames = [{'Start Mach Continuous Time': i * 0.0167, 'Duration MCT Seconds': 0.0167} for i in range(4000)]
+    layer = {'Layer ID': 1, 'On-Glass Drawable Timeline': frames, 'Configuration Timeline': [{'Width (pixels)': 1280, 'Height (pixels)': 960}]}
+
+    def native(target, scenario, folder, config):
+        shims.append(bool(config.get('metal_swap_shim')))
+        (folder / 'timeline.json').write_text(json.dumps({'pid': 1, 'traces': [[{'PID': 1, 'Layers': [layer]}]]}))
+        return {'scene_verified': True, 'resolution': '1280×960', 'cap': 'unlimited'}
+    monkeypatch.setattr(m.adapters, 'native', native)
+    config = {'output': str(tmp_path / 'raw'), 'public_machine': 'Mac mini (M4)', 'windows': ['c10'], 'native_method': 'metalperftrace',
+              'targets': [{'id': 'visr'}]}
+    m.refresh(config, tmp_path / 'summary.json', tmp_path / 'page.md')
+    # round 1 is tried three times without the shim (it has no GPU time at all), then kept with a capture-failure note
+    assert shims[:3] == [False, False, False]
+    errors = json.loads((tmp_path / 'raw' / 'errors.json').read_text())
+    assert [e['error'] for e in errors if e['scenario'] == 'c10'][:3] == ['no-gpu-time (retrying)', 'no-gpu-time (retrying)', 'no-gpu-time']
+
+
 def test_corece_and_halo_og_size_their_window_by_scale_and_halo_og_has_uncapped_stock_settings():
     m = engine()
     for port in ('corece', 'halo-og'):

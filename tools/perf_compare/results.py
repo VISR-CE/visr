@@ -104,6 +104,14 @@ def parse_metal_trace_gpu(record: dict) -> list[tuple[float, float]]:
     return samples
 
 
+def require_gpu_metrics(samples: list[tuple[float, float]]) -> dict:
+    """`gpu_metrics`, but a window with no per-frame GPU time is a capture failure (every benchmark run captures GPU time), so it raises and the runner repeats the round instead of publishing a silent blank."""
+    metrics = gpu_metrics(samples)
+    if not metrics:
+        raise RuntimeError('no-gpu-time')
+    return metrics
+
+
 def gpu_metrics(samples: list[tuple[float, float]]) -> dict:
     """Median and 90th-percentile GPU time per rendered frame, each rendered frame counted once."""
     if not samples:
