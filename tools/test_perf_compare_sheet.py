@@ -1511,12 +1511,11 @@ console.log(JSON.stringify(out));
     rows, texts = snapshot(), charts.load_device_text()
     specs = charts.load_specs(ROOT / "docs/benchmarks/charts", rows)
     assert {tuple(v["view"][:1]) for v in views} == {(s["query"]["platform"],) for s in specs}
-    # Every device the pickers offer was opened, the two A14 devices each with its own builds.
+    # Every device the pickers offer was opened, and each ticks one of VISR's builds wherever one has a value.
     assert {tuple(v["view"][:2]) for v in views} == {(platform, d["label"]) for platform in {s["query"]["platform"] for s in specs}
                                                     for d in charts.devices(charts.visible_rows([r for r in rows if r["platform"] == platform], texts))}
-    ticked = {v["view"][1]: {key for found in v["ticked"].values() for key in found} for v in views
-              if v["view"][0] == "iPhone/iPad" and v["view"][2:] == ["campaign", "default"]}
-    assert all(any(key.startswith("visr@") for key in ticked[device]) for device in ("A14 iPhone 12 Pro", "A14 iPad Air", "M1 iPad Pro"))
+    visr = lambda found: {key for keys in found.values() for key in keys if key.startswith("visr@")}
+    assert all(visr(v["ticked"]) for v in views if v["view"][2] != "overall" and v["view"][3] == "default" and visr(v["values"]))
     for v in views:
         platform, device, suite, name = v["view"]
         for slug, found in v["bands"].items():
@@ -1718,3 +1717,11 @@ def test_a_display_that_reports_a_fraction_of_a_hertz_has_the_budget_of_its_whol
     row = {"machine": "", "chip": "", "host": "Phone", "fps_avg": "59", "cap_fps": "0"}
     for reported, rate in (("59.8", 60), ("59.94", 60), ("60", 60), ("119.9", 120)):
         assert charts._budget_ms([{**row, "display_hz": reported}], query, "Phone") == 1000 / rate
+
+
+def test_every_device_text_entry_names_a_device_of_the_results_or_one_of_ours():
+    known = {row["host"] for row in snapshot()}
+    for ident in sheet_fetch.load_own_devices()["devices"]:
+        machine, _, chip = ident.partition("|")
+        known |= {machine, f"{chip} {machine}"}
+    assert set(charts.load_device_text()) <= known
