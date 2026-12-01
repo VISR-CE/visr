@@ -248,7 +248,7 @@ def _details(rows: list[dict], query: dict) -> dict:
         else:
             numbers = [float(value) for value in values]
             found[column] = (statistics.geometric_mean(numbers) if DETAILS[column][2] == "geometric"
-                             else statistics.fmean(numbers))
+                             else _mean(numbers))
     return found
 
 
@@ -479,7 +479,7 @@ def _overall_value(entry: dict, covered: list[str]) -> dict:
     for column in {c for p in parts for c in (p.get("details") or {})}:
         values = [(p.get("details") or {}).get(column) for p in parts]
         details[column] = None if any(v is None for v in values) else (
-            statistics.geometric_mean(values) if DETAILS[column][2] == "geometric" else statistics.fmean(values))
+            statistics.geometric_mean(values) if DETAILS[column][2] == "geometric" else _mean(values))
     return {"avg": (statistics.geometric_mean(p["avg"] for p in parts) if all(p["avg"] is not None for p in parts) else None), "details": details,
             "low": (statistics.geometric_mean(p["low"] for p in parts) if all(p["low"] is not None for p in parts) else None),
             "rows": [r for p in parts for r in p["rows"]]}
@@ -624,6 +624,15 @@ def legend(spec: dict, built: dict | None = None, selected: set[str] | None = No
     marks = spec["chart"].get("marks", [])
     names = spec["series_labels"] if built is None or has_lows(built, selected) else spec["series_labels"][:1]
     return " ".join(f"{marks[i % len(marks)]} {name}" for i, name in enumerate(names))
+
+
+def _mean(values) -> float:
+    """Arithmetic mean summed left to right, as the page's `mean` does: `statistics.fmean` and Python 3.12's `sum` compensate the sum, so the two can differ by an ulp, which flips a displayed digit at an exact tie."""
+    values = list(values)
+    total = 0.0
+    for value in values:  # not `sum`: Python 3.12 sums floats with compensation
+        total += value
+    return total / len(values)
 
 
 def _to_fixed(value: float, places: int) -> str:

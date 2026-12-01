@@ -1743,3 +1743,11 @@ def test_every_device_text_entry_names_a_device_of_the_results_or_one_of_ours():
         machine, _, chip = ident.partition("|")
         known |= {machine, f"{chip} {machine}"}
     assert set(charts.load_device_text()) <= known
+
+
+def test_the_arithmetic_mean_sums_left_to_right_like_the_page():
+    values = [99.3, 99.4, 99.35]
+    total = 0.0
+    for value in values:
+        total += value
+    assert charts._mean(values) == total / len(values)
