@@ -1,7 +1,8 @@
 # The devices whose results the benchmarks page may show, as each row's `machine` and `chip`. Their setup is under our control.
 # Reports from devices we do not control are profile-tuning data: they never become rows of results.csv. Such a device can be a
 # model listed here, so a row from an in-app report (its `notes` give the report codes) also needs every one of its codes in
-# `reports`. `sheet_fetch.py` drops the rows that do not qualify and the tests fail on them.
+# `reports`. A row in the app's own suite (`visr`) counts as an in-app report even when the harness ran it on one of these devices.
+# `sheet_fetch.py` drops the rows that do not qualify and the tests fail on them.
 
 reports = []
 

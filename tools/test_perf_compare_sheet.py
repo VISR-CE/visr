@@ -1622,7 +1622,7 @@ def test_a_device_is_not_listed_until_it_has_a_result_in_a_suite_the_page_shows(
 
 
 def in_app_row(**changes):
-    row = {**snapshot()[0], "machine": "Apple TV HD", "chip": "A8", "suite": "visr",
+    row = {**snapshot()[0], "machine": "Apple TV HD", "chip": "A8", "suite": sheet_fetch.IN_APP_SUITE,
            "method": "VISR in-app benchmark report (Full benchmark, presented frames)",
            "notes": "VISR's own in-app benchmark reports (ABCD2345,EFGH6789; scene a10-heroic, 2 runs); median"}
     return {**row, **changes}
@@ -1651,11 +1651,13 @@ def test_a_report_is_an_outside_one_unless_its_device_and_every_report_code_are_
     assert not sheet_fetch.is_outside_report(in_app_row(suite="campaign", method="harness", notes=""), {"devices": [], "reports": []})
 
 
-def test_fetch_drops_outside_reports_even_if_the_sheet_still_has_them():
+def test_fetch_drops_outside_reports_even_if_the_sheet_still_has_them(capsys):
     rows = [row for row in snapshot_rows() if row["port"] != "opence-web"]
     text = sheet_export.to_csv(sheet_export.COLUMNS, [*rows, in_app_row(), in_app_row(suite="campaign", machine="iPhone 99")])
     cleaned = list(csv.DictReader(io.StringIO(sheet_fetch.validate(text))))
     assert len(cleaned) == len(rows) and not any(sheet_fetch.is_in_app_report(row) for row in cleaned)
+    said = capsys.readouterr().err
+    assert said.startswith("dropped 2 rows ") and said.count(in_app_row()["label"]) == 2 and "visr/" in said and "campaign/" in said
 
 
 def test_the_shared_defaults_never_shrink_the_suites_overall_covers():
