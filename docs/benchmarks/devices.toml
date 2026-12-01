@@ -30,6 +30,9 @@ display = "iPhone 17 Pro"
 display = "iPhone 12 Pro"
 play_fps = 60
 
+["A20 Pro iPhone Duo"]
+display = "iPhone Duo"
+
 ["A14 iPad Air"]
 display = "iPad Air (4th generation)"
 
