@@ -30,6 +30,6 @@ def test_feeds_the_same_percentiles_as_the_metal_ports():
 
 
 def test_a_short_or_empty_pass_is_not_publishable():
-    assert not covers([(0.0, 1.0)] * 2000)
-    assert not covers([(2.0, 1.0)] * 10)
-    assert covers([(2.0, 1.0)] * 1600)
+    assert not covers([(0.0, 1.0)] * 2000, 14.0)
+    assert not covers([(2.0, 1.0)] * 10, 3.0)
+    assert covers([(2.0, 1.0)] * 840, 14.0)  # a 60 fps port's pass

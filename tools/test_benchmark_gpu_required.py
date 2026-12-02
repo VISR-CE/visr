@@ -1,41 +1,65 @@
-"""Every new ok benchmark row carries GPU time, or names a real can't-trace cause (every benchmark run captures GPU time).
+"""Every ok benchmark row carries GPU time, or names a real cause in reasons.toml (every benchmark run captures GPU time).
 
-Rows dated before GRANDFATHERED_BEFORE predate the rule and keep their blanks; the cutoff is a date, so rows added later cannot
-slip in by being left out of a list.
+The check has no date cutoff. A blank ok row needs a `[no-gpu: code]` tag whose code is in `[no_gpu]`, allowed on the row's
+platform (`[no_gpu_platforms]`); backlog codes (`[no_gpu_ceiling]`) may only shrink in count. A tag on a row that is not ok, or
+that has GPU time, is also refused: such a note would show as the row's reason.
 """
 import csv
-import re
+import sys
 import tomllib
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GRANDFATHERED_BEFORE = "2026-12-02"
+sys.path.insert(0, str(ROOT / "tools"))
+from perf_compare.charts import no_gpu_code  # noqa: E402
+
 RESULTS = ROOT / "docs/benchmarks/results.csv"
 REASONS = ROOT / "docs/benchmarks/reasons.toml"
 
 
-def violations(rows, codes, cutoff=GRANDFATHERED_BEFORE):
-    bad = []
+def violations(rows, reasons):
+    codes = reasons.get("no_gpu", {})
+    platforms = reasons.get("no_gpu_platforms", {})
+    ceilings = reasons.get("no_gpu_ceiling", {})
+    bad, counts = [], Counter()
     for row in rows:
-        if row["status"] != "ok" or row["date"] < cutoff or row["gpu_p50_ms"]:
-            continue
-        match = re.search(r"\[no-gpu: ([^\]]+)\]", row["notes"])
-        if not match or match.group(1) not in codes:
-            bad.append("%s %s %s %s: ok row without gpu_p50_ms or a [no-gpu: code] from reasons.toml" % (row["port"], row["machine"], row["version"], row["window"]))
+        name = "%s %s %s %s" % (row["port"], row["machine"], row["version"], row["window"])
+        code = no_gpu_code(row)
+        blank_ok = row["status"] == "ok" and not row["gpu_p50_ms"]
+        if code and not blank_ok:
+            bad.append("%s: [no-gpu: %s] on a row that is not an ok row without GPU time" % (name, code))
+        elif blank_ok and not code:
+            bad.append("%s: ok row without gpu_p50_ms or a [no-gpu: code] from reasons.toml" % name)
+        elif blank_ok:
+            if code not in codes:
+                bad.append("%s: unknown code %s" % (name, code))
+            elif code in platforms and row["platform"] not in platforms[code]:
+                bad.append("%s: code %s is not valid on %s" % (name, code, row["platform"]))
+            counts[code] += 1
+    for code, ceiling in ceilings.items():
+        if counts[code] > ceiling:
+            bad.append("%s is used by %d rows, over its ceiling %d (a backlog code may only shrink)" % (code, counts[code], ceiling))
     return bad
 
 
-def test_new_ok_rows_have_gpu_time_or_a_named_reason():
+def test_every_ok_row_has_gpu_time_or_a_named_reason():
     rows = list(csv.DictReader(RESULTS.open(encoding="utf-8")))
-    codes = set(tomllib.loads(REASONS.read_text(encoding="utf-8")).get("no_gpu", {}))
-    assert violations(rows, codes) == []
+    assert violations(rows, tomllib.loads(REASONS.read_text(encoding="utf-8"))) == []
 
 
 def test_the_check_catches_a_blank_and_accepts_a_named_reason():
-    base = {"status": "ok", "date": "2026-12-05", "gpu_p50_ms": "", "notes": "", "port": "p", "machine": "m", "version": "v", "window": "c10"}
-    assert violations([base], {"x"})
-    assert not violations([{**base, "notes": "a [no-gpu: x] b"}], {"x"})
-    assert violations([{**base, "notes": "[no-gpu: made-up]"}], {"x"})
-    assert not violations([{**base, "gpu_p50_ms": "3.1"}], {"x"})
-    assert not violations([{**base, "date": "2026-12-01"}], {"x"})
-    assert not violations([{**base, "status": "unavailable"}], {"x"})
+    reasons = {"no_gpu": {"x": "t", "y": "u"}, "no_gpu_platforms": {"y": ["Apple TV"]}, "no_gpu_ceiling": {"x": 1}}
+    base = {"status": "ok", "date": "2020-01-01", "gpu_p50_ms": "", "notes": "", "port": "p", "machine": "m", "version": "v",
+            "window": "c10", "platform": "Mac"}
+    assert violations([base], reasons)
+    assert not violations([{**base, "notes": "a [no-gpu: x] b"}], reasons)
+    assert violations([{**base, "notes": "[no-gpu: made-up]"}], reasons)
+    assert not violations([{**base, "gpu_p50_ms": "3.1"}], reasons)
+    assert not violations([{**base, "status": "unavailable"}], reasons)
+    # A code on the wrong platform, a tag where none belongs, and a backlog code past its ceiling.
+    assert violations([{**base, "notes": "[no-gpu: y]"}], reasons)
+    assert not violations([{**base, "notes": "[no-gpu: y]", "platform": "Apple TV"}], reasons)
+    assert violations([{**base, "status": "unavailable", "notes": "[no-gpu: x]"}], reasons)
+    assert violations([{**base, "gpu_p50_ms": "3.1", "notes": "[no-gpu: x]"}], reasons)
+    assert violations([{**base, "notes": "[no-gpu: x]"}] * 2, reasons)

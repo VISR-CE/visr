@@ -218,7 +218,7 @@ function defaultBuilds(entries, overall) {
   return chosen;
 }
 
-function model(rows, query, suite, device = null, deviceText = {}) {
+function model(rows, query, suite, device = null, deviceText = {}, reasons = null) {
   const platformRows = visibleRows(rows.filter((row) => row.platform === query.platform), deviceText);
   const shownDevice = pickDevice(platformRows, device, deviceText);
   const deviceKey = shownDevice ? shownDevice.id : "\0";
@@ -237,7 +237,7 @@ function model(rows, query, suite, device = null, deviceText = {}) {
     const entry = { port: first.port, port_name: first.port_name, version: first.version, build: first.build,
       label: withoutDevice((here.length ? here : group)[0], group), date: mine.map((r) => r.date).reduce((a, b) => (a > b ? a : b)),
       url: (group.find((r) => r.release_url) || {}).release_url || "",
-      gpu_note: (query.no_gpu_notes || {})[first.port] || noGpuSentence(group, reasonsTable), port_note: (query.build_notes || {})[first.port] || "" };
+      gpu_note: (query.no_gpu_notes || {})[first.port] || noGpuSentence(here.length ? here : group, reasons), port_note: (query.build_notes || {})[first.port] || "" };
     if (suite === "overall") {
       // Which suites count is decided per chart, from the builds drawn (see drawn()); here each build keeps its own suite values.
       const parts = SUITES.map((name) => suiteValue(group, query, name, deviceKey));
@@ -495,7 +495,6 @@ function captionTable(built, selected, columns, windows) {
 
 // The sentence for why a build's ok rows carry no GPU time: the `[no-gpu: code]` tag in their notes, looked up in reasons.toml's
 // no_gpu table. Empty when no row is tagged or the code is unknown, so the raw tag never reaches the page. Mirrors no_gpu_sentence in charts.py.
-let reasonsTable = null;   // set once the page has read reasons.toml
 function noGpuSentence(group, reasons) {
   for (const row of group) {
     if (row.status !== "ok" || row.gpu_p50_ms) continue;
@@ -517,7 +516,7 @@ function plainReason(reason, reasons) {
   return reason;
 }
 
-if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, SUITES };
+if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, noGpuSentence, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, SUITES };
 
 // ---- Page ----
 function readHash() {
@@ -1184,7 +1183,6 @@ async function start() {
   if (typeof mermaid === "undefined") return;
   const specs = JSON.parse(document.getElementById("chart-specs").textContent);
   const reasons = JSON.parse(document.getElementById("chart-reasons").textContent);
-  reasonsTable = reasons;
   const deviceText = JSON.parse(document.getElementById("chart-devices")?.textContent || "{}");
   const text = await (await fetch(root.dataset.csv)).text();
   const rows = parseCsv(text);
@@ -1210,7 +1208,7 @@ async function start() {
 
   function recompute(group) {
     const platform = group[0].query.platform;
-    for (const spec of group) state.models[spec.slug] = model(rows, spec.query, state.suite, state.devices[platform], deviceText);
+    for (const spec of group) state.models[spec.slug] = model(rows, spec.query, state.suite, state.devices[platform], deviceText, reasons);
     state.selected[platform] = requestedBuilds(group, state.models, state.touched ? new URLSearchParams() : params);
   }
   async function refresh(spec, rebuildList = true, focusKey = null) {

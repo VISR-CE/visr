@@ -445,8 +445,9 @@ const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
 const rows = m.parseCsv(fs.readFileSync(process.argv[1] + '/docs/benchmarks/results.csv', 'utf8'));
 const out = {};
 const deviceText = JSON.parse(process.argv[2]);
+const reasons = JSON.parse(process.argv[3]);
 for (const spec of JSON.parse(fs.readFileSync(0, 'utf8'))) for (const suite of m.SUITES.concat(['overall'])) {
-  const built = m.model(rows, spec.query, suite, null, deviceText);
+  const built = m.model(rows, spec.query, suite, null, deviceText, reasons);
   out[spec.slug + '/' + suite] = [m.chartSource(spec, built, suite), m.captionText(built, null, spec.query.details, spec.query.windows), built.entries.map((e) => [m.entryKey(e), e.default, e.kind, e.reason]),
     m.buildGroups(built).map((g) => [g.port, m.entryKey(g.primary), g.others.map(m.entryKey)]), m.captionTable(built, null, spec.query.details, spec.query.windows)];
   const firstKey = built.entries.length ? new Set([m.entryKey(built.entries[0])]) : new Set();
@@ -455,7 +456,7 @@ for (const spec of JSON.parse(fs.readFileSync(0, 'utf8'))) for (const suite of m
 console.log(JSON.stringify(out));
 """
     payload = json.dumps([{**item, "slug": site_page.slug(item)} for item in specs])
-    done = subprocess.run(["node", "-e", script, str(ROOT), json.dumps(charts.load_device_text())], input=payload, capture_output=True, text=True, check=True)
+    done = subprocess.run(["node", "-e", script, str(ROOT), json.dumps(charts.load_device_text()), json.dumps(charts.load_reasons())], input=payload, capture_output=True, text=True, check=True)
     browser = json.loads(done.stdout)
     for item in specs:
         for suite in charts.SUITE_CHOICES:
@@ -904,13 +905,13 @@ const fs = require('fs');
 const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 console.log(JSON.stringify(input.specs.map((spec) => input.suites.map((suite) => {
-  const built = m.model(input.rows, spec.query, suite, null, input.deviceText);
+  const built = m.model(input.rows, spec.query, suite, null, input.deviceText, input.reasons);
   return [m.listStatus(built, null), m.captionTable(built, null, spec.query.details, spec.query.windows)];
 }))));
 """
     done = subprocess.run(["node", "-e", script, str(ROOT)], capture_output=True, text=True, check=True,
                           input=json.dumps({"rows": rows, "specs": specs, "suites": list(charts.SUITE_CHOICES),
-                                          "deviceText": charts.load_device_text()}))
+                                          "deviceText": charts.load_device_text(), "reasons": charts.load_reasons()}))
     expected = [[[charts.list_status(b, None), charts.caption_table(b, None, s["query"].get("details"), s["query"].get("windows"))]
                  for b in (charts.model(rows, s["query"], suite) for suite in charts.SUITE_CHOICES)] for s in specs]
     assert json.loads(done.stdout) == json.loads(json.dumps(expected))
@@ -1291,13 +1292,14 @@ const fs = require('fs');
 const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
 const rows = m.parseCsv(fs.readFileSync(process.argv[1] + '/docs/benchmarks/results.csv', 'utf8'));
 const deviceText = JSON.parse(process.argv[2]);
+const reasons = JSON.parse(process.argv[3]);
 const out = {};
 for (const spec of JSON.parse(fs.readFileSync(0, 'utf8'))) {
   const platformRows = rows.filter((r) => r.platform === spec.query.platform);
   const visible = m.visibleRows(platformRows, deviceText);
   out[spec.slug + '/devices'] = m.devices(visible, spec.box, deviceText).map((d) => [d.id, d.label, d.name]);
   for (const device of m.devices(visible, '', deviceText)) for (const suite of m.SUITES.concat(['overall'])) {
-    const built = m.model(rows, spec.query, suite, device.label, deviceText);
+    const built = m.model(rows, spec.query, suite, device.label, deviceText, reasons);
     out[[spec.slug, device.label, suite].join('/')] = [built.box, built.device, built.budget_ms ?? null, m.chartSource(spec, built, suite),
       built.entries.map((e) => [m.entryKey(e), e.label, e.date, e.default, e.kind, e.reason]), m.captionTable(built, null, spec.query.details, spec.query.windows),
       m.sectionParagraph(spec, built, deviceText)];
@@ -1307,7 +1309,7 @@ console.log(JSON.stringify(out));
 """
     texts = charts.load_device_text()
     payload = json.dumps([{**item, "slug": site_page.slug(item)} for item in specs])
-    done = subprocess.run(["node", "-e", script, str(ROOT), json.dumps(texts)], input=payload, capture_output=True, text=True, check=True)
+    done = subprocess.run(["node", "-e", script, str(ROOT), json.dumps(texts), json.dumps(charts.load_reasons())], input=payload, capture_output=True, text=True, check=True)
     browser = json.loads(done.stdout)
     for item in specs:
         platform_rows = charts.visible_rows([row for row in rows if row["platform"] == item["query"]["platform"]], texts)
@@ -1781,3 +1783,47 @@ console.log(JSON.stringify({
             assert column_bits == [bits(charts._summarize(column, l)) for l in lists], column
     assert page["digits"] == [[charts._to_fixed(charts._geometric_mean(l), 1), charts._to_fixed(charts._geometric_mean(l), 2)] for l in lists]
     assert page["number"] == [charts._number(x) for x in ties]
+
+
+def test_the_arithmetic_mean_sums_left_to_right_like_the_page():
+    values = [99.3, 99.4, 99.35]
+    total = 0.0
+    for value in values:
+        total += value
+    assert charts._mean(values) == total / len(values)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_every_no_gpu_code_shows_its_sentence_in_python_and_the_browser_and_never_the_raw_tag():
+    reasons = charts.load_reasons()
+    rows = snapshot()
+    spec = next(s for s in charts.load_specs(ROOT / "docs/benchmarks/charts", rows) if s["query"]["platform"] == "Mac")
+    query = {**spec["query"], "no_gpu_notes": {}}
+    target = next(r for r in rows if r["platform"] == "Mac" and r["status"] == "ok")
+    key = (target["port"], target["version"], target["build"])
+
+    def injected(code):
+        return [{**r, "gpu_p50_ms": "", "gpu_p90_ms": "", "notes": f"[no-gpu: {code}]"}
+                if (r["port"], r["version"], r["build"]) == key and r["status"] == "ok" else r for r in rows]
+
+    codes = [*reasons["no_gpu"], "made-up-code"]
+    script = """
+const fs = require('fs');
+const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const out = {};
+for (const [code, rows] of Object.entries(input.rows)) {
+  const built = m.model(rows, input.query, 'overall', null, {}, input.reasons);
+  out[code] = [built.entries.map((e) => e.gpu_note), JSON.stringify(built) + JSON.stringify(m.captionTable(built, null, input.query.details, input.query.windows))];
+}
+console.log(JSON.stringify(out));
+"""
+    payload = json.dumps({"query": query, "reasons": reasons, "rows": {code: injected(code) for code in codes}})
+    browser = json.loads(subprocess.run(["node", "-e", script, str(ROOT)], input=payload, capture_output=True, text=True, check=True).stdout)
+    for code in codes:
+        built = charts.model(injected(code), query, "overall", None, {}, reasons)
+        python_notes = [e["gpu_note"] for e in built["entries"]]
+        assert browser[code][0] == python_notes, code
+        expected = reasons["no_gpu"].get(code, "")
+        assert expected in python_notes if expected else True, code
+        assert "[no-gpu:" not in browser[code][1] and "[no-gpu:" not in json.dumps(built), code

@@ -44,5 +44,19 @@ partial_suite = "The {suite} suite is only measured for part of its windows (mis
 "tvos-no-performance-trace" = "tvOS has no on-device Performance Trace and Instruments cannot record the Apple TV over the network, so no GPU time exists for the run."
 "visionos-no-performance-trace" = "visionOS has no on-device Performance Trace and the run is unworn, so no GPU time exists for the run."
 "app-telemetry-only" = "The app is a closed build whose only readout is its own engine frame rate; it has no Metal layer to trace."
-"ios-below-27-no-performance-trace" = "The device runs iPadOS 17, which has no on-device Performance Trace, and a Metal System Trace over USB was not usable on it (its export failed), so no GPU time exists for the run."
-"host-retired" = "The Mac mini that measured this row has been retired, so its GPU time cannot be added."
+"ios-below-27-no-performance-trace" = "This device runs an operating system older than version 27, which has no on-device Performance Trace, so no GPU time exists for the run."
+"host-retired" = "The machine that measured this run has been retired, so its GPU time cannot be added."
+"predates-gpu-capture" = "This run was measured before every run captured GPU time, and it has not been repeated yet."
+"not-yet-captured" = "GPU time was not captured for this run yet; a repeat with the on-device Performance Trace is planned."
+
+# Where a code may be used: its platforms. A code with no entry here may be used anywhere. The guard checks each tagged row.
+[no_gpu_platforms]
+"tvos-no-performance-trace" = ["Apple TV"]
+"visionos-no-performance-trace" = ["Vision Pro"]
+"ios-below-27-no-performance-trace" = ["iPhone/iPad"]
+"host-retired" = ["Mac"]
+
+# A code that is a backlog, not a cause: the count of rows carrying it may only go down (checked by the guard).
+[no_gpu_ceiling]
+"not-yet-captured" = 40
+"predates-gpu-capture" = 114

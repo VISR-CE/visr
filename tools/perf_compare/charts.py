@@ -189,15 +189,21 @@ def load_suite_info(path: Path = SUITE_INFO) -> dict:
 NO_GPU_TAG = re.compile(r"\[no-gpu: ([^\]]+)\]")
 
 
+def no_gpu_code(row: dict) -> str:
+    """The code of a row's `[no-gpu: code]` tag, or an empty string. The one parser for the tag (the page's copy is in benchmarks.js)."""
+    found = NO_GPU_TAG.search(row.get("notes", ""))
+    return found[1] if found else ""
+
+
 def no_gpu_sentence(group: list[dict], reasons: dict) -> str:
     """The page's sentence for why a build's ok rows carry no GPU time: the `[no-gpu: code]` tag the rows' notes keep as the
     machine-readable field, looked up in `reasons.toml`'s `no_gpu` table. Empty when no row is tagged or the code is unknown,
     so the raw tag never reaches a page."""
     for row in group:
         if row["status"] == "ok" and not row.get("gpu_p50_ms"):
-            found = NO_GPU_TAG.search(row.get("notes", ""))
-            if found and found[1] in reasons.get("no_gpu", {}):
-                return reasons["no_gpu"][found[1]]
+            code = no_gpu_code(row)
+            if code in reasons.get("no_gpu", {}):
+                return reasons["no_gpu"][code]
     return ""
 
 
@@ -389,10 +395,12 @@ def _default_builds(entries: list[dict], overall: bool) -> dict[str, dict]:
     return picked
 
 
-def model(rows: list[dict], query: dict, suite: str, device: str | None = None, device_text: dict | None = None) -> dict:
+def model(rows: list[dict], query: dict, suite: str, device: str | None = None, device_text: dict | None = None,
+          reasons: dict | None = None) -> dict:
     """Every build of the platform's ports as an entry, with its values for the suite on the device (a label or an id; the
     platform's reference device when omitted) or the reason it has none."""
     device_text = load_device_text() if device_text is None else device_text
+    reasons = load_reasons() if reasons is None else reasons
     platform_rows = visible_rows([row for row in rows if row["platform"] == query["platform"]], device_text)
     shown = pick_device(platform_rows, device, device_text)
     device_key = shown["id"] if shown else "\0"
@@ -406,7 +414,7 @@ def model(rows: list[dict], query: dict, suite: str, device: str | None = None, 
         base = {"port": port, "port_name": group[0]["port_name"], "version": version, "build": build,
                 "label": _without_device((here or group)[0], group), "date": max(row["date"] for row in here or group),
                 "url": next((row.get("release_url", "") for row in group if row.get("release_url", "")), ""),
-                "gpu_note": query.get("no_gpu_notes", {}).get(port, "") or no_gpu_sentence(group, load_reasons()),
+                "gpu_note": query.get("no_gpu_notes", {}).get(port, "") or no_gpu_sentence(here or group, reasons),
                 "port_note": query.get("build_notes", {}).get(port, "")}
         if suite == "overall":
             # Which suites count is decided per chart, from the builds drawn (see `_drawn`); here each build keeps

@@ -46,6 +46,7 @@ def gpu_per_frame(swaps_s: list[float], gpu_intervals_s: list[tuple[float, float
     return samples
 
 
-def covers(samples: list[tuple[float, float]], minimum: int = 1500) -> bool:
-    """A pass long enough to publish: 14 s at 120 fps is about 1700 frames; fewer is a capture failure."""
-    return len(samples) >= minimum and any(ms > 0 for ms, _ in samples)
+def covers(samples: list[tuple[float, float]], span_s: float, minimum_s: float = 10.0) -> bool:
+    """A pass long enough to publish: the swaps span at least `minimum_s` seconds (the pass is 14 s) and some frame cost GPU time.
+    The span, not a frame count, so a 60 fps port is judged like a 240 fps one."""
+    return span_s >= minimum_s and any(ms > 0 for ms, _ in samples)
