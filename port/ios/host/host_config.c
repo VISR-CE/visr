@@ -1,16 +1,22 @@
 /* The few settings the host itself needs (theater mode's, host_theater.m),
 read from config.toml in the data folder (the working directory). The game
 owns the file: it writes every setting with its default and its description
-(port/linux/src/port_config.c), so the host reads only the simple
-"key = value" lines of one section, and writes only the one boolean the
+(port/linux/src/port_config.c). The host parses it as the game does (tomlc17, after the game's folding of
+repeated tables and keys, port/linux/src/port_config_fold.h), and writes only the one boolean the
 Settings app's switch sets (host_texture_settings.m), keeping every other line. */
 #include "host_config.h"
 #include "../../linux/src/port_graphics_modes.h"
 
 #include <ctype.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include "tomlc17.h"
+#include "../../linux/src/port_config_fold.h"
 
 /* the launch's environment (any launch, not only a benchmark suite's), which wins over the file as it does in the
 game: HALO_ and the key in capitals, bar the two settings the game names otherwise */
@@ -35,78 +41,130 @@ static const char *launch_value(const char *name)
 	return getenv(variable);
 }
 
-/* the raw value text of section.key in config.toml (quotes kept), or 0 if it isn't there */
-static int config_file_value(const char *name, char *value, size_t size)
+/* config.toml, parsed as the game parses it (tomlc17, after the same folding of repeated tables and keys:
+port/linux/src/port_config_fold.h), and kept until the file changes: the settings are read often, so each read
+is a lookup, not a parse. A file that does not parse reads as absent, which is the game's defaults. */
+static struct
 {
-	const char *dot = strchr(name, '.');
-	const char *launch = launch_value(name);
-	char line[512], section[64] = "";
-	FILE *file;
-	int found = 0;
+	pthread_mutex_t lock;
+	int loaded, present;
+	struct timespec modified;
+	off_t size;
+	char *text;
+	toml_result_t result;
+} config_cache = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-	if (!dot)
-		return 0;
+static void config_cache_drop(void)
+{
+	if (config_cache.present)
+		toml_free(config_cache.result);
+	free(config_cache.text);
+	config_cache.text = NULL;
+	config_cache.present = 0;
+	config_cache.loaded = 0;
+}
+
+/* (the cache's lock is held) the parsed file, current with the file on disk, or NULL */
+static const toml_datum_t *config_cache_table(void)
+{
+	struct stat info;
+	FILE *file;
+	char *text, *folded;
+
+	if (stat("config.toml", &info))
+	{
+		config_cache_drop();
+		return NULL;
+	}
+#ifdef __APPLE__
+	struct timespec modified = info.st_mtimespec;
+#else
+	struct timespec modified = info.st_mtim;
+#endif
+	if (config_cache.loaded && config_cache.size == info.st_size &&
+		config_cache.modified.tv_sec == modified.tv_sec && config_cache.modified.tv_nsec == modified.tv_nsec)
+		return config_cache.present ? &config_cache.result.toptab : NULL;
+	config_cache_drop();
+	config_cache.loaded = 1;
+	config_cache.size = info.st_size;
+	config_cache.modified = modified;
+	file = fopen("config.toml", "rb");
+	if (!file)
+		return NULL;
+	text = malloc((size_t)info.st_size + 1);
+	if (text)
+	{
+		size_t length = fread(text, 1, (size_t)info.st_size, file);
+
+		text[length] = 0;
+	}
+	fclose(file);
+	if (!text)
+		return NULL;
+	folded = config_fold_repeats(text, NULL);
+	if (folded)
+	{
+		free(text);
+		text = folded;
+	}
+	config_cache.result = toml_parse(text, (int)strlen(text));
+	config_cache.text = text;
+	if (!config_cache.result.ok)
+	{
+		toml_free(config_cache.result);
+		return NULL;
+	}
+	config_cache.present = 1;
+	return &config_cache.result.toptab;
+}
+
+enum config_kind { CONFIG_ABSENT, CONFIG_LAUNCH, CONFIG_STRING, CONFIG_NUMBER, CONFIG_BOOLEAN };
+
+/* the value of section.key as text (a string unquoted, as the game holds it), with its kind; CONFIG_ABSENT when
+the launch and config.toml do not give it, or give a table, array or date, which no setting is */
+static enum config_kind config_file_value(const char *name, char *value, size_t size)
+{
+	const char *launch = launch_value(name);
+	const toml_datum_t *table;
+	toml_datum_t datum;
+	enum config_kind kind = CONFIG_ABSENT;
+
+	if (!strchr(name, '.'))
+		return CONFIG_ABSENT;
 	if (launch)
 	{
 		snprintf(value, size, "%s", launch);
-		return 1;
+		return CONFIG_LAUNCH;
 	}
-	file = fopen("config.toml", "r");
-	if (!file)
-		return 0;
-	while (!found && fgets(line, sizeof(line), file))
+	pthread_mutex_lock(&config_cache.lock);
+	table = config_cache_table();
+	if (table)
 	{
-		char *start = line, *end;
-
-		while (isspace((unsigned char)*start))
-			start++;
-		if (*start == '#' || !*start)
-			continue;
-		if (*start == '[')
+		datum = toml_seek(*table, name);
+		switch (datum.type)
 		{
-			end = strchr(start, ']');
-			if (end)
-				snprintf(section, sizeof(section), "%.*s", (int)(end - start - 1), start + 1);
-			continue;
+		case TOML_STRING:
+			snprintf(value, size, "%s", datum.u.s);
+			kind = CONFIG_STRING;
+			break;
+		case TOML_INT64:
+			snprintf(value, size, "%lld", (long long)datum.u.int64);
+			kind = CONFIG_NUMBER;
+			break;
+		case TOML_FP64:
+			snprintf(value, size, "%.17g", datum.u.fp64);
+			kind = CONFIG_NUMBER;
+			break;
+		case TOML_BOOLEAN:
+			snprintf(value, size, "%s", datum.u.boolean ? "true" : "false");
+			kind = CONFIG_BOOLEAN;
+			break;
+		default:
+			break;
 		}
-		if (strlen(section) != (size_t)(dot - name) || strncmp(section, name, (size_t)(dot - name)))
-			continue;
-		end = strchr(start, '=');
-		if (!end)
-			continue;
-		{
-			char *key_end = end;
-
-			while (key_end > start && isspace((unsigned char)key_end[-1]))
-				key_end--;
-			if ((size_t)(key_end - start) != strlen(dot + 1) || strncmp(start, dot + 1, (size_t)(key_end - start)))
-				continue;
-		}
-		start = end + 1;
-		while (isspace((unsigned char)*start))
-			start++;
-		/* up to a comment: a # outside a string (a hand-edited
-		"online = true # on" is true, as the game reads it) */
-		{
-			char quote = 0;
-
-			for (end = start; *end && (quote || *end != '#'); end++)
-			{
-				if (quote == '"' && *end == '\\' && end[1])
-					end++;
-				else if (*end == quote)
-					quote = 0;
-				else if (!quote && (*end == '"' || *end == '\''))
-					quote = *end;
-			}
-		}
-		while (end > start && isspace((unsigned char)end[-1]))
-			end--;
-		snprintf(value, size, "%.*s", (int)(end - start), start);
-		found = 1;
 	}
-	fclose(file);
-	return found;
+	pthread_mutex_unlock(&config_cache.lock);
+	return kind;
 }
 
 static int (*profile_value)(const char *name, char *text, size_t size);
@@ -130,7 +188,8 @@ int host_config_graphics_mode(void)
 	if (launch)
 		snprintf(text, sizeof(text), "%s", launch);
 	/* (a benchmark suite measures Enhanced, the profile's mode, unless its environment names another) */
-	else if ((suite && *suite) || !config_file_value("display.graphics", text, sizeof(text)))
+	/* (a value that is not a string is the game's wrong type: its default) */
+	else if ((suite && *suite) || config_file_value("display.graphics", text, sizeof(text)) != CONFIG_STRING)
 		return GRAPHICS_MODE_ENHANCED;
 	mode = graphics_mode_parse(text);
 	/* (the head-stereo query reads settings, which ask for the graphics mode again: while it runs, answer without
@@ -148,14 +207,14 @@ int host_config_graphics_mode(void)
 
 /* section.key's value text: the launch's environment, then the graphics mode where it replaces
 the setting, then config.toml */
-static int config_value(const char *name, char *value, size_t size)
+static enum config_kind config_value(const char *name, char *value, size_t size)
 {
 	const char *launch = launch_value(name), *mode;
 
 	if (!launch && (mode = graphics_mode_value(host_config_graphics_mode(), name)))
 	{
 		snprintf(value, size, "%s", mode);
-		return 1;
+		return CONFIG_LAUNCH;
 	}
 	return config_file_value(name, value, size);
 }
@@ -174,7 +233,12 @@ double host_config_real(const char *name, double fallback)
 {
 	char value[64];
 
-	if (config_value(name, value, sizeof(value)) || (profile_value && profile_value(name, value, sizeof(value))))
+	enum config_kind kind = config_value(name, value, sizeof(value));
+
+	/* (a string or true/false where a number belongs is the game's wrong type: the profile's value, then the fallback) */
+	if (kind == CONFIG_NUMBER || kind == CONFIG_LAUNCH)
+		return atof(value);
+	if (profile_value && profile_value(name, value, sizeof(value)))
 		return atof(value);
 	return fallback;
 }
@@ -183,14 +247,17 @@ void host_config_string(const char *name, const char *fallback, char *out, size_
 {
 	char value[256];
 
-	if (!config_value(name, value, sizeof(value)))
+	enum config_kind kind = config_value(name, value, sizeof(value));
+
+	if (kind == CONFIG_ABSENT)
 	{
 		/* (a profile's string has no quotes) */
 		if (!profile_value || !profile_value(name, out, size))
 			snprintf(out, size, "%s", fallback);
 		return;
 	}
-	if (value[0] == '"')
+	/* (the launch's text may be quoted, as a hand-set variable is; the file's value is unquoted already) */
+	if (kind == CONFIG_LAUNCH && value[0] == '"')
 	{
 		char *close = strchr(value + 1, '"');
 
@@ -259,5 +326,8 @@ int host_config_write_boolean(const char *name, int value)
 		remove("config.toml.tmp");
 		return 0;
 	}
+	pthread_mutex_lock(&config_cache.lock);
+	config_cache_drop();   /* (a rewrite within the clock's tick of the last read) */
+	pthread_mutex_unlock(&config_cache.lock);
 	return 1;
 }

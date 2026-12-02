@@ -136,7 +136,7 @@ static void check_written_file(void)
 	assert(toml_seek(result.toptab, "input.aim_steady").type == TOML_UNKNOWN);
 #endif
 	/* nothing to fold in it */
-	assert(!config_fold_repeats(text));
+	assert(!config_fold_repeats(text, platform_log));
 	toml_free(result);
 	free(text);
 }
@@ -158,7 +158,7 @@ static void check_folding(void)
 #endif
 	toml_free(result);
 	logged[0] = 0;
-	folded = config_fold_repeats(text.buffer);
+	folded = config_fold_repeats(text.buffer, platform_log);
 	assert(folded);
 	assert(strstr(logged, "audio.volume is set again"));
 	assert(strstr(logged, "audio.enabled is set again"));
@@ -175,7 +175,7 @@ static void check_folding(void)
 	}
 	/* every setting kept, the first value of each */
 	check_every_setting(result.toptab);
-	assert(!config_fold_repeats(folded));
+	assert(!config_fold_repeats(folded, platform_log));
 	toml_free(result);
 	free(folded);
 	free(old);

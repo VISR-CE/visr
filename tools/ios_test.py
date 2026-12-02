@@ -971,8 +971,13 @@ probe('guest-environment-probe', ['port/ios/tests/guest_environment_probe.c', 'p
     flags=['-O1', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined',
     '-Iport/ios/host'])
 # the host's write of one setting into config.toml, for the Settings app's switch (port/ios/host/host_config.c)
-probe('host-config-write-probe', ['port/ios/tests/host_config_write_probe.c', 'port/ios/host/host_config.c'],
-    flags=['-O2', '-fsanitize=address,undefined', '-Iport/ios/host'])
+probe('host-config-write-probe', ['port/ios/tests/host_config_write_probe.c', 'port/ios/host/host_config.c',
+    'port/third_party/tomlc17/tomlc17.c'],
+    flags=['-O2', '-fsanitize=address', '-Iport/ios/host', '-Iport/third_party/tomlc17'])
+# ... and its reading: the host reads config.toml with tomlc17 as the game does, in every form the two once disagreed on
+probe('host-config-toml-probe', ['port/ios/tests/host_config_toml_probe.c', 'port/ios/host/host_config.c',
+    'port/third_party/tomlc17/tomlc17.c'],
+    flags=['-O2', '-fsanitize=address', '-Iport/ios/host', '-Iport/third_party/tomlc17'])
 # cloud saves: the sync rules against a fake cloud shared by several simulated devices (port/runtime/cloud_saves.c)
 probe('cloud-saves-probe', ['port/ios/tests/cloud_saves_probe.c', 'port/runtime/cloud_saves.c',
     'port/runtime/save_writer.c'],

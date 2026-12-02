@@ -82,8 +82,9 @@ def main():
     run('python3', 'tools/test_mac_shortcuts.py')
     # Verify both the native overrides and the shared host's original mobile flags.
     for native, name in ((1, 'window-native-probe'), (0, 'window-mobile-probe')):
-        mac_probe(name, ['tools/macos_window_test.c', 'port/ios/host/host_config.c', 'port/ios/host/host_main_thread.c'],
-                  [f'-DHALO_NATIVE_MAC={native}', *sdl_flags])
+        mac_probe(name, ['tools/macos_window_test.c', 'port/ios/host/host_config.c', 'port/ios/host/host_main_thread.c',
+                   'port/third_party/tomlc17/tomlc17.c'],
+                  [f'-DHALO_NATIVE_MAC={native}', '-Iport/third_party/tomlc17', *sdl_flags])
 
 
 if __name__ == '__main__':
