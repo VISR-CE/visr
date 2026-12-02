@@ -12,6 +12,7 @@ loop until the scene returns; the game resumes where it was. With
 #include "host_game_thread.h"
 #include "host_main_thread.h"
 #include "host_lifecycle_wait.h"
+#include "host_save_writer.h"
 #include <string.h>
 #include <stdatomic.h>
 #include <time.h>
@@ -82,6 +83,10 @@ void host_lifecycle_install(void) {
                     background_task_end();
                 }];
             background_task_held=background_task!=UIBackgroundTaskInvalid;
+            /* A profile, a game type or a saved game still on its way to the disk: the game's own threads write
+               on inside the background task above while the game's thread holds. This only waits for them, off
+               this thread, so the log says whether anything was still being written. */
+            host_save_writer_wait_in_background(10);
             NSTimeInterval remaining=UIApplication.sharedApplication.backgroundTimeRemaining;
             /* (the system says how long only once the app is in the background: a huge number before) */
             if(remaining<3600)

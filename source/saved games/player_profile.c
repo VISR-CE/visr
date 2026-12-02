@@ -120,6 +120,7 @@ symbols in this file:
 #include "interface/player_ui.h"
 #include "saved games/saved_game_files.h"
 #include "saved games/player_profile.h"
+#include "saved_game_persist.h" /* port: the one writer of a profile's file */
 
 #include <xtl.h>
 
@@ -395,71 +396,52 @@ long player_profile_new(
 	short local_player_index,
 	wchar_t *name)
 {
-	struct file_reference profile_file;
-	long player_profile_index = create_enumerated_saved_game_file(
+	/* port: the record is built first and the file is made with it, in one replacement
+	(create_enumerated_saved_game_file_with_block). The game made a blank file, opened it and wrote the record
+	into it. */
+	struct player_profile_file_block block = {0};
+	struct player_profile *profile = &block.profile;
+	long player_profile_index;
+	long level;
+
+	csmemset(profile, 0, sizeof(struct player_profile));
+	profile->primary_color_index = NONE;
+	profile->controller_settings.look_sensitivity = DEFAULT_LOOK_SENSITIVITY;
+	profile->controller_settings.invert_look = FALSE;
+	profile->controller_settings.flight_stick_aircraft_controls = FALSE;
+	profile->controller_settings.ingame_help_disabled = FALSE;
+	profile->controller_settings.vibration_disabled = FALSE;
+	profile->last_single_player_map_played = 0;
+	profile->controller_settings.button_preset = _button_preset_standard;
+	profile->controller_settings.joystick_preset = _joystick_preset_standard;
+	profile->flags = 0;
+	ustrncpy(profile->player_name, name, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH-1);
+	profile->player_name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH-1] = 0;
+
+	error(_error_silent, "### DEBUG unlocking all solo levels for newly created profile");
+
+	for (level = 0; level < NUMBER_OF_SINGLE_PLAYER_LEVELS; level++)
+	{
+		long difficulty = 0;
+
+		do
+		{
+			profile->single_player_map_flags[level] |= FLAG(difficulty);
+			difficulty++;
+		}
+		while (difficulty < NUMBER_OF_GAME_DIFFICULTY_LEVELS);
+	}
+
+	saved_game_file_generate_checksum(&block.profile, sizeof(block.profile),
+		&block.checksum);
+
+	player_profile_index = create_enumerated_saved_game_file_with_block(
 		_saved_game_file_type_player_profile,
 		local_player_index,
-		name);
+		name,
+		&block);
 
-	if (player_profile_index != NONE)
-	{
-		if (saved_game_file_open(&profile_file, player_profile_index))
-		{
-			struct player_profile_file_block block = {0};
-			struct player_profile *profile = &block.profile;
-			long level;
-			boolean succeeded;
-
-			csmemset(profile, 0, sizeof(struct player_profile));
-			profile->primary_color_index = NONE;
-			profile->controller_settings.look_sensitivity = DEFAULT_LOOK_SENSITIVITY;
-			profile->controller_settings.invert_look = FALSE;
-			profile->controller_settings.flight_stick_aircraft_controls = FALSE;
-			profile->controller_settings.ingame_help_disabled = FALSE;
-			profile->controller_settings.vibration_disabled = FALSE;
-			profile->last_single_player_map_played = 0;
-			profile->controller_settings.button_preset = _button_preset_standard;
-			profile->controller_settings.joystick_preset = _joystick_preset_standard;
-			profile->flags = 0;
-			ustrncpy(profile->player_name, name, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH-1);
-			profile->player_name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH-1] = 0;
-
-			error(_error_silent, "### DEBUG unlocking all solo levels for newly created profile");
-
-			for (level = 0; level < NUMBER_OF_SINGLE_PLAYER_LEVELS; level++)
-			{
-				long difficulty = 0;
-
-				do
-				{
-					profile->single_player_map_flags[level] |= FLAG(difficulty);
-					difficulty++;
-				}
-				while (difficulty < NUMBER_OF_GAME_DIFFICULTY_LEVELS);
-			}
-
-			saved_game_file_generate_checksum(&block.profile, sizeof(block.profile),
-				&block.checksum);
-
-			succeeded = file_set_position(&profile_file, 0) &&
-				file_write(&profile_file, sizeof(block), &block);
-			saved_game_file_close(&profile_file, player_profile_index);
-
-			if (!succeeded)
-			{
-				error(_error_silent, "failed to initialize newly created player profile");
-				delete_enumerated_saved_game_file(player_profile_index);
-				player_profile_index = NONE;
-			}
-		}
-		else
-		{
-			error(_error_silent, "failed to open newly created player profile");
-			delete_enumerated_saved_game_file(player_profile_index);
-			player_profile_index = NONE;
-		}
-	}
-	else
+	if (player_profile_index == NONE)
 	{
 		error(_error_silent, "failed to create new player profile");
 	}
@@ -803,18 +785,24 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 
 		if (saved_game_file_open(&file, player_profile_index))
 		{
+			boolean closed;
+
 			csmemcpy(&block.profile, profile, sizeof(struct player_profile));
 			saved_game_file_generate_checksum(&block.profile, sizeof(block.profile),
 				&block.checksum);
 
-			if (!file_set_position(&file, 0) ||
-				!file_write(&file, sizeof(block), &block))
+			/* port: the handle is not written through. The block replaces the file whole
+			(saved_game_file_write_block); a write that fails leaves the profile as it was, where the game
+			deleted it. */
+			closed = saved_game_file_close(&file, player_profile_index);
+
+			if (!saved_game_file_write_block(player_profile_index, &block))
 			{
 				error(_error_silent, "failed to write player profile to file");
 				failed = TRUE;
 			}
 
-			if (saved_game_file_close(&file, player_profile_index) &&
+			if (closed && !failed &&
 				!synchronize_metadata_display_name_with_profile_name(player_profile_index, profile->player_name))
 			{
 				error(_error_silent, "metadata name may not match game display name");
@@ -823,11 +811,6 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 		else
 		{
 			error(_error_silent, "failed to open player profile file");
-		}
-
-		if (failed)
-		{
-			delete_enumerated_saved_game_file(player_profile_index);
 		}
 
 		saved_game_files_release_mutex();
@@ -840,6 +823,7 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 	}
 
 	error(_error_silent, "end player profile write");
+	saved_game_persist_write_pending(FALSE); /* port */
 
 	return 0;
 }
@@ -862,23 +846,22 @@ static void player_profile_create_default_profiles_on_disk(
 
 		if (file_reference_create_from_path(&file, full_path, FALSE))
 		{
+			/* port: what the file holds now: an unchanged file is not written again */
+			byte old_block[SAVED_GAME_FILE_BLOCK_SIZE];
+			boolean have_old = FALSE;
+
+			if (file_open(&file, FLAG(_permission_read_bit)))
+			{
+				have_old = file_read(&file, SAVED_GAME_FILE_BLOCK_SIZE, old_block);
+				file_close(&file);
+			}
 			saved_game_file_generate_checksum(&block.profile, sizeof(block.profile),
 				&block.checksum);
 
-			if (file_create(&file) &&
-				file_open(&file, FLAG(_permission_write_bit)))
-			{
-				succeeded = file_set_position(&file, 0) &&
-					file_write(&file, sizeof(block), &block);
-
-				if (!file_close(&file))
-				{
-					error(
-						_error_silent,
-						"failed to close default player profile file '%s'",
-						full_path);
-				}
-			}
+			/* port: replaced whole, by the one writer of these files, and only when it would change (the
+			game created the file again and wrote it at every launch, and an app ended there left it empty) */
+			succeeded = (have_old && !csmemcmp(old_block, &block, sizeof(block))) ||
+				saved_game_persist_replace_file(full_path, &block, sizeof(block));
 		}
 
 		if (!succeeded)
@@ -917,11 +900,16 @@ static void player_profile_write(
 		profile,
 		sizeof(struct player_profile));
 
-	create_thread(
+	/* port: the host waits for this write when the app is left (the thread says when it is done) */
+	saved_game_persist_write_pending(TRUE);
+	if (!create_thread(
 		0,
 		player_profile_write_thread_proc,
 		&player_profile_globals.write_request,
-		&player_profile_globals.thread);
+		&player_profile_globals.thread))
+	{
+		saved_game_persist_write_pending(FALSE);
+	}
 
 	return;
 }

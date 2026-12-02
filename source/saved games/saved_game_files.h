@@ -77,6 +77,11 @@ wchar_t *saved_game_file_get_display_name(
 boolean saved_game_file_open(
 	struct file_reference *saved_game_file,
 	long profile_index);
+/* port: the file's block (SAVED_GAME_FILE_BLOCK_SIZE bytes) replaced whole, by the one writer of these files
+(saved_game_persist_replace_file); FALSE, and the file is the one it was */
+boolean saved_game_file_write_block(
+	long profile_index,
+	const void *block);
 boolean synchronize_metadata_display_name_with_profile_name(
 	long profile_index,
 	wchar_t *game_display_name);
@@ -87,6 +92,12 @@ long create_enumerated_saved_game_file(
 	word saved_game_file_type,
 	short local_player_index,
 	wchar_t *display_name);
+/* port: the same, with the block the new file holds from the start (NULL: the game's blank block) */
+long create_enumerated_saved_game_file_with_block(
+	word saved_game_file_type,
+	short local_player_index,
+	wchar_t *display_name,
+	const void *first_block);
 boolean delete_enumerated_saved_game_file(
 	long profile_index);
 void saved_game_file_get_useable_untitled_profile_name(

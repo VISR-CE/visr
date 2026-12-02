@@ -57,6 +57,18 @@ int save_writer_temporary_path(const char *session_path, const char *target_path
 int save_writer_replace_with_data(const struct save_writer_io *io, const char *temporary_path, const char *target_path,
 	const uint8_t *data, size_t size);
 
+/* A profile's or a game type's file (blam.sav, blam.lst): replaced whole by that sequence, on the caller's
+   thread, before this returns; 1 when the file is the new one, 0 and it is whatever it was (the old file, or
+   none). The temporary file is the session folder's SAVE_WRITER_TEMPORARY_PREFIX "<folder>-<file>"
+   SAVE_WRITER_TEMPORARY_SUFFIX, which the cleanup at launch removes; one replacement runs at a time. A failure
+   is logged. */
+int save_writer_replace_file(const char *session_path, const char *target_path, const uint8_t *data, size_t size);
+/* that temporary file's name; 0 when the paths cannot be used */
+int save_writer_file_temporary_path(const char *session_path, const char *target_path, char *path, size_t path_size);
+/* A file's write was asked for (1) and is over (-1), whatever came of it: between the two save_writer_wait
+   waits. For a write that a thread of the game's makes later; save_writer_replace_file counts itself. */
+void save_writer_file_pending(int change);
+
 /* Replaces target_path with the image, whose checksum field is computed here (the image is not changed).
    current, when given, is asked before the rename: 0 abandons the write. Returns SAVE_WRITER_REPLACED,
    SAVE_WRITER_ABANDONED, SAVE_WRITER_FAILED (an I/O error) or SAVE_WRITER_REFUSED (a saved game of another
@@ -97,7 +109,7 @@ void save_writer_withdraw(const char *target_path);
 /* The profile whose folder this is is about to be deleted, before the game lists the folder's files:
    withdraws and waits for a write to its saved game, so nothing lands in the folder behind the listing. */
 void save_writer_withdraw_folder(const char *folder_path);
-/* waits until nothing is queued or being written, at most seconds; 1 when idle */
+/* waits until nothing is queued, being written or pending (a saved game or a file), at most seconds; 1 when idle */
 int save_writer_wait(double seconds);
 /* saved games replaced by the worker since the start (for tests and the log) */
 unsigned long save_writer_replaced_count(void);

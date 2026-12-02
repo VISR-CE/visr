@@ -307,6 +307,12 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 /* A profile is about to be deleted (XDeleteSaveGame), before its folder's files are listed: a checkpoint
    still being written to its saved game is withdrawn and waited for, so the folder can be emptied and go. */
 void host_save_withdraw_folder(const char *folder_path);
+/* A profile's or a game type's file, by the same writer: data is the whole file at target_path before this
+   returns 1 (through a temporary file in the session folder, synced, renamed into place); 0, and the file is
+   whatever it was. file_pending brackets a write a thread of the game's is about to make (1 when it is asked
+   for, -1 when the thread is done), so the host can wait for it when the app is left. */
+int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
+void host_save_file_pending(int change);
 void host_sdl_app_version(char *buffer, unsigned int size);
 
 int host_astc_texture_key(const void *source, unsigned int format, unsigned int width, unsigned int height, unsigned int levels, unsigned int faces, unsigned int source_face_bytes, void *key);

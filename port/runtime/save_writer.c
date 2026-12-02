@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <pthread/qos.h>
@@ -150,7 +151,9 @@ static int slot_and_file(const char *target_path, const char **slot, size_t *slo
 	return *slot_length != 0;
 }
 
-int save_writer_temporary_path(const char *session_path, const char *target_path, char *path, size_t path_size)
+/* the session folder's temporary file for target_path: named after the slot's folder, and after the file too
+   when with_file (a profile's file and its saved game are in one folder) */
+static int temporary_path(const char *session_path, const char *target_path, int with_file, char *path, size_t path_size)
 {
 	size_t folder_length, slot_length;
 	const char *slot;
@@ -161,9 +164,19 @@ int save_writer_temporary_path(const char *session_path, const char *target_path
 	(void)last_component(session_path, &folder_length);
 	if (!folder_length)
 		return 0;
-	length = snprintf(path, path_size, "%.*s/" SAVE_WRITER_TEMPORARY_PREFIX "%.*s" SAVE_WRITER_TEMPORARY_SUFFIX,
-		(int)folder_length, session_path, (int)slot_length, slot);
+	length = snprintf(path, path_size, "%.*s/" SAVE_WRITER_TEMPORARY_PREFIX "%.*s%s%s" SAVE_WRITER_TEMPORARY_SUFFIX,
+		(int)folder_length, session_path, (int)slot_length, slot, with_file ? "-" : "", with_file ? slot + slot_length + 1 : "");
 	return length > 0 && (size_t)length < path_size;
+}
+
+int save_writer_temporary_path(const char *session_path, const char *target_path, char *path, size_t path_size)
+{
+	return temporary_path(session_path, target_path, 0, path, path_size);
+}
+
+int save_writer_file_temporary_path(const char *session_path, const char *target_path, char *path, size_t path_size)
+{
+	return temporary_path(session_path, target_path, 1, path, path_size);
 }
 
 static int same_saved_game(const char *a, const char *b)
@@ -362,7 +375,12 @@ static struct
 	int thread_started, busy;
 	struct request queued, active;
 	unsigned long replaced;
-} writer = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, &save_writer_posix_io, NULL, 0, 0, { 0 }, { 0 }, 0 };
+	/* files (save_writer_replace_file) asked for and not yet over */
+	int files_pending;
+} writer = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, &save_writer_posix_io, NULL, 0, 0, { 0 }, { 0 }, 0, 0 };
+
+/* one file is replaced at a time: two writes of one file then never share its temporary file */
+static pthread_mutex_t file_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* (the log is never called with the lock held: the game's thread takes the lock at every checkpoint) */
 static atomic_int writer_refusal_logged;
@@ -550,6 +568,51 @@ int save_writer_checkpoint_store(const uint8_t *image, size_t size, const char *
 	return stored;
 }
 
+void save_writer_file_pending(int change)
+{
+	pthread_mutex_lock(&writer.lock);
+	writer.files_pending += change;
+	if (writer.files_pending < 0)
+		writer.files_pending = 0;
+	pthread_cond_broadcast(&writer.changed);
+	pthread_mutex_unlock(&writer.lock);
+}
+
+int save_writer_replace_file(const char *session_path, const char *target_path, const uint8_t *data, size_t size)
+{
+	char temporary[PATH_SIZE], line[PATH_SIZE + 160];
+	const struct save_writer_io *io;
+	struct timespec began, ended;
+	int result = SAVE_WRITER_FAILED;
+
+	if (!target_path || (size && !data))
+		return 0;
+	save_writer_file_pending(1);
+	clock_gettime(CLOCK_MONOTONIC, &began);
+	if (save_writer_file_temporary_path(session_path, target_path, temporary, sizeof(temporary)))
+	{
+		pthread_mutex_lock(&writer.lock);
+		io = writer.io;
+		pthread_mutex_unlock(&writer.lock);
+		pthread_mutex_lock(&file_lock);
+		result = save_writer_replace_with_data(io, temporary, target_path, data, size);
+		pthread_mutex_unlock(&file_lock);
+	}
+	clock_gettime(CLOCK_MONOTONIC, &ended);
+	/* (a line a write, as for a saved game: these are a few a session. The time is what the caller's thread
+	   waited, and what the game's thread waits when it asks for the next write of the file meanwhile.) */
+	if (result == SAVE_WRITER_REPLACED && writer.log)
+	{
+		snprintf(line, sizeof(line), "save file: %s replaced in %.1f ms", target_path,
+			(double)(ended.tv_sec - began.tv_sec) * 1e3 + (double)(ended.tv_nsec - began.tv_nsec) / 1e6);
+		writer.log(0, line);
+	}
+	else if (result != SAVE_WRITER_REPLACED)
+		writer_log(1, "save file: %s could not be replaced; it stays as it was", target_path);
+	save_writer_file_pending(-1);
+	return result == SAVE_WRITER_REPLACED;
+}
+
 int save_writer_checkpoint_load(uint8_t *image, size_t size)
 {
 	int loaded;
@@ -636,10 +699,10 @@ int save_writer_wait(double seconds)
 		until.tv_nsec -= 1000000000L;
 	}
 	pthread_mutex_lock(&writer.lock);
-	while ((writer.queued.valid || writer.busy) &&
+	while ((writer.queued.valid || writer.busy || writer.files_pending) &&
 		pthread_cond_timedwait(&writer.changed, &writer.lock, &until) == 0)
 		;
-	idle = !writer.queued.valid && !writer.busy;
+	idle = !writer.queued.valid && !writer.busy && !writer.files_pending;
 	pthread_mutex_unlock(&writer.lock);
 	return idle;
 }

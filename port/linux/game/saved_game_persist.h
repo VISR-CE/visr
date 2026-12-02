@@ -22,4 +22,16 @@ boolean saved_game_persist_checkpoint_load(void *image, long size);
 this returns TRUE; FALSE, and the saved game is the one it was. */
 boolean saved_game_persist_write_now(const void *image, long size);
 
+/* A profile's or a game type's file (blam.sav, blam.lst; path is the game's, as u:\...): data is the whole
+file before this returns TRUE; FALSE, and the file is whatever it was, the old one or none. Every write of
+such a file goes through here. On the Apple builds the host's writer replaces the file (a temporary file,
+synced, renamed into place), so an app ended at any moment leaves the old file or the new one; the desktop
+builds, which have no host, write in place as the game always did. Any thread. */
+boolean saved_game_persist_replace_file(const char *path, const void *data, long size);
+
+/* An asynchronous write of such a file (the profile and game type write threads): TRUE where the game asks
+for it, FALSE when its thread is done or was never made. The host waits for what is pending when the app
+goes to the background or exits. */
+void saved_game_persist_write_pending(boolean pending);
+
 #endif

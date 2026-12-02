@@ -322,6 +322,7 @@ symbols in this file:
 #include "saved games/playlist_profile.h"
 #include "text/text_group.h"
 #include "tag_files/tag_groups.h"
+#include "saved_game_persist.h" /* port: the one writer of a profile's or a game type's file */
 /* the saved game file checksum is an XDK content signature, and enumerated
    saved game metadata is created/deleted through the XDK save game API. */
 #include <xtl.h>
@@ -396,6 +397,9 @@ enum
 #define SAVED_GAME_FILE_INDEX_TYPE(profile_index) ((profile_index)&0xF)
 #define SAVED_GAME_FILE_INDEX_MEMORY_UNIT(profile_index) (((profile_index)>>8)&0xFF)
 #define SAVED_GAME_FILE_INDEX_FILE_INDEX(profile_index) (((profile_index)>>16)&0xFFF)
+/* port: saved game folders with no file in them that one listing removes (enumerate_memory_units) */
+#define MAXIMUM_EMPTY_SAVES_RECLAIMED 8
+
 #define SAVED_GAME_FILE_INDEX_BUILD(n, memory_unit_index, type) \
 	(((((n)&0xFFF)<<8)|((memory_unit_index)&0xFF))<<8|((type)&0xF))
 
@@ -433,6 +437,10 @@ typedef char verify_saved_game_files_globals_size[
 
 /* ---------- prototypes */
 
+/* port */
+static boolean saved_game_file_copy_block(
+	const char *from_path,
+	const char *to_path);
 static boolean find_and_create_directory_if_necessary(
 	char const *path);
 static boolean enumerate_saved_game_file(
@@ -1033,6 +1041,43 @@ boolean saved_game_file_open(
 	return success;
 }
 
+/* port: a profile's or a game type's file copied to a new path (a rename makes a new folder): read whole and
+written whole by the one writer of these files, so the copy is there complete or not at all */
+static boolean saved_game_file_copy_block(
+	const char *from_path,
+	const char *to_path)
+{
+	byte block[SAVED_GAME_FILE_BLOCK_SIZE];
+	struct file_reference from;
+	boolean read = FALSE;
+
+	if (file_reference_create_from_path(&from, from_path, FALSE) &&
+		file_open(&from, FLAG(_permission_read_bit)))
+	{
+		read = file_read(&from, sizeof(block), block);
+		file_close(&from);
+	}
+
+	return read && saved_game_persist_replace_file(to_path, block, sizeof(block));
+}
+
+/* port: see saved_game_files.h. The game wrote the block into the open file at offset 0, which an app ended
+at that moment left half old and half new; the file is replaced whole instead, and needs no handle. */
+boolean saved_game_file_write_block(
+	long profile_index,
+	const void *block)
+{
+	struct enumerated_saved_game_file file;
+	long memory_unit = SAVED_GAME_FILE_INDEX_MEMORY_UNIT(profile_index);
+	long n = SAVED_GAME_FILE_INDEX_FILE_INDEX(profile_index);
+
+	return block &&
+		(memory_unit==_memory_unit_hard_drive) &&
+		(n >= 0) && (n < MAXIMUM_ENUMERATED_SAVED_GAME_FILES_ANY_TYPE_PER_MEMORY_UNIT) &&
+		get_nth_entry_in_mapfile((word)memory_unit, (word)n, &file) &&
+		saved_game_persist_replace_file(file.path, block, SAVED_GAME_FILE_BLOCK_SIZE);
+}
+
 boolean synchronize_metadata_display_name_with_profile_name(
 	long profile_index,
 	wchar_t *game_display_name)
@@ -1096,7 +1141,9 @@ boolean synchronize_metadata_display_name_with_profile_name(
 
 							_snprintf(new_path, MAXIMUM_FILENAME_LENGTH, "%s%s", save_game_directory, "blam.sav");
 							new_path[MAXIMUM_FILENAME_LENGTH] = 0;
-							success = (boolean)CopyFileA(file.path, new_path, TRUE);
+							/* port: through the one writer of these files (the game's CopyFileA wrote the new
+							file in place, with no sync) */
+							success = saved_game_file_copy_block(file.path, new_path);
 
 							if (success == TRUE)
 							{
@@ -1126,7 +1173,7 @@ boolean synchronize_metadata_display_name_with_profile_name(
 						case _saved_game_file_type_game_variant:
 							_snprintf(new_path, MAXIMUM_FILENAME_LENGTH, "%s%s", save_game_directory, "blam.lst");
 							new_path[MAXIMUM_FILENAME_LENGTH] = 0;
-							success = (boolean)CopyFileA(file.path, new_path, TRUE);
+							success = saved_game_file_copy_block(file.path, new_path); /* port: as above */
 							break;
 
 						default:
@@ -1348,8 +1395,20 @@ long create_enumerated_saved_game_file(
 	short local_player_index,
 	wchar_t *display_name)
 {
+	return create_enumerated_saved_game_file_with_block(saved_game_file_type, local_player_index, display_name, NULL);
+}
+
+/* port: the game's create_enumerated_saved_game_file, with the block the new file holds from the start
+(first_block, SAVED_GAME_FILE_BLOCK_SIZE bytes; NULL is the game's blank block). The game made a blank file and
+its caller then wrote the real record into it: an app ended between the two left a listed profile whose record
+was all zeros. A new profile or game type is now one replacement, whole or not there. */
+long create_enumerated_saved_game_file_with_block(
+	word saved_game_file_type,
+	short local_player_index,
+	wchar_t *display_name,
+	const void *first_block)
+{
 	byte block[SAVED_GAME_FILE_BLOCK_SIZE];
-	struct file_reference saved_game_file;
 	long new_profile_index = NONE;
 	short file_system_check;
 
@@ -1424,29 +1483,22 @@ long create_enumerated_saved_game_file(
 
 				if (file.type != NONE)
 				{
-					if (file_reference_create_from_path(&saved_game_file, file.path, FALSE) &&
-						file_create(&saved_game_file))
+					/* port: the block arrives whole or the file is not made (the game created an empty file,
+					opened it again and wrote, and listed the file whether or not the write worked) */
+					if (first_block)
 					{
-						if (file_open(&saved_game_file, FLAG(_permission_write_bit)))
-						{
-							csmemset(block, 0, sizeof(block));
-							saved_game_file_generate_checksum(block, checksum_data_size,
-								(XCALCSIG_SIGNATURE *)(block+checksum_data_size));
+						csmemcpy(block, first_block, sizeof(block));
+					}
+					else
+					{
+						csmemset(block, 0, sizeof(block));
+						saved_game_file_generate_checksum(block, checksum_data_size,
+							(XCALCSIG_SIGNATURE *)(block+checksum_data_size));
+					}
 
-							if (file_write(&saved_game_file, sizeof(block), block))
-							{
-								file.valid = TRUE;
-							}
-
-							if (!file_close(&saved_game_file))
-							{
-								error(_error_silent, "file_close() failed in create_enumerated_saved_game_file()");
-							}
-						}
-						else
-						{
-							error(_error_silent, "failed to write blank saved game file block to disk");
-						}
+					if (saved_game_persist_replace_file(file.path, block, sizeof(block)))
+					{
+						file.valid = TRUE;
 
 						if (append_entry_to_mapfile(_memory_unit_hard_drive, &file, &profile_index))
 						{
@@ -1823,6 +1875,9 @@ static void enumerate_memory_units(
 	unsigned long old_style_crc;
 	unsigned long memory_unit_index = _memory_unit_hard_drive;
 	long number_of_enumerated_files = 0;
+	/* port: saved game folders found with neither file in them (see below) */
+	wchar_t empty_save_names[MAXIMUM_EMPTY_SAVES_RECLAIMED][MAX_GAMENAME];
+	long number_of_empty_saves = 0;
 
 	while (memory_unit_index <= _memory_unit_hard_drive)
 	{
@@ -1893,6 +1948,17 @@ static void enumerate_memory_units(
 										_error_silent,
 										wide_to_ascii(message, (char *)message, sizeof(message)));
 									file.type = NONE;
+									/* port: such a folder is what an app ended while it made or renamed a profile
+									leaves (the folder and its name, before the file arrives whole): it is never
+									listed, and its name stays taken. It is removed once the search is over. Nothing
+									else makes a folder here while this runs: the write threads hold the same mutex,
+									and a new profile is made on this thread. */
+									if (number_of_empty_saves < MAXIMUM_EMPTY_SAVES_RECLAIMED)
+									{
+										ustrncpy(empty_save_names[number_of_empty_saves], find_data.szSaveGameName, MAX_GAMENAME-1);
+										empty_save_names[number_of_empty_saves][MAX_GAMENAME-1] = 0;
+										number_of_empty_saves++;
+									}
 								}
 
 								if (file.type != NONE)
@@ -1920,8 +1986,8 @@ static void enumerate_memory_units(
 												{
 													error(_error_silent, "checksum validation matched old-style crc; updating saved game file '%s'", file.path);
 													csmemcpy(block+checksum_data_size, &checksum, sizeof(checksum));
-													if (file_set_position(&saved_game_file, 0) &&
-														file_write(&saved_game_file, sizeof(block), block))
+													/* port: replaced whole, not written into the open file */
+													if (saved_game_persist_replace_file(file.path, block, sizeof(block)))
 													{
 														file.valid = TRUE;
 													}
@@ -1956,6 +2022,17 @@ static void enumerate_memory_units(
 						if (!XFindClose(find_handle))
 						{
 							error(_error_silent, "XFindClose() failed");
+						}
+
+						/* port: the folders with neither file go, and their names are free again */
+						while (number_of_empty_saves > 0)
+						{
+							number_of_empty_saves--;
+							error(_error_silent, "removing a saved game folder that holds no profile or game type");
+							if (XDeleteSaveGame(root_path, empty_save_names[number_of_empty_saves]))
+							{
+								error(_error_silent, "XDeleteSaveGame() failed for a saved game folder with no file");
+							}
 						}
 					}
 
