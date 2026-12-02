@@ -130,3 +130,10 @@ void host_save_file_pending(int change)
 {
 	save_writer_file_pending(change > 0 ? 1 : -1);
 }
+
+int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path)
+{
+	if (!session_path || !from_path || !to_path)
+		return 0;
+	return save_writer_copy_file(session_path, from_path, to_path);
+}

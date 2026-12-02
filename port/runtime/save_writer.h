@@ -63,6 +63,11 @@ int save_writer_replace_with_data(const struct save_writer_io *io, const char *t
    SAVE_WRITER_TEMPORARY_SUFFIX, which the cleanup at launch removes; one replacement runs at a time. A failure
    is logged. */
 int save_writer_replace_file(const char *session_path, const char *target_path, const uint8_t *data, size_t size);
+/* The same for a copy of a file that is already on the disk (a renamed profile's files go into a new folder,
+   its campaign's saved game among them): from_path's bytes are the whole of to_path before this returns 1,
+   through to_path's temporary file, a piece at a time; 0, and to_path is whatever it was. from_path is read
+   through one open file, so a replacement of it meanwhile is not mixed in. */
+int save_writer_copy_file(const char *session_path, const char *from_path, const char *to_path);
 /* that temporary file's name; 0 when the paths cannot be used */
 int save_writer_file_temporary_path(const char *session_path, const char *target_path, char *path, size_t path_size);
 /* A file's write was asked for (1) and is over (-1), whatever came of it: between the two save_writer_wait

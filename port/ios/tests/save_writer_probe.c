@@ -751,6 +751,48 @@ static void test_profile_file(void)
 	CHECK(!save_writer_replace_file(checkpoint_path, NULL, (const uint8_t *)new, strlen(new)));
 	CHECK(file_is(profile_path, old) && !call_count && save_writer_wait(0));
 
+	/* a copy of a file that is on the disk (a renamed profile's saved game): several pieces, the same rules */
+	test_name = "a copied file";
+	{
+		char source_path[700];
+		uint8_t *image = make_image(5), *copy;
+		size_t size;
+
+		snprintf(source_path, sizeof(source_path), "%s/copy-source.bin", session);
+		put(source_path, image, IMAGE_SIZE);
+		reset();
+		put(profile_path, (const uint8_t *)old, strlen(old));
+		CHECK(save_writer_copy_file(checkpoint_path, source_path, profile_path) == 1);
+		copy = get(profile_path, &size);
+		CHECK(copy && size == IMAGE_SIZE && !memcmp(copy, image, size) && !exists(profile_temporary) && save_writer_wait(0));
+		free(copy);
+		CHECK(strstr(calls, "create ") && strstr(calls, "full_sync ") && strstr(strstr(calls, "full_sync "), "rename ") &&
+			!strstr(strstr(calls, "rename "), "write "));
+		total = call_count;
+		for (index = 0; index < total; index++)
+		{
+			int result, is_new;
+
+			reset();
+			put(profile_path, (const uint8_t *)old, strlen(old));
+			fail_at = index;
+			result = save_writer_copy_file(checkpoint_path, source_path, profile_path);
+			copy = get(profile_path, &size);
+			is_new = copy && size == IMAGE_SIZE && !memcmp(copy, image, size);
+			free(copy);
+			/* the old file or the whole copy, never part of one */
+			CHECK(is_new != file_is(profile_path, old) && is_new == renamed && result == is_new);
+			CHECK(!exists(profile_temporary) && save_writer_wait(0));
+		}
+		/* nothing to copy: the file that was there stays */
+		unlink(source_path);
+		reset();
+		put(profile_path, (const uint8_t *)old, strlen(old));
+		CHECK(!save_writer_copy_file(checkpoint_path, source_path, profile_path));
+		CHECK(file_is(profile_path, old) && !strstr(calls, "create ") && save_writer_wait(0));
+		free(image);
+	}
+
 	/* a write asked for and not yet made (the game's write thread has not got to the file) is waited for */
 	test_name = "a profile's file: pending";
 	save_writer_file_pending(1);
