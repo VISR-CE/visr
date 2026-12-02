@@ -20,9 +20,7 @@ int host_game_thread_enabled(void) {
     static atomic_int cached = -1;
     int enabled = atomic_load(&cached);
     if (enabled < 0) {
-        char value[16];
-        host_config_string("debug.game_thread", "true", value, sizeof(value));
-        enabled = strcmp(value, "true") == 0;
+        enabled = host_config_boolean("debug.game_thread", 1);
         atomic_store(&cached, enabled);
     }
     return enabled;

@@ -17,6 +17,11 @@ int host_config_graphics_mode(void);
 void host_config_set_head_stereo(int (*head)(void));
 /* section.key as a string, unquoted, or fallback */
 void host_config_string(const char *name, const char *fallback, char *out, size_t size);
+/* section.key as true or false, or fallback: only a TOML boolean counts (and a launch's text, as the game reads one);
+   a number or string there is the game's wrong type, so the device profile's value, then the fallback, answers */
+int host_config_boolean(const char *name, int fallback);
+/* section.key as a whole number, or fallback: only a TOML integer counts (a real is the wrong type, as in the game) */
+long host_config_integer(const char *name, long fallback);
 /* section.key set to true or false in config.toml, every other line kept (the section added when missing);
    1 on success */
 int host_config_write_boolean(const char *name, int value);

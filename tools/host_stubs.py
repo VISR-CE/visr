@@ -92,6 +92,8 @@ def unlisted_headers(found) -> list[str]:
 NEUTRAL = {
     'host_config_string': 'if (out && size) { snprintf(out, size, "%s", fallback ? fallback : ""); }',
     'host_config_real': 'return fallback;',
+    'host_config_boolean': 'return fallback;',
+    'host_config_integer': 'return fallback;',
 }
 
 # Non-void functions whose zero default is accepted. Any other non-void default prints its name and

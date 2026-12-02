@@ -27,14 +27,15 @@ static int live_width = 640, live_height = 480;
 static int framebuffer = 17;
 static SDL_Window *test_window = (SDL_Window *)(uintptr_t)0x1000;
 static SDL_MetalView test_view = (SDL_MetalView)(uintptr_t)0x2000;
+/* fake: answers the one setting the probe sets, and checks the name and fallback asked for */
+int host_config_boolean(const char *name, int fallback) {
+    assert(!strcmp(name, "debug.game_thread"));
+    assert(fallback == 1);
+    return !strcmp(configured, "true");
+}
 void host_config_string(const char *name, const char *fallback, char *out, size_t size) {
-    if (!strcmp(name, "debug.game_thread")) {
-        assert(!strcmp(fallback, "true"));
-        snprintf(out, size, "%s", configured);
-    } else {
-        assert(!strcmp(name, "display.mode") || !strcmp(name, "display.fullscreen"));
-        snprintf(out, size, "%s", fallback);
-    }
+    assert(!strcmp(name, "display.mode") || !strcmp(name, "display.fullscreen"));
+    snprintf(out, size, "%s", fallback);
 }
 void SDL_PumpEvents(void) { assert(on_main); live_width++; live_height++; }
 int host_on_main_thread(void) { return on_main; }

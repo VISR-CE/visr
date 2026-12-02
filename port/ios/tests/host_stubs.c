@@ -571,8 +571,12 @@ __attribute__((weak)) int host_cloud_saves_sync_allowed(void)
 __attribute__((weak)) int host_cloudkit_store(const char *container, struct cloud_store *store)
 { fprintf(stderr, "host_stubs: probe called host_cloudkit_store without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) int host_config_boolean(const char *name, int fallback)
+{ return fallback; }
 __attribute__((weak)) int host_config_graphics_mode(void)
 { fprintf(stderr, "host_stubs: probe called host_config_graphics_mode without defining it\n"); abort(); }
+__attribute__((weak)) long host_config_integer(const char *name, long fallback)
+{ return fallback; }
 __attribute__((weak)) int host_config_profile_installed(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) double host_config_real(const char *name, double fallback)

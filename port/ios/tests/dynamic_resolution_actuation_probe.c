@@ -23,13 +23,16 @@ static int frame_floor = 540;
 int host_config_profile_installed(void) { return profile_installed; }
 int host_perf_metal_timing_supported(void) { return stage_timing; }
 int host_external_active(void) { return external_on; }
-void host_config_string(const char *name, const char *fallback, char *out, size_t size) {
+/* fake: answers the dynamic-resolution settings the probe turns on, the fallback for any other */
+int host_config_boolean(const char *name, int fallback) {
     /* the device profile's value, once installed */
-    if (profile_on && profile_installed && !strcmp(name, "display.dynamic_resolution")) { snprintf(out, size, "true"); return; }
+    if (profile_on && profile_installed && !strcmp(name, "display.dynamic_resolution")) return 1;
     /* (a profile that turns it on for the variable workload alone: [variable.display]) */
-    if (profile_variable_on && profile_installed && !strcmp(name, "variable.display.dynamic_resolution")) {
-        snprintf(out, size, "true"); return;
-    }
+    if (profile_variable_on && profile_installed && !strcmp(name, "variable.display.dynamic_resolution")) return 1;
+    return fallback;
+}
+void host_config_string(const char *name, const char *fallback, char *out, size_t size) {
+    (void)name;
     snprintf(out, size, "%s", fallback);
 }
 void host_perf_reports_frame(const game_perf_frame *frame) {

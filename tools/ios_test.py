@@ -974,6 +974,10 @@ probe('guest-environment-probe', ['port/ios/tests/guest_environment_probe.c', 'p
 probe('host-config-write-probe', ['port/ios/tests/host_config_write_probe.c', 'port/ios/host/host_config.c',
     'port/third_party/tomlc17/tomlc17.c'],
     flags=['-O2', '-fsanitize=address', '-Iport/ios/host', '-Iport/third_party/tomlc17'])
+# the shared config.toml text code: one key set in files laid out every way TOML allows, saves whole, two writers (address
+# sanitizer only: tomlc17's page arithmetic trips the undefined-behavior one)
+probe('config-text-probe', ['port/ios/tests/config_text_probe.c', 'port/third_party/tomlc17/tomlc17.c'],
+    flags=['-O1', '-fsanitize=address', '-Iport/linux/src', '-Iport/third_party/tomlc17', '-lpthread'])
 # ... and its reading: the host reads config.toml with tomlc17 as the game does, in every form the two once disagreed on
 probe('host-config-toml-probe', ['port/ios/tests/host_config_toml_probe.c', 'port/ios/host/host_config.c',
     'port/third_party/tomlc17/tomlc17.c'],

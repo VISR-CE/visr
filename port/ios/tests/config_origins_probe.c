@@ -35,6 +35,7 @@ int host_external_active(void) { return external_active; }
 
 int host_device_profile_pending(char *values, unsigned long capacity, char *version, unsigned long size) { (void)values; (void)capacity; (void)version; (void)size; return 0; }
 void host_device_profile_applied(int point, int networked, int changed, int metalfx, int frame_rate) { (void)point; (void)networked; (void)changed; (void)metalfx; (void)frame_rate; }
+#include "config_save_fake.h"
 #include "port_config.c"
 #include "tomlc17.c"
 #include "test_tmpdir.h"
@@ -189,7 +190,7 @@ static void check_profile_changes(void)
 	launch(TV_MODEL);
 	/* the player turns upscaled textures on with the Settings app's switch: the host writes the line */
 	{
-		char *text = read_text(path), *changed = config_text_set(text, "display.upscaled_textures", "upscaled_textures = true\n");
+		char *text = read_text(path), *changed = config_text_set(text, "display.upscaled_textures", "true");
 
 		write_text(path, changed);
 		free(text);
@@ -287,7 +288,7 @@ static void check_old_install(void)
 
 	/* the player who did want "tick" sets it again, by hand or in a menu: it stays */
 	{
-		char *text = read_text(path), *changed = config_text_set(text, "display.frame_pacing", "frame_pacing = \"tick\"\n");
+		char *text = read_text(path), *changed = config_text_set(text, "display.frame_pacing", "\"tick\"");
 
 		write_text(path, changed);
 		free(text);
@@ -311,9 +312,9 @@ static void check_tools(void)
 	launch(TV_MODEL);
 	/* --set display.render_scale=1.0 and --set display.upscaled_textures=true: both in force */
 	text = read_text(path);
-	changed = config_text_set(text, "display.render_scale", "render_scale = 1.0\n");
+	changed = config_text_set(text, "display.render_scale", "1.0");
 	free(text);
-	text = config_text_set(changed, "display.upscaled_textures", "upscaled_textures = true\n");
+	text = config_text_set(changed, "display.upscaled_textures", "true");
 	write_text(path, text);
 	free(changed);
 	free(text);
@@ -373,7 +374,7 @@ static void check_tools(void)
 	fresh();
 	launch(TV_MODEL);
 	text = read_text(path);
-	changed = config_text_set(text, "display.anisotropic_filtering", "anisotropic_filtering = 2\n");
+	changed = config_text_set(text, "display.anisotropic_filtering", "2");
 	write_text(path, changed);
 	free(text);
 	free(changed);
@@ -520,7 +521,7 @@ static void check_changed_default(void)
 	assert(file_has(path, "\nvolume = 1.0\n") && file_has(origins, "audio.volume\tdefault\t1.0\n"));
 	/* as an earlier build with another default left it */
 	{
-		char *text = read_text(path), *changed = config_text_set(text, "audio.volume", "volume = 0.5\n");
+		char *text = read_text(path), *changed = config_text_set(text, "audio.volume", "0.5");
 		char *record = read_text(origins), *line = strstr(record, "audio.volume\tdefault\t1.0");
 
 		write_text(path, changed);
@@ -644,15 +645,19 @@ static void check_tiers(void)
 		free(before_origins);
 	}
 
-	/* a written default in a form config_text_drop does not find (a dotted key outside its table) is left as it
-	   is, and the file is not rewritten launch after launch */
+	/* a file whose top-level dotted key (input.hud_scale_unused) makes a table that the added defaults would open again
+	   with a header is invalid once completed: it is not written (the log says so), stays as the player wrote it, and
+	   is not rewritten launch after launch. (config_text_drop now finds dotted keys, so display.hud_scale, a written
+	   default of a setting this device does not write, is forgotten from config.origins too.) */
 	fresh();
 	write_text(path, "input.hud_scale_unused = 1\ndisplay.hud_scale = 1.0\n");
 	write_text(origins, "display.hud_scale\tdefault\t1.0\n");
 	launch("");
+	assert(strstr(logged, "not writing"));
 	text = read_text(path);
+	assert(!strcmp(text, "input.hud_scale_unused = 1\ndisplay.hud_scale = 1.0\n"));
 	launch("");
-	assert(file_has(path, text) && file_has(origins, "display.hud_scale\tdefault\t1.0\n"));
+	assert(file_has(path, text));
 	free(text);
 
 	/* an iPhone file with headset settings an earlier version wrote: they leave it, a chosen one stays */

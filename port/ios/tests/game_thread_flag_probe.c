@@ -21,11 +21,12 @@ void host_controller_refreshed(void) { controller_pump_notes++; }
 static int read_refreshes;
 void host_controller_refresh_for_read(void) { read_refreshes++; }
 
-void host_config_string(const char *name, const char *fallback, char *out, size_t size) {
+/* fake: answers the one setting the probe sets, and checks the name and fallback asked for */
+int host_config_boolean(const char *name, int fallback) {
     assert(strcmp(name, "debug.game_thread") == 0);
-    assert(strcmp(fallback, "true") == 0);
+    assert(fallback == 1);
     config_reads++;
-    snprintf(out, size, "%s", configured ? configured : fallback);
+    return configured ? strcmp(configured, "true") == 0 : fallback;
 }
 
 int host_on_main_thread(void) {

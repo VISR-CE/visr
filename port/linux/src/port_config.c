@@ -29,7 +29,7 @@ config_origin_decide.
 #include "port_graphics_modes.h"
 #include "halo_host_flags.h"
 #include "tomlc17.h"
-#include "port_config_fold.h"
+#include "port_config_text.h"
 
 #include <SDL3/SDL.h>
 
@@ -2665,22 +2665,21 @@ int config_benchmark_isolated(void)
 	return suite && *suite;
 }
 
+/* the file lock for a read-modify-write of config.toml, or -1 when nothing will be written (a benchmark suite leaves
+the folder as it found it, a lock file included) */
+static int config_lock_settings_file(const char *path)
+{
+	return config_benchmark_isolated() ? -1 : config_file_lock(path);
+}
+
 static int config_write_file(const char *path, const char *text)
 {
 	/* port: a benchmark suite never changes the player's settings (its own come from the environment) */
 	if (config_benchmark_isolated())
 		return 1;
-#ifdef HALO_ILP32
-	FILE *file = fopen(path, "wb");
-	int written;
-
-	if (!file)
-		return 0;
-	written = fwrite(text, 1, strlen(text), file) == strlen(text);
-	return fclose(file) == 0 && written;
-#else
-	return SDL_SaveFile(path, text, strlen(text));
-#endif
+	/* (a temporary file renamed over the old one: the host reads config.toml while the game writes it, and a
+	reader never sees half a file) */
+	return config_save_atomic(path, text);
 }
 
 /* the setting's value on this device, as the file holds a value: its
@@ -2874,17 +2873,6 @@ static char *config_add_missing(const char *text, toml_datum_t table)
 }
 
 /* ---------- values */
-
-static int config_text_is_false(const char *text)
-{
-	char lower[8];
-	size_t index;
-
-	for (index = 0; index + 1 < sizeof(lower) && text[index]; index++)
-		lower[index] = (char)tolower((unsigned char)text[index]);
-	lower[index] = 0;
-	return !strcmp(lower, "0") || !strcmp(lower, "false") || !strcmp(lower, "no") || !strcmp(lower, "off");
-}
 
 /* whether a variable that only has to be set (_environment_set_is_true or
 _environment_set_is_false) is: empty, "0", "false", "no" or "off" is not */
@@ -3457,9 +3445,7 @@ static int config_literal_is_a_default(size_t index, const char *literal)
 	return 0;
 }
 
-static char *config_text_set(const char *text, const char *name, const char *line_text);
 static char *config_text_remove(const char *text, const char *name);
-static char *config_text_drop(const char *text, const char *name, int comment);
 
 /* A config.toml from before display.effect_resolution had three values holds a
 boolean there and display.mirror_resolution beside it: false is "xbox", true with
@@ -3489,8 +3475,8 @@ static int config_migrate_effect_resolution(char **text, toml_datum_t table)
 		value = NULL;
 	if (value)
 	{
-		snprintf(line_text, sizeof(line_text), "effect_resolution = \"%s\"\n", value);
-		changed = config_text_set(*text, "display.effect_resolution", line_text);
+		snprintf(line_text, sizeof(line_text), "\"%s\"", value);
+		changed = config_text_set_checked(*text, "display.effect_resolution", line_text, platform_log);
 		if (!changed)
 			return 0;
 		free(*text);
@@ -3565,8 +3551,7 @@ static char *config_origin_decide(size_t index, const struct config_value *file_
 {
 	const struct config_setting *setting = &config_settings[index];
 	struct config_setting_state *state = &config_states[index];
-	char file_literal[600], device_literal[600], line_text[700];
-	const char *dot = strchr(setting->name, '.');
+	char file_literal[600], device_literal[600];
 	int reclassified = 0;
 
 	config_literal(setting->type, file_value, file_literal, sizeof(file_literal));
@@ -3613,8 +3598,7 @@ static char *config_origin_decide(size_t index, const struct config_value *file_
 		platform_log("settings: %s was the default %s in config.toml; it is now this device's %s", setting->name,
 			file_literal, device_literal);
 	config_origin_set(index, _origin_default, device_literal);
-	snprintf(line_text, sizeof(line_text), "%s = %s\n", dot + 1, device_literal);
-	return config_text_set(text, setting->name, line_text);
+	return config_text_set_checked(text, setting->name, device_literal, platform_log);
 }
 
 /* the setting's environment variable, if it is set, over the file */
@@ -3884,7 +3868,7 @@ static void config_load(void)
 	size_t size = 0;
 	char *text;
 	size_t index;
-	int migrated;
+	int migrated, lock;
 
 	config_profile_load_text(getenv("HALO_DEVICE_PROFILE_VALUES"), 0, 0);
 	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
@@ -3892,6 +3876,9 @@ static void config_load(void)
 	config_origins_read();
 
 	config_path(path, sizeof(path));
+	/* (the file's lock from the read to the write-back: the host's switch writes are not lost between them. Taken under
+	config_lock here; config_write loads the settings before it takes the file lock, so the order never reverses) */
+	lock = config_lock_settings_file(path);
 	text = config_read_file(path, &size);
 	if (text)
 	{
@@ -3953,7 +3940,10 @@ static void config_load(void)
 			completed = config_add_missing(text, result.toptab);
 			/* (the folded file written back, so the player's edits and the
 			settings screen's land in one place) */
-			if ((completed || folded || rewritten) && !config_write_file(path, completed ? completed : text))
+			if ((completed || folded || rewritten) && !config_text_parse(completed ? completed : text, NULL))
+				/* (a file that parsed is never written back unparseable, whatever the edits above did to it) */
+				platform_log("settings: not writing %s: the edited text would not parse", path);
+			else if ((completed || folded || rewritten) && !config_write_file(path, completed ? completed : text))
 				platform_log("settings: cannot write %s", path);
 			else if (folded)
 				platform_log("settings: folded the repeats out of %s", path);
@@ -3985,6 +3975,7 @@ static void config_load(void)
 		}
 		free(defaults);
 	}
+	config_file_unlock(lock);
 	config_origins_write();
 
 	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
@@ -4020,160 +4011,6 @@ static const struct config_value *config_value(const char *name, enum config_typ
 
 /* ---------- writing a setting */
 
-/* the line's key, if it is "key = ..." (after spaces), in key */
-static int config_line_key(const char *line, const char *end, const char *key)
-{
-	size_t length = strlen(key);
-
-	while (line < end && (*line == ' ' || *line == '\t'))
-		line++;
-	if ((size_t)(end - line) <= length || strncmp(line, key, length) != 0)
-		return 0;
-	line += length;
-	while (line < end && (*line == ' ' || *line == '\t'))
-		line++;
-	return line < end && *line == '=';
-}
-
-/* text (config.toml's) with name's line as line_text ("key = value\n"): its
-line there changed, or added at the end of its section (a new section at
-the end when it has none), the rest kept as it is. NULL without memory */
-static char *config_text_set(const char *text, const char *name, const char *line_text)
-{
-	const char *dot = strchr(name, '.');
-	char section[64], key[64], current[64] = "";
-	struct config_text out = { 0 };
-	const char *line;
-	int written = 0, in_section = 0;
-
-	snprintf(section, sizeof(section), "%.*s", (int)(dot - name), name);
-	snprintf(key, sizeof(key), "%s", dot + 1);
-	for (line = text ? text : ""; *line;)
-	{
-		const char *end = line + strcspn(line, "\n");
-		const char *next = *end ? end + 1 : end;
-
-		if (config_line_section(line, end, current, sizeof(current)))
-		{
-			/* (leaving the section without the key: it goes at its end) */
-			if (in_section && !written)
-			{
-				config_append(&out, line_text);
-				written = 1;
-			}
-			in_section = !strcmp(current, section);
-		}
-		else if (in_section && !written && config_line_key(line, end, key))
-		{
-			config_append(&out, line_text);
-			written = 1;
-			line = next;
-			continue;
-		}
-		{
-			char *copy = config_copy(line, (size_t)(next - line));
-
-			if (copy)
-			{
-				config_append(&out, copy);
-				free(copy);
-			}
-		}
-		line = next;
-	}
-	if (!written)
-	{
-		if (out.length && out.buffer[out.length - 1] != '\n')
-			config_append(&out, "\n");
-		if (!in_section)
-		{
-			char header[80];
-
-			snprintf(header, sizeof(header), "\n[%s]\n", section);
-			config_append(&out, header);
-		}
-		config_append(&out, line_text);
-	}
-	return out.buffer;
-}
-
-/* text (config.toml's) without name's line, the rest kept as it is; with
-comment, also without the comment lines right above it and the blank line
-before them, which config_append_setting writes with a default. NULL without
-memory, or when the text has no such line */
-static char *config_text_drop(const char *text, const char *name, int comment)
-{
-	int dropped = 0;
-
-	const char *dot = strchr(name, '.');
-	char section[64], key[64], current[64] = "";
-	struct config_text out = { 0 };
-	/* the blank line and comment lines since the last other line, held until
-	the line after them says whether they go */
-	const char *held = NULL;
-	const char *line;
-	int in_section = 0;
-
-	snprintf(section, sizeof(section), "%.*s", (int)(dot - name), name);
-	snprintf(key, sizeof(key), "%s", dot + 1);
-	for (line = text ? text : ""; *line;)
-	{
-		const char *end = line + strcspn(line, "\n");
-		const char *next = *end ? end + 1 : end;
-		const char *start = line + strspn(line, " \t");
-		int blank = start == end || (*start == '\r' && start + 1 == end);
-
-		if (comment && (*start == '#' || blank))
-		{
-			/* (a blank line starts a new block: what came before it stays) */
-			if (blank && held)
-			{
-				char *copy = config_copy(held, (size_t)(line - held));
-
-				if (copy)
-				{
-					config_append(&out, copy);
-					free(copy);
-				}
-				held = NULL;
-			}
-			if (!held)
-				held = line;
-			line = next;
-			continue;
-		}
-		if (config_line_section(line, end, current, sizeof(current)))
-			in_section = !strcmp(current, section);
-		else if (in_section && config_line_key(line, end, key))
-		{
-			held = NULL;
-			dropped = 1;
-			line = next;
-			continue;
-		}
-		{
-			const char *from = held ? held : line;
-			char *copy = config_copy(from, (size_t)(next - from));
-
-			if (copy)
-			{
-				config_append(&out, copy);
-				free(copy);
-			}
-			held = NULL;
-		}
-		line = next;
-	}
-	if (held)
-		config_append(&out, held);
-	if (!dropped)
-	{
-		free(out.buffer);
-		return NULL;
-	}
-	return out.buffer;
-}
-
 /* text (config.toml's) without name's line, the rest kept as it is. NULL without memory */
 static char *config_text_remove(const char *text, const char *name)
 {
@@ -4192,10 +4029,11 @@ int config_write(const char *name, const char *value)
 {
 	const char *dot = strchr(name, '.');
 	long index = config_setting_index(name);
-	char literal[600], device_literal[600], line_text[700], path[1024];
+	char literal[600], device_literal[600], path[1024];
 	size_t size = 0;
 	char *text, *out;
-	int succeeded;
+	struct config_value trial;
+	int succeeded, lock;
 
 	if (index < 0 || !dot || (size_t)(dot - name) >= 64 || strlen(value) > 256)
 		return 0;
@@ -4207,10 +4045,30 @@ int config_write(const char *name, const char *value)
 	/* (the file read first, as the other settings are) */
 	config_value(name, config_settings[index].type);
 	pthread_mutex_lock(&config_lock);
-	config_set_from_text(&config_values[index], config_settings[index].type, value);
-	config_literal(config_settings[index].type, &config_values[index], literal, sizeof(literal));
+	/* (the new value tried first: nothing changes in memory or in config.origins unless the file takes it) */
+	trial = config_values[index];
+	config_set_from_text(&trial, config_settings[index].type, value);
+	config_literal(config_settings[index].type, &trial, literal, sizeof(literal));
 	config_literal(config_settings[index].type, &config_states[index].device, device_literal, sizeof(device_literal));
-	snprintf(line_text, sizeof(line_text), "%s = %s\n", dot + 1, literal);
+	config_path(path, sizeof(path));
+	/* (the file's own lock covers the read, the check and the save, flush included; config_lock, which every settings
+	read takes, is held only for the memory around it, so a read never waits on the disk) */
+	pthread_mutex_unlock(&config_lock);
+	lock = config_lock_settings_file(path);
+	text = config_read_file(path, &size);
+	out = config_text_set_checked(text, name, literal, platform_log);
+	if (!out)
+	{
+		config_file_unlock(lock);
+		if (config_settings[index].type == _config_string)
+			free(trial.string);
+		free(text);
+		platform_log("settings: %s was not changed: config.toml would not take it", name);
+		return 0;
+	}
+	succeeded = config_write_file(path, out);
+	pthread_mutex_lock(&config_lock);
+	config_values[index] = trial;
 	if (!strcmp(literal, device_literal))
 	{
 		config_origin_set((size_t)index, _origin_default, literal);
@@ -4221,15 +4079,12 @@ int config_write(const char *name, const char *value)
 		config_origin_set((size_t)index, _origin_chosen, NULL);
 		config_states[index].source = _source_file;
 	}
-	config_path(path, sizeof(path));
-	text = config_read_file(path, &size);
-	out = config_text_set(text, name, line_text);
-	succeeded = out && config_write_file(path, out);
 	config_origins_write();
 	if (!strcmp(name, "display.graphics"))
 		config_graphics_update();
 	config_change_count++;
 	pthread_mutex_unlock(&config_lock);
+	config_file_unlock(lock);
 	free(out);
 	free(text);
 	return succeeded;

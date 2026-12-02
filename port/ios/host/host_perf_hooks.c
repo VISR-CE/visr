@@ -38,16 +38,14 @@ static int dynamic_actuate, dynamic_pin, dynamic_sweep, dynamic_validate, dynami
  * workload context may want it. */
 static int dynamic_scene_on = 1, dynamic_scene_floor;
 static int setting_true(const char *name, const char *environment_name) {
-    char text[16];
     const char *environment = getenv(environment_name);
-    host_config_string(name, "false", text, sizeof(text));
-    return !strcmp(environment ? environment : text, "true") || !strcmp(environment ? environment : text, "1");
+    if (environment) return !strcmp(environment, "true") || !strcmp(environment, "1");
+    return host_config_boolean(name, 0);
 }
 static int setting_integer(const char *name, const char *environment_name, const char *fallback) {
-    char text[16];
     const char *environment = getenv(environment_name);
-    host_config_string(name, fallback, text, sizeof(text));
-    return atoi(environment ? environment : text);
+    if (environment) return atoi(environment);
+    return (int)host_config_integer(name, atol(fallback));
 }
 int host_perf_hooks_dynamic_enabled(void) {
     /* Not settled before the device profile is installed: a profile alone may turn it on. */

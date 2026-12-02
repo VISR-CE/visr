@@ -1,6 +1,6 @@
 /* The host reads config.toml as the game does: the same files give the same values. Every case is a file and a
 setting; the expected value is what tomlc17 gives the game (after the game's folding of repeated tables and keys,
-port/linux/src/port_config_fold.h), checked against the table here and against the host's readers
+port/linux/src/port_config_text.h), checked against the table here and against the host's readers
 (port/ios/host/host_config.c). The forms are the ones a hand-written line scanner got wrong: single-quoted strings,
 escapes, multi-line literals, quoted keys, spaced headers, top-level dotted keys, quoted numbers, comments,
 inline tables, repeated tables and keys, and files that do not parse. */
@@ -9,9 +9,10 @@ inline tables, repeated tables and keys, and files that do not parse. */
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
 #include "host_config.h"
 #include "tomlc17.h"
-#include "../../linux/src/port_config_fold.h"
+#include "../../linux/src/port_config_text.h"
 #include "../../linux/src/port_graphics_modes.h"
 #include "test_tmpdir.h"
 
@@ -105,6 +106,26 @@ static void write_file(const char *text)
 	fclose(file);
 }
 
+static volatile int reader_stop;
+static int reader_misses, reader_reads;
+
+static void *read_during_writes(void *unused)
+{
+	(void)unused;
+	while (!reader_stop)
+	{
+		char text[16];
+
+		host_config_string("test.flag", "<none>", text, sizeof(text));
+		if (strcmp(text, "true") && strcmp(text, "false"))
+			reader_misses++;
+		if (host_config_integer("test.other", -1) != 12345)
+			reader_misses++;
+		reader_reads++;
+	}
+	return NULL;
+}
+
 int main(void)
 {
 	char directory[PATH_MAX];
@@ -189,6 +210,117 @@ int main(void)
 		unlink("config.toml");
 		host_config_string("test.value", "none", text, sizeof(text));
 		assert(!strcmp(text, "none"));
+	}
+
+	/* typed readers: only the TOML type counts, as in the game (a wrong type is the fallback) */
+	{
+		write_file("[test]\nflag = true\nno = false\ntext = \"true\"\nwhole = 7\nreal = 7.5\nneg = -3\n");
+		assert(host_config_boolean("test.flag", 0) == 1);
+		assert(host_config_boolean("test.no", 1) == 0);
+		assert(host_config_boolean("test.text", 0) == 0 && host_config_boolean("test.text", 1) == 1);   /* a string is not a boolean */
+		assert(host_config_boolean("test.whole", 0) == 0 && host_config_boolean("test.whole", 1) == 1);
+		assert(host_config_boolean("test.missing", 1) == 1);
+		assert(host_config_integer("test.whole", 0) == 7);
+		assert(host_config_integer("test.neg", 0) == -3);
+		assert(host_config_integer("test.real", 99) == 99);                                              /* a real is not a whole number */
+		assert(host_config_integer("test.text", 99) == 99 && host_config_integer("test.flag", 99) == 99);
+		assert(host_config_real("test.whole", 0) == 7.0 && host_config_real("test.real", 0) == 7.5);
+		unlink("config.toml");
+		assert(host_config_integer("test.whole", 5) == 5 && host_config_boolean("test.flag", 1) == 1);
+	}
+
+	/* the writer sets the key as TOML spells it (never a second one), keeps the rest, and refuses to break a file */
+	{
+		static const struct { const char *file, *name; int value; } writes[] = {
+			{ "[test]\nflag = true\nother = 1\n", "test.flag", 0 },
+			{ "[ test ]\nflag = true\n", "test.flag", 0 },
+			{ "[\"test\"]\nflag = true\n", "test.flag", 0 },
+			{ "[test]\n\"flag\" = true\n", "test.flag", 0 },
+			{ "[test]\n'flag' = true\n", "test.flag", 0 },
+			{ "[test]\nflag=true # on\n", "test.flag", 0 },
+			{ "test.flag = true\n", "test.flag", 0 },
+			{ "[test]\nother = 1\n", "test.flag", 1 },
+			{ "[other]\nx = 1\n", "test.flag", 1 },
+			{ "", "test.flag", 1 },
+			{ "[test]\nflag = true\n[test]\nflag = false\n", "test.flag", 0 },   /* the game's repeated-table fold */
+			{ "[a.b]\nflag = false\n", "a.b.flag", 1 },
+		};
+
+		for (index = 0; index < sizeof(writes) / sizeof(writes[0]); index++)
+		{
+			char text[8];
+			char expected[8];
+
+			write_file(writes[index].file);
+			if (host_config_write_boolean(writes[index].name, writes[index].value) != 1)
+			{
+				fprintf(stderr, "writer row %zu: %s refused\n", index, writes[index].file);
+				return 1;
+			}
+			/* the file parses, holds the setting once, and reads back as written */
+			snprintf(expected, sizeof(expected), "%s", writes[index].value ? "true" : "false");
+			host_config_string(writes[index].name, "<none>", text, sizeof(text));
+			if (strcmp(text, expected) || host_config_boolean(writes[index].name, !writes[index].value) != writes[index].value)
+			{
+				fprintf(stderr, "writer row %zu: %s reads %s after the write\n", index, writes[index].file, text);
+				return 1;
+			}
+			assert(access("config.toml.tmp", F_OK) != 0);
+		}
+		/* a line elsewhere in the file survives */
+		write_file("# mine\n[test]\nflag = true\nother = 1\n[x]\ny = 2\n");
+		assert(host_config_write_boolean("test.flag", 0) == 1);
+		assert(host_config_integer("test.other", 0) == 1 && host_config_integer("x.y", 0) == 2);
+		{
+			FILE *file = fopen("config.toml", "r");
+			char text[256];
+			size_t length = fread(text, 1, sizeof(text) - 1, file);
+
+			fclose(file);
+			text[length] = 0;
+			assert(!strncmp(text, "# mine\n", 7));
+		}
+		/* a value that would not parse is never written over a file that parses: an inline table over the table */
+		write_file("test = { flag = true }\n");
+		{
+			int refused = host_config_write_boolean("test.flag", 0);
+			char text[8];
+
+			host_config_string("test.flag", "<none>", text, sizeof(text));
+			assert(refused == 1 ? !strcmp(text, "false") : !strcmp(text, "true"));   /* written whole, or untouched */
+		}
+	}
+
+	/* a truncated file (the game or an editor cut mid-line) reads as the defaults, and a write into it is a file again */
+	{
+		char text[32];
+
+		write_file("[test]\nvalue = 'abc\nother = 1\n");
+		host_config_string("test.value", "none", text, sizeof(text));
+		assert(!strcmp(text, "none"));
+		assert(host_config_integer("test.other", 4) == 4 && host_config_boolean("test.flag", 1) == 1);
+		write_file("[test]\nvalue = 'abc'\nflag = tr");
+		assert(host_config_boolean("test.flag", 1) == 1);
+		write_file("[test]\nvalue = 'abc'\n[te");
+		host_config_string("test.value", "none", text, sizeof(text));
+		assert(!strcmp(text, "none"));
+	}
+
+	/* a read during a rewrite: the host's own writer and a reader on another thread, a thousand rewrites; the reader
+	only ever sees a whole file, so the value is true or false, never the fallback */
+	{
+		pthread_t reader;
+		int rewrites;
+
+		write_file("[test]\nflag = true\nother = 12345\n");
+		reader_stop = 0;
+		pthread_create(&reader, NULL, read_during_writes, NULL);
+		for (rewrites = 0; rewrites < 1000; rewrites++)
+			assert(host_config_write_boolean("test.flag", rewrites & 1) == 1);
+		reader_stop = 1;
+		pthread_join(reader, NULL);
+		assert(reader_misses == 0 && reader_reads > 0);
+		unlink("config.toml");
 	}
 	printf("host config toml probe ok\n");
 	return 0;

@@ -32,6 +32,7 @@ void platform_log(const char *format, ...)
 }
 
 
+#include "config_save_fake.h"
 #include "port_config.c"
 #include "tomlc17.c"
 #include "test_tmpdir.h"

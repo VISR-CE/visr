@@ -69,6 +69,21 @@ int host_device_profile_pending(char *values, unsigned long capacity, char *vers
 void host_device_profile_applied(int point, int networked, int changed, int metalfx, int frame_rate) {
     (void)point; (void)networked; (void)changed; (void)metalfx; (void)frame_rate;
 }
+/* fake: the host's replacement of a file (the config's save), a temporary file renamed over the target */
+int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size) {
+    static char temporary[1200];
+    FILE *file;
+    size_t length = strlen(target_path);
+    (void)session_path;
+    if (length + 5 >= sizeof(temporary)) return 0;
+    memcpy(temporary, target_path, length);
+    memcpy(temporary + length, ".new", 5);
+    file = fopen(temporary, "wb");
+    if (!file) return 0;
+    if (fwrite(data, 1, size, file) != size) { fclose(file); remove(temporary); return 0; }
+    if (fclose(file) || rename(temporary, target_path)) { remove(temporary); return 0; }
+    return 1;
+}
 #include "port_config.c"
 #include "tomlc17.c"
 int main(int argc, char **argv) {
