@@ -242,6 +242,9 @@ def rows(summary: dict) -> list[dict[str, str]]:
             row["notes"] = "; ".join(
                 [str(skipped["reason"]) if skipped and not valid else str(record.get("reason") or "")]
                 + [f"round {run['round']}: {flag}" for run in valid for flag in run.get("flags", [])]).strip("; ")
+            code = (record.get("no_gpu") or {}).get(scenario)
+            if code and not row.get("gpu_p50_ms") and status == "ok":   # the tag only where the row really has no GPU time
+                row["notes"] = (row["notes"] + f" [no-gpu: {code}]").strip()
             out.append(row)
             # Rejected attempts never enter the aggregates; each stays visible as its own row.
             for attempt in record.get("rejected", []):

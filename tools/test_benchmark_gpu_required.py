@@ -37,9 +37,11 @@ def violations(rows, reasons):
             elif code in platforms and row["platform"] not in platforms[code]:
                 bad.append("%s: code %s is not valid on %s" % (name, code, row["platform"]))
             counts[code] += 1
+    for table in ("no_gpu_platforms", "no_gpu_ceiling"):
+        bad += ["%s lists %s, which is not a [no_gpu] code" % (table, code) for code in reasons.get(table, {}) if code not in codes]
     for code, ceiling in ceilings.items():
-        if counts[code] > ceiling:
-            bad.append("%s is used by %d rows, over its ceiling %d (a backlog code may only shrink)" % (code, counts[code], ceiling))
+        if counts[code] != ceiling:   # equal, so a drop lowers the ceiling in the same commit and a new row cannot refill it
+            bad.append("%s is used by %d rows but its ceiling is %d (a backlog code may only shrink; set the ceiling to the count)" % (code, counts[code], ceiling))
     return bad
 
 
@@ -49,7 +51,8 @@ def test_every_ok_row_has_gpu_time_or_a_named_reason():
 
 
 def test_the_check_catches_a_blank_and_accepts_a_named_reason():
-    reasons = {"no_gpu": {"x": "t", "y": "u"}, "no_gpu_platforms": {"y": ["Apple TV"]}, "no_gpu_ceiling": {"x": 1}}
+    reasons = {"no_gpu": {"x": "t", "y": "u"}, "no_gpu_platforms": {"y": ["Apple TV"]}}
+    capped = {**reasons, "no_gpu_ceiling": {"x": 1}}
     base = {"status": "ok", "date": "2020-01-01", "gpu_p50_ms": "", "notes": "", "port": "p", "machine": "m", "version": "v",
             "window": "c10", "platform": "Mac"}
     assert violations([base], reasons)
@@ -62,4 +65,7 @@ def test_the_check_catches_a_blank_and_accepts_a_named_reason():
     assert not violations([{**base, "notes": "[no-gpu: y]", "platform": "Apple TV"}], reasons)
     assert violations([{**base, "status": "unavailable", "notes": "[no-gpu: x]"}], reasons)
     assert violations([{**base, "gpu_p50_ms": "3.1", "notes": "[no-gpu: x]"}], reasons)
-    assert violations([{**base, "notes": "[no-gpu: x]"}] * 2, reasons)
+    assert not violations([{**base, "notes": "[no-gpu: x]"}], capped)
+    assert violations([{**base, "notes": "[no-gpu: x]"}] * 2, capped)
+    assert violations([], capped)   # a ceiling above the count is also refused
+    assert violations([{**base, "notes": "[no-gpu: x]"}], {**reasons, "no_gpu_platforms": {"typo": ["Mac"]}})

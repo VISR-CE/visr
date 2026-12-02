@@ -1827,3 +1827,19 @@ console.log(JSON.stringify(out));
         expected = reasons["no_gpu"].get(code, "")
         assert expected in python_notes if expected else True, code
         assert "[no-gpu:" not in browser[code][1] and "[no-gpu:" not in json.dumps(built), code
+
+
+def test_a_recorded_no_gpu_code_becomes_the_tag_on_a_blank_ok_row_and_passes_the_guard():
+    from test_benchmark_gpu_required import violations
+    reasons = charts.load_reasons()
+    tagged = record(no_gpu={"a10": "not-yet-captured"})
+    [row] = sheet_export.rows(summary(tagged))
+    assert row["gpu_p50_ms"] == "" and row["notes"].endswith("[no-gpu: not-yet-captured]")
+    assert not violations([row], {**reasons, "no_gpu_ceiling": {}})
+    # A row that has GPU time never carries the tag, and an untagged blank still fails the guard.
+    for item in tagged["runs"]:
+        item["metrics"].update(gpu_p50_ms=3.0, gpu_p90_ms=4.0)
+    [with_gpu] = sheet_export.rows(summary(tagged))
+    assert with_gpu["gpu_p50_ms"] and "[no-gpu:" not in with_gpu["notes"]
+    [blank] = sheet_export.rows(summary(record()))
+    assert violations([blank], reasons)

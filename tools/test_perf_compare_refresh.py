@@ -549,6 +549,35 @@ def test_a_trace_with_frames_but_no_gpu_time_repeats_the_round_without_the_shim(
     assert [e['error'] for e in errors if e['scenario'] == 'c10'][:3] == ['no-gpu-time (retrying)', 'no-gpu-time (retrying)', 'no-gpu-time']
 
 
+def _glft_run(tmp_path, monkeypatch, with_pass):
+    m = engine()
+    monkeypatch.setattr(m, 'fetch', lambda *args: {'version': 'v1', 'sha256': 'a' * 64})
+    monkeypatch.setattr(m.adapters, 'host_state', lambda **kwargs: {})
+    swaps = [i * 0.0167 for i in range(4000)]
+
+    def native(target, scenario, folder, config):
+        (folder / 'glft-intervals.json').write_text(json.dumps({'intervals_ms': [16.7] * 4000, 'swaps_total': 4000, 'viewport': '1280×960'}))
+        if with_pass:
+            (folder / 'gpu-pass.json').write_text(json.dumps({'swaps_s': swaps, 'gpu_intervals_s': [[t, t + 0.004] for t in swaps]}))
+        return {'scene_verified': True, 'resolution': '1280×960', 'cap': 'unlimited'}
+    monkeypatch.setattr(m.adapters, 'native', native)
+    config = {'output': str(tmp_path / 'raw'), 'public_machine': 'Mac mini (M4)', 'windows': ['c10'], 'native_method': 'metalperftrace',
+              'targets': [{'id': 'chupathingy'}]}
+    m.refresh(config, tmp_path / 'summary.json', tmp_path / 'page.md')
+    return json.loads((tmp_path / 'summary.json').read_text())['records'][0]
+
+
+def test_an_opengl_window_with_a_covering_gpu_pass_gets_gpu_time_from_glgpu(tmp_path, monkeypatch):
+    record = _glft_run(tmp_path, monkeypatch, with_pass=True)
+    assert abs(record['runs'][0]['metrics']['gpu_p50_ms'] - 4.0) < 0.01 and not record.get('no_gpu')
+
+
+def test_an_opengl_window_without_a_gpu_pass_is_tagged_not_failed(tmp_path, monkeypatch):
+    record = _glft_run(tmp_path, monkeypatch, with_pass=False)
+    assert record['no_gpu'] == {'c10': 'not-yet-captured'} and 'gpu_p50_ms' not in record['runs'][0]['metrics']
+    assert not list(tmp_path.rglob('errors.json')) or all(e['error'] != 'no-gpu-time' for f in tmp_path.rglob('errors.json') for e in json.loads(f.read_text()))
+
+
 def test_corece_and_halo_og_size_their_window_by_scale_and_halo_og_has_uncapped_stock_settings():
     m = engine()
     for port in ('corece', 'halo-og'):

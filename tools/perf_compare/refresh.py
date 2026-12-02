@@ -341,6 +341,9 @@ def routed_source(route):
     return ref, sha, build, {**identity, 'source': sha[:9]}
 
 
+MAX_CAPTURE_RETRIES = 2   # repeats of a round whose trace held no frames, or frames without GPU time
+
+
 def refresh(config, summary_path, page_path):
     from glgpu import covers, gpu_per_frame
     from results import gpu_metrics, merge, require_gpu_metrics, metrics, parse_hud, parse_metal_trace, parse_metal_trace_gpu, parse_raf
@@ -413,7 +416,6 @@ def refresh(config, summary_path, page_path):
         targets = config['targets']
         retries = {}
         gpu_retries = {}
-        MAX_CAPTURE_RETRIES = 2   # repeats of a round whose trace held no frames, or frames without GPU time
         for round_index in range(3):
             rotated = targets[round_index:] + targets[:round_index]
             for target in rotated:
@@ -492,9 +494,12 @@ def refresh(config, summary_path, page_path):
                                     {'scenario': scenario, 'round': round_index + 1, 'reason': str(reject)})
                                 raise RuntimeError(str(reject)) from reject
                         if gpu_failed:
-                            tag = '[no-gpu: not-yet-captured]' if adapters.timing_method(target, run_config) in ('glft', 'glft-metal') else 'GPU capture failed: three attempts held no per-frame GPU time.'
-                            run_record['notes'] = ((run_record.get('notes') or '') + ' ' + tag).strip()
-                            errors.append({'target': target['id'], 'scenario': scenario, 'round': round_index + 1, 'error': 'no-gpu-time'})
+                            if adapters.timing_method(target, run_config) in ('glft', 'glft-metal'):
+                                # No trace pass beside this OpenGL window yet: a known gap, tagged on the exported row (sheet_export).
+                                record.setdefault('no_gpu', {})[scenario] = 'not-yet-captured'
+                            else:
+                                run_record.setdefault('flags', []).append('GPU capture failed: three attempts held no per-frame GPU time')
+                                errors.append({'target': target['id'], 'scenario': scenario, 'round': round_index + 1, 'error': 'no-gpu-time'})
                         for field in ('browser', 'version', 'build', 'source', 'release_kind', 'network_version'):
                             if run_record.get(field):
                                 record[field] = run_record.pop(field)
@@ -509,18 +514,17 @@ def refresh(config, summary_path, page_path):
                         raise
                     except Exception as error:
                         record['reason'] = failure_code(error)
-                        key = round_key
                         if record['reason'] == 'no-gpu-time':
                             # Frames but no GPU time: repeat the round on the same method (no swap shim, which has no GPU time at all).
-                            gpu_retries[key] = gpu_retries.get(key, 0) + 1
+                            gpu_retries[round_key] = gpu_retries.get(round_key, 0) + 1
                             record['reason'] = ''
                             pending.insert(0, scenario)
                             errors.append({'target': target['id'], 'scenario': scenario, 'round': round_index + 1,
                                            'error': 'no-gpu-time (retrying)'})
                             continue
-                        if record['reason'] == 'no-intervals' and retries.get(key, 0) < MAX_CAPTURE_RETRIES:
+                        if record['reason'] == 'no-intervals' and retries.get(round_key, 0) < MAX_CAPTURE_RETRIES:
                             # A trace that holds no frames is a transient capture failure: the attempt is rejected and the round repeats.
-                            retries[key] = retries.get(key, 0) + 1
+                            retries[round_key] = retries.get(round_key, 0) + 1
                             record.setdefault('rejected', []).append(
                                 {'scenario': scenario, 'round': round_index + 1, 'reason': 'no-intervals'})
                             record['reason'] = ''
