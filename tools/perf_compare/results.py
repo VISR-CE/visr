@@ -112,6 +112,26 @@ def require_gpu_metrics(samples: list[tuple[float, float]]) -> dict:
     return metrics
 
 
+HOOK_METHOD = 'console bridge command-buffer hook'
+
+
+def hook_gpu_metrics(report: dict) -> dict:
+    """GPU metrics from the command-buffer hook reducer's JSON output. A report with an `errors` list
+    (the reducer exited 2) or without a positive median is a capture failure, so it raises like `require_gpu_metrics` and the runner
+    repeats the round. The published number is `gpu_p50_ms` (commit order); `gpu_union_ms` is the busy time per frame and
+    `gpu_saturated` marks a GPU-bound window (valid, not a failure)."""
+    p50 = report.get('gpu_p50_ms')
+    if report.get('errors') or not isinstance(p50, (int, float)) or p50 <= 0:
+        raise RuntimeError('no-gpu-time')
+    metrics = {'gpu_p50_ms': float(p50), 'gpu_p90_ms': float(report.get('gpu_p90_ms') or p50)}
+    union = (report.get('gpu_union_ms') or {}).get('p50')
+    if isinstance(union, (int, float)) and union > 0:
+        metrics['gpu_union_ms'] = float(union)
+    if report.get('gpu_saturated'):
+        metrics['gpu_saturated'] = True
+    return metrics
+
+
 def gpu_metrics(samples: list[tuple[float, float]]) -> dict:
     """Median and 90th-percentile GPU time per rendered frame, each rendered frame counted once."""
     if not samples:

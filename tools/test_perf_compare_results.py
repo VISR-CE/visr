@@ -339,6 +339,18 @@ def test_window_without_gpu_time_is_a_capture_failure():
     assert require_gpu_metrics([(2.0, 1.0), (4.0, 1.0)])['gpu_p50_ms'] == 2.0
 
 
+def test_hook_report_gives_gpu_metrics_and_a_reducer_error_is_a_capture_failure():
+    import pytest
+    from perf_compare.results import hook_gpu_metrics
+    good = {'gpu_p50_ms': 4.2, 'gpu_p90_ms': 5.1, 'gpu_union_ms': {'mean': 3.9, 'p50': 3.8, 'p90': 4.6}, 'gpu_saturated': False,
+            'method': 'console bridge command-buffer hook'}
+    assert hook_gpu_metrics(good) == {'gpu_p50_ms': 4.2, 'gpu_p90_ms': 5.1, 'gpu_union_ms': 3.8}
+    assert hook_gpu_metrics({**good, 'gpu_saturated': True})['gpu_saturated'] is True   # GPU-bound is valid
+    for bad in ({**good, 'errors': ['the record array filled up']}, {**good, 'gpu_p50_ms': None}, {**good, 'gpu_p50_ms': 0}, {}):
+        with pytest.raises(RuntimeError, match='no-gpu-time'):
+            hook_gpu_metrics(bad)
+
+
 def test_a_no_gpu_tag_becomes_the_reasons_sentence_and_never_reaches_a_page():
     from perf_compare import charts
     reasons = charts.load_reasons()

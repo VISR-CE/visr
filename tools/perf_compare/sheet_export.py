@@ -30,13 +30,13 @@ COLUMNS = (
     "resolution", "cap_fps", "display_hz", "rounds",
     "fps_avg", "fps_min", "fps_max", "fps_1pct_low", "p50_ms", "p95_ms", "p99_ms", "p99_ms_max", "worst_ms_max", "on_time_pct",
     "thermal", "status", "notes", "release_url", "gpu_p50_ms", "gpu_p90_ms",
-    "drawable", "window_kind", "cpu_p50_ms", "fingerprint",
+    "drawable", "window_kind", "cpu_p50_ms", "fingerprint", "gpu_union_ms", "gpu_saturated",
 )
 
 # Columns an older sheet or snapshot may lack; they read as empty.
-OPTIONAL = ("gpu_p50_ms", "gpu_p90_ms", "drawable", "window_kind", "cpu_p50_ms", "fingerprint")
+OPTIONAL = ("gpu_p50_ms", "gpu_p90_ms", "drawable", "window_kind", "cpu_p50_ms", "fingerprint", "gpu_union_ms", "gpu_saturated")
 
-NUMERIC = ("gpu_p50_ms", "gpu_p90_ms", "cpu_p50_ms", "fingerprint", "resolution", "cap_fps", "display_hz", "fps_avg", "fps_min", "fps_max", "fps_1pct_low", "p50_ms", "p95_ms",
+NUMERIC = ("gpu_p50_ms", "gpu_p90_ms", "gpu_union_ms", "cpu_p50_ms", "fingerprint", "resolution", "cap_fps", "display_hz", "fps_avg", "fps_min", "fps_max", "fps_1pct_low", "p50_ms", "p95_ms",
            "p99_ms", "p99_ms_max", "worst_ms_max", "on_time_pct", "thermal")
 
 # Where each port publishes a build: its release page (never a download), or the hosted page for a web build.
@@ -130,6 +130,8 @@ DESCRIPTIONS = {
     "window_kind": "opening, battle, cutscene or bot: how the window is started and ended.",
     "cpu_p50_ms": "Median frame CPU time in milliseconds, from VISR's own renderer line on devices; empty elsewhere.",
     "fingerprint": "JSON of the window's end reads per round (for example living enemy counts and game ticks); evidence that the workload was equivalent.",
+    "gpu_union_ms": "Median time per rendered frame during which the GPU was busy (command-buffer hook, overlapping buffers counted once); at or below gpu_p50_ms.",
+    "gpu_saturated": "true when the GPU work charged to a frame (gpu_p50_ms) exceeds the frame interval, so the window is GPU-bound; empty otherwise.",
 }
 
 # The device each platform's headline chart is drawn from.
@@ -217,6 +219,8 @@ def rows(summary: dict) -> list[dict[str, str]]:
                     worst_ms_max=_number(max(run["metrics"]["worst_ms"] for run in valid)),
                     on_time_pct="" if record.get("frame_mode") == "uncapped" else _number(_mean(valid, "on_time_pct"), 1),
                     gpu_p50_ms=_gpu(valid, "gpu_p50_ms"), gpu_p90_ms=_gpu(valid, "gpu_p90_ms"),
+                    gpu_union_ms=_gpu(valid, "gpu_union_ms"),
+                    gpu_saturated="true" if any(run["metrics"].get("gpu_saturated") for run in valid) else "",
                     thermal=", ".join(sorted({str(run.get("thermal", "")) for run in valid})),
                     drawable=", ".join(sorted({str(run.get("drawable", "")) for run in valid} - {""})),
                 )

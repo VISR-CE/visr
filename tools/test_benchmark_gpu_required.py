@@ -59,6 +59,11 @@ def test_the_check_catches_a_blank_and_accepts_a_named_reason():
     assert not violations([{**base, "notes": "a [no-gpu: x] b"}], reasons)
     assert violations([{**base, "notes": "[no-gpu: made-up]"}], reasons)
     assert not violations([{**base, "gpu_p50_ms": "3.1"}], reasons)
+    # A hook row (method "console bridge command-buffer hook", with the new fields) is a valid capture, saturated or not.
+    hook = {**base, "gpu_p50_ms": "4.20", "method": "console bridge command-buffer hook", "gpu_union_ms": "3.80", "gpu_saturated": ""}
+    assert not violations([hook], reasons)
+    assert not violations([{**hook, "gpu_saturated": "true"}], reasons)
+    assert violations([{**hook, "gpu_p50_ms": ""}], reasons)   # a hook row with no number is still a blank
     assert not violations([{**base, "status": "unavailable"}], reasons)
     # A code on the wrong platform, a tag where none belongs, and a backlog code past its ceiling.
     assert violations([{**base, "notes": "[no-gpu: y]"}], reasons)

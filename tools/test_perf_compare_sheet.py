@@ -696,6 +696,18 @@ def test_gpu_columns_average_the_rounds_and_stay_empty_unless_every_round_has_th
     assert first["gpu_p50_ms"] == "" and first["gpu_p90_ms"] == "1.00"
 
 
+def test_hook_columns_carry_the_union_time_and_the_saturated_flag():
+    rec = box_record()
+    for item in rec["runs"]:
+        item["metrics"].update(gpu_p50_ms=4.0, gpu_p90_ms=5.0, gpu_union_ms=3.5)
+    [first, *_] = [r for r in sheet_export.rows(summary(rec)) if r["window"] == "a10"]
+    assert (first["gpu_union_ms"], first["gpu_saturated"]) == ("3.50", "")
+    rec["runs"][0]["metrics"]["gpu_saturated"] = True
+    [first, *_] = [r for r in sheet_export.rows(summary(rec)) if r["window"] == "a10"]
+    assert first["gpu_saturated"] == "true"
+    assert {"gpu_union_ms", "gpu_saturated"} <= set(sheet_export.OPTIONAL)   # an older sheet without them still reads
+
+
 def test_uncapped_charts_draw_the_average_alone_and_list_gpu_frame_time_under_the_chart():
     rows = snapshot_rows()
     for row in rows:
