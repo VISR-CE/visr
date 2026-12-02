@@ -13,6 +13,12 @@ static void current(const struct knob *knob, char *text, unsigned long size)
 		snprintf(text, size, "%s", knob->values[0]);
 }
 
+/* a setting at a value no narrowed list of display.frame_repeat holds */
+static void current_outside(const struct knob *knob, char *text, unsigned long size)
+{
+	snprintf(text, size, "%s", strcmp(knob->name, "display.frame_repeat") ? knob->values[0] : "2");
+}
+
 static int find(const char *name)
 {
 	for (int index = 0; index < KNOB_COUNT; index++)
@@ -80,6 +86,17 @@ int main(void)
 	assert(!strcmp(label, "cadence A") && !knob_cycle_press(&state, 0, -1, current, label, sizeof(label), &name, &value));
 	assert(knob_cycle_press(&state, 0, 1, current, label, sizeof(label), &name, &value) && !strcmp(value, "0"));
 	assert(!knob_cycle_press(&state, 0, 1, current, label, sizeof(label), &name, &value) && !strcmp(label, "cadence B"));
+	/* a narrowed knob first touched at a value outside its list applies its first value, so the letter is in force,
+	whichever way the press went */
+	for (int delta = -1; delta <= 1; delta++)
+	{
+		name = value = NULL;
+		assert(knob_state_start(&state, "display.frame_repeat", "1,0"));
+		assert(knob_cycle_press(&state, 0, delta, current_outside, label, sizeof(label), &name, &value));
+		assert(!strcmp(name, "display.frame_repeat") && !strcmp(value, "1") && !strcmp(label, "cadence A"));
+		assert(knob_cycle_press(&state, 0, 1, current_outside, label, sizeof(label), &name, &value) && !strcmp(value, "0"));
+	}
+	assert(knob_state_start(&state, "display.frame_repeat", "1,0"));
 	/* the other knobs stay whole */
 	assert(!knob_cycle_press(&state, 1, 0, current, label, sizeof(label), &name, &value) && state.selected == 0);
 	assert(knob_at(&state, cadence)->count == 2 && knob_at(&state, 0) == &knob_table[0]);

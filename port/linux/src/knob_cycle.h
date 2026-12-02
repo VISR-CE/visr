@@ -178,7 +178,9 @@ static inline int knob_value_find(const struct knob *knob, const char *text)
 /* The chord's press: select_delta moves to the next or previous knob (round the table), value_delta moves the knob
 chosen to the next or previous value (stopping at the ends). current(knob, text, size) writes the setting's value as
 it stands, for a knob not yet touched. label gets the text to show; the return is 1 when a value changed and
-name/value are what to apply, else 0 (a knob only chosen, or already at its end). */
+name/value are what to apply, else 0 (a knob only chosen, or already at its end). A narrowed knob's letter must be
+the value in force, so a narrowed knob first touched at a value outside its list applies its first value instead of
+the press (the whole table's knobs keep the nearest value, which their labels show). */
 static inline int knob_cycle_press(struct knob_state *state, int select_delta, int value_delta,
 	void (*current)(const struct knob *knob, char *text, unsigned long size), char *label, unsigned long label_size,
 	const char **name, const char **value)
@@ -195,6 +197,14 @@ static inline int knob_cycle_press(struct knob_state *state, int select_delta, i
 
 		current(knob, text, sizeof(text));
 		state->value[state->selected] = knob_value_find(knob, text);
+		if (state->selected == state->narrowed_index && strcmp(knob->values[state->value[state->selected]], text))
+		{
+			state->value[state->selected] = 0;
+			*name = knob->name;
+			*value = knob->values[0];
+			changed = 1;
+			value_delta = 0;
+		}
 	}
 	if (value_delta)
 	{
