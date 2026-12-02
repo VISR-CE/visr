@@ -1,0 +1,514 @@
+"""An object whose pose changes between two ticks keeps its root's motion in the frames drawn between them.
+
+Bug class: split verdicts. Things seen together (a ship and its camera, a vehicle and its rider, a pose and its root)
+each decided "did it jump?" alone, and a verdict about one aspect threw away another: a node that moved far in the
+root's frame made the whole object draw at the latest tick, root motion included, so the object stepped thirty times a
+second against whatever beside it was blended (the lifepod of a30's opening, whose air brake panels fall away at up to 2.6 units a tick, against its camera and
+its pilot).
+
+The harness compiles the object section of `render_interpolation.c` with `motion_verdict.h` and plays ticks into it:
+a steady ship with a fast-turning part and a rider, then the cases a changed pose is the only sign of (an actor put
+somewhere else, a seat entered, a first tick, a sharp turn), which must still draw whole at the latest tick. It checks
+what the frames of each tick draw, not the verdict alone.
+"""
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+GAME = ROOT / "port/linux/game"
+
+PREAMBLE = r"""
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+typedef float real;
+typedef unsigned char boolean;
+typedef unsigned char byte;
+#define TRUE 1
+#define FALSE 0
+#define NONE (-1)
+#define MAXIMUM_OBJECTS_PER_MAP 8
+#define MAXIMUM_LOCAL_PLAYERS 4
+#define DATUM_INDEX_TO_ABSOLUTE_INDEX(index) ((index) & 0xffff)
+typedef struct { real x, y, z; } real_point3d;
+typedef struct { real i, j, k; } real_vector3d;
+typedef struct { real scale; real_vector3d forward, left, up; real_point3d position; } real_matrix4x3;
+struct observer_result { real_point3d position; real_vector3d forward, up; real field_of_view; };
+static real_vector3d const zero_vector = { 0.0f, 0.0f, 0.0f };
+static real_vector3d const *const global_zero_vector3d = &zero_vector;
+static real_vector3d axis(real_matrix4x3 const *m, int n) { return n == 0 ? m->forward : n == 1 ? m->left : m->up; }
+/* fakes: the game's matrix arithmetic (source/math/matrix_math.c), scale included */
+static real_point3d *matrix4x3_inverse_transform_point(real_matrix4x3 const *m, real_point3d const *p, real_point3d *result)
+{
+	real d[3] = { p->x - m->position.x, p->y - m->position.y, p->z - m->position.z }, out[3];
+	int n;
+
+	for (n = 0; n < 3; n++)
+	{
+		real_vector3d a = axis(m, n);
+		out[n] = m->scale != 0.0f ? (d[0] * a.i + d[1] * a.j + d[2] * a.k) / m->scale : 0.0f;
+	}
+	result->x = out[0]; result->y = out[1]; result->z = out[2];
+	return result;
+}
+static void matrix4x3_multiply(real_matrix4x3 const *a, real_matrix4x3 const *b, real_matrix4x3 *result)
+{
+	real_matrix4x3 out;
+	real_vector3d const *from[3] = { &b->forward, &b->left, &b->up };
+	real_vector3d *to[3] = { &out.forward, &out.left, &out.up };
+	int n;
+
+	out.scale = a->scale * b->scale;
+	for (n = 0; n < 3; n++)
+	{
+		to[n]->i = a->forward.i * from[n]->i + a->left.i * from[n]->j + a->up.i * from[n]->k;
+		to[n]->j = a->forward.j * from[n]->i + a->left.j * from[n]->j + a->up.j * from[n]->k;
+		to[n]->k = a->forward.k * from[n]->i + a->left.k * from[n]->j + a->up.k * from[n]->k;
+	}
+	out.position.x = a->position.x + a->scale * (a->forward.i * b->position.x + a->left.i * b->position.y + a->up.i * b->position.z);
+	out.position.y = a->position.y + a->scale * (a->forward.j * b->position.x + a->left.j * b->position.y + a->up.j * b->position.z);
+	out.position.z = a->position.z + a->scale * (a->forward.k * b->position.x + a->left.k * b->position.y + a->up.k * b->position.z);
+	*result = out;
+}
+static void matrix4x3_inverse(real_matrix4x3 const *m, real_matrix4x3 *result)
+{
+	real_matrix4x3 out;
+	real_point3d origin = { 0.0f, 0.0f, 0.0f };
+
+	if (m->scale == 0.0f)
+	{
+		memset(result, 0, sizeof(*result)); /* (as the game's: nothing to turn back) */
+		return;
+	}
+	out.scale = 1.0f / m->scale;
+	out.forward.i = m->forward.i; out.forward.j = m->left.i; out.forward.k = m->up.i;
+	out.left.i = m->forward.j; out.left.j = m->left.j; out.left.k = m->up.j;
+	out.up.i = m->forward.k; out.up.j = m->left.k; out.up.k = m->up.k;
+	matrix4x3_inverse_transform_point(m, &origin, &out.position);
+	*result = out;
+}
+static int whole_snap_setting;
+static unsigned long config_revision;
+unsigned long config_changes(void) { return config_revision; }  /* fake: the probe switches the setting */
+int config_boolean(const char *name) { return !strcmp(name, "debug.pose_snap_whole") && whole_snap_setting; }  /* fake: the probe switches the setting */
+int halo_frame_trace_enabled(void) { return 0; }
+void platform_log(const char *format, ...) { (void)format; }
+struct object_datum { long definition_index; struct { long first_child_object_index, next_object_index; } object; };
+static struct object_datum *object_get(long object_index)
+{
+	static struct object_datum object = { 0, { NONE, NONE } }; /* (no children) */
+
+	(void)object_index;
+	return &object;
+}
+static long player_control_get_unit_index(short local_player_index) { (void)local_player_index; return NONE; }
+static const char *tag_get_name(long index) { (void)index; return ""; }
+#include "motion_verdict.h"
+"""
+
+DRIVER = r"""
+#define SHIP 1
+#define RIDER 2
+#define NODES 3
+#define FRAMES 4
+static int failures;
+static long previous_tick;
+
+static void check(int ok, const char *test, const char *what, double value)
+{
+	if (!ok)
+	{
+		printf("FAIL %s: %s (%g)\n", test, what, value);
+		failures++;
+	}
+}
+
+static real_matrix4x3 placed(real x, real y, real z, real yaw)
+{
+	real_matrix4x3 m;
+
+	m.scale = 1.0f;
+	m.forward.i = cosf(yaw); m.forward.j = sinf(yaw); m.forward.k = 0.0f;
+	m.left.i = -sinf(yaw); m.left.j = cosf(yaw); m.left.k = 0.0f;
+	m.up.i = 0.0f; m.up.j = 0.0f; m.up.k = 1.0f;
+	m.position.x = x; m.position.y = y; m.position.z = z;
+	return m;
+}
+
+/* the ship's root as the ticks leave it: its scale, and whether its basis is one no rotation has (a stretched axis) */
+static real ship_scale = 1.0f;
+static int ship_stretched;
+
+static real_matrix4x3 ship_root(real x, real y, real z, real yaw)
+{
+	real_matrix4x3 m = placed(x, y, z, yaw);
+
+	m.scale = ship_scale;
+	if (ship_stretched)
+	{
+		m.forward.i *= 1.5f; m.forward.j *= 1.5f;
+	}
+	return m;
+}
+
+static void begin(void)
+{
+	long index;
+
+	if (!interpolated_objects)
+		interpolated_objects = calloc(MAXIMUM_INTERPOLATED_OBJECTS, sizeof(*interpolated_objects));
+	for (index = 0; index < MAXIMUM_INTERPOLATED_OBJECTS; index++)
+		interpolated_objects[index].object_index = NONE;
+	whole_snap_setting = 0;
+	config_revision++;
+}
+
+static void tick_begin(void) { previous_tick = interpolation_tick++; }
+
+/* the ship as a tick leaves it: its root, a part ARM from the root turned to PART, and a still part */
+static void ship_tick(real_matrix4x3 root, real arm, real part, long parent)
+{
+	real_matrix4x3 nodes[NODES], local;
+
+	nodes[0] = root;
+	local = placed(arm * cosf(part), arm * sinf(part), 0.2f, part);
+	matrix4x3_multiply(&root, &local, &nodes[1]);
+	local = placed(0.3f, 0.0f, 0.1f, 0.0f);
+	matrix4x3_multiply(&root, &local, &nodes[2]);
+	object_snapshot(&interpolated_objects[SHIP], SHIP, parent, nodes, NODES, previous_tick);
+}
+
+static void rider_tick(real_matrix4x3 ship_root)
+{
+	real_matrix4x3 local = placed(0.5f, 0.2f, 0.3f, 0.0f), node;
+
+	matrix4x3_multiply(&ship_root, &local, &node);
+	object_snapshot(&interpolated_objects[RIDER], RIDER, SHIP, &node, 1, previous_tick);
+}
+
+static real_matrix4x3 *drawn(long object, real fraction)
+{
+	interpolation_rendering = TRUE;
+	interpolation_frame++;
+	interpolation_fraction = fraction;
+	return render_interpolation_object_node_matrices(object);
+}
+
+static double distance(real_point3d const *a, real_point3d const *b)
+{
+	return sqrt(distance_squared(a, b));
+}
+
+/* A ship flying steadily at SPEED a tick with a part that turns TURN a tick, and its rider, over TICKS ticks.
+Returns the furthest the rider is drawn from its seat (the pair split between two ticks), and through *uneven how much
+the ship's drawn step across a tick's end differs at most from its step within a tick (a sawtooth). *held: whether
+every frame drew the latest pose on the root (the part where the latest tick has it, in the root's frame) */
+static double fly(real speed, real turn, int ticks, int whole, double *uneven, int *held, int *drawn_between)
+{
+	double split = 0.0;
+	real_point3d last = { 0.0f, 0.0f, 0.0f };
+	int tick, frame, have_last = 0;
+
+	begin();
+	whole_snap_setting = whole;
+	config_revision++;
+	*uneven = 0.0;
+	*held = 1;
+	*drawn_between = 1;
+	for (tick = 0; tick < ticks; tick++)
+	{
+		real_matrix4x3 root = ship_root(speed * (real)tick, 0.3f * speed * (real)tick, 5.0f, 0.02f * (real)tick);
+
+		tick_begin();
+		ship_tick(root, 1.5f, turn * (real)tick, NONE);
+		rider_tick(root);
+		if (tick < 3)
+			continue; /* (the first ticks have no step before them) */
+		for (frame = 0; frame < FRAMES; frame++)
+		{
+			real fraction = (real)frame / (real)FRAMES;
+			real_matrix4x3 *ship = drawn(SHIP, fraction), *rider = drawn(RIDER, fraction);
+			real_point3d seat, part, part_latest;
+			real_matrix4x3 const *latest = interpolated_objects[SHIP].nodes +
+				interpolated_objects[SHIP].latest * interpolated_objects[SHIP].node_capacity;
+			double step;
+
+			if (!ship || !rider)
+			{
+				check(0, "fly", "an object was not drawn", tick);
+				return 1e9;
+			}
+			/* the rider in the ship's drawn frame against its seat */
+			matrix4x3_inverse_transform_point(&ship[0], &rider[0].position, &seat);
+			{
+				real_point3d at = { 0.5f, 0.2f, 0.3f };
+				double d = distance(&seat, &at);
+
+				if (d > split)
+					split = d;
+			}
+			matrix4x3_inverse_transform_point(&ship[0], &ship[1].position, &part);
+			matrix4x3_inverse_transform_point(&latest[0], &latest[1].position, &part_latest);
+			if (distance(&part, &part_latest) > 1e-3)
+				*held = 0;
+			if (frame > 0 && distance(&ship[0].position, &latest[0].position) < 1e-6 && speed > 0.01f)
+				*drawn_between = 0;
+			if (have_last)
+			{
+				double expected = sqrt(speed * speed * 1.09) / FRAMES;
+
+				step = distance(&ship[0].position, &last);
+				if (fabs(step - expected) > *uneven)
+					*uneven = fabs(step - expected);
+			}
+			last = ship[0].position;
+			have_last = 1;
+		}
+	}
+	return split;
+}
+
+/* the ship drawn over the tick after two steady ones at SPEED, when that tick moved it by JUMP more, changed its
+parent to PARENT, turned it by YAW, or gave its part a new place (POSE): 1 if every frame drew it whole at the latest
+tick */
+static int latest_whole(real speed, real jump, long parent, real yaw, int pose, int ticks_before)
+{
+	int tick, frame, whole = 1;
+
+	begin();
+	for (tick = 0; tick <= ticks_before; tick++)
+	{
+		int last = tick == ticks_before;
+		real_matrix4x3 root = ship_root(speed * (real)tick + (last ? jump : 0.0f), 0.0f, 5.0f, last ? yaw : 0.0f);
+
+		tick_begin();
+		ship_tick(root, 1.5f, last && pose ? 2.0f : 0.0f, last ? parent : NONE);
+	}
+	for (frame = 0; frame < FRAMES; frame++)
+	{
+		real_matrix4x3 *ship = drawn(SHIP, (real)frame / (real)FRAMES);
+		real_matrix4x3 const *latest = interpolated_objects[SHIP].nodes +
+			interpolated_objects[SHIP].latest * interpolated_objects[SHIP].node_capacity;
+		int node;
+
+		if (!ship)
+			return ticks_before == 0; /* a first tick is not drawn between at all */
+		for (node = 0; node < NODES; node++)
+			if (distance(&ship[node].position, &latest[node].position) > 1e-5)
+				whole = 0;
+	}
+	return whole;
+}
+
+/* a root that does not move at all, under a pose that changes every tick: 1 if every frame's nodes are the latest
+tick's to the bit */
+static int still_root_exact(void)
+{
+	int tick, frame, exact = 1;
+
+	begin();
+	for (tick = 0; tick < 8; tick++)
+	{
+		tick_begin();
+		ship_tick(ship_root(3.0f, 4.0f, 5.0f, 0.7f), 1.5f, 2.1f * (real)tick, NONE);
+		if (tick < 3)
+			continue;
+		check(interpolated_objects[SHIP].has_previous, "still root", "not drawn between", tick);
+		for (frame = 0; frame < FRAMES; frame++)
+		{
+			real_matrix4x3 *ship = drawn(SHIP, (real)frame / (real)FRAMES);
+			real_matrix4x3 const *latest = interpolated_objects[SHIP].nodes +
+				interpolated_objects[SHIP].latest * interpolated_objects[SHIP].node_capacity;
+
+			if (!ship || memcmp(ship, latest, NODES * sizeof(real_matrix4x3)))
+				exact = 0;
+		}
+		check(interpolated_objects[SHIP].verdict.pose == _motion_verdict_pose_changed, "still root", "the pose did not change", tick);
+	}
+	return exact;
+}
+
+/* the netcode moves the ship by OFFSET between two frames of one tick (render_interpolation_correct_object): both
+snapshots move alike, so the tick's verdict and the pose's place on the root stay as they were */
+static void corrected_mid_tick(void)
+{
+	real_vector3d offset = { 0.3f, -0.2f, 0.1f };
+	int tick, frame;
+
+	begin();
+	for (tick = 0; tick < 6; tick++)
+	{
+		tick_begin();
+		ship_tick(ship_root(0.82f * (real)tick, 0.0f, 5.0f, 0.0f), 1.5f, 2.1f * (real)tick, NONE);
+	}
+	for (frame = 0; frame < FRAMES; frame++)
+	{
+		real_matrix4x3 *ship;
+		real_matrix4x3 const *latest = interpolated_objects[SHIP].nodes +
+			interpolated_objects[SHIP].latest * interpolated_objects[SHIP].node_capacity;
+		real_point3d part, part_latest;
+
+		if (frame == 2)
+			render_interpolation_correct_object(SHIP, &offset);
+		ship = drawn(SHIP, (real)frame / (real)FRAMES);
+		check(ship != NULL, "correction mid-tick", "not drawn", frame);
+		if (!ship)
+			return;
+		check(interpolated_objects[SHIP].verdict.draw == _motion_verdict_draw_pose_on_blended_root, "correction mid-tick",
+			"the tick's verdict changed at frame", frame);
+		matrix4x3_inverse_transform_point(&ship[0], &ship[1].position, &part);
+		matrix4x3_inverse_transform_point(&latest[0], &latest[1].position, &part_latest);
+		check(distance(&part, &part_latest) < 1e-3, "correction mid-tick", "the part left its place on the root at frame", frame);
+		/* the root between the two ticks, the correction drawn on top: never at the latest tick's place before the tick ends */
+		check(frame == 0 || distance(&ship[0].position, &latest[0].position) > 0.1, "correction mid-tick",
+			"the root is drawn at the latest tick at frame", frame);
+	}
+}
+
+/* a tick the object was not snapshotted on (it was not in the game's list) leaves no step to compare the next with */
+static void missed_tick(void)
+{
+	int tick;
+
+	begin();
+	for (tick = 0; tick < 8; tick++)
+	{
+		tick_begin();
+		if (tick == 5)
+			continue;
+		ship_tick(ship_root(0.82f * (real)tick, 0.0f, 5.0f, 0.0f), 1.5f, 2.1f * (real)tick, NONE);
+		if (tick == 6)
+			check(drawn(SHIP, 0.5f) == NULL, "missed tick", "drawn between ticks that are not one apart", tick);
+		if (tick == 7)
+		{
+			real_matrix4x3 *ship = drawn(SHIP, 0.5f);
+			real_matrix4x3 const *latest = interpolated_objects[SHIP].nodes +
+				interpolated_objects[SHIP].latest * interpolated_objects[SHIP].node_capacity;
+
+			check(ship && interpolated_objects[SHIP].verdict.reason == _motion_verdict_reason_no_step_before, "missed tick",
+				"a step from before the gap was compared with", interpolated_objects[SHIP].verdict.reason);
+			check(ship && !memcmp(ship, latest, NODES * sizeof(real_matrix4x3)), "missed tick", "not drawn whole at the latest tick", 0);
+		}
+	}
+}
+
+int main(void)
+{
+	double uneven, split;
+	int held, between;
+	real speed;
+	struct motion_verdict_object object;
+	struct motion_verdict verdict;
+
+	/* (the section's parts this harness leaves alone) */
+	(void)interpolated_cameras, (void)interpolated_first_person;
+	(void)vector_nlerp;
+	/* the class: a pose that changes every tick on a root that flies steadily. The rider keeps its seat and the ship
+	moves by the same amount every frame, at any speed below a jump, on either side of every old threshold */
+	for (speed = 0.0f; speed < 9.3f; speed += 0.4f)
+	{
+		split = fly(speed, 2.1f, 12, 0, &uneven, &held, &between);
+		check(split < 2e-3, "steady root, turning part", "the rider is drawn out of its seat at speed", speed);
+		check(uneven < 2e-3 + 0.02 * speed, "steady root, turning part", "the ship's drawn steps are uneven at speed", speed);
+		check(held, "steady root, turning part", "the part is not where the latest tick has it at speed", speed);
+		check(between, "steady root, turning part", "the ship is drawn at the latest tick at speed", speed);
+	}
+	/* the same with a pose that does not change: every node between, as before */
+	split = fly(0.82f, 0.05f, 12, 0, &uneven, &held, &between);
+	check(split < 2e-3 && uneven < 0.02 && between, "steady pose", "the ship or its rider is not drawn between the ticks", split);
+	/* the old drawing, by its setting: the test sees the bug it is for (the rider out of its seat by most of a tick's move) */
+	split = fly(0.82f, 2.1f, 12, 1, &uneven, &held, &between);
+	check(split > 0.5 && !between, "debug.pose_snap_whole", "the old drawing does not show the split the test looks for", split);
+
+	/* a root of another scale carries the pose as well (the game's models are scaled at the root) */
+	for (ship_scale = 0.5f; ship_scale < 2.1f; ship_scale += 1.5f)
+	{
+		split = fly(0.82f, 2.1f, 12, 0, &uneven, &held, &between);
+		check(split < 2e-3 && uneven < 0.02 && held && between, "scaled root", "the ship or its rider is not drawn between the ticks at scale", ship_scale);
+	}
+	ship_scale = 1.0f;
+	/* a root whose basis is not a rotation cannot carry a pose: whole at the latest tick, as before */
+	ship_stretched = 1;
+	check(latest_whole(0.4f, 0.0f, NONE, 0.0f, 1, 4), "stretched root", "a pose was carried on a basis that is not a rotation", 0);
+	check(interpolated_objects[SHIP].verdict.draw == _motion_verdict_draw_pose_on_blended_root, "stretched root",
+		"the case did not reach the carry", interpolated_objects[SHIP].verdict.draw);
+	ship_stretched = 0;
+	/* a root that did not move draws exactly what it drew before */
+	check(still_root_exact(), "still root", "a changed pose on a still root is not the latest tick's nodes to the bit", 0);
+	corrected_mid_tick();
+	missed_tick();
+
+	/* what a changed pose is the only sign of stays drawn whole at the latest tick */
+	check(latest_whole(0.0f, 2.0f, NONE, 0.0f, 1, 4), "put elsewhere", "an actor moved 2 units with a new pose slides", 0);
+	check(latest_whole(0.4f, 0.5f, NONE, 0.0f, 1, 4), "broken step", "a step that broke by half a unit with a new pose slides", 0);
+	check(latest_whole(0.4f, 0.0f, 3, 0.0f, 1, 4), "seat entered", "a new parent with a new pose slides", 0);
+	check(latest_whole(0.4f, 0.0f, NONE, 1.5f, 1, 4), "sharp turn", "a root turned 86 degrees with a new pose swings", 0);
+	check(latest_whole(0.4f, 0.0f, NONE, 0.0f, 1, 1), "second tick", "a new pose with no step before it slides", 0);
+	check(latest_whole(0.4f, 12.0f, NONE, 0.0f, 0, 4), "teleport", "a root moved past the jump distance is drawn between", 0);
+	check(latest_whole(0.4f, (real)NAN, NONE, 0.0f, 0, 4), "not a number", "a root at no number is drawn between", 0);
+	/* ... and what broke nothing but its step is drawn between, as before (a collision, a blast) */
+	check(!latest_whole(0.4f, 0.5f, NONE, 0.0f, 0, 4), "impulse", "a broken step with the same pose is drawn at the latest tick", 0);
+
+	/* the verdict's own table, at both sides of each limit */
+	memset(&object, 0, sizeof(object));
+	object.has_step_before = 1;
+	object.root_turn_cosine = 1.0f;
+	object.root_step[0] = object.root_step_before[0] = 0.8f;
+	object.node_move_squared = 0.39f * 0.39f;
+	verdict = motion_verdict_object(&object, 0);
+	check(verdict.draw == _motion_verdict_draw_blend && verdict.pose == _motion_verdict_pose_continuous, "table", "a node under the limit changed the pose", 0);
+	object.node_move_squared = 0.41f * 0.41f;
+	verdict = motion_verdict_object(&object, 0);
+	check(verdict.draw == _motion_verdict_draw_pose_on_blended_root && verdict.pose == _motion_verdict_pose_changed &&
+		verdict.motion == _motion_verdict_continuous, "table", "a node over the limit on a steady root", verdict.draw);
+	object.root_step[0] = 0.8f + 0.09f;
+	check(motion_verdict_object(&object, 0).draw == _motion_verdict_draw_pose_on_blended_root, "table", "a step change under the limit", 0);
+	object.root_step[0] = 0.8f + 0.11f;
+	verdict = motion_verdict_object(&object, 0);
+	check(verdict.draw == _motion_verdict_draw_latest && verdict.reason == _motion_verdict_reason_step_changed, "table", "a step change over the limit", verdict.reason);
+	object.root_step[0] = 0.8f;
+	object.root_turn_cosine = 0.96f;
+	check(motion_verdict_object(&object, 0).reason == _motion_verdict_reason_turned, "table", "a turn past the limit", 0);
+	object.root_turn_cosine = (real)NAN;
+	check(motion_verdict_object(&object, 0).draw == _motion_verdict_draw_latest, "table", "a turn that is no number", 0);
+	object.root_turn_cosine = 1.0f;
+	object.node_move_squared = (real)NAN;
+	check(motion_verdict_object(&object, 0).draw != _motion_verdict_draw_blend, "table", "a node at no number blends", 0);
+	object.node_move_squared = 1.0f;
+	object.root_step_before[1] = (real)NAN;
+	check(motion_verdict_object(&object, 0).draw == _motion_verdict_draw_latest, "table", "a step before that is no number", 0);
+	object.root_step_before[1] = 0.0f;
+	check(motion_verdict_object(&object, 1).reason == _motion_verdict_reason_whole_snap_setting, "table", "the setting", 0);
+	object.root_step[2] = 10.1f;
+	verdict = motion_verdict_object(&object, 0);
+	check(verdict.motion == _motion_verdict_jump && verdict.draw == _motion_verdict_draw_latest, "table", "a root past the jump distance", 0);
+
+	printf("%s\n", failures ? "FAILED" : "ok");
+	return failures != 0;
+}
+"""
+
+
+def object_section() -> str:
+    source = (GAME / "render_interpolation.c").read_text()
+    start = source.index("/* ---------- constants */")
+    end = source.index("/* ---------- ticks */")
+    # ... and the netcode's corrections, which move an object's snapshots between frames
+    corrections = source[source.index("/* ---------- corrections */"):source.index("/* ---------- camera */")]
+    return source[start:end] + corrections
+
+
+@pytest.mark.skipif(not shutil.which("cc"), reason="needs a C compiler")
+def test_changed_pose_keeps_the_roots_motion(tmp_path):
+    harness = tmp_path / "motion_verdict_harness.c"
+    harness.write_text(PREAMBLE + object_section() + DRIVER)
+    executable = tmp_path / "motion-verdict"
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", "-Wno-unused-function", "-Wno-unused-variable",
+                    f"-I{GAME}", str(harness), "-lm", "-o", str(executable)], check=True)
+    result = subprocess.run([str(executable)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

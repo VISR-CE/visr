@@ -44,6 +44,7 @@ with their unit, and with what it rides.
 #include "units/units.h"
 #include "../src/halo_stereo.h"
 #include "../src/input_replay.h"
+#include "motion_verdict.h"
 
 /* port/linux/src/port_config.c */
 int config_boolean(const char *name);
@@ -67,7 +68,7 @@ void platform_log(const char *format, ...);
 
 /* world units (10 feet each) a node may move in one tick before it snaps:
 well beyond any vehicle, short of any teleport */
-#define OBJECT_SNAP_DISTANCE 10.0f
+#define OBJECT_SNAP_DISTANCE MOTION_VERDICT_ROOT_JUMP
 /* ... a node may move in the object's root node's frame in one tick before
 the pose is taken for a new one, not blended to: further than any limb or
 part of a model moves in 33 ms (37 m/s), short of the game changing a pose
@@ -76,7 +77,7 @@ sweeps the vertices through poses it never had. (In the root's frame, so
 that the whole object turning moves nothing: measured in the world, a fast
 turn swung the head and weapon far enough to snap, and characters moved
 like robots.) */
-#define NODE_SNAP_DISTANCE 0.4f
+#define NODE_SNAP_DISTANCE MOTION_VERDICT_NODE_CHANGE
 /* ... a first-person node may move relative to the camera */
 #define FIRST_PERSON_SNAP_DISTANCE 0.25f
 /* a correction's difference left drawn after each tick (of 1) */
@@ -124,6 +125,14 @@ struct interpolated_object
 	/* ... the two snapshots' rotations, found when first blended */
 	struct interpolation_rotation *rotations;
 	boolean rotations_valid[2];
+	/* what each snapshot's object rode, and the root's step over the tick
+	before the two snapshots' (motion_verdict.h) */
+	long parent_object_index[2];
+	real_vector3d root_step_before;
+	boolean has_step_before;
+	/* how this tick's frames draw it: found at the first of them */
+	long verdict_tick;
+	struct motion_verdict verdict;
 };
 
 struct interpolated_camera
@@ -398,6 +407,271 @@ static real distance_squared(real_point3d const *a, real_point3d const *b)
 	return x * x + y * y + z * z;
 }
 
+/* ---------- objects */
+
+/* a tick's snapshot of one object: its nodes as the tick left them, what it
+rides, and (motion_verdict.h) the step its root made over the tick before */
+static void object_snapshot(
+	struct interpolated_object *record,
+	long object_index,
+	long parent_object_index,
+	real_matrix4x3 const *node_matrices,
+	short node_count,
+	long previous_tick)
+{
+	boolean continuing;
+
+	if (node_count <= 0 || node_count > MAXIMUM_INTERPOLATED_NODES)
+	{
+		record->object_index = NONE;
+		return;
+	}
+	if (record->node_capacity < node_count)
+	{
+		real_matrix4x3 *nodes = realloc(record->nodes, 3 * node_count * sizeof(real_matrix4x3));
+		struct interpolation_rotation *rotations;
+
+		if (!nodes)
+		{
+			record->object_index = NONE;
+			return;
+		}
+		record->nodes = nodes;
+		rotations = realloc(record->rotations, 2 * node_count * sizeof(struct interpolation_rotation));
+		if (!rotations)
+		{
+			record->object_index = NONE;
+			return;
+		}
+		record->rotations = rotations;
+		record->node_capacity = node_count;
+		record->object_index = NONE; /* the old snapshots moved */
+	}
+	continuing = record->object_index == object_index &&
+		record->node_count == node_count &&
+		record->tick == previous_tick;
+	if (continuing)
+	{
+		/* the step the last two snapshots made, before the older is written over */
+		record->has_step_before = record->has_previous;
+		if (record->has_previous)
+		{
+			real_point3d const *earlier = &record->nodes[(record->latest ^ 1) * record->node_capacity].position;
+			real_point3d const *later = &record->nodes[record->latest * record->node_capacity].position;
+
+			record->root_step_before.i = later->x - earlier->x;
+			record->root_step_before.j = later->y - earlier->y;
+			record->root_step_before.k = later->z - earlier->z;
+		}
+		record->latest ^= 1;
+		correction_advance(&record->correction, &record->correction_pending);
+	}
+	else
+	{
+		record->correction = *global_zero_vector3d;
+		record->correction_pending = *global_zero_vector3d;
+		record->has_step_before = FALSE;
+	}
+	record->parent_object_index[record->latest] = parent_object_index;
+	record->verdict_tick = NONE;
+	memcpy(
+		record->nodes + record->latest * record->node_capacity,
+		node_matrices,
+		node_count * sizeof(real_matrix4x3));
+	record->rotations_valid[record->latest] = FALSE;
+	record->object_index = object_index;
+	record->node_count = node_count;
+	record->tick = interpolation_tick;
+	record->has_previous = continuing;
+	record->blended_frame = NONE;
+}
+
+/* debug.pose_snap_whole: an object whose pose changed is drawn whole at the
+latest tick whatever its root did, as every build before drew it */
+static int pose_snap_whole(void)
+{
+	static int enabled;
+	static unsigned long read_at = (unsigned long)-1;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		enabled = config_boolean("debug.pose_snap_whole");
+	}
+	return enabled;
+}
+
+/* how the tick's frames draw the object, from its two snapshots: found at the
+first frame that draws it and kept for the tick's others */
+static struct motion_verdict const *object_verdict(
+	struct interpolated_object *record,
+	real_matrix4x3 const *previous,
+	real_matrix4x3 const *latest)
+{
+	struct motion_verdict_object object;
+	real forward, up;
+	short node_index;
+
+	if (record->verdict_tick == record->tick)
+		return &record->verdict;
+	object.root_step[0] = latest[0].position.x - previous[0].position.x;
+	object.root_step[1] = latest[0].position.y - previous[0].position.y;
+	object.root_step[2] = latest[0].position.z - previous[0].position.z;
+	object.root_step_before[0] = record->root_step_before.i;
+	object.root_step_before[1] = record->root_step_before.j;
+	object.root_step_before[2] = record->root_step_before.k;
+	object.has_step_before = record->has_step_before;
+	forward = previous[0].forward.i * latest[0].forward.i + previous[0].forward.j * latest[0].forward.j +
+		previous[0].forward.k * latest[0].forward.k;
+	up = previous[0].up.i * latest[0].up.i + previous[0].up.j * latest[0].up.j + previous[0].up.k * latest[0].up.k;
+	/* (so written that a direction not a number is the turn) */
+	object.root_turn_cosine = forward <= up ? forward : up <= forward ? up : -1.0f;
+	object.parent_changed = record->parent_object_index[0] != record->parent_object_index[1];
+	/* the furthest a node moved in the root's frame, so that the whole
+	object turning moves nothing (a position not a number is further than
+	any) */
+	object.node_move_squared = 0.0f;
+	for (node_index = 1; node_index < record->node_count; node_index++)
+	{
+		real_point3d previous_local, latest_local;
+		real moved;
+
+		matrix4x3_inverse_transform_point(&previous[0], &previous[node_index].position, &previous_local);
+		matrix4x3_inverse_transform_point(&latest[0], &latest[node_index].position, &latest_local);
+		moved = distance_squared(&previous_local, &latest_local);
+		if (!(moved <= object.node_move_squared))
+			object.node_move_squared = moved >= 0.0f ? moved : 1e30f;
+		if (object.node_move_squared > NODE_SNAP_DISTANCE * NODE_SNAP_DISTANCE)
+			break;
+	}
+	record->verdict = motion_verdict_object(&object, pose_snap_whole());
+	record->verdict_tick = record->tick;
+	/* debug.frame_trace: every object whose pose changed, and how it is
+	drawn. "pose on blended root" is where this build draws what earlier ones
+	drew whole at the latest tick */
+	if (record->verdict.pose == _motion_verdict_pose_changed && halo_frame_trace_enabled())
+	{
+		real_vector3d change;
+
+		change.i = object.root_step[0] - object.root_step_before[0];
+		change.j = object.root_step[1] - object.root_step_before[1];
+		change.k = object.root_step[2] - object.root_step_before[2];
+		platform_log("frame trace verdict: tick %ld object %08lx %s draw %s reason %s root step %.3f change %.3f turn %.4f parent %08lx",
+			record->tick, (unsigned long)record->object_index, tag_get_name(object_get(record->object_index)->definition_index),
+			record->verdict.draw == _motion_verdict_draw_pose_on_blended_root ? "pose-on-blended-root" : "latest",
+			motion_verdict_reason_name(record->verdict.reason),
+			(real)sqrt(object.root_step[0] * object.root_step[0] + object.root_step[1] * object.root_step[1] +
+				object.root_step[2] * object.root_step[2]),
+			object.has_step_before ? vector_length(&change) : -1.0f, object.root_turn_cosine,
+			(unsigned long)record->parent_object_index[record->latest]);
+	}
+	return &record->verdict;
+}
+
+real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
+{
+	struct interpolated_object *record;
+	long absolute_index;
+
+	if (!interpolation_rendering || !interpolated_objects || object_index == NONE)
+		return NULL;
+	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
+		return NULL;
+	record = &interpolated_objects[absolute_index];
+	if (record->object_index != object_index || record->tick != interpolation_tick || !record->has_previous)
+		return NULL;
+	if (record->blended_frame != interpolation_frame)
+	{
+		real_matrix4x3 const *previous = record->nodes + (record->latest ^ 1) * record->node_capacity;
+		real_matrix4x3 const *latest = record->nodes + record->latest * record->node_capacity;
+		real_matrix4x3 *blended = record->nodes + 2 * record->node_capacity;
+		short node_index;
+		/* whether the root went on as it was going, and whether the pose is
+		the same one moving (motion_verdict.h), found once a tick */
+		enum motion_verdict_draw draw = object_verdict(record, previous, latest)->draw;
+		boolean snap = draw != _motion_verdict_draw_blend;
+
+		if (!snap)
+		{
+			struct interpolation_rotation *previous_rotations =
+				record->rotations + (record->latest ^ 1) * record->node_capacity;
+			struct interpolation_rotation *latest_rotations =
+				record->rotations + record->latest * record->node_capacity;
+			short snapshot;
+
+			/* (each snapshot's rotations found once, not every frame: its
+			nodes' positions may move with a correction, their rotations
+			never) */
+			for (snapshot = 0; snapshot < 2; snapshot++)
+			{
+				if (!record->rotations_valid[snapshot])
+				{
+					real_matrix4x3 const *nodes = record->nodes + snapshot * record->node_capacity;
+					struct interpolation_rotation *rotations = record->rotations + snapshot * record->node_capacity;
+
+					for (node_index = 0; node_index < record->node_count; node_index++)
+						rotation_from_matrix(&nodes[node_index], &rotations[node_index]);
+					record->rotations_valid[snapshot] = TRUE;
+				}
+			}
+			for (node_index = 0; node_index < record->node_count; node_index++)
+			{
+				matrix_blend_rotations(&previous[node_index], &latest[node_index], &previous_rotations[node_index],
+					&latest_rotations[node_index], interpolation_fraction, &blended[node_index]);
+			}
+		}
+		if (draw == _motion_verdict_draw_pose_on_blended_root)
+		{
+			/* another pose, on a root that went on as it was going: the
+			latest pose, carried where the root is between the two ticks, so
+			the object keeps its place beside what is blended (its camera,
+			its riders) */
+			struct interpolation_rotation previous_rotation, latest_rotation;
+			real_matrix4x3 root, latest_inverse, carry;
+
+			rotation_from_matrix(&previous[0], &previous_rotation);
+			rotation_from_matrix(&latest[0], &latest_rotation);
+			/* a root that did not move draws as it always did, to the bit
+			(an emitter whose beam sweeps every tick of a level); so does one
+			whose latest matrix cannot be turned back (no scale, or a basis
+			that is not a rotation): the carry would be garbage */
+			if (!memcmp(&previous[0], &latest[0], sizeof(real_matrix4x3)) ||
+				!(latest[0].scale != 0.0f) || !(previous[0].scale != 0.0f) ||
+				!previous_rotation.is_rotation || !latest_rotation.is_rotation)
+			{
+				memcpy(blended, latest, record->node_count * sizeof(real_matrix4x3));
+			}
+			else
+			{
+				matrix_blend_rotations(&previous[0], &latest[0], &previous_rotation, &latest_rotation,
+					interpolation_fraction, &root);
+				matrix4x3_inverse(&latest[0], &latest_inverse);
+				matrix4x3_multiply(&root, &latest_inverse, &carry);
+				blended[0] = root;
+				for (node_index = 1; node_index < record->node_count; node_index++)
+					matrix4x3_multiply(&carry, &latest[node_index], &blended[node_index]);
+			}
+		}
+		else if (snap)
+			memcpy(blended, latest, record->node_count * sizeof(real_matrix4x3));
+		if (correction_significant(&record->correction) || correction_significant(&record->correction_pending))
+		{
+			real_vector3d drawn;
+
+			correction_drawn(&record->correction, &record->correction_pending, &drawn);
+			for (node_index = 0; node_index < record->node_count; node_index++)
+			{
+				blended[node_index].position.x += drawn.i;
+				blended[node_index].position.y += drawn.j;
+				blended[node_index].position.z += drawn.k;
+			}
+		}
+		record->blended_frame = interpolation_frame;
+	}
+	return record->nodes + 2 * record->node_capacity;
+}
+
 /* ---------- ticks */
 
 void render_interpolation_tick(void)
@@ -437,60 +711,12 @@ void render_interpolation_tick(void)
 		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index);
 		struct interpolated_object *record;
 		short node_count = (short)(object->object.node_matrices.size / (short)sizeof(real_matrix4x3));
-		boolean continuing;
 
 		if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
 			continue;
 		record = &interpolated_objects[absolute_index];
-		if (node_count <= 0 || node_count > MAXIMUM_INTERPOLATED_NODES)
-		{
-			record->object_index = NONE;
-			continue;
-		}
-		if (record->node_capacity < node_count)
-		{
-			real_matrix4x3 *nodes = realloc(record->nodes, 3 * node_count * sizeof(real_matrix4x3));
-			struct interpolation_rotation *rotations;
-
-			if (!nodes)
-			{
-				record->object_index = NONE;
-				continue;
-			}
-			record->nodes = nodes;
-			rotations = realloc(record->rotations, 2 * node_count * sizeof(struct interpolation_rotation));
-			if (!rotations)
-			{
-				record->object_index = NONE;
-				continue;
-			}
-			record->rotations = rotations;
-			record->node_capacity = node_count;
-			record->object_index = NONE; /* the old snapshots moved */
-		}
-		continuing = record->object_index == iterator.index &&
-			record->node_count == node_count &&
-			record->tick == previous_tick;
-		if (continuing)
-		{
-			record->latest ^= 1;
-			correction_advance(&record->correction, &record->correction_pending);
-		}
-		else
-		{
-			record->correction = *global_zero_vector3d;
-			record->correction_pending = *global_zero_vector3d;
-		}
-		memcpy(
-			record->nodes + record->latest * record->node_capacity,
-			object_get_node_matrices(iterator.index),
-			node_count * sizeof(real_matrix4x3));
-		record->rotations_valid[record->latest] = FALSE;
-		record->object_index = iterator.index;
-		record->node_count = node_count;
-		record->tick = interpolation_tick;
-		record->has_previous = continuing;
-		record->blended_frame = NONE;
+		object_snapshot(record, iterator.index, object->object.parent_object_index,
+			object_get_node_matrices(iterator.index), node_count, previous_tick);
 	}
 }
 
@@ -583,88 +809,6 @@ void render_interpolation_frame_end(void)
 real render_interpolation_fraction(void)
 {
 	return interpolation_rendering ? interpolation_fraction : 1.0f;
-}
-
-real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
-{
-	struct interpolated_object *record;
-	long absolute_index;
-
-	if (!interpolation_rendering || !interpolated_objects || object_index == NONE)
-		return NULL;
-	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
-	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
-		return NULL;
-	record = &interpolated_objects[absolute_index];
-	if (record->object_index != object_index || record->tick != interpolation_tick || !record->has_previous)
-		return NULL;
-	if (record->blended_frame != interpolation_frame)
-	{
-		real_matrix4x3 const *previous = record->nodes + (record->latest ^ 1) * record->node_capacity;
-		real_matrix4x3 const *latest = record->nodes + record->latest * record->node_capacity;
-		real_matrix4x3 *blended = record->nodes + 2 * record->node_capacity;
-		short node_index;
-		/* (so written that a position not a number snaps) */
-		boolean snap = !(distance_squared(&previous[0].position, &latest[0].position) <=
-			OBJECT_SNAP_DISTANCE * OBJECT_SNAP_DISTANCE);
-
-		/* a node moved further in the root's frame than a tick allows: the
-		two snapshots are different poses, not one moving (so written that
-		a position not a number snaps) */
-		for (node_index = 1; !snap && node_index < record->node_count; node_index++)
-		{
-			real_point3d previous_local, latest_local;
-
-			matrix4x3_inverse_transform_point(&previous[0], &previous[node_index].position, &previous_local);
-			matrix4x3_inverse_transform_point(&latest[0], &latest[node_index].position, &latest_local);
-			snap = !(distance_squared(&previous_local, &latest_local) <= NODE_SNAP_DISTANCE * NODE_SNAP_DISTANCE);
-		}
-		if (!snap)
-		{
-			struct interpolation_rotation *previous_rotations =
-				record->rotations + (record->latest ^ 1) * record->node_capacity;
-			struct interpolation_rotation *latest_rotations =
-				record->rotations + record->latest * record->node_capacity;
-			short snapshot;
-
-			/* (each snapshot's rotations found once, not every frame: its
-			nodes' positions may move with a correction, their rotations
-			never) */
-			for (snapshot = 0; snapshot < 2; snapshot++)
-			{
-				if (!record->rotations_valid[snapshot])
-				{
-					real_matrix4x3 const *nodes = record->nodes + snapshot * record->node_capacity;
-					struct interpolation_rotation *rotations = record->rotations + snapshot * record->node_capacity;
-
-					for (node_index = 0; node_index < record->node_count; node_index++)
-						rotation_from_matrix(&nodes[node_index], &rotations[node_index]);
-					record->rotations_valid[snapshot] = TRUE;
-				}
-			}
-			for (node_index = 0; node_index < record->node_count; node_index++)
-			{
-				matrix_blend_rotations(&previous[node_index], &latest[node_index], &previous_rotations[node_index],
-					&latest_rotations[node_index], interpolation_fraction, &blended[node_index]);
-			}
-		}
-		if (snap)
-			memcpy(blended, latest, record->node_count * sizeof(real_matrix4x3));
-		if (correction_significant(&record->correction) || correction_significant(&record->correction_pending))
-		{
-			real_vector3d drawn;
-
-			correction_drawn(&record->correction, &record->correction_pending, &drawn);
-			for (node_index = 0; node_index < record->node_count; node_index++)
-			{
-				blended[node_index].position.x += drawn.i;
-				blended[node_index].position.y += drawn.j;
-				blended[node_index].position.z += drawn.k;
-			}
-		}
-		record->blended_frame = interpolation_frame;
-	}
-	return record->nodes + 2 * record->node_capacity;
 }
 
 /* ---------- corrections */
