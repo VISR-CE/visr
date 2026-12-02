@@ -223,7 +223,6 @@ def test_knob_chord_steps_only_the_narrowed_values_by_letter(tmp_path):
 
 def test_knob_chord_says_so_and_stays_whole_for_a_bad_value_list(tmp_path):
     run_knob_chord(tmp_path, "knob_bad_list", 1, NARROWED_MAIN.replace("@CHECKS@", r'''
- assert(strstr(logged, "debug.knob_cycle_values") || applications==1);
  assert(applications==1 && !strcmp(applied, "display.frame_repeat=1") && !strcmp(message, "cadence B"));''').replace(
                        " press(0);\n", " press(0);\n assert(strstr(logged, \"debug.knob_cycle_values\"));\n"),
                    start="display.frame_repeat", values="1,9")
