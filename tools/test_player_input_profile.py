@@ -59,7 +59,7 @@ def test_the_write_thread_builds_its_block_with_the_merge_the_probe_tests():
     which covers a base-only write, an extension-only write, an unreadable file and a newer record)."""
     source = (ROOT / 'source/saved games/player_profile.c').read_text(encoding='latin-1')
     thread = probe_source.function_in(source, 'player_profile_write_thread_proc')
-    assert 'player_input_block_merge(' in thread and 'file_write(&file, sizeof(new_block), new_block)' in thread
+    assert 'player_input_block_merge(' in thread and 'saved_game_file_write_block(player_profile_index, new_block)' in thread
     assert 'player_profile_input_request.write_input ? &player_profile_input_request.input : NULL' in thread
     # the default profiles, rewritten at every launch, keep their extension as well
     defaults = probe_source.function_in(source, 'player_profile_create_default_profiles_on_disk')

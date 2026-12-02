@@ -8,13 +8,21 @@
 void host_save_writer_start(const char *save_root);
 /* the guest is about to unlink path: a saved game being deleted is not written again behind it */
 void host_save_writer_unlinking(const char *path);
-/* waits, at most seconds, for a saved game that is being written */
+/* waits, at most seconds, for a saved game, a profile or a game type that is being written or about to be */
 void host_save_writer_wait(double seconds);
+/* The app is leaving the foreground: a thread of its own (never the caller's, which is the main thread) waits,
+   at most seconds, for what is being written, and the log says whether anything still was. It starts no write
+   and does not hold the app awake: the caller's background task does that, and a write cut short by a
+   suspension leaves the old file (save_writer.h). */
+void host_save_writer_wait_in_background(double seconds);
 
 /* the guest's imports (guest_host.h): paths are host paths, as the guest's own file calls pass them */
 int host_save_checkpoint_store(const void *image, unsigned int size, const char *session_path, const char *target_path);
 int host_save_checkpoint_load(void *image, unsigned int size);
 void host_save_withdraw_folder(const char *folder_path);
 int host_save_write_now(const char *session_path, const char *target_path, const void *image, unsigned int size);
+int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
+int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
+void host_save_file_pending(int change);
 
 #endif

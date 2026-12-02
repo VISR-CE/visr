@@ -7,7 +7,9 @@
      the old one or the new one, whole;
    - a writer leaving files where another reader looks: the slot's folder holds the same names at every call;
    - a copy of a file that changed under it: a checkpoint overtaken by the next one, a deleted profile and
-     Save and Quit each stop the worker's write. */
+     Save and Quit each stop the worker's write;
+   - a save still on its way when the app is left: the wait covers a profile's file from the moment it is asked
+     for, and a profile's file never shares a temporary file with the saved game beside it. */
 #include "test_wait.h"
 #include "save_writer.h"
 #include "saved_game_image.h"
@@ -133,7 +135,7 @@ static void slot_holds_only_the_saved_game(void)
 	CHECK(folder);
 	while ((entry = readdir(folder)) != NULL)
 		CHECK(!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") || !strcmp(entry->d_name, "savegame.bin") ||
-			!strcmp(entry->d_name, "SaveMeta.xbx"));
+			!strcmp(entry->d_name, "SaveMeta.xbx") || !strcmp(entry->d_name, "blam.sav"));
 	closedir(folder);
 	slot_checked++;
 }
@@ -696,6 +698,114 @@ static void test_worker(void)
 	free(old); free(first); free(second); free(third);
 }
 
+/* ---- a profile's or a game type's file */
+
+static void test_profile_file(void)
+{
+	static const char *const order[] = { "create ", "write ", "full_sync ", "close ", "rename ", "open_folder ", "sync_folder ",
+		"close " };
+	static const char old[] = "the old profile", new[] = "a new profile, longer than the old one";
+	char profile_path[700], profile_temporary[700], path[128];
+	int total, index;
+
+	test_name = "a profile's file: paths";
+	CHECK(save_writer_file_temporary_path("save/z/savegame.bin", "save/u/UDATA/0123456789AB/blam.sav", path, sizeof(path)));
+	CHECK(!strcmp(path, "save/z/persist-0123456789AB-blam.sav.new"));
+	CHECK(!save_writer_file_temporary_path("savegame.bin", "save/u/UDATA/0123456789AB/blam.sav", path, sizeof(path)));
+	CHECK(!save_writer_file_temporary_path("save/z/savegame.bin", "blam.sav", path, sizeof(path)));
+	CHECK(!save_writer_file_temporary_path("save/z/savegame.bin", "save/u/UDATA/0123456789AB/blam.sav", path, 16));
+	snprintf(profile_path, sizeof(profile_path), "%s/blam.sav", slot);
+	CHECK(save_writer_file_temporary_path(checkpoint_path, profile_path, profile_temporary, sizeof(profile_temporary)));
+	/* its own, in the session folder, where the cleanup at launch finds it */
+	CHECK(strcmp(profile_temporary, temporary_path) && !strncmp(profile_temporary, session, strlen(session)));
+
+	test_name = "a profile's file: order";
+	save_writer_start(&recording, NULL);
+	reset();
+	put(profile_path, (const uint8_t *)old, strlen(old));
+	CHECK(save_writer_replace_file(checkpoint_path, profile_path, (const uint8_t *)new, strlen(new)) == 1);
+	check_order(order, (int)(sizeof(order) / sizeof(*order)));
+	CHECK(file_is(profile_path, new) && !exists(profile_temporary) && save_writer_wait(0));
+	total = call_count;
+	test_name = "a profile's file: a failure at every call";
+	for (index = 0; index < total; index++)
+	{
+		int result, is_new;
+
+		reset();
+		put(profile_path, (const uint8_t *)old, strlen(old));
+		fail_at = index;
+		result = save_writer_replace_file(checkpoint_path, profile_path, (const uint8_t *)new, strlen(new));
+		is_new = file_is(profile_path, new);
+		CHECK(is_new != file_is(profile_path, old) && is_new == renamed && result == is_new);
+		/* whatever came of it, it is over: nothing is left for the wait */
+		CHECK(!exists(profile_temporary) && save_writer_wait(0));
+	}
+	/* paths that cannot be used change nothing */
+	reset();
+	put(profile_path, (const uint8_t *)old, strlen(old));
+	CHECK(!save_writer_replace_file("savegame.bin", profile_path, (const uint8_t *)new, strlen(new)));
+	CHECK(!save_writer_replace_file(checkpoint_path, NULL, (const uint8_t *)new, strlen(new)));
+	CHECK(file_is(profile_path, old) && !call_count && save_writer_wait(0));
+
+	/* a copy of a file that is on the disk (a renamed profile's saved game): several pieces, the same rules */
+	test_name = "a copied file";
+	{
+		char source_path[700];
+		uint8_t *image = make_image(5), *copy;
+		size_t size;
+
+		snprintf(source_path, sizeof(source_path), "%s/copy-source.bin", session);
+		put(source_path, image, IMAGE_SIZE);
+		reset();
+		put(profile_path, (const uint8_t *)old, strlen(old));
+		CHECK(save_writer_copy_file(checkpoint_path, source_path, profile_path) == 1);
+		copy = get(profile_path, &size);
+		CHECK(copy && size == IMAGE_SIZE && !memcmp(copy, image, size) && !exists(profile_temporary) && save_writer_wait(0));
+		free(copy);
+		CHECK(strstr(calls, "create ") && strstr(calls, "full_sync ") && strstr(strstr(calls, "full_sync "), "rename ") &&
+			!strstr(strstr(calls, "rename "), "write "));
+		total = call_count;
+		for (index = 0; index < total; index++)
+		{
+			int result, is_new;
+
+			reset();
+			put(profile_path, (const uint8_t *)old, strlen(old));
+			fail_at = index;
+			result = save_writer_copy_file(checkpoint_path, source_path, profile_path);
+			copy = get(profile_path, &size);
+			is_new = copy && size == IMAGE_SIZE && !memcmp(copy, image, size);
+			free(copy);
+			/* the old file or the whole copy, never part of one */
+			CHECK(is_new != file_is(profile_path, old) && is_new == renamed && result == is_new);
+			CHECK(!exists(profile_temporary) && save_writer_wait(0));
+		}
+		/* nothing to copy: the file that was there stays */
+		unlink(source_path);
+		reset();
+		put(profile_path, (const uint8_t *)old, strlen(old));
+		CHECK(!save_writer_copy_file(checkpoint_path, source_path, profile_path));
+		CHECK(file_is(profile_path, old) && !strstr(calls, "create ") && save_writer_wait(0));
+		free(image);
+	}
+
+	/* a write asked for and not yet made (the game's write thread has not got to the file) is waited for */
+	test_name = "a profile's file: pending";
+	save_writer_file_pending(1);
+	CHECK(!save_writer_wait(0.05));
+	save_writer_file_pending(-1);
+	CHECK(save_writer_wait(0));
+	/* an end with no beginning does not hide the next write */
+	save_writer_file_pending(-1);
+	save_writer_file_pending(1);
+	CHECK(!save_writer_wait(0));
+	save_writer_file_pending(-1);
+	CHECK(save_writer_wait(0));
+	unlink(profile_path);
+	save_writer_start(NULL, NULL);
+}
+
 int main(void)
 {
 	char meta[700];
@@ -721,6 +831,7 @@ int main(void)
 	test_short_source_and_other_sizes();
 	test_any_file();
 	test_clean();
+	test_profile_file();
 	test_worker();
 	CHECK(slot_checked > 500);
 

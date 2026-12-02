@@ -7,6 +7,10 @@
 #include "network_coop.h"
 #include "../src/input_replay.h"
 #include "../src/port_config.h"
+#include "tag_files/files.h"
+#ifndef HALO_IOS
+#include <xtl.h> /* CopyFileA, for the builds without a host */
+#endif
 
 /* The Apple builds have the host's writer; the desktop builds have no host, so there a checkpoint is not
 kept and Save and Quit writes the file as the game always did (game_state.c). */
@@ -16,6 +20,9 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 int host_save_checkpoint_store(const void *image, unsigned int size, const char *session_path, const char *target_path);
 int host_save_checkpoint_load(void *image, unsigned int size);
 int host_save_write_now(const char *session_path, const char *target_path, const void *image, unsigned int size);
+int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
+int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
+void host_save_file_pending(int change);
 
 enum { PERSIST_PATH_SIZE = 1024 };
 #endif
@@ -110,5 +117,63 @@ boolean saved_game_persist_write_now(
 	(void)image;
 	(void)size;
 	return FALSE;
+#endif
+}
+
+boolean saved_game_persist_replace_file(
+	const char *path,
+	const void *data,
+	long size)
+{
+#ifdef HALO_IOS
+	/* (translated at each write, which is rare and may be on any thread: nothing is kept between them) */
+	char session_path[PERSIST_PATH_SIZE] = "";
+	char target_path[PERSIST_PATH_SIZE] = "";
+
+	platform_translate_path("z:\\savegame.bin", session_path, PERSIST_PATH_SIZE);
+	platform_translate_path(path, target_path, PERSIST_PATH_SIZE);
+	return session_path[0] && target_path[0] &&
+		host_save_replace_file(session_path, target_path, data, (unsigned int)size) != 0;
+#else
+	struct file_reference file;
+	boolean written = FALSE;
+
+	if (file_reference_create_from_path(&file, path, FALSE) &&
+		(file_exists(&file) || file_create(&file)) &&
+		file_open(&file, FLAG(_permission_write_bit)))
+	{
+		written = file_set_position(&file, 0) && file_write(&file, (unsigned long)size, data);
+		written = file_close(&file) && written;
+	}
+	return written;
+#endif
+}
+
+boolean saved_game_persist_copy_file(
+	const char *from_path,
+	const char *to_path)
+{
+#ifdef HALO_IOS
+	char session_path[PERSIST_PATH_SIZE] = "";
+	char host_from_path[PERSIST_PATH_SIZE] = "";
+	char host_to_path[PERSIST_PATH_SIZE] = "";
+
+	platform_translate_path("z:\\savegame.bin", session_path, PERSIST_PATH_SIZE);
+	platform_translate_path(from_path, host_from_path, PERSIST_PATH_SIZE);
+	platform_translate_path(to_path, host_to_path, PERSIST_PATH_SIZE);
+	return session_path[0] && host_from_path[0] && host_to_path[0] &&
+		host_save_copy_file(session_path, host_from_path, host_to_path) != 0;
+#else
+	return CopyFileA(from_path, to_path, TRUE) != 0;
+#endif
+}
+
+void saved_game_persist_write_pending(
+	boolean pending)
+{
+#ifdef HALO_IOS
+	host_save_file_pending(pending ? 1 : -1);
+#else
+	(void)pending;
 #endif
 }

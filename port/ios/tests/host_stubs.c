@@ -1193,6 +1193,12 @@ __attribute__((weak)) int host_save_checkpoint_load(void *image, unsigned int si
 { fprintf(stderr, "host_stubs: probe called host_save_checkpoint_load without defining it\n"); abort(); }
 __attribute__((weak)) int host_save_checkpoint_store(const void *image, unsigned int size, const char *session_path, const char *target_path)
 { fprintf(stderr, "host_stubs: probe called host_save_checkpoint_store without defining it\n"); abort(); }
+__attribute__((weak)) int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path)
+{ fprintf(stderr, "host_stubs: probe called host_save_copy_file without defining it\n"); abort(); }
+__attribute__((weak)) void host_save_file_pending(int change)
+{ }
+__attribute__((weak)) int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size)
+{ fprintf(stderr, "host_stubs: probe called host_save_replace_file without defining it\n"); abort(); }
 __attribute__((weak)) void host_save_withdraw_folder(const char *folder_path)
 { }
 __attribute__((weak)) int host_save_write_now(const char *session_path, const char *target_path, const void *image, unsigned int size)
@@ -1202,6 +1208,8 @@ __attribute__((weak)) void host_save_writer_start(const char *save_root)
 __attribute__((weak)) void host_save_writer_unlinking(const char *path)
 { }
 __attribute__((weak)) void host_save_writer_wait(double seconds)
+{ }
+__attribute__((weak)) void host_save_writer_wait_in_background(double seconds)
 { }
 __attribute__((weak)) int host_sdl_audio_any_open(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_any_open without defining it\n"); abort(); }

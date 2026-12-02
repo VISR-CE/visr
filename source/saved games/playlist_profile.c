@@ -86,6 +86,7 @@ symbols in this file:
 #include "game/game_engine_playlist.h"
 #include "text/text_group.h"
 #include "tag_files/tag_groups.h"
+#include "saved_game_persist.h" /* port: the one writer of a game type's file */
 /* the saved game file checksum is an XDK content signature. */
 #include <xtl.h>
 
@@ -310,62 +311,37 @@ long playlist_profile_new(
 	short local_player_index,
 	wchar_t *name)
 {
+	/* port: the block is built first and the file is made with it, in one replacement
+	(create_enumerated_saved_game_file_with_block). The game made a blank file, opened it and wrote the block
+	into it. */
 	struct game_variant temporary;
-	struct file_reference file;
-	long playlist_profile_index = create_enumerated_saved_game_file(
+	byte block[SAVED_GAME_FILE_BLOCK_SIZE] = {0};
+	struct game_variant variant = *build_game_variant_slayer(&temporary);
+
+	csmemcpy(
+		block,
+		&variant,
+		sizeof(struct game_variant));
+	SET_FLAG(
+		((struct game_variant *)block)->flags,
+		_game_variant_is_system_default_bit,
+		FALSE);
+	game_engine_variant_cleanup((struct game_variant *)block);
+	ustrncpy(
+		(wchar_t *)block,
+		name,
+		MAXIMUM_GAME_VARIANT_NAME_LENGTH - 1);
+	((struct game_variant *)block)->human_readable_game_description[MAXIMUM_GAME_VARIANT_NAME_LENGTH - 1] = 0;
+	saved_game_file_generate_checksum(
+		block,
+		PLAYLIST_PROFILE_CHECKSUM_DATA_SIZE,
+		(XCALCSIG_SIGNATURE *)(block + PLAYLIST_PROFILE_CHECKSUM_DATA_SIZE));
+
+	return create_enumerated_saved_game_file_with_block(
 		_saved_game_file_type_game_variant,
 		local_player_index,
-		name);
-
-	if (playlist_profile_index != NONE)
-	{
-		if (saved_game_file_open(&file, playlist_profile_index))
-		{
-			byte block[SAVED_GAME_FILE_BLOCK_SIZE] = {0};
-			struct game_variant variant = *build_game_variant_slayer(&temporary);
-
-			csmemcpy(
-				block,
-				&variant,
-				sizeof(struct game_variant));
-			SET_FLAG(
-				((struct game_variant *)block)->flags,
-				_game_variant_is_system_default_bit,
-				FALSE);
-			game_engine_variant_cleanup((struct game_variant *)block);
-			ustrncpy(
-				(wchar_t *)block,
-				name,
-				MAXIMUM_GAME_VARIANT_NAME_LENGTH - 1);
-			((struct game_variant *)block)->human_readable_game_description[MAXIMUM_GAME_VARIANT_NAME_LENGTH - 1] = 0;
-			saved_game_file_generate_checksum(
-				block,
-				PLAYLIST_PROFILE_CHECKSUM_DATA_SIZE,
-				(XCALCSIG_SIGNATURE *)(block + PLAYLIST_PROFILE_CHECKSUM_DATA_SIZE));
-
-			if (!file_set_position(&file, 0) ||
-				!file_write(&file, sizeof(block), block))
-			{
-				error(
-					_error_silent,
-					"failed to initialize newly created playlist profile");
-				delete_enumerated_saved_game_file(playlist_profile_index);
-				playlist_profile_index = NONE;
-			}
-
-			saved_game_file_close(&file, playlist_profile_index);
-		}
-		else
-		{
-			error(
-				_error_silent,
-				"failed to open newly created playlist profile");
-			delete_enumerated_saved_game_file(playlist_profile_index);
-			playlist_profile_index = NONE;
-		}
-	}
-
-	return playlist_profile_index;
+		name,
+		block);
 }
 
 boolean playlist_profile_get_from_path(
@@ -745,7 +721,6 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 	void *input)
 {
 	struct playlist_profile_write_request *request = input;
-	struct file_reference file;
 	byte block[SAVED_GAME_FILE_BLOCK_SIZE];
 
 	match_assert(
@@ -763,7 +738,8 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 		boolean failed = FALSE;
 		struct game_variant *variant = &request->variant;
 
-		if (saved_game_file_open(&file, playlist_profile_index))
+		/* port: the file is replaced whole (saved_game_file_write_block), so it is not opened; a write that
+		fails leaves the game type as it was, where the game deleted it */
 		{
 			/* port: the block cleared (the Xbox game wrote its stack's bytes
 			after the signature), and the PC options after it */
@@ -778,8 +754,7 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 				(struct _XCALCSIG_SIGNATURE *)(block + sizeof(struct game_variant)));
 			playlist_profile_options_to_block(block, &playlist_profile_write_options);
 
-			if (!file_set_position(&file, 0) ||
-				!file_write(&file, sizeof(block), block))
+			if (!saved_game_file_write_block(playlist_profile_index, block))
 			{
 				error(
 					_error_silent,
@@ -787,7 +762,7 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 				failed = TRUE;
 			}
 
-			if (saved_game_file_close(&file, playlist_profile_index) &&
+			if (!failed &&
 				!synchronize_metadata_display_name_with_profile_name(
 					playlist_profile_index,
 					(wchar_t *)variant))
@@ -797,17 +772,6 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 					"metadata name may not match game display name");
 			}
 
-		}
-		else
-		{
-			error(
-				_error_silent,
-				"failed to open playlist profile file");
-		}
-
-		if (failed)
-		{
-			delete_enumerated_saved_game_file(playlist_profile_index);
 		}
 
 		saved_game_files_release_mutex();
@@ -822,6 +786,7 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 	error(
 		_error_silent,
 		"end playlist profile write");
+	saved_game_persist_write_pending(FALSE); /* port */
 
 	return 0;
 }
@@ -853,11 +818,16 @@ static void playlist_profile_write(
 		variant,
 		sizeof(struct game_variant));
 
-	create_thread(
+	/* port: the host waits for this write when the app is left (the thread says when it is done) */
+	saved_game_persist_write_pending(TRUE);
+	if (!create_thread(
 		0,
 		playlist_profile_write_thread_proc,
 		&playlist_profile_globals.thread_input,
-		&playlist_profile_globals.thread);
+		&playlist_profile_globals.thread))
+	{
+		saved_game_persist_write_pending(FALSE);
+	}
 
 	return;
 }

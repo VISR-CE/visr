@@ -379,6 +379,14 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 /* A profile is about to be deleted (XDeleteSaveGame), before its folder's files are listed: a checkpoint
    still being written to its saved game is withdrawn and waited for, so the folder can be emptied and go. */
 void host_save_withdraw_folder(const char *folder_path);
+/* A profile's or a game type's file, by the same writer: data is the whole file at target_path before this
+   returns 1 (through a temporary file in the session folder, synced, renamed into place); 0, and the file is
+   whatever it was. copy_file is the same for a file already on the disk (from_path's bytes become to_path,
+   a piece at a time, with no copy in the game's memory). file_pending brackets a write a thread of the game's is about to make (1 when it is asked
+   for, -1 when the thread is done), so the host can wait for it when the app is left. */
+int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
+int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
+void host_save_file_pending(int change);
 /* the menus' SEND LOG row: starts the upload of the log to iCloud; the row's text (its progress, the code or why not) */
 void host_sdl_send_log_start(void);
 /* the About screen's website row: opens https://visr.gg/ in the default browser (not on the Apple TV) */
