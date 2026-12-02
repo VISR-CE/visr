@@ -114,6 +114,7 @@ enum cache_file_status
 	_cache_file_status_bad_tag_address,
 	_cache_file_status_bad_scenario_tag,
 	_cache_file_status_bad_model_data_range,
+	_cache_file_status_model_data_too_large,
 	_cache_file_status_unexpected_external_tag,
 	_cache_file_status_bad_tag_layout,
 
@@ -206,6 +207,11 @@ struct resource_map
 	struct resource_map_item *items;
 	char *names;
 };
+
+/* Model data of this many bytes or more is refused: it is read into one block of the game's allocator, one byte
+longer, which refuses a block of DEBUG_MEMORY_MAXIMUM_ALLOCATION_BYTES (0x10000000) or more
+(custom_edition_cache.c checks the two agree, since this file does not see cseries.h). */
+#define CACHE_FILE_MODEL_DATA_MAXIMUM_BYTES 0x0FFFFFFFu
 
 struct custom_edition_load_report
 {

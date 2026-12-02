@@ -396,6 +396,8 @@ static void custom_edition_cache_files_close(
 	return;
 }
 
+typedef char verify_model_data_limit_is_the_allocators[CACHE_FILE_MODEL_DATA_MAXIMUM_BYTES + 1 == DEBUG_MEMORY_MAXIMUM_ALLOCATION_BYTES ? 1 : -1];
+
 /* Converts the loaded map's models for this build from its model data,
 which is read for the purpose and let go. */
 static boolean custom_edition_cache_models_convert(
@@ -403,12 +405,16 @@ static boolean custom_edition_cache_models_convert(
 	struct custom_edition_load_report const *report)
 {
 	struct custom_edition_file const *map = &custom_edition_cache_globals.map;
-	byte *model_data = malloc(report->model_data_bytes + 1);
+	/* (the block is one byte longer than the data, and cache_file_formats.c refuses what would not fit it) */
+	byte *model_data = report->model_data_bytes < CACHE_FILE_MODEL_DATA_MAXIMUM_BYTES ?
+		malloc(report->model_data_bytes + 1) : NULL;
 	boolean success = FALSE;
 
 	if (!model_data)
 	{
-		error(_error_silent, "custom edition: out of memory for 0x%lX bytes of model data", (unsigned long)report->model_data_bytes);
+		error(_error_silent, report->model_data_bytes < CACHE_FILE_MODEL_DATA_MAXIMUM_BYTES ?
+			"custom edition: out of memory for 0x%lX bytes of model data" :
+			"custom edition: the model data (0x%lX bytes) is too large", (unsigned long)report->model_data_bytes);
 	}
 	else if (!map->source.read(map->source.context, report->model_data_offset, report->model_data_bytes, model_data))
 	{

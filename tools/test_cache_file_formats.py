@@ -1283,6 +1283,27 @@ def test_malformed_caches_are_rejected_with_the_specific_reason(report_tool, tmp
         assert report["milestone.load"] == "no"
 
 
+def test_model_data_the_games_allocator_cannot_hold_is_refused_with_its_own_reason(report_tool, tmp_path):
+    """The model data is read into one block of the game's allocator, one byte longer, and the allocator refuses a block
+    of 0x10000000 bytes or more: model data of 0xFFFFFFF bytes or more is refused as too large (the file size limit is
+    higher), and 0xFFFFFFE is the most that is not. custom_edition_cache.c's own check of the allocation is probed in
+    tools/test_custom_edition_limits.py."""
+    too_large = "the model data is too large (the most the game loads is 0xFFFFFFE bytes)"
+    cache = Map()
+    path = cache.write(tmp_path)
+    length = HEADER_BYTES + 0x1000 + 0x10000000
+    patched(path, 0x08, "<I", length)
+    with open(path, "r+b") as handle:  # (sparse: the zeros are never written)
+        handle.truncate(length)
+    for size, refused in ((0x10000000, True), (0x0FFFFFFF, True), (0x0FFFFFFE, False)):
+        patched(path, cache.where["index"] + 0x20, "<I", size)
+        returncode, report = report_one(report_tool, path)
+        assert report["identify"] == "ok"
+        assert (report.get("load") == too_large) is refused, (hex(size), report.get("load"))
+        if refused:
+            assert returncode == 1
+
+
 def test_a_file_length_of_zero_is_the_whole_file(report_tool, tmp_path):
     """Invader leaves the header's file length 0 (blood_covenantv3)."""
     path = Map().write(tmp_path, "test.map")

@@ -792,6 +792,7 @@ static char const *const cache_file_status_descriptions[NUMBER_OF_CACHE_FILE_STA
 	"a tag's address lies outside the tag data",
 	"the scenario tag is missing, misplaced or not a scenario",
 	"the model vertex and index data do not fit in the file",
+	"the model data is too large (the most the game loads is 0xFFFFFFE bytes)",
 	"a tag of a group that resource maps never hold is marked as held by one",
 	"a tag block or tag data field lies outside the loaded tags",
 	"the scenario's structure BSP block is not valid",
@@ -2378,6 +2379,12 @@ enum cache_file_status custom_edition_cache_load(
 		state.model_index_data_offset > state.model_data_size)
 	{
 		return load_fail(&state, _cache_file_status_bad_model_data_range, state.model_data_offset);
+	}
+	/* (it is read into one block of the game's allocator, one byte longer, and a block of 256 MiB or more is refused;
+	the file's own size limit is higher) */
+	if (state.model_data_size >= CACHE_FILE_MODEL_DATA_MAXIMUM_BYTES)
+	{
+		return load_fail(&state, _cache_file_status_model_data_too_large, state.model_data_size);
 	}
 	report->model_data_offset = state.model_data_offset;
 	report->model_index_data_offset = state.model_index_data_offset;
