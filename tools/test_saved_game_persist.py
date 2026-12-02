@@ -117,7 +117,7 @@ def test_only_the_players_own_campaign_game_writes_a_saved_game(tmp_path):
 
 def test_a_checkpoint_is_valid_when_it_was_kept(tmp_path):
     """game_state_save's checkpoint is valid exactly when game_state_write_to_file says so, which on the Apple
-    builds is whether the host kept the copy; co-op is told only of a valid one."""
+    builds is whether the host kept the copy."""
     actual = function((ROOT / "source/saved games/game_state.c").read_text(), "void game_state_save(")
     binary = compile_probe(tmp_path, r"""
 #include <assert.h>
@@ -130,12 +130,11 @@ static void game_state_call_before_save_procs(void) { strcat(order, "p"); }
 static void main_stop_time(void) { strcat(order, "s"); }
 static void main_start_time(void) { strcat(order, "S"); }
 static boolean game_state_write_to_file(void) { strcat(order, "w"); return write_ok; }
-static void network_coop_checkpoint_saved(void) { strcat(order, "c"); }
 static void game_state_note_event(const char *name) { (void)name; }
 """ + actual + r"""
 int main(void) {
     game_state_save();
-    assert(!strcmp(order, "pswSc") && game_state_globals.saved_game_valid);
+    assert(!strcmp(order, "pswS") && game_state_globals.saved_game_valid);
     order[0] = 0; write_ok = 0;
     game_state_save();
     assert(!strcmp(order, "pswS") && !game_state_globals.saved_game_valid);
