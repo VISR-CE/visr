@@ -48,6 +48,7 @@ partial_suite = "The {suite} suite is only measured for part of its windows (mis
 "host-retired" = "The machine that measured this run has been retired, so its GPU time cannot be added."
 "device-unavailable" = "The device that measured this run is no longer available, so its GPU time cannot be added."
 "trace-perturbs-run" = "Tracing this port's GPU work slows it by about a third, so its GPU time would not match the frame rate shown."
+"no-metal-session" = "The device's on-device performance trace records no session for this app (checked on an iPhone and an iPad), so no GPU time exists for the run."
 "predates-gpu-capture" = "This run was measured before every run captured GPU time, and it has not been repeated yet."
 "not-yet-captured" = "GPU time was not captured for this run yet; it will be added when the run is repeated with GPU capture."
 
@@ -59,8 +60,9 @@ partial_suite = "The {suite} suite is only measured for part of its windows (mis
 "host-retired" = ["Mac"]
 "trace-perturbs-run" = ["Mac"]
 "device-unavailable" = ["iPhone/iPad"]
+"no-metal-session" = ["iPhone/iPad"]
 
 # A code that is a backlog, not a cause: the count of rows carrying it may only go down (checked by the guard).
 [no_gpu_ceiling]
-"not-yet-captured" = 41
+"not-yet-captured" = 13
 "predates-gpu-capture" = 82
