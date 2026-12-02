@@ -3016,6 +3016,17 @@
             "desktop"
           ]
         },
+        "pose_snap_whole": {
+          "type": "boolean",
+          "default": false,
+          "description": "Smooth motion: draw an object whose pose changed between two ticks whole at the latest tick, as builds before this setting did, instead of its latest pose on the root's place between the ticks. For comparing the two.",
+          "x-environment": "HALO_POSE_SNAP_WHOLE",
+          "x-environment-style": "set_is_true",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "present_times": {
           "type": "boolean",
           "default": false,
