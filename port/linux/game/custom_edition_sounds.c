@@ -49,6 +49,9 @@ the channels (port/linux/src/dsound_sdl.c decodes it).
 
 /* the decoded buffer grows by this much at a time */
 #define DECODED_GROWTH 0x100000
+/* (the buffer grows in whole steps, and the game's allocator refuses a block of
+DEBUG_MEMORY_MAXIMUM_ALLOCATION_BYTES or more: a need within the last step would ask for exactly that and get NULL) */
+#define DECODED_MAXIMUM_BYTES (DEBUG_MEMORY_MAXIMUM_ALLOCATION_BYTES - DECODED_GROWTH)
 
 /* an Ogg Vorbis stream is decoded into a buffer that grows by this many
 frames; no packet decodes to more than 4096 frames */
@@ -475,7 +478,8 @@ static long decoded_reserve(
 {
 	unsigned long needed = custom_edition_sounds_globals.decoded_bytes + bytes;
 
-	if (needed < bytes || needed > custom_edition_sounds_globals.decoded_limit)
+	/* (two caps: the region of the combined offset space they decode into, and the allocator's) */
+	if (needed < bytes || needed > custom_edition_sounds_globals.decoded_limit || needed > DECODED_MAXIMUM_BYTES)
 	{
 		return NONE;
 	}
