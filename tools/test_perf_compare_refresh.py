@@ -54,6 +54,15 @@ def test_public_failure_reasons_are_codes():
     assert '/Users' not in m.failure_code(RuntimeError('/Users/private'))
 
 
+def test_a_window_with_no_trace_timeline_has_its_own_failure_code(tmp_path):
+    m = engine()
+    with pytest.raises(RuntimeError) as missing:
+        m.read_trace_timeline(tmp_path)
+    assert m.failure_code(missing.value) == 'no-trace-timeline'
+    (tmp_path / 'timeline.json').write_text('{"pid": 1, "traces": []}')
+    assert m.read_trace_timeline(tmp_path) == {'pid': 1, 'traces': []}
+
+
 def test_native_qualification_is_bound_to_release_hash():
     m = engine()
     target = {'sha256': 'a' * 64, 'qualification': {'sha256': 'b' * 64, 'display_hz': 60,

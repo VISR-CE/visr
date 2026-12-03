@@ -214,6 +214,16 @@ def validate_config(config):
         raise ValueError('display rate must be positive')
 
 
+def read_trace_timeline(folder):
+    """The Metal trace timeline a native run wrote. A window whose adapter wrote none (the trace was never started or collected) fails with its own
+    code, `no-trace-timeline`, instead of the generic `missing-file`, so the page and the lanes can tell it from other missing files (Dec 2:
+    Halo Content Evolved's bot window ran but left no timeline.json)."""
+    path = folder / 'timeline.json'
+    if not path.exists():
+        raise RuntimeError('no-trace-timeline')
+    return json.loads(path.read_text())
+
+
 def failure_code(error):
     if isinstance(error, FileNotFoundError):
         return 'missing-file'
@@ -221,7 +231,7 @@ def failure_code(error):
         return 'permission-denied'
     message = str(error)
     known = {'host-not-quiet', 'display-locked', 'console-unavailable', 'scenario-not-ready',
-             'browser-game-setup-required', 'app-exited', 'browser-hidden', 'no-intervals', 'no-gpu-time',
+             'browser-game-setup-required', 'app-exited', 'browser-hidden', 'no-intervals', 'no-gpu-time', 'no-trace-timeline',
              'scene-unverified', 'short-window', *rejects.CODES, 'app-not-frontmost', 'app-window-unavailable', 'resolution-mismatch'}
     return message if message in known else 'adapter-failed'
 
@@ -455,7 +465,7 @@ def refresh(config, summary_path, page_path):
                                 raise RuntimeError('no-intervals')  # the window never opened (a console that did not answer)
                             intervals = json.loads((folder / 'glft-intervals.json').read_text())['intervals_ms']
                         elif config.get('native_method') == 'metalperftrace':
-                            intervals = parse_metal_trace(json.loads((folder / 'timeline.json').read_text()),
+                            intervals = parse_metal_trace(read_trace_timeline(folder),
                                                           run_record['resolution'])
                         else:
                             intervals = parse_hud((folder / 'hud.log').read_text())
@@ -464,7 +474,7 @@ def refresh(config, summary_path, page_path):
                         gpu_failed = False
                         measured = metrics(intervals, config.get('display_hz', 60))
                         if config.get('native_method') == 'metalperftrace' and target['id'] not in ('opence-web', *adapters.GLFT_PORTS) and adapters.timing_method(target, run_config) == 'metalperftrace':
-                            gpu_samples = parse_metal_trace_gpu(json.loads((folder / 'timeline.json').read_text()))
+                            gpu_samples = parse_metal_trace_gpu(read_trace_timeline(folder))
                             if gpu_retries.get(round_key, 0) < MAX_CAPTURE_RETRIES:
                                 measured.update(require_gpu_metrics(gpu_samples))
                             else:  # two repeats held no GPU time either: keep the frame rate and say so
