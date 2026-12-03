@@ -276,6 +276,21 @@ def test_the_sweep_finds_records_in_retry_folders(tmp_path):
             orphan.wait()
 
 
+def test_the_hook_library_is_inserted_beside_other_shims_only_when_asked(tmp_path, monkeypatch):
+    m = engine()
+    monkeypatch.delenv('CBGPU_LIB', raising=False)
+    monkeypatch.delenv('CONSOLE_BRIDGE_GPU', raising=False)
+    env = {'DYLD_INSERT_LIBRARIES': '/shim/libglft.dylib'}
+    assert m.adapters.add_cbgpu_hook(dict(env), tmp_path) == env                   # off: nothing changes
+    monkeypatch.setenv('CBGPU_LIB', '/lib/libcbgpu.dylib')
+    on = m.adapters.add_cbgpu_hook(dict(env), tmp_path)
+    assert on['DYLD_INSERT_LIBRARIES'] == '/shim/libglft.dylib:/lib/libcbgpu.dylib'
+    assert on['CBGPU_OUT'] == str(tmp_path / 'cbgpu.bin') and 'CONSOLE_BRIDGE_GPU' not in on
+    monkeypatch.setenv('CONSOLE_BRIDGE_GPU', '0')
+    assert m.adapters.add_cbgpu_hook({}, tmp_path) == {'DYLD_INSERT_LIBRARIES': '/lib/libcbgpu.dylib', 'CBGPU_OUT': str(tmp_path / 'cbgpu.bin'),
+                                                       'CONSOLE_BRIDGE_GPU': '0'}
+
+
 def test_native_qualification_is_bound_to_release_hash():
     m = engine()
     target = {'sha256': 'a' * 64, 'qualification': {'sha256': 'b' * 64, 'display_hz': 60,

@@ -190,6 +190,19 @@ GLFT_PORTS = ('chupathingy',)
 GLFT_ENVIRONMENT = {'uncapped': {'HALO_NO_VSYNC': '1', 'HALO_MAX_FPS': '-1'}, 'capped': {'HALO_MAX_FPS': '60'}}
 
 
+def add_cbgpu_hook(env, out):
+    """Opt-in command-buffer GPU hook (the cb-gpu-timing lane): when `CBGPU_LIB` names the insert library, the game starts with it inserted beside any
+    other shim and writes `cbgpu.bin` (and a `.log`) in the window folder OUT. `bench-app` wrappers build the library per job and collect the files;
+    any worktree that runs a matrix with `CBGPU_LIB` set gets the hook. ENV is changed in place and returned."""
+    library = os.environ.get('CBGPU_LIB')
+    if library:
+        env['DYLD_INSERT_LIBRARIES'] = ':'.join(x for x in (env.get('DYLD_INSERT_LIBRARIES'), library) if x)
+        env['CBGPU_OUT'] = str(Path(out) / 'cbgpu.bin')
+        if os.environ.get('CONSOLE_BRIDGE_GPU'):
+            env['CONSOLE_BRIDGE_GPU'] = os.environ['CONSOLE_BRIDGE_GPU']
+    return env
+
+
 @contextlib.contextmanager
 def uninterruptible(drop_alarm=False):
     """Block SIGTERM, SIGINT and SIGALRM for the whole cleanup. The signals stay pending and arrive when the block ends, so a cancel sent during the
@@ -486,6 +499,7 @@ def _native(target, scenario, out, config):
         env.update(glft.shim_environment(glft.compile_shim(out / 'libglft.dylib'), glft_output))
         if method == 'glft-metal':
             env['GLFT_METAL'] = '1'
+    add_cbgpu_hook(env, out)
     # Execute only the published bundle's declared host. Never read its code.
     stderr = (out / 'app.log').open('w')
     process = subprocess.Popen([str(binary), *target.get('args', [])], cwd=(out if target['id'] in ENV_CONSOLE_PORTS else app.parent), env=env,
