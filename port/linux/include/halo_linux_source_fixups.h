@@ -32,6 +32,8 @@ float halo_menu_backdrop_seconds(int menu_scenario_loaded, float seconds);
 float game_time_get_tick_fraction(void);
 void render_interpolation_tick(void);
 void render_interpolation_reset(void);
+/* the game put this object somewhere else during the tick (enum motion_verdict_event, port/linux/game/motion_verdict.h) */
+void motion_verdict_note(long object_index, int event);
 void render_interpolation_frame_begin(void);
 /* the loop clock was read for this frame (main_update_time_unthrottled) */
 void render_interpolation_clock_read(void);

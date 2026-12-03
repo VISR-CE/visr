@@ -70,6 +70,29 @@ enum motion_verdict_reason
 	NUMBER_OF_MOTION_VERDICT_REASONS
 };
 
+/* what the game says it did to an object during a tick (motion_verdict_note): the callers that mean "this is somewhere
+else now", never the ones that move things in the ordinary way (object_set_position is called by physics, vehicles and
+every network correction) */
+enum motion_verdict_event
+{
+	_motion_verdict_event_none,
+	_motion_verdict_event_reset, /* object_reset: a script's teleport, an actor re-staged, a flag sent home */
+	_motion_verdict_event_player_teleport, /* player_teleport: a checkpoint's safe place, co-op catch-up */
+	_motion_verdict_event_teleporter, /* a multiplayer teleporter */
+	_motion_verdict_event_debug, /* a cheat's or a test's teleport */
+	NUMBER_OF_MOTION_VERDICT_EVENTS
+};
+
+static inline const char *motion_verdict_event_name(int event)
+{
+	static const char *const names[NUMBER_OF_MOTION_VERDICT_EVENTS] =
+	{
+		"none", "reset", "player teleport", "teleporter", "debug",
+	};
+
+	return (unsigned)event < NUMBER_OF_MOTION_VERDICT_EVENTS ? names[event] : "?";
+}
+
 /* what two ticks' snapshots of one object say */
 struct motion_verdict_object
 {

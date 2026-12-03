@@ -4136,6 +4136,7 @@ static void game_engine_update_teleporter(
 				&destination_flag->position,
 				&forward,
 				NULL);
+			motion_verdict_note(player->unit_index, 3 /* _motion_verdict_event_teleporter */);
 			if (player->local_player_index != NONE)
 				player_control_set_facing(player->local_player_index, &forward);
 

@@ -2258,6 +2258,8 @@ boolean player_teleport(
 		if (biped->object.parent_object_index != NONE)
 			unit_exit_seat_end(unit_index);
 		result = player_teleport_internal(player_index, source_unit_index, position);
+		if (result)
+			motion_verdict_note(player->unit_index, 2 /* _motion_verdict_event_player_teleport */);
 	}
 
 	return result;

@@ -97,14 +97,19 @@ unsigned long config_changes(void) { return config_revision; }  /* fake: the pro
 int config_boolean(const char *name) { return !strcmp(name, "debug.pose_snap_whole") && whole_snap_setting; }  /* fake: the probe switches the setting */
 int halo_frame_trace_enabled(void) { return 0; }
 void platform_log(const char *format, ...);
-struct object_datum { long definition_index; struct { long first_child_object_index, next_object_index; } object; };
+struct object_datum
+{
+	long definition_index;
+	struct { long first_child_object_index, next_object_index; real_vector3d translational_velocity; } object;
+};
 static struct object_datum *object_get(long object_index)
 {
-	static struct object_datum object = { 0, { NONE, NONE } }; /* (no children) */
+	static struct object_datum object = { 0, { NONE, NONE, { 0.0f, 0.0f, 0.0f } } }; /* (no children) */
 
 	(void)object_index;
 	return &object;
 }
+static short object_get_type(long object_index) { (void)object_index; return 0; }
 static long player_control_get_unit_index(short local_player_index) { (void)local_player_index; return NONE; }
 static const char *tag_get_name(long index) { (void)index; return ""; }
 #include "motion_verdict.h"

@@ -1238,6 +1238,9 @@ void object_reset(
 	object->object.angular_velocity = *global_zero_vector3d;
 	SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
 	object_type_reset(object_index);
+	/* the game's own "this is somewhere else now": every caller relocates
+	(a script's teleport, an actor re-staged, a flag sent home) */
+	motion_verdict_note(object_index, 1 /* _motion_verdict_event_reset */);
 
 	return;
 }
