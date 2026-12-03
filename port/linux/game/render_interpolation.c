@@ -839,6 +839,12 @@ void render_interpolation_tick(void)
 			interpolated_objects[index].object_index = NONE;
 	}
 
+	/* debug.frame_trace: the tick the census lines below are of, and whether a cinematic has it */
+	if (halo_frame_trace_enabled())
+	{
+		platform_log("frame trace tick: %ld game %ld cinematic %d", interpolation_tick, (long)game_time_get(),
+			(int)cinematic_in_progress());
+	}
 	object_iterator_new(&iterator, _object_mask_all, 0);
 	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
 	{
