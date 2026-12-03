@@ -192,34 +192,88 @@ GLFT_ENVIRONMENT = {'uncapped': {'HALO_NO_VSYNC': '1', 'HALO_MAX_FPS': '-1'}, 'c
 
 @contextlib.contextmanager
 def uninterruptible():
-    """Ignore SIGTERM, SIGINT and SIGALRM while the game and its log stream are stopped, so a canceled job or a window cap cannot cut the cleanup
-    short and leave the game running (Dec 2 architecture review)."""
-    signals = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
-    previous = {number: signal.signal(number, signal.SIG_IGN) for number in signals}
+    """Block SIGTERM, SIGINT and SIGALRM while the game and its log stream are stopped. The signals stay pending and arrive when the block ends, so a
+    cancel sent during the cleanup is not lost (`SIG_IGN` dropped it, and the canceled job kept the host) and cannot cut the cleanup short."""
+    blocked = {signal.SIGTERM, signal.SIGINT, signal.SIGALRM}
+    signal.pthread_sigmask(signal.SIG_BLOCK, blocked)
     try:
         yield
     finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, blocked)
+
+
+def group_alive(pgid):
+    """Whether any process is left in the process group PGID."""
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def stop_child(child, group=False):
-    """Stop a child process (its whole process group when GROUP: the game starts its own session), killing it after 10 seconds of grace."""
-    if child is None or child.poll() is not None:
+    """Stop a child process. With GROUP the game's whole process group is stopped, whether or not its leader is still running (the game starts
+    its own session): SIGTERM, up to 10 seconds of grace while the leader is reaped, then SIGKILL."""
+    if child is None:
         return
-    send = (lambda number: os.killpg(child.pid, number)) if group else child.send_signal
-    try:
-        send(signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    try:
-        child.wait(timeout=10)
-    except subprocess.TimeoutExpired:
+    if not group:
+        if child.poll() is not None:
+            return
+        child.send_signal(signal.SIGTERM)
         try:
-            send(signal.SIGKILL)
+            child.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+        return
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    deadline = time.monotonic() + 10
+    while group_alive(child.pid) and time.monotonic() < deadline:
+        child.poll()                       # reaps the leader: a zombie leader keeps the group visible
+        time.sleep(0.1)
+    if group_alive(child.pid):
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        child.wait()
+    child.wait()
+
+
+GAME_RECORD = 'game.pgid'
+
+
+def record_game(folder, process, binary):
+    """Note the game's process group in the window's run folder. A hard kill of the refresh itself (SIGKILL) skips every cleanup, so the next run's
+    `sweep_orphans` reads these records and stops what is left."""
+    (folder / GAME_RECORD).write_text(json.dumps({'pgid': process.pid, 'binary': str(binary)}))
+
+
+def sweep_orphans(root, ps_lines=None):
+    """Stop games a killed refresh left behind: for every run folder under ROOT with a `game.pgid` record, kill the group's processes whose command
+    line still names the recorded binary (a reused process group id is left alone), then delete the record. Returns the pgids it stopped."""
+    stopped = []
+    for record_file in sorted(Path(root).glob('*/*/' + GAME_RECORD)):
+        try:
+            record = json.loads(record_file.read_text())
+            pgid, binary = int(record['pgid']), record['binary']
+        except (ValueError, KeyError, OSError):
+            continue
+        listing = ps_lines if ps_lines is not None else subprocess.run(
+            ['ps', '-axo', 'pgid=,pid=,command='], capture_output=True, text=True).stdout.splitlines()
+        members = [line.split(None, 2) for line in listing if line.split(None, 1)[:1] == [str(pgid)]]
+        if members and all(len(member) == 3 and binary in member[2] for member in members):
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+                stopped.append(pgid)
+            except ProcessLookupError:
+                pass
+        record_file.unlink(missing_ok=True)
+    return stopped
 
 
 def timing_method(target, config):
@@ -429,6 +483,7 @@ def _native(target, scenario, out, config):
     stderr = (out / 'app.log').open('w')
     process = subprocess.Popen([str(binary), *target.get('args', [])], cwd=(out if target['id'] in ENV_CONSOLE_PORTS else app.parent), env=env,
                                stdout=stderr, stderr=stderr, start_new_session=True)
+    record_game(out, process, binary)
     connection = None
     logger = None
     log_stream = None
@@ -560,6 +615,7 @@ def _native(target, scenario, out, config):
         with uninterruptible():
             stop_child(logger)
             stop_child(process, group=True)
+            (out / GAME_RECORD).unlink(missing_ok=True)
         if log_stream:
             log_stream.close()
         stderr.close()

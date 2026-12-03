@@ -93,9 +93,14 @@ def test_a_window_cap_survives_an_adapter_that_swallows_runtime_errors(tmp_path,
 def test_the_cap_is_derived_from_the_window_not_one_number():
     m = engine()
     assert m.window_cap_seconds(None, {}) == 900
-    assert m.window_cap_seconds({'warmup_s': 15, 'sample_s': 60}, {}) == 300 + 2 * 75
-    assert m.window_cap_seconds({'expected_ticks': 3790}, {}) == int(300 + 2 * 3790 / 30)
+    assert m.window_cap_seconds({'warmup_s': 15, 'sample_s': 60}, {}) == 300 + 90 + 2 * 75
+    assert m.window_cap_seconds({'expected_ticks': 3790}, {}) == int(300 + 90 + 2 * 3790 / 30)
     assert m.window_cap_seconds({'warmup_s': 15, 'sample_s': 60}, {'window_cap_seconds': 50}) == 50
+    # the 90 s native delay, a 20 s warm-up and a startup deadline of 120 s add to every attempt, and the baseline policy runs three attempts
+    config = {'native_delay_seconds': 90, 'warmup_seconds': 20, 'startup_seconds': 120, 'cpu_policy': 'baseline'}
+    assert m.window_cap_seconds({'warmup_s': 15, 'sample_s': 60}, config) == 3 * (300 + 120 + 20 + 90 + 2 * 75)
+    assert m.window_cap_seconds(None, {'cpu_policy': 'baseline'}) == 3 * 900
+    assert m.window_cap_seconds({'warmup_s': 15, 'sample_s': 60}, {'native_delay_seconds': 90}) == 300 + 90 + 90 + 2 * 75
 
 
 def test_a_third_round_is_skipped_after_two_identical_deterministic_failures(tmp_path, monkeypatch):
@@ -113,7 +118,7 @@ def test_a_third_round_is_skipped_after_two_identical_deterministic_failures(tmp
 
 def test_codes_that_can_be_transient_always_run_three_rounds(tmp_path, monkeypatch):
     m = engine()
-    for message in ('boom', 'app-exited', 'short-window'):
+    for message in ('boom', 'app-exited', 'short-window', 'scenario-not-ready'):
         calls = []
         def failing(target, scenario, *args):
             calls.append(scenario)
@@ -170,17 +175,54 @@ def test_an_interrupted_summary_is_an_independent_copy():
     assert stop.value.code == 143
 
 
-def test_the_game_cannot_survive_a_cancel_during_cleanup():
+def test_a_cancel_during_cleanup_arrives_after_the_cleanup(monkeypatch):
     import os, signal, subprocess, time
     m = engine()
+    previous = signal.signal(signal.SIGTERM, m.terminated)       # what refresh installs for the run
     child = subprocess.Popen(['/bin/sh', '-c', 'sleep 60 & wait'], start_new_session=True)
-    time.sleep(0.3)
-    with m.adapters.uninterruptible():
-        os.kill(os.getpid(), signal.SIGTERM)      # a cancel arriving during the cleanup is held off
-        m.adapters.stop_child(child, group=True)
-    time.sleep(0.2)
-    with pytest.raises(ProcessLookupError):
-        os.killpg(child.pid, 0)                   # the whole group, the sleeping grandchild too, is gone
+    try:
+        time.sleep(0.3)
+        with pytest.raises(SystemExit):                           # the held-off SIGTERM is delivered when the cleanup ends, not dropped
+            with m.adapters.uninterruptible():
+                os.kill(os.getpid(), signal.SIGTERM)
+                m.adapters.stop_child(child, group=True)
+                assert not m.adapters.group_alive(child.pid)      # the cleanup finished first
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        if m.adapters.group_alive(child.pid):
+            os.killpg(child.pid, signal.SIGKILL)
+
+
+def test_the_group_is_stopped_even_when_its_leader_already_exited():
+    import os, signal, subprocess, time
+    m = engine()
+    child = subprocess.Popen(['/bin/sh', '-c', 'sleep 60 & exit 0'], start_new_session=True)
+    time.sleep(0.5)
+    assert child.poll() == 0 and m.adapters.group_alive(child.pid)     # the leader is gone, the sleeper is not
+    m.adapters.stop_child(child, group=True)
+    assert not m.adapters.group_alive(child.pid)
+
+
+def test_a_game_left_by_a_killed_refresh_is_found_and_stopped(tmp_path):
+    import os, signal, subprocess, time
+    m = engine()
+    orphan = subprocess.Popen(['/bin/sleep', '61'], start_new_session=True)
+    reused = subprocess.Popen(['/bin/sleep', '62'], start_new_session=True)
+    try:
+        for child, binary in ((orphan, '/bin/sleep 61'), (reused, '/Applications/Other.app/Contents/MacOS/Other')):
+            folder = tmp_path / '20260101T000000Z' / f'visr-c10-{child.pid}'
+            folder.mkdir(parents=True)
+            m.adapters.record_game(folder, child, binary)
+        time.sleep(0.3)
+        assert m.adapters.sweep_orphans(tmp_path) == [orphan.pid]
+        orphan.wait(timeout=5)
+        assert m.adapters.group_alive(reused.pid)                  # a record whose command does not match is left alone
+        assert not list(tmp_path.glob('*/*/game.pgid'))            # every record is consumed
+    finally:
+        for child in (orphan, reused):
+            if child.poll() is None:
+                child.kill()
+                child.wait()
 
 
 def test_native_qualification_is_bound_to_release_hash():

@@ -229,8 +229,9 @@ def read_trace_timeline(folder):
 WINDOW_FLOOR_SECONDS = 300
 WINDOW_DEFAULT_CAP_SECONDS = 900
 # Failures that repeat exactly: a window that fails with one of these twice in a row is not run a third time. Codes that can be transient
-# (`adapter-failed`, `app-exited`, `window-timeout`, `app-not-frontmost`, `short-window`, ...) always run all three rounds.
-DETERMINISTIC_FAILURES = {'players-missing', 'cutscene-incomplete', 'scenario-not-ready', 'no-trace-timeline'}
+# (`adapter-failed`, `app-exited`, `window-timeout`, `app-not-frontmost`, `short-window`, `scenario-not-ready` (a startup deadline a slow host can
+# miss), ...) always run all three rounds.
+DETERMINISTIC_FAILURES = {'players-missing', 'cutscene-incomplete', 'no-trace-timeline'}
 
 
 class WindowTimeout(BaseException):
@@ -239,15 +240,19 @@ class WindowTimeout(BaseException):
 
 
 def window_cap_seconds(win, config):
-    """Wall-clock cap of one window: `window_cap_seconds` from the config, else twice the window's nominal length (warm-up plus sample, or its
-    script ticks at 30 per second) on top of a fixed 300 s for launch, level load and trace collection. A window the table does not describe
-    gets 900 s."""
+    """Wall-clock cap of one window: `window_cap_seconds` from the config, else per attempt a fixed 300 s (launch, level load, trace collection),
+    the config's startup deadline (`startup_seconds`, 90 s), `warmup_seconds` and `native_delay_seconds`, and twice the window's nominal length
+    (warm-up plus sample, or its script ticks at 30 per second); a `cpu_policy` of `baseline` retries a quiet-host failure, three attempts in all
+    (adapters.py), so the cap covers all of them. A window the table does not describe gets 900 s per attempt."""
     if config.get('window_cap_seconds'):
         return config['window_cap_seconds']
+    attempts = 3 if config.get('cpu_policy') == 'baseline' else 1
     if not win:
-        return WINDOW_DEFAULT_CAP_SECONDS
+        return WINDOW_DEFAULT_CAP_SECONDS * attempts
     nominal = (win.get('expected_ticks') or win.get('ticks') or 0) / 30 or (win.get('warmup_s', 15) + win.get('sample_s', 60))
-    return int(WINDOW_FLOOR_SECONDS + 2 * nominal)
+    per_attempt = (WINDOW_FLOOR_SECONDS + config.get('startup_seconds', 90) + config.get('warmup_seconds', 0)
+                   + config.get('native_delay_seconds', 0) + 2 * nominal)
+    return int(attempts * per_attempt)
 
 
 def run_with_cap(function, seconds):
@@ -452,6 +457,7 @@ def refresh(config, summary_path, page_path):
     window_keys = windows.resolve(config)
     window_table = windows.load()
     start = time.monotonic()
+    adapters.sweep_orphans(Path(config['output']).resolve())    # games a hard-killed earlier run left behind
     out = Path(config['output']).resolve() / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     out.mkdir(parents=True)
     machine, os_name = config['public_machine'], host_os()
