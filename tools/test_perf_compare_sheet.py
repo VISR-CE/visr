@@ -1244,11 +1244,14 @@ def test_every_devices_frame_budget_is_its_play_cap_or_the_lowest_cap_of_its_run
     for item in charts.load_specs(ROOT / "docs/benchmarks/charts", rows):
         if not item["query"].get("budget"):
             continue
-        for device in charts.devices(charts.visible_rows([row for row in rows if row["platform"] == item["query"]["platform"]], texts)):
+        shown = charts.devices(charts.visible_rows([row for row in rows if row["platform"] == item["query"]["platform"]], texts))
+        missing = sorted(d["label"] for d in shown if d["label"] not in expected)
+        assert not missing, f"add the play cap of {missing} to `expected` in this test"
+        for device in shown:
             built = charts.model(rows, item["query"], "campaign", device["label"], texts)
             assert built["budget_ms"] == pytest.approx(1000 / expected[device["label"]]), device["label"]
             seen.add(device["label"])
-    assert seen == set(expected)
+    assert seen == set(expected), f"`expected` lists devices that no budget chart shows: {sorted(set(expected) - seen)}"
 
 
 def test_the_apple_tv_4k_chart_draws_the_beeman_build_from_the_frozen_rows():
@@ -1408,12 +1411,15 @@ def test_hidden_devices_leave_no_port_or_build_out_of_the_page_silently():
 
 def test_the_picker_and_paragraph_use_each_devices_plain_name():
     rows, texts = snapshot(), charts.load_device_text()
-    names = {}
+    names, catalog = {}, {}
     for platform in ("iPhone/iPad", "Mac", "Apple TV", "Vision Pro"):
         platform_rows = charts.visible_rows([row for row in rows if row["platform"] == platform], texts)
-        names[platform] = [d["name"] for d in charts.devices(platform_rows, "", texts)]
-    assert names == {"iPhone/iPad": ["iPad Air (A14)", "iPad Pro (A10X)", "iPad Pro (M1)", "iPhone 12 Pro (A14)", "iPhone 17 Pro (A19 Pro)", "iPhone Duo (A20 Pro)"],
-                     "Mac": ["Mac mini M4", "Mac mini M6"], "Apple TV": ["Apple TV 4K", "Apple TV HD"], "Vision Pro": ["M2 Vision Pro"]}
+        shown = charts.devices(platform_rows, "", texts)
+        names[platform] = [d["name"] for d in shown]
+        # The name is devices.toml's `display` (the device's label when the catalog has none), so a new device needs no edit here.
+        catalog[platform] = sorted(texts.get(d["label"], {}).get("display") or d["label"] for d in shown)
+    assert names == catalog
+    assert "iPhone 17 Pro (A19 Pro)" in names["iPhone/iPad"] and "Apple TV HD" in names["Apple TV"] and "M2 Vision Pro" in names["Vision Pro"]
     query = {"platform": "iPhone/iPad", "metrics": ["fps_avg"], "filter": {}}
     built = charts.model(rows, query, "campaign", "A19 Pro iPhone 17 Pro", texts)
     assert (built["box"], built["name"]) == ("A19 Pro iPhone 17 Pro", "iPhone 17 Pro (A19 Pro)")
