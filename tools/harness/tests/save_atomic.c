@@ -502,19 +502,28 @@ static unsigned long XCreateSaveGame(const char *root_path, const wchar_t *name,
 	return 0;
 }
 
-/* the folder and everything in it, a file at a time: an app can end between any two */
+/* the folder and everything in it, a file at a time, whatever the files are called (as the port's does, by
+   listing the folder): an app can end between any two */
 static unsigned long XDeleteSaveGame(const char *root_path, const wchar_t *name)
 {
-	static const char *const names[] = { "blam.sav", "blam.lst", "savegame.bin", "SaveMeta.xbx" };
-	char directory[300], path[1024], file[1100];
-	unsigned index;
+	char directory[300], path[1024], file[1400], names[16][256];
+	struct dirent *entry;
+	int count = 0, index;
+	DIR *folder;
 
 	save_folder(root_path, name, directory, sizeof(directory));
 	host_path_of(directory, path, sizeof(path));
-	for (index = 0; index < sizeof(names) / sizeof(*names); index++)
+	folder = opendir(path);
+	if (!folder)
+		return 1;
+	while ((entry = readdir(folder)) != NULL && count < 16)
+		if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+			snprintf(names[count++], sizeof(names[0]), "%s", entry->d_name);
+	closedir(folder);
+	for (index = 0; index < count; index++)
 	{
 		snprintf(file, sizeof(file), "%s/%s", path, names[index]);
-		if (access(file, F_OK) == 0 && step(0) != STEP_FAIL)
+		if (step(0) != STEP_FAIL)
 			unlink(file);
 	}
 	if (step(0) == STEP_FAIL)
