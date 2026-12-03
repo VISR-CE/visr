@@ -1,6 +1,7 @@
 """Black-box Mac adapters. Raw logs stay in the private output directory."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import plistlib
 import re
 import socket
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -186,6 +188,38 @@ GLFT_PORTS = ('chupathingy',)
 # Chupathingy has no config.toml; its documented environment switches set the frame limit (found in its release notes
 # and settings help). Uncapped is vsync off and no frame limit.
 GLFT_ENVIRONMENT = {'uncapped': {'HALO_NO_VSYNC': '1', 'HALO_MAX_FPS': '-1'}, 'capped': {'HALO_MAX_FPS': '60'}}
+
+
+@contextlib.contextmanager
+def uninterruptible():
+    """Ignore SIGTERM, SIGINT and SIGALRM while the game and its log stream are stopped, so a canceled job or a window cap cannot cut the cleanup
+    short and leave the game running (Dec 2 architecture review)."""
+    signals = (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)
+    previous = {number: signal.signal(number, signal.SIG_IGN) for number in signals}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+def stop_child(child, group=False):
+    """Stop a child process (its whole process group when GROUP: the game starts its own session), killing it after 10 seconds of grace."""
+    if child is None or child.poll() is not None:
+        return
+    send = (lambda number: os.killpg(child.pid, number)) if group else child.send_signal
+    try:
+        send(signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        child.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        try:
+            send(signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        child.wait()
 
 
 def timing_method(target, config):
@@ -394,7 +428,7 @@ def _native(target, scenario, out, config):
     # Execute only the published bundle's declared host. Never read its code.
     stderr = (out / 'app.log').open('w')
     process = subprocess.Popen([str(binary), *target.get('args', [])], cwd=(out if target['id'] in ENV_CONSOLE_PORTS else app.parent), env=env,
-                               stdout=stderr, stderr=stderr)
+                               stdout=stderr, stderr=stderr, start_new_session=True)
     connection = None
     logger = None
     log_stream = None
@@ -523,14 +557,9 @@ def _native(target, scenario, out, config):
     finally:
         if connection:
             connection.close()
-        for child in (logger, process):
-            if child is not None and child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
+        with uninterruptible():
+            stop_child(logger)
+            stop_child(process, group=True)
         if log_stream:
             log_stream.close()
         stderr.close()

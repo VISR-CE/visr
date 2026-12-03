@@ -63,33 +63,124 @@ def test_a_window_with_no_trace_timeline_has_its_own_failure_code(tmp_path):
     assert m.read_trace_timeline(tmp_path) == {'pid': 1, 'traces': []}
 
 
-def test_a_window_that_runs_too_long_gives_up_with_its_own_code():
+def refresh_with(m, monkeypatch, tmp_path, native, windows=('c10',), **extra):
+    """Drive the real refresh loop with a fake adapter; returns (exit code, the matrix-summary.json it wrote or None)."""
+    monkeypatch.setattr(m, 'fetch', lambda *args: {'version': 'v1', 'sha256': 'a' * 64})
+    monkeypatch.setattr(m.adapters, 'host_state', lambda **kwargs: {})
+    monkeypatch.setattr(m.adapters, 'native', native)
+    config = {'output': str(tmp_path / 'raw'), 'public_machine': 'Mac mini (M4)', 'targets': [{'id': 'visr'}],
+              'windows': list(windows), **extra}
+    code = m.refresh(config, tmp_path / 'summary.json', tmp_path / 'page.md')
+    written = sorted((tmp_path / 'raw').glob('*/matrix-summary.json'))
+    return code, (json.loads(written[-1].read_text()) if written else None)
+
+
+def test_a_window_cap_survives_an_adapter_that_swallows_runtime_errors(tmp_path, monkeypatch):
     m = engine()
-    with pytest.raises(RuntimeError) as slow:
-        m.run_with_cap(lambda: __import__('time').sleep(5), 1)
-    assert m.failure_code(slow.value) == 'window-timeout'
-    assert m.run_with_cap(lambda: 'done', 5) == 'done'
+    def stubborn(target, scenario, *args):
+        deadline = __import__('time').monotonic() + 8
+        while __import__('time').monotonic() < deadline:     # the safari adapters retry on RuntimeError like this
+            try:
+                __import__('time').sleep(0.1)
+            except RuntimeError:
+                pass
+        raise RuntimeError('scenario-not-ready')
+    code, summary = refresh_with(m, monkeypatch, tmp_path, stubborn, window_cap_seconds=1)
+    assert code == 1
+    assert summary['records'][0]['reason'] == 'window-timeout'
 
 
-def test_a_third_round_is_skipped_after_two_identical_failures():
+def test_the_cap_is_derived_from_the_window_not_one_number():
     m = engine()
-    assert m.repeats_same_failure({('c10', 0): 'players-missing', ('c10', 1): 'players-missing'}, 'c10')
-    assert not m.repeats_same_failure({('c10', 0): 'players-missing', ('c10', 1): 'no-intervals'}, 'c10')
-    assert not m.repeats_same_failure({('c10', 0): 'players-missing'}, 'c10')
-    assert not m.repeats_same_failure({}, 'c10')
+    assert m.window_cap_seconds(None, {}) == 900
+    assert m.window_cap_seconds({'warmup_s': 15, 'sample_s': 60}, {}) == 300 + 2 * 75
+    assert m.window_cap_seconds({'expected_ticks': 3790}, {}) == int(300 + 2 * 3790 / 30)
+    assert m.window_cap_seconds({'warmup_s': 15, 'sample_s': 60}, {'window_cap_seconds': 50}) == 50
 
 
-def test_an_interrupted_run_keeps_what_it_finished():
+def test_a_third_round_is_skipped_after_two_identical_deterministic_failures(tmp_path, monkeypatch):
+    m = engine()
+    calls = []
+    def players_missing(target, scenario, *args):
+        calls.append(scenario)
+        raise RuntimeError('players-missing')
+    code, summary = refresh_with(m, monkeypatch, tmp_path, players_missing)
+    assert calls == ['c10', 'c10']
+    entry = summary['records'][0]['window_status']['c10']
+    assert entry['status'] == 'not_measured' and entry['skipped']
+    assert entry['reason'] == 'skipped after two identical failures: players-missing'
+
+
+def test_codes_that_can_be_transient_always_run_three_rounds(tmp_path, monkeypatch):
+    m = engine()
+    for message in ('boom', 'app-exited', 'short-window'):
+        calls = []
+        def failing(target, scenario, *args):
+            calls.append(scenario)
+            raise RuntimeError(message)
+        refresh_with(m, monkeypatch, tmp_path / message, failing)
+        assert calls == ['c10', 'c10', 'c10'], message
+
+
+def test_a_skipped_window_keeps_the_target_incomplete():
+    m = engine()
+    runs = [{'scenario': 'b30', 'round': n} for n in (1, 2, 3)]
+    record = {'runs': runs, 'window_status': {'c10': {'status': 'not_measured', 'reason': 'x', 'skipped': True}}}
+    assert m.tally_status(record, ['c10', 'b30']) == 'incomplete'
+    record['window_status'] = {'c10': {'status': 'not_measured', 'reason': 'no unattended console'}}
+    assert m.tally_status(record, ['c10', 'b30']) == 'ok'     # a window the target cannot run at all still leaves the expected count
+    assert m.tally_status({'runs': [], 'window_status': {}}, ['c10']) == 'unavailable'
+
+
+def test_an_interrupted_run_keeps_its_partial_matrix_out_of_the_public_summary(tmp_path, monkeypatch):
+    m = engine()
+    calls = []
+    def stopped(target, scenario, *args):
+        calls.append(scenario)
+        if len(calls) == 1:
+            raise RuntimeError('players-missing')
+        raise SystemExit(143)
+    with pytest.raises(SystemExit):
+        refresh_with(m, monkeypatch, tmp_path, stopped, windows=('c10', 'b30'))
+    written = sorted((tmp_path / 'raw').glob('*/matrix-summary.json'))
+    record = json.loads(written[-1].read_text())['records'][0]
+    assert record['status'] == 'unavailable' and record['interrupted'] is True
+    assert not (tmp_path / 'summary.json').exists() and not (tmp_path / 'page.md').exists()
+    assert not list((tmp_path / 'raw').glob('*/*.tmp'))
+
+
+def test_summary_writes_are_atomic(tmp_path):
+    m = engine()
+    target = tmp_path / 'matrix-summary.json'
+    target.write_text('old')
+    m.write_atomic(target, 'new')
+    assert target.read_text() == 'new' and not (tmp_path / 'matrix-summary.json.tmp').exists()
+
+
+def test_an_interrupted_summary_is_an_independent_copy():
     m = engine()
     summary = {'schema': 2, 'records': [{'status': 'pending', 'runs': [{'scenario': 'c10'}]}, {'status': 'pending', 'runs': []},
                                        {'status': 'ok', 'runs': [{'scenario': 'c10'}]}]}
     interim = m.interim_summary(summary)
     assert [r['status'] for r in interim['records']] == ['incomplete', 'unavailable', 'ok']
-    assert interim['records'][0]['reason'] == 'interrupted'
-    assert summary['records'][0]['status'] == 'pending'    # the live summary is not changed
+    assert summary['records'][0]['status'] == 'pending'
+    assert m.settle_pending(summary) is True and summary['records'][0]['status'] == 'incomplete'
     with pytest.raises(SystemExit) as stop:
         m.terminated(15, None)
     assert stop.value.code == 143
+
+
+def test_the_game_cannot_survive_a_cancel_during_cleanup():
+    import os, signal, subprocess, time
+    m = engine()
+    child = subprocess.Popen(['/bin/sh', '-c', 'sleep 60 & wait'], start_new_session=True)
+    time.sleep(0.3)
+    with m.adapters.uninterruptible():
+        os.kill(os.getpid(), signal.SIGTERM)      # a cancel arriving during the cleanup is held off
+        m.adapters.stop_child(child, group=True)
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        os.killpg(child.pid, 0)                   # the whole group, the sleeping grandchild too, is gone
 
 
 def test_native_qualification_is_bound_to_release_hash():

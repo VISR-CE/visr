@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import fnmatch
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -225,11 +226,28 @@ def read_trace_timeline(folder):
     return json.loads(path.read_text())
 
 
-WINDOW_CAP_SECONDS = 900
+WINDOW_FLOOR_SECONDS = 300
+WINDOW_DEFAULT_CAP_SECONDS = 900
+# Failures that repeat exactly: a window that fails with one of these twice in a row is not run a third time. Codes that can be transient
+# (`adapter-failed`, `app-exited`, `window-timeout`, `app-not-frontmost`, `short-window`, ...) always run all three rounds.
+DETERMINISTIC_FAILURES = {'players-missing', 'cutscene-incomplete', 'scenario-not-ready', 'no-trace-timeline'}
 
 
-class WindowTimeout(RuntimeError):
-    """A window ran past its wall-clock cap; its reason code is `window-timeout`."""
+class WindowTimeout(BaseException):
+    """A window ran past its wall-clock cap; its reason code is `window-timeout`. A `BaseException` on purpose: the adapters' `except RuntimeError`
+    retry loops must not swallow it (they turned it into `scenario-not-ready` and the cap was lost)."""
+
+
+def window_cap_seconds(win, config):
+    """Wall-clock cap of one window: `window_cap_seconds` from the config, else twice the window's nominal length (warm-up plus sample, or its
+    script ticks at 30 per second) on top of a fixed 300 s for launch, level load and trace collection. A window the table does not describe
+    gets 900 s."""
+    if config.get('window_cap_seconds'):
+        return config['window_cap_seconds']
+    if not win:
+        return WINDOW_DEFAULT_CAP_SECONDS
+    nominal = (win.get('expected_ticks') or win.get('ticks') or 0) / 30 or (win.get('warmup_s', 15) + win.get('sample_s', 60))
+    return int(WINDOW_FLOOR_SECONDS + 2 * nominal)
 
 
 def run_with_cap(function, seconds):
@@ -247,26 +265,53 @@ def run_with_cap(function, seconds):
 
 
 def repeats_same_failure(history, scenario):
-    """True when the last two rounds of SCENARIO failed with the same reason code: a third round would fail the same way, so it is skipped.
-    HISTORY maps (scenario, round index) to the reason of a failed round."""
+    """True when the last two rounds of SCENARIO failed with the same deterministic reason code (DETERMINISTIC_FAILURES): a third round would
+    fail the same way, so it is skipped. HISTORY maps (scenario, round index) to the reason code of a failed round."""
     last = [history.get((scenario, index)) for index in (0, 1)]
-    return bool(last[0]) and last[0] == last[1]
+    return last[0] in DETERMINISTIC_FAILURES and last[0] == last[1]
+
+
+def tally_status(record, window_keys):
+    """The record's status once every round ran. Windows the target cannot run at all (no console) leave the expected count; a window skipped
+    after two identical failures (`skipped`) stays in it, so the target is `incomplete`, never `ok`."""
+    excluded = sum(1 for entry in record.get('window_status', {}).values() if not entry.get('skipped'))
+    if record['runs'] and len(record['runs']) == 3 * (len(window_keys) - excluded):
+        return 'ok'
+    return 'incomplete' if record['runs'] else 'unavailable'
+
+
+def settle_pending(summary):
+    """Give every record still `pending` (a run stopped before its final tally) the status of what it holds: `incomplete` with runs, else
+    `unavailable`, reason `interrupted`. Returns whether any record was pending."""
+    found = False
+    for record in summary['records']:
+        if record['status'] == 'pending':
+            found = True
+            record['status'] = 'incomplete' if record['runs'] else 'unavailable'
+            record['reason'] = record.get('reason') or 'interrupted'
+            record['interrupted'] = True
+    return found
+
+
+def interim_summary(summary):
+    """A copy of the summary as it stands mid-run (see settle_pending), written after every window so a run that is canceled or killed keeps what
+    it finished. The live summary is not changed."""
+    interim = json.loads(json.dumps(summary))
+    settle_pending(interim)
+    return interim
+
+
+def write_atomic(path, text):
+    """Write PATH through a temporary file and a rename, so a kill mid-write never leaves a half-written summary."""
+    path = Path(path)
+    temporary = path.with_name(path.name + '.tmp')
+    temporary.write_text(text)
+    os.replace(temporary, path)
 
 
 def terminated(signum, frame):
     """SIGTERM (a canceled job) ends the run through `SystemExit`, so the `finally` block of `refresh` still writes the summary."""
     raise SystemExit(128 + signum)
-
-
-def interim_summary(summary):
-    """The summary as it stands mid-run: records that hold runs are `incomplete`, the rest keep their status. Written after every window so a
-    run that is canceled or killed keeps what it finished."""
-    interim = json.loads(json.dumps(summary))
-    for record in interim['records']:
-        if record.get('status') == 'pending':
-            record['status'] = 'incomplete' if record.get('runs') else 'unavailable'
-            record.setdefault('reason', 'interrupted')
-    return interim
 
 
 def failure_code(error):
@@ -276,7 +321,7 @@ def failure_code(error):
         return 'permission-denied'
     message = str(error)
     known = {'host-not-quiet', 'display-locked', 'console-unavailable', 'scenario-not-ready',
-             'browser-game-setup-required', 'app-exited', 'browser-hidden', 'no-intervals', 'no-gpu-time', 'no-trace-timeline', 'window-timeout',
+             'browser-game-setup-required', 'app-exited', 'browser-hidden', 'no-intervals', 'no-gpu-time', 'no-trace-timeline', 'window-timeout', 'players-missing', 'cutscene-incomplete',
              'scene-unverified', 'short-window', *rejects.CODES, 'app-not-frontmost', 'app-window-unavailable', 'resolution-mismatch'}
     return message if message in known else 'adapter-failed'
 
@@ -493,8 +538,9 @@ def refresh(config, summary_path, page_path):
                         continue
                     mine = history.setdefault(target['id'], {})
                     if round_index == 2 and repeats_same_failure(mine, scenario) and not any(r['scenario'] == scenario for r in record['runs']):
-                        record.setdefault('window_status', {})[scenario] = {'status': 'not_measured', 'reason': mine[(scenario, 1)]}
-                        errors.append({'target': target['id'], 'scenario': scenario, 'round': 3, 'error': 'skipped: failed twice with ' + mine[(scenario, 1)]})
+                        reason = 'skipped after two identical failures: ' + mine[(scenario, 1)]
+                        record.setdefault('window_status', {})[scenario] = {'status': 'not_measured', 'reason': reason, 'skipped': True}
+                        errors.append({'target': target['id'], 'scenario': scenario, 'round': 3, 'error': reason})
                         continue
                     round_key = (target['id'], scenario, round_index)
                     tries = retries.get(round_key, 0) + gpu_retries.get(round_key, 0)
@@ -507,8 +553,7 @@ def refresh(config, summary_path, page_path):
                         (folder / 'host-before.json').write_text(json.dumps(before))
                         adapter = adapters.safari if target['id'] == 'opence-web' else adapters.native
                         run_config = {**config, 'metal_swap_shim': True} if retries.get(round_key, 0) and target['id'] != 'opence-web' else config
-                        run_record = run_with_cap(lambda: adapter(target, scenario, folder, run_config),
-                                                  config.get('window_cap_seconds', WINDOW_CAP_SECONDS))
+                        run_record = run_with_cap(lambda: adapter(target, scenario, folder, run_config), window_cap_seconds(win, config))
                         if target['id'] != 'opence-web' and run_record.get('scene_verified') and run_record['resolution'] != target.get('drawable', config.get('drawable', '1280x960')).replace('x', '×'):
                             raise RuntimeError('resolution-mismatch')
                         if target['id'] == 'opence-web':
@@ -575,7 +620,7 @@ def refresh(config, summary_path, page_path):
                         raise adapters.PermissionDenied(f'run {target["id"]}: {error}') from error
                     except adapters.PermissionDenied:
                         raise
-                    except Exception as error:
+                    except (Exception, WindowTimeout) as error:
                         record['reason'] = failure_code(error)
                         if record['reason'] == 'no-gpu-time':
                             # Frames but no GPU time: repeat the round on the same method (no swap shim, which has no GPU time at all).
@@ -609,7 +654,7 @@ def refresh(config, summary_path, page_path):
                         errors.append({'target': target['id'], 'scenario': scenario, 'round': round_index + 1,
                                        'error': str(error)})
                     finally:
-                        (out / 'matrix-summary.json').write_text(json.dumps(interim_summary(summary), indent=2, sort_keys=True) + '\n')
+                        write_atomic(out / 'matrix-summary.json', json.dumps(interim_summary(summary), indent=2, sort_keys=True) + '\n')
             (out / 'errors.json').write_text(json.dumps(errors, indent=2))
         for record in summary['records']:
             for key in window_keys:
@@ -618,13 +663,9 @@ def refresh(config, summary_path, page_path):
                     mine = sorted((r for r in record['runs'] if r['scenario'] == key), key=lambda r: r['round'])
                     for index, found in rejects.outliers(win, [r['fingerprint'] for r in mine]).items():
                         mine[index]['flags'] = found
-            if record['runs'] and len(record['runs']) == 3 * (len(window_keys) - len(record.get('window_status', {}))):
-                record['status'] = 'ok'
+            record['status'] = tally_status(record, window_keys)
+            if record['status'] == 'ok':
                 record['reason'] = ''
-            elif record['runs']:
-                record['status'] = 'incomplete'
-            else:
-                record['status'] = 'unavailable'
     except adapters.PermissionDenied as error:
         denied = error
         errors.append({'permission_denied': str(error)})
@@ -632,21 +673,24 @@ def refresh(config, summary_path, page_path):
             if record['status'] == 'pending':
                 record.update(status='unavailable', reason='permission-denied')
     finally:
-        signal.signal(signal.SIGTERM, previous_sigterm)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)    # the writes below finish even if a second SIGTERM arrives
+        interrupted = settle_pending(summary)           # a run stopped before its final tally keeps what it finished
         for record in summary['records']:
-            if record['status'] == 'pending':    # interrupted before the final tally: keep what ran
-                record['status'] = 'incomplete' if record['runs'] else 'unavailable'
-                record['reason'] = record.get('reason') or 'interrupted'
             record['matrix_seconds'] = round(time.monotonic() - start, 1)
-        (out / 'errors.json').write_text(json.dumps(errors, indent=2))
-        (out / 'errors.json').write_text(json.dumps(errors, indent=2))
-        # The private copy is this matrix alone; the public summary keeps every earlier record.
-        (out / 'matrix-summary.json').write_text(json.dumps(summary, indent=2, sort_keys=True) + '\n')
-        retained = json.loads(summary_path.read_text()) if summary_path.exists() else {'schema': 2}
-        merged = merge(retained, summary)
-        summary_path.write_text(json.dumps(merged, indent=2, sort_keys=True) + '\n')
-        write_outputs(page_path, merged)
-        print(f'Refresh: {round(time.monotonic() - start, 1)} seconds; private evidence: {out}')
+        write_atomic(out / 'errors.json', json.dumps(errors, indent=2))
+        # The private copy is this matrix alone; the public summary keeps every earlier record. An interrupted run stays out of the public
+        # summary and page: its partial records could otherwise block or shadow a rerun's merge.
+        write_atomic(out / 'matrix-summary.json', json.dumps(summary, indent=2, sort_keys=True) + '\n')
+        if interrupted:
+            print(f'Refresh interrupted after {round(time.monotonic() - start, 1)} seconds; the partial matrix is in {out}/matrix-summary.json '
+                  'and was not merged into the public summary', flush=True)
+        else:
+            retained = json.loads(summary_path.read_text()) if summary_path.exists() else {'schema': 2}
+            merged = merge(retained, summary)
+            write_atomic(summary_path, json.dumps(merged, indent=2, sort_keys=True) + '\n')
+            write_outputs(page_path, merged)
+            print(f'Refresh: {round(time.monotonic() - start, 1)} seconds; private evidence: {out}')
+        signal.signal(signal.SIGTERM, previous_sigterm)
     if denied:
         print(f'STOP: permission system denied {denied}', file=sys.stderr)
         return 3
