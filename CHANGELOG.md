@@ -1,3 +1,78 @@
+## visr-v0.6.24 (2026-12-03)
+
+### Summary
+
+- Play the campaign solo under a profile and hit checkpoints. Progress is now written to your saved game at every checkpoint, not only on Save and Quit, so quitting the app any other way should keep it.
+- Checkpoints should no longer cause a brief hitch. Look for smoother play as you pass them, especially on slower devices.
+- Revert to a checkpoint, then Save and Quit and relaunch. Confirm you resume where you expect. Reverting with no checkpoint kept should quietly restart the map instead of ending the game.
+- Delete and rename profiles, including ones with campaign progress. A deleted profile's folder should stay gone, and a renamed profile should keep its campaign save.
+- Put the app in the background right after a checkpoint, then relaunch. Your newest saved game should still be there and sync to iCloud.
+- Check iCloud saved game sync across devices, including a save replaced shortly after a previous one. The newest save should come down and load correctly.
+- Play the opening of a30 and watch the lifepod as its air brake panels fall away. Its motion should look smooth instead of stepping.
+- On iOS, tvOS, and macOS, check the Apple-only setting for saving checkpoints to your saved game. It's on by default, so try turning it off and on.
+
+iCloud Saves is new and starts off. To try it, sign in to iCloud on each device, then turn on iCloud Saves under Network Setup in the game's profile settings (on iPhone, iPad and Apple Vision Pro also on VISR's page in the Settings app). It takes effect at the next launch.
+
+VISR automatically sends missing shader descriptions and device model information to improve loading. Reports exclude gameplay and personal file names. Apple's upload service attaches an account-specific identifier. Shader diagnostics are required in builds with shader uploads enabled.
+
+VISR automatically sends game performance data to improve the game. Reports exclude names, chat, and personal file names. Apple's upload service attaches an account-specific identifier. Performance diagnostics are required in builds with performance reports enabled. Sharing this data is part of testing; leaving the beta stops it.
+
+### Full changelog
+
+### feat
+
+- **saves**: `debug.checkpoint_every` asks for a checkpoint at a steady interval — the cost of a checkpoint and of `saves.checkpoint_persist` can be measured in a scene nobody plays; a launch that sets it is a scripted run
+- **saves**: `debug.scripted_run_saves` plays a console-started level as the last-used profile — a device run nobody plays can then write checkpoints to a saved game, so the cost of `saves.checkpoint_persist` can be measured on and off
+- **saves**: `save_writer`, the one writer of a profile's saved game — the image goes to a temporary file in the session folder (outside every slot, so the sync rules never read it), is synced with `F_FULLFSYNC`, renamed over `savegame.bin` and the slot's folder synced; a worker copies the game's checkpoint file under a generation count, and Save and Quit, a deleted profile or a newer checkpoint withdraw its write. The header offsets and CRC move to `saved_game_image.h`, shared with `cloud_saves.c`. `save_writer_probe` asserts the call order and, for a failure and a death at every call, that the saved game is the old one or the new one
+
+### fix
+
+- **saves**: a listing removes only a save folder that holds nothing but its name, and a rename copies the campaign's saved game through the writer — the cleanup of folders an interrupted profile creation leaves removed any folder with neither `blam.sav` nor `blam.lst`, a campaign's `savegame.bin` included, and that delete is journaled to iCloud
+- **interpolation**: keep an object's root motion when its pose changes between ticks — a node that moved past `NODE_SNAP_DISTANCE` in the root's frame drew the whole object at the latest tick, so the lifepod of a30's opening, whose air brake panels fall away at up to 2.6 units a tick, stepped thirty times a second against its blended camera and pilot; `motion_verdict_object` in the new `motion_verdict.h` judges motion and pose apart, and `render_interpolation_object_node_matrices` draws a changed pose on the blended root when the root kept its parent, its step and its heading, and whole at the latest tick otherwise, as before (also when the root did not move or its matrix cannot be turned back); `debug.pose_snap_whole` restores the old drawing, `debug.frame_trace` logs each changed pose's verdict, and `tools/test_motion_verdict.py` plays ticks into the real object and correction sections for the class
+- **saves**: replace a profile's or a game type's file whole, and wait for it when the app goes to the background — the writes of `blam.sav` and `blam.lst` go through `saved_game_persist_replace_file` to the host's `save_writer_replace_file`: a temporary file in the session folder, a full sync, a rename, the folder's sync
+- **tests**: probes wait on the worker's idle signal with a wall-clock cap that a loaded host cannot hit — `save_writer_probe` failed intermittently with `save_writer_wait(10) failed` (the follow-on `folder failed` is the detached worker meeting the temp-folder cleanup after `CHECK` exits); `wait_idle` now waits up to 120 s, `wait_for_gate` 60 s, and the one-to-three second poll loops in `benchmark_presentation_host_probe`, `benchmark_presentation_drawable_probe`, `socket_revival_probe`, `data_updates_probe` and `profile_feed_probe` get 30 s caps (they still return as soon as the condition holds). Bug class: a probe with a short fixed wait under shared-host load
+- **cloud**: forget the saved game cache entry where the engine removes the checkpoint — `local_remove_slot` and the removal of a saved game whose profile was deleted elsewhere left the entry with its old signature, which only a recycled inode with the same size and time could have matched; review follow-up
+- **cloud**: the saved game cache no longer returns the old bytes' hash after the engine replaces the file — its signature was size and modification time only, so on a volume that keeps whole seconds a same-size rewrite within the second matched the cached signature and `cloud_engine_restore_copy` read back a stale hash and returned `CLOUD_FAILED`; the signature now includes the file number and `cache_forget` clears the slot's entry after `unit_download` writes the checkpoint
+- **saves**: a revert with no checkpoint kept is declined quietly — `game_state_read_from_file` returned through `match_vassert` when `saved_game_persist_checkpoint_load` had nothing, which ends a checked build; the caller already starts the map over on FALSE. Also from the architecture review of the kept checkpoint: `save_writer_clean` removes the checkpoint file an older build left in the session folder (it was a line in `host_save_writer_start` that nothing tested), and `save_writer_probe` covers a checkpoint that comes while the worker sits in the rename and a piece reader that reports `SAVE_WRITER_PIECE_GONE`
+- **saves**: a checkpoint no longer writes a file on the game's thread — every checkpoint held one frame for about 180 ms on the slowest supported device, because `game_state_write_to_file` wrote the whole 21 MB game state to `z:\savegame.bin` before the frame went on (a copy of the same image takes about 5 ms there). On the Apple builds the session's checkpoint is now a copy the host keeps in memory: `game_state_write_to_file` hands the game state to `saved_game_persist_checkpoint_store` (`host_save_checkpoint_store`, `save_writer_checkpoint_store`), a revert reads it back through `saved_game_persist_checkpoint_load`, and the `save_writer` thread writes the profile's saved game from that copy a piece at a time (`save_writer_replace_with_pieces`, which replaces `save_writer_replace_with_file`), with the same checksum, size check and withdrawal rules. The copy's lock is held only around memory copies, so a checkpoint that comes while the one before it is being synced abandons that write without waiting for the disk. `z:\savegame.bin` is no longer written, and the one an earlier build left is removed at launch; the desktop builds, which have no host, keep the file. Bug class: file system work on the game's thread at a checkpoint. `test_a_checkpoint_and_a_revert_touch_no_file_on_the_apple_builds` compiles the four checkpoint file functions with no file function defined, `test_a_build_without_a_host_keeps_its_checkpoint_file` covers the desktop path, and `save_writer_probe` keeps checkpoints and reverts while the worker sits in a full sync
+- **saves**: `XDeleteSaveGame` withdraws and lists a second time when the profile's folder is still there — the profile write thread also deletes profiles (a failed profile write, a renamed profile's old folder) while the game plays, so a checkpoint could be posted between the withdrawal and the listing and keep the folder. Bug class: the writer's thread putting a file into a folder the game is emptying. `test_a_profile_being_deleted_withdraws_its_checkpoint_first` now covers the second attempt and its limit, `test_a_build_without_a_host_deletes_a_profile_without_asking_one` compiles the function as the desktop builds do, and `save_writer_probe` withdraws by the folder path the game sends (no trailing separator) and withdraws a checkpoint that has not started
+- **saves**: a profile's folder is not left behind when a checkpoint's saved game lands in it during the delete — removing a folder withdraws a write to its saved game (`save_writer_withdraw_folder`), and a saved game the worker had already put there after the game emptied the folder is removed with it
+- **cloud-saves**: files downloaded at launch go through `save_writer` — the engine's own `write_file` synced with `fsync` only and never synced the folder, so a power cut after a download could leave a profile or saved game short. `save_writer_replace_with_data` is the same sequence for any save file, and the engine writes through an I/O table (`cloud_saves_set_save_io`)
+- **settings**: `saves.checkpoint_persist` is an Apple setting — the desktop builds have no host writer, so it did nothing there
+- **saves**: builds without a host keep the game's own Save and Quit write — `saved_game_persist.c` is compiled into the desktop builds too, where the `host_save_*` imports do not exist and the link would fail. There a checkpoint is not kept and `game_state_save_to_persistent_storage` writes in place as before
+- **saves**: `saved_game_persist.c` includes `math/real_math.h` before `network_coop.h` — the guest build failed on `real_point3d`
+- **saves**: a scripted run never writes a saved game — `saved_game_persist_allowed` excluded only an input replay, so a test, capture, benchmark or runner launch that reached the campaign under a profile would have replaced that profile's saved game at its first checkpoint. `config_scripted_run` now holds the one list of such launches, shared with `config_profile_game_safe_point`; `debug.scripted_run_saves` lifts the exclusion for tests and measurements of saving
+- **saves**: `save_writer` logs with its lock released and stops an overtaken or withdrawn copy after one piece — the game's thread takes that lock at every checkpoint, and Save and Quit or a profile being deleted waited for the whole 20 MiB copy; `saved_game_crc` goes back to a 256-entry table
+- **saves**: write the campaign's saved game at every checkpoint — progress since the last Save and Quit was lost whenever the app ended any other way, because a checkpoint went only to the session's `z:\savegame.bin`. `game_state_save` now brackets its write with `host_save_checkpoint_begin` and `host_save_checkpoint_end`, and the host's `save_writer` thread copies the checkpoint file over the profile's `savegame.bin` whole; Save and Quit goes through the same writer (`host_save_write_now`), so it no longer writes in place. One question, `saved_game_persist_allowed`, decides for both: the campaign, one player, a profile, no network game and no replay. `saves.checkpoint_persist` (default on) turns the checkpoint part off. A profile's `savegame.bin` being deleted withdraws a write to it, and the host waits up to 2 s for a write in progress as the game exits
+- **cloud-saves**: the pass made as the app leaves the screen is not held for checkpoints — `cloud_pacing_due` takes `leaving_the_screen`, so the newest saved game still goes up when the app is put in the background; `docs/cloud-saves.md` says what is uploaded when
+- **cloud-saves**: pace uploads while only checkpoints change — `cloud_pacing_due` holds a running pass for `CLOUD_CHECKPOINT_SECONDS` (300 s) after one that ended idle when nothing but saved games changed since, so a saved game replaced at every checkpoint does not cost a 20 MiB read, a hash and an upload each time; profile changes, deletions and the leaving pass are not held. The host's idle and retry rules move into the same function, under `cloud_saves_probe`
+
+### perf
+
+- **saves**: keep the translated saved game and checkpoint paths — each checkpoint translated both on the game's thread, and a translation walks folders on the disk; the saved game's is translated again when another profile is active
+
+### refactor
+
+- **saves**: the game withdraws a profile's checkpoint before it deletes the profile — `XDeleteSaveGame` calls the new `host_save_withdraw_folder` before listing the folder, which replaces the hook on folder removal and its rule for deleting a late saved game (review: that rule could remove a saved game written after the checkpoint landed). `debug.scripted_run_saves` says that the profile's own file can change
+
+### docs
+
+- **settings**: regenerate the settings table for `debug.scripted_run_saves` and `debug.checkpoint_every`
+
+### test
+
+- **saves**: the save-file probe's stand-in for `XDeleteSaveGame` removes whatever a folder holds — it unlinked files by fixed names, so on a case-sensitive file system the lowercase `savemeta.xbx` the listing test plants stayed and the folder was not removed; the port's own `XDeleteSaveGame` deletes by listing the folder
+- **runner**: reset `debug.pose_snap_whole` between runner launches — a run that compared the old drawing left it set for the next run on the same data folder
+- **saves**: `test_a_checkpoint_is_valid_when_it_was_kept` matches this release line's `game_state_save` — the line has no co-op checkpoint record, so the probe's `network_coop_checkpoint_saved` stub was unused and the build failed on it
+- **cloud**: a saved game replaced by one of the same size and whole-second time is a change — `replace_saved_game_same_time` renames a new file over the saved game with identical size and mtime, which the cache signature (without `st_ino`) took for the cached file; `cloud_local_signatures` now carries the file number too
+- **saves**: `game_thread_start_probe` stubs `host_save_writer_wait`, which `host_exit` now calls on the main thread
+
+### chore
+
+- **saves**: log a line at each checkpoint, kept or not — a log then shows where each checkpoint fell among the frames
+- **saves**: the log line for a game whose checkpoints are not kept names scripted runs too
+- **saves**: log each saved game the writer replaces, and once a run that a game's checkpoints are not written to one — a log then says whether a game's progress was being kept
+
 ## visr-v0.6.23 (2026-11-28)
 
 ### Summary
