@@ -191,12 +191,17 @@ GLFT_ENVIRONMENT = {'uncapped': {'HALO_NO_VSYNC': '1', 'HALO_MAX_FPS': '-1'}, 'c
 
 
 @contextlib.contextmanager
-def uninterruptible():
-    """Block SIGTERM, SIGINT and SIGALRM while the game and its log stream are stopped. The signals stay pending and arrive when the block ends, so a
-    cancel sent during the cleanup is not lost (`SIG_IGN` dropped it, and the canceled job kept the host) and cannot cut the cleanup short."""
+def uninterruptible(drop_alarm=False):
+    """Block SIGTERM, SIGINT and SIGALRM for the whole cleanup. The signals stay pending and arrive when the block ends, so a cancel sent during the
+    cleanup is not lost (`SIG_IGN` dropped it, and the canceled job kept the host) and cannot cut the cleanup short.
+    DROP_ALARM: the window's wall-clock cap is over once cleanup starts. Cancel the alarm and discard a SIGALRM that already arrived, so a late
+    alarm cannot turn a window that finished into `window-timeout`."""
     blocked = {signal.SIGTERM, signal.SIGINT, signal.SIGALRM}
     signal.pthread_sigmask(signal.SIG_BLOCK, blocked)
     try:
+        if drop_alarm:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, signal.signal(signal.SIGALRM, signal.SIG_IGN))    # ignoring SIGALRM discards one already pending
         yield
     finally:
         signal.pthread_sigmask(signal.SIG_UNBLOCK, blocked)
@@ -255,16 +260,18 @@ def record_game(folder, process, binary):
 
 def sweep_orphans(root, ps_lines=None):
     """Stop games a killed refresh left behind: for every run folder under ROOT with a `game.pgid` record, kill the group's processes whose command
-    line still names the recorded binary (a reused process group id is left alone), then delete the record. Returns the pgids it stopped."""
+    line still names the recorded binary (a reused process group id is left alone), then delete the record. Returns the pgids it stopped.
+    The sweep relies on the host lock (run-job.sh) keeping refreshes serial: a second refresh running at the same time would have its live game
+    killed as an orphan. Retry folders (`retry-N`) hold records too, so the glob goes all the way down."""
     stopped = []
-    for record_file in sorted(Path(root).glob('*/*/' + GAME_RECORD)):
+    for record_file in sorted(Path(root).glob('**/' + GAME_RECORD)):
         try:
             record = json.loads(record_file.read_text())
             pgid, binary = int(record['pgid']), record['binary']
         except (ValueError, KeyError, OSError):
             continue
         listing = ps_lines if ps_lines is not None else subprocess.run(
-            ['ps', '-axo', 'pgid=,pid=,command='], capture_output=True, text=True).stdout.splitlines()
+            ['ps', '-wwaxo', 'pgid=,pid=,command='], capture_output=True, text=True).stdout.splitlines()
         members = [line.split(None, 2) for line in listing if line.split(None, 1)[:1] == [str(pgid)]]
         if members and all(len(member) == 3 and binary in member[2] for member in members):
             try:
@@ -610,26 +617,26 @@ def _native(target, scenario, out, config):
                                 config.get('frame_mode', 'capped'), config.get('native_delay_seconds', 0),
                                 config.get('quality_preset', 'defaults'), config.get('warmup_seconds', 15))}
     finally:
-        if connection:
-            connection.close()
-        with uninterruptible():
+        with uninterruptible(drop_alarm=True):    # every cleanup step runs: a held signal arrives after the last one
+            if connection:
+                connection.close()
             stop_child(logger)
             stop_child(process, group=True)
             (out / GAME_RECORD).unlink(missing_ok=True)
-        if log_stream:
-            log_stream.close()
-        stderr.close()
-        if method in ('glft', 'glft-metal'):
-            glft_output.unlink(missing_ok=True)  # 64 MB memory-mapped swap log; the intervals are already in glft-intervals.json
-        # Halo OG's per-run maps copy is regenerable and several GB: remove it as soon as the run is over.
-        if target['id'] == 'halo-og' and (data / 'maps').is_dir() and not (data / 'maps').is_symlink():
-            shutil.rmtree(data / 'maps', ignore_errors=True)
-        # Halo OG downloads the community map pack unless told not to; whatever it fetched is regenerable.
-        shutil.rmtree(saves / 'Community Maps', ignore_errors=True)
-        # Isolated map decompression caches are regenerated at every fresh launch.
-        for cache_root in (data / 'save/z', saves / 'z'):
-            for cache in cache_root.glob('cache00?.map'):
-                cache.unlink()
+            if log_stream:
+                log_stream.close()
+            stderr.close()
+            if method in ('glft', 'glft-metal'):
+                glft_output.unlink(missing_ok=True)  # 64 MB memory-mapped swap log; the intervals are already in glft-intervals.json
+            # Halo OG's per-run maps copy is regenerable and several GB: remove it as soon as the run is over.
+            if target['id'] == 'halo-og' and (data / 'maps').is_dir() and not (data / 'maps').is_symlink():
+                shutil.rmtree(data / 'maps', ignore_errors=True)
+            # Halo OG downloads the community map pack unless told not to; whatever it fetched is regenerable.
+            shutil.rmtree(saves / 'Community Maps', ignore_errors=True)
+            # Isolated map decompression caches are regenerated at every fresh launch.
+            for cache_root in (data / 'save/z', saves / 'z'):
+                for cache in cache_root.glob('cache00?.map'):
+                    cache.unlink()
 
 
 class _CameraFiles(consolewin.ShotHooks):

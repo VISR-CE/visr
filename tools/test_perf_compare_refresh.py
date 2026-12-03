@@ -225,6 +225,57 @@ def test_a_game_left_by_a_killed_refresh_is_found_and_stopped(tmp_path):
                 child.wait()
 
 
+def test_a_held_cancel_waits_for_every_cleanup_step(monkeypatch):
+    import os, signal
+    m = engine()
+    previous = signal.signal(signal.SIGTERM, m.terminated)
+    steps = []
+    try:
+        with pytest.raises(SystemExit):
+            with m.adapters.uninterruptible(drop_alarm=True):
+                os.kill(os.getpid(), signal.SIGTERM)       # arrives while the first step runs
+                steps.append('log stream closed')           # none of these may be skipped by the held signal
+                steps.append('maps removed')
+                steps.append('caches removed')
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    assert steps == ['log stream closed', 'maps removed', 'caches removed']
+
+
+def test_a_late_alarm_cannot_turn_a_finished_window_into_a_timeout():
+    import signal, time
+    m = engine()
+    def expired(signum, frame):
+        raise m.WindowTimeout('window-timeout')
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.alarm(1)
+        with m.adapters.uninterruptible(drop_alarm=True):   # cleanup starts: the cap is over
+            time.sleep(1.4)                                   # past the alarm time
+        time.sleep(0.2)                                       # nothing arrives after the block ends
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def test_the_sweep_finds_records_in_retry_folders(tmp_path):
+    import subprocess, time
+    m = engine()
+    orphan = subprocess.Popen(['/bin/sleep', '63'], start_new_session=True)
+    try:
+        folder = tmp_path / '20260101T000000Z' / 'visr-c10-1' / 'retry-2'
+        folder.mkdir(parents=True)
+        m.adapters.record_game(folder, orphan, '/bin/sleep 63')
+        time.sleep(0.3)
+        assert m.adapters.sweep_orphans(tmp_path) == [orphan.pid]
+        orphan.wait(timeout=5)
+        assert not list(tmp_path.glob('**/game.pgid'))
+    finally:
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait()
+
+
 def test_native_qualification_is_bound_to_release_hash():
     m = engine()
     target = {'sha256': 'a' * 64, 'qualification': {'sha256': 'b' * 64, 'display_hz': 60,
