@@ -63,6 +63,35 @@ def test_a_window_with_no_trace_timeline_has_its_own_failure_code(tmp_path):
     assert m.read_trace_timeline(tmp_path) == {'pid': 1, 'traces': []}
 
 
+def test_a_window_that_runs_too_long_gives_up_with_its_own_code():
+    m = engine()
+    with pytest.raises(RuntimeError) as slow:
+        m.run_with_cap(lambda: __import__('time').sleep(5), 1)
+    assert m.failure_code(slow.value) == 'window-timeout'
+    assert m.run_with_cap(lambda: 'done', 5) == 'done'
+
+
+def test_a_third_round_is_skipped_after_two_identical_failures():
+    m = engine()
+    assert m.repeats_same_failure({('c10', 0): 'players-missing', ('c10', 1): 'players-missing'}, 'c10')
+    assert not m.repeats_same_failure({('c10', 0): 'players-missing', ('c10', 1): 'no-intervals'}, 'c10')
+    assert not m.repeats_same_failure({('c10', 0): 'players-missing'}, 'c10')
+    assert not m.repeats_same_failure({}, 'c10')
+
+
+def test_an_interrupted_run_keeps_what_it_finished():
+    m = engine()
+    summary = {'schema': 2, 'records': [{'status': 'pending', 'runs': [{'scenario': 'c10'}]}, {'status': 'pending', 'runs': []},
+                                       {'status': 'ok', 'runs': [{'scenario': 'c10'}]}]}
+    interim = m.interim_summary(summary)
+    assert [r['status'] for r in interim['records']] == ['incomplete', 'unavailable', 'ok']
+    assert interim['records'][0]['reason'] == 'interrupted'
+    assert summary['records'][0]['status'] == 'pending'    # the live summary is not changed
+    with pytest.raises(SystemExit) as stop:
+        m.terminated(15, None)
+    assert stop.value.code == 143
+
+
 def test_native_qualification_is_bound_to_release_hash():
     m = engine()
     target = {'sha256': 'a' * 64, 'qualification': {'sha256': 'b' * 64, 'display_hz': 60,
