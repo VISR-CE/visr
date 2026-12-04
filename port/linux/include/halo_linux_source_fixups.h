@@ -23,6 +23,10 @@ struct observer_result;
 struct render_camera;
 struct real_matrix4x3;
 int halo_interpolation_enabled(void);
+/* the game's own hold of a frame for its frame rate begins and ends (port/linux/src/d3d8_device.c): main.c's waits
+between a frame's start and its Present */
+void halo_frame_hold_begin(void);
+void halo_frame_hold_end(void);
 /* the seconds the menu scenario's world advances this frame: 0 while debug.menu_backdrop_freeze holds its backdrop, else `seconds` */
 float halo_menu_backdrop_seconds(int menu_scenario_loaded, float seconds);
 float game_time_get_tick_fraction(void);

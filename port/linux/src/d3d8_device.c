@@ -1457,6 +1457,28 @@ void halo_frame_start(void)
 		gpu_frame_start();
 }
 
+/* The game's own hold for its frame rate: the Xbox loop keeps 30 frames a second by waiting inside the frame, after
+its start and before its Present (main.c's main_update_time and main_rasterizer_throttle, whenever frames are not
+drawn between ticks). main.c brackets each such wait with these, and the host's pacer is told the seconds, so a late
+start does not count the hold as the frame's work (port/ios/host/frame_pacer.h, "the game's own hold"). The game
+thread's only. */
+static struct timespec frame_hold_began;
+
+void halo_frame_hold_begin(void)
+{
+	clock_gettime(CLOCK_MONOTONIC, &frame_hold_began);
+}
+
+void halo_frame_hold_end(void)
+{
+#ifdef HALO_ILP32
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	host_frame_held((double)(now.tv_sec - frame_hold_began.tv_sec) + (double)(now.tv_nsec - frame_hold_began.tv_nsec) / 1e9);
+#endif
+}
+
 void WINAPI D3DDevice_BlockUntilVerticalBlank(void)
 {
 	unsigned long count;

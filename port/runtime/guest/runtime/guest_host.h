@@ -43,6 +43,8 @@ void host_dynamic_resolution_scene(int enabled, int floor_lines);
 void host_frames_in_flight_scene(int at_30);
 /* display.late_start and display.late_start_rate in force for the workload context and scene class (port/ios/host/host_frame_pacer.c): mode 0 unset, 1 false, 2 true, 3 extended, 4 extended_all */
 void host_late_start_scene(int mode, int rate);
+/* the game held its frame this many seconds for its own frame rate, since the frame's start: a wait, not the frame's work (port/ios/host/host_frame_pacer.c) */
+void host_frame_held(double seconds);
 /* display.encode_thread in force for the workload context: 1 thread, 0 off; the host switches at the next frame start (port/ios/host/host_gpu_dispatch.c) */
 void host_encode_thread_scene(int thread);
 

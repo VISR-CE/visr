@@ -137,6 +137,10 @@ __attribute__((weak)) void frame_pacer_frame_finished(unsigned long number, doub
 { }
 #endif
 #if (HALO_FRAME_PACING)
+__attribute__((weak)) void frame_pacer_frame_held(double seconds)
+{ }
+#endif
+#if (HALO_FRAME_PACING)
 __attribute__((weak)) void frame_pacer_frame_start(int may_wait)
 { }
 #endif
@@ -208,6 +212,8 @@ __attribute__((weak)) uint32_t frame_pacer_vertical_blank_wait(void)
 __attribute__((weak)) int frame_pacer_wants_system_source(void)
 { fprintf(stderr, "host_stubs: probe called frame_pacer_wants_system_source without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_frame_held(double seconds)
+{ }
 __attribute__((weak)) void host_frames_in_flight_scene(int at_30)
 { }
 __attribute__((weak)) void host_late_start_scene(int mode, int rate)

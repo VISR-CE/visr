@@ -3002,8 +3002,11 @@ static void main_update_time(
 		if (milliseconds_elapsed < 33)
 		{
 			profile_idle_start();
+			/* port: the game's own hold for its frame rate is a wait, not the frame's work (halo_frame_hold_begin) */
+			halo_frame_hold_begin();
 			if (global_frame_rate_throttle)
 				Sleep(33 - milliseconds_elapsed);
+			halo_frame_hold_end();
 			profile_idle_end();
 		}
 		else
@@ -3082,6 +3085,8 @@ void main_rasterizer_throttle(
 			start_milliseconds = system_milliseconds();
 			did_throttle = TRUE;
 			profile_idle_start();
+			/* port: likewise the wait for the frame's blank (halo_frame_hold_begin) */
+			halo_frame_hold_begin();
 			while ((__int64)rasterizer_globals.frame_and_vertical_blank_index < target_index)
 			{
 				/* port: a sleep between looks, not only while a map
@@ -3099,6 +3104,7 @@ void main_rasterizer_throttle(
 					break;
 				}
 			}
+			halo_frame_hold_end();
 			profile_idle_end();
 		}
 	}

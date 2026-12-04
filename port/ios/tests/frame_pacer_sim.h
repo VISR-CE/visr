@@ -51,6 +51,7 @@ struct sim_frame
 	double waited;      /* in Present, for a slot or the scene class's refreshes */
 	double slept;       /* the late start's wait */
 	double cpu, gpu;
+	double held;        /* the game's own hold for its frame rate, after its work and before its Present */
 	double gpu_end, shown;
 	double interval;    /* since the frame shown before */
 	double aim, allowed;
@@ -101,6 +102,15 @@ struct sim
 	int slip_aimed_refreshes;
 	long report_late_every;     /* every so many frames the GPU's report of one comes report_late seconds late (0: never) */
 	double report_late;
+	/* the game's own hold (frame_pacer.h): the game keeps its frame rate by itself, as the Xbox loop does at 30 frames
+	a second. Before its Present a frame waits for the link's refresh its share after the one the frame before was
+	let go at; one that is already past it goes at once */
+	int game_hold;
+	int hold_untold;            /* the pacer is not told of the hold: it counts as the frame's work, as it once did */
+	long hold_late_every;       /* every so many frames the refresh the hold waits for is told hold_late seconds late
+	                            (0: never): the display link's own lateness */
+	double hold_late;
+	double hold_refreshes;      /* link refreshes counted when the last frame's hold let it go */
 	double gpu_idle;            /* seconds the GPU had no frame while one was being made */
 	struct sim_event events[SIM_EVENTS];
 	int event_count;
@@ -274,6 +284,21 @@ static inline void sim_frame(struct sim *sim)
 	frame->gpu = gpu_fixed + gpu_per_pixel * sim_pixels(sim, frame->level);
 	sim->now += cpu;
 	sim_events_until(sim, sim->now);
+	/* (the game's own hold for its frame rate) */
+	if (sim->game_hold)
+	{
+		double due = (sim->hold_refreshes + sim->share) * sim->link;
+
+		if (due > sim->now)
+		{
+			if (sim->hold_late_every && sim->count % sim->hold_late_every == 0)
+				due += sim->hold_late;
+			frame->held = due - sim->now;
+			sim->now = due;
+			sim_events_until(sim, sim->now);
+		}
+		sim->hold_refreshes = floor(sim->now / sim->link + 1e-7);
+	}
 	/* 3. Present */
 	begun = sim->now;
 	if (sim->mode == SIM_CLASSIC)
@@ -307,8 +332,9 @@ static inline void sim_frame(struct sim *sim)
 		sim->gpu_idle += sim->now - sim->gpu_free;
 	frame->gpu_end = (sim->gpu_free > sim->now ? sim->gpu_free : sim->now) + frame->gpu;
 	sim->gpu_free = frame->gpu_end;
-	frame_pacer_extended_frames_add(&sim->extended_frames, (unsigned long)sim->count, sim_began(sim, frame), frame->cpu,
-		frame->aim, frame->allowed, frame_pacer_extended_share(sim->share), frame->counted, frame->chained);
+	frame_pacer_extended_frames_add(&sim->extended_frames, (unsigned long)sim->count, sim_began(sim, frame),
+		frame->cpu + frame->held, sim->hold_untold ? 0.0 : frame->held, frame->aim, frame->allowed,
+		frame_pacer_extended_share(sim->share), frame->counted, frame->chained);
 	sim_event_add(sim, frame->gpu_end + (sim->report_late_every && sim->count % sim->report_late_every == 0 ?
 		sim->report_late : 0.0), 0, sim->count);
 	/* 5. the display */

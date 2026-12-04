@@ -60,6 +60,9 @@ static struct
 	double shown_latest;             /* the latest time a frame was shown, only ever later; 0 none */
 	struct frame_pacer_extended_frames costs; /* the frames whose GPU work or shown notice is still to come */
 	double frame_started;            /* when this frame's work began (frame_pacer_frame_start); 0 unknown */
+	double frame_held;               /* the game's own hold of this frame so far (frame_pacer_frame_held) */
+	double held_total;               /* the holds of the frames since the last log line, and how many frames had one */
+	unsigned long held_frames;
 	double frame_aim;                /* the refresh this frame's late start aimed at; 0 none */
 	double frame_allowed;            /* the cost its late start allowed for; 0 none */
 	int frame_state;                 /* frame_pacer_start_state */
@@ -418,6 +421,16 @@ void frame_pacer_frame_start(int may_wait)
 	pacer.frame_counted = counted;
 	pacer.frame_chained = chained;
 	pacer.frame_started = now_seconds();
+	pacer.frame_held = 0.0;
+	pthread_mutex_unlock(&pacer.lock);
+}
+
+void frame_pacer_frame_held(double seconds)
+{
+	if (!pacer.started || !(seconds > 0.0))
+		return;
+	pthread_mutex_lock(&pacer.lock);
+	pacer.frame_held += seconds;
 	pthread_mutex_unlock(&pacer.lock);
 }
 
@@ -532,17 +545,25 @@ int frame_pacer_frame_begin(struct frame_pacer_frame *frame, unsigned long numbe
 	the display is counted from there, where the controllers were read) */
 	if (pacer.frame_started > 0.0)
 	{
-		double cpu = now_seconds() - pacer.frame_started;
+		double cpu = now_seconds() - pacer.frame_started, held;
 
 		frame->began = pacer.frame_started;
 		frame->aim = pacer.frame_aim;
 		frame->start_state = (uint8_t)pacer.frame_state;
 		pthread_mutex_lock(&pacer.lock);
+		/* (the game's own hold for its frame rate is not the frame's work: frame_pacer.h, "the game's own hold") */
+		held = frame_pacer_held_of(pacer.frame_held, cpu);
+		pacer.frame_held = 0.0;
+		if (held > 0.0)
+		{
+			pacer.held_total += held;
+			pacer.held_frames++;
+		}
 		if (pacer.late_start != LATE_START_EXTENDED)
-			frame_pacer_late_cost(&pacer.late, cpu + pacer.gpu_time);
+			frame_pacer_late_cost(&pacer.late, cpu - held + pacer.gpu_time);
 		/* (the extended late start's cost of the frame comes when the GPU finishes it: frame_pacer_frame_finished) */
-		frame_pacer_extended_frames_add(&pacer.costs, number, pacer.frame_started, cpu, pacer.frame_aim, pacer.frame_allowed,
-			pacer.frame_place, pacer.frame_counted, pacer.frame_chained);
+		frame_pacer_extended_frames_add(&pacer.costs, number, pacer.frame_started, cpu, held, pacer.frame_aim,
+			pacer.frame_allowed, pacer.frame_place, pacer.frame_counted, pacer.frame_chained);
 		frame->in_flight = (uint8_t)(pacer.handed - pacer.shown_highest > 255 ? 255 : pacer.handed - pacer.shown_highest);
 		pacer.waited_for_display = waits_for_display != 0;
 		pthread_mutex_unlock(&pacer.lock);
@@ -751,6 +772,8 @@ void frame_pacer_presented(const struct frame_pacer_frame *frame, double at)
 	if (frames && pacer.late_start == LATE_START_EXTENDED)
 	{
 		struct frame_pacer_extended starts, *rules;
+		double held_total;
+		unsigned long held_frames;
 
 		/* (the rules of the share of the display in force: a scene class at another rate has its own) */
 		pthread_mutex_lock(&pacer.lock);
@@ -761,13 +784,18 @@ void frame_pacer_presented(const struct frame_pacer_frame *frame, double at)
 		rules->slack_least = 0.0;
 		rules->misses = rules->cost_misses = rules->pushed = rules->early = rules->offsets = rules->late = 0;
 		rules->offset = 0.0;
+		held_total = pacer.held_total;
+		held_frames = pacer.held_frames;
+		pacer.held_total = 0.0;
+		pacer.held_frames = 0;
 		pthread_mutex_unlock(&pacer.lock);
 		platform_log("frame pacer: of the last %lu frames shown, %lu came over 1.5 times their share of the display after the "
 			"one before (longest %.1f ms, of %lu intervals at %.1f Hz); extended late starts %lu, no fit %lu, behind %lu, "
 			"held %lu, below rate %lu, shown late %lu (%lu for their cost), pushed late %lu, shown early %lu, shown %.2f ms "
 			"after aim (mean), least slack %.2f ms, worst cost %.1f ms (GPU %.1f, mean %.1f, least CPU %.1f), lead %.1f ms "
 			"(too short at %.1f), cost margin %.1f ms, GPU wait %.1f ms (trim %.1f); late budget %lu of %d, stops %lu "
-			"(last %.0f s)%s, the display's own %lu of %lu; presents given up %lu", frames, late,
+			"(last %.0f s)%s, the display's own %lu of %lu; presents given up %lu; the game held %lu frames for its "
+			"own rate (%.1f ms each, mean)", frames, late,
 			longest * 1e3, intervals, period > 0.0 ? 1.0 / period : 0.0, starts.late_starts, starts.no_fit, starts.behind,
 			starts.held, starts.below, starts.misses, starts.cost_misses, starts.pushed, starts.early,
 			starts.offsets ? starts.offset / (double)starts.offsets * 1e3 : 0.0, starts.slack_least * 1e3,
@@ -777,7 +805,8 @@ void frame_pacer_presented(const struct frame_pacer_frame *frame, double at)
 			frame_pacer_extended_least(starts.cpu, starts.count) * 1e3, frame_pacer_extended_lead(&starts) * 1e3,
 			starts.lead_failed * 1e3, starts.margin * 1e3, starts.gpu_wait * 1e3, starts.trim * 1e3, starts.late,
 			frame_pacer_extended_budget(&starts), starts.stops, starts.stop, starts.off ? ", stopped for good" : "",
-			starts.own_late, starts.own_shown, given_up);
+			starts.own_late, starts.own_shown, given_up, held_frames,
+			held_frames ? held_total / (double)held_frames * 1e3 : 0.0);
 	}
 	else if (frames)
 	{
@@ -851,4 +880,11 @@ force. */
 void host_late_start_scene(int mode, int rate)
 {
 	frame_pacer_late_start_set(mode, rate);
+}
+
+/* A guest import, likewise: the game held its frame for its own frame rate (main.c's waits, through d3d8_device.c's
+halo_frame_hold_end). */
+void host_frame_held(double seconds)
+{
+	frame_pacer_frame_held(seconds);
 }

@@ -439,8 +439,9 @@ are in flight is always counted as shown late. These rules replace it:
   every frame from fitting (no more than the GPU's time and the lead leave
   of the slot): on an A10X iPad Pro at 30 a load grew it to a whole slot,
   no frame fit, and while frames started at once their time from start to
-  Present rose to 28 to 31 ms with the GPU's time unchanged (the cause is
-  not established), so late starts stayed off for the ten minutes measured.
+  Present rose to 28 to 31 ms with the GPU's time unchanged (the game's
+  own hold for its frame rate, then counted as work: frame_pacer_held_of),
+  so late starts stayed off for the ten minutes measured.
   The margin shrinks by FRAME_PACER_EXTENDED_COST_DECAY of
   itself while frames are on time, or while it is too long for a frame to
   fit, and waits twice as long to shrink after each growth. One late frame in FRAME_PACER_EXTENDED_LATE_WINDOW that grew it is
@@ -649,8 +650,8 @@ simulator (tests/frame_pacer_sim.h), so what the simulator tests is what the hos
 what a frame's work is, and how long before its aim the GPU finished it */
 struct frame_pacer_extended_frame
 {
-	double began;   /* when its work began, after its late start's wait */
-	double cpu;     /* seconds from there to its Present */
+	double began;   /* when its work began, after its late start's wait and the game's own hold */
+	double cpu;     /* seconds from there to its Present, the game's own hold left out */
 	double aim;     /* the refresh its late start aimed at; 0 none */
 	double allowed; /* the cost its late start allowed for; 0 none */
 	double gpu_end; /* when the GPU finished it; 0: not yet */
@@ -952,8 +953,9 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 	/* (and never so long that it alone keeps every frame from fitting: no more than the GPU's time and the lead
 	leave of the limit's slots. A margin over that turned late starts off by itself, and on one device they did not
 	come back: while frames started at once their time from start to Present rose to 28 to 31 ms of a 33.3 ms slot
-	with the GPU's time unchanged, for a cause not established, and the frame's work was then over a slot. A tail
-	the margin cannot cover inside the slot is the late budget's) */
+	with the GPU's time unchanged, because the game's own hold for its frame rate was counted in it
+	(frame_pacer_held_of), and the frame's work was then over a slot. A tail the margin cannot cover inside the
+	slot is the late budget's) */
 	if (margin > 0.0 && gpu + margin + lead + FRAME_PACER_EXTENDED_NOTICE > (double)limit * slot)
 	{
 		margin = (double)limit * slot - gpu - lead - FRAME_PACER_EXTENDED_NOTICE - 1e-6;
@@ -1338,12 +1340,31 @@ static inline uint64_t frame_pacer_gpu_take(_Atomic uint64_t *slot, unsigned lon
 	return 0;
 }
 
-/* a frame at its Present: began, cpu, aim and allowed as struct frame_pacer_extended_frame; place: whose rules started
-it; counted, chained: as its start said */
-static inline void frame_pacer_extended_frames_add(struct frame_pacer_extended_frames *frames, unsigned long number,
-	double began, double cpu, double aim, double allowed, int place, int counted, int chained)
+/* The game's own hold. A game that keeps a frame rate by itself waits inside its frame, between the frame's start
+and its Present: the Xbox loop holds a frame for the blanks of its 30 frames a second (main.c's main_update_time and
+main_rasterizer_throttle, which run whenever frames are not drawn between ticks), and the Mac app's cap sleeps before
+Present (host_frame_rate_limit). That wait is not the frame's work. A frame the late start aimed has waited before
+its start and finds nothing left to hold for, so its hold is 0; a frame that starts at once is held for about a slot
+less its work. Counted as work, the hold made every frame that started at once cost a slot from start to Present,
+and whenever a blank came a little late, more than a slot, which no start can change: late starts once off stayed
+off (on a 120 Hz iPad at 30 frames a second, from 40 seconds to a whole 5 minute run; they came back only when a
+hitch moved the hold a blank earlier, so that the frame waited for its slot in Present instead, which was never
+counted). So the hold is told (frame_pacer_frame_held) and left out here.
+
+held: the seconds of cpu that were the hold; the rest is the frame's work from start to Present. */
+static inline double frame_pacer_held_of(double held, double cpu)
 {
-	struct frame_pacer_extended_frame frame = { began, cpu, aim, allowed, 0.0, place, counted, chained };
+	return held > 0.0 && cpu > 0.0 ? held < cpu ? held : cpu : 0.0;
+}
+
+/* a frame at its Present: began and cpu, from its start to its Present, held: the game's own hold in that time
+(frame_pacer_held_of); aim and allowed as struct frame_pacer_extended_frame; place: whose rules started it; counted,
+chained: as its start said */
+static inline void frame_pacer_extended_frames_add(struct frame_pacer_extended_frames *frames, unsigned long number,
+	double began, double cpu, double held, double aim, double allowed, int place, int counted, int chained)
+{
+	struct frame_pacer_extended_frame frame = { began + frame_pacer_held_of(held, cpu),
+		cpu - frame_pacer_held_of(held, cpu), aim, allowed, 0.0, place, counted, chained };
 
 	frames->places[number % FRAME_PACER_EXTENDED_FRAMES].number = number;
 	frames->places[number % FRAME_PACER_EXTENDED_FRAMES].known = 1;

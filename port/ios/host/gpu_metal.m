@@ -10959,9 +10959,9 @@ static uint32_t present_frame(gpu_texture back_buffer)
 #endif
 		waited = CACurrentMediaTime();
 		/* display.frame_rate's cap; its sleep counts as waiting, not as the
-		frame's CPU time */
+		frame's CPU time, and the pacer is told of it (frame_pacer.h, "the game's own hold") */
 		if (!offscreen)
-			host_frame_rate_limit();
+			frame_pacer_frame_held(host_frame_rate_limit());
 		/* (a frame that gave up waiting for a frame in flight's slot isn't
 		shown, and the window keeps the frame it has: host_frame_pacer.h) */
 		BOOL gave_up = !frame_pacer_frame_begin(&paced, frames, pacing.work_started,

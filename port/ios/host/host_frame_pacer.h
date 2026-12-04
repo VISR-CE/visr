@@ -119,6 +119,10 @@ under debug.fixed_timestep, where the pacer isn't started. may_wait: 0 when
 something else decides how long this frame stays up (display.frame_pacing's
 whole-refresh holds), and the frame starts at once. */
 void frame_pacer_frame_start(int may_wait);
+/* The game held this frame for its own frame rate, for this many seconds since frame_pacer_frame_start: a wait, not
+the frame's work, and left out of what the late start is told the frame cost (frame_pacer.h, "the game's own hold").
+Any thread; every wait a frame makes for a frame rate between its start and frame_pacer_frame_begin is told here. */
+void frame_pacer_frame_held(double seconds);
 /* whether the frame's late start gave it a refresh to aim at: its waiting for
 the display was done before the input read, and a renderer's own wait for a
 frame rate's refreshes inside its present is skipped */
@@ -250,6 +254,10 @@ static inline void frame_pacer_frame_start(int may_wait)
 {
 	(void)may_wait;
 }
+static inline void frame_pacer_frame_held(double seconds)
+{
+	(void)seconds;
+}
 static inline int frame_pacer_aimed(const struct frame_pacer_frame *frame)
 {
 	(void)frame;
@@ -333,3 +341,4 @@ static inline void frame_pacer_panel_period(double period)
 /* a guest import (guest_host.h), defined in host_frame_pacer.c whether or not the pacer is compiled in */
 void host_frames_in_flight_scene(int at_30);
 void host_late_start_scene(int mode, int rate);
+void host_frame_held(double seconds);
