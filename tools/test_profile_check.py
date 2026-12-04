@@ -134,6 +134,10 @@ refused(VARIABLE.replace("shadow_map_size = 128\n", 'shadow_map_size = 128\neffe
 LATE = GOOD.replace("render_height = 540", 'render_height = 540\nframe_rate = "30"') + '''[variable.display]
 frames_in_flight_at_30 = "1"
 late_start = "extended"
+late_start_rate = 30
+[evidence."variable.display.late_start_rate"]
+basis = "assumed"
+why = "Two frames are in flight above 30 on this device."
 [evidence."display.frame_rate"]
 basis = "assumed"
 why = "The floor rate is the one this device holds."
@@ -154,6 +158,11 @@ for value in ("extended", "extended_all"):
     refused(LATE.replace('frames_in_flight_at_30 = "1"', 'frames_in_flight_at_30 = "2"').replace("extended", value),
             f"variable.display.late_start = '{value}': needs frames_in_flight_at_30")
 refused(LATE.replace('frame_rate = "30"', 'frame_rate = "60"'), "needs a frame rate of 30 or lower")
+# (the frame rate is the player's to change, so the late start's own rate is held to 30 too)
+refused(LATE.replace("late_start_rate = 30", "late_start_rate = 60"), "needs late_start_rate = 30")
+refused(LATE.replace("late_start_rate = 30\n", "").replace(
+    '[evidence."variable.display.late_start_rate"]\nbasis = "assumed"\nwhy = "Two frames are in flight above 30 on this device."\n', ""),
+    "needs late_start_rate = 30")
 refused(LATE.replace('render_height = 540\nframe_rate = "30"', "render_height = 540").split('[evidence."display.frame_rate"]')[0]
         + '[evidence."variable.display.frames_in_flight_at_30"]' + LATE.split('[evidence."variable.display.frames_in_flight_at_30"]')[1],
         "needs a frame rate of 30 or lower")

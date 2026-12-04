@@ -143,10 +143,16 @@ def extended_late_start_problem(values, base):
     way to the display the frame pacer leaves a frame that waited behind the GPU out of its late budget, without a
     limit (frame_pacer_extended_shown in port/ios/host/frame_pacer.h), so a profile may ask for it only where one
     frame is in flight: frames_in_flight_at_30 = "1" in the same table, at a frame rate of 30 or lower (the table's
-    own, or the profile's [display] one). Drop this rule when the pacer bounds that exemption."""
+    own, or the profile's [display] one). The frame rate is the player's to change (a config with
+    display.frame_rate = 60 runs two frames in flight), so the table also holds the late start itself to 30:
+    late_start_rate = 30, which the pacer enforces whatever the frame rate. Drop this rule when the pacer bounds
+    that exemption."""
     rate = values.get("frame_rate", base.get("frame_rate") if isinstance(base, dict) else None)
     if values.get("frames_in_flight_at_30") != "1":
         return 'needs frames_in_flight_at_30 = "1" in the same table (one frame in flight)'
+    late_rate = values.get("late_start_rate")
+    if type(late_rate) is not int or late_rate > 30:
+        return "needs late_start_rate = 30 in the same table (the late start held to rates with one frame in flight)"
     if not isinstance(rate, str) or not rate.isdigit() or int(rate) > 30:
         return "needs a frame rate of 30 or lower, where frames_in_flight_at_30 applies"
     return None
