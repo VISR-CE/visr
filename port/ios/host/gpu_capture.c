@@ -42,8 +42,7 @@ not compile.
 
 #define PAGE_SHIFT MEMORY_WATCH_PAGE_SHIFT
 #define PAGE_SIZE (1u << PAGE_SHIFT)
-#define HANDLE_LIMIT (1u << 22)
-enum { LEVELS = 16, WINDOWS = 16, STREAM_RANGES = 256 };
+enum { LEVELS = 16, WINDOWS = 16 };
 
 struct texture_entry
 {
@@ -99,7 +98,7 @@ static struct
 	struct { uint32_t first, count; } windows[WINDOWS];
 	unsigned window_count, windows_done;
 	struct table textures, buffers, shaders;
-	struct stream_range ranges[STREAM_RANGES];
+	struct stream_range ranges[GPU_CAPTURE_STREAM_RANGES];
 	unsigned long range_next;
 	uint32_t initialize_flags;
 	struct gpu_capabilities capabilities;
@@ -157,7 +156,7 @@ static void capture_log(const char *format, ...)
 
 static void *table_entry(struct table *table, uint32_t handle, int create)
 {
-	if (!handle || handle >= HANDLE_LIMIT)
+	if (!handle || handle >= GPU_CAPTURE_HANDLE_LIMIT)
 		return NULL;
 	if (handle >= table->count)
 	{
@@ -269,23 +268,11 @@ static void preload_end(void)
 		capture.out = capture.file;
 }
 
-static uint64_t uptime_nanoseconds(void)
-{
-#ifdef __APPLE__
-	/* (mach_absolute_time's clock, which Metal's command buffer times are on) */
-	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-#else
-	struct timespec now;
-
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
-#endif
-}
 
 /* a frame starts */
 static void put_frame(void)
 {
-	uint64_t elapsed = uptime_nanoseconds() - capture.opened;
+	uint64_t elapsed = gpu_capture_uptime_nanoseconds() - capture.opened;
 	uint32_t words[3] = { capture.frame, (uint32_t)elapsed, (uint32_t)(elapsed >> 32) };
 
 	put(GPU_CAPTURE_FRAME, words, 3, NULL, 0, NULL, 0);
@@ -439,7 +426,7 @@ static void window_open_if_due(void)
 		{
 			capture.timing = fopen(capture.host.times, "a");
 			capture.window_end = capture.frame + capture.windows[index].count;
-			capture.frame_began = uptime_nanoseconds();
+			capture.frame_began = gpu_capture_uptime_nanoseconds();
 			if (capture.timing)
 				capture_log("render capture: timing frames %u to %u into %s (nothing is captured)", capture.frame,
 					capture.window_end - 1, capture.host.times);
@@ -475,13 +462,13 @@ static void window_open_if_due(void)
 	memset(&capture.end, 0, sizeof(capture.end));
 	capture.crc[0] = capture.crc[1] = 0;
 	capture.thread = pthread_self();
-	capture.opened = uptime_nanoseconds();
+	capture.opened = gpu_capture_uptime_nanoseconds();
 	capture.constants_sent = capture.uniforms_sent = 0;
 	text[0] = 0;
 	if (capture.host.describe)
 		capture.host.describe(text, sizeof(text) - 2048);
 	snprintf(text + strlen(text), sizeof(text) - strlen(text), "records=%s\nincomplete=%s\n", &GPU_CAPTURE_RECORD_NAMES[1],
-		GPU_CAPTURE_INCOMPLETE_NAMES);
+		&GPU_CAPTURE_INCOMPLETE_NAMES[1]);
 	memset(&header, 0, sizeof(header));
 	memcpy(header.magic, GPU_CAPTURE_MAGIC, sizeof(GPU_CAPTURE_MAGIC));
 	header.format = GPU_CAPTURE_FORMAT;
@@ -650,9 +637,9 @@ static const uint8_t *buffer_bytes(gpu_buffer handle, uint64_t offset, uint64_t 
 		ensure_range(handle, offset, size);
 		return entry->source && !entry->source_unknown && offset + size <= entry->size ? entry->source + offset : NULL;
 	}
-	for (back = 1; back <= STREAM_RANGES && back <= capture.range_next; back++)
+	for (back = 1; back <= GPU_CAPTURE_STREAM_RANGES && back <= capture.range_next; back++)
 	{
-		const struct stream_range *range = &capture.ranges[(capture.range_next - back) % STREAM_RANGES];
+		const struct stream_range *range = &capture.ranges[(capture.range_next - back) % GPU_CAPTURE_STREAM_RANGES];
 
 		if (range->buffer == handle && offset >= range->offset && offset + size <= (uint64_t)range->offset + range->size)
 			return range->data + (offset - range->offset);
@@ -922,8 +909,15 @@ static gpu_buffer capture_buffer_create(uint32_t size)
 		{
 			uint32_t words[2] = { handle, size };
 
+			uint32_t page;
+
 			owner("gpu_buffer_create");
 			entry->epoch = capture.epoch;
+			/* nothing of it is from before the window: every write to it is a record where it happened, so a draw
+			has no page to reach back for (a write of part of a page would otherwise put the page in the preload,
+			before the buffer is made) */
+			for (page = 0; page <= size >> PAGE_SHIFT; page++)
+				entry->page_epoch[page] = capture.epoch;
 			put(GPU_CAPTURE_BUFFER_CREATE, words, 2, NULL, 0, NULL, 0);
 		}
 	}
@@ -978,7 +972,7 @@ static uint32_t capture_stream(uint32_t kind, const void *data, uint32_t size, g
 
 	if (buffer && data)
 	{
-		struct stream_range *range = &capture.ranges[capture.range_next++ % STREAM_RANGES];
+		struct stream_range *range = &capture.ranges[capture.range_next++ % GPU_CAPTURE_STREAM_RANGES];
 
 		range->buffer = *buffer;
 		range->offset = offset;
@@ -1022,9 +1016,9 @@ static gpu_shader capture_shader_create(uint32_t stage, const char *source)
 
 static void capture_clear(const struct gpu_clear *clear, const struct gpu_rect *rectangles, uint32_t count)
 {
-	if (capture.file && !(clear && (rectangles || !count) && count < 4096))
+	if (capture.file && !(clear && (rectangles || !count) && count < GPU_CAPTURE_CLEAR_RECTS))
 		incomplete(GPU_CAPTURE_INCOMPLETE_CLEAR, "gpu_clear");
-	if (capture.file && clear && (rectangles || !count) && count < 4096)
+	if (capture.file && clear && (rectangles || !count) && count < GPU_CAPTURE_CLEAR_RECTS)
 	{
 		owner("gpu_clear");
 		ensure_texture(clear->color_target);
@@ -1082,7 +1076,7 @@ static void capture_flush(void)
 present returned, on the uptime clock in nanoseconds), as host_render_replay.c writes a replayed frame's */
 static void frame_timed(uint64_t present_called)
 {
-	uint64_t now = uptime_nanoseconds();
+	uint64_t now = gpu_capture_uptime_nanoseconds();
 
 	if (!capture.timing)
 		return;
@@ -1111,7 +1105,7 @@ static void frame_end(void)
 
 static uint32_t capture_present(gpu_texture back_buffer)
 {
-	uint64_t called = capture.timing ? uptime_nanoseconds() : 0;
+	uint64_t called = capture.timing ? gpu_capture_uptime_nanoseconds() : 0;
 	uint32_t due;
 
 	if (capture.file)
@@ -1128,7 +1122,7 @@ static uint32_t capture_present(gpu_texture back_buffer)
 
 static uint32_t capture_present_stereo(const struct gpu_stereo_present *present)
 {
-	uint64_t called = capture.timing ? uptime_nanoseconds() : 0;
+	uint64_t called = capture.timing ? gpu_capture_uptime_nanoseconds() : 0;
 	uint32_t due;
 
 	if (capture.file && present)
@@ -1238,13 +1232,13 @@ static void put_anti_alias_prepare(unsigned method)
 	}
 	if (capture.anti_alias[method].area)
 	{
-		words[3] = 160 * 560 * 2;
+		words[3] = GPU_CAPTURE_AREA_BYTES;
 		memcpy(bytes + at, capture.anti_alias[method].area, words[3]);
 		at += words[3];
 	}
 	if (capture.anti_alias[method].search)
 	{
-		words[4] = 64 * 16;
+		words[4] = GPU_CAPTURE_SEARCH_BYTES;
 		memcpy(bytes + at, capture.anti_alias[method].search, words[4]);
 		at += words[4];
 	}
@@ -1264,12 +1258,12 @@ static uint32_t capture_anti_alias_prepare(uint32_t method, const char *smaa_sha
 		capture.anti_alias[method].seen = 1;
 		capture.anti_alias[method].answer = answer;
 		capture.anti_alias[method].text = smaa_shader ? strdup(smaa_shader) : NULL;
-		capture.anti_alias[method].area = area_texels ? malloc(160 * 560 * 2) : NULL;
-		capture.anti_alias[method].search = search_texels ? malloc(64 * 16) : NULL;
+		capture.anti_alias[method].area = area_texels ? malloc(GPU_CAPTURE_AREA_BYTES) : NULL;
+		capture.anti_alias[method].search = search_texels ? malloc(GPU_CAPTURE_SEARCH_BYTES) : NULL;
 		if (capture.anti_alias[method].area)
-			memcpy(capture.anti_alias[method].area, area_texels, 160 * 560 * 2);
+			memcpy(capture.anti_alias[method].area, area_texels, GPU_CAPTURE_AREA_BYTES);
 		if (capture.anti_alias[method].search)
-			memcpy(capture.anti_alias[method].search, search_texels, 64 * 16);
+			memcpy(capture.anti_alias[method].search, search_texels, GPU_CAPTURE_SEARCH_BYTES);
 		if (capture.file)
 		{
 			owner("gpu_anti_alias_prepare");
@@ -1496,6 +1490,17 @@ void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_hos
 		return;
 	}
 	capture.backend = *table;
+	/* times alone: only the presents are wrapped, so every other call of the run goes straight to the backend */
+	if (host->times)
+	{
+		table->present = capture_present;
+		table->present_stereo = capture_present_stereo;
+		capture.installed = 1;
+		window_open_if_due();
+		capture_log("render capture: timing %u window%s (%s) into %s; nothing is captured", capture.window_count,
+			capture.window_count == 1 ? "" : "s", host->frames, host->times);
+		return;
+	}
 	capture.textures.size = sizeof(struct texture_entry);
 	capture.buffers.size = sizeof(struct buffer_entry);
 	capture.shaders.size = sizeof(struct shader_entry);

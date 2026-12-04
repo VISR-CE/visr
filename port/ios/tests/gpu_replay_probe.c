@@ -10,6 +10,7 @@ and the fuzzer's mutations are played through the validator
 HALO_RENDER_VALIDATION=1 under the address sanitizer (tools/ios_test.py).
 */
 
+#include <sys/wait.h>
 #include "gpu_capture.h"
 #include "gpu_replay_fuzz.h"
 #include "gpu_validate.h"
@@ -155,6 +156,7 @@ static void log_line(const char *line)
 
 static const char vertex_source[] = "void main()\n{\n\tvec4 v0 = v0_in;\n\tR0 = v0.xyzw * c[4];\n}\n";
 static const char pixel_source[] = "uniform sampler2D tex0;\nvoid main()\n{\n\tt0 = texture(tex0, (xT0).xy * texture_scale[0].xy, texture_lod_bias[0]);\n}\n";
+static const char late_pixel_source[] = "uniform sampler2D tex0;\nvoid main()\n{\n\tt0 = texture(tex0, (xT0).yx * texture_scale[0].xy, texture_lod_bias[0]);\n}\n";
 
 /* the "game": a frame of three draws (streamed, mirrored and indexed, and a
 depth-only one) with a clear and a visibility test, drawn frames times */
@@ -361,6 +363,12 @@ static void frames_change(struct gpu_backend *gpu, int unsupported)
 			gpu->texture_upload(third, 0, 0, other, sizeof(other));
 			draw.stages[0].texture = third;
 			gpu->draw(&draw, &constants, &uniforms);
+			/* and makes a shader and a buffer of its own */
+			draw.pixel_shader = gpu->shader_create(GPU_SHADER_PIXEL, late_pixel_source);
+			draw.streams[0].buffer = gpu->buffer_create(256);
+			draw.streams[0].offset = 0;
+			gpu->buffer_write(draw.streams[0].buffer, 0, 64, game_memory, 0);
+			gpu->draw(&draw, &constants, &uniforms);
 			gpu->set_upscaler(0);
 		}
 		if (frame == 3)
@@ -401,6 +409,23 @@ static void frames_notes(const char *all, int count, int presents, char *out, si
 			strncat(out, line, length);
 		if (starts >= count && !strncmp(line, "present", 7))
 			presented++;
+		line = end + 1;
+	}
+}
+
+/* all without the lines that start with either name */
+static void without_lines(const char *all, const char *first, const char *second, char *out, size_t size)
+{
+	const char *line = all;
+
+	out[0] = 0;
+	while (*line)
+	{
+		const char *end = strchr(line, '\n');
+		size_t length = (size_t)(end - line) + 1;
+
+		if (strncmp(line, first, strlen(first)) && strncmp(line, second, strlen(second)) && strlen(out) + length < size)
+			strncat(out, line, length);
 		line = end + 1;
 	}
 }
@@ -466,8 +491,43 @@ static void fuzz_mutated(void *context, uint32_t operation, int refused)
 	}
 }
 
+/* bug class: a way of measuring a run that changes the run. Timing a live run's frames (gpu_capture_host's times)
+wraps the two presents and nothing else, so every other call goes straight to the backend, as in a run without it.
+In a process of its own: a process installs the capture once. 0 when it holds. */
+static int times_wrap_presents_alone(const char *folder)
+{
+	struct gpu_capture_host host = { .log = log_line, .frames = "1+2" };
+	struct gpu_backend table = mock, before = mock, wrapped;
+	char times[PATH_MAX], row[128] = "";
+	int rows = 0, frame;
+	FILE *file;
+
+	snprintf(times, sizeof(times), "%s/times.csv", folder);
+	host.times = times;
+	gpu_capture_install(&table, &host);
+	if (table.present == before.present || table.present_stereo == before.present_stereo)
+		return 1;
+	wrapped = table;
+	table.present = before.present;
+	table.present_stereo = before.present_stereo;
+	if (memcmp(&table, &before, sizeof(table)))
+		return 2;
+	for (frame = 0; frame < 4; frame++)
+		wrapped.present(1);
+	file = fopen(times, "r");
+	while (file && fgets(row, sizeof(row), file))
+		rows++;
+	if (file)
+		fclose(file);
+	unlink(times);
+	return rows == 2 ? 0 : 3;
+}
+
 int main(void)
 {
+	pid_t child;
+	int child_status = -1;
+
 	char folder[PATH_MAX], path[256], damaged[256], expected[1 << 15], replayed[1 << 15];
 	struct gpu_capture_host capture_host = { log_line, folder, "1+2,5+2,9+3,14+3", 0x1234abcd, 0x5678, "guest", "probe", describe, NULL };
 	struct gpu_replay_host replay_host = { .log = log_line, .initialize_flags = same_flags, .interface_hash = 0x1234abcd,
@@ -492,6 +552,15 @@ int main(void)
 	mock.soft_depth_finish = noted_soft_depth_finish;
 	mock.ssao_apply = noted_ssao_apply;
 	gpu = mock;
+
+	child = fork();
+	if (!child)
+		_exit(times_wrap_presents_alone(folder));
+	waitpid(child, &child_status, 0);
+	EXPECT(WIFEXITED(child_status) && !WEXITSTATUS(child_status), "timing a live run's frames wraps the two presents alone, and "
+		"writes a row for each frame of the window");
+	if (child_status)
+		printf("  the timing check's status: %d\n", WIFEXITED(child_status) ? WEXITSTATUS(child_status) : -1);
 
 	/* capture frames 1 and 2 of four */
 	reset_mock(100, 0);
@@ -693,7 +762,7 @@ int main(void)
 
 	/* state from before the window, the window's own changes, and passes */
 	{
-		static char live[1 << 15], first_pass[1 << 15], second_pass[1 << 15], between[1 << 15];
+		static char live[1 << 15], live_kept[1 << 15], first_pass[1 << 15], second_pass[1 << 15], between[1 << 15];
 		char wanted[64];
 		const char *restore, *line;
 		int creates = 0;
@@ -714,8 +783,15 @@ int main(void)
 		frames_notes(notes, 1, 3, first_pass, sizeof(first_pass));
 		frames_notes(notes, 4, 3, second_pass, sizeof(second_pass));
 		EXPECT(!strcmp(first_pass, live), "a replayed pass makes the window's calls, its own creates and uploads where they were");
-		EXPECT(!strcmp(second_pass, live), "and so does the pass after it");
-		if (strcmp(first_pass, live) || strcmp(second_pass, live))
+		/* bug class: a pass that makes again what the pass before it made and left, so each pass leaves more behind.
+		The shader and the buffer the window made are used again (no call destroys one); its texture is destroyed
+		between the passes and made once a pass. */
+		EXPECT(strstr(live, "shader_create") && strstr(live, "buffer_create"), "the window makes a shader and a buffer of its own");
+		/* bug class: a resource made in the window given contents in the preload, before it exists (a write of part
+		of a page to the window's buffer): the replay would count an unmapped handle above */
+		without_lines(live, "shader_create", "buffer_create", live_kept, sizeof(live_kept));
+		EXPECT(!strcmp(second_pass, live_kept), "the pass after it makes the same calls, without the window's shader and buffer again");
+		if (strcmp(first_pass, live) || strcmp(second_pass, live_kept))
 			printf("--- live\n%s--- first pass\n%s--- second pass\n%s", live, first_pass, second_pass);
 		/* the preload, before the first frame: the state set before the window */
 		restore = strstr(notes, "frame_start");
@@ -726,7 +802,7 @@ int main(void)
 		/* between the passes: what the window changed is put back */
 		between[0] = 0;
 		restore = strstr(notes, live);
-		line = restore ? strstr(restore + strlen(live), live) : NULL;
+		line = restore ? strstr(restore + strlen(live), live_kept) : NULL;
 		if (line)
 			snprintf(between, sizeof(between), "%.*s", (int)(line - restore - strlen(live)), restore + strlen(live));
 		for (line = between; (line = strstr(line, "texture_create")) != NULL; line++) creates++;
@@ -741,6 +817,9 @@ int main(void)
 		EXPECT(creates == 1 && strstr(between, wanted) && strstr(between, "buffer_write") && strstr(between, "set_upscaler 00000001"),
 			"before the second pass the destroyed texture is made again, the written ones get their first contents and the "
 			"state is set again");
+		EXPECT(strstr(between, "texture_destroy") && strstr(between, "anti_alias_prepare 00000001") && strstr(between, "soft_depth_warm") &&
+			strstr(between, "frame_context"), "and the texture the window made is destroyed, and every record marked as state "
+			"that holds is played again");
 		replay_host.passes = 0;
 		unlink(path);
 

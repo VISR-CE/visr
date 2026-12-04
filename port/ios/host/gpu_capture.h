@@ -51,6 +51,7 @@ Host only, 64-bit.
 
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 #include "gpu_backend.h"
 
 #define GPU_CAPTURE_MAGIC "VISRCAP"
@@ -109,40 +110,89 @@ enum { GPU_CAPTURE_PLAIN, GPU_CAPTURE_GLOBAL, GPU_CAPTURE_TEXTURE };
 	R(set_crt, (int enabled), (enabled), 0, GPU_CAPTURE_GLOBAL, ((int)W(0))) \
 	R(benchmark_realtime, (int on), (on), 0, GPU_CAPTURE_GLOBAL, ((int)W(0)))
 
-/* each operation's payload: words (uint32_t), then a struct or bytes where named */
+/* The records written by hand, in number order from 1: H(NUMBER, name, restore, word). name is the record's name in
+the header's text ("records="). restore and word say what a replay does with the record when it puts the preload back
+before another pass of the frames (gpu_replay.c's stream_restore):
+- NEVER: nothing;
+- TEXTURE_MAKE, BUFFER_MAKE: played again when the handle in payload word `word` is no longer made;
+- TEXTURE_FILL, BUFFER_FILL: played again when the frames wrote to that handle, or it was made again;
+- ALWAYS: state that holds until it is set again, played again every time.
+Each one's payload is words (uint32_t), then a struct or bytes where named:
+  end                       struct gpu_capture_end
+  texture_create            handle; struct gpu_texture_description
+  texture_upload            handle, face, level, size; bytes
+  texture_copy_level        source, destination, level
+  texture_generate_mipmaps  handle, base level
+  texture_destroy           handle
+  buffer_create             handle, size
+  buffer_write              handle, offset, size, flags; bytes
+  stream_reserve            vertex bytes, index bytes
+  stream                    kind, size, the buffer and offset the backend gave; bytes
+  shader_create             handle, stage, size; text without its terminator
+  constants                 count; count times: register, four floats
+  uniforms                  struct gpu_uniforms
+  clear                     count; struct gpu_clear; count struct gpu_rect
+  draw                      the backend's result; struct gpu_draw
+  visibility_begin
+  visibility_end            slot
+  visibility_result         slot
+  flush
+  present                   back buffer
+  present_stereo            struct gpu_stereo_present
+  texture_copy_rects        source, count; count struct gpu_texture_copy
+  frames_begin              the preload section ends and the frames section starts
+  frame                     a frame starts: its number, nanoseconds since the window opened (low, high)
+  anti_alias_prepare        method, the backend's answer, text size, area size, search size; text, area, search
+  upscale                   source, destination, anti_alias, 1 with an area; struct gpu_rect
+  anti_alias                method, target, 1 with a rectangle; struct gpu_rect
+  soft_depth_prepare        depth, the backend's answer, count; count floats
+  ssao_apply                color, depth, count; count floats
+  frame_context             scene class, frame rate, size; the level's name without its terminator
+  soft_depth_warm           the backend's answer */
 enum
 {
-	GPU_CAPTURE_END = 1,
-	GPU_CAPTURE_TEXTURE_CREATE,      /* handle; struct gpu_texture_description */
-	GPU_CAPTURE_TEXTURE_UPLOAD,      /* handle, face, level, size; bytes */
-	GPU_CAPTURE_TEXTURE_COPY_LEVEL,  /* source, destination, level */
-	GPU_CAPTURE_TEXTURE_MIPMAPS,     /* handle, base level */
-	GPU_CAPTURE_TEXTURE_DESTROY,     /* handle */
-	GPU_CAPTURE_BUFFER_CREATE,       /* handle, size */
-	GPU_CAPTURE_BUFFER_WRITE,        /* handle, offset, size, flags; bytes */
-	GPU_CAPTURE_STREAM_RESERVE,      /* vertex bytes, index bytes */
-	GPU_CAPTURE_STREAM,              /* kind, size, the buffer and offset the backend gave; bytes */
-	GPU_CAPTURE_SHADER_CREATE,       /* handle, stage, size; text without its terminator */
-	GPU_CAPTURE_CONSTANTS,           /* count; count times: register, four floats */
-	GPU_CAPTURE_UNIFORMS,            /* struct gpu_uniforms */
-	GPU_CAPTURE_CLEAR,               /* count; struct gpu_clear; count struct gpu_rect */
-	GPU_CAPTURE_DRAW,                /* the backend's result; struct gpu_draw */
-	GPU_CAPTURE_VISIBILITY_BEGIN,
-	GPU_CAPTURE_VISIBILITY_END,      /* slot */
-	GPU_CAPTURE_VISIBILITY_RESULT,   /* slot */
-	GPU_CAPTURE_FLUSH,
-	GPU_CAPTURE_PRESENT,             /* back buffer */
-	GPU_CAPTURE_PRESENT_STEREO,      /* struct gpu_stereo_present */
-	GPU_CAPTURE_TEXTURE_COPY_RECTS,  /* source, count; count struct gpu_texture_copy */
-	GPU_CAPTURE_FRAMES_BEGIN,        /* the preload section ends and the frames section starts */
-	GPU_CAPTURE_FRAME,               /* a frame starts: its number, nanoseconds since the window opened (low, high) */
-	GPU_CAPTURE_ANTI_ALIAS_PREPARE,  /* method, the backend's answer, text size, area size, search size; text, area, search */
-	GPU_CAPTURE_UPSCALE,             /* source, destination, anti_alias, 1 with an area; struct gpu_rect */
-	GPU_CAPTURE_ANTI_ALIAS,          /* method, target, 1 with a rectangle; struct gpu_rect */
-	GPU_CAPTURE_SOFT_DEPTH_PREPARE,  /* depth, the backend's answer, count; count floats */
-	GPU_CAPTURE_SSAO_APPLY,          /* color, depth, count; count floats */
-	GPU_CAPTURE_FRAME_CONTEXT,       /* scene class, frame rate, size; the level's name without its terminator */
-	GPU_CAPTURE_SOFT_DEPTH_WARM,     /* the backend's answer */
+	GPU_CAPTURE_RESTORE_NEVER, GPU_CAPTURE_RESTORE_TEXTURE_MAKE, GPU_CAPTURE_RESTORE_TEXTURE_FILL,
+	GPU_CAPTURE_RESTORE_BUFFER_MAKE, GPU_CAPTURE_RESTORE_BUFFER_FILL, GPU_CAPTURE_RESTORE_ALWAYS
+};
+#define GPU_CAPTURE_HAND_RECORDS(H) \
+	H(END, end, NEVER, 0) \
+	H(TEXTURE_CREATE, texture_create, TEXTURE_MAKE, 0) \
+	H(TEXTURE_UPLOAD, texture_upload, TEXTURE_FILL, 0) \
+	H(TEXTURE_COPY_LEVEL, texture_copy_level, TEXTURE_FILL, 1) \
+	H(TEXTURE_MIPMAPS, texture_generate_mipmaps, TEXTURE_FILL, 0) \
+	H(TEXTURE_DESTROY, texture_destroy, NEVER, 0) \
+	H(BUFFER_CREATE, buffer_create, BUFFER_MAKE, 0) \
+	H(BUFFER_WRITE, buffer_write, BUFFER_FILL, 0) \
+	H(STREAM_RESERVE, stream_reserve, NEVER, 0) \
+	H(STREAM, stream, NEVER, 0) \
+	H(SHADER_CREATE, shader_create, NEVER, 0) \
+	H(CONSTANTS, constants, NEVER, 0) \
+	H(UNIFORMS, uniforms, NEVER, 0) \
+	H(CLEAR, clear, NEVER, 0) \
+	H(DRAW, draw, NEVER, 0) \
+	H(VISIBILITY_BEGIN, visibility_begin, NEVER, 0) \
+	H(VISIBILITY_END, visibility_end, NEVER, 0) \
+	H(VISIBILITY_RESULT, visibility_result, NEVER, 0) \
+	H(FLUSH, flush, NEVER, 0) \
+	H(PRESENT, present, NEVER, 0) \
+	H(PRESENT_STEREO, present_stereo, NEVER, 0) \
+	H(TEXTURE_COPY_RECTS, texture_copy_rects, NEVER, 0) \
+	H(FRAMES_BEGIN, frames_begin, NEVER, 0) \
+	H(FRAME, frame, NEVER, 0) \
+	H(ANTI_ALIAS_PREPARE, anti_alias_prepare, ALWAYS, 0) \
+	H(UPSCALE, upscale, NEVER, 0) \
+	H(ANTI_ALIAS, anti_alias, NEVER, 0) \
+	H(SOFT_DEPTH_PREPARE, soft_depth_prepare, NEVER, 0) \
+	H(SSAO_APPLY, ssao_apply, NEVER, 0) \
+	H(FRAME_CONTEXT, frame_context, ALWAYS, 0) \
+	H(SOFT_DEPTH_WARM, soft_depth_warm, ALWAYS, 0)
+
+enum
+{
+	GPU_CAPTURE_NO_RECORD,
+#define GPU_CAPTURE_HAND_NUMBER(number, name, restore, word) GPU_CAPTURE_##number,
+	GPU_CAPTURE_HAND_RECORDS(GPU_CAPTURE_HAND_NUMBER)
+#undef GPU_CAPTURE_HAND_NUMBER
 	/* GPU_CAPTURE_SIMPLE_RECORDS, one each: the operation's arguments as words */
 	GPU_CAPTURE_SIMPLE_FIRST,
 	GPU_CAPTURE_SIMPLE_BEFORE = GPU_CAPTURE_SIMPLE_FIRST - 1,
@@ -152,40 +202,74 @@ enum
 	GPU_CAPTURE_OPERATION_COUNT
 };
 
-/* the record kinds' names in number order, for the header's text ("records=") */
+/* the record kinds' names in number order, each after a comma (number 0 has none), for the header's text
+("records=") */
+#define GPU_CAPTURE_HAND_NAME(number, name, restore, word) "," #name
 #define GPU_CAPTURE_SIMPLE_NAME(name, parameters, arguments, textures, kind, replayed) "," #name
 #define GPU_CAPTURE_RECORD_NAMES \
-	",end,texture_create,texture_upload,texture_copy_level,texture_generate_mipmaps,texture_destroy,buffer_create," \
-	"buffer_write,stream_reserve,stream,shader_create,constants,uniforms,clear,draw,visibility_begin,visibility_end," \
-	"visibility_result,flush,present,present_stereo,texture_copy_rects,frames_begin,frame,anti_alias_prepare,upscale," \
-	"anti_alias,soft_depth_prepare,ssao_apply,frame_context,soft_depth_warm" \
-	GPU_CAPTURE_SIMPLE_RECORDS(GPU_CAPTURE_SIMPLE_NAME)
+	GPU_CAPTURE_HAND_RECORDS(GPU_CAPTURE_HAND_NAME) GPU_CAPTURE_SIMPLE_RECORDS(GPU_CAPTURE_SIMPLE_NAME)
 
-/* GPU_CAPTURE_END's payload: what the window held, and what it could not hold */
+/* Why a window is incomplete, counted in GPU_CAPTURE_END's payload: I(NUMBER, name), the name as the header's text has
+it ("incomplete=").
+- UNSUPPORTED: a call was made in the window that has no record yet (traced shadows);
+- FAILS_WINDOW: a call was made in the window that a replay cannot follow (the output changed);
+- SOURCE_UNKNOWN: a mirror segment's pages could not be read: its writes came from two places in the game's memory;
+- CLEAR: a clear with too many rectangles, or without its arguments, was left out;
+- SECOND_THREAD: a recorded call came from a thread other than the window's (the encode queue was on);
+- CONTENT_CHANGED: a render target's content size changed in the window: dynamic resolution was planning under the
+  capture's cost;
+- WRITE: the file could not be written whole;
+- CUT_SHORT: the run ended inside the window. */
+#define GPU_CAPTURE_INCOMPLETE_LIST(I) \
+	I(UNSUPPORTED, unsupported-call) \
+	I(FAILS_WINDOW, output-changed) \
+	I(SOURCE_UNKNOWN, segment-source-unknown) \
+	I(CLEAR, clear-left-out) \
+	I(SECOND_THREAD, second-thread) \
+	I(CONTENT_CHANGED, content-size-changed) \
+	I(WRITE, write-failed) \
+	I(CUT_SHORT, cut-short)
 enum
 {
-	/* a call was made in the window that has no record yet (traced shadows) */
-	GPU_CAPTURE_INCOMPLETE_UNSUPPORTED,
-	/* a call was made in the window that a replay cannot follow (the output changed) */
-	GPU_CAPTURE_INCOMPLETE_FAILS_WINDOW,
-	/* a mirror segment's pages could not be read: its writes came from two places in the game's memory */
-	GPU_CAPTURE_INCOMPLETE_SOURCE_UNKNOWN,
-	/* a clear with too many rectangles, or without its arguments, was left out */
-	GPU_CAPTURE_INCOMPLETE_CLEAR,
-	/* a recorded call came from a thread other than the window's (the encode queue was on) */
-	GPU_CAPTURE_INCOMPLETE_SECOND_THREAD,
-	/* a render target's content size changed in the window: dynamic resolution was planning under the capture's cost */
-	GPU_CAPTURE_INCOMPLETE_CONTENT_CHANGED,
-	/* the file could not be written whole */
-	GPU_CAPTURE_INCOMPLETE_WRITE,
-	/* the run ended inside the window */
-	GPU_CAPTURE_INCOMPLETE_CUT_SHORT,
+#define GPU_CAPTURE_INCOMPLETE_NUMBER(number, name) GPU_CAPTURE_INCOMPLETE_##number,
+	GPU_CAPTURE_INCOMPLETE_LIST(GPU_CAPTURE_INCOMPLETE_NUMBER)
+#undef GPU_CAPTURE_INCOMPLETE_NUMBER
 	GPU_CAPTURE_INCOMPLETE_REASONS
 };
-#define GPU_CAPTURE_INCOMPLETE_NAMES \
-	"unsupported-call,output-changed,segment-source-unknown,clear-left-out,second-thread,content-size-changed," \
-	"write-failed,cut-short"
+/* the reasons' names in number order, each after a comma */
+#define GPU_CAPTURE_INCOMPLETE_NAME(number, name) "," #name
+#define GPU_CAPTURE_INCOMPLETE_NAMES GPU_CAPTURE_INCOMPLETE_LIST(GPU_CAPTURE_INCOMPLETE_NAME)
 
+/* what the capture and the replay both hold to: handles are below HANDLE_LIMIT; a draw's streamed ranges are looked
+for among the last STREAM_RANGES; a clear has at most CLEAR_RECTS rectangles; an anti-alias method's lookup textures
+are these sizes in bytes (SMAA's area and search textures) */
+enum
+{
+	GPU_CAPTURE_HANDLE_LIMIT = 1 << 22,
+	GPU_CAPTURE_STREAM_RANGES = 256,
+	GPU_CAPTURE_CLEAR_RECTS = 4096,
+	GPU_CAPTURE_AREA_BYTES = 160 * 560 * 2,
+	GPU_CAPTURE_SEARCH_BYTES = 64 * 16,
+	/* the floats a soft depth or ambient occlusion call passes at most, and a level name's bytes with its terminator */
+	GPU_CAPTURE_VALUES = 64,
+	GPU_CAPTURE_LEVEL_NAME = 64
+};
+
+/* the clock a frame's times are on (mach_absolute_time's, which Metal's command buffer times are on), nanoseconds */
+static inline uint64_t gpu_capture_uptime_nanoseconds(void)
+{
+#ifdef __APPLE__
+	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#else
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+#endif
+}
+
+/* GPU_CAPTURE_END's payload: what the window held, and what it could not hold. A reader takes it only at exactly
+this size, with as many reasons as the header's text names. */
 struct gpu_capture_end
 {
 	uint32_t frames, draws;
@@ -264,7 +348,10 @@ struct gpu_replay_host
 	void (*frame_end)(void *context, uint32_t pass, const struct gpu_replay_frame *frame);
 	/* how many times the frames section is played (0: once). Before each pass after the first, what the window
 	changed of the preload's resources is put back: a texture or buffer the window destroyed is made again, and one
-	it wrote to gets the preload's contents again. Render targets keep what the last pass drew. */
+	it wrote to gets the preload's contents again. A texture the window itself made and left is destroyed, so each
+	pass makes it once; a buffer or shader the window made is kept and used again (the backend has no call that
+	destroys one), so a pass after the first compiles nothing the first did. Render targets of the preload keep what
+	the last pass drew. */
 	uint32_t passes;
 	gpu_replay_mutate *mutate;
 	/* after each mutated record was played, or refused by the reader

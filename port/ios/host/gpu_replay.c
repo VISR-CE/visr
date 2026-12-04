@@ -35,8 +35,6 @@ themselves ask of the backend is the validator's to judge (gpu_validate.c).
 #include <time.h>
 #include <zlib.h>
 
-#define HANDLE_LIMIT (1u << 22)
-enum { STREAM_RANGES = 256 };
 
 struct handle_map
 {
@@ -61,7 +59,7 @@ struct replay
 	/* each mapped texture's size, by the file's handle */
 	uint32_t (*sizes)[2];
 	uint32_t size_count;
-	struct { uint32_t buffer, offset, size, actual_buffer, actual_offset; } ranges[STREAM_RANGES];
+	struct { uint32_t buffer, offset, size, actual_buffer, actual_offset; } ranges[GPU_CAPTURE_STREAM_RANGES];
 	unsigned long range_next;
 	struct gpu_constant_store constants;
 	struct gpu_uniforms uniforms;
@@ -73,6 +71,8 @@ struct replay
 	/* by the file's handle: nonzero for a texture or buffer the frames section wrote to (CHANGED) and for one a pass's
 	start made again (REMADE), which get the preload's contents back before the next pass */
 	struct handle_map texture_changed, buffer_changed;
+	/* by the file's handle: nonzero for a texture the frames section made and has not destroyed */
+	struct handle_map window_textures;
 	struct gpu_replay_frame timed;
 	uint64_t cpu_began;
 	uint32_t draws_before;
@@ -80,18 +80,6 @@ struct replay
 
 enum { CHANGED = 1, REMADE = 2 };
 
-static uint64_t uptime_nanoseconds(void)
-{
-#ifdef __APPLE__
-	/* (mach_absolute_time's clock, which Metal's command buffer times are on) */
-	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-#else
-	struct timespec now;
-
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
-#endif
-}
 
 static uint64_t thread_cpu_nanoseconds(void)
 {
@@ -119,7 +107,7 @@ static void replay_log(const struct gpu_replay_host *host, const char *format, .
 
 static int map_set(struct handle_map *map, uint32_t handle, uint32_t actual)
 {
-	if (!handle || handle >= HANDLE_LIMIT)
+	if (!handle || handle >= GPU_CAPTURE_HANDLE_LIMIT)
 		return 0;
 	if (handle >= map->count)
 	{
@@ -163,7 +151,7 @@ static void changed(struct replay *replay, struct handle_map *map, uint32_t hand
 
 static void size_set(struct replay *replay, uint32_t handle, uint32_t width, uint32_t height)
 {
-	if (!handle || handle >= HANDLE_LIMIT)
+	if (!handle || handle >= GPU_CAPTURE_HANDLE_LIMIT)
 		return;
 	if (handle >= replay->size_count)
 	{
@@ -185,7 +173,7 @@ static void size_set(struct replay *replay, uint32_t handle, uint32_t width, uin
 
 static uint8_t *segment_make(struct replay *replay, uint32_t handle, uint32_t size)
 {
-	if (!handle || handle >= HANDLE_LIMIT)
+	if (!handle || handle >= GPU_CAPTURE_HANDLE_LIMIT)
 		return NULL;
 	if (handle >= replay->segment_count)
 	{
@@ -256,9 +244,9 @@ static void map_range(struct replay *replay, uint32_t *buffer, uint32_t *offset)
 		*buffer = actual;
 		return;
 	}
-	for (back = 1; back <= STREAM_RANGES && back <= replay->range_next; back++)
+	for (back = 1; back <= GPU_CAPTURE_STREAM_RANGES && back <= replay->range_next; back++)
 	{
-		unsigned long slot = (replay->range_next - back) % STREAM_RANGES;
+		unsigned long slot = (replay->range_next - back) % GPU_CAPTURE_STREAM_RANGES;
 
 		if (replay->ranges[slot].buffer == *buffer && *offset >= replay->ranges[slot].offset &&
 			*offset - replay->ranges[slot].offset < (replay->ranges[slot].size ? replay->ranges[slot].size : 1))
@@ -278,7 +266,7 @@ static void frame_presented(struct replay *replay, uint64_t cpu_ended, uint64_t 
 	replay->timed.frame = replay->frame;
 	replay->timed.draws = replay->result->draws - replay->draws_before;
 	replay->timed.present_called = present_called;
-	replay->timed.ended = uptime_nanoseconds();
+	replay->timed.ended = gpu_capture_uptime_nanoseconds();
 	replay->timed.cpu_nanoseconds = cpu_ended - replay->cpu_began;
 	if (replay->host->frame_end)
 		replay->host->frame_end(replay->host->context, replay->pass, &replay->timed);
@@ -286,7 +274,7 @@ static void frame_presented(struct replay *replay, uint64_t cpu_ended, uint64_t 
 	replay->frame++;
 	replay->result->frames++;
 	/* (a file without frame records: the next frame starts here) */
-	replay->timed.began = uptime_nanoseconds();
+	replay->timed.began = gpu_capture_uptime_nanoseconds();
 	replay->cpu_began = thread_cpu_nanoseconds();
 	replay->draws_before = replay->result->draws;
 }
@@ -299,6 +287,10 @@ static void frame_presented(struct replay *replay, uint64_t cpu_ended, uint64_t 
 	{ sizeof((uint32_t[]){ 0, REPLAY_STRIP replayed }) / sizeof(uint32_t) - 1, kind },
 static const struct { uint8_t count, kind; } simple_records[] = { GPU_CAPTURE_SIMPLE_RECORDS(SIMPLE_COUNT) };
 #undef SIMPLE_COUNT
+/* by record number: what stream_restore does with a hand-written record, and the payload word that holds its handle */
+#define HAND_RESTORE(number, name, restore, word) [GPU_CAPTURE_##number] = { GPU_CAPTURE_RESTORE_##restore, word },
+static const struct { uint8_t restore, word; } hand_records[GPU_CAPTURE_SIMPLE_FIRST] = { GPU_CAPTURE_HAND_RECORDS(HAND_RESTORE) };
+#undef HAND_RESTORE
 #undef T
 #undef W
 
@@ -334,6 +326,8 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		memcpy(&description, bytes + 4, sizeof(description));
 		if (!map_set(&replay->textures, words[0], backend->texture_create(&description)))
 			return 0;
+		if (replay->in_frames)
+			map_set(&replay->window_textures, words[0], 1);
 		size_set(replay, words[0], description.width, description.height);
 		return 1;
 	}
@@ -376,10 +370,14 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		NEED(4);
 		backend->texture_destroy(map_get(&replay->textures, words[0]));
 		map_set(&replay->textures, words[0], 0);
+		map_set(&replay->window_textures, words[0], 0);
 		return 1;
 	case GPU_CAPTURE_BUFFER_CREATE:
 		NEED(8);
 		/* (a mirror segment is 4 MB; nothing of the game's is near this) */
+		/* a pass after the first: the buffer the window made is still there */
+		if (replay->in_frames && replay->pass && map_get(&replay->buffers, words[0]))
+			return 1;
 		if (!words[1] || words[1] > (1u << 28) || !segment_make(replay, words[0], words[1]))
 			return 0;
 		return map_set(&replay->buffers, words[0], backend->buffer_create(words[1]));
@@ -408,7 +406,7 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		return 1;
 	case GPU_CAPTURE_STREAM:
 	{
-		unsigned long slot = replay->range_next % STREAM_RANGES;
+		unsigned long slot = replay->range_next % GPU_CAPTURE_STREAM_RANGES;
 		gpu_buffer buffer = 0;
 		void *kept;
 
@@ -431,6 +429,9 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		NEED(12);
 		if (words[2] > size - 12 || memchr(bytes + 12, 0, words[2]))
 			return 0;
+		/* a pass after the first: the shader the window made is still there, with the pipelines compiled from it */
+		if (replay->in_frames && replay->pass && map_get(&replay->shaders, words[0]))
+			return 1;
 		text = malloc((size_t)words[2] + 1);
 		if (!text)
 			return 0;
@@ -472,7 +473,7 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		struct gpu_clear clear;
 
 		NEED(4 + sizeof(clear));
-		if (words[0] > 4096 || size - 4 - sizeof(clear) < words[0] * sizeof(struct gpu_rect))
+		if (words[0] >= GPU_CAPTURE_CLEAR_RECTS || size - 4 - sizeof(clear) < words[0] * sizeof(struct gpu_rect))
 			return 0;
 		memcpy(&clear, bytes + 4, sizeof(clear));
 		clear.color_target = mapped(replay, &replay->textures, clear.color_target);
@@ -538,7 +539,7 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 
 		NEED(4);
 		present_frame(replay, &words[0], 1);
-		present_called = uptime_nanoseconds();
+		present_called = gpu_capture_uptime_nanoseconds();
 		backend->present(mapped(replay, &replay->textures, words[0]));
 		frame_presented(replay, cpu_ended, present_called);
 		return 1;
@@ -566,7 +567,7 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		present.ui = map_get(&replay->textures, present.ui);
 		for (index = 0; index < HALO_HUD_GROUP_COUNT; index++)
 			present.hud_group[index] = map_get(&replay->textures, present.hud_group[index]);
-		present_called = uptime_nanoseconds();
+		present_called = gpu_capture_uptime_nanoseconds();
 		backend->present_stereo(&present);
 		frame_presented(replay, cpu_ended, present_called);
 		return 1;
@@ -578,7 +579,7 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		replay->frame = words[0];
 		if (replay->host->frame_begin)
 			replay->host->frame_begin(replay->host->context, replay->pass, words[0]);
-		replay->timed.began = uptime_nanoseconds();
+		replay->timed.began = gpu_capture_uptime_nanoseconds();
 		replay->cpu_began = thread_cpu_nanoseconds();
 		replay->draws_before = replay->result->draws;
 		return 1;
@@ -590,7 +591,7 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		NEED(20);
 		text = (words[2] + 3) & ~3u;
 		if (words[2] > size - 20 || text > size - 20 || words[3] > size - 20 - text || words[4] > size - 20 - text - words[3] ||
-			(words[3] && words[3] != 160 * 560 * 2) || (words[4] && words[4] != 64 * 16) || memchr(bytes + 20, 0, words[2]))
+			(words[3] && words[3] != GPU_CAPTURE_AREA_BYTES) || (words[4] && words[4] != GPU_CAPTURE_SEARCH_BYTES) || memchr(bytes + 20, 0, words[2]))
 			return 0;
 		if (words[2])
 		{
@@ -633,7 +634,7 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		uint32_t answer;
 
 		NEED(12);
-		if (words[2] > 64 || size - 12 < words[2] * sizeof(float))
+		if (words[2] > GPU_CAPTURE_VALUES || size - 12 < words[2] * sizeof(float))
 			return 0;
 		answer = backend->soft_depth_prepare(mapped(replay, &replay->textures, words[0]),
 			words[2] ? (const float *)(const void *)(bytes + 12) : NULL, words[2]);
@@ -643,14 +644,14 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 	}
 	case GPU_CAPTURE_SSAO_APPLY:
 		NEED(12);
-		if (words[2] > 64 || size - 12 < words[2] * sizeof(float))
+		if (words[2] > GPU_CAPTURE_VALUES || size - 12 < words[2] * sizeof(float))
 			return 0;
 		backend->ssao_apply(mapped(replay, &replay->textures, words[0]), mapped(replay, &replay->textures, words[1]),
 			words[2] ? (const float *)(const void *)(bytes + 12) : NULL, words[2]);
 		return 1;
 	case GPU_CAPTURE_FRAME_CONTEXT:
 	{
-		char level[64];
+		char level[GPU_CAPTURE_LEVEL_NAME];
 
 		NEED(12);
 		if (words[2] >= sizeof(level) || words[2] > size - 12 || memchr(bytes + 12, 0, words[2]))
@@ -821,8 +822,13 @@ static int stream_read(gzFile file, struct stream *stream, struct gpu_replay_res
 		}
 		if (record.operation == GPU_CAPTURE_END)
 		{
-			if (record.size >= sizeof(result->end))
-				memcpy(&result->end, stream->bytes + stream->size + sizeof(record), sizeof(result->end));
+			if (record.size != sizeof(result->end))
+			{
+				snprintf(result->error, sizeof(result->error), "the end record is %u bytes and this build's is %zu: the capture "
+					"was made with another list of incomplete reasons", record.size, sizeof(result->end));
+				return 0;
+			}
+			memcpy(&result->end, stream->bytes + stream->size + sizeof(record), sizeof(result->end));
 			stream->ended = 1;
 			return 1;
 		}
@@ -867,15 +873,24 @@ static int stream_play(struct replay *replay, struct stream *stream, uint32_t in
 	return 1;
 }
 
-/* before a pass after the first: the preload's resources as they were when the first pass started. A texture or
-buffer the window destroyed is made again; one it wrote to, or that was made again, gets its preload contents; the
-state that holds until set again is set again. (What the window itself made stays, and a pass makes it again; render
-targets keep what the last pass drew.) */
+/* before a pass after the first: the preload's resources as they were when the first pass started. A texture the
+window made and left is destroyed (the pass makes it again); a texture or buffer of the preload's that the window
+destroyed is made again; one it wrote to, or that was made again, gets its preload contents; the state that holds
+until set again is set again. (A buffer or shader the window made stays and is used again; render targets of the
+preload keep what the last pass drew.) Which preload record does which is each record's restore property
+(gpu_capture.h). */
 static int stream_restore(struct replay *replay, struct stream *stream)
 {
 	uint32_t index;
 
 	replay->in_frames = 0;
+	for (index = 1; index < replay->window_textures.count; index++)
+		if (replay->window_textures.actual[index])
+		{
+			replay->backend->texture_destroy(map_get(&replay->textures, index));
+			map_set(&replay->textures, index, 0);
+			replay->window_textures.actual[index] = 0;
+		}
 	for (index = 0; index < stream->frames_begin; index++)
 	{
 		struct gpu_capture_record record;
@@ -884,35 +899,42 @@ static int stream_restore(struct replay *replay, struct stream *stream)
 		int wanted = 0;
 
 		memcpy(&record, stream->bytes + stream->records[index], sizeof(record));
-		handle = record.size >= 4 ? words[0] : 0;
-		switch (record.operation)
+		if (record.operation < GPU_CAPTURE_SIMPLE_FIRST)
 		{
-		case GPU_CAPTURE_TEXTURE_CREATE:
-			if ((wanted = !map_get(&replay->textures, handle)))
-				map_set(&replay->texture_changed, handle, REMADE);
-			break;
-		case GPU_CAPTURE_TEXTURE_UPLOAD:
-		case GPU_CAPTURE_TEXTURE_MIPMAPS:
-			wanted = map_get(&replay->texture_changed, handle) != 0;
-			break;
-		case GPU_CAPTURE_BUFFER_CREATE:
-			if ((wanted = !map_get(&replay->buffers, handle)))
-				map_set(&replay->buffer_changed, handle, REMADE);
-			break;
-		case GPU_CAPTURE_BUFFER_WRITE:
-			wanted = map_get(&replay->buffer_changed, handle) != 0;
-			break;
-		case GPU_CAPTURE_FRAME_CONTEXT:
-			wanted = 1;
-			break;
-		default:
-			if (record.operation >= GPU_CAPTURE_SIMPLE_FIRST)
-			{
-				int kind = simple_records[record.operation - GPU_CAPTURE_SIMPLE_FIRST].kind;
+			unsigned property = record.operation < sizeof(hand_records) / sizeof(hand_records[0]) ?
+				hand_records[record.operation].restore : GPU_CAPTURE_RESTORE_NEVER;
 
-				wanted = kind == GPU_CAPTURE_GLOBAL || (kind == GPU_CAPTURE_TEXTURE && map_get(&replay->texture_changed, handle));
+			handle = property != GPU_CAPTURE_RESTORE_NEVER && record.size >= 4 * (hand_records[record.operation].word + 1u) ?
+				words[hand_records[record.operation].word] : 0;
+			switch (property)
+			{
+			case GPU_CAPTURE_RESTORE_TEXTURE_MAKE:
+				if ((wanted = !map_get(&replay->textures, handle)))
+					map_set(&replay->texture_changed, handle, REMADE);
+				break;
+			case GPU_CAPTURE_RESTORE_TEXTURE_FILL:
+				wanted = map_get(&replay->texture_changed, handle) != 0;
+				break;
+			case GPU_CAPTURE_RESTORE_BUFFER_MAKE:
+				if ((wanted = !map_get(&replay->buffers, handle)))
+					map_set(&replay->buffer_changed, handle, REMADE);
+				break;
+			case GPU_CAPTURE_RESTORE_BUFFER_FILL:
+				wanted = map_get(&replay->buffer_changed, handle) != 0;
+				break;
+			case GPU_CAPTURE_RESTORE_ALWAYS:
+				wanted = 1;
+				break;
+			default:
+				break;
 			}
-			break;
+		}
+		else
+		{
+			int kind = simple_records[record.operation - GPU_CAPTURE_SIMPLE_FIRST].kind;
+
+			handle = record.size >= 4 ? words[0] : 0;
+			wanted = kind == GPU_CAPTURE_GLOBAL || (kind == GPU_CAPTURE_TEXTURE && map_get(&replay->texture_changed, handle));
 		}
 		if (wanted && !stream_play(replay, stream, index))
 			return 0;
@@ -1018,7 +1040,7 @@ int gpu_replay_run(const char *path, const struct gpu_backend *backend, const st
 			goto done;
 		replay.in_frames = 1;
 		replay.frame = header.first_frame;
-		replay.timed.began = uptime_nanoseconds();
+		replay.timed.began = gpu_capture_uptime_nanoseconds();
 		replay.cpu_began = thread_cpu_nanoseconds();
 		replay.draws_before = result->draws;
 		for (index = stream.frames_begin; index < stream.count; index++)
@@ -1035,6 +1057,7 @@ done:
 	free(replay.shaders.actual);
 	free(replay.texture_changed.actual);
 	free(replay.buffer_changed.actual);
+	free(replay.window_textures.actual);
 	free(replay.sizes);
 	streamed_release(&replay);
 	free(replay.streamed);
