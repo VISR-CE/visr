@@ -50,6 +50,7 @@ build with render validation; nothing otherwise */
 #include "metal_compile_async.h"
 #include "metal_compile_progress.h"
 #include "metal_compile_calls.h"
+#include "metal_utility_set.h"
 #include "host.h"
 #include "host_benchmark.h"
 #include "host_benchmark_offscreen.h"
@@ -3259,6 +3260,20 @@ static NSString *const utility_source =
 per function and color format: no pass names a format, each asks its target's (a scene-color target is RGBA16Unorm
 with display.scene_precision 16, and the layer follows it) */
 static NSMutableDictionary<NSString *, id<MTLRenderPipelineState>> *quad_pipelines;
+/* the fragment functions those passes draw with, each taken from the utilities through quad_function so that
+utility_pipelines_warm makes its pipelines before play */
+static NSMutableArray<id<MTLFunction>> *quad_functions;
+
+static id<MTLFunction> quad_function(id<MTLLibrary> library, NSString *name)
+{
+	id<MTLFunction> function = [library newFunctionWithName:name];
+
+	if (!quad_functions)
+		quad_functions = [NSMutableArray array];
+	if (function)
+		[quad_functions addObject:function];
+	return function;
+}
 
 static id<MTLRenderPipelineState> quad_pipeline(id<MTLFunction> fragment, MTLPixelFormat format)
 {
@@ -4786,6 +4801,34 @@ static void warm_end_background(NSData *keys)
 	platform_log("Metal: %lu pipelines of %lu listed building in the background; the load goes on", requested, listed);
 }
 
+/* ---------- the backend's own pipelines, made before play
+
+A full-screen pass or a clear makes its pipeline the first time one is asked for (quad_pipeline, clear_pipeline),
+keyed by the formats of the target it meets. Those formats are the device's and the settings', like a listed
+pipeline's, so the whole set a frame can ask for is made here: when a map's list is built (gpu_metal_warm_end) and
+again when the formats in force change (warm_formats_check). Nothing here knows which pass draws to which target:
+every function a pass can draw with (quad_function) is made for every color format in force, and a clear for
+every channel mask (metal_utility_set.h). */
+static void utility_clear_warm(void *context, uint32_t color, int depth, uint32_t mask, uint32_t samples)
+{
+	(void)context;
+	clear_pipeline((MTLPixelFormat)color, depth ? MTLPixelFormatDepth32Float_Stencil8 : MTLPixelFormatInvalid, mask, samples);
+}
+
+static void utility_pipelines_warm(const struct warm_formats *formats)
+{
+	/* a plain target, the scene's color, the layer that shows it, the layer as last asked for, and MetalFX's input */
+	const uint32_t candidates[METAL_UTILITY_COLORS] = { MTLPixelFormatBGRA8Unorm, formats->scene_color,
+		(uint32_t)output_format_for((MTLPixelFormat)formats->scene_color), (uint32_t)layer_format_asked, MTLPixelFormatRGBA16Float };
+	uint32_t colors[METAL_UTILITY_COLORS];
+	unsigned count = metal_utility_colors(candidates, colors), color;
+
+	for (color = 0; color < count; color++)
+		for (id<MTLFunction> function in quad_functions)
+			quad_pipeline(function, (MTLPixelFormat)colors[color]);
+	metal_utility_clears(MTLPixelFormatBGRA8Unorm, formats->scene_color, formats->samples, utility_clear_warm, NULL);
+}
+
 /* waits for the shaders, then builds the listed pipelines: the vertex
 functions' specializations and the pipelines themselves in parallel, the
 bookkeeping (dictionaries, which aren't thread-safe) on this thread (or,
@@ -4812,6 +4855,7 @@ static void gpu_metal_warm_end(void)
 		atomic_store(&warm_formats_dirty, 0);
 		warmed_list = [warm_list copy];
 		warmed_formats = formats;
+		utility_pipelines_warm(&formats);
 		keys = warm_list_keys(warm_list, &formats);
 		list = keys.bytes;
 		count = keys.length / sizeof(*list);
@@ -12086,18 +12130,18 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		clear_vertex = [utilities newFunctionWithName:@"clear_vertex"];
 		clear_fragment = [utilities newFunctionWithName:@"clear_fragment"];
 		present_vertex = [utilities newFunctionWithName:@"present_vertex"];
-		present_fragment = [utilities newFunctionWithName:@"present_fragment"];
+		present_fragment = quad_function(utilities, @"present_fragment");
 		fill_fragment = [utilities newFunctionWithName:@"fill_fragment"];
 		fill_pipelines = [NSMutableDictionary dictionary];
-		companion_function = [utilities newFunctionWithName:@"companion_fragment"];
-		upscale_function = [utilities newFunctionWithName:@"upscale_fragment"];
-		present_dither_function = [utilities newFunctionWithName:@"present_dither_fragment"];
-		copy_function = [utilities newFunctionWithName:@"copy_fragment"];
+		companion_function = quad_function(utilities, @"companion_fragment");
+		upscale_function = quad_function(utilities, @"upscale_fragment");
+		present_dither_function = quad_function(utilities, @"present_dither_fragment");
+		copy_function = quad_function(utilities, @"copy_fragment");
 		/* (the present and upscale pipelines for today's formats now, so a broken one stops the game at launch) */
 		quad_pipeline(present_fragment, layer_format);
 		quad_pipeline(upscale_function, MTLPixelFormatBGRA8Unorm);
 		quad_pipeline(companion_function, MTLPixelFormatBGRA8Unorm);
-		crt_function = [utilities newFunctionWithName:@"crt_fragment"];
+		crt_function = quad_function(utilities, @"crt_fragment");
 		present_descriptor.vertexFunction = present_vertex;
 		present_descriptor.fragmentFunction = crt_function;
 		present_descriptor.colorAttachments[0].pixelFormat = layer_format;
@@ -12105,6 +12149,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		if (!metal_compile_render_pipeline(device, present_descriptor, MTLPipelineOptionNone, nil, "utilities", &error))
 		{
 			platform_log("Metal: cannot create the CRT pipeline: %s", error.description.UTF8String);
+			[quad_functions removeObject:crt_function];
 			crt_function = nil;
 		}
 		{
