@@ -23,13 +23,17 @@ int main(int argc, char **argv)
 {
 	/* clean, dirty, or a rebuild: "early" before a frame of the level is shown, "late" after */
 	int clean = argc > 1 && argv[1][0] != 'd', early = argc > 1 && argv[1][0] == 'e', late = argc > 1 && argv[1][0] == 'l';
+	/* "flood": more early rebuild requests than a launch has event lines, then one late */
+	int flood = argc > 1 && argv[1][0] == 'f', index;
 	note(METAL_LEDGER_LIBRARY, "utilities");
 	metal_ledger_warming(&ledger, 1); note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline"); metal_ledger_warming(&ledger, 0);
 	context(1, "ui"); frames(700);
 	metal_ledger_screen(&ledger, METAL_LEDGER_SCREEN_BEGIN); note(METAL_LEDGER_LIBRARY, "game-shader");
 	context(0, "a10"); metal_ledger_screen(&ledger, METAL_LEDGER_SCREEN_FIRST_FRAME);
 	if (early || late) { metal_ledger_rebuilding(&ledger, 1); metal_ledger_warming(&ledger, 1); note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline"); metal_ledger_warming(&ledger, 0); metal_ledger_rebuilding(&ledger, 0); }
+	if (flood) { metal_ledger_rebuilding(&ledger, 1); for (index = 0; index < METAL_LEDGER_EVENTS + 90; index++) note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline"); metal_ledger_rebuilding(&ledger, 0); }
 	frames(650);
+	if (flood) { metal_ledger_rebuilding(&ledger, 1); note(METAL_LEDGER_RENDER_PIPELINE, "quad"); metal_ledger_rebuilding(&ledger, 0); }
 	if (late) { metal_ledger_rebuilding(&ledger, 1); note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline"); note(METAL_LEDGER_RENDER_PIPELINE, "quad"); metal_ledger_rebuilding(&ledger, 0); }
 	if (!clean) { note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline-hud"); note(METAL_LEDGER_FUNCTION, "anti-aliasing"); }
 	frames(700);
@@ -97,6 +101,20 @@ def test_a_list_built_again_fails_only_once_frames_of_the_level_were_shown():
         "a10: 2 compile requests in a rebuild after frames of the level were shown (1 game-pipeline render-pipeline, "
         "1 quad render-pipeline)"]
     assert any(row["phase"] == "rebuild" and row["class"] == "quad" for row in late["table"])
+
+
+def test_a_late_rebuild_fails_whatever_the_launch_logged_before_it():
+    """the class: a verdict read from capped lines. More early requests than a launch has event lines used to leave
+    none for a later one; the ledger counts late rebuilds itself and prints the count in the play summary"""
+    text = ledger_lines(True, "flood")
+    ledger = compile_ledger.parse(text)
+    assert sum(event["frame"] == 0 for event in ledger["events"]) == 512, "the early events no longer reach the cap"
+    assert compile_ledger.problems(ledger) == [
+        "a10: 1 compile requests in a rebuild after frames of the level were shown (1 quad render-pipeline)"]
+    # and with the late event's own line lost, the summary's count alone fails the run
+    silent = compile_ledger.parse("\n".join(line for line in text.splitlines() if "class=quad" not in line or "event" not in line))
+    assert compile_ledger.problems(silent) == ["a10: 1 compile requests in a rebuild after frames of the level were shown"]
+    assert ledger["levels"]["a10"]["play"]["late_rebuilds"] == 1
 
 
 def test_a_run_that_never_reached_play_fails():

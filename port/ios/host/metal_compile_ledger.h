@@ -66,6 +66,8 @@ enum
 
 #define METAL_LEDGER_CLASSES 48
 #define METAL_LEDGER_LEVEL 32
+#define METAL_LEDGER_EVENTS 512
+#define METAL_LEDGER_LATE_EVENTS 64
 /* a summary is due after this many frames of a phase without one */
 #define METAL_LEDGER_SUMMARY_FRAMES 600
 
@@ -93,6 +95,12 @@ struct metal_compile_ledger
 	unsigned long level_count[METAL_LEDGER_PHASES][METAL_LEDGER_KINDS];
 	unsigned long level_frames[METAL_LEDGER_PHASES];
 	unsigned long frames_since_summary;
+	/* the rebuild requests made after a frame of the level's menu or play was shown: a wait the player saw. Counted
+	here, and printed in the play summary, because the event lines are capped */
+	unsigned long level_late_rebuilds;
+	/* event lines given out since the launch: METAL_LEDGER_EVENTS at most, and METAL_LEDGER_LATE_EVENTS more for
+	late rebuilds, so a launch's early events cannot use up the lines that name a late one */
+	unsigned long events, late_events;
 };
 
 #define METAL_COMPILE_LEDGER_INITIALIZER { .lock = PTHREAD_MUTEX_INITIALIZER }
@@ -168,6 +176,9 @@ static inline size_t metal_ledger_summary_locked(const struct metal_compile_ledg
 		ledger->level_count[phase][METAL_LEDGER_LIBRARY], ledger->level_count[phase][METAL_LEDGER_FUNCTION],
 		ledger->level_count[phase][METAL_LEDGER_RENDER_PIPELINE], ledger->level_count[phase][METAL_LEDGER_COMPUTE_PIPELINE]);
 
+	/* (play's line also says the level's late rebuilds: a level always has a play summary to carry it) */
+	if (phase == METAL_LEDGER_PLAY && written > 0 && (size_t)written < size)
+		written += snprintf(text + written, size - (size_t)written, " late-rebuild=%lu", ledger->level_late_rebuilds);
 	return written < 0 ? 0 : (size_t)written < size ? (size_t)written : size - 1;
 }
 
@@ -195,6 +206,7 @@ static inline size_t metal_ledger_context(struct metal_compile_ledger *ledger, i
 		}
 		memset(ledger->level_count, 0, sizeof(ledger->level_count));
 		memset(ledger->level_frames, 0, sizeof(ledger->level_frames));
+		ledger->level_late_rebuilds = 0;
 		ledger->frames_since_summary = 0;
 	}
 	ledger->context = 1;
@@ -226,7 +238,7 @@ static inline int metal_ledger_frame(struct metal_compile_ledger *ledger, char *
 }
 
 /* One request of KIND by the requester NAME (a static string), which took SECONDS. Returns the phase it is
-counted in; in menu or play, TEXT gets its event line. A requester past the table's room is counted under
+counted in; in menu, play or a rebuild, TEXT gets its event line while the launch has lines left (METAL_LEDGER_EVENTS). A requester past the table's room is counted under
 "other". */
 static inline int metal_ledger_note(struct metal_compile_ledger *ledger, int kind, const char *name, double seconds,
 	char *text, size_t size)
@@ -260,12 +272,20 @@ static inline int metal_ledger_note(struct metal_compile_ledger *ledger, int kin
 	row->count[phase][kind]++;
 	row->seconds[phase][kind] += seconds;
 	ledger->level_count[phase][kind]++;
-	/* (a rebuild's event says how many frames of the level had been shown: none is a load that went on, any is a
-	wait in play) */
+	/* (a rebuild's event says how many frames of the level, its menu's or play's, had been shown: none is a load
+	that went on, any is a wait the player saw) */
 	if (phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY || phase == METAL_LEDGER_REBUILD)
-		snprintf(text, size, "compile ledger: event level=%s phase=%s kind=%s class=%s ms=%.2f frame=%lu",
-			ledger->level[0] ? ledger->level : "none", metal_ledger_phase_name(phase), metal_ledger_kind_name(kind),
-			row->name, seconds * 1e3, ledger->level_frames[phase == METAL_LEDGER_REBUILD ? METAL_LEDGER_PLAY : phase]);
+	{
+		unsigned long shown = phase == METAL_LEDGER_REBUILD ?
+			ledger->level_frames[METAL_LEDGER_MENU] + ledger->level_frames[METAL_LEDGER_PLAY] : ledger->level_frames[phase];
+		int late = phase == METAL_LEDGER_REBUILD && shown > 0;
+
+		ledger->level_late_rebuilds += late != 0;
+		if (late ? ledger->late_events++ < METAL_LEDGER_LATE_EVENTS : ledger->events++ < METAL_LEDGER_EVENTS)
+			snprintf(text, size, "compile ledger: event level=%s phase=%s kind=%s class=%s ms=%.2f frame=%lu",
+				ledger->level[0] ? ledger->level : "none", metal_ledger_phase_name(phase), metal_ledger_kind_name(kind),
+				row->name, seconds * 1e3, shown);
+	}
 	pthread_mutex_unlock(&ledger->lock);
 	return phase;
 }

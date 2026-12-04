@@ -52,7 +52,7 @@ static void phases(void)
 	frames(METAL_LEDGER_SUMMARY_FRAMES - 1);
 	assert(metal_ledger_frame(&ledger, text, sizeof(text)) == 1);
 	assert(!strcmp(text, "compile ledger: summary level=a10 phase=play frames=600 library=0 function=0 render-pipeline=0 "
-		"compute-pipeline=0"));
+		"compute-pipeline=0 late-rebuild=0"));
 	/* a request in play is an event, and the next summary counts it */
 	assert(note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline-hud") == METAL_LEDGER_PLAY);
 	assert(strstr(text, "phase=play kind=render-pipeline class=game-pipeline-hud ms=2.00 frame=600"));
@@ -60,6 +60,17 @@ static void phases(void)
 	assert(metal_ledger_frame(&ledger, text, sizeof(text)) == 1 && strstr(text, "frames=1200 library=0 function=0 render-pipeline=1 "));
 	assert(metal_ledger_total(&ledger, METAL_LEDGER_PLAY) == 1 && metal_ledger_total(&ledger, METAL_LEDGER_MENU) == 1);
 	assert(metal_ledger_total(&ledger, METAL_LEDGER_LOAD) == 4 && metal_ledger_total(&ledger, METAL_LEDGER_LAUNCH) == 2);
+	/* a kept list built again after frames were shown: its own phase, whatever else is set but the loading screen,
+	said with the frames shown (the menu's would count too) and counted in the play summary */
+	metal_ledger_rebuilding(&ledger, 1);
+	metal_ledger_warming(&ledger, 1);
+	assert(note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline") == METAL_LEDGER_REBUILD);
+	assert(strstr(text, "phase=rebuild kind=render-pipeline class=game-pipeline ms=2.00 frame=1200"));
+	metal_ledger_warming(&ledger, 0);
+	metal_ledger_rebuilding(&ledger, 0);
+	assert(metal_ledger_total(&ledger, METAL_LEDGER_REBUILD) == 1 && metal_ledger_total(&ledger, METAL_LEDGER_LOAD) == 4);
+	frames(METAL_LEDGER_SUMMARY_FRAMES - 1);
+	assert(metal_ledger_frame(&ledger, text, sizeof(text)) == 1 && strstr(text, "frames=1800 ") && strstr(text, " late-rebuild=1"));
 }
 
 /* a level started without a loading screen (from the console): the list's own compiles are load's, the workers'
@@ -69,7 +80,7 @@ static void without_a_screen(void)
 	metal_ledger_warming(&ledger, 1);
 	assert(note(METAL_LEDGER_LIBRARY, "game-shader") == METAL_LEDGER_LOAD);
 	metal_ledger_warming(&ledger, 0);
-	assert(metal_ledger_context(&ledger, 0, "bloodgulch", text, sizeof(text)) > 0 && strstr(text, "level=a10 phase=play frames=1200"));
+	assert(metal_ledger_context(&ledger, 0, "bloodgulch", text, sizeof(text)) > 0 && strstr(text, "level=a10 phase=play frames=1800"));
 	assert(note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline") == METAL_LEDGER_PLAY && strstr(text, "level=bloodgulch"));
 	metal_ledger_screen(&ledger, METAL_LEDGER_SCREEN_BEGIN);
 	assert(metal_ledger_phase(&ledger) == METAL_LEDGER_LOAD);

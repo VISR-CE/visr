@@ -24,7 +24,7 @@ from pathlib import Path
 KINDS = ("library", "function", "render-pipeline", "compute-pipeline")
 EVENT = re.compile(r"compile ledger: event level=(\S+) phase=(\S+) kind=(\S+) class=(\S+) ms=([\d.]+) frame=(\d+)")
 SUMMARY = re.compile(r"compile ledger: summary level=(\S+) phase=(\S+) frames=(\d+) " +
-                     " ".join(f"{kind}=(\\d+)" for kind in KINDS))
+                     " ".join(f"{kind}=(\\d+)" for kind in KINDS) + r"(?: late-rebuild=(\d+))?")
 TABLE = re.compile(r"compile ledger: class=(\S+) phase=(\S+) " + " ".join(f"{kind}=(\\d+)/([\\d.]+)" for kind in KINDS))
 # the front end's line for a game shader or pipeline a draw made that the map's list did not have
 MADE = re.compile(r"shader list (\S+): made while drawing: (vs|ps|pipeline) (.*)")
@@ -48,8 +48,9 @@ def parse(text):
             continue
         match = SUMMARY.search(line)
         if match:
-            level, phase, frames, *counts = match.groups()
-            current = (int(frames), [int(count) for count in counts])
+            level, phase, frames, *counts, late = match.groups()
+            # (the rebuild requests made after a frame was shown ride with the counts, as a fifth)
+            current = (int(frames), [int(count) for count in counts] + [int(late or 0)])
             history = visits.setdefault((level, phase), [])
             if history and history[-1][0] <= current[0]:
                 history[-1] = current
@@ -70,11 +71,13 @@ def parse(text):
     for (level, phase), history in visits.items():
         levels.setdefault(level, {})[phase] = {
             "frames": sum(frames for frames, _counts in history),
-            "requests": {kind: sum(counts[index] for _frames, counts in history) for index, kind in enumerate(KINDS)}}
+            "requests": {kind: sum(counts[index] for _frames, counts in history) for index, kind in enumerate(KINDS)},
+            "late_rebuilds": sum(counts[len(KINDS)] for _frames, counts in history)}
     # an event is logged when it happens, a summary up to 600 frames later: a run ended in between has events
     # its last summary lacks, so a level's count is the larger of the two
     for (level, phase), count in Counter((event["level"], event["phase"]) for event in events).items():
-        entry = levels.setdefault(level, {}).setdefault(phase, {"frames": 0, "requests": dict.fromkeys(KINDS, 0)})
+        entry = levels.setdefault(level, {}).setdefault(phase, {"frames": 0, "requests": dict.fromkeys(KINDS, 0),
+                                                                "late_rebuilds": 0})
         by_kind = Counter(event["kind"] for event in events if (event["level"], event["phase"]) == (level, phase))
         if count > sum(entry["requests"].values()):
             entry["requests"] = {kind: by_kind.get(kind, 0) for kind in KINDS}
@@ -101,14 +104,18 @@ def problems(ledger, minimum_frames=600, menu=False):
                                   sorted(Counter((event["class"], event["kind"]) for event in ledger["events"]
                                                  if event["level"] == level and event["phase"] == phase).items()))
                 found.append(f"{level}: {requests} compile requests in {phase}" + (f" ({named})" if named else ""))
-    # a kept list built again for other formats once frames of the level were shown: the game waited in play
+    # a kept list built again for other formats once frames of the level were shown: the game waited in play. The
+    # ledger's own count (the play summary's late-rebuild) is the authority, since event lines are capped; the events
+    # name the classes, and stand in for a level left before a summary was due
     late = Counter((event["level"], event["class"], event["kind"]) for event in ledger["events"]
                    if event["phase"] == "rebuild" and event["frame"] > 0)
-    for level in sorted({level for level, _requester, _kind in late}):
+    counted = {level: phases.get("play", {}).get("late_rebuilds", 0) for level, phases in ledger["levels"].items()}
+    for level in sorted({level for level, _requester, _kind in late} | {level for level, count in counted.items() if count}):
         named = ", ".join(f"{count} {requester} {kind}" for (found_level, requester, kind), count in sorted(late.items())
                           if found_level == level)
-        found.append(f"{level}: {sum(count for (found_level, _r, _k), count in late.items() if found_level == level)} "
-                     f"compile requests in a rebuild after frames of the level were shown ({named})")
+        requests = max(counted.get(level, 0), sum(count for (found_level, _r, _k), count in late.items() if found_level == level))
+        found.append(f"{level}: {requests} compile requests in a rebuild after frames of the level were shown"
+                     + (f" ({named})" if named else ""))
     return found
 
 
