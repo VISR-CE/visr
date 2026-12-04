@@ -20,7 +20,7 @@ static struct gpu_compile_progress snapshot(void) {
     metal_compile_progress_update(&loading_compiles, GPU_COMPILE_PROGRESS_SNAPSHOT, &result);
     return result;
 }
-static const char *pipeline_requester(const struct pipeline_key *key, MetalShader *pixel) { (void)key; (void)pixel; return "game-pipeline"; }
+static const char *pipeline_requester(const struct pipeline_key *key, MetalShader *pixel, unsigned roles) { (void)key; (void)pixel; (void)roles; return "game-pipeline"; }
 static MetalShader *table_get(int table, uint32_t handle) { (void)table; return handle ? shader : nil; }
 static id metal_compile_lookup(int *table, const void *data, size_t size) {
     (void)table; (void)size;
@@ -45,6 +45,8 @@ static id pipeline_publish(const struct pipeline_key *key, id pipeline) {
 }
 /* (the backend's list here is the listed pipelines' keys for the formats in force: warm_list_keys) */
 static void warm_pipelines(const struct pipeline_key *list, unsigned long count) {
+    /* (each key's line's roles, in step with the keys: none here) */
+    NSMutableData *key_roles = [NSMutableData dataWithLength:count * sizeof(uint32_t)];
     unsigned long index;
     NSMutableArray *names = [NSMutableArray array], *descriptors = [NSMutableArray array];
     NSMutableArray<NSValue *> *requesters = [NSMutableArray array];
