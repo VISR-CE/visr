@@ -25,6 +25,7 @@
 #include "host_perf_validation.h"
 #include "host_qr.h"
 #include "host_report_delivery.h"
+#include "metal_compile_calls.h"
 
 __attribute__((weak)) BOOL host_benchmark_archive_interrupted(NSString *folder, NSError **error)
 { fprintf(stderr, "host_stubs: probe called host_benchmark_archive_interrupted without defining it\n"); abort(); }
@@ -112,6 +113,8 @@ __attribute__((weak)) NSString * host_typed_outbox_store(NSString *folder, NSDat
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_store without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_typed_outbox_store_asset(NSString *folder, NSString *asset, NSDictionary *metadata, NSString *prefix, NSString *payload_hash, HostOutboxAssetValidator validate, NSError **error)
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_store_asset without defining it\n"); abort(); }
+__attribute__((weak)) void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
+{ }
 #endif  /* __OBJC__ */
 
 #if defined(__APPLE__) && !defined(HOST_STUBS_PORTABLE_ONLY)  /* apple headers */
