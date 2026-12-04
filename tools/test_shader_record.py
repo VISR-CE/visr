@@ -761,19 +761,23 @@ def test_a_build_fetches_the_feed_of_its_own_format_and_the_tools_publish_it_the
     assert [data_pack.shader_feed_name(name) for name in formats] == ["shaders.json", "shaders.json", "shader-lists-3.json"]
 
 
-def test_a_url_without_a_file_or_an_unknown_format_gives_no_feed_in_client_and_tools():
+def test_a_url_without_a_file_or_a_name_that_is_not_plain_gives_no_feed_in_client_and_tools():
     for given in MALFORMED_URLS:
         for name in data_pack.SHADER_INDEX_FORMATS:
             assert client_feed_url(given, name) is None
             with pytest.raises(ValueError):
                 data_pack.shader_feed_url(given, name)
-    # the tools publish and check only the formats in the cutoff table; the client's rule takes any plain name
-    for name in ("shader-lists-4", "Shader-Lists-3", "../x", "a/b"):
-        with pytest.raises(ValueError):
-            data_pack.shader_feed_url(TODAYS_FEED, name)
-    assert client_feed_url(TODAYS_FEED, "shader-lists-4") == "https://feeds.visr.gg/tester/shader-lists-4.json"
+    # one rule for a format's name in both: any plain name has a URL, and nothing else does
+    for name in ("shader-lists-4", "x" * 63):
+        assert client_feed_url(TODAYS_FEED, name) == data_pack.shader_feed_url(TODAYS_FEED, name) == \
+            f"https://feeds.visr.gg/tester/{name}.json"
     for name in ("Shader-Lists-3", "../x", "a/b", "x" * 64):
         assert client_feed_url(TODAYS_FEED, name) is None
+        with pytest.raises(ValueError):
+            data_pack.shader_feed_url(TODAYS_FEED, name)
+    # which formats a release reads is the cutoff table's question, asked before a feed is written
+    with pytest.raises(ValueError, match="no release reads shader-lists-4"):
+        data_pack.shader_feed_releases("shader-lists-4")
 
 
 # ---- the tool's round trip ----

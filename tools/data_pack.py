@@ -322,12 +322,14 @@ RELEASE_REPOSITORY = ROOT
 
 def shader_feed_name(compatibility, given="shaders.json"):
     """The file a feed of this format is published as, beside the others: the floor's format (and shader-lists-1)
-    keeps the name builds have always been given, and every later format is FORMAT.json. The app's rule
-    (host_shader_feed_url in host_shader_pack.c); a test holds the two together."""
+    keeps the name builds have always been given, and every later format is FORMAT.json. The app's rule to the
+    letter (host_shader_feed_url in host_shader_pack.c), plain names of at most 63 characters included; a test
+    holds the two together. Which formats a release reads is another question, shader_feed_releases', asked by
+    everything that writes or checks a feed."""
     if compatibility in ("shader-lists-1", SHADER_FEED_FLOOR_FORMAT):
         return given
-    if compatibility not in SHADER_FEED_CUTOFFS.values():
-        raise ValueError(f"no release reads {compatibility} shader feeds")
+    if not re.fullmatch(r"[a-z0-9-]{1,63}", compatibility):
+        raise ValueError(f"not a shader record format's name: {compatibility}")
     return compatibility + ".json"
 
 
@@ -794,6 +796,7 @@ def main(arguments=None):
         files = snapshot(args.input, args.kind, args.compatibility)
         if args.kind == "shaders":
             # a feed is published where the builds of its format look for it
+            shader_feed_releases(args.compatibility)
             if args.output.name != shader_feed_name(args.compatibility):
                 raise ValueError(f"a {args.compatibility} shader feed is published as {shader_feed_name(args.compatibility)}, "
                                  f"not {args.output.name}")
