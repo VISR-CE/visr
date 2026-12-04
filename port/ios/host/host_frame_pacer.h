@@ -54,10 +54,10 @@ struct frame_pacer_frame
 	double presenting;       /* when frame_pacer_present was asked its hold; 0: it was not */
 };
 
-/* frame_pacer_frame_start's time, aim, allowed cost and state wait in one place for the frame's Present, so the game
-must not start a frame while an earlier one's Present is still to come: the frames a renderer's producer may run ahead
-of its Present (gpu_metal.m's PRODUCER_LEAD, checked there). A renderer that lets the producer lead must pass a frame's
-start values along with the frame instead. */
+/* frame_pacer_frame_start's time, aim, allowed cost and state, and the game's own hold since (frame_pacer_frame_held),
+wait in one place for the frame's Present, so the game must not start a frame while an earlier one's Present is still
+to come: the frames a renderer's producer may run ahead of its Present (gpu_metal.m's PRODUCER_LEAD, checked there). A
+renderer that lets the producer lead must pass a frame's start values and its hold along with the frame instead. */
 #define FRAME_PACER_START_LEAD 0
 
 #if HALO_FRAME_PACING

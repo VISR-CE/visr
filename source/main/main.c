@@ -3002,11 +3002,13 @@ static void main_update_time(
 		if (milliseconds_elapsed < 33)
 		{
 			profile_idle_start();
-			/* port: the game's own hold for its frame rate is a wait, not the frame's work (halo_frame_hold_begin) */
-			halo_frame_hold_begin();
 			if (global_frame_rate_throttle)
+			{
+				/* port: the game's own hold for its frame rate is a wait, not the frame's work (halo_frame_hold_begin) */
+				halo_frame_hold_begin();
 				Sleep(33 - milliseconds_elapsed);
-			halo_frame_hold_end();
+				halo_frame_hold_end();
+			}
 			profile_idle_end();
 		}
 		else
