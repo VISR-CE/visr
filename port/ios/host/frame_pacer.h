@@ -426,9 +426,17 @@ are in flight is always counted as shown late. These rules replace it:
   do not fit push those remembered costs out one at a time, so one long frame
   cannot keep late starts off.
 - A frame shown late because it cost more than allowed grows a cost margin
-  by FRAME_PACER_EXTENDED_COST_STEP: the allowance is the worst of a window,
-  so a cost with any tail passes it about once a window. Nothing stops. The
-  margin shrinks slowly while frames are on time, as the lead does.
+  by what it was late by and FRAME_PACER_EXTENDED_COST_STEP, to at most
+  FRAME_PACER_EXTENDED_COST_MAXIMUM of a slot: the allowance is the worst of
+  a window, and measured on an iPad Air 4 and an M1 iPad Pro at 60 a frame
+  passed that worst by over a quarter of a slot three to four times in 1,000
+  and by over 8 ms once (Air 4: twice). Steps of half a millisecond to a
+  quarter of a slot never covered that tail, and the late budget turned late
+  starts off. The margin shrinks by FRAME_PACER_EXTENDED_COST_DECAY of
+  itself while frames are on time, or while it is too long for a frame to
+  fit, and waits twice as long to shrink after each growth. One late frame in FRAME_PACER_EXTENDED_LATE_WINDOW that grew it is
+  not the late budget's; the next ones are, so a tail no margin covers still
+  stops late starts.
 - A frame shown late with its GPU work done a lead before its aim is the
   display's own unless there are frame_pacer_extended_lead_misses among
   FRAME_PACER_EXTENDED_LEAD_WINDOW aimed frames: then the lead grows, that
@@ -494,9 +502,14 @@ refresh late, where a 60 Hz grid showed about 1: the number goes with the square
 #define FRAME_PACER_EXTENDED_LEAD_MAXIMUM 1.5
 /* frames shown on time before a lead that failed is forgotten */
 #define FRAME_PACER_EXTENDED_FORGET 36000
-/* a frame shown late for its cost adds this to the cost margin, which never passes this share of a slot */
+/* a frame shown late for its cost adds what it was late by and this to the cost margin, which never passes this share
+of a slot and shrinks by this share of itself (a quarter of the step at least) each FRAME_PACER_LATE_CALM frames. Each
+growth doubles the frames a shrink waits for, to this many doublings, until the margin is back at nothing: a tail that
+comes back is met again once in a long while, not once a shrink */
 #define FRAME_PACER_EXTENDED_COST_STEP 0.0005
-#define FRAME_PACER_EXTENDED_COST_MAXIMUM 0.25
+#define FRAME_PACER_EXTENDED_COST_MAXIMUM 1.0
+#define FRAME_PACER_EXTENDED_COST_DECAY 0.125
+#define FRAME_PACER_EXTENDED_COST_PATIENCE 3
 /* the late budget: more than this many frames shown late (an interval over one and a half slots) among this many
 started with late starts on stop them. A device holds a profile tier at 99.5% of frames on time, five late in 1,000,
 and a display shows up to one or so in 1,000 late by itself */
@@ -550,6 +563,10 @@ struct frame_pacer_extended
 	double trim;            /* what the measured waits for the GPU have added to the chained start (negative: earlier) */
 	double gpu_wait;        /* the last chained frame's wait for the GPU at its Present (negative: the GPU's for it) */
 	unsigned long calm;     /* frames shown on time since a frame was last shown late */
+	unsigned long cost_grown_at; /* the counted frames when a growth of the cost margin last answered for a late frame */
+	int cost_grown;              /* one has */
+	int cost_patience;           /* the doublings of the frames the cost margin's shrink waits for */
+	unsigned long cost_idle;     /* frames that did not fit since the cost margin last grew or shrank */
 	unsigned long cost_calm; /* frames shown on time since the cost margin last grew: only that keeps it from
 	                        shrinking, or the display's own late frames would hold it where it is */
 	unsigned long idle;     /* frames that did not fit since the lead last changed */
@@ -793,23 +810,46 @@ static inline void frame_pacer_extended_shrink(struct frame_pacer_extended *late
 		late->lead = least;
 }
 
-/* a frame with an aim was shown on time: the cost margin's own slow shrink, a quarter of its step */
-static inline void frame_pacer_extended_cost_calm(struct frame_pacer_extended *late)
+/* the cost margin's shrink: a share of itself, a quarter of its step at least */
+static inline void frame_pacer_extended_cost_shrink(struct frame_pacer_extended *late)
 {
-	if (++late->cost_calm < FRAME_PACER_LATE_CALM)
-		return;
-	late->cost_calm = 0;
-	late->margin = late->margin > FRAME_PACER_EXTENDED_COST_STEP / 4.0 ? late->margin - FRAME_PACER_EXTENDED_COST_STEP / 4.0 :
-		0.0;
+	double by = FRAME_PACER_EXTENDED_COST_DECAY * late->margin;
+
+	if (by < FRAME_PACER_EXTENDED_COST_STEP / 4.0)
+		by = FRAME_PACER_EXTENDED_COST_STEP / 4.0;
+	late->margin = late->margin > by ? late->margin - by : 0.0;
+	if (late->margin <= 0.0)
+		late->cost_patience = 0;
 }
 
-/* the cost margin grows by its step; 1 when it had the whole step to grow by (a growth cut short by the margin's most
-answers for no late frame) */
-static inline int frame_pacer_extended_cost_grow(struct frame_pacer_extended *late, double slot)
+/* a frame with an aim was shown on time: the cost margin's own slow shrink */
+static inline void frame_pacer_extended_cost_calm(struct frame_pacer_extended *late)
 {
-	int whole = late->margin + FRAME_PACER_EXTENDED_COST_STEP <= FRAME_PACER_EXTENDED_COST_MAXIMUM * slot + 1e-9;
+	if (++late->cost_calm < (unsigned long)FRAME_PACER_LATE_CALM << late->cost_patience)
+		return;
+	late->cost_calm = 0;
+	frame_pacer_extended_cost_shrink(late);
+}
 
-	late->margin += FRAME_PACER_EXTENDED_COST_STEP;
+/* the cost margin grows by what a frame was late for its cost by (over: seconds, 0 or NAN unknown) and its step; 1
+when it had all of that to grow by (a growth cut short by the margin's most answers for no late frame) and no other
+growth has answered for a late frame among the last FRAME_PACER_EXTENDED_LATE_WINDOW counted frames */
+static inline int frame_pacer_extended_cost_grow(struct frame_pacer_extended *late, double slot, double over)
+{
+	double by = FRAME_PACER_EXTENDED_COST_STEP + (over == over && over > 0.0 ? over : 0.0);
+	int whole = late->margin + by <= FRAME_PACER_EXTENDED_COST_MAXIMUM * slot + 1e-9;
+
+	if (whole && late->cost_grown && late->counted - late->cost_grown_at < FRAME_PACER_EXTENDED_LATE_WINDOW)
+		whole = 0;
+	else if (whole)
+	{
+		late->cost_grown = 1;
+		late->cost_grown_at = late->counted;
+	}
+	if (late->cost_patience < FRAME_PACER_EXTENDED_COST_PATIENCE)
+		late->cost_patience++;
+	late->cost_idle = 0;
+	late->margin += by;
 	if (late->margin > FRAME_PACER_EXTENDED_COST_MAXIMUM * slot)
 		late->margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
 	late->cost_calm = 0;
@@ -873,11 +913,19 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 			late->idle = 0;
 			frame_pacer_extended_shrink(late);
 		}
+		/* (and so does a cost margin, at its own patience) */
+		if (++late->cost_idle >= (unsigned long)FRAME_PACER_LATE_CALM << late->cost_patience)
+		{
+			late->cost_idle = 0;
+			frame_pacer_extended_cost_shrink(late);
+		}
 		return start;
 	}
 	/* the earliest it can be shown: for its own work from now, and for the GPU's from when the GPU is free */
 	earliest = in->now + budget;
-	ready = in->gpu_free > in->now ? in->gpu_free + mean + margin + lead : 0.0;
+	/* (without the cost margin: the margin is for a frame's own long work, which moves its start, and counted here
+	too it made a frame behind one long frame look too late for a slot it had time for) */
+	ready = in->gpu_free > in->now ? in->gpu_free + mean + lead : 0.0;
 	/* the last slot spoken for */
 	if (in->shown_last > 0.0 && in->now - in->shown_last < 0.25)
 	{
@@ -914,8 +962,9 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 			late->below++;
 			late->chain = FRAME_PACER_EXTENDED_CHAIN;
 			/* (a device that holds its rate on the mean fell behind on one long frame: the cost's tail, which the
-			cost margin is for. While it can grow, it is the answer and the frame is not the late budget's) */
-			if (mean <= slot && frame_pacer_extended_cost_grow(late, slot))
+			cost margin is for. The long frame grew the margin by its own size if it was shown late; this one, late
+			behind it, is the same event and not the late budget's) */
+			if (mean <= slot)
 				below = 2;
 		}
 	}
@@ -1124,7 +1173,7 @@ static inline void frame_pacer_extended_shown(struct frame_pacer_extended *late,
 				late->cost_misses++;
 				/* (not below its rate, where every frame is late for its cost and no margin helps) */
 				if (counted)
-					grew = frame_pacer_extended_cost_grow(late, slot);
+					grew = frame_pacer_extended_cost_grow(late, slot, slack == slack ? lead - slack : 0.0);
 			}
 		}
 	}

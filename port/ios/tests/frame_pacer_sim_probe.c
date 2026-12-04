@@ -531,8 +531,9 @@ int main(int argc, char **argv)
 			printf("  misses %lu pushed %lu jumps %lu failed %.1f\n", sim_rules(extended)->misses, sim_rules(extended)->pushed,
 				sim_rules(extended)->stops, sim_rules(extended)->lead_failed * 1e3);
 		}
-		CHECK(sim_rules(extended)->misses >= 8 && sim_rules(extended)->misses <= 10);
-		CHECK(result.late <= 10);
+		/* (the first spike teaches the cost margin its size: the later ones are on time, until a shrink tries less) */
+		CHECK(sim_rules(extended)->misses >= 1 && sim_rules(extended)->misses <= 4);
+		CHECK(result.late <= 4);
 		CHECK(sim_rules(extended)->lead_failed == 0.0);
 		CHECK(frame_pacer_extended_lead(sim_rules(extended)) <= FRAME_PACER_EXTENDED_LEAD + FRAME_PACER_LATE_LEAD_STEP);
 		finish(extended);
@@ -661,6 +662,29 @@ int main(int argc, char **argv)
 		CHECK(result.late <= result.frames / 1000);
 		CHECK(fabs(frame_pacer_extended_lead(sim_rules(extended)) - FRAME_PACER_EXTENDED_LEAD) < 1e-12);
 		CHECK(result.read_to_shown_median < 0.65 * baseline.read_to_shown_median);
+		finish(off);
+		finish(extended);
+	}
+	/* ---- a cost with a long tail and room under the slot, as measured on an iPad Air 4 at 60 (GPU 9.5 ms; a frame
+	passed the worst of the 32 before it by over 4 ms four times in 1,000 and by over 8 ms twice): one frame in 250
+	takes 10 ms longer. With the cost margin held to a quarter of a slot every such frame was shown late, the late
+	budget stopped late starts seven times and then for good, and the read was no nearer the screen. The margin takes
+	the size of the tail: nothing stops, the late frames stay inside the budget, and the read is a slot nearer. Bug
+	class: a learned allowance with a cap under what it has to learn */
+	{
+		struct load load = { .cpu = 0.002, .gpu_fixed = 0.0095, .cpu_noise = 0.0005, .gpu_noise = 0.001, .spike_frame = 250,
+			.spike_every = 250, .spike_cpu = 0.010 };
+		struct sim *off, *extended;
+		struct sim_result baseline, result;
+
+		pair(P60, P60, 1.0, 2, load, 36000, &off, &extended, &baseline, &result);
+		if (verbose)
+			pair_row("60 Hz, a +10 ms frame every 250th", off, extended, &baseline, &result);
+		CHECK(sim_rules(extended)->stops == 0 && !sim_rules(extended)->off);
+		CHECK(result.late <= baseline.late + (FRAME_PACER_EXTENDED_LATE_BUDGET * result.frames) / 1000);
+		CHECK(result.engaged >= result.frames * 95 / 100 && sim_rules(extended)->below <= 2);
+		CHECK(result.read_to_shown_median < baseline.read_to_shown_median - 0.010);
+		CHECK(sim_rules(extended)->margin > 0.006 && sim_rules(extended)->margin <= P60);
 		finish(off);
 		finish(extended);
 	}
@@ -939,13 +963,14 @@ int main(int argc, char **argv)
 		frame_pacer_extended_shown(&late, start.aim, start.aim + P120, 0.001, frame_pacer_extended_step(P60, P120), P60,
 			P60 + P120, 1, 10.03);
 		CHECK(late.misses == 1 && late.cost_misses == 1 && late.holdoff_until == 0.0 && late.late == 0);
-		CHECK(fabs(late.margin - FRAME_PACER_EXTENDED_COST_STEP) < 1e-12 && late.lead_failed == 0.0);
+		/* (by what it was late for its cost by, its GPU work having ended 1 ms before its aim where the lead asks 5, and the step) */
+		CHECK(fabs(late.margin - (FRAME_PACER_EXTENDED_COST_STEP + FRAME_PACER_EXTENDED_LEAD - 0.001)) < 1e-12 && late.lead_failed == 0.0);
 		in.now = 10.04;
 		start = frame_pacer_extended_wait(&late, &in);
-		CHECK(start.state == FRAME_PACER_START_ENGAGED && fabs(start.allowed - 0.010 - FRAME_PACER_EXTENDED_COST_STEP) < 1e-12);
+		CHECK(start.state == FRAME_PACER_START_ENGAGED && fabs(start.allowed - 0.010 - late.margin) < 1e-12);
 		/* the frames behind it, pushed late with it, are the same event */
 		frame_pacer_extended_shown(&late, 10.04, 10.04 + P60, 0.006, P120, P60, P60, 1, 10.03 + 3.0 * P60);
-		CHECK(late.misses == 1 && late.pushed == 1 && fabs(late.margin - FRAME_PACER_EXTENDED_COST_STEP) < 1e-12);
+		CHECK(late.misses == 1 && late.pushed == 1 && fabs(late.margin - (FRAME_PACER_EXTENDED_COST_STEP + FRAME_PACER_EXTENDED_LEAD - 0.001)) < 1e-12);
 		/* a margin that is as long as it may be answers for no more late frames: they are the late budget's */
 		late.margin = 0.0;
 		/* frames shown late whose GPU end is not known say nothing about the lead: however many, it does not grow */
@@ -1067,19 +1092,32 @@ int main(int argc, char **argv)
 			CHECK(budget.late == 1 && budget.cost_misses == 1 && budget.margin == FRAME_PACER_EXTENDED_COST_MAXIMUM * P60);
 			/* the margin shrinks after frames on time since it last grew, whatever else was shown late meanwhile (a
 			display's own late frame among them used to hold it where it was) */
-			for (index = 0; index < FRAME_PACER_LATE_CALM; index++)
+			/* (twice the calm frames: the growth before doubled the wait) */
+			for (index = 0; index < 2 * FRAME_PACER_LATE_CALM; index++)
 			{
 				if (index == 300)
 					frame_pacer_extended_shown(&budget, 455.0, 455.0 + P60, 0.006, P120, P60, 2.0 * P60, 0, 455.0 + P60);
 				frame_pacer_extended_shown(&budget, 460.0, 460.0, 0.006, P60, P60, P60, 0, 460.0);
 			}
-			CHECK(fabs(budget.margin - (FRAME_PACER_EXTENDED_COST_MAXIMUM * P60 - FRAME_PACER_EXTENDED_COST_STEP / 4.0)) < 1e-12);
-			/* a late frame that grew the cost margin is not the budget's: the margin is the answer to it */
+			CHECK(fabs(budget.margin - (1.0 - FRAME_PACER_EXTENDED_COST_DECAY) * FRAME_PACER_EXTENDED_COST_MAXIMUM * P60) < 1e-12);
+			/* a late frame that grew the cost margin is not the budget's: the margin is the answer to it. The next
+			ones within a window are (bug class: an answer that excuses every failure it is given; on an iPad Air 4 a
+			frame passed the worst of its window by over 4 ms four times in 1,000) */
 			memset(&budget, 0, sizeof(budget));
-			for (index = 0; index < 2 * FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
-				frame_pacer_extended_shown(&budget, 500.0 + index, 500.0 + index + P60, 0.001, P60, P60, 2.0 * P60, 1,
+			frame_pacer_extended_shown(&budget, 500.0, 500.0 + P60, 0.004, P60, P60, 2.0 * P60, 1, 500.0 + P60);
+			CHECK(budget.late == 0 && budget.cost_misses == 1 && fabs(budget.margin - 0.0015) < 1e-12);
+			for (index = 1; index < 2 * FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
+				frame_pacer_extended_shown(&budget, 500.0 + index, 500.0 + index + P60, 0.004, P60, P60, 2.0 * P60, 1,
 					500.0 + index + P60);
-			CHECK(budget.late == 0 && budget.stops == 0 && budget.cost_misses == 2 * FRAME_PACER_EXTENDED_LATE_BUDGET);
+			CHECK(budget.late == 2 * FRAME_PACER_EXTENDED_LATE_BUDGET - 1 && budget.cost_misses == 2 * FRAME_PACER_EXTENDED_LATE_BUDGET);
+			CHECK(budget.stops == 1);
+			/* and a late frame a window of counted frames after the growth that was let go is let go again */
+			memset(&budget, 0, sizeof(budget));
+			frame_pacer_extended_shown(&budget, 600.0, 600.0 + P60, 0.004, P60, P60, 2.0 * P60, 1, 600.0 + P60);
+			for (index = 0; index < FRAME_PACER_EXTENDED_LATE_WINDOW; index++)
+				frame_pacer_extended_shown(&budget, 601.0 + index, 601.0 + index, 0.006, P60, P60, P60, 1, 601.0 + index);
+			frame_pacer_extended_shown(&budget, 2000.0, 2000.0 + P60, 0.004, P60, P60, 2.0 * P60, 1, 2000.0 + P60);
+			CHECK(budget.late == 0 && budget.cost_misses == 2);
 		}
 		/* each frame's GPU sum by its slot's tag: a late buffer of a frame whose slot went to the frame eight later is
 		counted toward nothing, and a take for a frame that never added is 0 */
@@ -1302,8 +1340,10 @@ int main(int argc, char **argv)
 		/* behind for the GPU's: the frame could make its own slot, the next after one shown 2 ms ago, but the GPU is
 		busy until 9 ms from now and needs 6 more and the lead. It gets the first refresh the GPU can finish it for,
 		and starts so that its Present meets the soonest the GPU can be free (bug class: a start timed for a refresh
-		alone leaves the GPU idle below the frame rate). The device holds its rate on the mean, so this is the cost's
-		tail: the cost margin grows, and the frame is not the late budget's */
+		alone leaves the GPU idle below the frame rate). The device holds its rate on the mean, so this is behind one
+		long frame: the frame is not the late budget's, and the cost margin does not grow for it (the long frame grows
+		it by its own size if it is shown late; grown here by a step a time, with the margin counted in the GPU's
+		time too, each growth made more frames look too late) */
 		in.shown_last = in.now - 0.002;
 		in.refresh = in.shown_last;
 		in.gpu_free = in.now + 0.009;
@@ -1312,7 +1352,7 @@ int main(int argc, char **argv)
 		start = frame_pacer_extended_wait(&late, &in);
 		CHECK(start.state == FRAME_PACER_START_ENGAGED && start.chained && !start.counted && late.below == 1);
 		CHECK(fabs(start.aim - (in.shown_last + 2.0 * P60)) < 1e-9 && late.chain == FRAME_PACER_EXTENDED_CHAIN);
-		CHECK(fabs(start.wait - (0.008 - 0.004)) < 1e-9 && fabs(late.margin - FRAME_PACER_EXTENDED_COST_STEP) < 1e-12);
+		CHECK(fabs(start.wait - (0.008 - 0.004)) < 1e-9 && late.margin == 0.0);
 		/* the frames after it keep the chained start while it helps, each on its own slot and the budget's again */
 		in.gpu_free = in.gpu_soonest = 0.0;
 		in.shown_last = in.now - 0.001;
