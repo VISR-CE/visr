@@ -640,29 +640,21 @@ def test_builds_before_the_floor_refuse_a_sampler_type_of_five_and_those_from_it
         data_pack.validate_shaders_with_released_apps(five, "shader-lists-2")
 
 
-# ---- the cutoff: which releases read which format ----
+# ---- which releases read which format: each release says so itself ----
 
 def header_format(name):
     return re.search(r'"([^"]+)"', probe_source.macro("port/runtime/shader_record.h", name))[1]
 
 
-def test_the_cutoff_table_names_the_headers_formats():
-    """a format bump without a cutoff entry, or a cutoff that names another format, fails here"""
-    formats = [data_pack.SHADER_FEED_FLOOR_FORMAT, *data_pack.SHADER_FEED_CUTOFFS.values()]
-    assert formats[-1] == header_format("SHADER_RECORD_FORMAT")
-    assert data_pack.SHADER_FEED_FLOOR_FORMAT == header_format("SHADER_RECORD_FORMAT_BEFORE_ROLES")
-    assert len(set(formats)) == len(formats) and tuple(formats) == data_pack.SHADER_INDEX_FORMATS
-    assert all(data_pack.release_version(tag) > data_pack.release_version(data_pack.SHADER_FEED_FLOOR_TAG)
-               for tag in data_pack.SHADER_FEED_CUTOFFS)
-    assert list(data_pack.SHADER_FEED_CUTOFFS.items()) == [("visr-v0.7.0", "shader-lists-3")]
-
-
-def test_each_format_is_checked_against_the_releases_that_read_it():
-    assert data_pack.shader_feed_releases("shader-lists-2") == ("visr-v0.6.15", "visr-v0.7.0")
-    assert data_pack.shader_feed_releases("shader-lists-1") == ("visr-v0.6.15", "visr-v0.7.0")
-    assert data_pack.shader_feed_releases("shader-lists-3") == ("visr-v0.7.0", None)
+def test_the_published_formats_are_the_headers():
+    """a format bump that is not published, or a published format the header does not name, fails here"""
+    assert data_pack.SHADER_INDEX_FORMATS == (header_format("SHADER_RECORD_FORMAT_BEFORE_ROLES"),
+                                              header_format("SHADER_RECORD_FORMAT"))
+    assert data_pack.SHADER_FEED_FLOOR_FORMAT == data_pack.SHADER_INDEX_FORMATS[0]
+    assert data_pack.shader_feed_format("shader-lists-1") == data_pack.shader_feed_format("shader-lists-2") == "shader-lists-2"
+    assert data_pack.shader_feed_format("shader-lists-3") == "shader-lists-3"
     with pytest.raises(ValueError, match="no release reads shader-lists-4"):
-        data_pack.shader_feed_releases("shader-lists-4")
+        data_pack.shader_feed_format("shader-lists-4")
 
 
 def roles_snapshot(tmp_path):
@@ -672,26 +664,52 @@ def roles_snapshot(tmp_path):
     return folder_with(tmp_path, "\n".join(lines) + "\n", sub="roles"), [VS, ps(body), pipeline(fnv(body))]
 
 
+def release_checkout(tmp_path, releases):
+    """a repository whose tags are releases that each name their format the way the real ones do: the header a
+    release from before port/runtime/shader_record.h has, or that one"""
+    checkout = tmp_path / "releases"
+    git = ["git", "-C", str(checkout), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+    for tag, path, name, value in releases:
+        subprocess.run([*git, "rm", "--quiet", "-r", "--ignore-unmatch", "port"], check=True)
+        (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / path).write_text(f'#define {name} "{value}"\n')
+        subprocess.run([*git, "add", "--all"], check=True)
+        subprocess.run([*git, "commit", "--quiet", "--message", tag], check=True)
+        subprocess.run([*git, "tag", tag], check=True)
+    return checkout
+
+
+def test_a_release_is_asked_for_the_format_its_own_source_names(tmp_path, monkeypatch):
+    """the bug class: a table of release numbers said which format a release reads, so a release cut from an older
+    line after the bump (a 0.6.x after 0.7.0) or a bump that shipped under another number was checked against the
+    wrong feed"""
+    old, new = ("port/ios/host/host_shader_pack.h", "HOST_SHADER_PACK_COMPATIBILITY"), ("port/runtime/shader_record.h", "SHADER_RECORD_FORMAT")
+    checkout = release_checkout(tmp_path, [("visr-v0.6.15", *old, "shader-lists-2"), ("visr-v0.7.0", *new, "shader-lists-3"),
+                                           ("visr-v0.6.30", *old, "shader-lists-2"), ("visr-v0.7.1", *new, "shader-lists-3")])
+    monkeypatch.setattr(data_pack, "RELEASE_REPOSITORY", checkout)
+    formats = {tag: data_pack.release_shader_format(tag) for tag in ("visr-v0.6.15", "visr-v0.6.30", "visr-v0.7.0", "visr-v0.7.1")}
+    assert formats == {"visr-v0.6.15": "shader-lists-2", "visr-v0.6.30": "shader-lists-2",
+                       "visr-v0.7.0": "shader-lists-3", "visr-v0.7.1": "shader-lists-3"}
+
+
 @pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
-def test_releases_before_the_cutoff_refuse_roles_and_admit_the_feed_written_for_them(tmp_path, monkeypatch):
-    """the cutoff moved onto a real tag, so both sides of it have releases to ask"""
+def test_the_releases_before_roles_refuse_them_and_admit_the_feed_written_for_them(tmp_path):
     snapshot, without = roles_snapshot(tmp_path)
-    monkeypatch.setattr(data_pack, "SHADER_FEED_CUTOFFS", {"visr-v0.6.20": "shader-lists-3"})
-    before = data_pack.released_shader_validators(*data_pack.shader_feed_releases("shader-lists-2"))
-    after = data_pack.released_shader_validators(*data_pack.shader_feed_releases("shader-lists-3"))
-    assert [tag for tag, _, _ in before][0] == "visr-v0.6.15" and [tag for tag, _, _ in before][-1] == "visr-v0.6.19"
-    assert after[0][0] == "visr-v0.6.20"
+    before = data_pack.released_shader_validators("shader-lists-2")
+    assert before[0][0] == "visr-v0.6.15" and all(data_pack.release_shader_format(tag) == "shader-lists-2" for tag, _, _ in before)
+    assert not {tag for tag, _, _ in before} & {tag for tag, _, _ in data_pack.released_shader_validators("shader-lists-3")}
     with pytest.raises(ValueError, match="visr-v0.6.15 would refuse this shader snapshot"):
         data_pack.validate_shaders_with_released_apps(snapshot, "shader-lists-2")
     files = data_pack.shader_feed_files({"a10.txt": (snapshot / "a10.txt").read_bytes()}, "shader-lists-2")
     assert read_entries(folder_with(tmp_path, files["a10.txt"].decode(), sub="written") / "a10.txt") == without
-    assert data_pack.validate_shaders_with_released_apps(tmp_path / "written", "shader-lists-2")[-1] == "visr-v0.6.19"
+    assert data_pack.validate_shaders_with_released_apps(tmp_path / "written", "shader-lists-2")[-1] == before[-1][0]
 
 
 @pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
-def test_a_format_whose_first_release_is_not_tagged_has_no_release_to_ask(tmp_path):
+def test_a_format_no_tagged_release_reads_has_no_release_to_ask(tmp_path):
     snapshot, _ = roles_snapshot(tmp_path)
-    if not data_pack.released_shader_validators("visr-v0.7.0"):
+    if not data_pack.released_shader_validators("shader-lists-3"):
         assert data_pack.validate_shaders_with_released_apps(snapshot, "shader-lists-3") == []
 
 
@@ -773,9 +791,9 @@ def test_a_url_without_a_file_or_a_name_that_is_not_plain_gives_no_feed_in_clien
         assert client_feed_url(TODAYS_FEED, name) is None
         with pytest.raises(ValueError):
             data_pack.shader_feed_url(TODAYS_FEED, name)
-    # which formats a release reads is the cutoff table's question, asked before a feed is written
+    # which formats are published is asked before a feed is written
     with pytest.raises(ValueError, match="no release reads shader-lists-4"):
-        data_pack.shader_feed_releases("shader-lists-4")
+        data_pack.shader_feed_format("shader-lists-4")
 
 
 # ---- the tool's round trip ----

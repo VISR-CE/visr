@@ -307,15 +307,14 @@ def validate_shaders(folder):
 # admit it. Raising this floor stops the gate from naming those builds; lowering it must come with a reason
 # (docs/data-packs.md, "Shader feed gate").
 SHADER_FEED_FLOOR_TAG = "visr-v0.6.15"
-# The format the releases from the floor on read, and each later format keyed by the tag of the first release that
-# reads it (the cutoff). A build reads feeds of its own format alone: a release before a cutoff refuses the later
-# format's lines, so its feed is written in its own format by `shader-record feed` and checked against the releases
-# that read that format, and no others. shader-lists-3 adds ROLES to a pipeline line; 0.7.0 is the first release
-# with it (docs/data-packs.md, "Shader feed gate").
+# The format the releases from the floor on read, and the formats published since. A build reads feeds of its own
+# format alone: a release from before ROLES refuses a pipeline line of 14 fields, so its feed is written in its own
+# format by `shader-record feed` and checked against the releases that read that format, and no others. Which
+# format a release reads is asked of the release itself (release_shader_format), never listed here
+# (docs/data-packs.md, "Shader feed gate").
 SHADER_FEED_FLOOR_FORMAT = "shader-lists-2"
-SHADER_FEED_CUTOFFS = {"visr-v0.7.0": "shader-lists-3"}
 # the formats published as a signed index with compressed maps; shader-lists-1 held the files in the envelope
-SHADER_INDEX_FORMATS = (SHADER_FEED_FLOOR_FORMAT, *SHADER_FEED_CUTOFFS.values())
+SHADER_INDEX_FORMATS = (SHADER_FEED_FLOOR_FORMAT, "shader-lists-3")
 # where the release tags are read from (a test points it at a checkout without tags)
 RELEASE_REPOSITORY = ROOT
 
@@ -324,7 +323,7 @@ def shader_feed_name(compatibility, given="shaders.json"):
     """The file a feed of this format is published as, beside the others: the floor's format (and shader-lists-1)
     keeps the name builds have always been given, and every later format is FORMAT.json. The app's rule to the
     letter (host_shader_feed_url in host_shader_pack.c), plain names of at most 63 characters included; a test
-    holds the two together. Which formats a release reads is another question, shader_feed_releases', asked by
+    holds the two together. Which formats are published is another question, shader_feed_format's, asked by
     everything that writes or checks a feed."""
     if compatibility in ("shader-lists-1", SHADER_FEED_FLOOR_FORMAT):
         return given
@@ -347,35 +346,45 @@ def release_version(tag):
     return tuple(map(int, found.groups())) if found else None
 
 
-def shader_feed_releases(compatibility):
-    """(first, before): the tags of the first release that reads feeds of this format and of the first that no
-    longer does (None while the format is the newest). shader-lists-1 is read as the floor's format: the same
-    lines in another envelope."""
-    starts = [(SHADER_FEED_FLOOR_TAG, SHADER_FEED_FLOOR_FORMAT),
-              *sorted(SHADER_FEED_CUTOFFS.items(), key=lambda item: release_version(item[0]))]
-    formats = [name for _, name in starts]
+def shader_feed_format(compatibility):
+    """The published format whose releases read a feed of this one: itself, or the floor's for shader-lists-1 (the
+    same lines in another envelope). A format nothing is published in is refused."""
     wanted = SHADER_FEED_FLOOR_FORMAT if compatibility == "shader-lists-1" else compatibility
-    if wanted not in formats:
+    if wanted not in SHADER_INDEX_FORMATS:
         raise ValueError(f"no release reads {compatibility} shader feeds")
-    index = formats.index(wanted)
-    return starts[index][0], starts[index + 1][0] if index + 1 < len(starts) else None
+    return wanted
 
 
-def released_shader_validators(floor=None, before=None):
-    """[(tag, probe, bundled lists folder)] for every release from the floor on (and before the tag `before`, when
-    given): each probe is built from that tag's own shader_pack_probe.c and host_shader_pack.c (and the shader_record
-    module, once it has one), and the folder is that tag's bundled port/shader-lists, which is the base its app
-    merges a feed onto."""
+def release_shader_format(commit):
+    """The shader feed format the app built from this commit reads: its own SHADER_RECORD_FORMAT
+    (port/runtime/shader_record.h), or HOST_SHADER_PACK_COMPATIBILITY in the releases from before that header.
+    None when the commit has neither."""
+    for path, name in (("port/runtime/shader_record.h", "SHADER_RECORD_FORMAT"),
+                       ("port/ios/host/host_shader_pack.h", "HOST_SHADER_PACK_COMPATIBILITY")):
+        shown = subprocess.run(["git", "-C", str(RELEASE_REPOSITORY), "show", f"{commit}:{path}"], capture_output=True, text=True)
+        found = re.search(rf'^[ \t]*#[ \t]*define[ \t]+{name}[ \t]+"([^"]+)"', shown.stdout, re.M) if not shown.returncode else None
+        if found:
+            return found[1]
+    return None
+
+
+def released_shader_validators(compatibility=None):
+    """[(tag, probe, bundled lists folder)] for every release from the floor on, or those of them that read feeds of
+    this format (release_shader_format; shader-lists-1 is read as the floor's format: the same lines in another
+    envelope): each probe is built from that tag's own shader_pack_probe.c and host_shader_pack.c (and the
+    shader_record module, once it has one), and the folder is that tag's bundled port/shader-lists, which is the base
+    its app merges a feed onto."""
     listed = subprocess.run(["git", "-C", str(RELEASE_REPOSITORY), "tag", "--list", "visr-v*"], capture_output=True, text=True, check=True)
-    floor = floor or SHADER_FEED_FLOOR_TAG
-    minimum = release_version(floor)
-    maximum = release_version(before) if before else None
-    tags = sorted((tag for tag in listed.stdout.split() if release_version(tag) and release_version(tag) >= minimum
-                   and (maximum is None or release_version(tag) < maximum)), key=release_version)
+    minimum = release_version(SHADER_FEED_FLOOR_TAG)
+    wanted = None if compatibility is None else shader_feed_format(compatibility)
+    tags = sorted((tag for tag in listed.stdout.split() if release_version(tag) and release_version(tag) >= minimum),
+                  key=release_version)
     result = []
     for tag in tags:
         commit = subprocess.run(["git", "-C", str(RELEASE_REPOSITORY), "rev-parse", f"{tag}^{{commit}}"], capture_output=True,
                                 text=True, check=True).stdout.strip()
+        if wanted is not None and release_shader_format(commit) != wanted:
+            continue
         cache = ROOT / "build/ios/probe/released" / commit
         probe, lists = cache / "shader-pack-probe", cache / "shader-lists"
         if not probe.exists() or not lists.is_dir():
@@ -407,8 +416,8 @@ def released_shader_validators(floor=None, before=None):
 
 
 def shader_feed_files(files, compatibility):
-    """The snapshot's files as a feed of this format holds them (`shader-record feed`): for a format before a
-    cutoff, the later format's fields are dropped and the records sorted and deduplicated again. A file the format
+    """The snapshot's files as a feed of this format holds them (`shader-record feed`): for an earlier
+    format, the later format's fields are dropped and the records sorted and deduplicated again. A file the format
     leaves unchanged keeps its bytes."""
     with tempfile.TemporaryDirectory(prefix="visr-shader-feed-") as temporary:
         source, written = Path(temporary) / "in", Path(temporary) / "out"
@@ -428,17 +437,14 @@ def shader_feed_files(files, compatibility):
 def validate_shaders_with_released_apps(folder, compatibility, require=True):
     """Refuse a shader snapshot that any release reading feeds of this format would refuse, naming the release and
     the record: each app admits the feed merged onto its own bundled lists, so each is run exactly so. Returns the
-    tags that admit it, which is none while the format's first release is not tagged yet. `require` is False only
+    tags that admit it, which is none while no tagged release reads the format. `require` is False only
     where a tagless checkout is expected (tests)."""
-    first, before = shader_feed_releases(compatibility)
-    validators = released_shader_validators(first, before)
+    validators = released_shader_validators(compatibility)
     if require:
         present = subprocess.run(["git", "-C", str(RELEASE_REPOSITORY), "tag", "--list", SHADER_FEED_FLOOR_TAG],
                                  capture_output=True, text=True, check=True).stdout.split()
         if not present:
             raise ValueError(f"the floor tag {SHADER_FEED_FLOOR_TAG} is not in this checkout (git fetch --tags)")
-        if validators and validators[0][0] != first:
-            raise ValueError(f"the tag {first} is not in this checkout (git fetch --tags)")
     for tag, probe, lists in validators:
         result = subprocess.run([str(probe), str(folder), str(lists)], capture_output=True, text=True)
         if result.returncode:
@@ -796,7 +802,7 @@ def main(arguments=None):
         files = snapshot(args.input, args.kind, args.compatibility)
         if args.kind == "shaders":
             # a feed is published where the builds of its format look for it
-            shader_feed_releases(args.compatibility)
+            shader_feed_format(args.compatibility)
             if args.output.name != shader_feed_name(args.compatibility):
                 raise ValueError(f"a {args.compatibility} shader feed is published as {shader_feed_name(args.compatibility)}, "
                                  f"not {args.output.name}")

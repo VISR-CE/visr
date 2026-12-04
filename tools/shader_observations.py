@@ -25,8 +25,8 @@ DUPLICATED = ("schema", "mapFingerprint", "mapKey", "mapFormat", "model", "platf
 FIELDS = set(DUPLICATED) | {"nonce", "descriptors", "dependencies"}
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9,._:+-]{0,159}\Z")
-# The descriptor ABIs an upload may name, a build's shader record format: released builds send the first until the
-# cutoff release (data_pack.SHADER_FEED_CUTOFFS), whose format adds ROLES to a pipeline line.
+# The descriptor ABIs an upload may name, a build's shader record format: a released build sends its own
+# (data_pack.release_shader_format); the later one adds ROLES to a pipeline line.
 ABIS = data_pack.SHADER_INDEX_FORMATS
 
 
