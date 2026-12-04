@@ -7,6 +7,7 @@ log around frame_pacer.h's rules. */
 #include "frame_pacer.h"
 #include "frame_pacer_adapt.h"
 #include "host_config.h"
+#include "../../linux/src/late_start_mode.h"
 #include "ios_host.h"
 
 #include <math.h>

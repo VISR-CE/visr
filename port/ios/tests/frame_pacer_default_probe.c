@@ -4,6 +4,7 @@
 grant, present). Built by tools/ios_test.py with the shared host stubs. */
 #include "frame_pacer.h"
 #include "host_frame_pacer.h"
+#include "../../linux/src/late_start_mode.h"
 #include "ios_host.h"
 
 #include <stdarg.h>
@@ -227,7 +228,7 @@ int main(void)
     }
     /* display.late_start in force: the host's own read of the setting until the game hands over the value for the
     workload context and scene class (host_late_start_scene), which a restart keeps; the numbers the game passes are
-    frame_pacer_late_start_mode's (port/linux/game/scene_class.c writes them out: tools/test_late_start_modes.py) */
+    frame_pacer_late_start_mode's (late_start_mode.h, which the game includes too) */
     {
         int rate = -1;
 

@@ -92,7 +92,7 @@ int frame_pacer_in_flight(void);
 
 /* display.frames_in_flight_at_30 as the game resolves it: 1 or 2, 0 for none (host_frames_in_flight_scene) */
 void frame_pacer_in_flight_at_30_set(int at_30);
-/* display.late_start (frame_pacer.h's frame_pacer_late_start_mode) and display.late_start_rate as the game resolves
+/* display.late_start (late_start_mode.h's frame_pacer_late_start_mode) and display.late_start_rate as the game resolves
 them for the workload context and scene class in force (host_late_start_scene): a change switches the late start's
 rules at the next frame's start */
 void frame_pacer_late_start_set(int mode, int rate);

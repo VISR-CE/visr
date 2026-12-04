@@ -42,6 +42,7 @@ frame_rate = "30"), which it holds frames for and names in its frame log
 #include "../src/halo_host_flags.h"
 #include "../src/halo_stereo.h"
 #include "../src/port_config.h"
+#include "../src/late_start_mode.h"
 #include "bungie_net/network/transport.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_game_globals.h"
@@ -287,14 +288,13 @@ int halo_scene_class(void)
 				host_frames_in_flight_scene(!strcmp(limit, "1") ? 1 : !strcmp(limit, "2") ? 2 : 0);
 			}
 			/* (display.late_start and its rate likewise: a profile may turn the late start on for one workload
-			context, or only for the frame rates of some scene classes. The numbers are frame_pacer.h's
-			frame_pacer_late_start_mode: 0 unset, 1 false, 2 true, 3 extended, 4 extended_all) */
+			context, or only for the frame rates of some scene classes) */
 			{
 				char start[16];
 
 				config_scene_string("display.late_start", scene_class, start, sizeof(start));
-				host_late_start_scene(!strcmp(start, "false") ? 1 : !strcmp(start, "true") ? 2 : !strcmp(start, "extended") ? 3 :
-					!strcmp(start, "extended_all") ? 4 : 0, (int)config_scene_integer("display.late_start_rate", scene_class));
+				host_late_start_scene(frame_pacer_late_start_mode(start),
+					(int)config_scene_integer("display.late_start_rate", scene_class));
 			}
 			/* (display.encode_thread likewise: a profile sets it for the variable workload alone; the host switches the
 			thread at the next frame start) */

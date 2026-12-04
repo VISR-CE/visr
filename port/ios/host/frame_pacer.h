@@ -594,24 +594,6 @@ static inline struct frame_pacer_extended *frame_pacer_extended_of(struct frame_
 	return &set->shares[place < 0 ? 0 : place >= FRAME_PACER_EXTENDED_SHARES ? FRAME_PACER_EXTENDED_SHARES - 1 : place];
 }
 
-/* display.late_start's values, as the game hands the one in force to the host (host_late_start_scene) and the host
-reads its own: empty is the platform's default */
-enum
-{
-	FRAME_PACER_LATE_START_UNSET,
-	FRAME_PACER_LATE_START_FALSE,
-	FRAME_PACER_LATE_START_CLASSIC,     /* "true" */
-	FRAME_PACER_LATE_START_EXTENDED,
-	FRAME_PACER_LATE_START_EXTENDED_ALL
-};
-
-static inline int frame_pacer_late_start_mode(const char *value)
-{
-	return !strcmp(value, "false") ? FRAME_PACER_LATE_START_FALSE : !strcmp(value, "true") ? FRAME_PACER_LATE_START_CLASSIC :
-		!strcmp(value, "extended") ? FRAME_PACER_LATE_START_EXTENDED :
-		!strcmp(value, "extended_all") ? FRAME_PACER_LATE_START_EXTENDED_ALL : FRAME_PACER_LATE_START_UNSET;
-}
-
 /* the shortest slot the extended late start acts at for display.late_start_rate (0: any) */
 static inline double frame_pacer_extended_slot_least(int rate)
 {
