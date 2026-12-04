@@ -44,6 +44,7 @@
 
 ### fix
 
+- **site**: make Overall always average at least two suites — when two or more drawn builds had only Campaign, the one-build-at-a-time drop in `overall_split` and `overallSplit` could not raise the shared count, so it stopped and Overall equaled Campaign (the Mac and Vision Pro frame-rate charts); they now search every set of two or more suites and pick the one that keeps the most builds, then the most at their newest version, then the most suites, then the first in suite order, `_default_builds` and `defaultBuilds` fall back to a port's newest version with that set, and left-out builds are tagged "not enough data for overall score"
 - **ai**: store only the meaningful part of an actor's secondary look direction — `actor_look_secondary` copied the caller's whole `direction_specification`, whose union bytes and padding each caller leaves as its stack had them, so actor datums differed between runs; it now zeroes the stored direction and copies the type and the one member that type uses (behavior described in OpenH1 PR #39)
 - **collision**: set the locations' `bonus` in `collision_test_vector` and `collision_test_pill_new` — both set only the leaf and cluster, so `object_translate` copied stack bytes into a projectile's datum location; nothing reads the field, but whole-datum hashes differed between runs (behavior described in OpenH1 PR #46)
 - **menus**: version saved pictures in the generated cache paths — `CACHE` selects `cache/xbox/v1` so a version bump refreshes stale saves

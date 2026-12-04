@@ -272,7 +272,7 @@ def test_overall_leaves_out_a_build_that_shares_too_few_suites_with_the_rest():
     assert visr["avg"] == pytest.approx(((500 * 600) ** 0.5 * 100) ** 0.5)
     note = charts.overall_note(built)
     assert note.startswith("Overall covers Campaign and Multiplayer.")
-    assert "OpenCE-macOS v1.0.2 is not in Overall: it shares too few suites with the other builds." in note
+    assert "OpenCE-macOS v1.0.2: not enough data for overall score. It lacks a suite the other builds share." in note
 
 
 def test_overall_suite_set_follows_the_ticked_builds():
@@ -280,7 +280,7 @@ def test_overall_suite_set_follows_the_ticked_builds():
     built = charts.model(overall_rows(*extra), QUERY, "overall")
     assert charts.overall_note(built, {"visr@0.5.1@7"}) == "Overall covers Campaign and Multiplayer."
     both = {"visr@0.5.1@7", "opence-macos@v1.0.2@2"}
-    assert "OpenCE-macOS v1.0.2 is not in Overall" in charts.overall_note(built, both)
+    assert "OpenCE-macOS v1.0.2: not enough data for overall score" in charts.overall_note(built, both)
     only_opence = charts.overall_note(built, {"opence-macos@v1.0.2@2"})
     assert only_opence == "Overall covers Campaign."
     text = charts.source(spec(), built, "overall", {"visr@0.5.1@7"})
@@ -797,7 +797,7 @@ console.log(JSON.stringify(input.selections.map((keys) => {
     expected = [[charts.source(spec(), built, "overall", None if keys is None else set(keys)),
                  charts.caption(built, None if keys is None else set(keys), [])] for keys in selections]
     assert json.loads(done.stdout) == expected
-    assert "Overall covers Campaign and Combat." in expected[0][1] and "is not in Overall" not in expected[0][1]
+    assert "Overall covers Campaign and Combat." in expected[0][1] and "not enough data for overall score" not in expected[0][1]
     assert "Overall covers Campaign, Combat and Multiplayer." in expected[1][1]
 
 
@@ -858,7 +858,7 @@ def test_methodology_describes_combat_and_cutscenes_only_once_they_have_rows():
     text = "\n".join(page.suite_section(rows))
     assert "**Combat:**" in text and "**Cutscenes:**" in text and "the openings of c10" in text
     assert "2560×1920 drawable" in text and "equivalent workloads, not replays" in text
-    assert "Overall:" in text and "every build drawn in it has measured" in text
+    assert "Overall:" in text and "the same suites for every build drawn in it" in text
     assert "TestFlight" not in text
 
 
@@ -891,10 +891,10 @@ def test_a_build_missing_a_suite_is_grayed_out_in_overall_with_the_suites_it_lac
     extra = [{**box_record(fps=(100.0, 100.0), p99=10.0), "suite": "multiplayer"}]
     built = charts.model(snapshot_rows(*extra), QUERY, "overall")
     status = charts.list_status(built, None)
-    assert status["opence-macos@v1.0.2@2"] == {"kind": "not_in_overall", "tag": "not in Overall",
-                                                "reason": "Overall averages the suites every drawn build has, and this build shares too few of them with the others."}
+    assert status["opence-macos@v1.0.2@2"] == {"kind": "not_in_overall", "tag": "not enough data for overall score",
+                                                "reason": "Overall averages at least two suites that the most drawn builds share, and this build lacks one of them."}
     html = site_page.builds_list(built, charts.load_reasons())
-    assert "shares too few of them with the others" in html and "not in Overall" in html
+    assert "lacks one of them" in html and "not enough data for overall score" in html
     checked, disabled = _listed(html)
     assert "opence-macos@v1.0.2@2" in disabled and "visr@0.5.1@7" in checked
 
@@ -1060,12 +1060,12 @@ def test_overall_on_the_mac_drops_the_build_that_shares_nothing_and_averages_cam
     assert _split(visr, opence, corece, chupa) == (["campaign", "combat", "cutscenes"], ["visr", "opence", "corece", "chupa"], [])
 
 
-def test_overall_breaks_ties_by_fewest_suites_then_the_later_build():
-    # Both drops leave one shared suite; the build with fewer suites goes.
+def test_overall_breaks_ties_by_builds_kept_then_most_suites_then_suite_order():
+    # Only A has two suites, so Overall covers A's three and B is left out.
     assert _split(_suite_build("a", "campaign", "combat", "cutscenes"), _suite_build("b", "multiplayer")) == (["campaign", "combat", "cutscenes"], ["a"], ["b"])
-    # Equal suite counts and equal gain: the later build goes.
+    # Neither build has two suites: each one-suite set keeps one build, and Campaign comes first in suite order.
     assert _split(_suite_build("a", "campaign"), _suite_build("b", "combat")) == (["campaign"], ["a"], ["b"])
-    # Dropping the build with the fewest suites is not automatic: removing the broader one leaves the larger shared set.
+    # Campaign and Combat keep two builds, more than any other set of two or more suites.
     big = _suite_build("big", "campaign", "combat")
     small = _suite_build("small", "multiplayer", "co-op")
     other = _suite_build("other", "campaign", "combat", "cutscenes")
@@ -1075,12 +1075,76 @@ def test_overall_breaks_ties_by_fewest_suites_then_the_later_build():
 def test_overall_keeps_a_single_build_whole_and_does_not_drop_builds_that_cannot_share_more():
     assert _split(_suite_build("solo", "campaign", "multiplayer", "co-op")) == (["campaign", "multiplayer", "co-op"], ["solo"], [])
     assert _split(_suite_build("solo", "campaign")) == (["campaign"], ["solo"], [])
-    # Three builds that all have only Campaign stay together: dropping one adds no suite.
+    # Three builds that all have only Campaign stay together: no build has two suites.
     assert _split(_suite_build("a", "campaign"), _suite_build("b", "campaign"), _suite_build("c", "campaign")) == (["campaign"], ["a", "b", "c"], [])
     # Vision Pro: VISR with four suites and a build with only Campaign.
     assert _split(_suite_build("visr", "campaign", "combat", "cutscenes", "multiplayer"), _suite_build("chef", "campaign")) == (
         ["campaign", "combat", "cutscenes", "multiplayer"], ["visr"], ["chef"])
     assert _split() == ([], [], [])
+
+
+def test_overall_covers_two_suites_even_when_no_single_drop_adds_one():
+    # Three Campaign-only builds: dropping any one of them still leaves Campaign alone shared, so a search that drops one
+    # build at a time stopped there and Overall equaled Campaign. The two-suite floor holds and the three are left out.
+    builds = [_suite_build("a", "campaign"), _suite_build("x", "campaign", "combat"), _suite_build("b", "campaign"),
+              _suite_build("y", "campaign", "combat", "cutscenes"), _suite_build("c", "campaign")]
+    assert _split(*builds) == (["campaign", "combat"], ["x", "y"], ["a", "b", "c"])
+
+
+def test_overall_on_the_m6_mac_mini_covers_more_than_campaign():
+    rows, texts = snapshot(), charts.load_device_text()
+    mac = [item for item in charts.load_specs(ROOT / "docs/benchmarks/charts", rows) if item["query"]["platform"] == "Mac"]
+    assert mac
+    for item in mac:
+        built = charts.model(rows, item["query"], "overall", "M6 Mac mini", texts)
+        suites, kept, left = charts.overall_split(charts._pool(built, None))
+        assert len(suites) >= 2 and len(kept) >= 3 and left, item["name"]
+
+
+def test_overall_defaults_to_an_older_version_that_has_the_shared_suites():
+    def build(port, version, *suites):
+        return {"port": port, "version": version, "build": version, "date": "2026-11-01", "value": {}, "suites": dict.fromkeys(suites, True)}
+    entries = [build("p", "2", "campaign"), build("p", "1", "campaign", "combat"), build("q", "1", "campaign", "combat"),
+               build("r", "1", "campaign"), build("s", "1", "campaign")]
+    picked = charts._default_builds(entries, True)
+    assert {port: e["version"] for port, e in picked.items()} == {"p": "1", "q": "1", "r": "1", "s": "1"}
+    assert charts._default_builds(entries, False)["p"]["version"] == "2"
+    # A port's newest build outranks an extra suite: VISR 2 alone with three suites beats VISR 1 with four.
+    entries = [build("visr", "2", "campaign", "combat", "cutscenes"), build("visr", "1", "campaign", "combat", "cutscenes", "multiplayer"),
+               build("chef", "1", "campaign")]
+    assert charts._default_builds(entries, True)["visr"]["version"] == "2"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_browser_overall_matches_python_on_every_pool_of_the_live_data():
+    rows, texts = snapshot(), charts.load_device_text()
+    cases = []
+    for item in charts.load_specs(ROOT / "docs/benchmarks/charts", rows):
+        platform_rows = charts.visible_rows([row for row in rows if row["platform"] == item["query"]["platform"]], texts)
+        for device in charts.devices(platform_rows, "", texts):
+            built = charts.model(rows, item["query"], "overall", device["label"], texts)
+            entries = [{"port": e["port"], "version": e["version"], "build": e["build"], "date": e["date"],
+                        "value": None if e["value"] is None else {}, "suites": {n: True for n in charts.SUITES if (e.get("suites") or {}).get(n)}}
+                       for e in built["entries"]]
+            cases.append(entries)
+    script = """
+const fs = require('fs');
+const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
+const key = (e) => [e.port, e.version, e.build].join('@');
+console.log(JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8')).map((entries) => {
+  const chosen = m.defaultBuilds(entries, true);
+  const pools = [entries.filter((e) => e.value !== null), entries.filter((e) => chosen.get(e.port) === e)];
+  return [[...chosen.values()].map(key).sort(), pools.map((pool) => { const r = m.overallSplit(pool); return [r.suites, r.kept.map(key)]; })];
+})));
+"""
+    done = subprocess.run(["node", "-e", script, str(ROOT)], capture_output=True, text=True, check=True, input=json.dumps(cases))
+    expected = []
+    for entries in cases:
+        chosen = charts._default_builds(entries, True)
+        pools = [[e for e in entries if e["value"] is not None], [e for e in entries if chosen.get(e["port"]) is e]]
+        expected.append([sorted(charts.entry_key(e) for e in chosen.values()),
+                         [[charts.overall_split(pool)[0], [charts.entry_key(e) for e in charts.overall_split(pool)[1]]] for pool in pools]])
+    assert len(cases) > 10 and json.loads(done.stdout) == expected
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -1089,7 +1153,8 @@ def test_browser_overall_split_matches_python_on_the_tie_and_mac_cases():
               ("chupa", "campaign", "combat", "cutscenes"), ("og", "campaign", "combat")],
              [("a", "campaign", "combat", "cutscenes"), ("b", "multiplayer")], [("a", "campaign"), ("b", "combat")],
              [("big", "campaign", "combat"), ("small", "multiplayer", "co-op"), ("other", "campaign", "combat", "cutscenes")],
-             [("solo", "campaign")], [("a", "campaign"), ("b", "campaign"), ("c", "campaign")]]
+             [("solo", "campaign")], [("a", "campaign"), ("b", "campaign"), ("c", "campaign")],
+             [("a", "campaign"), ("x", "campaign", "combat"), ("b", "campaign"), ("y", "campaign", "combat", "cutscenes"), ("c", "campaign")]]
     script = """
 const fs = require('fs');
 const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
@@ -1141,7 +1206,7 @@ def test_the_primary_is_the_newest_build_measured_for_the_selected_suite():
     assert primaries(overall)["visr"] == ("0.5.1", True, ["0.6.3"])
     assert {charts.entry_key(e) for e in charts._drawn(overall, None)} == {"visr@0.5.1@7", "opence-macos@v1.0.2@2"}
     status = charts.list_status(overall, None)
-    assert "visr@0.5.1@7" not in status and status["visr@0.6.3@9"]["tag"] == "not in Overall"
+    assert "visr@0.5.1@7" not in status and status["visr@0.6.3@9"]["tag"] == "not enough data for overall score"
     html = site_page.builds_list(overall, charts.load_reasons())
     assert re.search(r'value="visr@0.5.1@7" checked', html) and re.search(r'value="visr@0.6.3@9"[^>]*>', html)
     # Multiplayer: only 0.6.3 is measured, so it leads.
@@ -1563,7 +1628,7 @@ console.log(JSON.stringify(out));
                 where = (*v["view"], slug, key)
                 if says == "not measured":
                     assert key not in v["values"][slug], where
-                elif says == "not in Overall":
+                elif says == "not enough data for overall score":
                     assert suite == "overall" and key in v["values"][slug], where
                 else:
                     assert says is None and key in v["values"][slug], where

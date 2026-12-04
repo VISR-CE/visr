@@ -193,9 +193,9 @@ function suiteValue(group, query, suite, device) {
   return [value, "", ""];
 }
 
-// The build each port draws by default: its newest version with data for the suite. For Overall, a port whose pick the
-// shared-suites rule leaves out falls back to its next older version with data, and keeps its newest when every version is left out.
-// Mirrors _default_builds in charts.py.
+// The build each port draws by default: its newest version with data for the suite. For Overall, each port draws its
+// newest version that has every suite of the set overallSuites picks with older versions allowed, and keeps its newest when
+// none has them or the drawn set still leaves its pick out. Mirrors _default_builds in charts.py.
 function defaultBuilds(entries, overall) {
   const candidates = new Map();
   for (const entry of [...entries].sort((a, b) => compareBuilds(b, a))) {
@@ -203,18 +203,12 @@ function defaultBuilds(entries, overall) {
     if (!candidates.has(entry.port)) candidates.set(entry.port, []);
     candidates.get(entry.port).push(entry);
   }
-  const index = new Map([...candidates.keys()].map((port) => [port, 0]));
-  for (let round = 0; round <= entries.length; round++) {
-    if (!overall) break;
-    const picked = entries.filter((e) => candidates.has(e.port) && candidates.get(e.port)[index.get(e.port)] === e);
-    let moved = false;
-    for (const e of overallSplit(picked).left) {
-      if (index.get(e.port) + 1 < candidates.get(e.port).length) { index.set(e.port, index.get(e.port) + 1); moved = true; }
-    }
-    if (!moved) break;
+  const chosen = new Map([...candidates].map(([port, items]) => [port, items[0]]));
+  if (overall) {
+    const { fits } = overallSuites([...candidates.values()]);
+    [...candidates.keys()].forEach((port, i) => { if (fits[i]) chosen.set(port, fits[i]); });
+    for (const e of overallSplit(entries.filter((x) => chosen.get(x.port) === x)).left) chosen.set(e.port, candidates.get(e.port)[0]);
   }
-  const chosen = new Map([...candidates].map(([port, items]) => [port, items[index.get(port)]]));
-  if (overall) for (const e of overallSplit(entries.filter((x) => chosen.get(x.port) === x)).left) chosen.set(e.port, candidates.get(e.port)[0]);
   return chosen;
 }
 
@@ -299,27 +293,41 @@ function pool(built, selected) {
   return built.entries.filter((e) => e.value !== null && (selected ? selected.has(entryKey(e)) : e.default));
 }
 
-// The suites every build in the list has complete; a single build has all of its own.
 const OVERALL_MIN_SUITES = 2;
-const sharedSuites = (builds) => SUITES.filter((name) => builds.length && builds.every((e) => e.suites[name]));
+// Every non-empty set of suites, smallest first, each in SUITES order: the order ties are broken in.
+const SUITE_SETS = (() => {
+  const sets = [];
+  const pick = (start, size, chosen) => {
+    if (chosen.length === size) { sets.push(chosen); return; }
+    for (let i = start; i < SUITES.length; i++) pick(i + 1, size, [...chosen, SUITES[i]]);
+  };
+  for (let size = 1; size <= SUITES.length; size++) pick(0, size, []);
+  return sets;
+})();
 
-// Overall covers the suites every drawn build has complete. While those are fewer than two and more than one build is drawn,
-// the build whose removal leaves the most shared suites is dropped (ties: the build with the fewest suites, then the later
-// one), as long as dropping one adds a suite; a lone build counts all of its suites. Mirrors overall_split in charts.py.
-function overallSplit(shown) {
-  let kept = [...shown];
-  let shared = sharedSuites(kept);
-  while (shared.length < OVERALL_MIN_SUITES && kept.length > 1) {
-    let best = null;
-    kept.forEach((drop, index) => {
-      const option = [sharedSuites(kept.filter((e) => e !== drop)).length, -SUITES.filter((n) => drop.suites[n]).length, index, drop];
-      if (!best || option[0] > best[0] || (option[0] === best[0] && (option[1] > best[1] || (option[1] === best[1] && option[2] > best[2])))) best = option;
-    });
-    if (shared.length && best[0] <= shared.length) break;
-    kept = kept.filter((e) => e !== best[3]);
-    shared = sharedSuites(kept);
+// The suites Overall covers for groups of candidate builds, and for each group its first build that has all of them (null
+// when none does). The set keeps the most groups among sets of at least OVERALL_MIN_SUITES suites (any set only when no build
+// has that many), then keeps the most groups at their first (newest) build, then has the most suites, then comes first in
+// suite order. Mirrors overall_suites in charts.py.
+function overallSuites(groups) {
+  let best = null;
+  for (const names of SUITE_SETS) {
+    const fits = groups.map((group) => group.find((e) => names.every((n) => e.suites[n])) || null);
+    const key = [names.length >= OVERALL_MIN_SUITES ? 1 : 0, fits.filter(Boolean).length, fits.filter((e, i) => e && e === groups[i][0]).length, names.length];
+    if (!key[1]) continue;
+    const better = () => { for (let i = 0; i < key.length; i++) if (key[i] !== best.key[i]) return key[i] > best.key[i]; return false; };
+    if (!best || better()) best = { key, suites: names, fits };
   }
-  return { suites: shared, kept, left: shown.filter((e) => !kept.includes(e)) };
+  return best ? { suites: best.suites, fits: best.fits } : { suites: [], fits: groups.map(() => null) };
+}
+
+// Overall covers a set of at least two suites (fewer only when no build has two) and draws the builds that have all of them;
+// of those sets it takes the one that draws the most builds, then the largest, then the first in suite order.
+// Mirrors overall_split in charts.py.
+function overallSplit(shown) {
+  const { suites, fits } = overallSuites(shown.map((e) => [e]));
+  const kept = fits.filter(Boolean);
+  return { suites, kept, left: shown.filter((e) => !kept.includes(e)) };
 }
 
 function overallValue(entry, covered) {
@@ -352,12 +360,12 @@ function overallNote(built, selected) {
   if (!kept.length) return "";
   let note = "Overall covers " + joinNames(suites.map((name) => SUITE_NAMES[name])) + ".";
   for (const e of left) {
-    note += ` ${e.label} is not in Overall: it shares too few suites with the other builds.`;
+    note += ` ${e.label}: not enough data for overall score. It lacks a suite the other builds share.`;
   }
   return note;
 }
 
-const NOT_IN_OVERALL = "not in Overall";
+const NOT_IN_OVERALL = "not enough data for overall score";
 
 // Why each build the chart does not draw is unavailable, by entry key: {kind, tag, reason}. A build with no data for the
 // suite carries its own reason; for Overall, a build that lacks a suite the other builds cover is unavailable too, and so
@@ -374,7 +382,7 @@ function listStatus(built, selected) {
     } else if (built.overall) {
       const { suites, kept } = overallSplit(keys.has(key) ? shown : [...shown, entry]);
       if (!kept.includes(entry)) {
-        status[key] = { kind: "not_in_overall", tag: NOT_IN_OVERALL, reason: "Overall averages the suites every drawn build has, and this build shares too few of them with the others." };
+        status[key] = { kind: "not_in_overall", tag: NOT_IN_OVERALL, reason: "Overall averages at least two suites that the most drawn builds share, and this build lacks one of them." };
       }
     }
   }
@@ -516,7 +524,7 @@ function plainReason(reason, reasons) {
   return reason;
 }
 
-if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, noGpuSentence, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, SUITES };
+if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, noGpuSentence, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, defaultBuilds, SUITES };
 
 // ---- Page ----
 function readHash() {

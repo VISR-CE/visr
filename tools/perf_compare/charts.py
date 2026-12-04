@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import csv
 from decimal import ROUND_HALF_UP, Context, Decimal
+import itertools
 import math
 import re
 from pathlib import Path
@@ -368,28 +369,20 @@ def _fallback(rows: list[dict], query: dict) -> dict:
 
 
 def _default_builds(entries: list[dict], overall: bool) -> dict[str, dict]:
-    """The build each port draws by default: its newest version with data for the suite. For Overall, a port whose pick
-    the shared-suites rule leaves out (see `overall_split`) falls back to its next older version with data, so the
-    default selection and the drawn set agree; a port whose every version it leaves out keeps its newest. Mirrored by `defaultBuilds` in benchmarks.js."""
+    """The build each port draws by default: its newest version with data for the suite. For Overall, each port draws
+    its newest version that has every suite of the set `overall_suites` picks with older versions allowed, so the default
+    selection and the drawn set agree; a port with no such version, or whose pick the drawn set still leaves out, keeps
+    its newest. Mirrored by `defaultBuilds` in benchmarks.js."""
     candidates: dict[str, list[dict]] = {}
     for entry in sorted(entries, key=version_key, reverse=True):
         if entry["value"] is not None:
             candidates.setdefault(entry["port"], []).append(entry)
-    index = dict.fromkeys(candidates, 0)
-    for _ in range(len(entries) + 1):
-        picked = {port: items[index[port]] for port, items in candidates.items()}
-        if not overall:
-            break
-        left = overall_split([e for e in entries if picked.get(e["port"]) is e])[2]
-        moved = False
-        for e in left:
-            if index[e["port"]] + 1 < len(candidates[e["port"]]):
-                index[e["port"]] += 1
-                moved = True
-        if not moved:
-            break
-    picked = {port: items[index[port]] for port, items in candidates.items()}
+    picked = {port: items[0] for port, items in candidates.items()}
     if overall:
+        _, fits = overall_suites(list(candidates.values()))
+        for port, entry in zip(candidates, fits):
+            if entry is not None:
+                picked[port] = entry
         for e in overall_split([e for e in entries if picked.get(e["port"]) is e])[2]:
             picked[e["port"]] = candidates[e["port"]][0]
     return picked
@@ -504,27 +497,36 @@ def build_groups(built: dict) -> list[dict]:
 OVERALL_MIN_SUITES = 2
 
 
-def _shared_suites(builds: list[dict]) -> list[str]:
-    """The suites every build in the list has complete; a single build has all of its own."""
-    return [name for name in SUITES if builds and all(e["suites"].get(name) for e in builds)]
+def _suite_sets() -> list[tuple[str, ...]]:
+    """Every non-empty set of suites, smallest first, each in `SUITES` order: the order ties are broken in."""
+    return [names for size in range(1, len(SUITES) + 1) for names in itertools.combinations(SUITES, size)]
+
+
+def overall_suites(groups: list[list[dict]]) -> tuple[list[str], list[dict | None]]:
+    """The suites Overall covers for groups of candidate builds, and for each group its first build that has all of them
+    (None when none does). The set keeps the most groups among sets of at least `OVERALL_MIN_SUITES` suites (any set
+    only when no build has that many), then keeps the most groups at their first (newest) build, then has the most suites,
+    then comes first in suite order. Mirrored by `overallSuites` in benchmarks.js."""
+    best, best_key = [], None
+    for names in _suite_sets():
+        fits = [next((e for e in group if all(e["suites"].get(n) for n in names)), None) for group in groups]
+        kept = sum(e is not None for e in fits)
+        if not kept:
+            continue
+        newest = sum(bool(group) and e is group[0] for group, e in zip(groups, fits))
+        key = (len(names) >= OVERALL_MIN_SUITES, kept, newest, len(names))
+        if best_key is None or key > best_key:
+            best, best_key = (list(names), fits), key
+    return best if best else ([], [None] * len(groups))
 
 
 def overall_split(pool: list[dict]) -> tuple[list[str], list[dict], list[dict]]:
-    """(suites, builds drawn, builds left out) for Overall. Overall covers the suites every drawn build has complete.
-    While those are fewer than two and more than one build is drawn, the build whose removal leaves the most shared
-    suites is dropped (ties: the build with the fewest suites, then the later one), as long as dropping one adds a
-    suite (or nothing is shared yet); a lone build counts all of its suites. Mirrored by `overallSplit` in benchmarks.js."""
-    kept = list(pool)
-    shared = _shared_suites(kept)
-    while len(shared) < OVERALL_MIN_SUITES and len(kept) > 1:
-        options = [(len(_shared_suites([e for e in kept if e is not drop])), -sum(1 for n in SUITES if drop["suites"].get(n)), index, drop)
-                   for index, drop in enumerate(kept)]
-        best = max(options, key=lambda option: option[:3])
-        if shared and best[0] <= len(shared):
-            break
-        kept = [e for e in kept if e is not best[3]]
-        shared = _shared_suites(kept)
-    return shared, kept, [e for e in pool if e not in kept]
+    """(suites, builds drawn, builds left out) for Overall. Overall covers a set of at least two suites (fewer only
+    when no build has two) and draws the builds that have all of them; of those sets it takes the one that draws the
+    most builds, then the largest, then the first in suite order. Mirrored by `overallSplit` in benchmarks.js."""
+    suites, fits = overall_suites([[e] for e in pool])
+    kept = [e for e in fits if e is not None]
+    return suites, kept, [e for e in pool if e not in kept]
 
 
 def _overall_value(entry: dict, covered: list[str]) -> dict:
@@ -570,7 +572,7 @@ def overall_note(built: dict, selected: set[str] | None = None) -> str:
         return ""
     note = "Overall covers " + _names([SUITE_NAMES[name] for name in suites]) + "."
     for e in left:
-        note += f" {e['label']} is not in Overall: it shares too few suites with the other builds."
+        note += f" {e['label']}: not enough data for overall score. It lacks a suite the other builds share."
     return note
 
 
@@ -591,8 +593,8 @@ def list_status(built: dict, selected: set[str] | None = None) -> dict[str, dict
             trial = pool if key in keys else [*pool, entry]
             suites, kept, _ = overall_split(trial)
             if entry not in kept:
-                status[key] = {"kind": "not_in_overall", "tag": "not in Overall",
-                               "reason": "Overall averages the suites every drawn build has, and this build shares too few of them with the others."}
+                status[key] = {"kind": "not_in_overall", "tag": "not enough data for overall score",
+                               "reason": "Overall averages at least two suites that the most drawn builds share, and this build lacks one of them."}
     return status
 
 
