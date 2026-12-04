@@ -220,7 +220,9 @@
           "type": "string",
           "enum": [
             "false",
-            "extended"
+            "true",
+            "extended",
+            "extended_all"
           ],
           "default": "",
           "description": "Start each frame's work as late as it can be and still be done for the next refresh of the display, so the controller is read later and what you do reaches the screen sooner (the Metal renderer's frame pacer). It backs off to starting at once whenever frames take too long or vary. \"true\" or \"false\"; empty (default): on in the Mac app, off on an iPhone, iPad or Apple TV unless the device's profile turns \"extended\" on. \"extended\" also starts late when a frame's work is longer than one refresh, under dynamic resolution and under frame rate caps, and aims each frame at the refresh after the frames already on their way to the display. When the graphics chip is the limit it times each start from when the chip will be free, so no frame waits in line for it, at the same frame rate. It keeps late frames to two more in 1,000 than the display shows by itself and stops when it cannot. It acts only while the game runs at display.late_start_rate frames a second or fewer (a cap, a scene class's rate or a 60 Hz display). \"extended_all\" is the same at any frame rate, for measuring. The Mac app's F8 switches it while playing. Not on a Vision Pro, and not when frames don't wait for the display (display.frame_rate). Profile values outside the accepted set are refused, not clamped."
@@ -684,7 +686,9 @@
               "type": "string",
               "enum": [
                 "false",
-                "extended"
+                "true",
+                "extended",
+                "extended_all"
               ],
               "default": "",
               "description": "Start each frame's work as late as it can be and still be done for the next refresh of the display, so the controller is read later and what you do reaches the screen sooner (the Metal renderer's frame pacer). It backs off to starting at once whenever frames take too long or vary. \"true\" or \"false\"; empty (default): on in the Mac app, off on an iPhone, iPad or Apple TV unless the device's profile turns \"extended\" on. \"extended\" also starts late when a frame's work is longer than one refresh, under dynamic resolution and under frame rate caps, and aims each frame at the refresh after the frames already on their way to the display. When the graphics chip is the limit it times each start from when the chip will be free, so no frame waits in line for it, at the same frame rate. It keeps late frames to two more in 1,000 than the display shows by itself and stops when it cannot. It acts only while the game runs at display.late_start_rate frames a second or fewer (a cap, a scene class's rate or a 60 Hz display). \"extended_all\" is the same at any frame rate, for measuring. The Mac app's F8 switches it while playing. Not on a Vision Pro, and not when frames don't wait for the display (display.frame_rate). Profile values outside the accepted set are refused, not clamped."

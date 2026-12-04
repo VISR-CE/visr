@@ -1097,9 +1097,8 @@
             "apple"
           ],
           "enum": [
-            "",
-            "true",
             "false",
+            "true",
             "extended",
             "extended_all"
           ]

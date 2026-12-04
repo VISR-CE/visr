@@ -880,7 +880,7 @@ static const struct config_setting config_settings[] =
 		"rate or a 60 Hz display). \"extended_all\" is the same at any frame\n"
 		"rate, for measuring. The Mac app's F8 switches it while playing. Not on\n"
 		"a Vision Pro, and not when frames don't wait for the display\n"
-		"(display.frame_rate).", _tier_derived, "|true|false|extended|extended_all" },
+		"(display.frame_rate)." },
 	{ "display.late_start_rate", _config_integer, "60", "HALO_LATE_START_RATE", _environment_value, _platform_ios,
 		"The highest frame rate display.late_start = \"extended\" acts at, in\n"
 		"frames a second: 60 (default) for every rate up to 60, 30 for 30 frame\n"
