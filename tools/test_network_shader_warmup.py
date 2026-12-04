@@ -42,7 +42,7 @@ struct network_game {
     struct { boolean game_objects_loaded; } local_data;
     struct network_player players[NETWORK_GAME_PLAYER_SLOTS];
 };
-static struct { char map[256]; unsigned long alias_count; } shader_list;
+static struct { char map[256]; unsigned long alias_count; BOOL roles_listed; } shader_list;
 static struct { int gl_ready; } device;
 static struct { int msl; } shader_dialect;
 static int connection, load_ok, spawn_ok, initialized, spawned;
