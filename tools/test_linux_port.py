@@ -290,9 +290,10 @@ def test_menus_are_well_formed():
                     width, height = int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
                     logical = int(frame.get("width")), int(frame.get("height"))
                     if '/row_36/' in element.get('name', '') or element.get('name') in row_art:
-                        # Density rows deliberately stretch source art vertically;
-                        # their drawing height is separate from the tap band.
-                        assert logical[1] in (28, 36, 52, 53, 56, 59) and width % logical[0] == 0, where
+                        # Density rows deliberately stretch source art vertically; their drawing height is separate
+                        # from the tap band and is measured from the picture (test_menu_row_bands.py holds every
+                        # row's band to its pitch), so only the width is checked here.
+                        assert logical[1] > 0 and width % logical[0] == 0, where
                     else:
                         # a whole-number scale of the picture, or (art resampled to a drawn size) the same shape within 10 percent
                         assert (width % logical[0] == 0 and width // logical[0] == height // logical[1]) or \

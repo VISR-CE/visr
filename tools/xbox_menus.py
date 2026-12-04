@@ -25,6 +25,7 @@ from xml.etree import ElementTree as ET
 
 import menu_catalog
 import menu_geometry
+import menu_png
 import menu_text_metrics
 import port_settings
 from port_settings import apply_now_spinner_handlers
@@ -2842,14 +2843,24 @@ def density_rows(options, widgets):
                      and 'button_bar' not in c.get('widget') and '/scroll_' not in c.get('widget')))]
 
 
+def band_frame(png, band_units, pitch=COMFORTABLE_PITCH):
+    """The height to draw a padded row picture at, and where from, so that the band it holds (menu_png.band: the
+    rows that are not transparent) is `band_units` tall and centered in a row `pitch` tall. The frame is never drawn
+    so tall that the band is more than asked: rows a pitch apart then cannot overlap."""
+    first, last, height = menu_png.band(str(png))
+    drawn = band_units * height // (last - first)
+    top = math.floor((pitch - (last - first) * drawn / height) / 2 - first * drawn / height + 0.5)
+    return drawn, top
+
+
 def make_row_tall(row, bitmaps, documents, selected):
     """Draw a row 36 units tall inside its 39-unit tap band (its art swapped for the row_36 variant, its text and
     parts moved down to match). Every row that sits on the comfortable pitch takes this, whichever list or patch
     row puts it there."""
     drawn = 36 if row.get('height') == str(COMFORTABLE_PITCH) else 28
-    # The game's own option_bkds art (128 px, transparent padding) has a 96 px
-    # band when unselected and 112 px when selected: draw the frame taller so the
-    # visible band is 36 and 39 units (59 and 53 units drawn, scaled from the measured 94 px band against 102 px), centered on the pitch.
+    # The game's own option_bkds art is a band in a padded picture (96 px of 128 when unselected, 112 px when selected),
+    # so its frame is sized from the band the picture has, measured (band_frame): the band is 36 units when unselected
+    # and the whole 39-unit pitch when selected, centered on the pitch, and no row's art reaches into the next row's.
     fitted = (drawn == 36 and row.get('bitmap') is not None
               and bitmaps[row.get('bitmap')].find('frame') is not None
               and all(f.get('map') and f.get('png', '').endswith(('option_bkds__0.png', 'option_bkds__1.png'))
@@ -2877,11 +2888,9 @@ def make_row_tall(row, bitmaps, documents, selected):
             bitmap.set('name', variant)
             for index, frame in enumerate(bitmap.findall('frame')):
                 if fitted or small:
-                    # Heights span the measured visible band (36 unselected, 39
-                    # selected), so the padding around it is transparent overlap.
-                    height = (59, 53)[index] if fitted else (56, 52)[index]
+                    height, y = band_frame(MENUS / frame.get('png'), (drawn, COMFORTABLE_PITCH)[index])
                     frame.set('height', str(height))
-                    frame.set('y', str((-10, -7)[index] if fitted else (-9, -7)[index]))
+                    frame.set('y', str(y))
                 else:
                     frame.set('height', str(drawn))
             owner.append(bitmap)
