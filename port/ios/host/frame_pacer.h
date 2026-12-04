@@ -435,11 +435,12 @@ are in flight is always counted as shown late. These rules replace it:
   starts off. One late frame alone (a hitch, a load ending) counts for
   FRAME_PACER_EXTENDED_COST_ONCE of a slot at most; a second among the last
   FRAME_PACER_EXTENDED_LATE_WINDOW counted frames gives the margin the
-  overrun's size. A margin too long for any frame to fit comes back, a
-  patience later, to what a frame's work and the lead leave of the slot: on
-  an A10X iPad Pro at 30 a load grew it to a whole slot, and an eighth at a
-  time it kept late starts off for the ten minutes measured. The margin
-  shrinks by FRAME_PACER_EXTENDED_COST_DECAY of
+  overrun's size. The margin in use is never so long that it alone keeps
+  every frame from fitting (no more than the GPU's time and the lead leave
+  of the slot): on an A10X iPad Pro at 30 a load grew it to a whole slot,
+  no frame fit, dynamic resolution filled the GPU's slot behind frames that
+  started at once, and late starts stayed off for the ten minutes measured.
+  The margin shrinks by FRAME_PACER_EXTENDED_COST_DECAY of
   itself while frames are on time, or while it is too long for a frame to
   fit, and waits twice as long to shrink after each growth. One late frame in FRAME_PACER_EXTENDED_LATE_WINDOW that grew it is
   not the late budget's; the next ones are, so a tail no margin covers still
@@ -947,6 +948,16 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 	/* (the cost margin is for the tail of a cost the device holds its rate at: below its rate on the mean there is
 	no refresh of its own to be early for) */
 	margin = mean <= slot ? late->margin : 0.0;
+	/* (and never so long that it alone keeps every frame from fitting: no more than the GPU's time and the lead
+	leave of the limit's slots. A margin over that turned late starts off by itself, and on a device with dynamic
+	resolution they did not come back: frames that start at once let the resolution fill the GPU's slot, and then
+	the frame's work is over a slot. A tail the margin cannot cover inside the slot is the late budget's) */
+	if (margin > 0.0 && gpu + margin + lead + FRAME_PACER_EXTENDED_NOTICE > (double)limit * slot)
+	{
+		margin = (double)limit * slot - gpu - lead - FRAME_PACER_EXTENDED_NOTICE - 1e-6;
+		if (margin < 0.0)
+			margin = 0.0;
+	}
 	budget = work + margin + lead;
 	/* what no start can change: the CPU's work over a slot, and a GPU time that with the lead passes the limit's
 	slots (the frame's Present waits for one of them, which comes back only when the frame that has it is shown) */
@@ -961,18 +972,11 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 			late->idle = 0;
 			frame_pacer_extended_shrink(late);
 		}
-		/* (and so does a cost margin, at its own patience: to no more than a frame's work and the lead leave of a
-		slot, since a margin over that only keeps every frame from fitting, and shrinking an eighth at a time from a
-		whole slot took a device ten minutes to try a late start again after a load. The next frames fit and test
-		it: one late frame a patience at most if the tail is still there) */
+		/* (and so does a cost margin, at its own patience) */
 		if (++late->cost_idle >= (unsigned long)FRAME_PACER_LATE_CALM << late->cost_patience)
 		{
-			double room = slot - work - lead;
-
 			late->cost_idle = 0;
 			frame_pacer_extended_cost_shrink(late);
-			if (cpu <= slot && late->margin > (room > 0.0 ? room : 0.0))
-				late->margin = room > 0.0 ? room : 0.0;
 		}
 		return start;
 	}

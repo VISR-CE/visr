@@ -539,34 +539,33 @@ int main(int argc, char **argv)
 		CHECK(result.late <= 1);
 		finish(extended);
 	}
-	/* nor does a margin a load grew to a whole slot (two late frames inside a window size it to the overrun): while
-	it keeps every frame from fitting, one patience brings it to what a frame's work and the lead leave of the slot,
-	so the next frames fit and test it. An eighth at a time at the longest patience took a ten-minute run on a
-	device, with no late start after the first minute */
+	/* nor does a margin a load grew to a whole slot (two late frames inside a window size it to the overrun) keep
+	every frame from fitting: the margin in use is no more than the GPU's time and the lead leave of the slot, so
+	the frame still gets an aim. A margin that alone turned late starts off kept them off for a ten-minute run on a
+	device, where frames that start at once let dynamic resolution fill the GPU's slot. Bug class: a safety margin
+	that can switch off the thing it is a margin for */
 	{
 		struct frame_pacer_extended late;
 		struct frame_pacer_extended_input asked;
 		struct frame_pacer_extended_start start;
-		const double slot = 2.0 * P60, work = 0.023;
+		const double slot = 2.0 * P60;
 		unsigned long frame;
 
 		memset(&late, 0, sizeof(late));
 		for (frame = 0; frame < FRAME_PACER_LATE_WINDOW; frame++)
-			frame_pacer_extended_cost(&late, work, 0.018, 0.012, 0.0);
+			frame_pacer_extended_cost(&late, 0.023, 0.018, 0.012, 0.0);
 		late.margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
 		late.cost_patience = FRAME_PACER_EXTENDED_COST_PATIENCE;
-		for (frame = 0; frame < (unsigned long)FRAME_PACER_LATE_CALM << FRAME_PACER_EXTENDED_COST_PATIENCE; frame++)
-		{
-			double now = 100.0 + (double)frame * slot;
-
-			asked = frame_pacer_extended_asked(now, now - 0.001, P60, P120, 2.0, 1, frame + 1, frame, now - 0.002, 0.0, 0.0, 0.0);
-			start = frame_pacer_extended_wait(&late, &asked);
-			CHECK(start.state == FRAME_PACER_START_NO_FIT);
-		}
-		CHECK(late.margin > 0.0 && late.margin <= slot - work - frame_pacer_extended_lead(&late) + 1e-9);
 		asked = frame_pacer_extended_asked(400.0, 399.999, P60, P120, 2.0, 1, 9001, 9000, 399.998, 0.0, 0.0, 0.0);
 		start = frame_pacer_extended_wait(&late, &asked);
-		CHECK(start.state == FRAME_PACER_START_ENGAGED);
+		CHECK(start.state == FRAME_PACER_START_ENGAGED && late.no_fit == 0);
+		/* (a GPU time that with the lead is over the slot is still no fit, margin or none) */
+		for (frame = 0; frame < FRAME_PACER_LATE_WINDOW; frame++)
+			frame_pacer_extended_cost(&late, 0.040, 0.030, 0.009, 0.0);
+		late.margin = 0.0;
+		asked = frame_pacer_extended_asked(401.0, 400.999, P60, P120, 2.0, 1, 9031, 9030, 400.998, 0.0, 0.0, 0.0);
+		start = frame_pacer_extended_wait(&late, &asked);
+		CHECK(start.state == FRAME_PACER_START_NO_FIT);
 	}
 	{
 		struct load load = { .cpu = 0.003, .gpu_fixed = 0.004, .cpu_noise = 0.0003, .spike_frame = 1500, .spike_every = 1500,
