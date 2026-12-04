@@ -769,11 +769,14 @@ static int pose_snap_whole(void)
 }
 
 /* whether what the object rides, or what that rides, jumped over the latest
-tick: a rider goes where its vehicle went */
+tick: a rider goes where its vehicle went. 1: the topmost of them that jumped
+rides nothing the tick has a record of, so it and all it carries are drawn
+where the latest tick has them in the world. 2: it rides something that went
+on steadily, and is drawn on that as this frame draws it: so is all it carries */
 static int carrier_jumped(struct interpolated_object const *record)
 {
 	long parent = record->parent_object_index[record->latest];
-	int depth;
+	int depth, jumped = 0;
 
 	for (depth = 0; parent != NONE && depth < 8; depth++)
 	{
@@ -786,10 +789,10 @@ static int carrier_jumped(struct interpolated_object const *record)
 		if (carrier->object_index != parent || carrier->tick != record->tick)
 			return 0;
 		if (carrier->motion.motion == _motion_verdict_jump)
-			return 1;
+			jumped = carrier->carrier_node != NONE ? 2 : 1;
 		parent = carrier->parent_object_index[carrier->latest];
 	}
-	return 0;
+	return jumped;
 }
 
 /* how the tick's frames draw the object, from its two snapshots: found at the

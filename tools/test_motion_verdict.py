@@ -411,14 +411,17 @@ static void missed_tick(void)
 #define CRATE 3
 #define CARRIER 4
 #define PASSENGER 5
+#define HELD 6 /* what the passenger holds */
 static int jumps_by_reason[NUMBER_OF_MOTION_VERDICT_REASONS];
 static int reason_then; /* the reason on the tick a scene is about */
 static real_vector3d const *object_velocity; /* what the game says the scene's object moves a tick (NULL: nothing said) */
 
 /* one object's tick: NODES matrices (world), riding PARENT at CARRIER_NODE, its node 1 (NULL for none) */
+static short carrier_node_index = 1; /* the carrier's node the next object_tick's object rides */
+
 static void object_tick(long object, real_matrix4x3 const *nodes, short count, long parent, real_matrix4x3 const *carrier_node)
 {
-	object_snapshot(&interpolated_objects[object], object, parent, nodes, count, previous_tick, carrier_node, 1, object_velocity);
+	object_snapshot(&interpolated_objects[object], object, parent, nodes, count, previous_tick, carrier_node, carrier_node_index, object_velocity);
 }
 
 /* how the object is drawn halfway through the tick: 0 blended, 1 whole at the latest tick, 2 changed nodes carried,
@@ -494,7 +497,7 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 	memset(&self_check, 0, sizeof(self_check));
 	for (tick = 0; tick < 7; tick++)
 	{
-		real_matrix4x3 nodes[2], seat, rider;
+		real_matrix4x3 nodes[2], seat, rider, held;
 
 		tick_begin();
 		heading += turn;
@@ -506,6 +509,11 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 		matrix4x3_multiply(&nodes[1], &seat, &rider);
 		object_tick(CARRIER, nodes, 2, NONE, NULL);
 		object_tick(PASSENGER, &rider, 1, CARRIER, &nodes[1]);
+		seat = placed(0.1f, 0.0f, 0.2f, 0.0f);
+		matrix4x3_multiply(&rider, &seat, &held);
+		carrier_node_index = 0;
+		object_tick(HELD, &held, 1, PASSENGER, &rider);
+		carrier_node_index = 1;
 		if (tick == 4)
 		{
 			check(drawn_how(CARRIER) == 0 && drawn_how(PASSENGER) == 0, "ride", "a steady ride is not blended at turn", turn);
@@ -528,13 +536,23 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 			matrix4x3_inverse_transform_point(&nodes[1], &rider.position, &latest_at);
 			if (how != 0)
 				check(distance(&at, &latest_at) < 1e-3, "ride", "a rider that jumped is drawn off its seat by", (int)(1000.0 * distance(&at, &latest_at)));
+			/* ... and what the rider holds goes with the rider, drawn the rider's way: in the world when the rider is,
+			on the rider as this frame draws it when the rider is drawn on its seat */
+			check(drawn_how(HELD) == how, "ride", "what a rider holds is drawn another way than the rider", drawn_how(HELD));
+			rider_drawn = interpolated_objects[PASSENGER].nodes + 2 * interpolated_objects[PASSENGER].node_capacity;
+			matrix4x3_inverse_transform_point(&rider_drawn[0],
+				&(interpolated_objects[HELD].nodes + 2 * interpolated_objects[HELD].node_capacity)[0].position, &at);
+			matrix4x3_inverse_transform_point(&rider, &held.position, &latest_at);
+			if (how != 0)
+				check(distance(&at, &latest_at) < 1e-3, "ride", "what a rider that jumped holds is drawn out of its hand by", (int)(1000.0 * distance(&at, &latest_at)));
 		}
 		/* the game's own self-check sees the same on every tick's frame (both drawn in the one frame) */
 		if (tick >= 1)
 		{
 			drawn(PASSENGER, 0.5f);
 			render_interpolation_object_node_matrices(CARRIER);
-			check(objects_self_check() == 1, "self-check", "the pair was not checked on tick", tick);
+			render_interpolation_object_node_matrices(HELD);
+			check(objects_self_check() == 2, "self-check", "the pair was not checked on tick", tick);
 		}
 	}
 	/* (blended apart in the world, a rider three units out on a carrier turning 0.8 a tick is a quarter unit off its

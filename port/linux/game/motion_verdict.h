@@ -295,7 +295,9 @@ static inline int motion_record_node_changed(float const *step, int has_step_bef
 }
 
 /* how the tick's frames draw an object the record judged. CARRIER_JUMPED: what
-carries it, or what that rides, jumped. ON_CARRIER: it rides something the
+carries it, or what that rides, jumped (1: and is drawn at the latest tick's
+place in the world; 2: and is drawn at the latest tick's place on its own
+carrier, which went on steadily). ON_CARRIER: it rides something the
 tick has a record of. NODES_CHANGED: some node's pose changed. OBJECT: the two
 snapshots' root, for the guard that keeps a changed pose whole when the root
 did not plainly go on as it was going (node_move_squared is not read).
@@ -322,9 +324,10 @@ static inline struct motion_verdict motion_record_draw(struct motion_record_moti
 		if (verdict.draw == _motion_verdict_draw_pose_on_blended_root)
 			verdict.reason = _motion_verdict_reason_node_step;
 	}
-	/* whatever puts it whole at the latest tick, but its carrier's own jump:
-	the latest tick's place is a place on the carrier */
-	if (verdict.draw == _motion_verdict_draw_latest && on_carrier && !carrier_jumped)
+	/* whatever puts it whole at the latest tick: the latest tick's place is a
+	place on the carrier, as this frame draws the carrier (a carrier drawn in
+	the world at the latest tick has its riders there too, to the bit) */
+	if (verdict.draw == _motion_verdict_draw_latest && on_carrier && carrier_jumped != 1)
 		verdict.draw = _motion_verdict_draw_latest_on_carrier;
 	return verdict;
 }
