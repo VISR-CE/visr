@@ -4479,6 +4479,15 @@ hands to the front end to log and record (shader_list.c), oldest first */
 static struct gpu_pipeline_description built_during_play[BUILT_PIPELINE_CAPACITY];
 static unsigned long built_count, built_taken;
 
+/* (flags: GPU_PIPELINE_*, what the draw was and whether anything compiled) */
+static void built_note(const struct gpu_pipeline_description *built, uint8_t flags)
+{
+	if (built_count >= BUILT_PIPELINE_CAPACITY)
+		return;
+	built_during_play[built_count] = *built;
+	built_during_play[built_count++].flags = flags;
+}
+
 /* The roles each listed or drawn pipeline is known in (gpu_pipeline_description.roles): a draw that uses a pipeline
 in a role new to it is a line for the map's list, though nothing compiles (GPU_PIPELINE_ROLE_ONLY), since the warm-up builds a
 role's other forms from the line. A pipeline here is what a line names, without the formats and sample count in
@@ -4613,6 +4622,8 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	void *found, *cached;
 	id pipeline;
 	int role_new, state;
+	/* (a form of the game's draw says so on whatever it builds or claims: gpu.h, GPU_PIPELINE_DERIVED_FORM) */
+	uint8_t derived = draw->derived ? GPU_PIPELINE_DERIVED_FORM : 0;
 
 	*pending = NO;
 	memset(&drawn, 0, sizeof(drawn));
@@ -4645,11 +4656,8 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	role_new = !key.samples && pipeline_roles_claim(&built);
 	state = metal_compile_claim(&pipeline_table, &key, sizeof(key), &found);
 	/* (one the backend has or is building, in a role new to it: a line for the list and no compile) */
-	if (state != METAL_CLAIM_NEW && role_new && built_count < BUILT_PIPELINE_CAPACITY)
-	{
-		built_during_play[built_count] = built;
-		built_during_play[built_count++].flags = GPU_PIPELINE_ROLE_ONLY;
-	}
+	if (state != METAL_CLAIM_NEW && role_new)
+		built_note(&built, GPU_PIPELINE_ROLE_ONLY | derived);
 	switch (state)
 	{
 	case METAL_CLAIM_PENDING:
@@ -4660,7 +4668,8 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 		break;
 	default:
 	{
-		if (!key.samples && built_count < BUILT_PIPELINE_CAPACITY) built_during_play[built_count++] = built;
+		if (!key.samples)
+			built_note(&built, derived);
 		if (async_compiles)
 		{
 			pipeline_request(&key, vertex, pixel, drawn.roles, nil, 1);

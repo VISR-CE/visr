@@ -454,8 +454,11 @@ it, so nothing was compiled. PLAIN_TARGET, to gpu_pipeline_warm: a form derived
 from a line (d3d8_device.c, shader_list_warm_role_forms) whose draw goes to a
 plain target though it carries its line's roles, kind included; it is built for
 BGRA8 alone. What a draw carries and what it is built for are two things.
+DERIVED_FORM, from gpu_pipeline_built_take: the draw that built the pipeline, or
+used it in a new role, was a form of the game's draw (gpu_draw.derived), so it
+is counted as a compile and is never a line for a list or the feed.
 Fixed-width fields only: it crosses from the guest to the host as it is. */
-enum { GPU_PIPELINE_ROLE_ONLY = 1, GPU_PIPELINE_PLAIN_TARGET = 2 };
+enum { GPU_PIPELINE_ROLE_ONLY = 1, GPU_PIPELINE_PLAIN_TARGET = 2, GPU_PIPELINE_DERIVED_FORM = 4 };
 
 struct gpu_pipeline_description
 {
@@ -490,6 +493,8 @@ struct gpu_draw
 	uint32_t count;
 	int32_t base_vertex;
 	uint32_t roles;               /* SHADER_RECORD_ROLE_* (shader_record.h): what the draw is for; recorded, never drawn from */
+	uint32_t derived;             /* nonzero: a form a setting made of the game's draw (another pixel shader, target or
+	                              blend); the lists hold the game's own, so its pipeline is never recorded */
 };
 
 /* ---------- drawing */

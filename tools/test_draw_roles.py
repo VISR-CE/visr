@@ -229,6 +229,101 @@ int main(void) {
     probe_source.assert_reaches(FRONT, "halo_shader_list_warm", "roles_listed", depth=1)
 
 
+def test_a_form_of_the_games_draw_that_compiles_in_play_is_never_listed_or_sent():
+    """the class: a pipeline a setting made of the game's draw (a traced shadow's, a traced light's, soft edges', a
+    multisampled alpha test's, stereo's HUD layer's) recorded or sent as if the game drew it. The warm-up makes
+    each form from the game's line; a form listed as a line of its own is warmed as the game's and has forms made
+    of it again. One that misses the warm-up is still counted as a compile, which is what the gate fails on."""
+    build_and_run(r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "shader_record.h"
+#include "shader_observations.h"
+#include "gpu.h"
+typedef int BOOL;
+#define TRUE 1
+#define FALSE 0
+#define HALO_ILP32 1
+/* (the fields a form's pixel shader is told by: xgpu.h's are the guest's alone) */
+struct nv2a_pixel_shader_key { unsigned char alpha_test_samples, soft_depth; uint32_t traced_shadow, light_visibility; };
+struct shader_list_name { unsigned char kind, variant; unsigned long packed_mask; uint64_t hash; const struct nv2a_pixel_shader_key *pixel_key; };
+static struct { BOOL roles_listed; } shader_list = { TRUE };
+static struct nv2a_pixel_shader_key game_key;
+static struct shader_list_name names[3] = { { 0 }, { 1, 0, 0x2b, 0x1111 }, { 2, 0, 0, 0x2222, &game_key } };
+static struct shader_list_name *shader_list_name(gpu_shader shader) { return shader < 3 ? &names[shader] : NULL; }
+static unsigned long nv2a_pixel_shader_key_size(const struct nv2a_pixel_shader_key *key) { (void)key; return sizeof(*key); }
+static unsigned sent, noted, replaces;
+static void shader_observation_submit(const struct shader_observation *event) { (void)event; sent++; }
+static BOOL shader_observation_replaces_record(void) { return (BOOL)replaces; }
+static void shader_list_note(const char *line, BOOL made) { (void)line; (void)made; noted++; }
+static uint32_t shader_list_pipelines_built;
+""" + probe_source.span(METAL, "BUILT_PIPELINE_CAPACITY", "built_note")
+        + probe_source.function(METAL, "gpu_metal_pipeline_built_take") + r"""
+#define gpu_pipeline_built_take gpu_metal_pipeline_built_take
+""" + "".join(probe_source.function(FRONT, name) for name in (
+        "draw_form_derived", "shader_list_pipeline_kept", "shader_list_observed", "shader_list_pipeline_line",
+        "shader_list_take_pipelines", "hud_layer_blend_form")) + r"""
+int main(void) {
+    struct gpu_pipeline_description built;
+    struct nv2a_pixel_shader_key key;
+    struct gpu_blend_state blend;
+    unsigned flags, mode, field;
+
+    memset(&built, 0, sizeof(built));
+    built.vertex_shader = 1; built.pixel_shader = 2; built.write_mask = 15;
+    built.roles = SHADER_RECORD_TARGET_SCENE | SHADER_RECORD_ROLE_HUD;
+    /* the backend's notes reach the recorder as they were made: compiled or a new role, the game's draw or a form;
+    with the feed taking the record's place and without */
+    for (mode = 0; mode < 2; mode++)
+        for (flags = 0; flags < 8; flags++) {
+            BOOL form = (flags & GPU_PIPELINE_DERIVED_FORM) != 0, compiled = !(flags & GPU_PIPELINE_ROLE_ONLY);
+            uint32_t before = shader_list_pipelines_built;
+
+            sent = noted = 0; replaces = mode;
+            built_note(&built, (uint8_t)flags);
+            shader_list_take_pipelines();
+            /* a compile is counted whatever drew it */
+            assert(shader_list_pipelines_built - before == (uint32_t)compiled);
+            assert(sent == (form ? 0u : 1u) && noted == (form || replaces ? 0u : 1u));
+        }
+    /* what makes a draw a form: each setting's pixel shader, and the HUD layer's blend where it changes the game's */
+    memset(&key, 0, sizeof(key));
+    assert(!draw_form_derived(&key, 0) && !draw_form_derived(&key, 2) && !draw_form_derived(&key, 3));
+    assert(draw_form_derived(&key, 1));
+    for (field = 0; field < 4; field++) {
+        memset(&key, 0, sizeof(key));
+        if (field == 0) key.alpha_test_samples = 4;
+        if (field == 1) key.soft_depth = 1;
+        if (field == 2) key.traced_shadow = 1;
+        if (field == 3) key.light_visibility = 1;
+        assert(draw_form_derived(&key, 0));
+    }
+    /* the layer's form is 1 exactly when it leaves the draw another blend than the game set */
+    for (flags = 0; flags < 2; flags++)
+        for (mode = 0; mode < 16; mode++) {
+            struct gpu_blend_state game;
+            memset(&blend, 0, sizeof(blend));
+            blend.enable = (uint8_t)flags; blend.source = GPU_BLEND_ONE; blend.destination = (uint8_t)mode;
+            blend.operation = GPU_BLEND_OP_ADD; blend.color_write_mask = 7;
+            game = blend;
+            if (hud_layer_blend_form(&blend) != 1)
+                assert(!memcmp(&game, &blend, sizeof(blend)));
+            else
+                assert(memcmp(&game, &blend, sizeof(blend)));
+        }
+    return 0;
+}
+""", "forms")
+    # every draw says whether it is a form, from the one predicate the shader recorder uses too; the backend passes
+    # it on with whatever the draw built or claimed, and the recorder asks before it lists or sends
+    probe_source.assert_reaches(FRONT, "prepare_draw", "draw_form_derived", depth=1)
+    probe_source.assert_reaches(FRONT, "shader_list_pixel_made", "draw_form_derived", depth=1)
+    probe_source.assert_reaches(FRONT, "shader_list_take_pipelines", "shader_list_pipeline_kept", depth=1)
+    probe_source.assert_reaches(METAL, "draw_pipeline", "GPU_PIPELINE_DERIVED_FORM", depth=1)
+    probe_source.assert_reaches(METAL, "draw_pipeline", "built_note", depth=1)
+
+
 def test_a_pipeline_is_recorded_once_for_each_role_it_is_drawn_in():
     table = probe_source.span(METAL, "PIPELINE_ROLES_CAPACITY", "pipeline_roles_forget")
     build_and_run(r'''

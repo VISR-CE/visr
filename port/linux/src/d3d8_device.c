@@ -5738,6 +5738,24 @@ static void shader_list_vertex_made(struct vertex_shader_object *program, int va
 	shader_list_made(line);
 }
 
+/* A draw is a form of the game's when a setting gave it another pixel shader (a multisampled alpha test's, soft
+particle edges', a traced object shadow's, a traced light's) or, in stereo's HUD layer, another blend
+(hud_layer_form: hud_layer_blend_form's 1). The lists and the feed hold the game's own draws, and the warm-up makes
+each form from the game's line (shader_list_warm_role_forms), so a form that reaches a draw unbuilt is a compile to
+count and to fix there. It is never a shader or a pipeline to record or send: listed, it would be warmed as the
+game's own and have forms made of it in turn. */
+static BOOL draw_form_derived(const struct nv2a_pixel_shader_key *key, int hud_layer_form)
+{
+	return key->alpha_test_samples || key->soft_depth || key->traced_shadow || key->light_visibility ||
+		hud_layer_form == 1;
+}
+
+/* a pipeline a draw built or took a new role in is a line and an observation unless the draw was a form */
+static BOOL shader_list_pipeline_kept(const struct gpu_pipeline_description *built)
+{
+	return !(built->flags & GPU_PIPELINE_DERIVED_FORM);
+}
+
 static void shader_list_pixel_made(const struct nv2a_pixel_shader_key *key, gpu_shader shader)
 {
 	struct shader_list_name *name = shader_list_name(shader);
@@ -5745,9 +5763,8 @@ static void shader_list_pixel_made(const struct nv2a_pixel_shader_key *key, gpu_
 	const unsigned char *bytes = (const unsigned char *)key;
 	unsigned long index, length;
 
-	/* (a multisampled alpha test's shader is not listed or observed: the
-	lists and catalogs hold the shaders of draws without multisampling) */
-	if (!name || key->alpha_test_samples || key->soft_depth || key->traced_shadow || key->light_visibility)
+	/* (a form's shader is not listed or observed: draw_form_derived) */
+	if (!name || draw_form_derived(key, 0))
 		return;
 	name->kind = 2;
 	name->hash = hash64(key, nv2a_pixel_shader_key_size(key));
@@ -5843,7 +5860,7 @@ static void shader_list_take_pipelines(void)
 		if (!(built.flags & GPU_PIPELINE_ROLE_ONLY))
 			shader_list_pipelines_built++;
 
-		if (!vertex || !pixel || vertex->kind != 1 || pixel->kind != 2)
+		if (!shader_list_pipeline_kept(&built) || !vertex || !pixel || vertex->kind != 1 || pixel->kind != 2)
 			continue;
 #ifdef HALO_ILP32
 		/* (against a list from before the roles every pipeline drawn is in a role new to it, thousands a map:
@@ -6937,19 +6954,22 @@ static int hud_layer_blend_form(struct gpu_blend_state *blend)
 	return 1;
 }
 
-static void hud_layer_blend(struct gpu_blend_state *blend)
+static int hud_layer_blend(struct gpu_blend_state *blend)
 {
 	int form = hud_layer_blend_form(blend);
 
 	hud_layer_exact += form == 1;
 	hud_layer_inexact += form == 2;
+	return form;
 }
 
-/* fills the packet's raster state from the render states and the viewport */
-static void raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, struct gpu_rect *scissor,
+/* fills the packet's raster state from the render states and the viewport; returns what stereo's HUD layer made
+of the blend (hud_layer_blend_form), 0 outside it */
+static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, struct gpu_rect *scissor,
 	struct gpu_depth_stencil_state *depth_stencil, struct gpu_blend_state *blend, struct gpu_raster_state *raster)
 {
 	DWORD *rs = D3D__RenderState;
+	int hud_layer_form = 0;
 	DWORD write = rs[D3DRS_COLORWRITEENABLE];
 
 	memset(viewport, 0, sizeof(*viewport));
@@ -7008,7 +7028,7 @@ static void raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, str
 		((write & D3DCOLORWRITEENABLE_ALPHA) ? 8 : 0));
 	if (target_hud_layer)
 	{
-		hud_layer_blend(blend);
+		hud_layer_form = hud_layer_blend(blend);
 		if (halo_stereo_ui_span())
 			hud_layer_ui = TRUE;
 	}
@@ -7030,6 +7050,7 @@ static void raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, str
 	/* head-tracked stereo's first-person body: its shell nearer than the
 	near plane draws at the nearest depth instead of being cut open */
 	raster->depth_clamp = halo_first_person_body_depth_clamp() != 0;
+	return hud_layer_form;
 }
 
 /* the uniforms of the latest draws, converted from these inputs; the serial
@@ -7140,6 +7161,7 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	SIM_UNINITIALIZED struct nv2a_pixel_shader_key key;
 	float texture_scale[4][4];
 	BOOL has_depth = FALSE, lit;
+	int hud_layer_form;
 	int stage;
 
 	if (!device.gl_ready || !program || !device.vertex_shader || !program->instructions)
@@ -7180,11 +7202,13 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	if (target_native && ((D3D__RenderState[D3DRS_ZENABLE] && D3D__RenderState[D3DRS_ZFUNC] != D3DCMP_ALWAYS) ||
 		D3D__RenderState[D3DRS_STENCILENABLE]))
 		native_depth_asks++;
-	raster_state_fill(has_depth, &draw->viewport, &draw->scissor, &draw->depth_stencil, &draw->blend, &draw->raster);
+	hud_layer_form = raster_state_fill(has_depth, &draw->viewport, &draw->scissor, &draw->depth_stencil, &draw->blend,
+		&draw->raster);
 
 	pixel_key_begin(&key);
 	stages_fill(&key, texture_scale, draw->stages);
 	pixel_key_finish(&key);
+	draw->derived = draw_form_derived(&key, hud_layer_form);
 	draw->roles |= hdr_draw_roles();
 
 	/* per-pixel lighting: a lit program's lit shader, and its pixel shader
