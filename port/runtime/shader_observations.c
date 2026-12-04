@@ -56,6 +56,7 @@ int shader_observations_lines(const struct shader_observation *d, char *line, ch
         pipeline.source = d->source; pipeline.destination = d->destination; pipeline.operation = d->operation;
         pipeline.write_mask = d->write_mask; pipeline.exact_borders = d->exact_borders; pipeline.depth = d->depth;
         pipeline.alpha_source = d->alpha_source; pipeline.alpha_destination = d->alpha_destination;
+        pipeline.roles = d->roles;
         for (i = 0; i < SHADER_RECORD_ATTRIBUTES; ++i) pipeline.attribute_kinds[i] = d->attribute_kinds[i];
         if (!shader_record_admit(&pipeline, NULL)) return 0;
         shader_record_format(&pipeline, line);

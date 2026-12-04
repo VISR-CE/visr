@@ -24,6 +24,7 @@ struct shader_observation {
     uint8_t blend, source, destination, operation, write_mask, exact_borders, depth;
     uint8_t alpha_source, alpha_destination, attribute_kinds[16];
     uint8_t warming, metal, suppressed, reserved;
+    uint32_t roles; /* SHADER_RECORD_ROLE_*: a pipeline's */
 };
 struct shader_observation_item {
     struct shader_observation_generation generation;

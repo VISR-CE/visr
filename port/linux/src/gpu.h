@@ -428,17 +428,22 @@ only while it is on; alpha's are color's unless the draw blends alpha on its
 own, gpu_blend_state.alpha_separate), the color write mask (0 without a
 color target), the stages that rebuild their border colors, whether it has a
 depth-stencil target, and each attribute's kind (0 for a constant, else its
-GPU_ATTRIBUTE_* format). color_role: 0 for a draw into the scene's color (in
-the format display.scene_precision gives it, BGRA8 at 8 bits), 1 for a draw
-into another color target that stays BGRA8 while the scene is in a
-higher-precision format (shadows, effects); a list line without it reads 0.
+GPU_ATTRIBUTE_* format). roles: what the draw was for, shader_record.h's
+SHADER_RECORD_ROLE_* (a list line's ROLES field), which the front end gives each
+draw (gpu_draw.roles) whatever the settings are; its target kind says which
+format the pipeline's color attachment has (2: the scene's, in the format
+display.scene_precision gives it; 1: a target that stays BGRA8; 0, a line from
+before the kinds were listed: read as the scene's). role_only: the backend
+already had the pipeline when a draw used it in a role no list line or earlier
+draw gave it, so nothing was compiled (gpu_pipeline_built_take).
 Fixed-width fields only: it crosses from the guest to the host as it is. */
 struct gpu_pipeline_description
 {
 	gpu_shader vertex_shader, pixel_shader;
 	uint8_t blend, source, destination, operation;
 	uint8_t write_mask, exact_borders, depth, alpha_source;
-	uint8_t alpha_destination, color_role, pad[2];
+	uint8_t alpha_destination, role_only;
+	uint16_t roles;
 	uint8_t attribute_kinds[GPU_ATTRIBUTE_COUNT];
 };
 
@@ -464,6 +469,7 @@ struct gpu_draw
 	uint32_t primitive;
 	uint32_t count;
 	int32_t base_vertex;
+	uint32_t roles;               /* SHADER_RECORD_ROLE_* (shader_record.h): what the draw is for; recorded, never drawn from */
 };
 
 /* ---------- drawing */

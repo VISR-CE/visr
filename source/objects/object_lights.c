@@ -1801,6 +1801,7 @@ static void light_get_bounding_sphere(
 /* port: these limits are presentation state, never part of a light datum or the scene list. */
 #include "light_render_selection.h"
 #include "traced_shadow_casters.h" /* port/linux/game */
+#include "draw_roles.h" /* port/linux/game */
 #include "light_visibility.h"
 
 /* (light_visibility.h's owner types are object_types.h's) */
@@ -2051,6 +2052,8 @@ boolean light_visibility_begin(
 	float strength = light_visibility_pending.strength;
 	real const *owner_sphere = light_visibility_pending.has_owner ? light_visibility_pending.owner_sphere : NULL;
 
+	/* (whatever path the light takes, and with none: draw_roles.h) */
+	halo_draw_role(SHADER_RECORD_ROLE_DYNAMIC_LIGHT, 1);
 	light_visibility_pending.path = LIGHT_VISIBILITY_NONE;
 	light_visibility_pending.family = 0;
 	light_visibility_pending.has_owner = FALSE;
@@ -2070,6 +2073,7 @@ boolean light_visibility_begin(
 void light_visibility_end(
 	void)
 {
+	halo_draw_role(SHADER_RECORD_ROLE_DYNAMIC_LIGHT, 0);
 	traced_light_end();
 }
 

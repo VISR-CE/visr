@@ -24,6 +24,7 @@ def test_record_written_unless_an_active_generation_replaces_it():
         "shader_list_recorded",
         "shader_list_recorded_add",
         "shader_list_recorded_load",
+        "shader_list_note",
         "shader_list_made",
         "shader_list_vertex_made",
     ))

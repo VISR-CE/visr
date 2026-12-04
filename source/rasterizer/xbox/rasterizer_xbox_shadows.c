@@ -244,6 +244,7 @@ int halo_shadow_blur_footprint(void);
 models are named to the backend as they would be drawn into its map, nothing is drawn or blurred, and its apply
 draws trace them. traced_shadow_id is the shadow being generated or applied, TRACED_SHADOW_NONE for one of a map */
 #include "traced_shadow_casters.h"
+#include "draw_roles.h" /* port/linux/game */
 static unsigned long traced_shadow_id = TRACED_SHADOW_NONE;
 
 /* port: display.traced_shadows: a shadow generated traced has no map tile, so only a window that traces may apply
@@ -1008,11 +1009,14 @@ void _rasterizer_environment_shadow_draw(
 		/* port: display.traced_shadows: traced against the shadow's casters */
 		if (traced_shadow_id != TRACED_SHADOW_NONE)
 			traced_shadow_apply(traced_shadow_id, &local_shadow_matrix, local_object_bounding_radius);
+		/* port: an object shadow's apply draw, traced or read from its shadow map (draw_roles.h) */
+		halo_draw_role(SHADER_RECORD_ROLE_TRACED_SHADOW, 1);
 		rasterizer_draw_dynamic_triangles_static_vertices(
 			dynamic_triangle_buffer_index,
 			first_triangle_index,
 			triangle_count,
 			vertex_buffer);
+		halo_draw_role(SHADER_RECORD_ROLE_TRACED_SHADOW, 0);
 		if (traced_shadow_id != TRACED_SHADOW_NONE)
 			traced_shadow_apply_end();
 

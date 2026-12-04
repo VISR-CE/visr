@@ -35,6 +35,7 @@ but never returns to its run loop, which would otherwise drain them.
 #endif
 #include "host_external.h"
 #include "gpu.h"
+#include "../../runtime/shader_record.h"
 #include "ios_host.h"
 #include "metal_state_cache.h"
 #include "metal_scene_park.h"
@@ -4221,7 +4222,7 @@ static id pipeline_make(MTLRenderPipelineDescriptor *descriptor)
 }
 
 /* a key's description in the front end's terms (gpu.h), and back */
-static void pipeline_describe(const struct pipeline_key *key, struct gpu_pipeline_description *description)
+static void pipeline_describe(const struct pipeline_key *key, uint32_t roles, struct gpu_pipeline_description *description)
 {
 	memset(description, 0, sizeof(*description));
 	description->vertex_shader = key->vertex_shader;
@@ -4235,8 +4236,8 @@ static void pipeline_describe(const struct pipeline_key *key, struct gpu_pipelin
 	description->write_mask = key->write_mask;
 	description->exact_borders = key->exact_borders;
 	description->depth = key->depth_format != MTLPixelFormatInvalid;
-	/* (a BGRA8 draw while the scene is in another format is one into a target that stays BGRA8) */
-	description->color_role = key->color_format == MTLPixelFormatBGRA8Unorm && scene_color_format() != MTLPixelFormatBGRA8Unorm;
+	/* (the draw's own roles, its target's kind among them: the front end's, gpu_draw.roles) */
+	description->roles = (uint16_t)(roles & SHADER_RECORD_ROLES_MAX);
 	memcpy(description->attribute_kinds, key->attribute_kinds, sizeof(description->attribute_kinds));
 }
 
@@ -4262,7 +4263,8 @@ static void pipeline_key_from_description(const struct gpu_pipeline_description 
 	/* a draw into the scene's color is in the scene's format in force (display.scene_precision); every other
 	draw is BGRA8 (pass_begin's scratch color in a depth-only one), and depth-stencil targets are
 	Depth32Float_Stencil8 */
-	key->color_format = (uint32_t)(description->color_role ? MTLPixelFormatBGRA8Unorm : scene_color_format());
+	key->color_format = (uint32_t)((description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_BGRA8 ?
+		MTLPixelFormatBGRA8Unorm : scene_color_format());
 	key->depth_format = (uint32_t)(description->depth ? MTLPixelFormatDepth32Float_Stencil8 : MTLPixelFormatInvalid);
 	memcpy(key->attribute_kinds, description->attribute_kinds, sizeof(key->attribute_kinds));
 }
@@ -4274,6 +4276,49 @@ hands to the front end to log and record (shader_list.c), oldest first */
 #define BUILT_PIPELINE_CAPACITY 4096
 static struct gpu_pipeline_description built_during_play[BUILT_PIPELINE_CAPACITY];
 static unsigned long built_count, built_taken;
+
+/* The roles each listed or drawn pipeline is known in (gpu_pipeline_description.roles): a draw that uses a pipeline
+in a role new to it is a line for the map's list, though nothing compiles (role_only), since the warm-up builds a
+role's other forms from the line. A pipeline here is what a line names, without the formats and sample count in
+force, so one entry stands for every form of it. Open addressing over the hash of the description with its roles;
+emptied when a map's warm-up begins, since each map's list is its own; a full table records nothing more. */
+#define PIPELINE_ROLES_CAPACITY 16384
+static uint64_t pipeline_roles_known[PIPELINE_ROLES_CAPACITY];
+static unsigned long pipeline_roles_count;
+static os_unfair_lock pipeline_roles_lock = OS_UNFAIR_LOCK_INIT;
+
+/* 1 when the described pipeline was not yet known in its roles, which it now is */
+static int pipeline_roles_claim(const struct gpu_pipeline_description *description)
+{
+	struct gpu_pipeline_description named = *description;
+	uint64_t hash;
+	unsigned long slot;
+	int claimed = 0;
+
+	named.role_only = 0;
+	hash = shader_record_hash((const uint8_t *)&named, sizeof(named));
+	hash += !hash;
+	os_unfair_lock_lock(&pipeline_roles_lock);
+	for (slot = (unsigned long)(hash % PIPELINE_ROLES_CAPACITY); pipeline_roles_known[slot] && pipeline_roles_known[slot] != hash;
+		slot = (slot + 1) % PIPELINE_ROLES_CAPACITY)
+		;
+	if (!pipeline_roles_known[slot] && pipeline_roles_count < PIPELINE_ROLES_CAPACITY / 2)
+	{
+		pipeline_roles_known[slot] = hash;
+		pipeline_roles_count++;
+		claimed = 1;
+	}
+	os_unfair_lock_unlock(&pipeline_roles_lock);
+	return claimed;
+}
+
+static void pipeline_roles_forget(void)
+{
+	os_unfair_lock_lock(&pipeline_roles_lock);
+	memset(pipeline_roles_known, 0, sizeof(pipeline_roles_known));
+	pipeline_roles_count = 0;
+	os_unfair_lock_unlock(&pipeline_roles_lock);
+}
 
 /* a pipeline built on this thread (the game thread, or a worker): its
 descriptor, whose functions may compile first, then the pipeline; the first
@@ -4353,12 +4398,22 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	MetalShader *vertex, MetalShader *pixel, unsigned exact, MTLPixelFormat color, MTLPixelFormat depth, uint32_t samples,
 	BOOL *pending)
 {
-	struct pipeline_key key;
+	/* the front cache's key: the pipeline in the draw's roles, so a draw in a role new to the pipeline comes
+	through here once and is recorded */
+	struct
+	{
+		struct pipeline_key key;
+		uint32_t roles;
+	} drawn;
+#define key drawn.key
+	struct gpu_pipeline_description built;
 	void *found, *cached;
 	id pipeline;
+	int role_new, state;
 
 	*pending = NO;
-	memset(&key, 0, sizeof(key));
+	memset(&drawn, 0, sizeof(drawn));
+	drawn.roles = draw->roles & SHADER_RECORD_ROLES_MAX;
 	key.vertex_shader = draw->vertex_shader;
 	key.pixel_shader = draw->pixel_shader;
 	key.blend = draw->blend.enable != 0;
@@ -4377,11 +4432,22 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	key.color_format = (uint32_t)color;
 	key.depth_format = (uint32_t)depth;
 	memcpy(key.attribute_kinds, attributes->kinds, sizeof(key.attribute_kinds));
-	_Static_assert(sizeof(key) <= FRONT_CACHE_KEY, "pipeline_key fits the front cache");
+	_Static_assert(sizeof(drawn) <= FRONT_CACHE_KEY, "pipeline_key and its roles fit the front cache");
 	_Static_assert(sizeof(key) <= METAL_COMPILE_KEY_BYTES, "pipeline_key fits the pipeline table");
-	if ((cached = front_cache_get(&pipeline_cache, &key, sizeof(key))))
+	if ((cached = front_cache_get(&pipeline_cache, &drawn, sizeof(drawn))))
 		return (__bridge id)cached == [NSNull null] ? NULL : cached;
-	switch (metal_compile_claim(&pipeline_table, &key, sizeof(key), &found))
+	/* (a multisampled draw's pipeline is not listed: the lists hold those
+	of draws without multisampling) */
+	pipeline_describe(&key, drawn.roles, &built);
+	role_new = !key.samples && pipeline_roles_claim(&built);
+	state = metal_compile_claim(&pipeline_table, &key, sizeof(key), &found);
+	/* (one the backend has or is building, in a role new to it: a line for the list and no compile) */
+	if (state != METAL_CLAIM_NEW && role_new && built_count < BUILT_PIPELINE_CAPACITY)
+	{
+		built_during_play[built_count] = built;
+		built_during_play[built_count++].role_only = 1;
+	}
+	switch (state)
 	{
 	case METAL_CLAIM_PENDING:
 		*pending = YES;
@@ -4391,11 +4457,6 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 		break;
 	default:
 	{
-		struct gpu_pipeline_description built;
-
-		pipeline_describe(&key, &built);
-		/* (a multisampled draw's pipeline is not listed: the lists hold those
-		of draws without multisampling) */
 		if (!key.samples && built_count < BUILT_PIPELINE_CAPACITY) built_during_play[built_count++] = built;
 		if (async_compiles)
 		{
@@ -4408,8 +4469,9 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 			return NULL;
 	}
 	}
-	front_cache_put(&pipeline_cache, &key, sizeof(key), pipeline);
+	front_cache_put(&pipeline_cache, &drawn, sizeof(drawn), pipeline);
 	return pipeline == [NSNull null] ? NULL : (__bridge void *)pipeline;
+#undef key
 }
 
 static uint32_t gpu_metal_pipeline_built_take(struct gpu_pipeline_description *description)
@@ -4470,14 +4532,24 @@ static uint32_t gpu_metal_warm_list_read(const char *name, char *text, uint32_t 
 static void gpu_metal_warm_begin(void)
 {
 	warming = YES;
+	pipeline_roles_forget();
+	memset(&pipeline_cache, 0, sizeof(pipeline_cache));
 	warm_list = [NSMutableData data];
 	warm_group = dispatch_group_create();
 }
 
 static void gpu_metal_pipeline_warm(const struct gpu_pipeline_description *description)
 {
-	if (warming)
-		[warm_list appendBytes:description length:sizeof(*description)];
+	struct gpu_pipeline_description named;
+	struct pipeline_key key;
+
+	if (!warming)
+		return;
+	[warm_list appendBytes:description length:sizeof(*description)];
+	/* the line's pipeline is known in the line's roles (through its key and back, as a draw's is described) */
+	pipeline_key_from_description(description, &key);
+	pipeline_describe(&key, description->roles, &named);
+	(void)pipeline_roles_claim(&named);
 }
 
 /* display.async_shaders: claims the listed pipelines and starts them

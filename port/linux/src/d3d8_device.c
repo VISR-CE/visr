@@ -2289,6 +2289,19 @@ static void stereo_reticle_aimed(struct gpu_stereo_present *present)
 	halo_stereo_eyes_frame_vector(forward, up, barrel, present->laser_from);
 }
 
+/* What the next draws are for, as a shader list line's ROLES names it (shader_record.h's SHADER_RECORD_ROLE_*):
+the bits the game's code marks around its draws (halo_draw_role), and the bound targets' own (draw_targets: the
+target's kind, and the HUD or UI's draws, which are those into the back buffer outside a view's scene span). Every
+bit is set whatever the settings are, so a list recorded with a feature off still says which of its pipelines the
+feature would draw another way; a draw is never drawn from them (gpu_draw.roles). */
+static unsigned draw_roles, target_roles;
+
+void halo_draw_role(unsigned role_bits, int on)
+{
+	role_bits &= SHADER_RECORD_ROLES_MAX & ~(unsigned)SHADER_RECORD_ROLE_TARGET;
+	draw_roles = on ? draw_roles | role_bits : draw_roles & ~role_bits;
+}
+
 /* the bound color target is stereo's HUD layer, the reticle's layer or a
 HUD group's target (draw_targets) */
 static BOOL target_hud_layer;
@@ -2478,6 +2491,12 @@ static BOOL draw_targets(gpu_texture *color_texture, gpu_texture *depth_texture)
 	if (color && color->layer == HALO_STEREO_LAYER_RETICLE)
 		halo_stereo_reticle_drew();
 	target_hud_layer = color && layer_is_hud(color->layer);
+	{
+		BOOL screen = color && device.render_target->Data == device.back_buffer.Data;
+
+		target_roles = (unsigned)(screen ? SHADER_RECORD_TARGET_SCENE : SHADER_RECORD_TARGET_BGRA8) |
+			(screen && !native_scene ? SHADER_RECORD_ROLE_HUD : 0);
+	}
 	target_hud_measured = color && (color->layer == HALO_STEREO_LAYER_HUD ||
 		color->layer >= HALO_STEREO_LAYER_HUD_GROUP);
 	target_hud_group = color && color->layer >= HALO_STEREO_LAYER_HUD_GROUP ?
@@ -5564,7 +5583,7 @@ static void shader_list_recorded_load(const char *path)
 
 /* a line for the map's list, made while drawing: logged, and recorded
 under debug.shader_list_record (MSL backends only: the lists are Metal's) */
-static void shader_list_made(const char *line)
+static void shader_list_note(const char *line, BOOL made)
 {
 	char path[512];
 	uint64_t hash;
@@ -5572,7 +5591,10 @@ static void shader_list_made(const char *line)
 
 	if (shader_list_warming || !shader_list.map[0] || !shader_dialect.msl)
 		return;
-	platform_log("shader list %s: made while drawing: %s", shader_list.map, line);
+	/* (a pipeline drawn in a role its line lacks compiled nothing, and a list from before the roles lacks them on
+	every line: said only to a run that records) */
+	if (made)
+		platform_log("shader list %s: made while drawing: %s", shader_list.map, line);
 	if (!shader_list.record_checked)
 	{
 		shader_list.record_directory = *config_string("debug.shader_list_record") ?
@@ -5583,6 +5605,8 @@ static void shader_list_made(const char *line)
 	}
 	if (!shader_list.record_directory)
 		return;
+	if (!made)
+		platform_log("shader list %s: drawn in a role its line lacks: %s", shader_list.map, line);
 	snprintf(path, sizeof(path), "%s/%s.txt", shader_list.record_directory, shader_list.map);
 	shader_list_recorded_load(path);
 	hash = hash64(line, strlen(line));
@@ -5594,6 +5618,11 @@ static void shader_list_made(const char *line)
 		fclose(file);
 		shader_list_recorded_add(hash);
 	}
+}
+
+static void shader_list_made(const char *line)
+{
+	shader_list_note(line, TRUE);
 }
 
 static void shader_list_vertex_made(struct vertex_shader_object *program, int variant)
@@ -5671,7 +5700,9 @@ static void shader_list_take_pipelines(void)
 		char line[192], kinds[2 * GPU_ATTRIBUTE_COUNT + 1];
 		int index;
 
-		shader_list_pipelines_built++;
+		/* (a pipeline the backend had, drawn in a role new to it: a line, and nothing compiled) */
+		if (!built.role_only)
+			shader_list_pipelines_built++;
 
 		if (!vertex || !pixel || vertex->kind != 1 || pixel->kind != 2)
 			continue;
@@ -5687,19 +5718,20 @@ static void shader_list_take_pipelines(void)
 			event.operation = built.operation; event.write_mask = built.write_mask; event.exact_borders = built.exact_borders;
 			event.depth = built.depth; event.alpha_source = built.alpha_source; event.alpha_destination = built.alpha_destination;
 			memcpy(event.attribute_kinds, built.attribute_kinds, sizeof(event.attribute_kinds));
+			event.roles = built.roles;
 			shader_observation_submit(&event);
 			if (shader_observation_replaces_record()) continue;
 		}
 #endif
 		for (index = 0; index < GPU_ATTRIBUTE_COUNT; index++)
 			snprintf(kinds + 2 * index, 3, "%02x", built.attribute_kinds[index]);
-		/* (the color role only when it is not the scene's: older lines read as the scene's) */
-		snprintf(line, sizeof(line), built.color_role ? "pipeline %016llx.%u.%lx %016llx %u %u %u %u %u %u %u %s %u %u %u" :
+		/* (ROLES only when it is not 0, as shader_record_format writes a line) */
+		snprintf(line, sizeof(line), built.roles ? "pipeline %016llx.%u.%lx %016llx %u %u %u %u %u %u %u %s %u %u %u" :
 			"pipeline %016llx.%u.%lx %016llx %u %u %u %u %u %u %u %s %u %u",
 			(unsigned long long)vertex->hash, vertex->variant, vertex->packed_mask, (unsigned long long)pixel->hash,
 			built.blend, built.source, built.destination, built.operation, built.write_mask, built.exact_borders,
-			built.depth, kinds, built.alpha_source, built.alpha_destination, built.color_role);
-		shader_list_made(line);
+			built.depth, kinds, built.alpha_source, built.alpha_destination, (unsigned)built.roles);
+		shader_list_note(line, !built.role_only);
 	}
 }
 
@@ -6124,7 +6156,8 @@ void halo_shader_list_warm(char const *map_name)
 					values[7] = values[1];
 					values[8] = values[2];
 				}
-				if ((fields != 12 && fields != 14 && fields != 15) || values[9] > 1 || variant > 3 ||
+				if ((fields != 12 && fields != 14 && fields != 15) || values[9] > SHADER_RECORD_ROLES_MAX ||
+					(values[9] & SHADER_RECORD_ROLE_TARGET) > SHADER_RECORD_TARGET_SCENE || variant > 3 ||
 					(variant >= 2 && !shader_dialect.msl) || strlen(kinds) != 2 * GPU_ATTRIBUTE_COUNT ||
 					!hex_bytes(kinds, description.attribute_kinds, GPU_ATTRIBUTE_COUNT) ||
 					!(description.pixel_shader = shader_list_pixel((uint64_t)pixel_hash)))
@@ -6150,7 +6183,7 @@ void halo_shader_list_warm(char const *map_name)
 				description.depth = (uint8_t)values[6];
 				description.alpha_source = (uint8_t)values[7];
 				description.alpha_destination = (uint8_t)values[8];
-				description.color_role = (uint8_t)values[9];
+				description.roles = (uint16_t)values[9];
 				/* (one for each object compiled with the line's variant and mask) */
 				while ((program = shader_list_program(program, (uint64_t)vertex_hash, (int)variant, mask, TRUE)))
 				{
@@ -6920,6 +6953,8 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 		VALIDATION_NOTE(FRONT_NO_TARGET, 0, 0);
 		return FALSE;
 	}
+	/* (the roles before the traced term takes the draw: they say what the game drew, not where this run put it) */
+	draw->roles = target_roles | draw_roles;
 	/* a traced object shadow's apply draw goes to the traced term, with the scene's depth and stencil */
 	if (traced_shadows.key && draw->color_target == traced_shadows.scene_color)
 		draw->color_target = traced_shadows.term;
