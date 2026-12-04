@@ -41,6 +41,8 @@ MODES = ("hardcore", "classic", "enhanced")
 VARIANTS = {
     "base": ([], None),
     "stereo": (['display.stereo="side_by_side"'], None),
+    # (Apple Vision Pro, or its simulator: the head-tracked view, whose HUD is a layer of its own)
+    "head": (['display.stereo="head"', "display.immersive=true"], None),
     "fxaa": (['display.anti_aliasing="fxaa"'], ("classic", "enhanced")),
     "smaa": (['display.anti_aliasing="smaa"'], ("classic", "enhanced")),
     "msaa4": (['display.anti_aliasing="msaa4x"'], ("classic", "enhanced")),
