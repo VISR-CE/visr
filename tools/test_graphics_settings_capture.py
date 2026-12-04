@@ -84,6 +84,10 @@ int host_save_replace_file(const char *session_path, const char *target_path, co
     if (fclose(file) || rename(temporary, target_path)) { remove(temporary); return 0; }
     return 1;
 }
+/* fake: no other process writes the probe's config.toml, so no lock is taken */
+int host_config_file_lock(const char *path) { (void)path; return -1; }
+/* fake: nothing was locked */
+void host_config_file_unlock(int descriptor) { (void)descriptor; }
 #include "port_config.c"
 #include "tomlc17.c"
 int main(int argc, char **argv) {

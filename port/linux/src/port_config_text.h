@@ -36,6 +36,9 @@ run. They are here so the source stays buildable in principle.) */
 
 #ifdef CONFIG_TEXT_GUEST
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
+/* the host's file lock (host_config.c, which takes it with config_file_lock below): the guest's libc has no flock */
+int host_config_file_lock(const char *path);
+void host_config_file_unlock(int descriptor);
 #endif
 
 #include "tomlc17.h"
@@ -530,11 +533,12 @@ static inline const char *config_line_ending(const struct config_entry *entry)
 	return entry->end - entry->start >= 2 && entry->end[-1] == '\n' && entry->end[-2] == '\r' ? "\r\n" : "\n";
 }
 
-/* text (config.toml's) with name's value set to literal ("true", "60", "\"all\""), the rest kept as it is: the
+/* (comment: lines, each ending in a newline and the first after a blank one, put above a line this adds; NULL for none)
+text (config.toml's) with name's value set to literal ("true", "60", "\"all\""), the rest kept as it is: the
 value in place where the key is (in whatever spelling it has, a table's or a top-level dotted one), or a new line
 at the end of its table, among the top-level dotted keys of its table, or in a new table at the end. NULL without
 memory, or for a name no setting has. The edit is not checked: see config_text_set_checked */
-static inline char *config_text_set(const char *text, const char *name, const char *literal)
+static inline char *config_text_set_with(const char *text, const char *name, const char *literal, const char *comment)
 {
 	struct config_entry entry, target;
 	struct config_text out = { NULL, 0, 0 };
@@ -627,6 +631,8 @@ static inline char *config_text_set(const char *text, const char *name, const ch
 		config_append_span(&out, text, (size_t)(insert - text));
 		if (out.length && out.buffer[out.length - 1] != '\n')
 			config_append(&out, ending);
+		if (comment)
+			config_append(&out, comment);
 		config_append(&out, table_insert ? name + table_length + 1 : name);
 		config_append(&out, " = ");
 		config_append(&out, literal);
@@ -645,12 +651,19 @@ static inline char *config_text_set(const char *text, const char *name, const ch
 		config_append(&out, "\n[");
 		config_append_span(&out, name, (size_t)(dot - name));
 		config_append(&out, "]\n");
+		if (comment)
+			config_append(&out, comment);
 		config_append(&out, dot + 1);
 		config_append(&out, " = ");
 		config_append(&out, literal);
 		config_append(&out, "\n");
 		return out.buffer;
 	}
+}
+
+static inline char *config_text_set(const char *text, const char *name, const char *literal)
+{
+	return config_text_set_with(text, name, literal, NULL);
 }
 
 /* text without name's line, the rest kept as it is; with comment, also without the comment lines right above it and
@@ -784,10 +797,10 @@ static inline int config_datum_same(toml_datum_t a, toml_datum_t b, const char *
 /* config_text_set, refused (NULL, and logged through log if there is one) unless the result reads as the text did
 with name set to literal and nothing else changed: both texts are parsed the way the game reads them and their trees
 compared. A text that did not parse is written as it always was (nothing reads it either way) */
-static inline char *config_text_set_checked(const char *text, const char *name, const char *literal,
-	void (*log)(const char *format, ...))
+static inline char *config_text_set_checked_with(const char *text, const char *name, const char *literal,
+	const char *comment, void (*log)(const char *format, ...))
 {
-	char *out = config_text_set(text, name, literal);
+	char *out = config_text_set_with(text, name, literal, comment);
 	char probe[CONFIG_PATH_SIZE + 64];
 	toml_result_t before, after, value;
 	int same;
@@ -821,6 +834,12 @@ static inline char *config_text_set_checked(const char *text, const char *name, 
 		return NULL;
 	}
 	return out;
+}
+
+static inline char *config_text_set_checked(const char *text, const char *name, const char *literal,
+	void (*log)(const char *format, ...))
+{
+	return config_text_set_checked_with(text, name, literal, NULL, log);
 }
 
 /* ---------- saving the file */
@@ -861,6 +880,8 @@ static inline int config_file_lock(const char *path)
 		return -1;
 	}
 	return descriptor;
+#elif defined(HALO_ILP32)   /* (CONFIG_TEXT_GUEST) */
+	return host_config_file_lock(path);
 #else
 	(void)path;
 	return -1;
@@ -875,6 +896,8 @@ static inline void config_file_unlock(int descriptor)
 		flock(descriptor, LOCK_UN);
 		close(descriptor);
 	}
+#elif defined(HALO_ILP32)   /* (CONFIG_TEXT_GUEST) */
+	host_config_file_unlock(descriptor);
 #else
 	(void)descriptor;
 #endif
@@ -940,7 +963,7 @@ static inline int config_save_atomic(const char *path, const char *text)
 #elif defined(HALO_ILP32)   /* (CONFIG_TEXT_GUEST) */
 	/* the game's own libc has no stat, mkstemp or fsync: the file goes through the host's replacement of a save-root file
 	(port/runtime/save_writer.c, the one the game's profile and game-type saves use): a temporary file in the target's
-	folder, synced, renamed over it, and the folder synced. No lock: see config_file_lock. */
+	folder, synced, renamed over it, and the folder synced. The caller's file lock (config_file_lock, the host's) is held around it. */
 	return host_save_replace_file(path, path, text, (unsigned int)length);
 #elif defined(CONFIG_TEXT_GAME_LIBC)
 	/* the Linux game: a temporary file beside the file, renamed over it. No lock, no flush of the data, no mode kept

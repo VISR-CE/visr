@@ -2695,9 +2695,8 @@ static const char *config_device_literal(const struct config_setting *setting)
 
 /* one setting as the file holds it: its comment, and its key at the
 device's value */
-static void config_append_setting(struct config_text *text, const struct config_setting *setting)
+static void config_append_setting_comment(struct config_text *text, const struct config_setting *setting)
 {
-	const char *dot = strchr(setting->name, '.');
 	const char *line;
 	char buffer[256];
 
@@ -2728,6 +2727,14 @@ static void config_append_setting(struct config_text *text, const struct config_
 	}
 	config_append(text, buffer);
 #endif
+}
+
+static void config_append_setting(struct config_text *text, const struct config_setting *setting)
+{
+	const char *dot = strchr(setting->name, '.');
+	char buffer[256];
+
+	config_append_setting_comment(text, setting);
 	snprintf(buffer, sizeof(buffer), "%s = %s\n", dot + 1, config_device_literal(setting));
 	config_append(text, buffer);
 }
@@ -2804,71 +2811,23 @@ static char *config_add_missing(const char *text, toml_datum_t table)
 	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 	{
 		const struct config_setting *setting = &config_settings[index];
-		const char *dot = strchr(setting->name, '.');
-		const char *current = result ? result : text;
-		struct config_text block = { NULL, 0, 0 };
-		struct config_text updated = { NULL, 0, 0 };
-		char header[40];
-		const char *line;
-		const char *insert = NULL;
+		struct config_text comment = { NULL, 0, 0 };
+		char *updated;
 
-		if (!config_written(index) || !dot || toml_seek(table, setting->name).type != TOML_UNKNOWN)
+		if (!config_written(index) || !strchr(setting->name, '.') || toml_seek(table, setting->name).type != TOML_UNKNOWN)
 			continue;
-		snprintf(header, sizeof(header), "[%.*s]", (int)(dot - setting->name), setting->name);
-		/* the end of the section's last line that is not blank */
-		for (line = current; *line; )
-		{
-			const char *start = line;
-			size_t length = strcspn(line, "\n");
-
-			while (*start == ' ' || *start == '\t')
-				start++;
-			if (insert && *start == '[')
-				break;
-			if (!insert && !strncmp(start, header, strlen(header)))
-				insert = line + length;
-			else if (insert && start < line + length && *start != '\r')
-				insert = line + length;
-			line += length;
-			if (*line)
-				line++;
-		}
-		if (insert)
-		{
-			if (*insert)
-				insert++;
-			config_append_setting(&block, setting);
-		}
-		else
-		{
-			/* no such section: a new one at the end */
-			insert = current + strlen(current);
-			config_append(&block, current[0] && insert[-1] != '\n' ? "\n\n" : "\n");
-			config_append(&block, header);
-			config_append(&block, "\n");
-			config_append_setting(&block, setting);
-		}
-		if (!block.buffer)
+		/* (the shared scanner finds the setting's table, a top-level dotted key's neighbors, or makes the table; the
+		edit is checked as every other is, so a file it cannot take is left alone and the rest are still tried) */
+		config_append_setting_comment(&comment, setting);
+		updated = config_text_set_checked_with(result ? result : text, setting->name, config_device_literal(setting),
+			comment.buffer, platform_log);
+		free(comment.buffer);
+		if (!updated)
 			continue;
-		{
-			char *before = config_copy(current, (size_t)(insert - current));
-
-			if (before)
-				config_append(&updated, before);
-			free(before);
-		}
-		if (insert > current && insert[-1] != '\n')
-			config_append(&updated, "\n");
-		config_append(&updated, block.buffer);
-		config_append(&updated, insert);
-		free(block.buffer);
-		if (updated.buffer)
-		{
-			free(result);
-			result = updated.buffer;
-			platform_log("settings: added %s (new in this version) at its default", setting->name);
-			config_origin_set_device(index);
-		}
+		free(result);
+		result = updated;
+		platform_log("settings: added %s (new in this version) at its default", setting->name);
+		config_origin_set_device(index);
 	}
 	return result;
 }
@@ -3337,6 +3296,19 @@ static void config_origin_set(size_t index, enum config_origin origin, const cha
 	config_origins_changed = 1;
 }
 
+/* the setting's origin set back to what it was (a refused edit of the file: see config_origin_decide) */
+static void config_origin_put(size_t index, enum config_origin origin, const char *literal)
+{
+	struct config_setting_state *state = &config_states[index];
+
+	if (state->origin == origin && ((!state->origin_literal && !literal) ||
+		(state->origin_literal && literal && !strcmp(state->origin_literal, literal))))
+		return;
+	state->origin = origin;
+	free(state->origin_literal);
+	state->origin_literal = literal ? strdup(literal) : NULL;
+}
+
 /* the setting's line in the file is the device value, written as a default */
 static void config_origin_set_device(size_t index)
 {
@@ -3391,14 +3363,16 @@ static void config_origins_read(void)
 	free(text);
 }
 
-static void config_origins_write(void)
+/* with config_lock held: config.origins as the settings are now, or NULL when nothing changed since it was written. The
+changed mark is cleared here and set again by config_origins_store when the file cannot be written */
+static char *config_origins_snapshot(void)
 {
 	struct config_text text = { NULL, 0, 0 };
-	char path[1024], line[800];
+	char line[800];
 	size_t index;
 
 	if (!config_origins_changed)
-		return;
+		return NULL;
 	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 	{
 		const struct config_setting_state *state = &config_states[index];
@@ -3411,12 +3385,55 @@ static void config_origins_write(void)
 			continue;
 		config_append(&text, line);
 	}
+	config_origins_changed = 0;
+	return text.buffer;
+}
+
+/* the snapshot written to config.origins (and freed); true when the file is written. config_lock held or not, as the
+caller has it: the mark that it still has to be written is set under it by the caller that holds it (locked) */
+static int config_origins_store(char *text, int locked)
+{
+	char path[1024];
+	int written;
+
+	if (!text)
+		return 1;
 	config_origins_path(path, sizeof(path));
-	if (!text.buffer || !config_write_file(path, text.buffer))
+	written = config_write_file(path, text);
+	if (!written)
 		platform_log("settings: cannot write %s", path);
-	else
-		config_origins_changed = 0;
-	free(text.buffer);
+	free(text);
+	if (!written)
+	{
+		if (!locked)
+			pthread_mutex_lock(&config_lock);
+		config_origins_changed = 1;
+		if (!locked)
+			pthread_mutex_unlock(&config_lock);
+	}
+	return written;
+}
+
+/* config.origins written with config_lock held (the load, which runs once under it) */
+static void config_origins_write(void)
+{
+	config_origins_store(config_origins_snapshot(), 1);
+}
+
+/* config.origins written without config_lock during the disk write: the snapshot is taken under it, the file written
+after it is released, so a settings read never waits on the disk. One writer at a time, so the file ends as the newest
+snapshot */
+static void config_origins_write_unlocked(void)
+{
+	static pthread_mutex_t writing = PTHREAD_MUTEX_INITIALIZER;
+	char *text;
+
+	pthread_mutex_lock(&writing);
+	pthread_mutex_lock(&config_lock);
+	text = config_origins_snapshot();
+	pthread_mutex_unlock(&config_lock);
+	config_origins_store(text, 0);
+	pthread_mutex_unlock(&writing);
 }
 
 /* whether a value the file holds for a setting with no line in
@@ -3554,6 +3571,8 @@ static char *config_origin_decide(size_t index, const struct config_value *file_
 	struct config_setting_state *state = &config_states[index];
 	char file_literal[600], device_literal[600];
 	int reclassified = 0;
+	enum config_origin was_origin = state->origin;
+	char *was_literal = state->origin_literal ? strdup(state->origin_literal) : NULL;
 
 	config_literal(setting->type, file_value, file_literal, sizeof(file_literal));
 	config_literal(setting->type, &state->device, device_literal, sizeof(device_literal));
@@ -3586,11 +3605,15 @@ static char *config_origin_decide(size_t index, const struct config_value *file_
 			config_values[index] = *file_value;
 		}
 		state->source = _source_file;
+		free(was_literal);
 		return NULL;
 	}
 	/* a written default: the device value stays in force */
 	if (!strcmp(file_literal, device_literal))
+	{
+		free(was_literal);
 		return NULL;
+	}
 	if (reclassified)
 		platform_log("settings: %s = %s in config.toml is a default an earlier version wrote, not a choice: it becomes "
 			"this device's %s. If you chose %s, set it again and it stays", setting->name, file_literal, device_literal,
@@ -3598,8 +3621,22 @@ static char *config_origin_decide(size_t index, const struct config_value *file_
 	else
 		platform_log("settings: %s was the default %s in config.toml; it is now this device's %s", setting->name,
 			file_literal, device_literal);
-	config_origin_set(index, _origin_default, device_literal);
-	return config_text_set_checked(text, setting->name, device_literal, platform_log);
+	{
+		/* (the file takes the device's value, or the record does not say so: a refused edit leaves the origin as it
+		was before this call, and the next launch decides again the same way, instead of a default that was never
+		written becoming the player's choice) */
+		char *edited = config_text_set_checked(text, setting->name, device_literal, platform_log);
+
+		if (!edited)
+		{
+			config_origin_put(index, was_origin, was_literal);
+			free(was_literal);
+			return NULL;
+		}
+		free(was_literal);
+		config_origin_set(index, _origin_default, device_literal);
+		return edited;
+	}
 }
 
 /* the setting's environment variable, if it is set, over the file */
@@ -3863,18 +3900,74 @@ static int config_forget_unwritten(size_t index, char **text)
 	return 1;
 }
 
+/* config.origins' state as it is read, to be put back when the load's edits of the file are not written: the file then
+stays as the player had it, and so must the record of what in it is a default (a default turned into a choice by a
+refused write would stay the player's choice for good) */
+struct config_origins_saved
+{
+	enum config_origin origin;
+	char *literal;
+};
+
+static struct config_origins_saved *config_origins_keep(void)
+{
+	struct config_origins_saved *saved = calloc(NUMBER_OF_CONFIG_SETTINGS, sizeof(*saved));
+	size_t index;
+
+	if (!saved)
+		return NULL;
+	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
+	{
+		saved[index].origin = config_states[index].origin;
+		saved[index].literal = config_states[index].origin_literal ? strdup(config_states[index].origin_literal) : NULL;
+	}
+	return saved;
+}
+
+/* puts the kept state back (and frees it); the changed mark as the read left it: clear */
+static void config_origins_restore(struct config_origins_saved *saved)
+{
+	size_t index;
+
+	if (!saved)
+		return;
+	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
+	{
+		free(config_states[index].origin_literal);
+		config_states[index].origin = saved[index].origin;
+		config_states[index].origin_literal = saved[index].literal;
+	}
+	config_origins_changed = 0;
+	free(saved);
+}
+
+static void config_origins_discard(struct config_origins_saved *saved)
+{
+	size_t index;
+
+	if (!saved)
+		return;
+	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
+		free(saved[index].literal);
+	free(saved);
+}
+
+/* (runs once, with config_lock held by config_value, and takes the file lock under it; config_write takes them in the
+other order but only after this has run, so they never wait on each other. See config_write.) */
 static void config_load(void)
 {
 	char path[1024];
 	size_t size = 0;
 	char *text;
 	size_t index;
+	struct config_origins_saved *origins_kept;
 	int migrated, lock;
 
 	config_profile_load_text(getenv("HALO_DEVICE_PROFILE_VALUES"), 0, 0);
 	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 		config_keep_device(index);
 	config_origins_read();
+	origins_kept = config_origins_keep();
 
 	config_path(path, sizeof(path));
 	/* (the file's lock from the read to the write-back: the host's switch writes are not lost between them. Taken under
@@ -3942,10 +4035,19 @@ static void config_load(void)
 			/* (the folded file written back, so the player's edits and the
 			settings screen's land in one place) */
 			if ((completed || folded || rewritten) && !config_text_parse(completed ? completed : text, NULL))
-				/* (a file that parsed is never written back unparseable, whatever the edits above did to it) */
+			{
+				/* (a file that parsed is never written back unparseable, whatever the edits above did to it; and the
+				record of which of its lines are defaults stays as it was, so a refused write changes neither) */
 				platform_log("settings: not writing %s: the edited text would not parse", path);
+				config_origins_restore(origins_kept);
+				origins_kept = NULL;
+			}
 			else if ((completed || folded || rewritten) && !config_write_file(path, completed ? completed : text))
+			{
 				platform_log("settings: cannot write %s", path);
+				config_origins_restore(origins_kept);
+				origins_kept = NULL;
+			}
 			else if (folded)
 				platform_log("settings: folded the repeats out of %s", path);
 			free(completed);
@@ -3977,6 +4079,7 @@ static void config_load(void)
 		free(defaults);
 	}
 	config_file_unlock(lock);
+	config_origins_discard(origins_kept);
 	config_origins_write();
 
 	for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
@@ -4025,7 +4128,13 @@ of the file kept as it is. The value is the player's choice from now on
 it is a default again and follows the device's profile, so the menus'
 Defaults puts a setting back in the profile's hands. A tuning value
 (_tier_tuning) is set for this run only, as config_set_unsaved does: a
-session's or a debug chord's value never lands in the player's file */
+session's or a debug chord's value never lands in the player's file.
+
+Locks, in the order they are taken: the settings are loaded first (config_value, which takes config_lock and runs
+config_load once), then the file lock (config_lock_settings_file), and config_lock only for the memory before the
+read and for the commit after the save, never across disk I/O. config_load takes the same two locks in the other order
+(config_lock, then the file lock) but runs once, before any config_write reaches the file lock, so no thread holds one
+while waiting for the other. The host takes the file lock alone. */
 int config_write(const char *name, const char *value)
 {
 	const char *dot = strchr(name, '.');
@@ -4068,6 +4177,17 @@ int config_write(const char *name, const char *value)
 		return 0;
 	}
 	succeeded = config_write_file(path, out);
+	if (!succeeded)
+	{
+		/* (the file did not take it: nothing changes in memory or in config.origins, as when the check refuses it) */
+		config_file_unlock(lock);
+		if (config_settings[index].type == _config_string)
+			free(trial.string);
+		free(out);
+		free(text);
+		platform_log("settings: %s was not changed: config.toml could not be saved", name);
+		return 0;
+	}
 	pthread_mutex_lock(&config_lock);
 	config_values[index] = trial;
 	if (!strcmp(literal, device_literal))
@@ -4080,15 +4200,16 @@ int config_write(const char *name, const char *value)
 		config_origin_set((size_t)index, _origin_chosen, NULL);
 		config_states[index].source = _source_file;
 	}
-	config_origins_write();
 	if (!strcmp(name, "display.graphics"))
 		config_graphics_update();
 	config_change_count++;
 	pthread_mutex_unlock(&config_lock);
 	config_file_unlock(lock);
+	/* (config.origins after both locks: its write waits on the disk, which no settings read should) */
+	config_origins_write_unlocked();
 	free(out);
 	free(text);
-	return succeeded;
+	return 1;
 }
 
 /* sets a setting from its value as text for this run only (nothing is written), advancing config_changes() as
@@ -5063,13 +5184,17 @@ int config_reload_boolean(const char *name)
 	char path[1024];
 	size_t size = 0;
 	char *text;
-	int value;
+	int value, lock;
 
 	(void)config_boolean(name);   /* the first load, defaults and all */
 	if (index < 0 || config_settings[index].type != _config_boolean)
 		return config_boolean(name);
 	config_path(path, sizeof(path));
+	/* (the file lock around the read only, as a write by the game or the host is not half done under it; config_lock is
+	taken after it is released, so the two are never held together here) */
+	lock = config_lock_settings_file(path);
 	text = config_read_file(path, &size);
+	config_file_unlock(lock);
 	pthread_mutex_lock(&config_lock);
 	config_set_device((size_t)index);
 	config_states[index].source = config_states[index].profile_count ? _source_profile : _source_default;

@@ -387,6 +387,10 @@ void host_save_withdraw_folder(const char *folder_path);
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
 int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
 void host_save_file_pending(int change);
+/* config.toml's read-modify-write lock (the game and the host's Settings switch both change the file): a descriptor
+   to give back to host_config_file_unlock, or -1 when there is no lock to take (the write goes ahead) */
+int host_config_file_lock(const char *path);
+void host_config_file_unlock(int descriptor);
 /* the menus' SEND LOG row: starts the upload of the log to iCloud; the row's text (its progress, the code or why not) */
 void host_sdl_send_log_start(void);
 /* the About screen's website row: opens https://visr.gg/ in the default browser (not on the Apple TV) */

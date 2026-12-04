@@ -301,6 +301,20 @@ static void check_values(void)
 	out = config_text_set_checked("test.a = 1\n", "test.b", "2", NULL);
 	assert(out && !strcmp(out, "test.a = 1\ntest.b = 2\n"));
 	free(out);
+	/* a comment goes above a key this adds, in a table, among a table's dotted keys, or in a table of its own */
+	out = config_text_set_checked_with("[test]\na = 1\n", "test.b", "2", "\n# about b\n", NULL);
+	assert(out && !strcmp(out, "[test]\na = 1\n\n# about b\nb = 2\n"));
+	free(out);
+	out = config_text_set_checked_with("test.a = 1\n", "test.b", "2", "\n# about b\n", NULL);
+	assert(out && !strcmp(out, "test.a = 1\n\n# about b\ntest.b = 2\n"));
+	free(out);
+	out = config_text_set_checked_with("", "test.b", "2", "\n# about b\n", NULL);
+	assert(out && !strcmp(out, "\n[test]\n\n# about b\nb = 2\n"));
+	free(out);
+	/* a comment is not added where the key is already: only its value changes */
+	out = config_text_set_checked_with("[test]\nb = 1\n", "test.b", "2", "\n# about b\n", NULL);
+	assert(out && !strcmp(out, "[test]\nb = 2\n"));
+	free(out);
 	/* a value that is not TOML is refused */
 	assert(!config_text_set_checked("[test]\na = 1\n", "test.a", "@@", NULL));
 	/* a name with a character a key needs quoting for is refused */

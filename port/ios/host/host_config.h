@@ -24,4 +24,7 @@ int host_config_boolean(const char *name, int fallback);
 long host_config_integer(const char *name, long fallback);
 /* section.key set to true or false in config.toml, every other line kept (the section added when missing);
    1 on success */
+/* the guest's config.toml lock (port_config_text.h's config_file_lock, which the host's own writes take too) */
+int host_config_file_lock(const char *path);
+void host_config_file_unlock(int descriptor);
 int host_config_write_boolean(const char *name, int value);

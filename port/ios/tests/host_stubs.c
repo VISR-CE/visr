@@ -573,6 +573,10 @@ __attribute__((weak)) int host_cloudkit_store(const char *container, struct clou
 #endif
 __attribute__((weak)) int host_config_boolean(const char *name, int fallback)
 { return fallback; }
+__attribute__((weak)) int host_config_file_lock(const char *path)
+{ fprintf(stderr, "host_stubs: probe called host_config_file_lock without defining it\n"); abort(); }
+__attribute__((weak)) void host_config_file_unlock(int descriptor)
+{ }
 __attribute__((weak)) int host_config_graphics_mode(void)
 { fprintf(stderr, "host_stubs: probe called host_config_graphics_mode without defining it\n"); abort(); }
 __attribute__((weak)) long host_config_integer(const char *name, long fallback)

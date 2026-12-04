@@ -8,6 +8,7 @@ tools/ios_test.py with HALO_ILP32, the Apple builds' settings. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /* platform.h reads the Xbox SDK's headers; port_config.c needs only its log */
@@ -645,20 +646,61 @@ static void check_tiers(void)
 		free(before_origins);
 	}
 
-	/* a file whose top-level dotted key (input.hud_scale_unused) makes a table that the added defaults would open again
-	   with a header is invalid once completed: it is not written (the log says so), stays as the player wrote it, and
-	   is not rewritten launch after launch. (config_text_drop now finds dotted keys, so display.hud_scale, a written
-	   default of a setting this device does not write, is forgotten from config.origins too.) */
+	/* a file whose top-level dotted key (input.hud_scale_unused) makes the table `input`: the input settings added to it
+	   are dotted keys next to it, never a header that would open the table again, so the completed file parses; a
+	   written default of a setting this device does not write (display.hud_scale) is forgotten as in any other file;
+	   and the next launch has nothing to change */
 	fresh();
 	write_text(path, "input.hud_scale_unused = 1\ndisplay.hud_scale = 1.0\n");
 	write_text(origins, "display.hud_scale\tdefault\t1.0\n");
 	launch("");
-	assert(strstr(logged, "not writing"));
 	text = read_text(path);
-	assert(!strcmp(text, "input.hud_scale_unused = 1\ndisplay.hud_scale = 1.0\n"));
+	assert(config_text_parse(text, NULL) && !strstr(text, "\n[input]"));
+	assert(strstr(text, "input.hud_scale_unused = 1\n") && strstr(text, "display.graphics = "));
+	assert(!strstr(logged, "not writing"));
 	launch("");
 	assert(file_has(path, text));
 	free(text);
+
+	/* an edit of the file that is refused (display is an inline table: no key can be added to it from outside) leaves
+	   config.origins as it was, whole: the setting stays the profile's on every launch, where recording the default
+	   that was never written would turn the file's old value into the player's choice at the second launch */
+	{
+		int round;
+
+		fresh();
+		write_text(path, "display = { render_scale = 1.0 }\n");
+		for (round = 0; round < 3; round++)
+		{
+			char *now;
+
+			launch(TV_MODEL);
+			assert(config_real("display.render_scale") == 0.5);
+			now = read_text(origins);
+			assert(!strstr(now, "display.render_scale"));
+			free(now);
+			now = read_text(path);
+			assert(strstr(now, "display = { render_scale = 1.0 }\n"));
+			free(now);
+		}
+	}
+
+	/* a save that fails changes nothing in memory (the file did not take the value either) */
+	{
+		char before[16], after[16];
+		long value;
+
+		fresh();
+		launch("");
+		value = config_integer("display.anisotropic_filtering");
+		snprintf(before, sizeof(before), "%ld", value == 2 ? 4L : 2L);
+		snprintf(after, sizeof(after), "%ld", value);
+		assert(!chmod(directory, 0555));
+		assert(!config_write("display.anisotropic_filtering", before));
+		assert(!chmod(directory, 0755));
+		assert(config_integer("display.anisotropic_filtering") == value && strcmp(before, after));
+		assert(config_write("display.anisotropic_filtering", before) && config_integer("display.anisotropic_filtering") == atol(before));
+	}
 
 	/* an iPhone file with headset settings an earlier version wrote: they leave it, a chosen one stays */
 	fresh();

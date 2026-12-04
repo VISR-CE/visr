@@ -302,6 +302,18 @@ long host_config_integer(const char *name, long fallback)
 	return fallback;
 }
 
+/* the guest's config.toml read-modify-write takes the same lock as this host's writes (port_config_text.h): the guest's
+libc has no flock, so it asks for it here */
+int host_config_file_lock(const char *path)
+{
+	return config_file_lock(path);
+}
+
+void host_config_file_unlock(int descriptor)
+{
+	config_file_unlock(descriptor);
+}
+
 int host_config_write_boolean(const char *name, int value)
 {
 	int written;
