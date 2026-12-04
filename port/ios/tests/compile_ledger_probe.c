@@ -29,6 +29,9 @@ static void phases(void)
 	assert(note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline") == METAL_LEDGER_LOAD && !text[0]);
 	metal_ledger_warming(&ledger, 0);
 	assert(metal_ledger_context(&ledger, 1, "ui", text, sizeof(text)) == 0);
+	/* the first frame's work has its context before the backend makes its own pipelines for it: still the launch's
+	until a frame is presented */
+	assert(note(METAL_LEDGER_RENDER_PIPELINE, "utilities") == METAL_LEDGER_LAUNCH && !text[0]);
 	frames(10);
 	assert(note(METAL_LEDGER_RENDER_PIPELINE, "quad") == METAL_LEDGER_MENU);
 	assert(strstr(text, "compile ledger: event level=ui phase=menu kind=render-pipeline class=quad ") && strstr(text, "frame=10"));
@@ -56,7 +59,7 @@ static void phases(void)
 	frames(METAL_LEDGER_SUMMARY_FRAMES - 1);
 	assert(metal_ledger_frame(&ledger, text, sizeof(text)) == 1 && strstr(text, "frames=1200 library=0 function=0 render-pipeline=1 "));
 	assert(metal_ledger_total(&ledger, METAL_LEDGER_PLAY) == 1 && metal_ledger_total(&ledger, METAL_LEDGER_MENU) == 1);
-	assert(metal_ledger_total(&ledger, METAL_LEDGER_LOAD) == 4 && metal_ledger_total(&ledger, METAL_LEDGER_LAUNCH) == 1);
+	assert(metal_ledger_total(&ledger, METAL_LEDGER_LOAD) == 4 && metal_ledger_total(&ledger, METAL_LEDGER_LAUNCH) == 2);
 }
 
 /* a level started without a loading screen (from the console): the list's own compiles are load's, the workers'

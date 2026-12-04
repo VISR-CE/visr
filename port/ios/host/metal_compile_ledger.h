@@ -76,6 +76,9 @@ struct metal_compile_ledger
 {
 	pthread_mutex_t lock;
 	int warming, screen, context, menu;
+	/* a frame has been presented since the launch: until one has, a request is the launch's, whatever context the
+	first frame's work was given before it made the backend's own pipelines */
+	int presented;
 	char level[METAL_LEDGER_LEVEL];
 	/* since the launch */
 	struct metal_ledger_row rows[METAL_LEDGER_CLASSES];
@@ -108,7 +111,7 @@ static inline int metal_ledger_phase_locked(const struct metal_compile_ledger *l
 {
 	if (ledger->warming || ledger->screen)
 		return METAL_LEDGER_LOAD;
-	if (!ledger->context)
+	if (!ledger->context || !ledger->presented)
 		return METAL_LEDGER_LAUNCH;
 	return ledger->menu ? METAL_LEDGER_MENU : METAL_LEDGER_PLAY;
 }
@@ -191,6 +194,7 @@ static inline int metal_ledger_frame(struct metal_compile_ledger *ledger, char *
 	int phase, due = 0;
 
 	pthread_mutex_lock(&ledger->lock);
+	ledger->presented = 1;
 	phase = metal_ledger_phase_locked(ledger);
 	ledger->level_frames[phase]++;
 	if ((phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY) &&
