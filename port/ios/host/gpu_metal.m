@@ -4471,6 +4471,23 @@ static NSData *warm_list_keys(NSData *descriptions, const struct warm_formats *f
 	return keys;
 }
 
+/* a draw's blend in its pipeline's key (color: the draw has a color target) */
+static void pipeline_key_blend(struct pipeline_key *key, const struct gpu_blend_state *blend, BOOL color)
+{
+	key->blend = blend->enable != 0;
+	key->source = key->destination = key->operation = key->alpha_source = key->alpha_destination = 0;
+	/* GL sets blending's factors only while it is on (gpu_gl.c) */
+	if (key->blend)
+	{
+		key->source = blend->source;
+		key->destination = blend->destination;
+		key->operation = blend->operation;
+		key->alpha_source = gpu_blend_alpha_source(blend);
+		key->alpha_destination = gpu_blend_alpha_destination(blend);
+	}
+	key->write_mask = color ? blend->color_write_mask & 0xf : 0;
+}
+
 /* pipelines built for draws outside warming, which gpu_pipeline_built_take
 hands to the front end to log and record (shader_list.c), oldest first */
 /* The render thread only appends bounded values; it never grows an Objective-C
@@ -4621,7 +4638,7 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	struct gpu_pipeline_description built;
 	void *found, *cached;
 	id pipeline;
-	int role_new, state;
+	int role_new, state, noted = 1;
 	/* (a form of the game's draw says so on whatever it builds or claims: gpu.h, GPU_PIPELINE_DERIVED_FORM) */
 	uint8_t derived = draw->derived ? GPU_PIPELINE_DERIVED_FORM : 0;
 
@@ -4630,17 +4647,7 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	drawn.roles = draw->roles & SHADER_RECORD_ROLES_MAX;
 	key.vertex_shader = draw->vertex_shader;
 	key.pixel_shader = draw->pixel_shader;
-	key.blend = draw->blend.enable != 0;
-	/* GL sets blending's factors only while it is on (gpu_gl.c) */
-	if (key.blend)
-	{
-		key.source = draw->blend.source;
-		key.destination = draw->blend.destination;
-		key.operation = draw->blend.operation;
-		key.alpha_source = gpu_blend_alpha_source(&draw->blend);
-		key.alpha_destination = gpu_blend_alpha_destination(&draw->blend);
-	}
-	key.write_mask = draw->color_target ? draw->blend.color_write_mask & 0xf : 0;
+	pipeline_key_blend(&key, &draw->blend, draw->color_target != 0);
 	key.exact_borders = (uint8_t)exact;
 	key.samples = (uint8_t)(samples > 1 ? samples : 0);
 	key.color_format = (uint32_t)color;
@@ -4655,8 +4662,19 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	pipeline_describe(&key, drawn.roles, &built);
 	role_new = !key.samples && pipeline_roles_claim(&built);
 	state = metal_compile_claim(&pipeline_table, &key, sizeof(key), &found);
+	/* (a form's note describes the game's draw, the one a list line holds: the same but for the game's blend. A
+	game's draw the lists or an earlier note already gave these roles is not said again) */
+	if (derived && !key.samples && (state == METAL_CLAIM_NEW || role_new))
+	{
+		struct pipeline_key game = key;
+		struct gpu_pipeline_description form = built;
+
+		pipeline_key_blend(&game, &draw->game_blend, draw->color_target != 0);
+		pipeline_describe(&game, drawn.roles, &built);
+		noted = !memcmp(&form, &built, sizeof(built)) || pipeline_roles_claim(&built);
+	}
 	/* (one the backend has or is building, in a role new to it: a line for the list and no compile) */
-	if (state != METAL_CLAIM_NEW && role_new)
+	if (state != METAL_CLAIM_NEW && role_new && noted)
 		built_note(&built, GPU_PIPELINE_ROLE_ONLY | derived);
 	switch (state)
 	{
@@ -4669,7 +4687,8 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	default:
 	{
 		if (!key.samples)
-			built_note(&built, derived);
+			/* (a form compiled: counted, whether or not its game's draw is news) */
+			built_note(&built, noted ? derived : derived | GPU_PIPELINE_NO_LINE);
 		if (async_compiles)
 		{
 			pipeline_request(&key, vertex, pixel, drawn.roles, nil, 1);

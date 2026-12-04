@@ -5545,7 +5545,7 @@ tools/shader_lists.py to merge into the repository's lists. */
 /* each shader handle's name in the lists, by handle */
 struct shader_list_name
 {
-	unsigned char kind;      /* 0 none, 1 vertex, 2 pixel */
+	unsigned char kind;      /* 0 none, 1 vertex, 2 pixel, 3 a form's pixel shader (draw_form_derived): never listed */
 	unsigned char variant;
 	unsigned long packed_mask;
 	uint64_t hash;
@@ -5759,38 +5759,59 @@ static BOOL draw_form_derived(const struct nv2a_pixel_shader_key *key, int hud_l
 		hud_layer_form == HUD_LAYER_FORM_EXACT;
 }
 
-/* a pipeline a draw built or took a new role in is a line and an observation unless the draw was a form */
-static BOOL shader_list_pipeline_kept(const struct gpu_pipeline_description *built)
+/* The game's own pixel shader key under a form's: what draw_form_derived tells a form by, taken away. When a form
+reaches a draw unbuilt, this is the line its map's list lacks, or holds without the role: the form is made from it
+(shader_list_warm_role_forms), so a device that always draws the form (stereo's HUD layer, soft particle edges)
+says the game's draw, which is what a list can hold. */
+static void draw_form_game_key(const struct nv2a_pixel_shader_key *form, struct nv2a_pixel_shader_key *game)
 {
-	return !(built->flags & GPU_PIPELINE_DERIVED_FORM);
+	*game = *form;
+	game->alpha_test_samples = 0;
+	game->soft_depth = 0;
+	game->traced_shadow = 0;
+	game->light_visibility = 0;
+	nv2a_pixel_shader_key_canonicalize(game);
 }
 
-static void shader_list_pixel_made(const struct nv2a_pixel_shader_key *key, gpu_shader shader)
+/* a game's pixel shader, said to the feed and the record by its key (made: one was compiled for it just now) */
+static void shader_list_pixel_note(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
 {
-	struct shader_list_name *name = shader_list_name(shader);
 	char line[64 + 2 * sizeof(*key)];
 	const unsigned char *bytes = (const unsigned char *)key;
 	unsigned long index, length;
 
-	/* (a form's shader is not listed or observed: draw_form_derived) */
-	if (!name || draw_form_derived(key, 0))
-		return;
-	name->kind = 2;
-	name->hash = hash64(key, nv2a_pixel_shader_key_size(key));
-	name->pixel_key = key;
 #ifdef HALO_ILP32
 	{
 		struct shader_observation event = {0};
-		event.kind = SHADER_OBSERVATION_PIXEL; event.pixel_hash = name->hash;
+		event.kind = SHADER_OBSERVATION_PIXEL; event.pixel_hash = hash;
 		event.pixel_size = (uint32_t)nv2a_pixel_shader_key_size(key); memcpy(event.pixel, key, event.pixel_size);
 		shader_observation_submit(&event);
 		if (shader_observation_replaces_record()) return;
 	}
 #endif
-	length = (unsigned long)snprintf(line, sizeof(line), "ps %016llx ", (unsigned long long)name->hash);
+	length = (unsigned long)snprintf(line, sizeof(line), "ps %016llx ", (unsigned long long)hash);
 	for (index = 0; index < nv2a_pixel_shader_key_size(key); index++)
 		length += (unsigned long)snprintf(line + length, sizeof(line) - length, "%02x", bytes[index]);
-	shader_list_made(line);
+	shader_list_note(line, made);
+}
+
+static void shader_list_pixel_made(const struct nv2a_pixel_shader_key *key, gpu_shader shader)
+{
+	struct shader_list_name *name = shader_list_name(shader);
+
+	if (!name)
+		return;
+	name->pixel_key = key;
+	/* (a form's shader is not listed or observed, and is known by its key for the game's under it:
+	draw_form_derived, draw_form_game_key) */
+	if (draw_form_derived(key, HUD_LAYER_FORM_NONE))
+	{
+		name->kind = 3;
+		return;
+	}
+	name->kind = 2;
+	name->hash = hash64(key, nv2a_pixel_shader_key_size(key));
+	shader_list_pixel_note(key, name->hash, TRUE);
 }
 
 /* the pipelines draws built, counted (map_pictures_render.c's warm-up waits
@@ -5863,24 +5884,45 @@ static void shader_list_take_pipelines(void)
 	{
 		struct shader_list_name *vertex = shader_list_name(built.vertex_shader);
 		struct shader_list_name *pixel = shader_list_name(built.pixel_shader);
+		/* (a form's note is of the game's draw, gpu.h GPU_PIPELINE_DERIVED_FORM: nothing was compiled as the line) */
+		BOOL form = (built.flags & GPU_PIPELINE_DERIVED_FORM) != 0;
+		BOOL line_only = form || (built.flags & GPU_PIPELINE_ROLE_ONLY) != 0;
+		struct nv2a_pixel_shader_key game;
+		const struct nv2a_pixel_shader_key *pixel_key;
+		uint64_t pixel_hash;
 		char line[SHADER_RECORD_LINE_MAX];
 
 		/* (a pipeline the backend had, drawn in a role new to it: a line, and nothing compiled) */
 		if (!(built.flags & GPU_PIPELINE_ROLE_ONLY))
 			shader_list_pipelines_built++;
 
-		if (!shader_list_pipeline_kept(&built) || !vertex || !pixel || vertex->kind != 1 || pixel->kind != 2)
+		if ((built.flags & GPU_PIPELINE_NO_LINE) || !vertex || !pixel || vertex->kind != 1 || !pixel->pixel_key)
+			continue;
+		if (pixel->kind == 2)
+		{
+			pixel_key = pixel->pixel_key;
+			pixel_hash = pixel->hash;
+		}
+		else if (pixel->kind == 3 && form)
+		{
+			/* the game's pixel shader under the form's: it may never have been made here, so it is said too */
+			draw_form_game_key(pixel->pixel_key, &game);
+			pixel_key = &game;
+			pixel_hash = hash64(&game, nv2a_pixel_shader_key_size(&game));
+			shader_list_pixel_note(&game, pixel_hash, FALSE);
+		}
+		else
 			continue;
 #ifdef HALO_ILP32
 		/* (against a list from before the roles every pipeline drawn is in a role new to it, thousands a map:
 		those are the list's to gain when it is recorded again, not each device's to send) */
-		if (pixel->pixel_key && shader_list_observed((built.flags & GPU_PIPELINE_ROLE_ONLY) != 0, shader_list.roles_listed))
+		if (shader_list_observed(line_only, shader_list.roles_listed))
 		{
 			struct shader_observation event = {0};
 			event.kind = SHADER_OBSERVATION_PIPELINE;
 			event.vertex_hash = vertex->hash; event.variant = vertex->variant; event.packed_mask = vertex->packed_mask;
-			event.pixel_hash = pixel->hash; event.pixel_size = (uint32_t)nv2a_pixel_shader_key_size(pixel->pixel_key);
-			memcpy(event.pixel, pixel->pixel_key, event.pixel_size);
+			event.pixel_hash = pixel_hash; event.pixel_size = (uint32_t)nv2a_pixel_shader_key_size(pixel_key);
+			memcpy(event.pixel, pixel_key, event.pixel_size);
 			event.blend = built.blend; event.source = built.source; event.destination = built.destination;
 			event.operation = built.operation; event.write_mask = built.write_mask; event.exact_borders = built.exact_borders;
 			event.depth = built.depth; event.alpha_source = built.alpha_source; event.alpha_destination = built.alpha_destination;
@@ -5890,8 +5932,8 @@ static void shader_list_take_pipelines(void)
 			if (shader_observation_replaces_record()) continue;
 		}
 #endif
-		shader_list_pipeline_line(line, vertex->hash, vertex->variant, vertex->packed_mask, pixel->hash, &built);
-		shader_list_note(line, !(built.flags & GPU_PIPELINE_ROLE_ONLY));
+		shader_list_pipeline_line(line, vertex->hash, vertex->variant, vertex->packed_mask, pixel_hash, &built);
+		shader_list_note(line, !line_only);
 	}
 }
 
@@ -6972,9 +7014,10 @@ static int hud_layer_blend(struct gpu_blend_state *blend)
 }
 
 /* fills the packet's raster state from the render states and the viewport; returns what stereo's HUD layer made
-of the blend (a HUD_LAYER_FORM_*), HUD_LAYER_FORM_NONE outside it */
+of the blend (a HUD_LAYER_FORM_*), HUD_LAYER_FORM_NONE outside it; game_blend takes the blend before that */
 static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, struct gpu_rect *scissor,
-	struct gpu_depth_stencil_state *depth_stencil, struct gpu_blend_state *blend, struct gpu_raster_state *raster)
+	struct gpu_depth_stencil_state *depth_stencil, struct gpu_blend_state *blend, struct gpu_blend_state *game_blend,
+	struct gpu_raster_state *raster)
 {
 	DWORD *rs = D3D__RenderState;
 	int hud_layer_form = HUD_LAYER_FORM_NONE;
@@ -7034,6 +7077,7 @@ static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, stru
 	blend->color_write_mask = (uint8_t)(((write & D3DCOLORWRITEENABLE_RED) ? 1 : 0) |
 		((write & D3DCOLORWRITEENABLE_GREEN) ? 2 : 0) | ((write & D3DCOLORWRITEENABLE_BLUE) ? 4 : 0) |
 		((write & D3DCOLORWRITEENABLE_ALPHA) ? 8 : 0));
+	*game_blend = *blend;
 	if (target_hud_layer)
 	{
 		hud_layer_form = hud_layer_blend(blend);
@@ -7211,7 +7255,7 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 		D3D__RenderState[D3DRS_STENCILENABLE]))
 		native_depth_asks++;
 	hud_layer_form = raster_state_fill(has_depth, &draw->viewport, &draw->scissor, &draw->depth_stencil, &draw->blend,
-		&draw->raster);
+		&draw->game_blend, &draw->raster);
 
 	pixel_key_begin(&key);
 	stages_fill(&key, texture_scale, draw->stages);

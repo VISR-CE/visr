@@ -71,6 +71,7 @@ int main(void)
 	FIELD(gpu_draw, base_vertex);
 	FIELD(gpu_draw, roles);
 	FIELD(gpu_draw, derived);
+	FIELD(gpu_draw, game_blend);
 	SIZE(gpu_pipeline_description);
 	FIELD(gpu_pipeline_description, blend);
 	FIELD(gpu_pipeline_description, write_mask);
