@@ -531,7 +531,8 @@ static int command_check(NSString *library_path, NSString *cases_path, const cha
 			id<MTLLibrary> translated;
 			id<MTLFunction> old_function = nil, new_function = nil;
 			id<MTLRenderPipelineState> old_pipeline = nil, new_pipeline = nil;
-			unsigned long differing = 0, discarded = 0, drawn = 0;
+			unsigned long differing = 0, discarded = 0, drawn = 0, differing_levels = 0, differing_depth = 0;
+			double largest = 0.0;
 			int seed, foveated = 0, stage;
 
 			generic_pixel_constants_fill(&constants, item->key, item->exact);
@@ -629,8 +630,29 @@ static int command_check(NSString *library_path, NSString *cases_path, const cha
 								new_color[pixel * 4 + 1], new_color[pixel * 4 + 2], new_color[pixel * 4 + 3], new_depth[pixel]] };
 					}
 					differing++;
+					/* how far apart: the largest difference of a color component, and whether the pixel would
+					differ in an 8-bit target (a level, or one side discarded where the other drew) or in depth */
+					{
+						const float *a = (const float *)(old_color + pixel * 4), *b = (const float *)(new_color + pixel * 4);
+						BOOL levels = (a[0] == -7.0f) != (b[0] == -7.0f);
+						int channel;
+
+						for (channel = 0; channel < 4 && a[0] != -7.0f && b[0] != -7.0f; channel++)
+						{
+							double apart = fabs((double)a[channel] - (double)b[channel]);
+
+							if (!(apart <= largest))
+								largest = apart;
+							levels |= lround(fmin(fmax(a[channel], 0.0f), 1.0f) * 255.0) != lround(fmin(fmax(b[channel], 0.0f), 1.0f) * 255.0);
+						}
+						differing_levels += levels;
+						differing_depth += old_depth[pixel] != new_depth[pixel];
+					}
 				}
 			}
+			result[@"largest_difference"] = @(largest);
+			result[@"pixels_differing_8bit"] = @(differing_levels);
+			result[@"pixels_differing_depth"] = @(differing_depth);
 			if (differing)
 				status = @"differs";
 			result[@"status"] = status;

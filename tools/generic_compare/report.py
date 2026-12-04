@@ -29,13 +29,22 @@ def check_section(path, lines):
     lines.append("")
     others = [case for case in report["cases"] if case["status"] != "exact"]
     if others:
+        lines.append(f"Over the cases that differ: largest difference of a color component "
+                     f"{max(case.get('largest_difference', 0) for case in others):.3g}; "
+                     f"{sum(case.get('pixels_differing_8bit', 0) for case in others)} pixels would differ in an 8-bit target "
+                     f"and {sum(case.get('pixels_differing_depth', 0) for case in others)} in depth, of "
+                     f"{sum(case.get('pixels', 0) for case in others)} drawn.")
+        lines.append("")
         lines.append("Not exact:")
         lines.append("")
         for case in others[:60]:
             line = f"- `{case['name']}` (exact borders {case['exact_borders']}, {','.join(sorted({s.split(':')[0] for s in case['sets']}))}): {case['status']}"
             first = case.get("first_difference")
             if first:
-                line += (f", {case['pixels_differing']} of {case['pixels']} pixels; first at inputs {first['inputs']} "
+                line += (f", largest difference {case.get('largest_difference', 0):.3g}, "
+                         f"{case.get('pixels_differing_8bit', 0)} pixels differ at 8 bits, "
+                         f"{case.get('pixels_differing_depth', 0)} in depth"
+                         f", {case['pixels_differing']} of {case['pixels']} pixels; first at inputs {first['inputs']} "
                          f"({first['x']}, {first['y']}): translator {first['translator']} / generic {first['generic']}")
             elif case.get("detail"):
                 line += ": " + case["detail"].splitlines()[0][:200]
