@@ -96,6 +96,23 @@ void host_log(int priority,const char *text) { host_logf(priority,"%s",text); }
 #if HALO_RENDER_CAPTURE
 /* host_render_replay.c */
 int host_render_replay_requested(void);
+#if HALO_RENDER_CAPTURE
+#include <sys/sysctl.h>
+#ifndef HALO_SOURCE_COMMIT
+#define HALO_SOURCE_COMMIT ""
+#endif
+void host_render_identity(char *text,size_t size){
+    char model[64]="",os[64]="";
+    size_t length=sizeof(model);
+    sysctlbyname("hw.model",model,&length,NULL,0);
+    length=sizeof(os);
+    sysctlbyname("kern.osversion",os,&length,NULL,0);
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    NSString *build=[NSBundle mainBundle].infoDictionary[@"CFBundleVersion"]?:@"";
+    snprintf(text,size,"model=%s\nos=%s\ngpu=%s\nbuild=%s\ncommit=%s\n",model,os,device.name.UTF8String?:"",build.UTF8String,
+        HALO_SOURCE_COMMIT);
+}
+#endif
 void host_render_replay(void) __attribute__((noreturn));
 #endif
 /* host_memory_pressure.m */

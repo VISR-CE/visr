@@ -678,20 +678,21 @@ static void capture_log(const char *line)
 }
 
 /* The settings the Metal backend reads itself, outside the backend table: a replay must read the same (the header's
-"set.NAME=VALUE" lines, which host_render_replay.c compares). A setting the backend starts to read belongs here. */
+"set.NAME=VALUE" lines, which host_render_replay.c compares). A setting the backend starts to read belongs here;
+tools/test_render_replay.py holds gpu_metal.m's reads against this list. */
 static const char *const capture_backend_settings[] = { "debug.scene_format", "debug.output_format", "debug.metal_scene_park",
-	"debug.visibility_any_sample", "debug.texture_astc", "debug.present_dither", "display.scene_precision",
-	"display.frames_in_flight", "display.frame_source", "display.late_start", "display.frame_spacing" };
+	"debug.visibility_any_sample", "debug.texture_astc", "debug.present_dither", "debug.precision_ramp", "debug.stencil_views",
+	"debug.traced_shadows_refit", "debug.rate_map_test", "debug.frame_load_gpu", "display.scene_precision",
+	"display.frames_in_flight", "display.frame_source", "display.late_start", "display.frame_spacing", "display.frame_deadline" };
 
 /* a window's header text: the build, the device, the output and those settings */
 static void capture_describe(char *text, size_t size)
 {
-	char value[256], model[64] = "";
-	size_t length = sizeof(model), used;
+	char value[256];
+	size_t used;
 	float width = 0, height = 0;
 	unsigned index;
 
-	sysctlbyname("hw.model", model, &length, NULL, 0);
 	host_picture_drawable(&width, &height);
 	/* (a render validation build's front end does not merge immediate-mode draws, so its stream holds draws a release
 	build never makes: tools/render_replay.py keeps such a stream out of benchmarks) */
@@ -701,7 +702,9 @@ static void capture_describe(char *text, size_t size)
 	snprintf(text, size, "validation=0\n");
 #endif
 	used = strlen(text);
-	snprintf(text + used, size - used, "guest=%s\nmodel=%s\ndrawable=%dx%d\n", HALO_GUEST_SHA256, model, (int)width, (int)height);
+	snprintf(text + used, size - used, "guest=%s\ndrawable=%dx%d\n", HALO_GUEST_SHA256, (int)width, (int)height);
+	used = strlen(text);
+	host_render_identity(text + used, size - used);
 	host_config_string("debug.fixed_timestep", "false", value, sizeof(value));
 	used = strlen(text);
 	snprintf(text + used, size - used, "fixed_timestep=%s\n", value);
@@ -710,11 +713,6 @@ static void capture_describe(char *text, size_t size)
 		host_config_string(capture_backend_settings[index], "", value, sizeof(value));
 		used = strlen(text);
 		snprintf(text + used, size - used, "set.%s=%s\n", capture_backend_settings[index], value);
-	}
-	if (getenv("HALO_RENDER_CAPTURE_NOTE"))
-	{
-		used = strlen(text);
-		snprintf(text + used, size - used, "%s\n", getenv("HALO_RENDER_CAPTURE_NOTE"));
 	}
 }
 

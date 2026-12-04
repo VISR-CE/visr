@@ -1209,6 +1209,8 @@ __attribute__((weak)) int host_recording_pack_validate(const char *folder, void 
 __attribute__((weak)) NSString * host_recording_update_folder(NSString *bundled)
 { fprintf(stderr, "host_stubs: probe called host_recording_update_folder without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_render_identity(char *text, size_t size)
+{ }
 __attribute__((weak)) void * host_resolve_import(const char *name)
 { fprintf(stderr, "host_stubs: probe called host_resolve_import without defining it\n"); abort(); }
 __attribute__((weak)) void host_run_guest_main(uint32_t boot)

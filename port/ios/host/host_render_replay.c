@@ -172,11 +172,6 @@ static void replay_frame(void *context, uint32_t frame, const gpu_texture *pictu
 	}
 }
 
-static uint64_t uptime_nanoseconds(void)
-{
-	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-}
-
 /* a frame starts. paced: at its place in the pass, 1 / rate after the frame before it; a frame that is late starts at
 once, and the frames after it keep their places */
 static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
@@ -185,13 +180,13 @@ static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
 	if (pass != replay.pass_now || !replay.pass_started)
 	{
 		replay.pass_now = pass;
-		replay.pass_started = uptime_nanoseconds();
+		replay.pass_started = gpu_capture_uptime_nanoseconds();
 		replay.pass_first_frame = frame;
 	}
 	if (replay.mode == MODE_PACED && replay.rate > 0.0)
 	{
 		uint64_t due = replay.pass_started + (uint64_t)((double)(frame - replay.pass_first_frame) * 1e9 / replay.rate);
-		uint64_t now = uptime_nanoseconds();
+		uint64_t now = gpu_capture_uptime_nanoseconds();
 
 		if (due > now)
 		{
@@ -464,6 +459,24 @@ report:
 			replay.holes, replay.mode == MODE_STEP ? "step" : replay.mode == MODE_SERIAL ? "serial" : "paced", replay.passes,
 			replay.rate, result.unmapped, result.draw_results_differ, result.answers_differ, incomplete, differ,
 			(unsigned long long)result.end.stream, (int)drawable[0], (int)drawable[1]);
+		/* what the capture was made by (a render validation build's stream is not for benchmarks or picture checks),
+		and who replayed it */
+		fprintf(file, "validation %d\n", strstr(text, "validation=1\n") != NULL);
+		{
+			char identity[512] = "", *at;
+
+			host_render_identity(identity, sizeof(identity));
+			for (at = identity; *at;)
+			{
+				char *end = strchr(at, '\n'), *equals = strchr(at, '=');
+
+				if (!end)
+					break;
+				if (equals && equals < end)
+					fprintf(file, "%.*s %.*s\n", (int)(equals - at), at, (int)(end - equals - 1), equals + 1);
+				at = end + 1;
+			}
+		}
 		fclose(file);
 	}
 #if HALO_RENDER_VALIDATION

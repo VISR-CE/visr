@@ -48,6 +48,9 @@ int host_invite_card_up(void);
 void *host_sdl_metal_layer(void);
 /* the drawable the game's picture is fit into on its view, in pixels (0x0: none yet; gpu_metal.m) */
 void host_picture_drawable(float *width, float *height);
+/* a render capture build: who is recording or replaying, as "key=value" lines (model, os, gpu, build, commit), for a
+capture's header and a replay's result.txt (host_main.m) */
+void host_render_identity(char *text, size_t size);
 /* the present pass's dither on or off as the game runs (debug.present_dither, the knob chord; gpu_metal.m) */
 void host_present_dither_set(int on);
 void host_ios_touch_initialize(void);

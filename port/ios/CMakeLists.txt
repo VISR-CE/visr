@@ -45,6 +45,7 @@ option(HALO_RENDER_VALIDATION "Check every call into the GPU backend (debug.rend
 # validator and no change to the front end, for streams that hold the draws a release build makes.
 # HALO_RENDER_VALIDATION includes it.
 option(HALO_RENDER_CAPTURE "Capture and replay the GPU backend's calls (debug.render_capture)" OFF)
+set(HALO_SOURCE_COMMIT "" CACHE STRING "The source commit a render capture build names in its captures")
 # The intro and credits movies, decoded with FFmpeg's Bink decoders (port/third_party/ffmpeg-bink,
 # LGPL 2.1 or later). OFF leaves every FFmpeg file out of the build: the game then skips its
 # movies, as it did before there was a decoder (tools/ios_build.py --bink off).
@@ -273,6 +274,8 @@ endif()
 if(HALO_RENDER_VALIDATION OR HALO_RENDER_CAPTURE)
     target_sources(VISR PRIVATE host/gpu_capture.c host/gpu_replay.c host/host_render_replay.c)
     target_compile_definitions(VISR PRIVATE HALO_RENDER_CAPTURE=1)
+    # the commit a capture's header and a replay's result name (tools/ios_build.py gives it), for host_main.m alone
+    set_property(SOURCE host/host_main.m APPEND PROPERTY COMPILE_DEFINITIONS "HALO_SOURCE_COMMIT=\"${HALO_SOURCE_COMMIT}\"")
 endif()
 if(NOT HALO_VISIONOS AND HALO_RENDERER STREQUAL "BOTH")
     # the GL backend (step 4): OpenGL ES through gl.h's pointer table, resolved by name

@@ -333,7 +333,7 @@ def main():
     run('ninja','ios_guest','-j',args.jobs)
     run(sys.executable,'tools/ios_bridges.py',*(['--render-validation'] if validation else []))
     # what a render capture is checked against when it is replayed (port/ios/host/gpu_capture.h)
-    if validation or getattr(args, 'render_capture', 'off') == 'on': run(sys.executable,'tools/gpu_interface_hash.py')
+    if validation or args.render_capture == 'on': run(sys.executable,'tools/gpu_interface_hash.py')
     run(sys.executable,'tools/ios_embed_guest.py','build/ios/halo_guest.elf','build/ios/embedded')
     notices = ROOT/'build/ios/licenses'
     notices.mkdir(parents=True, exist_ok=True)
@@ -393,7 +393,7 @@ def main():
              f'-DHALO_EXTENDED_VIRTUAL_ADDRESSING={"ON" if args.extended_virtual_addressing else "OFF"}', *cloud, *data_packs,
              f'-DHALO_DATA_PACK_CHANNEL_NAME={args.data_pack_channel or ""}',
              f'-DHALO_RENDER_VALIDATION={"ON" if validation else "OFF"}',
-             '-DHALO_RENDER_CAPTURE=' + getattr(args, 'render_capture', 'off').upper(),
+             *capture_definitions(args),
              *host_pgo_flags(args.host_pgo)]
     if args.benchmark_upload or args.shader_upload or args.perf_reports or args.cloud_saves:
         command.append(f'-DHALO_BENCHMARK_APS_ENVIRONMENT={benchmark_aps}')
@@ -596,6 +596,23 @@ def development_hooks(args):
     return f'-DHALO_DEVELOPMENT_HOOKS={"OFF" if getattr(args, "app_store_package", None) else "ON"}'
 
 
+def source_commit(root=ROOT):
+    """this checkout's commit, with "+changes" when the tree differs from it; "" outside a checkout"""
+    def git(*arguments):
+        return subprocess.run(['git', *arguments], cwd=root, capture_output=True, text=True)
+    commit = git('rev-parse', '--short=12', 'HEAD')
+    if commit.returncode:
+        return ''
+    return commit.stdout.strip() + ('+changes' if git('status', '--porcelain', '--untracked-files=no').stdout.strip() else '')
+
+
+def capture_definitions(args):
+    """the CMake definitions of --render-capture: the option, and the commit its captures name (only with the option,
+    so no other build's objects depend on the commit)"""
+    on = args.render_capture == 'on'
+    return [f'-DHALO_RENDER_CAPTURE={"ON" if on else "OFF"}', f'-DHALO_SOURCE_COMMIT={source_commit() if on else ""}']
+
+
 def cloud_definitions(bundle_id, cloud_saves, cloud_container, benchmark_upload=False, shader_upload=False, perf_reports=False):
     """the CMake definitions for --cloud-saves and --benchmark-upload: off unless asked for, and then with a
     container, which only the project's own bundle IDs have a default for (a container belongs to one developer team)"""
@@ -716,7 +733,7 @@ def build_mac(args, cloud, data_packs=()):
         f'-DHALO_BENCHMARK_ROUTES={routes.upper()}',
         f'-DHALO_DATA_PACK_CHANNEL_NAME={args.data_pack_channel or ""}',
         f'-DHALO_RENDER_VALIDATION={"ON" if args.render_validation == "on" else "OFF"}',
-        '-DHALO_RENDER_CAPTURE=' + getattr(args, 'render_capture', 'off').upper(),
+        *capture_definitions(args),
         f'-DHALO_BUILD_NUMBER={time.strftime("%Y%m%d.%H%M%S")}',
         f'-DHALO_MARKETING_VERSION={args.marketing_version or ""}',
         *([f'-DHALO_FRAME_PACING={args.frame_pacing.upper()}'] if args.frame_pacing else []),*cloud,*data_packs,development_hooks(args),

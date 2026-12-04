@@ -10,7 +10,7 @@ from tools import ios_build
 
 def options(**changes):
     values = dict(bundle_id='org.steverice.visr.native', render_height=0, bink='on',
-                  frame_pacing='on', render_validation='off', host_pgo='off', build_number='123', marketing_version=None,
+                  frame_pacing='on', render_validation='off', render_capture='off', host_pgo='off', build_number='123', marketing_version=None,
                   renderer='METAL', cloud_saves=False, benchmark_upload=False,
                   team=None, register_device=None, app_store_package=None, upload=False,
                   tester=False, simulator=False, ipa=None, signing_profile=None, sandbox=None,
