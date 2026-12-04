@@ -22,7 +22,7 @@ LIST_RULE = "ui_list_child_draws_focus"
 
 # functions that read the pointer kind for something other than drawing focus (touch wording, the touch legend, whether
 # the carousel shows its two arrows)
-NOT_FOCUS = {"ui_touch_disc_text", "ui_widget_port_postgame_legend", "ui_carousel_arrow_bounds", "ui_input_is_finger"}
+NOT_FOCUS = {"ui_touch_disc_text", "ui_widget_port_postgame_legend", "ui_carousel_arrow_bounds"}
 
 
 def enclosing_function(source, offset):
