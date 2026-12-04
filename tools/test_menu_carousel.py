@@ -31,7 +31,7 @@ typedef int boolean;
 typedef struct { short y0,x0,y1,x1; } rectangle2d;
 typedef struct { short x,y; } point2d;
 struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds,list_header_bounds,list_footer_bounds; };
-struct widget_instance { long creation_time; int type,definition_tag_index; short horizontal_offset,vertical_offset; struct {struct {short selected_index;int number_of_items;} list;} parameters; struct widget_instance *child,*next,*focused_child,*parent; struct {int number_of_sprite_frames,current_frame_index;} animation; int visible,bound,disabled,can_receive; };
+struct widget_instance { long creation_time; int type,definition_tag_index; short horizontal_offset,vertical_offset; struct {struct {short selected_index,last_list_tab_direction;int number_of_items;} list;} parameters; struct widget_instance *child,*next,*focused_child,*parent; struct {int number_of_sprite_frames,current_frame_index;} animation; int visible,bound,disabled,can_receive; };
 static struct ui_widget_definition defs[4];
 static unsigned long now;
 static struct { unsigned long current_system_milliseconds; } widget_globals;
@@ -43,6 +43,7 @@ static boolean widget_instance_can_receive_events(struct widget_instance *w) {re
 static void ui_play_audio_feedback_sound(int s){(void)s;}
 enum { _ui_mouse_target_item, _ui_mouse_target_value, _ui_mouse_target_list_slot, _ui_mouse_target_carousel_peek, _ui_mouse_target_button, _ui_mouse_target_action };
 #define ABS(a) ((a)<0?-(a):(a))
+#define SIGN(a) ((a)<0?-1:(a)>0?1:0)
 static long ui_redraw_touch_target_units(void) { return 0; }
 struct ui_mouse_target { struct widget_instance *widget; rectangle2d bounds; short kind,button_index; };
 #define UI_MOUSE_MAXIMUM_TARGETS 64
@@ -201,21 +202,43 @@ int main(void) {
   short gap_x=(short)(card.x1+2);ui_mouse_radius=0;assert(!ui_mouse_focus_slot_target(t,gap_x));
   ui_mouse_radius=6;assert(ui_mouse_focus_slot_target(t,gap_x)&&w.parameters.list.selected_index==t->button_index);ui_mouse_radius=0;
  }
- /* Hover follows the cursor exactly, even while the strip glides: the card drawn under the pointer now is the
-    one that takes focus, not the one the glide is heading for. */
+ /* A strip on its way somewhere keeps its window: the cards in it take hover focus at once, a drawn card outside
+    it waits (focusing it would rebind the cards and turn the glide around). The glide starts through the production
+    peek, as a tap on an arrow does. */
  {
   state=ui_carousel_state(&w);w.parameters.list.number_of_items=10;halo_ui_drag_reset(&state->drag,0);state->first=state->binding_first=0;
   w.parameters.list.selected_index=0;w.focused_child=&c[0];state->frame=(rectangle2d){100,0,300,640};
-  halo_ui_drag_glide(&state->drag,4*167);widget_globals.current_system_milliseconds+=48;now+=48;ui_carousel_tick(&w);
+  for(int k=0;k<4;k++)ui_carousel_peek(&w,1);
+  assert(state->first==4 && state->drag.state==HALO_UI_DRAG_SETTLING);
+  widget_globals.current_system_milliseconds+=48;now+=48;ui_carousel_tick(&w);
   assert(state->drag.offset>0 && state->drag.offset<4*167);
   ui_mouse_target_count=0;ui_carousel_render(&w,(point2d){0,0});
-  int seen=0;
+  int in_window=0,outside=0;
   for(int i=0;i<ui_mouse_target_count;i++){
    struct ui_mouse_target *t=&ui_mouse_targets[i];if(t->kind!=_ui_mouse_target_list_slot)continue;
    rectangle2d card;ui_carousel_card_rect(&w,t->button_index,(point2d){0,0},&card);
-   assert(ui_mouse_focus_slot_target(t,(short)((card.x0+card.x1)/2)));assert(w.parameters.list.selected_index==t->button_index);seen++;
+   int before=w.parameters.list.selected_index,inside=t->button_index>=state->first&&t->button_index<=state->first+2;
+   boolean took=ui_mouse_focus_slot_target(t,(short)((card.x0+card.x1)/2));
+   assert(took==inside);
+   if(inside){assert(w.parameters.list.selected_index==t->button_index);in_window++;}
+   else{assert(w.parameters.list.selected_index==before && state->first==4 && state->drag.target==4*167);outside++;}
   }
-  assert(seen>0);
+  assert(in_window>0 && outside>0);
+ }
+ /* The arrow a step goes toward shows its pressed frame, then returns to rest: for a peek or arrow tap, and for a
+    controller move, on the right side. */
+ {
+  long header,footer;
+  w.parameters.list.last_list_tab_direction=0;ui_carousel_peek(&w,1);
+  ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==1);
+  for(int k=0;k<40;k++)ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==0);
+  ui_carousel_peek(&w,-1);ui_list_arrow_frames(&w,&header,&footer);assert(header==1&&footer==0);
+  for(int k=0;k<40;k++)ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==0);
+  state=ui_carousel_state(&w);halo_ui_drag_reset(&state->drag,3*167);state->first=state->binding_first=3;
+  w.parameters.list.selected_index=4;w.focused_child=&c[1];
+  assert(ui_carousel_controller_move(&w,-1));ui_list_arrow_frames(&w,&header,&footer);assert(header==1&&footer==0);
+  for(int k=0;k<40;k++)ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==0);
+  assert(ui_carousel_controller_move(&w,1));ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==1);
  }
  puts("extracted carousel integration probe: ok");
 }
@@ -239,6 +262,7 @@ def test_carousel_production_integration():
         probe_source.function_in(source, "ui_list_child_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_pointer", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_card_rect", "ui_widget.c"),
+        probe_source.function_in(source, "ui_list_arrow_frames", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_arrow_bounds", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_note_carousel_peeks", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_render", "ui_widget.c"),
