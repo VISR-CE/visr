@@ -525,9 +525,10 @@ static void object_record(struct interpolated_object *record, long previous_tick
 		if (carried && record->carrier_local_parent == parent)
 		{
 			/* on the same carrier as a tick before: its step there */
-			step.i = local.x - record->carrier_local.x;
-			step.j = local.y - record->carrier_local.y;
-			step.k = local.z - record->carrier_local.z;
+			/* (in the world's units, as the margins are: a frame's scale is not a distance) */
+			step.i = (local.x - record->carrier_local.x) * carrier->scale;
+			step.j = (local.y - record->carrier_local.y) * carrier->scale;
+			step.k = (local.z - record->carrier_local.z) * carrier->scale;
 			step_parent = parent;
 		}
 		else
@@ -537,9 +538,9 @@ static void object_record(struct interpolated_object *record, long previous_tick
 			real_point3d now;
 
 			matrix4x3_inverse_transform_point(&previous[0], &latest[0].position, &now);
-			step.i = now.x;
-			step.j = now.y;
-			step.k = now.z;
+			step.i = now.x * previous[0].scale;
+			step.j = now.y * previous[0].scale;
+			step.k = now.z * previous[0].scale;
 			if (velocity)
 			{
 				/* (where the game's velocity for it would have taken it, in the same frame) */
@@ -549,9 +550,9 @@ static void object_record(struct interpolated_object *record, long previous_tick
 				there.y += velocity->j;
 				there.z += velocity->k;
 				matrix4x3_inverse_transform_point(&previous[0], &there, &now);
-				root.step_expected[0] = now.x;
-				root.step_expected[1] = now.y;
-				root.step_expected[2] = now.z;
+				root.step_expected[0] = now.x * previous[0].scale;
+				root.step_expected[1] = now.y * previous[0].scale;
+				root.step_expected[2] = now.z * previous[0].scale;
 			}
 		}
 		root.step[0] = step.i;

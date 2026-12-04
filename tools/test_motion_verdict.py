@@ -437,6 +437,8 @@ static int drawn_how(long object)
 		record->verdict.draw == _motion_verdict_draw_latest_on_carrier ? 3 : 2;
 }
 
+static real crate_scale = 1.0f; /* the scale of the crate's root below (a model drawn at half size has 0.5) */
+
 /* A crate that moves SPEED a tick along a circle, turning TURN a tick (0: a line), for seven ticks; on tick 5 it is put
 OFFSET further on, with the game saying so (NOTE) or not, and on tick 6 it goes on from there. *after: whether tick 6
 is drawn wrongly: it is motion again, unless the crate goes faster than anything sets out from rest, when it is one
@@ -457,6 +459,7 @@ static int crate_moved(real speed, real turn, real offset, int note, int *after)
 		x += speed * cosf(heading) + (tick == 5 ? offset : 0.0f);
 		y += speed * sinf(heading);
 		node = placed(x, y, 2.0f, heading);
+		node.scale = crate_scale;
 		if (tick == 5 && note)
 			motion_verdict_note(CRATE, note);
 		object_tick(CRATE, &node, 1, NONE, NULL);
@@ -723,9 +726,18 @@ static void record_cases(void)
 			check(crate_moved(speed, turn, 0.0f, 0, &after) == 0 && after == 0, "steady turn", "an orbit jumps at speed", speed);
 	}
 	check(crate_moved(0.5f, 0.0f, (real)NAN, 0, NULL) != 0, "not a number", "a root at no number is blended", 0);
+	/* the margins are distances in the world, whatever scale the root's own frame has (the a10 lifepods are drawn at
+	half size, and fly in uneven steps of 0.8 and 1.6 units) */
+	for (crate_scale = 0.5f; crate_scale < 2.1f; crate_scale += 1.5f)
+	{
+		check(crate_moved(0.8f, 0.0f, 0.9f, 0, &after) == 0, "scaled root", "a step broken by 0.9 units jumps at scale", crate_scale);
+		check(crate_moved(0.8f, 0.3f, 0.0f, 0, &after) == 0 && after == 0, "scaled root", "an orbit jumps at scale", crate_scale);
+		check(crate_moved(0.8f, 0.0f, 1.5f, 0, &after) == 1, "scaled root", "an unsaid move of 1.5 units slides at scale", crate_scale);
+	}
+	crate_scale = 1.0f;
 	/* verdicts by reason: every jump above came from what its scene did */
 	check(jumps_by_reason[_motion_verdict_reason_event] == 2, "census", "jumps from events", jumps_by_reason[_motion_verdict_reason_event]);
-	check(jumps_by_reason[_motion_verdict_reason_step_jump] == 18, "census", "jumps from broken steps", jumps_by_reason[_motion_verdict_reason_step_jump]);
+	check(jumps_by_reason[_motion_verdict_reason_step_jump] == 18 + 2, "census", "jumps from broken steps (two of them the scaled roots')", jumps_by_reason[_motion_verdict_reason_step_jump]);
 	check(jumps_by_reason[_motion_verdict_reason_root_distance] == 9 + 1, "census", "jumps past the cap", jumps_by_reason[_motion_verdict_reason_root_distance]);
 	/* (the tick after each unsaid move, for the six speeds nothing sets out at) */
 	check(jumps_by_reason[_motion_verdict_reason_first_step] == 18, "census", "jumps from first steps", jumps_by_reason[_motion_verdict_reason_first_step]);
