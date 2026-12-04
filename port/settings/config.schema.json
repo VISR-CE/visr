@@ -3321,7 +3321,7 @@
         "render_capture": {
           "type": "string",
           "default": "",
-          "description": "In a build made with render validation: a folder (in the data folder unless a full path) where the frames named by render_capture_frames are written as the calls the game made into the GPU backend, one file a window, for tools/render_replay.py to replay without the game. The files hold the game's own textures and models: keep them out of any repository.",
+          "description": "In a build made with render capture: a folder (in the data folder unless a full path) where the frames named by render_capture_frames are written as the calls the game made into the GPU backend, one file a window, for tools/render_replay.py to replay without the game. The files hold the game's own textures and models: keep them out of any repository.",
           "x-environment": "HALO_RENDER_CAPTURE",
           "x-environment-style": "value",
           "x-platforms": [
