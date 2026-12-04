@@ -20,9 +20,7 @@ static struct gpu_compile_progress snapshot(void) {
     metal_compile_progress_update(&loading_compiles, GPU_COMPILE_PROGRESS_SNAPSHOT, &result);
     return result;
 }
-static void pipeline_key_from_description(const struct gpu_pipeline_description *description, struct pipeline_key *key) {
-    *key = (struct pipeline_key){description->vertex_shader, description->pixel_shader};
-}
+static const char *pipeline_requester(const struct pipeline_key *key, MetalShader *pixel) { (void)key; (void)pixel; return "game-pipeline"; }
 static MetalShader *table_get(int table, uint32_t handle) { (void)table; return handle ? shader : nil; }
 static id metal_compile_lookup(int *table, const void *data, size_t size) {
     (void)table; (void)size;
@@ -32,7 +30,8 @@ static id pipeline_descriptor(const struct pipeline_key *key, MetalShader *verte
     (void)vertex; (void)pixel; (void)play;
     return @(key->vertex_shader);
 }
-static id pipeline_make(NSNumber *descriptor) {
+static id pipeline_make(NSNumber *descriptor, const char *requester) {
+    (void)requester;
     assert(snapshot().total == (uint32_t)expect_total);
     if (supersede) {
         struct gpu_compile_progress progress;
@@ -44,9 +43,11 @@ static id pipeline_publish(const struct pipeline_key *key, id pipeline) {
     (void)key;
     return publish_success ? shader : pipeline;
 }
-static void warm_pipelines(const struct gpu_pipeline_description *list, unsigned long count) {
+/* (the backend's list here is the listed pipelines' keys for the formats in force: warm_list_keys) */
+static void warm_pipelines(const struct pipeline_key *list, unsigned long count) {
     unsigned long index;
     NSMutableArray *names = [NSMutableArray array], *descriptors = [NSMutableArray array];
+    NSMutableArray<NSValue *> *requesters = [NSMutableArray array];
     NSMutableSet *named = [NSMutableSet set];
     NSMutableArray *made;
     /* PRODUCTION_WARMUP */
@@ -55,7 +56,7 @@ int main(void) {
     @autoreleasepool {
         shader = [MetalShader new];
         struct gpu_compile_progress progress;
-        struct gpu_pipeline_description list[4] = {
+        struct pipeline_key list[4] = {
             {.vertex_shader=1, .pixel_shader=1}, {.vertex_shader=1, .pixel_shader=1},
             {.vertex_shader=42, .pixel_shader=1}, {.vertex_shader=2, .pixel_shader=1},
         };
