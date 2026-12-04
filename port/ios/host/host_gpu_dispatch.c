@@ -765,7 +765,7 @@ static int encode_queue_mode(int *timing)
 	(void)timing;
 	return GPU_QUEUE_OFF;
 #else
-	char value[32], debug[32], display[32];
+	char debug[32], display[32];
 	const char *from = "debug.encode_thread";
 	int mode;
 
