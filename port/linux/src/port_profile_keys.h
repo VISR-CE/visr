@@ -110,6 +110,12 @@ PROFILE_REAL("display.hud_resolution", 0.5, 1.0)
 PROFILE_STRING("display.frame_pacing", "off|tick|refresh")
 PROFILE_STRING("display.frame_rate", "display|unlimited|#")
 PROFILE_STRING("display.frames_in_flight_at_30", "1|2")
+/* the frame pacer's extended late start (port/ios/host/frame_pacer.h): a profile turns it on where a measured pair on
+the device's own load showed the game's input on screen sooner with as many frames on time, and names the highest
+frame rate it acts at where only the lower rates passed. Either workload context may set it; the game hands the
+values in force to the host when the context or the scene class changes. */
+PROFILE_STRING("display.late_start", "false|extended")
+PROFILE_INTEGER("display.late_start_rate", 30, 120)
 /* the Metal encode thread: a profile may turn it on for the variable workload alone (PROFILE_VARIABLE_ONLY below), on a
 device where a measured thread-against-off pair showed input shown no later and no frames lost there; the predictable
 workload keeps the setting's own value. The game hands the value in force to the host at each map load. The adaptive
@@ -131,6 +137,8 @@ PROFILE_SCENE("display.frame_rate")
 
 PROFILE_VARIABLE("display.frame_rate")
 PROFILE_VARIABLE("display.frames_in_flight_at_30")
+PROFILE_VARIABLE("display.late_start")
+PROFILE_VARIABLE("display.late_start_rate")
 PROFILE_VARIABLE("display.render_height")
 PROFILE_VARIABLE("display.render_scale")
 PROFILE_VARIABLE("display.anti_aliasing")

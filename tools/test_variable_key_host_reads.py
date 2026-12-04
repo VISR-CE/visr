@@ -13,6 +13,9 @@ KEYS = ROOT / "port/linux/src/port_profile_keys.h"
 HOST_READ = re.compile(r'\bhost_config_[a-z_]+\s*\(\s*"([^"]+)"')
 # (file, key): host reads that predate this test and take the base configuration's value on purpose
 ALLOWED = {("port/ios/host/host_benchmark.m", "display.render_scale"),
+           # the pacer's value until the game's first handoff (host_late_start_scene), which replaces it
+           ("port/ios/host/host_frame_pacer.c", "display.late_start"),
+           ("port/ios/host/host_frame_pacer.c", "display.late_start_rate"),
            ("port/ios/host/host_stereo.m", "display.anti_aliasing"),
            ("port/ios/host/host_stereo.m", "display.shadow_map_size"),
            ("port/ios/host/host_theater.m", "display.render_scale")}

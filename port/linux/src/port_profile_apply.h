@@ -41,6 +41,8 @@ static inline int port_profile_apply_class(const char *name)
 		{"display.frame_pacing", PORT_PROFILE_SESSION}, /* session clock setup */
 		{"display.frame_rate", PORT_PROFILE_HOT},
 		{"display.frames_in_flight_at_30", PORT_PROFILE_HOT}, /* the game hands the value in force to the pacer when the context or scene changes */
+		{"display.late_start", PORT_PROFILE_HOT}, /* likewise: the pacer switches its rules at the next frame's start */
+		{"display.late_start_rate", PORT_PROFILE_HOT},
 		{"display.async_shaders", PORT_PROFILE_SESSION},
 		{"input.aim_loss_grace", PORT_PROFILE_LOCAL_INPUT},
 		{"display.texture_idle_seconds", PORT_PROFILE_HOT},

@@ -56,6 +56,7 @@ struct sim_frame
 	double aim, allowed;
 	int level;
 	int state;
+	int counted, chained;
 	int in_flight_at_present;
 };
 
@@ -83,7 +84,7 @@ struct sim
 	/* the pacer */
 	struct frame_pacer_flight flight;
 	struct frame_pacer_late classic;
-	struct frame_pacer_extended extended;
+	struct frame_pacer_extended_set extended; /* each share's rules; sim_rules is the share's in force */
 	struct frame_pacer_extended_frames extended_frames; /* as the host keeps them, by the frame's number */
 	/* the run */
 	double now, gpu_free, shown_last, shown_noticed, gpu_total, gpu_counted;
@@ -95,6 +96,12 @@ struct sim
 	double slot_least;          /* the extended late start's shortest slot (0: any) */
 	long slip_every;            /* every so many frames the display shows one a refresh late by itself (0: never) */
 	double unaimed_cost;        /* frames that start at once report this share of their work (0: all of it) */
+	long slip_aimed_every;      /* every so many frames, one that has an aim is shown slip_aimed_refreshes of the panel
+	                            late whatever its lead (0: never) */
+	int slip_aimed_refreshes;
+	long report_late_every;     /* every so many frames the GPU's report of one comes report_late seconds late (0: never) */
+	double report_late;
+	double gpu_idle;            /* seconds the GPU had no frame while one was being made */
 	struct sim_event events[SIM_EVENTS];
 	int event_count;
 	struct sim_frame *frames;
@@ -131,6 +138,12 @@ static inline void sim_event_add(struct sim *sim, double at, int kind, long fram
 	sim->events[index].frame = frame;
 }
 
+/* the extended late start's rules for the share in force */
+static inline struct frame_pacer_extended *sim_rules(struct sim *sim)
+{
+	return frame_pacer_extended_of(&sim->extended, frame_pacer_extended_share(sim->share));
+}
+
 static inline double sim_slot(const struct sim *sim)
 {
 	return sim->share * sim->link;
@@ -157,9 +170,8 @@ static inline void sim_events_until(struct sim *sim, double until)
 		{
 			sim->gpu_total += frame->gpu;
 			if (sim->mode == SIM_EXTENDED)
-				frame_pacer_extended_frame_finished(&sim->extended,
-					frame_pacer_extended_frames_find(&sim->extended_frames, (unsigned long)event.frame), frame->gpu_end,
-					frame->gpu, frame->waited, event.at);
+				frame_pacer_extended_frame_finished(&sim->extended, &sim->extended_frames, (unsigned long)event.frame,
+					frame->gpu_end, frame->gpu, frame->waited);
 			continue;
 		}
 		frame_pacer_flight_give(&sim->flight);
@@ -173,7 +185,7 @@ static inline void sim_events_until(struct sim *sim, double until)
 		else if (sim->mode == SIM_EXTENDED)
 			frame_pacer_extended_frame_shown(&sim->extended,
 				frame_pacer_extended_frames_find(&sim->extended_frames, (unsigned long)event.frame), frame->aim, frame->shown,
-				sim->link, sim->panel, sim->share, event.at);
+				frame->interval, sim->link, sim->panel, sim->share, event.at);
 		if (sim->drs_height)
 		{
 			struct dynamic_resolution_frame fed = { 0 };
@@ -190,7 +202,7 @@ static inline void sim_events_until(struct sim *sim, double until)
 			(void)dynamic_resolution_present(&sim->plan, &fed);
 			sim->drs_fed++;
 			if (sim->plan.level != before && sim->mode == SIM_EXTENDED)
-				frame_pacer_extended_scale(&sim->extended, sim->plan.pixels[sim->plan.level] / sim->plan.pixels[before]);
+				frame_pacer_extended_scale(sim_rules(sim), sim->plan.pixels[sim->plan.level] / sim->plan.pixels[before]);
 			sim->level = sim->plan.level;
 		}
 	}
@@ -233,15 +245,22 @@ static inline void sim_frame(struct sim *sim)
 	}
 	else if (sim->mode == SIM_EXTENDED && sim->waited_for_display)
 	{
-		struct frame_pacer_extended_input in = frame_pacer_extended_asked(sim->now, sim_link_refresh(sim, sim->now),
-			sim->link, sim->panel, sim->share, sim->limit, (unsigned long)sim->handed, (unsigned long)sim->shown_highest,
-			sim->shown_noticed, sim->slot_least);
-		struct frame_pacer_extended_start start = frame_pacer_extended_wait(&sim->extended, &in);
+		struct frame_pacer_extended_input in;
+		struct frame_pacer_extended_start start;
+		double gpu_free, gpu_soonest;
+
+		frame_pacer_extended_gpu_free(sim_rules(sim), &sim->extended_frames, &gpu_free, &gpu_soonest);
+		in = frame_pacer_extended_asked(sim->now, sim_link_refresh(sim, sim->now), sim->link, sim->panel, sim->share,
+			sim->limit, (unsigned long)sim->handed, (unsigned long)sim->shown_highest, sim->shown_noticed, sim->slot_least,
+			gpu_free, gpu_soonest);
+		start = frame_pacer_extended_start_for(&sim->extended, &in);
 
 		wait = start.wait;
 		aim = start.aim;
 		frame->allowed = start.allowed;
 		frame->state = start.state;
+		frame->counted = start.counted;
+		frame->chained = start.chained;
 	}
 	sim->now += wait;
 	sim_events_until(sim, sim->now);
@@ -284,17 +303,22 @@ static inline void sim_frame(struct sim *sim)
 	sim->present_refreshes = floor(sim->now / sim->link + 1e-7);
 	frame->waited = sim->now - begun;
 	/* 4. commit */
+	if (sim->count && sim->now > sim->gpu_free)
+		sim->gpu_idle += sim->now - sim->gpu_free;
 	frame->gpu_end = (sim->gpu_free > sim->now ? sim->gpu_free : sim->now) + frame->gpu;
 	sim->gpu_free = frame->gpu_end;
 	frame_pacer_extended_frames_add(&sim->extended_frames, (unsigned long)sim->count, sim_began(sim, frame), frame->cpu,
-		frame->aim, frame->allowed);
-	sim_event_add(sim, frame->gpu_end, 0, sim->count);
+		frame->aim, frame->allowed, frame_pacer_extended_share(sim->share), frame->counted, frame->chained);
+	sim_event_add(sim, frame->gpu_end + (sim->report_late_every && sim->count % sim->report_late_every == 0 ?
+		sim->report_late : 0.0), 0, sim->count);
 	/* 5. the display */
 	minimum = frame_pacer_minimum_duration_panel(1, 1, sim->link, sim->share > 1.0 ? 1.0 / sim_slot(sim) : 0.0,
 		sim->panel < sim->link ? sim->panel : 0.0);
 	shown = sim_refresh_from(sim, frame->gpu_end + sim->latch);
 	if (sim->slip_every && sim->count && sim->count % sim->slip_every == 0)
 		shown += sim->panel;
+	if (sim->slip_aimed_every && aim > 0.0 && sim->count % sim->slip_aimed_every == 0)
+		shown += (double)sim->slip_aimed_refreshes * sim->panel;
 	if (sim->shown_last > 0.0)
 	{
 		double after = sim_refresh_from(sim, sim->shown_last + minimum);

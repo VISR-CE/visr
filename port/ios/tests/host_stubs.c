@@ -153,6 +153,14 @@ __attribute__((weak)) void frame_pacer_in_flight_at_30_set(int at_30)
 { }
 #endif
 #if (HALO_FRAME_PACING)
+__attribute__((weak)) const char * frame_pacer_late_start_in_force(int *rate)
+{ fprintf(stderr, "host_stubs: probe called frame_pacer_late_start_in_force without defining it\n"); abort(); }
+#endif
+#if (HALO_FRAME_PACING)
+__attribute__((weak)) void frame_pacer_late_start_set(int mode, int rate)
+{ }
+#endif
+#if (HALO_FRAME_PACING)
 __attribute__((weak)) int frame_pacer_late_start_toggle(void)
 { fprintf(stderr, "host_stubs: probe called frame_pacer_late_start_toggle without defining it\n"); abort(); }
 #endif
@@ -201,6 +209,8 @@ __attribute__((weak)) int frame_pacer_wants_system_source(void)
 { fprintf(stderr, "host_stubs: probe called frame_pacer_wants_system_source without defining it\n"); abort(); }
 #endif
 __attribute__((weak)) void host_frames_in_flight_scene(int at_30)
+{ }
+__attribute__((weak)) void host_late_start_scene(int mode, int rate)
 { }
 #if defined(__BLOCKS__)
 __attribute__((weak)) void host_main_async(dispatch_block_t block)

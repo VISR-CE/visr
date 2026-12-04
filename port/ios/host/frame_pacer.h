@@ -402,89 +402,141 @@ are in flight is always counted as shown late. These rules replace it:
   passes a slot would make every frame after it wait out a slot it could
   have had.
 - A frame's cost is its own: from its start to the end of its own GPU work,
-  less its waits for the display, with its own GPU time beside it.
-- A cost over what was allowed stops late starts only when it used up more
-  than FRAME_PACER_EXTENDED_JUMP of the lead. Less than that the lead
-  absorbed, and the window has the new cost for the next frame.
+  less its waits for the display and less its wait for the GPU (the time
+  between its Present and the end of the GPU's work on the frame before,
+  when that came later). A start that comes earlier makes that wait longer by
+  as much, so a cost with the wait in it climbs by itself.
+- The planner is told when the GPU will be free: the latest end among the
+  frames handed to it, and the window's mean GPU time for each one not
+  finished. The earliest refresh a frame can make is the later of its own
+  work from now and the GPU's from then, and the lead.
+- The device is below its rate for a frame when the GPU cannot finish it for
+  the slot after the last one spoken for. That frame gets the first refresh
+  it can make, and it and the FRAME_PACER_EXTENDED_CHAIN frames after it
+  start no later than the GPU needs them: so that their Present meets the
+  GPU becoming free. A start timed for a refresh alone would leave the GPU
+  idle and lose frames that no late start loses. Each finished frame says
+  how long it waited for the GPU (or the GPU for it), and the chained start
+  is trimmed to hold that near FRAME_PACER_EXTENDED_GPU_WAIT. A frame behind
+  for its CPU work starts at once with no aim.
 - A frame's cost for the next start is the worst in the window or the worst
   among the last frames that had a late start, whichever is more. Frames that
   start at once measure less, because their waits for the display overlap the
   GPU's work on them: measured on a phone, 4.2 ms against 5.7 ms. Frames that
   do not fit push those remembered costs out one at a time, so one long frame
   cannot keep late starts off.
-- A frame shown late, with its GPU work done a lead before its aim, is the
-  display's own unless there are many: a 120 Hz phone shows about five frames
-  in 1,000 late with no late start at all. FRAME_PACER_EXTENDED_LEAD_MISSES
-  of them within FRAME_PACER_EXTENDED_LEAD_WINDOW aimed frames mean the
-  system needs longer than the lead: late starts stop, the lead grows, that
+- A frame shown late because it cost more than allowed grows a cost margin
+  by FRAME_PACER_EXTENDED_COST_STEP: the allowance is the worst of a window,
+  so a cost with any tail passes it about once a window. Nothing stops. The
+  margin shrinks slowly while frames are on time, as the lead does.
+- A frame shown late with its GPU work done a lead before its aim is the
+  display's own unless there are frame_pacer_extended_lead_misses among
+  FRAME_PACER_EXTENDED_LEAD_WINDOW aimed frames: then the lead grows, that
   lead is remembered as too short, and the slow shrink stops
   FRAME_PACER_EXTENDED_LEAD_MARGIN over it. The shrink never goes under the
-  lead it started from either: under it, a lead a little too short shows as
-  a few more late frames, which cannot be told from the display's own.
-- A frame shown late because it cost more than allowed stops late starts when
-  another such frame was within FRAME_PACER_EXTENDED_AGAIN seconds before it.
-  It says nothing about the lead.
-- A stop lasts FRAME_PACER_EXTENDED_HOLDOFF seconds, doubling (to
-  FRAME_PACER_EXTENDED_HOLDOFF_MAXIMUM) each time the next stop comes within
-  FRAME_PACER_EXTENDED_RETRY seconds of starting again. The frames pushed
-  late behind a late one (FRAME_PACER_EXTENDED_PUSHED slots) are the same
-  event. A frame shown a quarter second or more after its aim is a load, not
-  a frame. The lead also shrinks while frames do not fit, so a lead grown too
+  lead it started from either.
+- The late budget is the backstop, and counts what a device's profile tier
+  is judged by: a frame shown a slot late, more than
+  FRAME_PACER_EXTENDED_LATE_INTERVAL slots after the frame before. More than
+  FRAME_PACER_EXTENDED_LATE_BUDGET of them among the last
+  FRAME_PACER_EXTENDED_LATE_WINDOW frames started with late starts on stops
+  late starts for FRAME_PACER_EXTENDED_STOP seconds, doubling (to
+  FRAME_PACER_EXTENDED_STOP_MAXIMUM) each time the next stop comes within a
+  window of starting again. After FRAME_PACER_EXTENDED_STOPS_AT_MAXIMUM stops
+  at the longest they stay off: a display that shows aimed frames late
+  whatever the lead gets a steady frame, not a step in its delay every
+  minute. The display's own late frames, counted while late starts are
+  stopped, are added to the budget. The frames pushed late behind a late one
+  (FRAME_PACER_EXTENDED_PUSHED slots) are the same event. A late frame that
+  grew the lead or the cost margin is not counted: the budget is for what
+  neither cures.
+- A frame shown a quarter second or more after its aim is a load, not a
+  frame. The lead also shrinks while frames do not fit, so a lead grown too
   long cannot keep late starts off.
 - When the picture gets more pixels (dynamic resolution steps up) the costs
   in the window grow by the same ratio on their GPU part, so the step is
-  allowed for before its first frame instead of being a jump. */
+  allowed for before its first frame.
+- All of it is kept for each share of the display a frame can have (struct
+  frame_pacer_extended_set): a scene class at 30 and one at 60 each keep
+  their lead, margins, budget and stop. */
 
 enum frame_pacer_start_state
 {
 	FRAME_PACER_START_OFF,     /* not asked for, or frames do not wait for the display */
 	FRAME_PACER_START_ENGAGED, /* the frame has an aim */
-	FRAME_PACER_START_NO_FIT,  /* too little history, the GPU over a slot, or the budget over the limit's slots */
-	FRAME_PACER_START_HELD    /* after a jump or a frame shown late */
+	FRAME_PACER_START_NO_FIT,  /* too little history, the CPU over a slot, or the GPU and the lead over the limit's slots */
+	FRAME_PACER_START_HELD    /* stopped by the late budget */
 };
 
-#define FRAME_PACER_EXTENDED_HOLDOFF 1.0
-/* the shortest slot display.late_start = "extended" starts late for: a frame's share of the display at 60 frames a
-second (a little under, for a display link that reports 59.94). Measured on a 120 Hz phone: at 30 frames a second
-98 ms from a frame's start to the screen became 33 ms for 0.8 more late frames in 1,000, at 60 48 ms became 20 ms for
-8 more, and at 120 frames with an aim were shown late three times as often as frames without, so the stops left it
-on for a tenth of the frames and nothing was gained */
-#define FRAME_PACER_EXTENDED_SLOT (0.98 / 60.0)
+/* the shortest slot display.late_start = "extended" starts late for by default: a frame's share of the display at 60
+frames a second (display.late_start_rate; frame_pacer_extended_slot_least). Measured on a 120 Hz phone: at 30 frames a
+second 98 ms from a frame's start to the screen became 33 ms for 0.8 more late frames in 1,000, at 60 48 ms became
+20 ms for 8 more, and at 120 frames with an aim were shown late three times as often as frames without */
+#define FRAME_PACER_EXTENDED_RATE 60
 /* the lead it starts from (a phone's display took 4 to 5 ms from the GPU's end to the refresh) */
 #define FRAME_PACER_EXTENDED_LEAD 0.005
-/* a frame shown late for its cost stops late starts only when another was within this long before it */
-#define FRAME_PACER_EXTENDED_AGAIN 1.0
-/* frames shown late with their GPU work done a lead ahead mean a lead too short only when there are this many among
-this many aimed frames (16 in 1,000): fewer are the display's own late frames */
-#define FRAME_PACER_EXTENDED_LEAD_WINDOW 500
-#define FRAME_PACER_EXTENDED_LEAD_MISSES 8
+/* frames shown late with their GPU work done a lead ahead mean a lead too short when there are this many among this
+many aimed frames, on a refresh grid of 60 Hz: fewer are the display's own. Measured with no late start, a 120 Hz
+phone showed 7 to 8 frames in 1,000 late at 120 frames a second, and at 60 on the same panel 15 to 25 a panel
+refresh late, where a 60 Hz grid showed about 1: the number goes with the square of the grid's rate
+(frame_pacer_extended_lead_misses), between these two */
+#define FRAME_PACER_EXTENDED_LEAD_WINDOW 1000
+#define FRAME_PACER_EXTENDED_LEAD_MISSES 4
+#define FRAME_PACER_EXTENDED_LEAD_MISSES_LEAST 3
+#define FRAME_PACER_EXTENDED_LEAD_MISSES_MOST 16
 /* the frames behind a late one are pushed late with it for this many slots: they are the same event */
 #define FRAME_PACER_EXTENDED_PUSHED 3.5
 /* the slow shrink stops this far over a lead known to be too short */
 #define FRAME_PACER_EXTENDED_LEAD_MARGIN 0.0015
-#define FRAME_PACER_EXTENDED_HOLDOFF_MAXIMUM 8.0
-#define FRAME_PACER_EXTENDED_RETRY 2.0
-#define FRAME_PACER_EXTENDED_JUMP 0.5
 /* allowed for a frame's shown notice to arrive after its refresh */
 #define FRAME_PACER_EXTENDED_NOTICE 0.0015
 /* the most the lead may grow to, in refreshes of the panel */
 #define FRAME_PACER_EXTENDED_LEAD_MAXIMUM 1.5
 /* frames shown on time before a lead that failed is forgotten */
 #define FRAME_PACER_EXTENDED_FORGET 36000
+/* a frame shown late for its cost adds this to the cost margin, which never passes this share of a slot */
+#define FRAME_PACER_EXTENDED_COST_STEP 0.0005
+#define FRAME_PACER_EXTENDED_COST_MAXIMUM 0.25
+/* the late budget: more than this many frames shown late (an interval over one and a half slots) among this many
+started with late starts on stop them. A device holds a profile tier at 99.5% of frames on time, five late in 1,000,
+and a display shows up to one or so in 1,000 late by itself */
+#define FRAME_PACER_EXTENDED_LATE_WINDOW 1000
+#define FRAME_PACER_EXTENDED_LATE_BUDGET 2
+/* (the most the budget and the display's own late frames together come to: frame_pacer_extended_budget) */
+#define FRAME_PACER_EXTENDED_LATE_MOST 16
+/* a late frame for the budget: shown more than this many slots after the frame before. The tier's line is one and a
+half (frame_pacer_shown_add), which at 60 frames a second on a 120 Hz panel is exactly a frame shown one panel
+refresh late, 25.0 ms, and falls either side of the line by the clock's last digit; this is the line between that
+step and a frame a whole slot late */
+#define FRAME_PACER_EXTENDED_LATE_INTERVAL 1.75
+#define FRAME_PACER_EXTENDED_STOP 2.0
+#define FRAME_PACER_EXTENDED_STOP_MAXIMUM 64.0
+#define FRAME_PACER_EXTENDED_STOPS_AT_MAXIMUM 2
+/* frames that keep the chained start after one the GPU could not finish for its own slot */
+#define FRAME_PACER_EXTENDED_CHAIN 64
+/* the wait for the GPU at a frame's Present that the chained start is trimmed to hold */
+#define FRAME_PACER_EXTENDED_GPU_WAIT 0.001
 
 struct frame_pacer_extended
 {
-	double work[FRAME_PACER_LATE_WINDOW]; /* start to the GPU's end, less waits for the display */
+	double work[FRAME_PACER_LATE_WINDOW]; /* start to the GPU's end, less waits for the display and for the GPU */
 	double gpu[FRAME_PACER_LATE_WINDOW];  /* the GPU's time on the same frame */
 	double cpu[FRAME_PACER_LATE_WINDOW];  /* its start to its Present */
 	int count, next;
 	double lead;            /* 0: FRAME_PACER_EXTENDED_LEAD */
 	double lead_failed;     /* a lead that was too short; 0 none known */
-	double holdoff_until;   /* late starts stop until this time */
-	double holdoff;         /* how long the last miss stopped them */
-	double missed_until;    /* when the last miss's stop ended, or will */
-	double miss_at;         /* when the last frame was shown late (not one pushed late behind another); 0 none */
-	double cost_miss_at;    /* when the last frame was shown late because it cost more than allowed; 0 none */
+	double margin;          /* the cost margin: over the worst cost of the window, for the cost's tail */
+	double holdoff_until;   /* late starts are stopped until this time */
+	double stop;            /* how long the last stop was; 0 none yet */
+	int stops_at_maximum;   /* stops of FRAME_PACER_EXTENDED_STOP_MAXIMUM in a row */
+	int off;                /* stopped for good (until the state is cleared) */
+	unsigned long counted;  /* frames shown that had an aim on a device holding its rate */
+	unsigned long resumed;  /* counted when the last stop began (frames during a stop are not counted) */
+	unsigned long late_at[FRAME_PACER_EXTENDED_LATE_MOST]; /* counted at the last late frames, newest first; 0 none */
+	unsigned long own_shown, own_late; /* frames shown while late starts were stopped, and the late ones among them:
+	                        the display's own, with no late start */
+	double late_event_at;   /* when the last frame was shown late by the tier's rule; 0 none */
+	double miss_at;         /* when the last aimed frame was shown after its aim (not one pushed late behind another) */
 	int lead_misses;        /* frames shown late with their GPU work done a lead ahead, among the last aimed_since */
 	unsigned long wobbles;  /* of those, shown under a whole refresh late: the display's timing, not counted there */
 	unsigned long aimed_since; /* aimed frames shown since that count began */
@@ -492,14 +544,94 @@ struct frame_pacer_extended
 	                        once measure less: their waits for the display overlap the GPU's work on them) */
 	int aimed_next;
 	double last_aim;        /* the aim of the frame started last; 0 none */
-	unsigned long calm;     /* frames shown on time since the lead last changed */
+	int chain;              /* frames left that start no later than the GPU needs them; 0: none */
+	double trim;            /* what the measured waits for the GPU have added to the chained start (negative: earlier) */
+	double gpu_wait;        /* the last chained frame's wait for the GPU at its Present (negative: the GPU's for it) */
+	unsigned long calm;     /* frames shown on time since the lead or the margin last changed */
 	unsigned long idle;     /* frames that did not fit since the lead last changed */
-	int missed;             /* late starts are stopped by a frame shown late (not by a jump) */
 	double slack_least;     /* the least time between the GPU's end and the aim among frames shown on time; 0 none */
 	unsigned long remembered; /* frames shown on time since lead_failed was set */
-	unsigned long late_starts, no_fit, behind, held, jumps, misses, pushed, early;
+	unsigned long late_starts, no_fit, behind, held, below, misses, cost_misses, pushed, early, stops, late;
 	double offset;          /* shown minus aim, summed over offsets frames */
 	unsigned long offsets;
+};
+
+/* the rules' state for each share of the display a frame can have, in display link periods: one, two, three, and
+four or more */
+enum { FRAME_PACER_EXTENDED_SHARES = 4 };
+
+struct frame_pacer_extended_set
+{
+	struct frame_pacer_extended shares[FRAME_PACER_EXTENDED_SHARES];
+	double last_aim; /* the aim of the frame started last, whichever share's rules started it; 0 none */
+};
+
+static inline int frame_pacer_extended_share(double share)
+{
+	long whole = (long)(share + 0.5);
+
+	return whole < 1 ? 0 : whole > FRAME_PACER_EXTENDED_SHARES ? FRAME_PACER_EXTENDED_SHARES - 1 : (int)whole - 1;
+}
+
+static inline struct frame_pacer_extended *frame_pacer_extended_of(struct frame_pacer_extended_set *set, int place)
+{
+	return &set->shares[place < 0 ? 0 : place >= FRAME_PACER_EXTENDED_SHARES ? FRAME_PACER_EXTENDED_SHARES - 1 : place];
+}
+
+/* display.late_start's values, as the game hands the one in force to the host (host_late_start_scene) and the host
+reads its own: empty is the platform's default */
+enum
+{
+	FRAME_PACER_LATE_START_UNSET,
+	FRAME_PACER_LATE_START_FALSE,
+	FRAME_PACER_LATE_START_CLASSIC,     /* "true" */
+	FRAME_PACER_LATE_START_EXTENDED,
+	FRAME_PACER_LATE_START_EXTENDED_ALL
+};
+
+static inline int frame_pacer_late_start_mode(const char *value)
+{
+	return !strcmp(value, "false") ? FRAME_PACER_LATE_START_FALSE : !strcmp(value, "true") ? FRAME_PACER_LATE_START_CLASSIC :
+		!strcmp(value, "extended") ? FRAME_PACER_LATE_START_EXTENDED :
+		!strcmp(value, "extended_all") ? FRAME_PACER_LATE_START_EXTENDED_ALL : FRAME_PACER_LATE_START_UNSET;
+}
+
+/* the shortest slot the extended late start acts at for display.late_start_rate (0: any) */
+static inline double frame_pacer_extended_slot_least(int rate)
+{
+	return rate > 0 ? 0.98 / (double)rate : 0.0;
+}
+
+/* ---- the extended late start's bookkeeping of one frame, the same for the host (host_frame_pacer.c) and the
+simulator (tests/frame_pacer_sim.h), so what the simulator tests is what the host does: what the rules are asked,
+what a frame's work is, and how long before its aim the GPU finished it */
+struct frame_pacer_extended_frame
+{
+	double began;   /* when its work began, after its late start's wait */
+	double cpu;     /* seconds from there to its Present */
+	double aim;     /* the refresh its late start aimed at; 0 none */
+	double allowed; /* the cost its late start allowed for; 0 none */
+	double gpu_end; /* when the GPU finished it; 0: not yet */
+	int place;      /* whose rules started it: frame_pacer_extended_share */
+	int counted;    /* shown late, it is the late budget's (struct frame_pacer_extended_start) */
+	int chained;    /* its start was the chained one */
+};
+
+/* the frames between their Present and their shown notice, by number: the GPU's report and the shown notice come
+from other threads' handlers and name the frame. A place goes to the frame eight later, which is far more than are
+ever in flight */
+enum { FRAME_PACER_EXTENDED_FRAMES = 8 };
+
+struct frame_pacer_extended_frames
+{
+	struct
+	{
+		unsigned long number;
+		int known;
+		struct frame_pacer_extended_frame frame;
+	} places[FRAME_PACER_EXTENDED_FRAMES];
+	unsigned long newest; /* the number of the frame added last */
+	int any;
 };
 
 /* what a frame's start is decided from. now: the clock; refresh: the time of
@@ -509,14 +641,17 @@ frame's share in link periods (frame_pacer_share); limit: the frames in
 flight's limit (0 none); in_flight: frames handed to the display and not yet
 shown; shown_last: when the last frame was shown (0 unknown); slot_least:
 frames whose share of the display is shorter than this many seconds start at
-once (0: none are; FRAME_PACER_EXTENDED_SLOT for display.late_start =
-"extended") */
+once (0: none are; frame_pacer_extended_slot_least); gpu_free, gpu_soonest:
+when the GPU is expected to have finished the frames handed to it, and the
+soonest it can have (frame_pacer_extended_gpu_free; 0 or in the past: it is
+free) */
 struct frame_pacer_extended_input
 {
 	double now, refresh, period, panel, share;
 	int limit, in_flight;
 	double shown_last;
 	double slot_least;
+	double gpu_free, gpu_soonest;
 };
 
 struct frame_pacer_extended_start
@@ -525,6 +660,8 @@ struct frame_pacer_extended_start
 	double aim;     /* when the frame aims to be shown; 0 none */
 	double allowed; /* the cost allowed for; 0 none */
 	enum frame_pacer_start_state state;
+	int counted;    /* it has an aim on a device that holds its rate: shown late, it is the late budget's */
+	int chained;    /* it starts no later than the GPU needs it */
 };
 
 static inline double frame_pacer_extended_lead(const struct frame_pacer_extended *late)
@@ -554,6 +691,75 @@ static inline double frame_pacer_extended_least(const double *costs, int count)
 	return least;
 }
 
+static inline double frame_pacer_extended_mean(const double *costs, int count)
+{
+	double sum = 0.0;
+	int index;
+
+	for (index = 0; index < count; index++)
+		sum += costs[index];
+	return count ? sum / (double)count : 0.0;
+}
+
+/* a frame's bookkeeping, or NULL when it was never added or its place has gone to a later frame */
+static inline struct frame_pacer_extended_frame *frame_pacer_extended_frames_find(struct frame_pacer_extended_frames *frames,
+	unsigned long number)
+{
+	return frames->places[number % FRAME_PACER_EXTENDED_FRAMES].known &&
+		frames->places[number % FRAME_PACER_EXTENDED_FRAMES].number == number ?
+		&frames->places[number % FRAME_PACER_EXTENDED_FRAMES].frame : NULL;
+}
+
+/* when the GPU will have finished the frames handed to it: the latest end known, and for each frame not finished
+`gpu` seconds from its Present or the end of the one before, whichever is later. A report still on its way makes this
+late, never early. 0 when no frame is known */
+static inline double frame_pacer_extended_gpu_free_after(struct frame_pacer_extended_frames *frames, double gpu)
+{
+	double free_at = 0.0;
+	unsigned long number, back;
+
+	if (!frames->any)
+		return 0.0;
+	for (back = FRAME_PACER_EXTENDED_FRAMES; back-- > 0;)
+	{
+		const struct frame_pacer_extended_frame *frame;
+
+		if (frames->newest < back)
+			continue;
+		number = frames->newest - back;
+		if (!(frame = frame_pacer_extended_frames_find(frames, number)))
+			continue;
+		if (frame->gpu_end > 0.0)
+		{
+			if (frame->gpu_end > free_at)
+				free_at = frame->gpu_end;
+		}
+		else
+			free_at = (frame->began + frame->cpu > free_at ? frame->began + frame->cpu : free_at) + gpu;
+	}
+	return free_at;
+}
+
+/* what the planner is told of the GPU: when it is expected to be free (the window's mean GPU time for each frame not
+finished) and the soonest it can be (the least: what a chained start must not come after) */
+static inline void frame_pacer_extended_gpu_free(const struct frame_pacer_extended *late,
+	struct frame_pacer_extended_frames *frames, double *expected, double *soonest)
+{
+	*expected = frame_pacer_extended_gpu_free_after(frames, frame_pacer_extended_mean(late->gpu, late->count));
+	*soonest = frame_pacer_extended_gpu_free_after(frames, frame_pacer_extended_least(late->gpu, late->count));
+}
+
+/* the late frames with their GPU work done a lead ahead that mean a lead too short, for the refresh grid's step in
+seconds (frame_pacer_extended_step) */
+static inline int frame_pacer_extended_lead_misses(double step)
+{
+	double rate = step > 0.0 ? 1.0 / (60.0 * step) : 1.0;
+	int misses = (int)((double)FRAME_PACER_EXTENDED_LEAD_MISSES * rate * rate + 0.5);
+
+	return misses < FRAME_PACER_EXTENDED_LEAD_MISSES_LEAST ? FRAME_PACER_EXTENDED_LEAD_MISSES_LEAST :
+		misses > FRAME_PACER_EXTENDED_LEAD_MISSES_MOST ? FRAME_PACER_EXTENDED_LEAD_MISSES_MOST : misses;
+}
+
 /* the refresh grid's step: the panel's period where it is the shorter */
 static inline double frame_pacer_extended_step(double period, double panel)
 {
@@ -568,7 +774,7 @@ static inline double frame_pacer_extended_step(double period, double panel)
 }
 
 /* the slow shrink of the lead, a quarter step at a time, never under the lead it started from or
-FRAME_PACER_EXTENDED_LEAD_MARGIN over a lead known to be too short */
+FRAME_PACER_EXTENDED_LEAD_MARGIN over a lead known to be too short; and of the cost margin, a quarter of its step */
 static inline void frame_pacer_extended_shrink(struct frame_pacer_extended *late)
 {
 	double lead = frame_pacer_extended_lead(late);
@@ -581,32 +787,39 @@ static inline void frame_pacer_extended_shrink(struct frame_pacer_extended *late
 		late->lead = lead - FRAME_PACER_LATE_LEAD_STEP / 4.0;
 	else if (lead > least)
 		late->lead = least;
+	late->margin = late->margin > FRAME_PACER_EXTENDED_COST_STEP / 4.0 ? late->margin - FRAME_PACER_EXTENDED_COST_STEP / 4.0 :
+		0.0;
 }
 
 static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct frame_pacer_extended *late,
 	const struct frame_pacer_extended_input *in)
 {
-	struct frame_pacer_extended_start start = { 0.0, 0.0, 0.0, FRAME_PACER_START_NO_FIT };
-	double lead, work, gpu, budget, slot, step, earliest, occupied = 0.0, aim;
-	int limit = in->limit > 0 ? in->limit : 2;
+	struct frame_pacer_extended_start start = { 0.0, 0.0, 0.0, FRAME_PACER_START_NO_FIT, 0, 0 };
+	double lead, work, gpu, cpu, budget, slot, step, earliest, ready, occupied = 0.0, aim, begin, grant, mean, margin;
+	int limit = in->limit > 0 ? in->limit : 2, below = 0;
 	double before = late->last_aim;
 
 	late->last_aim = 0.0;
-	if (in->now < late->holdoff_until)
+	if (late->off || in->now < late->holdoff_until)
 	{
 		late->held++;
 		start.state = FRAME_PACER_START_HELD;
 		return start;
 	}
-	if (late->count < FRAME_PACER_LATE_HISTORY || in->period < 1.0 / 240.0 || in->period > 1.0 / 20.0)
+	if (in->period < 1.0 / 240.0 || in->period > 1.0 / 20.0)
 	{
 		late->no_fit++;
 		return start;
 	}
 	step = frame_pacer_extended_step(in->period, in->panel);
 	slot = (in->share >= 1.0 ? in->share : 1.0) * in->period;
-	/* (a rate it is not used at: the frame starts at once, as with no late start) */
+	/* (a rate it is not used at: the frame starts at once, as with no late start, and is not the late budget's) */
 	if (slot < in->slot_least)
+	{
+		late->no_fit++;
+		return start;
+	}
+	if (late->count < FRAME_PACER_LATE_HISTORY)
 	{
 		late->no_fit++;
 		return start;
@@ -616,13 +829,15 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 	if (work < frame_pacer_extended_worst(late->aimed, FRAME_PACER_LATE_WINDOW))
 		work = frame_pacer_extended_worst(late->aimed, FRAME_PACER_LATE_WINDOW);
 	gpu = frame_pacer_extended_worst(late->gpu, late->count);
-	budget = work + lead;
-	late->missed = 0;
-	/* each stage in its slot; and the frame reaches its Present, at the earliest its least CPU time after its start,
-	no more than the limit's slots before its own slot, less the time the shown notice of the frame whose slot it
-	takes needs to arrive: then no frame waits for a slot */
-	if (gpu > slot || frame_pacer_extended_worst(late->cpu, late->count) > slot ||
-		budget - frame_pacer_extended_least(late->cpu, late->count) + FRAME_PACER_EXTENDED_NOTICE > (double)limit * slot)
+	cpu = frame_pacer_extended_worst(late->cpu, late->count);
+	mean = frame_pacer_extended_mean(late->gpu, late->count);
+	/* (the cost margin is for the tail of a cost the device holds its rate at: below its rate on the mean there is
+	no refresh of its own to be early for) */
+	margin = mean <= slot ? late->margin : 0.0;
+	budget = work + margin + lead;
+	/* what no start can change: the CPU's work over a slot, and a GPU time that with the lead passes the limit's
+	slots (the frame's Present waits for one of them, which comes back only when the frame that has it is shown) */
+	if (cpu > slot || gpu + margin + lead + FRAME_PACER_EXTENDED_NOTICE > (double)limit * slot)
 	{
 		late->no_fit++;
 		late->aimed[late->aimed_next] = 0.0;
@@ -635,7 +850,9 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 		}
 		return start;
 	}
+	/* the earliest it can be shown: for its own work from now, and for the GPU's from when the GPU is free */
 	earliest = in->now + budget;
+	ready = in->gpu_free > in->now ? in->gpu_free + mean + margin + lead : 0.0;
 	/* the last slot spoken for */
 	if (in->shown_last > 0.0 && in->now - in->shown_last < 0.25)
 	{
@@ -646,41 +863,105 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 	}
 	if (in->in_flight > 0 && before > occupied)
 		occupied = before;
-	if (occupied > 0.0)
+	if (occupied > 0.0 && (earliest > ready ? earliest : ready) <= occupied + slot + 0.25 * lead)
 	{
-		/* behind: the frame cannot make the slot after the last one spoken for (by more than the lead's slack). It
-		never sleeps then (the display has a free slot it is already late for): it starts at once with no aim */
-		if (earliest > occupied + slot + 0.25 * lead)
-		{
-			late->behind++;
-			return start;
-		}
 		/* the frames before keep the phase: one slot after the last one, on the nearest refresh */
 		aim = occupied + slot;
 		aim = in->refresh + step * (double)(long)((aim - in->refresh) / step + (aim >= in->refresh ? 0.5 : -0.5));
 	}
+	else if (occupied > 0.0 && ready <= occupied + slot + 0.25 * lead)
+	{
+		/* behind for its own work: it cannot make the slot after the last one spoken for and the GPU is not what
+		keeps it. It never sleeps then (the display has a free slot it is already late for): it starts at once with
+		no aim */
+		late->behind++;
+		return start;
+	}
 	else
-		/* nothing shown lately: the first refresh the frame can make */
-		aim = in->refresh + step * (double)(long)((earliest - in->refresh) / step + 1.0);
+	{
+		/* nothing shown lately, or the GPU cannot finish it for its own slot: the first refresh it can make */
+		double from = earliest > ready ? earliest : ready;
+
+		aim = in->refresh + step * (double)(long)((from - in->refresh) / step + 1.0);
+		if (occupied > 0.0)
+		{
+			below = 1;
+			late->below++;
+			late->chain = FRAME_PACER_EXTENDED_CHAIN;
+			/* (a device that holds its rate on the mean fell behind on one long frame: the cost's tail, which the
+			cost margin is for. While it can grow, it is the answer and the frame is not the late budget's) */
+			if (mean <= slot && late->margin < FRAME_PACER_EXTENDED_COST_MAXIMUM * slot)
+			{
+				late->margin += FRAME_PACER_EXTENDED_COST_STEP;
+				if (late->margin > FRAME_PACER_EXTENDED_COST_MAXIMUM * slot)
+					late->margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
+				late->calm = 0;
+				below = 2;
+			}
+		}
+	}
+	begin = aim - budget;
+	/* chained: no later than the GPU needs it, so the GPU is never left idle for a refresh's sake */
+	if (late->chain > 0)
+	{
+		double needed = in->gpu_soonest > in->now ? in->gpu_soonest : in->now;
+
+		/* (nor before a slot can be had, when the frames in flight are at their limit: a Present that waits for
+		one has read its input early for nothing) */
+		if (in->limit > 0 && in->in_flight >= in->limit && in->shown_last > 0.0 &&
+			in->shown_last + (double)(in->in_flight - in->limit + 1) * step + FRAME_PACER_EXTENDED_NOTICE > needed)
+			needed = in->shown_last + (double)(in->in_flight - in->limit + 1) * step + FRAME_PACER_EXTENDED_NOTICE;
+		needed += late->trim - cpu;
+
+		if (needed < begin)
+			begin = needed;
+		start.chained = 1;
+		if (!below)
+			late->chain--;
+	}
+	/* (its Present no earlier than a slot can be had: the limit's slots before its own, when the shown notice of
+	the frame whose slot it takes has come) */
+	grant = aim - (double)limit * slot + FRAME_PACER_EXTENDED_NOTICE - cpu;
+	if (begin < grant && !start.chained)
+		begin = grant;
 	/* (frames in flight that are never shown must not hold the game: a wait past the limit's slots and one is a
 	wrong guess) */
-	if (aim - budget - in->now > ((double)limit + 1.0) * slot)
+	if (begin - in->now > ((double)limit + 1.0) * slot)
 	{
 		late->no_fit++;
+		start.chained = 0;
 		return start;
 	}
 	start.state = FRAME_PACER_START_ENGAGED;
+	/* (the late budget's: a frame with an aim on a device that holds its rate. Below its rate on the mean the late
+	frames are the load's, with or without a late start) */
+	start.counted = mean <= slot && below != 2;
 	start.aim = late->last_aim = aim;
-	start.allowed = work;
-	start.wait = aim - budget > in->now ? aim - budget - in->now : 0.0;
+	start.allowed = work + margin;
+	start.wait = begin > in->now ? begin - in->now : 0.0;
 	late->late_starts++;
 	return start;
 }
 
-/* a frame's GPU work ended: work, from its start to that end less its waits for the display; gpu, the GPU's time on
-it; cpu, from its start to its Present; allowed, what its start allowed for (0: it started at once); now: the clock */
+/* a frame's start by the rules of its share of the display. The slot the frame before spoke for is the same slot
+whichever share's rules gave it: across a change of scene class the first frame of the new rate aims after the last
+of the old */
+static inline struct frame_pacer_extended_start frame_pacer_extended_start_for(struct frame_pacer_extended_set *set,
+	const struct frame_pacer_extended_input *in)
+{
+	struct frame_pacer_extended *late = frame_pacer_extended_of(set, frame_pacer_extended_share(in->share));
+	struct frame_pacer_extended_start start;
+
+	late->last_aim = set->last_aim;
+	start = frame_pacer_extended_wait(late, in);
+	set->last_aim = late->last_aim;
+	return start;
+}
+
+/* a frame's GPU work ended: work, from its start to that end less its waits for the display and the GPU; gpu, the
+GPU's time on it; cpu, from its start to its Present; allowed, what its start allowed for (0: it started at once) */
 static inline void frame_pacer_extended_cost(struct frame_pacer_extended *late, double work, double gpu, double cpu,
-	double allowed, double now)
+	double allowed)
 {
 	/* (a quarter second or more is a load or the background, not a frame) */
 	if (work <= 0.0 || work >= 0.25)
@@ -695,12 +976,6 @@ static inline void frame_pacer_extended_cost(struct frame_pacer_extended *late, 
 	{
 		late->aimed[late->aimed_next] = work;
 		late->aimed_next = (late->aimed_next + 1) % FRAME_PACER_LATE_WINDOW;
-	}
-	if (allowed > 0.0 && work > allowed + FRAME_PACER_EXTENDED_JUMP * frame_pacer_extended_lead(late))
-	{
-		late->jumps++;
-		if (late->holdoff_until < now + FRAME_PACER_EXTENDED_HOLDOFF)
-			late->holdoff_until = now + FRAME_PACER_EXTENDED_HOLDOFF;
 	}
 }
 
@@ -721,114 +996,164 @@ static inline void frame_pacer_extended_scale(struct frame_pacer_extended *late,
 	}
 }
 
-/* a frame that aimed for a refresh was shown at this time. slack: how long before its aim its GPU work ended
-(negative: after it; NAN unknown); step: frame_pacer_extended_step; slot: the frame's share of the display, in seconds;
-now: the clock */
-static inline void frame_pacer_extended_shown(struct frame_pacer_extended *late, double aim, double at, double slack,
-	double step, double slot, double now)
+/* the late frames in a window that late starts go on through: the budget, and as many as the display shows late by
+itself, measured over the frames shown while late starts were stopped (none until a window of them has been seen). A
+display that shows five frames in 1,000 late with no late start is not stopped for five */
+static inline int frame_pacer_extended_budget(const struct frame_pacer_extended *late)
 {
-	double lead = frame_pacer_extended_lead(late);
+	unsigned long own = late->own_shown >= FRAME_PACER_EXTENDED_LATE_WINDOW ?
+		(late->own_late * FRAME_PACER_EXTENDED_LATE_WINDOW + late->own_shown / 2) / late->own_shown : 0;
 
-	/* (a quarter second or more after its aim is a load or the background, not a frame) */
-	if (aim <= 0.0 || at <= 0.0 || at > aim + 0.25)
-		return;
-	late->offset += at - aim;
-	late->offsets++;
-	if (++late->aimed_since > FRAME_PACER_EXTENDED_LEAD_WINDOW)
-	{
-		late->aimed_since = 0;
-		late->lead_misses = 0;
-	}
-	if (at > aim + 0.5 * step)
-	{
-		int stop = 0;
-
-		/* (pushed late behind a late frame: the same event, whether or not it stopped late starts) */
-		if ((now < late->holdoff_until && late->missed) ||
-			(late->miss_at > 0.0 && now < late->miss_at + FRAME_PACER_EXTENDED_PUSHED * (slot > step ? slot : step)))
-		{
-			late->pushed++;
-			return;
-		}
-		late->misses++;
-		late->calm = late->idle = 0;
-		late->miss_at = now;
-		/* (a frame whose GPU end is not known says nothing about the lead: it counts as one that cost too much) */
-		if (slack == slack && slack >= lead - 0.0005)
-		{
-			/* done a lead ahead and still late: the display's own, unless there are many. Under a whole refresh late
-			(a phone's panel shows a ready frame half a refresh, 4.17 ms, after its aim and the next one 12.5 ms
-			later) is the display's timing whatever the lead: a longer lead would not have caught the refresh */
-			if (at < aim + 0.75 * step)
-				late->wobbles++;
-			else if (++late->lead_misses >= FRAME_PACER_EXTENDED_LEAD_MISSES)
-			{
-				late->lead_misses = 0;
-				late->aimed_since = 0;
-				late->lead_failed = lead;
-				late->remembered = 0;
-				late->lead = lead + FRAME_PACER_LATE_LEAD_STEP;
-				if (late->lead > FRAME_PACER_EXTENDED_LEAD_MAXIMUM * step)
-					late->lead = FRAME_PACER_EXTENDED_LEAD_MAXIMUM * step;
-				stop = 1;
-			}
-		}
-		else
-		{
-			/* it cost more than was allowed */
-			stop = late->cost_miss_at > 0.0 && now < late->cost_miss_at + FRAME_PACER_EXTENDED_AGAIN;
-			late->cost_miss_at = now;
-		}
-		if (!stop)
-			return;
-		late->holdoff = late->holdoff > 0.0 && now < late->missed_until + FRAME_PACER_EXTENDED_RETRY ?
-			late->holdoff * 2.0 : FRAME_PACER_EXTENDED_HOLDOFF;
-		if (late->holdoff > FRAME_PACER_EXTENDED_HOLDOFF_MAXIMUM)
-			late->holdoff = FRAME_PACER_EXTENDED_HOLDOFF_MAXIMUM;
-		late->holdoff_until = late->missed_until = now + late->holdoff;
-		late->missed = 1;
-		return;
-	}
-	if (at < aim - 0.5 * step)
-		late->early++;
-	if (late->lead_failed > 0.0 && ++late->remembered >= FRAME_PACER_EXTENDED_FORGET)
-		late->lead_failed = 0.0;
-	if (slack == slack && slack > 0.0 && (late->slack_least <= 0.0 || slack < late->slack_least))
-		late->slack_least = slack;
-	if (++late->calm >= FRAME_PACER_LATE_CALM)
-	{
-		late->calm = 0;
-		frame_pacer_extended_shrink(late);
-	}
+	return own + FRAME_PACER_EXTENDED_LATE_BUDGET > FRAME_PACER_EXTENDED_LATE_MOST ? FRAME_PACER_EXTENDED_LATE_MOST :
+		(int)own + FRAME_PACER_EXTENDED_LATE_BUDGET;
 }
 
-
-/* ---- the extended late start's bookkeeping of one frame, the same for the host (host_frame_pacer.c) and the
-simulator (tests/frame_pacer_sim.h), so what the simulator tests is what the host does: what the rules are asked,
-what a frame's work is, and how long before its aim the GPU finished it */
-struct frame_pacer_extended_frame
+/* the late budget takes a frame shown late by the tier's rule: over the budget, late starts stop */
+static inline void frame_pacer_extended_late(struct frame_pacer_extended *late, double slot, double now)
 {
-	double began;   /* when its work began, after its late start's wait */
-	double cpu;     /* seconds from there to its Present */
-	double aim;     /* the refresh its late start aimed at; 0 none */
-	double allowed; /* the cost its late start allowed for; 0 none */
-	double gpu_end; /* when the GPU finished it; 0: not yet */
-};
+	int index, budget = frame_pacer_extended_budget(late);
 
-/* the frames between their Present and their shown notice, by number: the GPU's report and the shown notice come
-from other threads' handlers and name the frame. A place goes to the frame eight later, which is far more than are
-ever in flight */
-enum { FRAME_PACER_EXTENDED_FRAMES = 8 };
-
-struct frame_pacer_extended_frames
-{
-	struct
+	/* (the frames pushed late behind a late one are the same event) */
+	if (late->late_event_at > 0.0 && now < late->late_event_at + FRAME_PACER_EXTENDED_PUSHED * slot)
+		return;
+	late->late_event_at = now;
+	late->late++;
+	if (!late->late_at[budget - 1] || late->counted - late->late_at[budget - 1] >= FRAME_PACER_EXTENDED_LATE_WINDOW)
 	{
-		unsigned long number;
-		int known;
-		struct frame_pacer_extended_frame frame;
-	} places[FRAME_PACER_EXTENDED_FRAMES];
-};
+		for (index = FRAME_PACER_EXTENDED_LATE_MOST - 1; index > 0; index--)
+			late->late_at[index] = late->late_at[index - 1];
+		late->late_at[0] = late->counted;
+		return;
+	}
+	/* over the budget */
+	late->stop = late->stop > 0.0 && late->counted - late->resumed < FRAME_PACER_EXTENDED_LATE_WINDOW ? late->stop * 2.0 :
+		FRAME_PACER_EXTENDED_STOP;
+	if (late->stop >= FRAME_PACER_EXTENDED_STOP_MAXIMUM)
+	{
+		late->stop = FRAME_PACER_EXTENDED_STOP_MAXIMUM;
+		if (++late->stops_at_maximum >= FRAME_PACER_EXTENDED_STOPS_AT_MAXIMUM)
+			late->off = 1;
+	}
+	else
+		late->stops_at_maximum = 0;
+	late->stops++;
+	late->holdoff_until = now + late->stop;
+	late->resumed = late->counted;
+	late->chain = 0;
+	late->trim = 0.0;
+	memset(late->late_at, 0, sizeof(late->late_at));
+}
+
+/* a frame was shown at this time. aim: the refresh it aimed for (0 none); slack: how long before its aim its GPU work
+ended (negative: after it; NAN unknown); step: frame_pacer_extended_step; slot: the frame's share of the display, in
+seconds; interval: the time since the frame shown before it (0 unknown); counted: late starts were on when it started;
+now: the clock */
+static inline void frame_pacer_extended_shown(struct frame_pacer_extended *late, double aim, double at, double slack,
+	double step, double slot, double interval, int counted, double now)
+{
+	double lead = frame_pacer_extended_lead(late);
+	int grew = 0, aimed = aim > 0.0 && at > 0.0 && at <= aim + 0.25;
+
+	if (at <= 0.0)
+		return;
+	if (aimed)
+	{
+		late->offset += at - aim;
+		late->offsets++;
+		if (++late->aimed_since > FRAME_PACER_EXTENDED_LEAD_WINDOW)
+		{
+			late->aimed_since = 0;
+			late->lead_misses = 0;
+		}
+	}
+	if (aimed && at > aim + 0.5 * step)
+	{
+		/* (pushed late behind a late frame: the same event) */
+		if (late->miss_at > 0.0 && now < late->miss_at + FRAME_PACER_EXTENDED_PUSHED * (slot > step ? slot : step))
+			late->pushed++;
+		else
+		{
+			late->misses++;
+			late->calm = late->idle = 0;
+			late->miss_at = now;
+			/* (a frame whose GPU end is not known says nothing about the lead: it counts as one that cost too much) */
+			if (slack == slack && slack >= lead - 0.0005)
+			{
+				/* done a lead ahead and still late: the display's own, unless there are many. Under a whole refresh
+				late (a phone's panel shows a ready frame half a refresh, 4.17 ms, after its aim and the next one
+				12.5 ms later) is the display's timing whatever the lead: a longer lead would not have caught the
+				refresh */
+				if (at < aim + 0.75 * step)
+					late->wobbles++;
+				else if (++late->lead_misses >= frame_pacer_extended_lead_misses(step))
+				{
+					late->lead_misses = 0;
+					late->aimed_since = 0;
+					late->lead_failed = lead;
+					late->remembered = 0;
+					late->lead = lead + FRAME_PACER_LATE_LEAD_STEP;
+					if (late->lead > FRAME_PACER_EXTENDED_LEAD_MAXIMUM * step)
+						late->lead = FRAME_PACER_EXTENDED_LEAD_MAXIMUM * step;
+					/* (only a lead that did grow answers for the frame) */
+					grew = late->lead > lead;
+				}
+			}
+			else
+			{
+				/* it cost more than was allowed: the cost's tail */
+				late->cost_misses++;
+				/* (not below its rate, where every frame is late for its cost and no margin helps) */
+				if (counted)
+				{
+					grew = late->margin < FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
+					late->margin += FRAME_PACER_EXTENDED_COST_STEP;
+					if (late->margin > FRAME_PACER_EXTENDED_COST_MAXIMUM * slot)
+						late->margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
+				}
+			}
+		}
+	}
+	else if (aimed)
+	{
+		if (at < aim - 0.5 * step)
+			late->early++;
+		if (late->lead_failed > 0.0 && ++late->remembered >= FRAME_PACER_EXTENDED_FORGET)
+			late->lead_failed = 0.0;
+		if (slack == slack && slack > 0.0 && (late->slack_least <= 0.0 || slack < late->slack_least))
+			late->slack_least = slack;
+		if (++late->calm >= FRAME_PACER_LATE_CALM)
+		{
+			late->calm = 0;
+			frame_pacer_extended_shrink(late);
+		}
+	}
+	/* while late starts are stopped: what the display shows late by itself (not the frames pushed late behind the
+	one that stopped them) */
+	if (late->off || now < late->holdoff_until)
+	{
+		if (interval > 0.0 && interval < 0.25)
+		{
+			late->own_shown++;
+			if (interval > FRAME_PACER_EXTENDED_LATE_INTERVAL * slot &&
+				!(late->late_event_at > 0.0 && now < late->late_event_at + FRAME_PACER_EXTENDED_PUSHED * slot))
+			{
+				late->late_event_at = now;
+				late->own_late++;
+			}
+		}
+		return;
+	}
+	/* the late budget, by the rule a device's tier is judged by */
+	if (!counted)
+		return;
+	late->counted++;
+	if (grew)
+		/* (a late frame that grew the lead or the cost margin is not counted: the growth is the answer to it, and
+		both have a most they grow to) */
+		;
+	else if (interval > FRAME_PACER_EXTENDED_LATE_INTERVAL * slot && interval < 0.25)
+		frame_pacer_extended_late(late, slot, now);
+}
 
 /* the refreshes a frame stays up for a scene class's frame rate, rounded up so the rate is a ceiling and never
 exceeded (30 on a 100 Hz display is 4 refreshes, 25 frames a second; 60 on 144 Hz is 3, 48): 1 without a rate or
@@ -878,61 +1203,88 @@ static inline uint64_t frame_pacer_gpu_take(_Atomic uint64_t *slot, unsigned lon
 	return 0;
 }
 
-/* a frame at its Present: began, cpu, aim and allowed as struct frame_pacer_extended_frame */
+/* a frame at its Present: began, cpu, aim and allowed as struct frame_pacer_extended_frame; place: whose rules started
+it; counted, chained: as its start said */
 static inline void frame_pacer_extended_frames_add(struct frame_pacer_extended_frames *frames, unsigned long number,
-	double began, double cpu, double aim, double allowed)
+	double began, double cpu, double aim, double allowed, int place, int counted, int chained)
 {
-	struct frame_pacer_extended_frame frame = { began, cpu, aim, allowed, 0.0 };
+	struct frame_pacer_extended_frame frame = { began, cpu, aim, allowed, 0.0, place, counted, chained };
 
 	frames->places[number % FRAME_PACER_EXTENDED_FRAMES].number = number;
 	frames->places[number % FRAME_PACER_EXTENDED_FRAMES].known = 1;
 	frames->places[number % FRAME_PACER_EXTENDED_FRAMES].frame = frame;
-}
-
-/* a frame's bookkeeping, or NULL when it was never added or its place has gone to a later frame */
-static inline struct frame_pacer_extended_frame *frame_pacer_extended_frames_find(struct frame_pacer_extended_frames *frames,
-	unsigned long number)
-{
-	return frames->places[number % FRAME_PACER_EXTENDED_FRAMES].known &&
-		frames->places[number % FRAME_PACER_EXTENDED_FRAMES].number == number ?
-		&frames->places[number % FRAME_PACER_EXTENDED_FRAMES].frame : NULL;
+	frames->newest = number;
+	frames->any = 1;
 }
 
 /* what frame_pacer_extended_wait is asked. handed, shown_highest: the frames handed to the display and the highest
 of them a shown notice has come for (those between are in flight); the rest as struct frame_pacer_extended_input */
 static inline struct frame_pacer_extended_input frame_pacer_extended_asked(double now, double refresh, double period,
 	double panel, double share, int limit, unsigned long handed, unsigned long shown_highest, double shown_last,
-	double slot_least)
+	double slot_least, double gpu_free, double gpu_soonest)
 {
 	struct frame_pacer_extended_input in = { now, refresh, period, panel, share, limit, (int)(handed - shown_highest),
-		shown_last, slot_least };
+		shown_last, slot_least, gpu_free, gpu_soonest };
 
 	return in;
 }
 
-/* the GPU finished a frame at gpu_end, after gpu seconds on it; frame: its bookkeeping, or NULL when it is gone
-(nothing is counted); waited: the seconds of its work spent waiting for the display (0 or less: none); now: the clock */
-static inline void frame_pacer_extended_frame_finished(struct frame_pacer_extended *late,
-	struct frame_pacer_extended_frame *frame, double gpu_end, double gpu, double waited, double now)
+/* the GPU finished a frame at gpu_end, after gpu seconds on it; frames: where it and the frame before it are kept,
+by number (a frame that is gone counts nothing; so does one whose frame before is gone or not finished, because its
+wait for the GPU cannot be told from its work); waited: the seconds of its work spent waiting for the display (0 or
+less: none) */
+static inline void frame_pacer_extended_frame_finished(struct frame_pacer_extended_set *set,
+	struct frame_pacer_extended_frames *frames, unsigned long number, double gpu_end, double gpu, double waited)
 {
+	struct frame_pacer_extended_frame *frame = frame_pacer_extended_frames_find(frames, number);
+	const struct frame_pacer_extended_frame *before = number ? frame_pacer_extended_frames_find(frames, number - 1) : NULL;
+	struct frame_pacer_extended *late;
+	double handed, wait;
+
 	if (!frame || frame->began <= 0.0)
 		return;
 	frame->gpu_end = gpu_end;
-	frame_pacer_extended_cost(late, gpu_end - frame->began - (waited > 0.0 ? waited : 0.0), gpu, frame->cpu,
-		frame->allowed, now);
+	if (!before || before->gpu_end <= 0.0)
+		return;
+	late = frame_pacer_extended_of(set, frame->place);
+	/* its wait for the GPU: from when it was handed over to the end of the frame before (negative: the GPU waited
+	for it) */
+	handed = frame->began + frame->cpu + (waited > 0.0 ? waited : 0.0);
+	wait = before->gpu_end - handed;
+	frame_pacer_extended_cost(late, gpu_end - frame->began - (waited > 0.0 ? waited : 0.0) - (wait > 0.0 ? wait : 0.0), gpu,
+		frame->cpu, frame->allowed);
+	/* (a frame that waited in its Present, for a slot or the display, was not kept from the GPU by its start) */
+	if (frame->chained && waited < 0.0005)
+	{
+		/* the chained start, trimmed: twice what the GPU waited at once, a twentieth of what the frame waited too
+		long, so an idle GPU is rare: it costs frames, and a frame's wait only a little of its delay */
+		late->gpu_wait = wait;
+		late->trim += wait < 0.0 ? 2.0 * wait : 0.05 * (wait - FRAME_PACER_EXTENDED_GPU_WAIT);
+		if (late->trim < -0.05)
+			late->trim = -0.05;
+		if (late->trim > 0.05)
+			late->trim = 0.05;
+	}
 }
 
 /* a frame was shown at this time. frame: its bookkeeping, or NULL when it is gone (the GPU's end is then unknown, as
-it is when its report has not come); aim: the refresh it aimed at (0 none); period, panel, share: as
+it is when its report has not come, and whose rules started it is taken from the share); aim: the refresh it aimed
+at (0 none); interval: the time since the frame shown before it; period, panel, share: as
 struct frame_pacer_extended_input; now: the clock */
-static inline void frame_pacer_extended_frame_shown(struct frame_pacer_extended *late,
-	const struct frame_pacer_extended_frame *frame, double aim, double at, double period, double panel, double share,
-	double now)
+static inline void frame_pacer_extended_frame_shown(struct frame_pacer_extended_set *set,
+	const struct frame_pacer_extended_frame *frame, double aim, double at, double interval, double period, double panel,
+	double share, double now)
 {
 	double slack = frame && frame->gpu_end > 0.0 ? aim - frame->gpu_end : (double)NAN;
+	int place = frame ? frame->place : frame_pacer_extended_share(share);
 
-	frame_pacer_extended_shown(late, aim, at, slack, frame_pacer_extended_step(period, panel), share * period, now);
+	/* (its slot is the one it was started for: across a change of scene class the share in force is the next
+	frame's) */
+	frame_pacer_extended_shown(frame_pacer_extended_of(set, place), aim, at, slack, frame_pacer_extended_step(period, panel),
+		(frame && place < FRAME_PACER_EXTENDED_SHARES - 1 ? (double)(place + 1) : share) * period, interval,
+		frame ? frame->counted : 0, now);
 }
+
 
 /* ---------- when frames were shown */
 

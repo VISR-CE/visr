@@ -47,8 +47,10 @@ static struct
 	int late_start;                  /* display.late_start: LATE_START_OFF, _CLASSIC or _EXTENDED */
 	int late_start_asked;            /* the setting's, which frame_pacer_late_start_toggle returns to */
 	double late_start_slot;          /* the extended late start's shortest slot (frame_pacer.h's slot_least); 0 none */
+	int late_start_told;             /* the game handed over the value in force (host_late_start_scene) */
+	int late_start_told_mode, late_start_told_rate; /* what it handed over last */
 	struct frame_pacer_late late;
-	struct frame_pacer_extended extended;
+	struct frame_pacer_extended_set extended; /* each share of the display's rules (frame_pacer_extended_of) */
 	/* frames handed to the display, and the highest of them known shown or dropped: the difference is the frames in
 	flight, whatever the limit, and a shown notice that never comes is made up by the next one */
 	unsigned long handed, shown_highest;
@@ -59,6 +61,8 @@ static struct
 	double frame_aim;                /* the refresh this frame's late start aimed at; 0 none */
 	double frame_allowed;            /* the cost its late start allowed for; 0 none */
 	int frame_state;                 /* frame_pacer_start_state */
+	int frame_place;                 /* whose rules started it (frame_pacer_extended_share) */
+	int frame_counted, frame_chained; /* struct frame_pacer_extended_start's */
 	double gpu_time;                 /* the renderer's latest (frame_pacer_gpu_time) */
 	int waited_for_display;          /* the last frame presented waited for the display */
 	double load_every;               /* debug.frame_load_every, seconds: the made-up load is on in every other span */
@@ -130,6 +134,41 @@ static int system_pacer_wanted(void)
 	return !strcmp(value, "system") && !host_frame_rate_unlimited() && host_frame_rate_cap() == 0.0;
 }
 
+/* (under the lock, or before the pacer runs) display.late_start in force: mode as frame_pacer_late_start_mode names
+it, rate display.late_start_rate's. Empty is the platform's: the late start as it was in the Mac app, where it was
+measured first, and none on an iPhone, iPad or Apple TV, where a device profile turns the extended one on */
+static void late_start_apply(int mode, int rate)
+{
+#if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
+	if (mode == FRAME_PACER_LATE_START_UNSET)
+		mode = FRAME_PACER_LATE_START_CLASSIC;
+#endif
+	pacer.late_start = mode == FRAME_PACER_LATE_START_CLASSIC ? LATE_START_CLASSIC :
+		mode == FRAME_PACER_LATE_START_EXTENDED || mode == FRAME_PACER_LATE_START_EXTENDED_ALL ? LATE_START_EXTENDED :
+		LATE_START_OFF;
+	/* ("extended": at display.late_start_rate frames a second and under; "extended_all": at any rate, for measuring) */
+	pacer.late_start_slot = mode == FRAME_PACER_LATE_START_EXTENDED ?
+		frame_pacer_extended_slot_least(rate > 0 ? rate : FRAME_PACER_EXTENDED_RATE) : 0.0;
+#if TARGET_OS_SIMULATOR
+	/* (a simulator's drawables never say when they were shown: nothing to aim at) */
+	if (pacer.late_start == LATE_START_EXTENDED)
+		pacer.late_start = LATE_START_OFF;
+#endif
+	/* (after the simulator's rule, so a toggle cannot turn the extended late start on there) */
+	pacer.late_start_asked = pacer.late_start;
+}
+
+static void late_start_log(const char *from)
+{
+	if (pacer.late_start != LATE_START_EXTENDED)
+		platform_log("frame pacer: late start %s (%s)", pacer.late_start ? "on" : "off", from);
+	else if (pacer.late_start_slot > 0.0)
+		platform_log("frame pacer: late start extended, at %.0f frames a second and under (%s)", 0.98 / pacer.late_start_slot,
+			from);
+	else
+		platform_log("frame pacer: late start extended, at any frame rate (%s)", from);
+}
+
 void frame_pacer_start(int fixed_timestep)
 {
 	char value[16];
@@ -158,31 +197,22 @@ void frame_pacer_start(int fixed_timestep)
 	pacer.load = host_config_real("debug.frame_load_cpu", 0.0) / 1e3;
 	pacer.load_every = host_config_real("debug.frame_load_every", 0.0);
 	pacer.load_from = now_seconds();
-	/* (measured on the Mac only so far: off elsewhere unless asked for) */
-	host_config_string("display.late_start", "", value, sizeof(value));
-#if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
-	pacer.late_start = strcmp(value, "false") != 0 ? LATE_START_CLASSIC : LATE_START_OFF;
-#else
-	pacer.late_start = !strcmp(value, "true") ? LATE_START_CLASSIC : LATE_START_OFF;
-#endif
-	/* ("extended": at 60 frames a second and under, where it was measured to gain; "extended_all": at any rate, for
-	measuring) */
-	if (!strcmp(value, "extended") || !strcmp(value, "extended_all"))
-		pacer.late_start = LATE_START_EXTENDED;
-	pacer.late_start_slot = !strcmp(value, "extended") ? FRAME_PACER_EXTENDED_SLOT : 0.0;
+	/* (the base configuration's value, until the game hands over the one in force for the workload context and scene
+	class, which a device profile may set: host_late_start_scene. A restart keeps what the game said last) */
+	if (pacer.late_start_told)
+		late_start_apply(pacer.late_start_told_mode, pacer.late_start_told_rate);
+	else
+	{
+		host_config_string("display.late_start", "", value, sizeof(value));
+		late_start_apply(frame_pacer_late_start_mode(value), host_config_integer("display.late_start_rate",
+			FRAME_PACER_EXTENDED_RATE));
+	}
 	memset(&pacer.extended, 0, sizeof(pacer.extended));
 	memset(&pacer.costs, 0, sizeof(pacer.costs));
 	/* (the count goes on through a restart, so a shown notice still to come for a frame of the run before cannot be
 	taken for one of this run's: none of this run's are in flight yet) */
 	pacer.handed_before = pacer.shown_highest = pacer.handed;
 	pacer.shown_latest = 0.0;
-#if TARGET_OS_SIMULATOR
-	/* (a simulator's drawables never say when they were shown: nothing to aim at) */
-	if (pacer.late_start == LATE_START_EXTENDED)
-		pacer.late_start = LATE_START_OFF;
-#endif
-	/* (after the simulator's rule, so a toggle cannot turn the extended late start on there) */
-	pacer.late_start_asked = pacer.late_start;
 	/* (the hold has been seen only on the Mac, where other windows share the window server: frame_pacer_slot_wait) */
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
 	pacer.drops = 1;
@@ -195,12 +225,56 @@ void frame_pacer_start(int fixed_timestep)
 	platform_log("frame pacer: %d frame%s in flight%s, frame spacing %s%s (display.frames_in_flight, display.frame_spacing)",
 		start_limit, start_limit == 1 ? "" : "s", adaptive ? ", one while it fits" : limit ? "" :
 		" (no limit: the renderer's own queue)", pacer.spacing ? "on" : "off", pacer.times ? "; debug.present_times" : "");
-	platform_log("frame pacer: late start %s (display.late_start)", pacer.late_start != LATE_START_EXTENDED ?
-		pacer.late_start ? "on" : "off" : pacer.late_start_slot > 0.0 ? "extended, at 60 frames a second and under" :
-		"extended, at any frame rate");
+	late_start_log("display.late_start");
 	if (pacer.load > 0.0)
 		platform_log("frame pacer: debug.frame_load_cpu spins %.1f ms in every frame%s", pacer.load * 1e3,
 			pacer.load_every > 0.0 ? ", on and off (debug.frame_load_every)" : "");
+}
+
+/* The game handed over display.late_start and display.late_start_rate as it resolves them for the workload context
+and scene class in force (a device profile may set them for either context; host_late_start_scene). mode:
+frame_pacer_late_start_mode's. A value that changes switches the rules at the next frame's start, as the Mac app's
+F8 does; what the extended rules have learned is kept unless the mode changes, and they keep it for each share of the
+display, so a scene class that comes back finds its lead as it left it. */
+void frame_pacer_late_start_set(int mode, int rate)
+{
+	int changed, before;
+	double slot_before;
+
+	pthread_mutex_lock(&pacer.lock);
+	changed = !pacer.late_start_told || pacer.late_start_told_mode != mode || pacer.late_start_told_rate != rate;
+	pacer.late_start_told = 1;
+	pacer.late_start_told_mode = mode;
+	pacer.late_start_told_rate = rate;
+	if (!changed || !pacer.started)
+	{
+		pthread_mutex_unlock(&pacer.lock);
+		return;
+	}
+	before = pacer.late_start;
+	slot_before = pacer.late_start_slot;
+	late_start_apply(mode, rate);
+	changed = before != pacer.late_start || slot_before != pacer.late_start_slot;
+	if (before != pacer.late_start)
+		memset(&pacer.extended, 0, sizeof(pacer.extended));
+	pthread_mutex_unlock(&pacer.lock);
+	if (changed)
+		late_start_log("display.late_start, for the workload and scene now");
+}
+
+/* display.late_start and display.late_start_rate in force, as their settings spell them, for the performance report:
+a profile may set them for one workload context, and a simulator turns the extended one off */
+const char *frame_pacer_late_start_in_force(int *rate)
+{
+	const char *name;
+
+	pthread_mutex_lock(&pacer.lock);
+	name = pacer.late_start == LATE_START_CLASSIC ? "true" : pacer.late_start != LATE_START_EXTENDED ? "false" :
+		pacer.late_start_slot > 0.0 ? "extended" : "extended_all";
+	if (rate)
+		*rate = pacer.late_start_slot > 0.0 ? (int)(0.98 / pacer.late_start_slot + 0.5) : 0;
+	pthread_mutex_unlock(&pacer.lock);
+	return name;
 }
 
 /* A guest import, when the workload context, the scene class or the settings change: display.frames_in_flight_at_30
@@ -260,7 +334,7 @@ static int pacer_limit_now(void)
 void frame_pacer_frame_start(int may_wait)
 {
 	double now, wait = 0.0, aim = 0.0, allowed = 0.0, share;
-	int state = FRAME_PACER_START_OFF;
+	int state = FRAME_PACER_START_OFF, place = 0, counted = 0, chained = 0;
 
 	if (!pacer.started)
 		return;
@@ -291,14 +365,21 @@ void frame_pacer_frame_start(int may_wait)
 		;
 	else if (pacer.late_start == LATE_START_EXTENDED)
 	{
-		struct frame_pacer_extended_input in = frame_pacer_extended_asked(now, pacer.refresh, pacer.period, pacer.panel,
-			share, pacer.flight.limit, pacer.handed, pacer.shown_highest, pacer.shown_latest, pacer.late_start_slot);
-		struct frame_pacer_extended_start start = frame_pacer_extended_wait(&pacer.extended, &in);
+		struct frame_pacer_extended_input in;
+		struct frame_pacer_extended_start start;
+		double gpu_free, gpu_soonest;
 
+		place = frame_pacer_extended_share(share);
+		frame_pacer_extended_gpu_free(frame_pacer_extended_of(&pacer.extended, place), &pacer.costs, &gpu_free, &gpu_soonest);
+		in = frame_pacer_extended_asked(now, pacer.refresh, pacer.period, pacer.panel, share, pacer.flight.limit, pacer.handed,
+			pacer.shown_highest, pacer.shown_latest, pacer.late_start_slot, gpu_free, gpu_soonest);
+		start = frame_pacer_extended_start_for(&pacer.extended, &in);
 		wait = start.wait;
 		aim = start.aim;
 		allowed = start.allowed;
 		state = start.state;
+		counted = start.counted;
+		chained = start.chained;
 	}
 	/* (the late start as it was: only while a frame's share is one refresh; a cap or a scene class's rate below the
 	display's spaces frames out, which its aim does not follow) */
@@ -323,6 +404,9 @@ void frame_pacer_frame_start(int may_wait)
 	pacer.frame_aim = aim;
 	pacer.frame_allowed = allowed;
 	pacer.frame_state = state;
+	pacer.frame_place = place;
+	pacer.frame_counted = counted;
+	pacer.frame_chained = chained;
 	pacer.frame_started = now_seconds();
 	pthread_mutex_unlock(&pacer.lock);
 }
@@ -338,15 +422,18 @@ void frame_pacer_frame_finished(unsigned long number, double gpu_end, double gpu
 	if (!pacer.started || gpu_end <= 0.0)
 		return;
 	pthread_mutex_lock(&pacer.lock);
-	frame_pacer_extended_frame_finished(&pacer.extended, frame_pacer_extended_frames_find(&pacer.costs, number), gpu_end,
-		gpu_seconds, waited, now_seconds());
+	frame_pacer_extended_frame_finished(&pacer.extended, &pacer.costs, number, gpu_end, gpu_seconds, waited);
 	pthread_mutex_unlock(&pacer.lock);
 }
 
 void frame_pacer_pixels(double ratio)
 {
+	int place;
+
+	/* (every share's costs: the picture is the same size whatever the scene class's rate) */
 	pthread_mutex_lock(&pacer.lock);
-	frame_pacer_extended_scale(&pacer.extended, ratio);
+	for (place = 0; place < FRAME_PACER_EXTENDED_SHARES; place++)
+		frame_pacer_extended_scale(frame_pacer_extended_of(&pacer.extended, place), ratio);
 	pthread_mutex_unlock(&pacer.lock);
 }
 
@@ -444,7 +531,8 @@ int frame_pacer_frame_begin(struct frame_pacer_frame *frame, unsigned long numbe
 		if (pacer.late_start != LATE_START_EXTENDED)
 			frame_pacer_late_cost(&pacer.late, cpu + pacer.gpu_time);
 		/* (the extended late start's cost of the frame comes when the GPU finishes it: frame_pacer_frame_finished) */
-		frame_pacer_extended_frames_add(&pacer.costs, number, pacer.frame_started, cpu, pacer.frame_aim, pacer.frame_allowed);
+		frame_pacer_extended_frames_add(&pacer.costs, number, pacer.frame_started, cpu, pacer.frame_aim, pacer.frame_allowed,
+			pacer.frame_place, pacer.frame_counted, pacer.frame_chained);
 		frame->in_flight = (uint8_t)(pacer.handed - pacer.shown_highest > 255 ? 255 : pacer.handed - pacer.shown_highest);
 		pacer.waited_for_display = waits_for_display != 0;
 		pthread_mutex_unlock(&pacer.lock);
@@ -533,8 +621,11 @@ static void adapt_frame(const struct frame_pacer_frame *frame, double at, double
 		.gpu = gpu,
 		.grant_to_present = frame->granted > 0.0 && frame->presenting >= frame->granted ? frame->presenting - frame->granted :
 			-1.0,
-		/* (the late start's lead where it runs, else its starting lead: the compositor's share either way) */
-		.lead = pacer.late_start == LATE_START_CLASSIC ? frame_pacer_late_lead(&pacer.late) : FRAME_PACER_LATE_LEAD,
+		/* (the late start's lead where it runs, either kind's, else its starting lead: the compositor's share
+		every way) */
+		.lead = pacer.late_start == LATE_START_CLASSIC ? frame_pacer_late_lead(&pacer.late) :
+			pacer.late_start == LATE_START_EXTENDED ? frame_pacer_extended_lead(frame_pacer_extended_of(&pacer.extended,
+			frame_pacer_extended_share(frame_pacer_share(period, host_frame_rate_target())))) : FRAME_PACER_LATE_LEAD,
 		.slot_waited = frame->slot_waited,
 		.waited = frame->wait_began > 0.0 && frame->granted >= frame->wait_began ? frame->granted - frame->wait_began : 0.0,
 		.transition = frame->number <= pacer.drain_through,
@@ -605,7 +696,7 @@ void frame_pacer_presented(const struct frame_pacer_frame *frame, double at)
 			gpu_before = known->gpu_end > 0.0 ? at - known->gpu_end : 0.0;
 			allowed = known->allowed;
 		}
-		frame_pacer_extended_frame_shown(&pacer.extended, known, frame->aim, at, period, pacer.panel,
+		frame_pacer_extended_frame_shown(&pacer.extended, known, frame->aim, at, interval, period, pacer.panel,
 			frame_pacer_share(period, host_frame_rate_target()), now_seconds());
 	}
 	else
@@ -649,28 +740,34 @@ void frame_pacer_presented(const struct frame_pacer_frame *frame, double at)
 	}
 	if (frames && pacer.late_start == LATE_START_EXTENDED)
 	{
-		struct frame_pacer_extended starts;
+		struct frame_pacer_extended starts, *rules;
 
+		/* (the rules of the share of the display in force: a scene class at another rate has its own) */
 		pthread_mutex_lock(&pacer.lock);
-		starts = pacer.extended;
-		pacer.extended.late_starts = pacer.extended.no_fit = pacer.extended.held = pacer.extended.jumps = 0;
-		pacer.extended.behind = 0;
-		pacer.extended.slack_least = 0.0;
-		pacer.extended.misses = pacer.extended.pushed = pacer.extended.early = pacer.extended.offsets = 0;
-		pacer.extended.offset = 0.0;
+		rules = frame_pacer_extended_of(&pacer.extended, frame_pacer_extended_share(frame_pacer_share(period,
+			host_frame_rate_target())));
+		starts = *rules;
+		rules->late_starts = rules->no_fit = rules->held = rules->behind = rules->below = 0;
+		rules->slack_least = 0.0;
+		rules->misses = rules->cost_misses = rules->pushed = rules->early = rules->offsets = rules->late = 0;
+		rules->offset = 0.0;
 		pthread_mutex_unlock(&pacer.lock);
 		platform_log("frame pacer: of the last %lu frames shown, %lu came over 1.5 times their share of the display after the "
 			"one before (longest %.1f ms, of %lu intervals at %.1f Hz); extended late starts %lu, no fit %lu, behind %lu, "
-			"held %lu, cost jumps %lu, shown late %lu, pushed late %lu, shown early %lu, shown %.2f ms after aim (mean), "
-			"least slack %.2f ms, worst cost "
-			"%.1f ms (GPU %.1f, least CPU %.1f), lead %.1f ms (too short at %.1f); presents given up %lu", frames, late,
+			"held %lu, below rate %lu, shown late %lu (%lu for their cost), pushed late %lu, shown early %lu, shown %.2f ms "
+			"after aim (mean), least slack %.2f ms, worst cost %.1f ms (GPU %.1f, mean %.1f, least CPU %.1f), lead %.1f ms "
+			"(too short at %.1f), cost margin %.1f ms, GPU wait %.1f ms (trim %.1f); late budget %lu of %d, stops %lu "
+			"(last %.0f s)%s, the display's own %lu of %lu; presents given up %lu", frames, late,
 			longest * 1e3, intervals, period > 0.0 ? 1.0 / period : 0.0, starts.late_starts, starts.no_fit, starts.behind,
-			starts.held, starts.jumps, starts.misses, starts.pushed, starts.early,
+			starts.held, starts.below, starts.misses, starts.cost_misses, starts.pushed, starts.early,
 			starts.offsets ? starts.offset / (double)starts.offsets * 1e3 : 0.0, starts.slack_least * 1e3,
 			frame_pacer_extended_worst(starts.work, starts.count) * 1e3,
 			frame_pacer_extended_worst(starts.gpu, starts.count) * 1e3,
+			frame_pacer_extended_mean(starts.gpu, starts.count) * 1e3,
 			frame_pacer_extended_least(starts.cpu, starts.count) * 1e3, frame_pacer_extended_lead(&starts) * 1e3,
-			starts.lead_failed * 1e3, given_up);
+			starts.lead_failed * 1e3, starts.margin * 1e3, starts.gpu_wait * 1e3, starts.trim * 1e3, starts.late,
+			frame_pacer_extended_budget(&starts), starts.stops, starts.stop, starts.off ? ", stopped for good" : "",
+			starts.own_late, starts.own_shown, given_up);
 	}
 	else if (frames)
 	{
@@ -737,4 +834,11 @@ paces frames, and the value has nothing to limit). */
 void host_frames_in_flight_scene(int at_30)
 {
 	frame_pacer_in_flight_at_30_set(at_30);
+}
+
+/* A guest import, likewise: display.late_start (frame_pacer_late_start_mode's number) and display.late_start_rate in
+force. */
+void host_late_start_scene(int mode, int rate)
+{
+	frame_pacer_late_start_set(mode, rate);
 }

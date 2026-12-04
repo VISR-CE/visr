@@ -29,7 +29,7 @@ FILE_ONLY_PLAYER = {
     'display.point_light_limit', 'display.soft_particles', 'display.ambient_occlusion',
     'display.shadow_props', 'display.ui_redraw', 'display.ui_redraw_pictures', 'display.upscaled_textures_memory',
     # frame timing (candidates for tuning, not yet decided)
-    'display.frame_deadline', 'display.late_look', 'display.late_start', 'display.frame_source',
+    'display.frame_deadline', 'display.late_look', 'display.frame_source',
     'display.frames_in_flight', 'display.frame_spacing',
     # Apple Vision Pro: the window or immersive space, and aiming (menu rows come with the HEADSET screen)
     'display.immersive', 'display.stereo', 'display.theater_width', 'display.theater_distance',

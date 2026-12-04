@@ -32,10 +32,11 @@ struct load
 {
 	double cpu, gpu_fixed, gpu_pixels;  /* gpu_pixels: the per-pixel part at the full picture */
 	double cpu_noise, gpu_noise;        /* each frame adds up to this much, evenly spread */
+	double gpu_tail;                    /* and the GPU an exponential tail with this mean (0: none) */
 	long spike_frame;                   /* 0 none */
 	long spike_every;                   /* 0: only spike_frame; else every so many frames from it */
 	long tick_every;                    /* 0 none: every so many frames the CPU's work is tick_cpu longer (a game tick) */
-	double spike_cpu, tick_cpu;
+	double spike_cpu, spike_gpu, tick_cpu;
 	double rise_from, rise_to, fall_from, fall_to, risen; /* the GPU's per-pixel part times up to `risen` */
 	double full_pixels;
 	unsigned random;
@@ -70,6 +71,10 @@ static void load_cost(const struct sim *sim, long frame, double now, double *cpu
 	if (load->tick_every && frame % load->tick_every == 0)
 		*cpu += load->tick_cpu;
 	*gpu_fixed = load->gpu_fixed + load->gpu_noise * load_noise(load);
+	if (load->spike_gpu > 0.0 && load->spike_every && frame >= load->spike_frame && (frame - load->spike_frame) % load->spike_every == 0)
+		*gpu_fixed += load->spike_gpu;
+	if (load->gpu_tail > 0.0)
+		*gpu_fixed -= load->gpu_tail * log(1.0 - 0.999999 * load_noise(load));
 	*gpu_per_pixel = load->gpu_pixels * scale / (load->full_pixels > 0.0 ? load->full_pixels : 1.0);
 }
 
@@ -91,6 +96,40 @@ static struct sim *run(int mode, double panel, double link, double share, int li
 	return sim;
 }
 
+/* the same load with no late start and with the extended one, on a display that needs a frame 4.5 ms early and
+shows one in 1,000 late by itself, with frames that start at once reporting three quarters of their work (as measured
+on devices); *off and *extended are measured after a tenth of the frames */
+static void pair(double panel, double link, double share, int limit, struct load load, long frames, struct sim **off,
+	struct sim **extended, struct sim_result *baseline, struct sim_result *result)
+{
+	static struct load loads[2];
+
+	loads[0] = loads[1] = load;
+	*off = run(SIM_OFF, panel, link, share, limit, &loads[0], frames);
+	*extended = run(SIM_EXTENDED, panel, link, share, limit, &loads[1], frames);
+	(*off)->latch = (*extended)->latch = 0.0045;
+	(*off)->slip_every = (*extended)->slip_every = 1000;
+	(*extended)->unaimed_cost = 0.75;
+	(*extended)->slot_least = frame_pacer_extended_slot_least(FRAME_PACER_EXTENDED_RATE);
+	sim_run(*off, frames);
+	sim_run(*extended, frames);
+	*baseline = sim_measure(*off, frames / 10, frames);
+	*result = sim_measure(*extended, frames / 10, frames);
+}
+
+static void pair_row(const char *name, struct sim *off, struct sim *extended, const struct sim_result *baseline,
+	const struct sim_result *result)
+{
+	const struct frame_pacer_extended *rules = sim_rules(extended);
+
+	printf("%-40s read %5.1f (off %5.1f) fps %5.2f (off %5.2f) late %ld (off %ld) of %ld, aim %5.1f%%, lead %.1f margin %.1f, below %lu "
+		"stops %lu%s, GPU idle %.1f%% (off %.1f%%)\n", name, result->read_to_shown_median * 1e3,
+		baseline->read_to_shown_median * 1e3, result->rate, baseline->rate, result->late, baseline->late, result->frames,
+		100.0 * (double)result->engaged / (double)result->frames, frame_pacer_extended_lead(rules) * 1e3, rules->margin * 1e3,
+		rules->below, rules->stops, rules->off ? " (off)" : "", 100.0 * extended->gpu_idle / (extended->now - 100.0),
+		100.0 * off->gpu_idle / (off->now - 100.0));
+}
+
 static void finish(struct sim *sim)
 {
 	free(sim->frames);
@@ -102,7 +141,7 @@ static const char *mode_name(int mode)
 	return mode == SIM_OFF ? "off" : mode == SIM_CLASSIC ? "classic" : "extended";
 }
 
-static void row(const char *name, int mode, const struct sim *sim, long first)
+static void row(const char *name, int mode, struct sim *sim, long first)
 {
 	struct sim_result result = sim_measure(sim, first, sim->count);
 
@@ -110,7 +149,7 @@ static void row(const char *name, int mode, const struct sim *sim, long first)
 		name, mode_name(mode), result.read_to_shown_median * 1e3, result.read_to_shown_p95 * 1e3,
 		result.read_to_shown_worst * 1e3, result.rate, result.late,
 		100.0 * (double)result.engaged / (double)result.frames, result.missed, result.waited_mean * 1e3,
-		(mode == SIM_EXTENDED ? frame_pacer_extended_lead(&sim->extended) : frame_pacer_late_lead(&sim->classic)) * 1e3);
+		(mode == SIM_EXTENDED ? frame_pacer_extended_lead(sim_rules(sim)) : frame_pacer_late_lead(&sim->classic)) * 1e3);
 }
 
 static void table(void)
@@ -186,7 +225,7 @@ int main(int argc, char **argv)
 		if (verbose)
 			row("from two in flight", SIM_EXTENDED, extended, 0);
 		CHECK(result.missed == 0 && result.late == 0);
-		CHECK(extended->extended.misses == 0 && extended->extended.jumps == 0);
+		CHECK(sim_rules(extended)->misses == 0 && sim_rules(extended)->stops == 0);
 		result = sim_measure(extended, 600, 3000);
 		CHECK(result.engaged == result.frames);
 		/* the read is the cost and the lead before the screen, to within a millisecond; nothing waits in Present */
@@ -215,7 +254,7 @@ int main(int argc, char **argv)
 		CHECK(after.read_to_shown_p95 < 0.0038 + 0.0075 + FRAME_PACER_EXTENDED_LEAD + 0.001);
 		CHECK(fabs(after.rate - 120.0) < 0.1 && fabs(before.rate - 120.0) < 0.1);
 		/* noise alone is not a jump: late starts never stopped */
-		CHECK(extended->extended.jumps == 0 && extended->extended.held == 0);
+		CHECK(sim_rules(extended)->stops == 0 && sim_rules(extended)->held == 0);
 		finish(off);
 		finish(extended);
 	}
@@ -233,8 +272,8 @@ int main(int argc, char **argv)
 		CHECK(result.engaged == result.frames && result.missed == 0 && result.late == 0);
 		finish(extended);
 	}
-	/* ---- a spike: one frame's work takes 6 ms longer. One frame is shown late, late starts stop for a second and
-	come back without another */
+	/* ---- a spike: one frame's work takes 6 ms longer. One frame is shown late and nothing stops: the cost margin
+	answers for it, and the window has the cost for the next start */
 	{
 		struct load load = { .cpu = 0.002, .gpu_fixed = 0.003, .cpu_noise = 0.0003, .spike_frame = 3000, .spike_cpu = 0.006 };
 		struct sim *extended = run(SIM_EXTENDED, P120, P120, 1.0, 2, &load, 6000);
@@ -246,11 +285,11 @@ int main(int argc, char **argv)
 		if (verbose)
 			row("a 6 ms spike", SIM_EXTENDED, extended, 1200);
 		CHECK(result.late == 1);
-		CHECK(extended->extended.misses >= 1 && extended->extended.misses <= 2);
+		CHECK(sim_rules(extended)->misses >= 1 && sim_rules(extended)->misses <= 2);
 		for (index = 3000; index < 6000; index++)
 			held += extended->frames[index].state == FRAME_PACER_START_HELD;
-		CHECK(held >= 100 && held <= 140);
-		result = sim_measure(extended, 3400, 6000);
+		CHECK(held == 0 && sim_rules(extended)->stops == 0);
+		result = sim_measure(extended, 3040, 6000);
 		CHECK(result.engaged == result.frames && result.missed == 0);
 		finish(extended);
 	}
@@ -282,7 +321,7 @@ int main(int argc, char **argv)
 			{
 				row("dynamic resolution, load x1.5", mode ? SIM_EXTENDED : SIM_OFF, sim, 240);
 				printf("  lowest level %d, last level %d, jumps %lu, held %lu, no fit %lu\n", results[mode].level_low,
-					results[mode].level_last, sim->extended.jumps, sim->extended.held, sim->extended.no_fit);
+					results[mode].level_last, sim_rules(sim)->stops, sim_rules(sim)->held, sim_rules(sim)->no_fit);
 			}
 		}
 		CHECK(results[0].level_low > 0);
@@ -325,7 +364,7 @@ int main(int argc, char **argv)
 		extended = run(SIM_EXTENDED, P120, P120, 1.0, 2, &load, 4000);
 		sim_run(extended, 4000);
 		after = sim_measure(extended, 600, 4000);
-		CHECK(after.engaged == 0 && extended->extended.misses == 0);
+		CHECK(after.engaged == 0 && sim_rules(extended)->misses == 0);
 		CHECK(fabs(after.rate - before.rate) < 0.01 && after.late == before.late);
 		finish(off);
 		finish(extended);
@@ -392,11 +431,11 @@ int main(int argc, char **argv)
 		if (verbose)
 			row("a 5 ms latch", SIM_EXTENDED, extended, 3000);
 		if (verbose)
-			printf("  misses %lu pushed %lu failed %.1f\n", extended->extended.misses, extended->extended.pushed, extended->extended.lead_failed * 1e3);
-		CHECK(extended->extended.misses >= 1 && extended->extended.misses <= FRAME_PACER_EXTENDED_LEAD_MISSES);
+			printf("  misses %lu pushed %lu failed %.1f\n", sim_rules(extended)->misses, sim_rules(extended)->pushed, sim_rules(extended)->lead_failed * 1e3);
+		CHECK(sim_rules(extended)->misses >= 1 && sim_rules(extended)->misses <= FRAME_PACER_EXTENDED_LEAD_MISSES);
 		CHECK(result.missed == 0 && result.late == 0);
-		CHECK(frame_pacer_extended_lead(&extended->extended) >= 0.005);
-		CHECK(frame_pacer_extended_lead(&extended->extended) <= 0.0075);
+		CHECK(frame_pacer_extended_lead(sim_rules(extended)) >= 0.005);
+		CHECK(frame_pacer_extended_lead(sim_rules(extended)) <= 0.0075);
 		finish(extended);
 	}
 	/* ---- one frame in flight: the frame may not reach its Present before the frame before is shown, so only a
@@ -484,17 +523,20 @@ int main(int argc, char **argv)
 		if (verbose)
 		{
 			row("a spike every 1,500 frames", SIM_EXTENDED, extended, 1200);
-			printf("  misses %lu pushed %lu jumps %lu failed %.1f\n", extended->extended.misses, extended->extended.pushed,
-				extended->extended.jumps, extended->extended.lead_failed * 1e3);
+			printf("  misses %lu pushed %lu jumps %lu failed %.1f\n", sim_rules(extended)->misses, sim_rules(extended)->pushed,
+				sim_rules(extended)->stops, sim_rules(extended)->lead_failed * 1e3);
 		}
-		CHECK(extended->extended.misses >= 8 && extended->extended.misses <= 10);
+		CHECK(sim_rules(extended)->misses >= 8 && sim_rules(extended)->misses <= 10);
 		CHECK(result.late <= 10);
-		CHECK(extended->extended.lead_failed == 0.0);
-		CHECK(frame_pacer_extended_lead(&extended->extended) <= FRAME_PACER_EXTENDED_LEAD + FRAME_PACER_LATE_LEAD_STEP);
+		CHECK(sim_rules(extended)->lead_failed == 0.0);
+		CHECK(frame_pacer_extended_lead(sim_rules(extended)) <= FRAME_PACER_EXTENDED_LEAD + FRAME_PACER_LATE_LEAD_STEP);
 		finish(extended);
 	}
 	/* ---- the display shows one frame in 200 a refresh late by itself, and frames that start at once report three
-	quarters of their work (both measured on a 120 Hz phone): late starts stay on, and the lead does not grow */
+	quarters of their work (both measured on a 120 Hz phone, at 120 frames a second, where only "extended_all" acts):
+	the lead does not grow, because that many are the display's own on that grid. Five in 1,000 are over the late
+	budget, so late starts stop a few times; the stops show that the display is as late with no late start, the
+	budget takes those in, and late starts stay on */
 	{
 		struct load load = { .cpu = 0.0035, .gpu_fixed = 0.0038, .cpu_noise = 0.0003, .gpu_noise = 0.0003 };
 		struct load load_off = load;
@@ -511,12 +553,16 @@ int main(int argc, char **argv)
 		result = sim_measure(extended, 1200, 24000);
 		if (verbose)
 			printf("slips: engaged %ld of %ld, late %ld (off %ld), misses %lu pushed %lu lead %.1f failed %.1f read %.1f (off %.1f)\n",
-				result.engaged, result.frames, result.late, baseline.late, extended->extended.misses,
-				extended->extended.pushed, frame_pacer_extended_lead(&extended->extended) * 1e3,
-				extended->extended.lead_failed * 1e3, result.read_to_shown_median * 1e3, baseline.read_to_shown_median * 1e3);
-		CHECK(result.engaged > result.frames * 95 / 100);
+				result.engaged, result.frames, result.late, baseline.late, sim_rules(extended)->misses,
+				sim_rules(extended)->pushed, frame_pacer_extended_lead(sim_rules(extended)) * 1e3,
+				sim_rules(extended)->lead_failed * 1e3, result.read_to_shown_median * 1e3, baseline.read_to_shown_median * 1e3);
+		if (verbose)
+			printf("slips: stops %lu, the display's own %lu of %lu, budget %d\n", sim_rules(extended)->stops,
+				sim_rules(extended)->own_late, sim_rules(extended)->own_shown, frame_pacer_extended_budget(sim_rules(extended)));
+		CHECK(result.engaged > result.frames * 85 / 100 && !sim_rules(extended)->off);
+		CHECK(frame_pacer_extended_budget(sim_rules(extended)) >= FRAME_PACER_EXTENDED_LATE_BUDGET + 4);
 		CHECK(result.late <= baseline.late + 8);
-		CHECK(frame_pacer_extended_lead(&extended->extended) <= 0.0075);
+		CHECK(frame_pacer_extended_lead(sim_rules(extended)) <= 0.0075);
 		CHECK(result.read_to_shown_median < baseline.read_to_shown_median - 0.008);
 		finish(off);
 		finish(extended);
@@ -537,7 +583,7 @@ int main(int argc, char **argv)
 			struct sim *extended = run(SIM_EXTENDED, rates[index].panel, rates[index].link, rates[index].share, 2, &load, 3000);
 			struct sim_result result, baseline;
 
-			extended->slot_least = FRAME_PACER_EXTENDED_SLOT;
+			extended->slot_least = frame_pacer_extended_slot_least(FRAME_PACER_EXTENDED_RATE);
 			sim_run(off, 3000);
 			sim_run(extended, 3000);
 			baseline = sim_measure(off, 600, 3000);
@@ -568,18 +614,18 @@ int main(int argc, char **argv)
 
 			off->latch = extended->latch = latches[index];
 			off->slip_every = extended->slip_every = 1000;
-			extended->slot_least = FRAME_PACER_EXTENDED_SLOT;
+			extended->slot_least = frame_pacer_extended_slot_least(FRAME_PACER_EXTENDED_RATE);
 			sim_run(off, 36000);
 			sim_run(extended, 36000);
 			baseline = sim_measure(off, 3600, 36000);
 			result = sim_measure(extended, 3600, 36000);
-			lead = frame_pacer_extended_lead(&extended->extended);
+			lead = frame_pacer_extended_lead(sim_rules(extended));
 			if (verbose)
 				printf("60 Hz latch %.1f: engaged %ld of %ld, late %ld (off %ld), lead %.1f failed %.1f read %.1f (off %.1f)\n",
 					latches[index] * 1e3, result.engaged, result.frames, result.late, baseline.late, lead * 1e3,
-					extended->extended.lead_failed * 1e3, result.read_to_shown_median * 1e3, baseline.read_to_shown_median * 1e3);
+					sim_rules(extended)->lead_failed * 1e3, result.read_to_shown_median * 1e3, baseline.read_to_shown_median * 1e3);
 			CHECK(lead >= latches[index] && lead <= latches[index] + FRAME_PACER_LATE_LEAD_STEP);
-			CHECK(fabs(lead - (extended->extended.lead_failed + FRAME_PACER_EXTENDED_LEAD_MARGIN)) < 1e-9);
+			CHECK(fabs(lead - (sim_rules(extended)->lead_failed + FRAME_PACER_EXTENDED_LEAD_MARGIN)) < 1e-9);
 			CHECK(result.engaged == result.frames);
 			CHECK(result.late <= result.frames / 1000);
 			CHECK(result.read_to_shown_median < 0.5 * baseline.read_to_shown_median);
@@ -599,61 +645,271 @@ int main(int argc, char **argv)
 		off->latch = extended->latch = 0.0045;
 		off->slip_every = extended->slip_every = 1000;
 		extended->unaimed_cost = 0.75;
-		extended->slot_least = FRAME_PACER_EXTENDED_SLOT;
+		extended->slot_least = frame_pacer_extended_slot_least(FRAME_PACER_EXTENDED_RATE);
 		sim_run(off, 36000);
 		sim_run(extended, 36000);
 		baseline = sim_measure(off, 3600, 36000);
 		result = sim_measure(extended, 3600, 36000);
 		if (verbose)
 			printf("heavy 60 class: engaged %ld of %ld, late %ld (off %ld), lead %.1f read %.1f (off %.1f) fps %.1f\n",
-				result.engaged, result.frames, result.late, baseline.late, frame_pacer_extended_lead(&extended->extended) * 1e3,
+				result.engaged, result.frames, result.late, baseline.late, frame_pacer_extended_lead(sim_rules(extended)) * 1e3,
 				result.read_to_shown_median * 1e3, baseline.read_to_shown_median * 1e3, result.rate);
 		CHECK(result.engaged == result.frames && fabs(result.rate - 60.0) < 0.1);
 		CHECK(result.late <= result.frames / 1000);
-		CHECK(fabs(frame_pacer_extended_lead(&extended->extended) - FRAME_PACER_EXTENDED_LEAD) < 1e-12);
+		CHECK(fabs(frame_pacer_extended_lead(sim_rules(extended)) - FRAME_PACER_EXTENDED_LEAD) < 1e-12);
 		CHECK(result.read_to_shown_median < 0.65 * baseline.read_to_shown_median);
 		finish(off);
+		finish(extended);
+	}
+	/* ---- the GPU as the limit, where dynamic resolution keeps it (85 to 96% of a slot) and a little over: the
+	frame rate and the late frames of no late start, an aim on nearly every frame, and the read a quarter or more
+	nearer the screen. Bug classes: a cost that includes time spent waiting for what the start itself moves (the
+	wait for the GPU, which made the budget climb), and a decision about a sustained state made from the worst single
+	frame (one GPU time over a slot in 32 turned late starts off) */
+	{
+		static const struct { const char *name; double panel, share; struct load load; int over; } cases[] = {
+			{ "60 Hz, GPU 84 to 96%", P60, 1.0, { .cpu = 0.007, .gpu_fixed = 0.014, .cpu_noise = 0.001, .gpu_noise = 0.002 }, 0 },
+			{ "60 Hz, GPU 84 to 96% and a tail", P60, 1.0,
+				{ .cpu = 0.007, .gpu_fixed = 0.014, .cpu_noise = 0.001, .gpu_noise = 0.002, .gpu_tail = 0.0005 }, 0 },
+			{ "60 Hz, light and a tail", P60, 1.0,
+				{ .cpu = 0.005, .gpu_fixed = 0.009, .cpu_noise = 0.001, .gpu_noise = 0.001, .gpu_tail = 0.0008 }, 0 },
+			{ "60 on 120 Hz, GPU 84 to 96%", P120, 2.0, { .cpu = 0.007, .gpu_fixed = 0.014, .cpu_noise = 0.001, .gpu_noise = 0.002 }, 0 },
+			{ "60 Hz, a +4 ms GPU spike every 97th", P60, 1.0,
+				{ .cpu = 0.007, .gpu_fixed = 0.014, .cpu_noise = 0.001, .gpu_noise = 0.002, .spike_frame = 97, .spike_every = 97,
+				.spike_gpu = 0.004 }, 0 },
+			{ "30 on 60 Hz, GPU 84 to 96%", P60, 2.0, { .cpu = 0.014, .gpu_fixed = 0.028, .cpu_noise = 0.002, .gpu_noise = 0.004 }, 0 },
+			{ "60 Hz, GPU 90 to 105%", P60, 1.0, { .cpu = 0.007, .gpu_fixed = 0.015, .cpu_noise = 0.001, .gpu_noise = 0.0025 }, 1 },
+			{ "60 on 120 Hz, GPU 90 to 105%", P120, 2.0, { .cpu = 0.007, .gpu_fixed = 0.015, .cpu_noise = 0.001, .gpu_noise = 0.0025 }, 1 },
+		};
+		unsigned place;
+
+		for (place = 0; place < sizeof(cases) / sizeof(cases[0]); place++)
+		{
+			struct sim *off, *extended;
+			struct sim_result baseline, result;
+			const struct frame_pacer_extended *rules;
+
+			pair(cases[place].panel, cases[place].panel, cases[place].share, 2, cases[place].load, 36000, &off, &extended,
+				&baseline, &result);
+			rules = sim_rules(extended);
+			if (verbose)
+				pair_row(cases[place].name, off, extended, &baseline, &result);
+			CHECK(fabs(result.rate - baseline.rate) < 0.005 * baseline.rate);
+			CHECK(result.read_to_shown_median < 0.75 * baseline.read_to_shown_median);
+			/* (the cost's own window never holds more than the frame's work: the wait for the GPU is not in it) */
+			CHECK(frame_pacer_extended_worst(rules->work, rules->count) < cases[place].load.cpu + cases[place].load.cpu_noise +
+				cases[place].load.gpu_fixed + cases[place].load.gpu_noise + cases[place].load.spike_gpu +
+				20.0 * cases[place].load.gpu_tail + 0.001);
+			if (!cases[place].over)
+			{
+				/* within one late frame in 1,000 of no late start, and nothing stopped */
+				/* the display's own late frames (which a line of two frames sometimes hides) and one more in 2,000 */
+				CHECK(result.late <= (baseline.late > result.frames / 1000 ? baseline.late : result.frames / 1000) +
+					result.frames / 2000);
+				CHECK(result.engaged >= result.frames * 99 / 100 && rules->stops == 0 && rules->below == 0);
+			}
+			else
+			{
+				/* at the edge of the rate a long frame now and then costs a refresh that a line of two frames would
+				have hidden: the late budget holds them to its number over the display's own */
+				CHECK(result.late <= baseline.late + (FRAME_PACER_EXTENDED_LATE_BUDGET * result.frames) / 1000);
+				CHECK(result.engaged >= result.frames * 90 / 100 && !rules->off);
+			}
+			finish(off);
+			finish(extended);
+		}
+	}
+	/* ---- below its rate, the GPU the limit throughout: the frame rate of no late start, because every frame's
+	Present meets the GPU becoming free, and the read a quarter or more nearer the screen, because none waits in line
+	for it. Bug class: a start timed for a refresh alone leaves the GPU idle below the frame rate */
+	{
+		static const struct { const char *name; double panel, share; int limit; struct load load; long report_late_every; } cases[] = {
+			{ "60 Hz, GPU 108 to 126%", P60, 1.0, 2, { .cpu = 0.007, .gpu_fixed = 0.018, .cpu_noise = 0.001, .gpu_noise = 0.003 }, 0 },
+			{ "60 on 120 Hz, GPU 108 to 126%", P120, 2.0, 2, { .cpu = 0.007, .gpu_fixed = 0.018, .cpu_noise = 0.001, .gpu_noise = 0.003 }, 0 },
+			{ "30 on 60 Hz, GPU 102 to 120%", P60, 2.0, 2, { .cpu = 0.014, .gpu_fixed = 0.034, .cpu_noise = 0.002, .gpu_noise = 0.006 }, 0 },
+			/* (a report of the GPU's end that comes 20 ms late, every seventh frame: the GPU is taken for busy longer
+			than it is, and the measured waits bring the start back) */
+			{ "60 on 120 Hz, GPU 108 to 126%, late reports", P120, 2.0, 2,
+				{ .cpu = 0.007, .gpu_fixed = 0.018, .cpu_noise = 0.001, .gpu_noise = 0.003 }, 7 },
+			/* (one frame in flight: the GPU's time and the lead pass the one slot, so no start helps and every frame
+			starts at once, as with no late start) */
+			{ "60 Hz, GPU 108 to 126%, one in flight", P60, 1.0, 1, { .cpu = 0.007, .gpu_fixed = 0.018, .cpu_noise = 0.001, .gpu_noise = 0.003 }, 0 },
+		};
+		unsigned place;
+
+		for (place = 0; place < sizeof(cases) / sizeof(cases[0]); place++)
+		{
+			static struct load loads[2];
+			struct sim *off, *extended;
+			struct sim_result baseline, result;
+
+			loads[0] = loads[1] = cases[place].load;
+			off = run(SIM_OFF, cases[place].panel, cases[place].panel, cases[place].share, cases[place].limit, &loads[0], 36000);
+			extended = run(SIM_EXTENDED, cases[place].panel, cases[place].panel, cases[place].share, cases[place].limit, &loads[1], 36000);
+			off->latch = extended->latch = 0.0045;
+			extended->unaimed_cost = 0.75;
+			extended->slot_least = frame_pacer_extended_slot_least(FRAME_PACER_EXTENDED_RATE);
+			extended->report_late_every = cases[place].report_late_every;
+			extended->report_late = 0.020;
+			sim_run(off, 36000);
+			sim_run(extended, 36000);
+			baseline = sim_measure(off, 3600, 36000);
+			result = sim_measure(extended, 3600, 36000);
+			if (verbose)
+				pair_row(cases[place].name, off, extended, &baseline, &result);
+			CHECK(fabs(result.rate - baseline.rate) < (cases[place].report_late_every ? 0.01 : 0.005) * baseline.rate);
+			CHECK(sim_rules(extended)->stops == 0 && !sim_rules(extended)->off);
+			if (cases[place].limit == 1)
+				CHECK(result.engaged == 0 && fabs(result.read_to_shown_median - baseline.read_to_shown_median) < 0.0005);
+			else
+			{
+				CHECK(result.engaged >= result.frames * 99 / 100);
+				CHECK(extended->gpu_idle < 0.02 * (extended->now - 100.0));
+				CHECK(result.read_to_shown_median < 0.75 * baseline.read_to_shown_median);
+				CHECK(result.waited_mean < 0.001);
+			}
+			finish(off);
+			finish(extended);
+		}
+	}
+	/* ---- a display that shows a frame with an aim a whole slot late eight times in 1,000, whatever its lead (a
+	120 Hz phone at 60 frames a second did; with no late start it does not): on that grid so few are no reason to
+	grow the lead, which did not help on the phone either. They are the late budget's: each stop is longer, and late
+	starts end off. Over the run the late frames stay within the budget's number of no late start. Bug class: a stop rule that measures something other than the
+	bar the feature is judged by */
+	{
+		struct load load = { .cpu = 0.0035, .gpu_fixed = 0.0038, .cpu_noise = 0.0003, .gpu_noise = 0.0003 }, load_off = load;
+		struct sim *off = run(SIM_OFF, P120, P120, 2.0, 2, &load_off, 72000);
+		struct sim *extended = run(SIM_EXTENDED, P120, P120, 2.0, 2, &load, 72000);
+		struct sim_result result, baseline;
+
+		off->latch = extended->latch = 0.0045;
+		extended->slip_aimed_every = 125;
+		extended->slip_aimed_refreshes = 2;
+		sim_run(off, 72000);
+		sim_run(extended, 72000);
+		baseline = sim_measure(off, 600, 72000);
+		result = sim_measure(extended, 600, 72000);
+		if (verbose)
+			pair_row("aimed frames late 8 in 1,000", off, extended, &baseline, &result);
+		CHECK(sim_rules(extended)->off && sim_rules(extended)->stops == 7);
+		CHECK(fabs(frame_pacer_extended_lead(sim_rules(extended)) - FRAME_PACER_EXTENDED_LEAD) < 1e-12);
+		CHECK(result.late <= baseline.late + (FRAME_PACER_EXTENDED_LATE_BUDGET * result.frames) / 1000);
+		/* and the last frames are those of no late start */
+		result = sim_measure(extended, 66000, 72000);
+		CHECK(result.engaged == 0 && result.late == 0);
+		finish(off);
+		finish(extended);
+	}
+	/* ---- a 120 Hz panel at 60 frames a second that shows a frame with an aim one panel refresh late ten times in
+	1,000 (a 120 Hz tablet did, fewer than with no late start): those are steps, 25 ms since the frame before, not
+	late frames by the tier's rule, and the display's own on that grid. Nothing stops and the lead stays */
+	{
+		struct load load = { .cpu = 0.0035, .gpu_fixed = 0.0038, .cpu_noise = 0.0003, .gpu_noise = 0.0003 };
+		struct sim *extended = run(SIM_EXTENDED, P120, P120, 2.0, 2, &load, 36000);
+		struct sim_result result;
+
+		extended->latch = 0.0045;
+		extended->slip_aimed_every = 100;
+		extended->slip_aimed_refreshes = 1;
+		sim_run(extended, 36000);
+		result = sim_measure(extended, 600, 36000);
+		if (verbose)
+			printf("steps: engaged %ld of %ld, late %ld, stops %lu, lead %.1f\n", result.engaged, result.frames, result.late,
+				sim_rules(extended)->stops, frame_pacer_extended_lead(sim_rules(extended)) * 1e3);
+		CHECK(result.engaged == result.frames && sim_rules(extended)->late == 0 && sim_rules(extended)->stops == 0);
+		CHECK(fabs(frame_pacer_extended_lead(sim_rules(extended)) - FRAME_PACER_EXTENDED_LEAD) < 1e-12);
+		finish(extended);
+	}
+	/* ---- a game that goes between a scene class at 30 and one at 60 every ten seconds, on a display that needs a
+	frame 5.5 ms early: each share of the display keeps its own lead, found once, and going back to a share finds it
+	as it was left */
+	{
+		struct load load = { .cpu = 0.004, .gpu_fixed = 0.005, .cpu_noise = 0.0003, .gpu_noise = 0.0003 };
+		struct sim *extended = run(SIM_EXTENDED, P60, P60, 1.0, 2, &load, 36000);
+		struct frame_pacer_extended *at_60 = frame_pacer_extended_of(&extended->extended, frame_pacer_extended_share(1.0));
+		struct frame_pacer_extended *at_30 = frame_pacer_extended_of(&extended->extended, frame_pacer_extended_share(2.0));
+		double lead_60, lead_30;
+		unsigned long stops;
+		long span;
+
+		extended->latch = 0.0055;
+		for (span = 0; span < 12; span++)
+		{
+			extended->share = span & 1 ? 2.0 : 1.0;
+			sim_run(extended, span & 1 ? 300 : 600);
+		}
+		CHECK(at_60->lead > FRAME_PACER_EXTENDED_LEAD && at_30->lead > FRAME_PACER_EXTENDED_LEAD);
+		CHECK(at_60->lead_failed > 0.0 && at_30->lead_failed > 0.0);
+		lead_60 = at_60->lead;
+		lead_30 = at_30->lead;
+		/* (finding a lead on a 60 Hz grid takes four late frames, one more than the budget lets by: a stop of
+		the first length each) */
+		stops = at_60->stops + at_30->stops;
+		CHECK(stops <= 2);
+		for (span = 0; span < 20; span++)
+		{
+			extended->share = span & 1 ? 2.0 : 1.0;
+			sim_run(extended, span & 1 ? 300 : 600);
+		}
+		if (verbose)
+			printf("30 and 60 by turns: lead %.1f then %.1f at 60, %.1f then %.1f at 30; misses %lu at 60, %lu at 30; stops %lu then %lu and %lu, late %lu and %lu, cost misses %lu and %lu, margin %.1f %.1f\n",
+				lead_60 * 1e3, at_60->lead * 1e3, lead_30 * 1e3, at_30->lead * 1e3, at_60->misses, at_30->misses, stops, at_60->stops, at_30->stops, at_60->late, at_30->late, at_60->cost_misses, at_30->cost_misses, at_60->margin * 1e3, at_30->margin * 1e3);
+		CHECK(at_60->lead == lead_60 && at_30->lead == lead_30 && at_60->stops + at_30->stops == stops);
+		finish(extended);
+	}
+	/* ---- a load that rises by half over two seconds, with no jump rule: the window has each new cost for the
+	next start, a late frame on the way grows the cost margin, and nothing stops */
+	{
+		struct load load = { .cpu = 0.004, .gpu_fixed = 0.001, .gpu_pixels = 0.006, .cpu_noise = 0.0005, .gpu_noise = 0.0005,
+			.rise_from = 20.0, .rise_to = 22.0, .fall_from = 1e9, .fall_to = 2e9, .risen = 1.5, .full_pixels = 1.0 };
+		struct sim *extended = run(SIM_EXTENDED, P60, P60, 1.0, 2, &load, 3000);
+		struct sim_result result;
+
+		extended->latch = 0.0045;
+		sim_run(extended, 3000);
+		result = sim_measure(extended, 600, 3000);
+		if (verbose)
+			row("a load rising by half in 2 s", SIM_EXTENDED, extended, 600);
+		CHECK(result.engaged == result.frames && sim_rules(extended)->stops == 0);
+		CHECK(result.late <= FRAME_PACER_EXTENDED_LATE_BUDGET);
 		finish(extended);
 	}
 	/* ---- the rules alone */
 	{
 		struct frame_pacer_extended late;
-		struct frame_pacer_extended_input in = { 10.0, 10.0, P60, P120, 1.0, 2, 0, 0.0, 0.0 };
+		struct frame_pacer_extended_input in = { 10.0, 10.0, P60, P120, 1.0, 2, 0, 0.0, 0.0, 0.0, 0.0 };
 		struct frame_pacer_extended_start start;
 		int index;
 
 		memset(&late, 0, sizeof(late));
 		/* too little history */
 		start = frame_pacer_extended_wait(&late, &in);
-		CHECK(start.state == FRAME_PACER_START_NO_FIT && start.wait == 0.0 && start.aim == 0.0);
+		CHECK(start.state == FRAME_PACER_START_NO_FIT && start.wait == 0.0 && start.aim == 0.0 && !start.counted);
 		for (index = 0; index < FRAME_PACER_LATE_WINDOW; index++)
-			frame_pacer_extended_cost(&late, 0.010, 0.006, 0.004, 0.0, 9.0);
+			frame_pacer_extended_cost(&late, 0.010, 0.006, 0.004, 0.0);
 		/* nothing shown lately: the first refresh of the panel the frame can make */
 		in.now = 10.001;
 		start = frame_pacer_extended_wait(&late, &in);
 		CHECK(start.state == FRAME_PACER_START_ENGAGED && fabs(start.aim - (10.0 + 2.0 * P120)) < 1e-9);
 		CHECK(fabs(start.wait - (start.aim - 0.010 - FRAME_PACER_EXTENDED_LEAD - in.now)) < 1e-9 && fabs(start.allowed - 0.010) < 1e-12);
+		CHECK(start.counted && !start.chained);
 		/* shown on a panel refresh between the link's (a 60 cap on a 120 Hz panel): a frame one panel refresh late
-		is late, though that is half a link period. One late frame alone stops nothing */
+		missed its aim, though that is half a link period and no late frame by the tier's rule (25 ms since the frame
+		before is a step). It cost too much (its GPU work ended under a lead before its aim): the cost margin grows,
+		and nothing stops */
 		frame_pacer_extended_shown(&late, start.aim, start.aim + P120, 0.001, frame_pacer_extended_step(P60, P120), P60,
-			10.03);
-		CHECK(late.misses == 1 && late.holdoff_until == 0.0);
+			P60 + P120, 1, 10.03);
+		CHECK(late.misses == 1 && late.cost_misses == 1 && late.holdoff_until == 0.0 && late.late == 0);
+		CHECK(fabs(late.margin - FRAME_PACER_EXTENDED_COST_STEP) < 1e-12 && late.lead_failed == 0.0);
 		in.now = 10.04;
-		CHECK(frame_pacer_extended_wait(&late, &in).state == FRAME_PACER_START_ENGAGED);
+		start = frame_pacer_extended_wait(&late, &in);
+		CHECK(start.state == FRAME_PACER_START_ENGAGED && fabs(start.allowed - 0.010 - FRAME_PACER_EXTENDED_COST_STEP) < 1e-12);
 		/* the frames behind it, pushed late with it, are the same event */
-		frame_pacer_extended_shown(&late, 10.04, 10.04 + P60, 0.006, P120, P60, 10.03 + 3.0 * P60);
-		CHECK(late.misses == 1 && late.pushed == 1 && late.holdoff_until == 0.0);
-		/* a second frame late for its cost within a second stops late starts. (Their GPU work ended under a lead
-		before their aims: they cost too much, and the lead is not marked too short.) */
-		frame_pacer_extended_shown(&late, 10.4, 10.4 + P60, 0.001, P120, P60, 10.5);
-		CHECK(late.misses == 2 && late.holdoff == FRAME_PACER_EXTENDED_HOLDOFF && fabs(late.holdoff_until - 11.5) < 1e-9);
-		CHECK(late.lead_failed == 0.0 && fabs(frame_pacer_extended_lead(&late) - FRAME_PACER_EXTENDED_LEAD) < 1e-12);
-		in.now = 10.6;
-		CHECK(frame_pacer_extended_wait(&late, &in).state == FRAME_PACER_START_HELD);
-		/* (a frame shown late while they are stopped changes nothing; nor does a load) */
-		frame_pacer_extended_shown(&late, 10.5, 10.5 + P60, 0.006, P120, P60, 10.9);
-		frame_pacer_extended_shown(&late, 10.5, 10.5 + 0.3, 0.006, P120, P60, 10.9);
-		CHECK(late.misses == 2 && late.pushed == 2);
+		frame_pacer_extended_shown(&late, 10.04, 10.04 + P60, 0.006, P120, P60, P60, 1, 10.03 + 3.0 * P60);
+		CHECK(late.misses == 1 && late.pushed == 1 && fabs(late.margin - FRAME_PACER_EXTENDED_COST_STEP) < 1e-12);
+		/* a margin that is as long as it may be answers for no more late frames: they are the late budget's */
+		late.margin = 0.0;
 		/* frames shown late whose GPU end is not known say nothing about the lead: however many, it does not grow */
 		{
 			struct frame_pacer_extended unknown;
@@ -662,9 +918,90 @@ int main(int argc, char **argv)
 			memset(&unknown, 0, sizeof(unknown));
 			for (late_frames = 0; late_frames < 3 * FRAME_PACER_EXTENDED_LEAD_MISSES; late_frames++)
 				frame_pacer_extended_shown(&unknown, 50.0 + 2.0 * late_frames, 50.0 + 2.0 * late_frames + P60, (double)NAN,
-					P120, P60, 50.1 + 2.0 * late_frames);
+					P120, P60, 2.0 * P60, 0, 50.1 + 2.0 * late_frames);
 			CHECK(unknown.misses == 3 * FRAME_PACER_EXTENDED_LEAD_MISSES && unknown.lead_misses == 0);
 			CHECK(unknown.lead_failed == 0.0 && fabs(frame_pacer_extended_lead(&unknown) - FRAME_PACER_EXTENDED_LEAD) < 1e-12);
+			CHECK(unknown.cost_misses == unknown.misses && unknown.stops == 0);
+		}
+		/* the late budget: frames with an aim on a device that holds its rate, shown late by the tier's rule (an
+		interval over one and a half slots) with neither the lead nor the margin left to answer for them. The budget's
+		number among a window change nothing; one more stops late starts, for longer each time the next stop comes
+		within a window of starting again, and after the longest stop twice they stay off */
+		{
+			struct frame_pacer_extended budget;
+			struct frame_pacer_extended_input asked = { 0.0, 0.0, P60, 0.0, 1.0, 2, 0, 0.0, 0.0, 0.0, 0.0 };
+			double now = 100.0, stop = FRAME_PACER_EXTENDED_STOP;
+			int stops = 0;
+
+			memset(&budget, 0, sizeof(budget));
+			budget.margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * P60;
+			for (index = 0; index < FRAME_PACER_LATE_WINDOW; index++)
+				frame_pacer_extended_cost(&budget, 0.006, 0.003, 0.003, 0.0);
+			/* (a frame not the budget's is not counted, however late; nor is a load) */
+			frame_pacer_extended_shown(&budget, 0.0, now, (double)NAN, P60, P60, 3.0 * P60, 0, now);
+			frame_pacer_extended_shown(&budget, 0.0, now, (double)NAN, P60, P60, 0.3, 1, now);
+			CHECK(budget.late == 0 && budget.counted == 1);
+			for (index = 0; index < FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
+			{
+				now += 1.0;
+				frame_pacer_extended_shown(&budget, 0.0, now, (double)NAN, P60, P60, 2.0 * P60, 1, now);
+			}
+			CHECK(budget.late == FRAME_PACER_EXTENDED_LATE_BUDGET && budget.stops == 0 && budget.holdoff_until == 0.0);
+			/* (a window of frames on time later, the budget is whole again) */
+			for (index = 0; index < FRAME_PACER_EXTENDED_LATE_WINDOW; index++)
+				frame_pacer_extended_shown(&budget, 0.0, now, (double)NAN, P60, P60, P60, 1, now);
+			for (index = 0; index < FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
+			{
+				now += 1.0;
+				frame_pacer_extended_shown(&budget, 0.0, now, (double)NAN, P60, P60, 2.0 * P60, 1, now);
+			}
+			CHECK(budget.stops == 0);
+			while (!budget.off && stops < 20)
+			{
+				/* one more: over the budget */
+				now += 1.0;
+				frame_pacer_extended_shown(&budget, 0.0, now, (double)NAN, P60, P60, 2.0 * P60, 1, now);
+				stops++;
+				CHECK(budget.stops == (unsigned long)stops && fabs(budget.holdoff_until - (now + stop)) < 1e-9);
+				asked.now = now + 0.5 * stop;
+				CHECK(frame_pacer_extended_wait(&budget, &asked).state == FRAME_PACER_START_HELD);
+				/* (frames shown during a stop are not counted) */
+				frame_pacer_extended_shown(&budget, 0.0, asked.now, (double)NAN, P60, P60, 2.0 * P60, 1, asked.now);
+				CHECK(budget.stops == (unsigned long)stops);
+				now += stop;
+				if (budget.off)
+					break;
+				asked.now = now + 0.001;
+				CHECK(frame_pacer_extended_wait(&budget, &asked).state == FRAME_PACER_START_ENGAGED);
+				/* the budget again, at once */
+				for (index = 0; index < FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
+				{
+					now += 1.0;
+					frame_pacer_extended_shown(&budget, 0.0, now, (double)NAN, P60, P60, 2.0 * P60, 1, now);
+				}
+				stop = stop * 2.0 > FRAME_PACER_EXTENDED_STOP_MAXIMUM ? FRAME_PACER_EXTENDED_STOP_MAXIMUM : stop * 2.0;
+			}
+			/* 2, 4, 8, 16, 32, 64 and 64 seconds */
+			CHECK(budget.off && stops == 7 && stop == FRAME_PACER_EXTENDED_STOP_MAXIMUM);
+			asked.now = now + 1000.0;
+			CHECK(frame_pacer_extended_wait(&budget, &asked).state == FRAME_PACER_START_HELD);
+			/* a stop that comes a window or more after late starts began again is the first length again */
+			memset(&budget, 0, sizeof(budget));
+			budget.margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * P60;
+			for (index = 0; index <= FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
+				frame_pacer_extended_shown(&budget, 0.0, 200.0 + index, (double)NAN, P60, P60, 2.0 * P60, 1, 200.0 + index);
+			CHECK(budget.stops == 1 && budget.stop == FRAME_PACER_EXTENDED_STOP);
+			for (index = 0; index < FRAME_PACER_EXTENDED_LATE_WINDOW; index++)
+				frame_pacer_extended_shown(&budget, 0.0, 300.0, (double)NAN, P60, P60, P60, 1, 300.0);
+			for (index = 0; index <= FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
+				frame_pacer_extended_shown(&budget, 0.0, 400.0 + index, (double)NAN, P60, P60, 2.0 * P60, 1, 400.0 + index);
+			CHECK(budget.stops == 2 && budget.stop == FRAME_PACER_EXTENDED_STOP);
+			/* a late frame that grew the cost margin is not the budget's: the margin is the answer to it */
+			memset(&budget, 0, sizeof(budget));
+			for (index = 0; index < 2 * FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
+				frame_pacer_extended_shown(&budget, 500.0 + index, 500.0 + index + P60, 0.001, P60, P60, 2.0 * P60, 1,
+					500.0 + index + P60);
+			CHECK(budget.late == 0 && budget.stops == 0 && budget.cost_misses == 2 * FRAME_PACER_EXTENDED_LATE_BUDGET);
 		}
 		/* each frame's GPU sum by its slot's tag: a late buffer of a frame whose slot went to the frame eight later is
 		counted toward nothing, and a take for a frame that never added is 0 */
@@ -698,61 +1035,97 @@ int main(int argc, char **argv)
 		/* the frames between Present and shown, by number (what the host keeps): a place goes to the frame
 		FRAME_PACER_EXTENDED_FRAMES later, after which the earlier frame's reports are a frame that is gone */
 		{
-			struct frame_pacer_extended rules;
+			struct frame_pacer_extended_set set;
+			struct frame_pacer_extended *rules = frame_pacer_extended_of(&set, 0);
 			struct frame_pacer_extended_frames frames;
 			unsigned long first = 5, wrapped = first + FRAME_PACER_EXTENDED_FRAMES;
+			double expected, soonest;
 
-			memset(&rules, 0, sizeof(rules));
+			memset(&set, 0, sizeof(set));
 			memset(&frames, 0, sizeof(frames));
 			CHECK(!frame_pacer_extended_frames_find(&frames, first) && !frame_pacer_extended_frames_find(&frames, 0));
+			frame_pacer_extended_gpu_free(rules, &frames, &expected, &soonest);
+			CHECK(expected == 0.0 && soonest == 0.0);
 			/* (a report for a frame never added counts nothing) */
-			frame_pacer_extended_frame_finished(&rules, frame_pacer_extended_frames_find(&frames, first), 60.008, 0.004, 0.0,
-				60.008);
-			CHECK(rules.count == 0);
-			frame_pacer_extended_frames_add(&frames, first, 60.0, 0.003, 60.0 + P60, 0.008);
+			frame_pacer_extended_frame_finished(&set, &frames, first, 60.008, 0.004, 0.0);
+			CHECK(rules->count == 0);
+			frame_pacer_extended_frames_add(&frames, first, 60.0, 0.003, 60.0 + P60, 0.008, 0, 1, 0);
 			CHECK(frame_pacer_extended_frames_find(&frames, first) && !frame_pacer_extended_frames_find(&frames, wrapped));
 			/* the shown notice before the GPU's report (the handlers are on different threads): the frame was late, and
 			with its GPU end unknown that says nothing about the lead */
-			frame_pacer_extended_frame_shown(&rules, frame_pacer_extended_frames_find(&frames, first), 60.0 + P60,
-				60.0 + 2.0 * P60, P60, P60, 1.0, 60.04);
-			CHECK(rules.misses == 1 && rules.lead_misses == 0);
-			/* the report still counts the frame's work: 8 ms from its start, less a millisecond waiting for the display */
-			frame_pacer_extended_frame_finished(&rules, frame_pacer_extended_frames_find(&frames, first), 60.008, 0.004, 0.001,
-				60.05);
-			CHECK(rules.count == 1 && fabs(rules.work[0] - 0.007) < 1e-12 && fabs(rules.gpu[0] - 0.004) < 1e-12 &&
-				fabs(rules.cpu[0] - 0.003) < 1e-12);
-			CHECK(fabs(frame_pacer_extended_frames_find(&frames, first)->gpu_end - 60.008) < 1e-12);
+			frame_pacer_extended_frame_shown(&set, frame_pacer_extended_frames_find(&frames, first), 60.0 + P60,
+				60.0 + 2.0 * P60, 2.0 * P60, P60, P60, 1.0, 60.04);
+			CHECK(rules->misses == 1 && rules->lead_misses == 0);
+			/* the frame before it is not known: its wait for the GPU cannot be told from its work, and its report
+			counts nothing but its GPU end */
+			frame_pacer_extended_frame_finished(&set, &frames, first, 60.008, 0.004, 0.001);
+			CHECK(rules->count == 0 && fabs(frame_pacer_extended_frames_find(&frames, first)->gpu_end - 60.008) < 1e-12);
 			/* a frame shown late whose GPU ended a full lead before its aim is the lead's failure */
-			frame_pacer_extended_frame_shown(&rules, frame_pacer_extended_frames_find(&frames, first), 60.008 + 0.006,
-				60.008 + 0.006 + P60, P60, P60, 1.0, 62.0);
-			CHECK(rules.misses == 2 && rules.lead_misses == 1);
+			frame_pacer_extended_frame_shown(&set, frame_pacer_extended_frames_find(&frames, first), 60.008 + 0.006,
+				60.008 + 0.006 + P60, 2.0 * P60, P60, P60, 1.0, 62.0);
+			CHECK(rules->misses == 2 && rules->lead_misses == 1);
+			/* the next frame, handed to the GPU after the first one's end: its work is its own, 8 ms from its start
+			less a millisecond waiting for the display. Until its report the GPU is expected free its Present and
+			the mean GPU time on (none known yet: its Present) */
+			frame_pacer_extended_frames_add(&frames, first + 1, 60.010, 0.003, 0.0, 0.0, 0, 0, 0);
+			frame_pacer_extended_gpu_free(rules, &frames, &expected, &soonest);
+			CHECK(fabs(expected - 60.013) < 1e-12 && fabs(soonest - 60.013) < 1e-12);
+			frame_pacer_extended_frame_finished(&set, &frames, first + 1, 60.018, 0.004, 0.001);
+			CHECK(rules->count == 1 && fabs(rules->work[0] - 0.007) < 1e-12 && fabs(rules->gpu[0] - 0.004) < 1e-12 &&
+				fabs(rules->cpu[0] - 0.003) < 1e-12);
+			frame_pacer_extended_gpu_free(rules, &frames, &expected, &soonest);
+			CHECK(fabs(expected - 60.018) < 1e-12);
+			/* the one after was handed over 5 ms before the GPU finished that one: the 5 ms are its wait for the GPU,
+			not its work (bug class: a cost that includes time spent waiting for what the start itself moves). It was
+			a chained start, which the wait trims later by a twentieth of what is over the wait it holds */
+			frame_pacer_extended_frames_add(&frames, first + 2, 60.010, 0.003, 0.0, 0.0, 0, 0, 1);
+			frame_pacer_extended_gpu_free(rules, &frames, &expected, &soonest);
+			CHECK(fabs(expected - 60.022) < 1e-12 && fabs(soonest - 60.022) < 1e-12);
+			frame_pacer_extended_frame_finished(&set, &frames, first + 2, 60.023, 0.005, 0.0);
+			CHECK(rules->count == 2 && fabs(rules->work[1] - 0.008) < 1e-12 && fabs(rules->gpu_wait - 0.005) < 1e-12);
+			CHECK(fabs(rules->trim - 0.05 * (0.005 - FRAME_PACER_EXTENDED_GPU_WAIT)) < 1e-12);
+			/* and the GPU waited 2 ms for the next chained one: its start comes earlier by twice that at once */
+			rules->trim = 0.0;
+			frame_pacer_extended_frames_add(&frames, first + 3, 60.022, 0.003, 0.0, 0.0, 0, 0, 1);
+			frame_pacer_extended_frame_finished(&set, &frames, first + 3, 60.030, 0.005, 0.0);
+			CHECK(fabs(rules->work[2] - 0.008) < 1e-12 && fabs(rules->trim + 0.004) < 1e-12);
+			/* (one that waited in its Present was not kept from the GPU by its start: no trim) */
+			frame_pacer_extended_frames_add(&frames, first + 4, 60.030, 0.003, 0.0, 0.0, 0, 0, 1);
+			frame_pacer_extended_frame_finished(&set, &frames, first + 4, 60.045, 0.005, 0.004);
+			CHECK(fabs(rules->trim + 0.004) < 1e-12);
+			/* a frame started by another share's rules reports to them */
+			frame_pacer_extended_frames_add(&frames, first + 5, 60.040, 0.003, 0.0, 0.0, 1, 0, 0);
+			frame_pacer_extended_frame_finished(&set, &frames, first + 5, 60.052, 0.005, 0.0);
+			CHECK(rules->count == 4 && frame_pacer_extended_of(&set, 1)->count == 1);
+			CHECK(frame_pacer_extended_share(1.0) == 0 && frame_pacer_extended_share(2.0) == 1 &&
+				frame_pacer_extended_share(9.0) == FRAME_PACER_EXTENDED_SHARES - 1 && frame_pacer_extended_share(0.2) == 0);
 			/* its place taken by the frame eight later, its own reports find nothing */
-			frame_pacer_extended_frames_add(&frames, wrapped, 61.0, 0.003, 0.0, 0.0);
+			frame_pacer_extended_frames_add(&frames, wrapped, 61.0, 0.003, 0.0, 0.0, 0, 0, 0);
 			CHECK(!frame_pacer_extended_frames_find(&frames, first));
 			CHECK(frame_pacer_extended_frames_find(&frames, wrapped)->began == 61.0 &&
 				frame_pacer_extended_frames_find(&frames, wrapped)->gpu_end == 0.0);
-			frame_pacer_extended_frame_finished(&rules, frame_pacer_extended_frames_find(&frames, first), 61.5, 0.004, 0.0, 61.5);
-			CHECK(rules.count == 1);
+			frame_pacer_extended_frame_finished(&set, &frames, first, 61.5, 0.004, 0.0);
+			CHECK(rules->count == 4);
 		}
 		/* the frames in flight the rules are asked about: those handed to the display less the highest shown */
 		{
 			struct frame_pacer_extended_input asked = frame_pacer_extended_asked(70.0, 69.99, P120, P120, 2.0, 2, 1002, 1000,
-				69.98, FRAME_PACER_EXTENDED_SLOT);
+				69.98, frame_pacer_extended_slot_least(60), 70.004, 70.002);
 
 			CHECK(asked.in_flight == 2 && asked.limit == 2 && asked.share == 2.0 && asked.shown_last == 69.98 &&
-				asked.slot_least == FRAME_PACER_EXTENDED_SLOT && asked.now == 70.0 && asked.refresh == 69.99);
+				asked.slot_least == 0.98 / 60.0 && asked.now == 70.0 && asked.refresh == 69.99 && asked.gpu_free == 70.004 &&
+				asked.gpu_soonest == 70.002);
+			CHECK(frame_pacer_extended_slot_least(0) == 0.0 && frame_pacer_extended_slot_least(30) == 0.98 / 30.0);
 		}
 		/* frames shown late with their GPU work done a lead ahead: a few among many aimed frames are the display's
-		own, and nothing stops */
-		late.holdoff_until = 0.0;
-		late.missed = 0;
+		own, and the lead stays */
 		for (index = 0; index < FRAME_PACER_EXTENDED_LEAD_MISSES - 1; index++)
-			frame_pacer_extended_shown(&late, 12.0 + index, 12.0 + index + P60, 0.0051, P120, P60, 12.1 + index);
-		CHECK(late.misses == 2 + FRAME_PACER_EXTENDED_LEAD_MISSES - 1 && late.holdoff_until == 0.0 && late.lead_failed == 0.0);
+			frame_pacer_extended_shown(&late, 12.0 + index, 12.0 + index + P60, 0.0051, P60, P60, 2.0 * P60, 0, 12.1 + index);
+		CHECK(late.misses == 1 + FRAME_PACER_EXTENDED_LEAD_MISSES - 1 && late.lead_failed == 0.0);
 		for (index = 0; index < FRAME_PACER_EXTENDED_LEAD_WINDOW; index++)
-			frame_pacer_extended_shown(&late, 30.0, 30.0, 0.0051, P120, P60, 30.1);
-		frame_pacer_extended_shown(&late, 31.0, 31.0 + P60, 0.0051, P120, P60, 31.1);
-		CHECK(late.holdoff_until == 0.0 && late.lead_failed == 0.0 && late.lead_misses == 1);
+			frame_pacer_extended_shown(&late, 30.0, 30.0, 0.0051, P60, P60, P60, 1, 30.1);
+		frame_pacer_extended_shown(&late, 31.0, 31.0 + P60, 0.0051, P60, P60, 2.0 * P60, 0, 31.1);
+		CHECK(late.lead_failed == 0.0 && late.lead_misses == 1);
 		/* a ready frame shown half a panel refresh after its aim (a phone at 60 on its 120 Hz panel: 4.173 ms against
 		the 4.167 ms line for a late frame): the display's timing, however many there are. They are not lead misses,
 		nothing stops and the lead stays; a whole refresh late with the same slack still counts */
@@ -760,31 +1133,34 @@ int main(int argc, char **argv)
 			struct frame_pacer_extended wobble = { 0 };
 
 			for (index = 0; index < 4 * FRAME_PACER_EXTENDED_LEAD_MISSES; index++)
-				frame_pacer_extended_shown(&wobble, 40.0 + index, 40.0 + index + 0.004173, 0.013, P120, P60, 40.1 + index);
+				frame_pacer_extended_shown(&wobble, 40.0 + index, 40.0 + index + 0.004173, 0.013, P120, P60, P60 + 0.004173, 1,
+					40.1 + index);
 			CHECK(wobble.misses == 4 * FRAME_PACER_EXTENDED_LEAD_MISSES && wobble.wobbles == wobble.misses);
-			CHECK(wobble.lead_misses == 0 && wobble.lead_failed == 0.0 && wobble.holdoff_until == 0.0 && !wobble.missed);
-			CHECK(frame_pacer_extended_lead(&wobble) == FRAME_PACER_EXTENDED_LEAD);
-			frame_pacer_extended_shown(&wobble, 90.0, 90.0 + 0.004160, 0.013, P120, P60, 90.1);
+			CHECK(wobble.lead_misses == 0 && wobble.lead_failed == 0.0 && wobble.holdoff_until == 0.0 && wobble.stops == 0);
+			CHECK(frame_pacer_extended_lead(&wobble) == FRAME_PACER_EXTENDED_LEAD && wobble.late == 0);
+			frame_pacer_extended_shown(&wobble, 90.0, 90.0 + 0.004160, 0.013, P120, P60, P60, 1, 90.1);
 			CHECK(wobble.misses == 4 * FRAME_PACER_EXTENDED_LEAD_MISSES);
-			frame_pacer_extended_shown(&wobble, 91.0, 91.0 + P120, 0.013, P120, P60, 91.1);
+			frame_pacer_extended_shown(&wobble, 91.0, 91.0 + P120, 0.013, P120, P60, P60 + P120, 1, 91.1);
 			CHECK(wobble.lead_misses == 1 && wobble.wobbles == 4 * FRAME_PACER_EXTENDED_LEAD_MISSES);
 		}
-		/* many among few aimed frames: the lead is too short. Late starts stop, the lead grows, and the shrink stops a
-		margin over the one that failed */
+		/* enough of them among a window of aimed frames: the lead is too short. It grows, and the shrink stops a
+		margin over the one that failed. (These frames are passed as not the budget's, to show the lead's rule alone;
+		the display that keeps showing aimed frames late, below, has both) */
 		for (index = 0; index < FRAME_PACER_EXTENDED_LEAD_MISSES - 1; index++)
-			frame_pacer_extended_shown(&late, 32.0 + index, 32.0 + index + P60, 0.0051, P120, P60, 32.1 + index);
-		CHECK(late.holdoff == FRAME_PACER_EXTENDED_HOLDOFF && late.holdoff_until > 32.0);
+			frame_pacer_extended_shown(&late, 32.0 + index, 32.0 + index + P60, 0.0051, P60, P60, 2.0 * P60, 0, 32.1 + index);
+		CHECK(late.holdoff_until == 0.0 && late.stops == 0);
 		CHECK(fabs(late.lead_failed - 0.005) < 1e-12 && fabs(frame_pacer_extended_lead(&late) - 0.007) < 1e-12);
 		for (index = 0; index < 8; index++)
 			frame_pacer_extended_shrink(&late);
 		CHECK(fabs(frame_pacer_extended_lead(&late) - (0.005 + FRAME_PACER_EXTENDED_LEAD_MARGIN)) < 1e-12);
 		late.lead = late.lead_failed = 0.0;
+		late.margin = 0.0;
+		memset(late.late_at, 0, sizeof(late.late_at));
 		/* frames with a late start measured more than the ones that start at once: the next start allows for the
 		worst of the last of them */
-		frame_pacer_extended_cost(&late, 0.012, 0.006, 0.004, 0.010, 12.0);
+		frame_pacer_extended_cost(&late, 0.012, 0.006, 0.004, 0.010);
 		for (index = 0; index < FRAME_PACER_LATE_WINDOW; index++)
-			frame_pacer_extended_cost(&late, 0.010, 0.006, 0.004, 0.0, 12.0);
-		late.holdoff_until = 0.0;
+			frame_pacer_extended_cost(&late, 0.010, 0.006, 0.004, 0.0);
 		in.now = 14.0;
 		in.refresh = 14.0;
 		start = frame_pacer_extended_wait(&late, &in);
@@ -792,7 +1168,6 @@ int main(int argc, char **argv)
 		memset(late.aimed, 0, sizeof(late.aimed));
 		/* frames in flight own the next slots: with the last frame shown at 20.0 and two in flight, the frame's
 		slot is the third after it, whatever it could make */
-		late.holdoff_until = 0.0;
 		in.now = 20.001;
 		in.refresh = 20.0;
 		in.panel = 0.0;
@@ -814,9 +1189,18 @@ int main(int argc, char **argv)
 		late.last_aim = 0.0;
 		start = frame_pacer_extended_wait(&late, &in);
 		CHECK(fabs(start.aim - (30.0 + 3.0 * P60)) < 1e-9);
+		/* display.late_start_rate: a frame whose share of the display is shorter than the rate's slot starts at once
+		and is not the late budget's; at the rate's slot or longer it has its aim */
+		in.slot_least = frame_pacer_extended_slot_least(30);
+		late.last_aim = 0.0;
+		CHECK(frame_pacer_extended_wait(&late, &in).state == FRAME_PACER_START_ENGAGED);
+		in.share = 1.0;
+		late.last_aim = 0.0;
+		start = frame_pacer_extended_wait(&late, &in);
+		CHECK(start.state == FRAME_PACER_START_NO_FIT && start.wait == 0.0 && !start.counted);
+		in.slot_least = 0.0;
 		/* frames in flight that are never shown must not hold the game: a guess over the limit's slots and one away
 		starts at once */
-		in.share = 1.0;
 		in.in_flight = 6;
 		in.limit = 0;
 		in.shown_last = in.now - 0.001;
@@ -829,38 +1213,84 @@ int main(int argc, char **argv)
 		late.last_aim = 0.0;
 		start = frame_pacer_extended_wait(&late, &in);
 		CHECK(start.state == FRAME_PACER_START_ENGAGED && start.aim < in.shown_last + 3.5 * P60);
-		/* behind: with the last slot spoken for a refresh ago and a budget of 13 ms, the frame cannot make the slot
-		after it. It does not sleep toward a later one: it starts at once with no aim */
+		/* behind for its own work: with the last slot spoken for a refresh ago and a budget of 15 ms, the frame cannot
+		make the slot after it and the GPU is free. It does not sleep toward a later one: it starts at once with no
+		aim */
 		in.in_flight = 0;
 		in.shown_last = in.now - 0.010;
 		late.last_aim = 0.0;
 		start = frame_pacer_extended_wait(&late, &in);
 		CHECK(start.state == FRAME_PACER_START_NO_FIT && start.wait == 0.0 && start.aim == 0.0 && late.behind == 1);
+		/* behind for the GPU's: the frame could make its own slot, the next after one shown 2 ms ago, but the GPU is
+		busy until 9 ms from now and needs 6 more and the lead. It gets the first refresh the GPU can finish it for,
+		and starts so that its Present meets the soonest the GPU can be free (bug class: a start timed for a refresh
+		alone leaves the GPU idle below the frame rate). The device holds its rate on the mean, so this is the cost's
+		tail: the cost margin grows, and the frame is not the late budget's */
+		in.shown_last = in.now - 0.002;
+		in.refresh = in.shown_last;
+		in.gpu_free = in.now + 0.009;
+		in.gpu_soonest = in.now + 0.008;
+		late.last_aim = 0.0;
+		start = frame_pacer_extended_wait(&late, &in);
+		CHECK(start.state == FRAME_PACER_START_ENGAGED && start.chained && !start.counted && late.below == 1);
+		CHECK(fabs(start.aim - (in.shown_last + 2.0 * P60)) < 1e-9 && late.chain == FRAME_PACER_EXTENDED_CHAIN);
+		CHECK(fabs(start.wait - (0.008 - 0.004)) < 1e-9 && fabs(late.margin - FRAME_PACER_EXTENDED_COST_STEP) < 1e-12);
+		/* the frames after it keep the chained start while it helps, each on its own slot and the budget's again */
+		in.gpu_free = in.gpu_soonest = 0.0;
+		in.shown_last = in.now - 0.001;
+		in.refresh = in.shown_last;
+		late.last_aim = 0.0;
+		late.margin = 0.0;
+		start = frame_pacer_extended_wait(&late, &in);
+		CHECK(start.state == FRAME_PACER_START_ENGAGED && start.chained && start.counted && start.wait == 0.0);
+		CHECK(late.chain == FRAME_PACER_EXTENDED_CHAIN - 1);
+		late.chain = 0;
 		/* an 80 Hz link on a 120 Hz panel: the link's refreshes are not all the panel's, so the grid is the link's */
 		CHECK(frame_pacer_extended_step(1.0 / 80.0, P120) == 1.0 / 80.0);
 		CHECK(frame_pacer_extended_step(P60, P120) == P120 && frame_pacer_extended_step(P120, P120) == P120);
+		/* the display's own late frames go with the grid's rate: 4 in 1,000 on a 60 Hz grid, 16 on a 120 Hz one */
+		CHECK(frame_pacer_extended_lead_misses(P60) == FRAME_PACER_EXTENDED_LEAD_MISSES &&
+			frame_pacer_extended_lead_misses(P120) == FRAME_PACER_EXTENDED_LEAD_MISSES_MOST &&
+			frame_pacer_extended_lead_misses(1.0 / 30.0) == FRAME_PACER_EXTENDED_LEAD_MISSES_LEAST);
 		/* more pixels: the GPU's part of every cost in the window grows by the ratio; fewer change nothing */
 		frame_pacer_extended_scale(&late, 1.5);
 		CHECK(fabs(frame_pacer_extended_worst(late.gpu, late.count) - 0.009) < 1e-12);
 		CHECK(fabs(frame_pacer_extended_worst(late.work, late.count) - 0.013) < 1e-12);
 		frame_pacer_extended_scale(&late, 0.5);
 		CHECK(fabs(frame_pacer_extended_worst(late.gpu, late.count) - 0.009) < 1e-12);
-		/* the GPU over a slot: no fit */
-		frame_pacer_extended_cost(&late, 0.022, 0.017, 0.004, 0.0, 31.0);
-		in.in_flight = 0;
+		/* one frame's GPU time over a slot while the mean is under: the device holds its rate, and the frame still has
+		its aim (bug class: a decision about a sustained state made from the worst single frame) */
+		frame_pacer_extended_cost(&late, 0.022, 0.017, 0.004, 0.0);
+		in.shown_last = 0.0;
+		late.last_aim = 0.0;
+		start = frame_pacer_extended_wait(&late, &in);
+		CHECK(start.state == FRAME_PACER_START_ENGAGED && start.counted);
+		/* with one frame in flight that GPU time and the lead pass the one slot: whatever its start the frame's
+		Present waits for the frame before to be shown. No fit */
+		in.limit = 1;
+		late.last_aim = 0.0;
 		CHECK(frame_pacer_extended_wait(&late, &in).state == FRAME_PACER_START_NO_FIT);
-		/* a cost over what was allowed by less than half the lead is not a jump; by more, it is */
+		in.limit = 2;
+		/* the mean over a slot: below its rate. The frame has its aim and is not the late budget's, and a frame late
+		for its cost there grows no margin */
+		for (index = 0; index < FRAME_PACER_LATE_WINDOW; index++)
+			frame_pacer_extended_cost(&late, 0.024, 0.019, 0.004, 0.0);
+		late.last_aim = 0.0;
+		late.margin = 0.0;
+		start = frame_pacer_extended_wait(&late, &in);
+		CHECK(start.state == FRAME_PACER_START_ENGAGED && !start.counted);
+		frame_pacer_extended_shown(&late, 95.0, 95.0 + P60, 0.001, P60, P60, 2.0 * P60, 0, 95.1);
+		if (verbose && !(late.margin == 0.0 && late.late == 0))
+			printf("below rate: margin %.4f late %lu\n", late.margin * 1e3, late.late);
+		CHECK(late.margin == 0.0 && late.late == 0);
+		/* a load is not a frame */
 		{
-			struct frame_pacer_extended jumps;
+			struct frame_pacer_extended loads;
 
-			memset(&jumps, 0, sizeof(jumps));
-			frame_pacer_extended_cost(&jumps, 0.0074, 0.003, 0.003, 0.005, 40.0);
-			CHECK(jumps.jumps == 0 && jumps.holdoff_until == 0.0);
-			frame_pacer_extended_cost(&jumps, 0.0076, 0.003, 0.003, 0.005, 40.0);
-			CHECK(jumps.jumps == 1 && fabs(jumps.holdoff_until - 41.0) < 1e-9);
-			/* a load is not a frame */
-			frame_pacer_extended_cost(&jumps, 0.5, 0.003, 0.003, 0.005, 40.0);
-			CHECK(jumps.count == 2);
+			memset(&loads, 0, sizeof(loads));
+			frame_pacer_extended_cost(&loads, 0.0074, 0.003, 0.003, 0.005);
+			frame_pacer_extended_cost(&loads, 0.5, 0.003, 0.003, 0.005);
+			CHECK(loads.count == 1);
 		}
 	}
 	if (failures)

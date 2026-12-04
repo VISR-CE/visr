@@ -92,6 +92,13 @@ int frame_pacer_in_flight(void);
 
 /* display.frames_in_flight_at_30 as the game resolves it: 1 or 2, 0 for none (host_frames_in_flight_scene) */
 void frame_pacer_in_flight_at_30_set(int at_30);
+/* display.late_start (frame_pacer.h's frame_pacer_late_start_mode) and display.late_start_rate as the game resolves
+them for the workload context and scene class in force (host_late_start_scene): a change switches the late start's
+rules at the next frame's start */
+void frame_pacer_late_start_set(int mode, int rate);
+/* display.late_start in force as the setting spells it ("false", "true", "extended", "extended_all"), and through
+rate display.late_start_rate's (0 when the extended late start is not held to a rate) */
+const char *frame_pacer_late_start_in_force(int *rate);
 /* the encode thread was switched between frames: the frames in flight rule starts again for the mode now in force */
 void frame_pacer_encode_mode_changed(void);
 
@@ -206,6 +213,19 @@ static inline void frame_pacer_in_flight_at_30_set(int at_30)
 	(void)at_30;
 }
 
+static inline void frame_pacer_late_start_set(int mode, int rate)
+{
+	(void)mode;
+	(void)rate;
+}
+
+static inline const char *frame_pacer_late_start_in_force(int *rate)
+{
+	if (rate)
+		*rate = 0;
+	return "false";
+}
+
 static inline int frame_pacer_wants_system_source(void)
 {
 	return 0;
@@ -312,3 +332,4 @@ static inline void frame_pacer_panel_period(double period)
 
 /* a guest import (guest_host.h), defined in host_frame_pacer.c whether or not the pacer is compiled in */
 void host_frames_in_flight_scene(int at_30);
+void host_late_start_scene(int mode, int rate);

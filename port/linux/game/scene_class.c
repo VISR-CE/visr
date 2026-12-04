@@ -61,6 +61,7 @@ void platform_log(const char *format, ...);
 void host_dynamic_resolution_scene(int enabled, int floor_lines);
 /* port/ios/host/host_frame_pacer.c, a guest import */
 void host_frames_in_flight_scene(int at_30);
+void host_late_start_scene(int mode, int rate);
 /* port/ios/host/host_gpu_dispatch.c, a guest import */
 void host_encode_thread_scene(int thread);
 /* port/ios/host/host_benchmark.m: the decision the map actually uses, even when its context did not change. */
@@ -284,6 +285,16 @@ int halo_scene_class(void)
 
 				config_scene_string("display.frames_in_flight_at_30", scene_class, limit, sizeof(limit));
 				host_frames_in_flight_scene(!strcmp(limit, "1") ? 1 : !strcmp(limit, "2") ? 2 : 0);
+			}
+			/* (display.late_start and its rate likewise: a profile may turn the late start on for one workload
+			context, or only for the frame rates of some scene classes. The numbers are frame_pacer.h's
+			frame_pacer_late_start_mode: 0 unset, 1 false, 2 true, 3 extended, 4 extended_all) */
+			{
+				char start[16];
+
+				config_scene_string("display.late_start", scene_class, start, sizeof(start));
+				host_late_start_scene(!strcmp(start, "false") ? 1 : !strcmp(start, "true") ? 2 : !strcmp(start, "extended") ? 3 :
+					!strcmp(start, "extended_all") ? 4 : 0, (int)config_scene_integer("display.late_start_rate", scene_class));
 			}
 			/* (display.encode_thread likewise: a profile sets it for the variable workload alone; the host switches the
 			thread at the next frame start) */

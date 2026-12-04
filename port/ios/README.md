@@ -335,7 +335,8 @@ frame_rate = "display"       # Mac app: a cap ("60", "240") or "unlimited"; see 
 frames_in_flight = ""        # Metal: frames on their way to the display at once, "1" to "3" or "system" (empty: "2", "1" with the encode thread); see below
 frame_spacing = true         # Metal: each frame stays up for its share of the display's time; see below
 frame_source = ""            # Metal: "clock" (default) or "system" (iOS 17, tvOS 17, macOS 14); see below
-late_start = ""              # Metal: start frames late, "true", "extended" or "false" (empty: on in the Mac app); see below
+late_start = ""              # Metal: start frames late, "true", "extended" or "false" (empty: on in the Mac app, the device profile's elsewhere); see below
+late_start_rate = 60         # Metal: the highest frame rate late_start = "extended" acts at; see below
 async_shaders = "auto"       # Compile shaders off the game thread, skipping a draw until it's ready ("off": wait)
 direct_camera = true         # On foot, the view follows the stick every frame
 ```
@@ -404,8 +405,8 @@ frames and the build has none of this.
   "display"`.
 - The game's own 60 Hz clock, which paces frames when `interpolation = false`,
   follows the display's refreshes instead of a timer of its own.
-- `late_start` (default on in the Mac app, off on an iPhone, iPad or Apple
-  TV until it has been measured there) starts each frame's work as late as it
+- `late_start` (default on in the Mac app; on an iPhone, iPad or Apple TV
+  off unless the device's profile sets `"extended"`) starts each frame's work as late as it
   can be and still be done for the next refresh, so the controller is read
   later and what you do reaches the screen sooner. It allows for the worst of
   the last 32 frames plus a margin it learns, and goes back to starting at
@@ -414,13 +415,21 @@ frames and the build has none of this.
   `late_start = "extended"` keeps starting late when a frame's work is longer
   than one refresh and under frame rate caps: each frame aims at the refresh
   after the frames already on their way to the display, and the CPU's work on
-  it overlaps the GPU's work on the frame before. It acts only while the game
-  runs at 60 frames a second or fewer (a cap, a scene class's rate, or a
-  60 Hz display). Measured on a 120 Hz
-  iPhone, from a frame's start to the screen: 98 ms became 33 ms under a
-  30 cap for about one more late frame in 1,000, and 48 ms became 20 ms at
-  60 for about eight more. At 120 frames a second it did not hold, so it is
-  left off there; `"extended_all"` runs it at any rate, for measuring.
+  it overlaps the GPU's work on the frame before. When the GPU is the limit
+  it times each start from when the GPU will be free, so no frame waits in
+  line for it and the frame rate is the one with no late start. A frame
+  shown late for its cost adds half a millisecond to a margin, and a frame
+  shown late with its GPU work done in time lengthens the lead; when more
+  than two frames in 1,000 are still a whole frame late, over what the
+  display shows late by itself, it stops for 2 seconds, then 4, up to 64,
+  and after two stops of 64 it stays off. It acts only while the game runs
+  at `late_start_rate` frames a second or fewer (default 60: a cap, a scene
+  class's rate, or a 60 Hz display; 30 for the 30 caps alone). Measured on a
+  120 Hz iPhone with its first rules, from a frame's start to the screen:
+  98 ms became 33 ms under a 30 cap for about one more late frame in 1,000,
+  and 48 ms became 20 ms at 60 for about eight more. At 120 frames a second
+  it did not hold, so it is left off there; `"extended_all"` runs it at any
+  rate, for measuring. A device profile may set both for either workload.
 
 None of it applies when frames do not wait for the display (`frame_rate =
 "unlimited"`, or a cap above the display's rate): a minimum time on screen
