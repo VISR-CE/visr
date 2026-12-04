@@ -135,11 +135,19 @@ def lists_of_rows(roots):
 
 def row_children(options, rows, widgets):
     """a list's rows among its placed children, as the menus' files say them: the children that are tall rows
-    (row="tall"), and on a list that gives its grid (row_top, row_pitch) the children standing on it. A list also
-    holds scroll arrows, a button bar or a header, which stand wherever they like and are not rows."""
+    (row="tall"), on a list that gives its grid (row_top, row_pitch) the children standing on it, and on a list
+    that Up and Down step through (the up_down_tabs_children flag) the children A activates (the disc's 28-unit
+    rows say nothing else). A list also holds scroll arrows, a button bar or a header, which stand wherever they
+    like and are not rows."""
     top, pitch = options.get('row_top'), options.get('row_pitch')
+    stepped = 'up_down_tabs_children' in (options.get('flags') or '').split()
+
+    def activated(widget):
+        return any(on.get('event') == 'a' for on in widget.findall('on'))
+
     return [c for c in rows if widgets[c.get('widget')].get('row') == 'tall'
-            or (pitch and (int(c.get('y')) - int(top)) % int(pitch) == 0 and int(c.get('y')) >= int(top))]
+            or (pitch and (int(c.get('y')) - int(top)) % int(pitch) == 0 and int(c.get('y')) >= int(top))
+            or (stepped and activated(widgets[c.get('widget')]))]
 
 
 def room_below(rows):
@@ -171,7 +179,7 @@ def test_every_row_picture_ends_before_the_next_rows_place():
                 assert bottom <= room[int(c.get('y'))] + 1e-9, (file, options.get('name'), row.get('name'), index, bottom)
                 checked += 1
                 heights.add(int(row.get('height')))
-    assert checked >= 100 and PITCH in heights, (checked, sorted(heights))
+    assert checked >= 100 and {PITCH, 28} <= heights, (checked, sorted(heights))
 
 
 def test_lists_of_tall_rows_stand_a_pitch_apart_and_fit():
