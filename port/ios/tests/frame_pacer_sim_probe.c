@@ -33,6 +33,8 @@ struct load
 	double cpu, gpu_fixed, gpu_pixels;  /* gpu_pixels: the per-pixel part at the full picture */
 	double cpu_noise, gpu_noise;        /* each frame adds up to this much, evenly spread */
 	double gpu_tail;                    /* and the GPU an exponential tail with this mean (0: none) */
+	double heavy_every, heavy_for, heavy_gpu, heavy_until; /* a fight: every so many seconds, for so many, the GPU's
+	                                    fixed part is heavy_gpu; none after heavy_until seconds (0: no end) */
 	long spike_frame;                   /* 0 none */
 	long spike_every;                   /* 0: only spike_frame; else every so many frames from it */
 	long tick_every;                    /* 0 none: every so many frames the CPU's work is tick_cpu longer (a game tick) */
@@ -73,6 +75,9 @@ static void load_cost(const struct sim *sim, long frame, double now, double *cpu
 	*gpu_fixed = load->gpu_fixed + load->gpu_noise * load_noise(load);
 	if (load->spike_gpu > 0.0 && load->spike_every && frame >= load->spike_frame && (frame - load->spike_frame) % load->spike_every == 0)
 		*gpu_fixed += load->spike_gpu;
+	if (load->heavy_every > 0.0 && (load->heavy_until <= 0.0 || since < load->heavy_until) &&
+		fmod(since, load->heavy_every) > load->heavy_every - load->heavy_for)
+		*gpu_fixed = load->heavy_gpu + load->gpu_noise * load_noise(load);
 	if (load->gpu_tail > 0.0)
 		*gpu_fixed -= load->gpu_tail * log(1.0 - 0.999999 * load_noise(load));
 	*gpu_per_pixel = load->gpu_pixels * scale / (load->full_pixels > 0.0 ? load->full_pixels : 1.0);
@@ -534,9 +539,9 @@ int main(int argc, char **argv)
 	}
 	/* ---- the display shows one frame in 200 a refresh late by itself, and frames that start at once report three
 	quarters of their work (both measured on a 120 Hz phone, at 120 frames a second, where only "extended_all" acts):
-	the lead does not grow, because that many are the display's own on that grid. Five in 1,000 are over the late
-	budget, so late starts stop a few times; the stops show that the display is as late with no late start, the
-	budget takes those in, and late starts stay on */
+	the lead does not grow, because that many are the display's own on that grid. Five in 1,000 are the tier's own
+	line: the budget takes in the display's own late frames only to one under it, so late starts end off and the
+	late frames are those of no late start */
 	{
 		struct load load = { .cpu = 0.0035, .gpu_fixed = 0.0038, .cpu_noise = 0.0003, .gpu_noise = 0.0003 };
 		struct load load_off = load;
@@ -559,11 +564,9 @@ int main(int argc, char **argv)
 		if (verbose)
 			printf("slips: stops %lu, the display's own %lu of %lu, budget %d\n", sim_rules(extended)->stops,
 				sim_rules(extended)->own_late, sim_rules(extended)->own_shown, frame_pacer_extended_budget(sim_rules(extended)));
-		CHECK(result.engaged > result.frames * 85 / 100 && !sim_rules(extended)->off);
-		CHECK(frame_pacer_extended_budget(sim_rules(extended)) >= FRAME_PACER_EXTENDED_LATE_BUDGET + 4);
+		CHECK(sim_rules(extended)->off && frame_pacer_extended_budget(sim_rules(extended)) == FRAME_PACER_EXTENDED_LATE_MOST);
 		CHECK(result.late <= baseline.late + 8);
 		CHECK(frame_pacer_extended_lead(sim_rules(extended)) <= 0.0075);
-		CHECK(result.read_to_shown_median < baseline.read_to_shown_median - 0.008);
 		finish(off);
 		finish(extended);
 	}
@@ -801,6 +804,41 @@ int main(int argc, char **argv)
 		finish(off);
 		finish(extended);
 	}
+	/* ---- the same display, and for ten minutes a fight every 30 s that takes the GPU to 180% of a slot for 6 s, then
+	fifty calm minutes. The frames the fights make late fall in the stops too; counted as the display's own they
+	raised the budget for good, and late starts went on at 8 late frames in 1,000 for the rest of the hour. They are
+	not counted while the device is under its rate, and what was counted fades: late starts still end off, and the
+	calm minutes at the end have the late frames of no late start. Bug class: a baseline measured while the thing it
+	is a baseline for is not holding */
+	{
+		struct load load = { .cpu = 0.0035, .gpu_fixed = 0.0038, .cpu_noise = 0.0003, .gpu_noise = 0.0003, .heavy_every = 30.0,
+			.heavy_for = 6.0, .heavy_gpu = 0.030, .heavy_until = 600.0 }, load_off = load;
+		struct sim *off = run(SIM_OFF, P120, P120, 2.0, 2, &load_off, 216000);
+		struct sim *extended = run(SIM_EXTENDED, P120, P120, 2.0, 2, &load, 216000);
+		struct sim_result result, baseline;
+
+		off->latch = extended->latch = 0.0045;
+		extended->slip_aimed_every = 125;
+		extended->slip_aimed_refreshes = 2;
+		sim_run(off, 216000);
+		sim_run(extended, 216000);
+		baseline = sim_measure(off, 180000, 216000);
+		result = sim_measure(extended, 180000, 216000);
+		if (verbose)
+		{
+			pair_row("the same with fights for ten minutes", off, extended, &baseline, &result);
+			printf("  the display's own %lu of %lu, budget %d\n", sim_rules(extended)->own_late, sim_rules(extended)->own_shown,
+				frame_pacer_extended_budget(sim_rules(extended)));
+		}
+		CHECK(sim_rules(extended)->off && frame_pacer_extended_budget(sim_rules(extended)) == FRAME_PACER_EXTENDED_LATE_BUDGET);
+		CHECK(result.engaged == 0 && result.late <= baseline.late);
+		/* (and through the fights the frame rate of no late start, to half a percent) */
+		baseline = sim_measure(off, 600, 36000);
+		result = sim_measure(extended, 600, 36000);
+		CHECK(fabs(result.rate - baseline.rate) < 0.005 * baseline.rate);
+		finish(off);
+		finish(extended);
+	}
 	/* ---- a 120 Hz panel at 60 frames a second that shows a frame with an aim one panel refresh late ten times in
 	1,000 (a 120 Hz tablet did, fewer than with no late start): those are steps, 25 ms since the frame before, not
 	late frames by the tier's rule, and the display's own on that grid. Nothing stops and the lead stays */
@@ -996,6 +1034,46 @@ int main(int argc, char **argv)
 			for (index = 0; index <= FRAME_PACER_EXTENDED_LATE_BUDGET; index++)
 				frame_pacer_extended_shown(&budget, 0.0, 400.0 + index, (double)NAN, P60, P60, 2.0 * P60, 1, 400.0 + index);
 			CHECK(budget.stops == 2 && budget.stop == FRAME_PACER_EXTENDED_STOP);
+			/* the display's own late frames, seen while late starts are stopped: one in a window of 1,000 makes the
+			budget three; however many, it stays one under the tier's five; frames shown while the device is under
+			its rate are not the display's; and what was seen fades as more is */
+			memset(&budget, 0, sizeof(budget));
+			for (index = 0; index < FRAME_PACER_LATE_WINDOW; index++)
+				frame_pacer_extended_cost(&budget, 0.006, 0.003, 0.003, 0.0);
+			budget.off = 1;
+			for (index = 0; index < FRAME_PACER_EXTENDED_LATE_WINDOW; index++)
+				frame_pacer_extended_shown(&budget, 0.0, 600.0 + index, (double)NAN, P60, P60, index == 500 ? 2.0 * P60 : P60, 0,
+					600.0 + index);
+			CHECK(budget.own_shown == FRAME_PACER_EXTENDED_LATE_WINDOW && budget.own_late == 1);
+			CHECK(frame_pacer_extended_budget(&budget) == FRAME_PACER_EXTENDED_LATE_BUDGET + 1);
+			budget.own_late = 900;
+			CHECK(frame_pacer_extended_budget(&budget) == FRAME_PACER_EXTENDED_LATE_MOST);
+			budget.own_late = 1;
+			for (index = 0; index < FRAME_PACER_LATE_WINDOW; index++)
+				frame_pacer_extended_cost(&budget, 0.024, 0.019, 0.003, 0.0);
+			for (index = 0; index < 100; index++)
+				frame_pacer_extended_shown(&budget, 0.0, 2000.0 + index, (double)NAN, P60, P60, 2.0 * P60, 0, 2000.0 + index);
+			CHECK(budget.own_shown == FRAME_PACER_EXTENDED_LATE_WINDOW && budget.own_late == 1);
+			for (index = 0; index < FRAME_PACER_LATE_WINDOW; index++)
+				frame_pacer_extended_cost(&budget, 0.006, 0.003, 0.003, 0.0);
+			for (index = 0; index < 3 * FRAME_PACER_EXTENDED_LATE_WINDOW; index++)
+				frame_pacer_extended_shown(&budget, 0.0, 3000.0 + index, (double)NAN, P60, P60, P60, 0, 3000.0 + index);
+			CHECK(budget.own_late == 0 && budget.own_shown <= 2 * FRAME_PACER_EXTENDED_LATE_WINDOW);
+			/* a late frame that found the cost margin with less than a step left to grow is the budget's: a growth
+			cut short answers for nothing */
+			memset(&budget, 0, sizeof(budget));
+			budget.margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * P60 - 0.5 * FRAME_PACER_EXTENDED_COST_STEP;
+			frame_pacer_extended_shown(&budget, 450.0, 450.0 + P60, 0.001, P60, P60, 2.0 * P60, 1, 450.0 + P60);
+			CHECK(budget.late == 1 && budget.cost_misses == 1 && budget.margin == FRAME_PACER_EXTENDED_COST_MAXIMUM * P60);
+			/* the margin shrinks after frames on time since it last grew, whatever else was shown late meanwhile (a
+			display's own late frame among them used to hold it where it was) */
+			for (index = 0; index < FRAME_PACER_LATE_CALM; index++)
+			{
+				if (index == 300)
+					frame_pacer_extended_shown(&budget, 455.0, 455.0 + P60, 0.006, P120, P60, 2.0 * P60, 0, 455.0 + P60);
+				frame_pacer_extended_shown(&budget, 460.0, 460.0, 0.006, P60, P60, P60, 0, 460.0);
+			}
+			CHECK(fabs(budget.margin - (FRAME_PACER_EXTENDED_COST_MAXIMUM * P60 - FRAME_PACER_EXTENDED_COST_STEP / 4.0)) < 1e-12);
 			/* a late frame that grew the cost margin is not the budget's: the margin is the answer to it */
 			memset(&budget, 0, sizeof(budget));
 			for (index = 0; index < 2 * FRAME_PACER_EXTENDED_LATE_BUDGET; index++)

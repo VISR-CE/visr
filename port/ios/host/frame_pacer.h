@@ -502,8 +502,9 @@ started with late starts on stop them. A device holds a profile tier at 99.5% of
 and a display shows up to one or so in 1,000 late by itself */
 #define FRAME_PACER_EXTENDED_LATE_WINDOW 1000
 #define FRAME_PACER_EXTENDED_LATE_BUDGET 2
-/* (the most the budget and the display's own late frames together come to: frame_pacer_extended_budget) */
-#define FRAME_PACER_EXTENDED_LATE_MOST 16
+/* (the most the budget and the display's own late frames together come to, one under the tier's five in 1,000:
+frame_pacer_extended_budget) */
+#define FRAME_PACER_EXTENDED_LATE_MOST 4
 /* a late frame for the budget: shown more than this many slots after the frame before. The tier's line is one and a
 half (frame_pacer_shown_add), which at 60 frames a second on a 120 Hz panel is exactly a frame shown one panel
 refresh late, 25.0 ms, and falls either side of the line by the clock's last digit; this is the line between that
@@ -533,8 +534,9 @@ struct frame_pacer_extended
 	unsigned long counted;  /* frames shown that had an aim on a device holding its rate */
 	unsigned long resumed;  /* counted when the last stop began (frames during a stop are not counted) */
 	unsigned long late_at[FRAME_PACER_EXTENDED_LATE_MOST]; /* counted at the last late frames, newest first; 0 none */
-	unsigned long own_shown, own_late; /* frames shown while late starts were stopped, and the late ones among them:
-	                        the display's own, with no late start */
+	unsigned long own_shown, own_late; /* frames shown while late starts were stopped and the device held its rate,
+	                        and the late ones among them: the display's own, with no late start. Halved when
+	                        own_shown reaches two windows, so what a display did an hour ago fades */
 	double late_event_at;   /* when the last frame was shown late by the tier's rule; 0 none */
 	double miss_at;         /* when the last aimed frame was shown after its aim (not one pushed late behind another) */
 	int lead_misses;        /* frames shown late with their GPU work done a lead ahead, among the last aimed_since */
@@ -547,7 +549,9 @@ struct frame_pacer_extended
 	int chain;              /* frames left that start no later than the GPU needs them; 0: none */
 	double trim;            /* what the measured waits for the GPU have added to the chained start (negative: earlier) */
 	double gpu_wait;        /* the last chained frame's wait for the GPU at its Present (negative: the GPU's for it) */
-	unsigned long calm;     /* frames shown on time since the lead or the margin last changed */
+	unsigned long calm;     /* frames shown on time since a frame was last shown late */
+	unsigned long cost_calm; /* frames shown on time since the cost margin last grew: only that keeps it from
+	                        shrinking, or the display's own late frames would hold it where it is */
 	unsigned long idle;     /* frames that did not fit since the lead last changed */
 	double slack_least;     /* the least time between the GPU's end and the aim among frames shown on time; 0 none */
 	unsigned long remembered; /* frames shown on time since lead_failed was set */
@@ -774,7 +778,7 @@ static inline double frame_pacer_extended_step(double period, double panel)
 }
 
 /* the slow shrink of the lead, a quarter step at a time, never under the lead it started from or
-FRAME_PACER_EXTENDED_LEAD_MARGIN over a lead known to be too short; and of the cost margin, a quarter of its step */
+FRAME_PACER_EXTENDED_LEAD_MARGIN over a lead known to be too short */
 static inline void frame_pacer_extended_shrink(struct frame_pacer_extended *late)
 {
 	double lead = frame_pacer_extended_lead(late);
@@ -787,8 +791,29 @@ static inline void frame_pacer_extended_shrink(struct frame_pacer_extended *late
 		late->lead = lead - FRAME_PACER_LATE_LEAD_STEP / 4.0;
 	else if (lead > least)
 		late->lead = least;
+}
+
+/* a frame with an aim was shown on time: the cost margin's own slow shrink, a quarter of its step */
+static inline void frame_pacer_extended_cost_calm(struct frame_pacer_extended *late)
+{
+	if (++late->cost_calm < FRAME_PACER_LATE_CALM)
+		return;
+	late->cost_calm = 0;
 	late->margin = late->margin > FRAME_PACER_EXTENDED_COST_STEP / 4.0 ? late->margin - FRAME_PACER_EXTENDED_COST_STEP / 4.0 :
 		0.0;
+}
+
+/* the cost margin grows by its step; 1 when it had the whole step to grow by (a growth cut short by the margin's most
+answers for no late frame) */
+static inline int frame_pacer_extended_cost_grow(struct frame_pacer_extended *late, double slot)
+{
+	int whole = late->margin + FRAME_PACER_EXTENDED_COST_STEP <= FRAME_PACER_EXTENDED_COST_MAXIMUM * slot + 1e-9;
+
+	late->margin += FRAME_PACER_EXTENDED_COST_STEP;
+	if (late->margin > FRAME_PACER_EXTENDED_COST_MAXIMUM * slot)
+		late->margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
+	late->cost_calm = 0;
+	return whole;
 }
 
 static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct frame_pacer_extended *late,
@@ -890,14 +915,8 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 			late->chain = FRAME_PACER_EXTENDED_CHAIN;
 			/* (a device that holds its rate on the mean fell behind on one long frame: the cost's tail, which the
 			cost margin is for. While it can grow, it is the answer and the frame is not the late budget's) */
-			if (mean <= slot && late->margin < FRAME_PACER_EXTENDED_COST_MAXIMUM * slot)
-			{
-				late->margin += FRAME_PACER_EXTENDED_COST_STEP;
-				if (late->margin > FRAME_PACER_EXTENDED_COST_MAXIMUM * slot)
-					late->margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
-				late->calm = 0;
+			if (mean <= slot && frame_pacer_extended_cost_grow(late, slot))
 				below = 2;
-			}
 		}
 	}
 	begin = aim - budget;
@@ -997,8 +1016,9 @@ static inline void frame_pacer_extended_scale(struct frame_pacer_extended *late,
 }
 
 /* the late frames in a window that late starts go on through: the budget, and as many as the display shows late by
-itself, measured over the frames shown while late starts were stopped (none until a window of them has been seen). A
-display that shows five frames in 1,000 late with no late start is not stopped for five */
+itself, measured over the frames shown while late starts were stopped and the device held its rate (none until a
+window of them has been seen), to FRAME_PACER_EXTENDED_LATE_MOST together. A display that shows one or two frames in
+1,000 late with no late start is not stopped for those */
 static inline int frame_pacer_extended_budget(const struct frame_pacer_extended *late)
 {
 	unsigned long own = late->own_shown >= FRAME_PACER_EXTENDED_LATE_WINDOW ?
@@ -1104,12 +1124,7 @@ static inline void frame_pacer_extended_shown(struct frame_pacer_extended *late,
 				late->cost_misses++;
 				/* (not below its rate, where every frame is late for its cost and no margin helps) */
 				if (counted)
-				{
-					grew = late->margin < FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
-					late->margin += FRAME_PACER_EXTENDED_COST_STEP;
-					if (late->margin > FRAME_PACER_EXTENDED_COST_MAXIMUM * slot)
-						late->margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
-				}
+					grew = frame_pacer_extended_cost_grow(late, slot);
 			}
 		}
 	}
@@ -1126,13 +1141,23 @@ static inline void frame_pacer_extended_shown(struct frame_pacer_extended *late,
 			late->calm = 0;
 			frame_pacer_extended_shrink(late);
 		}
+		frame_pacer_extended_cost_calm(late);
 	}
 	/* while late starts are stopped: what the display shows late by itself (not the frames pushed late behind the
-	one that stopped them) */
+	one that stopped them, and not while the load keeps the device under its rate: those late frames are the load's,
+	and counted as the display's they would raise the budget for good). Bug class: a baseline measured while the
+	thing it is a baseline for is not holding */
 	if (late->off || now < late->holdoff_until)
 	{
-		if (interval > 0.0 && interval < 0.25)
+		if (interval > 0.0 && interval < 0.25 && late->count >= FRAME_PACER_LATE_HISTORY &&
+			frame_pacer_extended_mean(late->gpu, late->count) <= slot &&
+			frame_pacer_extended_worst(late->cpu, late->count) <= slot)
 		{
+			if (late->own_shown >= 2 * FRAME_PACER_EXTENDED_LATE_WINDOW)
+			{
+				late->own_shown /= 2;
+				late->own_late /= 2;
+			}
 			late->own_shown++;
 			if (interval > FRAME_PACER_EXTENDED_LATE_INTERVAL * slot &&
 				!(late->late_event_at > 0.0 && now < late->late_event_at + FRAME_PACER_EXTENDED_PUSHED * slot))

@@ -256,7 +256,13 @@ void frame_pacer_late_start_set(int mode, int rate)
 	late_start_apply(mode, rate);
 	changed = before != pacer.late_start || slot_before != pacer.late_start_slot;
 	if (before != pacer.late_start)
+	{
 		memset(&pacer.extended, 0, sizeof(pacer.extended));
+		/* (the frames in flight were aimed by the rules before: their shown notices are not the new rules', as
+		across a restart) */
+		pacer.handed_before = pacer.shown_highest = pacer.handed;
+		pacer.shown_latest = 0.0;
+	}
 	pthread_mutex_unlock(&pacer.lock);
 	if (changed)
 		late_start_log("display.late_start, for the workload and scene now");

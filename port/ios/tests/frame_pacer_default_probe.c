@@ -2,6 +2,7 @@
    frame_pacer_in_flight_default): two with the encode thread off, one with it on, and an explicit
    display.frames_in_flight over either; and the trace fields a frame carries for adaptive frames in flight (slot wait,
 grant, present). Built by tools/ios_test.py with the shared host stubs. */
+#include "frame_pacer.h"
 #include "host_frame_pacer.h"
 #include "ios_host.h"
 
@@ -16,6 +17,7 @@ static int encode_thread, checks, failures;
 static double rate_target;
 static const char *frames_in_flight = "";
 static const char *frame_source = "";
+static const char *late_start = "";
 
 #define CHECK(condition) do { checks++; if (!(condition)) { failures++; \
     fprintf(stderr, "frame_pacer_default_probe: line %d: %s\n", __LINE__, #condition); } } while (0)
@@ -25,7 +27,8 @@ int host_frame_rate_unlimited(void) { return 0; }
 double host_frame_rate_cap(void) { return 0.0; }
 double host_frame_rate_target(void) { return rate_target; }
 double host_config_real(const char *name, double fallback) { (void)name; return fallback; }
-PROBE_CONFIG_STRINGS({"display.frames_in_flight", frames_in_flight}, {"display.frame_source", frame_source})
+PROBE_CONFIG_STRINGS({"display.frames_in_flight", frames_in_flight}, {"display.frame_source", frame_source},
+    {"display.late_start", late_start})
 void platform_log(const char *format, ...);
 
 static int started_in_flight(int thread, const char *setting)
@@ -221,6 +224,66 @@ int main(void)
         CHECK(frame[0].slot && frame[1].slot);
         frame_pacer_stop();
         rate_target = 0.0;
+    }
+    /* display.late_start in force: the host's own read of the setting until the game hands over the value for the
+    workload context and scene class (host_late_start_scene), which a restart keeps; the numbers the game passes are
+    frame_pacer_late_start_mode's (port/linux/game/scene_class.c writes them out: tools/test_late_start_modes.py) */
+    {
+        int rate = -1;
+
+        CHECK(frame_pacer_late_start_mode("") == 0 && frame_pacer_late_start_mode("false") == 1 &&
+            frame_pacer_late_start_mode("true") == 2 && frame_pacer_late_start_mode("extended") == 3 &&
+            frame_pacer_late_start_mode("extended_all") == 4);
+        encode_thread = 0;
+        frames_in_flight = "";
+        /* (this probe is not a Mac app build: empty is off, as on an iPhone, iPad or Apple TV) */
+        frame_pacer_start(0);
+        CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "false") && rate == 0);
+        frame_pacer_stop();
+        late_start = "true";
+        frame_pacer_start(0);
+        CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "true") && rate == 0);
+        frame_pacer_stop();
+        late_start = "extended";
+        frame_pacer_start(0);
+        CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "extended") && rate == 60);
+        /* the game's value for the workload now, while frames run */
+        host_late_start_scene(FRAME_PACER_LATE_START_EXTENDED, 30);
+        CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "extended") && rate == 30);
+        host_late_start_scene(FRAME_PACER_LATE_START_FALSE, 30);
+        CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "false") && rate == 0);
+        host_late_start_scene(FRAME_PACER_LATE_START_EXTENDED_ALL, 60);
+        CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "extended_all") && rate == 0);
+        host_late_start_scene(FRAME_PACER_LATE_START_EXTENDED, 30);
+        frame_pacer_stop();
+        /* a restart keeps what the game said last, whatever the base configuration says */
+        late_start = "";
+        frame_pacer_start(0);
+        CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "extended") && rate == 30);
+        /* a change of mode with frames in flight: their shown notices are not the new rules' (the extended rules'
+        aims would reach the rules before them), and nothing stops the frames after */
+        {
+            struct frame_pacer_frame frame[2];
+            unsigned long number = 9000;
+            double at = 0.0;
+
+            rate_target = 30.0;
+            frame_pacer_frame_start(0);
+            frame_pacer_frame_begin(&frame[0], number++, 0.0, 1);
+            frame_pacer_frame_start(0);
+            frame_pacer_frame_begin(&frame[1], number++, 0.0, 1);
+            host_late_start_scene(FRAME_PACER_LATE_START_CLASSIC, 0);
+            CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "true"));
+            at += 1.0 / 30.0;
+            frame_pacer_presented(&frame[0], at);
+            at += 1.0 / 30.0;
+            frame_pacer_presented(&frame[1], at);
+            frame_pacer_frame_start(0);
+            CHECK(frame_pacer_frame_begin(&frame[0], number++, 0.0, 1) == 1 && frame[0].slot);
+            frame_pacer_presented(&frame[0], at + 1.0 / 30.0);
+            rate_target = 0.0;
+        }
+        frame_pacer_stop();
     }
     if (failures)
         return 1;
