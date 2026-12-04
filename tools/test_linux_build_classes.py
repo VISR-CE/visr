@@ -1,19 +1,22 @@
 """Class tests for the native Linux build: shared code must not need what only the Apple builds provide.
 
 The Linux release compile (`ninja linux`, .github/workflows/linux-compile.yml) is not run by push CI, so shared
-files came to include headers, call host functions and use libc names that exist for the Apple builds only. Three
+files came to include headers, call host functions and use libc names that exist for the Apple builds only. Four
 classes, each read from the sources the Linux build compiles (tools/linux_build.py names them and their include
 directories, so nothing here restates the build):
 
 - an include that resolves on the Apple include path only (port/runtime/include held `halo_ui_drag.h`);
 - a call to a function only the Apple link defines (`host_development_hooks`, `map_pictures_render_active`);
-- a C99 math macro in the game's strict-ANSI units, where glibc does not define it (`isfinite`).
+- a C99 math macro in the game's strict-ANSI units, where glibc does not define it (`isfinite`);
+- a POSIX call in a header the game shares with the host (`stat`, `umask`, `fchmod` in port_config_text.h), where the
+  game's own sys/stat.h stands in for glibc's and declares none of them.
 
 The real check is the Linux build itself; these fail early and name the line.
 """
 
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -279,3 +282,26 @@ def test_game_units_use_no_c99_math_macros():
     bad = [f"{path.relative_to(ROOT)}:{number}" for path in files
            for number, line in enumerate(blank_comments(path.read_text(errors="replace")).splitlines(), 1) if macro.search(line)]
     assert not bad, "bare C99 math macros in game-compiled files:\n" + "\n".join(bad)
+
+
+def test_shared_headers_compile_against_the_games_sys_stat_h(tmp_path):
+    """port/linux/include/sys/stat.h replaces glibc's for the game (glibc's struct stat has another layout under
+    -malign-double): the headers the game shares with the host (port_config_text.h) must still compile with it first
+    on the path, so a POSIX call there is behind a guard"""
+    import pytest
+
+    from probekit import cc
+
+    if not shutil.which("clang"):
+        pytest.skip("needs clang")
+    (tmp_path / "sys").mkdir()
+    (tmp_path / "sys/stat.h").write_text(f'#include "{ROOT / "port/linux/include/sys/stat.h"}"\n')
+    header = ROOT / "port/linux/src/port_config_text.h"
+    assert header.exists(), "the shared config text header moved: update this test"
+    unit = tmp_path / "unit.c"
+    unit.write_text(f'#include "{header.name}"\n')
+    try:
+        cc.build([unit], product="syntax", game_unit=True, warnings=["error=implicit-function-declaration"],
+                 includes=[tmp_path, header.parent, ROOT / "port/third_party/tomlc17"])
+    except cc.BuildError as error:
+        raise AssertionError(f"{header.name} does not compile with the game's sys/stat.h:\n{error.output[-1500:]}")

@@ -10,17 +10,23 @@ write a file that reads differently. Header-only, so each side builds it without
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-/* three builds read and write config.toml with this header: the host and desktop builds (POSIX), the iOS guest (the
-game's own ILP32 libc, which has stdio and rename but no stat, flock, mkstemp or fsync), and Windows */
+/* four builds read and write config.toml with this header: the host and desktop-on-Apple builds (POSIX), the iOS
+guest (the game's own ILP32 libc, which has stdio and rename but no stat, flock, mkstemp or fsync), the Linux game
+(compiled against ISO C with port/linux/include's sys/stat.h standing in for glibc's: it declares no stat, umask or
+fchmod, and the POSIX names are hidden), and Windows. Only the first takes the POSIX calls. */
 #if defined(HALO_ILP32)
 #define CONFIG_TEXT_GUEST 1
 #elif !defined(_WIN32)
+#include <sys/stat.h>
+#ifdef __HALO_LINUX_SYS_STAT_H   /* (the game's own sys/stat.h: port/linux/include/sys/stat.h) */
+#define CONFIG_TEXT_GAME_LIBC 1
+#else
 #define CONFIG_TEXT_POSIX 1
+#endif
 #endif
 #ifdef CONFIG_TEXT_POSIX
 #include <fcntl.h>
 #include <sys/file.h>
-#include <sys/stat.h>
 #include <unistd.h>
 #elif defined(_WIN32)
 /* (Windows is not a VISR target: this branch, and the Windows half of config_save_atomic, have not been compiled or
@@ -936,6 +942,26 @@ static inline int config_save_atomic(const char *path, const char *text)
 	(port/runtime/save_writer.c, the one the game's profile and game-type saves use): a temporary file in the target's
 	folder, synced, renamed over it, and the folder synced. No lock: see config_file_lock. */
 	return host_save_replace_file(path, path, text, (unsigned int)length);
+#elif defined(CONFIG_TEXT_GAME_LIBC)
+	/* the Linux game: a temporary file beside the file, renamed over it. No lock, no flush of the data, no mode kept
+	and no link followed (the game's libc declares none of what those need) */
+	char temporary[1024];
+	FILE *file;
+	int written;
+
+	if (snprintf(temporary, sizeof(temporary), "%s.tmp", path) >= (int)sizeof(temporary))
+		return 0;
+	file = fopen(temporary, "wb");
+	if (!file)
+		return 0;
+	written = fwrite(text, 1, length, file) == length && fflush(file) == 0;
+	written = fclose(file) == 0 && written;
+	if (!written || rename(temporary, path))
+	{
+		remove(temporary);
+		return 0;
+	}
+	return 1;
 #else
 	/* (untested: no lock, no flush of the data, and ANSI paths: a non-ASCII install path is not handled) */
 	char temporary[MAX_PATH + 16];
