@@ -142,7 +142,8 @@ def main():
     parser.add_argument("--gate", action="store_true", help="exit 1 when a case has a request in play")
     parser.add_argument("--keep", action="store_true", help="keep each run's whole folder (default: its logs and lists)")
     args = parser.parse_args()
-    scenes, modes, variants = args.scenes.split(), args.modes.split(), args.variants.split()
+    # (commas too: a job argument with a space in it is split again on a remote host)
+    scenes, modes, variants = (text.replace(",", " ").split() for text in (args.scenes, args.modes, args.variants))
     for names, known, what in ((scenes, SCENES, "scene"), (modes, MODES, "mode"), (variants, VARIANTS, "variant")):
         unknown = [name for name in names if name not in known]
         if unknown:
