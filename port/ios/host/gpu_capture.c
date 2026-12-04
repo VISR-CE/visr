@@ -7,20 +7,37 @@ record the front end's calls while a window of frames is open.
 Outside a window it only keeps track: each texture's description and a copy
 of its latest uploads (a capture build's cost in memory, about what the GPU
 holds in textures; freed when the last window closes), each shader's text,
-and where each mirror segment's bytes come from (gpu_buffer_write's data
+where each mirror segment's bytes come from (gpu_buffer_write's data
 pointer less its offset is the segment's base in the game's memory, as
-gpu_validate.c reads it). Inside a window, the first call that uses a
-texture, a shader or a page of a segment writes it into the file first.
+gpu_validate.c reads it), and the state that holds until it is set again.
+Inside a window, the first call that uses a texture, a shader or a page of a
+segment made before the window writes it into the preload section; the
+window's own calls go to the frames section. Each section is a file of its
+own while the window is open, and the two are joined behind the header when
+it closes.
+
+Each operation's function follows its class in gpu_operation.h: the ones
+that change nothing in the backend (QUERY, THREAD_SAFE, OTHER_THREAD) are
+made here from the table and pass through, and every RECORDED, AT_ONCE and
+PRODUCER operation needs a capture_<name> below, or gpu_capture_install does
+not compile.
 */
 
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 #include "gpu_capture.h"
+#include "gpu_operation.h"
 #include "memory_watch_page.h"
 
-#if HALO_RENDER_VALIDATION
+#if HALO_RENDER_CAPTURE
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 #include <zlib.h>
 
 #define PAGE_SHIFT MEMORY_WATCH_PAGE_SHIFT
@@ -38,6 +55,9 @@ struct texture_entry
 	/* the level its mipmaps were last generated from, plus one; 0 for never
 	(the high-res HUD and text upload one level and generate the rest) */
 	uint32_t mipmaps_from;
+	/* gpu_texture_set_content's and gpu_texture_multisample's last arguments, once either was called */
+	uint8_t content_set, samples_set;
+	uint32_t content[2], samples;
 };
 
 struct buffer_entry
@@ -84,14 +104,26 @@ static struct
 	uint32_t initialize_flags;
 	struct gpu_capabilities capabilities;
 	uint32_t frame;
-	/* the open window */
-	gzFile file;
+	/* the open window: file is its frames section and preload its preload section, each a file of its own until the
+	window closes; out is the one records go to now (the preload while preloading is nonzero) */
+	gzFile file, preload, out;
+	int preloading;
 	char path[1280];
 	uint32_t epoch, window_end;
-	unsigned long records;
 	int failed;
-	/* the log has said a call went unrecorded (capture_unrecorded) */
-	int unrecorded_logged;
+	struct gpu_capture_end end;
+	uint32_t crc[2];
+	pthread_t thread;
+	uint64_t opened;
+	/* state that holds until it is set again, from the run's start: each GLOBAL simple record's last arguments, the
+	anti-aliasing setups, the frame context and the warm calls */
+	struct { uint8_t seen, count, textures; uint32_t words[4]; } globals[GPU_CAPTURE_OPERATION_COUNT - GPU_CAPTURE_SIMPLE_FIRST];
+	struct { uint8_t seen; uint32_t answer; char *text; uint8_t *area, *search; } anti_alias[3];
+	struct { uint8_t seen; uint32_t scene_class, frame_rate; char level[64]; } context;
+	struct { uint8_t seen; uint32_t answer; } soft_depth_warm;
+	/* the host's times: a window's frames are timed and nothing is captured (timing: its file while a window is open) */
+	FILE *timing;
+	uint64_t frame_began;
 	/* what the open window's file has of the constants and uniforms */
 	int constants_sent, uniforms_sent;
 	uint64_t constants_serial;
@@ -101,6 +133,9 @@ static struct
 } capture;
 
 static void capture_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
+
+/* an operation's argument list without its parentheses */
+#define CAPTURE_STRIP(...) __VA_ARGS__
 
 #include <stdarg.h>
 
@@ -167,19 +202,43 @@ static struct shader_entry *shader_entry(gpu_shader handle)
 /* whether windows are still to come or one is open: the uploads are kept */
 static int armed(void)
 {
-	return capture.file != NULL || capture.windows_done < capture.window_count;
+	return !capture.host.times && (capture.file != NULL || capture.windows_done < capture.window_count);
 }
 
 /* ---------- writing */
 
+/* the window cannot hold something: counted by reason for its end record, and logged the first time */
+static void incomplete(unsigned reason, const char *what)
+{
+	static const char *const names[] = { "a call the file has no record for", "a call a replay cannot follow",
+		"a mirror segment written from two places", "a clear left out", "a call from a second thread",
+		"a render target's content size changed", "the file could not be written", "the run ended inside the window" };
+
+	if (!capture.file)
+		return;
+	if (!capture.end.incomplete[reason]++)
+		capture_log("render capture: INCOMPLETE: %s (%s); this window's file is not for benchmarks or picture checks",
+			names[reason], what);
+}
+
+/* a call that can only be recorded from the window's thread */
+static void owner(const char *call)
+{
+	if (capture.file && !pthread_equal(pthread_self(), capture.thread))
+		incomplete(GPU_CAPTURE_INCOMPLETE_SECOND_THREAD, call);
+}
+
 static void put_bytes(const void *bytes, uint32_t size)
 {
 	static const char padding[4];
+	int section = capture.out == capture.file;
 
 	if (!size || capture.failed)
 		return;
-	if (gzwrite(capture.file, bytes, size) != (int)size || ((size & 3) && gzwrite(capture.file, padding, 4 - (size & 3)) <= 0))
+	if (gzwrite(capture.out, bytes, size) != (int)size || ((size & 3) && gzwrite(capture.out, padding, 4 - (size & 3)) <= 0))
 		capture.failed = 1;
+	capture.crc[section] = (uint32_t)crc32(capture.crc[section], bytes, size);
+	capture.end.bytes[section] += (size + 3) & ~3u;
 }
 
 /* one record: words, then a struct, then bytes, each padded to four */
@@ -190,35 +249,113 @@ static void put(uint32_t operation, const uint32_t *words, uint32_t word_count, 
 
 	if (!capture.file || capture.failed)
 		return;
-	if (gzwrite(capture.file, &record, sizeof(record)) != (int)sizeof(record))
-		capture.failed = 1;
+	put_bytes(&record, sizeof(record));
 	put_bytes(words, word_count * 4);
 	put_bytes(structure, structure_size);
 	put_bytes(bytes, byte_count);
-	capture.records++;
+	capture.end.records[capture.out == capture.file]++;
+}
+
+/* what a call reaches back for goes to the preload section (these nest) */
+static void preload_begin(void)
+{
+	if (!capture.preloading++)
+		capture.out = capture.preload;
+}
+
+static void preload_end(void)
+{
+	if (!--capture.preloading)
+		capture.out = capture.file;
+}
+
+static uint64_t uptime_nanoseconds(void)
+{
+#ifdef __APPLE__
+	/* (mach_absolute_time's clock, which Metal's command buffer times are on) */
+	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#else
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+#endif
+}
+
+/* a frame starts */
+static void put_frame(void)
+{
+	uint64_t elapsed = uptime_nanoseconds() - capture.opened;
+	uint32_t words[3] = { capture.frame, (uint32_t)elapsed, (uint32_t)(elapsed >> 32) };
+
+	put(GPU_CAPTURE_FRAME, words, 3, NULL, 0, NULL, 0);
+}
+
+/* src's bytes onto the end of the open file to; 0 if any could not be copied */
+static int append_file(FILE *to, const char *source)
+{
+	static char block[1 << 16];
+	FILE *from = fopen(source, "rb");
+	size_t count;
+	int whole = from != NULL;
+
+	while (from && (count = fread(block, 1, sizeof(block), from)) > 0)
+		if (fwrite(block, 1, count, to) != count)
+			whole = 0;
+	if (from)
+	{
+		if (ferror(from))
+			whole = 0;
+		fclose(from);
+	}
+	unlink(source);
+	return whole;
 }
 
 static void window_close(void)
 {
+	char part[1300];
+	FILE *whole;
+	unsigned reason, reasons = 0;
+
 	if (!capture.file)
 		return;
-	put(GPU_CAPTURE_END, NULL, 0, NULL, 0, NULL, 0);
+	if (capture.failed)
+		capture.end.incomplete[GPU_CAPTURE_INCOMPLETE_WRITE]++;
+	capture.end.stream = (uint64_t)capture.crc[0] << 32 | capture.crc[1];
+	/* (the end record is not in its own counts or the stream's identity) */
+	{
+		struct gpu_capture_record record = { GPU_CAPTURE_END, sizeof(capture.end) };
+
+		if (gzwrite(capture.file, &record, sizeof(record)) != (int)sizeof(record) ||
+			gzwrite(capture.file, &capture.end, sizeof(capture.end)) != (int)sizeof(capture.end))
+			capture.failed = 1;
+	}
+	if (gzclose(capture.preload) != Z_OK)
+		capture.failed = 1;
 	if (gzclose(capture.file) != Z_OK)
 		capture.failed = 1;
-	capture.file = NULL;
+	capture.file = capture.preload = capture.out = NULL;
 	capture.windows_done++;
+	/* the sections behind the header */
+	whole = fopen(capture.path, "ab");
+	snprintf(part, sizeof(part), "%s.preload", capture.path);
+	if (!whole || !append_file(whole, part))
+		capture.failed = 1;
+	snprintf(part, sizeof(part), "%s.frames", capture.path);
+	if (!whole || !append_file(whole, part))
+		capture.failed = 1;
+	for (reason = 0; reason < GPU_CAPTURE_INCOMPLETE_REASONS; reason++)
+		reasons += capture.end.incomplete[reason] != 0;
 	{
-		FILE *written = fopen(capture.path, "rb");
-		long size = 0;
+		long size = whole ? ftell(whole) : 0;
 
-		if (written)
-		{
-			fseek(written, 0, SEEK_END);
-			size = ftell(written);
-			fclose(written);
-		}
-		capture_log("render capture: %s %s: %lu records, %.1f MB", capture.failed ? "FAILED writing" : "wrote", capture.path,
-			capture.records, (double)size / 1048576.0);
+		if (whole && fclose(whole))
+			capture.failed = 1;
+		capture_log("render capture: %s %s: %u frames, %u draws, %u preload and %u frame records, %.1f MB, stream %016llx%s",
+			capture.failed ? "FAILED writing" : "wrote", capture.path, capture.end.frames, capture.end.draws,
+			capture.end.records[0], capture.end.records[1], (double)size / 1048576.0, (unsigned long long)capture.end.stream,
+			reasons || capture.failed ? ", INCOMPLETE" : "");
 	}
 	/* nothing more to capture: the kept uploads go */
 	if (!armed())
@@ -245,14 +382,48 @@ void gpu_capture_finish(void)
 	if (capture.file)
 	{
 		capture_log("render capture: the run ended inside a window, at frame %u of %u", capture.frame, capture.window_end);
+		incomplete(GPU_CAPTURE_INCOMPLETE_CUT_SHORT, "the run ended");
 		window_close();
 	}
 }
 
+static void ensure_texture(gpu_texture handle);
+static void put_anti_alias_prepare(unsigned method);
+static void put_frame_context(void);
+
+/* the state set before the window that still holds, into its preload */
+static void put_state(void)
+{
+	unsigned index, method;
+
+	preload_begin();
+	for (index = 0; index < sizeof(capture.globals) / sizeof(capture.globals[0]); index++)
+		if (capture.globals[index].seen)
+		{
+			unsigned argument;
+
+			for (argument = 0; argument < capture.globals[index].count; argument++)
+				if (capture.globals[index].textures & (1u << argument))
+					ensure_texture(capture.globals[index].words[argument]);
+			put(GPU_CAPTURE_SIMPLE_FIRST + index, capture.globals[index].words, capture.globals[index].count, NULL, 0, NULL, 0);
+		}
+	for (method = 1; method < 3; method++)
+		if (capture.anti_alias[method].seen)
+			put_anti_alias_prepare(method);
+	if (capture.soft_depth_warm.seen)
+		put(GPU_CAPTURE_SOFT_DEPTH_WARM, &capture.soft_depth_warm.answer, 1, NULL, 0, NULL, 0);
+	if (capture.context.seen)
+		put_frame_context();
+	preload_end();
+}
+
 static void window_open_if_due(void)
 {
+	static char text[16384];
 	struct gpu_capture_header header;
 	unsigned index;
+	char part[1300];
+	gzFile head;
 
 	if (capture.file)
 		return;
@@ -261,19 +432,56 @@ static void window_open_if_due(void)
 			break;
 	if (index == capture.window_count)
 		return;
+	/* times alone: the window's frames are timed as they are presented */
+	if (capture.host.times)
+	{
+		if (!capture.timing)
+		{
+			capture.timing = fopen(capture.host.times, "a");
+			capture.window_end = capture.frame + capture.windows[index].count;
+			capture.frame_began = uptime_nanoseconds();
+			if (capture.timing)
+				capture_log("render capture: timing frames %u to %u into %s (nothing is captured)", capture.frame,
+					capture.window_end - 1, capture.host.times);
+			else
+				capture.windows_done++;
+		}
+		return;
+	}
 	snprintf(capture.path, sizeof(capture.path), "%s/frames-%05u.capture", capture.folder, capture.frame);
-	capture.file = gzopen(capture.path, "wb6");
-	if (!capture.file)
+	head = gzopen(capture.path, "wb1");
+	snprintf(part, sizeof(part), "%s.preload", capture.path);
+	capture.preload = gzopen(part, "wb1");
+	snprintf(part, sizeof(part), "%s.frames", capture.path);
+	capture.file = gzopen(part, "wb1");
+	if (!head || !capture.preload || !capture.file)
 	{
 		capture_log("render capture: cannot write %s", capture.path);
+		if (head)
+			gzclose(head);
+		if (capture.preload)
+			gzclose(capture.preload);
+		if (capture.file)
+			gzclose(capture.file);
+		capture.file = capture.preload = NULL;
 		capture.windows_done++;
 		return;
 	}
+	capture.out = capture.file;
+	capture.preloading = 0;
 	capture.epoch++;
 	capture.window_end = capture.frame + capture.windows[index].count;
-	capture.records = 0;
 	capture.failed = 0;
+	memset(&capture.end, 0, sizeof(capture.end));
+	capture.crc[0] = capture.crc[1] = 0;
+	capture.thread = pthread_self();
+	capture.opened = uptime_nanoseconds();
 	capture.constants_sent = capture.uniforms_sent = 0;
+	text[0] = 0;
+	if (capture.host.describe)
+		capture.host.describe(text, sizeof(text) - 2048);
+	snprintf(text + strlen(text), sizeof(text) - strlen(text), "records=%s\nincomplete=%s\n", &GPU_CAPTURE_RECORD_NAMES[1],
+		GPU_CAPTURE_INCOMPLETE_NAMES);
 	memset(&header, 0, sizeof(header));
 	memcpy(header.magic, GPU_CAPTURE_MAGIC, sizeof(GPU_CAPTURE_MAGIC));
 	header.format = GPU_CAPTURE_FORMAT;
@@ -291,9 +499,17 @@ static void window_open_if_due(void)
 	header.frame_count = capture.windows[index].count;
 	snprintf(header.guest_sha256, sizeof(header.guest_sha256), "%s", capture.host.guest_sha256 ? capture.host.guest_sha256 : "");
 	snprintf(header.label, sizeof(header.label), "%s", capture.host.label ? capture.host.label : "");
-	if (gzwrite(capture.file, &header, sizeof(header)) != (int)sizeof(header))
+	header.text_size = ((uint32_t)strlen(text) + 3) & ~3u;
+	memset(text + strlen(text), 0, 4);
+	if (gzwrite(head, &header, sizeof(header)) != (int)sizeof(header) ||
+		gzwrite(head, text, header.text_size) != (int)header.text_size)
+		capture.failed = 1;
+	if (gzclose(head) != Z_OK)
 		capture.failed = 1;
 	capture_log("render capture: frames %u to %u go to %s", capture.frame, capture.window_end - 1, capture.path);
+	put(GPU_CAPTURE_FRAMES_BEGIN, NULL, 0, NULL, 0, NULL, 0);
+	put_state();
+	put_frame();
 }
 
 /* ---------- what a call uses, written before the call */
@@ -331,6 +547,7 @@ static void ensure_texture(gpu_texture handle)
 	if (!entry || entry->epoch == capture.epoch)
 		return;
 	entry->epoch = capture.epoch;
+	preload_begin();
 	put(GPU_CAPTURE_TEXTURE_CREATE, &handle, 1, &entry->description, sizeof(entry->description), NULL, 0);
 	for (face = 0; face < 6; face++)
 		for (level = 0; level < LEVELS; level++)
@@ -342,6 +559,19 @@ static void ensure_texture(gpu_texture handle)
 
 		put(GPU_CAPTURE_TEXTURE_MIPMAPS, words, 2, NULL, 0, NULL, 0);
 	}
+	if (entry->samples_set)
+	{
+		uint32_t words[2] = { handle, entry->samples };
+
+		put(GPU_CAPTURE_SIMPLE_texture_multisample, words, 2, NULL, 0, NULL, 0);
+	}
+	if (entry->content_set)
+	{
+		uint32_t words[3] = { handle, entry->content[0], entry->content[1] };
+
+		put(GPU_CAPTURE_SIMPLE_texture_set_content, words, 3, NULL, 0, NULL, 0);
+	}
+	preload_end();
 }
 
 static void ensure_shader(gpu_shader handle)
@@ -355,7 +585,9 @@ static void ensure_shader(gpu_shader handle)
 	words[0] = handle;
 	words[1] = entry->stage;
 	words[2] = (uint32_t)strlen(entry->text);
+	preload_begin();
 	put(GPU_CAPTURE_SHADER_CREATE, words, 3, NULL, 0, entry->text, words[2]);
+	preload_end();
 }
 
 /* the pages of a mirror segment that hold [offset, offset + size), from the
@@ -373,8 +605,12 @@ static void ensure_range(gpu_buffer handle, uint64_t offset, uint64_t size)
 		uint32_t words[2] = { handle, entry->size };
 
 		entry->epoch = capture.epoch;
+		preload_begin();
 		put(GPU_CAPTURE_BUFFER_CREATE, words, 2, NULL, 0, NULL, 0);
+		preload_end();
 	}
+	if (entry->source_unknown)
+		incomplete(GPU_CAPTURE_INCOMPLETE_SOURCE_UNKNOWN, "gpu_buffer_write");
 	if (!entry->source || entry->source_unknown)
 		return;
 	if (offset + size > entry->size)
@@ -395,7 +631,9 @@ static void ensure_range(gpu_buffer handle, uint64_t offset, uint64_t size)
 		words[1] = (uint32_t)(page << PAGE_SHIFT);
 		words[2] = (uint32_t)((run << PAGE_SHIFT) > entry->size ? entry->size - (page << PAGE_SHIFT) : (run - page) << PAGE_SHIFT);
 		words[3] = GPU_WRITE_UNUSED;
+		preload_begin();
 		put(GPU_CAPTURE_BUFFER_WRITE, words, 4, NULL, 0, entry->source + words[1], words[2]);
+		preload_end();
 		page = run - 1;
 	}
 }
@@ -521,6 +759,13 @@ static gpu_texture capture_texture_create(const struct gpu_texture_description *
 		memset(entry, 0, sizeof(*entry));
 		entry->live = 1;
 		entry->description = *description;
+		/* made inside a window: its create stays where it happened */
+		if (capture.file)
+		{
+			owner("gpu_texture_create");
+			entry->epoch = capture.epoch;
+			put(GPU_CAPTURE_TEXTURE_CREATE, &handle, 1, description, sizeof(*description), NULL, 0);
+		}
 	}
 	return handle;
 }
@@ -540,7 +785,10 @@ static void capture_texture_upload(gpu_texture texture, uint32_t face, uint32_t 
 		if (entry->data[face][level])
 			memcpy(entry->data[face][level], data, kept);
 		if (capture.file && entry->epoch == capture.epoch)
+		{
+			owner("gpu_texture_upload");
 			put_upload(texture, face, level, data, kept);
+		}
 	}
 	capture.backend.texture_upload(texture, face, level, data, size);
 }
@@ -609,23 +857,47 @@ static void capture_texture_destroy(gpu_texture texture)
 	capture.backend.texture_destroy(texture);
 }
 
-static uint32_t capture_texture_read(gpu_texture texture, void *pixels, uint32_t size)
-{
-	return capture.backend.texture_read(texture, pixels, size);
-}
-
-static void capture_unrecorded(const char *call);
-
+/* a render target's content size (dynamic resolution) and its sample count are the texture's state: kept with it,
+written after its create, and as they come once the file has the texture. A content size that changes inside a
+window is dynamic resolution planning from the capturing run's own timing, which no other run repeats. */
 static void capture_texture_set_content(gpu_texture texture, uint32_t width, uint32_t height)
 {
-	if (width || height)
-		capture_unrecorded("gpu_texture_set_content");
+	struct texture_entry *entry = texture_entry(texture);
+
+	if (entry)
+	{
+		if (capture.file && entry->epoch == capture.epoch)
+		{
+			uint32_t words[3] = { texture, width, height };
+
+			owner("gpu_texture_set_content");
+			if (entry->content_set ? entry->content[0] != width || entry->content[1] != height : width || height)
+				incomplete(GPU_CAPTURE_INCOMPLETE_CONTENT_CHANGED, "gpu_texture_set_content");
+			put(GPU_CAPTURE_SIMPLE_texture_set_content, words, 3, NULL, 0, NULL, 0);
+		}
+		entry->content_set = 1;
+		entry->content[0] = width;
+		entry->content[1] = height;
+	}
 	capture.backend.texture_set_content(texture, width, height);
 }
 
-/* (not recorded: a replay draws without multisampling) */
 static void capture_texture_multisample(gpu_texture texture, uint32_t samples)
 {
+	struct texture_entry *entry = texture_entry(texture);
+
+	if (entry)
+	{
+		if (capture.file && entry->epoch == capture.epoch)
+		{
+			uint32_t words[2] = { texture, samples };
+
+			owner("gpu_texture_multisample");
+			put(GPU_CAPTURE_SIMPLE_texture_multisample, words, 2, NULL, 0, NULL, 0);
+		}
+		entry->samples_set = 1;
+		entry->samples = samples;
+	}
 	capture.backend.texture_multisample(texture, samples);
 }
 
@@ -645,6 +917,15 @@ static gpu_buffer capture_buffer_create(uint32_t size)
 		entry->page_epoch = calloc((size >> PAGE_SHIFT) + 1, sizeof(*entry->page_epoch));
 		if (!entry->written || !entry->page_epoch)
 			entry->live = 0;
+		/* made inside a window: its create stays where it happened */
+		else if (capture.file)
+		{
+			uint32_t words[2] = { handle, size };
+
+			owner("gpu_buffer_create");
+			entry->epoch = capture.epoch;
+			put(GPU_CAPTURE_BUFFER_CREATE, words, 2, NULL, 0, NULL, 0);
+		}
 	}
 	return handle;
 }
@@ -670,6 +951,7 @@ static void capture_buffer_write(gpu_buffer buffer, uint32_t offset, uint32_t si
 		{
 			uint32_t words[4] = { buffer, offset, size, flags };
 
+			owner("gpu_buffer_write");
 			put(GPU_CAPTURE_BUFFER_WRITE, words, 4, NULL, 0, data, size);
 			for (page = offset >> PAGE_SHIFT; page <= (offset + size - 1) >> PAGE_SHIFT; page++)
 				if ((page << PAGE_SHIFT) >= offset && ((uint64_t)(page + 1) << PAGE_SHIFT) <= (uint64_t)offset + size)
@@ -706,6 +988,7 @@ static uint32_t capture_stream(uint32_t kind, const void *data, uint32_t size, g
 		{
 			uint32_t words[4] = { kind, size, *buffer, offset };
 
+			owner("gpu_stream");
 			put(GPU_CAPTURE_STREAM, words, 4, NULL, 0, data, size);
 		}
 	}
@@ -724,14 +1007,26 @@ static gpu_shader capture_shader_create(uint32_t stage, const char *source)
 		entry->live = 1;
 		entry->stage = (uint8_t)stage;
 		entry->text = strdup(source);
+		/* made inside a window: its create stays where it happened */
+		if (capture.file && entry->text)
+		{
+			uint32_t words[3] = { handle, stage, (uint32_t)strlen(source) };
+
+			owner("gpu_shader_create");
+			entry->epoch = capture.epoch;
+			put(GPU_CAPTURE_SHADER_CREATE, words, 3, NULL, 0, source, words[2]);
+		}
 	}
 	return handle;
 }
 
 static void capture_clear(const struct gpu_clear *clear, const struct gpu_rect *rectangles, uint32_t count)
 {
+	if (capture.file && !(clear && (rectangles || !count) && count < 4096))
+		incomplete(GPU_CAPTURE_INCOMPLETE_CLEAR, "gpu_clear");
 	if (capture.file && clear && (rectangles || !count) && count < 4096)
 	{
+		owner("gpu_clear");
 		ensure_texture(clear->color_target);
 		ensure_texture(clear->depth_target);
 		put(GPU_CAPTURE_CLEAR, &count, 1, clear, sizeof(*clear), rectangles, count * (uint32_t)sizeof(*rectangles));
@@ -745,15 +1040,22 @@ static uint32_t capture_draw(const struct gpu_draw *draw, const struct gpu_const
 	uint32_t drawn;
 
 	if (capture.file && draw && constants && uniforms)
+	{
+		owner("gpu_draw");
 		ensure_draw(draw, constants, uniforms);
+	}
 	drawn = capture.backend.draw(draw, constants, uniforms);
 	if (capture.file && draw && constants && uniforms)
+	{
 		put(GPU_CAPTURE_DRAW, &drawn, 1, draw, sizeof(*draw), NULL, 0);
+		capture.end.draws++;
+	}
 	return drawn;
 }
 
 static void capture_visibility_begin(void)
 {
+	owner("gpu_visibility_begin");
 	put(GPU_CAPTURE_VISIBILITY_BEGIN, NULL, 0, NULL, 0, NULL, 0);
 	capture.backend.visibility_begin();
 }
@@ -776,42 +1078,57 @@ static void capture_flush(void)
 	capture.backend.flush();
 }
 
-/* (the front end's vertical blank thread: nothing of the capture's is touched) */
-static uint32_t capture_vertical_blank_wait(void)
+/* a present in a timed window: the frame's row (its number, when it began, when its present was called and when the
+present returned, on the uptime clock in nanoseconds), as host_render_replay.c writes a replayed frame's */
+static void frame_timed(uint64_t present_called)
 {
-	return capture.backend.vertical_blank_wait();
-}
+	uint64_t now = uptime_nanoseconds();
 
-/* (a frame's start, before its input is read: nothing is drawn, so nothing is captured) */
-static void capture_frame_start(void)
-{
-	capture.backend.frame_start();
+	if (!capture.timing)
+		return;
+	fprintf(capture.timing, "0,%u,%llu,%llu,%llu,0,0\n", capture.frame, (unsigned long long)capture.frame_began,
+		(unsigned long long)present_called, (unsigned long long)now);
+	capture.frame_began = now;
+	if (capture.frame + 1 >= capture.window_end)
+	{
+		fclose(capture.timing);
+		capture.timing = NULL;
+		capture.windows_done++;
+	}
 }
 
 static void frame_end(void)
 {
 	capture.frame++;
+	if (capture.file)
+		capture.end.frames++;
 	if (capture.file && capture.frame >= capture.window_end)
 		window_close();
+	else if (capture.file)
+		put_frame();
 	window_open_if_due();
 }
 
 static uint32_t capture_present(gpu_texture back_buffer)
 {
+	uint64_t called = capture.timing ? uptime_nanoseconds() : 0;
 	uint32_t due;
 
 	if (capture.file)
 	{
+		owner("gpu_present");
 		ensure_texture(back_buffer);
 		put(GPU_CAPTURE_PRESENT, &back_buffer, 1, NULL, 0, NULL, 0);
 	}
 	due = capture.backend.present(back_buffer);
+	frame_timed(called);
 	frame_end();
 	return due;
 }
 
 static uint32_t capture_present_stereo(const struct gpu_stereo_present *present)
 {
+	uint64_t called = capture.timing ? uptime_nanoseconds() : 0;
 	uint32_t due;
 
 	if (capture.file && present)
@@ -832,19 +1149,12 @@ static uint32_t capture_present_stereo(const struct gpu_stereo_present *present)
 		put(GPU_CAPTURE_PRESENT_STEREO, NULL, 0, present, sizeof(*present), NULL, 0);
 	}
 	due = capture.backend.present_stereo(present);
+	frame_timed(called);
 	frame_end();
 	return due;
 }
 
-static uint32_t capture_call_count_take(void)
-{
-	return capture.backend.call_count_take();
-}
-
-static uint32_t capture_warm_list_read(const char *name, char *text, uint32_t size)
-{
-	return capture.backend.warm_list_read(name, text, size);
-}
+/* ---------- the map load's warm-up: outside any window (a level's loading), so nothing of it is in a file yet */
 
 static void capture_warm_begin(void)
 {
@@ -861,73 +1171,285 @@ static void capture_warm_end(void)
 	capture.backend.warm_end();
 }
 
-static uint32_t capture_pipeline_built_take(struct gpu_pipeline_description *description)
-{
-	return capture.backend.pipeline_built_take(description);
-}
-
-/* display.native_hud's stretch and display.anti_aliasing's passes are not
-recorded yet: a replay of a window that holds them leaves them out, which a
-line in the log says once a capture */
-static void capture_unrecorded(const char *call)
-{
-	if (capture.file && !capture.unrecorded_logged)
-	{
-		capture.unrecorded_logged = 1;
-		capture_log("render capture: %s is not recorded; a replay of this window leaves it out", call);
-	}
-}
-
-static void capture_upscale(gpu_texture source, gpu_texture destination, const struct gpu_rect *area, uint32_t anti_alias)
-{
-	capture_unrecorded("gpu_upscale");
-	capture.backend.upscale(source, destination, area, anti_alias);
-}
-
-static uint32_t capture_anti_alias_prepare(uint32_t method, const char *smaa_shader, const void *area_texels,
-	const void *search_texels)
-{
-	return capture.backend.anti_alias_prepare(method, smaa_shader, area_texels, search_texels);
-}
-
-static void capture_anti_alias(uint32_t method, gpu_texture target, const struct gpu_rect *rect)
-{
-	capture_unrecorded("gpu_anti_alias");
-	capture.backend.anti_alias(method, target, rect);
-}
-
-static void capture_frame_context(uint32_t scene_class, uint32_t frame_rate, const char *level)
-{
-	capture.backend.frame_context(scene_class, frame_rate, level);
-}
-
-static uint32_t capture_companion_size(uint32_t *width, uint32_t *height)
-{
-	return capture.backend.companion_size(width, height);
-}
-
-static void capture_companion_set(gpu_texture target)
-{
-	capture.backend.companion_set(target);
-}
-
+/* (between frames, before a frame's input is read; the loading screen's accounting, which draws nothing itself) */
 static void capture_compile_progress(uint32_t action, struct gpu_compile_progress *progress)
 {
 	capture.backend.compile_progress(action, progress);
 }
 
-static uint32_t capture_compiles_outstanding(void)
+/* ---------- the simple records (gpu_capture.h's GPU_CAPTURE_SIMPLE_RECORDS): a call's arguments as words */
+
+static void simple(uint32_t record, const uint32_t *words, uint32_t count, uint32_t textures, int kind, const char *call)
 {
-	return capture.backend.compiles_outstanding();
+	uint32_t argument;
+
+	if (kind == GPU_CAPTURE_GLOBAL)
+	{
+		capture.globals[record - GPU_CAPTURE_SIMPLE_FIRST].seen = 1;
+		capture.globals[record - GPU_CAPTURE_SIMPLE_FIRST].count = (uint8_t)count;
+		capture.globals[record - GPU_CAPTURE_SIMPLE_FIRST].textures = (uint8_t)textures;
+		memcpy(capture.globals[record - GPU_CAPTURE_SIMPLE_FIRST].words, words, count * sizeof(*words));
+	}
+	if (!capture.file)
+		return;
+	owner(call);
+	for (argument = 0; argument < count; argument++)
+		if (textures & (1u << argument))
+			ensure_texture(words[argument]);
+	put(record, words, count, NULL, 0, NULL, 0);
 }
 
-/* the host's own operations (gpu_backend.h) pass through: a capture holds gpu.h's calls only */
-#define CAPTURE_HOST_F(type, name, parameters, arguments) \
-	static type capture_##name parameters { return capture.backend.name arguments; }
-#define CAPTURE_HOST_P(name, parameters, arguments) static void capture_##name parameters { capture.backend.name arguments; }
-GPU_HOST_OPERATIONS(CAPTURE_HOST_F, CAPTURE_HOST_P)
-#undef CAPTURE_HOST_F
-#undef CAPTURE_HOST_P
+#define CAPTURE_SIMPLE_MAKE(name, parameters, arguments, textures, kind) \
+	static void capture_##name parameters \
+	{ \
+		uint32_t words[] = { 0, CAPTURE_STRIP arguments }; \
+		_Static_assert(sizeof(words) / sizeof(words[0]) - 1 <= 4, "a simple record holds four arguments"); \
+		simple(GPU_CAPTURE_SIMPLE_##name, words + 1, sizeof(words) / sizeof(words[0]) - 1, textures, kind, "gpu_" #name); \
+		capture.backend.name arguments; \
+	}
+/* (a TEXTURE one has its function above, with the texture's entry) */
+#define CAPTURE_SIMPLE_GPU_CAPTURE_TEXTURE(name, parameters, arguments, textures)
+#define CAPTURE_SIMPLE_GPU_CAPTURE_PLAIN(name, parameters, arguments, textures) \
+	CAPTURE_SIMPLE_MAKE(name, parameters, arguments, textures, GPU_CAPTURE_PLAIN)
+#define CAPTURE_SIMPLE_GPU_CAPTURE_GLOBAL(name, parameters, arguments, textures) \
+	CAPTURE_SIMPLE_MAKE(name, parameters, arguments, textures, GPU_CAPTURE_GLOBAL)
+#define CAPTURE_SIMPLE_PASTE_(a, b) a##b
+#define CAPTURE_SIMPLE_PASTE(a, b) CAPTURE_SIMPLE_PASTE_(a, b)
+#define CAPTURE_SIMPLE(name, parameters, arguments, textures, kind, replayed) \
+	CAPTURE_SIMPLE_PASTE(CAPTURE_SIMPLE_, kind)(name, parameters, arguments, textures)
+GPU_CAPTURE_SIMPLE_RECORDS(CAPTURE_SIMPLE)
+
+/* ---------- the calls with bytes or answers of their own */
+
+static void put_anti_alias_prepare(unsigned method)
+{
+	/* gpu.h: the area texture's 160x560 texels of two bytes and the search texture's 64x16 of one */
+	uint32_t words[5] = { method, capture.anti_alias[method].answer, 0, 0, 0 };
+	static uint8_t bytes[1 << 20];
+	const char *text = capture.anti_alias[method].text;
+	uint32_t at = 0;
+
+	if (text && strlen(text) < sizeof(bytes) / 2)
+	{
+		words[2] = (uint32_t)strlen(text);
+		memcpy(bytes, text, words[2]);
+		at = (words[2] + 3) & ~3u;
+		memset(bytes + words[2], 0, at - words[2]);
+	}
+	if (capture.anti_alias[method].area)
+	{
+		words[3] = 160 * 560 * 2;
+		memcpy(bytes + at, capture.anti_alias[method].area, words[3]);
+		at += words[3];
+	}
+	if (capture.anti_alias[method].search)
+	{
+		words[4] = 64 * 16;
+		memcpy(bytes + at, capture.anti_alias[method].search, words[4]);
+		at += words[4];
+	}
+	put(GPU_CAPTURE_ANTI_ALIAS_PREPARE, words, 5, NULL, 0, bytes, at);
+}
+
+static uint32_t capture_anti_alias_prepare(uint32_t method, const char *smaa_shader, const void *area_texels,
+	const void *search_texels)
+{
+	uint32_t answer = capture.backend.anti_alias_prepare(method, smaa_shader, area_texels, search_texels);
+
+	if (method < 3)
+	{
+		free(capture.anti_alias[method].text);
+		free(capture.anti_alias[method].area);
+		free(capture.anti_alias[method].search);
+		capture.anti_alias[method].seen = 1;
+		capture.anti_alias[method].answer = answer;
+		capture.anti_alias[method].text = smaa_shader ? strdup(smaa_shader) : NULL;
+		capture.anti_alias[method].area = area_texels ? malloc(160 * 560 * 2) : NULL;
+		capture.anti_alias[method].search = search_texels ? malloc(64 * 16) : NULL;
+		if (capture.anti_alias[method].area)
+			memcpy(capture.anti_alias[method].area, area_texels, 160 * 560 * 2);
+		if (capture.anti_alias[method].search)
+			memcpy(capture.anti_alias[method].search, search_texels, 64 * 16);
+		if (capture.file)
+		{
+			owner("gpu_anti_alias_prepare");
+			put_anti_alias_prepare(method);
+		}
+	}
+	return answer;
+}
+
+static void capture_upscale(gpu_texture source, gpu_texture destination, const struct gpu_rect *area, uint32_t anti_alias)
+{
+	if (capture.file)
+	{
+		uint32_t words[4] = { source, destination, anti_alias, area != NULL };
+
+		owner("gpu_upscale");
+		ensure_texture(source);
+		ensure_texture(destination);
+		put(GPU_CAPTURE_UPSCALE, words, 4, area, area ? sizeof(*area) : 0, NULL, 0);
+	}
+	capture.backend.upscale(source, destination, area, anti_alias);
+}
+
+static void capture_anti_alias(uint32_t method, gpu_texture target, const struct gpu_rect *rect)
+{
+	if (capture.file)
+	{
+		uint32_t words[3] = { method, target, rect != NULL };
+
+		owner("gpu_anti_alias");
+		ensure_texture(target);
+		put(GPU_CAPTURE_ANTI_ALIAS, words, 3, rect, rect ? sizeof(*rect) : 0, NULL, 0);
+	}
+	capture.backend.anti_alias(method, target, rect);
+}
+
+static void put_frame_context(void)
+{
+	uint32_t words[3] = { capture.context.scene_class, capture.context.frame_rate, (uint32_t)strlen(capture.context.level) };
+
+	put(GPU_CAPTURE_FRAME_CONTEXT, words, 3, NULL, 0, capture.context.level, words[2]);
+}
+
+static void capture_frame_context(uint32_t scene_class, uint32_t frame_rate, const char *level)
+{
+	capture.context.seen = 1;
+	capture.context.scene_class = scene_class;
+	capture.context.frame_rate = frame_rate;
+	snprintf(capture.context.level, sizeof(capture.context.level), "%s", level ? level : "");
+	if (capture.file)
+	{
+		owner("gpu_frame_context");
+		put_frame_context();
+	}
+	capture.backend.frame_context(scene_class, frame_rate, level);
+}
+
+static uint32_t capture_soft_depth_warm(void)
+{
+	uint32_t answer = capture.backend.soft_depth_warm();
+
+	capture.soft_depth_warm.seen = 1;
+	capture.soft_depth_warm.answer = answer;
+	if (capture.file)
+	{
+		owner("soft_depth_warm");
+		put(GPU_CAPTURE_SOFT_DEPTH_WARM, &answer, 1, NULL, 0, NULL, 0);
+	}
+	return answer;
+}
+
+static uint32_t capture_soft_depth_prepare(gpu_texture depth, const float *values, uint32_t count)
+{
+	uint32_t answer;
+
+	if (capture.file)
+	{
+		owner("soft_depth_prepare");
+		ensure_texture(depth);
+	}
+	answer = capture.backend.soft_depth_prepare(depth, values, count);
+	if (capture.file)
+	{
+		uint32_t words[3] = { depth, answer, values ? count : 0 };
+
+		put(GPU_CAPTURE_SOFT_DEPTH_PREPARE, words, 3, NULL, 0, values, words[2] * (uint32_t)sizeof(*values));
+	}
+	return answer;
+}
+
+static void capture_ssao_apply(gpu_texture color, gpu_texture depth, const float *values, uint32_t count)
+{
+	if (capture.file)
+	{
+		uint32_t words[3] = { color, depth, values ? count : 0 };
+
+		owner("ssao_apply");
+		ensure_texture(color);
+		ensure_texture(depth);
+		put(GPU_CAPTURE_SSAO_APPLY, words, 3, NULL, 0, values, words[2] * (uint32_t)sizeof(*values));
+	}
+	capture.backend.ssao_apply(color, depth, values, count);
+}
+
+/* (a present ends the frame's streams, which a replay's present does too) */
+static void capture_stream_frame_end(void)
+{
+	capture.backend.stream_frame_end();
+}
+
+/* ---------- the calls a file cannot hold: one made inside a window is counted, and the window's end record says so */
+
+static void uncaptured(unsigned reason, uint32_t operation, const char *call)
+{
+	if (!capture.file)
+		return;
+	if (!capture.end.incomplete_operation)
+		capture.end.incomplete_operation = operation + 1;
+	incomplete(reason, call);
+}
+
+/* traced shadows: their data is sent from the map's load on, which a window would have to reach back for */
+static void capture_traced_shadows_data(uint32_t kind, uint32_t id, const void *bytes, uint32_t size)
+{
+	uncaptured(GPU_CAPTURE_INCOMPLETE_UNSUPPORTED, GPU_OPERATION_traced_shadows_data, "traced_shadows_data");
+	capture.backend.traced_shadows_data(kind, id, bytes, size);
+}
+
+static void capture_traced_shadows_resolve(gpu_texture color, gpu_texture depth, gpu_texture term, const float *values,
+	uint32_t count)
+{
+	uncaptured(GPU_CAPTURE_INCOMPLETE_UNSUPPORTED, GPU_OPERATION_traced_shadows_resolve, "traced_shadows_resolve");
+	capture.backend.traced_shadows_resolve(color, depth, term, values, count);
+}
+
+/* the output's layer and size: a replay has the output it was started with */
+static int capture_output(void *layer, void *screen, int width, int height)
+{
+	uncaptured(GPU_CAPTURE_INCOMPLETE_FAILS_WINDOW, GPU_OPERATION_output, "output");
+	return capture.backend.output(layer, screen, width, height);
+}
+
+static void capture_request_output_cap(int cap)
+{
+	uncaptured(GPU_CAPTURE_INCOMPLETE_FAILS_WINDOW, GPU_OPERATION_request_output_cap, "request_output_cap");
+	capture.backend.request_output_cap(cap);
+}
+
+static void capture_output_cap_commit(void)
+{
+	uncaptured(GPU_CAPTURE_INCOMPLETE_FAILS_WINDOW, GPU_OPERATION_output_cap_commit, "output_cap_commit");
+	capture.backend.output_cap_commit();
+}
+
+/* ---------- the operations that change nothing in the backend, by their class (gpu_operation.h): each passes
+through. visibility_result alone has a function of its own above (a replay asks for the answer where the game did,
+which with visibility answers waited for is where the backend commits) */
+
+#define CAPTURE_PASS_F(type, name, parameters, arguments) \
+	__attribute__((unused)) static type capture_passed_##name parameters { return capture.backend.name arguments; }
+#define CAPTURE_PASS_P(name, parameters, arguments) \
+	__attribute__((unused)) static void capture_passed_##name parameters { capture.backend.name arguments; }
+#define CAPTURE_PASS_NOT_F(type, name, parameters, arguments)
+#define CAPTURE_PASS_NOT_P(name, parameters, arguments)
+#define CAPTURE_F_RECORDED CAPTURE_PASS_NOT_F
+#define CAPTURE_F_AT_ONCE CAPTURE_PASS_NOT_F
+#define CAPTURE_F_PRODUCER CAPTURE_PASS_NOT_F
+#define CAPTURE_F_QUERY CAPTURE_PASS_F
+#define CAPTURE_F_THREAD_SAFE CAPTURE_PASS_F
+#define CAPTURE_F_OTHER_THREAD CAPTURE_PASS_F
+#define CAPTURE_P_RECORDED CAPTURE_PASS_NOT_P
+#define CAPTURE_P_AT_ONCE CAPTURE_PASS_NOT_P
+#define CAPTURE_P_PRODUCER CAPTURE_PASS_NOT_P
+#define CAPTURE_P_QUERY CAPTURE_PASS_P
+#define CAPTURE_P_THREAD_SAFE CAPTURE_PASS_P
+#define CAPTURE_P_OTHER_THREAD CAPTURE_PASS_P
+#define CAPTURE_BY_CLASS_F(type, name, parameters, arguments) \
+	GPU_OPERATION_BY_CLASS(CAPTURE_F_, name)(type, name, parameters, arguments)
+#define CAPTURE_BY_CLASS_P(name, parameters, arguments) GPU_OPERATION_BY_CLASS(CAPTURE_P_, name)(name, parameters, arguments)
+GPU_BACKEND_OPERATIONS(CAPTURE_BY_CLASS_F, CAPTURE_BY_CLASS_P)
 
 static void capture_initialize(uint32_t flags, struct gpu_capabilities *capabilities)
 {
@@ -944,11 +1466,11 @@ void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_hos
 {
 	const char *at;
 
-	if (!table || !host || !host->folder || !*host->folder || !host->frames || capture.installed)
+	if (!table || !host || !host->frames || capture.installed || ((!host->folder || !*host->folder) && !host->times))
 		return;
 	memset(&capture, 0, sizeof(capture));
 	capture.host = *host;
-	snprintf(capture.folder, sizeof(capture.folder), "%s", host->folder);
+	snprintf(capture.folder, sizeof(capture.folder), "%s", host->folder ? host->folder : "");
 	for (at = host->frames; *at && capture.window_count < WINDOWS;)
 	{
 		char *end;
@@ -978,11 +1500,22 @@ void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_hos
 	capture.buffers.size = sizeof(struct buffer_entry);
 	capture.shaders.size = sizeof(struct shader_entry);
 	capture.installed = 1;
-#define INSTALL_FUNCTION(type, name, parameters, arguments) table->name = capture_##name;
-#define INSTALL_PROCEDURE(name, parameters, arguments) table->name = capture_##name;
-	GPU_BACKEND_FUNCTIONS(INSTALL_FUNCTION, INSTALL_PROCEDURE)
+	/* by class: a RECORDED, AT_ONCE or PRODUCER operation takes its capture_<name>, which must exist; the others
+	the function made above that passes through */
+#define INSTALL_RECORDED(name) capture_##name
+#define INSTALL_AT_ONCE(name) capture_##name
+#define INSTALL_PRODUCER(name) capture_##name
+#define INSTALL_QUERY(name) capture_passed_##name
+#define INSTALL_THREAD_SAFE(name) capture_passed_##name
+#define INSTALL_OTHER_THREAD(name) capture_passed_##name
+#define INSTALL_FUNCTION(type, name, parameters, arguments) table->name = GPU_OPERATION_BY_CLASS(INSTALL_, name)(name);
+#define INSTALL_PROCEDURE(name, parameters, arguments) table->name = GPU_OPERATION_BY_CLASS(INSTALL_, name)(name);
+	GPU_BACKEND_OPERATIONS(INSTALL_FUNCTION, INSTALL_PROCEDURE)
 #undef INSTALL_FUNCTION
 #undef INSTALL_PROCEDURE
+	table->initialize = capture_initialize;
+	/* the queries with a function of their own */
+	table->visibility_result = capture_visibility_result;
 	atexit(gpu_capture_finish);
 	capture_log("render capture: %u window%s (%s) into %s", capture.window_count, capture.window_count == 1 ? "" : "s",
 		host->frames, capture.folder);

@@ -3,9 +3,10 @@ GPU_BACKEND.H
 
 One backend's table of functions (struct gpu_backend): gpu.h's operations,
 then the operations only the host calls. It holds host pointers, so it never
-crosses to the guest, and it is outside the render capture's interface hash
-(tools/gpu_interface_hash.py): adding a host operation leaves saved captures
-valid.
+crosses to the guest. A render capture records the host's operations too
+(port/ios/host/gpu_capture.h), so this file is part of the capture's
+interface hash (tools/gpu_interface_hash.py): a change here makes saved
+captures stale.
 
 Lists, each as gpu.h's GPU_OPERATIONS: F(return type, name, parameters,
 arguments) and P(name, parameters, arguments).

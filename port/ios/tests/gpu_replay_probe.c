@@ -54,8 +54,8 @@ static void mock_texture_copy_rects(gpu_texture s, const struct gpu_texture_copy
 static void mock_texture_generate_mipmaps(gpu_texture t, uint32_t b) { (void)t; note("mipmaps", b, 0); }
 static void mock_texture_destroy(gpu_texture t) { (void)t; note("texture_destroy", 0, 0); }
 static uint32_t mock_texture_read(gpu_texture t, void *p, uint32_t s) { (void)t; (void)p; (void)s; return 0; }
-static void mock_texture_set_content(gpu_texture t, uint32_t w, uint32_t h) { (void)t; (void)w; (void)h; }
-static void mock_texture_multisample(gpu_texture t, uint32_t s) { (void)t; (void)s; }
+static void mock_texture_set_content(gpu_texture t, uint32_t w, uint32_t h) { (void)t; note("set_content", w, h); }
+static void mock_texture_multisample(gpu_texture t, uint32_t s) { (void)t; note("multisample", s, 0); }
 static gpu_buffer mock_buffer_create(uint32_t size) { note("buffer_create", size, 0); return next_handle += 3; }
 static void mock_buffer_write(gpu_buffer b, uint32_t o, uint32_t s, const void *d, uint32_t f) { (void)b; (void)f; note("buffer_write", o, hash_bytes(d, s)); }
 static void mock_stream_reserve(uint32_t v, uint32_t i) { note("stream_reserve", v, i); }
@@ -83,7 +83,7 @@ static void mock_visibility_end(uint32_t slot) { note("visibility_end", slot, 0)
 static uint32_t mock_visibility_result(uint32_t slot, uint32_t *samples) { note("visibility_result", slot, 0); *samples = 1; return 1; }
 static void mock_flush(void) { note("flush", 0, 0); }
 static uint32_t mock_vertical_blank_wait(void) { return 0; }
-static void mock_frame_start(void) {}
+static void mock_frame_start(void) { note("frame_start", 0, 0); }
 static uint32_t mock_present(gpu_texture b) { (void)b; note("present", 0, 0); stream_offset = 0; return 0; }
 static uint32_t mock_present_stereo(const struct gpu_stereo_present *p) { note("present_stereo", (uint32_t)p->mode, 0); stream_offset = 0; return 0; }
 static uint32_t mock_call_count_take(void) { return 0; }
@@ -92,12 +92,16 @@ static void mock_warm_begin(void) {}
 static void mock_pipeline_warm(const struct gpu_pipeline_description *d) { (void)d; }
 static void mock_warm_end(void) {}
 static uint32_t mock_pipeline_built_take(struct gpu_pipeline_description *d) { (void)d; return 0; }
-static void mock_upscale(gpu_texture s, gpu_texture d, const struct gpu_rect *a, uint32_t aa) { (void)s; (void)d; (void)a; (void)aa; }
-static uint32_t mock_anti_alias_prepare(uint32_t m, const char *s, const void *a, const void *t) { (void)m; (void)s; (void)a; (void)t; return 0; }
-static void mock_anti_alias(uint32_t m, gpu_texture t, const struct gpu_rect *r) { (void)m; (void)t; (void)r; }
-static void mock_frame_context(uint32_t c, uint32_t r, const char *l) { (void)c; (void)r; (void)l; }
+static void mock_upscale(gpu_texture s, gpu_texture d, const struct gpu_rect *a, uint32_t aa) { (void)s; (void)d; note("upscale", aa, a ? hash_bytes(a, sizeof(*a)) : 0); }
+static uint32_t mock_anti_alias_prepare(uint32_t m, const char *s, const void *a, const void *t)
+{
+	note("anti_alias_prepare", m, (s ? hash_bytes(s, strlen(s)) : 0) ^ (a ? hash_bytes(a, 160 * 560 * 2) : 0) ^ (t ? hash_bytes(t, 64 * 16) : 0));
+	return 1;
+}
+static void mock_anti_alias(uint32_t m, gpu_texture t, const struct gpu_rect *r) { (void)t; note("anti_alias", m, r ? hash_bytes(r, sizeof(*r)) : 0); }
+static void mock_frame_context(uint32_t c, uint32_t r, const char *l) { note("frame_context", c << 16 | r, hash_bytes(l, strlen(l))); }
 static uint32_t mock_companion_size(uint32_t *width, uint32_t *height) { *width = *height = 0; return 0; }
-static void mock_companion_set(gpu_texture target) { (void)target; }
+static void mock_companion_set(gpu_texture target) { note("companion_set", target != 0, 0); }
 static void mock_compile_progress(uint32_t action, struct gpu_compile_progress *progress)
 {
 	(void)action;
@@ -120,9 +124,17 @@ static void mock_initialize(uint32_t flags, struct gpu_capabilities *capabilitie
 	capabilities->max_texture_size = 4096;
 }
 
+/* the host's operations a capture records, noted like the rest (set over the do-nothing ones in main) */
+static void noted_set_upscaler(int on) { note("set_upscaler", (uint32_t)on, 0); }
+static uint32_t noted_soft_depth_warm(void) { note("soft_depth_warm", 0, 0); return 1; }
+static void noted_ssao_warm(void) { note("ssao_warm", 0, 0); }
+static uint32_t noted_soft_depth_prepare(gpu_texture d, const float *v, uint32_t c) { (void)d; note("soft_depth_prepare", c, hash_bytes(v, c * sizeof(*v))); return 1; }
+static void noted_soft_depth_finish(void) { note("soft_depth_finish", 0, 0); }
+static void noted_ssao_apply(gpu_texture c, gpu_texture d, const float *v, uint32_t n) { (void)c; (void)d; note("ssao_apply", n, hash_bytes(v, n * sizeof(*v))); }
+
 #define MOCK_FUNCTION(type, name, parameters, arguments) .name = mock_##name,
 #define MOCK_PROCEDURE(name, parameters, arguments) .name = mock_##name,
-static const struct gpu_backend mock = { GPU_BACKEND_FUNCTIONS(MOCK_FUNCTION, MOCK_PROCEDURE) };
+static struct gpu_backend mock = { GPU_BACKEND_FUNCTIONS(MOCK_FUNCTION, MOCK_PROCEDURE) };
 
 /* ---------- the probe */
 
@@ -260,6 +272,139 @@ static void frames_draw(struct gpu_backend *gpu, int frames)
 	}
 }
 
+/* a second "game", for what a window reaches back for and what it changes: state set before the window (the
+upscaler, the frame context, a target's content size, the anti-aliasing setup, the warm calls), and inside it an
+upload to a texture made before it, a write to the mirror segment, a texture made before it destroyed, a texture
+made, used and left, and the host's passes. Five frames, each begun with frame_start. */
+static void frames_change(struct gpu_backend *gpu, int unsupported)
+{
+	static unsigned char texels[32 * 32 * 4], other[32 * 32 * 4];
+	struct gpu_texture_description color_description = { GPU_TEXTURE_2D, GPU_FORMAT_BGRA8, GPU_USAGE_RENDER_TARGET, 0, 320, 240, 1, 1 };
+	struct gpu_texture_description depth_description = { GPU_TEXTURE_2D, GPU_FORMAT_DEPTH_STENCIL, GPU_USAGE_RENDER_TARGET, 0, 320, 240, 1, 1 };
+	struct gpu_texture_description texture_description = { GPU_TEXTURE_2D, GPU_FORMAT_BGRA8, GPU_USAGE_UPLOAD, 0, 32, 32, 1, 1 };
+	gpu_texture color, large, depth, first, second, third = 0;
+	gpu_shader vertex, pixel;
+	gpu_buffer mirror;
+	struct gpu_draw draw;
+	float values[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+	int frame, index;
+
+	for (index = 0; index < (int)sizeof(texels); index++)
+	{
+		texels[index] = (unsigned char)(index * 3);
+		other[index] = (unsigned char)(index * 5 + 1);
+	}
+	for (index = 0; index < (int)(sizeof(game_memory) / sizeof(float)); index++)
+		game_memory[index] = (float)index * 0.25f;
+	color = gpu->texture_create(&color_description);
+	large = gpu->texture_create(&color_description);
+	depth = gpu->texture_create(&depth_description);
+	first = gpu->texture_create(&texture_description);
+	gpu->texture_upload(first, 0, 0, texels, sizeof(texels));
+	second = gpu->texture_create(&texture_description);
+	gpu->texture_upload(second, 0, 0, texels, sizeof(texels));
+	vertex = gpu->shader_create(GPU_SHADER_VERTEX, vertex_source);
+	pixel = gpu->shader_create(GPU_SHADER_PIXEL, pixel_source);
+	mirror = gpu->buffer_create(0x10000);
+	gpu->buffer_write(mirror, 0, sizeof(game_memory), game_memory, GPU_WRITE_UNUSED);
+	gpu->set_upscaler(1);
+	gpu->frame_context(2, 60, "a10");
+	gpu->texture_set_content(color, 160, 120);
+	gpu->anti_alias_prepare(GPU_ANTI_ALIAS_FXAA, NULL, NULL, NULL);
+	gpu->soft_depth_warm();
+	gpu->ssao_warm();
+	constants.serial = 1;
+	uniforms.serial = 1;
+	for (frame = 0; frame < 5; frame++)
+	{
+		struct gpu_clear clear = { color, depth, GPU_CLEAR_COLOR | GPU_CLEAR_DEPTH, 15, 0xff102030, 1.0f, 0 };
+		struct gpu_rect whole = { 0, 0, 320, 240 };
+
+		gpu->frame_start();
+		gpu->clear(&clear, &whole, 1);
+		memset(&draw, 0, sizeof(draw));
+		draw.color_target = color;
+		draw.depth_target = depth;
+		draw.vertex_shader = vertex;
+		draw.pixel_shader = pixel;
+		draw.viewport = (struct gpu_viewport){ 0, 0, 320, 240, 0.0f, 1.0f };
+		draw.scissor = whole;
+		draw.blend.color_write_mask = 15;
+		draw.stages[0].texture = first;
+		draw.stages[0].type = GPU_TEXTURE_2D;
+		draw.stages[0].sampler.min_filter = draw.stages[0].sampler.mag_filter = draw.stages[0].sampler.mip_filter = GPU_FILTER_LINEAR;
+		for (index = 0; index < GPU_ATTRIBUTE_COUNT; index++)
+		{
+			draw.attributes[index].format = GPU_ATTRIBUTE_FLOAT4;
+			draw.attributes[index].stream = GPU_STREAM_CONSTANT;
+		}
+		draw.attributes[0].stream = 0;
+		draw.primitive = GPU_PRIMITIVE_TRIANGLES;
+		draw.count = 3;
+		draw.streams[0].stride = 16;
+		draw.streams[0].buffer = mirror;
+		draw.streams[0].offset = MEMORY_WATCH_PAGE_SIZE + 64;
+		gpu->draw(&draw, &constants, &uniforms);
+		if (frame == 1)
+		{
+			draw.stages[0].texture = second;
+			gpu->draw(&draw, &constants, &uniforms);
+		}
+		if (frame == 2)
+		{
+			/* the window changes what it reached back for */
+			gpu->texture_upload(first, 0, 0, other, sizeof(other));
+			game_memory[MEMORY_WATCH_PAGE_SIZE / sizeof(float) + 20] = -7.0f;
+			gpu->buffer_write(mirror, MEMORY_WATCH_PAGE_SIZE + 64, 64, (const char *)game_memory + MEMORY_WATCH_PAGE_SIZE + 64, 0);
+			gpu->texture_destroy(second);
+			third = gpu->texture_create(&texture_description);
+			gpu->texture_upload(third, 0, 0, other, sizeof(other));
+			draw.stages[0].texture = third;
+			gpu->draw(&draw, &constants, &uniforms);
+			gpu->set_upscaler(0);
+		}
+		if (frame == 3)
+		{
+			struct gpu_rect area = { 8, 8, 300, 200 };
+
+			gpu->soft_depth_prepare(depth, values, 4);
+			gpu->soft_depth_finish();
+			gpu->ssao_apply(color, depth, values, 3);
+			gpu->anti_alias(GPU_ANTI_ALIAS_FXAA, color, &area);
+			gpu->upscale(color, large, &area, 0);
+			if (unsupported)
+			{
+				gpu->traced_shadows_data(1, 2, values, sizeof(values));
+				gpu->texture_set_content(color, 80, 60);
+			}
+		}
+		gpu->present(frame == 3 ? large : color);
+	}
+	(void)third;
+}
+
+/* the notes from the count'th frame_start (from 1) through the presents'th present after it */
+static void frames_notes(const char *all, int count, int presents, char *out, size_t size)
+{
+	const char *line = all;
+	int starts = 0, presented = 0;
+
+	out[0] = 0;
+	while (*line)
+	{
+		const char *end = strchr(line, '\n');
+		size_t length = (size_t)(end - line) + 1;
+
+		if (!strncmp(line, "frame_start", 11))
+			starts++;
+		if (starts >= count && presented < presents && strlen(out) + length < size)
+			strncat(out, line, length);
+		if (starts >= count && !strncmp(line, "present", 7))
+			presented++;
+		line = end + 1;
+	}
+}
+
 static void reset_mock(uint32_t handle_start, uint32_t base)
 {
 	notes[0] = 0;
@@ -294,6 +439,11 @@ static void drawing_calls(const char *all, char *out, size_t size)
 static uint32_t same_flags(void *context, uint32_t captured) { (void)context; return captured; }
 
 static struct gpu_replay_fuzz fuzz;
+
+static void describe(char *text, size_t size)
+{
+	snprintf(text, size, "validation=1\nset.debug.scene_format=\n");
+}
 static unsigned long holes, mutated_records, reader_refusals, failures_before;
 
 static int fuzz_mutate(void *context, uint32_t operation, uint32_t *payload, uint32_t size)
@@ -319,8 +469,10 @@ static void fuzz_mutated(void *context, uint32_t operation, int refused)
 int main(void)
 {
 	char folder[PATH_MAX], path[256], damaged[256], expected[1 << 15], replayed[1 << 15];
-	struct gpu_capture_host capture_host = { log_line, folder, "1+2,5+2", 0x1234abcd, 0x5678, "guest", "probe" };
-	struct gpu_replay_host replay_host = { log_line, NULL, same_flags, NULL, NULL, NULL, 0x1234abcd, 0x5678, 0 };
+	struct gpu_capture_host capture_host = { log_line, folder, "1+2,5+2,9+3,14+3", 0x1234abcd, 0x5678, "guest", "probe", describe, NULL };
+	struct gpu_replay_host replay_host = { .log = log_line, .initialize_flags = same_flags, .interface_hash = 0x1234abcd,
+		.front_end_hash = 0x5678 };
+	static char text[4096];
 	struct gpu_replay_result result;
 	struct gpu_backend gpu = mock, player;
 	struct gpu_capabilities capabilities;
@@ -333,6 +485,13 @@ int main(void)
 		return 2;
 	snprintf(path, sizeof(path), "%s/frames-00001.capture", folder);
 	snprintf(damaged, sizeof(damaged), "%s/damaged.capture", folder);
+	mock.set_upscaler = noted_set_upscaler;
+	mock.soft_depth_warm = noted_soft_depth_warm;
+	mock.ssao_warm = noted_ssao_warm;
+	mock.soft_depth_prepare = noted_soft_depth_prepare;
+	mock.soft_depth_finish = noted_soft_depth_finish;
+	mock.ssao_apply = noted_ssao_apply;
+	gpu = mock;
 
 	/* capture frames 1 and 2 of four */
 	reset_mock(100, 0);
@@ -341,13 +500,26 @@ int main(void)
 	frames_draw(&gpu, 4);
 	drawing_calls(notes, expected, sizeof(expected));
 	EXPECT(strstr(log_text, "wrote") && !strstr(log_text, "FAILED"), "the window's file is written");
-	EXPECT(gpu_replay_header(path, &header, error, sizeof(error)) == 0 && header.first_frame == 1 && header.frame_count == 2 &&
-		header.interface_hash == 0x1234abcd && !strcmp(header.label, "probe"), "the file's header says what it holds");
+	EXPECT(gpu_replay_header(path, &header, text, sizeof(text), error, sizeof(error)) == 0 && header.first_frame == 1 &&
+		header.frame_count == 2 && header.interface_hash == 0x1234abcd && !strcmp(header.label, "probe"),
+		"the file's header says what it holds");
+	EXPECT(strstr(text, "validation=1\n") && strstr(text, "records=end,texture_create,") && strstr(text, ",benchmark_realtime\n") &&
+		strstr(text, "incomplete=unsupported-call,"), "the header's text has the host's lines and the record kinds' names");
 
 	/* replay it into a backend whose handles and stream offsets are others */
 	reset_mock(5000, 4096);
 	player = mock;
 	EXPECT(gpu_replay_run(path, &player, &replay_host, &result) == 0 && result.frames == 2 && result.draws == 6, "the file replays");
+	EXPECT(result.end.frames == 2 && result.end.draws == 6 && result.end.stream && result.end.records[0] && result.end.records[1],
+		"the end record counts what the window held");
+	{
+		unsigned reason, incomplete = 0;
+
+		for (reason = 0; reason < GPU_CAPTURE_INCOMPLETE_REASONS; reason++)
+			incomplete += result.end.incomplete[reason];
+		EXPECT(!incomplete && !result.unmapped && !result.draw_results_differ && !result.answers_differ,
+			"a whole window: nothing left out, every handle mapped, every draw answered as recorded");
+	}
 	drawing_calls(notes, replayed, sizeof(replayed));
 	{
 		/* the replay's notes begin at its first call, the capture's at frame 1: compare the replay's calls
@@ -509,6 +681,75 @@ int main(void)
 		EXPECT(strstr(notes, wanted) != NULL, "the 1x1 ASTC capture keeps all 16 bytes");
 	}
 	unlink(path);
+	mock_astc = 0;
+
+	/* state from before the window, the window's own changes, and passes */
+	{
+		static char live[1 << 15], first_pass[1 << 15], second_pass[1 << 15], between[1 << 15];
+		char wanted[64];
+		const char *restore, *line;
+		int creates = 0;
+
+		reset_mock(100, 0);
+		gpu.initialize(0, &capabilities);
+		log_text[0] = 0;
+		frames_change(&gpu, 0);
+		/* frames 8 to 12: the window is the second, third and fourth */
+		frames_notes(notes, 2, 3, live, sizeof(live));
+		snprintf(path, sizeof(path), "%s/frames-00009.capture", folder);
+		EXPECT(strstr(log_text, "wrote") && !strstr(log_text, "INCOMPLETE"), "the window with state and changes is whole");
+		reset_mock(5000, 4096);
+		player = mock;
+		replay_host.passes = 2;
+		EXPECT(gpu_replay_run(path, &player, &replay_host, &result) == 0 && result.frames == 6 && !result.unmapped &&
+			!result.draw_results_differ && !result.answers_differ, "the window replays twice over");
+		frames_notes(notes, 1, 3, first_pass, sizeof(first_pass));
+		frames_notes(notes, 4, 3, second_pass, sizeof(second_pass));
+		EXPECT(!strcmp(first_pass, live), "a replayed pass makes the window's calls, its own creates and uploads where they were");
+		EXPECT(!strcmp(second_pass, live), "and so does the pass after it");
+		if (strcmp(first_pass, live) || strcmp(second_pass, live))
+			printf("--- live\n%s--- first pass\n%s--- second pass\n%s", live, first_pass, second_pass);
+		/* the preload, before the first frame: the state set before the window */
+		restore = strstr(notes, "frame_start");
+		snprintf(between, sizeof(between), "%.*s", restore ? (int)(restore - notes) : 0, notes);
+		EXPECT(strstr(between, "set_upscaler 00000001") && strstr(between, "frame_context") && strstr(between, "set_content 000000a0 00000078") &&
+			strstr(between, "anti_alias_prepare 00000001") && strstr(between, "soft_depth_warm") && strstr(between, "ssao_warm"),
+			"the state set before the window is in its preload");
+		/* between the passes: what the window changed is put back */
+		between[0] = 0;
+		restore = strstr(notes, live);
+		line = restore ? strstr(restore + strlen(live), live) : NULL;
+		if (line)
+			snprintf(between, sizeof(between), "%.*s", (int)(line - restore - strlen(live)), restore + strlen(live));
+		for (line = between; (line = strstr(line, "texture_create")) != NULL; line++) creates++;
+		{
+			static unsigned char texels[32 * 32 * 4];
+			int index;
+
+			for (index = 0; index < (int)sizeof(texels); index++)
+				texels[index] = (unsigned char)(index * 3);
+			snprintf(wanted, sizeof(wanted), "texture_upload 00000000 %08x", hash_bytes(texels, sizeof(texels)));
+		}
+		EXPECT(creates == 1 && strstr(between, wanted) && strstr(between, "buffer_write") && strstr(between, "set_upscaler 00000001"),
+			"before the second pass the destroyed texture is made again, the written ones get their first contents and the "
+			"state is set again");
+		replay_host.passes = 0;
+		unlink(path);
+
+		/* a window with calls the file cannot hold says so */
+		reset_mock(100, 0);
+		gpu.initialize(0, &capabilities);
+		log_text[0] = 0;
+		frames_change(&gpu, 1);
+		snprintf(path, sizeof(path), "%s/frames-00014.capture", folder);
+		reset_mock(5000, 4096);
+		player = mock;
+		EXPECT(gpu_replay_run(path, &player, &replay_host, &result) == 0, "an incomplete window still replays");
+		EXPECT(strstr(log_text, "INCOMPLETE") && result.end.incomplete[GPU_CAPTURE_INCOMPLETE_UNSUPPORTED] == 1 &&
+			result.end.incomplete[GPU_CAPTURE_INCOMPLETE_CONTENT_CHANGED] == 1 && result.end.incomplete_operation,
+			"a call with no record and a content size that changed are counted in the end record");
+		unlink(path);
+	}
 	snprintf(path, sizeof(path), "%s/frames-00001.capture", folder);
 	unlink(path);
 	unlink(damaged);

@@ -191,6 +191,11 @@ def main():
                              '(debug.render_validation: off, log or strict; log unless set). Off by default: a build '
                              'without it has no trace of it. For test builds, never for a release or a benchmark. '
                              'HALO_RENDER_VALIDATION_BUILD=1 in the environment turns it on for tools that build for you')
+    parser.add_argument('--render-capture', choices=('on', 'off'), default='off',
+                        help='compile in render capture and replay alone (debug.render_capture, tools/render_replay.py): '
+                             'no validator, and the game and the renderer are otherwise what a build without it has, '
+                             'so a stream holds the draws a release build makes. For benchmark replays, never for a '
+                             'release. --render-validation on includes it')
     parser.add_argument('--pgo', choices=('use', 'off'), default='use',
                         help='profile-guided optimization of the game code: use (the default) builds it with the '
                              'profile in pgo/, off builds it without')
@@ -328,7 +333,7 @@ def main():
     run('ninja','ios_guest','-j',args.jobs)
     run(sys.executable,'tools/ios_bridges.py',*(['--render-validation'] if validation else []))
     # what a render capture is checked against when it is replayed (port/ios/host/gpu_capture.h)
-    if validation: run(sys.executable,'tools/gpu_interface_hash.py')
+    if validation or getattr(args, 'render_capture', 'off') == 'on': run(sys.executable,'tools/gpu_interface_hash.py')
     run(sys.executable,'tools/ios_embed_guest.py','build/ios/halo_guest.elf','build/ios/embedded')
     notices = ROOT/'build/ios/licenses'
     notices.mkdir(parents=True, exist_ok=True)
@@ -388,6 +393,7 @@ def main():
              f'-DHALO_EXTENDED_VIRTUAL_ADDRESSING={"ON" if args.extended_virtual_addressing else "OFF"}', *cloud, *data_packs,
              f'-DHALO_DATA_PACK_CHANNEL_NAME={args.data_pack_channel or ""}',
              f'-DHALO_RENDER_VALIDATION={"ON" if validation else "OFF"}',
+             f'-DHALO_RENDER_CAPTURE={getattr(args, 'render_capture', 'off').upper()}',
              *host_pgo_flags(args.host_pgo)]
     if args.benchmark_upload or args.shader_upload or args.perf_reports or args.cloud_saves:
         command.append(f'-DHALO_BENCHMARK_APS_ENVIRONMENT={benchmark_aps}')
@@ -710,6 +716,7 @@ def build_mac(args, cloud, data_packs=()):
         f'-DHALO_BENCHMARK_ROUTES={routes.upper()}',
         f'-DHALO_DATA_PACK_CHANNEL_NAME={args.data_pack_channel or ""}',
         f'-DHALO_RENDER_VALIDATION={"ON" if args.render_validation == "on" else "OFF"}',
+        f'-DHALO_RENDER_CAPTURE={getattr(args, 'render_capture', 'off').upper()}',
         f'-DHALO_BUILD_NUMBER={time.strftime("%Y%m%d.%H%M%S")}',
         f'-DHALO_MARKETING_VERSION={args.marketing_version or ""}',
         *([f'-DHALO_FRAME_PACING={args.frame_pacing.upper()}'] if args.frame_pacing else []),*cloud,*data_packs,development_hooks(args),

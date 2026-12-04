@@ -30,6 +30,8 @@ visionOS has no OpenGL ES, and its build leaves the GL backend out.
 #include "low_power.h"
 #if HALO_RENDER_VALIDATION
 #include "gpu_validate.h"
+#endif
+#if HALO_RENDER_CAPTURE
 #include "gpu_capture.h"
 #include "gpu_interface_hash.h"
 #include "guest_image.h"
@@ -38,6 +40,7 @@ visionOS has no OpenGL ES, and its build leaves the GL backend out.
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #endif
 
 #include <TargetConditionals.h>
@@ -658,18 +661,68 @@ static const struct gpu_backend *validation_wrap(const struct gpu_backend *chose
 	return &validated;
 }
 
-/* render capture (gpu_capture.h): debug.render_capture names a folder (in
-the data folder unless a full path) and debug.render_capture_frames the
-windows of frames that go there, one file each ("600+30,1200+30"); the
-environment's HALO_RENDER_CAPTURE and HALO_RENDER_CAPTURE_FRAMES override
-them. The capture sees the calls before the validator does. A replay
-(host_render_replay.c) is never captured. */
+#endif
+
+#if HALO_RENDER_CAPTURE
+/* render capture (gpu_capture.h), in a build configured with it (HALO_RENDER_CAPTURE, which a render validation build
+includes): debug.render_capture names a folder (in the data folder unless a full path) and debug.render_capture_frames
+the windows of frames that go there, one file each ("600+30,1200+30"); the environment's HALO_RENDER_CAPTURE and
+HALO_RENDER_CAPTURE_FRAMES override them. The capture sees the calls before the validator does. A replay
+(host_render_replay.c) is never captured. While a run captures, the encode queue is off (encode_queue_mode). */
 static struct gpu_backend captured;
+static int capture_on;
+
+static void capture_log(const char *line)
+{
+	platform_log("%s", line);
+}
+
+/* The settings the Metal backend reads itself, outside the backend table: a replay must read the same (the header's
+"set.NAME=VALUE" lines, which host_render_replay.c compares). A setting the backend starts to read belongs here. */
+static const char *const capture_backend_settings[] = { "debug.scene_format", "debug.output_format", "debug.metal_scene_park",
+	"debug.visibility_any_sample", "debug.texture_astc", "debug.present_dither", "display.scene_precision",
+	"display.frames_in_flight", "display.frame_source", "display.late_start", "display.frame_spacing" };
+
+/* a window's header text: the build, the device, the output and those settings */
+static void capture_describe(char *text, size_t size)
+{
+	char value[256], model[64] = "";
+	size_t length = sizeof(model), used;
+	float width = 0, height = 0;
+	unsigned index;
+
+	sysctlbyname("hw.model", model, &length, NULL, 0);
+	host_picture_drawable(&width, &height);
+	/* (a render validation build's front end does not merge immediate-mode draws, so its stream holds draws a release
+	build never makes: tools/render_replay.py keeps such a stream out of benchmarks) */
+#if HALO_RENDER_VALIDATION
+	snprintf(text, size, "validation=1\n");
+#else
+	snprintf(text, size, "validation=0\n");
+#endif
+	used = strlen(text);
+	snprintf(text + used, size - used, "guest=%s\nmodel=%s\ndrawable=%dx%d\n", HALO_GUEST_SHA256, model, (int)width, (int)height);
+	host_config_string("debug.fixed_timestep", "false", value, sizeof(value));
+	used = strlen(text);
+	snprintf(text + used, size - used, "fixed_timestep=%s\n", value);
+	for (index = 0; index < sizeof(capture_backend_settings) / sizeof(capture_backend_settings[0]); index++)
+	{
+		host_config_string(capture_backend_settings[index], "", value, sizeof(value));
+		used = strlen(text);
+		snprintf(text + used, size - used, "set.%s=%s\n", capture_backend_settings[index], value);
+	}
+	if (getenv("HALO_RENDER_CAPTURE_NOTE"))
+	{
+		used = strlen(text);
+		snprintf(text + used, size - used, "%s\n", getenv("HALO_RENDER_CAPTURE_NOTE"));
+	}
+}
 
 static const struct gpu_backend *capture_wrap(const struct gpu_backend *chosen, uint32_t flags)
 {
 	static char folder[1024], frames[256], label[64];
-	struct gpu_capture_host host = { validation_log, folder, frames, GPU_INTERFACE_HASH, GPU_FRONT_END_HASH, HALO_GUEST_SHA256, label };
+	struct gpu_capture_host host = { capture_log, folder, frames, GPU_INTERFACE_HASH, GPU_FRONT_END_HASH, HALO_GUEST_SHA256, label,
+		capture_describe, NULL };
 
 	host_config_string("debug.render_capture", "", folder, sizeof(folder));
 	if (getenv("HALO_RENDER_CAPTURE"))
@@ -677,12 +730,19 @@ static const struct gpu_backend *capture_wrap(const struct gpu_backend *chosen, 
 	host_config_string("debug.render_capture_frames", "", frames, sizeof(frames));
 	if (getenv("HALO_RENDER_CAPTURE_FRAMES"))
 		snprintf(frames, sizeof(frames), "%s", getenv("HALO_RENDER_CAPTURE_FRAMES"));
-	if (!folder[0] || !frames[0] || getenv("HALO_RENDER_REPLAY"))
+	/* HALO_RENDER_CAPTURE_TIMES (a file): the windows' frames are timed there and nothing is captured */
+	host.times = getenv("HALO_RENDER_CAPTURE_TIMES");
+	if (host.times && !*host.times)
+		host.times = NULL;
+	if ((!folder[0] && !host.times) || !frames[0] || getenv("HALO_RENDER_REPLAY"))
 		return chosen;
-	mkdir(folder, 0755);
+	if (folder[0])
+		mkdir(folder, 0755);
 	snprintf(label, sizeof(label), "%s%s%s", (flags & GPU_INITIALIZE_METAL) ? "metal" : "gl",
 		getenv("HALO_RENDER_CAPTURE_LABEL") ? " " : "", getenv("HALO_RENDER_CAPTURE_LABEL") ? getenv("HALO_RENDER_CAPTURE_LABEL") : "");
 	captured = *chosen;
+	/* (a timed run keeps its encode queue: the times are the game's as it runs) */
+	capture_on = !host.times;
 	gpu_capture_install(&captured, &host);
 	return &captured;
 }
@@ -769,6 +829,20 @@ static int encode_queue_mode(int *timing)
 	const char *from = "debug.encode_thread";
 	int mode;
 
+#if HALO_RENDER_CAPTURE
+	/* a capturing run: the capture reads the game's memory where a call points and takes every call on one thread,
+	neither of which holds behind the queue (gpu_capture.h); as when debug.encode_thread chose, a context does not
+	turn it on */
+	if (capture_on)
+	{
+		static int logged;
+
+		if (!logged++)
+			platform_log("render capture: the encode queue is off for this run");
+		debug_encode_set = 1;
+		return GPU_QUEUE_OFF;
+	}
+#endif
 	host_config_string("debug.encode_thread", "", debug, sizeof(debug));
 	host_config_string("display.encode_thread", "off", display, sizeof(display));
 	debug_encode_set = debug[0] != 0;
@@ -991,6 +1065,8 @@ void gpu_initialize(uint32_t flags, struct gpu_capabilities *capabilities)
 #endif
 #if HALO_RENDER_VALIDATION
 	backend = validation_wrap(backend);
+#endif
+#if HALO_RENDER_CAPTURE
 	backend = capture_wrap(backend, flags);
 #endif
 	metal_backend = TARGET_OS_VISION || (flags & GPU_INITIALIZE_METAL) ? 1 : 0;

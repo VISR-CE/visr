@@ -810,13 +810,13 @@ if symbols.strip():
 probe('gpu-replay-probe', ['port/ios/tests/gpu_replay_probe.c', 'port/ios/host/gpu_capture.c',
     'port/ios/host/gpu_replay.c', 'port/ios/host/gpu_validate.c'],
     flags=['-O1', '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-DHALO_RENDER_VALIDATION=1',
-    '-Iport/linux/src', '-Iport/ios/host', '-lz'])
+    '-DHALO_RENDER_CAPTURE=1', '-Iport/linux/src', '-Iport/ios/host', '-lz'])
 for source in ('gpu_capture.c', 'gpu_replay.c'):
     compile_step([f'port/ios/host/{source}'], BUILD/'gpu-capture-off.o', apple=True,
                  flags=['-O2', '-Wall', '-Werror', '-Iport/linux/src', '-Iport/ios/host'])
     symbols = subprocess.check_output(['xcrun', 'nm', '-g', str(BUILD/'gpu-capture-off.o')], text=True, cwd=ROOT)
     if symbols.strip():
-        raise SystemExit(f'{source} defines symbols without HALO_RENDER_VALIDATION:\n{symbols}')
+        raise SystemExit(f'{source} defines symbols without HALO_RENDER_CAPTURE:\n{symbols}')
 run('python3', 'tools/test_render_replay.py')
 # the Metal backend's pipelines compiled off the game thread (metal_compile_async.h): its table
 # under the thread sanitizer, then everything under the address and undefined-behavior ones

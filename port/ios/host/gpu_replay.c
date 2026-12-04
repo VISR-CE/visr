@@ -5,7 +5,14 @@ The replaying half of gpu_capture.h: reads a capture file and makes its
 calls into a backend, with no game. The file's handles are the capturing
 run's; each is mapped to the handle this run's backend gives for the same
 object, and a draw's streamed ranges to where this run's gpu_stream put the
-same bytes.
+same bytes. A handle or range the file never made maps to none and is
+counted (gpu_replay_result's unmapped): a whole file has none.
+
+The file is read into memory before a call is made, so reading and
+decompressing it are outside every frame a host times. The preload section
+is played once. The frames section can be played several times (the host's
+passes): before each pass after the first, what the window destroyed or
+wrote of the preload's resources is put back from the preload's records.
 
 Nothing in a file is trusted: every record's size is checked against what
 its operation holds before a byte of it is used, a handle the file never
@@ -14,14 +21,18 @@ replay (or, for the fuzzer, is skipped and counted). What the calls
 themselves ask of the backend is the validator's to judge (gpu_validate.c).
 */
 
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 #include "gpu_capture.h"
 
-#if HALO_RENDER_VALIDATION
+#if HALO_RENDER_CAPTURE
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <zlib.h>
 
 #define HANDLE_LIMIT (1u << 22)
@@ -56,7 +67,39 @@ struct replay
 	struct gpu_uniforms uniforms;
 	uint32_t uniforms_serial;
 	uint32_t frame;
+	/* the frames section is being played, and how many times it has been */
+	int in_frames;
+	uint32_t pass;
+	/* by the file's handle: nonzero for a texture or buffer the frames section wrote to (CHANGED) and for one a pass's
+	start made again (REMADE), which get the preload's contents back before the next pass */
+	struct handle_map texture_changed, buffer_changed;
+	struct gpu_replay_frame timed;
+	uint64_t cpu_began;
+	uint32_t draws_before;
 };
+
+enum { CHANGED = 1, REMADE = 2 };
+
+static uint64_t uptime_nanoseconds(void)
+{
+#ifdef __APPLE__
+	/* (mach_absolute_time's clock, which Metal's command buffer times are on) */
+	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#else
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+#endif
+}
+
+static uint64_t thread_cpu_nanoseconds(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+	return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+}
 
 static void replay_log(const struct gpu_replay_host *host, const char *format, ...) __attribute__((format(printf, 2, 3)));
 
@@ -99,6 +142,23 @@ static int map_set(struct handle_map *map, uint32_t handle, uint32_t actual)
 static uint32_t map_get(const struct handle_map *map, uint32_t handle)
 {
 	return handle && handle < map->count ? map->actual[handle] : 0;
+}
+
+/* this run's handle for the file's as a call uses it: one the file never made is counted */
+static uint32_t mapped(struct replay *replay, const struct handle_map *map, uint32_t handle)
+{
+	uint32_t actual = map_get(map, handle);
+
+	if (handle && !actual)
+		replay->result->unmapped++;
+	return actual;
+}
+
+/* the frames section wrote to a resource of the file's */
+static void changed(struct replay *replay, struct handle_map *map, uint32_t handle)
+{
+	if (replay->in_frames)
+		map_set(map, handle, map_get(map, handle) | CHANGED);
 }
 
 static void size_set(struct replay *replay, uint32_t handle, uint32_t width, uint32_t height)
@@ -208,8 +268,39 @@ static void map_range(struct replay *replay, uint32_t *buffer, uint32_t *offset)
 			return;
 		}
 	}
+	replay->result->unmapped++;
 	*buffer = 0;
 }
+
+/* a frame's present: the host's look at its pictures, the present, and the frame's times for the host */
+static void frame_presented(struct replay *replay, uint64_t cpu_ended, uint64_t present_called)
+{
+	replay->timed.frame = replay->frame;
+	replay->timed.draws = replay->result->draws - replay->draws_before;
+	replay->timed.present_called = present_called;
+	replay->timed.ended = uptime_nanoseconds();
+	replay->timed.cpu_nanoseconds = cpu_ended - replay->cpu_began;
+	if (replay->host->frame_end)
+		replay->host->frame_end(replay->host->context, replay->pass, &replay->timed);
+	streamed_release(replay);
+	replay->frame++;
+	replay->result->frames++;
+	/* (a file without frame records: the next frame starts here) */
+	replay->timed.began = uptime_nanoseconds();
+	replay->cpu_began = thread_cpu_nanoseconds();
+	replay->draws_before = replay->result->draws;
+}
+
+/* gpu_capture.h's simple records: how many words each holds, from its replayed arguments */
+#define T(index) 0
+#define W(index) 0
+#define REPLAY_STRIP(...) __VA_ARGS__
+#define SIMPLE_COUNT(name, parameters, arguments, textures, kind, replayed) \
+	{ sizeof((uint32_t[]){ 0, REPLAY_STRIP replayed }) / sizeof(uint32_t) - 1, kind },
+static const struct { uint8_t count, kind; } simple_records[] = { GPU_CAPTURE_SIMPLE_RECORDS(SIMPLE_COUNT) };
+#undef SIMPLE_COUNT
+#undef T
+#undef W
 
 static void present_frame(struct replay *replay, const uint32_t *file_handles, uint32_t count)
 {
@@ -250,11 +341,14 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		NEED(16);
 		if (words[3] > size - 16)
 			return 0;
-		backend->texture_upload(map_get(&replay->textures, words[0]), words[1], words[2], bytes + 16, words[3]);
+		changed(replay, &replay->texture_changed, words[0]);
+		backend->texture_upload(mapped(replay, &replay->textures, words[0]), words[1], words[2], bytes + 16, words[3]);
 		return 1;
 	case GPU_CAPTURE_TEXTURE_COPY_LEVEL:
 		NEED(12);
-		backend->texture_copy_level(map_get(&replay->textures, words[0]), map_get(&replay->textures, words[1]), words[2]);
+		changed(replay, &replay->texture_changed, words[1]);
+		backend->texture_copy_level(mapped(replay, &replay->textures, words[0]), mapped(replay, &replay->textures, words[1]),
+			words[2]);
 		return 1;
 	case GPU_CAPTURE_TEXTURE_COPY_RECTS:
 	{
@@ -266,13 +360,17 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 			return 0;
 		memcpy(copies, bytes + 8, words[1] * sizeof(copies[0]));
 		for (index = 0; index < words[1]; index++)
-			copies[index].destination = map_get(&replay->textures, copies[index].destination);
-		backend->texture_copy_rects(map_get(&replay->textures, words[0]), copies, words[1]);
+		{
+			changed(replay, &replay->texture_changed, copies[index].destination);
+			copies[index].destination = mapped(replay, &replay->textures, copies[index].destination);
+		}
+		backend->texture_copy_rects(mapped(replay, &replay->textures, words[0]), copies, words[1]);
 		return 1;
 	}
 	case GPU_CAPTURE_TEXTURE_MIPMAPS:
 		NEED(8);
-		backend->texture_generate_mipmaps(map_get(&replay->textures, words[0]), words[1]);
+		changed(replay, &replay->texture_changed, words[0]);
+		backend->texture_generate_mipmaps(mapped(replay, &replay->textures, words[0]), words[1]);
 		return 1;
 	case GPU_CAPTURE_TEXTURE_DESTROY:
 		NEED(4);
@@ -289,18 +387,19 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		NEED(16);
 		if (words[2] > size - 16)
 			return 0;
+		changed(replay, &replay->buffer_changed, words[0]);
 		/* into the replay's copy of the segment first, when the write fits
 		it; one that does not is the validator's to refuse */
 		if (words[0] < replay->segment_count && replay->segments[words[0]] && words[1] <= replay->segment_sizes[words[0]] &&
 			words[2] <= replay->segment_sizes[words[0]] - words[1])
 		{
 			memcpy(replay->segments[words[0]] + words[1], bytes + 16, words[2]);
-			backend->buffer_write(map_get(&replay->buffers, words[0]), words[1], words[2], replay->segments[words[0]] + words[1],
-				words[3]);
+			backend->buffer_write(mapped(replay, &replay->buffers, words[0]), words[1], words[2],
+				replay->segments[words[0]] + words[1], words[3]);
 		}
 		else
 		{
-			backend->buffer_write(map_get(&replay->buffers, words[0]), words[1], words[2], bytes + 16, words[3]);
+			backend->buffer_write(mapped(replay, &replay->buffers, words[0]), words[1], words[2], bytes + 16, words[3]);
 		}
 		return 1;
 	case GPU_CAPTURE_STREAM_RESERVE:
@@ -376,8 +475,8 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		if (words[0] > 4096 || size - 4 - sizeof(clear) < words[0] * sizeof(struct gpu_rect))
 			return 0;
 		memcpy(&clear, bytes + 4, sizeof(clear));
-		clear.color_target = map_get(&replay->textures, clear.color_target);
-		clear.depth_target = map_get(&replay->textures, clear.depth_target);
+		clear.color_target = mapped(replay, &replay->textures, clear.color_target);
+		clear.depth_target = mapped(replay, &replay->textures, clear.depth_target);
 		backend->clear(&clear, (const struct gpu_rect *)(const void *)(bytes + 4 + sizeof(clear)), words[0]);
 		return 1;
 	}
@@ -388,18 +487,28 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 
 		NEED(4 + sizeof(draw));
 		memcpy(&draw, bytes + 4, sizeof(draw));
-		draw.color_target = map_get(&replay->textures, draw.color_target);
-		draw.depth_target = map_get(&replay->textures, draw.depth_target);
-		draw.vertex_shader = map_get(&replay->shaders, draw.vertex_shader);
-		draw.pixel_shader = map_get(&replay->shaders, draw.pixel_shader);
+		draw.color_target = mapped(replay, &replay->textures, draw.color_target);
+		draw.depth_target = mapped(replay, &replay->textures, draw.depth_target);
+		draw.vertex_shader = mapped(replay, &replay->shaders, draw.vertex_shader);
+		draw.pixel_shader = mapped(replay, &replay->shaders, draw.pixel_shader);
 		for (index = 0; index < GPU_STAGE_COUNT; index++)
-			draw.stages[index].texture = map_get(&replay->textures, draw.stages[index].texture);
+			if (draw.stages[index].type)
+				draw.stages[index].texture = mapped(replay, &replay->textures, draw.stages[index].texture);
+			else
+				draw.stages[index].texture = map_get(&replay->textures, draw.stages[index].texture);
 		for (index = 0; index < 16; index++)
 			map_range(replay, &draw.streams[index].buffer, &draw.streams[index].offset);
 		map_range(replay, &draw.index_buffer, &draw.index_offset);
 		replay->result->draws++;
-		if (!backend->draw(&draw, &replay->constants, &replay->uniforms))
-			replay->result->draws_skipped++;
+		{
+			uint32_t drawn = backend->draw(&draw, &replay->constants, &replay->uniforms);
+
+			if (!drawn)
+				replay->result->draws_skipped++;
+			/* (the recording run's answer; a mutated record's is the fuzzer's) */
+			if (!drawn != !words[0] && !replay->host->mutate)
+				replay->result->draw_results_differ++;
+		}
 		return 1;
 	}
 	case GPU_CAPTURE_VISIBILITY_BEGIN:
@@ -424,16 +533,20 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		backend->flush();
 		return 1;
 	case GPU_CAPTURE_PRESENT:
+	{
+		uint64_t cpu_ended = thread_cpu_nanoseconds(), present_called;
+
 		NEED(4);
 		present_frame(replay, &words[0], 1);
-		backend->present(map_get(&replay->textures, words[0]));
-		streamed_release(replay);
-		replay->frame++;
-		replay->result->frames++;
+		present_called = uptime_nanoseconds();
+		backend->present(mapped(replay, &replay->textures, words[0]));
+		frame_presented(replay, cpu_ended, present_called);
 		return 1;
+	}
 	case GPU_CAPTURE_PRESENT_STEREO:
 	{
 		static struct gpu_stereo_present present;
+		uint64_t cpu_ended = thread_cpu_nanoseconds(), present_called;
 		uint32_t pictures[2];
 		int index;
 
@@ -444,7 +557,7 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		present_frame(replay, pictures, present.zoom ? 1 : 2);
 		for (index = 0; index < 2; index++)
 		{
-			present.eye_color[index] = map_get(&replay->textures, present.eye_color[index]);
+			present.eye_color[index] = mapped(replay, &replay->textures, present.eye_color[index]);
 			present.eye_depth[index] = map_get(&replay->textures, present.eye_depth[index]);
 		}
 		present.hud = map_get(&replay->textures, present.hud);
@@ -453,20 +566,136 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		present.ui = map_get(&replay->textures, present.ui);
 		for (index = 0; index < HALO_HUD_GROUP_COUNT; index++)
 			present.hud_group[index] = map_get(&replay->textures, present.hud_group[index]);
+		present_called = uptime_nanoseconds();
 		backend->present_stereo(&present);
-		streamed_release(replay);
-		replay->frame++;
-		replay->result->frames++;
+		frame_presented(replay, cpu_ended, present_called);
 		return 1;
 	}
+	case GPU_CAPTURE_FRAMES_BEGIN:
+		return 1;
+	case GPU_CAPTURE_FRAME:
+		NEED(12);
+		replay->frame = words[0];
+		if (replay->host->frame_begin)
+			replay->host->frame_begin(replay->host->context, replay->pass, words[0]);
+		replay->timed.began = uptime_nanoseconds();
+		replay->cpu_began = thread_cpu_nanoseconds();
+		replay->draws_before = replay->result->draws;
+		return 1;
+	case GPU_CAPTURE_ANTI_ALIAS_PREPARE:
+	{
+		uint32_t text = 0, answer;
+		char *shader = NULL;
+
+		NEED(20);
+		text = (words[2] + 3) & ~3u;
+		if (words[2] > size - 20 || text > size - 20 || words[3] > size - 20 - text || words[4] > size - 20 - text - words[3] ||
+			(words[3] && words[3] != 160 * 560 * 2) || (words[4] && words[4] != 64 * 16) || memchr(bytes + 20, 0, words[2]))
+			return 0;
+		if (words[2])
+		{
+			shader = malloc((size_t)words[2] + 1);
+			if (!shader)
+				return 0;
+			memcpy(shader, bytes + 20, words[2]);
+			shader[words[2]] = 0;
+		}
+		answer = backend->anti_alias_prepare(words[0], shader, words[3] ? bytes + 20 + text : NULL,
+			words[4] ? bytes + 20 + text + words[3] : NULL);
+		free(shader);
+		if (!answer != !words[1] && !replay->host->mutate)
+			replay->result->answers_differ++;
+		return 1;
+	}
+	case GPU_CAPTURE_UPSCALE:
+	{
+		struct gpu_rect area;
+
+		NEED(16 + (words[3] ? sizeof(area) : 0));
+		if (words[3])
+			memcpy(&area, bytes + 16, sizeof(area));
+		backend->upscale(mapped(replay, &replay->textures, words[0]), mapped(replay, &replay->textures, words[1]),
+			words[3] ? &area : NULL, words[2]);
+		return 1;
+	}
+	case GPU_CAPTURE_ANTI_ALIAS:
+	{
+		struct gpu_rect rect;
+
+		NEED(12 + (words[2] ? sizeof(rect) : 0));
+		if (words[2])
+			memcpy(&rect, bytes + 12, sizeof(rect));
+		backend->anti_alias(words[0], mapped(replay, &replay->textures, words[1]), words[2] ? &rect : NULL);
+		return 1;
+	}
+	case GPU_CAPTURE_SOFT_DEPTH_PREPARE:
+	{
+		uint32_t answer;
+
+		NEED(12);
+		if (words[2] > 64 || size - 12 < words[2] * sizeof(float))
+			return 0;
+		answer = backend->soft_depth_prepare(mapped(replay, &replay->textures, words[0]),
+			words[2] ? (const float *)(const void *)(bytes + 12) : NULL, words[2]);
+		if (!answer != !words[1] && !replay->host->mutate)
+			replay->result->answers_differ++;
+		return 1;
+	}
+	case GPU_CAPTURE_SSAO_APPLY:
+		NEED(12);
+		if (words[2] > 64 || size - 12 < words[2] * sizeof(float))
+			return 0;
+		backend->ssao_apply(mapped(replay, &replay->textures, words[0]), mapped(replay, &replay->textures, words[1]),
+			words[2] ? (const float *)(const void *)(bytes + 12) : NULL, words[2]);
+		return 1;
+	case GPU_CAPTURE_FRAME_CONTEXT:
+	{
+		char level[64];
+
+		NEED(12);
+		if (words[2] >= sizeof(level) || words[2] > size - 12 || memchr(bytes + 12, 0, words[2]))
+			return 0;
+		memcpy(level, bytes + 12, words[2]);
+		level[words[2]] = 0;
+		backend->frame_context(words[0], words[1], level);
+		return 1;
+	}
+	case GPU_CAPTURE_SOFT_DEPTH_WARM:
+		NEED(4);
+		if (!backend->soft_depth_warm() != !words[0] && !replay->host->mutate)
+			replay->result->answers_differ++;
+		return 1;
+	default:
+		break;
+	}
+	/* the simple records: the operation's arguments as words */
+	if (operation < GPU_CAPTURE_SIMPLE_FIRST || operation >= GPU_CAPTURE_OPERATION_COUNT)
+		return 0;
+	NEED(simple_records[operation - GPU_CAPTURE_SIMPLE_FIRST].count * 4u);
+	if (simple_records[operation - GPU_CAPTURE_SIMPLE_FIRST].kind == GPU_CAPTURE_TEXTURE)
+		changed(replay, &replay->texture_changed, words[0]);
+	switch (operation)
+	{
+#define T(index) mapped(replay, &replay->textures, words[index])
+#define W(index) words[index]
+#define REPLAY_SIMPLE(name, parameters, arguments, textures, kind, replayed) \
+	case GPU_CAPTURE_SIMPLE_##name: \
+		backend->name replayed; \
+		return 1;
+	GPU_CAPTURE_SIMPLE_RECORDS(REPLAY_SIMPLE)
+#undef REPLAY_SIMPLE
+#undef T
+#undef W
 	default:
 		return 0;
 	}
 #undef NEED
 }
 
-static int header_read(gzFile file, struct gpu_capture_header *header, char *error, size_t size)
+static int header_read(gzFile file, struct gpu_capture_header *header, char *text, size_t text_size, char *error, size_t size)
 {
+	uint32_t left;
+
 	if (gzread(file, header, sizeof(*header)) != (int)sizeof(*header) || memcmp(header->magic, GPU_CAPTURE_MAGIC, sizeof(GPU_CAPTURE_MAGIC)))
 	{
 		snprintf(error, size, "not a render capture");
@@ -479,10 +708,36 @@ static int header_read(gzFile file, struct gpu_capture_header *header, char *err
 		snprintf(error, size, "capture format %u; this build reads format %u", header->format, GPU_CAPTURE_FORMAT);
 		return -1;
 	}
+	if (header->text_size > (1u << 20) || (header->text_size & 3))
+	{
+		snprintf(error, size, "the capture's header text is malformed (%u bytes)", header->text_size);
+		return -1;
+	}
+	if (text && text_size)
+		text[0] = 0;
+	for (left = header->text_size; left;)
+	{
+		char block[4096];
+		uint32_t count = left < sizeof(block) ? left : (uint32_t)sizeof(block);
+
+		if (gzread(file, block, count) != (int)count)
+		{
+			snprintf(error, size, "the capture's header text is cut short");
+			return -1;
+		}
+		if (text && text_size)
+		{
+			size_t used = strlen(text);
+
+			snprintf(text + used, text_size - used, "%.*s", (int)count, block);
+		}
+		left -= count;
+	}
 	return 0;
 }
 
-int gpu_replay_header(const char *path, struct gpu_capture_header *header, char *error, size_t size)
+int gpu_replay_header(const char *path, struct gpu_capture_header *header, char *text, size_t text_size, char *error,
+	size_t size)
 {
 	gzFile file = gzopen(path, "rb");
 	int status;
@@ -492,29 +747,201 @@ int gpu_replay_header(const char *path, struct gpu_capture_header *header, char 
 		snprintf(error, size, "cannot read %s", path);
 		return -1;
 	}
-	status = header_read(file, header, error, size);
+	status = header_read(file, header, text, text_size, error, size);
 	gzclose(file);
 	return status;
+}
+
+/* the file's records, read whole: each a struct gpu_capture_record and its payload, one after another */
+struct stream
+{
+	uint8_t *bytes;
+	size_t size, capacity;
+	/* each record's offset in bytes */
+	size_t *records;
+	uint32_t count, records_capacity;
+	/* the index of GPU_CAPTURE_FRAMES_BEGIN (the preload section is every record before it), and whether the file
+	ended with its end record */
+	uint32_t frames_begin;
+	int has_frames_begin, ended;
+};
+
+static int stream_read(gzFile file, struct stream *stream, struct gpu_replay_result *result)
+{
+	for (;;)
+	{
+		struct gpu_capture_record record;
+
+		if (gzread(file, &record, sizeof(record)) != (int)sizeof(record))
+		{
+			snprintf(result->error, sizeof(result->error), "the capture ends without its end record, after %u records", stream->count);
+			return 0;
+		}
+		if (record.size > GPU_CAPTURE_RECORD_LIMIT || (record.size & 3) || !record.operation ||
+			record.operation >= GPU_CAPTURE_OPERATION_COUNT)
+		{
+			snprintf(result->error, sizeof(result->error), "record %u is malformed: operation %u, %u bytes", stream->count,
+				record.operation, record.size);
+			return 0;
+		}
+		if (stream->size + sizeof(record) + record.size > stream->capacity)
+		{
+			size_t capacity = stream->capacity ? stream->capacity : (size_t)1 << 20;
+			uint8_t *grown;
+
+			while (capacity < stream->size + sizeof(record) + record.size)
+				capacity *= 2;
+			grown = realloc(stream->bytes, capacity);
+			if (!grown)
+			{
+				snprintf(result->error, sizeof(result->error), "no memory for record %u (%u bytes)", stream->count, record.size);
+				return 0;
+			}
+			stream->bytes = grown;
+			stream->capacity = capacity;
+		}
+		if (stream->count == stream->records_capacity)
+		{
+			uint32_t capacity = stream->records_capacity ? stream->records_capacity * 2 : 4096;
+			size_t *grown = realloc(stream->records, capacity * sizeof(*grown));
+
+			if (!grown)
+			{
+				snprintf(result->error, sizeof(result->error), "no memory for %u records", capacity);
+				return 0;
+			}
+			stream->records = grown;
+			stream->records_capacity = capacity;
+		}
+		memcpy(stream->bytes + stream->size, &record, sizeof(record));
+		if (record.size && gzread(file, stream->bytes + stream->size + sizeof(record), record.size) != (int)record.size)
+		{
+			snprintf(result->error, sizeof(result->error), "record %u is cut short", stream->count);
+			return 0;
+		}
+		if (record.operation == GPU_CAPTURE_END)
+		{
+			if (record.size >= sizeof(result->end))
+				memcpy(&result->end, stream->bytes + stream->size + sizeof(record), sizeof(result->end));
+			stream->ended = 1;
+			return 1;
+		}
+		if (record.operation == GPU_CAPTURE_FRAMES_BEGIN && !stream->has_frames_begin)
+		{
+			stream->has_frames_begin = 1;
+			stream->frames_begin = stream->count;
+		}
+		stream->records[stream->count++] = stream->size;
+		stream->size += sizeof(record) + record.size;
+	}
+}
+
+/* plays record index; 0 (with result->error) when the replay must stop */
+static int stream_play(struct replay *replay, struct stream *stream, uint32_t index)
+{
+	const struct gpu_replay_host *host = replay->host;
+	struct gpu_replay_result *result = replay->result;
+	struct gpu_capture_record record;
+	uint32_t *payload;
+
+	memcpy(&record, stream->bytes + stream->records[index], sizeof(record));
+	payload = (uint32_t *)(void *)(stream->bytes + stream->records[index] + sizeof(record));
+	if (host->mutate && host->mutate(host->context, record.operation, payload, record.size))
+	{
+		int refused;
+
+		result->mutated++;
+		/* a mutated record that no longer holds together is refused
+		here, which is a pass */
+		refused = !play(replay, record.operation, payload, record.size);
+		if (host->mutated)
+			host->mutated(host->context, record.operation, refused);
+	}
+	else if (!play(replay, record.operation, payload, record.size))
+	{
+		snprintf(result->error, sizeof(result->error), "record %u (operation %u, %u bytes) does not hold together; the replay "
+			"stops before it", index, record.operation, record.size);
+		return 0;
+	}
+	result->records++;
+	return 1;
+}
+
+/* before a pass after the first: the preload's resources as they were when the first pass started. A texture or
+buffer the window destroyed is made again; one it wrote to, or that was made again, gets its preload contents; the
+state that holds until set again is set again. (What the window itself made stays, and a pass makes it again; render
+targets keep what the last pass drew.) */
+static int stream_restore(struct replay *replay, struct stream *stream)
+{
+	uint32_t index;
+
+	replay->in_frames = 0;
+	for (index = 0; index < stream->frames_begin; index++)
+	{
+		struct gpu_capture_record record;
+		const uint32_t *words = (const uint32_t *)(const void *)(stream->bytes + stream->records[index] + sizeof(record));
+		uint32_t handle;
+		int wanted = 0;
+
+		memcpy(&record, stream->bytes + stream->records[index], sizeof(record));
+		handle = record.size >= 4 ? words[0] : 0;
+		switch (record.operation)
+		{
+		case GPU_CAPTURE_TEXTURE_CREATE:
+			if ((wanted = !map_get(&replay->textures, handle)))
+				map_set(&replay->texture_changed, handle, REMADE);
+			break;
+		case GPU_CAPTURE_TEXTURE_UPLOAD:
+		case GPU_CAPTURE_TEXTURE_MIPMAPS:
+			wanted = map_get(&replay->texture_changed, handle) != 0;
+			break;
+		case GPU_CAPTURE_BUFFER_CREATE:
+			if ((wanted = !map_get(&replay->buffers, handle)))
+				map_set(&replay->buffer_changed, handle, REMADE);
+			break;
+		case GPU_CAPTURE_BUFFER_WRITE:
+			wanted = map_get(&replay->buffer_changed, handle) != 0;
+			break;
+		case GPU_CAPTURE_FRAME_CONTEXT:
+			wanted = 1;
+			break;
+		default:
+			if (record.operation >= GPU_CAPTURE_SIMPLE_FIRST)
+			{
+				int kind = simple_records[record.operation - GPU_CAPTURE_SIMPLE_FIRST].kind;
+
+				wanted = kind == GPU_CAPTURE_GLOBAL || (kind == GPU_CAPTURE_TEXTURE && map_get(&replay->texture_changed, handle));
+			}
+			break;
+		}
+		if (wanted && !stream_play(replay, stream, index))
+			return 0;
+	}
+	memset(replay->texture_changed.actual, 0, replay->texture_changed.count * sizeof(*replay->texture_changed.actual));
+	memset(replay->buffer_changed.actual, 0, replay->buffer_changed.count * sizeof(*replay->buffer_changed.actual));
+	return 1;
 }
 
 int gpu_replay_run(const char *path, const struct gpu_backend *backend, const struct gpu_replay_host *host,
 	struct gpu_replay_result *result)
 {
 	static struct replay replay;
+	static struct stream stream;
 	struct gpu_capture_header header;
 	struct gpu_capabilities capabilities;
-	uint32_t *payload = NULL, capacity = 0;
+	uint32_t index, passes = host->passes ? host->passes : 1;
 	gzFile file = gzopen(path, "rb");
-	int status = -1, ended = 0;
+	int status = -1;
 
 	memset(result, 0, sizeof(*result));
 	memset(&replay, 0, sizeof(replay));
+	memset(&stream, 0, sizeof(stream));
 	if (!file)
 	{
 		snprintf(result->error, sizeof(result->error), "cannot read %s", path);
 		return -1;
 	}
-	if (header_read(file, &header, result->error, sizeof(result->error)))
+	if (header_read(file, &header, NULL, 0, result->error, sizeof(result->error)))
 		goto done;
 	/* stale: gpu.h is not what the capture was made against */
 	if (header.interface_hash != host->interface_hash || header.draw_size != sizeof(struct gpu_draw) ||
@@ -539,6 +966,9 @@ int gpu_replay_run(const char *path, const struct gpu_backend *backend, const st
 			"tests the backend against the old front end's calls; record again to cover the front end's change",
 			header.front_end_hash, host->front_end_hash);
 	}
+	/* the whole file, before any call: nothing of it is read inside a frame */
+	if (!stream_read(file, &stream, result))
+		goto done;
 	replay.backend = backend;
 	replay.host = host;
 	replay.result = result;
@@ -565,70 +995,34 @@ int gpu_replay_run(const char *path, const struct gpu_backend *backend, const st
 	}
 	replay_log(host, "render replay: %s: frames %u to %u%s%s", path, header.first_frame, header.first_frame + header.frame_count - 1,
 		header.label[0] ? ", " : "", header.label);
-	while (!ended)
+	if (!stream.has_frames_begin)
+		stream.frames_begin = 0;
+	for (index = 0; index < stream.frames_begin; index++)
+		if (!stream_play(&replay, &stream, index))
+			goto done;
+	for (replay.pass = 0; replay.pass < passes; replay.pass++)
 	{
-		struct gpu_capture_record record;
-
-		if (gzread(file, &record, sizeof(record)) != (int)sizeof(record))
-		{
-			snprintf(result->error, sizeof(result->error), "the capture ends without its end record, after %u records", result->records);
+		if (replay.pass && !stream_restore(&replay, &stream))
 			goto done;
-		}
-		if (record.size > GPU_CAPTURE_RECORD_LIMIT || (record.size & 3) || !record.operation ||
-			record.operation >= GPU_CAPTURE_OPERATION_COUNT)
-		{
-			snprintf(result->error, sizeof(result->error), "record %u is malformed: operation %u, %u bytes", result->records,
-				record.operation, record.size);
-			goto done;
-		}
-		if (record.size + 8 > capacity)
-		{
-			uint32_t *grown = realloc(payload, record.size + 8);
-
-			if (!grown)
-			{
-				snprintf(result->error, sizeof(result->error), "no memory for record %u (%u bytes)", result->records, record.size);
+		replay.in_frames = 1;
+		replay.frame = header.first_frame;
+		replay.timed.began = uptime_nanoseconds();
+		replay.cpu_began = thread_cpu_nanoseconds();
+		replay.draws_before = result->draws;
+		for (index = stream.frames_begin; index < stream.count; index++)
+			if (!stream_play(&replay, &stream, index))
 				goto done;
-			}
-			payload = grown;
-			capacity = record.size + 8;
-		}
-		if (record.size && gzread(file, payload, record.size) != (int)record.size)
-		{
-			snprintf(result->error, sizeof(result->error), "record %u is cut short", result->records);
-			goto done;
-		}
-		if (record.operation == GPU_CAPTURE_END)
-		{
-			ended = 1;
-			break;
-		}
-		if (host->mutate && host->mutate(host->context, record.operation, payload, record.size))
-		{
-			int refused;
-
-			result->mutated++;
-			/* a mutated record that no longer holds together is refused
-			here, which is a pass */
-			refused = !play(&replay, record.operation, payload, record.size);
-			if (host->mutated)
-				host->mutated(host->context, record.operation, refused);
-		}
-		else if (!play(&replay, record.operation, payload, record.size))
-		{
-			snprintf(result->error, sizeof(result->error), "record %u (operation %u, %u bytes) does not hold together; the replay "
-				"stops before it", result->records, record.operation, record.size);
-			goto done;
-		}
-		result->records++;
 	}
 	status = 0;
 done:
 	gzclose(file);
-	free(payload);
+	free(stream.bytes);
+	free(stream.records);
 	free(replay.textures.actual);
 	free(replay.buffers.actual);
 	free(replay.shaders.actual);
+	free(replay.texture_changed.actual);
+	free(replay.buffer_changed.actual);
 	free(replay.sizes);
 	streamed_release(&replay);
 	free(replay.streamed);

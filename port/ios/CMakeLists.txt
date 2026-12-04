@@ -41,6 +41,10 @@ include("${CMAKE_CURRENT_LIST_DIR}/RendererBackendOptions.cmake")
 # tools/ios_build.py --render-validation: every call into the GPU backend is checked first
 # (port/linux/src/gpu_validate.h). Off, the app's code is what it is without the option.
 option(HALO_RENDER_VALIDATION "Check every call into the GPU backend (debug.render_validation)" OFF)
+# tools/ios_build.py --render-capture: render capture and replay alone (port/ios/host/gpu_capture.h), with no
+# validator and no change to the front end, for streams that hold the draws a release build makes.
+# HALO_RENDER_VALIDATION includes it.
+option(HALO_RENDER_CAPTURE "Capture and replay the GPU backend's calls (debug.render_capture)" OFF)
 # The intro and credits movies, decoded with FFmpeg's Bink decoders (port/third_party/ffmpeg-bink,
 # LGPL 2.1 or later). OFF leaves every FFmpeg file out of the build: the game then skips its
 # movies, as it did before there was a decoder (tools/ios_build.py --bink off).
@@ -263,8 +267,12 @@ else()
 endif()
 target_compile_options(VISR PRIVATE "$<$<NOT:$<COMPILE_LANGUAGE:Swift>>:-Wno-deprecated-declarations>")
 if(HALO_RENDER_VALIDATION)
-    target_sources(VISR PRIVATE host/gpu_validate.c host/gpu_capture.c host/gpu_replay.c host/host_render_replay.c)
+    target_sources(VISR PRIVATE host/gpu_validate.c)
     target_compile_definitions(VISR PRIVATE HALO_RENDER_VALIDATION=1)
+endif()
+if(HALO_RENDER_VALIDATION OR HALO_RENDER_CAPTURE)
+    target_sources(VISR PRIVATE host/gpu_capture.c host/gpu_replay.c host/host_render_replay.c)
+    target_compile_definitions(VISR PRIVATE HALO_RENDER_CAPTURE=1)
 endif()
 if(NOT HALO_VISIONOS AND HALO_RENDERER STREQUAL "BOTH")
     # the GL backend (step 4): OpenGL ES through gl.h's pointer table, resolved by name

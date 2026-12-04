@@ -448,6 +448,10 @@ def inspect_build(
         raise ValueError(
             "Release build unexpectedly enables render validation"
         )
+    if "HALO_RENDER_CAPTURE=1" in definitions:
+        raise ValueError(
+            "Release build unexpectedly enables render capture"
+        )
     if upload_enabled != benchmark_upload:
         raise ValueError(
             "Release benchmark-upload build differs from the reviewed policy"

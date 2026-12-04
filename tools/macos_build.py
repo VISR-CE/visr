@@ -61,6 +61,7 @@ def native_commands(args, data_packs):
         f'-DHALO_BUNDLE_IDENTIFIER={args.bundle_id}', f'-DHALO_DEVELOPMENT_TEAM={args.team or ""}',
         f'-DHALO_BINK={args.bink.upper()}', f'-DHALO_RENDER_HEIGHT={args.render_height}',
         f'-DHALO_RENDER_VALIDATION={args.render_validation.upper()}',
+        f'-DHALO_RENDER_CAPTURE={getattr(args, "render_capture", "off").upper()}',
         *ios_build.cloud_definitions(args.bundle_id, args.cloud_saves, getattr(args, 'cloud_container', None),
                                      shader_upload=getattr(args, 'shader_upload', False),
                                      perf_reports=getattr(args, 'perf_reports', False)),

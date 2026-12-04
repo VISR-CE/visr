@@ -93,7 +93,7 @@ void host_logf(int priority,const char *format,...) {
     host_log_file_line(text);
 }
 void host_log(int priority,const char *text) { host_logf(priority,"%s",text); }
-#if HALO_RENDER_VALIDATION
+#if HALO_RENDER_CAPTURE
 /* host_render_replay.c */
 int host_render_replay_requested(void);
 void host_render_replay(void) __attribute__((noreturn));
@@ -589,7 +589,7 @@ int main(int argc,char **argv) {
         /* the arena is the step a device can refuse (visionOS: see port/ios/README.md); reserved before main
            (host_loader.c) and adopted here, before the import screen, so a refusal shows at once, not after a
            multi-GB import */
-#if HALO_RENDER_VALIDATION
+#if HALO_RENDER_CAPTURE
         if(!host_render_replay_requested())
 #endif
 #if TARGET_OS_TV
@@ -607,7 +607,7 @@ int main(int argc,char **argv) {
         /* the launch menu below makes the data packs' launch selection: nothing before it may begin a launch of its own */
         if(!getenv("HALO_BENCHMARK_SUITE")&&!getenv("HALO_RUNNER"))host_data_updates_menu_expected();
 #endif
-#if HALO_RENDER_VALIDATION
+#if HALO_RENDER_CAPTURE
         /* a capture replayed with no game (host_render_replay.c): no game data, no game image */
         if(!host_render_replay_requested())
 #endif
@@ -705,7 +705,7 @@ int main(int argc,char **argv) {
                 host_logf(HOST_LOG_INFO,"output: the %d-line cap leaves %dx%d as it is",cap,pixel_width,pixel_height);
         }
 #endif
-#if HALO_RENDER_VALIDATION
+#if HALO_RENDER_CAPTURE
         if(host_render_replay_requested())host_render_replay();
 #endif
         /* what the guest is told, under either runner (tools/mac_run.py compare-inputs) */
