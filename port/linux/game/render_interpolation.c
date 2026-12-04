@@ -148,6 +148,7 @@ struct interpolated_object
 	real_vector3d step;
 	long step_parent;
 	boolean step_valid;
+	boolean unwritten; /* it rode a carrier and the latest tick did not write its nodes */
 	real_point3d carrier_local;
 	long carrier_local_parent;
 	real_vector3d *node_steps;
@@ -460,6 +461,8 @@ changed, from its steps against the tick before's. CARRIER: the node it rides,
 where the tick left it (NULL for none). debug.frame_trace prints every object
 it judged other than plain motion, with the numbers the margins are set from */
 #define TRACE_ROOT_CHANGE 0.3f
+/* how far a carrier goes under a rider before the rider's unmoved nodes mean nobody wrote them */
+#define UNWRITTEN_CARRIER_MOVE 0.001f
 #define TRACE_NODE_CHANGE 0.3f
 static void object_record(struct interpolated_object *record, long previous_tick, real_matrix4x3 const *carrier)
 {
@@ -482,6 +485,7 @@ static void object_record(struct interpolated_object *record, long previous_tick
 		record->motion.motion = _motion_verdict_jump;
 		record->motion.reason = _motion_verdict_reason_no_step_before;
 		record->step_valid = FALSE;
+		record->unwritten = FALSE;
 		record->nodes_changed = 0;
 		record->node_steps_tick = NONE;
 	}
@@ -492,6 +496,13 @@ static void object_record(struct interpolated_object *record, long previous_tick
 
 		root.event = record->note_latest;
 		root.world_step_squared = distance_squared(&previous[0].position, &latest[0].position);
+		/* (still in the world to the bit while its carrier went on: nothing
+		wrote it. Still on a still carrier is only still) */
+		root.unwritten_on_carrier = carried && record->carrier_local_parent == parent &&
+			!memcmp(&previous[0], &latest[0], sizeof(real_matrix4x3)) &&
+			distance_squared(&local, &record->carrier_local) > UNWRITTEN_CARRIER_MOVE * UNWRITTEN_CARRIER_MOVE;
+		root.unwritten_before = record->unwritten;
+		record->unwritten = root.unwritten_on_carrier;
 		if (carried && record->carrier_local_parent == parent)
 		{
 			/* on the same carrier as a tick before: its step there */
@@ -530,7 +541,12 @@ static void object_record(struct interpolated_object *record, long previous_tick
 		}
 		record->step = step;
 		record->step_parent = step_parent;
-		record->step_valid = record->motion.motion == _motion_verdict_continuous;
+		/* (a first step too far is a jump and a step all the same: what flies
+		on at that speed is motion from the next tick; an unwritten rider made
+		no step at all, and one found again made none it will repeat) */
+		record->step_valid = !root.unwritten_on_carrier &&
+			(record->motion.motion == _motion_verdict_continuous ||
+				(record->motion.reason == _motion_verdict_reason_first_step && !root.unwritten_before));
 
 		/* each node's step in the root's frame (so that the whole object
 		turning moves nothing) against the tick before's */

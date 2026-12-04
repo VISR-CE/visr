@@ -500,6 +500,80 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 	return how;
 }
 
+static int reason_then; /* the reason on the tick a scene is about */
+
+/* The ride, with a rider nothing writes from tick 2 to tick 5 (its nodes stay where tick 1 left them, in the world)
+and writes again on tick 6. On tick 5 the carrier is put CARRIER_OFFSET further on. Checks tick 6 (found again: drawn
+at the latest tick) and tick 7 (riding again: blended). Returns how the rider is drawn on tick 5. With SPEED 0 the
+carrier stands until tick 5 and the rider is written every tick: returns how the rider is drawn on tick 5, as the
+carrier sets out */
+static int unwritten_rider(real speed, real turn, real carrier_offset)
+{
+	real x = 0.0f, heading = 0.0f;
+	real_matrix4x3 stale = placed(0.0f, 0.0f, 0.0f, 0.0f);
+	int tick, how = -2, still = speed == 0.0f;
+
+	begin();
+	for (tick = 0; tick < 8; tick++)
+	{
+		real_matrix4x3 nodes[2], seat, rider;
+
+		tick_begin();
+		heading += turn;
+		x += (still ? (tick >= 5 ? 0.8f : 0.0f) : speed) + (tick == 5 ? carrier_offset : 0.0f);
+		nodes[0] = placed(x, 0.0f, 5.0f, heading);
+		seat = placed(3.0f, 0.0f, 0.5f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &seat, &nodes[1]);
+		seat = placed(0.0f, 0.2f, 0.1f, 0.0f);
+		matrix4x3_multiply(&nodes[1], &seat, &rider);
+		if (tick <= 1)
+			stale = rider;
+		object_tick(CARRIER, nodes, 2, NONE, NULL);
+		object_tick(PASSENGER, !still && tick >= 2 && tick <= 5 ? &stale : &rider, 1, CARRIER, &nodes[1]);
+		if (!still && tick >= 2 && tick <= 4)
+			check(interpolated_objects[PASSENGER].motion.motion == _motion_verdict_continuous, "unwritten rider", "an unwritten rider jumps on tick", tick);
+		if (tick == 5)
+		{
+			how = drawn_how(PASSENGER);
+			reason_then = interpolated_objects[PASSENGER].verdict.reason;
+		}
+		if (!still && tick == 6)
+			check(drawn_how(PASSENGER) == 1, "unwritten rider", "a rider found written again is drawn between where it was and where it is", 0);
+		if (tick == 7)
+			check(drawn_how(PASSENGER) == 0, "unwritten rider", "a rider written again does not ride smoothly", 0);
+	}
+	return how;
+}
+
+/* A crate made on tick 0 that goes FIRST on tick 1 and NEXT a tick after that. *after: how tick 2 is drawn. Returns
+how tick 1 is drawn */
+static int first_step(real first, real next, int *after)
+{
+	real x = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	for (tick = 0; tick < 5; tick++)
+	{
+		real_matrix4x3 node;
+
+		tick_begin();
+		x += tick == 0 ? 0.0f : tick == 1 ? first : next;
+		node = placed(x, 0.0f, 2.0f, 0.0f);
+		object_tick(CRATE, &node, 1, NONE, NULL);
+		if (tick == 1)
+			how = drawn_how(CRATE);
+		if (tick == 2)
+		{
+			*after = drawn_how(CRATE);
+			reason_then = interpolated_objects[CRATE].motion.reason;
+		}
+		if (tick == 4)
+			check(drawn_how(CRATE) == 0, "first step", "steady motion after a first step is not blended", first);
+	}
+	return how;
+}
+
 /* A hull with two panels. Panel 1 falls away SPEED a tick from tick 3 on, gathering speed over RAMP ticks; panel 2
 stays, and on tick 6 is put LEAP away in the hull's frame. On tick 6: *falling is how far panel 1 is drawn from where
 the latest tick has it (in the hull's frame, halfway through the tick), *leaped the same for panel 2. Returns how the
@@ -589,6 +663,19 @@ static void record_cases(void)
 		check(ride(0.8f, turn, 0.0f, 2.0f, &carrier_how) == 1 && carrier_how == 0, "ride", "a rider put two units along its carrier slides at turn", turn);
 		check(ride(0.8f, turn, 0.0f, 0.3f, &carrier_how) == 0, "ride", "a rider shifting in its seat jumps at turn", turn);
 	}
+
+	/* a rider whose nodes no tick writes (a holstered weapon nothing draws) made no step of its own, whatever its
+	carrier did under it; found written again, it is drawn where it is, and after that it rides like any other */
+	check(unwritten_rider(0.8f, 0.5f, 0.0f) == 0, "unwritten rider", "an unwritten rider's place against its carrier was read as its step", reason_then);
+	check(unwritten_rider(0.8f, 0.5f, 3.0f) == 1 && reason_then == _motion_verdict_reason_carrier, "unwritten rider", "an unwritten rider does not follow its carrier's jump", reason_then);
+	check(unwritten_rider(0.0f, 0.0f, 0.0f) == 0, "still rider", "a rider still on a still carrier jumps when the carrier sets out", reason_then);
+
+	/* an object made in one tick and placed in the next has no step to break: a first step too far is the jump, and
+	the stop after it is not drawn between either; what flies on that fast is motion from its third tick */
+	check(first_step(5.8f, 0.02f, &after) == 1 && after == 1, "first step", "a spawn placed 5.8 units away slides there", after);
+	check(reason_then == _motion_verdict_reason_step_jump, "first step", "the stop after the placing", reason_then);
+	check(first_step(6.0f, 6.0f, &after) == 1 && after == 0, "first step", "a fast flier is never motion", after);
+	check(first_step(3.0f, 3.0f, &after) == 0 && after == 0, "first step", "an object setting out at 3 units a tick jumps", after);
 
 	/* poses node by node: a panel that falls away steadily is the same pose moving, however fast (the a30 lifepod's
 	panels), and is drawn between; a panel put somewhere else is drawn where the latest tick has it, alone */

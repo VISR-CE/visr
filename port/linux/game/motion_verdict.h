@@ -71,6 +71,7 @@ enum motion_verdict_reason
 	_motion_verdict_reason_step_jump, /* its step broke from the tick before's by more than anything physical does */
 	_motion_verdict_reason_carrier, /* what it rides, or what that rides, jumped */
 	_motion_verdict_reason_node_step, /* a node's step broke from the tick before's, or its first was a leap */
+	_motion_verdict_reason_first_step, /* its first step was further than anything starts out */
 	NUMBER_OF_MOTION_VERDICT_REASONS
 };
 
@@ -121,7 +122,7 @@ static inline const char *motion_verdict_reason_name(enum motion_verdict_reason 
 	static const char *const names[NUMBER_OF_MOTION_VERDICT_REASONS] =
 	{
 		"none", "root distance", "node distance", "parent changed", "no step before", "step changed", "turned",
-		"whole snap setting", "event", "step jump", "carrier", "node step",
+		"whole snap setting", "event", "step jump", "carrier", "node step", "first step",
 	};
 
 	return (unsigned)reason < NUMBER_OF_MOTION_VERDICT_REASONS ? names[reason] : "?";
@@ -187,6 +188,11 @@ announce moved less than 4. */
 
 /* ... a root's step may differ from the tick before's and still be motion */
 #define MOTION_VERDICT_STEP_JUMP 1.0f
+/* ... a root with no step before it may go and still be setting out: an object
+made in one tick and placed in the next (a spawn) has no step to break, and
+the census's unannounced relocations were all of 4 units and more. What flies
+faster (a bullet) is drawn at the latest tick for its second tick as well */
+#define MOTION_VERDICT_FIRST_STEP 4.0f
 /* ... a node's step in the root's frame may differ from the tick before's and
 still be the same pose moving (the census's largest was 0.68, once) */
 #define MOTION_VERDICT_NODE_STEP_CHANGE 0.6f
@@ -199,6 +205,11 @@ struct motion_record_root
 	float step[3]; /* ... and its step in the frame it moves in */
 	int has_step_before; /* the tick before made a step in the same frame, and was no jump */
 	float step_before[3];
+	/* it rides a carrier and the tick did not write its nodes (a holstered
+	weapon nothing draws): where it is against its carrier means nothing, and
+	it goes where the carrier goes */
+	int unwritten_on_carrier;
+	int unwritten_before; /* ... and it was so a tick before: written again now, it is found where it had not been */
 };
 
 struct motion_record_motion
@@ -215,15 +226,28 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 
 	if (root->event != _motion_verdict_event_none)
 		result.reason = _motion_verdict_reason_event;
+	else if (root->unwritten_on_carrier)
+		result.motion = _motion_verdict_continuous;
+	else if (root->unwritten_before)
+		result.reason = _motion_verdict_reason_first_step;
 	else if (!(root->world_step_squared <= MOTION_VERDICT_ROOT_JUMP * MOTION_VERDICT_ROOT_JUMP))
 		result.reason = _motion_verdict_reason_root_distance;
+	else if (!root->has_step_before)
+	{
+		if (!(root->step[0] * root->step[0] + root->step[1] * root->step[1] + root->step[2] * root->step[2] <=
+			MOTION_VERDICT_FIRST_STEP * MOTION_VERDICT_FIRST_STEP))
+		{
+			result.reason = _motion_verdict_reason_first_step;
+		}
+		else
+			result.motion = _motion_verdict_continuous;
+	}
 	else
 	{
 		change[0] = root->step[0] - root->step_before[0];
 		change[1] = root->step[1] - root->step_before[1];
 		change[2] = root->step[2] - root->step_before[2];
-		/* (with no step before, distance is all there is: the cap above) */
-		if (root->has_step_before && !(change[0] * change[0] + change[1] * change[1] + change[2] * change[2] <=
+		if (!(change[0] * change[0] + change[1] * change[1] + change[2] * change[2] <=
 			MOTION_VERDICT_STEP_JUMP * MOTION_VERDICT_STEP_JUMP))
 		{
 			result.reason = _motion_verdict_reason_step_jump;
