@@ -274,8 +274,15 @@ static unsigned settings_differ(const char *text)
 
 #define REPLAY_FUNCTION(type, name, parameters, arguments) .name = gpu_##name,
 #define REPLAY_PROCEDURE(name, parameters, arguments) .name = gpu_##name,
-/* gpu.h's entry points (host_gpu_dispatch.c), as the guest's imports reach them */
-static const struct gpu_backend entry_points = { GPU_ENTRY_POINTS(REPLAY_FUNCTION, REPLAY_PROCEDURE) };
+#define REPLAY_SIDE_DECLARED_F(type, name, parameters, arguments) type host_gpu_##name parameters;
+#define REPLAY_SIDE_DECLARED_P(name, parameters, arguments) void host_gpu_##name parameters;
+#define REPLAY_SIDE_FUNCTION(type, name, parameters, arguments) .name = host_gpu_##name,
+#define REPLAY_SIDE_PROCEDURE(name, parameters, arguments) .name = host_gpu_##name,
+GPU_HOST_SIDE_OPERATIONS(REPLAY_SIDE_DECLARED_F, REPLAY_SIDE_DECLARED_P)
+/* gpu.h's entry points and the side operations' host_gpu_<name> (host_gpu_dispatch.c), as the guest's imports reach
+them; stream_frame_end is the dispatch's own call before a present, so the replay never makes it */
+static const struct gpu_backend entry_points = { GPU_ENTRY_POINTS(REPLAY_FUNCTION, REPLAY_PROCEDURE)
+	GPU_HOST_SIDE_OPERATIONS(REPLAY_SIDE_FUNCTION, REPLAY_SIDE_PROCEDURE) };
 
 void host_render_replay(void)
 {

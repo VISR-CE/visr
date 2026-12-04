@@ -966,6 +966,18 @@ int gpu_replay_run(const char *path, const struct gpu_backend *backend, const st
 			"tests the backend against the old front end's calls; record again to cover the front end's change",
 			header.front_end_hash, host->front_end_hash);
 	}
+	/* a record of any operation may follow, so the table has every one: a missing one would be a call through NULL */
+#define REPLAY_NEEDS_F(type, name, parameters, arguments) REPLAY_NEEDS_P(name, parameters, arguments)
+#define REPLAY_NEEDS_P(name, parameters, arguments) \
+	if (!backend->name && !result->error[0]) \
+		snprintf(result->error, sizeof(result->error), "the replay's backend table has no %s", #name);
+	GPU_OPERATIONS(REPLAY_NEEDS_F, REPLAY_NEEDS_P)
+	GPU_HOST_SIDE_OPERATIONS(REPLAY_NEEDS_F, REPLAY_NEEDS_P)
+	REPLAY_NEEDS_P(initialize, (), ())
+#undef REPLAY_NEEDS_F
+#undef REPLAY_NEEDS_P
+	if (result->error[0])
+		goto done;
 	/* the whole file, before any call: nothing of it is read inside a frame */
 	if (!stream_read(file, &stream, result))
 		goto done;

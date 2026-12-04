@@ -510,6 +510,14 @@ int main(void)
 	reset_mock(5000, 4096);
 	player = mock;
 	EXPECT(gpu_replay_run(path, &player, &replay_host, &result) == 0 && result.frames == 2 && result.draws == 6, "the file replays");
+	/* a table without one of the operations (a host's that left the side operations out) is refused before any call */
+	player.set_crt = NULL;
+	call_count = 0;
+	EXPECT(gpu_replay_run(path, &player, &replay_host, &result) == -1 && strstr(result.error, "no set_crt") && call_count == 0,
+		"a backend table with a missing operation is refused");
+	reset_mock(5000, 4096);
+	player = mock;
+	EXPECT(gpu_replay_run(path, &player, &replay_host, &result) == 0 && result.frames == 2 && result.draws == 6, "and replays whole");
 	EXPECT(result.end.frames == 2 && result.end.draws == 6 && result.end.stream && result.end.records[0] && result.end.records[1],
 		"the end record counts what the window held");
 	{
