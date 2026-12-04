@@ -1919,7 +1919,7 @@ static const struct config_setting config_settings[] =
 		"in, and a summary with counts) or \"strict\" (the first failure or fallback\n"
 		"ends the run with exit status 3).", _tier_derived, "off|log|strict|reject" },
 	{ "debug.render_capture", _config_string, "\"\"", "HALO_RENDER_CAPTURE", _environment_value, _platform_ios,
-		"In a build made with render validation: a folder (in the data folder\n"
+		"In a build made with render capture: a folder (in the data folder\n"
 		"unless a full path) where the frames named by render_capture_frames are\n"
 		"written as the calls the game made into the GPU backend, one file a\n"
 		"window, for tools/render_replay.py to replay without the game. The files\n"
