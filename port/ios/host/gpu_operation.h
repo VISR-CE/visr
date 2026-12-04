@@ -121,7 +121,9 @@ iOS, tvOS and macOS build (tools/ios_build.py, tools/macos_build.py): a new one 
 - THREAD_SAFE: reads or counts through atomics, or reads a switch set for the run, from any thread
   (gpu_metal_count_gpu_time: a command buffer that host_stereo.m or host_theater.m committed itself), or sets
   such a switch with an atomic store the presenter reads at its next present (host_present_dither_set: the guest's
-  knob chord).
+  knob chord)), or enters one request made of
+  Metal's compiler in the compile ledger under its lock (metal_compile_note: the presenters in host_stereo.m and
+  host_theater.m make their own libraries and pipelines through metal_compile_calls.h, on whatever thread they run).
 - WORKGROUP: acts on the frame-deadline workgroup the presenting thread joined (the dispatch, the benchmark pages,
   share sheets, cloud saves, host_tv.m). They stay direct calls with the encode thread, which joins the workgroup and
   starts the interval at its present's return, before the barrier lets the game thread go: the game thread's end comes
@@ -136,6 +138,7 @@ iOS, tvOS and macOS build (tools/ios_build.py, tools/macos_build.py): a new one 
 	E(gpu_metal_async_compiles, THREAD_SAFE) \
 	E(gpu_metal_count_gpu_time, THREAD_SAFE) \
 	E(gpu_metal_gpu_spans_summary, THREAD_SAFE) \
+	E(metal_compile_note, THREAD_SAFE) \
 	E(host_present_dither_set, THREAD_SAFE) \
 	E(gpu_metal_frame_deadline_end, WORKGROUP) \
 	E(gpu_metal_frame_deadline_leave, WORKGROUP) \
