@@ -559,8 +559,12 @@ int frame_pacer_frame_begin(struct frame_pacer_frame *frame, unsigned long numbe
 			pacer.held_total += held;
 			pacer.held_frames++;
 		}
+		/* (the plain late start keeps the hold in its cost. It runs only at a frame every refresh, where a game that
+		holds itself lets a frame go at the very refresh the plain late start's aim is: a frame started for that aim
+		is shown after it, and the hold in the cost is what keeps the plain late start from trying.
+		frame_pacer_sim_probe.c has the case) */
 		if (pacer.late_start != LATE_START_EXTENDED)
-			frame_pacer_late_cost(&pacer.late, cpu - held + pacer.gpu_time);
+			frame_pacer_late_cost(&pacer.late, cpu + pacer.gpu_time);
 		/* (the extended late start's cost of the frame comes when the GPU finishes it: frame_pacer_frame_finished) */
 		frame_pacer_extended_frames_add(&pacer.costs, number, pacer.frame_started, cpu, held, pacer.frame_aim,
 			pacer.frame_allowed, pacer.frame_place, pacer.frame_counted, pacer.frame_chained);
