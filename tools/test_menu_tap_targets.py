@@ -93,11 +93,10 @@ def test_scroll_arrows_are_targets():
 
 def test_carousel_peeks_are_targets():
     source = probe_source.read(WIDGET)
-    helper = probe_source.function(WIDGET, "ui_mouse_note_carousel_peeks")
     # Peek targets follow the drawn card geometry and scroll without activating a card.
     probe_source.assert_reaches(WIDGET, "ui_mouse_note_carousel_peeks", "halo_ui_carousel_item_x")
-    assert "_ui_mouse_target_carousel_peek" in helper
-    assert "target->button_index = side ? 1 : -1;" in helper
+    probe_source.assert_reaches(WIDGET, "ui_mouse_note_carousel_peeks", "_ui_mouse_target_carousel_peek")
+    probe_source.assert_reaches(WIDGET, "ui_mouse_note_carousel_peeks", "target->button_index = side ? 1 : -1;")
     assert "UI_MOUSE_CAROUSEL_ARROW_WIDTH" not in source
     note = probe_source.function(WIDGET, "ui_mouse_note_target")
     assert "ui_mouse_note_carousel_peeks(widget, offset)" in note
