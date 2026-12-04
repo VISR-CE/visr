@@ -517,6 +517,43 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 	return how;
 }
 
+/* A copy on a network client: the host's object flies SPEED a tick and its updates land on every other tick, so the
+copy moves two ticks' worth, then not at all. On tick 6 an update puts it LEAP further. MODE 0: each update says it
+followed the host; 1: nothing is said; 2: tick 6 is also noted as a reset, before the update. Returns the most any
+tick from 3 on is drawn away from blended (0: all blended) */
+static int host_follower(real speed, real leap, int mode)
+{
+	real x = 0.0f;
+	int tick, worst = 0;
+
+	begin();
+	for (tick = 0; tick < 9; tick++)
+	{
+		real_matrix4x3 node;
+
+		tick_begin();
+		if (tick % 2 == 0)
+		{
+			x += 2.0f * speed + (tick == 6 ? leap : 0.0f);
+			if (mode == 2 && tick == 6)
+				motion_verdict_note(CRATE, _motion_verdict_event_reset);
+			if (mode != 1)
+				motion_verdict_note(CRATE, _motion_verdict_event_follows_host);
+		}
+		node = placed(x, 0.0f, 2.0f, 0.0f);
+		object_tick(CRATE, &node, 1, NONE, NULL);
+		if (tick >= 3)
+		{
+			int how = drawn_how(CRATE);
+
+			if ((leap != 0.0f || mode == 2) && tick != 6)
+				continue;
+			worst = how > worst ? how : worst;
+		}
+	}
+	return worst;
+}
+
 static int reason_then; /* the reason on the tick a scene is about */
 
 /* The ride, with a rider nothing writes from tick 2 to tick 5 (its nodes stay where tick 1 left them, in the world)
@@ -682,6 +719,14 @@ static void record_cases(void)
 		check(ride(0.8f, turn, 0.0f, 2.0f, &carrier_how) == 3 && carrier_how == 0, "ride", "a rider put two units along its carrier slides, or leaves the carrier, at turn", turn);
 		check(ride(0.8f, turn, 0.0f, 0.3f, &carrier_how) == 0, "ride", "a rider shifting in its seat jumps at turn", turn);
 	}
+
+	/* a network client's copy put exactly where the host has it moves as the updates arrive, two ticks' worth and then
+	none: those steps say nothing, so it is drawn between as every build drew it; past the cap it is a jump all the
+	same, and so is a relocation the game noted on the same tick */
+	check(host_follower(0.8f, 0.0f, 0) == 0, "follows host", "a copy moved on every other tick's update is not blended", 0);
+	check(host_follower(0.8f, 0.0f, 1) != 0, "follows host", "the scene shows nothing: the same steps unnoted are blended", 0);
+	check(host_follower(0.8f, 30.0f, 0) == 1, "follows host", "a copy put 30 units away is drawn between", 0);
+	check(host_follower(0.8f, 0.0f, 2) == 1, "follows host", "a relocation noted beside the host's update is drawn between", 0);
 
 	/* a rider whose nodes no tick writes (a holstered weapon nothing draws) made no step of its own, whatever its
 	carrier did under it; found written again, it is drawn where it is, and after that it rides like any other */

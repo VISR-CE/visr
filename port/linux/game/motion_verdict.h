@@ -89,6 +89,12 @@ enum motion_verdict_event
 	_motion_verdict_event_player_teleport, /* player_teleport: a checkpoint's safe place, co-op catch-up */
 	_motion_verdict_event_teleporter, /* a multiplayer teleporter */
 	_motion_verdict_event_debug, /* a cheat's or a test's teleport */
+	/* not a relocation: a network client put its copy exactly where the host
+	has it (an unsteered vehicle, anything in a co-op cutscene). Its steps are
+	the host's as the updates arrive, two ticks' worth and then none, so they
+	say nothing: only the cap judges it. Any relocation noted the same tick
+	stands */
+	_motion_verdict_event_follows_host,
 	NUMBER_OF_MOTION_VERDICT_EVENTS
 };
 
@@ -96,7 +102,7 @@ static inline const char *motion_verdict_event_name(int event)
 {
 	static const char *const names[NUMBER_OF_MOTION_VERDICT_EVENTS] =
 	{
-		"none", "reset", "player teleport", "teleporter", "debug",
+		"none", "reset", "player teleport", "teleporter", "debug", "follows host",
 	};
 
 	return (unsigned)event < NUMBER_OF_MOTION_VERDICT_EVENTS ? names[event] : "?";
@@ -229,7 +235,7 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 	struct motion_record_motion result = { _motion_verdict_jump, _motion_verdict_reason_none };
 	float change[3];
 
-	if (root->event != _motion_verdict_event_none)
+	if (root->event != _motion_verdict_event_none && root->event != _motion_verdict_event_follows_host)
 		result.reason = _motion_verdict_reason_event;
 	else if (root->unwritten_on_carrier)
 		result.motion = _motion_verdict_continuous;
@@ -237,6 +243,8 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 		result.reason = _motion_verdict_reason_first_step;
 	else if (!(root->world_step_squared <= MOTION_VERDICT_ROOT_JUMP * MOTION_VERDICT_ROOT_JUMP))
 		result.reason = _motion_verdict_reason_root_distance;
+	else if (root->event == _motion_verdict_event_follows_host)
+		result.motion = _motion_verdict_continuous;
 	else if (!root->has_step_before)
 	{
 		if (!(root->step[0] * root->step[0] + root->step[1] * root->step[1] + root->step[2] * root->step[2] <=

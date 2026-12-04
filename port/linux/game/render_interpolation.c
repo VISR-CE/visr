@@ -149,6 +149,7 @@ struct interpolated_object
 	long step_parent;
 	boolean step_valid;
 	boolean unwritten; /* it rode a carrier and the latest tick did not write its nodes */
+	long follows_host_tick; /* the last tick the netcode put it exactly where the host has it, or NONE */
 	real_point3d carrier_local;
 	long carrier_local_parent;
 	/* the node it rides, and where the latest tick left that node */
@@ -454,6 +455,13 @@ void motion_verdict_note(long object_index, int event)
 	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
 	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
 		return;
+	/* (a relocation stands over a host's update noted the same tick) */
+	if (event == _motion_verdict_event_follows_host &&
+		interpolated_objects[absolute_index].note_object_index == object_index &&
+		interpolated_objects[absolute_index].note != _motion_verdict_event_none)
+	{
+		return;
+	}
 	interpolated_objects[absolute_index].note_object_index = object_index;
 	interpolated_objects[absolute_index].note = (byte)event;
 }
@@ -466,6 +474,8 @@ it judged other than plain motion, with the numbers the margins are set from */
 #define TRACE_ROOT_CHANGE 0.3f
 /* how far a carrier goes under a rider before the rider's unmoved nodes mean nobody wrote them */
 #define UNWRITTEN_CARRIER_MOVE 0.001f
+/* how many ticks after a host's update a client's copy is still taken to be following the host */
+#define HOST_FOLLOW_TICKS 15
 #define TRACE_NODE_CHANGE 0.3f
 static void object_record(struct interpolated_object *record, long previous_tick, real_matrix4x3 const *carrier,
 	short carrier_node)
@@ -498,7 +508,12 @@ static void object_record(struct interpolated_object *record, long previous_tick
 		real_vector3d step;
 		long step_parent = NONE;
 
-		root.event = record->note_latest;
+		/* (a copy that follows the host goes on doing so between its updates) */
+		if (record->note_latest == _motion_verdict_event_follows_host)
+			record->follows_host_tick = record->tick;
+		root.event = record->note_latest != _motion_verdict_event_none ? record->note_latest :
+			record->follows_host_tick != NONE && record->tick - record->follows_host_tick <= HOST_FOLLOW_TICKS ?
+				_motion_verdict_event_follows_host : _motion_verdict_event_none;
 		root.world_step_squared = distance_squared(&previous[0].position, &latest[0].position);
 		/* (still in the world to the bit while its carrier went on: nothing
 		wrote it. Still on a still carrier is only still) */
@@ -718,6 +733,7 @@ static void object_snapshot(
 		record->node_steps_tick = NONE;
 		record->step_valid = FALSE;
 		record->carrier_local_parent = NONE;
+		record->follows_host_tick = NONE;
 	}
 	object_record(record, previous_tick, carrier, carrier_node);
 }

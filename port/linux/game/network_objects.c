@@ -80,6 +80,7 @@ void unit_network_forget_weapon(long unit_index, short slot);
 void network_player_detach_unit(long player_index);
 /* render_interpolation.c's */
 void render_interpolation_correct_object(long object_index, real_vector3d const *offset);
+void motion_verdict_note(long object_index, int event);
 /* cache_files.c's */
 boolean tag_index_is_group(long tag_index, long group_tag);
 
@@ -800,6 +801,8 @@ static void distributed_object_move(
 		object->object.angular_velocity = *angular_velocity;
 	if (!distributed_object_follows_host(object_index))
 		render_interpolation_correct_object(object_index, &offset);
+	else
+		motion_verdict_note(object_index, 5 /* _motion_verdict_event_follows_host */);
 	if (distributed_vehicle_unsteered(object_index))
 		SET_FLAG(object->object.flags, _object_at_rest_bit, TRUE);
 }
@@ -867,6 +870,8 @@ boolean network_objects_reconcile(
 		object_set_position(object_index, &blended, &valid_forward, &valid_up);
 		if (!distributed_object_follows_host(object_index))
 			render_interpolation_correct_object(object_index, &offset);
+		else
+			motion_verdict_note(object_index, 5 /* _motion_verdict_event_follows_host */);
 	}
 	if (velocity)
 		object->object.translational_velocity = *velocity;
