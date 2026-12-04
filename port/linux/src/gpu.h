@@ -430,10 +430,12 @@ color target), the stages that rebuild their border colors, whether it has a
 depth-stencil target, and each attribute's kind (0 for a constant, else its
 GPU_ATTRIBUTE_* format). roles: what the draw was for, shader_record.h's
 SHADER_RECORD_ROLE_* (a list line's ROLES field), which the front end gives each
-draw (gpu_draw.roles) whatever the settings are; its target kind says which
-format the pipeline's color attachment has (2: the scene's, in the format
-display.scene_precision gives it; 1: a target that stays BGRA8; 0, a line from
-before the kinds were listed: read as the scene's). role_only: the backend
+draw (gpu_draw.roles) whatever the settings are. Its target kind is the kind of
+color target the draws go to, not a format: 2 the scene's color, in the format
+display.scene_precision gives it; 1 another target, which stays BGRA8; 0 not
+known (a line from before the kinds were listed). The backend builds a listed
+pipeline for the formats its kind has under the settings in force, for both
+when the kind is not known, and again when they change. role_only: the backend
 already had the pipeline when a draw used it in a role no list line or earlier
 draw gave it, so nothing was compiled (gpu_pipeline_built_take).
 Fixed-width fields only: it crosses from the guest to the host as it is. */

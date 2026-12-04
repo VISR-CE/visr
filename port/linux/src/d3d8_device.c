@@ -6183,6 +6183,7 @@ void halo_shader_list_warm(char const *map_name)
 				int fields, attribute;
 
 				memset(&description, 0, sizeof(description));
+				/* (a line without ROLES does not say its target's kind: the backend builds it for both) */
 				values[9] = 0;
 				fields = sscanf(line, "pipeline %llx.%u.%lx %llx %u %u %u %u %u %u %u %63s %u %u %u", &vertex_hash, &variant,
 					&mask, &pixel_hash, &values[0], &values[1], &values[2], &values[3], &values[4], &values[5], &values[6],

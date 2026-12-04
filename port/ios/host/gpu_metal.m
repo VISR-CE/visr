@@ -1030,6 +1030,10 @@ static void pass_end(void)
 }
 
 static void async_frame_end(void);
+/* (the formats a map's listed pipelines are built for: the header at struct warm_formats) */
+static void multisample_changed(uint32_t before, uint32_t after);
+static void warm_formats_check(void);
+static _Atomic(int) warm_formats_dirty;
 
 /* commits the open command buffer; the frame's last one (at Present) also
 frees its frame slot when it completes */
@@ -1558,7 +1562,10 @@ static gpu_texture gpu_metal_texture_create(const struct gpu_texture_description
 			record->texture = texture_storage(record);
 			target_zero(record->texture);
 			if (description->format == GPU_FORMAT_SCENE_COLOR)
+			{
 				atomic_fetch_add(&scene_color_targets, 1);
+				atomic_store(&warm_formats_dirty, 1);
+			}
 		}
 		return [textures add:record];
 	}
@@ -1646,7 +1653,12 @@ static void gpu_metal_texture_destroy(gpu_texture texture)
 			MetalTexture *record = texture_record(texture);
 
 			if (record && record->texture && record->description.format == GPU_FORMAT_SCENE_COLOR)
+			{
 				atomic_fetch_sub(&scene_color_targets, 1);
+				atomic_store(&warm_formats_dirty, 1);
+			}
+			if (record)
+				multisample_changed(record->samples, 0);
 		}
 		[textures remove:texture];
 	}
@@ -2908,6 +2920,11 @@ static BOOL scene_park_eligible(MetalTexture *color, MetalTexture *depth)
 
 static BOOL pass_begin(gpu_texture color, gpu_texture depth, const struct gpu_clear *clear)
 {
+	/* (a scene-color or multisampled target came or went since the last pass: this pass's draws may need the
+	map's listed pipelines in formats they were not built for) */
+	if (atomic_load(&warm_formats_dirty))
+		warm_formats_check();
+
 	MetalTexture *color_record = texture_record(color), *depth_record = texture_record(depth);
 	MTLRenderPassDescriptor *pass;
 	uint32_t samples;
@@ -3599,6 +3616,7 @@ static void gpu_metal_texture_multisample(gpu_texture texture, uint32_t samples)
 		/* (the open pass on it resolves what it drew into the texture) */
 		if (texture == pass_color || texture == pass_depth || texture == native_pass.color || texture == native_pass.depth)
 			pass_end();
+		multisample_changed(record->samples, samples);
 		record->samples = samples;
 		record->multisample = nil;
 		record->multisample_stale = NO;
@@ -3618,6 +3636,7 @@ static void gpu_metal_texture_multisample(gpu_texture texture, uint32_t samples)
 			/* drawn without samples rather than not at all */
 			platform_log("Metal: cannot make a %ux%u target with %u samples; drawing it without",
 				(unsigned)descriptor.width, (unsigned)descriptor.height, samples);
+			multisample_changed(record->samples, 0);
 			record->samples = 0;
 			return;
 		}
@@ -4281,7 +4300,8 @@ static void pipeline_describe(const struct pipeline_key *key, uint32_t roles, st
 	memcpy(description->attribute_kinds, key->attribute_kinds, sizeof(description->attribute_kinds));
 }
 
-static void pipeline_key_from_description(const struct gpu_pipeline_description *description, struct pipeline_key *key)
+static void pipeline_key_from_description(const struct gpu_pipeline_description *description, MTLPixelFormat color,
+	uint32_t samples, struct pipeline_key *key)
 {
 	memset(key, 0, sizeof(*key));
 	key->vertex_shader = description->vertex_shader;
@@ -4300,13 +4320,123 @@ static void pipeline_key_from_description(const struct gpu_pipeline_description 
 	}
 	key->write_mask = description->write_mask & 0xf;
 	key->exact_borders = description->exact_borders & 0xf;
-	/* a draw into the scene's color is in the scene's format in force (display.scene_precision); every other
-	draw is BGRA8 (pass_begin's scratch color in a depth-only one), and depth-stencil targets are
-	Depth32Float_Stencil8 */
-	key->color_format = (uint32_t)((description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_BGRA8 ?
-		MTLPixelFormatBGRA8Unorm : scene_color_format());
+	/* (the color format and sample count are the caller's: warm_keys, for the formats in force; depth-stencil
+	targets are Depth32Float_Stencil8) */
+	key->color_format = (uint32_t)color;
+	key->samples = (uint8_t)(samples > 1 ? samples : 0);
 	key->depth_format = (uint32_t)(description->depth ? MTLPixelFormatDepth32Float_Stencil8 : MTLPixelFormatInvalid);
 	memcpy(key->attribute_kinds, description->attribute_kinds, sizeof(key->attribute_kinds));
+}
+
+/* ---------- the formats a map's listed pipelines are built for
+
+A list's line says what a pipeline is, not the pixel formats it is built with. Those are the device's and the
+settings': display.scene_precision moves the scene's color off BGRA8, and multisampling gives a target's passes
+a sample count. So a map's list is kept (warmed_list) and its pipelines are built for the formats in force when
+the map loads, and again whenever those change (warm_formats_check): a setting that changes a format, a device
+profile's other scene context, the first scene target made after the list was warmed. Without this a pipeline
+warmed for one format is compiled again, in play, at the first draw in another.
+
+A line says its target's kind in its roles (SHADER_RECORD_ROLE_TARGET); one from before the kinds were listed does
+not, and is built for both kinds. With multisampling in force every line
+is built with and without the samples: the lists do not say which targets a setting multisamples. */
+struct warm_formats
+{
+	uint32_t scene_color; /* MTLPixelFormat */
+	uint32_t samples;     /* of the multisampled targets alive; 0 without any */
+	uint32_t more_samples; /* a mask of sample counts built besides (HALO_MSAA_WARM) */
+};
+/* a line's keys at most: two color formats, each without samples and with up to three sample counts */
+#define WARM_KEYS 8
+static NSData *warmed_list;
+static struct warm_formats warmed_formats;
+/* the multisampled targets alive and their sample count (gpu_metal_texture_multisample) */
+static _Atomic(int) multisampled_targets;
+static _Atomic(uint32_t) multisample_count;
+/* (warm_formats_dirty, declared above: a scene-color or multisampled target was made or destroyed, so the formats
+in force may have changed) */
+/* gpu_metal_warm_end is building a kept list again (warm_formats_check), not a map's new one */
+static BOOL warm_rebuild;
+
+static void multisample_changed(uint32_t before, uint32_t after)
+{
+	if (!before == !after)
+		return;
+	atomic_fetch_add(&multisampled_targets, after ? 1 : -1);
+	if (after)
+		atomic_store(&multisample_count, after);
+	atomic_store(&warm_formats_dirty, 1);
+}
+
+static struct warm_formats warm_formats_now(void)
+{
+	struct warm_formats formats = { 0 };
+	/* HALO_MSAA_WARM (a comparison session's "2,4"): those sample counts too, so that switching to multisampling
+	while the game runs finds its pipelines made. Read once */
+	static uint32_t more_samples;
+	static BOOL more_read;
+
+	if (!more_read)
+	{
+		const char *more = getenv("HALO_MSAA_WARM");
+
+		for (; more && *more; more++)
+		{
+			uint32_t samples = (uint32_t)(*more - '0');
+
+			if ((samples == 2 || samples == 4 || samples == 8) && [device supportsTextureSampleCount:samples])
+				more_samples |= 1u << samples;
+		}
+		more_read = YES;
+	}
+	formats.scene_color = (uint32_t)scene_color_format();
+	formats.samples = atomic_load(&multisampled_targets) > 0 ? atomic_load(&multisample_count) : 0;
+	formats.more_samples = more_samples & ~(1u << formats.samples);
+	return formats;
+}
+
+/* the keys a listed pipeline is built under for these formats (the header above); returns how many */
+static unsigned warm_keys(const struct gpu_pipeline_description *description, const struct warm_formats *formats,
+	struct pipeline_key keys[WARM_KEYS])
+{
+	MTLPixelFormat colors[2];
+	uint32_t samples[4] = { 0 }, count;
+	unsigned color_count = 0, sample_count = 1, made = 0, color, sample;
+
+	unsigned kind = description->roles & SHADER_RECORD_ROLE_TARGET;
+
+	if (kind != SHADER_RECORD_TARGET_BGRA8)
+		colors[color_count++] = (MTLPixelFormat)formats->scene_color;
+	if (kind == SHADER_RECORD_TARGET_BGRA8 ||
+		(kind != SHADER_RECORD_TARGET_SCENE && formats->scene_color != MTLPixelFormatBGRA8Unorm))
+		colors[color_count++] = MTLPixelFormatBGRA8Unorm;
+	if (formats->samples)
+		samples[sample_count++] = formats->samples;
+	for (count = 2; count <= 8; count *= 2)
+	{
+		if (formats->more_samples & (1u << count))
+			samples[sample_count++] = count;
+	}
+	for (color = 0; color < color_count; color++)
+		for (sample = 0; sample < sample_count; sample++)
+			pipeline_key_from_description(description, colors[color], samples[sample], &keys[made++]);
+	return made;
+}
+
+/* every key of a list of descriptions, for the formats */
+static NSData *warm_list_keys(NSData *descriptions, const struct warm_formats *formats)
+{
+	const struct gpu_pipeline_description *list = descriptions.bytes;
+	unsigned long count = descriptions.length / sizeof(*list), index;
+	NSMutableData *keys = [NSMutableData dataWithCapacity:count * sizeof(struct pipeline_key)];
+
+	for (index = 0; index < count; index++)
+	{
+		struct pipeline_key made[WARM_KEYS];
+
+		[keys appendBytes:made length:warm_keys(&list[index], formats, made) * sizeof(made[0])];
+	}
+	return keys;
 }
 
 /* pipelines built for draws outside warming, which gpu_pipeline_built_take
@@ -4595,7 +4725,7 @@ static void gpu_metal_pipeline_warm(const struct gpu_pipeline_description *descr
 		return;
 	[warm_list appendBytes:description length:sizeof(*description)];
 	/* the line's pipeline is known in the line's roles (through its key and back, as a draw's is described) */
-	pipeline_key_from_description(description, &key);
+	pipeline_key_from_description(description, scene_color_format(), 0, &key);
 	pipeline_describe(&key, description->roles, &named);
 	(void)pipeline_roles_claim(&named);
 }
@@ -4605,65 +4735,36 @@ building on workers, each once its shaders are compiled (their
 specializations and variants with it), and returns at once: a draw that
 needs one first skips until it's published. The archive is written once
 they're all done */
-static void warm_end_background(void)
+static void warm_end_background(NSData *keys)
 {
-	const struct gpu_pipeline_description *list = warm_list.bytes;
-	unsigned long count = warm_list.length / sizeof(*list), index, requested = 0;
+	const struct pipeline_key *list = keys.bytes;
+	unsigned long count = keys.length / sizeof(*list), index, requested = 0;
+	unsigned long listed = warm_list.length / sizeof(struct gpu_pipeline_description);
 	dispatch_group_t shaders_compiled = warm_group, pipelines_built = dispatch_group_create();
 	CFTimeInterval started = CACurrentMediaTime();
+	BOOL rebuild = warm_rebuild;
 
 	warming = NO;
 	/* (the ledger's load phase ends here unless the loading screen is up: what the workers still compile once
-	frames of the level are shown is counted in play, where its draws are skipped) */
-	metal_ledger_warming(&compile_ledger, 0);
+	frames of the level are shown is counted in play, where its draws are skipped. A list built again for other
+	formats has no loading screen: its phase lasts until its pipelines are made, and frames that would skip a
+	draw meanwhile are held, as at a level's start) */
+	if (!rebuild)
+		metal_ledger_warming(&compile_ledger, 0);
+	else
+		metal_start_hold_arm(&start_hold, CACurrentMediaTime());
 	for (index = 0; index < count; index++)
 	{
-		struct pipeline_key key;
+		struct pipeline_key key = list[index];
 		MetalShader *vertex, *pixel;
 		void *found;
 
-		pipeline_key_from_description(&list[index], &key);
 		vertex = table_get(shaders, key.vertex_shader);
 		pixel = table_get(shaders, key.pixel_shader);
 		if (!vertex || !pixel || metal_compile_claim(&pipeline_table, &key, sizeof(key), &found) != METAL_CLAIM_NEW)
 			continue;
 		pipeline_request(&key, vertex, pixel, pipelines_built, 0);
 		requested++;
-	}
-	/* HALO_MSAA_WARM (a comparison session's "2,4"): each listed pipeline again at those sample counts, so
-	switching to multisampling while the game runs does not leave draws waiting on their pipelines. Pixel shaders
-	whose alpha test covers samples are other shaders, built on first use */
-	{
-		const char *warm = getenv("HALO_MSAA_WARM");
-		unsigned long extra = 0;
-
-		for (; warm && *warm; warm++)
-		{
-			uint8_t samples = (uint8_t)(*warm - '0');
-
-			if (samples != 2 && samples != 4 && samples != 8)
-				continue;
-			if (![device supportsTextureSampleCount:samples])
-				continue;
-			for (index = 0; index < count; index++)
-			{
-				struct pipeline_key key;
-				MetalShader *vertex, *pixel;
-				void *found;
-
-				pipeline_key_from_description(&list[index], &key);
-				key.samples = samples;
-				vertex = table_get(shaders, key.vertex_shader);
-				pixel = table_get(shaders, key.pixel_shader);
-				if (!vertex || !pixel || metal_compile_claim(&pipeline_table, &key, sizeof(key), &found) != METAL_CLAIM_NEW)
-					continue;
-				pipeline_request(&key, vertex, pixel, pipelines_built, 0);
-				extra++;
-			}
-		}
-		if (extra)
-			platform_log("Metal: %lu multisampled pipelines building too (HALO_MSAA_WARM)", extra);
-		requested += extra;
 	}
 	warm_list = nil;
 	warm_group = nil;
@@ -4675,12 +4776,14 @@ static void warm_end_background(void)
 			@autoreleasepool
 			{
 				archive_save();
+				if (rebuild)
+					metal_ledger_warming(&compile_ledger, 0);
 				platform_log("Metal: warmed %lu pipelines (%lu listed) in the background, done %.0f ms after the load "
-					"started them", requested, count, (CACurrentMediaTime() - started) * 1e3);
+					"started them", requested, listed, (CACurrentMediaTime() - started) * 1e3);
 			}
 		});
 	});
-	platform_log("Metal: %lu listed pipelines building in the background; the load goes on", requested);
+	platform_log("Metal: %lu pipelines of %lu listed building in the background; the load goes on", requested, listed);
 }
 
 /* waits for the shaders, then builds the listed pipelines: the vertex
@@ -4691,8 +4794,10 @@ static void gpu_metal_warm_end(void)
 {
 	@autoreleasepool
 	{
-		const struct gpu_pipeline_description *list = warm_list.bytes;
-		unsigned long count = warm_list.length / sizeof(*list), index;
+		struct warm_formats formats = warm_formats_now();
+		NSData *keys;
+		const struct pipeline_key *list;
+		unsigned long count, index, listed;
 		NSMutableArray *names = [NSMutableArray array], *descriptors = [NSMutableArray array];
 		NSMutableArray<NSValue *> *requesters = [NSMutableArray array];
 		NSMutableSet *named = [NSMutableSet set];
@@ -4703,9 +4808,17 @@ static void gpu_metal_warm_end(void)
 
 		if (!warming)
 			return;
+		/* the list is kept, and built for the formats in force now (the header at warm_formats) */
+		atomic_store(&warm_formats_dirty, 0);
+		warmed_list = [warm_list copy];
+		warmed_formats = formats;
+		keys = warm_list_keys(warm_list, &formats);
+		list = keys.bytes;
+		count = keys.length / sizeof(*list);
+		listed = warm_list.length / sizeof(struct gpu_pipeline_description);
 		if (async_compiles)
 		{
-			warm_end_background();
+			warm_end_background(keys);
 			return;
 		}
 		dispatch_group_wait(warm_group, DISPATCH_TIME_FOREVER);
@@ -4715,11 +4828,10 @@ static void gpu_metal_warm_end(void)
 		parallel and filed under their shaders here */
 		for (index = 0; index < count; index++)
 		{
-			struct pipeline_key key;
+			struct pipeline_key key = list[index];
 			MetalShader *vertex;
 			NSMutableData *name;
 
-			pipeline_key_from_description(&list[index], &key);
 			vertex = table_get(shaders, key.vertex_shader);
 			if (!vertex || !vertex->library || specialize_off)
 				continue;
@@ -4795,11 +4907,10 @@ static void gpu_metal_warm_end(void)
 
 			for (index = 0; index < count; index++)
 			{
-				struct pipeline_key key;
+				struct pipeline_key key = list[index];
 				MetalShader *pixel;
 				NSData *variant;
 
-				pipeline_key_from_description(&list[index], &key);
 				pixel = table_get(shaders, key.pixel_shader);
 				if (!key.exact_borders || !pixel || !pixel->source || (pixel->exact_tried & (1u << key.exact_borders)))
 					continue;
@@ -4844,11 +4955,10 @@ static void gpu_metal_warm_end(void)
 		/* the descriptors, then the pipelines in parallel */
 		for (index = 0; index < count; index++)
 		{
-			struct pipeline_key key;
+			struct pipeline_key key = list[index];
 			MetalShader *vertex, *pixel;
 			NSData *name;
 
-			pipeline_key_from_description(&list[index], &key);
 			name = [NSData dataWithBytes:&key length:sizeof(key)];
 			vertex = table_get(shaders, key.vertex_shader);
 			pixel = table_get(shaders, key.pixel_shader);
@@ -4890,9 +5000,36 @@ static void gpu_metal_warm_end(void)
 		metal_ledger_warming(&compile_ledger, 0);
 		platform_log("Metal: warmed %lu pipelines (%lu listed, %lu specializations) in %.0f ms, after waiting %.0f ms "
 			"for the shaders",
-			(unsigned long)names.count, count, (unsigned long)specialize.count,
+			(unsigned long)names.count, listed, (unsigned long)specialize.count,
 			(CACurrentMediaTime() - shaders_done) * 1e3, (shaders_done - started) * 1e3);
 	}
+}
+
+/* The kept list built again when the formats in force are no longer the ones it was built for (the header at
+warm_formats). Called at each frame's end and, once a scene-color or multisampled target has been made or
+destroyed, before the next pass begins, so that pass's draws find their pipelines made. Only pipelines not made
+yet are built: going back to formats seen before builds nothing. */
+static void warm_formats_check(void)
+{
+	struct warm_formats formats;
+
+	atomic_store(&warm_formats_dirty, 0);
+	if (!warmed_list || warming)
+		return;
+	formats = warm_formats_now();
+	if (!memcmp(&formats, &warmed_formats, sizeof(formats)))
+		return;
+	platform_log("Metal: the map's %lu listed pipelines were built for %s with %u samples; now %s with %u: building them "
+		"for these", (unsigned long)(warmed_list.length / sizeof(struct gpu_pipeline_description)),
+		pixel_format_name((MTLPixelFormat)warmed_formats.scene_color), (unsigned)warmed_formats.samples,
+		pixel_format_name((MTLPixelFormat)formats.scene_color), (unsigned)formats.samples);
+	metal_ledger_warming(&compile_ledger, 1);
+	warming = YES;
+	warm_rebuild = YES;
+	warm_list = [warmed_list mutableCopy];
+	warm_group = dispatch_group_create();
+	gpu_metal_warm_end();
+	warm_rebuild = NO;
 }
 
 /* (unretained, as front_cache_get: depth_states keeps every state for good) */
@@ -10687,8 +10824,9 @@ static void async_frame_end(void)
 	unsigned long skipped, outstanding;
 	int broken;
 
-	/* (every frame, whatever display.async_shaders is: the compile ledger's frame count, and its summary when one
-	is due) */
+	/* (every frame, whatever display.async_shaders is: the listed pipelines for the formats in force, the compile
+	ledger's frame count, and its summary when one is due) */
+	warm_formats_check();
 	{
 		char summary[256];
 
