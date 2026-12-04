@@ -838,6 +838,22 @@ int main(int argc, char **argv)
 	{
 		int refreshes;
 
+		/* (a change of display.late_start forgets what the rules learned and keeps a stop for good, at each share of
+		the display: the setting changes with the workload, and a display that shows aimed frames late whatever the
+		lead was tried again at every map) */
+		{
+			struct frame_pacer_extended_set set;
+
+			memset(&set, 0, sizeof(set));
+			set.shares[1].off = 1;
+			set.shares[1].lead = 0.011;
+			set.shares[1].margin = 0.004;
+			set.shares[0].lead = 0.009;
+			set.shares[0].stops = 3;
+			frame_pacer_extended_set_reset(&set);
+			CHECK(set.shares[1].off && set.shares[1].lead == 0.0 && set.shares[1].margin == 0.0);
+			CHECK(!set.shares[0].off && set.shares[0].lead == 0.0 && set.shares[0].stops == 0);
+		}
 		CHECK(fabs(frame_pacer_extended_late_line(P60, P60) - 1.5 * P60) < 1e-12);
 		CHECK(fabs(frame_pacer_extended_late_line(P60, P120) - 1.75 * P60) < 1e-12);
 		CHECK(fabs(frame_pacer_extended_late_line(2.0 * P60, P60) - 3.5 * P60) < 1e-12);

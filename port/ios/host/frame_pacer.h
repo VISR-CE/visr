@@ -594,6 +594,22 @@ static inline struct frame_pacer_extended *frame_pacer_extended_of(struct frame_
 	return &set->shares[place < 0 ? 0 : place >= FRAME_PACER_EXTENDED_SHARES ? FRAME_PACER_EXTENDED_SHARES - 1 : place];
 }
 
+/* display.late_start changed to or from the extended rules: what they learned is forgotten, but a share of the
+display that stopped late starts for good keeps them stopped. The setting changes with the workload and the scene
+class (a profile may turn it on for multiplayer alone), so forgetting the stop tried again at every map: on a display
+that shows aimed frames late whatever the lead, that is the late budget's frames and seven stops each time. A new
+launch tries again. */
+static inline void frame_pacer_extended_set_reset(struct frame_pacer_extended_set *set)
+{
+	int place, off[FRAME_PACER_EXTENDED_SHARES];
+
+	for (place = 0; place < FRAME_PACER_EXTENDED_SHARES; place++)
+		off[place] = set->shares[place].off;
+	memset(set, 0, sizeof(*set));
+	for (place = 0; place < FRAME_PACER_EXTENDED_SHARES; place++)
+		set->shares[place].off = off[place];
+}
+
 /* the shortest slot the extended late start acts at for display.late_start_rate (0: any) */
 static inline double frame_pacer_extended_slot_least(int rate)
 {

@@ -48,6 +48,7 @@ static struct
 	int late_start;                  /* display.late_start: LATE_START_OFF, _CLASSIC or _EXTENDED */
 	int late_start_asked;            /* the setting's, which frame_pacer_late_start_toggle returns to */
 	double late_start_slot;          /* the extended late start's shortest slot (frame_pacer.h's slot_least); 0 none */
+	int late_start_rate;             /* the frame rate that slot is for (display.late_start_rate in force); 0 none */
 	int late_start_told;             /* the game handed over the value in force (host_late_start_scene) */
 	int late_start_told_mode, late_start_told_rate; /* what it handed over last */
 	struct frame_pacer_late late;
@@ -148,8 +149,8 @@ static void late_start_apply(int mode, int rate)
 		mode == FRAME_PACER_LATE_START_EXTENDED || mode == FRAME_PACER_LATE_START_EXTENDED_ALL ? LATE_START_EXTENDED :
 		LATE_START_OFF;
 	/* ("extended": at display.late_start_rate frames a second and under; "extended_all": at any rate, for measuring) */
-	pacer.late_start_slot = mode == FRAME_PACER_LATE_START_EXTENDED ?
-		frame_pacer_extended_slot_least(rate > 0 ? rate : FRAME_PACER_EXTENDED_RATE) : 0.0;
+	pacer.late_start_rate = mode == FRAME_PACER_LATE_START_EXTENDED ? (rate > 0 ? rate : FRAME_PACER_EXTENDED_RATE) : 0;
+	pacer.late_start_slot = frame_pacer_extended_slot_least(pacer.late_start_rate);
 #if TARGET_OS_SIMULATOR
 	/* (a simulator's drawables never say when they were shown: nothing to aim at) */
 	if (pacer.late_start == LATE_START_EXTENDED)
@@ -163,9 +164,8 @@ static void late_start_log(const char *from)
 {
 	if (pacer.late_start != LATE_START_EXTENDED)
 		platform_log("frame pacer: late start %s (%s)", pacer.late_start ? "on" : "off", from);
-	else if (pacer.late_start_slot > 0.0)
-		platform_log("frame pacer: late start extended, at %.0f frames a second and under (%s)", 0.98 / pacer.late_start_slot,
-			from);
+	else if (pacer.late_start_rate > 0)
+		platform_log("frame pacer: late start extended, at %d frames a second and under (%s)", pacer.late_start_rate, from);
 	else
 		platform_log("frame pacer: late start extended, at any frame rate (%s)", from);
 }
@@ -235,7 +235,8 @@ void frame_pacer_start(int fixed_timestep)
 /* The game handed over display.late_start and display.late_start_rate as it resolves them for the workload context
 and scene class in force (a device profile may set them for either context; host_late_start_scene). mode:
 frame_pacer_late_start_mode's. A value that changes switches the rules at the next frame's start, as the Mac app's
-F8 does; what the extended rules have learned is kept unless the mode changes, and they keep it for each share of the
+F8 does; what the extended rules have learned is kept unless the mode changes (a stop for good is kept even then:
+frame_pacer_extended_set_reset), and they keep it for each share of the
 display, so a scene class that comes back finds its lead as it left it. */
 void frame_pacer_late_start_set(int mode, int rate)
 {
@@ -258,7 +259,7 @@ void frame_pacer_late_start_set(int mode, int rate)
 	changed = before != pacer.late_start || slot_before != pacer.late_start_slot;
 	if (before != pacer.late_start)
 	{
-		memset(&pacer.extended, 0, sizeof(pacer.extended));
+		frame_pacer_extended_set_reset(&pacer.extended);
 		/* (the frames in flight were aimed by the rules before: their shown notices are not the new rules', as
 		across a restart) */
 		pacer.handed_before = pacer.shown_highest = pacer.handed;
@@ -270,16 +271,22 @@ void frame_pacer_late_start_set(int mode, int rate)
 }
 
 /* display.late_start and display.late_start_rate in force, as their settings spell them, for the performance report:
-a profile may set them for one workload context, and a simulator turns the extended one off */
+a profile may set them for one workload context, and a simulator turns the extended one off. "extended_stopped" is no
+setting's value: the extended rules have stopped late starts for good */
 const char *frame_pacer_late_start_in_force(int *rate)
 {
 	const char *name;
 
 	pthread_mutex_lock(&pacer.lock);
 	name = pacer.late_start == LATE_START_CLASSIC ? "true" : pacer.late_start != LATE_START_EXTENDED ? "false" :
-		pacer.late_start_slot > 0.0 ? "extended" : "extended_all";
+		pacer.late_start_rate > 0 ? "extended" : "extended_all";
+	/* (the extended rules stopped late starts for good at the share of the display in force: frames start at once, and
+	a report that said "extended" would label them with a late start they do not have) */
+	if (pacer.late_start == LATE_START_EXTENDED && pacer.period > 0.0 && frame_pacer_extended_of(&pacer.extended,
+		frame_pacer_extended_share(frame_pacer_share(pacer.period, host_frame_rate_target())))->off)
+		name = "extended_stopped";
 	if (rate)
-		*rate = pacer.late_start_slot > 0.0 ? (int)(0.98 / pacer.late_start_slot + 0.5) : 0;
+		*rate = pacer.late_start_rate;
 	pthread_mutex_unlock(&pacer.lock);
 	return name;
 }
