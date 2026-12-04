@@ -23,7 +23,8 @@ call), saves each frame's picture or its times, and exits.
   HALO_RENDER_REPLAY_PASSES how many times the window is played (default 1 for step, 3 otherwise). A timed mode's
                             first pass compiles every pipeline the window needs and is not for measuring.
   HALO_RENDER_REPLAY_RATE   paced: frames a second (default 60)
-  HALO_RENDER_REPLAY_SHOTS  "all" (the default), "last" (only the window's last frame) or "none"; step only
+  HALO_RENDER_REPLAY_SHOTS  "all" (the default), "last" (only the window's last frame), "hashes" (frames.txt and no
+                            picture files) or "none"; step only
   HALO_RENDER_REPLAY_FORCE  1: play a capture made against another gpu.h
   HALO_RENDER_REPLAY_FUZZ   SEED:EVERY: one record in EVERY is replaced by a call that is always wrong
                             (gpu_replay_fuzz.h), each written to fuzz.log before it is played; with
@@ -68,7 +69,7 @@ int host_sdl_gl_make_current(uint32_t window, uint32_t context);
 static struct
 {
 	char out[1024];
-	int shots;                  /* 0 none, 1 last, 2 all */
+	int shots;                  /* 0 none, 1 last, 2 all, 3 hashes alone */
 	int metal;
 	uint32_t last_frame;
 	FILE *frames, *fuzz_log, *timing;
@@ -159,7 +160,7 @@ static void replay_frame(void *context, uint32_t frame, const gpu_texture *pictu
 		if (replay.frames)
 			fprintf(replay.frames, "frame%05u%s %ux%u %016llx\n", frame, suffix, sizes[index][0], sizes[index][1],
 				(unsigned long long)hash_pixels(replay.pixels, size));
-		if (replay.shots == 2 || frame == replay.last_frame)
+		if (replay.shots == 2 || (replay.shots == 1 && frame == replay.last_frame))
 		{
 			char path[1200];
 
@@ -308,7 +309,7 @@ void host_render_replay(void)
 
 	snprintf(replay.out, sizeof(replay.out), "%s", out && *out ? out : "render-replay");
 	mkdir(replay.out, 0755);
-	replay.shots = !shots || !strcmp(shots, "all") ? 2 : !strcmp(shots, "last") ? 1 : 0;
+	replay.shots = !shots || !strcmp(shots, "all") ? 2 : !strcmp(shots, "last") ? 1 : !strcmp(shots, "hashes") ? 3 : 0;
 	memset(&result, 0, sizeof(result));
 	replay.mode = mode && !strcmp(mode, "serial") ? MODE_SERIAL : mode && !strcmp(mode, "paced") ? MODE_PACED : MODE_STEP;
 	replay.passes = passes && atoi(passes) > 0 ? (uint32_t)atoi(passes) : replay.mode == MODE_STEP ? 1 : 3;

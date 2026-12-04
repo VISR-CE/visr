@@ -44,6 +44,7 @@ import argparse
 import bisect
 import gzip
 import json
+import re
 import os
 import plistlib
 import shutil
@@ -287,8 +288,10 @@ def command_info(args):
 
 
 def frame_number(path):
-    digits = "".join(character for character in Path(path).stem if character.isdigit())
-    return int(digits) if digits else None
+    """the frame a picture named frame<digits>.png shows; None for any other name (the game also writes
+    frame<digits>-scene.png, the scene before the upscale, which is another picture of the same frame)"""
+    match = re.fullmatch(r"frame(\d+)", Path(path).stem)
+    return int(match.group(1)) if match else None
 
 
 def lead_in(matches):
@@ -564,7 +567,7 @@ def main():
     one.add_argument("capture", type=Path)
     one.add_argument("--out", type=Path, required=True)
     one.add_argument("--validation", choices=("off", "log", "strict", "reject"), default="log")
-    one.add_argument("--shots", choices=("all", "last", "none"), default="all")
+    one.add_argument("--shots", choices=("all", "last", "hashes", "none"), default="all")
     one.add_argument("--force", action="store_true", help="replay a capture made against another gpu.h, or go on past "
                                                            "an incomplete window or settings that differ")
     one.add_argument("--mode", choices=("step", "serial", "paced"), default="step")

@@ -69,6 +69,14 @@ def test_lead_in():
     assert render_replay.lead_in({10: True, 11: False, 12: True}) == 2
 
 
+def test_frame_number_takes_the_frame_pictures_alone():
+    # bug class: two pictures of one frame keyed alike, so a comparison takes whichever the folder lists last
+    assert render_replay.frame_number("shots/frame00601.png") == 601
+    assert render_replay.frame_number("shots/frame00601-scene.png") is None
+    assert render_replay.frame_number("shots/frame00601-left.png") is None
+    assert render_replay.frame_number("shots/other.png") is None
+
+
 def test_frame_times_by_commit_order():
     # two passes of two frames, 10 ms apart; nanoseconds
     timing = "pass,frame,began_ns,present_called_ns,ended_ns,cpu_ns,draws\n" + "".join(
