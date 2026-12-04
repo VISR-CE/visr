@@ -170,8 +170,8 @@ section > p > img { display: block; width: 100%; border-radius: 16px; }
 .device-glass .glass-shape clipPath path { fill: #000; stroke: none; }
 .device-glass .glass-screen { position: absolute; inset: 0; }
 
-.device-mac { border-radius: 12px 12px 4px 4px; padding: 9px 9px 14px; margin-bottom: 12px; }
-.device-mac img { border-radius: 5px; }
+.device-mac { border-radius: 12px 12px 4px 4px; padding: 9px 9px 0; margin-bottom: 12px; }
+.device-mac img { border-radius: 5px 5px 0 0; }
 .device-mac::after {
   content: "";
   position: absolute;
@@ -282,7 +282,7 @@ section > p > img { display: block; width: 100%; border-radius: 16px; }
 .device-ipad .bench-chart { aspect-ratio: 4 / 3; border-radius: 12px; }
 .device-tv .bench-chart { aspect-ratio: 16 / 9; border-radius: 3px; }
 .device-vision .bench-chart { aspect-ratio: 16 / 9; border-radius: 14px; }
-.device-mac .bench-chart { aspect-ratio: 16 / 10; border-radius: 5px; }
+.device-mac .bench-chart { aspect-ratio: 16 / 10; border-radius: 5px 5px 0 0; }
 .device-vision.device-glass .bench-chart { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; box-sizing: border-box; }
 .device-glass .bench-chart { padding: 5% 5% 14%; }
 /* On a phone the screens are taller than the desktop devices' so the plot keeps readable bars; Vision Pro's glass stays wide. */
