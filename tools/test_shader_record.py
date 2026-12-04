@@ -232,7 +232,7 @@ PINNED_ROLES = [
     ("SHADER_RECORD_ROLE_TARGET", 0, 2, 2),
     ("SHADER_RECORD_ROLE_HUD", 2, 1, 1),
     ("SHADER_RECORD_ROLE_DYNAMIC_LIGHT", 3, 1, 1),
-    ("SHADER_RECORD_ROLE_TRACED_SHADOW", 4, 1, 1),
+    ("SHADER_RECORD_ROLE_OBJECT_SHADOW", 4, 1, 1),
     ("SHADER_RECORD_ROLE_HDR", 5, 1, 1),
     ("SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST", 6, 1, 1),
     ("SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST", 7, 1, 1),
@@ -241,10 +241,10 @@ PINNED_ROLES = [
 ]
 PINNED_FORMAT = "shader-lists-3"
 PINNED_MEANINGS = {
-    "SHADER_RECORD_ROLE_TARGET": "the target's kind: 0 not known, 1 a plain BGRA8 target, 2 the scene's color; 3 is refused",
+    "SHADER_RECORD_ROLE_TARGET": "the target's kind: 0 not known, 1 a plain BGRA8 target, 2 the scene's color (the back buffer in any layer, or the scene's copy); 3 is refused",
     "SHADER_RECORD_ROLE_HUD": "a HUD or UI draw",
     "SHADER_RECORD_ROLE_DYNAMIC_LIGHT": "a dynamic light's draw",
-    "SHADER_RECORD_ROLE_TRACED_SHADOW": "a traced object shadow's apply draw",
+    "SHADER_RECORD_ROLE_OBJECT_SHADOW": "an object shadow's apply draw, traced or not",
     "SHADER_RECORD_ROLE_HDR": "a draw between the level's fog boundary and the HUD (the HDR phase), recorded whether HDR is on or not",
     "SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST": "the first pass of a HUD screen effect whose passes keep the scene's range (no light enhancement)",
     "SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST": "the last pass of a HUD screen effect whose passes keep the scene's range (no light enhancement)",

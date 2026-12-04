@@ -139,10 +139,10 @@ A row is WIDTH bits at SHIFT holding 0..MAXIMUM, and SHADER_RECORD_ROLE_<name> i
 differ only in ROLES are two records: one pipeline can be drawn in two roles. A bit keeps its meaning for as
 long as SHADER_RECORD_FORMAT keeps its name. */
 #define SHADER_RECORD_ROLES(X) \
-	X(TARGET, 0, 2, 2, "the target's kind: 0 not known, 1 a plain BGRA8 target, 2 the scene's color; 3 is refused") \
+	X(TARGET, 0, 2, 2, "the target's kind: 0 not known, 1 a plain BGRA8 target, 2 the scene's color (the back buffer in any layer, or the scene's copy); 3 is refused") \
 	X(HUD, 2, 1, 1, "a HUD or UI draw") \
 	X(DYNAMIC_LIGHT, 3, 1, 1, "a dynamic light's draw") \
-	X(TRACED_SHADOW, 4, 1, 1, "a traced object shadow's apply draw") \
+	X(OBJECT_SHADOW, 4, 1, 1, "an object shadow's apply draw, traced or not") \
 	X(HDR, 5, 1, 1, "a draw between the level's fog boundary and the HUD (the HDR phase), recorded whether HDR is on or not") \
 	X(SCREEN_EFFECT_FIRST, 6, 1, 1, \
 		"the first pass of a HUD screen effect whose passes keep the scene's range (no light enhancement)") \

@@ -39,17 +39,17 @@ static unsigned draw_roles, target_roles, flushes;
 ''' + hook + r'''
 int main(void) {
     halo_draw_role(SHADER_RECORD_ROLE_DYNAMIC_LIGHT, 1);
-    halo_draw_role(SHADER_RECORD_ROLE_TRACED_SHADOW, 1);
-    assert(draw_roles == (SHADER_RECORD_ROLE_DYNAMIC_LIGHT | SHADER_RECORD_ROLE_TRACED_SHADOW));
+    halo_draw_role(SHADER_RECORD_ROLE_OBJECT_SHADOW, 1);
+    assert(draw_roles == (SHADER_RECORD_ROLE_DYNAMIC_LIGHT | SHADER_RECORD_ROLE_OBJECT_SHADOW));
     /* the draws batched before a change are sent in the roles they were made in; a call that changes nothing sends none */
     assert(flushes == 2);
-    halo_draw_role(SHADER_RECORD_ROLE_TRACED_SHADOW, 1);
+    halo_draw_role(SHADER_RECORD_ROLE_OBJECT_SHADOW, 1);
     assert(flushes == 2);
     halo_draw_role(SHADER_RECORD_ROLE_DYNAMIC_LIGHT, 0);
-    assert(draw_roles == SHADER_RECORD_ROLE_TRACED_SHADOW);
+    assert(draw_roles == SHADER_RECORD_ROLE_OBJECT_SHADOW);
     /* the target's kind is the bound target's to say, and a bit past the table is no role */
     halo_draw_role(SHADER_RECORD_ROLE_TARGET | (SHADER_RECORD_ROLES_MAX + 1), 1);
-    assert(draw_roles == SHADER_RECORD_ROLE_TRACED_SHADOW);
+    assert(draw_roles == SHADER_RECORD_ROLE_OBJECT_SHADOW);
     halo_draw_role(~0u, 0);
     assert(!draw_roles && !target_roles);
     return 0;
@@ -80,10 +80,11 @@ int main(void) {
     probe_source.assert_reaches(FRONT, "draw_targets", "target_roles_of", depth=1)
 
 
-def test_a_line_says_scene_exactly_for_the_targets_that_take_the_scenes_format():
-    """the class: a second copy of the rule for which targets take the scene's format. The list's target kind and the
-    format a target is made with come from one function, checked here over every layer with the setting on and off."""
-    build_and_run(r'''
+def test_a_targets_kind_is_its_surface_alone_in_every_layer_eye_and_setting():
+    """the class: a kind that follows a setting, a layer or an eye, so one draw is listed as the scene's in mono and
+    as plain on a stereo eye, and lists change meaning when more layers take the scene's format. The kind is asked
+    of the surface alone (scene_kind_surface), and every target made in the scene's format is of the scene's kind."""
+    build_and_run(r"""
 #include <assert.h>
 #include <stdarg.h>
 #include "shader_record.h"
@@ -92,36 +93,38 @@ typedef int BOOL;
 #define TRUE 1
 #define FALSE 0
 typedef struct { unsigned long Data; } D3DSurface;
-static struct { D3DSurface back_buffer; } device = { { 0x1000 } };
+static struct { D3DSurface back_buffer, depth_buffer; } device = { { 0x1000 }, { 0x3000 } };
 static BOOL scene_precision_known, scene_precision_current, wanted;
 static BOOL scene_precision_wanted(void) { return wanted; }
 void platform_log(const char *format, ...);
-''' + "".join(probe_source.function(FRONT, name) for name in ("scene_color_target", "scene_color_role", "target_roles_of")) + r'''
+""" + "".join(probe_source.function(FRONT, name) for name in ("scene_kind_surface", "scene_color_target", "scene_color_role", "target_roles_of")) + r"""
+static unsigned kind(const D3DSurface *surface, int back, int span)
+{
+    return target_roles_of(scene_kind_surface(surface), back, span) & SHADER_RECORD_ROLE_TARGET;
+}
+
 int main(void) {
     D3DSurface other = { 0x2000 };
-    int scenes = 0;
     for (wanted = 0; wanted <= 1; wanted++) {
         scene_precision_known = FALSE;
-        for (int layer = HALO_STEREO_LAYER_MONO; layer <= HALO_STEREO_LAYER_NATIVE + 4; layer++)
-            for (int foveated = 0; foveated <= 1; foveated++)
-                for (int back = 0; back <= 1; back++) {
-                    const D3DSurface *surface = back ? &device.back_buffer : &other;
-                    BOOL target = scene_color_target(surface, layer, (unsigned char)foveated);
-                    BOOL listed = (target_roles_of(target, back, 1) & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_SCENE;
-                    /* listed as the scene's whatever the setting is, and made in the scene's format exactly then */
-                    assert(scene_color_role(surface, layer, (unsigned char)foveated) == (wanted && listed));
-                    scenes += listed;
+        for (int layer = HALO_STEREO_LAYER_MONO - 2; layer <= HALO_STEREO_LAYER_NATIVE + 8; layer++)
+            for (int foveated = 0; foveated <= 2; foveated++)
+                for (int span = 0; span <= 1; span++) {
+                    /* the back buffer and the scene's copy, whatever the layer, eye, span or setting */
+                    assert(kind(&device.back_buffer, 1, span) == SHADER_RECORD_TARGET_SCENE);
+                    assert(kind(&device.depth_buffer, 0, span) == SHADER_RECORD_TARGET_SCENE);
+                    assert(kind(&other, 0, span) == SHADER_RECORD_TARGET_BGRA8);
+                    /* a target made in the scene's format is always of the scene's kind */
+                    assert(!scene_color_role(&device.back_buffer, layer, (unsigned char)foveated) || scene_kind_surface(&device.back_buffer));
+                    assert(!scene_color_role(&other, layer, (unsigned char)foveated));
                 }
     }
-    /* the mono and the native back buffer, not foveated, and nothing else: no stereo layer, no other surface */
-    assert(scenes == 2 * 2);
-    assert(scene_color_target(&device.back_buffer, HALO_STEREO_LAYER_MONO, 0) && scene_color_target(&device.back_buffer, HALO_STEREO_LAYER_NATIVE, 0));
-    assert(!scene_color_target(&device.back_buffer, 0, 0) && !scene_color_target(&device.back_buffer, HALO_STEREO_LAYER_HUD, 0));
-    assert(!scene_color_target(&device.back_buffer, HALO_STEREO_LAYER_MONO, 1));
     return 0;
 }
-''', "kinds")
+""", "kinds")
     probe_source.assert_reaches(FRONT, "draw_targets", "scene_target", depth=1)
+    probe_source.assert_reaches(FRONT, "render_target_get_layer", "scene_kind_surface", depth=1)
+    probe_source.assert_reaches(METAL, "warm_keys", "scene_kind_formats", depth=1)
 
 
 def role_calls(text):
@@ -145,8 +148,15 @@ def test_every_marked_span_is_closed_in_its_file_and_is_not_under_a_feature_chec
             before = found.group(1).strip()
             assert not re.match(r"(?:if|else|while|for)\b", before) and not before.endswith(")") or before.endswith(");"), \
                 f"{path.name}: halo_draw_role under a condition: {before}"
-    assert marked == {"SHADER_RECORD_ROLE_DYNAMIC_LIGHT", "SHADER_RECORD_ROLE_TRACED_SHADOW", "SHADER_RECORD_ROLE_HDR"}, \
-        marked
+    # the class: a role in the contract that nothing marks, so lists recorded now lack it for good. Every row of
+    # shader_record_roles but the target's kind is marked: by a span in the game, by the bound target
+    # (target_roles_of) or by a draw's place in a pass (hdr_draw_roles)
+    rows = re.findall(r"X\((\w+),", probe_source.macro("port/runtime/shader_record.h", "SHADER_RECORD_ROLES"))
+    assert len(rows) >= 9 and rows[0] == "TARGET", rows
+    for name in rows[1:]:
+        role = "SHADER_RECORD_ROLE_" + name
+        assert role in marked or any(probe_source.reach_contains(FRONT, function, role, depth=1)
+                                     for function in ("target_roles_of", "hdr_draw_roles", "halo_hdr_screen_effect_pass")), f"nothing marks {role}"
 
 
 def test_the_recorder_writes_roles_and_the_warm_up_reads_them_by_the_contract():

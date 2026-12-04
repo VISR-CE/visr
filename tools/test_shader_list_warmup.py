@@ -239,7 +239,7 @@ void gpu_pipeline_warm(const struct gpu_pipeline_description *description) {
     if (entry->key.soft_depth) assert(nv2a_pixel_shader_key_size(&entry->key) == 8);
     /* a role's form carries the role, and the forms that leave the scene's color say so */
     if (entry->key.traced_shadow) {
-        assert(!entry->key.soft_depth && (description->roles & SHADER_RECORD_ROLE_TRACED_SHADOW));
+        assert(!entry->key.soft_depth && (description->roles & SHADER_RECORD_ROLE_OBJECT_SHADOW));
         assert((description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_BGRA8);
         role_forms++;
     }

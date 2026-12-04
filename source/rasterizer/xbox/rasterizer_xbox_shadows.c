@@ -1010,13 +1010,13 @@ void _rasterizer_environment_shadow_draw(
 		if (traced_shadow_id != TRACED_SHADOW_NONE)
 			traced_shadow_apply(traced_shadow_id, &local_shadow_matrix, local_object_bounding_radius);
 		/* port: an object shadow's apply draw, traced or read from its shadow map (draw_roles.h) */
-		halo_draw_role(SHADER_RECORD_ROLE_TRACED_SHADOW, 1);
+		halo_draw_role(SHADER_RECORD_ROLE_OBJECT_SHADOW, 1);
 		rasterizer_draw_dynamic_triangles_static_vertices(
 			dynamic_triangle_buffer_index,
 			first_triangle_index,
 			triangle_count,
 			vertex_buffer);
-		halo_draw_role(SHADER_RECORD_ROLE_TRACED_SHADOW, 0);
+		halo_draw_role(SHADER_RECORD_ROLE_OBJECT_SHADOW, 0);
 		if (traced_shadow_id != TRACED_SHADOW_NONE)
 			traced_shadow_apply_end();
 

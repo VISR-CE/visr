@@ -1083,7 +1083,7 @@ struct render_target_entry
 	/* made with the scene-color role (scene_color_role): GPU_FORMAT_SCENE_COLOR, freed when display.scene_precision
 	changes (scene_precision_frame) */
 	BOOL scene_color;
-	/* one that takes the scene's format when a setting gives it one (scene_color_target), whether or not one does */
+	/* a color target of the scene's kind (scene_kind_surface): what a list line says of its target */
 	BOOL scene_target;
 };
 
@@ -1730,8 +1730,18 @@ static BOOL scene_precision_current, scene_precision_known;
 
 /* the targets that take the role: the back buffer's color in mono (the scene at any scale, and the display-sized
 one the HUD draws into). Not yet the stereo layers or a foveated eye, whose resolve and Compositor paths are BGRA8 */
+/* A list line's target kind (target_roles_of), a fact about the surface alone: the scene's own color is the back
+buffer's memory, in every layer of it (mono, native, each eye, a foveated eye, the HUD's layers), and the copy of
+the scene the game keeps as a color target over the depth buffer's memory. No setting, layer or eye changes the
+kind, so one draw is listed the same way in mono and in stereo; which formats those targets have in force is the
+backend's to say when it builds the line (gpu_metal.m, scene_kind_formats). */
+static BOOL scene_kind_surface(const D3DSurface *surface)
+{
+	return surface->Data == device.back_buffer.Data || surface->Data == device.depth_buffer.Data;
+}
+
 /* a target that takes the scene's color format when display.scene_precision moves it off BGRA8, whatever the
-setting is now: what a list line's target kind records (target_roles_of) */
+setting is now */
 static BOOL scene_color_target(const D3DSurface *surface, int layer, unsigned char foveated_eye)
 {
 	return !foveated_eye && surface->Data == device.back_buffer.Data &&
@@ -1977,7 +1987,7 @@ static struct render_target_entry *render_target_get_layer(const D3DSurface *sur
 		struct gpu_texture_description texture = { 0 };
 
 		texture.type = GPU_TEXTURE_2D;
-		entry->scene_target = !depth && scene_color_target(surface, layer, foveated_eye);
+		entry->scene_target = !depth && scene_kind_surface(surface);
 		entry->scene_color = !depth && scene_color_role(surface, layer, foveated_eye);
 		texture.format = depth ? GPU_FORMAT_DEPTH_STENCIL : entry->scene_color ? GPU_FORMAT_SCENE_COLOR : GPU_FORMAT_BGRA8;
 		texture.usage = GPU_USAGE_RENDER_TARGET;
@@ -2365,8 +2375,8 @@ static unsigned hdr_draw_roles(void)
 	return roles;
 }
 
-/* the bound target's own roles: its kind (one that takes the scene's color format, scene_color_target, is the
-scene's color; every other target, a stereo layer among them, and a draw without one, is a plain one), and the
+/* the bound target's own roles: its kind (scene_kind_surface: the scene's color; every other target, and a draw
+without one, is a plain one), and the
 HUD's and the UI's draws, which go into the back buffer, in any of its layers, outside a view's scene span */
 static unsigned target_roles_of(BOOL scene_target, BOOL back_buffer, BOOL scene_span)
 {
@@ -6010,7 +6020,7 @@ static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record 
 	struct nv2a_pixel_shader_key key;
 
 	plain = (roles & ~(unsigned)SHADER_RECORD_ROLE_TARGET) | SHADER_RECORD_TARGET_BGRA8;
-	if ((roles & SHADER_RECORD_ROLE_TRACED_SHADOW) && traced)
+	if ((roles & SHADER_RECORD_ROLE_OBJECT_SHADOW) && traced)
 	{
 		form = record->description;
 		key = record->key;

@@ -4410,6 +4410,21 @@ static struct warm_formats warm_formats_now(void)
 	return formats;
 }
 
+/* The color formats the targets of the scene's kind have in force (a line's SHADER_RECORD_TARGET_SCENE: the back
+buffer in every layer and the scene's copy, d3d8_device.c scene_kind_surface): the scene's color format, and BGRA8
+beside it, because the layers and the copy that do not take a higher precision stay BGRA8 and the backend is not
+told which of them are alive. The one place that maps the kind to formats: when more layers take the scene's
+format, or the backend learns which are alive, this changes and no list does. Returns how many, at most 2. */
+static unsigned scene_kind_formats(const struct warm_formats *formats, MTLPixelFormat colors[2])
+{
+	unsigned count = 0;
+
+	colors[count++] = (MTLPixelFormat)formats->scene_color;
+	if (formats->scene_color != MTLPixelFormatBGRA8Unorm)
+		colors[count++] = MTLPixelFormatBGRA8Unorm;
+	return count;
+}
+
 /* the keys a listed pipeline is built under for these formats (the header above); returns how many */
 static unsigned warm_keys(const struct gpu_pipeline_description *description, const struct warm_formats *formats,
 	struct pipeline_key keys[WARM_KEYS])
@@ -4420,11 +4435,11 @@ static unsigned warm_keys(const struct gpu_pipeline_description *description, co
 
 	unsigned kind = description->roles & SHADER_RECORD_ROLE_TARGET;
 
-	if (kind != SHADER_RECORD_TARGET_BGRA8)
-		colors[color_count++] = (MTLPixelFormat)formats->scene_color;
-	if (kind == SHADER_RECORD_TARGET_BGRA8 ||
-		(kind != SHADER_RECORD_TARGET_SCENE && formats->scene_color != MTLPixelFormatBGRA8Unorm))
+	/* (a line from before the kinds were listed is built as both) */
+	if (kind == SHADER_RECORD_TARGET_BGRA8)
 		colors[color_count++] = MTLPixelFormatBGRA8Unorm;
+	else
+		color_count = scene_kind_formats(formats, colors);
 	if (formats->samples)
 		samples[sample_count++] = formats->samples;
 	for (count = 2; count <= 8; count *= 2)
