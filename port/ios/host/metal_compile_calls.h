@@ -1,0 +1,81 @@
+/*
+METAL_COMPILE_CALLS.H
+
+The only places the app asks Metal's compiler for anything: a library from source, a function specialized
+with constants, a render pipeline, a compute pipeline. Each call names its requester (a static string) and is
+entered in the compile ledger (metal_compile_ledger.h) with the phase the game was in, so the count of
+requests made during play is complete by construction. tools/test_metal_compile_calls.py fails on a
+newLibraryWithSource, newFunctionWithName:constantValues:, newRenderPipelineState or newComputePipelineState
+call anywhere else in port/ios.
+
+Getting a function out of a library by name alone ([library newFunctionWithName:]) compiles nothing and is
+called directly.
+*/
+#ifndef METAL_COMPILE_CALLS_H
+#define METAL_COMPILE_CALLS_H
+
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+
+#include "metal_compile_ledger.h"
+
+/* enters one request in the ledger and logs it if it was made in a menu or in play (gpu_metal.m) */
+void metal_compile_note(int kind, const char *requester, CFTimeInterval started);
+
+static inline id<MTLLibrary> metal_compile_library(id<MTLDevice> device, NSString *source, MTLCompileOptions *options,
+	const char *requester, NSError **error)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLLibrary> library = [device newLibraryWithSource:source options:options error:error];
+
+	metal_compile_note(METAL_LEDGER_LIBRARY, requester, started);
+	return library;
+}
+
+static inline id<MTLFunction> metal_compile_function(id<MTLLibrary> library, NSString *name,
+	MTLFunctionConstantValues *values, const char *requester, NSError **error)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLFunction> function = [library newFunctionWithName:name constantValues:values error:error];
+
+	metal_compile_note(METAL_LEDGER_FUNCTION, requester, started);
+	return function;
+}
+
+static inline id<MTLRenderPipelineState> metal_compile_render_pipeline(id<MTLDevice> device,
+	MTLRenderPipelineDescriptor *descriptor, MTLPipelineOption options, MTLRenderPipelineReflection **reflection,
+	const char *requester, NSError **error)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:descriptor options:options
+		reflection:reflection error:error];
+
+	metal_compile_note(METAL_LEDGER_RENDER_PIPELINE, requester, started);
+	return pipeline;
+}
+
+/* A pipeline the descriptor's binary archives hold, or nil: Metal compiles nothing on a miss, so only a hit is
+entered (a device with an empty archive compiles it, in the call that follows the miss there). */
+static inline id<MTLRenderPipelineState> metal_compile_render_pipeline_archived(id<MTLDevice> device,
+	MTLRenderPipelineDescriptor *descriptor, const char *requester)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:descriptor
+		options:MTLPipelineOptionFailOnBinaryArchiveMiss reflection:nil error:nil];
+
+	if (pipeline)
+		metal_compile_note(METAL_LEDGER_RENDER_PIPELINE, requester, started);
+	return pipeline;
+}
+
+static inline id<MTLComputePipelineState> metal_compile_compute_pipeline(id<MTLDevice> device, id<MTLFunction> function,
+	const char *requester, NSError **error)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLComputePipelineState> pipeline = function ? [device newComputePipelineStateWithFunction:function error:error] : nil;
+
+	metal_compile_note(METAL_LEDGER_COMPUTE_PIPELINE, requester, started);
+	return pipeline;
+}
+
+#endif

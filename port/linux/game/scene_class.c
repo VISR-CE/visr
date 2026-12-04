@@ -264,6 +264,7 @@ int halo_scene_class(void)
 		told_class = scene_class;
 		told_rate = rate;
 		snprintf(told_level, sizeof(told_level), "%s", level);
+		_Static_assert(CONFIG_SCENE_MENU == GPU_SCENE_CLASS_MENU, "gpu.h names the menu's scene class");
 		gpu_frame_context((uint32_t)scene_class, rate, level);
 	}
 #ifdef HALO_ILP32

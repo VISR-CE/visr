@@ -1,0 +1,102 @@
+"""Every request the app makes of Metal's compiler goes through the compile ledger.
+
+The bug class: a library, function specialization or pipeline made while a level is on screen (a frame that
+waits, or a draw that is skipped) by code nobody counted, so "no compiles in play" was checked against a
+count that left it out. port/ios/host/metal_compile_calls.h holds the only calls that reach the compiler and
+enters each in the ledger (metal_compile_ledger.h); a call anywhere else in port/ios fails here until it goes
+through them, or is listed below with why the frame path never reaches it.
+"""
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+APPLE = ROOT / "port/ios"
+CALLS = "port/ios/host/metal_compile_calls.h"
+
+# what asks Metal's compiler for something; [library newFunctionWithName:] alone compiles nothing
+REQUESTS = re.compile(
+    r"newLibraryWithSource\s*:|newLibraryWithStitchedDescriptor\s*:|"
+    r"newRenderPipelineStateWith\w*\s*:|newComputePipelineStateWith\w*\s*:|"
+    r"newFunctionWithName\s*:[^;]*?constantValues\s*:|newFunctionWithDescriptor\s*:", re.S)
+
+# file -> (requests, why they are outside the ledger)
+OUTSIDE = {
+    "port/ios/host/texture_refine.m": (
+        2, "the texture upscaler's refine kernels, made once on its worker when a generator is created; the "
+           "upscaler does not run during gameplay (host_texture_upscale.m), and the file is also built into "
+           "tools that have no backend"),
+}
+
+WRAPPERS = {
+    "metal_compile_library": "newLibraryWithSource",
+    "metal_compile_function": "constantValues",
+    "metal_compile_render_pipeline": "newRenderPipelineStateWithDescriptor",
+    "metal_compile_render_pipeline_archived": "MTLPipelineOptionFailOnBinaryArchiveMiss",
+    "metal_compile_compute_pipeline": "newComputePipelineStateWithFunction",
+}
+
+
+def sources():
+    for path in sorted(APPLE.rglob("*")):
+        if path.suffix in (".m", ".mm", ".h") and "tests" not in path.relative_to(APPLE).parts:
+            yield path.relative_to(ROOT).as_posix(), path.read_text(errors="replace")
+
+
+def strip_comments(text):
+    return re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+
+
+def requests_outside():
+    found = {}
+    for name, text in sources():
+        count = len(REQUESTS.findall(strip_comments(text)))
+        if count and name != CALLS:
+            found[name] = count
+    return found
+
+
+def test_every_compile_request_goes_through_the_ledger():
+    found = requests_outside()
+    unlisted = {name: count for name, count in found.items() if name not in OUTSIDE}
+    assert not unlisted, (unlisted, f"call {CALLS}'s wrappers, which enter the request in the compile ledger")
+    for name, (count, _why) in OUTSIDE.items():
+        assert found.get(name) == count, (name, found.get(name), "a new request here needs the ledger or a reason")
+
+
+def test_each_wrapper_makes_its_request_and_enters_it():
+    text = strip_comments((ROOT / CALLS).read_text())
+    for wrapper, request in WRAPPERS.items():
+        body = re.search(r"static inline [^\n]*\b" + wrapper + r"\(.*?\n}\n", text, re.S)
+        assert body, wrapper
+        assert request in body.group(0), (wrapper, request)
+        assert "metal_compile_note(" in body.group(0), (wrapper, "does not enter its request in the ledger")
+    assert len(REQUESTS.findall(text)) == len(WRAPPERS), "a request in the header outside the listed wrappers"
+
+
+def test_the_scan_sees_a_request():
+    """the pattern finds each kind of request, in the forms the code base writes them"""
+    samples = [
+        "[device newLibraryWithSource:text options:nil error:&error]",
+        "[device newRenderPipelineStateWithDescriptor:descriptor error:&error]",
+        "[device newRenderPipelineStateWithDescriptor:descriptor\n\toptions:0 reflection:nil error:nil]",
+        "[device newComputePipelineStateWithFunction:function error:&error]",
+        "[library newFunctionWithName:@\"vertex_main\"\n\tconstantValues:values error:&error]",
+        "[device newRenderPipelineStateWithTileDescriptor:tile options:0 reflection:nil error:nil]",
+        "[post.smaa newFunctionWithName:names[which] constantValues:values error:&error]",
+    ]
+    for sample in samples:
+        assert REQUESTS.search(sample), sample
+    assert not REQUESTS.search('[library newFunctionWithName:@"fragment_main"]')
+    assert not REQUESTS.search('a = [library newFunctionWithName:@"a"]; b = [values constantValues:c];')
+
+
+def test_the_backend_reports_play_time_requests():
+    """the ledger's phases are driven by the warm-up, the loading screen and the frame context, and counted at each
+    frame's end"""
+    metal = strip_comments((ROOT / "port/ios/host/gpu_metal.m").read_text())
+    for call in ("metal_ledger_warming(&compile_ledger, 1)", "metal_ledger_warming(&compile_ledger, 0)",
+                 "metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_BEGIN)",
+                 "metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_FIRST_FRAME)",
+                 "metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_CANCEL)",
+                 "metal_ledger_context(&compile_ledger,", "metal_ledger_frame(&compile_ledger,"):
+        assert call in metal, call

@@ -28,6 +28,7 @@ to read the eyes' poses and presents it full view. */
 #include <stdlib.h>
 #include <stdatomic.h>
 #include <string.h>
+#include "metal_compile_calls.h"
 
 /* about what the Vision Pro's displays resolve at the center of the view: a
 picture with more pixels per degree than this is wasted work (MetalFX's cost
@@ -715,7 +716,7 @@ static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat d
 	if (pipeline && pipeline_color == color && pipeline_depth == depth)
 		return YES;
 	NSError *error = nil;
-	id<MTLLibrary> library = [device newLibraryWithSource:shader_source options:nil error:&error];
+	id<MTLLibrary> library = metal_compile_library(device, shader_source, nil, "theater", &error);
 	if (!library)
 	{
 		host_logf(HOST_LOG_ERROR, "theater: the screen's shaders didn't compile: %s", error.description.UTF8String);
@@ -728,14 +729,14 @@ static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat d
 	descriptor.depthAttachmentPixelFormat = depth;
 	if (depth == MTLPixelFormatDepth32Float_Stencil8)
 		descriptor.stencilAttachmentPixelFormat = depth;
-	pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+	pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "theater", &error);
 	descriptor.fragmentFunction = [library newFunctionWithName:@"theater_hud_fragment"];
 	if (pipeline)
-		hud_pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		hud_pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "theater", &error);
 	descriptor.vertexFunction = [library newFunctionWithName:@"fade_vertex"];
 	descriptor.fragmentFunction = [library newFunctionWithName:@"fade_fragment"];
 	if (hud_pipeline)
-		fade_pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		fade_pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "theater", &error);
 	if (!pipeline || !hud_pipeline || !fade_pipeline)
 	{
 		host_logf(HOST_LOG_ERROR, "theater: the screen's pipeline failed: %s", error.description.UTF8String);

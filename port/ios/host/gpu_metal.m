@@ -49,6 +49,7 @@ build with render validation; nothing otherwise */
 #include "host_frame_timeline.h"
 #include "metal_compile_async.h"
 #include "metal_compile_progress.h"
+#include "metal_compile_calls.h"
 #include "host.h"
 #include "host_benchmark.h"
 #include "host_benchmark_offscreen.h"
@@ -2343,9 +2344,37 @@ static struct
 	double seconds[COMPILE_KINDS], longest[COMPILE_KINDS];
 	unsigned long total_count[COMPILE_KINDS];
 	double total_seconds[COMPILE_KINDS];
-	/* made while drawing, outside warming (the map's list missed them) */
-	unsigned long during_play[COMPILE_KINDS];
 } compile_stats;
+
+/* Every request made of Metal's compiler, by the phase the game was in (metal_compile_ledger.h). The requests
+made in a menu or in play are logged one by one, the first COMPILE_LEDGER_EVENTS of a launch: the target is
+none, and tools/compile_ledger.py reads these lines and the summaries. */
+static struct metal_compile_ledger compile_ledger = METAL_COMPILE_LEDGER_INITIALIZER;
+#define COMPILE_LEDGER_EVENTS 512
+static _Atomic unsigned long compile_ledger_events;
+
+void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
+{
+	char line[256];
+	int phase = metal_ledger_note(&compile_ledger, kind, requester, CACurrentMediaTime() - started, line, sizeof(line));
+
+	if ((phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY) &&
+		atomic_fetch_add(&compile_ledger_events, 1) < COMPILE_LEDGER_EVENTS)
+		platform_log("%s", line);
+}
+
+/* the ledger's lines (a summary, a level's closing ones, the launch's table), each logged by itself */
+static void compile_ledger_log(char *text)
+{
+	char *line, *next;
+
+	for (line = text; line && *line; line = next)
+	{
+		if ((next = strchr(line, '\n')))
+			*next++ = 0;
+		platform_log("%s", line);
+	}
+}
 /* (workers count their compiles too, under display.async_shaders) */
 static os_unfair_lock compile_stats_lock = OS_UNFAIR_LOCK_INIT;
 
@@ -2363,8 +2392,6 @@ static void compile_count(int kind, CFTimeInterval started, int play)
 		compile_stats.longest[kind] = seconds;
 	compile_stats.total_count[kind]++;
 	compile_stats.total_seconds[kind] += seconds;
-	if (play)
-		compile_stats.during_play[kind]++;
 	os_unfair_lock_unlock(&compile_stats_lock);
 }
 
@@ -2451,7 +2478,7 @@ static BOOL shader_finish(MetalShader *record, uint32_t stage, NSString *text, i
 	from the attribute table (nv2a_msl.c) */
 	error = nil;
 	record->function = stage == GPU_SHADER_VERTEX ?
-		[library newFunctionWithName:@"vertex_main" constantValues:[MTLFunctionConstantValues new] error:&error] :
+		metal_compile_function(library, @"vertex_main", [MTLFunctionConstantValues new], "game-shader", &error) :
 		[library newFunctionWithName:@"fragment_main"];
 	if (!record->function)
 	{
@@ -2508,7 +2535,7 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 				{
 					NSError *failure = nil;
 					CFTimeInterval begun = CACurrentMediaTime();
-					id<MTLLibrary> compiled = [device newLibraryWithSource:text options:options error:&failure];
+					id<MTLLibrary> compiled = metal_compile_library(device, text, options, "game-shader", &failure);
 
 					if (play)
 						compile_count(COMPILE_LIBRARY, begun, 1);
@@ -2524,7 +2551,7 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 			return [shaders add:record];
 		}
 		started = CACurrentMediaTime();
-		library = [device newLibraryWithSource:text options:options error:&error];
+		library = metal_compile_library(device, text, options, "game-shader", &error);
 		compile_count(COMPILE_LIBRARY, started, 1);
 		if (!shader_finish(record, stage, text, library, error))
 			return 0;
@@ -2550,7 +2577,7 @@ static id<MTLFunction> pixel_function(MetalShader *pixel, unsigned exact)
 				NSError *error = nil;
 				NSString *text = [NSString stringWithFormat:@"#define EXACT_BORDERS %u\n%@", exact, pixel->source];
 				/* relaxed, as the plain variant (gpu_metal_initialize) */
-				id<MTLLibrary> library = [device newLibraryWithSource:text options:pixel_compile_options error:&error];
+				id<MTLLibrary> library = metal_compile_library(device, text, pixel_compile_options, "exact-borders", &error);
 
 				pixel->exact_tried |= 1u << exact;
 				if (library)
@@ -3229,7 +3256,7 @@ static id<MTLRenderPipelineState> quad_pipeline(id<MTLFunction> fragment, MTLPix
 		descriptor.vertexFunction = present_vertex;
 		descriptor.fragmentFunction = fragment;
 		descriptor.colorAttachments[0].pixelFormat = format;
-		pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "quad", &error);
 		if (!pipeline)
 			host_crash("Metal: cannot create the %s pipeline for %s: %s", fragment.name.UTF8String,
 				pixel_format_name(format), error.description.UTF8String);
@@ -3260,7 +3287,7 @@ static id<MTLRenderPipelineState> clear_pipeline(MTLPixelFormat color, MTLPixelF
 		descriptor.depthAttachmentPixelFormat = depth;
 		descriptor.stencilAttachmentPixelFormat = depth;
 		descriptor.rasterSampleCount = samples;
-		pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "clear", &error);
 		if (!pipeline)
 			host_crash("Metal: cannot create the clear pipeline: %s", error.description.UTF8String);
 		clear_pipelines[key] = pipeline;
@@ -3482,8 +3509,7 @@ static void multisample_fill(MetalTexture *record, uint32_t samples, MTLPixelFor
 	{
 		NSError *error = nil;
 		NSString *stencil_source = fill_stencil_source;
-		id<MTLLibrary> library = [device newLibraryWithSource:msaa_stencil_export ?
-			[fill_depth_source stringByAppendingString:stencil_source] : fill_depth_source options:nil error:&error];
+		id<MTLLibrary> library = metal_compile_library(device, msaa_stencil_export ? [fill_depth_source stringByAppendingString:stencil_source] : fill_depth_source, nil, "multisample-fill", &error);
 
 		if (!library)
 			host_fatal("Metal: cannot compile the multisample depth fill: %s", error.description.UTF8String);
@@ -3502,7 +3528,7 @@ static void multisample_fill(MetalTexture *record, uint32_t samples, MTLPixelFor
 		descriptor.depthAttachmentPixelFormat = depth;
 		descriptor.stencilAttachmentPixelFormat = depth;
 		descriptor.rasterSampleCount = samples;
-		pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "multisample-fill", &error);
 		if (!pipeline)
 			host_fatal("Metal: cannot create the multisample fill pipeline: %s", error.description.UTF8String);
 		fill_pipelines[key] = pipeline;
@@ -3982,7 +4008,7 @@ static id<MTLFunction> vertex_function(MetalShader *vertex, const uint8_t kinds[
 				[values setConstantValue:&kind type:MTLDataTypeUInt atIndex:index];
 			}
 			started = CACurrentMediaTime();
-			function = [vertex->library newFunctionWithName:@"vertex_main" constantValues:values error:&error];
+			function = metal_compile_function(vertex->library, @"vertex_main", values, "vertex-specialization", &error);
 			compile_count(COMPILE_SPECIALIZE, started, play);
 			if (!function)
 			{
@@ -4178,8 +4204,9 @@ static void archive_save(void)
 
 /* the pipeline for a descriptor, or NSNull, logged, if it can't be made
 (as a GL link failure: the draws are skipped): loaded from the archive when
-it has it, else compiled and added to it. Safe on any thread. */
-static id pipeline_make(MTLRenderPipelineDescriptor *descriptor)
+it has it, else compiled and added to it. Safe on any thread. requester: the
+compile ledger's name for it (pipeline_requester). */
+static id pipeline_make(MTLRenderPipelineDescriptor *descriptor, const char *requester)
 {
 	NSError *error = nil;
 	id pipeline = nil;
@@ -4190,8 +4217,7 @@ static id pipeline_make(MTLRenderPipelineDescriptor *descriptor)
 		{
 			descriptor.binaryArchives = @[archive];
 			pthread_rwlock_rdlock(&archive_lock);
-			pipeline = [device newRenderPipelineStateWithDescriptor:descriptor
-				options:MTLPipelineOptionFailOnBinaryArchiveMiss reflection:nil error:nil];
+			pipeline = metal_compile_render_pipeline_archived(device, descriptor, requester);
 			pthread_rwlock_unlock(&archive_lock);
 		}
 		if (!pipeline)
@@ -4199,7 +4225,7 @@ static id pipeline_make(MTLRenderPipelineDescriptor *descriptor)
 			/* (compiled without the archive: Metal would read it outside
 			archive_lock, while another thread adds to it) */
 			descriptor.binaryArchives = nil;
-			pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+			pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, requester, &error);
 			if (pipeline && archive)
 			{
 				pthread_rwlock_wrlock(&archive_lock);
@@ -4219,6 +4245,20 @@ static id pipeline_make(MTLRenderPipelineDescriptor *descriptor)
 		pipeline = [NSNull null];
 	}
 	return pipeline;
+}
+
+/* The compile ledger's name for a game draw's pipeline: the kinds a map's list has to cover are told apart, so
+a request made in play names the kind that was missed. */
+static const char *pipeline_requester(const struct pipeline_key *key, MetalShader *pixel)
+{
+	if (key->samples)
+		return "game-pipeline-multisampled";
+	if (pixel && (pixel->traced_shadow || pixel->traced_light))
+		return "game-pipeline-traced";
+	/* (alpha blended apart from color: the stereo HUD layer's draws, d3d8_device.c's hud_layer_blend) */
+	if (key->blend && (key->alpha_source != key->source || key->alpha_destination != key->destination))
+		return "game-pipeline-stereo-hud";
+	return "game-pipeline";
 }
 
 /* a key's description in the front end's terms (gpu.h), and back */
@@ -4326,6 +4366,7 @@ under debug.gl_debug also checks the uniform layout. play: for a draw */
 static id pipeline_build(const struct pipeline_key *key, MetalShader *vertex, MetalShader *pixel, int play)
 {
 	MTLRenderPipelineDescriptor *descriptor = pipeline_descriptor(key, vertex, pixel, play);
+	const char *requester = pipeline_requester(key, pixel);
 	CFTimeInterval started = CACurrentMediaTime();
 	id pipeline = nil;
 
@@ -4333,13 +4374,12 @@ static id pipeline_build(const struct pipeline_key *key, MetalShader *vertex, Me
 	{
 		MTLRenderPipelineReflection *reflection = nil;
 
-		pipeline = [device newRenderPipelineStateWithDescriptor:descriptor
-			options:MTLPipelineOptionBindingInfo | MTLPipelineOptionBufferTypeInfo reflection:&reflection error:nil];
+		pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionBindingInfo | MTLPipelineOptionBufferTypeInfo, &reflection, requester, nil);
 		if (pipeline && !atomic_exchange(&layout_checked, YES))
 			check_uniform_layout(reflection);
 	}
 	if (!pipeline)
-		pipeline = pipeline_make(descriptor);
+		pipeline = pipeline_make(descriptor, requester);
 	if (play)
 		compile_count(COMPILE_PIPELINE, started, 1);
 	return pipeline;
@@ -4490,6 +4530,13 @@ static uint32_t gpu_metal_pipeline_built_take(struct gpu_pipeline_description *d
 
 static void gpu_metal_compile_progress(uint32_t action, struct gpu_compile_progress *progress)
 {
+	/* the compile ledger's load phase lasts while the loading screen is up */
+	if (action == GPU_COMPILE_PROGRESS_BEGIN)
+		metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_BEGIN);
+	else if (action == GPU_COMPILE_PROGRESS_FIRST_FRAME)
+		metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_FIRST_FRAME);
+	else if (action == GPU_COMPILE_PROGRESS_CANCEL)
+		metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_CANCEL);
 	if (action == GPU_COMPILE_PROGRESS_FIRST_FRAME)
 	{
 		if (async_compiles)
@@ -4531,6 +4578,7 @@ static uint32_t gpu_metal_warm_list_read(const char *name, char *text, uint32_t 
 
 static void gpu_metal_warm_begin(void)
 {
+	metal_ledger_warming(&compile_ledger, 1);
 	warming = YES;
 	pipeline_roles_forget();
 	memset(&pipeline_cache, 0, sizeof(pipeline_cache));
@@ -4565,6 +4613,9 @@ static void warm_end_background(void)
 	CFTimeInterval started = CACurrentMediaTime();
 
 	warming = NO;
+	/* (the ledger's load phase ends here unless the loading screen is up: what the workers still compile once
+	frames of the level are shown is counted in play, where its draws are skipped) */
+	metal_ledger_warming(&compile_ledger, 0);
 	for (index = 0; index < count; index++)
 	{
 		struct pipeline_key key;
@@ -4643,6 +4694,7 @@ static void gpu_metal_warm_end(void)
 		const struct gpu_pipeline_description *list = warm_list.bytes;
 		unsigned long count = warm_list.length / sizeof(*list), index;
 		NSMutableArray *names = [NSMutableArray array], *descriptors = [NSMutableArray array];
+		NSMutableArray<NSValue *> *requesters = [NSMutableArray array];
 		NSMutableSet *named = [NSMutableSet set];
 		NSMutableArray *specialize = [NSMutableArray array];
 		NSMutableDictionary<NSData *, id> *specialized = [NSMutableDictionary dictionary];
@@ -4701,7 +4753,7 @@ static void gpu_metal_warm_end(void)
 
 					[values setConstantValue:&kind type:MTLDataTypeUInt atIndex:attribute];
 				}
-				function = [vertex->library newFunctionWithName:@"vertex_main" constantValues:values error:nil];
+				function = metal_compile_function(vertex->library, @"vertex_main", values, "vertex-specialization", nil);
 				if (function)
 				{
 					@synchronized (functions)
@@ -4765,7 +4817,7 @@ static void gpu_metal_warm_end(void)
 					const uint32_t *variant = ((NSData *)variants[item]).bytes;
 					MetalShader *pixel = table_get(shaders, variant[0]);
 					NSString *text = [NSString stringWithFormat:@"#define EXACT_BORDERS %u\n%@", variant[1], pixel->source];
-					id<MTLLibrary> library = [device newLibraryWithSource:text options:pixel_compile_options error:nil];
+					id<MTLLibrary> library = metal_compile_library(device, text, pixel_compile_options, "exact-borders", nil);
 					id function = [library newFunctionWithName:@"fragment_main"];
 
 					if (function)
@@ -4806,6 +4858,7 @@ static void gpu_metal_warm_end(void)
 			[names addObject:name];
 			[named addObject:name];
 			[descriptors addObject:pipeline_descriptor(&key, vertex, pixel, 0)];
+			[requesters addObject:[NSValue valueWithPointer:pipeline_requester(&key, pixel)]];
 		}
 		made = [NSMutableArray arrayWithCapacity:names.count];
 		/* This synchronous path bypasses pipeline_request. Register the same
@@ -4818,7 +4871,7 @@ static void gpu_metal_warm_end(void)
 		}
 		dispatch_apply(names.count, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t item)
 		{
-			id pipeline = pipeline_make(descriptors[item]);
+			id pipeline = pipeline_make(descriptors[item], requesters[item].pointerValue);
 
 			@synchronized (made)
 			{
@@ -4834,6 +4887,7 @@ static void gpu_metal_warm_end(void)
 		warm_list = nil;
 		warm_group = nil;
 		archive_save();
+		metal_ledger_warming(&compile_ledger, 0);
 		platform_log("Metal: warmed %lu pipelines (%lu listed, %lu specializations) in %.0f ms, after waiting %.0f ms "
 			"for the shaders",
 			(unsigned long)names.count, count, (unsigned long)specialize.count,
@@ -6090,7 +6144,7 @@ static BOOL traced_programs(void)
 		return !traced.programs_failed;
 	traced.tried = YES;
 	traced.programs_failed = YES;
-	library = [device newLibraryWithSource:traced_resolve_source options:nil error:&error];
+	library = metal_compile_library(device, traced_resolve_source, nil, "traced-resolve", &error);
 	if (!library)
 	{
 		platform_log("traced shadows: the resolve's shaders do not compile: %s", error.localizedDescription.UTF8String);
@@ -6098,13 +6152,10 @@ static BOOL traced_programs(void)
 	}
 	traced_vertex_function = [library newFunctionWithName:@"traced_vertex"];
 	traced_composite_function = [library newFunctionWithName:@"traced_composite"];
-	traced_radius_down = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"traced_radius_down"]
-		error:&error];
-	traced_radius_reach = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"traced_radius_reach"]
-		error:&error];
-	traced_blur = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"traced_blur"] error:&error];
-	traced_bounds_kernel = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"traced_bounds"]
-		error:&error];
+	traced_radius_down = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"traced_radius_down"], "traced-resolve", &error);
+	traced_radius_reach = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"traced_radius_reach"], "traced-resolve", &error);
+	traced_blur = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"traced_blur"], "traced-resolve", &error);
+	traced_bounds_kernel = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"traced_bounds"], "traced-resolve", &error);
 	if (!traced_vertex_function || !traced_composite_function || !traced_radius_down || !traced_radius_reach ||
 		!traced_blur || !traced_bounds_kernel)
 	{
@@ -6150,7 +6201,7 @@ static id<MTLRenderPipelineState> traced_composite_pipeline(MTLPixelFormat forma
 		pipeline.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
 		pipeline.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
 	}
-	made = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+	made = metal_compile_render_pipeline(device, pipeline, MTLPipelineOptionNone, nil, "traced-resolve", &error);
 	if (!made)
 	{
 		platform_log("traced shadows: the resolve's pipeline for %s cannot be made: %s", pixel_format_name(format),
@@ -7533,6 +7584,13 @@ static void gpu_metal_frame_context(uint32_t scene_class, uint32_t frame_rate, c
 	frame_context.rate = frame_rate;
 	host_frame_rate_scene((double)frame_rate);
 	snprintf(frame_context.level, sizeof(frame_context.level), "%s", level ? level : "");
+	{
+		char closing[512];
+
+		if (metal_ledger_context(&compile_ledger, scene_class == GPU_SCENE_CLASS_MENU, frame_context.level, closing,
+			sizeof(closing)))
+			compile_ledger_log(closing);
+	}
 }
 
 /* the refreshes a frame stays up to keep the context's frame rate: 2 for 30
@@ -8872,7 +8930,7 @@ static id<MTLRenderPipelineState> post_pipeline(id<MTLFunction> fragment, MTLPix
 	descriptor.colorAttachments[0].pixelFormat = format;
 	if (color_only)
 		descriptor.colorAttachments[0].writeMask = MTLColorWriteMaskRed | MTLColorWriteMaskGreen | MTLColorWriteMaskBlue;
-	pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+	pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "anti-aliasing", &error);
 	if (!pipeline)
 		platform_log("Metal: cannot make an anti-aliasing pipeline: %s", error.localizedDescription.UTF8String);
 	return pipeline;
@@ -8909,7 +8967,7 @@ static id<MTLRenderPipelineState> smaa_pipeline(int which, unsigned long width, 
 		id<MTLFunction> fragment;
 
 		[values setConstantValue:metrics type:MTLDataTypeFloat4 atIndex:16];
-		fragment = [post.smaa newFunctionWithName:names[which] constantValues:values error:&error];
+		fragment = metal_compile_function(post.smaa, names[which], values, "anti-aliasing", &error);
 		if (!fragment)
 		{
 			platform_log("Metal: cannot make SMAA's %s: %s", names[which].UTF8String, error.localizedDescription.UTF8String);
@@ -8947,8 +9005,7 @@ static uint32_t gpu_metal_anti_alias_prepare(uint32_t method, const char *smaa_s
 			return 0;
 		if (!post.vertex)
 		{
-			id<MTLLibrary> library = [device newLibraryWithSource:[post_source stringByAppendingString:fxaa_source]
-				options:pixel_compile_options error:&error];
+			id<MTLLibrary> library = metal_compile_library(device, [post_source stringByAppendingString:fxaa_source], pixel_compile_options, "anti-aliasing", &error);
 
 			post.vertex = [library newFunctionWithName:@"post_vertex"];
 			post.fxaa = [library newFunctionWithName:@"fxaa_fragment"];
@@ -8974,8 +9031,7 @@ static uint32_t gpu_metal_anti_alias_prepare(uint32_t method, const char *smaa_s
 			NSString *text = smaa_shader ? smaa_metal_text(smaa_shader) : nil;
 
 			if (text)
-				post.smaa = [device newLibraryWithSource:[NSString stringWithFormat:@"%@%@%@\n%@", post_source,
-					smaa_prelude, text, smaa_mains] options:pixel_compile_options error:&error];
+				post.smaa = metal_compile_library(device, [NSString stringWithFormat:@"%@%@%@\n%@", post_source, smaa_prelude, text, smaa_mains], pixel_compile_options, "anti-aliasing", &error);
 			if (!post.smaa)
 			{
 				platform_log("Metal: cannot compile SMAA: %s", error ? error.localizedDescription.UTF8String : "no shader");
@@ -9678,7 +9734,7 @@ static BOOL ssao_composites(MTLPixelFormat format)
 	pipeline.colorAttachments[0].writeMask = MTLColorWriteMaskRed | MTLColorWriteMaskGreen | MTLColorWriteMaskBlue;
 	pipeline.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float_Stencil8;
 	pipeline.stencilAttachmentPixelFormat = MTLPixelFormatDepth32Float_Stencil8;
-	ssao.replace = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+	ssao.replace = metal_compile_render_pipeline(device, pipeline, MTLPipelineOptionNone, nil, "ambient-occlusion", &error);
 	pipeline.colorAttachments[0].blendingEnabled = YES;
 	pipeline.colorAttachments[0].rgbBlendOperation = MTLBlendOperationAdd;
 	pipeline.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorZero;
@@ -9686,12 +9742,12 @@ static BOOL ssao_composites(MTLPixelFormat format)
 	pipeline.colorAttachments[0].alphaBlendOperation = MTLBlendOperationAdd;
 	pipeline.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
 	pipeline.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
-	ssao.multiply = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+	ssao.multiply = metal_compile_render_pipeline(device, pipeline, MTLPipelineOptionNone, nil, "ambient-occlusion", &error);
 	pipeline.fragmentFunction = [library newFunctionWithName:@"ssao_composite_half"];
-	ssao.multiply_half = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+	ssao.multiply_half = metal_compile_render_pipeline(device, pipeline, MTLPipelineOptionNone, nil, "ambient-occlusion", &error);
 	pipeline.colorAttachments[0].blendingEnabled = NO;
 	pipeline.fragmentFunction = [library newFunctionWithName:@"ssao_debug"];
-	ssao.debug = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+	ssao.debug = metal_compile_render_pipeline(device, pipeline, MTLPipelineOptionNone, nil, "ambient-occlusion", &error);
 	if (!ssao.replace || !ssao.multiply || !ssao.debug || !ssao.multiply_half)
 	{
 		platform_log("ssao: a composite pipeline cannot be made for %s: %s", pixel_format_name(format),
@@ -9717,21 +9773,18 @@ static BOOL ssao_programs(void)
 		platform_log("ssao: this GPU has no SIMD-group permutes (Apple GPU family 6), so there is no ambient occlusion");
 		return NO;
 	}
-	library = [device newLibraryWithSource:ssao_source options:nil error:&error];
+	library = metal_compile_library(device, ssao_source, nil, "ambient-occlusion", &error);
 	if (!library)
 	{
 		platform_log("ssao: the shaders do not compile: %s", error.localizedDescription.UTF8String);
 		return NO;
 	}
-	ssao.prepare = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"ssao_prepare"] error:&error];
-	ssao.gather = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"ssao_gather"] error:&error];
-	ssao.blur = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"ssao_blur"] error:&error];
-	ssao.upsample = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"ssao_upsample"]
-		error:&error];
-	ssao.prepare_v1 = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"ssao_prepare_v1"]
-		error:&error];
-	ssao.gather_v1 = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"ssao_gather_v1"]
-		error:&error];
+	ssao.prepare = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"ssao_prepare"], "ambient-occlusion", &error);
+	ssao.gather = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"ssao_gather"], "ambient-occlusion", &error);
+	ssao.blur = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"ssao_blur"], "ambient-occlusion", &error);
+	ssao.upsample = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"ssao_upsample"], "ambient-occlusion", &error);
+	ssao.prepare_v1 = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"ssao_prepare_v1"], "ambient-occlusion", &error);
+	ssao.gather_v1 = metal_compile_compute_pipeline(device, [library newFunctionWithName:@"ssao_gather_v1"], "ambient-occlusion", &error);
 	ssao.library = library;
 	ssao_composites(MTLPixelFormatBGRA8Unorm);
 	{
@@ -10527,7 +10580,7 @@ static id<MTLTexture> foveation_resolve(MetalTexture *record, NSUInteger width, 
 	if (!resolve_color_pipeline)
 	{
 		NSError *error = nil;
-		id<MTLLibrary> library = [device newLibraryWithSource:resolve_source options:nil error:&error];
+		id<MTLLibrary> library = metal_compile_library(device, resolve_source, nil, "multisample-resolve", &error);
 		MTLRenderPipelineDescriptor *pipeline = [MTLRenderPipelineDescriptor new];
 		MTLSamplerDescriptor *nearest = [MTLSamplerDescriptor new];
 
@@ -10536,11 +10589,11 @@ static id<MTLTexture> foveation_resolve(MetalTexture *record, NSUInteger width, 
 			pipeline.vertexFunction = present_vertex;
 			pipeline.fragmentFunction = [library newFunctionWithName:@"resolve_color"];
 			pipeline.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
-			resolve_color_pipeline = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+			resolve_color_pipeline = metal_compile_render_pipeline(device, pipeline, MTLPipelineOptionNone, nil, "multisample-resolve", &error);
 			pipeline.fragmentFunction = [library newFunctionWithName:@"resolve_depth"];
 			pipeline.colorAttachments[0].pixelFormat = MTLPixelFormatR32Float;
 			if (resolve_color_pipeline)
-				resolve_depth_pipeline = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+				resolve_depth_pipeline = metal_compile_render_pipeline(device, pipeline, MTLPipelineOptionNone, nil, "multisample-resolve", &error);
 		}
 		if (!resolve_color_pipeline || !resolve_depth_pipeline)
 		{
@@ -10622,7 +10675,7 @@ static id<MTLTexture> foveation_picture(MetalTexture *record)
 	return resolved ? resolved : record->texture;
 }
 
-/* display.async_shaders, at each frame's last commit: the frame's skipped
+/* At each frame's last commit. Under display.async_shaders: the frame's skipped
 draws into the launch's totals, and the launch's line once its first
 compiles are done (no frame waited for any of them: these are what the
 draws skipped meanwhile, and the slowest compile, which a frame would have
@@ -10634,6 +10687,31 @@ static void async_frame_end(void)
 	unsigned long skipped, outstanding;
 	int broken;
 
+	/* (every frame, whatever display.async_shaders is: the compile ledger's frame count, and its summary when one
+	is due) */
+	{
+		char summary[256];
+
+		if (metal_ledger_frame(&compile_ledger, summary, sizeof(summary)))
+		{
+			static unsigned long tabled;
+			unsigned long total = 0;
+			int phase;
+
+			compile_ledger_log(summary);
+			/* (the launch's table by requester, again whenever it has grown) */
+			for (phase = 0; phase < METAL_LEDGER_PHASES; phase++)
+				total += metal_ledger_total(&compile_ledger, phase);
+			if (total != tabled)
+			{
+				static char table[METAL_LEDGER_CLASSES * METAL_LEDGER_PHASES * 160];
+
+				tabled = total;
+				metal_ledger_table(&compile_ledger, table, sizeof(table));
+				compile_ledger_log(table);
+			}
+		}
+	}
 	if (!async_compiles)
 		return;
 	skipped = metal_skip_frame_end(&skip_frame, &broken);
@@ -11311,12 +11389,12 @@ static uint32_t present_frame(gpu_texture back_buffer)
 			os_unfair_lock_lock(&compile_stats_lock);
 			if (metal_debug)
 				platform_log("Metal: so far %lu shader libraries (%.0f ms), %lu vertex specializations (%.0f ms), "
-					"%lu pipelines (%.0f ms) made while drawing; outside a map's list: %lu libraries, %lu "
-					"specializations, %lu pipelines", compile_stats.total_count[COMPILE_LIBRARY],
+					"%lu pipelines (%.0f ms) made while drawing; the compile ledger has %lu requests in play and %lu in "
+					"the menu", compile_stats.total_count[COMPILE_LIBRARY],
 					compile_stats.total_seconds[COMPILE_LIBRARY] * 1e3, compile_stats.total_count[COMPILE_SPECIALIZE],
 					compile_stats.total_seconds[COMPILE_SPECIALIZE] * 1e3, compile_stats.total_count[COMPILE_PIPELINE],
-					compile_stats.total_seconds[COMPILE_PIPELINE] * 1e3, compile_stats.during_play[COMPILE_LIBRARY],
-					compile_stats.during_play[COMPILE_SPECIALIZE], compile_stats.during_play[COMPILE_PIPELINE]);
+					compile_stats.total_seconds[COMPILE_PIPELINE] * 1e3, metal_ledger_total(&compile_ledger, METAL_LEDGER_PLAY),
+					metal_ledger_total(&compile_ledger, METAL_LEDGER_MENU));
 			os_unfair_lock_unlock(&compile_stats_lock);
 			metal_state_take_counts(&state_cache);
 		}
@@ -11864,7 +11942,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		frame_slots = dispatch_semaphore_create(FRAMES);
 		clear_pipelines = [NSMutableDictionary dictionary];
 		clear_depth_states = [NSMutableDictionary dictionary];
-		utilities = [device newLibraryWithSource:utility_source options:nil error:&error];
+		utilities = metal_compile_library(device, utility_source, nil, "utilities", &error);
 		if (!utilities)
 			host_fatal("Metal: cannot compile the backend's own shaders: %s", error.description.UTF8String);
 		clear_vertex = [utilities newFunctionWithName:@"clear_vertex"];
@@ -11886,7 +11964,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		present_descriptor.fragmentFunction = crt_function;
 		present_descriptor.colorAttachments[0].pixelFormat = layer_format;
 		/* (no CRT is no reason to stop the game) */
-		if (![device newRenderPipelineStateWithDescriptor:present_descriptor error:&error])
+		if (!metal_compile_render_pipeline(device, present_descriptor, MTLPipelineOptionNone, nil, "utilities", &error))
 		{
 			platform_log("Metal: cannot create the CRT pipeline: %s", error.description.UTF8String);
 			crt_function = nil;
@@ -12165,9 +12243,9 @@ static BOOL soft_depth_program(void)
 		return !soft.failed;
 	soft.tried = YES;
 	soft.failed = YES;
-	library = [device newLibraryWithSource:soft_depth_source options:nil error:&error];
+	library = metal_compile_library(device, soft_depth_source, nil, "soft-particles", &error);
 	function = library ? [library newFunctionWithName:@"soft_depth_linearize"] : nil;
-	soft.linearize = function ? [device newComputePipelineStateWithFunction:function error:&error] : nil;
+	soft.linearize = function ? metal_compile_compute_pipeline(device, function, "soft-particles", &error) : nil;
 	if (!soft.linearize)
 	{
 		platform_log("soft particles: the depth program failed: %s",

@@ -830,6 +830,11 @@ for sanitizer in ('thread', 'address,undefined'):
     probe("compile-progress-probe", ['port/ios/tests/compile_progress_probe.c'],
         flags=['-O2', '-Wall', '-Wextra', '-Werror', f'-fsanitize={sanitizer}', '--include-directory=port/linux/src',
         '--include-directory=port/ios/host'])
+# the compile ledger: every request made of Metal's compiler counted in the phase the game was in
+# (tools/test_metal_compile_calls.py, in the portable suite, keeps every request going through it)
+for sanitizer in ('thread', 'address,undefined'):
+    probe("compile-ledger-probe", ['port/ios/tests/compile_ledger_probe.c'],
+        flags=['-O2', '-Wall', '-Wextra', '-Werror', f'-fsanitize={sanitizer}', '--include-directory=port/ios/host'])
 run('python3', 'tools/test_loading_progress.py')
 run('python3', 'tools/test_loading_cadence.py')
 run('python3', 'tools/scene_class_test.py')

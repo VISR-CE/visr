@@ -690,7 +690,13 @@ enum
 	/* the loading screen has ended and the level's first frame is next: a frame that still has draws
 	skipped for pipelines being compiled is not shown (the Metal backend, display.async_shaders) */
 	GPU_COMPILE_PROGRESS_FIRST_FRAME,
+	/* the loading screen ended without a level (a network game's load failed): sent after END, so a backend
+	that keeps count of what compiles while the screen is up knows it is down */
+	GPU_COMPILE_PROGRESS_CANCEL,
 };
+/* gpu_frame_context's scene_class for the main menu's own scenario (port_config.h's CONFIG_SCENE_MENU, which
+port/linux/game/scene_class.c asserts): the Metal backend counts its compiles apart from a level's */
+#define GPU_SCENE_CLASS_MENU 1
 struct gpu_compile_progress
 {
 	uint32_t total, completed, failed, sealed;

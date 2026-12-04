@@ -376,6 +376,7 @@ void halo_loading_screen_cancel(void)
 	if (!loading_screen.active || !loading_screen.network)
 		return;
 	gpu_compile_progress(GPU_COMPILE_PROGRESS_END, &compiles);
+	gpu_compile_progress(GPU_COMPILE_PROGRESS_CANCEL, &compiles);
 	loading_screen.active = FALSE;
 	loading_screen.holding = FALSE;
 	progress_bar_end();

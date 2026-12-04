@@ -51,6 +51,7 @@ Elsewhere host_stereo_frame leaves the frame mono. */
 #include "halo_stereo_window.h"
 #include "halo_stereo_cutscene.h"
 #include "halo_stereo_veil.h"
+#include "metal_compile_calls.h"
 
 /* one world unit in meters */
 #define METERS_PER_UNIT 3.048f
@@ -759,7 +760,7 @@ static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat d
 	if (eye_pipeline && pipeline_color == color && pipeline_depth == depth)
 		return YES;
 	NSError *error = nil;
-	id<MTLLibrary> library = [device newLibraryWithSource:shader_source options:nil error:&error];
+	id<MTLLibrary> library = metal_compile_library(device, shader_source, nil, "stereo-presenter", &error);
 	if (!library)
 	{
 		host_logf(HOST_LOG_ERROR, "stereo: the presenter's shaders didn't compile: %s", error.description.UTF8String);
@@ -772,10 +773,10 @@ static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat d
 	descriptor.depthAttachmentPixelFormat = depth;
 	if (depth == MTLPixelFormatDepth32Float_Stencil8)
 		descriptor.stencilAttachmentPixelFormat = depth;
-	eye_pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+	eye_pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "stereo-presenter", &error);
 	descriptor.fragmentFunction = [library newFunctionWithName:@"eye_foveated_fragment"];
 	if (eye_pipeline)
-		eye_foveated_pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		eye_foveated_pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "stereo-presenter", &error);
 	descriptor.vertexFunction = [library newFunctionWithName:@"hud_vertex"];
 	descriptor.fragmentFunction = [library newFunctionWithName:@"hud_fragment"];
 	descriptor.colorAttachments[0].blendingEnabled = YES;
@@ -785,19 +786,18 @@ static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat d
 	descriptor.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
 	descriptor.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
 	if (eye_pipeline && eye_foveated_pipeline)
-		hud_pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		hud_pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "stereo-presenter", &error);
 	{
 		MTLRenderPipelineDescriptor *blur = [MTLRenderPipelineDescriptor new];
 
 		blur.vertexFunction = [library newFunctionWithName:@"eye_vertex"];
 		blur.colorAttachments[0].pixelFormat = BLUR_FORMAT;
 		blur.fragmentFunction = [library newFunctionWithName:@"blur_down_fragment"];
-		blur_down_pipeline = hud_pipeline ? [device newRenderPipelineStateWithDescriptor:blur error:&error] : nil;
+		blur_down_pipeline = hud_pipeline ? metal_compile_render_pipeline(device, blur, MTLPipelineOptionNone, nil, "stereo-presenter", &error) : nil;
 		blur.fragmentFunction = [library newFunctionWithName:@"blur_down_foveated_fragment"];
-		blur_down_foveated_pipeline = blur_down_pipeline ? [device newRenderPipelineStateWithDescriptor:blur
-			error:&error] : nil;
+		blur_down_foveated_pipeline = blur_down_pipeline ? metal_compile_render_pipeline(device, blur, MTLPipelineOptionNone, nil, "stereo-presenter", &error) : nil;
 		blur.fragmentFunction = [library newFunctionWithName:@"blur_fragment"];
-		blur_pipeline = blur_down_foveated_pipeline ? [device newRenderPipelineStateWithDescriptor:blur error:&error] :
+		blur_pipeline = blur_down_foveated_pipeline ? metal_compile_render_pipeline(device, blur, MTLPipelineOptionNone, nil, "stereo-presenter", &error) :
 			nil;
 		/* without them the immersive cutscene draws sharp throughout
 		(cutscene_blur); the presenter itself doesn't depend on them */
@@ -822,7 +822,7 @@ static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat d
 		BOOL reductions = metal_pass(METAL_PASS_STEREO_HUD_DEPTH);
 		id<MTLFunction> reduce = reductions ? [library newFunctionWithName:@"hud_depth_reduce"] : nil;
 
-		hud_depth_pipeline = reduce ? [device newComputePipelineStateWithFunction:reduce error:&error] : nil;
+		hud_depth_pipeline = reduce ? metal_compile_compute_pipeline(device, reduce, "stereo-presenter", &error) : nil;
 		if (!reductions)
 			host_logf(HOST_LOG_INFO, "stereo: this GPU has no SIMD-group reductions (Apple GPU family 7), so the HUD "
 				"rests at its distance");
