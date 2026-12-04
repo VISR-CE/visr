@@ -1796,9 +1796,9 @@ static const struct config_setting config_settings[] =
 		"Log every frame's time, the blend between ticks and the camera's yaw,\n"
 		"to see how smoothly the view turns." },
 	{ "debug.pose_snap_whole", _config_boolean, "false", "HALO_POSE_SNAP_WHOLE", _environment_set_is_true, _platform_all,
-		"Smooth motion: draw an object whose pose changed between two ticks whole\n"
-		"at the latest tick, as builds before this setting did, instead of its\n"
-		"latest pose on the root's place between the ticks. For comparing the two." },
+		"Smooth motion: judge each object as builds before the per-tick record did:\n"
+		"one whose node moved far in a tick is drawn whole at the latest tick, and\n"
+		"nothing else is a jump short of ten units. For comparing the two." },
 	{ "debug.present_times", _config_boolean, "false", "HALO_PRESENT_TIMES", _environment_set_is_true, _platform_ios,
 		"Log when each frame reached the display and how long after its work began\n"
 		"(the frame pacer, with the Metal renderer; not a Vision Pro or a\n"

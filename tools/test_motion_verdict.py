@@ -184,7 +184,7 @@ static void ship_tick(real_matrix4x3 root, real arm, real part, long parent)
 	matrix4x3_multiply(&root, &local, &nodes[1]);
 	local = placed(0.3f, 0.0f, 0.1f, 0.0f);
 	matrix4x3_multiply(&root, &local, &nodes[2]);
-	object_snapshot(&interpolated_objects[SHIP], SHIP, parent, nodes, NODES, previous_tick);
+	object_snapshot(&interpolated_objects[SHIP], SHIP, parent, nodes, NODES, previous_tick, NULL);
 }
 
 static void rider_tick(real_matrix4x3 ship_root)
@@ -192,7 +192,7 @@ static void rider_tick(real_matrix4x3 ship_root)
 	real_matrix4x3 local = placed(0.5f, 0.2f, 0.3f, 0.0f), node;
 
 	matrix4x3_multiply(&ship_root, &local, &node);
-	object_snapshot(&interpolated_objects[RIDER], RIDER, SHIP, &node, 1, previous_tick);
+	object_snapshot(&interpolated_objects[RIDER], RIDER, SHIP, &node, 1, previous_tick, NULL);
 }
 
 static real_matrix4x3 *drawn(long object, real fraction)
@@ -329,8 +329,12 @@ static int still_root_exact(void)
 			real_matrix4x3 const *latest = interpolated_objects[SHIP].nodes +
 				interpolated_objects[SHIP].latest * interpolated_objects[SHIP].node_capacity;
 
-			if (!ship || memcmp(ship, latest, NODES * sizeof(real_matrix4x3)))
+			/* (the root and the part whose pose changed to the bit; the still part blended in place) */
+			if (!ship || memcmp(ship, latest, 2 * sizeof(real_matrix4x3)) ||
+				distance(&ship[2].position, &latest[2].position) > 1e-5)
+			{
 				exact = 0;
+			}
 		}
 		check(interpolated_objects[SHIP].verdict.pose == _motion_verdict_pose_changed, "still root", "the pose did not change", tick);
 	}
@@ -401,6 +405,203 @@ static void missed_tick(void)
 	}
 }
 
+/* ---------- the record: jumps from what the game says and from broken steps, carriers, and poses node by node */
+
+#define CRATE 3
+#define CARRIER 4
+#define PASSENGER 5
+static int jumps_by_reason[NUMBER_OF_MOTION_VERDICT_REASONS];
+
+/* one object's tick: NODES matrices (world), riding PARENT at CARRIER_NODE (NULL for none) */
+static void object_tick(long object, real_matrix4x3 const *nodes, short count, long parent, real_matrix4x3 const *carrier_node)
+{
+	object_snapshot(&interpolated_objects[object], object, parent, nodes, count, previous_tick, carrier_node);
+}
+
+/* how the object is drawn halfway through the tick: 0 blended, 1 whole at the latest tick, 2 changed nodes carried;
+-1 not drawn between at all. Counts the jump's reason */
+static int drawn_how(long object)
+{
+	real_matrix4x3 *nodes = drawn(object, 0.5f);
+	struct interpolated_object const *record = &interpolated_objects[object];
+
+	if (!nodes)
+		return -1;
+	if (record->verdict.motion == _motion_verdict_jump)
+		jumps_by_reason[record->verdict.reason]++;
+	return record->verdict.draw == _motion_verdict_draw_blend ? 0 :
+		record->verdict.draw == _motion_verdict_draw_latest ? 1 : 2;
+}
+
+/* A crate that moves SPEED a tick along a circle, turning TURN a tick (0: a line), for seven ticks; on tick 5 it is put
+OFFSET further on, with the game saying so (NOTE) or not, and on tick 6 it goes on from there. *after: how tick 6 is
+drawn. Returns how tick 5 is drawn */
+static int crate_moved(real speed, real turn, real offset, int note, int *after)
+{
+	real x = 0.0f, y = 0.0f, heading = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 node;
+
+		tick_begin();
+		heading += turn;
+		x += speed * cosf(heading) + (tick == 5 ? offset : 0.0f);
+		y += speed * sinf(heading);
+		node = placed(x, y, 2.0f, heading);
+		if (tick == 5 && note)
+			motion_verdict_note(CRATE, note);
+		object_tick(CRATE, &node, 1, NONE, NULL);
+		if (tick == 4)
+			check(drawn_how(CRATE) == 0, "crate", "steady motion is not blended at speed", speed);
+		if (tick == 5)
+			how = drawn_how(CRATE);
+		if (tick == 6 && after)
+			*after = drawn_how(CRATE);
+	}
+	return how;
+}
+
+/* A carrier that flies SPEED a tick and turns TURN a tick, with a passenger on its node 1, three units out. On tick 5
+the carrier is put CARRIER_OFFSET further on and the passenger moves SEAT_OFFSET in the carrier's frame. Returns how
+the passenger is drawn on tick 5; *carrier_how: the carrier */
+static int ride(real speed, real turn, real carrier_offset, real seat_offset, int *carrier_how)
+{
+	real x = 0.0f, heading = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 nodes[2], seat, rider;
+
+		tick_begin();
+		heading += turn;
+		x += speed + (tick == 5 ? carrier_offset : 0.0f);
+		nodes[0] = placed(x, 0.0f, 5.0f, heading);
+		seat = placed(3.0f, 0.0f, 0.5f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &seat, &nodes[1]);
+		seat = placed(tick >= 5 ? seat_offset : 0.0f, 0.2f, 0.1f, 0.0f);
+		matrix4x3_multiply(&nodes[1], &seat, &rider);
+		object_tick(CARRIER, nodes, 2, NONE, NULL);
+		object_tick(PASSENGER, &rider, 1, CARRIER, &nodes[1]);
+		if (tick == 4)
+		{
+			check(drawn_how(CARRIER) == 0 && drawn_how(PASSENGER) == 0, "ride", "a steady ride is not blended at turn", turn);
+		}
+		if (tick == 5)
+		{
+			*carrier_how = drawn_how(CARRIER);
+			how = drawn_how(PASSENGER);
+		}
+	}
+	return how;
+}
+
+/* A hull with two panels. Panel 1 falls away SPEED a tick from tick 3 on, gathering speed over RAMP ticks; panel 2
+stays, and on tick 6 is put LEAP away in the hull's frame. On tick 6: *falling is how far panel 1 is drawn from where
+the latest tick has it (in the hull's frame, halfway through the tick), *leaped the same for panel 2. Returns how the
+hull is drawn on tick 6 */
+static int panels(real speed, int ramp, real leap, double *falling, double *leaped)
+{
+	real fallen = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 nodes[3], local, *hull;
+		real_matrix4x3 const *latest;
+		real_point3d at, latest_at;
+
+		tick_begin();
+		if (tick >= 3)
+			fallen += speed * (tick - 3 < ramp ? (real)(tick - 2) / (real)(ramp + 1) : 1.0f);
+		nodes[0] = placed(0.82f * (real)tick, 0.0f, 5.0f, 0.0f);
+		local = placed(-1.0f - fallen, 0.4f, 0.0f, 0.3f * fallen);
+		matrix4x3_multiply(&nodes[0], &local, &nodes[1]);
+		local = placed(-1.0f, -0.4f, tick == 6 ? leap : 0.0f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &local, &nodes[2]);
+		object_tick(SHIP, nodes, 3, NONE, NULL);
+		if (tick < 6)
+			continue;
+		how = drawn_how(SHIP);
+		hull = drawn(SHIP, 0.5f);
+		latest = interpolated_objects[SHIP].nodes + interpolated_objects[SHIP].latest * interpolated_objects[SHIP].node_capacity;
+		matrix4x3_inverse_transform_point(&hull[0], &hull[1].position, &at);
+		matrix4x3_inverse_transform_point(&latest[0], &latest[1].position, &latest_at);
+		*falling = distance(&at, &latest_at);
+		matrix4x3_inverse_transform_point(&hull[0], &hull[2].position, &at);
+		matrix4x3_inverse_transform_point(&latest[0], &latest[2].position, &latest_at);
+		*leaped = distance(&at, &latest_at);
+		/* (and the hull itself between the two ticks, whatever its panels did) */
+		check(fabs(distance(&hull[0].position, &latest[0].position) - 0.41) < 1e-3, "panels", "the hull is not drawn between the ticks", leap);
+	}
+	return how;
+}
+
+static void record_cases(void)
+{
+	double falling, leaped;
+	real speed, turn;
+	int after, carrier_how, reason;
+
+	/* the game says it put the object somewhere else: a jump however near, and the tick after is motion again */
+	check(crate_moved(0.3f, 0.0f, 0.5f, _motion_verdict_event_reset, &after) == 1 && after == 0, "event", "a noted move of half a unit slides, or the tick after it jumps", after);
+	check(crate_moved(0.0f, 0.0f, 0.0f, _motion_verdict_event_reset, &after) == 1, "event", "a noted re-facing in place is drawn between", 0);
+	/* ... and with nothing said (a call site nobody hooked): a step that breaks by more than anything physical does is
+	a jump all the same, at every speed, so a missed hook costs only moves under MOTION_VERDICT_STEP_JUMP */
+	for (speed = 0.0f; speed < 4.1f; speed += 0.5f)
+	{
+		check(crate_moved(speed, 0.0f, 1.5f, 0, &after) == 1 && after == 0, "events off", "an unsaid move of 1.5 units slides at speed", speed);
+		check(crate_moved(speed, 0.0f, -4.0f, 0, &after) == 1 && after == 0, "events off", "an unsaid move of 4 units slides at speed", speed);
+		check(crate_moved(speed, 0.0f, 50.0f, 0, &after) == 1 && after == 0, "events off", "a teleport is drawn between at speed", speed);
+		/* an impulse is motion: a blast, a landing, a wall (the census's largest was half a unit) */
+		check(crate_moved(speed, 0.0f, 0.9f, 0, &after) == 0 && after == 0, "impulse", "a step broken by 0.9 units jumps at speed", speed);
+		check(crate_moved(speed, 0.0f, -0.9f, 0, &after) == 0, "impulse", "a step broken by -0.9 units jumps at speed", speed);
+		/* a steady turn is a steady step in the object's own frame, however much its step turns in the world */
+		for (turn = 0.2f; turn < 1.1f; turn += 0.4f)
+			check(crate_moved(speed, turn, 0.0f, 0, &after) == 0 && after == 0, "steady turn", "an orbit jumps at speed", speed);
+	}
+	check(crate_moved(0.5f, 0.0f, (real)NAN, 0, NULL) != 0, "not a number", "a root at no number is blended", 0);
+	/* verdicts by reason: every jump above came from what its scene did */
+	check(jumps_by_reason[_motion_verdict_reason_event] == 2, "census", "jumps from events", jumps_by_reason[_motion_verdict_reason_event]);
+	check(jumps_by_reason[_motion_verdict_reason_step_jump] == 18, "census", "jumps from broken steps", jumps_by_reason[_motion_verdict_reason_step_jump]);
+	check(jumps_by_reason[_motion_verdict_reason_root_distance] == 9 + 1, "census", "jumps past the cap", jumps_by_reason[_motion_verdict_reason_root_distance]);
+	for (reason = 0; reason < NUMBER_OF_MOTION_VERDICT_REASONS; reason++)
+	{
+		if (reason != _motion_verdict_reason_event && reason != _motion_verdict_reason_step_jump &&
+			reason != _motion_verdict_reason_root_distance)
+		{
+			check(jumps_by_reason[reason] == 0, "census", "a jump nothing in a scene made, reason", reason);
+		}
+	}
+
+	/* a rider goes where its carrier went: judged in the carrier's frame, so a carrier that turns hard under it is no
+	jump of the rider's, and the carrier's jump is */
+	for (turn = 0.0f; turn < 0.9f; turn += 0.4f)
+	{
+		check(ride(0.8f, turn, 0.0f, 0.0f, &carrier_how) == 0 && carrier_how == 0, "ride", "a rider on a steady carrier is not blended at turn", turn);
+		check(ride(0.8f, turn, 3.0f, 0.0f, &carrier_how) == 1 && carrier_how == 1, "ride", "a carrier's jump leaves its rider blended at turn", turn);
+		check(interpolated_objects[PASSENGER].verdict.reason == _motion_verdict_reason_carrier, "ride", "the rider's jump is not its carrier's", interpolated_objects[PASSENGER].verdict.reason);
+		check(ride(0.8f, turn, 0.0f, 2.0f, &carrier_how) == 1 && carrier_how == 0, "ride", "a rider put two units along its carrier slides at turn", turn);
+		check(ride(0.8f, turn, 0.0f, 0.3f, &carrier_how) == 0, "ride", "a rider shifting in its seat jumps at turn", turn);
+	}
+
+	/* poses node by node: a panel that falls away steadily is the same pose moving, however fast (the a30 lifepod's
+	panels), and is drawn between; a panel put somewhere else is drawn where the latest tick has it, alone */
+	for (speed = 0.5f; speed < 3.1f; speed += 0.5f)
+	{
+		check(panels(speed, 6, 0.0f, &falling, &leaped) == 0, "panels", "a panel gathering speed changes the pose at speed", speed);
+		check(falling > 0.2 * speed && leaped < 1e-4, "panels", "a falling panel is drawn at the latest tick at speed", speed);
+		check(panels(speed, 2, 0.0f, &falling, &leaped) == 0 || speed > 1.7f, "panels", "a panel torn off over two ticks changes the pose at speed", speed);
+		check(panels(speed, 6, 2.0f, &falling, &leaped) == 2, "panels", "a panel put two units away is not carried at speed", speed);
+		check(leaped < 1e-4 && falling > 0.2 * speed, "panels", "the leaping panel is not at its latest place, or took the falling one with it, at speed", speed);
+	}
+}
+
 int main(void)
 {
 	double uneven, split;
@@ -446,6 +647,7 @@ int main(void)
 	check(still_root_exact(), "still root", "a changed pose on a still root is not the latest tick's nodes to the bit", 0);
 	corrected_mid_tick();
 	missed_tick();
+	record_cases();
 
 	/* what a changed pose is the only sign of stays drawn whole at the latest tick */
 	check(latest_whole(0.0f, 2.0f, NONE, 0.0f, 1, 4), "put elsewhere", "an actor moved 2 units with a new pose slides", 0);

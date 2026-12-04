@@ -3037,7 +3037,7 @@
         "pose_snap_whole": {
           "type": "boolean",
           "default": false,
-          "description": "Smooth motion: draw an object whose pose changed between two ticks whole at the latest tick, as builds before this setting did, instead of its latest pose on the root's place between the ticks. For comparing the two.",
+          "description": "Smooth motion: judge each object as builds before the per-tick record did: one whose node moved far in a tick is drawn whole at the latest tick, and nothing else is a jump short of ten units. For comparing the two.",
           "x-environment": "HALO_POSE_SNAP_WHOLE",
           "x-environment-style": "set_is_true",
           "x-platforms": [

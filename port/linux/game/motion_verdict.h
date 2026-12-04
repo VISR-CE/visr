@@ -67,6 +67,10 @@ enum motion_verdict_reason
 	_motion_verdict_reason_step_changed,
 	_motion_verdict_reason_turned,
 	_motion_verdict_reason_whole_snap_setting, /* debug.pose_snap_whole */
+	_motion_verdict_reason_event, /* the game said it put the object somewhere else (motion_verdict_note) */
+	_motion_verdict_reason_step_jump, /* its step broke from the tick before's by more than anything physical does */
+	_motion_verdict_reason_carrier, /* what it rides, or what that rides, jumped */
+	_motion_verdict_reason_node_step, /* a node's step broke from the tick before's, or its first was a leap */
 	NUMBER_OF_MOTION_VERDICT_REASONS
 };
 
@@ -117,7 +121,7 @@ static inline const char *motion_verdict_reason_name(enum motion_verdict_reason 
 	static const char *const names[NUMBER_OF_MOTION_VERDICT_REASONS] =
 	{
 		"none", "root distance", "node distance", "parent changed", "no step before", "step changed", "turned",
-		"whole snap setting",
+		"whole snap setting", "event", "step jump", "carrier", "node step",
 	};
 
 	return (unsigned)reason < NUMBER_OF_MOTION_VERDICT_REASONS ? names[reason] : "?";
@@ -163,6 +167,117 @@ static inline struct motion_verdict motion_verdict_object(struct motion_verdict_
 	{
 		verdict.draw = _motion_verdict_draw_pose_on_blended_root;
 		verdict.reason = _motion_verdict_reason_node_distance;
+	}
+	return verdict;
+}
+
+/* ---------- the record: one verdict a tick an object, from its steps
+
+Distance from the tick before says little: a ship flies 0.8 units a tick and a
+script puts an actor 0.7 units away. What tells them apart is whether the step
+is like the step before it, in the frame the object moves in: its carrier's
+when it rides one (a rider keeps its seat however the vehicle moves), else its
+own of a tick before (a steady turn is a steady step).
+
+The margins are from a census of every changed step over the campaign's
+openings and cutscenes, three combat replays and a co-op pair (about 250,000
+ticks): nothing physical changed a root's step by more than 0.5 units in a
+tick (landings, melee, blasts, collisions), and no relocation the game did not
+announce moved less than 4. */
+
+/* ... a root's step may differ from the tick before's and still be motion */
+#define MOTION_VERDICT_STEP_JUMP 1.0f
+/* ... a node's step in the root's frame may differ from the tick before's and
+still be the same pose moving (the census's largest was 0.68, once) */
+#define MOTION_VERDICT_NODE_STEP_CHANGE 0.6f
+
+/* an object's root over the latest tick */
+struct motion_record_root
+{
+	int event; /* enum motion_verdict_event: what the game said it did */
+	float world_step_squared; /* how far the root went, in the world */
+	float step[3]; /* ... and its step in the frame it moves in */
+	int has_step_before; /* the tick before made a step in the same frame, and was no jump */
+	float step_before[3];
+};
+
+struct motion_record_motion
+{
+	enum motion_verdict_motion motion;
+	enum motion_verdict_reason reason;
+};
+
+/* (every comparison so written that a value that is not a number is a jump) */
+static inline struct motion_record_motion motion_record_root(struct motion_record_root const *root)
+{
+	struct motion_record_motion result = { _motion_verdict_jump, _motion_verdict_reason_none };
+	float change[3];
+
+	if (root->event != _motion_verdict_event_none)
+		result.reason = _motion_verdict_reason_event;
+	else if (!(root->world_step_squared <= MOTION_VERDICT_ROOT_JUMP * MOTION_VERDICT_ROOT_JUMP))
+		result.reason = _motion_verdict_reason_root_distance;
+	else
+	{
+		change[0] = root->step[0] - root->step_before[0];
+		change[1] = root->step[1] - root->step_before[1];
+		change[2] = root->step[2] - root->step_before[2];
+		/* (with no step before, distance is all there is: the cap above) */
+		if (root->has_step_before && !(change[0] * change[0] + change[1] * change[1] + change[2] * change[2] <=
+			MOTION_VERDICT_STEP_JUMP * MOTION_VERDICT_STEP_JUMP))
+		{
+			result.reason = _motion_verdict_reason_step_jump;
+		}
+		else
+			result.motion = _motion_verdict_continuous;
+	}
+	return result;
+}
+
+/* whether a node's pose changed: its step in the root's frame against the
+tick before's, or, with none before, a first step no limb makes from rest */
+static inline int motion_record_node_changed(float const *step, int has_step_before, float const *step_before)
+{
+	float change[3];
+
+	if (!has_step_before)
+	{
+		return !(step[0] * step[0] + step[1] * step[1] + step[2] * step[2] <=
+			MOTION_VERDICT_NODE_CHANGE * MOTION_VERDICT_NODE_CHANGE);
+	}
+	change[0] = step[0] - step_before[0];
+	change[1] = step[1] - step_before[1];
+	change[2] = step[2] - step_before[2];
+	return !(change[0] * change[0] + change[1] * change[1] + change[2] * change[2] <=
+		MOTION_VERDICT_NODE_STEP_CHANGE * MOTION_VERDICT_NODE_STEP_CHANGE);
+}
+
+/* how the tick's frames draw an object the record judged. JUMPED: it or what
+carries it jumped. NODES_CHANGED: some node's pose changed. OBJECT: the two
+snapshots' root, for the guard that keeps a changed pose whole when the root
+did not plainly go on as it was going (node_move_squared is not read).
+_motion_verdict_draw_pose_on_blended_root here draws the changed nodes at the
+latest pose on the root between the ticks and blends the rest */
+static inline struct motion_verdict motion_record_draw(struct motion_record_motion own, int carrier_jumped,
+	int nodes_changed, struct motion_verdict_object const *object)
+{
+	struct motion_verdict verdict = { _motion_verdict_continuous, _motion_verdict_pose_continuous,
+		_motion_verdict_draw_blend, _motion_verdict_reason_none };
+
+	if (own.motion == _motion_verdict_jump || carrier_jumped)
+	{
+		verdict.motion = _motion_verdict_jump;
+		verdict.draw = _motion_verdict_draw_latest;
+		verdict.reason = own.motion == _motion_verdict_jump ? own.reason : _motion_verdict_reason_carrier;
+	}
+	else if (nodes_changed)
+	{
+		struct motion_verdict_object guarded = *object;
+
+		guarded.node_move_squared = 4.0f * MOTION_VERDICT_NODE_CHANGE * MOTION_VERDICT_NODE_CHANGE;
+		verdict = motion_verdict_object(&guarded, 0);
+		if (verdict.draw == _motion_verdict_draw_pose_on_blended_root)
+			verdict.reason = _motion_verdict_reason_node_step;
 	}
 	return verdict;
 }
