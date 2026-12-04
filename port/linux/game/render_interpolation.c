@@ -994,6 +994,99 @@ real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 	return record->nodes + 2 * record->node_capacity;
 }
 
+/* The self-check (debug.frame_trace): every object this frame drew on a
+carrier this frame drew, and how far off the carrier it was drawn: its drawn
+place in the carrier node's drawn frame against the way it went on that node
+between the two ticks. The class the record is for shows here as a rider
+drawn a part of the carrier's step off its seat (one tick's rider on another
+tick's carrier). SPLIT: off by more than SELF_CHECK_SPLIT. Returns the pairs
+checked */
+#define SELF_CHECK_SPLIT 0.1f
+static struct
+{
+	long frames, pairs, split;
+	real worst;
+	long worst_object_index;
+	char worst_name[64];
+} self_check;
+
+static long objects_self_check(void)
+{
+	long absolute_index, pairs = 0;
+
+	for (absolute_index = 0; interpolated_objects && absolute_index < MAXIMUM_INTERPOLATED_OBJECTS; absolute_index++)
+	{
+		struct interpolated_object const *record = &interpolated_objects[absolute_index];
+		struct interpolated_object const *carrier;
+		real_matrix4x3 const *drawn, *carrier_drawn, *carrier_previous;
+		real_point3d at, was, now;
+		real_vector3d along, off;
+		real length_squared, part, deviation;
+		long parent;
+
+		if (record->object_index == NONE || record->tick != interpolation_tick || !record->has_previous ||
+			record->blended_frame != interpolation_frame || record->carrier_node == NONE || record->unwritten ||
+			record->parent_object_index[0] != record->parent_object_index[1])
+		{
+			continue;
+		}
+		parent = record->parent_object_index[record->latest];
+		if (DATUM_INDEX_TO_ABSOLUTE_INDEX(parent) >= MAXIMUM_INTERPOLATED_OBJECTS)
+			continue;
+		carrier = &interpolated_objects[DATUM_INDEX_TO_ABSOLUTE_INDEX(parent)];
+		if (carrier->object_index != parent || carrier->tick != interpolation_tick || !carrier->has_previous ||
+			carrier->blended_frame != interpolation_frame || record->carrier_node >= carrier->node_count)
+		{
+			continue;
+		}
+		drawn = record->nodes + 2 * record->node_capacity;
+		carrier_drawn = carrier->nodes + 2 * carrier->node_capacity;
+		carrier_previous = carrier->nodes + (carrier->latest ^ 1) * carrier->node_capacity;
+		matrix4x3_inverse_transform_point(&carrier_drawn[record->carrier_node], &drawn[0].position, &at);
+		matrix4x3_inverse_transform_point(&carrier_previous[record->carrier_node],
+			&record->nodes[(record->latest ^ 1) * record->node_capacity].position, &was);
+		matrix4x3_inverse_transform_point(&record->carrier_latest,
+			&record->nodes[record->latest * record->node_capacity].position, &now);
+		/* (how far from the way between where it was on the node and where it is) */
+		along.i = now.x - was.x;
+		along.j = now.y - was.y;
+		along.k = now.z - was.z;
+		length_squared = along.i * along.i + along.j * along.j + along.k * along.k;
+		part = length_squared > 0.0f ?
+			((at.x - was.x) * along.i + (at.y - was.y) * along.j + (at.z - was.z) * along.k) / length_squared : 0.0f;
+		part = part < 0.0f ? 0.0f : part > 1.0f ? 1.0f : part;
+		off.i = at.x - (was.x + along.i * part);
+		off.j = at.y - (was.y + along.j * part);
+		off.k = at.z - (was.z + along.k * part);
+		deviation = vector_length(&off);
+		pairs++;
+		self_check.pairs++;
+		if (!(deviation <= SELF_CHECK_SPLIT))
+			self_check.split++;
+		if (!(deviation <= self_check.worst))
+		{
+			self_check.worst = deviation;
+			self_check.worst_object_index = record->object_index;
+			snprintf(self_check.worst_name, sizeof(self_check.worst_name), "%s",
+				tag_get_name(object_get(record->object_index)->definition_index));
+		}
+	}
+	self_check.frames++;
+	return pairs;
+}
+
+/* (a line a tick, of the frames since the last) */
+static void objects_self_check_report(long tick)
+{
+	if (self_check.pairs)
+	{
+		platform_log("frame trace self-check: tick %ld frames %ld pairs %ld split %ld worst %.3f object %08lx %s",
+			tick, self_check.frames, self_check.pairs, self_check.split, self_check.worst,
+			(unsigned long)self_check.worst_object_index, self_check.worst_name);
+	}
+	memset(&self_check, 0, sizeof(self_check));
+}
+
 /* how far between the last two ticks a frame draws what hangs on the object
 (halo_linux_source_fixups.h): the one verdict the object's own nodes are drawn
 by, so a chain is never blended across a jump its vehicle was not */
@@ -1028,6 +1121,8 @@ void render_interpolation_tick(void)
 	loop_frame_ticked = TRUE;
 	if (!halo_interpolation_enabled())
 		return;
+	if (halo_frame_trace_enabled())
+		objects_self_check_report(previous_tick);
 	/* the cameras' corrections a tick on, as the objects' (below) */
 	{
 		short local_player_index;
@@ -1325,6 +1420,8 @@ void render_interpolation_frame_begin(void)
 
 void render_interpolation_frame_end(void)
 {
+	if (interpolation_rendering && halo_frame_trace_enabled())
+		objects_self_check();
 	interpolation_rendering = FALSE;
 }
 

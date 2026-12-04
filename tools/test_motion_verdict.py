@@ -412,6 +412,7 @@ static void missed_tick(void)
 #define CARRIER 4
 #define PASSENGER 5
 static int jumps_by_reason[NUMBER_OF_MOTION_VERDICT_REASONS];
+static int reason_then; /* the reason on the tick a scene is about */
 
 /* one object's tick: NODES matrices (world), riding PARENT at CARRIER_NODE, its node 1 (NULL for none) */
 static void object_tick(long object, real_matrix4x3 const *nodes, short count, long parent, real_matrix4x3 const *carrier_node)
@@ -486,6 +487,7 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 	int tick, how = -2;
 
 	begin();
+	memset(&self_check, 0, sizeof(self_check));
 	for (tick = 0; tick < 7; tick++)
 	{
 		real_matrix4x3 nodes[2], seat, rider;
@@ -511,6 +513,7 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 
 			*carrier_how = drawn_how(CARRIER);
 			how = drawn_how(PASSENGER);
+			reason_then = interpolated_objects[PASSENGER].verdict.reason;
 			check((render_interpolation_object_shape_fraction(PASSENGER) == 1.0f) == (how != 0), "shape", "a rider's chain is drawn by another verdict than the rider at turn", turn);
 			/* the coupled pair: whatever each did, the rider is drawn on the seat where the latest tick has it on the
 			seat, never the latest tick's rider beside a seat drawn between the ticks (the same frame's carrier: read
@@ -522,7 +525,19 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 			if (how != 0)
 				check(distance(&at, &latest_at) < 1e-3, "ride", "a rider that jumped is drawn off its seat by", (int)(1000.0 * distance(&at, &latest_at)));
 		}
+		/* the game's own self-check sees the same on every tick's frame (both drawn in the one frame) */
+		if (tick >= 1)
+		{
+			drawn(PASSENGER, 0.5f);
+			render_interpolation_object_node_matrices(CARRIER);
+			check(objects_self_check() == 1, "self-check", "the pair was not checked on tick", tick);
+		}
 	}
+	/* (blended apart in the world, a rider three units out on a carrier turning 0.8 a tick is a quarter unit off its
+	seat between ticks, as it always was: the check's limit is for turns a vehicle makes) */
+	check(self_check.split == 0 || turn > 0.5f, "self-check", "a rider drawn off its carrier, at turn", turn);
+	objects_self_check_report(0);
+	check(self_check.pairs == 0, "self-check", "the report does not start the count again", 0);
 	return how;
 }
 
@@ -562,8 +577,6 @@ static int host_follower(real speed, real leap, int mode)
 	}
 	return worst;
 }
-
-static int reason_then; /* the reason on the tick a scene is about */
 
 /* The ride, with a rider nothing writes from tick 2 to tick 5 (its nodes stay where tick 1 left them, in the world)
 and writes again on tick 6. On tick 5 the carrier is put CARRIER_OFFSET further on. Checks tick 6 (found again: drawn
@@ -724,7 +737,7 @@ static void record_cases(void)
 	{
 		check(ride(0.8f, turn, 0.0f, 0.0f, &carrier_how) == 0 && carrier_how == 0, "ride", "a rider on a steady carrier is not blended at turn", turn);
 		check(ride(0.8f, turn, 3.0f, 0.0f, &carrier_how) == 1 && carrier_how == 1, "ride", "a carrier's jump leaves its rider blended at turn", turn);
-		check(interpolated_objects[PASSENGER].verdict.reason == _motion_verdict_reason_carrier, "ride", "the rider's jump is not its carrier's", interpolated_objects[PASSENGER].verdict.reason);
+		check(reason_then == _motion_verdict_reason_carrier, "ride", "the rider's jump is not its carrier's", reason_then);
 		check(ride(0.8f, turn, 0.0f, 2.0f, &carrier_how) == 3 && carrier_how == 0, "ride", "a rider put two units along its carrier slides, or leaves the carrier, at turn", turn);
 		check(ride(0.8f, turn, 0.0f, 0.3f, &carrier_how) == 0, "ride", "a rider shifting in its seat jumps at turn", turn);
 	}
