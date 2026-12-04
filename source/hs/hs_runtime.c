@@ -1224,6 +1224,98 @@ void hs_runtime_update(
 	return;
 }
 
+/* port: whether a stack frame's node is still the one it was pushed for.
+A scenario's nodes last as long as its map; a console expression's are
+deleted by hs_node_gc once no console thread is left */
+static boolean hs_stack_frame_node_exists(
+	long expression_index)
+{
+	if (expression_index==NONE || !DATUM_INDEX_TO_IDENTIFIER(expression_index) ||
+		DATUM_INDEX_TO_ABSOLUTE_INDEX(expression_index)>=hs_syntax_data->count)
+	{
+		return FALSE;
+	}
+
+	return datum_try_and_get(hs_syntax_data, expression_index)!=NULL;
+}
+
+/* port: whether every frame of a thread's stack lies in the stack and names
+a node that exists */
+static boolean hs_thread_frames_have_nodes(
+	struct hs_thread_datum const *thread)
+{
+	struct hs_stack_frame const *base = (struct hs_stack_frame const *)thread->stack_data;
+	struct hs_stack_frame const *frame = thread->stack;
+
+	while (frame!=base)
+	{
+		if ((byte const *)frame<=thread->stack_data ||
+			(byte const *)(frame+1)>thread->stack_data+HS_THREAD_STACK_SIZE ||
+			!hs_stack_frame_node_exists(frame->expression_index) ||
+			frame->previous>=frame)
+		{
+			return FALSE;
+		}
+		frame = frame->previous;
+	}
+
+	return TRUE;
+}
+
+/* port: a game state was loaded (a checkpoint revert, a skipped cinematic,
+a saved game, a core). The threads are part of the state and the script
+nodes are not: a console command that was sleeping when the state was saved
+comes back with the state, and if it has ended since and hs_node_gc has
+deleted its expression, its frames name nodes that are gone (the game then
+halted in hs_thread_main: "script node index is unused or changed"). Such a
+thread is ended here; one whose expression is still compiled carries on, as
+does every thread of the scenario's own scripts. Returns how many ended */
+long hs_runtime_port_end_threads_without_nodes(
+	void)
+{
+	long ended = 0;
+	long thread_index;
+	long next_thread_index;
+
+	if (!hs_runtime_globals.initialized || !hs_syntax_data)
+		return 0;
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		thread_index!=NONE;
+		thread_index = next_thread_index)
+	{
+		struct hs_thread_datum const *thread = hs_thread_get(thread_index);
+
+		next_thread_index = data_next_index(hs_thread_data, thread_index);
+		if (thread->type==_hs_thread_type_console_command && !hs_thread_frames_have_nodes(thread))
+		{
+			hs_thread_delete(thread_index);
+			ended++;
+		}
+	}
+
+	return ended;
+}
+
+/* port: game_state.c's after-load procedure for the above */
+void hs_runtime_port_game_state_loaded(
+	void)
+{
+	extern void platform_log(const char *format, ...);
+	long ended = hs_runtime_port_end_threads_without_nodes();
+
+	if (ended)
+	{
+		error(_error_silent,
+			"scripts: %ld console script thread(s) of the loaded game state ended: their commands finished after it was saved",
+			ended);
+		platform_log(
+			"scripts: %ld console script thread(s) of the loaded game state ended: their commands finished after it was saved",
+			ended);
+	}
+
+	return;
+}
+
 long hs_runtime_evaluate(
 	long expression_index)
 {

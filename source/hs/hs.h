@@ -182,6 +182,12 @@ void hs_runtime_initialize_for_new_map(
 /* port: network co-op (port/linux/game/network_coop.c) */
 void hs_runtime_port_shift_sleep_times(
 	long ticks);
+/* port: a loaded game state's console threads whose expressions are no
+longer compiled are ended (game_state.c's after-load procedures) */
+long hs_runtime_port_end_threads_without_nodes(
+	void);
+void hs_runtime_port_game_state_loaded(
+	void);
 void hs_runtime_update(
 	void);
 long hs_runtime_evaluate(
