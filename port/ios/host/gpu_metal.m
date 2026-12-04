@@ -4565,24 +4565,40 @@ without reinstalling the app. */
 static void metal_cold_start(void)
 {
 	NSFileManager *files = [NSFileManager defaultManager];
-	NSURL *root = [NSURL fileURLWithPath:@(host_startup_get()->caches_root) isDirectory:YES];
-	NSDirectoryEnumerator<NSURL *> *walk;
-	NSMutableArray<NSURL *> *found = [NSMutableArray array];
+	NSString *bundle = [NSBundle mainBundle].bundleIdentifier ?: @"VISR";
+	NSMutableArray<NSURL *> *roots = [NSMutableArray array], *found = [NSMutableArray array];
+	char user_caches[PATH_MAX] = "";
 
 	if (!getenv("HALO_METAL_COLD"))
 		return;
-	walk = [files enumeratorAtURL:root includingPropertiesForKeys:@[ NSURLIsDirectoryKey ] options:0 errorHandler:nil];
-	for (NSURL *item in walk)
+	/* the app's own folders only: a Mac app outside a sandbox shares its caches folder with every other app, and
+	the system keeps its Metal cache in the user's cache folder under the bundle's name */
+#if TARGET_OS_OSX || TARGET_OS_MACCATALYST
+	[roots addObject:[[NSURL fileURLWithPath:@(host_startup_get()->caches_root) isDirectory:YES]
+		URLByAppendingPathComponent:bundle isDirectory:YES]];
+#else
+	[roots addObject:[NSURL fileURLWithPath:@(host_startup_get()->caches_root) isDirectory:YES]];
+#endif
+	if (confstr(_CS_DARWIN_USER_CACHE_DIR, user_caches, sizeof(user_caches)) && user_caches[0])
+		[roots addObject:[[NSURL fileURLWithPath:@(user_caches) isDirectory:YES] URLByAppendingPathComponent:bundle
+			isDirectory:YES]];
+	for (NSURL *root in roots)
 	{
-		NSString *name = item.lastPathComponent;
+		NSDirectoryEnumerator<NSURL *> *walk = [files enumeratorAtURL:root includingPropertiesForKeys:nil options:0
+			errorHandler:nil];
 
-		if ([name isEqualToString:@"com.apple.metal"] || [name isEqualToString:@"metal-pipelines"])
+		for (NSURL *item in walk)
 		{
-			[found addObject:item];
-			[walk skipDescendants];
+			NSString *name = item.lastPathComponent;
+
+			if ([name isEqualToString:@"com.apple.metal"] || [name isEqualToString:@"metal-pipelines"])
+			{
+				[found addObject:item];
+				[walk skipDescendants];
+			}
+			else if (walk.level >= 3)
+				[walk skipDescendants];
 		}
-		else if (walk.level >= 3)
-			[walk skipDescendants];
 	}
 	for (NSURL *item in found)
 	{
@@ -4593,9 +4609,9 @@ static void metal_cold_start(void)
 		for (NSString *inner in [files subpathsAtPath:item.path])
 			bytes += [[files attributesOfItemAtPath:[item.path stringByAppendingPathComponent:inner] error:nil] fileSize];
 		removed = [files removeItemAtURL:item error:&error];
-		platform_log("Metal: cold start: %s %s (%llu bytes)%s%s", removed ? "deleted" : "could not delete",
-			[item.path substringFromIndex:MIN(root.path.length, item.path.length)].UTF8String, bytes, removed ? "" : ": ",
-			removed ? "" : error.localizedDescription.UTF8String);
+		platform_log("Metal: cold start: %s %s/%s (%llu bytes)%s%s", removed ? "deleted" : "could not delete",
+			item.URLByDeletingLastPathComponent.lastPathComponent.UTF8String, item.lastPathComponent.UTF8String, bytes,
+			removed ? "" : ": ", removed ? "" : error.localizedDescription.UTF8String);
 	}
 	platform_log("Metal: cold start: %lu shader cache folders found (HALO_METAL_COLD)", (unsigned long)found.count);
 }
