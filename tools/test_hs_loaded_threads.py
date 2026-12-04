@@ -14,8 +14,10 @@ The probes run the real functions from `source/hs/hs_runtime.c` against a small 
 - the sequences that must keep working (a load before the nodes are collected, which scripted runs rely on; the
   scenario's own threads; a command with an empty stack);
 - damaged frames (a link that leaves the stack or does not go down), which end the thread instead of walking on;
+- a frame whose node is not one its caller's frame evaluates (another expression compiled into the same slots with
+  the same identifiers after a map reload), which ends the thread; one of the same shape is not told apart;
 - the wiring: `game_state.c`'s after-load procedures, called as the game calls them, end the thread, and every
-  function there that loads a state calls them.
+  function there that reads a state calls them after it.
 """
 import re
 import subprocess
@@ -29,8 +31,9 @@ RUNTIME = "source/hs/hs_runtime.c"
 GAME_STATE = "source/saved games/game_state.c"
 SWEEP = "hs_runtime_port_end_threads_without_nodes"
 AFTER_LOAD = "hs_runtime_port_game_state_loaded"
-# every function of game_state.c that loads a state; a new one is added here once it calls the after-load procedures
-LOADERS = ["game_state_revert", "game_state_try_and_load_from_persistent_storage", "game_state_load_core"]
+NODES = "source/hs/hs_scenario_definitions.h"
+# game_state.c's functions that replace the game's state with a stored one
+READERS = ("game_state_read_from_file", "game_state_read_from_persistent_storage", "game_state_read_core")
 
 PRELUDE = r'''
 #include <assert.h>
@@ -39,34 +42,42 @@ PRELUDE = r'''
 #include <string.h>
 typedef unsigned char byte;
 typedef int boolean;
+typedef float real;
 #define TRUE 1
 #define FALSE 0
 #define NONE (-1)
 #define DATUM_INDEX_TO_ABSOLUTE_INDEX(datum_index) ((datum_index)&0xFFFF)
 #define DATUM_INDEX_TO_IDENTIFIER(datum_index) ((datum_index)>>16)
 #define DATUM(identifier, absolute_index) (((long)(identifier)<<16)|(absolute_index))
+#define FLAG(bit) (1<<(bit))
+#define TEST_FLAG(flags, bit) (((flags)&FLAG(bit))!=0)
 enum { _error_silent };
-
-/* the node store: a slot's identifier, 0 when it is free; a deleted slot's next node gets a new identifier */
 enum { NODE_COUNT = 64, THREAD_COUNT = 8 };
 struct data_array { long count; };
-static short node_identifiers[NODE_COUNT];
-static short next_node_identifier = 0x1c00;
 static struct data_array syntax_array = { NODE_COUNT };
 static struct data_array thread_array = { THREAD_COUNT };
 static struct data_array *hs_syntax_data = &syntax_array;
 static struct data_array *hs_thread_data = &thread_array;
 static int messages;
 
+'''
+
+NODE_STORE = r'''
+/* the node store: a slot's datum_header is its identifier, 0 when it is free; a deleted slot's next node gets a new
+identifier, counted on from FIRST_NODE_IDENTIFIER as a map's are from its tag's */
+enum { FIRST_NODE_IDENTIFIER = 0x1c00 };
+static struct hs_syntax_node nodes[NODE_COUNT];
+static short next_node_identifier = FIRST_NODE_IDENTIFIER;
+
 static void *datum_try_and_get(struct data_array *data, long index)
 {
     long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(index);
 
     assert(data == hs_syntax_data);
-    if (index == NONE || absolute_index >= NODE_COUNT || !node_identifiers[absolute_index] ||
-        node_identifiers[absolute_index] != (short)DATUM_INDEX_TO_IDENTIFIER(index))
+    if (index == NONE || absolute_index >= NODE_COUNT || !nodes[absolute_index].datum_header ||
+        nodes[absolute_index].datum_header != (short)DATUM_INDEX_TO_IDENTIFIER(index))
         return NULL;
-    return &node_identifiers[absolute_index];
+    return &nodes[absolute_index];
 }
 '''
 
@@ -98,21 +109,49 @@ void platform_log(const char *format, ...) { (void)format; messages++; }
 '''
 
 TESTS = r'''
-/* a console expression's node, as hs_compile_expression makes one */
+#define node_get(index) (&nodes[DATUM_INDEX_TO_ABSOLUTE_INDEX(index)])
+
+/* a console expression's node, as hs_compile_expression makes one: a constant */
 static long node_new(void)
 {
     long absolute_index;
 
-    for (absolute_index = 0; node_identifiers[absolute_index]; absolute_index++)
+    for (absolute_index = 0; nodes[absolute_index].datum_header; absolute_index++)
         assert(absolute_index + 1 < NODE_COUNT);
-    node_identifiers[absolute_index] = next_node_identifier++;
-    return DATUM(node_identifiers[absolute_index], absolute_index);
+    memset(&nodes[absolute_index], 0, sizeof(nodes[absolute_index]));
+    nodes[absolute_index].datum_header = next_node_identifier++;
+    nodes[absolute_index].flags = FLAG(_hs_syntax_node_primitive_bit);
+    nodes[absolute_index].next_node_index = NONE;
+    return DATUM(nodes[absolute_index].datum_header, absolute_index);
+}
+
+/* a call: its node, whose data is its first node (the function's name) */
+static long call_new(void)
+{
+    long call = node_new();
+    long name = node_new();
+
+    node_get(call)->flags = 0;
+    node_get(call)->data = name;
+    return call;
+}
+
+/* a call as the last argument of another */
+static long call_new_in(long caller)
+{
+    long call = call_new();
+    long last = node_get(caller)->data;
+
+    while (node_get(last)->next_node_index != NONE)
+        last = node_get(last)->next_node_index;
+    node_get(last)->next_node_index = call;
+    return call;
 }
 
 /* hs_node_gc: every console node goes at once */
 static void nodes_collect(void)
 {
-    memset(node_identifiers, 0, sizeof(node_identifiers));
+    memset(nodes, 0, sizeof(nodes));
 }
 
 static struct hs_thread_datum *thread_new(long absolute_index, int type)
@@ -142,7 +181,8 @@ static void frame_push(struct hs_thread_datum *thread, long expression_index)
 static void reset(void)
 {
     memset(threads, 0, sizeof(threads));
-    memset(node_identifiers, 0, sizeof(node_identifiers));
+    memset(nodes, 0, sizeof(nodes));
+    next_node_identifier = FIRST_NODE_IDENTIFIER;
     hs_runtime_globals.initialized = TRUE;
     hs_syntax_data = &syntax_array;
     syntax_array.count = NODE_COUNT;
@@ -155,13 +195,13 @@ int main(void)
 {
     struct hs_thread_datum saved[THREAD_COUNT];
     struct hs_thread_datum *thread;
-    long begin, sleep_until;
+    long begin, sleep_until, other;
 
     /* the bug: (begin (sleep_until ...) ...) from init.txt sleeps; the state is saved; the command ends and its nodes
     are collected; the state is loaded */
     reset();
-    begin = node_new();
-    sleep_until = node_new();
+    begin = call_new();
+    sleep_until = call_new_in(begin);
     thread = thread_new(0, _hs_thread_type_console_command);
     frame_push(thread, begin);
     frame_push(thread, sleep_until);
@@ -169,7 +209,7 @@ int main(void)
     memcpy(saved, threads, sizeof(threads));
     hs_thread_delete(DATUM(threads[0].identifier, 0));
     nodes_collect();
-    node_new(); /* a later command takes the first slot, with another identifier */
+    call_new(); /* a later command takes the first slots, with other identifiers */
     memcpy(threads, saved, sizeof(threads));
     assert(hs_runtime_port_end_threads_without_nodes() == 1);
     assert(!alive(0) && alive(1));
@@ -178,8 +218,9 @@ int main(void)
     /* a load before the command ended (a cutscene skipped at the level's start, with init.txt's timed lines still
     waiting): the nodes are there and the thread carries on */
     reset();
-    begin = node_new();
-    sleep_until = node_new();
+    begin = call_new();
+    call_new_in(begin);
+    sleep_until = call_new_in(begin);
     thread = thread_new(0, _hs_thread_type_console_command);
     frame_push(thread, begin);
     frame_push(thread, sleep_until);
@@ -188,7 +229,60 @@ int main(void)
     assert(hs_runtime_port_end_threads_without_nodes() == 0 && alive(0));
 
     /* only the lower frame's node is gone: ended all the same */
-    node_identifiers[DATUM_INDEX_TO_ABSOLUTE_INDEX(begin)] = 0;
+    node_get(begin)->datum_header = 0;
+    assert(hs_runtime_port_end_threads_without_nodes() == 1 && !alive(0));
+
+    /* the map was loaded again, so the identifiers start over, and other commands were compiled into the same
+    slots: one whose calls nest another way is told apart (the frame's node is no argument of its caller's), one of
+    the same shape is not */
+    reset();
+    begin = call_new();
+    sleep_until = call_new_in(begin);
+    thread = thread_new(0, _hs_thread_type_console_command);
+    frame_push(thread, begin);
+    frame_push(thread, sleep_until);
+    memcpy(saved, threads, sizeof(threads));
+    reset();
+    other = call_new();
+    assert(call_new() == sleep_until && other == begin); /* two commands, one after the other, not one in the other */
+    memcpy(threads, saved, sizeof(threads));
+    assert(hs_runtime_port_end_threads_without_nodes() == 1 && !alive(0));
+    reset();
+    other = call_new();
+    assert(call_new_in(other) == sleep_until && other == begin);
+    memcpy(threads, saved, sizeof(threads));
+    assert(hs_runtime_port_end_threads_without_nodes() == 0 && alive(0));
+
+    /* a script's call runs the script's own nodes, the map's, which are no arguments of it; a call's frame runs
+    only its arguments; a caller that is a constant calls nothing, whatever its data says */
+    reset();
+    begin = call_new();
+    sleep_until = call_new_in(begin);
+    other = call_new();
+    thread = thread_new(0, _hs_thread_type_console_command);
+    frame_push(thread, begin);
+    frame_push(thread, sleep_until);
+    thread = thread_new(1, _hs_thread_type_console_command);
+    frame_push(thread, begin);
+    frame_push(thread, other);
+    frame_push(thread, call_new_in(other));
+    memcpy(saved, threads, sizeof(threads));
+    node_get(begin)->flags = FLAG(_hs_syntax_node_script_bit);
+    assert(hs_runtime_port_end_threads_without_nodes() == 0 && alive(0) && alive(1));
+    node_get(begin)->flags = 0;
+    assert(hs_runtime_port_end_threads_without_nodes() == 1 && alive(0) && !alive(1));
+    memcpy(threads, saved, sizeof(threads));
+    node_get(begin)->flags = FLAG(_hs_syntax_node_primitive_bit);
+    assert(hs_runtime_port_end_threads_without_nodes() == 2 && !alive(0) && !alive(1));
+
+    /* an argument list that loops is walked once around, not forever */
+    reset();
+    begin = call_new();
+    other = call_new();
+    node_get(node_get(begin)->data)->next_node_index = node_get(begin)->data;
+    thread = thread_new(0, _hs_thread_type_console_command);
+    frame_push(thread, begin);
+    frame_push(thread, other);
     assert(hs_runtime_port_end_threads_without_nodes() == 1 && !alive(0));
 
     /* a node past the array's count, an index with no identifier, and none at all */
@@ -212,7 +306,7 @@ int main(void)
 
     /* damaged links: a frame that names itself, one that goes up, one outside the stack; each ends, none loops */
     reset();
-    begin = node_new();
+    begin = call_new();
     thread = thread_new(0, _hs_thread_type_console_command);
     frame_push(thread, begin);
     thread->stack->previous = thread->stack;
@@ -225,7 +319,10 @@ int main(void)
     thread->stack = (struct hs_stack_frame *)(threads[4].stack_data);
     thread = thread_new(5, _hs_thread_type_console_command);
     thread->stack = NULL;
-    assert(hs_runtime_port_end_threads_without_nodes() == 5);
+    thread = thread_new(6, _hs_thread_type_console_command);
+    frame_push(thread, begin);
+    thread->stack->previous = (struct hs_stack_frame *)threads[5].stack_data;
+    assert(hs_runtime_port_end_threads_without_nodes() == 6);
 
     /* before a map's scripts are set up there is nothing to check */
     reset();
@@ -270,25 +367,31 @@ def probe() -> str:
     definitions = "".join(text + ";\n" for text in (
         probe_source.enumeration(RUNTIME, "_hs_thread_type_console_command"),
         probe_source.enumeration(RUNTIME, "HS_THREAD_STACK_SIZE"),
+        probe_source.enumeration(RUNTIME, "_hs_syntax_node_primitive_bit"),
+        probe_source.structure(NODES, "hs_syntax_node"),
         probe_source.structure(RUNTIME, "hs_runtime_globals"),
         probe_source.structure(RUNTIME, "hs_stack_frame"),
         probe_source.structure(RUNTIME, "hs_thread_datum"),
     ))
     functions = "\n".join(probe_source.function(RUNTIME, name)
-                          for name in ("hs_stack_frame_node_exists", "hs_thread_frames_have_nodes", SWEEP, AFTER_LOAD))
-    return PRELUDE + definitions + STORE + functions + "\n" + after_load_wiring() + TESTS
+                          for name in ("hs_stack_frame_node_exists", "hs_stack_frame_node_called_from",
+                                       "hs_thread_frames_have_nodes", SWEEP, AFTER_LOAD))
+    return PRELUDE + definitions + NODE_STORE + STORE + functions + "\n" + after_load_wiring() + TESTS
 
 
 def check_loaders():
-    """every function of game_state.c that calls the before-load procedures (a state is about to replace the game's)
-    is a known loader, and each calls the after-load procedures after them"""
-    text = probe_source.mask(probe_source.read(GAME_STATE))
-    calls = len(re.findall(r"\bgame_state_call_before_load_procs\(\);", text))
-    assert calls == len(LOADERS), f"{GAME_STATE} loads a state in {calls} places; LOADERS names {len(LOADERS)}"
-    for name in LOADERS:
-        body = probe_source.body(GAME_STATE, name)
-        assert probe_source.calls_in_order(body, "game_state_call_before_load_procs", "game_state_call_after_load_procs"), \
-            f"{name} loads a state without the after-load procedures: its console threads are not checked"
+    """every function of game_state.c that reads a stored state over the game's calls the after-load procedures after
+    it, so the state's console threads are checked whichever way it was loaded"""
+    text = probe_source.read(GAME_STATE)
+    loaders = []
+    for name, start, _, end in probe_source.definitions(text, GAME_STATE):
+        definition = text[start:end]
+        for reader in READERS:
+            if name != reader and reader in probe_source.called_names(definition):
+                loaders.append(name)
+                assert probe_source.calls_in_order(definition, reader, "game_state_call_after_load_procs"), \
+                    f"{name} loads a state ({reader}) without the after-load procedures after it"
+    assert len(set(loaders)) >= len(READERS), f"{GAME_STATE}: found only {loaders} reading a state; were the readers renamed?"
 
 
 def test_loaded_console_threads_without_nodes_end():

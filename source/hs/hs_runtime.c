@@ -541,6 +541,9 @@ static void hs_global_reconcile_read(
 static void hs_global_reconcile_write(
 	word global_designator);
 
+/* port: the host's log (hs_runtime_port_game_state_loaded) */
+void platform_log(const char *format, ...);
+
 /* ---------- globals */
 
 struct data_array *hs_global_data;
@@ -1239,8 +1242,39 @@ static boolean hs_stack_frame_node_exists(
 	return datum_try_and_get(hs_syntax_data, expression_index)!=NULL;
 }
 
-/* port: whether every frame of a thread's stack lies in the stack and names
-a node that exists */
+/* port: whether a frame's node is one its caller's frame evaluates: an
+argument of the caller's call (hs_evaluate is given only those: the nodes
+after the call's first), or anything a script's call runs (the script's own
+nodes, which are the map's) */
+static boolean hs_stack_frame_node_called_from(
+	long expression_index,
+	long caller_expression_index)
+{
+	struct hs_syntax_node const *caller;
+	long argument_index;
+	long steps;
+
+	if (!hs_stack_frame_node_exists(caller_expression_index))
+		return FALSE;
+	caller = (struct hs_syntax_node const *)datum_try_and_get(hs_syntax_data, caller_expression_index);
+	if (TEST_FLAG(caller->flags, _hs_syntax_node_primitive_bit))
+		return FALSE;
+	if (TEST_FLAG(caller->flags, _hs_syntax_node_script_bit))
+		return TRUE;
+	argument_index = caller->data;
+	for (steps = 0; steps<hs_syntax_data->count && hs_stack_frame_node_exists(argument_index); steps++)
+	{
+		if (argument_index==expression_index)
+			return TRUE;
+		argument_index = ((struct hs_syntax_node const *)datum_try_and_get(hs_syntax_data, argument_index))->
+			next_node_index;
+	}
+
+	return FALSE;
+}
+
+/* port: whether every frame of a thread's stack lies in the stack, names a
+node that exists, and is one its caller's frame evaluates */
 static boolean hs_thread_frames_have_nodes(
 	struct hs_thread_datum const *thread)
 {
@@ -1251,8 +1285,10 @@ static boolean hs_thread_frames_have_nodes(
 	{
 		if ((byte const *)frame<=thread->stack_data ||
 			(byte const *)(frame+1)>thread->stack_data+HS_THREAD_STACK_SIZE ||
+			frame->previous>=frame ||
 			!hs_stack_frame_node_exists(frame->expression_index) ||
-			frame->previous>=frame)
+			(frame->previous!=base &&
+			!hs_stack_frame_node_called_from(frame->expression_index, frame->previous->expression_index)))
 		{
 			return FALSE;
 		}
@@ -1269,7 +1305,14 @@ comes back with the state, and if it has ended since and hs_node_gc has
 deleted its expression, its frames name nodes that are gone (the game then
 halted in hs_thread_main: "script node index is unused or changed"). Such a
 thread is ended here; one whose expression is still compiled carries on, as
-does every thread of the scenario's own scripts. Returns how many ended */
+does every thread of the scenario's own scripts. Returns how many ended.
+What this does not see: a node's identifier is counted on from the one the
+scenario's tag holds, so after any reload of the map (in the same run or a
+later one) another console expression can have a node with the same index
+and identifier. A state saved before the reload and loaded after it (a core)
+then passes the first test with frames naming the other expression's nodes;
+the test of each frame against its caller's ends one whose calls nest
+another way, and not one of the same shape */
 long hs_runtime_port_end_threads_without_nodes(
 	void)
 {
@@ -1300,17 +1343,14 @@ long hs_runtime_port_end_threads_without_nodes(
 void hs_runtime_port_game_state_loaded(
 	void)
 {
-	extern void platform_log(const char *format, ...);
+	static char const message[] =
+		"scripts: %ld console script thread(s) of the loaded game state ended: their commands finished after it was saved";
 	long ended = hs_runtime_port_end_threads_without_nodes();
 
 	if (ended)
 	{
-		error(_error_silent,
-			"scripts: %ld console script thread(s) of the loaded game state ended: their commands finished after it was saved",
-			ended);
-		platform_log(
-			"scripts: %ld console script thread(s) of the loaded game state ended: their commands finished after it was saved",
-			ended);
+		error(_error_silent, message, ended);
+		platform_log(message, ended);
 	}
 
 	return;
