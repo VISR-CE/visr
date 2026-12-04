@@ -107,6 +107,8 @@ void host_render_identity(char *text,size_t size){
     sysctlbyname("hw.model",model,&length,NULL,0);
     length=sizeof(os);
     sysctlbyname("kern.osversion",os,&length,NULL,0);
+    /* (the system's default device: the backend's own on every device with one GPU; on a Mac with several the
+    backend may have chosen another) */
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
     NSString *build=[NSBundle mainBundle].infoDictionary[@"CFBundleVersion"]?:@"";
     snprintf(text,size,"model=%s\nos=%s\ngpu=%s\nbuild=%s\ncommit=%s\n",model,os,device.name.UTF8String?:"",build.UTF8String,
