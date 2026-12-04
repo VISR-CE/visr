@@ -1,13 +1,14 @@
 """No menu row's art reaches into the row after it, on any list of any length.
 
-Bug class: a frame sized by numbers tuned to one picture and drawn with another. The game draws a row frame's whole
-picture from the row's top over the frame's height (ui_widget.c's draw_bitmap_in_rect maps the texture corner to
-corner: a frame's y can start it lower, and a negative y does nothing). The comfortable row is 36 units of art on a
-39-unit pitch, but its frames were 59 and 53 units tall, sized as if their y of -10 and -7 slid the picture's padding
-off the row's top. It never did, so the band of the shipped `option_bkds` (96 px of 128, 112 when selected) was drawn
-from 3.7 to 47.9 units (0 to 46.4 when selected): every row covered the first 7 to 9 units of the next, on AUDIO
-SETUP's six rows as on every other settings list. The generator now sizes the frame from the band the PNG has, as
-the game draws it (tools/xbox_menus.py `band_frame`, tools/menu_png.py).
+Bug class: a frame sized by numbers tuned to one picture and drawn with another. A row frame's picture is a band in
+a padded picture; the frame says the height the whole picture is drawn at and a `y`, negative to start the picture
+that far in so the padding above the band is cut off at the row's top (port/linux/include/halo_menu_frame.h, probed
+in port/ios/tests/menu_patch_probe.c). The comfortable row is 36 units of art on a 39-unit pitch, but its frames
+were 59 and 53 units tall with a y of -10 and -7, and the game ignored where a frame's part of its picture starts,
+so the whole picture was drawn from the row's top: the band of the shipped `option_bkds` (96 px of 128, 112 when
+selected) reached 47.9 units (46.4 when selected) and every row covered the first 7 to 9 units of the next, on
+AUDIO SETUP's six rows as on every other settings list. The generator now sizes the frame from the band the PNG
+has (tools/xbox_menus.py `band_frame`, tools/menu_png.py), and the game honors the start.
 
 The menus are laid out in 640x480 menu units and scaled whole to the device (the safe-area zoom scales, it never
 re-lays rows out), so a check in units holds on every device size. This reads every shipped menu file: every row
@@ -33,16 +34,18 @@ def bitmaps(roots):
 
 
 def frame_band(frame):
-    """(top, bottom) in menu units of what a frame's picture covers, from the row's top; None for a frame that
-    draws nothing (a picture row's unselected frame) or has no PNG of ours"""
+    """(top, bottom) in menu units of what a frame's picture covers, from the row's top, as halo_menu_frame.h draws
+    it: the picture's top is `y` from the row's, at the frame's height. None for a frame that draws nothing (a
+    picture row's unselected frame) or has no PNG of ours."""
     if not frame.get('png'):
         return None
     try:
         first, last, height = menu_png.band(str(MENUS / frame.get('png')))
     except ValueError:
         return None
-    # (the picture is drawn whole from the frame's place: a y above the row's top does not move it)
-    drawn, y = int(frame.get('height')), max(0, int(frame.get('y', 0)))
+    drawn, y = int(frame.get('height')), int(frame.get('y', 0))
+    # (a negative place cuts the picture off at the row's top: it must cut padding only, never the band)
+    assert -y <= first * drawn / height + 1e-9, (frame.get('png'), y, first, drawn, height)
     return y + first * drawn / height, y + last * drawn / height
 
 
@@ -58,8 +61,8 @@ def tall_row_bitmaps(roots):
 
 
 def test_band_frame_puts_any_padded_picture_inside_the_pitch():
-    """The sizing rule, for pictures padded every which way: the frame starts at or below the row's top (the game
-    cannot start it higher), the band is never taller than asked and never leaves the row."""
+    """The sizing rule, for pictures padded every which way: the place cuts off padding and never the band, the band
+    is never taller than asked, never leaves the row, and sits centered when it has the room."""
     import importlib
     import sys
     sys.path.insert(0, str(ROOT / 'tools'))
@@ -72,9 +75,11 @@ def test_band_frame_puts_any_padded_picture_inside_the_pitch():
             for units in (ART, PITCH):
                 drawn, top = generator.band_frame('any.png', units)
                 band_top, band_bottom = top + first * drawn / height, top + last * drawn / height
-                assert top >= 0 and 1 <= drawn <= 2048, (first, last, height, units, drawn, top)
+                assert 1 <= drawn <= 2048 and -top <= first * drawn / height, (first, last, height, units, drawn, top)
                 assert band_bottom - band_top <= units + 1e-9, (first, last, height, units)
-                assert band_bottom <= PITCH + 1e-9, (first, last, height, units)
+                assert band_top >= -1e-9 and band_bottom <= PITCH + 1e-9, (first, last, height, units)
+                # (centered to the unit a place is given in)
+                assert abs((band_top + band_bottom) / 2 - PITCH / 2) <= 1, (first, last, height, units)
     finally:
         menu_png.band = real
 
@@ -100,14 +105,13 @@ def test_no_tall_row_picture_leaves_its_row():
     for name in names:
         bands = []
         for index, frame in enumerate(every[name].findall('frame')):
-            # (a place above the row's top draws nothing higher: the generator must not ask for one)
-            assert int(frame.get('y', 0)) >= 0 and int(frame.get('height', 1)) <= 2048, (name, index)
+            assert int(frame.get('height', 1)) <= 2048, (name, index)
             band = frame_band(frame)
             if band is None:
                 continue
             checked += 1
             top, bottom = band
-            assert top >= 0 and bottom <= PITCH + 1e-9, (name, index, top, bottom)
+            assert top >= -1e-9 and bottom <= PITCH + 1e-9, (name, index, top, bottom)
             bands.append(bottom - top)
         # (a selected frame may fill the pitch; the bitmap's least band is the row at rest, which leaves a gap)
         if bands:

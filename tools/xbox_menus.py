@@ -2844,19 +2844,22 @@ def density_rows(options, widgets):
 
 
 def band_frame(png, band_units, pitch=COMFORTABLE_PITCH):
-    """The height to draw a padded row picture at, and how far down the row to start it, so that the band it holds
-    (menu_png.band: the rows that are not transparent) is at most `band_units` tall and ends inside a row `pitch`
-    tall, centered where it can be.
+    """The height to draw a padded row picture at, and where from, so that the band it holds (menu_png.band: the
+    rows that are not transparent) is at most `band_units` tall and centered in a row `pitch` tall.
 
-    The game draws a frame's whole picture from the row's top over the frame's height (ui_widget.c's
-    draw_bitmap_in_rect maps the texture corner to corner: a frame can start lower, never higher, and a negative y
-    does nothing). So the padding above the band cannot be drawn off the row's top: a band that would sit too low
-    is drawn smaller instead, until its last row is inside the pitch. Rows a pitch apart then cannot overlap."""
+    The game draws a placed frame's picture at the frame's height with its top `y` from the row's top
+    (port/linux/include/halo_menu_frame.h): a negative `y` starts the picture that far in, so the padding above the
+    band is cut off at the row's top and the band can sit centered whatever the padding. The place never cuts into
+    the band itself, and the band never ends past the pitch: rows a pitch apart cannot overlap."""
     first, last, height = menu_png.band(str(png))
-    drawn = min(band_units * height // (last - first), pitch * height // last, 2048)
-    top = max(0, math.floor((pitch - (last - first) * drawn / height) / 2 - first * drawn / height + 0.5))
-    while top and top + last * drawn / height > pitch:
+    drawn = min(band_units * height // (last - first), 2048)
+    highest = -math.floor(first * drawn / height)
+    top = max(highest, math.floor((pitch - (last - first) * drawn / height) / 2 - first * drawn / height + 0.5))
+    while top > highest and top + last * drawn / height > pitch:
         top -= 1
+    while drawn > 1 and top + last * drawn / height > pitch:
+        drawn -= 1
+        top = max(top, -math.floor(first * drawn / height))
     return drawn, top
 
 
