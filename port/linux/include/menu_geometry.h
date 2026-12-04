@@ -39,5 +39,14 @@
 #define MENU_BROWSER_ROWS           6 /* the server browser's visible rows, one joined panel outline for each */
 #define MENU_BROWSER_PICTURE_WIDTH  512 /* the server browser's map picture, whole (2:1) */
 #define MENU_BROWSER_PICTURE_HEIGHT 256 /* the server browser's map picture, whole (2:1) */
+#define MENU_MAP_GRID_ROWS          2 /* the map tile strip's rows */
+#define MENU_MAP_GRID_COLUMNS       4 /* the map tile strip's whole columns in view */
+#define MENU_MAP_GRID_TILE_WIDTH    130 /* a map tile */
+#define MENU_MAP_GRID_TILE_HEIGHT   96 /* a map tile */
+#define MENU_MAP_GRID_GAP           8 /* between two map tiles, across and down */
+#define MENU_MAP_GRID_X             48 /* the map tile strip's first whole column */
+#define MENU_MAP_GRID_Y             116 /* the map tile strip's first row */
+#define MENU_MAP_GRID_PEEK          65 /* how far a column beside the whole ones shows, fading out */
+#define MENU_MAP_GRID_SLOTS         12 /* the tiles the engine places: every column that can show in the frame */
 
 #endif

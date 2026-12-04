@@ -415,7 +415,8 @@ static char const *const port_function_names[] =
 	"difficulty item select",
 	"gamespy get patch", "video screen dispose", "campaign menu init", "campaign menu continue",
 	"load game menu init", "load game menu dispose", "load game menu activated", "solo menu save checkpoint",
-	"mp type set mode", "mp map kind previous", "mp map kind next", "direct ip connect init",
+	"mp type set mode", "mp map kind previous", "mp map kind next",
+	"port map grid left", "port map grid right", "port map grid up", "port map grid down", "direct ip connect init",
 	"direct ip connect go", "direct ip edit field", "network settings edit a port", "network settings defaults",
 	"load game menu delete request", "load game menu delete finish",
 	"initialize sp level list solo", "dispose sp level list", "solo level set map", "set difficulty",
@@ -688,6 +689,23 @@ static long map_tag(long group_tag, char const *name, char const *file, long lin
 	return index;
 }
 
+/* the map's own bitmap for one of ours that stands in for a whole one
+("xbox/map/...": a single frame of the map's, with a png for a map that has
+not got it), where the map has it: every frame of it, and its name, which
+custom_edition_maps.c knows its level pictures by; else NONE */
+static long whole_map_bitmap(long bitmap)
+{
+	struct halo_menu_bitmap const *source = &build.menus->bitmaps[bitmap];
+	struct halo_menu_frame const *frame;
+
+	if (strncmp(source->name, "xbox/map/", 9) || source->frame_count != 1)
+		return NONE;
+	frame = &build.menus->frames[source->first_frame];
+	if (!frame->map || frame->index != 0)
+		return NONE;
+	return tag_loaded(BITMAP_GROUP_TAG, frame->map);
+}
+
 /* a tag: the map's by its path (with a backslash), else one of ours */
 static long tag_named(long group_tag, char const *name, char const *file, long line)
 {
@@ -703,6 +721,8 @@ static long tag_named(long group_tag, char const *name, char const *file, long l
 		break;
 	case BITMAP_GROUP_TAG:
 		index = find(name, build.menus->bitmap_count, bitmap_name);
+		if (index != NONE && whole_map_bitmap(index) != NONE)
+			return whole_map_bitmap(index);
 		index = index == NONE ? NONE : build.bitmap_tags[index];
 		break;
 	case UNICODE_STRING_LIST_TAG:
@@ -1540,6 +1560,34 @@ static void *widget_build(long widget_index)
 
 			if (meta)
 				meta->visible_rows = (short)source->visible_rows;
+		}
+	}
+	if (source->strip)
+	{
+		if (strcmp(source->strip, "fade"))
+			problem(source->file, source->line, "strip is fade, or not given:", source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->strip = TRUE;
+		}
+	}
+	if (source->picture_width || source->picture_height)
+	{
+		if (source->picture_width < 1 || source->picture_height < 1 || source->picture_width > 4096 ||
+			source->picture_height > 4096 || !source->bitmap)
+			problem(source->file, source->line, "picture_width and picture_height are both 1 to 4096, for a widget with a bitmap:", source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+			{
+				meta->picture_width = (short)source->picture_width;
+				meta->picture_height = (short)source->picture_height;
+			}
 		}
 	}
 	reference_clear(&definition->list_header_bitmap, BITMAP_GROUP_TAG);
@@ -4051,7 +4099,7 @@ boolean pc_menu_tag(
 struct halo_menu_meta const *pc_menu_meta(
 	long tag_index)
 {
-	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, NONE };
+	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, 0, 0, 0, NONE };
 	long index;
 
 	/* (read while the tags are built too: a patch asks whether a row it shares is tall already) */

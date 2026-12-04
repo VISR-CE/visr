@@ -28,6 +28,7 @@ import menu_geometry
 import menu_png
 import menu_text_metrics
 import port_settings
+import xbox_menu_art
 from port_settings import apply_now_spinner_handlers
 # Shared geometry (rows, legend, value columns, dropdown) lives in menu_geometry.py, which also writes the
 # engine's menu_geometry.h.
@@ -964,6 +965,10 @@ def bitmap_document(assets, names):
     for on in (0, 1):
         ET.SubElement(bitmap, 'frame', png=f'xbox/art/toggle_switch__{on}.png',
                       width=str(menu_geometry.SWITCH_WIDTH), height=str(menu_geometry.SWITCH_HEIGHT))
+    # (placed, so the 4x pictures draw at their size in menu units)
+    for name, (width, height, _) in xbox_menu_art.map_grid_shapes().items():
+        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/art/{name}')
+        ET.SubElement(bitmap, 'frame', png=f'{ART}/{name}.png', width=str(width), height=str(height), x='0', y='0')
     return root
 
 
@@ -1121,12 +1126,12 @@ def multiplayer_documents(assets, bitmaps):
 
     browser_layout(documents['main_menu.multiplayer_type_select.join_game.xml'], widgets, bitmaps)
     quit_layout(documents['main_menu.quit_select.xml'], widgets)
-    map_screen_layout(documents['main_menu.multiplayer_type_select.mp_map_select.xml'], widgets,
-                      documents['multiplayer.shared.xml'])
     # The PC roster needs eleven slots. Use the advanced-controls row pitch
     # with the server-list column, and the connected pregame's right column.
     # Unlike static options, the campaign's data function scrolls its entries.
     selection_layout(widgets, bitmaps)
+    map_screen_layout(documents['main_menu.multiplayer_type_select.mp_map_select.xml'], widgets,
+                      documents['multiplayer.shared.xml'], bitmaps)
     gametype_select_layout(documents['main_menu.settings_select.multiplayer_setup.playlist_select.xml'], widgets, bitmaps)
     for filename in ('main_menu.multiplayer_type_select.lobby.xml', 'main_menu.new_select.port.xml',
                      'main_menu.multiplayer_type_select.mp_map_select.xml'):
@@ -1332,11 +1337,11 @@ def hosting_layout(root, widgets, page):
                     item.attrib.update(header_bounds='7 -6 19 0', footer_bounds='7 209 19 215')
 
 
-def map_screen_layout(root, widgets, shared):
-    """The Map screen's long names (campaign levels such as "The Truth and Reconciliation") fit: this screen's
-    rows and its campaign title use the small font, in copies of the shared widgets (the other screens keep
-    theirs), and the description sits in the one panel the screen draws, as the other Xbox lists' do (the PC
-    layout's own dark block beside it is gone)."""
+def map_screen_layout(root, widgets, shared, bitmaps):
+    """The Map screen: the map-kind chooser (the standard tall row), under it the tile strip of the kind's maps
+    (map_tile_strip), and the focused map's name and facts. Choosing a campaign level lists its difficulties in the
+    screen's rows beside the one panel the screen draws, as the other Xbox lists do; their long names (campaign
+    levels such as "The Truth and Reconciliation") fit, in the small font, in copies of the shared widgets."""
     base = 'xbox/' + MP + '/mp_map_select'
     small = r'ui\small_ui'
     # Multiplayer prose includes placeholder text. Keep only player counts
@@ -1389,6 +1394,72 @@ def map_screen_layout(root, widgets, shared):
             for c in e.findall('child'):
                 c.set('x', '0')
                 c.set('y', '0')
+    map_tile_strip(root, widgets, rows, base, copy)
+
+
+def map_tile_strip(root, widgets, rows, base, copy):
+    """The map picker's tile strip (menu_geometry MAP_GRID_*; the arithmetic is halo_ui_grid.h's, and the map list's
+    code in menu_functions.c says which map each tile shows and where it is as the strip moves). The strip is one
+    child of the list, after the chooser: a frame (strip="fade") that clips its tiles and fades the columns peeking
+    at its ends. Each tile is a picture cropped to the tile's shape, its name over a shaded foot, and for a map
+    without a picture an outlined box with the name; one outline, moved to the focused tile, draws focus. The list's
+    own d-pad handlers move among the tiles, so the list does not tab through its children itself, and its numbered
+    rows show only for a campaign level's difficulties."""
+    g = menu_geometry
+    small = r'ui\small_ui'
+    for event in ('left', 'right', 'up', 'down'):
+        handler = rows.find(f'on[@event="{event}"]')
+        if handler is None:
+            handler = ET.SubElement(rows, 'on', event=event)
+        handler.set('run', 'port map grid ' + event)
+    rows.set('flags', 'pass_unhandled_to_focused_child')
+    grid = widget(root, base + '/map_grid', left=g.MAP_GRID_X - g.MAP_GRID_PEEK, top=g.MAP_GRID_Y,
+                  width=g.MAP_GRID_WIDTH + 2 * g.MAP_GRID_PEEK, height=g.MAP_GRID_HEIGHT,
+                  flags='pass_unhandled_to_focused_child', strip='fade')
+    # (placed without a y, as the info lines are: neither is a row on the list's pitch)
+    child(rows, grid.get('name'))
+    picture = widgets[base + '/mp_map_right_pic']
+    # (the disc's picture box is the part of its padded frame that holds the picture)
+    art = copy(picture.get('name'), base + '/map_grid_picture', left=0, top=0, width=g.MAP_GRID_TILE_WIDTH,
+               height=g.MAP_GRID_TILE_HEIGHT, picture_width=picture.get('width'),
+               picture_height=picture.get('height'))
+    shade = widget(root, base + '/map_grid_shade', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_LABEL_HEIGHT,
+                   bitmap='xbox/art/map_grid_shade')
+    label = widget(root, base + '/map_grid_name', type='text', width=g.MAP_GRID_TILE_WIDTH - 10, height=22,
+                   font=small, color=menu_geometry.TEXT_WHITE.upper().replace('#', '#FF'), text_flags='no_focus_test')
+    bare = widget(root, base + '/map_grid_no_art', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_TILE_HEIGHT,
+                  bitmap='xbox/art/map_grid_no_art')
+    bare_name = widget(root, base + '/map_grid_no_art_name', type='text', width=g.MAP_GRID_TILE_WIDTH - 12,
+                       height=48, font=small, color=BLUE, align='center', text_flags='no_focus_test')
+    child(bare, bare_name.get('name'), x=6, y=(g.MAP_GRID_TILE_HEIGHT - 48) // 2)
+    for slot in range(g.MAP_GRID_SLOTS):
+        tile = widget(root, f'{base}/map_grid_tile_{slot}', width=g.MAP_GRID_TILE_WIDTH,
+                      height=g.MAP_GRID_TILE_HEIGHT)
+        for event in ('a', 'start'):
+            ET.SubElement(tile, 'on', event=event, run='emit custom activation event')
+        child(grid, tile.get('name'))
+        child(tile, art.get('name'))
+        child(tile, shade.get('name'), y=g.MAP_GRID_TILE_HEIGHT - g.MAP_GRID_LABEL_HEIGHT)
+        child(tile, label.get('name'), x=5, y=g.MAP_GRID_TILE_HEIGHT - 24)
+        child(tile, bare.get('name'))
+    glow = xbox_menu_art.MAP_GRID_GLOW
+    focus = widget(root, base + '/map_grid_focus', left=-glow, top=-glow, width=g.MAP_GRID_TILE_WIDTH + 2 * glow,
+                   height=g.MAP_GRID_TILE_HEIGHT + 2 * glow, bitmap='xbox/art/map_grid_focus')
+    child(grid, focus.get('name'))
+    # the focused map's name and facts, under the strip
+    info = widget(root, base + '/map_grid_info', left=g.MAP_GRID_X, top=g.MAP_GRID_INFO_Y, width=g.MAP_GRID_WIDTH,
+                  height=g.MAP_GRID_INFO_HEIGHT)
+    child(rows, info.get('name'))
+    name = widget(root, base + '/map_grid_info_name', type='text', left=g.MAP_GRID_X, top=g.MAP_GRID_INFO_Y,
+                  width=g.MAP_GRID_WIDTH, height=26, font=r'ui\large_ui', color=BLUE, text_flags='no_focus_test')
+    facts = widget(root, base + '/map_grid_info_facts', type='text', left=g.MAP_GRID_X,
+                   top=g.MAP_GRID_INFO_Y + 30, width=g.MAP_GRID_WIDTH, height=22, font=small, color=BLUE,
+                   text_flags='no_focus_test')
+    child(info, name.get('name'))
+    child(info, facts.get('name'))
+    kinds = ET.SubElement(root, 'strings', name=base + '/map_grid_kinds')
+    for text in ('Stock map', 'Custom map'):
+        ET.SubElement(kinds, 'string', text=text)
 
 
 def lobby_action_layout(root):

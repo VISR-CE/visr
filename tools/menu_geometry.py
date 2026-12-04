@@ -207,6 +207,28 @@ OWN_GEOMETRY_ROW_LISTS = {
 }
 
 
+# The map tile strip (SELECT MAP): picture tiles in MAP_GRID_ROWS rows that scroll sideways a column at a time, filled
+# column by column. MAP_GRID_COLUMNS whole columns show between MAP_GRID_X and the list's right edge; the columns
+# beside them peek MAP_GRID_PEEK units into the strip's frame and fade out there, as the card carousel's peeks do
+# (the engine checks MAP_GRID_PEEK against the carousel's fade width). The strip starts a small gap below the
+# map-kind chooser, a standard tall row at FIRST_ROW, and the focused map's name and facts follow it (the info lines).
+MAP_GRID_ROWS, MAP_GRID_COLUMNS = 2, 4
+MAP_GRID_TILE_WIDTH, MAP_GRID_TILE_HEIGHT, MAP_GRID_GAP = 130, 96, 8
+MAP_GRID_X = 48
+MAP_GRID_Y = FIRST_ROW + COMFORTABLE_PITCH + 4
+MAP_GRID_PEEK = 65
+MAP_GRID_WIDTH = MAP_GRID_COLUMNS * (MAP_GRID_TILE_WIDTH + MAP_GRID_GAP) - MAP_GRID_GAP
+MAP_GRID_HEIGHT = MAP_GRID_ROWS * (MAP_GRID_TILE_HEIGHT + MAP_GRID_GAP) - MAP_GRID_GAP
+# tiles the engine places: every column that can have a part inside the strip's frame while it moves
+MAP_GRID_SLOTS = math.ceil((MAP_GRID_WIDTH + 2 * MAP_GRID_PEEK + MAP_GRID_TILE_WIDTH)
+                           / (MAP_GRID_TILE_WIDTH + MAP_GRID_GAP)) * MAP_GRID_ROWS
+MAP_GRID_LABEL_HEIGHT = 28  # the darkened foot of a tile, which its name is drawn over
+MAP_GRID_INFO_Y = MAP_GRID_Y + MAP_GRID_HEIGHT + MAP_GRID_GAP
+MAP_GRID_INFO_HEIGHT = 56
+assert MAP_GRID_X + MAP_GRID_WIDTH == 592, "the whole columns end at the lists' right edge"
+assert MAP_GRID_INFO_Y + MAP_GRID_INFO_HEIGHT <= RULE_Y, "the info lines end above the bar's rule"
+
+
 def bar_caption_room(slot):
     x0, x1 = BAR_SLOT_BOUNDS[slot]
     return x1 - x0 - 2 * BAR_INSET - BAR_CAPTION_OFFSET
@@ -251,6 +273,15 @@ HEADER_VALUES = (
     ('MENU_BROWSER_ROWS', BROWSER_ROWS, "the server browser's visible rows, one joined panel outline for each"),
     ('MENU_BROWSER_PICTURE_WIDTH', BROWSER_PICTURE_TEXTURE[0], "the server browser's map picture, whole (2:1)"),
     ('MENU_BROWSER_PICTURE_HEIGHT', BROWSER_PICTURE_TEXTURE[1], "the server browser's map picture, whole (2:1)"),
+    ('MENU_MAP_GRID_ROWS', MAP_GRID_ROWS, "the map tile strip's rows"),
+    ('MENU_MAP_GRID_COLUMNS', MAP_GRID_COLUMNS, "the map tile strip's whole columns in view"),
+    ('MENU_MAP_GRID_TILE_WIDTH', MAP_GRID_TILE_WIDTH, 'a map tile'),
+    ('MENU_MAP_GRID_TILE_HEIGHT', MAP_GRID_TILE_HEIGHT, 'a map tile'),
+    ('MENU_MAP_GRID_GAP', MAP_GRID_GAP, 'between two map tiles, across and down'),
+    ('MENU_MAP_GRID_X', MAP_GRID_X, "the map tile strip's first whole column"),
+    ('MENU_MAP_GRID_Y', MAP_GRID_Y, "the map tile strip's first row"),
+    ('MENU_MAP_GRID_PEEK', MAP_GRID_PEEK, 'how far a column beside the whole ones shows, fading out'),
+    ('MENU_MAP_GRID_SLOTS', MAP_GRID_SLOTS, 'the tiles the engine places: every column that can show in the frame'),
 )
 
 

@@ -5,7 +5,8 @@ What the menus' data says about a widget, one record for each tag it speaks of (
 keeps them; pc_menu_meta finds one). The engine reads a widget's part in a screen here and nowhere else: never
 off the tag's name, its place in a list or its picture.
 
-The generator and the patches say these in the menus' files (a widget's row="tall", a list's visible_rows=);
+The generator and the patches say these in the menus' files (a widget's row="tall", a list's visible_rows=, a strip's strip="fade", a picture's picture_width= and
+picture_height=);
 menu_tags.c notes them as it builds the tags.
 */
 
@@ -71,6 +72,9 @@ struct halo_menu_meta
 	unsigned char typing;      /* enum halo_menu_typing: a bar action's key while a text field is being typed in */
 	unsigned char tall;        /* a standard tall row: the tall art, the standard tap band, the standard value kinds */
 	short visible_rows;        /* a list that shows a window of its rows: how many (0: all of them) */
+	unsigned char strip;       /* a strip of items that scrolls sideways (strip="fade"): its left and right bounds are the frame its children are clipped to and fade out in */
+	short picture_width;       /* a picture shown cropped to the widget's shape: the part of its frame that holds the picture (0: the frame as it is) */
+	short picture_height;
 	long title_strings;        /* a title's text: a string list tag, one string for each frame of its picture (NONE: not a title) */
 };
 

@@ -48,4 +48,44 @@ static inline int halo_menu_frame_quad(const struct halo_menu_frame_place *place
 	return bounds->x1 > bounds->x0 && bounds->y1 > bounds->y0;
 }
 
+/* A picture shown cropped to a box's shape (a widget's picture_width=, picture_height=): the part, in texels from
+the picture's corner, of a picture `source_width` by `source_height` that fills a box `width` by `height` without
+stretching, cut evenly from both sides or from top and bottom. Zero when there is nothing to show. */
+static inline int halo_menu_picture_cover(short source_width, short source_height, short width, short height,
+	struct halo_menu_frame_rect *texels)
+{
+	long cut;
+
+	if (source_width <= 0 || source_height <= 0 || width <= 0 || height <= 0)
+		return 0;
+	texels->x0 = texels->y0 = 0;
+	texels->x1 = source_width;
+	texels->y1 = source_height;
+	if ((long)source_width * height > (long)source_height * width)
+	{
+		/* (wider than the box: the sides go) */
+		cut = source_width - ((long)source_height * width + height / 2) / height;
+		texels->x0 = (short)(cut / 2);
+		texels->x1 = (short)(source_width - (cut - cut / 2));
+	}
+	else
+	{
+		cut = source_height - ((long)source_width * height + width / 2) / width;
+		texels->y0 = (short)(cut / 2);
+		texels->y1 = (short)(source_height - (cut - cut / 2));
+	}
+	/* (a box far longer than the picture still shows a texel of it) */
+	if (texels->x1 <= texels->x0)
+	{
+		texels->x0 = (short)((source_width - 1) / 2);
+		texels->x1 = (short)(texels->x0 + 1);
+	}
+	if (texels->y1 <= texels->y0)
+	{
+		texels->y0 = (short)((source_height - 1) / 2);
+		texels->y1 = (short)(texels->y0 + 1);
+	}
+	return 1;
+}
+
 #endif

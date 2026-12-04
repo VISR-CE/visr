@@ -79,6 +79,9 @@ their handlers open opens.
 #include "player_input_profile.h"
 #include "halo_menus.h"
 #include "halo_menu_meta.h"
+#include "../../runtime/include/halo_ui_grid.h"
+#include "../../runtime/include/halo_ui_drag.h"
+#include "../include/halo_ui_pointer.h"
 #include "halo_network_version.h"
 #include "halo_network_join.h"
 #include "halo_network_content.h"
@@ -3077,6 +3080,11 @@ static struct
 	/* the level or Custom Edition campaign map (the kind's entry) whose
 	difficulties are listed */
 	short level;
+	/* the generated Map screen's list, whose maps are a strip of tiles (NULL on the disc's own map screens); the
+	strip's scroll and the pointer's hold on it (halo_ui_grid.h); the map each placed tile shows */
+	struct widget_instance *grid_list;
+	struct halo_ui_grid_strip strip;
+	short tile_entries[MENU_MAP_GRID_SLOTS];
 } map_list;
 
 #define SERVER_SETUP_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\server_settings\\server_settings_screen"
@@ -3088,6 +3096,311 @@ static short map_step_count(void)
 	return map_kind_count(map_list.kind, map_list.map_count);
 }
 
+static void map_level_text(short level, wchar_t *text);
+
+/* ---- the Map screen's tile strip (the generated screen's; the disc's own map screens keep their cards): the
+kind's maps as picture tiles in rows that scroll sideways a column at a time (halo_ui_grid.h; the numbers are
+tools/menu_geometry.py's). The strip is one child of the list, after the chooser; its tiles are placed here each
+frame, and the list's d-pad handlers and the screen's pointer rules below move among them. */
+
+/* (ui_widget.c: shows a frame of a picture widget's bitmap, and whether there is a picture there) */
+boolean ui_widget_port_picture_set(struct widget_instance *picture, short frame_index);
+
+static struct widget_instance *map_grid(struct widget_instance *list)
+{
+	return named(list, "map_grid", 0);
+}
+
+static boolean map_grid_chooser_focused(struct widget_instance *list)
+{
+	return list->focused_child && !strcmp(list->focused_child->name, "list_item_0_map_kind");
+}
+
+/* the strip takes the list's focus (the tile chosen draws it) */
+static void map_grid_focus_list(struct widget_instance *list)
+{
+	struct widget_instance *grid = map_grid(list), *child;
+	short index = 0;
+
+	if (!grid)
+		return;
+	for (child = list->child; child && child != grid; child = child->next)
+		index++;
+	list->focused_child = grid;
+	list->parameters.list.selected_index = index;
+}
+
+/* the strip glides to where the map chosen is whole */
+static void map_grid_reveal(void)
+{
+	struct halo_ui_grid shape = halo_ui_map_grid();
+
+	halo_ui_grid_strip_reveal(&shape, &map_list.strip, map_list.chosen, map_step_count());
+}
+
+static void map_grid_entry_text(short entry, wchar_t *text)
+{
+	switch (map_list.kind)
+	{
+	case MAP_KIND_SINGLEPLAYER: map_level_text(entry, text); break;
+	case MAP_KIND_MULTIPLAYER: multiplayer_map_text(entry, text); break;
+	case MAP_KIND_CUSTOM_SINGLEPLAYER: custom_campaign_map_text(entry, text); break;
+	default: custom_multiplayer_map_text(entry, text); break;
+	}
+}
+
+static short map_grid_display_index(short entry)
+{
+	/* (a campaign level's picture is looked up as the multiplayer maps' are) */
+	return map_list.kind == MAP_KIND_SINGLEPLAYER ?
+		custom_edition_maps_display_index(main_get_solo_level_name(entry)) :
+		map_kind_display_index(map_list.kind, entry);
+}
+
+/* a map's player counts ("2-8 players"), where it states them: never the rest of its description */
+static void map_grid_player_counts(short display, wchar_t *text)
+{
+	wchar_t const *description, *line;
+	short length;
+
+	text[0] = 0;
+	if (map_list.kind == MAP_KIND_MULTIPLAYER)
+	{
+		string_get("pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\player_counts", display, text);
+		return;
+	}
+	description = custom_edition_maps_description(display);
+	for (line = description; line && *line; )
+	{
+		wchar_t const *end = line;
+
+		while (*end && *end != '\r' && *end != '\n')
+			end++;
+		length = (short)MIN(end - line, ROW_TEXT_LENGTH - 1);
+		if (length >= 8 && line[0] >= '0' && line[0] <= '9')
+		{
+			ustrncpy(text, line, length);
+			text[length] = 0;
+			if (ustrstr(text, L" players"))
+				return;
+			text[0] = 0;
+		}
+		while (*end == '\r' || *end == '\n')
+			end++;
+		line = end;
+	}
+}
+
+/* under the strip: the name of the map chosen, then whether it is a stock or a custom map and its player counts */
+static void map_grid_info_update(struct widget_instance *list, short count)
+{
+	struct widget_instance *info = named(list, "map_grid_info", 0);
+	wchar_t name[ROW_TEXT_LENGTH], counts[ROW_TEXT_LENGTH], facts[ROW_TEXT_LENGTH];
+	short length, index;
+
+	visible_set(info, map_list.step == MAP_STEP_MAPS && count > 0);
+	if (!info || map_list.step != MAP_STEP_MAPS || count <= 0)
+		return;
+	map_grid_entry_text(map_list.chosen, name);
+	map_grid_player_counts(map_grid_display_index(map_list.chosen), counts);
+	string_get("pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\map_grid_kinds",
+		map_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER || map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER ? 1 : 0, facts);
+	length = (short)ustrlen(facts);
+	if (counts[0] && length < ROW_TEXT_LENGTH - 4)
+	{
+		facts[length++] = ' ';
+		facts[length++] = 0x00B7;
+		facts[length++] = ' ';
+		for (index = 0; counts[index] && length < ROW_TEXT_LENGTH - 1; index++)
+			facts[length++] = counts[index];
+	}
+	facts[length] = 0;
+	text_set(named(info, "map_grid_info_name", 0), name);
+	text_set(named(info, "map_grid_info_facts", 0), facts);
+}
+
+/* each frame: the strip moved on, and its tiles given the maps now in view */
+static void map_grid_update(struct widget_instance *list, short count)
+{
+	struct halo_ui_grid shape = halo_ui_map_grid();
+	struct widget_instance *grid = map_grid(list), *child;
+	struct widget_instance *outline = named(grid, "map_grid_focus", 0);
+	boolean maps = map_list.step == MAP_STEP_MAPS;
+	int begin, end;
+	short slot;
+
+	visible_set(grid, maps);
+	if (!maps)
+	{
+		map_grid_info_update(list, count);
+		return;
+	}
+	/* (the numbered rows are the difficulty step's) */
+	for (child = list->child; child; child = child->next)
+	{
+		if (!strncmp(child->name, "list_item_", 10) && strcmp(child->name, "list_item_0_map_kind"))
+			child->visible = FALSE;
+	}
+	/* (a strip the pointer moved takes the focus along once it is at rest) */
+	map_list.chosen = (short)halo_ui_grid_strip_step(&shape, &map_list.strip,
+		MIN(MAX(main_get_seconds_elapsed(), 0.0f), 0.1f), map_list.chosen, count);
+	map_grid_info_update(list, count);
+	grid->focused_child = NULL;
+	visible_set(outline, FALSE);
+	halo_ui_grid_visible_columns(&shape, map_list.strip.drag.offset, count, &begin, &end);
+	for (slot = 0; slot < NUMBEROF(map_list.tile_entries); slot++)
+	{
+		char name[32];
+		short entry = (short)(begin * shape.rows + slot);
+		struct widget_instance *tile, *picture;
+		struct halo_ui_grid_rect rect;
+		wchar_t text[ROW_TEXT_LENGTH];
+		boolean art;
+
+		snprintf(name, sizeof(name), "map_grid_tile_%d", slot);
+		tile = named(grid, name, 0);
+		map_list.tile_entries[slot] = NONE;
+		visible_set(tile, FALSE);
+		if (!tile || entry >= end * shape.rows || entry >= count)
+			continue;
+		rect = halo_ui_grid_tile_rect(&shape, entry, map_list.strip.drag.offset);
+		map_list.tile_entries[slot] = entry;
+		tile->horizontal_offset = (short)roundf(rect.x);
+		tile->vertical_offset = (short)roundf(rect.y);
+		tile->visible = TRUE;
+		picture = named(tile, "map_grid_picture", 0);
+		art = picture && ui_widget_port_picture_set(picture, map_grid_display_index(entry));
+		visible_set(picture, art);
+		visible_set(named(tile, "map_grid_name", 0), art);
+		visible_set(named(tile, "map_grid_shade", 0), art);
+		visible_set(named(tile, "map_grid_no_art", 0), !art);
+		map_grid_entry_text(entry, text);
+		text_set(named(tile, "map_grid_name", 0), text);
+		text_set(named(tile, "map_grid_no_art_name", 0), text);
+		if (entry == map_list.chosen && !map_grid_chooser_focused(list))
+		{
+			grid->focused_child = tile;
+			/* (the one focus rule: a tile is a card, which a finger does not outline) */
+			if (outline && ui_widget_port_draws_focus(HALO_MENU_FOCUS_CARD, TRUE))
+			{
+				outline->horizontal_offset = tile->horizontal_offset;
+				outline->vertical_offset = tile->vertical_offset;
+				outline->visible = TRUE;
+			}
+		}
+	}
+}
+
+/* "port map grid left", "right", "up" and "down": the list's own d-pad, in the place of a column list's tabbing.
+On the chooser left and right turn the kind and down goes to the map chosen; among the tiles a step is
+halo_ui_grid_move's, and up from the top row is the chooser. The difficulty step's numbered rows go up and down. */
+static boolean map_grid_direction(struct widget_instance *list, int dx, int dy)
+{
+	struct halo_ui_grid shape = halo_ui_map_grid();
+	short count = map_step_count();
+	boolean chooser = map_grid_chooser_focused(list);
+
+	if (!map_grid(list))
+		return FALSE;
+	if (chooser && dy < 0)
+		return TRUE;
+	if (chooser && dx)
+	{
+		map_kind_set(list, (short)((map_list.kind + (dx > 0 ? 1 : NUMBER_OF_MAP_KINDS - 1)) % NUMBER_OF_MAP_KINDS));
+		return TRUE;
+	}
+	if (map_list.step == MAP_STEP_DIFFICULTIES)
+	{
+		if (dy)
+		{
+			if (chooser && dy > 0)
+				map_list.chosen = 0;
+			else if (dy < 0 && map_list.chosen == 0)
+			{
+				focus_row(list, 0);
+				return TRUE;
+			}
+			else if (!chooser)
+				map_list.chosen = (short)PIN(map_list.chosen + dy, 0, count - 1);
+			map_kind_focus(list, 0, map_list.chosen);
+		}
+		return TRUE;
+	}
+	if (count <= 0)
+		return TRUE;
+	if (chooser)
+	{
+		if (dy > 0)
+		{
+			map_grid_focus_list(list);
+			map_grid_reveal();
+		}
+		return TRUE;
+	}
+	if (dy < 0 && halo_ui_grid_row(&shape, map_list.chosen) == 0)
+	{
+		focus_row(list, 0);
+		return TRUE;
+	}
+	map_list.chosen = (short)halo_ui_grid_move(&shape, map_list.chosen, count, dx, dy);
+	map_grid_focus_list(list);
+	map_grid_reveal();
+	return TRUE;
+}
+
+static boolean widget_within(struct widget_instance *root, struct widget_instance *widget)
+{
+	struct widget_instance *child;
+
+	if (root == widget)
+		return TRUE;
+	for (child = root ? root->child : NULL; child; child = child->next)
+	{
+		if (widget_within(child, widget))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (ui_widget.c, before the lists' and buttons' pointer rules) the Map screen's strip under a finger or a mouse:
+halo_ui_grid_pointer's rules, with the map it says to focus or to open (A, as the d-pad's) taken here. Nonzero
+when the strip took the pointer. */
+int ui_widget_port_screen_pointer(struct widget_instance *root, struct halo_ui_pointer *pointer, float dt)
+{
+	struct halo_ui_grid shape = halo_ui_map_grid();
+	struct widget_instance *list = map_list.grid_list;
+	struct halo_ui_grid_input input;
+	struct halo_ui_grid_result result;
+
+	/* (the list is looked for, never read, until it is found under the screen in front) */
+	if (!list || !widget_within(root, list) || map_list.step != MAP_STEP_MAPS || !map_grid(list))
+	{
+		map_list.strip.captured = map_list.strip.was_held = 0;
+		return 0;
+	}
+	input = (struct halo_ui_grid_input){ pointer->x, pointer->y, pointer->click_x, pointer->click_y,
+		pointer->held, pointer->left_clicks, pointer->moved, pointer->wheel_steps, pointer->radius > 0,
+		pointer->back_swipes, pointer->radius > 0 ? pointer->radius * HALO_UI_DRAG_SLOP_POINTS / 22.0f : 10.0f, dt };
+	result = halo_ui_grid_pointer(&shape, &map_list.strip, &input, map_step_count(),
+		list->focused_child == map_grid(list) ? map_list.chosen : NONE);
+	/* (the host turns a finger's drag into wheel steps for the lists: the strip has its own drag) */
+	if (result.taken || pointer->radius > 0)
+		pointer->wheel_steps = 0;
+	if (!result.taken)
+		return 0;
+	pointer->left_clicks = pointer->moved = 0;
+	if (result.open != NONE || result.focus != NONE)
+	{
+		map_list.chosen = (short)(result.open != NONE ? result.open : result.focus);
+		map_grid_focus_list(list);
+	}
+	if (result.open != NONE)
+		ui_widget_port_post_button(0, BUTTON_A);
+	if (result.open != NONE || result.focus != NONE || result.stepped)
+		halo_ui_pointer_feedback(result.open != NONE ? 2 : 1);
+	return 1;
+}
+
 /* opens a step at the entry given */
 static void map_step_open(struct widget_instance *list, short step, short entry)
 {
@@ -3096,8 +3409,18 @@ static void map_step_open(struct widget_instance *list, short step, short entry)
 	map_list.step = step;
 	count = map_step_count();
 	map_list.chosen = (short)PIN(entry, 0, MAX(count - 1, 0));
-	map_list.first = map_kind_first(map_list.chosen, count);
-	map_kind_focus(list, map_list.first, map_list.chosen);
+	if (map_grid(list) && step == MAP_STEP_MAPS)
+	{
+		struct halo_ui_grid shape = halo_ui_map_grid();
+
+		halo_ui_grid_strip_reset(&shape, &map_list.strip, map_list.chosen, count);
+		map_grid_focus_list(list);
+	}
+	else
+	{
+		map_list.first = map_kind_first(map_list.chosen, count);
+		map_kind_focus(list, map_list.first, map_list.chosen);
+	}
 }
 
 static void map_level_text(short level, wchar_t *text)
@@ -3127,6 +3450,7 @@ static boolean map_list_initialize(struct widget_instance *list)
 		map_list.kind = MAP_KIND_CUSTOM_MULTIPLAYER;
 		last_used -= xbox_multiplayer_map_count(map_list.map_count);
 	}
+	map_list.grid_list = map_grid(list) ? list : NULL;
 	map_kind_set(list, map_list.kind);
 	map_step_open(list, MAP_STEP_MAPS, last_used);
 	return TRUE;
@@ -3142,11 +3466,25 @@ static void map_list_update(struct widget_instance *list)
 
 	if (kind != map_list.kind)
 	{
+		boolean chooser = map_grid_chooser_focused(list);
+
 		map_list.kind = kind;
-		map_list.step = MAP_STEP_MAPS;
-		map_list.first = map_list.chosen = 0;
+		map_step_open(list, MAP_STEP_MAPS, 0);
+		if (map_grid(list) && chooser)
+			focus_row(list, 0);
 	}
 	count = map_step_count();
+	if (map_grid(list))
+	{
+		map_grid_update(list, count);
+		if (map_list.step == MAP_STEP_MAPS)
+		{
+			/* (the tiles are the pictures, and the lines under the strip the words: the panel is the
+			difficulty step's) */
+			visible_set(named(description, "mp_map_right_item", 0), FALSE);
+			return;
+		}
+	}
 	entry = map_kind_rows_update(list, &map_list.first, count, map_list.step == MAP_STEP_DIFFICULTIES ?
 		map_difficulty_text : kind == MAP_KIND_SINGLEPLAYER ? map_level_text :
 		kind == MAP_KIND_MULTIPLAYER ? multiplayer_map_text :
@@ -7735,6 +8073,11 @@ boolean pc_menu_event_function_invoke(
 			ui_widget_port_dispatch_event(top, EVENT_CUSTOM_ACTIVATION, event_controller(widget, event), &deleted);
 			if (deleted)
 				*widget_deleted = TRUE;
+		}
+		else if (!strncmp(name, "port map grid ", 14))
+		{
+			return map_grid_direction(widget, !strcmp(name + 14, "left") ? -1 : !strcmp(name + 14, "right") ? 1 : 0,
+				!strcmp(name + 14, "up") ? -1 : !strcmp(name + 14, "down") ? 1 : 0);
 		}
 		else if (!strcmp(name, "mp map kind previous") || !strcmp(name, "mp map kind next"))
 		{

@@ -49,6 +49,14 @@ def _rows(path: Path):
     return width, height, rows
 
 
+def size(path: str):
+    """(width, height) of a PNG"""
+    data = Path(path).read_bytes()
+    if data[:8] != SIGNATURE or data[12:16] != b'IHDR':
+        raise ValueError(f'{path}: not a PNG')
+    return int.from_bytes(data[16:20], 'big'), int.from_bytes(data[20:24], 'big')
+
+
 @lru_cache(maxsize=None)
 def band(path: str, threshold: int = 8):
     """(first row, one past the last row, height) of the rows where the picture's middle half is not transparent:

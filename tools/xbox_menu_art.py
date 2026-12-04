@@ -192,6 +192,50 @@ def title_art(output, titles=None):
         image.save(png, optimize=True)
 
 
+# the map tile's own darks: an unpictured tile's fill, and the shade a pictured tile's name is drawn over
+MAP_GRID_SHADE, MAP_GRID_SHADE_OPACITY = '#000000', 0.85
+MAP_GRID_GLOW = 8  # how far the focus outline's glow reaches outside the tile
+
+
+def map_grid_shapes():
+    """The map tile strip's art (tools/menu_geometry.py MAP_GRID_*): name -> (width, height, svg shapes). The
+    focus is the disc panel's outline color around the tile with a glow outside it; a tile without a picture is the
+    disc panel's fill and outline; the shade is a tile's darkened foot."""
+    g = menu_geometry
+    width, height, glow = g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_TILE_HEIGHT, MAP_GRID_GLOW
+    outline = (f'<rect x="{glow}" y="{glow}" width="{width}" height="{height}" rx="2" fill="none" '
+               f'stroke="{g.STANDARD_FOCUS_OUTLINE}"')
+    return {
+        'map_grid_focus': (width + 2 * glow, height + 2 * glow,
+                           '<defs><filter id="glow" x="-30%" y="-30%" width="160%" height="160%">'
+                           '<feGaussianBlur stdDeviation="3"/></filter></defs>'
+                           f'{outline} stroke-width="5" opacity=".8" filter="url(#glow)"/>'
+                           f'{outline} stroke-width="2.5"/>'),
+        'map_grid_no_art': (width, height,
+                            f'<rect x="1" y="1" width="{width - 2}" height="{height - 2}" rx="2" '
+                            f'fill="{g.STANDARD_PANEL_FILL}" stroke="{g.STANDARD_OUTLINE}" '
+                            f'stroke-width="{g.BROWSER_BORDER}"/>'),
+        'map_grid_shade': (width, g.MAP_GRID_LABEL_HEIGHT,
+                           '<defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">'
+                           f'<stop stop-color="{MAP_GRID_SHADE}" stop-opacity="0"/>'
+                           f'<stop offset="1" stop-color="{MAP_GRID_SHADE}" stop-opacity="{MAP_GRID_SHADE_OPACITY}"/>'
+                           f'</linearGradient></defs><rect width="{width}" height="{g.MAP_GRID_LABEL_HEIGHT}" '
+                           'fill="url(#shade)"/>'),
+    }
+
+
+def map_grid_art(output):
+    from PIL import Image
+    for name, (width, height, shape) in map_grid_shapes().items():
+        svg = output / f'{name}.svg'
+        svg.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+                       f'viewBox="0 0 {width} {height}">{shape}</svg>\n')
+        png = svg.with_suffix('.png')
+        subprocess.run(['rsvg-convert', '--zoom', '4', '--output', str(png), str(svg)], check=True)
+        # rsvg-convert drops the alpha channel from fully opaque art; embed_assets.py needs RGBA.
+        Image.open(png).convert('RGBA').save(png)
+
+
 def generate(menus=MENUS):
     menus = Path(menus)
     output = menus / 'xbox/art'
@@ -200,6 +244,7 @@ def generate(menus=MENUS):
     dropdown_art(output)
     slider_art(output)
     browser_art(output)
+    map_grid_art(output)
     redraw_art(output)
     title_icon(output)
     title_art(output)

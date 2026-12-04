@@ -1398,6 +1398,13 @@ boolean pc_menu_definition_is_setting(
 /* port: whether the tag is one of the menus' (port/linux/game/menu_tags.c) */
 boolean pc_menu_tag(
 	long tag_index);
+/* port: a screen's own pointer rules, before the lists' and buttons': nonzero when the screen took the pointer
+(port/linux/game/menu_functions.c) */
+struct halo_ui_pointer;
+int ui_widget_port_screen_pointer(
+	struct widget_instance *root,
+	struct halo_ui_pointer *pointer,
+	float dt);
 /* port: how many rows of a menu file's column list show at once
 (visible_rows=), else 0 (port/linux/game/menu_tags.c) */
 short pc_menu_list_window(
@@ -2019,7 +2026,7 @@ static void ui_carousel_faded_quad_draw(
 	struct dynamic_screen_vertex const *clipped,
 	pixel32 argb,
 	short rectangle_x0, short rectangle_y0, short rectangle_width, short rectangle_height,
-	real texture_width, real texture_height)
+	real texture_x0, real texture_y0, real texture_width, real texture_height)
 {
 	/* port: the plasma pixel shader ignores vertex alpha (its alpha comes from the map 2 fade constant),
 	   so plasma draws are cut into narrow strips that each carry a constant fade. */
@@ -2072,8 +2079,9 @@ static void ui_carousel_faded_quad_draw(
 
 			piece[vertex_index] = clipped[vertex_index];
 			piece[vertex_index].position.x = x;
-			piece[vertex_index].texture_coordinates.x = texture_width * (x - rectangle_x0) / rectangle_width;
-			piece[vertex_index].texture_coordinates.y = texture_height *
+			/* (from the part's own start: a frame's part need not begin at its picture's corner) */
+			piece[vertex_index].texture_coordinates.x = texture_x0 + texture_width * (x - rectangle_x0) / rectangle_width;
+			piece[vertex_index].texture_coordinates.y = texture_y0 + texture_height *
 				(piece[vertex_index].position.y - rectangle_y0) / rectangle_height;
 			piece[vertex_index].color = (pixel32)(((unsigned long)argb & 0x00FFFFFFul) | (faded << 24));
 			if (faded && !strips)
@@ -2311,7 +2319,8 @@ static void draw_bitmap_part_in_rect(
 		parameters.framebuffer_blend_function = 0;
 		if (ui_carousel_clip && rectangle_width > 0 && rectangle_height > 0)
 			ui_carousel_faded_quad_draw(&parameters, vertices, argb,
-				rectangle_x0, rectangle_y0, rectangle_width, rectangle_height, texture_width, texture_height);
+				rectangle_x0, rectangle_y0, rectangle_width, rectangle_height, texture_x0, texture_y0,
+				texture_width, texture_height);
 		else
 			rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 	}
@@ -9121,6 +9130,18 @@ static void ui_mouse_log_dispatch(
 			target->bounds.x0, target->bounds.y0, target->bounds.x1, target->bounds.y1);
 }
 
+/* port: shows a frame of a picture widget's bitmap (a map's picture, by its number), and says whether there is a
+picture to show there: the same answer the widget's draw comes to (port/linux/game/menu_functions.c's tiles) */
+boolean ui_widget_port_picture_set(struct widget_instance *picture, short frame_index)
+{
+	struct ui_widget_definition *definition = ui_widget_definition_get(picture->definition_tag_index);
+	short frame = frame_index;
+
+	picture->animation.current_frame_index = frame_index;
+	return custom_edition_maps_picture(definition->background_bitmap.index, &frame) != NULL ||
+		bitmap_group_get_bitmap_from_sequence(definition->background_bitmap.index, 0, frame) != NULL;
+}
+
 static void ui_widgets_process_mouse(
 	void)
 {
@@ -9167,6 +9188,13 @@ static void ui_widgets_process_mouse(
 			goto post_pointer_presses;
 		}
 		ui_carousel_pointer(&pointer);
+		/* port: a screen's own pointer rules (port/linux/game/menu_functions.c: a strip its code scrolls)
+		come before the lists' and buttons'; what they take is theirs alone */
+		if (ui_mouse_menu() && ui_widget_port_screen_pointer(ui_mouse_menu(), &pointer, main_get_seconds_elapsed()))
+		{
+			ui_mouse_hover_pending = ui_mouse_click_pending = FALSE;
+			goto post_pointer_presses;
+		}
 		/* (a screen with no menu widget, the scores after a game, has nothing to draw first) */
 		if (!ui_mouse_menu())
 			ui_mouse_menu_drawn = TRUE;
@@ -9905,6 +9933,36 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 	ui_mouse_noting_targets = noting;
 }
 
+/* port: a strip of items that scrolls sideways (halo_menu_meta.h's strip): its bounds' left and right are the frame
+its children are cut to and fade out in, with the carousel's own clip and edge fade (up and down they are cut only
+as their parent is, so a focus outline's glow around a tile shows whole). The frame may reach past the 640 design's
+sides, where a wide screen has room for the peeks, but never past the screen's safe area: nothing of a strip draws
+in a camera cutout's band. */
+static void ui_strip_render(
+	struct widget_instance *strip,
+	rectangle2d *clip_rect,
+	point2d offset,
+	boolean focus,
+	boolean use_nifty_plasma_fx)
+{
+	struct ui_widget_definition *definition = ui_widget_definition_get(strip->definition_tag_index);
+	rectangle2d *saved_clip = ui_carousel_clip;
+	rectangle2d frame = definition->bounds, clip;
+	struct halo_menu_screen screen;
+
+	halo_screen_menu_screen_rect(TRUE, &screen);
+	frame.x0 += offset.x + strip->horizontal_offset;
+	frame.x1 += offset.x + strip->horizontal_offset;
+	frame.y0 = clip_rect ? clip_rect->y0 : (short)screen.y0;
+	frame.y1 = clip_rect ? clip_rect->y1 : (short)screen.y1;
+	clip = frame;
+	clip.x0 = (short)MAX((long)clip.x0, screen.safe_x0);
+	clip.x1 = (short)MIN((long)clip.x1, screen.safe_x1);
+	ui_carousel_clip = &frame;
+	widget_instance_render_recursive(strip, &clip, offset, focus, use_nifty_plasma_fx);
+	ui_carousel_clip = saved_clip;
+}
+
 /* port: whether a widget's background is a full-screen fill, which reaches the
 whole screen rather than the centered 640x480 design: bounds over the whole
 design and a flat picture (the dims and the menus' vertical gradient band, at
@@ -10188,8 +10246,24 @@ static void widget_instance_render_recursive(
 			boolean stretched = custom_edition_picture &&
 				(custom_edition_maps_campaign_level(widget->animation.current_frame_index) == NONE ||
 				custom_edition_maps_picture_rendered(custom_edition_picture));
+			/* port: a picture the menus show cropped to the widget's shape (halo_menu_meta.h's picture_width
+			and picture_height): the picture's part of a disc frame, or the whole of a picture that fills its
+			texture, cut evenly to the widget's shape and never stretched */
+			struct halo_menu_meta const *picture_meta = pc_menu_meta(widget->definition_tag_index);
+			boolean cover = picture_meta->picture_width > 0 && picture_meta->picture_height > 0;
 
-			if (!stretched)
+			if (cover)
+			{
+				struct halo_menu_frame_rect part;
+
+				shown = halo_menu_picture_cover(
+					stretched ? bitmap->width : MIN(picture_meta->picture_width, bitmap->width),
+					stretched ? bitmap->height : MIN(picture_meta->picture_height, bitmap->height),
+					(short)(bounds.x1 - bounds.x0), (short)(bounds.y1 - bounds.y0), &part);
+				set_rectangle2d(&texels, part.x0, part.y0, part.x1, part.y1);
+				stretched = FALSE;
+			}
+			else if (!stretched)
 			{
 				/* port: where the frame is drawn and what part of its picture shows there
 				(halo_menu_frame.h: placed frames, a tall row's frame at its own height) */
@@ -10399,12 +10473,15 @@ static void widget_instance_render_recursive(
 			ui_focus_check_item(child);
 			if (focus && use_nifty_plasma_fx)
 				ui_focus_check_draw(widget, child);
-			widget_instance_render_recursive(
-				child,
-				clip_rect,
-				offset,
-				focus,
-				use_nifty_plasma_fx);
+			if (!ui_carousel_clip && pc_menu_meta(child->definition_tag_index)->strip)
+				ui_strip_render(child, clip_rect, offset, focus, use_nifty_plasma_fx);
+			else
+				widget_instance_render_recursive(
+					child,
+					clip_rect,
+					offset,
+					focus,
+					use_nifty_plasma_fx);
 		}
 		if (window_children > 0)
 			column_list_window_end(widget, window_children, window_saved);

@@ -136,6 +136,9 @@ static char const screen_xml[] =
 	"<on event=\"created\" run=\"port setting load\"/>"
 	"<on event=\"left\" run=\"port setting changed\"/><on event=\"right\" run=\"port setting changed\"/>"
 	"<on event=\"stick_left\" run=\"port setting changed\"/><on event=\"stick_right\" run=\"port setting changed\"/></widget>"
+	"<bitmap name=\"xbox/map/ui/shell/bitmaps/probe_grafix\"><frame map=\"ui\\shell\\bitmaps\\probe_grafix\" index=\"0\" width=\"256\" height=\"128\"/></bitmap>"
+	"<widget name=\"xbox/test_map_tile\" bitmap=\"xbox/map/ui/shell/bitmaps/probe_grafix\" picture_width=\"140\" picture_height=\"114\"/>"
+	"<widget name=\"xbox/test_strip\" width=\"300\" height=\"100\" strip=\"fade\"><child widget=\"xbox/test_map_tile\"/></widget>"
 	"<widget name=\"xbox/test_row\" width=\"512\" height=\"28\"/>"
 	"<bitmap name=\"xbox/browser/b_butn\"><frame png=\"xbox/art/shipped.png\" width=\"32\" height=\"32\"/></bitmap>"
 	"<bitmap name=\"xbox/browser/y_butn\"><frame png=\"xbox/art/shipped.png\" width=\"32\" height=\"32\"/></bitmap>"
@@ -537,6 +540,8 @@ static void map_build(void)
 	pictures_build();
 	/* The spinner resolves its default font, but this probe does not render it. */
 	map_add(FONT_TAG, "ui\\large_ui", calloc(1, 1));
+	/* a map picture of several frames, which a tile wrapper names */
+	bitmap_add("ui\\shell\\bitmaps\\probe_grafix", 3);
 	/* the multiplayer type screen (bounds and offsets as the Xbox's ui.map has them) */
 	{
 		long rows[4], children[4];
@@ -1297,12 +1302,12 @@ static void check_apple(boolean tvos)
 		}
 	}
 	/* the tags: 2 for each row made or tried, the table trimmed to them, the tried ones empty */
-	/* Five widgets, two bitmaps, spinner strings, the two PC description lists and the language file's two widgets and list (5 tags) precede patch tags. */
+	/* Seven widgets, three bitmaps (one a map picture's wrapper), spinner strings, the two PC description lists and the language file's two widgets and list (5 tags) precede patch tags. */
 	/* (the last 2 rows: the picture list's copies, one replacing a row and one added) */
 	/* (and the bar's screen: the screen, four glyphs, four captions, the three text captions' string lists and the
 	X's strings list, and the glyphs' four bitmaps: 17 tags) */
-	counted = 8 + 2 * (3 + (tvos ? 4 : 4) + 1 + 1 + 1 + 2 + 2) + 2 + 5 + 17;
-	used = 8 + 2 * (3 + 4 + 1 + 2 + 2) + 2 + 5 + 17;
+	counted = 11 + 2 * (3 + (tvos ? 4 : 4) + 1 + 1 + 1 + 2 + 2) + 2 + 5 + 17;
+	used = 11 + 2 * (3 + 4 + 1 + 2 + 2) + 2 + 5 + 17;
 	check(table_count == map_count + used, "the table has the map's %ld tags and %ld of ours (%ld counted): %ld",
 		map_count, used, counted, table_count);
 	for (index = map_count; index < table_count; index++)
@@ -1673,6 +1678,38 @@ static void check_frame_quad(void)
 	}
 }
 
+/* a picture shown cropped to its box (halo_menu_picture_cover): whatever the picture's and the box's shapes, the
+part shown is inside the picture, centered, has the box's shape to within a texel, and spans the picture one way:
+nothing is stretched and no more is cut than the shape needs */
+static void check_picture_cover(void)
+{
+	static short const pictures[][2] = { { 140, 114 }, { 512, 256 }, { 256, 128 }, { 100, 100 }, { 64, 300 }, { 1, 1 } };
+	static short const boxes[][2] = { { 130, 96 }, { 96, 130 }, { 200, 100 }, { 50, 50 }, { 640, 9 }, { 1, 1 } };
+	struct halo_menu_frame_rect part;
+	unsigned long picture, box;
+
+	for (picture = 0; picture < sizeof(pictures) / sizeof(*pictures); picture++)
+	{
+		for (box = 0; box < sizeof(boxes) / sizeof(*boxes); box++)
+		{
+			short sw = pictures[picture][0], sh = pictures[picture][1], w = boxes[box][0], h = boxes[box][1];
+			int shown = halo_menu_picture_cover(sw, sh, w, h, &part);
+			long pw = part.x1 - part.x0, ph = part.y1 - part.y0;
+
+			check(shown && part.x0 >= 0 && part.y0 >= 0 && part.x1 <= sw && part.y1 <= sh,
+				"a %dx%d picture's part for a %dx%d box is inside it", sw, sh, w, h);
+			check(pw == sw || ph == sh, "a %dx%d picture spans a %dx%d box one way", sw, sh, w, h);
+			check(labs(part.x0 - (sw - part.x1)) <= 1 && labs(part.y0 - (sh - part.y1)) <= 1,
+				"a %dx%d picture is cut evenly for a %dx%d box", sw, sh, w, h);
+			/* (the part's shape is the box's: its width within a texel of height * w / h, or the other way) */
+			check(pw == 1 || ph == 1 || labs(pw * h - ph * w) <= (pw == sw ? w : h),
+				"a %dx%d picture keeps a %dx%d box's shape (%ldx%ld)", sw, sh, w, h, pw, ph);
+		}
+	}
+	check(!halo_menu_picture_cover(0, 10, 10, 10, &part) && !halo_menu_picture_cover(10, 10, 10, 0, &part),
+		"a picture or a box of no size shows nothing");
+}
+
 /* mode "quads": for each line of standard input, `name placed x y width height bitmap_width bitmap_height
 row_width row_art`, the quad halo_menu_frame_quad gives that frame in a tall row at 0,0 (`row_art` units of art
 high, as ui_widget.c cuts it before the call): `name shown bounds(x0 y0 x1 y1) texels(x0 y0 x1 y1)`. The menus'
@@ -1704,6 +1741,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	check_frame_quad();
+	check_picture_cover();
 	if (!strncmp(mode, "language-", 9))
 	{
 		language_probe(mode + 9);
@@ -1825,6 +1863,24 @@ int main(int argc, char **argv)
 					"keyboard attachment changes the next screen's description");
 				check(string_is(gametype, 0, "Rename this gametype with\\nyour keyboard.\\n\\nThis gametype:"),
 					"hardware keyboard caption wraps inside the panel and keeps the label line");
+			}
+		}
+		{
+			struct ui_widget_definition *tile = tag_get(UI_WIDGET_DEFINITION_TAG,
+				tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\xbox\\test_map_tile"));
+			check(tile && tile->background_bitmap.index == tag_loaded(BITMAP_GROUP_TAG, "ui\\shell\\bitmaps\\probe_grafix"),
+				"a map picture wrapper draws the map's whole bitmap");
+			/* what the menus' files say of a strip and of a picture shown cropped reaches the engine as menu meta,
+			and a widget they say nothing of has neither */
+			{
+				long tile_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\xbox\\test_map_tile");
+				long strip_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\xbox\\test_strip");
+
+				check(pc_menu_meta(strip_tag)->strip && !pc_menu_meta(tile_tag)->strip && !pc_menu_meta(NONE)->strip,
+					"strip=\"fade\" marks its widget, and no other, a strip");
+				check(pc_menu_meta(tile_tag)->picture_width == 140 && pc_menu_meta(tile_tag)->picture_height == 114 &&
+					!pc_menu_meta(strip_tag)->picture_width && !pc_menu_meta(NONE)->picture_height,
+					"picture_width and picture_height reach the picture's widget, and no other");
 			}
 		}
 		check_panel_failure();

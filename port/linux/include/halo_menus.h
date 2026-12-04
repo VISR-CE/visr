@@ -121,6 +121,12 @@ struct halo_menu_widget
 	long has_width, has_height;
 	/* a column list's rows shown at once (0: all) */
 	long visible_rows;
+	/* strip="fade": the widget's left and right bounds are a frame its children are clipped to, fading out at its
+	ends as a carousel's peeks do (a strip of items that scrolls sideways) */
+	char const *strip;
+	/* a picture widget: the part of its frame that holds the picture, from the frame's corner (a disc frame is
+	padded to a power of two); the widget shows that part cropped evenly to its own shape (0: the frame as it is) */
+	long picture_width, picture_height;
 	/* a glyph or caption the reader made from a screen's <bar> <action>: the action's slot and scope (enum
 	halo_menu_slot and halo_menu_scope, halo_menu_meta.h; 0: not a bar's) */
 	long bar_slot, bar_scope;
