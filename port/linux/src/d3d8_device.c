@@ -2302,6 +2302,21 @@ void halo_draw_role(unsigned role_bits, int on)
 	draw_roles = on ? draw_roles | role_bits : draw_roles & ~role_bits;
 }
 
+/* the bound target's own roles: its kind (the back buffer, in any of its layers, is the scene's color; every other
+target, and a draw without one, is a plain one), and the HUD's and the UI's draws, which go into the back buffer
+outside a view's scene span */
+static unsigned target_roles_of(BOOL back_buffer, BOOL scene_span)
+{
+	return (unsigned)(back_buffer ? SHADER_RECORD_TARGET_SCENE : SHADER_RECORD_TARGET_BGRA8) |
+		(back_buffer && !scene_span ? SHADER_RECORD_ROLE_HUD : 0);
+}
+
+/* the roles a list's line may carry: the contract's ranges (shader_record_admit) */
+static BOOL shader_list_roles_listed(unsigned roles)
+{
+	return roles <= SHADER_RECORD_ROLES_MAX && (roles & SHADER_RECORD_ROLE_TARGET) <= SHADER_RECORD_TARGET_SCENE;
+}
+
 /* the bound color target is stereo's HUD layer, the reticle's layer or a
 HUD group's target (draw_targets) */
 static BOOL target_hud_layer;
@@ -2491,12 +2506,7 @@ static BOOL draw_targets(gpu_texture *color_texture, gpu_texture *depth_texture)
 	if (color && color->layer == HALO_STEREO_LAYER_RETICLE)
 		halo_stereo_reticle_drew();
 	target_hud_layer = color && layer_is_hud(color->layer);
-	{
-		BOOL screen = color && device.render_target->Data == device.back_buffer.Data;
-
-		target_roles = (unsigned)(screen ? SHADER_RECORD_TARGET_SCENE : SHADER_RECORD_TARGET_BGRA8) |
-			(screen && !native_scene ? SHADER_RECORD_ROLE_HUD : 0);
-	}
+	target_roles = target_roles_of(color && device.render_target->Data == device.back_buffer.Data, native_scene);
 	target_hud_measured = color && (color->layer == HALO_STEREO_LAYER_HUD ||
 		color->layer >= HALO_STEREO_LAYER_HUD_GROUP);
 	target_hud_group = color && color->layer >= HALO_STEREO_LAYER_HUD_GROUP ?
@@ -5687,6 +5697,24 @@ uint32_t halo_pipelines_built(void)
 	return shader_list_pipelines_built;
 }
 
+/* a pipeline's list line (shader_record.h: the 13-field form, and ROLES after it only when it is not 0, as
+shader_record_format writes one) */
+static void shader_list_pipeline_line(char *line, size_t size, uint64_t vertex_hash, unsigned variant,
+	unsigned long packed_mask, uint64_t pixel_hash, const struct gpu_pipeline_description *built)
+{
+	char kinds[2 * GPU_ATTRIBUTE_COUNT + 1];
+	int index, length;
+
+	for (index = 0; index < GPU_ATTRIBUTE_COUNT; index++)
+		snprintf(kinds + 2 * index, 3, "%02x", built->attribute_kinds[index]);
+	length = snprintf(line, size, "pipeline %016llx.%u.%lx %016llx %u %u %u %u %u %u %u %s %u %u",
+		(unsigned long long)vertex_hash, variant, packed_mask, (unsigned long long)pixel_hash,
+		built->blend, built->source, built->destination, built->operation, built->write_mask, built->exact_borders,
+		built->depth, kinds, built->alpha_source, built->alpha_destination);
+	if (built->roles && length > 0 && (size_t)length < size)
+		snprintf(line + length, size - (size_t)length, " %u", (unsigned)built->roles);
+}
+
 /* the pipelines draws made since the last frame, as list lines (called at
 Present) */
 static void shader_list_take_pipelines(void)
@@ -5697,8 +5725,7 @@ static void shader_list_take_pipelines(void)
 	{
 		struct shader_list_name *vertex = shader_list_name(built.vertex_shader);
 		struct shader_list_name *pixel = shader_list_name(built.pixel_shader);
-		char line[192], kinds[2 * GPU_ATTRIBUTE_COUNT + 1];
-		int index;
+		char line[192];
 
 		/* (a pipeline the backend had, drawn in a role new to it: a line, and nothing compiled) */
 		if (!built.role_only)
@@ -5723,14 +5750,7 @@ static void shader_list_take_pipelines(void)
 			if (shader_observation_replaces_record()) continue;
 		}
 #endif
-		for (index = 0; index < GPU_ATTRIBUTE_COUNT; index++)
-			snprintf(kinds + 2 * index, 3, "%02x", built.attribute_kinds[index]);
-		/* (ROLES only when it is not 0, as shader_record_format writes a line) */
-		snprintf(line, sizeof(line), built.roles ? "pipeline %016llx.%u.%lx %016llx %u %u %u %u %u %u %u %s %u %u %u" :
-			"pipeline %016llx.%u.%lx %016llx %u %u %u %u %u %u %u %s %u %u",
-			(unsigned long long)vertex->hash, vertex->variant, vertex->packed_mask, (unsigned long long)pixel->hash,
-			built.blend, built.source, built.destination, built.operation, built.write_mask, built.exact_borders,
-			built.depth, kinds, built.alpha_source, built.alpha_destination, (unsigned)built.roles);
+		shader_list_pipeline_line(line, sizeof(line), vertex->hash, vertex->variant, vertex->packed_mask, pixel->hash, &built);
 		shader_list_note(line, !built.role_only);
 	}
 }
@@ -6156,8 +6176,8 @@ void halo_shader_list_warm(char const *map_name)
 					values[7] = values[1];
 					values[8] = values[2];
 				}
-				if ((fields != 12 && fields != 14 && fields != 15) || values[9] > SHADER_RECORD_ROLES_MAX ||
-					(values[9] & SHADER_RECORD_ROLE_TARGET) > SHADER_RECORD_TARGET_SCENE || variant > 3 ||
+				if ((fields != 12 && fields != 14 && fields != 15) || !shader_list_roles_listed(values[9]) ||
+					variant > 3 ||
 					(variant >= 2 && !shader_dialect.msl) || strlen(kinds) != 2 * GPU_ATTRIBUTE_COUNT ||
 					!hex_bytes(kinds, description.attribute_kinds, GPU_ATTRIBUTE_COUNT) ||
 					!(description.pixel_shader = shader_list_pixel((uint64_t)pixel_hash)))

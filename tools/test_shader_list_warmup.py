@@ -33,6 +33,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_soft_mode",
         "shader_list_pixel_key",
         "shader_list_warm_remember",
+        "shader_list_roles_listed",
         "per_pixel_lighting",
         "halo_shader_list_warm",
     ))

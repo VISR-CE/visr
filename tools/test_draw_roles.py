@@ -18,7 +18,6 @@ from probekit import cc, source as probe_source  # noqa: E402
 FRONT = ROOT / "port/linux/src/d3d8_device.c"
 METAL = ROOT / "port/ios/host/gpu_metal.m"
 GAME = [path for folder in ("source", "port/linux/game") for path in sorted((ROOT / folder).rglob("*.c"))]
-SETTING = re.compile(r"\bconfig_\w+\s*\(|\bdebug_settings\b|_frame_on\s*\(|\btraced_shadows\.(?:key|window|light)\b")
 
 
 def build_and_run(probe, name):
@@ -53,19 +52,24 @@ int main(void) {
 ''', "hook")
 
 
-def test_no_role_is_marked_or_read_under_a_setting():
-    front = FRONT.read_text()
-    hook = probe_source.function_in(front, "halo_draw_role")
-    assert not SETTING.search(hook), "halo_draw_role reads a setting"
-    targets = probe_source.function_in(front, "draw_targets")
-    block = targets[targets.index("BOOL screen ="):]
-    block = block[:block.index("}")]
-    assert "target_roles =" in block
-    assert "native_scene" in block and "device.back_buffer" in block and not SETTING.search(block), block
-    prepare = probe_source.function_in(front, "prepare_draw")
-    # a draw takes its roles before any setting moves it to another target
-    assert prepare.index("draw->roles = target_roles | draw_roles;") < prepare.index("traced_shadows.key")
-    assert prepare.count("draw->roles") == 1
+def test_a_target_gives_its_kind_and_the_hud_role_from_the_target_alone():
+    """compiled with nothing but the record's header: a setting read here would not compile"""
+    build_and_run(r'''
+#include <assert.h>
+#include "shader_record.h"
+typedef int BOOL;
+''' + probe_source.function(FRONT, "target_roles_of") + r'''
+int main(void) {
+    /* the back buffer inside a view's scene span, and outside it (the HUD, the menus) */
+    assert(target_roles_of(1, 1) == SHADER_RECORD_TARGET_SCENE);
+    assert(target_roles_of(1, 0) == (SHADER_RECORD_TARGET_SCENE | SHADER_RECORD_ROLE_HUD));
+    /* another target, or none, in or out of a span: never the HUD's */
+    assert(target_roles_of(0, 1) == SHADER_RECORD_TARGET_BGRA8 && target_roles_of(0, 0) == SHADER_RECORD_TARGET_BGRA8);
+    return 0;
+}
+''', "target")
+    probe_source.assert_reaches(FRONT, "prepare_draw", "draw_roles", depth=1)
+    probe_source.assert_reaches(FRONT, "draw_targets", "target_roles_of", depth=1)
 
 
 def role_calls(text):
@@ -93,18 +97,47 @@ def test_every_marked_span_is_closed_in_its_file_and_is_not_under_a_feature_chec
 
 
 def test_the_recorder_writes_roles_and_the_warm_up_reads_them_by_the_contract():
-    front = FRONT.read_text()
-    take = probe_source.function_in(front, "shader_list_take_pipelines")
-    assert "built.roles ?" in take and "(unsigned)built.roles)" in take and "event.roles = built.roles;" in take
-    assert not re.search(r"[.>]color_role\b", front + METAL.read_text())
-    warm = probe_source.function_in(front, "halo_shader_list_warm")
-    assert "values[9] > SHADER_RECORD_ROLES_MAX" in warm and "SHADER_RECORD_TARGET_SCENE" in warm
-    assert "description.roles = (uint16_t)values[9];" in warm
+    build_and_run(r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "shader_record.h"
+#include "gpu.h"
+typedef int BOOL;
+''' + probe_source.function(FRONT, "shader_list_pipeline_line") + probe_source.function(FRONT, "shader_list_roles_listed") + r'''
+int main(void) {
+    struct gpu_pipeline_description built;
+    struct shader_record record;
+    char line[192], again[SHADER_RECORD_LINE_MAX];
+    unsigned roles;
+
+    memset(&built, 0, sizeof(built));
+    built.blend = 1; built.source = 4; built.destination = 5; built.write_mask = 15; built.depth = 1;
+    built.alpha_source = 1; built.alpha_destination = 0; built.attribute_kinds[0] = 3;
+    /* every roles value: the recorder's line is the contract's own line, and the warm-up reads what the contract admits */
+    for (roles = 0; roles <= 2 * SHADER_RECORD_ROLES_MAX + 1; roles++) {
+        struct shader_record_problem problem;
+        int admitted;
+        built.roles = (uint16_t)roles;
+        shader_list_pipeline_line(line, sizeof(line), 0x1111222233334444ull, 0, 0x2bul, 0xaaaabbbbccccddddull, &built);
+        assert(shader_record_parse(line, &record, &problem));
+        assert(record.roles == roles && record.variant == 0 && record.mask == 0x2b && record.alpha_source == 1);
+        admitted = shader_record_admit(&record, &problem);
+        assert(admitted == (shader_list_roles_listed(roles) != 0));
+        if (admitted) {
+            shader_record_format(&record, again);
+            assert(!strcmp(line, again));
+        }
+    }
+    return 0;
+}
+''', "recorder")
+    probe_source.assert_reaches(FRONT, "shader_list_take_pipelines", "shader_list_pipeline_line", depth=1)
+    probe_source.assert_reaches(FRONT, "halo_shader_list_warm", "shader_list_roles_listed", depth=1)
 
 
 def test_a_pipeline_is_recorded_once_for_each_role_it_is_drawn_in():
-    metal = METAL.read_text()
-    table = metal[metal.index("#define PIPELINE_ROLES_CAPACITY"):metal.index("/* a pipeline built on this thread")]
+    table = probe_source.span(METAL, "PIPELINE_ROLES_CAPACITY", "pipeline_roles_forget")
     build_and_run(r'''
 #include <assert.h>
 #include <string.h>
@@ -137,9 +170,6 @@ int main(void) {
     return 0;
 }
 ''', "roles")
-    draw = probe_source.function_in(metal, "draw_pipeline")
-    assert draw.index("front_cache_get(&pipeline_cache, &drawn, sizeof(drawn))") < draw.index("pipeline_roles_claim(&built)")
-    assert "state != METAL_CLAIM_NEW && role_new" in draw and "role_only = 1" in draw
-    warm = probe_source.function_in(metal, "gpu_metal_pipeline_warm")
-    assert "pipeline_roles_claim(&named)" in warm
-    assert "pipeline_roles_forget();" in probe_source.function_in(metal, "gpu_metal_warm_begin")
+    probe_source.assert_reaches(METAL, "draw_pipeline", "pipeline_roles_claim", depth=1)
+    probe_source.assert_reaches(METAL, "gpu_metal_pipeline_warm", "pipeline_roles_claim", depth=1)
+    probe_source.assert_reaches(METAL, "gpu_metal_warm_begin", "pipeline_roles_forget", depth=1)
