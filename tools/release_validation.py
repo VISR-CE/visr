@@ -673,7 +673,7 @@ def verify_feed(
         }
         compatibility = profile_feed_domain(policy) + ":" + profile_target
     elif kind == "shader":
-        compatibility = ("shader-lists-1", "shader-lists-2")
+        compatibility = ("shader-lists-1", *packs.data_pack.SHADER_INDEX_FORMATS)
     elif kind == "latest":
         compatibility = "latest-release-1"
     elif kind == "framings":
@@ -757,7 +757,7 @@ def _verify_feed(
     payload = packs.decode_base64(envelope["payload"], limit)
     if hashlib.sha256(payload).hexdigest() != manifest["sha256"]:
         raise ValueError(f"{kind} feed payload hash differs from signed manifest")
-    if kind == "shader" and selected == "shader-lists-2":
+    if kind == "shader" and selected in packs.data_pack.SHADER_INDEX_FORMATS:
         if len(data) > packs.data_pack.SHADER_INDEX_LIMIT:
             raise ValueError("Shader index exceeds the app download limit")
         index = packs.shader_index(payload)
@@ -805,7 +805,7 @@ def _verify_feed(
         files = packs.validate_payload(payload, payload_kind, selected, recording_assets=recording_assets)
     else:
         files = (packs.validate_payload(payload, payload_kind, selected, shader_assets=shader_assets)
-            if selected == "shader-lists-2" else packs.validate_payload(payload, payload_kind, selected))
+            if selected in packs.data_pack.SHADER_INDEX_FORMATS else packs.validate_payload(payload, payload_kind, selected))
     if (
         kind != "recording"
         or selected not in ("benchmark-catalog-1:" + policy["guest_sha256"], "benchmark-catalog-2:" + policy["guest_sha256"])

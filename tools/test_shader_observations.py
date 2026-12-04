@@ -101,6 +101,34 @@ def test_pipeline_dependencies_are_support_not_misses(tmp_path):
         validate(dict(pipeline_payload(), dependencies=[]))
 
 
+def with_roles(value, abi, roles):
+    """the pipeline upload as a build of ABI names it, its pipeline line ending in ROLES"""
+    return dict(value, descriptorABI=abi, shaderListID=abi + ":bundled:" + "d" * 64,
+                descriptors=[value["descriptors"][0] + " " + roles])
+
+
+def test_a_pipeline_with_roles_is_an_upload_of_the_format_that_has_them():
+    """a reader refuses what a writer produced: a build from the cutoff on writes ROLES, and only its ABI's
+    catalog takes the line; the canonical text has no ROLES of 0, and the values are the native validator's"""
+    value = pipeline_payload()
+    for abi in observations.ABIS:
+        asset, metadata = record(dict(value, descriptorABI=abi, shaderListID=abi + ":bundled:" + "d" * 64))
+        assert observations.validate(asset, metadata, guest_sha256="c" * 64, descriptor_abi=abi)["descriptorABI"] == abi
+    old, new = observations.ABIS[0], observations.ABIS[-1]
+    assert (old, new) == ("shader-lists-2", "shader-lists-3")
+    asset, metadata = record(with_roles(value, new, "1030"))
+    clean = observations.validate(asset, metadata, guest_sha256="c" * 64, descriptor_abi=new)
+    assert clean["descriptors"][0].endswith(" 0 0 1030")
+    for abi, roles in ((old, "1030"), (new, "0"), (new, "01030"), (new, "3"), (new, "8192"), (new, "4 4")):
+        asset, metadata = record(with_roles(value, abi, roles))
+        with pytest.raises(ValueError):
+            observations.validate(asset, metadata, guest_sha256="c" * 64, descriptor_abi=abi)
+    asset, metadata = record(with_roles(value, new, "1030"))
+    for abi in (old, "shader-lists-4"):
+        with pytest.raises(ValueError):
+            observations.validate(asset, metadata, guest_sha256="c" * 64, descriptor_abi=abi)
+
+
 def test_community_prefix_collision_is_quarantined(tmp_path):
     observations.stage(validate(payload()), tmp_path)
     other = validate(payload(mapFingerprint="b" * 60 + "cccc"))

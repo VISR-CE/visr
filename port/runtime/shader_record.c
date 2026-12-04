@@ -16,6 +16,24 @@ const struct shader_record_pipeline_field shader_record_pipeline_fields[] = { SH
 const size_t shader_record_pipeline_field_count =
 	sizeof(shader_record_pipeline_fields) / sizeof(shader_record_pipeline_fields[0]);
 
+#define ROW(name, shift, width, maximum, source) {"SHADER_RECORD_ROLE_" #name, shift, width, maximum, source},
+const struct shader_record_role shader_record_roles[] = { SHADER_RECORD_ROLES(ROW) };
+#undef ROW
+const size_t shader_record_role_count = sizeof(shader_record_roles) / sizeof(shader_record_roles[0]);
+/* the rows cover SHADER_RECORD_ROLES_MAX exactly and do not overlap, and each maximum fits its width */
+#define ROW(name, shift, width, maximum, source) +SHADER_RECORD_ROLE_##name
+_Static_assert((0 SHADER_RECORD_ROLES(ROW)) == SHADER_RECORD_ROLES_MAX, "SHADER_RECORD_ROLES against SHADER_RECORD_ROLES_MAX");
+#undef ROW
+#define ROW(name, shift, width, maximum, source) |SHADER_RECORD_ROLE_##name
+_Static_assert((0 SHADER_RECORD_ROLES(ROW)) == SHADER_RECORD_ROLES_MAX, "SHADER_RECORD_ROLES rows overlap");
+#undef ROW
+#define ROW(name, shift, width, maximum, source) && (maximum) >= 1 && (maximum) < (1 << (width))
+_Static_assert(1 SHADER_RECORD_ROLES(ROW), "a SHADER_RECORD_ROLES maximum does not fit its width");
+#undef ROW
+_Static_assert((SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(0) | SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(1) |
+	SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(2) | SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(3)) == SHADER_RECORD_ROLE_SAMPLES_SCENE,
+	"SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE against its row");
+
 size_t shader_record_pipeline_required_count(void)
 {
 	size_t i, n = 0;
@@ -162,7 +180,7 @@ static int vertex_key(const char *s, struct shader_record *r, struct shader_reco
 
 int shader_record_parse(const char *text, struct shader_record *r, struct shader_record_problem *p)
 {
-	char copy[1024], *fields[14], *save = NULL, *token;
+	char copy[1024], *fields[15], *save = NULL, *token;
 	int n = 0;
 
 	memset(r, 0, sizeof(*r));
@@ -172,11 +190,11 @@ int shader_record_parse(const char *text, struct shader_record *r, struct shader
 		return 0;
 	}
 	snprintf(copy, sizeof(copy), "%s", text);
-	for (token = strtok_r(copy, " \t\r", &save); token && n < 14; token = strtok_r(NULL, " \t\r", &save))
+	for (token = strtok_r(copy, " \t\r", &save); token && n < 15; token = strtok_r(NULL, " \t\r", &save))
 		fields[n++] = token;
 	if (token || !n)
 	{
-		note(p, SHADER_RECORD_SYNTAX, "line", -1, 0, 0, 0, token ? "more than 13 fields" : "empty");
+		note(p, SHADER_RECORD_SYNTAX, "line", -1, 0, 0, 0, token ? "more than 14 fields" : "empty");
 		return 0;
 	}
 	if (!strcmp(fields[0], "vs"))
@@ -231,12 +249,14 @@ int shader_record_parse(const char *text, struct shader_record *r, struct shader
 	else if (!strcmp(fields[0], "pipeline"))
 	{
 		size_t required = shader_record_pipeline_required_count(), i;
+		/* the line with every table field, and with ROLES after them */
+		size_t whole = 4 + shader_record_pipeline_field_count, with_roles = whole + 1;
 
 		r->kind = SHADER_RECORD_PIPELINE;
-		if ((size_t)n != 4 + required && (size_t)n != 4 + shader_record_pipeline_field_count)
+		if ((size_t)n != 4 + required && (size_t)n != whole && (size_t)n != with_roles)
 		{
-			note(p, SHADER_RECORD_SYNTAX, "pipeline", -1, n, (int64_t)(4 + required),
-				(int64_t)(4 + shader_record_pipeline_field_count), "a pipeline line has 11 or 13 fields");
+			note(p, SHADER_RECORD_SYNTAX, "pipeline", -1, n, (int64_t)(4 + required), (int64_t)with_roles,
+				"a pipeline line has 11, 13 or 14 fields");
 			return 0;
 		}
 		if (!vertex_key(fields[1], r, p))
@@ -269,6 +289,11 @@ int shader_record_parse(const char *text, struct shader_record *r, struct shader
 			if (shader_record_pipeline_column(i) >= (size_t)n)
 				*pipeline_member(r, shader_record_pipeline_fields[i].member) =
 					*pipeline_member(r, shader_record_pipeline_fields[i].default_member);
+		if ((size_t)n == with_roles && !number(fields[whole], 10, &r->roles))
+		{
+			note(p, SHADER_RECORD_SYNTAX, "roles", -1, 0, 0, 0, "not a decimal number");
+			return 0;
+		}
 	}
 	else
 	{
@@ -335,6 +360,8 @@ size_t shader_record_format(const struct shader_record *r, char *line)
 		length += (size_t)snprintf(line + length, SHADER_RECORD_LINE_MAX - length, " %u",
 			*pipeline_member((struct shader_record *)r, shader_record_pipeline_fields[i].member));
 	}
+	if (r->roles)
+		length += (size_t)snprintf(line + length, SHADER_RECORD_LINE_MAX - length, " %u", r->roles);
 	return length;
 }
 
@@ -431,6 +458,22 @@ int shader_record_admit(const struct shader_record *r, struct shader_record_prob
 				SHADER_RECORD_ATTRIBUTE_KIND_MAX, NULL);
 			return 0;
 		}
+	if (r->roles > SHADER_RECORD_ROLES_MAX)
+	{
+		note(p, SHADER_RECORD_OUT_OF_RANGE, "roles", -1, r->roles, 0, SHADER_RECORD_ROLES_MAX, NULL);
+		return 0;
+	}
+	for (i = 0; i < shader_record_role_count; i++)
+	{
+		const struct shader_record_role *role = &shader_record_roles[i];
+		uint32_t value = (r->roles >> role->shift) & ((1u << role->width) - 1);
+
+		if (value > role->maximum)
+		{
+			note(p, SHADER_RECORD_OUT_OF_RANGE, role->name, -1, value, 0, role->maximum, NULL);
+			return 0;
+		}
+	}
 	return 1;
 }
 

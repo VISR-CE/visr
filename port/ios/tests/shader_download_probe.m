@@ -27,7 +27,7 @@ static NSData *Compressed(NSData *data) {
 }
 static NSData *SignedIndex(NSInteger sequence, NSDictionary *descriptors) {
     NSData *payload=JSON(@{@"files":descriptors});
-    NSData *manifest=JSON(@{@"schema":@1,@"kind":@"shaders",@"channel":@"tester",@"sequence":@(sequence),@"minimum_engine":@1,@"maximum_engine":@1,@"compatibility":@"shader-lists-2",@"sha256":SHA(payload),@"notes":@"probe"});
+    NSData *manifest=JSON(@{@"schema":@1,@"kind":@"shaders",@"channel":@"tester",@"sequence":@(sequence),@"minimum_engine":@1,@"maximum_engine":@1,@"compatibility":@HOST_SHADER_PACK_COMPATIBILITY,@"sha256":SHA(payload),@"notes":@"probe"});
     uint8_t signature[64]; crypto_ed25519_sign(signature,secret,manifest.bytes,manifest.length);
     return JSON(@{@"manifest":[manifest base64EncodedStringWithOptions:0],@"signature":[[NSData dataWithBytes:signature length:64] base64EncodedStringWithOptions:0],@"payload":[payload base64EncodedStringWithOptions:0]});
 }
@@ -78,7 +78,7 @@ static NSURLSessionConfiguration *Configuration(id object,SEL selector) {
 /* Each Store() is the next launch's: trials an earlier one began are no longer this process's. */
 static HostDataPackStore *Store(NSString *root) {
     [HostDataPackStore forgetSharedStores];
-    return [[HostDataPackStore alloc] initWithRoot:root bundled:@"/bundled" kind:@"shaders" channel:@"tester" publicKey:[NSData dataWithBytes:public length:32] compatibility:@"shader-lists-2" validator:^BOOL(NSString *folder,NSError **error) {
+    return [[HostDataPackStore alloc] initWithRoot:root bundled:@"/bundled" kind:@"shaders" channel:@"tester" publicKey:[NSData dataWithBytes:public length:32] compatibility:@HOST_SHADER_PACK_COMPATIBILITY validator:^BOOL(NSString *folder,NSError **error) {
         (void)error; return host_shader_pack_validate(folder.fileSystemRepresentation,NULL,NULL);
     }];
 }

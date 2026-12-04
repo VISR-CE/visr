@@ -75,11 +75,11 @@ To roll a profile back, revert it on `main`, bump the revision and sign again: a
 
 ## Additive shader lists
 
-A shader feed uses kind `shaders` and compatibility `shader-lists-2`, independently of the replay guest hash. The source and bundled map-specific `.txt` lists stay plain text. The publisher emits a small signed index and compressed per-map downloads, with complete vertex and pixel dependencies for every pipeline in that map. Prepare additions from correctly attributed captures; do not assign mixed UI or multiplayer pipelines to another map.
+A shader feed uses kind `shaders` and a compatibility equal to the shader record format of the builds that read it, independently of the replay guest hash: `shader-lists-3` from 0.7.0, `shader-lists-2` for every release before it. A build reads feeds of its own format alone. The source and bundled map-specific `.txt` lists stay plain text. The publisher emits a small signed index and compressed per-map downloads, with complete vertex and pixel dependencies for every pipeline in that map. Prepare additions from correctly attributed captures; do not assign mixed UI or multiplayer pipelines to another map.
 
 ```sh
 python3 tools/data_pack.py --kind shaders --channel tester \
-  --sequence 1 --compatibility shader-lists-2 \
+  --sequence 1 --compatibility shader-lists-3 \
   --input /private/path/validated-shader-additions \
   --signing-key /private/path/signing-seed --output shaders.json
 ```
@@ -92,11 +92,13 @@ The index retains the signed envelope's manifest, signature, and payload fields.
 
 The publisher writes compressed assets before atomically replacing its local index and leaves existing asset files in that output directory. Generate each publication in a fresh staging directory and include exactly the indexed assets and updated publication receipt in the same `VISR-CE/visr-feeds` commit. While an upload is in progress, a client using a previous index may briefly receive a missing-asset response. That failure keeps the healthy snapshot and retries the current feed on the next check. Local publisher write ordering does not guarantee asset retention across deployments. Unchanged maps keep the same content address. Clients recheck retained raw files against the index and download only missing or changed maps. Corrupt retained files are downloaded again. All downloads run in the existing background update check; map loading and frame rendering do not fetch data. Partial downloads never activate. A complete set must pass the same native dependency validator before it becomes a pending snapshot for the next launch.
 
-Offline publication tools can still validate `shader-lists-1` envelopes. Clients using the per-map format require a `shader-lists-2` feed at the existing shader URL.
+Offline publication tools can still validate `shader-lists-1` envelopes. Releases before 0.7.0 require a `shader-lists-2` feed at the existing shader URL.
+
+The same input folder serves both formats. With `--compatibility shader-lists-2` the publisher writes each map as those builds read it: `ROLES` is dropped from every pipeline line and the records are sorted and deduplicated again (`shader-record feed`), so pipelines that differed only in `ROLES` become one line. A map without a `ROLES` field is published with the same bytes in both formats.
 
 ### Shader records
 
-One definition of a record serves the recorder's tools, the app's admission, the upload writer and the list tools: `port/runtime/shader_record.h`. A record is `vs HASH VARIANT MASK`, `ps HASH KEY` or `pipeline VERTEX.VARIANT.MASK PIXEL ...`. The pixel shader key is `struct nv2a_pixel_shader_key` (`port/linux/src/xgpu.h`); the table below is generated from the header's field table by `shader-record fields --markdown`, and a test fails when it differs. The struct has fixed-width members and static assertions against the table, so a field added to one and not the other does not compile.
+One definition of a record serves the recorder's tools, the app's admission, the upload writer and the list tools: `port/runtime/shader_record.h`. A record is `vs HASH VARIANT MASK`, `ps HASH KEY` or `pipeline VERTEX.VARIANT.MASK PIXEL ...`. A pipeline line has 11, 13 or 14 fields, counting the keyword: the 11-field form predates the alpha factors, and the fourteenth field is `ROLES`. The pixel shader key is `struct nv2a_pixel_shader_key` (`port/linux/src/xgpu.h`); the table below is generated from the header's field table by `shader-record fields --markdown`, and a test fails when it differs. The struct has fixed-width members and static assertions against the table, so a field added to one and not the other does not compile.
 
 <!-- shader-record fields -->
 | Bytes | Field | Source | Legal values |
@@ -133,7 +135,24 @@ A pipeline line's fields after its two shader names:
 | `attribute_kinds[16]` | the vertex attribute format per stream (GPU_ATTRIBUTE_*), 32 hex digits | 0-19 |
 | `alpha_source` | the alpha source factor (absent in the 11-field form, where it equals the matching color field) | 0-14 |
 | `alpha_destination` | the alpha destination factor (absent in the 11-field form, where it equals the matching color field) | 0-14 |
+| `roles` | what the pipeline's draw was for, the bits below (the 14-field form; absent when 0, and a build of `shader-lists-2` refuses a line that has it) | 0-8191 |
+
+The bits of `roles`:
+
+| Bits | Name | Meaning | Legal values |
+|---|---|---|---|
+| 0-1 | `SHADER_RECORD_ROLE_TARGET` | the target's kind: 0 not known, 1 the scene's color, 2 a plain BGRA8 target; 3 is refused | 0-2 |
+| 2 | `SHADER_RECORD_ROLE_HUD` | a HUD or UI draw | 0-1 |
+| 3 | `SHADER_RECORD_ROLE_DYNAMIC_LIGHT` | a dynamic light's draw | 0-1 |
+| 4 | `SHADER_RECORD_ROLE_TRACED_SHADOW` | a traced object shadow's apply draw | 0-1 |
+| 5 | `SHADER_RECORD_ROLE_HDR` | a draw in the HDR phase | 0-1 |
+| 6 | `SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST` | a HUD screen effect's first pass | 0-1 |
+| 7 | `SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST` | a HUD screen effect's last pass | 0-1 |
+| 8 | `SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION` | the environment lightmap pass with self-illumination | 0-1 |
+| 9-12 | `SHADER_RECORD_ROLE_SAMPLES_SCENE` | stages 0-3 sample the scene's own targets, one bit per stage from stage 0 | 0-15 |
 <!-- /shader-record fields -->
+
+`ROLES` says what the draw that made a pipeline was for. It is a decimal number, new in `shader-lists-3`, and its bits keep their meanings for as long as the format keeps its name. A line without the field reads as `ROLES` 0, and a record whose `ROLES` is 0 is written without it, so every `shader-lists-2` line is the same line in `shader-lists-3`. Two pipelines that differ only in `ROLES` are two records, because one pipeline can be drawn in two roles; sorting and deduplication keep both.
 
 Bytes 252 and up exist only in extended keys (a multisampled alpha test, a soft particle, per-pixel lighting). The app admits base keys, 252 bytes, alone; the warm-up derives every extended shader from its base record.
 
@@ -154,6 +173,7 @@ A file is **closed** when every pipeline's vertex and pixel records are in the s
 | `close --out FOLDER [--report FILE] [--base FOLDER]... [--also FOLDER]... DELTA...` | closes each map of the delta files; see below |
 | `canonical --out FOLDER FOLDER` | rewrites every list in canonical form and order |
 | `merge --out FOLDER LISTS FOLDER...` | the union of LISTS and the folders, closed and checked; writes nothing unless every map passes |
+| `feed --format FORMAT --out FOLDER FOLDER` | writes each map as a feed of FORMAT holds it: for `shader-lists-2`, `ROLES` dropped from every pipeline, then sorted and deduplicated; a map the format leaves unchanged is copied byte for byte |
 | `fields [--markdown]` | the field table |
 
 `tools/shader_lists.py merge` and `canonicalize` call `merge` and `canonical`, and change `port/shader-lists` only when the tool exits 0.
@@ -162,7 +182,9 @@ A file is **closed** when every pipeline's vertex and pixel records are in the s
 
 #### Shader feed gate
 
-`tools/data_pack.py` refuses to publish a shader snapshot unless the app of every release from `SHADER_FEED_FLOOR_TAG` on admits it. It builds each tag's own `shader_pack_probe.c` and `host_shader_pack.c` and runs the snapshot with that tag's bundled lists as the base, as the app does, and names the release that refuses. The floor is `visr-v0.6.15`: builds 0.6.12 to 0.6.14 bound the sampler type at 4 and refuse a whole snapshot that holds a type-5 record (a dynamic-resolution pooled target), keeping their bundled lists instead. Lowering the floor needs a reason in this section.
+`tools/data_pack.py` refuses to publish a shader snapshot unless the app of every release that reads its format admits it: for `shader-lists-2`, every release from `SHADER_FEED_FLOOR_TAG` up to the cutoff. It builds each tag's own `shader_pack_probe.c` and `host_shader_pack.c` and runs the snapshot with that tag's bundled lists as the base, as the app does, and names the release that refuses. The floor is `visr-v0.6.15`: builds 0.6.12 to 0.6.14 bound the sampler type at 4 and refuse a whole snapshot that holds a type-5 record (a dynamic-resolution pooled target), keeping their bundled lists instead. Lowering the floor needs a reason in this section.
+
+The cutoff is one entry in `SHADER_FEED_CUTOFFS`, keyed by the tag of the first release that reads the newer format: `visr-v0.7.0` reads `shader-lists-3`. Releases before the cutoff refuse a pipeline line of 14 fields, and a whole snapshot with it, so their feed is written without `ROLES` and checked against them alone; a `shader-lists-3` snapshot is checked against the releases from the cutoff on, which is none until 0.7.0 is tagged. A release that moves the cutoff changes that one entry.
 
 At launch the host freezes a canonical, deduplicated union of bundled records and downloaded additions. Bundled lists always remain. Existing local shader captures are appended by the game as before. Invalid or missing additions fall back to bundled lists.
 
@@ -259,10 +281,10 @@ Each run also stores `graphics.first` and `graphics.last`. Their `values` contai
 
 ## Shader observation curation
 
-`tools/shader_observations.py` validates gzip `ShaderObservation` exports before placing dependency-complete lists in a private review catalog. Supply `--asset`, `--metadata`, the approved `--guest-sha256` and `--output`. The metadata export contains `recordName`, `payloadSHA256`, `descriptorCount` and the fields duplicated from the asset; CloudKit creator metadata is not needed. Schema 1 uses descriptor ABI `shader-lists-2` and a shader-list identity of `shader-lists-2:SEQUENCE:SHA256` (`bundled` replaces the sequence for bundled lists).
+`tools/shader_observations.py` validates gzip `ShaderObservation` exports before placing dependency-complete lists in a private review catalog. Supply `--asset`, `--metadata`, the approved `--guest-sha256` and `--output`. The metadata export contains `recordName`, `payloadSHA256`, `descriptorCount` and the fields duplicated from the asset; CloudKit creator metadata is not needed. Schema 1 uses the uploading build's shader record format as its descriptor ABI, `shader-lists-2` before 0.7.0 and `shader-lists-3` from it, and a shader-list identity of `ABI:SEQUENCE:SHA256` (`bundled` replaces the sequence for bundled lists). `--descriptor-abi` selects which one a run accepts and defaults to `shader-lists-2`; a `shader-lists-2` upload with a 14-field pipeline line is rejected.
 
 The tool bounds compressed and decoded bytes, rejects duplicate JSON keys, verifies record and payload hashes, compares duplicated fields and runs the publisher's native admission validator. It rejects incomplete pipelines and unrelated dependencies. Dependencies accompany a contributed miss; they do not count as separate misses. Staging metadata records only the full map fingerprint, map key, descriptor ABI, renderer and SHA-256 hashes of contributed miss lines and the staged list. Rejected records leave a sanitized reason in `quarantine/`.
 
 The default stock catalog comes from the native attribution table of verified retail fingerprints. `--official` can supply a private JSON object mapping independently verified official full fingerprints to stock aliases. A client-supplied alias alone never proves a stock map. Verified stock files go to `stock/`; other maps go to `community/` under `m_` plus the first 60 fingerprint hex digits. Full fingerprints stay in metadata, and conflicting prefixes are quarantined. Keep catalogs for different descriptor ABIs separate. Run one curation process per catalog.
 
-Review stock candidates before running `tools/shader_lists.py merge` on the approved stock folder. Keep community files in their separate reviewed catalog. Do not automatically promote benchmark dependency candidates or merge the entire community catalog into the bundle. Signed `shader-lists-2` publication still permits at most 32 maps and 16 MiB total; select a bounded subset from the private catalog. Larger community distribution requires a future feed revision.
+Review stock candidates before running `tools/shader_lists.py merge` on the approved stock folder. Keep community files in their separate reviewed catalog. Do not automatically promote benchmark dependency candidates or merge the entire community catalog into the bundle. Signed shader feed publication still permits at most 32 maps and 16 MiB total; select a bounded subset from the private catalog. Larger community distribution requires a future feed revision.

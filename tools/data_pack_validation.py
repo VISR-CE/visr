@@ -195,7 +195,7 @@ def validate_payload(payload: bytes, kind: str, compatibility: str, *, shader_as
     if set(decoded) != {"files"} or not isinstance(decoded["files"], dict):
         raise ValueError("Pack payload has invalid fields")
     encoded = decoded["files"]
-    if kind == "shaders" and compatibility == SHADER_LISTS_FORMAT:
+    if kind == "shaders" and compatibility in data_pack.SHADER_INDEX_FORMATS:
         index = shader_index(payload)
         if shader_assets is None:
             raise ValueError("Shader index requires its compressed map assets")

@@ -1,4 +1,4 @@
-/* shader-record: check, explain, close, canonical and merge shader record files with the one contract
+/* shader-record: check, explain, close, canonical, merge and write feeds of shader record files with the one contract
    (port/runtime/shader_record.h). Built by tools/data_pack.py's helper; see docs/data-packs.md.
 
      shader-record fields [--markdown]
@@ -7,9 +7,10 @@
      shader-record close --out FOLDER [--report FILE] [--base FOLDER]... [--also FOLDER]... DELTA...
      shader-record canonical --out FOLDER FOLDER
      shader-record merge --out FOLDER LISTS FOLDER...
+     shader-record feed --format FORMAT --out FOLDER FOLDER
 
    Folders hold MAP.txt files. Exit 0 on success, 1 when a record is refused or a file cannot be written, 2 on
-   usage. Nothing is written to --out unless every map succeeds (merge, canonical). */
+   usage. Nothing is written to --out unless every map succeeds (merge, canonical, feed). */
 #include "../host/host_shader_pack.h"
 #include "../../runtime/shader_record.h"
 #include <dirent.h>
@@ -27,7 +28,8 @@ static int usage(void)
 {
 	fputs("usage: shader-record fields [--markdown] | explain FILE|LINE [HASH] | check [--lint] FOLDER [BASE] |\n"
 		"       close --out FOLDER [--report FILE] [--base FOLDER]... [--also FOLDER]... DELTA... |\n"
-		"       canonical --out FOLDER FOLDER | merge --out FOLDER LISTS FOLDER...\n", stderr);
+		"       canonical --out FOLDER FOLDER | merge --out FOLDER LISTS FOLDER... |\n"
+		"       feed --format FORMAT --out FOLDER FOLDER\n", stderr);
 	return 2;
 }
 
@@ -212,7 +214,8 @@ static int command_fields(int argc, char **argv)
 
 	if (argc > 1 || (argc && !markdown))
 		return usage();
-	/* the plain form is for scripts: OFFSET SIZE COUNT RULE MINIMUM MAXIMUM NAME, then the pipeline's NAME MAXIMUM */
+	/* the plain form is for scripts: OFFSET SIZE COUNT RULE MINIMUM MAXIMUM NAME, then the pipeline's NAME MAXIMUM, then
+	ROLES' rows as "role" NAME SHIFT WIDTH MAXIMUM */
 	if (markdown) printf("| Bytes | Field | Source | Legal values |\n|---|---|---|---|\n");
 	for (i = 0; i < shader_record_ps_field_count; i++)
 	{
@@ -247,6 +250,21 @@ static int command_fields(int argc, char **argv)
 		if (markdown) printf("| `%s` | %s%s | 0-%u |\n", f->name, f->source,
 			optional ? " (absent in the 11-field form, where it equals the matching color field)" : "", f->maximum);
 		else printf("pipeline\t%s\t%u\n", f->name, f->maximum);
+	}
+	if (markdown)
+		printf("| `roles` | what the pipeline's draw was for, the bits below (the 14-field form; absent when 0, and a build of "
+			"`%s` refuses a line that has it) | 0-%d |\n\nThe bits of `roles`:\n\n| Bits | Name | Meaning | Legal values |\n|---|---|---|---|\n",
+			SHADER_RECORD_FORMAT_BEFORE_ROLES, SHADER_RECORD_ROLES_MAX);
+	else printf("pipeline\troles\t%d\n", SHADER_RECORD_ROLES_MAX);
+	for (i = 0; i < shader_record_role_count; i++)
+	{
+		const struct shader_record_role *role = &shader_record_roles[i];
+		char bits[32];
+
+		if (role->width == 1) snprintf(bits, sizeof(bits), "%u", role->shift);
+		else snprintf(bits, sizeof(bits), "%u-%u", role->shift, role->shift + role->width - 1);
+		if (markdown) printf("| %s | `%s` | %s | 0-%u |\n", bits, role->name, role->source, role->maximum);
+		else printf("role\t%s\t%u\t%u\t%u\n", role->name, role->shift, role->width, role->maximum);
 	}
 	return 0;
 }
@@ -305,7 +323,15 @@ static void explain_record(const struct shader_record *r)
 		printf("  attribute_kinds=");
 		for (i = 0; i < SHADER_RECORD_ATTRIBUTES; i++)
 			printf("%02x", r->attribute_kinds[i]);
-		printf("\n");
+		printf("\n  roles=%u (0-%d)\n", r->roles, SHADER_RECORD_ROLES_MAX);
+		for (i = 0; i < shader_record_role_count; i++)
+		{
+			const struct shader_record_role *role = &shader_record_roles[i];
+			uint32_t value = (r->roles >> role->shift) & ((1u << role->width) - 1);
+
+			if (value)
+				printf("    %s=%u: %s\n", role->name, value, role->source);
+		}
 	}
 	if (shader_record_admit(r, &problem) && shader_record_lint(r, &problem))
 		printf("  admitted\n");
@@ -708,6 +734,81 @@ static int command_rebuild(int argc, char **argv, int canonical_only)
 	return canonical_only ? rebuild(out, NULL, argv + 2, argc - 2, 1) : rebuild(out, argv[2], argv + 3, argc - 3, 0);
 }
 
+/* ---- feed ---- */
+
+/* Writes every map of FOLDER into OUT as a feed of FORMAT holds it (shader_record_set_as_format). A map the
+   format leaves unchanged is copied byte for byte, so a feed of lists without ROLES is the same in every format. */
+static int command_feed(int argc, char **argv)
+{
+	const char *format = NULL, *out = NULL, *folder = NULL;
+	char names[MAX_MAPS][64];
+	struct shader_record_set results[MAX_MAPS];
+	int rewritten[MAX_MAPS], i, n, ok = 1;
+
+	for (i = 0; i < argc; i++)
+	{
+		if (!strcmp(argv[i], "--format") && i + 1 < argc) format = argv[++i];
+		else if (!strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
+		else if (argv[i][0] != '-' && !folder) folder = argv[i];
+		else return usage();
+	}
+	if (!format || !out || !folder)
+		return usage();
+	memset(results, 0, sizeof(results));
+	n = list_maps(folder, names, MAX_MAPS);
+	if (!n)
+	{
+		fprintf(stderr, "%s: no MAP.txt files\n", folder);
+		ok = 0;
+	}
+	for (i = 0; i < n; i++)
+	{
+		char path[1200];
+		int bad = 0;
+
+		map_path(path, sizeof(path), folder, names[i]);
+		if (!read_records(path, &results[i], 1, &bad) || bad)
+			ok = 0;
+		else if (!shader_record_set_as_format(&results[i], format, &rewritten[i]))
+		{
+			fprintf(stderr, "%s: this source writes %s and %s feeds, not %s\n", path, SHADER_RECORD_FORMAT,
+				SHADER_RECORD_FORMAT_BEFORE_ROLES, format);
+			ok = 0;
+		}
+	}
+	for (i = 0; ok && i < n; i++)
+	{
+		char path[1200], target[1200];
+		size_t size = 0;
+		char *text;
+		FILE *file;
+
+		if (rewritten[i])
+		{
+			ok = write_map(out, names[i], &results[i]);
+			continue;
+		}
+		map_path(path, sizeof(path), folder, names[i]);
+		map_path(target, sizeof(target), out, names[i]);
+		mkdir(out, 0755);
+		text = read_text(path, &size);
+		file = text ? fopen(target, "wb") : NULL;
+		if (!file || fwrite(text, 1, size, file) != size)
+		{
+			fprintf(stderr, "%s: cannot write\n", target);
+			ok = 0;
+		}
+		if (file && fclose(file))
+			ok = 0;
+		free(text);
+	}
+	for (i = 0; i < n; i++)
+		shader_record_set_free(&results[i]);
+	if (!ok)
+		fputs("shader-record: refused\n", stderr);
+	return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2)
@@ -718,5 +819,6 @@ int main(int argc, char **argv)
 	if (!strcmp(argv[1], "close")) return command_close(argc - 2, argv + 2);
 	if (!strcmp(argv[1], "canonical")) return command_rebuild(argc - 2, argv + 2, 1);
 	if (!strcmp(argv[1], "merge")) return command_rebuild(argc - 2, argv + 2, 0);
+	if (!strcmp(argv[1], "feed")) return command_feed(argc - 2, argv + 2);
 	return usage();
 }

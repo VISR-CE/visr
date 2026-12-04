@@ -25,6 +25,9 @@ DUPLICATED = ("schema", "mapFingerprint", "mapKey", "mapFormat", "model", "platf
 FIELDS = set(DUPLICATED) | {"nonce", "descriptors", "dependencies"}
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9,._:+-]{0,159}\Z")
+# The descriptor ABIs an upload may name, a build's shader record format: released builds send the first until the
+# cutoff release (data_pack.SHADER_FEED_CUTOFFS), whose format adds ROLES to a pipeline line.
+ABIS = data_pack.SHADER_INDEX_FORMATS
 
 
 def digest(raw):
@@ -78,7 +81,8 @@ def admit(lines):
         data_pack.validate_shaders(temporary)
 
 
-def canonical(line):
+def canonical(line, descriptor_abi=ABIS[0]):
+    """the line is written exactly as the app writes it; its values are the native validator's to check"""
     if not isinstance(line, str) or len(line) > 639 or not line or not line.isascii():
         return False
     fields = line.split(" ")
@@ -89,17 +93,21 @@ def canonical(line):
             return fields[2] == str(int(fields[2])) and fields[3] == format(int(fields[3], 16), "x")
         if fields[0] == "ps" and len(fields) == 3:
             return True
-        if fields[0] == "pipeline" and len(fields) == 13:
+        # (a pipeline's ROLES, the fourteenth field, exists from shader-lists-3 and is never written as 0)
+        if fields[0] == "pipeline" and (len(fields) == 13 or (len(fields) == 14 and descriptor_abi != ABIS[0])):
             vertex = fields[1].split(".")
             return (len(vertex) == 3 and vertex[1] == str(int(vertex[1])) and
                     vertex[2] == format(int(vertex[2], 16), "x") and
-                    all(fields[index] == str(int(fields[index])) for index in (*range(3, 10), 11, 12)))
+                    all(fields[index] == str(int(fields[index])) for index in (*range(3, 10), *range(11, len(fields)))) and
+                    (len(fields) == 13 or fields[13] != "0"))
     except ValueError:
         pass
     return False
 
 
-def validate(asset, metadata, *, guest_sha256, descriptor_abi="shader-lists-2", official=None):
+def validate(asset, metadata, *, guest_sha256, descriptor_abi=ABIS[0], official=None):
+    if descriptor_abi not in ABIS:
+        raise ValueError("unsupported descriptor ABI")
     raw = decode(asset)
     payload_hash = digest(raw)
     value = load_json(raw)
@@ -123,7 +131,7 @@ def validate(asset, metadata, *, guest_sha256, descriptor_abi="shader-lists-2", 
             not re.fullmatch(r"cache-(0|[1-9][0-9]{0,9})", value["mapFormat"]) or
             int(value["mapFormat"][6:]) > 4294967295 or
             not isinstance(value["nonce"], str) or not re.fullmatch(r"[0-9a-f]{32}", value["nonce"]) or
-            not re.fullmatch(r"shader-lists-2:(bundled|0|[1-9][0-9]{0,19}):[0-9a-f]{64}", value["shaderListID"])):
+            not re.fullmatch(re.escape(descriptor_abi) + r":(bundled|0|[1-9][0-9]{0,19}):[0-9a-f]{64}", value["shaderListID"])):
         raise ValueError("unsupported identity")
     fingerprint = value["mapFingerprint"]
     stock = (official_maps() if official is None else official).get(fingerprint)
@@ -134,7 +142,7 @@ def validate(asset, metadata, *, guest_sha256, descriptor_abi="shader-lists-2", 
         raise ValueError("unverified map alias")
     for key, maximum in (("descriptors", 256), ("dependencies", 512)):
         lines = value[key]
-        if (not isinstance(lines, list) or len(lines) > maximum or not all(canonical(line) for line in lines)
+        if (not isinstance(lines, list) or len(lines) > maximum or not all(canonical(line, descriptor_abi) for line in lines)
                 or lines != sorted(set(lines))):
             raise ValueError("noncanonical descriptor list")
     if (not value["descriptors"] or set(value["descriptors"]) & set(value["dependencies"]) or
@@ -223,7 +231,9 @@ def main(argv=None):
     parser.add_argument("--metadata", required=True, type=Path)
     parser.add_argument("--asset", required=True, type=Path)
     parser.add_argument("--guest-sha256", required=True)
-    parser.add_argument("--descriptor-abi", default="shader-lists-2")
+    parser.add_argument("--descriptor-abi", default=ABIS[0], choices=ABIS,
+                        help=f"the descriptor ABI the uploads name: {ABIS[-1]} from the first release that has it, "
+                             "%(default)s from every build before; keep one catalog for each")
     parser.add_argument("--official", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)

@@ -2,7 +2,9 @@
 
 Bug classes this covers: two definitions of one layout drift apart (the struct against the table); the tool step
 validates less than the gate after it (merge against check); a diagnosis from a mislabeled byte (explain); records
-that depend on state outside the file (close); a reader refuses what a writer produced (round trip, reduce).
+that depend on state outside the file (close); a reader refuses what a writer produced (round trip, reduce, a
+pipeline line at each of its lengths, a feed written for the builds before ROLES); a ROLES bit that changes
+meaning (the bit table pinned).
 """
 import json
 import random
@@ -62,7 +64,7 @@ def table():
     rows = {}
     for line in run("fields", check=True).stdout.splitlines():
         parts = line.split("\t")
-        if parts[0] != "pipeline":
+        if parts[0] not in ("pipeline", "role"):
             offset, size, count, rule, minimum, maximum, name = parts
             rows[name] = (int(offset), int(size), int(count), rule, int(minimum), int(maximum))
     return rows
@@ -73,8 +75,8 @@ ROWS = {name: (row[0], row[1], row[2]) for name, row in TABLE.items()}
 VS = "vs 00000000000000aa 0 0"
 
 
-def pipeline(pixel, vertex="00000000000000aa.0.0", fields="0 0 0 0 15 0 1", kinds="00" * 16, alpha="0 0"):
-    return f"pipeline {vertex} {pixel} {fields} {kinds} {alpha}".rstrip()
+def pipeline(pixel, vertex="00000000000000aa.0.0", fields="0 0 0 0 15 0 1", kinds="00" * 16, alpha="0 0", roles=""):
+    return f"pipeline {vertex} {pixel} {fields} {kinds} {alpha} {roles}".rstrip()
 
 
 def folder_with(tmp_path, text, name="a10.txt", sub="in"):
@@ -98,7 +100,9 @@ def probes(tmp_path_factory):
 
 
 def corpus():
-    """records that set each field of each kind to its minimum, its maximum and one past each, and malformed forms"""
+    """records that set each field of each kind to its minimum, its maximum and one past each, and malformed forms.
+    Every line here is a shader-lists-2 line or a malformed one of at most 13 fields; a pipeline line of 14 fields
+    is shader-lists-3's (roles_corpus)."""
     cases = []
     base = key(2, fog_enable=1)
 
@@ -146,7 +150,6 @@ def corpus():
         cases.append((f"pipeline alpha {alpha}", pipeline("{ps}", alpha=alpha)))
     cases.append(("pipeline 11 fields", pipeline("{ps}", alpha="")))
     cases.append(("pipeline 12 fields", pipeline("{ps}", alpha="0")))
-    cases.append(("pipeline 14 fields", pipeline("{ps}", alpha="0 0 0")))
     for position in range(16):
         for value in ("13", "14", "00"):
             kinds = ["00"] * 16
@@ -187,6 +190,80 @@ def test_the_contract_admits_and_refuses_exactly_what_the_legacy_validator_did(t
     assert accepted > 40 and refused > 150  # the corpus bites in both directions
 
 
+ROLES_MAX = 0x1fff
+
+
+def roles_corpus():
+    """pipeline lines of 14 fields, and what the contract makes of each: (label, line, admitted)"""
+    cases = [(f"roles {value}", pipeline("{ps}", roles=str(value)), admitted) for value, admitted in (
+        (0, True), (1, True), (2, True), (3, False), (4, True), (ROLES_MAX - 1, True), (ROLES_MAX, False),
+        (ROLES_MAX + 1, False), (ROLES_MAX + 2, False), (4294967295, False))]
+    cases += [(f"roles bit {bit}", pipeline("{ps}", roles=str(1 << bit)), True) for bit in range(13)]
+    cases += [(f"roles {text!r}", pipeline("{ps}", roles=text), False) for text in ("x", "-1", "0x4", "4294967296", "4.0")]
+    cases.append(("roles with leading zeros", pipeline("{ps}", roles="004"), True))
+    cases.append(("15 fields", pipeline("{ps}", roles="4 0"), False))
+    return cases
+
+
+def test_a_line_with_roles_is_refused_by_the_legacy_validator_and_judged_by_the_role_table(tmp_path, probes):
+    """shader-lists-3 beside the pinned shader-lists-2 corpus: the builds before ROLES refuse every 14-field line,
+    which is why their feeds are written without it"""
+    legacy, current = probes
+    pixel_line = ps(key(2, fog_enable=1))
+    for label, line, admitted in roles_corpus():
+        folder = folder_with(tmp_path, wrap(line, pixel_line), sub="case")
+        verdicts = [subprocess.run([str(probe), str(folder)], capture_output=True).returncode == 0 for probe in (legacy, current)]
+        assert verdicts == [False, admitted], label
+        shutil.rmtree(folder)
+
+
+def test_roles_out_of_range_name_the_field(tmp_path):
+    body = key(2)
+    for roles, message in ((ROLES_MAX + 1, f"roles={ROLES_MAX + 1}, allowed 0-{ROLES_MAX}"),
+                           (7, "SHADER_RECORD_ROLE_TARGET=3, allowed 0-2")):
+        folder = folder_with(tmp_path, "\n".join([VS, ps(body), pipeline(fnv(body), roles=str(roles)), ""]), sub=f"r{roles}")
+        result = run("check", str(folder))
+        assert result.returncode == 1 and f"a10.txt:3: {message}" in result.stderr
+
+
+# name, first bit, width, largest value. A row here changes only with a new SHADER_RECORD_FORMAT: lists and feeds
+# hold these bits as numbers.
+PINNED_ROLES = [
+    ("SHADER_RECORD_ROLE_TARGET", 0, 2, 2),
+    ("SHADER_RECORD_ROLE_HUD", 2, 1, 1),
+    ("SHADER_RECORD_ROLE_DYNAMIC_LIGHT", 3, 1, 1),
+    ("SHADER_RECORD_ROLE_TRACED_SHADOW", 4, 1, 1),
+    ("SHADER_RECORD_ROLE_HDR", 5, 1, 1),
+    ("SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST", 6, 1, 1),
+    ("SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST", 7, 1, 1),
+    ("SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION", 8, 1, 1),
+    ("SHADER_RECORD_ROLE_SAMPLES_SCENE", 9, 4, 15),
+]
+PINNED_FORMAT = "shader-lists-3"
+
+
+def test_the_role_bits_are_pinned_against_the_header(tmp_path):
+    header = (ROOT / "port/runtime/shader_record.h").read_text()
+    assert re.search(r'#define SHADER_RECORD_FORMAT "([^"]+)"', header)[1] == PINNED_FORMAT
+    rows = re.findall(r"^\tX\((\w+), (\d+), (\d+), (\d+), \"", header[header.index("#define SHADER_RECORD_ROLES(X)"):], re.M)
+    assert [("SHADER_RECORD_ROLE_" + name, int(shift), int(width), int(maximum)) for name, shift, width, maximum in rows] == PINNED_ROLES
+    printed = [line.split("\t")[1:] for line in run("fields", check=True).stdout.splitlines() if line.startswith("role\t")]
+    assert [(name, int(shift), int(width), int(maximum)) for name, shift, width, maximum in printed] == PINNED_ROLES
+    assert ["pipeline", "roles", str(ROLES_MAX)] in [line.split("\t") for line in run("fields", check=True).stdout.splitlines()]
+    # the constants code uses are the table's masks, and the target's values are 0, 1 and 2
+    source = tmp_path / "roles.c"
+    source.write_text(f'#include <stdio.h>\n#include "{ROOT / "port/runtime/shader_record.h"}"\nint main(void)\n{{\n'
+                      + "".join(f'\tprintf("%d\\n", {name});\n' for name, _, _, _ in PINNED_ROLES)
+                      + '\tprintf("%d %d %d %d\\n", SHADER_RECORD_ROLES_MAX, SHADER_RECORD_TARGET_UNKNOWN, SHADER_RECORD_TARGET_SCENE, '
+                        'SHADER_RECORD_TARGET_BGRA8);\n'
+                      + '\tprintf("%d %d\\n", SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(0), SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(3));\n'
+                      + "\treturn 0;\n}\n")
+    binary = tmp_path / "roles"
+    cc.build([source], output=binary, std="c11")
+    out = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.splitlines()
+    assert out == [str(((1 << width) - 1) << shift) for _, shift, width, _ in PINNED_ROLES] + [f"{ROLES_MAX} 0 1 2", "512 4096"]
+
+
 def real_files():
     files = sorted((ROOT / "port/shader-lists").glob("*.txt"))
     files += sorted(path for path in FIXTURES.rglob("*.txt"))
@@ -204,6 +281,20 @@ def test_the_contract_agrees_with_the_legacy_validator_on_every_real_file(tmp_pa
 
 def test_the_bundled_lists_pass_admission_and_lint():
     assert run("check", "--lint", str(ROOT / "port/shader-lists")).returncode == 0
+
+
+def test_the_bundled_lists_are_the_same_bytes_in_both_formats(tmp_path, probes):
+    """shader-lists-3 changed no bundled list: each is a file the validator from before the contract admits, the
+    canonical form writes it back byte for byte, and so does the feed written for the builds before ROLES"""
+    legacy, _ = probes
+    lists = ROOT / "port/shader-lists"
+    before = {path.name: path.read_bytes() for path in lists.glob("*.txt")}
+    assert len(before) > 20
+    assert subprocess.run([str(legacy), str(lists)], capture_output=True).returncode == 0
+    assert run("canonical", "--out", str(tmp_path / "canonical"), str(lists)).returncode == 0
+    assert run("feed", "--format", "shader-lists-2", "--out", str(tmp_path / "feed"), str(lists)).returncode == 0
+    for sub in ("canonical", "feed"):
+        assert {path.name: path.read_bytes() for path in (tmp_path / sub).glob("*.txt")} == before
 
 
 # ---- refusals name the field ----
@@ -283,7 +374,10 @@ def test_explain_names_the_bytes_the_misreadings_confused(tmp_path):
 def test_explain_a_line_decodes_each_kind():
     assert "variant=1" in run("explain", "vs 00000000000000aa 1 0", check=True).stdout
     out = run("explain", pipeline("1" * 16, fields="1 5 0 0 7 0 0"), check=True).stdout
-    assert "blend=1 " in out and "source=5 " in out
+    assert "blend=1 " in out and "source=5 " in out and "roles=0 " in out
+    out = run("explain", pipeline("1" * 16, roles=str(2 | 4 | 1 << 10)), check=True).stdout
+    assert "roles=1030 " in out and "SHADER_RECORD_ROLE_TARGET=2:" in out and "SHADER_RECORD_ROLE_HUD=1:" in out
+    assert "SHADER_RECORD_ROLE_SAMPLES_SCENE=2:" in out and "SHADER_RECORD_ROLE_HDR" not in out
 
 
 # ---- close ---------------------------------------------------------------
@@ -517,20 +611,97 @@ TAGGED = bool(data_pack.released_shader_validators())
 
 @pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
 def test_the_gate_passes_the_bundled_lists_and_refuses_a_sampler_type_of_six_naming_the_release(tmp_path):
-    assert data_pack.validate_shaders_with_released_apps(ROOT / "port/shader-lists")[0] == "visr-v0.6.15"
+    assert data_pack.validate_shaders_with_released_apps(ROOT / "port/shader-lists", "shader-lists-2")[0] == "visr-v0.6.15"
     bad = folder_with(tmp_path, f"{ps(key(2, sampler_type=[6, 0, 0, 0]))}\n")
     with pytest.raises(ValueError, match="visr-v0.6.15 would refuse this shader snapshot"):
-        data_pack.validate_shaders_with_released_apps(bad)
+        data_pack.validate_shaders_with_released_apps(bad, "shader-lists-2")
 
 
 @pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
 def test_builds_before_the_floor_refuse_a_sampler_type_of_five_and_those_from_it_on_admit_it(tmp_path, monkeypatch):
     """why the floor is 0.6.15: 0.6.12 to 0.6.14 bound the sampler type at 4 and refuse a whole snapshot"""
     five = folder_with(tmp_path, f"{ps(key(2, sampler_type=[5, 0, 0, 0]))}\n")
-    assert data_pack.validate_shaders_with_released_apps(five)[0] == "visr-v0.6.15"
+    assert data_pack.validate_shaders_with_released_apps(five, "shader-lists-2")[0] == "visr-v0.6.15"
     monkeypatch.setattr(data_pack, "SHADER_FEED_FLOOR_TAG", "visr-v0.6.12")
     with pytest.raises(ValueError, match=r"visr-v0\.6\.1[234] would refuse"):
-        data_pack.validate_shaders_with_released_apps(five)
+        data_pack.validate_shaders_with_released_apps(five, "shader-lists-2")
+
+
+# ---- the cutoff: which releases read which format ----
+
+def header_format(name):
+    return re.search(rf'#define {name} "([^"]+)"', (ROOT / "port/runtime/shader_record.h").read_text())[1]
+
+
+def test_the_cutoff_table_names_the_headers_formats():
+    """a format bump without a cutoff entry, or a cutoff that names another format, fails here"""
+    formats = [data_pack.SHADER_FEED_FLOOR_FORMAT, *data_pack.SHADER_FEED_CUTOFFS.values()]
+    assert formats[-1] == header_format("SHADER_RECORD_FORMAT")
+    assert data_pack.SHADER_FEED_FLOOR_FORMAT == header_format("SHADER_RECORD_FORMAT_BEFORE_ROLES")
+    assert len(set(formats)) == len(formats) and tuple(formats) == data_pack.SHADER_INDEX_FORMATS
+    assert all(data_pack.release_version(tag) > data_pack.release_version(data_pack.SHADER_FEED_FLOOR_TAG)
+               for tag in data_pack.SHADER_FEED_CUTOFFS)
+    assert list(data_pack.SHADER_FEED_CUTOFFS.items()) == [("visr-v0.7.0", "shader-lists-3")]
+
+
+def test_each_format_is_checked_against_the_releases_that_read_it():
+    assert data_pack.shader_feed_releases("shader-lists-2") == ("visr-v0.6.15", "visr-v0.7.0")
+    assert data_pack.shader_feed_releases("shader-lists-1") == ("visr-v0.6.15", "visr-v0.7.0")
+    assert data_pack.shader_feed_releases("shader-lists-3") == ("visr-v0.7.0", None)
+    with pytest.raises(ValueError, match="no release reads shader-lists-4"):
+        data_pack.shader_feed_releases("shader-lists-4")
+
+
+def roles_snapshot(tmp_path):
+    """a closed file with one pipeline in three roles, and the same file as the builds before ROLES take it"""
+    body = key(2)
+    lines = [VS, ps(body), pipeline(fnv(body)), pipeline(fnv(body), roles="4"), pipeline(fnv(body), roles="1026")]
+    return folder_with(tmp_path, "\n".join(lines) + "\n", sub="roles"), [VS, ps(body), pipeline(fnv(body))]
+
+
+@pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
+def test_releases_before_the_cutoff_refuse_roles_and_admit_the_feed_written_for_them(tmp_path, monkeypatch):
+    """the cutoff moved onto a real tag, so both sides of it have releases to ask"""
+    snapshot, without = roles_snapshot(tmp_path)
+    monkeypatch.setattr(data_pack, "SHADER_FEED_CUTOFFS", {"visr-v0.6.20": "shader-lists-3"})
+    before = data_pack.released_shader_validators(*data_pack.shader_feed_releases("shader-lists-2"))
+    after = data_pack.released_shader_validators(*data_pack.shader_feed_releases("shader-lists-3"))
+    assert [tag for tag, _, _ in before][0] == "visr-v0.6.15" and [tag for tag, _, _ in before][-1] == "visr-v0.6.19"
+    assert after[0][0] == "visr-v0.6.20"
+    with pytest.raises(ValueError, match="visr-v0.6.15 would refuse this shader snapshot"):
+        data_pack.validate_shaders_with_released_apps(snapshot, "shader-lists-2")
+    files = data_pack.shader_feed_files({"a10.txt": (snapshot / "a10.txt").read_bytes()}, "shader-lists-2")
+    assert read_entries(folder_with(tmp_path, files["a10.txt"].decode(), sub="written") / "a10.txt") == without
+    assert data_pack.validate_shaders_with_released_apps(tmp_path / "written", "shader-lists-2")[-1] == "visr-v0.6.19"
+
+
+@pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
+def test_a_format_whose_first_release_is_not_tagged_has_no_release_to_ask(tmp_path):
+    snapshot, _ = roles_snapshot(tmp_path)
+    if not data_pack.released_shader_validators("visr-v0.7.0"):
+        assert data_pack.validate_shaders_with_released_apps(snapshot, "shader-lists-3") == []
+
+
+def test_publishing_for_the_builds_before_roles_drops_them_and_the_current_format_keeps_them(tmp_path):
+    import base64
+    import data_pack_validation
+    snapshot, without = roles_snapshot(tmp_path)
+    seed = tmp_path / "seed"
+    seed.write_bytes(bytes(range(32)))
+    seed.chmod(0o600)
+    published = {}
+    for compatibility in ("shader-lists-2", "shader-lists-3"):
+        output = tmp_path / compatibility / "shaders.json"
+        output.parent.mkdir()
+        data_pack.main(["--kind", "shaders", "--channel", "tester", "--sequence", "1", "--compatibility", compatibility,
+                        "--input", str(snapshot), "--output", str(output), "--signing-key", str(seed),
+                        "--released-apps", "skip"])
+        payload = base64.b64decode(json.loads(output.read_bytes())["payload"])
+        assets = {path.name: path.read_bytes() for path in (output.parent / "shader-maps").iterdir()}
+        files = data_pack_validation.validate_payload(payload, "shaders", compatibility, shader_assets=assets)
+        published[compatibility] = [line for line in files["a10.txt"].decode().splitlines() if line and not line.startswith("#")]
+    assert published["shader-lists-2"] == without
+    assert published["shader-lists-3"] == read_entries(snapshot / "a10.txt")
 
 
 # ---- the tool's round trip ----
@@ -549,13 +720,25 @@ def random_key(rng):
     return struct.pack("<57I", *words) + struct.pack("<I", modes) + tail + compare + rest
 
 
+def random_roles(rng):
+    """a legal ROLES value: any bits with a target kind of 0-2; 0 is written as no field"""
+    return (rng.getrandbits(11) << 2) | rng.randint(0, 2)
+
+
+def random_pipeline(rng, body, roles=None):
+    """a pipeline line of 13 fields, or 14 when it has ROLES"""
+    roles = random_roles(rng) if roles is None else roles
+    return pipeline(fnv(body), fields=" ".join(str(rng.randint(0, hi)) for hi in (1, 14, 14, 4, 15, 15, 1)),
+                    kinds="".join(f"{rng.randint(0, 19):02x}" for _ in range(16)),
+                    alpha=f"{rng.randint(0, 14)} {rng.randint(0, 14)}", roles=str(roles) if roles else "")
+
+
 def test_records_written_in_range_round_trip_through_check_canonical_and_close(tmp_path):
     rng = random.Random(7)
     keys = [random_key(rng) for _ in range(60)]
     lines = [VS] + [ps(body) for body in keys]
-    lines += [pipeline(fnv(body), fields=" ".join(str(rng.randint(0, hi)) for hi in (1, 14, 14, 4, 15, 15, 1)),
-                       kinds="".join(f"{rng.randint(0, 19):02x}" for _ in range(16)),
-                       alpha=f"{rng.randint(0, 14)} {rng.randint(0, 14)}") for body in keys]
+    lines += [random_pipeline(rng, body, roles=0) for body in keys[:20]] + [random_pipeline(rng, body) for body in keys[20:]]
+    assert {len(line.split()) for line in lines if line.startswith("pipeline")} == {13, 14}
     folder = folder_with(tmp_path, "\n".join(lines) + "\n")
     assert run("check", "--lint", str(folder)).returncode == 0
     canonical = tmp_path / "canonical"
@@ -564,6 +747,83 @@ def test_records_written_in_range_round_trip_through_check_canonical_and_close(t
     assert report["unresolved_pipelines"] == 0
     assert run("check", "--lint", str(out)).returncode == 0
     assert sorted(read_entries(out / "a10.txt")) == sorted(read_entries(canonical / "a10.txt"))
+
+
+def test_a_pipeline_line_of_each_length_is_read_and_written_back_in_one_form(tmp_path):
+    """11 fields (before the alpha factors), 13, and 14 (ROLES): what the tool writes for each is what it reads
+    back unchanged, a ROLES of 0 is never written, and every line written is one the app admits"""
+    body = key(2)
+    eleven = pipeline(fnv(body), fields="1 4 5 0 15 0 1", alpha="")
+    cases = [(eleven, pipeline(fnv(body), fields="1 4 5 0 15 0 1", alpha="4 5")),
+             (pipeline(fnv(body), alpha="2 3"), pipeline(fnv(body), alpha="2 3")),
+             (pipeline(fnv(body), alpha="6 7", roles="0"), pipeline(fnv(body), alpha="6 7")),
+             (pipeline(fnv(body), alpha="8 9", roles="0042"), pipeline(fnv(body), alpha="8 9", roles="42")),
+             (pipeline(fnv(body), alpha="8 9", roles=str(ROLES_MAX - 1)), pipeline(fnv(body), alpha="8 9", roles=str(ROLES_MAX - 1)))]
+    assert [len(read.split()) for read, _ in cases] == [11, 13, 14, 14, 14]
+    folder = folder_with(tmp_path, "\n".join([VS, ps(body)] + [read for read, _ in cases]) + "\n")
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert run("canonical", "--out", str(first), str(folder)).returncode == 0
+    written = [line for line in read_entries(first / "a10.txt") if line.startswith("pipeline")]
+    assert sorted(written) == sorted(expected for _, expected in cases)
+    assert run("canonical", "--out", str(second), str(first)).returncode == 0
+    assert (second / "a10.txt").read_bytes() == (first / "a10.txt").read_bytes()
+    assert run("check", "--lint", str(first)).returncode == 0
+    assert subprocess.run([str(data_pack.shader_pack_probe()), str(first)], capture_output=True).returncode == 0
+
+
+def test_pipelines_that_differ_only_in_roles_are_all_kept(tmp_path):
+    """one pipeline drawn in two roles is two records, through canonical, close and merge, in one order"""
+    body = key(2)
+    three = [pipeline(fnv(body)), pipeline(fnv(body), roles="1030"), pipeline(fnv(body), roles="4")]
+    folder = folder_with(tmp_path, "\n".join([VS, ps(body), three[1], three[2], three[0], three[1]]) + "\n")
+    assert run("canonical", "--out", str(tmp_path / "canonical"), str(folder)).returncode == 0
+    out, report = close(tmp_path, folder)
+    lists = tmp_path / "lists"
+    lists.mkdir()
+    shader_lists.merge([folder], lists)
+    for written in (tmp_path / "canonical", out, lists):
+        assert read_entries(written / "a10.txt") == [VS, ps(body), *three]
+    assert report["maps"]["a10"]["pipelines_closed"] == 3
+
+
+def test_the_feed_for_the_builds_before_roles_is_one_their_validator_admits(tmp_path, probes):
+    """the old-feed writer: ROLES dropped from every pipeline, then sorted and deduplicated; the validator from
+    before the contract holds the shader-lists-2 rules"""
+    legacy, current = probes
+    rng = random.Random(13)
+    keys = [random_key(rng) for _ in range(30)]
+    pipelines = [random_pipeline(rng, body) for body in keys]
+    pipelines += [" ".join(line.split()[:13] + [str(random_roles(rng) or 4)]) for line in pipelines]  # the same, in another role
+    folder = folder_with(tmp_path, "\n".join([VS] + [ps(body) for body in keys] + pipelines) + "\n")
+    canonical = tmp_path / "canonical"
+    assert run("canonical", "--out", str(canonical), str(folder)).returncode == 0
+    assert subprocess.run([str(current), str(canonical)], capture_output=True).returncode == 0
+    assert subprocess.run([str(legacy), str(canonical)], capture_output=True).returncode != 0
+    feed = tmp_path / "feed"
+    assert run("feed", "--format", "shader-lists-2", "--out", str(feed), str(canonical)).returncode == 0
+    assert subprocess.run([str(legacy), str(feed)], capture_output=True).returncode == 0
+    written = read_entries(feed / "a10.txt")
+    expected = sorted({" ".join(line.split()[:13]) for line in pipelines})
+    assert [line for line in written if line.startswith("pipeline")] == expected and len(expected) == 30
+    assert [line for line in written if not line.startswith("pipeline")] == \
+        [line for line in read_entries(canonical / "a10.txt") if not line.startswith("pipeline")]
+    # the same snapshot in its own format is the same bytes
+    same = tmp_path / "same"
+    assert run("feed", "--format", "shader-lists-3", "--out", str(same), str(canonical)).returncode == 0
+    assert (same / "a10.txt").read_bytes() == (canonical / "a10.txt").read_bytes()
+
+
+def test_a_feed_file_without_roles_keeps_its_bytes_and_a_refused_one_writes_nothing(tmp_path):
+    body = key(2)
+    text = f"# a note\n\n{VS}\n{ps(body)}\n{pipeline(fnv(body), alpha='')}\n"
+    folder = folder_with(tmp_path, text)
+    assert run("feed", "--format", "shader-lists-2", "--out", str(tmp_path / "out"), str(folder)).returncode == 0
+    assert (tmp_path / "out/a10.txt").read_text() == text
+    unknown = run("feed", "--format", "shader-lists-4", "--out", str(tmp_path / "unknown"), str(folder))
+    assert unknown.returncode == 1 and "not shader-lists-4" in unknown.stderr and not (tmp_path / "unknown").exists()
+    (folder / "b30.txt").write_text(pipeline(fnv(body), roles="3") + "\n")
+    refused = run("feed", "--format", "shader-lists-2", "--out", str(tmp_path / "refused"), str(folder))
+    assert refused.returncode == 1 and "SHADER_RECORD_ROLE_TARGET=3" in refused.stderr and not (tmp_path / "refused").exists()
 
 
 def test_whatever_close_reduces_a_lit_key_to_passes_the_validator(tmp_path):

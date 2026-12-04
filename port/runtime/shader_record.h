@@ -7,10 +7,12 @@ admits from a feed, the upload writer sends, and the tools merge. A record is on
     vs HASH VARIANT MASK
     ps HASH KEY
     pipeline VERTEX_HASH.VARIANT.MASK PIXEL_HASH BLEND SOURCE DESTINATION OPERATION WRITE_MASK EXACT_BORDERS
-        DEPTH KINDS ALPHA_SOURCE ALPHA_DESTINATION
+        DEPTH KINDS ALPHA_SOURCE ALPHA_DESTINATION [ROLES]
 
-(the pipeline line is one line; the form before the alpha factors has 11 fields and reads as the alpha factors
-equal to the color factors). Everything below is fixed-width and depends on <stdint.h> alone, so the 32-bit
+(the pipeline line is one line of 11, 13 or 14 fields, counting the keyword; the form before the alpha factors
+has 11 and reads as the alpha factors equal to the color factors; ROLES, the fourteenth, is SHADER_RECORD_ROLES
+below, reads as 0 when absent and is never written when it is 0, so a line of SHADER_RECORD_FORMAT_BEFORE_ROLES
+is the same line here). Everything below is fixed-width and depends on <stdint.h> alone, so the 32-bit
 guest, the 64-bit host and the test probes compile it the same way. The key's layout is the table
 SHADER_RECORD_PS_FIELDS; xgpu.h asserts that struct nv2a_pixel_shader_key matches it, so a field added to the
 struct without a row here does not compile.
@@ -21,6 +23,10 @@ Two forms of a file, used by the tools and the app (docs/data-packs.md):
           batches are closed, and so is every file an app admits.
   Delta:  the records a device made beyond what it had warmed. Run intervals and shader-lists-missed files
           are deltas; shader-record close turns one into a closed file.
+
+A build reads feeds of its own SHADER_RECORD_FORMAT alone. Builds of SHADER_RECORD_FORMAT_BEFORE_ROLES refuse a
+pipeline line with ROLES, so a feed for them is written by shader_record_set_as_format (shader-record feed):
+ROLES dropped from every pipeline, then sorted and deduplicated.
 
 Three levels of rule, from what the app enforces to what only tools do:
 
@@ -39,7 +45,10 @@ Three levels of rule, from what the app enforces to what only tools do:
 #include <stddef.h>
 #include <stdint.h>
 
-#define SHADER_RECORD_FORMAT "shader-lists-2"
+#define SHADER_RECORD_FORMAT "shader-lists-3"
+/* the format before a pipeline line had ROLES; its builds refuse a line of 14 fields (shader-lists-1, older
+still, held the same lines in another envelope) */
+#define SHADER_RECORD_FORMAT_BEFORE_ROLES "shader-lists-2"
 
 /* sizes of a pixel shader key: the base key every list holds, the key with alpha_test_samples or soft_depth
 (never recorded; the warm-up derives its shader from the base), and the lit key (lighting_program set) */
@@ -125,6 +134,30 @@ after the required ones. */
 	X(alpha_source, SHADER_RECORD_FACTOR_MAX, source, "the alpha source factor") \
 	X(alpha_destination, SHADER_RECORD_FACTOR_MAX, destination, "the alpha destination factor")
 
+/* A pipeline's ROLES, the optional last field of its line (decimal): X(name, shift, width, maximum, source).
+A row is WIDTH bits at SHIFT holding 0..MAXIMUM, and SHADER_RECORD_ROLE_<name> is its mask. Two pipelines that
+differ only in ROLES are two records: one pipeline can be drawn in two roles. A bit keeps its meaning for as
+long as SHADER_RECORD_FORMAT keeps its name. */
+#define SHADER_RECORD_ROLES(X) \
+	X(TARGET, 0, 2, 2, "the target's kind: 0 not known, 1 the scene's color, 2 a plain BGRA8 target; 3 is refused") \
+	X(HUD, 2, 1, 1, "a HUD or UI draw") \
+	X(DYNAMIC_LIGHT, 3, 1, 1, "a dynamic light's draw") \
+	X(TRACED_SHADOW, 4, 1, 1, "a traced object shadow's apply draw") \
+	X(HDR, 5, 1, 1, "a draw in the HDR phase") \
+	X(SCREEN_EFFECT_FIRST, 6, 1, 1, "a HUD screen effect's first pass") \
+	X(SCREEN_EFFECT_LAST, 7, 1, 1, "a HUD screen effect's last pass") \
+	X(LIGHTMAP_SELF_ILLUMINATION, 8, 1, 1, "the environment lightmap pass with self-illumination") \
+	X(SAMPLES_SCENE, 9, 4, 15, "stages 0-3 sample the scene's own targets, one bit per stage from stage 0")
+
+#define SHADER_RECORD_ROLE_MASK(name, shift, width, maximum, source) \
+	SHADER_RECORD_ROLE_##name = ((1 << (width)) - 1) << (shift),
+enum { SHADER_RECORD_ROLES(SHADER_RECORD_ROLE_MASK) SHADER_RECORD_ROLES_MAX = 0x1fff };
+#undef SHADER_RECORD_ROLE_MASK
+/* the values of SHADER_RECORD_ROLE_TARGET */
+enum { SHADER_RECORD_TARGET_UNKNOWN, SHADER_RECORD_TARGET_SCENE, SHADER_RECORD_TARGET_BGRA8 };
+/* SHADER_RECORD_ROLE_SAMPLES_SCENE's bit for one stage, 0-3 */
+#define SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(stage) (1 << (9 + (stage)))
+
 enum shader_record_kind { SHADER_RECORD_VS, SHADER_RECORD_PS, SHADER_RECORD_PIPELINE };
 
 struct shader_record
@@ -143,6 +176,7 @@ struct shader_record
 	/* pipeline */
 	uint32_t blend, source, destination, operation, write_mask, exact_borders, depth, alpha_source, alpha_destination;
 	uint8_t attribute_kinds[SHADER_RECORD_ATTRIBUTES];
+	uint32_t roles; /* SHADER_RECORD_ROLE_*; 0 when the line has no ROLES field */
 };
 
 enum shader_record_reason
@@ -220,14 +254,24 @@ size_t shader_record_pipeline_column(size_t index);
 extern const struct shader_record_pipeline_field shader_record_pipeline_fields[];
 extern const size_t shader_record_pipeline_field_count;
 
+/* one row of SHADER_RECORD_ROLES */
+struct shader_record_role
+{
+	const char *name; /* the mask's whole name, SHADER_RECORD_ROLE_... */
+	uint32_t shift, width, maximum;
+	const char *source;
+};
+extern const struct shader_record_role shader_record_roles[];
+extern const size_t shader_record_role_count;
+
 /* FNV-1a 64: a ps record's hash is this of its key */
 uint64_t shader_record_hash(const uint8_t *bytes, size_t size);
 
 /* Reads one record line (no newline; leading blanks allowed). 1 on success; 0 with *PROBLEM filled. */
 int shader_record_parse(const char *line, struct shader_record *record, struct shader_record_problem *problem);
 
-/* The record's line in its current form (a pipeline always with the alpha factors), at most
-SHADER_RECORD_LINE_MAX bytes with the terminator. Returns its length. */
+/* The record's line in its current form (a pipeline always with the alpha factors, and with ROLES only when
+it is not 0), at most SHADER_RECORD_LINE_MAX bytes with the terminator. Returns its length. */
 size_t shader_record_format(const struct shader_record *record, char *line);
 
 /* the "vs HASH.VARIANT.MASK" and "ps HASH" names records are told apart by (a pipeline has none) */
@@ -281,6 +325,11 @@ int shader_record_close(struct shader_record_set *set, shader_record_lookup look
 /* Sorts and deduplicates a set of records already in current form (the union, ordering and canonical form the
 bundled lists use), without closing it */
 int shader_record_normalize(struct shader_record_set *set);
+/* Rewrites a closed set as a feed of FORMAT holds it: unchanged for SHADER_RECORD_FORMAT; for a format before
+ROLES, every pipeline's ROLES dropped and the set sorted and deduplicated again (pipelines that differed only
+in ROLES become one). *CHANGED, when not NULL, is 1 if any record changed. Returns 0, changing nothing, for a
+format this source cannot write. */
+int shader_record_set_as_format(struct shader_record_set *set, const char *format, int *changed);
 /* Every problem keeping the set from being closed (a pipeline's missing vs or ps; conflicting records of one name are reported by shader_record_normalize's caller
 through SHADER_RECORD_CONFLICT, not here),
 at most MAX of them into OUT; returns how many there are in all. A pipeline's line is not set (the caller knows

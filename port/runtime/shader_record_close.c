@@ -69,6 +69,29 @@ int shader_record_normalize(struct shader_record_set *set)
 	return 1;
 }
 
+int shader_record_set_as_format(struct shader_record_set *set, const char *format, int *changed)
+{
+	size_t i;
+	int dropped = 0;
+
+	if (changed)
+		*changed = 0;
+	if (!strcmp(format, SHADER_RECORD_FORMAT))
+		return 1;
+	/* (shader-lists-1 held the same lines in another envelope) */
+	if (strcmp(format, SHADER_RECORD_FORMAT_BEFORE_ROLES) && strcmp(format, "shader-lists-1"))
+		return 0;
+	for (i = 0; i < set->count; i++)
+		if (set->items[i].kind == SHADER_RECORD_PIPELINE && set->items[i].roles)
+		{
+			set->items[i].roles = 0;
+			dropped = 1;
+		}
+	if (changed)
+		*changed = dropped;
+	return dropped ? shader_record_normalize(set) : 1;
+}
+
 static int has_vertex(const struct shader_record_set *set, const struct shader_record *pipeline)
 {
 	size_t i;
