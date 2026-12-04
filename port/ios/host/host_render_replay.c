@@ -54,6 +54,7 @@ reached the backend.
 
 #include <SDL3/SDL.h>
 #include <mach/mach_time.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -273,6 +274,34 @@ static unsigned settings_differ(const char *text)
 	return differ;
 }
 
+/* The window's drawable made the size the capture's was (the header's drawable=WIDTHxHEIGHT line), where the window
+can be resized: the present pass fills the drawable, so a smaller one is less work than the game did. Answers whether
+the two are equal at the end; a capture without the line passes. */
+static int drawable_matched(const char *text)
+{
+	const char *line = strstr(text, "drawable=");
+	float now[2] = { 0, 0 };
+	int recorded[2], width, height, attempt;
+
+	if (!line || sscanf(line, "drawable=%dx%d", &recorded[0], &recorded[1]) != 2 || recorded[0] <= 0 || recorded[1] <= 0)
+		return 1;
+	for (attempt = 0; attempt < 3; attempt++)
+	{
+		SDL_PumpEvents();
+		host_picture_drawable(&now[0], &now[1]);
+		if ((int)now[0] == recorded[0] && (int)now[1] == recorded[1])
+			return 1;
+		if (now[0] < 1 || now[1] < 1 || !SDL_GetWindowSize(host_sdl_window(), &width, &height))
+			break;
+		SDL_SetWindowSize(host_sdl_window(), (int)lroundf((float)width * (float)recorded[0] / now[0]),
+			(int)lroundf((float)height * (float)recorded[1] / now[1]));
+		SDL_SyncWindow(host_sdl_window());
+	}
+	platform_log("render replay: the drawable was %dx%d when the capture was made and is %dx%d here", recorded[0], recorded[1],
+		(int)now[0], (int)now[1]);
+	return 0;
+}
+
 #define REPLAY_FUNCTION(type, name, parameters, arguments) .name = gpu_##name,
 #define REPLAY_PROCEDURE(name, parameters, arguments) .name = gpu_##name,
 #define REPLAY_SIDE_DECLARED_F(type, name, parameters, arguments) type host_gpu_##name parameters;
@@ -366,6 +395,7 @@ void host_render_replay(void)
 		goto report;
 	}
 	differ = settings_differ(text);
+	differ += !drawable_matched(text);
 	snprintf(name, sizeof(name), "%s/frames.txt", replay.out);
 	replay.frames = fopen(name, "w");
 	snprintf(name, sizeof(name), "%s/timing.csv", replay.out);
