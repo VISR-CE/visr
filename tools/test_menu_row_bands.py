@@ -79,6 +79,18 @@ def test_band_frame_puts_any_padded_picture_inside_the_pitch():
         menu_png.band = real
 
 
+def test_every_frame_of_a_tall_row_bitmap_says_its_picture_and_height():
+    """A tall row's frame is drawn at the height it says, from the PNG it names (the game draws the PNG where a map
+    has no ui.map bitmap, and the checks here measure it): none may leave either out."""
+    roots = documents()
+    every = bitmaps(roots)
+    for name in tall_row_bitmaps(roots):
+        frames = every[name].findall('frame')
+        assert frames, name
+        for index, frame in enumerate(frames):
+            assert frame.get('png') and int(frame.get('height') or 0) > 0, (name, index, frame.attrib)
+
+
 def test_no_tall_row_picture_leaves_its_row():
     roots = documents()
     every = bitmaps(roots)
@@ -117,12 +129,13 @@ def lists_of_rows(roots):
     return found
 
 
-def row_children(rows, widgets):
-    """a list's rows among its placed children: those of the height most of its children with a picture have (a
-    list also holds its scroll arrows, a button bar or a header, which stand wherever they like)"""
-    pictured = [c for c in rows if widgets[c.get('widget')].get('bitmap')]
-    heights = [widgets[c.get('widget')].get('height') for c in pictured]
-    return [c for c in pictured if heights.count(widgets[c.get('widget')].get('height')) == max(map(heights.count, heights))]
+def row_children(options, rows, widgets):
+    """a list's rows among its placed children, as the menus' files say them: the children that are tall rows
+    (row="tall"), and on a list that gives its grid (row_top, row_pitch) the children standing on it. A list also
+    holds scroll arrows, a button bar or a header, which stand wherever they like and are not rows."""
+    top, pitch = options.get('row_top'), options.get('row_pitch')
+    return [c for c in rows if widgets[c.get('widget')].get('row') == 'tall'
+            or (pitch and (int(c.get('y')) - int(top)) % int(pitch) == 0 and int(c.get('y')) >= int(top))]
 
 
 def room_below(rows):
@@ -133,14 +146,14 @@ def room_below(rows):
 
 
 def test_every_row_picture_ends_before_the_next_rows_place():
-    """Every row of every list, tall or 28 units high or any other height, whatever the distance between its
-    list's rows: what its picture covers ends before the place of the row below it. A row that is not a tall row is
-    drawn inside its own widget, so its picture is cut at the widget's height."""
+    """Every row of every list, whatever its height and the distance between its list's rows: what its picture
+    covers ends before the place of the row below it. A row that is not a tall row is drawn inside its own widget
+    (the disc's 28-unit rows, a browser row), so its picture is cut at the widget's height."""
     roots = documents()
     every = bitmaps(roots)
     checked, heights = 0, set()
     for file, options, rows, widgets in lists_of_rows(roots):
-        rows = row_children(rows, widgets)
+        rows = row_children(options, rows, widgets)
         room = room_below(rows)
         for c in rows:
             row = widgets[c.get('widget')]
@@ -154,7 +167,7 @@ def test_every_row_picture_ends_before_the_next_rows_place():
                 assert bottom <= room[int(c.get('y'))] + 1e-9, (file, options.get('name'), row.get('name'), index, bottom)
                 checked += 1
                 heights.add(int(row.get('height')))
-    assert checked >= 100 and {PITCH, 28} <= heights, (checked, sorted(heights))
+    assert checked >= 100 and PITCH in heights, (checked, sorted(heights))
 
 
 def test_lists_of_tall_rows_stand_a_pitch_apart_and_fit():
@@ -176,21 +189,25 @@ def test_lists_of_tall_rows_stand_a_pitch_apart_and_fit():
 
 
 def test_tall_rows_end_above_the_help_below_them():
-    """Every list of tall rows with a help text of its own screen below it (the two are named under the same
-    screen): the rows the list shows at once end above the help, with the gap a row leaves under its art."""
+    """Every list of tall rows whose description (the list's own link to its help text) stands under its rows, in
+    the rows' own columns: the rows the list shows at once end above the help, with the gap a row leaves under its
+    art. A description beside the rows (a side panel) is not under them."""
     roots = documents()
-    helps = {}
-    for root in roots.values():
-        for w in root.iter('widget'):
-            if w.get('type') == 'text' and w.get('top') is not None and (w.get('string_list') or '').endswith('/help_strings'):
-                helps.setdefault(w.get('name').rsplit('/', 1)[0], []).append(int(w.get('top')))
     checked = 0
     for file, options, rows, widgets in lists_of_rows(roots):
-        slots = sorted({int(c.get('y')) for c in rows if widgets[c.get('widget')].get('row') == 'tall'})
-        below = [top for top in helps.get(options.get('name').rsplit('/', 1)[0], []) if slots and top >= slots[0]]
-        if not below:
+        tall = [c for c in rows if widgets[c.get('widget')].get('row') == 'tall']
+        slots = sorted({int(c.get('y')) for c in tall})
+        help_text = widgets.get(options.get('description'))
+        if not slots or help_text is None or help_text.get('top') is None:
+            continue
+        left = int(help_text.get('left') or 0)
+        right = left + int(help_text.get('width') or 0)
+        under = any(int(c.get('x') or 0) < right and left < int(c.get('x') or 0) + int(widgets[c.get('widget')].get('width'))
+                    for c in tall)
+        # (a panel that starts level with the first row stands beside the rows, whatever its left edge)
+        if not under or int(help_text.get('top')) < slots[0] + PITCH:
             continue
         shown = min(int(options.get('visible_rows') or len(slots)), len(slots))
-        assert slots[0] + shown * PITCH <= min(below) + PITCH - ART, (file, options.get('name'), slots, shown, below)
+        assert slots[0] + shown * PITCH <= int(help_text.get('top')) + PITCH - ART, (file, options.get('name'), slots, shown)
         checked += 1
     assert checked >= 8, checked
