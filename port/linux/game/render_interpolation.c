@@ -1018,11 +1018,13 @@ place in the carrier node's drawn frame against the way it went on that node
 between the two ticks. The class the record is for shows here as a rider
 drawn a part of the carrier's step off its seat (one tick's rider on another
 tick's carrier). SPLIT: off by more than SELF_CHECK_SPLIT. Returns the pairs
-checked */
+checked. CORRECTED: pairs left out because the rider is drawn with a correction
+of its own (a network client's copy gliding to where the host has it, which is
+off its seat by what the host said and not by a tick) */
 #define SELF_CHECK_SPLIT 0.1f
 static struct
 {
-	long frames, pairs, split;
+	long frames, pairs, split, corrected;
 	real worst;
 	long worst_object_index;
 	char worst_name[64];
@@ -1055,6 +1057,11 @@ static long objects_self_check(void)
 		if (carrier->object_index != parent || carrier->tick != interpolation_tick || !carrier->has_previous ||
 			carrier->blended_frame != interpolation_frame || record->carrier_node >= carrier->node_count)
 		{
+			continue;
+		}
+		if (correction_significant(&record->correction) || correction_significant(&record->correction_pending))
+		{
+			self_check.corrected++;
 			continue;
 		}
 		drawn = record->nodes + 2 * record->node_capacity;
@@ -1096,10 +1103,10 @@ static long objects_self_check(void)
 /* (a line a tick, of the frames since the last) */
 static void objects_self_check_report(long tick)
 {
-	if (self_check.pairs)
+	if (self_check.pairs || self_check.corrected)
 	{
-		platform_log("frame trace self-check: tick %ld frames %ld pairs %ld split %ld worst %.3f object %08lx %s",
-			tick, self_check.frames, self_check.pairs, self_check.split, self_check.worst,
+		platform_log("frame trace self-check: tick %ld frames %ld pairs %ld split %ld worst %.3f corrected %ld object %08lx %s",
+			tick, self_check.frames, self_check.pairs, self_check.split, self_check.worst, self_check.corrected,
 			(unsigned long)self_check.worst_object_index, self_check.worst_name);
 	}
 	memset(&self_check, 0, sizeof(self_check));

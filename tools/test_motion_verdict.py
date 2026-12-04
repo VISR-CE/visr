@@ -563,6 +563,40 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 	return how;
 }
 
+/* A steady ride on a network client, where the host moves the passenger OFFSET on tick 4: the passenger glides there,
+off its seat by what the host said. The self-check counts that pair apart and calls nothing split */
+static void corrected_ride(real offset)
+{
+	real_vector3d by = { 0.0f, offset, 0.0f };
+	real x = 0.0f;
+	int tick;
+
+	begin();
+	memset(&self_check, 0, sizeof(self_check));
+	for (tick = 0; tick < 6; tick++)
+	{
+		real_matrix4x3 nodes[2], seat, rider;
+
+		tick_begin();
+		x += 0.8f;
+		nodes[0] = placed(x, 0.0f, 5.0f, 0.0f);
+		seat = placed(3.0f, 0.0f, 0.5f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &seat, &nodes[1]);
+		seat = placed(0.0f, 0.2f, 0.1f, 0.0f);
+		matrix4x3_multiply(&nodes[1], &seat, &rider);
+		object_tick(CARRIER, nodes, 2, NONE, NULL);
+		object_tick(PASSENGER, &rider, 1, CARRIER, &nodes[1]);
+		if (tick == 4)
+			render_interpolation_correct_object(PASSENGER, &by);
+		drawn(PASSENGER, 0.5f);
+		render_interpolation_object_node_matrices(CARRIER);
+		objects_self_check();
+		if (tick == 4)
+			check(self_check.corrected == 1 && self_check.split == 0, "self-check", "a rider gliding to the host's place is called split, or not counted", (int)self_check.corrected);
+	}
+	check(self_check.split == 0 && self_check.pairs >= 3, "self-check", "a corrected ride's other ticks are not checked", (int)self_check.pairs);
+}
+
 /* A copy on a network client: the host's object flies SPEED a tick and its updates land on every other tick, so the
 copy moves two ticks' worth, then not at all. On tick 6 an update puts it LEAP further. MODE 0: each update says it
 followed the host; 1: nothing is said; 2: tick 6 is also noted as a reset, before the update. Returns the most any
@@ -778,6 +812,8 @@ static void record_cases(void)
 		check(ride(0.8f, turn, 0.0f, 2.0f, &carrier_how) == 3 && carrier_how == 0, "ride", "a rider put two units along its carrier slides, or leaves the carrier, at turn", turn);
 		check(ride(0.8f, turn, 0.0f, 0.3f, &carrier_how) == 0, "ride", "a rider shifting in its seat jumps at turn", turn);
 	}
+
+	corrected_ride(0.5f);
 
 	/* a network client's copy put exactly where the host has it moves as the updates arrive, two ticks' worth and then
 	none: those steps say nothing, so it is drawn between as every build drew it; past the cap it is a jump all the
