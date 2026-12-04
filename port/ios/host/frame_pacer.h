@@ -594,6 +594,21 @@ static inline struct frame_pacer_extended *frame_pacer_extended_of(struct frame_
 	return &set->shares[place < 0 ? 0 : place >= FRAME_PACER_EXTENDED_SHARES ? FRAME_PACER_EXTENDED_SHARES - 1 : place];
 }
 
+/* 1 when the rules of the share of the display in force (slots of this many refreshes) have stopped late starts for
+good */
+static inline int frame_pacer_extended_set_stopped(struct frame_pacer_extended_set *set, double refreshes)
+{
+	return frame_pacer_extended_of(set, frame_pacer_extended_share(refreshes))->off != 0;
+}
+
+/* display.late_start in force as a performance report names it: the setting's own spelling, but "extended_stopped"
+(no setting's value) where the extended rules have stopped late starts for good, since frames then start at once and
+"extended" would label them with a late start they do not have. rate: display.late_start_rate's, 0 for any */
+static inline const char *frame_pacer_late_start_name(int classic, int extended, int rate, int stopped)
+{
+	return classic ? "true" : !extended ? "false" : stopped ? "extended_stopped" : rate > 0 ? "extended" : "extended_all";
+}
+
 /* display.late_start changed to or from the extended rules: what they learned is forgotten, but a share of the
 display that stopped late starts for good keeps them stopped. The setting changes with the workload and the scene
 class (a profile may turn it on for multiplayer alone), so forgetting the stop tried again at every map: on a display

@@ -278,13 +278,9 @@ const char *frame_pacer_late_start_in_force(int *rate)
 	const char *name;
 
 	pthread_mutex_lock(&pacer.lock);
-	name = pacer.late_start == LATE_START_CLASSIC ? "true" : pacer.late_start != LATE_START_EXTENDED ? "false" :
-		pacer.late_start_rate > 0 ? "extended" : "extended_all";
-	/* (the extended rules stopped late starts for good at the share of the display in force: frames start at once, and
-	a report that said "extended" would label them with a late start they do not have) */
-	if (pacer.late_start == LATE_START_EXTENDED && pacer.period > 0.0 && frame_pacer_extended_of(&pacer.extended,
-		frame_pacer_extended_share(frame_pacer_share(pacer.period, host_frame_rate_target())))->off)
-		name = "extended_stopped";
+	name = frame_pacer_late_start_name(pacer.late_start == LATE_START_CLASSIC, pacer.late_start == LATE_START_EXTENDED,
+		pacer.late_start_rate, pacer.period > 0.0 && frame_pacer_extended_set_stopped(&pacer.extended,
+		frame_pacer_share(pacer.period, host_frame_rate_target())));
 	if (rate)
 		*rate = pacer.late_start_rate;
 	pthread_mutex_unlock(&pacer.lock);

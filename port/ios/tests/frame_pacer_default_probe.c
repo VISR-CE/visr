@@ -261,6 +261,24 @@ int main(void)
         late_start = "";
         frame_pacer_start(0);
         CHECK(!strcmp(frame_pacer_late_start_in_force(&rate), "extended") && rate == 30);
+        /* the report's name once the extended rules have stopped late starts for good at the share of the display in
+        force (at that share alone, and a change of mode keeps the stop): not "extended", whose late start those
+        frames do not have */
+        {
+            struct frame_pacer_extended_set set;
+
+            memset(&set, 0, sizeof(set));
+            frame_pacer_extended_of(&set, frame_pacer_extended_share(2.0))->off = 1;
+            CHECK(frame_pacer_extended_set_stopped(&set, 2.0) && !frame_pacer_extended_set_stopped(&set, 1.0));
+            frame_pacer_extended_set_reset(&set);
+            CHECK(frame_pacer_extended_set_stopped(&set, 2.0) && !frame_pacer_extended_set_stopped(&set, 4.0));
+            CHECK(!strcmp(frame_pacer_late_start_name(0, 1, 30, frame_pacer_extended_set_stopped(&set, 2.0)), "extended_stopped"));
+            CHECK(!strcmp(frame_pacer_late_start_name(0, 1, 0, 1), "extended_stopped"));
+            CHECK(!strcmp(frame_pacer_late_start_name(0, 1, 30, frame_pacer_extended_set_stopped(&set, 1.0)), "extended"));
+            CHECK(!strcmp(frame_pacer_late_start_name(0, 1, 0, 0), "extended_all"));
+            /* (the stop is the extended rules' alone) */
+            CHECK(!strcmp(frame_pacer_late_start_name(1, 0, 0, 1), "true") && !strcmp(frame_pacer_late_start_name(0, 0, 0, 1), "false"));
+        }
         /* a change of mode with frames in flight: their shown notices are not the new rules' (the extended rules'
         aims would reach the rules before them), and nothing stops the frames after */
         {
