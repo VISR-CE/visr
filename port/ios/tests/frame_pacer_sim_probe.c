@@ -517,6 +517,57 @@ int main(int argc, char **argv)
 	}
 	/* ---- a spike every 1,500 frames: each is one frame shown late, counted as that (not as pushed), and the lead,
 	which the spikes say nothing about, stays where the system's need puts it */
+	/* one hitch is not a cost's tail: at 30 on a 60 Hz panel with one frame in flight and a frame that costs 22 to 28
+	of its 33.3 ms, a frame 25 ms longer than the rest once (a load ending) must not keep late starts off. A margin
+	the hitch's size left no frame fitting for the rest of a ten-minute run on such a device. Bug class: one sample
+	sizes a margin that only the same event again could shrink */
+	{
+		struct load load = { .cpu = 0.012, .gpu_fixed = 0.012, .cpu_noise = 0.002, .gpu_noise = 0.002, .spike_frame = 300,
+			.spike_cpu = 0.025 };
+		struct sim *extended = run(SIM_EXTENDED, P120, P60, 2.0, 1, &load, 9000);
+		struct sim_result result;
+
+		sim_run(extended, 9000);
+		result = sim_measure(extended, 1800, 9000);
+		if (verbose)
+		{
+			row("30 on 60 Hz, one 25 ms hitch", SIM_EXTENDED, extended, 1800);
+			printf("  misses %lu margin %.1f engaged %ld of %ld\n", sim_rules(extended)->misses, sim_rules(extended)->margin * 1e3,
+				(long)result.engaged, (long)result.frames);
+		}
+		CHECK(result.engaged >= result.frames * 95 / 100);
+		CHECK(result.late <= 1);
+		finish(extended);
+	}
+	/* nor does a margin a load grew to a whole slot (two late frames inside a window size it to the overrun): while
+	it keeps every frame from fitting, one patience brings it to what a frame's work and the lead leave of the slot,
+	so the next frames fit and test it. An eighth at a time at the longest patience took a ten-minute run on a
+	device, with no late start after the first minute */
+	{
+		struct frame_pacer_extended late;
+		struct frame_pacer_extended_input asked;
+		struct frame_pacer_extended_start start;
+		const double slot = 2.0 * P60, work = 0.023;
+		unsigned long frame;
+
+		memset(&late, 0, sizeof(late));
+		for (frame = 0; frame < FRAME_PACER_LATE_WINDOW; frame++)
+			frame_pacer_extended_cost(&late, work, 0.018, 0.012, 0.0);
+		late.margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
+		late.cost_patience = FRAME_PACER_EXTENDED_COST_PATIENCE;
+		for (frame = 0; frame < (unsigned long)FRAME_PACER_LATE_CALM << FRAME_PACER_EXTENDED_COST_PATIENCE; frame++)
+		{
+			double now = 100.0 + (double)frame * slot;
+
+			asked = frame_pacer_extended_asked(now, now - 0.001, P60, P120, 2.0, 1, frame + 1, frame, now - 0.002, 0.0, 0.0, 0.0);
+			start = frame_pacer_extended_wait(&late, &asked);
+			CHECK(start.state == FRAME_PACER_START_NO_FIT);
+		}
+		CHECK(late.margin > 0.0 && late.margin <= slot - work - frame_pacer_extended_lead(&late) + 1e-9);
+		asked = frame_pacer_extended_asked(400.0, 399.999, P60, P120, 2.0, 1, 9001, 9000, 399.998, 0.0, 0.0, 0.0);
+		start = frame_pacer_extended_wait(&late, &asked);
+		CHECK(start.state == FRAME_PACER_START_ENGAGED);
+	}
 	{
 		struct load load = { .cpu = 0.003, .gpu_fixed = 0.004, .cpu_noise = 0.0003, .spike_frame = 1500, .spike_every = 1500,
 			.spike_cpu = 0.006 };
