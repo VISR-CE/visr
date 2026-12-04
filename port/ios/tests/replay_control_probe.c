@@ -72,6 +72,7 @@ static long units_debug_get_next_unit(long index) { return index; }
 static long units_debug_get_closest_unit(long index) { return index; }
 static void players_set_local_player_unit(short local, long index) { controls[local].unit_index = index; }
 static void unit_debug_ninja_rope(long index) { (void)index; }
+static void motion_verdict_note(long index, int event) { (void)index; (void)event; }
 static struct unit_datum *unit_get(long index) { (void)index; return &unit; }
 static void unit_definition_get(long index) { (void)index; }
 static long unit_inventory_get_weapon(long index, short slot) { (void)index; return slot; }
