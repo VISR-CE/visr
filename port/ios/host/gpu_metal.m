@@ -2360,19 +2360,16 @@ static struct
 } compile_stats;
 
 /* Every request made of Metal's compiler, by the phase the game was in (metal_compile_ledger.h). The requests
-made in a menu or in play are logged one by one, the first COMPILE_LEDGER_EVENTS of a launch: the target is
-none, and tools/compile_ledger.py reads these lines and the summaries. */
+made in a menu, in play or in a rebuild are logged one by one while the ledger gives a line for them (it caps a
+launch's): the target is none, and tools/compile_ledger.py reads these lines and the summaries. */
 static struct metal_compile_ledger compile_ledger = METAL_COMPILE_LEDGER_INITIALIZER;
-#define COMPILE_LEDGER_EVENTS 512
-static _Atomic unsigned long compile_ledger_events;
 
 void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
 {
 	char line[256];
-	int phase = metal_ledger_note(&compile_ledger, kind, requester, CACurrentMediaTime() - started, line, sizeof(line));
 
-	if ((phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY || phase == METAL_LEDGER_REBUILD) &&
-		atomic_fetch_add(&compile_ledger_events, 1) < COMPILE_LEDGER_EVENTS)
+	metal_ledger_note(&compile_ledger, kind, requester, CACurrentMediaTime() - started, line, sizeof(line));
+	if (line[0])
 		platform_log("%s", line);
 }
 
@@ -4435,8 +4432,8 @@ static unsigned warm_keys(const struct gpu_pipeline_description *description, co
 
 	unsigned kind = description->roles & SHADER_RECORD_ROLE_TARGET;
 
-	/* (a line from before the kinds were listed is built as both) */
-	if (kind == SHADER_RECORD_TARGET_BGRA8)
+	/* (a line from before the kinds were listed is built as both; a derived form says where it is drawn itself) */
+	if (kind == SHADER_RECORD_TARGET_BGRA8 || (description->flags & GPU_PIPELINE_PLAIN_TARGET))
 		colors[color_count++] = MTLPixelFormatBGRA8Unorm;
 	else
 		color_count = scene_kind_formats(formats, colors);
@@ -4483,7 +4480,7 @@ static struct gpu_pipeline_description built_during_play[BUILT_PIPELINE_CAPACITY
 static unsigned long built_count, built_taken;
 
 /* The roles each listed or drawn pipeline is known in (gpu_pipeline_description.roles): a draw that uses a pipeline
-in a role new to it is a line for the map's list, though nothing compiles (role_only), since the warm-up builds a
+in a role new to it is a line for the map's list, though nothing compiles (GPU_PIPELINE_ROLE_ONLY), since the warm-up builds a
 role's other forms from the line. A pipeline here is what a line names, without the formats and sample count in
 force, so one entry stands for every form of it. Open addressing over the hash of the description with its roles;
 emptied when a map's warm-up begins, since each map's list is its own; a full table records nothing more. */
@@ -4500,7 +4497,7 @@ static int pipeline_roles_claim(const struct gpu_pipeline_description *descripti
 	unsigned long slot;
 	int claimed = 0;
 
-	named.role_only = 0;
+	named.flags = 0;
 	hash = shader_record_hash((const uint8_t *)&named, sizeof(named));
 	hash += !hash;
 	os_unfair_lock_lock(&pipeline_roles_lock);
@@ -4651,7 +4648,7 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	if (state != METAL_CLAIM_NEW && role_new && built_count < BUILT_PIPELINE_CAPACITY)
 	{
 		built_during_play[built_count] = built;
-		built_during_play[built_count++].role_only = 1;
+		built_during_play[built_count++].flags = GPU_PIPELINE_ROLE_ONLY;
 	}
 	switch (state)
 	{

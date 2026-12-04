@@ -447,16 +447,22 @@ color target the draws go to, not a format: 2 the scene's color, in the format
 display.scene_precision gives it; 1 another target, which stays BGRA8; 0 not
 known (a line from before the kinds were listed). The backend builds a listed
 pipeline for the formats its kind has under the settings in force, for both
-when the kind is not known, and again when they change. role_only: the backend
-already had the pipeline when a draw used it in a role no list line or earlier
-draw gave it, so nothing was compiled (gpu_pipeline_built_take).
+when the kind is not known, and again when they change. flags
+(GPU_PIPELINE_*): ROLE_ONLY, from gpu_pipeline_built_take: the backend already
+had the pipeline when a draw used it in a role no list line or earlier draw gave
+it, so nothing was compiled. PLAIN_TARGET, to gpu_pipeline_warm: a form derived
+from a line (d3d8_device.c, shader_list_warm_role_forms) whose draw goes to a
+plain target though it carries its line's roles, kind included; it is built for
+BGRA8 alone. What a draw carries and what it is built for are two things.
 Fixed-width fields only: it crosses from the guest to the host as it is. */
+enum { GPU_PIPELINE_ROLE_ONLY = 1, GPU_PIPELINE_PLAIN_TARGET = 2 };
+
 struct gpu_pipeline_description
 {
 	gpu_shader vertex_shader, pixel_shader;
 	uint8_t blend, source, destination, operation;
 	uint8_t write_mask, exact_borders, depth, alpha_source;
-	uint8_t alpha_destination, role_only;
+	uint8_t alpha_destination, flags;
 	uint16_t roles;
 	uint8_t attribute_kinds[GPU_ATTRIBUTE_COUNT];
 };

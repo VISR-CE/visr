@@ -5840,7 +5840,7 @@ static void shader_list_take_pipelines(void)
 		char line[SHADER_RECORD_LINE_MAX];
 
 		/* (a pipeline the backend had, drawn in a role new to it: a line, and nothing compiled) */
-		if (!built.role_only)
+		if (!(built.flags & GPU_PIPELINE_ROLE_ONLY))
 			shader_list_pipelines_built++;
 
 		if (!vertex || !pixel || vertex->kind != 1 || pixel->kind != 2)
@@ -5848,7 +5848,7 @@ static void shader_list_take_pipelines(void)
 #ifdef HALO_ILP32
 		/* (against a list from before the roles every pipeline drawn is in a role new to it, thousands a map:
 		those are the list's to gain when it is recorded again, not each device's to send) */
-		if (pixel->pixel_key && shader_list_observed(built.role_only, shader_list.roles_listed))
+		if (pixel->pixel_key && shader_list_observed((built.flags & GPU_PIPELINE_ROLE_ONLY) != 0, shader_list.roles_listed))
 		{
 			struct shader_observation event = {0};
 			event.kind = SHADER_OBSERVATION_PIPELINE;
@@ -5865,7 +5865,7 @@ static void shader_list_take_pipelines(void)
 		}
 #endif
 		shader_list_pipeline_line(line, vertex->hash, vertex->variant, vertex->packed_mask, pixel->hash, &built);
-		shader_list_note(line, !built.role_only);
+		shader_list_note(line, !(built.flags & GPU_PIPELINE_ROLE_ONLY));
 	}
 }
 
@@ -6040,17 +6040,19 @@ with them on. Each is what prepare_draw makes of the same draw:
   a dynamic light's draw that is traced: the key with light_visibility
   the HUD's and the UI's draws in head-tracked stereo: stereo's HUD layer (a plain target), blended as
     hud_layer_blend blends them
-Returns how many it sent to the warm-up. */
+A form keeps its line's roles, kind included: the draw it is made for carries exactly those (they follow no setting,
+target or eye), so the backend knows the pipeline in the draw's role and a derived form's draw is never one in a new
+role, which would be recorded and sent as a line of its own. Where the form is drawn is said beside them
+(GPU_PIPELINE_PLAIN_TARGET). Returns how many it sent to the warm-up. */
 static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record **records, size_t *count, size_t *capacity,
 	const struct shader_list_warm_record *record)
 {
-	unsigned roles = record->description.roles, plain;
+	unsigned roles = record->description.roles;
 	unsigned long made = 0;
 	BOOL traced = traced_shadows_wanted();
 	struct gpu_pipeline_description form;
 	struct nv2a_pixel_shader_key key;
 
-	plain = (roles & ~(unsigned)SHADER_RECORD_ROLE_TARGET) | SHADER_RECORD_TARGET_BGRA8;
 	if ((roles & SHADER_RECORD_ROLE_OBJECT_SHADOW) && traced)
 	{
 		form = record->description;
@@ -6059,7 +6061,7 @@ static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record 
 		key.soft_depth = 0;
 		nv2a_pixel_shader_key_canonicalize(&key);
 		form.pixel_shader = fragment_shader_get(&key);
-		form.roles = (uint16_t)plain;
+		form.flags = GPU_PIPELINE_PLAIN_TARGET;
 		if (form.pixel_shader && shader_list_warm_remember(records, count, capacity, &form, record->program, record->variant, &key))
 		{
 			gpu_pipeline_warm(&form);
@@ -6097,7 +6099,7 @@ static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record 
 		form.write_mask = blend.color_write_mask;
 		form.alpha_source = gpu_blend_alpha_source(&blend);
 		form.alpha_destination = gpu_blend_alpha_destination(&blend);
-		form.roles = (uint16_t)plain;
+		form.flags = GPU_PIPELINE_PLAIN_TARGET;
 		if (shader_list_warm_remember(records, count, capacity, &form, record->program, record->variant, &record->key))
 		{
 			gpu_pipeline_warm(&form);

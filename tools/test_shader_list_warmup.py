@@ -220,6 +220,7 @@ static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key) {
 static gpu_shader shader_list_pixel(uint64_t hash) {
     return hash == pixel_hash && fragment_buckets[0] ? fragment_buckets[0]->shader : 0;
 }
+static unsigned line_roles;
 void gpu_pipeline_warm(const struct gpu_pipeline_description *description) {
     assert(description->vertex_shader != 0);
     const struct fragment_entry *entry = fragment_buckets[0];
@@ -238,19 +239,27 @@ void gpu_pipeline_warm(const struct gpu_pipeline_description *description) {
         assert(nv2a_pixel_shader_key_size(&entry->key) == NV2A_PIXEL_SHADER_KEY_LIT_SIZE);
     }
     if (entry->key.soft_depth) assert(nv2a_pixel_shader_key_size(&entry->key) == 8);
-    /* a role's form carries the role, and the forms that leave the scene's color say so */
+    /* The class: a derived form claimed in other roles than its draw carries, so the draw is one in a new role,
+    recorded and sent as a line of its own. Every form of a line carries the line's roles whole, kind included (a
+    case here has one line with roles, in the scene's kind), and says beside them when it is drawn to a plain
+    target; a listed line never says that. */
+    if (description->roles && (description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_SCENE) {
+        if (!line_roles) line_roles = description->roles;
+        assert(description->roles == line_roles);
+    }
     if (entry->key.traced_shadow) {
         assert(!entry->key.soft_depth && (description->roles & SHADER_RECORD_ROLE_OBJECT_SHADOW));
-        assert((description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_BGRA8);
+        assert(description->flags == GPU_PIPELINE_PLAIN_TARGET && description->roles == line_roles);
         role_forms++;
     }
     if (entry->key.light_visibility) {
         assert(entry->key.light_visibility == LIGHT_VISIBILITY_TRACED && (description->roles & SHADER_RECORD_ROLE_DYNAMIC_LIGHT));
-        assert((description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_SCENE);
+        assert(!description->flags && description->roles == line_roles);
         role_forms++;
     }
-    if ((description->roles & SHADER_RECORD_ROLE_HUD) && (description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_BGRA8
+    if ((description->roles & SHADER_RECORD_ROLE_HUD) && (description->flags & GPU_PIPELINE_PLAIN_TARGET)
         && !entry->key.traced_shadow) {
+        assert(description->roles == line_roles);
         /* stereo's HUD layer: the listed draw did not blend, so color replaces and alpha keeps the transmittance */
         assert(description->blend && description->source == GPU_BLEND_ONE && description->destination == GPU_BLEND_ZERO);
         assert(description->alpha_source == GPU_BLEND_ZERO && description->alpha_destination == GPU_BLEND_ZERO);

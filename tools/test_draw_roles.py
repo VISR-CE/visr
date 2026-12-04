@@ -246,8 +246,16 @@ int main(void) {
     assert(pipeline_roles_claim(&pipeline) == 1);
     assert(pipeline_roles_claim(&pipeline) == 0);
     /* whether it was compiled for the draw is not part of what it is */
-    pipeline.role_only = 1;
+    pipeline.flags = GPU_PIPELINE_ROLE_ONLY;
     assert(pipeline_roles_claim(&pipeline) == 0);
+    /* a derived form warmed with its line's roles (shader_list_warm_role_forms): where it is built to draw is
+    not part of what it is either, so the draw it was made for, which carries those roles, is never one in a new
+    role (tools/test_shader_list_warmup.py holds every form to its line's roles) */
+    other = pipeline; other.pixel_shader = 9; other.flags = GPU_PIPELINE_PLAIN_TARGET;
+    other.roles = SHADER_RECORD_TARGET_SCENE | SHADER_RECORD_ROLE_OBJECT_SHADOW;
+    assert(pipeline_roles_claim(&other) == 1);
+    other.flags = 0;
+    assert(pipeline_roles_claim(&other) == 0);
     /* the same pipeline in another role is another line, once */
     pipeline.roles |= SHADER_RECORD_ROLE_HUD;
     assert(pipeline_roles_claim(&pipeline) == 1 && pipeline_roles_claim(&pipeline) == 0);

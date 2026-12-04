@@ -75,7 +75,7 @@ int main(void)
 	FIELD(gpu_pipeline_description, write_mask);
 	FIELD(gpu_pipeline_description, alpha_source);
 	FIELD(gpu_pipeline_description, alpha_destination);
-	FIELD(gpu_pipeline_description, role_only);
+	FIELD(gpu_pipeline_description, flags);
 	FIELD(gpu_pipeline_description, roles);
 	FIELD(gpu_pipeline_description, attribute_kinds);
 	SIZE(gpu_clear);
