@@ -393,7 +393,7 @@ def main():
              f'-DHALO_EXTENDED_VIRTUAL_ADDRESSING={"ON" if args.extended_virtual_addressing else "OFF"}', *cloud, *data_packs,
              f'-DHALO_DATA_PACK_CHANNEL_NAME={args.data_pack_channel or ""}',
              f'-DHALO_RENDER_VALIDATION={"ON" if validation else "OFF"}',
-             f'-DHALO_RENDER_CAPTURE={getattr(args, 'render_capture', 'off').upper()}',
+             '-DHALO_RENDER_CAPTURE=' + getattr(args, 'render_capture', 'off').upper(),
              *host_pgo_flags(args.host_pgo)]
     if args.benchmark_upload or args.shader_upload or args.perf_reports or args.cloud_saves:
         command.append(f'-DHALO_BENCHMARK_APS_ENVIRONMENT={benchmark_aps}')
@@ -716,7 +716,7 @@ def build_mac(args, cloud, data_packs=()):
         f'-DHALO_BENCHMARK_ROUTES={routes.upper()}',
         f'-DHALO_DATA_PACK_CHANNEL_NAME={args.data_pack_channel or ""}',
         f'-DHALO_RENDER_VALIDATION={"ON" if args.render_validation == "on" else "OFF"}',
-        f'-DHALO_RENDER_CAPTURE={getattr(args, 'render_capture', 'off').upper()}',
+        '-DHALO_RENDER_CAPTURE=' + getattr(args, 'render_capture', 'off').upper(),
         f'-DHALO_BUILD_NUMBER={time.strftime("%Y%m%d.%H%M%S")}',
         f'-DHALO_MARKETING_VERSION={args.marketing_version or ""}',
         *([f'-DHALO_FRAME_PACING={args.frame_pacing.upper()}'] if args.frame_pacing else []),*cloud,*data_packs,development_hooks(args),
