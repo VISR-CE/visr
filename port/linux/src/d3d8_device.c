@@ -2319,6 +2319,52 @@ void halo_draw_role(unsigned role_bits, int on)
 	draw_roles = roles;
 }
 
+/* the roles HDR light sources' variants derive from that are not spans the game marks (draw_roles.h): the HUD
+screen effect's first and last pass when its passes keep the scene's range (halo_hdr_hud_screen_effect,
+halo_hdr_screen_effect_pass), the environment lightmap pass with a self-illumination map
+(halo_hdr_lightmap_self_illumination), and the stages that sample the scene's own targets (stages_fill). Each is the
+draw's position or data, never a setting: hdr_draw_roles adds them to the draw. */
+static int hdr_sampled_scene, hdr_hud_effect, hdr_effect_roles, hdr_lightmap_self_illumination;
+
+void halo_hdr_lightmap_self_illumination(int on)
+{
+	IMMEDIATE_FLUSH();
+	hdr_lightmap_self_illumination = on != 0;
+}
+
+void halo_hdr_hud_screen_effect(int keeps_range)
+{
+	IMMEDIATE_FLUSH();
+	hdr_hud_effect = keeps_range != 0;
+	hdr_effect_roles = 0;
+}
+
+void halo_hdr_screen_effect_pass(int pass, int pass_count)
+{
+	IMMEDIATE_FLUSH();
+	hdr_effect_roles = 0;
+	if (!hdr_hud_effect || pass_count < 2)
+		return;
+	if (pass == 0)
+		hdr_effect_roles |= SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST;
+	if (pass == pass_count - 1)
+		hdr_effect_roles |= SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST;
+}
+
+/* the draw's roles from that state (taken after stages_fill, which finds the stages that sample the scene) */
+static unsigned hdr_draw_roles(void)
+{
+	unsigned roles = (unsigned)hdr_effect_roles;
+	int stage;
+
+	if (hdr_lightmap_self_illumination)
+		roles |= SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION;
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+		if (hdr_sampled_scene & (1 << stage))
+			roles |= SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(stage);
+	return roles;
+}
+
 /* the bound target's own roles: its kind (one that takes the scene's color format, scene_color_target, is the
 scene's color; every other target, a stereo layer among them, and a draw without one, is a plain one), and the
 HUD's and the UI's draws, which go into the back buffer, in any of its layers, outside a view's scene span */
@@ -6616,6 +6662,7 @@ static void stages_fill(struct nv2a_pixel_shader_key *key, float texture_scale[4
 {
 	int stage;
 
+	hdr_sampled_scene = 0;
 	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 	{
 		D3DBaseTexture *texture = device.textures[stage];
@@ -6638,6 +6685,9 @@ static void stages_fill(struct nv2a_pixel_shader_key *key, float texture_scale[4
 
 			if (target)
 			{
+				/* (the scene's own targets, by their memory: a shadow, mirror or water target is not the scene) */
+				if (texture->Data == device.back_buffer.Data || texture->Data == device.depth_buffer.Data)
+					hdr_sampled_scene |= 1 << stage;
 				xgpu_texture_describe(texture->Format, texture->Size, &description);
 				handle = target->texture;
 				type = GPU_TEXTURE_2D;
@@ -7100,6 +7150,7 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	pixel_key_begin(&key);
 	stages_fill(&key, texture_scale, draw->stages);
 	pixel_key_finish(&key);
+	draw->roles |= hdr_draw_roles();
 
 	/* per-pixel lighting: a lit program's lit shader, and its pixel shader
 	named by it (nv2a_pixel_shader_key lighting_program) */

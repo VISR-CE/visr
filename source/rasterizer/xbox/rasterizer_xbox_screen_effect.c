@@ -108,6 +108,7 @@ symbols in this file:
 #include <xtl.h>
 #include "rasterizer_xbox.h"
 #include "rasterizer_xbox_pixel_shader.h"
+#include "draw_roles.h" /* port/linux/game: the passes' roles */
 
 /* ---------- constants */
 
@@ -670,6 +671,8 @@ void _rasterizer_screen_effect(
 
 		for (pass = 0; pass < pass_count; pass++)
 		{
+			/* port: a HUD effect's first and last pass (draw_roles.h) */
+			halo_hdr_screen_effect_pass(pass, pass_count);
 			if (pass_count == 1)
 			{
 				match_assert(
@@ -1293,6 +1296,7 @@ void _rasterizer_screen_effect(
 			}
 		}
 
+		halo_hdr_screen_effect_pass(0, 0);
 		success = rasterizer_screen_effect_video_borders(parameters->video_on, viewport_width, viewport_height) && success;
 		rasterizer_set_target(
 			global_window_parameters.rasterizer_target,

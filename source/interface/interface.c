@@ -106,6 +106,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #include "map_share.h" /* port: port/linux/game/map_share.c */
+#include "draw_roles.h" /* port/linux/game: the screen effect's roles */
 
 /* ---------- constants */
 
@@ -751,7 +752,11 @@ void interface_draw_screen_effects(
 				}
 			}
 
+			/* port: whether a weapon's effect keeps the scene's range: all but light enhancement, whose doubling
+			clips at white (draw_roles.h) */
+			halo_hdr_hud_screen_effect(parameters.filter_light_enhancement_intensity <= 0.0f);
 			rasterizer_screen_effect(&parameters);
+			halo_hdr_hud_screen_effect(0);
 		}
 		else
 		{

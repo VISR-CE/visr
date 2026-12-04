@@ -170,6 +170,7 @@ symbols in this file:
 #include "rasterizer_xbox_draw_primitives.h"
 #include "rasterizer_xbox_internal.h"
 #include "light_visibility.h" /* port: the attenuation stages */
+#include "draw_roles.h" /* port/linux/game: the lamp pass's role */
 
 /* ---------- constants */
 
@@ -1014,12 +1015,16 @@ void _rasterizer_environment_lightmap_draw(
 		}
 		rasterizer_set_pixel_shader(&pixel_shader);
 
+		/* port: the lightmap pass with a self-illumination map (lamps and light strips), whatever the settings
+		(draw_roles.h) */
+		halo_hdr_lightmap_self_illumination(illumination->map.index != NONE);
 		rasterizer_draw_dynamic_triangles_static_vertices2(
 			dynamic_triangle_buffer_index,
 			first_triangle_index,
 			triangle_count,
 			vertex_buffer,
 			vertex_buffer + !rasterizer_environment_globals.lightmap_missing);
+		halo_hdr_lightmap_self_illumination(FALSE);
 		if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_enabled)
 		{
 			rasterizer_frame_statistics.lightmap_dynamic_draw_count++;

@@ -92,6 +92,7 @@ symbols in this file:
 #include "text/draw_string.h" /* port: the loading screen's upscaling line */
 #include <stdio.h>
 #include <math.h>
+#include "draw_roles.h" /* port/linux/game: the HDR phase's role */
 
 /* ---------- constants */
 
@@ -538,6 +539,8 @@ static void render_window(
 		structure_render_reflections();
 		structure_render_transparent_geometry();
 		structure_render_fog();
+		/* port: the view's draws from here to the HUD, the span HDR light sources' gain applies in (draw_roles.h) */
+		halo_draw_role(SHADER_RECORD_ROLE_HDR, 1);
 		game_engine_post_rasterize_objects();
 		weather_particle_systems_render();
 		render_particles();
@@ -565,6 +568,7 @@ static void render_window(
 		rasterizer_transparent_geometry_stop();
 		structure_render_fog_screen();
 		rasterizer_lens_flares_draw();
+		halo_draw_role(SHADER_RECORD_ROLE_HDR, 0);
 		halo_render_before_hud(local_player_index, rasterizer_target, &rasterizer_camera->viewport_bounds);
 		/* port: in stereo the screen effects and the flash (the script fade
 		too) run per eye, so the picture carries them as in mono; the HUD

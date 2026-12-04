@@ -13,3 +13,13 @@ off. The target's kind and the HUD's draws are not marked here: d3d8_device.c re
 #include "../../runtime/shader_record.h"
 
 void halo_draw_role(unsigned role_bits, int on);
+
+/* The roles that are a draw's position in a pass rather than a span (d3d8_device.c, hdr_draw_roles), marked whatever
+the settings are. halo_hdr_lightmap_self_illumination marks the environment lightmap pass's draws when the pass has
+a self-illumination map (lamps and light strips): SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION.
+halo_hdr_hud_screen_effect brackets the HUD's screen effect, saying whether its passes keep the scene's range (no
+light enhancement, whose doubling clips at white), and halo_hdr_screen_effect_pass names each of its passes: the
+first and last pass of an effect that keeps the range are SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST and _LAST. */
+void halo_hdr_lightmap_self_illumination(int on);
+void halo_hdr_hud_screen_effect(int keeps_range);
+void halo_hdr_screen_effect_pass(int pass, int pass_count);

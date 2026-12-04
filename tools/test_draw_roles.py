@@ -145,7 +145,8 @@ def test_every_marked_span_is_closed_in_its_file_and_is_not_under_a_feature_chec
             before = found.group(1).strip()
             assert not re.match(r"(?:if|else|while|for)\b", before) and not before.endswith(")") or before.endswith(");"), \
                 f"{path.name}: halo_draw_role under a condition: {before}"
-    assert marked == {"SHADER_RECORD_ROLE_DYNAMIC_LIGHT", "SHADER_RECORD_ROLE_TRACED_SHADOW"}, marked
+    assert marked == {"SHADER_RECORD_ROLE_DYNAMIC_LIGHT", "SHADER_RECORD_ROLE_TRACED_SHADOW", "SHADER_RECORD_ROLE_HDR"}, \
+        marked
 
 
 def test_the_recorder_writes_roles_and_the_warm_up_reads_them_by_the_contract():
@@ -225,3 +226,47 @@ int main(void) {
     probe_source.assert_reaches(METAL, "draw_pipeline", "pipeline_roles_claim", depth=1)
     probe_source.assert_reaches(METAL, "gpu_metal_pipeline_warm", "pipeline_roles_claim", depth=1)
     probe_source.assert_reaches(METAL, "gpu_metal_warm_begin", "pipeline_roles_forget", depth=1)
+
+
+def test_the_roles_of_a_place_in_a_pass_come_from_that_place_alone():
+    """the roles that are not spans (the screen effect's passes, the lamp pass, the stages that sample the scene),
+    compiled with only the record's header and the state they read: a setting read here would not compile"""
+    build_and_run(r'''
+#include <assert.h>
+#include "shader_record.h"
+#define D3DTSS_MAXSTAGES 4
+#define IMMEDIATE_FLUSH() ((void)0)
+static int hdr_sampled_scene, hdr_hud_effect, hdr_effect_roles, hdr_lightmap_self_illumination;
+''' + "".join(probe_source.function(FRONT, name) for name in (
+        "halo_hdr_lightmap_self_illumination", "halo_hdr_hud_screen_effect", "halo_hdr_screen_effect_pass",
+        "hdr_draw_roles")) + r'''
+int main(void) {
+    const unsigned first = SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST, last = SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST;
+    assert(hdr_draw_roles() == 0);
+    /* an effect that keeps the range: its first and last pass of two or three; one pass is neither */
+    halo_hdr_hud_screen_effect(1);
+    halo_hdr_screen_effect_pass(0, 3);
+    assert(hdr_draw_roles() == first);
+    halo_hdr_screen_effect_pass(1, 3);
+    assert(hdr_draw_roles() == 0);
+    halo_hdr_screen_effect_pass(2, 3);
+    assert(hdr_draw_roles() == last);
+    halo_hdr_screen_effect_pass(0, 1);
+    assert(hdr_draw_roles() == 0);
+    /* the passes after the effect, and an effect with light enhancement, are not marked */
+    halo_hdr_screen_effect_pass(0, 0);
+    assert(hdr_draw_roles() == 0);
+    halo_hdr_hud_screen_effect(0);
+    halo_hdr_screen_effect_pass(0, 2);
+    assert(hdr_draw_roles() == 0);
+    halo_hdr_lightmap_self_illumination(1);
+    assert(hdr_draw_roles() == SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION);
+    halo_hdr_lightmap_self_illumination(0);
+    hdr_sampled_scene = 1 | 8;
+    assert(hdr_draw_roles() == (SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(0) | SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(3)));
+    return 0;
+}
+''', "pass_roles")
+    # taken after stages_fill, which finds the stages that sample the scene
+    probe_source.assert_reaches(FRONT, "prepare_draw", "hdr_draw_roles", depth=1)
+    probe_source.assert_reaches(FRONT, "stages_fill", "hdr_sampled_scene", depth=1)
