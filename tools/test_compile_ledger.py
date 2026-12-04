@@ -21,14 +21,17 @@ static void frames(int count) { while (count--) if (metal_ledger_frame(&ledger, 
 static void context(int menu, const char *level) { if (metal_ledger_context(&ledger, menu, level, text, sizeof(text))) fputs(text, stdout); }
 int main(int argc, char **argv)
 {
-	int clean = argc > 1 && argv[1][0] == 'c';
+	/* clean, dirty, or a rebuild: "early" before a frame of the level is shown, "late" after */
+	int clean = argc > 1 && argv[1][0] != 'd', early = argc > 1 && argv[1][0] == 'e', late = argc > 1 && argv[1][0] == 'l';
 	note(METAL_LEDGER_LIBRARY, "utilities");
 	metal_ledger_warming(&ledger, 1); note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline"); metal_ledger_warming(&ledger, 0);
 	context(1, "ui"); frames(700);
 	metal_ledger_screen(&ledger, METAL_LEDGER_SCREEN_BEGIN); note(METAL_LEDGER_LIBRARY, "game-shader");
 	context(0, "a10"); metal_ledger_screen(&ledger, METAL_LEDGER_SCREEN_FIRST_FRAME);
+	if (early || late) { metal_ledger_rebuilding(&ledger, 1); metal_ledger_warming(&ledger, 1); note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline"); metal_ledger_warming(&ledger, 0); metal_ledger_rebuilding(&ledger, 0); }
 	frames(650);
-	if (!clean) { note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline-stereo-hud"); note(METAL_LEDGER_FUNCTION, "anti-aliasing"); }
+	if (late) { metal_ledger_rebuilding(&ledger, 1); note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline"); note(METAL_LEDGER_RENDER_PIPELINE, "quad"); metal_ledger_rebuilding(&ledger, 0); }
+	if (!clean) { note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline-hud"); note(METAL_LEDGER_FUNCTION, "anti-aliasing"); }
 	frames(700);
 	context(0, "b30"); frames(100); if (!clean) note(METAL_LEDGER_COMPUTE_PIPELINE, "ambient-occlusion");
 	context(0, "a10"); frames(650);
@@ -38,12 +41,12 @@ int main(int argc, char **argv)
 """
 
 
-def ledger_lines(clean):
+def ledger_lines(clean, mode=None):
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder) / "lines.c"
         source.write_text(PROGRAM)
         cc.build([source], output=source.with_suffix(""), apple=True, includes=[ROOT / "port/ios/host"], options=["-O1"])
-        output = subprocess.run([str(source.with_suffix("")), "clean" if clean else "dirty"], check=True, capture_output=True,
+        output = subprocess.run([str(source.with_suffix("")), mode or ("clean" if clean else "dirty")], check=True, capture_output=True,
                                 text=True).stdout
     # as a run's log has them: after a time stamp, among other lines
     return "\n".join(f"12:00:0{index % 10}.123 {line}" for index, line in enumerate(output.splitlines())) + "\nMetal: frames\n"
@@ -73,13 +76,27 @@ def test_a_request_in_play_fails_and_names_its_class():
     ledger = compile_ledger.parse(ledger_lines(clean=False))
     found = compile_ledger.problems(ledger)
     assert len(found) == 2, found
-    assert any(re.match(r"a10: 2 compile requests in play \(1 anti-aliasing function, 1 game-pipeline-stereo-hud "
+    assert any(re.match(r"a10: 2 compile requests in play \(1 anti-aliasing function, 1 game-pipeline-hud "
                         r"render-pipeline\)", problem) for problem in found), found
     # b30 was left before a summary was due: its request is known from its event alone
     assert any(problem.startswith("b30: 1 compile requests in play (1 ambient-occlusion compute-pipeline)") for problem in found)
-    assert compile_ledger.classes(ledger, "play")[("game-pipeline-stereo-hud", "render-pipeline")] == 1
+    assert compile_ledger.classes(ledger, "play")[("game-pipeline-hud", "render-pipeline")] == 1
     # the level entered twice: its visits add up
     assert ledger["levels"]["a10"]["play"]["frames"] >= 1800
+
+
+def test_a_list_built_again_fails_only_once_frames_of_the_level_were_shown():
+    """the class: compiles the gate cannot see. A kept list built again for other formats was entered as a load, so
+    a wait in the middle of play passed; it has its own phase, and its requests say how many frames were shown"""
+    early = compile_ledger.parse(ledger_lines(True, "early"))
+    assert compile_ledger.problems(early) == []
+    assert [(event["phase"], event["frame"]) for event in early["events"]] == [("rebuild", 0)]
+    assert sum(early["levels"]["a10"]["play"]["requests"].values()) == 0
+    late = compile_ledger.parse(ledger_lines(True, "late"))
+    assert compile_ledger.problems(late) == [
+        "a10: 2 compile requests in a rebuild after frames of the level were shown (1 game-pipeline render-pipeline, "
+        "1 quad render-pipeline)"]
+    assert any(row["phase"] == "rebuild" and row["class"] == "quad" for row in late["table"])
 
 
 def test_a_run_that_never_reached_play_fails():

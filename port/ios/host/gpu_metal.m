@@ -2371,7 +2371,7 @@ void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
 	char line[256];
 	int phase = metal_ledger_note(&compile_ledger, kind, requester, CACurrentMediaTime() - started, line, sizeof(line));
 
-	if ((phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY) &&
+	if ((phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY || phase == METAL_LEDGER_REBUILD) &&
 		atomic_fetch_add(&compile_ledger_events, 1) < COMPILE_LEDGER_EVENTS)
 		platform_log("%s", line);
 }
@@ -4283,15 +4283,15 @@ static id pipeline_make(MTLRenderPipelineDescriptor *descriptor, const char *req
 
 /* The compile ledger's name for a game draw's pipeline: the kinds a map's list has to cover are told apart, so
 a request made in play names the kind that was missed. */
-static const char *pipeline_requester(const struct pipeline_key *key, MetalShader *pixel)
+static const char *pipeline_requester(const struct pipeline_key *key, MetalShader *pixel, unsigned roles)
 {
 	if (key->samples)
 		return "game-pipeline-multisampled";
 	if (pixel && (pixel->traced_shadow || pixel->traced_light))
 		return "game-pipeline-traced";
-	/* (alpha blended apart from color: the stereo HUD layer's draws, d3d8_device.c's hud_layer_blend) */
-	if (key->blend && (key->alpha_source != key->source || key->alpha_destination != key->destination))
-		return "game-pipeline-stereo-hud";
+	/* (the draw's own role, or its list line's: a HUD or UI draw, in the back buffer or a stereo frame's HUD layer) */
+	if (roles & SHADER_RECORD_ROLE_HUD)
+		return "game-pipeline-hud";
 	return "game-pipeline";
 }
 
@@ -4454,7 +4454,8 @@ static unsigned warm_keys(const struct gpu_pipeline_description *description, co
 }
 
 /* every key of a list of descriptions, for the formats */
-static NSData *warm_list_keys(NSData *descriptions, const struct warm_formats *formats)
+/* (roles: each key's line's roles, in step with the keys) */
+static NSData *warm_list_keys(NSData *descriptions, const struct warm_formats *formats, NSMutableData *roles)
 {
 	const struct gpu_pipeline_description *list = descriptions.bytes;
 	unsigned long count = descriptions.length / sizeof(*list), index;
@@ -4463,8 +4464,12 @@ static NSData *warm_list_keys(NSData *descriptions, const struct warm_formats *f
 	for (index = 0; index < count; index++)
 	{
 		struct pipeline_key made[WARM_KEYS];
+		unsigned key_count = warm_keys(&list[index], formats, made), key;
+		uint32_t line_roles = list[index].roles;
 
-		[keys appendBytes:made length:warm_keys(&list[index], formats, made) * sizeof(made[0])];
+		[keys appendBytes:made length:key_count * sizeof(made[0])];
+		for (key = 0; key < key_count; key++)
+			[roles appendBytes:&line_roles length:sizeof(line_roles)];
 	}
 	return keys;
 }
@@ -4522,11 +4527,12 @@ static void pipeline_roles_forget(void)
 
 /* a pipeline built on this thread (the game thread, or a worker): its
 descriptor, whose functions may compile first, then the pipeline; the first
-under debug.gl_debug also checks the uniform layout. play: for a draw */
-static id pipeline_build(const struct pipeline_key *key, MetalShader *vertex, MetalShader *pixel, int play)
+under debug.gl_debug also checks the uniform layout. play: for a draw; roles: the draw's or its list line's
+(SHADER_RECORD_ROLES), which name the request in the compile ledger */
+static id pipeline_build(const struct pipeline_key *key, MetalShader *vertex, MetalShader *pixel, unsigned roles, int play)
 {
 	MTLRenderPipelineDescriptor *descriptor = pipeline_descriptor(key, vertex, pixel, play);
-	const char *requester = pipeline_requester(key, pixel);
+	const char *requester = pipeline_requester(key, pixel, roles);
 	CFTimeInterval started = CACurrentMediaTime();
 	id pipeline = nil;
 
@@ -4561,7 +4567,7 @@ static id pipeline_publish(const struct pipeline_key *key, id pipeline)
 /* builds a claimed key's pipeline on a worker once both shaders are
 compiled (their groups empty), and publishes it; joins group, if any, until
 then */
-static void pipeline_request(const struct pipeline_key *key, MetalShader *vertex, MetalShader *pixel,
+static void pipeline_request(const struct pipeline_key *key, MetalShader *vertex, MetalShader *pixel, unsigned roles,
 	dispatch_group_t group, int play)
 {
 	struct pipeline_key copy = *key;
@@ -4578,7 +4584,7 @@ static void pipeline_request(const struct pipeline_key *key, MetalShader *vertex
 			@autoreleasepool
 			{
 				CFTimeInterval begun = CACurrentMediaTime();
-				id pipeline = pipeline_build(&copy, vertex, pixel, play);
+				id pipeline = pipeline_build(&copy, vertex, pixel, roles, play);
 
 				metal_compile_finished(&compile_totals, COMPILE_PIPELINE, CACurrentMediaTime() - begun);
 				id published = pipeline_publish(&copy, pipeline);
@@ -4623,8 +4629,8 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 		key.source = draw->blend.source;
 		key.destination = draw->blend.destination;
 		key.operation = draw->blend.operation;
-		key.alpha_source = draw->blend.alpha_separate ? draw->blend.alpha_source : key.source;
-		key.alpha_destination = draw->blend.alpha_separate ? draw->blend.alpha_destination : key.destination;
+		key.alpha_source = gpu_blend_alpha_source(&draw->blend);
+		key.alpha_destination = gpu_blend_alpha_destination(&draw->blend);
 	}
 	key.write_mask = draw->color_target ? draw->blend.color_write_mask & 0xf : 0;
 	key.exact_borders = (uint8_t)exact;
@@ -4660,11 +4666,11 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 		if (!key.samples && built_count < BUILT_PIPELINE_CAPACITY) built_during_play[built_count++] = built;
 		if (async_compiles)
 		{
-			pipeline_request(&key, vertex, pixel, nil, 1);
+			pipeline_request(&key, vertex, pixel, drawn.roles, nil, 1);
 			*pending = YES;
 			return NULL;
 		}
-		pipeline = pipeline_publish(&key, pipeline_build(&key, vertex, pixel, 1));
+		pipeline = pipeline_publish(&key, pipeline_build(&key, vertex, pixel, drawn.roles, 1));
 		if (!pipeline)
 			return NULL;
 	}
@@ -4765,9 +4771,10 @@ building on workers, each once its shaders are compiled (their
 specializations and variants with it), and returns at once: a draw that
 needs one first skips until it's published. The archive is written once
 they're all done */
-static void warm_end_background(NSData *keys)
+static void warm_end_background(NSData *keys, NSData *key_roles)
 {
 	const struct pipeline_key *list = keys.bytes;
+	const uint32_t *roles = key_roles.bytes;
 	unsigned long count = keys.length / sizeof(*list), index, requested = 0;
 	unsigned long listed = warm_list.length / sizeof(struct gpu_pipeline_description);
 	dispatch_group_t shaders_compiled = warm_group, pipelines_built = dispatch_group_create();
@@ -4793,7 +4800,7 @@ static void warm_end_background(NSData *keys)
 		pixel = table_get(shaders, key.pixel_shader);
 		if (!vertex || !pixel || metal_compile_claim(&pipeline_table, &key, sizeof(key), &found) != METAL_CLAIM_NEW)
 			continue;
-		pipeline_request(&key, vertex, pixel, pipelines_built, 0);
+		pipeline_request(&key, vertex, pixel, roles[index], pipelines_built, 0);
 		requested++;
 	}
 	warm_list = nil;
@@ -4807,7 +4814,10 @@ static void warm_end_background(NSData *keys)
 			{
 				archive_save();
 				if (rebuild)
+				{
 					metal_ledger_warming(&compile_ledger, 0);
+					metal_ledger_rebuilding(&compile_ledger, 0);
+				}
 				platform_log("Metal: warmed %lu pipelines (%lu listed) in the background, done %.0f ms after the load "
 					"started them", requested, listed, (CACurrentMediaTime() - started) * 1e3);
 			}
@@ -4854,6 +4864,7 @@ static void gpu_metal_warm_end(void)
 	{
 		struct warm_formats formats = warm_formats_now();
 		NSData *keys;
+		NSMutableData *key_roles = [NSMutableData data];
 		const struct pipeline_key *list;
 		unsigned long count, index, listed;
 		NSMutableArray *names = [NSMutableArray array], *descriptors = [NSMutableArray array];
@@ -4871,13 +4882,13 @@ static void gpu_metal_warm_end(void)
 		warmed_list = [warm_list copy];
 		warmed_formats = formats;
 		utility_pipelines_warm(&formats);
-		keys = warm_list_keys(warm_list, &formats);
+		keys = warm_list_keys(warm_list, &formats, key_roles);
 		list = keys.bytes;
 		count = keys.length / sizeof(*list);
 		listed = warm_list.length / sizeof(struct gpu_pipeline_description);
 		if (async_compiles)
 		{
-			warm_end_background(keys);
+			warm_end_background(keys, key_roles);
 			return;
 		}
 		dispatch_group_wait(warm_group, DISPATCH_TIME_FOREVER);
@@ -5027,7 +5038,7 @@ static void gpu_metal_warm_end(void)
 			[names addObject:name];
 			[named addObject:name];
 			[descriptors addObject:pipeline_descriptor(&key, vertex, pixel, 0)];
-			[requesters addObject:[NSValue valueWithPointer:pipeline_requester(&key, pixel)]];
+			[requesters addObject:[NSValue valueWithPointer:pipeline_requester(&key, pixel, ((const uint32_t *)key_roles.bytes)[index])]];
 		}
 		made = [NSMutableArray arrayWithCapacity:names.count];
 		/* This synchronous path bypasses pipeline_request. Register the same
@@ -5057,6 +5068,8 @@ static void gpu_metal_warm_end(void)
 		warm_group = nil;
 		archive_save();
 		metal_ledger_warming(&compile_ledger, 0);
+		if (warm_rebuild)
+			metal_ledger_rebuilding(&compile_ledger, 0);
 		platform_log("Metal: warmed %lu pipelines (%lu listed, %lu specializations) in %.0f ms, after waiting %.0f ms "
 			"for the shaders",
 			(unsigned long)names.count, listed, (unsigned long)specialize.count,
@@ -5082,6 +5095,9 @@ static void warm_formats_check(void)
 		"for these", (unsigned long)(warmed_list.length / sizeof(struct gpu_pipeline_description)),
 		pixel_format_name((MTLPixelFormat)warmed_formats.scene_color), (unsigned)warmed_formats.samples,
 		pixel_format_name((MTLPixelFormat)formats.scene_color), (unsigned)formats.samples);
+	/* (the ledger's rebuild phase, not a load: tools/compile_ledger.py fails a rebuild made after frames of the
+	level were shown) */
+	metal_ledger_rebuilding(&compile_ledger, 1);
 	metal_ledger_warming(&compile_ledger, 1);
 	warming = YES;
 	warm_rebuild = YES;

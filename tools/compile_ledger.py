@@ -2,7 +2,7 @@
 """Read a run's compile ledger and fail on a request made of Metal's compiler during play.
 
 The Metal backend enters every library compiled, function specialized and pipeline made in its compile ledger
-(port/ios/host/metal_compile_ledger.h) with the phase the game was in: launch, load, menu or play. It logs each
+(port/ios/host/metal_compile_ledger.h) with the phase the game was in: launch, load, menu, play or rebuild. It logs each
 request made in a menu or in play ("compile ledger: event ..."), a summary of the level's counts every 600
 frames and when the level changes ("compile ledger: summary ..."), and the launch's table by requester
 ("compile ledger: class=..."). The target is no request in play, in every graphics mode, on every platform:
@@ -101,6 +101,14 @@ def problems(ledger, minimum_frames=600, menu=False):
                                   sorted(Counter((event["class"], event["kind"]) for event in ledger["events"]
                                                  if event["level"] == level and event["phase"] == phase).items()))
                 found.append(f"{level}: {requests} compile requests in {phase}" + (f" ({named})" if named else ""))
+    # a kept list built again for other formats once frames of the level were shown: the game waited in play
+    late = Counter((event["level"], event["class"], event["kind"]) for event in ledger["events"]
+                   if event["phase"] == "rebuild" and event["frame"] > 0)
+    for level in sorted({level for level, _requester, _kind in late}):
+        named = ", ".join(f"{count} {requester} {kind}" for (found_level, requester, kind), count in sorted(late.items())
+                          if found_level == level)
+        found.append(f"{level}: {sum(count for (found_level, _r, _k), count in late.items() if found_level == level)} "
+                     f"compile requests in a rebuild after frames of the level were shown ({named})")
     return found
 
 

@@ -54,8 +54,8 @@ static void phases(void)
 	assert(!strcmp(text, "compile ledger: summary level=a10 phase=play frames=600 library=0 function=0 render-pipeline=0 "
 		"compute-pipeline=0"));
 	/* a request in play is an event, and the next summary counts it */
-	assert(note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline-stereo-hud") == METAL_LEDGER_PLAY);
-	assert(strstr(text, "phase=play kind=render-pipeline class=game-pipeline-stereo-hud ms=2.00 frame=600"));
+	assert(note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline-hud") == METAL_LEDGER_PLAY);
+	assert(strstr(text, "phase=play kind=render-pipeline class=game-pipeline-hud ms=2.00 frame=600"));
 	frames(METAL_LEDGER_SUMMARY_FRAMES - 1);
 	assert(metal_ledger_frame(&ledger, text, sizeof(text)) == 1 && strstr(text, "frames=1200 library=0 function=0 render-pipeline=1 "));
 	assert(metal_ledger_total(&ledger, METAL_LEDGER_PLAY) == 1 && metal_ledger_total(&ledger, METAL_LEDGER_MENU) == 1);
@@ -84,7 +84,7 @@ static void table(void)
 	static char name[METAL_LEDGER_CLASSES + 8][16];
 	int index;
 
-	assert(length && strstr(text, "compile ledger: class=game-pipeline-stereo-hud phase=play library=0/0.0 function=0/0.0 "
+	assert(length && strstr(text, "compile ledger: class=game-pipeline-hud phase=play library=0/0.0 function=0/0.0 "
 		"render-pipeline=1/2.0 compute-pipeline=0/0.0\n"));
 	assert(strstr(text, "class=utilities phase=launch library=1/2.0"));
 	/* more requesters than the table holds are counted, under "other" */

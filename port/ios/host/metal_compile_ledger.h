@@ -18,6 +18,10 @@ Phases:
           (GPU_COMPILE_PROGRESS_BEGIN until GPU_COMPILE_PROGRESS_FIRST_FRAME or _CANCEL).
 - menu:   frames of the main menu's own scenario.
 - play:   every other frame: a level, its cutscenes, and the menus over it.
+- rebuild: a map's kept list is being built again because the formats in force changed (a setting, or a target
+          first made after the list was warmed). Each request is logged with the frames of play shown so far:
+          with none it is the load going on; with any, the game waited in play, and tools/compile_ledger.py
+          fails the run as it does for a request in play.
 
 Under display.async_shaders a list's compiles run on workers after gpu_warm_end returns; the loading screen
 waits for them. Where no screen waits (a level started from the console) they land in play and are counted
@@ -48,6 +52,7 @@ enum
 	METAL_LEDGER_LOAD,
 	METAL_LEDGER_MENU,
 	METAL_LEDGER_PLAY,
+	METAL_LEDGER_REBUILD,
 	METAL_LEDGER_PHASES
 };
 
@@ -75,7 +80,7 @@ struct metal_ledger_row
 struct metal_compile_ledger
 {
 	pthread_mutex_t lock;
-	int warming, screen, context, menu;
+	int warming, rebuilding, screen, context, menu;
 	/* a frame has been presented since the launch: until one has, a request is the launch's, whatever context the
 	first frame's work was given before it made the backend's own pipelines */
 	int presented;
@@ -101,7 +106,7 @@ static inline const char *metal_ledger_kind_name(int kind)
 
 static inline const char *metal_ledger_phase_name(int phase)
 {
-	static const char *const names[METAL_LEDGER_PHASES] = { "launch", "load", "menu", "play" };
+	static const char *const names[METAL_LEDGER_PHASES] = { "launch", "load", "menu", "play", "rebuild" };
 
 	return phase >= 0 && phase < METAL_LEDGER_PHASES ? names[phase] : "?";
 }
@@ -109,7 +114,11 @@ static inline const char *metal_ledger_phase_name(int phase)
 /* (the lock held) */
 static inline int metal_ledger_phase_locked(const struct metal_compile_ledger *ledger)
 {
-	if (ledger->warming || ledger->screen)
+	if (ledger->screen)
+		return METAL_LEDGER_LOAD;
+	if (ledger->rebuilding)
+		return METAL_LEDGER_REBUILD;
+	if (ledger->warming)
 		return METAL_LEDGER_LOAD;
 	if (!ledger->context || !ledger->presented)
 		return METAL_LEDGER_LAUNCH;
@@ -131,6 +140,14 @@ static inline void metal_ledger_warming(struct metal_compile_ledger *ledger, int
 {
 	pthread_mutex_lock(&ledger->lock);
 	ledger->warming = on != 0;
+	pthread_mutex_unlock(&ledger->lock);
+}
+
+/* a kept list is being built again for other formats (gpu_metal.m, warm_formats_check), or no longer */
+static inline void metal_ledger_rebuilding(struct metal_compile_ledger *ledger, int on)
+{
+	pthread_mutex_lock(&ledger->lock);
+	ledger->rebuilding = on != 0;
 	pthread_mutex_unlock(&ledger->lock);
 }
 
@@ -243,10 +260,12 @@ static inline int metal_ledger_note(struct metal_compile_ledger *ledger, int kin
 	row->count[phase][kind]++;
 	row->seconds[phase][kind] += seconds;
 	ledger->level_count[phase][kind]++;
-	if (phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY)
+	/* (a rebuild's event says how many frames of the level had been shown: none is a load that went on, any is a
+	wait in play) */
+	if (phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY || phase == METAL_LEDGER_REBUILD)
 		snprintf(text, size, "compile ledger: event level=%s phase=%s kind=%s class=%s ms=%.2f frame=%lu",
 			ledger->level[0] ? ledger->level : "none", metal_ledger_phase_name(phase), metal_ledger_kind_name(kind),
-			row->name, seconds * 1e3, ledger->level_frames[phase]);
+			row->name, seconds * 1e3, ledger->level_frames[phase == METAL_LEDGER_REBUILD ? METAL_LEDGER_PLAY : phase]);
 	pthread_mutex_unlock(&ledger->lock);
 	return phase;
 }

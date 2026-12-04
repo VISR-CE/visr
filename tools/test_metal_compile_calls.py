@@ -96,10 +96,10 @@ def test_the_scan_sees_a_request():
 def test_the_backend_reports_play_time_requests():
     """the ledger's phases are driven by the warm-up, the loading screen and the frame context, and counted at each
     frame's end"""
-    metal = strip_comments((ROOT / "port/ios/host/gpu_metal.m").read_text())
-    for call in ("metal_ledger_warming(&compile_ledger, 1)", "metal_ledger_warming(&compile_ledger, 0)",
-                 "metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_BEGIN)",
-                 "metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_FIRST_FRAME)",
-                 "metal_ledger_screen(&compile_ledger, METAL_LEDGER_SCREEN_CANCEL)",
-                 "metal_ledger_context(&compile_ledger,", "metal_ledger_frame(&compile_ledger,"):
-        assert call in metal, call
+    metal = "port/ios/host/gpu_metal.m"
+    for function, call in (("gpu_metal_warm_begin", "metal_ledger_warming"), ("gpu_metal_warm_end", "metal_ledger_warming"),
+                           ("warm_formats_check", "metal_ledger_rebuilding"),
+                           ("gpu_metal_compile_progress", "metal_ledger_screen"),
+                           ("gpu_metal_frame_context", "metal_ledger_context"), ("async_frame_end", "metal_ledger_frame"),
+                           ("metal_compile_note", "metal_ledger_note")):
+        probe_source.assert_reaches(metal, function, call, depth=1)
