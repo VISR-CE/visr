@@ -51,11 +51,10 @@ static BOOL text_true(const char *text) { return !strcmp(text, "true") || !strcm
 static BOOL read_enabled(void) {
     /* a measured run: no repair work behind the numbers (records already made are still drawn) */
     if (host_texture_measured_run()) return NO;
-    char text[32] = "true", profile[32] = "true";
+    char profile[32] = "true";
     if (data_root.length && host_device_profile_peek(data_root.fileSystemRepresentation, "display.repaired_textures", profile, sizeof(profile)) && !text_true(profile))
         return NO;
-    host_config_string("display.repaired_textures", "true", text, sizeof(text));
-    return text_true(text);
+    return host_config_boolean("display.repaired_textures", 1);
 }
 
 /* ---------- persistence */

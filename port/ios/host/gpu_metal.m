@@ -11997,10 +11997,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		visibility_counts = metal_feature(METAL_FEATURE_COUNTING_OCCLUSION);
 		{
 			/* debug.visibility_any_sample: the yes-or-no answer everywhere, to compare */
-			char value[8];
-
-			host_config_string("debug.visibility_any_sample", "false", value, sizeof(value));
-			if (!strcmp(value, "true"))
+			if (host_config_boolean("debug.visibility_any_sample", 0))
 				visibility_counts = NO;
 		}
 		capabilities->occlusion_mode = visibility_counts ? GPU_OCCLUSION_EXACT : GPU_OCCLUSION_ANY_SAMPLE;

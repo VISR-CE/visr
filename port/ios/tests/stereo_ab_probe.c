@@ -10,10 +10,19 @@ void host_stereo_ab_sample(double gpu_seconds);
 void host_stereo_ab_change(const char *method, float quality, int shadows);
 static int reads, logs, enabled;
 static char message[256];
-void host_config_string(const char *name, const char *fallback, char *out, size_t size)
+/* fake: debug.knob_cycle is a boolean the probe turns on and off; every other key reads its fallback. Every read is
+counted, whichever reader asks: the probe checks that a disabled knob cycle reads one setting and an enabled one two. */
+int host_config_boolean(const char *name, int fallback)
 {
     reads++;
-    snprintf(out, size, "%s", !strcmp(name, "debug.knob_cycle") ? enabled ? "true" : "false" : fallback);
+    return !strcmp(name, "debug.knob_cycle") ? enabled : fallback;
+}
+/* fake: the string settings read their fallback, counted */
+void host_config_string(const char *name, const char *fallback, char *out, size_t size)
+{
+    (void)name;
+    reads++;
+    snprintf(out, size, "%s", fallback);
 }
 void host_logf(int priority, const char *format, ...)
 {

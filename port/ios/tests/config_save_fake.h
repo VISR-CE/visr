@@ -2,6 +2,7 @@
 the probes that include port_config.c as the iOS guest: the config's save goes through it. */
 #pragma once
 #include <stdio.h>
+#include <stdlib.h>
 
 /* fake: a temporary file beside the target, renamed over it; no sync, which these probes do not look at */
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size)
@@ -25,15 +26,27 @@ int host_save_replace_file(const char *session_path, const char *target_path, co
 	return 1;
 }
 
-/* fake: no other process writes the probes' config.toml, so no lock is taken */
+/* a lock the probe counts: no other process writes the probes' config.toml, so nothing waits, but every lock the
+code takes must be given back (an early return that skipped the unlock leaves the count above zero) */
+static int config_fake_locks_held;
+
+/* fake: hands out the one lock descriptor, counted */
 int host_config_file_lock(const char *path)
 {
 	(void)path;
-	return -1;
+	config_fake_locks_held++;
+	return 7;
 }
 
-/* fake: nothing was locked */
+/* fake: gives the lock back; a descriptor that is not the one handed out is a bug in the caller */
 void host_config_file_unlock(int descriptor)
 {
-	(void)descriptor;
+	if (descriptor < 0)
+		return;   /* (nothing was locked: a run that writes nothing, a benchmark suite) */
+	if (descriptor != 7 || config_fake_locks_held <= 0)
+	{
+		fprintf(stderr, "config_save_fake: unlock of %d with %d locks held\n", descriptor, config_fake_locks_held);
+		abort();
+	}
+	config_fake_locks_held--;
 }

@@ -695,8 +695,6 @@ int host_sdl_poll_event(void *event)
 #if TARGET_OS_VISION
 	if (test_extra_scene < 0)
 	{
-		char value[16];
-
 		test_extra_scene = host_config_boolean("debug.test_extra_scene", 0);
 	}
 	/* a few seconds in, once the game's window is up */

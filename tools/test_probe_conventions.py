@@ -647,3 +647,10 @@ def test_negative_control_rule_s_markers_need_a_reason_and_their_own_line(tmp_pa
     test = tmp_path / 'test_marks.py'
     test.write_text('SOURCE = (\n    "static void platform_log(const char *f, ...) { (void)f; }\\n"\n)\n')
     assert stub_lint.findings([test]) == {str(test): [('platform_log', 2)]}
+
+
+def test_rule_s_a_probes_string_fake_does_not_stand_in_for_a_typed_read():
+    """a probe's host_config_string fake for a setting the host reads with host_config_boolean (integer, real) is
+    never consulted: such a probe fakes the typed reader too, or takes PROBE_CONFIG_STRINGS (probe_config.h)"""
+    stranded = stub_lint.stranded_string_fakes()
+    assert not stranded, 'these probes fake the string reader for a typed setting:\n' + '\n'.join(stranded)

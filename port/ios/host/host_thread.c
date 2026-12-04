@@ -193,12 +193,10 @@ int host_native_thread_create(void *(*function)(void *), void *argument, size_t 
 
 static void *guest_thread_main(void *guest_thread)
 {
-	char value[8];
 	uint64_t id = 0;
 
 	/* debug.thread_cpu_log lists threads by ID: which ID this guest thread has (xbox_kernel.c says what it runs) */
-	host_config_string("debug.thread_cpu_log", "false", value, sizeof(value));
-	if (!strcmp(value, "true"))
+	if (host_config_boolean("debug.thread_cpu_log", 0))
 	{
 		pthread_threadid_np(NULL, &id);
 		host_logf(HOST_LOG_INFO, "thread cpu: thread-%llu is guest thread 0x%x", (unsigned long long)id,

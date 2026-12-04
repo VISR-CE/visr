@@ -122,3 +122,39 @@ def hand_copied_headers(headers=None, production=None, generated=None) -> list[s
     headers = PROBES.rglob('*.h') if headers is None else headers
     return sorted(name_of(header) for header in headers if header.name in production
                   and name_of(header) not in generated)
+
+
+KEY = re.compile(r'"((?:debug|display|input|network|audio|paths)\.[a-z0-9_.]+)"')
+TYPED_READERS = ('host_config_boolean(', 'host_config_integer(', 'host_config_real(')
+
+
+def typed_read_names(text: str) -> set[str]:
+    """the setting names a text reads through the typed readers: the string literal that follows each call's `(`"""
+    names = set()
+    for reader in TYPED_READERS:
+        for part in text.split(reader + '"')[1:]:
+            names.add(part.split('"', 1)[0])
+    return names
+
+
+def stranded_string_fakes() -> list[str]:
+    """`probe: key (read typed in host files)` for a probe that fakes host_config_string for a setting the host code
+    reads with host_config_boolean, integer or real. The typed reader never reaches the string fake: it answers from
+    the shared stub (the fallback), so the probe tests the default and not the case it names. A probe that fakes the
+    typed reader too (or takes PROBE_CONFIG_STRINGS, which answers both) is not stranded."""
+    typed: dict[str, list[str]] = {}
+    for path in sorted(ROOT.joinpath('port/ios/host').glob('*.[cm]')):
+        for name in typed_read_names(path.read_text(errors='replace')):
+            typed.setdefault(name, []).append(path.name)
+    stranded = []
+    for path in sorted(PROBES.glob('*.[cmh]')):
+        text = path.read_text(errors='replace')
+        lines = [line.strip() for line in text.splitlines()]
+        string_fake = any(line.startswith(('void host_config_string(', 'PROBE_CONFIG_STRINGS')) for line in lines)
+        typed_fake = any(line.startswith(('int host_config_boolean(', 'int host_config_integer(', 'PROBE_CONFIG_STRINGS'))
+                         for line in lines)
+        if path.name in GENERATED or not string_fake or typed_fake:
+            continue
+        stranded += [f'{path.name}: {name} (read typed in {", ".join(typed[name])})'
+                     for name in sorted(set(KEY.findall(text))) if name in typed]
+    return stranded

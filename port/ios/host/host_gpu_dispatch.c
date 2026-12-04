@@ -793,8 +793,7 @@ static int encode_queue_mode(int *timing)
 	if (mode == GPU_QUEUE_OFF)
 		return mode;
 	platform_log("%s: %s", from, mode == GPU_QUEUE_THREAD ? "thread" : "inline");
-	host_config_string("debug.encode_thread_timing", "false", value, sizeof(value));
-	*timing = !strcmp(value, "true");
+	*timing = host_config_boolean("debug.encode_thread_timing", 0);
 	return mode;
 #endif
 }

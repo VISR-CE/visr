@@ -702,6 +702,27 @@ static void check_tiers(void)
 		assert(config_write("display.anisotropic_filtering", before) && config_integer("display.anisotropic_filtering") == atol(before));
 	}
 
+	/* a launch whose write-back fails (the folder takes no new files) keeps the origins record as it read it: the
+	   settings it added at their defaults are not recorded as written, so the next launch that can write adds them
+	   again instead of finding a "default" nobody wrote */
+	{
+		long graphics;
+
+		fresh();
+		write_text(path, "[audio]\nvolume = 0.5\n");
+		assert(!chmod(directory, 0555));
+		launch("");
+		graphics = config_setting_index("display.graphics");
+		assert(graphics >= 0 && config_states[graphics].origin == _origin_none);
+		assert(strstr(logged, "cannot write"));
+		assert(!chmod(directory, 0755));
+		launch("");
+		assert(config_states[graphics].origin == _origin_default && file_has(path, "graphics = "));
+	}
+
+	/* every file lock taken above was given back, on the refused, failed and ordinary returns alike */
+	assert(config_fake_locks_held == 0);
+
 	/* an iPhone file with headset settings an earlier version wrote: they leave it, a chosen one stays */
 	fresh();
 	setenv("HALO_HOST_VISIONOS", "0", 1);

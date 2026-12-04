@@ -17,10 +17,11 @@ static char last_log[160];
 
 Uint64 SDL_GetTicksNS(void) { return clock_ns; }
 void SDL_UpdateJoysticks(void) { updates++; }
-void host_config_string(const char *name, const char *fallback, char *out, size_t size) {
+/* fake: the one setting the code reads, a boolean, is on */
+int host_config_boolean(const char *name, int fallback) {
     assert(strcmp(name, "debug.controller_age_log") == 0);
-    snprintf(out, size, "%s", "true");
     (void)fallback;
+    return 1;
 }
 void host_logf(int priority, const char *format, ...) {
     (void)priority;
