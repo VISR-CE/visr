@@ -55,15 +55,22 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mac_run  # noqa: E402  (the native runner's launch and comparison helpers)
+import game_perf_reports  # noqa: E402  (percentile)
 
 MAGIC = b"VISRCAP\0"
 FORMAT = 2
 # struct gpu_capture_header up to its capabilities, whose size the header itself gives
 HEADER_HEAD = struct.Struct("<8sIII6II")
 HEADER_TAIL = struct.Struct("<II68s64sI")
-# struct gpu_capture_end
-END = struct.Struct("<II2I2QQ8III")
 END_RECORD = 1
+# the command-buffer hook's file (step-tools' cb-gpu, cbgpu_mac.m): this magic, a 64-byte header, 32-byte records
+HOOK_MAGIC = b"CBGPU001"
+
+
+def end_struct(reasons):
+    """struct gpu_capture_end for a build with this many incomplete reasons (the count the header's text names)"""
+    fixed = struct.Struct(f"<II2I2QQ{reasons}II4x")
+    return struct.Struct(fixed.format + f"{-fixed.size % 8}x")
 
 
 def pack_header(capabilities, text=b"", format=FORMAT, interface_hash=0, front_end_hash=0, flags=0, first=0, count=0,
@@ -97,7 +104,7 @@ def read_header_from(file):
         "guest_sha256": guest.split(b"\0")[0].decode(errors="replace"),
         "label": label.split(b"\0")[0].decode(errors="replace"),
         "text": text, "records": [""] + text.get("records", "").split(","),
-        "incomplete": text.get("incomplete", "").split(","),
+        "incomplete": [name for name in text.get("incomplete", "").split(",") if name],
     }
 
 
@@ -120,12 +127,16 @@ def read_stream(path):
             operation, size = struct.unpack("<II", head)
             if operation == END_RECORD:
                 data = file.read(size)
-                if len(data) >= END.size:
-                    fields = END.unpack_from(data)
-                    end = {"frames": fields[0], "draws": fields[1], "preload_records": fields[2], "frame_records": fields[3],
-                           "preload_bytes": fields[4], "frame_bytes": fields[5], "stream": f"{fields[6]:016x}",
-                           "incomplete": {name: number for name, number in zip(header["incomplete"], fields[7:15]) if number},
-                           "incomplete_operation": fields[15]}
+                layout, reasons = end_struct(len(header["incomplete"])), len(header["incomplete"])
+                if len(data) != layout.size:
+                    raise ValueError(f"the end record is {len(data)} bytes, and {layout.size} for the {reasons} incomplete "
+                                     "reasons the header names")
+                fields = layout.unpack(data)
+                end = {"frames": fields[0], "draws": fields[1], "preload_records": fields[2], "frame_records": fields[3],
+                       "preload_bytes": fields[4], "frame_bytes": fields[5], "stream": f"{fields[6]:016x}",
+                       "incomplete": {name: number for name, number in zip(header["incomplete"], fields[7:7 + reasons])
+                                      if number},
+                       "incomplete_operation": fields[7 + reasons]}
                 break
             file.seek(size, 1)
             name = names[operation] if operation < len(names) else f"operation {operation}"
@@ -141,9 +152,31 @@ def refusal(header, end):
     if end["incomplete"]:
         return "its window is incomplete: " + ", ".join(f"{name} x{number}" for name, number in end["incomplete"].items())
     if header["text"].get("validation") == "1":
-        return ("it was made by a render validation build, whose front end does not merge immediate-mode draws: "
-                "record it with a --render-capture build")
+        return VALIDATION_REFUSAL
     return None
+
+
+VALIDATION_REFUSAL = ("it was made by a render validation build, whose front end does not merge immediate-mode draws: "
+                      "record it with a --render-capture build")
+RESULT_PROBLEMS = ("unmapped", "draw_results_differ", "answers_differ", "incomplete", "settings_differ", "validation")
+
+
+def result_refusal(result):
+    """why a replay's result (result.txt as read_result gives it, or a gpu summary's "problems") is not for benchmarks
+    or picture checks, or None: what refusal says of the stream, as the replay itself counted it, and what the replay
+    found while playing"""
+    problems = {key: result[key] for key in RESULT_PROBLEMS if result.get(key)}
+    if not problems:
+        return None
+    return ", ".join(VALIDATION_REFUSAL if key == "validation" else f"{key} {value}" for key, value in problems.items())
+
+
+def refuse(why, force, what):
+    """exits when why is set, unless forced: every command that measures or compares goes through here"""
+    if why and force:
+        print(f"note: {what} is not for benchmarks or picture checks ({why}); used anyway, as asked")
+    elif why:
+        sys.exit(f"{what} is not for benchmarks or picture checks: {why} (--force to use it anyway)")
 
 
 def build_hashes(root=mac_run.ROOT):
@@ -307,26 +340,24 @@ def lead_in(matches):
 
 
 def command_pixels(args):
-    replayed = {frame_number(path): path for path in Path(args.replay).glob("frame*.png")}
-    shots = {frame_number(path): path for path in Path(args.shots).glob("*.png") if frame_number(path) is not None}
-    best = None
-    # the game numbers a screenshot by the frames presented before it; allow for a counter one off
-    for offset in (0, 1, -1):
-        matches = {}
-        for frame, path in sorted(replayed.items()):
-            shot = shots.get(frame + offset)
-            if shot is not None:
-                pixels, _, _ = mac_run.bmp_difference(shot.read_bytes(), path.read_bytes(), 0)
-                matches[frame] = pixels == 0
-        if matches and (best is None or sum(matches.values()) > sum(best[1].values())):
-            best = (offset, matches)
-    if best is None:
-        sys.exit(f"no frame of {args.replay} has a screenshot in {args.shots}")
-    offset, matches = best
+    refuse(result_refusal(read_result(args.replay)), args.force, args.replay)
+    # a replayed frame and the game's screenshot of it carry the same number: the presents before the frame
+    # (gpu_capture.c's frame counter; d3d8_device.c's screenshot_file). A stereo frame's -left and -right, and the
+    # game's -scene pictures, are other pictures: frame_number leaves them out.
+    replayed = {frame_number(path): path for path in Path(args.replay).glob("frame*.png") if frame_number(path) is not None}
+    shots = {frame_number(path): path for path in Path(args.shots).glob("frame*.png") if frame_number(path) is not None}
+    missing = sorted(frame for frame in replayed if frame not in shots)
+    if not replayed or missing:
+        sys.exit(f"{args.shots} has no screenshot of {len(missing)} of the {len(replayed)} replayed frames"
+                 + (f" (first {missing[0]})" if missing else ""))
+    matches = {}
+    for frame, path in sorted(replayed.items()):
+        pixels, _, _ = mac_run.bmp_difference(shots[frame].read_bytes(), path.read_bytes(), 0)
+        matches[frame] = pixels == 0
     lead = lead_in(matches)
     differing = [frame for frame, same in sorted(matches.items()) if not same]
     result = {"frames_compared": len(matches), "frames_identical": sum(matches.values()), "differing_frames": differing,
-              "lead_in": lead, "screenshot_offset": offset, "replayed_frames": len(replayed)}
+              "lead_in": lead, "replayed_frames": len(replayed)}
     print(json.dumps(result))
     if args.out:
         Path(args.out).write_text(json.dumps(result, indent=1) + "\n")
@@ -350,6 +381,8 @@ def read_hook(path):
     """the command-buffer hook's file (a 64-byte header, then 32-byte records): (commit, GPU start, GPU end) in seconds
     on the uptime clock, for each completed command buffer"""
     raw = Path(path).read_bytes()
+    if raw[:8] != HOOK_MAGIC:
+        raise ValueError(f"{path} is not a command-buffer hook file this tool reads ({HOOK_MAGIC.decode()})")
     buffers = []
     for offset in range(64, len(raw) - 31, 32):
         commit, start, end, _, flags = struct.unpack_from("<dddII", raw, offset)
@@ -360,11 +393,6 @@ def read_hook(path):
         if not flags & 16 and flags & 2 and end > start:
             buffers.append((commit, start, end))
     return sorted(buffers)
-
-
-def percentile(values, fraction):
-    ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, int(fraction * len(ordered)))] if ordered else None
 
 
 def frame_times(timing, buffers, skip_passes=0):
@@ -390,9 +418,9 @@ def summarize(frames):
     gpu = [frame["gpu_ms"] for frame in frames]
     cpu = [frame["cpu_ms"] for frame in frames if frame["cpu_ms"]]
     return {"frames": len(frames), "frames_without_buffers": sum(1 for frame in frames if not frame["buffers"]),
-            "gpu_p50_ms": percentile(gpu, 0.5), "gpu_p90_ms": percentile(gpu, 0.9),
+            "gpu_p50_ms": game_perf_reports.percentile(gpu, 0.5), "gpu_p90_ms": game_perf_reports.percentile(gpu, 0.9),
             "gpu_mean_ms": round(sum(gpu) / len(gpu), 5) if gpu else None,
-            "cpu_p50_ms": percentile(cpu, 0.5), "cpu_p90_ms": percentile(cpu, 0.9)}
+            "cpu_p50_ms": game_perf_reports.percentile(cpu, 0.5), "cpu_p90_ms": game_perf_reports.percentile(cpu, 0.9)}
 
 
 def command_gpu(args):
@@ -409,24 +437,30 @@ def command_gpu(args):
            "gpu_method": "command-buffer hook, commit order", "stream": result.get("stream"),
            "stale_front_end": result.get("stale_front_end"), "passes_measured": sorted({frame["pass"] for frame in frames}),
            **summarize(frames), "per_frame": frames}
-    for key in ("unmapped", "draw_results_differ", "answers_differ", "incomplete", "settings_differ"):
+    for key in RESULT_PROBLEMS:
         if result.get(key):
             out.setdefault("problems", {})[key] = result[key]
+    for key in ("model", "os", "gpu", "build", "commit", "drawable"):
+        if key in result:
+            out[key] = result[key]
     Path(args.out or folder / "frames.json").write_text(json.dumps(out) + "\n")
     print(json.dumps({key: value for key, value in out.items() if key != "per_frame"}))
-    if out.get("problems") or out["frames_without_buffers"]:
-        sys.exit("the result is not usable: see problems and frames_without_buffers")
+    refuse(result_refusal(result), args.force, str(folder))
+    if out["frames_without_buffers"]:
+        sys.exit("the result is not usable: frames without command buffers")
 
 
 def command_paired(args):
     a, b = (json.loads(Path(path).read_text()) for path in (args.a, args.b))
+    for path, result in ((args.a, a), (args.b, b)):
+        refuse(result_refusal(result.get("problems", {})), args.force, path)
 
     def by_frame(result):
         frames = {}
         for frame in result["per_frame"]:
             frames.setdefault(frame["frame"], []).append(frame["gpu_ms"])
         # a frame measured in several passes: their median
-        return {frame: percentile(values, 0.5) for frame, values in frames.items()}
+        return {frame: game_perf_reports.percentile(values, 0.5) for frame, values in frames.items()}
 
     first, second = by_frame(a), by_frame(b)
     shared = sorted(frame for frame in first if frame in second and frame >= args.from_frame)
@@ -435,11 +469,11 @@ def command_paired(args):
     ratios = [second[frame] / first[frame] for frame in shared if first[frame] > 0]
     differences = [second[frame] - first[frame] for frame in shared]
     result = {"a": a["method"], "b": b["method"], "frames": len(shared), "first_frame": shared[0],
-              "a_gpu_p50_ms": percentile([first[frame] for frame in shared], 0.5),
-              "b_gpu_p50_ms": percentile([second[frame] for frame in shared], 0.5),
-              "paired_ratio_p50": round(percentile(ratios, 0.5), 5),
-              "paired_ratio_p10": round(percentile(ratios, 0.1), 5), "paired_ratio_p90": round(percentile(ratios, 0.9), 5),
-              "paired_difference_p50_ms": round(percentile(differences, 0.5), 5)}
+              "a_gpu_p50_ms": game_perf_reports.percentile([first[frame] for frame in shared], 0.5),
+              "b_gpu_p50_ms": game_perf_reports.percentile([second[frame] for frame in shared], 0.5),
+              "paired_ratio_p50": round(game_perf_reports.percentile(ratios, 0.5), 5),
+              "paired_ratio_p10": round(game_perf_reports.percentile(ratios, 0.1), 5), "paired_ratio_p90": round(game_perf_reports.percentile(ratios, 0.9), 5),
+              "paired_difference_p50_ms": round(game_perf_reports.percentile(differences, 0.5), 5)}
     result["median_within_percent"] = round(abs(result["paired_ratio_p50"] - 1.0) * 100.0, 3)
     print(json.dumps(result))
     if args.out:
@@ -449,6 +483,14 @@ def command_paired(args):
 
 
 def command_replay(args):
+    try:
+        header, _, end = read_stream(args.capture)
+    except (OSError, ValueError, EOFError) as error:
+        sys.exit(f"{args.capture}: {error}")
+    # a timed replay is a benchmark's; a step replay may also be a backend test of any stream, so its pictures are
+    # refused where they are compared (pixels)
+    if args.mode != "step":
+        refuse(refusal(header, end), args.force, args.capture)
     hook = args.hook_lib or os.environ.get("CBGPU_LIB")
     if args.mode != "step" and not hook:
         print("note: no --hook-lib or CBGPU_LIB: the replay is timed without GPU time per frame")
@@ -459,10 +501,8 @@ def command_replay(args):
           f"{result.get('validation_failures', '?')} validation failures, {seconds:.1f} s; results in {args.out}")
     if status != 0:
         sys.exit(f"the replay failed: {result.get('error') or 'the app did not exit cleanly'} (logs in {args.out})")
-    problems = {key: result[key] for key in ("unmapped", "draw_results_differ", "answers_differ", "incomplete",
-                                             "settings_differ") if result.get(key)}
-    if problems and not args.force:
-        sys.exit(f"the replay is not for benchmarks or picture checks: {problems} (logs in {args.out})")
+    played = dict(result, validation=result.get("validation") if args.mode != "step" else 0)
+    refuse(result_refusal(played), args.force, f"the replay (logs in {args.out})")
 
 
 def command_check(args):
@@ -582,10 +622,12 @@ def main():
     pixels.add_argument("replay", type=Path, help="a step replay's results")
     pixels.add_argument("shots", type=Path, help="the game's screenshots of the same frames")
     pixels.add_argument("--out", type=Path)
+    pixels.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     pixels.set_defaults(function=command_pixels)
     gpu = commands.add_parser("gpu")
     gpu.add_argument("folder", type=Path, help="a folder with timing.csv and the hook's cbgpu.bin")
     gpu.add_argument("--out", type=Path, help="where the result goes (default FOLDER/frames.json)")
+    gpu.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     gpu.set_defaults(function=command_gpu)
     paired = commands.add_parser("paired")
     paired.add_argument("a", type=Path)
@@ -593,6 +635,7 @@ def main():
     paired.add_argument("--from-frame", type=int, default=0, help="leave out frames before this one (the lead-in)")
     paired.add_argument("--percent", type=float, default=2.0, help="how far the paired median may be from 1")
     paired.add_argument("--out", type=Path)
+    paired.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     paired.set_defaults(function=command_paired)
     check = commands.add_parser("check")
     check.add_argument("set", type=Path)

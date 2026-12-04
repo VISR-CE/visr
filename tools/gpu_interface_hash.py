@@ -13,8 +13,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# (gpu_capture.h: the records' numbers and payloads, so a capture made with another list of records is stale)
 INTERFACE = ("port/linux/src/gpu.h", "port/linux/src/gpu_backend.h", "port/linux/src/gpu_uniforms.h",
-             "port/linux/src/halo_stereo.h")
+             "port/linux/src/halo_stereo.h", "port/ios/host/gpu_capture.h")
 FRONT_END = ("port/linux/src/d3d8_device.c", "port/linux/src/d3d8_resources.c", "port/linux/src/xbox_textures.c",
              "port/linux/src/nv2a_vsh.c", "port/linux/src/nv2a_psh.c", "port/linux/src/nv2a_msl.c", "port/linux/src/xgpu.h",
              "port/linux/src/astc_rewrite.c", "port/linux/src/astc_rewrite.h",

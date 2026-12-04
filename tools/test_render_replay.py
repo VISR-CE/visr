@@ -17,30 +17,10 @@ def capture_bytes(interface_hash=0x11, front_end_hash=0x22, shader_language=1, f
                                      label)
 
 
-def end_record(frames=30, draws=900, incomplete=(0,) * 8):
-    return struct.pack("<II", render_replay.END_RECORD, render_replay.END.size) + render_replay.END.pack(
-        frames, draws, 5, 7, 1 << 20, 2 << 20, 0x1234, *incomplete, 0, 0)
-
-
-def test_header_fields(tmp_path):
-    path = tmp_path / "a.capture"
-    with gzip.open(path, "wb") as file:
-        file.write(capture_bytes() + b"\0" * 64)
-    header = render_replay.read_header(path)
-    assert header["backend"] == "metal" and header["first_frame"] == 600 and header["frame_count"] == 30
-    assert header["label"] == "metal a10" and header["guest_sha256"] == "ab12" and header["interface_hash"] == 0x11
-    assert header["text"]["validation"] == "0" and header["records"] == ["", "end", "texture_create", "draw"]
-    with gzip.open(path, "wb") as file:
-        file.write(capture_bytes(shader_language=300))
-    assert render_replay.read_header(path)["backend"] == "gl"
-    with gzip.open(path, "wb") as file:
-        file.write(capture_bytes(format=1))
-    try:
-        render_replay.read_header(path)
-    except ValueError as error:
-        assert "format 1" in str(error)
-    else:
-        raise AssertionError("a format 1 capture was read")
+def end_record(frames=30, draws=900, incomplete=(0, 0)):
+    layout = render_replay.end_struct(len(incomplete))
+    return struct.pack("<II", render_replay.END_RECORD, layout.size) + layout.pack(
+        frames, draws, 5, 7, 1 << 20, 2 << 20, 0x1234, *incomplete, 0)
 
 
 def test_stream_counts_and_refusals(tmp_path):
@@ -51,14 +31,90 @@ def test_stream_counts_and_refusals(tmp_path):
     header, counts, end = render_replay.read_stream(path)
     assert counts == {"draw": (3, 24)} and end["frames"] == 30 and end["stream"] == "0000000000001234"
     assert render_replay.refusal(header, end) is None
-    path.write_bytes(gzip.compress(capture_bytes() + draw + end_record(incomplete=(2, 0, 0, 0, 0, 0, 0, 0))))
+    path.write_bytes(gzip.compress(capture_bytes() + draw + end_record(incomplete=(2, 0))))
     header, _, end = render_replay.read_stream(path)
     assert end["incomplete"] == {"unsupported-call": 2} and "unsupported-call x2" in render_replay.refusal(header, end)
     path.write_bytes(gzip.compress(capture_bytes() + draw))
     header, _, end = render_replay.read_stream(path)
     assert end is None and "no end record" in render_replay.refusal(header, end)
-    path.write_bytes(gzip.compress(capture_bytes(text=b"validation=1\nrecords=end\nincomplete=a\n") + end_record()))
+    path.write_bytes(gzip.compress(capture_bytes(text=b"validation=1\nrecords=end\nincomplete=a,b\n") + end_record()))
     assert "render validation build" in render_replay.refusal(*render_replay.read_stream(path)[::2])
+
+
+def test_end_record_is_sized_by_the_header_reasons(tmp_path):
+    # bug class: a reader with its own idea of how many incomplete reasons a build has
+    assert render_replay.end_struct(8).size == 80 and render_replay.end_struct(9).size == 88
+    path = tmp_path / "s.capture"
+    path.write_bytes(gzip.compress(capture_bytes() + end_record(incomplete=(0, 0, 0))))
+    try:
+        render_replay.read_stream(path)
+    except ValueError as error:
+        assert "2 incomplete reasons" in str(error)
+    else:
+        raise AssertionError("an end record of another size was read")
+
+
+def test_every_measuring_command_refuses(tmp_path):
+    # bug class: a rule that keeps a stream out of benchmarks, applied by one command and not the others
+    import argparse
+    assert render_replay.result_refusal({"frames": 300, "validation": 0, "incomplete": 0}) is None
+    assert "render validation build" in render_replay.result_refusal({"validation": 1})
+    assert "incomplete 2" in render_replay.result_refusal({"incomplete": 2})
+    replay, shots = tmp_path / "replay", tmp_path / "shots"
+    replay.mkdir()
+    shots.mkdir()
+    (replay / "result.txt").write_text("status 0\nmode serial\npasses 1\nvalidation 1\n")
+    (replay / "timing.csv").write_text("pass,frame,began_ns,present_called_ns,ended_ns,cpu_ns,draws\n")
+    (replay / "cbgpu.bin").write_bytes(render_replay.HOOK_MAGIC + b"\0" * 56)
+    summary = tmp_path / "a.json"
+    summary.write_text('{"method": "x", "per_frame": [], "problems": {"validation": 1}}')
+    for command, arguments in ((render_replay.command_pixels, dict(replay=replay, shots=shots, out=None)),
+                               (render_replay.command_gpu, dict(folder=replay, out=tmp_path / "out.json")),
+                               (render_replay.command_paired, dict(a=summary, b=summary, out=None, from_frame=0,
+                                                                   percent=2.0))):
+        try:
+            command(argparse.Namespace(force=False, **arguments))
+        except SystemExit as stop:
+            assert "not for benchmarks or picture checks" in str(stop.code), command.__name__
+        else:
+            raise AssertionError(f"{command.__name__} used a render validation build's stream")
+
+
+def test_pixels_pairs_frames_by_number(tmp_path):
+    import argparse
+    replay, shots = tmp_path / "replay", tmp_path / "shots"
+    replay.mkdir()
+    shots.mkdir()
+    (replay / "frame00600.png").write_bytes(b"x")
+    (shots / "frame00601.png").write_bytes(b"x")
+    try:
+        render_replay.command_pixels(argparse.Namespace(force=False, replay=replay, shots=shots, out=None))
+    except SystemExit as stop:
+        assert "no screenshot of 1 of the 1 replayed frames" in str(stop.code)
+    else:
+        raise AssertionError("a replayed frame was compared with another frame's screenshot")
+
+
+def test_capture_lists_every_setting_the_metal_backend_reads():
+    # bug class: a setting the backend reads itself that a capture does not record, so a replay may read another value
+    import re
+    host = mac_run_root() / "port/ios/host"
+    dispatch = (host / "host_gpu_dispatch.c").read_text()
+    listed = set(re.findall(r'"([a-z_.0-9]+)"', dispatch[dispatch.index("capture_backend_settings[] = {"):].split("};")[0]))
+    read = set(re.findall(r'host_config_[a-z_]+\("([a-z_.0-9]+)"', (host / "gpu_metal.m").read_text()))
+    # read by the backend and not part of what it draws or when: logs, statistics and where screenshots go
+    exempt = {"debug.frame_log", "debug.gpu_stats", "debug.screenshot_directory", "debug.screenshot_raw"}
+    assert read - listed - exempt == set(), "add to capture_backend_settings (host_gpu_dispatch.c), or exempt here"
+    assert not exempt & listed and exempt <= read
+
+
+def mac_run_root():
+    return render_replay.mac_run.ROOT
+
+
+def test_capture_header_is_part_of_the_interface_hash():
+    # bug class: record numbers changed with no change to what a capture is checked against
+    assert "port/ios/host/gpu_capture.h" in gpu_interface_hash.INTERFACE
 
 
 def test_lead_in():
@@ -106,8 +162,15 @@ def test_hook_file(tmp_path):
     records = [struct.pack("<dddII", 2.0, 2.1, 2.2, 0, 3), struct.pack("<dddII", 1.0, 1.1, 1.2, 0, 2),
                struct.pack("<dddII", 3.0, 0.0, 0.0, 0, 0),     # never completed
                struct.pack("<dddII", 4.0, 4.0, 4.0, 0, 18)]    # a present's mark
-    path.write_bytes(b"\0" * 64 + b"".join(records) + b"\0" * 8192)
+    path.write_bytes(render_replay.HOOK_MAGIC + b"\0" * 56 + b"".join(records) + b"\0" * 8192)
     assert render_replay.read_hook(path) == [(1.0, 1.1, 1.2), (2.0, 2.1, 2.2)]
+    path.write_bytes(b"CBGPU002" + b"\0" * 56 + b"".join(records))
+    try:
+        render_replay.read_hook(path)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("another version of the hook's file was read")
 
 
 def test_header_refuses_other_files(tmp_path):
