@@ -8,6 +8,10 @@ through them, or is listed below with why the frame path never reaches it.
 """
 from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import source as probe_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 APPLE = ROOT / "port/ios"
@@ -66,10 +70,9 @@ def test_every_compile_request_goes_through_the_ledger():
 def test_each_wrapper_makes_its_request_and_enters_it():
     text = strip_comments((ROOT / CALLS).read_text())
     for wrapper, request in WRAPPERS.items():
-        body = re.search(r"static inline [^\n]*\b" + wrapper + r"\(.*?\n}\n", text, re.S)
-        assert body, wrapper
-        assert request in body.group(0), (wrapper, request)
-        assert "metal_compile_note(" in body.group(0), (wrapper, "does not enter its request in the ledger")
+        body = probe_source.function(CALLS, wrapper)
+        assert request in body, (wrapper, request)
+        assert "metal_compile_note" in probe_source.called_names(body), (wrapper, "does not enter its request in the ledger")
     assert len(REQUESTS.findall(text)) == len(WRAPPERS), "a request in the header outside the listed wrappers"
 
 

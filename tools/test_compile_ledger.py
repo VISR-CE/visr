@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import compile_ledger  # noqa: E402
+from probekit import cc  # noqa: E402
 
 PROGRAM = r"""
 #include "metal_compile_ledger.h"
@@ -41,11 +42,21 @@ def ledger_lines(clean):
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder) / "lines.c"
         source.write_text(PROGRAM)
-        subprocess.run(["cc", "-O1", f"-I{ROOT / 'port/ios/host'}", str(source), "-o", str(source.with_suffix(""))], check=True)
+        cc.build([source], output=source.with_suffix(""), apple=True, includes=[ROOT / "port/ios/host"], options=["-O1"])
         output = subprocess.run([str(source.with_suffix("")), "clean" if clean else "dirty"], check=True, capture_output=True,
                                 text=True).stdout
     # as a run's log has them: after a time stamp, among other lines
     return "\n".join(f"12:00:0{index % 10}.123 {line}" for index, line in enumerate(output.splitlines())) + "\nMetal: frames\n"
+
+
+def test_the_ledger_counts_by_phase_under_the_sanitizers(tmp_path):
+    """port/ios/tests/compile_ledger_probe.c: every request counted in the phase the game was in, from several
+    threads (tools/test_metal_compile_calls.py keeps every request going through the ledger)"""
+    probe = ROOT / "port/ios/tests/compile_ledger_probe.c"
+    for name, options in (("address", {"sanitize": True}), ("thread", {"options": ["-O2", "-fsanitize=thread"]})):
+        binary = tmp_path / f"compile-ledger-probe-{name}"
+        cc.build([probe], output=binary, apple=True, includes=[ROOT / "port/ios/host"], extra_warnings=True, **options)
+        assert "compile-ledger-probe: ok" in subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout
 
 
 def test_a_run_without_requests_in_play_passes():
