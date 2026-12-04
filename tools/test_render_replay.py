@@ -112,6 +112,25 @@ def mac_run_root():
     return render_replay.mac_run.ROOT
 
 
+def test_only_the_capture_sources_test_the_build_option():
+    # A build without render capture is the build there was before it: the Metal backend, the front end and the guest
+    # never test HALO_RENDER_CAPTURE, so the option cannot change their objects. (The job that records a stream also
+    # compares the built gpu_metal.o and the guest between an off and an on build.)
+    import re
+    import subprocess
+    root = mac_run_root()
+    allowed = {"port/ios/host/gpu_capture.c", "port/ios/host/gpu_capture.h", "port/ios/host/gpu_replay.c",
+               "port/ios/host/host_gpu_dispatch.c", "port/ios/host/host_main.m", "port/ios/host/host_render_replay.c"}
+    listed = subprocess.run(["git", "ls-files", "port/*.c", "port/*.h", "port/*.m", "port/*.S", "port/*.cpp"], cwd=root,
+                            capture_output=True, text=True)
+    files = listed.stdout.split() if listed.returncode == 0 else []
+    tested = {name for name in files if (root / name).is_file()
+              and re.search(r"HALO_RENDER_CAPTURE(?![A-Z_])", (root / name).read_text(errors="replace"))}
+    # (port_config.c names the setting's environment variable, a string of the same spelling)
+    tested.discard("port/linux/src/port_config.c")
+    assert tested <= allowed, f"sources outside the capture test the build option: {sorted(tested - allowed)}"
+
+
 def test_capture_header_is_part_of_the_interface_hash():
     # bug class: record numbers changed with no change to what a capture is checked against
     assert "port/ios/host/gpu_capture.h" in gpu_interface_hash.INTERFACE
