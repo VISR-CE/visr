@@ -2086,9 +2086,18 @@ static void ui_carousel_faded_quad_draw(
 		parameters->map_fade[2] = NULL;
 }
 
-/* port: set around a menu frame's draw, whose texel rectangle is measured from its picture's corner
-(halo_menu_frame.h); every other caller passes a rectangle whose place means nothing */
-static boolean ui_bitmap_rect_from_origin = FALSE;
+/* port: draw_bitmap_in_rect, and with `from_origin` the part of the picture that starts where `bitmap_rect` says
+(a menu frame's quad, halo_menu_frame.h); without it the rectangle gives only a size, taken from the picture's
+corner as the game always has, since its callers pass rectangles whose place means nothing */
+static void draw_bitmap_part_in_rect(
+	struct bitmap_data *bitmap,
+	rectangle2d *rect,
+	rectangle2d *bitmap_rect,
+	rectangle2d *clip_rect,
+	pixel32 argb,
+	struct rasterizer_dynamic_screen_geometry_parameters *multitexture_params,
+	boolean no_plasma,
+	boolean from_origin);
 
 void draw_bitmap_in_rect(
 	struct bitmap_data *bitmap,
@@ -2098,6 +2107,19 @@ void draw_bitmap_in_rect(
 	pixel32 argb,
 	struct rasterizer_dynamic_screen_geometry_parameters *multitexture_params,
 	boolean no_plasma)
+{
+	draw_bitmap_part_in_rect(bitmap, rect, bitmap_rect, clip_rect, argb, multitexture_params, no_plasma, FALSE);
+}
+
+static void draw_bitmap_part_in_rect(
+	struct bitmap_data *bitmap,
+	rectangle2d *rect,
+	rectangle2d *bitmap_rect,
+	rectangle2d *clip_rect,
+	pixel32 argb,
+	struct rasterizer_dynamic_screen_geometry_parameters *multitexture_params,
+	boolean no_plasma,
+	boolean from_origin)
 {
 	rectangle2d carousel_clip;
 	if (ui_carousel_clip)
@@ -2184,9 +2206,9 @@ void draw_bitmap_in_rect(
 
 		bitmap_width = MAX(1.0f, (real)bitmap->width);
 		bitmap_height = MAX(1.0f, (real)bitmap->height);
-		/* port: a menu frame's part of its picture starts where its rectangle says (ui_bitmap_rect_from_origin);
-		every other caller's rectangle gives only a size, taken from the picture's corner as the game always has */
-		if (ui_bitmap_rect_from_origin)
+		/* port: a menu frame's part of its picture starts where its rectangle says; every other caller's
+		rectangle gives only a size, taken from the picture's corner as the game always has */
+		if (from_origin)
 		{
 			texture_x0 = MIN(MAX((real)bitmap_rect->x0, 0.0f) / bitmap_width, 1.0f);
 			texture_y0 = MIN(MAX((real)bitmap_rect->y0, 0.0f) / bitmap_height, 1.0f);
@@ -10227,10 +10249,9 @@ static void widget_instance_render_recursive(
 						glow.x1 = (short)(glow.x1 + 2 * ring);
 						glow.y0 = (short)(glow.y0 - 2 * ring);
 						glow.y1 = (short)(glow.y1 + 2 * ring);
-						ui_bitmap_rect_from_origin = !stretched;
-						draw_bitmap_in_rect(bitmap, &glow, stretched ? NULL : &texels, NULL,
+						draw_bitmap_part_in_rect(bitmap, &glow, stretched ? NULL : &texels, NULL,
 							modulate_pixel32_by_real_alpha(0xFFFFFFFF, alpha * hold * 0.45f / (real)ring),
-							&multitexture_params, FALSE);
+							&multitexture_params, FALSE, !stretched);
 					}
 				}
 				/* port: full-screen bitmaps (gradients, dims, loading art)
@@ -10254,22 +10275,21 @@ static void widget_instance_render_recursive(
 				if (portrait_backdrop)
 					halo_screen_ui_backdrop(TRUE);
 				/* port: the quad's texels are measured from the picture's corner (halo_menu_frame.h) */
-				ui_bitmap_rect_from_origin = !stretched;
-				draw_bitmap_in_rect(
+				draw_bitmap_part_in_rect(
 					bitmap,
 					&bounds,
 					stretched ? NULL : &texels,
 					clip,
 					color,
 					&multitexture_params,
-					FALSE);
+					FALSE,
+					!stretched);
 				if (widget == ui_hold_widget && ui_hold_progress() > 0.0f)
 				{
-					draw_bitmap_in_rect(bitmap, &bounds, stretched ? NULL : &texels, clip,
+					draw_bitmap_part_in_rect(bitmap, &bounds, stretched ? NULL : &texels, clip,
 						modulate_pixel32_by_real_alpha(0xFFFFFFFF, alpha * ui_hold_progress() * 0.5f),
-						&multitexture_params, FALSE);
+						&multitexture_params, FALSE, !stretched);
 				}
-				ui_bitmap_rect_from_origin = FALSE;
 				if (portrait_backdrop)
 					halo_screen_ui_backdrop(FALSE);
 				if (!custom_edition_picture)
