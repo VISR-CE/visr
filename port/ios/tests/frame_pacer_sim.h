@@ -106,11 +106,16 @@ struct sim
 	a second. Before its Present a frame waits for the link's refresh its share after the one the frame before was
 	let go at; one that is already past it goes at once */
 	int game_hold;
-	int hold_untold;            /* the pacer is not told of the hold: it counts as the frame's work, as it once did */
+	int hold_untold;            /* 1: the extended late start is not told of the hold, which counts as the frame's
+	                            work, as it once did; -1: the plain late start's cost leaves the hold out, as the
+	                            host's does not */
 	long hold_late_every;       /* every so many frames the refresh the hold waits for is told hold_late seconds late
 	                            (0: never): the display link's own lateness */
 	double hold_late;
 	double hold_refreshes;      /* link refreshes counted when the last frame's hold let it go */
+	double hold_timer;          /* over 0: the hold is a timer of this period off the display's grid instead, as a
+	                            frame rate cap's sleep before Present is (host_frame_rate_limit) */
+	double hold_next;           /* when that timer lets the next frame go */
 	double gpu_idle;            /* seconds the GPU had no frame while one was being made */
 	struct sim_event events[SIM_EVENTS];
 	int event_count;
@@ -285,7 +290,20 @@ static inline void sim_frame(struct sim *sim)
 	sim->now += cpu;
 	sim_events_until(sim, sim->now);
 	/* (the game's own hold for its frame rate) */
-	if (sim->game_hold)
+	if (sim->game_hold && sim->hold_timer > 0.0)
+	{
+		if (sim->hold_next > sim->now)
+		{
+			frame->held = sim->hold_next - sim->now;
+			sim->now = sim->hold_next;
+			sim_events_until(sim, sim->now);
+		}
+		/* (a frame that came late does not earn the next ones a shorter wait) */
+		else if (sim->now - sim->hold_next > sim->hold_timer)
+			sim->hold_next = sim->now;
+		sim->hold_next += sim->hold_timer;
+	}
+	else if (sim->game_hold)
 	{
 		double due = (sim->hold_refreshes + sim->share) * sim->link;
 
@@ -303,7 +321,10 @@ static inline void sim_frame(struct sim *sim)
 	begun = sim->now;
 	if (sim->mode == SIM_CLASSIC)
 	{
-		frame_pacer_late_cost(&sim->classic, sim->now - frame->read + frame->allowed);
+		/* (the host keeps the game's own hold in the plain late start's cost; hold_untold - 1 leaves it out, to show
+		why) */
+		frame_pacer_late_cost(&sim->classic, sim->now - frame->read - (sim->hold_untold < 0 ? frame->held : 0.0) +
+			frame->allowed);
 		frame->allowed = sim->classic.allowed;
 	}
 	sim->waited_for_display = 1;
@@ -333,7 +354,7 @@ static inline void sim_frame(struct sim *sim)
 	frame->gpu_end = (sim->gpu_free > sim->now ? sim->gpu_free : sim->now) + frame->gpu;
 	sim->gpu_free = frame->gpu_end;
 	frame_pacer_extended_frames_add(&sim->extended_frames, (unsigned long)sim->count, sim_began(sim, frame),
-		frame->cpu + frame->held, sim->hold_untold ? 0.0 : frame->held, frame->aim, frame->allowed,
+		frame->cpu + frame->held, sim->hold_untold > 0 ? 0.0 : frame->held, frame->aim, frame->allowed,
 		frame_pacer_extended_share(sim->share), frame->counted, frame->chained);
 	sim_event_add(sim, frame->gpu_end + (sim->report_late_every && sim->count % sim->report_late_every == 0 ?
 		sim->report_late : 0.0), 0, sim->count);

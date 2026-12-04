@@ -26,6 +26,8 @@ static int failures;
 
 #define P120 (1.0 / 120.0)
 #define P60 (1.0 / 60.0)
+/* the most frames of the game's-hold rows' 1,700 shown over half a refresh after their aim */
+#define HOLD_MISSED_MOST 8
 
 /* a load: steady costs with noise, a spike on one frame, and a GPU load that rises and falls over time */
 struct load
@@ -1062,64 +1064,130 @@ int main(int argc, char **argv)
 	}
 	/* ---- the game's own hold (frame_pacer.h): a game that keeps its frame rate by itself holds every frame that
 	starts at once for the refresh its share after the last, and one refresh in eight is told a quarter of a 60 Hz
-	refresh late (measured on a 120 Hz tablet at 30 frames a second). The class: late starts that are off, at the
-	run's start or after a long frame, come back within a bounded time whatever the display, the frame rate, the
-	frames in flight or the load. Told of the hold, they are back within two seconds every time; with the hold
-	counted as the frame's work, as it was, they never come back on the tablet's row */
+	refresh late (measured on a 120 Hz tablet at 30 frames a second); or it holds by a timer of its own off the
+	display's grid and a little slower than it, as a frame rate cap's sleep is. The class: late starts that are off,
+	at the run's start, from a cost margin grown to its most, or after a long frame (frame 900), come back within a
+	bounded time whatever the display, the frame rate, the frames in flight or the load. Told of a hold on the
+	display's grid they are back within two seconds every time, nothing stops, and a frame is shown sooner after its
+	input than with no late start. With that hold counted as the frame's work, as it was, no row has one late start
+	before the long frame; after it the heavy rows with one frame in flight come back, as the tablet did after a
+	hitch: the long frame moves the hold a refresh earlier, and the frame then waits for its slot in Present, which
+	was never counted.
+
+	The timer's rows are held to less: a timer slower than the display slides against its refreshes and holds even
+	a frame the late start aimed, by a little more each frame, until one is shown late. Told, late starts are back
+	within fifteen seconds with nothing stopped; untold, the slide can bring them back by itself, so those rows do
+	not show the fault. Only the Mac app holds by a timer (host_frame_rate_limit), and no Mac has a profile that
+	turns the extended late start on */
 	{
-		static const struct { const char *name; double panel, link, share; int limit; } displays[] = {
-			{ "120 Hz panel, 60 Hz link, 30, one in flight", P120, P60, 2.0, 1 },
-			{ "120 Hz panel, 60 Hz link, 30, two in flight", P120, P60, 2.0, 2 },
-			{ "60 Hz, 30, one in flight", P60, P60, 2.0, 1 },
-			{ "60 Hz, 30, two in flight", P60, P60, 2.0, 2 },
-			{ "120 Hz link, 30, one in flight", P120, P120, 4.0, 1 },
-			{ "120 Hz link, 60, two in flight", P120, P120, 2.0, 2 },
-			{ "60 Hz, 20, one in flight", P60, P60, 3.0, 1 },
+		static const struct { const char *name; double panel, link, share; int limit; double timer, seconds; } displays[] = {
+			{ "120 Hz panel, 60 Hz link, 30, one in flight", P120, P60, 2.0, 1, 0.0, 2.0 },
+			{ "120 Hz panel, 60 Hz link, 30, two in flight", P120, P60, 2.0, 2, 0.0, 2.0 },
+			{ "60 Hz, 30, one in flight", P60, P60, 2.0, 1, 0.0, 2.0 },
+			{ "60 Hz, 30, two in flight", P60, P60, 2.0, 2, 0.0, 2.0 },
+			{ "120 Hz link, 30, one in flight", P120, P120, 4.0, 1, 0.0, 2.0 },
+			{ "120 Hz link, 60, two in flight", P120, P120, 2.0, 2, 0.0, 2.0 },
+			{ "60 Hz, 20, one in flight", P60, P60, 3.0, 1, 0.0, 2.0 },
+			{ "60 Hz, 30 by a timer, two in flight", P60, P60, 2.0, 2, 2.0 * P60 + 0.00001, 15.0 },
+			{ "60 Hz, 30 by a timer, one in flight", P60, P60, 2.0, 1, 2.0 * P60 + 0.00001, 15.0 },
 		};
 		static const struct { const char *name; double cpu, gpu; } loads[] = {
 			{ "light", 0.004, 0.009 }, { "heavy", 0.007, 0.017 },
 		};
+		enum { HOLD_TOLD, HOLD_UNTOLD, HOLD_OFF, HOLD_RUNS };
 		unsigned display, weight;
-		int untold;
+		int grown, kind;
 
-		for (untold = 0; untold < 2; untold++)
-			for (display = 0; display < sizeof(displays) / sizeof(displays[0]); display++)
-				for (weight = 0; weight < sizeof(loads) / sizeof(loads[0]); weight++)
+		for (display = 0; display < sizeof(displays) / sizeof(displays[0]); display++)
+			for (weight = 0; weight < sizeof(loads) / sizeof(loads[0]); weight++)
+				for (grown = 0; grown < 2; grown++)
 				{
-					double slot = displays[display].share * displays[display].link;
+					double slot = displays[display].share * displays[display].link, median[HOLD_RUNS] = { 0.0 };
 					/* (a load the rate holds: the heavy one scaled to the slot) */
 					double scale = slot < 2.0 * P60 ? slot / (2.0 * P60) : 1.0;
-					struct load load = { .cpu = loads[weight].cpu * scale, .gpu_fixed = loads[weight].gpu * scale,
-						.cpu_noise = 0.0005 * scale, .gpu_noise = 0.001 * scale, .spike_frame = 900, .spike_cpu = 0.12 };
-					struct sim *sim = run(SIM_EXTENDED, displays[display].panel, displays[display].link,
-						displays[display].share, displays[display].limit, &load, 1800);
-					long bound = (long)(2.0 / slot), index, off = 0, longest = 0, engaged = 0;
+					long bound = (long)(displays[display].seconds / slot);
 
-					sim->latch = 0.0045;
-					sim->game_hold = 1;
-					sim->hold_untold = untold;
-					sim->hold_late_every = 8;
-					sim->hold_late = 0.25 * P60;
-					sim_run(sim, 1800);
-					for (index = 0; index < 1800; index++)
+					for (kind = 0; kind < HOLD_RUNS; kind++)
 					{
-						off = sim->frames[index].aim > 0.0 ? 0 : off + 1;
-						engaged += sim->frames[index].aim > 0.0;
-						if (off > longest)
-							longest = off;
+						struct load load = { .cpu = loads[weight].cpu * scale, .gpu_fixed = loads[weight].gpu * scale,
+							.cpu_noise = 0.0005 * scale, .gpu_noise = 0.001 * scale, .spike_frame = 900, .spike_cpu = 0.12 };
+						struct sim *sim = run(kind == HOLD_OFF ? SIM_OFF : SIM_EXTENDED, displays[display].panel,
+							displays[display].link, displays[display].share, displays[display].limit, &load, 1800);
+						struct sim_result result;
+						long index, off = 0, longest = 0, engaged = 0, before = 0;
+
+						sim->latch = 0.0045;
+						sim->game_hold = 1;
+						sim->hold_untold = kind == HOLD_UNTOLD;
+						sim->hold_timer = displays[display].timer;
+						sim->hold_late_every = 8;
+						sim->hold_late = 0.25 * P60;
+						if (grown)
+						{
+							sim_rules(sim)->margin = FRAME_PACER_EXTENDED_COST_MAXIMUM * slot;
+							sim_rules(sim)->cost_patience = 3;
+						}
+						sim_run(sim, 1800);
+						for (index = 0; index < 1800; index++)
+						{
+							off = sim->frames[index].aim > 0.0 ? 0 : off + 1;
+							engaged += sim->frames[index].aim > 0.0;
+							before += index < 900 && sim->frames[index].aim > 0.0;
+							if (off > longest)
+								longest = off;
+						}
+						result = sim_measure(sim, 100, 1800);
+						median[kind] = result.read_to_shown_median;
+						if (verbose)
+							printf("the game's hold, %s: %s, %s%s: engaged %ld of 1800 (%ld before the long frame), longest "
+								"spell off %ld frames (bound %ld), stops %lu, late %lu, missed %ld, median %.1f ms\n",
+								kind == HOLD_TOLD ? "told" : kind == HOLD_UNTOLD ? "untold" : "no late start",
+								displays[display].name, loads[weight].name, grown ? ", margin grown" : "", engaged, before, longest,
+								bound, sim_rules(sim)->stops, sim_rules(sim)->late, result.missed,
+								result.read_to_shown_median * 1e3);
+						if (kind == HOLD_TOLD)
+						{
+							CHECK(longest <= bound && engaged >= 1800 - 2 * bound);
+							CHECK(sim_rules(sim)->stops == 0 && result.missed <= HOLD_MISSED_MOST);
+						}
+						/* (the fault this class had) */
+						else if (kind == HOLD_UNTOLD && displays[display].timer <= 0.0)
+							CHECK(before == 0);
+						finish(sim);
 					}
-					if (verbose)
-						printf("the game's hold%s: %s, %s: engaged %ld of 1800, longest spell off %ld frames (bound %ld), "
-							"stops %lu, late %lu\n", untold ? ", untold" : "", displays[display].name, loads[weight].name,
-							engaged, longest, bound, sim_rules(sim)->stops, sim_rules(sim)->late);
-					if (!untold)
-						CHECK(longest <= bound && engaged >= 1800 - 2 * bound);
-					/* (the fault this class had, on the tablet's row with the hold counted as work: off from the
-					start under the light load, and under the heavy one until the long frame moves the hold) */
-					else if (!display)
-						CHECK(longest > 10 * bound && (weight || engaged == 0));
-					finish(sim);
+					CHECK(median[HOLD_TOLD] < median[HOLD_OFF] - 0.001);
 				}
+	}
+	/* ---- the plain late start (display.late_start = "true", a frame every refresh) keeps the game's hold in its
+	cost: a game that holds itself to every refresh lets a frame go at the very refresh a late start would aim to
+	show it at. With the hold in the cost, as the host has it, no late start is tried and frames are shown as with no
+	late start; with the hold left out, every late start tried is shown after its aim */
+	{
+		double median[3] = { 0.0 };
+		int kind;
+
+		for (kind = 0; kind < 3; kind++)
+		{
+			struct load load = { .cpu = 0.003, .gpu_fixed = 0.004, .cpu_noise = 0.0003, .gpu_noise = 0.0003 };
+			struct sim *sim = run(kind == 2 ? SIM_OFF : SIM_CLASSIC, P60, P60, 1.0, 2, &load, 1800);
+			struct sim_result result;
+
+			sim->game_hold = 1;
+			sim->hold_untold = kind == 1 ? -1 : 0;
+			sim_run(sim, 1800);
+			result = sim_measure(sim, 100, 1800);
+			median[kind] = result.read_to_shown_median;
+			if (verbose)
+				printf("the game's hold, plain late start, %s: late starts %lu, shown after their aim %lu, median %.1f ms\n",
+					kind == 0 ? "hold in the cost" : kind == 1 ? "hold left out" : "no late start", sim->classic.late_starts,
+					sim->classic.misses, result.read_to_shown_median * 1e3);
+			if (kind == 0)
+				CHECK(sim->classic.late_starts == 0);
+			else if (kind == 1)
+				CHECK(sim->classic.late_starts > 0 && sim->classic.misses == sim->classic.late_starts);
+			finish(sim);
+		}
+		CHECK(fabs(median[0] - median[2]) < 1e-9);
 	}
 	/* ---- the rules alone */
 	{
