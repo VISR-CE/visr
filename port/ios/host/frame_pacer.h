@@ -444,8 +444,8 @@ are in flight is always counted as shown late. These rules replace it:
   FRAME_PACER_EXTENDED_LEAD_MARGIN over it. The shrink never goes under the
   lead it started from either.
 - The late budget is the backstop, and counts what a device's profile tier
-  is judged by: a frame shown a slot late, more than
-  FRAME_PACER_EXTENDED_LATE_INTERVAL slots after the frame before. More than
+  is judged by: a frame shown more than one and a half slots after the frame
+  before, on the display's grid (frame_pacer_extended_late_line). More than
   FRAME_PACER_EXTENDED_LATE_BUDGET of them among the last
   FRAME_PACER_EXTENDED_LATE_WINDOW frames started with late starts on stops
   late starts for FRAME_PACER_EXTENDED_STOP seconds, doubling (to
@@ -510,19 +510,14 @@ comes back is met again once in a long while, not once a shrink */
 #define FRAME_PACER_EXTENDED_COST_MAXIMUM 1.0
 #define FRAME_PACER_EXTENDED_COST_DECAY 0.125
 #define FRAME_PACER_EXTENDED_COST_PATIENCE 3
-/* the late budget: more than this many frames shown late (an interval over one and a half slots) among this many
-started with late starts on stop them. A device holds a profile tier at 99.5% of frames on time, five late in 1,000,
+/* the late budget: more than this many frames shown late (frame_pacer_extended_late_line) among this many started
+with late starts on stop them. A device holds a profile tier at 99.5% of frames on time, five late in 1,000,
 and a display shows up to one or so in 1,000 late by itself */
 #define FRAME_PACER_EXTENDED_LATE_WINDOW 1000
 #define FRAME_PACER_EXTENDED_LATE_BUDGET 2
 /* (the most the budget and the display's own late frames together come to, one under the tier's five in 1,000:
 frame_pacer_extended_budget) */
 #define FRAME_PACER_EXTENDED_LATE_MOST 4
-/* a late frame for the budget: shown more than this many slots after the frame before. The tier's line is one and a
-half (frame_pacer_shown_add), which at 60 frames a second on a 120 Hz panel is exactly a frame shown one panel
-refresh late, 25.0 ms, and falls either side of the line by the clock's last digit; this is the line between that
-step and a frame a whole slot late */
-#define FRAME_PACER_EXTENDED_LATE_INTERVAL 1.75
 #define FRAME_PACER_EXTENDED_STOP 2.0
 #define FRAME_PACER_EXTENDED_STOP_MAXIMUM 64.0
 #define FRAME_PACER_EXTENDED_STOPS_AT_MAXIMUM 2
@@ -808,6 +803,26 @@ static inline void frame_pacer_extended_shrink(struct frame_pacer_extended *late
 		late->lead = lead - FRAME_PACER_LATE_LEAD_STEP / 4.0;
 	else if (lead > least)
 		late->lead = least;
+}
+
+/* a late frame for the late budget: shown more than this long after the frame before. The tier's line is one and a
+half slots (frame_pacer_shown_add), and a frame is shown a whole number of the grid's steps after the one before: a
+slot and none, one, two more. The line is halfway between the last such interval that is not over one and a half
+slots and the first that is, so the clock's last digit never decides: at 60 on a 60 Hz panel one and a half slots
+(16.7 ms on time, 33.3 late); at 60 on a 120 Hz panel 29.2 ms (25.0 ms, a frame one panel refresh late, is exactly
+the tier's line and is not over it; 33.3 is late); at 30 on a 120 Hz panel 54.2 ms (50.0 is the tier's line, 58.3 is
+late). A fixed 1.75 slots was right at 60 on 120 Hz alone: at 30 on 120 Hz it is 58.3 ms, the very interval of a
+frame three refreshes late, which fell either side of it. Bug class: a threshold in units of one thing (slots) for
+events that come in units of another (the grid's steps) */
+static inline double frame_pacer_extended_late_line(double slot, double step)
+{
+	long steps;
+
+	if (step <= 0.0 || step > slot)
+		step = slot;
+	/* (the steps over a slot that are still not over one and a half slots) */
+	steps = (long)(0.5 * slot / step + 1e-6);
+	return slot + ((double)steps + 0.5) * step;
 }
 
 /* the cost margin's shrink: a share of itself, a quarter of its step at least */
@@ -1208,7 +1223,7 @@ static inline void frame_pacer_extended_shown(struct frame_pacer_extended *late,
 				late->own_late /= 2;
 			}
 			late->own_shown++;
-			if (interval > FRAME_PACER_EXTENDED_LATE_INTERVAL * slot &&
+			if (interval > frame_pacer_extended_late_line(slot, step) &&
 				!(late->late_event_at > 0.0 && now < late->late_event_at + FRAME_PACER_EXTENDED_PUSHED * slot))
 			{
 				late->late_event_at = now;
@@ -1225,7 +1240,7 @@ static inline void frame_pacer_extended_shown(struct frame_pacer_extended *late,
 		/* (a late frame that grew the lead or the cost margin is not counted: the growth is the answer to it, and
 		both have a most they grow to) */
 		;
-	else if (interval > FRAME_PACER_EXTENDED_LATE_INTERVAL * slot && interval < 0.25)
+	else if (interval > frame_pacer_extended_late_line(slot, step) && interval < 0.25)
 		frame_pacer_extended_late(late, slot, now);
 }
 

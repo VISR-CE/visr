@@ -828,6 +828,62 @@ int main(int argc, char **argv)
 		finish(off);
 		finish(extended);
 	}
+	/* ---- 30 frames a second on a 120 Hz panel, where a frame can be shown one, two or three panel refreshes late:
+	41.7, 50.0 and 58.3 ms after the frame before. The tier's line is one and a half slots, 50.0 ms. One refresh late
+	is on time by it and nothing stops. Three is late: eight of those in 1,000 aimed frames stop late starts for
+	good, with the late frames inside the budget's number. (With the late budget's line fixed at 1.75 slots, 58.3 ms,
+	three refreshes late was the line itself and counted about half the time.) Two refreshes late is the tier's line
+	exactly and not over it: the late budget does not count it, as it does not count one panel refresh at 60. Bug
+	class: a threshold in units of one thing for events that come in units of another */
+	{
+		int refreshes;
+
+		CHECK(fabs(frame_pacer_extended_late_line(P60, P60) - 1.5 * P60) < 1e-12);
+		CHECK(fabs(frame_pacer_extended_late_line(P60, P120) - 1.75 * P60) < 1e-12);
+		CHECK(fabs(frame_pacer_extended_late_line(2.0 * P60, P60) - 3.5 * P60) < 1e-12);
+		CHECK(fabs(frame_pacer_extended_late_line(4.0 * P120, P120) - 6.5 * P120) < 1e-12);
+		CHECK(fabs(frame_pacer_extended_late_line(1.0 / 80.0, 1.0 / 80.0) - 1.5 / 80.0) < 1e-12);
+		for (refreshes = 1; refreshes <= 3; refreshes++)
+		{
+			struct load load = { .cpu = 0.006, .gpu_fixed = 0.012, .cpu_noise = 0.0005, .gpu_noise = 0.0005 }, load_off = load;
+			struct sim *off = run(SIM_OFF, P120, P120, 4.0, 2, &load_off, 36000);
+			struct sim *extended = run(SIM_EXTENDED, P120, P120, 4.0, 2, &load, 36000);
+			struct sim_result result, baseline;
+			long index, over = 0;
+
+			off->latch = extended->latch = 0.0045;
+			extended->slip_aimed_every = 125;
+			extended->slip_aimed_refreshes = refreshes;
+			sim_run(off, 36000);
+			sim_run(extended, 36000);
+			baseline = sim_measure(off, 600, 36000);
+			result = sim_measure(extended, 600, 36000);
+			/* (judged at the tier's one and a half slots, with a tenth of a millisecond for the clock) */
+			for (index = 600; index < 36000; index++)
+				over += extended->frames[index].interval > 1.5 * 4.0 * P120 + 0.0001;
+			if (verbose)
+			{
+				char name[64];
+
+				snprintf(name, sizeof(name), "30 on 120 Hz, slips of %d refreshes", refreshes);
+				pair_row(name, off, extended, &baseline, &result);
+				printf("  over one and a half slots %ld, stops %lu%s\n", over, sim_rules(extended)->stops,
+					sim_rules(extended)->off ? " (off)" : "");
+			}
+			if (refreshes == 3)
+			{
+				CHECK(sim_rules(extended)->off);
+				CHECK(over <= baseline.late + (FRAME_PACER_EXTENDED_LATE_BUDGET * result.frames) / 1000);
+			}
+			else
+			{
+				CHECK(sim_rules(extended)->stops == 0 && over <= baseline.late);
+				CHECK(result.read_to_shown_median < 0.75 * baseline.read_to_shown_median);
+			}
+			finish(off);
+			finish(extended);
+		}
+	}
 	/* ---- the same display, and for ten minutes a fight every 30 s that takes the GPU to 180% of a slot for 6 s, then
 	fifty calm minutes. The frames the fights make late fall in the stops too; counted as the display's own they
 	raised the budget for good, and late starts went on at 8 late frames in 1,000 for the rest of the hour. They are
