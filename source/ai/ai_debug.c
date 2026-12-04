@@ -4962,6 +4962,7 @@ void ai_debug_teleport_to(
 					facing.k = 0.f;
 
 					object_set_position(player->unit_index, &location->position, &facing, NULL);
+					motion_verdict_note(player->unit_index, 4 /* _motion_verdict_event_debug */);
 
 					location_index++;
 				}

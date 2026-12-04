@@ -2417,6 +2417,7 @@ void debug_player_teleport(
 			player_index_from_unit_index(unit_index),
 			target_unit_index,
 			&target_unit->object.bounding_sphere_center);
+		motion_verdict_note(unit_index, 4 /* _motion_verdict_event_debug */);
 	}
 
 	return;

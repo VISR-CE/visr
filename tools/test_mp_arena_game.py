@@ -54,6 +54,9 @@ static long *machine_get_player_list(long machine) { static long lists[128][4];
 static struct player_datum *player_try_and_get(long i) { return i>=0&&i<target?&players[i]:NULL; }
 static void object_get_origin(long i,real_point3d *p) { *p=positions[i]; }
 static void object_set_position(long i,const real_point3d *p,void*a,void*b) { (void)a;(void)b;positions[i]=*p;positions_set++; }
+static int positions_noted;
+/* fake: counts the placings the arena says are its own */
+static void motion_verdict_note(long i,int event) { (void)i;positions_noted+=event==4; }
 static void scenario_location_from_point(struct location*l,const real_point3d*p) { (void)p;l->cluster_index=invalid_cluster?NONE:0; }
 static int collision_test_vector(unsigned long flags,const real_point3d*p,const real_vector3d*v,long ignore,struct collision_result*c) {
     (void)flags;(void)ignore;
@@ -98,6 +101,8 @@ int main(void) {
     positions[1]=station;
     players[127].unit_index=40;
     assert(benchmark_mp_arena_tick(2)==1&&positions_set==129&&benchmark_mp_arena_repositions(127)==2);
+    /* every placing says it is one, so smooth motion never draws an actor sliding to its point */
+    assert(positions_noted==positions_set);
     struct mp_benchmark_probe_pad pad;
     assert(benchmark_mp_arena_gamepad(0,10,&pad)&&pad.left_x);
     assert(!pad.fire);
