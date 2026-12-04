@@ -353,6 +353,28 @@ static void check_left_out_lines(void)
 		}
 		toml_free(result);
 	}
+	/* a key of 256 bytes or more, which the scanner cannot read, so it cannot say where its value ends: a line after it
+	   is not known to be a line of its own (an array it opens rejects the line, as the parser does; a string takes it) */
+	{
+		static char text[2048], key[401];
+		size_t length = 0;
+		toml_result_t result;
+		int count;
+
+		for (count = 0; count < 400; count++)
+			text[length++] = key[count] = 'k';
+		length += (size_t)snprintf(text + length, sizeof(text) - length, " = [\n" UE " = 1\n]\nx = 1\n");
+		result = config_parse_leaving_out_unicode_keys(text, strlen(text), capture_log);
+		assert(!result.ok);
+		toml_free(result);
+		length = 400;
+		snprintf(text + length, sizeof(text) - length, " = \"\"\"\n" UE " = 1\n\"\"\"\nx = 1\n");
+		captured[0] = 0;
+		result = config_parse_leaving_out_unicode_keys(text, strlen(text), capture_log);
+		assert(result.ok && toml_get(result.toptab, key).type == TOML_STRING);
+		assert(strstr(toml_get(result.toptab, key).u.s, UE " = 1") && !captured[0]);
+		toml_free(result);
+	}
 	/* sixteen lines it leaves out, and a seventeenth it does not: the file does not read, and says nothing of it */
 	for (lines = 1; lines <= 17; lines++)
 	{

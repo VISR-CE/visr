@@ -375,7 +375,9 @@ static inline int config_error_line(const char *message)
 }
 
 /* The entry of text that starts at line number wanted (1 based), or 0 when that line is inside an entry that began
-earlier (the middle of a value over several lines) or past the end. text is NUL terminated. */
+earlier (the middle of a value over several lines) or past the end, or when an earlier line is one the scanner could not
+read (CONFIG_ENTRY_OTHER, which it counts as one line: a key of 256 bytes or more, say, whose value goes on over the
+lines after it, so a line that looks like an entry of its own may not be). text is NUL terminated. */
 static inline int config_entry_at_line(const char *text, int wanted, struct config_entry *entry)
 {
 	const char *cursor = text;
@@ -388,7 +390,7 @@ static inline int config_entry_at_line(const char *text, int wanted, struct conf
 
 		if (line == wanted)
 			return 1;
-		if (line > wanted)
+		if (line > wanted || entry->kind == CONFIG_ENTRY_OTHER)
 			return 0;
 		for (scan = entry->start; scan < entry->end; scan++)
 			lines += *scan == '\n';
@@ -446,7 +448,7 @@ static inline int config_unicode_key_entry(const struct config_entry *entry)
 
 /* toml_parse(text, size), except that a line the parser rejects only for a key with non-ASCII characters outside
 quotes (config_unicode_key_entry) is read as if it were not there: the file's other settings load, the line is logged
-(if there is a log), and text is not changed, so a file written back from it keeps the line. A parse that still fails
+(if there is a log; its number is a line of text, which config_text_read passes after folding repeats away), and text is not changed, so a file written back from it keeps the line. A parse that still fails
 returns the last error, which names a line of text (left-out lines are blanked, not removed). Free the result with
 toml_free. */
 static inline toml_result_t config_parse_leaving_out_unicode_keys(const char *text, size_t size,
