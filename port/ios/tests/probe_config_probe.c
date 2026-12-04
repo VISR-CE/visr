@@ -9,7 +9,10 @@ nothing. Built by tools/test_probe_config.py. */
 
 static const char *frame_source = "display";
 
-PROBE_CONFIG_STRINGS({"debug.listed", "force"}, {"display.frame_source", frame_source}, {"debug.null", NULL})
+static const char *flag = "true";
+
+PROBE_CONFIG_STRINGS({"debug.listed", "force"}, {"display.frame_source", frame_source}, {"debug.null", NULL},
+	{"debug.flag", flag}, {"debug.off", "false"})
 
 static int failures;
 
@@ -40,8 +43,21 @@ int main(void)
 	expect("debug.listed", "other", 3, "fo");
 	expect("debug.listed", "other", 0, "xxxxxxxxxxxxxxx");
 	host_config_string("debug.listed", "other", NULL, 16);
+	/* the typed reader answers from the same list: "true" and "false", anything else (and no entry) the fallback */
+	if (!host_config_boolean("debug.flag", 0) || host_config_boolean("debug.off", 1) || !host_config_boolean("debug.listed", 1) ||
+		host_config_boolean("debug.listed", 0) || host_config_boolean("debug.unlisted", 0) || !host_config_boolean("debug.unlisted", 1))
+	{
+		fprintf(stderr, "probe_config_probe: host_config_boolean did not follow the listed strings\n");
+		failures++;
+	}
+	flag = "false";
+	if (host_config_boolean("debug.flag", 1))
+	{
+		fprintf(stderr, "probe_config_probe: host_config_boolean did not follow a changed value\n");
+		failures++;
+	}
 	if (failures)
 		return 1;
-	puts("probe_config_probe: 8 checks passed");
+	puts("probe_config_probe: 10 checks passed");
 	return 0;
 }

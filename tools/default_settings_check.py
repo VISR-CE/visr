@@ -35,7 +35,7 @@ def foveation_default_errors(settings, host_theater_text, defaults):
     (host_theater.m, before the game has written config.toml) and mac_run's defaults agree."""
     errors = []
     if settings["display.foveation"]["default"] is not True \
-            or 'host_config_string("display.foveation", "true"' not in host_theater_text:
+            or 'host_config_boolean("display.foveation", 1)' not in host_theater_text:
         errors.append("port_config.c and host_theater.m: display.foveation must default to true")
     if defaults.get("display.foveation") != "true" or defaults.get("debug.foveation_eye_passes") != "true":
         errors.append("mac_run.py: DEFAULTS must follow port_config.c's foveation defaults")

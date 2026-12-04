@@ -16,7 +16,7 @@ DEFAULTS = {"display.foveation": "true", "debug.foveation_eye_passes": "true", "
 SETTINGS = {"display.foveation": {"default": True}, "input.turn": {"default": "snap"},
             "network.online": {"default": False, "x-defaults": {"apple": False, "desktop": True}},
             "network.map_download": {"default": False, "x-defaults": {"apple": False, "desktop": True}}}
-THEATER = 'host_config_string("display.foveation", "true", 1)'
+THEATER = 'host_config_boolean("display.foveation", 1)'
 
 
 def with_default(settings, name, key, value):
@@ -53,7 +53,7 @@ def test_prepare_must_mark_what_it_writes_chosen():
 def test_foveation_defaults_agree_or_are_named():
     assert check.foveation_default_errors(SETTINGS, THEATER, DEFAULTS) == []
     assert check.foveation_default_errors(with_default(SETTINGS, "display.foveation", "default", False), THEATER, DEFAULTS)
-    assert check.foveation_default_errors(SETTINGS, THEATER.replace('"true"', '"false"'), DEFAULTS)
+    assert check.foveation_default_errors(SETTINGS, THEATER.replace('", 1)', '", 0)'), DEFAULTS)
     assert check.foveation_default_errors(SETTINGS, THEATER, {**DEFAULTS, "display.foveation": "false"})
     assert check.foveation_default_errors(SETTINGS, THEATER, {"display.foveation": "true"})
 
