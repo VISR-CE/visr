@@ -16,6 +16,8 @@ picture every list's rows draw, on every pitch, and every list of tall rows what
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import pytest
+
 import menu_geometry
 import menu_png
 
@@ -117,6 +119,56 @@ def test_no_tall_row_picture_leaves_its_row():
         if bands:
             assert min(bands) <= ART + 1e-9, (name, bands)
     assert checked >= 4
+
+
+def test_the_game_draws_every_tall_row_frame_where_frame_band_says(tmp_path):
+    """frame_band above is this file's reading of the drawing rule; the rule itself is halo_menu_frame_quad
+    (port/linux/include/halo_menu_frame.h). The menu patch probe prints the quad the rule gives every shipped
+    tall-row frame, and the band in that quad must be the band frame_band computes, to the texel the quad rounds
+    to."""
+    import shutil
+    import subprocess
+    import sys
+
+    if sys.platform != 'darwin' or not shutil.which('xcrun'):
+        pytest.skip('needs the Apple toolchain (xcrun) to build the menu patch probe')
+    from menu_probe_build import build_probe
+
+    roots = documents()
+    every = bitmaps(roots)
+    asked = {}
+    for name in tall_row_bitmaps(roots):
+        for index, frame in enumerate(every[name].findall('frame')):
+            # (a frame that draws nothing has no band to place: a picture row's unselected frame)
+            if frame_band(frame) is None:
+                continue
+            first, last, height = menu_png.band(str(MENUS / frame.get('png')))
+            # (a frame of ui.map's is always placed at its size; one of ours only when it says a place)
+            placed = int(bool(frame.get('map') or frame.get('x') or frame.get('y')))
+            asked[f'{name}#{index}'] = (frame, first, last, height, ' '.join(str(v) for v in (
+                placed, int(frame.get('x', 0)), int(frame.get('y', 0)), int(frame.get('width')),
+                int(frame.get('height')), int(frame.get('width')), height if placed else int(frame.get('height')),
+                int(frame.get('width')), ART)))
+    assert len(asked) >= 4, sorted(asked)
+    binary = build_probe(tmp_path, 'port/ios/tests/menu_patch_probe.c')
+    result = subprocess.run([str(binary), 'quads'], input=''.join(f'{key} {line}\n' for key, (*_, line) in asked.items()),
+                            capture_output=True, text=True, check=True)
+    answers = {line.split()[0]: [int(v) for v in line.split()[1:]] for line in result.stdout.splitlines()}
+    assert answers.keys() == asked.keys()
+    for key, (frame, first, last, height, line) in asked.items():
+        shown, _, y0, _, y1, _, texel0, _, texel1 = answers[key]
+        assert shown and texel1 > texel0, (key, answers[key])
+        # (the quad shows the picture from share0 to share1 of its height, over y0 to y1)
+        texels = int(line.split()[6])
+        share0, share1 = texel0 / texels, texel1 / texels
+        scale = (y1 - y0) / (share1 - share0)
+        top, bottom = y0 + (first / height - share0) * scale, y0 + (last / height - share0) * scale
+        expected = frame_band(frame)
+        # (the quad starts on a whole texel)
+        tolerance = scale / texels + 1e-9
+        assert abs(max(top, y0) - expected[0]) <= tolerance and abs(bottom - expected[1]) <= tolerance, (
+            key, (top, bottom), expected, answers[key])
+        assert bottom <= PITCH + tolerance, (key, bottom)
 
 
 def lists_of_rows(roots):

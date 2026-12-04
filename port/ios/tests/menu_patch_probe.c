@@ -1673,10 +1673,36 @@ static void check_frame_quad(void)
 	}
 }
 
+/* mode "quads": for each line of standard input, `name placed x y width height bitmap_width bitmap_height
+row_width row_art`, the quad halo_menu_frame_quad gives that frame in a tall row at 0,0 (`row_art` units of art
+high, as ui_widget.c cuts it before the call): `name shown bounds(x0 y0 x1 y1) texels(x0 y0 x1 y1)`. The menus'
+row checks (tools/test_menu_row_bands.py) feed it every shipped tall-row frame. */
+static void quads_probe(void)
+{
+	char name[256];
+	int placed, x, y, width, height, bitmap_width, bitmap_height, row_width, row_art;
+
+	while (scanf("%255s %d %d %d %d %d %d %d %d %d", name, &placed, &x, &y, &width, &height, &bitmap_width,
+		&bitmap_height, &row_width, &row_art) == 10)
+	{
+		struct halo_menu_frame_place place = { placed, (short)x, (short)y, (short)width, (short)height };
+		struct halo_menu_frame_rect bounds = { 0, 0, (short)row_width, (short)row_art }, texels = { 0, 0, 0, 0 };
+		int shown = halo_menu_frame_quad(&place, (short)bitmap_width, (short)bitmap_height, TRUE, &bounds, &texels);
+
+		printf("%s %d %d %d %d %d %d %d %d %d\n", name, shown, bounds.x0, bounds.y0, bounds.x1, bounds.y1,
+			texels.x0, texels.y0, texels.x1, texels.y1);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	snprintf(mode, sizeof(mode), "%s", argc > 1 ? argv[1] : "apple");
 	snprintf(folder, sizeof(folder), "%s/", argc > 2 ? argv[2] : "/nonexistent");
+	if (!strcmp(mode, "quads"))
+	{
+		quads_probe();
+		return 0;
+	}
 	check_frame_quad();
 	if (!strncmp(mode, "language-", 9))
 	{
