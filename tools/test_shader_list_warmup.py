@@ -33,6 +33,8 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_soft_mode",
         "shader_list_pixel_key",
         "shader_list_warm_remember",
+        "hud_layer_blend_form",
+        "shader_list_warm_role_forms",
         "shader_list_roles_listed",
         "per_pixel_lighting",
         "halo_shader_list_warm",
@@ -117,6 +119,16 @@ static int config_boolean_in_graphics_mode(const char *key, int mode) {
 }
 static struct halo_stereo_frame stereo;
 const struct halo_stereo_frame *halo_stereo_frame(void) { return &stereo; }
+#define LIGHT_VISIBILITY_TRACED 1
+#define CONFIG_SCENE_GAMEPLAY 0
+/* fake: traced object shadows are in force when the case says so (256) */
+static BOOL traced_shadows_wanted(void) { return (mode_flags & 256) != 0; }
+/* fake: answers the traced lights cap the case sets (512) */
+static long config_scene_integer(const char *key, int scene) {
+    (void)scene;
+    return !strcmp(key, "display.traced_lights") && (mode_flags & 512) ? 2 : 0;
+}
+static unsigned int role_forms;
 static unsigned int ssao_prepared, soft_prepared;
 #ifdef HALO_ILP32
 static int observation_capture, observation_developer_record;
@@ -225,6 +237,25 @@ void gpu_pipeline_warm(const struct gpu_pipeline_description *description) {
         assert(nv2a_pixel_shader_key_size(&entry->key) == NV2A_PIXEL_SHADER_KEY_LIT_SIZE);
     }
     if (entry->key.soft_depth) assert(nv2a_pixel_shader_key_size(&entry->key) == 8);
+    /* a role's form carries the role, and the forms that leave the scene's color say so */
+    if (entry->key.traced_shadow) {
+        assert(!entry->key.soft_depth && (description->roles & SHADER_RECORD_ROLE_TRACED_SHADOW));
+        assert((description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_BGRA8);
+        role_forms++;
+    }
+    if (entry->key.light_visibility) {
+        assert(entry->key.light_visibility == LIGHT_VISIBILITY_TRACED && (description->roles & SHADER_RECORD_ROLE_DYNAMIC_LIGHT));
+        assert((description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_SCENE);
+        role_forms++;
+    }
+    if ((description->roles & SHADER_RECORD_ROLE_HUD) && (description->roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_BGRA8
+        && !entry->key.traced_shadow) {
+        /* stereo's HUD layer: the listed draw did not blend, so color replaces and alpha keeps the transmittance */
+        assert(description->blend && description->source == GPU_BLEND_ONE && description->destination == GPU_BLEND_ZERO);
+        assert(description->alpha_source == GPU_BLEND_ZERO && description->alpha_destination == GPU_BLEND_ZERO);
+        assert(description->write_mask & 8);
+        role_forms++;
+    }
     pipeline_count++;
 }
 
@@ -314,7 +345,11 @@ int main(int argc, char **argv) {
     /* 128: a GPU that cannot run the soft particle pass (gpu_capabilities.soft_particles 0) */
     device_capabilities.soft_particles = !(mode_flags & 128);
     stereo.mode = mode_flags & 8 ? HALO_STEREO_HEAD : 0;
+    /* 1024: two eyes, so the HUD and the UI draw into stereo's HUD layer */
+    stereo.eye_count = mode_flags & 1024 ? 2 : 0;
     halo_shader_list_warm("levels/test/testmap");
+    /* each role form is a pipeline beyond the listed one, and only a line with roles has any */
+    assert(role_forms == ((mode_flags & 2048) ? expected_pipelines - 1 : 0));
     assert(vertex_count == expected_vertices);
     assert(pixel_count == expected_pixels);
     assert(pipeline_count == expected_pipelines);
@@ -388,6 +423,17 @@ int main(int argc, char **argv) {
              pipeline('1111111111111111', 2, '1 4 5 0 15 0 1'), "", (2, 3, 3), 3),
             ("duplicate-derived", entries('1111111111111111', '00'),
              entries('1111111111111111', '00'), (2, 2, 3), 1),
+            # a line's roles under the settings in force (2048 marks a case whose only derived pipelines are role forms):
+            # ROLES 18 an object shadow's apply draw, 10 a dynamic light's, 6 the HUD's, all into the scene's color
+            ("role-traced-shadow", entries('1111111111111111', '00') + " 18", "", (1, 2, 2), 2048 | 256),
+            ("role-traced-shadow-off", entries('1111111111111111', '00') + " 18", "", (1, 1, 1), 2048),
+            ("role-traced-light", entries('1111111111111111', '00') + " 10", "", (1, 2, 2), 2048 | 256 | 512),
+            ("role-traced-light-shadows-only", entries('1111111111111111', '00') + " 10", "", (1, 1, 1), 2048 | 256),
+            ("role-hud-stereo", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | 1024),
+            ("role-hud-mono", entries('1111111111111111', '00') + " 6", "", (1, 1, 1), 2048),
+            ("role-every-form", entries('1111111111111111', '00') + " 30", "", (1, 3, 4), 2048 | 256 | 512 | 1024),
+            ("role-none-listed", entries('1111111111111111', '00'), "", (1, 1, 1), 2048 | 256 | 512 | 1024),
+            ("role-refused", entries('1111111111111111', '00') + " 3", "", (1, 1, 0), 0),
         )
         for defines in ([], ["HALO_ILP32=1"]):
             cc.build([c_file], output=binary, apple=True, sanitize=True, defines=defines,

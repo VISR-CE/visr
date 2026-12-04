@@ -3316,19 +3316,28 @@ unsigned long halo_traced_shadows_releases(void)
 	return traced_shadows.releases;
 }
 
+/* whether the settings and the device trace object shadows: what a frame checks (traced_shadows_frame_on), and what
+a map's warm-up builds the traced forms of its pipelines for (halo_shader_list_warm) */
+static BOOL traced_shadows_wanted(void)
+{
+	const struct halo_stereo_frame *stereo = halo_stereo_frame();
+	BOOL on = device.gl_ready && shader_dialect.msl && config_scene_boolean("display.traced_shadows", CONFIG_SCENE_GAMEPLAY) &&
+		stereo->mode == HALO_STEREO_OFF && !stereo->eye_count;
+
+#ifdef HALO_ILP32
+	on = on && host_traced_shadows_ready(config_boolean("debug.traced_shadows_any_gpu") ? 1 : 0) != 0;
+#else
+	on = FALSE;
+#endif
+	return on;
+}
+
 static BOOL traced_shadows_frame_on(void)
 {
 	if (traced_shadows.frame != device.frame + 1)
 	{
-		const struct halo_stereo_frame *stereo = halo_stereo_frame();
-		BOOL on = device.gl_ready && shader_dialect.msl && config_scene_boolean("display.traced_shadows", CONFIG_SCENE_GAMEPLAY) &&
-			stereo->mode == HALO_STEREO_OFF && !stereo->eye_count;
+		BOOL on = traced_shadows_wanted();
 
-#ifdef HALO_ILP32
-		on = on && host_traced_shadows_ready(config_boolean("debug.traced_shadows_any_gpu") ? 1 : 0) != 0;
-#else
-		on = FALSE;
-#endif
 		traced_shadows.frame = device.frame + 1;
 		if (traced_shadows.frame_on && !on)
 			traced_shadows_release();
@@ -5935,6 +5944,82 @@ static BOOL shader_list_warm_remember(struct shader_list_warm_record **records, 
 	return TRUE;
 }
 
+static int hud_layer_blend_form(struct gpu_blend_state *blend);
+
+/* The other forms a listed pipeline's roles call for under the settings in force (draw_roles.h): the list holds the
+pipeline as the game draws it with these off, and a draw in the role takes another pixel shader, target or blend
+with them on. Each is what prepare_draw makes of the same draw:
+  a traced object shadow's apply draw: the key with traced_shadow, into the traced term (a plain target)
+  a dynamic light's draw that is traced: the key with light_visibility
+  the HUD's and the UI's draws in head-tracked stereo: stereo's HUD layer (a plain target), blended as
+    hud_layer_blend blends them
+Returns how many it sent to the warm-up. */
+static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record **records, size_t *count, size_t *capacity,
+	const struct shader_list_warm_record *record)
+{
+	unsigned roles = record->description.roles, plain;
+	unsigned long made = 0;
+	BOOL traced = traced_shadows_wanted();
+	struct gpu_pipeline_description form;
+	struct nv2a_pixel_shader_key key;
+
+	plain = (roles & ~(unsigned)SHADER_RECORD_ROLE_TARGET) | SHADER_RECORD_TARGET_BGRA8;
+	if ((roles & SHADER_RECORD_ROLE_TRACED_SHADOW) && traced)
+	{
+		form = record->description;
+		key = record->key;
+		key.traced_shadow = 1;
+		key.soft_depth = 0;
+		nv2a_pixel_shader_key_canonicalize(&key);
+		form.pixel_shader = fragment_shader_get(&key);
+		form.roles = (uint16_t)plain;
+		if (form.pixel_shader && shader_list_warm_remember(records, count, capacity, &form, record->program, record->variant, &key))
+		{
+			gpu_pipeline_warm(&form);
+			made++;
+		}
+	}
+	if ((roles & SHADER_RECORD_ROLE_DYNAMIC_LIGHT) && traced && config_scene_integer("display.traced_lights", CONFIG_SCENE_GAMEPLAY) > 0)
+	{
+		form = record->description;
+		key = record->key;
+		key.light_visibility = LIGHT_VISIBILITY_TRACED;
+		nv2a_pixel_shader_key_canonicalize(&key);
+		form.pixel_shader = fragment_shader_get(&key);
+		if (form.pixel_shader && shader_list_warm_remember(records, count, capacity, &form, record->program, record->variant, &key))
+		{
+			gpu_pipeline_warm(&form);
+			made++;
+		}
+	}
+	if ((roles & SHADER_RECORD_ROLE_HUD) && halo_stereo_frame()->eye_count == 2)
+	{
+		struct gpu_blend_state blend = { 0 };
+
+		form = record->description;
+		blend.enable = form.blend;
+		blend.source = form.source;
+		blend.destination = form.destination;
+		blend.operation = form.operation;
+		blend.color_write_mask = form.write_mask;
+		(void)hud_layer_blend_form(&blend);
+		form.blend = blend.enable;
+		form.source = blend.source;
+		form.destination = blend.destination;
+		form.operation = blend.operation;
+		form.write_mask = blend.color_write_mask;
+		form.alpha_source = blend.alpha_separate ? blend.alpha_source : blend.source;
+		form.alpha_destination = blend.alpha_separate ? blend.alpha_destination : blend.destination;
+		form.roles = (uint16_t)plain;
+		if (shader_list_warm_remember(records, count, capacity, &form, record->program, record->variant, &record->key))
+		{
+			gpu_pipeline_warm(&form);
+			made++;
+		}
+	}
+	return made;
+}
+
 /* The desktop GL build does not import host programs. The existing imports keep their ABI. */
 static void shader_list_host_prepare(BOOL soft)
 {
@@ -5984,7 +6069,7 @@ void halo_shader_list_warm(char const *map_name)
 	BOOL lit_wanted, soft_wanted;
 	struct shader_list_warm_record *records = NULL;
 	size_t record_count = 0, record_capacity = 0, original_count, record_index;
-	unsigned long derived_lit = 0, derived_unlit = 0, derived_soft = 0, derived_skipped = 0;
+	unsigned long derived_lit = 0, derived_unlit = 0, derived_soft = 0, derived_roles = 0, derived_skipped = 0;
 	char recorded_path[512];
 	FILE *recorded = NULL;
 	uint32_t recorded_size = 0;
@@ -6317,6 +6402,7 @@ void halo_shader_list_warm(char const *map_name)
 			else
 				derived_skipped++;
 		}
+		derived_roles += shader_list_warm_role_forms(&records, &record_count, &record_capacity, &record);
 	}
 	shader_list_host_prepare(soft_wanted);
 	gpu_warm_end();
@@ -6326,8 +6412,8 @@ void halo_shader_list_warm(char const *map_name)
 	platform_log("shader list %s: %lu vertex shaders, %lu pixel shaders and %lu pipelines compiled at load in %.0f ms; "
 		"%lu lines not used", shader_list.map, vertex_count, pixel_count, pipeline_count,
 		halo_frame_trace_milliseconds() - started, missing);
-	platform_log("shader list %s: derived %lu lit, %lu unlit, %lu soft pipelines; %lu skipped",
-		shader_list.map, derived_lit, derived_unlit, derived_soft, derived_skipped);
+	platform_log("shader list %s: derived %lu lit, %lu unlit, %lu soft pipelines and %lu for their lines' roles; %lu skipped",
+		shader_list.map, derived_lit, derived_unlit, derived_soft, derived_roles, derived_skipped);
 }
 
 /* ---------- per-draw state */
@@ -6726,7 +6812,9 @@ alone, as before, and debug.gpu_stats counts them. The
 port's screen flash in the layer reads the transmittance itself
 (rasterizer_xbox_screen_effect.c, D3DBLEND_INVDESTALPHA) and writes color
 only: it is left alone. Mono never draws here */
-static void hud_layer_blend(struct gpu_blend_state *blend)
+/* (the blend alone, for a draw and for the warm-up's form of a listed pipeline: 0 left as it is, a draw without
+color; 1 exact; 2 not exact; 3 not exact by design) */
+static int hud_layer_blend_form(struct gpu_blend_state *blend)
 {
 	uint8_t destination = blend->enable ? blend->destination : GPU_BLEND_ZERO;
 	uint8_t source = blend->source;
@@ -6744,13 +6832,11 @@ static void hud_layer_blend(struct gpu_blend_state *blend)
 
 	/* a draw that writes no color (depth or stencil only) leaves it */
 	if (!(blend->color_write_mask & 7))
-		return;
+		return 0;
 	if (source_reads_destination || !scalar || !operation)
 	{
 		/* (the flash reads the transmittance by design: not counted) */
-		if (source != GPU_BLEND_ONE_MINUS_DESTINATION_ALPHA)
-			hud_layer_inexact++;
-		return;
+		return source != GPU_BLEND_ONE_MINUS_DESTINATION_ALPHA ? 2 : 3;
 	}
 	if (!blend->enable)
 	{
@@ -6763,7 +6849,15 @@ static void hud_layer_blend(struct gpu_blend_state *blend)
 	blend->alpha_source = GPU_BLEND_ZERO;
 	blend->alpha_destination = destination;
 	blend->color_write_mask |= 8;
-	hud_layer_exact++;
+	return 1;
+}
+
+static void hud_layer_blend(struct gpu_blend_state *blend)
+{
+	int form = hud_layer_blend_form(blend);
+
+	hud_layer_exact += form == 1;
+	hud_layer_inexact += form == 2;
 }
 
 /* fills the packet's raster state from the render states and the viewport */
