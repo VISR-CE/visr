@@ -264,6 +264,31 @@ int main(void)
 		CHECK(shown.late == 1 && shown.intervals == 62 && near(shown.longest, 2.0 * period));
 	}
 
+	/* when frames were shown, on a panel faster than the frame rate: an interval of exactly one and a half slots (a
+	whole number of refreshes at an even share) is not over the line whichever way the clock rounds it, and one
+	refresh more is late. Bug class: a threshold in units of one thing (slots) for events that come in units of
+	another (refreshes) */
+	{
+		static const struct { double refreshes; int edge; } cases[] = { { 2.0, 3 }, { 4.0, 6 } };
+		double period = 1.0 / 120.0;
+		unsigned place;
+		int sign;
+
+		for (place = 0; place < sizeof(cases) / sizeof(cases[0]); place++)
+			for (sign = -1; sign <= 1; sign++)
+			{
+				struct frame_pacer_shown shown = { 0.0, 0, 0, 0, 0.0 };
+				double at = 50.0;
+
+				frame_pacer_shown_add(&shown, at, period, cases[place].refreshes);
+				frame_pacer_shown_add(&shown, at += cases[place].refreshes * period, period, cases[place].refreshes);
+				frame_pacer_shown_add(&shown, at += cases[place].edge * period + sign * 2e-6, period, cases[place].refreshes);
+				CHECK(shown.late == 0 && shown.intervals == 2);
+				frame_pacer_shown_add(&shown, at += (cases[place].edge + 1) * period + sign * 2e-6, period, cases[place].refreshes);
+				CHECK(shown.late == 1);
+			}
+	}
+
 	/* a late start: steady 4 ms frames at 60 Hz wait, and aim for the next refresh */
 	{
 		struct frame_pacer_late late = { { 0 } };

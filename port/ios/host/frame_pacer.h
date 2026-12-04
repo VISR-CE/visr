@@ -1385,8 +1385,13 @@ struct frame_pacer_shown
 /* a frame was shown at this time (seconds; 0 or less: it never was, and
 nothing is counted). Returns the time since the frame before it, or 0 for the
 first. An interval over one and a half times the frame's share of the
-display (refreshes) is late: a frame was repeated or dropped. A quarter of a
-second or more is a load or the background, not a frame, and starts again. */
+display (refreshes) is late: a frame was repeated or dropped. Intervals are
+whole refreshes, and at an even share one of them is exactly one and a half
+times it (50.0 ms at 30 on a 120 Hz panel), which is not over it: the line
+is frame_pacer_extended_late_line's, half a refresh past the last interval
+that is not late, so the clock's last digit does not decide and this count
+and the late budget's agree. A quarter of a second or more is a load or the
+background, not a frame, and starts again. */
 static inline double frame_pacer_shown_add(struct frame_pacer_shown *shown, double at, double period, double refreshes)
 {
 	double interval = 0.0;
@@ -1400,7 +1405,7 @@ static inline double frame_pacer_shown_add(struct frame_pacer_shown *shown, doub
 		if (interval < 0.25)
 		{
 			shown->intervals++;
-			if (period > 0.0 && interval > 1.5 * refreshes * period)
+			if (period > 0.0 && interval > frame_pacer_extended_late_line(refreshes * period, period))
 				shown->late++;
 			if (interval > shown->longest)
 				shown->longest = interval;
