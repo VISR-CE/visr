@@ -329,22 +329,22 @@ probe('benchmark-variant-probe', ['port/ios/tests/benchmark_variant_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
 # config.toml: the written file has each table once and parses, and one with a table or key repeated
 # keeps the first of each instead of being ignored; once with the iOS and visionOS settings (HALO_ILP32)
-# and once with the desktop's (only the address sanitizer: tomlc17's page arithmetic trips the
-# undefined-behavior one)
+# and once with the desktop's (under the address and undefined-behavior sanitizers: tomlc17 R261116 and later no longer
+# trips the second)
 # ... and once as an Apple build (HALO_IOS), whose defaults keep map downloads and map seeding off
 for name, defines in (('config-probe-ios', ['-DHALO_ILP32=1']), ('config-probe-desktop', []),
                       ('config-probe-apple', ['-DHALO_ILP32=1', '-DHALO_IOS=1'])):
     probe(BUILD / name, ['port/ios/tests/config_probe.c'],
-        flags=['-O2', '-fsanitize=address', *defines, '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
+        flags=['-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', *defines, '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
 # the settings' layers: the default, the device's profile, a chosen value, the environment; config.origins,
 # which tells a chosen value from a default the game wrote; scene classes (port/linux/src/port_config.c).
-# Only the address sanitizer, as above
+# Under the same sanitizers, as above
 probe('config-origins-probe', ['port/ios/tests/config_origins_probe.c'],
-    flags=['-O2', '-fsanitize=address', '-DHALO_ILP32=1', '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
+    flags=['-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-DHALO_ILP32=1', '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
 # config_set_live (visr_set, debug.knob_cycle): a set that reports success has changed the value in force, and a
 # refusal changes nothing
 probe('config-live-probe', ['port/ios/tests/config_live_probe.c'],
-    flags=['-O2', '-fsanitize=address', '-DHALO_ILP32=1', '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
+    flags=['-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-DHALO_ILP32=1', '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
 # the device profile's workload context: which games are predictable and which variable (workload_context.h)
 probe('workload-context-probe', ['port/ios/tests/workload_context_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-Iport/linux/game'])
@@ -353,7 +353,7 @@ probe('smooth-motion-probe', ['port/ios/tests/smooth_motion_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-Iport/linux/src'])
 # Safe-point profile merges preserve choices, defer resource settings and handle removals.
 probe('profile-hot-apply-probe', ['port/ios/tests/profile_hot_apply_probe.c'],
-    flags=['-O2', '-fsanitize=address', '-DHALO_ILP32=1', '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
+    flags=['-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-DHALO_ILP32=1', '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
 # device profiles: which files a device gets and in what order, what a profile may not set, and the shipped
 # profiles for the devices measured so far (port/ios/host/host_profile.c)
 probe('profile-probe', ['port/ios/tests/profile_probe.c', 'port/ios/host/host_profile.c',
@@ -974,14 +974,15 @@ probe('guest-environment-probe', ['port/ios/tests/guest_environment_probe.c', 'p
 probe('host-config-write-probe', ['port/ios/tests/host_config_write_probe.c', 'port/ios/host/host_config.c',
     'port/third_party/tomlc17/tomlc17.c'],
     flags=['-O2', '-fsanitize=address', '-Iport/ios/host', '-Iport/third_party/tomlc17'])
-# the shared config.toml text code: one key set in files laid out every way TOML allows, saves whole, two writers (address
-# sanitizer only: tomlc17's page arithmetic trips the undefined-behavior one)
+# the shared config.toml text code: one key set in files laid out every way TOML allows, saves whole, two writers (with
+# the undefined-behavior sanitizer, which tomlc17 R261116 and later no longer trips)
 probe('config-text-probe', ['port/ios/tests/config_text_probe.c', 'port/third_party/tomlc17/tomlc17.c'],
-    flags=['-O1', '-fsanitize=address', '-Iport/linux/src', '-Iport/third_party/tomlc17', '-lpthread'])
+    flags=['-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-Iport/linux/src', '-Iport/third_party/tomlc17', '-lpthread'])
 # ... and its reading: the host reads config.toml with tomlc17 as the game does, in every form the two once disagreed on
 probe('host-config-toml-probe', ['port/ios/tests/host_config_toml_probe.c', 'port/ios/host/host_config.c',
     'port/third_party/tomlc17/tomlc17.c'],
-    flags=['-O2', '-fsanitize=address', '-Iport/ios/host', '-Iport/third_party/tomlc17'])
+    flags=['-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-Iport/ios/host',
+    '-Iport/third_party/tomlc17'])
 # cloud saves: the sync rules against a fake cloud shared by several simulated devices (port/runtime/cloud_saves.c)
 probe('cloud-saves-probe', ['port/ios/tests/cloud_saves_probe.c', 'port/runtime/cloud_saves.c',
     'port/runtime/save_writer.c'],
