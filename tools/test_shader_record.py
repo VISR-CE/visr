@@ -21,7 +21,7 @@ import data_pack
 from tools import shader_lists
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probekit import cc  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tools/fixtures/shader-records"
@@ -254,10 +254,8 @@ PINNED_MEANINGS = {
 
 
 def test_the_role_bits_are_pinned_against_the_header(tmp_path):
-    header = (ROOT / "port/runtime/shader_record.h").read_text()
-    assert re.search(r'#define SHADER_RECORD_FORMAT "([^"]+)"', header)[1] == PINNED_FORMAT
-    rows = re.findall(r"^\tX\((\w+), (\d+), (\d+), (\d+), (?:\\\n\t\t)?\"", header[header.index("#define SHADER_RECORD_ROLES(X)"):], re.M)
-    assert [("SHADER_RECORD_ROLE_" + name, int(shift), int(width), int(maximum)) for name, shift, width, maximum in rows] == PINNED_ROLES
+    assert header_format("SHADER_RECORD_FORMAT") == PINNED_FORMAT
+    # (the table as it compiles, which the tool prints row by row)
     printed = [line.split("\t")[1:] for line in run("fields", check=True).stdout.splitlines() if line.startswith("role\t")]
     assert [(name, int(shift), int(width), int(maximum)) for name, shift, width, maximum in printed] == PINNED_ROLES
     markdown = run("fields", "--markdown", check=True).stdout
@@ -645,7 +643,7 @@ def test_builds_before_the_floor_refuse_a_sampler_type_of_five_and_those_from_it
 # ---- the cutoff: which releases read which format ----
 
 def header_format(name):
-    return re.search(rf'#define {name} "([^"]+)"', (ROOT / "port/runtime/shader_record.h").read_text())[1]
+    return re.search(r'"([^"]+)"', probe_source.macro("port/runtime/shader_record.h", name))[1]
 
 
 def test_the_cutoff_table_names_the_headers_formats():
