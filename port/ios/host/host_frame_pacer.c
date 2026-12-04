@@ -887,7 +887,13 @@ void host_late_start_scene(int mode, int rate)
 }
 
 /* A guest import, likewise: the game held its frame for its own frame rate (main.c's waits, through d3d8_device.c's
-halo_frame_hold_end). */
+halo_frame_hold_end).
+
+Only the pacer is told. The renderer's CPU time of a frame (frame_waits.h, gpu_metal.m's pacing_schedule) still counts
+the hold: at 30 frames a second a frame that starts at once reads about a slot of CPU time there, in the performance
+reports and the benchmark's CPU column, and dynamic resolution takes such a frame for one the CPU is late with
+(dynamic_resolution.h, cpu_bound). Leaving the hold out of that too would change what dynamic resolution does at 30 on
+every device, so it waits for a change measured for that. */
 void host_frame_held(double seconds)
 {
 	frame_pacer_frame_held(seconds);
