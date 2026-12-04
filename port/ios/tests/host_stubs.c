@@ -431,7 +431,7 @@ __attribute__((weak)) void gpu_queue_set_consumer_ending(void (*ending)(void))
 { }
 __attribute__((weak)) const struct gpu_backend * gpu_queue_wrap(const struct gpu_backend *chosen, const struct gpu_backend *beneath, int mode, int timing, void (*log)(const char *line), void (*consumer_started)(void))
 { fprintf(stderr, "host_stubs: probe called gpu_queue_wrap without defining it\n"); abort(); }
-__attribute__((weak)) int gpu_replay_header(const char *path, struct gpu_capture_header *header, char *error, size_t size)
+__attribute__((weak)) int gpu_replay_header(const char *path, struct gpu_capture_header *header, char *text, size_t text_size, char *error, size_t size)
 { fprintf(stderr, "host_stubs: probe called gpu_replay_header without defining it\n"); abort(); }
 __attribute__((weak)) int gpu_replay_run(const char *path, const struct gpu_backend *backend, const struct gpu_replay_host *host, struct gpu_replay_result *result)
 { fprintf(stderr, "host_stubs: probe called gpu_replay_run without defining it\n"); abort(); }
