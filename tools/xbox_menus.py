@@ -2860,23 +2860,36 @@ def band_frame(png, band_units, pitch=COMFORTABLE_PITCH):
     return drawn, top
 
 
+def frame_bands(frames):
+    """{frame index: the share of its picture a frame's band fills} when every frame of a row's bitmap is a band in
+    a padded picture of ours; {} when any frame fills its picture, has no PNG or cannot be measured (such a bitmap
+    is drawn at the row's plain height)"""
+    shares = {}
+    for index, frame in enumerate(frames):
+        try:
+            first, last, height = menu_png.band(str(MENUS / frame.get('png'))) if frame.get('png') else (0, 1, 1)
+        except ValueError:
+            return {}
+        if last - first >= height:
+            return {}
+        shares[index] = (last - first) / height
+    return shares
+
+
 def make_row_tall(row, bitmaps, documents, selected):
     """Draw a row 36 units tall inside its 39-unit tap band (its art swapped for the row_36 variant, its text and
     parts moved down to match). Every row that sits on the comfortable pitch takes this, whichever list or patch
     row puts it there."""
     drawn = 36 if row.get('height') == str(COMFORTABLE_PITCH) else 28
-    # The game's own option_bkds art is a band in a padded picture (96 px of 128 when unselected, 112 px when selected),
-    # so its frame is sized from the band the picture has, measured (band_frame): the band is 36 units when unselected
-    # and the whole 39-unit pitch when selected, centered on the pitch, and no row's art reaches into the next row's.
-    fitted = (drawn == 36 and row.get('bitmap') is not None
-              and bitmaps[row.get('bitmap')].find('frame') is not None
-              and all(f.get('map') and f.get('png', '').endswith(('option_bkds__0.png', 'option_bkds__1.png'))
-                      for f in bitmaps[row.get('bitmap')].findall('frame')))
-    small = (drawn == 36 and row.get('bitmap') is not None
-             and bitmaps[row.get('bitmap')].find('frame') is not None
-             and all(not f.get('map') and f.get('png', '').endswith(('option_bkds_sm__0.png', 'option_bkds_sm__1.png'))
-                     for f in bitmaps[row.get('bitmap')].findall('frame')))
-    shift = 5 if fitted else (drawn - 28) // 2
+    # Row art can be a band in a padded picture (the game's own option_bkds: 96 px of 128 when unselected, 112 px
+    # when selected). Such a frame is sized from the band its picture has, measured (frame_bands, band_frame), whatever
+    # the picture is called and wherever it sits in the bitmap: the least band is the row's 36 units, a frame with more
+    # band (a selected frame's glow) is that much taller up to the whole 39-unit pitch, and none reaches the next row.
+    frames = bitmaps[row.get('bitmap')].findall('frame') if row.get('bitmap') is not None else []
+    padded = frame_bands(frames) if drawn == 36 else {}
+    # (the disc's own rows, frames of ui.map's, carry labels placed for the disc's layout)
+    disc = bool(padded) and all(f.get('map') for f in frames)
+    shift = menu_geometry.COMFORTABLE_ROW_SHIFT if disc else (drawn - 28) // 2
     if not shift:
         return
     if row.get('type') == 'text' or row.get('text_y') is not None:
@@ -2894,8 +2907,10 @@ def make_row_tall(row, bitmaps, documents, selected):
             bitmap = deepcopy(bitmaps[name])
             bitmap.set('name', variant)
             for index, frame in enumerate(bitmap.findall('frame')):
-                if fitted or small:
-                    height, y = band_frame(MENUS / frame.get('png'), (drawn, COMFORTABLE_PITCH)[index])
+                if index in padded:
+                    least = min(padded.values())
+                    height, y = band_frame(MENUS / frame.get('png'),
+                                           min(COMFORTABLE_PITCH, round(drawn * padded[index] / least)))
                     frame.set('height', str(height))
                     if y:
                         frame.set('y', str(y))
