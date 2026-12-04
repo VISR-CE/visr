@@ -4768,6 +4768,8 @@ static short browser_fake_games(struct p2p_listing *games)
 		unsigned char players, maximum, engine, open, locked, dedicated, master;
 		short version;
 		unsigned char kind;
+		/* (a map by name in place of the stock one its place gives) */
+		char const *map;
 	} const fakes[] = {
 		{ "Spartan Wars", "Ranked TS", "na-east", 13, 128, 2, 1, 0, 1, 1, 0 },
 		{ "24/7 Campaign", "Co-op", "", 16, 16, 0, 1, 1, 0, 0, 0 },
@@ -4785,6 +4787,9 @@ static short browser_fake_games(struct p2p_listing *games)
 		{ "Race Day", "Race", "eu", 0, 16, 5, 1, 0, 1, 1, 0 },
 		/* (last, so the others keep their stock maps: a kind this build does not play, on a version it joins) */
 		{ "!! [AU] GUN GAM", "Team Slayer", "au", 6, 16, 2, 1, 0, 0, 0, 0, 3 },
+		/* (a map this machine has no picture of, stock or rendered: the detail box shows the unknown map's frame,
+		a frame the menus place inside the box, halo_menu_frame.h) */
+		{ "Lost Map Lounge", "Slayer", "", 3, 16, 2, 1, 0, 0, 0, 0, 0, "lost_map_lounge" },
 	};
 	int stock_count;
 	struct stock_map const *stock = stock_maps(&stock_count);
@@ -4799,7 +4804,8 @@ static short browser_fake_games(struct p2p_listing *games)
 		fake->identifier[5] = (unsigned char)(index + 1);
 		snprintf(fake->name, sizeof(fake->name), "%s", fakes[index].name);
 		/* (a stock map, by place in the stock table, which the fake list does not write out again) */
-		snprintf(fake->map, sizeof(fake->map), "%s", stock[1 + (index * 5) % (stock_count - 1)].file);
+		snprintf(fake->map, sizeof(fake->map), "%s",
+			fakes[index].map ? fakes[index].map : stock[1 + (index * 5) % (stock_count - 1)].file);
 		snprintf(fake->gametype, sizeof(fake->gametype), "%s", fakes[index].gametype);
 		snprintf(fake->region, sizeof(fake->region), "%s", fakes[index].region);
 		fake->player_count = fakes[index].players;
