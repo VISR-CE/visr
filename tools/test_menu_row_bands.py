@@ -11,11 +11,9 @@ the game draws it (tools/xbox_menus.py `band_frame`, tools/menu_png.py).
 
 The menus are laid out in 640x480 menu units and scaled whole to the device (the safe-area zoom scales, it never
 re-lays rows out), so a check in units holds on every device size. This reads every shipped menu file: every row
-picture a tall row draws, in every list, and every list of six rows or more."""
+picture every list's rows draw, on every pitch, and every list of tall rows whatever its length."""
 from pathlib import Path
 from xml.etree import ElementTree as ET
-
-import pytest
 
 import menu_geometry
 import menu_png
@@ -105,27 +103,68 @@ def test_no_tall_row_picture_leaves_its_row():
     assert checked >= 4
 
 
-def long_lists(roots):
+def lists_of_rows(roots):
+    """(file, list, its placed rows' children, every widget by name) for every column list of every menu file"""
     widgets = {w.get('name'): w for root in roots.values() for w in root.iter('widget')}
     found = []
     for file, root in roots.items():
         for options in root.iter('widget'):
             if options.get('type') != 'column_list':
                 continue
-            rows = [c for c in options.findall('child') if c.get('y') is not None
-                    and widgets.get(c.get('widget')) is not None and widgets[c.get('widget')].get('row') == 'tall']
-            if len({c.get('y') for c in rows}) >= 6:
+            rows = [c for c in options.findall('child') if c.get('y') is not None and widgets.get(c.get('widget')) is not None]
+            if rows:
                 found.append((file, options, rows, widgets))
     return found
 
 
-def test_lists_of_six_rows_or_more_stand_a_pitch_apart_and_fit():
-    """Every list with six or more tall rows: its rows' places are at least a pitch apart (rows that share a place
-    are for different platforms or modes and never show together), each row is no taller than the pitch, and the rows the
-    list shows at once end above the legend."""
+def row_children(rows, widgets):
+    """a list's rows among its placed children: those of the height most of its children with a picture have (a
+    list also holds its scroll arrows, a button bar or a header, which stand wherever they like)"""
+    pictured = [c for c in rows if widgets[c.get('widget')].get('bitmap')]
+    heights = [widgets[c.get('widget')].get('height') for c in pictured]
+    return [c for c in pictured if heights.count(widgets[c.get('widget')].get('height')) == max(map(heights.count, heights))]
+
+
+def room_below(rows):
+    """{a row's place: the distance to the next place below it} for a list's rows (rows that share a place are for
+    different platforms or modes and never show together); the last place has no entry"""
+    slots = sorted({int(c.get('y')) for c in rows})
+    return {a: b - a for a, b in zip(slots, slots[1:])}
+
+
+def test_every_row_picture_ends_before_the_next_rows_place():
+    """Every row of every list, tall or 28 units high or any other height, whatever the distance between its
+    list's rows: what its picture covers ends before the place of the row below it. A row that is not a tall row is
+    drawn inside its own widget, so its picture is cut at the widget's height."""
     roots = documents()
-    lists = long_lists(roots)
-    assert len(lists) >= 5, [file for file, *_ in lists]
+    every = bitmaps(roots)
+    checked, heights = 0, set()
+    for file, options, rows, widgets in lists_of_rows(roots):
+        rows = row_children(rows, widgets)
+        room = room_below(rows)
+        for c in rows:
+            row = widgets[c.get('widget')]
+            if row.get('bitmap') not in every or int(c.get('y')) not in room:
+                continue
+            for index, frame in enumerate(every[row.get('bitmap')].findall('frame')):
+                band = frame_band(frame)
+                if band is None:
+                    continue
+                bottom = band[1] if row.get('row') == 'tall' else min(band[1], int(row.get('height')))
+                assert bottom <= room[int(c.get('y'))] + 1e-9, (file, options.get('name'), row.get('name'), index, bottom)
+                checked += 1
+                heights.add(int(row.get('height')))
+    assert checked >= 100 and {PITCH, 28} <= heights, (checked, sorted(heights))
+
+
+def test_lists_of_tall_rows_stand_a_pitch_apart_and_fit():
+    """Every list of tall rows, whatever its length: its rows' places are at least a pitch apart, each row is no
+    taller than the pitch, and the rows the list shows at once end above the legend."""
+    roots = documents()
+    lists = [(file, options, [c for c in rows if widgets[c.get('widget')].get('row') == 'tall'], widgets)
+             for file, options, rows, widgets in lists_of_rows(roots)]
+    lists = [entry for entry in lists if entry[2]]
+    assert len(lists) >= 20, len(lists)
     for file, options, rows, widgets in lists:
         name = options.get('name')
         slots = sorted({int(c.get('y')) for c in rows})
@@ -136,13 +175,22 @@ def test_lists_of_six_rows_or_more_stand_a_pitch_apart_and_fit():
         assert slots[0] + min(shown, len(slots)) * PITCH <= menu_geometry.LEGEND_Y, (file, name)
 
 
-@pytest.mark.parametrize('page', ['audio_settings', 'network_setup', 'gamepad_setup', 'video_settings'])
-def test_settings_rows_end_above_their_help(page):
-    root = ET.parse(MENUS / 'xbox' / f'settings.{page}.xml').getroot()
-    widgets = {w.get('name'): w for w in root.iter('widget')}
-    options = next(w for w in widgets.values() if w.get('name').endswith('/options_menu'))
-    slots = sorted({int(c.get('y')) for c in options.findall('child')
-                    if c.get('widget').rsplit('/', 1)[-1].startswith('op_')})
-    shown = min(int(options.get('visible_rows') or len(slots)), len(slots))
-    help_top = int(next(w for w in widgets.values() if w.get('name').endswith('/help')).get('top'))
-    assert slots[0] + shown * PITCH <= help_top + PITCH - ART, (page, slots, shown, help_top)
+def test_tall_rows_end_above_the_help_below_them():
+    """Every list of tall rows with a help text of its own screen below it (the two are named under the same
+    screen): the rows the list shows at once end above the help, with the gap a row leaves under its art."""
+    roots = documents()
+    helps = {}
+    for root in roots.values():
+        for w in root.iter('widget'):
+            if w.get('type') == 'text' and w.get('top') is not None and (w.get('string_list') or '').endswith('/help_strings'):
+                helps.setdefault(w.get('name').rsplit('/', 1)[0], []).append(int(w.get('top')))
+    checked = 0
+    for file, options, rows, widgets in lists_of_rows(roots):
+        slots = sorted({int(c.get('y')) for c in rows if widgets[c.get('widget')].get('row') == 'tall'})
+        below = [top for top in helps.get(options.get('name').rsplit('/', 1)[0], []) if slots and top >= slots[0]]
+        if not below:
+            continue
+        shown = min(int(options.get('visible_rows') or len(slots)), len(slots))
+        assert slots[0] + shown * PITCH <= min(below) + PITCH - ART, (file, options.get('name'), slots, shown, below)
+        checked += 1
+    assert checked >= 8, checked
