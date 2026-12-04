@@ -3473,6 +3473,16 @@
             "apple"
           ]
         },
+        "shader_library": {
+          "type": "boolean",
+          "default": false,
+          "description": "With the Metal renderer, make each pixel shader the generic shader library covers by specializing its prebuilt function instead of compiling translated source; the others compile as before. An experiment, to compare load time and GPU time.",
+          "x-environment": "HALO_SHADER_LIBRARY",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "metal_specialize": {
           "type": "boolean",
           "default": true,

@@ -506,6 +506,43 @@ set_source_files_properties(${HALO_HARDWARE_CATALOG} PROPERTIES MACOSX_PACKAGE_L
 file(GLOB HALO_SHADER_LISTS CONFIGURE_DEPENDS "${ROOT}/port/shader-lists/*.txt")
 target_sources(VISR PRIVATE ${HALO_SHADER_LISTS})
 set_source_files_properties(${HALO_SHADER_LISTS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/shader-lists)
+# the generic shader library (port/ios/shaders; debug.shader_library): built from repository files alone, one
+# metallib for each pixel math mode, for this target's Metal platform
+if(HALO_NATIVE_MAC)
+    set(HALO_METAL_SDK macosx)
+    set(HALO_METAL_TARGET "air64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET}")
+elseif(HALO_MAC)
+    set(HALO_METAL_SDK macosx)
+    set(HALO_METAL_TARGET "air64-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET}-macabi")
+else()
+    set(HALO_METAL_SDK "${CMAKE_OSX_SYSROOT}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "tvOS")
+        set(HALO_METAL_TARGET "air64-apple-tvos${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "visionOS")
+        set(HALO_METAL_TARGET "air64-apple-xros${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    else()
+        set(HALO_METAL_TARGET "air64-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    endif()
+    if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        string(APPEND HALO_METAL_TARGET "-simulator")
+    endif()
+endif()
+set(HALO_GENERIC_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/generic-shaders")
+set(HALO_GENERIC_SHADER_LIBRARIES "${HALO_GENERIC_SHADER_DIR}/generic-safe.metallib"
+    "${HALO_GENERIC_SHADER_DIR}/generic-relaxed.metallib" "${HALO_GENERIC_SHADER_DIR}/generic-fast.metallib")
+file(GLOB HALO_GENERIC_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*")
+add_custom_command(
+    OUTPUT ${HALO_GENERIC_SHADER_LIBRARIES}
+    COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/shaders/build_library.sh" "${HALO_METAL_SDK}" "${HALO_METAL_TARGET}"
+        "${HALO_GENERIC_SHADER_DIR}"
+    DEPENDS ${HALO_GENERIC_SHADER_INPUTS}
+    COMMENT "Compiling the generic shader library for ${HALO_METAL_TARGET}"
+    VERBATIM)
+add_custom_target(halo_generic_shaders DEPENDS ${HALO_GENERIC_SHADER_LIBRARIES})
+add_dependencies(VISR halo_generic_shaders)
+set_source_files_properties(${HALO_GENERIC_SHADER_LIBRARIES} PROPERTIES
+    GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources/generic-shaders)
+target_sources(VISR PRIVATE ${HALO_GENERIC_SHADER_LIBRARIES})
 if(NOT IS_ABSOLUTE "${HALO_INFO_PLIST}")
     set(HALO_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/${HALO_INFO_PLIST}")
 endif()

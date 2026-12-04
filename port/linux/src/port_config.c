@@ -1991,6 +1991,11 @@ static const struct config_setting config_settings[] =
 		"run that pass ahead of the scene's in a command buffer of its own instead\n"
 		"of storing and reloading the scene's color and depth, where nothing in\n"
 		"between reads them. False: end and reopen the pass, to compare." },
+	{ "debug.shader_library", _config_boolean, "false", "HALO_SHADER_LIBRARY", _environment_value, _platform_ios,
+		"With the Metal renderer, make each pixel shader the generic shader library\n"
+		"covers by specializing its prebuilt function instead of compiling\n"
+		"translated source; the others compile as before. An experiment, to\n"
+		"compare load time and GPU time." },
 	{ "debug.metal_specialize", _config_boolean, "true", "HALO_METAL_SPECIALIZE", _environment_value, _platform_ios,
 		"With the Metal renderer, specialize each pipeline's vertex shader for its\n"
 		"attribute formats; false uses the unspecialized shaders, which read the\n"

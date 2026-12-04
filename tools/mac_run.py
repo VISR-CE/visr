@@ -249,6 +249,7 @@ DEFAULTS = {
     "debug.render_capture_frames": '""',
     "debug.metal_state_cache": "true",
     "debug.metal_specialize": "true",
+    "debug.shader_library": "false",
     "debug.metal_vertex_bgra": "true",
     "debug.metal_base_vertex": "true",
     "debug.metal_pipeline_archive": "false",

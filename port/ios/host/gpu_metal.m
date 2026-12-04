@@ -39,6 +39,7 @@ but never returns to its run loop, which would otherwise drain them.
 #include "../../runtime/shader_record.h"
 #include "hdr_light.h"
 #include "scene_readback.h"
+#include "generic_constants.h"
 #include "ios_host.h"
 #include "metal_state_cache.h"
 #include "metal_scene_park.h"
@@ -185,6 +186,10 @@ Handles index tables of these; 0 is none. */
 	BOOL traced_light;
 	/* a pixel shader that reads a flashlight shadow map (created with GPU_SHADER_READS_LIGHT_MAP) */
 	BOOL reads_light_map;
+	/* a pixel shader made from the generic shader library (debug.shader_library; generic_function): its key,
+	which its exact-border variants are specialized from instead of compiled from source */
+	BOOL generic;
+	uint8_t generic_key[GENERIC_PIXEL_KEY_SIZE];
 	/* a vertex shader's library, and its function specialized for each set
 	of attribute kinds it is drawn with (vertex_function) */
 	id<MTLLibrary> library;
@@ -2677,6 +2682,118 @@ static void shader_failure_line(MetalShader *record, uint32_t stage, NSString *t
 		(int)(end ? end - line : (long)strlen(line)), line);
 }
 
+/* ---------- the generic shader library (debug.shader_library; an experiment)
+
+The app carries a library compiled at build time from port/ios/shaders, the same for every game: one pixel
+function whose function constants are a pixel shader key's words (generic_constants.h). With the setting on, the
+front end heads a base key's translated source with a comment that carries the key (d3d8_device.c's
+fragment_shader_get), and the shader is made by specializing the library's function with those constants; the
+source is not compiled. A key the function does not cover, or a function that cannot be made, compiles its
+source as ever. One library file for each pixel math mode (shaders/build_library.sh), since a library keeps the
+mode it was compiled with. */
+#define GENERIC_KEY_MARK "/* generic-key "
+static id<MTLLibrary> generic_library;
+/* what this launch made each way (pixel shaders and their exact-border variants) and the seconds its threads
+spent, summed over the workers: the experiment's own count, logged after each warm (generic_log) */
+static _Atomic unsigned long generic_made, generic_failed, generic_source_made;
+static _Atomic uint64_t generic_microseconds, generic_source_microseconds;
+
+static id<MTLLibrary> generic_library_get(void)
+{
+	static dispatch_once_t once;
+
+	dispatch_once(&once, ^
+	{
+		const char *mode = "safe";
+		NSError *error = nil;
+		NSURL *url;
+
+		if (@available(iOS 18.0, tvOS 18.0, visionOS 2.0, macOS 15.0, *))
+			mode = pixel_compile_options.mathMode == MTLMathModeFast ? "fast" :
+				pixel_compile_options.mathMode == MTLMathModeRelaxed ? "relaxed" : "safe";
+		url = [[NSBundle mainBundle] URLForResource:[NSString stringWithFormat:@"generic-%s", mode]
+			withExtension:@"metallib" subdirectory:@"generic-shaders"];
+		if (url)
+			generic_library = [device newLibraryWithURL:url error:&error];
+		if (generic_library)
+			platform_log("Metal: generic shader library: generic-%s.metallib loaded (debug.shader_library)", mode);
+		else
+			platform_log("Metal: generic shader library: cannot load generic-%s.metallib (%s); every shader compiles "
+				"from source", mode, url ? error.localizedDescription.UTF8String : "not in the app");
+	});
+	return generic_library;
+}
+
+/* the key a source's first line carries, if it does and the library covers it */
+static BOOL generic_key_parse(const char *source, uint8_t key[GENERIC_PIXEL_KEY_SIZE])
+{
+	const char *digits = source + sizeof(GENERIC_KEY_MARK) - 1;
+	int index;
+
+	if (strncmp(source, GENERIC_KEY_MARK, sizeof(GENERIC_KEY_MARK) - 1))
+		return NO;
+	for (index = 0; index < GENERIC_PIXEL_KEY_SIZE; index++)
+	{
+		unsigned value;
+
+		if (sscanf(digits + 2 * index, "%2x", &value) != 1)
+			return NO;
+		key[index] = (uint8_t)value;
+	}
+	return generic_pixel_covers(key, GENERIC_PIXEL_KEY_SIZE) && generic_library_get() != nil;
+}
+
+/* the library's function for a key, with the stages in exact (a mask) rebuilding their border colors; nil,
+logged, if it cannot be made */
+static id<MTLFunction> generic_function(const uint8_t *key, unsigned exact)
+{
+	struct generic_pixel_constants constants;
+	MTLFunctionConstantValues *values = [MTLFunctionConstantValues new];
+	CFTimeInterval started = CACurrentMediaTime();
+	NSError *error = nil;
+	id<MTLFunction> function;
+	int index;
+
+	generic_pixel_constants_fill(&constants, key, exact);
+	for (index = 0; index < constants.word_count; index++)
+		[values setConstantValue:&constants.words[index].value type:MTLDataTypeUInt atIndex:constants.words[index].index];
+	for (index = 0; index < constants.flag_count; index++)
+		[values setConstantValue:&constants.flags[index].value type:MTLDataTypeBool atIndex:constants.flags[index].index];
+	function = [generic_library newFunctionWithName:@(constants.entry) constantValues:values error:&error];
+	if (function)
+	{
+		atomic_fetch_add(&generic_made, 1);
+		atomic_fetch_add(&generic_microseconds, (uint64_t)((CACurrentMediaTime() - started) * 1e6));
+	}
+	else
+	{
+		atomic_fetch_add(&generic_failed, 1);
+		platform_log("Metal: generic shader library: cannot specialize %s (exact borders %#x): %s; compiling the source",
+			constants.entry, exact, error.localizedDescription.UTF8String);
+	}
+	return function;
+}
+
+/* a pixel shader's source compiled, counted beside the library's specializations */
+static id<MTLLibrary> pixel_source_compile(NSString *text, const char *name, NSError **error)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLLibrary> library = metal_compile_library(device, text, pixel_compile_options, name, error);
+
+	atomic_fetch_add(&generic_source_made, 1);
+	atomic_fetch_add(&generic_source_microseconds, (uint64_t)((CACurrentMediaTime() - started) * 1e6));
+	return library;
+}
+
+static void generic_log(const char *when)
+{
+	platform_log("Metal: pixel shader functions %s: %lu specialized from the generic library in %.1f ms, %lu compiled "
+		"from source in %.1f ms (thread time, summed), %lu specializations failed", when,
+		(unsigned long)atomic_load(&generic_made), atomic_load(&generic_microseconds) / 1e3,
+		(unsigned long)atomic_load(&generic_source_made), atomic_load(&generic_source_microseconds) / 1e3,
+		(unsigned long)atomic_load(&generic_failed));
+}
+
 /* a shader's library made into its record: its function (a vertex shader's
 unspecialized one) and what later specializations or variants compile from;
 NO, logged, if it can't be */
@@ -2717,6 +2834,19 @@ static BOOL shader_finish(MetalShader *record, uint32_t stage, NSString *text, i
 	return YES;
 }
 
+/* a record the generic library covers made from it (its source kept, as shader_finish keeps it); NO for any other,
+and for one whose function cannot be made, which then compiles its source */
+static BOOL shader_generic_make(MetalShader *record, NSString *text)
+{
+	if (!record->generic)
+		return NO;
+	record->function = generic_function(record->generic_key, 0);
+	record->generic = record->function != nil;
+	if (record->generic)
+		record->source = text;
+	return record->generic;
+}
+
 /* the translators' MSL (nv2a_msl.c); 0 if it doesn't compile, which the front
 end counts as a draw skipped for its program, as under GL. While warming,
 the handle comes back at once and the shader compiles in the background (and
@@ -2741,6 +2871,7 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 		record->traced_shadow = stage == GPU_SHADER_PIXEL && strstr(source, TRACED_SHADOWS_SHADER_MARK) != NULL;
 		record->traced_light = stage == GPU_SHADER_PIXEL && strstr(source, TRACED_LIGHT_SHADER_MARK) != NULL;
 		record->reads_light_map = stage == GPU_SHADER_PIXEL && (flags & GPU_SHADER_READS_LIGHT_MAP) != 0;
+		record->generic = stage == GPU_SHADER_PIXEL && generic_key_parse(source, record->generic_key);
 		/* (each on a worker thread, compiled synchronously there: not with
 		newLibraryWithSource's completion handler, which runs on Metal's
 		compiler queue, where shader_finish's newFunctionWithName waits on
@@ -2761,12 +2892,13 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 				{
 					NSError *failure = nil;
 					CFTimeInterval begun = CACurrentMediaTime();
-					id<MTLLibrary> compiled = metal_compile_library(device, text, options, "game-shader", &failure);
+					id<MTLLibrary> compiled = shader_generic_make(record, text) ? nil : stage == GPU_SHADER_PIXEL ?
+						pixel_source_compile(text, "game-shader", &failure) : metal_compile_library(device, text, options, "game-shader", &failure);
 
 					if (play)
 						compile_count(COMPILE_LIBRARY, begun, 1);
 					metal_compile_finished(&compile_totals, COMPILE_LIBRARY, CACurrentMediaTime() - begun);
-					BOOL succeeded = shader_finish(record, stage, text, compiled, failure);
+					BOOL succeeded = record->generic || shader_finish(record, stage, text, compiled, failure);
 					metal_compile_progress_finish(&loading_compiles, progress_token, succeeded);
 					atomic_fetch_sub(&compiles_outstanding, 1);
 					dispatch_group_leave(record->compiled);
@@ -2777,9 +2909,10 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 			return [shaders add:record];
 		}
 		started = CACurrentMediaTime();
-		library = metal_compile_library(device, text, options, "game-shader", &error);
+		library = shader_generic_make(record, text) ? nil : stage == GPU_SHADER_PIXEL ? pixel_source_compile(text, "game-shader", &error) :
+			metal_compile_library(device, text, options, "game-shader", &error);
 		compile_count(COMPILE_LIBRARY, started, 1);
-		if (!shader_finish(record, stage, text, library, error))
+		if (!record->generic && !shader_finish(record, stage, text, library, error))
 			return 0;
 		return [shaders add:record];
 	}
@@ -2802,11 +2935,13 @@ static id<MTLFunction> pixel_function(MetalShader *pixel, unsigned exact)
 			{
 				NSError *error = nil;
 				NSString *text = [NSString stringWithFormat:@"#define EXACT_BORDERS %u\n%@", exact, pixel->source];
-				/* relaxed, as the plain variant (gpu_metal_initialize) */
-				id<MTLLibrary> library = metal_compile_library(device, text, pixel_compile_options, "exact-borders", &error);
+				id<MTLLibrary> library = nil;
 
 				pixel->exact_tried |= 1u << exact;
-				if (library)
+				if (pixel->generic)
+					pixel->exact[exact] = generic_function(pixel->generic_key, exact);
+				/* relaxed, as the plain variant (gpu_metal_initialize) */
+				if (!pixel->exact[exact] && (library = pixel_source_compile(text, "exact-borders", &error)) != nil)
 					pixel->exact[exact] = [library newFunctionWithName:@"fragment_main"];
 				if (!pixel->exact[exact])
 				{
@@ -5348,8 +5483,10 @@ static void gpu_metal_warm_end(void)
 					const uint32_t *variant = ((NSData *)variants[item]).bytes;
 					MetalShader *pixel = table_get(shaders, variant[0]);
 					NSString *text = [NSString stringWithFormat:@"#define EXACT_BORDERS %u\n%@", variant[1], pixel->source];
-					id<MTLLibrary> library = metal_compile_library(device, text, pixel_compile_options, "exact-borders", nil);
-					id function = [library newFunctionWithName:@"fragment_main"];
+					id function = pixel->generic ? generic_function(pixel->generic_key, variant[1]) : nil;
+
+					if (!function)
+						function = [pixel_source_compile(text, "exact-borders", NULL) newFunctionWithName:@"fragment_main"];
 
 					if (function)
 					{
@@ -5424,6 +5561,7 @@ static void gpu_metal_warm_end(void)
 			"for the shaders",
 			(unsigned long)names.count, listed, (unsigned long)specialize.count,
 			(CACurrentMediaTime() - shaders_done) * 1e3, (shaders_done - started) * 1e3);
+		generic_log("since launch, after this warm");
 	}
 }
 
