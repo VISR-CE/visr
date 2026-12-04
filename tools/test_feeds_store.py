@@ -349,8 +349,15 @@ def test_builds_and_the_host_check_name_only_feeds_visr_gg(checked_in, tmp_path)
     except check.Stale:
         pytest.skip("the pinned feeds tree predates this checkout's release policy")
     # "-" means the release policy names an older profile feed generation than this source reads: no shard check
-    assert all(url.startswith("https://feeds.visr.gg/tester/") for url in (shaders, recording))
+    assert recording.startswith("https://feeds.visr.gg/tester/")
     assert profile == "-" or profile.startswith("https://feeds.visr.gg/tester/")
+    # and "-" for the shader feed exactly when the staged index is not in this source's shader record format
+    envelope = json.loads((tmp_path / "bucket/tester/shaders.json").read_bytes())
+    published = validation.packs.decode_json(validation.packs.decode_base64(envelope["manifest"], 65536))
+    if published["compatibility"] == validation.packs.SHADER_LISTS_FORMAT:
+        assert shaders == "https://feeds.visr.gg/tester/shaders.json"
+    else:
+        assert shaders == "-"
     assert (tmp_path / "bucket" / check.key_of(recording)).is_file()
     assert re.fullmatch(r"benchmark-catalog-[12]:[0-9a-f]{64}", compatibility)
 

@@ -16,6 +16,7 @@ Usage: feeds_host_check.py FEEDS_HOST_PROBE [--packs VISR_FEEDS_CHECKOUT]
 from __future__ import annotations
 
 import argparse
+import base64
 import functools
 import http.server
 import json
@@ -62,6 +63,14 @@ def release_urls(staged: Path) -> tuple[str, str, str, str]:
             raise Stale("The bucket's tree does not hold a file the release policy names: " + url)
 
     staged_at(policy["shader_feed_url"])
+    # likewise a source whose shader record format is newer than the feed its release policy names: the app reads
+    # feeds of its own format alone, and the first feed of that format is published with the release that reads it
+    shaders = policy["shader_feed_url"]
+    envelope = json.loads((staged / key_of(shaders)).read_bytes())
+    published = json.loads(base64.b64decode(envelope["manifest"]))["compatibility"]
+    if published != validation.packs.SHADER_LISTS_FORMAT:
+        print(f"SKIP: shader index: the release policy's feed is {published}, not {validation.packs.SHADER_LISTS_FORMAT}, the format this source reads")
+        shaders = "-"
     # a source that opened a newer profile feed generation than its release policy names reads shards the policy's
     # directory does not hold until that generation is published: only the shard check is skipped
     profile = policy["profile_feed_url"]
@@ -85,7 +94,7 @@ def release_urls(staged: Path) -> tuple[str, str, str, str]:
             raise Stale("The bucket's tree holds no benchmark-catalog-2 feed yet")
         guest = feeds[-1].stem.removeprefix("recordings-2-")
         recording = feeds_store.FEEDS_URL + "/tester/" + feeds[-1].name
-    return profile, policy["shader_feed_url"], recording, f"benchmark-catalog-{catalog[1]}:{guest}"
+    return profile, shaders, recording, f"benchmark-catalog-{catalog[1]}:{guest}"
 
 
 def stand_in_catalog_two(staged: Path) -> None:
