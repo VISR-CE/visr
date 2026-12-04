@@ -434,15 +434,17 @@ static int drawn_how(long object)
 }
 
 /* A crate that moves SPEED a tick along a circle, turning TURN a tick (0: a line), for seven ticks; on tick 5 it is put
-OFFSET further on, with the game saying so (NOTE) or not, and on tick 6 it goes on from there. *after: how tick 6 is
-drawn. Returns how tick 5 is drawn */
+OFFSET further on, with the game saying so (NOTE) or not, and on tick 6 it goes on from there. *after: whether tick 6
+is drawn wrongly: it is motion again, unless the crate goes faster than anything sets out from rest, when it is one
+tick more at the latest tick (its step has nothing before it to be told from a placing by); tick 7 is motion at any
+speed. Returns how tick 5 is drawn */
 static int crate_moved(real speed, real turn, real offset, int note, int *after)
 {
 	real x = 0.0f, y = 0.0f, heading = 0.0f;
 	int tick, how = -2;
 
 	begin();
-	for (tick = 0; tick < 7; tick++)
+	for (tick = 0; tick < 8; tick++)
 	{
 		real_matrix4x3 node;
 
@@ -459,7 +461,9 @@ static int crate_moved(real speed, real turn, real offset, int note, int *after)
 		if (tick == 5)
 			how = drawn_how(CRATE);
 		if (tick == 6 && after)
-			*after = drawn_how(CRATE);
+			*after = how != 0 ? drawn_how(CRATE) != (speed > MOTION_VERDICT_FIRST_STEP) : drawn_how(CRATE);
+		if (tick == 7)
+			check(isnan(offset) || drawn_how(CRATE) == 0, "crate", "motion two ticks after a move is not blended at speed", speed);
 	}
 	return how;
 }
@@ -644,10 +648,12 @@ static void record_cases(void)
 	check(jumps_by_reason[_motion_verdict_reason_event] == 2, "census", "jumps from events", jumps_by_reason[_motion_verdict_reason_event]);
 	check(jumps_by_reason[_motion_verdict_reason_step_jump] == 18, "census", "jumps from broken steps", jumps_by_reason[_motion_verdict_reason_step_jump]);
 	check(jumps_by_reason[_motion_verdict_reason_root_distance] == 9 + 1, "census", "jumps past the cap", jumps_by_reason[_motion_verdict_reason_root_distance]);
+	/* (the tick after each unsaid move, for the six speeds nothing sets out at) */
+	check(jumps_by_reason[_motion_verdict_reason_first_step] == 18, "census", "jumps from first steps", jumps_by_reason[_motion_verdict_reason_first_step]);
 	for (reason = 0; reason < NUMBER_OF_MOTION_VERDICT_REASONS; reason++)
 	{
 		if (reason != _motion_verdict_reason_event && reason != _motion_verdict_reason_step_jump &&
-			reason != _motion_verdict_reason_root_distance)
+			reason != _motion_verdict_reason_root_distance && reason != _motion_verdict_reason_first_step)
 		{
 			check(jumps_by_reason[reason] == 0, "census", "a jump nothing in a scene made, reason", reason);
 		}
@@ -673,9 +679,10 @@ static void record_cases(void)
 	/* an object made in one tick and placed in the next has no step to break: a first step too far is the jump, and
 	the stop after it is not drawn between either; what flies on that fast is motion from its third tick */
 	check(first_step(5.8f, 0.02f, &after) == 1 && after == 1, "first step", "a spawn placed 5.8 units away slides there", after);
+	check(first_step(2.0f, 0.03f, &after) == 1 && after == 1, "first step", "a crew seated 2 units away slides there", after);
 	check(reason_then == _motion_verdict_reason_step_jump, "first step", "the stop after the placing", reason_then);
 	check(first_step(6.0f, 6.0f, &after) == 1 && after == 0, "first step", "a fast flier is never motion", after);
-	check(first_step(3.0f, 3.0f, &after) == 0 && after == 0, "first step", "an object setting out at 3 units a tick jumps", after);
+	check(first_step(0.9f, 0.9f, &after) == 0 && after == 0, "first step", "an object setting out at 0.9 units a tick jumps", after);
 
 	/* poses node by node: a panel that falls away steadily is the same pose moving, however fast (the a30 lifepod's
 	panels), and is drawn between; a panel put somewhere else is drawn where the latest tick has it, alone */

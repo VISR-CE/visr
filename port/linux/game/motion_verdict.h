@@ -188,11 +188,12 @@ announce moved less than 4. */
 
 /* ... a root's step may differ from the tick before's and still be motion */
 #define MOTION_VERDICT_STEP_JUMP 1.0f
-/* ... a root with no step before it may go and still be setting out: an object
-made in one tick and placed in the next (a spawn) has no step to break, and
-the census's unannounced relocations were all of 4 units and more. What flies
-faster (a bullet) is drawn at the latest tick for its second tick as well */
-#define MOTION_VERDICT_FIRST_STEP 4.0f
+/* ... a root with no step before it may go and still be setting out: what
+has no history is taken to have been at rest, so an object made in one tick
+and placed in the next (a spawn, a crew seated as a level loads: 2 units in the
+census) does not slide there. What flies faster from its first tick (a bullet)
+is drawn at the latest tick for its second tick as well */
+#define MOTION_VERDICT_FIRST_STEP MOTION_VERDICT_STEP_JUMP
 /* ... a node's step in the root's frame may differ from the tick before's and
 still be the same pose moving (the census's largest was 0.68, once) */
 #define MOTION_VERDICT_NODE_STEP_CHANGE 0.6f
