@@ -185,7 +185,7 @@ static void ship_tick(real_matrix4x3 root, real arm, real part, long parent)
 	matrix4x3_multiply(&root, &local, &nodes[1]);
 	local = placed(0.3f, 0.0f, 0.1f, 0.0f);
 	matrix4x3_multiply(&root, &local, &nodes[2]);
-	object_snapshot(&interpolated_objects[SHIP], SHIP, parent, nodes, NODES, previous_tick, NULL, NONE);
+	object_snapshot(&interpolated_objects[SHIP], SHIP, parent, nodes, NODES, previous_tick, NULL, NONE, NULL);
 }
 
 static void rider_tick(real_matrix4x3 ship_root)
@@ -193,7 +193,7 @@ static void rider_tick(real_matrix4x3 ship_root)
 	real_matrix4x3 local = placed(0.5f, 0.2f, 0.3f, 0.0f), node;
 
 	matrix4x3_multiply(&ship_root, &local, &node);
-	object_snapshot(&interpolated_objects[RIDER], RIDER, SHIP, &node, 1, previous_tick, NULL, NONE);
+	object_snapshot(&interpolated_objects[RIDER], RIDER, SHIP, &node, 1, previous_tick, NULL, NONE, NULL);
 }
 
 static real_matrix4x3 *drawn(long object, real fraction)
@@ -413,11 +413,12 @@ static void missed_tick(void)
 #define PASSENGER 5
 static int jumps_by_reason[NUMBER_OF_MOTION_VERDICT_REASONS];
 static int reason_then; /* the reason on the tick a scene is about */
+static real_vector3d const *object_velocity; /* what the game says the scene's object moves a tick (NULL: nothing said) */
 
 /* one object's tick: NODES matrices (world), riding PARENT at CARRIER_NODE, its node 1 (NULL for none) */
 static void object_tick(long object, real_matrix4x3 const *nodes, short count, long parent, real_matrix4x3 const *carrier_node)
 {
-	object_snapshot(&interpolated_objects[object], object, parent, nodes, count, previous_tick, carrier_node, 1);
+	object_snapshot(&interpolated_objects[object], object, parent, nodes, count, previous_tick, carrier_node, 1, object_velocity);
 }
 
 /* how the object is drawn halfway through the tick: 0 blended, 1 whole at the latest tick, 2 changed nodes carried,
@@ -621,11 +622,15 @@ static int unwritten_rider(real speed, real turn, real carrier_offset)
 	return how;
 }
 
+static real first_step_velocity; /* the velocity the game gives the crate below */
+
 /* A crate made on tick 0 that goes FIRST on tick 1 and NEXT a tick after that. *after: how tick 2 is drawn. Returns
 how tick 1 is drawn */
 static int first_step(real first, real next, int *after)
 {
 	real x = 0.0f;
+	real_vector3d velocity = { first_step_velocity, 0.0f, 0.0f };
+
 	int tick, how = -2;
 
 	begin();
@@ -636,7 +641,9 @@ static int first_step(real first, real next, int *after)
 		tick_begin();
 		x += tick == 0 ? 0.0f : tick == 1 ? first : next;
 		node = placed(x, 0.0f, 2.0f, 0.0f);
+		object_velocity = &velocity;
 		object_tick(CRATE, &node, 1, NONE, NULL);
+		object_velocity = NULL;
 		if (tick == 1)
 			how = drawn_how(CRATE);
 		if (tick == 2)
@@ -762,6 +769,12 @@ static void record_cases(void)
 	check(first_step(2.0f, 0.03f, &after) == 1 && after == 1, "first step", "a crew seated 2 units away slides there", after);
 	check(reason_then == _motion_verdict_reason_step_jump, "first step", "the stop after the placing", reason_then);
 	check(first_step(6.0f, 6.0f, &after) == 1 && after == 0, "first step", "a fast flier is never motion", after);
+	/* ... and from its second when the game gives it that speed (a bolt leaving a muzzle); a speed the object does not
+	move at excuses nothing */
+	first_step_velocity = 6.0f;
+	check(first_step(6.0f, 6.0f, &after) == 0 && after == 0, "first step", "a bolt with its own velocity is drawn at the latest tick", after);
+	check(first_step(0.0f, 0.02f, &after) == 1, "first step", "an object that stays where a velocity says it leaves is drawn between", after);
+	first_step_velocity = 0.0f;
 	check(first_step(0.9f, 0.9f, &after) == 0 && after == 0, "first step", "an object setting out at 0.9 units a tick jumps", after);
 
 	/* poses node by node: a panel that falls away steadily is the same pose moving, however fast (the a30 lifepod's

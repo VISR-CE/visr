@@ -478,7 +478,7 @@ it judged other than plain motion, with the numbers the margins are set from */
 #define HOST_FOLLOW_TICKS 15
 #define TRACE_NODE_CHANGE 0.3f
 static void object_record(struct interpolated_object *record, long previous_tick, real_matrix4x3 const *carrier,
-	short carrier_node)
+	short carrier_node, real_vector3d const *velocity)
 {
 	real_matrix4x3 const *previous = record->nodes + (record->latest ^ 1) * record->node_capacity;
 	real_matrix4x3 const *latest = record->nodes + record->latest * record->node_capacity;
@@ -540,6 +540,19 @@ static void object_record(struct interpolated_object *record, long previous_tick
 			step.i = now.x;
 			step.j = now.y;
 			step.k = now.z;
+			if (velocity)
+			{
+				/* (where the game's velocity for it would have taken it, in the same frame) */
+				real_point3d there = previous[0].position;
+
+				there.x += velocity->i;
+				there.y += velocity->j;
+				there.z += velocity->k;
+				matrix4x3_inverse_transform_point(&previous[0], &there, &now);
+				root.step_expected[0] = now.x;
+				root.step_expected[1] = now.y;
+				root.step_expected[2] = now.z;
+			}
 		}
 		root.step[0] = step.i;
 		root.step[1] = step.j;
@@ -639,7 +652,7 @@ static void object_record(struct interpolated_object *record, long previous_tick
 }
 
 /* a tick's snapshot of one object: its nodes as the tick left them, what it
-rides, and (motion_verdict.h) the step its root made over the tick before */
+rides, the velocity the game gives it (a tick's move, in the world), and (motion_verdict.h) the step its root made over the tick before */
 static void object_snapshot(
 	struct interpolated_object *record,
 	long object_index,
@@ -648,7 +661,8 @@ static void object_snapshot(
 	short node_count,
 	long previous_tick,
 	real_matrix4x3 const *carrier,
-	short carrier_node)
+	short carrier_node,
+	real_vector3d const *velocity)
 {
 	boolean continuing;
 
@@ -735,7 +749,7 @@ static void object_snapshot(
 		record->carrier_local_parent = NONE;
 		record->follows_host_tick = NONE;
 	}
-	object_record(record, previous_tick, carrier, carrier_node);
+	object_record(record, previous_tick, carrier, carrier_node, velocity);
 }
 
 /* debug.pose_snap_whole: an object whose pose changed is drawn whole at the
@@ -1167,7 +1181,8 @@ void render_interpolation_tick(void)
 			object->object.parent_object_index == NONE ? NULL :
 				object_get_node_matrix(object->object.parent_object_index,
 					(short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index)),
-			(short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index));
+			(short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index),
+			&object->object.translational_velocity);
 	}
 }
 

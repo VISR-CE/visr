@@ -198,11 +198,12 @@ announce moved less than 4. */
 
 /* ... a root's step may differ from the tick before's and still be motion */
 #define MOTION_VERDICT_STEP_JUMP 1.0f
-/* ... a root with no step before it may go and still be setting out: what
-has no history is taken to have been at rest, so an object made in one tick
-and placed in the next (a spawn, a crew seated as a level loads: 2 units in the
-census) does not slide there. What flies faster from its first tick (a bullet)
-is drawn at the latest tick for its second tick as well */
+/* ... a root with no step before it may differ from the velocity the game
+gives the object and still be setting out. What has no history is taken to
+have been moving as the game says it moves: at rest, for an object made in one
+tick and placed in the next (a spawn, a crew seated as a level loads: 2 units
+in the census), which so does not slide there; at its own speed, for a bolt
+that leaves a muzzle, which is drawn between its ticks from the second on */
 #define MOTION_VERDICT_FIRST_STEP MOTION_VERDICT_STEP_JUMP
 /* ... a node's step in the root's frame may differ from the tick before's and
 still be the same pose moving (the census's largest was 0.68, once) */
@@ -214,6 +215,7 @@ struct motion_record_root
 	int event; /* enum motion_verdict_event: what the game said it did */
 	float world_step_squared; /* how far the root went, in the world */
 	float step[3]; /* ... and its step in the frame it moves in */
+	float step_expected[3]; /* ... what the game says it moves a tick, in that frame (nothing, on a carrier) */
 	int has_step_before; /* the tick before made a step in the same frame, and was no jump */
 	float step_before[3];
 	/* it rides a carrier and the tick did not write its nodes (a holstered
@@ -247,7 +249,10 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 		result.motion = _motion_verdict_continuous;
 	else if (!root->has_step_before)
 	{
-		if (!(root->step[0] * root->step[0] + root->step[1] * root->step[1] + root->step[2] * root->step[2] <=
+		change[0] = root->step[0] - root->step_expected[0];
+		change[1] = root->step[1] - root->step_expected[1];
+		change[2] = root->step[2] - root->step_expected[2];
+		if (!(change[0] * change[0] + change[1] * change[1] + change[2] * change[2] <=
 			MOTION_VERDICT_FIRST_STEP * MOTION_VERDICT_FIRST_STEP))
 		{
 			result.reason = _motion_verdict_reason_first_step;
