@@ -362,6 +362,141 @@ static inline void *config_grow(void *array, size_t *capacity, size_t count, siz
 	}
 }
 
+/* The line a tomlc17 error message names ("(line 12) ..."), or 0 when it names none. */
+static inline int config_error_line(const char *message)
+{
+	int line = 0;
+
+	if (!message || strncmp(message, "(line ", 6))
+		return 0;
+	for (message += 6; *message >= '0' && *message <= '9' && line < 100000000; message++)
+		line = line * 10 + (*message - '0');
+	return line;
+}
+
+/* The entry of text that starts at line number wanted (1 based), or 0 when that line is inside an entry that began
+earlier (the middle of a value over several lines) or past the end. text is NUL terminated. */
+static inline int config_entry_at_line(const char *text, int wanted, struct config_entry *entry)
+{
+	const char *cursor = text;
+	int line = 1;
+
+	while (config_scan_next(&cursor, entry))
+	{
+		const char *scan;
+		int lines = 0;
+
+		if (line == wanted)
+			return 1;
+		if (line > wanted)
+			return 0;
+		for (scan = entry->start; scan < entry->end; scan++)
+			lines += *scan == '\n';
+		line += lines ? lines : 1;
+	}
+	return 0;
+}
+
+/* Whether the entry is a line of its own, "key = value", whose key has a byte of 0x80 or more outside quotes (the
+scanner reads only ASCII bare keys and quoted ones, so such a line is an entry of kind CONFIG_ENTRY_OTHER) and whose
+value is whole on the line. tomlc17 R260821 read a Unicode letter in a bare key; R261116 and later read ASCII ones only
+(a quoted key may hold anything), so a file somebody keyed that way, which loaded with an "unknown setting" note, would
+otherwise be ignored whole. Every setting's name is ASCII. A table header ([über], [d.über]) or a key that holds an
+inline table ({ über = 1 }) is not such a line, and neither is a line in the middle of a value over several lines. */
+static inline int config_unicode_key_entry(const struct config_entry *entry)
+{
+	const char *line = entry->start;
+	size_t length = (size_t)(entry->end - entry->start), equals = 0, index, value_end;
+	int wide = 0, complete;
+	char *probe;
+	toml_result_t value;
+
+	if (entry->kind != CONFIG_ENTRY_OTHER)
+		return 0;
+	while (equals < length && line[equals] != '=' && line[equals] != '#')
+		equals++;
+	if (equals >= length || line[equals] != '=')
+		return 0;
+	for (index = 0; index < equals; index++)
+	{
+		if (line[index] == '"' || line[index] == '\'' || line[index] == '[')
+			return 0;
+		if ((unsigned char)line[index] >= 0x80)
+			wide = 1;
+	}
+	if (!wide)
+		return 0;
+	/* (the value must read on its own) */
+	value_end = length;
+	while (value_end > equals + 1 && (line[value_end - 1] == '\r' || line[value_end - 1] == '\n'))
+		value_end--;
+	probe = malloc(value_end - equals + 8);
+	if (!probe)
+		return 0;
+	snprintf(probe, value_end - equals + 8, "k =%.*s\n", (int)(value_end - equals - 1), line + equals + 1);
+	value = toml_parse(probe, (int)strlen(probe));
+	free(probe);
+	complete = value.ok;
+	toml_free(value);
+	return complete;
+}
+
+/* the most lines config_parse_leaving_out_unicode_keys leaves out of one file; one more is a file it does not read */
+#define CONFIG_LEFT_OUT_MAX 16
+
+/* toml_parse(text, size), except that a line the parser rejects only for a key with non-ASCII characters outside
+quotes (config_unicode_key_entry) is read as if it were not there: the file's other settings load, the line is logged
+(if there is a log), and text is not changed, so a file written back from it keeps the line. A parse that still fails
+returns the last error, which names a line of text (left-out lines are blanked, not removed). Free the result with
+toml_free. */
+static inline toml_result_t config_parse_leaving_out_unicode_keys(const char *text, size_t size,
+	void (*log)(const char *format, ...))
+{
+	toml_result_t result = toml_parse(text, (int)size);
+	char *copy = NULL;
+	int lines[CONFIG_LEFT_OUT_MAX], count = 0;
+
+	while (!result.ok && count < CONFIG_LEFT_OUT_MAX)
+	{
+		int wanted = config_error_line(result.errmsg);
+		struct config_entry entry;
+		toml_result_t next;
+		size_t start, end;
+
+		if (!wanted)
+			break;
+		if (!copy)
+		{
+			copy = malloc(size + 1);
+			if (!copy)
+				break;
+			memcpy(copy, text, size);
+			copy[size] = 0;
+		}
+		if (!config_entry_at_line(copy, wanted, &entry) || !config_unicode_key_entry(&entry))
+			break;
+		/* (the line's bytes blanked, its line end kept: the next error still names the right line) */
+		start = (size_t)(entry.start - copy);
+		end = (size_t)(entry.end - copy);
+		while (end > start && (copy[end - 1] == '\n' || copy[end - 1] == '\r'))
+			end--;
+		memset(copy + start, ' ', end - start);
+		lines[count++] = wanted;
+		next = toml_parse(copy, (int)size);
+		toml_free(result);
+		result = next;
+	}
+	if (result.ok)
+	{
+		int index;
+
+		for (index = 0; log && index < count; index++)
+			log("config.toml line %d: a key with non-ASCII characters outside quotes is left out", lines[index]);
+	}
+	free(copy);
+	return result;
+}
+
 /* text with its repeated tables and keys folded away, or NULL if it has none (or if TOML reads it as it is): a table's later headers are dropped and
 their lines join its first, and a key set again in the same table keeps its first value. TOML rejects both, and without
 this the whole file would be ignored for one slip (an older version of this file's writer repeated [display] and
@@ -390,7 +525,7 @@ static inline char *config_fold_repeats(const char *text, void (*log)(const char
 	struct config_entry entry;
 	struct config_text out = { NULL, 0, 0 };
 	const char *cursor = text;
-	toml_result_t raw = toml_parse(text, (int)strlen(text));
+	toml_result_t raw = config_parse_leaving_out_unicode_keys(text, strlen(text), NULL);
 
 	/* (a file TOML reads is left as it is: the scanner joins key parts with dots and cannot tell a.b from "a.b", nor
 	the repeated sub-tables of two array-of-tables entries from a repeat) */
@@ -510,21 +645,34 @@ failed:
 
 /* ---------- editing a setting */
 
-/* whether text parses once its repeats are folded (the way the game reads it); tree, when not NULL, gets the
-parsed result, which the caller frees with toml_free */
-static inline int config_text_parse(const char *text, toml_result_t *tree)
+/* The way the game reads a config.toml, in one place: text with its repeats folded away (config_fold_repeats, logged
+through log if there is one), then parsed, leaving out a line with a non-ASCII key outside quotes
+(config_parse_leaving_out_unicode_keys, logged the same way). The result is in *tree, which the caller frees with
+toml_free; *folded, when not NULL, gets the folded text (to write back, or read from) or NULL when nothing was folded,
+and the caller frees it. The return is whether the text read. */
+static inline int config_text_read(const char *text, toml_result_t *tree, char **folded, void (*log)(const char *format, ...))
 {
-	char *folded = config_fold_repeats(text, NULL);
-	const char *source = folded ? folded : text;
-	toml_result_t result = toml_parse(source, (int)strlen(source));
+	char *folded_text = config_fold_repeats(text, log);
+	const char *source = folded_text ? folded_text : text;
+	toml_result_t result = config_parse_leaving_out_unicode_keys(source, strlen(source), log);
 	int ok = result.ok;
 
 	if (tree)
 		*tree = result;
 	else
 		toml_free(result);
-	free(folded);
+	if (folded)
+		*folded = folded_text;
+	else
+		free(folded_text);
 	return ok;
+}
+
+/* whether text reads (config_text_read); tree, when not NULL, gets the parsed result, which the caller frees with
+toml_free */
+static inline int config_text_parse(const char *text, toml_result_t *tree)
+{
+	return config_text_read(text, tree, NULL, NULL);
 }
 
 /* the entry's line ending, so a line added next to it ends the same way */

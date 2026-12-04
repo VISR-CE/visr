@@ -102,13 +102,12 @@ static const toml_datum_t *config_cache_table(void)
 	fclose(file);
 	if (!text)
 		return NULL;
-	folded = config_fold_repeats(text, NULL);
+	config_text_read(text, &config_cache.result, &folded, NULL);
 	if (folded)
 	{
 		free(text);
 		text = folded;
 	}
-	config_cache.result = toml_parse(text, (int)strlen(text));
 	config_cache.text = text;
 	if (!config_cache.result.ok)
 	{

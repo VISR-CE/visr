@@ -685,6 +685,54 @@ static void check_tiers(void)
 		}
 	}
 
+	/* a line with a key that has non-ASCII characters outside quotes, which tomlc17 R260821 read and R261116 does not: the
+	   file's own values still load, the log names the line, the game's changes (the settings it adds, a setting changed
+	   from a menu) are written back with the line kept, and a reload reads the same; a line that is not a line of its
+	   own (a header, an inline table's key, the middle of a value over lines) or a file TOML rejects for another reason
+	   uses the defaults, as it always has, names the line, and is left as it was */
+	{
+		static const char kept[] = "[display]\nanisotropic_filtering = 8\n\xc3\xbc" "berschrift = 3\n";
+		static const struct { const char *text; const char *line; } refused[] = {
+			{ "[display]\nanisotropic_filtering = 8\n[audio\n", "(line 3)" },
+			{ "[display]\nanisotropic_filtering = 8\n[\xc3\xbc" "ber]\nx = 1\n", "(line 3)" },
+			{ "[display]\nanisotropic_filtering = 8\n[d.\xc3\xbc" "ber]\nx = 1\n", "(line 3)" },
+			{ "[display]\nanisotropic_filtering = 8\nt = { \xc3\xbc" "ber = 1 }\n", "(line 3)" },
+			{ "[display]\nanisotropic_filtering = 8\na = [\n\xc3\xbc" "ber = 1\n]\n", "(line 4)" },
+		};
+		size_t index;
+		char *now;
+
+		fresh();
+		write_text(path, kept);
+		launch("");
+		assert(config_integer("display.anisotropic_filtering") == 8);
+		assert(strstr(logged, "config.toml line 3: a key with non-ASCII characters outside quotes is left out"));
+		assert(!strstr(logged, "not writing") && !strstr(logged, "using the defaults"));
+		/* (the settings the file lacked were added, and the line is still there, with the value that was in the table) */
+		now = read_text(path);
+		assert(strstr(now, "[display]\nanisotropic_filtering = 8\n\xc3\xbc" "berschrift = 3\n"));
+		assert(strstr(now, "display.graphics") || strstr(now, "\ngraphics = "));
+		assert(config_text_parse(now, NULL));
+		free(now);
+		assert(config_write("display.anisotropic_filtering", "2") && file_has(path, "\xc3\xbc" "berschrift = 3\n"));
+		launch("");
+		assert(config_integer("display.anisotropic_filtering") == 2);
+		assert(config_boolean("display.vsync") == config_boolean("display.vsync"));
+
+		for (index = 0; index < sizeof(refused) / sizeof(refused[0]); index++)
+		{
+			fresh();
+			write_text(path, refused[index].text);
+			launch("");
+			assert(config_integer("display.anisotropic_filtering") != 8);
+			assert(strstr(logged, "using the defaults") && strstr(logged, refused[index].line));
+			assert(!strstr(logged, "left out"));
+			now = read_text(path);
+			assert(!strcmp(now, refused[index].text));
+			free(now);
+		}
+	}
+
 	/* a save that fails changes nothing in memory (the file did not take the value either) */
 	{
 		char before[16], after[16];

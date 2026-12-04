@@ -3988,16 +3988,18 @@ static void config_load(void)
 	text = config_read_file(path, &size);
 	if (text)
 	{
-		char *folded = config_fold_repeats(text, platform_log);
+		char *folded = NULL;
 		toml_result_t result;
 
+		/* (the one reader: repeats folded and logged, a key with non-ASCII characters outside quotes left out of the
+		reading and logged) */
+		config_text_read(text, &result, &folded, platform_log);
 		if (folded)
 		{
 			free(text);
 			text = folded;
 			size = strlen(text);
 		}
-		result = toml_parse(text, (int)size);
 		migrated = result.ok && config_migrate_effect_resolution(&text, result.toptab);
 		if (result.ok && config_migrate_smooth_motion(&text, result.toptab))
 			migrated = 1;
@@ -4005,7 +4007,7 @@ static void config_load(void)
 		{
 			toml_free(result);
 			size = strlen(text);
-			result = toml_parse(text, (int)size);
+			config_text_read(text, &result, NULL, NULL);
 		}
 		if (result.ok)
 		{
@@ -5212,8 +5214,9 @@ int config_reload_boolean(const char *name)
 	config_states[index].source = config_states[index].profile_count ? _source_profile : _source_default;
 	if (text)
 	{
-		toml_result_t result = toml_parse(text, (int)size);
+		toml_result_t result;
 
+		config_text_read(text, &result, NULL, NULL);
 		if (result.ok)
 		{
 			struct config_value read = {0};

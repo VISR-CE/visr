@@ -7,6 +7,7 @@ identical. The file side: saves are whole and keep the mode and a link, a rename
 two writers at once lose neither change nor show a reader half a file. */
 #include <assert.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -224,6 +225,215 @@ static char *as_crlf(const char *text)
 	return out.buffer ? out.buffer : strdup("");
 }
 
+/* ---------- a key with non-ASCII characters outside quotes (config_parse_leaving_out_unicode_keys) */
+
+static char captured[4096];
+
+/* fake: collects the log lines the reader writes */
+static void capture_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
+static void capture_log(const char *format, ...)
+{
+	size_t length = strlen(captured);
+	va_list arguments;
+
+	va_start(arguments, format);
+	vsnprintf(captured + length, sizeof(captured) - length, format, arguments);
+	va_end(arguments);
+}
+
+#define UE "\xc3\xbc" "ber"
+
+/* a line with a non-ASCII key put at every line start of a generated file (called from check_generated): the file reads
+as the same tree with the line left out, or, where the line is not a line of its own (inside a value over several
+lines), exactly as the parser reads it (a string takes it, an array rejects it, and so does the reader) */
+static void check_left_out_line_everywhere(const char *text, int crlf, int ends_with_newline)
+{
+	toml_result_t base = toml_parse(text, (int)strlen(text));
+	size_t length = strlen(text), position;
+	int line = 0;
+
+	if (!base.ok)
+	{
+		toml_free(base);
+		return;
+	}
+	for (position = 0; position <= length; position++)
+	{
+		struct config_entry entry;
+		char *inserted;
+		toml_result_t strict, lenient;
+		const char *ending = crlf ? "\r\n" : "\n";
+		int own_line;
+
+		if (position && text[position - 1] != '\n')
+			continue;
+		line++;
+		if (position == length && !ends_with_newline)
+			continue;
+		inserted = malloc(length + 16);
+		memcpy(inserted, text, position);
+		snprintf(inserted + position, 16, UE " = 3%s", ending);
+		strcpy(inserted + position + strlen(UE " = 3") + strlen(ending), text + position);
+		strict = toml_parse(inserted, (int)strlen(inserted));
+		lenient = config_parse_leaving_out_unicode_keys(inserted, strlen(inserted), NULL);
+		own_line = position == length || config_entry_at_line(text, line, &entry);
+		if (strict.ok)
+			assert(lenient.ok && config_datum_same(strict.toptab, lenient.toptab, "", NULL));
+		else if (own_line)
+			assert(lenient.ok && config_datum_same(base.toptab, lenient.toptab, "", NULL));
+		else
+			assert(!lenient.ok);
+		toml_free(strict);
+		toml_free(lenient);
+		free(inserted);
+	}
+	toml_free(base);
+}
+
+/* a text the reader leaves a line out of, or fails on as the parser says */
+static void check_left_out_lines(void)
+{
+	static const struct { const char *text; int reads; } files[] = {
+		{ "x = 1\n" UE " = 3\ny = 2\n", 1 },
+		{ "x = 1\n  " UE "=\"laut\" # note\ny = 2\n", 1 },
+		{ "x = 1\na." UE " = [1, 2]\ny = 2\n", 1 },
+		{ "x = 1\n\xe6\x97\xa5\xe6\x9c\xac = { a = 1 }\r\ny = 2\r\n", 1 },
+		/* (NBSP, curly quotes and bytes that are not UTF-8, all outside quotes) */
+		{ "x = 1\n\xc2\xa0y = 3\ny = 2\n", 1 },
+		{ "x = 1\n\xe2\x80\x9c" "foo\xe2\x80\x9d = 3\ny = 2\n", 1 },
+		{ "x = 1\n\xff\xfe = 3\ny = 2\n", 1 },
+		{ "x = 1\n\xc3 = 3\ny = 2\n", 1 },
+		/* (in quotes it is an ordinary key, and in a string it is only text: nothing is left out) */
+		{ "x = 1\n\"" UE "\" = 3\ny = 2\n", 1 },
+		{ "x = 1\ns = '''\n" UE " = 3\n'''\ny = 2\n", 1 },
+		/* (not left out: a value that does not end on the line, a header, an inline table, the middle of a value over
+		several lines, a damaged line) */
+		{ "x = 1\n" UE " = [\n1]\ny = 2\n", 0 },
+		{ "x = 1\n[" UE "]\ny = 2\n", 0 },
+		{ "x = 1\n[d." UE "]\ny = 2\n", 0 },
+		{ "x = 1\nt = { " UE " = 1 }\ny = 2\n", 0 },
+		{ "x = 1\na = [\n  " UE " = 3\n]\ny = 2\n", 0 },
+		{ "x = 1\ns = \"\"\"\n" UE " = 3\n\ny = 2\n", 0 },
+		{ "x = 1\n" UE " = 3 3\ny = 2\n", 0 },
+		{ "x = 1\n" UE "\ny = 2\n", 0 },
+		/* (one it leaves out and then one it cannot: the error is the last one, and names its line) */
+		{ UE " = 3\n[z\n", 0 },
+	};
+	size_t index;
+	char many[2048];
+	int lines;
+
+	for (index = 0; index < sizeof(files) / sizeof(files[0]); index++)
+	{
+		toml_result_t result;
+
+		captured[0] = 0;
+		result = config_parse_leaving_out_unicode_keys(files[index].text, strlen(files[index].text), capture_log);
+		if (!!result.ok != files[index].reads)
+		{
+			fprintf(stderr, "file %zu: reads %d, expected %d:\n%s\n%s\n", index, result.ok, files[index].reads,
+				files[index].text, result.ok ? "" : result.errmsg);
+			exit(1);
+		}
+		if (result.ok)
+		{
+			int quoted_or_in_string = strstr(files[index].text, "\"" UE "\"") || strstr(files[index].text, "s = '''");
+
+			/* (the other settings read, a string value stays as it is, and a log line names each line left out) */
+			assert(toml_seek(result.toptab, "x").u.int64 == 1 && toml_seek(result.toptab, "y").u.int64 == 2);
+			if (strstr(files[index].text, "s = '''"))
+				assert(strstr(toml_seek(result.toptab, "s").u.s, UE " = 3"));
+			assert(!!strstr(captured, "non-ASCII characters outside quotes is left out") == !quoted_or_in_string);
+		}
+		else
+		{
+			assert(!captured[0]);
+			if (index == sizeof(files) / sizeof(files[0]) - 1)
+				assert(strstr(result.errmsg, "(line 2)"));
+		}
+		toml_free(result);
+	}
+	/* sixteen lines it leaves out, and a seventeenth it does not: the file does not read, and says nothing of it */
+	for (lines = 1; lines <= 17; lines++)
+	{
+		toml_result_t result;
+		size_t length = 0;
+		int count;
+
+		for (count = 0; count < lines; count++)
+			length += (size_t)snprintf(many + length, sizeof(many) - length, "\xc3\xbc%d = 1\n", count);
+		snprintf(many + length, sizeof(many) - length, "x = 1\n");
+		captured[0] = 0;
+		result = config_parse_leaving_out_unicode_keys(many, strlen(many), capture_log);
+		assert(!!result.ok == (lines <= 16));
+		if (result.ok)
+			assert(toml_seek(result.toptab, "x").u.int64 == 1);
+		else
+			assert(!captured[0]);
+		toml_free(result);
+	}
+	/* the one reader: a file with a repeated table and a left-out line reads, and says both */
+	{
+		static const char text[] = "[a]\nx = 1\n" UE " = 3\n[b]\nz = 4\n[a]\ny = 5\n";
+		toml_result_t result;
+		char *folded = NULL;
+
+		captured[0] = 0;
+		assert(config_text_read(text, &result, &folded, capture_log));
+		assert(folded && strstr(captured, "[a] is defined again") && strstr(captured, "outside quotes is left out"));
+		assert(toml_seek(result.toptab, "a.y").u.int64 == 5 && toml_seek(result.toptab, "b.z").u.int64 == 4);
+		assert(strstr(folded, UE " = 3\n"));
+		toml_free(result);
+		free(folded);
+	}
+}
+
+/* what the helper does with damaged texts (this probe runs under the address and undefined-behavior sanitizers) */
+static void check_damaged_texts(void)
+{
+	static const char *const texts[] = {
+		"", "\xc3", "\xc3 = ", "= \xc3", "\xc3\xbc =", "\xc3\xbc = ", "\xc3\xbc", "(line 5)", "\n\n\n", "\r", "\r\n\xc3\xbc = 1",
+		"\xef\xbb\xbf\xc3\xbc = 1\n", ("\xef\xbb\xbf" "x = 1\n\xc3\xbc = 2\n"), "\xc3\xbc = [", "\xc3\xbc = \"", "\xc3\xbc = '''",
+		"\xc3\xbc = 1 # \xc3\xbc\n", "[\xc3\xbc\n", "\xc3\xbc.\xc3\xbc = 1\n\xc3\xbc\n", "\"\xc3\xbc = 1\n", "\xc3\xbc = 1",
+		"\xc3\xbc = 1\r", "x = 1\n\xc3\xbc = 1\n\xc3\xbc = 2\n\xc3\xbc = 3",
+	};
+	size_t index, length;
+	char *big;
+
+	for (index = 0; index < sizeof(texts) / sizeof(texts[0]); index++)
+	{
+		toml_result_t result = config_parse_leaving_out_unicode_keys(texts[index], strlen(texts[index]), capture_log);
+		char *folded = NULL;
+		toml_result_t read;
+
+		toml_free(result);
+		config_text_read(texts[index], &read, &folded, NULL);
+		toml_free(read);
+		free(folded);
+		/* (less of the text than the whole of it, the way a caller with a size would pass it) */
+		for (length = 0; length <= strlen(texts[index]); length++)
+		{
+			char *part = strndup(texts[index], length);
+
+			result = config_parse_leaving_out_unicode_keys(part, length, NULL);
+			toml_free(result);
+			free(part);
+		}
+	}
+	/* a long line */
+	big = malloc(1 << 20);
+	assert(big);
+	memset(big, 'a', (1 << 20) - 1);
+	big[(1 << 20) - 1] = 0;
+	memcpy(big, "\xc3\xbc = ", 5);
+	{
+		toml_result_t result = config_parse_leaving_out_unicode_keys(big, strlen(big), NULL);
+
+		toml_free(result);
+	}
+	free(big);
+}
+
 static void check_generated(void)
 {
 	size_t header, key, prefix, suffix, shape, cases = 0, refused = 0;
@@ -260,6 +470,7 @@ static void check_generated(void)
 				assert(!config_fold_repeats(shaped, NULL));
 			toml_free(raw);
 		}
+		check_left_out_line_everywhere(shaped, shape == 1, shape != 2);
 		out = config_text_set_checked(shaped, "test.flag", "false", NULL);
 		if (!out)
 		{
@@ -492,6 +703,8 @@ int main(void)
 	check_values();
 	check_save();
 	check_two_writers();
+	check_left_out_lines();
+	check_damaged_texts();
 	puts("config text probe ok");
 	return 0;
 }

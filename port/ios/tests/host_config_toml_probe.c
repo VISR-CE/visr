@@ -322,6 +322,25 @@ int main(void)
 		assert(reader_misses == 0 && reader_reads > 0);
 		unlink("config.toml");
 	}
+
+	/* a key with a non-ASCII bare name, which tomlc17 R260821 read and R261116 does not: the file's other settings still
+	   read, and the file is not touched by reading it */
+	{
+		static const char *const text = "[test]\nwhole = 8 # 8\n\xc3\xbc" "berschrift = 3\nflag = true\n";
+		FILE *file;
+		char after[256] = "";
+
+		write_file(text);
+		assert(host_config_integer("test.whole", -1) == 8 && host_config_boolean("test.flag", 0) == 1);
+		file = fopen("config.toml", "r");
+		assert(file);
+		assert(fread(after, 1, sizeof(after) - 1, file) == strlen(text) && !strcmp(after, text));
+		fclose(file);
+		/* (a key in quotes is an ordinary key, and a line that goes on is a file TOML rejects whole) */
+		write_file("[test]\nwhole = 8\n\"\xc3\xbc" "berschrift\" = 3\n");
+		assert(host_config_integer("test.whole", -1) == 8);
+		unlink("config.toml");
+	}
 	printf("host config toml probe ok\n");
 	return 0;
 }
