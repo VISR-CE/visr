@@ -4558,6 +4558,48 @@ alone: Metal's headers promise nothing about using one archive from several
 threads at once */
 static pthread_rwlock_t archive_lock = PTHREAD_RWLOCK_INITIALIZER;
 
+/* HALO_METAL_COLD in the app's environment (the shader library experiment's cold loads): before the device is
+made, delete what earlier launches left of compiled shaders in the app's caches folder, the system's Metal cache
+(every folder named com.apple.metal) and the pipeline archives, and log what was there. A measurement's cold start
+without reinstalling the app. */
+static void metal_cold_start(void)
+{
+	NSFileManager *files = [NSFileManager defaultManager];
+	NSURL *root = [NSURL fileURLWithPath:@(host_startup_get()->caches_root) isDirectory:YES];
+	NSDirectoryEnumerator<NSURL *> *walk;
+	NSMutableArray<NSURL *> *found = [NSMutableArray array];
+
+	if (!getenv("HALO_METAL_COLD"))
+		return;
+	walk = [files enumeratorAtURL:root includingPropertiesForKeys:@[ NSURLIsDirectoryKey ] options:0 errorHandler:nil];
+	for (NSURL *item in walk)
+	{
+		NSString *name = item.lastPathComponent;
+
+		if ([name isEqualToString:@"com.apple.metal"] || [name isEqualToString:@"metal-pipelines"])
+		{
+			[found addObject:item];
+			[walk skipDescendants];
+		}
+		else if (walk.level >= 3)
+			[walk skipDescendants];
+	}
+	for (NSURL *item in found)
+	{
+		unsigned long long bytes = 0;
+		NSError *error = nil;
+		BOOL removed;
+
+		for (NSString *inner in [files subpathsAtPath:item.path])
+			bytes += [[files attributesOfItemAtPath:[item.path stringByAppendingPathComponent:inner] error:nil] fileSize];
+		removed = [files removeItemAtURL:item error:&error];
+		platform_log("Metal: cold start: %s %s (%llu bytes)%s%s", removed ? "deleted" : "could not delete",
+			[item.path substringFromIndex:MIN(root.path.length, item.path.length)].UTF8String, bytes, removed ? "" : ": ",
+			removed ? "" : error.localizedDescription.UTF8String);
+	}
+	platform_log("Metal: cold start: %lu shader cache folders found (HALO_METAL_COLD)", (unsigned long)found.count);
+}
+
 static void archive_open(void)
 {
 	NSFileManager *files = [NSFileManager defaultManager];
@@ -9003,6 +9045,15 @@ static void gpu_metal_frame_start(void)
 					cpu_before = cpu_now;
 					wall_before = wall_now;
 				}
+				/* (and the process's memory, for the shader library experiment) */
+				{
+					task_vm_info_data_t info;
+					mach_msg_type_number_t info_count = TASK_VM_INFO_COUNT;
+
+					if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &info_count) == KERN_SUCCESS)
+						platform_log("rt-gpu: block %lu memory: footprint %.1f MB", blocks - 1,
+							(double)info.phys_footprint / 1048576.0);
+				}
 				timed = 0;
 			}
 		}
@@ -12658,6 +12709,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		frame_load_passes = (long)host_config_real("debug.frame_load_gpu", 0.0);
 #endif
 		host_main_sync(^{ layer = (__bridge CAMetalLayer *)host_sdl_metal_layer(); });
+		metal_cold_start();
 		device = MTLCreateSystemDefaultDevice();
 		if (!layer || !device)
 			host_fatal("Metal is unavailable (layer %p, device %p)", (__bridge void *)layer, (__bridge void *)device);
