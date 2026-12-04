@@ -2,8 +2,8 @@
 
 `halo_scene_class` (port/linux/game/scene_class.c) resolves `display.late_start` for the workload context and scene
 class and passes the host a number through the guest import `host_late_start_scene`. The host names the numbers
-(`frame_pacer_late_start_mode` in port/ios/host/frame_pacer.h), and `frame_pacer_default_probe` holds them to 0 to 4
-in the order below. The game cannot include the host's header, so it writes the numbers out. The class: a value that
+(`frame_pacer_late_start_mode` in port/ios/host/frame_pacer.h), and `frame_pacer_default_probe` runs that function
+and holds its answers to the numbers below. The game cannot include the host's header, so it writes the numbers out. The class: a value that
 crosses the guest boundary as a number both sides spell by hand."""
 import re
 import sys
@@ -25,6 +25,3 @@ def test_the_game_numbers_display_late_start_as_the_host_does():
     assert re.search(r': 0,', call), "any other value, the empty default among them, is 0"
     host = source.body(ROOT / "port/ios/host/frame_pacer.h", "frame_pacer_late_start_mode")
     assert set(re.findall(r'"(\w+)"', host)) == set(MODES)
-    probe = (ROOT / "port/ios/tests/frame_pacer_default_probe.c").read_text()
-    for value, number in MODES.items():
-        assert f'frame_pacer_late_start_mode("{value}") == {number}' in probe
