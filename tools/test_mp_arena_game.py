@@ -54,7 +54,7 @@ static long *machine_get_player_list(long machine) { static long lists[128][4];
 static struct player_datum *player_try_and_get(long i) { return i>=0&&i<target?&players[i]:NULL; }
 static void object_get_origin(long i,real_point3d *p) { *p=positions[i]; }
 static void object_set_position(long i,const real_point3d *p,void*a,void*b) { (void)a;(void)b;positions[i]=*p;positions_set++; }
-static int positions_noted;
+int positions_noted; /* (not static: one of the two mains never reads it) */
 /* fake: counts the placings the arena says are its own */
 static void motion_verdict_note(long i,int event) { (void)i;positions_noted+=event==4; }
 static void scenario_location_from_point(struct location*l,const real_point3d*p) { (void)p;l->cluster_index=invalid_cluster?NONE:0; }
