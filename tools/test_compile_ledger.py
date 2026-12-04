@@ -1,0 +1,90 @@
+"""tools/compile_ledger.py reads the backend's ledger lines as it writes them, and its gate fails on any request in
+play. The lines come from the ledger itself (port/ios/tests/compile_ledger_probe.c checks the same texts), so a
+changed format fails here before a run's gate passes for the wrong reason: finding nothing."""
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import compile_ledger  # noqa: E402
+
+PROGRAM = r"""
+#include "metal_compile_ledger.h"
+static struct metal_compile_ledger ledger = METAL_COMPILE_LEDGER_INITIALIZER;
+static char text[8192];
+static void note(int kind, const char *name) { if (metal_ledger_note(&ledger, kind, name, 0.0125, text, sizeof(text)) >= METAL_LEDGER_MENU) puts(text); }
+static void frames(int count) { while (count--) if (metal_ledger_frame(&ledger, text, sizeof(text))) puts(text); }
+static void context(int menu, const char *level) { if (metal_ledger_context(&ledger, menu, level, text, sizeof(text))) fputs(text, stdout); }
+int main(int argc, char **argv)
+{
+	int clean = argc > 1 && argv[1][0] == 'c';
+	note(METAL_LEDGER_LIBRARY, "utilities");
+	metal_ledger_warming(&ledger, 1); note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline"); metal_ledger_warming(&ledger, 0);
+	context(1, "ui"); frames(700);
+	metal_ledger_screen(&ledger, METAL_LEDGER_SCREEN_BEGIN); note(METAL_LEDGER_LIBRARY, "game-shader");
+	context(0, "a10"); metal_ledger_screen(&ledger, METAL_LEDGER_SCREEN_FIRST_FRAME);
+	frames(650);
+	if (!clean) { note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline-stereo-hud"); note(METAL_LEDGER_FUNCTION, "anti-aliasing"); }
+	frames(700);
+	context(0, "b30"); frames(100); if (!clean) note(METAL_LEDGER_COMPUTE_PIPELINE, "ambient-occlusion");
+	context(0, "a10"); frames(650);
+	metal_ledger_table(&ledger, text, sizeof(text)); fputs(text, stdout);
+	return 0;
+}
+"""
+
+
+def ledger_lines(clean):
+    with tempfile.TemporaryDirectory() as folder:
+        source = Path(folder) / "lines.c"
+        source.write_text(PROGRAM)
+        subprocess.run(["cc", "-O1", f"-I{ROOT / 'port/ios/host'}", str(source), "-o", str(source.with_suffix(""))], check=True)
+        output = subprocess.run([str(source.with_suffix("")), "clean" if clean else "dirty"], check=True, capture_output=True,
+                                text=True).stdout
+    # as a run's log has them: after a time stamp, among other lines
+    return "\n".join(f"12:00:0{index % 10}.123 {line}" for index, line in enumerate(output.splitlines())) + "\nMetal: frames\n"
+
+
+def test_a_run_without_requests_in_play_passes():
+    ledger = compile_ledger.parse(ledger_lines(clean=True))
+    assert compile_ledger.problems(ledger) == []
+    assert ledger["levels"]["a10"]["play"]["frames"] >= 1800, ledger["levels"]
+    assert sum(ledger["levels"]["a10"]["play"]["requests"].values()) == 0
+    assert not ledger["events"]
+    assert {"class": "game-shader", "phase": "load"}.items() <= {key: value for row in ledger["table"]
+                                                                   if row["class"] == "game-shader" for key, value in row.items()}.items()
+
+
+def test_a_request_in_play_fails_and_names_its_class():
+    ledger = compile_ledger.parse(ledger_lines(clean=False))
+    found = compile_ledger.problems(ledger)
+    assert len(found) == 2, found
+    assert any(re.match(r"a10: 2 compile requests in play \(1 anti-aliasing function, 1 game-pipeline-stereo-hud "
+                        r"render-pipeline\)", problem) for problem in found), found
+    # b30 was left before a summary was due: its request is known from its event alone
+    assert any(problem.startswith("b30: 1 compile requests in play (1 ambient-occlusion compute-pipeline)") for problem in found)
+    assert compile_ledger.classes(ledger, "play")[("game-pipeline-stereo-hud", "render-pipeline")] == 1
+    # the level entered twice: its visits add up
+    assert ledger["levels"]["a10"]["play"]["frames"] >= 1800
+
+
+def test_a_run_that_never_reached_play_fails():
+    text = "\n".join(line for line in ledger_lines(clean=True).splitlines() if "phase=play" not in line)
+    found = compile_ledger.problems(compile_ledger.parse(text))
+    assert found and "proves nothing" in found[0]
+    assert compile_ledger.problems(compile_ledger.parse("no ledger here\n"))
+
+
+def test_the_menu_counts_only_when_asked():
+    text = ledger_lines(clean=True) + ("compile ledger: event level=ui phase=menu kind=render-pipeline class=quad ms=1.00 frame=3\n")
+    ledger = compile_ledger.parse(text)
+    assert compile_ledger.problems(ledger) == []
+    assert any(problem.startswith("ui: 1 compile requests in menu") for problem in compile_ledger.problems(ledger, menu=True))
+
+
+def test_missed_list_lines_are_kept():
+    ledger = compile_ledger.parse("shader list a10: made while drawing: pipeline 13f0.1.0 4328 1 4 5 0 7 0 0 0404 4 5\n")
+    assert ledger["made"] == [{"level": "a10", "kind": "pipeline", "record": "13f0.1.0 4328 1 4 5 0 7 0 0 0404 4 5"}]
