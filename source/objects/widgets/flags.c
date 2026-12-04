@@ -869,7 +869,7 @@ void flag_render_proper(
 		real_point3d drawn[MAXIMUM_FLAG_VERTICES];
 		struct flag_shape const *shape = &flag_shapes[PIN(DATUM_INDEX_TO_ABSOLUTE_INDEX(flag_index), 0, 1)];
 		real_point3d base;
-		real fraction = render_interpolation_fraction();
+		real fraction = render_interpolation_object_shape_fraction(flag->object_index);
 		boolean interpolate = shape->count == definition->width * definition->height &&
 			shape->has_previous && flag_get_base(flag, definition, &base);
 

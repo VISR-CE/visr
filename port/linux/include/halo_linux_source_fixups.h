@@ -34,6 +34,10 @@ void render_interpolation_tick(void);
 void render_interpolation_reset(void);
 /* the game put this object somewhere else during the tick (enum motion_verdict_event, port/linux/game/motion_verdict.h) */
 void motion_verdict_note(long object_index, int event);
+/* how far between the last two ticks this frame draws what hangs on the object (an antenna's chain, a flag's cloth):
+render_interpolation_fraction(), or 1 on a tick the object or what carries it jumped, when the shape the tick before
+left was simulated somewhere else */
+float render_interpolation_object_shape_fraction(long object_index);
 void render_interpolation_frame_begin(void);
 /* the loop clock was read for this frame (main_update_time_unthrottled) */
 void render_interpolation_clock_read(void);

@@ -434,7 +434,7 @@ static void antenna_render_proper(
 		struct antenna_shape const *shape =
 			&antenna_shapes[DATUM_INDEX_TO_ABSOLUTE_INDEX(antenna_index)];
 		real_point3d chain[MAXIMUM_ANTENNA_VERTICES + 1];
-		real fraction = render_interpolation_fraction();
+		real fraction = render_interpolation_object_shape_fraction(antenna->object_index);
 		real_point3d base = antenna->vertices[0].position;
 		short chain_count = (short)(vertices->count + 1);
 		short vertex_index;

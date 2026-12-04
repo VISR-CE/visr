@@ -116,6 +116,7 @@ static const char *tag_get_name(long index) { (void)index; return ""; }
 """
 
 DRIVER = r"""
+real render_interpolation_fraction(void) { return interpolation_rendering ? interpolation_fraction : 1.0f; }  /* fake: the frames section's own, which the probe leaves out */
 #define SHIP 1
 #define RIDER 2
 #define NODES 3
@@ -458,9 +459,16 @@ static int crate_moved(real speed, real turn, real offset, int note, int *after)
 			motion_verdict_note(CRATE, note);
 		object_tick(CRATE, &node, 1, NONE, NULL);
 		if (tick == 4)
+		{
 			check(drawn_how(CRATE) == 0, "crate", "steady motion is not blended at speed", speed);
+			check(render_interpolation_object_shape_fraction(CRATE) == 0.5f, "shape", "a chain on a steady object is not drawn between its shapes at speed", speed);
+		}
 		if (tick == 5)
+		{
 			how = drawn_how(CRATE);
+			/* what hangs on it is drawn by the same verdict: never a chain blended across a jump */
+			check((render_interpolation_object_shape_fraction(CRATE) == 1.0f) == (how != 0), "shape", "a chain is drawn by another verdict than its object at speed", speed);
+		}
 		if (tick == 6 && after)
 			*after = how != 0 ? drawn_how(CRATE) != (speed > MOTION_VERDICT_FIRST_STEP) : drawn_how(CRATE);
 		if (tick == 7)
@@ -503,6 +511,7 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 
 			*carrier_how = drawn_how(CARRIER);
 			how = drawn_how(PASSENGER);
+			check((render_interpolation_object_shape_fraction(PASSENGER) == 1.0f) == (how != 0), "shape", "a rider's chain is drawn by another verdict than the rider at turn", turn);
 			/* the coupled pair: whatever each did, the rider is drawn on the seat where the latest tick has it on the
 			seat, never the latest tick's rider beside a seat drawn between the ticks (the same frame's carrier: read
 			where the rider's drawing left it) */

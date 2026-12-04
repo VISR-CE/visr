@@ -994,6 +994,28 @@ real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 	return record->nodes + 2 * record->node_capacity;
 }
 
+/* how far between the last two ticks a frame draws what hangs on the object
+(halo_linux_source_fixups.h): the one verdict the object's own nodes are drawn
+by, so a chain is never blended across a jump its vehicle was not */
+real render_interpolation_fraction(void);
+float render_interpolation_object_shape_fraction(long object_index)
+{
+	struct interpolated_object *record;
+	long absolute_index;
+
+	if (!interpolation_rendering || !interpolated_objects || object_index == NONE)
+		return render_interpolation_fraction();
+	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
+		return render_interpolation_fraction();
+	record = &interpolated_objects[absolute_index];
+	if (record->object_index != object_index || record->tick != interpolation_tick || !record->has_previous)
+		return render_interpolation_fraction();
+	return object_verdict(record, record->nodes + (record->latest ^ 1) * record->node_capacity,
+		record->nodes + record->latest * record->node_capacity)->motion == _motion_verdict_jump ?
+			1.0f : render_interpolation_fraction();
+}
+
 /* ---------- ticks */
 
 void render_interpolation_tick(void)
