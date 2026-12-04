@@ -117,6 +117,17 @@ def test_a_late_rebuild_fails_whatever_the_launch_logged_before_it():
     assert ledger["levels"]["a10"]["play"]["late_rebuilds"] == 1
 
 
+def test_a_late_rebuild_on_a_level_with_menu_frames_only_fails():
+    """the class: a count carried by one phase's summary alone. The main menu has no play summary, so its late
+    rebuilds ride on the menu summary, and the reader takes the level's count from either"""
+    text = ledger_lines(clean=True)
+    line = next(line for line in reversed(text.splitlines()) if "summary level=ui phase=menu" in line)
+    assert line.endswith(" late-rebuild=0"), "the menu summary no longer carries the level's late rebuilds"
+    late = compile_ledger.parse(text.replace(line, line[:-1] + "1"))
+    assert late["levels"]["ui"]["menu"]["late_rebuilds"] == 1
+    assert compile_ledger.problems(late) == ["ui: 1 compile requests in a rebuild after frames of the level were shown"]
+
+
 def test_a_run_that_never_reached_play_fails():
     text = "\n".join(line for line in ledger_lines(clean=True).splitlines() if "phase=play" not in line)
     found = compile_ledger.problems(compile_ledger.parse(text))

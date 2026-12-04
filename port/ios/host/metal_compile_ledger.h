@@ -176,8 +176,9 @@ static inline size_t metal_ledger_summary_locked(const struct metal_compile_ledg
 		ledger->level_count[phase][METAL_LEDGER_LIBRARY], ledger->level_count[phase][METAL_LEDGER_FUNCTION],
 		ledger->level_count[phase][METAL_LEDGER_RENDER_PIPELINE], ledger->level_count[phase][METAL_LEDGER_COMPUTE_PIPELINE]);
 
-	/* (play's line also says the level's late rebuilds: a level always has a play summary to carry it) */
-	if (phase == METAL_LEDGER_PLAY && written > 0 && (size_t)written < size)
+	/* (the menu's and play's lines also say the level's late rebuilds, one count for the level: a level with menu
+	frames only, the main menu, has no play summary to carry it) */
+	if ((phase == METAL_LEDGER_MENU || phase == METAL_LEDGER_PLAY) && written > 0 && (size_t)written < size)
 		written += snprintf(text + written, size - (size_t)written, " late-rebuild=%lu", ledger->level_late_rebuilds);
 	return written < 0 ? 0 : (size_t)written < size ? (size_t)written : size - 1;
 }

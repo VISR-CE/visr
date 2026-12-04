@@ -105,11 +105,13 @@ def problems(ledger, minimum_frames=600, menu=False):
                                                  if event["level"] == level and event["phase"] == phase).items()))
                 found.append(f"{level}: {requests} compile requests in {phase}" + (f" ({named})" if named else ""))
     # a kept list built again for other formats once frames of the level were shown: the game waited in play. The
-    # ledger's own count (the play summary's late-rebuild) is the authority, since event lines are capped; the events
+    # ledger's own count (a summary's late-rebuild) is the authority, since event lines are capped; the events
     # name the classes, and stand in for a level left before a summary was due
     late = Counter((event["level"], event["class"], event["kind"]) for event in ledger["events"]
                    if event["phase"] == "rebuild" and event["frame"] > 0)
-    counted = {level: phases.get("play", {}).get("late_rebuilds", 0) for level, phases in ledger["levels"].items()}
+    # (one count for the level, said on its menu and its play summary: either carries it)
+    counted = {level: max(phases.get(phase, {}).get("late_rebuilds", 0) for phase in ("menu", "play"))
+               for level, phases in ledger["levels"].items()}
     for level in sorted({level for level, _requester, _kind in late} | {level for level, count in counted.items() if count}):
         named = ", ".join(f"{count} {requester} {kind}" for (found_level, requester, kind), count in sorted(late.items())
                           if found_level == level)

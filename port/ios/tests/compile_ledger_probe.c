@@ -43,7 +43,7 @@ static void phases(void)
 	assert(note(METAL_LEDGER_RENDER_PIPELINE, "game-pipeline") == METAL_LEDGER_LOAD && !text[0]);
 	/* the level's context arrives while the screen is still up: the menu's counts close, the phase stays load */
 	assert(metal_ledger_context(&ledger, 0, "a10", text, sizeof(text)) > 0);
-	assert(strstr(text, "summary level=ui phase=menu frames=10 library=0 function=0 render-pipeline=1 compute-pipeline=0\n"));
+	assert(strstr(text, "summary level=ui phase=menu frames=10 library=0 function=0 render-pipeline=1 compute-pipeline=0 late-rebuild=0\n"));
 	assert(!strstr(text, "phase=play"));
 	assert(note(METAL_LEDGER_FUNCTION, "vertex-specialization") == METAL_LEDGER_LOAD);
 	metal_ledger_screen(&ledger, METAL_LEDGER_SCREEN_FIRST_FRAME);
