@@ -7,7 +7,7 @@ static int probe_queue_on,probe_thread_on;
 int host_gpu_encode_queue_on(void) {return probe_queue_on;}
 int host_gpu_encode_thread_on(void) {return probe_thread_on;}
 static const char *probe_late_start="false";static int probe_late_start_rate;
-const char *frame_pacer_late_start_in_force(int *rate) {if(rate)*rate=probe_late_start_rate;return probe_late_start;}
+/* fake: the report must carry the late start in force, which this probe sets */ const char *frame_pacer_late_start_in_force(int *rate) {if(rate)*rate=probe_late_start_rate;return probe_late_start;}
 uint64_t host_perf_hooks_frame_id(void) {return probe_frame_id;}
 int host_perf_hooks_dynamic_enabled(void) {return 1;}
 void host_perf_hooks_gpu_join(game_perf_frame *frame) {frame->gpu_us=1234;frame->flags &= ~GAME_PERF_GPU_UNAVAILABLE;}
