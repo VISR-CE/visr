@@ -184,7 +184,7 @@ static void ship_tick(real_matrix4x3 root, real arm, real part, long parent)
 	matrix4x3_multiply(&root, &local, &nodes[1]);
 	local = placed(0.3f, 0.0f, 0.1f, 0.0f);
 	matrix4x3_multiply(&root, &local, &nodes[2]);
-	object_snapshot(&interpolated_objects[SHIP], SHIP, parent, nodes, NODES, previous_tick, NULL);
+	object_snapshot(&interpolated_objects[SHIP], SHIP, parent, nodes, NODES, previous_tick, NULL, NONE);
 }
 
 static void rider_tick(real_matrix4x3 ship_root)
@@ -192,7 +192,7 @@ static void rider_tick(real_matrix4x3 ship_root)
 	real_matrix4x3 local = placed(0.5f, 0.2f, 0.3f, 0.0f), node;
 
 	matrix4x3_multiply(&ship_root, &local, &node);
-	object_snapshot(&interpolated_objects[RIDER], RIDER, SHIP, &node, 1, previous_tick, NULL);
+	object_snapshot(&interpolated_objects[RIDER], RIDER, SHIP, &node, 1, previous_tick, NULL, NONE);
 }
 
 static real_matrix4x3 *drawn(long object, real fraction)
@@ -412,14 +412,14 @@ static void missed_tick(void)
 #define PASSENGER 5
 static int jumps_by_reason[NUMBER_OF_MOTION_VERDICT_REASONS];
 
-/* one object's tick: NODES matrices (world), riding PARENT at CARRIER_NODE (NULL for none) */
+/* one object's tick: NODES matrices (world), riding PARENT at CARRIER_NODE, its node 1 (NULL for none) */
 static void object_tick(long object, real_matrix4x3 const *nodes, short count, long parent, real_matrix4x3 const *carrier_node)
 {
-	object_snapshot(&interpolated_objects[object], object, parent, nodes, count, previous_tick, carrier_node);
+	object_snapshot(&interpolated_objects[object], object, parent, nodes, count, previous_tick, carrier_node, 1);
 }
 
-/* how the object is drawn halfway through the tick: 0 blended, 1 whole at the latest tick, 2 changed nodes carried;
--1 not drawn between at all. Counts the jump's reason */
+/* how the object is drawn halfway through the tick: 0 blended, 1 whole at the latest tick, 2 changed nodes carried,
+3 whole at the latest tick's place on its carrier; -1 not drawn between at all. Counts the jump's reason */
 static int drawn_how(long object)
 {
 	real_matrix4x3 *nodes = drawn(object, 0.5f);
@@ -430,7 +430,8 @@ static int drawn_how(long object)
 	if (record->verdict.motion == _motion_verdict_jump)
 		jumps_by_reason[record->verdict.reason]++;
 	return record->verdict.draw == _motion_verdict_draw_blend ? 0 :
-		record->verdict.draw == _motion_verdict_draw_latest ? 1 : 2;
+		record->verdict.draw == _motion_verdict_draw_latest ? 1 :
+		record->verdict.draw == _motion_verdict_draw_latest_on_carrier ? 3 : 2;
 }
 
 /* A crate that moves SPEED a tick along a circle, turning TURN a tick (0: a line), for seven ticks; on tick 5 it is put
@@ -497,8 +498,20 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 		}
 		if (tick == 5)
 		{
+			real_matrix4x3 const *rider_drawn, *carrier_drawn;
+			real_point3d at, latest_at;
+
 			*carrier_how = drawn_how(CARRIER);
 			how = drawn_how(PASSENGER);
+			/* the coupled pair: whatever each did, the rider is drawn on the seat where the latest tick has it on the
+			seat, never the latest tick's rider beside a seat drawn between the ticks (the same frame's carrier: read
+			where the rider's drawing left it) */
+			rider_drawn = interpolated_objects[PASSENGER].nodes + 2 * interpolated_objects[PASSENGER].node_capacity;
+			carrier_drawn = interpolated_objects[CARRIER].nodes + 2 * interpolated_objects[CARRIER].node_capacity;
+			matrix4x3_inverse_transform_point(&carrier_drawn[1], &rider_drawn[0].position, &at);
+			matrix4x3_inverse_transform_point(&nodes[1], &rider.position, &latest_at);
+			if (how != 0)
+				check(distance(&at, &latest_at) < 1e-3, "ride", "a rider that jumped is drawn off its seat by", (int)(1000.0 * distance(&at, &latest_at)));
 		}
 	}
 	return how;
@@ -542,7 +555,7 @@ static int unwritten_rider(real speed, real turn, real carrier_offset)
 			reason_then = interpolated_objects[PASSENGER].verdict.reason;
 		}
 		if (!still && tick == 6)
-			check(drawn_how(PASSENGER) == 1, "unwritten rider", "a rider found written again is drawn between where it was and where it is", 0);
+			check(drawn_how(PASSENGER) == 3, "unwritten rider", "a rider found written again is drawn between where it was and where it is", 0);
 		if (tick == 7)
 			check(drawn_how(PASSENGER) == 0, "unwritten rider", "a rider written again does not ride smoothly", 0);
 	}
@@ -666,7 +679,7 @@ static void record_cases(void)
 		check(ride(0.8f, turn, 0.0f, 0.0f, &carrier_how) == 0 && carrier_how == 0, "ride", "a rider on a steady carrier is not blended at turn", turn);
 		check(ride(0.8f, turn, 3.0f, 0.0f, &carrier_how) == 1 && carrier_how == 1, "ride", "a carrier's jump leaves its rider blended at turn", turn);
 		check(interpolated_objects[PASSENGER].verdict.reason == _motion_verdict_reason_carrier, "ride", "the rider's jump is not its carrier's", interpolated_objects[PASSENGER].verdict.reason);
-		check(ride(0.8f, turn, 0.0f, 2.0f, &carrier_how) == 1 && carrier_how == 0, "ride", "a rider put two units along its carrier slides at turn", turn);
+		check(ride(0.8f, turn, 0.0f, 2.0f, &carrier_how) == 3 && carrier_how == 0, "ride", "a rider put two units along its carrier slides, or leaves the carrier, at turn", turn);
 		check(ride(0.8f, turn, 0.0f, 0.3f, &carrier_how) == 0, "ride", "a rider shifting in its seat jumps at turn", turn);
 	}
 

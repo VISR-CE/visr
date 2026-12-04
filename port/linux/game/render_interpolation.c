@@ -151,6 +151,9 @@ struct interpolated_object
 	boolean unwritten; /* it rode a carrier and the latest tick did not write its nodes */
 	real_point3d carrier_local;
 	long carrier_local_parent;
+	/* the node it rides, and where the latest tick left that node */
+	short carrier_node;
+	real_matrix4x3 carrier_latest;
 	real_vector3d *node_steps;
 	long node_steps_tick;
 	/* ... and what it says of the latest tick: the object's own motion, and
@@ -464,7 +467,8 @@ it judged other than plain motion, with the numbers the margins are set from */
 /* how far a carrier goes under a rider before the rider's unmoved nodes mean nobody wrote them */
 #define UNWRITTEN_CARRIER_MOVE 0.001f
 #define TRACE_NODE_CHANGE 0.3f
-static void object_record(struct interpolated_object *record, long previous_tick, real_matrix4x3 const *carrier)
+static void object_record(struct interpolated_object *record, long previous_tick, real_matrix4x3 const *carrier,
+	short carrier_node)
 {
 	real_matrix4x3 const *previous = record->nodes + (record->latest ^ 1) * record->node_capacity;
 	real_matrix4x3 const *latest = record->nodes + record->latest * record->node_capacity;
@@ -600,6 +604,9 @@ static void object_record(struct interpolated_object *record, long previous_tick
 	}
 	record->carrier_local = local;
 	record->carrier_local_parent = carried ? parent : NONE;
+	record->carrier_node = carried ? carrier_node : NONE;
+	if (carried)
+		record->carrier_latest = *carrier;
 	if (halo_frame_trace_enabled() && record->has_previous &&
 		(record->motion.motion == _motion_verdict_jump || changed ||
 			record->parent_object_index[0] != record->parent_object_index[1] ||
@@ -625,7 +632,8 @@ static void object_snapshot(
 	real_matrix4x3 const *node_matrices,
 	short node_count,
 	long previous_tick,
-	real_matrix4x3 const *carrier)
+	real_matrix4x3 const *carrier,
+	short carrier_node)
 {
 	boolean continuing;
 
@@ -711,7 +719,7 @@ static void object_snapshot(
 		record->step_valid = FALSE;
 		record->carrier_local_parent = NONE;
 	}
-	object_record(record, previous_tick, carrier);
+	object_record(record, previous_tick, carrier, carrier_node);
 }
 
 /* debug.pose_snap_whole: an object whose pose changed is drawn whole at the
@@ -801,8 +809,8 @@ static struct motion_verdict const *object_verdict(
 		record->verdict = motion_verdict_object(&object, 1);
 	else
 	{
-		record->verdict = motion_record_draw(record->motion, carrier_jumped(record), record->nodes_changed != 0,
-			&object);
+		record->verdict = motion_record_draw(record->motion, carrier_jumped(record), record->carrier_node != NONE,
+			record->nodes_changed != 0, &object);
 	}
 	record->verdict_tick = record->tick;
 	/* debug.frame_trace: every object whose pose changed, and how it is
@@ -817,7 +825,8 @@ static struct motion_verdict const *object_verdict(
 		change.k = object.root_step[2] - object.root_step_before[2];
 		platform_log("frame trace verdict: tick %ld object %08lx %s draw %s reason %s root step %.3f change %.3f turn %.4f parent %08lx",
 			record->tick, (unsigned long)record->object_index, tag_get_name(object_get(record->object_index)->definition_index),
-			record->verdict.draw == _motion_verdict_draw_pose_on_blended_root ? "pose-on-blended-root" : "latest",
+			record->verdict.draw == _motion_verdict_draw_pose_on_blended_root ? "pose-on-blended-root" :
+				record->verdict.draw == _motion_verdict_draw_latest_on_carrier ? "latest-on-carrier" : "latest",
 			motion_verdict_reason_name(record->verdict.reason),
 			(real)sqrt(object.root_step[0] * object.root_step[0] + object.root_step[1] * object.root_step[1] +
 				object.root_step[2] * object.root_step[2]),
@@ -849,7 +858,8 @@ real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 		/* whether the root went on as it was going, and whether the pose is
 		the same one moving (motion_verdict.h), found once a tick */
 		enum motion_verdict_draw draw = object_verdict(record, previous, latest)->draw;
-		boolean snap = draw == _motion_verdict_draw_latest;
+		boolean snap = draw == _motion_verdict_draw_latest || draw == _motion_verdict_draw_latest_on_carrier;
+		boolean carried = FALSE;
 
 		if (!snap)
 		{
@@ -922,8 +932,36 @@ real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 			}
 		}
 		else if (snap)
+		{
 			memcpy(blended, latest, record->node_count * sizeof(real_matrix4x3));
-		if (correction_significant(&record->correction) || correction_significant(&record->correction_pending))
+			if (draw == _motion_verdict_draw_latest_on_carrier)
+			{
+				/* it jumped and what it rides did not: where the latest tick
+				has it on the carrier's node, the node where this frame
+				draws it (and with the carrier's own correction, not a second
+				one). A carrier not drawn between ticks, or a node that
+				cannot be turned back, leaves it at the latest tick, as the
+				carrier is or as it always was */
+				long parent = record->parent_object_index[record->latest];
+				struct interpolated_object const *carrier_record = &interpolated_objects[DATUM_INDEX_TO_ABSOLUTE_INDEX(parent)];
+				real_matrix4x3 const *carrier_nodes = render_interpolation_object_node_matrices(parent);
+				struct interpolation_rotation rotation;
+
+				rotation_from_matrix(&record->carrier_latest, &rotation);
+				if (carrier_nodes && record->carrier_node < carrier_record->node_count &&
+					record->carrier_latest.scale != 0.0f && rotation.is_rotation)
+				{
+					real_matrix4x3 latest_inverse, carry;
+
+					matrix4x3_inverse(&record->carrier_latest, &latest_inverse);
+					matrix4x3_multiply(&carrier_nodes[record->carrier_node], &latest_inverse, &carry);
+					for (node_index = 0; node_index < record->node_count; node_index++)
+						matrix4x3_multiply(&carry, &latest[node_index], &blended[node_index]);
+					carried = TRUE;
+				}
+			}
+		}
+		if (!carried && (correction_significant(&record->correction) || correction_significant(&record->correction_pending)))
 		{
 			real_vector3d drawn;
 
@@ -995,7 +1033,8 @@ void render_interpolation_tick(void)
 			object_get_node_matrices(iterator.index), node_count, previous_tick,
 			object->object.parent_object_index == NONE ? NULL :
 				object_get_node_matrix(object->object.parent_object_index,
-					(short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index)));
+					(short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index)),
+			(short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index));
 	}
 }
 

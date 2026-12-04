@@ -54,6 +54,10 @@ enum motion_verdict_draw
 	_motion_verdict_draw_blend, /* every node between the two ticks */
 	_motion_verdict_draw_pose_on_blended_root, /* the latest pose, carried on the root between the two ticks */
 	_motion_verdict_draw_latest, /* whole, at the latest tick */
+	/* whole, where the latest tick has it on what it rides, the carrier drawn
+	where it is between the two ticks: a rider that jumped by itself keeps
+	its place on a carrier that did not */
+	_motion_verdict_draw_latest_on_carrier,
 };
 
 /* why (debug.frame_trace prints it) */
@@ -277,14 +281,15 @@ static inline int motion_record_node_changed(float const *step, int has_step_bef
 		MOTION_VERDICT_NODE_STEP_CHANGE * MOTION_VERDICT_NODE_STEP_CHANGE);
 }
 
-/* how the tick's frames draw an object the record judged. JUMPED: it or what
-carries it jumped. NODES_CHANGED: some node's pose changed. OBJECT: the two
+/* how the tick's frames draw an object the record judged. CARRIER_JUMPED: what
+carries it, or what that rides, jumped. ON_CARRIER: it rides something the
+tick has a record of. NODES_CHANGED: some node's pose changed. OBJECT: the two
 snapshots' root, for the guard that keeps a changed pose whole when the root
 did not plainly go on as it was going (node_move_squared is not read).
 _motion_verdict_draw_pose_on_blended_root here draws the changed nodes at the
 latest pose on the root between the ticks and blends the rest */
 static inline struct motion_verdict motion_record_draw(struct motion_record_motion own, int carrier_jumped,
-	int nodes_changed, struct motion_verdict_object const *object)
+	int on_carrier, int nodes_changed, struct motion_verdict_object const *object)
 {
 	struct motion_verdict verdict = { _motion_verdict_continuous, _motion_verdict_pose_continuous,
 		_motion_verdict_draw_blend, _motion_verdict_reason_none };
@@ -304,6 +309,10 @@ static inline struct motion_verdict motion_record_draw(struct motion_record_moti
 		if (verdict.draw == _motion_verdict_draw_pose_on_blended_root)
 			verdict.reason = _motion_verdict_reason_node_step;
 	}
+	/* whatever puts it whole at the latest tick, but its carrier's own jump:
+	the latest tick's place is a place on the carrier */
+	if (verdict.draw == _motion_verdict_draw_latest && on_carrier && !carrier_jumped)
+		verdict.draw = _motion_verdict_draw_latest_on_carrier;
 	return verdict;
 }
 
