@@ -5738,16 +5738,25 @@ static void shader_list_vertex_made(struct vertex_shader_object *program, int va
 	shader_list_made(line);
 }
 
+/* what stereo's HUD layer makes of a draw's blend (hud_layer_blend_form) */
+enum
+{
+	HUD_LAYER_FORM_NONE,              /* left as it is: outside the layer, or a draw without color */
+	HUD_LAYER_FORM_EXACT,             /* the layer's own blend, exact */
+	HUD_LAYER_FORM_INEXACT,           /* the game's blend kept: not exact */
+	HUD_LAYER_FORM_INEXACT_BY_DESIGN, /* the flash, which reads the transmittance: not exact, and not counted */
+};
+
 /* A draw is a form of the game's when a setting gave it another pixel shader (a multisampled alpha test's, soft
 particle edges', a traced object shadow's, a traced light's) or, in stereo's HUD layer, another blend
-(hud_layer_form: hud_layer_blend_form's 1). The lists and the feed hold the game's own draws, and the warm-up makes
+(hud_layer_form: HUD_LAYER_FORM_EXACT). The lists and the feed hold the game's own draws, and the warm-up makes
 each form from the game's line (shader_list_warm_role_forms), so a form that reaches a draw unbuilt is a compile to
 count and to fix there. It is never a shader or a pipeline to record or send: listed, it would be warmed as the
 game's own and have forms made of it in turn. */
 static BOOL draw_form_derived(const struct nv2a_pixel_shader_key *key, int hud_layer_form)
 {
 	return key->alpha_test_samples || key->soft_depth || key->traced_shadow || key->light_visibility ||
-		hud_layer_form == 1;
+		hud_layer_form == HUD_LAYER_FORM_EXACT;
 }
 
 /* a pipeline a draw built or took a new role in is a line and an observation unless the draw was a form */
@@ -6914,8 +6923,7 @@ alone, as before, and debug.gpu_stats counts them. The
 port's screen flash in the layer reads the transmittance itself
 (rasterizer_xbox_screen_effect.c, D3DBLEND_INVDESTALPHA) and writes color
 only: it is left alone. Mono never draws here */
-/* (the blend alone, for a draw and for the warm-up's form of a listed pipeline: 0 left as it is, a draw without
-color; 1 exact; 2 not exact; 3 not exact by design) */
+/* (the blend alone, for a draw and for the warm-up's form of a listed pipeline; returns a HUD_LAYER_FORM_*) */
 static int hud_layer_blend_form(struct gpu_blend_state *blend)
 {
 	uint8_t destination = blend->enable ? blend->destination : GPU_BLEND_ZERO;
@@ -6934,11 +6942,11 @@ static int hud_layer_blend_form(struct gpu_blend_state *blend)
 
 	/* a draw that writes no color (depth or stencil only) leaves it */
 	if (!(blend->color_write_mask & 7))
-		return 0;
+		return HUD_LAYER_FORM_NONE;
 	if (source_reads_destination || !scalar || !operation)
 	{
 		/* (the flash reads the transmittance by design: not counted) */
-		return source != GPU_BLEND_ONE_MINUS_DESTINATION_ALPHA ? 2 : 3;
+		return source != GPU_BLEND_ONE_MINUS_DESTINATION_ALPHA ? HUD_LAYER_FORM_INEXACT : HUD_LAYER_FORM_INEXACT_BY_DESIGN;
 	}
 	if (!blend->enable)
 	{
@@ -6951,25 +6959,25 @@ static int hud_layer_blend_form(struct gpu_blend_state *blend)
 	blend->alpha_source = GPU_BLEND_ZERO;
 	blend->alpha_destination = destination;
 	blend->color_write_mask |= 8;
-	return 1;
+	return HUD_LAYER_FORM_EXACT;
 }
 
 static int hud_layer_blend(struct gpu_blend_state *blend)
 {
 	int form = hud_layer_blend_form(blend);
 
-	hud_layer_exact += form == 1;
-	hud_layer_inexact += form == 2;
+	hud_layer_exact += form == HUD_LAYER_FORM_EXACT;
+	hud_layer_inexact += form == HUD_LAYER_FORM_INEXACT;
 	return form;
 }
 
 /* fills the packet's raster state from the render states and the viewport; returns what stereo's HUD layer made
-of the blend (hud_layer_blend_form), 0 outside it */
+of the blend (a HUD_LAYER_FORM_*), HUD_LAYER_FORM_NONE outside it */
 static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, struct gpu_rect *scissor,
 	struct gpu_depth_stencil_state *depth_stencil, struct gpu_blend_state *blend, struct gpu_raster_state *raster)
 {
 	DWORD *rs = D3D__RenderState;
-	int hud_layer_form = 0;
+	int hud_layer_form = HUD_LAYER_FORM_NONE;
 	DWORD write = rs[D3DRS_COLORWRITEENABLE];
 
 	memset(viewport, 0, sizeof(*viewport));

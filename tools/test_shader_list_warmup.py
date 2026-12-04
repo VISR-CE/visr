@@ -25,7 +25,7 @@ def entries(vertex_hash, pixel_byte):
 
 def test_captured_pipelines_warm_from_bundled_and_local_records():
     source = SOURCE.read_text()
-    actual = "\n".join(probe_source.function_in(source, name) for name in (
+    actual = probe_source.enumeration_in(source, "HUD_LAYER_FORM_EXACT") + "\n" + "\n".join(probe_source.function_in(source, name) for name in (
         "hex_digit",
         "hex_bytes",
         "shader_list_program",

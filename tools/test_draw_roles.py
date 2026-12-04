@@ -261,7 +261,7 @@ static uint32_t shader_list_pipelines_built;
 """ + probe_source.span(METAL, "BUILT_PIPELINE_CAPACITY", "built_note")
         + probe_source.function(METAL, "gpu_metal_pipeline_built_take") + r"""
 #define gpu_pipeline_built_take gpu_metal_pipeline_built_take
-""" + "".join(probe_source.function(FRONT, name) for name in (
+""" + probe_source.enumeration(FRONT, "HUD_LAYER_FORM_EXACT") + "".join(probe_source.function(FRONT, name) for name in (
         "draw_form_derived", "shader_list_pipeline_kept", "shader_list_observed", "shader_list_pipeline_line",
         "shader_list_take_pipelines", "hud_layer_blend_form")) + r"""
 int main(void) {
@@ -289,15 +289,16 @@ int main(void) {
         }
     /* what makes a draw a form: each setting's pixel shader, and the HUD layer's blend where it changes the game's */
     memset(&key, 0, sizeof(key));
-    assert(!draw_form_derived(&key, 0) && !draw_form_derived(&key, 2) && !draw_form_derived(&key, 3));
-    assert(draw_form_derived(&key, 1));
+    assert(!draw_form_derived(&key, HUD_LAYER_FORM_NONE) && !draw_form_derived(&key, HUD_LAYER_FORM_INEXACT) &&
+        !draw_form_derived(&key, HUD_LAYER_FORM_INEXACT_BY_DESIGN));
+    assert(draw_form_derived(&key, HUD_LAYER_FORM_EXACT));
     for (field = 0; field < 4; field++) {
         memset(&key, 0, sizeof(key));
         if (field == 0) key.alpha_test_samples = 4;
         if (field == 1) key.soft_depth = 1;
         if (field == 2) key.traced_shadow = 1;
         if (field == 3) key.light_visibility = 1;
-        assert(draw_form_derived(&key, 0));
+        assert(draw_form_derived(&key, HUD_LAYER_FORM_NONE));
     }
     /* the layer's form is 1 exactly when it leaves the draw another blend than the game set */
     for (flags = 0; flags < 2; flags++)
@@ -307,7 +308,7 @@ int main(void) {
             blend.enable = (uint8_t)flags; blend.source = GPU_BLEND_ONE; blend.destination = (uint8_t)mode;
             blend.operation = GPU_BLEND_OP_ADD; blend.color_write_mask = 7;
             game = blend;
-            if (hud_layer_blend_form(&blend) != 1)
+            if (hud_layer_blend_form(&blend) != HUD_LAYER_FORM_EXACT)
                 assert(!memcmp(&game, &blend, sizeof(blend)));
             else
                 assert(memcmp(&game, &blend, sizeof(blend)));
