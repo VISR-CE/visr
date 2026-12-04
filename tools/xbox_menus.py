@@ -2844,12 +2844,19 @@ def density_rows(options, widgets):
 
 
 def band_frame(png, band_units, pitch=COMFORTABLE_PITCH):
-    """The height to draw a padded row picture at, and where from, so that the band it holds (menu_png.band: the
-    rows that are not transparent) is `band_units` tall and centered in a row `pitch` tall. The frame is never drawn
-    so tall that the band is more than asked: rows a pitch apart then cannot overlap."""
+    """The height to draw a padded row picture at, and how far down the row to start it, so that the band it holds
+    (menu_png.band: the rows that are not transparent) is at most `band_units` tall and ends inside a row `pitch`
+    tall, centered where it can be.
+
+    The game draws a frame's whole picture from the row's top over the frame's height (ui_widget.c's
+    draw_bitmap_in_rect maps the texture corner to corner: a frame can start lower, never higher, and a negative y
+    does nothing). So the padding above the band cannot be drawn off the row's top: a band that would sit too low
+    is drawn smaller instead, until its last row is inside the pitch. Rows a pitch apart then cannot overlap."""
     first, last, height = menu_png.band(str(png))
-    drawn = band_units * height // (last - first)
-    top = math.floor((pitch - (last - first) * drawn / height) / 2 - first * drawn / height + 0.5)
+    drawn = min(band_units * height // (last - first), pitch * height // last, 2048)
+    top = max(0, math.floor((pitch - (last - first) * drawn / height) / 2 - first * drawn / height + 0.5))
+    while top and top + last * drawn / height > pitch:
+        top -= 1
     return drawn, top
 
 
@@ -2890,7 +2897,8 @@ def make_row_tall(row, bitmaps, documents, selected):
                 if fitted or small:
                     height, y = band_frame(MENUS / frame.get('png'), (drawn, COMFORTABLE_PITCH)[index])
                     frame.set('height', str(height))
-                    frame.set('y', str(y))
+                    if y:
+                        frame.set('y', str(y))
                 else:
                     frame.set('height', str(drawn))
             owner.append(bitmap)

@@ -174,8 +174,9 @@ def test_png_only_row_frames_carry_height_and_offset():
     block = xml[xml.index('name="xbox/bitmaps/row_36/option_bkds_sm"'):]
     frames = re.findall(r'<frame [^>]*/>', block.split('</bitmap>')[0])
     assert len(frames) == 2 and all('map=' not in f for f in frames)
-    # (sized from the band each PNG has: tools/test_menu_row_bands.py checks where the bands land)
-    assert all(re.search(r'height="\d+"', f) and re.search(r'y="-?\d+"', f) for f in frames)
+    # (sized from the band each PNG has: tools/test_menu_row_bands.py checks where the bands land; a frame is never
+    # placed above its row, which the game cannot draw)
+    assert all(re.search(r'height="\d+"', f) and not re.search(r' y="-', f) for f in frames)
     reader = (ROOT / 'port/linux/src/menu_files.c').read_text()
     assert '(frame.x || frame.y) && !frame.width' in reader
 

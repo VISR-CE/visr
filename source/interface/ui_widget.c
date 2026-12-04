@@ -10155,8 +10155,9 @@ static void widget_instance_render_recursive(
 
 			if (pc_menu_frame_placement(bitmap, &frame_x, &frame_y, &frame_width, &frame_height))
 			{
-				/* a negative place slides the picture up and left inside the
-				widget (a banner cut from the middle of a taller picture) */
+				/* (only the size of the texel rectangle reaches the quad:
+				draw_bitmap_in_rect maps the texture from its corner, so a
+				negative place does not slide or crop the picture) */
 				short shift_x = frame_x < 0 ? -frame_x : 0;
 				short shift_y = frame_y < 0 ? -frame_y : 0;
 
@@ -10171,6 +10172,14 @@ static void widget_instance_render_recursive(
 				texels.x1 = (short)(texels.x0 + (long)(bounds.x1 - bounds.x0) * bitmap->width / frame_width);
 				texels.y1 = (short)(texels.y0 + (long)(bounds.y1 - bounds.y0) * bitmap->height / frame_height);
 				shown = bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0;
+			}
+			else if (pc_menu_row_tall(widget->definition_tag_index) && !custom_edition_picture)
+			{
+				/* port: a tall row's frame that is placed nowhere (a picture of the
+				menus' own, which a game map draws in place of ui.map's): at its own
+				height as well, whole, not cut at the clamp above */
+				bounds.y1 = bounds.y0 + bitmap->height;
+				texels.y1 = texels.y0 + bitmap->height;
 			}
 			/* port: the menus' redraw draws this frame's texture at the
 			display's resolution (port/linux/src/ui_redraw.c) */
