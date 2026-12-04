@@ -25,7 +25,7 @@ def build_and_run(probe, name):
         c_file, binary = Path(directory) / (name + ".c"), Path(directory) / name
         c_file.write_text(probe)
         cc.build([c_file, ROOT / "port/runtime/shader_record.c"], output=binary, apple=True, relaxed=["unused-function"],
-                 sanitize=True, options=["-O1"], includes=[ROOT / "port/runtime", ROOT / "port/linux/src"])
+                 sanitize=True, options=["-O1"], includes=[ROOT / "port/runtime", ROOT / "port/linux/src"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
 
 
@@ -34,12 +34,17 @@ def test_the_hook_marks_and_clears_role_bits_and_never_the_target_kind():
     build_and_run(r'''
 #include <assert.h>
 #include "shader_record.h"
-static unsigned draw_roles, target_roles;
+static unsigned draw_roles, target_roles, flushes;
+#define IMMEDIATE_FLUSH() (flushes++)
 ''' + hook + r'''
 int main(void) {
     halo_draw_role(SHADER_RECORD_ROLE_DYNAMIC_LIGHT, 1);
     halo_draw_role(SHADER_RECORD_ROLE_TRACED_SHADOW, 1);
     assert(draw_roles == (SHADER_RECORD_ROLE_DYNAMIC_LIGHT | SHADER_RECORD_ROLE_TRACED_SHADOW));
+    /* the draws batched before a change are sent in the roles they were made in; a call that changes nothing sends none */
+    assert(flushes == 2);
+    halo_draw_role(SHADER_RECORD_ROLE_TRACED_SHADOW, 1);
+    assert(flushes == 2);
     halo_draw_role(SHADER_RECORD_ROLE_DYNAMIC_LIGHT, 0);
     assert(draw_roles == SHADER_RECORD_ROLE_TRACED_SHADOW);
     /* the target's kind is the bound target's to say, and a bit past the table is no role */
@@ -60,16 +65,63 @@ def test_a_target_gives_its_kind_and_the_hud_role_from_the_target_alone():
 typedef int BOOL;
 ''' + probe_source.function(FRONT, "target_roles_of") + r'''
 int main(void) {
-    /* the back buffer inside a view's scene span, and outside it (the HUD, the menus) */
-    assert(target_roles_of(1, 1) == SHADER_RECORD_TARGET_SCENE);
-    assert(target_roles_of(1, 0) == (SHADER_RECORD_TARGET_SCENE | SHADER_RECORD_ROLE_HUD));
+    /* the scene's target inside a view's scene span, and outside it (the HUD, the menus) */
+    assert(target_roles_of(1, 1, 1) == SHADER_RECORD_TARGET_SCENE);
+    assert(target_roles_of(1, 1, 0) == (SHADER_RECORD_TARGET_SCENE | SHADER_RECORD_ROLE_HUD));
+    /* a back buffer layer that keeps BGRA8 (a stereo eye's, stereo's HUD layer): plain, and the HUD's outside a span */
+    assert(target_roles_of(0, 1, 1) == SHADER_RECORD_TARGET_BGRA8);
+    assert(target_roles_of(0, 1, 0) == (SHADER_RECORD_TARGET_BGRA8 | SHADER_RECORD_ROLE_HUD));
     /* another target, or none, in or out of a span: never the HUD's */
-    assert(target_roles_of(0, 1) == SHADER_RECORD_TARGET_BGRA8 && target_roles_of(0, 0) == SHADER_RECORD_TARGET_BGRA8);
+    assert(target_roles_of(0, 0, 1) == SHADER_RECORD_TARGET_BGRA8 && target_roles_of(0, 0, 0) == SHADER_RECORD_TARGET_BGRA8);
     return 0;
 }
 ''', "target")
     probe_source.assert_reaches(FRONT, "prepare_draw", "draw_roles", depth=1)
     probe_source.assert_reaches(FRONT, "draw_targets", "target_roles_of", depth=1)
+
+
+def test_a_line_says_scene_exactly_for_the_targets_that_take_the_scenes_format():
+    """the class: a second copy of the rule for which targets take the scene's format. The list's target kind and the
+    format a target is made with come from one function, checked here over every layer with the setting on and off."""
+    build_and_run(r'''
+#include <assert.h>
+#include <stdarg.h>
+#include "shader_record.h"
+#include "halo_stereo.h"
+typedef int BOOL;
+#define TRUE 1
+#define FALSE 0
+typedef struct { unsigned long Data; } D3DSurface;
+static struct { D3DSurface back_buffer; } device = { { 0x1000 } };
+static BOOL scene_precision_known, scene_precision_current, wanted;
+static BOOL scene_precision_wanted(void) { return wanted; }
+void platform_log(const char *format, ...);
+''' + "".join(probe_source.function(FRONT, name) for name in ("scene_color_target", "scene_color_role", "target_roles_of")) + r'''
+int main(void) {
+    D3DSurface other = { 0x2000 };
+    int scenes = 0;
+    for (wanted = 0; wanted <= 1; wanted++) {
+        scene_precision_known = FALSE;
+        for (int layer = HALO_STEREO_LAYER_MONO; layer <= HALO_STEREO_LAYER_NATIVE + 4; layer++)
+            for (int foveated = 0; foveated <= 1; foveated++)
+                for (int back = 0; back <= 1; back++) {
+                    const D3DSurface *surface = back ? &device.back_buffer : &other;
+                    BOOL target = scene_color_target(surface, layer, (unsigned char)foveated);
+                    BOOL listed = (target_roles_of(target, back, 1) & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_SCENE;
+                    /* listed as the scene's whatever the setting is, and made in the scene's format exactly then */
+                    assert(scene_color_role(surface, layer, (unsigned char)foveated) == (wanted && listed));
+                    scenes += listed;
+                }
+    }
+    /* the mono and the native back buffer, not foveated, and nothing else: no stereo layer, no other surface */
+    assert(scenes == 2 * 2);
+    assert(scene_color_target(&device.back_buffer, HALO_STEREO_LAYER_MONO, 0) && scene_color_target(&device.back_buffer, HALO_STEREO_LAYER_NATIVE, 0));
+    assert(!scene_color_target(&device.back_buffer, 0, 0) && !scene_color_target(&device.back_buffer, HALO_STEREO_LAYER_HUD, 0));
+    assert(!scene_color_target(&device.back_buffer, HALO_STEREO_LAYER_MONO, 1));
+    return 0;
+}
+''', "kinds")
+    probe_source.assert_reaches(FRONT, "draw_targets", "scene_target", depth=1)
 
 
 def role_calls(text):

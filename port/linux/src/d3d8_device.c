@@ -1083,6 +1083,8 @@ struct render_target_entry
 	/* made with the scene-color role (scene_color_role): GPU_FORMAT_SCENE_COLOR, freed when display.scene_precision
 	changes (scene_precision_frame) */
 	BOOL scene_color;
+	/* one that takes the scene's format when a setting gives it one (scene_color_target), whether or not one does */
+	BOOL scene_target;
 };
 
 /* every draw looks up its targets and whether its textures are render
@@ -1728,6 +1730,14 @@ static BOOL scene_precision_current, scene_precision_known;
 
 /* the targets that take the role: the back buffer's color in mono (the scene at any scale, and the display-sized
 one the HUD draws into). Not yet the stereo layers or a foveated eye, whose resolve and Compositor paths are BGRA8 */
+/* a target that takes the scene's color format when display.scene_precision moves it off BGRA8, whatever the
+setting is now: what a list line's target kind records (target_roles_of) */
+static BOOL scene_color_target(const D3DSurface *surface, int layer, unsigned char foveated_eye)
+{
+	return !foveated_eye && surface->Data == device.back_buffer.Data &&
+		(layer == HALO_STEREO_LAYER_MONO || layer == HALO_STEREO_LAYER_NATIVE);
+}
+
 static BOOL scene_color_role(const D3DSurface *surface, int layer, unsigned char foveated_eye)
 {
 	if (!scene_precision_known)
@@ -1737,8 +1747,7 @@ static BOOL scene_color_role(const D3DSurface *surface, int layer, unsigned char
 		platform_log("scene precision: %s", scene_precision_current ? "the scene's color targets are high precision (16-bit)" :
 			"the scene's color targets are 8-bit");
 	}
-	return scene_precision_current && !foveated_eye && surface->Data == device.back_buffer.Data &&
-		(layer == HALO_STEREO_LAYER_MONO || layer == HALO_STEREO_LAYER_NATIVE);
+	return scene_precision_current && scene_color_target(surface, layer, foveated_eye);
 }
 
 static int render_target_layer(void)
@@ -1968,6 +1977,7 @@ static struct render_target_entry *render_target_get_layer(const D3DSurface *sur
 		struct gpu_texture_description texture = { 0 };
 
 		texture.type = GPU_TEXTURE_2D;
+		entry->scene_target = !depth && scene_color_target(surface, layer, foveated_eye);
 		entry->scene_color = !depth && scene_color_role(surface, layer, foveated_eye);
 		texture.format = depth ? GPU_FORMAT_DEPTH_STENCIL : entry->scene_color ? GPU_FORMAT_SCENE_COLOR : GPU_FORMAT_BGRA8;
 		texture.usage = GPU_USAGE_RENDER_TARGET;
@@ -2298,16 +2308,23 @@ static unsigned draw_roles, target_roles;
 
 void halo_draw_role(unsigned role_bits, int on)
 {
+	unsigned roles;
+
 	role_bits &= SHADER_RECORD_ROLES_MAX & ~(unsigned)SHADER_RECORD_ROLE_TARGET;
-	draw_roles = on ? draw_roles | role_bits : draw_roles & ~role_bits;
+	roles = on ? draw_roles | role_bits : draw_roles & ~role_bits;
+	if (roles == draw_roles)
+		return;
+	/* (the immediate draws batched so far were made in the roles before) */
+	IMMEDIATE_FLUSH();
+	draw_roles = roles;
 }
 
-/* the bound target's own roles: its kind (the back buffer, in any of its layers, is the scene's color; every other
-target, and a draw without one, is a plain one), and the HUD's and the UI's draws, which go into the back buffer
-outside a view's scene span */
-static unsigned target_roles_of(BOOL back_buffer, BOOL scene_span)
+/* the bound target's own roles: its kind (one that takes the scene's color format, scene_color_target, is the
+scene's color; every other target, a stereo layer among them, and a draw without one, is a plain one), and the
+HUD's and the UI's draws, which go into the back buffer, in any of its layers, outside a view's scene span */
+static unsigned target_roles_of(BOOL scene_target, BOOL back_buffer, BOOL scene_span)
 {
-	return (unsigned)(back_buffer ? SHADER_RECORD_TARGET_SCENE : SHADER_RECORD_TARGET_BGRA8) |
+	return (unsigned)(scene_target ? SHADER_RECORD_TARGET_SCENE : SHADER_RECORD_TARGET_BGRA8) |
 		(back_buffer && !scene_span ? SHADER_RECORD_ROLE_HUD : 0);
 }
 
@@ -2506,7 +2523,8 @@ static BOOL draw_targets(gpu_texture *color_texture, gpu_texture *depth_texture)
 	if (color && color->layer == HALO_STEREO_LAYER_RETICLE)
 		halo_stereo_reticle_drew();
 	target_hud_layer = color && layer_is_hud(color->layer);
-	target_roles = target_roles_of(color && device.render_target->Data == device.back_buffer.Data, native_scene);
+	target_roles = target_roles_of(color && color->scene_target,
+		color && device.render_target->Data == device.back_buffer.Data, native_scene);
 	target_hud_measured = color && (color->layer == HALO_STEREO_LAYER_HUD ||
 		color->layer >= HALO_STEREO_LAYER_HUD_GROUP);
 	target_hud_group = color && color->layer >= HALO_STEREO_LAYER_HUD_GROUP ?
