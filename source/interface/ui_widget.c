@@ -695,6 +695,7 @@ long ui_redraw_touch_target_units(void);
 #include "halo_menu_dropdown.h"
 #include "halo_menu_slider.h"
 #include "halo_menu_focus.h" /* port: the links a focus change must keep */
+#include "halo_menu_frame.h" /* port: where a menu frame is drawn and what part of its picture shows */
 #include "halo_controller_glyphs.h"
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
@@ -2085,6 +2086,10 @@ static void ui_carousel_faded_quad_draw(
 		parameters->map_fade[2] = NULL;
 }
 
+/* port: set around a menu frame's draw, whose texel rectangle is measured from its picture's corner
+(halo_menu_frame.h); every other caller passes a rectangle whose place means nothing */
+static boolean ui_bitmap_rect_from_origin = FALSE;
+
 void draw_bitmap_in_rect(
 	struct bitmap_data *bitmap,
 	rectangle2d *rect,
@@ -2121,6 +2126,8 @@ void draw_bitmap_in_rect(
 		real bitmap_height;
 		real texture_width;
 		real texture_height;
+		real texture_x0 = 0.0f;
+		real texture_y0 = 0.0f;
 		real_point2d map0_offset;
 		real_point2d map1_offset;
 		short rectangle_x0;
@@ -2176,13 +2183,20 @@ void draw_bitmap_in_rect(
 		}
 
 		bitmap_width = MAX(1.0f, (real)bitmap->width);
-		texture_width = MIN(
-			(real)source_width / bitmap_width,
-			1.0f);
 		bitmap_height = MAX(1.0f, (real)bitmap->height);
+		/* port: a menu frame's part of its picture starts where its rectangle says (ui_bitmap_rect_from_origin);
+		every other caller's rectangle gives only a size, taken from the picture's corner as the game always has */
+		if (ui_bitmap_rect_from_origin)
+		{
+			texture_x0 = MIN(MAX((real)bitmap_rect->x0, 0.0f) / bitmap_width, 1.0f);
+			texture_y0 = MIN(MAX((real)bitmap_rect->y0, 0.0f) / bitmap_height, 1.0f);
+		}
+		texture_width = MIN(
+			texture_x0 + (real)source_width / bitmap_width,
+			1.0f) - texture_x0;
 		texture_height = MIN(
-			(real)source_height / bitmap_height,
-			1.0f);
+			texture_y0 + (real)source_height / bitmap_height,
+			1.0f) - texture_y0;
 
 		for (vertex_index = 0;
 			vertex_index < NUMBER_OF_POINTS_PER_RECTANGLE;
@@ -2190,9 +2204,9 @@ void draw_bitmap_in_rect(
 		{
 			vertices[vertex_index].color = argb;
 			vertices[vertex_index].texture_coordinates.x =
-				(vertex_index % 3) ? texture_width : 0.0f;
+				texture_x0 + ((vertex_index % 3) ? texture_width : 0.0f);
 			vertices[vertex_index].texture_coordinates.y =
-				(vertex_index > 1) ? texture_height : 0.0f;
+				texture_y0 + ((vertex_index > 1) ? texture_height : 0.0f);
 			vertices[vertex_index].position = points[vertex_index];
 		}
 
@@ -2201,9 +2215,9 @@ void draw_bitmap_in_rect(
 		if (ui_carousel_clip && rectangle_width > 0 && rectangle_height > 0)
 			for (vertex_index = 0; vertex_index < NUMBER_OF_POINTS_PER_RECTANGLE; vertex_index++)
 			{
-				vertices[vertex_index].texture_coordinates.x = texture_width *
+				vertices[vertex_index].texture_coordinates.x = texture_x0 + texture_width *
 					(points[vertex_index].x - rectangle_x0) / rectangle_width;
-				vertices[vertex_index].texture_coordinates.y = texture_height *
+				vertices[vertex_index].texture_coordinates.y = texture_y0 + texture_height *
 					(points[vertex_index].y - rectangle_y0) / rectangle_height;
 			}
 
@@ -10153,33 +10167,19 @@ static void widget_instance_render_recursive(
 				(custom_edition_maps_campaign_level(widget->animation.current_frame_index) == NONE ||
 				custom_edition_maps_picture_rendered(custom_edition_picture));
 
-			if (pc_menu_frame_placement(bitmap, &frame_x, &frame_y, &frame_width, &frame_height))
+			if (!stretched)
 			{
-				/* (only the size of the texel rectangle reaches the quad:
-				draw_bitmap_in_rect maps the texture from its corner, so a
-				negative place does not slide or crop the picture) */
-				short shift_x = frame_x < 0 ? -frame_x : 0;
-				short shift_y = frame_y < 0 ? -frame_y : 0;
+				/* port: where the frame is drawn and what part of its picture shows there
+				(halo_menu_frame.h: placed frames, a tall row's frame at its own height) */
+				struct halo_menu_frame_place place = { FALSE, 0, 0, 0, 0 };
+				struct halo_menu_frame_rect quad = { bounds.x0, bounds.y0, bounds.x1, bounds.y1 }, part;
 
-				bounds.x0 += frame_x > 0 ? frame_x : 0;
-				bounds.y0 += frame_y > 0 ? frame_y : 0;
-				/* port: a taller row frame (tools/xbox_menus.py) is drawn at its
-				own height, over the clamp above, so its visible band fills the row */
-				if (pc_menu_row_tall(widget->definition_tag_index))
-					bounds.y1 = bounds.y0 + frame_height;
-				texels.x0 = (short)((long)shift_x * bitmap->width / frame_width);
-				texels.y0 = (short)((long)shift_y * bitmap->height / frame_height);
-				texels.x1 = (short)(texels.x0 + (long)(bounds.x1 - bounds.x0) * bitmap->width / frame_width);
-				texels.y1 = (short)(texels.y0 + (long)(bounds.y1 - bounds.y0) * bitmap->height / frame_height);
-				shown = bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0;
-			}
-			else if (pc_menu_row_tall(widget->definition_tag_index) && !custom_edition_picture)
-			{
-				/* port: a tall row's frame that is placed nowhere (a picture of the
-				menus' own, which a game map draws in place of ui.map's): at its own
-				height as well, whole, not cut at the clamp above */
-				bounds.y1 = bounds.y0 + bitmap->height;
-				texels.y1 = texels.y0 + bitmap->height;
+				if (pc_menu_frame_placement(bitmap, &frame_x, &frame_y, &frame_width, &frame_height))
+					place = (struct halo_menu_frame_place){ TRUE, frame_x, frame_y, frame_width, frame_height };
+				shown = halo_menu_frame_quad(&place, bitmap->width, bitmap->height,
+					pc_menu_row_tall(widget->definition_tag_index) && !custom_edition_picture, &quad, &part);
+				set_rectangle2d(&bounds, quad.x0, quad.y0, quad.x1, quad.y1);
+				set_rectangle2d(&texels, part.x0, part.y0, part.x1, part.y1);
 			}
 			/* port: the menus' redraw draws this frame's texture at the
 			display's resolution (port/linux/src/ui_redraw.c) */
@@ -10227,6 +10227,7 @@ static void widget_instance_render_recursive(
 						glow.x1 = (short)(glow.x1 + 2 * ring);
 						glow.y0 = (short)(glow.y0 - 2 * ring);
 						glow.y1 = (short)(glow.y1 + 2 * ring);
+						ui_bitmap_rect_from_origin = !stretched;
 						draw_bitmap_in_rect(bitmap, &glow, stretched ? NULL : &texels, NULL,
 							modulate_pixel32_by_real_alpha(0xFFFFFFFF, alpha * hold * 0.45f / (real)ring),
 							&multitexture_params, FALSE);
@@ -10252,6 +10253,8 @@ static void widget_instance_render_recursive(
 
 				if (portrait_backdrop)
 					halo_screen_ui_backdrop(TRUE);
+				/* port: the quad's texels are measured from the picture's corner (halo_menu_frame.h) */
+				ui_bitmap_rect_from_origin = !stretched;
 				draw_bitmap_in_rect(
 					bitmap,
 					&bounds,
@@ -10266,6 +10269,7 @@ static void widget_instance_render_recursive(
 						modulate_pixel32_by_real_alpha(0xFFFFFFFF, alpha * ui_hold_progress() * 0.5f),
 						&multitexture_params, FALSE);
 				}
+				ui_bitmap_rect_from_origin = FALSE;
 				if (portrait_backdrop)
 					halo_screen_ui_backdrop(FALSE);
 				if (!custom_edition_picture)

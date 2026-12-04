@@ -14,6 +14,7 @@ int platform_menu_keyboard(void) { return input_keyboard; }
 
 #include "menu_tags.c"
 #include "menu_files.h"
+#include "halo_menu_frame.h"
 
 #include <stdarg.h>
 #include <sys/stat.h>
@@ -1614,10 +1615,69 @@ static void language_probe(char const *name)
 	printf("menu patch probe %s (language-%s)\n", failures ? "FAILED" : "passed", name);
 }
 
+/* halo_menu_frame.h: where a frame is drawn and what part of its picture shows, for every kind of frame the menus
+have. Bounds and texels are x0, y0, x1, y1. */
+static void check_frame_quad(void)
+{
+	static const struct
+	{
+		char const *what;
+		struct halo_menu_frame_place place;
+		short bitmap_width, bitmap_height;
+		int tall;
+		struct halo_menu_frame_rect widget, bounds, texels;
+		int shown;
+	} cases[] =
+	{
+		/* a frame the menus leave alone: one texel to a unit from the picture's corner, the widget's own rectangle */
+		{ "an unplaced frame", { FALSE, 0, 0, 0, 0 }, 256, 64, FALSE,
+			{ 40, 100, 240, 128 }, { 40, 100, 240, 128 }, { 0, 0, 200, 28 }, TRUE },
+		/* in a tall row (already cut to the 36 units of art): the picture's whole height all the same */
+		{ "an unplaced tall frame", { FALSE, 0, 0, 0, 0 }, 256, 44, TRUE,
+			{ 40, 100, 296, 136 }, { 40, 100, 296, 144 }, { 0, 0, 256, 44 }, TRUE },
+		/* a 256x128 picture drawn at 512x48: all of it, over the frame's height */
+		{ "a placed tall frame", { TRUE, 0, 0, 512, 48 }, 256, 128, TRUE,
+			{ 40, 100, 552, 136 }, { 40, 100, 552, 148 }, { 0, 0, 256, 128 }, TRUE },
+		/* the picture starts a unit above the row: the quad starts at the row's top, the picture a unit in */
+		{ "a negative y", { TRUE, 0, -1, 512, 48 }, 256, 128, TRUE,
+			{ 40, 100, 552, 136 }, { 40, 100, 552, 147 }, { 0, 3, 256, 128 }, TRUE },
+		/* a banner cut from the middle of a taller picture: the widget's rectangle, the picture 47 units in */
+		{ "a banner", { TRUE, 0, -47, 541, 271 }, 256, 128, FALSE,
+			{ 300, 80, 600, 220 }, { 300, 80, 600, 220 }, { 0, 22, 142, 88 }, TRUE },
+		/* a positive place starts the quad lower and further right, the picture from its corner */
+		{ "a positive place", { TRUE, 10, 20, 100, 50 }, 200, 100, FALSE,
+			{ 0, 0, 110, 70 }, { 10, 20, 110, 70 }, { 0, 0, 200, 100 }, TRUE },
+		/* a nonzero origin both ways, and a widget smaller than what is left of the picture */
+		{ "a nonzero origin", { TRUE, -30, -10, 120, 60 }, 240, 120, FALSE,
+			{ 5, 5, 65, 35 }, { 5, 5, 65, 35 }, { 60, 20, 180, 80 }, TRUE },
+		/* a place past the widget's far edge leaves nothing to draw */
+		{ "a frame placed past its widget", { TRUE, 0, 40, 100, 50 }, 200, 100, FALSE,
+			{ 0, 0, 100, 30 }, { 0, 40, 100, 30 }, { 0, 0, 200, -20 }, FALSE },
+	};
+	unsigned long index;
+
+	for (index = 0; index < sizeof(cases) / sizeof(*cases); index++)
+	{
+		struct halo_menu_frame_rect bounds = cases[index].widget, texels = { -1, -1, -1, -1 };
+		int shown = halo_menu_frame_quad(&cases[index].place, cases[index].bitmap_width, cases[index].bitmap_height,
+			cases[index].tall, &bounds, &texels);
+
+		check(shown == cases[index].shown, "%s is %s", cases[index].what, cases[index].shown ? "shown" : "not shown");
+		check(!memcmp(&bounds, &cases[index].bounds, sizeof(bounds)), "%s is drawn at %d,%d to %d,%d (%d,%d to %d,%d)",
+			cases[index].what, cases[index].bounds.x0, cases[index].bounds.y0, cases[index].bounds.x1,
+			cases[index].bounds.y1, bounds.x0, bounds.y0, bounds.x1, bounds.y1);
+		if (cases[index].shown)
+			check(!memcmp(&texels, &cases[index].texels, sizeof(texels)), "%s shows texels %d,%d to %d,%d (%d,%d to %d,%d)",
+				cases[index].what, cases[index].texels.x0, cases[index].texels.y0, cases[index].texels.x1,
+				cases[index].texels.y1, texels.x0, texels.y0, texels.x1, texels.y1);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	snprintf(mode, sizeof(mode), "%s", argc > 1 ? argv[1] : "apple");
 	snprintf(folder, sizeof(folder), "%s/", argc > 2 ? argv[2] : "/nonexistent");
+	check_frame_quad();
 	if (!strncmp(mode, "language-", 9))
 	{
 		language_probe(mode + 9);

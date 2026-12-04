@@ -12,7 +12,7 @@ EXPAT = ROOT / "port/third_party/expat"
 SHARED_SOURCES = ("port/linux/game/menu_tags.c", "port/linux/src/menu_files.c", "port/linux/src/menu_files.h",
                   "port/linux/src/menu_platform.h", "port/linux/include/halo_menus.h",
                   "port/linux/include/menu_equivalence.h", "port/linux/include/menu_geometry.h",
-                  "port/linux/include/halo_menu_meta.h")
+                  "port/linux/include/halo_menu_meta.h", "port/linux/include/halo_menu_frame.h")
 
 
 def build_probe(directory: Path, probe: str, extra_sources: tuple = ()) -> Path:
