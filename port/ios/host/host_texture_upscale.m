@@ -264,8 +264,7 @@ static void order_maps(NSMutableArray<NSString *> *paths) {
 /* VISR draws its own title pictures over the menu's while display.high_res_text is on, so the originals are never shown:
    leave them out of the set (texture_title_replacements, from the list the game embeds). Off, they are upscaled as any. */
 static BOOL titles_replaced_now(void) {
-    char value[16];host_config_string("display.high_res_text","true",value,sizeof(value));
-    return !strcmp(value,"true")||!strcmp(value,"1");
+    return host_config_boolean("display.high_res_text",1);
 }
 static void apply_title_replacements(struct texture_policy_catalog *catalog,BOOL replace) {
     texture_policy_catalog_replace(catalog,replace?texture_title_replacements:NULL,replace?texture_title_replacement_count:0);

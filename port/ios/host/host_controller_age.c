@@ -49,9 +49,7 @@ static unsigned long long percentile_ns(double fraction) {
 static void age_sample(void) {
     int enabled = atomic_load(&log_enabled);
     if (enabled < 0) {
-        char value[16];
-        host_config_string("debug.controller_age_log", "false", value, sizeof(value));
-        enabled = strcmp(value, "true") == 0;
+        enabled = host_config_boolean("debug.controller_age_log", 0);
         atomic_store(&log_enabled, enabled);
     }
     if (!enabled) return;

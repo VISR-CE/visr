@@ -328,8 +328,7 @@ static void touch_latency_watch(void) {
 /* debug.portrait_fov_button: a "FOV" button that presses the Back + L1 chord (the guest's portrait field of view
    cycle), for touch-only devices. Always drawn when enabled (menus, every posture). */
 - (void)makeFovButton {
-    char on[16];host_config_string("debug.portrait_fov_button","false",on,sizeof(on));
-    if(strcmp(on,"true"))return;
+    if(!host_config_boolean("debug.portrait_fov_button",0))return;
     self.fovButton=[UIButton buttonWithType:UIButtonTypeCustom];
     [self.fovButton setTitle:@"FOV" forState:UIControlStateNormal];
     [self.fovButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];

@@ -207,8 +207,7 @@ static void read_settings(void)
 	if (!correction_rendered && strcmp(value, "none"))
 		host_logf(HOST_LOG_WARN, "spatial: debug.controller_correction \"%s\" isn't \"none\" or \"rendered\"; none",
 			value);
-	host_config_string("debug.controller_axes", "false", value, sizeof(value));
-	axes_log = !strcmp(value, "true");
+	axes_log = host_config_boolean("debug.controller_axes", 0);
 #if TARGET_OS_VISION
 #if HOST_SPATIAL_SENSE_SDK
 	rumble_strength = (float)host_config_real("input.controller_rumble", 1.0);

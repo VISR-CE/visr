@@ -122,10 +122,7 @@ static int logged_state = -1;
 
 int host_theater_foveation(void)
 {
-	char value[16];
-
-	host_config_string("display.foveation", "true", value, sizeof(value));
-	if (strcmp(value, "true"))
+	if (!host_config_boolean("display.foveation", 1))
 		return 0;
 	/* (as the space opens: the mode the player asked for, Enter VR's too) */
 	return host_stereo_mode_requested() == HALO_STEREO_HEAD;

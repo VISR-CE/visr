@@ -23,10 +23,8 @@ static double waited[HOST_LOG_WINDOW_FRAMES], trips[HOST_LOG_WINDOW_FRAMES];
 
 void host_main_sync_log_install(void)
 {
-	char value[16];
 
-	host_config_string("debug.main_sync_log", "false", value, sizeof(value));
-	enabled = !strcmp(value, "true");
+	enabled = host_config_boolean("debug.main_sync_log", 0);
 	frames = 0;
 	window_started = 0;
 	longest = 0;

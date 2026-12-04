@@ -1047,10 +1047,8 @@ static void screen_eyes(struct halo_stereo_frame *frame, cp_drawable_t drawable,
 		return;
 	if (screen_stats < 0)
 	{
-		char value[16];
 
-		host_config_string("debug.gpu_stats", "false", value, sizeof(value));
-		screen_stats = !strcmp(value, "true");
+		screen_stats = host_config_boolean("debug.gpu_stats", 0);
 	}
 	host_theater_screen(0, &origin_from_screen, &half_size);
 	screen_from_device = simd_mul(simd_inverse(origin_from_screen), origin_from_device);
@@ -1118,10 +1116,8 @@ static void foveated_eyes(struct halo_stereo_frame *frame, cp_drawable_t drawabl
 
 	if (eye_passes < 0)
 	{
-		char value[16];
 
-		host_config_string("debug.foveation_eye_passes", "true", value, sizeof(value));
-		eye_passes = strcmp(value, "false") != 0;
+		eye_passes = host_config_boolean("debug.foveation_eye_passes", 1);
 	}
 	if (!eye_passes)
 		why = "debug.foveation_eye_passes is off";
@@ -1879,10 +1875,8 @@ static int gpu_stats_logging(void)
 
 	if (stats < 0)
 	{
-		char value[16];
 
-		host_config_string("debug.gpu_stats", "false", value, sizeof(value));
-		stats = strcmp(value, "true") == 0;
+		stats = host_config_boolean("debug.gpu_stats", 0);
 	}
 	return stats;
 }
@@ -1897,10 +1891,8 @@ static const struct host_stereo_hud_depth_settings *hud_depth_settings(void)
 
 	if (!read)
 	{
-		char value[16];
 
-		host_config_string("display.hud_depth", "true", value, sizeof(value));
-		settings.enabled = !strcmp(value, "true");
+		settings.enabled = host_config_boolean("display.hud_depth", 1);
 		settings.share = (float)host_config_real("display.hud_depth_share", settings.share);
 		settings.floor = (float)host_config_real("display.hud_depth_floor", settings.floor);
 		settings.pull_in = (float)host_config_real("display.hud_depth_pull_in", settings.pull_in);
@@ -2167,10 +2159,8 @@ static void cutscene_time_frame(int cutscene)
 
 	if (stats < 0)
 	{
-		char value[16];
 
-		host_config_string("debug.gpu_stats", "false", value, sizeof(value));
-		stats = strcmp(value, "true") == 0;
+		stats = host_config_boolean("debug.gpu_stats", 0);
 	}
 	cutscene_gpu_counted = total;
 	if (!cutscene || !stats)
@@ -3022,9 +3012,7 @@ void host_stereo_ab_sample(double gpu_seconds)
 		char method[32];
 		if (enabled < 0)
 		{
-			char value[16];
-			host_config_string("debug.knob_cycle", "false", value, sizeof(value));
-			enabled = !strcmp(value, "true");
+			enabled = host_config_boolean("debug.knob_cycle", 0);
 		}
 		if (!enabled)
 			return;

@@ -535,12 +535,11 @@ int host_benchmark_offscreen_request(int setting, int suite_named) {
 
     atomic_store(&offscreen_decided, decided);
     if (decided == HOST_BENCHMARK_OFFSCREEN_ON) {
-        char mode[32], virtual_display[8];
+        char mode[32];
 
         host_config_string("debug.benchmark_offscreen_mode", "serialized", mode, sizeof(mode));
-        host_config_string("debug.benchmark_virtual_display", "false", virtual_display, sizeof(virtual_display));
         offscreen_pipelined = host_benchmark_offscreen_mode_pipelined(mode);
-        virtual_display_setting = !strcmp(virtual_display, "true");
+        virtual_display_setting = host_config_boolean("debug.benchmark_virtual_display", 0);
         if (!offscreen_pipelined && strcmp(mode, "serialized"))
             host_logf(HOST_LOG_INFO, "benchmark: debug.benchmark_offscreen_mode \"%s\" is not serialized or pipelined; "
                 "serialized", mode);
@@ -718,10 +717,8 @@ void host_benchmark_frame_probe(void) {
     static double thread_before = -1.0, process_before = -1.0;
 
     if (setting < 0) {
-        char value[8];
 
-        host_config_string("debug.frame_cpu_probe", "false", value, sizeof(value));
-        setting = !strcmp(value, "true");
+        setting = host_config_boolean("debug.frame_cpu_probe", 0);
         if (setting) host_logf(HOST_LOG_INFO, "benchmark: debug.frame_cpu_probe: thread, process and clock probe per frame");
     }
     if (!setting) return;
@@ -1240,11 +1237,8 @@ static void flag(NSString *name) {
    the report is not a benchmark result: flagged, kept in report.json, never queued or sent */
 static int own_input_requested(void) {
     const char *environment = getenv("HALO_BENCHMARK_OWN_INPUT");
-    char text[16];
-
     if (environment && *environment) return !strcmp(environment, "true") || !strcmp(environment, "1");
-    host_config_string("debug.benchmark_own_input", "false", text, sizeof(text));
-    return !strcmp(text, "true");
+    return host_config_boolean("debug.benchmark_own_input", 0);
 }
 
 /* The screen the app's window is on (host_external_device_screen), in one read so its size, rate and panel agree:

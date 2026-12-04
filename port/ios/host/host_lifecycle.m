@@ -124,9 +124,7 @@ void host_lifecycle_install(void) {
             /* (the sockets the system took back while the app was suspended,
                made again: host_socket_revival.c; with debug.test_reclaim_sockets,
                all of them, as if it had, since a simulator's app keeps its sockets) */
-            char test[8];
-            host_config_string("debug.test_reclaim_sockets","false",test,sizeof(test));
-            host_socket_revive(strcmp(test,"true") ? 0 : 2);
+            host_socket_revive(host_config_boolean("debug.test_reclaim_sockets",0) ? 2 : 0);
         }];
 }
 

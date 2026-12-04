@@ -40,13 +40,11 @@ static struct
 
 static void timeline_start(void)
 {
-	char value[16];
 
 	frame_timeline_ring_init(&timeline.ring);
 	frame_timeline_row_clear(&timeline.open, 1);
 	atomic_store(&timeline.frame_id, 1);
-	host_config_string("debug.latency_log", "false", value, sizeof(value));
-	timeline.log = !strcmp(value, "true");
+	timeline.log = host_config_boolean("debug.latency_log", 0);
 }
 
 /* CACurrentMediaTime's clock (mach_absolute_time in seconds), which presentedTime uses, without QuartzCore */

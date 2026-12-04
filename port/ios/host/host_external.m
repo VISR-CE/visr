@@ -955,9 +955,7 @@ static void topology_facts_poll(void) {
     static struct host_topology topology;
     static int have_topology,dropped_logged;
     if(enabled<0) {
-        char value[16];
-        host_config_string("debug.topology_facts","false",value,sizeof(value));
-        enabled=!strcmp(value,"true");
+        enabled=host_config_boolean("debug.topology_facts",0);
     }
     if(!enabled)return;
     struct host_topology_facts facts;

@@ -52,10 +52,8 @@ static void note_main_thread(void *unused)
 
 void host_thread_cpu_install(void)
 {
-	char value[16];
 
-	host_config_string("debug.thread_cpu_log", "false", value, sizeof(value));
-	enabled = !strcmp(value, "true");
+	enabled = host_config_boolean("debug.thread_cpu_log", 0);
 	if (enabled)
 		dispatch_async_f(dispatch_get_main_queue(), NULL, note_main_thread);
 }

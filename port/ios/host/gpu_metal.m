@@ -1230,10 +1230,8 @@ static void scene_formats_read(void)
 
 	host_config_string("debug.present_dither", "auto", value, sizeof(value));
 	atomic_store(&present_dither_on, strcmp(value, "off") != 0);
-	host_config_string("debug.precision_ramp", "false", value, sizeof(value));
-	precision_ramp = !strcmp(value, "true");
-	host_config_string("debug.screenshot_raw", "false", value, sizeof(value));
-	screenshot_raw = !strcmp(value, "true");
+	precision_ramp = host_config_boolean("debug.precision_ramp", 0);
+	screenshot_raw = host_config_boolean("debug.screenshot_raw", 0);
 
 	host_config_string("debug.scene_format", "", value, sizeof(value));
 	if (value[0] && strcmp(value, "bgra8") && strcmp(value, "rgba16") && strcmp(value, "rgba16f") && strcmp(value, "rgb10a2") &&
@@ -1432,10 +1430,8 @@ static BOOL stencil_view_flag(void)
 
 	if (flag < 0)
 	{
-		char value[32];
 
-		host_config_string("debug.stencil_views", "true", value, sizeof(value));
-		flag = strcmp(value, "false") != 0;
+		flag = host_config_boolean("debug.stencil_views", 1);
 		if (!flag)
 			platform_log("stencil views: off (debug.stencil_views); SSAO and soft particle edges cannot run");
 	}
@@ -2874,10 +2870,8 @@ static BOOL scene_park_eligible(MetalTexture *color, MetalTexture *depth)
 {
 	if (scene_park < 0)
 	{
-		char value[16];
 
-		host_config_string("debug.metal_scene_park", "true", value, sizeof(value));
-		scene_park = !strcmp(value, "true");
+		scene_park = host_config_boolean("debug.metal_scene_park", 1);
 	}
 	return scene_park && color && depth &&
 		metal_scene_park_size(color->texture.width, color->texture.height, color->content_width, color->content_height) &&
@@ -5344,10 +5338,8 @@ static int traced_refit_allowed(void)
 
 	if (flag < 0)
 	{
-		char value[32];
 
-		host_config_string("debug.traced_shadows_refit", "true", value, sizeof(value));
-		flag = strcmp(value, "false") != 0;
+		flag = host_config_boolean("debug.traced_shadows_refit", 1);
 	}
 	return flag;
 }
@@ -7551,12 +7543,9 @@ static void frame_deadline_begin(BOOL offscreen)
 
 	if (!frame_deadline.state && !offscreen && !frame_deadline.held)
 	{
-		char value[8];
-
 		frame_deadline.state = -1;
-		host_config_string("display.frame_deadline", "true", value, sizeof(value));
 		mach_timebase_info(&frame_deadline.timebase);
-		if (strcmp(value, "false"))
+		if (host_config_boolean("display.frame_deadline", 1))
 		{
 			if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
 			{
@@ -11848,12 +11837,8 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		scratch_colors = [NSMutableDictionary dictionary];
 		test_maps = [NSMutableDictionary dictionary];
 		{
-			char value[16];
-
-			host_config_string("debug.rate_map_test", "false", value, sizeof(value));
-			rate_map_test = !strcmp(value, "true");
-			host_config_string("debug.gpu_stats", "false", value, sizeof(value));
-			companion_statistics = !strcmp(value, "true");
+			rate_map_test = host_config_boolean("debug.rate_map_test", 0);
+			companion_statistics = host_config_boolean("debug.gpu_stats", 0);
 		}
 		compile_options = [MTLCompileOptions new];
 		/* vertex shaders: no fast math. The GLSL is highp, and the compiler

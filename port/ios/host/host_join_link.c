@@ -131,14 +131,11 @@ thread never does, so the box cannot deadlock; the game's input simply
 waits for the answer.) */
 void host_join_link_poll(void)
 {
-	char null_renderer[16];
-
 	if (!refused_waiting)
 		return;
 	refused_waiting = 0;
 	/* (a run nobody watches, as platform_show_message skips its box) */
-	host_config_string("debug.null_renderer", "false", null_renderer, sizeof(null_renderer));
-	if (!strcmp(null_renderer, "true"))
+	if (host_config_boolean("debug.null_renderer", 0))
 	{
 		host_logf(HOST_LOG_INFO, "join link: no message for it (debug.null_renderer)");
 		return;

@@ -144,7 +144,6 @@ void frame_pacer_start(int fixed_timestep)
 	limit = plan.limit;
 	adaptive = plan.adaptive;
 	start_limit = plan.start;
-	host_config_string("display.frame_spacing", "true", value, sizeof(value));
 	pthread_mutex_lock(&pacer.lock);
 	/* (started again after frame_pacer_stop: frames from before hold no slot) */
 	memset(&pacer.flight, 0, sizeof(pacer.flight));
@@ -153,10 +152,9 @@ void frame_pacer_start(int fixed_timestep)
 	pacer.adaptive = adaptive;
 	frame_pacer_adapt_reset(&pacer.adapt, limit, adaptive ? 2 : limit);
 	pacer.last_granted = pacer.drain_through = 0;
-	pacer.spacing = strcmp(value, "false") != 0;
+	pacer.spacing = host_config_boolean("display.frame_spacing", 1);
 	pacer.system_wanted = system;
-	host_config_string("debug.present_times", "false", value, sizeof(value));
-	pacer.times = !strcmp(value, "true");
+	pacer.times = host_config_boolean("debug.present_times", 0);
 	pacer.load = host_config_real("debug.frame_load_cpu", 0.0) / 1e3;
 	pacer.load_every = host_config_real("debug.frame_load_every", 0.0);
 	pacer.load_from = now_seconds();

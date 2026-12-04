@@ -908,12 +908,10 @@ void host_stereo_replay_live_end(void)
 what the game calls; with the queue, a second hash behind the queue sees only the recorded commands */
 static const struct gpu_backend *hash_and_queue_wrap(const struct gpu_backend *chosen, int metal)
 {
-	char value[16];
 	int mode, timing = 0;
 	const struct gpu_backend *behind;
 
-	host_config_string("debug.gpu_call_hash", "false", value, sizeof(value));
-	call_hash_on = !strcmp(value, "true");
+	call_hash_on = host_config_boolean("debug.gpu_call_hash", 0);
 	call_hash_check.checked = call_hash_check.differ = 0;
 	mode = metal ? encode_queue_mode(&timing) : GPU_QUEUE_OFF;
 	encode_queue_on = mode != GPU_QUEUE_OFF;

@@ -697,8 +697,7 @@ int host_sdl_poll_event(void *event)
 	{
 		char value[16];
 
-		host_config_string("debug.test_extra_scene", "false", value, sizeof(value));
-		test_extra_scene = !strcmp(value, "true");
+		test_extra_scene = host_config_boolean("debug.test_extra_scene", 0);
 	}
 	/* a few seconds in, once the game's window is up */
 	if (test_extra_scene && ++polls == 600)
@@ -728,10 +727,8 @@ int host_sdl_poll_event(void *event)
 
 		if (test_theater_reopen < 0)
 		{
-			char value[16];
 
-			host_config_string("debug.test_theater_reopen", "false", value, sizeof(value));
-			test_theater_reopen = !strcmp(value, "true");
+			test_theater_reopen = host_config_boolean("debug.test_theater_reopen", 0);
 		}
 		if (test_theater_reopen && ++theater_polls % 900 == 0 && theater_polls <= 5400)
 			host_theater_test_toggle();
