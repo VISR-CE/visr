@@ -63,14 +63,19 @@ def release_urls(staged: Path) -> tuple[str, str, str, str]:
             raise Stale("The bucket's tree does not hold a file the release policy names: " + url)
 
     staged_at(policy["shader_feed_url"])
-    # likewise a source whose shader record format is newer than the feed its release policy names: the app reads
-    # feeds of its own format alone, and the first feed of that format is published with the release that reads it
+    # The app reads the shader feed of its own shader record format, at that format's place beside the URL it is
+    # given (the probe derives it as the app does). Until the first feed of a new format is published the tree does
+    # not hold it: only the shader index check is skipped.
     shaders = policy["shader_feed_url"]
-    envelope = json.loads((staged / key_of(shaders)).read_bytes())
-    published = json.loads(base64.b64decode(envelope["manifest"]))["compatibility"]
-    if published != validation.packs.SHADER_LISTS_FORMAT:
-        print(f"SKIP: shader index: the release policy's feed is {published}, not {validation.packs.SHADER_LISTS_FORMAT}, the format this source reads")
+    own = validation.packs.data_pack.shader_feed_url(shaders, validation.packs.SHADER_LISTS_FORMAT)
+    if not (staged / key_of(own)).is_file():
+        print(f"SKIP: shader index: the bucket's tree holds no {validation.packs.SHADER_LISTS_FORMAT} feed yet ({own})")
         shaders = "-"
+    else:
+        envelope = json.loads((staged / key_of(own)).read_bytes())
+        published = json.loads(base64.b64decode(envelope["manifest"]))["compatibility"]
+        if published != validation.packs.SHADER_LISTS_FORMAT:
+            raise ValueError(f"{own} holds a {published} feed, not the {validation.packs.SHADER_LISTS_FORMAT} one its builds read")
     # a source that opened a newer profile feed generation than its release policy names reads shards the policy's
     # directory does not hold until that generation is published: only the shard check is skipped
     profile = policy["profile_feed_url"]

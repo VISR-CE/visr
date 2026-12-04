@@ -3,6 +3,13 @@
 #include <stddef.h>
 #include "../../runtime/shader_record.h"
 #define HOST_SHADER_PACK_COMPATIBILITY SHADER_RECORD_FORMAT
+/* The URL of the feed a build of FORMAT reads, from the shader feed URL a build is given (HaloShaderFeedURL): the
+   one place a format becomes a location. The given URL is the feed of SHADER_RECORD_FORMAT_BEFORE_ROLES, whose
+   builds (and those of shader-lists-1) read it exactly as given; every later format's feed is the file FORMAT.json
+   beside it, so a build never fetches a feed of another format. tools/data_pack.py's shader_feed_url is the same
+   rule for the tools that write and check feeds, and a test holds the two together. Returns 0, writing nothing
+   useful, for a URL without a file name or a format that is not a plain name. */
+int host_shader_feed_url(const char *given, const char *format, char *url, size_t size);
 #define HOST_SHADER_PACK_MAX_MAPS 32
 #define HOST_SHADER_PACK_MAX_FILE_BYTES (4 * 1024 * 1024)
 #define HOST_SHADER_PACK_MAX_TOTAL_BYTES (16 * 1024 * 1024)

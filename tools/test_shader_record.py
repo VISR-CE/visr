@@ -706,7 +706,7 @@ def test_publishing_for_the_builds_before_roles_drops_them_and_the_current_forma
     seed.chmod(0o600)
     published = {}
     for compatibility in ("shader-lists-2", "shader-lists-3"):
-        output = tmp_path / compatibility / "shaders.json"
+        output = tmp_path / compatibility / data_pack.shader_feed_name(compatibility)
         output.parent.mkdir()
         data_pack.main(["--kind", "shaders", "--channel", "tester", "--sequence", "1", "--compatibility", compatibility,
                         "--input", str(snapshot), "--output", str(output), "--signing-key", str(seed),
@@ -717,6 +717,63 @@ def test_publishing_for_the_builds_before_roles_drops_them_and_the_current_forma
         published[compatibility] = [line for line in files["a10.txt"].decode().splitlines() if line and not line.startswith("#")]
     assert published["shader-lists-2"] == without
     assert published["shader-lists-3"] == read_entries(snapshot / "a10.txt")
+    # a publish of one format into another format's place is refused before anything is written
+    for compatibility, name in (("shader-lists-3", "shaders.json"), ("shader-lists-2", "shader-lists-3.json")):
+        misplaced = tmp_path / "misplaced" / name
+        misplaced.parent.mkdir(exist_ok=True)
+        with pytest.raises(ValueError, match=f"a {compatibility} shader feed is published as"):
+            data_pack.main(["--kind", "shaders", "--channel", "tester", "--sequence", "1", "--compatibility", compatibility,
+                            "--input", str(snapshot), "--output", str(misplaced), "--signing-key", str(seed),
+                            "--released-apps", "skip"])
+        assert not misplaced.exists()
+
+
+# ---- which feed a build fetches ----
+
+# the URL every released build is given and reads, and the one builds get by default (tools/ios_build.py)
+TODAYS_FEED = "https://feeds.visr.gg/tester/shaders.json"
+GIVEN_URLS = [TODAYS_FEED, "https://feeds.visr.gg/stable/shaders.json", "https://example.com/packs/tester/shaders.json",
+              "https://example.com/feed", "https://example.com/a.b/c.d.json"]
+MALFORMED_URLS = ["https://example.com/", "https://example.com", "shaders.json", ""]
+
+
+def client_feed_url(given, compatibility=None):
+    """the app's rule (host_shader_feed_url), through the tool; None when the app would check no feed"""
+    result = run("feed-url", given, *([compatibility] if compatibility else []))
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def test_a_build_fetches_the_feed_of_its_own_format_and_the_tools_publish_it_there():
+    """the class: a build of format N fetches a feed of format M. One rule in the client gives each format its
+    URL, shader-lists-2's is today's byte for byte, no two formats share one, and the tools' rule is the same."""
+    import ios_build
+    assert ios_build.DATA_PACK_FEED.format(channel="tester", kind="shaders") == TODAYS_FEED
+    formats = ["shader-lists-1", *data_pack.SHADER_INDEX_FORMATS]
+    for given in GIVEN_URLS:
+        urls = {name: client_feed_url(given, name) for name in formats}
+        assert urls["shader-lists-2"] == given and urls["shader-lists-1"] == given
+        assert urls["shader-lists-3"] == given.rsplit("/", 1)[0] + "/shader-lists-3.json"
+        assert len({urls[name] for name in data_pack.SHADER_INDEX_FORMATS}) == len(data_pack.SHADER_INDEX_FORMATS)
+        assert urls == {name: data_pack.shader_feed_url(given, name) for name in formats}
+        # a build of this source asks for its own format's feed
+        assert client_feed_url(given) == urls[header_format("SHADER_RECORD_FORMAT")]
+    assert client_feed_url(TODAYS_FEED, "shader-lists-3") == "https://feeds.visr.gg/tester/shader-lists-3.json"
+    assert [data_pack.shader_feed_name(name) for name in formats] == ["shaders.json", "shaders.json", "shader-lists-3.json"]
+
+
+def test_a_url_without_a_file_or_an_unknown_format_gives_no_feed_in_client_and_tools():
+    for given in MALFORMED_URLS:
+        for name in data_pack.SHADER_INDEX_FORMATS:
+            assert client_feed_url(given, name) is None
+            with pytest.raises(ValueError):
+                data_pack.shader_feed_url(given, name)
+    # the tools publish and check only the formats in the cutoff table; the client's rule takes any plain name
+    for name in ("shader-lists-4", "Shader-Lists-3", "../x", "a/b"):
+        with pytest.raises(ValueError):
+            data_pack.shader_feed_url(TODAYS_FEED, name)
+    assert client_feed_url(TODAYS_FEED, "shader-lists-4") == "https://feeds.visr.gg/tester/shader-lists-4.json"
+    for name in ("Shader-Lists-3", "../x", "a/b", "x" * 64):
+        assert client_feed_url(TODAYS_FEED, name) is None
 
 
 # ---- the tool's round trip ----

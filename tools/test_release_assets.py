@@ -217,9 +217,11 @@ def test_new_policy_fetches_each_target_and_shader_without_monolithic_fallback(
     assert fetched == [
         pins["profile_feed_url"] + "/ios/iPhone13,3/_.json",
         pins["profile_feed_url"] + "/tvos/AppleTV5,3/_.json",
-        pins["shader_feed_url"],
+        # the feed of this source's shader record format, beside the one the policy names
+        validation.packs.data_pack.shader_feed_url(pins["shader_feed_url"], validation.packs.SHADER_LISTS_FORMAT),
         pins["recording_feed_url"],
     ]
+    assert fetched[2] != pins["shader_feed_url"] and fetched[2].endswith("/shader-lists-3.json")
     assert verified == [
         ("profile", "ios/iPhone13,3/_"),
         ("profile", "tvos/AppleTV5,3/_"),

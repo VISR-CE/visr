@@ -660,6 +660,7 @@ def verify_feed(
     profile_target: str | None = None,
     shader_assets: dict[str, bytes] | None = None,
     shader_index_only: bool = False,
+    shader_format: str | None = None,
     recording_assets: dict[str, bytes] | None = None,
     recording_index_only: bool = False,
 ) -> dict[str, Any] | None:
@@ -673,7 +674,8 @@ def verify_feed(
         }
         compatibility = profile_feed_domain(policy) + ":" + profile_target
     elif kind == "shader":
-        compatibility = ("shader-lists-1", *packs.data_pack.SHADER_INDEX_FORMATS)
+        # one format when the caller checks the feed one build reads; any published format otherwise
+        compatibility = shader_format or ("shader-lists-1", *packs.data_pack.SHADER_INDEX_FORMATS)
     elif kind == "latest":
         compatibility = "latest-release-1"
     elif kind == "framings":
@@ -850,7 +852,8 @@ def check_feeds(policy: dict[str, Any]) -> dict[str, Any] | None:
             )
             for target in sorted(policy["profile_feed_sha256s"])
         ]
-        feeds.append(("shader", "shaders", policy["shader_feed_url"], None))
+        # the feed a build of this source reads: its own format's, beside the one the policy names
+        feeds.append(("shader", "shaders", packs.data_pack.shader_feed_url(policy["shader_feed_url"], packs.SHADER_LISTS_FORMAT), None))
     else:
         feeds.append(("profile", "profiles", policy["profile_feed_url"], None))
     if recording_feed_required(policy):
@@ -866,6 +869,8 @@ def check_feeds(policy: dict[str, Any]) -> dict[str, Any] | None:
         verified = (
             verify_feed(data, kind, policy, profile_target=profile_target)
             if profile_target is not None
+            else verify_feed(data, kind, policy, shader_format=packs.SHADER_LISTS_FORMAT)
+            if kind == "shader"
             else verify_feed(data, kind, policy)
         )
         if kind == "recording":

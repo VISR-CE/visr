@@ -39,6 +39,8 @@ MARKER = PREFIX + "publication-format.txt"
 MARKER_DATA = b"visr-signed-assets-1\n"
 RECORDING = PREFIX + "recordings.json"
 SHADER = PREFIX + "shaders.json"
+# the shader feed of each format, where the builds of that format look for it (data_pack.shader_feed_name)
+SHADER_FEEDS = {PREFIX + validation.packs.data_pack.shader_feed_name(name): name for name in validation.packs.data_pack.SHADER_INDEX_FORMATS}
 LATEST = PREFIX + "latest.json"
 FRAMINGS = PREFIX + "framings.json"
 # benchmark-catalog-2 feeds have their own names, so a build that reads recordings-GUEST.json as catalog-1 never meets one,
@@ -97,7 +99,7 @@ def allowed_asset(path: str) -> tuple[str, str | None]:
         raise ValueError("Only tester signed asset paths may be overlaid")
     if path == RECORDING or legacy.FEED_PATH.fullmatch(path) or FEED2.fullmatch(path):
         return "recording", None
-    if path == SHADER:
+    if path in SHADER_FEEDS:
         return "shader", None
     if path == LATEST:
         return "latest", None
@@ -172,6 +174,10 @@ def verify_asset(path: str, data: bytes) -> dict:
         domain = PROFILE_DIRECTORIES[directory] + ":" + target
     else:
         metadata = validation.verify_feed(data, kind, {"shader_feed_sha256": digest}, shader_index_only=True)
+        # a feed sits where the builds of its format look for it; shader-lists-1 shared the first feed's place
+        published = metadata["compatibility"] if metadata else "shader-lists-1"
+        if PREFIX + validation.packs.data_pack.shader_feed_name(published) != path:
+            raise ValueError("Shader feed filename differs from its signed format")
         if metadata:
             return metadata
         domain = "shader-lists-1"
@@ -192,23 +198,33 @@ def verify_asset(path: str, data: bytes) -> dict:
 def verify_shader_bundle(assets: dict[str, bytes]) -> None:
     """Only an authenticated index may admit compressed map bytes into publication."""
     maps = {path: raw for path, raw in assets.items() if path.startswith(PREFIX + "shader-maps/")}
-    if SHADER not in assets:
+    feeds = [path for path in SHADER_FEEDS if path in assets]
+    if not feeds:
         if maps:
             raise ValueError("Shader assets require their signed index")
         return
-    metadata = verify_asset(SHADER, assets[SHADER])
-    if metadata["compatibility"] not in validation.packs.data_pack.SHADER_INDEX_FORMATS:
+    indexes = shader_indexes(assets)
+    if not indexes:
         if maps:
             raise ValueError("Legacy shader feed cannot authenticate compressed assets")
         return
-    envelope = validation.packs.decode_json(assets[SHADER])
-    payload = validation.packs.decode_base64(envelope["payload"], validation.packs.data_pack.SHADER_INDEX_LIMIT)
-    index = validation.packs.shader_index(payload)
-    expected = {PREFIX + "shader-maps/" + descriptor[2] + ".zlib" for descriptor in index.values()}
-    if set(maps) != expected:
+    # the maps are shared by content: together the feeds of every format name exactly the published ones
+    if set(maps) != set().union(*indexes.values()):
         raise ValueError("Published shader assets differ from the signed index")
-    validation.verify_feed(assets[SHADER], "shader", {"shader_feed_sha256": hashlib.sha256(assets[SHADER]).hexdigest()},
-        shader_assets={Path(path).name: raw for path, raw in maps.items()})
+    for path in indexes:
+        validation.verify_feed(assets[path], "shader", {"shader_feed_sha256": hashlib.sha256(assets[path]).hexdigest()},
+            shader_assets={Path(name).name: raw for name, raw in maps.items()})
+
+
+def shader_indexes(assets: dict[str, bytes]) -> dict[str, set[str]]:
+    """{feed path: the map assets its signed index names} for each shader feed present that is an index"""
+    result = {}
+    for path in SHADER_FEEDS:
+        if path in assets and verify_asset(path, assets[path])["compatibility"] in validation.packs.data_pack.SHADER_INDEX_FORMATS:
+            envelope = validation.packs.decode_json(assets[path])
+            payload = validation.packs.decode_base64(envelope["payload"], validation.packs.data_pack.SHADER_INDEX_LIMIT)
+            result[path] = {PREFIX + "shader-maps/" + descriptor[2] + ".zlib" for descriptor in validation.packs.shader_index(payload).values()}
+    return result
 
 
 def recording_archive(path: str, raw: bytes) -> str | None:
@@ -368,7 +384,7 @@ def source_assets() -> dict[str, bytes]:
         name = path.relative_to(ROOT).as_posix()
         if (
             name == RECORDING
-            or name == SHADER
+            or name in SHADER_FEEDS
             or name == LATEST
             or name == FRAMINGS
             or legacy.FEED_PATH.fullmatch(name)
@@ -560,10 +576,9 @@ def stage_site(
         selected[path] = raw
     # Drop old immutable maps only after the selected index is known. Deployments
     # stage the complete set together; a new index never references partial data.
-    if SHADER in selected and verify_asset(SHADER, selected[SHADER])["compatibility"] in validation.packs.data_pack.SHADER_INDEX_FORMATS:
-        envelope = validation.packs.decode_json(selected[SHADER])
-        index = validation.packs.shader_index(validation.packs.decode_base64(envelope["payload"], 65536))
-        keep = {PREFIX + "shader-maps/" + item[2] + ".zlib" for item in index.values()}
+    indexes = shader_indexes(selected)
+    if indexes:
+        keep = set().union(*indexes.values())
         selected = {path: raw for path, raw in selected.items() if not path.startswith(PREFIX + "shader-maps/") or path in keep}
     # Likewise for recording archives: keep only those a selected benchmark-catalog-2 feed names.
     referenced = {recording_archive(path, raw) for path, raw in selected.items()} - {None}

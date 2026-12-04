@@ -8,6 +8,7 @@
      shader-record canonical --out FOLDER FOLDER
      shader-record merge --out FOLDER LISTS FOLDER...
      shader-record feed --format FORMAT --out FOLDER FOLDER
+     shader-record feed-url URL [FORMAT]
 
    Folders hold MAP.txt files. Exit 0 on success, 1 when a record is refused or a file cannot be written, 2 on
    usage. Nothing is written to --out unless every map succeeds (merge, canonical, feed). */
@@ -29,7 +30,7 @@ static int usage(void)
 	fputs("usage: shader-record fields [--markdown] | explain FILE|LINE [HASH] | check [--lint] FOLDER [BASE] |\n"
 		"       close --out FOLDER [--report FILE] [--base FOLDER]... [--also FOLDER]... DELTA... |\n"
 		"       canonical --out FOLDER FOLDER | merge --out FOLDER LISTS FOLDER... |\n"
-		"       feed --format FORMAT --out FOLDER FOLDER\n", stderr);
+		"       feed --format FORMAT --out FOLDER FOLDER | feed-url URL [FORMAT]\n", stderr);
 	return 2;
 }
 
@@ -809,6 +810,23 @@ static int command_feed(int argc, char **argv)
 	return ok ? 0 : 1;
 }
 
+/* the URL of the feed a build of FORMAT (this source's when not given) reads, from the URL a build is given: the
+   app's own rule (host_shader_feed_url) */
+static int command_feed_url(int argc, char **argv)
+{
+	char url[2048];
+
+	if (argc < 1 || argc > 2)
+		return usage();
+	if (!host_shader_feed_url(argv[0], argc == 2 ? argv[1] : SHADER_RECORD_FORMAT, url, sizeof(url)))
+	{
+		fprintf(stderr, "%s: no feed URL for %s\n", argv[0], argc == 2 ? argv[1] : SHADER_RECORD_FORMAT);
+		return 1;
+	}
+	puts(url);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2)
@@ -820,5 +838,6 @@ int main(int argc, char **argv)
 	if (!strcmp(argv[1], "canonical")) return command_rebuild(argc - 2, argv + 2, 1);
 	if (!strcmp(argv[1], "merge")) return command_rebuild(argc - 2, argv + 2, 0);
 	if (!strcmp(argv[1], "feed")) return command_feed(argc - 2, argv + 2);
+	if (!strcmp(argv[1], "feed-url")) return command_feed_url(argc - 2, argv + 2);
 	return usage();
 }

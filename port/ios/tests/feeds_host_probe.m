@@ -119,9 +119,12 @@ int main(int argc, char **argv)
         feedHost = @(argv[1]); localBase = [NSString stringWithFormat:@"http://127.0.0.1:%s", argv[2]]; key = hex(argv[3]);
         // "-" for the profile directory skips the shard check: the source reads a generation not published yet
         BOOL skipProfile = strcmp(argv[4], "-") == 0;
-        // "-" for the shader feed skips its checks: the source reads a shader record format not published yet
+        // "-" for the shader feed skips its checks: the source reads a shader record format not published yet.
+        // Otherwise it is the URL a build is given, and the feed read is its own format's, derived as the app does.
         BOOL skipShaders = strcmp(argv[5], "-") == 0;
-        NSURL *profileBase = [NSURL URLWithString:skipProfile ? @"https://invalid/" : @(argv[4])], *shaders = [NSURL URLWithString:skipShaders ? @"https://invalid/" : @(argv[5])], *recordings = [NSURL URLWithString:@(argv[6])];
+        char ownShaders[2048] = "https://invalid/";
+        if (!skipShaders) CHECK(host_shader_feed_url(argv[5], HOST_SHADER_PACK_COMPATIBILITY, ownShaders, sizeof(ownShaders)), "the shader feed URL gives this format's feed URL");
+        NSURL *profileBase = [NSURL URLWithString:skipProfile ? @"https://invalid/" : @(argv[4])], *shaders = [NSURL URLWithString:@(ownShaders)], *recordings = [NSURL URLWithString:@(argv[6])];
         NSString *recordingCompatibility = @(argv[7]);
         requested = [NSMutableArray array]; foreign = [NSMutableArray array];
         CHECK(key.length == 32, "the build's data-pack key is 32 bytes");
@@ -145,7 +148,7 @@ int main(int argc, char **argv)
         CHECK(profileFolder != nil, "the iPhone 17 Pro's device-profile shard downloads, verifies and activates");
         }
 
-        if (skipShaders) printf("SKIP: the shader index check; the release policy's feed is in an older shader record format\n");
+        if (skipShaders) printf("SKIP: the shader index check; no feed in this source's shader record format is published yet\n");
         else {
         NSString *shaderFolder = fetched(@"shaders", @HOST_SHADER_PACK_COMPATIBILITY, shaders, ^BOOL(NSString *folder, NSError **error) {
             (void)error; return host_shader_pack_validate(folder.fileSystemRepresentation, NULL, NULL);

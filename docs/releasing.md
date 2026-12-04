@@ -64,8 +64,8 @@ Configure `RELEASE_BUILD_POLICY` as a JSON object with the required fields below
 | `host_profile_sha256` | Host profile SHA-256 from the probe |
 | `profile_feed_url` | Mutable HTTPS base directory for device-keyed signed tester profiles, ending in this source's generation directory (`device-profiles-5`) |
 | `profile_feed_sha256s` | Object mapping each canonical `platform/model/chip-key` to the SHA-256 of its reviewed envelope |
-| `shader_feed_url` | Mutable HTTPS endpoint for signed additive shader lists |
-| `shader_feed_sha256` | SHA-256 of the reviewed shader envelope |
+| `shader_feed_url` | Mutable HTTPS endpoint for signed additive shader lists: the `shaders.json` URL, from which a build derives the feed of its own shader record format (`docs/data-packs.md`, "Additive shader lists") |
+| `shader_feed_sha256` | SHA-256 of the reviewed shader envelope in the release's own format, the one its builds read |
 | `recording_feed_url` | Mutable HTTPS endpoint for the signed tester recording feed for this guest |
 | `recording_feed_sha256` | SHA-256 of the exact envelope reviewed for this release |
 | `benchmark_upload` | Optional string, either `on` or `off`; omitted means `off` |

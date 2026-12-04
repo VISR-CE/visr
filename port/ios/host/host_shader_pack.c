@@ -165,6 +165,18 @@ int host_shader_list_merge(const char *base, size_t base_size, const char *addit
 {
     return merge(base,base_size,"base",additions,additions_size,"additions",NULL,merged,merged_size);
 }
+int host_shader_feed_url(const char *given, const char *format, char *url, size_t size)
+{
+    const char *path = strstr(given, "://"), *name = strrchr(given, '/');
+    size_t directory, length = strlen(format);
+    /* a file name after the host: "https://host/file" at least */
+    if (!path || !(path = strchr(path + 3, '/')) || !name || name < path || !name[1]) return 0;
+    if (!strcmp(format, SHADER_RECORD_FORMAT_BEFORE_ROLES) || !strcmp(format, "shader-lists-1"))
+        return (size_t)snprintf(url, size, "%s", given) < size;
+    if (!length || length > 63 || strspn(format, "abcdefghijklmnopqrstuvwxyz0123456789-") != length) return 0;
+    directory = (size_t)(name - given) + 1;
+    return (size_t)snprintf(url, size, "%.*s%s.json", (int)directory, given, format) < size;
+}
 int host_shader_map_name_valid(const char *name)
 {
     size_t n = strlen(name);

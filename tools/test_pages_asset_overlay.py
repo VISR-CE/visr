@@ -24,11 +24,14 @@ def test_only_signed_asset_paths_are_admitted():
     assert overlay.allowed_asset(PROFILE_2.replace("/device-profiles-2/", "/device-profiles-4/")) == ("profile", "ios/iPhone18,1/_")
     assert overlay.allowed_asset(PROFILE_2.replace("/device-profiles-2/", "/device-profiles-5/")) == ("profile", "ios/iPhone18,1/_")
     assert overlay.allowed_asset(SHADER) == ("shader", None)
+    assert overlay.allowed_asset(SHADER.replace("shaders.json", "shader-lists-3.json")) == ("shader", None)
     assert overlay.allowed_asset(RECORDING) == ("recording", None)
     for path in [
         "docs/site/index.html",
         "docs/site/packs/tester/publication.json",
         "docs/site/packs/stable/shaders.json",
+        SHADER.replace("shaders.json", "shader-lists-2.json"),
+        SHADER.replace("shaders.json", "shader-lists-4.json"),
         PROFILE.replace("iPhone18,1", ".."),
         PROFILE.replace("/_", "/Apple-M4"),
         PROFILE.replace("/profiles/", "/device-profiles-7/"),
@@ -208,6 +211,53 @@ def test_real_signed_shaders_and_profile_shards_bind_the_path(tmp_path, monkeypa
         overlay.verify_asset(PROFILE.replace("iPhone18,1", "iPhone18,2"), profile)
     with pytest.raises(ValueError, match="compatibility"):
         overlay.verify_asset(SHADER, profile)
+
+
+def test_a_shader_feed_is_bound_to_its_formats_path_and_the_maps_to_every_index(tmp_path, monkeypatch):
+    """a build of format N fetches a feed of format M: each format's feed has one path, the one its builds derive,
+    and the shared maps are exactly those the feeds of all formats name"""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from tools import data_pack
+    from tools import release_validation as validation
+
+    seed = tmp_path / "seed"
+    seed.write_bytes(bytes(range(32)))
+    seed.chmod(0o600)
+    public = Ed25519PrivateKey.from_private_bytes(bytes(range(32))).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+    monkeypatch.setattr(validation, "DATA_PACK_PUBLIC_KEY", public)
+    pipeline = "pipeline 0000000000000001.0.0 2fba1332b14beb55 0 0 0 0 15 15 1 " + "00" * 16 + " 0 0"
+    source = tmp_path / "lists"
+    source.mkdir()
+    (source / "a10.txt").write_text("vs 0000000000000001 0 0\nps 2fba1332b14beb55 " + "00" * 252 + f"\n{pipeline}\n{pipeline} 4\n")
+    (source / "b30.txt").write_text("vs 0000000000000001 0 0\n")
+    assets, paths = {}, {}
+    for compatibility in data_pack.SHADER_INDEX_FORMATS:
+        output = tmp_path / compatibility / data_pack.shader_feed_name(compatibility)
+        output.parent.mkdir()
+        data_pack.main(["--kind", "shaders", "--channel", "tester", "--sequence", "1", "--compatibility", compatibility,
+                        "--input", str(source), "--output", str(output), "--signing-key", str(seed), "--released-apps", "skip"])
+        paths[compatibility] = overlay.PREFIX + output.name
+        assets[paths[compatibility]] = output.read_bytes()
+        for path in (output.parent / "shader-maps").iterdir():
+            assets[overlay.PREFIX + "shader-maps/" + path.name] = path.read_bytes()
+    assert paths == {"shader-lists-2": SHADER, "shader-lists-3": overlay.PREFIX + "shader-lists-3.json"}
+    assert set(overlay.SHADER_FEEDS) == set(paths.values())
+    for compatibility, path in paths.items():
+        assert overlay.verify_asset(path, assets[path])["compatibility"] == compatibility
+        other = next(value for value in paths.values() if value != path)
+        with pytest.raises(ValueError, match="filename differs from its signed format"):
+            overlay.verify_asset(other, assets[path])
+    # b30 is one map in both formats; a10 differs (ROLES dropped for the older builds), so three maps in all
+    maps = {path for path in assets if "/shader-maps/" in path}
+    indexes = overlay.shader_indexes(assets)
+    assert len(maps) == 3 and len(indexes[paths["shader-lists-2"]] & indexes[paths["shader-lists-3"]]) == 1
+    overlay.verify_shader_bundle(assets)
+    only_new = next(iter(indexes[paths["shader-lists-3"]] - indexes[paths["shader-lists-2"]]))
+    with pytest.raises(ValueError):
+        overlay.verify_shader_bundle({path: raw for path, raw in assets.items() if path != only_new})
+    with pytest.raises(ValueError, match="differ from the signed index"):
+        overlay.verify_shader_bundle({path: raw for path, raw in assets.items() if path != paths["shader-lists-3"]})
 
 
 def test_real_signed_recording_catalog_binds_filename_guest(tmp_path, monkeypatch):

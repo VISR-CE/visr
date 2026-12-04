@@ -291,7 +291,7 @@ def shader_pack_probe():
 
 
 def shader_record_tool():
-    """tools for shader record files: check, explain, close, canonical, merge, feed, fields (docs/data-packs.md)"""
+    """tools for shader record files: check, explain, close, canonical, merge, feed, feed-url, fields (docs/data-packs.md)"""
     return helper("shader-record", ["port/ios/tests/shader_record_tool.c", "port/runtime/shader_record_close.c",
                                     *SHADER_RECORD_SOURCES], dependencies=SHADER_RECORD_HEADERS)
 
@@ -318,6 +318,26 @@ SHADER_FEED_CUTOFFS = {"visr-v0.7.0": "shader-lists-3"}
 SHADER_INDEX_FORMATS = (SHADER_FEED_FLOOR_FORMAT, *SHADER_FEED_CUTOFFS.values())
 # where the release tags are read from (a test points it at a checkout without tags)
 RELEASE_REPOSITORY = ROOT
+
+
+def shader_feed_name(compatibility, given="shaders.json"):
+    """The file a feed of this format is published as, beside the others: the floor's format (and shader-lists-1)
+    keeps the name builds have always been given, and every later format is FORMAT.json. The app's rule
+    (host_shader_feed_url in host_shader_pack.c); a test holds the two together."""
+    if compatibility in ("shader-lists-1", SHADER_FEED_FLOOR_FORMAT):
+        return given
+    if compatibility not in SHADER_FEED_CUTOFFS.values():
+        raise ValueError(f"no release reads {compatibility} shader feeds")
+    return compatibility + ".json"
+
+
+def shader_feed_url(given, compatibility):
+    """The URL of the feed a build of this format reads, from the shader feed URL builds are given (a release
+    policy's shader_feed_url, a build's --shader-feed-url): unchanged for the floor's format."""
+    directory, separator, name = given.rpartition("/")
+    if not separator or not name or "://" not in directory + separator or directory.endswith(":/"):
+        raise ValueError("a shader feed URL names a file: " + given)
+    return directory + separator + shader_feed_name(compatibility, name)
 
 
 def release_version(tag):
@@ -773,6 +793,10 @@ def main(arguments=None):
             raise ValueError(f"device arguments require a {signable} compatibility")
         files = snapshot(args.input, args.kind, args.compatibility)
         if args.kind == "shaders":
+            # a feed is published where the builds of its format look for it
+            if args.output.name != shader_feed_name(args.compatibility):
+                raise ValueError(f"a {args.compatibility} shader feed is published as {shader_feed_name(args.compatibility)}, "
+                                 f"not {args.output.name}")
             files = shader_feed_files(files, args.compatibility)
             with tempfile.TemporaryDirectory(prefix="visr-released-shader-snapshot-") as temporary:
                 for name, content in files.items():

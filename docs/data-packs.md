@@ -75,13 +75,13 @@ To roll a profile back, revert it on `main`, bump the revision and sign again: a
 
 ## Additive shader lists
 
-A shader feed uses kind `shaders` and a compatibility equal to the shader record format of the builds that read it, independently of the replay guest hash: `shader-lists-3` from 0.7.0, `shader-lists-2` for every release before it. A build reads feeds of its own format alone. The source and bundled map-specific `.txt` lists stay plain text. The publisher emits a small signed index and compressed per-map downloads, with complete vertex and pixel dependencies for every pipeline in that map. Prepare additions from correctly attributed captures; do not assign mixed UI or multiplayer pipelines to another map.
+A shader feed uses kind `shaders` and a compatibility equal to the shader record format of the builds that read it, independently of the replay guest hash: `shader-lists-3` from 0.7.0, `shader-lists-2` for every release before it. A build reads feeds of its own format alone, and each format's feed has its own file beside the others: `shaders.json` for `shader-lists-2`, the URL every release before 0.7.0 was built with, and `FORMAT.json` (`shader-lists-3.json`) for each later format. A build is still given the `shaders.json` URL (`--shader-feed-url`, a release policy's `shader_feed_url`) and derives its own format's URL from it in one place, `host_shader_feed_url`; `shader_feed_url` in `tools/data_pack.py` is the same rule for the tools, and a test holds the two together. The compressed maps in `shader-maps/` are shared by every format. The source and bundled map-specific `.txt` lists stay plain text. The publisher emits a small signed index and compressed per-map downloads, with complete vertex and pixel dependencies for every pipeline in that map. Prepare additions from correctly attributed captures; do not assign mixed UI or multiplayer pipelines to another map.
 
 ```sh
 python3 tools/data_pack.py --kind shaders --channel tester \
   --sequence 1 --compatibility shader-lists-3 \
   --input /private/path/validated-shader-additions \
-  --signing-key /private/path/signing-seed --output shaders.json
+  --signing-key /private/path/signing-seed --output shader-lists-3.json
 ```
 
 The native validator checks descriptor shapes and ranges, 252-byte pixel keys and their FNV-1a hashes, vertex variants and packed masks, attribute formats, four-bit border masks, legacy alpha defaults, and map-local pipeline dependencies. Conflicting shader definitions are rejected. Each snapshot allows at most 32 maps, 4 MiB per decoded file, 16 MiB total decoded files, and a 64 KiB index envelope. Compressed downloads allow at most 4 MiB per map and 16 MiB total. Each map permits at most 8192 descriptors. The bundled and downloaded union permits at most 16384 descriptors per map.
@@ -94,7 +94,7 @@ The publisher writes compressed assets before atomically replacing its local ind
 
 Offline publication tools can still validate `shader-lists-1` envelopes. Releases before 0.7.0 require a `shader-lists-2` feed at the existing shader URL.
 
-The same input folder serves both formats. With `--compatibility shader-lists-2` the publisher writes each map as those builds read it: `ROLES` is dropped from every pipeline line and the records are sorted and deduplicated again (`shader-record feed`), so pipelines that differed only in `ROLES` become one line. A map without a `ROLES` field is published with the same bytes in both formats.
+The same input folder serves both formats. With `--compatibility shader-lists-2` the publisher writes each map as those builds read it: `ROLES` is dropped from every pipeline line and the records are sorted and deduplicated again (`shader-record feed`), so pipelines that differed only in `ROLES` become one line. A map without a `ROLES` field is published with the same bytes in both formats. The publisher refuses an `--output` whose file name is not the format's (`shaders.json` for `shader-lists-2`), the site overlay refuses a feed whose signed format differs from its file name, and release validation fetches and pins the feed of the release's own format.
 
 ### Shader records
 
@@ -174,6 +174,7 @@ A file is **closed** when every pipeline's vertex and pixel records are in the s
 | `canonical --out FOLDER FOLDER` | rewrites every list in canonical form and order |
 | `merge --out FOLDER LISTS FOLDER...` | the union of LISTS and the folders, closed and checked; writes nothing unless every map passes |
 | `feed --format FORMAT --out FOLDER FOLDER` | writes each map as a feed of FORMAT holds it: for `shader-lists-2`, `ROLES` dropped from every pipeline, then sorted and deduplicated; a map the format leaves unchanged is copied byte for byte |
+| `feed-url URL [FORMAT]` | the URL of the feed a build of FORMAT (this source's by default) reads, from the shader feed URL a build is given |
 | `fields [--markdown]` | the field table |
 
 `tools/shader_lists.py merge` and `canonicalize` call `merge` and `canonical`, and change `port/shader-lists` only when the tool exits 0.

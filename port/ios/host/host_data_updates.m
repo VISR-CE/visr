@@ -229,6 +229,17 @@ static NSURL *profileFeedURL(NSString *base, const struct host_device *device)
     return [url URLByAppendingPathExtension:@"json"];
 }
 
+/* The shader feed this build reads: the one for its own shader record format, from the URL the build was given
+   (host_shader_feed_url). nil when the build has no feed URL. */
+static NSURL *shaderFeedURL(void)
+{
+    NSString *given = [NSBundle.mainBundle objectForInfoDictionaryKey:@"HaloShaderFeedURL"];
+    char url[2048];
+    if (![given isKindOfClass:NSString.class] || !given.length ||
+        !host_shader_feed_url(given.UTF8String, HOST_SHADER_PACK_COMPATIBILITY, url, sizeof(url))) return nil;
+    return [NSURL URLWithString:@(url)];
+}
+
 /* Read selected additions into immutable, bounded map bytes before starting a background check.
    Both size/read calls from the guest therefore observe exactly the same union for the launch. */
 static NSDictionary *snapshotShaderLists(NSString *folder, NSString *bundled)
@@ -296,8 +307,8 @@ static void initializeLegacy(void)
                 [profiles checkForUpdateAtURL:targetURL];
                 startProfileRefreshTimer(targetURL);
             }
-            NSString *shaderURL = [NSBundle.mainBundle objectForInfoDictionaryKey:@"HaloShaderFeedURL"];
-            if (shaderURL.length) [shaders checkForUpdateAtURL:[NSURL URLWithString:shaderURL]];
+            NSURL *shaderURL = shaderFeedURL();
+            if (shaderURL) [shaders checkForUpdateAtURL:shaderURL];
             if (recordingURL.length) [recordings checkForUpdateAtURL:[NSURL URLWithString:recordingURL]];
         }
     });
@@ -765,8 +776,8 @@ static void initializeMenu(struct host_device device)
                 NSDictionary *fallback = snapshotIdentity(@{@"folder": bundled, @"metadata": [shaders metadata]});
                 @synchronized(selectionLock()) { if (!shaderIdentity) shaderIdentity = fallback; }
             }
-            NSString *url = [NSBundle.mainBundle objectForInfoDictionaryKey:@"HaloShaderFeedURL"];
-            if (key.length == 32 && url.length) [shaders checkForUpdateAtURL:[NSURL URLWithString:url]];
+            NSURL *url = shaderFeedURL();
+            if (key.length == 32 && url) [shaders checkForUpdateAtURL:url];
         });
     });
     static nw_path_monitor_t monitor;
