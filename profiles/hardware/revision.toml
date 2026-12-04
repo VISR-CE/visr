@@ -1,5 +1,5 @@
 # The device profile set's revision (docs/data-packs.md, "Profile revisions"). After changing any profile
 # or the hardware catalog, run python3 tools/profile_revision.py --bump.
 schema = 1
-revision = 49
-sha256 = "17c65692fa16b6d59b78713394fd1e54ba0200bb1b7427da050ab700e00d8f06"
+revision = 50
+sha256 = "d07930d23d95b18e7b89c7abaa36ac9a768f3e6a2243fc862da15e1251400834"
