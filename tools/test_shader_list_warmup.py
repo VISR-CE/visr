@@ -46,6 +46,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
 #include <stdlib.h>
 #include <string.h>
 #include "gpu.h"
+#include "../../runtime/shader_record.h"
 typedef int BOOL;
 #define TRUE 1
 #define FALSE 0
