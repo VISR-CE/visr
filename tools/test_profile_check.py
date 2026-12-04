@@ -129,6 +129,34 @@ assert problems(VARIABLE.replace("shadow_map_size = 128\n", 'shadow_map_size = 1
 refused(GOOD.replace("[display]\n", '[display]\neffect_limits = "xbox"\n', 1), "display.effect_limits is valid only in [variable.display]")
 refused(SCENE.replace("render_scale = 0.75", 'render_scale = 0.75\neffect_limits = "xbox"'), "valid only in [variable.display]")
 refused(VARIABLE.replace("shadow_map_size = 128\n", 'shadow_map_size = 128\neffect_limits = "half"\n', 1) + LIMITS, "effect_limits")
+# the extended late start only where one frame is in flight: frames_in_flight_at_30 = "1" beside it and a frame
+# rate of 30 or lower in force (the pacer's exemption for a frame behind the GPU has no limit with two)
+LATE = GOOD.replace("render_height = 540", 'render_height = 540\nframe_rate = "30"') + '''[variable.display]
+frames_in_flight_at_30 = "1"
+late_start = "extended"
+[evidence."display.frame_rate"]
+basis = "assumed"
+why = "The floor rate is the one this device holds."
+[evidence."variable.display.frames_in_flight_at_30"]
+basis = "assumed"
+why = "One frame in flight shows input sooner at 30."
+[evidence."variable.display.late_start"]
+basis = "assumed"
+why = "Starting late shows input sooner at 30."
+'''
+assert problems(LATE)[0] == []
+assert problems(LATE.replace('late_start = "extended"', 'late_start = "true"'))[0] == []
+assert problems(LATE.replace('frame_rate = "30"', 'frame_rate = "60"').replace(
+    '[variable.display]', '[variable.display]\nframe_rate = "30"').replace(
+    '[evidence."variable.display.late_start"]', '[evidence."variable.display.frame_rate"]\nbasis = "assumed"\n'
+    'why = "Big games hold 30 on this device."\n[evidence."variable.display.late_start"]'))[0] == []
+for value in ("extended", "extended_all"):
+    refused(LATE.replace('frames_in_flight_at_30 = "1"', 'frames_in_flight_at_30 = "2"').replace("extended", value),
+            f"variable.display.late_start = '{value}': needs frames_in_flight_at_30")
+refused(LATE.replace('frame_rate = "30"', 'frame_rate = "60"'), "needs a frame rate of 30 or lower")
+refused(LATE.replace('render_height = 540\nframe_rate = "30"', "render_height = 540").split('[evidence."display.frame_rate"]')[0]
+        + '[evidence."variable.display.frames_in_flight_at_30"]' + LATE.split('[evidence."variable.display.frames_in_flight_at_30"]')[1],
+        "needs a frame rate of 30 or lower")
 # (every such setting is a variable-context setting; the app's validators read the same list: profile_probe.c and
 # config_origins_probe.c test what they do with it)
 assert profile_check.variable_only_keys() == {"display.effect_limits", "display.encode_thread"} <= profile_check.variable_keys()

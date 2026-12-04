@@ -19,6 +19,7 @@ KEYS = ROOT / "port/linux/src/port_profile_keys.h"
 PLATFORMS = ("ios", "tvos", "visionos", "mac")
 BASES = ("measured", "assumed", "inherited")
 STATUSES = ("tested", "provisional", "below target")
+EXTENDED_LATE_START = ("extended", "extended_all")
 # what a profile's top level may hold besides its settings' sections
 FIELDS = {"schema", "name", "kind", "status", "match", "evidence", "scene", "external", "variable"}
 # the scene classes a build reads; "gameplay" is the profile's own values, and a class keyed to a level or a
@@ -135,6 +136,20 @@ def value_problem(name, value, key):
 PRODUCT_PLATFORMS = {"iPhone": "ios", "iPad": "ios", "AppleTV": "tvos", "RealityDevice": "visionos"}
 MAC_TIERS = ("", " Pro", " Max", " Ultra")
 MAXIMUM_GENERATION = 1000000
+
+
+def extended_late_start_problem(values, base):
+    """why a table of display settings may not ask for the extended late start, or None: with two frames on their
+    way to the display the frame pacer leaves a frame that waited behind the GPU out of its late budget, without a
+    limit (frame_pacer_extended_shown in port/ios/host/frame_pacer.h), so a profile may ask for it only where one
+    frame is in flight: frames_in_flight_at_30 = "1" in the same table, at a frame rate of 30 or lower (the table's
+    own, or the profile's [display] one). Drop this rule when the pacer bounds that exemption."""
+    rate = values.get("frame_rate", base.get("frame_rate") if isinstance(base, dict) else None)
+    if values.get("frames_in_flight_at_30") != "1":
+        return 'needs frames_in_flight_at_30 = "1" in the same table (one frame in flight)'
+    if not isinstance(rate, str) or not rate.isdigit() or int(rate) > 30:
+        return "needs a frame rate of 30 or lower, where frames_in_flight_at_30 applies"
+    return None
 
 
 def newer_rule(match):
@@ -269,6 +284,10 @@ def check_profile(path, keys, drop_in=False, scenes=None):
                 problem = value_problem(name, value, keys[name])
                 if problem:
                     problems.append(f"{shown} = {value!r}: {problem}")
+                elif name == "display.late_start" and value in EXTENDED_LATE_START:
+                    problem = extended_late_start_problem(values, table.get("display"))
+                    if problem:
+                        problems.append(f"{shown} = {value!r}: {problem}")
                 settings.append(shown)
 
     def check_context(context, external=False):
