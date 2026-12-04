@@ -139,13 +139,15 @@ A row is WIDTH bits at SHIFT holding 0..MAXIMUM, and SHADER_RECORD_ROLE_<name> i
 differ only in ROLES are two records: one pipeline can be drawn in two roles. A bit keeps its meaning for as
 long as SHADER_RECORD_FORMAT keeps its name. */
 #define SHADER_RECORD_ROLES(X) \
-	X(TARGET, 0, 2, 2, "the target's kind: 0 not known, 1 the scene's color, 2 a plain BGRA8 target; 3 is refused") \
+	X(TARGET, 0, 2, 2, "the target's kind: 0 not known, 1 a plain BGRA8 target, 2 the scene's color; 3 is refused") \
 	X(HUD, 2, 1, 1, "a HUD or UI draw") \
 	X(DYNAMIC_LIGHT, 3, 1, 1, "a dynamic light's draw") \
 	X(TRACED_SHADOW, 4, 1, 1, "a traced object shadow's apply draw") \
-	X(HDR, 5, 1, 1, "a draw in the HDR phase") \
-	X(SCREEN_EFFECT_FIRST, 6, 1, 1, "a HUD screen effect's first pass") \
-	X(SCREEN_EFFECT_LAST, 7, 1, 1, "a HUD screen effect's last pass") \
+	X(HDR, 5, 1, 1, "a draw between the level's fog boundary and the HUD (the HDR phase), recorded whether HDR is on or not") \
+	X(SCREEN_EFFECT_FIRST, 6, 1, 1, \
+		"the first pass of a HUD screen effect whose passes keep the scene's range (no light enhancement)") \
+	X(SCREEN_EFFECT_LAST, 7, 1, 1, \
+		"the last pass of a HUD screen effect whose passes keep the scene's range (no light enhancement)") \
 	X(LIGHTMAP_SELF_ILLUMINATION, 8, 1, 1, "the environment lightmap pass with self-illumination") \
 	X(SAMPLES_SCENE, 9, 4, 15, "stages 0-3 sample the scene's own targets, one bit per stage from stage 0")
 
@@ -153,8 +155,9 @@ long as SHADER_RECORD_FORMAT keeps its name. */
 	SHADER_RECORD_ROLE_##name = ((1 << (width)) - 1) << (shift),
 enum { SHADER_RECORD_ROLES(SHADER_RECORD_ROLE_MASK) SHADER_RECORD_ROLES_MAX = 0x1fff };
 #undef SHADER_RECORD_ROLE_MASK
-/* the values of SHADER_RECORD_ROLE_TARGET */
-enum { SHADER_RECORD_TARGET_UNKNOWN, SHADER_RECORD_TARGET_SCENE, SHADER_RECORD_TARGET_BGRA8 };
+/* the values of SHADER_RECORD_ROLE_TARGET. 1 is the plain target because lines recorded before the format had
+a fourteenth field of 1 for a target that is not the scene's, and they keep that meaning. */
+enum { SHADER_RECORD_TARGET_UNKNOWN, SHADER_RECORD_TARGET_BGRA8, SHADER_RECORD_TARGET_SCENE };
 /* SHADER_RECORD_ROLE_SAMPLES_SCENE's bit for one stage, 0-3 */
 #define SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(stage) (1 << (9 + (stage)))
 

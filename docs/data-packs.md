@@ -141,13 +141,13 @@ The bits of `roles`:
 
 | Bits | Name | Meaning | Legal values |
 |---|---|---|---|
-| 0-1 | `SHADER_RECORD_ROLE_TARGET` | the target's kind: 0 not known, 1 the scene's color, 2 a plain BGRA8 target; 3 is refused | 0-2 |
+| 0-1 | `SHADER_RECORD_ROLE_TARGET` | the target's kind: 0 not known, 1 a plain BGRA8 target, 2 the scene's color; 3 is refused | 0-2 |
 | 2 | `SHADER_RECORD_ROLE_HUD` | a HUD or UI draw | 0-1 |
 | 3 | `SHADER_RECORD_ROLE_DYNAMIC_LIGHT` | a dynamic light's draw | 0-1 |
 | 4 | `SHADER_RECORD_ROLE_TRACED_SHADOW` | a traced object shadow's apply draw | 0-1 |
-| 5 | `SHADER_RECORD_ROLE_HDR` | a draw in the HDR phase | 0-1 |
-| 6 | `SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST` | a HUD screen effect's first pass | 0-1 |
-| 7 | `SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST` | a HUD screen effect's last pass | 0-1 |
+| 5 | `SHADER_RECORD_ROLE_HDR` | a draw between the level's fog boundary and the HUD (the HDR phase), recorded whether HDR is on or not | 0-1 |
+| 6 | `SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST` | the first pass of a HUD screen effect whose passes keep the scene's range (no light enhancement) | 0-1 |
+| 7 | `SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST` | the last pass of a HUD screen effect whose passes keep the scene's range (no light enhancement) | 0-1 |
 | 8 | `SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION` | the environment lightmap pass with self-illumination | 0-1 |
 | 9-12 | `SHADER_RECORD_ROLE_SAMPLES_SCENE` | stages 0-3 sample the scene's own targets, one bit per stage from stage 0 | 0-15 |
 <!-- /shader-record fields -->

@@ -240,17 +240,32 @@ PINNED_ROLES = [
     ("SHADER_RECORD_ROLE_SAMPLES_SCENE", 9, 4, 15),
 ]
 PINNED_FORMAT = "shader-lists-3"
+PINNED_MEANINGS = {
+    "SHADER_RECORD_ROLE_TARGET": "the target's kind: 0 not known, 1 a plain BGRA8 target, 2 the scene's color; 3 is refused",
+    "SHADER_RECORD_ROLE_HUD": "a HUD or UI draw",
+    "SHADER_RECORD_ROLE_DYNAMIC_LIGHT": "a dynamic light's draw",
+    "SHADER_RECORD_ROLE_TRACED_SHADOW": "a traced object shadow's apply draw",
+    "SHADER_RECORD_ROLE_HDR": "a draw between the level's fog boundary and the HUD (the HDR phase), recorded whether HDR is on or not",
+    "SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST": "the first pass of a HUD screen effect whose passes keep the scene's range (no light enhancement)",
+    "SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST": "the last pass of a HUD screen effect whose passes keep the scene's range (no light enhancement)",
+    "SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION": "the environment lightmap pass with self-illumination",
+    "SHADER_RECORD_ROLE_SAMPLES_SCENE": "stages 0-3 sample the scene's own targets, one bit per stage from stage 0",
+}
 
 
 def test_the_role_bits_are_pinned_against_the_header(tmp_path):
     header = (ROOT / "port/runtime/shader_record.h").read_text()
     assert re.search(r'#define SHADER_RECORD_FORMAT "([^"]+)"', header)[1] == PINNED_FORMAT
-    rows = re.findall(r"^\tX\((\w+), (\d+), (\d+), (\d+), \"", header[header.index("#define SHADER_RECORD_ROLES(X)"):], re.M)
+    rows = re.findall(r"^\tX\((\w+), (\d+), (\d+), (\d+), (?:\\\n\t\t)?\"", header[header.index("#define SHADER_RECORD_ROLES(X)"):], re.M)
     assert [("SHADER_RECORD_ROLE_" + name, int(shift), int(width), int(maximum)) for name, shift, width, maximum in rows] == PINNED_ROLES
     printed = [line.split("\t")[1:] for line in run("fields", check=True).stdout.splitlines() if line.startswith("role\t")]
     assert [(name, int(shift), int(width), int(maximum)) for name, shift, width, maximum in printed] == PINNED_ROLES
+    markdown = run("fields", "--markdown", check=True).stdout
+    for name, meaning in PINNED_MEANINGS.items():
+        assert f"| `{name}` | {meaning} |" in markdown, name
     assert ["pipeline", "roles", str(ROLES_MAX)] in [line.split("\t") for line in run("fields", check=True).stdout.splitlines()]
-    # the constants code uses are the table's masks, and the target's values are 0, 1 and 2
+    # the constants code uses are the table's masks; the target's kinds are 0 not known, 1 a plain BGRA8 target (what
+    # a fourteenth field of 1 meant in lines recorded before the format) and 2 the scene's color
     source = tmp_path / "roles.c"
     source.write_text(f'#include <stdio.h>\n#include "{ROOT / "port/runtime/shader_record.h"}"\nint main(void)\n{{\n'
                       + "".join(f'\tprintf("%d\\n", {name});\n' for name, _, _, _ in PINNED_ROLES)
@@ -261,7 +276,7 @@ def test_the_role_bits_are_pinned_against_the_header(tmp_path):
     binary = tmp_path / "roles"
     cc.build([source], output=binary, std="c11")
     out = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.splitlines()
-    assert out == [str(((1 << width) - 1) << shift) for _, shift, width, _ in PINNED_ROLES] + [f"{ROLES_MAX} 0 1 2", "512 4096"]
+    assert out == [str(((1 << width) - 1) << shift) for _, shift, width, _ in PINNED_ROLES] + [f"{ROLES_MAX} 0 2 1", "512 4096"]
 
 
 def real_files():
