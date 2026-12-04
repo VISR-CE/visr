@@ -1088,6 +1088,8 @@ int main(int argc, char **argv)
 			{ "120 Hz link, 30, one in flight", P120, P120, 4.0, 1, 0.0, 2.0 },
 			{ "120 Hz link, 60, two in flight", P120, P120, 2.0, 2, 0.0, 2.0 },
 			{ "60 Hz, 20, one in flight", P60, P60, 3.0, 1, 0.0, 2.0 },
+			{ "60 Hz, 60, one in flight", P60, P60, 1.0, 1, 0.0, 2.0 },
+			{ "60 Hz, 60, two in flight", P60, P60, 1.0, 2, 0.0, 2.0 },
 			{ "60 Hz, 30 by a timer, two in flight", P60, P60, 2.0, 2, 2.0 * P60 + 0.00001, 15.0 },
 			{ "60 Hz, 30 by a timer, one in flight", P60, P60, 2.0, 1, 2.0 * P60 + 0.00001, 15.0 },
 		};
@@ -1150,8 +1152,11 @@ int main(int argc, char **argv)
 							CHECK(longest <= bound && engaged >= 1800 - 2 * bound);
 							CHECK(sim_rules(sim)->stops == 0 && result.missed <= HOLD_MISSED_MOST);
 						}
-						/* (the fault this class had) */
-						else if (kind == HOLD_UNTOLD && displays[display].timer <= 0.0)
+						/* (the fault this class had. Not at a frame every refresh with one frame in flight under the
+						heavy load: there a frame's work and the display's latch fill the slot, so the next frame finds
+						the one before still in flight and waits for its slot in Present, with no hold to count) */
+						else if (kind == HOLD_UNTOLD && displays[display].timer <= 0.0 &&
+							!(displays[display].share == 1.0 && displays[display].limit == 1 && weight))
 							CHECK(before == 0);
 						finish(sim);
 					}
