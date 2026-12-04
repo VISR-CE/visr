@@ -2384,12 +2384,6 @@ static unsigned target_roles_of(BOOL scene_target, BOOL back_buffer, BOOL scene_
 		(back_buffer && !scene_span ? SHADER_RECORD_ROLE_HUD : 0);
 }
 
-/* the roles a list's line may carry: the contract's ranges (shader_record_admit) */
-static BOOL shader_list_roles_listed(unsigned roles)
-{
-	return roles <= SHADER_RECORD_ROLES_MAX && (roles & SHADER_RECORD_ROLE_TARGET) <= SHADER_RECORD_TARGET_SCENE;
-}
-
 /* the bound color target is stereo's HUD layer, the reticle's layer or a
 HUD group's target (draw_targets) */
 static BOOL target_hud_layer;
@@ -5573,6 +5567,8 @@ static struct
 	canonical: pipeline lines still name the old hash) */
 	struct { uint64_t hash; gpu_shader shader; } *aliases;
 	unsigned long alias_count, alias_capacity;
+	/* a pipeline line of the map's list had ROLES: a list from before them has none on any line */
+	BOOL roles_listed;
 } shader_list;
 
 #ifdef HALO_ILP32
@@ -5780,22 +5776,55 @@ uint32_t halo_pipelines_built(void)
 	return shader_list_pipelines_built;
 }
 
-/* a pipeline's list line (shader_record.h: the 13-field form, and ROLES after it only when it is not 0, as
-shader_record_format writes one) */
-static void shader_list_pipeline_line(char *line, size_t size, uint64_t vertex_hash, unsigned variant,
-	unsigned long packed_mask, uint64_t pixel_hash, const struct gpu_pipeline_description *built)
+/* a pipeline's list line, written by the contract itself (shader_record_format); line holds
+SHADER_RECORD_LINE_MAX bytes */
+static void shader_list_pipeline_line(char *line, uint64_t vertex_hash, unsigned variant, unsigned long packed_mask,
+	uint64_t pixel_hash, const struct gpu_pipeline_description *built)
 {
-	char kinds[2 * GPU_ATTRIBUTE_COUNT + 1];
-	int index, length;
+	struct shader_record record;
 
-	for (index = 0; index < GPU_ATTRIBUTE_COUNT; index++)
-		snprintf(kinds + 2 * index, 3, "%02x", built->attribute_kinds[index]);
-	length = snprintf(line, size, "pipeline %016llx.%u.%lx %016llx %u %u %u %u %u %u %u %s %u %u",
-		(unsigned long long)vertex_hash, variant, packed_mask, (unsigned long long)pixel_hash,
-		built->blend, built->source, built->destination, built->operation, built->write_mask, built->exact_borders,
-		built->depth, kinds, built->alpha_source, built->alpha_destination);
-	if (built->roles && length > 0 && (size_t)length < size)
-		snprintf(line + length, size - (size_t)length, " %u", (unsigned)built->roles);
+	memset(&record, 0, sizeof(record));
+	record.kind = SHADER_RECORD_PIPELINE;
+	record.vertex_hash = vertex_hash;
+	record.variant = variant;
+	record.mask = (uint32_t)packed_mask;
+	record.hash = record.recorded_hash = pixel_hash;
+	record.blend = built->blend;
+	record.source = built->source;
+	record.destination = built->destination;
+	record.operation = built->operation;
+	record.write_mask = built->write_mask;
+	record.exact_borders = built->exact_borders;
+	record.depth = built->depth;
+	record.alpha_source = built->alpha_source;
+	record.alpha_destination = built->alpha_destination;
+	record.roles = built->roles;
+	_Static_assert(sizeof(record.attribute_kinds) == sizeof(built->attribute_kinds), "a line holds every attribute's kind");
+	memcpy(record.attribute_kinds, built->attribute_kinds, sizeof(record.attribute_kinds));
+	shader_record_format(&record, line);
+}
+
+/* A pipeline line read by the contract (shader_record_parse) and held to its rules (shader_record_admit), with
+the one thing this build takes beyond them: a vertex variant of 2 or 3, which the game records for itself and
+tools reduce before a list is published. 1 with the record filled. */
+static BOOL shader_list_pipeline_read(const char *line, struct shader_record *record)
+{
+	struct shader_record_problem problem;
+	struct shader_record ruled;
+
+	if (!shader_record_parse(line, record, &problem) || record->kind != SHADER_RECORD_PIPELINE || record->variant > 3)
+		return FALSE;
+	ruled = *record;
+	if (ruled.variant >= 2)
+		ruled.variant = 0;
+	return shader_record_admit(&ruled, &problem) != 0;
+}
+
+/* whether a pipeline a draw made is sent as an observation: one that compiled always; one the backend had,
+drawn in a role its line lacks, only when the map's list has roles at all */
+static BOOL shader_list_observed(BOOL role_only, BOOL roles_listed)
+{
+	return !role_only || roles_listed;
 }
 
 /* the pipelines draws made since the last frame, as list lines (called at
@@ -5808,7 +5837,7 @@ static void shader_list_take_pipelines(void)
 	{
 		struct shader_list_name *vertex = shader_list_name(built.vertex_shader);
 		struct shader_list_name *pixel = shader_list_name(built.pixel_shader);
-		char line[192];
+		char line[SHADER_RECORD_LINE_MAX];
 
 		/* (a pipeline the backend had, drawn in a role new to it: a line, and nothing compiled) */
 		if (!built.role_only)
@@ -5817,7 +5846,9 @@ static void shader_list_take_pipelines(void)
 		if (!vertex || !pixel || vertex->kind != 1 || pixel->kind != 2)
 			continue;
 #ifdef HALO_ILP32
-		if (pixel->pixel_key)
+		/* (against a list from before the roles every pipeline drawn is in a role new to it, thousands a map:
+		those are the list's to gain when it is recorded again, not each device's to send) */
+		if (pixel->pixel_key && shader_list_observed(built.role_only, shader_list.roles_listed))
 		{
 			struct shader_observation event = {0};
 			event.kind = SHADER_OBSERVATION_PIPELINE;
@@ -5833,7 +5864,7 @@ static void shader_list_take_pipelines(void)
 			if (shader_observation_replaces_record()) continue;
 		}
 #endif
-		shader_list_pipeline_line(line, sizeof(line), vertex->hash, vertex->variant, vertex->packed_mask, pixel->hash, &built);
+		shader_list_pipeline_line(line, vertex->hash, vertex->variant, vertex->packed_mask, pixel->hash, &built);
 		shader_list_note(line, !built.role_only);
 	}
 }
@@ -6064,8 +6095,8 @@ static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record 
 		form.destination = blend.destination;
 		form.operation = blend.operation;
 		form.write_mask = blend.color_write_mask;
-		form.alpha_source = blend.alpha_separate ? blend.alpha_source : blend.source;
-		form.alpha_destination = blend.alpha_separate ? blend.alpha_destination : blend.destination;
+		form.alpha_source = gpu_blend_alpha_source(&blend);
+		form.alpha_destination = gpu_blend_alpha_destination(&blend);
 		form.roles = (uint16_t)plain;
 		if (shader_list_warm_remember(records, count, capacity, &form, record->program, record->variant, &record->key))
 		{
@@ -6164,6 +6195,7 @@ void halo_shader_list_warm(char const *map_name)
 #endif
 	snprintf(shader_list.map, sizeof(shader_list.map), "%s", base);
 	shader_list.alias_count = 0;
+	shader_list.roles_listed = FALSE;
 #ifdef HALO_IOS
 	/* a map picture render compiles each pipeline at its first draw and
 	waits for the compiles before the picture */
@@ -6250,7 +6282,6 @@ void halo_shader_list_warm(char const *map_name)
 		for (line = text; line && *line; line = next)
 		{
 			char kind[16], first[600], second[64];
-			unsigned int values[10];
 
 			next = strchr(line, '\n');
 			if (next)
@@ -6315,36 +6346,27 @@ void halo_shader_list_warm(char const *map_name)
 			else if (pass == 1 && !strcmp(kind, "pipeline"))
 			{
 				struct gpu_pipeline_description description;
-				unsigned long long vertex_hash, pixel_hash;
+				struct shader_record listed;
+				uint64_t vertex_hash;
 				unsigned int variant;
 				unsigned long mask;
-				char kinds[64];
 				struct vertex_shader_object *program = NULL;
 				BOOL used = FALSE;
-				int fields, attribute;
+				int attribute;
 
 				memset(&description, 0, sizeof(description));
-				/* (a line without ROLES does not say its target's kind: the backend builds it for both) */
-				values[9] = 0;
-				fields = sscanf(line, "pipeline %llx.%u.%lx %llx %u %u %u %u %u %u %u %63s %u %u %u", &vertex_hash, &variant,
-					&mask, &pixel_hash, &values[0], &values[1], &values[2], &values[3], &values[4], &values[5], &values[6],
-					kinds, &values[7], &values[8], &values[9]);
-				/* (a line from before the alpha factors were listed blends
-				alpha as color) */
-				if (fields == 12)
-				{
-					values[7] = values[1];
-					values[8] = values[2];
-				}
-				if ((fields != 12 && fields != 14 && fields != 15) || !shader_list_roles_listed(values[9]) ||
-					variant > 3 ||
-					(variant >= 2 && !shader_dialect.msl) || strlen(kinds) != 2 * GPU_ATTRIBUTE_COUNT ||
-					!hex_bytes(kinds, description.attribute_kinds, GPU_ATTRIBUTE_COUNT) ||
-					!(description.pixel_shader = shader_list_pixel((uint64_t)pixel_hash)))
+				/* (a line without ROLES does not say its target's kind, and reads as 0: the backend builds it for
+				both; one from before the alpha factors were listed blends alpha as color) */
+				if (!shader_list_pipeline_read(line, &listed) || (listed.variant >= 2 && !shader_dialect.msl) ||
+					!(description.pixel_shader = shader_list_pixel(listed.hash)))
 				{
 					missing++;
 					continue;
 				}
+				vertex_hash = listed.vertex_hash;
+				variant = listed.variant;
+				mask = listed.mask;
+				memcpy(description.attribute_kinds, listed.attribute_kinds, sizeof(description.attribute_kinds));
 				/* a color attribute's kind follows vertex_bgra (attribute_format):
 				a list recorded with either reads as the one this run draws with */
 				for (attribute = 0; attribute < GPU_ATTRIBUTE_COUNT; attribute++)
@@ -6354,18 +6376,19 @@ void halo_shader_list_warm(char const *map_name)
 						description.attribute_kinds[attribute] = device_capabilities.vertex_bgra ? GPU_ATTRIBUTE_BGRA8 :
 							GPU_ATTRIBUTE_RGBA8;
 				}
-				description.blend = (uint8_t)values[0];
-				description.source = (uint8_t)values[1];
-				description.destination = (uint8_t)values[2];
-				description.operation = (uint8_t)values[3];
-				description.write_mask = (uint8_t)values[4];
-				description.exact_borders = (uint8_t)values[5];
-				description.depth = (uint8_t)values[6];
-				description.alpha_source = (uint8_t)values[7];
-				description.alpha_destination = (uint8_t)values[8];
-				description.roles = (uint16_t)values[9];
+				description.blend = (uint8_t)listed.blend;
+				description.source = (uint8_t)listed.source;
+				description.destination = (uint8_t)listed.destination;
+				description.operation = (uint8_t)listed.operation;
+				description.write_mask = (uint8_t)listed.write_mask;
+				description.exact_borders = (uint8_t)listed.exact_borders;
+				description.depth = (uint8_t)listed.depth;
+				description.alpha_source = (uint8_t)listed.alpha_source;
+				description.alpha_destination = (uint8_t)listed.alpha_destination;
+				description.roles = (uint16_t)listed.roles;
+				shader_list.roles_listed |= listed.roles != 0;
 				/* (one for each object compiled with the line's variant and mask) */
-				while ((program = shader_list_program(program, (uint64_t)vertex_hash, (int)variant, mask, TRUE)))
+				while ((program = shader_list_program(program, vertex_hash, (int)variant, mask, TRUE)))
 				{
 					description.vertex_shader = program->shader[variant];
 					gpu_pipeline_warm(&description);

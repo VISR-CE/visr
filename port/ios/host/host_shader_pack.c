@@ -171,7 +171,7 @@ int host_shader_feed_url(const char *given, const char *format, char *url, size_
     size_t directory, length = strlen(format);
     /* a file name after the host: "https://host/file" at least */
     if (!path || !(path = strchr(path + 3, '/')) || !name || name < path || !name[1]) return 0;
-    if (!strcmp(format, SHADER_RECORD_FORMAT_BEFORE_ROLES) || !strcmp(format, "shader-lists-1"))
+    if (shader_record_format_before_roles(format))
         return (size_t)snprintf(url, size, "%s", given) < size;
     if (!length || length > 63 || strspn(format, "abcdefghijklmnopqrstuvwxyz0123456789-") != length) return 0;
     directory = (size_t)(name - given) + 1;

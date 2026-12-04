@@ -159,44 +159,74 @@ def test_every_marked_span_is_closed_in_its_file_and_is_not_under_a_feature_chec
                                      for function in ("target_roles_of", "hdr_draw_roles", "halo_hdr_screen_effect_pass")), f"nothing marks {role}"
 
 
-def test_the_recorder_writes_roles_and_the_warm_up_reads_them_by_the_contract():
-    build_and_run(r'''
+def test_the_recorder_and_the_warm_up_are_the_contracts_own_format_parse_and_admit():
+    """the class: a second copy of the line's syntax or ranges in the game. The recorder's line is
+    shader_record_format's and the warm-up takes exactly what shader_record_admit takes, plus a vertex variant of
+    2 or 3, the one thing the game records that a published list does not hold."""
+    build_and_run(r"""
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include "shader_record.h"
 #include "gpu.h"
 typedef int BOOL;
-''' + probe_source.function(FRONT, "shader_list_pipeline_line") + probe_source.function(FRONT, "shader_list_roles_listed") + r'''
+#define TRUE 1
+#define FALSE 0
+""" + probe_source.function(FRONT, "shader_list_pipeline_line") + probe_source.function(FRONT, "shader_list_pipeline_read") + r"""
 int main(void) {
     struct gpu_pipeline_description built;
-    struct shader_record record;
-    char line[192], again[SHADER_RECORD_LINE_MAX];
-    unsigned roles;
+    struct shader_record record, ruled;
+    char line[SHADER_RECORD_LINE_MAX], again[SHADER_RECORD_LINE_MAX];
+    unsigned roles, variant;
 
     memset(&built, 0, sizeof(built));
     built.blend = 1; built.source = 4; built.destination = 5; built.write_mask = 15; built.depth = 1;
     built.alpha_source = 1; built.alpha_destination = 0; built.attribute_kinds[0] = 3;
-    /* every roles value: the recorder's line is the contract's own line, and the warm-up reads what the contract admits */
-    for (roles = 0; roles <= 2 * SHADER_RECORD_ROLES_MAX + 1; roles++) {
-        struct shader_record_problem problem;
-        int admitted;
-        built.roles = (uint16_t)roles;
-        shader_list_pipeline_line(line, sizeof(line), 0x1111222233334444ull, 0, 0x2bul, 0xaaaabbbbccccddddull, &built);
-        assert(shader_record_parse(line, &record, &problem));
-        assert(record.roles == roles && record.variant == 0 && record.mask == 0x2b && record.alpha_source == 1);
-        admitted = shader_record_admit(&record, &problem);
-        assert(admitted == (shader_list_roles_listed(roles) != 0));
-        if (admitted) {
+    /* every roles value and variant: what the recorder writes reads back whole, and is taken exactly when the
+    contract admits it (a variant of 2 or 3 as the contract admits its variant 0) */
+    for (variant = 0; variant <= 5; variant++)
+        for (roles = 0; roles <= 2 * SHADER_RECORD_ROLES_MAX + 1; roles++) {
+            struct shader_record_problem problem;
+            built.roles = (uint16_t)roles;
+            shader_list_pipeline_line(line, 0x1111222233334444ull, variant, 0, 0xaaaabbbbccccddddull, &built);
+            assert(shader_record_parse(line, &record, &problem));
+            assert(record.roles == roles && record.variant == variant && record.alpha_source == 1 && record.attribute_kinds[0] == 3);
             shader_record_format(&record, again);
             assert(!strcmp(line, again));
+            ruled = record;
+            if (variant == 2 || variant == 3)
+                ruled.variant = 0;
+            assert(shader_list_pipeline_read(line, &record) == (shader_record_admit(&ruled, &problem) != 0));
         }
-    }
+    /* a line of another kind, a broken one and one from before the alpha factors were listed */
+    assert(!shader_list_pipeline_read("vs 1111222233334444 0 2b", &record));
+    assert(!shader_list_pipeline_read("pipeline 1111222233334444.0.2b", &record));
+    assert(shader_list_pipeline_read("pipeline 1111222233334444.0.2b aaaabbbbccccdddd 1 4 5 0 15 0 1 03000000000000000000000000000000", &record));
+    assert(record.alpha_source == 4 && record.alpha_destination == 5 && record.roles == 0);
     return 0;
 }
-''', "recorder")
+""", "recorder")
     probe_source.assert_reaches(FRONT, "shader_list_take_pipelines", "shader_list_pipeline_line", depth=1)
-    probe_source.assert_reaches(FRONT, "halo_shader_list_warm", "shader_list_roles_listed", depth=1)
+    probe_source.assert_reaches(FRONT, "halo_shader_list_warm", "shader_list_pipeline_read", depth=1)
+
+
+def test_a_list_without_roles_sends_no_role_only_observations():
+    """the class: a device sending thousands of lines a map that say only what a re-recorded list will say. A
+    pipeline that compiled is always sent; one drawn in a role its line lacks only against a list that has roles"""
+    build_and_run(r"""
+#include <assert.h>
+typedef int BOOL;
+#define TRUE 1
+#define FALSE 0
+""" + probe_source.function(FRONT, "shader_list_observed") + r"""
+int main(void) {
+    assert(shader_list_observed(FALSE, FALSE) && shader_list_observed(FALSE, TRUE));
+    assert(shader_list_observed(TRUE, TRUE) && !shader_list_observed(TRUE, FALSE));
+    return 0;
+}
+""", "observed")
+    probe_source.assert_reaches(FRONT, "shader_list_take_pipelines", "shader_list_observed", depth=1)
+    probe_source.assert_reaches(FRONT, "halo_shader_list_warm", "roles_listed", depth=1)
 
 
 def test_a_pipeline_is_recorded_once_for_each_role_it_is_drawn_in():

@@ -44,11 +44,19 @@ Three levels of rule, from what the app enforces to what only tools do:
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #define SHADER_RECORD_FORMAT "shader-lists-3"
 /* the format before a pipeline line had ROLES; its builds refuse a line of 14 fields (shader-lists-1, older
 still, held the same lines in another envelope) */
 #define SHADER_RECORD_FORMAT_BEFORE_ROLES "shader-lists-2"
+
+/* 1 for the format before ROLES under either of its names: shader-lists-1 held the same lines in another
+envelope, so a feed, a URL or a set asked for by that name is that format's */
+static inline int shader_record_format_before_roles(const char *format)
+{
+	return !strcmp(format, SHADER_RECORD_FORMAT_BEFORE_ROLES) || !strcmp(format, "shader-lists-1");
+}
 
 /* sizes of a pixel shader key: the base key every list holds, the key with alpha_test_samples or soft_depth
 (never recorded; the warm-up derives its shader from the base), and the lit key (lighting_program set) */

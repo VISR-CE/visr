@@ -35,7 +35,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_warm_remember",
         "hud_layer_blend_form",
         "shader_list_warm_role_forms",
-        "shader_list_roles_listed",
+        "shader_list_pipeline_read",
         "per_pixel_lighting",
         "halo_shader_list_warm",
     ))
@@ -95,6 +95,7 @@ static struct {
     char map[256];
     struct { uint64_t hash; gpu_shader shader; } *aliases;
     unsigned long alias_count, alias_capacity;
+    BOOL roles_listed;
 } shader_list;
 static struct { int gl_ready; unsigned long frame; } device;
 static struct { int msl; } shader_dialect;
@@ -436,7 +437,7 @@ int main(int argc, char **argv) {
             ("role-refused", entries('1111111111111111', '00') + " 3", "", (1, 1, 0), 0),
         )
         for defines in ([], ["HALO_ILP32=1"]):
-            cc.build([c_file], output=binary, apple=True, sanitize=True, defines=defines,
+            cc.build([c_file, ROOT / "port/runtime/shader_record.c"], output=binary, apple=True, sanitize=True, defines=defines,
                      includes=["port/linux/src"], options=["-O1"], host_stubs=True)
             for name, bundled, local, expected, *flags in cases:
                 case = temp / name

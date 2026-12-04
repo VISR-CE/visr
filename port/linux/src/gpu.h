@@ -330,6 +330,18 @@ struct gpu_blend_state
 	uint8_t alpha_separate, alpha_source, alpha_destination;
 };
 
+/* the factors a blend's alpha is blended by: its own with alpha_separate, else color's. The one rule for a
+pipeline's key (gpu_metal.m), a list line's form (d3d8_device.c) and GL's blend function (gpu_gl.c) */
+static inline uint8_t gpu_blend_alpha_source(const struct gpu_blend_state *blend)
+{
+	return blend->alpha_separate ? blend->alpha_source : blend->source;
+}
+
+static inline uint8_t gpu_blend_alpha_destination(const struct gpu_blend_state *blend)
+{
+	return blend->alpha_separate ? blend->alpha_destination : blend->destination;
+}
+
 struct gpu_raster_state
 {
 	uint8_t cull_mode;

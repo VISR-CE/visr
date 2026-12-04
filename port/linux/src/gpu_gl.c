@@ -677,8 +677,8 @@ static void apply_raster_state(const struct gpu_viewport *viewport, const struct
 	{
 		GLenum source = gl_blend_factor(blend->source);
 		GLenum destination = gl_blend_factor(blend->destination);
-		GLenum alpha_source = blend->alpha_separate ? gl_blend_factor(blend->alpha_source) : source;
-		GLenum alpha_destination = blend->alpha_separate ? gl_blend_factor(blend->alpha_destination) : destination;
+		GLenum alpha_source = gl_blend_factor(gpu_blend_alpha_source(blend));
+		GLenum alpha_destination = gl_blend_factor(gpu_blend_alpha_destination(blend));
 		GLenum equation = gl_blend_equation(blend->operation);
 		float blend_color[4];
 

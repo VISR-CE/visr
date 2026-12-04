@@ -78,8 +78,7 @@ int shader_record_set_as_format(struct shader_record_set *set, const char *forma
 		*changed = 0;
 	if (!strcmp(format, SHADER_RECORD_FORMAT))
 		return 1;
-	/* (shader-lists-1 held the same lines in another envelope) */
-	if (strcmp(format, SHADER_RECORD_FORMAT_BEFORE_ROLES) && strcmp(format, "shader-lists-1"))
+	if (!shader_record_format_before_roles(format))
 		return 0;
 	for (i = 0; i < set->count; i++)
 		if (set->items[i].kind == SHADER_RECORD_PIPELINE && set->items[i].roles)
