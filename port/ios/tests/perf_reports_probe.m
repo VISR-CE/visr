@@ -6,6 +6,8 @@ static uint64_t probe_frame_id=1;
 static int probe_queue_on,probe_thread_on;
 int host_gpu_encode_queue_on(void) {return probe_queue_on;}
 int host_gpu_encode_thread_on(void) {return probe_thread_on;}
+static const char *probe_late_start="false";static int probe_late_start_rate;
+const char *frame_pacer_late_start_in_force(int *rate) {if(rate)*rate=probe_late_start_rate;return probe_late_start;}
 uint64_t host_perf_hooks_frame_id(void) {return probe_frame_id;}
 int host_perf_hooks_dynamic_enabled(void) {return 1;}
 void host_perf_hooks_gpu_join(game_perf_frame *frame) {frame->gpu_us=1234;frame->flags &= ~GAME_PERF_GPU_UNAVAILABLE;}
@@ -32,6 +34,14 @@ int main(void) {@autoreleasepool {
     assert([graphics[@"display.encode_thread"] isEqual:@"inline"]);
     probe_thread_on=1;host_perf_reports_graphics("{\"values\":{\"display.renderer\":\"metal\",\"display.frame_rate\":\"60\",\"display.encode_thread\":\"off\"}}");dispatch_sync(worker,^{});
     assert([graphics[@"display.encode_thread"] isEqual:@"thread"]);
+    /* the late start likewise: the mode and rate in force (a profile may set them for one workload), not the snapshot's, and
+    "extended_stopped" once the extended rules have stopped late starts for good */
+    assert([graphics[@"display.late_start"] isEqual:@"false"] && !graphics[@"display.late_start_rate"]);
+    probe_late_start="extended";probe_late_start_rate=30;host_perf_reports_graphics("{\"values\":{\"display.renderer\":\"metal\",\"display.frame_rate\":\"60\",\"display.late_start\":\"false\"}}");dispatch_sync(worker,^{});
+    assert([graphics[@"display.late_start"] isEqual:@"extended"] && [graphics[@"display.late_start_rate"] isEqual:@30]);
+    probe_late_start="extended_stopped";host_perf_reports_graphics("{\"values\":{\"display.renderer\":\"metal\",\"display.frame_rate\":\"60\"}}");dispatch_sync(worker,^{});
+    assert([graphics[@"display.late_start"] isEqual:@"extended_stopped"]);
+    probe_late_start="false";probe_late_start_rate=0;
     probe_queue_on=probe_thread_on=0;host_perf_reports_graphics("{\"values\":{\"display.renderer\":\"metal\",\"display.frame_rate\":\"60\"}}");dispatch_sync(worker,^{});
     NSString *safe_graphics_hash=[graphics_hash copy];
     host_perf_reports_graphics("{\"values\":{\"display.renderer\":\"metal\",\"display.frame_rate\":\"60\",\"display.render_height\":\"/private/perf-secret\"}}");dispatch_sync(worker,^{});
