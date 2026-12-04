@@ -860,14 +860,14 @@
   },
   {
     "file": "settings.network_setup.xml",
-    "name": "join_from_clipboard_spinner",
+    "name": "host_version_spinner",
     "strings": [
-      "ON",
-      "OFF"
+      "38",
+      "44"
     ],
-    "kind": 1,
-    "on_index": 0,
-    "reference_kind": "toggle"
+    "kind": 2,
+    "on_index": -1,
+    "reference_kind": "enum(2)"
   },
   {
     "file": "settings.network_setup.xml",

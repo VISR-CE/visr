@@ -111,7 +111,7 @@ def test_network_keeps_six_rows_and_maps_holds_the_map_sharing_rows():
 
     # (one platform shows CHECK FOR UPDATES and another ICLOUD SAVES, in the same place)
     network = rows('network_setup')
-    assert network == ['op_online', 'op_join_from_clipboard', 'op_auto', 'op_cloud_saves', 'op_player_names',
+    assert network == ['op_online', 'op_host_version', 'op_auto', 'op_cloud_saves', 'op_player_names',
                        'op_custom_maps', 'op_enabled']
     assert rows('maps') == ['op_custom_maps', 'op_map_download', 'op_map_seed']
     # (the settings NETWORK no longer shows keep their names and values in config.toml)

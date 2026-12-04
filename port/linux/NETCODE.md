@@ -225,8 +225,8 @@ with a checkpoint epoch, message 96 carries checkpoints, and messages
 bit are applied, and network games on 42 or later apply the shared
 simulation fixes; local games and replays keep the original simulation.
 Clients join 43 hosts; 42 joins only through a signed row.
-`network.host_version` (38 or 43, default 38) picks the version a game
-hosted here plays. Vehicle riding (43) is not supported: a 43 host
+`network.host_version` (38, 43 or 44, default 38) picks the version a game
+hosted here plays; a 44 host also admits 43 clients. Vehicle riding (43) is not supported: a 43 host
 announces it in bit 6 (0x40) of the variant's universal flags, settings
 record offset 196, and clients refuse such games with a message.
 Servers requiring a Discord link or rejecting a VPN connection show a

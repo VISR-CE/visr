@@ -378,8 +378,8 @@ int main(void) {
         "VERSION_HEADER", str(ROOT / "port/linux/include/halo_network_version.h")))
 
 
-def test_hosted_version_is_this_builds_own_unless_43_is_configured(tmp_path):
-    """A VISR host speaks 38 unless `network.host_version` is exactly 43; no other value, including a
+def test_hosted_version_is_this_builds_own_unless_43_or_44_is_configured(tmp_path):
+    """A VISR host speaks 38 unless `network.host_version` is exactly 43 or 44; no other value, including a
     joinable 39-41, changes what it hosts. Creating a server applies it and disposing it resets to 38."""
     manager = "source/networking/network_server_manager.c"
     configured = probe_source.function(manager, "network_game_server_configured_version")
@@ -417,3 +417,27 @@ int main(void) {
     announce = probe_source.function(manager, "network_game_server_announce_hosted_version")
     assert probe_source.calls_in_order(
         announce, "network_game_set_host_version(", "delta_legacy_set_hosted_version(version);")
+
+
+def test_every_menu_value_of_host_version_is_hostable(tmp_path):
+    """Class: a menu row for `network.host_version` offers only the build's own version or a version the
+    engine hosts as a shared release (43, 44), so no row value silently hosts 38."""
+    import port_settings
+
+    values = sorted({int(value) for screen in port_settings.SCREENS.values() for row in screen["rows"]
+                     if row[1] == "network.host_version" for _, value in row[2]})
+    assert values, "no menu row for network.host_version"
+    program = r'''
+#include <assert.h>
+#include "LIMITS_HEADER"
+#include "VERSION_HEADER"
+int main(void) {
+    unsigned values[] = { VALUES };
+    for (unsigned i = 0; i < sizeof(values) / sizeof(values[0]); i++)
+        assert(values[i] == HALO_PORT_NETWORK_VERSION || halo_network_version_is_shared_release(values[i]));
+    return 0;
+}
+'''
+    compile_run(tmp_path, program.replace("LIMITS_HEADER", str(ROOT / "port/linux/include/halo_port_limits.h")).replace(
+        "VERSION_HEADER", str(ROOT / "port/linux/include/halo_network_version.h")).replace(
+        "VALUES", ", ".join(str(value) for value in values)))
