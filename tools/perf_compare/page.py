@@ -193,7 +193,7 @@ def suite_section(rows: list[dict]) -> list[str]:
              "rates, each suite weighted equally, so every suite counts the same whatever its frame-rate scale. Each chart "
              "averages the same suites for every build drawn in it, so its bars stay comparable; the caption names them. It "
              "picks the set of at least two suites that the most builds have measured, falling back to a port's older "
-             "version when the newest lacks one. A build without every suite in the set is tagged \"not enough data for overall score\" and "
+             f"version when the newest lacks one. A build without every suite in the set is tagged \"{charts.NOT_IN_OVERALL}\" and "
              "named in the caption. Ticking or "
              "unticking a build can change which suites a chart covers.", "",
              *notes,

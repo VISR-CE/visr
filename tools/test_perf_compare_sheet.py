@@ -272,7 +272,7 @@ def test_overall_leaves_out_a_build_that_shares_too_few_suites_with_the_rest():
     assert visr["avg"] == pytest.approx(((500 * 600) ** 0.5 * 100) ** 0.5)
     note = charts.overall_note(built)
     assert note.startswith("Overall covers Campaign and Multiplayer.")
-    assert "OpenCE-macOS v1.0.2: not enough data for overall score. It lacks a suite the other builds share." in note
+    assert f"OpenCE-macOS v1.0.2: {charts.NOT_IN_OVERALL}. It lacks a suite the other builds share." in note
 
 
 def test_overall_suite_set_follows_the_ticked_builds():
@@ -280,7 +280,7 @@ def test_overall_suite_set_follows_the_ticked_builds():
     built = charts.model(overall_rows(*extra), QUERY, "overall")
     assert charts.overall_note(built, {"visr@0.5.1@7"}) == "Overall covers Campaign and Multiplayer."
     both = {"visr@0.5.1@7", "opence-macos@v1.0.2@2"}
-    assert "OpenCE-macOS v1.0.2: not enough data for overall score" in charts.overall_note(built, both)
+    assert f"OpenCE-macOS v1.0.2: {charts.NOT_IN_OVERALL}" in charts.overall_note(built, both)
     only_opence = charts.overall_note(built, {"opence-macos@v1.0.2@2"})
     assert only_opence == "Overall covers Campaign."
     text = charts.source(spec(), built, "overall", {"visr@0.5.1@7"})
@@ -797,7 +797,7 @@ console.log(JSON.stringify(input.selections.map((keys) => {
     expected = [[charts.source(spec(), built, "overall", None if keys is None else set(keys)),
                  charts.caption(built, None if keys is None else set(keys), [])] for keys in selections]
     assert json.loads(done.stdout) == expected
-    assert "Overall covers Campaign and Combat." in expected[0][1] and "not enough data for overall score" not in expected[0][1]
+    assert "Overall covers Campaign and Combat." in expected[0][1] and charts.NOT_IN_OVERALL not in expected[0][1]
     assert "Overall covers Campaign, Combat and Multiplayer." in expected[1][1]
 
 
@@ -891,10 +891,10 @@ def test_a_build_missing_a_suite_is_grayed_out_in_overall_with_the_suites_it_lac
     extra = [{**box_record(fps=(100.0, 100.0), p99=10.0), "suite": "multiplayer"}]
     built = charts.model(snapshot_rows(*extra), QUERY, "overall")
     status = charts.list_status(built, None)
-    assert status["opence-macos@v1.0.2@2"] == {"kind": "not_in_overall", "tag": "not enough data for overall score",
+    assert status["opence-macos@v1.0.2@2"] == {"kind": "not_in_overall", "tag": charts.NOT_IN_OVERALL,
                                                 "reason": "Overall averages at least two suites that the most drawn builds share, and this build lacks one of them."}
     html = site_page.builds_list(built, charts.load_reasons())
-    assert "lacks one of them" in html and "not enough data for overall score" in html
+    assert "lacks one of them" in html and charts.NOT_IN_OVERALL in html
     checked, disabled = _listed(html)
     assert "opence-macos@v1.0.2@2" in disabled and "visr@0.5.1@7" in checked
 
@@ -1091,14 +1091,23 @@ def test_overall_covers_two_suites_even_when_no_single_drop_adds_one():
     assert _split(*builds) == (["campaign", "combat"], ["x", "y"], ["a", "b", "c"])
 
 
-def test_overall_on_the_m6_mac_mini_covers_more_than_campaign():
+def _floor_holds(pool):
+    suites = charts.overall_split(pool)[0]
+    return len(suites) >= charts.OVERALL_MIN_SUITES or not any(
+        sum(1 for n in charts.SUITES if e["suites"].get(n)) >= charts.OVERALL_MIN_SUITES for e in pool)
+
+
+def test_overall_covers_two_suites_on_every_live_pool_where_a_build_has_two():
     rows, texts = snapshot(), charts.load_device_text()
-    mac = [item for item in charts.load_specs(ROOT / "docs/benchmarks/charts", rows) if item["query"]["platform"] == "Mac"]
-    assert mac
-    for item in mac:
-        built = charts.model(rows, item["query"], "overall", "M6 Mac mini", texts)
-        suites, kept, left = charts.overall_split(charts._pool(built, None))
-        assert len(suites) >= 2 and len(kept) >= 3 and left, item["name"]
+    checked = 0
+    for item in charts.load_specs(ROOT / "docs/benchmarks/charts", rows):
+        platform_rows = charts.visible_rows([row for row in rows if row["platform"] == item["query"]["platform"]], texts)
+        for device in charts.devices(platform_rows, "", texts):
+            built = charts.model(rows, item["query"], "overall", device["label"], texts)
+            for pool in (charts._pool(built, None), [e for e in built["entries"] if e["value"] is not None]):
+                assert _floor_holds(pool), (item["name"], device["label"])
+                checked += 1
+    assert checked
 
 
 def test_overall_defaults_to_an_older_version_that_has_the_shared_suites():
@@ -1127,24 +1136,52 @@ def test_browser_overall_matches_python_on_every_pool_of_the_live_data():
                         "value": None if e["value"] is None else {}, "suites": {n: True for n in charts.SUITES if (e.get("suites") or {}).get(n)}}
                        for e in built["entries"]]
             cases.append(entries)
-    script = """
+    done = subprocess.run(["node", "-e", _OVERALL_JS, str(ROOT)], capture_output=True, text=True, check=True, input=json.dumps(cases))
+    assert len(cases) > 10 and json.loads(done.stdout)["cases"] == [_overall_python(entries) for entries in cases]
+
+
+_OVERALL_JS = """
 const fs = require('fs');
 const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
 const key = (e) => [e.port, e.version, e.build].join('@');
-console.log(JSON.stringify(JSON.parse(fs.readFileSync(0, 'utf8')).map((entries) => {
+console.log(JSON.stringify({ tag: m.NOT_IN_OVERALL, cases: JSON.parse(fs.readFileSync(0, 'utf8')).map((entries) => {
   const chosen = m.defaultBuilds(entries, true);
   const pools = [entries.filter((e) => e.value !== null), entries.filter((e) => chosen.get(e.port) === e)];
   return [[...chosen.values()].map(key).sort(), pools.map((pool) => { const r = m.overallSplit(pool); return [r.suites, r.kept.map(key)]; })];
-})));
+}) }));
 """
-    done = subprocess.run(["node", "-e", script, str(ROOT)], capture_output=True, text=True, check=True, input=json.dumps(cases))
-    expected = []
-    for entries in cases:
+
+
+def _overall_python(entries):
+    chosen = charts._default_builds(entries, True)
+    pools = [[e for e in entries if e["value"] is not None], [e for e in entries if chosen.get(e["port"]) is e]]
+    return [sorted(charts.entry_key(e) for e in chosen.values()),
+            [[charts.overall_split(pool)[0], [charts.entry_key(e) for e in charts.overall_split(pool)[1]]] for pool in pools]]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_browser_overall_matches_python_and_keeps_the_floor_on_random_pools():
+    # Seeded random pools: 0-6 ports, 1-3 versions each, random suites, and some builds with no value.
+    rng = random.Random(7)
+    cases = []
+    for _ in range(2000):
+        entries = []
+        for port in range(rng.randint(0, 6)):
+            for version in range(rng.randint(1, 3)):
+                odds = rng.choice([0.2, 0.5, 0.8])
+                suites = [n for n in charts.SUITES if rng.random() < odds]
+                entries.append({"port": f"p{port}", "version": str(version), "build": str(version), "date": f"2026-11-0{version + 1}",
+                                "value": None if not suites or rng.random() < 0.1 else {}, "suites": dict.fromkeys(suites, True)})
+        rng.shuffle(entries)
+        cases.append(entries)
+    done = subprocess.run(["node", "-e", _OVERALL_JS, str(ROOT)], capture_output=True, text=True, check=True, input=json.dumps(cases))
+    found = json.loads(done.stdout)
+    assert found["tag"] == charts.NOT_IN_OVERALL
+    for entries, browser in zip(cases, found["cases"]):
+        assert browser == _overall_python(entries), entries
         chosen = charts._default_builds(entries, True)
-        pools = [[e for e in entries if e["value"] is not None], [e for e in entries if chosen.get(e["port"]) is e]]
-        expected.append([sorted(charts.entry_key(e) for e in chosen.values()),
-                         [[charts.overall_split(pool)[0], [charts.entry_key(e) for e in charts.overall_split(pool)[1]]] for pool in pools]])
-    assert len(cases) > 10 and json.loads(done.stdout) == expected
+        for pool in ([e for e in entries if e["value"] is not None], [e for e in entries if chosen.get(e["port"]) is e]):
+            assert _floor_holds(pool), entries
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -1206,7 +1243,7 @@ def test_the_primary_is_the_newest_build_measured_for_the_selected_suite():
     assert primaries(overall)["visr"] == ("0.5.1", True, ["0.6.3"])
     assert {charts.entry_key(e) for e in charts._drawn(overall, None)} == {"visr@0.5.1@7", "opence-macos@v1.0.2@2"}
     status = charts.list_status(overall, None)
-    assert "visr@0.5.1@7" not in status and status["visr@0.6.3@9"]["tag"] == "not enough data for overall score"
+    assert "visr@0.5.1@7" not in status and status["visr@0.6.3@9"]["tag"] == charts.NOT_IN_OVERALL
     html = site_page.builds_list(overall, charts.load_reasons())
     assert re.search(r'value="visr@0.5.1@7" checked', html) and re.search(r'value="visr@0.6.3@9"[^>]*>', html)
     # Multiplayer: only 0.6.3 is measured, so it leads.
@@ -1628,7 +1665,7 @@ console.log(JSON.stringify(out));
                 where = (*v["view"], slug, key)
                 if says == "not measured":
                     assert key not in v["values"][slug], where
-                elif says == "not enough data for overall score":
+                elif says == charts.NOT_IN_OVERALL:
                     assert suite == "overall" and key in v["values"][slug], where
                 else:
                     assert says is None and key in v["values"][slug], where

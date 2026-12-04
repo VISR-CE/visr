@@ -497,9 +497,10 @@ def build_groups(built: dict) -> list[dict]:
 OVERALL_MIN_SUITES = 2
 
 
-def _suite_sets() -> list[tuple[str, ...]]:
-    """Every non-empty set of suites, smallest first, each in `SUITES` order: the order ties are broken in."""
-    return [names for size in range(1, len(SUITES) + 1) for names in itertools.combinations(SUITES, size)]
+# The tag on a build Overall leaves out, and the start of its caption sentence. Mirrors NOT_IN_OVERALL in benchmarks.js.
+NOT_IN_OVERALL = "not enough data for overall score"
+# Every non-empty set of suites, smallest first, each in `SUITES` order: the order ties are broken in. Mirrors SUITE_SETS in benchmarks.js.
+SUITE_SETS = [names for size in range(1, len(SUITES) + 1) for names in itertools.combinations(SUITES, size)]
 
 
 def overall_suites(groups: list[list[dict]]) -> tuple[list[str], list[dict | None]]:
@@ -508,7 +509,7 @@ def overall_suites(groups: list[list[dict]]) -> tuple[list[str], list[dict | Non
     only when no build has that many), then keeps the most groups at their first (newest) build, then has the most suites,
     then comes first in suite order. Mirrored by `overallSuites` in benchmarks.js."""
     best, best_key = [], None
-    for names in _suite_sets():
+    for names in SUITE_SETS:
         fits = [next((e for e in group if all(e["suites"].get(n) for n in names)), None) for group in groups]
         kept = sum(e is not None for e in fits)
         if not kept:
@@ -572,7 +573,7 @@ def overall_note(built: dict, selected: set[str] | None = None) -> str:
         return ""
     note = "Overall covers " + _names([SUITE_NAMES[name] for name in suites]) + "."
     for e in left:
-        note += f" {e['label']}: not enough data for overall score. It lacks a suite the other builds share."
+        note += f" {e['label']}: {NOT_IN_OVERALL}. It lacks a suite the other builds share."
     return note
 
 
@@ -593,7 +594,7 @@ def list_status(built: dict, selected: set[str] | None = None) -> dict[str, dict
             trial = pool if key in keys else [*pool, entry]
             suites, kept, _ = overall_split(trial)
             if entry not in kept:
-                status[key] = {"kind": "not_in_overall", "tag": "not enough data for overall score",
+                status[key] = {"kind": "not_in_overall", "tag": NOT_IN_OVERALL,
                                "reason": "Overall averages at least two suites that the most drawn builds share, and this build lacks one of them."}
     return status
 
