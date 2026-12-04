@@ -542,8 +542,9 @@ int main(int argc, char **argv)
 	/* nor does a margin a load grew to a whole slot (two late frames inside a window size it to the overrun) keep
 	every frame from fitting: the margin in use is no more than the GPU's time and the lead leave of the slot, so
 	the frame still gets an aim. A margin that alone turned late starts off kept them off for a ten-minute run on a
-	device, where frames that start at once let dynamic resolution fill the GPU's slot. Bug class: a safety margin
-	that can switch off the thing it is a margin for */
+	device, where the time from start to Present of frames that started at once rose to 28 to 31 ms with the GPU's
+	time unchanged (cause not established). Bug class: a safety margin that can switch off the thing it is a margin
+	for */
 	{
 		struct frame_pacer_extended late;
 		struct frame_pacer_extended_input asked;

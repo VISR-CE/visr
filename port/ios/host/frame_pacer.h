@@ -438,8 +438,9 @@ are in flight is always counted as shown late. These rules replace it:
   overrun's size. The margin in use is never so long that it alone keeps
   every frame from fitting (no more than the GPU's time and the lead leave
   of the slot): on an A10X iPad Pro at 30 a load grew it to a whole slot,
-  no frame fit, dynamic resolution filled the GPU's slot behind frames that
-  started at once, and late starts stayed off for the ten minutes measured.
+  no frame fit, and while frames started at once their time from start to
+  Present rose to 28 to 31 ms with the GPU's time unchanged (the cause is
+  not established), so late starts stayed off for the ten minutes measured.
   The margin shrinks by FRAME_PACER_EXTENDED_COST_DECAY of
   itself while frames are on time, or while it is too long for a frame to
   fit, and waits twice as long to shrink after each growth. One late frame in FRAME_PACER_EXTENDED_LATE_WINDOW that grew it is
@@ -949,9 +950,10 @@ static inline struct frame_pacer_extended_start frame_pacer_extended_wait(struct
 	no refresh of its own to be early for) */
 	margin = mean <= slot ? late->margin : 0.0;
 	/* (and never so long that it alone keeps every frame from fitting: no more than the GPU's time and the lead
-	leave of the limit's slots. A margin over that turned late starts off by itself, and on a device with dynamic
-	resolution they did not come back: frames that start at once let the resolution fill the GPU's slot, and then
-	the frame's work is over a slot. A tail the margin cannot cover inside the slot is the late budget's) */
+	leave of the limit's slots. A margin over that turned late starts off by itself, and on one device they did not
+	come back: while frames started at once their time from start to Present rose to 28 to 31 ms of a 33.3 ms slot
+	with the GPU's time unchanged, for a cause not established, and the frame's work was then over a slot. A tail
+	the margin cannot cover inside the slot is the late budget's) */
 	if (margin > 0.0 && gpu + margin + lead + FRAME_PACER_EXTENDED_NOTICE > (double)limit * slot)
 	{
 		margin = (double)limit * slot - gpu - lead - FRAME_PACER_EXTENDED_NOTICE - 1e-6;
