@@ -1277,6 +1277,8 @@ __attribute__((weak)) struct SDL_Window * host_sdl_window(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_window without defining it\n"); abort(); }
 __attribute__((weak)) void host_sdl_window_pixels(struct SDL_Window *window, int *width, int *height)
 { }
+__attribute__((weak)) int host_shader_feed_url(const char *given, const char *format, char *url, size_t size)
+{ fprintf(stderr, "host_stubs: probe called host_shader_feed_url without defining it\n"); abort(); }
 __attribute__((weak)) int host_shader_list_merge(const char *base, size_t base_size, const char *additions, size_t additions_size, char **merged, size_t *merged_size)
 { fprintf(stderr, "host_stubs: probe called host_shader_list_merge without defining it\n"); abort(); }
 __attribute__((weak)) char * host_shader_list_read_file(const char *path, size_t *size)
