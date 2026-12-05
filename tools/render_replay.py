@@ -637,7 +637,12 @@ def main():
     paired.add_argument("--out", type=Path)
     paired.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     paired.set_defaults(function=command_paired)
-    check = commands.add_parser("check")
+    # (an exact comparison is unreliable on at least one scene: a replay of b30 at a render height of 1920 differs
+    # from another replay of the same stream in about one frame in 300, by one level in a few pixels; cause not found)
+    check = commands.add_parser("check", description="Replays a set of captures and compares the last frame of each with "
+                                "the recorded one. UNRELIABLE with the default exact comparison: replays of one stream "
+                                "have differed by one level in a few pixels of one frame in about 300 (seen on b30). "
+                                "Until that is explained, a failure by a handful of pixels is not evidence of a change.")
     check.add_argument("set", type=Path)
     check.add_argument("--record", action="store_true", help="write the set's expected frames instead of comparing")
     check.add_argument("--work", type=Path, help="where the replays' results go (default SET/last-check)")
