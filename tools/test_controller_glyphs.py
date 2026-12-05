@@ -160,6 +160,9 @@ def test_controller_glyph_requests(tmp_path):
     program = program.replace('/* BINDING SETTINGS */', settings).replace('/* BINDINGS READ */', probe_source.function_in(source, 'bindings_read'))
     activity = '\n'.join(probe_source.function_in(source, name) for name in ('glyph_input_note', 'halo_controller_glyph_pointer_activity', 'glyph_gamepad_controls', 'glyph_pad_activity', 'glyph_axis_event_started', 'halo_controller_glyph_input_event'))
     program = program.replace('/* ACTIVITY */', activity)
+    probe_source.assert_extraction_closed(source, program, ('glyph_input_shown', 'glyph_keyboard_shown', 'halo_controller_glyph_request',
+        'bindings_read', 'glyph_input_note', 'halo_controller_glyph_pointer_activity', 'glyph_gamepad_controls', 'glyph_pad_activity',
+        'glyph_axis_event_started', 'halo_controller_glyph_input_event'), 'xinput_sdl.c')
     probe, binary = tmp_path / 'request.c', tmp_path / 'request'
     probe.write_text(program)
     sdl = cc.package('sdl3', link=False)

@@ -312,6 +312,31 @@ def reach_in(text: str, name: str, depth: int = 3, where: str = "the text") -> d
     return reached
 
 
+def unextracted_callees(text: str, program: str, names, where: str = "the text") -> dict[str, list[str]]:
+    """The same-file functions that extracted ones call and the assembled probe program does not define: name of an
+    extracted function -> the callees `program` lacks. A probe built from a hand-listed set of production functions
+    calls this so a function that gains a callee fails by name, not as an implicit-declaration compile error."""
+    defined = {item[0] for item in definitions(text, where)}
+    present = {item[0] for item in definitions(program, "the probe program")}
+    missing = {}
+    for name in names:
+        for _, _, brace, end in [item for item in definitions(text, where) if item[0] == name][:1]:
+            lacking = [called for called in called_names(text[brace:end])
+                       if called in defined and called != name and called not in present]
+            if lacking:
+                missing[name] = lacking
+    return missing
+
+
+def assert_extraction_closed(text: str, program: str, names, where: str = "the text") -> None:
+    missing = unextracted_callees(text, program, names, where)
+    if missing:
+        raise AssertionError("the probe program lacks same-file functions its extracted ones call: " +
+                             "; ".join(f"`{name}` calls {', '.join(f'`{called}`' for called in lacking)}"
+                                       for name, lacking in missing.items()) +
+                             " (extract them, or stub them in the probe)")
+
+
 def reach(path, name: str, depth: int = 3) -> dict[str, str]:
     return reach_in(read(path), name, depth, str(path))
 

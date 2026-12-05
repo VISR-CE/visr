@@ -343,3 +343,15 @@ def test_macro_typedef_and_union_by_name():
         source.typedef_in(DECLARATIONS, 'commented')
     with pytest.raises(LookupError, match='defined 2 times'):
         source.macro_in(DECLARATIONS + '#define FLAG(b) 0\n', 'FLAG')
+
+
+def test_a_probe_program_that_lacks_a_callee_fails_by_name():
+    # present_frame calls helper and present_inner: a program that defines only helper lacks present_inner
+    program = "static int helper(int value) { return value; }\nint present_frame(int value) { return helper(value); }\n"
+    assert source.unextracted_callees(C, program, ["present_frame"]) == {"present_frame": ["present_inner"]}
+    with pytest.raises(AssertionError, match="`present_frame` calls `present_inner`"):
+        source.assert_extraction_closed(C, program, ["present_frame"])
+    whole = program + "static int present_inner(int value) { return value; }\n"
+    source.assert_extraction_closed(C, whole, ["present_frame"])
+    # a callee outside the file (a system call) is not the probe's to define
+    assert source.unextracted_callees("int f(void) { return printf(\"x\"); }\n", "", ["f"]) == {}
