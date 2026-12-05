@@ -121,6 +121,29 @@ static inline const char *motion_verdict_reason_name(enum motion_verdict_reason 
 	return (unsigned)reason < NUMBER_OF_MOTION_VERDICT_REASONS ? names[reason] : "?";
 }
 
+/* The guard on a changed pose: whether the root plainly went on as it was going (the same parent, a step like the tick
+before's, no sharp turn), so that the latest pose may be carried on the root between the ticks. Returns
+_motion_verdict_reason_none when it did, else why not. Both verdicts below read it. Every comparison is so written
+that a value that is not a number takes the cautious side */
+static inline enum motion_verdict_reason motion_verdict_root_guard(struct motion_verdict_object const *object)
+{
+	float change[3], change_squared;
+
+	change[0] = object->root_step[0] - object->root_step_before[0];
+	change[1] = object->root_step[1] - object->root_step_before[1];
+	change[2] = object->root_step[2] - object->root_step_before[2];
+	change_squared = change[0] * change[0] + change[1] * change[1] + change[2] * change[2];
+	if (object->parent_changed)
+		return _motion_verdict_reason_parent_changed;
+	if (!object->has_step_before)
+		return _motion_verdict_reason_no_step_before;
+	if (!(change_squared <= MOTION_VERDICT_STEP_CHANGE * MOTION_VERDICT_STEP_CHANGE))
+		return _motion_verdict_reason_step_changed;
+	if (!(object->root_turn_cosine >= MOTION_VERDICT_TURN_COSINE))
+		return _motion_verdict_reason_turned;
+	return _motion_verdict_reason_none;
+}
+
 /* WHOLE_SNAP (debug.pose_snap_whole): a changed pose always draws the object whole at the latest tick, as every build
 before did. Every comparison is so written that a value that is not a number takes the cautious side */
 static inline struct motion_verdict motion_verdict_object(struct motion_verdict_object const *object, int whole_snap)
@@ -128,7 +151,6 @@ static inline struct motion_verdict motion_verdict_object(struct motion_verdict_
 	struct motion_verdict verdict = { _motion_verdict_continuous, _motion_verdict_pose_continuous,
 		_motion_verdict_draw_blend, _motion_verdict_reason_none };
 	float const *step = object->root_step;
-	float change[3], change_squared;
 
 	if (!(step[0] * step[0] + step[1] * step[1] + step[2] * step[2] <=
 		MOTION_VERDICT_ROOT_JUMP * MOTION_VERDICT_ROOT_JUMP))
@@ -143,21 +165,8 @@ static inline struct motion_verdict motion_verdict_object(struct motion_verdict_
 
 	verdict.pose = _motion_verdict_pose_changed;
 	verdict.draw = _motion_verdict_draw_latest;
-	change[0] = step[0] - object->root_step_before[0];
-	change[1] = step[1] - object->root_step_before[1];
-	change[2] = step[2] - object->root_step_before[2];
-	change_squared = change[0] * change[0] + change[1] * change[1] + change[2] * change[2];
-	if (whole_snap)
-		verdict.reason = _motion_verdict_reason_whole_snap_setting;
-	else if (object->parent_changed)
-		verdict.reason = _motion_verdict_reason_parent_changed;
-	else if (!object->has_step_before)
-		verdict.reason = _motion_verdict_reason_no_step_before;
-	else if (!(change_squared <= MOTION_VERDICT_STEP_CHANGE * MOTION_VERDICT_STEP_CHANGE))
-		verdict.reason = _motion_verdict_reason_step_changed;
-	else if (!(object->root_turn_cosine >= MOTION_VERDICT_TURN_COSINE))
-		verdict.reason = _motion_verdict_reason_turned;
-	else
+	verdict.reason = whole_snap ? _motion_verdict_reason_whole_snap_setting : motion_verdict_root_guard(object);
+	if (verdict.reason == _motion_verdict_reason_none)
 	{
 		verdict.draw = _motion_verdict_draw_pose_on_blended_root;
 		verdict.reason = _motion_verdict_reason_node_distance;
@@ -277,22 +286,21 @@ static inline int motion_record_node_changed(float const *step, int has_step_bef
 		MOTION_VERDICT_NODE_STEP_CHANGE * MOTION_VERDICT_NODE_STEP_CHANGE);
 }
 
-/* how the tick's frames draw an object the record judged. CARRIER_JUMPED: what
-carries it, or what that rides, jumped (1: and is drawn at the latest tick's
-place in the world; 2: and is drawn at the latest tick's place on its own
-carrier, which went on steadily). ON_CARRIER: it rides something the
-tick has a record of. NODES_CHANGED: some node's pose changed. OBJECT: the two
-snapshots' root, for the guard that keeps a changed pose whole when the root
-did not plainly go on as it was going (node_move_squared is not read).
-_motion_verdict_draw_pose_on_blended_root here draws the changed nodes at the
-latest pose on the root between the ticks and blends the rest */
-static inline struct motion_verdict motion_record_draw(struct motion_record_motion own, int carrier_jumped,
+/* how the tick's frames draw an object the record judged. CARRIER_DRAWN: how what it rides is drawn where it rides it:
+0 between the two ticks; 1 at the latest tick's place in the world (it jumped, or what it rides did, or its pose
+changed on a root the guard would not carry it on); 2 at the latest tick's place on something drawn between the ticks
+(it jumped on a steady carrier of its own, or the node ridden is one whose pose changed, drawn at the latest pose on
+the blended root). ON_CARRIER: it rides something the tick has a record of. NODES_CHANGED: some node's pose changed.
+OBJECT: the two snapshots' root, for the guard (node_move_squared is not read).
+_motion_verdict_draw_pose_on_blended_root here draws the changed nodes at the latest pose on the root between the
+ticks and blends the rest */
+static inline struct motion_verdict motion_record_draw(struct motion_record_motion own, int carrier_drawn,
 	int on_carrier, int nodes_changed, struct motion_verdict_object const *object)
 {
 	struct motion_verdict verdict = { _motion_verdict_continuous, _motion_verdict_pose_continuous,
 		_motion_verdict_draw_blend, _motion_verdict_reason_none };
 
-	if (own.motion == _motion_verdict_jump || carrier_jumped)
+	if (own.motion == _motion_verdict_jump || carrier_drawn)
 	{
 		verdict.motion = _motion_verdict_jump;
 		verdict.draw = _motion_verdict_draw_latest;
@@ -300,17 +308,19 @@ static inline struct motion_verdict motion_record_draw(struct motion_record_moti
 	}
 	else if (nodes_changed)
 	{
-		struct motion_verdict_object guarded = *object;
-
-		guarded.node_move_squared = 4.0f * MOTION_VERDICT_NODE_CHANGE * MOTION_VERDICT_NODE_CHANGE;
-		verdict = motion_verdict_object(&guarded, 0);
-		if (verdict.draw == _motion_verdict_draw_pose_on_blended_root)
+		verdict.pose = _motion_verdict_pose_changed;
+		verdict.reason = motion_verdict_root_guard(object);
+		verdict.draw = _motion_verdict_draw_latest;
+		if (verdict.reason == _motion_verdict_reason_none)
+		{
+			verdict.draw = _motion_verdict_draw_pose_on_blended_root;
 			verdict.reason = _motion_verdict_reason_node_step;
+		}
 	}
 	/* whatever puts it whole at the latest tick: the latest tick's place is a
 	place on the carrier, as this frame draws the carrier (a carrier drawn in
 	the world at the latest tick has its riders there too, to the bit) */
-	if (verdict.draw == _motion_verdict_draw_latest && on_carrier && carrier_jumped != 1)
+	if (verdict.draw == _motion_verdict_draw_latest && on_carrier && carrier_drawn != 1)
 		verdict.draw = _motion_verdict_draw_latest_on_carrier;
 	return verdict;
 }

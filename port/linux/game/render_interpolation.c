@@ -149,6 +149,7 @@ struct interpolated_object
 	long step_parent;
 	boolean step_valid;
 	boolean unwritten; /* it rode a carrier and the latest tick did not write its nodes */
+	boolean drawn_carried; /* the last frame drew it on its carrier's node as drawn: with the carrier's correction, not its own */
 	long follows_host_tick; /* the last tick the netcode put it exactly where the host has it, or NONE */
 	real_point3d carrier_local;
 	long carrier_local_parent;
@@ -474,9 +475,25 @@ it judged other than plain motion, with the numbers the margins are set from */
 #define TRACE_ROOT_CHANGE 0.3f
 /* how far a carrier goes under a rider before the rider's unmoved nodes mean nobody wrote them */
 #define UNWRITTEN_CARRIER_MOVE 0.001f
-/* how many ticks after a host's update a client's copy is still taken to be following the host */
+/* how many ticks after a host's update a client's copy is still taken to be
+following the host. In the co-op pair's traces a followed copy's updates landed
+on every second tick; half a second is a wide margin over that and not a
+measured bound on the gap. A copy the host stops updating is judged by its own
+steps again once it has passed */
 #define HOST_FOLLOW_TICKS 15
 #define TRACE_NODE_CHANGE 0.3f
+/* where a point is in a frame, in the world's units: the margins are distances
+in the world, and a frame's own units are its scale of them (a model drawn at
+half size, a carrier's scaled node). Every step the record judges and every
+distance the self-check measures is taken through here */
+static void frame_place(real_matrix4x3 const *frame, real_point3d const *point, real_point3d *place)
+{
+	matrix4x3_inverse_transform_point(frame, point, place);
+	place->x *= frame->scale;
+	place->y *= frame->scale;
+	place->z *= frame->scale;
+}
+
 static void object_record(struct interpolated_object *record, long previous_tick, real_matrix4x3 const *carrier,
 	short carrier_node, real_vector3d const *velocity)
 {
@@ -492,7 +509,7 @@ static void object_record(struct interpolated_object *record, long previous_tick
 	short node_index, node_most = NONE;
 
 	if (carried)
-		matrix4x3_inverse_transform_point(carrier, &latest[0].position, &local);
+		frame_place(carrier, &latest[0].position, &local);
 	if (!record->has_previous)
 	{
 		/* (its first tick: nothing is drawn between, and nothing rides it smoothly) */
@@ -525,10 +542,9 @@ static void object_record(struct interpolated_object *record, long previous_tick
 		if (carried && record->carrier_local_parent == parent)
 		{
 			/* on the same carrier as a tick before: its step there */
-			/* (in the world's units, as the margins are: a frame's scale is not a distance) */
-			step.i = (local.x - record->carrier_local.x) * carrier->scale;
-			step.j = (local.y - record->carrier_local.y) * carrier->scale;
-			step.k = (local.z - record->carrier_local.z) * carrier->scale;
+			step.i = local.x - record->carrier_local.x;
+			step.j = local.y - record->carrier_local.y;
+			step.k = local.z - record->carrier_local.z;
 			step_parent = parent;
 		}
 		else
@@ -537,10 +553,10 @@ static void object_record(struct interpolated_object *record, long previous_tick
 			tick before, so that a steady turn is a steady step */
 			real_point3d now;
 
-			matrix4x3_inverse_transform_point(&previous[0], &latest[0].position, &now);
-			step.i = now.x * previous[0].scale;
-			step.j = now.y * previous[0].scale;
-			step.k = now.z * previous[0].scale;
+			frame_place(&previous[0], &latest[0].position, &now);
+			step.i = now.x;
+			step.j = now.y;
+			step.k = now.z;
 			if (velocity)
 			{
 				/* (where the game's velocity for it would have taken it, in the same frame) */
@@ -549,10 +565,10 @@ static void object_record(struct interpolated_object *record, long previous_tick
 				there.x += velocity->i;
 				there.y += velocity->j;
 				there.z += velocity->k;
-				matrix4x3_inverse_transform_point(&previous[0], &there, &now);
-				root.step_expected[0] = now.x * previous[0].scale;
-				root.step_expected[1] = now.y * previous[0].scale;
-				root.step_expected[2] = now.z * previous[0].scale;
+				frame_place(&previous[0], &there, &now);
+				root.step_expected[0] = now.x;
+				root.step_expected[1] = now.y;
+				root.step_expected[2] = now.z;
 			}
 		}
 		root.step[0] = step.i;
@@ -603,8 +619,8 @@ static void object_record(struct interpolated_object *record, long previous_tick
 				real_point3d was, now;
 				real_vector3d node_step;
 
-				matrix4x3_inverse_transform_point(&previous[0], &previous[node_index].position, &was);
-				matrix4x3_inverse_transform_point(&latest[0], &latest[node_index].position, &now);
+				frame_place(&previous[0], &previous[node_index].position, &was);
+				frame_place(&latest[0], &latest[node_index].position, &now);
 				node_step.i = now.x - was.x;
 				node_step.j = now.y - was.y;
 				node_step.k = now.z - was.z;
@@ -768,31 +784,52 @@ static int pose_snap_whole(void)
 	return enabled;
 }
 
-/* whether what the object rides, or what that rides, jumped over the latest
-tick: a rider goes where its vehicle went. 1: the topmost of them that jumped
-rides nothing the tick has a record of, so it and all it carries are drawn
-where the latest tick has them in the world. 2: it rides something that went
-on steadily, and is drawn on that as this frame draws it: so is all it carries */
-static int carrier_jumped(struct interpolated_object const *record)
+static struct motion_verdict const *object_verdict(struct interpolated_object *record,
+	real_matrix4x3 const *previous, real_matrix4x3 const *latest);
+
+/* how this tick's frames draw what the object rides, where it rides it
+(motion_record_draw's CARRIER_DRAWN): a rider goes where its carrier is drawn.
+The carrier's own verdict says, which has its carrier's in it, and so on up */
+static int carrier_drawn(struct interpolated_object const *record)
 {
+	static int depth;
 	long parent = record->parent_object_index[record->latest];
-	int depth, jumped = 0;
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(parent);
+	struct interpolated_object *carrier;
+	int how = 0;
 
-	for (depth = 0; parent != NONE && depth < 8; depth++)
+	if (parent == NONE || absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS || depth >= 8)
+		return 0;
+	carrier = &interpolated_objects[absolute_index];
+	if (carrier->object_index != parent || carrier->tick != record->tick)
+		return 0;
+	/* (its first tick: not drawn between at all) */
+	if (!carrier->has_previous)
+		return 1;
+	depth++;
+	switch (object_verdict(carrier, carrier->nodes + (carrier->latest ^ 1) * carrier->node_capacity,
+		carrier->nodes + carrier->latest * carrier->node_capacity)->draw)
 	{
-		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(parent);
-		struct interpolated_object const *carrier;
-
-		if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
-			return 0;
-		carrier = &interpolated_objects[absolute_index];
-		if (carrier->object_index != parent || carrier->tick != record->tick)
-			return 0;
-		if (carrier->motion.motion == _motion_verdict_jump)
-			jumped = carrier->carrier_node != NONE ? 2 : 1;
-		parent = carrier->parent_object_index[carrier->latest];
+	case _motion_verdict_draw_latest:
+		how = 1;
+		break;
+	case _motion_verdict_draw_latest_on_carrier:
+		how = 2;
+		break;
+	case _motion_verdict_draw_pose_on_blended_root:
+		/* (the node ridden took another pose: it is drawn at the latest
+		one, on the root between the ticks) */
+		if (record->carrier_node > 0 && record->carrier_node < carrier->node_count &&
+			(carrier->nodes_changed >> record->carrier_node & 1))
+		{
+			how = 2;
+		}
+		break;
+	default:
+		break;
 	}
-	return jumped;
+	depth--;
+	return how;
 }
 
 /* how the tick's frames draw the object, from its two snapshots: found at the
@@ -843,7 +880,7 @@ static struct motion_verdict const *object_verdict(
 		record->verdict = motion_verdict_object(&object, 1);
 	else
 	{
-		record->verdict = motion_record_draw(record->motion, carrier_jumped(record), record->carrier_node != NONE,
+		record->verdict = motion_record_draw(record->motion, carrier_drawn(record), record->carrier_node != NONE,
 			record->nodes_changed != 0, &object);
 	}
 	record->verdict_tick = record->tick;
@@ -995,6 +1032,7 @@ real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 				}
 			}
 		}
+		record->drawn_carried = carried;
 		if (!carried && (correction_significant(&record->correction) || correction_significant(&record->correction_pending)))
 		{
 			real_vector3d drawn;
@@ -1018,9 +1056,16 @@ place in the carrier node's drawn frame against the way it went on that node
 between the two ticks. The class the record is for shows here as a rider
 drawn a part of the carrier's step off its seat (one tick's rider on another
 tick's carrier). SPLIT: off by more than SELF_CHECK_SPLIT. Returns the pairs
-checked. CORRECTED: pairs left out because the rider is drawn with a correction
-of its own (a network client's copy gliding to where the host has it, which is
-off its seat by what the host said and not by a tick) */
+checked. CORRECTED: pairs whose rider glides on a correction its carrier does
+not share (a network client's copy the host moved by itself); that difference
+is taken out before the pair is measured, so a split under it still shows */
+/* (over about 2.5 million pairs in the campaign openings, three replays, a
+16-player game and a co-op pair, a pair drawn on one timeline was never more
+than 0.062 off, but for a weapon in a hand turning fast enough that blending
+the two apart in the world cuts the corner: up to 0.19. The smallest split
+seen was 0.29, and a split is a part of the carrier's step, 0.4 at a vehicle's
+0.8 a tick halfway through. So the limit passes ordinary pairs and reports the
+corner-cutting ones, which are not splits) */
 #define SELF_CHECK_SPLIT 0.1f
 static struct
 {
@@ -1029,6 +1074,29 @@ static struct
 	long worst_object_index;
 	char worst_name[64];
 } self_check;
+
+/* the correction the frame drew the object with: its own, or its carrier's
+when it was drawn on the carrier's node (and so on up) */
+static void object_drawn_correction(struct interpolated_object const *record, real_vector3d *drawn)
+{
+	int depth;
+
+	*drawn = *global_zero_vector3d;
+	for (depth = 0; depth < 8 && record->drawn_carried; depth++)
+	{
+		long parent = record->parent_object_index[record->latest];
+		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(parent);
+
+		if (parent == NONE || absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS ||
+			interpolated_objects[absolute_index].object_index != parent)
+		{
+			return;
+		}
+		record = &interpolated_objects[absolute_index];
+	}
+	if (correction_significant(&record->correction) || correction_significant(&record->correction_pending))
+		correction_drawn(&record->correction, &record->correction_pending, drawn);
+}
 
 static long objects_self_check(void)
 {
@@ -1039,8 +1107,8 @@ static long objects_self_check(void)
 		struct interpolated_object const *record = &interpolated_objects[absolute_index];
 		struct interpolated_object const *carrier;
 		real_matrix4x3 const *drawn, *carrier_drawn, *carrier_previous;
-		real_point3d at, was, now;
-		real_vector3d along, off;
+		real_point3d at, was, now, place;
+		real_vector3d along, off, own, shared;
 		real length_squared, part, deviation;
 		long parent;
 
@@ -1059,19 +1127,27 @@ static long objects_self_check(void)
 		{
 			continue;
 		}
-		if (correction_significant(&record->correction) || correction_significant(&record->correction_pending))
-		{
-			self_check.corrected++;
-			continue;
-		}
 		drawn = record->nodes + 2 * record->node_capacity;
 		carrier_drawn = carrier->nodes + 2 * carrier->node_capacity;
 		carrier_previous = carrier->nodes + (carrier->latest ^ 1) * carrier->node_capacity;
-		matrix4x3_inverse_transform_point(&carrier_drawn[record->carrier_node], &drawn[0].position, &at);
-		matrix4x3_inverse_transform_point(&carrier_previous[record->carrier_node],
+		/* a glide of its own that its carrier does not share is off the
+		seat by what the netcode said, not by a tick: counted, taken out, and
+		the rest measured like any other pair */
+		object_drawn_correction(record, &own);
+		object_drawn_correction(carrier, &shared);
+		own.i -= shared.i;
+		own.j -= shared.j;
+		own.k -= shared.k;
+		if (correction_significant(&own))
+			self_check.corrected++;
+		place = drawn[0].position;
+		place.x -= own.i;
+		place.y -= own.j;
+		place.z -= own.k;
+		frame_place(&carrier_drawn[record->carrier_node], &place, &at);
+		frame_place(&carrier_previous[record->carrier_node],
 			&record->nodes[(record->latest ^ 1) * record->node_capacity].position, &was);
-		matrix4x3_inverse_transform_point(&record->carrier_latest,
-			&record->nodes[record->latest * record->node_capacity].position, &now);
+		frame_place(&record->carrier_latest, &record->nodes[record->latest * record->node_capacity].position, &now);
 		/* (how far from the way between where it was on the node and where it is) */
 		along.i = now.x - was.x;
 		along.j = now.y - was.y;
@@ -1183,17 +1259,17 @@ void render_interpolation_tick(void)
 		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index);
 		struct interpolated_object *record;
 		short node_count = (short)(object->object.node_matrices.size / (short)sizeof(real_matrix4x3));
+		short carrier_node;
 
 		if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
 			continue;
 		record = &interpolated_objects[absolute_index];
+		carrier_node = (short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index);
 		object_snapshot(record, iterator.index, object->object.parent_object_index,
 			object_get_node_matrices(iterator.index), node_count, previous_tick,
 			object->object.parent_object_index == NONE ? NULL :
-				object_get_node_matrix(object->object.parent_object_index,
-					(short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index)),
-			(short)(object->object.parent_node_index < 0 ? 0 : object->object.parent_node_index),
-			&object->object.translational_velocity);
+				object_get_node_matrix(object->object.parent_object_index, carrier_node),
+			carrier_node, &object->object.translational_velocity);
 	}
 }
 
@@ -1460,18 +1536,12 @@ real render_interpolation_fraction(void)
 
 /* the object (and what it carries) moved by the netcode from where it was,
 offset from where it is now: drawn from there, gliding */
-void render_interpolation_correct_object(long object_index, real_vector3d const *offset)
+static void correct_object(long object_index, real_vector3d const *offset, boolean carried)
 {
 	struct object_datum *object;
 	long child_index;
 	long absolute_index;
 
-	/* (so written that an offset not a number is none) */
-	if (!interpolated_objects || object_index == NONE ||
-		!(offset->i * offset->i + offset->j * offset->j + offset->k * offset->k <= OBJECT_SNAP_DISTANCE * OBJECT_SNAP_DISTANCE))
-	{
-		return;
-	}
 	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
 	if (absolute_index < MAXIMUM_INTERPOLATED_OBJECTS &&
 		interpolated_objects[absolute_index].object_index == object_index)
@@ -1491,6 +1561,13 @@ void render_interpolation_correct_object(long object_index, real_vector3d const 
 				nodes[node_index].position.y -= offset->j;
 				nodes[node_index].position.z -= offset->k;
 			}
+		}
+		/* (the carrier's node it is judged and drawn against moved with the carrier) */
+		if (carried && record->carrier_node != NONE)
+		{
+			record->carrier_latest.position.x -= offset->i;
+			record->carrier_latest.position.y -= offset->j;
+			record->carrier_latest.position.z -= offset->k;
 		}
 		correction_add(&record->correction, &record->correction_pending, offset);
 		record->blended_frame = NONE;
@@ -1519,8 +1596,24 @@ void render_interpolation_correct_object(long object_index, real_vector3d const 
 	for (child_index = object->object.first_child_object_index; child_index != NONE;
 		child_index = object_get(child_index)->object.next_object_index)
 	{
-		render_interpolation_correct_object(child_index, offset);
+		correct_object(child_index, offset, TRUE);
 	}
+}
+
+/* An object that rides another never glides by itself: its place is a place on
+its carrier, where the next tick puts it whatever the netcode said, and a glide
+of its own draws it off its seat. It glides with its carrier, above */
+void render_interpolation_correct_object(long object_index, real_vector3d const *offset)
+{
+	/* (so written that an offset not a number is none) */
+	if (!interpolated_objects || object_index == NONE ||
+		!(offset->i * offset->i + offset->j * offset->j + offset->k * offset->k <= OBJECT_SNAP_DISTANCE * OBJECT_SNAP_DISTANCE))
+	{
+		return;
+	}
+	if (object_get(object_index)->object.parent_object_index != NONE)
+		return;
+	correct_object(object_index, offset, FALSE);
 }
 
 /* ---------- camera */

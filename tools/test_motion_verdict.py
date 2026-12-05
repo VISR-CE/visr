@@ -100,14 +100,31 @@ void platform_log(const char *format, ...);
 struct object_datum
 {
 	long definition_index;
-	struct { long first_child_object_index, next_object_index; real_vector3d translational_velocity; } object;
+	struct { long parent_object_index, first_child_object_index, next_object_index; real_vector3d translational_velocity; } object;
 };
+/* the game's objects as the corrections walk them: nothing rides anything until world_attach says so */
+#define WORLD_OBJECTS 16
+static struct object_datum world_objects[WORLD_OBJECTS];
+static void world_detach_all(void)
+{
+	int index;
+
+	for (index = 0; index < WORLD_OBJECTS; index++)
+	{
+		world_objects[index].object.parent_object_index = NONE;
+		world_objects[index].object.first_child_object_index = NONE;
+		world_objects[index].object.next_object_index = NONE;
+	}
+}
+static void world_attach(long child, long parent)
+{
+	world_objects[child].object.parent_object_index = parent;
+	world_objects[child].object.next_object_index = world_objects[parent].object.first_child_object_index;
+	world_objects[parent].object.first_child_object_index = child;
+}
 static struct object_datum *object_get(long object_index)
 {
-	static struct object_datum object = { 0, { NONE, NONE, { 0.0f, 0.0f, 0.0f } } }; /* (no children) */
-
-	(void)object_index;
-	return &object;
+	return &world_objects[object_index];
 }
 static short object_get_type(long object_index) { (void)object_index; return 0; }
 static long player_control_get_unit_index(short local_player_index) { (void)local_player_index; return NONE; }
@@ -165,6 +182,8 @@ static void begin(void)
 {
 	long index;
 
+	if (world_objects[0].object.parent_object_index != NONE)
+		world_detach_all();
 	if (!interpolated_objects)
 		interpolated_objects = calloc(MAXIMUM_INTERPOLATED_OBJECTS, sizeof(*interpolated_objects));
 	for (index = 0; index < MAXIMUM_INTERPOLATED_OBJECTS; index++)
@@ -563,38 +582,132 @@ static int ride(real speed, real turn, real carrier_offset, real seat_offset, in
 	return how;
 }
 
-/* A steady ride on a network client, where the host moves the passenger OFFSET on tick 4: the passenger glides there,
-off its seat by what the host said. The self-check counts that pair apart and calls nothing split */
-static void corrected_ride(real offset)
+/* A steady ride on a network client: a carrier, its passenger, and what the passenger holds. On tick 4 the netcode
+moves something OFFSET (render_interpolation_correct_object). MODE 0: the passenger, which rides: it does not glide by
+itself. 1: the carrier, and with it all it carries. 2: the carrier, on the tick the passenger is also put two units
+along it, so that it and what it holds are drawn at the latest tick's place on the carrier. 3: the passenger, which the
+game's own objects say rides nothing (it left its seat, and the snapshots have yet to see it): the one glide a carrier
+does not share. The self-check must call nothing split, and count as corrected only mode 3's */
+static void corrected_ride(int mode, real offset)
 {
 	real_vector3d by = { 0.0f, offset, 0.0f };
 	real x = 0.0f;
 	int tick;
 
 	begin();
+	world_detach_all();
+	if (mode != 3)
+		world_attach(PASSENGER, CARRIER);
+	world_attach(HELD, PASSENGER);
 	memset(&self_check, 0, sizeof(self_check));
-	for (tick = 0; tick < 6; tick++)
+	for (tick = 0; tick < 7; tick++)
 	{
-		real_matrix4x3 nodes[2], seat, rider;
+		real_matrix4x3 nodes[2], seat, rider, held;
 
 		tick_begin();
 		x += 0.8f;
 		nodes[0] = placed(x, 0.0f, 5.0f, 0.0f);
 		seat = placed(3.0f, 0.0f, 0.5f, 0.0f);
 		matrix4x3_multiply(&nodes[0], &seat, &nodes[1]);
+		seat = placed(mode == 2 && tick >= 4 ? 2.0f : 0.0f, 0.2f, 0.1f, 0.0f);
+		matrix4x3_multiply(&nodes[1], &seat, &rider);
+		seat = placed(0.1f, 0.0f, 0.2f, 0.0f);
+		matrix4x3_multiply(&rider, &seat, &held);
+		object_tick(CARRIER, nodes, 2, NONE, NULL);
+		object_tick(PASSENGER, &rider, 1, CARRIER, &nodes[1]);
+		carrier_node_index = 0;
+		object_tick(HELD, &held, 1, PASSENGER, &rider);
+		carrier_node_index = 1;
+		if (tick == 4)
+			render_interpolation_correct_object(mode == 0 || mode == 3 ? PASSENGER : CARRIER, &by);
+		drawn(HELD, 0.5f);
+		render_interpolation_object_node_matrices(PASSENGER);
+		render_interpolation_object_node_matrices(CARRIER);
+		check(objects_self_check() == 2 || tick == 0, "self-check", "a corrected ride's pairs are not checked, in mode", mode);
+		check(self_check.split == 0, "self-check", "a corrected ride is called split, in mode", mode);
+		if (tick == 4)
+		{
+			real_matrix4x3 const *carrier_drawn = interpolated_objects[CARRIER].nodes + 2 * interpolated_objects[CARRIER].node_capacity;
+			real_matrix4x3 const *rider_drawn = interpolated_objects[PASSENGER].nodes + 2 * interpolated_objects[PASSENGER].node_capacity;
+			real_point3d at, latest_at;
+
+			check((self_check.corrected != 0) == (mode == 3), "self-check", "pairs counted as corrected, in mode", mode);
+			/* (the snapshots moved by what the netcode said, so the seat is read where the pair is drawn) */
+			matrix4x3_inverse_transform_point(&carrier_drawn[1], &rider_drawn[0].position, &at);
+			matrix4x3_inverse_transform_point(&nodes[1], &rider.position, &latest_at);
+			if (mode != 3)
+				check(distance(&at, &latest_at) < (mode == 2 ? 1e-3 : 0.01), "corrected ride", "the passenger is drawn off its seat, in mode", mode);
+		}
+	}
+	world_detach_all();
+}
+
+/* A carrier flying steadily whose panel (node 1) leaps LEAP out on tick 5, with a passenger on the panel. The panel is
+drawn at its latest pose on the root between the ticks, so the passenger is drawn where the latest tick has it on the
+panel, never between the ticks beside it. Returns how the passenger is drawn; *carrier_how: the carrier */
+static int panel_ride(real leap, int *carrier_how)
+{
+	real x = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	memset(&self_check, 0, sizeof(self_check));
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 nodes[2], seat, rider;
+
+		tick_begin();
+		x += 0.8f;
+		nodes[0] = placed(x, 0.0f, 5.0f, 0.0f);
+		seat = placed(3.0f, tick >= 5 ? leap : 0.0f, 0.5f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &seat, &nodes[1]);
 		seat = placed(0.0f, 0.2f, 0.1f, 0.0f);
 		matrix4x3_multiply(&nodes[1], &seat, &rider);
 		object_tick(CARRIER, nodes, 2, NONE, NULL);
 		object_tick(PASSENGER, &rider, 1, CARRIER, &nodes[1]);
-		if (tick == 4)
-			render_interpolation_correct_object(PASSENGER, &by);
-		drawn(PASSENGER, 0.5f);
-		render_interpolation_object_node_matrices(CARRIER);
-		objects_self_check();
-		if (tick == 4)
-			check(self_check.corrected == 1 && self_check.split == 0, "self-check", "a rider gliding to the host's place is called split, or not counted", (int)self_check.corrected);
+		if (tick == 5)
+		{
+			real_matrix4x3 const *rider_drawn, *carrier_drawn;
+			real_point3d at, latest_at;
+
+			how = drawn_how(PASSENGER);
+			*carrier_how = interpolated_objects[CARRIER].verdict.draw == _motion_verdict_draw_pose_on_blended_root ? 2 :
+				interpolated_objects[CARRIER].verdict.draw == _motion_verdict_draw_blend ? 0 : 1;
+			render_interpolation_object_node_matrices(CARRIER);
+			rider_drawn = interpolated_objects[PASSENGER].nodes + 2 * interpolated_objects[PASSENGER].node_capacity;
+			carrier_drawn = interpolated_objects[CARRIER].nodes + 2 * interpolated_objects[CARRIER].node_capacity;
+			matrix4x3_inverse_transform_point(&carrier_drawn[1], &rider_drawn[0].position, &at);
+			matrix4x3_inverse_transform_point(&nodes[1], &rider.position, &latest_at);
+			check(distance(&at, &latest_at) < 1e-3, "panel ride", "a rider on a panel that leaped is drawn off the panel by", (int)(1000.0 * distance(&at, &latest_at)));
+			check(objects_self_check() == 1 && self_check.split == 0, "panel ride", "the self-check calls the pair split", (int)self_check.split);
+		}
 	}
-	check(self_check.split == 0 && self_check.pairs >= 3, "self-check", "a corrected ride's other ticks are not checked", (int)self_check.pairs);
+	return how;
+}
+
+/* A crate at SCALE flying steadily, whose part (node 1) is put LEAP of the world's units further out on tick 5.
+Returns whether the record called the part's pose changed on that tick */
+static int scaled_part(real scale, real leap)
+{
+	real x = 0.0f;
+	int tick, changed = -1;
+
+	begin();
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 nodes[2], part;
+
+		tick_begin();
+		x += 0.8f;
+		nodes[0] = placed(x, 0.0f, 5.0f, 0.0f);
+		nodes[0].scale = scale;
+		part = placed(1.0f + (tick >= 5 ? leap / scale : 0.0f), 0.0f, 0.5f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &part, &nodes[1]);
+		object_tick(CRATE, nodes, 2, NONE, NULL);
+		if (tick == 5)
+			changed = (int)(interpolated_objects[CRATE].nodes_changed >> 1 & 1);
+	}
+	return changed;
 }
 
 /* A copy on a network client: the host's object flies SPEED a tick and its updates land on every other tick, so the
@@ -756,6 +869,8 @@ static int panels(real speed, int ramp, real leap, double *falling, double *leap
 
 static void record_cases(void)
 {
+	real scale;
+	int mode;
 	double falling, leaped;
 	real speed, turn;
 	int after, carrier_how, reason;
@@ -813,7 +928,19 @@ static void record_cases(void)
 		check(ride(0.8f, turn, 0.0f, 0.3f, &carrier_how) == 0, "ride", "a rider shifting in its seat jumps at turn", turn);
 	}
 
-	corrected_ride(0.5f);
+	for (mode = 0; mode < 4; mode++)
+		corrected_ride(mode, 0.5f);
+
+	/* a rider on a part of its carrier that took another pose goes with the part */
+	check(panel_ride(1.0f, &carrier_how) == 3 && carrier_how == 2, "panel ride", "a rider on a leaping panel is not drawn on the panel; the carrier is drawn", carrier_how);
+	check(panel_ride(0.0f, &carrier_how) == 0 && carrier_how == 0, "panel ride", "a rider on a still panel is not blended", carrier_how);
+
+	/* a part's step is a distance in the world too, whatever the root's scale */
+	for (scale = 0.5f; scale < 2.1f; scale += 1.5f)
+	{
+		check(scaled_part(scale, 0.5f) == 0, "scaled part", "a part put half a unit out is another pose at scale", scale);
+		check(scaled_part(scale, 0.8f) == 1, "scaled part", "a part put 0.8 units out is the same pose at scale", scale);
+	}
 
 	/* a network client's copy put exactly where the host has it moves as the updates arrive, two ticks' worth and then
 	none: those steps say nothing, so it is drawn between as every build drew it; past the cap it is a jump all the
@@ -962,10 +1089,58 @@ def object_section() -> str:
     return source[start:end] + corrections
 
 
-def test_changed_pose_keeps_the_roots_motion(tmp_path):
+def run(tmp_path, mutate=None):
+    """Builds the harness and runs it. MUTATE: (which, old, new), which being `header` or `source`: the text to break,
+    which must occur exactly once."""
+    header = (GAME / "motion_verdict.h").read_text().replace(
+        '#include "../include/motion_verdict_event.h"', f'#include "{ROOT / "port/linux/include/motion_verdict_event.h"}"')
+    section = object_section()
+    if mutate:
+        which, old, new = mutate
+        text = header if which == "header" else section
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+        header, section = (text, section) if which == "header" else (header, text)
+    (tmp_path / "motion_verdict.h").write_text(header)
     harness = tmp_path / "motion_verdict_harness.c"
-    harness.write_text(PREAMBLE + object_section() + DRIVER)
+    harness.write_text(PREAMBLE + section + DRIVER)
     executable = tmp_path / "motion-verdict"
-    cc.build([harness], output=executable, std="c99", extra_warnings=True, includes=[GAME], port_stubs=True)
-    result = subprocess.run([str(executable)], capture_output=True, text=True)
+    cc.build([harness], output=executable, std="c99", extra_warnings=True, includes=[tmp_path], port_stubs=True)
+    return subprocess.run([str(executable)], capture_output=True, text=True)
+
+
+def test_changed_pose_keeps_the_roots_motion(tmp_path):
+    result = run(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# each rule's line broken, and the case that must then fail: a case that passes either way proves nothing
+MUTATIONS = {
+    "what a carried jumper holds is drawn in the world": (
+        "header", "on_carrier && carrier_drawn != 1)", "on_carrier && !carrier_drawn)",
+        "self-check: a corrected ride is called split, in mode (2)"),
+    "a rider on a leaping panel is blended": (
+        "source", "(carrier->nodes_changed >> record->carrier_node & 1))", "0)",
+        "panel ride: a rider on a panel that leaped is drawn off the panel"),
+    "a step is measured in the frame's own units": (
+        "source", "\tplace->x *= frame->scale;\n\tplace->y *= frame->scale;\n\tplace->z *= frame->scale;\n", "",
+        "scaled part:"),
+    "an attached object glides by itself": (
+        "source", "\tif (object_get(object_index)->object.parent_object_index != NONE)\n\t\treturn;\n", "",
+        "self-check: pairs counted as corrected, in mode (0)"),
+    "a glide the carrier does not share is measured as a split": (
+        "source", "\t\tplace.x -= own.i;\n\t\tplace.y -= own.j;\n\t\tplace.z -= own.k;\n", "",
+        "self-check: a corrected ride is called split, in mode (3)"),
+    "a carried rider's carrier node stays where it was when the carrier glides": (
+        "source", "if (carried && record->carrier_node != NONE)", "if (carried && 0)",
+        "in mode (2)"),
+}
+
+
+def test_each_rule_has_a_case_that_fails_without_it(tmp_path, subtests):
+    for name, (which, old, new, expected) in MUTATIONS.items():
+        with subtests.test(name):
+            folder = tmp_path / str(abs(hash(name)))
+            folder.mkdir()
+            result = run(folder, (which, old, new))
+            assert result.returncode != 0 and expected in result.stdout, result.stdout[:2000]
