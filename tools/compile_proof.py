@@ -43,6 +43,9 @@ VARIANTS = {
     "stereo": (['display.stereo="side_by_side"'], None),
     # (Apple Vision Pro, or its simulator: the head-tracked view, whose HUD is a layer of its own)
     "head": (['display.stereo="head"', "display.immersive=true"], None),
+    # (the same, entered while the game runs: debug.test_theater_reopen enters, leaves and enters again every 900
+    # polls, so the space opens in play and again after the first opening's pipelines exist)
+    "head-late": (['display.stereo="head"', "display.immersive=false", "debug.test_theater_reopen=true"], None),
     "fxaa": (['display.anti_aliasing="fxaa"'], ("classic", "enhanced")),
     "smaa": (['display.anti_aliasing="smaa"'], ("classic", "enhanced")),
     "msaa4": (['display.anti_aliasing="msaa4x"'], ("classic", "enhanced")),
