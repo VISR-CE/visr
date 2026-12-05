@@ -1725,7 +1725,8 @@ void platform_pump_events(void)
 	that many seconds of frames after the first, so runs end on the same frame */
 	static Uint64 exit_ticks = (Uint64)-1;
 	static unsigned long exit_frame, exit_span;
-	/* debug.test_input is configured: read once, with debug.exit_after. Builds that looked it up on every pump were killed on the
+	/* debug.test_input is a script with a clock that has not begun yet (halo_test_input_has_script_clock): read once, with
+	debug.exit_after. Builds that looked it up on every pump were killed on the
 	Vision Pro about 26 s into a scripted multiplayer run, for a reason not yet understood; builds without the per-call lookup were
 	not (tools/test_pump_reads_settings_once.py keeps it out) */
 	static int exit_script_configured;
@@ -1747,7 +1748,7 @@ void platform_pump_events(void)
 		__atomic_store_n(&pump_start_ticks, SDL_GetTicks() ? SDL_GetTicks() : 1, __ATOMIC_RELAXED);
 		exit_ticks = seconds > 0.0 ? SDL_GetTicks() + (Uint64)(seconds * 1000.0) : 0;
 		exit_span = exit_frame = halo_virtual_clock_exit_frame(seconds);
-		exit_script_configured = *config_string("debug.test_input") != 0;
+		exit_script_configured = halo_test_input_has_script_clock(config_string("debug.test_input"));
 		if (exit_frame)
 			exit_frame += platform_clock_frames();
 	}

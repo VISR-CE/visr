@@ -37,6 +37,7 @@ drive the controller.
 */
 
 #include "platform.h"
+#include "halo_virtual_clock.h" /* halo_test_input_has_script_clock */
 #include "sdl_platform.h"
 #include "port_config.h"
 /* port/linux/game/network_aim_assist.c */
@@ -1262,7 +1263,8 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 		const char *setting = config_string("debug.test_input");
 
 		checked = 1;
-		if (!strncmp(setting, "press:", 6))
+		/* (the one kind with a script clock, and so the one that holds debug.exit_after until it begins) */
+		if (halo_test_input_has_script_clock(setting))
 		{
 			pressing = 1;
 			test_input_presses_parse(setting + 6);

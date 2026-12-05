@@ -16,6 +16,8 @@ overflows after about 40 hours.
 #ifndef __HALO_VIRTUAL_CLOCK_H
 #define __HALO_VIRTUAL_CLOCK_H
 
+#include <string.h>
+
 /* frames per second of game time: the game's tick rate, so each frame is one tick */
 #define HALO_VIRTUAL_CLOCK_RATE 30
 
@@ -65,6 +67,16 @@ struct halo_exit_state
 	unsigned long span;               /* debug.exit_after in frames (30 a second); 0 never */
 	int script_pending;               /* a scripted input is configured (debug.test_input) and its clock has not begun */
 };
+
+/* the debug.test_input kinds with a script clock ("press:", xinput_sdl.c's test_input_gamepad), which says when it began
+(platform_exit_after_script_began). The one rule for both sides: test_input_gamepad gives the clock to exactly these kinds, and
+only these hold debug.exit_after until they begin (halo_exit_state's script_pending). The other kinds ("bot:", "look:",
+"walklook:", "unarmed:", "aachord:", "zoom:") count their own polls and never report a begin, so a run with one of them that
+waited for its begin ran until the caller's time limit. */
+static inline int halo_test_input_has_script_clock(const char *setting)
+{
+	return setting && !strncmp(setting, "press:", 6);
+}
 
 /* whether debug.exit_after has passed: the clock's own deadline (as before), and, once a scripted input's clock has begun, never
 before `span` frames after that frame either. While a configured script has not begun, no deadline ends the run: a campaign that loads
