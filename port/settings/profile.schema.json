@@ -21,7 +21,7 @@
           "minimum": 0.0,
           "maximum": 4320.0,
           "default": 0,
-          "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved; changes apply on relaunch. Profile values outside the accepted set are refused, not clamped."
+          "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved. A change made in the game applies from the next frame, except under foveated head-tracked stereo. Profile values outside the accepted set are refused, not clamped."
         },
         "output_height": {
           "type": "integer",
@@ -143,7 +143,7 @@
         "upscaled_textures": {
           "type": "boolean",
           "default": true,
-          "description": "Draw upscaled textures (made on this device from your copy of the game) where they exist; false draws the maps' own. A device profile that sets false turns them off whatever this says. Takes effect at the next level load. Profile values outside the accepted set are refused, not clamped."
+          "description": "Draw upscaled textures (made on this device from your copy of the game) where they exist; false draws the maps' own. A device profile that sets false turns them off whatever this says. A change made in the game applies on the next frame, in a level whose upscaled textures are ready; the Settings app's switch is picked up when a level loads. Profile values outside the accepted set are refused, not clamped."
         },
         "anti_aliasing": {
           "type": "string",
@@ -416,7 +416,7 @@
                   "minimum": 0.0,
                   "maximum": 4320.0,
                   "default": 0,
-                  "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved; changes apply on relaunch. Profile values outside the accepted set are refused, not clamped."
+                  "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved. A change made in the game applies from the next frame, except under foveated head-tracked stereo. Profile values outside the accepted set are refused, not clamped."
                 },
                 "render_scale": {
                   "type": "number",
@@ -458,7 +458,7 @@
                   "minimum": 0.0,
                   "maximum": 4320.0,
                   "default": 0,
-                  "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved; changes apply on relaunch. Profile values outside the accepted set are refused, not clamped."
+                  "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved. A change made in the game applies from the next frame, except under foveated head-tracked stereo. Profile values outside the accepted set are refused, not clamped."
                 },
                 "render_scale": {
                   "type": "number",
@@ -503,7 +503,7 @@
               "minimum": 0.0,
               "maximum": 4320.0,
               "default": 0,
-              "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved; changes apply on relaunch. Profile values outside the accepted set are refused, not clamped."
+              "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved. A change made in the game applies from the next frame, except under foveated head-tracked stereo. Profile values outside the accepted set are refused, not clamped."
             },
             "output_height": {
               "type": "integer",
@@ -545,7 +545,7 @@
                       "minimum": 0.0,
                       "maximum": 4320.0,
                       "default": 0,
-                      "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved; changes apply on relaunch. Profile values outside the accepted set are refused, not clamped."
+                      "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved. A change made in the game applies from the next frame, except under foveated head-tracked stereo. Profile values outside the accepted set are refused, not clamped."
                     },
                     "render_scale": {
                       "type": "number",
@@ -571,7 +571,7 @@
                       "minimum": 0.0,
                       "maximum": 4320.0,
                       "default": 0,
-                      "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved; changes apply on relaunch. Profile values outside the accepted set are refused, not clamped."
+                      "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved. A change made in the game applies from the next frame, except under foveated head-tracked stereo. Profile values outside the accepted set are refused, not clamped."
                     },
                     "render_scale": {
                       "type": "number",
@@ -603,7 +603,7 @@
               "minimum": 0.0,
               "maximum": 4320.0,
               "default": 0,
-              "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved; changes apply on relaunch. Profile values outside the accepted set are refused, not clamped."
+              "description": "Internal rendering height in physical pixels: 0 (default) uses native display resolution. Try 1080, 720 or 480 for lower GPU/battery use. The selected aspect ratio is preserved. A change made in the game applies from the next frame, except under foveated head-tracked stereo. Profile values outside the accepted set are refused, not clamped."
             },
             "render_scale": {
               "type": "number",

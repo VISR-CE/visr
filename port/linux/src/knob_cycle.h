@@ -26,8 +26,10 @@ struct knob
 
 /* The render height does not apply under foveated head-tracked stereo (the Compositor's rate maps size the eyes);
 the shadow map and effect targets are allocated again at their new size on first use, and the old ones stay
-allocated until the app quits. Not here because they cannot change while the game runs: display.upscaled_textures,
-display.compressed_textures, display.renderer and display.foveation. */
+allocated until the app quits. Not here because they cannot change while the game runs:
+display.compressed_textures, display.renderer and display.foveation. (display.upscaled_textures does change live,
+xbox_textures.c's texture_upscale_settings_read, and has its own debug.upscaled_textures_toggle.) */
+/* probe-region: knob-table */
 static const struct knob knob_table[] = {
 	/* (no "profile" step: a live set is the player's own choice for this run, which a profile's value never
 	replaces again until the app quits) */
@@ -63,6 +65,7 @@ static const struct knob knob_table[] = {
 	(steady 30). Shown by letter so a comparison does not lead with the rate */
 	{ "cadence", "display.frame_repeat", KNOB_INTEGER, 3, { "0", "1", "2" }, { "A", "B", "C" } },
 };
+/* probe-region-end: knob-table */
 #define KNOB_COUNT ((int)(sizeof(knob_table) / sizeof(*knob_table)))
 
 struct knob_state

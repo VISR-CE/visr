@@ -1296,8 +1296,10 @@ static void texture_upscale_settings_read(void)
 		return;
 	texture_upscale_read_at = config_changes();
 	menu_picture_refresh = 0;
+	/* probe-region: texture-live-settings */
 	config_default("display.upscaled_textures", profile, sizeof(profile));
 	switch_on = config_boolean("display.upscaled_textures") && !strcmp(profile, "true");
+	/* probe-region-end: texture-live-settings */
 #ifdef HALO_IOS
 	if (map_pictures_render_active())
 		switch_on = 0;

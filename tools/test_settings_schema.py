@@ -1,6 +1,7 @@
 """Source-derived setting types, build defaults, contexts and artifact freshness."""
 import copy
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -8,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import settings_schema as schema
+from probekit import source
 
 
 def test_config_comes_from_every_c_entry():
@@ -174,12 +176,59 @@ def test_host_read_keys_are_in_the_schema():
     assert 'debug.game_thread' in names
 
 
+# How a setting's help says a change waits: until the app starts again, or until a level loads. One pattern for every
+# test of that wording. START is the wording config_launch_only is checked against today; the rest of LAUNCH joins that
+# check once the settings that say "read at launch" without being in the list are settled (a known bug, recorded
+# Dec 5, 2026: "17 settings say read at launch / restart in their help but are not in config_launch_only").
+DEFERRED_START = r'read at start'
+DEFERRED_LAUNCH = DEFERRED_START + r'|relaunch|restart to change|read (once )?at launch'
+DEFERRED_LEVEL = r'next (level|map) load|at the next map'
+DEFERRED = f'{DEFERRED_LAUNCH}|{DEFERRED_LEVEL}'
+
+
+def deferred_wording(item, pattern=DEFERRED):
+    """the deferred wording a setting's description uses, or None"""
+    found = re.search(pattern, ' '.join(item['description'].split()), re.I)
+    return found.group(0) if found else None
+
+
 def test_read_at_start_settings_are_not_live():
     """every setting whose comment says it is read at start is in config_launch_only (x-live false), so visr_set
     refuses it instead of reporting a change the game never reads"""
     settings = schema.config_settings()
-    read_at_start = {name for name, item in settings.items() if 'Read at start' in item['description']}
+    read_at_start = {name for name, item in settings.items() if deferred_wording(item, DEFERRED_START)}
     launch_only = {name for name, item in settings.items() if item.get('x-live') is False}
     assert read_at_start
     assert read_at_start <= launch_only, sorted(read_at_start - launch_only)
     assert {'debug.texture_override_directory', 'debug.telnet_console'} <= launch_only
+
+
+# HOT in port_profile_apply.h, in config_launch_only, and "Read at start" in its help: one of the three is wrong. The
+# contradiction is older than this test and is a known bug (recorded Dec 5, 2026 with the launch wording one above),
+# not decided here.
+LIVE_CONTRADICTED = {'display.lod_scale'}
+
+
+def test_live_settings_do_not_claim_a_deferred_effect():
+    """The class: a help text that says a setting waits for a relaunch or a level load when the game applies it while
+    it runs (display.render_height said "apply on relaunch" while debug.knob_cycle changed it live, and
+    display.upscaled_textures said "next level load" after graphics changes became live). Every setting the source
+    says is applied while the game runs is live in the schema and its description does not say otherwise: the ones
+    the knob chord cycles (knob_cycle.h's table), the ones a profile may apply at any point (PORT_PROFILE_HOT in
+    port_profile_apply.h), and the ones the textures read at every settings change (xbox_textures.c)."""
+    settings = schema.config_settings()
+    table = source.region('port/linux/src/knob_cycle.h', 'knob-table')
+    cycled = set(re.findall(r'"([a-z_]+\.[a-z_0-9]+)", KNOB_', table))
+    assert len(cycled) == len(re.findall(r', KNOB_[A-Z]+,', table)) > 0, 'a knob row this test does not read'
+    hot = set(re.findall(r'"([a-z_]+\.[a-z_0-9]+)", PORT_PROFILE_HOT\b',
+                         source.body('port/linux/src/port_profile_apply.h', 'port_profile_apply_class')))
+    assert 'display.render_scale' in hot
+    textures = set(re.findall(r'config_boolean\("([a-z_]+\.[a-z_0-9]+)"\)',
+                              source.region('port/linux/src/xbox_textures.c', 'texture-live-settings')))
+    assert textures == {'display.upscaled_textures'}
+    live = (cycled | hot | textures) - LIVE_CONTRADICTED
+    assert LIVE_CONTRADICTED <= hot, 'the contradiction is settled: take the exclusion out'
+    for name in sorted(live):
+        assert name in settings, name
+        assert settings[name].get('x-live') is not False, name
+        assert not deferred_wording(settings[name]), (name, deferred_wording(settings[name]))

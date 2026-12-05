@@ -186,7 +186,8 @@ static const struct config_setting config_settings[] =
 	{ "display.render_height", _config_integer, "0", "HALO_RENDER_HEIGHT", _environment_value, _platform_ios,
 		"Internal rendering height in physical pixels: 0 (default) uses native\n"
 		"display resolution. Try 1080, 720 or 480 for lower GPU/battery use.\n"
-		"The selected aspect ratio is preserved; changes apply on relaunch." },
+		"The selected aspect ratio is preserved. A change made in the game applies\n"
+		"from the next frame, except under foveated head-tracked stereo." },
 	{ "display.anisotropic_filtering", _config_integer, "16", "HALO_ANISOTROPIC_FILTERING", _environment_value, _platform_all,
 		"Anisotropic filtering of the game's textures, 1 (off, as on the Xbox) to 16:\n"
 		"sharper floors and terrain at a distance, for a few percent of GPU time." },
@@ -991,8 +992,9 @@ static const struct config_setting config_settings[] =
 	{ "display.upscaled_textures", _config_boolean, "true", "HALO_UPSCALED_TEXTURES", _environment_value, _platform_all,
 		"Draw upscaled textures (made on this device from your copy of the game)\n"
 		"where they exist; false draws the maps' own. A device profile that sets\n"
-		"false turns them off whatever this says. Takes effect at the next\n"
-		"level load." },
+		"false turns them off whatever this says. A change made in the game\n"
+		"applies on the next frame, in a level whose upscaled textures are ready;\n"
+		"the Settings app's switch is picked up when a level loads." },
 	{ "display.repaired_textures", _config_boolean, "true", "HALO_REPAIRED_TEXTURES", _environment_value, _platform_all,
 		"Repair the banding stored in the maps' textures when they are imported on this\n"
 		"device: the lightmaps and the smooth gradients (skies, fog, glow) were stored with\n"
