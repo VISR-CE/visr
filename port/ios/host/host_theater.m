@@ -752,9 +752,11 @@ struct screen_uniforms
 	float brightness;
 };
 
+static BOOL prepared_for(MTLPixelFormat color, MTLPixelFormat depth);
+
 static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
 {
-	if (pipeline && pipeline_color == color && pipeline_depth == depth)
+	if (prepared_for(color, depth))
 		return YES;
 	NSError *error = nil;
 	id<MTLLibrary> library = metal_compile_library(device, shader_source, nil, "theater", &error);

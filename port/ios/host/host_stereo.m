@@ -756,9 +756,11 @@ struct hud_uniforms
 
 static const simd_float4 laser_color = { 0.45f, 0.75f, 1.0f, 1.0f };
 
+static BOOL prepared_for(MTLPixelFormat color, MTLPixelFormat depth);
+
 static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
 {
-	if (eye_pipeline && pipeline_color == color && pipeline_depth == depth)
+	if (prepared_for(color, depth))
 		return YES;
 	NSError *error = nil;
 	id<MTLLibrary> library = metal_compile_library(device, shader_source, nil, "stereo-presenter", &error);
