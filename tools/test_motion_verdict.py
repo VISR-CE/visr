@@ -1160,6 +1160,53 @@ int main(void)
 	verdict = motion_verdict_object(&object, 0);
 	check(verdict.motion == _motion_verdict_jump && verdict.draw == _motion_verdict_draw_latest, "table", "a root past the jump distance", 0);
 
+	/* the camera: its two kept samples judged once, per tick of game time between them */
+	{
+		struct motion_camera_pair pair = { 1, 1, 0.0f, 1.0f, 0 };
+		struct motion_camera_step step;
+		long ticks;
+
+		for (ticks = 1; ticks <= 4; ticks++)
+		{
+			real per_tick;
+
+			pair.ticks = ticks;
+			pair.turn_cosine = 1.0f;
+			for (per_tick = 0.0f; per_tick < 6.0f; per_tick += 0.25f)
+			{
+				pair.step_squared = per_tick * ticks * per_tick * ticks;
+				step = motion_camera_pair(&pair);
+				check((step.draw == _motion_camera_draw_cut_distance) == (per_tick > MOTION_CAMERA_CUT_DISTANCE),
+					"camera", "a camera's step is judged per tick, at ticks, units a tick", (double)ticks * 100 + per_tick);
+				check(step.draw != _motion_camera_draw_blend ||
+					fabsf(step.previous_share - (real)(ticks - 1) / (real)ticks) < 1e-6f,
+					"camera", "the earlier sample is brought one tick back, at ticks", (double)ticks);
+			}
+			pair.step_squared = 0.0f;
+			/* 50 degrees a tick is a turn, 70 a cut */
+			pair.turn_cosine = (real)cos(50.0 * ticks * 3.14159265358979 / 180.0);
+			check(50 * ticks > 180 || motion_camera_pair(&pair).draw == _motion_camera_draw_blend,
+				"camera", "a turn of 50 degrees a tick is blended, at ticks", (double)ticks);
+			pair.turn_cosine = (real)cos(70.0 * ticks * 3.14159265358979 / 180.0);
+			check(70 * ticks > 180 || motion_camera_pair(&pair).draw == _motion_camera_draw_cut_turn,
+				"camera", "a turn of 70 degrees a tick cuts, at ticks", (double)ticks);
+		}
+		pair.ticks = 2;
+		pair.turn_cosine = 1.0f;
+		pair.posing_changed = 1;
+		check(motion_camera_pair(&pair).previous_share == 0.0f, "camera", "a change of posing leaves the earlier sample", 0);
+		pair.posing_changed = 0;
+		pair.step_squared = (real)NAN;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera", "a place that is no number cuts", 0);
+		pair.step_squared = 0.0f;
+		pair.turn_cosine = (real)NAN;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_turn, "camera", "a turn that is no number cuts", 0);
+		pair.ticks = 1;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_turn, "camera", "a turn that is no number cuts in one tick", 0);
+		pair.has_previous = 0;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_first, "camera", "nothing kept before", 0);
+	}
+
 	printf("%s\n", failures ? "FAILED" : "ok");
 	return failures != 0;
 }
@@ -1220,6 +1267,12 @@ MUTATIONS = {
     "only a carrier that jumped takes its riders to the latest tick": (
         "source", "\tcase _motion_verdict_draw_latest:\n\t\thow = 1;", "\tcase _motion_verdict_draw_latest:\n\t\thow = carrier->verdict.motion == _motion_verdict_jump;",
         "guarded ride:"),
+    "a camera's step is judged per tick of game time": (
+        "header", "MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE * ticks * ticks", "MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE",
+        "camera: a camera's step is judged per tick"),
+    "a camera's turn is judged per tick of game time": (
+        "header", "acosf(MOTION_CAMERA_CUT_COSINE) * ticks)", "acosf(MOTION_CAMERA_CUT_COSINE))",
+        "camera: a turn of 50 degrees a tick is blended"),
     "a carried rider's carrier node stays where it was when the carrier glides": (
         "source", "if (carried && record->carrier_node != NONE)", "if (carried && 0)",
         "in mode (2)"),

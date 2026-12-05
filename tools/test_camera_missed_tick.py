@@ -18,8 +18,7 @@ typedef int boolean;
 #define TRUE 1
 #define FALSE 0
 #define _pi 3.14159265358979f
-#define CAMERA_CUT_DISTANCE 3.0f
-#define CAMERA_CUT_COSINE 0.5f
+#include "MOTION_VERDICT_H"
 typedef struct { real x, y, z; } real_point3d;
 typedef struct { real i, j, k; } real_vector3d;
 struct observer_result { real_point3d position; real_vector3d forward, up; real field_of_view; };
@@ -28,6 +27,7 @@ struct interpolated_camera {
     struct observer_result previous, latest;
     real previous_head_yaw, latest_head_yaw;
     boolean previous_facing_posed, latest_facing_posed;
+    struct motion_camera_step step;
 };
 /* FUNCTIONS */
 static struct interpolated_camera camera;
@@ -46,7 +46,8 @@ static void keep(long tick, real x)
         camera.latest.field_of_view = 1.2f;
         camera.previous_facing_posed = camera.latest_facing_posed;
         camera.tick = tick; camera.valid = TRUE;
-        camera_previous_one_tick_back(&camera, ticks);
+        camera_judge(&camera, ticks);
+        camera_previous_one_tick_back(&camera);
     }
 }
 int main(void)
@@ -66,9 +67,19 @@ int main(void)
         assert(fabsf(vehicle - eye) < 1e-4f);
         assert(fabsf(camera.previous.forward.i - 1) < 1e-6f);
     }
-    /* a cut (teleport) keeps the earlier camera as it was */
-    keep(tick + 2, 100.0f);
-    assert(camera.previous.position.x == tick * speed);
+    /* a fast camera (2 units a tick) over a frame that ran two ticks: 4 units between the two kept
+    cameras, which is no cut, and the earlier is brought one tick back */
+    keep(tick + 1, 100.0f);
+    keep(tick + 2, 102.0f);
+    keep(tick + 4, 106.0f);
+    assert(camera.step.draw == _motion_camera_draw_blend);
+    assert(fabsf(camera.previous.position.x - 104.0f) < 1e-4f);
+    /* a cut (teleport) keeps the earlier camera as it was, over one tick or two */
+    keep(tick + 6, 200.0f);
+    assert(camera.step.draw == _motion_camera_draw_cut_distance);
+    assert(camera.previous.position.x == 106.0f);
+    keep(tick + 7, 203.5f);
+    assert(camera.step.draw == _motion_camera_draw_cut_distance);
     puts("ok");
     return 0;
 }
@@ -79,8 +90,10 @@ int main(void)
 def test_camera_previous_is_one_tick_old():
     source = (ROOT / "port/linux/game/render_interpolation.c").read_text()
     names = ["lerp", "point_lerp", "vector_length", "vector_nlerp",
-             "distance_squared", "vector_turn_about_up", "camera_previous_one_tick_back"]
-    program = PROGRAM.replace("/* FUNCTIONS */", "\n".join(probe_source.function_in(source, n) for n in names))
+             "distance_squared", "vector_turn_about_up", "camera_judge", "camera_previous_one_tick_back"]
+    header = ROOT / "port/linux/game/motion_verdict.h"
+    program = PROGRAM.replace("MOTION_VERDICT_H", str(header))
+    program = program.replace("/* FUNCTIONS */", "\n".join(probe_source.function_in(source, n) for n in names))
     with tempfile.TemporaryDirectory() as directory:
         c = Path(directory) / "camera.c"
         binary = Path(directory) / "camera"

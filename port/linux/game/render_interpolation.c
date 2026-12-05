@@ -93,9 +93,6 @@ like robots.) */
 another: their sum is drawn): past the largest a client's own unit or
 vehicle is corrected by (3 and 4 world units), short of a snap */
 #define CORRECTION_MAXIMUM 8.0f
-/* a camera cut: a jump or turn no player or scripted camera makes in 33 ms */
-#define CAMERA_CUT_DISTANCE 3.0f
-#define CAMERA_CUT_COSINE 0.5f
 
 /* ---------- structures */
 
@@ -186,6 +183,9 @@ struct interpolated_camera
 	real latest_head_yaw;
 	boolean previous_facing_posed;
 	boolean latest_facing_posed;
+	/* how the frames between the two are drawn: judged once, when the latest
+	was kept (camera_judge) */
+	struct motion_camera_step step;
 };
 
 struct interpolated_first_person
@@ -1950,20 +1950,47 @@ static void vector_turn_about_up(real_vector3d *v, real angle)
 	v->j = i * s + j * c;
 }
 
+/* the kept pair judged (motion_camera_pair), once, when the latest is kept:
+a cut, or a blend and how far back the earlier lies. The earlier's facing is
+turned to the head yaw the latest holds first when it was posed from the
+player's facing, so the head's own turn is never taken for a cut */
+static void camera_judge(struct interpolated_camera *camera, long ticks)
+{
+	struct motion_camera_pair pair;
+	real_vector3d forward = camera->previous.forward;
+
+	pair.has_previous = camera->has_previous;
+	pair.ticks = ticks;
+	pair.posing_changed = camera->previous_facing_posed != camera->latest_facing_posed;
+	if (camera->has_previous && camera->previous_facing_posed)
+	{
+		real turn = remainderf(camera->latest_head_yaw - camera->previous_head_yaw, 2.0f * _pi);
+
+		if (turn != 0.0f)
+			vector_turn_about_up(&forward, turn);
+	}
+	pair.step_squared = camera->has_previous ?
+		distance_squared(&camera->previous.position, &camera->latest.position) : 0.0f;
+	pair.turn_cosine = forward.i * camera->latest.forward.i +
+		forward.j * camera->latest.forward.j +
+		forward.k * camera->latest.forward.k;
+	camera->step = motion_camera_pair(&pair);
+}
+
 /* the camera as it stood one tick before its latest, when the frame that
 kept the latest ran more than one tick. The observer moves once a frame, so
 the camera kept before is ticks ticks back: blended over one tick's time it
 would cover ticks ticks of motion while every object covers one, and what the
 camera rides (a vehicle's seat) is drawn ahead of it for that frame, then
-back. Taken as the share (ticks - 1) / ticks of the way from the earlier
-camera to the latest; a cut between them stays a cut */
-static void camera_previous_one_tick_back(struct interpolated_camera *camera, long ticks)
+back. Taken as the share the pair's verdict gives ((ticks - 1) / ticks) of
+the way from the earlier camera to the latest; a cut between them stays a
+cut */
+static void camera_previous_one_tick_back(struct interpolated_camera *camera)
 {
-	real share;
+	real share = camera->step.previous_share;
 	real_vector3d forward, up;
 
-	if (ticks <= 1 || !camera->has_previous ||
-		camera->previous_facing_posed != camera->latest_facing_posed)
+	if (camera->step.draw != _motion_camera_draw_blend || share <= 0.0f)
 		return;
 	forward = camera->previous.forward;
 	up = camera->previous.up;
@@ -1979,13 +2006,6 @@ static void camera_previous_one_tick_back(struct interpolated_camera *camera, lo
 			vector_turn_about_up(&up, turn);
 		}
 	}
-	if (!(distance_squared(&camera->previous.position, &camera->latest.position) <=
-			CAMERA_CUT_DISTANCE * CAMERA_CUT_DISTANCE) ||
-		!(forward.i * camera->latest.forward.i +
-			forward.j * camera->latest.forward.j +
-			forward.k * camera->latest.forward.k >= CAMERA_CUT_COSINE))
-		return;
-	share = (real)(ticks - 1) / (real)ticks;
 	point_lerp(&camera->previous.position, &camera->latest.position, share, &camera->previous.position);
 	vector_nlerp(&forward, &camera->latest.forward, share, &camera->previous.forward);
 	vector_nlerp(&up, &camera->latest.up, share, &camera->previous.up);
@@ -2031,8 +2051,17 @@ static struct observer_result const *render_interpolation_blended_camera(
 		camera->latest_facing_posed = camera_facing_posed(local_player_index);
 		camera->tick = interpolation_tick;
 		camera->valid = TRUE;
-		/* one tick apart, as every object's (render_interpolation_tick) */
-		camera_previous_one_tick_back(camera, ticks);
+		/* judged once for the tick's frames, then one tick apart, as every
+		object's (render_interpolation_tick) */
+		camera_judge(camera, ticks);
+		if (local_player_index == 0 && halo_frame_trace_enabled())
+			platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f to %.2f %s share %.2f",
+				interpolation_tick, ticks,
+				camera->has_previous ?
+					sqrt((double)distance_squared(&camera->previous.position, &camera->latest.position)) : 0.0,
+				trace_yaw(&camera->previous.forward), trace_yaw(&camera->latest.forward),
+				motion_camera_draw_name(camera->step.draw), (double)camera->step.previous_share);
+		camera_previous_one_tick_back(camera);
 	}
 	/* HEAD mode: each camera posed from the facing turned about the world's
 	up by the head yaw the look has taken since it was kept, so it holds the
@@ -2069,13 +2098,7 @@ static struct observer_result const *render_interpolation_blended_camera(
 			vector_turn_about_up(&latest_up, turn);
 		}
 	}
-	/* (so written that a position or direction not a number cuts) */
-	if (!camera->has_previous ||
-		!(distance_squared(&camera->previous.position, &camera->latest.position) <=
-			CAMERA_CUT_DISTANCE * CAMERA_CUT_DISTANCE) ||
-		!(previous_forward.i * latest_forward.i +
-			previous_forward.j * latest_forward.j +
-			previous_forward.k * latest_forward.k >= CAMERA_CUT_COSINE))
+	if (camera->step.draw != _motion_camera_draw_blend)
 	{
 		if (local_player_index == 0 && halo_frame_trace_enabled())
 			trace_camera(camera, observer, camera->has_previous ? "cut" : "first");
