@@ -241,8 +241,20 @@ static inline int metal_ledger_frame(struct metal_compile_ledger *ledger, char *
 /* One request of KIND by the requester NAME (a static string), which took SECONDS. Returns the phase it is
 counted in; in menu, play or a rebuild, TEXT gets its event line while the launch has lines left (METAL_LEDGER_EVENTS). A requester past the table's room is counted under
 "other". */
+static inline int metal_ledger_note_as(struct metal_compile_ledger *ledger, int as, int kind, const char *name,
+	double seconds, char *text, size_t size);
+
 static inline int metal_ledger_note(struct metal_compile_ledger *ledger, int kind, const char *name, double seconds,
 	char *text, size_t size)
+{
+	return metal_ledger_note_as(ledger, -1, kind, name, seconds, text, size);
+}
+
+/* The same, counted in the phase AS whatever the game is showing when it ends (-1: the game's own phase). For work
+the launch started on a worker that no frame waits for (a presenter's pipelines, presenter_prepare.h): it is the
+launch's when it ends a moment into the menu, as it is when it ends before. */
+static inline int metal_ledger_note_as(struct metal_compile_ledger *ledger, int as, int kind, const char *name,
+	double seconds, char *text, size_t size)
 {
 	struct metal_ledger_row *row = NULL;
 	size_t index;
@@ -253,7 +265,7 @@ static inline int metal_ledger_note(struct metal_compile_ledger *ledger, int kin
 	if (kind < 0 || kind >= METAL_LEDGER_KINDS)
 		return -1;
 	pthread_mutex_lock(&ledger->lock);
-	phase = metal_ledger_phase_locked(ledger);
+	phase = as >= 0 && as < METAL_LEDGER_PHASES ? as : metal_ledger_phase_locked(ledger);
 	for (index = 0; index < ledger->row_count && !row; index++)
 	{
 		if (ledger->rows[index].name == name || !strcmp(ledger->rows[index].name, name))

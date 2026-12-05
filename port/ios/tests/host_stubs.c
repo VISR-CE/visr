@@ -113,6 +113,8 @@ __attribute__((weak)) NSString * host_typed_outbox_store(NSString *folder, NSDat
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_store without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_typed_outbox_store_asset(NSString *folder, NSString *asset, NSDictionary *metadata, NSString *prefix, NSString *payload_hash, HostOutboxAssetValidator validate, NSError **error)
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_store_asset without defining it\n"); abort(); }
+__attribute__((weak)) void metal_compile_launch_work(int launch)
+{ }
 __attribute__((weak)) void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
 { }
 #endif  /* __OBJC__ */
@@ -1521,7 +1523,7 @@ __attribute__((weak)) int host_stereo_ui_ready(void)
 { fprintf(stderr, "host_stubs: probe called host_stereo_ui_ready without defining it\n"); abort(); }
 #endif
 #if defined(__OBJC__)
-__attribute__((weak)) void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
+__attribute__((weak)) void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth, int asker)
 { }
 #endif
 __attribute__((weak)) void host_stereo_world_recenter(int active)
@@ -1662,6 +1664,8 @@ __attribute__((weak)) int host_theater_frame_repeat(void)
 __attribute__((weak)) double host_theater_last_presentation_time(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_last_presentation_time without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
+{ }
 __attribute__((weak)) void host_theater_load_settings(void)
 { }
 __attribute__((weak)) void host_theater_log_c(const char *message)

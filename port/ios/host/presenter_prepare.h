@@ -3,12 +3,13 @@ without a frame waiting on Metal's compiler.
 
 Each presenter draws into the Compositor's drawables, whose formats are the layer's and are not known until a
 drawable exists. Building for them at the first present put two libraries and nine pipelines in the first frames of
-play, or in the middle of it when the player enters VR there. So they are built at launch, on a worker, for the
-formats the last launch's drawables had (the system's defaults on a first launch), and a present finds them made.
-A drawable in other formats builds them again then, which the compile ledger shows.
+play, or in the middle of it when the player enters VR there. So the app asks the layer for two formats of its own
+(PRESENTER_COLOR_FORMAT, PRESENTER_DEPTH_FORMAT), and the pipelines are built at launch, on a worker, for those, and
+a present finds them made. A system that gives the layer other formats has them kept for the next launch, and the
+space's opening builds for them before its first frame, which the compile ledger shows.
 
 One state machine for both presenters: what a present does (presenter_prepare_step), the worker
-(presenter_prepare_start), and the formats to build at launch (presenter_formats_*). Apache-2.0. */
+(presenter_prepare_start), the launch's and a space opening's builds (presenter_prepare_warm), and the formats to build at launch (presenter_formats_*). Apache-2.0. */
 #pragma once
 #include <stdatomic.h>
 #include <stdint.h>
@@ -96,9 +97,15 @@ static inline void presenter_formats_parse(const char *text, struct presenter_fo
 #ifdef __OBJC__
 #import <Metal/Metal.h>
 #include "host.h"
+#include "metal_compile_calls.h"
+
+/* The formats the app asks the Compositor's layer for (Theater.swift, through host_theater_layer_formats), and so
+the ones the launch builds for. What was kept from the last layer is only for a system that does not offer these. */
+#define PRESENTER_COLOR_FORMAT MTLPixelFormatBGRA8Unorm_sRGB
+#define PRESENTER_DEPTH_FORMAT MTLPixelFormatDepth32Float
 
 typedef BOOL (*presenter_prepare_build)(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth);
-/* the presenter's pipelines exist for these formats; asked only while no worker is building */
+/* the presenter's pipelines exist for these formats; asked only while nothing is building */
 typedef BOOL (*presenter_prepare_built_for)(MTLPixelFormat color, MTLPixelFormat depth);
 
 /* one presenter: its state, its two functions and its name in the log ("stereo: the presenter's pipelines") */
@@ -110,38 +117,59 @@ struct presenter
 	const char *name;
 };
 
-static inline void presenter_prepare_start(struct presenter *presenter, id<MTLDevice> device, MTLPixelFormat color,
-	MTLPixelFormat depth)
+/* who asks for a build: a present, which is showing empty frames until it ends; a space's opening, before its first
+frame; the launch, which nothing waits for and whose requests are the launch's in the compile ledger whenever they
+end */
+enum
 {
-	struct presenter_prepare *state = &presenter->state;
-	presenter_prepare_build build = presenter->build;
-	const char *name = presenter->name;
+	PRESENTER_BUILD_FOR_PRESENT,
+	PRESENTER_BUILD_FOR_SPACE,
+	PRESENTER_BUILD_FOR_LAUNCH,
+};
 
-	if (atomic_exchange(&state->building, 1))
+/* the one place a presenter is built: under the building mark, which the caller took (atomic_exchange), on
+whatever thread */
+static inline BOOL presenter_prepare_build_marked(struct presenter *presenter, id<MTLDevice> device, MTLPixelFormat color,
+	MTLPixelFormat depth, int asker)
+{
+	NSTimeInterval started = [NSProcessInfo processInfo].systemUptime;
+	BOOL built;
+
+	metal_compile_launch_work(asker == PRESENTER_BUILD_FOR_LAUNCH);
+	built = presenter->build(device, color, depth);
+	metal_compile_launch_work(0);
+	presenter_prepare_built(&presenter->state, built, (uint32_t)color, (uint32_t)depth);
+	host_logf(HOST_LOG_INFO, "%s %s after %.0f ms", presenter->name, built ? "are ready" : "failed",
+		([NSProcessInfo processInfo].systemUptime - started) * 1e3);
+	atomic_store(&presenter->state.building, 0);
+	return built;
+}
+
+static inline void presenter_prepare_start(struct presenter *presenter, id<MTLDevice> device, MTLPixelFormat color,
+	MTLPixelFormat depth, int asker)
+{
+	if (atomic_exchange(&presenter->state.building, 1))
 		return;
-	host_logf(HOST_LOG_INFO, "%s: building on a worker for formats %lu and %lu", name, (unsigned long)color,
-		(unsigned long)depth);
-	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^
+	host_logf(HOST_LOG_INFO, "%s: building on a worker for formats %lu and %lu%s", presenter->name, (unsigned long)color,
+		(unsigned long)depth, asker == PRESENTER_BUILD_FOR_LAUNCH ? " (the launch)" :
+		asker == PRESENTER_BUILD_FOR_SPACE ? " (a space opening)" : "; empty frames until they're ready");
+	/* (only a present has frames waiting; the launch's and an opening's builds stay out of the game's way) */
+	dispatch_async(dispatch_get_global_queue(asker == PRESENTER_BUILD_FOR_PRESENT ? QOS_CLASS_USER_INTERACTIVE :
+		QOS_CLASS_USER_INITIATED, 0), ^
 	{
 		@autoreleasepool
 		{
-			NSTimeInterval started = [NSProcessInfo processInfo].systemUptime;
-			BOOL built = build(device, color, depth);
-
-			presenter_prepare_built(state, built, (uint32_t)color, (uint32_t)depth);
-			host_logf(HOST_LOG_INFO, "%s %s after %.0f ms", name, built ? "are ready" : "failed",
-				([NSProcessInfo processInfo].systemUptime - started) * 1e3);
-			atomic_store(&state->building, 0);
+			presenter_prepare_build_marked(presenter, device, color, depth, asker);
 		}
 	});
 }
 
 /* a present's pipelines: 1 ready, 0 failed (not tried again for the same formats), -1 building (present an empty
-frame). Also the launch's and the space's opening (presenter_warm), which ignore the answer. */
+frame) */
 static inline int presenter_prepare_ready(struct presenter *presenter, BOOL background, id<MTLDevice> device,
 	MTLPixelFormat color, MTLPixelFormat depth)
 {
-	/* (before built: a worker is writing what it reads) */
+	/* (before built: a build is writing what it reads) */
 	if (atomic_load(&presenter->state.building))
 		return -1;
 	switch (presenter_prepare_step(&presenter->state, presenter->built(color, depth), background, (uint32_t)color,
@@ -152,21 +180,36 @@ static inline int presenter_prepare_ready(struct presenter *presenter, BOOL back
 	case PRESENTER_PREPARE_FAILED:
 		return 0;
 	case PRESENTER_PREPARE_INLINE:
-		return presenter->build(device, color, depth) ? 1 : 0;
+		/* (under the mark too: a space's opening on another thread must not build beside it) */
+		if (atomic_exchange(&presenter->state.building, 1))
+			return -1;
+		return presenter_prepare_build_marked(presenter, device, color, depth, PRESENTER_BUILD_FOR_PRESENT) ? 1 : 0;
 	case PRESENTER_PREPARE_START:
-		presenter_prepare_start(presenter, device, color, depth);
+		presenter_prepare_start(presenter, device, color, depth, PRESENTER_BUILD_FOR_PRESENT);
 		return -1;
 	default:
 		return -1;
 	}
 }
 
-/* the launch's formats, and a present's kept for the next launch */
+/* The launch's build and a space's opening (asker): always on a worker, whether or not the game's own compiles run
+off its thread, since nothing waits for it. A present that comes before it ends shows empty frames. */
+static inline void presenter_prepare_warm(struct presenter *presenter, id<MTLDevice> device, MTLPixelFormat color,
+	MTLPixelFormat depth, int asker)
+{
+	if (atomic_load(&presenter->state.building))
+		return;
+	if (presenter_prepare_step(&presenter->state, presenter->built(color, depth), 1, (uint32_t)color, (uint32_t)depth) ==
+		PRESENTER_PREPARE_START)
+		presenter_prepare_start(presenter, device, color, depth, asker);
+}
+
+/* the launch's formats, and a layer's kept for the next launch */
 #define PRESENTER_FORMATS_KEY @"presenter.drawable_formats"
 
 static inline struct presenter_formats presenter_formats_at_launch(void)
 {
-	struct presenter_formats formats = { (uint32_t)MTLPixelFormatBGRA8Unorm_sRGB, (uint32_t)MTLPixelFormatDepth32Float };
+	struct presenter_formats formats = { (uint32_t)PRESENTER_COLOR_FORMAT, (uint32_t)PRESENTER_DEPTH_FORMAT };
 
 	presenter_formats_parse([NSUserDefaults.standardUserDefaults stringForKey:PRESENTER_FORMATS_KEY].UTF8String, &formats);
 	return formats;

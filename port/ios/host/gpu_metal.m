@@ -2364,11 +2364,20 @@ made in a menu, in play or in a rebuild are logged one by one while the ledger g
 launch's): the target is none, and tools/compile_ledger.py reads these lines and the summaries. */
 static struct metal_compile_ledger compile_ledger = METAL_COMPILE_LEDGER_INITIALIZER;
 
+/* this thread's requests are the launch's, until it says otherwise (metal_compile_calls.h) */
+static _Thread_local int compile_note_launch;
+
+void metal_compile_launch_work(int launch)
+{
+	compile_note_launch = launch;
+}
+
 void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
 {
 	char line[256];
 
-	metal_ledger_note(&compile_ledger, kind, requester, CACurrentMediaTime() - started, line, sizeof(line));
+	metal_ledger_note_as(&compile_ledger, compile_note_launch ? METAL_LEDGER_LAUNCH : -1, kind, requester,
+		CACurrentMediaTime() - started, line, sizeof(line));
 	if (line[0])
 		platform_log("%s", line);
 }

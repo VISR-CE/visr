@@ -21,6 +21,10 @@ called directly.
 
 /* enters one request in the ledger and logs it if it was made in a menu or in play (gpu_metal.m) */
 void metal_compile_note(int kind, const char *requester, CFTimeInterval started);
+/* A worker the launch started, which no frame waits for, says so around its requests (nonzero, then zero when it
+is done): they are entered as the launch's even when they end after the first frame. Only presenter_prepare.h's
+launch build does. */
+void metal_compile_launch_work(int launch);
 
 static inline id<MTLLibrary> metal_compile_library(id<MTLDevice> device, NSString *source, MTLCompileOptions *options,
 	const char *requester, NSError **error)

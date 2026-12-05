@@ -544,17 +544,24 @@ void host_theater_test_toggle(void)
 }
 
 /* Both presenters' pipelines, built before a frame needs them (presenter_prepare.h): at launch for the formats the
-last drawables had, and when a space opens for its layer's, which are the same unless the system's changed. warm_device
+app asks the layer for (host_theater_layer_formats), and when a space opens for the layer's own, which are the same
+unless the system does not offer them. warm_device
 is the game's, from the launch. */
 static id<MTLDevice> warm_device;
 static struct presenter_formats warm_formats;
-static void presenters_warm(MTLPixelFormat color, MTLPixelFormat depth);
+static void presenters_warm(MTLPixelFormat color, MTLPixelFormat depth, int asker);
 
 void host_theater_warm(id<MTLDevice> device)
 {
 	warm_device = device;
 	warm_formats = presenter_formats_at_launch();
-	presenters_warm((MTLPixelFormat)warm_formats.color, (MTLPixelFormat)warm_formats.depth);
+	presenters_warm((MTLPixelFormat)warm_formats.color, (MTLPixelFormat)warm_formats.depth, PRESENTER_BUILD_FOR_LAUNCH);
+}
+
+void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
+{
+	*color = (uint32_t)PRESENTER_COLOR_FORMAT;
+	*depth = (uint32_t)PRESENTER_DEPTH_FORMAT;
 }
 
 void host_theater_attach(void *renderer)
@@ -571,10 +578,10 @@ void host_theater_attach(void *renderer)
 			MTLPixelFormat color = cp_layer_renderer_configuration_get_color_format(configuration);
 			MTLPixelFormat depth = cp_layer_renderer_configuration_get_depth_format(configuration);
 
-			if (presenter_formats_keep(&warm_formats, color, depth))
-				host_logf(HOST_LOG_INFO, "theater: the layer's formats are %lu and %lu, not the launch's: the "
-					"presenters' pipelines build again", (unsigned long)color, (unsigned long)depth);
-			presenters_warm(color, depth);
+			host_logf(HOST_LOG_INFO, "theater: the layer's formats are %lu and %lu%s", (unsigned long)color,
+				(unsigned long)depth, presenter_formats_keep(&warm_formats, color, depth) ?
+				", not the launch's: the presenters' pipelines build again" : ", the launch's");
+			presenters_warm(color, depth, PRESENTER_BUILD_FOR_SPACE);
 		}
 	}
 #endif
@@ -1077,10 +1084,10 @@ static int prepare_ready(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFor
 	return presenter_prepare_ready(&presenter, gpu_metal_async_compiles(), device, color, depth);
 }
 
-static void presenters_warm(MTLPixelFormat color, MTLPixelFormat depth)
+static void presenters_warm(MTLPixelFormat color, MTLPixelFormat depth, int asker)
 {
-	prepare_ready(warm_device, color, depth);
-	host_stereo_warm(warm_device, color, depth);
+	presenter_prepare_warm(&presenter, warm_device, color, depth, asker);
+	host_stereo_warm(warm_device, color, depth, asker);
 }
 
 /* the script fade's tint for a target, premultiplied, with the intensity in

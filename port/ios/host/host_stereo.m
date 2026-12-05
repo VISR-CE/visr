@@ -862,9 +862,9 @@ static int prepare_ready(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFor
 	return presenter_prepare_ready(&presenter, gpu_metal_async_compiles(), device, color, depth);
 }
 
-void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
+void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth, int asker)
 {
-	prepare_ready(device, color, depth);
+	presenter_prepare_warm(&presenter, device, color, depth, asker);
 }
 
 /* The drawable's depth range for the game's planes, and the factor its depth

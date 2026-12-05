@@ -92,9 +92,9 @@ a seat's look fade, display.seat_look_fade) veil the eyes' pictures
 (halo_stereo_veil.h: toward the same blur, then desaturated and darkened)
 and darken the zoomed picture and the HUD's pieces, the crosshair's
 included, by the same dim; a menu's UI quad stays as it is */
-/* builds the presenter's pipelines for a drawable's formats, on a worker while shaders compile off the game's
-thread: at launch and when a space opens (host_theater_warm), so no present waits for them */
-void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth);
+/* builds the presenter's pipelines for a layer's formats on a worker: at launch and when a space opens
+(host_theater_warm; asker is presenter_prepare.h's PRESENTER_BUILD_FOR_*), so no present waits for them */
+void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth, int asker);
 void host_stereo_present(id<MTLCommandQueue> queue, id<MTLTexture> left, id<MTLTexture> right,
 	id<MTLTexture> left_depth, id<MTLTexture> right_depth, __unsafe_unretained id<MTLTexture> const *hud_layers,
 	const float (*hud_group_extent)[4], float hud_aspect, int hud_ui, const float reticle[3],

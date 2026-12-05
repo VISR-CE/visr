@@ -5,6 +5,7 @@ space is a second scene, opened through a SwiftUI hosting delegate, and its
 frames are drawn from the game's thread in gpu_present, as the Phase 3
 prototype showed works with SDL's run-loop slices. */
 import CompositorServices
+import Metal
 import SwiftUI
 import UIKit
 
@@ -57,6 +58,18 @@ struct TheaterLayerConfiguration: CompositorLayerConfiguration {
         // in SCREEN and mono theater mode is flat, so foveation would only
         // blur its edges
         configuration.isFoveationEnabled = false
+        // The layer's formats are the app's choice, not the system's default, so the presenters' pipelines can be
+        // built for them at launch (presenter_prepare.h). A system that does not offer one keeps its own, and the
+        // pipelines are built for that when the space opens.
+        var colorFormat: UInt32 = 0
+        var depthFormat: UInt32 = 0
+        host_theater_layer_formats(&colorFormat, &depthFormat)
+        if let color = MTLPixelFormat(rawValue: UInt(colorFormat)), capabilities.supportedColorFormats.contains(color) {
+            configuration.colorFormat = color
+        }
+        if let depth = MTLPixelFormat(rawValue: UInt(depthFormat)), capabilities.supportedDepthFormats.contains(depth) {
+            configuration.depthFormat = depth
+        }
         if host_theater_foveation() != 0 {
             let offered = capabilities.supportedLayouts(options: .foveationEnabled)
             let names = offered.map { layout -> String in
