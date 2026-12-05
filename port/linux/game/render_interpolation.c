@@ -1950,10 +1950,32 @@ static void vector_turn_about_up(real_vector3d *v, real angle)
 	v->j = i * s + j * c;
 }
 
+/* a kept camera's facing (and up, if any) as it holds the head yaw to_yaw: one
+posed from the player's facing held the head yaw the look had taken when it
+was kept, and is turned about the world's up by what the look took since; any
+other camera never held the head's turn and stays as it is. The one place a
+kept camera is turned: the pair's verdict, the share and each frame's blend
+all read facings through here, so the head's own turn is never taken for the
+camera's */
+static void camera_facing_at(boolean facing_posed, real held_yaw, real to_yaw,
+	real_vector3d *forward, real_vector3d *up)
+{
+	real turn;
+
+	if (!facing_posed)
+		return;
+	turn = remainderf(to_yaw - held_yaw, 2.0f * _pi);
+	if (turn != 0.0f)
+	{
+		vector_turn_about_up(forward, turn);
+		if (up)
+			vector_turn_about_up(up, turn);
+	}
+}
+
 /* the kept pair judged (motion_camera_pair), once, when the latest is kept:
-a cut, or a blend and how far back the earlier lies. The earlier's facing is
-turned to the head yaw the latest holds first when it was posed from the
-player's facing, so the head's own turn is never taken for a cut */
+a cut, or a blend and how far back the earlier lies; with the earlier's
+facing as it holds the latest's head yaw */
 static void camera_judge(struct interpolated_camera *camera, long ticks)
 {
 	struct motion_camera_pair pair;
@@ -1962,19 +1984,25 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	pair.has_previous = camera->has_previous;
 	pair.ticks = ticks;
 	pair.posing_changed = camera->previous_facing_posed != camera->latest_facing_posed;
-	if (camera->has_previous && camera->previous_facing_posed)
-	{
-		real turn = remainderf(camera->latest_head_yaw - camera->previous_head_yaw, 2.0f * _pi);
-
-		if (turn != 0.0f)
-			vector_turn_about_up(&forward, turn);
-	}
+	camera_facing_at(camera->previous_facing_posed, camera->previous_head_yaw, camera->latest_head_yaw, &forward, NULL);
 	pair.step_squared = camera->has_previous ?
 		distance_squared(&camera->previous.position, &camera->latest.position) : 0.0f;
 	pair.turn_cosine = forward.i * camera->latest.forward.i +
 		forward.j * camera->latest.forward.j +
 		forward.k * camera->latest.forward.k;
 	camera->step = motion_camera_pair(&pair);
+	if (camera == &interpolated_cameras[0] && halo_frame_trace_enabled())
+		platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f (as kept %.2f) to %.2f %s share %.2f",
+			interpolation_tick, ticks, sqrt((double)pair.step_squared),
+			trace_yaw(&forward), trace_yaw(&camera->previous.forward), trace_yaw(&camera->latest.forward),
+			motion_camera_draw_name(camera->step.draw), (double)camera->step.previous_share);
+}
+
+/* whether the frames between the kept pair are drawn as a blend of the two
+(else as the observer stands: a cut, or nothing to blend from) */
+static boolean camera_blends(struct interpolated_camera const *camera)
+{
+	return camera->step.draw == _motion_camera_draw_blend;
 }
 
 /* the camera as it stood one tick before its latest, when the frame that
@@ -1990,22 +2018,14 @@ static void camera_previous_one_tick_back(struct interpolated_camera *camera)
 	real share = camera->step.previous_share;
 	real_vector3d forward, up;
 
-	if (camera->step.draw != _motion_camera_draw_blend || share <= 0.0f)
+	/* (a cut's share is none) */
+	if (share <= 0.0f)
 		return;
 	forward = camera->previous.forward;
 	up = camera->previous.up;
-	if (camera->previous_facing_posed)
-	{
-		/* both posed from the facing: the earlier turned to the latest's
-		head yaw first, so the share turns only what the camera did */
-		real turn = remainderf(camera->latest_head_yaw - camera->previous_head_yaw, 2.0f * _pi);
-
-		if (turn != 0.0f)
-		{
-			vector_turn_about_up(&forward, turn);
-			vector_turn_about_up(&up, turn);
-		}
-	}
+	/* the earlier turned to the latest's head yaw first, so the share turns
+	only what the camera did */
+	camera_facing_at(camera->previous_facing_posed, camera->previous_head_yaw, camera->latest_head_yaw, &forward, &up);
 	point_lerp(&camera->previous.position, &camera->latest.position, share, &camera->previous.position);
 	vector_nlerp(&forward, &camera->latest.forward, share, &camera->previous.forward);
 	vector_nlerp(&up, &camera->latest.up, share, &camera->previous.up);
@@ -2054,13 +2074,6 @@ static struct observer_result const *render_interpolation_blended_camera(
 		/* judged once for the tick's frames, then one tick apart, as every
 		object's (render_interpolation_tick) */
 		camera_judge(camera, ticks);
-		if (local_player_index == 0 && halo_frame_trace_enabled())
-			platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f to %.2f %s share %.2f",
-				interpolation_tick, ticks,
-				camera->has_previous ?
-					sqrt((double)distance_squared(&camera->previous.position, &camera->latest.position)) : 0.0,
-				trace_yaw(&camera->previous.forward), trace_yaw(&camera->latest.forward),
-				motion_camera_draw_name(camera->step.draw), (double)camera->step.previous_share);
 		camera_previous_one_tick_back(camera);
 	}
 	/* HEAD mode: each camera posed from the facing turned about the world's
@@ -2078,30 +2091,12 @@ static struct observer_result const *render_interpolation_blended_camera(
 	previous_up = camera->previous.up;
 	latest_forward = camera->latest.forward;
 	latest_up = camera->latest.up;
-	if (camera->previous_facing_posed)
-	{
-		real turn = remainderf(taken - camera->previous_head_yaw, 2.0f * _pi);
-
-		if (turn != 0.0f)
-		{
-			vector_turn_about_up(&previous_forward, turn);
-			vector_turn_about_up(&previous_up, turn);
-		}
-	}
-	if (camera->latest_facing_posed)
-	{
-		real turn = remainderf(taken - camera->latest_head_yaw, 2.0f * _pi);
-
-		if (turn != 0.0f)
-		{
-			vector_turn_about_up(&latest_forward, turn);
-			vector_turn_about_up(&latest_up, turn);
-		}
-	}
-	if (camera->step.draw != _motion_camera_draw_blend)
+	camera_facing_at(camera->previous_facing_posed, camera->previous_head_yaw, taken, &previous_forward, &previous_up);
+	camera_facing_at(camera->latest_facing_posed, camera->latest_head_yaw, taken, &latest_forward, &latest_up);
+	if (!camera_blends(camera))
 	{
 		if (local_player_index == 0 && halo_frame_trace_enabled())
-			trace_camera(camera, observer, camera->has_previous ? "cut" : "first");
+			trace_camera(camera, observer, motion_camera_draw_name(camera->step.draw));
 		camera_noted(halo_stereo_head_yaw_taken(), "cut", camera_facing_posed(local_player_index));
 		return observer;
 	}

@@ -1165,37 +1165,56 @@ int main(void)
 		struct motion_camera_pair pair = { 1, 1, 0.0f, 1.0f, 0 };
 		struct motion_camera_step step;
 		long ticks;
+		int posing;
 
-		for (ticks = 1; ticks <= 4; ticks++)
+		for (posing = 0; posing <= 1; posing++)
+		for (ticks = 1; ticks <= MOTION_CAMERA_MAXIMUM_TICKS; ticks++)
 		{
+			/* across a change of posing the pair is held to one tick's limits however far apart */
+			long allowed = posing ? 1 : ticks;
 			real per_tick;
+			int degrees;
 
+			pair.posing_changed = posing;
 			pair.ticks = ticks;
 			pair.turn_cosine = 1.0f;
 			for (per_tick = 0.0f; per_tick < 6.0f; per_tick += 0.25f)
 			{
-				pair.step_squared = per_tick * ticks * per_tick * ticks;
+				pair.step_squared = per_tick * allowed * per_tick * allowed;
 				step = motion_camera_pair(&pair);
 				check((step.draw == _motion_camera_draw_cut_distance) == (per_tick > MOTION_CAMERA_CUT_DISTANCE),
-					"camera", "a camera's step is judged per tick, at ticks, units a tick", (double)ticks * 100 + per_tick);
+					posing ? "camera posing" : "camera", "a camera's step is judged per tick, at ticks, units a tick", (double)ticks * 100 + per_tick);
 				check(step.draw != _motion_camera_draw_blend ||
-					fabsf(step.previous_share - (real)(ticks - 1) / (real)ticks) < 1e-6f,
-					"camera", "the earlier sample is brought one tick back, at ticks", (double)ticks);
+					fabsf(step.previous_share - (real)(allowed - 1) / (real)allowed) < 1e-6f,
+					posing ? "camera posing" : "camera", "the earlier sample is brought one tick back, at ticks", (double)ticks);
 			}
 			pair.step_squared = 0.0f;
-			/* 50 degrees a tick is a turn, 70 a cut */
-			pair.turn_cosine = (real)cos(50.0 * ticks * 3.14159265358979 / 180.0);
-			check(50 * ticks > 180 || motion_camera_pair(&pair).draw == _motion_camera_draw_blend,
-				"camera", "a turn of 50 degrees a tick is blended, at ticks", (double)ticks);
-			pair.turn_cosine = (real)cos(70.0 * ticks * 3.14159265358979 / 180.0);
-			check(70 * ticks > 180 || motion_camera_pair(&pair).draw == _motion_camera_draw_cut_turn,
-				"camera", "a turn of 70 degrees a tick cuts, at ticks", (double)ticks);
+			/* 60 degrees a tick is the limit: under it a turn, over it a cut, and from three ticks on (half a circle) no turn cuts */
+			for (degrees = 5; degrees <= 175; degrees += 10)
+			{
+				pair.turn_cosine = (real)cos(degrees * 3.14159265358979 / 180.0);
+				step = motion_camera_pair(&pair);
+				check((step.draw == _motion_camera_draw_cut_turn) == (degrees > 60 * allowed),
+					posing ? "camera posing" : "camera", "a camera's turn is judged per tick, at ticks, degrees", (double)ticks * 1000 + degrees);
+				check(allowed < 3 || step.draw == _motion_camera_draw_blend, "camera", "no turn cuts from three ticks on", (double)degrees);
+			}
 		}
+		/* a respawn 5 units away on a frame that ran two ticks: a cut, as on any frame */
+		pair.posing_changed = 1;
 		pair.ticks = 2;
 		pair.turn_cosine = 1.0f;
-		pair.posing_changed = 1;
-		check(motion_camera_pair(&pair).previous_share == 0.0f, "camera", "a change of posing leaves the earlier sample", 0);
+		pair.step_squared = 25.0f;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera posing", "a respawn on a two-tick frame cuts", 0);
 		pair.posing_changed = 0;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_blend, "camera", "2.5 units a tick over two ticks is motion", 0);
+		/* past the cap what was kept is no history, whatever it says */
+		pair.step_squared = 0.0f;
+		pair.ticks = MOTION_CAMERA_MAXIMUM_TICKS + 1;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_no_history, "camera", "a pair past the cap is no history", 0);
+		pair.ticks = 300;
+		pair.step_squared = 100.0f;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_no_history, "camera", "a pair hundreds of ticks apart is no history", 0);
+		pair.ticks = 2;
 		pair.step_squared = (real)NAN;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera", "a place that is no number cuts", 0);
 		pair.step_squared = 0.0f;
@@ -1203,6 +1222,8 @@ int main(void)
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_turn, "camera", "a turn that is no number cuts", 0);
 		pair.ticks = 1;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_turn, "camera", "a turn that is no number cuts in one tick", 0);
+		pair.turn_cosine = 1.0000001f;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_blend, "camera", "a cosine past one by rounding is no turn", 0);
 		pair.has_previous = 0;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_first, "camera", "nothing kept before", 0);
 	}
@@ -1272,7 +1293,16 @@ MUTATIONS = {
         "camera: a camera's step is judged per tick"),
     "a camera's turn is judged per tick of game time": (
         "header", "acosf(MOTION_CAMERA_CUT_COSINE) * ticks)", "acosf(MOTION_CAMERA_CUT_COSINE))",
-        "camera: a turn of 50 degrees a tick is blended"),
+        "camera: a camera's turn is judged per tick"),
+    "a change of posing is held to one tick's limits": (
+        "header", "if (pair->ticks > 1 && !pair->posing_changed)", "if (pair->ticks > 1)",
+        "camera posing: a respawn on a two-tick frame cuts"),
+    "the earlier camera is brought one tick back": (
+        "header", "step.previous_share = (ticks - 1.0f) / ticks;", "step.previous_share = 0.0f;",
+        "camera: the earlier sample is brought one tick back"),
+    "a camera kept long ago is no history": (
+        "header", "if (pair->ticks > MOTION_CAMERA_MAXIMUM_TICKS)", "if (0)",
+        "camera: a pair hundreds of ticks apart is no history"),
     "a carried rider's carrier node stays where it was when the carrier glides": (
         "source", "if (carried && record->carrier_node != NONE)", "if (carried && 0)",
         "in mode (2)"),
