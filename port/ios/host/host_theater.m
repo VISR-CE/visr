@@ -674,6 +674,11 @@ int host_theater_active(void)
 	{
 		host_logf(HOST_LOG_INFO, "theater: the immersive space closed; back to the window");
 		frame_drop();
+		/* Ordering the presenters depend on: with no layer here, no present is in flight when the space opens
+		again, and host_theater_attach starts a worker that rewrites the pipelines' globals. presenter_prepare_ready
+		and presenter_prepare_warm read `built` after loading the building mark without a lock
+		(presenter_prepare.h), which is safe only while that holds. So the layer goes here, before any reattach,
+		and must stay ordered before that worker can run. */
 		layer_renderer = nil;
 		window_hidden(NO);
 		/* nothing tracks the room in the window: stop ARKit until the space
