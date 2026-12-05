@@ -3084,7 +3084,6 @@ static struct
 	strip's scroll and the pointer's hold on it (halo_ui_grid.h); the map each placed tile shows */
 	struct widget_instance *grid_list;
 	struct halo_ui_grid_strip strip;
-	short tile_entries[MENU_MAP_GRID_SLOTS];
 } map_list;
 
 #define SERVER_SETUP_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\server_settings\\server_settings_screen"
@@ -3253,7 +3252,7 @@ static void map_grid_update(struct widget_instance *list, short count)
 	grid->focused_child = NULL;
 	visible_set(outline, FALSE);
 	halo_ui_grid_visible_columns(&shape, map_list.strip.drag.offset, count, &begin, &end);
-	for (slot = 0; slot < NUMBEROF(map_list.tile_entries); slot++)
+	for (slot = 0; slot < MENU_MAP_GRID_SLOTS; slot++)
 	{
 		char name[32];
 		short entry = (short)(begin * shape.rows + slot);
@@ -3264,12 +3263,10 @@ static void map_grid_update(struct widget_instance *list, short count)
 
 		snprintf(name, sizeof(name), "map_grid_tile_%d", slot);
 		tile = named(grid, name, 0);
-		map_list.tile_entries[slot] = NONE;
 		visible_set(tile, FALSE);
 		if (!tile || entry >= end * shape.rows || entry >= count)
 			continue;
 		rect = halo_ui_grid_tile_rect(&shape, entry, map_list.strip.drag.offset);
-		map_list.tile_entries[slot] = entry;
 		tile->horizontal_offset = (short)roundf(rect.x);
 		tile->vertical_offset = (short)roundf(rect.y);
 		tile->visible = TRUE;
