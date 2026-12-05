@@ -2750,7 +2750,7 @@
         "controller_glyph_family": {
           "type": "string",
           "default": "",
-          "description": "Development capture override by controller port, comma-separated: xbox, playstation, switch, mfi, keyboard, touch, missing.",
+          "description": "Development capture override by controller port, comma-separated: xbox, playstation, switch, mfi, keyboard, touch, missing; for the menus' input as a whole (the first part), also mouse (a mouse with no keyboard attached) and mouse+keyboard.",
           "x-environment": "HALO_CONTROLLER_GLYPH_FAMILY",
           "x-environment-style": "value",
           "x-platforms": [

@@ -1824,10 +1824,27 @@ static struct halo_glyph_input glyph_input_shown(int *overridden)
 			if (overridden) *overridden = 1;
 			shown.gamepad = 0;
 			shown.source = !strncmp(part, "keyboard", 8) ? HALO_GLYPH_INPUT_KEYBOARD :
-				!strncmp(part, "touch", 5) ? HALO_GLYPH_INPUT_TOUCH : HALO_GLYPH_INPUT_CONTROLLER;
+				!strncmp(part, "touch", 5) ? HALO_GLYPH_INPUT_TOUCH :
+				!strncmp(part, "mouse", 5) ? HALO_GLYPH_INPUT_MOUSE : HALO_GLYPH_INPUT_CONTROLLER;
 		}
 	}
 	return shown;
+}
+
+/* Whether a keyboard is attached, as the legend's family needs it: the host's, or a development build's capture
+override ("mouse" is a mouse with none, "mouse+keyboard" a mouse with one). */
+static int glyph_keyboard_shown(void)
+{
+	int platform_menu_keyboard(void);
+
+	if (host_development_hooks())
+	{
+		const char *part = config_string("debug.controller_glyph_family");
+
+		if (!strncmp(part, "mouse+keyboard", 14)) return 1;
+		if (!strncmp(part, "mouse", 5)) return 0;
+	}
+	return platform_menu_keyboard();
 }
 
 /* The shown record halo_controller_glyph_request reads, so help text names the input the legend's buttons are
@@ -1891,14 +1908,15 @@ int halo_controller_glyph_request(short player, short semantic, short physical, 
 		{
 			unsigned int length = 0;
 			while (part[length] && part[length] != ',' && length < sizeof(family)-1) length++;
-			memcpy(family, part, length);
+			/* ("mouse" names the menus' input as a whole, not a controller's art: the shown record answers it) */
+			if (strncmp(part, "mouse", 5)) memcpy(family, part, length);
 		}
 	}
 	/* The input as it is shown (glyph_input_shown), the one the help wording and the rows' controls read. A family
 	named above is this controller's part of the capture override, which may name a controller's art. */
 	shown = glyph_input_shown(NULL);
 	if (!family[0] && (player == 0 || glyph_menus_active))
-		snprintf(family, sizeof(family), "%s", halo_glyph_input_family(shown, platform_menu_keyboard()));
+		snprintf(family, sizeof(family), "%s", halo_glyph_input_family(shown, glyph_keyboard_shown()));
 	count = sdl_gamepads(gamepads);
 	pad = port_gamepad(gamepads, count, player);
 	if (glyph_menus_active && !family[0] && shown.gamepad)
