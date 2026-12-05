@@ -70,9 +70,9 @@ struct halo_exit_state
 
 /* the debug.test_input kinds with a script clock ("press:", xinput_sdl.c's test_input_gamepad), which says when it began
 (platform_exit_after_script_began). The one rule for both sides: test_input_gamepad gives the clock to exactly these kinds, and
-only these hold debug.exit_after until they begin (halo_exit_state's script_pending). The other kinds ("bot:", "look:",
-"walklook:", "unarmed:", "aachord:", "zoom:") count their own polls and never report a begin, so a run with one of them that
-waited for its begin ran until the caller's time limit. */
+only these hold debug.exit_after until they begin (halo_exit_state's script_pending). Every other kind counts its own polls
+and never reports a begin, so a run with one of them that waited for its begin ran until the caller's time limit
+(tools/test_test_input_exit.py checks each kind test_input_gamepad parses). */
 static inline int halo_test_input_has_script_clock(const char *setting)
 {
 	return setting && !strncmp(setting, "press:", 6);

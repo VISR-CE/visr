@@ -22,14 +22,23 @@ PLATFORM = ROOT / "port/linux/src/sdl_platform.c"
 def kinds():
     body = probe_source.body(INPUT, "test_input_gamepad")
     rule = probe_source.body(ROOT / "port/linux/src/halo_virtual_clock.h", "halo_test_input_has_script_clock")
-    found = sorted(set(re.findall(r'str(?:n)?cmp\(setting, "([a-z]+:?)"', body + rule)))
+    # every kind's name, whatever compares it (strncmp, strcmp, a helper): the quoted lowercase words that end in a
+    # colon, and the bare "bot"
+    found = sorted(set(re.findall(r'"([a-z]+:)"', body + rule)) | set(re.findall(r'"(bot)"', body)))
     assert "press:" in found and "bot:" in found and "zoom:" in found, found
     return found
 
 
+def clocked(kinds_found):
+    rule = probe_source.body(ROOT / "port/linux/src/halo_virtual_clock.h", "halo_test_input_has_script_clock")
+    return [kind for kind in kinds_found if f'"{kind}"' in rule]
+
+
 def test_only_a_kind_with_a_script_clock_holds_the_exit_and_every_other_kind_ends_on_time():
     found = kinds()
-    cases = "\n".join(f'    check("{kind}1,2,3", {int(kind == "press:")});' for kind in found)
+    with_clock = clocked(found)
+    assert with_clock == ["press:"], with_clock
+    cases = "\n".join(f'    check("{kind}1,2,3", {int(kind in with_clock)});' for kind in found)
     with tempfile.TemporaryDirectory() as directory:
         c_file, binary = Path(directory) / "kinds.c", Path(directory) / "kinds"
         c_file.write_text(r'''
@@ -62,3 +71,18 @@ def test_the_pump_and_the_scripted_input_ask_the_one_rule():
     probe_source.assert_reaches(INPUT, "test_input_gamepad", "halo_test_input_has_script_clock", depth=1)
     # the clocked kind reports its begin
     probe_source.assert_reaches(INPUT, "test_input_gamepad", "platform_exit_after_script_began", depth=1)
+
+
+def test_the_mac_runner_gives_the_long_time_limit_to_exactly_the_kinds_with_a_clock():
+    """mac_run.py's default time limit allows a slow host the script's frames only for a run whose script holds the
+    exit: the same kinds as halo_test_input_has_script_clock, in either quoting"""
+    import argparse
+    import mac_run
+
+    found = kinds()
+    with_clock = clocked(found)
+    for kind in found:
+        for quote in ("'", '"'):
+            args = argparse.Namespace(exit_after=100.0, set=[f"debug.test_input={quote}{kind}1{quote}"])
+            assert (mac_run.default_time_limit(args) > 100.0 + 120) == (kind in with_clock), kind
+    assert mac_run.default_time_limit(argparse.Namespace(exit_after=100.0, set=[])) == 220.0
