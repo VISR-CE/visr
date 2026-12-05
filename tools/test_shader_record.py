@@ -283,31 +283,55 @@ def real_files():
     return files
 
 
+def has_roles(text):
+    """whether any pipeline line of the text has ROLES, the fourteenth field of a line counted from its `pipeline`"""
+    return any(len(line.split()) == 14 for line in text.splitlines() if line.startswith("pipeline "))
+
+
 def test_the_contract_agrees_with_the_legacy_validator_on_every_real_file(tmp_path, probes):
+    """a file without ROLES gets one verdict from both; a file with ROLES is one the builds before ROLES refuse as
+    it stands and are asked about as their feed holds it"""
     legacy, current = probes
+    with_roles = 0
     for path in real_files():
         folder = folder_with(tmp_path, path.read_text(), name="m.txt", sub="real")
         verdicts = [subprocess.run([str(probe), str(folder)], capture_output=True).returncode == 0 for probe in (legacy, current)]
-        assert verdicts[0] == verdicts[1], path
+        if has_roles(path.read_text()):
+            with_roles += 1
+            assert verdicts[0] is False, path
+            feed = tmp_path / "real-feed"
+            assert run("feed", "--format", "shader-lists-2", "--out", str(feed), str(folder)).returncode == (0 if verdicts[1] else 1), path
+            if verdicts[1]:
+                assert subprocess.run([str(legacy), str(feed)], capture_output=True).returncode == 0, path
+            shutil.rmtree(feed, ignore_errors=True)
+        else:
+            assert verdicts[0] == verdicts[1], path
         shutil.rmtree(folder)
+    assert with_roles    # the class is exercised: some bundled list holds a line with ROLES
 
 
 def test_the_bundled_lists_pass_admission_and_lint():
     assert run("check", "--lint", str(ROOT / "port/shader-lists")).returncode == 0
 
 
-def test_the_bundled_lists_are_the_same_bytes_in_both_formats(tmp_path, probes):
-    """shader-lists-3 changed no bundled list: each is a file the validator from before the contract admits, the
-    canonical form writes it back byte for byte, and so does the feed written for the builds before ROLES"""
+def test_the_bundled_lists_are_canonical_and_their_feed_for_the_builds_before_roles_is_admitted(tmp_path, probes):
+    """the canonical form writes each list back byte for byte; the feed written for the builds before ROLES is one
+    their validator admits, and it leaves a list without ROLES byte for byte as it was"""
     legacy, _ = probes
     lists = ROOT / "port/shader-lists"
     before = {path.name: path.read_bytes() for path in lists.glob("*.txt")}
     assert len(before) > 20
-    assert subprocess.run([str(legacy), str(lists)], capture_output=True).returncode == 0
     assert run("canonical", "--out", str(tmp_path / "canonical"), str(lists)).returncode == 0
     assert run("feed", "--format", "shader-lists-2", "--out", str(tmp_path / "feed"), str(lists)).returncode == 0
-    for sub in ("canonical", "feed"):
-        assert {path.name: path.read_bytes() for path in (tmp_path / sub).glob("*.txt")} == before
+    assert {path.name: path.read_bytes() for path in (tmp_path / "canonical").glob("*.txt")} == before
+    assert subprocess.run([str(legacy), str(tmp_path / "feed")], capture_output=True).returncode == 0
+    feed = {path.name: path.read_bytes() for path in (tmp_path / "feed").glob("*.txt")}
+    assert set(feed) == set(before)
+    for name, content in before.items():
+        if has_roles(content.decode()):
+            assert not has_roles(feed[name].decode()), name
+        else:
+            assert feed[name] == content, name
 
 
 # ---- refusals name the field ----
@@ -624,7 +648,13 @@ TAGGED = bool(data_pack.released_shader_validators())
 
 @pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
 def test_the_gate_passes_the_bundled_lists_and_refuses_a_sampler_type_of_six_naming_the_release(tmp_path):
-    assert data_pack.validate_shaders_with_released_apps(ROOT / "port/shader-lists", "shader-lists-2")[0] == "visr-v0.6.15"
+    """the bundled lists as the feed for those releases holds them, which is how the snapshot writer asks"""
+    lists = {path.name: path.read_bytes() for path in (ROOT / "port/shader-lists").glob("*.txt")}
+    feed = tmp_path / "feed"
+    feed.mkdir()
+    for name, content in data_pack.shader_feed_files(lists, "shader-lists-2").items():
+        (feed / name).write_bytes(content)
+    assert data_pack.validate_shaders_with_released_apps(feed, "shader-lists-2")[0] == "visr-v0.6.15"
     bad = folder_with(tmp_path, f"{ps(key(2, sampler_type=[6, 0, 0, 0]))}\n")
     with pytest.raises(ValueError, match="visr-v0.6.15 would refuse this shader snapshot"):
         data_pack.validate_shaders_with_released_apps(bad, "shader-lists-2")
