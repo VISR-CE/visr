@@ -415,10 +415,25 @@ def released_shader_validators(compatibility=None):
     return result
 
 
+# The lists every map's warm-up reads before its own (d3d8_device.c, SHADER_LIST_SHARED and
+# SHADER_LIST_SHARED_STEREO), and the first feed format whose builds read them: a feed for an earlier format leaves
+# them out, since its builds never ask for them. (A snapshot holds at most HOST_SHADER_PACK_MAX_MAPS files, 32; the
+# bundle has 23 maps' lists and these.)
+SHARED_SHADER_LISTS = ("shared.txt", "shared-stereo.txt")
+SHARED_SHADER_LISTS_SINCE = 3
+
+
+def shader_feed_holds_shared_lists(compatibility):
+    number = re.fullmatch(r"shader-lists-(\d+)", compatibility or "")
+    return bool(number) and int(number.group(1)) >= SHARED_SHADER_LISTS_SINCE
+
+
 def shader_feed_files(files, compatibility):
     """The snapshot's files as a feed of this format holds them (`shader-record feed`): for an earlier
-    format, the later format's fields are dropped and the records sorted and deduplicated again. A file the format
-    leaves unchanged keeps its bytes."""
+    format, the later format's fields are dropped and the records sorted and deduplicated again, and the shared
+    lists are left out. A file the format leaves unchanged keeps its bytes."""
+    if not shader_feed_holds_shared_lists(compatibility):
+        files = {name: content for name, content in files.items() if name not in SHARED_SHADER_LISTS}
     with tempfile.TemporaryDirectory(prefix="visr-shader-feed-") as temporary:
         source, written = Path(temporary) / "in", Path(temporary) / "out"
         source.mkdir()

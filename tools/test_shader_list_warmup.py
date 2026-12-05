@@ -25,7 +25,7 @@ def entries(vertex_hash, pixel_byte):
 
 def test_captured_pipelines_warm_from_bundled_and_local_records():
     source = SOURCE.read_text()
-    actual = probe_source.enumeration_in(source, "HUD_LAYER_FORM_EXACT") + "\n" + "\n".join(probe_source.function_in(source, name) for name in (
+    actual = probe_source.enumeration_in(source, "HUD_LAYER_FORM_EXACT") + "\n" + "\n".join(probe_source.macro_in(source, name) for name in ("SHADER_LIST_SHARED", "SHADER_LIST_SHARED_STEREO", "SHADER_LIST_SHARED_COUNT")) + "\n" + "\n".join(probe_source.function_in(source, name) for name in (
         "hex_digit",
         "hex_bytes",
         "shader_list_program",
@@ -34,7 +34,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_pixel_key",
         "shader_list_warm_remember",
         "hud_layer_blend_form",
-        "stereo_hud_layer_expected", "shader_list_warm_role_forms",
+        "stereo_hud_layer_expected", "shader_list_shared_sizes", "shader_list_shared_read", "shader_list_warm_role_forms",
         "hdr_role_flags",
         "shader_list_warm_hdr_form",
         "shader_list_pipeline_read",
@@ -188,11 +188,17 @@ static unsigned int read_file(const char *path, unsigned char **bytes) {
     fclose(file);
     return (unsigned int)length;
 }
+/* (the shared lists are their own files beside the map's, as in the bundle: none unless the case wrote one) */
+static unsigned char *stub_shared_text[2];
+static uint32_t stub_shared_size[2];
+static unsigned shared_stereo_asked;
 uint32_t gpu_warm_list_read(const char *map, char *destination, uint32_t size) {
-    (void)map;
-    if (!destination) return bundled_size;
-    assert(size == bundled_size);
-    memcpy(destination, bundled_text, size);
+    int shared = !strcmp(map, "shared") ? 0 : !strcmp(map, "shared-stereo") ? 1 : -1;
+    uint32_t length = shared >= 0 ? stub_shared_size[shared] : bundled_size;
+    shared_stereo_asked += shared == 1;
+    if (!destination) return length;
+    assert(size == length);
+    memcpy(destination, shared >= 0 ? stub_shared_text[shared] : bundled_text, size);
     return size;
 }
 /* fake: returns the record directory the probe sets */
@@ -353,6 +359,19 @@ int main(int argc, char **argv) {
     assert(argc == 6 || argc == 7);
     if (argc == 7) mode_flags = atoi(argv[6]);
     bundled_size = read_file(argv[1], &bundled_text);
+    {
+        static const char *const suffixes[2] = { "shared", "shared-stereo" };
+        char shared_path[1024];
+        FILE *shared_file;
+        int shared;
+        for (shared = 0; shared < 2; shared++) {
+            snprintf(shared_path, sizeof(shared_path), "%s.%s", argv[1], suffixes[shared]);
+            if ((shared_file = fopen(shared_path, "rb")) != NULL) {
+                fclose(shared_file);
+                stub_shared_size[shared] = read_file(shared_path, &stub_shared_text[shared]);
+            }
+        }
+    }
     record_directory = argv[2];
     expected_vertices = (unsigned int)strtoul(argv[3], NULL, 10);
     expected_pixels = (unsigned int)strtoul(argv[4], NULL, 10);
@@ -380,6 +399,7 @@ int main(int argc, char **argv) {
     assert(vertex_count == expected_vertices);
     assert(pixel_count == expected_pixels);
     assert(pipeline_count == expected_pipelines);
+    assert(!shared_stereo_asked == !(stereo.eye_count == 2 || stereo.mode != 0));
     printf("PASS: %u vertex, %u pixel, %u pipeline warmups\n", vertex_count, pixel_count, pipeline_count);
 #ifdef HALO_ILP32
     assert(ssao_prepared == (shader_dialect.msl && (mode_flags & 4) && !(mode_flags & 64) ? 1u : 0u));
@@ -410,6 +430,22 @@ int main(int argc, char **argv) {
              f"# local\n\n{entries('3333333333333333', '01')}\n", (2, 2, 2)),
             ("local-only", "", f"# local only\n\n{entries('3333333333333333', '01')}", (1, 1, 1)),
             ("bundled-only", f"# bundled only\n\n{entries('1111111111111111', '00')}", "", (1, 1, 1)),
+            # the class: a draw that does not depend on the map, which the map's own list lacks. The shared list's
+            # lines are warmed with every map's: alone, beside the map's own, and, when both hold a line, sent twice
+            # like a line in the bundle and in the device's record (the backend builds a pipeline once)
+            ("shared-only", "# the map lists nothing\n", "", (1, 1, 1), 0, entries('1111111111111111', '00')),
+            ("shared-and-map", entries('1111111111111111', '00'), "", (2, 2, 2), 0, entries('3333333333333333', '01')),
+            ("shared-and-map-same-line", entries('1111111111111111', '00'), "", (1, 1, 2), 0,
+             entries('1111111111111111', '00')),
+            # the draws only stereo makes: their list is read while a stereo mode is in effect (with eyes, or before
+            # its first stereo frame), and not even asked for without one, so a device that cannot enter stereo
+            # builds none of them
+            ("shared-stereo-off", entries('1111111111111111', '00'), "", (1, 1, 1), 0, "",
+             entries('3333333333333333', '01')),
+            ("shared-stereo-eyes", entries('1111111111111111', '00'), "", (2, 2, 2), 1024, "",
+             entries('3333333333333333', '01')),
+            ("shared-stereo-mode", entries('1111111111111111', '00'), "", (2, 2, 2), 8, "",
+             entries('3333333333333333', '01')),
             ("empty", "", "", (0, 0, 0)),
             ("empty-host-programs", "", "", (0, 0, 0), 7),
             ("empty-host-programs-no-ssao-gpu", "", "", (0, 0, 0), 71),
@@ -480,6 +516,10 @@ int main(int argc, char **argv) {
                 records.mkdir(parents=True, exist_ok=True)
                 bundle_file = case / "bundled.txt"
                 bundle_file.write_text(bundled)
+                for suffix, text in zip(("shared", "shared-stereo"), flags[1:]):
+                    if text:
+                        (case / f"bundled.txt.{suffix}").write_text(text)
+                del flags[1:]
                 if local:
                     (records / "testmap.txt").write_text(local)
                 subprocess.run([str(binary), str(bundle_file), str(records),

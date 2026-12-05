@@ -6493,12 +6493,47 @@ void halo_perf_reports_map_begin(char const *map_name)
 #endif
 }
 
+/* The lists every map's warm-up reads before its own (in the bundle and the feed like a map's): the draws that do
+not depend on the map. A map's list holds what a recorded run of that map drew, so a draw the recorded runs did not
+make is missing from every map at once, and a draw made before any map is loaded has no map's list to be in.
+SHADER_LIST_SHARED is read always. SHADER_LIST_SHARED_STEREO holds the draws only stereo makes and is read while a
+stereo mode is in effect (stereo_hud_layer_expected), so a device that cannot enter one never builds them. */
+#define SHADER_LIST_SHARED "shared"
+#define SHADER_LIST_SHARED_STEREO "shared-stereo"
+#define SHADER_LIST_SHARED_COUNT 2
+
+/* the shared lists' sizes, 0 for one that is not read now or does not exist; returns their text's size with a
+line break after each */
+static size_t shader_list_shared_sizes(uint32_t sizes[SHADER_LIST_SHARED_COUNT])
+{
+	sizes[0] = gpu_warm_list_read(SHADER_LIST_SHARED, NULL, 0);
+	sizes[1] = stereo_hud_layer_expected() ? gpu_warm_list_read(SHADER_LIST_SHARED_STEREO, NULL, 0) : 0;
+	return (size_t)sizes[0] + 1 + sizes[1] + 1;
+}
+
+/* reads them into text, each followed by a line break; FALSE if one changed size since it was measured */
+static BOOL shader_list_shared_read(const uint32_t sizes[SHADER_LIST_SHARED_COUNT], char *text)
+{
+	static const char *const names[SHADER_LIST_SHARED_COUNT] = { SHADER_LIST_SHARED, SHADER_LIST_SHARED_STEREO };
+	int index;
+
+	for (index = 0; index < SHADER_LIST_SHARED_COUNT; index++)
+	{
+		if (sizes[index] && gpu_warm_list_read(names[index], text, sizes[index]) != sizes[index])
+			return FALSE;
+		text[sizes[index]] = '\n';
+		text += sizes[index] + 1;
+	}
+	return TRUE;
+}
+
 void halo_shader_list_warm(char const *map_name)
 {
 	const char *base = map_name;
 	const char *cursor;
 	char *text, *line, *next;
-	uint32_t size;
+	uint32_t size, shared_sizes[SHADER_LIST_SHARED_COUNT];
+	size_t shared_size;
 	size_t text_capacity, text_size;
 	unsigned long vertex_count = 0, pixel_count = 0, pipeline_count = 0, missing = 0;
 	double started;
@@ -6572,6 +6607,8 @@ void halo_shader_list_warm(char const *map_name)
 		(config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_CLASSIC) ||
 		 config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_ENHANCED));
 	size = gpu_warm_list_read(shader_list.map, NULL, 0);
+	/* (the shared list's lines come first and are the map's own from there on: parsed, derived and built alike) */
+	shared_size = shader_list_shared_sizes(shared_sizes);
 	/* what earlier sessions on this device still had to make while drawing
 	(shader_list_made's record) is warmed with the list, so a device stops
 	hitching on a shader the second time it meets it, without a new build */
@@ -6598,29 +6635,30 @@ void halo_shader_list_warm(char const *map_name)
 			rewind(recorded);
 		}
 	}
-	if (!size && !recorded_size)
+	if (!size && !shared_sizes[0] && !shared_sizes[1] && !recorded_size)
 	{
 		if (recorded)
 			fclose(recorded);
 		shader_list_host_prepare(soft_wanted);
 		return;
 	}
-	text_capacity = (size_t)size + 1 + recorded_size;
+	text_capacity = shared_size + size + 1 + recorded_size;
 	text = malloc(text_capacity + 1);
-	if (!text || (size && gpu_warm_list_read(shader_list.map, text, size) != size))
+	if (!text || !shader_list_shared_read(shared_sizes, text) ||
+		(size && gpu_warm_list_read(shader_list.map, text + shared_size, size) != size))
 	{
 		free(text);
 		if (recorded)
 			fclose(recorded);
 		return;
 	}
-	text[size] = '\n';
+	text[shared_size + size] = '\n';
 	if (recorded)
 	{
-		recorded_size = (uint32_t)fread(text + size + 1, 1, recorded_size, recorded);
+		recorded_size = (uint32_t)fread(text + shared_size + size + 1, 1, recorded_size, recorded);
 		fclose(recorded);
 	}
-	text_size = (size_t)size + 1 + recorded_size;
+	text_size = shared_size + size + 1 + recorded_size;
 	text[text_size] = 0;
 	if (recorded_size)
 		platform_log("shader list %s: with %u bytes recorded on this device (%s)", shader_list.map,

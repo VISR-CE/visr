@@ -24,6 +24,14 @@
 #define MAX_MAPS 64
 #define MAP_HEADER "# %s: the shaders and pipelines this map's draws make, compiled while it loads\n" \
 	"# (d3d8_device.c, halo_shader_list_warm); merged by tools/shader_lists.py from recorded runs\n"
+/* the lists every map's warm-up reads before its own (d3d8_device.c, SHADER_LIST_SHARED and SHADER_LIST_SHARED_STEREO) */
+#define SHARED_NAME "shared"
+#define SHARED_HEADER "# shared: the shaders and pipelines of draws that do not depend on the map, compiled with every\n" \
+	"# map's list (d3d8_device.c, halo_shader_list_warm); merged by tools/shader_lists.py from recorded runs\n"
+#define SHARED_STEREO_NAME "shared-stereo"
+#define SHARED_STEREO_HEADER "# shared-stereo: the shaders and pipelines of draws only stereo makes, on every map, compiled with\n" \
+	"# a map's list while a stereo mode is in effect (d3d8_device.c, halo_shader_list_warm); merged by\n" \
+	"# tools/shader_lists.py from recorded runs\n"
 
 static int usage(void)
 {
@@ -163,7 +171,12 @@ static int write_map(const char *folder, const char *map, const struct shader_re
 		fprintf(stderr, "%s: cannot write\n", path);
 		return 0;
 	}
-	fprintf(file, MAP_HEADER, map);
+	if (!strcmp(map, SHARED_NAME))
+		fputs(SHARED_HEADER, file);
+	else if (!strcmp(map, SHARED_STEREO_NAME))
+		fputs(SHARED_STEREO_HEADER, file);
+	else
+		fprintf(file, MAP_HEADER, map);
 	for (i = 0; i < set->count; i++)
 	{
 		shader_record_format(&set->items[i], line);
