@@ -131,10 +131,21 @@ int main(void) {
    assert(ui_mouse_targets[right].bounds.x0==maxx+(int)HALO_UI_CAROUSEL_ARROW_GAP);
   }
  }
- /* a peek appearing moves its side's arrow: scrolled to the end there is no right peek, and the arrow follows the last card */
- controls=0;halo_ui_drag_reset(&state->drag,7*167);state->first=state->binding_first=7;state->frame=(rectangle2d){120,0,250,640};
- {rectangle2d a;assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
-  assert(a.x0==(int)roundf(halo_ui_carousel_item_x(9,7.0f,10)+HALO_UI_CAROUSEL_CARD_WIDTH+HALO_UI_CAROUSEL_ARROW_GAP));}
+ /* An arrow hides at the end of the list it cannot step toward: the left at the first card, the right at the last,
+    for every input but touch; the other side's arrow stays and follows the outermost card. */
+ controls=0;state->frame=(rectangle2d){120,0,250,640};
+ for(controls=0;controls<=1;controls++){
+  rectangle2d a;
+  halo_ui_drag_reset(&state->drag,0);state->first=state->binding_first=0;
+  assert(!ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a));assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+  halo_ui_drag_reset(&state->drag,7*167);state->first=state->binding_first=7;
+  assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a));assert(!ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+  ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});
+  {int arrows=0;for(int i=0;i<ui_mouse_target_count;i++)if(ui_mouse_targets[i].bounds.y0==190)arrows++;assert(arrows==1);}
+  halo_ui_drag_reset(&state->drag,3*167);state->first=state->binding_first=3;
+  assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a)&&ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+ }
+ controls=0;
  halo_ui_drag_reset(&state->drag,2*167);state->first=state->binding_first=2;state->frame=(rectangle2d){120,100,250,600};
  controls=0;w.parameters.list.number_of_items=3;ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});assert(ui_mouse_target_count==0);
  w.parameters.list.number_of_items=10;

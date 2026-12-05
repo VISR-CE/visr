@@ -23,6 +23,13 @@ static inline int halo_ui_carousel_max_first(int count)
 	return count > 3 ? count - 3 : 0;
 }
 
+/* Whether a step toward a side (-1 left, 1 right) has anywhere to go: the strip's scroll position, in cards, is not
+already at that end. The large arrows hide at an end instead of drawing as a dead control. */
+static inline int halo_ui_carousel_can_step(int side, float scroll, int count)
+{
+	return side < 0 ? scroll > 0.001f : scroll < (float)halo_ui_carousel_max_first(count) - 0.001f;
+}
+
 static inline int halo_ui_carousel_clamp_first(int first, int count)
 {
 	int maximum = halo_ui_carousel_max_first(count);
