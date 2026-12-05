@@ -136,8 +136,11 @@ static char const screen_xml[] =
 	"<on event=\"created\" run=\"port setting load\"/>"
 	"<on event=\"left\" run=\"port setting changed\"/><on event=\"right\" run=\"port setting changed\"/>"
 	"<on event=\"stick_left\" run=\"port setting changed\"/><on event=\"stick_right\" run=\"port setting changed\"/></widget>"
+	/* (the whole one is declared, and its name says nothing; the one whose name looks like a map's is not whole) */
+	"<bitmap name=\"xbox/probe/every_frame\" whole=\"true\"><frame map=\"ui\\shell\\bitmaps\\probe_grafix\" index=\"0\" width=\"256\" height=\"128\"/></bitmap>"
 	"<bitmap name=\"xbox/map/ui/shell/bitmaps/probe_grafix\"><frame map=\"ui\\shell\\bitmaps\\probe_grafix\" index=\"0\" width=\"256\" height=\"128\"/></bitmap>"
-	"<widget name=\"xbox/test_map_tile\" bitmap=\"xbox/map/ui/shell/bitmaps/probe_grafix\" picture_width=\"140\" picture_height=\"114\"/>"
+	"<widget name=\"xbox/test_map_tile\" bitmap=\"xbox/probe/every_frame\" picture_width=\"140\" picture_height=\"114\"/>"
+	"<widget name=\"xbox/test_map_one_frame\" bitmap=\"xbox/map/ui/shell/bitmaps/probe_grafix\"/>"
 	"<widget name=\"xbox/test_strip\" width=\"300\" height=\"100\" strip=\"fade\"><child widget=\"xbox/test_map_tile\"/></widget>"
 	"<widget name=\"xbox/test_row\" width=\"512\" height=\"28\"/>"
 	"<bitmap name=\"xbox/browser/b_butn\"><frame png=\"xbox/art/shipped.png\" width=\"32\" height=\"32\"/></bitmap>"
@@ -1302,12 +1305,12 @@ static void check_apple(boolean tvos)
 		}
 	}
 	/* the tags: 2 for each row made or tried, the table trimmed to them, the tried ones empty */
-	/* Seven widgets, three bitmaps (one a map picture's wrapper), spinner strings, the two PC description lists and the language file's two widgets and list (5 tags) precede patch tags. */
+	/* Eight widgets, four bitmaps (one declared the whole of a map's picture, one with a map's name that is not), spinner strings, the two PC description lists and the language file's two widgets and list (5 tags) precede patch tags. */
 	/* (the last 2 rows: the picture list's copies, one replacing a row and one added) */
 	/* (and the bar's screen: the screen, four glyphs, four captions, the three text captions' string lists and the
 	X's strings list, and the glyphs' four bitmaps: 17 tags) */
-	counted = 11 + 2 * (3 + (tvos ? 4 : 4) + 1 + 1 + 1 + 2 + 2) + 2 + 5 + 17;
-	used = 11 + 2 * (3 + 4 + 1 + 2 + 2) + 2 + 5 + 17;
+	counted = 13 + 2 * (3 + (tvos ? 4 : 4) + 1 + 1 + 1 + 2 + 2) + 2 + 5 + 17;
+	used = 13 + 2 * (3 + 4 + 1 + 2 + 2) + 2 + 5 + 17;
 	check(table_count == map_count + used, "the table has the map's %ld tags and %ld of ours (%ld counted): %ld",
 		map_count, used, counted, table_count);
 	for (index = map_count; index < table_count; index++)
@@ -1869,7 +1872,12 @@ int main(int argc, char **argv)
 			struct ui_widget_definition *tile = tag_get(UI_WIDGET_DEFINITION_TAG,
 				tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\xbox\\test_map_tile"));
 			check(tile && tile->background_bitmap.index == tag_loaded(BITMAP_GROUP_TAG, "ui\\shell\\bitmaps\\probe_grafix"),
-				"a map picture wrapper draws the map's whole bitmap");
+				"a bitmap declared whole draws the map's whole bitmap");
+			tile = tag_get(UI_WIDGET_DEFINITION_TAG,
+				tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\xbox\\test_map_one_frame"));
+			check(tile && tile->background_bitmap.index != NONE &&
+				tile->background_bitmap.index != tag_loaded(BITMAP_GROUP_TAG, "ui\\shell\\bitmaps\\probe_grafix"),
+				"a bitmap not declared whole keeps its one frame, whatever its name");
 			/* what the menus' files say of a strip and of a picture shown cropped reaches the engine as menu meta,
 			and a widget they say nothing of has neither */
 			{

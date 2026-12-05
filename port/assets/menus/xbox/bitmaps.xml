@@ -255,6 +255,9 @@
 	<bitmap name="xbox/map/ui/shell/bitmaps/mp_map_grafix">
 		<frame map="ui\shell\bitmaps\mp_map_grafix" index="0" png="pictures/shell/bitmaps/game_type_grafix__5.png" width="256" height="128" />
 	</bitmap>
+	<bitmap name="xbox/map_whole/ui/shell/bitmaps/mp_map_grafix" whole="true">
+		<frame map="ui\shell\bitmaps\mp_map_grafix" index="0" png="pictures/shell/bitmaps/game_type_grafix__5.png" width="256" height="128" />
+	</bitmap>
 	<bitmap name="xbox/map/ui/shell/bitmaps/sp_levels">
 		<frame map="ui\shell\bitmaps\sp_levels" index="0" png="pictures/shell/bitmaps/game_type_grafix__5.png" width="256" height="128" />
 	</bitmap>

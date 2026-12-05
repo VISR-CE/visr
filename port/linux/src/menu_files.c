@@ -713,11 +713,12 @@ static void read_bitmap(struct reader *reader, const XML_Char **attributes)
 {
 	struct halo_menus *menus = &reader->menus;
 	struct halo_menu_bitmap bitmap;
-	const char *frames = NULL;
+	const char *frames = NULL, *whole = NULL;
 	long width = 0, height = 0;
 	struct attribute table[] =
 	{
 		{ "name", &bitmap.name }, { "frames", &frames }, { "width", NULL, &width }, { "height", NULL, &height },
+		{ "whole", &whole },
 	};
 
 	memset(&bitmap, 0, sizeof(bitmap));
@@ -725,6 +726,9 @@ static void read_bitmap(struct reader *reader, const XML_Char **attributes)
 	bitmap.file = reader->file;
 	bitmap.line = current_line(reader);
 	read_attributes(reader, "bitmap", attributes, table, sizeof(table) / sizeof(*table));
+	if (whole && strcmp(whole, "true"))
+		reader_error(reader, "whole is \"true\", or not given");
+	bitmap.whole = whole != NULL;
 	reader->bitmap_frames_attribute = frames != NULL;
 	/* (frames="a.png b.png", all width by height, or <frame>s) */
 	while (frames && *frames && !reader->failed)

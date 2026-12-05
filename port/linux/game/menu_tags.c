@@ -689,20 +689,22 @@ static long map_tag(long group_tag, char const *name, char const *file, long lin
 	return index;
 }
 
-/* the map's own bitmap for one of ours that stands in for a whole one
-("xbox/map/...": a single frame of the map's, with a png for a map that has
-not got it), where the map has it: every frame of it, and its name, which
-custom_edition_maps.c knows its level pictures by; else NONE */
+/* the map's own bitmap for one of ours the menus declare stands in for the whole of it (a <bitmap whole="true">:
+a single frame of the map's, with a png for a map that has not got it), where the map has it: every frame of it,
+and its name, which custom_edition_maps.c knows its level pictures by; else NONE */
 static long whole_map_bitmap(long bitmap)
 {
 	struct halo_menu_bitmap const *source = &build.menus->bitmaps[bitmap];
 	struct halo_menu_frame const *frame;
 
-	if (strncmp(source->name, "xbox/map/", 9) || source->frame_count != 1)
+	if (!source->whole)
 		return NONE;
+	if (source->frame_count != 1 || !build.menus->frames[source->first_frame].map)
+	{
+		problem(source->file, source->line, "a whole bitmap has one frame, of a map's bitmap:", source->name);
+		return NONE;
+	}
 	frame = &build.menus->frames[source->first_frame];
-	if (!frame->map || frame->index != 0)
-		return NONE;
 	return tag_loaded(BITMAP_GROUP_TAG, frame->map);
 }
 

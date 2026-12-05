@@ -130,7 +130,9 @@ def test_a_tile_is_a_tap_target_with_a_cropped_picture_and_art_of_its_size():
     assert box(picture) == (0, 0, g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_TILE_HEIGHT)
     # the picture's part of the disc's frame is the box the disc's own screen shows it in
     source = all_widgets[BASE + '/mp_map_right_pic']
-    assert picture.get('bitmap') == source.get('bitmap')
+    # (the same picture of the map's as the panel's, every frame of it: test_only_the_tiles_picture... below)
+    assert (bitmaps[picture.get('bitmap')].find('frame').get('map') ==
+            bitmaps[source.get('bitmap')].find('frame').get('map'))
     assert (picture.get('picture_width'), picture.get('picture_height')) == (source.get('width'), source.get('height'))
     frame = bitmaps[picture.get('bitmap')].find('frame')
     assert int(picture.get('picture_width')) <= int(frame.get('width'))
@@ -172,6 +174,7 @@ def test_every_strip_and_cropped_picture_is_declared_whole():
         if widget.get('strip') is not None:
             strips += 1
             assert widget.get('strip') == 'fade', name
+            # (wider than both fades; menu_grid_probe.c holds MAP_GRID_PEEK to the engine's fade width)
             assert int(widget.get('width', 0)) > 2 * g.MAP_GRID_PEEK and int(widget.get('height', 0)) > 0, name
         if widget.get('picture_width') is not None or widget.get('picture_height') is not None:
             pictures += 1
@@ -206,6 +209,21 @@ def test_what_a_windowed_list_lays_out_as_a_row_is_on_its_pitch():
     assert checked
     strip_owner = everything[LIST]
     assert BASE + '/map_grid' in [c.get('widget') for c in strip_owner.findall('child')]
+
+
+def test_only_the_tiles_picture_takes_the_whole_of_a_maps_bitmap():
+    """Bug class: a role decided by a name. The tile picture needs every frame of the map's picture bitmap; that
+    is declared on the one bitmap that needs it (whole="true"), never read off a bitmap's name, so the other
+    screens that show a map picture keep the bitmap they had."""
+    bitmaps = [b for root in roots() for b in root.iter('bitmap')]
+    whole = [b for b in bitmaps if b.get('whole') is not None]
+    assert whole and all(b.get('whole') == 'true' for b in whole)
+    for bitmap in whole:
+        frames = bitmap.findall('frame')
+        assert len(frames) == 1 and frames[0].get('map') and frames[0].get('png'), bitmap.get('name')
+    names = {b.get('name') for b in whole}
+    users = {name for name, widget in widgets().items() if widget.get('bitmap') in names}
+    assert users == {BASE + '/map_grid_picture'}, users
 
 
 def test_an_empty_strip_never_keeps_the_focus():

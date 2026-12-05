@@ -187,7 +187,7 @@ def test_game_sources_leave_out_the_excluded(tmp_path, monkeypatch):
 MENUS = Path(__file__).resolve().parent.parent / "port/assets/menus"
 MENU_ATTRIBUTES = {
     "menus": {"root"},
-    "bitmap": {"name", "width", "height", "frames", "platform"},
+    "bitmap": {"name", "width", "height", "frames", "platform", "whole"},
     "frame": {"png", "cache", "map", "index", "width", "height", "x", "y", "platform"},
     "strings": {"name", "platform", "id", "strings_ids"},
     "string": {"text", "platform", "id"},

@@ -914,6 +914,14 @@ def gametype_editor(bitmaps):
     return root
 
 
+# the map bitmap whose frames the map picker's tiles show, one each
+MAP_GRID_PICTURES = 'ui\\shell\\bitmaps\\mp_map_grafix'
+
+
+def whole_map_bitmap_name(name):
+    return 'xbox/map_whole/' + name.replace('\\', '/')
+
+
 def bitmap_document(assets, names):
     source_bitmaps = {b.get('name'): b for b in source('bitmaps.xml')}
     root = ET.Element('menus')
@@ -925,6 +933,11 @@ def bitmap_document(assets, names):
             bitmap = ET.SubElement(root, 'bitmap', name='xbox/map/' + name.replace('\\', '/'))
             ET.SubElement(bitmap, 'frame', map=name, index='0',
                           png='pictures/shell/bitmaps/game_type_grafix__5.png', width='256', height='128')
+            if name == MAP_GRID_PICTURES:
+                # the strip's tiles show a frame each: the whole of the map's bitmap, declared (menu_tags.c)
+                bitmap = ET.SubElement(root, 'bitmap', name=whole_map_bitmap_name(name), whole='true')
+                ET.SubElement(bitmap, 'frame', map=name, index='0',
+                              png='pictures/shell/bitmaps/game_type_grafix__5.png', width='256', height='128')
             continue
         bitmap = deepcopy(source_bitmaps[name])
         if not name.startswith('pause/'):
@@ -1420,7 +1433,9 @@ def map_tile_strip(root, widgets, rows, base, copy):
     child(rows, grid.get('name'))
     picture = widgets[base + '/mp_map_right_pic']
     # (the disc's picture box is the part of its padded frame that holds the picture)
+    assert picture.get('bitmap') == 'xbox/map/' + MAP_GRID_PICTURES.replace('\\', '/'), picture.get('bitmap')
     art = copy(picture.get('name'), base + '/map_grid_picture', left=0, top=0, width=g.MAP_GRID_TILE_WIDTH,
+               bitmap=whole_map_bitmap_name(MAP_GRID_PICTURES),
                height=g.MAP_GRID_TILE_HEIGHT, picture_width=picture.get('width'),
                picture_height=picture.get('height'))
     shade = widget(root, base + '/map_grid_shade', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_LABEL_HEIGHT,

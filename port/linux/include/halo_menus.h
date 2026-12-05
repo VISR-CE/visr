@@ -50,6 +50,9 @@ struct halo_menu_bitmap
 	char const *name;
 	/* its frames: frame_count from first_frame in the frames */
 	long first_frame, frame_count;
+	/* whole="true": one frame of a map's bitmap that stands in for all of that bitmap, every frame of it, where
+	the map has it (a strip's tiles show a frame each); the frame's png is what a map without it draws */
+	int whole;
 	char const *file;
 	long line;
 };

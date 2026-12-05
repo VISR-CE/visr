@@ -216,7 +216,7 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_tile_11" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_focus" />
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_picture" controller="1" left="0" top="0" width="130" height="96" bitmap="xbox/map/ui/shell/bitmaps/mp_map_grafix" picture_width="140" picture_height="114">
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_picture" controller="1" left="0" top="0" width="130" height="96" bitmap="xbox/map_whole/ui/shell/bitmaps/mp_map_grafix" picture_width="140" picture_height="114">
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_shade" width="130" height="28" bitmap="xbox/art/map_grid_shade" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_name" type="text" width="120" height="22" font="ui\small_ui" color="#FFFFFFFF" text_flags="no_focus_test" />

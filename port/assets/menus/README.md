@@ -55,6 +55,9 @@ the 640x480 menu screen (the PNG is a whole multiple of it), or a frame of a
 bitmap of the map: `<frame map="ui\shell\...\profile_options" index="1"/>`. (Or
 `frames="a.png b.png"` with one `width` and `height` for all.) A widget draws
 its bitmap from the top left, one unit to a texel, cut to the widget's size.
+A `<bitmap whole="true">` has one frame of a map's bitmap and stands in for
+every frame of that bitmap where the map has it (the map picker's tiles show a
+frame each); its `png` is drawn for a map without it.
 A map's frame with a `width` and `height` is drawn scaled to that size
 instead, from `x` and `y` in the widget (0 if not given).
 A frame with a `png` can also name a `cache`: a PNG in the menus folder that
