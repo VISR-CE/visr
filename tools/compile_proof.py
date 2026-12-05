@@ -35,6 +35,10 @@ SCENES = {
     "a10": ("a10", "hard", "a10-bench", 110),
     "b30": ("b30", "hard", "b30-beach", 90),
     "c40": ("c40", "easy", "c40-bench", 70),
+    # (no recorded route: the level's opening, with no input. Maps whose lists no proof run has added to, so what a
+    # shared list covers shows in them)
+    "a30-idle": ("a30", "hard", None, 40),
+    "c10-idle": ("c10", "hard", None, 40),
 }
 MODES = ("hardcore", "classic", "enhanced")
 # name: (settings, the modes it applies to; None for all)
