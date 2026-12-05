@@ -34,7 +34,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_pixel_key",
         "shader_list_warm_remember",
         "hud_layer_blend_form",
-        "shader_list_warm_role_forms",
+        "stereo_hud_layer_expected", "shader_list_warm_role_forms",
         "shader_list_pipeline_read",
         "per_pixel_lighting",
         "halo_shader_list_warm",
@@ -440,6 +440,9 @@ int main(int argc, char **argv) {
             ("role-traced-light", entries('1111111111111111', '00') + " 10", "", (1, 2, 2), 2048 | 256 | 512),
             ("role-traced-light-shadows-only", entries('1111111111111111', '00') + " 10", "", (1, 1, 1), 2048 | 256),
             ("role-hud-stereo", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | 1024),
+            # (a stereo mode in effect and no eyes yet: the warm-up of a launch into the space, before its first
+            # stereo frame. The class: a form derived from the last frame's state instead of the mode in effect)
+            ("role-hud-stereo-before-its-first-frame", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | 8),
             ("role-hud-mono", entries('1111111111111111', '00') + " 6", "", (1, 1, 1), 2048),
             ("role-every-form", entries('1111111111111111', '00') + " 30", "", (1, 3, 4), 2048 | 256 | 512 | 1024),
             ("role-none-listed", entries('1111111111111111', '00'), "", (1, 1, 1), 2048 | 256 | 512 | 1024),

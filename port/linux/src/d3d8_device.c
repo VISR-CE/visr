@@ -6169,6 +6169,16 @@ A form keeps its line's roles, kind included: the draw it is made for carries ex
 target or eye), so the backend knows the pipeline in the draw's role and a derived form's draw is never one in a new
 role, which would be recorded and sent as a line of its own. Where the form is drawn is said beside them
 (GPU_PIPELINE_PLAIN_TARGET). Returns how many it sent to the warm-up. */
+/* Whether the map's HUD and UI draws will go into stereo's HUD layer: a stereo mode is in effect. Not whether the
+last frame had eyes: a map's warm-up runs before the first stereo frame of a launch into the space, and while the
+space is closed, and the layer's forms have to be built by the time it does have them. */
+static BOOL stereo_hud_layer_expected(void)
+{
+	const struct halo_stereo_frame *stereo = halo_stereo_frame();
+
+	return stereo->eye_count == 2 || stereo->mode != HALO_STEREO_OFF;
+}
+
 static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record **records, size_t *count, size_t *capacity,
 	const struct shader_list_warm_record *record)
 {
@@ -6206,7 +6216,7 @@ static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record 
 			made++;
 		}
 	}
-	if ((roles & SHADER_RECORD_ROLE_HUD) && halo_stereo_frame()->eye_count == 2)
+	if ((roles & SHADER_RECORD_ROLE_HUD) && stereo_hud_layer_expected())
 	{
 		struct gpu_blend_state blend = { 0 };
 
