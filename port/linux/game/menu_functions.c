@@ -3334,18 +3334,17 @@ static boolean map_grid_direction(struct widget_instance *list, int dx, int dy)
 		}
 		return TRUE;
 	}
-	if (count <= 0)
-		return TRUE;
 	if (chooser)
 	{
-		if (dy > 0)
+		/* (Down stays on the chooser over a strip that cannot hold the focus) */
+		if (dy > 0 && halo_ui_grid_holds_focus(count))
 		{
 			map_grid_focus_list(list);
 			map_grid_reveal();
 		}
 		return TRUE;
 	}
-	if (dy < 0 && halo_ui_grid_row(&shape, map_list.chosen) == 0)
+	if ((dy < 0 && halo_ui_grid_up_leaves(&shape, map_list.chosen, count)) || !halo_ui_grid_holds_focus(count))
 	{
 		focus_row(list, 0);
 		return TRUE;
@@ -3484,6 +3483,9 @@ static void map_list_update(struct widget_instance *list)
 	count = map_step_count();
 	if (map_grid(list))
 	{
+		/* (a strip with no maps cannot hold the focus, however the kind came to change: the chooser takes it) */
+		if (map_list.step == MAP_STEP_MAPS && !halo_ui_grid_holds_focus(count) && !map_grid_chooser_focused(list))
+			focus_row(list, 0);
 		map_grid_update(list, count);
 		/* (the panel's backdrop is the screen's, beside the list: it goes with the panel) */
 		visible_set(named(list->parent, "sel_list_desc_bkd", 0), map_list.step != MAP_STEP_MAPS);

@@ -382,6 +382,26 @@ static void check_pointer(struct halo_ui_grid const *grid, int finger)
 	}
 }
 
+/* Bug class: a focus container left focused with nothing focusable in it. A kind with zero maps, the strip
+focused: Up reaches the chooser (as does every other direction: the strip cannot hold the focus), and with maps Up
+leaves only from the top row. */
+static void check_focus(struct halo_ui_grid const *grid)
+{
+	int count, index;
+
+	assert(!halo_ui_grid_holds_focus(0) && !halo_ui_grid_holds_focus(-1) && halo_ui_grid_holds_focus(1));
+	for (index = -1; index < 3; index++)
+		assert(halo_ui_grid_up_leaves(grid, index, 0));
+	for (count = 1; count <= 3 * halo_ui_grid_slots(grid); count++)
+		for (index = 0; index < count; index++)
+		{
+			assert(halo_ui_grid_up_leaves(grid, index, count) == (halo_ui_grid_row(grid, index) == 0));
+			/* (and where Up stays in the strip, it moves) */
+			if (!halo_ui_grid_up_leaves(grid, index, count))
+				assert(halo_ui_grid_move(grid, index, count, 0, -1) != index);
+		}
+}
+
 int main(void)
 {
 	struct halo_ui_grid map = halo_ui_map_grid();
@@ -401,6 +421,7 @@ int main(void)
 	for (unsigned index = 0; index < sizeof(shapes) / sizeof(*shapes); index++)
 	{
 		check_shape(&shapes[index]);
+		check_focus(&shapes[index]);
 		check_pointer(&shapes[index], 0);
 		check_pointer(&shapes[index], 1);
 	}

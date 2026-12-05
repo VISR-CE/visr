@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 from xml.etree import ElementTree as ET
 
-from probekit import cc
+from probekit import cc, source
 
 import menu_geometry as g
 import menu_png
@@ -206,6 +206,16 @@ def test_what_a_windowed_list_lays_out_as_a_row_is_on_its_pitch():
     assert checked
     strip_owner = everything[LIST]
     assert BASE + '/map_grid' in [c.get('widget') for c in strip_owner.findall('child')]
+
+
+def test_an_empty_strip_never_keeps_the_focus():
+    """Bug class: a focus container left focused with nothing focusable in it (a kind with no maps, the strip
+    focused, trapped the d-pad). The rule is halo_ui_grid.h's (the probe below runs it); here, the screen's code
+    asks it both where a direction is taken and where the kind's maps are counted."""
+    functions = ROOT / 'port/linux/game/menu_functions.c'
+    source.assert_reaches(functions, 'map_grid_direction', 'halo_ui_grid_up_leaves(', depth=0)
+    source.assert_reaches(functions, 'map_grid_direction', 'halo_ui_grid_holds_focus(', depth=0)
+    source.assert_reaches(functions, 'map_list_update', 'halo_ui_grid_holds_focus(', depth=0)
 
 
 def test_the_strips_arithmetic_and_pointer_rules(tmp_path=None):

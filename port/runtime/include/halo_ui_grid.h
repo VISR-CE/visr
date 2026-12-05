@@ -75,6 +75,20 @@ static inline int halo_ui_grid_row(struct halo_ui_grid const *grid, int index)
 	return index >= 0 && grid->rows > 0 ? index % grid->rows : -1;
 }
 
+/* The strip and the item above it (a chooser) share one focus. A strip with nothing in it cannot hold the focus:
+nothing in it would take a button, and no direction would leave it. */
+static inline int halo_ui_grid_holds_focus(int count)
+{
+	return count > 0;
+}
+
+/* whether Up from the strip, focused on `index` of `count`, goes to the item above it: from the top row, and from
+a strip that cannot hold the focus at all */
+static inline int halo_ui_grid_up_leaves(struct halo_ui_grid const *grid, int index, int count)
+{
+	return !halo_ui_grid_holds_focus(count) || halo_ui_grid_row(grid, index) <= 0;
+}
+
 static inline int halo_ui_grid_column_count(struct halo_ui_grid const *grid, int count)
 {
 	return count > 0 && grid->rows > 0 ? (count - 1) / grid->rows + 1 : 0;
