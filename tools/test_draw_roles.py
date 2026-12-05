@@ -289,7 +289,8 @@ static gpu_shader fragment_shader_made(const struct nv2a_pixel_shader_key *key)
 """ + probe_source.span(METAL, "BUILT_PIPELINE_CAPACITY", "built_note")
         + probe_source.function(METAL, "gpu_metal_pipeline_built_take") + r"""
 #define gpu_pipeline_built_take gpu_metal_pipeline_built_take
-""" + probe_source.enumeration(FRONT, "HUD_LAYER_FORM_EXACT") + "".join(probe_source.function(FRONT, name) for name in (
+""" + probe_source.enumeration(FRONT, "HUD_LAYER_FORM_EXACT")
+        + "\n" + probe_source.macro(FRONT, "DRAW_FORM_KEY_FIELDS") + "\n" + "".join(probe_source.function(FRONT, name) for name in (
         "draw_form_derived", "draw_form_game_key", "draw_game_pixel_shader", "shader_list_observed", "shader_list_pipeline_line",
         "shader_list_take_pipelines", "hud_layer_blend_form")) + r"""
 int main(void) {
@@ -386,6 +387,12 @@ int main(void) {
     assert(draw_game_pixel_shader(&key, 32) == 0 && made_asked == 1);
     made_for = 9;
     assert(draw_game_pixel_shader(&key, 32) == 77 && made_asked == 2);
+    /* (every field that makes a form is one the game's key has taken away: one table, DRAW_FORM_KEY_FIELDS) */
+#define FORM_FIELD_CHECK(field) memset(&key, 0, sizeof(key)); key.field = 1; assert(draw_form_derived(&key, HUD_LAYER_FORM_NONE)); \
+    draw_form_game_key(&key, &game); assert(!game.field && !draw_form_derived(&game, HUD_LAYER_FORM_NONE));
+    DRAW_FORM_KEY_FIELDS(FORM_FIELD_CHECK)
+    memset(&key, 0, sizeof(key));
+    key.combiner = 9;
     /* the layer's form is exact exactly when it leaves the draw another blend than the game set */
     for (flags = 0; flags < 2; flags++)
         for (mode = 0; mode < 16; mode++) {

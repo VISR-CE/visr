@@ -5767,10 +5767,15 @@ particle edges', a traced object shadow's, a traced light's) or, in stereo's HUD
 each form from the game's line (shader_list_warm_role_forms), so a form that reaches a draw unbuilt is a compile to
 count and to fix there. It is never a shader or a pipeline to record or send: listed, it would be warmed as the
 game's own and have forms made of it in turn. */
+/* (the pixel shader key's fields that make a form: 0 in the game's own key. One table for telling a form and for
+taking it away, so a field added here is in both) */
+#define DRAW_FORM_KEY_FIELDS(X) X(alpha_test_samples) X(soft_depth) X(traced_shadow) X(light_visibility)
+
 static BOOL draw_form_derived(const struct nv2a_pixel_shader_key *key, int hud_layer_form)
 {
-	return key->alpha_test_samples || key->soft_depth || key->traced_shadow || key->light_visibility ||
-		hud_layer_form == HUD_LAYER_FORM_EXACT;
+#define DRAW_FORM_FIELD_SET(field) key->field ||
+	return DRAW_FORM_KEY_FIELDS(DRAW_FORM_FIELD_SET) hud_layer_form == HUD_LAYER_FORM_EXACT;
+#undef DRAW_FORM_FIELD_SET
 }
 
 /* The game's own pixel shader key under a form's: what draw_form_derived tells a form by, taken away. When a form
@@ -5780,10 +5785,9 @@ says the game's draw, which is what a list can hold. */
 static void draw_form_game_key(const struct nv2a_pixel_shader_key *form, struct nv2a_pixel_shader_key *game)
 {
 	*game = *form;
-	game->alpha_test_samples = 0;
-	game->soft_depth = 0;
-	game->traced_shadow = 0;
-	game->light_visibility = 0;
+#define DRAW_FORM_FIELD_CLEAR(field) game->field = 0;
+	DRAW_FORM_KEY_FIELDS(DRAW_FORM_FIELD_CLEAR)
+#undef DRAW_FORM_FIELD_CLEAR
 	nv2a_pixel_shader_key_canonicalize(game);
 }
 
