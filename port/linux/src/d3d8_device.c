@@ -5797,13 +5797,22 @@ static gpu_shader draw_game_pixel_shader(const struct nv2a_pixel_shader_key *for
 	return words_equal(&game, form, sizeof(game)) ? form_shader : fragment_shader_made(&game);
 }
 
-/* a game's pixel shader, said to the feed and the record by its key (made: one was compiled for it just now) */
-static void shader_list_pixel_note(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
+/* a pixel shader's line for the record, by its key */
+static void shader_list_pixel_line(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
 {
 	char line[64 + 2 * sizeof(*key)];
 	const unsigned char *bytes = (const unsigned char *)key;
 	unsigned long index, length;
 
+	length = (unsigned long)snprintf(line, sizeof(line), "ps %016llx ", (unsigned long long)hash);
+	for (index = 0; index < nv2a_pixel_shader_key_size(key); index++)
+		length += (unsigned long)snprintf(line + length, sizeof(line) - length, "%02x", bytes[index]);
+	shader_list_note(line, made);
+}
+
+/* a game's pixel shader, said to the feed and the record by its key (made: one was compiled for it just now) */
+static void shader_list_pixel_note(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
+{
 #ifdef HALO_ILP32
 	{
 		struct shader_observation event = {0};
@@ -5813,10 +5822,7 @@ static void shader_list_pixel_note(const struct nv2a_pixel_shader_key *key, uint
 		if (shader_observation_replaces_record()) return;
 	}
 #endif
-	length = (unsigned long)snprintf(line, sizeof(line), "ps %016llx ", (unsigned long long)hash);
-	for (index = 0; index < nv2a_pixel_shader_key_size(key); index++)
-		length += (unsigned long)snprintf(line + length, sizeof(line) - length, "%02x", bytes[index]);
-	shader_list_note(line, made);
+	shader_list_pixel_line(key, hash, made);
 }
 
 static void shader_list_pixel_made(const struct nv2a_pixel_shader_key *key, gpu_shader shader)
@@ -5956,6 +5962,11 @@ static void shader_list_take_pipelines(void)
 			if (shader_observation_replaces_record()) continue;
 		}
 #endif
+		/* (a record's pipeline line must be able to name its pixel shader. The lists hold a lit or otherwise
+		extended key's base, and the twin a list's warm-up made was never said, so a line that names one says it
+		too; tools reduce both to the base. The feed's event above carries the key itself) */
+		if (nv2a_pixel_shader_key_size(pixel_key) > NV2A_PIXEL_SHADER_KEY_BASE_SIZE)
+			shader_list_pixel_line(pixel_key, pixel_hash, FALSE);
 		shader_list_pipeline_line(line, vertex->hash, vertex->variant, vertex->packed_mask, pixel_hash, &built);
 		shader_list_note(line, !line_only);
 	}

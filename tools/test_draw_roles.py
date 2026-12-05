@@ -248,10 +248,14 @@ typedef int BOOL;
 #define FALSE 0
 #define HALO_ILP32 1
 /* (the fields a form's pixel shader is told by, and one of the game's own: xgpu.h's are the guest's alone) */
-struct nv2a_pixel_shader_key { uint32_t combiner; unsigned char alpha_test_samples, soft_depth; uint32_t traced_shadow, light_visibility; };
+struct nv2a_pixel_shader_key { uint32_t combiner; unsigned char alpha_test_samples, soft_depth; uint32_t traced_shadow, light_visibility;
+    /* (past the base size, as the lit program's hash is: a key with it is an extended one) */
+    uint32_t lighting_program[2]; };
+#define NV2A_PIXEL_SHADER_KEY_BASE_SIZE offsetof(struct nv2a_pixel_shader_key, lighting_program)
 static unsigned canonical;
 static void nv2a_pixel_shader_key_canonicalize(struct nv2a_pixel_shader_key *key) { (void)key; canonical++; }
-static unsigned long nv2a_pixel_shader_key_size(const struct nv2a_pixel_shader_key *key) { (void)key; return sizeof(*key); }
+static unsigned long nv2a_pixel_shader_key_size(const struct nv2a_pixel_shader_key *key)
+{ return key->lighting_program[0] ? sizeof(*key) : NV2A_PIXEL_SHADER_KEY_BASE_SIZE; }
 static uint64_t hash64(const void *bytes, unsigned long size) {
     uint64_t hash = 1469598103934665603ull; const unsigned char *byte = bytes;
     while (size--) hash = (hash ^ *byte++) * 1099511628211ull;
@@ -271,7 +275,12 @@ static void shader_observation_submit(const struct shader_observation *event) { 
 static BOOL shader_observation_replaces_record(void) { return (BOOL)replaces; }
 static void shader_list_note(const char *line, BOOL made) { snprintf(last_line, sizeof(last_line), "%s", line); last_made = made; noted++; }
 static void shader_list_pixel_note(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
-{ assert(hash == hash64(key, sizeof(*key)) && !made); said = *key; pixels++; }
+{ assert(hash == hash64(key, nv2a_pixel_shader_key_size(key)) && !made); said = *key; pixels++; }
+/* (a pixel shader's line in the record alone: which key, and how many pipeline lines the record had by then) */
+static unsigned pixel_lines, pixel_line_before;
+static struct nv2a_pixel_shader_key pixel_line_key;
+static void shader_list_pixel_line(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
+{ assert(hash == 0x2222 && !made); pixel_line_key = *key; pixel_line_before = noted; pixel_lines++; }
 static uint32_t shader_list_pipelines_built;
 static unsigned made_asked, made_for;
 static BOOL words_equal(const void *a, const void *b, unsigned long size) { return !memcmp(a, b, size); }
@@ -305,7 +314,7 @@ int main(void) {
 
                 if (flags & GPU_PIPELINE_PLAIN_TARGET)
                     continue;
-                sent = noted = pixels = 0; replaces = mode; last_made = -1;
+                sent = noted = pixels = pixel_lines = 0; replaces = mode; last_made = -1;
                 built.pixel_shader = shader;
                 built_note(&built, (uint8_t)flags);
                 shader_list_take_pipelines();
@@ -313,6 +322,8 @@ int main(void) {
                 assert(shader_list_pipelines_built - before == (uint32_t)compiled);
                 assert(sent == (line ? 1u : 0u) && noted == (line && !replaces ? 1u : 0u));
                 assert(pixels == (line && shader == 3 ? 1u : 0u));
+                /* a base key's shader is in the lists or was said when it was made: its line is not said again */
+                assert(!pixel_lines);
                 if (!line)
                     continue;
                 /* nothing was compiled as a form's line, nor as one in a new role */
@@ -321,14 +332,31 @@ int main(void) {
                 /* a form's shader is said by the game's key and never by its own */
                 if (shader == 3) {
                     assert(!draw_form_derived(&said, HUD_LAYER_FORM_NONE) && said.combiner == form_key.combiner);
-                    assert(last_event.pixel_hash == hash64(&said, sizeof(said)) && last_event.pixel_hash != hash64(&form_key, sizeof(form_key)));
-                    assert(!memcmp(last_event.pixel, &said, sizeof(said)));
+                    assert(last_event.pixel_hash == hash64(&said, nv2a_pixel_shader_key_size(&said)) &&
+                        last_event.pixel_hash != hash64(&form_key, nv2a_pixel_shader_key_size(&form_key)));
+                    assert(!memcmp(last_event.pixel, &said, nv2a_pixel_shader_key_size(&said)));
                     snprintf(hex, sizeof(hex), "%016llx", (unsigned long long)last_event.pixel_hash);
                     if (!replaces)
                         assert(strstr(last_line, hex));
                 } else
                     assert(last_event.pixel_hash == 0x2222);
             }
+    /* A record's pipeline line names a pixel shader the record can name. The lists hold a lit key's base, and the
+    lit twin a list's warm-up made was never said, so a line that names one, compiled or in a new role, says the
+    shader's line first; where the feed takes the record's place its event carries the key and nothing is written */
+    game_key.lighting_program[0] = 5;
+    for (mode = 0; mode < 2; mode++)
+        for (flags = 0; flags < 2; flags++) {
+            sent = noted = pixels = pixel_lines = 0; replaces = mode; last_made = -1;
+            built.pixel_shader = 2;
+            built_note(&built, (uint8_t)(flags ? GPU_PIPELINE_ROLE_ONLY : 0));
+            shader_list_take_pipelines();
+            assert(sent == 1 && last_event.pixel_size == sizeof(game_key) && !memcmp(last_event.pixel, &game_key, sizeof(game_key)));
+            assert(pixel_lines == (replaces ? 0u : 1u) && noted == (replaces ? 0u : 1u));
+            if (!replaces)
+                assert(pixel_line_before == 0 && pixel_line_key.lighting_program[0] == 5 && last_made == !flags);
+        }
+    game_key.lighting_program[0] = 0;
     /* what makes a draw a form: each setting's pixel shader, and the HUD layer's blend where it changes the game's;
     and the game's key under a form is no form, whichever fields made it one */
     memset(&key, 0, sizeof(key));
