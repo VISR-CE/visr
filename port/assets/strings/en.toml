@@ -393,6 +393,10 @@ text = "JOIN GAME"
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_header_select_map_title]
 select_map = "SELECT MAP"
 
+[xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_kinds]
+stock_map = "Stock map"
+custom_map = "Custom map"
+
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_list_one_line]
 the_pillar_of_autumn = "The Pillar of Autumn"
 halo = "Halo"

@@ -3119,15 +3119,9 @@ static boolean map_grid_chooser_focused(struct widget_instance *list)
 /* the strip takes the list's focus (the tile chosen draws it) */
 static void map_grid_focus_list(struct widget_instance *list)
 {
-	struct widget_instance *grid = map_grid(list), *child;
-	short index = 0;
-
-	if (!grid)
-		return;
-	for (child = list->child; child && child != grid; child = child->next)
-		index++;
-	list->focused_child = grid;
-	list->parameters.list.selected_index = index;
+	/* (the whole chain: a hover or a tap may come while another part of the screen holds the focus) */
+	if (map_grid(list))
+		focus_chain(map_grid(list));
 }
 
 /* the strip glides to where the map chosen is whole */
@@ -3279,7 +3273,7 @@ static void map_grid_update(struct widget_instance *list, short count)
 		text_set(named(tile, "map_grid_no_art_name", 0), text);
 		if (entry == map_list.chosen && !map_grid_chooser_focused(list))
 		{
-			grid->focused_child = tile;
+			focus_child(grid, tile);
 			/* (the one focus rule: a tile is a card, which a finger does not outline) */
 			if (outline && ui_widget_port_draws_focus(HALO_MENU_FOCUS_CARD, TRUE))
 			{
@@ -8074,11 +8068,14 @@ boolean pc_menu_event_function_invoke(
 			if (deleted)
 				*widget_deleted = TRUE;
 		}
-		else if (!strncmp(name, "port map grid ", 14))
-		{
-			return map_grid_direction(widget, !strcmp(name + 14, "left") ? -1 : !strcmp(name + 14, "right") ? 1 : 0,
-				!strcmp(name + 14, "up") ? -1 : !strcmp(name + 14, "down") ? 1 : 0);
-		}
+		else if (!strcmp(name, "port map grid left"))
+			return map_grid_direction(widget, -1, 0);
+		else if (!strcmp(name, "port map grid right"))
+			return map_grid_direction(widget, 1, 0);
+		else if (!strcmp(name, "port map grid up"))
+			return map_grid_direction(widget, 0, -1);
+		else if (!strcmp(name, "port map grid down"))
+			return map_grid_direction(widget, 0, 1);
 		else if (!strcmp(name, "mp map kind previous") || !strcmp(name, "mp map kind next"))
 		{
 			/* (left and right from any row of the Map screen's list turn the chooser,
