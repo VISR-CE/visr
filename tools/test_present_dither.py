@@ -105,7 +105,7 @@ def picture_fragments():
 
 
 def test_every_pass_that_draws_the_picture_to_the_drawable_takes_the_hdr_limit():
-    """HDR light sources' class (review F9): a pass from the picture to the drawable without the present limit sends a
+    """HDR light sources' class: a pass from the picture to the drawable without the present limit sends a
     float picture out above it. Every fragment the present and upscale passes draw the picture with takes the cap
     parameters at buffer 1 and passes its color through hdr_limit, except the CRT effect, which only Hardcore draws,
     where HDR is never in force."""
@@ -120,7 +120,7 @@ def test_every_pass_that_draws_the_picture_to_the_drawable_takes_the_hdr_limit()
 
 
 def test_a_pictures_scale_is_carried_by_the_texture_itself():
-    """review F10's class, and the delta review's: a picture's scale known by something other than the texture (a bare
+    """the class: a picture's scale known by something other than the texture (a bare
     address, a last-made global), so another texture is shown times HDR_RANGE or the scaled one at a fifth. The scale
     rides on the texture (hdr_picture_scale, an associated object); every picture upscale_into scales says its scale,
     and the cap parameters read it from the picture they are given."""

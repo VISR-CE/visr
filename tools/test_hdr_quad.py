@@ -1,4 +1,4 @@
-"""HDR light sources' cap and floor quads (review F12): the combiner constant's 8-bit level and range for a value.
+"""HDR light sources' cap and floor quads: the combiner constant's 8-bit level and range for a value.
 
 The class: a cap that changes the picture where it should be today's. A value of at most 1.0 is drawn as it is (a cap
 of exactly 1.0 is the 8-bit clamp), a value above 1.0 is drawn divided by HDR_RANGE in a screen effect's last pass's role

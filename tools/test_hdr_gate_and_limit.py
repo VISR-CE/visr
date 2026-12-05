@@ -1,4 +1,4 @@
-"""HDR light sources' gate and present limit over time (design C1 and C3, review F11).
+"""HDR light sources' gate and present limit over time.
 
 The class: a value the game or the host reads from a poll that changes on its own clock. The gate is latched once a
 level (`hdr_gate_latch` in d3d8_device.c), so a late poll or a moved window never remakes the scene's targets in
@@ -87,7 +87,7 @@ int main(void) {
 
 
 def test_only_the_open_gate_gives_the_float_layer():
-    """review F8's class: the host takes a float picture for HDR. A float scene asked for another way (the
+    """the class: the host takes a float picture for HDR. A float scene asked for another way (the
     debug.scene_format "rgba16f" override) would get the float, extended-range layer and a present limit above 1.0
     with no profile, no gate and no caps; the layer choice asks the gate."""
     probe_source.assert_reaches(METAL, "output_format_for", "host_hdr_output", depth=1)

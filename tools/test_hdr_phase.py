@@ -1,10 +1,10 @@
-"""The passes inside a view's HDR phase (review F6).
+"""The passes inside a view's HDR phase.
 
-An additive draw between `render.c`'s `SHADER_RECORD_ROLE_HDR` marks takes the HDR gain: the spike's `all`
-behavior was chosen (every additive draw after the fog boundary may go above white), so the gain is the phase role and an
-additive blend, derived the same way at draw time and at warm-up. The class this guards is a pass that lands in the
-phase by accident: a new call between the marks changes which draws can go above white. The list below is that
-decision; adding a pass inside the phase means adding it here.
+An additive draw between `render.c`'s `SHADER_RECORD_ROLE_HDR` marks takes the HDR gain: every additive draw after the
+fog may go above white, so the gain is the phase role and an additive blend, derived the same way at draw time and at
+warm-up. The class this guards is a pass that lands in the phase by accident: a new call between the marks changes
+which draws can go above white. The list below is the phase's passes; adding a pass inside the phase means adding it
+here.
 """
 from pathlib import Path
 import re

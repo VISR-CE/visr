@@ -45,7 +45,7 @@ int main(void) {
 ''')
         cc.build([c_file], output=binary, apple=True, sanitize=True, options=["-O1"], includes=[ROOT / "port/linux/src"])
         subprocess.run([str(binary)], check=True)
-    probe_source.assert_reaches(ROOT / "port/linux/src/d3d8_device.c", "hdr_gain_uniform", "hdr_gain_in_room", depth=1)
+    probe_source.assert_reaches(ROOT / "port/linux/src/d3d8_device.c", "hdr_settings_read", "hdr_gain_in_room", depth=1)
     probe_source.assert_reaches(METAL, "hdr_cap_parameters", "hdr_srgb_encode", depth=1)
     probe_source.assert_reaches(ROOT / "port/linux/src/d3d8_device.c", "halo_hdr_encode", "hdr_srgb_encode", depth=1)
 

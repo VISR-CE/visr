@@ -13,6 +13,7 @@
 #include "ios_host.h"
 #include "host_frame_pacer.h"
 #include "../../runtime/game_perf_graphics.h"
+#include "hdr_report.h"
 #include "../../linux/include/halo_network_version.h"
 #import <CommonCrypto/CommonDigest.h>
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -634,8 +635,8 @@ void host_perf_reports_graphics(const char *json) {
     allowed[@"display.encode_thread"]=host_gpu_encode_thread_on()?@"thread":host_gpu_encode_queue_on()?@"inline":@"off";
     /* display.late_start and its rate likewise: the values in force, which a profile may set for one workload context, so a benchmark is labeled with what ran */
     {int rate=0;allowed[@"display.late_start"]=@(frame_pacer_late_start_in_force(&rate));if(rate>0)allowed[@"display.late_start_rate"]=@(rate);}
-    /* HDR light sources likewise: whether the presented layer is float, its format, the display's headroom and the present limit in force, not the settings that asked for them */
-    {int active=0;const char *format="";float headroom=1.0f,limit=1.0f;host_hdr_state(&active,&format,&headroom,&limit);allowed[@"display.hdr"]=@(active!=0);allowed[@"display.hdr_layer_format"]=@(format?format:"");allowed[@"display.hdr_headroom"]=@(roundf(headroom*100.0f)/100.0f);allowed[@"display.hdr_limit"]=@(roundf(limit*100.0f)/100.0f);}
+    /* HDR light sources likewise: whether the presented layer is float and its format, not the settings that asked for them; the live headroom and limit stay out of the hashed set while HDR is active (hdr_report.h) */
+    {int active=0;const char *format="";float headroom=1.0f,limit=1.0f;host_hdr_state(&active,&format,&headroom,&limit);allowed[@"display.hdr"]=@(active!=0);allowed[@"display.hdr_layer_format"]=@(format?format:"");if(hdr_report_hashed(active,&headroom,&limit)){allowed[@"display.hdr_headroom"]=@(headroom);allowed[@"display.hdr_limit"]=@(limit);}}
     dispatch_block_t apply=^{if([graphics isEqual:allowed] && graphics_hash)return;graphics=[allowed copy];
         NSData *canonical=[NSJSONSerialization dataWithJSONObject:graphics options:NSJSONWritingSortedKeys error:nil];uint8_t digest[32];CC_SHA256(canonical.bytes,(CC_LONG)canonical.length,digest);NSMutableString *hash=[NSMutableString string];for(int i=0;i<32;i++)[hash appendFormat:@"%02x",digest[i]];graphics_hash=hash;if(!metadata)return;metadata[@"graphics"]=graphics;metadata[@"profileHash"]=hash;
         if(journal){NSData *epoch=[NSJSONSerialization dataWithJSONObject:@{@"frameID":@(captured_frame),@"context":@{@"graphics":graphics,@"profileHash":hash}} options:NSJSONWritingSortedKeys error:nil];append_chunk(3,epoch.bytes,epoch.length);}

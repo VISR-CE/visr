@@ -1773,7 +1773,7 @@ static BOOL scene_kind_surface(const D3DSurface *surface)
 back buffer's color in mono (the scene at any scale, and the display-sized one the HUD draws into) off SCENE_ROLE_8,
 and with HDR light sources (SCENE_ROLE_HDR) also the screen effect's copy of the scene
 (_rasterizer_target_render_primary_copy, a color target over the depth buffer's memory: an 8-bit copy would cut an HDR
-scene at white, the zoom bug of Nov 28; at 16 bits it stays BGRA8, so a picture without HDR is as before). Not yet the
+scene at white when a zoom's screen effect copies it back; at 16 bits it stays BGRA8, so a picture without HDR is as before). Not yet the
 stereo layers or a foveated eye, whose resolve and Compositor paths are BGRA8. The one rule for a target's format:
 scene_color_role, which picks it, and scene_precision_frame, which frees the targets made in the old one, both ask
 it. */
@@ -3772,17 +3772,22 @@ clamp their samples to [0, 1] as the 8-bit target's texels were, except a HUD sc
 scaled into [0, 1] by HDR_RANGE (the zoom fix). */
 static int hdr_lamps;
 static float hdr_gain = HDR_GAIN;
+/* the gain the frame's additive draws take: hdr_gain held to the room the present limit leaves (hdr_gain_in_room),
+none at a limit of 1.0 */
+static float hdr_gain_frame = 1.0f;
 
-/* debug.hdr_gain and debug.hdr_lamps, read each frame so the knob chord (knob_cycle.h) changes them live */
+/* debug.hdr_gain and debug.hdr_lamps, and the present limit, read each frame so the knob chord (knob_cycle.h) and the
+display's headroom change them live */
 static void hdr_settings_read(void)
 {
 	float gain = (float)config_real("debug.hdr_gain");
 
 	hdr_gain = gain >= 1.0f && gain <= HDR_CEILING ? gain : HDR_GAIN;
 	hdr_lamps = config_boolean("debug.hdr_lamps");
+	hdr_gain_frame = hdr_gain_in_room(hdr_gain, halo_hdr_limit());
 }
 
-/* the host's gate as the level began (design C3): read once per level (halo_level_serial) so a late headroom poll, a
+/* the host's gate as the level began: read once per level (halo_level_serial) so a late headroom poll, a
 Mac window moved to another screen or an external display connected mid-level never remakes the scene's targets
 mid-level in float; only a close follows at once, taking the scene back to 16 bits */
 static unsigned long hdr_gate_level = ~0ul;
@@ -3861,18 +3866,17 @@ void halo_hdr_quad_end(void)
 	hdr_effect_roles = hdr_quad_saved_roles;
 }
 
-/* the gain's uniform value: HDR_GAIN, or debug.hdr_gain (hdr_settings_read), held to the room the present limit
-leaves (hdr_gain_in_room): none at a limit of 1.0 */
+/* the gain's uniform value: the frame's (hdr_settings_read) */
 static float hdr_gain_uniform(void)
 {
-	return hdr_gain_in_room(hdr_gain, halo_hdr_limit());
+	return hdr_gain_frame;
 }
 
 /* A draw's hdr key field from its roles (shader_record.h) and its blend: the one rule, asked by the draw
 (hdr_draw_flags) and by the warm-up for a listed line (shader_list_warm_hdr_form), so the form the warm-up builds is
 the one the draw asks for. In a scene-format target (SCENE_FORMAT), an additive draw in the view's phase
 (SHADER_RECORD_ROLE_HDR) takes the gain (its shader multiplies by hdr_gain_uniform) and, with debug.hdr_lamps
-(LAMPS: whether lamps and light strips glow above white is open until the follow-up session), the lightmap pass with a
+(LAMPS), the lightmap pass with a
 self-illumination map takes the lamp gain. Anywhere, a HUD screen effect's first and last pass read the scene scaled
 into [0, 1] and scale it back (the zoom fix), and a stage that samples the scene's own targets clamps its samples. */
 static uint32_t hdr_role_flags(unsigned roles, const struct gpu_blend_state *blend, BOOL scene_format, BOOL lamps)

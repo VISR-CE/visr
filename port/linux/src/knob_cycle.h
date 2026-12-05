@@ -57,7 +57,7 @@ static const struct knob knob_table[] = {
 	{ "scene precision", "display.scene_precision", KNOB_INTEGER, 2, { "8", "16" }, { "8 bits", "16 bits" } },
 	{ "present dither", "debug.present_dither", KNOB_STRING, 2, { "off", "auto" }, { "off", "on" } },
 	/* HDR light sources (hdr_light.h): display.hdr remakes the scene's targets from the next frame (scene_role_wanted);
-	the gain and the lamps change at the next view (hdr_settings_read). A follow-up look's A/B. */
+	the gain and the lamps change at the next frame (hdr_settings_read), so each can be compared in place. */
 	{ "HDR", "display.hdr", KNOB_BOOLEAN, 2, { "false", "true" }, { "off", "on" } },
 	{ "HDR gain", "debug.hdr_gain", KNOB_REAL, 2, { "1.0", "1.5" }, { "1.0", "1.5" } },
 	{ "HDR lamps", "debug.hdr_lamps", KNOB_BOOLEAN, 2, { "false", "true" }, { "off", "on" } },

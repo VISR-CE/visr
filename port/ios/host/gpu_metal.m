@@ -3427,6 +3427,9 @@ static float hdr_picture_scale(id<MTLTexture> picture)
 
 /* the present and upscale passes' parameters for a pass reading picture and writing target: x the largest encoded
 value (hdr_present_limit, sRGB encoded), z the picture's scale (hdr_picture_scale) */
+/* a cap no value reaches: a pass that only scales the picture (scaler_input) */
+#define HDR_NO_CAP 1.0e6f
+
 static void hdr_cap_parameters(MTLPixelFormat target, id<MTLTexture> picture, float cap[4])
 {
 	cap[0] = hdr_srgb_encode(hdr_present_limit(target));
@@ -10956,7 +10959,7 @@ static id<MTLTexture> scaler_input(id<MTLTexture> picture, float scale)
 	else
 	{
 		/* (present_fragment's limit with no cap: the picture times scale, same size, texel centers) */
-		float parameters[4] = { 1.0e6f, 0.0f, scale, 0.0f };
+		float parameters[4] = { HDR_NO_CAP, 0.0f, scale, 0.0f };
 
 		[encoder setRenderPipelineState:quad_pipeline(present_fragment, MTLPixelFormatRGBA16Float)];
 		[encoder setFragmentTexture:picture atIndex:0];

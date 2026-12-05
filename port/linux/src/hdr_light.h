@@ -12,9 +12,9 @@ an additive draw's encoded color after the level's geometry.
 #ifndef HDR_LIGHT_H
 #define HDR_LIGHT_H
 
-/* the brightest the picture may be: 3x SDR white (the Nov 28 session on the Duo) */
+/* the brightest the picture may be: 3x SDR white */
 #define HDR_CEILING 3.0f
-/* the gain on additive draws after the level's geometry until the HUD (the same session) */
+/* the gain on additive draws after the level's geometry until the HUD */
 #define HDR_GAIN 1.5f
 /* a HUD screen effect runs on the scene scaled into [0, 1] by this factor (the zoom fix): it must exceed the ceiling */
 #define HDR_RANGE 4.0f
