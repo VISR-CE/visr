@@ -15,7 +15,22 @@ from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "port/ios/host"
-PRESENTERS = ("host_stereo.m", "host_theater.m")
+BACKEND = "port/ios/host/gpu_metal.m"
+
+
+def presenters():
+    """Every file outside the backend that asks Metal's compiler through the ledger's wrappers
+    (metal_compile_calls.h): found by the scan that tools/test_metal_compile_calls.py keeps the wrappers by, so a
+    new one is held to the presenters' rules without being listed here."""
+    import test_metal_compile_calls as calls
+    found = {}
+    for name, text in calls.sources():
+        if name in (BACKEND, calls.CALLS):
+            continue
+        asked = [called for called in probe_source.called_names(calls.strip_comments(text)) if called in calls.WRAPPERS]
+        if asked:
+            found[name] = len(asked)
+    return found
 HEADER = HOST / "presenter_prepare.h"
 
 
@@ -23,9 +38,34 @@ class PresenterPrepareTests(unittest.TestCase):
     def test_steps_and_formats(self):
         run_probe(self, ["port/ios/tests/presenter_prepare_probe.c"])
 
+    def test_every_file_that_compiles_outside_the_backend_builds_in_its_presenters_build_alone(self):
+        """the class: a compile outside the backend that a present, or anything else in play, could wait on. Each
+        such file has one function that asks the compiler, nothing in the file calls it (it is the presenter's
+        `build`, which only presenter_prepare.h runs, under the building mark), and its presents ask
+        presenter_prepare_ready"""
+        import test_metal_compile_calls as calls
+        found = presenters()
+        self.assertGreaterEqual(len(found), 2, found)
+        for name, asked in found.items():
+            text = calls.strip_comments(probe_source.read(ROOT / name))
+            # (bodies by their place in the text: a name can be defined more than once, in #if variants)
+            bodies = [(item[0], text[item[2]:item[3]]) for item in probe_source.definitions(text, name)]
+            builders = {}
+            for function, body in bodies:
+                count = sum(called in calls.WRAPPERS for called in probe_source.called_names(body))
+                if count:
+                    builders[function] = count
+            self.assertEqual(len(builders), 1, (name, builders, "one build function asks Metal's compiler"))
+            builder, count = next(iter(builders.items()))
+            self.assertEqual(count, asked, (name, "a wrapper call outside every function"))
+            callers = [function for function, body in bodies if builder in probe_source.called_names(body)]
+            self.assertEqual(callers, [], (name, f"{builder} is run by presenter_prepare.h alone"))
+            self.assertIn("presenter_prepare_ready", probe_source.called_names(text), name)
+            self.assertIn("presenter_prepare_warm", probe_source.called_names(text), name)
+
     def test_each_presenter_uses_the_one_state_machine(self):
-        for name in PRESENTERS:
-            path = HOST / name
+        for name in presenters():
+            path = ROOT / name
             # a present goes through the shared state machine, and only it reaches the build
             probe_source.assert_reaches(path, "prepare_ready", "presenter_prepare_ready", depth=1)
             # (and nothing in it builds by itself: no worker of its own)
