@@ -289,13 +289,14 @@ static gpu_shader fragment_shader_made(const struct nv2a_pixel_shader_key *key)
 """ + probe_source.span(METAL, "BUILT_PIPELINE_CAPACITY", "built_note")
         + probe_source.function(METAL, "gpu_metal_pipeline_built_take") + r"""
 #define gpu_pipeline_built_take gpu_metal_pipeline_built_take
-""" + probe_source.enumeration(FRONT, "HUD_LAYER_FORM_EXACT")
+""" + probe_source.structure(FRONT, "fragment_entry") + "\n" + probe_source.enumeration(FRONT, "HUD_LAYER_FORM_EXACT")
         + "\n" + probe_source.macro(FRONT, "DRAW_FORM_KEY_FIELDS") + "\n" + "".join(probe_source.function(FRONT, name) for name in (
         "draw_form_derived", "draw_form_game_key", "draw_game_pixel_shader", "shader_list_observed", "shader_list_pipeline_line",
         "shader_list_take_pipelines", "hud_layer_blend_form")) + r"""
 int main(void) {
     struct gpu_pipeline_description built;
     struct nv2a_pixel_shader_key key, game;
+    struct fragment_entry form;
     struct gpu_blend_state blend;
     unsigned flags, mode, field, shader;
     char hex[32];
@@ -379,14 +380,22 @@ int main(void) {
     /* the game's own pixel shader under a form's, which the backend claims the game's draw by: the form's itself when
     only the blend or the target differs (the lists claimed it by that one), the one made for the game's key when a
     setting changed the shader, and none when the game's was never made; nothing is made to find out */
-    memset(&key, 0, sizeof(key));
-    key.combiner = 9;
+    memset(&form, 0, sizeof(form));
+    form.key.combiner = 9;
+    form.shader = 31;
     made_for = 0;
-    assert(draw_game_pixel_shader(&key, 31) == 31 && !made_asked);
-    key.soft_depth = 1;
-    assert(draw_game_pixel_shader(&key, 32) == 0 && made_asked == 1);
+    assert(draw_game_pixel_shader(&form) == 31 && !made_asked);
+    memset(&form, 0, sizeof(form));
+    form.key.combiner = 9;
+    form.key.soft_depth = 1;
+    form.shader = 32;
+    assert(draw_game_pixel_shader(&form) == 0 && made_asked == 1);
+    /* (a form's draws ask every time: looked up again only while there is none, then kept on the form's entry) */
+    assert(draw_game_pixel_shader(&form) == 0 && made_asked == 2);
     made_for = 9;
-    assert(draw_game_pixel_shader(&key, 32) == 77 && made_asked == 2);
+    assert(draw_game_pixel_shader(&form) == 77 && made_asked == 3 && form.game_shader == 77);
+    made_for = 0;
+    assert(draw_game_pixel_shader(&form) == 77 && draw_game_pixel_shader(&form) == 77 && made_asked == 3);
     /* (every field that makes a form is one the game's key has taken away: one table, DRAW_FORM_KEY_FIELDS) */
 #define FORM_FIELD_CHECK(field) memset(&key, 0, sizeof(key)); key.field = 1; assert(draw_form_derived(&key, HUD_LAYER_FORM_NONE)); \
     draw_form_game_key(&key, &game); assert(!game.field && !draw_form_derived(&game, HUD_LAYER_FORM_NONE));

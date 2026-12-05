@@ -1052,6 +1052,9 @@ struct fragment_entry
 	unsigned long hash;
 	struct nv2a_pixel_shader_key key;
 	gpu_shader shader;
+	/* a form's entry (draw_form_derived): the game's own pixel shader under it (draw_game_pixel_shader), kept at
+	the first draw that finds one made, so a form's draws do not look it up each time; 0 until then */
+	gpu_shader game_shader;
 	/* debug.gpu_dump_shaders, for a shader compiled at map load: its source,
 	dumped at its first draw (shader_dump_pending) */
 	char *dump_source;
@@ -5475,7 +5478,8 @@ static gpu_shader fragment_shader_made(const struct nv2a_pixel_shader_key *key)
 	return 0;
 }
 
-static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
+/* the pixel shader's entry for a key, made if there is none (its shader is 0 when the key cannot be translated) */
+static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_key *key)
 {
 	/* consecutive draws mostly use one of a few pixel shaders (an object's
 	parts take turns) */
@@ -5492,7 +5496,9 @@ static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
 		if (recent[index] && words_equal(&recent[index]->key, key, sizeof(*key)))
 		{
 			VALIDATION_PIXEL_SHADER(recent[index]);
-			return recent[index]->dump_source ? fragment_shader_first_draw(recent[index]) : recent[index]->shader;
+			if (recent[index]->dump_source)
+				(void)fragment_shader_first_draw(recent[index]);
+			return recent[index];
 		}
 	}
 	hash = hash_words(key, nv2a_pixel_shader_key_size(key));
@@ -5503,7 +5509,9 @@ static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
 		{
 			recent[recent_next++ % RECENT_FRAGMENT_COUNT] = entry;
 			VALIDATION_PIXEL_SHADER(entry);
-			return entry->dump_source ? fragment_shader_first_draw(entry) : entry->shader;
+			if (entry->dump_source)
+				(void)fragment_shader_first_draw(entry);
+			return entry;
 		}
 	}
 	entry = calloc(1, sizeof(*entry));
@@ -5520,7 +5528,12 @@ static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
 	recent[recent_next++ % RECENT_FRAGMENT_COUNT] = entry;
 	shader_list_pixel_made(&entry->key, entry->shader);
 	VALIDATION_PIXEL_SHADER(entry);
-	return entry->shader;
+	return entry;
+}
+
+static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
+{
+	return fragment_entry_get(key)->shader;
 }
 
 
@@ -5792,13 +5805,18 @@ static void draw_form_game_key(const struct nv2a_pixel_shader_key *form, struct 
 }
 
 /* The game's own pixel shader under a form's, for the backend's note of a form (gpu_draw.game_pixel_shader): the
-form's itself when only the target or the blend differs, else the one made for the game's key, 0 if none was. */
-static gpu_shader draw_game_pixel_shader(const struct nv2a_pixel_shader_key *form, gpu_shader form_shader)
+form's itself when only the target or the blend differs, else the one made for the game's key, 0 if none was.
+Every draw of a form asks, so the answer is kept on the form's entry (fragment_entry.game_shader) and looked up
+again only while there is none. */
+static gpu_shader draw_game_pixel_shader(struct fragment_entry *form)
 {
 	struct nv2a_pixel_shader_key game;
 
-	draw_form_game_key(form, &game);
-	return words_equal(&game, form, sizeof(game)) ? form_shader : fragment_shader_made(&game);
+	if (form->game_shader)
+		return form->game_shader;
+	draw_form_game_key(&form->key, &game);
+	form->game_shader = words_equal(&game, &form->key, sizeof(game)) ? form->shader : fragment_shader_made(&game);
+	return form->game_shader;
 }
 
 /* a pixel shader's line for the record, by its key */
@@ -7253,6 +7271,7 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	float texture_scale[4][4];
 	BOOL has_depth = FALSE, lit;
 	int hud_layer_form;
+	struct fragment_entry *pixel_entry;
 	int stage;
 
 	if (!device.gl_ready || !program || !device.vertex_shader || !program->instructions)
@@ -7308,8 +7327,9 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	if (lit)
 		lighting_key_fill(&key, program, point_light_highlight, point_light_limit);
 	draw->vertex_shader = vertex_shader_get(program, immediate, lit);
-	draw->pixel_shader = fragment_shader_get(&key);
-	draw->game_pixel_shader = draw->derived ? draw_game_pixel_shader(&key, draw->pixel_shader) : 0;
+	pixel_entry = fragment_entry_get(&key);
+	draw->pixel_shader = pixel_entry->shader;
+	draw->game_pixel_shader = draw->derived ? draw_game_pixel_shader(pixel_entry) : 0;
 	if (companion_flash_adapt && companion_active() && target_native)
 	{
 		key.combiner_state[D3DRS_PSRGBINPUTS0] = 0x01200000;
