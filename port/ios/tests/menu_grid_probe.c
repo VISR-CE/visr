@@ -416,6 +416,9 @@ int main(void)
 
 	/* the map picker's peeks fade out exactly as a carousel's do, and its whole columns end at the lists' edge */
 	assert(map.peek == HALO_UI_CAROUSEL_FADE_WIDTH);
+	/* (so a strip's frame is wider than the engine's two fades, with whole columns between them: the bound the
+	menu files' test states in the geometry's own number) */
+	assert(halo_ui_grid_frame(&map).width > 2.0f * HALO_UI_CAROUSEL_FADE_WIDTH + halo_ui_grid_pitch_x(&map));
 	assert(halo_ui_grid_slots(&map) == MENU_MAP_GRID_SLOTS);
 	assert(halo_ui_grid_whole(&map).x + halo_ui_grid_whole(&map).width == 592.0f);
 	for (unsigned index = 0; index < sizeof(shapes) / sizeof(*shapes); index++)
