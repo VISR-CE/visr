@@ -929,7 +929,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 		xgpu_text_append(&text, ";\n\tvec4 result = vec4(fA * fB + (1.0 - fA) * fC + fD, fG);\n");
 	}
 
-	if (key->coverage_alpha)
+	if (key->coverage_alpha & XGPU_COVERAGE_ALPHA)
 		xgpu_text_append(&text, "\tresult.a = mix(1.0, result.a, t0.g);\n");
 	/* soft particle edges (nv2a_pixel_shader_key soft_depth, Metal only): the
 	sprite fades over the last debug.soft_particle_distance in front of the
