@@ -266,5 +266,8 @@ extern short dashboard_abort_error;
 
 /* port: the carousel render window, independent of the focused child. */
 long ui_widget_port_carousel_first(struct widget_instance *widget);
+/* port: the one font of what is told to the player outside the menus (the console's notices, the map download's line):
+the menus' own, NONE where the map has not loaded it */
+long ui_notice_font(void);
 
 #endif // __UI_WIDGET_H

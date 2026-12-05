@@ -11644,6 +11644,14 @@ void render_ui_widgets_postgame(
 	return;
 }
 
+/* port: the one font of what is told to the player outside the menus (the console's notices,
+terminal_port_draw_notices, and the map download's line): the menus' own, NONE where the map has not loaded it */
+long ui_notice_font(
+	void)
+{
+	return tag_loaded(FONT_GROUP_TAG, "ui\\large_ui");
+}
+
 void render_ui_widgets(
 	short local_player_index,
 	rectangle2d const *window_bounds)

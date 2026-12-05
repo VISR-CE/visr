@@ -66,6 +66,7 @@ symbols in this file:
 #include "text_group.h"
 #include "font_group.h"
 #include "text_filter.h" /* port: port/linux/game/text_filter.c */
+#include "ui_widget.h" /* port: ui_notice_font, the font of the player's notices */
 
 /* ---------- constants */
 
@@ -224,6 +225,10 @@ void terminal_draw(
 
 	long font_tag_index = interface_get_tag_index(_interface_font_terminal);
 
+	/* port: the player's notices alone (Apple builds) in the font of everything else told to the player outside the
+	menus (ui_notice_font), the terminal's where the map has none */
+	if (terminal_port_notices_only && ui_notice_font() != NONE)
+		font_tag_index = ui_notice_font();
 	if (terminal_globals.initialized)
 	{
 		struct font_header *font = font_definition_get(font_tag_index);
