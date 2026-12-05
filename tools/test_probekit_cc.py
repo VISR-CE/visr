@@ -290,3 +290,45 @@ def test_a_runner_build_echoes_and_fails_with_the_runner_s_line(monkeypatch, cap
                         echo=True)
     printed = capsys.readouterr().out
     assert printed.startswith('+ xcrun --sdk macosx clang -O2 m.m -o ') and printed.endswith('m.m:1: error: no\n')
+
+
+def test_an_apple_build_without_xcrun_skips_the_test_and_any_other_missing_program_fails(monkeypatch, tmp_path):
+    """Bug class: a test that builds with Apple's toolchain and has no guard of its own failed the Linux runner with
+    FileNotFoundError: 'xcrun'. `build` skips the calling test there instead, for the probe's own compile and for the
+    stub objects built before it, so a new Apple-only test cannot fail where there is no xcrun."""
+    import unittest
+
+    def missing(arguments, **keywords):
+        raise FileNotFoundError(2, 'No such file or directory', arguments[0])
+
+    monkeypatch.setattr(cc.subprocess, 'run', missing)
+    with pytest.raises(unittest.SkipTest, match='xcrun'):
+        cc.build(['a.c'], output=tmp_path / 'a', apple=True)
+    with pytest.raises(unittest.SkipTest, match='xcrun'):
+        cc.build(['a.c'], output=tmp_path / 'b', apple=True, sdk='iphonesimulator')
+    # (the stubs are built first, through xcrun too: tools/host_stubs.py, which runs the same subprocess.run)
+    for stubs in ({'port_stubs': True}, {'host_stubs': True}):
+        with pytest.raises(unittest.SkipTest, match='xcrun'):
+            cc.build(['a.c'], output=tmp_path / 'c', apple=True, stub_directory=tmp_path / 'fresh', **stubs)
+    # a build that is not Apple's, or a missing program that is not xcrun, is a broken environment and says so
+    with pytest.raises(FileNotFoundError):
+        cc.build(['a.c'], output=tmp_path / 'd')
+    with pytest.raises(FileNotFoundError):
+        cc.build(['a.c'], output=tmp_path / 'e', compiler=['no-such-clang'])
+
+
+def test_a_test_skipped_for_xcrun_is_reported_skipped_not_failed(tmp_path):
+    """The same through pytest itself: a test file with no guard, run where xcrun is not on PATH, has its Apple
+    build skipped and its portable build still run."""
+    test = tmp_path / 'test_unguarded.py'
+    test.write_text('import sys\nsys.path.insert(0, %r)\nfrom probekit import cc\n'
+                    'def test_apple(tmp_path, monkeypatch):\n'
+                    '    def missing(arguments, **keywords):\n'
+                    '        raise FileNotFoundError(2, "No such file or directory", arguments[0])\n'
+                    '    monkeypatch.setattr(cc.subprocess, "run", missing)\n'
+                    '    cc.build(["a.c"], output=tmp_path / "a", apple=True)\n'
+                    'def test_portable():\n    assert cc.available() in (True, False)\n'
+                    % str(Path(__file__).resolve().parent))
+    result = subprocess.run([sys.executable, '-m', 'pytest', '--quiet', '-p', 'no:cacheprovider', str(test)],
+                            capture_output=True, text=True, cwd=tmp_path)
+    assert result.returncode == 0 and '1 passed, 1 skipped' in result.stdout, result.stdout + result.stderr

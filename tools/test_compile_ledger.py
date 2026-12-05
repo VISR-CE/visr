@@ -49,7 +49,7 @@ def ledger_lines(clean, mode=None):
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder) / "lines.c"
         source.write_text(PROGRAM)
-        cc.build([source], output=source.with_suffix(""), apple=True, includes=[ROOT / "port/ios/host"], options=["-O1"])
+        cc.build([source], output=source.with_suffix(""), includes=[ROOT / "port/ios/host"], options=["-O1", "-pthread"])
         output = subprocess.run([str(source.with_suffix("")), mode or ("clean" if clean else "dirty")], check=True, capture_output=True,
                                 text=True).stdout
     # as a run's log has them: after a time stamp, among other lines

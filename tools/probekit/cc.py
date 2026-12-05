@@ -32,6 +32,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -238,7 +239,19 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
     """Build `sources` into `output` (a program by default; `product=` in `command`) and return its path, or None for
     a syntax check. `options` are `command`'s. A failed build raises
     BuildError. `cwd` is where relative sources and options are read from (the repository root by default);
-    `stub_directory` holds the host stub objects (the output's folder by default)."""
+    `stub_directory` holds the host stub objects (the output's folder by default). An Apple build (`apple=True`)
+    on a machine without xcrun raises unittest.SkipTest, which skips the calling test."""
+    try:
+        return _build(sources, output, host_stubs, port_stubs, stub_directory, cwd, options)
+    except FileNotFoundError as error:
+        # An Apple build where there is no xcrun (the Linux runner): the test is skipped, as its own guard would
+        # have done, so a test without one cannot fail there. Any other missing program is a broken environment.
+        if options.get("apple") and error.filename == "xcrun":
+            raise unittest.SkipTest("an Apple build (apple=True) needs xcrun, which is not here") from error
+        raise
+
+
+def _build(sources, output, host_stubs, port_stubs, stub_directory, cwd, options) -> Path | None:
     output = None if output is None else Path(output)
     arguments = command(sources, output=output, **options)
     product = options.get("product", "program")
