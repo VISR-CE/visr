@@ -233,6 +233,15 @@ int main(void)
 	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL), keyboard), "touch"));
 	family = "xbox"; assert(halo_menu_input_kind() == HALO_INPUT_CONTROLLER && halo_menu_pointer_controls() == 0);
 	assert(!*halo_glyph_input_family(glyph_input_shown(NULL), keyboard));
+	/* a capture can name a mouse-only device or a mouse with a keyboard: the controls are the mouse's, the legend follows
+	   the keyboard (a mouse with none shows the touch pills), whatever the host reports */
+	dev = 1; keyboard = 1; family = "mouse";
+	assert(halo_menu_pointer_controls() == 1 && !glyph_keyboard_shown());
+	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL), glyph_keyboard_shown()), "touch"));
+	keyboard = 0; family = "mouse+keyboard";
+	assert(halo_menu_pointer_controls() == 1 && glyph_keyboard_shown());
+	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL), glyph_keyboard_shown()), "keyboard"));
+	keyboard = 1; family = "xbox"; assert(glyph_keyboard_shown() == 1);
 	family = ",keyboard"; assert(halo_menu_input_kind() == HALO_INPUT_CONTROLLER);   /* (controller 2's part) */
 	/* the legend by the input and the keyboard: a mouse with no keyboard shows the touch pills, with one the keycaps and
 	mouse art; the controls of its rows stay the mouse's (1) either way, so the carousel's arrows follow neither */
@@ -345,7 +354,7 @@ int main(void)
 '''
 
 SHARED = ('static void glyph_input_note(', 'static unsigned int glyph_gamepad_controls(', 'static void glyph_pad_activity(',
-          'static struct halo_glyph_input glyph_input_shown(', 'int halo_menu_input_kind(',
+          'static struct halo_glyph_input glyph_input_shown(', 'static int glyph_keyboard_shown(', 'int halo_menu_input_kind(',
           'void halo_menu_pointer_activity(', 'int halo_menu_pointer_controls(',
           'void halo_controller_glyph_pointer_activity(')
 
