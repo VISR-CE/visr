@@ -1898,7 +1898,7 @@ int halo_controller_glyph_request(short player, short semantic, short physical, 
 	named above is this controller's part of the capture override, which may name a controller's art. */
 	shown = glyph_input_shown(NULL);
 	if (!family[0] && (player == 0 || glyph_menus_active))
-		snprintf(family, sizeof(family), "%s", halo_glyph_input_family(shown));
+		snprintf(family, sizeof(family), "%s", halo_glyph_input_family(shown, platform_menu_keyboard()));
 	count = sdl_gamepads(gamepads);
 	pad = port_gamepad(gamepads, count, player);
 	if (glyph_menus_active && !family[0] && shown.gamepad)
