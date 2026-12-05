@@ -6598,7 +6598,7 @@ static boolean ui_carousel_card_rect(
 }
 
 /* port: a carousel with more cards than it shows keeps the list's two large arrows on every input but touch
-(a finger drags and taps the peeks); one place says whether they show and where they sit, for drawing and for
+(a finger drags and taps the peeks), each hidden at the end of the list it cannot step toward; one place says whether they show and where they sit, for drawing and for
 the pointer's targets alike. */
 static boolean ui_carousel_arrow_bounds(
 	struct widget_instance *list,
@@ -6607,7 +6607,9 @@ static boolean ui_carousel_arrow_bounds(
 	int side,
 	rectangle2d *bounds)
 {
-	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || halo_menu_pointer_controls() == 2)
+	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || halo_menu_pointer_controls() == 2 ||
+		!halo_ui_carousel_can_step(side, ui_carousel_state(list)->drag.offset / HALO_UI_CAROUSEL_PITCH,
+			list->parameters.list.number_of_items))
 		return FALSE;
 	*bounds = side < 0 ? definition->list_header_bounds : definition->list_footer_bounds;
 	{

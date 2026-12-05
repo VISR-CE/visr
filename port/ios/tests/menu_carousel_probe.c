@@ -179,6 +179,10 @@ static void fade_bands(void)
 
 static void arrow_position(void)
 {
+    /* an arrow has nowhere to step at its end of the list */
+    assert(!halo_ui_carousel_can_step(-1, 0.0f, 10) && halo_ui_carousel_can_step(1, 0.0f, 10));
+    assert(halo_ui_carousel_can_step(-1, 7.0f, 10) && !halo_ui_carousel_can_step(1, 7.0f, 10));
+    assert(halo_ui_carousel_can_step(-1, 3.5f, 10) && halo_ui_carousel_can_step(1, 3.5f, 10));
     /* ten cards at rest: three full cards 74..566, a faded peek 575..640 on the right, none on the left */
     float left = halo_ui_carousel_arrow_x(-1, 0.0f, 10, 0.0f, 640.0f, 40.0f, 6.0f, -50.0f, 690.0f);
     float right = halo_ui_carousel_arrow_x(1, 0.0f, 10, 0.0f, 640.0f, 40.0f, 6.0f, -50.0f, 690.0f);
