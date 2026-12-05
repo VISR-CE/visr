@@ -458,8 +458,10 @@ DERIVED_FORM, from gpu_pipeline_built_take: the draw that built the pipeline, or
 used it in a new role, was a form of the game's draw (gpu_draw.derived). The
 form is counted as a compile and is never a line for a list or the feed; the
 description is of the game's draw instead, so far as the backend knows it: the
-blend is the game's (gpu_draw.game_blend), and the pixel shader is still the
-form's, which the front end knows the game's key from. NO_LINE, with it: the
+blend is the game's (gpu_draw.game_blend), and the pixel shader is the game's
+where it exists (gpu_draw.game_pixel_shader), so the description is the one a
+list's line claimed; else it is still the form's, which the front end knows the
+game's key from. NO_LINE, with it: the
 form compiled, and its game's draw is one the lists or an earlier note already
 gave these roles, so the compile is counted and nothing is written or sent.
 Fixed-width fields only: it crosses from the guest to the host as it is. */
@@ -501,6 +503,8 @@ struct gpu_draw
 	uint32_t derived;             /* nonzero: a form a setting made of the game's draw (another pixel shader, target or
 	                              blend); the lists hold the game's own, so its pipeline is never recorded */
 	struct gpu_blend_state game_blend; /* with derived: the blend the game set, which a list line of the game's draw holds */
+	gpu_shader game_pixel_shader; /* with derived: the game's own pixel shader where the front end has made it (a list
+	                              gave it, or it was drawn), else 0. The lists claimed the game's draw by it */
 };
 
 /* ---------- drawing */

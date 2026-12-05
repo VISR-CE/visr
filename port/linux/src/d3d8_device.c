@@ -5461,6 +5461,20 @@ typedef char pixel_shader_key_size_assert[sizeof(struct nv2a_pixel_shader_key) %
 typedef char observation_pixel_size_assert[sizeof(struct nv2a_pixel_shader_key) <= SHADER_OBSERVATION_PIXEL_MAX ? 1 : -1];
 #endif
 
+/* the pixel shader made for a key, or 0: nothing is made (fragment_shader_get makes one) */
+static gpu_shader fragment_shader_made(const struct nv2a_pixel_shader_key *key)
+{
+	unsigned long hash = hash_words(key, nv2a_pixel_shader_key_size(key));
+	struct fragment_entry *entry;
+
+	for (entry = fragment_buckets[hash % FRAGMENT_BUCKETS]; entry; entry = entry->next)
+	{
+		if (entry->hash == hash && words_equal(&entry->key, key, sizeof(*key)))
+			return entry->shader;
+	}
+	return 0;
+}
+
 static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
 {
 	/* consecutive draws mostly use one of a few pixel shaders (an object's
@@ -5771,6 +5785,16 @@ static void draw_form_game_key(const struct nv2a_pixel_shader_key *form, struct 
 	game->traced_shadow = 0;
 	game->light_visibility = 0;
 	nv2a_pixel_shader_key_canonicalize(game);
+}
+
+/* The game's own pixel shader under a form's, for the backend's note of a form (gpu_draw.game_pixel_shader): the
+form's itself when only the target or the blend differs, else the one made for the game's key, 0 if none was. */
+static gpu_shader draw_game_pixel_shader(const struct nv2a_pixel_shader_key *form, gpu_shader form_shader)
+{
+	struct nv2a_pixel_shader_key game;
+
+	draw_form_game_key(form, &game);
+	return words_equal(&game, form, sizeof(game)) ? form_shader : fragment_shader_made(&game);
 }
 
 /* a game's pixel shader, said to the feed and the record by its key (made: one was compiled for it just now) */
@@ -7270,6 +7294,7 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 		lighting_key_fill(&key, program, point_light_highlight, point_light_limit);
 	draw->vertex_shader = vertex_shader_get(program, immediate, lit);
 	draw->pixel_shader = fragment_shader_get(&key);
+	draw->game_pixel_shader = draw->derived ? draw_game_pixel_shader(&key, draw->pixel_shader) : 0;
 	if (companion_flash_adapt && companion_active() && target_native)
 	{
 		key.combiner_state[D3DRS_PSRGBINPUTS0] = 0x01200000;

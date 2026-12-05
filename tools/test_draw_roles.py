@@ -273,11 +273,15 @@ static void shader_list_note(const char *line, BOOL made) { snprintf(last_line, 
 static void shader_list_pixel_note(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
 { assert(hash == hash64(key, sizeof(*key)) && !made); said = *key; pixels++; }
 static uint32_t shader_list_pipelines_built;
+static unsigned made_asked, made_for;
+static BOOL words_equal(const void *a, const void *b, unsigned long size) { return !memcmp(a, b, size); }
+static gpu_shader fragment_shader_made(const struct nv2a_pixel_shader_key *key)
+{ made_asked++; assert(!key->soft_depth && !key->alpha_test_samples && !key->traced_shadow && !key->light_visibility); return key->combiner == made_for ? 77 : 0; }
 """ + probe_source.span(METAL, "BUILT_PIPELINE_CAPACITY", "built_note")
         + probe_source.function(METAL, "gpu_metal_pipeline_built_take") + r"""
 #define gpu_pipeline_built_take gpu_metal_pipeline_built_take
 """ + probe_source.enumeration(FRONT, "HUD_LAYER_FORM_EXACT") + "".join(probe_source.function(FRONT, name) for name in (
-        "draw_form_derived", "draw_form_game_key", "shader_list_observed", "shader_list_pipeline_line",
+        "draw_form_derived", "draw_form_game_key", "draw_game_pixel_shader", "shader_list_observed", "shader_list_pipeline_line",
         "shader_list_take_pipelines", "hud_layer_blend_form")) + r"""
 int main(void) {
     struct gpu_pipeline_description built;
@@ -343,6 +347,17 @@ int main(void) {
         draw_form_game_key(&key, &game);
         assert(!draw_form_derived(&game, HUD_LAYER_FORM_NONE) && game.combiner == 9 && canonical == 1);
     }
+    /* the game's own pixel shader under a form's, which the backend claims the game's draw by: the form's itself when
+    only the blend or the target differs (the lists claimed it by that one), the one made for the game's key when a
+    setting changed the shader, and none when the game's was never made; nothing is made to find out */
+    memset(&key, 0, sizeof(key));
+    key.combiner = 9;
+    made_for = 0;
+    assert(draw_game_pixel_shader(&key, 31) == 31 && !made_asked);
+    key.soft_depth = 1;
+    assert(draw_game_pixel_shader(&key, 32) == 0 && made_asked == 1);
+    made_for = 9;
+    assert(draw_game_pixel_shader(&key, 32) == 77 && made_asked == 2);
     /* the layer's form is exact exactly when it leaves the draw another blend than the game set */
     for (flags = 0; flags < 2; flags++)
         for (mode = 0; mode < 16; mode++) {
@@ -370,6 +385,11 @@ int main(void) {
     probe_source.assert_reaches(METAL, "draw_pipeline", "game_blend", depth=1)
     probe_source.assert_reaches(METAL, "draw_pipeline", "pipeline_key_blend", depth=1)
     probe_source.assert_reaches(METAL, "draw_pipeline", "GPU_PIPELINE_NO_LINE", depth=1)
+    # and by the game's own pixel shader where it exists, so the claim is the one a list's line made
+    probe_source.assert_reaches(FRONT, "prepare_draw", "draw_game_pixel_shader", depth=1)
+    probe_source.assert_reaches(FRONT, "draw_game_pixel_shader", "fragment_shader_made", depth=1)
+    probe_source.assert_reaches(METAL, "draw_pipeline", "game_pixel_shader", depth=1)
+    assert "gpu_shader_create" not in probe_source.function(FRONT, "fragment_shader_made")
 
 
 def test_a_pipeline_is_recorded_once_for_each_role_it_is_drawn_in():

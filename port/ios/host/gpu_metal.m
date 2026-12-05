@@ -4662,14 +4662,17 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 	pipeline_describe(&key, drawn.roles, &built);
 	role_new = !key.samples && pipeline_roles_claim(&built);
 	state = metal_compile_claim(&pipeline_table, &key, sizeof(key), &found);
-	/* (a form's note describes the game's draw, the one a list line holds: the same but for the game's blend. A
-	game's draw the lists or an earlier note already gave these roles is not said again) */
+	/* (a form's note describes the game's draw, the one a list line holds: the game's blend and, where it has been
+	made, the game's pixel shader, which is what the list's line claimed these roles by. A game's draw the lists or an
+	earlier note already gave these roles is not said again) */
 	if (derived && !key.samples && (state == METAL_CLAIM_NEW || role_new))
 	{
 		struct pipeline_key game = key;
 		struct gpu_pipeline_description form = built;
 
 		pipeline_key_blend(&game, &draw->game_blend, draw->color_target != 0);
+		if (draw->game_pixel_shader)
+			game.pixel_shader = draw->game_pixel_shader;
 		pipeline_describe(&game, drawn.roles, &built);
 		noted = !memcmp(&form, &built, sizeof(built)) || pipeline_roles_claim(&built);
 	}
