@@ -73,8 +73,8 @@ def test_mouse_legend_lights_the_acting_button_and_touch_hides_select_and_back()
     source = (ROOT / 'port/linux/src/xinput_sdl.c').read_text()
     assert '"Mouse Left"' in source and '"Mouse Right"' in source
     widget = (ROOT / 'source/interface/ui_widget.c').read_text()
-    assert 'ui_touch_legend_suppressed' in widget
-    assert 'ui_touch_legend_caption_suppressed' in widget
+    assert 'ui_legend_suppressed' in widget
+    assert 'ui_legend_caption_suppressed' in widget
     glyphs = (ROOT / 'port/ios/host/host_controller_glyphs.m').read_text()
     assert 'glyph_draw_mouse' in glyphs
 

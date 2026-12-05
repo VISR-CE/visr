@@ -7554,7 +7554,29 @@ static boolean ui_bar_select_empty(
 	return list && ui_bar_select_target(list, FALSE) && !ui_bar_select_target(list, TRUE);
 }
 
-static boolean ui_touch_legend_suppressed(struct widget_instance *widget)
+/* port: a bar action that cannot happen now, on any input: its glyph and its caption are both left out (the one
+answer for the two draws, so a bar never shows a button without its caption or a caption without its button) */
+static boolean ui_bar_action_unavailable(
+	struct widget_instance *widget)
+{
+	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
+
+	return meta->role == HALO_MENU_ROLE_BAR_ACTION && meta->scope == HALO_MENU_SCOPE_SELECT &&
+		ui_bar_select_empty(widget);
+}
+
+/* port: whether a legend button's glyph is drawn for the input in use: not a bar action's that cannot happen
+(a controller draws every other glyph; what a finger or a mouse hides is ui_legend_suppressed's and the glyph
+drawing's own) */
+static boolean ui_legend_glyph_drawn(
+	struct widget_instance *widget)
+{
+	return ui_mouse_key_button(widget) != NONE && !ui_bar_action_unavailable(widget);
+}
+
+/* port: whether a legend button (its pill, its caption) is left out: an action that cannot happen, on every input;
+and on touch, what a tap or the title's chevron does instead */
+static boolean ui_legend_suppressed(struct widget_instance *widget)
 {
 	short button = ui_mouse_key_button(widget);
 	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
@@ -7568,7 +7590,7 @@ static boolean ui_touch_legend_suppressed(struct widget_instance *widget)
 	the title's chevron, so neither is drawn; a screen-wide action is */
 	if (meta->role == HALO_MENU_ROLE_BAR_ACTION)
 	{
-		if (meta->scope == HALO_MENU_SCOPE_SELECT && ui_bar_select_empty(widget))
+		if (ui_bar_action_unavailable(widget))
 			return TRUE;
 		return (meta->scope == HALO_MENU_SCOPE_SELECT || meta->scope == HALO_MENU_SCOPE_BACK) &&
 			controller_glyph_hidden(owner, ui_bar_slot_button(meta->slot)) != 0;
@@ -7592,7 +7614,7 @@ static boolean ui_touch_legend_suppressed(struct widget_instance *widget)
 }
 
 /* whether a suppressed touch legend button owns this caption text box */
-static boolean ui_touch_legend_caption_suppressed(struct widget_instance *caption, point2d offset)
+static boolean ui_legend_caption_suppressed(struct widget_instance *caption, point2d offset)
 {
 	struct widget_instance *sibling;
 
@@ -7603,7 +7625,7 @@ static boolean ui_touch_legend_caption_suppressed(struct widget_instance *captio
 		rectangle2d bounds, drawn_unused;
 		struct ui_widget_definition *sibling_definition;
 		point2d sibling_offset = offset;
-		if (sibling == caption || ui_mouse_key_button(sibling) == NONE || !ui_touch_legend_suppressed(sibling)) continue;
+		if (sibling == caption || ui_mouse_key_button(sibling) == NONE || !ui_legend_suppressed(sibling)) continue;
 		sibling_definition = ui_widget_definition_get(sibling->definition_tag_index);
 		/* offset is the caption's; both share the parent, so adjust by the offset difference */
 		sibling_offset.x += sibling->horizontal_offset - caption->horizontal_offset;
@@ -10077,7 +10099,7 @@ static void widget_instance_render_recursive(
 	{
 		rectangle2d legend_bounds, legend_drawn;
 		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_b &&
-			ui_touch_legend_suppressed(widget))
+			ui_legend_suppressed(widget))
 			ui_touch_back_seen = TRUE;
 		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_x &&
 			!ui_widget_is_global_x_action(widget))
@@ -10115,7 +10137,7 @@ static void widget_instance_render_recursive(
 		}
 		if (ui_mouse_key_button(widget) != NONE &&
 			ui_mouse_legend_bounds(widget, definition, offset, &legend_bounds, &legend_drawn, NULL) &&
-			!ui_touch_legend_suppressed(widget))
+			!ui_legend_suppressed(widget))
 		{
 			boolean pressed = widget == ui_touch_legend_pressed && ui_touch_legend_pressed_frames > 0;
 			/* (the button is wider than the caption widget, so the caption's clip would cut its right cap) */
@@ -10250,7 +10272,9 @@ static void widget_instance_render_recursive(
 				ui_redraw_note(tag_get_name(definition->background_bitmap.index),
 					_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, FALSE), bitmap->width, bitmap->height);
 			}
-			if (shown && ui_mouse_key_button(widget) != NONE && !custom_edition_picture)
+			if (shown && ui_mouse_key_button(widget) != NONE && !custom_edition_picture && !ui_legend_glyph_drawn(widget))
+				shown = FALSE;
+			else if (shown && ui_mouse_key_button(widget) != NONE && !custom_edition_picture)
 			{
 				short owner = widget->local_player_index == NONE ?
 					local_player_index_for_draw_string_and_hack_in_icons : widget->local_player_index;
@@ -10347,7 +10371,7 @@ static void widget_instance_render_recursive(
 	switch (widget->type)
 	{
 	case _ui_widget_type_text_box:
-		if (ui_touch_legend_caption_suppressed(widget, offset)) break;
+		if (ui_legend_caption_suppressed(widget, offset)) break;
 		{
 			/* port: on touch and mouse a commit page's A caption reads SAVE */
 			static wchar_t save_text[] = { 'S', 'A', 'V', 'E', 0 };
