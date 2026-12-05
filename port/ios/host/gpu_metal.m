@@ -12143,6 +12143,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 #if TARGET_OS_VISION
 		/* frames go to the immersive space whenever it's open: Enter VR opens
 		it while the game runs, and display.immersive opens it now */
+		host_theater_warm(device);
 		host_theater_start((flags & GPU_INITIALIZE_IMMERSIVE) != 0);
 #endif
 		__block MTLPixelFormat layer_format;

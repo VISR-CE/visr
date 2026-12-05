@@ -52,6 +52,7 @@ Elsewhere host_stereo_frame leaves the frame mono. */
 #include "halo_stereo_cutscene.h"
 #include "halo_stereo_veil.h"
 #include "metal_compile_calls.h"
+#include "presenter_prepare.h"
 
 /* one world unit in meters */
 #define METERS_PER_UNIT 3.048f
@@ -845,43 +846,25 @@ static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat d
 	return YES;
 }
 
-/* prepare, without the game thread waiting on Metal's compiler while
-shaders compile off it (gpu_metal_async_compiles): the first call for a
-pair of formats builds the pipelines on a worker, and until they're ready
-the frame presents empty (host_theater_frame_end_empty). Nothing reads the
-pipelines (nor the blur's and the HUD depth's) while prepare_building is
-set: the presents check it first, and the worker clears it last. 1 ready, 0
-failed (a failure isn't retried for the same formats), -1 building */
-static _Atomic int prepare_building;
-static BOOL prepare_failed;
-static MTLPixelFormat prepare_failed_color, prepare_failed_depth;
+/* prepare, without a frame waiting on Metal's compiler (presenter_prepare.h): built on a worker at launch
+(host_stereo_warm), and again by a present whose drawable has other formats, which presents empty frames
+(host_theater_frame_end_empty) until they are ready. Nothing reads the pipelines (nor the blur's and the HUD depth's)
+while the worker builds: the presents check first, and the worker clears its mark last. */
+static BOOL prepared_for(MTLPixelFormat color, MTLPixelFormat depth)
+{
+	return eye_pipeline && pipeline_color == color && pipeline_depth == depth;
+}
+
+static struct presenter presenter = { .build = prepare, .built = prepared_for, .name = "stereo: the presenter's pipelines" };
 
 static int prepare_ready(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
 {
-	if (atomic_load(&prepare_building))
-		return -1;
-	if (!gpu_metal_async_compiles() || (eye_pipeline && pipeline_color == color && pipeline_depth == depth))
-		return prepare(device, color, depth) ? 1 : 0;
-	if (prepare_failed && prepare_failed_color == color && prepare_failed_depth == depth)
-		return 0;
-	atomic_store(&prepare_building, 1);
-	host_logf(HOST_LOG_INFO, "stereo: building the presenter's pipelines on a worker; empty frames until they're ready");
-	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^
-	{
-		@autoreleasepool
-		{
-			NSTimeInterval started = [NSProcessInfo processInfo].systemUptime;
-			BOOL built = prepare(device, color, depth);
+	return presenter_prepare_ready(&presenter, gpu_metal_async_compiles(), device, color, depth);
+}
 
-			prepare_failed = !built;
-			prepare_failed_color = color;
-			prepare_failed_depth = depth;
-			host_logf(HOST_LOG_INFO, "stereo: the presenter's pipelines %s after %.0f ms", built ? "are ready" : "failed",
-				([NSProcessInfo processInfo].systemUptime - started) * 1e3);
-			atomic_store(&prepare_building, 0);
-		}
-	});
-	return -1;
+void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
+{
+	prepare_ready(device, color, depth);
 }
 
 /* The drawable's depth range for the game's planes, and the factor its depth
@@ -2281,7 +2264,7 @@ void host_stereo_present(id<MTLCommandQueue> queue, id<MTLTexture> left, id<MTLT
 	if (@available(visionOS 26.0, *))
 	{
 		/* (the pipelines building on a worker: prepare_ready) */
-		if (atomic_load(&prepare_building))
+		if (atomic_load(&presenter.state.building))
 		{
 			host_theater_frame_end_empty(queue, 0);
 			return;
@@ -2703,7 +2686,7 @@ void host_stereo_present_ui(id<MTLCommandQueue> queue, id<MTLTexture> picture, i
 #if TARGET_OS_VISION
 	if (@available(visionOS 26.0, *))
 	{
-		if (atomic_load(&prepare_building))
+		if (atomic_load(&presenter.state.building))
 		{
 			host_theater_frame_end_empty(queue, 0);
 			return;

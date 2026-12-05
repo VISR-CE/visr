@@ -1520,6 +1520,10 @@ __attribute__((weak)) void host_stereo_space_opened(void *layer_renderer)
 __attribute__((weak)) int host_stereo_ui_ready(void)
 { fprintf(stderr, "host_stubs: probe called host_stereo_ui_ready without defining it\n"); abort(); }
 #endif
+#if defined(__OBJC__)
+__attribute__((weak)) void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
+{ }
+#endif
 __attribute__((weak)) void host_stereo_world_recenter(int active)
 { }
 __attribute__((weak)) void host_texture_cache_directory(char *text, unsigned long size)
@@ -1733,6 +1737,10 @@ __attribute__((weak)) void host_theater_test_toggle(void)
 #if (defined(__OBJC__) && !defined(__swift__))
 __attribute__((weak)) id<MTLRasterizationRateMap> host_theater_view_rate_map(cp_drawable_t drawable, cp_view_texture_map_t map)
 { fprintf(stderr, "host_stubs: probe called host_theater_view_rate_map without defining it\n"); abort(); }
+#endif
+#if (defined(__OBJC__) && !defined(__swift__))
+__attribute__((weak)) void host_theater_warm(id<MTLDevice> device)
+{ }
 #endif
 __attribute__((weak)) int host_theater_window_parked(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_window_parked without defining it\n"); abort(); }

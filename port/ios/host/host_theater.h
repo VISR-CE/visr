@@ -135,6 +135,11 @@ void host_theater_open_failed(void);
 Enter VR ornament on the window, and with open (display.immersive) opens
 the space in display.stereo's mode */
 void host_theater_start(int open);
+#if defined(__OBJC__) && !defined(__swift__)
+/* at launch, with the game's device: both presenters' pipelines (the screen's and stereo's) start building for the
+formats the last launch's drawables had, so entering VR, at launch or in play, compiles nothing in a frame */
+void host_theater_warm(id<MTLDevice> device);
+#endif
 /* Enter VR (the window's ornament, the controller's chord): head-tracked
 stereo unless display.stereo names another mode (halo_stereo_mode_entered),
 in the immersive space */
