@@ -1416,7 +1416,7 @@ def map_tile_strip(root, widgets, rows, base, copy):
     grid = widget(root, base + '/map_grid', left=g.MAP_GRID_X - g.MAP_GRID_PEEK, top=g.MAP_GRID_Y,
                   width=g.MAP_GRID_WIDTH + 2 * g.MAP_GRID_PEEK, height=g.MAP_GRID_HEIGHT,
                   flags='pass_unhandled_to_focused_child', strip='fade')
-    # (placed without a y, as the info lines are: neither is a row on the list's pitch)
+    # (placed by its own bounds: a strip is not a row on the list's pitch)
     child(rows, grid.get('name'))
     picture = widgets[base + '/mp_map_right_pic']
     # (the disc's picture box is the part of its padded frame that holds the picture)
@@ -1446,17 +1446,15 @@ def map_tile_strip(root, widgets, rows, base, copy):
     focus = widget(root, base + '/map_grid_focus', left=-glow, top=-glow, width=g.MAP_GRID_TILE_WIDTH + 2 * glow,
                    height=g.MAP_GRID_TILE_HEIGHT + 2 * glow, bitmap='xbox/art/map_grid_focus')
     child(grid, focus.get('name'))
-    # the focused map's name and facts, under the strip
-    info = widget(root, base + '/map_grid_info', left=g.MAP_GRID_X, top=g.MAP_GRID_INFO_Y, width=g.MAP_GRID_WIDTH,
-                  height=g.MAP_GRID_INFO_HEIGHT)
-    child(rows, info.get('name'))
+    # the focused map's name and facts, under the strip: two lines of text, children of the list as its scroll
+    # arrows are (a child with children of its own would be a row on the list's pitch)
     name = widget(root, base + '/map_grid_info_name', type='text', left=g.MAP_GRID_X, top=g.MAP_GRID_INFO_Y,
                   width=g.MAP_GRID_WIDTH, height=26, font=r'ui\large_ui', color=BLUE, text_flags='no_focus_test')
     facts = widget(root, base + '/map_grid_info_facts', type='text', left=g.MAP_GRID_X,
                    top=g.MAP_GRID_INFO_Y + 30, width=g.MAP_GRID_WIDTH, height=22, font=small, color=BLUE,
                    text_flags='no_focus_test')
-    child(info, name.get('name'))
-    child(info, facts.get('name'))
+    child(rows, name.get('name'))
+    child(rows, facts.get('name'))
     kinds = ET.SubElement(root, 'strings', name=base + '/map_grid_kinds')
     for text in ('Stock map', 'Custom map'):
         ET.SubElement(kinds, 'string', text=text)

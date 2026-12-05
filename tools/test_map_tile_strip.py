@@ -12,6 +12,10 @@ halo_ui_grid.h reads and port/ios/tests/menu_grid_probe.c checks the arithmetic 
 - the strip's widget is exactly the frame the peeks fade out in, and holds exactly the tiles the arithmetic can show;
 - a tile is a full tap target, its picture is shown cropped to the tile, and its art is drawn at the tile's size;
 - in every menu file, a strip or a cropped picture is declared whole (no half-set attributes).
+- in every menu file, what a windowed list lays out as a row is on the list's pitch: the engine's window
+  (column_list_window_begin in ui_widget.c) moves every child that has children or handlers onto the pitch, so a
+  part placed by its own bounds must be a strip or a childless widget (the first real run drew the strip and the
+  info lines one and two rows too low because both counted as rows).
 
 It also builds and runs the arithmetic's probe, so tools/ios_test.py and pytest both run all of it."""
 from pathlib import Path
@@ -62,7 +66,8 @@ def test_the_screens_bands_do_not_overlap_and_end_above_the_bar():
     rows = all_widgets[LIST]
     first = rows.findall('child')[0]
     chooser = (int(first.get('y')), int(first.get('y')) + int(all_widgets[first.get('widget')].get('height')))
-    grid, info = box(all_widgets[BASE + '/map_grid']), box(all_widgets[BASE + '/map_grid_info'])
+    grid = box(all_widgets[BASE + '/map_grid'])
+    info = (g.MAP_GRID_X, g.MAP_GRID_INFO_Y, g.MAP_GRID_X + g.MAP_GRID_WIDTH, g.MAP_GRID_INFO_Y + g.MAP_GRID_INFO_HEIGHT)
     bands = [chooser, (grid[1], grid[3]), (info[1], info[3]), (g.RULE_Y, g.LEGEND_Y)]
     assert bands == sorted(bands)
     for (_, end), (start, _) in zip(bands, bands[1:]):
@@ -71,9 +76,8 @@ def test_the_screens_bands_do_not_overlap_and_end_above_the_bar():
     for leaf in ('map_grid_info_name', 'map_grid_info_facts'):
         left, top, right, bottom = box(all_widgets[f'{BASE}/{leaf}'])
         assert info[0] <= left and right <= info[2] and info[1] <= top and bottom <= info[3], leaf
-    assert (info[0], info[2]) == (g.MAP_GRID_X, g.MAP_GRID_X + g.MAP_GRID_WIDTH)
-    # neither is a row on the list's pitch: the generator's row passes would move a child placed with a y
-    for leaf in ('map_grid', 'map_grid_info'):
+    # none is a row on the list's pitch: each is placed by its own bounds
+    for leaf in ('map_grid', 'map_grid_info_name', 'map_grid_info_facts'):
         placed = rows.find(f'child[@widget="{BASE}/{leaf}"]')
         assert placed is not None and placed.get('y') is None and placed.get('x') is None, leaf
 
@@ -172,6 +176,33 @@ def test_every_strip_and_cropped_picture_is_declared_whole():
             assert widget.get('bitmap'), name
             assert int(widget.get('width', 0)) > 0 and int(widget.get('height', 0)) > 0, name
     assert strips and pictures
+
+
+def test_what_a_windowed_list_lays_out_as_a_row_is_on_its_pitch():
+    everything = widgets()
+    checked = 0
+    for name, owner in everything.items():
+        if owner.get('type') != 'column_list' or not owner.get('visible_rows'):
+            continue
+        rows = []
+        for placed in owner.findall('child'):
+            target = everything.get(placed.get('widget'))
+            if target is None or target.get('type') == 'column_list' or target.get('strip'):
+                continue
+            if target.find('child') is not None or target.find('on') is not None:
+                rows.append(placed)
+        if len(rows) < 2:
+            continue
+        assert all(row.get('y') is not None for row in rows), \
+            (name, [row.get('widget') for row in rows if row.get('y') is None])
+        ys = [int(row.get('y')) for row in rows]
+        pitch = next((y - ys[0] for y in ys if y != ys[0]), 0)
+        assert pitch > 0, name
+        assert all((y - ys[0]) % pitch == 0 for y in ys), (name, ys)
+        checked += 1
+    assert checked
+    strip_owner = everything[LIST]
+    assert BASE + '/map_grid' in [c.get('widget') for c in strip_owner.findall('child')]
 
 
 def test_the_strips_arithmetic_and_pointer_rules(tmp_path=None):

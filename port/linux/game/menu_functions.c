@@ -3188,12 +3188,14 @@ static void map_grid_player_counts(short display, wchar_t *text)
 /* under the strip: the name of the map chosen, then whether it is a stock or a custom map and its player counts */
 static void map_grid_info_update(struct widget_instance *list, short count)
 {
-	struct widget_instance *info = named(list, "map_grid_info", 0);
+	struct widget_instance *name_line = named(list, "map_grid_info_name", 0);
+	struct widget_instance *facts_line = named(list, "map_grid_info_facts", 0);
 	wchar_t name[ROW_TEXT_LENGTH], counts[ROW_TEXT_LENGTH], facts[ROW_TEXT_LENGTH];
 	short length, index;
 
-	visible_set(info, map_list.step == MAP_STEP_MAPS && count > 0);
-	if (!info || map_list.step != MAP_STEP_MAPS || count <= 0)
+	visible_set(name_line, map_list.step == MAP_STEP_MAPS && count > 0);
+	visible_set(facts_line, map_list.step == MAP_STEP_MAPS && count > 0);
+	if (map_list.step != MAP_STEP_MAPS || count <= 0)
 		return;
 	map_grid_entry_text(map_list.chosen, name);
 	map_grid_player_counts(map_grid_display_index(map_list.chosen), counts);
@@ -3209,8 +3211,8 @@ static void map_grid_info_update(struct widget_instance *list, short count)
 			facts[length++] = counts[index];
 	}
 	facts[length] = 0;
-	text_set(named(info, "map_grid_info_name", 0), name);
-	text_set(named(info, "map_grid_info_facts", 0), facts);
+	text_set(name_line, name);
+	text_set(facts_line, facts);
 }
 
 /* each frame: the strip moved on, and its tiles given the maps now in view */
@@ -3271,9 +3273,12 @@ static void map_grid_update(struct widget_instance *list, short count)
 		map_grid_entry_text(entry, text);
 		text_set(named(tile, "map_grid_name", 0), text);
 		text_set(named(tile, "map_grid_no_art_name", 0), text);
+		/* (the strip always has a focused tile, the one chosen while it is in view and else the first shown, so
+		the list's events have somewhere to go; the outline draws only while the strip holds the list's focus) */
+		if (entry == map_list.chosen || !grid->focused_child)
+			focus_child(grid, tile);
 		if (entry == map_list.chosen && !map_grid_chooser_focused(list))
 		{
-			focus_child(grid, tile);
 			/* (the one focus rule: a tile is a card, which a finger does not outline) */
 			if (outline && ui_widget_port_draws_focus(HALO_MENU_FOCUS_CARD, TRUE))
 			{
@@ -3471,6 +3476,8 @@ static void map_list_update(struct widget_instance *list)
 	if (map_grid(list))
 	{
 		map_grid_update(list, count);
+		/* (the panel's backdrop is the screen's, beside the list: it goes with the panel) */
+		visible_set(named(list->parent, "sel_list_desc_bkd", 0), map_list.step != MAP_STEP_MAPS);
 		if (map_list.step == MAP_STEP_MAPS)
 		{
 			/* (the tiles are the pictures, and the lines under the strip the words: the panel is the

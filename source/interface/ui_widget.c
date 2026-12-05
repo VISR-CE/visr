@@ -9655,7 +9655,8 @@ static short column_list_window_begin(
 		children[child_count] = child;
 		reference_y[child_count] = reference->vertical_offset;
 		saved[child_count] = child->visible;
-		if (child->type != _ui_widget_type_column_list &&
+		/* (a strip, halo_menu_meta.h's, places itself: it is not a row on the list's pitch) */
+		if (child->type != _ui_widget_type_column_list && !pc_menu_meta(child->definition_tag_index)->strip &&
 			(widget_instance_can_handle_events(child) || child->child))
 		{
 			if (row_count == 0)
