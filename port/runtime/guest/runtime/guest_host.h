@@ -332,6 +332,10 @@ int host_stereo_entered(void);
 float host_stereo_render_quality(float quality);
 /* debug.knob_cycle's present dither (debug.present_dither): 0 off, 1 where the frame has more bits than the layer */
 void host_present_dither_set(int on);
+/* HDR light sources: 1 when the built-in output can show the float scene above white (gpu_metal.m, hdr_light.h) */
+int host_hdr_output(void);
+/* the built-in output's present limit in linear light: min(current headroom, ceiling), 1.0 unless the layer is float */
+float host_hdr_limit(void);
 /* debug.knob_cycle's cadence: the Compositor's frame repeat count (0 to 3), from the next frame; logged when it lands */
 void host_stereo_frame_repeat_set(int repeat);
 /* the map's workload decision (halo_workload_decide) and the return to the menu: the steady-cadence trigger

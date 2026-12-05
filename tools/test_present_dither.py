@@ -94,3 +94,37 @@ def test_the_state_line_follows_every_change_of_the_tuple():
     names = probe_source.function_in(source, 'present_dither_state_name')
     for word in ('"on"', '"not needed"', '"off"', '"replaced by the precision ramp"', '"replaced by the CRT effect"'):
         assert word in names
+
+
+def picture_fragments():
+    """fragment name -> its Metal source, for the fragments between the picture-fragments region markers"""
+    region = probe_source.region(METAL, 'picture-fragments')
+    heads = list(re.finditer(r'(\w+)\(PresentOut in', region))
+    return {head.group(1): region[head.start():following.start() if following else len(region)]
+            for head, following in zip(heads, heads[1:] + [None])}
+
+
+def test_every_pass_that_draws_the_picture_to_the_drawable_takes_the_hdr_limit():
+    """HDR light sources' class (review F9): a pass from the picture to the drawable without the present limit sends a
+    float picture out above it. Every fragment the present and upscale passes draw the picture with takes the cap
+    parameters at buffer 1 and passes its color through hdr_limit, except the CRT effect, which only Hardcore draws,
+    where HDR is never in force."""
+    fragments = picture_fragments()
+    for name in ('present_fragment', 'present_dither_fragment', 'upscale_fragment'):
+        assert re.findall(r'&(\w+) \[\[buffer\(1\)\]\]', fragments[name]) == ['hdr'], name
+        assert re.search(r'\bhdr_limit\b', fragments[name]), name
+    present = probe_source.function(METAL, 'present_frame')
+    drawn = set(re.findall(r'quad_pipeline\((\w+), target\.pixelFormat\)', present))
+    assert drawn == {'present_fragment', 'present_dither_function', 'crt_function'}, drawn
+    probe_source.assert_reaches(METAL, 'present_frame', 'hdr_cap_parameters', depth=1)
+
+
+def test_a_pictures_scale_is_carried_by_the_texture_itself():
+    """review F10's class, and the delta review's: a picture's scale known by something other than the texture (a bare
+    address, a last-made global), so another texture is shown times HDR_RANGE or the scaled one at a fifth. The scale
+    rides on the texture (hdr_picture_scale, an associated object); every picture upscale_into scales says its scale,
+    and the cap parameters read it from the picture they are given."""
+    probe_source.assert_reaches(METAL, 'hdr_cap_parameters', 'hdr_picture_scale', depth=1)
+    probe_source.assert_reaches(METAL, 'upscale_into', 'hdr_picture_scale_set', depth=1)
+    probe_source.assert_reaches(METAL, 'scaler_input', 'hdr_picture_scale_set', depth=1)
+    probe_source.assert_reaches(METAL, 'hdr_picture_scale', 'objc_getAssociatedObject', depth=1)

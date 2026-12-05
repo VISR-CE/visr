@@ -36,6 +36,8 @@ but never returns to its run loop, which would otherwise drain them.
 #include "host_external.h"
 #include "gpu.h"
 #include "../../runtime/shader_record.h"
+#include "hdr_light.h"
+#include "scene_readback.h"
 #include "ios_host.h"
 #include "metal_state_cache.h"
 #include "metal_scene_park.h"
@@ -66,6 +68,7 @@ build with render validation; nothing otherwise */
 #include "host_external.h"
 
 #import <Metal/Metal.h>
+#import <objc/runtime.h> /* a picture's HDR scale, carried by the texture (hdr_picture_scale) */
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/QuartzCore.h>
 #include <TargetConditionals.h>
@@ -1208,13 +1211,26 @@ static MTLPixelFormat scene_format = MTLPixelFormatRGBA16Unorm, output_format_ov
 #define FORMAT_BGRA10_XR ((MTLPixelFormat)552)
 #define FORMAT_BGR10_XR ((MTLPixelFormat)554)
 
-/* the scene-color targets alive now (texture_format and texture destruction count them): while any is, the scene's
-draws are in scene_format, otherwise BGRA8 (display.scene_precision 8) */
-static _Atomic(int) scene_color_targets;
+/* the scene-color targets alive now, by the format each was made in (scene_targets_count: texture creation and
+destruction count them from the record's own format): while any float one is, the scene's draws are float (HDR light
+sources), else while any 16-bit one is, 16-bit, otherwise BGRA8 (display.scene_precision 8). The front end makes the
+role's targets in one format at a time (scene_precision_frame), so the two are alive together only across a switch. */
+static _Atomic(int) scene_float_targets, scene_precise_targets;
+
+static void scene_targets_count(MTLPixelFormat format, int change)
+{
+	if (format == MTLPixelFormatRGBA16Float)
+		atomic_fetch_add(&scene_float_targets, change);
+	else
+		atomic_fetch_add(&scene_precise_targets, change);
+}
 
 static MTLPixelFormat scene_color_format(void)
 {
-	return atomic_load(&scene_color_targets) > 0 ? scene_format : MTLPixelFormatBGRA8Unorm;
+	if (atomic_load(&scene_float_targets) > 0)
+		return MTLPixelFormatRGBA16Float;
+	/* (the 16-bit targets are made in scene_format, display.scene_precision's format) */
+	return atomic_load(&scene_precise_targets) > 0 ? scene_format : MTLPixelFormatBGRA8Unorm;
 }
 
 /* debug.present_dither (auto: on where the frame has more bits than the layer; off), changed live by the knob chord
@@ -1263,12 +1279,21 @@ static void scene_formats_read(void)
 more than 8 and the platform's layer takes them (the Mac BGR10A2Unorm; iPhone and iPad BGR10_XR, which spends its
 bits on an extended range: about 510 levels from black to white), else BGRA8Unorm. Apple TV, the Vision Pro and
 external displays stay 8-bit in this version. */
+static BOOL hdr_float_layer_refused(void);
+
 static MTLPixelFormat output_format_for(MTLPixelFormat picture)
 {
 	if (output_format_override != MTLPixelFormatInvalid)
 		return output_format_override;
 	if (picture == MTLPixelFormatBGRA8Unorm)
 		return MTLPixelFormatBGRA8Unorm;
+#if (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_SIMULATOR) || HALO_NATIVE_MAC
+	/* HDR light sources: the float scene is shown on the float, extended-range layer (hdr_layer_configure) only while
+	the gate is open (host_hdr_output, which also closes once the layer refused it): a float scene asked for any other
+	way (debug.scene_format "rgba16f") goes to the 10-bit layer, whose present limit is 1.0 */
+	if (picture == MTLPixelFormatRGBA16Float && host_hdr_output())
+		return MTLPixelFormatRGBA16Float;
+#endif
 #if HALO_NATIVE_MAC || TARGET_OS_MACCATALYST
 	return MTLPixelFormatBGR10A2Unorm;
 #elif TARGET_OS_IOS && !TARGET_OS_SIMULATOR
@@ -1278,9 +1303,197 @@ static MTLPixelFormat output_format_for(MTLPixelFormat picture)
 #endif
 }
 
+/* ---------- HDR light sources: the host's half (hdr_light.h)
+
+The host owns the present limit. The game makes the scene float (GPU_FORMAT_SCENE_HDR) only at a level load where
+host_hdr_output answered yes; output_format_for then asks for the float layer, layer_format_follow gives it extended
+range (hdr_layer_configure) or, if the layer refuses it, asks for the 10-bit layer next and host_hdr_output answers
+no from then on. The display's headroom is read once a second on the main thread from the screen the built-in layer is
+on (never UIScreen.mainScreen or NSScreen.mainScreen: the iPhone Duo has two panels, and a Mac window can be on any
+screen). The present and upscale passes limit a float target to min(current headroom, ceiling); every other target
+clamps at 1.0 as it is written. */
+static _Atomic(float) hdr_current = 1.0f, hdr_potential = 1.0f;
+static _Atomic(int) hdr_external_output, hdr_watching;
+/* the built-in layer is the float, extended-range one (hdr_layer_configure, main thread), for readers on other
+threads (host_hdr_limit, from the game) */
+static _Atomic(int) hdr_layer_float;
+static float hdr_ceiling = HDR_CEILING, hdr_forced_headroom;
+
+static const char *pixel_format_name(MTLPixelFormat format);
+
+#if (TARGET_OS_IOS && !TARGET_OS_MACCATALYST) || TARGET_OS_TV
+/* The screen a layer is shown on: its view's window scene's screen (a backing layer's delegate is its view; a sublayer
+walks up to one). nil when the layer is in no window yet. Main thread. */
+static UIScreen *hdr_layer_screen(CALayer *shown)
+{
+	for (; shown; shown = shown.superlayer)
+		if ([shown.delegate isKindOfClass:UIView.class])
+			return ((UIView *)shown.delegate).window.windowScene.screen;
+	return nil;
+}
+#elif HALO_NATIVE_MAC
+/* the screen the layer's window is on; nil when it is in no window yet. Main thread. */
+static NSScreen *hdr_layer_screen(CALayer *shown)
+{
+	for (; shown; shown = shown.superlayer)
+		if ([shown.delegate isKindOfClass:NSView.class])
+			return ((NSView *)shown.delegate).window.screen;
+	return nil;
+}
+#endif
+
+/* what a layer carries, for the log: wants EDR, preferredDynamicRange, pixel format and color space name */
+static void hdr_layer_describe(CAMetalLayer *shown, char *out, size_t size)
+{
+	CFStringRef space_name = shown.colorspace ? CGColorSpaceCopyName(shown.colorspace) : NULL;
+	int wants = -1;
+	const char *dynamic_range = "n/a";
+
+#if !TARGET_OS_TV
+	if (@available(iOS 16.0, macOS 10.11, macCatalyst 16.0, *))
+		wants = (int)shown.wantsExtendedDynamicRangeContent;
+#endif
+	if (@available(iOS 26.0, tvOS 26.0, macOS 26.0, macCatalyst 26.0, *))
+		dynamic_range = shown.preferredDynamicRange.UTF8String;
+	snprintf(out, size, "wants EDR %d, preferredDynamicRange %s, format %s, color space %s", wants, dynamic_range,
+		pixel_format_name(shown.pixelFormat), space_name ? [(__bridge NSString *)space_name UTF8String] : "none");
+	if (space_name)
+		CFRelease(space_name);
+}
+
+/* the built-in layer's screen's headroom, now and potential, and whether an external output is connected; logged when
+they change. debug.hdr_headroom, when above 0, stands in for both (a Mac runner capture with no EDR screen). Main thread. */
+static void hdr_headroom_poll(void)
+{
+	float now = 1.0f, potential = 1.0f;
+	static float logged_now = -1.0f, logged_potential = -1.0f;
+	static int logged_external = -1;
+	int external = 0;
+
+#if (TARGET_OS_IOS && !TARGET_OS_MACCATALYST) || TARGET_OS_TV
+	external = host_external_screen() != NULL;
+	if (@available(iOS 16.0, tvOS 16.0, *))
+	{
+		UIScreen *screen = hdr_layer_screen(layer);
+
+		if (screen)
+		{
+			now = (float)screen.currentEDRHeadroom;
+			potential = (float)screen.potentialEDRHeadroom;
+		}
+	}
+#elif HALO_NATIVE_MAC
+	{
+		NSScreen *screen = hdr_layer_screen(layer);
+
+		if (screen)
+		{
+			now = (float)screen.maximumExtendedDynamicRangeColorComponentValue;
+			potential = (float)screen.maximumPotentialExtendedDynamicRangeColorComponentValue;
+		}
+	}
+#endif
+	if (hdr_forced_headroom > 0.0f)
+		now = potential = hdr_forced_headroom;
+	atomic_store(&hdr_current, now);
+	atomic_store(&hdr_potential, potential);
+	atomic_store(&hdr_external_output, external);
+	/* (the gate reads a level's first answer once: closed until the first reading, not at a placeholder 1.0) */
+	atomic_store(&hdr_watching, 1);
+	if (fabsf(now - logged_now) >= 0.05f || potential != logged_potential || external != logged_external)
+	{
+		logged_now = now;
+		logged_potential = potential;
+		logged_external = external;
+		platform_log("Metal: hdr: headroom %.2f, potential %.2f%s; the gate is %s", (double)now, (double)potential,
+			external ? ", an external output is connected" : "", host_hdr_output() ? "open" : "closed");
+	}
+}
+
+/* starts the once-a-second headroom poll (the first layer setup); debug.hdr_ceiling and debug.hdr_headroom are read
+here once */
+static void hdr_watch_start(void)
+{
+	static dispatch_source_t timer;
+	static _Atomic(int) started;
+
+	if (atomic_exchange(&started, 1))
+		return;
+	hdr_ceiling = (float)host_config_real("debug.hdr_ceiling", HDR_CEILING);
+	if (hdr_ceiling < 1.0f || hdr_ceiling > HDR_RANGE)
+		hdr_ceiling = HDR_CEILING;
+	hdr_forced_headroom = (float)host_config_real("debug.hdr_headroom", 0.0);
+	timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+	dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC, NSEC_PER_SEC / 10);
+	dispatch_source_set_event_handler(timer, ^{ hdr_headroom_poll(); });
+	dispatch_resume(timer);
+}
+
+/* the layer's extended-range state follows its format: a float layer asks for extended-range content, is tagged extended
+sRGB (the curve the game's pixels already use, so values to 1.0 are today's picture) and, on OS 26 and later, asks for
+CADynamicRangeHigh (left at standard, an iPhone's OLED panel gave it no headroom); any other format has all three
+undone. Main thread. */
+static void hdr_layer_configure(CAMetalLayer *shown)
+{
+#if !TARGET_OS_VISION
+	BOOL on = shown.pixelFormat == MTLPixelFormatRGBA16Float;
+	char state[160];
+
+	if (shown == layer)
+		atomic_store(&hdr_layer_float, on);
+
+#if !TARGET_OS_TV
+	if (@available(iOS 16.0, macOS 10.11, macCatalyst 16.0, *))
+	{
+		if (shown.wantsExtendedDynamicRangeContent == on)
+			return;
+		shown.wantsExtendedDynamicRangeContent = on;
+	}
+#endif
+	if (@available(iOS 26.0, tvOS 26.0, macOS 26.0, macCatalyst 26.0, *))
+		shown.preferredDynamicRange = on ? CADynamicRangeHigh : CADynamicRangeStandard;
+	if (on)
+	{
+		CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB);
+
+		shown.colorspace = space;
+		CGColorSpaceRelease(space);
+	}
+	else
+		shown.colorspace = NULL;
+	hdr_layer_describe(shown, state, sizeof(state));
+	platform_log("Metal: hdr: layer %p extended range %s: %s", (__bridge void *)shown, on ? "on" : "off", state);
+#else
+	(void)shown;
+#endif
+}
+
 /* the built-in layer's format as last asked (layer_format_follow), and the formats it refused */
 static MTLPixelFormat layer_format_asked = MTLPixelFormatBGRA8Unorm;
+/* layer_format_asked as other threads may read it (host_hdr_state, for performance reports) */
+static _Atomic(uint32_t) layer_format_reported = MTLPixelFormatBGRA8Unorm;
 static _Atomic(uint32_t) layer_formats_refused;
+
+static uint32_t layer_format_bit(MTLPixelFormat format);
+
+static BOOL hdr_float_layer_refused(void)
+{
+	return (atomic_load(&layer_formats_refused) & layer_format_bit(MTLPixelFormatRGBA16Float)) != 0;
+}
+
+/* HDR light sources' gate (hdr_light.h): the built-in output can show the float scene above white. Its screen's
+potential headroom (read before any format change: an iPhone reports it without the layer opting in, a Mac window's
+screen likewise) is at least HDR_GATE_POTENTIAL, no external output is connected, and the float layer has not been
+refused. The game asks at each level load. Any thread. */
+int host_hdr_output(void)
+{
+#if (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_SIMULATOR) || HALO_NATIVE_MAC
+	return atomic_load(&hdr_watching) && atomic_load(&hdr_potential) >= HDR_GATE_POTENTIAL &&
+		!atomic_load(&hdr_external_output) && !hdr_float_layer_refused();
+#else
+	return 0;
+#endif
+}
 
 static uint32_t layer_format_bit(MTLPixelFormat format)
 {
@@ -1370,7 +1583,7 @@ static const char *pixel_format_name(MTLPixelFormat format)
 /* Creation and upload must agree: an accepted format needs storage on its first upload. */
 static BOOL format_supported(const struct gpu_texture_description *description)
 {
-	if (description->format == GPU_FORMAT_SCENE_COLOR)
+	if (gpu_format_scene_role(description->format))
 		return description->usage == GPU_USAGE_RENDER_TARGET;
 	if (description->format == GPU_FORMAT_BGRA8 || description->format == GPU_FORMAT_DEPTH_STENCIL)
 		return YES;
@@ -1391,6 +1604,8 @@ static MTLPixelFormat texture_format(const struct gpu_texture_description *descr
 		return MTLPixelFormatDepth32Float_Stencil8;
 	if (description->format == GPU_FORMAT_SCENE_COLOR)
 		return scene_format;
+	if (description->format == GPU_FORMAT_SCENE_HDR)
+		return MTLPixelFormatRGBA16Float;
 	if (description->format == GPU_FORMAT_ASTC4X4)
 		return MTLPixelFormatASTC_4x4_LDR;
 	/* compressed_textures and upscaled_format's BC7 are set only where these exist */
@@ -1562,9 +1777,9 @@ static gpu_texture gpu_metal_texture_create(const struct gpu_texture_description
 		{
 			record->texture = texture_storage(record);
 			target_zero(record->texture);
-			if (description->format == GPU_FORMAT_SCENE_COLOR)
+			if (gpu_format_scene_role(description->format))
 			{
-				atomic_fetch_add(&scene_color_targets, 1);
+				scene_targets_count(record->texture.pixelFormat, 1);
 				atomic_store(&warm_formats_dirty, 1);
 			}
 		}
@@ -1653,9 +1868,9 @@ static void gpu_metal_texture_destroy(gpu_texture texture)
 		{
 			MetalTexture *record = texture_record(texture);
 
-			if (record && record->texture && record->description.format == GPU_FORMAT_SCENE_COLOR)
+			if (record && record->texture && gpu_format_scene_role(record->description.format))
 			{
-				atomic_fetch_sub(&scene_color_targets, 1);
+				scene_targets_count(record->texture.pixelFormat, -1);
 				atomic_store(&warm_formats_dirty, 1);
 			}
 			if (record)
@@ -1695,7 +1910,7 @@ little-endian uint32) and then the texture's bytes, rows from the top. NNNNN cou
 static uint32_t scene_read_converted(MetalTexture *record, void *pixels, unsigned long width, unsigned long height)
 {
 	MTLPixelFormat format = record->texture.pixelFormat;
-	unsigned long bytes = format == MTLPixelFormatRGB10A2Unorm ? 4 : 8, index;
+	unsigned long bytes = format == MTLPixelFormatRGB10A2Unorm ? 4 : 8;
 	id<MTLBuffer> staging = [device newBufferWithLength:width * height * bytes options:MTLResourceStorageModeShared];
 	id<MTLBlitCommandEncoder> blit;
 	unsigned char *out = pixels;
@@ -1717,53 +1932,7 @@ static uint32_t scene_read_converted(MetalTexture *record, void *pixels, unsigne
 		commit(NO);
 		[waited waitUntilCompleted];
 	}
-	for (index = 0; index < width * height; index++)
-	{
-		float rgba[4];
-		int channel;
-
-		if (code == 1)
-		{
-			const _Float16 *half = (const _Float16 *)staging.contents + index * 4;
-
-			for (channel = 0; channel < 4; channel++)
-				rgba[channel] = (float)half[channel];
-		}
-		else if (code == 2)
-		{
-			const uint16_t *word = (const uint16_t *)staging.contents + index * 4;
-
-			for (channel = 0; channel < 4; channel++)
-				rgba[channel] = (float)word[channel] / 65535.0f;
-		}
-		else if (code == 3)
-		{
-			uint32_t word = ((const uint32_t *)staging.contents)[index];
-
-			rgba[0] = (float)(word & 0x3ff) / 1023.0f;
-			rgba[1] = (float)((word >> 10) & 0x3ff) / 1023.0f;
-			rgba[2] = (float)((word >> 20) & 0x3ff) / 1023.0f;
-			rgba[3] = (float)(word >> 30) / 3.0f;
-		}
-		else
-		{
-			/* BGRA10_XR: each 16-bit word holds 10 bits in its top bits, (value - 384) / 510 */
-			const uint16_t *word = (const uint16_t *)staging.contents + index * 4;
-
-			rgba[2] = ((float)(word[0] >> 6) - 384.0f) / 510.0f;
-			rgba[1] = ((float)(word[1] >> 6) - 384.0f) / 510.0f;
-			rgba[0] = ((float)(word[2] >> 6) - 384.0f) / 510.0f;
-			rgba[3] = ((float)(word[3] >> 6) - 384.0f) / 510.0f;
-		}
-		for (channel = 0; channel < 4; channel++)
-		{
-			float value = rgba[channel];
-
-			value = value != value || value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
-			/* BGRA order out */
-			out[index * 4 + (channel == 0 ? 2 : channel == 2 ? 0 : channel)] = (unsigned char)(value * 255.0f + 0.5f);
-		}
-	}
+	scene_readback_to_bgra8(code, staging.contents, out, width * height);
 	if (screenshot_raw)
 		host_config_string("debug.screenshot_directory", "", directory, sizeof(directory));
 	if (screenshot_raw && *directory)
@@ -3174,11 +3343,95 @@ static id<MTLTexture> dither_noise;
 
 /* The guest commits the effective mode and switch before rendering, including unsaved previews. */
 static BOOL crt_enabled;
+
 static void gpu_metal_set_crt(int enabled)
 {
 	if (crt_enabled != (enabled != 0))
 		platform_log("Metal: CRT effect %s", enabled ? "on" : "off");
 	crt_enabled = enabled != 0;
+}
+
+/* the limit the frames use, eased toward min(polled headroom, ceiling) once a frame (hdr_limit_ease): the headroom
+is polled once a second while iOS ramps it over about a second after the layer goes float or the player changes the
+brightness, so the picture's ceiling rises smoothly instead of in one-second steps. A drop applies at once: the
+display would clip anything above it anyway. */
+static _Atomic(float) hdr_limit_eased = 1.0f;
+
+/* a step of SECONDS from now toward target: the drop at once, the rise closing the gap with a time constant of
+HDR_LIMIT_EASE_SECONDS whatever the frame rate (about 8% of it a frame at 60 Hz, 4% at 120) */
+#define HDR_LIMIT_EASE_SECONDS 0.2f
+static float hdr_limit_step(float now, float target, float seconds)
+{
+	if (target <= now)
+		return target;
+	now += (target - now) * (1.0f - expf(-fmaxf(seconds, 0.0f) / HDR_LIMIT_EASE_SECONDS));
+	return target - now < 0.001f ? target : now;
+}
+
+/* the present pass, once a frame (render thread): the step is the time since the last present, at most a quarter
+second (the first frame, or one after a stall, takes a quarter second's step) */
+static void hdr_limit_ease(void)
+{
+	static CFTimeInterval last;
+	CFTimeInterval now = CACurrentMediaTime();
+	float target = fmaxf(fminf(atomic_load(&hdr_current), hdr_ceiling), 1.0f);
+	float seconds = last > 0.0 && now > last ? fminf((float)(now - last), 0.25f) : 0.25f;
+
+	last = now;
+	atomic_store(&hdr_limit_eased, hdr_limit_step(atomic_load(&hdr_limit_eased), target, seconds));
+}
+
+/* the present limit for a pass writing target, in linear light: the eased min(current headroom, ceiling) for the float
+layer's format, 1.0 for any other (a unorm target clamps there as it is written) */
+static float hdr_present_limit(MTLPixelFormat target)
+{
+	if (target != MTLPixelFormatRGBA16Float)
+		return 1.0f;
+	return atomic_load(&hdr_limit_eased);
+}
+
+float host_hdr_limit(void)
+{
+	return hdr_present_limit(atomic_load(&hdr_layer_float) ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm);
+}
+
+void host_hdr_state(int *active, const char **layer_format, float *headroom, float *limit)
+{
+	int on = atomic_load(&hdr_layer_float);
+
+	*active = on;
+	*layer_format = pixel_format_name(on ? MTLPixelFormatRGBA16Float : (MTLPixelFormat)atomic_load(&layer_format_reported));
+	*headroom = atomic_load(&hdr_current);
+	*limit = host_hdr_limit();
+}
+
+/* a picture's scale, carried by the texture itself (an associated object): MetalFX's output when it scaled the HDR
+scene divided by HDR_RANGE (upscale_into; its Perceptual mode takes values in [0, 1]) holds HDR_RANGE, and the passes
+that read it scale it back up; every other picture holds none, 1. Set on each picture upscale_into returns, so a
+texture used again carries its new scale */
+static char hdr_picture_scale_key;
+
+static void hdr_picture_scale_set(id<MTLTexture> picture, float scale)
+{
+	if (picture)
+		objc_setAssociatedObject(picture, &hdr_picture_scale_key, scale == 1.0f ? nil : @(scale),
+			OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static float hdr_picture_scale(id<MTLTexture> picture)
+{
+	NSNumber *scale = picture ? objc_getAssociatedObject(picture, &hdr_picture_scale_key) : nil;
+
+	return scale ? scale.floatValue : 1.0f;
+}
+
+/* the present and upscale passes' parameters for a pass reading picture and writing target: x the largest encoded
+value (hdr_present_limit, sRGB encoded), z the picture's scale (hdr_picture_scale) */
+static void hdr_cap_parameters(MTLPixelFormat target, id<MTLTexture> picture, float cap[4])
+{
+	cap[0] = hdr_srgb_encode(hdr_present_limit(target));
+	cap[1] = cap[3] = 0.0f;
+	cap[2] = hdr_picture_scale(picture);
 }
 
 static id<MTLSamplerState> present_sampler;
@@ -3195,6 +3448,14 @@ static NSString *const utility_source =
 	"}\n"
 	"fragment float4 clear_fragment(constant float4 &color [[buffer(0)]]) { return color; }\n"
 	"struct PresentOut { float4 position [[position]]; float2 coordinates; };\n"
+	/* probe-region: picture-fragments */
+	/* HDR light sources (hdr_cap_parameters): the picture times its scale (z: HDR_RANGE for a picture MetalFX scaled on
+	the scene divided by HDR_RANGE, else 1), limited per channel to the encoded present limit (x); negative values go to
+	zero */
+	"static float3 hdr_limit(float3 c, float4 hdr)\n"
+	"{\n"
+	"\treturn min(max(c * hdr.z, 0.0), hdr.x);\n"
+	"}\n"
 	"vertex PresentOut present_vertex(uint id [[vertex_id]])\n"
 	"{\n"
 	"\tPresentOut out;\n"
@@ -3204,9 +3465,9 @@ static NSString *const utility_source =
 	"\treturn out;\n"
 	"}\n"
 	"fragment float4 present_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]],\n"
-	"\tsampler linear [[sampler(0)]])\n"
+	"\tsampler linear [[sampler(0)]], constant float4 &hdr [[buffer(1)]])\n"
 	"{\n"
-	"\treturn float4(picture.sample(linear, in.coordinates).rgb, 1.0);\n"
+	"\treturn float4(hdr_limit(picture.sample(linear, in.coordinates).rgb, hdr), 1.0);\n"
 	"}\n"
 	/* display.scene_precision: the present pass from a picture with more bits than the drawable. Two blue-noise masks
 	(blue_noise.h, fixed: a changing pattern is moving grain on a TV and noise a video encoder never stops coding)
@@ -3215,9 +3476,12 @@ static NSString *const utility_source =
 	(dither.y 1): the darkest sixteen 8-bit levels left to right, the top third rounded to 8 bits, the middle third as
 	the frame holds it, the bottom third dithered */
 	"fragment float4 present_dither_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]],\n"
-	"\tsampler linear [[sampler(0)]], texture2d<float> noise [[texture(1)]], constant float4 &dither [[buffer(0)]])\n"
+	"\tsampler linear [[sampler(0)]], texture2d<float> noise [[texture(1)]], constant float4 &dither [[buffer(0)]],\n"
+	"\tconstant float4 &hdr [[buffer(1)]])\n"
 	"{\n"
-	"\tfloat3 color = picture.sample(linear, in.coordinates).rgb;\n"
+	/* (HDR light sources' present limit as present_fragment's: a float picture can reach this pass, into a 10-bit
+	drawable when the float layer was refused, or in the frames before main applies it) */
+	"\tfloat3 color = hdr_limit(picture.sample(linear, in.coordinates).rgb, hdr);\n"
 	"\tbool dithered = true;\n"
 	"\tif (dither.y > 0.5)\n"
 	"\t{\n"
@@ -3249,10 +3513,12 @@ static NSString *const utility_source =
 	texture coordinates, zw its outermost texel centers (2 for a whole
 	texture, which leaves every coordinate as it was) */
 	"fragment float4 upscale_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]],\n"
-	"\tsampler linear [[sampler(0)]], constant float4 &content [[buffer(0)]])\n"
+	"\tsampler linear [[sampler(0)]], constant float4 &content [[buffer(0)]], constant float4 &hdr [[buffer(1)]])\n"
 	"{\n"
-	"\treturn picture.sample(linear, min(in.coordinates * content.xy, content.zw));\n"
+	"\tfloat4 c = picture.sample(linear, min(in.coordinates * content.xy, content.zw));\n"
+	"\treturn float4(hdr_limit(c.rgb, hdr), c.a);\n"
 	"}\n"
+	/* probe-region-end: picture-fragments */
 	/* a multisampled target's samples given its texture's pixels
 	(multisample_fill) */
 	"fragment float4 fill_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]])\n"
@@ -4418,8 +4684,8 @@ static struct warm_formats warm_formats_now(void)
 
 /* The color formats the targets of the scene's kind have in force (a line's SHADER_RECORD_TARGET_SCENE: the back
 buffer in every layer and the scene's copy, d3d8_device.c scene_kind_surface): the scene's color format, and BGRA8
-beside it, because the layers and the copy that do not take a higher precision stay BGRA8 and the backend is not
-told which of them are alive. The one place that maps the kind to formats: when more layers take the scene's
+beside it, because the layers that do not take a higher precision (the stereo eyes, a foveated eye) stay BGRA8 and
+the backend is not told which of them are alive. The one place that maps the kind to formats: when more layers take the scene's
 format, or the backend learns which are alive, this changes and no list does. Returns how many, at most 2. */
 static unsigned scene_kind_formats(const struct warm_formats *formats, MTLPixelFormat colors[2])
 {
@@ -6494,7 +6760,7 @@ static void gpu_metal_traced_shadows_resolve(gpu_texture color, gpu_texture dept
 			return;
 		}
 		if (!term_record || !term_record->texture || (color_record->description.format != GPU_FORMAT_BGRA8 &&
-			color_record->description.format != GPU_FORMAT_SCENE_COLOR) ||
+			!gpu_format_scene_role(color_record->description.format)) ||
 			term_record->description.format != GPU_FORMAT_BGRA8 || term_record->samples ||
 			depth_record->description.format != GPU_FORMAT_DEPTH_STENCIL || foveation_map(color_record) ||
 			foveation_map(depth_record) || term_record->texture.width != color_record->texture.width ||
@@ -8894,6 +9160,7 @@ static void frame_load_draw(id<MTLTexture> picture)
 		[load setRenderPipelineState:quad_pipeline(present_fragment, frame_load_target.pixelFormat)];
 		[load setFragmentTexture:picture atIndex:0];
 		[load setFragmentSamplerState:present_sampler atIndex:0];
+		{ float cap[4]; hdr_cap_parameters(frame_load_target.pixelFormat, picture, cap); [load setFragmentBytes:cap length:sizeof(cap) atIndex:1]; }
 		[load drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 		host_perf_metal_end(perf_token, load);
 		[load endEncoding];
@@ -10658,7 +10925,8 @@ static void scene_scaler_encode(id<MTLTexture> color, NSUInteger content_width, 
 static MTLPixelFormat metalfx_refused_format = MTLPixelFormatInvalid;
 static id<MTLTexture> scaler_float;
 
-static id<MTLTexture> scaler_input(id<MTLTexture> picture)
+/* (scale: 1 copies the picture as it is; HDR light sources' scene goes in times 1 / HDR_RANGE, hdr_picture_scale) */
+static id<MTLTexture> scaler_input(id<MTLTexture> picture, float scale)
 {
 	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
 	id<MTLRenderCommandEncoder> encoder;
@@ -10679,11 +10947,26 @@ static id<MTLTexture> scaler_input(id<MTLTexture> picture)
 	encoder = [command_buffer() renderCommandEncoderWithDescriptor:pass];
 	if (metal_debug)
 		encoder.label = @"MetalFX input";
-	[encoder setRenderPipelineState:quad_pipeline(copy_function, MTLPixelFormatRGBA16Float)];
-	[encoder setFragmentTexture:picture atIndex:0];
-	[encoder setFragmentBytes:offset length:sizeof(offset) atIndex:0];
+	if (scale == 1.0f)
+	{
+		[encoder setRenderPipelineState:quad_pipeline(copy_function, MTLPixelFormatRGBA16Float)];
+		[encoder setFragmentTexture:picture atIndex:0];
+		[encoder setFragmentBytes:offset length:sizeof(offset) atIndex:0];
+	}
+	else
+	{
+		/* (present_fragment's limit with no cap: the picture times scale, same size, texel centers) */
+		float parameters[4] = { 1.0e6f, 0.0f, scale, 0.0f };
+
+		[encoder setRenderPipelineState:quad_pipeline(present_fragment, MTLPixelFormatRGBA16Float)];
+		[encoder setFragmentTexture:picture atIndex:0];
+		[encoder setFragmentSamplerState:present_sampler atIndex:0];
+		[encoder setFragmentBytes:parameters length:sizeof(parameters) atIndex:1];
+	}
 	[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 	[encoder endEncoding];
+	/* (a picture scaled down says so, should it reach a pass without MetalFX) */
+	hdr_picture_scale_set(scaler_float, 1.0f / scale);
 	return scaler_float;
 }
 #endif
@@ -10698,12 +10981,21 @@ static id<MTLTexture> upscale_into(id<MTLTexture> back_buffer, NSUInteger conten
 #ifdef HAVE_METALFX
 	if (@available(iOS 16.0, tvOS 16.0, visionOS 1.0, *))
 	{
+		BOOL hdr_scene = NO;
+
 		if (!metalfx_wanted || (long)content_width >= width || (long)content_height >= height)
 			return back_buffer;
 		/* a scene format the scaler refused (display.scene_precision's RGBA16Unorm: MetalFX does not document it)
 		is converted to RGBA16Float first, which it takes */
 		if (metalfx_refused_format != MTLPixelFormatInvalid && back_buffer.pixelFormat == metalfx_refused_format)
-			back_buffer = scaler_input(back_buffer);
+			back_buffer = scaler_input(back_buffer, 1.0f);
+		/* HDR light sources: MetalFX's Perceptual mode takes [0, 1], so the float scene goes in divided by HDR_RANGE and
+		the passes that read the output scale it back (hdr_cap_parameters) */
+		if (back_buffer.pixelFormat == MTLPixelFormatRGBA16Float && layer_format_asked == MTLPixelFormatRGBA16Float)
+		{
+			back_buffer = scaler_input(back_buffer, 1.0f / HDR_RANGE);
+			hdr_scene = YES;
+		}
 		if (!upscaler || upscaler.inputWidth != back_buffer.width || upscaler.inputHeight != back_buffer.height ||
 			upscaler.outputWidth != (NSUInteger)width || upscaler.outputHeight != (NSUInteger)height ||
 			upscaler.colorTextureFormat != back_buffer.pixelFormat)
@@ -10726,7 +11018,7 @@ static id<MTLTexture> upscale_into(id<MTLTexture> back_buffer, NSUInteger conten
 				platform_log("Metal: MetalFX's spatial scaler refuses %s; the picture is converted to rgba16f for it",
 					pixel_format_name(back_buffer.pixelFormat));
 				metalfx_refused_format = back_buffer.pixelFormat;
-				back_buffer = scaler_input(back_buffer);
+				back_buffer = scaler_input(back_buffer, 1.0f);
 				descriptor.colorTextureFormat = back_buffer.pixelFormat;
 				descriptor.outputTextureFormat = back_buffer.pixelFormat;
 				upscaler = [descriptor newSpatialScalerWithDevice:device];
@@ -10747,7 +11039,9 @@ static id<MTLTexture> upscale_into(id<MTLTexture> back_buffer, NSUInteger conten
 			platform_log("Metal: MetalFX scales %lux%lu up to %ldx%ld", (unsigned long)back_buffer.width,
 				(unsigned long)back_buffer.height, width, height);
 		}
-		if (!output || (output.usage & upscaler.outputTextureUsage) != upscaler.outputTextureUsage ||
+		/* (with the HDR scene scaled down, never straight into the caller's texture: the HUD draws there next, and only
+		the pass that copies the scaler's own texture over scales the picture back up, hdr_cap_parameters) */
+		if (hdr_scene || !output || (output.usage & upscaler.outputTextureUsage) != upscaler.outputTextureUsage ||
 			output.pixelFormat != upscaled.pixelFormat || (long)output.width != width || (long)output.height != height)
 			output = upscaled;
 		/* With timing, MetalFX runs in its own command buffer and is measured
@@ -10755,6 +11049,7 @@ static id<MTLTexture> upscale_into(id<MTLTexture> back_buffer, NSUInteger conten
 		if (!host_perf_hooks_dynamic_enabled())
 			host_perf_metal_unavailable(HOST_PERF_UPSCALE);
 		scene_scaler_encode(back_buffer, content_width, content_height, output);
+		hdr_picture_scale_set(output, hdr_scene ? HDR_RANGE : 1.0f);
 		return output;
 	}
 #endif
@@ -11151,6 +11446,7 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 		else
 		{
 			[encoder setFragmentBytes:content length:sizeof(content) atIndex:0];
+			{ float cap[4]; hdr_cap_parameters(target.pixelFormat, picture, cap); [encoder setFragmentBytes:cap length:sizeof(cap) atIndex:1]; }
 			[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 		}
 		pass_commands++;
@@ -11180,6 +11476,7 @@ static void layer_format_follow(MTLPixelFormat wanted)
 	if (wanted == layer_format_asked || !target)
 		return;
 	layer_format_asked = wanted;
+	atomic_store(&layer_format_reported, (uint32_t)wanted);
 	host_main_async(^{
 		MTLPixelFormat reported = MTLPixelFormatInvalid;
 
@@ -11196,11 +11493,17 @@ static void layer_format_follow(MTLPixelFormat wanted)
 		{
 			atomic_fetch_or(&layer_formats_refused, layer_format_bit(wanted));
 			target.pixelFormat = MTLPixelFormatBGRA8Unorm;
-			platform_log("Metal: the layer reports %s (%lu) for %s; the output stays bgra8", pixel_format_name(reported),
-				(unsigned long)reported, pixel_format_name(wanted));
+			hdr_layer_configure(target);
+			platform_log("Metal: the layer reports %s (%lu) for %s; the output stays bgra8%s", pixel_format_name(reported),
+				(unsigned long)reported, pixel_format_name(wanted), wanted == MTLPixelFormatRGBA16Float ?
+				" until the next frame asks for the 10-bit layer, and HDR stays off from the next level" : "");
 		}
 		else
+		{
 			platform_log("Metal: the layer is %s (%lu)", pixel_format_name(wanted), (unsigned long)wanted);
+			/* (the float layer is the extended-range one, and any other is not: HDR light sources) */
+			hdr_layer_configure(target);
+		}
 	});
 }
 
@@ -11237,6 +11540,7 @@ static uint32_t present_frame(gpu_texture back_buffer)
 		/* (the frame's slot first: frame_begin resets perf_group, and a frame whose first command is its present
 		would otherwise lose the HUD group set here) */
 		frame_begin();
+		hdr_limit_ease();
         perf_group = HOST_PERF_HUD;
         static BOOL perf_capability_noted;
         if (host_perf_hooks_dynamic_enabled()) {
@@ -11480,6 +11784,7 @@ static uint32_t present_frame(gpu_texture back_buffer)
 				(double)width, (double)height, 0.0, 1.0 }];
 			[present setFragmentTexture:picture atIndex:0];
 			[present setFragmentSamplerState:present_sampler atIndex:0];
+			{ float cap[4]; hdr_cap_parameters(target.pixelFormat, picture, cap); [present setFragmentBytes:cap length:sizeof(cap) atIndex:1]; }
 			[present drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 			host_perf_metal_end(perf_token, present);
 			[present endEncoding];
@@ -12164,6 +12469,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 			layer.device = device;
 			layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
 			layer.framebufferOnly = YES;
+			hdr_watch_start();
 			layer_format = layer.pixelFormat;
 			gpu_metal_presentation_configure(layer);
 #if TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST)

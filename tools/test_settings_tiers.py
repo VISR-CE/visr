@@ -28,6 +28,8 @@ FILE_ONLY_PLAYER = {
     'display.shadow_batching', 'display.per_pixel_lighting', 'display.point_light_highlight',
     'display.point_light_limit', 'display.soft_particles', 'display.ambient_occlusion',
     'display.shadow_props', 'display.ui_redraw', 'display.ui_redraw_pictures', 'display.upscaled_textures_memory',
+    # HDR light sources: a VIDEO row waits on the decision whether HDR has one or is automatic in Enhanced
+    'display.hdr',
     # frame timing (candidates for tuning, not yet decided)
     'display.frame_deadline', 'display.late_look', 'display.frame_source',
     'display.frames_in_flight', 'display.frame_spacing',

@@ -16,6 +16,7 @@ Register values are clamped to [-1, 1] between stages, as on the hardware.
 */
 
 #include "xgpu.h"
+#include "hdr_light.h"
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
 #include "gpu_uniforms.h"
 
@@ -444,6 +445,16 @@ static void dot_input(struct xgpu_text *text, const DWORD *state, int stage)
 static void sample(struct xgpu_text *text, const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key,
 	int stage, const char *coordinates)
 {
+	/* HDR light sources (hdr_light.h): a draw that samples the float scene's targets reads them as the 8-bit targets
+	they replace, clamped to [0, 1], so the game's passes over the scene compute what they did on an SDR scene. The
+	first pass of a HUD screen effect (XGPU_HDR_RANGE_IN) reads the scene scaled into [0, 1] by 1 / HDR_RANGE instead, and the effect's
+	last pass (XGPU_HDR_RANGE_OUT) scales its result back, so a zoom's mask and warp keep the scene above white */
+	int clamped = dialect->msl && (key->hdr & XGPU_HDR_STAGE_SCENE(stage));
+	/* (only the stages that read the scene: a mask or noise bitmap is neither clamped nor scaled) */
+	int scaled = clamped && (key->hdr & XGPU_HDR_RANGE_IN);
+
+	if (clamped)
+		xgpu_text_append(text, "clamp(");
 	switch (key->sampler_type[stage])
 	{
 	case _xgpu_sampler_3d:
@@ -471,6 +482,8 @@ static void sample(struct xgpu_text *text, const struct nv2a_dialect *dialect, c
 	if (dialect->shader_lod_bias)
 		xgpu_text_append(text, ", texture_lod_bias[%d]", stage);
 	xgpu_text_append(text, ")");
+	if (clamped)
+		xgpu_text_append(text, scaled ? " * vec4(vec3(1.0 / %.1f), 1.0), 0.0, 1.0)" : ", 0.0, 1.0)", (double)HDR_RANGE);
 }
 
 static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key, int stage)
@@ -1028,6 +1041,12 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\t}\n");
 	}
 	xgpu_text_append(&text, "\tfragment_color = clamp(result, 0.0, 1.0);\n");
+	if (dialect->msl && (key->hdr & XGPU_HDR_LAMP) && (final_abcd || final_efg))
+		xgpu_text_append(&text, "\tfragment_color.rgb = max(result.rgb + fD * (hdr_gain.x - 1.0), 0.0);\n");
+	if (dialect->msl && (key->hdr & XGPU_HDR_RANGE_OUT))
+		xgpu_text_append(&text, "\tfragment_color.rgb *= %.1f;\n", (double)HDR_RANGE);
+	if (dialect->msl && (key->hdr & XGPU_HDR_GAIN))
+		xgpu_text_append(&text, "\tfragment_color.rgb *= hdr_gain.x;\n");
 	if (dialect->msl)
 	{
 		/* (a depth that is not finite, from a NaN interpolant, is the far

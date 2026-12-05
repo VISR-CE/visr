@@ -53,6 +53,13 @@ capture's header and a replay's result.txt (host_main.m) */
 void host_render_identity(char *text, size_t size);
 /* the present pass's dither on or off as the game runs (debug.present_dither, the knob chord; gpu_metal.m) */
 void host_present_dither_set(int on);
+/* HDR light sources: 1 when the built-in output can show the float scene above white (gpu_metal.m, hdr_light.h) */
+int host_hdr_output(void);
+/* the built-in output's present limit in linear light (gpu_metal.m) */
+float host_hdr_limit(void);
+/* HDR light sources as they are in force now, for performance reports (gpu_metal.m): whether the presented layer is
+float, its pixel format's name, the display's current headroom and the present limit (both multiples of SDR white) */
+void host_hdr_state(int *active, const char **layer_format, float *headroom, float *limit);
 void host_ios_touch_initialize(void);
 void host_ios_prepare_assets(const char *documents);
 /* The import window stays up while the guest prepares pictures in flat offscreen frames. */

@@ -76,6 +76,24 @@ assert problems(network_profile(0, 16))[0] == []
 refused(network_profile(64, 32), "must not exceed network.player_capacity")
 refused(network_profile(16).replace("[network]", "[variable.network]"), "holds only [variable.display]")
 
+# HDR light sources need the 16-bit scene in the same workload context
+def hdr_profile(display, variable=""):
+    text = GOOD.replace("[display]", "[display]\n" + display)
+    if variable:
+        text += "[variable.display]\n" + variable + "\n"
+    for name in ["display." + line.split(" =")[0] for line in display.splitlines()] + \
+            ["variable.display." + line.split(" =")[0] for line in variable.splitlines()]:
+        text += f'[evidence."{name}"]\nbasis = "assumed"\nwhy = "A value for the HDR light sources rule test."\n'
+    return text
+
+
+assert problems(hdr_profile("scene_precision = 16\nhdr_capable = true", "hdr_capable = false"))[0] == []
+assert problems(hdr_profile("scene_precision = 16\nhdr_capable = true"))[0] == []
+assert problems(hdr_profile("scene_precision = 16\nhdr_capable = true", "scene_precision = 8\nhdr_capable = false"))[0] == []
+refused(hdr_profile("hdr_capable = true", "hdr_capable = false"), "needs display.scene_precision = 16")
+refused(hdr_profile("scene_precision = 8\nhdr_capable = true", "hdr_capable = false"), "needs display.scene_precision = 16")
+refused(hdr_profile("scene_precision = 16\nhdr_capable = true", "scene_precision = 8"), "set [variable.display] hdr_capable = false")
+
 # every value says why; a measured one says where; evidence for nothing is a slip
 refused(GOOD.replace("[display]", "[display]\nshadow_map_size = 256"), 'display.shadow_map_size needs an [evidence."display.shadow_map_size"]')
 refused(GOOD.replace('source = "Box runs of b30, 2026-10-12"\n', ""), "a measured value needs source")

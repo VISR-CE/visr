@@ -35,12 +35,16 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_warm_remember",
         "hud_layer_blend_form",
         "stereo_hud_layer_expected", "shader_list_warm_role_forms",
+        "hdr_role_flags",
+        "shader_list_warm_hdr_form",
         "shader_list_pipeline_read",
         "per_pixel_lighting",
         "halo_shader_list_warm",
     ))
     host_prepare = probe_source.function_in(source, "shader_list_host_prepare")
-    actual = host_prepare + "\n" + actual
+    hdr_flags = "".join(probe_source.macro("port/linux/src/xgpu.h", name) + "\n" for name in (
+        "XGPU_HDR_GAIN", "XGPU_HDR_RANGE_IN", "XGPU_HDR_RANGE_OUT", "XGPU_HDR_LAMP", "XGPU_HDR_STAGE_SCENE"))
+    actual = hdr_flags + host_prepare + "\n" + actual
     probe = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -72,6 +76,7 @@ struct nv2a_pixel_shader_key {
     unsigned int lighting_program[2];
     unsigned int traced_shadow;
     unsigned int light_visibility;
+    unsigned int hdr;
 };
 #define NV2A_PIXEL_SHADER_KEY_BASE_SIZE offsetof(struct nv2a_pixel_shader_key, alpha_test_samples)
 #define NV2A_PIXEL_SHADER_KEY_SAMPLES_SIZE offsetof(struct nv2a_pixel_shader_key, lighting_program)
@@ -130,6 +135,12 @@ static long config_scene_integer(const char *key, int scene) {
     return !strcmp(key, "display.traced_lights") && (mode_flags & 512) ? 2 : 0;
 }
 static unsigned int role_forms;
+/* fake: HDR light sources are in force for the level when the case says so (4096) */
+enum scene_role { SCENE_ROLE_8, SCENE_ROLE_16, SCENE_ROLE_HDR };
+static int scene_role_of_settings(int latch) { (void)latch; return mode_flags & 4096 ? SCENE_ROLE_HDR : SCENE_ROLE_16; }
+static int hdr_lamps;
+#define D3DTSS_MAXSTAGES 4
+static void hdr_settings_read(void) {}
 static unsigned int ssao_prepared, soft_prepared;
 #ifdef HALO_ILP32
 static int observation_capture, observation_developer_record;
@@ -254,6 +265,12 @@ void gpu_pipeline_warm(const struct gpu_pipeline_description *description) {
     }
     if (entry->key.light_visibility) {
         assert(entry->key.light_visibility == LIGHT_VISIBILITY_TRACED && (description->roles & SHADER_RECORD_ROLE_DYNAMIC_LIGHT));
+        assert(!description->flags && description->roles == line_roles);
+        role_forms++;
+    }
+    if (entry->key.hdr) {
+        /* HDR light sources' form: the gain of an additive draw in the view's phase, in the line's own roles */
+        assert(entry->key.hdr == 0x01 && (description->roles & SHADER_RECORD_ROLE_HDR) && description->blend);
         assert(!description->flags && description->roles == line_roles);
         role_forms++;
     }
@@ -446,6 +463,12 @@ int main(int argc, char **argv) {
             ("role-hud-mono", entries('1111111111111111', '00') + " 6", "", (1, 1, 1), 2048),
             ("role-every-form", entries('1111111111111111', '00') + " 30", "", (1, 3, 4), 2048 | 256 | 512 | 1024),
             ("role-none-listed", entries('1111111111111111', '00'), "", (1, 1, 1), 2048 | 256 | 512 | 1024),
+            # ROLES 34 an additive draw in the view's HDR phase, into the scene's color (4096: HDR in force)
+            ("role-hdr-gain", entries('1111111111111111', '00').replace("0 1 2 3 15 0 0", "1 1 1 0 15 0 0") + " 34", "",
+             (1, 2, 2), 2048 | 4096),
+            ("role-hdr-off", entries('1111111111111111', '00').replace("0 1 2 3 15 0 0", "1 1 1 0 15 0 0") + " 34", "",
+             (1, 1, 1), 2048),
+            ("role-hdr-not-additive", entries('1111111111111111', '00') + " 34", "", (1, 1, 1), 2048 | 4096),
             ("role-refused", entries('1111111111111111', '00') + " 3", "", (1, 1, 0), 0),
         )
         for defines in ([], ["HALO_ILP32=1"]):

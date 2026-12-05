@@ -683,7 +683,8 @@ tools/test_render_replay.py holds gpu_metal.m's reads against this list. */
 static const char *const capture_backend_settings[] = { "debug.scene_format", "debug.output_format", "debug.metal_scene_park",
 	"debug.visibility_any_sample", "debug.texture_astc", "debug.present_dither", "debug.precision_ramp", "debug.stencil_views",
 	"debug.traced_shadows_refit", "debug.rate_map_test", "debug.frame_load_gpu", "display.scene_precision",
-	"display.frames_in_flight", "display.frame_source", "display.late_start", "display.frame_spacing", "display.frame_deadline" };
+	"display.frames_in_flight", "display.frame_source", "display.late_start", "display.frame_spacing", "display.frame_deadline",
+	"debug.hdr_ceiling", "debug.hdr_headroom" };
 
 /* a window's header text: the build, the device, the output and those settings */
 static void capture_describe(char *text, size_t size)

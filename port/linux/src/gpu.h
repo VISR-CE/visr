@@ -114,12 +114,22 @@ enum
 	copied (between unlike formats as a draw) and read back as BGRA8 (gpu_texture_read). The GL backend
 	makes it BGRA8. Never an upload texture. */
 	GPU_FORMAT_SCENE_COLOR,
+	/* the same role in the float format of HDR light sources (Metal: RGBA16Float, values above 1.0 kept): the scene's
+	targets while HDR is in force for the level (d3d8_device.c, scene_role_wanted). Taken wherever
+	GPU_FORMAT_SCENE_COLOR is; read back clamped to [0, 1] as BGRA8. */
+	GPU_FORMAT_SCENE_HDR,
 };
+
+/* a format with the scene-color role, at either precision */
+static inline int gpu_format_scene_role(uint8_t format)
+{
+	return format == GPU_FORMAT_SCENE_COLOR || format == GPU_FORMAT_SCENE_HDR;
+}
 
 /* a format a color render target can have */
 static inline int gpu_format_color_target(uint8_t format)
 {
-	return format == GPU_FORMAT_BGRA8 || format == GPU_FORMAT_SCENE_COLOR;
+	return format == GPU_FORMAT_BGRA8 || gpu_format_scene_role(format);
 }
 
 /* gpu_texture_description.usage */

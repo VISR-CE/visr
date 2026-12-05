@@ -56,6 +56,11 @@ static const struct knob knob_table[] = {
 	layer, on or off from the next frame (the Apple TV grain check) */
 	{ "scene precision", "display.scene_precision", KNOB_INTEGER, 2, { "8", "16" }, { "8 bits", "16 bits" } },
 	{ "present dither", "debug.present_dither", KNOB_STRING, 2, { "off", "auto" }, { "off", "on" } },
+	/* HDR light sources (hdr_light.h): display.hdr remakes the scene's targets from the next frame (scene_role_wanted);
+	the gain and the lamps change at the next view (hdr_settings_read). A follow-up look's A/B. */
+	{ "HDR", "display.hdr", KNOB_BOOLEAN, 2, { "false", "true" }, { "off", "on" } },
+	{ "HDR gain", "debug.hdr_gain", KNOB_REAL, 2, { "1.0", "1.5" }, { "1.0", "1.5" } },
+	{ "HDR lamps", "debug.hdr_lamps", KNOB_BOOLEAN, 2, { "false", "true" }, { "off", "on" } },
 	/* (display.graphics: per-frame settings change on the next frame; Hardcore's picture size and rate at the next
 	level) */
 	{ "graphics", "display.graphics", KNOB_STRING, 3, { "hardcore", "classic", "enhanced" },

@@ -93,6 +93,7 @@ symbols in this file:
 #include <stdio.h>
 #include <math.h>
 #include "draw_roles.h" /* port/linux/game: the HDR phase's role */
+#include "hdr_api.h" /* port/linux/game: HDR light sources' light cap */
 
 /* ---------- constants */
 
@@ -512,6 +513,8 @@ static void render_window(
 		}
 		rasterizer_decals_end();
 
+		/* port: HDR light sources: the lights' sum held at the present limit before the textures multiply it */
+		rasterizer_hdr_light_cap();
 		structure_render_diffuse_texture();
 
 		rasterizer_decals_begin(_decal_layer_primary);

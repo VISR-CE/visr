@@ -246,6 +246,12 @@ static const struct config_setting config_settings[] =
 		"Bits a channel of the targets that hold the scene's color: 8, or 16 (smooth dark gradients; Metal),\n"
 		"with a 10-bit layer where the display takes one. Changes at a graphics mode switch, and at a map\n"
 		"load into the other workload context. Hardcore keeps 8 (display.graphics).", _tier_derived },
+	{ "display.hdr", _config_boolean, "true", "HALO_HDR", _environment_value, _platform_all,
+		"HDR light sources: lights, fire and the sun go brighter than white where the screen can show it (Enhanced,\n"
+		"in the campaign, on a device whose profile allows it).", _tier_player },
+	{ "display.hdr_capable", _config_boolean, "false", "HALO_HDR_CAPABLE", _environment_value, _platform_all,
+		"The device may run HDR light sources: it holds its tier with the float scene and layer. Needs\n"
+		"display.scene_precision 16 in the same workload context.", _tier_derived },
 	{ "display.effect_limits", _config_string, "\"raised\"", "HALO_EFFECT_LIMITS", _environment_value, _platform_all,
 		"How many bullet holes, scorch marks and blood stains a level keeps, and how\n"
 		"many particles each split-screen player sees of an effect: \"raised\" (default)\n"
@@ -2084,6 +2090,17 @@ static const struct config_setting config_settings[] =
 	{ "debug.screenshot_raw", _config_boolean, "false", "HALO_SCREENSHOT_RAW", _environment_value, _platform_all,
 		"With screenshot_directory: a read of a scene target that is not BGRA8 also saves the target's own values\n"
 		"as rawNNNNN.<format> (for banding analysis)." },
+	{ "debug.hdr_gain", _config_real, "1.5", "HALO_HDR_GAIN", _environment_value, _platform_all,
+		"For tests: the gain additive draws after the level's geometry take with HDR light sources in force (1.0 to the\n"
+		"ceiling; out of range acts as 1.5)." },
+	{ "debug.hdr_ceiling", _config_real, "3.0", "HALO_HDR_CEILING", _environment_value, _platform_all,
+		"For tests: the brightest HDR light sources may make the picture, in SDR whites (1.0 to 4.0; out of range acts\n"
+		"as 3.0)." },
+	{ "debug.hdr_headroom", _config_real, "0.0", "HALO_HDR_HEADROOM", _environment_value, _platform_all,
+		"For tests: stands in for the display's current and potential headroom (a Mac with no EDR screen); 0 reads the\n"
+		"display." },
+	{ "debug.hdr_lamps", _config_boolean, "false", "HALO_HDR_LAMPS", _environment_value, _platform_all,
+		"With HDR light sources in force: self-lit lamps and light strips take the gain too." },
 	{ "debug.screenshot_directory", _config_string, "\"\"", "HALO_SCREENSHOT_DIR", _environment_value, _platform_all,
 		"A folder to save frames to (with screenshot_every); empty none." },
 	{ "debug.shadow_scenery", _config_integer, "0", "HALO_SHADOW_SCENERY", _environment_value, _platform_all,

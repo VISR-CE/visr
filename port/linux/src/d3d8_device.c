@@ -26,7 +26,9 @@ Conventions carried over from the Xbox:
 */
 
 #include "xgpu.h"
+#include "hdr_light.h"
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
+#include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
 #include "quad_ranges.h"
 #include "screenshot_schedule.h"
 #include "sdl_platform.h"
@@ -1085,7 +1087,8 @@ struct render_target_entry
 	uint32_t samples;
 	/* made with the scene-color role (scene_color_role): GPU_FORMAT_SCENE_COLOR, freed when display.scene_precision
 	changes (scene_precision_frame) */
-	BOOL scene_color;
+	/* the role's format it was made in (enum scene_role), SCENE_ROLE_8 without the role */
+	int scene_color;
 	/* a color target of the scene's kind (scene_kind_surface): what a list line says of its target */
 	BOOL scene_target;
 };
@@ -1717,22 +1720,45 @@ mode switch: Hardcore keeps 8; a map load into the other workload context: a pro
 /* debug.knob_cycle's scene precision, -1 until the chord sets it */
 static int scene_precision_live = -1;
 
-static BOOL scene_precision_wanted(void)
+/* the scene-color role's format: 8 bits (no role), 16-bit unorm, or float with HDR light sources in force (hdr_light.h) */
+enum scene_role
+{
+	SCENE_ROLE_8,
+	SCENE_ROLE_16,
+	SCENE_ROLE_HDR,
+};
+
+static int hdr_wanted(int latch);
+
+/* the scene's role the settings ask for; with LATCH, HDR's host gate as latched for the level (hdr_gate_latch),
+without it the gate as it is now (the warm-up of a level that has not begun: shader_list_warm_hdr_form) */
+static int scene_role_of_settings(int latch)
 {
 	const char *format = config_string("debug.scene_format");
+	BOOL precise;
 
 	if (scene_precision_live >= 0)
-		return scene_precision_live >= 16;
-	if (*format)
-		return strcmp(format, "bgra8") != 0;
-	/* (the value in force for gameplay: a profile's [variable.display] may give multiplayer another one) */
-	return config_scene_integer("display.scene_precision", CONFIG_SCENE_GAMEPLAY) >= 16;
+		precise = scene_precision_live >= 16;
+	else if (*format)
+		precise = strcmp(format, "bgra8") != 0;
+	else
+		/* (the value in force for gameplay: a profile's [variable.display] may give multiplayer another one) */
+		precise = config_scene_integer("display.scene_precision", CONFIG_SCENE_GAMEPLAY) >= 16;
+	if (!precise)
+		return SCENE_ROLE_8;
+	return hdr_wanted(latch) ? SCENE_ROLE_HDR : SCENE_ROLE_16;
 }
 
-static BOOL scene_precision_current, scene_precision_known;
+static int scene_role_wanted(void)
+{
+	return scene_role_of_settings(1);
+}
 
-/* the targets that take the role: the back buffer's color in mono (the scene at any scale, and the display-sized
-one the HUD draws into). Not yet the stereo layers or a foveated eye, whose resolve and Compositor paths are BGRA8 */
+static int scene_precision_current;
+static BOOL scene_precision_known;
+
+static const char *const scene_role_names[] = { "8-bit", "16-bit", "float (HDR light sources)" };
+
 /* A list line's target kind (target_roles_of), a fact about the surface alone: the scene's own color is the back
 buffer's memory, in every layer of it (mono, native, each eye, a foveated eye, the HUD's layers), and the copy of
 the scene the game keeps as a color target over the depth buffer's memory. No setting, layer or eye changes the
@@ -1743,24 +1769,31 @@ static BOOL scene_kind_surface(const D3DSurface *surface)
 	return surface->Data == device.back_buffer.Data || surface->Data == device.depth_buffer.Data;
 }
 
-/* a target that takes the scene's color format when display.scene_precision moves it off BGRA8, whatever the
-setting is now */
-static BOOL scene_color_target(const D3DSurface *surface, int layer, unsigned char foveated_eye)
+/* the targets that take the scene's color format under ROLE (enum scene_role), by the surface's memory and layer: the
+back buffer's color in mono (the scene at any scale, and the display-sized one the HUD draws into) off SCENE_ROLE_8,
+and with HDR light sources (SCENE_ROLE_HDR) also the screen effect's copy of the scene
+(_rasterizer_target_render_primary_copy, a color target over the depth buffer's memory: an 8-bit copy would cut an HDR
+scene at white, the zoom bug of Nov 28; at 16 bits it stays BGRA8, so a picture without HDR is as before). Not yet the
+stereo layers or a foveated eye, whose resolve and Compositor paths are BGRA8. The one rule for a target's format:
+scene_color_role, which picks it, and scene_precision_frame, which frees the targets made in the old one, both ask
+it. */
+static BOOL scene_color_target(unsigned long data, int layer, unsigned char foveated_eye, int role)
 {
-	return !foveated_eye && surface->Data == device.back_buffer.Data &&
-		(layer == HALO_STEREO_LAYER_MONO || layer == HALO_STEREO_LAYER_NATIVE);
+	if (role == SCENE_ROLE_8 || foveated_eye || (layer != HALO_STEREO_LAYER_MONO && layer != HALO_STEREO_LAYER_NATIVE))
+		return FALSE;
+	return data == device.back_buffer.Data || (role == SCENE_ROLE_HDR && data == device.depth_buffer.Data);
 }
 
+/* a target being made takes the role when the scene's color is above 8 bits and it is one of scene_color_target's */
 static BOOL scene_color_role(const D3DSurface *surface, int layer, unsigned char foveated_eye)
 {
 	if (!scene_precision_known)
 	{
-		scene_precision_current = scene_precision_wanted();
+		scene_precision_current = scene_role_wanted();
 		scene_precision_known = TRUE;
-		platform_log("scene precision: %s", scene_precision_current ? "the scene's color targets are high precision (16-bit)" :
-			"the scene's color targets are 8-bit");
+		platform_log("scene precision: the scene's color targets are %s", scene_role_names[scene_precision_current]);
 	}
-	return scene_precision_current && scene_color_target(surface, layer, foveated_eye);
+	return scene_color_target(surface->Data, layer, foveated_eye, scene_precision_current);
 }
 
 static int render_target_layer(void)
@@ -1991,8 +2024,9 @@ static struct render_target_entry *render_target_get_layer(const D3DSurface *sur
 
 		texture.type = GPU_TEXTURE_2D;
 		entry->scene_target = !depth && scene_kind_surface(surface);
-		entry->scene_color = !depth && scene_color_role(surface, layer, foveated_eye);
-		texture.format = depth ? GPU_FORMAT_DEPTH_STENCIL : entry->scene_color ? GPU_FORMAT_SCENE_COLOR : GPU_FORMAT_BGRA8;
+		entry->scene_color = !depth && scene_color_role(surface, layer, foveated_eye) ? scene_precision_current : SCENE_ROLE_8;
+		texture.format = depth ? GPU_FORMAT_DEPTH_STENCIL : !entry->scene_color ? GPU_FORMAT_BGRA8 :
+			scene_precision_current == SCENE_ROLE_HDR ? GPU_FORMAT_SCENE_HDR : GPU_FORMAT_SCENE_COLOR;
 		texture.usage = GPU_USAGE_RENDER_TARGET;
 		texture.foveated_eye = foveated_eye;
 		texture.width = (uint32_t)entry->target.allocated_width;
@@ -2177,6 +2211,9 @@ static unsigned long render_target_write_serial;
 samples a pixel (1 unless multisampled) */
 static float target_scale[2] = { 1.0f, 1.0f };
 static uint32_t target_samples = 1;
+/* the color target the draws go into has the scene-color role (HDR light sources take the gain and the lamps only
+there: a mirror, effect or side-by-side target is 8-bit) */
+static BOOL target_scene_role;
 
 /* multisampling's samples a pixel (display.anti_aliasing's "msaa2x" to
 "msaa8x", at most the GPU's: anti_aliasing_prepare), 0 without it */
@@ -2601,6 +2638,7 @@ static BOOL draw_targets(gpu_texture *color_texture, gpu_texture *depth_texture)
 		target_multisample(depth, samples);
 		target_samples = samples ? samples : 1;
 	}
+	target_scene_role = color && color->scene_color != SCENE_ROLE_8;
 	*color_texture = color ? color->target.texture : 0;
 	*depth_texture = depth ? depth->target.texture : 0;
 	return TRUE;
@@ -3721,6 +3759,150 @@ void halo_soft_particles_finish(void)
 #endif
 }
 
+/* ---------- HDR light sources (hdr_light.h)
+
+In force for a level when the scene's targets are float (SCENE_ROLE_HDR): the mode is Enhanced (display.hdr is a
+graphics-mode row, false in Classic and Hardcore), the profile allows it (display.hdr_capable, in the context in force),
+the player's display.hdr is on, display.scene_precision is 16, and the host's output gate is open (host_hdr_output:
+the built-in panel's potential headroom, no external output, the float layer not refused). Nothing then clamps the
+scene at white: in each view's span from after the level's geometry, objects, lights and fog until the HUD (render.c's
+SHADER_RECORD_ROLE_HDR mark, draw_roles.h), additive draws take the gain (a pixel uniform, hdr_gain_uniform; the shader key
+carries only XGPU_HDR_GAIN), and the host limits the picture to its present limit. Passes that read the scene back
+clamp their samples to [0, 1] as the 8-bit target's texels were, except a HUD screen effect, which runs on the scene
+scaled into [0, 1] by HDR_RANGE (the zoom fix). */
+static int hdr_lamps;
+static float hdr_gain = HDR_GAIN;
+
+/* debug.hdr_gain and debug.hdr_lamps, read each frame so the knob chord (knob_cycle.h) changes them live */
+static void hdr_settings_read(void)
+{
+	float gain = (float)config_real("debug.hdr_gain");
+
+	hdr_gain = gain >= 1.0f && gain <= HDR_CEILING ? gain : HDR_GAIN;
+	hdr_lamps = config_boolean("debug.hdr_lamps");
+}
+
+/* the host's gate as the level began (design C3): read once per level (halo_level_serial) so a late headroom poll, a
+Mac window moved to another screen or an external display connected mid-level never remakes the scene's targets
+mid-level in float; only a close follows at once, taking the scene back to 16 bits */
+static unsigned long hdr_gate_level = ~0ul;
+static int hdr_gate_open;
+
+static int hdr_gate_latch(unsigned long level, int open)
+{
+	if (level != hdr_gate_level)
+	{
+		hdr_gate_level = level;
+		hdr_gate_open = open;
+	}
+	else if (!open)
+		hdr_gate_open = 0;
+	return hdr_gate_open;
+}
+
+static int hdr_wanted(int latch)
+{
+	if (!shader_dialect.msl || !config_boolean("display.hdr") ||
+		!config_scene_boolean("display.hdr_capable", CONFIG_SCENE_GAMEPLAY))
+		return 0;
+#ifdef HALO_ILP32
+	return latch ? hdr_gate_latch(halo_level_serial(), host_hdr_output()) : host_hdr_output();
+#else
+	return 0;
+#endif
+}
+
+static int hdr_in_force(void)
+{
+	return scene_precision_known && scene_precision_current == SCENE_ROLE_HDR && shader_dialect.msl;
+}
+
+int halo_hdr_in_force(void)
+{
+	return hdr_in_force();
+}
+
+/* hdr_api.h: hdr_light.h's encode, for the game's caps */
+float halo_hdr_encode(float linear)
+{
+	return hdr_srgb_encode(linear);
+}
+
+/* the host's present limit, 1.0 with HDR off */
+float halo_hdr_limit(void)
+{
+#ifdef HALO_ILP32
+	if (hdr_in_force())
+		return host_hdr_limit();
+#endif
+	return 1.0f;
+}
+
+/* the caps' quads (rasterizer_xbox_screen_effect.c): their color is a combiner constant, at most 1.0; a value above
+1.0 is drawn as value / HDR_RANGE and the draws until halo_hdr_quad_end scale their color back up by HDR_RANGE, as a
+HUD screen effect's last pass does: they take its role (SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST, so XGPU_HDR_RANGE_OUT
+by hdr_role_flags, and a recorded quad's form is warmed like any other line's). Answers the constant's 8-bit level. */
+static int hdr_quad_saved_roles;
+
+unsigned long halo_hdr_quad_begin(float value)
+{
+	IMMEDIATE_FLUSH();
+	hdr_quad_saved_roles = hdr_effect_roles;
+	hdr_effect_roles = value > 1.0f ? SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST : 0;
+	if (value > 1.0f)
+		value /= HDR_RANGE;
+	value = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+	return (unsigned long)(value * 255.0f + 0.5f);
+}
+
+void halo_hdr_quad_end(void)
+{
+	IMMEDIATE_FLUSH();
+	hdr_effect_roles = hdr_quad_saved_roles;
+}
+
+/* the gain's uniform value: HDR_GAIN, or debug.hdr_gain (hdr_settings_read), held to the room the present limit
+leaves (hdr_gain_in_room): none at a limit of 1.0 */
+static float hdr_gain_uniform(void)
+{
+	return hdr_gain_in_room(hdr_gain, halo_hdr_limit());
+}
+
+/* A draw's hdr key field from its roles (shader_record.h) and its blend: the one rule, asked by the draw
+(hdr_draw_flags) and by the warm-up for a listed line (shader_list_warm_hdr_form), so the form the warm-up builds is
+the one the draw asks for. In a scene-format target (SCENE_FORMAT), an additive draw in the view's phase
+(SHADER_RECORD_ROLE_HDR) takes the gain (its shader multiplies by hdr_gain_uniform) and, with debug.hdr_lamps
+(LAMPS: whether lamps and light strips glow above white is open until the follow-up session), the lightmap pass with a
+self-illumination map takes the lamp gain. Anywhere, a HUD screen effect's first and last pass read the scene scaled
+into [0, 1] and scale it back (the zoom fix), and a stage that samples the scene's own targets clamps its samples. */
+static uint32_t hdr_role_flags(unsigned roles, const struct gpu_blend_state *blend, BOOL scene_format, BOOL lamps)
+{
+	uint32_t flags = 0;
+	int stage;
+
+	if (roles & SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST)
+		flags |= XGPU_HDR_RANGE_IN;
+	if (roles & SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST)
+		flags |= XGPU_HDR_RANGE_OUT;
+	if (scene_format && (roles & SHADER_RECORD_ROLE_HDR) && blend->enable && blend->destination == GPU_BLEND_ONE &&
+		blend->operation == GPU_BLEND_OP_ADD && (blend->source == GPU_BLEND_ONE || blend->source == GPU_BLEND_SOURCE_ALPHA))
+		flags |= XGPU_HDR_GAIN;
+	if (scene_format && lamps && (roles & SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION))
+		flags |= XGPU_HDR_LAMP;
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+		if (roles & SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(stage))
+			flags |= XGPU_HDR_STAGE_SCENE(stage);
+	return flags;
+}
+
+/* the draw's hdr key field, 0 with HDR off: from its roles and blend (hdr_role_flags), in the target it draws into */
+static uint32_t hdr_draw_flags(unsigned roles, const struct gpu_blend_state *blend)
+{
+	if (!hdr_in_force())
+		return 0;
+	return hdr_role_flags(roles, blend, target_scene_role, hdr_lamps);
+}
+
 /* debug.rate_map_test, on Metal outside a stereo frame */
 static int rate_map_test(void)
 {
@@ -3938,8 +4120,10 @@ static void shader_replay(const char *directory)
 				(size - 2 * sizeof(DWORD)) / (4 * sizeof(DWORD)) == header[0])
 				source = nv2a_vertex_shader_translate(&dialect, header + 2, header[0], header[1]);
 		}
-		else if (pixel && data && (size == NV2A_PIXEL_SHADER_KEY_LIT_SIZE ||
-			size == NV2A_PIXEL_SHADER_KEY_BASE_SIZE))
+		/* (the full key too: a fixture with an extended field, such as HDR light sources' flags,
+		tools/shader_fixture_keys.py) */
+		else if (pixel && data && (size == sizeof(struct nv2a_pixel_shader_key) ||
+			size == NV2A_PIXEL_SHADER_KEY_LIT_SIZE || size == NV2A_PIXEL_SHADER_KEY_BASE_SIZE))
 		{
 			/* (a key as recorded before its later fields: those are 0) */
 			struct nv2a_pixel_shader_key key;
@@ -5775,14 +5959,14 @@ enum
 };
 
 /* A draw is a form of the game's when a setting gave it another pixel shader (a multisampled alpha test's, soft
-particle edges', a traced object shadow's, a traced light's) or, in stereo's HUD layer, another blend
+particle edges', a traced object shadow's, a traced light's, HDR light sources') or, in stereo's HUD layer, another blend
 (hud_layer_form: HUD_LAYER_FORM_EXACT). The lists and the feed hold the game's own draws, and the warm-up makes
 each form from the game's line (shader_list_warm_role_forms), so a form that reaches a draw unbuilt is a compile to
 count and to fix there. It is never a shader or a pipeline to record or send: listed, it would be warmed as the
 game's own and have forms made of it in turn. */
 /* (the pixel shader key's fields that make a form: 0 in the game's own key. One table for telling a form and for
 taking it away, so a field added here is in both) */
-#define DRAW_FORM_KEY_FIELDS(X) X(alpha_test_samples) X(soft_depth) X(traced_shadow) X(light_visibility)
+#define DRAW_FORM_KEY_FIELDS(X) X(alpha_test_samples) X(soft_depth) X(traced_shadow) X(light_visibility) X(hdr)
 
 static BOOL draw_form_derived(const struct nv2a_pixel_shader_key *key, int hud_layer_form)
 {
@@ -6179,6 +6363,32 @@ static BOOL stereo_hud_layer_expected(void)
 	return stereo->eye_count == 2 || stereo->mode != HALO_STEREO_OFF;
 }
 
+/* HDR light sources' form of a pipeline the warm-up built (a listed line or one of its forms): the flags its draw
+will ask for, from the line's roles and blend by the draw's own rule (hdr_role_flags), with a target of the scene's
+kind taken as one in the scene's format. Answers how many it built, 0 or 1 */
+static unsigned long shader_list_warm_hdr_form(struct shader_list_warm_record **records, size_t *count, size_t *capacity,
+	const struct shader_list_warm_record *record)
+{
+	struct gpu_pipeline_description form = record->description;
+	struct nv2a_pixel_shader_key key = record->key;
+	struct gpu_blend_state blend = { 0 };
+
+	blend.enable = form.blend;
+	blend.source = form.source;
+	blend.destination = form.destination;
+	blend.operation = form.operation;
+	key.hdr = hdr_role_flags(form.roles, &blend,
+		(form.roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_SCENE, hdr_lamps);
+	if (!key.hdr)
+		return 0;
+	nv2a_pixel_shader_key_canonicalize(&key);
+	form.pixel_shader = fragment_shader_get(&key);
+	if (!form.pixel_shader || !shader_list_warm_remember(records, count, capacity, &form, record->program, record->variant, &key))
+		return 0;
+	gpu_pipeline_warm(&form);
+	return 1;
+}
+
 static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record **records, size_t *count, size_t *capacity,
 	const struct shader_list_warm_record *record)
 {
@@ -6293,7 +6503,8 @@ void halo_shader_list_warm(char const *map_name)
 	BOOL lit_wanted, soft_wanted;
 	struct shader_list_warm_record *records = NULL;
 	size_t record_count = 0, record_capacity = 0, original_count, record_index;
-	unsigned long derived_lit = 0, derived_unlit = 0, derived_soft = 0, derived_roles = 0, derived_skipped = 0;
+	unsigned long derived_lit = 0, derived_unlit = 0, derived_soft = 0, derived_roles = 0, derived_hdr = 0,
+		derived_skipped = 0;
 	char recorded_path[512];
 	FILE *recorded = NULL;
 	uint32_t recorded_size = 0;
@@ -6620,6 +6831,21 @@ void halo_shader_list_warm(char const *map_name)
 		}
 		derived_roles += shader_list_warm_role_forms(&records, &record_count, &record_capacity, &record);
 	}
+	/* HDR light sources, when the level will have them (the settings and the host's gate as they are now:
+	scene_role_of_settings): the form of every pipeline built above, the listed lines and their forms alike, since a
+	soft particle or a lit draw in the view's phase takes the gain too */
+	if (scene_role_of_settings(0) == SCENE_ROLE_HDR)
+	{
+		size_t built = record_count;
+
+		hdr_settings_read();
+		for (record_index = 0; record_index < built; record_index++)
+		{
+			struct shader_list_warm_record record = records[record_index];
+
+			derived_hdr += shader_list_warm_hdr_form(&records, &record_count, &record_capacity, &record);
+		}
+	}
 	shader_list_host_prepare(soft_wanted);
 	gpu_warm_end();
 	shader_list_warming = FALSE;
@@ -6628,8 +6854,9 @@ void halo_shader_list_warm(char const *map_name)
 	platform_log("shader list %s: %lu vertex shaders, %lu pixel shaders and %lu pipelines compiled at load in %.0f ms; "
 		"%lu lines not used", shader_list.map, vertex_count, pixel_count, pipeline_count,
 		halo_frame_trace_milliseconds() - started, missing);
-	platform_log("shader list %s: derived %lu lit, %lu unlit, %lu soft pipelines and %lu for their lines' roles; %lu skipped",
-		shader_list.map, derived_lit, derived_unlit, derived_soft, derived_roles, derived_skipped);
+	platform_log("shader list %s: derived %lu lit, %lu unlit, %lu soft pipelines, %lu for their lines' roles and %lu for "
+		"HDR light sources; %lu skipped", shader_list.map, derived_lit, derived_unlit, derived_soft, derived_roles, derived_hdr,
+		derived_skipped);
 }
 
 /* ---------- per-draw state */
@@ -7174,7 +7401,7 @@ static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, stru
 
 /* the uniforms of the latest draws, converted from these inputs; the serial
 counts the conversions */
-#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 4 + 7 * D3DTSS_MAXSTAGES)
+#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 4 + 1 + 7 * D3DTSS_MAXSTAGES)
 
 static DWORD draw_uniform_inputs[DRAW_UNIFORM_INPUT_COUNT];
 static struct gpu_uniforms draw_uniforms;
@@ -7328,8 +7555,9 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	pixel_key_begin(&key);
 	stages_fill(&key, texture_scale, draw->stages);
 	pixel_key_finish(&key);
-	draw->derived = draw_form_derived(&key, hud_layer_form);
 	draw->roles |= hdr_draw_roles();
+	key.hdr = hdr_draw_flags(draw->roles, &draw->blend);
+	draw->derived = draw_form_derived(&key, hud_layer_form);
 
 	/* per-pixel lighting: a lit program's lit shader, and its pixel shader
 	named by it (nv2a_pixel_shader_key lighting_program) */
@@ -7405,6 +7633,11 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 		memcpy(&inputs[count++], &menu_zoom, sizeof(menu_zoom));
 		memcpy(&inputs[count++], &ui_scale, sizeof(ui_scale));
 		memcpy(&inputs[count++], &ui_y_offset, sizeof(ui_y_offset));
+		{
+			float gain = hdr_gain_uniform();
+
+			memcpy(&inputs[count++], &gain, sizeof(gain));
+		}
 		for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 		{
 			DWORD *state = D3D__TextureState[stage];
@@ -7449,6 +7682,8 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 			converted->fog_parameters[0][2] = dword_to_float(D3D__RenderState[D3DRS_FOGDENSITY]);
 			converted->fog_parameters[0][3] = 0.0f;
 			converted->alpha_reference[0][0] = (float)(D3D__RenderState[D3DRS_ALPHAREF] & 0xff);
+			converted->hdr_gain[0][0] = hdr_gain_uniform();
+			converted->hdr_gain[0][1] = converted->hdr_gain[0][2] = converted->hdr_gain[0][3] = 0.0f;
 			for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 			{
 				DWORD *state = D3D__TextureState[stage];
@@ -9413,24 +9648,24 @@ scene-color role that no longer matches goes, and is made again in the other for
 backend holds a texture until the frames using it are done) */
 static void scene_precision_frame(void)
 {
-	BOOL wanted = scene_precision_wanted();
+	int wanted = scene_role_wanted();
 	struct render_target_entry **link = &render_targets;
 	unsigned long freed = 0;
 
 	if (!scene_precision_known || wanted == scene_precision_current)
 		return;
 	scene_precision_current = wanted;
-	platform_log("scene precision: now %s; the scene's targets are made again", wanted ? "16-bit" : "8-bit");
+	platform_log("scene precision: now %s; the scene's targets are made again", scene_role_names[wanted]);
 	recent_render_targets_forget();
 	while (*link)
 	{
 		struct render_target_entry *entry = *link;
-		/* (the role's test on the entry's own surface and layer: a target that has the role and should not, or
-		should and does not) */
-		BOOL role = !entry->target.depth && entry->target.data == device.back_buffer.Data &&
-			!entry->target.foveated_eye && (entry->layer == HALO_STEREO_LAYER_MONO || entry->layer == HALO_STEREO_LAYER_NATIVE);
+		/* (the format the entry's own surface and layer take under the new role, by the one rule: a target made in
+		another one is made again) */
+		int format = !entry->target.depth &&
+			scene_color_target(entry->target.data, entry->layer, entry->target.foveated_eye, wanted) ? wanted : SCENE_ROLE_8;
 
-		if (!role || entry->scene_color == wanted)
+		if (entry->target.depth || entry->scene_color == format)
 		{
 			link = &entry->next;
 			continue;
@@ -9439,7 +9674,7 @@ static void scene_precision_frame(void)
 		render_target_entry_free(entry);
 		freed++;
 	}
-	platform_log("scene precision: %s bits a channel for the scene's color; freed %lu targets", wanted ? "16" : "8", freed);
+	platform_log("scene precision: the scene's color is %s; freed %lu targets", scene_role_names[wanted], freed);
 }
 
 /* debug.knob_cycle: the shadow, effect and mirror targets (128x128 and 320x240) whose size is not the one in force
@@ -10072,6 +10307,8 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	if (knob_release_frame && device.frame >= knob_release_frame)
 		knob_targets_release();
 	scene_precision_frame();
+	if (hdr_in_force())
+		hdr_settings_read();
 	device.frame++;
 	input_replay_frame(lroundf(screen_width * screen_scale[0]), lroundf(SCREEN_HEIGHT * screen_scale[1]));
 	/* (dynamic resolution: the run's size is its ceiling; the lines per frame are

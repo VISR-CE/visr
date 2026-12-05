@@ -94,8 +94,11 @@ typedef int BOOL;
 #define FALSE 0
 typedef struct { unsigned long Data; } D3DSurface;
 static struct { D3DSurface back_buffer, depth_buffer; } device = { { 0x1000 }, { 0x3000 } };
-static BOOL scene_precision_known, scene_precision_current, wanted;
-static BOOL scene_precision_wanted(void) { return wanted; }
+enum scene_role { SCENE_ROLE_8, SCENE_ROLE_16, SCENE_ROLE_HDR };
+static const char *const scene_role_names[] = { "8-bit", "16-bit", "float" };
+static int scene_precision_current, wanted;
+static BOOL scene_precision_known;
+static int scene_role_wanted(void) { return wanted; }
 void platform_log(const char *format, ...);
 """ + "".join(probe_source.function(FRONT, name) for name in ("scene_kind_surface", "scene_color_target", "scene_color_role", "target_roles_of")) + r"""
 static unsigned kind(const D3DSurface *surface, int back, int span)
@@ -105,7 +108,7 @@ static unsigned kind(const D3DSurface *surface, int back, int span)
 
 int main(void) {
     D3DSurface other = { 0x2000 };
-    for (wanted = 0; wanted <= 1; wanted++) {
+    for (wanted = SCENE_ROLE_8; wanted <= SCENE_ROLE_HDR; wanted++) {
         scene_precision_known = FALSE;
         for (int layer = HALO_STEREO_LAYER_MONO - 2; layer <= HALO_STEREO_LAYER_NATIVE + 8; layer++)
             for (int foveated = 0; foveated <= 2; foveated++)
@@ -119,12 +122,27 @@ int main(void) {
                     assert(!scene_color_role(&other, layer, (unsigned char)foveated));
                 }
     }
+    /* the format's rule: the mono and the native back buffer at 16 bits and with HDR, and the scene's copy (over the
+    depth buffer's memory, an 8-bit copy would cut an HDR scene at white) with HDR only, so a picture without HDR is as
+    before; not foveated, and nothing else: no stereo layer, no other surface */
+    for (wanted = SCENE_ROLE_8; wanted <= SCENE_ROLE_HDR; wanted++) {
+        scene_precision_known = FALSE;
+        for (int layer = HALO_STEREO_LAYER_MONO; layer <= HALO_STEREO_LAYER_NATIVE + 4; layer++)
+            for (int foveated = 0; foveated <= 1; foveated++) {
+                BOOL takes = !foveated && (layer == HALO_STEREO_LAYER_MONO || layer == HALO_STEREO_LAYER_NATIVE);
+                assert(scene_color_role(&device.back_buffer, layer, (unsigned char)foveated) == (wanted != SCENE_ROLE_8 && takes));
+                assert(scene_color_role(&device.depth_buffer, layer, (unsigned char)foveated) == (wanted == SCENE_ROLE_HDR && takes));
+                assert(!scene_color_target(other.Data, layer, (unsigned char)foveated, wanted));
+            }
+    }
     return 0;
 }
 """, "kinds")
     probe_source.assert_reaches(FRONT, "draw_targets", "scene_target", depth=1)
     probe_source.assert_reaches(FRONT, "render_target_get_layer", "scene_kind_surface", depth=1)
     probe_source.assert_reaches(METAL, "warm_keys", "scene_kind_formats", depth=1)
+    # the precision switch frees the targets the format's rule picked
+    probe_source.assert_reaches(FRONT, "scene_precision_frame", "scene_color_target", depth=1)
 
 
 def role_calls(text):
@@ -248,7 +266,7 @@ typedef int BOOL;
 #define FALSE 0
 #define HALO_ILP32 1
 /* (the fields a form's pixel shader is told by, and one of the game's own: xgpu.h's are the guest's alone) */
-struct nv2a_pixel_shader_key { uint32_t combiner; unsigned char alpha_test_samples, soft_depth; uint32_t traced_shadow, light_visibility;
+struct nv2a_pixel_shader_key { uint32_t combiner; unsigned char alpha_test_samples, soft_depth; uint32_t traced_shadow, light_visibility, hdr;
     /* (past the base size, as the lit program's hash is: a key with it is an extended one) */
     uint32_t lighting_program[2]; };
 #define NV2A_PIXEL_SHADER_KEY_BASE_SIZE offsetof(struct nv2a_pixel_shader_key, lighting_program)
@@ -365,13 +383,14 @@ int main(void) {
     assert(!draw_form_derived(&key, HUD_LAYER_FORM_NONE) && !draw_form_derived(&key, HUD_LAYER_FORM_INEXACT) &&
         !draw_form_derived(&key, HUD_LAYER_FORM_INEXACT_BY_DESIGN));
     assert(draw_form_derived(&key, HUD_LAYER_FORM_EXACT));
-    for (field = 1; field < 16; field++) {
+    for (field = 1; field < 32; field++) {
         memset(&key, 0, sizeof(key));
         key.combiner = 9;
         if (field & 1) key.alpha_test_samples = 4;
         if (field & 2) key.soft_depth = 1;
         if (field & 4) key.traced_shadow = 1;
         if (field & 8) key.light_visibility = 1;
+        if (field & 16) key.hdr = 1; /* HDR light sources' flags: the warm-up derives them from the roles */
         assert(draw_form_derived(&key, HUD_LAYER_FORM_NONE));
         canonical = 0;
         draw_form_game_key(&key, &game);
@@ -525,3 +544,109 @@ int main(void) {
     # taken after stages_fill, which finds the stages that sample the scene
     probe_source.assert_reaches(FRONT, "prepare_draw", "hdr_draw_roles", depth=1)
     probe_source.assert_reaches(FRONT, "stages_fill", "hdr_sampled_scene", depth=1)
+
+
+def test_a_draw_and_the_warm_up_take_hdr_flags_from_one_rule_over_the_roles():
+    """the class: the warm-up deriving an HDR form by another rule than the draw asks by, so the draw's form is built
+    at first use in play. Both ask hdr_role_flags of the roles the line lists and its blend; checked here over every
+    role bit, blend and target, and the warm-up takes the form of every pipeline it built (lit and soft forms too)."""
+    build_and_run(r'''
+#include <assert.h>
+#include <stdint.h>
+#include "shader_record.h"
+#include "gpu.h"
+typedef int BOOL;
+#define D3DTSS_MAXSTAGES 4
+''' + "".join(probe_source.macro(ROOT / "port/linux/src/xgpu.h", name) + "\n" for name in (
+        "XGPU_HDR_GAIN", "XGPU_HDR_RANGE_IN", "XGPU_HDR_RANGE_OUT", "XGPU_HDR_LAMP", "XGPU_HDR_STAGE_SCENE"))
+        + probe_source.function(FRONT, "hdr_role_flags") + r'''
+int main(void) {
+    struct gpu_blend_state additive = { 0 }, alpha = { 0 }, none = { 0 };
+    const unsigned scene_stage = SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(2);
+    additive.enable = 1; additive.source = GPU_BLEND_SOURCE_ALPHA; additive.destination = GPU_BLEND_ONE;
+    additive.operation = GPU_BLEND_OP_ADD;
+    alpha = additive; alpha.destination = GPU_BLEND_ONE_MINUS_SOURCE_ALPHA;
+    for (int scene = 0; scene < 2; scene++)
+        for (int lamps = 0; lamps < 2; lamps++) {
+            /* the gain: the view's phase, an additive blend, the scene's format */
+            assert(hdr_role_flags(SHADER_RECORD_ROLE_HDR, &additive, scene, lamps) == (scene ? XGPU_HDR_GAIN : 0u));
+            assert(hdr_role_flags(SHADER_RECORD_ROLE_HDR, &alpha, scene, lamps) == 0);
+            assert(hdr_role_flags(SHADER_RECORD_ROLE_HDR, &none, scene, lamps) == 0);
+            assert(hdr_role_flags(0, &additive, scene, lamps) == 0);
+            /* the lamps: the self-illuminated lightmap pass, with debug.hdr_lamps, in the scene's format */
+            assert(hdr_role_flags(SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION, &none, scene, lamps) ==
+                (scene && lamps ? XGPU_HDR_LAMP : 0u));
+            /* the screen effect's range and a stage that samples the scene: any target */
+            assert(hdr_role_flags(SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST | SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST, &none,
+                scene, lamps) == (XGPU_HDR_RANGE_IN | XGPU_HDR_RANGE_OUT));
+            assert(hdr_role_flags(scene_stage, &none, scene, lamps) == XGPU_HDR_STAGE_SCENE(2));
+            /* the target's kind and the HUD give no flag of their own */
+            assert(hdr_role_flags(SHADER_RECORD_ROLE_TARGET | SHADER_RECORD_ROLE_HUD, &additive, scene, lamps) == 0);
+        }
+    return 0;
+}
+''', "hdr_flags")
+    probe_source.assert_reaches(FRONT, "prepare_draw", "hdr_draw_flags", depth=1)
+    probe_source.assert_reaches(FRONT, "hdr_draw_flags", "hdr_role_flags", depth=1)
+    probe_source.assert_reaches(FRONT, "shader_list_warm_hdr_form", "hdr_role_flags", depth=1)
+    probe_source.assert_reaches(FRONT, "halo_shader_list_warm", "shader_list_warm_hdr_form", depth=1)
+
+
+def test_a_precision_switch_makes_again_exactly_the_targets_whose_format_changes():
+    """the class: a target left in the old format after a switch (the scene's copy kept float after HDR goes off, or
+    kept 8-bit when it comes on). Every switch between the three roles, over the back buffer, the copy and another
+    target in mono and in an eye: a target is freed exactly when the one rule gives it another format."""
+    build_and_run(r"""
+#include <assert.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include "halo_stereo.h"
+typedef int BOOL;
+#define TRUE 1
+#define FALSE 0
+static struct { unsigned long data; } back = { 0x1000 }, copy = { 0x3000 };
+static struct { struct { unsigned long Data; } back_buffer, depth_buffer; } device = { { 0x1000 }, { 0x3000 } };
+enum scene_role { SCENE_ROLE_8, SCENE_ROLE_16, SCENE_ROLE_HDR };
+static const char *const scene_role_names[] = { "8-bit", "16-bit", "float" };
+static int scene_precision_current, wanted;
+static BOOL scene_precision_known = TRUE;
+static int scene_role_wanted(void) { return wanted; }
+struct render_target_entry { struct { BOOL depth; unsigned long data; unsigned char foveated_eye; } target; int layer;
+    int scene_color; struct render_target_entry *next; };
+static struct render_target_entry *render_targets;
+static int freed_count;
+static void recent_render_targets_forget(void) {}
+static void render_target_entry_free(struct render_target_entry *entry) { freed_count++; free(entry); }
+void platform_log(const char *format, ...);
+""" + "".join(probe_source.function(FRONT, name) for name in ("scene_color_target", "scene_precision_frame")) + r"""
+static int format_of(unsigned long data, int layer, int role)
+{
+    return scene_color_target(data, layer, 0, role) ? role : SCENE_ROLE_8;
+}
+int main(void) {
+    const unsigned long surfaces[] = { 0x1000, 0x3000, 0x2000 };
+    const int layers[] = { HALO_STEREO_LAYER_MONO, HALO_STEREO_LAYER_NATIVE + 1 };
+    (void)back; (void)copy;
+    for (int from = SCENE_ROLE_8; from <= SCENE_ROLE_HDR; from++)
+        for (int to = SCENE_ROLE_8; to <= SCENE_ROLE_HDR; to++) {
+            int expected = 0;
+            render_targets = NULL;
+            for (int s = 0; s < 3; s++)
+                for (int l = 0; l < 2; l++) {
+                    struct render_target_entry *entry = calloc(1, sizeof(*entry));
+                    entry->target.data = surfaces[s]; entry->layer = layers[l];
+                    entry->scene_color = format_of(surfaces[s], layers[l], from);
+                    entry->next = render_targets; render_targets = entry;
+                    expected += from != to && entry->scene_color != format_of(surfaces[s], layers[l], to);
+                }
+            scene_precision_current = from; wanted = to; freed_count = 0;
+            scene_precision_frame();
+            assert(freed_count == expected);
+            /* what is left is in the new role's format */
+            for (struct render_target_entry *entry = render_targets; entry; entry = entry->next)
+                assert(entry->scene_color == format_of(entry->target.data, entry->layer, to));
+            while (render_targets) { struct render_target_entry *next = render_targets->next; free(render_targets); render_targets = next; }
+        }
+    return 0;
+}
+""", "precision_switch")

@@ -282,6 +282,29 @@
             "desktop"
           ]
         },
+        "hdr": {
+          "type": "boolean",
+          "default": true,
+          "description": "HDR light sources: lights, fire and the sun go brighter than white where the screen can show it (Enhanced, in the campaign, on a device whose profile allows it).",
+          "x-environment": "HALO_HDR",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ],
+          "x-tier": "player"
+        },
+        "hdr_capable": {
+          "type": "boolean",
+          "default": false,
+          "description": "The device may run HDR light sources: it holds its tier with the float scene and layer. Needs display.scene_precision 16 in the same workload context.",
+          "x-environment": "HALO_HDR_CAPABLE",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "effect_limits": {
           "type": "string",
           "default": "raised",
@@ -3824,6 +3847,50 @@
           "default": false,
           "description": "With screenshot_directory: a read of a scene target that is not BGRA8 also saves the target's own values as rawNNNNN.<format> (for banding analysis).",
           "x-environment": "HALO_SCREENSHOT_RAW",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "hdr_gain": {
+          "type": "number",
+          "default": 1.5,
+          "description": "For tests: the gain additive draws after the level's geometry take with HDR light sources in force (1.0 to the ceiling; out of range acts as 1.5).",
+          "x-environment": "HALO_HDR_GAIN",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "hdr_ceiling": {
+          "type": "number",
+          "default": 3.0,
+          "description": "For tests: the brightest HDR light sources may make the picture, in SDR whites (1.0 to 4.0; out of range acts as 3.0).",
+          "x-environment": "HALO_HDR_CEILING",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "hdr_headroom": {
+          "type": "number",
+          "default": 0.0,
+          "description": "For tests: stands in for the display's current and potential headroom (a Mac with no EDR screen); 0 reads the display.",
+          "x-environment": "HALO_HDR_HEADROOM",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "hdr_lamps": {
+          "type": "boolean",
+          "default": false,
+          "description": "With HDR light sources in force: self-lit lamps and light strips take the gain too.",
+          "x-environment": "HALO_HDR_LAMPS",
           "x-environment-style": "value",
           "x-platforms": [
             "apple",

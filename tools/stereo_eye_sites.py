@@ -88,6 +88,7 @@ SITES = {
         "same", "viewport and window bounds"),
     (X + "rasterizer_xbox_screen_effect.c", "_rasterizer_screen_effect"): ("same", "viewport bounds"),
     (X + "rasterizer_xbox_screen_effect.c", "_rasterizer_screen_flash"): ("same", "viewport bounds"),
+    (X + "rasterizer_xbox_screen_effect.c", "hdr_quad"): ("same", "viewport bounds"),
     (X + "rasterizer_xbox_transparent_geometry.c", "rasterizer_transparent_geometry_groups_end"): (
         "same", "viewport and window bounds"),
     ("port/linux/game/first_person_body.c", "halo_first_person_body"): ("same", "tests the layer for an eye, not which"),

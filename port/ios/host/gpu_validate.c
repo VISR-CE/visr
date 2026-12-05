@@ -477,7 +477,7 @@ static gpu_texture validate_texture_create(const struct gpu_texture_description 
 		REPORT(TEXTURE_DESCRIPTION_INVALID, description->type | description->usage << 8 | description->format << 16,
 			"type %u format %u usage %u, %ux%ux%u", description->type, description->format, description->usage,
 			description->width, description->height, description->depth);
-	if (description->format == GPU_FORMAT_SCENE_COLOR ? description->usage != GPU_USAGE_RENDER_TARGET :
+	if (gpu_format_scene_role(description->format) ? description->usage != GPU_USAGE_RENDER_TARGET :
 		description->format < GPU_FORMAT_BGRA8 || description->format > GPU_FORMAT_ASTC4X4 ||
 		(description->format >= GPU_FORMAT_BC1 && description->format <= GPU_FORMAT_BC3 &&
 			(!validation.capabilities.s3tc || description->usage == GPU_USAGE_RENDER_TARGET)) ||

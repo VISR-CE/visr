@@ -143,6 +143,9 @@ iOS, tvOS and macOS build (tools/ios_build.py, tools/macos_build.py): a new one 
 	E(metal_compile_note, THREAD_SAFE) \
 	E(metal_compile_launch_work, THREAD_SAFE) \
 	E(host_present_dither_set, THREAD_SAFE) \
+	E(host_hdr_output, THREAD_SAFE) \
+	E(host_hdr_limit, THREAD_SAFE) \
+	E(host_hdr_state, THREAD_SAFE) \
 	E(gpu_metal_frame_deadline_end, WORKGROUP) \
 	E(gpu_metal_frame_deadline_leave, WORKGROUP) \
 	E(gpu_metal_frame_deadline_hold, WORKGROUP) \

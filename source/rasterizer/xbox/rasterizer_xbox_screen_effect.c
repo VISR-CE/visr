@@ -109,6 +109,8 @@ symbols in this file:
 #include "rasterizer_xbox.h"
 #include "rasterizer_xbox_pixel_shader.h"
 #include "draw_roles.h" /* port/linux/game: the passes' roles */
+#include "hdr_api.h" /* port/linux/game: HDR light sources' caps */
+#include "effects/player_effects.h" /* port: HDR light sources' fade cap (player_effect_get_screen_fade) */
 
 /* ---------- constants */
 
@@ -1314,6 +1316,93 @@ void _rasterizer_screen_effect(
 	return;
 }
 
+/* port: HDR light sources (hdr_api.h): a quad over the viewport that holds the scene's color under
+(D3DBLENDOP_MIN) or over (D3DBLENDOP_MAX) value, an encoded scene value. The game's half (halo_hdr_quad_begin) gives the
+combiner constant's 8-bit level: a value above 1.0 is drawn scaled down and the shader scales it back up; one at most
+1.0 is drawn as is, so a cap of exactly 1.0 is exactly today's clamp. The states it sets go through SetRenderStateSmart and go back to the values the device held
+(D3D__RenderState) when it began. */
+
+static void hdr_quad(unsigned long operation, real value)
+{
+	real vertex_constants[5][4];
+	struct pixel_shader_definition pixel_shader;
+	short viewport_width, viewport_height;
+	static const unsigned long states[8] = { D3DRS_CULLMODE, D3DRS_COLORWRITEENABLE, D3DRS_ALPHABLENDENABLE, D3DRS_SRCBLEND,
+		D3DRS_DESTBLEND, D3DRS_BLENDOP, D3DRS_ALPHATESTENABLE, D3DRS_ZENABLE };
+	unsigned long saved[8];
+	unsigned long level;
+	int index;
+
+	if (!global_d3d_device)
+		return;
+	for (index = 0; index < 8; index++)
+		saved[index] = D3D__RenderState[states[index]];
+	SetRenderStateSmart(D3DRS_CULLMODE, D3DCULL_CCW);
+	SetRenderStateSmart(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+	SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, TRUE);
+	SetRenderStateSmart(D3DRS_SRCBLEND, D3DBLEND_ONE);
+	SetRenderStateSmart(D3DRS_DESTBLEND, D3DBLEND_ONE);
+	SetRenderStateSmart(D3DRS_BLENDOP, operation);
+	SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
+	SetRenderStateSmart(D3DRS_ZENABLE, FALSE);
+	rasterizer_set_vertex_shader_permutation(_rasterizer_vertex_shader_screen, _rasterizer_vertex_type_screen,
+		_rasterizer_vertex_shader_permutation_default);
+	viewport_width = global_window_parameters.camera.viewport_bounds.x1 - global_window_parameters.camera.viewport_bounds.x0;
+	viewport_height = global_window_parameters.camera.viewport_bounds.y1 - global_window_parameters.camera.viewport_bounds.y0;
+	csmemset(vertex_constants, 0, sizeof(vertex_constants));
+	vertex_constants[0][0] = 1.0f / viewport_width * 2.0f;
+	vertex_constants[0][3] = -1.0f - 1.0f / viewport_width;
+	vertex_constants[1][1] = 1.0f / viewport_height * -2.0f;
+	vertex_constants[1][3] = 1.0f / viewport_height + 1.0f;
+	vertex_constants[2][3] = 0.5f;
+	vertex_constants[3][3] = 1.0f;
+	vertex_constants[4][3] = 1.0f;
+	IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, -68, vertex_constants, 5);
+	/* (one combiner passes constant 0 through: C0 times one, color and alpha) */
+	csmemset(&pixel_shader, 0, sizeof(pixel_shader));
+	pixel_shader.combiner_count = 1;
+	pixel_shader.alpha_inputs[0] = 0x01200000;
+	pixel_shader.alpha_outputs[0] = 0x00000C00;
+	pixel_shader.rgb_inputs[0] = 0x01200000;
+	pixel_shader.rgb_outputs[0] = 0x00000C00;
+	pixel_shader.final_combiner_inputs_abcd = 0x0000000C;
+	pixel_shader.final_combiner_inputs_efg = 0x00001C00;
+	level = halo_hdr_quad_begin(value);
+	pixel_shader.constant_0[0] = 0xff000000 | (level << 16) | (level << 8) | level;
+	rasterizer_set_pixel_shader(&pixel_shader);
+	IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, 0, 0);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, viewport_width, 0);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, viewport_width, viewport_height);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, 0, viewport_height);
+	IDirect3DDevice8_End(global_d3d_device);
+	halo_hdr_quad_end();
+	for (index = 0; index < 8; index++)
+		SetRenderStateSmart((D3DRENDERSTATETYPE)states[index], saved[index]);
+}
+
+void rasterizer_hdr_light_cap(void)
+{
+	if (halo_hdr_in_force())
+		hdr_quad(D3DBLENDOP_MIN, halo_hdr_encode(halo_hdr_limit()));
+}
+
+/* a script fade's cap: the scene held at limit ^ (1 - intensity) in linear light, the full limit as the fade starts and
+SDR white as it ends, so the fade's own color is always the brightest thing on screen and the frame never pops */
+static void hdr_fade_cap(real intensity)
+{
+	if (halo_hdr_in_force())
+		hdr_quad(D3DBLENDOP_MIN, halo_hdr_encode((real)pow(halo_hdr_limit(), 1.0 - PIN(intensity, 0.0f, 1.0f))));
+}
+
+/* after a darken or invert flash: a float target keeps the negative values a reverse subtract or an inverted value
+above 1.0 leaves, which later blends would read; held at zero */
+static void hdr_floor(void)
+{
+	if (halo_hdr_in_force())
+		hdr_quad(D3DBLENDOP_MAX, 0.0f);
+}
+
 void _rasterizer_screen_flash(
 	void)
 {
@@ -1372,6 +1461,19 @@ void _rasterizer_screen_flash(
 
 		rgb_input = 0;
 		alpha_input = 0;
+
+		/* port: HDR light sources: a script fade (fade_in, fade_out) draws as a lighten flash; the scene is held
+		under its cap first, so the fade's own color is the brightest thing on screen (hdr_fade_cap) */
+		if (global_window_parameters.screen_flash.type == _render_screen_flash_type_lighten && !stereo_hud_layer)
+		{
+			real_rgb_color fade_color;
+			long fade_start;
+			short fade_ticks;
+			boolean fading_out;
+
+			if (player_effect_get_screen_fade(&fade_color, &fade_start, &fade_ticks, &fading_out))
+				hdr_fade_cap(global_window_parameters.screen_flash.intensity);
+		}
 
 		IDirect3DDevice8_SetRenderState(
 			global_d3d_device,
@@ -1572,6 +1674,12 @@ void _rasterizer_screen_flash(
 		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, 0, viewport_height);
 		IDirect3DDevice8_End(global_d3d_device);
 		halo_companion_flash(0, 0);
+		/* port: HDR light sources: no negative values left in the float scene (hdr_floor) */
+		if (global_window_parameters.screen_flash.type == _render_screen_flash_type_darken ||
+			global_window_parameters.screen_flash.type == _render_screen_flash_type_invert)
+		{
+			hdr_floor();
+		}
 	}
 
 	rasterizer_profile_end(_rasterizer_profile_screen_flash);

@@ -874,6 +874,12 @@ __attribute__((weak)) long host_guest_munmap(uint64_t address, uint64_t size)
 { fprintf(stderr, "host_stubs: probe called host_guest_munmap without defining it\n"); abort(); }
 __attribute__((weak)) uint32_t host_guest_on_stack(uintptr_t function, uint32_t argument, uintptr_t arena, void *stack_top)
 { fprintf(stderr, "host_stubs: probe called host_guest_on_stack without defining it\n"); abort(); }
+__attribute__((weak)) float host_hdr_limit(void)
+{ fprintf(stderr, "host_stubs: probe called host_hdr_limit without defining it\n"); abort(); }
+__attribute__((weak)) int host_hdr_output(void)
+{ fprintf(stderr, "host_stubs: probe called host_hdr_output without defining it\n"); abort(); }
+__attribute__((weak)) void host_hdr_state(int *active, const char **layer_format, float *headroom, float *limit)
+{ }
 __attribute__((weak)) void host_hinge_attach(void *root_view)
 { }
 __attribute__((weak)) void host_hinge_poll(void)
