@@ -159,6 +159,9 @@ def test_the_info_lines_words_are_catalog_strings():
     kinds = next(s for root in roots() for s in root.iter('strings') if s.get('name') == BASE + '/map_grid_kinds')
     assert [s.get('text') for s in kinds] == ['Stock map', 'Custom map']
     assert all(s.get('id') for s in kinds)
+    # a kind with no maps says so in the same lines, in the same order (stock kinds, custom kinds)
+    empty = next(s for root in roots() for s in root.iter('strings') if s.get('name') == BASE + '/map_grid_empty')
+    assert len(empty) == len(kinds) and all(s.get('id') and s.get('text').endswith('.') for s in empty)
 
 
 def test_every_strip_and_cropped_picture_is_declared_whole():

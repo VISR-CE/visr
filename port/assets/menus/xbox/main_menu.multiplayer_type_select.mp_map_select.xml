@@ -327,6 +327,10 @@
 		<string text="Stock map" id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_kinds.stock_map" />
 		<string text="Custom map" id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_kinds.custom_map" />
 	</strings>
+	<strings name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_empty">
+		<string text="No maps installed." id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_empty.no_maps_installed" />
+		<string text="No custom maps installed." id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_empty.no_custom_maps_installed" />
+	</strings>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2/scroll_up_arrow" width="16" height="16" bitmap="xbox/bitmaps/arrow_sm_up" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2/scroll_down_arrow" width="16" height="16" bitmap="xbox/bitmaps/arrow_sm_down" />
 	<strings name="xbox/main_menu/multiplayer_type_select/mp_map_select/header_select_map/title">

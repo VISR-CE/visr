@@ -1458,6 +1458,10 @@ def map_tile_strip(root, widgets, rows, base, copy):
     kinds = ET.SubElement(root, 'strings', name=base + '/map_grid_kinds')
     for text in ('Stock map', 'Custom map'):
         ET.SubElement(kinds, 'string', text=text)
+    # what the info lines say for a kind with no maps: stock kinds, then custom ones
+    empty = ET.SubElement(root, 'strings', name=base + '/map_grid_empty')
+    for text in ('No maps installed.', 'No custom maps installed.'):
+        ET.SubElement(empty, 'string', text=text)
 
 
 def lobby_action_layout(root):

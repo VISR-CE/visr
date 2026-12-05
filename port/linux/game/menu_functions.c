@@ -3191,16 +3191,25 @@ static void map_grid_info_update(struct widget_instance *list, short count)
 	struct widget_instance *name_line = named(list, "map_grid_info_name", 0);
 	struct widget_instance *facts_line = named(list, "map_grid_info_facts", 0);
 	wchar_t name[ROW_TEXT_LENGTH], counts[ROW_TEXT_LENGTH], facts[ROW_TEXT_LENGTH];
+	boolean custom = map_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER || map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER;
 	short length, index;
 
-	visible_set(name_line, map_list.step == MAP_STEP_MAPS && count > 0);
+	visible_set(name_line, map_list.step == MAP_STEP_MAPS);
 	visible_set(facts_line, map_list.step == MAP_STEP_MAPS && count > 0);
-	if (map_list.step != MAP_STEP_MAPS || count <= 0)
+	if (map_list.step != MAP_STEP_MAPS)
 		return;
+	if (count <= 0)
+	{
+		/* (a kind with no maps says so where a map's name would be) */
+		string_get("pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\map_grid_empty",
+			custom ? 1 : 0, name);
+		text_set(name_line, name);
+		return;
+	}
 	map_grid_entry_text(map_list.chosen, name);
 	map_grid_player_counts(map_grid_display_index(map_list.chosen), counts);
 	string_get("pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\map_grid_kinds",
-		map_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER || map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER ? 1 : 0, facts);
+		custom ? 1 : 0, facts);
 	length = (short)ustrlen(facts);
 	if (counts[0] && length < ROW_TEXT_LENGTH - 4)
 	{
