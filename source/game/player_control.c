@@ -698,7 +698,7 @@ static void handle_one_player_input(
 			player->unit_index != NONE)
 		{
 			unit_debug_ninja_rope(player->unit_index);
-			motion_verdict_note(player->unit_index, 4 /* _motion_verdict_event_debug */);
+			motion_verdict_note(player->unit_index, _motion_verdict_event_debug);
 		}
 	}
 

@@ -2259,7 +2259,7 @@ boolean player_teleport(
 			unit_exit_seat_end(unit_index);
 		result = player_teleport_internal(player_index, source_unit_index, position);
 		if (result)
-			motion_verdict_note(player->unit_index, 2 /* _motion_verdict_event_player_teleport */);
+			motion_verdict_note(player->unit_index, _motion_verdict_event_player_teleport);
 	}
 
 	return result;
@@ -2417,7 +2417,7 @@ void debug_player_teleport(
 			player_index_from_unit_index(unit_index),
 			target_unit_index,
 			&target_unit->object.bounding_sphere_center);
-		motion_verdict_note(unit_index, 4 /* _motion_verdict_event_debug */);
+		motion_verdict_note(unit_index, _motion_verdict_event_debug);
 	}
 
 	return;

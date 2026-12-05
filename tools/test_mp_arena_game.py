@@ -56,7 +56,8 @@ static void object_get_origin(long i,real_point3d *p) { *p=positions[i]; }
 static void object_set_position(long i,const real_point3d *p,void*a,void*b) { (void)a;(void)b;positions[i]=*p;positions_set++; }
 int positions_noted; /* (not static: one of the two mains never reads it) */
 /* fake: counts the placings the arena says are its own */
-static void motion_verdict_note(long i,int event) { (void)i;positions_noted+=event==4; }
+#include "motion_verdict_event.h"
+void motion_verdict_note(long i,int event) { (void)i;positions_noted+=event==_motion_verdict_event_debug; }
 static void scenario_location_from_point(struct location*l,const real_point3d*p) { (void)p;l->cluster_index=invalid_cluster?NONE:0; }
 static int collision_test_vector(unsigned long flags,const real_point3d*p,const real_vector3d*v,long ignore,struct collision_result*c) {
     (void)flags;(void)ignore;

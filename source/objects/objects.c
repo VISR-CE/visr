@@ -1240,7 +1240,7 @@ void object_reset(
 	object_type_reset(object_index);
 	/* the game's own "this is somewhere else now": every caller relocates
 	(a script's teleport, an actor re-staged, a flag sent home) */
-	motion_verdict_note(object_index, 1 /* _motion_verdict_event_reset */);
+	motion_verdict_note(object_index, _motion_verdict_event_reset);
 
 	return;
 }

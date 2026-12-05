@@ -59,7 +59,8 @@ static void object_set_position(long index, real_point3d const *position, real_v
 	pose_compute();
 }
 static void render_interpolation_correct_object(long index, real_vector3d const *offset) { interpolations++; }
-static void motion_verdict_note(long index, int event) { (void)index; (void)event; }
+#include "../../../port/linux/include/motion_verdict_event.h"
+void motion_verdict_note(long index, int event) { (void)index; (void)event; }
 static boolean distributed_vehicle_unsteered(long index) { return FALSE; }
 static boolean distributed_object_follows_host(long index) { return FALSE; }
 static boolean distributed_transform_valid(real_point3d const *position, real_vector3d const *forward, real_vector3d const *up,

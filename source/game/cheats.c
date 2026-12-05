@@ -337,7 +337,7 @@ void cheat_teleport_to_camera(
 					object_index = player->unit_index;
 
 				object_set_position(object_index, &result->position, NULL, NULL);
-				motion_verdict_note(object_index, 4 /* _motion_verdict_event_debug */);
+				motion_verdict_note(object_index, _motion_verdict_event_debug);
 			}
 			else
 			{

@@ -16,7 +16,7 @@
 #include <string.h>
 
 void platform_log(const char *format, ...);
-void motion_verdict_note(long object_index, int event);
+#include "../include/motion_verdict_event.h"
 
 static struct
 {
@@ -201,7 +201,7 @@ static void arena_place(int actor, struct player_datum *player)
 {
 	object_set_position(player->unit_index, &arena.points[actor], NULL, NULL);
 	/* (the arena's own placing, not a player's motion: smooth motion draws it as the jump it is) */
-	motion_verdict_note(player->unit_index, 4 /* _motion_verdict_event_debug */);
+	motion_verdict_note(player->unit_index, _motion_verdict_event_debug);
 	arena.units[actor] = player->unit_index;
 	arena.previous[actor] = arena.points[actor];
 	arena.stuck_ticks[actor] = 0;

@@ -32,8 +32,8 @@ float halo_menu_backdrop_seconds(int menu_scenario_loaded, float seconds);
 float game_time_get_tick_fraction(void);
 void render_interpolation_tick(void);
 void render_interpolation_reset(void);
-/* the game put this object somewhere else during the tick (enum motion_verdict_event, port/linux/game/motion_verdict.h) */
-void motion_verdict_note(long object_index, int event);
+/* the game put this object somewhere else during the tick: enum motion_verdict_event and motion_verdict_note */
+#include "motion_verdict_event.h"
 /* how far between the last two ticks this frame draws what hangs on the object (an antenna's chain, a flag's cloth):
 render_interpolation_fraction(), or 1 on a tick the object or what carries it jumped, when the shape the tick before
 left was simulated somewhere else */
