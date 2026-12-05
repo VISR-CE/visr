@@ -685,6 +685,86 @@ static int panel_ride(real leap, int *carrier_how)
 	return how;
 }
 
+/* A carrier flying steadily whose part (node 1) leaps on tick 5, the tick its root also turns TURN: a changed pose on a
+root the guard will not carry it on, so the carrier is drawn whole at the latest tick though nothing jumped. Its
+passenger goes with it. Returns how the passenger is drawn; *carrier_whole: the carrier is drawn whole at the latest
+tick and its record says its motion went on */
+static int guarded_ride(real turn, int *carrier_whole)
+{
+	real x = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	memset(&self_check, 0, sizeof(self_check));
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 nodes[2], seat, rider;
+
+		tick_begin();
+		x += 0.8f;
+		nodes[0] = placed(x, 0.0f, 5.0f, tick >= 5 ? turn : 0.0f);
+		seat = placed(3.0f, tick >= 5 ? 1.0f : 0.0f, 0.5f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &seat, &nodes[1]);
+		seat = placed(0.0f, 0.2f, 0.1f, 0.0f);
+		matrix4x3_multiply(&nodes[1], &seat, &rider);
+		object_tick(CARRIER, nodes, 2, NONE, NULL);
+		object_tick(PASSENGER, &rider, 1, CARRIER, &nodes[1]);
+		if (tick == 5)
+		{
+			real_matrix4x3 const *rider_drawn, *carrier_drawn;
+			real_point3d at, latest_at;
+
+			how = drawn_how(PASSENGER);
+			reason_then = interpolated_objects[PASSENGER].verdict.reason;
+			*carrier_whole = interpolated_objects[CARRIER].verdict.draw == _motion_verdict_draw_latest &&
+				interpolated_objects[CARRIER].motion.motion == _motion_verdict_continuous;
+			render_interpolation_object_node_matrices(CARRIER);
+			rider_drawn = interpolated_objects[PASSENGER].nodes + 2 * interpolated_objects[PASSENGER].node_capacity;
+			carrier_drawn = interpolated_objects[CARRIER].nodes + 2 * interpolated_objects[CARRIER].node_capacity;
+			matrix4x3_inverse_transform_point(&carrier_drawn[1], &rider_drawn[0].position, &at);
+			matrix4x3_inverse_transform_point(&nodes[1], &rider.position, &latest_at);
+			check(distance(&at, &latest_at) < 1e-3, "guarded ride", "a rider on a carrier drawn whole for its pose is drawn off its seat by", (int)(1000.0 * distance(&at, &latest_at)));
+			check(objects_self_check() == 1 && self_check.split == 0, "guarded ride", "the self-check calls the pair split", (int)self_check.split);
+		}
+	}
+	return how;
+}
+
+/* A passenger that has flown steadily by itself is, on tick 5, on a carrier the game made that tick: the carrier has
+no tick before and is not drawn between ticks at all, so the passenger is drawn at the latest tick with it. Returns how
+the passenger is drawn */
+static int new_carrier_ride(void)
+{
+	real x = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 nodes[2], seat, rider;
+
+		tick_begin();
+		x += 0.8f;
+		nodes[0] = placed(x, 0.0f, 5.0f, 0.0f);
+		seat = placed(3.0f, 0.0f, 0.5f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &seat, &nodes[1]);
+		seat = placed(0.0f, 0.2f, 0.1f, 0.0f);
+		matrix4x3_multiply(&nodes[1], &seat, &rider);
+		if (tick >= 5)
+			object_tick(CARRIER, nodes, 2, NONE, NULL);
+		object_tick(PASSENGER, &rider, 1, tick >= 5 ? CARRIER : NONE, tick >= 5 ? &nodes[1] : NULL);
+		if (tick == 4)
+			check(drawn_how(PASSENGER) == 0, "new carrier", "a passenger flying steadily by itself is not blended", 0);
+		if (tick == 5)
+		{
+			how = drawn_how(PASSENGER);
+			reason_then = interpolated_objects[PASSENGER].verdict.reason;
+			check(interpolated_objects[PASSENGER].motion.motion == _motion_verdict_continuous, "new carrier", "the passenger's own motion is called a jump, for reason", interpolated_objects[PASSENGER].motion.reason);
+		}
+	}
+	return how;
+}
+
 /* A crate at SCALE flying steadily, whose part (node 1) is put LEAP of the world's units further out on tick 5.
 Returns whether the record called the part's pose changed on that tick */
 static int scaled_part(real scale, real leap)
@@ -935,6 +1015,12 @@ static void record_cases(void)
 	check(panel_ride(1.0f, &carrier_how) == 3 && carrier_how == 2, "panel ride", "a rider on a leaping panel is not drawn on the panel; the carrier is drawn", carrier_how);
 	check(panel_ride(0.0f, &carrier_how) == 0 && carrier_how == 0, "panel ride", "a rider on a still panel is not blended", carrier_how);
 
+	/* a carrier drawn whole because its pose changed on a root that turned too sharply to carry it (nothing jumped)
+	takes its rider with it */
+	check(guarded_ride(0.5f, &carrier_how) == 1 && carrier_how == 1 && reason_then == _motion_verdict_reason_carrier, "guarded ride", "a rider is not drawn whole with a carrier drawn whole for its pose; the carrier's case held", carrier_how);
+	/* ... and so does a carrier in its first tick, which is not drawn between ticks at all */
+	check(new_carrier_ride() == 1 && reason_then == _motion_verdict_reason_carrier, "new carrier", "a rider on a carrier made this tick is not drawn at the latest tick with it, reason", reason_then);
+
 	/* a part's step is a distance in the world too, whatever the root's scale */
 	for (scale = 0.5f; scale < 2.1f; scale += 1.5f)
 	{
@@ -1131,6 +1217,9 @@ MUTATIONS = {
     "a glide the carrier does not share is measured as a split": (
         "source", "\t\tplace.x -= own.i;\n\t\tplace.y -= own.j;\n\t\tplace.z -= own.k;\n", "",
         "self-check: a corrected ride is called split, in mode (3)"),
+    "only a carrier that jumped takes its riders to the latest tick": (
+        "source", "\tcase _motion_verdict_draw_latest:\n\t\thow = 1;", "\tcase _motion_verdict_draw_latest:\n\t\thow = carrier->verdict.motion == _motion_verdict_jump;",
+        "guarded ride:"),
     "a carried rider's carrier node stays where it was when the carrier glides": (
         "source", "if (carried && record->carrier_node != NONE)", "if (carried && 0)",
         "in mode (2)"),
