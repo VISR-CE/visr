@@ -63,7 +63,7 @@ FORMAT = 2
 HEADER_HEAD = struct.Struct("<8sIII6II")
 HEADER_TAIL = struct.Struct("<II68s64sI")
 END_RECORD = 1
-# the command-buffer hook's file (step-tools' cb-gpu, cbgpu_mac.m): this magic, a 64-byte header, 32-byte records
+# the command-buffer hook's file: this magic, a 64-byte header, 32-byte records
 HOOK_MAGIC = b"CBGPU001"
 
 
