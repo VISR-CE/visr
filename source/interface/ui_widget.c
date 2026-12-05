@@ -9092,7 +9092,7 @@ static boolean ui_carousel_pointer(struct halo_ui_pointer *pointer)
 	if (state)
 	{
 		float dt = MIN((float)(now - state->last_input) * 0.001f, 0.1f);
-		float slop = pointer->radius > 0 ? pointer->radius * HALO_UI_DRAG_SLOP_POINTS / 22.0f : 10.0f;
+		float slop = halo_ui_drag_slop(pointer->radius);
 		float maximum = halo_ui_carousel_max_first(state->widget->parameters.list.number_of_items) * HALO_UI_CAROUSEL_PITCH;
 		state->last_input = now;
 		consumed = TRUE;

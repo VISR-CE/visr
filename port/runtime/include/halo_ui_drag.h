@@ -22,6 +22,13 @@ finger toward the start of the axis (up, or left) raises it.
 
 /* how far a finger may travel, in points on the surface, and still be a tap */
 #define HALO_UI_DRAG_SLOP_POINTS 10.0f
+/* that distance in menu units, for a pointer whose contact radius in menu units is `radius` (a finger's stands for
+22 points; a mouse has none, and its slop is 10 units): the one slop every strip's drag uses */
+static inline float halo_ui_drag_slop(float radius)
+{
+	return radius > 0.0f ? radius * HALO_UI_DRAG_SLOP_POINTS / 22.0f : 10.0f;
+}
+
 /* how quickly a coasting strip slows: its speed falls by e every this many seconds */
 #define HALO_UI_DRAG_COAST_SECONDS 0.325f
 /* how quickly a strip settles on its item once released: the remaining distance falls by e every this many seconds */

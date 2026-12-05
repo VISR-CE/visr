@@ -3384,7 +3384,7 @@ int ui_widget_port_screen_pointer(struct widget_instance *root, struct halo_ui_p
 	}
 	input = (struct halo_ui_grid_input){ pointer->x, pointer->y, pointer->click_x, pointer->click_y,
 		pointer->held, pointer->left_clicks, pointer->moved, pointer->wheel_steps, pointer->radius > 0,
-		pointer->back_swipes, pointer->radius > 0 ? pointer->radius * HALO_UI_DRAG_SLOP_POINTS / 22.0f : 10.0f, dt };
+		pointer->back_swipes, halo_ui_drag_slop(pointer->radius), dt };
 	result = halo_ui_grid_pointer(&shape, &map_list.strip, &input, map_step_count(),
 		list->focused_child == map_grid(list) ? map_list.chosen : NONE);
 	/* (the host turns a finger's drag into wheel steps for the lists: the strip has its own drag) */
