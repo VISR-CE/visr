@@ -153,6 +153,7 @@ def test_controller_glyph_requests(tmp_path):
         pytest.skip('Apple compiler and frameworks are required')
     source = (ROOT / 'port/linux/src/xinput_sdl.c').read_text()
     function = probe_source.function_in(source, 'glyph_input_shown') + '\n' + \
+        probe_source.function_in(source, 'glyph_keyboard_shown') + '\n' + \
         probe_source.function_in(source, 'halo_controller_glyph_request')
     program = (ROOT / 'port/ios/tests/controller_glyph_request_probe.c').read_text().replace('/* REQUEST */', function)
     settings = probe_source.region('port/linux/src/xinput_sdl.c', 'binding-environment')
