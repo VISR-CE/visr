@@ -199,6 +199,7 @@ void halo_cutscene_state(struct halo_cutscene_state *state)
 	state->distance = game_settled ? 0.0f : 1.0f;
 }
 void halo_screen_commit_stereo_scale(void) {}
+void halo_shader_list_warm_launch(void) {} /* d3d8_device.c: the launch's shader warm-up, asked at a frame's begin */
 /* main.c's player windows: 1 unless a case splits the screen */
 static short probe_windows = 1;
 short main_get_window_count(void) { return probe_windows; }

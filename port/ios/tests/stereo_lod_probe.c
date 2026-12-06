@@ -226,6 +226,7 @@ unsigned long platform_clock_frames(void) { return 0; }
 double halo_frame_trace_milliseconds(void) { return 0.0; }
 void render_interpolation_presentation_due(unsigned long microseconds, int repeat) { (void)microseconds; (void)repeat; }
 void halo_screen_commit_stereo_scale(void) {}
+void halo_shader_list_warm_launch(void) {} /* d3d8_device.c: the launch's shader warm-up, asked at a frame's begin */
 /* main.c: one player window (split screen keeps the mono path) */
 short main_get_window_count(void) { return 1; }
 void halo_controller_sample_draw(void) {}
