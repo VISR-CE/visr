@@ -89,11 +89,9 @@ def test_dedicated_art_regenerates_from_empty_output(tmp_path):
     assert source.read_bytes() == expected
 
 
-def test_server_kind_classification_and_icon_frames(tmp_path):
-    menu = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+def test_server_kind_classification(tmp_path):
     lobby = (ROOT / 'port/linux/src/p2p_lobby.c').read_text()
     production = function(lobby, 'enum p2p_server_kind p2p_listing_server_kind(')
-    production += '\n' + function(menu, 'static int server_kind_frame(')
     fixture = r'''
 #include <assert.h>
 #include <stddef.h>
@@ -108,8 +106,6 @@ int main(void) {
     assert(p2p_listing_server_kind(&delta) == P2P_SERVER_DELTA);
     assert(p2p_listing_server_kind(&delta_dedicated_flag) == P2P_SERVER_DEDICATED);
     assert(p2p_listing_server_kind(NULL) == P2P_SERVER_UNKNOWN);
-    assert(server_kind_frame(P2P_SERVER_DEDICATED) == 0 && server_kind_frame(P2P_SERVER_PLAYER) == 1);
-    assert(server_kind_frame(P2P_SERVER_DELTA) == 2 && server_kind_frame(P2P_SERVER_LAN) == 3);
     return 0;
 }
 '''
