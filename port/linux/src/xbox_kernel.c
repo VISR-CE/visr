@@ -788,7 +788,11 @@ DWORD WINAPI SleepEx(DWORD milliseconds, BOOL alertable)
 	inside the game's hold of a frame on the vertical blank (frame_hold.h):
 	the blank runs in real time, and a Sleep(1) that returned at once there
 	spun the core for the hold's whole length, as real play does not. The
-	33 ms hold with the throttle off keeps the virtual sleep */
+	33 ms hold with the throttle off keeps the virtual sleep. (Every
+	fixed-timestep run with the throttle engaged sleeps there now, ci_test's
+	and the capture check's included: wall time and determinism are as before,
+	but CPU time measured on such a run at 30 frames a second is lower than
+	on a run from before Dec 6, 2026) */
 	if (milliseconds != INFINITE && platform_fixed_timestep() && is_presenting_thread() && !halo_frame_holding())
 	{
 		platform_quiescence_wait();
