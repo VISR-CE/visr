@@ -4379,7 +4379,7 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 		visible_set(member, shown);
 		member->disabled = !enabled;
 		member->animation.current_frame_index = (short)halo_ui_chip_frame(selected,
-			ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, focused), enabled);
+			ui_widget_port_draws_focus(HALO_MENU_FOCUS_CHIP, focused), enabled);
 		if (label && label->type == 1)
 		{
 			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(member->definition_tag_index),

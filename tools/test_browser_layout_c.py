@@ -371,8 +371,8 @@ def test_browser_controller_navigation(tmp_path):
 typedef int boolean;
 #define TRUE 1
 #define FALSE 0
-#define HALO_MENU_FOCUS_ROW 0
-static int ui_widget_port_draws_focus(int kind, int focused) { (void)kind; return focused; }
+enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP };
+static int ui_widget_port_draws_focus(enum halo_menu_focus_item kind, int focused) { (void)kind; return focused; } /* fake: a controller's (the touch rule is tools/test_chip_rows.py's) */
 #define NONE -1
 #define MAX(a,b) ((a)>(b)?(a):(b))
 #define MIN(a,b) ((a)<(b)?(a):(b))
