@@ -964,15 +964,12 @@ def bitmap_document(assets, names):
             ET.SubElement(bitmap, 'frame', png=f'xbox/art/{name}{suffix}.png', width=str(width),
                           height=str((frame + 1) * DROPDOWN_PITCH + 3 if count > 1 else height))
     # (a chip row's art, one bitmap for each width and place in a group the rows use: tools/browser_assets.py
-    # chip_art; and the divider between groups)
+    # chip_art)
     for width, position in menu_geometry.chip_arts():
         bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/chips/chip_{width}_{position}')
         for index in range(menu_geometry.CHIP_FRAMES):
             ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_{width}_{position}__{index}.png', width=str(width),
                           height=str(menu_geometry.CHIP_HEIGHT))
-    bitmap = ET.SubElement(root, 'bitmap', name='xbox/chips/chip_divider')
-    ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_divider.png', width=str(menu_geometry.CHIP_DIVIDER_WIDTH),
-                  height=str(menu_geometry.CHIP_HEIGHT))
     bitmap = ET.SubElement(root, 'bitmap', name='xbox/bitmaps/toggle_switch')
     for on in (0, 1):
         ET.SubElement(bitmap, 'frame', png=f'xbox/art/toggle_switch__{on}.png',
@@ -1788,12 +1785,6 @@ def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=
         ET.SubElement(row, 'on', event=event, run='port chip row leave')
     runs = {action[0]: action[3] for action in actions}
     places = g.chip_places(x, groups, [action[:3] for action in actions], right)
-    # (the dividers between groups, CHIP_GROUP_STYLE "divided": the row's parent's children, so the row's stepping
-    # never meets them)
-    for index, divider_x in enumerate(g.chip_dividers(places)):
-        child(parent, f'{base}/{leaf}_divider_{index}', x=divider_x, y=y)
-        widget(root, f'{base}/{leaf}_divider_{index}', width=g.CHIP_DIVIDER_WIDTH, height=g.CHIP_HEIGHT,
-               bitmap='xbox/chips/chip_divider')
     for member, caption, _, member_x, width, group, position in places:
         child(row, base + '/' + member, x=member_x, y=y)
         # (the caption is the chip's own text, which nothing draws: a text widget's own text is drawn again every

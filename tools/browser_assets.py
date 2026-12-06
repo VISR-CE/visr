@@ -148,15 +148,6 @@ def chip_art(width, position):
     return [svg(width, g.CHIP_HEIGHT, frame) for frame in frames]
 
 
-def chip_divider_art():
-    """The divider between two groups (CHIP_GROUP_STYLE "divided"): a line in the menus' outline color, the chips' art
-    height."""
-    g = menu_geometry
-    return svg(g.CHIP_DIVIDER_WIDTH, g.CHIP_HEIGHT,
-               f'<rect x="0" y="{g.CHIP_ART_TOP}" width="{g.CHIP_DIVIDER_WIDTH}" height="{g.CHIP_HEIGHT - g.CHIP_ART_TOP}" '
-               f'fill="{g.STANDARD_OUTLINE}"/>')
-
-
 def generate_chips(output=CHIP_ART):
     output.mkdir(parents=True, exist_ok=True)
     for stale in output.glob("chip_*.png"):
@@ -164,7 +155,6 @@ def generate_chips(output=CHIP_ART):
     for width, position in menu_geometry.chip_arts():
         for index, document in enumerate(chip_art(width, position)):
             render(output, f"chip_{width}_{position}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
-    render(output, "chip_divider", menu_geometry.CHIP_DIVIDER_WIDTH, menu_geometry.CHIP_HEIGHT, chip_divider_art())
 
 
 def generate(output, icons):
