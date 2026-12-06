@@ -6,18 +6,23 @@ cut on a frame that ran several ticks (the limits grow with the ticks), was blen
 shot to the next. The callers that mean "another shot" now note it (`motion_camera_note`), and a noted pair is a cut
 whatever its step.
 
-Three checks. The camera's harness (`test_camera_carrier.py`'s, the real object record and camera functions) plays
+Four checks. The camera's harness (`test_camera_carrier.py`'s, the real object record and camera functions) plays
 noted and unnoted cuts and checks what the frames draw. Every function of `camera_scripting.c` that starts a shot
-reaches the note, so a new one cannot be added without it. And the real setters note what they should: a script's
-camera with no transition time, and a director's camera with no glide.
+reaches the note or is listed with the reason it must not, so a new one cannot be added without a decision. Every
+caller of a noting function that is not a script's binding is listed with what it is, because one that runs every
+tick would cut the camera every tick (a co-op client following the host's camera did, through the camera point given
+by value). And the real setters note what they should: a script's cut while the camera is the script's, and the
+director's change to another camera with no glide.
 """
 from pathlib import Path
+import re
 import subprocess
 
 from probekit import cc, source as probe_source
 from test_camera_carrier import run_camera
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCES = [ROOT / "source", ROOT / "port/linux"]
 SCRIPTING = ROOT / "source/camera/camera_scripting.c"
 DIRECTOR = ROOT / "source/camera/director.c"
 EVENTS = ROOT / "port/linux/include/motion_verdict_event.h"
@@ -133,6 +138,16 @@ int main(void)
 		check(cut_to(1.0f, 0, ticks, &at, &after) == _motion_camera_draw_blend, "unnoted", "the scene shows nothing: an unsaid step of a unit is a cut, at ticks", ticks);
 		check(at > 10.0f && at < 11.0f, "unnoted", "an unsaid step is not drawn between, at", at);
 	}
+	/* a camera moved every tick with nothing said (a co-op client's, set to the host's camera each tick through the
+	camera point given by value, which notes nothing): one camera moving, every pair a blend */
+	begin();
+	for (tick = 0; tick < 12; tick++)
+	{
+		ticks_run(1);
+		drawn = frame(0, 0.5f, 10.0f + 0.4f * (real)tick);
+		check(tick < 1 || camera->step.draw == _motion_camera_draw_blend, "followed", "a camera moved every tick with nothing noted is cut at tick", tick);
+		check(tick < 1 || fabsf(drawn->position.x - (10.0f + 0.4f * ((real)tick - 0.5f))) < 2e-4f, "followed", "it is not drawn between its two, at tick", tick);
+	}
 	/* a shot far away is a cut either way, by its event when it has one */
 	check(cut_to(50.0f, 0, 1, &at, &after) == _motion_camera_draw_cut_distance, "far", "an unsaid cut far away", 0);
 	check(cut_to(50.0f, _motion_camera_event_script_set, 1, &at, &after) == _motion_camera_draw_cut_event, "far", "a noted cut far away", 0);
@@ -224,22 +239,85 @@ def test_each_event_rule_has_a_case_that_fails_without_it(tmp_path, subtests):
             assert result.returncode != 0 and expected in result.stdout, result.stdout[:2000]
 
 
+# the functions of `camera_scripting.c` that start a shot and must NOT note it, each with why
+UNNOTED_STARTERS = {
+    "scripted_camera_set_camera_point_relative":
+        "no script calls it; the editor and a co-op client following the host's camera call it every tick with no "
+        "transition time, to move one camera",
+}
+# the functions whose call can note a camera event: the script camera's setters, their wrapper, and camera_control
+NOTING = ["scripted_camera_set", "scripted_camera_set_absolute", "scripted_camera_set_animation",
+          "scripted_camera_set_first_person", "scripted_camera_set_dead", "director_script_camera"]
+# every caller of one of those outside a script's binding (`hs.c`): (file, function called) -> what it is and why the
+# event is right there. One that runs every tick or every frame does not belong here: it would cut the camera each time
+CALLERS = {
+    ("source/camera/camera_scripting.c", "scripted_camera_set"): "scripted_camera_set_absolute, a script's binding's wrapper",
+    ("source/camera/director.c", "director_script_camera"): "director_initialize_for_saved_game: once, when a saved game loads",
+    ("source/main/main.c", "director_script_camera"): "the main menu's map loading: once",
+    ("source/main/main.c", "scripted_camera_set"): "the main menu's map loading: once, its first shot",
+    ("port/linux/game/network_coop.c", "director_script_camera"):
+        "client_host_camera_set: a co-op client takes or gives back the host's camera, only when that changes",
+}
+
+
 def shot_starters() -> list[str]:
-    """The functions of `camera_scripting.c` that start a shot: the ones that set the script camera's mode, and the
-    one that places a camera point given by value."""
+    """The functions of `camera_scripting.c` that start a shot: the ones that set the script camera's mode."""
     text = probe_source.read(SCRIPTING)
     names = [name for name, *_ in probe_source.definitions(text, str(SCRIPTING))
              if "camera_script_globals.mode = _camera_script_mode" in probe_source.mask(probe_source.body_in(text, name))]
     return sorted(set(names))
 
 
-def test_every_function_that_starts_a_shot_notes_it():
+def test_every_function_that_starts_a_shot_notes_it_or_says_why_not():
     starters = shot_starters()
-    # (the five of today: a new one is found by what it does, and must reach the note too)
+    # (the five of today: a new one is found by what it does)
     assert {"scripted_camera_set", "scripted_camera_set_camera_point_relative", "scripted_camera_set_animation",
             "scripted_camera_set_first_person", "scripted_camera_set_dead"} <= set(starters), starters
+    assert set(UNNOTED_STARTERS) <= set(starters), "a listed function no longer starts a shot"
     for name in starters:
-        probe_source.assert_reaches(SCRIPTING, name, "motion_camera_note(", depth=1)
+        if name in UNNOTED_STARTERS:
+            assert not probe_source.reach_contains(SCRIPTING, name, "camera_script_shot(", depth=1), name
+            assert not probe_source.reach_contains(SCRIPTING, name, "motion_camera_note(", depth=1), name
+        else:
+            probe_source.assert_reaches(SCRIPTING, name, "motion_camera_note(", depth=2)
+
+
+def callers_found() -> set:
+    """(file, function called) for every call of a noting function outside `hs.c`, from the game's and the port's C."""
+    found = set()
+    call = re.compile(r"\b(" + "|".join(NOTING) + r")\s*\(")
+    for folder in SOURCES:
+        for path in sorted(folder.rglob("*.c")):
+            if path.name == "hs.c" or "third_party" in path.parts:
+                continue
+            raw = path.read_text(errors="replace")
+            if not any(name in raw for name in NOTING):
+                continue
+            text = probe_source.mask(raw)
+            for name, _, opening, end in probe_source.definitions(text, str(path)):
+                for match in call.finditer(text, opening, end):
+                    if match.group(1) != name:
+                        found.add((str(path.relative_to(ROOT)), match.group(1)))
+    return found
+
+
+def test_every_caller_of_a_noting_function_outside_scripts_is_listed():
+    found = callers_found()
+    unlisted = found - set(CALLERS)
+    assert not unlisted, (f"a caller of a function that notes a camera event is not in CALLERS: {sorted(unlisted)}. "
+                          "Say what it is; if it runs every tick or frame, it must not reach the note")
+    stale = set(CALLERS) - found
+    assert not stale, f"CALLERS lists calls that are gone: {sorted(stale)}"
+
+
+def test_the_caller_check_sees_an_unlisted_caller(tmp_path, monkeypatch):
+    """Negative control: a new file that calls a noting function is found."""
+    folder = tmp_path / "port/linux/game"
+    folder.mkdir(parents=True)
+    (folder / "new_caller.c").write_text("void every_tick(void)\n{\n\tscripted_camera_set(0, 0, -1);\n}\n")
+    monkeypatch.setattr("test_camera_events.SOURCES", [tmp_path / "port/linux"])
+    monkeypatch.setattr("test_camera_events.ROOT", tmp_path)
+    assert callers_found() == {("port/linux/game/new_caller.c", "scripted_camera_set")}
 
 
 SETTERS_PROGRAM = r"""
@@ -255,6 +333,7 @@ typedef unsigned char byte;
 typedef unsigned short word;
 typedef struct { real x, y, z; } real_point3d;
 typedef struct { real i, j, k; } real_vector3d;
+typedef struct { real yaw, pitch, roll; } real_euler_angles3d;
 /* @EVENTS */
 static int noted_event, noted_player = -2, notes;
 /* fake: records what the setters note */
@@ -263,7 +342,23 @@ void motion_camera_note(short local_player_index, int event) { noted_player = lo
 static void director_update(real seconds) { (void)seconds; }
 /* fake: as above */
 static void observer_update(real seconds) { (void)seconds; }
-enum { _camera_script_mode_point };
+/* fake: the scenario's one camera point */
+struct scenario_cutscene_camera_point { real_point3d position; real_euler_angles3d orientation; real field_of_view; };
+static struct { struct scenario_cutscene_camera_point cutscene_camera_points; } scenario;
+/* fake: as above */
+#define global_scenario_get() (&scenario)
+/* fake: the one element */
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((void)(index), (type *)(block))
+/* fake: a camera point's facing; the probe reads none of it */
+static void vectors3d_from_euler_angles3d(real_vector3d *forward, real_vector3d *up, real_euler_angles3d const *angles)
+{
+	(void)angles;
+	memset(forward, 0, sizeof(*forward)); memset(up, 0, sizeof(*up));
+	forward->i = 1.0f; up->k = 1.0f;
+}
+enum { _camera_script_mode_point, _camera_script_mode_animation, _camera_script_mode_first_person, _camera_script_mode_dead };
+/* fake: the script error a missing unit raises; the probe names units */
+#define error(...) ((void)0)
 /* @GLOBALS */
 static struct scripted_camera_globals camera_script_globals;
 static long camera_script_ticks;
@@ -273,6 +368,10 @@ struct director { director_camera_update_proc camera_proc; real debug_input_scal
 static struct director state;
 /* fake: one local player's director */
 static struct director *director_get(short local_player_index) { (void)local_player_index; return &state; }
+/* fake: stand for two cameras' updates, which are never called */
+static void one_camera(void *camera, void *command, void *result) { (void)camera; (void)command; (void)result; }
+/* fake: as above */
+static void another_camera(void *camera, void *command, void *result) { (void)camera; (void)command; (void)result; }
 /* @FUNCTIONS */
 static int failures;
 static void check(int ok, const char *what, double value)
@@ -283,33 +382,57 @@ int main(void)
 {
 	real_point3d position = { 1, 2, 3 };
 	real_vector3d forward = { 1, 0, 0 }, up = { 0, 0, 1 };
-	int ticks;
+	int ticks, enabled;
 
-	/* a script's camera: no time to get there is a cut, and under a second's worth of ticks is no time (the game
-	counts the transition in whole seconds); a second or more is a glide, and not noted */
-	for (ticks = 0; ticks <= 90; ticks++)
+	for (enabled = 0; enabled <= 1; enabled++)
 	{
+		scripted_camera_enable(enabled);
+		/* a script's camera_set: no time to get there is a cut, and under a second's worth of ticks is no time (the
+		game counts the transition in whole seconds); a second or more is a glide, and not noted. And none of it is
+		noted while the camera is not the script's (no camera_control) */
+		for (ticks = 0; ticks <= 90; ticks++)
+		{
+			notes = 0;
+			scripted_camera_set(0, (word)ticks, NONE);
+			check(!enabled || (notes == 1) == (camera_script_globals.timer == 0.0f), "a script's camera is noted when, and only when, it has no time to get there, at ticks", ticks);
+			check(!enabled || notes == (ticks < TICKS_PER_SECOND), "under a second of ticks is a cut, at ticks", ticks);
+			check(enabled || notes == 0, "a script's camera_set is noted while the camera is not the script's, at ticks", ticks);
+			check(!notes || (noted_event == _motion_camera_event_script_set && noted_player == NONE), "a script's cut is every player's, as a script set", noted_event);
+		}
 		notes = 0;
-		scripted_camera_set_camera_point_relative(&position, &forward, &up, 0.0f, (word)ticks, NONE);
-		check((notes == 1) == (camera_script_globals.timer == 0.0f), "a script's camera is noted when, and only when, it has no time to get there, at ticks", ticks);
-		check(notes == (ticks < TICKS_PER_SECOND), "under a second of ticks is a cut, at ticks", ticks);
-		check(!notes || (noted_event == _motion_camera_event_script_set && noted_player == NONE), "a script's cut is every player's, as a script set", noted_event);
+		scripted_camera_set_first_person(7);
+		check(notes == enabled && (!notes || noted_event == _motion_camera_event_script_first_person), "camera_set_first_person is noted only while the camera is the script's", notes);
+		notes = 0;
+		scripted_camera_set_dead(7);
+		check(notes == enabled && (!notes || noted_event == _motion_camera_event_script_dead), "camera_set_dead is noted only while the camera is the script's", notes);
+		/* the camera point given by value notes nothing, with the camera the script's or not: its callers move one
+		camera with it every tick, with no transition time */
+		notes = 0;
+		for (ticks = 0; ticks < 100; ticks++)
+			scripted_camera_set_camera_point_relative(&position, &forward, &up, 0.0f, 0, NONE);
+		check(notes == 0 && camera_script_globals.timer == 0.0f, "the camera point given by value is noted, times", notes);
 	}
-	/* the director: a camera with no glide to it is that player's event; one it glides to is not */
+	/* the director: another camera with no glide to it is that player's event; one it glides to is not, and neither
+	is the same camera set again (camera_control 0 while the player has the camera) */
 	notes = 0;
-	director_set_camera(2, NULL, TRUE);
-	check(notes == 0 && state.camera_change_pause == 1.0f, "a camera the director glides to is noted", notes);
-	director_set_camera(2, NULL, FALSE);
-	check(notes == 1 && noted_event == _motion_camera_event_director && noted_player == 2, "a camera with no glide is not noted as its player's", noted_player);
+	state.camera_proc = one_camera;
+	director_set_camera(2, another_camera, TRUE);
+	check(notes == 0 && state.camera_change_pause == 1.0f && state.camera_proc == another_camera, "a camera the director glides to is noted", notes);
+	director_set_camera(2, one_camera, FALSE);
+	check(notes == 1 && noted_event == _motion_camera_event_director && noted_player == 2, "another camera with no glide is not noted as its player's", noted_player);
+	director_set_camera(2, one_camera, FALSE);
+	check(notes == 1 && state.camera_proc == one_camera, "the same camera set again is noted", notes);
 	puts(failures ? "FAILED" : "ok");
 	return failures != 0;
 }
 """
+SETTERS = ["camera_transition_seconds", "camera_script_shot", "scripted_camera_enable", "scripted_camera_set_first_person",
+           "scripted_camera_set_dead", "scripted_camera_set", "scripted_camera_set_camera_point_relative"]
 
 
 def run_setters(tmp_path, mutate=None):
     scripting, director = probe_source.read(SCRIPTING), probe_source.read(DIRECTOR)
-    functions = (probe_source.function_in(scripting, "scripted_camera_set_camera_point_relative") + "\n" +
+    functions = ("\n".join(probe_source.function_in(scripting, name) for name in SETTERS) + "\n" +
                  probe_source.function_in(director, "director_set_camera"))
     if mutate:
         old, new = mutate
@@ -328,8 +451,18 @@ def run_setters(tmp_path, mutate=None):
 
 SETTER_MUTATIONS = {
     "a script's camera with time to get there is not noted": (
-        "\tif ((short)transition_time / TICKS_PER_SECOND == 0)\n", "", "under a second of ticks is a cut"),
-    "a camera the director glides to is not noted": ("\telse\n\t\tmotion_camera_note(", "\tmotion_camera_note(", "a camera the director glides to is noted"),
+        "\tif (camera_time == 0)\n", "", "under a second of ticks is a cut"),
+    "a script's shot is noted only while the camera is the script's": (
+        "\tif (camera_script_globals.enabled)\n", "", "a script's camera_set is noted while the camera is not the script's"),
+    "a camera the director glides to is not noted": (
+        "\tif (!interpolate && director->camera_proc != camera_proc)\n", "\tif (director->camera_proc != camera_proc)\n",
+        "a camera the director glides to is noted"),
+    "the same camera set again is not noted": (
+        "\tif (!interpolate && director->camera_proc != camera_proc)\n", "\tif (!interpolate)\n", "the same camera set again is noted"),
+    "the camera point given by value notes nothing": (
+        "\tcamera_script_globals.relative_object_index = relative_object_index;\n\t/* port: no camera event here",
+        "\tcamera_script_globals.relative_object_index = relative_object_index;\n\tcamera_script_shot(_motion_camera_event_script_set);\n\t/* port: no camera event here",
+        "the camera point given by value is noted"),
 }
 
 

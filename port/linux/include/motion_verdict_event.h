@@ -26,16 +26,20 @@ void motion_verdict_note(long object_index, int event);
 
 /* what the game says it did to a camera (motion_camera_note): the callers that mean "this is another shot now", never
 the ones that move a camera in the ordinary way (a script's camera with a transition time glides, and so does the
-director's change between first person and a seat's camera) */
+director's change between first person and a seat's camera). A script's are noted only while the camera is the
+script's (camera_control) */
 enum motion_camera_event
 {
 	_motion_camera_event_none,
-	_motion_camera_event_script_set, /* camera_set or camera_set_relative with no transition time: a script's cut */
+	/* camera_set or camera_set_relative with no transition time: a script's cut. (Not the camera point given by
+	value, scripted_camera_set_camera_point_relative: no script calls it, and its callers move one camera with it
+	every tick) */
+	_motion_camera_event_script_set,
 	_motion_camera_event_script_animation, /* camera_set_animation: a new animated shot */
 	_motion_camera_event_script_first_person, /* camera_set_first_person: a script puts the camera in a unit's head */
 	_motion_camera_event_script_dead, /* camera_set_dead: a script puts the camera about a unit's body */
-	/* the director gave a player a camera without a glide: camera_control taking the camera or handing it back, a
-	level's first camera, a perspective forced after a dead camera */
+	/* the director gave a player another camera without a glide: camera_control taking the camera or handing it
+	back, a level's first camera, a perspective forced after a dead camera. The same camera set again is no event */
 	_motion_camera_event_director,
 	NUMBER_OF_MOTION_CAMERA_EVENTS
 };

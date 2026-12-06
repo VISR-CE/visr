@@ -2080,7 +2080,14 @@ that says it, and taken when the next camera is kept, the first frame drawn
 after a tick. A script's cut runs in a tick, so the frame after it is that
 one. The director changes a camera in a frame, so the frames left of that
 tick still draw the pair kept before, as they did when only the step could
-tell (under a tick late). The latest event stands */
+tell (under a tick late). The latest event stands.
+
+A note waits for the next camera kept, however long that is: while nothing
+draws between ticks (a menu, a loading screen, smooth motion off) none is,
+and the note taken afterwards is stale. After a long gap that costs nothing:
+the camera kept then has nothing kept before it, or what it has is too old
+(first, no-history), and both come before the event in the verdict's order.
+After a gap of a few ticks it is one cut, on a pair that spans the gap */
 void motion_camera_note(short local_player_index, int event)
 {
 	short index;

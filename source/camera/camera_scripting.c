@@ -180,6 +180,25 @@ recorded in live play and its replays went separate ways. This counts the same t
 countdown runs only then. */
 static long camera_script_ticks;
 
+/* port: the whole seconds a transition of that many ticks takes, as the game counts it: under a second's worth is
+none, and the camera is there at once */
+static long camera_transition_seconds(
+	word transition_time)
+{
+	return (short)transition_time / TICKS_PER_SECOND;
+}
+
+/* port: a script gave its camera another shot (motion_camera_note, port/linux/game/render_interpolation.c): said only
+while the camera is the script's (camera_control). A script that sets a camera it does not have changes nothing the
+player sees, and taking the camera is the director's event when it comes */
+static void camera_script_shot(
+	int event)
+{
+	if (camera_script_globals.enabled)
+		motion_camera_note(NONE, event);
+	return;
+}
+
 /* ---------- public code */
 
 void scripted_camera_enable(
@@ -222,7 +241,7 @@ void scripted_camera_set_animation(
 					camera_script_globals.timer =
 						(real)(animation->frame_count / TICKS_PER_SECOND);
 					camera_script_ticks = (animation->frame_count / TICKS_PER_SECOND) * TICKS_PER_SECOND;
-					motion_camera_note(NONE, _motion_camera_event_script_animation); /* port: a new shot */
+					camera_script_shot(_motion_camera_event_script_animation); /* port */
 					break;
 				}
 
@@ -242,7 +261,7 @@ void scripted_camera_set_first_person(
 		camera_script_globals.mode = _camera_script_mode_first_person;
 		camera_script_globals.first_update = TRUE;
 		camera_script_globals.relative_object_index = unit_index;
-		motion_camera_note(NONE, _motion_camera_event_script_first_person); /* port: a new shot */
+		camera_script_shot(_motion_camera_event_script_first_person); /* port */
 	}
 	else
 	{
@@ -262,7 +281,7 @@ void scripted_camera_set_dead(
 		camera_script_globals.mode = _camera_script_mode_dead;
 		camera_script_globals.first_update = TRUE;
 		camera_script_globals.relative_object_index = unit_index;
-		motion_camera_note(NONE, _motion_camera_event_script_dead); /* port: a new shot */
+		camera_script_shot(_motion_camera_event_script_dead); /* port */
 	}
 	else
 	{
@@ -310,7 +329,7 @@ void scripted_camera_set(
 		&global_scenario_get()->cutscene_camera_points,
 		camera_point_index,
 		struct scenario_cutscene_camera_point);
-	camera_time = (short)transition_time / TICKS_PER_SECOND;
+	camera_time = camera_transition_seconds(transition_time);
 	camera_script_globals.mode = _camera_script_mode_point;
 	camera_script_globals.first_update = TRUE;
 	camera_script_globals.camera_point_index = camera_point_index;
@@ -326,9 +345,9 @@ void scripted_camera_set(
 	camera_script_globals.relative_object_index = relative_object_index;
 	camera_script_globals.timer = (real)camera_time;
 	camera_script_ticks = camera_time * TICKS_PER_SECOND;
-	/* port: with no time to get there (under a second's worth of ticks is none), a cut */
+	/* port: with no time to get there, a cut */
 	if (camera_time == 0)
-		motion_camera_note(NONE, _motion_camera_event_script_set);
+		camera_script_shot(_motion_camera_event_script_set);
 
 	director_update(0.f);
 	observer_update(0.0001f);
@@ -361,12 +380,13 @@ void scripted_camera_set_camera_point_relative(
 	else
 		camera_script_globals.field_of_view = 1.22173047f;
 	camera_script_globals.timer =
-		(real)((short)transition_time / TICKS_PER_SECOND);
-	camera_script_ticks = ((short)transition_time / TICKS_PER_SECOND) * TICKS_PER_SECOND;
+		(real)camera_transition_seconds(transition_time);
+	camera_script_ticks = camera_transition_seconds(transition_time) * TICKS_PER_SECOND;
 	camera_script_globals.relative_object_index = relative_object_index;
-	/* port: with no time to get there, a cut */
-	if ((short)transition_time / TICKS_PER_SECOND == 0)
-		motion_camera_note(NONE, _motion_camera_event_script_set);
+	/* port: no camera event here (motion_camera_note), though the camera is there at once. No script calls this:
+	the editor and a co-op client following the host's camera (port/linux/game/network_coop.c) do, every tick
+	with no transition time, to move one continuous camera. Noted, that camera would cut on every tick; its real
+	cuts are left to the step between the two kept cameras */
 
 	director_update(0.f);
 	observer_update(0.0001f);

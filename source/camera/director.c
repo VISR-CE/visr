@@ -476,13 +476,16 @@ static void director_set_camera(
 {
 	struct director *director = director_get(local_player_index);
 
+	/* port: another camera with no glide to it is another shot (motion_camera_note,
+	port/linux/game/render_interpolation.c). The same camera set again is not: a script's camera_control 0 while
+	the player already has the camera makes the first-person camera anew, and nothing the player sees changes */
+	if (!interpolate && director->camera_proc != camera_proc)
+		motion_camera_note(local_player_index, _motion_camera_event_director);
 	director->camera_proc = camera_proc;
 	director->debug_input_scale = 1.f;
 	director->debug_controls = FALSE;
 	if (interpolate)
 		director->camera_change_pause = 1.f;
-	else
-		motion_camera_note(local_player_index, _motion_camera_event_director); /* port: a camera with no glide to it is another shot */
 
 	return;
 }
