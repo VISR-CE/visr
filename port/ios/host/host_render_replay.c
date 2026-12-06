@@ -26,6 +26,11 @@ call), saves each frame's picture or its times, and exits.
   HALO_RENDER_REPLAY_PASSES how many times the window is played (default 1 for step, 3 otherwise). A timed mode's
                             first pass compiles every pipeline the window needs and is not for measuring.
   HALO_RENDER_REPLAY_RATE   paced: frames a second (default 60)
+  HALO_RENDER_REPLAY_FRAME_RATE  the frame rate cap the backend holds frames to (host_frame_rate_profile), as the
+                            game's display.frame_rate or profile set it: "recorded" (the default: the capture's
+                            frame_rate line, so a replay paces as the recorded run did), "display", "unlimited" or
+                            a number. A run capped under the display's rate leaves its GPU idle part of each frame,
+                            which changes what each frame costs (an A10X iPad at 30 frames a second).
   HALO_RENDER_REPLAY_SHOTS  "all" (the default), "last" (only the window's last frame), "hashes" (frames.txt and no
                             picture files) or "none"; step only
   HALO_RENDER_REPLAY_FORCE  1: play a capture made against another gpu.h
@@ -81,6 +86,8 @@ static struct
 	enum { MODE_STEP, MODE_SERIAL, MODE_PACED } mode;
 	uint32_t passes;
 	double rate;
+	/* the frame rate cap to hold frames to (capture_frame_rate), applied at the first frame */
+	int frame_rate, frame_rate_applied;
 	/* paced: when the pass's first frame started (the uptime clock, nanoseconds) and that frame's number */
 	uint64_t pass_started;
 	uint32_t pass_first_frame, pass_now;
@@ -182,6 +189,14 @@ once, and the frames after it keep their places */
 static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
 {
 	(void)context;
+	/* the recorded run's frame rate cap, once the backend is up (the capture's initialize carries the launch's flags;
+	a profile's cap came later, as it does here) */
+	if (!replay.frame_rate_applied && replay.frame_rate != CAPTURE_NO_FRAME_RATE)
+	{
+		replay.frame_rate_applied = 1;
+		host_frame_rate_profile(replay.frame_rate);
+		platform_log("render replay: frame rate cap %d (0: the display's pace, -1: unlimited)", replay.frame_rate);
+	}
 	if (pass != replay.pass_now || !replay.pass_started)
 	{
 		replay.pass_now = pass;
@@ -365,6 +380,7 @@ void host_render_replay(void)
 		goto report;
 	}
 	replay.metal = header.capabilities.shader_language == GPU_SHADER_LANGUAGE_MSL;
+	replay.frame_rate = capture_frame_rate(text, getenv("HALO_RENDER_REPLAY_FRAME_RATE"));
 	replay.last_frame = header.first_frame + header.frame_count - 1;
 	platform_log("render replay: %s (%s, frames %u to %u, made on %s) with %s", path, header.label, header.first_frame,
 		replay.last_frame, header.guest_sha256, replay.metal ? "Metal" : "OpenGL ES");
@@ -473,11 +489,11 @@ report:
 #endif
 		fprintf(file, "status %d\nerror %s\nframes %u\nrecords %u\ndraws %u\ndraws_skipped %u\nstale_front_end %d\n"
 			"fuzz_mutations %lu\nfuzz_not_refused %lu\nmode %s\npasses %u\nrate %.3f\nunmapped %u\ndraw_results_differ %u\n"
-			"answers_differ %u\nincomplete %u\nsettings_differ %u\nstream %016llx\ndrawable %dx%d\n", status, result.error,
+			"answers_differ %u\nincomplete %u\nsettings_differ %u\nstream %016llx\ndrawable %dx%d\nframe_rate %d\n", status, result.error,
 			result.frames, result.records, result.draws, result.draws_skipped, result.stale_front_end, replay.mutated,
 			replay.holes, replay.mode == MODE_STEP ? "step" : replay.mode == MODE_SERIAL ? "serial" : "paced", replay.passes,
 			replay.rate, result.unmapped, result.draw_results_differ, result.answers_differ, incomplete, differ,
-			(unsigned long long)result.end.stream, (int)drawable[0], (int)drawable[1]);
+			(unsigned long long)result.end.stream, (int)drawable[0], (int)drawable[1], replay.frame_rate);
 		/* what the capture was made by (a render validation build's stream is not for benchmarks or picture checks),
 		and who replayed it */
 		fprintf(file, "validation %d\n", strstr(text, "validation=1\n") != NULL);

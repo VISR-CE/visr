@@ -143,6 +143,18 @@ def test_capture_settings_fall_back_as_the_backend_does():
     assert checked >= 15
 
 
+def test_a_replay_holds_the_recorded_frame_rate_cap():
+    # bug class: a replay ran at the GPU's own pace while the recorded run was held to a profile's 30 frames a second, so
+    # its GPU was never idle and each frame cost less (an A10X iPad, Dec 6). The capture records the cap in force and
+    # the replay asks the backend for it, through the call a profile's cap takes in the game
+    sys.path.insert(0, str(mac_run_root() / "tools"))
+    from probekit import source as probe_source
+    host = mac_run_root() / "port/ios/host"
+    probe_source.assert_reaches(host / "host_gpu_dispatch.c", "capture_describe", "frame_rate_requested", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "host_frame_rate_profile", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_frame_rate", depth=1)
+
+
 def test_capture_settings_compare_as_the_backend_uses_them(tmp_path):
     import subprocess
     sys.path.insert(0, str(mac_run_root() / "tools"))
@@ -175,6 +187,17 @@ int main(void) {
     assert(!same("debug.texture_astc", "off", ""));
     assert(!same("display.late_start", "extended", ""));
     assert(!capture_setting_named("debug.not_a_setting"));
+    /* the recorded run's frame rate cap, and what overrides it */
+    const char *header = "validation=0\nfixed_timestep=true\nframe_rate=30\nset.debug.frame_load_gpu=0\n";
+    assert(capture_frame_rate(header, NULL) == 30);
+    assert(capture_frame_rate(header, "recorded") == 30);
+    assert(capture_frame_rate("frame_rate=0\n", NULL) == 0);
+    assert(capture_frame_rate("frame_rate=65535\n", NULL) == -1);
+    assert(capture_frame_rate("validation=0\n", NULL) == CAPTURE_NO_FRAME_RATE);
+    assert(capture_frame_rate(header, "display") == 0);
+    assert(capture_frame_rate(header, "unlimited") == -1);
+    assert(capture_frame_rate(header, "60") == 60);
+    assert(capture_frame_rate(header, "fast") == CAPTURE_NO_FRAME_RATE);
     return 0;
 }
 """)

@@ -90,4 +90,28 @@ static inline const struct capture_setting *capture_setting_named(const char *na
 	return NULL;
 }
 
+/* The frame rate cap the recorded run had (host_frame_rate_profile's argument: 0 the display's pace, -1 unlimited, else
+a cap), from a capture header's "frame_rate=N" line (N as gpu_initialize's GPU_INITIALIZE_FRAME_RATE_SHIFT bits hold
+it: 0 the display, 0xffff unlimited); OVERRIDE ("display", "unlimited", a number, or NULL or "recorded" for the
+header's) replaces it. CAPTURE_NO_FRAME_RATE when neither says: a header from before the line. */
+#define CAPTURE_NO_FRAME_RATE (-2)
+static inline int capture_frame_rate(const char *text, const char *override)
+{
+	const char *line;
+	unsigned recorded;
+
+	if (override && *override && strcmp(override, "recorded"))
+	{
+		if (!strcmp(override, "display"))
+			return 0;
+		if (!strcmp(override, "unlimited"))
+			return -1;
+		return atoi(override) > 0 && atoi(override) <= 1000 ? atoi(override) : CAPTURE_NO_FRAME_RATE;
+	}
+	for (line = text; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
+		if (!strncmp(line, "frame_rate=", 11) && sscanf(line + 11, "%u", &recorded) == 1)
+			return recorded == 0xffffu ? -1 : recorded <= 1000 ? (int)recorded : CAPTURE_NO_FRAME_RATE;
+	return CAPTURE_NO_FRAME_RATE;
+}
+
 #endif

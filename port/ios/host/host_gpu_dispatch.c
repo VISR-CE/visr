@@ -704,6 +704,9 @@ static void capture_describe(char *text, size_t size)
 	host_config_string("debug.fixed_timestep", "false", value, sizeof(value));
 	used = strlen(text);
 	snprintf(text + used, size - used, "fixed_timestep=%s\n", value);
+	/* the frame rate cap in force (a profile's or display.frame_rate's): a replay holds its frames to the same */
+	used = strlen(text);
+	snprintf(text + used, size - used, "frame_rate=%u\n", (unsigned)frame_rate_requested);
 	/* each as the backend uses it: the value with its fallback resolved (capture_settings.h) */
 	for (index = 0; index < CAPTURE_SETTINGS; index++)
 	{
