@@ -4199,9 +4199,14 @@ wchar_t const *pc_menu_widget_text(
 	struct ui_widget_definition *definition = definition_index == NONE ? NULL :
 		tag_get(UI_WIDGET_DEFINITION_TAG, definition_index);
 
+	struct string_list const *strings;
+
 	if (!definition || definition->text_label_string_list.index == NONE || definition->string_list_index < 0)
 		return NULL;
-	return unicode_string_list_get_string(definition->text_label_string_list.index, definition->string_list_index);
+	strings = tag_get(UNICODE_STRING_LIST_TAG, definition->text_label_string_list.index);
+	if (!strings || definition->string_list_index >= strings->strings.count)
+		return NULL;
+	return ((struct string_list_entry const *)strings->strings.address)[definition->string_list_index].string.address;
 }
 
 /* Named network transitions use the current input just like pc_menu_screen_open;
