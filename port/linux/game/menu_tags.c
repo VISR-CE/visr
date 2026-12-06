@@ -430,7 +430,7 @@ static char const *const port_function_names[] =
 	"mp level select", "mp profiles list initialize", "mp profiles list dispose", "mp profile set for game",
 	"port lobby preview join",
 	"port browser join big confirm", "port browser join big back",
-	"port browser chip select", "port browser chips navigation", "port browser rows up", "port browser rows down",
+	"port browser rows up", "port browser rows down", "port browser detail left",
 	"port browser filters reset", "port browser filters open", "port browser ip open", "port browser create",
 	"port setup edit",
 	"port map list back",
@@ -4191,8 +4191,8 @@ short pc_menu_string_index(
 	return definition ? definition->string_list_index : NONE;
 }
 
-/* a text widget's own text as its menu file gives it, the string its definition draws (a chip's caption, whose
-"{count}" its screen's code fills in); NULL for a widget with none */
+/* a widget's own text as its menu file gives it (a chip's caption, which its screen's code sets in the chip's text
+widgets with "{count}" filled in); NULL for a widget with none */
 wchar_t const *pc_menu_widget_text(
 	long definition_index)
 {

@@ -126,16 +126,6 @@ def generate(output, icons):
     # (the chosen game's tab is drawn by its joint, with the panel: this frame draws nothing)
     draw("row__1", ROW_ART_WIDTH, ROW_HEIGHT, svg(ROW_ART_WIDTH, ROW_HEIGHT, ""))
 
-    # Four states let code distinguish focus from the selected type chip: the disc's bar (unselected), its outlined
-    # focus bar, and the selected chip's filled bar, with or without focus.
-    states = ((g.STANDARD_BAR_FILL, g.STANDARD_BAR_OPACITY, "none"), (g.STANDARD_FOCUS_FILL, 1, g.STANDARD_FOCUS_OUTLINE),
-              (g.STANDARD_FOCUS_FILL, 1, "none"), (g.STANDARD_FOCUS_FILL, 1, g.STANDARD_FOCUS_OUTLINE))
-    for _, name, _, width in g.BROWSER_CHIPS:
-        for index, (fill, opacity, border) in enumerate(states):
-            draw(f"{name}__{index}", width, g.BROWSER_CHIP_HEIGHT,
-                 rounded(width, g.BROWSER_CHIP_HEIGHT, fill, border, top=g.BROWSER_CHIP_ART_TOP, stroke_width=2,
-                         opacity=opacity))
-
     # (transparent, so 1x: thirty preview frames fall back to it, and at 4x they cost the Apple TV HD about 90 MB)
     draw("preview_none", 310, 155, svg(310, 155, ""), scale=1)
     for chosen in (*range(menu_geometry.BROWSER_ROWS), None):

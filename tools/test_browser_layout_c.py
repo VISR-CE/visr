@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from probekit import cc
+from probekit import cc, source as probe_source
 from test_network_discovery import function
 
 
@@ -336,29 +336,38 @@ def _compile_probe(tmp_path, name, program):
 
 
 def test_browser_controller_navigation(tmp_path):
-    source = (ROOT / "port/linux/game/menu_functions.c").read_text()
+    """The browser on the shared chip row (LAYOUTS.md "chip row"): Up from the top game reaches the selected type tab,
+    Down from the chips the chosen game, A on a tab chooses its games once (A on the selected one does nothing and
+    the bar shows no SELECT), the counts are clamped to what the chip is measured for, and nothing is found by name:
+    the harness's chips and panels carry the menus' data (halo_menu_meta.h), not the names the generator gives them."""
+    text = (ROOT / "port/linux/game/menu_functions.c").read_text()
     signatures = (
         "static void focus_child(struct widget_instance *parent, struct widget_instance *child)\n{",
         "static void focus_chain(struct widget_instance *widget)\n{",
-        "static struct widget_instance *browser_chips(",
         "static short browser_row_index(",
         "static void lobby_browser_focus_row(",
         "static short lobby_browser_rows(",
         "static boolean browser_row_chosen(short row_index)\n{",
         "static void browser_focus(",
-        "static void browser_c_controls_update(",
         "static void browser_ready_post(",
-        "static boolean browser_chips_navigation(",
         "static void browser_first_game_focus(",
         "static boolean browser_rows_navigation(",
     )
-    production = "\n".join(function(source, signature) for signature in signatures)
-    harness = r'''
+    path = ROOT / "port/linux/game/menu_functions.c"
+    chips, browser = probe_source.region(path, "chip rows"), probe_source.region(path, "browser panels")
+    tabs = probe_source.region(path, "browser tabs").replace(
+        "static void lobby_map_show(struct widget_instance *description, char const *map_name);", "")
+    tabs += "\n" + probe_source.function(path, "browser_chip_chosen") + "\n" + probe_source.function(path, "browser_chip_content_focus")
+    production = "\n".join([function(text, signature) for signature in signatures[:5]] + [chips, browser, tabs] +
+                           [function(text, signature) for signature in signatures[5:]])
+    harness = r"""
 #include <assert.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include "halo_ui_chip_row.h"
 typedef int boolean;
 #define TRUE 1
 #define FALSE 0
@@ -372,21 +381,39 @@ static int ui_widget_port_draws_focus(int kind, int focused) { (void)kind; retur
 #define BROWSER_ROWS 15
 #define ROW_TEXT_LENGTH 256
 #define BUTTON_A 7
-#define EVENT_LEFT_STICK 1
-#define _gamepad_binary_button_dpad_right 2
-struct event_record { int type; union { struct { float x; } stick; struct { int index; } button; } data; };
+#define SOUND_FORWARD 2
+#define ustrncmp wcsncmp
 struct widget_instance {
     char const *name;
+    long definition_tag_index;
     struct widget_instance *parent,*child,*next,*focused_child;
     struct { struct { short selected_index; } list; } parameters;
     boolean visible,disabled;
     int type;
     struct { short current_frame_index; } animation;
+    wchar_t text[64];
 };
-static struct { short count,chosen,first,controller,chip_counts[3]; } lobby_browser;
+enum halo_menu_chip { HALO_MENU_CHIP_NONE, HALO_MENU_CHIP_TAB, HALO_MENU_CHIP_ACTION };
+enum halo_menu_panel { HALO_MENU_PANEL_NONE, HALO_MENU_PANEL_DETAIL };
+struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, panel; };
+/* the menus' data for the harness's tags: 10 the chips (Down to 11, the list), 12 the detail panel, 20-22 the type
+tabs, 23 FILTER */
+static struct halo_menu_meta const *pc_menu_meta(long tag)
+{
+    static struct halo_menu_meta metas[32];
+    for (int i=0;i<32;i++) metas[i].chip_row=NONE;
+    metas[10].chip_row=11; metas[12].panel=HALO_MENU_PANEL_DETAIL;
+    for (int i=20;i<23;i++) metas[i].chip=HALO_MENU_CHIP_TAB;
+    metas[23].chip=HALO_MENU_CHIP_ACTION;
+    return &metas[tag>=0 && tag<32 ? tag : 0];
+}
+static wchar_t const *pc_menu_widget_text(long tag) { (void)tag; return L"CAP {count}"; } /* fake: one caption with a count */
+static void platform_log(char const *format, ...) { (void)format; assert(!"a chip row's invariants hold"); } /* fake: any log is a broken invariant */
+static struct { short count,chosen,first,controller,chip_counts[3]; void *games; } lobby_browser;
 static struct widget_instance *expected_post_row;
 static short expected_post_controller;
-static int posts;
+static int posts, writes, sounds;
+static char config_value[32]="all";
 static struct widget_instance *screen_of(struct widget_instance *w)
 {
     while (w->parent) w=w->parent;
@@ -413,13 +440,14 @@ static void ui_widget_port_post_button(short controller, short button)
     assert(parent->parameters.list.selected_index==atoi(row->name+12)-1);
     posts++;
 }
-static char const *const browser_chip_values[] = { "all", "multiplayer", "coop" };
-static char const *const browser_chip_names[] = { "browser_chip_all", "browser_chip_multiplayer", "browser_chip_coop" };
-static char const *config_string(char const *key) { (void)key; return "all"; } /* fake: the probe wants every chip value to read all */
-static void text_set(struct widget_instance *widget, wchar_t const *text) { (void)widget; (void)text; }
+static char const *config_string(char const *key) { (void)key; return config_value; } /* fake: what config_write remembered */
+static int config_write(char const *key, char const *value) { /* fake: remembers the browser's games */ (void)key; snprintf(config_value,sizeof(config_value),"%s",value); writes++; return 1; }
+static short lobby_browser_games_read(void *games) { (void)games; return lobby_browser.count; } /* fake: the probe sets the count */
+static void ui_play_audio_feedback_sound(int sound) { (void)sound; sounds++; } /* fake: counts the sounds */
+static void text_set(struct widget_instance *widget, wchar_t const *text) { if (widget) wcsncpy(widget->text,text,63); }
 static void visible_set(struct widget_instance *widget, boolean visible) { if (widget) widget->visible=visible; }
 static void usnprintf(wchar_t *text, int size, wchar_t const *format, ...) {
-    (void)size; (void)format; *text=0;
+    va_list arguments; va_start(arguments,format); vswprintf(text,(size_t)size+1,format,arguments); va_end(arguments);
 }
 static void focus_off_hidden(struct widget_instance *widget) { (void)widget; }
 /* PRODUCTION */
@@ -432,26 +460,33 @@ static void children(struct widget_instance *parent,struct widget_instance *item
         items[i].next=i+1<count ? &items[i+1] : NULL;
     }
 }
+static struct widget_instance *leaf_of(struct widget_instance *w) { while (w->focused_child) w=w->focused_child; return w; }
 int main(void)
 {
     struct widget_instance screen={.name="screen"};
-    struct widget_instance sections[4]={{.name="browser_chips"},{.name="join_game_items_list"},
-        {.name="browser_detail"},{.name="browser_actions"}};
-    struct widget_instance chips[4]={{.name="browser_chip_all"},{.name="browser_chip_multiplayer"},
-        {.name="browser_chip_coop"},{.name="browser_filter"}};
+    /* (names the code must not use: none of them is the generator's) */
+    struct widget_instance sections[4]={{.name="a",.definition_tag_index=10},{.name="join_game_items_list",.definition_tag_index=11},
+        {.name="b",.definition_tag_index=12},{.name="browser_actions"}};
+    struct widget_instance chips[4]={{.name="c",.definition_tag_index=20},{.name="d",.definition_tag_index=21},
+        {.name="e",.definition_tag_index=22},{.name="f",.definition_tag_index=23}};
+    struct widget_instance captions[8];
     struct widget_instance rows[6]={{.name="server_item_1"},{.name="server_item_2"},
         {.name="server_item_3"},{.name="server_item_4"},{.name="server_item_5"},{.name="server_item_6"}};
     struct widget_instance legend[3]={{.name="browser_ip_address",.visible=TRUE},{.name="browser_create_inter",.visible=TRUE},
         {.name="browser_back",.visible=TRUE}};
+    memset(captions,0,sizeof(captions));
     children(&screen,sections,4); children(&sections[0],chips,4); children(&sections[1],rows,6);
     children(&sections[3],legend,3);
+    for (int i=0;i<4;i++) { captions[2*i].type=captions[2*i+1].type=1; captions[2*i].name=captions[2*i+1].name="g"; children(&chips[i],&captions[2*i],2); }
     for (int i=0;i<6;i++) rows[i].visible=TRUE;
     struct widget_instance *list=&sections[1];
+    assert(browser_chips(list)==&sections[0] && panel_of(&screen,HALO_MENU_PANEL_DETAIL)==&sections[2]);
     assert(lobby_browser_rows(list)==6);
     focus_chain(&rows[3]);
     assert(list->focused_child==&rows[3] && list->parameters.list.selected_index==3);
     assert(screen.focused_child==list && screen.parameters.list.selected_index==1);
     lobby_browser.count=9; lobby_browser.first=0; lobby_browser.chosen=3;
+    browser_c_controls_update(list);   /* (binds the chips, as every frame does) */
     browser_rows_navigation(&rows[3],TRUE);
     assert(list->focused_child==&rows[4] && lobby_browser.chosen==4);
     focus_chain(&rows[5]); lobby_browser.chosen=5;
@@ -464,8 +499,6 @@ int main(void)
     browser_rows_navigation(&rows[5],TRUE);
     assert(screen.focused_child==list && list->focused_child==&rows[5]);
     assert(lobby_browser.first==3 && lobby_browser.chosen==8);
-    browser_chips_navigation(&legend[0]);
-    assert(screen.focused_child==list && list->focused_child==&rows[5]);
     focus_chain(&rows[0]);
     for (int first=2;first>=0;first--)
     {
@@ -473,23 +506,28 @@ int main(void)
         assert(lobby_browser.first==first && lobby_browser.chosen==first);
         assert(screen.focused_child==list);
     }
+    /* Up from the top game: the selected type tab */
     browser_rows_navigation(&rows[0],FALSE);
-    assert(screen.focused_child==&sections[0] && sections[0].focused_child==&chips[0]);
+    assert(screen.focused_child==&sections[0] && leaf_of(&screen)==&chips[0]);
+    lobby_browser.chip_counts[0]=1234; lobby_browser.chip_counts[1]=7;
     browser_c_controls_update(list);
     assert(chips[0].animation.current_frame_index==3);
     assert(chips[1].animation.current_frame_index==0 && chips[2].animation.current_frame_index==0);
+    assert(chips[3].animation.current_frame_index==0);
+    assert(!wcscmp(captions[0].text,L"CAP 999") && !wcscmp(captions[1].text,L"CAP 999") && !wcscmp(captions[2].text,L"CAP 7"));
+    assert(!captions[0].visible && captions[1].visible && captions[2].visible && !captions[3].visible);
+    assert(ui_widget_port_focus_is_selected_tab(&legend[0]));
+    for (int i=0;i<4;i++) assert(!ui_widget_port_focus_passes_over(&chips[i]));
     browser_focus(list); /* Rendering must clear the old row's local focus. */
     assert(list->focused_child==NULL);
-    /* (the chosen game's tab stays joined to the panel while the focus is elsewhere; no other row is) */
     for (int i=0;i<6;i++) assert(rows[i].animation.current_frame_index==(i+lobby_browser.first==lobby_browser.chosen && rows[i].visible));
-    lobby_browser.chosen=2; browser_chips_navigation(&chips[1]);
-    assert(screen.focused_child==list && list->focused_child==&rows[2]);
-    { struct widget_instance *leaf=&screen; while (leaf->focused_child) leaf=leaf->focused_child; assert(leaf==&rows[2]); }   /* (the chain an event follows ends at the row) */
+    /* Down from the chips: the chosen game */
+    lobby_browser.chosen=2; assert(chip_row_leave(&sections[0]));
+    assert(screen.focused_child==list && list->focused_child==&rows[2] && leaf_of(&screen)==&rows[2]);
     browser_c_controls_update(list);
     assert(chips[0].animation.current_frame_index==1);
+    assert(!ui_widget_port_focus_is_selected_tab(&legend[0]));
     browser_focus(list); assert(rows[2].animation.current_frame_index==1);
-    browser_chips_navigation(&sections[2]);
-    assert(screen.focused_child==list && list->focused_child==&rows[2]);
     /* Async completion and its retry must reach the selected row after focus moved away. */
     expected_post_row=&rows[2]; expected_post_controller=lobby_browser.controller=3;
     focus_chain(&chips[1]); browser_ready_post(list);
@@ -500,28 +538,35 @@ int main(void)
     list->focused_child=NULL; lobby_browser.chosen=0; expected_post_row=&rows[0];
     focus_chain(&chips[2]); browser_ready_post(list);
     assert(posts==3 && list->focused_child==&rows[0]);
-    /* The first game found takes the real focus (the whole chain a routed event follows, which starts on the detail panel), so
-       a Down press reaches the list's handler; before it, only the list's own child was set and browser_focus cleared it. */
     list->focused_child=NULL; focus_chain(&sections[2]);
     browser_first_game_focus(list);
-    {
-        struct widget_instance *leaf=&screen;
-        while (leaf->focused_child) leaf=leaf->focused_child;
-        assert(leaf==&rows[0] && screen.focused_child==list);
-        browser_focus(list);
-        assert(list->focused_child==&rows[0]);
-    }
+    assert(leaf_of(&screen)==&rows[0] && screen.focused_child==list);
+    browser_focus(list);
+    assert(list->focused_child==&rows[0]);
     /* (a player who already moved to the chips keeps them) */
     list->focused_child=NULL; focus_chain(&chips[1]);
     browser_first_game_focus(list);
     assert(screen.focused_child==&sections[0] && list->focused_child==&rows[0]);
-    /* With no games the chips' down stays on the chips (the actions are the engine's bar, not focus targets). */
-    lobby_browser.count=0;
-    browser_chips_navigation(&chips[0]);
+    /* A on a type tab chooses its games from the first, once; A on the selected one does nothing */
+    lobby_browser.first=2; lobby_browser.chosen=4;
+    assert(chip_select(&chips[1]) && writes==1 && sounds==1 && !strcmp(config_value,"multiplayer"));
+    assert(lobby_browser.first==0 && lobby_browser.chosen==0 && browser_chip_state.group[0].selected==1);
+    browser_c_controls_update(list);
+    assert(chips[1].animation.current_frame_index==3 && chips[0].animation.current_frame_index==0);   /* (the focus stays on the tab) */
+    assert(chip_select(&chips[1]) && writes==1 && sounds==1);
+    /* With no games the chips' Down stays on the chips. */
+    lobby_browser.count=0; focus_chain(&chips[0]);
+    assert(!chip_row_leave(&sections[0]));
     assert(screen.focused_child==&sections[0] && sections[0].focused_child==&chips[0]);
+    (void)chip_row_hold; (void)chip_row_holding;   /* (the map pickers' and the row events') */
+    return 0;
 }
-'''
-    _compile_probe(tmp_path, "browser_navigation", harness.replace("/* PRODUCTION */", production))
+"""
+    probe, binary = tmp_path / "browser_navigation.c", tmp_path / "browser_navigation"
+    probe.write_text(harness.replace("/* PRODUCTION */", production))
+    cc.build([probe], output=binary, std="c11", extra_warnings=True, port_stubs=True,
+             includes=[ROOT / "port/runtime/include"])
+    subprocess.run([str(binary)], check=True)
 
 
 if __name__ == "__main__":
@@ -732,6 +777,9 @@ static struct widget_instance *named(struct widget_instance *w, char const *name
 	return NULL;
 }
 static struct widget_instance *screen_of(struct widget_instance *w) { while (w->parent) w = w->parent; return w; }
+/* (the screen's panel the menus' data marks panel="detail": the harness's detail) */
+enum halo_menu_panel { HALO_MENU_PANEL_NONE, HALO_MENU_PANEL_DETAIL };
+static struct widget_instance *panel_of(struct widget_instance *w, enum halo_menu_panel role) { return w == &screen && role == HALO_MENU_PANEL_DETAIL ? &detail : NULL; }
 static void visible_set(struct widget_instance *w, int v) { if (w) w->visible = v; }
 static void text_set(struct widget_instance *w, wchar_t const *t) { if (w) { wcsncpy(w->text, t, ROW_TEXT_LENGTH * 2 - 1); } }
 static void ui_widget_port_text_ellipsize(struct widget_instance *c, wchar_t *t, int n) { (void)c; (void)t; (void)n; }

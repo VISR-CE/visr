@@ -1786,11 +1786,13 @@ def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=
     places = g.chip_places(x, groups, [action[:3] for action in actions], right)
     for member, caption, _, member_x, width, group in places:
         child(row, base + '/' + member, x=member_x, y=y)
+        # (the caption is the chip's own text, which nothing draws: a text widget's own text is drawn again every
+        # frame over what code sets, so the two captions are code's, copied from this one)
         chip = widget(root, base + '/' + member, width=width, height=g.CHIP_HEIGHT, bitmap=f'xbox/chips/chip_{width}',
-                      chip='action' if group is None else f'tab {group}')
+                      chip='action' if group is None else f'tab {group}', text=caption)
         ET.SubElement(chip, 'on', event='a', run=runs.get(member, 'port chip select'))
         child(chip, base + '/' + member + '_label', y=g.CHIP_LABEL_Y)
-        widget(root, base + '/' + member + '_label', type='text', text=caption, width=width,
+        widget(root, base + '/' + member + '_label', type='text', width=width,
                height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT, color=BLUE, align='center')
         child(chip, base + '/' + member + '_white', y=g.CHIP_LABEL_Y)
         widget(root, base + '/' + member + '_white', type='text', width=width, height=g.CHIP_LABEL_HEIGHT,
@@ -1855,8 +1857,6 @@ def browser_layout(root, widgets, bitmaps):
             ('lock', menu_geometry.BROWSER_LOCK_WIDTH, menu_geometry.BROWSER_LOCK_HEIGHT, ['lock']),
             ):
         browser_bitmap(root, name, width, height, frames)
-    for _, name, _, width in menu_geometry.BROWSER_CHIPS:
-        browser_bitmap(root, name, width, menu_geometry.BROWSER_CHIP_HEIGHT, [f'{name}__{i}' for i in range(4)])
     bitmaps.add('browser/header_sort_filter')
     screen = widget(root, base + '/join_game_screen', type='column_list', width=640, height=480,
                     flags='pass_unhandled_to_focused_child', bitmap='xbox/bitmaps/gradient')
@@ -1876,7 +1876,12 @@ def browser_layout(root, widgets, bitmaps):
     for name in JOINTS:
         child(actions, base + '/browser_joint_' + name)
     child(actions, base + '/browser_detail')
-    child(actions, base + '/browser_chips')
+    # (the chips: the type tabs ALL, MULTIPLAYER and CO-OP with their counts, and FILTER at the right end, which opens
+    # the filters screen; Down goes to the games)
+    chip_row(root, actions, base, 'browser_chips', base + '/join_game_items_list', menu_geometry.BROWSER_CHIP_GROUPS,
+             menu_geometry.BROWSER_LIST_X, menu_geometry.BROWSER_CHIP_Y,
+             actions=[(*action, 'port browser filters open') for action in menu_geometry.BROWSER_CHIP_ACTIONS],
+             right=menu_geometry.BROWSER_CHIP_RIGHT)
     child(actions, base + '/join_game_items_list')
     # With no games the list area says why, as the Xbox's own empty list does.
     # Row-sized text, inset 36 units from both edges of the 294-wide list column, wrapping to a few lines.
@@ -1914,33 +1919,15 @@ def browser_layout(root, widgets, bitmaps):
         if bitmap:
             attributes['bitmap'] = 'xbox/browser/' + bitmap
         widget(root, base + '/server_item_' + leaf, **attributes)
-    chips = widget(root, base + '/browser_chips', type='column_list', width=640, height=104,
-                   flags='pass_unhandled_to_focused_child left_right_tabs_items')
-    for event in ('down', 'stick_down'):
-        ET.SubElement(chips, 'on', event=event, run='port browser chips navigation')
-    for leaf, art, x, width in menu_geometry.BROWSER_CHIPS:
-        child(chips, base + '/' + leaf, x=x, y=menu_geometry.BROWSER_CHIP_Y)
-        chip = widget(root, base + '/' + leaf, width=width, height=menu_geometry.BROWSER_CHIP_HEIGHT,
-                      bitmap='xbox/browser/' + art)
-        ET.SubElement(chip, 'on', event='a', run='port browser filters open' if leaf == 'browser_filter' else 'port browser chip select')
-        child(chip, base + '/' + leaf + '_label', y=menu_geometry.BROWSER_CHIP_LABEL_Y)
-        label = widget(root, base + '/' + leaf + '_label', type='text', width=width,
-                       height=menu_geometry.BROWSER_CHIP_LABEL_HEIGHT, font=r'ui\small_ui', color=BLUE, align='center')
-        if leaf == 'browser_filter':
-            label.set('text', 'FILTER')  # (the chips' own captions carry their counts, set by the port each frame)
-        child(chip, base + '/' + leaf + '_white', y=menu_geometry.BROWSER_CHIP_LABEL_Y)
-        widget(root, base + '/' + leaf + '_white', type='text', width=width,
-               height=menu_geometry.BROWSER_CHIP_LABEL_HEIGHT, font=r'ui\small_ui', color=menu_geometry.TEXT_WHITE,
-               align='center')
     for name in JOINTS:
         widget(root, base + '/browser_joint_' + name, left=menu_geometry.BROWSER_LIST_X, top=menu_geometry.BROWSER_PANEL_TOP,
                width=menu_geometry.BROWSER_JOINT_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT, bitmap='xbox/browser/joint_' + name)
         browser_bitmap(root, 'joint_' + name, menu_geometry.BROWSER_JOINT_WIDTH, menu_geometry.BROWSER_DETAIL_HEIGHT, ['joint__' + name])
     detail = widget(root, base + '/browser_detail', type='column_list', left=menu_geometry.BROWSER_PANEL_LEFT, top=menu_geometry.BROWSER_PANEL_TOP,
                     width=menu_geometry.BROWSER_PANEL_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT,
-                    flags='pass_unhandled_to_focused_child')
+                    flags='pass_unhandled_to_focused_child', panel='detail')
     for event in ('left', 'stick_left'):
-        ET.SubElement(detail, 'on', event=event, run='port browser chips navigation')
+        ET.SubElement(detail, 'on', event=event, run='port browser detail left')
     # A content container breaks focus inheritance so descriptive colors stay blue.
     content = widget(root, base + '/browser_detail_content', left=menu_geometry.BROWSER_PANEL_LEFT, top=menu_geometry.BROWSER_PANEL_TOP,
                      width=menu_geometry.BROWSER_PANEL_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT,

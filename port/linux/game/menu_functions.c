@@ -4146,6 +4146,7 @@ say what they are (chip="tab N" or "action"); nothing here knows a row or a memb
 screen that owns a row binds it each frame (chip_row_update) with its state and two answers: what choosing a tab does,
 and how its content takes the focus. */
 
+/* probe-region: chip rows */
 struct chip_owner
 {
 	/* a tab was chosen (the state already says so) */
@@ -4295,8 +4296,9 @@ static void chip_caption(wchar_t *text, short length, wchar_t const *caption, in
 }
 
 /* The row bound to its owner's state, each frame, and drawn from it: each member's frame (disabled, selected,
-focused), its disabled flag, and its caption (the blue text's, a count filled in from `counts`, one for each member in
-order or NULL; the white text, shown while the tab is selected, the same). A rescan that disabled a selected tab has
+focused), its disabled flag, and its caption (the member's own text in its menu file, a count filled in from
+`counts`, one for each member in order or NULL), set in its blue text and in the white text shown while the tab is
+selected (neither has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
 already been settled by the owner; the invariants are checked (and logged) here. A focused member that became
 disabled hands the focus to the row's entry, or to the content when the row is dead. */
 static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row *state, struct chip_owner const *owner,
@@ -4345,7 +4347,7 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, focused), enabled);
 		if (label && label->type == 1)
 		{
-			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(label->definition_tag_index),
+			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(member->definition_tag_index),
 				counts ? counts[place] : NONE);
 			text_set(label, text);
 			visible_set(label, !selected);
@@ -4485,16 +4487,36 @@ boolean ui_widget_port_focus_is_selected_tab(struct widget_instance *widget)
 
 /* the layout C server browser's chip row on this widget's screen; NULL on every other screen (the legacy table
 that LAN and Direct Link use has none), so it is the one test for which of the two screens this is */
+/* probe-region-end: chip rows */
+/* probe-region: browser panels */
 static struct widget_instance *browser_chips(struct widget_instance *widget)
 {
-	return named(screen_of(widget), "browser_chips", 0);
+	return chip_row_of(screen_of(widget));
 }
+
+/* the screen's panel of a role (halo_menu_meta.h's panel=), else NULL */
+static struct widget_instance *panel_of(struct widget_instance *widget, enum halo_menu_panel role)
+{
+	struct widget_instance *child, *found;
+
+	for (child = widget ? widget->child : NULL; child; child = child->next)
+	{
+		if (meta_of(child)->panel == role)
+			return child;
+		found = panel_of(child, role);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+
+/* probe-region-end: browser panels */
 
 /* whether the browser's list's child can take focus (once visible) */
 static boolean browser_item_usable(struct widget_instance *child)
 {
 	return browser_row_index(child) != NONE || !strcmp(child->name, "join_game_button_bar") ||
-		!strcmp(child->name, "browser_chips") || !strcmp(child->name, "browser_detail");
+		chip_row_is(child) || meta_of(child)->panel == HALO_MENU_PANEL_DETAIL;
 }
 
 /* whether the row at this index of the window is the game chosen (defined with the browser's state, below) */
@@ -5332,51 +5354,39 @@ static void browser_name_set(struct widget_instance *cell, wchar_t *text)
 	text_set(cell, text);
 }
 
-/* Layout C uses the same listing and joining paths as the PC table. */
+/* Layout C uses the same listing and joining paths as the PC table. The chip row's type tabs, left to right, and
+the setting each chooses. */
+/* probe-region: browser tabs */
 static char const *const browser_chip_values[] = { "all", "multiplayer", "coop" };
-static char const *const browser_chip_names[] = { "browser_chip_all", "browser_chip_multiplayer", "browser_chip_coop" };
+#define BROWSER_CHIP_MAX_COUNT 999   /* the most a type tab's count shows (menu_geometry.py measures its width with it) */
 
 static void lobby_map_show(struct widget_instance *description, char const *map_name);
+static boolean browser_chip_content_focus(struct widget_instance *row, struct widget_instance *list);
+static void browser_chip_chosen(struct widget_instance *row, int group, int tab);
+
+static struct chip_owner const browser_chip_owner = { browser_chip_chosen, browser_chip_content_focus };
+/* (one group of the three type tabs, all enabled, and FILTER) */
+static struct halo_ui_chip_row browser_chip_state = { 1, { { 3, 0, 7u } }, 1, 1u, -1 };
 
 static void browser_c_controls_update(struct widget_instance *list)
 {
-	struct widget_instance *screen = screen_of(list);
-	struct widget_instance *chips = browser_chips(screen);
-	wchar_t const *const labels[] = { L"ALL", L"MULTIPLAYER", L"CO-OP" };
-	wchar_t text[ROW_TEXT_LENGTH];
+	struct widget_instance *chips = browser_chips(list);
 	char const *games = config_string("network.browser_games");
+	int counts[4];
 	short index;
 
 	if (!chips)
 		return;
-	for (index = 0; index < NUMBEROF(browser_chip_names); index++)
+	for (index = 0; index < NUMBEROF(browser_chip_values); index++)
 	{
-		struct widget_instance *chip = named(chips, browser_chip_names[index], 0);
-		boolean selected = games && !strcmp(games, browser_chip_values[index]);
-		boolean focused = chips->parent->focused_child == chips && chips->focused_child == chip;
-		char label[64];
-
-		if (!chip)
-			continue;
-		chip->animation.current_frame_index = (short)((selected ? 1 : 0) +
-			(ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, focused) ? 2 : 0));
-		snprintf(label, sizeof(label), "%s_label", browser_chip_names[index]);
-		usnprintf(text, NUMBEROF(text) - 1, L"%s %d", labels[index], lobby_browser.chip_counts[index]);
-		text_set(named(chip, label, 0), text);
-		visible_set(named(chip, label, 0), !selected);
-		snprintf(label, sizeof(label), "%s_white", browser_chip_names[index]);
-		text_set(named(chip, label, 0), text);
-		visible_set(named(chip, label, 0), selected);
+		if (games && !strcmp(games, browser_chip_values[index]))
+			browser_chip_state.group[0].selected = index;
+		counts[index] = MIN(lobby_browser.chip_counts[index], BROWSER_CHIP_MAX_COUNT);
 	}
-	{
-		struct widget_instance *filter = named(chips, "browser_filter", 0);
-		boolean focused = chips->parent->focused_child == chips && chips->focused_child == filter;
-
-		if (filter)
-			filter->animation.current_frame_index =
-				(short)(ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, focused) ? 2 : 0);
-	}
+	counts[3] = NONE;
+	chip_row_update(chips, &browser_chip_state, &browser_chip_owner, counts);
 }
+/* probe-region-end: browser tabs */
 
 /* The frame rate the device's profile targets in a variable workload, which is what multiplayer and online
 co-op run in, with the player's own display.frame_rate winning as it would in that game. "display" means one
@@ -5444,7 +5454,7 @@ static void browser_listing_subtitle(struct p2p_listing const *game, wchar_t *te
 static void browser_c_detail_update(struct widget_instance *list, wchar_t const *status)
 {
 	struct widget_instance *screen = screen_of(list);
-	struct widget_instance *detail = named(screen, "browser_detail", 0), *child;
+	struct widget_instance *detail = panel_of(screen, HALO_MENU_PANEL_DETAIL), *child;
 	struct p2p_listing const *game;
 	wchar_t text[ROW_TEXT_LENGTH * 2], region[32];
 	wchar_t const *host = L"";
@@ -5568,24 +5578,20 @@ static void browser_c_detail_update(struct widget_instance *list, wchar_t const 
 	}
 }
 
-static boolean browser_chip_select(struct widget_instance *widget)
+/* a type tab chosen: its games, from the first */
+static void browser_chip_chosen(struct widget_instance *row, int group, int tab)
 {
-	struct widget_instance *screen = screen_of(widget);
-	short index;
+	struct widget_instance *list = widget_with_tag(screen_of(row), meta_of(row)->chip_row);
 
-	{
-		for (index = 0; index < NUMBEROF(browser_chip_names); index++)
-		{
-			if (!strcmp(widget->name, browser_chip_names[index]))
-				config_write("network.browser_games", browser_chip_values[index]);
-		}
-	}
+	(void)group;
+	config_write("network.browser_games", browser_chip_values[PIN(tab, 0, NUMBEROF(browser_chip_values) - 1)]);
 	lobby_browser.first = lobby_browser.chosen = 0;
 	lobby_browser.count = lobby_browser_games_read(lobby_browser.games);
-	lobby_browser_focus_row(named(screen, "join_game_items_list", 0), 0);
-	browser_c_controls_update(named(screen, "join_game_items_list", 0));
-	ui_play_audio_feedback_sound(SOUND_FORWARD);
-	return TRUE;
+	if (list)
+	{
+		lobby_browser_focus_row(list, 0);
+		browser_c_controls_update(list);
+	}
 }
 
 
@@ -5601,20 +5607,28 @@ static void browser_ready_post(struct widget_instance *list)
 	ui_widget_port_post_button(lobby_browser.controller, BUTTON_A);
 }
 
-static boolean browser_chips_navigation(struct widget_instance *widget)
+/* Down from the chips: the chosen game's row; with no games the focus stays on the chips */
+static boolean browser_chip_content_focus(struct widget_instance *row, struct widget_instance *list)
 {
-	struct widget_instance *screen = screen_of(widget);
-	struct widget_instance *list = named(screen, "join_game_items_list", 0);
+	short visible;
 
-	if (list && lobby_browser.count)
-	{
-		short row = (short)PIN(lobby_browser.chosen - lobby_browser.first, 0, lobby_browser_rows(list) - 1);
+	(void)row;
+	if (!list || !lobby_browser.count)
+		return FALSE;
+	visible = (short)PIN(lobby_browser.chosen - lobby_browser.first, 0, lobby_browser_rows(list) - 1);
+	lobby_browser_focus_row(list, visible);
+	focus_chain(list->focused_child);
+	return TRUE;
+}
 
-		lobby_browser_focus_row(list, row);
-		focus_chain(list->focused_child);
-	}
-	else
-		focus_chain(named(screen, "browser_chip_all", 0));
+/* Left from the detail panel: the chosen game, else (no games) the chips */
+static boolean browser_detail_left(struct widget_instance *widget)
+{
+	struct widget_instance *chips = browser_chips(widget);
+	struct widget_instance *list = chips ? widget_with_tag(screen_of(chips), meta_of(chips)->chip_row) : NULL;
+
+	if (chips && !browser_chip_content_focus(chips, list))
+		chip_row_enter(chips);
 	return TRUE;
 }
 
@@ -5632,7 +5646,7 @@ static boolean browser_rows_navigation(struct widget_instance *widget, boolean d
 		if (lobby_browser.first > 0)
 			lobby_browser.first--;
 		else
-			focus_chain(named(screen, "browser_chip_all", 0));
+			chip_row_up(list);
 	}
 	else if (down && (row == rows - 1 || row + lobby_browser.first + 1 >= lobby_browser.count))
 	{
@@ -8202,10 +8216,8 @@ boolean pc_menu_event_function_invoke(
 			chip_row_up(chip_row_holding(widget));
 			return TRUE;
 		}
-		else if (!strcmp(name, "port browser chip select"))
-			return browser_chip_select(widget);
-		else if (!strcmp(name, "port browser chips navigation"))
-			return browser_chips_navigation(widget);
+		else if (!strcmp(name, "port browser detail left"))
+			return browser_detail_left(widget);
 		else if (!strcmp(name, "port browser rows up"))
 			return browser_rows_navigation(widget, FALSE);
 		else if (!strcmp(name, "port browser rows down"))

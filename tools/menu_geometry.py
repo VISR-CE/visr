@@ -130,15 +130,9 @@ BROWSER_TAB_WIDTH, BROWSER_TAB_REACH = 270, 282
 BROWSER_PANEL_WIDTH, BROWSER_PANEL_RADIUS, BROWSER_TAB_RADIUS = 312, 9, 7
 BROWSER_PANEL_TOP = 110 + BROWSER_CONTENT_SHIFT
 BROWSER_DETAIL_HEIGHT = 273  # the panel's height: the six rows end at its bottom (the assert below)
-# The chips above the list (a tab each) and the FILTER toggle: name, art, x, width; one height and one y. Each draws
-# its outline from BROWSER_CHIP_ART_TOP down (a shorter bar than its box, so a tap lands above it) and its caption
-# sits at BROWSER_CHIP_LABEL_Y.
-BROWSER_CHIPS = (('browser_chip_all', 'chip_all', 24, 78), ('browser_chip_multiplayer', 'chip_multiplayer', 107, 144),
-                 ('browser_chip_coop', 'chip_coop', 256, 100), ('browser_filter', 'toggle', 442, 174))
-BROWSER_CHIP_HEIGHT, BROWSER_CHIP_ART_TOP = 54, 22
+# The chip row above the list (BROWSER_CHIP_GROUPS, below): its chips' top, and the right end of FILTER, its action.
 BROWSER_CHIP_Y = 50 + BROWSER_CONTENT_SHIFT
-BROWSER_CHIP_LABEL_Y, BROWSER_CHIP_LABEL_HEIGHT = 29, 23
-assert BROWSER_CHIP_ART_TOP < BROWSER_CHIP_LABEL_Y < BROWSER_CHIP_HEIGHT, 'the caption sits inside the chip art'
+BROWSER_CHIP_RIGHT = 616
 # A chip row (the shared frame's optional row of tabs under the title, LAYOUTS.md "chip row"): tabs in groups, each
 # group with one selected tab, then trailing actions, which take the focus and A but are never selected. A chip's box
 # is CHIP_HEIGHT tall (its tap area); its art is drawn from CHIP_ART_TOP down and its caption sits at CHIP_LABEL_Y.
