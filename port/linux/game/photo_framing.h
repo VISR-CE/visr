@@ -54,9 +54,17 @@ int photo_fragment_write(const char *path, const char *key, const struct photo_s
 /* Like photo_fragment_write, but a new file starts above base_revision (the bundled framing it replaces). */
 int photo_fragment_write_from(const char *path, const char *key, const struct photo_shot *shot, int base_revision);
 /* Camera tools (G in photo mode, development hosts only): appends a world point to the landmark file at path,
-{"schema": 1, "map": key, "landmarks": [{"index": n, "point": [x, y, z]}, ...]}, which the Bungie camera solver
-reads. Returns the new landmark's index (1 for a new file), or 0 when nothing was written: a bad key, a
-non-finite point, or a file at path that is not a landmark file of the same map. */
+{"schema": 1, "map": key, "landmarks": [{"index": 1, "point": [x, y, z]}, ...]}, which the Bungie camera solver
+reads. The file is parsed and rewritten whole through a temporary file. Returns the new landmark's index (1 for a
+new file) or one of these, with nothing written: */
+enum
+{
+	PHOTO_LANDMARK_REFUSED = 0, /* a bad key or a non-finite point */
+	PHOTO_LANDMARK_FOREIGN = -1, /* the file is not this map's landmark file (any other JSON, a damaged one) */
+	PHOTO_LANDMARK_FULL = -2, /* the file already holds PHOTO_MAX_LANDMARKS */
+	PHOTO_LANDMARK_UNWRITABLE = -3
+};
+#define PHOTO_MAX_LANDMARKS 1000
 int photo_landmark_append(const char *path, const char *key, const float point[3]);
 
 /* Where a map's saved framing came from. */

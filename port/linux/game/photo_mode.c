@@ -433,8 +433,10 @@ void photo_mode_clear_variant(void)
 	player_ui_clear_game_variant();
 }
 
-/* G: the collision ray from the camera center; its hit point is appended to d:\landmarks\<map>.json for the
-Bungie camera solver. Reached only through photo_mode_key, so only on development hosts. */
+/* G: the collision ray from the camera center, this long in world units; its hit point is appended to
+d:\landmarks\<map>.json for the Bungie camera solver. Reached only through photo_mode_key, so only on development
+hosts. */
+#define PHOTO_LANDMARK_RAY_LENGTH 500.f
 static int landmark_action(struct flying_camera *camera)
 {
 	const unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
@@ -448,19 +450,25 @@ static int landmark_action(struct flying_camera *camera)
 	if (!map_key(key,sizeof(key))) return 0;
 	origin = camera->position;
 	vector3d_from_euler_angles2d(&forward,&camera->facing);
-	ray.i = forward.i * 500.f; ray.j = forward.j * 500.f; ray.k = forward.k * 500.f;
+	ray.i = forward.i * PHOTO_LANDMARK_RAY_LENGTH;
+	ray.j = forward.j * PHOTO_LANDMARK_RAY_LENGTH;
+	ray.k = forward.k * PHOTO_LANDMARK_RAY_LENGTH;
 	if (!collision_test_vector(flags,&origin,&ray,NONE,&collision))
 	{
-		error(_error_silent, "photo mode: landmark ray hit nothing within 500 world units; aim at a surface");
+		error(_error_silent, "photo mode: landmark ray hit nothing within %.0f world units; aim at a surface", PHOTO_LANDMARK_RAY_LENGTH);
 		return 0;
 	}
 	if (snprintf(path,sizeof(path),"d:\\landmarks\\%s.json",key) >= (int)sizeof(path)) return 0;
 	platform_translate_path(path,host_path,sizeof(host_path));
 	_mkdir("d:\\landmarks");
 	point[0] = collision.point.x; point[1] = collision.point.y; point[2] = collision.point.z;
-	if (!(index = photo_landmark_append(path,key,point)))
+	index = photo_landmark_append(path,key,point);
+	if (index <= 0)
 	{
-		error(_error_silent, "photo mode: landmark not recorded: %s is not this map's landmark file or cannot be written", host_path);
+		const char *why = index == PHOTO_LANDMARK_FOREIGN ? "it is not this map's landmark file; move it aside to start a new one" :
+			index == PHOTO_LANDMARK_FULL ? "it already holds the most landmarks a file takes; start a new one" :
+			index == PHOTO_LANDMARK_UNWRITABLE ? "it cannot be written" : "the point or the map key is not valid";
+		error(_error_silent, "photo mode: landmark not recorded in %s: %s", host_path, why);
 		return 0;
 	}
 	landmark_count = index;

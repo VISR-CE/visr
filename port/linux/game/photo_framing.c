@@ -352,19 +352,34 @@ static int shot_read(struct json *j, int i, struct photo_shot *s)
 	if (!string_read(j,variant,s->variant,sizeof(s->variant))) return 0;
 	return !j->bad && photo_shot_valid(s);
 }
+/* The largest framing or landmark file read. */
+#define JSON_FILE_MAX 262144
+/* Reads and parses the JSON file at path into j (which it allocates, with the text it points into; free both
+with json_file_free). 1 for a whole, valid document; 0 for a missing, unreadable, oversized or malformed file. */
+static int json_file_read(const char *path, char **text, struct json **j)
+{
+	FILE *file = fopen(path,"r");
+	size_t length;
+	int ok = 0;
+	*text = malloc(JSON_FILE_MAX + 1); *j = calloc(1,sizeof(**j));
+	if (!file || !*text || !*j) goto done;
+	length = fread(*text,1,JSON_FILE_MAX,file); (*text)[length] = 0;
+	if (ferror(file) || !feof(file) || strlen(*text) != length) goto done;
+	(*j)->p = *text; value(*j); space(*j);
+	ok = !(*j)->bad && !*(*j)->p;
+ done:
+	if (file) fclose(file);
+	return ok;
+}
+static void json_file_free(char *text, struct json *j) { free(text); free(j); }
 int photo_fragment_read(const char *path, const char *key, struct photo_shot *shot, int *revision)
 {
-	char *text = malloc(262145);
-	struct json *j = calloc(1,sizeof(*j));
-	FILE *file = fopen(path,"r");
+	char *text;
+	struct json *j;
 	int ok = 0, schema, map, shots, i, count = 0;
-	size_t length;
 	struct photo_shot next;
-	if (!file || !text || !j || !key_valid(key)) goto done;
-	length = fread(text,1,262144,file); text[length] = 0;
-	if (ferror(file) || !feof(file) || strlen(text) != length) goto done;
-	j->p = text; value(j); space(j);
-	if (j->bad || *j->p || !integer(j,field(j,1,"schema"),&schema) || (schema != 1 && schema != 2)) goto done;
+	if (!json_file_read(path,&text,&j) || !key_valid(key)) goto done;
+	if (!integer(j,field(j,1,"schema"),&schema) || (schema != 1 && schema != 2)) goto done;
 	map = field(j,field(j,1,"maps"),key);
 	if (!integer(j,field(j,map,"revision"),revision) || *revision < 1) goto done;
 	shots = field(j,map,"shots");
@@ -376,8 +391,7 @@ int photo_fragment_read(const char *path, const char *key, struct photo_shot *sh
 	}
 	ok = count > 0;
  done:
-	if (file) fclose(file);
-	free(text); free(j); return ok;
+	json_file_free(text,j); return ok;
 }
 static void vector_write(FILE *f, const float *v, int count)
 {
@@ -477,6 +491,21 @@ int photo_framing_lookup(const char *fragment_path, const char *bundle_path, con
 		return bundle_path && photo_fragment_read(bundle_path,key,shot,revision) ? PHOTO_FRAMING_BUNDLED : PHOTO_FRAMING_NONE;
 	return photo_framing_feed_lookup(key,shot,revision) ? PHOTO_FRAMING_FEED : PHOTO_FRAMING_NONE;
 }
+/* A file written whole or not at all: atomic_open opens a temporary file beside path (temp holds its name),
+atomic_commit closes it and, when ok and nothing failed while writing, renames it over path; otherwise it removes it.
+atomic_commit returns 1 when path now holds the new text. */
+static FILE *atomic_open(const char *path, char *temp, size_t size)
+{
+	if (snprintf(temp,size,"%s.tmp",path) >= (int)size) return NULL;
+	return fopen(temp,"w");
+}
+static int atomic_commit(FILE *f, const char *temp, const char *path, int ok)
+{
+	if (ferror(f)) ok = 0;
+	if (fclose(f)) ok = 0;
+	if (ok && !rename(temp,path)) return 1;
+	remove(temp); return 0;
+}
 int photo_fragment_write(const char *path, const char *key, const struct photo_shot *s)
 {
 	return photo_fragment_write_from(path,key,s,0);
@@ -484,7 +513,7 @@ int photo_fragment_write(const char *path, const char *key, const struct photo_s
 int photo_fragment_write_from(const char *path, const char *key, const struct photo_shot *s, int base_revision)
 {
 	struct photo_shot old;
-	int revision = 0, ok;
+	int revision = 0;
 	char temp[1024];
 	FILE *f;
 	if (!key_valid(key) || !photo_shot_valid(s)) return 0;
@@ -492,8 +521,7 @@ int photo_fragment_write_from(const char *path, const char *key, const struct ph
 	f = fopen(path,"r");
 	if (f) { fclose(f); if (!photo_fragment_read(path,key,&old,&revision)) return 0; }
 	else if (base_revision > 0) revision = base_revision;
-	if (revision == INT_MAX || snprintf(temp,sizeof(temp),"%s.tmp",path) >= (int)sizeof(temp)) return 0;
-	f = fopen(temp,"w"); if (!f) return 0;
+	if (revision == INT_MAX || !(f = atomic_open(path,temp,sizeof(temp)))) return 0;
 	fprintf(f,"{\n  \"schema\": 2,\n  \"maps\": {\n    \"%s\": {\n      \"revision\": %d,\n      \"shots\": [{\n",key,revision+1);
 	fputs("        \"position\": ",f); vector_write(f,s->position,3);
 	fputs(",\n        \"forward\": ",f); vector_write(f,s->forward,3);
@@ -503,7 +531,7 @@ int photo_fragment_write_from(const char *path, const char *key, const struct ph
 	fprintf(f,",\n        \"settle_ticks\": %d,\n        \"source\": \"hand\",\n        \"scene\": {\"ai\": \"%s\", \"variant\": \"",s->settle_ticks,s->erase_ai ? "erase" : "keep");
 	/* Engine variant names are printable identifiers, never arbitrary JSON text. */
 	{ const unsigned char *p = (const unsigned char *)s->variant;
-	  for (; *p; p++) { if (*p < 32 || *p == '"' || *p == '\\') { fclose(f); remove(temp); return 0; } fputc(*p,f); } }
+	  for (; *p; p++) { if (*p < 32 || *p == '"' || *p == '\\') return atomic_commit(f,temp,path,0); fputc(*p,f); } }
 	fputc('"',f);
 	if (s->has_mp)
 	{
@@ -532,46 +560,49 @@ int photo_fragment_write_from(const char *path, const char *key, const struct ph
 		fputc(']',f);
 	}
 	fputs("}\n      }]\n    }\n  }\n}\n",f);
-	ok = !ferror(f); if (fclose(f)) ok = 0;
-	if (ok && !rename(temp,path)) return 1;
-	remove(temp); return 0;
+	return atomic_commit(f,temp,path,1);
 }
 int photo_landmark_append(const char *path, const char *key, const float point[3])
 {
-	static char text[65536];
-	char temp[1024], header[384];
-	size_t length = 0, cut;
-	int index = 1, ok, i;
-	const char *p;
+	/* the points already in the file, then the new one */
+	static float points[PHOTO_MAX_LANDMARKS + 1][3];
+	char temp[1024], map[256], *text = NULL;
+	struct json *j = NULL;
+	int count = 0, result, schema, index, landmarks, item, i;
 	FILE *f;
-	if (!key_valid(key) || !path) return 0;
-	for (i = 0; i < 3; i++) if (!__builtin_isfinite(point[i])) return 0;
-	if (snprintf(header,sizeof(header),"{\"schema\": 1, \"map\": \"%s\", \"landmarks\": [\n",key) >= (int)sizeof(header) ||
-		snprintf(temp,sizeof(temp),"%s.tmp",path) >= (int)sizeof(temp)) return 0;
+	if (!key_valid(key) || !path) return PHOTO_LANDMARK_REFUSED;
+	for (i = 0; i < 3; i++) if (!__builtin_isfinite(point[i])) return PHOTO_LANDMARK_REFUSED;
 	f = fopen(path,"r");
 	if (f)
 	{
-		length = fread(text,1,sizeof(text) - 1,f);
-		ok = !ferror(f) && feof(f);
 		fclose(f);
-		text[length] = 0;
-		/* a file this function did not write, or another map's, is left alone */
-		if (!ok || strncmp(text,header,strlen(header))) return 0;
-		for (p = text; (p = strstr(p,"\"index\"")) != NULL; p++) index++;
-		cut = length;
-		while (cut && text[cut - 1] != ']') cut--;
-		if (!cut) return 0;
-		cut--;
-		while (cut && (text[cut - 1] == '\n' || text[cut - 1] == ' ')) cut--;
-		text[cut] = 0;
+		result = PHOTO_LANDMARK_FOREIGN;
+		if (!json_file_read(path,&text,&j) || !integer(j,field(j,1,"schema"),&schema) || schema != 1 ||
+			!string_read(j,field(j,1,"map"),map,sizeof(map)) || strcmp(map,key) ||
+			!(landmarks = field(j,1,"landmarks")) || j->t[landmarks].type != '[') goto done;
+		for (item = landmarks + 1; item < j->t[landmarks].next; item = j->t[item].next)
+		{
+			if (count == PHOTO_MAX_LANDMARKS) goto done;
+			/* indices count up from 1 in file order: the solver pairs them with the clicks by number */
+			if (!integer(j,field(j,item,"index"),&index) || index != count + 1 ||
+				!array(j,field(j,item,"point"),points[count],3)) goto done;
+			for (i = 0; i < 3; i++) if (!__builtin_isfinite(points[count][i])) goto done;
+			count++;
+		}
+		if (count == PHOTO_MAX_LANDMARKS) { result = PHOTO_LANDMARK_FULL; goto done; }
+		json_file_free(text,j); text = NULL; j = NULL;
 	}
-	f = fopen(temp,"w"); if (!f) return 0;
-	if (length) fprintf(f,"%s%s\n",text,index > 1 ? "," : "");
-	else fputs(header,f);
-	fprintf(f,"  {\"index\": %d, \"point\": [%.6f, %.6f, %.6f]}\n]}\n",index,point[0],point[1],point[2]);
-	ok = !ferror(f); if (fclose(f)) ok = 0;
-	if (ok && !rename(temp,path)) return index;
-	remove(temp); return 0;
+	memcpy(points[count],point,sizeof(points[count]));
+	result = PHOTO_LANDMARK_UNWRITABLE;
+	if (!(f = atomic_open(path,temp,sizeof(temp)))) goto done;
+	fprintf(f,"{\"schema\": 1, \"map\": \"%s\", \"landmarks\": [\n",key);
+	for (i = 0; i <= count; i++)
+		fprintf(f,"  {\"index\": %d, \"point\": [%.6f, %.6f, %.6f]}%s\n",i + 1,points[i][0],points[i][1],points[i][2],i < count ? "," : "");
+	fputs("]}\n",f);
+	if (atomic_commit(f,temp,path,1)) result = count + 1;
+ done:
+	json_file_free(text,j);
+	return result;
 }
 int photo_camera_read(const char *path, struct photo_shot *s)
 {
