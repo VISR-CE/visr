@@ -317,6 +317,24 @@ def test_the_bundled_lists_pass_admission_and_lint():
 SHARED_LIST_LINES_MAX = 200
 
 
+def test_the_shared_lists_have_one_name_each_everywhere():
+    """the game, the list tool and the feed writer name the same two lists: the C side has one definition
+    (shader_record.h), which the game's macros and the tool's header table use, and the feed writer's names are those
+    with the lists' extension"""
+    header = ROOT / "port/runtime/shader_record.h"
+    names = [probe_source.macro(header, name).split('"')[1]
+             for name in ("SHADER_RECORD_SHARED_LIST", "SHADER_RECORD_SHARED_STEREO_LIST")]
+    assert tuple(name + ".txt" for name in names) == data_pack.SHARED_SHADER_LISTS
+    game = ROOT / "port/linux/src/d3d8_device.c"
+    for macro, shared in (("SHADER_LIST_SHARED", "SHADER_RECORD_SHARED_LIST"),
+                          ("SHADER_LIST_SHARED_STEREO", "SHADER_RECORD_SHARED_STEREO_LIST")):
+        assert probe_source.macro(game, macro).split()[-1] == shared
+    tool = (ROOT / "port/ios/tests/shader_record_tool.c").read_text()
+    table = probe_source.block_in(tool, "shared_lists[] =")
+    assert "SHADER_RECORD_SHARED_LIST" in table and "SHADER_RECORD_SHARED_STEREO_LIST" in table
+    assert not [name for name in names if f'"{name}"' in probe_source.mask(tool, strings=False)]
+
+
 def test_a_shared_list_holds_its_own_shaders_and_stays_small(tmp_path):
     """the lists every map's warm-up reads before its own (data_pack.SHARED_SHADER_LISTS): each is built with every
     map, so it stays short, and it is read without any map's list beside it, so it names no shader it does not

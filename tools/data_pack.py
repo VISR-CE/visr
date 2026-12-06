@@ -419,6 +419,8 @@ def released_shader_validators(compatibility=None):
 # SHADER_LIST_SHARED_STEREO), and the first feed format whose builds read them: a feed for an earlier format leaves
 # them out, since its builds never ask for them. (A snapshot holds at most HOST_SHADER_PACK_MAX_MAPS files, 32; the
 # bundle has 23 maps' lists and these.)
+# (the names are shader_record.h's SHADER_RECORD_SHARED_LIST and SHADER_RECORD_SHARED_STEREO_LIST;
+# tools/test_shader_record.py holds the two together)
 SHARED_SHADER_LISTS = ("shared.txt", "shared-stereo.txt")
 SHARED_SHADER_LISTS_SINCE = 3
 

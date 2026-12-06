@@ -51,6 +51,14 @@ Three levels of rule, from what the app enforces to what only tools do:
 still, held the same lines in another envelope) */
 #define SHADER_RECORD_FORMAT_BEFORE_ROLES "shader-lists-2"
 
+/* The lists that hold the draws that do not depend on the map, read before every map's own (d3d8_device.c,
+halo_shader_list_warm) and warmed alone at launch: SHADER_RECORD_SHARED_LIST always, SHADER_RECORD_SHARED_STEREO_LIST
+while a stereo mode is in effect. They are files like a map's list, in the bundle and in the feed from this format
+on, and on disk the name is the list: these two names are not maps' (tools/data_pack.py keeps the same two for the
+feeds). */
+#define SHADER_RECORD_SHARED_LIST "shared"
+#define SHADER_RECORD_SHARED_STEREO_LIST "shared-stereo"
+
 /* 1 for the format before ROLES under either of its names: shader-lists-1 held the same lines in another
 envelope, so a feed, a URL or a set asked for by that name is that format's */
 static inline int shader_record_format_before_roles(const char *format)

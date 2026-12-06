@@ -6511,8 +6511,8 @@ not depend on the map. A map's list holds what a recorded run of that map drew, 
 make is missing from every map at once, and a draw made before any map is loaded has no map's list to be in.
 SHADER_LIST_SHARED is read always. SHADER_LIST_SHARED_STEREO holds the draws only stereo makes and is read while a
 stereo mode is in effect (stereo_hud_layer_expected), so a device that cannot enter one never builds them. */
-#define SHADER_LIST_SHARED "shared"
-#define SHADER_LIST_SHARED_STEREO "shared-stereo"
+#define SHADER_LIST_SHARED SHADER_RECORD_SHARED_LIST
+#define SHADER_LIST_SHARED_STEREO SHADER_RECORD_SHARED_STEREO_LIST
 #define SHADER_LIST_SHARED_COUNT 2
 
 /* the shared lists' sizes, 0 for one that is not read now or does not exist; returns their text's size with a
