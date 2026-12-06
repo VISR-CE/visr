@@ -91,10 +91,14 @@ static void matrix4x3_inverse(real_matrix4x3 const *m, real_matrix4x3 *result)
 	matrix4x3_inverse_transform_point(m, &origin, &out.position);
 	*result = out;
 }
-static int whole_snap_setting;
+static int whole_snap_setting, camera_step_alone_setting;
 static unsigned long config_revision;
 unsigned long config_changes(void) { return config_revision; }  /* fake: the probe switches the setting */
-int config_boolean(const char *name) { return !strcmp(name, "debug.pose_snap_whole") && whole_snap_setting; }  /* fake: the probe switches the setting */
+int config_boolean(const char *name)  /* fake: the probe switches the settings */
+{
+	return (!strcmp(name, "debug.pose_snap_whole") && whole_snap_setting) ||
+		(!strcmp(name, "debug.camera_step_alone") && camera_step_alone_setting);
+}
 int halo_frame_trace_enabled(void) { return 0; }
 void platform_log(const char *format, ...);
 struct object_datum

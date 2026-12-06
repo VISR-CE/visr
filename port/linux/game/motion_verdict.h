@@ -362,7 +362,10 @@ share is for the sampling: a script's camera moves every frame and is kept
 on the first frame after a tick, a frame's time early or late, so at 21
 units a tick consecutive steps were seen from 16 to 26 units */
 #define MOTION_CAMERA_STEP_CONTINUES 0.5f
-/* ... and no camera flies this far in a tick, whatever went before */
+/* ... and no camera flies this far in a tick, whatever went before. Between
+the two things the cutscene census of every campaign map measured: the
+fastest flight was 27 units a tick (the end of d40), and the shortest leaps
+nobody noted were 60 to 82 units (d20) */
 #define MOTION_CAMERA_FLIGHT_LIMIT 50.0f
 /* the most ticks two kept samples may lie apart and still be read as one
 motion: a frame that ran four ticks is a hitch of an eighth of a second, and

@@ -1807,6 +1807,10 @@ static const struct config_setting config_settings[] =
 		"Smooth motion: judge each object as builds before the per-tick record did:\n"
 		"one whose node moved far in a tick is drawn whole at the latest tick, and\n"
 		"nothing else is a jump short of ten units. For comparing the two." },
+	{ "debug.camera_step_alone", _config_boolean, "false", "HALO_CAMERA_STEP_ALONE", _environment_set_is_true, _platform_all,
+		"Smooth motion: judge the camera's step by its length alone, as builds\n"
+		"before the flight rule did: any step past three units a tick is a cut,\n"
+		"whatever the step before it. For comparing the two." },
 	{ "debug.present_times", _config_boolean, "false", "HALO_PRESENT_TIMES", _environment_set_is_true, _platform_ios,
 		"Log when each frame reached the display and how long after its work began\n"
 		"(the frame pacer, with the Metal renderer; not a Vision Pro or a\n"

@@ -2105,6 +2105,21 @@ void motion_camera_note(short local_player_index, int event)
 	}
 }
 
+/* debug.camera_step_alone: the camera's step is judged by its length alone,
+as every build before the flight rule judged it */
+static int camera_step_alone(void)
+{
+	static int enabled;
+	static unsigned long read_at = (unsigned long)-1;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		enabled = config_boolean("debug.camera_step_alone");
+	}
+	return enabled;
+}
+
 /* the kept pair judged (motion_camera_pair), once, when the latest is kept:
 a cut, or a blend and how far back the earlier lies; with the earlier's
 facing as it holds the latest's head yaw */
@@ -2170,6 +2185,11 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 		camera->step_made.j * camera->step_made.j + camera->step_made.k * camera->step_made.k : 0.0f;
 	pair.step_change_squared = pair.has_step_before ? change.i * change.i + change.j * change.j + change.k * change.k : 0.0f;
 	pair.new_shot = camera->has_previous && motion_camera_draw_is_noted_cut(draw_before);
+	if (camera_step_alone())
+	{
+		pair.has_step_before = 0;
+		pair.new_shot = 0;
+	}
 	pair.turn_cosine = forward.i * camera->latest.forward.i +
 		forward.j * camera->latest.forward.j +
 		forward.k * camera->latest.forward.k;

@@ -39,6 +39,7 @@ static void begin(void)
 	camera_kind = _director_camera_kind_scripted;
 	player_unit = dead_unit = script_object = deleted_object = NONE;
 	facing_posed = FALSE;
+	camera_step_alone_setting = 0;
 	config_revision++;
 }
 
@@ -164,6 +165,51 @@ int main(void)
 			check(camera->step.draw == _motion_camera_draw_cut_distance, "leap", "a leap of 80 units out of a flight is no cut", camera->step.draw);
 		if (tick == 15)
 			check(camera->step.draw == _motion_camera_draw_blend, "leap", "the flight is no motion again two ticks after the leap", camera->step.draw);
+	}
+
+	/* debug.camera_step_alone: the old judging, for comparing in the field: every step of a flight past 3 units a
+	tick is a cut again, and the test sees the bug it is for */
+	begin();
+	camera_step_alone_setting = 1;
+	config_revision++;
+	{
+		int cuts = 0;
+
+		for (tick = 0; tick < 20; tick++)
+		{
+			ticks_run(1);
+			frame(0.5f, 0.5f * (real)(tick * tick), 0.0f);
+			if (camera->step.draw == _motion_camera_draw_cut_distance)
+				cuts++;
+		}
+		check(cuts == 16, "step alone", "with the setting a flight gathering speed is not cut on each tick past 3 units, cuts", cuts);
+	}
+	begin();
+	for (tick = 0; tick < 20; tick++)
+	{
+		ticks_run(1);
+		frame(0.5f, 0.5f * (real)(tick * tick), 0.0f);
+		check(tick < 1 || camera->step.draw == _motion_camera_draw_blend, "step alone", "without the setting the same flight is cut at tick", tick);
+	}
+
+	/* stated behavior, accepted: a cut by the step keeps its step as the step before, so a second leap much like the
+	first (the same way, within half its length) goes on from it and is blended; one another way is a cut */
+	begin();
+	for (tick = 0; tick < 10; tick++)
+	{
+		real x = tick < 5 ? 10.0f : tick == 5 ? 50.0f : 90.0f;
+		real y = tick >= 8 ? 40.0f : 0.0f;
+
+		ticks_run(1);
+		frame(0.5f, x, y);
+		if (tick == 5)
+			check(camera->step.draw == _motion_camera_draw_cut_distance, "two leaps", "a leap of 40 units from rest is no cut", camera->step.draw);
+		if (tick == 6)
+			check(camera->step.draw == _motion_camera_draw_blend, "two leaps", "a second leap of 40 units the same way is not gone on with", camera->step.draw);
+		if (tick == 7)
+			check(camera->step.draw == _motion_camera_draw_blend, "two leaps", "at rest after them the camera is cut", camera->step.draw);
+		if (tick == 8)
+			check(camera->step.draw == _motion_camera_draw_cut_distance, "two leaps", "a leap of 40 units another way is no cut", camera->step.draw);
 	}
 
 	/* a flight that turns back on itself breaks its step: a cut */
@@ -297,6 +343,8 @@ MUTATIONS = {
         "source", "camera->step_known = camera->has_previous && motion_camera_draw_made_step(camera->step.draw);",
         "camera->step_known = camera->has_previous;",
         "new shot: a new shot flying from its first tick is cut"),
+    "the setting restores the step judged alone": (
+        "source", "\tif (camera_step_alone())\n", "\tif (0)\n", "step alone: with the setting a flight gathering speed is not cut"),
     "a new shot's first step has nothing to break from": (
         "source", "\tpair.new_shot = camera->has_previous && motion_camera_draw_is_noted_cut(draw_before);\n",
         "\tpair.new_shot = 0;\n", "new shot: a new shot flying from its first tick is cut"),

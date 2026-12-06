@@ -310,6 +310,7 @@ DEFAULTS = {
     "debug.fixed_timestep_paced": "false",
     "debug.frame_trace": "false",
     "debug.pose_snap_whole": "false",
+    "debug.camera_step_alone": "false",
     "debug.frame_counter": "false",
     "debug.test_extra_scene": "false",
     "debug.test_theater_reopen": "false",

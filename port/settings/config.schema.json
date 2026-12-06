@@ -3068,6 +3068,17 @@
             "desktop"
           ]
         },
+        "camera_step_alone": {
+          "type": "boolean",
+          "default": false,
+          "description": "Smooth motion: judge the camera's step by its length alone, as builds before the flight rule did: any step past three units a tick is a cut, whatever the step before it. For comparing the two.",
+          "x-environment": "HALO_CAMERA_STEP_ALONE",
+          "x-environment-style": "set_is_true",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "present_times": {
           "type": "boolean",
           "default": false,
