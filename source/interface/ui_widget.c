@@ -1918,6 +1918,13 @@ static void ui_carousel_focus(struct widget_instance *widget, int item, int firs
 	widget->parameters.list.selected_index = (short)item;
 }
 
+/* a step of the strip, from the controller or a peek or arrow tap, shows the pressed frame of the arrow it steps
+toward for a few frames, as a spinner list does (read by ui_list_arrow_frames) */
+static void ui_carousel_note_step(struct widget_instance *list, int direction)
+{
+	list->parameters.list.last_list_tab_direction = (short)(direction < 0 ? -15 : 15);
+}
+
 static boolean ui_carousel_controller_move(struct widget_instance *widget, int direction)
 {
 	struct ui_carousel_state *state = ui_carousel_state(widget);
@@ -1929,6 +1936,7 @@ static boolean ui_carousel_controller_move(struct widget_instance *widget, int d
 		return TRUE;
 	}
 	state->binding_first = state->first;
+	ui_carousel_note_step(widget, direction);
 	ui_carousel_focus(widget, focus, state->first);
 	return TRUE;
 }
@@ -2030,33 +2038,18 @@ static void ui_carousel_faded_quad_draw(
 {
 	/* port: the plasma pixel shader ignores vertex alpha (its alpha comes from the map 2 fade constant),
 	   so plasma draws are cut into narrow strips that each carry a constant fade. */
-	enum { MAXIMUM_CUTS = 64 };
 	real frame_x0 = (real)ui_carousel_clip->x0;
 	real frame_x1 = (real)ui_carousel_clip->x1;
 	real left = clipped[0].position.x;
 	real right = clipped[1].position.x;
-	real cuts[MAXIMUM_CUTS];
-	short cut_count = 0;
+	real cuts[HALO_UI_CAROUSEL_MAX_CUTS];
+	short cut_count;
 	short cut_index;
 	unsigned long alpha = (unsigned long)argb >> 24;
 	boolean strips = parameters->doing_plasma_effect ? TRUE : FALSE;
 	real strip_fade = 1.0f;
 
-	cuts[cut_count++] = left;
-	if (strips)
-	{
-		real x;
-		for (x = left + 4.0f; x < right && cut_count < MAXIMUM_CUTS - 1; x += 4.0f)
-			cuts[cut_count++] = x;
-	}
-	else
-	{
-		if (frame_x0 + HALO_UI_CAROUSEL_FADE_WIDTH > left && frame_x0 + HALO_UI_CAROUSEL_FADE_WIDTH < right)
-			cuts[cut_count++] = frame_x0 + HALO_UI_CAROUSEL_FADE_WIDTH;
-		if (frame_x1 - HALO_UI_CAROUSEL_FADE_WIDTH > cuts[cut_count - 1] && frame_x1 - HALO_UI_CAROUSEL_FADE_WIDTH < right)
-			cuts[cut_count++] = frame_x1 - HALO_UI_CAROUSEL_FADE_WIDTH;
-	}
-	cuts[cut_count++] = right;
+	cut_count = (short)halo_ui_carousel_fade_cuts(left, right, frame_x0, frame_x1, strips, cuts, HALO_UI_CAROUSEL_MAX_CUTS);
 	if (strips)
 		parameters->map_fade[2] = &strip_fade;
 	for (cut_index = 0; cut_index + 1 < cut_count; cut_index++)
@@ -6569,6 +6562,131 @@ static void ui_widget_row_draw_slider(struct widget_instance *widget,
 		spinner_string_list_get_string(definition->text_label_string_list.index, (short)selected));
 }
 
+/* port: a carousel card's drawn rectangle (its x unclipped, its y with the list's offset): the one place the
+strip's peek targets, its card targets and the pointer's hover all read, so none keeps its own copy of the geometry. */
+static boolean ui_carousel_card_rect(
+	struct widget_instance *list,
+	int item,
+	point2d offset,
+	rectangle2d *rect)
+{
+	struct ui_carousel_state *state = ui_carousel_state(list);
+	struct widget_instance *child = list->child;
+
+	if (!child)
+		return FALSE;
+	*rect = ui_widget_definition_get(child->definition_tag_index)->bounds;
+	rect->x0 = (short)roundf(halo_ui_carousel_item_x(item, state->drag.offset / HALO_UI_CAROUSEL_PITCH,
+		list->parameters.list.number_of_items));
+	rect->x1 = (short)(rect->x0 + (short)HALO_UI_CAROUSEL_CARD_WIDTH);
+	rect->y0 += offset.y + child->vertical_offset;
+	rect->y1 += offset.y + child->vertical_offset;
+	return TRUE;
+}
+
+/* port: a carousel with more cards than it shows keeps the list's two large arrows on every input but touch
+(a finger drags and taps the peeks), each hidden at the end of the list it cannot step toward; one place says whether they show and where they sit, for drawing and for
+the pointer's targets alike. */
+static boolean ui_carousel_arrow_bounds(
+	struct widget_instance *list,
+	struct ui_widget_definition *definition,
+	point2d offset,
+	int side,
+	rectangle2d *bounds)
+{
+	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || halo_menu_pointer_controls() == 2 ||
+		!halo_ui_carousel_can_step(side, ui_carousel_state(list)->drag.offset / HALO_UI_CAROUSEL_PITCH,
+			list->parameters.list.number_of_items))
+		return FALSE;
+	*bounds = side < 0 ? definition->list_header_bounds : definition->list_footer_bounds;
+	{
+		/* port: only the arrow's height and width come from the definition; its x follows the visible cards */
+		struct ui_carousel_state *state = ui_carousel_state(list);
+		struct halo_menu_screen screen;
+		long width = bounds->x1 - bounds->x0;
+
+		halo_screen_menu_screen_rect(TRUE, &screen);
+		bounds->x0 = (short)roundf(halo_ui_carousel_arrow_x(side, state->drag.offset / HALO_UI_CAROUSEL_PITCH,
+			list->parameters.list.number_of_items, (float)state->frame.x0, (float)state->frame.x1,
+			(float)width, HALO_UI_CAROUSEL_ARROW_GAP, (float)screen.safe_x0, (float)screen.safe_x1));
+		bounds->x1 = (short)(bounds->x0 + width);
+	}
+	bounds->y0 += offset.y;
+	bounds->y1 += offset.y;
+	return bounds->x0 < bounds->x1 && bounds->y0 < bounds->y1;
+}
+
+/* a list's large arrow draws as one bitmap at the list's alpha; the spinner list and the carousel share this */
+static void ui_list_arrow_draw(
+	struct bitmap_data *bitmap,
+	rectangle2d *bounds,
+	rectangle2d *clip_rect,
+	real alpha_modifier)
+{
+	struct rasterizer_dynamic_screen_geometry_parameters parameters;
+
+	csmemset(&parameters, 0, sizeof(parameters));
+	draw_bitmap_in_rect(bitmap, bounds, bounds, clip_rect,
+		(fast_ftol(alpha_modifier * 255.0f) << 24) | 0x00FFFFFF, &parameters, FALSE);
+}
+
+/* which frame each large arrow shows: the pressed one for a few frames after a step toward it */
+static void ui_list_arrow_frames(
+	struct widget_instance *widget,
+	long *header_frame_index,
+	long *footer_frame_index)
+{
+	short last_list_tab_direction = widget->parameters.list.last_list_tab_direction;
+
+	*header_frame_index = *footer_frame_index = 0;
+	if (last_list_tab_direction)
+	{
+		switch (SIGN(last_list_tab_direction))
+		{
+		case -1:
+			widget->parameters.list.last_list_tab_direction = last_list_tab_direction + 1;
+			*header_frame_index = 1;
+			break;
+
+		case 1:
+			widget->parameters.list.last_list_tab_direction = last_list_tab_direction - 1;
+			*footer_frame_index = 1;
+			break;
+		}
+	}
+}
+
+static void ui_carousel_draw_arrows(
+	struct widget_instance *list,
+	struct ui_widget_definition *definition,
+	rectangle2d *clip_rect,
+	point2d offset,
+	real alpha_modifier)
+{
+	long frames[2];
+	int side;
+
+	ui_list_arrow_frames(list, &frames[0], &frames[1]);
+	for (side = -1; side <= 1; side += 2)
+	{
+		rectangle2d bounds;
+		struct bitmap_data *bitmap = bitmap_group_get_bitmap_from_sequence(
+			side < 0 ? definition->list_header_bitmap.index : definition->list_footer_bitmap.index, 0,
+			frames[side > 0]);
+		struct halo_menu_screen screen;
+		rectangle2d reach;
+
+		if (!bitmap || !ui_carousel_arrow_bounds(list, definition, offset, side, &bounds))
+			continue;
+		/* port: an arrow may sit past the strip's clip, out to the screen's edges */
+		halo_screen_menu_screen_rect(TRUE, &screen);
+		reach = clip_rect ? *clip_rect : bounds;
+		reach.x0 = (short)screen.x0;
+		reach.x1 = (short)screen.x1;
+		ui_list_arrow_draw(bitmap, &bounds, &reach, alpha_modifier);
+	}
+}
+
 static void widget_instance_render_spinner_list(
 	struct widget_instance *widget,
 	struct ui_widget_definition *definition,
@@ -6586,40 +6704,18 @@ static void widget_instance_render_spinner_list(
 	long header_frame_index = 0;
 	long footer_frame_index = 0;
 	real alpha_modifier = widget_instance_get_cumulative_alpha_modifier(widget);
-	short last_list_tab_direction;
 	struct bitmap_data *bitmap;
 	rectangle2d bounds;
 
 	if (!widget->visible || ui_widget_is_carousel(widget))
 		return;
-	last_list_tab_direction = widget->parameters.list.last_list_tab_direction;
-	if (last_list_tab_direction)
-	{
-		switch (SIGN(last_list_tab_direction))
-		{
-		case -1:
-			widget->parameters.list.last_list_tab_direction =
-				last_list_tab_direction + 1;
-			header_frame_index = 1;
-			break;
-
-		case 1:
-			widget->parameters.list.last_list_tab_direction =
-				last_list_tab_direction - 1;
-			footer_frame_index = 1;
-			break;
-		}
-	}
+	ui_list_arrow_frames(widget, &header_frame_index, &footer_frame_index);
 	bitmap = bitmap_group_get_bitmap_from_sequence(
 		definition->list_header_bitmap.index,
 		0,
 		header_frame_index);
 	if (bitmap && look.arrows)
 	{
-		struct rasterizer_dynamic_screen_geometry_parameters parameters;
-		long alpha = fast_ftol(alpha_modifier * 255.0f);
-
-		csmemset(&parameters, 0, sizeof(parameters));
 		bounds = definition->list_header_bounds;
 		/* port: a spinner with extra items is wider, to the left, its arrow
 		with it */
@@ -6640,14 +6736,7 @@ static void widget_instance_render_spinner_list(
 		bounds.y0 += offset.y;
 		bounds.x1 += offset.x;
 		bounds.y1 += offset.y;
-		draw_bitmap_in_rect(
-			bitmap,
-			&bounds,
-			&bounds,
-			clip_rect,
-			(alpha << 24) | 0x00FFFFFF,
-			&parameters,
-			FALSE);
+		ui_list_arrow_draw(bitmap, &bounds, clip_rect, alpha_modifier);
 	}
 	bitmap = bitmap_group_get_bitmap_from_sequence(
 		definition->list_footer_bitmap.index,
@@ -6655,23 +6744,12 @@ static void widget_instance_render_spinner_list(
 		footer_frame_index);
 	if (bitmap && look.arrows)
 	{
-		struct rasterizer_dynamic_screen_geometry_parameters parameters;
-		long alpha = fast_ftol(alpha_modifier * 255.0f);
-
-		csmemset(&parameters, 0, sizeof(parameters));
 		bounds = definition->list_footer_bounds;
 		bounds.x0 += offset.x;
 		bounds.y0 += offset.y;
 		bounds.x1 += offset.x;
 		bounds.y1 += offset.y;
-		draw_bitmap_in_rect(
-			bitmap,
-			&bounds,
-			&bounds,
-			clip_rect,
-			(alpha << 24) | 0x00FFFFFF,
-			&parameters,
-			FALSE);
+		ui_list_arrow_draw(bitmap, &bounds, clip_rect, alpha_modifier);
 	}
 	if (slider)
 	{
@@ -7133,26 +7211,40 @@ static void ui_mouse_note_carousel_peeks(
 	point2d offset)
 {
 	struct ui_carousel_state *state = ui_carousel_state(list);
-	struct widget_instance *child = list->child;
 	int count = list->parameters.list.number_of_items;
 	int begin, end, item;
-	if (!child || count <= 3)
+	int side;
+	if (!list->child || count <= 3)
 		return;
+	/* port: the large arrows step the strip once, as a peek tap does */
+	for (side = -1; side <= 1; side += 2)
+	{
+		rectangle2d arrow;
+		if (ui_mouse_target_count < UI_MOUSE_MAXIMUM_TARGETS &&
+			ui_carousel_arrow_bounds(list, ui_widget_definition_get(list->definition_tag_index), offset, side, &arrow))
+		{
+			struct ui_mouse_target *target = &ui_mouse_targets[ui_mouse_target_count++];
+			target->widget = list;
+			target->bounds = arrow;
+			target->kind = _ui_mouse_target_carousel_peek;
+			target->button_index = side;
+		}
+	}
 	halo_ui_carousel_visible_range(state->drag.offset / HALO_UI_CAROUSEL_PITCH, count, &begin, &end);
 	for (item = begin; item < end; item++)
 	{
-		float left = halo_ui_carousel_item_x(item, state->drag.offset / HALO_UI_CAROUSEL_PITCH, count);
-		int side = left >= state->frame.x0;
+		rectangle2d bounds;
+		int side;
 		struct ui_mouse_target *target;
-		rectangle2d bounds = ui_widget_definition_get(child->definition_tag_index)->bounds;
-		if (left >= state->frame.x0 && left + HALO_UI_CAROUSEL_CARD_WIDTH <= state->frame.x1)
+		if (!ui_carousel_card_rect(list, item, offset, &bounds))
+			return;
+		side = bounds.x0 >= state->frame.x0;
+		if (bounds.x0 >= state->frame.x0 && bounds.x1 <= state->frame.x1)
 			continue;
 		if (ui_mouse_target_count >= UI_MOUSE_MAXIMUM_TARGETS)
 			return;
-		bounds.x0 = (short)MAX(state->frame.x0, left);
-		bounds.x1 = (short)MIN(state->frame.x1, left + HALO_UI_CAROUSEL_CARD_WIDTH);
-		bounds.y0 += offset.y + child->vertical_offset;
-		bounds.y1 += offset.y + child->vertical_offset;
+		bounds.x0 = MAX(state->frame.x0, bounds.x0);
+		bounds.x1 = MIN(state->frame.x1, bounds.x1);
 		bounds.y0 = MAX(bounds.y0, state->frame.y0);
 		bounds.y1 = MIN(bounds.y1, state->frame.y1);
 		if (bounds.x0 >= bounds.x1 || bounds.y0 >= bounds.y1)
@@ -8726,6 +8818,52 @@ static void ui_mouse_step_list_to_slot(
 	return;
 }
 
+static void ui_carousel_rebind(struct widget_instance *list);
+
+/* port: the pointer's focus on a list slot. A carousel's card focuses the item it draws, at once, by
+its target's item index (never by pressing the d-pad toward it: those presses arrive one a frame, step
+through the neighbors, and scroll the strip under a still pointer). Other lists step as before. */
+/* returns whether the pointer took the slot: FALSE for a carousel zone a mouse does not focus through */
+static boolean ui_mouse_focus_slot_target(
+	struct ui_mouse_target *target,
+	short x)
+{
+	struct widget_instance *list = target->widget->parent;
+
+	if (list && ui_widget_is_carousel(list))
+	{
+		struct ui_carousel_state *state = ui_carousel_state(list);
+		int count = list->parameters.list.number_of_items;
+		int item = target->button_index;
+		int first = state->first;
+		rectangle2d card;
+
+		/* only the card's drawn rectangle focuses it: a touch zone that reaches into the gaps or out to the
+		frame's edge (a picker's, a strip's step zones) is for fingers, so a mouse over it changes nothing */
+		if (ui_mouse_radius == 0 &&
+			(!ui_carousel_card_rect(list, item, (point2d){0, 0}, &card) || x < card.x0 || x >= card.x1))
+			return FALSE;
+		/* a strip on its way somewhere keeps its window: a card outside it is drawn, but taking focus would
+		rebind the cards and turn the glide around, so it waits for the strip to settle */
+		if (state->drag.state != HALO_UI_DRAG_IDLE && item >= 0 && item < count && (item < first || item > first + 2))
+			return FALSE;
+		ui_mouse_give_focus(list);
+		if (item < 0 || item >= count)
+			return TRUE;
+		if (item < first || item > first + 2)
+		{
+			first = halo_ui_carousel_clamp_first(item < first ? item : item - 2, count);
+			state->first = state->binding_first = first;
+			halo_ui_drag_glide(&state->drag, first * HALO_UI_CAROUSEL_PITCH);
+			ui_carousel_rebind(list);
+		}
+		ui_carousel_focus(list, item, first);
+		return TRUE;
+	}
+	ui_mouse_step_list_to_slot(target->widget);
+	return TRUE;
+}
+
 /* the wheel's vertical list, even when focus moved into its horizontal
 button bar; the innermost horizontal list if there is no vertical one */
 static struct widget_instance *ui_mouse_wheel_widget(
@@ -9156,6 +9294,7 @@ static void ui_carousel_peek(struct widget_instance *list, int direction)
 		halo_ui_carousel_settled_first(state->drag.target, list->parameters.list.number_of_items) + direction,
 		list->parameters.list.number_of_items);
 	halo_ui_drag_glide(&state->drag, state->first * HALO_UI_CAROUSEL_PITCH);
+	ui_carousel_note_step(list, direction);
 }
 
 static void ui_carousel_activate(struct ui_mouse_target *target)
@@ -9374,7 +9513,7 @@ static void ui_widgets_process_mouse(
 				{
 					target = ui_mouse_target_at(pointer.x, pointer.y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
-						ui_mouse_step_list_to_slot(target->widget);
+						ui_mouse_focus_slot_target(target, pointer.x);
 					else if (target)
 						ui_mouse_give_focus(target->widget);
 					ui_hold_focused = TRUE;
@@ -9392,7 +9531,7 @@ static void ui_widgets_process_mouse(
 				{
 					target = ui_mouse_target_at(pointer.x, pointer.y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
-						ui_mouse_step_list_to_slot(target->widget);
+						ui_mouse_focus_slot_target(target, pointer.x);
 					else if (target)
 						ui_mouse_give_focus(target->widget);
 					halo_ui_pointer_feedback(4);
@@ -9434,7 +9573,7 @@ static void ui_widgets_process_mouse(
 					ui_mouse_give_focus(target->widget);
 					break;
 				case _ui_mouse_target_list_slot:
-					ui_mouse_step_list_to_slot(target->widget);
+					ui_mouse_focus_slot_target(target, pointer.x);
 					break;
 				default:
 					target = NULL;
@@ -9518,10 +9657,17 @@ static void ui_widgets_process_mouse(
 					/* hovering a slot focuses that slot, as it does an item. Only pointer
 					motion hovers, so a card that slides under a still pointer does not
 					step the list again. */
-					if (!ui_mouse_widget_has_focus(target->widget->parent) ||
-						target->widget->parent->focused_child != target->widget)
-						halo_ui_pointer_feedback(1);
-					ui_mouse_step_list_to_slot(target->widget);
+					if (ui_carousel_capture)
+						break; /* a drag in progress scrolls; it does not focus */
+					{
+						/* the tick feedback follows a focus that really changed, not a hover the strip ignored */
+						boolean changes = !ui_mouse_widget_has_focus(target->widget->parent) ||
+							(ui_widget_is_carousel(target->widget->parent) ?
+								target->widget->parent->parameters.list.selected_index != target->button_index :
+								target->widget->parent->focused_child != target->widget);
+						if (ui_mouse_focus_slot_target(target, ui_mouse_hover_x) && changes)
+							halo_ui_pointer_feedback(1);
+					}
 					break;
 				}
 			}
@@ -9944,8 +10090,8 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 		struct widget_instance *child, *card;
 		struct ui_widget_definition *card_definition;
 		point2d card_offset = offset;
+		rectangle2d card_rect;
 		int slot;
-		float left = halo_ui_carousel_item_x(item, state->drag.offset / HALO_UI_CAROUSEL_PITCH, count);
 		/* At most two windows cover the visible strip, even between items.
 		Rebind once per window, rather than once per card and its cache load. */
 		state->binding_first = halo_ui_carousel_clamp_first(begin + (item - begin) / 3 * 3, count);
@@ -9965,26 +10111,24 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 		if (!card)
 			continue;
 		card_definition = ui_widget_definition_get(card->definition_tag_index);
-		card_offset.x = (short)roundf(left) - card_definition->bounds.x0 - card->horizontal_offset;
+		if (!ui_carousel_card_rect(list, item, offset, &card_rect))
+			continue;
+		card_offset.x = card_rect.x0 - card_definition->bounds.x0 - card->horizontal_offset;
 		ui_mouse_noting_targets = FALSE;
 		widget_instance_render_recursive(card, &frame, card_offset,
 			ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected),
 			ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected));
 		ui_mouse_noting_targets = noting;
 		if (noting && card->visible && !card->disabled && !list->disabled &&
-			widget_instance_can_receive_events(list) && left >= frame.x0 &&
-			left + HALO_UI_CAROUSEL_CARD_WIDTH <= frame.x1 &&
+			widget_instance_can_receive_events(list) &&
+			card_rect.x0 >= frame.x0 && card_rect.x1 <= frame.x1 &&
 			ui_mouse_target_count < UI_MOUSE_MAXIMUM_TARGETS)
 		{
 			struct ui_mouse_target *target = &ui_mouse_targets[ui_mouse_target_count++];
 			target->widget = card;
 			target->kind = _ui_mouse_target_list_slot;
 			target->button_index = (short)item;
-			target->bounds = card_definition->bounds;
-			target->bounds.x0 = (short)roundf(left);
-			target->bounds.x1 = target->bounds.x0 + (short)HALO_UI_CAROUSEL_CARD_WIDTH;
-			target->bounds.y0 += offset.y + card->vertical_offset;
-			target->bounds.y1 += offset.y + card->vertical_offset;
+			target->bounds = card_rect;
 			target->bounds.y0 = MAX(target->bounds.y0, frame.y0);
 			target->bounds.y1 = MIN(target->bounds.y1, frame.y1);
 			if (target->bounds.y0 >= target->bounds.y1)
@@ -10522,6 +10666,8 @@ static void widget_instance_render_recursive(
 	if (render_children && ui_widget_is_carousel(widget))
 	{
 		ui_carousel_render(widget, offset);
+		/* port: the arrows draw after the cards, so one pushed against the screen's edge is not under a peek */
+		ui_carousel_draw_arrows(widget, definition, clip_rect, offset, widget_instance_get_cumulative_alpha_modifier(widget));
 		render_children = FALSE;
 	}
 

@@ -30,8 +30,8 @@ typedef int boolean;
 #define _ui_audio_feedback_flag_failure 1
 typedef struct { short y0,x0,y1,x1; } rectangle2d;
 typedef struct { short x,y; } point2d;
-struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds; };
-struct widget_instance { long creation_time; int type,definition_tag_index; short horizontal_offset,vertical_offset; struct {struct {short selected_index;int number_of_items;} list;} parameters; struct widget_instance *child,*next,*focused_child,*parent; struct {int number_of_sprite_frames,current_frame_index;} animation; int visible,bound,disabled,can_receive; };
+struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds,list_header_bounds,list_footer_bounds; };
+struct widget_instance { long creation_time; int type,definition_tag_index; short horizontal_offset,vertical_offset; struct {struct {short selected_index,last_list_tab_direction;int number_of_items;} list;} parameters; struct widget_instance *child,*next,*focused_child,*parent; struct {int number_of_sprite_frames,current_frame_index;} animation; int visible,bound,disabled,can_receive; };
 static struct ui_widget_definition defs[4];
 static unsigned long now;
 static struct { unsigned long current_system_milliseconds; } widget_globals;
@@ -41,7 +41,10 @@ static struct widget_instance *widget_instance_get_nth_child(struct widget_insta
 static void widget_instance_give_focus_directly(struct widget_instance *w,struct widget_instance *c){w->focused_child=c;}
 static boolean widget_instance_can_receive_events(struct widget_instance *w) {return w->can_receive;}
 static void ui_play_audio_feedback_sound(int s){(void)s;}
-enum { _ui_mouse_target_list_slot, _ui_mouse_target_carousel_peek };
+enum { _ui_mouse_target_item, _ui_mouse_target_value, _ui_mouse_target_list_slot, _ui_mouse_target_carousel_peek, _ui_mouse_target_button, _ui_mouse_target_action };
+#define ABS(a) ((a)<0?-(a):(a))
+#define SIGN(a) ((a)<0?-1:(a)>0?1:0)
+static long ui_redraw_touch_target_units(void) { return 0; }
 struct ui_mouse_target { struct widget_instance *widget; rectangle2d bounds; short kind,button_index; };
 #define UI_MOUSE_MAXIMUM_TARGETS 64
 static struct ui_mouse_target ui_mouse_targets[64];
@@ -51,11 +54,17 @@ struct halo_ui_pointer { int x,y,radius,down,held,wheel_steps,left_clicks; };
 
 
 STUBS = r'''
-static int halo_menu_pointer_controls(void) { return 0; }
+static int controls;
+struct halo_menu_screen { long x0,y0,x1,y1,safe_x0,safe_y0,safe_x1,safe_y1; };
+static void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *s) {(void)zoomed;*s=(struct halo_menu_screen){-60,0,700,480,-50,0,690,480};}
+static int halo_menu_pointer_controls(void) { return controls; }
 static int a_presses;
 #define _gamepad_analog_button_a 0
 static void ui_mouse_press(int button) {assert(button==_gamepad_analog_button_a);a_presses++;}
 static void ui_mouse_give_focus(struct widget_instance *w) {(void)w;}
+static int step_to_slot_calls;
+static short ui_mouse_radius;
+static void ui_mouse_step_list_to_slot(struct widget_instance *slot) {(void)slot;step_to_slot_calls++;}
 static int drawn[64],drawn_count;
 static void ui_carousel_rebind(struct widget_instance *w) { int slot=0; for(struct widget_instance*c=w->child;c;c=c->next) c->bound=ui_widget_port_carousel_first(w)+slot++; }
 static void spinner_list_update(struct widget_instance *w) { for(struct widget_instance*c=w->child;c;c=c->next)c->animation.current_frame_index=c==w->focused_child; }
@@ -105,6 +114,42 @@ int main(void) {
   assert(r.x0>=100 && r.x1<=600 && r.y0==120 && r.y1==250);
  }
  assert(ui_mouse_targets[2].button_index==3 && ui_mouse_targets[3].button_index==4);
+ /* The two large arrows sit outside the outermost visible card (a faded peek included), gap units clear of it, on
+    every input but touch (controls 2), one step each way like a peek tap, and not at all for a list that fits. */
+ defs[0].list_header_bounds=(rectangle2d){190,10,230,50};defs[0].list_footer_bounds=(rectangle2d){190,600,230,640};
+ for(controls=0;controls<=2;controls++){
+  ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});
+  int arrows=0,left=-1,right=-1,minx=10000,maxx=-10000;
+  for(int i=0;i<ui_mouse_target_count;i++){
+   rectangle2d r=ui_mouse_targets[i].bounds;
+   if(r.y0==190){arrows++;assert(r.x1-r.x0==40&&ui_mouse_targets[i].kind==_ui_mouse_target_carousel_peek&&(ui_mouse_targets[i].button_index==-1||ui_mouse_targets[i].button_index==1));if(ui_mouse_targets[i].button_index<0)left=i;else right=i;}
+   else{if(r.x0<minx)minx=r.x0;if(r.x1>maxx)maxx=r.x1;}
+  }
+  assert(arrows==(controls==2?0:2));
+  if(controls!=2){
+   assert(ui_mouse_targets[left].bounds.x1==minx-(int)HALO_UI_CAROUSEL_ARROW_GAP);
+   assert(ui_mouse_targets[right].bounds.x0==maxx+(int)HALO_UI_CAROUSEL_ARROW_GAP);
+  }
+ }
+ /* An arrow hides at the end of the list it cannot step toward: the left at the first card, the right at the last,
+    for every input but touch; the other side's arrow stays and follows the outermost card. */
+ controls=0;state->frame=(rectangle2d){120,0,250,640};
+ for(controls=0;controls<=1;controls++){
+  rectangle2d a;
+  halo_ui_drag_reset(&state->drag,0);state->first=state->binding_first=0;
+  assert(!ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a));assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+  halo_ui_drag_reset(&state->drag,7*167);state->first=state->binding_first=7;
+  assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a));assert(!ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+  ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});
+  {int arrows=0;for(int i=0;i<ui_mouse_target_count;i++)if(ui_mouse_targets[i].bounds.y0==190)arrows++;assert(arrows==1);}
+  halo_ui_drag_reset(&state->drag,3*167);state->first=state->binding_first=3;
+  assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a)&&ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+ }
+ controls=0;
+ halo_ui_drag_reset(&state->drag,2*167);state->first=state->binding_first=2;state->frame=(rectangle2d){120,100,250,600};
+ controls=0;w.parameters.list.number_of_items=3;ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});assert(ui_mouse_target_count==0);
+ w.parameters.list.number_of_items=10;
+ ui_mouse_target_count=0;
  /* Disabled lists and lists without events do not create full-card targets. */
  ui_mouse_target_count=0;w.disabled=1;ui_carousel_render(&w,(point2d){0,0});assert(ui_mouse_target_count==0);
  w.disabled=0;w.can_receive=0;ui_carousel_render(&w,(point2d){0,0});assert(ui_mouse_target_count==0);
@@ -117,6 +162,95 @@ int main(void) {
  ui_carousel_activate(&tap);assert(w.parameters.list.selected_index==4 && w.focused_child==&c[2] && a_presses==1);
  ui_carousel_peek(&w,1);assert(state->drag.target==3*167 && w.parameters.list.selected_index==4 && a_presses==1);
  ui_carousel_forget(&w);assert(!ui_carousel_capture);
+ /* Class: mouse hover on any carousel layout. The card under the pointer, by its drawn rectangle, is the
+    focused item at every step; gaps, margins, and peeks change nothing; hovering never presses, steps through
+    neighbors, or posts a step; the same spot again changes nothing. */
+ {
+  static const int counts[]={3,2,10};static const float offsets[]={0,2*167,100,7*167,3.5f*167};
+  for(int ci=0;ci<3;ci++)for(int oi=0;oi<5;oi++){
+   state=ui_carousel_state(&w);
+   int count=counts[ci];float offset=count>3?offsets[oi]:0;
+   if(count<=3&&oi>0)continue;
+   w.parameters.list.number_of_items=count;w.can_receive=1;w.disabled=0;c[0].disabled=0;
+   halo_ui_drag_reset(&state->drag,offset);
+   state->first=state->binding_first=halo_ui_carousel_settled_first(offset,count);
+   state->frame=(rectangle2d){100,0,300,640};
+   w.parameters.list.selected_index=state->first;w.focused_child=&c[0];
+   ui_mouse_target_count=0;ui_carousel_render(&w,(point2d){0,0});
+   int presses=a_presses;
+   for(int x=0;x<640;x++){
+    int before=w.parameters.list.selected_index,expect=-1;
+    int begin,end;halo_ui_carousel_visible_range(offset/167.0f,count,&begin,&end);
+    for(int item=begin;item<end;item++){
+     rectangle2d card;ui_carousel_card_rect(&w,item,(point2d){0,0},&card);
+     if(x>=card.x0&&x<card.x1&&card.x0>=0&&card.x1<=640)expect=item;
+    }
+    struct ui_mouse_target *t=ui_mouse_target_at((short)x,200);
+    if(t&&t->kind==_ui_mouse_target_list_slot){
+     boolean took=ui_mouse_focus_slot_target(t,(short)x);
+     assert(took==(expect!=-1));
+     if(expect==-1){assert(w.parameters.list.selected_index==before);continue;}
+     assert(expect==t->button_index && w.parameters.list.selected_index==expect);
+     int again=w.parameters.list.selected_index,first=state->first;
+     ui_mouse_focus_slot_target(t,(short)x);assert(w.parameters.list.selected_index==again && state->first==first);
+     assert(w.focused_child==widget_instance_get_nth_child(&w,expect-state->first));
+    }else{
+     assert(expect==-1 || (t&&t->kind==_ui_mouse_target_carousel_peek));
+     assert(w.parameters.list.selected_index==before);
+    }
+   }
+   assert(a_presses==presses && step_to_slot_calls==0);
+  }
+ }
+
+ /* A finger (a touch radius) focuses through a card's whole zone, which the mouse's drawn rectangle does not. */
+ {
+  state=ui_carousel_state(&w);w.parameters.list.number_of_items=10;halo_ui_drag_reset(&state->drag,0);state->first=state->binding_first=0;
+  state->frame=(rectangle2d){100,0,300,640};w.parameters.list.selected_index=0;w.focused_child=&c[0];
+  ui_mouse_target_count=0;ui_carousel_render(&w,(point2d){0,0});
+  struct ui_mouse_target *t=ui_mouse_target_at(300,200);assert(t&&t->kind==_ui_mouse_target_list_slot);
+  rectangle2d card;ui_carousel_card_rect(&w,t->button_index,(point2d){0,0},&card);
+  short gap_x=(short)(card.x1+2);ui_mouse_radius=0;assert(!ui_mouse_focus_slot_target(t,gap_x));
+  ui_mouse_radius=6;assert(ui_mouse_focus_slot_target(t,gap_x)&&w.parameters.list.selected_index==t->button_index);ui_mouse_radius=0;
+ }
+ /* A strip on its way somewhere keeps its window: the cards in it take hover focus at once, a drawn card outside
+    it waits (focusing it would rebind the cards and turn the glide around). The glide starts through the production
+    peek, as a tap on an arrow does. */
+ {
+  state=ui_carousel_state(&w);w.parameters.list.number_of_items=10;halo_ui_drag_reset(&state->drag,0);state->first=state->binding_first=0;
+  w.parameters.list.selected_index=0;w.focused_child=&c[0];state->frame=(rectangle2d){100,0,300,640};
+  for(int k=0;k<4;k++)ui_carousel_peek(&w,1);
+  assert(state->first==4 && state->drag.state==HALO_UI_DRAG_SETTLING);
+  widget_globals.current_system_milliseconds+=48;now+=48;ui_carousel_tick(&w);
+  assert(state->drag.offset>0 && state->drag.offset<4*167);
+  ui_mouse_target_count=0;ui_carousel_render(&w,(point2d){0,0});
+  int in_window=0,outside=0;
+  for(int i=0;i<ui_mouse_target_count;i++){
+   struct ui_mouse_target *t=&ui_mouse_targets[i];if(t->kind!=_ui_mouse_target_list_slot)continue;
+   rectangle2d card;ui_carousel_card_rect(&w,t->button_index,(point2d){0,0},&card);
+   int before=w.parameters.list.selected_index,inside=t->button_index>=state->first&&t->button_index<=state->first+2;
+   boolean took=ui_mouse_focus_slot_target(t,(short)((card.x0+card.x1)/2));
+   assert(took==inside);
+   if(inside){assert(w.parameters.list.selected_index==t->button_index);in_window++;}
+   else{assert(w.parameters.list.selected_index==before && state->first==4 && state->drag.target==4*167);outside++;}
+  }
+  assert(in_window>0 && outside>0);
+ }
+ /* The arrow a step goes toward shows its pressed frame, then returns to rest: for a peek or arrow tap, and for a
+    controller move, on the right side. */
+ {
+  long header,footer;
+  w.parameters.list.last_list_tab_direction=0;ui_carousel_peek(&w,1);
+  ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==1);
+  for(int k=0;k<40;k++)ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==0);
+  ui_carousel_peek(&w,-1);ui_list_arrow_frames(&w,&header,&footer);assert(header==1&&footer==0);
+  for(int k=0;k<40;k++)ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==0);
+  state=ui_carousel_state(&w);halo_ui_drag_reset(&state->drag,3*167);state->first=state->binding_first=3;
+  w.parameters.list.selected_index=4;w.focused_child=&c[1];
+  assert(ui_carousel_controller_move(&w,-1));ui_list_arrow_frames(&w,&header,&footer);assert(header==1&&footer==0);
+  for(int k=0;k<40;k++)ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==0);
+  assert(ui_carousel_controller_move(&w,1));ui_list_arrow_frames(&w,&header,&footer);assert(header==0&&footer==1);
+ }
  puts("extracted carousel integration probe: ok");
 }
 '''
@@ -138,10 +272,16 @@ def test_carousel_production_integration():
         probe_source.function_in(source, "ui_list_focus_item", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_child_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_pointer", "ui_widget.c"),
+        probe_source.function_in(source, "ui_carousel_card_rect", "ui_widget.c"),
+        probe_source.function_in(source, "ui_list_arrow_frames", "ui_widget.c"),
+        probe_source.function_in(source, "ui_carousel_arrow_bounds", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_note_carousel_peeks", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_render", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_activate", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_peek", "ui_widget.c"),
+        probe_source.function_in(source, "ui_mouse_distance_squared", "ui_widget.c"),
+        probe_source.function_in(source, "ui_mouse_target_at", "ui_widget.c"),
+        probe_source.function_in(source, "ui_mouse_focus_slot_target", "ui_widget.c"),
         CHECKS,
     ))
     with tempfile.TemporaryDirectory() as directory:
@@ -153,5 +293,25 @@ def test_carousel_production_integration():
         subprocess.run([str(binary)], check=True)
 
 
+def test_hover_during_carousel_drag_does_not_move_focus():
+    source = (ROOT / "source/interface/ui_widget.c").read_text()
+    handler = probe_source.function_in(source, "ui_widgets_process_mouse", "ui_widget.c")
+    assert probe_source.calls_in_order(
+        handler, "target = ui_mouse_target_at(ui_mouse_hover_x", "case _ui_mouse_target_list_slot:",
+        "if (ui_mouse_hover_dragging)", "break;", "if (ui_carousel_capture)", "break;", "ui_mouse_focus_slot_target("), \
+        "a hovered slot must leave on a hover drag and on a held carousel capture before it takes focus"
+
+
+def test_carousel_arrows_draw_after_cards():
+    source = (ROOT / "source/interface/ui_widget.c").read_text()
+    render = probe_source.function_in(source, "widget_instance_render_recursive", "ui_widget.c")
+    assert probe_source.calls_in_order(render, "ui_carousel_render(widget, offset);", "ui_carousel_draw_arrows(widget, definition"), \
+        "the arrows must draw after the cards"
+    assert not probe_source.reach_contains("source/interface/ui_widget.c", "widget_instance_render_spinner_list",
+                                           "ui_carousel_draw_arrows(", depth=1)
+
+
 if __name__ == "__main__":
     test_carousel_production_integration()
+    test_hover_during_carousel_drag_does_not_move_focus()
+    test_carousel_arrows_draw_after_cards()

@@ -44,12 +44,13 @@ static void expect(int source)
 {
 	static const int kinds[] = { HALO_INPUT_TOUCH, 0, HALO_INPUT_CONTROLLER, HALO_INPUT_KEYBOARD, HALO_INPUT_KEYBOARD };
 	static const int controls[] = { 2, 0, 0, 0, 1 };
+	/* (a mouse with no keyboard shows the touch pills: the legend's family, never the rows' controls) */
 	static char const *const families[] = { "touch", "", "", "keyboard", "keyboard" };
-	char const *legend = halo_glyph_input_family(glyph_input_shown(NULL));
+	char const *legend = halo_glyph_input_family(glyph_input_shown(NULL), keyboard);
 	step++;
 	/* (the desktop builds draw the game's own controller legend, so their wording is always the controller's) */
 	if (glyph_menu_input.source != source || halo_menu_input_kind() != (DESKTOP ? HALO_INPUT_CONTROLLER : kinds[source + 2]) ||
-		halo_menu_pointer_controls() != controls[source + 2] || strcmp(legend, families[source + 2]))
+		halo_menu_pointer_controls() != controls[source + 2] || strcmp(legend, source == HALO_GLYPH_INPUT_MOUSE && !keyboard ? "touch" : families[source + 2]))
 	{
 		printf("step %d: input %d (expected %d), wording %d, controls %d, legend '%s'\n", step, glyph_menu_input.source,
 			source, halo_menu_input_kind(), halo_menu_pointer_controls(), legend);
@@ -227,12 +228,38 @@ int main(void)
 	/* a capture's override stands in for the record for every reader at once, in development builds only */
 	family = "keyboard"; expect(PAD);
 	dev = 1; assert(halo_menu_input_kind() == HALO_INPUT_KEYBOARD && halo_menu_pointer_controls() == 0);
-	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL)), "keyboard"));
+	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL), keyboard), "keyboard"));
 	family = "touch"; assert(halo_menu_input_kind() == HALO_INPUT_TOUCH && halo_menu_pointer_controls() == 2);
-	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL)), "touch"));
+	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL), keyboard), "touch"));
 	family = "xbox"; assert(halo_menu_input_kind() == HALO_INPUT_CONTROLLER && halo_menu_pointer_controls() == 0);
-	assert(!*halo_glyph_input_family(glyph_input_shown(NULL)));
+	assert(!*halo_glyph_input_family(glyph_input_shown(NULL), keyboard));
+	/* a capture can name a mouse-only device or a mouse with a keyboard: the controls are the mouse's, the legend follows
+	   the keyboard (a mouse with none shows the touch pills), whatever the host reports */
+	dev = 1; keyboard = 1; family = "mouse";
+	assert(halo_menu_pointer_controls() == 1 && !glyph_keyboard_shown());
+	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL), glyph_keyboard_shown()), "touch"));
+	keyboard = 0; family = "mouse+keyboard";
+	assert(halo_menu_pointer_controls() == 1 && glyph_keyboard_shown());
+	assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL), glyph_keyboard_shown()), "keyboard"));
+	keyboard = 1; family = "xbox"; assert(glyph_keyboard_shown() == 1);
 	family = ",keyboard"; assert(halo_menu_input_kind() == HALO_INPUT_CONTROLLER);   /* (controller 2's part) */
+	/* the legend by the input and the keyboard: a mouse with no keyboard shows the touch pills, with one the keycaps and
+	mouse art; the controls of its rows stay the mouse's (1) either way, so the carousel's arrows follow neither */
+	family = ""; dev = 0;
+	for (int k = 0; k < 2; k++)
+	{
+		keyboard = k;
+		glyph_menu_input.source = MOUSE;
+		assert(halo_menu_pointer_controls() == 1);
+		assert(!strcmp(halo_glyph_input_family(glyph_input_shown(NULL), keyboard), keyboard ? "keyboard" : "touch"));
+		glyph_menu_input.source = TOUCH;
+		assert(halo_menu_pointer_controls() == 2 && !strcmp(halo_glyph_input_family(glyph_input_shown(NULL), keyboard), "touch"));
+		glyph_menu_input.source = HALO_GLYPH_INPUT_KEYBOARD;
+		assert(halo_menu_pointer_controls() == 0 && !strcmp(halo_glyph_input_family(glyph_input_shown(NULL), keyboard), "keyboard"));
+		glyph_menu_input.source = PAD;
+		assert(halo_menu_pointer_controls() == 0 && !*halo_glyph_input_family(glyph_input_shown(NULL), keyboard));
+	}
+	keyboard = 1;
 	printf("%d steps\n", step);
 	return 0;
 }
@@ -327,7 +354,7 @@ int main(void)
 '''
 
 SHARED = ('static void glyph_input_note(', 'static unsigned int glyph_gamepad_controls(', 'static void glyph_pad_activity(',
-          'static struct halo_glyph_input glyph_input_shown(', 'int halo_menu_input_kind(',
+          'static struct halo_glyph_input glyph_input_shown(', 'static int glyph_keyboard_shown(', 'int halo_menu_input_kind(',
           'void halo_menu_pointer_activity(', 'int halo_menu_pointer_controls(',
           'void halo_controller_glyph_pointer_activity(')
 
