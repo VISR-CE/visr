@@ -1132,18 +1132,18 @@ static const struct config_setting config_settings[] =
 	{ "game.custom_edition", _config_boolean, "true", "HALO_CUSTOM_EDITION", _environment_value, _platform_all,
 		"Load and run Halo Custom Edition maps (not those that need OpenSauce):\n"
 		"put them and Custom Edition's bitmaps.map, sounds.map and loc.map in\n"
-		"the custom_maps folder beside the maps folder; the map lists show them\n"
-		"as CUSTOM SINGLEPLAYER and CUSTOM MULTIPLAYER. Their tags are checked\n"
+		"the custom_maps folder beside the maps folder; the Map screen lists them\n"
+		"under CUSTOM, as campaign or multiplayer maps. Their tags are checked\n"
 		"as the game's own maps' are before they run; false refuses them\n"
 		"(docs/custom_edition_caches.md).", _tier_player },
 	{ "game.map_family", _config_string, "\"\"", "HALO_MAP_FAMILY", _environment_value, _platform_all,
 		"The Map screen's maps, as last chosen there: \"campaign\" or\n"
-		"\"multiplayer\"; empty for the first visit's (multiplayer).\n"
-		"Only with debug.map_picker_chips.", _tier_player, "|campaign|multiplayer" },
+		"\"multiplayer\"; empty for the first visit's (multiplayer).",
+		_tier_player, "|campaign|multiplayer" },
 	{ "game.map_source", _config_string, "\"\"", "HALO_MAP_SOURCE", _environment_value, _platform_all,
 		"The Map screen's maps, as last chosen there: \"original\" or \"custom\"\n"
 		"(custom_maps); empty for the first visit's\n"
-		"(original). Only with debug.map_picker_chips.", _tier_player, "|original|custom" },
+		"(original).", _tier_player, "|original|custom" },
 	{ "display.first_person_legs", _config_boolean, "false", "HALO_FIRST_PERSON_LEGS", _environment_value, _platform_all,
 		"Your own legs in first person, seen looking down: your body as others\n"
 		"see it, drawn from the waist down, moving as it moves. On a flat view (a\n"
@@ -2016,10 +2016,6 @@ static const struct config_setting config_settings[] =
 		"Development builds only: after the menu loads, call the real error API.\n"
 		"Use code,modal,full|half|qtr, or code,optional,abort (code 0-39, flags 0-1).\n"
 		"Empty disables it. Pane overrides apply only to this screenshot call." },
-	{ "debug.map_picker_chips", _config_integer, "0", "HALO_MAP_PICKER_CHIPS", _environment_value, _platform_all,
-		"The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or\n"
-		"CUSTOM) in the map-kind chooser's place, for comparing: 0 (default) the\n"
-		"chooser; 1 the chip row." },
 	{ "debug.menu_open_coop", _config_boolean, "false", "HALO_MENU_OPEN_COOP", _environment_value, _platform_all,
 		"With debug.menu_open on Server Setup, show it as a co-op host's, though\n"
 		"no game is hosted (for screenshots)." },

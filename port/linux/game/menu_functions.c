@@ -41,19 +41,6 @@ calls them from PC_MENU_FUNCTION_BASE on):
 A spinner's values are its strings' (setting= and values= in its <widget>,
 menu_tags.c's pc_menu_setting).
 
-The map lists, on player 1's profile (the active one, else the one last
-used, else the first) and the game's saved game in it:
-- New Game's list of levels ("initialize sp level list solo", "solo map
-  list update", "solo level set map") has those the profile has reached, and
-  marks those it has finished on Normal, Heroic and Legendary, as the
-  Xbox's list does; a level with the saved game in it goes on with it, at
-  its difficulty. Its first row's chooser shows MULTIPLAYER's maps
-  instead, one chosen played alone at once;
-- the difficulty menu: "difficulty item select" (a difficulty chosen) and
-  "set difficulty" (its OK button: the difficulty shown) start the game.
-The Xbox's functions of those names take the Xbox's widgets (a spinner of
-levels, the difficulty list itself), so ours run instead (menu_tags.c).
-
 The rest are the PC version's, which its menus (the sources in tools/menu_sources)
 name and the Xbox's has not: they do nothing yet, and succeed, so that what
 their handlers open opens.
@@ -681,12 +668,8 @@ static boolean new_profile_decision(struct widget_instance *widget, struct event
 
 /* ---------- the campaign */
 
-/* the rows of its lists (main_menu/new_select/list_item_0 to 10) */
+/* the most rows a list of ours has */
 #define MAXIMUM_ROWS 11
-/* its strings' and sp_levels' entries past the levels': a level not
-reached, and (map_data) a saved game on the level */
-#define LEVEL_UNAVAILABLE 10
-#define LEVEL_IN_PROGRESS 11
 #define ROW_TEXT_LENGTH 64
 #define MAXIMUM_PROFILES 32
 #define SOUND_ERROR 4
@@ -695,23 +678,6 @@ reached, and (map_data) a saved game on the level */
 
 /* (an index whose profile reads: saved_game_files.c's) */
 #define PROFILE_VALID_BIT 0x80000000UL
-
-struct campaign_level
-{
-	boolean available;
-	/* finished on Normal, Heroic, Legendary (difficulty_options_small's
-	frames 1 to 3) */
-	boolean finished[3];
-};
-
-static struct
-{
-	struct campaign_level levels[NUMBER_OF_SINGLE_PLAYER_LEVELS];
-	/* player 1's saved game's level, else NONE */
-	short saved_level;
-	/* the level and saved game the lists' descriptions last showed */
-	short shown_level;
-} campaign;
 
 /* the descendant of the widget with the name (a widget's name is its
 definition's: the last part of ours), the nth of them */
@@ -960,55 +926,6 @@ static boolean campaign_profile(short controller, struct player_profile *profile
 	return TRUE;
 }
 
-/* the levels the profile has reached (as the Xbox's list has them: those
-it has played, the one after the last it finished, the first) and finished,
-and its saved game's; in co-op, those either player's has reached and
-finished, and no saved game (a game of one player's does not go on with
-two: game_state.c's game_state_header_valid) */
-static void campaign_levels_read(struct player_profile const *profile)
-{
-	char const *map_name;
-	struct player_profile player2;
-	short highest_level, highest_difficulty, difficulty, level, player;
-
-	for (level = 0; level < NUMBER_OF_SINGLE_PLAYER_LEVELS; level++)
-		memset(&campaign.levels[level], 0, sizeof(campaign.levels[level]));
-	if (player_spawn_count >= 2)
-		player_ui_get_active_player_profile(1, &player2);
-	for (player = 0; player < (player_spawn_count >= 2 ? 2 : 1); player++)
-	{
-		struct player_profile const *reader = player == 0 ? profile : &player2;
-
-		player_profile_get_highest_completed_solo_level((struct player_profile *)reader, &highest_level,
-			&highest_difficulty);
-		for (level = 0; level < NUMBER_OF_SINGLE_PLAYER_LEVELS; level++)
-		{
-			byte flags = reader->single_player_map_flags[level];
-			short marker;
-
-			campaign.levels[level].available |= flags || level == highest_level + 1 || level == 0;
-			for (marker = 0; marker < 3; marker++)
-				campaign.levels[level].finished[marker] |= (flags >> (marker + 1)) & 1;
-		}
-	}
-	if (player_spawn_count >= 2 || !ui_widget_port_saved_game(&map_name, &campaign.saved_level, &difficulty))
-		campaign.saved_level = NONE;
-}
-
-/* plays the map, at the difficulty (a saved game in it goes on: main.c's
-main_new_map, if its difficulty is this one) */
-static void campaign_start(char const *map_name, short difficulty, short controller)
-{
-	if (player_spawn_count < 2)
-		player_ui_set_single_player_local_player_controller(0, controller);
-	main_set_map_name(map_name);
-	main_set_difficulty(difficulty);
-	game_connection_set(0);
-	main_menu_switch_to_single_player();
-	player_ui_remember_player1_profile(TRUE);
-	ui_play_audio_feedback_sound(SOUND_FORWARD);
-}
-
 static boolean campaign_fail(void)
 {
 	ui_play_audio_feedback_sound(SOUND_ERROR);
@@ -1016,7 +933,7 @@ static boolean campaign_fail(void)
 }
 
 /* the description's level: its name, picture and words */
-static void level_description(struct widget_instance *description, char const *prefix, short level, boolean in_progress)
+static void level_description(struct widget_instance *description, char const *prefix, short level)
 {
 	char name[64];
 	struct widget_instance *widget;
@@ -1029,7 +946,7 @@ static void level_description(struct widget_instance *description, char const *p
 		widget->animation.current_frame_index = level;
 	snprintf(name, sizeof(name), "%s_right_data", prefix);
 	if ((widget = named(description, name, 0)) != NULL)
-		widget->parameters.text_box.string_list_index = in_progress ? LEVEL_IN_PROGRESS : level;
+		widget->parameters.text_box.string_list_index = level;
 }
 
 /* player 1's profile's name (the active one, else the one used last: the
@@ -1063,14 +980,11 @@ static void profile_name_show(struct widget_instance *description)
 	text_set(named(description, "current_profile_name", 0), profile.player_name);
 }
 
-/* ---- the map lists (New Game's and the Map screen's): their first row's
-chooser of SINGLEPLAYER (the campaign's levels), MULTIPLAYER maps (the
-Xbox's), CUSTOM SINGLEPLAYER or CUSTOM MULTIPLAYER maps (the Custom Edition
-maps of the custom_maps folder, by the scenario type their files give:
-custom_edition_maps.c) (port_settings.MAP_KIND_CHOOSER), then the kind's
-rows, scrolling as list_scroll scrolls. A singleplayer kind's map is played
-as the campaign is (alone, or hosted as network co-op), a multiplayer kind's
-as multiplayer maps are. */
+/* ---- the Map screen's maps, of a kind: SINGLEPLAYER (the campaign's levels), MULTIPLAYER maps (the Xbox's),
+CUSTOM SINGLEPLAYER or CUSTOM MULTIPLAYER maps (the Custom Edition maps of the custom_maps folder, by the scenario
+type their files give: custom_edition_maps.c). The chip row over the strip chooses the kind (its family and source:
+halo_ui_map_tabs.h). A singleplayer kind's map is hosted as network co-op, a multiplayer kind's as multiplayer maps
+are. */
 
 enum
 {
@@ -1081,75 +995,38 @@ enum
 	NUMBER_OF_MAP_KINDS
 };
 
-/* the rows after the chooser */
-#define MAP_KIND_ROWS 10
+/* the list's numbered rows (the difficulty step's) */
+#define MAP_LIST_ROWS 10
 
 static void visible_set(struct widget_instance *widget, boolean visible);
 short ui_widget_port_multiplayer_maps(char const *const **names, short *last_used);
 
-static boolean map_kind_singleplayer(short kind)
-{
-	return kind == MAP_KIND_SINGLEPLAYER || kind == MAP_KIND_CUSTOM_SINGLEPLAYER;
-}
-
-/* The kind the chooser shows, kept to the multiplayer kinds unless
-`singleplayer`: a singleplayer kind it was turned to becomes the next
-multiplayer one the way it turned from `previous`. */
-static short map_kind_shown(struct widget_instance *list, boolean singleplayer, short previous)
-{
-	struct widget_instance *spinner = named(list, "list_item_0_map_kind_spinner", 0);
-	short kind;
-
-	if (!spinner)
-		return singleplayer ? MAP_KIND_SINGLEPLAYER : MAP_KIND_MULTIPLAYER;
-	kind = (short)PIN(spinner->parameters.list.selected_index, 0, NUMBER_OF_MAP_KINDS - 1);
-	if (!singleplayer && map_kind_singleplayer(kind))
-	{
-		short step = kind == (previous + NUMBER_OF_MAP_KINDS - 1) % NUMBER_OF_MAP_KINDS ? -1 : 1;
-
-		do
-			kind = (short)((kind + step + NUMBER_OF_MAP_KINDS) % NUMBER_OF_MAP_KINDS);
-		while (map_kind_singleplayer(kind));
-		spinner->parameters.list.selected_index = kind;
-	}
-	return kind;
-}
-
-static void map_kind_set(struct widget_instance *list, short kind)
-{
-	struct widget_instance *spinner = named(list, "list_item_0_map_kind_spinner", 0);
-
-	if (spinner)
-		spinner->parameters.list.selected_index = kind;
-}
-
 /* the first of count entries shown, for the entry chosen to be in the middle */
-static short map_kind_first(short chosen, short count)
+static short map_rows_first(short chosen, short count)
 {
-	return (short)PIN(chosen - MAP_KIND_ROWS / 2, 0, MAX(count - MAP_KIND_ROWS, 0));
+	return (short)PIN(chosen - MAP_LIST_ROWS / 2, 0, MAX(count - MAP_LIST_ROWS, 0));
 }
 
-static void map_kind_focus(struct widget_instance *list, short first, short chosen)
+static void map_rows_focus(struct widget_instance *list, short first, short chosen)
 {
-	focus_row(list, (short)(1 + chosen - first));
+	focus_row(list, (short)(chosen - first));
 }
 
-/* the rows after the chooser: count entries from *first's, scrolled on at
-their ends; the entry focused, NONE when the chooser or the buttons have the
-focus */
-static short map_kind_rows_update(struct widget_instance *list, short *first, short count,
+/* the numbered rows: count entries from *first's, scrolled on at their ends; the entry focused, NONE when the
+buttons have the focus */
+static short map_rows_update(struct widget_instance *list, short *first, short count,
 	void (*entry_text)(short entry, wchar_t *text))
 {
-	short shown = (short)MIN(count, MAP_KIND_ROWS);
+	short shown = (short)MIN(count, MAP_LIST_ROWS);
 	short row = focused_row(list), index = 0;
 	struct widget_instance *child;
 
-	if (row != NONE && row >= 1 && row == shown && *first + shown < count)
+	if (row != NONE && row == shown - 1 && *first + shown < count)
 	{
 		(*first)++;
 		focus_row(list, --row);
 	}
-	else if (row == 1 && *first > 0)
+	else if (row == 0 && *first > 0)
 	{
 		(*first)--;
 		focus_row(list, ++row);
@@ -1158,14 +1035,12 @@ static short map_kind_rows_update(struct widget_instance *list, short *first, sh
 	{
 		wchar_t text[ROW_TEXT_LENGTH];
 
-		if (index < 1)
-			continue;
 		if (strncmp(child->name, "list_item_", 10))
 			break;
-		child->visible = index - 1 < shown;
-		if (index - 1 < shown)
+		child->visible = index < shown;
+		if (index < shown)
 		{
-			entry_text((short)(*first + index - 1), text);
+			entry_text((short)(*first + index), text);
 			text_set(named(child, "list_item_text", 0), text);
 		}
 		/* (the arrows show on the focused row while the list holds the screen's focus: not under a chip row) */
@@ -1174,7 +1049,7 @@ static short map_kind_rows_update(struct widget_instance *list, short *first, sh
 		visible_set(named(child, "scroll_up_button", 0), FALSE);
 		visible_set(named(child, "scroll_down_button", 0), FALSE);
 	}
-	return row == NONE || row < 1 || row > shown ? NONE : (short)(*first + row - 1);
+	return row == NONE || row >= shown ? NONE : (short)(*first + row);
 }
 
 /* the Xbox's multiplayer maps: the first of the multiplayer maps
@@ -1233,21 +1108,7 @@ static void map_description_show(struct widget_instance *description, short leve
 		widget->parameters.text_box.string_list_index = map;
 }
 
-/* New Game's list: SINGLEPLAYER's levels, the profile's reached, or
-MULTIPLAYER's maps, played alone to walk around (no game engine: a campaign
-game on the map); CUSTOM SINGLEPLAYER's maps played as the campaign's levels
-are, at the difficulty chosen next, and CUSTOM MULTIPLAYER's walked around
-as MULTIPLAYER's are */
-static struct
-{
-	short kind;
-	short first, chosen;
-	/* the multiplayer maps (ui_widget_port_multiplayer_maps) */
-	char const *const *map_names;
-	short map_count;
-} level_list;
-
-/* a map list's entries of a kind (the Map screen's difficulties aside) */
+/* the Map screen's entries of a kind (its difficulties aside) */
 static short map_kind_count(short kind, short multiplayer_map_count)
 {
 	switch (kind)
@@ -1282,150 +1143,6 @@ static short map_kind_display_index(short kind, short entry)
 static char const *custom_map_level_name(short kind, short entry)
 {
 	return custom_edition_maps_level_name(map_kind_display_index(kind, entry));
-}
-
-/* "initialize sp level list solo" starts on the level last played */
-static boolean level_list_initialize(struct widget_instance *list, short controller)
-{
-	struct player_profile profile;
-	short level, last_used;
-
-	if (!campaign_profile(controller, &profile))
-		return FALSE;
-	campaign_levels_read(&profile);
-	level = PIN(profile.last_single_player_map_played, 0, NUMBER_OF_SINGLE_PLAYER_LEVELS - 1);
-	if (campaign.saved_level != NONE)
-		level = campaign.saved_level;
-	if (!campaign.levels[level].available)
-		level = 0;
-	campaign.shown_level = level;
-	level_list.map_count = ui_widget_port_multiplayer_maps(&level_list.map_names, &last_used);
-	level_list.kind = MAP_KIND_SINGLEPLAYER;
-	level_list.chosen = level;
-	level_list.first = map_kind_first(level, NUMBER_OF_SINGLE_PLAYER_LEVELS);
-	map_kind_set(list, level_list.kind);
-	map_kind_focus(list, level_list.first, level_list.chosen);
-	return TRUE;
-}
-
-static void level_row_text(short level, wchar_t *text)
-{
-	string_get("pc\\xbox\\main_menu\\map_list", campaign.levels[level].available ? level : LEVEL_UNAVAILABLE, text);
-}
-
-/* "solo map list update" */
-static void level_list_update(struct widget_instance *list)
-{
-	struct widget_instance *description = list->parameters.list.extended_description;
-	short kind = map_kind_shown(list, TRUE, level_list.kind), count, entry, level;
-
-	if (kind != level_list.kind)
-	{
-		level_list.kind = kind;
-		level_list.first = level_list.chosen = 0;
-	}
-	count = map_kind_count(kind, level_list.map_count);
-	entry = map_kind_rows_update(list, &level_list.first, count,
-		kind == MAP_KIND_SINGLEPLAYER ? level_row_text :
-		kind == MAP_KIND_MULTIPLAYER ? multiplayer_map_text :
-		kind == MAP_KIND_CUSTOM_SINGLEPLAYER ? custom_campaign_map_text : custom_multiplayer_map_text);
-	if (entry != NONE)
-		level_list.chosen = entry;
-	if (kind != MAP_KIND_SINGLEPLAYER)
-	{
-		map_description_show(description, NONE,
-			level_list.chosen < count ? map_kind_display_index(kind, level_list.chosen) : NONE);
-		profile_name_show(description);
-		return;
-	}
-	map_description_show(description, 0, NONE);
-	campaign.shown_level = level_list.chosen;
-	level = campaign.shown_level;
-	if (!campaign.levels[level].available)
-		level = LEVEL_UNAVAILABLE;
-	level_description(description, "replay_level", level, level == campaign.saved_level);
-	profile_name_show(description);
-}
-
-/* "solo level set map": the level shown, if reached, or the Custom Edition
-campaign map, for the difficulty menu; or the multiplayer map, played at
-once (FALSE: no difficulty menu) */
-static boolean level_choose(short controller)
-{
-	short level = campaign.shown_level;
-	short count = map_kind_count(level_list.kind, level_list.map_count);
-
-	if (level_list.kind != MAP_KIND_SINGLEPLAYER && (level_list.chosen < 0 || level_list.chosen >= count))
-		return campaign_fail();
-	if (level_list.kind == MAP_KIND_MULTIPLAYER || level_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER)
-	{
-		struct player_profile profile;
-		char const *map_name = level_list.kind == MAP_KIND_MULTIPLAYER ? level_list.map_names[level_list.chosen] :
-			custom_map_level_name(level_list.kind, level_list.chosen);
-
-		if (!map_name || !campaign_profile(controller, &profile))
-			return campaign_fail();
-		campaign_start(map_name, main_get_difficulty(), controller);
-		return FALSE;
-	}
-	if (level_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER)
-	{
-		char const *map_name = custom_map_level_name(level_list.kind, level_list.chosen);
-
-		if (!map_name)
-			return campaign_fail();
-		main_set_map_name(map_name);
-		main_defer_map_map_change();
-		return TRUE;
-	}
-	if (level < 0 || level >= NUMBER_OF_SINGLE_PLAYER_LEVELS || !campaign.levels[level].available)
-		return campaign_fail();
-	/* (not yet: setting it at the main menu changes map, as the Xbox's has it
-	not) */
-	main_set_map_name(main_get_solo_level_name(level));
-	main_defer_map_map_change();
-	return TRUE;
-}
-
-/* the difficulty menu: "difficulty item select" starts the game at the
-item's; "set difficulty" (its OK button) at the one its description shows */
-static boolean difficulty_start(short difficulty, short controller)
-{
-	struct player_profile profile;
-	char const *map_name = main_get_map_name();
-
-	if (!campaign_profile(controller, &profile))
-		return campaign_fail();
-	/* (a campaign level, or a Custom Edition campaign map) */
-	if (!custom_edition_maps_level_campaign(map_name))
-		map_name = main_get_solo_level_name(0);
-	campaign_start(map_name, PIN(difficulty, 0, 3), controller);
-	return TRUE;
-}
-
-static short difficulty_shown(struct widget_instance *widget)
-{
-	for (; widget; widget = widget->parent)
-	{
-		if (!strcmp(widget->name, "difficulty_select_list") && widget->parameters.list.extended_description)
-		{
-			struct widget_instance *picture = named(widget->parameters.list.extended_description,
-				"difficulty_options", 0);
-
-			return picture ? picture->animation.current_frame_index : main_get_difficulty();
-		}
-	}
-	return main_get_difficulty();
-}
-
-static short sibling_index(struct widget_instance *widget)
-{
-	struct widget_instance *child;
-	short index = 0;
-
-	for (child = widget->parent ? widget->parent->child : widget; child && child != widget; child = child->next)
-		index++;
-	return index;
 }
 
 /* the settings' screens (tools/port_settings.py): every spinner of a
@@ -3059,13 +2776,11 @@ void ui_widget_port_host_profile_poll(struct widget_instance *list)
 	host_profile_continue(list, &event, &deleted);
 }
 
-/* ---- the map list (the Map screen's): its chooser's SINGLEPLAYER levels,
-MULTIPLAYER maps, CUSTOM SINGLEPLAYER or CUSTOM MULTIPLAYER maps (the map
-lists', above). A level or Custom Edition campaign map chosen lists the
-difficulties (B goes back to the map) and is hosted as a network co-op game,
-which goes to Server Setup; a multiplayer map goes on to the gametypes.
-Split screen hosts only multiplayer maps, its chooser kept to the
-multiplayer kinds. */
+/* ---- the map list (the Map screen's): its chip row's SINGLEPLAYER levels,
+MULTIPLAYER maps, CUSTOM SINGLEPLAYER or CUSTOM MULTIPLAYER maps (above). A
+level or Custom Edition campaign map chosen lists the difficulties (B goes
+back to the map) and is hosted as a network co-op game, which goes to Server
+Setup; a multiplayer map goes on to the gametypes. */
 
 enum
 {
@@ -3076,8 +2791,6 @@ enum
 static struct
 {
 	short kind, step;
-	/* hosting over the network, which co-op needs */
-	boolean hosting;
 	/* the multiplayer maps (ui_widget_port_multiplayer_maps): the Xbox's,
 	then the Custom Edition ones */
 	short map_count;
@@ -3091,7 +2804,7 @@ static struct
 	struct halo_ui_grid_strip strip;
 } map_list;
 
-/* (the Map screen's chip row, debug.map_picker_chips: below, with the chip rows it is one of) */
+/* (the Map screen's chip row: below, with the chip rows it is one of) */
 static struct widget_instance *map_tabs_row(struct widget_instance *list);
 static short map_tabs_update(struct widget_instance *list, struct widget_instance *row);
 static void map_tabs_start(struct widget_instance *list, char const *const *names, short last_used);
@@ -3114,8 +2827,8 @@ static void map_level_text(short level, wchar_t *text);
 
 /* ---- the Map screen's tile strip (the generated screen's; the disc's own map screens keep their cards): the
 kind's maps as picture tiles in rows that scroll sideways a column at a time (halo_ui_grid.h; the numbers are
-tools/menu_geometry.py's). The strip is one child of the list, after the chooser; its tiles are placed here each
-frame, and the list's d-pad handlers and the screen's pointer rules below move among them. */
+tools/menu_geometry.py's). The strip is one child of the list, under the screen's chip row; its tiles are placed here
+each frame, and the list's d-pad handlers and the screen's pointer rules below move among them. */
 
 /* (ui_widget.c: shows a frame of a picture widget's bitmap, and whether there is a picture there) */
 boolean ui_widget_port_picture_set(struct widget_instance *picture, short frame_index);
@@ -3125,12 +2838,10 @@ static struct widget_instance *map_grid(struct widget_instance *list)
 	return named(list, "map_grid", 0);
 }
 
-/* whether the focus is above the strip: on the chooser, or with the chip row, on the row (anywhere but the list) */
-static boolean map_grid_chooser_focused(struct widget_instance *list)
+/* whether the focus is above the strip, on the chip row (anywhere but the list) */
+static boolean map_grid_row_focused(struct widget_instance *list)
 {
-	if (map_tabs_row(list))
-		return list->parent && list->parent->focused_child != list;
-	return list->focused_child && !strcmp(list->focused_child->name, "list_item_0_map_kind");
+	return list->parent && list->parent->focused_child != list;
 }
 
 /* the strip takes the list's focus (the tile chosen draws it) */
@@ -3265,7 +2976,7 @@ static void map_grid_update(struct widget_instance *list, short count)
 	/* (the numbered rows are the difficulty step's) */
 	for (child = list->child; child; child = child->next)
 	{
-		if (!strncmp(child->name, "list_item_", 10) && strcmp(child->name, "list_item_0_map_kind"))
+		if (!strncmp(child->name, "list_item_", 10))
 			child->visible = FALSE;
 	}
 	/* (a strip the pointer moved takes the focus along once it is at rest) */
@@ -3319,7 +3030,7 @@ static void map_grid_update(struct widget_instance *list, short count)
 		the list's events have somewhere to go; the outline draws only while the strip holds the list's focus) */
 		if (entry == map_list.chosen || !grid->focused_child)
 			focus_child(grid, tile);
-		if (entry == map_list.chosen && !map_grid_chooser_focused(list))
+		if (entry == map_list.chosen && !map_grid_row_focused(list))
 		{
 			/* (the one focus rule: a tile is a card, which a finger does not outline) */
 			if (outline && ui_widget_port_draws_focus(HALO_MENU_FOCUS_CARD, TRUE))
@@ -3333,47 +3044,23 @@ static void map_grid_update(struct widget_instance *list, short count)
 }
 
 /* "port map grid left", "right", "up" and "down": the list's own d-pad, in the place of a column list's tabbing.
-On the chooser left and right turn the kind and down goes to the map chosen; among the tiles a step is
-halo_ui_grid_move's, and up from the top row is the chooser. The difficulty step's numbered rows go up and down. */
+Among the tiles a step is halo_ui_grid_move's, and up from the top row is the chip row. The difficulty step's numbered
+rows go up and down, and up from the first is the chip row too. */
 static boolean map_grid_direction(struct widget_instance *list, int dx, int dy)
 {
 	struct halo_ui_grid shape = halo_ui_map_grid();
 	short count = map_step_count();
-	boolean chooser = map_grid_chooser_focused(list);
 
 	if (!map_grid(list))
 		return FALSE;
-	if (chooser && dy < 0)
-		return TRUE;
-	if (chooser && dx)
-	{
-		map_kind_set(list, (short)((map_list.kind + (dx > 0 ? 1 : NUMBER_OF_MAP_KINDS - 1)) % NUMBER_OF_MAP_KINDS));
-		return TRUE;
-	}
 	if (map_list.step == MAP_STEP_DIFFICULTIES)
 	{
-		if (dy)
+		if (dy < 0 && map_list.chosen == 0)
+			map_list_up_out(list);
+		else if (dy)
 		{
-			if (chooser && dy > 0)
-				map_list.chosen = 0;
-			else if (dy < 0 && map_list.chosen == 0)
-			{
-				map_list_up_out(list);
-				return TRUE;
-			}
-			else if (!chooser)
-				map_list.chosen = (short)PIN(map_list.chosen + dy, 0, count - 1);
-			map_kind_focus(list, 0, map_list.chosen);
-		}
-		return TRUE;
-	}
-	if (chooser)
-	{
-		/* (Down stays on the chooser over a strip that cannot hold the focus) */
-		if (dy > 0 && halo_ui_grid_holds_focus(count))
-		{
-			map_grid_focus_list(list);
-			map_grid_reveal();
+			map_list.chosen = (short)PIN(map_list.chosen + dy, 0, count - 1);
+			map_rows_focus(list, map_list.first, map_list.chosen);
 		}
 		return TRUE;
 	}
@@ -3497,8 +3184,8 @@ static void map_step_open(struct widget_instance *list, short step, short entry)
 	}
 	else
 	{
-		map_list.first = map_kind_first(map_list.chosen, count);
-		map_kind_focus(list, map_list.first, map_list.chosen);
+		map_list.first = map_rows_first(map_list.chosen, count);
+		map_rows_focus(list, map_list.first, map_list.chosen);
 	}
 }
 
@@ -3518,7 +3205,6 @@ static boolean map_list_initialize(struct widget_instance *list)
 	char const *const *names;
 	short last_used = 0;
 
-	map_list.hosting = global_network_game_server_get() != NULL && !network_game_is_splitscreen_local();
 	/* (the maps folders looked for again as the list opens) */
 	custom_edition_maps_look_again();
 	map_list.map_count = ui_widget_port_multiplayer_maps(&names, &last_used);
@@ -3530,7 +3216,6 @@ static boolean map_list_initialize(struct widget_instance *list)
 		last_used -= xbox_multiplayer_map_count(map_list.map_count);
 	}
 	map_list.grid_list = map_grid(list) ? list : NULL;
-	map_kind_set(list, map_list.kind);
 	map_step_open(list, MAP_STEP_MAPS, last_used);
 	/* (the chip row starts on its first update: it is the screen's child after the list, so it does not exist yet
 	while the list is being made) */
@@ -3539,36 +3224,29 @@ static boolean map_list_initialize(struct widget_instance *list)
 	return TRUE;
 }
 
-/* "mp map list update": the chooser's kind, the step's rows, and beside
+/* "mp map list update": the chip row's kind, the step's rows, and beside
 them the level or map chosen: its picture, name and words */
 static void map_list_update(struct widget_instance *list)
 {
 	struct widget_instance *description = list->parameters.list.extended_description;
 	struct widget_instance *tabs = map_tabs_row(list);
-	short kind = tabs ? map_tabs_update(list, tabs) : map_kind_shown(list, map_list.hosting, map_list.kind), count, entry;
+	short kind = tabs ? map_tabs_update(list, tabs) : map_list.kind, count, entry;
 	short shown;
 
-	if (map_grid(list))
-	{
-		/* (one of the two above the strip: the chip row, debug.map_picker_chips, or the chooser) */
-		visible_set(chip_row_above(screen_of(list), list), tabs != NULL);
-		visible_set(named(list, "list_item_0_map_kind", 0), !tabs);
-	}
 	if (kind != map_list.kind)
 	{
-		boolean chooser = map_grid_chooser_focused(list);
+		boolean above = map_grid_row_focused(list);
 
 		map_list.kind = kind;
 		map_step_open(list, MAP_STEP_MAPS, 0);
-		if (map_grid(list) && chooser)
+		if (map_grid(list) && above)
 			map_list_up_out(list);
 	}
 	count = map_step_count();
 	if (map_grid(list))
 	{
-		/* (a strip with no maps cannot hold the focus, however the kind came to change: the chooser or the chip row
-		takes it) */
-		if (map_list.step == MAP_STEP_MAPS && !halo_ui_grid_holds_focus(count) && !map_grid_chooser_focused(list))
+		/* (a strip with no maps cannot hold the focus, however the kind came to change: the chip row takes it) */
+		if (map_list.step == MAP_STEP_MAPS && !halo_ui_grid_holds_focus(count) && !map_grid_row_focused(list))
 			map_list_focus_off_empty(list);
 		map_grid_update(list, count);
 		/* (the panel's backdrop is the screen's, beside the list: it goes with the panel) */
@@ -3581,7 +3259,7 @@ static void map_list_update(struct widget_instance *list)
 			return;
 		}
 	}
-	entry = map_kind_rows_update(list, &map_list.first, count, map_list.step == MAP_STEP_DIFFICULTIES ?
+	entry = map_rows_update(list, &map_list.first, count, map_list.step == MAP_STEP_DIFFICULTIES ?
 		map_difficulty_text : kind == MAP_KIND_SINGLEPLAYER ? map_level_text :
 		kind == MAP_KIND_MULTIPLAYER ? multiplayer_map_text :
 		kind == MAP_KIND_CUSTOM_SINGLEPLAYER ? custom_campaign_map_text : custom_multiplayer_map_text);
@@ -3593,7 +3271,7 @@ static void map_list_update(struct widget_instance *list)
 	if (kind == MAP_KIND_SINGLEPLAYER)
 	{
 		map_description_show(description, shown, NONE);
-		level_description(description, "replay_level", shown, FALSE);
+		level_description(description, "replay_level", shown);
 	}
 	else
 	{
@@ -4843,8 +4521,7 @@ boolean ui_widget_port_focus_is_selected_tab(struct widget_instance *widget)
 that LAN and Direct Link use has none), so it is the one test for which of the two screens this is */
 /* probe-region-end: chip rows */
 
-/* ---- the Map screen's chip row (spec 2026-12-05 chip tabs, layout 1; halo_ui_map_tabs.h's rules), in the place
-of the map-kind chooser while debug.map_picker_chips is 1 or 2 (for Steve's boards, not yet the default): CAMPAIGN or
+/* ---- the Map screen's chip row (spec 2026-12-05 chip tabs, layout 1; halo_ui_map_tabs.h's rules): CAMPAIGN or
 MULTIPLAYER, then ORIGINAL or CUSTOM, the two choosing the kind the strip lists. The row is the one whose Down leaves
 to the Map screen's list (chip_row=), found by the menus' data. */
 
@@ -4865,10 +4542,10 @@ static void map_tabs_restart(short last_used)
 typedef char map_tabs_kind_order[MAP_KIND_SINGLEPLAYER == 0 && MAP_KIND_MULTIPLAYER == 1 &&
 	MAP_KIND_CUSTOM_SINGLEPLAYER == 2 && MAP_KIND_CUSTOM_MULTIPLAYER == 3 ? 1 : -1];
 
-/* the chip row over the Map screen's strip while debug.map_picker_chips asks for it, else NULL */
+/* the chip row over the Map screen's strip, else NULL */
 static struct widget_instance *map_tabs_row(struct widget_instance *list)
 {
-	return config_integer("debug.map_picker_chips") == 1 && map_grid(list) ? chip_row_above(screen_of(list), list) : NULL;
+	return map_grid(list) ? chip_row_above(screen_of(list), list) : NULL;
 }
 
 static struct halo_map_tabs_context map_tabs_context(void)
@@ -4985,7 +4662,7 @@ static boolean map_tabs_content_focus(struct widget_instance *row, struct widget
 	if (map_list.step == MAP_STEP_DIFFICULTIES)
 	{
 		focus_chain(list);
-		map_kind_focus(list, 0, map_list.chosen);
+		map_rows_focus(list, map_list.first, map_list.chosen);
 		return TRUE;
 	}
 	if (!halo_ui_grid_holds_focus(map_step_count()))
@@ -4995,19 +4672,14 @@ static boolean map_tabs_content_focus(struct widget_instance *row, struct widget
 	return TRUE;
 }
 
-/* Up off the list's top: onto the chip row (passed over when it has nothing to choose: FALSE), else the chooser */
+/* Up off the list's top: onto the chip row (passed over when it has nothing to choose: FALSE) */
 static boolean map_list_up_out(struct widget_instance *list)
 {
-	if (!map_tabs_row(list))
-	{
-		focus_row(list, 0);
-		return TRUE;
-	}
 	return chip_row_up(list);
 }
 
-/* the focus off a strip with no maps: onto the chooser, or the chip row, or when the row has nothing to choose
-either, held on its selected tab (it has to be somewhere) */
+/* the focus off a strip with no maps: onto the chip row, or when the row has nothing to choose either, held on its
+selected tab (it has to be somewhere) */
 static void map_list_focus_off_empty(struct widget_instance *list)
 {
 	if (!map_list_up_out(list))
@@ -8723,14 +8395,6 @@ boolean pc_menu_event_function_invoke(
 			return map_grid_direction(widget, 0, -1);
 		else if (!strcmp(name, "port map grid down"))
 			return map_grid_direction(widget, 0, 1);
-		else if (!strcmp(name, "mp map kind previous") || !strcmp(name, "mp map kind next"))
-		{
-			/* (left and right from any row of the Map screen's list turn the chooser,
-			which is only reachable by scrolling the list back to its top) */
-			if (map_list.step == MAP_STEP_MAPS)
-				map_kind_set(widget, (short)((map_list.kind + (strstr(name, "next") ? 1 : NUMBER_OF_MAP_KINDS - 1)) %
-					NUMBER_OF_MAP_KINDS));
-		}
 		else if (!strcmp(name, "mp type set mode"))
 		{
 			if (internet_item_off(widget))
@@ -9090,22 +8754,6 @@ boolean pc_menu_event_function_invoke(
 		{
 			return gametype_edit.setup ? campaign_fail() : ui_widget_port_delete_request();
 		}
-		else if (!strcmp(name, "initialize sp level list solo"))
-		{
-			return level_list_initialize(widget, controller);
-		}
-		else if (!strcmp(name, "solo level set map"))
-		{
-			return level_choose(controller);
-		}
-		else if (!strcmp(name, "difficulty item select"))
-		{
-			return difficulty_start(sibling_index(widget), controller);
-		}
-		else if (!strcmp(name, "set difficulty"))
-		{
-			main_set_difficulty(PIN(difficulty_shown(widget), 0, 3));
-		}
 		else if (!strcmp(name, "gamespy back handler") || !strcmp(name, "gamespy dismiss error"))
 		{
 			ui_widget_port_go_back(widget);
@@ -9129,9 +8777,7 @@ void pc_menu_game_data_function_invoke(
 	away) */
 	if (text_field.row && ++text_field_passes_unshown > 30 && system_milliseconds() - text_field_shown_time > 500)
 		text_field_end(FALSE);
-	if (!strcmp(name, "solo map list update"))
-		level_list_update(widget);
-	else if (!strcmp(name, "mp map list update"))
+	if (!strcmp(name, "mp map list update"))
 		map_list_update(widget);
 	else if (!strcmp(name, "gt select list update"))
 		gametype_list_update(widget);

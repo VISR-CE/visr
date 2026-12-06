@@ -74,7 +74,7 @@ MP = 'main_menu/multiplayer_type_select'
 MP_PAGES = tuple('main_menu.multiplayer_type_select.' + name for name in (
     'join_game', 'join_game.filters', 'join_game.port', 'direct_ip', 'server_settings', 'coop_options', 'lobby',
     'mp_map_select', 'game_options_edit', 'respawn_options_edit', 'teams_hud_edit', 'weapons_edit', 'vehicle_types_edit')) + (
-    'main_menu.quit_select', 'main_menu.new_select.port',
+    'main_menu.quit_select',
     'main_menu.settings_select.multiplayer_setup.playlist_select')
 # Bounds from tags/widgets.json: connected/server_list, advanced_controls,
 # and error/confirm_buttons. The probe omits colors; ui.map's text_color
@@ -1024,16 +1024,15 @@ def multiplayer_documents(assets, bitmaps):
         root = source(filename + '.xml')
         documents[filename + '.xml'] = root
         owned.update((e.tag, e.get('name')) for e in root)
-    # new_select.port supplies the chooser, not a screen. The lobby borrows the PC solo list's map picture and
-    # name widgets.
-    campaign = documents['main_menu.new_select.port.xml']
+    # The lobby borrows the PC campaign panel's map picture and name widgets.
+    lobby = documents['main_menu.multiplayer_type_select.lobby.xml']
     for e in source('main_menu.solo_level_select.xml'):
         if e.get('name') in LOBBY_MAP_WIDGETS:
-            campaign.append(deepcopy(e))
+            lobby.append(deepcopy(e))
             owned.add((e.tag, e.get('name')))
-    # The Map screen (hosting an Internet, Direct Link or system link game, or a co-op one): the PC list with its
-    # SINGLEPLAYER or MULTIPLAYER chooser in the first row, in the Xbox list's look, inside the wrapper the
-    # browser's CREATE GAME opens (the game's own list has no chooser, so no campaign level could be hosted)
+    # The Map screen (hosting an Internet, Direct Link or system link game, or a co-op one): the PC list under the
+    # screen's chip row (map_screen_layout), in the Xbox list's look, inside the wrapper the browser's CREATE GAME
+    # opens (the game's own list has no chip row, so no campaign level could be hosted)
     maps = documents['main_menu.multiplayer_type_select.mp_map_select.xml']
     wrapper = definitions['widget', MP + '/connected/connected_map_select_wrapper']
     maps.append(deepcopy(wrapper))
@@ -1043,9 +1042,6 @@ def multiplayer_documents(assets, bitmaps):
             for c in e.findall('child'):
                 if c.get('widget', '').endswith('mp_map_select_button_bar'):
                     e.remove(c)
-            # (left and right turn the chooser from any row: it is the first row, scrolled away from)
-            ET.SubElement(e, 'on', event='left', run='mp map kind previous')
-            ET.SubElement(e, 'on', event='right', run='mp map kind next')
     owned.add(('widget', wrapper.get('name')))
     shared = ET.Element('menus')
     shared.append(deepcopy(definitions['widget', 'error/header_saving']))
@@ -1168,7 +1164,7 @@ def multiplayer_documents(assets, bitmaps):
     map_screen_layout(documents['main_menu.multiplayer_type_select.mp_map_select.xml'], widgets,
                       documents['multiplayer.shared.xml'], bitmaps)
     gametype_select_layout(documents['main_menu.settings_select.multiplayer_setup.playlist_select.xml'], widgets, bitmaps)
-    for filename in ('main_menu.multiplayer_type_select.lobby.xml', 'main_menu.new_select.port.xml',
+    for filename in ('main_menu.multiplayer_type_select.lobby.xml',
                      'main_menu.multiplayer_type_select.mp_map_select.xml'):
         root = documents[filename]
         for w in list(root.findall('widget')):
@@ -1373,8 +1369,8 @@ def hosting_layout(root, widgets, page):
 
 
 def map_screen_layout(root, widgets, shared, bitmaps):
-    """The Map screen: the map-kind chooser (the standard tall row), under it the tile strip of the kind's maps
-    (map_tile_strip), and the focused map's name and facts. Choosing a campaign level lists its difficulties in the
+    """The Map screen: the chip row (CAMPAIGN or MULTIPLAYER, ORIGINAL or CUSTOM), under it the tile strip of the
+    kind's maps (map_tile_strip), and the focused map's name and facts. Choosing a campaign level lists its difficulties in the
     screen's rows beside the one panel the screen draws, as the other Xbox lists do; their long names (campaign
     levels such as "The Truth and Reconciliation") fit, in the small font, in copies of the shared widgets."""
     base = 'xbox/' + MP + '/mp_map_select'
@@ -1409,6 +1405,9 @@ def map_screen_layout(root, widgets, shared, bitmaps):
                 if inner.get('widget').endswith('/list_item_text'):
                     inner.set('widget', base + '/list_item_text')
             c.set('widget', row.get('name'))
+            # (the difficulty step's rows start a row below the chip row's band, as the strip does; apply_density
+            # spaces the rest on the pitch from the first)
+            c.set('y', str(FIRST_ROW + COMFORTABLE_PITCH + (int(leaf[10:]) - 1) * 30))
     # (the campaign names carry a line break for the PC panel's narrow column: one line here)
     names = next(e for e in shared if e.tag == 'strings' and e.get('name') == 'xbox/main_menu/map_list')
     one_line = deepcopy(names)
@@ -1430,9 +1429,8 @@ def map_screen_layout(root, widgets, shared, bitmaps):
                 c.set('x', '0')
                 c.set('y', '0')
     map_tile_strip(root, widgets, rows, base, copy, bitmaps)
-    # the chip row in the chooser's place (spec 2026-12-05 chip tabs, layout 1: CAMPAIGN or MULTIPLAYER, then ORIGINAL
-    # or CUSTOM), shown in the chooser's stead while debug.map_picker_chips asks for it; Down goes to the strip, and B
-    # is the list's (back out of the screen, or from the difficulties to the maps)
+    # the chip row (spec 2026-12-05 chip tabs, layout 1: CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM); Down goes
+    # to the strip, and B is the list's (back out of the screen, or from the difficulties to the maps)
     chip_row(root, widgets[base + '/mp_map_select_screen'], base, 'map_chips', rows.get('name'),
              (menu_geometry.MAP_FAMILY_CHIPS, menu_geometry.MAP_SOURCE_CHIPS), menu_geometry.MAP_GRID_X,
              menu_geometry.MAP_CHIP_Y, right=menu_geometry.MAP_GRID_X + menu_geometry.MAP_GRID_WIDTH,
@@ -1442,7 +1440,7 @@ def map_screen_layout(root, widgets, shared, bitmaps):
 def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
     """The map picker's tile strip (menu_geometry MAP_GRID_*; the arithmetic is halo_ui_grid.h's, and the map list's
     code in menu_functions.c says which map each tile shows and where it is as the strip moves). The strip is one
-    child of the list, after the chooser: a frame (strip="fade") that clips its tiles and fades the columns peeking
+    child of the list, under the screen's chip row: a frame (strip="fade") that clips its tiles and fades the columns peeking
     at its ends. Each tile is a picture cropped to the tile's shape, its name over a shaded foot, and for a map
     without a picture an outlined box with the name; one outline, moved to the focused tile, draws focus. The list's
     own d-pad handlers move among the tiles, so the list does not tab through its children itself, and its numbered
@@ -2983,7 +2981,7 @@ def density_rows(options, widgets):
         return []
     return [c for c in options.findall('child')
             if c.get('y') is not None and c.get('widget') in widgets
-            and (re.fullmatch(r'(?:list_item_|server_item_)\d+(?:_map_kind)?',
+            and (re.fullmatch(r'(?:list_item_|server_item_)\d+',
                               c.get('widget').rsplit('/', 1)[-1])
                  or ((options.get('name') in OPTION_LIST_LAYOUTS or option_list)
                      and '/scroll_' not in c.get('widget') and 'button_bar' not in c.get('widget')

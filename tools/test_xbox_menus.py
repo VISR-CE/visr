@@ -211,7 +211,7 @@ def test_game_map_frames_keep_their_png_next_to_the_map_bitmap():
 
 MP_FILES = tuple('main_menu.multiplayer_type_select.' + name for name in (
     'join_game', 'join_game.filters', 'join_game.port', 'direct_ip', 'server_settings', 'coop_options', 'lobby')) + (
-    'main_menu.quit_select', 'main_menu.new_select.port')
+    'main_menu.quit_select',)
 
 
 def test_multiplayer_files_preserve_pc_wiring_and_widget_names():
@@ -451,7 +451,7 @@ def test_quit_uses_confirm_button_positions():
 
 def test_selection_rows_end_above_footer():
     paths = ['main_menu.multiplayer_type_select.join_game',
-             'main_menu.multiplayer_type_select.lobby', 'main_menu.new_select.port']
+             'main_menu.multiplayer_type_select.lobby']
     for filename in paths:
         root = ET.parse(MENUS / 'xbox' / (filename + '.xml'))
         # The generated shared file owns the reused profile/campaign row widgets.

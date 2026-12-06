@@ -31,14 +31,13 @@
 		<on event="start" run="emit custom activation event" />
 		<on event="left_mouse" run="mouse emit accept event" />
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2" type="column_list" width="640" height="414" flags="pass_unhandled_to_focused_child" description="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_extended_desc" visible_rows="8">
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2" type="column_list" width="640" height="414" flags="pass_unhandled_to_focused_child" description="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_extended_desc" visible_rows="7">
 		<data input="mp map list update" />
 		<on event="created" run="mp level list initialize" />
 		<on event="deleted" run="mp level list dispose" />
 		<on event="custom_activation" run="mp level select" open="ui\shell\main_menu\multiplayer_type_select\connected\gametype_select_screen_wrapper" />
 		<on event="b" run="port map list back" />
 		<on event="back" run="port map list back" />
-		<child widget="xbox/main_menu/new_select/list_item_0_map_kind" x="48" y="73" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/list_item_1" x="48" y="112" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/list_item_2" x="48" y="151" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/list_item_3" x="48" y="190" />
@@ -56,7 +55,7 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_name" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_facts" />
-		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2/scroll_up_arrow" x="574" y="73" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2/scroll_up_arrow" x="574" y="112" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2/scroll_down_arrow" x="574" y="352" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_screen" width="640" height="480" flags="pass_unhandled_to_focused_child pause_game" bitmap="xbox/bitmaps/gradient">

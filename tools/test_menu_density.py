@@ -26,7 +26,7 @@ def test_pitch_constants():
 
 def test_no_compact_variant_is_generated_or_listed():
     expected = {'main_menu.multiplayer_type_select.join_game',
-                'main_menu.multiplayer_type_select.lobby', 'main_menu.new_select.port',
+                'main_menu.multiplayer_type_select.lobby',
                 'main_menu.multiplayer_type_select.mp_map_select',
                 'main_menu.settings_select.multiplayer_setup.playlist_select',
                 'settings.controls_setup'}
@@ -52,7 +52,7 @@ def test_menus_have_unique_definitions_and_tiled_tap_bands():
             # the server browser and the Direct Link table keep their own geometry (asserted in test_menu_layout)
             continue
         rows = [c for c in options.findall('child')
-                if re.fullmatch(r'(?:list_item_|server_item_)\d+(?:_map_kind)?',
+                if re.fullmatch(r'(?:list_item_|server_item_)\d+',
                                 c.get('widget').rsplit('/', 1)[-1])]
         if not rows:
             continue
@@ -171,9 +171,11 @@ def test_pause_settings_hub_uses_comfortable_rows():
 def test_png_only_row_frames_carry_height_and_offset():
     import re
     xml = (ROOT / 'port/assets/menus/xbox/bitmaps.xml').read_text()
-    block = xml[xml.index('name="xbox/bitmaps/row_36/option_bkds_sm"'):]
-    frames = re.findall(r'<frame [^>]*/>', block.split('</bitmap>')[0])
-    assert len(frames) == 2 and all('map=' not in f for f in frames)
+    # (every tall row's frame that is a PNG of ours, with no frame of the map's, is drawn at its band's size; the
+    # map-kind chooser's was the last such row, so today the frames are checked wherever the generator writes one)
+    blocks = re.findall(r'<bitmap name="xbox/bitmaps/row_36/[^"]+">(.*?)</bitmap>', xml, re.S)
+    assert blocks, 'the tall rows have their art'
+    frames = [f for block in blocks for f in re.findall(r'<frame [^>]*/>', block) if 'map=' not in f]
     # (sized from the band each PNG has: tools/test_menu_row_bands.py checks where the bands land)
     assert all(re.search(r'height="\d+"', f) for f in frames)
     reader = (ROOT / 'port/linux/src/menu_files.c').read_text()

@@ -399,7 +399,7 @@ Apple Vision Pro's file.
 | `game.loading_screen_seconds` | number | `1.5` | apple, desktop | `HALO_LOADING_SCREEN_SECONDS` | The least time the loading screen stays up, in seconds (0 to 30), so a level that is ready at once doesn't flash it. |
 | `game.garbage_limit` | string | `"raised"` | apple, desktop | `HALO_GARBAGE_LIMIT` | How many bodies and dropped weapons a game keeps before the ones no player sees are removed: "raised" (default) four times the Xbox's in a game on this device alone, the Xbox's in a network game and while an input recording is made or replayed; "xbox" the Xbox's always (30 to 50 for 16 players). |
 | `game.enhanced_animations` | boolean | `true` | apple, desktop | `HALO_ENHANCED_ANIMATIONS` | The player bipeds' grenade throws keep their legs moving (crouched, in the air and in a vehicle's seat too), riders' hands leave the grips to throw and reload, and a player turns with the aim while throwing; false: the original animations, which freeze the legs and stand a rider up. |
-| `game.custom_edition` | boolean | `true` | apple, desktop | `HALO_CUSTOM_EDITION` | Load and run Halo Custom Edition maps (not those that need OpenSauce): put them and Custom Edition's bitmaps.map, sounds.map and loc.map in the custom_maps folder beside the maps folder; the map lists show them as CUSTOM SINGLEPLAYER and CUSTOM MULTIPLAYER. |
+| `game.custom_edition` | boolean | `true` | apple, desktop | `HALO_CUSTOM_EDITION` | Load and run Halo Custom Edition maps (not those that need OpenSauce): put them and Custom Edition's bitmaps.map, sounds.map and loc.map in the custom_maps folder beside the maps folder; the Map screen lists them under CUSTOM, as campaign or multiplayer maps. |
 | `game.map_family` | string | `""` | apple, desktop | `HALO_MAP_FAMILY` | The Map screen's maps, as last chosen there: "campaign" or "multiplayer"; empty for the first visit's (multiplayer). |
 | `game.map_source` | string | `""` | apple, desktop | `HALO_MAP_SOURCE` | The Map screen's maps, as last chosen there: "original" or "custom" (custom_maps); empty for the first visit's (original). |
 ### display
@@ -607,7 +607,6 @@ Apple Vision Pro's file.
 | `debug.menu_ready_shot` | integer | `0` | apple | `HALO_MENU_READY_SHOT` | Menu captures: once a menu screen is up, log "menus: ready", let it settle this many frames, save one frame as frameNNNNN-ready.png in debug.screenshot_directory, and quit; 0 off. |
 | `debug.menu_sequence` | string | `""` | apple | `HALO_MENU_SEQUENCE` | Menu captures: name=screen entries separated by semicolons. |
 | `debug.menu_error` | string | `""` | apple, desktop | `HALO_MENU_ERROR` | Development builds only: after the menu loads, call the real error API. |
-| `debug.map_picker_chips` | integer | `0` | apple, desktop | `HALO_MAP_PICKER_CHIPS` | The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM) in the map-kind chooser's place, for comparing: 0 (default) the chooser; 1 the chip row. |
 | `debug.menu_open_coop` | boolean | `false` | apple, desktop | `HALO_MENU_OPEN_COOP` | With debug.menu_open on Server Setup, show it as a co-op host's, though no game is hosted (for screenshots). |
 | `debug.menu_text_seed` | string | `""` | apple, desktop | `HALO_MENU_TEXT_SEED` | The join password and Direct Link code screens open with this text already entered and the keyboard closed, to see their held-text state (for screenshots); on the password screen a leading `*` starts it hidden; empty for none. |
 | `debug.gpu_flush_draws` | integer | `-1` | desktop | `HALO_GPU_FLUSH_DRAWS` | Flush the GPU's pipeline every this many draws: -1 for every 3 on Intel graphics with Mesa's driver (which can hang without), 0 never. |
@@ -1274,9 +1273,9 @@ differently, then the validator checks their tags and each of their BSPs as
 it checks this build's maps, before the game converts their models, BSP
 geometry and scripts. Put them with `bitmaps.map`, `sounds.map` and
 `loc.map` in `custom_maps`, beside `maps`, or set `paths.custom_edition` to
-a Custom Edition install; the map lists show them as CUSTOM SINGLEPLAYER and
-CUSTOM MULTIPLAYER, played as campaign levels (alone, or as network co-op)
-or as multiplayer maps by their scenario type, and `game.custom_edition =
+a Custom Edition install; the Map screen lists them under CUSTOM, as
+campaign maps (hosted as network co-op) or multiplayer maps by their
+scenario type, and `game.custom_edition =
 false` refuses them. `map_validate` checks them too, with the resource maps
 beside each map or in `--maps <folder>`. See
 `docs/custom_edition_caches.md`.

@@ -301,7 +301,8 @@ OWN_GEOMETRY_ROW_LISTS = {
 # column by column. MAP_GRID_COLUMNS whole columns show between MAP_GRID_X and the list's right edge; the columns
 # beside them peek MAP_GRID_PEEK units into the strip's frame and fade out there, as the card carousel's peeks do
 # (the engine checks MAP_GRID_PEEK against the carousel's fade width). The strip starts a small gap below the
-# map-kind chooser, a standard tall row at FIRST_ROW, and the focused map's name and facts follow it (the info lines).
+# band of a standard tall row at FIRST_ROW, where the chip row is, and the focused map's name and facts follow it (the
+# info lines).
 MAP_GRID_ROWS, MAP_GRID_COLUMNS = 2, 4
 MAP_GRID_TILE_WIDTH, MAP_GRID_TILE_HEIGHT, MAP_GRID_GAP = 130, 96, 8
 MAP_GRID_X = 48
@@ -314,7 +315,7 @@ MAP_GRID_SLOTS = math.ceil((MAP_GRID_WIDTH + 2 * MAP_GRID_PEEK + MAP_GRID_TILE_W
                            / (MAP_GRID_TILE_WIDTH + MAP_GRID_GAP)) * MAP_GRID_ROWS
 MAP_GRID_LABEL_HEIGHT = 28  # the darkened foot of a tile, which its name is drawn over
 MAP_GRID_INFO_Y = MAP_GRID_Y + MAP_GRID_HEIGHT + MAP_GRID_GAP
-# The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM) in the map-kind chooser's band: its chips'
+# The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM) in that band: its chips'
 # art ends where the band ends, so the strip and the info lines stay where they are, and its tap areas end above the
 # strip's. (Two stacked rows do not fit: the strip and the info lines would move down a row pitch, and the info lines
 # would end at 415, past the bar's rule at 409.)

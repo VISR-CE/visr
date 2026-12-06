@@ -3524,17 +3524,6 @@
             "desktop"
           ]
         },
-        "map_picker_chips": {
-          "type": "integer",
-          "default": 0,
-          "description": "The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM) in the map-kind chooser's place, for comparing: 0 (default) the chooser; 1 the chip row.",
-          "x-environment": "HALO_MAP_PICKER_CHIPS",
-          "x-environment-style": "value",
-          "x-platforms": [
-            "apple",
-            "desktop"
-          ]
-        },
         "menu_open_coop": {
           "type": "boolean",
           "default": false,
@@ -5358,7 +5347,7 @@
         "custom_edition": {
           "type": "boolean",
           "default": true,
-          "description": "Load and run Halo Custom Edition maps (not those that need OpenSauce): put them and Custom Edition's bitmaps.map, sounds.map and loc.map in the custom_maps folder beside the maps folder; the map lists show them as CUSTOM SINGLEPLAYER and CUSTOM MULTIPLAYER. Their tags are checked as the game's own maps' are before they run; false refuses them (docs/custom_edition_caches.md).",
+          "description": "Load and run Halo Custom Edition maps (not those that need OpenSauce): put them and Custom Edition's bitmaps.map, sounds.map and loc.map in the custom_maps folder beside the maps folder; the Map screen lists them under CUSTOM, as campaign or multiplayer maps. Their tags are checked as the game's own maps' are before they run; false refuses them (docs/custom_edition_caches.md).",
           "x-environment": "HALO_CUSTOM_EDITION",
           "x-environment-style": "value",
           "x-platforms": [
@@ -5370,7 +5359,7 @@
         "map_family": {
           "type": "string",
           "default": "",
-          "description": "The Map screen's maps, as last chosen there: \"campaign\" or \"multiplayer\"; empty for the first visit's (multiplayer). Only with debug.map_picker_chips.",
+          "description": "The Map screen's maps, as last chosen there: \"campaign\" or \"multiplayer\"; empty for the first visit's (multiplayer).",
           "x-environment": "HALO_MAP_FAMILY",
           "x-environment-style": "value",
           "x-platforms": [
@@ -5387,7 +5376,7 @@
         "map_source": {
           "type": "string",
           "default": "",
-          "description": "The Map screen's maps, as last chosen there: \"original\" or \"custom\" (custom_maps); empty for the first visit's (original). Only with debug.map_picker_chips.",
+          "description": "The Map screen's maps, as last chosen there: \"original\" or \"custom\" (custom_maps); empty for the first visit's (original).",
           "x-environment": "HALO_MAP_SOURCE",
           "x-environment-style": "value",
           "x-platforms": [

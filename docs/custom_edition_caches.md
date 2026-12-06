@@ -56,22 +56,14 @@ which.
 
 ### In the menus
 
-The map lists (New Game's, and the Map screen of Create Game's INTERNET and
-LAN and of split screen) have four kinds in their first row's chooser:
-SINGLEPLAYER (the campaign's levels), MULTIPLAYER (the Xbox's maps), and
-CUSTOM SINGLEPLAYER and CUSTOM MULTIPLAYER, the Custom Edition maps of the
-custom maps folders by the scenario type their files give (solo or
-multiplayer). A map is played as its kind says
-(`port/linux/game/menu_functions.c`):
-
-- **New Game**: a CUSTOM SINGLEPLAYER map is played as the campaign's
-  levels are, at the difficulty chosen next (alone, or with split screen
-  co-op's two players); a CUSTOM MULTIPLAYER map is walked around alone, as
-  MULTIPLAYER's are.
-- **The Map screen**: a CUSTOM SINGLEPLAYER map lists the difficulties and
-  is hosted as a network co-op game (Server Setup, then the lobby), as the
-  campaign's levels are; a CUSTOM MULTIPLAYER map goes on to the gametypes,
-  as MULTIPLAYER's do. Split screen hosts only the multiplayer kinds.
+The Map screen (hosting a game: Create Game's INTERNET and LAN, the server
+browser's CREATE) has a chip row over its maps: CAMPAIGN or MULTIPLAYER,
+then ORIGINAL (the campaign's levels, or the Xbox's maps) or CUSTOM, the
+Custom Edition maps of the custom maps folders by the scenario type their
+files give (solo or multiplayer). A CUSTOM campaign map lists the
+difficulties and is hosted as a network co-op game (Server Setup, then the
+lobby), as the campaign's levels are; a CUSTOM multiplayer map goes on to
+the gametypes, as the Xbox's maps do (`port/linux/game/menu_functions.c`).
 
 The Xbox menus' multiplayer level list offers the Custom Edition multiplayer
 maps after the thirteen Xbox levels. The pregame lobby shows a Custom

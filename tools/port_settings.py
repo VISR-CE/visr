@@ -751,10 +751,6 @@ STRING_OVERRIDES.update({
         "SHORT RANGE", "HUMAN", "COVENANT", "CLASSIC", "HEAVY WEAPONS", "NO GRENADES"],
 })
 
-# the map lists' first row: SINGLEPLAYER, MULTIPLAYER, CUSTOM SINGLEPLAYER or
-# CUSTOM MULTIPLAYER maps (_map_kind)
-MAP_KIND_CHOOSER = "main_menu/new_select/list_item_0_map_kind"
-
 # changes to the PC version's widgets (by our names): attributes set, all
 # their handlers replaced, children added, game data inputs added
 WIDGET_PATCHES = {
@@ -805,11 +801,10 @@ WIDGET_PATCHES = {
     f"{MT}/multiplayer_type_select_list": {"insert_before": {
         f"{MT}/multiplayer_type_gametypes_item": [f'<child widget="{MT}/multiplayer_type_coop_item" y="309"/>'],
     }},
-    # (the Map screen's and New Game's lists: SINGLEPLAYER or MULTIPLAYER
-    # maps, the first row's chooser's (_map_kind); B on the Map screen goes
-    # from a co-op level's difficulties back to the level, else out of the
-    # screen: menu_functions.c's map list)
-    f"{MT}/mp_map_select/mp_map_select_list_2": {"swap": {"main_menu/new_select/list_item_0": MAP_KIND_CHOOSER},
+    # (the Map screen's list, under the screen's chip row (xbox_menus.py's map_screen_layout); B goes from a co-op
+    # level's difficulties back to the level, else out of the screen: menu_functions.c's map list. The PC list's
+    # first row is left out: the chip row chooses the maps)
+    f"{MT}/mp_map_select/mp_map_select_list_2": {"drop": ["main_menu/new_select/list_item_0"],
                                                  "handlers": [
         '<on event="created" run="mp level list initialize"/>',
         '<on event="deleted" run="mp level list dispose"/>',
@@ -817,7 +812,6 @@ WIDGET_PATCHES = {
         '<on event="b" run="port map list back"/>',
         '<on event="back" run="port map list back"/>',
     ]},
-    "main_menu/solo_level_select/solo_level_select_list": {"swap": {"main_menu/new_select/list_item_0": MAP_KIND_CHOOSER}},
     # (each description shows the other kind's maps too: a campaign level's
     # picture, name and words on the Map screen, a multiplayer map's on New
     # Game's)
@@ -825,11 +819,6 @@ WIDGET_PATCHES = {
         '<child widget="main_menu/solo_level_select/replay_level_right_name"/>',
         '<child widget="main_menu/solo_level_select/replay_level_right_pic"/>',
         '<child widget="main_menu/solo_level_select/replay_level_right_data"/>',
-    ]},
-    "main_menu/solo_level_select/replay_level_right_item": {"children": [
-        f'<child widget="{MT}/mp_map_select/mp_map_right_name"/>',
-        f'<child widget="{MT}/mp_map_select/mp_map_right_pic"/>',
-        f'<child widget="{MT}/mp_map_select/mp_map_right_data"/>',
     ]},
     f"{MT}/join_game/header_join_game": {"children": [
         f'<child widget="{MT}/join_game/header_server_browser"/>',
@@ -1872,30 +1861,6 @@ def _player_options_extras() -> list:
     return lines
 
 
-def _map_kind() -> list:
-    """the map lists' first row (New Game's and the Map screen's), as the
-    gametype list's chooser: a spinner of SINGLEPLAYER or MULTIPLAYER maps,
-    or the Custom Edition maps of the custom_maps folder of either kind
-    (menu_functions.c's map lists), for either controller (split screen
-    co-op's New Game takes both)"""
-    lines = _widget(MAP_KIND_CHOOSER, [("width", 256), ("height", 28), ("flags", "pass_unhandled_to_focused_child"),
-                                       ("bitmap", "bitmaps/option_bkds_sm"), ("font", "ui\\large_ui"),
-                                       ("color", "#FF2896FF"), ("align", "center"), ("text_y", 3)],
-                    [f'<child widget="{MAP_KIND_CHOOSER}_spinner" x="9" y="2"/>'])
-    # (wider than the gametype chooser's, for CUSTOM SINGLEPLAYER, its
-    # arrows at the row's ends)
-    lines += _widget(f"{MAP_KIND_CHOOSER}_spinner",
-                     [("type", "spinner"), ("width", 238), ("height", 22), ("flags", "left_right_tabs_items"),
-                      ("string_list", "main_menu/new_select/var_map_kinds"), ("font", "ui\\large_ui"),
-                      ("color", "#FF2896FF"), ("align", "center"), ("text_y", 1), ("list_flags", "items_from_strings"),
-                      ("header_bitmap", "bitmaps/arrow_sm_left"), ("footer_bitmap", "bitmaps/arrow_sm_right"),
-                      ("header_bounds", "7 -6 19 0"), ("footer_bounds", "7 238 19 244")],
-                     ['<on event="left_mouse" run="mouse spinner 1wide click"/>'])
-    lines += _strings("main_menu/new_select/var_map_kinds",
-                      ["SINGLEPLAYER", "MULTIPLAYER", "CUSTOM SINGLEPLAYER", "CUSTOM MULTIPLAYER"])
-    return lines
-
-
 def multiplayer_files() -> dict:
     """the port's multiplayer widgets: the browser's additions, the server
     settings, the lobby"""
@@ -1913,7 +1878,6 @@ def multiplayer_files() -> dict:
         f"{MT}/vehicle_types_edit".replace("/", ".") + ".xml": head + _vehicle_types() + ["</menus>", ""],
         f"{MT}/lobby".replace("/", ".") + ".xml": head + _lobby() + ["</menus>", ""],
         f"{MT}/coop".replace("/", ".") + ".xml": head + _coop() + ["</menus>", ""],
-        "main_menu/new_select".replace("/", ".") + ".port.xml": head + _map_kind() + ["</menus>", ""],
         "main_menu/settings_select/multiplayer_setup/item_options_edit".replace("/", ".") + ".port.xml": head + _item_options_extras() + ["</menus>", ""],
         "main_menu/settings_select/multiplayer_setup/player_options_edit".replace("/", ".") + ".port.xml": head + _player_options_extras() + ["</menus>", ""],
     }

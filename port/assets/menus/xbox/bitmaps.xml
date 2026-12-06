@@ -72,8 +72,8 @@
 		<frame png="pictures/shell/bitmaps/option_bkds__1.png" width="512" height="28" map="ui\shell\bitmaps\option_bkds" index="1" />
 	</bitmap>
 	<bitmap name="xbox/bitmaps/option_bkds_sm">
-		<frame png="pictures/shell/bitmaps/option_bkds_sm__0.png" width="256" height="28" />
-		<frame png="pictures/shell/bitmaps/option_bkds_sm__1.png" width="256" height="28" />
+		<frame png="pictures/shell/bitmaps/option_bkds_sm__0.png" width="256" height="32" />
+		<frame png="pictures/shell/bitmaps/option_bkds_sm__1.png" width="256" height="32" />
 	</bitmap>
 	<bitmap name="xbox/bitmaps/option_bkds_sm2">
 		<frame png="pictures/shell/bitmaps/option_bkds_sm2__0.png" width="128" height="32" />
@@ -388,9 +388,5 @@
 	<bitmap name="xbox/bitmaps/row_36/list_item_bkd_top">
 		<frame png="pictures/shell/bitmaps/list_item_bkd_top__0.png" width="256" height="36" map="ui\shell\bitmaps\list_item_bkd_top" index="0" />
 		<frame png="pictures/shell/bitmaps/list_item_bkd_top__1.png" width="256" height="36" map="ui\shell\bitmaps\list_item_bkd_top" index="1" />
-	</bitmap>
-	<bitmap name="xbox/bitmaps/row_36/option_bkds_sm">
-		<frame png="pictures/shell/bitmaps/option_bkds_sm__0.png" width="256" height="48" y="-1" />
-		<frame png="pictures/shell/bitmaps/option_bkds_sm__1.png" width="256" height="44" />
 	</bitmap>
 </menus>

@@ -804,12 +804,6 @@ s7 = "PLASMA PISTOL"
 s8 = "PLASMA RIFLE"
 s9 = "NEEDLER"
 
-[xbox.main_menu_new_select_port.xbox_main_menu_new_select_var_map_kinds]
-singleplayer = "SINGLEPLAYER"
-multiplayer = "MULTIPLAYER"
-custom_singleplayer = "CUSTOM SINGLEPLAYER"
-custom_multiplayer = "CUSTOM MULTIPLAYER"
-
 [xbox.main_menu_quit_select.xbox_main_menu_quit_select_legend_a_butn_touch_caption]
 text = "OK"
 

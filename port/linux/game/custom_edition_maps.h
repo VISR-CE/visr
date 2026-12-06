@@ -4,7 +4,7 @@ CUSTOM_EDITION_MAPS.H
 Custom Edition maps in the menus. With game.custom_edition on, the CE maps
 of the custom_maps folder are listed: the multiplayer maps after the Xbox
 levels in the multiplayer level list (ui_widget_event_handler_functions.c),
-and both kinds in the map lists' CUSTOM SINGLEPLAYER and CUSTOM MULTIPLAYER
+and both kinds in the Map screen's CUSTOM, by its CAMPAIGN or MULTIPLAYER
 (port/linux/game/menu_functions.c). A CE map's level name is
 custom_maps\<name> (custom_edition_cache.h).
 

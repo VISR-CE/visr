@@ -163,12 +163,8 @@ campaign decision` then has Settings edit), `mouse emit back event` and
 `mouse emit x event` push B and X, `emit custom activation event` and
 `single prev cl item activated` run the screen's or the list's
 `custom_activation` handlers, and its back handlers go back. Its
-campaign's play: `campaign menu continue` (the saved game), New Game's list
-of levels and the difficulty menu (`difficulty item select`, and `set
-difficulty` on its OK button: the difficulty shown), and Load Game's list of
-the profiles' saved games (with `load game menu delete finish`). For our
-widgets, `initialize sp level list solo`, `solo level set map` and `set
-difficulty` are the port's, as the Xbox's take the Xbox's widgets. The
+campaign's play: `campaign menu continue` (the saved game), and Load Game's
+list of the profiles' saved games (with `load game menu delete finish`). The
 settings screens': `port settings save` (OK) writes the settings changed
 (config.toml's, or `profile.<field>`: the profile being edited) and applies
 them, `port settings defaults` shows the defaults, `port settings help` the

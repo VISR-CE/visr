@@ -220,6 +220,10 @@
 		<on event="start" run="mouse emit back event" />
 		<on event="left_mouse" run="mouse emit accept event" />
 	</widget>
+	<widget name="xbox/main_menu/solo_level_select/replay_level_right_name" type="text" controller="1" left="323" top="115" width="254" height="22" string_list="xbox/main_menu/map_list" string_index="2" font="ui\large_ui" color="#FF2896FF">
+	</widget>
+	<widget name="xbox/main_menu/solo_level_select/replay_level_right_pic" controller="1" left="335" top="142" width="140" height="114" bitmap="xbox/map/ui/shell/bitmaps/sp_levels">
+	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_button_start/a_butn" width="21" height="26" bitmap="xbox/browser/a_butn" />
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_button_start/caption" type="text" text="START NOW" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_start_caption.text" font="ui\small_ui" color="#FF2896FF" width="90" height="26" />
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_button_team/x_butn" width="21" height="26" bitmap="xbox/browser/x_butn" />

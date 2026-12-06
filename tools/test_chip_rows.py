@@ -131,10 +131,9 @@ def test_the_chip_rows_rules(tmp_path=None):
 
 
 def test_the_map_tabs_rules(tmp_path=None):
-    """port/ios/tests/menu_map_tabs_probe.c: the Map screen's chip row in every context (hosting or not, both
-    debug.map_picker_chips variants, 0, 1 and 9 custom maps of each family): CUSTOM follows the family chosen, the kind
-    listed is the chips' family and source, a choice in one group leaves the other's, the family group hides only as
-    asked, and the start is the remembered choice, settled, or MULTIPLAYER and ORIGINAL"""
+    """port/ios/tests/menu_map_tabs_probe.c: the Map screen's chip row with 0, 1 and 9 custom maps of each family:
+    CUSTOM follows the family chosen, the kind listed is the chips' family and source, a choice in one group leaves the
+    other's, and the start is the remembered choice, settled, or MULTIPLAYER and ORIGINAL"""
     import subprocess
     import tempfile
 
@@ -148,7 +147,7 @@ def test_the_map_tabs_rules(tmp_path=None):
 
 
 def test_the_map_screen_chip_row_sits_above_its_strip():
-    """The Map screen's chip row (layout 1): the family group then the source group, in the chooser's band, Down to the
+    """The Map screen's chip row (layout 1): the family group then the source group, above the strip, Down to the
     list and B the list's; every chip's tap area ends above the strip's frame, so nothing under a finger is both."""
     for name, row, members in chip_rows():
         if not name.endswith('mp_map_select.xml'):
@@ -223,9 +222,8 @@ static void visible_set(struct widget_instance *widget, boolean visible) { if (w
 static void usnprintf(wchar_t *text, int size, wchar_t const *format, ...)
 { va_list arguments; va_start(arguments,format); vswprintf(text,(size_t)size+1,format,arguments); va_end(arguments); }
 static struct widget_instance *screen_of(struct widget_instance *w) { while (w->parent) w=w->parent; return w; }
-/* the config: the two remembered tabs and the debug variant */
+/* the config: the two remembered tabs */
 static char family[16], source_tab[16];
-static long config_integer(char const *name) { assert(!strcmp(name,"debug.map_picker_chips")); return 1; } /* fake: the chip row on */
 static char const *config_string(char const *name) { return !strcmp(name,"game.map_family") ? family : source_tab; } /* fake: the probe's remembered tabs */
 static int config_write(char const *name, char const *value) { snprintf(!strcmp(name,"game.map_family") ? family : source_tab, 16, "%s", value); return 1; } /* fake: remembers the tabs */
 /* the map lists: 10 levels, 13 multiplayer maps, and the custom maps the probe sets */
@@ -257,7 +255,7 @@ static void map_step_open(struct widget_instance *list, short step, short entry)
 { map_list.step = step; map_list.chosen = entry; opened++; if (step == MAP_STEP_MAPS) map_grid_focus_list(list); }
 static int halo_ui_grid_holds_focus(int count) { return count > 0; }
 static void focus_row(struct widget_instance *list, short row) { (void)list; (void)row; }
-static void map_kind_focus(struct widget_instance *list, short first, short chosen) { (void)list; (void)first; (void)chosen; }
+static void map_rows_focus(struct widget_instance *list, short first, short chosen) { (void)list; (void)first; (void)chosen; }
 /* PRODUCTION */
 """
 

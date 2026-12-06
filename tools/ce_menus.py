@@ -75,6 +75,14 @@ LEFT_OUT = {
     "ui\\shell\\main_menu\\multiplayer_type_select\\checking_updates_screen_create",
     "ui\\shell\\main_menu\\multiplayer_type_select\\checking_updates_screen_join",
 }
+# reached, but never written: the PC New Game screen (its level list with the map-kind chooser, and the difficulty
+# screen it opened), replaced by the Map screen's chip row; the Map screen's panel keeps its replay_level_right_name,
+# _pic and _data (tools/test_retired_menus.py)
+NOT_WRITTEN = {
+    "ui\\shell\\main_menu\\solo_level_select\\" + leaf for leaf in (
+        "solo_level_select_screen", "solo_level_select_list", "solo_level_select_button_bar",
+        "solo_level_select_button_ok", "header_replay_level", "solo_level_extended_desc", "replay_level_right_item",
+        "difficulty_indicator")}
 # children moved: (parent, child) to (x, y); Multiplayer's Edit Gametypes and divider below Co-op,
 # keeping its 32-unit highlight inside the description panel's bottom curve.
 CHILD_OFFSETS = {
@@ -98,11 +106,6 @@ CHILD_OFFSETS = {
     **{("ui\\shell\\main_menu\\multiplayer_type_select\\join_game\\join_game_items_list",
         f"ui\\shell\\main_menu\\multiplayer_type_select\\join_game\\server_item_{row}"): (10, 102 + 17 * (row - 1))
        for row in range(1, 16)},
-    # the map lists' first row, the SINGLEPLAYER or MULTIPLAYER chooser
-    # (port_settings.MAP_KIND_CHOOSER), where the gametype list has its own
-    **{(f"ui\\shell\\main_menu\\{list_tag}", "ui\\shell\\main_menu\\new_select\\list_item_0"): (82, 73)
-       for list_tag in ("multiplayer_type_select\\mp_map_select\\mp_map_select_list_2",
-                        "solo_level_select\\solo_level_select_list")},
 }
 # the frames of the browser's kind icon: dedicated, player-hosted, Delta, LAN
 SERVER_KIND_ICONS = ["dedicated.svg", "player_hosted.svg", "delta_listed.svg", "lan_game.svg"]
@@ -160,7 +163,7 @@ WIRED = {
     "mouse emit x event", "emit custom activation event", "single prev cl item activated", "controls back handler",
     "gamespy back handler", "gamespy dismiss error", "gamespy dismiss filters", "gamespy screen init",
     "gamespy screen dispose", "mp type set mode",
-    "campaign menu init", "campaign menu continue", "difficulty item select", "solo map list update",
+    "campaign menu init", "campaign menu continue",
     "load game menu init", "load game menu dispose", "load game menu activated", "load game list update",
     "load game menu delete request", "load game menu delete finish",
     "controls screen init", "controls begin binding", "controls screen change set", "controls screen defaults",
@@ -547,7 +550,7 @@ def widget_xml(tag: str, widget: dict, tags: Tags, functions: list, inputs: list
         lines.append(f"{inner}<conditional{attributes([('widget', our_name(conditional['widget tag'])), ('if_failed', 'true' if conditional['flags'] & 1 else None)])}/>")
     for child in widget["child widgets"]:
         child_tag = child["widget tag"]
-        if child_tag in LEFT_OUT:
+        if child_tag in LEFT_OUT or our_name(child_tag) in patch.get("drop", ()):
             continue
         x, y = CHILD_OFFSETS.get((tag, child_tag), (child["horizontal offset"], child["vertical offset"]))
         name = patch.get("swap", {}).get(our_name(child_tag), our_name(child_tag))
@@ -601,8 +604,9 @@ def main() -> None:
     folders = defaultdict(list)
     for tag in sorted(widgets):
         folder = our_name(tag).rsplit("/", 1)[0] if "/" in our_name(tag) else "shell"
-        # (the settings screens this port has its own of: tools/port_settings.py)
-        if not port_settings.replaced(folder):
+        # (the settings screens this port has its own of: tools/port_settings.py; the PC New Game screen, which the
+        # Map screen's chip row replaced, of whose widgets the Map screen's panel keeps three)
+        if not port_settings.replaced(folder) and tag not in NOT_WRITTEN:
             folders[folder].append(tag)
     string_lists, bitmaps = set(), set()
     for widget in widgets.values():

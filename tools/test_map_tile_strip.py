@@ -1,13 +1,14 @@
 """The map picker's tile strip, as the generated menu files ship it.
 
 Bug class: a screen part whose place is written twice, or tuned for one screen, and drifts. The Nov 18 build of this
-screen kept the strip's numbers in the generator and again in the engine, shrank the map-kind chooser to a row of
-its own height, and found its widgets in the engine by name. Everything here is read from the shipped files and from
+screen kept the strip's numbers in the generator and again in the engine, shrank the row above the strip (then the
+map-kind chooser, now the chip row) to a row of its own height, and found its widgets in the engine by name. Everything here is read from the shipped files and from
 tools/menu_geometry.py, the one place the numbers live (the engine's copy is the generated menu_geometry.h, which
 halo_ui_grid.h reads and port/ios/tests/menu_grid_probe.c checks the arithmetic of):
 
-- the chooser is the standard tall row every other list uses, on the first row;
-- the chooser's band, the strip, the info lines and the button bar's rule never overlap, so nothing on the screen
+- the chip row's band ends where the first row's tall band ends, and the list's own rows (the difficulty step's)
+  start under it;
+- the chip row's band, the strip, the info lines and the button bar's rule never overlap, so nothing on the screen
   scrolls up or down, on any device (the menus are laid out in 640x480 units and scaled whole);
 - the strip's widget is exactly the frame the peeks fade out in, and holds exactly the tiles the arithmetic can show;
 - a tile is a full tap target, its picture is shown cropped to the tile, and its art is drawn at the tile's size;
@@ -48,15 +49,22 @@ def box(widget):
     return left, top, left + int(widget.get('width')), top + int(widget.get('height'))
 
 
-def test_the_chooser_is_the_standard_tall_row_on_the_first_row():
+def chip_band(all_widgets):
+    """the Map screen's chip row's band: the top of its chips' tap areas to their bottom"""
+    row = all_widgets[BASE + '/map_chips']
+    places = [(int(c.get('y')), int(c.get('y')) + int(all_widgets[c.get('widget')].get('height')))
+              for c in row.findall('child')]
+    assert places, 'the Map screen has its chip row'
+    return min(top for top, _ in places), max(bottom for _, bottom in places)
+
+
+def test_the_chip_row_is_in_the_first_rows_band_and_the_rows_start_under_it():
     all_widgets = widgets()
-    rows = all_widgets[LIST]
-    first = rows.findall('child')[0]
-    chooser = all_widgets[first.get('widget')]
-    # (the shared chooser, not a copy of this screen's)
-    assert not chooser.get('name').startswith(BASE)
-    assert chooser.get('row') == 'tall' and int(chooser.get('height')) == g.COMFORTABLE_PITCH
-    assert (int(first.get('x')), int(first.get('y'))) == (g.MAP_GRID_X, g.FIRST_ROW)
+    assert chip_band(all_widgets) == (g.MAP_CHIP_Y, g.FIRST_ROW + g.COMFORTABLE_PITCH)
+    # (the list's first child is its first numbered row: nothing above the strip is the list's)
+    first = all_widgets[LIST].findall('child')[0]
+    assert first.get('widget') == BASE + '/list_item_1'
+    assert (int(first.get('x')), int(first.get('y'))) == (g.MAP_GRID_X, g.FIRST_ROW + g.COMFORTABLE_PITCH)
     tall = {w.get('height') for w in all_widgets.values() if w.get('row') == 'tall'}
     assert tall == {str(g.COMFORTABLE_PITCH)}, 'every tall row has the one tap band'
 
@@ -64,11 +72,10 @@ def test_the_chooser_is_the_standard_tall_row_on_the_first_row():
 def test_the_screens_bands_do_not_overlap_and_end_above_the_bar():
     all_widgets = widgets()
     rows = all_widgets[LIST]
-    first = rows.findall('child')[0]
-    chooser = (int(first.get('y')), int(first.get('y')) + int(all_widgets[first.get('widget')].get('height')))
+    chips = chip_band(all_widgets)
     grid = box(all_widgets[BASE + '/map_grid'])
     info = (g.MAP_GRID_X, g.MAP_GRID_INFO_Y, g.MAP_GRID_X + g.MAP_GRID_WIDTH, g.MAP_GRID_INFO_Y + g.MAP_GRID_INFO_HEIGHT)
-    bands = [chooser, (grid[1], grid[3]), (info[1], info[3]), (g.RULE_Y, g.LEGEND_Y)]
+    bands = [chips, (grid[1], grid[3]), (info[1], info[3]), (g.RULE_Y, g.LEGEND_Y)]
     assert bands == sorted(bands)
     for (_, end), (start, _) in zip(bands, bands[1:]):
         assert end <= start, bands
