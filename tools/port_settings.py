@@ -751,6 +751,14 @@ STRING_OVERRIDES.update({
         "SHORT RANGE", "HUMAN", "COVENANT", "CLASSIC", "HEAVY WEAPONS", "NO GRENADES"],
 })
 
+# the PC widgets tools/ce_menus.py reaches but never writes: the PC New Game screen (its level list with the map-kind chooser, and the difficulty
+# screen it opened), replaced by the Map screen's chip row; the Map screen's panel keeps its replay_level_right_name,
+# _pic and _data (tools/test_retired_menus.py)
+NOT_WRITTEN = {
+    "ui\\shell\\main_menu\\solo_level_select\\" + leaf for leaf in (
+        "solo_level_select_screen", "solo_level_select_list", "solo_level_select_button_bar",
+        "solo_level_select_button_ok", "header_replay_level", "solo_level_extended_desc", "replay_level_right_item",
+        "difficulty_indicator")}
 # changes to the PC version's widgets (by our names): attributes set, all
 # their handlers replaced, children added, game data inputs added
 WIDGET_PATCHES = {

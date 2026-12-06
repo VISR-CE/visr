@@ -60,12 +60,12 @@ def test_the_engine_does_not_run_the_retired_functions_or_ship_the_chooser_file(
 
 def test_the_pc_import_does_not_write_the_new_game_list_again():
     """tools/ce_menus.py writes every PC widget the main menu reaches; the New Game list is reached, so it is listed
-    as never written, and the Map screen's list leaves out the PC list's first row (where the chooser was)"""
-    import ce_menus
+    as never written (port_settings.NOT_WRITTEN: ce_menus.py itself needs Pillow, which the CI suite does not have),
+    and the Map screen's list leaves out the PC list's first row (where the chooser was)"""
     import port_settings
 
     prefix = 'ui\\shell\\main_menu\\solo_level_select\\'
-    assert {prefix + 'solo_level_select_list', prefix + 'solo_level_select_screen'} <= ce_menus.NOT_WRITTEN
+    assert {prefix + 'solo_level_select_list', prefix + 'solo_level_select_screen'} <= port_settings.NOT_WRITTEN
     patch = port_settings.WIDGET_PATCHES['main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2']
     assert patch.get('drop') == ['main_menu/new_select/list_item_0'] and 'swap' not in patch
     assert not any(isinstance(v, dict) and 'map_kind' in str(v.get('swap', {}))

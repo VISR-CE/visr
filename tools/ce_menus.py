@@ -75,14 +75,6 @@ LEFT_OUT = {
     "ui\\shell\\main_menu\\multiplayer_type_select\\checking_updates_screen_create",
     "ui\\shell\\main_menu\\multiplayer_type_select\\checking_updates_screen_join",
 }
-# reached, but never written: the PC New Game screen (its level list with the map-kind chooser, and the difficulty
-# screen it opened), replaced by the Map screen's chip row; the Map screen's panel keeps its replay_level_right_name,
-# _pic and _data (tools/test_retired_menus.py)
-NOT_WRITTEN = {
-    "ui\\shell\\main_menu\\solo_level_select\\" + leaf for leaf in (
-        "solo_level_select_screen", "solo_level_select_list", "solo_level_select_button_bar",
-        "solo_level_select_button_ok", "header_replay_level", "solo_level_extended_desc", "replay_level_right_item",
-        "difficulty_indicator")}
 # children moved: (parent, child) to (x, y); Multiplayer's Edit Gametypes and divider below Co-op,
 # keeping its 32-unit highlight inside the description panel's bottom curve.
 CHILD_OFFSETS = {
@@ -606,7 +598,7 @@ def main() -> None:
         folder = our_name(tag).rsplit("/", 1)[0] if "/" in our_name(tag) else "shell"
         # (the settings screens this port has its own of: tools/port_settings.py; the PC New Game screen, which the
         # Map screen's chip row replaced, of whose widgets the Map screen's panel keeps three)
-        if not port_settings.replaced(folder) and tag not in NOT_WRITTEN:
+        if not port_settings.replaced(folder) and tag not in port_settings.NOT_WRITTEN:
             folders[folder].append(tag)
     string_lists, bitmaps = set(), set()
     for widget in widgets.values():
