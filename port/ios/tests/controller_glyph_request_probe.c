@@ -120,6 +120,17 @@ int main(void) {
  assert(halo_controller_glyph_request(0,28,5,label,sizeof(label))==2 && !strncmp(label,"pad.",4));
  override="";
  assert(halo_controller_glyph_request(0,28,5,label,sizeof(label))==3 && !strcmp(label,"Mouse Left"));
+ /* a mouse with no keyboard attached draws the touch pills, with one the keycaps and mouse art; a capture can name
+    either (the override's "mouse" and "mouse+keyboard") whatever the host reports */
+ keyboard_active=0;
+ assert(halo_controller_glyph_request(0,28,5,label,sizeof(label))==1);
+ assert(halo_controller_glyph_request(0,2,2,label,sizeof(label))==1);
+ keyboard_active=1;
+ override="mouse";
+ assert(halo_controller_glyph_request(0,28,5,label,sizeof(label))==1);
+ override="mouse+keyboard";keyboard_active=0;
+ assert(halo_controller_glyph_request(0,28,5,label,sizeof(label))==3 && !strcmp(label,"Mouse Left"));
+ override="";keyboard_active=1;
  halo_controller_glyph_pointer_activity(0,NULL);
  assert(halo_controller_glyph_request(0,13,13,label,sizeof(label))==3 && !strcmp(label,"T"));
  assert(halo_controller_glyph_request(0,12,12,label,sizeof(label))==3 && !strcmp(label,"P"));
