@@ -22,7 +22,7 @@ from probekit import cc, source as probe_source
 from test_camera_carrier import run_camera
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = [ROOT / "source", ROOT / "port/linux"]
+SOURCES = [ROOT / "source", ROOT / "port/linux", ROOT / "port/ios"]
 SCRIPTING = ROOT / "source/camera/camera_scripting.c"
 DIRECTOR = ROOT / "source/camera/director.c"
 EVENTS = ROOT / "port/linux/include/motion_verdict_event.h"
@@ -252,7 +252,8 @@ NOTING = ["scripted_camera_set", "scripted_camera_set_absolute", "scripted_camer
 # event is right there. One that runs every tick or every frame does not belong here: it would cut the camera each time
 CALLERS = {
     ("source/camera/camera_scripting.c", "scripted_camera_set"): "scripted_camera_set_absolute, a script's binding's wrapper",
-    ("source/camera/director.c", "director_script_camera"): "director_initialize_for_saved_game: once, when a saved game loads",
+    ("source/camera/director.c", "director_script_camera"):
+        "director_initialize_for_saved_game: once, when a saved game loads; it notes the load itself, for every player",
     ("source/main/main.c", "director_script_camera"): "the main menu's map loading: once",
     ("source/main/main.c", "scripted_camera_set"): "the main menu's map loading: once, its first shot",
     ("port/linux/game/network_coop.c", "director_script_camera"):
@@ -287,7 +288,7 @@ def callers_found() -> set:
     found = set()
     call = re.compile(r"\b(" + "|".join(NOTING) + r")\s*\(")
     for folder in SOURCES:
-        for path in sorted(folder.rglob("*.c")):
+        for path in sorted(list(folder.rglob("*.c")) + list(folder.rglob("*.m"))):
             if path.name == "hs.c" or "third_party" in path.parts:
                 continue
             raw = path.read_text(errors="replace")
@@ -372,6 +373,12 @@ static struct director *director_get(short local_player_index) { (void)local_pla
 static void one_camera(void *camera, void *command, void *result) { (void)camera; (void)command; (void)result; }
 /* fake: as above */
 static void another_camera(void *camera, void *command, void *result) { (void)camera; (void)command; (void)result; }
+static boolean scripted_now, *director_camera_scripted = &scripted_now;
+static int cameras_initialized;
+/* fake: the director's cameras made anew for the loaded game, which the probe counts */
+static void director_initialize_for_new_map(void) { cameras_initialized++; }
+/* fake: the script's hold on the camera put back as the save has it */
+static void director_script_camera(boolean scripted) { (void)scripted; }
 /* @FUNCTIONS */
 static int failures;
 static void check(int ok, const char *what, double value)
@@ -422,6 +429,12 @@ int main(void)
 	check(notes == 1 && noted_event == _motion_camera_event_director && noted_player == 2, "another camera with no glide is not noted as its player's", noted_player);
 	director_set_camera(2, one_camera, FALSE);
 	check(notes == 1 && state.camera_proc == one_camera, "the same camera set again is noted", notes);
+	/* a saved game loaded (a checkpoint reverted to): every player's camera is the save's, though the director runs
+	the same camera as before and its own setter says nothing */
+	notes = 0;
+	director_initialize_for_saved_game();
+	check(cameras_initialized == 1 && notes == 1 && noted_event == _motion_camera_event_loaded && noted_player == NONE,
+		"a loaded game is not noted as every player's event", notes);
 	puts(failures ? "FAILED" : "ok");
 	return failures != 0;
 }
@@ -433,7 +446,8 @@ SETTERS = ["camera_transition_seconds", "camera_script_shot", "scripted_camera_e
 def run_setters(tmp_path, mutate=None):
     scripting, director = probe_source.read(SCRIPTING), probe_source.read(DIRECTOR)
     functions = ("\n".join(probe_source.function_in(scripting, name) for name in SETTERS) + "\n" +
-                 probe_source.function_in(director, "director_set_camera"))
+                 probe_source.function_in(director, "director_set_camera") + "\n" +
+                 probe_source.function_in(director, "director_initialize_for_saved_game"))
     if mutate:
         old, new = mutate
         assert functions.count(old) == 1, old
@@ -459,6 +473,8 @@ SETTER_MUTATIONS = {
         "a camera the director glides to is noted"),
     "the same camera set again is not noted": (
         "\tif (!interpolate && director->camera_proc != camera_proc)\n", "\tif (!interpolate)\n", "the same camera set again is noted"),
+    "a loaded game is every camera's event": (
+        "\tmotion_camera_note(NONE, _motion_camera_event_loaded);\n", "", "a loaded game is not noted as every player's event"),
     "the camera point given by value notes nothing": (
         "\tcamera_script_globals.relative_object_index = relative_object_index;\n\t/* port: no camera event here",
         "\tcamera_script_globals.relative_object_index = relative_object_index;\n\tcamera_script_shot(_motion_camera_event_script_set);\n\t/* port: no camera event here",

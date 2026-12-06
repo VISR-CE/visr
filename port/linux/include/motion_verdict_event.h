@@ -41,6 +41,9 @@ enum motion_camera_event
 	/* the director gave a player another camera without a glide: camera_control taking the camera or handing it
 	back, a level's first camera, a perspective forced after a dead camera. The same camera set again is no event */
 	_motion_camera_event_director,
+	/* a saved game was loaded (a checkpoint reverted to, a saved game opened): every camera is where the save has
+	it, though the director runs the same camera as before and the save may be a step away */
+	_motion_camera_event_loaded,
 	NUMBER_OF_MOTION_CAMERA_EVENTS
 };
 

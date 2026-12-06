@@ -1145,6 +1145,10 @@ void director_initialize_for_saved_game(
 {
 	director_initialize_for_new_map();
 	director_script_camera(*director_camera_scripted);
+	/* port: every player's camera is the save's now (motion_camera_note, port/linux/game/render_interpolation.c).
+	Said here and not left to director_set_camera, which sees the same camera as before a revert and says nothing:
+	a checkpoint a step behind the player would be blended to, and the view would slide there */
+	motion_camera_note(NONE, _motion_camera_event_loaded);
 
 	return;
 }

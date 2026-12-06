@@ -393,7 +393,7 @@ static inline const char *motion_camera_event_name(int event)
 {
 	static const char *const names[NUMBER_OF_MOTION_CAMERA_EVENTS] =
 	{
-		"none", "script set", "script animation", "script first person", "script dead", "director",
+		"none", "script set", "script animation", "script first person", "script dead", "director", "loaded",
 	};
 
 	return (unsigned)event < NUMBER_OF_MOTION_CAMERA_EVENTS ? names[event] : "?";
