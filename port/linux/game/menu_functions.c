@@ -5633,6 +5633,20 @@ static enum halo_direct_link_step direct_link_step(wchar_t *text, short size, st
 	if (game_out)
 		*game_out = game;
 	text[0] = 0;
+	/* (screenshots: a state shown without a host, in development builds only) */
+	if (host_development_hooks() && config_integer("debug.direct_link_state") >= 1)
+	{
+		long forced = config_integer("debug.direct_link_state");
+
+		if (forced == 1)
+			direct_link_status(text, size, P2P_JOIN_ASKING, 7, 0);
+		else if (forced == 2)
+			direct_link_status(text, size, P2P_JOIN_NOT_FOUND, 0, 0);
+		else
+			usnprintf(text, size - 1, L"Network version %u is not compatible with this build", 40u);
+		text[size - 1] = 0;
+		return forced == 1 ? HALO_DIRECT_LINK_WAIT : forced == 2 ? HALO_DIRECT_LINK_FAILED : HALO_DIRECT_LINK_BLOCKED;
+	}
 	switch (step)
 	{
 	case HALO_DIRECT_LINK_ASK:

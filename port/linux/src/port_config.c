@@ -1984,6 +1984,11 @@ static const struct config_setting config_settings[] =
 		"fourteen made-up games instead of the live list, so its sort, filters\n"
 		"and empty result look the same on every run. App Store packages ignore\n"
 		"it." },
+	{ "debug.direct_link_state", _config_integer, "0", "HALO_DIRECT_LINK_STATE", _environment_value, _platform_all,
+		"Development builds only: Direct Link's code screen shows one state of\n"
+		"connecting without a host, for screenshots: 1 looking for the host's\n"
+		"game, 2 the host's game could not be found, 3 the host is on another\n"
+		"version; 0 (default) is the live state. App Store packages ignore it." },
 	{ "debug.menu_min_scale", _config_boolean, "true", "HALO_MENU_MIN_SCALE", _environment_value, _platform_all,
 		"Enlarge front-end and pause menu widgets toward one point per menu unit\n"
 		"by cropping only their backdrop margins. visionOS keeps its existing scale." },

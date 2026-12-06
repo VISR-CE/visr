@@ -3473,6 +3473,17 @@
             "desktop"
           ]
         },
+        "direct_link_state": {
+          "type": "integer",
+          "default": 0,
+          "description": "Development builds only: Direct Link's code screen shows one state of connecting without a host, for screenshots: 1 looking for the host's game, 2 the host's game could not be found, 3 the host is on another version; 0 (default) is the live state. App Store packages ignore it.",
+          "x-environment": "HALO_DIRECT_LINK_STATE",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "menu_min_scale": {
           "type": "boolean",
           "default": true,
