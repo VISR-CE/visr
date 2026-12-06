@@ -6945,7 +6945,7 @@ such a frame still compiles is recorded under the shared list's name. The draw w
 done: the wait takes the place of that frame's stall. */
 static void shader_list_warm_launch(void)
 {
-	double started = halo_frame_trace_milliseconds();
+	double started = halo_frame_trace_milliseconds(), wait_started;
 	unsigned long missing, outstanding, waited = 0;
 	struct compile_drain drain;
 
@@ -6955,6 +6955,8 @@ static void shader_list_warm_launch(void)
 	shader_list.shared_current = TRUE;
 	missing = shader_list_warm_lists();
 	/* (the compiles' headway is accounted as the loading screen's hold accounts it: compile_drain.h) */
+	/* (the budget is time on the clock, not a count of sleeps: a sleep on a loaded device takes longer than asked) */
+	wait_started = halo_frame_trace_milliseconds();
 	outstanding = gpu_compiles_outstanding();
 	compile_drain_begin(&drain, outstanding, 0);
 	while (compile_drain_look(&drain, outstanding, waited, 0) != COMPILE_DRAIN_DONE &&
@@ -6963,7 +6965,7 @@ static void shader_list_warm_launch(void)
 		struct timespec pause = { 0, 1000000 };
 
 		nanosleep(&pause, NULL);
-		waited++;
+		waited = (unsigned long)(halo_frame_trace_milliseconds() - wait_started);
 		outstanding = gpu_compiles_outstanding();
 	}
 	/* (asynchronous compiles: without them the warm-up itself waited for every compile, and a miss at a draw would

@@ -225,7 +225,15 @@ static int config_boolean(const char *key) {
     if (!strcmp(key, "display.per_pixel_lighting")) return mode_flags & 1;
     return !strcmp(key, "debug.shader_list_warm") && warm_enabled;
 }
-static double halo_frame_trace_milliseconds(void) { return 0.0; }
+/* (the probe's clock: a sleep moves it by sleep_milliseconds, 1 as asked or more on a loaded device) */
+static double clock_milliseconds;
+static unsigned long sleep_milliseconds = 1, sleeps;
+static double halo_frame_trace_milliseconds(void) { return clock_milliseconds; }
+static int probe_nanosleep(const struct timespec *asked, struct timespec *left) {
+    (void)left; assert(asked->tv_sec == 0 && asked->tv_nsec == 1000000);
+    clock_milliseconds += (double)sleep_milliseconds; sleeps++; return 0;
+}
+#define nanosleep probe_nanosleep
 void platform_log(const char *format, ...);
 void gpu_warm_begin(void) {}
 void gpu_warm_end(void) {}
@@ -414,10 +422,14 @@ int main(int argc, char **argv) {
         /* (16384: three of its compiles are still running when the list is read; 32768: they never finish. The
         launch waits for them, and for no longer than its budget) */
         compiles_running = mode_flags & 32768 ? 1000000 : mode_flags & 16384 ? 3 : 0;
+        /* (65536: each one-millisecond sleep takes five, a loaded device. The budget is time on the clock, so the
+        wait ends after a fifth as many sleeps, not after the same count) */
+        sleep_milliseconds = mode_flags & 65536 ? 5 : 1;
         halo_shader_list_warm_launch();
         if (mode_flags & 32768)
-            assert(compiles_running && compile_looks >= SHADER_LIST_LAUNCH_WAIT_MILLISECONDS &&
-                compile_looks <= SHADER_LIST_LAUNCH_WAIT_MILLISECONDS + 2);
+            assert(compiles_running && clock_milliseconds >= SHADER_LIST_LAUNCH_WAIT_MILLISECONDS &&
+                clock_milliseconds < SHADER_LIST_LAUNCH_WAIT_MILLISECONDS + sleep_milliseconds &&
+                sleeps == (SHADER_LIST_LAUNCH_WAIT_MILLISECONDS + sleep_milliseconds - 1) / sleep_milliseconds);
         else
             assert(!compiles_running && compile_looks == (mode_flags & 16384 ? 4u : 1u));
         /* (once: a second ask warms nothing and waits for nothing) */
@@ -487,6 +499,7 @@ int main(int argc, char **argv) {
             ("launch-nothing-shared", entries('3333333333333333', '01'), "", (0, 0, 0), 4096),
             ("launch-waits-for-its-compiles", "", "", (1, 1, 1), 4096 | 16384, entries('1111111111111111', '00')),
             ("launch-waits-no-longer-than-its-budget", "", "", (1, 1, 1), 4096 | 32768, entries('1111111111111111', '00')),
+            ("launch-budget-is-time-not-sleeps", "", "", (1, 1, 1), 4096 | 32768 | 65536, entries('1111111111111111', '00')),
             # a launch into stereo records the game's own HUD draw with its role, never the layer's form, so the
             # shared line makes its form once: one listed pipeline and one form of it
             ("launch-shared-hud-stereo", "", "", (1, 1, 2), 4096 | 2048 | 1024, entries('1111111111111111', '00') + " 6"),
