@@ -3423,6 +3423,44 @@ int ui_widget_port_screen_pointer(struct widget_instance *root, struct halo_ui_p
 	return 1;
 }
 
+/* the strip shown now, if it is this one: the generated Map screen's, in its maps step */
+static boolean map_grid_is_shown(struct widget_instance *strip)
+{
+	return strip && map_list.grid_list && map_list.step == MAP_STEP_MAPS && strip == map_grid(map_list.grid_list);
+}
+
+/* (ui_widget.c) the strip's large arrows, the carousel's: each shows while the strip can step a column that way
+(halo_ui_grid_can_step), outside the columns in view (halo_ui_grid_arrow_x) */
+boolean ui_widget_port_strip_arrow_x(struct widget_instance *strip, int side, float width, float limit_x0,
+	float limit_x1, float *x)
+{
+	struct halo_ui_grid shape = halo_ui_map_grid();
+	short count;
+
+	if (!map_grid_is_shown(strip))
+		return FALSE;
+	count = map_step_count();
+	if (!halo_ui_grid_can_step(&shape, side, map_list.strip.drag.offset, count))
+		return FALSE;
+	*x = halo_ui_grid_arrow_x(&shape, side, map_list.strip.drag.offset, halo_ui_grid_tiles(&shape, count), width,
+		HALO_UI_STRIP_ARROW_GAP, limit_x0, limit_x1);
+	return TRUE;
+}
+
+short *ui_widget_port_strip_arrow_flash(struct widget_instance *strip)
+{
+	return map_grid_is_shown(strip) ? &map_list.strip.arrow_flash : NULL;
+}
+
+/* a click on a large arrow: the strip goes a column that way, as a tap on a peek does, the focus following */
+void ui_widget_port_strip_step(struct widget_instance *strip, int side)
+{
+	struct halo_ui_grid shape = halo_ui_map_grid();
+
+	if (map_grid_is_shown(strip) && halo_ui_grid_holds_focus(map_step_count()))
+		halo_ui_grid_strip_step_toward(&shape, &map_list.strip, side, map_step_count());
+}
+
 /* opens a step at the entry given */
 static void map_step_open(struct widget_instance *list, short step, short entry)
 {

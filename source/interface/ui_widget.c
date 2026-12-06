@@ -1405,6 +1405,22 @@ int ui_widget_port_screen_pointer(
 	struct widget_instance *root,
 	struct halo_ui_pointer *pointer,
 	float dt);
+/* port: a strip that its screen's code scrolls (the map tiles'): whether its large arrow on a side shows, with its
+left edge in menu units for an arrow `width` wide kept within [limit_x0, limit_x1); the mark its last step left for
+the arrows' pressed frame; and a click on an arrow, which steps the strip a column that way
+(port/linux/game/menu_functions.c) */
+boolean ui_widget_port_strip_arrow_x(
+	struct widget_instance *strip,
+	int side,
+	float width,
+	float limit_x0,
+	float limit_x1,
+	float *x);
+short *ui_widget_port_strip_arrow_flash(
+	struct widget_instance *strip);
+void ui_widget_port_strip_step(
+	struct widget_instance *strip,
+	int side);
 /* port: how many rows of a menu file's column list show at once
 (visible_rows=), else 0 (port/linux/game/menu_tags.c) */
 short pc_menu_list_window(
@@ -6584,9 +6600,16 @@ static boolean ui_carousel_card_rect(
 	return TRUE;
 }
 
-/* port: a carousel with more cards than it shows keeps the list's two large arrows on every input but touch
-(a finger drags and taps the peeks), each hidden at the end of the list it cannot step toward; one place says whether they show and where they sit, for drawing and for
-the pointer's targets alike. */
+/* port: a strip's two large arrows (a carousel's, a tile strip's) show on every input but touch: a finger drags
+and taps the peeks */
+static boolean ui_large_arrows_for_input(void)
+{
+	return halo_menu_pointer_controls() != 2;
+}
+
+/* port: a carousel with more cards than it shows keeps the list's two large arrows on every input but touch, each
+hidden at the end of the list it cannot step toward; one place says whether they show and where they sit, for
+drawing and for the pointer's targets alike. */
 static boolean ui_carousel_arrow_bounds(
 	struct widget_instance *list,
 	struct ui_widget_definition *definition,
@@ -6594,7 +6617,7 @@ static boolean ui_carousel_arrow_bounds(
 	int side,
 	rectangle2d *bounds)
 {
-	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || halo_menu_pointer_controls() == 2 ||
+	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || !ui_large_arrows_for_input() ||
 		!halo_ui_carousel_can_step(side, ui_carousel_state(list)->drag.offset / HALO_UI_CAROUSEL_PITCH,
 			list->parameters.list.number_of_items))
 		return FALSE;
@@ -6636,23 +6659,45 @@ static void ui_list_arrow_frames(
 	long *header_frame_index,
 	long *footer_frame_index)
 {
-	short last_list_tab_direction = widget->parameters.list.last_list_tab_direction;
+	/* (every strip's arrows count their pressed frame alike: halo_ui_strip_arrows.h) */
+	halo_ui_strip_arrow_frames(&widget->parameters.list.last_list_tab_direction, header_frame_index, footer_frame_index);
+}
 
-	*header_frame_index = *footer_frame_index = 0;
-	if (last_list_tab_direction)
+/* port: a strip's two large arrows, each at the bounds its strip gives (`arrow_bounds`, one answer for drawing and
+for the pointer's targets: where the arrow on a side is, if it shows at all) in the frame its last
+step left it (`flash`, halo_ui_strip_arrow_frames), drawn after the strip's items so one pushed against the
+screen's edge is not under a peek. The carousel and the tile strip both draw theirs here. */
+static void ui_large_arrows_draw(
+	struct widget_instance *strip,
+	struct ui_widget_definition *definition,
+	rectangle2d *clip_rect,
+	point2d offset,
+	real alpha_modifier,
+	boolean (*arrow_bounds)(struct widget_instance *strip, struct ui_widget_definition *definition, point2d offset,
+		int side, rectangle2d *bounds),
+	short *flash)
+{
+	long frames[2];
+	int side;
+
+	halo_ui_strip_arrow_frames(flash, &frames[0], &frames[1]);
+	for (side = -1; side <= 1; side += 2)
 	{
-		switch (SIGN(last_list_tab_direction))
-		{
-		case -1:
-			widget->parameters.list.last_list_tab_direction = last_list_tab_direction + 1;
-			*header_frame_index = 1;
-			break;
+		rectangle2d bounds;
+		struct bitmap_data *bitmap = bitmap_group_get_bitmap_from_sequence(
+			side < 0 ? definition->list_header_bitmap.index : definition->list_footer_bitmap.index, 0,
+			frames[side > 0]);
+		struct halo_menu_screen screen;
+		rectangle2d reach;
 
-		case 1:
-			widget->parameters.list.last_list_tab_direction = last_list_tab_direction - 1;
-			*footer_frame_index = 1;
-			break;
-		}
+		if (!bitmap || !arrow_bounds(strip, definition, offset, side, &bounds))
+			continue;
+		/* port: an arrow may sit past the strip's clip, out to the screen's edges */
+		halo_screen_menu_screen_rect(TRUE, &screen);
+		reach = clip_rect ? *clip_rect : bounds;
+		reach.x0 = (short)screen.x0;
+		reach.x1 = (short)screen.x1;
+		ui_list_arrow_draw(bitmap, &bounds, &reach, alpha_modifier);
 	}
 }
 
@@ -6663,28 +6708,38 @@ static void ui_carousel_draw_arrows(
 	point2d offset,
 	real alpha_modifier)
 {
-	long frames[2];
-	int side;
+	ui_large_arrows_draw(list, definition, clip_rect, offset, alpha_modifier, ui_carousel_arrow_bounds,
+		&list->parameters.list.last_list_tab_direction);
+}
 
-	ui_list_arrow_frames(list, &frames[0], &frames[1]);
-	for (side = -1; side <= 1; side += 2)
-	{
-		rectangle2d bounds;
-		struct bitmap_data *bitmap = bitmap_group_get_bitmap_from_sequence(
-			side < 0 ? definition->list_header_bitmap.index : definition->list_footer_bitmap.index, 0,
-			frames[side > 0]);
-		struct halo_menu_screen screen;
-		rectangle2d reach;
+/* port: a strip of tiles (halo_menu_meta.h's strip) with a header and a footer bitmap has the carousel's two large
+arrows: the bitmaps and bounds give their art, size and height, and the screen's code that scrolls the strip says
+whether each shows and where (ui_widget_port_strip_arrow_x), on every input but touch. */
+static boolean ui_strip_arrow_bounds(
+	struct widget_instance *strip,
+	struct ui_widget_definition *definition,
+	point2d offset,
+	int side,
+	rectangle2d *bounds)
+{
+	struct halo_menu_screen screen;
+	long width;
+	float x;
 
-		if (!bitmap || !ui_carousel_arrow_bounds(list, definition, offset, side, &bounds))
-			continue;
-		/* port: an arrow may sit past the strip's clip, out to the screen's edges */
-		halo_screen_menu_screen_rect(TRUE, &screen);
-		reach = clip_rect ? *clip_rect : bounds;
-		reach.x0 = (short)screen.x0;
-		reach.x1 = (short)screen.x1;
-		ui_list_arrow_draw(bitmap, &bounds, &reach, alpha_modifier);
-	}
+	if (!ui_large_arrows_for_input())
+		return FALSE;
+	*bounds = side < 0 ? definition->list_header_bounds : definition->list_footer_bounds;
+	width = bounds->x1 - bounds->x0;
+	halo_screen_menu_screen_rect(TRUE, &screen);
+	/* (the strip's arithmetic is in the menu's units, without the screen's offset) */
+	if (width <= 0 || !ui_widget_port_strip_arrow_x(strip, side, (float)width,
+		(float)(screen.safe_x0 - offset.x), (float)(screen.safe_x1 - offset.x), &x))
+		return FALSE;
+	bounds->x0 = (short)roundf(x + offset.x);
+	bounds->x1 = (short)(bounds->x0 + width);
+	bounds->y0 += offset.y + strip->vertical_offset;
+	bounds->y1 += offset.y + strip->vertical_offset;
+	return bounds->y0 < bounds->y1;
 }
 
 static void widget_instance_render_spinner_list(
@@ -6923,6 +6978,8 @@ enum ui_mouse_target_kind
 	click selects its absolute item and presses A once */
 	_ui_mouse_target_list_slot,
 	_ui_mouse_target_carousel_peek,
+	/* a large arrow of a strip its screen's code scrolls (the map tiles'): a click steps the strip that way */
+	_ui_mouse_target_strip_arrow,
 	/* a button's icon and label in a screen's key: a click presses it */
 	_ui_mouse_target_button,
 	/* an action drawn outside the widget tree (the scores' QUIT and PICK GAME): it has no widget, and a click is
@@ -7204,6 +7261,32 @@ static void ui_mouse_list_directions(
 	short *back,
 	short *forward);
 
+/* port: a strip's two large arrows are targets where they are drawn (one answer, its arrow_bounds); a click on
+one steps the strip once that way */
+static void ui_mouse_note_large_arrows(
+	struct widget_instance *strip,
+	point2d offset,
+	boolean (*arrow_bounds)(struct widget_instance *strip, struct ui_widget_definition *definition, point2d offset,
+		int side, rectangle2d *bounds),
+	short kind)
+{
+	int side;
+
+	for (side = -1; side <= 1; side += 2)
+	{
+		rectangle2d arrow;
+		if (ui_mouse_target_count < UI_MOUSE_MAXIMUM_TARGETS &&
+			arrow_bounds(strip, ui_widget_definition_get(strip->definition_tag_index), offset, side, &arrow))
+		{
+			struct ui_mouse_target *target = &ui_mouse_targets[ui_mouse_target_count++];
+			target->widget = strip;
+			target->bounds = arrow;
+			target->kind = kind;
+			target->button_index = side;
+		}
+	}
+}
+
 /* port: the clipped portion of an adjacent item scrolls the strip; the
 visible card supplies its full height rather than a small arrow hit area. */
 static void ui_mouse_note_carousel_peeks(
@@ -7213,23 +7296,10 @@ static void ui_mouse_note_carousel_peeks(
 	struct ui_carousel_state *state = ui_carousel_state(list);
 	int count = list->parameters.list.number_of_items;
 	int begin, end, item;
-	int side;
 	if (!list->child || count <= 3)
 		return;
 	/* port: the large arrows step the strip once, as a peek tap does */
-	for (side = -1; side <= 1; side += 2)
-	{
-		rectangle2d arrow;
-		if (ui_mouse_target_count < UI_MOUSE_MAXIMUM_TARGETS &&
-			ui_carousel_arrow_bounds(list, ui_widget_definition_get(list->definition_tag_index), offset, side, &arrow))
-		{
-			struct ui_mouse_target *target = &ui_mouse_targets[ui_mouse_target_count++];
-			target->widget = list;
-			target->bounds = arrow;
-			target->kind = _ui_mouse_target_carousel_peek;
-			target->button_index = side;
-		}
-	}
+	ui_mouse_note_large_arrows(list, offset, ui_carousel_arrow_bounds, _ui_mouse_target_carousel_peek);
 	halo_ui_carousel_visible_range(state->drag.offset / HALO_UI_CAROUSEL_PITCH, count, &begin, &end);
 	for (item = begin; item < end; item++)
 	{
@@ -9727,6 +9797,10 @@ static void ui_widgets_process_mouse(
 					halo_ui_pointer_feedback(1);
 					ui_carousel_peek(target->widget, target->button_index);
 					break;
+				case _ui_mouse_target_strip_arrow:
+					halo_ui_pointer_feedback(1);
+					ui_widget_port_strip_step(target->widget, target->button_index);
+					break;
 				case _ui_mouse_target_button:
 					halo_ui_pointer_feedback(2);
 					ui_mouse_press(target->button_index);
@@ -10172,6 +10246,14 @@ static void ui_strip_render(
 	ui_carousel_clip = &frame;
 	widget_instance_render_recursive(strip, &clip, offset, focus, use_nifty_plasma_fx);
 	ui_carousel_clip = saved_clip;
+	/* port: its large arrows, if it has them, after its tiles, and where they are for the pointer */
+	if (strip->visible && definition->list_header_bitmap.index != NONE && ui_widget_port_strip_arrow_flash(strip))
+	{
+		ui_large_arrows_draw(strip, definition, clip_rect, offset, widget_instance_get_cumulative_alpha_modifier(strip),
+			ui_strip_arrow_bounds, ui_widget_port_strip_arrow_flash(strip));
+		if (ui_mouse_noting_targets)
+			ui_mouse_note_large_arrows(strip, offset, ui_strip_arrow_bounds, _ui_mouse_target_strip_arrow);
+	}
 }
 
 /* port: whether a widget's background is a full-screen fill, which reaches the

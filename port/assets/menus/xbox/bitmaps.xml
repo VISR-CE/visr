@@ -4,6 +4,14 @@
 	<bitmap name="xbox/bitmaps/alert_bkd">
 		<frame png="pictures/shell/bitmaps/alert_bkd__0.png" width="256" height="256" map="ui\shell\bitmaps\alert_bkd" index="0" />
 	</bitmap>
+	<bitmap name="xbox/bitmaps/arrow_big_left">
+		<frame png="pictures/shell/bitmaps/arrow_sm_left__0.png" width="32" height="256" map="ui\shell\bitmaps\arrow_big_left" index="0" />
+		<frame png="pictures/shell/bitmaps/arrow_sm_left__1.png" width="32" height="256" map="ui\shell\bitmaps\arrow_big_left" index="1" />
+	</bitmap>
+	<bitmap name="xbox/bitmaps/arrow_big_right">
+		<frame png="pictures/shell/bitmaps/arrow_sm_right__0.png" width="32" height="256" map="ui\shell\bitmaps\arrow_big_right" index="0" />
+		<frame png="pictures/shell/bitmaps/arrow_sm_right__1.png" width="32" height="256" map="ui\shell\bitmaps\arrow_big_right" index="1" />
+	</bitmap>
 	<bitmap name="xbox/bitmaps/arrow_sm_down">
 		<frame png="pictures/shell/bitmaps/arrow_sm_down__0.png" width="16" height="16" />
 		<frame png="pictures/shell/bitmaps/arrow_sm_down__1.png" width="16" height="16" />

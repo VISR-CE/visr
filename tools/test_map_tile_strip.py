@@ -260,6 +260,162 @@ def test_the_strips_arithmetic_and_pointer_rules(tmp_path=None):
         subprocess.run([str(binary)], check=True)
 
 
+STRIP_ARROWS_PREAMBLE = r'''
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "halo_ui_strip_arrows.h"
+typedef int boolean;
+typedef float real;
+#define TRUE 1
+#define FALSE 0
+#define NONE (-1)
+typedef struct { short y0, x0, y1, x1; } rectangle2d;
+typedef struct { short x, y; } point2d;
+struct tag_reference { long index; };
+struct ui_widget_definition { rectangle2d bounds, list_header_bounds, list_footer_bounds;
+	struct tag_reference list_header_bitmap, list_footer_bitmap; };
+struct widget_instance { int definition_tag_index; short horizontal_offset, vertical_offset; };
+struct bitmap_data { int frame; int side; };
+static struct ui_widget_definition definition;
+static struct ui_widget_definition *ui_widget_definition_get(int index) { (void)index; return &definition; }
+struct halo_menu_screen { long x0, y0, x1, y1, safe_x0, safe_y0, safe_x1, safe_y1; };
+static void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen)
+{ (void)zoomed; *screen = (struct halo_menu_screen){ -60, 0, 700, 480, -50, 0, 690, 480 }; }
+static int controls;
+static int halo_menu_pointer_controls(void) { return controls; }
+enum { _ui_mouse_target_carousel_peek = 3, _ui_mouse_target_strip_arrow = 4 };
+struct ui_mouse_target { struct widget_instance *widget; rectangle2d bounds; short kind, button_index; };
+#define UI_MOUSE_MAXIMUM_TARGETS 8
+static struct ui_mouse_target ui_mouse_targets[UI_MOUSE_MAXIMUM_TARGETS];
+static int ui_mouse_target_count;
+/* the screen's answer (menu_functions.c's, from halo_ui_grid.h): which sides can step, and each arrow's x */
+static int can_left, can_right;
+static float asked_limit_x0, asked_limit_x1;
+static boolean ui_widget_port_strip_arrow_x(struct widget_instance *strip, int side, float width, float limit_x0,
+	float limit_x1, float *x)
+{
+	(void)strip;
+	asked_limit_x0 = limit_x0;
+	asked_limit_x1 = limit_x1;
+	*x = side < 0 ? 10.0f - width : 600.0f;
+	return side < 0 ? can_left : can_right;
+}
+static struct bitmap_data bitmaps[2][2];
+static struct bitmap_data *bitmap_group_get_bitmap_from_sequence(long group, long sequence, long frame)
+{ (void)sequence; return &bitmaps[group][frame]; }
+static struct { int side, frame; rectangle2d bounds; } drawn[4];
+static int drawn_count;
+static void ui_list_arrow_draw(struct bitmap_data *bitmap, rectangle2d *bounds, rectangle2d *clip, real alpha)
+{ (void)clip; (void)alpha; drawn[drawn_count].side = bitmap->side; drawn[drawn_count].frame = bitmap->frame;
+  drawn[drawn_count++].bounds = *bounds; }
+'''
+
+STRIP_ARROWS_CHECKS = r'''
+int main(void)
+{
+	struct widget_instance strip = { 0, 0, 7 };
+	point2d offset = { 40, 3 };
+	short flash = 0;
+	int side, frame;
+
+	for (side = 0; side < 2; side++)
+		for (frame = 0; frame < 2; frame++)
+			bitmaps[side][frame] = (struct bitmap_data){ frame, side ? 1 : -1 };
+	definition.list_header_bitmap.index = 0;
+	definition.list_footer_bitmap.index = 1;
+	definition.list_header_bounds = (rectangle2d){ 131, 0, 301, 18 };
+	definition.list_footer_bounds = (rectangle2d){ 131, 0, 301, 35 };
+	/* the first column, a middle one and the last: only the arrows toward more columns, on every input but touch
+	(controls 2); each the definition's size, at the screen's x for it moved by the screen's offset, its height the
+	definition's moved by the offset and the strip's own */
+	for (controls = 0; controls <= 2; controls++)
+	{
+		int ends[3][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 } }, at;
+
+		for (at = 0; at < 3; at++)
+		{
+			can_left = ends[at][0];
+			can_right = ends[at][1];
+			ui_mouse_target_count = drawn_count = 0;
+			ui_large_arrows_draw(&strip, &definition, NULL, offset, 1.0f, ui_strip_arrow_bounds, &flash);
+			ui_mouse_note_large_arrows(&strip, offset, ui_strip_arrow_bounds, _ui_mouse_target_strip_arrow);
+			assert(drawn_count == ui_mouse_target_count);
+			assert(drawn_count == (controls == 2 ? 0 : can_left + can_right));
+			for (int index = 0; index < ui_mouse_target_count; index++)
+			{
+				struct ui_mouse_target *target = &ui_mouse_targets[index];
+				rectangle2d bounds = target->bounds;
+
+				assert(target->widget == &strip && target->kind == _ui_mouse_target_strip_arrow);
+				assert(target->button_index == drawn[index].side);
+				assert(bounds.x0 == drawn[index].bounds.x0 && bounds.y0 == drawn[index].bounds.y0);
+				assert(bounds.y0 == 131 + 3 + 7 && bounds.y1 == 301 + 3 + 7);
+				if (target->button_index < 0)
+					assert(can_left && bounds.x0 == 10 - 18 + 40 && bounds.x1 - bounds.x0 == 18);
+				else
+					assert(can_right && bounds.x0 == 600 + 40 && bounds.x1 - bounds.x0 == 35);
+			}
+			/* (the screen is asked within the safe area, in the strip's units: without the screen's offset) */
+			if (controls != 2)
+				assert(asked_limit_x0 == -50 - 40 && asked_limit_x1 == 690 - 40);
+		}
+	}
+	/* a step's mark draws its side's arrow pressed, then at rest */
+	controls = 0;
+	can_left = can_right = 1;
+	flash = halo_ui_strip_arrow_flash(1);
+	drawn_count = 0;
+	ui_large_arrows_draw(&strip, &definition, NULL, offset, 1.0f, ui_strip_arrow_bounds, &flash);
+	assert(drawn_count == 2 && drawn[0].side == -1 && drawn[0].frame == 0 && drawn[1].side == 1 && drawn[1].frame == 1);
+	flash = 0;
+	drawn_count = 0;
+	ui_large_arrows_draw(&strip, &definition, NULL, offset, 1.0f, ui_strip_arrow_bounds, &flash);
+	assert(drawn[0].frame == 0 && drawn[1].frame == 0);
+	puts("strip arrows probe: ok");
+	return 0;
+}
+'''
+
+
+def test_the_strips_arrows_in_the_engine(tmp_path=None):
+    """The tile strip's large arrows as ui_widget.c draws them and makes them targets: the carousel's drawing
+    (ui_large_arrows_draw) and target noting (ui_mouse_note_large_arrows), with the strip's bounds
+    (ui_strip_arrow_bounds): an arrow only toward more columns, at both ends and in the middle, on every input but
+    touch, each where the screen's code puts it (halo_ui_grid_arrow_x, checked in menu_grid_probe.c), drawn and
+    clickable in the same place, pressed after a step that way."""
+    widget = (ROOT / 'source/interface/ui_widget.c').read_text()
+    names = ('ui_large_arrows_for_input', 'ui_strip_arrow_bounds', 'ui_large_arrows_draw', 'ui_mouse_note_large_arrows')
+    program = '\n'.join((STRIP_ARROWS_PREAMBLE,
+                         *(source.function_in(widget, name, 'ui_widget.c') for name in names), STRIP_ARROWS_CHECKS))
+    source.assert_extraction_closed(widget, program, names, 'ui_widget.c')
+    with tempfile.TemporaryDirectory() as scratch:
+        probe = Path(tmp_path or scratch) / 'strip-arrows-probe.c'
+        binary = probe.with_suffix('')
+        probe.write_text(program)
+        cc.build([probe], output=binary, includes=[ROOT / 'port/runtime/include'], extra_warnings=True,
+                 sanitize=True, options=['-O2'])
+        subprocess.run([str(binary)], check=True)
+
+
+def test_the_strips_arrows_are_drawn_after_its_tiles_and_step_it():
+    """A strip draws its arrows after its tiles, as the carousel draws its after its cards (one pushed against the
+    screen's edge would otherwise sit under a peek); a click on one goes to the screen's code, which steps the strip
+    a column with the rule a tap on a peek uses, and the screen's answers come from halo_ui_grid.h."""
+    widget = ROOT / 'source/interface/ui_widget.c'
+    render = source.function(widget, 'ui_strip_render')
+    assert source.calls_in_order(render, 'widget_instance_render_recursive(strip', 'ui_large_arrows_draw(strip',
+                                 'ui_mouse_note_large_arrows(strip'), 'the arrows draw after the tiles'
+    source.assert_reaches(widget, 'ui_widgets_process_mouse', 'ui_widget_port_strip_step(', depth=0)
+    functions = ROOT / 'port/linux/game/menu_functions.c'
+    source.assert_reaches(functions, 'ui_widget_port_strip_arrow_x', 'halo_ui_grid_can_step(', depth=0)
+    source.assert_reaches(functions, 'ui_widget_port_strip_arrow_x', 'halo_ui_grid_arrow_x(', depth=0)
+    source.assert_reaches(functions, 'ui_widget_port_strip_step', 'halo_ui_grid_strip_step_toward(', depth=0)
+    source.assert_reaches(ROOT / 'port/runtime/include/halo_ui_grid.h', 'halo_ui_grid_tap',
+                          'halo_ui_grid_strip_step_toward(', depth=0)
+
+
 if __name__ == '__main__':
     for name, test in sorted(globals().items()):
         if name.startswith('test_'):

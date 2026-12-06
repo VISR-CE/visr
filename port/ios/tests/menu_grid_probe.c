@@ -469,6 +469,99 @@ static void check_placeholders(struct halo_ui_grid const *grid, int is_map)
 	}
 }
 
+/* The strip's two large arrows (halo_ui_grid_can_step, halo_ui_grid_arrow_x; the carousel's rules,
+halo_ui_strip_arrows.h): at the first column only the right one shows, at the last only the left one, in the middle
+both; a strip that fits a page, placeholders and all, shows neither. Each sits `gap` outside the outermost column in
+view, a peek's part inside the frame included, and never past the limits. A step marks the arrow on its side
+pressed for a while, and a click on an arrow (halo_ui_grid_strip_step_toward) moves the strip one column. */
+static void check_arrows(struct halo_ui_grid const *grid)
+{
+	struct halo_ui_grid_rect frame = halo_ui_grid_frame(grid), whole = halo_ui_grid_whole(grid);
+	float pitch = halo_ui_grid_pitch_x(grid), width = 18.0f, gap = HALO_UI_STRIP_ARROW_GAP;
+	int page = halo_ui_grid_page(grid), count, first, side;
+
+	for (count = 0; count <= page + 4 * grid->rows; count++)
+	{
+		int last = halo_ui_grid_max_first(grid, count), tiles = halo_ui_grid_tiles(grid, count);
+
+		for (first = 0; first <= last; first++)
+		{
+			float scroll = (float)first * pitch;
+			float left = halo_ui_grid_arrow_x(grid, -1, scroll, tiles, width, gap, -1000.0f, 1000.0f);
+			float right = halo_ui_grid_arrow_x(grid, 1, scroll, tiles, width, gap, -1000.0f, 1000.0f);
+
+			/* the left one only past the first column, the right one only short of the last */
+			assert(halo_ui_grid_can_step(grid, -1, scroll, count) == (first > 0));
+			assert(halo_ui_grid_can_step(grid, 1, scroll, count) == (first < last));
+			/* each sits gap outside what shows: at the first column the left edge is the first whole column's
+			(nothing peeks on that side), past it the frame's edge or the left of the column peeking in, whichever
+			is further in. Mirrored on the right. */
+			{
+				int columns = halo_ui_grid_column_count(grid, tiles), column;
+				float shown_left = whole.x, shown_right = whole.x + whole.width;
+
+				for (column = 0; column < columns; column++)
+				{
+					float x = grid->x + (float)column * pitch - scroll;
+
+					if (x + grid->tile_width > frame.x && x < frame.x + frame.width)
+					{
+						shown_left = x < shown_left ? x : shown_left;
+						shown_right = x + grid->tile_width > shown_right ? x + grid->tile_width : shown_right;
+					}
+				}
+				shown_left = shown_left < frame.x ? frame.x : shown_left;
+				shown_right = shown_right > frame.x + frame.width ? frame.x + frame.width : shown_right;
+				assert(left + width + gap == shown_left && right - gap == shown_right);
+				assert((first > 0) == (shown_left < whole.x) && (first < last) == (shown_right > whole.x + whole.width));
+			}
+			/* the limits win */
+			assert(halo_ui_grid_arrow_x(grid, -1, scroll, tiles, width, gap, left + 5.0f, 1000.0f) == left + 5.0f);
+			assert(halo_ui_grid_arrow_x(grid, 1, scroll, tiles, width, gap, -1000.0f, right + width - 5.0f) ==
+				right - 5.0f);
+		}
+		/* (a strip that fits a page has nowhere to go: its placeholders never scroll it) */
+		if (count <= page)
+			assert(last == 0 && !halo_ui_grid_can_step(grid, -1, 0.0f, count) &&
+				!halo_ui_grid_can_step(grid, 1, 0.0f, count));
+		/* past either end there is nowhere to go either */
+		assert(!halo_ui_grid_can_step(grid, -1, -pitch, count));
+		assert(!halo_ui_grid_can_step(grid, 1, (float)(last + 1) * pitch, count));
+		/* between two columns, mid-glide, the arrow toward an end still to reach shows */
+		if (last > 0)
+			assert(halo_ui_grid_can_step(grid, -1, 0.5f * pitch, count) &&
+				halo_ui_grid_can_step(grid, 1, ((float)last - 0.5f) * pitch, count));
+	}
+	/* a click on an arrow: one column that way, never past an end, and that side's arrow drawn pressed */
+	count = page + 3 * grid->rows;
+	for (side = -1; side <= 1; side += 2)
+	{
+		struct halo_ui_grid_strip strip;
+		long left_frame, right_frame;
+		int drawn;
+
+		strip_at(grid, &strip, 1, count);
+		strip.arrow_flash = 0;
+		halo_ui_grid_strip_step_toward(grid, &strip, side, count);
+		assert(strip.first == 1 + side && strip.drag.target == (float)(1 + side) * pitch);
+		halo_ui_strip_arrow_frames(&strip.arrow_flash, &left_frame, &right_frame);
+		assert(left_frame == (side < 0) && right_frame == (side > 0));
+		/* (pressed for exactly HALO_UI_STRIP_ARROW_FLASH drawings, then at rest) */
+		for (drawn = 1; drawn < HALO_UI_STRIP_ARROW_FLASH; drawn++)
+		{
+			halo_ui_strip_arrow_frames(&strip.arrow_flash, &left_frame, &right_frame);
+			assert(left_frame == (side < 0) && right_frame == (side > 0));
+		}
+		halo_ui_strip_arrow_frames(&strip.arrow_flash, &left_frame, &right_frame);
+		assert(left_frame == 0 && right_frame == 0 && strip.arrow_flash == 0);
+		/* at an end a step goes nowhere and marks nothing */
+		strip_at(grid, &strip, side < 0 ? 0 : halo_ui_grid_max_first(grid, count), count);
+		strip.arrow_flash = 0;
+		halo_ui_grid_strip_step_toward(grid, &strip, side, count);
+		assert(strip.arrow_flash == 0 && strip.first == (side < 0 ? 0 : halo_ui_grid_max_first(grid, count)));
+	}
+}
+
 int main(void)
 {
 	struct halo_ui_grid map = halo_ui_map_grid();
@@ -493,6 +586,7 @@ int main(void)
 		check_shape(&shapes[index]);
 		check_focus(&shapes[index]);
 		check_placeholders(&shapes[index], index == 0);
+		check_arrows(&shapes[index]);
 		check_pointer(&shapes[index], 0);
 		check_pointer(&shapes[index], 1);
 	}

@@ -22,6 +22,7 @@ to the focus, with the drag's own physics (halo_ui_drag.h).
 
 #include "../../linux/include/menu_geometry.h"
 #include "halo_ui_drag.h"
+#include "halo_ui_strip_arrows.h"
 
 struct halo_ui_grid
 {
@@ -259,6 +260,33 @@ static inline void halo_ui_grid_visible_columns(struct halo_ui_grid const *grid,
 	*end = high < 0 ? 0 : high > columns ? columns : high;
 }
 
+/* Whether a step of a column toward a side (-1 left, 1 right) has anywhere to go from this scroll: the strip's two
+large arrows show only then (halo_ui_strip_can_step, as the carousel's). Only real items count; placeholders never
+make a strip scroll. */
+static inline int halo_ui_grid_can_step(struct halo_ui_grid const *grid, int side, float scroll, int count)
+{
+	return halo_ui_grid_valid(grid) && isfinite(scroll) &&
+		halo_ui_strip_can_step(side, scroll / halo_ui_grid_pitch_x(grid), (float)halo_ui_grid_max_first(grid, count));
+}
+
+/* The left edge of the large arrow on a side: outside the outermost visible column, a peek included, never past
+the strip's frame or the limits given (halo_ui_strip_arrow_x, as the carousel's). `tiles` is the tiles drawn
+(halo_ui_grid_tiles), so the arrows hug what shows. */
+static inline float halo_ui_grid_arrow_x(struct halo_ui_grid const *grid, int side, float scroll, int tiles,
+	float width, float gap, float limit_x0, float limit_x1)
+{
+	struct halo_ui_grid_rect frame = halo_ui_grid_frame(grid);
+	float pitch = halo_ui_grid_pitch_x(grid);
+	int begin, end;
+
+	halo_ui_grid_visible_columns(grid, scroll, tiles, &begin, &end);
+	if (begin >= end)
+		begin = 0, end = 1;
+	return halo_ui_strip_arrow_x(side, grid->x + (float)begin * pitch - scroll,
+		grid->x + (float)(end - 1) * pitch - scroll + grid->tile_width, frame.x, frame.x + frame.width,
+		width, gap, limit_x0, limit_x1);
+}
+
 /* A whole tile takes a tap as its own; a peek only moves the strip toward it. */
 static inline int halo_ui_grid_tile_whole(struct halo_ui_grid const *grid, int index, float scroll)
 {
@@ -306,6 +334,8 @@ struct halo_ui_grid_strip
 	int captured, was_held;
 	/* the focus goes along with a strip the pointer moved, once it is at rest */
 	int follow;
+	/* the last step's mark for the large arrows' pressed frame (halo_ui_strip_arrow_frames) */
+	short arrow_flash;
 };
 
 /* one frame of the pointer, in menu units (halo_ui_pointer.h's, as the screen's code passes it on) */
@@ -337,6 +367,15 @@ static inline void halo_ui_grid_strip_reset(struct halo_ui_grid const *grid, str
 	strip->first = halo_ui_grid_first_for(grid, index, count, 0);
 	halo_ui_drag_reset(&strip->drag, (float)strip->first * halo_ui_grid_pitch_x(grid));
 	strip->captured = strip->was_held = strip->follow = 0;
+	strip->arrow_flash = 0;
+}
+
+/* the strip's first whole column becomes `first`; a change marks the arrow on that side as pressed */
+static inline void halo_ui_grid_strip_move_first(struct halo_ui_grid_strip *strip, int first)
+{
+	if (first != strip->first)
+		strip->arrow_flash = halo_ui_strip_arrow_flash(first - strip->first);
+	strip->first = first;
 }
 
 /* The strip glides to where the item is whole (the d-pad's), the focus already on it. */
@@ -344,7 +383,7 @@ static inline void halo_ui_grid_strip_reveal(struct halo_ui_grid const *grid, st
 	int index, int count)
 {
 	strip->follow = 0;
-	strip->first = halo_ui_grid_first_for(grid, index, count, strip->first);
+	halo_ui_grid_strip_move_first(strip, halo_ui_grid_first_for(grid, index, count, strip->first));
 	halo_ui_drag_glide(&strip->drag, (float)strip->first * halo_ui_grid_pitch_x(grid));
 }
 
@@ -353,9 +392,18 @@ static inline void halo_ui_grid_strip_glide(struct halo_ui_grid const *grid, str
 	int first, int count)
 {
 	int maximum = halo_ui_grid_max_first(grid, count);
-	strip->first = first < 0 ? 0 : first > maximum ? maximum : first;
+	halo_ui_grid_strip_move_first(strip, first < 0 ? 0 : first > maximum ? maximum : first);
 	strip->follow = 1;
 	halo_ui_drag_glide(&strip->drag, (float)strip->first * halo_ui_grid_pitch_x(grid));
+}
+
+/* The strip glides one column toward a side (-1 left, 1 right) from where it is going: a tap on a peek, or a
+click on a large arrow. */
+static inline void halo_ui_grid_strip_step_toward(struct halo_ui_grid const *grid, struct halo_ui_grid_strip *strip,
+	int side, int count)
+{
+	halo_ui_grid_strip_glide(grid, strip,
+		halo_ui_grid_settled_first(grid, strip->drag.target, count) + (side < 0 ? -1 : 1), count);
 }
 
 /* Each frame: the strip moves on, and the focused item is returned: the one given, or, when a strip the pointer
@@ -396,7 +444,7 @@ static inline void halo_ui_grid_tap(struct halo_ui_grid const *grid, struct halo
 	else
 	{
 		int first = halo_ui_grid_settled_first(grid, strip->drag.target, count);
-		halo_ui_grid_strip_glide(grid, strip, first + (halo_ui_grid_column(grid, hit) < first ? -1 : 1), count);
+		halo_ui_grid_strip_step_toward(grid, strip, halo_ui_grid_column(grid, hit) < first ? -1 : 1, count);
 		result->stepped = 1;
 	}
 }

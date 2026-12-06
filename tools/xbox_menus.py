@@ -83,6 +83,8 @@ MP_PAGES = tuple('main_menu.multiplayer_type_select.' + name for name in (
 SERVER_BLUE = '#FF0080FF'
 # ui.map has the left and right arrows only: the up and down arrows (scroll
 # cues, sort arrows) are PC redraws with PNG frames.
+# The card carousel's large arrows, left and right (ui.map's own; the PC art has none)
+LARGE_ARROWS = ('bitmaps/arrow_big_left', 'bitmaps/arrow_big_right')
 # PC-only redraws have PNG frames; only these shared names exist in ui.map.
 MAP_BITMAPS = {'gradient', 'list_field', 'list_item_bkd_top', 'list_item_bkd',
                'semi_transparent_grey', 'alert_bkd', 'arrow_big_left', 'arrow_big_right',
@@ -939,6 +941,16 @@ def bitmap_document(assets, names):
                 ET.SubElement(bitmap, 'frame', map=name, index='0',
                               png='pictures/shell/bitmaps/game_type_grafix__5.png', width='256', height='128')
             continue
+        if name in LARGE_ARROWS:
+            # ui.map's carousel arrows: two frames, at rest and pressed; a game map without them draws the small
+            # arrows' frames in their place
+            side = name.rsplit('_', 1)[-1]
+            bitmap = ET.SubElement(root, 'bitmap', name='xbox/' + name)
+            for index in range(2):
+                ET.SubElement(bitmap, 'frame', png=f'pictures/shell/bitmaps/arrow_sm_{side}__{index}.png',
+                              width='32', height='256', map='ui\\shell\\' + name.replace('/', '\\'),
+                              index=str(index))
+            continue
         bitmap = deepcopy(source_bitmaps[name])
         if not name.startswith('pause/'):
             bitmap.set('name', 'xbox/' + name)
@@ -1407,10 +1419,10 @@ def map_screen_layout(root, widgets, shared, bitmaps):
             for c in e.findall('child'):
                 c.set('x', '0')
                 c.set('y', '0')
-    map_tile_strip(root, widgets, rows, base, copy)
+    map_tile_strip(root, widgets, rows, base, copy, bitmaps)
 
 
-def map_tile_strip(root, widgets, rows, base, copy):
+def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
     """The map picker's tile strip (menu_geometry MAP_GRID_*; the arithmetic is halo_ui_grid.h's, and the map list's
     code in menu_functions.c says which map each tile shows and where it is as the strip moves). The strip is one
     child of the list, after the chooser: a frame (strip="fade") that clips its tiles and fades the columns peeking
@@ -1426,9 +1438,16 @@ def map_tile_strip(root, widgets, rows, base, copy):
             handler = ET.SubElement(rows, 'on', event=event)
         handler.set('run', 'port map grid ' + event)
     rows.set('flags', 'pass_unhandled_to_focused_child')
+    # (the carousel's large arrows, where more columns lie that way: the engine draws a strip's header and footer
+    # bitmaps as them, and the list's code says when each shows and where)
+    arrow_top, arrow_bottom = g.MAP_GRID_ARROW_Y, g.MAP_GRID_ARROW_Y + g.CAROUSEL_ARROW_HEIGHT
     grid = widget(root, base + '/map_grid', left=g.MAP_GRID_X - g.MAP_GRID_PEEK, top=g.MAP_GRID_Y,
                   width=g.MAP_GRID_WIDTH + 2 * g.MAP_GRID_PEEK, height=g.MAP_GRID_HEIGHT,
-                  flags='pass_unhandled_to_focused_child', strip='fade')
+                  flags='pass_unhandled_to_focused_child', strip='fade',
+                  header_bitmap=bitmap_ref(LARGE_ARROWS[0], bitmaps),
+                  footer_bitmap=bitmap_ref(LARGE_ARROWS[1], bitmaps),
+                  header_bounds=f'{arrow_top} 0 {arrow_bottom} {g.CAROUSEL_ARROW_LEFT_WIDTH}',
+                  footer_bounds=f'{arrow_top} 0 {arrow_bottom} {g.CAROUSEL_ARROW_RIGHT_WIDTH}')
     # (placed by its own bounds: a strip is not a row on the list's pitch)
     child(rows, grid.get('name'))
     picture = widgets[base + '/mp_map_right_pic']

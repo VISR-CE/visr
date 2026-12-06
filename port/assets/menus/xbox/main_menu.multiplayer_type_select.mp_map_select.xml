@@ -201,7 +201,7 @@
 	</strings>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/replay_level_right_name" type="text" controller="1" left="323" top="115" width="254" height="22" string_list="xbox/main_menu/multiplayer_type_select/mp_map_select/map_list_one_line" string_index="2" font="ui\small_ui" color="#FF2896FF" text_y="3">
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid" left="-17" top="116" width="674" height="200" flags="pass_unhandled_to_focused_child" strip="fade">
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid" left="-17" top="116" width="674" height="200" flags="pass_unhandled_to_focused_child" strip="fade" header_bitmap="xbox/bitmaps/arrow_big_left" footer_bitmap="xbox/bitmaps/arrow_big_right" header_bounds="131 0 301 18" footer_bounds="131 0 301 35">
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_tile_0" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_tile_1" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_tile_2" />
