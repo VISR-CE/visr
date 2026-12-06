@@ -1,7 +1,9 @@
-/* Probe for halo_ui_map_tabs.h: the Map screen's chip row with 0, 1 and 9 custom maps of each family: CUSTOM's state
-follows the family chosen, the kind listed is always of the family the chip says, a choice in one group leaves the
-other's, and the starting selection is the remembered one, settled, or MULTIPLAYER and ORIGINAL on a first visit.
-Run by tools/test_chip_rows.py. */
+/* Probe for halo_ui_map_tabs.h: the Map screen's chip row from every entry (a host's CREATE, a host between rounds of
+a co-op or a multiplayer game, split screen, LOAD LEVEL's CUSTOM CAMPAIGN card) with 0, 1 and 9 custom maps of each
+family: the tabs offered are the entry's and no others, CUSTOM's state follows the family chosen, the kind listed is
+always of the family the chip says, a choice in one group leaves the other's, the family group hides only for the
+custom campaign entry, only a host's CREATE remembers, and the starting selection is the remembered one where the entry
+offers it, settled, else the entry's first tabs. Run by tools/test_chip_rows.py. */
 #include <stdio.h>
 #include <string.h>
 
@@ -31,50 +33,84 @@ static int kind_custom(int kind)
 	return kind >= KIND_CUSTOM_CAMPAIGN;
 }
 
-/* what holds after every change, in any context */
-static void check_settled(struct halo_ui_chip_row const *row, struct halo_map_tabs_context const *context)
+/* the families each entry offers (a bit for each), the sources, and whether the family group shows, as the spec's
+table has them (2026-12-06 select map everywhere) */
+static unsigned offered_families(int entry, int hosted_campaign)
 {
-	int kind = halo_map_tabs_kind(row);
-	int customs = halo_map_tabs_campaign(row) ? context->custom_campaign : context->custom_multiplayer;
+	switch (entry)
+	{
+	case HALO_MAP_TABS_HOST_BETWEEN_ROUNDS: return 1u << (hosted_campaign ? HALO_MAP_TABS_CAMPAIGN : HALO_MAP_TABS_MULTIPLAYER);
+	case HALO_MAP_TABS_SPLIT_SCREEN: return 1u << HALO_MAP_TABS_MULTIPLAYER;
+	case HALO_MAP_TABS_CUSTOM_CAMPAIGN: return 1u << HALO_MAP_TABS_CAMPAIGN;
+	default: return 3u;
+	}
+}
 
-	check(halo_ui_chip_row_valid(row), "the row's invariants hold");
-	check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_FAMILY, HALO_MAP_TABS_CAMPAIGN) &&
-		halo_ui_chip_group_live(row, HALO_MAP_TABS_FAMILY), "both families can always be chosen");
-	check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_SOURCE, HALO_MAP_TABS_CUSTOM) == (customs > 0),
-		"CUSTOM is enabled exactly when the family chosen has custom maps");
-	check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_FAMILY, HALO_MAP_TABS_MULTIPLAYER) &&
-		halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_SOURCE, HALO_MAP_TABS_ORIGINAL), "MULTIPLAYER and ORIGINAL always are");
+static unsigned offered_sources(int entry)
+{
+	return entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN ? 1u << HALO_MAP_TABS_CUSTOM : 3u;
+}
+
+/* what holds after every change, from any entry, in any context */
+static void check_settled(struct halo_ui_chip_row const *row, struct halo_map_tabs_context const *context, int entry,
+	int hosted_campaign)
+{
+	int kind = halo_map_tabs_kind(row), tab;
+	int customs = halo_map_tabs_campaign(row) ? context->custom_campaign : context->custom_multiplayer;
+	unsigned families = offered_families(entry, hosted_campaign), sources = offered_sources(entry);
+
+	check(halo_ui_chip_row_valid(row) || !(sources & 1u), "the row's invariants hold");
+	for (tab = 0; tab < 2; tab++)
+		check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_FAMILY, tab) == ((families >> tab) & 1u),
+			"a family can be chosen exactly when the entry offers it");
+	check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_SOURCE, HALO_MAP_TABS_CUSTOM) ==
+		(customs > 0 && ((sources >> HALO_MAP_TABS_CUSTOM) & 1u)),
+		"CUSTOM is enabled exactly when the entry offers it and the family chosen has custom maps");
+	check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_SOURCE, HALO_MAP_TABS_ORIGINAL) ==
+		((sources >> HALO_MAP_TABS_ORIGINAL) & 1u), "ORIGINAL is enabled exactly when the entry offers it");
+	check((families >> row->group[HALO_MAP_TABS_FAMILY].selected) & 1u, "the family selected is one the entry offers");
 	check(halo_map_tabs_family_agrees(row, kind_campaign(kind)) && !halo_map_tabs_family_agrees(row, !kind_campaign(kind)),
 		"the kind listed is the family the chip says");
 	check(kind_custom(kind) == (row->group[HALO_MAP_TABS_SOURCE].selected == HALO_MAP_TABS_CUSTOM),
 		"the kind listed is the source the chip says");
-	check(!row->hidden, "both groups always show");
+	check(halo_ui_chip_group_hidden(row, HALO_MAP_TABS_FAMILY) == (entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN) &&
+		!halo_ui_chip_group_hidden(row, HALO_MAP_TABS_SOURCE), "the family group hides for the custom campaign entry only");
+	check(halo_map_tabs_remembers(entry) == (entry == HALO_MAP_TABS_HOST), "only a host's CREATE remembers");
 }
 
 static void check_contexts(void)
 {
 	static int const counts[] = { 0, 1, 9 };
-	int campaign, multiplayer, family, source;
+	int entry, hosted, campaign, multiplayer, family, source;
 
+	for (entry = HALO_MAP_TABS_HOST; entry <= HALO_MAP_TABS_CUSTOM_CAMPAIGN; entry++)
+	for (hosted = 0; hosted < 2; hosted++)
 	for (campaign = 0; campaign < 3; campaign++)
 	for (multiplayer = 0; multiplayer < 3; multiplayer++)
 	for (family = -1; family < 2; family++)
 	for (source = -1; source < 2; source++)
 	{
-		struct halo_map_tabs_context context = { counts[campaign], counts[multiplayer] };
+		struct halo_map_tabs_context context = halo_map_tabs_entry_context((enum halo_map_tabs_entry)entry,
+			counts[campaign], counts[multiplayer], hosted);
+		unsigned families = offered_families(entry, hosted);
 		struct halo_ui_chip_row row;
-		int tab;
+		int tab, customs;
 
-		/* the start: remembered, settled; nothing remembered is MULTIPLAYER and ORIGINAL */
+		/* (LOAD LEVEL shows its CUSTOM CAMPAIGN card only with custom campaign maps) */
+		if (entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN && !counts[campaign])
+			continue;
+		/* the start: remembered where the entry offers it, settled; else the entry's first tabs (MULTIPLAYER and
+		ORIGINAL for a host with nothing remembered) */
 		halo_map_tabs_start(&row, &context, family, source);
-		check_settled(&row, &context);
-		check(row.group[HALO_MAP_TABS_FAMILY].selected ==
-			(family == HALO_MAP_TABS_CAMPAIGN ? HALO_MAP_TABS_CAMPAIGN : HALO_MAP_TABS_MULTIPLAYER),
-			"the family starts as remembered, else MULTIPLAYER");
+		check_settled(&row, &context, entry, hosted);
+		check(row.group[HALO_MAP_TABS_FAMILY].selected == (families == 3u ?
+			(family == HALO_MAP_TABS_CAMPAIGN ? HALO_MAP_TABS_CAMPAIGN : HALO_MAP_TABS_MULTIPLAYER) :
+			(families == 1u ? HALO_MAP_TABS_CAMPAIGN : HALO_MAP_TABS_MULTIPLAYER)),
+			"the family starts as remembered, else MULTIPLAYER, or the entry's one family");
+		customs = halo_map_tabs_campaign(&row) ? context.custom_campaign : context.custom_multiplayer;
 		check((row.group[HALO_MAP_TABS_SOURCE].selected == HALO_MAP_TABS_CUSTOM) ==
-			(source == HALO_MAP_TABS_CUSTOM &&
-			(halo_map_tabs_campaign(&row) ? context.custom_campaign : context.custom_multiplayer) > 0),
-			"the source starts as remembered when it can, else ORIGINAL");
+			(entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN || (source == HALO_MAP_TABS_CUSTOM && customs > 0)),
+			"the source starts as remembered when it can, else ORIGINAL; CUSTOM for the custom campaign entry");
 		check(row.last_group == -1, "a start is no choice");
 		/* a choice in each group: the other group's selection stays unless the family leaves CUSTOM with no maps */
 		for (tab = 0; tab < 2; tab++)
@@ -83,7 +119,7 @@ static void check_contexts(void)
 			int chose = halo_ui_chip_select(&row, HALO_MAP_TABS_FAMILY, tab);
 
 			halo_map_tabs_apply(&row, &context);
-			check_settled(&row, &context);
+			check_settled(&row, &context, entry, hosted);
 			check(chose == (tab != before.group[HALO_MAP_TABS_FAMILY].selected &&
 				halo_ui_chip_tab_enabled(&before, HALO_MAP_TABS_FAMILY, tab)), "A chooses an enabled tab not chosen");
 			check(row.group[HALO_MAP_TABS_SOURCE].selected == before.group[HALO_MAP_TABS_SOURCE].selected ||
@@ -92,7 +128,7 @@ static void check_contexts(void)
 			before = row;
 			chose = halo_ui_chip_select(&row, HALO_MAP_TABS_SOURCE, tab);
 			halo_map_tabs_apply(&row, &context);
-			check_settled(&row, &context);
+			check_settled(&row, &context, entry, hosted);
 			check(row.group[HALO_MAP_TABS_FAMILY].selected == before.group[HALO_MAP_TABS_FAMILY].selected,
 				"a source chosen leaves the family");
 			check(!chose || row.last_group == HALO_MAP_TABS_SOURCE, "a choice is the group last acted on");
@@ -102,7 +138,7 @@ static void check_contexts(void)
 
 static void check_rescan(void)
 {
-	struct halo_map_tabs_context context = { 2, 0 };
+	struct halo_map_tabs_context context = halo_map_tabs_entry_context(HALO_MAP_TABS_HOST, 2, 0, 0);
 	struct halo_ui_chip_row row;
 
 	/* CUSTOM CAMPAIGN listed, then the last custom campaign map goes: ORIGINAL CAMPAIGN */

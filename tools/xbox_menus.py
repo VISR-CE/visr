@@ -2413,9 +2413,11 @@ NATIVE_SCREEN_LAYOUTS = {
                                                         'gt_player', 'gt_item', 'gt_indicator', 'advanced_controls')},
     **{name: {'kind': 'K1', 'controller_picture': True}  # Controller art replaces the help box.
        for name in ('controller_edit', 'controller_options')},
-    **{name: {'kind': 'K3'} for name in ('profile_select', 'level_select', 'difficulty', 'split_map', 'split_gametype',
-                                         'gametype_select', 'gametype_type', 'conn_gametype', 'conn_postgame_map',
-                                         'split_postgame_map', 'coop_p1', 'coop_p2', 'settings_profiles', 'profile_color')},
+    **{name: {'kind': 'K3'} for name in ('profile_select', 'level_select', 'difficulty', 'split_gametype',
+                                         'gametype_select', 'gametype_type', 'conn_gametype', 'coop_p1', 'coop_p2',
+                                         'settings_profiles', 'profile_color')},
+    # (split screen's map pick and both picks between rounds open the generated Map screen, MAP_PICKER_SCREENS: K2-B)
+    **{name: {'kind': 'K2-B', 'native': True} for name in ('split_map', 'split_postgame_map', 'conn_postgame_map')},
     **{name: {'kind': 'K4'} for name in ('split_pregame', 'split_profiles', 'conn_profiles', 'conn_pregame')},
     **{name: {'kind': 'K9'} for name in ('main', 'custom_campaign', 'pause_sp_top', 'pause_sp_hub', 'pause_mp_top',
                                          'pause_mp_hub', 'pause_mp_scores')},
@@ -2895,8 +2897,14 @@ SCREEN_REPLACED = (('ui/shell/main_menu/settings_select/multiplayer_setup/playli
 
 
 # (the game's own screens that ours replaces on every platform, the Apple TV too)
-SCREEN_ALWAYS = (('ui/shell/' + MP + '/connected/connected_map_select_wrapper',
-                  'pc/xbox/' + MP + '/connected/connected_map_select_wrapper'),
+# (the game's map pickers, every one: the host's CREATE and its pick between rounds, and split screen's and its pick
+# between rounds, all open the one SELECT MAP screen, whose entry decides its tabs and next step (menu_functions.c's map
+# list; spec 2026-12-06 select map everywhere))
+MAP_PICKER_SCREENS = tuple('ui/shell/' + MP + '/' + name for name in (
+    'connected/connected_map_select_wrapper', 'connected/connected_map_select_postgame_wrapper',
+    'split_screen/splitscreen_map_select_wrapper', 'split_screen/splitscreen_map_select_postgame_wrapper'))
+SCREEN_ALWAYS = tuple((name, 'pc/xbox/' + MP + '/connected/connected_map_select_wrapper')
+                      for name in MAP_PICKER_SCREENS) + (
                 ('ui/shell/' + PE + '/player_profile_edit_screen', 'pc/xbox/settings/settings_screen'),
                 ('ui/shell/main_menu/settings_select/player_setup/player_profile_select_screen',
                  'pc/xbox/settings/settings_screen')) + tuple(

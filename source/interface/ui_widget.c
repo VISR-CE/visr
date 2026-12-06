@@ -702,6 +702,7 @@ long ui_redraw_touch_target_units(void);
 #include "halo_menus.h"
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
 #include "../../port/runtime/include/halo_ui_map_art.h"
+#include "../../port/runtime/include/halo_ui_map_tabs.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
 
 /* ---------- constants */
@@ -5437,6 +5438,9 @@ void display_error_damaged_media(
 	return;
 }
 
+/* port: menu_functions.c's: the entry the Map screen's next visit opens with */
+void ui_widget_port_map_list_entry(int entry);
+
 void network_game_reset_to_pregame_ui(
 	void)
 {
@@ -5467,6 +5471,9 @@ void network_game_reset_to_pregame_ui(
 		if (global_network_game_server_get())
 		{
 			network_game_server_pause_countdown(global_network_game_server_get(), TRUE);
+			/* port: the Map screen opens as the host's pick between rounds, which offers the hosted game's family
+			only (port/runtime/include/halo_ui_map_tabs.h) */
+			ui_widget_port_map_list_entry(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS);
 			/* port: with the PC version's menus, theirs (port/linux/game/menu_tags.c) */
 			if (!ui_widget_load_by_name_or_tag(
 				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"),

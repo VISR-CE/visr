@@ -8,6 +8,9 @@ static char const *const menu_screen_replaced[][2] = {
 };
 static char const *const menu_screen_always[][2] = {
 	{"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper", "pc\\xbox\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"},
+	{"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper", "pc\\xbox\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"},
+	{"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_wrapper", "pc\\xbox\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"},
+	{"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_postgame_wrapper", "pc\\xbox\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"},
 	{"ui\\shell\\main_menu\\settings_select\\player_setup\\player_profile_edit\\player_profile_edit_screen", "pc\\xbox\\settings\\settings_screen"},
 	{"ui\\shell\\main_menu\\settings_select\\player_setup\\player_profile_select_screen", "pc\\xbox\\settings\\settings_screen"},
 	{"ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\playlist_edit\\ctf_edit\\ctf_options_screen", "pc\\xbox\\main_menu\\settings_select\\multiplayer_setup\\playlist_edit\\ctf_edit\\ctf_options_screen"},

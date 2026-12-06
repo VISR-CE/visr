@@ -6,8 +6,10 @@ The Map screen's chip row (LAYOUTS.md "chip row"; spec 2026-12-05 chip tabs, lay
 from one source, so a list never mixes families. These are the row's rules over halo_ui_chip_row.h's state; the Map
 screen's code (port/linux/game/menu_functions.c) applies them, and port/ios/tests/menu_map_tabs_probe.c checks them.
 
-- The Map screen only opens while this machine hosts a game (every CREATE path and the host's postgame map pick), so
-  both families can always be chosen.
+- The picker opens from several places (spec 2026-12-06 select map everywhere), its entry: a host's CREATE (both
+  families), the host's pick between rounds (the hosted game's family only), split screen and its pick between rounds
+  (MULTIPLAYER only) and LOAD LEVEL's CUSTOM CAMPAIGN card (the family group hidden on CAMPAIGN, CUSTOM only). A tab the
+  entry does not offer is grayed, as CUSTOM is with no custom maps; only a host's CREATE remembers the choice.
 - CUSTOM is enabled when the chosen family has custom maps; a family chosen with none while CUSTOM is selected selects
   ORIGINAL (halo_ui_chip_row_settle).
 - The family chip only filters the list: the map chosen still decides whether the hosted game is co-op, and the map's
@@ -29,12 +31,63 @@ enum { HALO_MAP_TABS_FAMILY, HALO_MAP_TABS_SOURCE, HALO_MAP_TABS_GROUPS };
 enum { HALO_MAP_TABS_CAMPAIGN, HALO_MAP_TABS_MULTIPLAYER };
 enum { HALO_MAP_TABS_ORIGINAL, HALO_MAP_TABS_CUSTOM };
 
-/* what the row's state is decided from: the custom maps of each family */
+/* where the picker was opened from (halo_map_tabs_entry_context) */
+enum halo_map_tabs_entry
+{
+	HALO_MAP_TABS_HOST,
+	HALO_MAP_TABS_HOST_BETWEEN_ROUNDS,
+	HALO_MAP_TABS_SPLIT_SCREEN,
+	HALO_MAP_TABS_CUSTOM_CAMPAIGN
+};
+
+/* what the row's state is decided from: the custom maps of each family, the families and sources the entry offers (a
+bit for each tab), and whether the family group is shown */
 struct halo_map_tabs_context
 {
 	int custom_campaign;
 	int custom_multiplayer;
+	unsigned families;
+	unsigned sources;
+	int family_hidden;
 };
+
+/* the context of an entry: the custom maps of each family, and for a host's pick between rounds the hosted game's
+family (whether it is co-op) */
+static inline struct halo_map_tabs_context halo_map_tabs_entry_context(enum halo_map_tabs_entry entry,
+	int custom_campaign, int custom_multiplayer, int hosted_campaign)
+{
+	struct halo_map_tabs_context context;
+
+	context.custom_campaign = custom_campaign;
+	context.custom_multiplayer = custom_multiplayer;
+	context.families = 1u << HALO_MAP_TABS_CAMPAIGN | 1u << HALO_MAP_TABS_MULTIPLAYER;
+	context.sources = 1u << HALO_MAP_TABS_ORIGINAL | 1u << HALO_MAP_TABS_CUSTOM;
+	context.family_hidden = 0;
+	switch (entry)
+	{
+	case HALO_MAP_TABS_HOST_BETWEEN_ROUNDS:
+		context.families = 1u << (hosted_campaign ? HALO_MAP_TABS_CAMPAIGN : HALO_MAP_TABS_MULTIPLAYER);
+		break;
+	case HALO_MAP_TABS_SPLIT_SCREEN:
+		context.families = 1u << HALO_MAP_TABS_MULTIPLAYER;
+		break;
+	case HALO_MAP_TABS_CUSTOM_CAMPAIGN:
+		context.families = 1u << HALO_MAP_TABS_CAMPAIGN;
+		context.sources = 1u << HALO_MAP_TABS_CUSTOM;
+		context.family_hidden = 1;
+		break;
+	default:
+		break;
+	}
+	return context;
+}
+
+/* whether the entry's choice is remembered for the next visit (game.map_family, game.map_source): a host's CREATE
+only, where every tab can be chosen */
+static inline int halo_map_tabs_remembers(enum halo_map_tabs_entry entry)
+{
+	return entry == HALO_MAP_TABS_HOST;
+}
 
 /* a row before its first visit: both groups whole, MULTIPLAYER and ORIGINAL selected */
 static inline struct halo_ui_chip_row halo_map_tabs_row(void)
@@ -56,15 +109,21 @@ static inline int halo_map_tabs_campaign(struct halo_ui_chip_row const *row)
 	return row->group[HALO_MAP_TABS_FAMILY].selected == HALO_MAP_TABS_CAMPAIGN;
 }
 
-/* Which tabs are enabled, from the context: both families always, CUSTOM when the family chosen has custom maps; a
-CUSTOM selected that is disabled now moves to ORIGINAL. Returns a bit for each group whose selection moved. */
+/* Which tabs are enabled, from the context: the families the entry offers, and its sources, CUSTOM only when the
+family chosen has custom maps; a selected tab that is disabled now moves to its group's first enabled one (the family
+first, so the source follows the family it settles on). Returns a bit for each group whose selection moved. */
 static inline unsigned halo_map_tabs_apply(struct halo_ui_chip_row *row, struct halo_map_tabs_context const *context)
 {
-	row->group[HALO_MAP_TABS_FAMILY].enabled = 1u << HALO_MAP_TABS_CAMPAIGN | 1u << HALO_MAP_TABS_MULTIPLAYER;
-	row->group[HALO_MAP_TABS_SOURCE].enabled = 1u << HALO_MAP_TABS_ORIGINAL |
+	unsigned moved;
+
+	row->hidden = context->family_hidden ? 1u << HALO_MAP_TABS_FAMILY : 0u;
+	row->group[HALO_MAP_TABS_FAMILY].enabled = context->families & 3u;
+	row->group[HALO_MAP_TABS_SOURCE].enabled = 0u;
+	moved = halo_ui_chip_row_settle(row);
+	row->group[HALO_MAP_TABS_SOURCE].enabled = context->sources & (1u << HALO_MAP_TABS_ORIGINAL |
 		((halo_map_tabs_campaign(row) ? context->custom_campaign : context->custom_multiplayer) > 0 ?
-		1u << HALO_MAP_TABS_CUSTOM : 0u);
-	return halo_ui_chip_row_settle(row);
+		1u << HALO_MAP_TABS_CUSTOM : 0u));
+	return moved | halo_ui_chip_row_settle(row);
 }
 
 /* The kind of map the strip lists, in the map lists' order (menu_functions.c MAP_KIND_*): the campaign's levels, the

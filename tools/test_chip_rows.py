@@ -222,7 +222,7 @@ static int config_write(char const *name, char const *value) { snprintf(!strcmp(
 /* the map lists: 10 levels, 13 multiplayer maps, and the custom maps the probe sets */
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
 enum { MAP_STEP_MAPS, MAP_STEP_DIFFICULTIES };
-static struct { short kind, step; short map_count, first, chosen; } map_list;
+static struct { short kind, step; short map_count, first, chosen; enum halo_map_tabs_entry entry; boolean hosted_campaign; } map_list;
 static short customs[2];
 static short custom_edition_maps_count(boolean campaign) { return customs[campaign ? 1 : 0]; }
 static short map_kind_count(short kind, short count)
@@ -328,6 +328,23 @@ int main(void)
     assert(chip_select(&chips[1]) && map_list.kind == MAP_KIND_MULTIPLAYER && map_list.chosen == 0);
     assert(screen.focused_child == &row && row.focused_child == &chips[1]);
     assert(!strcmp(family, "multiplayer") && !strcmp(source_tab, "original"));
+    /* split screen: CAMPAIGN grayed whatever was remembered, and a choice there is not remembered */
+    snprintf(family,16,"campaign"); snprintf(source_tab,16,"original"); customs[0] = 2;
+    map_list.entry = HALO_MAP_TABS_SPLIT_SCREEN;
+    make_screen();
+    kind = map_tabs_update(&list, &row);
+    assert(kind == MAP_KIND_MULTIPLAYER && frame(0) == HALO_UI_CHIP_FRAME_DISABLED && frame(1) == 1);
+    map_list_up_out(&list);
+    assert(chip_select(&chips[3]) && map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER);
+    assert(!strcmp(family, "campaign") && !strcmp(source_tab, "original"));
+    /* the custom campaign entry: the family group hidden on CAMPAIGN, CUSTOM selected, ORIGINAL grayed */
+    customs[1] = 2;
+    map_list.entry = HALO_MAP_TABS_CUSTOM_CAMPAIGN;
+    make_screen();
+    kind = map_tabs_update(&list, &row);
+    assert(kind == MAP_KIND_CUSTOM_SINGLEPLAYER && !chips[0].visible && !chips[1].visible && chips[2].visible);
+    assert(frame(2) == HALO_UI_CHIP_FRAME_DISABLED && frame(3) == 1);
+    map_list.entry = HALO_MAP_TABS_HOST;
     printf("map tabs start: ok\n");
     return 0;
 }

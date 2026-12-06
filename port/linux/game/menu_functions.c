@@ -927,6 +927,20 @@ static boolean campaign_profile(short controller, struct player_profile *profile
 	return TRUE;
 }
 
+/* plays the map alone, at the difficulty (a saved game in it goes on: main.c's main_new_map, if its difficulty is
+this one) */
+static void campaign_start(char const *map_name, short difficulty, short controller)
+{
+	if (player_spawn_count < 2)
+		player_ui_set_single_player_local_player_controller(0, controller);
+	main_set_map_name(map_name);
+	main_set_difficulty(difficulty);
+	game_connection_set(0);
+	main_menu_switch_to_single_player();
+	player_ui_remember_player1_profile(TRUE);
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+}
+
 static boolean campaign_fail(void)
 {
 	ui_play_audio_feedback_sound(SOUND_ERROR);
@@ -2778,10 +2792,13 @@ void ui_widget_port_host_profile_poll(struct widget_instance *list)
 }
 
 /* ---- the map list (the Map screen's): its chip row's SINGLEPLAYER levels,
-MULTIPLAYER maps, CUSTOM SINGLEPLAYER or CUSTOM MULTIPLAYER maps (above). A
-level or Custom Edition campaign map chosen lists the difficulties (B goes
-back to the map) and is hosted as a network co-op game, which goes to Server
-Setup; a multiplayer map goes on to the gametypes. */
+MULTIPLAYER maps, CUSTOM SINGLEPLAYER or CUSTOM MULTIPLAYER maps (above). It
+opens from several places, its entry (halo_ui_map_tabs.h; spec 2026-12-06
+select map everywhere), which decides the tabs offered and the step after a
+map: a multiplayer map goes on to the gametypes (split screen's on split
+screen); a level or Custom Edition campaign map lists the difficulties (B
+goes back to the map), then is hosted as a network co-op game, which goes to
+Server Setup, or from LOAD LEVEL's CUSTOM CAMPAIGN card is played alone. */
 
 enum
 {
@@ -2803,7 +2820,22 @@ static struct
 	strip's scroll and the pointer's hold on it (halo_ui_grid.h); the map each placed tile shows */
 	struct widget_instance *grid_list;
 	struct halo_ui_grid_strip strip;
+	/* where this visit opened from, and for a host's pick between rounds whether the hosted game is co-op */
+	enum halo_map_tabs_entry entry;
+	boolean hosted_campaign;
 } map_list;
+
+/* the entry the next visit opens with, as its opener says (ui_widget_port_map_list_entry); a visit no opener marked is
+split screen's or a host's CREATE */
+static enum halo_map_tabs_entry map_list_next_entry = HALO_MAP_TABS_HOST;
+
+/* (ui_widget.c's postgame loader, LOAD LEVEL's CUSTOM CAMPAIGN card) the next visit's entry */
+void ui_widget_port_map_list_entry(int entry)
+{
+	map_list_next_entry = (enum halo_map_tabs_entry)PIN(entry, HALO_MAP_TABS_HOST, HALO_MAP_TABS_CUSTOM_CAMPAIGN);
+}
+
+static boolean hosting_cooperative(void);
 
 /* (the Map screen's chip row: below, with the chip rows it is one of) */
 static struct widget_instance *map_tabs_row(struct widget_instance *list);
@@ -3223,6 +3255,11 @@ static boolean map_list_initialize(struct widget_instance *list)
 	char const *const *names;
 	short last_used = 0;
 
+	/* (the entry, once a visit: the opener's mark, else split screen's or a host's CREATE) */
+	map_list.entry = map_list_next_entry != HALO_MAP_TABS_HOST ? map_list_next_entry :
+		network_game_is_splitscreen_local() ? HALO_MAP_TABS_SPLIT_SCREEN : HALO_MAP_TABS_HOST;
+	map_list_next_entry = HALO_MAP_TABS_HOST;
+	map_list.hosted_campaign = hosting_cooperative();
 	/* (the maps folders looked for again as the list opens) */
 	custom_edition_maps_look_again();
 	map_list.map_count = ui_widget_port_multiplayer_maps(&names, &last_used);
@@ -3300,10 +3337,14 @@ static void map_list_update(struct widget_instance *list)
 	profile_name_show(description);
 }
 
+/* probe-region: map choose */
+#define SPLIT_SCREEN_GAMETYPES_NAME "ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\gametype_select_screen_wrapper"
+
 /* "mp level select" (the list's OK): the map chosen, or a level's
-difficulties, or the level at the difficulty chosen. FALSE stays on the Map
-screen (the gametypes open on TRUE). */
-static boolean map_list_choose(struct widget_instance *list, boolean *widget_deleted)
+difficulties, or the level at the difficulty chosen; the step after it is
+the entry's. FALSE stays on the Map screen (the host's gametypes open on
+TRUE). */
+static boolean map_list_choose(struct widget_instance *list, short controller, boolean *widget_deleted)
 {
 	short chosen = map_list.chosen;
 
@@ -3316,22 +3357,38 @@ static boolean map_list_choose(struct widget_instance *list, boolean *widget_del
 		char const *map_name = map_list.kind == MAP_KIND_SINGLEPLAYER ? main_get_solo_level_name(map_list.level) :
 			custom_map_level_name(map_list.kind, map_list.level);
 
+		/* LOAD LEVEL's custom campaign: the map played alone at the difficulty chosen */
+		if (map_list.entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN)
+		{
+			struct player_profile profile;
+
+			if (!map_name || !campaign_profile(controller, &profile))
+				return campaign_fail();
+			campaign_start(map_name, chosen, controller);
+			return FALSE;
+		}
 		/* the co-op game set up, then Server Setup in the gametypes' place */
 		if (!ui_widget_port_cooperative_level_choose(map_name, chosen))
 			return campaign_fail();
 		return ui_widget_port_open(list, SERVER_SETUP_NAME, widget_deleted);
 	}
 	/* (a multiplayer map: the Xbox's, then the Custom Edition ones, in the
-	multiplayer maps) */
-	if (map_list.kind == MAP_KIND_MULTIPLAYER)
-		return ui_widget_port_multiplayer_map_choose(chosen);
-	if (map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER)
-		return ui_widget_port_multiplayer_map_choose((short)(xbox_multiplayer_map_count(map_list.map_count) + chosen));
+	multiplayer maps; split screen's goes on to its own gametypes) */
+	if (map_list.kind == MAP_KIND_MULTIPLAYER || map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER)
+	{
+		if (!ui_widget_port_multiplayer_map_choose((short)(chosen + (map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER ?
+			xbox_multiplayer_map_count(map_list.map_count) : 0))))
+			return FALSE;
+		if (map_list.entry == HALO_MAP_TABS_SPLIT_SCREEN)
+			return ui_widget_port_open(list, SPLIT_SCREEN_GAMETYPES_NAME, widget_deleted);
+		return TRUE;
+	}
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	map_list.level = chosen;
 	map_step_open(list, MAP_STEP_DIFFICULTIES, (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1));
 	return FALSE;
 }
+/* probe-region-end: map choose */
 
 /* "port map list back" (B on the list): from the difficulties back to the
 level, else out of the Map screen */
@@ -4603,16 +4660,15 @@ static struct widget_instance *map_tabs_row(struct widget_instance *list)
 
 static struct halo_map_tabs_context map_tabs_context(void)
 {
-	struct halo_map_tabs_context context;
-
-	context.custom_campaign = custom_edition_maps_count(TRUE);
-	context.custom_multiplayer = custom_edition_maps_count(FALSE);
-	return context;
+	return halo_map_tabs_entry_context(map_list.entry, custom_edition_maps_count(TRUE), custom_edition_maps_count(FALSE),
+		map_list.hosted_campaign);
 }
 
-/* the choice remembered for the next visit */
+/* the choice remembered for the next visit, where the entry remembers it (a host's CREATE: halo_map_tabs_remembers) */
 static void map_tabs_remember(void)
 {
+	if (!halo_map_tabs_remembers(map_list.entry))
+		return;
 	config_write("game.map_family", halo_map_tabs_name(HALO_MAP_TABS_FAMILY, map_tabs.group[HALO_MAP_TABS_FAMILY].selected));
 	config_write("game.map_source", halo_map_tabs_name(HALO_MAP_TABS_SOURCE, map_tabs.group[HALO_MAP_TABS_SOURCE].selected));
 }
@@ -4646,18 +4702,20 @@ static short map_kind_entry_of(short kind, char const *const *names, char const 
 	return NONE;
 }
 
-/* "mp level list initialize" with the chip row: the remembered tabs (halo_map_tabs_start), on the map this machine
-hosts if it is one of theirs, else the multiplayer map used last if it is, else their first */
+/* "mp level list initialize" with the chip row: the remembered tabs where the entry remembers them, else its own
+(halo_map_tabs_start), on the map this machine hosts if it is one of theirs, else the multiplayer map used last if it
+is, else their first */
 static void map_tabs_start(struct widget_instance *list, char const *const *names, short last_used)
 {
 	struct halo_map_tabs_context context = map_tabs_context();
 	void *server = global_network_game_server_get();
 	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
 	short entry = NONE;
+	boolean remembered = halo_map_tabs_remembers(map_list.entry);
 
 	halo_map_tabs_start(&map_tabs, &context,
-		halo_map_tabs_parse(HALO_MAP_TABS_FAMILY, config_string("game.map_family")),
-		halo_map_tabs_parse(HALO_MAP_TABS_SOURCE, config_string("game.map_source")));
+		remembered ? halo_map_tabs_parse(HALO_MAP_TABS_FAMILY, config_string("game.map_family")) : -1,
+		remembered ? halo_map_tabs_parse(HALO_MAP_TABS_SOURCE, config_string("game.map_source")) : -1);
 	map_list.kind = (short)halo_map_tabs_kind(&map_tabs);
 	if (game)
 		entry = map_kind_entry_of(map_list.kind, names, game->map.name);
@@ -8619,7 +8677,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "mp level select"))
 		{
-			return map_list_choose(widget, widget_deleted);
+			return map_list_choose(widget, controller, widget_deleted);
 		}
 		else if (!strcmp(name, "port map list back"))
 		{
