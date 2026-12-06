@@ -4161,6 +4161,10 @@ static struct chip_binding
 	long tag;
 	struct halo_ui_chip_row *state;
 	struct chip_owner const *owner;
+	/* each member's place as the menus lay it out (read when the row is bound), which a hidden group's room is taken
+	from (halo_ui_chip_place) */
+	short members;
+	short base_x[HALO_UI_CHIP_GROUPS * HALO_UI_CHIP_TABS + HALO_UI_CHIP_ACTIONS];
 } chip_bindings[4];
 
 static struct halo_menu_meta const *meta_of(struct widget_instance const *widget)
@@ -4295,6 +4299,27 @@ static void chip_caption(wchar_t *text, short length, wchar_t const *caption, in
 	text[written] = 0;
 }
 
+/* each member where it is drawn: where the menus lay it out, the members after a hidden group moved into its room */
+static void chip_row_place(struct widget_instance *row, struct chip_binding const *binding)
+{
+	int groups[NUMBEROF(binding->base_x)], xs[NUMBEROF(binding->base_x)], placed[NUMBEROF(binding->base_x)];
+	struct widget_instance *member;
+	short count = 0;
+
+	for (member = row->child; member && count < binding->members; member = member->next, count++)
+	{
+		int index;
+
+		if (!chip_member_place(member, &groups[count], &index))
+			groups[count] = -1;
+		xs[count] = binding->base_x[count];
+	}
+	halo_ui_chip_place(binding->state, groups, xs, count, placed);
+	count = 0;
+	for (member = row->child; member && count < binding->members; member = member->next, count++)
+		member->horizontal_offset = (short)placed[count];
+}
+
 /* The row bound to its owner's state, each frame, and drawn from it: each member's frame (disabled, selected,
 focused), its disabled flag, and its caption (the member's own text in its menu file, a count filled in from
 `counts`, one for each member in order or NULL), set in its blue text and in the white text shown while the tab is
@@ -4319,10 +4344,17 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			;
 		binding = &chip_bindings[slot];
 	}
+	if (binding->row != row || binding->tag != row->definition_tag_index)
+	{
+		binding->members = 0;
+		for (member = row->child; member && binding->members < NUMBEROF(binding->base_x); member = member->next)
+			binding->base_x[binding->members++] = member->horizontal_offset;
+	}
 	binding->row = row;
 	binding->tag = row->definition_tag_index;
 	binding->state = state;
 	binding->owner = owner;
+	chip_row_place(row, binding);
 	if (!halo_ui_chip_row_valid(state) && !logged)
 	{
 		logged = TRUE;
@@ -4331,17 +4363,20 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 	for (member = row->child; member; member = member->next, place++)
 	{
 		int group, index;
-		boolean enabled, selected, focused = row->focused_child == member && row->parent &&
+		boolean enabled, selected, shown, focused = row->focused_child == member && row->parent &&
 			row->parent->focused_child == row;
 		wchar_t text[ROW_TEXT_LENGTH];
 		struct widget_instance *label = member->child, *white = label ? label->next : NULL;
 
 		if (!chip_member_place(member, &group, &index))
 			continue;
-		enabled = group < 0 ? halo_ui_chip_action_enabled(state, index) : halo_ui_chip_tab_enabled(state, group, index);
+		shown = !halo_ui_chip_group_hidden(state, group);
+		enabled = shown && (group < 0 ? halo_ui_chip_action_enabled(state, index) :
+			halo_ui_chip_tab_enabled(state, group, index));
 		selected = group >= 0 && state->group[group].selected == index;
 		if (!enabled && focused)
 			focus_lost = TRUE;
+		visible_set(member, shown);
 		member->disabled = !enabled;
 		member->animation.current_frame_index = (short)halo_ui_chip_frame(selected,
 			ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, focused), enabled);
@@ -4383,13 +4418,13 @@ static boolean chip_row_enter(struct widget_instance *row)
 	return TRUE;
 }
 
-/* The focus held on the first group's selected tab, dead row or not: when neither the row nor its content can take
+/* The focus held on the first shown group's selected tab, dead row or not: when neither the row nor its content can take
 the focus (no disc and no custom maps), it has to be somewhere. */
 static void chip_row_hold(struct widget_instance *row)
 {
 	struct chip_binding *binding = chip_binding_of(row);
-	struct widget_instance *member = binding && binding->state->groups ?
-		chip_member_at(row, 0, binding->state->group[0].selected) : NULL;
+	int group = binding ? halo_ui_chip_hold_group(binding->state) : -1;
+	struct widget_instance *member = group >= 0 ? chip_member_at(row, group, binding->state->group[group].selected) : NULL;
 
 	if (member)
 		focus_chain(member);
@@ -5366,7 +5401,7 @@ static void browser_chip_chosen(struct widget_instance *row, int group, int tab)
 
 static struct chip_owner const browser_chip_owner = { browser_chip_chosen, browser_chip_content_focus };
 /* (one group of the three type tabs, all enabled, and FILTER) */
-static struct halo_ui_chip_row browser_chip_state = { 1, { { 3, 0, 7u } }, 1, 1u, -1 };
+static struct halo_ui_chip_row browser_chip_state = { 1, { { 3, 0, 7u } }, 1, 1u, -1, 0u };
 
 static void browser_c_controls_update(struct widget_instance *list)
 {

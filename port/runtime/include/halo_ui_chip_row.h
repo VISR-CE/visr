@@ -8,6 +8,8 @@ row behaves alike, whatever its screen.
 
 - A group is live when at least two of its tabs are enabled: only then is there anything in it to choose. Left and
   right on a controller or a keyboard pass over a disabled member and over every tab of a dead group.
+- A group can be hidden (a context where its choice does not apply): it is drawn nowhere, takes no room (the members
+  after it move left into its place, halo_ui_chip_place) and is never live, so stepping passes over it.
 - A row is live when it has a live group or an enabled action; a dead row takes no focus from a controller or a
   keyboard (a finger or a mouse can still tap its enabled members).
 - Entering a row focuses the selected tab of the group last acted on, if it is still live, else of the first live
@@ -42,7 +44,13 @@ struct halo_ui_chip_row
 	int actions;            /* its trailing actions */
 	unsigned actions_enabled;
 	int last_group;         /* the group the player last chose a tab in (-1: none yet) */
+	unsigned hidden;        /* a bit for each group that is hidden */
 };
+
+static inline int halo_ui_chip_group_hidden(struct halo_ui_chip_row const *row, int group)
+{
+	return group >= 0 && group < HALO_UI_CHIP_GROUPS && ((row->hidden >> group) & 1u);
+}
 
 static inline int halo_ui_chip_tab_enabled(struct halo_ui_chip_row const *row, int group, int tab)
 {
@@ -61,7 +69,7 @@ static inline int halo_ui_chip_group_enabled_count(struct halo_ui_chip_row const
 
 static inline int halo_ui_chip_group_live(struct halo_ui_chip_row const *row, int group)
 {
-	return halo_ui_chip_group_enabled_count(row, group) >= 2;
+	return !halo_ui_chip_group_hidden(row, group) && halo_ui_chip_group_enabled_count(row, group) >= 2;
 }
 
 static inline int halo_ui_chip_action_enabled(struct halo_ui_chip_row const *row, int action)
@@ -93,6 +101,20 @@ static inline int halo_ui_chip_enter_action(struct halo_ui_chip_row const *row)
 	{
 		if (halo_ui_chip_action_enabled(row, action))
 			return action;
+	}
+	return -1;
+}
+
+/* the group whose selected tab holds the focus when neither the row nor its content can take it: the first shown
+group, else -1 */
+static inline int halo_ui_chip_hold_group(struct halo_ui_chip_row const *row)
+{
+	int group;
+
+	for (group = 0; group < row->groups; group++)
+	{
+		if (!halo_ui_chip_group_hidden(row, group))
+			return group;
 	}
 	return -1;
 }
@@ -184,6 +206,30 @@ static inline int halo_ui_chip_step(struct halo_ui_chip_row const *row, int cons
 			return member;
 	}
 	return from;
+}
+
+/* Where each of a row's `count` members is drawn: `xs[m]` is member m's place as the menus lay it out, `groups[m]` its
+group (-1 for an action), members left to right. A hidden group's members keep their place (they are not drawn), and
+every member after a hidden group moves left by the room the group took: from its first member's place to the place
+of the first member after it. */
+static inline void halo_ui_chip_place(struct halo_ui_chip_row const *row, int const *groups, int const *xs, int count,
+	int *placed)
+{
+	int member, shift = 0;
+
+	for (member = 0; member < count; member++)
+	{
+		placed[member] = xs[member] - (halo_ui_chip_group_hidden(row, groups[member]) ? 0 : shift);
+		if (halo_ui_chip_group_hidden(row, groups[member]) && (member == 0 || groups[member - 1] != groups[member]))
+		{
+			int after = member;
+
+			while (after < count && groups[after] == groups[member])
+				after++;
+			if (after < count)
+				shift += xs[after] - xs[member];
+		}
+	}
 }
 
 #endif
