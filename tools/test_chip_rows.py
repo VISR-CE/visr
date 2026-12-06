@@ -356,7 +356,7 @@ def test_no_child_created_handler_looks_across_its_screen():
                         continue
                     for reached, body in source.reach(path, called, depth=4).items():
                         lookups = [lookup for lookup in SCREEN_LOOKUPS if lookup in body]
-                        assert not lookups, (menu.name, name, run, reached, lookups)
+                        assert not lookups, (menu.name, name, handler.get('run'), reached, lookups)
     assert checked, 'no child created handler was checked'
 
 
