@@ -4167,7 +4167,7 @@ boolean pc_menu_tag(
 struct halo_menu_meta const *pc_menu_meta(
 	long tag_index)
 {
-	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, NONE, NONE, 0, 0, 0 };
+	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, NONE, NONE, 0, 0, 0, 0 };
 	long index;
 
 	/* (read while the tags are built too: a patch asks whether a row it shares is tall already) */
