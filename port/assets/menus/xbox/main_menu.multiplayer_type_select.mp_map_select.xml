@@ -337,32 +337,32 @@
 		<on event="b" run="port chip row back" />
 		<on event="back" run="port chip row back" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_campaign" x="48" y="58" />
-		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_multiplayer" x="147" y="58" />
-		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_original" x="283" y="58" />
-		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_custom" x="376" y="58" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_multiplayer" x="142" y="58" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_original" x="424" y="58" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_custom" x="512" y="58" />
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_campaign" width="94" height="54" bitmap="xbox/chips/chip_94" chip="tab 0" text="CAMPAIGN" text_id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_family_campaign.text">
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_campaign" width="94" height="54" bitmap="xbox/chips/chip_94_left" chip="tab 0" text="CAMPAIGN" text_id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_family_campaign.text">
 		<on event="a" run="port chip select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_campaign_label" y="29" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_campaign_white" y="29" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_campaign_label" type="text" width="94" height="23" font="ui\small_ui" color="#FF2896FF" align="center" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_campaign_white" type="text" width="94" height="23" font="ui\small_ui" color="#ffffff" align="center" />
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_multiplayer" width="120" height="54" bitmap="xbox/chips/chip_120" chip="tab 0" text="MULTIPLAYER" text_id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_family_multiplayer.text">
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_multiplayer" width="120" height="54" bitmap="xbox/chips/chip_120_right" chip="tab 0" text="MULTIPLAYER" text_id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_family_multiplayer.text">
 		<on event="a" run="port chip select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_multiplayer_label" y="29" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_multiplayer_white" y="29" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_multiplayer_label" type="text" width="120" height="23" font="ui\small_ui" color="#FF2896FF" align="center" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_family_multiplayer_white" type="text" width="120" height="23" font="ui\small_ui" color="#ffffff" align="center" />
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_original" width="88" height="54" bitmap="xbox/chips/chip_88" chip="tab 1" text="ORIGINAL" text_id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_source_original.text">
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_original" width="88" height="54" bitmap="xbox/chips/chip_88_left" chip="tab 1" text="ORIGINAL" text_id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_source_original.text">
 		<on event="a" run="port chip select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_original_label" y="29" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_original_white" y="29" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_original_label" type="text" width="88" height="23" font="ui\small_ui" color="#FF2896FF" align="center" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_original_white" type="text" width="88" height="23" font="ui\small_ui" color="#ffffff" align="center" />
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_custom" width="80" height="54" bitmap="xbox/chips/chip_80" chip="tab 1" text="CUSTOM" text_id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_source_custom.text">
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_custom" width="80" height="54" bitmap="xbox/chips/chip_80_right" chip="tab 1" text="CUSTOM" text_id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_source_custom.text">
 		<on event="a" run="port chip select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_custom_label" y="29" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_source_custom_white" y="29" />

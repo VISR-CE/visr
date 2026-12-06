@@ -986,12 +986,16 @@ def bitmap_document(assets, names):
             suffix = f'__{frame}' if count > 1 else ''
             ET.SubElement(bitmap, 'frame', png=f'xbox/art/{name}{suffix}.png', width=str(width),
                           height=str((frame + 1) * DROPDOWN_PITCH + 3 if count > 1 else height))
-    # (a chip row's art, one bitmap for each width the rows use: tools/browser_assets.py chip_art)
-    for width in menu_geometry.chip_widths():
-        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/chips/chip_{width}')
+    # (a chip row's art, one bitmap for each width and place in a group the rows use: tools/browser_assets.py
+    # chip_art; and the divider between groups)
+    for width, position in menu_geometry.chip_arts():
+        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/chips/chip_{width}_{position}')
         for index in range(menu_geometry.CHIP_FRAMES):
-            ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_{width}__{index}.png', width=str(width),
+            ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_{width}_{position}__{index}.png', width=str(width),
                           height=str(menu_geometry.CHIP_HEIGHT))
+    bitmap = ET.SubElement(root, 'bitmap', name='xbox/chips/chip_divider')
+    ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_divider.png', width=str(menu_geometry.CHIP_DIVIDER_WIDTH),
+                  height=str(menu_geometry.CHIP_HEIGHT))
     bitmap = ET.SubElement(root, 'bitmap', name='xbox/bitmaps/toggle_switch')
     for on in (0, 1):
         ET.SubElement(bitmap, 'frame', png=f'xbox/art/toggle_switch__{on}.png',
@@ -1431,7 +1435,8 @@ def map_screen_layout(root, widgets, shared, bitmaps):
     # is the list's (back out of the screen, or from the difficulties to the maps)
     chip_row(root, widgets[base + '/mp_map_select_screen'], base, 'map_chips', rows.get('name'),
              (menu_geometry.MAP_FAMILY_CHIPS, menu_geometry.MAP_SOURCE_CHIPS), menu_geometry.MAP_GRID_X,
-             menu_geometry.MAP_CHIP_Y, back_to_content=True)
+             menu_geometry.MAP_CHIP_Y, right=menu_geometry.MAP_GRID_X + menu_geometry.MAP_GRID_WIDTH,
+             back_to_content=True)
 
 
 def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
@@ -1897,11 +1902,18 @@ def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=
         ET.SubElement(row, 'on', event=event, run='port chip row back')
     runs = {action[0]: action[3] for action in actions}
     places = g.chip_places(x, groups, [action[:3] for action in actions], right)
-    for member, caption, _, member_x, width, group in places:
+    # (the dividers between groups, CHIP_GROUP_STYLE "divided": the row's parent's children, so the row's stepping
+    # never meets them)
+    for index, divider_x in enumerate(g.chip_dividers(places)):
+        child(parent, f'{base}/{leaf}_divider_{index}', x=divider_x, y=y)
+        widget(root, f'{base}/{leaf}_divider_{index}', width=g.CHIP_DIVIDER_WIDTH, height=g.CHIP_HEIGHT,
+               bitmap='xbox/chips/chip_divider')
+    for member, caption, _, member_x, width, group, position in places:
         child(row, base + '/' + member, x=member_x, y=y)
         # (the caption is the chip's own text, which nothing draws: a text widget's own text is drawn again every
         # frame over what code sets, so the two captions are code's, copied from this one)
-        chip = widget(root, base + '/' + member, width=width, height=g.CHIP_HEIGHT, bitmap=f'xbox/chips/chip_{width}',
+        chip = widget(root, base + '/' + member, width=width, height=g.CHIP_HEIGHT,
+                      bitmap=f'xbox/chips/chip_{width}_{position}',
                       chip='action' if group is None else f'tab {group}', text=caption)
         ET.SubElement(chip, 'on', event='a', run=runs.get(member, 'port chip select'))
         child(chip, base + '/' + member + '_label', y=g.CHIP_LABEL_Y)
