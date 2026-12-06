@@ -309,7 +309,15 @@ def test_a_difference_that_repeats_is_a_change(tmp_path):
     passes, why = render_replay.repeat_verdict(frame, repeat_frame(10, 2, first=500))
     assert passes and "differed in other pixels" in why
     passes, why = render_replay.repeat_verdict(frame, repeat_frame(10, 2))
-    assert not passes and "the same difference" in why
+    assert not passes and "10 of the same pixels" in why
+    # one pixel in common is the same difference too: "other pixels" means none shared
+    passes, why = render_replay.repeat_verdict(frame, repeat_frame(10, 2, first=9))
+    assert not passes and "1 of the same pixels" in why
+    passes, why = render_replay.repeat_verdict(frame, repeat_frame(10, 1, first=10))
+    assert passes and "differed in other pixels" in why
+    # a second replay that failed settles nothing, whatever it drew
+    passes, why = render_replay.repeat_verdict(frame, repeat_frame(0, 0), 3)
+    assert not passes and "the second replay failed (exit 3)" in why
     passes, why = render_replay.repeat_verdict(frame, repeat_frame(render_replay.REPEAT_PIXELS + 1, 1, first=500))
     assert not passes and "past what a replay does not repeat" in why
     passes, why = render_replay.repeat_verdict(frame, None)
@@ -324,7 +332,8 @@ def test_check_reports_what_it_tolerates(tmp_path):
     import io
     record, odd, elsewhere = repeat_frame(0, 0), repeat_frame(10, 2), repeat_frame(10, 2, first=500)
 
-    def checked(label, pictures):
+    def checked(label, pictures, statuses=()):
+        statuses = list(statuses)
         folder = tmp_path / label
         (folder / "expected" / "scene").mkdir(parents=True)
         (folder / "scene.capture").write_bytes(b"")
@@ -337,7 +346,7 @@ def test_check_reports_what_it_tolerates(tmp_path):
             Path(out).mkdir(parents=True, exist_ok=True)
             (Path(out) / "frames.txt").write_text(f"frame00600 {REPEAT_WIDTH}x{REPEAT_TALL} {'00' if picture == record else '11'}\n")
             (Path(out) / "frame00600.bmp").write_bytes(picture)
-            return {"frames": 300, "draws": 9}, 1.0, 0
+            return {"frames": 300, "draws": 9}, 1.0, statuses.pop(0) if statuses else 0
 
         saved = {name: getattr(render_replay, name) for name in ("replay", "build_hashes", "read_header", "staleness")}
         render_replay.replay, render_replay.build_hashes = replay, lambda: {}
@@ -364,8 +373,11 @@ def test_check_reports_what_it_tolerates(tmp_path):
     failed, text = checked("elsewhere", [odd, elsewhere])
     assert not failed and text.startswith("tolerated  scene:") and "differed in other pixels" in text
     failed, text = checked("repeated", [odd, odd])
-    assert failed and text.startswith("FAIL  scene:") and "the same difference" in text and "tolerated:" not in text
+    assert failed and text.startswith("FAIL  scene:") and "of the same pixels" in text and "tolerated:" not in text
     assert "1 problems" in text and "frames tolerated" not in text
+    # a second replay that exits nonzero fails the capture even when it left a picture that matches the record
+    failed, text = checked("second-failed", [odd, record], statuses=(0, 3))
+    assert failed and text.startswith("FAIL  scene:") and "the second replay failed (exit 3)" in text
 
 
 if __name__ == "__main__":

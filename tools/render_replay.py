@@ -319,25 +319,41 @@ def compare_frames(expected, got, channel_tolerance=0, fraction=0.0, within=None
     return problems
 
 
-def repeat_verdict(frame, second):
+def differing_pixels(a, b):
+    """the (x, y) of every pixel whose color differs between two pictures of one size (alpha ignored)"""
+    width, height, pixels_a = mac_run.read_image(a)
+    _, _, pixels_b = mac_run.read_image(b)
+    row, found = width * 4, set()
+    for y in range(height):
+        line_a, line_b = pixels_a[y * row:(y + 1) * row], pixels_b[y * row:(y + 1) * row]
+        if line_a != line_b:
+            found.update((x, y) for x in range(width) if line_a[x * 4:x * 4 + 3] != line_b[x * 4:x * 4 + 3])
+    return found
+
+
+def repeat_verdict(frame, second, status=0):
     """Whether a frame compare_frames found inside the bound is what a replay does not repeat, or a change: (True or
-    False, why). second is the same frame's picture from another replay of the same capture (bytes), or None when
-    that replay drew none. What a replay does not repeat does not come out the same twice; a change in the renderer,
-    or a record that itself caught an odd frame, does."""
+    False, why). second is the same frame's picture from another replay of the same capture (bytes, or None when it
+    drew none) and status that replay's exit status. What a replay does not repeat does not come out in the same
+    pixels twice; a change in the renderer, or a record that itself caught an odd frame, does."""
     size = f"{frame['pixels']} pixels differ by at most {frame['largest']} (at {frame['where']})"
+    if status != 0:
+        return False, f"{frame['name']}: {size}, and the second replay failed (exit {status})"
     if second is None:
         return False, f"{frame['name']}: {size}, and the second replay drew no picture of the frame"
     record, first = Path(frame["expected"]).read_bytes(), Path(frame["got"]).read_bytes()
     pixels, largest, _ = mac_run.bmp_difference(record, second, 0)
     if pixels == 0:
         return True, f"{frame['name']}: {size}; the second replay matched the record"
-    if mac_run.bmp_difference(first, second, 0)[0] == 0:
-        return False, (f"{frame['name']}: {size}, and the second replay drew the same difference: a change in what is "
-                       "drawn, or a record that caught an odd frame (then record the set again)")
     if pixels > frame["bound"] or largest > REPEAT_LEVELS:
         return False, (f"{frame['name']}: {size}, and the second replay differs from the record in {pixels} pixels by "
                        f"at most {largest}, past what a replay does not repeat ({frame['bound']} pixels, "
                        f"{REPEAT_LEVELS} levels)")
+    shared = len(differing_pixels(record, first) & differing_pixels(record, second))
+    if shared:
+        return False, (f"{frame['name']}: {size}, and the second replay differs from the record in {shared} of the same "
+                       "pixels: a change in what is drawn, or a record that caught an odd frame (then record the set "
+                       "again)")
     return True, f"{frame['name']}: {size}; the second replay differed in other pixels ({pixels}, at most {largest})"
 
 
@@ -598,7 +614,7 @@ def command_check(args):
             for frame in within:
                 picture = next((path for path in (again / f"{frame['name']}.png", again / f"{frame['name']}.bmp")
                                 if path.is_file()), None)
-                passes, why = repeat_verdict(frame, picture.read_bytes() if status_again == 0 and picture else None)
+                passes, why = repeat_verdict(frame, picture.read_bytes() if picture else None, status_again)
                 (tolerated if passes else problems).append(why)
         word = "FAIL" if problems else "recorded" if args.record else "tolerated" if tolerated else "ok"
         print(f"{word}  {name}: {result.get('frames', 0)} frames, "
