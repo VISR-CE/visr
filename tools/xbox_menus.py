@@ -963,6 +963,12 @@ def bitmap_document(assets, names):
             suffix = f'__{frame}' if count > 1 else ''
             ET.SubElement(bitmap, 'frame', png=f'xbox/art/{name}{suffix}.png', width=str(width),
                           height=str((frame + 1) * DROPDOWN_PITCH + 3 if count > 1 else height))
+    # (a chip row's art, one bitmap for each width the rows use: tools/browser_assets.py chip_art)
+    for width in menu_geometry.chip_widths():
+        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/chips/chip_{width}')
+        for index in range(menu_geometry.CHIP_FRAMES):
+            ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_{width}__{index}.png', width=str(width),
+                          height=str(menu_geometry.CHIP_HEIGHT))
     bitmap = ET.SubElement(root, 'bitmap', name='xbox/bitmaps/toggle_switch')
     for on in (0, 1):
         ET.SubElement(bitmap, 'frame', png=f'xbox/art/toggle_switch__{on}.png',
@@ -1760,6 +1766,36 @@ def gametype_select_layout(root, widgets, bitmaps):
 
 
 JOINTS = tuple(str(row) for row in range(menu_geometry.BROWSER_ROWS)) + ('none',)
+
+
+def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=None):
+    """A chip row (LAYOUTS.md "chip row", menu_geometry.chip_places) as `parent`'s child: a column list whose left and
+    right step across its chips, the groups' tabs, then the actions (`(leaf, caption, max_count, run)`, at `right` when
+    given). `content` is the widget Down leaves to (chip_row=, the screen's content or the chip row under it). Each
+    tab says its group (chip="tab N") and A on it runs "port chip select", which the screen's code answers by the
+    group and the tab's place in it; an action (chip="action") runs its own. A chip's art is the shared chip art of
+    its width; its caption is the blue text (a count caption's "{count}" filled in by code), copied to the white text
+    shown while it is selected. Returns the members' places."""
+    g = menu_geometry
+    child(parent, base + '/' + leaf)
+    row = widget(root, base + '/' + leaf, type='column_list', width=640, height=y + g.CHIP_HEIGHT,
+                 flags='pass_unhandled_to_focused_child left_right_tabs_items', chip_row=content)
+    for event in ('down', 'stick_down'):
+        ET.SubElement(row, 'on', event=event, run='port chip row leave')
+    runs = {action[0]: action[3] for action in actions}
+    places = g.chip_places(x, groups, [action[:3] for action in actions], right)
+    for member, caption, _, member_x, width, group in places:
+        child(row, base + '/' + member, x=member_x, y=y)
+        chip = widget(root, base + '/' + member, width=width, height=g.CHIP_HEIGHT, bitmap=f'xbox/chips/chip_{width}',
+                      chip='action' if group is None else f'tab {group}')
+        ET.SubElement(chip, 'on', event='a', run=runs.get(member, 'port chip select'))
+        child(chip, base + '/' + member + '_label', y=g.CHIP_LABEL_Y)
+        widget(root, base + '/' + member + '_label', type='text', text=caption, width=width,
+               height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT, color=BLUE, align='center')
+        child(chip, base + '/' + member + '_white', y=g.CHIP_LABEL_Y)
+        widget(root, base + '/' + member + '_white', type='text', width=width, height=g.CHIP_LABEL_HEIGHT,
+               font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center')
+    return places
 
 
 def browser_bitmap(root, name, width, height, frames):

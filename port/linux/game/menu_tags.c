@@ -1321,6 +1321,7 @@ static struct halo_menu_meta *meta_note(long tag_index)
 	memset(&grown[menu_tags.meta_count], 0, sizeof(*grown));
 	grown[menu_tags.meta_count].tag_index = tag_index;
 	grown[menu_tags.meta_count].title_strings = NONE;
+	grown[menu_tags.meta_count].chip_row = NONE;
 	return &grown[menu_tags.meta_count++];
 }
 
@@ -1543,6 +1544,52 @@ static void *widget_build(long widget_index)
 
 			if (meta)
 				meta->visible_rows = (short)source->visible_rows;
+		}
+	}
+	if (source->chip_row)
+	{
+		/* a chip row: a column list whose left and right step its members (left_right_tabs_items, which the
+		generator writes with it) and whose Down leaves to the widget named */
+		long target = tag_named(UI_WIDGET_DEFINITION_TAG, source->chip_row, source->file, source->line);
+
+		if (definition->type != _widget_type_column_list)
+			problem(source->file, source->line, "a chip row is a column list:", source->name);
+		else if (target != NONE)
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->chip_row = target;
+		}
+	}
+	if (source->chip)
+	{
+		int group = !strncmp(source->chip, "tab ", 4) && source->chip[4] >= '0' && source->chip[4] <= '7' &&
+			!source->chip[5] ? source->chip[4] - '0' : -1;
+
+		if (group >= 0 || !strcmp(source->chip, "action"))
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+			{
+				meta->chip = (unsigned char)(group < 0 ? HALO_MENU_CHIP_ACTION : HALO_MENU_CHIP_TAB);
+				meta->chip_group = (unsigned char)(group < 0 ? 0 : group);
+			}
+		}
+		else
+			problem(source->file, source->line, "chip is \"tab N\" (N 0 to 7) or \"action\":", source->name);
+	}
+	if (source->panel)
+	{
+		if (strcmp(source->panel, "detail"))
+			problem(source->file, source->line, "panel is detail, or not given:", source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->panel = HALO_MENU_PANEL_DETAIL;
 		}
 	}
 	reference_clear(&definition->list_header_bitmap, BITMAP_GROUP_TAG);
@@ -4074,7 +4121,7 @@ boolean pc_menu_tag(
 struct halo_menu_meta const *pc_menu_meta(
 	long tag_index)
 {
-	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, NONE };
+	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, NONE, NONE, 0, 0, 0 };
 	long index;
 
 	/* (read while the tags are built too: a patch asks whether a row it shares is tall already) */
@@ -4140,6 +4187,19 @@ short pc_menu_string_index(
 	struct ui_widget_definition *definition = tag_get(UI_WIDGET_DEFINITION_TAG, definition_index);
 
 	return definition ? definition->string_list_index : NONE;
+}
+
+/* a text widget's own text as its menu file gives it, the string its definition draws (a chip's caption, whose
+"{count}" its screen's code fills in); NULL for a widget with none */
+wchar_t const *pc_menu_widget_text(
+	long definition_index)
+{
+	struct ui_widget_definition *definition = definition_index == NONE ? NULL :
+		tag_get(UI_WIDGET_DEFINITION_TAG, definition_index);
+
+	if (!definition || definition->text_label_string_list.index == NONE || definition->string_list_index < 0)
+		return NULL;
+	return unicode_string_list_get_string(definition->text_label_string_list.index, definition->string_list_index);
 }
 
 /* Named network transitions use the current input just like pc_menu_screen_open;

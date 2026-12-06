@@ -139,6 +139,68 @@ BROWSER_CHIP_HEIGHT, BROWSER_CHIP_ART_TOP = 54, 22
 BROWSER_CHIP_Y = 50 + BROWSER_CONTENT_SHIFT
 BROWSER_CHIP_LABEL_Y, BROWSER_CHIP_LABEL_HEIGHT = 29, 23
 assert BROWSER_CHIP_ART_TOP < BROWSER_CHIP_LABEL_Y < BROWSER_CHIP_HEIGHT, 'the caption sits inside the chip art'
+# A chip row (the shared frame's optional row of tabs under the title, LAYOUTS.md "chip row"): tabs in groups, each
+# group with one selected tab, then trailing actions, which take the focus and A but are never selected. A chip's box
+# is CHIP_HEIGHT tall (its tap area); its art is drawn from CHIP_ART_TOP down and its caption sits at CHIP_LABEL_Y.
+# A chip is as wide as its caption in CHIP_FONT (with its widest count, for a caption that has one) plus CHIP_PADDING
+# on each side, rounded up to an even unit; chips of a group are CHIP_GAP apart, groups CHIP_GROUP_GAP.
+CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
+CHIP_LABEL_Y, CHIP_LABEL_HEIGHT = 29, 23
+CHIP_FONT = 'ui\\small_ui'
+CHIP_PADDING, CHIP_GAP, CHIP_GROUP_GAP = 9, 5, 16
+# the art's frames: rest, selected, focused (rest + 2), selected and focused, disabled (the rest shape, outlined in
+# DISABLED_OUTLINE)
+CHIP_FRAMES, CHIP_FRAME_DISABLED = 5, 4
+assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the chip art'
+# Each chip row's members: (leaf, caption, max_count). A caption with "{count}" shows a count filled in by code, never
+# more than max_count, and is measured with it. Captions are the English text of the catalog (tools/menu_catalog.py).
+BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL {count}', 999), ('browser_chip_multiplayer', 'MULTIPLAYER {count}', 999),
+                        ('browser_chip_coop', 'CO-OP {count}', 999)),)
+BROWSER_CHIP_ACTIONS = (('browser_filter', 'FILTER', None),)
+MAP_FAMILY_CHIPS = (('map_family_campaign', 'CAMPAIGN', None), ('map_family_multiplayer', 'MULTIPLAYER', None))
+MAP_SOURCE_CHIPS = (('map_source_original', 'ORIGINAL', None), ('map_source_custom', 'CUSTOM', None))
+CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS, *MAP_FAMILY_CHIPS, *MAP_SOURCE_CHIPS)
+
+
+def chip_caption(caption, count):
+    """A chip's caption as drawn: its count, if it has one, filled in."""
+    return caption.replace('{count}', str(count)) if '{count}' in caption else caption
+
+
+def chip_width(caption, max_count=None):
+    """A chip's width: its caption with its widest count, plus the padding, rounded up to an even unit."""
+    if ('{count}' in caption) != (max_count is not None):
+        raise ValueError(f'{caption!r}: a caption with a count declares max_count, and only such a caption')
+    width = menu_text_metrics.text_width(CHIP_FONT, chip_caption(caption, max_count)) + 2 * CHIP_PADDING
+    return width + width % 2
+
+
+def chip_places(x, groups, actions=(), right=None):
+    """Each member's (leaf, caption, max_count, x, width, group), left to right from x: the groups' tabs (group 0, 1, ...)
+    CHIP_GAP apart, CHIP_GROUP_GAP between groups; then the actions (group None), after the last group, or ending at
+    `right` when it is given."""
+    places = []
+    for group, members in enumerate(groups):
+        if group:
+            x += CHIP_GROUP_GAP - CHIP_GAP
+        for leaf, caption, max_count in members:
+            width = chip_width(caption, max_count)
+            places.append((leaf, caption, max_count, x, width, group))
+            x += width + CHIP_GAP
+    widths = [chip_width(caption, max_count) for _, caption, max_count in actions]
+    if actions:
+        x = right - sum(widths) - CHIP_GAP * (len(widths) - 1) if right is not None else x + CHIP_GROUP_GAP - CHIP_GAP
+    for (leaf, caption, max_count), width in zip(actions, widths):
+        places.append((leaf, caption, max_count, x, width, None))
+        x += width + CHIP_GAP
+    return places
+
+
+def chip_widths():
+    """Every chip width the menus use: one art bitmap each (xbox/chips/chip_<width>)."""
+    return sorted({chip_width(caption, max_count) for _, caption, max_count in CHIP_MEMBERS})
+
+
 # A row's parts: the gametype icon, the player gauge, and the lock and big-game notice in the detail panel.
 BROWSER_ICON_SIZE, BROWSER_GAUGE_SIZE = 36, 42
 BROWSER_BIG_HEIGHT = 20
@@ -251,6 +313,8 @@ HEADER_VALUES = (
     ('MENU_BROWSER_ROWS', BROWSER_ROWS, "the server browser's visible rows, one joined panel outline for each"),
     ('MENU_BROWSER_PICTURE_WIDTH', BROWSER_PICTURE_TEXTURE[0], "the server browser's map picture, whole (2:1)"),
     ('MENU_BROWSER_PICTURE_HEIGHT', BROWSER_PICTURE_TEXTURE[1], "the server browser's map picture, whole (2:1)"),
+    ('MENU_CHIP_FRAME_DISABLED', CHIP_FRAME_DISABLED, "a chip's disabled frame (rest 0, selected 1, focused + 2)"),
+    ('MENU_DISABLED_TEXT', '0x' + DISABLED_TEXT[1:].upper(), "a disabled chip's caption (RGB)"),
 )
 
 

@@ -5,7 +5,8 @@ What the menus' data says about a widget, one record for each tag it speaks of (
 keeps them; pc_menu_meta finds one). The engine reads a widget's part in a screen here and nowhere else: never
 off the tag's name, its place in a list or its picture.
 
-The generator and the patches say these in the menus' files (a widget's row="tall", a list's visible_rows=);
+The generator and the patches say these in the menus' files (a widget's row="tall", a list's visible_rows=, a chip row's chip_row=,
+its members' chip= and a panel's panel=);
 menu_tags.c notes them as it builds the tags.
 */
 
@@ -59,6 +60,22 @@ enum halo_menu_focus_item
 	HALO_MENU_FOCUS_CARD
 };
 
+/* a member of a chip row (chip=): a tab of one of its groups, which a group's one selected tab is, or an action,
+which takes the focus and A but is never selected */
+enum halo_menu_chip
+{
+	HALO_MENU_CHIP_NONE,
+	HALO_MENU_CHIP_TAB,
+	HALO_MENU_CHIP_ACTION
+};
+
+/* a panel's part in its screen (panel=) */
+enum halo_menu_panel
+{
+	HALO_MENU_PANEL_NONE,
+	HALO_MENU_PANEL_DETAIL     /* the panel showing the chosen item (the server browser's game) */
+};
+
 /* whether a focused item of the kind draws as focused (ui_widget.c) */
 int ui_widget_port_draws_focus(enum halo_menu_focus_item item, int focused);
 
@@ -72,9 +89,13 @@ struct halo_menu_meta
 	unsigned char tall;        /* a standard tall row: the tall art, the standard tap band, the standard value kinds */
 	short visible_rows;        /* a list that shows a window of its rows: how many (0: all of them) */
 	long title_strings;        /* a title's text: a string list tag, one string for each frame of its picture (NONE: not a title) */
+	long chip_row;             /* a chip row (chip_row=): the widget tag its Down leaves to, its content (NONE: not a chip row) */
+	unsigned char chip;        /* enum halo_menu_chip: a chip row's member */
+	unsigned char chip_group;  /* a tab's group in its row, from 0 at the left */
+	unsigned char panel;       /* enum halo_menu_panel */
 };
 
-/* the record of a tag; one of nothing (every field 0, its tag and title_strings NONE) for a tag the menus say nothing of, so a
+/* the record of a tag; one of nothing (every field 0, its tag, title_strings and chip_row NONE) for a tag the menus say nothing of, so a
 caller reads a field without a test */
 struct halo_menu_meta const *pc_menu_meta(long tag_index);
 
