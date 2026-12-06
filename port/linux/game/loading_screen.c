@@ -94,6 +94,7 @@ game.loading_screen = "on" and display.async_shaders = "on".
 #include "scenario/scenario_definitions.h"
 #include "input/input.h"
 #include "../src/halo_stereo.h"
+#include "../src/compile_drain.h"
 #include "../src/halo_loading_progress.h"
 
 #include <math.h>
@@ -502,7 +503,8 @@ boolean halo_loading_screen_holding(void)
 
 void halo_loading_screen_finish(void)
 {
-	unsigned long outstanding, last_outstanding, last_change, now, frames = 0;
+	unsigned long outstanding, now, frames = 0;
+	struct compile_drain drain;
 	struct gpu_compile_progress compiles;
 	unsigned long loaded, finished = 0;
 	struct scenario *scenario;
@@ -515,28 +517,30 @@ void halo_loading_screen_finish(void)
 	/* The list and its unique jobs are now registered; retain completions
 	that happened during parsing, rather than sampling a remaining-work peak. */
 	gpu_compile_progress(GPU_COMPILE_PROGRESS_SEAL, &compiles);
-	outstanding = last_outstanding = gpu_compiles_outstanding();
-	last_change = loaded;
+	outstanding = gpu_compiles_outstanding();
+	compile_drain_begin(&drain, outstanding, loaded);
 	/* (only a campaign level waits: a failed load that fell back to the
 	menus' map ends the screen at once) */
 	loading_screen.holding = scenario && (loading_screen.network || scenario->type == _scenario_type_solo);
 	while (loading_screen.holding)
 	{
+		int headway, changed;
+
 		outstanding = gpu_compiles_outstanding();
 		now = system_milliseconds();
 		gpu_compile_progress(GPU_COMPILE_PROGRESS_SNAPSHOT, &compiles);
-		if (outstanding != last_outstanding)
-		{
-			last_outstanding = outstanding;
-			last_change = now;
-		}
+		/* (the account of the compiles' headway is compile_drain.h's, shared with the launch's warm-up) */
+		changed = outstanding != drain.last_outstanding;
+		headway = compile_drain_look(&drain, outstanding, now, STALLED_MILLISECONDS);
+		if (changed)
+			;
 		else if (loading_screen.network && now - loaded > NETWORK_HOLD_MILLISECONDS)
 		{
 			platform_log("loading screen: the hold ended after %d ms with %lu compiles running; starting the network game",
 				NETWORK_HOLD_MILLISECONDS, outstanding);
 			break;
 		}
-		else if (outstanding && now - last_change > STALLED_MILLISECONDS)
+		else if (headway == COMPILE_DRAIN_STALLED)
 		{
 			platform_log("loading screen: %lu compiles made no headway for %d s; starting the level",
 				outstanding, STALLED_MILLISECONDS / 1000);

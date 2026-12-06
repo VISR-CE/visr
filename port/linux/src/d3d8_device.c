@@ -37,6 +37,7 @@ Conventions carried over from the Xbox:
 #include "menu_scale.h"
 #include "halo_menu_screen.h"
 #include "port_config.h"
+#include "compile_drain.h"
 #include "frame_rate_setting.h"
 #include "halo_host_flags.h"
 #include "port_graphics_modes.h"
@@ -6929,8 +6930,11 @@ static unsigned long shader_list_warm_lists(void)
 	return missing;
 }
 
-/* how long the launch waits for its warm-up's compiles before it lets the first frame draw without them */
-#define SHADER_LIST_LAUNCH_WAIT_MILLISECONDS 5000.0
+/* How long the launch waits for its warm-up's compiles before it lets the first frame begin without them: the
+budget for the launch's warm-up. What is still compiling then finishes on the workers, and a draw that needs one of
+them is skipped and its frame held as any draw's is (the backend's frame hold), so the launch is never kept longer
+than this by a slow compile. */
+#define SHADER_LIST_LAUNCH_WAIT_MILLISECONDS 250
 
 /* The launch's warm-up: the shared lists alone, before the first draw made with no map loaded (prepare_draw asks, once).
 A draw made before any map has no map's list to be in, so without this it compiles in its frame: a launch into the
@@ -6940,27 +6944,45 @@ such a frame still compiles is recorded under the shared list's name. The draw w
 done: the wait takes the place of that frame's stall. */
 static void shader_list_warm_launch(void)
 {
-	double started = halo_frame_trace_milliseconds(), waited;
-	unsigned long missing;
+	double started = halo_frame_trace_milliseconds();
+	unsigned long missing, outstanding, waited = 0;
+	struct compile_drain drain;
 
 	snprintf(shader_list.map, sizeof(shader_list.map), "%s", SHADER_LIST_SHARED);
 	shader_list.alias_count = 0;
 	shader_list.roles_listed = FALSE;
 	shader_list.shared_current = TRUE;
 	missing = shader_list_warm_lists();
-	while (gpu_compiles_outstanding() && halo_frame_trace_milliseconds() - started < SHADER_LIST_LAUNCH_WAIT_MILLISECONDS)
+	/* (the compiles' headway is accounted as the loading screen's hold accounts it: compile_drain.h) */
+	outstanding = gpu_compiles_outstanding();
+	compile_drain_begin(&drain, outstanding, 0);
+	while (compile_drain_look(&drain, outstanding, waited, 0) != COMPILE_DRAIN_DONE &&
+		waited < SHADER_LIST_LAUNCH_WAIT_MILLISECONDS)
 	{
 		struct timespec pause = { 0, 1000000 };
 
 		nanosleep(&pause, NULL);
+		waited++;
+		outstanding = gpu_compiles_outstanding();
 	}
-	waited = halo_frame_trace_milliseconds() - started;
-	platform_log("shader list %s: the launch's warm-up took %.0f ms%s", shader_list.map, waited,
-		gpu_compiles_outstanding() ? "; its compiles are still running" : "");
+	/* (asynchronous compiles: without them the warm-up itself waited for every compile, and a miss at a draw would
+	have waited too; with them a miss was a skipped draw, so this wait is time the launch did not have before) */
+	platform_log("shader list %s: the launch's warm-up took %.0f ms, %lu of them waiting for its compiles (display.async_shaders "
+		"%s)%s", shader_list.map, halo_frame_trace_milliseconds() - started, waited, config_string("display.async_shaders"),
+		outstanding ? "; some are still running and finish on the workers" : "");
 	/* (every shader a shared line names exists by the first draw: a line left out here is a list to fix) */
 	if (missing)
 		platform_log("shader list %s: %lu lines of the launch's warm-up named a shader that does not exist", shader_list.map,
 			missing);
+}
+
+/* The launch's warm-up, asked for at each frame's begin (stereo.c, halo_stereo_frame_begin, before it opens the
+frame: on Vision Pro that is before the Compositor's frame is open, so the wait holds no open frame) and by the
+first draw (prepare_draw, for a draw made outside a frame). It runs once, and only if no list was warmed yet. */
+void halo_shader_list_warm_launch(void)
+{
+	if (!shader_list.warmed_once && device.gl_ready)
+		shader_list_warm_launch();
 }
 
 
@@ -7617,8 +7639,7 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	int stage;
 
 	/* (the first draw of a launch that has warmed no list yet: the shared lists, before it) */
-	if (!shader_list.warmed_once && device.gl_ready)
-		shader_list_warm_launch();
+	halo_shader_list_warm_launch();
 	if (!device.gl_ready || !program || !device.vertex_shader || !program->instructions)
 	{
 		stats.skipped_no_program++;

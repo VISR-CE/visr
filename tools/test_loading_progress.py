@@ -57,6 +57,7 @@ def test_loading_controller_uses_measured_work_and_preserves_ready_tail():
     boundaries = r'''
 #include "metal_compile_progress.h"
 #include "halo_loading_progress.h"
+#include "compile_drain.h"
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>

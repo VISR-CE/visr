@@ -43,6 +43,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "halo_shader_list_warm",
         "shader_list_warm_lists",
         "shader_list_warm_launch",
+        "halo_shader_list_warm_launch",
     ))
     host_prepare = probe_source.function_in(source, "shader_list_host_prepare")
     hdr_flags = "".join(probe_source.macro("port/linux/src/xgpu.h", name) + "\n" for name in (
@@ -58,6 +59,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
 #include <string.h>
 #include "gpu.h"
 #include "../../runtime/shader_record.h"
+#include "compile_drain.h"
 typedef int BOOL;
 #define TRUE 1
 #define FALSE 0
@@ -108,7 +110,9 @@ static struct {
     BOOL shared_current, warmed_once;
 } shader_list;
 static unsigned long shader_list_warm_lists(void);
-uint32_t gpu_compiles_outstanding(void) { return 0; }
+/* (the backend's count of compiles still running: the probe sets how many looks it stays above zero) */
+static unsigned long compiles_running, compile_looks;
+uint32_t gpu_compiles_outstanding(void) { compile_looks++; if (compiles_running) return (uint32_t)compiles_running--; return 0; }
 static struct { int gl_ready; unsigned long frame; } device;
 static struct { int msl; } shader_dialect;
 static struct { int vertex_bgra; int ambient_occlusion; int soft_particles; } device_capabilities;
@@ -407,7 +411,19 @@ int main(int argc, char **argv) {
     own part runs (no observation generation), no map's list is asked for, and the shared list is the current one,
     by its flag, so a draw before any map is recorded under its name */
     if (mode_flags & 4096) {
-        shader_list_warm_launch();
+        /* (16384: three of its compiles are still running when the list is read; 32768: they never finish. The
+        launch waits for them, and for no longer than its budget) */
+        compiles_running = mode_flags & 32768 ? 1000000 : mode_flags & 16384 ? 3 : 0;
+        halo_shader_list_warm_launch();
+        if (mode_flags & 32768)
+            assert(compiles_running && compile_looks >= SHADER_LIST_LAUNCH_WAIT_MILLISECONDS &&
+                compile_looks <= SHADER_LIST_LAUNCH_WAIT_MILLISECONDS + 2);
+        else
+            assert(!compiles_running && compile_looks == (mode_flags & 16384 ? 4u : 1u));
+        /* (once: a second ask warms nothing and waits for nothing) */
+        compile_looks = 0;
+        halo_shader_list_warm_launch();
+        assert(!compile_looks);
         assert(!map_asked && shader_list.shared_current && shader_list.warmed_once);
 #ifdef HALO_ILP32
         assert(!observation_generation);
@@ -469,6 +485,8 @@ int main(int argc, char **argv) {
             # is not read, even one that exists
             ("launch-shared", entries('3333333333333333', '01'), "", (1, 1, 1), 4096, entries('1111111111111111', '00')),
             ("launch-nothing-shared", entries('3333333333333333', '01'), "", (0, 0, 0), 4096),
+            ("launch-waits-for-its-compiles", "", "", (1, 1, 1), 4096 | 16384, entries('1111111111111111', '00')),
+            ("launch-waits-no-longer-than-its-budget", "", "", (1, 1, 1), 4096 | 32768, entries('1111111111111111', '00')),
             # a launch into stereo records the game's own HUD draw with its role, never the layer's form, so the
             # shared line makes its form once: one listed pipeline and one form of it
             ("launch-shared-hud-stereo", "", "", (1, 1, 2), 4096 | 2048 | 1024, entries('1111111111111111', '00') + " 6"),
