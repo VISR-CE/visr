@@ -127,6 +127,10 @@ struct halo_menu_widget
 	/* strip="fade": the widget's left and right bounds are a frame its children are clipped to, fading out at its
 	ends as a carousel's peeks do (a strip of items that scrolls sideways) */
 	char const *strip;
+	/* a chip row (chip_row=): the widget its Down leaves to, by name (its content, or the chip row under it); a
+	member of one (chip="tab N", the tabs of group N, from 0 at the left, or chip="action"); and the panel role
+	(panel="detail": the panel showing the chosen item) */
+	char const *chip_row, *chip, *panel;
 	/* a picture widget: the part of its frame that holds the picture, from the frame's corner (a disc frame is
 	padded to a power of two); the widget shows that part cropped evenly to its own shape (0: the frame as it is) */
 	long picture_width, picture_height;

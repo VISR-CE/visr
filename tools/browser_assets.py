@@ -19,6 +19,7 @@ import menu_geometry  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "port/assets/menus/xbox/art/browser"
+CHIP_ART = ROOT / "port/assets/menus/xbox/art/chips"  # a chip row's art, one set of frames for each width
 SCALE = 4
 ROW_HEIGHT, ROW_TAB_WIDTH, ROW_ART_WIDTH = (menu_geometry.BROWSER_ROW_HEIGHT, menu_geometry.BROWSER_TAB_WIDTH,
                                             menu_geometry.BROWSER_TAB_REACH)
@@ -83,6 +84,28 @@ def joint_svg(chosen):
                f'<path d="{joined_outline_path(chosen)}" fill="{PANEL_FILL}" '
                f'fill-opacity="{g.BROWSER_PANEL_FILL_OPACITY}" stroke="{g.BROWSER_PANEL_BORDER}" '
                f'stroke-width="{g.BROWSER_BORDER}" stroke-linejoin="round"/>')
+
+
+def chip_art(width):
+    """A chip's frames at one width (menu_geometry.CHIP_FRAMES; any chip row's member of that width draws them), the
+    browser's four chip states as they were: the disc's bar at rest, its outlined focus bar when selected (with or
+    without the focus), its filled bar when focused only; and the rest shape outlined in the disabled rows' gray."""
+    g = menu_geometry
+    states = ((g.STANDARD_BAR_FILL, g.STANDARD_BAR_OPACITY, "none"), (g.STANDARD_FOCUS_FILL, 1, g.STANDARD_FOCUS_OUTLINE),
+              (g.STANDARD_FOCUS_FILL, 1, "none"), (g.STANDARD_FOCUS_FILL, 1, g.STANDARD_FOCUS_OUTLINE),
+              (g.STANDARD_BAR_FILL, g.STANDARD_BAR_OPACITY, g.DISABLED_OUTLINE))
+    assert len(states) == g.CHIP_FRAMES and states[g.CHIP_FRAME_DISABLED][2] == g.DISABLED_OUTLINE
+    return [rounded(width, g.CHIP_HEIGHT, fill, border, top=g.CHIP_ART_TOP, stroke_width=2, opacity=opacity)
+            for fill, opacity, border in states]
+
+
+def generate_chips(output=CHIP_ART):
+    output.mkdir(parents=True, exist_ok=True)
+    for stale in output.glob("chip_*.png"):
+        stale.unlink()
+    for width in menu_geometry.chip_widths():
+        for index, document in enumerate(chip_art(width)):
+            render(output, f"chip_{width}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
 
 
 def generate(output, icons):
@@ -179,6 +202,7 @@ def main():
     parser.add_argument("--icons", type=Path, default=ART / "icons")
     args = parser.parse_args()
     generate(args.output, args.icons)
+    generate_chips()
 
 
 if __name__ == "__main__":

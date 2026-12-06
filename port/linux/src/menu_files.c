@@ -888,6 +888,7 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 		{ "auto_close_fade", NULL, &widget.auto_close_fade }, { "string_index", NULL, &widget.string_index },
 		{ "visible_rows", NULL, &widget.visible_rows },
 		{ "strip", &widget.strip },
+		{ "chip_row", &widget.chip_row }, { "chip", &widget.chip }, { "panel", &widget.panel },
 		{ "picture_width", NULL, &widget.picture_width }, { "picture_height", NULL, &widget.picture_height },
 		{ "row_top", NULL, &widget.row_top }, { "row_pitch", NULL, &widget.row_pitch },
 	};
