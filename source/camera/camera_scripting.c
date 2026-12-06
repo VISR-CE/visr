@@ -222,6 +222,7 @@ void scripted_camera_set_animation(
 					camera_script_globals.timer =
 						(real)(animation->frame_count / TICKS_PER_SECOND);
 					camera_script_ticks = (animation->frame_count / TICKS_PER_SECOND) * TICKS_PER_SECOND;
+					motion_camera_note(NONE, _motion_camera_event_script_animation); /* port: a new shot */
 					break;
 				}
 
@@ -241,6 +242,7 @@ void scripted_camera_set_first_person(
 		camera_script_globals.mode = _camera_script_mode_first_person;
 		camera_script_globals.first_update = TRUE;
 		camera_script_globals.relative_object_index = unit_index;
+		motion_camera_note(NONE, _motion_camera_event_script_first_person); /* port: a new shot */
 	}
 	else
 	{
@@ -260,6 +262,7 @@ void scripted_camera_set_dead(
 		camera_script_globals.mode = _camera_script_mode_dead;
 		camera_script_globals.first_update = TRUE;
 		camera_script_globals.relative_object_index = unit_index;
+		motion_camera_note(NONE, _motion_camera_event_script_dead); /* port: a new shot */
 	}
 	else
 	{
@@ -323,6 +326,9 @@ void scripted_camera_set(
 	camera_script_globals.relative_object_index = relative_object_index;
 	camera_script_globals.timer = (real)camera_time;
 	camera_script_ticks = camera_time * TICKS_PER_SECOND;
+	/* port: with no time to get there (under a second's worth of ticks is none), a cut */
+	if (camera_time == 0)
+		motion_camera_note(NONE, _motion_camera_event_script_set);
 
 	director_update(0.f);
 	observer_update(0.0001f);
@@ -358,6 +364,9 @@ void scripted_camera_set_camera_point_relative(
 		(real)((short)transition_time / TICKS_PER_SECOND);
 	camera_script_ticks = ((short)transition_time / TICKS_PER_SECOND) * TICKS_PER_SECOND;
 	camera_script_globals.relative_object_index = relative_object_index;
+	/* port: with no time to get there, a cut */
+	if ((short)transition_time / TICKS_PER_SECOND == 0)
+		motion_camera_note(NONE, _motion_camera_event_script_set);
 
 	director_update(0.f);
 	observer_update(0.0001f);

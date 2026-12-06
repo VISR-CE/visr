@@ -340,7 +340,12 @@ a script set it beside). Both kept on one carrier, the pair is judged by the
 camera's place from the carrier, so a carrier's speed is no cut of the
 camera's and a cut made beside a steady carrier still is one; and the frames
 draw it from the carrier as they draw the carrier. A carrier that jumped cuts
-the camera, whatever the camera's own step. */
+the camera, whatever the camera's own step.
+
+The order of the rules: nothing kept, or kept too long ago; the carrier's
+jump; the camera's own events, which the game notes where it means another
+shot (motion_camera_note); and last the camera's step, the fallback for
+whatever nobody noted. */
 
 /* a camera cut: a move or a turn in one tick (33 ms) that no player's or
 scripted camera makes */
@@ -364,13 +369,15 @@ enum motion_camera_draw
 	_motion_camera_draw_cut_turn,
 	/* what it rides jumped (the object's verdict) */
 	_motion_camera_draw_cut_carrier,
+	/* the game said this is another shot (motion_camera_note) */
+	_motion_camera_draw_cut_event,
 	NUMBER_OF_MOTION_CAMERA_DRAWS
 };
 
 static inline const char *motion_camera_draw_name(int draw)
 {
 	static const char *const names[NUMBER_OF_MOTION_CAMERA_DRAWS] =
-		{ "blend", "first", "no-history", "cut-distance", "cut-turn", "cut-carrier" };
+		{ "blend", "first", "no-history", "cut-distance", "cut-turn", "cut-carrier", "cut-event" };
 
 	return draw >= 0 && draw < NUMBER_OF_MOTION_CAMERA_DRAWS ? names[draw] : "?";
 }
@@ -379,7 +386,17 @@ static inline const char *motion_camera_draw_name(int draw)
 static inline int motion_camera_draw_is_cut(int draw)
 {
 	return draw == _motion_camera_draw_cut_distance || draw == _motion_camera_draw_cut_turn ||
-		draw == _motion_camera_draw_cut_carrier;
+		draw == _motion_camera_draw_cut_carrier || draw == _motion_camera_draw_cut_event;
+}
+
+static inline const char *motion_camera_event_name(int event)
+{
+	static const char *const names[NUMBER_OF_MOTION_CAMERA_EVENTS] =
+	{
+		"none", "script set", "script animation", "script first person", "script dead", "director",
+	};
+
+	return (unsigned)event < NUMBER_OF_MOTION_CAMERA_EVENTS ? names[event] : "?";
 }
 
 /* two kept cameras */
@@ -390,6 +407,9 @@ struct motion_camera_pair
 	long ticks;
 	/* what the later rides jumped in its latest tick, or is in its first */
 	int carrier_jumped;
+	/* the game noted a camera event since the earlier was kept (enum
+	motion_camera_event; none is 0) */
+	int event;
 	/* the earlier to the later: the distance squared (between their places
 	from the carrier, when one carrier has both), and the cosine of the
 	turn between their facings (both holding the same head yaw) */
@@ -438,6 +458,14 @@ static inline struct motion_camera_step motion_camera_pair(struct motion_camera_
 	if (pair->carrier_jumped)
 	{
 		step.draw = _motion_camera_draw_cut_carrier;
+		return step;
+	}
+	/* the camera's own events next, before its step: a script's cut to a
+	shot close by, or across a frame that ran several ticks, is a cut
+	however small the step per tick */
+	if (pair->event != _motion_camera_event_none)
+	{
+		step.draw = _motion_camera_draw_cut_event;
 		return step;
 	}
 	if (pair->ticks > 1 && !pair->posing_changed)

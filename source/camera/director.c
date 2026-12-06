@@ -481,6 +481,8 @@ static void director_set_camera(
 	director->debug_controls = FALSE;
 	if (interpolate)
 		director->camera_change_pause = 1.f;
+	else
+		motion_camera_note(local_player_index, _motion_camera_event_director); /* port: a camera with no glide to it is another shot */
 
 	return;
 }

@@ -1161,7 +1161,7 @@ int main(void)
 
 	/* the camera: its two kept samples judged once, per tick of game time between them */
 	{
-		struct motion_camera_pair pair = { 1, 1, 0, 0.0f, 1.0f, 0 };
+		struct motion_camera_pair pair = { 1, 1, 0, 0, 0.0f, 1.0f, 0 };
 		struct motion_camera_step step;
 		long ticks;
 		int posing;
@@ -1237,6 +1237,30 @@ int main(void)
 			"camera carrier", "which draws are cuts", 0);
 		pair.ticks = MOTION_CAMERA_MAXIMUM_TICKS + 1;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_no_history, "camera carrier", "an old pair on a carrier that jumped is no history", 0);
+		/* the game noted another shot: a cut whatever the step, over any ticks still read as one motion; behind the
+		carrier's jump, and with nothing kept or what was kept too old there is nothing to cut from */
+		{
+			int event;
+
+			pair.carrier_jumped = 0;
+			for (event = 1; event < NUMBER_OF_MOTION_CAMERA_EVENTS; event++)
+			for (ticks = 1; ticks <= MOTION_CAMERA_MAXIMUM_TICKS; ticks++)
+			{
+				pair.event = event;
+				pair.ticks = ticks;
+				check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_event, "camera event", "a noted shot does not cut a still camera, at event", (double)event * 10 + ticks);
+				check(strcmp(motion_camera_event_name(event), "?") && strcmp(motion_camera_event_name(event), "none"), "camera event", "an event has no name", event);
+			}
+			pair.ticks = 1;
+			pair.carrier_jumped = 1;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_carrier, "camera event", "a carrier's jump comes after the camera's event", 0);
+			pair.carrier_jumped = 0;
+			pair.ticks = MOTION_CAMERA_MAXIMUM_TICKS + 1;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_no_history, "camera event", "an old pair with an event is no history", 0);
+			check(motion_camera_draw_is_cut(_motion_camera_draw_cut_event), "camera event", "an event's cut is no cut", 0);
+			pair.event = _motion_camera_event_none;
+			pair.carrier_jumped = 1;
+		}
 		pair.ticks = 1;
 		pair.has_previous = 0;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_first, "camera", "nothing kept before", 0);
@@ -1319,6 +1343,9 @@ MUTATIONS = {
     "a carrier's jump cuts the camera it carries": (
         "header", "\tif (pair->carrier_jumped)\n", "\tif (0)\n",
         "camera carrier: a carrier's jump does not cut a still camera"),
+    "a noted shot cuts the camera": (
+        "header", "\tif (pair->event != _motion_camera_event_none)\n", "\tif (0)\n",
+        "camera event: a noted shot does not cut a still camera"),
     "a camera kept long ago is no history": (
         "header", "if (pair->ticks > MOTION_CAMERA_MAXIMUM_TICKS)", "if (0)",
         "camera: a pair hundreds of ticks apart is no history"),

@@ -196,6 +196,10 @@ struct interpolated_camera
 	was kept (camera_judge), and whether by the places from one carrier */
 	struct motion_camera_step step;
 	boolean carried;
+	/* what the game said it did to the camera since the latest was kept
+	(motion_camera_note; enum motion_camera_event): taken by the next one
+	kept, which is then not blended from this one */
+	byte note;
 };
 
 struct interpolated_first_person
@@ -2070,18 +2074,40 @@ static void camera_facing_at(boolean facing_posed, real held_yaw, real to_yaw,
 	}
 }
 
+/* The game's own word that a camera is another shot now (the callers are
+listed with enum motion_camera_event): latched here, in the tick or the frame
+that says it, and taken when the next camera is kept, the first frame drawn
+after a tick. A script's cut runs in a tick, so the frame after it is that
+one. The director changes a camera in a frame, so the frames left of that
+tick still draw the pair kept before, as they did when only the step could
+tell (under a tick late). The latest event stands */
+void motion_camera_note(short local_player_index, int event)
+{
+	short index;
+
+	for (index = 0; index < MAXIMUM_LOCAL_PLAYERS; index++)
+	{
+		if (local_player_index == NONE || local_player_index == index)
+			interpolated_cameras[index].note = (byte)event;
+	}
+}
+
 /* the kept pair judged (motion_camera_pair), once, when the latest is kept:
 a cut, or a blend and how far back the earlier lies; with the earlier's
 facing as it holds the latest's head yaw */
 static void camera_judge(struct interpolated_camera *camera, long ticks)
 {
 	struct motion_camera_pair pair;
+	int event = camera->note;
 	real_vector3d forward = camera->previous.forward;
 	struct interpolated_object *carrier = object_record_at(camera->latest_carrier, interpolation_tick);
 
 	pair.has_previous = camera->has_previous;
 	pair.ticks = ticks;
 	pair.posing_changed = camera->previous_facing_posed != camera->latest_facing_posed;
+	/* what the game noted since the earlier was kept, taken once */
+	pair.event = event;
+	camera->note = _motion_camera_event_none;
 	/* what it rides jumped: the object's own verdict, which has in it the
 	game's events and whatever that object rides. A carrier in its first
 	tick is not drawn between ticks at all, and has no earlier snapshot to
@@ -2110,12 +2136,13 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	if (camera == &interpolated_cameras[0] && halo_frame_trace_enabled())
 	{
 		platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f (as kept %.2f) to %.2f %s share %.2f "
-			"carrier %08lx %s",
+			"carrier %08lx %s event %s",
 			interpolation_tick, ticks, sqrt((double)pair.step_squared),
 			trace_yaw(&forward), trace_yaw(&camera->previous.forward), trace_yaw(&camera->latest.forward),
 			motion_camera_draw_name(camera->step.draw), (double)camera->step.previous_share,
 			(unsigned long)camera->latest_carrier,
-			camera->carried ? "carried" : camera->latest_carrier != NONE ? "new" : "world");
+			camera->carried ? "carried" : camera->latest_carrier != NONE ? "new" : "world",
+			motion_camera_event_name(event));
 	}
 }
 

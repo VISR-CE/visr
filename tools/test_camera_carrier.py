@@ -24,7 +24,7 @@ SOURCE = GAME / "render_interpolation.c"
 DIRECTOR = ROOT / "source/camera/director.c"
 DIRECTOR_HEADER = ROOT / "source/camera/director.h"
 CAMERA_FUNCTIONS = ["render_interpolation_fraction", "trace_yaw", "trace_camera", "camera_carrier", "camera_carrier_roots",
-                    "vector_turn_about_up", "camera_facing_at", "camera_judge", "camera_blends",
+                    "vector_turn_about_up", "camera_facing_at", "motion_camera_note", "camera_judge", "camera_blends",
                     "camera_previous_one_tick_back", "render_interpolation_blended_camera"]
 
 # the game around the camera, which each driver sets

@@ -24,4 +24,24 @@ enum motion_verdict_event
 /* the game did EVENT to the object during this tick (port/linux/game/render_interpolation.c) */
 void motion_verdict_note(long object_index, int event);
 
+/* what the game says it did to a camera (motion_camera_note): the callers that mean "this is another shot now", never
+the ones that move a camera in the ordinary way (a script's camera with a transition time glides, and so does the
+director's change between first person and a seat's camera) */
+enum motion_camera_event
+{
+	_motion_camera_event_none,
+	_motion_camera_event_script_set, /* camera_set or camera_set_relative with no transition time: a script's cut */
+	_motion_camera_event_script_animation, /* camera_set_animation: a new animated shot */
+	_motion_camera_event_script_first_person, /* camera_set_first_person: a script puts the camera in a unit's head */
+	_motion_camera_event_script_dead, /* camera_set_dead: a script puts the camera about a unit's body */
+	/* the director gave a player a camera without a glide: camera_control taking the camera or handing it back, a
+	level's first camera, a perspective forced after a dead camera */
+	_motion_camera_event_director,
+	NUMBER_OF_MOTION_CAMERA_EVENTS
+};
+
+/* the game did EVENT to the local player's camera (NONE: to every local player's), in a tick or between two: the
+camera kept after it is not blended from the one kept before (port/linux/game/render_interpolation.c) */
+void motion_camera_note(short local_player_index, int event);
+
 #endif
