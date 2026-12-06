@@ -681,13 +681,18 @@ static void capture_log(const char *line)
 
 /* the settings the Metal backend reads itself (capture_settings.h): a replay must read the same */
 
+static void capture_config_read(void *context, const char *name, char *out, size_t size)
+{
+	(void)context;
+	host_config_string(name, "", out, size);
+}
+
 /* a window's header text: the build, the device, the output and those settings */
 static void capture_describe(char *text, size_t size)
 {
 	char value[256];
 	size_t used;
 	float width = 0, height = 0;
-	unsigned index;
 
 	host_picture_drawable(&width, &height);
 	/* (a render validation build's front end does not merge immediate-mode draws, so its stream holds draws a release
@@ -704,19 +709,12 @@ static void capture_describe(char *text, size_t size)
 	host_config_string("debug.fixed_timestep", "false", value, sizeof(value));
 	used = strlen(text);
 	snprintf(text + used, size - used, "fixed_timestep=%s\n", value);
-	/* the frame rate cap in force (a profile's or display.frame_rate's): a replay holds its frames to the same */
+	/* the frame rate cap the run requested (a profile's or display.frame_rate's; capture_settings.h): a replay
+	requests the same */
 	used = strlen(text);
 	snprintf(text + used, size - used, "frame_rate=%u\n", (unsigned)frame_rate_requested);
 	/* each as the backend uses it: the value with its fallback resolved (capture_settings.h) */
-	for (index = 0; index < CAPTURE_SETTINGS; index++)
-	{
-		char effective[256];
-
-		host_config_string(capture_backend_settings[index].name, "", value, sizeof(value));
-		capture_setting_effective(&capture_backend_settings[index], value, effective, sizeof(effective));
-		used = strlen(text);
-		snprintf(text + used, size - used, "set.%s=%s\n", capture_backend_settings[index].name, effective);
-	}
+	capture_settings_describe(text, size, capture_config_read, NULL);
 }
 
 static const struct gpu_backend *capture_wrap(const struct gpu_backend *chosen, uint32_t flags)

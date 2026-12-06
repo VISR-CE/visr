@@ -22,7 +22,8 @@ enum capture_setting_kind
 {
 	CAPTURE_SETTING_TEXT,    /* host_config_string */
 	CAPTURE_SETTING_BOOLEAN, /* host_config_boolean */
-	CAPTURE_SETTING_REAL     /* host_config_real */
+	CAPTURE_SETTING_REAL,    /* host_config_real */
+	CAPTURE_SETTING_INTEGER  /* host_config_integer */
 };
 
 struct capture_setting
@@ -33,7 +34,8 @@ struct capture_setting
 	const char *fallback;
 };
 
-/* (debug.hdr_ceiling's fallback is HDR_CEILING, port/linux/src/hdr_light.h; the test holds the two together) */
+/* (debug.hdr_ceiling's fallback is HDR_CEILING, port/linux/src/hdr_light.h, and display.late_start_rate's
+FRAME_PACER_EXTENDED_RATE, frame_pacer.h; the tests hold each pair together) */
 static const struct capture_setting capture_backend_settings[] = {
 	{ "debug.scene_format", CAPTURE_SETTING_TEXT, "" },
 	{ "debug.output_format", CAPTURE_SETTING_TEXT, "" },
@@ -54,6 +56,9 @@ static const struct capture_setting capture_backend_settings[] = {
 	{ "display.frame_deadline", CAPTURE_SETTING_BOOLEAN, "true" },
 	{ "debug.hdr_ceiling", CAPTURE_SETTING_REAL, "3" },
 	{ "debug.hdr_headroom", CAPTURE_SETTING_REAL, "0" },
+	{ "display.late_start_rate", CAPTURE_SETTING_INTEGER, "60" },
+	{ "debug.frame_load_cpu", CAPTURE_SETTING_REAL, "0" },
+	{ "debug.frame_load_every", CAPTURE_SETTING_REAL, "0" },
 };
 
 #define CAPTURE_SETTINGS (sizeof(capture_backend_settings) / sizeof(capture_backend_settings[0]))
@@ -73,6 +78,9 @@ static inline void capture_setting_effective(const struct capture_setting *setti
 	case CAPTURE_SETTING_REAL:
 		snprintf(out, size, "%.9g", atof(text));
 		break;
+	case CAPTURE_SETTING_INTEGER:
+		snprintf(out, size, "%ld", strtol(text, NULL, 10));
+		break;
 	default:
 		snprintf(out, size, "%s", text);
 		break;
@@ -90,28 +98,153 @@ static inline const struct capture_setting *capture_setting_named(const char *na
 	return NULL;
 }
 
-/* The frame rate cap the recorded run had (host_frame_rate_profile's argument: 0 the display's pace, -1 unlimited, else
-a cap), from a capture header's "frame_rate=N" line (N as gpu_initialize's GPU_INITIALIZE_FRAME_RATE_SHIFT bits hold
-it: 0 the display, 0xffff unlimited); OVERRIDE ("display", "unlimited", a number, or NULL or "recorded" for the
-header's) replaces it. CAPTURE_NO_FRAME_RATE when neither says: a header from before the line. */
+/* reads a setting's config text (host_config_string with an empty fallback, in the app) */
+typedef void (*capture_setting_reader)(void *context, const char *name, char *out, size_t size);
+
+/* a capture header's settings: "set.NAME=VALUE" a line for each, appended to TEXT, VALUE as the backend uses it */
+static inline void capture_settings_describe(char *text, size_t size, capture_setting_reader read, void *context)
+{
+	size_t index, used;
+
+	for (index = 0; index < CAPTURE_SETTINGS; index++)
+	{
+		char value[256], effective[256];
+
+		read(context, capture_backend_settings[index].name, value, sizeof(value));
+		capture_setting_effective(&capture_backend_settings[index], value, effective, sizeof(effective));
+		used = strlen(text);
+		snprintf(text + used, size - used, "set.%s=%s\n", capture_backend_settings[index].name, effective);
+	}
+}
+
+/* whether a setting recorded as RECORDED reads the same as NOW: as the backend uses each, for a listed name (a
+capture whose run had the default written out, "0", and a launch without the key, "", agree); as text otherwise.
+RECORDED and NOW, resolved, go to the two outputs (each 256 bytes) for the log */
+static inline int capture_setting_same(const char *name, const char *recorded, const char *now, char *recorded_out, char *now_out)
+{
+	const struct capture_setting *setting = capture_setting_named(name);
+
+	if (setting)
+	{
+		capture_setting_effective(setting, recorded, recorded_out, 256);
+		capture_setting_effective(setting, now, now_out, 256);
+	}
+	else
+	{
+		snprintf(recorded_out, 256, "%s", recorded);
+		snprintf(now_out, 256, "%s", now);
+	}
+	return !strcmp(recorded_out, now_out);
+}
+
+/* how many of HEADER's "set.NAME=VALUE" lines read otherwise through READ now; REPORT (or NULL) gets each */
+static inline unsigned capture_settings_differ(const char *header, capture_setting_reader read, void *context,
+	void (*report)(void *context, const char *name, const char *recorded, const char *now))
+{
+	unsigned differ = 0;
+	const char *line;
+
+	for (line = header; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
+	{
+		char name[96], recorded[256], now[256], recorded_used[256], now_used[256];
+		const char *equals = strchr(line, '='), *end = strchr(line, '\n');
+
+		if (strncmp(line, "set.", 4) || !equals || (end && equals > end))
+			continue;
+		if (!end)
+			end = line + strlen(line);
+		snprintf(name, sizeof(name), "%.*s", (int)(equals - line - 4), line + 4);
+		snprintf(recorded, sizeof(recorded), "%.*s", (int)(end - equals - 1), equals + 1);
+		read(context, name, now, sizeof(now));
+		if (!capture_setting_same(name, recorded, now, recorded_used, now_used))
+		{
+			differ++;
+			if (report)
+				report(context, name, recorded_used, now_used);
+		}
+	}
+	return differ;
+}
+
+/* A capture header's "frame_rate=N" line is the frame rate cap the recorded run had requested (frame_rate_requested,
+host_gpu_dispatch.c: a profile's cap or display.frame_rate's, as gpu_initialize's GPU_INITIALIZE_FRAME_RATE_SHIFT bits
+hold one: 0 the display's pace, 0xffff unlimited). A replay requests the same through host_frame_rate_profile, the call
+a profile's cap takes in the game, which decides the same way on both sides whether the cap holds under the display's
+rate. */
 #define CAPTURE_NO_FRAME_RATE (-2)
-static inline int capture_frame_rate(const char *text, const char *override)
+
+/* the recorded cap as host_frame_rate_profile takes one (0 the display's, -1 unlimited, else the cap), or
+CAPTURE_NO_FRAME_RATE for a header from before the line */
+static inline int capture_recorded_frame_rate(const char *header)
 {
 	const char *line;
 	unsigned recorded;
 
-	if (override && *override && strcmp(override, "recorded"))
-	{
-		if (!strcmp(override, "display"))
-			return 0;
-		if (!strcmp(override, "unlimited"))
-			return -1;
-		return atoi(override) > 0 && atoi(override) <= 1000 ? atoi(override) : CAPTURE_NO_FRAME_RATE;
-	}
-	for (line = text; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
+	for (line = header; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
 		if (!strncmp(line, "frame_rate=", 11) && sscanf(line + 11, "%u", &recorded) == 1)
 			return recorded == 0xffffu ? -1 : recorded <= 1000 ? (int)recorded : CAPTURE_NO_FRAME_RATE;
 	return CAPTURE_NO_FRAME_RATE;
+}
+
+enum capture_replay_mode { CAPTURE_REPLAY_STEP, CAPTURE_REPLAY_SERIAL, CAPTURE_REPLAY_PACED };
+
+struct capture_replay_pacing
+{
+	int cap;     /* for host_frame_rate_profile; CAPTURE_NO_FRAME_RATE: none asked */
+	double rate; /* paced: frames a second the frames start at */
+};
+
+/* A replay's pacing: the frame rate cap (CAP_OVERRIDE: HALO_RENDER_REPLAY_FRAME_RATE, "recorded" or NULL for the
+header's, "display", "unlimited" or 1 to 1000) and, paced, the rate frames start at (RATE_OVERRIDE:
+HALO_RENDER_REPLAY_RATE; else the cap when there is one under 1001, else 60). A step replay reads every picture back
+and asks for no cap. Returns NULL, or why the two cannot be used: a misspelled value, or a paced rate other than a
+cap in force (a replay would claim one rate and run at another). */
+static inline const char *capture_replay_pacing(const char *header, const char *cap_override, const char *rate_override,
+	enum capture_replay_mode mode, struct capture_replay_pacing *out)
+{
+	out->cap = capture_recorded_frame_rate(header);
+	out->rate = 60.0;
+	if (cap_override && *cap_override && strcmp(cap_override, "recorded"))
+	{
+		char *end;
+		long value = strtol(cap_override, &end, 10);
+
+		if (!strcmp(cap_override, "display"))
+			out->cap = 0;
+		else if (!strcmp(cap_override, "unlimited"))
+			out->cap = -1;
+		else if (!*end && value >= 1 && value <= 1000)
+			out->cap = (int)value;
+		else
+			return "HALO_RENDER_REPLAY_FRAME_RATE is \"recorded\", \"display\", \"unlimited\" or 1 to 1000";
+	}
+	if (mode == CAPTURE_REPLAY_STEP)
+		out->cap = CAPTURE_NO_FRAME_RATE;
+	if (mode != CAPTURE_REPLAY_PACED)
+		return NULL;
+	if (out->cap > 0)
+		out->rate = (double)out->cap;
+	if (rate_override && *rate_override)
+	{
+		char *end;
+		double value = strtod(rate_override, &end);
+
+		if (*end || value <= 0.0)
+			return "HALO_RENDER_REPLAY_RATE is a number of frames a second";
+		if (out->cap > 0 && value != (double)out->cap)
+			return "HALO_RENDER_REPLAY_RATE differs from the frame rate cap in force (HALO_RENDER_REPLAY_FRAME_RATE)";
+		out->rate = value;
+	}
+	return NULL;
+}
+
+/* at a replay's first frame, once the backend is up: the cap asked for, through APPLY (host_frame_rate_profile) */
+static inline void capture_frame_rate_apply(int *applied, int cap, void (*apply)(int))
+{
+	if (*applied || cap == CAPTURE_NO_FRAME_RATE)
+		return;
+	*applied = 1;
+	apply(cap);
 }
 
 #endif

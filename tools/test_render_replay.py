@@ -97,7 +97,7 @@ def test_pixels_pairs_frames_by_number(tmp_path):
 
 def capture_settings_table(directory):
     """capture_settings.h's table, as a program built with the header prints it: {name: (kind, fallback)}. The
-    program also holds debug.hdr_ceiling's fallback against HDR_CEILING (hdr_light.h)"""
+    program also holds the fallbacks the backend names by a constant against those constants"""
     import subprocess
     sys.path.insert(0, str(mac_run_root() / "tools"))
     from probekit import cc
@@ -107,11 +107,13 @@ def capture_settings_table(directory):
 #include <stdio.h>
 #include <stdlib.h>
 #include "capture_settings.h"
+#include "frame_pacer.h"
 #include "hdr_light.h"
 int main(void) {
-    static const char *const kinds[] = { "TEXT", "BOOLEAN", "REAL" };
+    static const char *const kinds[] = { "TEXT", "BOOLEAN", "REAL", "INTEGER" };
     size_t index;
     assert(atof(capture_setting_named("debug.hdr_ceiling")->fallback) == HDR_CEILING);
+    assert(atol(capture_setting_named("display.late_start_rate")->fallback) == FRAME_PACER_EXTENDED_RATE);
     for (index = 0; index < CAPTURE_SETTINGS; index++)
         printf("%s %s %s\n", capture_backend_settings[index].name, kinds[capture_backend_settings[index].kind],
             capture_backend_settings[index].fallback[0] ? capture_backend_settings[index].fallback : "-");
@@ -124,14 +126,24 @@ int main(void) {
     return {name: (kind, "" if fallback == "-" else fallback) for name, kind, fallback in (line.split() for line in lines)}
 
 
-def test_capture_lists_every_setting_the_metal_backend_reads(tmp_path):
-    # bug class: a setting the backend reads itself that a capture does not record, so a replay may read another value
+# the files whose own reads of config.toml decide what the Metal backend draws or when: the backend and its pacer
+BACKEND_SOURCES = ("gpu_metal.m", "host_frame_pacer.c")
+
+
+def backend_reads():
+    """[(kind, name, fallback text)] of every host_config_* read in BACKEND_SOURCES"""
     import re
-    host = mac_run_root() / "port/ios/host"
+    text = "".join((mac_run_root() / "port/ios/host" / name).read_text() for name in BACKEND_SOURCES)
+    return re.findall(r'host_config_([a-z_]+)\("([a-z_.0-9]+)",\s*([^,)]+)', text)
+
+
+def test_capture_lists_every_setting_the_metal_backend_reads(tmp_path):
+    # bug class: a setting the backend or its pacer reads itself that a capture does not record, so a replay may read
+    # another value
     listed = set(capture_settings_table(tmp_path))
-    read = set(re.findall(r'host_config_[a-z_]+\("([a-z_.0-9]+)"', (host / "gpu_metal.m").read_text()))
-    # read by the backend and not part of what it draws or when: logs, statistics and where screenshots go
-    exempt = {"debug.frame_log", "debug.gpu_stats", "debug.screenshot_directory", "debug.screenshot_raw"}
+    read = {name for _, name, _ in backend_reads()}
+    # read and not part of what is drawn or when: logs, statistics, timing lines and where screenshots go
+    exempt = {"debug.frame_log", "debug.gpu_stats", "debug.screenshot_directory", "debug.screenshot_raw", "debug.present_times"}
     assert read - listed - exempt == set(), "add to capture_backend_settings (capture_settings.h), or exempt here"
     assert not exempt & listed and exempt <= read
 
@@ -140,43 +152,45 @@ def test_capture_settings_fall_back_as_the_backend_does(tmp_path):
     # bug class: a replay counted a key the game wrote as its default ("0") against an absent key ("") as a different
     # setting (iPad Air 4, Dec 6). The comparison resolves each key's fallback, so the table's kind and fallback must
     # be the ones the backend's own read uses
-    import re
-    root = mac_run_root()
-    backend = "".join((root / "port/ios/host" / name).read_text() for name in ("gpu_metal.m", "host_frame_pacer.c"))
     table = capture_settings_table(tmp_path)
-    kinds = {"string": "TEXT", "boolean": "BOOLEAN", "real": "REAL"}
+    kinds = {"string": "TEXT", "boolean": "BOOLEAN", "real": "REAL", "integer": "INTEGER"}
     checked = 0
-    for kind, name, fallback in re.findall(r'host_config_(string|boolean|real)\("([a-z_.0-9]+)", ([^,)]+)', backend):
+    for kind, name, fallback in backend_reads():
         if name not in table:
             continue
         assert table[name][0] == kinds[kind], f"{name} is read as {kind}"
         fallback = fallback.strip()
+        if fallback.isidentifier():
+            continue    # a constant: the table's program holds it against the constant itself
         if kind == "string":
             expected = fallback.strip('"')
         elif kind == "boolean":
-            expected = "false" if fallback == "0" else "true"
-        elif fallback == "HDR_CEILING":
-            continue    # the table's program holds it against HDR_CEILING itself
+            expected = {"0": "false", "false": "false", "NO": "false"}.get(fallback, "true")
+        elif kind == "integer":
+            expected = str(int(float(fallback)))
         else:
-            expected = str(float(fallback)).rstrip("0").rstrip(".")
+            expected = repr(float(fallback)).removesuffix(".0")
         assert table[name][1] == expected, f"{name} falls back on {expected} in the backend, {table[name][1]} in the table"
         checked += 1
-    assert checked >= 14
+    assert checked >= 17
 
 
-def test_a_replay_holds_the_recorded_frame_rate_cap():
-    # bug class: a replay ran at the GPU's own pace while the recorded run was held to a profile's 30 frames a second, so
-    # its GPU was never idle and each frame cost less (an A10X iPad, Dec 6). The capture records the cap in force and
-    # the replay asks the backend for it, through the call a profile's cap takes in the game
+def test_the_replay_and_the_capture_use_the_shared_rules():
+    # the call sites forward to capture_settings.h, whose rules the program below tests; that each forwards is checked
+    # here (a call site that kept its own compare or its own cap would not reach these)
     sys.path.insert(0, str(mac_run_root() / "tools"))
     from probekit import source as probe_source
     host = mac_run_root() / "port/ios/host"
+    probe_source.assert_reaches(host / "host_gpu_dispatch.c", "capture_describe", "capture_settings_describe", depth=1)
     probe_source.assert_reaches(host / "host_gpu_dispatch.c", "capture_describe", "frame_rate_requested", depth=1)
-    probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "host_frame_rate_profile", depth=1)
-    probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_frame_rate", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "settings_differ", "capture_settings_differ", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "capture_frame_rate_apply", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_replay_pacing", depth=1)
 
 
 def test_capture_settings_compare_as_the_backend_uses_them(tmp_path):
+    # bug classes: a setting compared by its config text, not its value (iPad Air 4, Dec 6); a replay that does not
+    # hold the recorded run's frame rate cap (A10X iPad, Dec 6)
     import subprocess
     sys.path.insert(0, str(mac_run_root() / "tools"))
     from probekit import cc
@@ -185,15 +199,35 @@ def test_capture_settings_compare_as_the_backend_uses_them(tmp_path):
 #include <assert.h>
 #include <string.h>
 #include "capture_settings.h"
+/* a configuration: "name=value" lines; an absent key reads "" */
+static const char *config;
+static void read_config(void *context, const char *name, char *out, size_t size) {
+    const char *at = config;
+    size_t length = strlen(name);
+    (void)context;
+    out[0] = 0;
+    while (at && *at) {
+        const char *end = strchr(at, '\n');
+        if (!strncmp(at, name, length) && at[length] == '=')
+            snprintf(out, size, "%.*s", (int)((end ? end : at + strlen(at)) - at - length - 1), at + length + 1);
+        at = end ? end + 1 : NULL;
+    }
+}
+static int reported;
+static void report(void *context, const char *name, const char *recorded, const char *now) {
+    (void)context; (void)name; (void)recorded; (void)now;
+    reported++;
+}
 static int same(const char *name, const char *a, const char *b) {
     char x[256], y[256];
-    const struct capture_setting *setting = capture_setting_named(name);
-    assert(setting);
-    capture_setting_effective(setting, a, x, sizeof(x));
-    capture_setting_effective(setting, b, y, sizeof(y));
-    return !strcmp(x, y);
+    return capture_setting_same(name, a, b, x, y);
 }
+static int applied_cap = -100;
+static void apply(int cap) { applied_cap = cap; }
 int main(void) {
+    char header[8192] = "";
+    struct capture_replay_pacing pacing;
+    int applied = 0;
     /* written out as the default against absent, and spellings of one value: the same */
     assert(same("debug.frame_load_gpu", "0", ""));
     assert(same("debug.frame_load_gpu", "0.0", "0"));
@@ -201,24 +235,54 @@ int main(void) {
     assert(same("debug.metal_scene_park", "", "true"));
     assert(same("debug.visibility_any_sample", "", "false"));
     assert(same("debug.texture_astc", "", "auto"));
-    /* a value that is not the default: different */
+    assert(same("display.late_start_rate", "", "60"));
+    /* a value that is not the default: different; an unlisted name compares as text */
     assert(!same("debug.frame_load_gpu", "2", ""));
     assert(!same("debug.metal_scene_park", "false", ""));
     assert(!same("debug.visibility_any_sample", "true", ""));
     assert(!same("debug.texture_astc", "off", ""));
     assert(!same("display.late_start", "extended", ""));
+    assert(!same("display.late_start_rate", "30", ""));
+    assert(!same("debug.not_a_setting", "0", ""));
     assert(!capture_setting_named("debug.not_a_setting"));
-    /* the recorded run's frame rate cap, and what overrides it */
-    const char *header = "validation=0\nfixed_timestep=true\nframe_rate=30\nset.debug.frame_load_gpu=0\n";
-    assert(capture_frame_rate(header, NULL) == 30);
-    assert(capture_frame_rate(header, "recorded") == 30);
-    assert(capture_frame_rate("frame_rate=0\n", NULL) == 0);
-    assert(capture_frame_rate("frame_rate=65535\n", NULL) == -1);
-    assert(capture_frame_rate("validation=0\n", NULL) == CAPTURE_NO_FRAME_RATE);
-    assert(capture_frame_rate(header, "display") == 0);
-    assert(capture_frame_rate(header, "unlimited") == -1);
-    assert(capture_frame_rate(header, "60") == 60);
-    assert(capture_frame_rate(header, "fast") == CAPTURE_NO_FRAME_RATE);
+    /* a header records each setting as the backend uses it: the default written out, never the raw text */
+    config = "debug.frame_load_gpu=0.0\ndebug.metal_scene_park=0\n";
+    capture_settings_describe(header, sizeof(header), read_config, NULL);
+    assert(strstr(header, "set.debug.frame_load_gpu=0\n") && strstr(header, "set.debug.metal_scene_park=false\n"));
+    assert(strstr(header, "set.debug.texture_astc=auto\n") && strstr(header, "set.display.late_start_rate=60\n"));
+    /* the header against a launch: the default absent agrees; a changed value is one difference, reported */
+    config = "debug.metal_scene_park=false\n";
+    assert(capture_settings_differ(header, read_config, NULL, report) == 0 && reported == 0);
+    assert(capture_settings_differ("set.debug.frame_load_gpu=0\nset.debug.texture_astc=off\n", read_config, NULL,
+        report) == 1 && reported == 1);
+    /* the frame rate cap: recorded, overridden, refused when misspelled; none for a step replay */
+    const char *capped = "validation=0\nfixed_timestep=true\nframe_rate=30\nset.debug.frame_load_gpu=0\n";
+    assert(!capture_replay_pacing(capped, NULL, NULL, CAPTURE_REPLAY_SERIAL, &pacing) && pacing.cap == 30);
+    assert(!capture_replay_pacing(capped, "recorded", NULL, CAPTURE_REPLAY_SERIAL, &pacing) && pacing.cap == 30);
+    assert(!capture_replay_pacing("frame_rate=0\n", NULL, NULL, CAPTURE_REPLAY_SERIAL, &pacing) && pacing.cap == 0);
+    assert(!capture_replay_pacing("frame_rate=65535\n", NULL, NULL, CAPTURE_REPLAY_SERIAL, &pacing) && pacing.cap == -1);
+    assert(!capture_replay_pacing("validation=0\n", NULL, NULL, CAPTURE_REPLAY_SERIAL, &pacing) && pacing.cap == CAPTURE_NO_FRAME_RATE);
+    assert(!capture_replay_pacing(capped, "display", NULL, CAPTURE_REPLAY_SERIAL, &pacing) && pacing.cap == 0);
+    assert(!capture_replay_pacing(capped, "unlimited", NULL, CAPTURE_REPLAY_SERIAL, &pacing) && pacing.cap == -1);
+    assert(!capture_replay_pacing(capped, "60", NULL, CAPTURE_REPLAY_SERIAL, &pacing) && pacing.cap == 60);
+    assert(capture_replay_pacing(capped, "fast", NULL, CAPTURE_REPLAY_SERIAL, &pacing));
+    assert(capture_replay_pacing(capped, "60fps", NULL, CAPTURE_REPLAY_SERIAL, &pacing));
+    assert(!capture_replay_pacing(capped, NULL, NULL, CAPTURE_REPLAY_STEP, &pacing) && pacing.cap == CAPTURE_NO_FRAME_RATE);
+    /* paced: frames start at the cap in force; another rate beside a cap is refused; no cap, the rate given or 60 */
+    assert(!capture_replay_pacing(capped, NULL, NULL, CAPTURE_REPLAY_PACED, &pacing) && pacing.cap == 30 && pacing.rate == 30.0);
+    assert(capture_replay_pacing(capped, NULL, "60", CAPTURE_REPLAY_PACED, &pacing));
+    assert(!capture_replay_pacing(capped, NULL, "30", CAPTURE_REPLAY_PACED, &pacing) && pacing.rate == 30.0);
+    assert(!capture_replay_pacing("frame_rate=0\n", NULL, NULL, CAPTURE_REPLAY_PACED, &pacing) && pacing.rate == 60.0);
+    assert(!capture_replay_pacing("frame_rate=0\n", NULL, "45", CAPTURE_REPLAY_PACED, &pacing) && pacing.rate == 45.0);
+    assert(capture_replay_pacing("frame_rate=0\n", NULL, "fast", CAPTURE_REPLAY_PACED, &pacing));
+    /* the cap is asked for once, as decided; none asked, nothing applied */
+    capture_frame_rate_apply(&applied, 30, apply);
+    assert(applied_cap == 30);
+    capture_frame_rate_apply(&applied, 60, apply);
+    assert(applied_cap == 30);
+    applied = 0; applied_cap = -100;
+    capture_frame_rate_apply(&applied, CAPTURE_NO_FRAME_RATE, apply);
+    assert(applied_cap == -100 && !applied);
     return 0;
 }
 """)
