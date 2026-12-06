@@ -58,7 +58,7 @@ void host_touch_replay_active(int active);
 /* 1 when the host target was built with development hooks, otherwise 0. */
 int host_development_hooks(void);
 int host_photo_mode_available(void);
-void host_photo_mode_overlay(float fov, int speed, int guides, float focus_x, float focus_y, float roll_degrees);
+void host_photo_mode_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y, float roll_degrees);
 /* Map pictures: 1 holds off App Nap and idle display sleep until 0. */
 void host_map_pictures_keep_awake(int on);
 /* Persisted disc-import stage; progress and completion are posted from the game thread. */

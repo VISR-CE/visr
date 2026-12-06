@@ -536,6 +536,43 @@ int photo_fragment_write_from(const char *path, const char *key, const struct ph
 	if (ok && !rename(temp,path)) return 1;
 	remove(temp); return 0;
 }
+int photo_landmark_append(const char *path, const char *key, const float point[3])
+{
+	static char text[65536];
+	char temp[1024], header[384];
+	size_t length = 0, cut;
+	int index = 1, ok, i;
+	const char *p;
+	FILE *f;
+	if (!key_valid(key) || !path) return 0;
+	for (i = 0; i < 3; i++) if (!__builtin_isfinite(point[i])) return 0;
+	if (snprintf(header,sizeof(header),"{\"schema\": 1, \"map\": \"%s\", \"landmarks\": [\n",key) >= (int)sizeof(header) ||
+		snprintf(temp,sizeof(temp),"%s.tmp",path) >= (int)sizeof(temp)) return 0;
+	f = fopen(path,"r");
+	if (f)
+	{
+		length = fread(text,1,sizeof(text) - 1,f);
+		ok = !ferror(f) && feof(f);
+		fclose(f);
+		text[length] = 0;
+		/* a file this function did not write, or another map's, is left alone */
+		if (!ok || strncmp(text,header,strlen(header))) return 0;
+		for (p = text; (p = strstr(p,"\"index\"")) != NULL; p++) index++;
+		cut = length;
+		while (cut && text[cut - 1] != ']') cut--;
+		if (!cut) return 0;
+		cut--;
+		while (cut && (text[cut - 1] == '\n' || text[cut - 1] == ' ')) cut--;
+		text[cut] = 0;
+	}
+	f = fopen(temp,"w"); if (!f) return 0;
+	if (length) fprintf(f,"%s%s\n",text,index > 1 ? "," : "");
+	else fputs(header,f);
+	fprintf(f,"  {\"index\": %d, \"point\": [%.6f, %.6f, %.6f]}\n]}\n",index,point[0],point[1],point[2]);
+	ok = !ferror(f); if (fclose(f)) ok = 0;
+	if (ok && !rename(temp,path)) return index;
+	remove(temp); return 0;
+}
 int photo_camera_read(const char *path, struct photo_shot *s)
 {
 	FILE *f = fopen(path,"r"); int n, ch;

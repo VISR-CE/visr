@@ -159,6 +159,30 @@ int main(int argc, char **argv)
         fputs("garbage", camera); fclose(camera);
         assert(!photo_camera_read(camera_path, &loaded));
     }
+    {   /* G's landmark file: indices count up, appends keep earlier points, foreign files are left alone */
+        char landmark_path[1024], text[4096];
+        const float first[] = {1.5f, -2.25f, 3.f}, second[] = {4.f, 5.f, -6.5f}, bad[] = {0.f, NAN, 0.f};
+        FILE *file;
+        size_t length;
+        snprintf(landmark_path, sizeof(landmark_path), "%s.landmarks", argv[1]);
+        remove(landmark_path);
+        assert(photo_landmark_append(landmark_path, "stock:example", first) == 1);
+        assert(photo_landmark_append(landmark_path, "stock:example", second) == 2);
+        assert(!photo_landmark_append(landmark_path, "stock:example", bad));
+        assert(!photo_landmark_append(landmark_path, "stock:other", first));
+        assert(!photo_landmark_append(landmark_path, "../bad", first));
+        file = fopen(landmark_path, "r"); assert(file);
+        length = fread(text, 1, sizeof(text) - 1, file); fclose(file); text[length] = 0;
+        assert(!strcmp(text, "{\"schema\": 1, \"map\": \"stock:example\", \"landmarks\": [\n"
+            "  {\"index\": 1, \"point\": [1.500000, -2.250000, 3.000000]},\n"
+            "  {\"index\": 2, \"point\": [4.000000, 5.000000, -6.500000]}\n]}\n"));
+        file = fopen(landmark_path, "w"); assert(file); fputs("{\"schema\": 2, \"maps\": {}}\n", file); fclose(file);
+        assert(!photo_landmark_append(landmark_path, "stock:example", first));
+        file = fopen(landmark_path, "r"); assert(file);
+        length = fread(text, 1, sizeof(text) - 1, file); fclose(file); text[length] = 0;
+        assert(!strcmp(text, "{\"schema\": 2, \"maps\": {}}\n"));
+        remove(landmark_path);
+    }
     puts("photo framing probe passed");
     return 0;
 }

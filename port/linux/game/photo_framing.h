@@ -53,6 +53,11 @@ int photo_fragment_read(const char *path, const char *key, struct photo_shot *sh
 int photo_fragment_write(const char *path, const char *key, const struct photo_shot *shot);
 /* Like photo_fragment_write, but a new file starts above base_revision (the bundled framing it replaces). */
 int photo_fragment_write_from(const char *path, const char *key, const struct photo_shot *shot, int base_revision);
+/* Camera tools (G in photo mode, development hosts only): appends a world point to the landmark file at path,
+{"schema": 1, "map": key, "landmarks": [{"index": n, "point": [x, y, z]}, ...]}, which the Bungie camera solver
+reads. Returns the new landmark's index (1 for a new file), or 0 when nothing was written: a bad key, a
+non-finite point, or a file at path that is not a landmark file of the same map. */
+int photo_landmark_append(const char *path, const char *key, const float point[3]);
 
 /* Where a map's saved framing came from. */
 enum { PHOTO_FRAMING_NONE, PHOTO_FRAMING_FRAGMENT, PHOTO_FRAMING_BUNDLED, PHOTO_FRAMING_FEED };

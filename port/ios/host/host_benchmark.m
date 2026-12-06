@@ -112,13 +112,14 @@ void host_map_pictures_keep_awake(int on)
 #endif
 }
 
-void host_photo_mode_overlay(float fov, int speed, int guides, float focus_x, float focus_y, float roll_degrees)
+void host_photo_mode_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y, float roll_degrees)
 {
 #if HALO_NATIVE_MAC && defined(HALO_DEVELOPMENT_HOOKS)
-    extern void host_macos_photo_overlay(float fov, int speed, int guides, float focus_x, float focus_y, float roll_degrees);
-    host_macos_photo_overlay(fov, speed, guides, focus_x, focus_y, roll_degrees);
+    extern void host_macos_photo_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y,
+        float roll_degrees);
+    host_macos_photo_overlay(fov, speed, guides, landmarks, focus_x, focus_y, roll_degrees);
 #else
-    (void)fov; (void)speed; (void)guides; (void)focus_x; (void)focus_y; (void)roll_degrees;
+    (void)fov; (void)speed; (void)guides; (void)landmarks; (void)focus_x; (void)focus_y; (void)roll_degrees;
 #endif
 }
 
