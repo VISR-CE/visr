@@ -194,6 +194,17 @@ struct halo_menu_title
 	long line;
 };
 
+/* <back screen="..." to="game|none"/>: where a screen's back action goes when that is not another menu screen: to the
+game in progress (the top of the pause menu), or nowhere in the menus (the title, a dialog, which answers its own OK
+and CANCEL). The screen is a widget (ours, or the map's by its path with backslashes); a screen with none goes back to
+another menu screen (halo_menu_meta.h's HALO_MENU_BACK_MENU). The touch BACK chevron is drawn for that case only. */
+struct halo_menu_back_screen
+{
+	char const *screen, *to;
+	char const *file;
+	long line;
+};
+
 struct halo_menus
 {
 	struct halo_menu_bitmap *bitmaps;
@@ -222,6 +233,8 @@ struct halo_menus
 	long patch_row_count;
 	struct halo_menu_title *titles;
 	long title_count;
+	struct halo_menu_back_screen *backs;
+	long back_count;
 	/* the main menu: <menus root="..."> (the last given), else "main_menu" */
 	char const *root;
 };

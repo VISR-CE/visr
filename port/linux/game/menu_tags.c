@@ -1354,6 +1354,28 @@ static void titles_note(void)
 	}
 }
 
+/* the menus' <back>s: each screen noted as one whose back action does not go to another menu screen (a screen of
+the map's that this map does not have is left alone, as the titles' are) */
+static void backs_note(void)
+{
+	struct halo_menus const *menus = build.menus;
+	long index;
+
+	for (index = 0; index < menus->back_count && !build.failed; index++)
+	{
+		struct halo_menu_back_screen const *back = &menus->backs[index];
+		long screen = strchr(back->screen, '\\') ? tag_loaded(UI_WIDGET_DEFINITION_TAG, back->screen) :
+			tag_named(UI_WIDGET_DEFINITION_TAG, back->screen, back->file, back->line);
+		struct halo_menu_meta *meta;
+
+		if (screen == NONE)
+			continue;
+		meta = meta_note(screen);
+		if (meta)
+			meta->back = !strcmp(back->to, "game") ? HALO_MENU_BACK_GAME : HALO_MENU_BACK_NONE;
+	}
+}
+
 /* a widget noted as a standard tall row */
 static void row_tall_note(long tag_index)
 {
@@ -3651,6 +3673,7 @@ void menu_tags_loaded(
 	for (index = 0; index < widget_count && !build.failed; index++)
 		instances[DATUM_INDEX_TO_ABSOLUTE_INDEX(build.widget_tags[index])].base_address = widget_build(index);
 	titles_note();
+	backs_note();
 	if (build.failed)
 		goto failed;
 	for (index = 0; index < widget_count; index++)

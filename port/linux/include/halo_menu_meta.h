@@ -44,6 +44,15 @@ enum halo_menu_scope
 	HALO_MENU_SCOPE_POINTER
 };
 
+/* where a screen's back action goes (the <back> element): to another menu screen, which the touch BACK chevron is for,
+or not: to the game in progress (the top of the pause menu), or nowhere (the title, a dialog) */
+enum halo_menu_back
+{
+	HALO_MENU_BACK_MENU,
+	HALO_MENU_BACK_GAME,
+	HALO_MENU_BACK_NONE
+};
+
 /* what an action's key does while a text field is being typed in: acts, or is a letter (the keyboard's E is X), so
 only a tap or a click on the action runs it */
 enum halo_menu_typing
@@ -105,6 +114,7 @@ struct halo_menu_meta
 	unsigned char scope;       /* enum halo_menu_scope */
 	unsigned char typing;      /* enum halo_menu_typing: a bar action's key while a text field is being typed in */
 	unsigned char tall;        /* a standard tall row: the tall art, the standard tap band, the standard value kinds */
+	unsigned char back;        /* enum halo_menu_back: where a screen's back action goes */
 	short visible_rows;        /* a list that shows a window of its rows: how many (0: all of them) */
 	long title_strings;        /* a title's text: a string list tag, one string for each frame of its picture (NONE: not a title) */
 	long chip_row;             /* a chip row (chip_row=): the widget tag its Down leaves to, its content (NONE: not a chip row) */

@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import argparse
 import about_data
+import menu_back
 import menu_titles
 from copy import deepcopy
 import json
@@ -3198,6 +3199,9 @@ def generate(assets=MENUS):
     # in a file of their own
     documents['titles.xml'] = ET.Element('menus')
     menu_titles.declare(documents, documents['titles.xml'])
+    # where a screen's back goes when it is not another menu screen (tools/menu_back.py)
+    documents['backs.xml'] = ET.Element('menus')
+    menu_back.declare(documents, SCREEN_LAYOUTS, documents['backs.xml'])
     for root in documents.values():
         validate(root, assets)
     output = assets / 'xbox'

@@ -6983,6 +6983,9 @@ static boolean ui_touch_title_seen = FALSE;
 /* port: B does something on this screen whether or not a legend button says so (see
 ui_touch_screen_back_acts), so the chevron and swipe work on screens with no B legend widget */
 static boolean ui_touch_back_generic = FALSE;
+/* port: whether this screen's back action goes to another menu screen (ui_touch_screen_back_scope): the chevron and
+swipe exist for no other, whatever else says B does something */
+static boolean ui_touch_back_scope = FALSE;
 static rectangle2d ui_touch_title_icon;
 
 /* port: whether this widget is the legend button of a screen-wide (global) bar action in the X slot. X is the
@@ -7100,6 +7103,7 @@ static void ui_mouse_forget_targets(
 	ui_mouse_click_pending = FALSE;
 	ui_touch_back_seen = FALSE;
 	ui_touch_back_generic = FALSE;
+	ui_touch_back_scope = FALSE;
 	ui_touch_title_seen = FALSE;
 	ui_touch_x_seen = FALSE;
 	ui_hold_active = FALSE;
@@ -7954,22 +7958,26 @@ boolean ui_widget_port_postgame_pressed(
 	return TRUE;
 }
 
+/* port: whether this screen's back action goes to another menu screen, the only case the touch BACK chevron (and the
+edge swipe) is for. The menus' data says where a screen's back goes when it is not another screen (halo_menu_meta.h's
+back, the <back> element): the game in progress (the top of the pause menu), or nowhere (the title, a dialog, which
+answers its own OK and CANCEL). Never read off the screen's name. */
+static boolean ui_touch_screen_back_scope(
+	struct widget_instance *widget)
+{
+	return pc_menu_meta(widget->definition_tag_index)->back == HALO_MENU_BACK_MENU;
+}
+
 /* port: whether B does something on this screen: its tag has a B or back handler, or has none and the
-default go-back has a previous screen to return to (the root screens have neither, so they get no
-chevron). Dialogs answer their own B and never take the chevron. */
+default go-back has a previous screen to return to */
 static boolean ui_touch_screen_back_acts(
 	struct widget_instance *widget)
 {
 	struct ui_widget_definition *definition = ui_widget_definition_get(widget->definition_tag_index);
 	short widget_stack = (widget->local_player_index == NONE) ? 0 : widget->local_player_index;
-	char const *name = tag_get_name(widget->definition_tag_index);
 	long handler_index;
 
 	if (!definition)
-		return FALSE;
-	if (name && (strstr(name, "dialog") || strstr(name, "error")))
-		return FALSE;
-	if (name && strstr(name, "main_menu\\main_menu") && !strstr(name, "main_menu\\main_menu\\"))
 		return FALSE;
 	for (handler_index = 0; handler_index < definition->event_handlers.count; handler_index++)
 	{
@@ -8071,7 +8079,7 @@ static void ui_touch_back_chevron_draw(
 	long safe_left = ui_widget_safe_left(clip->x0);
 	rectangle2d hit;
 
-	if (!(ui_touch_back_seen || ui_touch_back_generic) || !ui_pointer_is_finger() ||
+	if (!ui_touch_back_scope || !(ui_touch_back_seen || ui_touch_back_generic) || !ui_pointer_is_finger() ||
 		ui_mouse_target_count >= UI_MOUSE_MAXIMUM_TARGETS)
 		return;
 	/* drawn in the menu window, like its tap target, the title's helmet it sits beside and the
@@ -9638,7 +9646,7 @@ static void ui_widgets_process_mouse(
 				ui_popup_pending = 0;
 			}
 		}
-		if (pointer.back_swipes && (ui_touch_back_seen || ui_touch_back_generic) && ui_mouse_menu_drawn)
+		if (pointer.back_swipes && ui_touch_back_scope && (ui_touch_back_seen || ui_touch_back_generic) && ui_mouse_menu_drawn)
 		{
 			ui_mouse_log_dispatch("back swipe", NULL);
 			halo_ui_pointer_feedback(2);
@@ -10844,6 +10852,7 @@ void render_ui_widgets(
 					ui_touch_x_playlist_widget = NULL;
 					ui_touch_x_destructive = FALSE;   /* a screen with no destructive X must not keep the last screen's */
 					ui_touch_back_generic = ui_touch_screen_back_acts(widget);
+					ui_touch_back_scope = ui_touch_screen_back_scope(widget);
 					ui_touch_screen_x_scan(widget);
 					/* the one place the screen's destructive X is published, before it draws (its legend and Backspace read it) */
 					halo_controller_glyph_x_destructive(ui_touch_x_destructive);

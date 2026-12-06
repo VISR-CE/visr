@@ -64,7 +64,7 @@ enum { _ui_mouse_target_button = 1, _gamepad_analog_button_b = 2, UI_MOUSE_MAXIM
 static struct ui_mouse_target ui_mouse_targets[UI_MOUSE_MAXIMUM_TARGETS];
 static long ui_mouse_target_count, ui_mouse_radius = 8;
 static boolean ui_pointer_is_finger(void) { return ui_mouse_radius > 0; }
-static boolean ui_touch_back_seen = TRUE, ui_touch_back_generic, ui_touch_title_seen;
+static boolean ui_touch_back_seen = TRUE, ui_touch_back_generic, ui_touch_back_scope = TRUE, ui_touch_title_seen;
 static rectangle2d ui_touch_title_icon;
 static long ui_redraw_touch_target_units(void) { return 40; }
 /* the chevron's quads, as drawn (screen columns and rows), recorded through the draw's own transform */
