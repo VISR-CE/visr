@@ -233,6 +233,7 @@ def test_production_direct_camera_keeps_network_head_without_direct_setting(tmp_
     camera = (ROOT / "port/linux/game/render_interpolation.c").read_text()
     run_probe(tmp_path, "camera", GLUE + r'''
 struct observer_result {real_vector3d forward,up;};
+''' + probe_source.enumeration(ROOT / "source/camera/director.h", "_director_camera_kind_first_person") + r'''
 static struct observer_result direct_cameras[2];
 static int direct_setting, replay, inhibited;
 static unsigned long changes;
@@ -243,14 +244,27 @@ static int input_replay_controls_facing(short local){(void)local;return replay;}
 static int director_get_perspective(short local){(void)local;return perspective;}
 static int director_inhibited_facing(short local){(void)local;return inhibited;}
 static int cinematic_in_progress(void){return cinematic;}
-static struct unit_datum *object_get(long index){return unit_get(index);}
+/* fake: the first-person camera runs, as the perspective says */
+static short director_camera_kind(short local){(void)local;return perspective==0?_director_camera_kind_first_person:_director_camera_kind_following;}
+/* fake: no dead camera */
+static long director_dead_camera_unit(short local){(void)local;return NONE;}
+/* fake: no script's camera */
+static long scripted_camera_object_relative_to(void){return NONE;}
+/* fake: the probe's one unit */
+static struct unit_datum *object_try_and_get(long index){return unit_get(index);}
 static void player_control_get_facing_direction(short local,real_vector3d *v){(void)local;*v=(real_vector3d){1,0,0};}
 static void observer_up_from_forward(real_vector3d *f,real_vector3d *u){(void)f;*u=(real_vector3d){0,0,1};}
 static void late_look(struct observer_result *c){(void)c;}
 static float halo_stereo_head_yaw_taken(void){return 0;}
 static void camera_noted(float yaw,const char *source,int held){(void)yaw;(void)source;(void)held;}
 static int halo_controller_network_head_camera(short local){return local==0&&connection&&aim_controller&&head_drives;}
-''' + probe_source.function_in(camera, "render_interpolation_direct_camera") + r'''
+typedef int boolean;
+#define TRUE 1
+#define FALSE 0
+/* (the probe's objects are its units) */
+#define object_datum unit_datum
+''' + probe_source.structure_in(camera, "camera_carrier") + probe_source.function_in(camera, "camera_carrier") +
+              probe_source.function_in(camera, "render_interpolation_direct_camera") + r'''
 int main(void){
  struct observer_result observer={{0,1,0},{0,0,1}};unit.object.parent_object_index=NONE;
  for(connection=1;connection<=2;connection++){

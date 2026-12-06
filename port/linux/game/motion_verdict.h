@@ -332,7 +332,15 @@ kept on the first frame drawn after a tick and its two kept samples may lie
 more than one tick apart (a frame that ran two ticks). The pair is judged
 once, when the later sample is kept, and the answer holds for every frame
 drawn between them: a cut is drawn as the live observer, anything else is
-blended. */
+blended.
+
+A camera rides what the game poses it from (render_interpolation.c's
+camera_carrier: the player's unit, the body a dead camera watches, the object
+a script set it beside). Both kept on one carrier, the pair is judged by the
+camera's place from the carrier, so a carrier's speed is no cut of the
+camera's and a cut made beside a steady carrier still is one; and the frames
+draw it from the carrier as they draw the carrier. A carrier that jumped cuts
+the camera, whatever the camera's own step. */
 
 /* a camera cut: a move or a turn in one tick (33 ms) that no player's or
 scripted camera makes */
@@ -354,13 +362,15 @@ enum motion_camera_draw
 	_motion_camera_draw_no_history,
 	_motion_camera_draw_cut_distance,
 	_motion_camera_draw_cut_turn,
+	/* what it rides jumped (the object's verdict) */
+	_motion_camera_draw_cut_carrier,
 	NUMBER_OF_MOTION_CAMERA_DRAWS
 };
 
 static inline const char *motion_camera_draw_name(int draw)
 {
 	static const char *const names[NUMBER_OF_MOTION_CAMERA_DRAWS] =
-		{ "blend", "first", "no-history", "cut-distance", "cut-turn" };
+		{ "blend", "first", "no-history", "cut-distance", "cut-turn", "cut-carrier" };
 
 	return draw >= 0 && draw < NUMBER_OF_MOTION_CAMERA_DRAWS ? names[draw] : "?";
 }
@@ -371,7 +381,10 @@ struct motion_camera_pair
 	int has_previous;
 	/* game ticks from the earlier sample to the later (1 or more) */
 	long ticks;
-	/* the earlier to the later: the distance squared, and the cosine of the
+	/* what the later rides jumped in its latest tick, or is in its first */
+	int carrier_jumped;
+	/* the earlier to the later: the distance squared (between their places
+	from the carrier, when one carrier has both), and the cosine of the
 	turn between their facings (both holding the same head yaw) */
 	float step_squared;
 	float turn_cosine;
@@ -413,6 +426,11 @@ static inline struct motion_camera_step motion_camera_pair(struct motion_camera_
 	if (pair->ticks > MOTION_CAMERA_MAXIMUM_TICKS)
 	{
 		step.draw = _motion_camera_draw_no_history;
+		return step;
+	}
+	if (pair->carrier_jumped)
+	{
+		step.draw = _motion_camera_draw_cut_carrier;
 		return step;
 	}
 	if (pair->ticks > 1 && !pair->posing_changed)

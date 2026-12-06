@@ -46,6 +46,22 @@ enum director_perspective
 	NUMBER_OF_DIRECTOR_PERSPECTIVE_MODES,
 };
 
+/* port: the camera the director runs for a local player (director_camera_kind),
+one for each update procedure director_set_camera is given. The motion record's
+camera_carrier (port/linux/game/render_interpolation.c) says what each rides;
+tools/test_camera_carrier.py fails when a procedure or a kind has no case */
+enum director_camera_kind
+{
+	_director_camera_kind_first_person = 0,
+	_director_camera_kind_following,
+	_director_camera_kind_orbiting,
+	_director_camera_kind_flying,
+	_director_camera_kind_editor,
+	_director_camera_kind_scripted,
+	_director_camera_kind_dead,
+	NUMBER_OF_DIRECTOR_CAMERA_KINDS
+};
+
 enum director_variable
 {
 	_variable_height = 0,
@@ -140,6 +156,14 @@ director_perspective director_peek_perspective(
 	short local_player_index);
 /* The active dead-camera procedure, independent of its neutral perspective. */
 boolean director_dead_camera_active(
+	short local_player_index);
+
+/* port: which camera runs (enum director_camera_kind); NONE for an update
+procedure with no kind */
+short director_camera_kind(
+	short local_player_index);
+/* port: the unit the dead camera watches; NONE while another camera runs */
+long director_dead_camera_unit(
 	short local_player_index);
 
 short director_desired_perspective(

@@ -103,6 +103,12 @@ static int direct_config_boolean(const char *name) { (void)name; return 1; }
 static int director_get_perspective(short local) { (void)local; return _director_perspective_first_person; }
 static long player_control_get_unit_index(short local) { return controls[local].unit_index; }
 static struct unit_datum *object_get(long index) { (void)index; return &unit; }
+/* what the camera rides (the real camera_carrier, below): the first-person
+camera of the probe's one unit, with no dead camera and no script's */
+static short director_camera_kind(short local);
+static long director_dead_camera_unit(short local) { (void)local; return NONE; }
+static long scripted_camera_object_relative_to(void) { return NONE; }
+static struct unit_datum *object_try_and_get(long index) { (void)index; return &unit; }
 static void player_control_get_facing_direction(short local, real_vector3d *forward)
 { *forward = (real_vector3d){cosf(controls[local].desired_angles.yaw), sinf(controls[local].desired_angles.yaw), 0}; }
 static void observer_up_from_forward(real_vector3d *forward, real_vector3d *up)
@@ -113,6 +119,8 @@ static float halo_stereo_head_yaw_taken(void) { return 0; }
 static void camera_noted(float yaw, const char *source, int held) { (void)yaw; (void)source; (void)held; }
 
 /* PRODUCTION_FUNCTIONS */
+
+static short director_camera_kind(short local) { (void)local; return _director_camera_kind_first_person; }
 
 int main(void)
 {

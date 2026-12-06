@@ -1,61 +1,10 @@
 """The blended camera: its kept pair is judged once, stays one tick apart after a frame that runs two ticks, and a
 cut is drawn as the observer stands. Drives the real `render_interpolation_blended_camera`."""
-from pathlib import Path
-import subprocess
+from test_camera_carrier import run_camera
 
-import pytest
-
-from probekit import cc, source as probe_source
-
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "port/linux/game/render_interpolation.c"
-HEADER = ROOT / "port/linux/game/motion_verdict.h"
-NAMES = ["lerp", "point_lerp", "vector_length", "vector_nlerp", "correction_significant", "correction_drawn",
-         "distance_squared", "trace_yaw", "trace_camera", "vector_turn_about_up", "camera_facing_at", "camera_judge",
-         "camera_blends", "camera_previous_one_tick_back", "render_interpolation_blended_camera"]
-
+# (the camera here rides nothing: a camera flown by hand, judged and drawn in the world; `test_camera_carrier.py` has
+# the camera on a carrier)
 PROGRAM = r'''
-#include <math.h>
-#include <stdio.h>
-#include <string.h>
-typedef float real;
-typedef int boolean;
-#define TRUE 1
-#define FALSE 0
-#define NONE -1
-#define _pi 3.14159265358979f
-#define MAXIMUM_LOCAL_PLAYERS 4
-#define CORRECTION_NEGLIGIBLE 0.001f
-#define CORRECTION_DECAY 0.8f
-typedef struct { real x, y, z; } real_point3d;
-typedef struct { real i, j, k; } real_vector3d;
-static real_vector3d const zero_vector, *global_zero_vector3d = &zero_vector;
-#include "MOTION_VERDICT_H"
-struct observer_result { real_point3d position; real_vector3d forward, up; real field_of_view; };
-struct interpolated_camera {
-    long tick; boolean valid, has_previous;
-    struct observer_result previous, latest, blended;
-    real_vector3d correction, correction_pending;
-    real previous_head_yaw, latest_head_yaw;
-    boolean previous_facing_posed, latest_facing_posed;
-    struct motion_camera_step step;
-};
-static struct interpolated_camera interpolated_cameras[MAXIMUM_LOCAL_PLAYERS];
-static long interpolation_tick;
-static real interpolation_fraction;
-static boolean interpolation_rendering = TRUE;
-static double frame_lead_milliseconds, frame_lead_average_milliseconds;
-/* the game around the camera: the head's yaw as the look has taken it, and whether the camera is posed from the facing */
-static real head_yaw;
-static boolean facing_posed = TRUE;
-static char const *noted;
-static real halo_stereo_head_yaw_taken(void) { return head_yaw; }
-static boolean camera_facing_posed(short local_player_index) { (void)local_player_index; return facing_posed; }
-static void camera_noted(real yaw, char const *source, boolean holds) { (void)yaw; (void)holds; noted = source; }
-static int halo_frame_trace_enabled(void) { return 0; }
-static double halo_frame_trace_milliseconds(void) { return 0; }
-void platform_log(char const *format, ...);
-/* FUNCTIONS */
 static int failures;
 static void check(int ok, char const *what, double value)
 {
@@ -65,6 +14,8 @@ static struct observer_result observer;
 /* a frame drawn at tick, t of the way to the next: the camera it draws */
 static struct observer_result const *frame(long tick, real t, real x, real yaw)
 {
+    interpolation_rendering = TRUE;
+    camera_kind = _director_camera_kind_flying;
     interpolation_tick = tick; interpolation_fraction = t;
     memset(&observer, 0, sizeof observer);
     observer.position.x = x;
@@ -130,23 +81,9 @@ int main(void)
 
 
 def run(tmp_path, mutate=None):
-    source = SOURCE.read_text()
-    if mutate:
-        old, new = mutate
-        assert source.count(old) == 1, old
-        source = source.replace(old, new)
-    program = PROGRAM.replace("MOTION_VERDICT_H", str(HEADER))
-    program = program.replace("/* FUNCTIONS */", "\n".join(
-        probe_source.function_in(source, name, which=-1 if name == "render_interpolation_blended_camera" else None)
-        for name in NAMES))
-    c = tmp_path / "camera.c"
-    binary = tmp_path / "camera"
-    c.write_text(program)
-    cc.build([c], output=binary, relaxed=["unused-function"], port_stubs=True)
-    return subprocess.run([str(binary)], capture_output=True, text=True)
+    return run_camera(tmp_path, PROGRAM, ("source",) + tuple(mutate) if mutate else None)
 
 
-@pytest.mark.skipif(not cc.available(), reason="needs a C compiler")
 def test_camera_previous_is_one_tick_old(tmp_path):
     result = run(tmp_path)
     assert result.returncode == 0 and result.stdout.endswith("ok\n"), result.stdout + result.stderr
@@ -166,7 +103,6 @@ MUTATIONS = {
 }
 
 
-@pytest.mark.skipif(not cc.available(), reason="needs a C compiler")
 def test_each_camera_rule_has_a_case_that_fails_without_it(tmp_path, subtests):
     for name, (old, new, expected) in MUTATIONS.items():
         with subtests.test(name):

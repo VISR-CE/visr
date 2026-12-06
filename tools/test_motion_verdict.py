@@ -127,7 +127,6 @@ static struct object_datum *object_get(long object_index)
 	return &world_objects[object_index];
 }
 static short object_get_type(long object_index) { (void)object_index; return 0; }
-static long player_control_get_unit_index(short local_player_index) { (void)local_player_index; return NONE; }
 static const char *tag_get_name(long index) { (void)index; return ""; }
 #include "motion_verdict.h"
 """
@@ -1162,7 +1161,7 @@ int main(void)
 
 	/* the camera: its two kept samples judged once, per tick of game time between them */
 	{
-		struct motion_camera_pair pair = { 1, 1, 0.0f, 1.0f, 0 };
+		struct motion_camera_pair pair = { 1, 1, 0, 0.0f, 1.0f, 0 };
 		struct motion_camera_step step;
 		long ticks;
 		int posing;
@@ -1224,6 +1223,18 @@ int main(void)
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_turn, "camera", "a turn that is no number cuts in one tick", 0);
 		pair.turn_cosine = 1.0000001f;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_blend, "camera", "a cosine past one by rounding is no turn", 0);
+		/* what it rides jumped: a cut whatever the camera's own step, over any ticks still read as one motion; with
+		nothing kept, or what was kept too old, there is nothing to cut from */
+		pair.carrier_jumped = 1;
+		pair.step_squared = 0.0f;
+		for (ticks = 1; ticks <= MOTION_CAMERA_MAXIMUM_TICKS; ticks++)
+		{
+			pair.ticks = ticks;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_carrier, "camera carrier", "a carrier's jump does not cut a still camera, at ticks", (double)ticks);
+		}
+		pair.ticks = MOTION_CAMERA_MAXIMUM_TICKS + 1;
+		check(motion_camera_pair(&pair).draw == _motion_camera_draw_no_history, "camera carrier", "an old pair on a carrier that jumped is no history", 0);
+		pair.ticks = 1;
 		pair.has_previous = 0;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_first, "camera", "nothing kept before", 0);
 	}
@@ -1234,8 +1245,10 @@ int main(void)
 """
 
 
-def object_section() -> str:
-    source = (GAME / "render_interpolation.c").read_text()
+def object_section(source=None) -> str:
+    """The object section and the corrections of `render_interpolation.c`, or of SOURCE (that file's text, changed)."""
+    if source is None:
+        source = (GAME / "render_interpolation.c").read_text()
     start = source.index("/* ---------- constants */")
     end = source.index("/* ---------- ticks */")
     # ... and the netcode's corrections, which move an object's snapshots between frames
@@ -1300,6 +1313,9 @@ MUTATIONS = {
     "the earlier camera is brought one tick back": (
         "header", "step.previous_share = (ticks - 1.0f) / ticks;", "step.previous_share = 0.0f;",
         "camera: the earlier sample is brought one tick back"),
+    "a carrier's jump cuts the camera it carries": (
+        "header", "\tif (pair->carrier_jumped)\n", "\tif (0)\n",
+        "camera carrier: a carrier's jump does not cut a still camera"),
     "a camera kept long ago is no history": (
         "header", "if (pair->ticks > MOTION_CAMERA_MAXIMUM_TICKS)", "if (0)",
         "camera: a pair hundreds of ticks apart is no history"),

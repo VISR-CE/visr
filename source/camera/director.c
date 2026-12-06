@@ -324,6 +324,38 @@ boolean director_dead_camera_active(
 	return director_get(local_player_index)->camera_proc == (director_camera_update_proc)dead_camera_update;
 }
 
+/* port: the camera that runs, by its update procedure */
+short director_camera_kind(
+	short local_player_index)
+{
+	director_camera_update_proc proc = director_get(local_player_index)->camera_proc;
+
+	if (proc == (director_camera_update_proc)first_person_camera_update)
+		return _director_camera_kind_first_person;
+	if (proc == (director_camera_update_proc)following_camera_update)
+		return _director_camera_kind_following;
+	if (proc == (director_camera_update_proc)orbiting_camera_update)
+		return _director_camera_kind_orbiting;
+	if (proc == (director_camera_update_proc)flying_camera_update)
+		return _director_camera_kind_flying;
+	if (proc == (director_camera_update_proc)editor_camera_update)
+		return _director_camera_kind_editor;
+	if (proc == (director_camera_update_proc)scripted_camera_update)
+		return _director_camera_kind_scripted;
+	if (proc == (director_camera_update_proc)dead_camera_update)
+		return _director_camera_kind_dead;
+	return NONE;
+}
+
+long director_dead_camera_unit(
+	short local_player_index)
+{
+	struct director *camera = director_get(local_player_index);
+
+	return camera->camera_proc == (director_camera_update_proc)dead_camera_update ?
+		((struct dead_camera *)camera->camera_data)->unit_index : NONE;
+}
+
 director_perspective director_get_perspective(
 	short local_player_index)
 {
