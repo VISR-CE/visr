@@ -142,6 +142,18 @@ def test_the_menu_counts_only_when_asked():
     assert any(problem.startswith("ui: 1 compile requests in menu") for problem in compile_ledger.problems(ledger, menu=True))
 
 
+def test_a_request_before_any_map_is_loaded_fails_and_names_the_clear_pipeline():
+    """the class: a draw made before any map's list is warmed. It fails a run whether or not the menu counts, and a
+    request once a map is loaded still counts only when asked"""
+    before = ("compile ledger: event level=none phase=menu kind=library class=game-shader ms=380.00 frame=1\n"
+              "compile ledger: event level=none phase=menu kind=render-pipeline class=clear ms=1.80 frame=1\n")
+    ledger = compile_ledger.parse(ledger_lines(clean=True) + before)
+    assert compile_ledger.problems(ledger) == [
+        "2 compile requests on a frame drawn before any map was loaded (1 clear render-pipeline, 1 game-shader library)"]
+    in_load = "compile ledger: event level=none phase=load kind=library class=game-shader ms=380.00 frame=0\n"
+    assert compile_ledger.problems(compile_ledger.parse(ledger_lines(clean=True) + in_load)) == []
+
+
 def test_missed_list_lines_are_kept():
     ledger = compile_ledger.parse("shader list a10: made while drawing: pipeline 13f0.1.0 4328 1 4 5 0 7 0 0 0404 4 5\n")
     assert ledger["made"] == [{"level": "a10", "kind": "pipeline", "record": "13f0.1.0 4328 1 4 5 0 7 0 0 0404 4 5"}]
