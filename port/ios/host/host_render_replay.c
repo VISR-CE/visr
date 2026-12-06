@@ -49,6 +49,7 @@ reached the backend.
 #include "gpu_validate.h"
 #endif
 #include "host_config.h"
+#include "capture_settings.h"
 #include "png_write.h"
 #include "gpu_interface_hash.h"
 
@@ -242,7 +243,9 @@ static void replay_mutated(void *context, uint32_t operation, int refused)
 #endif
 
 /* the header's text against this launch: each "set.NAME=VALUE" line is a setting the backend reads itself
-(host_gpu_dispatch.c's capture_describe), which must read the same here. Returns how many differ, each logged */
+(capture_settings.h), which must read the same here. Both sides are compared as the backend uses them, the fallback
+resolved, so a capture whose run had the default written out ("0") and a launch without the key ("") agree; a name
+this build does not list is compared as text. Returns how many differ, each logged */
 static unsigned settings_differ(const char *text)
 {
 	unsigned differ = 0;
@@ -260,6 +263,18 @@ static unsigned settings_differ(const char *text)
 		snprintf(name, sizeof(name), "%.*s", (int)(equals - line - 4), line + 4);
 		snprintf(recorded, sizeof(recorded), "%.*s", (int)(end - equals - 1), equals + 1);
 		host_config_string(name, "", now, sizeof(now));
+		{
+			const struct capture_setting *setting = capture_setting_named(name);
+			char text_recorded[256], text_now[256];
+
+			if (setting)
+			{
+				capture_setting_effective(setting, recorded, text_recorded, sizeof(text_recorded));
+				capture_setting_effective(setting, now, text_now, sizeof(text_now));
+				snprintf(recorded, sizeof(recorded), "%s", text_recorded);
+				snprintf(now, sizeof(now), "%s", text_now);
+			}
+		}
 		if (strcmp(recorded, now))
 		{
 			differ++;

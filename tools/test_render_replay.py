@@ -95,17 +95,91 @@ def test_pixels_pairs_frames_by_number(tmp_path):
         raise AssertionError("a replayed frame was compared with another frame's screenshot")
 
 
+def capture_settings_table():
+    """capture_settings.h's table: {name: (kind, fallback)}"""
+    import re
+    text = (mac_run_root() / "port/ios/host/capture_settings.h").read_text()
+    return {name: (kind, fallback) for name, kind, fallback in
+            re.findall(r'\{ "([a-z_.0-9]+)", CAPTURE_SETTING_([A-Z]+), "([^"]*)" \}', text)}
+
+
 def test_capture_lists_every_setting_the_metal_backend_reads():
     # bug class: a setting the backend reads itself that a capture does not record, so a replay may read another value
     import re
     host = mac_run_root() / "port/ios/host"
-    dispatch = (host / "host_gpu_dispatch.c").read_text()
-    listed = set(re.findall(r'"([a-z_.0-9]+)"', dispatch[dispatch.index("capture_backend_settings[] = {"):].split("};")[0]))
+    listed = set(capture_settings_table())
     read = set(re.findall(r'host_config_[a-z_]+\("([a-z_.0-9]+)"', (host / "gpu_metal.m").read_text()))
     # read by the backend and not part of what it draws or when: logs, statistics and where screenshots go
     exempt = {"debug.frame_log", "debug.gpu_stats", "debug.screenshot_directory", "debug.screenshot_raw"}
-    assert read - listed - exempt == set(), "add to capture_backend_settings (host_gpu_dispatch.c), or exempt here"
+    assert read - listed - exempt == set(), "add to capture_backend_settings (capture_settings.h), or exempt here"
     assert not exempt & listed and exempt <= read
+
+
+def test_capture_settings_fall_back_as_the_backend_does():
+    # bug class: a replay counted a key the game wrote as its default ("0") against an absent key ("") as a different
+    # setting (iPad Air 4, Dec 6). The comparison resolves each key's fallback, so the table's kind and fallback must
+    # be the ones the backend's own read uses
+    import re
+    root = mac_run_root()
+    backend = "".join((root / "port/ios/host" / name).read_text() for name in ("gpu_metal.m", "host_frame_pacer.c"))
+    table = capture_settings_table()
+    kinds = {"string": "TEXT", "boolean": "BOOLEAN", "real": "REAL"}
+    checked = 0
+    for kind, name, fallback in re.findall(r'host_config_(string|boolean|real)\("([a-z_.0-9]+)", ([^,)]+)', backend):
+        if name not in table:
+            continue
+        assert table[name][0] == kinds[kind], f"{name} is read as {kind}"
+        fallback = fallback.strip()
+        if kind == "string":
+            expected = fallback.strip('"')
+        elif kind == "boolean":
+            expected = "false" if fallback == "0" else "true"
+        elif fallback == "HDR_CEILING":
+            expected = re.search(r"#define HDR_CEILING ([0-9.]+)f", (root / "port/linux/src/hdr_light.h").read_text()).group(1).rstrip("0").rstrip(".")
+        else:
+            expected = str(float(fallback)).rstrip("0").rstrip(".")
+        assert table[name][1] == expected, f"{name} falls back on {expected} in the backend, {table[name][1]} in the table"
+        checked += 1
+    assert checked >= 15
+
+
+def test_capture_settings_compare_as_the_backend_uses_them(tmp_path):
+    import subprocess
+    sys.path.insert(0, str(mac_run_root() / "tools"))
+    from probekit import cc
+    c_file, binary = tmp_path / "settings.c", tmp_path / "settings"
+    c_file.write_text(r"""
+#include <assert.h>
+#include <string.h>
+#include "capture_settings.h"
+static int same(const char *name, const char *a, const char *b) {
+    char x[256], y[256];
+    const struct capture_setting *setting = capture_setting_named(name);
+    assert(setting);
+    capture_setting_effective(setting, a, x, sizeof(x));
+    capture_setting_effective(setting, b, y, sizeof(y));
+    return !strcmp(x, y);
+}
+int main(void) {
+    /* written out as the default against absent, and spellings of one value: the same */
+    assert(same("debug.frame_load_gpu", "0", ""));
+    assert(same("debug.frame_load_gpu", "0.0", "0"));
+    assert(same("debug.hdr_ceiling", "", "3.0"));
+    assert(same("debug.metal_scene_park", "", "true"));
+    assert(same("debug.visibility_any_sample", "", "false"));
+    assert(same("debug.texture_astc", "", "auto"));
+    /* a value that is not the default: different */
+    assert(!same("debug.frame_load_gpu", "2", ""));
+    assert(!same("debug.metal_scene_park", "false", ""));
+    assert(!same("debug.visibility_any_sample", "true", ""));
+    assert(!same("debug.texture_astc", "off", ""));
+    assert(!same("display.late_start", "extended", ""));
+    assert(!capture_setting_named("debug.not_a_setting"));
+    return 0;
+}
+""")
+    cc.build([c_file], output=binary, apple=True, sanitize=True, options=["-O1"], includes=[mac_run_root() / "port/ios/host", mac_run_root() / "port/third_party/tomlc17"])
+    subprocess.run([str(binary)], check=True)
 
 
 def mac_run_root():
