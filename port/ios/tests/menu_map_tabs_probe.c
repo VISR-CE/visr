@@ -48,6 +48,7 @@ static void check_settled(struct halo_ui_chip_row const *row, struct halo_map_ta
 		"the kind listed is the family the chip says");
 	check(kind_custom(kind) == (row->group[HALO_MAP_TABS_SOURCE].selected == HALO_MAP_TABS_CUSTOM),
 		"the kind listed is the source the chip says");
+	check(!row->hidden, "both groups always show");
 }
 
 static void check_contexts(void)

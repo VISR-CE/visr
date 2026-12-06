@@ -188,6 +188,7 @@ struct widget_instance {
     struct { struct { short selected_index; } list; } parameters;
     boolean visible,disabled;
     int type;
+    short horizontal_offset;
     struct { short current_frame_index; } animation;
     wchar_t text[64];
 };
@@ -282,7 +283,7 @@ static void make_screen(void)
     for (int i=0;i<4;i++)
     {
         chips[i].name="chip"; chips[i].definition_tag_index=20+i; chips[i].parent=&row; chips[i].visible=TRUE;
-        chips[i].next=i<3?&chips[i+1]:NULL;
+        chips[i].horizontal_offset=(short)(48+100*i+(i>=2?16:0)); chips[i].next=i<3?&chips[i+1]:NULL;
     }
 }
 int main(void)
@@ -316,11 +317,12 @@ int main(void)
     make_screen();
     kind = map_tabs_update(&list, &row);
     assert(kind == MAP_KIND_CUSTOM_SINGLEPLAYER && frame(0) == 1 && frame(1) == 0 && frame(2) == 0 && frame(3) == 1);
-    /* the remembered CUSTOM with its last custom campaign map gone: ORIGINAL */
+    /* the remembered CUSTOM with its last custom campaign map gone: ORIGINAL; every chip shows where it was laid out */
     customs[1] = 0;
     make_screen();
     kind = map_tabs_update(&list, &row);
     assert(kind == MAP_KIND_SINGLEPLAYER && frame(0) == 1 && frame(2) == 1 && frame(3) == HALO_UI_CHIP_FRAME_DISABLED);
+    for (int i=0;i<4;i++) assert(chips[i].visible && chips[i].horizontal_offset == 48+100*i+(i>=2?16:0));
     /* A on MULTIPLAYER: its maps from the first, the focus kept on the row, and the choice remembered */
     map_list_up_out(&list);
     assert(chip_select(&chips[1]) && map_list.kind == MAP_KIND_MULTIPLAYER && map_list.chosen == 0);
