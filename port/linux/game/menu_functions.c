@@ -3095,6 +3095,7 @@ static struct
 static struct widget_instance *map_tabs_row(struct widget_instance *list);
 static short map_tabs_update(struct widget_instance *list, struct widget_instance *row);
 static void map_tabs_start(struct widget_instance *list, char const *const *names, short last_used);
+static void map_tabs_restart(short last_used);
 static void map_tabs_map_chosen(short kind, short entry);
 static boolean map_list_up_out(struct widget_instance *list);
 static void map_list_focus_off_empty(struct widget_instance *list);
@@ -3533,9 +3534,10 @@ static boolean map_list_initialize(struct widget_instance *list)
 	map_list.grid_list = map_grid(list) ? list : NULL;
 	map_kind_set(list, map_list.kind);
 	map_step_open(list, MAP_STEP_MAPS, last_used);
-	if (map_tabs_row(list))
-		map_tabs_start(list, names, (short)(last_used + (map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER ?
-			xbox_multiplayer_map_count(map_list.map_count) : 0)));
+	/* (the chip row starts on its first update: it is the screen's child after the list, so it does not exist yet
+	while the list is being made) */
+	map_tabs_restart((short)(last_used + (map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER ?
+		xbox_multiplayer_map_count(map_list.map_count) : 0)));
 	return TRUE;
 }
 
@@ -4884,6 +4886,16 @@ MULTIPLAYER, then ORIGINAL or CUSTOM, the two choosing the kind the strip lists.
 to the Map screen's list (chip_row=), found by the menus' data. */
 
 static struct halo_ui_chip_row map_tabs;
+/* whether this visit's row has started (map_tabs_start), and the multiplayer map used last it starts from */
+static boolean map_tabs_started;
+static short map_tabs_last_used;
+
+/* a new visit: the row starts again on its first update */
+static void map_tabs_restart(short last_used)
+{
+	map_tabs_started = FALSE;
+	map_tabs_last_used = last_used;
+}
 
 /* (the map lists' kinds are the chip row's family and source, in halo_map_tabs_kind's order) */
 typedef char map_tabs_kind_order[MAP_KIND_SINGLEPLAYER == 0 && MAP_KIND_MULTIPLAYER == 1 &&
@@ -4984,7 +4996,14 @@ static short map_tabs_update(struct widget_instance *list, struct widget_instanc
 {
 	struct halo_map_tabs_context context = map_tabs_context();
 
-	(void)list;
+	if (!map_tabs_started)
+	{
+		char const *const *names;
+
+		ui_widget_port_multiplayer_maps(&names, NULL);
+		map_tabs_started = TRUE;
+		map_tabs_start(list, names, map_tabs_last_used);
+	}
 	halo_map_tabs_apply(&map_tabs, &context);
 	chip_row_update(row, &map_tabs, &map_tabs_owner, NULL);
 	return (short)halo_map_tabs_kind(&map_tabs);
