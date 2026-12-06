@@ -30,7 +30,15 @@ typedef int boolean;
 #define _ui_audio_feedback_flag_failure 1
 typedef struct { short y0,x0,y1,x1; } rectangle2d;
 typedef struct { short x,y; } point2d;
-struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds,list_header_bounds,list_footer_bounds; };
+struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds,list_header_bounds,list_footer_bounds; struct {int index;} list_header_bitmap,list_footer_bitmap; };
+typedef float real;
+struct bitmap_data { int id; };
+struct rasterizer_dynamic_screen_geometry_parameters { int unused; };
+static struct bitmap_data bitmaps[2];
+static int arrows_drawn[2],arrows_drawn_count;
+static struct bitmap_data *bitmap_group_get_bitmap_from_sequence(int group,int sequence,int frame){(void)sequence;(void)frame;return &bitmaps[group==1];}
+static long fast_ftol(float v){return (long)v;}
+static void draw_bitmap_in_rect(struct bitmap_data *b,rectangle2d *r,rectangle2d *r2,rectangle2d *clip,unsigned long color,struct rasterizer_dynamic_screen_geometry_parameters *p,boolean f){(void)r;(void)r2;(void)clip;(void)color;(void)p;(void)f;arrows_drawn[arrows_drawn_count++]=b==&bitmaps[1];}
 struct widget_instance { long creation_time; int type,definition_tag_index; short horizontal_offset,vertical_offset; struct {struct {short selected_index,last_list_tab_direction;int number_of_items;} list;} parameters; struct widget_instance *child,*next,*focused_child,*parent; struct {int number_of_sprite_frames,current_frame_index;} animation; int visible,bound,disabled,can_receive; };
 static struct ui_widget_definition defs[4];
 static unsigned long now;
@@ -236,6 +244,22 @@ int main(void) {
   }
   assert(in_window>0 && outside>0);
  }
+ /* The drawing asks the same rule as the pointer's targets: the arrows it draws are the arrows that can be hit, so a
+    draw that ignored the end rule or touch would show a dead or a wrong arrow. Header bitmap 0 is the left, 1 the right. */
+ defs[0].list_header_bitmap.index=0;defs[0].list_footer_bitmap.index=1;
+ for(controls=0;controls<=2;controls++){
+  static const float scrolls[]={0,3,7};
+  for(int k=0;k<3;k++){
+   rectangle2d clip={0,-60,480,700};
+   state=ui_carousel_state(&w);halo_ui_drag_reset(&state->drag,scrolls[k]*167);state->first=state->binding_first=(int)scrolls[k];
+   arrows_drawn_count=0;ui_carousel_draw_arrows(&w,&defs[0],&clip,(point2d){0,0},1.0f);
+   if(controls==2)assert(arrows_drawn_count==0);
+   else if(k==0){assert(arrows_drawn_count==1&&arrows_drawn[0]==1);}
+   else if(k==2){assert(arrows_drawn_count==1&&arrows_drawn[0]==0);}
+   else assert(arrows_drawn_count==2);
+  }
+ }
+ controls=0;
  /* The arrow a step goes toward shows its pressed frame, then returns to rest: for a peek or arrow tap, and for a
     controller move, on the right side. */
  {
@@ -274,7 +298,9 @@ def test_carousel_production_integration():
         probe_source.function_in(source, "ui_carousel_pointer", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_card_rect", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_arrow_frames", "ui_widget.c"),
+        probe_source.function_in(source, "ui_list_arrow_draw", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_arrow_bounds", "ui_widget.c"),
+        probe_source.function_in(source, "ui_carousel_draw_arrows", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_note_carousel_peeks", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_render", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_activate", "ui_widget.c"),
@@ -300,6 +326,30 @@ def test_hover_during_carousel_drag_does_not_move_focus():
         handler, "target = ui_mouse_target_at(ui_mouse_hover_x", "case _ui_mouse_target_list_slot:",
         "if (ui_mouse_hover_dragging)", "break;", "if (ui_carousel_capture)", "break;", "ui_mouse_focus_slot_target("), \
         "a hovered slot must leave on a hover drag and on a held carousel capture before it takes focus"
+
+
+def test_the_drawn_arrows_and_the_hit_targets_share_one_rule():
+    path = "source/interface/ui_widget.c"
+    # drawing and the pointer's targets both ask ui_carousel_arrow_bounds, the one place that hides an arrow
+    probe_source.assert_reaches(path, "ui_carousel_draw_arrows", "ui_carousel_arrow_bounds(", depth=0)
+    probe_source.assert_reaches(path, "ui_mouse_note_carousel_peeks", "ui_carousel_arrow_bounds(", depth=0)
+    probe_source.assert_reaches(path, "ui_carousel_arrow_bounds", "halo_ui_carousel_can_step(", depth=0)
+
+
+def test_every_pointer_path_to_a_carousel_card_goes_through_the_hover_rule():
+    source = (ROOT / "source/interface/ui_widget.c").read_text()
+    handler = probe_source.mask(probe_source.function_in(source, "ui_widgets_process_mouse", "ui_widget.c"), strings=False)
+    # the hover, the hold, the right-click and the press each take a slot through ui_mouse_focus_slot_target (the
+    # drawn-card rule and the glide rule live there), never by stepping the list or focusing the card themselves
+    sites = ["ui_mouse_focus_slot_target("] * 4
+    assert probe_source.calls_in_order(handler, *sites) and not probe_source.calls_in_order(handler, *sites, sites[0])
+    bypasses = {"ui_mouse_step_list_to_slot", "ui_carousel_focus", "widget_instance_give_focus_directly"}
+    assert not bypasses & set(probe_source.called_names(handler)), bypasses & set(probe_source.called_names(handler))
+    # the hover tick follows a focus that really changed: decided before the call (after it the focus has moved) and
+    # fired only when the strip took the hover, so an ignored hover neither ticks nor spends the next one's
+    hover = handler[handler.index("case _ui_mouse_target_list_slot:", handler.index("target = ui_mouse_target_at(ui_mouse_hover_x")):]
+    assert probe_source.calls_in_order(hover, "boolean changes =", "ui_mouse_focus_slot_target(target, ui_mouse_hover_x) && changes",
+                                       "halo_ui_pointer_feedback(1)")
 
 
 def test_carousel_arrows_draw_after_cards():
