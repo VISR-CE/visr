@@ -3207,14 +3207,19 @@ static void map_grid_info_update(struct widget_instance *list, short count)
 	}
 	map_grid_entry_text(map_list.chosen, name);
 	map_grid_player_counts(map_grid_display_index(map_list.chosen), counts);
-	string_get("pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\map_grid_kinds",
-		custom ? 1 : 0, facts);
+	/* (a built-in map's line is its player counts alone; a custom map's says it is one first) */
+	facts[0] = 0;
+	if (custom)
+		string_get("pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\map_grid_kinds", 0, facts);
 	length = (short)ustrlen(facts);
 	if (counts[0] && length < ROW_TEXT_LENGTH - 4)
 	{
-		facts[length++] = ' ';
-		facts[length++] = 0x00B7;
-		facts[length++] = ' ';
+		if (length)
+		{
+			facts[length++] = ' ';
+			facts[length++] = 0x00B7;
+			facts[length++] = ' ';
+		}
 		for (index = 0; counts[index] && length < ROW_TEXT_LENGTH - 1; index++)
 			facts[length++] = counts[index];
 	}

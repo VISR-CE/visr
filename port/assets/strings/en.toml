@@ -398,7 +398,6 @@ no_maps_installed = "No maps installed."
 no_custom_maps_installed = "No custom maps installed."
 
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_kinds]
-stock_map = "Stock map"
 custom_map = "Custom map"
 
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_list_one_line]

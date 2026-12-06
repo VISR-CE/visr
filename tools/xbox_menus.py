@@ -1471,8 +1471,8 @@ def map_tile_strip(root, widgets, rows, base, copy):
     child(rows, name.get('name'))
     child(rows, facts.get('name'))
     kinds = ET.SubElement(root, 'strings', name=base + '/map_grid_kinds')
-    for text in ('Stock map', 'Custom map'):
-        ET.SubElement(kinds, 'string', text=text)
+    # (a built-in map's line is its player counts alone; a custom map's says so first)
+    ET.SubElement(kinds, 'string', text='Custom map')
     # what the info lines say for a kind with no maps: stock kinds, then custom ones
     empty = ET.SubElement(root, 'strings', name=base + '/map_grid_empty')
     for text in ('No maps installed.', 'No custom maps installed.'):
