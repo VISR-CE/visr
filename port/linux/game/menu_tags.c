@@ -73,8 +73,6 @@ char const *pc_menu_function_name(long function_index);
 char const *pc_menu_game_data_input_name(long function_index);
 boolean pc_menu_tag(long tag_index);
 boolean pc_menu_row_tall(long tag_index);
-/* whether the multiplayer mode chosen is system link (menu_functions.c) */
-boolean pc_menu_multiplayer_lan(void);
 short pc_menu_list_window(long tag_index);
 boolean pc_menu_patch_list_index(long list_tag, long row_tag, short *description);
 boolean pc_menu_patch_row_help(long list_tag, long row_tag, short *help, short *length);
@@ -4126,12 +4124,12 @@ char const *pc_menus_screen(
 {
 	static char const pregame[] =
 		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen";
-	/* (the generated lobby, for games that are not system link) */
+	/* (the generated lobby, for every network game: system link included, whose pregame is the lobby too. The
+	disc's own, ENLISTED PLAYERS, held four machines of four players and is retired) */
 	static char const lobby[] = "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen";
 
-	/* (the game's own screens, but the pregame of an Internet or Direct Link game: the lobby, which has the
-	invites, the password and the players to add; system link keeps the game's) */
-	if (menu_tags.loaded && !strcmp(name, pregame) && !pc_menu_multiplayer_lan() &&
+	/* (the game's own screen name, but the lobby, which has the invites, the password and the players to add) */
+	if (menu_tags.loaded && !strcmp(name, pregame) &&
 		tag_loaded(UI_WIDGET_DEFINITION_TAG, lobby) != NONE)
 		return lobby;
 	return name;

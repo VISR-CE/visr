@@ -2920,13 +2920,6 @@ void pc_menu_version_text(char *text, long size)
 }
 #endif
 
-/* whether the multiplayer mode chosen is system link (menu_tags.c's pc_menus_screen: the Xbox pregame for it, the
-Xbox look's lobby for any other) */
-boolean pc_menu_multiplayer_lan(void)
-{
-	return multiplayer.mode == _multiplayer_mode_lan || multiplayer.mode == _multiplayer_mode_host_lan;
-}
-
 /* player 1's profile for the controller's player in a network game */
 static boolean multiplayer_player(short controller)
 {
