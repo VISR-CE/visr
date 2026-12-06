@@ -944,7 +944,11 @@ boolean player_ui_save_profile(
 				&player_ui_globals.edit_profile.current.player,
 				&player_ui_edit_input.current);
 			player_ui_apply_pending_saved_game_file_deletions();
-			/* port: a local player on this profile plays with the saved values from now on */
+			/* port: a local player on this profile plays with the saved values from now on: its input settings and
+			its record, whose controller settings drive the look and buttons (set_local_player_controls_from_player_profile)
+			and which a finished or newly reached level writes back to the file (player_profile_save_last_level_played,
+			player_profile_save_level_completed). A record left as it was activated put the old controller settings
+			back on disk at the next level. */
 			{
 				short local_player_index;
 
@@ -954,6 +958,8 @@ boolean player_ui_save_profile(
 						player_ui_globals.edit_profile_index)
 					{
 						player_input_profile_set_local_player(local_player_index, &player_ui_edit_input.current);
+						player_ui_update_active_player_profile_record(local_player_index,
+							player_ui_globals.edit_profile_index, &player_ui_globals.edit_profile.current.player);
 					}
 				}
 			}
