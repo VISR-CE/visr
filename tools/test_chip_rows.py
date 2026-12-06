@@ -178,7 +178,7 @@ typedef int boolean;
 #define NUMBEROF(a) ((int)(sizeof(a)/sizeof((a)[0])))
 #define ROW_TEXT_LENGTH 64
 #define SOUND_FORWARD 2
-#define HALO_MENU_FOCUS_ROW 0
+enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP };
 #define ustrncmp wcsncmp
 #define _stricmp strcasecmp
 struct widget_instance {
@@ -206,7 +206,8 @@ static struct halo_menu_meta const *pc_menu_meta(long tag)
 static wchar_t const *pc_menu_widget_text(long tag) { (void)tag; return L"TAB"; }
 static int logs;
 static void platform_log(char const *format, ...) { (void)format; logs++; } /* fake: counts the logs */
-static int ui_widget_port_draws_focus(int kind, int focused) { (void)kind; return focused; }
+static int pointer_controls; /* the input in use: 0 controller, 1 mouse, 2 touch */
+static int halo_menu_pointer_controls(void) { return pointer_controls; } /* fake: the probe's input */
 static void ui_play_audio_feedback_sound(int sound) { (void)sound; }
 static void text_set(struct widget_instance *widget, wchar_t const *text) { if (widget) wcsncpy(widget->text,text,63); }
 static void visible_set(struct widget_instance *widget, boolean visible) { if (widget) widget->visible=visible; }
@@ -257,7 +258,8 @@ def map_tabs_program():
     from probekit import source
 
     path = ROOT / 'port/linux/game/menu_functions.c'
-    production = '\n'.join([source.function(path, 'focus_child'), source.function(path, 'focus_chain'),
+    production = '\n'.join([source.function(ROOT / 'source/interface/ui_widget.c', 'ui_widget_port_draws_focus'),
+                            source.function(path, 'focus_child'), source.function(path, 'focus_chain'),
                             source.region(path, 'chip rows'), source.region(path, 'map tabs')])
     return MAP_TABS_HARNESS.replace('/* PRODUCTION */', production)
 
@@ -296,6 +298,17 @@ int main(void)
     assert(screen.focused_child == &list && logs == 0);
     /* Up from the strip's top reaches the row, on the selected tab of the first live group */
     assert(map_list_up_out(&list) && screen.focused_child == &row && row.focused_child == &chips[1]);
+    /* the focus outline: drawn on a controller, keyboard or mouse; on touch a chip draws none, its selection
+    (frame 1, the white caption) is what shows */
+    map_tabs_update(&list, &row);
+    assert(frame(1) == 3 && frame(0) == 0);
+    pointer_controls = 2;
+    map_tabs_update(&list, &row);
+    assert(frame(1) == 1 && frame(0) == 0);
+    pointer_controls = 1;
+    map_tabs_update(&list, &row);
+    assert(frame(1) == 3);
+    pointer_controls = 0;
     /* a second update does not start the row again */
     opened = 0; map_tabs_update(&list, &row); assert(opened == 0);
     /* the next visit starts from the remembered tabs: CAMPAIGN and CUSTOM, with custom campaign maps */
@@ -324,7 +337,9 @@ def test_the_map_screen_row_starts_on_its_first_update(tmp_path=None):
     row, so the list's "created" handler cannot find the row; the row starts on its first update instead. The probe
     makes the screen in the engine's order and checks the first update starts the row (selection from the remembered
     tabs or the defaults, CUSTOM disabled with no custom maps), that Up from the strip reaches it, that later updates
-    do not start it again, and that A on a tab lists its maps from the first and remembers the choice."""
+    do not start it again, and that A on a tab lists its maps from the first and remembers the choice. It also runs
+    the one focus rule (ui_widget_port_draws_focus) on the row, the browser's chips' too: a focused chip draws its
+    focus outline on a controller, keyboard or mouse and none on touch, where its white caption shows its selection."""
     import subprocess
     import tempfile
 

@@ -52,12 +52,15 @@ enum halo_menu_typing
 	HALO_MENU_TYPING_POINTER
 };
 
-/* what draws focus, for the one focus rule (ui_widget.c's ui_widget_port_draws_focus): a row of a list (its selected
-frame, white text, plasma) draws it on every input, touch too; a carousel card's outline is not drawn on touch */
+/* what draws focus, for the one focus rule (ui_widget.c's ui_widget_port_draws_focus). On touch, focus draws only
+where other content follows it: a row of a list (its selected frame, white text, plasma; a help box or a side panel
+follows it) draws it on every input, touch too; a carousel card, a map tile and a chip of a chip row draw none on
+touch (a chip already shows its selection, by its white caption) */
 enum halo_menu_focus_item
 {
 	HALO_MENU_FOCUS_ROW,
-	HALO_MENU_FOCUS_CARD
+	HALO_MENU_FOCUS_CARD,
+	HALO_MENU_FOCUS_CHIP
 };
 
 /* a member of a chip row (chip=): a tab of one of its groups, which a group's one selected tab is, or an action,
