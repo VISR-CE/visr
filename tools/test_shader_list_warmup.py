@@ -415,10 +415,10 @@ int main(int argc, char **argv) {
     stereo.mode = mode_flags & 8 ? HALO_STEREO_HEAD : 0;
     /* 1024: two eyes, so the HUD and the UI draw into stereo's HUD layer */
     stereo.eye_count = mode_flags & 1024 ? 2 : 0;
-    /* 4096: the launch's warm-up, with no map loaded: the list warm alone, for the shared lists alone. No map's
+    /* 131072: the launch's warm-up, with no map loaded: the list warm alone, for the shared lists alone. No map's
     own part runs (no observation generation), no map's list is asked for, and the shared list is the current one,
     by its flag, so a draw before any map is recorded under its name */
-    if (mode_flags & 4096) {
+    if (mode_flags & 131072) {
         /* (16384: three of its compiles are still running when the list is read; 32768: they never finish. The
         launch waits for them, and for no longer than its budget) */
         compiles_running = mode_flags & 32768 ? 1000000 : mode_flags & 16384 ? 3 : 0;
@@ -495,14 +495,14 @@ int main(int argc, char **argv) {
             # builds none of them
             # the launch: the shared list alone, its own lines and the device's record under its name; a map's list
             # is not read, even one that exists
-            ("launch-shared", entries('3333333333333333', '01'), "", (1, 1, 1), 4096, entries('1111111111111111', '00')),
-            ("launch-nothing-shared", entries('3333333333333333', '01'), "", (0, 0, 0), 4096),
-            ("launch-waits-for-its-compiles", "", "", (1, 1, 1), 4096 | 16384, entries('1111111111111111', '00')),
-            ("launch-waits-no-longer-than-its-budget", "", "", (1, 1, 1), 4096 | 32768, entries('1111111111111111', '00')),
-            ("launch-budget-is-time-not-sleeps", "", "", (1, 1, 1), 4096 | 32768 | 65536, entries('1111111111111111', '00')),
+            ("launch-shared", entries('3333333333333333', '01'), "", (1, 1, 1), 131072, entries('1111111111111111', '00')),
+            ("launch-nothing-shared", entries('3333333333333333', '01'), "", (0, 0, 0), 131072),
+            ("launch-waits-for-its-compiles", "", "", (1, 1, 1), 131072 | 16384, entries('1111111111111111', '00')),
+            ("launch-waits-no-longer-than-its-budget", "", "", (1, 1, 1), 131072 | 32768, entries('1111111111111111', '00')),
+            ("launch-budget-is-time-not-sleeps", "", "", (1, 1, 1), 131072 | 32768 | 65536, entries('1111111111111111', '00')),
             # a launch into stereo records the game's own HUD draw with its role, never the layer's form, so the
             # shared line makes its form once: one listed pipeline and one form of it
-            ("launch-shared-hud-stereo", "", "", (1, 1, 2), 4096 | 2048 | 1024, entries('1111111111111111', '00') + " 6"),
+            ("launch-shared-hud-stereo", "", "", (1, 1, 2), 131072 | 2048 | 1024, entries('1111111111111111', '00') + " 6"),
             ("shared-stereo-off", entries('1111111111111111', '00'), "", (1, 1, 1), 0, "",
              entries('3333333333333333', '01')),
             ("shared-stereo-eyes", entries('1111111111111111', '00'), "", (2, 2, 2), 1024, "",
