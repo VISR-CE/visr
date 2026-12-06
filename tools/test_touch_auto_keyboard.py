@@ -1,4 +1,5 @@
 """Exercise touch keyboard eligibility and form completion without a window."""
+import re
 from pathlib import Path
 import subprocess
 from probekit import cc
@@ -210,6 +211,82 @@ int main(void) {
     return 0;
 }
 ''')
+
+
+def test_host_starts_and_stops_text_input_only_on_the_main_thread(tmp_path):
+    """Bug class: UIKit called from the game thread. A keyboard field whose text input restarts (a new revision)
+    while the system keyboard is still coming up for it (the profile name field) stopped text input on the game
+    thread; UIKit's keyboard queue asserted and the app aborted. The probe's SDL calls fail unless they run inside
+    the main-thread hop."""
+    update = probe_source.function("port/ios/host/host_sdl.c", "text_input_update")
+    run_probe(tmp_path, r'''
+#include <assert.h>
+#include <stddef.h>
+#define TARGET_OS_TV 0
+#define TARGET_OS_VISION 0
+#define HALO_NATIVE_MAC 0
+#define HOST_LOG_INFO 0
+void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
+typedef int SDL_Window;
+static int text_input_wanted, text_input_on, text_input_masked, text_input_touch;
+static unsigned int text_input_revision, text_input_applied;
+static char text_input_title[64], text_input_text[512];
+static int on_main, starts, stops;
+static SDL_Window window;
+/* fake: returns the probe's window */
+static SDL_Window *host_sdl_window(void) { return &window; }
+/* fakes: SDL's text input refuses any thread but the main one, as UIKit does */
+static void SDL_StartTextInput(SDL_Window *w) { (void)w; assert(on_main); starts++; }
+static void SDL_StopTextInput(SDL_Window *w) { (void)w; assert(on_main); stops++; }
+static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w); }
+static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
+/* fake: the main-thread hop, marking the calls made inside it */
+static void host_main_sync_f(void *context, void (*fn)(void *)) { on_main = 1; fn(context); on_main = 0; }
+static int host_menu_touch(void) { return 0; }
+static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
+    (void)on; (void)title; (void)text; (void)masked; return 1;
+}
+''' + update + r'''
+int main(void) {
+    /* a keyboard field comes up, then its text input restarts before the next field: stop, then start again */
+    text_input_wanted = 1; text_input_revision++;
+    text_input_update(); assert(starts == 1 && text_input_on);
+    text_input_revision++; text_input_update();
+    assert(stops == 1 && starts == 2 && text_input_on);
+    text_input_wanted = 0; text_input_update(); assert(stops == 2 && !text_input_on);
+    return 0;
+}
+''')
+
+
+def text_input_calls_outside_wrappers(text):
+    """The functions of a C or Objective-C text that call SDL_StartTextInput or SDL_StopTextInput and are not the
+    main-thread wrappers (text_input_start_main, text_input_stop_main)."""
+    found = []
+    for name, _, brace, end in probe_source.definitions(text):
+        if name not in ('text_input_start_main', 'text_input_stop_main') and \
+                re.search(r'\bSDL_(?:Start|Stop)TextInput\s*\(', text[brace:end]):
+            found.append(name)
+    return found
+
+
+def test_no_host_code_starts_or_stops_text_input_outside_the_main_thread_wrappers():
+    """Every SDL text input start and stop in the Apple hosts goes through the wrappers that host_main_sync_f runs on
+    the main thread."""
+    root = Path(__file__).resolve().parents[1]
+    offenders = []
+    for folder in ('port/ios/host', 'port/macos'):
+        for path in sorted((root / folder).glob('*.[cm]')):
+            text = path.read_text(errors='replace')
+            if 'TextInput' in text:
+                offenders += [f'{path.relative_to(root)}:{name}' for name in text_input_calls_outside_wrappers(text)]
+    assert offenders == []
+
+
+def test_negative_control_a_direct_text_input_stop_is_found():
+    text = ('static void text_input_stop_main(void *w) { SDL_StopTextInput(w); }\n'
+            'static void update(void) { if (on) SDL_StopTextInput(window); }\n')
+    assert text_input_calls_outside_wrappers(text) == ['update']
 
 
 def test_touch_return_submits_once_after_field_closes(tmp_path):

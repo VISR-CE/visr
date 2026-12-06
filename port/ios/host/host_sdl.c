@@ -2280,7 +2280,9 @@ static void text_input_update(void)
 #if !TARGET_OS_VISION && !HALO_NATIVE_MAC
 		if (text_input_touch) host_menu_text_prompt(0, NULL, NULL, 0);
 #endif
-		if (text_input_on && !text_input_touch) SDL_StopTextInput(window);
+		/* (on the main thread, like every stop and start: SDL removes a UIKit text view, and UIKit's keyboard
+		queue asserts when that comes from the game thread while the keyboard is still coming up) */
+		if (text_input_on && !text_input_touch) host_main_sync_f(window, text_input_stop_main);
 		text_input_on = 0;
 		text_input_applied = text_input_revision;
 	}
