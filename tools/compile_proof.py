@@ -52,6 +52,9 @@ VARIANTS = {
     # (the same, entered while the game runs: debug.test_theater_reopen enters, leaves and enters again every 900
     # polls, so the space opens in play and again after the first opening's pipelines exist)
     "head-late": (['display.stereo="head"', "display.immersive=false", "debug.test_theater_reopen=true"], None),
+    # (the headset as it ships: display.stereo off, the game in the window, and the player enters VR while it runs,
+    # which turns the mode to head-tracked stereo in play; leaves, and enters again)
+    "head-entered": (["display.immersive=false", "debug.test_theater_reopen=true"], None),
     "fxaa": (['display.anti_aliasing="fxaa"'], ("classic", "enhanced")),
     "smaa": (['display.anti_aliasing="smaa"'], ("classic", "enhanced")),
     "msaa4": (['display.anti_aliasing="msaa4x"'], ("classic", "enhanced")),

@@ -52,7 +52,8 @@ def test_front_end_asks_the_capability():
     # ask it: a list is never warmed for forms no draw will use, nor a draw left without the forms it will
     device = ROOT / "port/linux/src/d3d8_device.c"
     probe_source.assert_reaches(device, "soft_particles_possible", "device_capabilities", depth=1)
-    probe_source.assert_reaches(device, "shader_list_warm_lists", "soft_particles_possible", depth=1)
+    probe_source.assert_reaches(device, "shader_list_warm_lists", "soft_particles_expected", depth=1)
+    probe_source.assert_reaches(device, "soft_particles_expected", "soft_particles_possible", depth=1)
     probe_source.assert_reaches(device, "soft_particles_enabled", "soft_particles_possible", depth=1)
 
 

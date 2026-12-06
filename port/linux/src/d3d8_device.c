@@ -6394,13 +6394,32 @@ A form keeps its line's roles, kind included: the draw it is made for carries ex
 target or eye), so the backend knows the pipeline in the draw's role and a derived form's draw is never one in a new
 role, which would be recorded and sent as a line of its own. Where the form is drawn is said beside them
 (GPU_PIPELINE_PLAIN_TARGET). Returns how many it sent to the warm-up. */
-/* Whether the map's HUD and UI draws will go into stereo's HUD layer: a stereo mode is the one the next frame will
-be in (halo_stereo_mode_expected). Not the last frame's mode or eyes: a launch's and its first map's warm-ups run
-before any frame has begun, when the last frame's mode still reads "off", and the layer's forms have to be built by
-the time a frame does have eyes. */
+/* Whether the stereo mode can change while a map is played: on Apple Vision Pro the player enters VR from the
+window and leaves it again at any time (halo_stereo_mode_entered), and nowhere else. A map's warm-up builds its
+forms once, so there it builds them for both sides of that change: what is built for the mode at the warm-up alone
+compiles at the first draw after the player crosses over. */
+static BOOL stereo_mode_can_change_in_play(void)
+{
+	return halo_host_visionos() != 0;
+}
+
+/* Whether the map's HUD and UI draws will go into stereo's HUD layer while it is played: a stereo mode is the one
+the next frame will be in (halo_stereo_mode_expected), or the player can enter one. Not the last frame's mode or
+eyes: a launch's and its first map's warm-ups run before any frame has begun, when the last frame's mode still reads
+"off", and the layer's forms have to be built by the time a frame does have eyes. */
 static BOOL stereo_hud_layer_expected(void)
 {
-	return halo_stereo_frame()->eye_count == 2 || halo_stereo_mode_expected() != HALO_STEREO_OFF;
+	return halo_stereo_frame()->eye_count == 2 || halo_stereo_mode_expected() != HALO_STEREO_OFF ||
+		stereo_mode_can_change_in_play();
+}
+
+/* Whether soft particle edges will be drawn while the map is played: the draw's own rule (soft_particles_possible)
+for the mode the next frame will be in, or for the window a player in VR can leave to. */
+static BOOL soft_particles_expected(void)
+{
+	if (stereo_mode_can_change_in_play())
+		return soft_particles_possible(HALO_STEREO_OFF, FALSE);
+	return soft_particles_possible(halo_stereo_mode_expected(), halo_stereo_frame()->eye_count != 0);
 }
 
 /* HDR light sources' form of a pipeline the warm-up built (a listed line or one of its forms): the flags its draw
@@ -6653,7 +6672,7 @@ static unsigned long shader_list_warm_lists(void)
 		return 0;
 	}
 	lit_wanted = shader_dialect.msl && config_boolean_in_graphics_mode("display.per_pixel_lighting", GRAPHICS_MODE_ENHANCED);
-	soft_wanted = soft_particles_possible(halo_stereo_mode_expected(), halo_stereo_frame()->eye_count != 0) &&
+	soft_wanted = soft_particles_expected() &&
 		(config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_CLASSIC) ||
 		 config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_ENHANCED));
 	size = shader_list.shared_current ? 0 : gpu_warm_list_read(shader_list.map, NULL, 0);

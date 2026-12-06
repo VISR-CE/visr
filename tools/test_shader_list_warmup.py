@@ -35,7 +35,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_pixel_key",
         "shader_list_warm_remember",
         "hud_layer_blend_form",
-        "soft_particles_possible", "stereo_hud_layer_expected", "shader_list_shared_sizes", "shader_list_shared_read", "shader_list_warm_role_forms",
+        "soft_particles_possible", "stereo_mode_can_change_in_play", "stereo_hud_layer_expected", "soft_particles_expected", "shader_list_shared_sizes", "shader_list_shared_read", "shader_list_warm_role_forms",
         "hdr_role_flags",
         "shader_list_warm_hdr_form",
         "shader_list_pipeline_read",
@@ -138,6 +138,8 @@ static struct halo_stereo_frame stereo;
 const struct halo_stereo_frame *halo_stereo_frame(void) { return &stereo; }
 /* (8192: display.stereo names head and no frame has begun, so the last frame's mode still reads off) */
 int halo_stereo_mode_expected(void) { return (mode_flags & 8192) ? HALO_STEREO_HEAD : stereo.mode; }
+/* fake: the probe is an Apple Vision Pro when the case says so (262144): the player can enter and leave VR in play */
+static int halo_host_visionos(void) { return (mode_flags & 262144) != 0; }
 #define LIGHT_VISIBILITY_TRACED 1
 #define CONFIG_SCENE_GAMEPLAY 0
 /* fake: traced object shadows are in force when the case says so (256) */
@@ -450,13 +452,14 @@ int main(int argc, char **argv) {
     assert(vertex_count == expected_vertices);
     assert(pixel_count == expected_pixels);
     assert(pipeline_count == expected_pipelines);
-    assert(!shared_stereo_asked == !(stereo.eye_count == 2 || halo_stereo_mode_expected() != 0));
+    assert(!shared_stereo_asked == !(stereo.eye_count == 2 || halo_stereo_mode_expected() != 0 || halo_host_visionos()));
     printf("PASS: %u vertex, %u pixel, %u pipeline warmups\n", vertex_count, pixel_count, pipeline_count);
 #ifdef HALO_ILP32
     assert(ssao_prepared == (shader_dialect.msl && (mode_flags & 4) && !(mode_flags & 64) ? 1u : 0u));
     /* (soft forms are for no stereo at all: not a stereo mode in the last frame, not eyes, and not a mode the
     next frame will be in before any frame has begun) */
-    assert(soft_prepared == (shader_dialect.msl && (mode_flags & 2) && !(mode_flags & (8 | 1024 | 8192)) && !(mode_flags & 128) ? 1u : 0u));
+    assert(soft_prepared == (shader_dialect.msl && (mode_flags & 2) && (!(mode_flags & (8 | 1024 | 8192)) || (mode_flags & 262144)) &&
+        !(mode_flags & 128) ? 1u : 0u));
 #else
     assert(!ssao_prepared && !soft_prepared);
 #endif
@@ -522,6 +525,17 @@ int main(int argc, char **argv) {
             # frame's mode or eyes. The class: a form derived from the last frame's state instead of the mode in effect)
             ("soft-stereo-before-any-frame", entries('1111111111111111', '00').replace(
                 "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | 8192),
+            # the class: a form built for the mode at the warm-up alone, where the mode can change in play. On Apple
+            # Vision Pro (262144) the player enters VR from the window and leaves it at any time, so a map warmed in
+            # the window builds the HUD layer's forms and reads the stereo list, and a map warmed in VR builds the soft
+            # forms the window draws
+            ("vision-window-builds-the-hud-layer", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | 262144),
+            ("vision-window-reads-the-stereo-list", entries('1111111111111111', '00'), "", (2, 2, 2), 262144, "",
+             entries('3333333333333333', '01')),
+            ("vision-vr-builds-the-soft-forms", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 2, 2), 2 | 8192 | 262144),
+            ("vision-eyes-build-the-soft-forms", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 2, 2), 2 | 1024 | 262144),
             ("soft-stereo-eyes", entries('1111111111111111', '00').replace(
                 "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | 1024),
             ("soft-no-soft-gpu", entries('1111111111111111', '00').replace(
