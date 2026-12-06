@@ -4885,6 +4885,7 @@ of the map-kind chooser while debug.map_picker_chips is 1 or 2 (for Steve's boar
 MULTIPLAYER, then ORIGINAL or CUSTOM, the two choosing the kind the strip lists. The row is the one whose Down leaves
 to the Map screen's list (chip_row=), found by the menus' data. */
 
+/* probe-region: map tabs */
 static struct halo_ui_chip_row map_tabs;
 /* whether this visit's row has started (map_tabs_start), and the multiplayer map used last it starts from */
 static boolean map_tabs_started;
@@ -5076,6 +5077,7 @@ static void map_tabs_map_chosen(short kind, short entry)
 			kind, entry);
 	map_tabs_remember();
 }
+/* probe-region-end: map tabs */
 /* probe-region: browser panels */
 static struct widget_instance *browser_chips(struct widget_instance *widget)
 {

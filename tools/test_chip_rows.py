@@ -142,6 +142,224 @@ def test_the_map_screen_chip_row_sits_above_its_strip():
         raise AssertionError('the Map screen has no chip row')
 
 
+MAP_TABS_HARNESS = r"""
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <wchar.h>
+#include "halo_ui_map_tabs.h"
+typedef int boolean;
+#define TRUE 1
+#define FALSE 0
+#define NONE -1
+#define MAX(a,b) ((a)>(b)?(a):(b))
+#define MIN(a,b) ((a)<(b)?(a):(b))
+#define PIN(x,a,b) MIN(MAX(x,a),b)
+#define NUMBEROF(a) ((int)(sizeof(a)/sizeof((a)[0])))
+#define ROW_TEXT_LENGTH 64
+#define SOUND_FORWARD 2
+#define HALO_MENU_FOCUS_ROW 0
+#define ustrncmp wcsncmp
+#define _stricmp strcasecmp
+struct widget_instance {
+    char const *name;
+    long definition_tag_index;
+    struct widget_instance *parent,*child,*next,*focused_child;
+    struct { struct { short selected_index; } list; } parameters;
+    boolean visible,disabled;
+    int type;
+    short horizontal_offset;
+    struct { short current_frame_index; } animation;
+    wchar_t text[64];
+};
+enum halo_menu_chip { HALO_MENU_CHIP_NONE, HALO_MENU_CHIP_TAB, HALO_MENU_CHIP_ACTION };
+struct halo_menu_meta { long chip_row; unsigned char chip, chip_group; };
+/* the menus' data for the harness's tags: 10 the chip row (Down to 11, the list), 20-21 the family tabs, 22-23 the
+source tabs */
+static struct halo_menu_meta const *pc_menu_meta(long tag)
+{
+    static struct halo_menu_meta metas[32];
+    for (int i=0;i<32;i++) metas[i].chip_row=NONE;
+    metas[10].chip_row=11;
+    for (int i=20;i<24;i++) { metas[i].chip=HALO_MENU_CHIP_TAB; metas[i].chip_group=(unsigned char)(i>=22); }
+    return &metas[tag>=0 && tag<32 ? tag : 0];
+}
+static wchar_t const *pc_menu_widget_text(long tag) { (void)tag; return L"TAB"; }
+static int logs;
+static void platform_log(char const *format, ...) { (void)format; logs++; } /* fake: counts the logs */
+static int ui_widget_port_draws_focus(int kind, int focused) { (void)kind; return focused; }
+static void ui_play_audio_feedback_sound(int sound) { (void)sound; }
+static void text_set(struct widget_instance *widget, wchar_t const *text) { if (widget) wcsncpy(widget->text,text,63); }
+static void visible_set(struct widget_instance *widget, boolean visible) { if (widget) widget->visible=visible; }
+static void usnprintf(wchar_t *text, int size, wchar_t const *format, ...)
+{ va_list arguments; va_start(arguments,format); vswprintf(text,(size_t)size+1,format,arguments); va_end(arguments); }
+static struct widget_instance *screen_of(struct widget_instance *w) { while (w->parent) w=w->parent; return w; }
+/* the config: the two remembered tabs and the debug variant */
+static char family[16], source_tab[16];
+static long variant = HALO_MAP_TABS_CAMPAIGN_DISABLED;
+static long config_integer(char const *name) { assert(!strcmp(name,"debug.map_picker_chips")); return variant; } /* fake: the probe's variant */
+static char const *config_string(char const *name) { return !strcmp(name,"game.map_family") ? family : source_tab; } /* fake: the probe's remembered tabs */
+static int config_write(char const *name, char const *value) { snprintf(!strcmp(name,"game.map_family") ? family : source_tab, 16, "%s", value); return 1; } /* fake: remembers the tabs */
+/* the map lists: 10 levels, 13 multiplayer maps, and the custom maps the probe sets */
+enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
+enum { MAP_STEP_MAPS, MAP_STEP_DIFFICULTIES };
+static struct { short kind, step; boolean hosting; short map_count, first, chosen; } map_list;
+static short customs[2];
+static short custom_edition_maps_count(boolean campaign) { return customs[campaign ? 1 : 0]; }
+static short map_kind_count(short kind, short count)
+{ return kind == MAP_KIND_SINGLEPLAYER ? 10 : kind == MAP_KIND_MULTIPLAYER ? count : customs[kind == MAP_KIND_CUSTOM_SINGLEPLAYER]; }
+static short map_step_count(void) { return map_list.step == MAP_STEP_DIFFICULTIES ? 4 : map_kind_count(map_list.kind, map_list.map_count); }
+static char const *main_get_solo_level_name(short level) { (void)level; return "levels\\a10\\a10"; }
+static char const *custom_map_level_name(short kind, short entry) { (void)kind; (void)entry; return "custom_maps\\immure"; }
+static boolean custom_edition_maps_level_campaign(char const *name) { (void)name; return map_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER; }
+struct network_game { struct { char name[32]; } map; };
+static void *global_network_game_server_get(void) { return NULL; }
+static struct network_game *network_game_server_get_game(void *server) { (void)server; return NULL; }
+static char const *const multiplayer_names[] = { "bloodgulch","damnation","prisoner","chillout","boarding","sidewinder",
+    "ratrace","hangemhigh","derelict","beavercreek","longest","putput","wizard" };
+static short ui_widget_port_multiplayer_maps(char const *const **names, short *last_used)
+{ *names = multiplayer_names; if (last_used) *last_used = 0; return 13; }
+/* the strip: the list's first child; opening a step focuses it, as the real one does */
+static struct widget_instance *map_grid(struct widget_instance *list) { return list->child; }
+static int opened;
+static void focus_chain(struct widget_instance *widget);
+static void map_grid_focus_list(struct widget_instance *list) { focus_chain(map_grid(list)); }
+static void map_grid_reveal(void) {}
+static void map_step_open(struct widget_instance *list, short step, short entry)
+{ map_list.step = step; map_list.chosen = entry; opened++; if (step == MAP_STEP_MAPS) map_grid_focus_list(list); }
+static int halo_ui_grid_holds_focus(int count) { return count > 0; }
+static void focus_row(struct widget_instance *list, short row) { (void)list; (void)row; }
+static void map_kind_focus(struct widget_instance *list, short first, short chosen) { (void)list; (void)first; (void)chosen; }
+/* PRODUCTION */
+"""
+
+
+def map_tabs_program():
+    """The Map screen's chip row code (menu_functions.c's "chip rows" and "map tabs" regions and the focus helpers)
+    in MAP_TABS_HARNESS, with the probe's main appended by the caller."""
+    from probekit import source
+
+    path = ROOT / 'port/linux/game/menu_functions.c'
+    production = '\n'.join([source.function(path, 'focus_child'), source.function(path, 'focus_chain'),
+                            source.region(path, 'chip rows'), source.region(path, 'map tabs')])
+    return MAP_TABS_HARNESS.replace('/* PRODUCTION */', production)
+
+
+MAP_TABS_MAIN = r"""
+static struct widget_instance wrapper, screen, list, grid, row, chips[4];
+static int frame(int i) { return chips[i].animation.current_frame_index; }
+/* the Map screen as the engine makes it: the list first (its created handler runs then, with no chip row yet), the
+chip row after it */
+static void make_screen(void)
+{
+    memset(&wrapper,0,sizeof(wrapper)); memset(&screen,0,sizeof(screen)); memset(&list,0,sizeof(list));
+    memset(&grid,0,sizeof(grid)); memset(&row,0,sizeof(row)); memset(chips,0,sizeof(chips));
+    wrapper.name="wrapper"; wrapper.child=&screen; screen.parent=&wrapper; screen.name="screen";
+    list.name="list"; list.definition_tag_index=11; list.parent=&screen; list.child=&grid; grid.parent=&list; grid.name="grid";
+    screen.child=&list;
+    /* "mp level list initialize": a new visit (map_list_initialize calls this; nothing after the list exists) */
+    map_tabs_restart(0);
+    row.name="row"; row.definition_tag_index=10; row.parent=&screen; list.next=&row; row.child=&chips[0];
+    for (int i=0;i<4;i++)
+    {
+        chips[i].name="chip"; chips[i].definition_tag_index=20+i; chips[i].parent=&row; chips[i].visible=TRUE;
+        chips[i].horizontal_offset=(short)(48+100*i+(i>=2?16:0)); chips[i].next=i<3?&chips[i+1]:NULL;
+    }
+}
+int main(void)
+{
+    short kind;
+
+    /* hosting, nothing remembered, no custom maps: MULTIPLAYER and ORIGINAL, CUSTOM disabled */
+    map_list.hosting = TRUE; map_list.map_count = 13;
+    make_screen();
+    kind = map_tabs_update(&list, &row);
+    assert(kind == MAP_KIND_MULTIPLAYER && map_list.kind == MAP_KIND_MULTIPLAYER);
+    assert(frame(0) == 0 && frame(1) == 1 && frame(2) == 1 && frame(3) == HALO_UI_CHIP_FRAME_DISABLED);
+    assert(screen.focused_child == &list && logs == 0);
+    /* Up from the strip's top reaches the row, on the selected tab of the first live group */
+    assert(map_list_up_out(&list) && screen.focused_child == &row && row.focused_child == &chips[1]);
+    /* a second update does not start the row again */
+    opened = 0; map_tabs_update(&list, &row); assert(opened == 0);
+    /* the next visit starts from the remembered tabs: CAMPAIGN and CUSTOM, with custom campaign maps */
+    snprintf(family,16,"campaign"); snprintf(source_tab,16,"custom"); customs[1] = 2;
+    make_screen();
+    kind = map_tabs_update(&list, &row);
+    assert(kind == MAP_KIND_CUSTOM_SINGLEPLAYER && frame(0) == 1 && frame(1) == 0 && frame(2) == 0 && frame(3) == 1);
+    /* not hosting, the family group hidden: the remembered CAMPAIGN falls back to MULTIPLAYER, CUSTOM (none of that
+    family) to ORIGINAL; the family chips hide and the source chips move into their room; nothing is written */
+    map_list.hosting = FALSE; variant = HALO_MAP_TABS_FAMILY_HIDDEN;
+    make_screen();
+    kind = map_tabs_update(&list, &row);
+    assert(kind == MAP_KIND_MULTIPLAYER && !chips[0].visible && !chips[1].visible && chips[2].visible);
+    assert(chips[2].horizontal_offset == 48 && chips[3].horizontal_offset == 148);
+    assert(!strcmp(family, "campaign") && !strcmp(source_tab, "custom"));
+    printf("map tabs start: ok\n");
+    return 0;
+}
+"""
+
+
+def test_the_map_screen_row_starts_on_its_first_update(tmp_path=None):
+    """Bug class: a setup handler that looks up a sibling made after it. The Map screen's list is made before its chip
+    row, so the list's "created" handler cannot find the row; the row starts on its first update instead. The probe
+    makes the screen in the engine's order and checks the first update starts the row (selection from the remembered
+    tabs or the defaults, CUSTOM disabled with no custom maps), that Up from the strip reaches it, that later updates
+    do not start it again, and that the hidden family group gives its room to the source group."""
+    import subprocess
+    import tempfile
+
+    from probekit import cc, source
+
+    # (the list's created handler is where a visit starts: it only notes it, as the probe's make_screen does)
+    source.assert_reaches(ROOT / 'port/linux/game/menu_functions.c', 'map_list_initialize', 'map_tabs_restart(', depth=0)
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(tmp_path or scratch)
+        probe, binary = directory / 'map_tabs_start.c', directory / 'map_tabs_start'
+        probe.write_text(map_tabs_program() + MAP_TABS_MAIN)
+        cc.build([probe], output=binary, includes=[ROOT / 'port/runtime/include'], extra_warnings=True,
+                 sanitize=True, relaxed=['unused-function'])
+        subprocess.run([str(binary)], check=True)
+
+
+# lookups that search the whole screen from its root: at a child's creation, the siblings after it do not exist yet
+SCREEN_LOOKUPS = ('screen_of(', 'chip_row_above(', 'chip_row_of(', 'panel_of(', 'map_tabs_row(')
+
+
+def test_no_child_created_handler_looks_across_its_screen():
+    """Bug class: a setup handler that looks up a sibling made after it (the Map screen's list looked for its chip row
+    as it was made). For every "created" handler on a widget that is another widget's child, in every menu file, the
+    function the menus' code runs for it must not reach a lookup across the whole screen; a screen's own handler (on
+    the screen, made with its children) may."""
+    from probekit import source
+
+    path = ROOT / 'port/linux/game/menu_functions.c'
+    # (the menus' functions by their names: the dispatcher's branches)
+    text = source.body(path, 'pc_menu_event_function_invoke')
+    checked = 0
+    for menu in sorted((MENUS / 'xbox').glob('*.xml')):
+        root = ET.parse(menu).getroot()
+        widgets = {w.get('name'): w for w in root.iter('widget')}
+        children = {c.get('widget') for w in widgets.values() for c in w.findall('child')}
+        for name, element in widgets.items():
+            for handler in element.findall('on[@event="created"]'):
+                start = text.find('"' + (handler.get('run') or '') + '"')
+                if name not in children or not handler.get('run') or start < 0:
+                    continue
+                # (the branch that runs it: to the next branch of the dispatcher)
+                end = text.find('\n\t\telse if', start)
+                checked += 1
+                for called in set(source.called_names(text[start:end if end > 0 else len(text)])):
+                    if not source.defined(path, called):
+                        continue
+                    for reached, body in source.reach(path, called, depth=4).items():
+                        lookups = [lookup for lookup in SCREEN_LOOKUPS if lookup in body]
+                        assert not lookups, (menu.name, name, run, reached, lookups)
+    assert checked, 'no child created handler was checked'
+
+
 def test_the_menus_apply_the_chip_rules():
     """The menus' code answers the engine and the row's events through halo_ui_chip_row.h, not rules of its own."""
     from probekit import source
