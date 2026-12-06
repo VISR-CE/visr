@@ -1473,7 +1473,7 @@ def test_no_screen_draws_both_a_legend_and_its_own_button_bar():
         seen = set()
         reachable(name, seen)
         has_legend = any('/legend/' in n for n in seen)
-        has_bar = any(n.rsplit('/', 1)[-1] in ('button_bar', 'player_2_button_bar') for n in seen)
+        has_bar = any(n.rsplit('/', 1)[-1] in ('button_bar', 'profile_button_bar') for n in seen)
         if has_legend and has_bar:
             duplicated.append(name)
     assert duplicated == []

@@ -2,7 +2,7 @@
 
 Bug class: a replaced screen or control coming back. The map-kind chooser (a spinner row of SINGLEPLAYER,
 MULTIPLAYER, CUSTOM SINGLEPLAYER and CUSTOM MULTIPLAYER, `list_item_0_map_kind`) and the PC New Game list it
-headed (`solo_level_select_list`) were replaced by the Map screen's chip row, yet the chooser kept reappearing:
+headed (`solo_level_select_list`), and the PC co-op screens that opened that list, were replaced by the Map screen's chip row, yet the chooser kept reappearing:
 a generator source snapshot (tools/menu_sources) still named it, so every regeneration wrote it again. These checks
 read what ships (the generated menus, the string catalog), what the generator reads (its source rows) and what the
 engine runs (its menu functions), so a returning name fails here whichever way it comes back."""
@@ -15,12 +15,15 @@ MENUS = ROOT / 'port/assets/menus'
 
 # the names of the chooser and of the PC New Game list, never again in a menu file, the catalog or the engine
 RETIRED_NAMES = ('list_item_0_map_kind', 'var_map_kinds', 'solo_level_select_list', 'solo_level_select_screen',
-                 'MAP_KIND_CHOOSER', 'map_picker_chips')
+                 'MAP_KIND_CHOOSER', 'map_picker_chips',
+                 # the PC co-op screens (player 2's profile, then the New Game list), which the Xbox look never showed
+                 'player_2_profile', 'xbox/main_menu/multiplayer_type_select/coop/', 'CO-OP CAMPAIGN')
 # the chooser's captions: the chip row says CAMPAIGN or MULTIPLAYER, ORIGINAL or CUSTOM
 RETIRED_CAPTIONS = ('SINGLEPLAYER', 'CUSTOM SINGLEPLAYER', 'CUSTOM MULTIPLAYER')
 # the engine functions that served the chooser and the PC New Game list
 RETIRED_FUNCTIONS = ('mp map kind previous', 'mp map kind next', 'initialize sp level list solo',
-                     'solo level set map', 'solo map list update', 'difficulty item select')
+                     'solo level set map', 'solo map list update', 'difficulty item select', 'port coop begin',
+                     'port coop player 2')
 
 
 def shipped_and_source_files():
@@ -67,3 +70,6 @@ def test_the_pc_import_does_not_write_the_new_game_list_again():
     assert patch.get('drop') == ['main_menu/new_select/list_item_0'] and 'swap' not in patch
     assert not any(isinstance(v, dict) and 'map_kind' in str(v.get('swap', {}))
                    for v in port_settings.WIDGET_PATCHES.values())
+    # (nor does the port's generator write the PC co-op screens)
+    generated = '\n'.join(line for lines in port_settings.multiplayer_files().values() for line in lines)
+    assert 'player_2_profile' not in generated and 'solo_level_select_screen' not in generated

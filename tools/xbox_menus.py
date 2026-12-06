@@ -1171,7 +1171,7 @@ def multiplayer_documents(assets, bitmaps):
         # that the profile list places under it would draw a second row.
         for parent in root.iter('widget'):
             for c in list(parent.findall('child')):
-                if c.get('widget', '').endswith('/player_2_button_bar'):
+                if c.get('widget', '').endswith('/profile_button_bar'):
                     parent.remove(c)
     for page in ('server_settings', 'coop_options'):
         root = documents['main_menu.multiplayer_type_select.' + page + '.xml']

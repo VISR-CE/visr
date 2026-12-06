@@ -166,19 +166,101 @@
 		<on event="created" run="port lobby player list initialize" />
 		<on event="deleted" run="player profile list dispose" />
 		<on event="custom_activation" run="port lobby player choose" back="true" branch="true" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_0" x="48" y="78" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_1" x="48" y="117" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_2" x="48" y="156" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_3" x="48" y="195" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_4" x="48" y="234" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_5" x="48" y="273" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_6" x="48" y="312" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_7" x="48" y="351" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_8" x="48" y="390" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_9" x="48" y="429" />
-		<child widget="xbox/main_menu/multiplayer_type_select/coop/list_item_10" x="48" y="468" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_0" x="48" y="78" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_1" x="48" y="117" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_2" x="48" y="156" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_3" x="48" y="195" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_4" x="48" y="234" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_5" x="48" y="273" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_6" x="48" y="312" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_7" x="48" y="351" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_8" x="48" y="390" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_9" x="48" y="429" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_10" x="48" y="468" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/player_profile_list/scroll_up_arrow" x="574" y="78" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/player_profile_list/scroll_down_arrow" x="574" y="357" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_0" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd_top" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_1" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_2" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_3" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_4" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_5" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_6" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_7" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_8" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_9" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/list_item_10" width="256" height="39" bitmap="xbox/bitmaps/row_36/list_item_bkd" font="ui\large_ui" color="#FF2896FF" align="center" text_y="7" top="0" row="tall">
+		<on event="a" run="single prev cl item activated" />
+		<on event="start" run="single prev cl item activated" />
+		<on event="left_mouse" run="mouse emit accept event" />
+		<child widget="xbox/main_menu/new_select/list_item_text" x="25" y="4" />
+		<child widget="xbox/main_menu/new_select/list_item_arrows" y="4" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/add_player/profile_button_bar" type="column_list" width="640" height="28" flags="pass_unhandled_to_focused_child left_right_tabs_items">
+		<data input="common button bar update" />
+		<child widget="xbox/main_menu/profile_manager/profile_manager_button_ok" x="380" y="1" />
+		<child widget="xbox/common_button_back" x="510" y="1" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/player_profile_help" type="text" width="350" height="24" text="The new player's profile." text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_help.text" font="ui\small_ui" color="#FFFFFFFF" text_y="5" text_flags="no_focus_test">
 	</widget>
