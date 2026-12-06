@@ -6362,14 +6362,13 @@ A form keeps its line's roles, kind included: the draw it is made for carries ex
 target or eye), so the backend knows the pipeline in the draw's role and a derived form's draw is never one in a new
 role, which would be recorded and sent as a line of its own. Where the form is drawn is said beside them
 (GPU_PIPELINE_PLAIN_TARGET). Returns how many it sent to the warm-up. */
-/* Whether the map's HUD and UI draws will go into stereo's HUD layer: a stereo mode is in effect. Not whether the
-last frame had eyes: a map's warm-up runs before the first stereo frame of a launch into the space, and while the
-space is closed, and the layer's forms have to be built by the time it does have them. */
+/* Whether the map's HUD and UI draws will go into stereo's HUD layer: a stereo mode is the one the next frame will
+be in (halo_stereo_mode_expected). Not the last frame's mode or eyes: a launch's and its first map's warm-ups run
+before any frame has begun, when the last frame's mode still reads "off", and the layer's forms have to be built by
+the time a frame does have eyes. */
 static BOOL stereo_hud_layer_expected(void)
 {
-	const struct halo_stereo_frame *stereo = halo_stereo_frame();
-
-	return stereo->eye_count == 2 || stereo->mode != HALO_STEREO_OFF;
+	return halo_stereo_frame()->eye_count == 2 || halo_stereo_mode_expected() != HALO_STEREO_OFF;
 }
 
 /* HDR light sources' form of a pipeline the warm-up built (a listed line or one of its forms): the flags its draw
@@ -6622,7 +6621,7 @@ static unsigned long shader_list_warm_lists(void)
 		return 0;
 	}
 	lit_wanted = shader_dialect.msl && config_boolean_in_graphics_mode("display.per_pixel_lighting", GRAPHICS_MODE_ENHANCED);
-	soft_wanted = shader_dialect.msl && device_capabilities.soft_particles && halo_stereo_frame()->mode != HALO_STEREO_HEAD &&
+	soft_wanted = shader_dialect.msl && device_capabilities.soft_particles && halo_stereo_mode_expected() != HALO_STEREO_HEAD &&
 		(config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_CLASSIC) ||
 		 config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_ENHANCED));
 	size = shader_list.shared_current ? 0 : gpu_warm_list_read(shader_list.map, NULL, 0);

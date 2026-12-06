@@ -159,6 +159,8 @@ static inline int halo_stereo_mode_entered(int configured, int entered)
 
 void halo_stereo_frame_begin(void);                    /* latches this frame's state */
 const struct halo_stereo_frame *halo_stereo_frame(void);
+/* the mode the next frame will be in, known before the first frame begins (halo_stereo_frame's is the last frame's) */
+int halo_stereo_mode_expected(void);
 /* -1 mono, 0/1 an eye, 2 the HUD, 3 the zoomed picture, 4 the reticle. The
 HUD layer (and the reticle's and each HUD group's target) holds
 premultiplied color and, in alpha, how much of the picture still shows

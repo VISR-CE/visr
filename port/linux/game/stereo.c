@@ -1700,6 +1700,22 @@ void halo_stereo_tv_eyes(float depth_share, float convergence_meters, float view
 	}
 }
 
+/* The mode the next frame will be in, asked before any frame has begun: display.stereo's, or HEAD while the player
+has entered VR over "off" (halo_stereo_mode_entered). halo_stereo_frame()->mode is the last frame's and is "off" until
+the first frame begins, which is after a launch's and its first map's shaders are warmed: what those build for the
+mode asks here. */
+int halo_stereo_mode_expected(void)
+{
+	int recognized;
+	int configured = stereo_configured >= 0 ? stereo_configured : mode_from_name(config_string("display.stereo"), &recognized);
+	int entered = 0;
+
+#ifdef HALO_IOS
+	entered = host_stereo_entered() != 0;
+#endif
+	return halo_stereo_mode_entered(configured, entered);
+}
+
 const struct halo_stereo_frame *halo_stereo_frame(void)
 {
 	return &stereo_frame;

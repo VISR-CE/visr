@@ -132,6 +132,8 @@ static int config_boolean_in_graphics_mode(const char *key, int mode) {
 }
 static struct halo_stereo_frame stereo;
 const struct halo_stereo_frame *halo_stereo_frame(void) { return &stereo; }
+/* (8192: display.stereo names head and no frame has begun, so the last frame's mode still reads off) */
+int halo_stereo_mode_expected(void) { return (mode_flags & 8192) ? HALO_STEREO_HEAD : stereo.mode; }
 #define LIGHT_VISIBILITY_TRACED 1
 #define CONFIG_SCENE_GAMEPLAY 0
 /* fake: traced object shadows are in force when the case says so (256) */
@@ -420,7 +422,7 @@ int main(int argc, char **argv) {
     assert(vertex_count == expected_vertices);
     assert(pixel_count == expected_pixels);
     assert(pipeline_count == expected_pipelines);
-    assert(!shared_stereo_asked == !(stereo.eye_count == 2 || stereo.mode != 0));
+    assert(!shared_stereo_asked == !(stereo.eye_count == 2 || halo_stereo_mode_expected() != 0));
     printf("PASS: %u vertex, %u pixel, %u pipeline warmups\n", vertex_count, pixel_count, pipeline_count);
 #ifdef HALO_ILP32
     assert(ssao_prepared == (shader_dialect.msl && (mode_flags & 4) && !(mode_flags & 64) ? 1u : 0u));
@@ -524,6 +526,11 @@ int main(int argc, char **argv) {
             # (a stereo mode in effect and no eyes yet: the warm-up of a launch into the space, before its first
             # stereo frame. The class: a form derived from the last frame's state instead of the mode in effect)
             ("role-hud-stereo-before-its-first-frame", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | 8),
+            # (and before any frame at all: the configured mode alone, the last frame's still off. A launch into the
+            # space warmed its first map this way and built none of the layer's forms)
+            ("role-hud-stereo-before-any-frame", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | 8192),
+            ("shared-stereo-before-any-frame", entries('1111111111111111', '00'), "", (2, 2, 2), 8192, "",
+             entries('3333333333333333', '01')),
             ("role-hud-mono", entries('1111111111111111', '00') + " 6", "", (1, 1, 1), 2048),
             ("role-every-form", entries('1111111111111111', '00') + " 30", "", (1, 3, 4), 2048 | 256 | 512 | 1024),
             ("role-none-listed", entries('1111111111111111', '00'), "", (1, 1, 1), 2048 | 256 | 512 | 1024),
