@@ -527,6 +527,9 @@ def test_the_graphics_rows_follow_the_mode(tmp_path):
     rule = ui[ui.index('#define UI_WIDGET_IS_LIST(node)'):]
     rule = rule[:rule.index('UI_WIDGET_IS_LIST)\n') + len('UI_WIDGET_IS_LIST)\n')]
     functions += '\n#include "' + str(ROOT / 'port/linux/include/halo_menu_focus.h') + '"\n' + rule
+    # (no graphics row is a chip, so a step passes over none: menu_functions.c's answer for chip rows)
+    functions += ('\nstatic boolean ui_widget_port_focus_passes_over(struct widget_instance *widget)'
+                  ' { (void)widget; return FALSE; }\n')
     functions += '\n' + '\n'.join(block(ui[ui.rindex(marker):], marker) for marker in (
         'static __inline boolean widget_instance_can_handle_events(',
         'static boolean widget_instance_port_is_label(',
