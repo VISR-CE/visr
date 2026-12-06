@@ -3248,6 +3248,15 @@ int halo_ambient_occlusion_effective(void)
 	return device.gl_ready && shader_dialect.msl && ssao_mode() > 0 && stereo->mode == HALO_STEREO_OFF;
 }
 
+/* Where soft particle edges can be drawn at all, whatever the setting says: a Metal device whose GPU runs the pass,
+and no stereo (stereo_mode: the frame's for a draw, the next frame's for a warm-up, halo_stereo_mode_expected; eyes:
+the frame has them). One answer for the draw-time check and for the warm-up that builds the soft forms, so a list is
+never warmed for forms no draw will use, nor a draw left without the forms it will. */
+static BOOL soft_particles_possible(int stereo_mode, BOOL eyes)
+{
+	return shader_dialect.msl && device_capabilities.soft_particles && stereo_mode == HALO_STEREO_OFF && !eyes;
+}
+
 /* whether soft particle edges are on for the frame: Metal, a GPU that can run the pass (gpu_capabilities.soft_particles),
 the live setting (which the graphics mode turns off where it does not apply), and no stereo. The draw-time check
 (soft_view_wanted) adds the view's own targets; reports (benchmark_suite.c's renderer_state) record this answer */
@@ -3255,8 +3264,8 @@ static BOOL soft_particles_enabled(void)
 {
 	const struct halo_stereo_frame *stereo = halo_stereo_frame();
 
-	return device.gl_ready && shader_dialect.msl && device_capabilities.soft_particles &&
-		config_boolean("display.soft_particles") && stereo->mode == HALO_STEREO_OFF && !stereo->eye_count;
+	return device.gl_ready && soft_particles_possible(stereo->mode, stereo->eye_count != 0) &&
+		config_boolean("display.soft_particles");
 }
 
 int halo_soft_particles_effective(void)
@@ -6621,7 +6630,7 @@ static unsigned long shader_list_warm_lists(void)
 		return 0;
 	}
 	lit_wanted = shader_dialect.msl && config_boolean_in_graphics_mode("display.per_pixel_lighting", GRAPHICS_MODE_ENHANCED);
-	soft_wanted = shader_dialect.msl && device_capabilities.soft_particles && halo_stereo_mode_expected() != HALO_STEREO_HEAD &&
+	soft_wanted = soft_particles_possible(halo_stereo_mode_expected(), halo_stereo_frame()->eye_count != 0) &&
 		(config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_CLASSIC) ||
 		 config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_ENHANCED));
 	size = shader_list.shared_current ? 0 : gpu_warm_list_read(shader_list.map, NULL, 0);

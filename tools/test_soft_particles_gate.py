@@ -7,6 +7,10 @@ false where `soft_particles_supported()` (the gate's answer) is false, and the f
 """
 from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from probekit import source as probe_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 METAL = (ROOT / "port/ios/host/gpu_metal.m").read_text()
@@ -44,14 +48,19 @@ def test_capability_reports_the_predicate():
 
 
 def test_front_end_asks_the_capability():
-    assert DEVICE.count("device_capabilities.soft_particles") >= 2
+    # one predicate holds the capability, and both the draw-time check and the warm-up that builds the soft forms
+    # ask it: a list is never warmed for forms no draw will use, nor a draw left without the forms it will
+    device = ROOT / "port/linux/src/d3d8_device.c"
+    probe_source.assert_reaches(device, "soft_particles_possible", "device_capabilities", depth=1)
+    probe_source.assert_reaches(device, "shader_list_warm_lists", "soft_particles_possible", depth=1)
+    probe_source.assert_reaches(device, "soft_particles_enabled", "soft_particles_possible", depth=1)
 
 
 def test_reports_record_soft_particles_as_drawn():
     # one helper answers for the frame; the draw-time check adds the view's targets, the report records the helper
     start = DEVICE.index("static BOOL soft_particles_enabled(void)")
     body = DEVICE[start:DEVICE.index("\n}\n", start)]
-    assert "device_capabilities.soft_particles" in body and "halo_stereo_frame()" in body
+    assert "halo_stereo_frame()" in body
     assert "soft_particles_enabled()" in DEVICE[DEVICE.index("static BOOL soft_view_wanted(void)"):][:400]
     effective = DEVICE[DEVICE.index("int halo_soft_particles_effective(void)"):][:120]
     assert "soft_particles_enabled()" in effective

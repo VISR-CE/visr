@@ -35,7 +35,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_pixel_key",
         "shader_list_warm_remember",
         "hud_layer_blend_form",
-        "stereo_hud_layer_expected", "shader_list_shared_sizes", "shader_list_shared_read", "shader_list_warm_role_forms",
+        "soft_particles_possible", "stereo_hud_layer_expected", "shader_list_shared_sizes", "shader_list_shared_read", "shader_list_warm_role_forms",
         "hdr_role_flags",
         "shader_list_warm_hdr_form",
         "shader_list_pipeline_read",
@@ -426,7 +426,9 @@ int main(int argc, char **argv) {
     printf("PASS: %u vertex, %u pixel, %u pipeline warmups\n", vertex_count, pixel_count, pipeline_count);
 #ifdef HALO_ILP32
     assert(ssao_prepared == (shader_dialect.msl && (mode_flags & 4) && !(mode_flags & 64) ? 1u : 0u));
-    assert(soft_prepared == (shader_dialect.msl && (mode_flags & 2) && !(mode_flags & 8) && !(mode_flags & 128) ? 1u : 0u));
+    /* (soft forms are for no stereo at all: not a stereo mode in the last frame, not eyes, and not a mode the
+    next frame will be in before any frame has begun) */
+    assert(soft_prepared == (shader_dialect.msl && (mode_flags & 2) && !(mode_flags & (8 | 1024 | 8192)) && !(mode_flags & 128) ? 1u : 0u));
 #else
     assert(!ssao_prepared && !soft_prepared);
 #endif
@@ -485,6 +487,12 @@ int main(int argc, char **argv) {
                 "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 2, 2), 2),
             ("both-derived", entries('1111111111111111', '00').replace(
                 "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (2, 3, 3), 7),
+            # (a stereo mode the next frame will be in, before any frame has begun: no soft forms, as with a stereo
+            # frame's mode or eyes. The class: a form derived from the last frame's state instead of the mode in effect)
+            ("soft-stereo-before-any-frame", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | 8192),
+            ("soft-stereo-eyes", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | 1024),
             ("soft-no-soft-gpu", entries('1111111111111111', '00').replace(
                 "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 130),
             ("observation-capture", entries('1111111111111111', '00').replace(
