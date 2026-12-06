@@ -447,6 +447,8 @@ int host_benchmark_notice(const char *heading, const char *detail, double second
 @property(nonatomic) BOOL guides;
 @property(nonatomic) int landmarks;
 @property(nonatomic) NSPoint focus;
+/* the reticle flashes red until then after G records a landmark */
+@property(nonatomic) CFTimeInterval flashUntil;
 @end
 @implementation VISRPhotoGuides
 - (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
@@ -461,6 +463,7 @@ int host_benchmark_notice(const char *heading, const char *detail, double second
         NSForegroundColorAttributeName: NSColor.whiteColor,
         NSBackgroundColorAttributeName: [NSColor.blackColor colorWithAlphaComponent:0.8]
     }];
+    [self drawLandmarkReticle];
     if (!self.guides) return;
     CGFloat width = MIN(self.bounds.size.width, self.bounds.size.height * 2.0);
     CGFloat height = width / 2.0;
@@ -478,6 +481,28 @@ int host_benchmark_notice(const char *heading, const char *detail, double second
         if (i == 2) { CGFloat dash[] = {5, 4}; [path setLineDash:dash count:2 phase:0]; }
         [path stroke];
     }
+}
+/* The camera center, where G casts its landmark ray. The game view is centered in the window (the letterbox
+   bars are symmetric), so the window center is the ray origin's projection. Black under white reads on any
+   scene; it flashes red with a ring for 0.3 s when a landmark is recorded. */
+- (void)drawLandmarkReticle {
+    BOOL flash = CACurrentMediaTime() < self.flashUntil;
+    NSPoint c = NSMakePoint(round(NSMidX(self.bounds)) + 0.5, round(NSMidY(self.bounds)) + 0.5);
+    CGFloat arm = 10, gap = 3;
+    NSBezierPath *cross = [NSBezierPath bezierPath];
+    [cross moveToPoint:NSMakePoint(c.x - arm, c.y)]; [cross lineToPoint:NSMakePoint(c.x - gap, c.y)];
+    [cross moveToPoint:NSMakePoint(c.x + gap, c.y)]; [cross lineToPoint:NSMakePoint(c.x + arm, c.y)];
+    [cross moveToPoint:NSMakePoint(c.x, c.y - arm)]; [cross lineToPoint:NSMakePoint(c.x, c.y - gap)];
+    [cross moveToPoint:NSMakePoint(c.x, c.y + gap)]; [cross lineToPoint:NSMakePoint(c.x, c.y + arm)];
+    cross.lineCapStyle = NSLineCapStyleButt;
+    NSColor *outline = [NSColor.blackColor colorWithAlphaComponent:0.9], *mark = flash ? NSColor.systemRedColor : NSColor.whiteColor;
+    [outline setStroke]; cross.lineWidth = 3; [cross stroke];
+    [mark setStroke]; cross.lineWidth = 1; [cross stroke];
+    if (!flash) return;
+    NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(c.x - 14, c.y - 14, 28, 28)];
+    [outline setStroke]; ring.lineWidth = 3; [ring stroke];
+    [mark setStroke]; ring.lineWidth = 1; [ring stroke];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ self.needsDisplay = YES; });
 }
 @end
 
@@ -499,6 +524,7 @@ void host_macos_photo_overlay(float fov, int speed, int guides, int landmarks, f
             overlay.wantsLayer = YES;
             [parent addSubview:overlay positioned:NSWindowAbove relativeTo:nil];
         }
+        if (landmarks && landmarks != overlay.landmarks) overlay.flashUntil = CACurrentMediaTime() + 0.3;
         overlay.fov = fov; overlay.speed = speed; overlay.guides = guides; overlay.landmarks = landmarks; overlay.roll = roll_degrees;
         overlay.focus = NSMakePoint(focus_x, focus_y);
         overlay.hidden = NO; overlay.needsDisplay = YES;
