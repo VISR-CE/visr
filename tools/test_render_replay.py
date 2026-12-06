@@ -248,36 +248,124 @@ def test_compare_frames(tmp_path):
     assert render_replay.compare_frames(tmp_path / "missing", b) == [f"no frames.txt in {tmp_path / 'missing'}"]
 
 
-def test_check_tolerates_only_what_a_replay_does_not_repeat(tmp_path):
-    # bug class: an exact picture check on a renderer that is not exactly repeatable. The tolerance is the measured
-    # bound and no more: a frame one pixel or one level past it still fails, and a tolerated frame is reported.
-    width, height = 16, 8
-    assert width * height > render_replay.REPEAT_PIXELS
+REPEAT_WIDTH, REPEAT_TALL = 16, render_replay.REPEAT_HEIGHT
 
-    def frame(changed, by):
-        return bmp(b"".join(bytes([100 + (by if index < changed else 0), 100, 100, 255]) for index in range(width * height)),
-                   width, height)
 
-    def problems_of(changed, by):
-        a, b = tmp_path / f"a-{changed}-{by}", tmp_path / f"b-{changed}-{by}"
-        a.mkdir()
-        b.mkdir()
-        (a / "frames.txt").write_text(f"frame00600 {width}x{height} 00000000000000aa\n")
-        (b / "frames.txt").write_text(f"frame00600 {width}x{height} 00000000000000bb\n")
-        (a / "frame00600.bmp").write_bytes(frame(0, 0))
-        (b / "frame00600.bmp").write_bytes(frame(changed, by))
-        tolerated = []
-        return render_replay.compare_frames(a, b, tolerated=tolerated), tolerated
+def repeat_frame(changed, by, first=0):
+    """a picture REPEAT_HEIGHT lines tall whose pixels first to first + changed are by levels brighter in red"""
+    return bmp(b"".join(bytes([100, 100, 100 + (by if first <= index < first + changed else 0), 255])
+                        for index in range(REPEAT_WIDTH * REPEAT_TALL)), REPEAT_WIDTH, REPEAT_TALL)
 
-    problems, tolerated = problems_of(render_replay.REPEAT_PIXELS, render_replay.REPEAT_LEVELS)
-    assert problems == [] and len(tolerated) == 1 and "frame00600: 100 pixels differ by at most 3" in tolerated[0]
-    problems, tolerated = problems_of(render_replay.REPEAT_PIXELS + 1, 1)
-    assert len(problems) == 1 and tolerated == []
-    problems, tolerated = problems_of(1, render_replay.REPEAT_LEVELS + 1)
-    assert len(problems) == 1 and tolerated == []
-    # without a list to report into, nothing is tolerated
-    a, b = tmp_path / "a-100-3", tmp_path / "b-100-3"
+
+def repeat_folders(tmp_path, label, got):
+    a, b = tmp_path / f"a-{label}", tmp_path / f"b-{label}"
+    a.mkdir()
+    b.mkdir()
+    (a / "frames.txt").write_text(f"frame00600 {REPEAT_WIDTH}x{REPEAT_TALL} 00000000000000aa\n")
+    (b / "frames.txt").write_text(f"frame00600 {REPEAT_WIDTH}x{REPEAT_TALL} 00000000000000bb\n")
+    (a / "frame00600.bmp").write_bytes(repeat_frame(0, 0))
+    (b / "frame00600.bmp").write_bytes(got)
+    return a, b
+
+
+def test_the_repeat_bound_is_the_measured_one_and_no_more(tmp_path):
+    # bug class: an exact picture check on a renderer that is not exactly repeatable. A frame is a candidate only
+    # inside the measured bound: one pixel or one level past it is a problem at once.
+    pixels, levels = render_replay.REPEAT_PIXELS, render_replay.REPEAT_LEVELS
+    assert render_replay.repeat_pixels(REPEAT_TALL) == pixels and render_replay.repeat_pixels(1024) == pixels // 2
+    assert render_replay.repeat_pixels(8) == 1
+
+    def compared(label, changed, by, **arguments):
+        within = []
+        a, b = repeat_folders(tmp_path, label, repeat_frame(changed, by))
+        return render_replay.compare_frames(a, b, within=within, **arguments), within
+
+    problems, within = compared("at", pixels, levels)
+    assert problems == [] and len(within) == 1 and within[0]["pixels"] == pixels and within[0]["largest"] == levels
+    problems, within = compared("pixels", pixels + 1, 1)
+    assert len(problems) == 1 and within == []
+    problems, within = compared("levels", 1, levels + 1)
+    assert len(problems) == 1 and within == []
+    # the bound is for an exact comparison alone: with a channel tolerance or a fraction asked for, nothing is a
+    # candidate (the caller chose its own bound)
+    problems, within = compared("channel", pixels, levels, channel_tolerance=1)
+    assert len(problems) == 1 and within == []
+    problems, within = compared("fraction", pixels, levels, fraction=1e-9)
+    assert len(problems) == 1 and within == []
+    # and without a list to settle them in, nothing is a candidate either
+    a, b = repeat_folders(tmp_path, "none", repeat_frame(pixels, levels))
     assert len(render_replay.compare_frames(a, b)) == 1
+
+
+def test_a_difference_that_repeats_is_a_change(tmp_path):
+    # bug class: a tolerance that hides a small real change. What a replay does not repeat does not come out the
+    # same twice, so the same difference in a second replay fails.
+    within = []
+    a, b = repeat_folders(tmp_path, "odd", repeat_frame(10, 2))
+    assert render_replay.compare_frames(a, b, within=within) == [] and len(within) == 1
+    frame = within[0]
+    passes, why = render_replay.repeat_verdict(frame, repeat_frame(0, 0))
+    assert passes and "matched the record" in why
+    passes, why = render_replay.repeat_verdict(frame, repeat_frame(10, 2, first=500))
+    assert passes and "differed in other pixels" in why
+    passes, why = render_replay.repeat_verdict(frame, repeat_frame(10, 2))
+    assert not passes and "the same difference" in why
+    passes, why = render_replay.repeat_verdict(frame, repeat_frame(render_replay.REPEAT_PIXELS + 1, 1, first=500))
+    assert not passes and "past what a replay does not repeat" in why
+    passes, why = render_replay.repeat_verdict(frame, None)
+    assert not passes and "no picture" in why
+
+
+def test_check_reports_what_it_tolerates(tmp_path):
+    # check's own lines: a tolerated capture is not "ok", each tolerated frame is named, the last line counts them,
+    # and a difference that repeats fails the run
+    import argparse
+    import contextlib
+    import io
+    record, odd, elsewhere = repeat_frame(0, 0), repeat_frame(10, 2), repeat_frame(10, 2, first=500)
+
+    def checked(label, pictures):
+        folder = tmp_path / label
+        (folder / "expected" / "scene").mkdir(parents=True)
+        (folder / "scene.capture").write_bytes(b"")
+        (folder / "expected" / "scene" / "frames.txt").write_text(f"frame00600 {REPEAT_WIDTH}x{REPEAT_TALL} 00\n")
+        (folder / "expected" / "scene" / "frame00600.bmp").write_bytes(record)
+        drawn = iter(pictures)
+
+        def replay(app, capture, out, **arguments):
+            picture = next(drawn)
+            Path(out).mkdir(parents=True, exist_ok=True)
+            (Path(out) / "frames.txt").write_text(f"frame00600 {REPEAT_WIDTH}x{REPEAT_TALL} {'00' if picture == record else '11'}\n")
+            (Path(out) / "frame00600.bmp").write_bytes(picture)
+            return {"frames": 300, "draws": 9}, 1.0, 0
+
+        saved = {name: getattr(render_replay, name) for name in ("replay", "build_hashes", "read_header", "staleness")}
+        render_replay.replay, render_replay.build_hashes = replay, lambda: {}
+        render_replay.read_header, render_replay.staleness = lambda capture: {}, lambda header, hashes: None
+        output, failed = io.StringIO(), False
+        try:
+            with contextlib.redirect_stdout(output):
+                render_replay.command_check(argparse.Namespace(set=folder, work=None, app=None, time_limit=10, record=False,
+                                                               channel_tolerance=0, fraction=0.0))
+        except SystemExit:
+            failed = True
+        finally:
+            for name, value in saved.items():
+                setattr(render_replay, name, value)
+        assert next(drawn, None) is None, "a replay that was expected did not happen"
+        return failed, output.getvalue()
+
+    failed, text = checked("same", [record])
+    assert not failed and text.startswith("ok  scene:") and "tolerated" not in text
+    failed, text = checked("matched", [odd, record])
+    assert not failed and text.startswith("tolerated  scene:") and "\nok " not in text
+    assert "tolerated: frame00600: 10 pixels differ by at most 2" in text and "the second replay matched the record" in text
+    assert "0 problems; 1 frames tolerated" in text
+    failed, text = checked("elsewhere", [odd, elsewhere])
+    assert not failed and text.startswith("tolerated  scene:") and "differed in other pixels" in text
+    failed, text = checked("repeated", [odd, odd])
+    assert failed and text.startswith("FAIL  scene:") and "the same difference" in text and "tolerated:" not in text
+    assert "1 problems" in text and "frames tolerated" not in text
 
 
 if __name__ == "__main__":

@@ -266,16 +266,30 @@ def frame_lines(folder):
 
 # How far two replays of one stream may differ in a frame and still be the same picture. Measured, not chosen: on an
 # Apple M6, about one frame in 4,000 of a replayed b30 window came out with a few pixels along one triangle edge off
-# by a level or two (largest seen: 61 pixels, 3 levels), with identical calls and with soft
-# particles, the Enhanced passes and the scene park each turned off in turn. The cause is in the GPU, below the calls.
+# by a level or two, with identical calls and with soft particles, the Enhanced passes and the scene park each turned
+# off in turn. The cause is in the GPU, below the calls. The largest seen in 45,000 replayed frames was 61 pixels and
+# 3 levels, in pictures 2732 by 2048.
+# - REPEAT_LEVELS is that largest value with no headroom, on purpose: a frame past it fails and gets looked at, and
+#   the bound is raised only by a measurement.
+# - REPEAT_PIXELS is for a picture REPEAT_HEIGHT lines tall. The pixels lie along an edge, so their count goes with
+#   the picture's height: repeat_pixels scales it.
+# A frame inside the bound is still not tolerated on that alone: check replays the capture once more (repeat_verdict).
 REPEAT_LEVELS = 3
 REPEAT_PIXELS = 100
+REPEAT_HEIGHT = 2048
 
 
-def compare_frames(expected, got, channel_tolerance=0, fraction=0.0, tolerated=None):
+def repeat_pixels(height):
+    """the most pixels a frame of this height may differ in and still be within what a replay does not repeat"""
+    return max(1, -(-REPEAT_PIXELS * height // REPEAT_HEIGHT))
+
+
+def compare_frames(expected, got, channel_tolerance=0, fraction=0.0, within=None):
     """problems (strings) between two replay folders: frames.txt line by line, and where a hash differs and both
-    kept the frame's picture, how many pixels differ. With tolerated (a list) and an exact comparison asked for, a
-    frame within REPEAT_PIXELS and REPEAT_LEVELS of the expected one is not a problem; it is named in the list."""
+    kept the frame's picture, how many pixels differ. With within (a list) and an exact comparison asked for (no
+    channel tolerance, no fraction), a frame inside repeat_pixels and REPEAT_LEVELS of the expected one is not
+    reported as a problem here: it goes in the list as a dictionary (name, pixels, largest, where, bound, and the two
+    pictures' paths) for the caller to settle with repeat_verdict."""
     problems = []
     a, b = frame_lines(expected), frame_lines(got)
     if not a:
@@ -293,16 +307,38 @@ def compare_frames(expected, got, channel_tolerance=0, fraction=0.0, tolerated=N
         if picture_a and picture_b:
             data_a, data_b = picture_a.read_bytes(), picture_b.read_bytes()
             pixels, largest, where = mac_run.bmp_difference(data_a, data_b, channel_tolerance)
-            if (tolerated is not None and channel_tolerance == 0 and fraction == 0.0 and pixels <= REPEAT_PIXELS
-                    and largest <= REPEAT_LEVELS):
-                tolerated.append(f"{name}: {pixels} pixels differ by at most {largest} (at {where}), within what a "
-                                 f"replay does not repeat ({REPEAT_PIXELS} pixels, {REPEAT_LEVELS} levels)")
+            bound = repeat_pixels(mac_run.read_image(data_a)[1])
+            if within is not None and channel_tolerance == 0 and fraction == 0.0 and pixels <= bound and largest <= REPEAT_LEVELS:
+                within.append({"name": name, "pixels": pixels, "largest": largest, "where": where, "bound": bound,
+                               "expected": picture_a, "got": picture_b})
             elif pixels > fraction * mac_run.bmp_pixels(data_a):
                 problems.append(f"{name}: {pixels} pixels differ by more than {channel_tolerance}, at most {largest} "
                                 f"(at {where})")
         elif channel_tolerance == 0 and fraction == 0.0:
             problems.append(f"{name}: differs (hash {line_a.split()[2]} expected, {line_b.split()[2]} drawn)")
     return problems
+
+
+def repeat_verdict(frame, second):
+    """Whether a frame compare_frames found inside the bound is what a replay does not repeat, or a change: (True or
+    False, why). second is the same frame's picture from another replay of the same capture (bytes), or None when
+    that replay drew none. What a replay does not repeat does not come out the same twice; a change in the renderer,
+    or a record that itself caught an odd frame, does."""
+    size = f"{frame['pixels']} pixels differ by at most {frame['largest']} (at {frame['where']})"
+    if second is None:
+        return False, f"{frame['name']}: {size}, and the second replay drew no picture of the frame"
+    record, first = Path(frame["expected"]).read_bytes(), Path(frame["got"]).read_bytes()
+    pixels, largest, _ = mac_run.bmp_difference(record, second, 0)
+    if pixels == 0:
+        return True, f"{frame['name']}: {size}; the second replay matched the record"
+    if mac_run.bmp_difference(first, second, 0)[0] == 0:
+        return False, (f"{frame['name']}: {size}, and the second replay drew the same difference: a change in what is "
+                       "drawn, or a record that caught an odd frame (then record the set again)")
+    if pixels > frame["bound"] or largest > REPEAT_LEVELS:
+        return False, (f"{frame['name']}: {size}, and the second replay differs from the record in {pixels} pixels by "
+                       f"at most {largest}, past what a replay does not repeat ({frame['bound']} pixels, "
+                       f"{REPEAT_LEVELS} levels)")
+    return True, f"{frame['name']}: {size}; the second replay differed in other pixels ({pixels}, at most {largest})"
 
 
 def command_info(args):
@@ -542,7 +578,7 @@ def command_check(args):
             stale_front_end.append(name)
         result, seconds, status = replay(args.app, capture, work / name, shots="last", limit=args.time_limit)
         total += seconds
-        problems, tolerated = [], []
+        problems, tolerated, within = [], [], []
         if status != 0:
             problems.append(f"the replay failed (exit {status}): {result.get('error') or 'the app did not exit cleanly'}")
         elif result.get("validation_failures", 0):
@@ -553,8 +589,19 @@ def command_check(args):
             for file in sorted((work / name).glob("frame*")):
                 shutil.copy2(file, expected / file.name)
         elif status == 0:
-            problems += compare_frames(expected, work / name, args.channel_tolerance, args.fraction, tolerated)
-        print(f"{'FAIL' if problems else 'recorded' if args.record else 'ok'}  {name}: {result.get('frames', 0)} frames, "
+            problems += compare_frames(expected, work / name, args.channel_tolerance, args.fraction, within)
+        if within:
+            # inside the bound: the capture is replayed once more, and only a difference that does not repeat passes
+            again = work / f"{name}-again"
+            _, more, status_again = replay(args.app, capture, again, shots="last", limit=args.time_limit)
+            total += more
+            for frame in within:
+                picture = next((path for path in (again / f"{frame['name']}.png", again / f"{frame['name']}.bmp")
+                                if path.is_file()), None)
+                passes, why = repeat_verdict(frame, picture.read_bytes() if status_again == 0 and picture else None)
+                (tolerated if passes else problems).append(why)
+        word = "FAIL" if problems else "recorded" if args.record else "tolerated" if tolerated else "ok"
+        print(f"{word}  {name}: {result.get('frames', 0)} frames, "
               f"{result.get('draws', 0)} draws, {seconds:.1f} s" + "".join(f"\n      {problem}" for problem in problems)
               + "".join(f"\n      tolerated: {note}" for note in tolerated))
         tolerated_total += len(tolerated)
@@ -654,9 +701,12 @@ def main():
     paired.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     paired.set_defaults(function=command_paired)
     check = commands.add_parser("check", description="Replays a set of captures and compares the last frame of each with "
-                                f"the recorded one. A frame that differs in at most {REPEAT_PIXELS} pixels by at most "
-                                f"{REPEAT_LEVELS} levels passes and is reported as tolerated: replays of one stream "
-                                "differ by that much about one frame in 4,000 on an Apple M6. Anything more fails.")
+                                f"the recorded one. Replays of one stream differ by a few pixels about one frame in "
+                                f"4,000 on an Apple M6, so a frame within {REPEAT_PIXELS} pixels (at {REPEAT_HEIGHT} "
+                                f"lines; fewer for a smaller picture) and {REPEAT_LEVELS} levels of the record makes "
+                                "check replay the capture once more: it passes, reported as tolerated, only if the "
+                                "second replay matches the record or differs elsewhere. The same difference twice "
+                                "fails, and so does anything past the bound.")
     check.add_argument("set", type=Path)
     check.add_argument("--record", action="store_true", help="write the set's expected frames instead of comparing")
     check.add_argument("--work", type=Path, help="where the replays' results go (default SET/last-check)")
