@@ -532,15 +532,13 @@ void halo_loading_screen_finish(void)
 		/* (the account of the compiles' headway is compile_drain.h's, shared with the launch's warm-up) */
 		changed = outstanding != drain.last_outstanding;
 		headway = compile_drain_look(&drain, outstanding, now, STALLED_MILLISECONDS);
-		if (changed)
-			;
-		else if (loading_screen.network && now - loaded > NETWORK_HOLD_MILLISECONDS)
+		if (!changed && loading_screen.network && now - loaded > NETWORK_HOLD_MILLISECONDS)
 		{
 			platform_log("loading screen: the hold ended after %d ms with %lu compiles running; starting the network game",
 				NETWORK_HOLD_MILLISECONDS, outstanding);
 			break;
 		}
-		else if (headway == COMPILE_DRAIN_STALLED)
+		else if (!changed && headway == COMPILE_DRAIN_STALLED)
 		{
 			platform_log("loading screen: %lu compiles made no headway for %d s; starting the level",
 				outstanding, STALLED_MILLISECONDS / 1000);

@@ -66,6 +66,7 @@ brings bars in for titles (cinematics.c), following the held film.
 #include <string.h>
 
 #include "../src/halo_stereo.h"
+#include "../src/shader_list_warm.h"
 #include "../src/halo_stereo_window.h"
 #include "../src/halo_stereo_cutscene.h"
 #include "../src/halo_spatial.h"
@@ -1503,8 +1504,6 @@ static void stereo_frame_begin(unsigned long *presentation_lead, int *repeat)
 		halo_screen_commit_stereo_scale();
 }
 
-void halo_shader_list_warm_launch(void); /* port/linux/src/d3d8_device.c */
-
 /* Every frame reports its presentation to the blend between ticks exactly once, whichever way it leaves: a frame
 without a Compositor frame's eyes (mono, split screen, the window after leaving VR, side-by-side) reports 0, which
 hands the blend back to the flat present's schedule */
@@ -1513,7 +1512,7 @@ void halo_stereo_frame_begin(void)
 	unsigned long presentation_lead = 0;
 	int repeat = 0;
 
-	/* port/linux/src/d3d8_device.c: the shared shader lists, once, before a launch's first frame is open */
+	/* (shader_list_warm.h: the shared shader lists, once, before a launch's first frame is open) */
 	halo_shader_list_warm_launch();
 
 	stereo_frame_begin(&presentation_lead, &repeat);

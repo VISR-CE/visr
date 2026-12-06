@@ -38,6 +38,7 @@ Conventions carried over from the Xbox:
 #include "halo_menu_screen.h"
 #include "port_config.h"
 #include "compile_drain.h"
+#include "shader_list_warm.h"
 #include "frame_rate_setting.h"
 #include "halo_host_flags.h"
 #include "port_graphics_modes.h"
