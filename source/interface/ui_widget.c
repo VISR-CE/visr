@@ -6338,6 +6338,11 @@ static void widget_instance_render_text_box(
 		clip = bounds;
 	}
 #endif
+	/* port: a chip's caption is the color its row's state gives it (blue, or the white caption while its tab is
+	selected, halo_ui_chip_row.h): never the focus's white, which would follow the row's focused member even while
+	the row does not have the screen's focus; a chip's focus is its art's frame */
+	if (focus && widget->parent && pc_menu_meta(widget->parent->definition_tag_index)->chip)
+		focus = FALSE;
 	if (focus)
 	{
 		color = get_ui_argb_white();
