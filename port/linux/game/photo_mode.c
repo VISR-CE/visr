@@ -31,6 +31,7 @@
 #include "map_pictures.h"
 #include "physics/collisions.h"
 #include "../src/port_config.h"
+#include "../src/photo_overlay.h"
 #include "halo_keyboard.h"
 #include <math.h>
 #include <stdio.h>
@@ -51,11 +52,11 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 #ifdef HALO_ILP32
 int host_photo_mode_available(void);
 int host_map_pictures_import_stage(void);
-void host_photo_mode_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y, float roll_degrees);
+void host_photo_mode_overlay(const struct photo_overlay_state *state);
 #else
 static int host_photo_mode_available(void) { return 0; }
 static int host_map_pictures_import_stage(void) { return 0; }
-static void host_photo_mode_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y, float roll_degrees) { (void)fov; (void)speed; (void)guides; (void)landmarks; (void)focus_x; (void)focus_y; (void)roll_degrees; }
+static void host_photo_mode_overlay(const struct photo_overlay_state *state) { (void)state; }
 #endif
 
 static int active, pending, guides = 1, speed_step;
@@ -135,7 +136,7 @@ void photo_mode_end(void)
 	if (current_director) *current_director = saved_director;
 	current_director = NULL;
 	landmark_count = 0;
-	host_photo_mode_overlay(0,0,0,0,0.5f,0.5f,0);
+	{ struct photo_overlay_state hidden = { 0.f, 0, 0, 0, 0.5f, 0.5f, 0.f }; host_photo_mode_overlay(&hidden); }
 	error(_error_silent, "photo mode: exited; reload the map to play (AI and projectiles cannot be restored)");
 }
 
@@ -1034,5 +1035,10 @@ void photo_mode_update(struct director *director, boolean *controls_active, floa
 	if (action == PHOTO_LANDMARK) landmark_action(camera);
 	if (action == PHOTO_TELEPORT) teleport_player(camera);
 	if (action == PHOTO_RENDER_CHECK) error(_error_silent, "photo mode: render check not implemented (phase 5)");
-	host_photo_mode_overlay(fov,speed_step,guides,landmark_count,metadata.focus[0],metadata.focus[1],roll * 180.f / 3.14159265f);
+	{
+		struct photo_overlay_state overlay;
+		overlay.fov = fov; overlay.speed = speed_step; overlay.guides = guides; overlay.landmarks = landmark_count;
+		overlay.focus_x = metadata.focus[0]; overlay.focus_y = metadata.focus[1]; overlay.roll_degrees = roll * 180.f / 3.14159265f;
+		host_photo_mode_overlay(&overlay);
+	}
 }

@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
 #include "host_macos.h"
+#include "../linux/src/photo_overlay.h"
 #include "ios_host.h"
 #include "host_external.h"
 #include "host_topology_model.h"
@@ -439,15 +440,14 @@ int host_benchmark_notice(const char *heading, const char *detail, double second
 }
 
 #if defined(HALO_DEVELOPMENT_HOOKS)
+/* The landmark reticle: how long it flashes red after G records a landmark, and its size in points (a cross with
+   arms from RETICLE_GAP to RETICLE_ARM out of the center; the flash adds a ring of RETICLE_RING radius). */
+static const CFTimeInterval LANDMARK_FLASH_SECONDS = 0.3;
+static const CGFloat RETICLE_ARM = 10, RETICLE_GAP = 3, RETICLE_RING = 14, RETICLE_OUTLINE_WIDTH = 3;
+
 /* A sibling of the Metal drawable: guides never enter camera captures or render targets. */
 @interface VISRPhotoGuides : NSView
-@property(nonatomic) float fov;
-@property(nonatomic) int speed;
-@property(nonatomic) float roll;
-@property(nonatomic) BOOL guides;
-@property(nonatomic) int landmarks;
-@property(nonatomic) NSPoint focus;
-/* the reticle flashes red until then after G records a landmark */
+@property(nonatomic) struct photo_overlay_state state;
 @property(nonatomic) CFTimeInterval flashUntil;
 @end
 @implementation VISRPhotoGuides
@@ -455,22 +455,23 @@ int host_benchmark_notice(const char *heading, const char *detail, double second
 - (BOOL)isFlipped { return YES; }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
+    struct photo_overlay_state state = self.state;
     NSString *text = [NSString stringWithFormat:@"Photo mode | FOV %.2f rad (%.1f°) | speed %d (%.4g×) | roll %+.1f°%@",
-        self.fov, self.fov * 180.0 / M_PI, self.speed, pow(2.0, self.speed), self.roll,
-        self.landmarks ? [NSString stringWithFormat:@" | G landmarks %d", self.landmarks] : @""];
+        state.fov, state.fov * 180.0 / M_PI, state.speed, pow(2.0, state.speed), state.roll_degrees,
+        state.landmarks ? [NSString stringWithFormat:@" | G landmarks %d", state.landmarks] : @""];
     [text drawAtPoint:NSMakePoint(12, 12) withAttributes:@{
         NSFontAttributeName: [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular],
         NSForegroundColorAttributeName: NSColor.whiteColor,
         NSBackgroundColorAttributeName: [NSColor.blackColor colorWithAlphaComponent:0.8]
     }];
     [self drawLandmarkReticle];
-    if (!self.guides) return;
+    if (!state.guides) return;
     CGFloat width = MIN(self.bounds.size.width, self.bounds.size.height * 2.0);
     CGFloat height = width / 2.0;
     NSRect master = NSMakeRect((self.bounds.size.width-width)/2, (self.bounds.size.height-height)/2, width, height);
     NSRect safe = NSMakeRect(NSMidX(master)-height*1.23/2, master.origin.y, height*1.23, height);
     /* D assumes a square tile centered on focus, clamped to the master frame. */
-    CGFloat x = MIN(MAX(self.focus.x * width - height/2, 0), width-height);
+    CGFloat x = MIN(MAX(state.focus_x * width - height/2, 0), width-height);
     NSRect tile = NSMakeRect(master.origin.x+x, master.origin.y, height, height);
     NSRect frames[] = {master, safe, tile};
     NSColor *colors[] = {NSColor.whiteColor, NSColor.systemYellowColor, NSColor.systemCyanColor};
@@ -484,49 +485,48 @@ int host_benchmark_notice(const char *heading, const char *detail, double second
 }
 /* The camera center, where G casts its landmark ray. The game view is centered in the window (the letterbox
    bars are symmetric), so the window center is the ray origin's projection. Black under white reads on any
-   scene; it flashes red with a ring for 0.3 s when a landmark is recorded. */
+   scene. */
 - (void)drawLandmarkReticle {
     BOOL flash = CACurrentMediaTime() < self.flashUntil;
     NSPoint c = NSMakePoint(round(NSMidX(self.bounds)) + 0.5, round(NSMidY(self.bounds)) + 0.5);
-    CGFloat arm = 10, gap = 3;
     NSBezierPath *cross = [NSBezierPath bezierPath];
-    [cross moveToPoint:NSMakePoint(c.x - arm, c.y)]; [cross lineToPoint:NSMakePoint(c.x - gap, c.y)];
-    [cross moveToPoint:NSMakePoint(c.x + gap, c.y)]; [cross lineToPoint:NSMakePoint(c.x + arm, c.y)];
-    [cross moveToPoint:NSMakePoint(c.x, c.y - arm)]; [cross lineToPoint:NSMakePoint(c.x, c.y - gap)];
-    [cross moveToPoint:NSMakePoint(c.x, c.y + gap)]; [cross lineToPoint:NSMakePoint(c.x, c.y + arm)];
+    [cross moveToPoint:NSMakePoint(c.x - RETICLE_ARM, c.y)]; [cross lineToPoint:NSMakePoint(c.x - RETICLE_GAP, c.y)];
+    [cross moveToPoint:NSMakePoint(c.x + RETICLE_GAP, c.y)]; [cross lineToPoint:NSMakePoint(c.x + RETICLE_ARM, c.y)];
+    [cross moveToPoint:NSMakePoint(c.x, c.y - RETICLE_ARM)]; [cross lineToPoint:NSMakePoint(c.x, c.y - RETICLE_GAP)];
+    [cross moveToPoint:NSMakePoint(c.x, c.y + RETICLE_GAP)]; [cross lineToPoint:NSMakePoint(c.x, c.y + RETICLE_ARM)];
     cross.lineCapStyle = NSLineCapStyleButt;
     NSColor *outline = [NSColor.blackColor colorWithAlphaComponent:0.9], *mark = flash ? NSColor.systemRedColor : NSColor.whiteColor;
-    [outline setStroke]; cross.lineWidth = 3; [cross stroke];
+    [outline setStroke]; cross.lineWidth = RETICLE_OUTLINE_WIDTH; [cross stroke];
     [mark setStroke]; cross.lineWidth = 1; [cross stroke];
     if (!flash) return;
-    NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(c.x - 14, c.y - 14, 28, 28)];
-    [outline setStroke]; ring.lineWidth = 3; [ring stroke];
+    NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(c.x - RETICLE_RING, c.y - RETICLE_RING,
+        2 * RETICLE_RING, 2 * RETICLE_RING)];
+    [outline setStroke]; ring.lineWidth = RETICLE_OUTLINE_WIDTH; [ring stroke];
     [mark setStroke]; ring.lineWidth = 1; [ring stroke];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ self.needsDisplay = YES; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LANDMARK_FLASH_SECONDS * NSEC_PER_SEC)),
+        dispatch_get_main_queue(), ^{ self.needsDisplay = YES; });
 }
 @end
 
-void host_macos_photo_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y,
-    float roll_degrees) {
+void host_macos_photo_overlay(const struct photo_overlay_state *state) {
     static VISRPhotoGuides *overlay;
-    static float previous_fov = -1, previous_x = -1, previous_y = -1, previous_roll = -999;
-    static int previous_speed = -99, previous_guides = -1, previous_landmarks = -1;
-    if (fov == previous_fov && speed == previous_speed && guides == previous_guides && landmarks == previous_landmarks &&
-        focus_x == previous_x && focus_y == previous_y && roll_degrees == previous_roll) return;
-    previous_fov = fov; previous_roll = roll_degrees; previous_speed = speed; previous_guides = guides;
-    previous_landmarks = landmarks; previous_x = focus_x; previous_y = focus_y;
+    static struct photo_overlay_state previous;
+    static BOOL shown;
+    struct photo_overlay_state next = *state;
+    if (shown && !memcmp(&next, &previous, sizeof(next))) return;
+    previous = next; shown = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
         NSView *parent = game_window().contentView;
-        if (fov <= 0) { overlay.hidden = YES; return; }
+        if (next.fov <= 0) { overlay.hidden = YES; return; }
         if (!overlay) {
             overlay = [[VISRPhotoGuides alloc] initWithFrame:parent.bounds];
             overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
             overlay.wantsLayer = YES;
             [parent addSubview:overlay positioned:NSWindowAbove relativeTo:nil];
         }
-        if (landmarks && landmarks != overlay.landmarks) overlay.flashUntil = CACurrentMediaTime() + 0.3;
-        overlay.fov = fov; overlay.speed = speed; overlay.guides = guides; overlay.landmarks = landmarks; overlay.roll = roll_degrees;
-        overlay.focus = NSMakePoint(focus_x, focus_y);
+        if (next.landmarks && next.landmarks != overlay.state.landmarks)
+            overlay.flashUntil = CACurrentMediaTime() + LANDMARK_FLASH_SECONDS;
+        overlay.state = next;
         overlay.hidden = NO; overlay.needsDisplay = YES;
     });
 }

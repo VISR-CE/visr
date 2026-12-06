@@ -21,6 +21,7 @@
 #include "ios_host.h"
 #include "guest_image.h"
 #include "host_benchmark.h"
+#include "../../linux/src/photo_overlay.h"
 #include "host_benchmark_live.h"
 #import <QuartzCore/CAMediaTiming.h>
 #include "host_benchmark_page_policy.h"
@@ -112,14 +113,12 @@ void host_map_pictures_keep_awake(int on)
 #endif
 }
 
-void host_photo_mode_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y, float roll_degrees)
+void host_photo_mode_overlay(const struct photo_overlay_state *state)
 {
 #if HALO_NATIVE_MAC && defined(HALO_DEVELOPMENT_HOOKS)
-    extern void host_macos_photo_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y,
-        float roll_degrees);
-    host_macos_photo_overlay(fov, speed, guides, landmarks, focus_x, focus_y, roll_degrees);
+    host_macos_photo_overlay(state);
 #else
-    (void)fov; (void)speed; (void)guides; (void)landmarks; (void)focus_x; (void)focus_y; (void)roll_degrees;
+    (void)state;
 #endif
 }
 

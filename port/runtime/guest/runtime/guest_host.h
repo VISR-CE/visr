@@ -19,6 +19,7 @@ layouts).
 #include "../../game_perf_graphics.h"
 #include "../../shader_observations.h"
 #include "halo_stereo.h"
+#include "photo_overlay.h"
 #include "halo_spatial.h"
 #include "halo_host_pointer.h"
 
@@ -58,7 +59,8 @@ void host_touch_replay_active(int active);
 /* 1 when the host target was built with development hooks, otherwise 0. */
 int host_development_hooks(void);
 int host_photo_mode_available(void);
-void host_photo_mode_overlay(float fov, int speed, int guides, int landmarks, float focus_x, float focus_y, float roll_degrees);
+/* struct photo_overlay_state (photo_overlay.h) crosses as it is: every field is four bytes on both ABIs. */
+void host_photo_mode_overlay(const struct photo_overlay_state *state);
 /* Map pictures: 1 holds off App Nap and idle display sleep until 0. */
 void host_map_pictures_keep_awake(int on);
 /* Persisted disc-import stage; progress and completion are posted from the game thread. */
