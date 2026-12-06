@@ -419,6 +419,67 @@ def test_presents_in_call(tmp_path):
     assert render_replay.presents_in_call(timing, path) is None
 
 
+TIMING_HEAD = "pass,frame,began_ns,present_called_ns,ended_ns,cpu_ns,draws\n"
+
+
+def gpu_folder(tmp_path, timing, hook_lines, name="run"):
+    folder = tmp_path / name
+    folder.mkdir()
+    (folder / "timing.csv").write_text(TIMING_HEAD + timing)
+    (folder / render_replay.HOOK_TEXT).write_text("".join(f"G {line}\n" for line in hook_lines))
+    return folder
+
+
+def run_gpu(folder):
+    import types
+    render_replay.command_gpu(types.SimpleNamespace(folder=folder, out=folder / "out.json", force=False))
+    import json
+    return json.loads((folder / "out.json").read_text())
+
+
+def test_gpu_refuses_a_hook_on_another_clock(tmp_path):
+    # frames whose present-carrying buffers commit outside their present calls: the two clocks disagree
+    timing = "0,1,1000000000,1008000000,1009000000,0,1\n0,2,1010000000,1018000000,1019000000,0,1\n"
+    folder = gpu_folder(tmp_path, timing, ["1.004 1.005 1.007 0 2", "1.0115 1.012 1.013 0 3", "1.0215 1.022 1.023 0 3"])
+    try:
+        run_gpu(folder)
+    except SystemExit as refusal:
+        assert "clock" in str(refusal)
+    else:
+        raise AssertionError("a result on another clock was used")
+
+
+def test_gpu_prefers_the_text_hook_and_counts_no_mark_as_a_present(tmp_path):
+    timing = "0,1,1000000000,1008000000,1009000000,0,1\n0,2,1010000000,1018000000,1019000000,0,1\n"
+    # the present-carrying buffers commit inside their calls, and the work buffers give 2 ms a frame
+    folder = gpu_folder(tmp_path, timing, ["1.001 1.002 1.004 0 2", "1.0085 1.0085 1.0086 0 3",
+                                           "1.011 1.012 1.014 0 2", "1.0185 1.0185 1.0186 0 3"])
+    # a binary hook file beside it with other times: the text form is the one read
+    records = [struct.pack("<dddII", 1.001, 1.002, 1.008, 0, 2), struct.pack("<dddII", 1.011, 1.012, 1.018, 0, 2)]
+    (folder / "cbgpu.bin").write_bytes(render_replay.HOOK_MAGIC + b"\0" * 56 + b"".join(records) + b"\0" * 8192)
+    out = run_gpu(folder)
+    assert out["presents_in_call"] == 1.0 and round(out["gpu_p50_ms"], 2) == 2.1
+    # a present's mark inside the call is not a present-carrying buffer: only marks there, the check fails
+    marks = gpu_folder(tmp_path, timing, ["1.001 1.002 1.004 0 2", "1.0085 1.0085 1.0085 0 17", "1.0095 1.0096 1.0097 0 3",
+                                          "1.011 1.012 1.014 0 2", "1.0185 1.0185 1.0185 0 17", "1.0195 1.0196 1.0197 0 3"],
+                       name="marks")
+    assert render_replay.presents_in_call((marks / "timing.csv").read_text(), marks / render_replay.HOOK_TEXT) == 0.0
+
+
+def test_busy_time_runs_to_the_frame_end_and_is_the_median_of_passes():
+    # three passes of one frame each; frame ends 9 ms after its start, the present is called at 8 ms
+    timing = TIMING_HEAD + "".join(f"{number},5,{start},{start + 8_000_000},{start + 9_000_000},0,1\n"
+                                   for number, start in ((0, 1_000_000_000), (1, 1_100_000_000), (2, 1_200_000_000)))
+    buffers = sorted([
+        (1.001, 1.001, 1.002),     # pass 0: 1 ms
+        (1.101, 1.101, 1.102),     # pass 1: 1 ms
+        (1.1085, 1.1085, 1.1095),  # pass 1: committed after the present call, before the frame's end: 1 ms more
+        (1.201, 1.201, 1.205),     # pass 2: 4 ms
+    ])
+    # per pass 1, 2 and 4 ms: the median is 2 (the mean would be 2.33; a window ending at the present call, 1)
+    assert render_replay.busy_per_frame(timing, buffers) == 2.0
+
+
 def test_header_refuses_other_files(tmp_path):
     path = tmp_path / "b.capture"
     with gzip.open(path, "wb") as file:
