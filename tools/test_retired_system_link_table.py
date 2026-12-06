@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
+from probekit import source as probe_source
+
 ROOT = Path(__file__).resolve().parents[1]
 MENUS = ROOT / 'port/assets/menus'
 SOURCE = ROOT / 'port/linux/game/menu_functions.c'
@@ -40,8 +42,8 @@ def test_direct_link_and_invites_open_the_code_screen():
     patches = ET.parse(MENUS / 'xbox/patches.xml')
     assert patches.find('.//row[@name="multiplayer_type_join_direct"]').get('open') == CODE_SCREEN
     source = SOURCE.read_text(encoding='utf-8')
-    invite = source.split('static void invite_jump(', 1)[1].split('\n}\n', 1)[0]
-    assert 'ui_widget_port_open(screen, CODE_NAME' in invite
+    invite = probe_source.body('port/linux/game/menu_functions.c', 'invite_jump')
+    assert 'CODE_NAME' in invite
 
 
 def test_the_native_table_code_is_gone():

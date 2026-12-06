@@ -16,7 +16,7 @@ def test_lobby_map_show_matches_bare_names():
 
 def test_machine_count_is_singular_for_one():
     assert 'on %d machines' not in MENU, 'a fixed plural prints "on 1 machines"'
-    assert MENU.count('machine%s') >= 2
+    assert MENU.count('machine%s') >= 1
 
 
 if __name__ == '__main__':

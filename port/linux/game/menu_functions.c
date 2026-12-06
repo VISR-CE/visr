@@ -3940,22 +3940,6 @@ static boolean advertised_in_progress(struct advertised_game *game)
 	return network_game_client_advertised_game_in_progress(global_network_game_client_get(), game);
 }
 
-/* The kind icon's frame (join_game/dedicated_icon: 0 dedicated, 1 player-hosted,
-2 Delta-listed, 3 LAN); a kind nothing identifies has none. */
-static int server_kind_frame(enum p2p_server_kind kind)
-{
-	return kind == P2P_SERVER_PLAYER ? 1 : kind == P2P_SERVER_DELTA ? 2 : kind == P2P_SERVER_LAN ? 3 : 0;
-}
-
-static void server_kind_icon_set(struct widget_instance *row, enum p2p_server_kind kind)
-{
-	struct widget_instance *icon = named(row, "server_item_dedicated", 0);
-
-	visible_set(icon, kind != P2P_SERVER_UNKNOWN);
-	if (icon)
-		icon->animation.current_frame_index = (short)server_kind_frame(kind);
-}
-
 static short browser_row_index(struct widget_instance *row)
 {
 	return row && !strncmp(row->name, "server_item_", 12) ? (short)(atoi(row->name + 12) - 1) : NONE;
@@ -3987,8 +3971,7 @@ static struct widget_instance *browser_chips(struct widget_instance *widget)
 /* whether the browser's list's child can take focus (once visible) */
 static boolean browser_item_usable(struct widget_instance *child)
 {
-	return browser_row_index(child) != NONE || !strcmp(child->name, "join_game_button_bar") ||
-		!strcmp(child->name, "browser_chips") || !strcmp(child->name, "browser_detail");
+	return browser_row_index(child) != NONE || !strcmp(child->name, "browser_chips") || !strcmp(child->name, "browser_detail");
 }
 
 /* whether the row at this index of the window is the game chosen (defined with the browser's state, below) */
@@ -3998,7 +3981,7 @@ static boolean browser_row_chosen(short row_index);
 game went): the first game, else the buttons (off those hidden) */
 static void browser_focus(struct widget_instance *list)
 {
-	char const *const choices[] = { "server_item_1", "join_game_button_bar" };
+	char const *const choices[] = { "server_item_1" };
 	struct widget_instance *focused = list->focused_child;
 	struct widget_instance *row;
 	short index;
@@ -4026,7 +4009,6 @@ static void browser_focus(struct widget_instance *list)
 	if (browser_chips(list) && list->parent->focused_child != list)
 		return;
 
-	focus_off_hidden(named(list, "join_game_button_bar", 0));
 	if (focused && focused->visible && !focused->disabled)
 		return;
 	for (index = 0; index < NUMBEROF(choices); index++)
@@ -5212,17 +5194,6 @@ static void lobby_browser_update(struct widget_instance *list)
 			usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d", game->player_count);
 			text_set(named(row, "server_item_players", 0), text);
 		}
-		/* (the lock: a game with a password. Its bitmap's first frame is
-		empty, the PC version's for no lock; the next is the lock, in the
-		menus' blue) */
-		{
-			struct widget_instance *lock = named(row, "server_item_locked", 0);
-
-			visible_set(lock, game->locked);
-			if (lock)
-				lock->animation.current_frame_index = 1;
-		}
-		server_kind_icon_set(row, p2p_listing_server_kind(game));
 	}
 	/* joining: once the host is reached, its game joined (by an A press, on
 	its row); given up after a while */
