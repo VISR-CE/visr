@@ -838,6 +838,16 @@ static void screen_begin(int gameplay, float viewer_separation, float half_width
 		film_reason_logged = film_reason;
 }
 
+/* whether the player has entered VR from the window (Apple Vision Pro's Enter VR); never on another platform */
+static int stereo_entered_now(void)
+{
+#ifdef HALO_IOS
+	return host_stereo_entered() != 0;
+#else
+	return 0;
+#endif
+}
+
 /* the mode a display.stereo string names; sets *recognized to 0 for an unknown string */
 static int mode_from_name(const char *name, int *recognized)
 {
@@ -1065,12 +1075,10 @@ static void stereo_frame_begin(unsigned long *presentation_lead, int *repeat)
 	}
 	{
 		static int entered_last;
-		int entered = 0;
+		int entered = stereo_entered_now();
 
-#ifdef HALO_IOS
-		entered = host_stereo_entered() != 0;
-#endif
-		stereo_mode = halo_stereo_mode_entered(stereo_configured, entered);
+		/* (the one place that says the mode: what a warm-up before this frame was told is what the frame is in) */
+		stereo_mode = halo_stereo_mode_expected();
 		config_graphics_head_stereo(stereo_mode == HALO_STEREO_HEAD);
 		if (entered != entered_last)
 			platform_log("stereo: %s VR: the mode is %s (display.stereo %s)", entered ? "entered" : "left",
@@ -1708,12 +1716,8 @@ int halo_stereo_mode_expected(void)
 {
 	int recognized;
 	int configured = stereo_configured >= 0 ? stereo_configured : mode_from_name(config_string("display.stereo"), &recognized);
-	int entered = 0;
 
-#ifdef HALO_IOS
-	entered = host_stereo_entered() != 0;
-#endif
-	return halo_stereo_mode_entered(configured, entered);
+	return halo_stereo_mode_entered(configured, stereo_entered_now());
 }
 
 const struct halo_stereo_frame *halo_stereo_frame(void)
