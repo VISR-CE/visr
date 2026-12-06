@@ -15,7 +15,7 @@ from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 MENU_FUNCTIONS = ROOT / "port/linux/game/menu_functions.c"
-FUNCTIONS = ("multiplayer_host_mode", "host_map_open", "browser_create")
+FUNCTIONS = ("multiplayer_host_mode", "host_failed", "host_map_open", "browser_create")
 ENUMERATION = "_host_server_made"
 
 PROBE = r'''
@@ -44,14 +44,13 @@ static int opened_count;
 /* fake: the Internet setting the case chooses */
 int config_boolean(char const *name) { (void)name; return online; }
 static boolean campaign_fail(void) { errors++; return FALSE; }
-/* fake: whether the server the host started is there (a game's port in use leaves none) */
-void *global_network_game_server_get(void) { return server_exists ? (void *)&server_exists : NULL; }
 static void multiplayer_mode_apply(short mode) { (void)mode; }
 static boolean campaign_profile(short controller, struct player_profile *profile)
 	{ (void)controller; (void)profile; return has_profile; }
 static boolean multiplayer_player(short controller) { (void)controller; return TRUE; }
+/* fake: whether the server starts; the real one returns FALSE when the game's port is in use */
 static boolean multiplayer_host_start(struct widget_instance *widget, struct event_record *event, boolean *deleted)
-	{ (void)widget; (void)event; (void)deleted; server_started++; return TRUE; }
+	{ (void)widget; (void)event; (void)deleted; server_started++; return server_exists; }
 boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted)
 {
 	(void)widget; (void)widget_deleted;
@@ -86,7 +85,7 @@ int main(int argc, char **argv)
 	}
 	else if (!strcmp(argv[1], "port_in_use"))
 	{
-		/* the server did not start: the browser says so and opens nothing */
+		/* the server did not start: the browser says so, once, and opens nothing */
 		has_profile = 1;
 		server_exists = 0;
 		result = browser_create(&widget, &event, 0, &deleted);
@@ -147,7 +146,7 @@ def test_a_create_that_leaves_the_browser_showing_fails_the_probe(tmp_path):
     assert run(build(tmp_path, dropped), "profile") != 0
 
 
-def test_a_create_that_opens_the_map_without_a_server_fails_the_probe(tmp_path):
-    """Negative control: the feedback the Create Game item gave when the server was not made."""
-    unchecked = lambda body: body.replace("if (!global_network_game_server_get())", "if (0)")
+def test_a_create_whose_server_failed_silently_fails_the_probe(tmp_path):
+    """Negative control: a failed server start that says nothing (the feedback the Create Game item gave)."""
+    unchecked = lambda body: body.replace("return outcome == _host_server_failed ? host_failed() : FALSE;", "return FALSE;")
     assert run(build(tmp_path, unchecked), "port_in_use") != 0

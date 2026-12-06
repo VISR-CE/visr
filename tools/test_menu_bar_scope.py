@@ -145,3 +145,20 @@ def test_a_conversion_without_its_probe_is_found():
     assert [row[1:] for row in unfinished_conversions(paths, complete={})] == [("y", "port browser create")]
     stale = {"port browser create": ("test_browser_create.py", "a_test_that_was_renamed")}
     assert [row[1:] for row in unfinished_conversions(paths, complete=stale)] == [("y", "port browser create")]
+
+
+def test_every_bar_action_a_legend_draws_has_something_to_do():
+    """Bug class: a legend that shows a key (a glyph for its slot) for an action that has no handler at all. Every
+    declared action runs a function, opens a screen, or hands its button to the focused widget (`focus`); a global X
+    or Y action has no focused widget to hand it to, so it must run or open. This finds an action with nothing
+    behind it, not one that does too little (that is the class check above)."""
+    from xml.etree import ElementTree as ET
+    seen = 0
+    for path in sorted((ROOT / "port/assets/menus").glob("*/*.xml")):
+        for action in ET.parse(path).iter("action"):
+            seen += 1
+            handled = action.get("run") or action.get("open") or action.get("focus") == "true"
+            assert handled, (path.name, action.get("slot"), action.get("text"))
+            if action.get("slot") in ("x", "y"):
+                assert action.get("run") or action.get("open"), (path.name, action.get("slot"), action.get("text"))
+    assert seen > 20, "the menus' bar actions were not found"
