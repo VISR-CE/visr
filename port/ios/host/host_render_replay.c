@@ -13,10 +13,13 @@ call), saves each frame's picture or its times, and exits.
                             frameNNNNN.png as debug.screenshot_every names them (-left and -right for a
                             stereo frame's eyes), frames.txt with each picture's size and hash, timing.csv,
                             result.txt
-  HALO_RENDER_REPLAY_MODE   "step" (the default): fixed timestep, no pacing, visibility answers waited for, each
-                            frame's picture read back and hashed: for picture checks.
+  HALO_RENDER_REPLAY_MODE   "step" (the default): fixed timestep, the backend's own pacing off, visibility answers
+                            waited for, each frame's picture read back and hashed: for picture checks.
                             "serial": the same with no picture read back: the command buffers a fixed-timestep run
-                            of the game commits, for GPU time compared frame by frame with such a run.
+                            of the game commits, for GPU time compared frame by frame with such a run. The
+                            backend's pacing is off, not the display's: on an iPhone or iPad the layer still hands
+                            out drawables at the display's refresh (an iPad Air 4 ran both a serial replay and a
+                            fixed-timestep run of the game at one frame each 16.67 ms), so neither is unpaced there.
                             "paced": presents paced as the game's are, visibility answers not waited for, and each
                             frame started at the rate HALO_RENDER_REPLAY_RATE gives: GPU time as overlapped,
                             presented frames cost it.
@@ -113,8 +116,9 @@ static uint32_t replay_flags(void *context, uint32_t captured)
 	flags &= ~(uint32_t)(GPU_INITIALIZE_ASYNC_SHADERS | GPU_INITIALIZE_FRAME_COUNTER | GPU_INITIALIZE_PACING_ANY_RATE |
 		GPU_INITIALIZE_METAL);
 	flags |= replay.metal ? GPU_INITIALIZE_METAL : 0;
-	/* step and serial: no pacing, and visibility answers wait for the GPU, as a deterministic run's do; paced: the
-	backend paces its presents and answers visibility from what has completed */
+	/* step and serial: the backend's pacing off (an iPhone's or iPad's layer still holds presents to the display's
+	refresh), and visibility answers wait for the GPU, as a deterministic run's do; paced: the backend paces its
+	presents and answers visibility from what has completed */
 	if (replay.mode == MODE_PACED)
 		flags &= ~(uint32_t)(GPU_INITIALIZE_FIXED_TIMESTEP | GPU_INITIALIZE_PACING_OFF);
 	else

@@ -20,8 +20,9 @@ capture was made on, saves them or times them, and exits.
     render_replay.py across DIR_A DIR_B         compare two replays' frames within a tolerance (GL against Metal)
 
 Replay modes: "step" reads every frame's picture back, for picture checks; "serial" makes the command buffers a
-fixed-timestep run of the game makes, for GPU time compared frame by frame with such a run; "paced" presents as the
-game does, at --rate frames a second. A timed mode plays the window --passes times (3 unless said) and its first pass
+fixed-timestep run of the game makes, for GPU time compared frame by frame with such a run (both with the backend's
+pacing off; on an iPhone or iPad the display still takes one frame a refresh, so both run at the display's rate there);
+"paced" presents as the game does, at --rate frames a second. A timed mode plays the window --passes times (3 unless said) and its first pass
 is never measured: it compiles what the window needs. GPU time comes from the command-buffer hook, an insert
 library named by --hook-lib or CBGPU_LIB that writes cbgpu.bin beside the results; on an iPhone or iPad the same
 hook writes a text form, which `gpu` reads as gpu-hook.txt. `gpu` refuses a result whose present-carrying buffers
