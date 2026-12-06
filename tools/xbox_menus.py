@@ -918,6 +918,8 @@ def gametype_editor(bitmaps):
 
 # the map bitmap whose frames the map picker's tiles show, one each
 MAP_GRID_PICTURES = 'ui\\shell\\bitmaps\\mp_map_grafix'
+# LOAD LEVEL's CUSTOM CAMPAIGN card: its caption and its words, broken into lines as the level cards' words are
+LOAD_LEVEL_CARD_TEXT = ('Custom Campaign', 'Play a campaign map \\nfrom your custom \\nmaps folder.')
 # the game's bitmaps the strip's tiles show a frame each of, whole (menu_tags.c): the map pictures, and the empty
 # slot's picture (menu_geometry MAP_EMPTY_SLOT_PICTURE)
 WHOLE_MAP_PICTURES = (MAP_GRID_PICTURES, menu_geometry.MAP_EMPTY_SLOT_PICTURE[0])
@@ -1429,6 +1431,11 @@ def map_screen_layout(root, widgets, shared, bitmaps):
                 c.set('x', '0')
                 c.set('y', '0')
     map_tile_strip(root, widgets, rows, base, copy, bitmaps)
+    # LOAD LEVEL's last card, CUSTOM CAMPAIGN (shown only with custom campaign maps; it opens this screen on them): its
+    # caption and words, which the game's level list draws from this list (menu_functions.c, halo_ui_map_tabs.h)
+    card = ET.SubElement(root, 'strings', name='xbox/main_menu/solo_level_select/custom_campaign_card')
+    for text in LOAD_LEVEL_CARD_TEXT:
+        ET.SubElement(card, 'string', text=text)
     # the chip row (spec 2026-12-05 chip tabs, layout 1: CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM); Down goes
     # to the strip, and B is the list's (back out of the screen, or from the difficulties to the maps)
     chip_row(root, widgets[base + '/mp_map_select_screen'], base, 'map_chips', rows.get('name'),

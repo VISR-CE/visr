@@ -335,6 +335,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
+#include "../../port/runtime/include/halo_ui_map_tabs.h" /* port: LOAD LEVEL's CUSTOM CAMPAIGN card */
 #include "cseries/cseries.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
@@ -692,7 +693,9 @@ boolean menu_split_screen_needs_controller(void);
 static ui_widget_game_data_function game_data_input_function_list[41];
 
 extern struct persistent_game_data_info_view persistant_game_data_info;
-extern struct single_player_level_entry single_player_level_data[10];
+extern struct single_player_level_entry single_player_level_data[11];
+/* port: LOAD LEVEL's CUSTOM CAMPAIGN card (port/linux/game/menu_functions.c) */
+boolean ui_widget_port_load_level_card_is_custom(short card);
 extern struct cached_player_profile_entry cached_player_profile[3];
 extern struct cached_variant_profile_entry cached_variant_profile[3];
 
@@ -4197,6 +4200,19 @@ static void solo_level_select_list_update_displayed_items(
 		completion_marker->animation.current_frame_index = 1;
 		difficulty_marker->animation.current_frame_index = 2;
 		cooperative_marker->animation.current_frame_index = 3;
+
+		/* port: the CUSTOM CAMPAIGN card: our caption and words, no picture and no skulls (a level's card shows its
+		picture again: the three card widgets show whichever cards are in view) */
+		map_bitmap->visible = !ui_widget_port_load_level_card_is_custom((short)displayed_item_indices[item_index]);
+		if (ui_widget_port_load_level_card_is_custom((short)displayed_item_indices[item_index]))
+		{
+			map_name->parameters.text_box.string_list_index = HALO_LOAD_LEVEL_CARD_STRINGS;
+			map_description->parameters.text_box.string_list_index = HALO_LOAD_LEVEL_CARD_STRINGS + 1;
+			completion_marker->visible = FALSE;
+			difficulty_marker->visible = FALSE;
+			cooperative_marker->visible = FALSE;
+			continue;
+		}
 
 		match_vassert(
 			"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",

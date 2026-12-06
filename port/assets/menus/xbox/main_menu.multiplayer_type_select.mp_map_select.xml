@@ -343,6 +343,10 @@
 		<string text="No maps installed." id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_empty.no_maps_installed" />
 		<string text="No custom maps installed." id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_empty.no_custom_maps_installed" />
 	</strings>
+	<strings name="xbox/main_menu/solo_level_select/custom_campaign_card">
+		<string text="Custom Campaign" id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_solo_level_select_custom_campaign_card.custom_campaign" />
+		<string text="Play a campaign map \nfrom your custom \nmaps folder." id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_solo_level_select_custom_campaign_card.play_a_campaign_map_nfrom_your_c_16b2ef" />
+	</strings>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_chips" type="column_list" width="640" height="112" flags="pass_unhandled_to_focused_child left_right_tabs_items" chip_row="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2">
 		<on event="down" run="port chip row leave" />
 		<on event="stick_down" run="port chip row leave" />

@@ -461,6 +461,10 @@ text = "BACK"
 4_16_players_9 = "4-16 players"
 2_12_players = "2-12 players"
 
+[xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_solo_level_select_custom_campaign_card]
+custom_campaign = "Custom Campaign"
+play_a_campaign_map_nfrom_your_c_16b2ef = "Play a campaign map \\nfrom your custom \\nmaps folder."
+
 [xbox.main_menu_multiplayer_type_select_respawn_options_edit.xbox_main_menu_multiplayer_type_select_respawn_options_edit_header_respawn_options_title]
 respawn_options = "RESPAWN OPTIONS"
 

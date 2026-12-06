@@ -135,3 +135,24 @@ def test_the_step_after_a_map_is_the_entrys(tmp_path=None):
         cc.build([probe], output=binary, includes=[ROOT / 'port/runtime/include'], extra_warnings=True,
                  sanitize=True, relaxed=['unused-function'])
         subprocess.run([str(binary)], check=True)
+
+
+def test_load_levels_card_is_counted_drawn_and_opened_by_its_one_rule():
+    """LOAD LEVEL is the game's own list: its count, its draw and its A each ask the card rule (halo_ui_map_tabs.h,
+    probed in port/ios/tests/menu_map_tabs_probe.c) through the port's functions, and A on the card opens the Map
+    screen's custom campaign entry; the card's caption and words are the generated menus' (their catalog entries)."""
+    from xml.etree import ElementTree as ET
+
+    from probekit import source
+
+    handlers = ROOT / 'source/interface/ui_widget_event_handler_functions.c'
+    source.assert_reaches(handlers, 'solo_level_initialize_list_single_player', 'ui_widget_port_load_level_cards(', depth=0)
+    source.assert_reaches(handlers, 'solo_level_set_next_map_name', 'ui_widget_port_load_level_card_open(', depth=0)
+    source.assert_reaches(ROOT / 'source/interface/ui_widget_game_data_input_functions.c',
+                          'solo_level_select_list_update_displayed_items', 'ui_widget_port_load_level_card_is_custom(',
+                          depth=0)
+    functions = ROOT / 'port/linux/game/menu_functions.c'
+    source.assert_reaches(functions, 'ui_widget_port_load_level_card_open', 'ui_widget_port_map_list_entry(', depth=0)
+    menus = ET.parse(ROOT / 'port/assets/menus/xbox/main_menu.multiplayer_type_select.mp_map_select.xml').getroot()
+    card = menus.find('strings[@name="xbox/main_menu/solo_level_select/custom_campaign_card"]')
+    assert card is not None and len(card.findall('string')) == 2 and all(s.get('id') for s in card)

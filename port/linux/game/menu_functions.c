@@ -2837,6 +2837,39 @@ void ui_widget_port_map_list_entry(int entry)
 
 static boolean hosting_cooperative(void);
 
+/* ---- LOAD LEVEL's CUSTOM CAMPAIGN card (halo_ui_map_tabs.h): the game's level list counts it, draws it with our
+caption and words, and opens the Map screen's custom campaign entry on A */
+#define MAP_SCREEN_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"
+#define LOAD_LEVEL_CARD_STRINGS_NAME "pc\\xbox\\main_menu\\solo_level_select\\custom_campaign_card"
+
+/* (ui_widget_event_handler_functions.c) LOAD LEVEL's cards: the levels, then the card when custom campaign maps are
+installed */
+short ui_widget_port_load_level_cards(void)
+{
+	return (short)halo_load_level_cards(custom_edition_maps_count(TRUE));
+}
+
+/* (ui_widget_event_handler_functions.c) whether LOAD LEVEL's card at this index is CUSTOM CAMPAIGN */
+boolean ui_widget_port_load_level_card_is_custom(short card)
+{
+	return halo_load_level_card_is_custom(card, custom_edition_maps_count(TRUE));
+}
+
+/* (ui_widget_event_handler_functions.c) A on the card: the Map screen, on CAMPAIGN and CUSTOM alone */
+boolean ui_widget_port_load_level_card_open(struct widget_instance *list, boolean *widget_deleted)
+{
+	ui_widget_port_map_list_entry(HALO_MAP_TABS_CUSTOM_CAMPAIGN);
+	return ui_widget_port_open(list, MAP_SCREEN_NAME, widget_deleted);
+}
+
+/* (ui_widget.c) the card's caption (0) and words (1), from the generated string list */
+wchar_t const *ui_widget_port_load_level_card_string(short index)
+{
+	long tag_index = tag_loaded('ustr', LOAD_LEVEL_CARD_STRINGS_NAME);
+
+	return tag_index != NONE ? unicode_string_list_get_string(tag_index, index) : NULL;
+}
+
 /* (the Map screen's chip row: below, with the chip rows it is one of) */
 static struct widget_instance *map_tabs_row(struct widget_instance *list);
 static short map_tabs_update(struct widget_instance *list, struct widget_instance *row);

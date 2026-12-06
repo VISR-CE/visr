@@ -1494,12 +1494,18 @@ static boolean solo_level_initialize_list_single_player(
 /* ---------- globals */
 
 static wchar_t new_campaign_profile_name[12] = { 0 };
-byte single_player_level_data[0x50] = { 0 };
-/* (the level list's ten entries are 8 bytes each only with 4-byte pointers: the
+/* port: eleven entries: the ten levels and LOAD LEVEL's CUSTOM CAMPAIGN card (ui_widget_port_load_level_cards) */
+byte single_player_level_data[0x58] = { 0 };
+/* (the level list's entries are 8 bytes each only with 4-byte pointers: the
 fill loops write them through struct single_player_level_entry, so a build with
 8-byte ones would run past this array into persistant_game_data_info) */
 typedef char verify_single_player_level_data_size[
-	sizeof(single_player_level_data) >= 10 * sizeof(struct single_player_level_entry) ? 1 : -1];
+	sizeof(single_player_level_data) >= 11 * sizeof(struct single_player_level_entry) ? 1 : -1];
+
+/* port: LOAD LEVEL's CUSTOM CAMPAIGN card (port/linux/game/menu_functions.c) */
+short ui_widget_port_load_level_cards(void);
+boolean ui_widget_port_load_level_card_is_custom(short card);
+boolean ui_widget_port_load_level_card_open(struct widget_instance *list, boolean *widget_deleted);
 struct persistent_game_difficulty
 {
 	short value;
@@ -4371,6 +4377,13 @@ static boolean solo_level_set_next_map_name(
 
 	list_widget = widget;
 	result = FALSE;
+	/* port: LOAD LEVEL's CUSTOM CAMPAIGN card opens the Map screen on the custom campaign maps (its difficulty step
+	follows there), in the place of the difficulty menu this list opens */
+	if (ui_widget_port_load_level_card_is_custom(list_widget->data3C.selected_index))
+	{
+		ui_widget_port_load_level_card_open(list_widget, widget_deleted);
+		return FALSE;
+	}
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 724, list_widget->data3C.selected_index >= 0 && list_widget->data3C.selected_index < 10, "I don't think this is the solo level list widget");
 	switch (player_spawn_count)
 	{
@@ -5859,7 +5872,11 @@ static boolean solo_level_initialize_list_single_player(
 		definition->child_count == 3,
 		"expected 3 list items for 'solo level list' widget");
 	widget->generated_list = single_player_level_data;
-	widget->generated_count = 10;
+	/* port: the levels, then LOAD LEVEL's CUSTOM CAMPAIGN card when custom campaign maps are installed (drawn and
+	opened by the port: solo_level_select_list_update_displayed_items, solo_level_set_next_map_name) */
+	widget->generated_count = ui_widget_port_load_level_cards();
+	if (widget->generated_count > 10)
+		((struct single_player_level_entry *)single_player_level_data)[10].available = TRUE;
 	widget->data3C.selected_index = PIN(player_ui_get_last_single_player_level_played(0), 0, 9);
 
 	if (persistant_game_data_info.valid == TRUE)

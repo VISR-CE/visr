@@ -168,8 +168,23 @@ static void check_words(void)
 		"the words are the settings' (port_config.c game.map_family, game.map_source)");
 }
 
+/* LOAD LEVEL's cards: the ten levels, and CUSTOM CAMPAIGN last exactly when custom campaign maps are installed */
+static void check_load_level(void)
+{
+	int customs, card;
+
+	for (customs = 0; customs < 3; customs++)
+	{
+		check(halo_load_level_cards(customs) == HALO_LOAD_LEVEL_LEVELS + (customs > 0), "the card shows with custom maps only");
+		for (card = 0; card <= HALO_LOAD_LEVEL_LEVELS; card++)
+			check(halo_load_level_card_is_custom(card, customs) == (customs > 0 && card == HALO_LOAD_LEVEL_LEVELS),
+				"the card is the last, after every level");
+	}
+}
+
 int main(void)
 {
+	check_load_level();
 	check_contexts();
 	check_rescan();
 	check_words();

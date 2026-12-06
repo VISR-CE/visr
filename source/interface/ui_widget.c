@@ -5440,6 +5440,8 @@ void display_error_damaged_media(
 
 /* port: menu_functions.c's: the entry the Map screen's next visit opens with */
 void ui_widget_port_map_list_entry(int entry);
+/* port: menu_functions.c's: LOAD LEVEL's CUSTOM CAMPAIGN card's caption (0) and words (1) */
+wchar_t const *ui_widget_port_load_level_card_string(short index);
 
 void network_game_reset_to_pregame_ui(
 	void)
@@ -6249,6 +6251,14 @@ static void widget_instance_render_text_box(
 
 			if (touch_text)
 				string = (wchar_t *)touch_text;
+		}
+		/* port: LOAD LEVEL's CUSTOM CAMPAIGN card's caption and words (halo_ui_map_tabs.h) */
+		if (string_list_index >= HALO_LOAD_LEVEL_CARD_STRINGS && string_list_index < HALO_LOAD_LEVEL_CARD_STRINGS + 2)
+		{
+			wchar_t const *card = ui_widget_port_load_level_card_string((short)(string_list_index -
+				HALO_LOAD_LEVEL_CARD_STRINGS));
+
+			string = (wchar_t *)(card ? card : L"");
 		}
 		/* port: the description of a spinner's extra item */
 		if (string_list_index >= SPINNER_EXTRA_DESCRIPTION_BASE &&
