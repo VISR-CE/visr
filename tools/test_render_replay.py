@@ -172,6 +172,15 @@ def test_frame_times_by_commit_order():
     assert frames[0]["cpu_ms"] == 3.0 and frames[0]["draws"] == 40
     # a timed mode's first pass is left out
     assert [frame["pass"] for frame in render_replay.frame_times(timing, buffers, 1)] == [1, 1]
+    # the window's busy time: pass 0 is 5 + 1 ms over two frames; pass 1's two overlapping buffers count once (2 ms)
+    # and its last frame's 2 ms: 2 ms a frame, where the frames' own times would also be 2
+    assert render_replay.busy_per_frame(timing, buffers, 1) == 2.0
+    assert render_replay.busy_per_frame(timing, buffers) == 2.5
+    # two frames whose buffers run at once: each frame's own time counts the shared millisecond, the window's once
+    overlap = "pass,frame,began_ns,present_called_ns,ended_ns,cpu_ns,draws\n0,1,1000000000,1001000000,1002000000,0,1\n0,2,1002000000,1003000000,1004000000,0,1\n"
+    both = [(1.0005, 1.001, 1.003), (1.0025, 1.002, 1.004)]
+    assert [round(frame["gpu_ms"], 3) for frame in render_replay.frame_times(overlap, both)] == [2.0, 2.0]
+    assert round(render_replay.busy_per_frame(overlap, both), 3) == 1.5
     summary = render_replay.summarize(frames)
     assert summary["frames"] == 4 and summary["frames_without_buffers"] == 0 and summary["gpu_p50_ms"] == 2.0
 

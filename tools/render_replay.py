@@ -26,6 +26,8 @@ is never measured: it compiles what the window needs. GPU time comes from the co
 library named by --hook-lib or CBGPU_LIB that writes cbgpu.bin beside the results; on an iPhone or iPad the same
 hook writes a text form, which `gpu` reads as gpu-hook.txt. `gpu` refuses a result whose present-carrying buffers
 were not committed inside their frames' present calls: the hook's clock and the frame times' must be one.
+`gpu` also gives `gpu_busy_per_frame_ms`, the GPU's busy time over the whole window over its frames: a replay can
+overlap consecutive frames' buffers where the game did not, which raises each frame's own GPU time and not this.
 
 A replay's times leave out the simulation and the front end's translation. They are not the game's frame times and
 never go where a benchmark of the game goes.
@@ -50,6 +52,7 @@ import re
 import os
 import plistlib
 import shutil
+import statistics
 import struct
 import sys
 import time
@@ -520,6 +523,20 @@ def frame_times(timing, buffers, skip_passes=0):
     return frames
 
 
+def busy_per_frame(timing, buffers, skip_passes=0):
+    """the GPU's busy time over each measured pass's whole window (the union of every command buffer's GPU interval
+    committed from its first frame's start to its last frame's end) over the pass's frames, the median over passes;
+    unlike a frame's own GPU time it does not count twice the time two frames' buffers run at once"""
+    rows = [[int(value) for value in line.split(",")] for line in timing.splitlines()[1:] if line.strip()]
+    commits = [buffer[0] for buffer in buffers]
+    values = []
+    for number in sorted({row[0] for row in rows if row[0] >= skip_passes}):
+        mine = [row for row in rows if row[0] == number]
+        first, last = bisect.bisect_left(commits, mine[0][2] / 1e9), bisect.bisect_right(commits, mine[-1][4] / 1e9)
+        values.append(union_ms([b[1:] for b in buffers[first:last]]) / len(mine))
+    return round(statistics.median(values), 5) if values else None
+
+
 def summarize(frames):
     gpu = [frame["gpu_ms"] for frame in frames]
     cpu = [frame["cpu_ms"] for frame in frames if frame["cpu_ms"]]
@@ -540,11 +557,13 @@ def command_gpu(args):
     result = read_result(folder)
     # a timed mode's first pass compiles what the window needs: never measured
     skip = 1 if int(result.get("passes", 1) or 1) > 1 else 0
-    frames = frame_times(timing.read_text(), read_hook(hook), skip)
+    buffers = read_hook(hook)
+    frames = frame_times(timing.read_text(), buffers, skip)
     out = {"method": f"render replay, {result['mode']}" if result.get("mode") else "game run, timed frames",
            "gpu_method": "command-buffer hook, commit order", "stream": result.get("stream"),
            "stale_front_end": result.get("stale_front_end"), "passes_measured": sorted({frame["pass"] for frame in frames}),
-           "presents_in_call": presents_in_call(timing.read_text(), hook), **summarize(frames), "per_frame": frames}
+           "presents_in_call": presents_in_call(timing.read_text(), hook), **summarize(frames),
+           "gpu_busy_per_frame_ms": busy_per_frame(timing.read_text(), buffers, skip), "per_frame": frames}
     for key in RESULT_PROBLEMS:
         if result.get(key):
             out.setdefault("problems", {})[key] = result[key]
