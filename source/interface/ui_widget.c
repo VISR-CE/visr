@@ -1410,6 +1410,13 @@ boolean pc_menu_patch_list_index(
 (port/linux/game/menu_functions.c), and draw in gray. */
 boolean ui_widget_port_browser_row_unavailable(
 	struct widget_instance *widget);
+/* port: a chip row's member that a controller's or a keyboard's left and right pass over (a dead group's tab), and
+whether the focus ends on a tab already selected in its group, whose A does nothing (menu_functions.c, the rules
+halo_ui_chip_row.h's) */
+boolean ui_widget_port_focus_passes_over(
+	struct widget_instance *widget);
+boolean ui_widget_port_focus_is_selected_tab(
+	struct widget_instance *widget);
 /* port: a disabled row (grayed INTERNET or SPLIT SCREEN) refuses an activation (menu_functions.c) */
 boolean ui_widget_port_disabled_row_activation(
 	struct widget_instance const *widget,
@@ -3387,7 +3394,8 @@ boolean widget_event_function_list_widget_goto_next_item(
 			{
 				long tries = 0;
 
-				while (widget_instance_port_is_label(child) && tries++ < 256)
+				while ((widget_instance_port_is_label(child) || ui_widget_port_focus_passes_over(child)) &&
+					tries++ < 256)
 				{
 					child = child->next;
 					item_index++;
@@ -3540,7 +3548,8 @@ boolean widget_event_function_list_widget_goto_previous_item(
 			{
 				long tries = 0;
 
-				while (widget_instance_port_is_label(child) && tries++ < 256)
+				while ((widget_instance_port_is_label(child) || ui_widget_port_focus_passes_over(child)) &&
+					tries++ < 256)
 				{
 					child = child->previous;
 					item_index--;
@@ -6350,6 +6359,13 @@ static void widget_instance_render_text_box(
 	/* port: unsupported modes and incompatible versions in the browser. */
 	if (ui_widget_port_browser_row_unavailable(widget))
 		color.red = color.green = color.blue = 0.5f;
+	/* port: a disabled chip's caption (a chip row's member, halo_menu_meta.h), in the disabled rows' gray */
+	if (widget->parent && widget->parent->disabled && pc_menu_meta(widget->parent->definition_tag_index)->chip)
+	{
+		color.red = (real)((MENU_DISABLED_TEXT >> 16) & 0xFF) / 255.0f;
+		color.green = (real)((MENU_DISABLED_TEXT >> 8) & 0xFF) / 255.0f;
+		color.blue = (real)(MENU_DISABLED_TEXT & 0xFF) / 255.0f;
+	}
 	color.alpha = alpha_modifier * color_alpha;
 	if (TEST_FLAG(definition->text_box_flags, _text_box_flashing_text_bit))
 	{
@@ -7562,7 +7578,7 @@ static boolean ui_bar_action_unavailable(
 	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
 
 	return meta->role == HALO_MENU_ROLE_BAR_ACTION && meta->scope == HALO_MENU_SCOPE_SELECT &&
-		ui_bar_select_empty(widget);
+		(ui_bar_select_empty(widget) || ui_widget_port_focus_is_selected_tab(widget));
 }
 
 /* port: whether a legend button's glyph is drawn for the input in use: not a bar action's that cannot happen

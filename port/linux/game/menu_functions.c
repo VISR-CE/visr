@@ -80,6 +80,7 @@ their handlers open opens.
 #include "halo_menus.h"
 #include "halo_menu_meta.h"
 #include "menu_edit_begin.h"
+#include "../../runtime/include/halo_ui_chip_row.h"
 #include "halo_network_version.h"
 #include "halo_network_join.h"
 #include "halo_network_content.h"
@@ -155,6 +156,7 @@ int halo_input_from_name(const char *name);
 unsigned short halo_input_stable_code(int input);
 int halo_input_from_stable(unsigned short code);
 short pc_menu_string_index(long definition_index);
+wchar_t const *pc_menu_widget_text(long definition_index);
 
 /* the game's (port) */
 boolean ui_widget_port_dispatch_event(struct widget_instance *widget, short event_type, short controller_index,
@@ -4137,6 +4139,350 @@ static void focus_off_hidden(struct widget_instance *bar)
 	}
 }
 
+/* ---------- chip rows (LAYOUTS.md "chip row"; the rules are halo_ui_chip_row.h's)
+
+A chip row is a column list the menus' data marks (chip_row=, naming the widget its Down leaves to), whose members
+say what they are (chip="tab N" or "action"); nothing here knows a row or a member by its name or its screen. The
+screen that owns a row binds it each frame (chip_row_update) with its state and two answers: what choosing a tab does,
+and how its content takes the focus. */
+
+struct chip_owner
+{
+	/* a tab was chosen (the state already says so) */
+	void (*select)(struct widget_instance *row, int group, int tab);
+	/* the focus onto the content's current item; FALSE when the content cannot hold it (nothing in it) */
+	boolean (*content_focus)(struct widget_instance *row, struct widget_instance *content);
+};
+
+static struct chip_binding
+{
+	struct widget_instance *row;
+	long tag;
+	struct halo_ui_chip_row *state;
+	struct chip_owner const *owner;
+} chip_bindings[4];
+
+static struct halo_menu_meta const *meta_of(struct widget_instance const *widget)
+{
+	return pc_menu_meta(widget ? widget->definition_tag_index : NONE);
+}
+
+static boolean chip_row_is(struct widget_instance const *widget)
+{
+	return widget && meta_of(widget)->chip_row != NONE;
+}
+
+static struct chip_binding *chip_binding_of(struct widget_instance const *row)
+{
+	short index;
+
+	for (index = 0; row && index < NUMBEROF(chip_bindings); index++)
+	{
+		if (chip_bindings[index].row == row && chip_bindings[index].tag == row->definition_tag_index)
+			return &chip_bindings[index];
+	}
+	return NULL;
+}
+
+/* a member's group (-1 for an action) and its place in it, counted over the row's members before it */
+static boolean chip_member_place(struct widget_instance const *member, int *group, int *index)
+{
+	struct halo_menu_meta const *meta = meta_of(member);
+	struct widget_instance const *other;
+
+	if (!member || !member->parent || !meta->chip || !chip_row_is(member->parent))
+		return FALSE;
+	*group = meta->chip == HALO_MENU_CHIP_TAB ? meta->chip_group : -1;
+	*index = 0;
+	for (other = member->parent->child; other && other != member; other = other->next)
+	{
+		struct halo_menu_meta const *before = meta_of(other);
+
+		if (before->chip == meta->chip && (meta->chip != HALO_MENU_CHIP_TAB || before->chip_group == meta->chip_group))
+			(*index)++;
+	}
+	return TRUE;
+}
+
+/* the row's member at a group (-1: the actions) and place */
+static struct widget_instance *chip_member_at(struct widget_instance *row, int group, int index)
+{
+	struct widget_instance *member;
+
+	for (member = row ? row->child : NULL; member; member = member->next)
+	{
+		int member_group, member_index;
+
+		if (chip_member_place(member, &member_group, &member_index) && member_group == group && member_index == index)
+			return member;
+	}
+	return NULL;
+}
+
+/* a descendant whose definition is the tag (the widget a chip row names) */
+static struct widget_instance *widget_with_tag(struct widget_instance *widget, long tag)
+{
+	struct widget_instance *child, *found;
+
+	for (child = widget ? widget->child : NULL; child; child = child->next)
+	{
+		if (child->definition_tag_index == tag)
+			return child;
+		found = widget_with_tag(child, tag);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+
+/* the screen's chip row whose Down leaves to this widget (the row above it), else NULL */
+static struct widget_instance *chip_row_above(struct widget_instance *screen, struct widget_instance *below)
+{
+	struct widget_instance *child, *found;
+
+	for (child = screen ? screen->child : NULL; below && child; child = child->next)
+	{
+		if (chip_row_is(child) && meta_of(child)->chip_row == below->definition_tag_index)
+			return child;
+		found = chip_row_above(child, below);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+
+/* the screen's first chip row (the top one), else NULL */
+static struct widget_instance *chip_row_of(struct widget_instance *widget)
+{
+	struct widget_instance *child, *found;
+
+	for (child = widget ? widget->child : NULL; child; child = child->next)
+	{
+		if (chip_row_is(child))
+			return child;
+		found = chip_row_of(child);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+
+static boolean chip_row_enter(struct widget_instance *row);
+static boolean chip_row_leave(struct widget_instance *row);
+
+/* a caption with its count: "{count}" in the menu file's text replaced */
+static void chip_caption(wchar_t *text, short length, wchar_t const *caption, int count)
+{
+	wchar_t const placeholder[] = L"{count}";
+	short written = 0;
+
+	for (; caption && *caption && written < length - 1; caption++)
+	{
+		if (count != NONE && !ustrncmp(caption, placeholder, NUMBEROF(placeholder) - 1))
+		{
+			wchar_t number[16];
+			short digit;
+
+			usnprintf(number, NUMBEROF(number) - 1, L"%d", count);
+			for (digit = 0; number[digit] && written < length - 1; digit++)
+				text[written++] = number[digit];
+			caption += NUMBEROF(placeholder) - 2;
+		}
+		else
+			text[written++] = *caption;
+	}
+	text[written] = 0;
+}
+
+/* The row bound to its owner's state, each frame, and drawn from it: each member's frame (disabled, selected,
+focused), its disabled flag, and its caption (the blue text's, a count filled in from `counts`, one for each member in
+order or NULL; the white text, shown while the tab is selected, the same). A rescan that disabled a selected tab has
+already been settled by the owner; the invariants are checked (and logged) here. A focused member that became
+disabled hands the focus to the row's entry, or to the content when the row is dead. */
+static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row *state, struct chip_owner const *owner,
+	int const *counts)
+{
+	struct chip_binding *binding = chip_binding_of(row);
+	struct widget_instance *member;
+	short slot, place = 0;
+	boolean focus_lost = FALSE;
+	static boolean logged;
+
+	if (!row || !state)
+		return;
+	if (!binding)
+	{
+		/* (a slot whose row is gone, or the oldest) */
+		for (slot = 0; slot < NUMBEROF(chip_bindings) - 1 && chip_bindings[slot].row; slot++)
+			;
+		binding = &chip_bindings[slot];
+	}
+	binding->row = row;
+	binding->tag = row->definition_tag_index;
+	binding->state = state;
+	binding->owner = owner;
+	if (!halo_ui_chip_row_valid(state) && !logged)
+	{
+		logged = TRUE;
+		platform_log("menus: a chip row's state breaks its invariants (a group with no enabled tab, or a disabled tab selected)");
+	}
+	for (member = row->child; member; member = member->next, place++)
+	{
+		int group, index;
+		boolean enabled, selected, focused = row->focused_child == member && row->parent &&
+			row->parent->focused_child == row;
+		wchar_t text[ROW_TEXT_LENGTH];
+		struct widget_instance *label = member->child, *white = label ? label->next : NULL;
+
+		if (!chip_member_place(member, &group, &index))
+			continue;
+		enabled = group < 0 ? halo_ui_chip_action_enabled(state, index) : halo_ui_chip_tab_enabled(state, group, index);
+		selected = group >= 0 && state->group[group].selected == index;
+		if (!enabled && focused)
+			focus_lost = TRUE;
+		member->disabled = !enabled;
+		member->animation.current_frame_index = (short)halo_ui_chip_frame(selected,
+			ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, focused), enabled);
+		if (label && label->type == 1)
+		{
+			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(label->definition_tag_index),
+				counts ? counts[place] : NONE);
+			text_set(label, text);
+			visible_set(label, !selected);
+			if (white && white->type == 1)
+			{
+				text_set(white, text);
+				visible_set(white, selected);
+			}
+		}
+	}
+	if (focus_lost && !chip_row_enter(row))
+		chip_row_leave(row);
+}
+
+/* the focus onto the row's entry (halo_ui_chip_enter_group, else its first enabled action); FALSE for a dead row,
+which takes no focus from a controller or a keyboard */
+static boolean chip_row_enter(struct widget_instance *row)
+{
+	struct chip_binding *binding = chip_binding_of(row);
+	struct widget_instance *member = NULL;
+	int group;
+
+	if (!binding)
+		return FALSE;
+	group = halo_ui_chip_enter_group(binding->state);
+	if (group >= 0)
+		member = chip_member_at(row, group, binding->state->group[group].selected);
+	else if (halo_ui_chip_enter_action(binding->state) >= 0)
+		member = chip_member_at(row, -1, halo_ui_chip_enter_action(binding->state));
+	if (!member)
+		return FALSE;
+	focus_chain(member);
+	return TRUE;
+}
+
+/* The focus held on the first group's selected tab, dead row or not: when neither the row nor its content can take
+the focus (no disc and no custom maps), it has to be somewhere. */
+static void chip_row_hold(struct widget_instance *row)
+{
+	struct chip_binding *binding = chip_binding_of(row);
+	struct widget_instance *member = binding && binding->state->groups ?
+		chip_member_at(row, 0, binding->state->group[0].selected) : NULL;
+
+	if (member)
+		focus_chain(member);
+}
+
+/* Down from the row: its content takes the focus on its current item (the owner's answer); a chip row under it is
+entered, or passed through when dead. FALSE when nothing below can take it: the focus stays on the row. */
+static boolean chip_row_leave(struct widget_instance *row)
+{
+	struct chip_binding *binding = chip_binding_of(row);
+	struct widget_instance *target;
+	short depth;
+
+	for (depth = 0; row && binding && depth < 4; depth++)
+	{
+		target = widget_with_tag(screen_of(row), meta_of(row)->chip_row);
+		if (!target)
+			return FALSE;
+		if (!chip_row_is(target))
+			return binding->owner && binding->owner->content_focus && binding->owner->content_focus(row, target);
+		if (chip_row_enter(target))
+			return TRUE;
+		row = target;
+		binding = chip_binding_of(row);
+	}
+	return FALSE;
+}
+
+/* Up from the content's top, or from a chip row: the row above, or past a dead one the row above that. FALSE when
+there is none to take the focus. */
+static boolean chip_row_up(struct widget_instance *from)
+{
+	struct widget_instance *screen = screen_of(from);
+	struct widget_instance *row = chip_row_above(screen, from);
+	short depth;
+
+	for (depth = 0; row && depth < 4; depth++)
+	{
+		if (chip_row_enter(row))
+			return TRUE;
+		row = chip_row_above(screen, row);
+	}
+	return FALSE;
+}
+
+/* "port chip select": A on a tab chooses it in its group (on the one selected, or a disabled one, nothing happens) */
+static boolean chip_select(struct widget_instance *member)
+{
+	struct widget_instance *row = member ? member->parent : NULL;
+	struct chip_binding *binding = chip_binding_of(row);
+	int group, index;
+
+	if (!binding || !chip_member_place(member, &group, &index) || group < 0)
+		return TRUE;
+	if (!halo_ui_chip_select(binding->state, group, index))
+		return TRUE;
+	if (binding->owner && binding->owner->select)
+		binding->owner->select(row, group, index);
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+	return TRUE;
+}
+
+/* the row of a widget that is a chip row or one of its members, else NULL */
+static struct widget_instance *chip_row_holding(struct widget_instance *widget)
+{
+	return chip_row_is(widget) ? widget : widget && chip_row_is(widget->parent) ? widget->parent : NULL;
+}
+
+/* port (ui_widget.c): whether a controller's or a keyboard's left and right pass over this child of a menu file's
+column list: a chip of a dead group, or a disabled one (disabled children are passed over as labels already) */
+boolean ui_widget_port_focus_passes_over(struct widget_instance *widget)
+{
+	struct chip_binding *binding = widget ? chip_binding_of(widget->parent) : NULL;
+	int group, index;
+
+	return binding && chip_member_place(widget, &group, &index) &&
+		halo_ui_chip_passes_over(binding->state, group, index);
+}
+
+/* port (ui_widget.c): whether the screen's focus ends on a tab already selected in its group, whose A does nothing,
+so the bar shows no SELECT for it */
+boolean ui_widget_port_focus_is_selected_tab(struct widget_instance *widget)
+{
+	struct chip_binding *binding;
+	int group, index;
+
+	while (widget && widget->parent)
+		widget = widget->parent;
+	while (widget && widget->focused_child)
+		widget = widget->focused_child;
+	binding = widget ? chip_binding_of(widget->parent) : NULL;
+	return binding && chip_member_place(widget, &group, &index) && group >= 0 &&
+		binding->state->group[group].selected == index;
+}
+
 /* the layout C server browser's chip row on this widget's screen; NULL on every other screen (the legacy table
 that LAN and Direct Link use has none), so it is the one test for which of the two screens this is */
 static struct widget_instance *browser_chips(struct widget_instance *widget)
@@ -7843,6 +8189,18 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "gamespy screen init"))
 		{
 			return browser_initialize(widget, event, widget_deleted);
+		}
+		else if (!strcmp(name, "port chip select"))
+			return chip_select(widget);
+		else if (!strcmp(name, "port chip row leave"))
+		{
+			chip_row_leave(chip_row_holding(widget));
+			return TRUE;
+		}
+		else if (!strcmp(name, "port chip row up"))
+		{
+			chip_row_up(chip_row_holding(widget));
+			return TRUE;
 		}
 		else if (!strcmp(name, "port browser chip select"))
 			return browser_chip_select(widget);

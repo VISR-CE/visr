@@ -86,6 +86,33 @@ def test_chip_bitmaps_and_chips_agree():
                 assert element.get('bitmap') == f"xbox/chips/chip_{element.get('width')}", element.get('name')
 
 
+def test_the_chip_rows_rules(tmp_path=None):
+    """port/ios/tests/menu_chip_row_probe.c: stepping over disabled members and dead groups at the start, the middle
+    and the end, entering, choosing, settling and the invariants, over the browser's and the map pickers' rows"""
+    import subprocess
+    import tempfile
+
+    from probekit import cc
+
+    with tempfile.TemporaryDirectory() as scratch:
+        binary = Path(tmp_path or scratch) / 'menu-chip-row-probe'
+        cc.build([ROOT / 'port/ios/tests/menu_chip_row_probe.c'], output=binary,
+                 includes=[ROOT / 'port/runtime/include'], extra_warnings=True, sanitize=True, options=['-O2'])
+        subprocess.run([str(binary)], check=True)
+
+
+
+def test_the_menus_apply_the_chip_rules():
+    """The menus' code answers the engine and the row's events through halo_ui_chip_row.h, not rules of its own."""
+    from probekit import source
+
+    functions = ROOT / 'port/linux/game/menu_functions.c'
+    for function, rule in (('ui_widget_port_focus_passes_over', 'halo_ui_chip_passes_over('),
+                           ('chip_select', 'halo_ui_chip_select('), ('chip_row_enter', 'halo_ui_chip_enter_group('),
+                           ('chip_row_update', 'halo_ui_chip_frame('), ('chip_row_update', 'halo_ui_chip_row_valid(')):
+        source.assert_reaches(functions, function, rule, depth=0)
+
+
 if __name__ == '__main__':
     for name, test in sorted(globals().items()):
         if name.startswith('test_'):
