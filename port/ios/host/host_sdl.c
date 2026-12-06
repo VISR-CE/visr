@@ -1522,8 +1522,12 @@ up while the field is edited. SDL turns what is typed on it into key presses
 capital), which the guest reads as a hardware keyboard's; its Return is a
 Return key press. On an Apple TV SDL's hidden text field brings no keyboard
 up, so the field is asked for with tvOS's own dialog (host_tv.m), whose text
-the guest takes whole (host_sdl_text_result). Either is begun in
-host_sdl_poll_event, on the main thread, which UIKit needs. */
+the guest takes whole (host_sdl_text_result). Either is begun from
+host_sdl_poll_event (text_input_update), which runs on the game thread when the
+game thread owns the loop; every call that reaches UIKit runs on the main
+thread, which UIKit needs: SDL's text input through text_input_start_main and
+text_input_stop_main on host_main_sync_f, the touch and tvOS prompts through
+their own host_main_sync. */
 
 #if !TARGET_OS_TV && !TARGET_OS_VISION && !HALO_NATIVE_MAC
 int host_menu_text_prompt(int on, const char *title, const char *text, int masked);

@@ -2,6 +2,7 @@
 import re
 from pathlib import Path
 import subprocess
+import pytest
 from probekit import cc
 from probekit import source as probe_source
 
@@ -259,34 +260,59 @@ int main(void) {
 ''')
 
 
+TEXT_INPUT_CALL = re.compile(r'\bSDL_(?:\w*TextInput\w*|ClearComposition)\s*\(')
+TEXT_INPUT_WRAPPERS = ('text_input_start_main', 'text_input_stop_main')
+HOST_SOURCES = ('*.c', '*.m', '*.mm', '*.h', '*.swift')
+
+
 def text_input_calls_outside_wrappers(text):
-    """The functions of a C or Objective-C text that call SDL_StartTextInput or SDL_StopTextInput and are not the
-    main-thread wrappers (text_input_start_main, text_input_stop_main)."""
+    """What in a C, Objective-C or Swift text reaches SDL's text input off the main-thread hop: a function other than
+    the wrappers that calls any SDL text input function (start, stop, area, active, composition), and any use of a
+    wrapper that is not an argument of host_main_sync_f (a direct call runs on the calling thread)."""
     found = []
     for name, _, brace, end in probe_source.definitions(text):
-        if name not in ('text_input_start_main', 'text_input_stop_main') and \
-                re.search(r'\bSDL_(?:Start|Stop)TextInput\s*\(', text[brace:end]):
+        if name not in TEXT_INPUT_WRAPPERS and TEXT_INPUT_CALL.search(text[brace:end]):
             found.append(name)
+    masked = probe_source.mask(text)
+    for wrapper in TEXT_INPUT_WRAPPERS:
+        for use in re.finditer(r'\b%s\b' % wrapper, masked):
+            if re.match(r'\s*\(\s*void\s*\*', masked[use.end():]):
+                continue    # its definition
+            hop = masked.rfind('host_main_sync_f', 0, use.start())
+            if hop < 0 or ';' in masked[hop:use.start()] or '{' in masked[hop:use.start()]:
+                found.append(wrapper + ' called directly')
     return found
 
 
 def test_no_host_code_starts_or_stops_text_input_outside_the_main_thread_wrappers():
-    """Every SDL text input start and stop in the Apple hosts goes through the wrappers that host_main_sync_f runs on
-    the main thread."""
+    """Every SDL text input call in the Apple hosts goes through the wrappers, and the wrappers run only as
+    host_main_sync_f's function, on the main thread."""
     root = Path(__file__).resolve().parents[1]
     offenders = []
     for folder in ('port/ios/host', 'port/macos'):
-        for path in sorted((root / folder).glob('*.[cm]')):
-            text = path.read_text(errors='replace')
-            if 'TextInput' in text:
-                offenders += [f'{path.relative_to(root)}:{name}' for name in text_input_calls_outside_wrappers(text)]
+        for pattern in HOST_SOURCES:
+            for path in sorted((root / folder).rglob(pattern)):
+                text = path.read_text(errors='replace')
+                if 'TextInput' in text or 'ClearComposition' in text or 'text_input_' in text:
+                    offenders += [f'{path.relative_to(root)}:{name}'
+                                  for name in text_input_calls_outside_wrappers(text)]
     assert offenders == []
 
 
-def test_negative_control_a_direct_text_input_stop_is_found():
-    text = ('static void text_input_stop_main(void *w) { SDL_StopTextInput(w); }\n'
-            'static void update(void) { if (on) SDL_StopTextInput(window); }\n')
-    assert text_input_calls_outside_wrappers(text) == ['update']
+@pytest.mark.parametrize('body, found', [
+    ('if (on) SDL_StopTextInput(window);', ['update']),
+    ('SDL_StartTextInputWithProperties(window, props);', ['update']),
+    ('SDL_SetTextInputArea(window, &rect, 0);', ['update']),
+    ('return SDL_TextInputActive(window);', ['update']),
+    ('SDL_ClearComposition(window);', ['update']),
+    ('text_input_stop_main(window);', ['text_input_stop_main called directly']),
+    ('host_main_sync_f(window, on ? text_input_start_main : text_input_stop_main);', []),
+])
+def test_negative_control_the_text_input_scan(body, found):
+    text = ('static void text_input_start_main(void *w) { SDL_StartTextInput(w); }\n'
+            'static void text_input_stop_main(void *w) { SDL_StopTextInput(w); }\n'
+            'static int update(void) { %s return 0; }\n' % body)
+    assert text_input_calls_outside_wrappers(text) == found
 
 
 def test_touch_return_submits_once_after_field_closes(tmp_path):
