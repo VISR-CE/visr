@@ -2984,7 +2984,7 @@ does not run once a screen has opened) */
 enum host_outcome
 {
 	_host_refused,			/* nothing was made (internet off, no player, the server not started) */
-	_host_profile_screen,	/* the profile screen is open, and host_profile_continue goes on from there */
+	_host_asked_for_profile,	/* the profile screen is open, and host_profile_continue goes on from there */
 	_host_server_made		/* the server is made and player 1 is in */
 };
 
@@ -3001,7 +3001,7 @@ static boolean multiplayer_host_mode(struct widget_instance *widget, struct even
 	{
 		host_profile.controller = controller;
 		host_profile.visited = FALSE;
-		*outcome = _host_profile_screen;
+		*outcome = _host_asked_for_profile;
 		return ui_widget_port_open(widget, HOST_PROFILE_NAME, widget_deleted);
 	}
 	if (!multiplayer_player(controller))
