@@ -101,8 +101,7 @@ BAR_SLOT_BOUNDS = bar_slots()
 
 # Row lists with a geometry of their own, each exempt from the standard pitch and row height by exact name, with its
 # (pitch, height) and the reason: the tests check these lists have exactly this geometry, so an exemption cannot
-# hide a drift. The server browser's rows are the approved mockup's (a list beside a detail panel); the legacy Direct
-# Link table keeps the disc's rows.
+# hide a drift. The server browser's rows are the approved mockup's (a list beside a detail panel).
 _MP = 'xbox/main_menu/multiplayer_type_select'
 # The title's rule. The title picture is 64 units high at TITLE_TOP; its capitals stand 22 units tall from 33 units
 # down (ui_widget.c menu_title_icon), so they end at TITLE_CAPS_BOTTOM. The disc's screens (measured on the Direct IP
@@ -203,7 +202,6 @@ assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + BROWSER_PANEL_INSET <= BROWSER_PAN
 OWN_GEOMETRY_ROW_LISTS = {
     f'{_MP}/join_game/join_game_items_list': (BROWSER_ROW_PITCH, BROWSER_ROW_HEIGHT,
                                               'server browser: the approved mockup C list'),
-    f'{_MP}/join_game_legacy/join_game_items_list': (24, 24, 'legacy Direct Link table: the disc table'),
 }
 
 

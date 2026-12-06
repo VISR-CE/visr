@@ -95,6 +95,7 @@ their handlers open opens.
 #include "../include/menu_gametype.h"
 #ifdef HALO_IOS
 #include "../src/halo_lan_targets.h"
+#include "../src/halo_direct_link.h"
 #include "../src/posix.h"
 /* These host imports are declared here because game sources do not include
    the guest runtime headers (guest/runtime/guest_host.h). */
@@ -2586,9 +2587,6 @@ static struct
 	starts with COOPERATIVE_DEFAULT_PLAYERS players at most) */
 	short cooperative_maximum_players_index;
 	boolean cooperative_maximum_players_set;
-	/* the browser's games */
-	struct advertised_game *games[MAXIMUM_ADVERTISED_GAMES];
-	short game_count, game_chosen;
 	/* the lobby's */
 	short lobby_first;
 	/* the game under way whose lobby is shown before joining it: its key
@@ -3942,12 +3940,6 @@ static boolean advertised_in_progress(struct advertised_game *game)
 	return network_game_client_advertised_game_in_progress(global_network_game_client_get(), game);
 }
 
-/* Keep each group's existing open/in-progress order. */
-static boolean advertised_dedicated(struct advertised_game *game)
-{
-	return network_game_client_advertised_game_dedicated(global_network_game_client_get(), game);
-}
-
 /* The kind icon's frame (join_game/dedicated_icon: 0 dedicated, 1 player-hosted,
 2 Delta-listed, 3 LAN); a kind nothing identifies has none. */
 static int server_kind_frame(enum p2p_server_kind kind)
@@ -3962,78 +3954,6 @@ static void server_kind_icon_set(struct widget_instance *row, enum p2p_server_ki
 	visible_set(icon, kind != P2P_SERVER_UNKNOWN);
 	if (icon)
 		icon->animation.current_frame_index = (short)server_kind_frame(kind);
-}
-
-static void browser_dedicated_first(void)
-{
-	short index, first = 0;
-
-	for (index = 0; index < multiplayer.game_count; index++)
-	{
-		struct advertised_game *game = multiplayer.games[index];
-		short move;
-
-		if (!advertised_dedicated(game))
-			continue;
-		for (move = index; move > first; move--)
-			multiplayer.games[move] = multiplayer.games[move - 1];
-		multiplayer.games[first++] = game;
-	}
-}
-
-static void browser_game_count_text(wchar_t *text, wchar_t const *label, int games, int dedicated)
-{
-	if (dedicated > 0)
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s %d (%d dedicated)", label, games, dedicated);
-	else
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s %d", label, games);
-}
-
-static void browser_games_read(void)
-{
-	void *client = global_network_game_client_get();
-	struct advertised_game *games = client ? network_game_client_get_available_games(client) : NULL;
-	short pass, index;
-
-	multiplayer.game_count = 0;
-	if (!games || multiplayer.mode == _multiplayer_mode_server_browser)
-		return;
-	/* (the open games, then those under way) */
-	for (pass = 0; pass < 2; pass++)
-	{
-		for (index = 0; index < MAXIMUM_ADVERTISED_GAMES; index++)
-		{
-			struct advertised_game *game = &games[index];
-
-			if (network_game_client_advertised_game_is_valid(game) && !advertised_in_progress(game) == (pass == 0) &&
-				game_from_peer(game) == (multiplayer.mode == _multiplayer_mode_direct_link))
-			{
-				multiplayer.games[multiplayer.game_count++] = game;
-			}
-		}
-	}
-	browser_dedicated_first();
-	if (multiplayer.game_count && multiplayer.mode == _multiplayer_mode_direct_link)
-		multiplayer.invite_pending = FALSE;
-	if (multiplayer.game_chosen >= multiplayer.game_count)
-		multiplayer.game_chosen = (short)MAX(0, multiplayer.game_count - 1);
-	/* (Direct Link's games, and the LAN's the client also found, logged as
-	they change: what shows whether a host's answers reach the game) */
-	if (multiplayer.mode == _multiplayer_mode_direct_link)
-	{
-		static short logged_peer_games = -1, logged_other_games = -1;
-		short other_games = 0;
-
-		for (index = 0; index < MAXIMUM_ADVERTISED_GAMES; index++)
-			other_games += network_game_client_advertised_game_is_valid(&games[index]) && !game_from_peer(&games[index]);
-		if (multiplayer.game_count != logged_peer_games || other_games != logged_other_games)
-		{
-			logged_peer_games = multiplayer.game_count;
-			logged_other_games = other_games;
-			platform_log("menus: Direct Link lists %d games from internet play (and the LAN has %d)",
-				multiplayer.game_count, other_games);
-		}
-	}
 }
 
 static short browser_row_index(struct widget_instance *row)
@@ -4193,22 +4113,15 @@ static boolean lobby_browser_select(struct widget_instance *widget, short contro
 static boolean browser_initialize(struct widget_instance *screen, struct event_record *event,
 	boolean *widget_deleted)
 {
-	char const *title = multiplayer.mode == _multiplayer_mode_lan ? "header_lan" :
-		multiplayer.mode == _multiplayer_mode_direct_link ? "header_direct_link" : "header_server_browser";
 	char const *const titles[] = { "header_internet", "header_lan", "header_direct_link", "header_server_browser" };
 	char const *const unused[] = { "op_browser_mode", "join_game_button_update" };
 	short index;
 
-	/* System invites can open the shared browser path from any screen. Only internet listings use layout C. */
-	if (multiplayer.mode != _multiplayer_mode_server_browser && browser_chips(screen))
-		return ui_widget_port_open(screen,
-			"pc\\xbox\\main_menu\\multiplayer_type_select\\join_game_legacy\\join_game_screen", widget_deleted);
 	server_browser_initialize(screen);
 	for (index = 0; index < NUMBEROF(titles); index++)
-		visible_set(named(screen, titles[index], 0), !strcmp(titles[index], title));
+		visible_set(named(screen, titles[index], 0), !strcmp(titles[index], "header_server_browser"));
 	for (index = 0; index < NUMBEROF(unused); index++)
 		visible_set(named(screen, unused[index], 0), FALSE);
-	visible_set(named(screen, "button_clipboard", 0), multiplayer.mode == _multiplayer_mode_direct_link);
 	{
 		struct widget_instance *list = named(screen, "join_game_items_list", 0);
 		struct widget_instance *child;
@@ -4216,18 +4129,9 @@ static boolean browser_initialize(struct widget_instance *screen, struct event_r
 		/* (only the games' rows and the buttons take focus: not the titles, nor the ticker) */
 		for (child = list ? list->child : NULL; child; child = child->next)
 			child->disabled = !browser_item_usable(child);
-		/* (the legacy table's column titles sort nothing: none of them takes focus or a click) */
-		{
-			struct widget_instance *headers = named(screen, "join_game_header", 0);
-
-			for (child = headers ? headers->child : NULL; child; child = child->next)
-				child->disabled = TRUE;
-		}
 		if (list)
 			browser_focus(list);
 	}
-	visible_set(named(screen, "scroll_up_button", 0), FALSE);
-	visible_set(named(screen, "scroll_down_button", 0), FALSE);
 	if (named(screen, "button_refresh_create_inter", 0))
 		focus_chain(named(screen, "button_refresh_create_inter", 0));
 	/* (back from FILTERS: the same browsing session, its list kept, and the focus on FILTERS again) */
@@ -4238,13 +4142,10 @@ static boolean browser_initialize(struct widget_instance *screen, struct event_r
 		return ui_widget_port_browse(screen, event, widget_deleted);
 	}
 	if (!browser_join_big.returning)
-	{
 		browser_join_big.active = FALSE;
-		multiplayer.game_chosen = 0;
-	}
 	/* (the server browser's games are internet play's listings; joining
 	one reaches its host, whose game the client then finds as Direct Link's) */
-	if (multiplayer.mode == _multiplayer_mode_server_browser && !browser_join_big.returning)
+	if (!browser_join_big.returning)
 		lobby_browser_begin();
 	return ui_widget_port_browse(screen, event, widget_deleted);
 }
@@ -4354,11 +4255,6 @@ static void map_display_name(char const *map_name, wchar_t *text)
 	text[index] = 0;
 }
 
-static void game_map_name(struct advertised_game const *game, wchar_t *text)
-{
-	map_display_name(game->map_name, text);
-}
-
 /* ---- Join Game > Server Browser: internet play's public games (their
 hosts' listings, p2p_lobby.c). Joining one joins its invite (as Direct
 Link's PASTE LINK); once its host is reached its game is among the client's,
@@ -4425,14 +4321,8 @@ boolean ui_widget_port_browser_row_unavailable(struct widget_instance *widget)
 		index = browser_row_index(widget);
 		if (index == NONE)
 			return FALSE;
-		if (multiplayer.mode == _multiplayer_mode_server_browser)
-		{
-			index = (short)(index + lobby_browser.first);
-			return index >= 0 && index < lobby_browser.count && browser_listing_blocked(&lobby_browser.games[index]);
-		}
-		return index >= 0 && index < multiplayer.game_count &&
-			!network_game_client_advertised_game_compatible(global_network_game_client_get(),
-				multiplayer.games[index], FALSE);
+		index = (short)(index + lobby_browser.first);
+		return index >= 0 && index < lobby_browser.count && browser_listing_blocked(&lobby_browser.games[index]);
 	}
 	return FALSE;
 }
@@ -5675,146 +5565,18 @@ static boolean password_screen_togglehide(void)
 	return TRUE;
 }
 
-/* "gamespy screen update": the games' rows (name, map, gametype, players),
-the one chosen's line, the counts over the titles (the PC version's: its
-players, page, servers) */
+/* "gamespy screen update": the internet games' rows, the one chosen's panel and the chips' counts */
 static void browser_update(struct widget_instance *list)
 {
-	struct widget_instance *row;
-	struct widget_instance *stats = list->parameters.list.extended_description;
-	short focused = browser_row_index(list->focused_child);
-
 	/* (back on the list of games: a host that left the profile picker without a profile is not waiting any more) */
 	host_profile.controller = NONE;
-
-	if (multiplayer.mode == _multiplayer_mode_server_browser)
-	{
-		lobby_browser_update(list);
-		return;
-	}
-	browser_games_read();
-	if (focused != NONE && focused < multiplayer.game_count)
-		multiplayer.game_chosen = focused;
-	for (row = list->child; row; row = row->next)
-	{
-		short index = browser_row_index(row);
-		struct advertised_game *game;
-		wchar_t text[ROW_TEXT_LENGTH];
-
-		if (index == NONE)
-			continue;
-		row->visible = index < multiplayer.game_count;
-		if (index >= multiplayer.game_count)
-			continue;
-		game = multiplayer.games[index];
-		ustrncpy(text, game->game_name, NUMBEROF(game->game_name) - 1);
-		text[NUMBEROF(game->game_name) - 1] = 0;
-		browser_name_set(named(row, "server_item_server_name", 0), text);
-		game_map_name(game, text);
-		browser_name_set(named(row, "server_item_map", 0), text);
-		advertised_game_type_text(game, text, ROW_TEXT_LENGTH);
-		browser_name_set(named(row, "server_item_type", 0), text);
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d/%d", game->player_count, game->maximum_player_count);
-		text_set(named(row, "server_item_players", 0), text);
-		text_set(named(row, "server_item_ping", 0), multiplayer.mode == _multiplayer_mode_lan ? L"LAN" : L"-");
-		visible_set(named(row, "server_item_locked", 0), FALSE);
-		server_kind_icon_set(row, multiplayer.mode == _multiplayer_mode_lan ?
-			(advertised_dedicated(game) ? P2P_SERVER_DEDICATED : P2P_SERVER_LAN) :
-			advertised_dedicated(game) ? P2P_SERVER_DEDICATED : P2P_SERVER_UNKNOWN);
-		visible_set(named(row, "server_item_classic", 0), FALSE);
-	}
-	{
-		wchar_t text[ROW_TEXT_LENGTH * 2];
-		int seconds = 0, over = 0, version = 0;
-		int stage = multiplayer.mode == _multiplayer_mode_direct_link ? p2p_join_status(&seconds, &over, &version) :
-			P2P_JOIN_NONE;
-
-		if (multiplayer.mode == _multiplayer_mode_server_browser)
-			text[0] = 0;
-		/* the invite being joined: how it goes, or what went wrong (a game in
-		the list is shown instead, unless the invite's host is known to have
-		another version) */
-		else if (stage != P2P_JOIN_NONE && (!multiplayer.game_count || stage == P2P_JOIN_VERSION))
-			direct_link_status(text, NUMBEROF(text), stage, seconds, version);
-		else if (!multiplayer.game_count)
-		{
-			int code_status = p2p_join_code_status();
-			wchar_t const *empty = multiplayer.mode != _multiplayer_mode_direct_link ?
-				L"Looking for games on your LAN..." :
-				multiplayer.invite_pending ? L"Connecting to the host..." :
-				code_status == P2P_CODE_LOOKING ? L"Looking up the join code..." :
-				code_status == P2P_CODE_FOUND ? L"Found the game: connecting to its host..." :
-				code_status == P2P_CODE_REACHED ? L"Reached the host: waiting for its game..." :
-				code_status == P2P_CODE_NOT_FOUND ? L"No game has that join code. ENTER CODE to try again" :
-				L"ENTER CODE: a friend's join code or invite link";
-
-#ifdef HALO_IOS
-			/* Apple devices find each other by Bonjour; without the multicast
-			entitlement, nothing else */
-			if (multiplayer.mode != _multiplayer_mode_direct_link)
-			{
-				switch (halo_lan_empty_text(posix_lan_status()))
-				{
-				case HALO_LAN_TEXT_REFUSED:
-					empty = L"Local network access is off for VISR in\r\nSettings > Privacy & Security > Local Network.";
-					break;
-				case HALO_LAN_TEXT_APPLE_ONLY:
-					empty = L"Looking for games from other iPhones, iPads and Vision Pros on your Wi-Fi network.\r\n"
-						L"For other systems, use an invite link.";
-					break;
-				}
-			}
-#endif
-			usnprintf(text, NUMBEROF(text) - 1, L"%s", empty);
-		}
-		else
-		{
-			struct advertised_game *game = multiplayer.games[multiplayer.game_chosen];
-
-			char const *reason = halo_network_kind_reason(advertised_kind(game));
-
-			if (reason)
-				usnprintf(text, NUMBEROF(text) - 1, L"%hs", reason);
-			else if (!network_game_client_advertised_game_compatible(global_network_game_client_get(), game, FALSE))
-				usnprintf(text, NUMBEROF(text) - 1, L"Network version %u is not compatible with this build",
-					network_game_client_advertised_game_version(global_network_game_client_get(), game));
-			else
-				usnprintf(text, NUMBEROF(text) - 1, L"%d players of %d, on %d machine%s%s", game->player_count,
-					game->maximum_player_count, game->machine_count, game->machine_count == 1 ? L"" : L"s", advertised_in_progress(game) ? L": under way" : L"");
-		}
-		text[NUMBEROF(text) - 1] = 0;
-		text_set(named(list, "ticker_player_info", 0), text);
-		text_set(named(list, "ticker_rules_info", 0), L"");
-	}
-	if (stats)
-	{
-		wchar_t label[ROW_TEXT_LENGTH], text[ROW_TEXT_LENGTH];
-		long players = 0;
-		int dedicated = 0;
-		short index;
-
-		for (index = 0; index < multiplayer.game_count; index++)
-		{
-			players += multiplayer.games[index]->player_count;
-			dedicated += advertised_dedicated(multiplayer.games[index]) != 0;
-		}
-		string_get(JOIN_GAME_LABELS, _join_game_label_players, label);
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s %ld", label, players);
-		text_set(named(stats, "player_count_label", 0), text);
-		/* (one page: the list holds every game found) */
-		string_get(JOIN_GAME_LABELS, _join_game_label_page, label);
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s 1/1", label);
-		text_set(named(stats, "page_count_label", 0), text);
-		string_get(JOIN_GAME_LABELS, _join_game_label_servers, label);
-		browser_game_count_text(text, label, multiplayer.game_count, dedicated);
-		text_set(named(stats, "server_count_label", 0), text);
-	}
-	browser_focus(list);
+	lobby_browser_update(list);
 }
 
-/* Direct Link's ENTER CODE screen: a join code (p2p_code.h) or an invite
-link typed or pasted; JOIN GAME looks it up and goes back to Direct Link,
-whose list has the game once its host is reached */
+/* Direct Link: a friend's join code (p2p_code.h) or an invite link typed or pasted, then JOIN GAME. The screen then
+says how connecting goes and joins the host's game by itself when it comes (halo_direct_link.h decides the step), so
+there is no list of games to pick from: Direct Link has no host to choose. An invite taken from a link opens the same
+screen already connecting. */
 enum
 {
 	_code_help_ask = 1,
@@ -5825,16 +5587,96 @@ static struct
 {
 	char text[TEXT_FIELD_LENGTH];
 	short help;
+	/* a code or link was accepted here (or an invite was taken): the status line replaces the help */
+	boolean sent;
+	short controller;
+	boolean ready;
+	unsigned long posted_time;
 } code_screen;
+
+unsigned long platform_real_milliseconds(void);
 
 static void code_screen_done(char const *text)
 {
 	snprintf(code_screen.text, sizeof(code_screen.text), "%s", text);
 }
 
-/* "port code init": typing begins at once, with an invite link already on
+/* the host's game among the client's: the one a peer's (a code's or an invite's) answers advertise */
+static struct advertised_game *direct_link_game(void)
+{
+	void *client = global_network_game_client_get();
+	struct advertised_game *games = client ? network_game_client_get_available_games(client) : NULL;
+	short index;
+
+	for (index = 0; games && index < MAXIMUM_ADVERTISED_GAMES; index++)
+	{
+		if (network_game_client_advertised_game_is_valid(&games[index]) && game_from_peer(&games[index]))
+			return &games[index];
+	}
+	return NULL;
+}
+
+/* the step and the line that says it (the line is empty before a code is sent) */
+static enum halo_direct_link_step direct_link_step(wchar_t *text, short size, struct advertised_game **game_out)
+{
+	int seconds = 0, over = 0, version = 0;
+	int stage = p2p_join_status(&seconds, &over, &version);
+	struct advertised_game *game = direct_link_game();
+	boolean compatible = !game || network_game_client_advertised_game_compatible(global_network_game_client_get(), game, FALSE);
+	enum halo_direct_link_step step;
+
+	if (multiplayer.invite_pending)
+		code_screen.sent = TRUE;
+	/* (an earlier join's stage is nothing until this screen sent one) */
+	step = halo_direct_link_step(code_screen.sent, code_screen.sent ? stage : P2P_JOIN_NONE, code_screen.sent && over,
+		game != NULL, compatible, game && advertised_in_progress(game));
+	if (game_out)
+		*game_out = game;
+	text[0] = 0;
+	switch (step)
+	{
+	case HALO_DIRECT_LINK_ASK:
+		break;
+	case HALO_DIRECT_LINK_WAIT:
+	case HALO_DIRECT_LINK_FAILED:
+		if (stage != P2P_JOIN_NONE)
+			direct_link_status(text, size, stage, seconds, version);
+		else
+		{
+			int code_status = p2p_join_code_status();
+
+			usnprintf(text, size - 1, L"%s",
+				multiplayer.invite_pending ? L"Connecting to the host..." :
+				code_status == P2P_CODE_LOOKING ? L"Looking up the join code..." :
+				code_status == P2P_CODE_FOUND ? L"Found the game: connecting to its host..." :
+				code_status == P2P_CODE_REACHED ? L"Reached the host: waiting for its game..." :
+				code_status == P2P_CODE_NOT_FOUND ? L"No game has that join code. Check it and try again." :
+				L"Connecting to the host...");
+		}
+		break;
+	case HALO_DIRECT_LINK_BLOCKED:
+		{
+			char const *reason = halo_network_kind_reason(advertised_kind(game));
+
+			if (reason)
+				usnprintf(text, size - 1, L"%hs", reason);
+			else
+				usnprintf(text, size - 1, L"Network version %u is not compatible with this build",
+					network_game_client_advertised_game_version(global_network_game_client_get(), game));
+		}
+		break;
+	case HALO_DIRECT_LINK_JOIN:
+	case HALO_DIRECT_LINK_UNDER_WAY:
+		usnprintf(text, size - 1, L"Joining %s...", game->game_name);
+		break;
+	}
+	text[size - 1] = 0;
+	return step;
+}
+
+/* "port code init": the games' client begins searching, and typing begins at once, with an invite link already on
 the clipboard (where there is one) in the field */
-static boolean code_screen_initialize(struct widget_instance *list)
+static boolean code_screen_initialize(struct widget_instance *list, struct event_record *event, boolean *widget_deleted)
 {
 	struct widget_instance *row = named(list, "op_code", 0);
 	char clipboard[TEXT_FIELD_LENGTH];
@@ -5843,7 +5685,11 @@ static boolean code_screen_initialize(struct widget_instance *list)
 	if (platform_clipboard_get(clipboard, sizeof(clipboard)) && strstr(clipboard, "halo://join/"))
 		snprintf(code_screen.text, sizeof(code_screen.text), "%s", clipboard);
 	code_screen.help = _code_help_ask;
-	if (row && (platform_text_auto_open() || config_string("debug.menu_text_seed")[0]))
+	/* (an invite taken before this screen opened: already connecting) */
+	code_screen.sent = multiplayer.invite_pending;
+	code_screen.ready = FALSE;
+	ui_widget_port_browse(list, event, widget_deleted);
+	if (row && !code_screen.sent && (platform_text_auto_open() || config_string("debug.menu_text_seed")[0]))
 	{
 		text_field_begin(row, code_screen.text, TEXT_FIELD_LENGTH - 1, code_screen_done);
 		if (config_string("debug.menu_text_seed")[0])
@@ -5855,45 +5701,87 @@ static boolean code_screen_initialize(struct widget_instance *list)
 	return TRUE;
 }
 
-/* "port code update" */
+/* "port code update": the help before a code is sent, the status line after; and once the host's game is here, A is
+posted to the JOIN GAME row (joining replaces widgets only in event dispatch) */
 static void code_screen_update(struct widget_instance *list)
 {
 	struct widget_instance *help = list->parameters.list.extended_description;
+	struct widget_instance *status = named(screen_of(list), "code_status", 0);
+	struct widget_instance *join = named(list, "button_ok", 0);
+	wchar_t text[ROW_TEXT_LENGTH * 2];
+	enum halo_direct_link_step step = direct_link_step(text, NUMBEROF(text), NULL);
+	unsigned long now = platform_real_milliseconds();
 
 	text_field_show(named(list, "code_value", 0), code_screen.text, text_field_editing(named(list, "op_code", 0)));
 	if (help)
 		help->parameters.text_box.string_list_index = code_screen.help;
+	visible_set(help, step == HALO_DIRECT_LINK_ASK);
+	visible_set(status, step != HALO_DIRECT_LINK_ASK);
+	text_set_length(status, text, NUMBEROF(text));
 	legend_accept_caption(list, join_row_focused(list));
+	if ((step == HALO_DIRECT_LINK_JOIN || step == HALO_DIRECT_LINK_UNDER_WAY) && join &&
+		(!code_screen.ready || now - code_screen.posted_time > 1000))
+	{
+		focus_chain(join);
+		code_screen.ready = TRUE;
+		code_screen.posted_time = now;
+		ui_widget_port_post_button(code_screen.controller, BUTTON_A);
+	}
 }
 
-/* "port code join" (JOIN GAME, and Enter: code_screen_edit) */
-static boolean code_screen_join(struct widget_instance *widget, boolean *widget_deleted)
+/* "port code join" (JOIN GAME, and Enter: code_screen_edit): the game once it is here, else the code or link typed */
+static boolean code_screen_join(struct widget_instance *widget, short controller, boolean *widget_deleted)
 {
 	struct widget_instance *row = named(screen_of(widget), "op_code", 0);
+	struct advertised_game *game = NULL;
+	wchar_t text[ROW_TEXT_LENGTH * 2];
+	enum halo_direct_link_step step = direct_link_step(text, NUMBEROF(text), &game);
 
+	code_screen.controller = controller;
 	if (text_field_editing(NULL))
 		text_field_end(TRUE);
+	if (step == HALO_DIRECT_LINK_BLOCKED)
+		return campaign_fail();
+	if (step == HALO_DIRECT_LINK_JOIN || step == HALO_DIRECT_LINK_UNDER_WAY)
+	{
+		code_screen.sent = code_screen.ready = FALSE;
+		if (!multiplayer_player(controller))
+			return FALSE;
+		if (step == HALO_DIRECT_LINK_UNDER_WAY)
+		{
+			/* (a game under way: its lobby first, then JOIN GAME) */
+			csmemcpy(multiplayer.preview_key_id, game->key_id, sizeof(multiplayer.preview_key_id));
+			csmemcpy(multiplayer.preview_xnaddr, game->xnaddr, sizeof(multiplayer.preview_xnaddr));
+			return ui_widget_port_open(widget, PREVIEW_NAME, widget_deleted);
+		}
+		return ui_widget_port_join(widget, game, LOBBY_NAME, widget_deleted);
+	}
+	/* (connecting with nothing new typed: nothing to do but wait) */
+	if (step == HALO_DIRECT_LINK_WAIT && !code_screen.text[0])
+		return TRUE;
 	if (!p2p_join_code(code_screen.text))
 	{
 		platform_log("menus: that is neither a join code nor an invite link (%d characters)",
 			(int)strlen(code_screen.text));
 		code_screen.help = _code_help_not_one;
+		code_screen.sent = FALSE;
 		if (row)
 			text_field_begin(row, code_screen.text, TEXT_FIELD_LENGTH - 1, code_screen_done);
 		return campaign_fail();
 	}
-	code_screen.text[0] = 0;
-	ui_widget_port_go_back(widget);
-	*widget_deleted = TRUE;
+	/* (the code stays in the field: JOIN GAME again sends it again) */
+	code_screen.sent = TRUE;
+	code_screen.ready = FALSE;
 	return TRUE;
 }
 
-/* "port code back" (B, Escape): back to Direct Link at once */
+/* "port code back" (B, Escape): back at once */
 static boolean code_screen_back(struct widget_instance *widget, boolean *widget_deleted)
 {
 	if (text_field_editing(NULL))
 		text_field_end(FALSE);
 	code_screen.text[0] = 0;
+	code_screen.sent = FALSE;
 	ui_widget_port_go_back(widget);
 	*widget_deleted = TRUE;
 	return TRUE;
@@ -6069,63 +5957,6 @@ static boolean direct_ip_connect(struct widget_instance *widget, struct event_re
 	return TRUE;
 }
 
-/* joining the game chosen: player 1 in, then the lobby */
-static boolean browser_join(struct widget_instance *widget, short controller, boolean *widget_deleted)
-{
-	if (multiplayer.game_chosen >= multiplayer.game_count)
-		return campaign_fail();
-	if (!multiplayer_player(controller))
-		return FALSE;
-	return ui_widget_port_join(widget, multiplayer.games[multiplayer.game_chosen], LOBBY_NAME, widget_deleted);
-}
-
-/* "gamespy select item" (a row: joins its game) and "gamespy select button"
-(Join) */
-static boolean browser_pick(struct widget_instance *widget, short controller,
-	boolean *widget_deleted, boolean confirmed)
-{
-	short row = browser_row_index(widget);
-
-	if (multiplayer.mode == _multiplayer_mode_server_browser)
-		return lobby_browser_select(widget, controller, row, widget_deleted, confirmed);
-	if (row != NONE)
-		multiplayer.game_chosen = row;
-	if (row != NONE || confirmed || strstr(widget->name, "button_join"))
-	{
-		if (multiplayer.game_chosen < multiplayer.game_count &&
-			!network_game_client_advertised_game_compatible(global_network_game_client_get(),
-				multiplayer.games[multiplayer.game_chosen], TRUE))
-			return campaign_fail();
-		if (!confirmed && multiplayer.mode == _multiplayer_mode_lan &&
-			multiplayer.game_chosen >= 0 && multiplayer.game_chosen < multiplayer.game_count &&
-			player_capacity_marked(multiplayer.games[multiplayer.game_chosen]->player_count,
-				multiplayer.games[multiplayer.game_chosen]->maximum_player_count))
-			return browser_join_big_ask(widget, controller, NULL, multiplayer.games[multiplayer.game_chosen], widget_deleted);
-		/* (a game under way: its lobby first, then JOIN GAME) */
-		if (multiplayer.game_chosen < multiplayer.game_count &&
-			advertised_in_progress(multiplayer.games[multiplayer.game_chosen]))
-		{
-			/* (player 1 joining it: others join them there) */
-			if (!multiplayer_player(controller))
-				return FALSE;
-			csmemcpy(multiplayer.preview_key_id, multiplayer.games[multiplayer.game_chosen]->key_id,
-				sizeof(multiplayer.preview_key_id));
-			csmemcpy(multiplayer.preview_xnaddr, multiplayer.games[multiplayer.game_chosen]->xnaddr,
-				sizeof(multiplayer.preview_xnaddr));
-			return ui_widget_port_open(widget, PREVIEW_NAME, widget_deleted);
-		}
-		return browser_join(widget, controller, widget_deleted);
-	}
-	return TRUE;
-}
-
-static boolean browser_select(struct widget_instance *widget, struct event_record *event, short controller,
-	boolean *widget_deleted)
-{
-	(void)event;
-	return browser_pick(widget, controller, widget_deleted, FALSE);
-}
-
 /* OK and Back both restore the browser first. Re-find the game's identity:
 rows and advertised-game slots can change while the warning is open. */
 static boolean browser_join_big_finish(struct widget_instance *widget, boolean *widget_deleted, boolean confirmed)
@@ -6150,36 +5981,18 @@ static boolean browser_join_big_finish(struct widget_instance *widget, boolean *
 	join = screen;
 	if (!join)
 		return campaign_fail();
-	if (multiplayer.mode == _multiplayer_mode_server_browser)
+	lobby_browser.count = lobby_browser_games_read(lobby_browser.games);
+	for (index = 0; index < lobby_browser.count; index++)
 	{
-		lobby_browser.count = lobby_browser_games_read(lobby_browser.games);
-		for (index = 0; index < lobby_browser.count; index++)
-		{
-			if (!memcmp(lobby_browser.games[index].identifier, browser_join_big.game.identifier,
-				sizeof(browser_join_big.game.identifier)))
-				break;
-		}
-		if (index == lobby_browser.count || browser_join_block(&lobby_browser.games[index]) != _browser_join_ok)
-			return campaign_fail();
-		lobby_browser.chosen = index;
+		if (!memcmp(lobby_browser.games[index].identifier, browser_join_big.game.identifier,
+			sizeof(browser_join_big.game.identifier)))
+			break;
 	}
-	else
-	{
-		browser_games_read();
-		for (index = 0; index < multiplayer.game_count; index++)
-		{
-			struct advertised_game const *game = multiplayer.games[index];
-
-			if (!memcmp(game->key_id, browser_join_big.key_id, sizeof(browser_join_big.key_id)) &&
-				!memcmp(game->xnaddr, browser_join_big.xnaddr, sizeof(browser_join_big.xnaddr)))
-				break;
-		}
-		if (index == multiplayer.game_count)
-			return campaign_fail();
-		multiplayer.game_chosen = index;
-	}
+	if (index == lobby_browser.count || browser_join_block(&lobby_browser.games[index]) != _browser_join_ok)
+		return campaign_fail();
+	lobby_browser.chosen = index;
 	/* The flag belongs only to this replay; the next pick must ask again. */
-	return browser_pick(join, controller, widget_deleted, TRUE);
+	return lobby_browser_select(join, controller, browser_row_index(join), widget_deleted, TRUE);
 }
 
 /* "player profile save changes" (Settings' OK, the profile being edited):
@@ -7782,7 +7595,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "gamespy select item") || !strcmp(name, "gamespy select button"))
 		{
-			return browser_select(widget, event, controller, widget_deleted);
+			return lobby_browser_select(widget, controller, browser_row_index(widget), widget_deleted, FALSE);
 		}
 		else if (!strcmp(name, "port browser join big confirm"))
 		{
@@ -7945,7 +7758,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "port code init"))
 		{
-			return code_screen_initialize(widget);
+			return code_screen_initialize(widget, event, widget_deleted);
 		}
 		else if (!strcmp(name, "port code edit"))
 		{
@@ -7953,7 +7766,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "port code join"))
 		{
-			return code_screen_join(widget, widget_deleted);
+			return code_screen_join(widget, controller, widget_deleted);
 		}
 		else if (!strcmp(name, "port code back"))
 		{
@@ -8189,7 +8002,6 @@ void pc_menu_game_data_function_invoke(
 }
 
 #ifdef HALO_IOS
-#define JOIN_GAME_SCREEN "pc\\xbox\\main_menu\\multiplayer_type_select\\join_game\\join_game_screen"
 
 boolean main_port_main_menu_loaded(void);
 boolean game_map_loaded(void);
@@ -8215,11 +8027,10 @@ static boolean invite_waits(void)
 	return !main_port_main_menu_loaded() || menu_in_network_game();
 }
 
-/* Join Game > Direct Link from the menus' current screen */
+/* Direct Link's screen from the menus' current screen */
 static void invite_jump(struct widget_instance *screen)
 {
 	boolean deleted = FALSE;
-	boolean layout_c = browser_chips(screen) != NULL;
 
 	multiplayer.invite_jump = FALSE;
 	/* (from Join Game's Server Browser, whose browsing "gamespy screen
@@ -8227,20 +8038,13 @@ static void invite_jump(struct widget_instance *screen)
 	if (multiplayer.mode == _multiplayer_mode_server_browser)
 		lobby_browser_end();
 	multiplayer.mode = _multiplayer_mode_direct_link;
-	multiplayer.game_chosen = 0;
 	/* (as Multiplayer's "mp type menu initialize", which this skips: one
 	player, as co-op's setup may have left two) */
 	player_spawn_count = 1;
 	player_ui_reset_single_player_local_player_controllers();
-	if (layout_c || !strstr(screen->name, "join_game_screen"))
-		ui_widget_port_open(screen, layout_c ?
-			"pc\\xbox\\main_menu\\multiplayer_type_select\\join_game_legacy\\join_game_screen" :
-			JOIN_GAME_SCREEN, &deleted);
-	else
-	{
-		/* (Join Game already, maybe LAN's: Direct Link's title and parts) */
-		browser_initialize(screen, NULL, &deleted);
-	}
+	/* (already there: the screen's update takes the invite) */
+	if (!strstr(screen->name, "code_screen"))
+		ui_widget_port_open(screen, CODE_NAME, &deleted);
 }
 
 /* (Apple builds; sdl_platform.c, on the main thread) an invite was just

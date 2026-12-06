@@ -1042,8 +1042,13 @@ def _code_screen() -> list:
     invite link on the clipboard is in the field to begin with"""
     base = f"{MT}/join_game/code"
     spec = {"screen": "code_screen", "spacing": 28, "help_top": 120,
-            "header": ("header_direct_link", f"{MT}/join_game/header_direct_link")}
+            "header": ("header_direct_link", f"{MT}/join_game/header_direct_link"),
+            "screen_children": [f'<child widget="{base}/code_status"/>']}
     extra = _value_row(base, "code", 0, "port code edit")
+    # (what connecting says once a code is sent: it takes the help's place, menu_functions.c's code_screen_update)
+    extra += _widget(f"{base}/code_status", [("type", "text"), ("controller", 1), ("left", 68), ("top", 120),
+                                             ("width", 482), ("height", 60), ("font", "ui\\large_ui"),
+                                             ("color", "#FFFFFFFF"), ("text_flags", "wrap")], [])
     extra += _button(f"{base}/button_defaults", 3, [])
     extra += _widget(f"{base}/button_ok", [("type", "text"), ("width", 128), ("height", 24),
                                            ("bitmap", "bitmaps/text_button_background"), ("text", "JOIN GAME"),

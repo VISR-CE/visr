@@ -27,7 +27,6 @@ BROWSER_LISTS = menu_geometry.OWN_GEOMETRY_ROW_LISTS  # (exempt from the standar
 # Screens still laid out by their own code and skipped by `layout_geometry`.
 LEGACY_SCREENS = {
     f'{MP}/direct_ip/direct_ip_screen', f'{MP}/join_game/filters/filters_screen',
-    f'{MP}/join_game_legacy/join_game_screen',
     *(f'xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/{kind}_edit/{kind}_options_screen'
       for kind in ('ctf', 'koth', 'oddball', 'race', 'slayer')),
 }

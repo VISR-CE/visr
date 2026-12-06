@@ -225,7 +225,7 @@ def test_multiplayer_files_preserve_pc_wiring_and_widget_names():
         for original in source.iter('widget'):
             name = 'xbox/' + original.get('name')
             if filename.endswith('.join_game'):
-                name = name.replace('/join_game/', '/join_game_legacy/')
+                continue  # (the disc's PC table is retired: layout C, tools/test_browser_layout_c.py, replaces it)
             # Quit's original text panel sits inside a new confirmation modal.
             if name == 'xbox/main_menu/quit_select/quit_screen':
                 name = 'xbox/main_menu/quit_select/quit_panel'
@@ -235,17 +235,11 @@ def test_multiplayer_files_preserve_pc_wiring_and_widget_names():
             # Its password row is gone (the PASSWORD screen asks after connecting).
             if filename.endswith('direct_ip') and (name.endswith('_button_bar') or 'server_password' in name):
                 continue
-            # The Direct Link and LAN table has no REFRESH or FILTERS action (test_legacy_table_has_no_widgets_...).
-            if filename.endswith('.join_game') and name.endswith((
-                    '/join_game_button_refresh', '/join_game_button_filters', '/header_sort_arrows',
-                    '/header_sort_up_arrow', '/header_sort_down_arrow')):
-                continue
             copied = widgets[name]
             for tag, key in (('on', 'run'), ('data', 'input')):
                 if original.get('setting') and filename.endswith(('server_settings', 'coop_options')) and tag == 'on':
                     assert copied.find('on[@event="created"][@run="port setting load"]') is not None
                     continue
-                # (the legacy table's column titles sort nothing, so their click and key actions are gone)
                 expected = [(e.get('event'), e.get(key)) for e in original.findall(tag)
                             if e.get(key) != 'gamespy select header']
                 actual = [(e.get('event'), e.get(key)) for e in copied.findall(tag)]
@@ -371,15 +365,13 @@ def test_browser_gauge_text_fits_inside_ring():
     assert top >= ring_top + 3 and top + int(text.get('height')) <= ring_top + 42 - 3
 
 
-def test_browser_direct_link_keeps_the_legacy_table():
-    root, _ = browser_c_widgets()
-    prefix = 'xbox/main_menu/multiplayer_type_select/join_game_legacy/'
-    rows = root.find(f"widget[@name='{prefix}join_game_items_list']")
-    assert rows.get('visible_rows') == '9'
-    assert len([c for c in rows.findall('child') if c.get('widget').rsplit('/', 1)[-1].removeprefix('server_item_').isdigit()]) == 9
+def test_direct_link_opens_its_own_screen_not_a_table_of_games():
+    """Direct Link has no host to choose: its row opens the code screen, which connects and joins by itself."""
     patches = ET.parse(MENUS / 'xbox/patches.xml')
     direct = patches.find('.//row[@name="multiplayer_type_join_direct"]')
-    assert direct.get('open') == prefix + 'join_game_screen'
+    assert direct.get('open') == 'xbox/main_menu/multiplayer_type_select/join_game/code/code_screen'
+    widgets = {w.get('name') for path in (MENUS / 'xbox').glob('*.xml') for w in ET.parse(path).iter('widget')}
+    assert 'xbox/main_menu/multiplayer_type_select/join_game/code/code_status' in widgets
 
 
 def test_browser_retains_map_names_at_the_c_updaters_lookup_paths():
@@ -475,7 +467,7 @@ def test_multiplayer_definitions_are_unique_and_browser_colors_match_xbox():
     root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.join_game.xml')
     for w in root.iter('widget'):
         if w.get('name').rsplit('/', 1)[-1] in ('server_item_1', 'server_item_server_name'):
-            expected = '#FF0080FF' if '/join_game_legacy/' in w.get('name') else '#ffffff'
+            expected = '#ffffff'
             assert w.get('color').lower() == expected.lower()
 
 
@@ -1115,8 +1107,6 @@ def test_legend_touch_rectangles_fit_without_overlapping():
             if name.rsplit('/', 1)[-1] not in ('a_butn', 'b_butn', 'x_butn', 'y_butn', 'left_thumb_butn'):
                 continue
             art = widgets[name]
-            if name.endswith('join_game_legacy/x_butn'):
-                continue  # the legacy table's X glyph has no caption widget now (known-bugs.md, Nov 26)
             if (parent.find('on[@event="left_mouse"]') is not None
                     and int(parent.get('height', 0)) >= 53):
                 continue  # The explicit container target owns the glyph and caption.
@@ -1149,7 +1139,7 @@ def test_legend_touch_rectangles_fit_without_overlapping():
             count += 1
     # (the placed legends left; declared bars are placed by the engine and checked by
     # test_declared_bar_captions_fit_their_slots and the touch legend probe)
-    assert count >= 7
+    assert count >= 4  # (7 before the retired PC table's placed legends went)
 
 
 def test_declared_bar_captions_fit_their_slots():
@@ -1548,15 +1538,6 @@ def test_generated_errors_preserve_runtime_text_and_pane_bounds(name):
         assert widgets[f'xbox/error/{name}/accept'].get('text') == 'OK'
     for w in widgets.values():
         assert 'dashboard' not in w.get('text', '').lower()
-
-
-def test_browser_private_error_panel_keeps_its_direct_text_child():
-    widgets = {w.get('name'): w for path in (MENUS / 'xbox').glob('*.xml')
-               for w in ET.parse(path).iter('widget')}
-    screen = widgets['xbox/' + generator().MP + '/join_game_legacy/gamespy_error_fullscreen']
-    panel = widgets[screen.find('child').get('widget')]
-    assert panel.get('name') == 'xbox/error/browser_error_panel'
-    assert panel.find('child').get('widget') == 'xbox/error/error_text_box'
 
 
 def test_dialog_ok_has_a_rounded_touch_button_and_adaptive_legend():
@@ -2162,8 +2143,6 @@ def test_dialog_touch_buttons_sit_inside_their_dialog_box():
             if c.get('widget').endswith(('/a_butn', '/b_butn')):
                 assert px <= int(c.get('x')) and int(c.get('x')) + gen.DIALOG_SLOT_MIN <= px + pw
     widgets = {w.get('name'): w for path in (MENUS / 'xbox').glob('*.xml') for w in ET.parse(path).iter('widget')}
-    screen = widgets['xbox/' + gen.MP + '/join_game_legacy/gamespy_error_fullscreen']
-    assert screen.get('bitmap') != 'xbox/bitmaps/black'
     assert widgets['xbox/error/error_text_box'].get('bitmap') == 'xbox/bitmaps/alert_bkd'
 
 
@@ -2700,27 +2679,6 @@ def test_every_dialog_legend_label_fits_its_standard_slot_in_every_input_family(
     for label in labels:
         used = xbox_menus.DIALOG_GLYPH + xbox_menus.DIALOG_GLYPH_GAP + menu_text_metrics.text_width(menu_geometry.BAR_FONT, label)
         assert used <= slot, (label, used, slot)
-
-
-def test_legacy_table_has_no_widgets_for_actions_it_does_not_have():
-    """Bug class: widgets for a table that is never shown sorted, filtered or refreshed (a FILTERS button, REFRESH
-    caption and their strings) lived on in the generated menus and the catalog after the screen that used them went.
-    LAN and Direct Link keep the disc's table, which has none of them; their legend keeps the X, Y, B and A slots
-    that the four captions' widths (REFRESH among them) set, so the screens do not move."""
-    root, _ = browser_c_widgets()
-    prefix = 'xbox/main_menu/multiplayer_type_select/join_game_legacy/'
-    names = {w.get('name').removeprefix(prefix) for w in root.iter('widget') if w.get('name').startswith(prefix)}
-    assert not {'join_game_button_refresh', 'join_game_button_filters', 'browser_filters', 'browser_filters_label'} & names
-    placed = {c.get('widget') for e in root.iter() for c in e.findall('child')}
-    assert not {prefix + n for n in ('join_game_button_refresh', 'join_game_button_filters', 'browser_filters')} & placed
-    gen = generator()
-    widths = {b: gen.legend_caption_width(label) for b, label in
-              {'x': 'REFRESH', 'y': 'CREATE GAME', 'b': 'CANCEL', 'a': 'JOIN GAME'}.items()}
-    expected = gen.legend_positions(('x', 'y', 'b', 'a'), widths)
-    screen = root.find(f"widget[@name='{prefix}join_game_screen']")
-    at = {c.get('widget').removeprefix(prefix): int(c.get('x')) for c in screen.findall('child') if c.get('x')}
-    assert (at['x_butn'], at['y_butn'], at['legend/b_butn'], at['legend/a_butn']) == tuple(
-        expected[b] for b in 'xyba'), at
 
 
 def test_browser_is_told_apart_from_the_legacy_table_in_one_place():
