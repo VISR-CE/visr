@@ -421,7 +421,6 @@ static void visible_set(struct widget_instance *widget, boolean visible) { if (w
 static void usnprintf(wchar_t *text, int size, wchar_t const *format, ...) {
     (void)size; (void)format; *text=0;
 }
-static void focus_off_hidden(struct widget_instance *widget) { (void)widget; }
 /* PRODUCTION */
 static void children(struct widget_instance *parent,struct widget_instance *items,int count)
 {
