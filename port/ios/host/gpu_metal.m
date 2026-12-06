@@ -4970,6 +4970,12 @@ static void *draw_pipeline(const struct gpu_draw *draw, const struct draw_attrib
 		if (!key.samples)
 			/* (a form compiled: counted, whether or not its game's draw is news) */
 			built_note(&built, noted ? derived : derived | GPU_PIPELINE_NO_LINE);
+		/* (a compile at a draw is what the lists and the warm-up exist to prevent: it says the key it was built
+		under, so a form the warm-up built under another key shows which field differs) */
+		platform_log("Metal: a pipeline compiled at a draw: color format %u, depth format %u, samples %u, blend %u "
+			"(%u, %u, operation %u; alpha %u, %u), write mask %x, borders %x, roles %u%s", key.color_format,
+			key.depth_format, key.samples, key.blend, key.source, key.destination, key.operation, key.alpha_source,
+			key.alpha_destination, key.write_mask, key.exact_borders, drawn.roles, derived ? ", a form" : "");
 		if (async_compiles)
 		{
 			pipeline_request(&key, vertex, pixel, drawn.roles, nil, 1);
