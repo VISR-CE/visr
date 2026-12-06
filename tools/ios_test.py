@@ -534,7 +534,7 @@ probe('menu-carousel-probe', ['port/ios/tests/menu_carousel_probe.c'],
 # (port/ios/tests/menu_grid_probe.c, which the test builds)
 run('python3', 'tools/test_map_tile_strip.py')
 # chip rows (the server browser's and the map pickers' tabs): widths, art, and the rules
-# (port/ios/tests/menu_chip_row_probe.c, which the test builds)
+# (port/ios/tests/menu_chip_row_probe.c and menu_map_tabs_probe.c, which the test builds)
 run('python3', 'tools/test_chip_rows.py')
 # a look and pinch on the Vision Pro's menus: the ray to the menus' surface, the hand's travel, the picture fractions
 probe('menu-gaze-probe', ['port/ios/tests/menu_gaze_probe.c'],

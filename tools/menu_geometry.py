@@ -280,6 +280,11 @@ MAP_GRID_SLOTS = math.ceil((MAP_GRID_WIDTH + 2 * MAP_GRID_PEEK + MAP_GRID_TILE_W
                            / (MAP_GRID_TILE_WIDTH + MAP_GRID_GAP)) * MAP_GRID_ROWS
 MAP_GRID_LABEL_HEIGHT = 28  # the darkened foot of a tile, which its name is drawn over
 MAP_GRID_INFO_Y = MAP_GRID_Y + MAP_GRID_HEIGHT + MAP_GRID_GAP
+# The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM) in the map-kind chooser's band: its chips'
+# art ends where the band ends, so the strip and the info lines stay where they are, and its tap areas end above the
+# strip's. (Two stacked rows do not fit: the strip and the info lines would move down a row pitch, and the info lines
+# would end at 415, past the bar's rule at 409.)
+MAP_CHIP_Y = FIRST_ROW + COMFORTABLE_PITCH - CHIP_HEIGHT
 MAP_GRID_INFO_HEIGHT = 56
 # The card carousel's two large arrows, as ui.map's carousel lists bound them (their list header and footer bounds):
 # the left 18 units wide, the right 35, both 170 high. The map tile strip draws the same arrows, centered on its
@@ -288,6 +293,7 @@ CAROUSEL_ARROW_LEFT_WIDTH, CAROUSEL_ARROW_RIGHT_WIDTH, CAROUSEL_ARROW_HEIGHT = 1
 MAP_GRID_ARROW_Y = MAP_GRID_Y + (MAP_GRID_HEIGHT - CAROUSEL_ARROW_HEIGHT) // 2
 assert MAP_GRID_X + MAP_GRID_WIDTH == 592, "the whole columns end at the lists' right edge"
 assert MAP_GRID_INFO_Y + MAP_GRID_INFO_HEIGHT <= RULE_Y, "the info lines end above the bar's rule"
+assert MAP_CHIP_Y + CHIP_HEIGHT <= MAP_GRID_Y, "the Map screen's chips' tap areas end above the strip's"
 
 
 def bar_caption_room(slot):

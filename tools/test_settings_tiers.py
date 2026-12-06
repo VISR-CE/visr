@@ -44,6 +44,8 @@ FILE_ONLY_PLAYER = {
     'streamer.slurs', 'streamer.swearing', 'streamer.insults', 'audio.fast_filter', 'audio.rate_bus',
     'audio.loose_sounds', 'game.console_log', 'game.language', 'game.loading_screen',
     'game.loading_screen_seconds', 'game.garbage_limit', 'game.enhanced_animations', 'game.custom_edition',
+    # the Map screen's chip row remembers its tabs (chosen on the row, not on a settings row)
+    'game.map_family', 'game.map_source',
     'paths.data', 'paths.saves', 'paths.custom_edition',
     # network: addresses, servers and a host's rules
     'network.address', 'network.broadcast', 'network.lan_broadcast', 'network.online_ask', 'network.tunnel_port',

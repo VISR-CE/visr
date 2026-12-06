@@ -1426,6 +1426,12 @@ def map_screen_layout(root, widgets, shared, bitmaps):
                 c.set('x', '0')
                 c.set('y', '0')
     map_tile_strip(root, widgets, rows, base, copy, bitmaps)
+    # the chip row in the chooser's place (spec 2026-12-05 chip tabs, layout 1: CAMPAIGN or MULTIPLAYER, then ORIGINAL
+    # or CUSTOM), shown in the chooser's stead while debug.map_picker_chips asks for it; Down goes to the strip, and B
+    # is the list's (back out of the screen, or from the difficulties to the maps)
+    chip_row(root, widgets[base + '/mp_map_select_screen'], base, 'map_chips', rows.get('name'),
+             (menu_geometry.MAP_FAMILY_CHIPS, menu_geometry.MAP_SOURCE_CHIPS), menu_geometry.MAP_GRID_X,
+             menu_geometry.MAP_CHIP_Y, back_to_content=True)
 
 
 def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
@@ -1872,20 +1878,23 @@ def gametype_select_layout(root, widgets, bitmaps):
 JOINTS = tuple(str(row) for row in range(menu_geometry.BROWSER_ROWS)) + ('none',)
 
 
-def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=None):
+def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=None, back_to_content=False):
     """A chip row (LAYOUTS.md "chip row", menu_geometry.chip_places) as `parent`'s child: a column list whose left and
     right step across its chips, the groups' tabs, then the actions (`(leaf, caption, max_count, run)`, at `right` when
     given). `content` is the widget Down leaves to (chip_row=, the screen's content or the chip row under it). Each
     tab says its group (chip="tab N") and A on it runs "port chip select", which the screen's code answers by the
     group and the tab's place in it; an action (chip="action") runs its own. A chip's art is the shared chip art of
     its width; its caption is the blue text (a count caption's "{count}" filled in by code), copied to the white text
-    shown while it is selected. Returns the members' places."""
+    shown while it is selected. With `back_to_content`, B on the row is the content's B (a screen whose B is its
+    content's, as the Map screen's list's). Returns the members' places."""
     g = menu_geometry
     child(parent, base + '/' + leaf)
     row = widget(root, base + '/' + leaf, type='column_list', width=640, height=y + g.CHIP_HEIGHT,
                  flags='pass_unhandled_to_focused_child left_right_tabs_items', chip_row=content)
     for event in ('down', 'stick_down'):
         ET.SubElement(row, 'on', event=event, run='port chip row leave')
+    for event in ('b', 'back') if back_to_content else ():
+        ET.SubElement(row, 'on', event=event, run='port chip row back')
     runs = {action[0]: action[3] for action in actions}
     places = g.chip_places(x, groups, [action[:3] for action in actions], right)
     for member, caption, _, member_x, width, group in places:

@@ -81,6 +81,7 @@ their handlers open opens.
 #include "halo_menu_meta.h"
 #include "../../runtime/include/halo_ui_grid.h"
 #include "../../runtime/include/halo_ui_chip_row.h"
+#include "../../runtime/include/halo_ui_map_tabs.h"
 #include "../../runtime/include/halo_ui_drag.h"
 #include "../include/halo_ui_pointer.h"
 #include "halo_network_version.h"
@@ -1167,7 +1168,9 @@ static short map_kind_rows_update(struct widget_instance *list, short *first, sh
 			entry_text((short)(*first + index - 1), text);
 			text_set(named(child, "list_item_text", 0), text);
 		}
-		visible_set(named(child, "list_item_arrows", 0), child == list->focused_child);
+		/* (the arrows show on the focused row while the list holds the screen's focus: not under a chip row) */
+		visible_set(named(child, "list_item_arrows", 0), child == list->focused_child &&
+			(!list->parent || list->parent->focused_child == list));
 		visible_set(named(child, "scroll_up_button", 0), FALSE);
 		visible_set(named(child, "scroll_down_button", 0), FALSE);
 	}
@@ -3088,6 +3091,15 @@ static struct
 	struct halo_ui_grid_strip strip;
 } map_list;
 
+/* (the Map screen's chip row, debug.map_picker_chips: below, with the chip rows it is one of) */
+static struct widget_instance *map_tabs_row(struct widget_instance *list);
+static short map_tabs_update(struct widget_instance *list, struct widget_instance *row);
+static void map_tabs_start(struct widget_instance *list, char const *const *names, short last_used);
+static void map_tabs_map_chosen(short kind, short entry);
+static boolean map_list_up_out(struct widget_instance *list);
+static void map_list_focus_off_empty(struct widget_instance *list);
+static struct widget_instance *chip_row_above(struct widget_instance *screen, struct widget_instance *below);
+
 #define SERVER_SETUP_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\server_settings\\server_settings_screen"
 
 static short map_step_count(void)
@@ -3112,8 +3124,11 @@ static struct widget_instance *map_grid(struct widget_instance *list)
 	return named(list, "map_grid", 0);
 }
 
+/* whether the focus is above the strip: on the chooser, or with the chip row, on the row (anywhere but the list) */
 static boolean map_grid_chooser_focused(struct widget_instance *list)
 {
+	if (map_tabs_row(list))
+		return list->parent && list->parent->focused_child != list;
 	return list->focused_child && !strcmp(list->focused_child->name, "list_item_0_map_kind");
 }
 
@@ -3342,7 +3357,7 @@ static boolean map_grid_direction(struct widget_instance *list, int dx, int dy)
 				map_list.chosen = 0;
 			else if (dy < 0 && map_list.chosen == 0)
 			{
-				focus_row(list, 0);
+				map_list_up_out(list);
 				return TRUE;
 			}
 			else if (!chooser)
@@ -3363,7 +3378,8 @@ static boolean map_grid_direction(struct widget_instance *list, int dx, int dy)
 	}
 	if ((dy < 0 && halo_ui_grid_up_leaves(&shape, map_list.chosen, count)) || !halo_ui_grid_holds_focus(count))
 	{
-		focus_row(list, 0);
+		if (!map_list_up_out(list))
+			map_list_focus_off_empty(list);
 		return TRUE;
 	}
 	map_list.chosen = (short)halo_ui_grid_move(&shape, map_list.chosen, count, dx, dy);
@@ -3501,7 +3517,9 @@ static boolean map_list_initialize(struct widget_instance *list)
 	char const *const *names;
 	short last_used = 0;
 
-	map_list.hosting = global_network_game_server_get() != NULL && !network_game_is_splitscreen_local();
+	/* (debug.menu_open_host: a host's maps, with no server, for screenshots) */
+	map_list.hosting = (global_network_game_server_get() != NULL && !network_game_is_splitscreen_local()) ||
+		config_boolean("debug.menu_open_host");
 	/* (the maps folders looked for again as the list opens) */
 	custom_edition_maps_look_again();
 	map_list.map_count = ui_widget_port_multiplayer_maps(&names, &last_used);
@@ -3515,6 +3533,9 @@ static boolean map_list_initialize(struct widget_instance *list)
 	map_list.grid_list = map_grid(list) ? list : NULL;
 	map_kind_set(list, map_list.kind);
 	map_step_open(list, MAP_STEP_MAPS, last_used);
+	if (map_tabs_row(list))
+		map_tabs_start(list, names, (short)(last_used + (map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER ?
+			xbox_multiplayer_map_count(map_list.map_count) : 0)));
 	return TRUE;
 }
 
@@ -3523,9 +3544,16 @@ them the level or map chosen: its picture, name and words */
 static void map_list_update(struct widget_instance *list)
 {
 	struct widget_instance *description = list->parameters.list.extended_description;
-	short kind = map_kind_shown(list, map_list.hosting, map_list.kind), count, entry;
+	struct widget_instance *tabs = map_tabs_row(list);
+	short kind = tabs ? map_tabs_update(list, tabs) : map_kind_shown(list, map_list.hosting, map_list.kind), count, entry;
 	short shown;
 
+	if (map_grid(list))
+	{
+		/* (one of the two above the strip: the chip row, debug.map_picker_chips, or the chooser) */
+		visible_set(chip_row_above(screen_of(list), list), tabs != NULL);
+		visible_set(named(list, "list_item_0_map_kind", 0), !tabs);
+	}
 	if (kind != map_list.kind)
 	{
 		boolean chooser = map_grid_chooser_focused(list);
@@ -3533,14 +3561,15 @@ static void map_list_update(struct widget_instance *list)
 		map_list.kind = kind;
 		map_step_open(list, MAP_STEP_MAPS, 0);
 		if (map_grid(list) && chooser)
-			focus_row(list, 0);
+			map_list_up_out(list);
 	}
 	count = map_step_count();
 	if (map_grid(list))
 	{
-		/* (a strip with no maps cannot hold the focus, however the kind came to change: the chooser takes it) */
+		/* (a strip with no maps cannot hold the focus, however the kind came to change: the chooser or the chip row
+		takes it) */
 		if (map_list.step == MAP_STEP_MAPS && !halo_ui_grid_holds_focus(count) && !map_grid_chooser_focused(list))
-			focus_row(list, 0);
+			map_list_focus_off_empty(list);
 		map_grid_update(list, count);
 		/* (the panel's backdrop is the screen's, beside the list: it goes with the panel) */
 		visible_set(named(list->parent, "sel_list_desc_bkd", 0), map_list.step != MAP_STEP_MAPS);
@@ -3584,6 +3613,8 @@ static boolean map_list_choose(struct widget_instance *list, boolean *widget_del
 
 	if (chosen >= map_step_count())
 		return campaign_fail();
+	if (map_list.step == MAP_STEP_MAPS && map_tabs_row(list))
+		map_tabs_map_chosen(map_list.kind, chosen);
 	if (map_list.step == MAP_STEP_DIFFICULTIES)
 	{
 		char const *map_name = map_list.kind == MAP_KIND_SINGLEPLAYER ? main_get_solo_level_name(map_list.level) :
@@ -4846,6 +4877,186 @@ boolean ui_widget_port_focus_is_selected_tab(struct widget_instance *widget)
 /* the layout C server browser's chip row on this widget's screen; NULL on every other screen (the legacy table
 that LAN and Direct Link use has none), so it is the one test for which of the two screens this is */
 /* probe-region-end: chip rows */
+
+/* ---- the Map screen's chip row (spec 2026-12-05 chip tabs, layout 1; halo_ui_map_tabs.h's rules), in the place
+of the map-kind chooser while debug.map_picker_chips is 1 or 2 (for Steve's boards, not yet the default): CAMPAIGN or
+MULTIPLAYER, then ORIGINAL or CUSTOM, the two choosing the kind the strip lists. The row is the one whose Down leaves
+to the Map screen's list (chip_row=), found by the menus' data. */
+
+static struct halo_ui_chip_row map_tabs;
+
+/* (the map lists' kinds are the chip row's family and source, in halo_map_tabs_kind's order) */
+typedef char map_tabs_kind_order[MAP_KIND_SINGLEPLAYER == 0 && MAP_KIND_MULTIPLAYER == 1 &&
+	MAP_KIND_CUSTOM_SINGLEPLAYER == 2 && MAP_KIND_CUSTOM_MULTIPLAYER == 3 ? 1 : -1];
+
+static int map_tabs_variant(void)
+{
+	long variant = config_integer("debug.map_picker_chips");
+
+	return variant == HALO_MAP_TABS_CAMPAIGN_DISABLED || variant == HALO_MAP_TABS_FAMILY_HIDDEN ? (int)variant :
+		HALO_MAP_TABS_OFF;
+}
+
+/* the chip row over the Map screen's strip while debug.map_picker_chips asks for it, else NULL */
+static struct widget_instance *map_tabs_row(struct widget_instance *list)
+{
+	return map_tabs_variant() != HALO_MAP_TABS_OFF && map_grid(list) ? chip_row_above(screen_of(list), list) : NULL;
+}
+
+static struct halo_map_tabs_context map_tabs_context(void)
+{
+	struct halo_map_tabs_context context;
+
+	context.hosting = map_list.hosting;
+	context.variant = map_tabs_variant();
+	context.custom_campaign = custom_edition_maps_count(TRUE);
+	context.custom_multiplayer = custom_edition_maps_count(FALSE);
+	return context;
+}
+
+/* the choice remembered for the next visit, while hosting (a visit that offers one family leaves it alone) */
+static void map_tabs_remember(void)
+{
+	struct halo_map_tabs_context context = map_tabs_context();
+
+	if (!halo_map_tabs_remembers(&context))
+		return;
+	config_write("game.map_family", halo_map_tabs_name(HALO_MAP_TABS_FAMILY, map_tabs.group[HALO_MAP_TABS_FAMILY].selected));
+	config_write("game.map_source", halo_map_tabs_name(HALO_MAP_TABS_SOURCE, map_tabs.group[HALO_MAP_TABS_SOURCE].selected));
+}
+
+/* a level or map name's last part, the file's own name ("levels\test\bloodgulch\bloodgulch" is "bloodgulch") */
+static char const *map_name_leaf(char const *name)
+{
+	char const *leaf = name;
+
+	for (; name && *name; name++)
+	{
+		if (*name == '\\' || *name == '/')
+			leaf = name + 1;
+	}
+	return leaf;
+}
+
+/* the entry of a kind whose map is this one, else NONE */
+static short map_kind_entry_of(short kind, char const *const *names, char const *map_name)
+{
+	short entry, count = map_kind_count(kind, map_list.map_count);
+
+	for (entry = 0; map_name && *map_name && entry < count; entry++)
+	{
+		char const *name = kind == MAP_KIND_SINGLEPLAYER ? main_get_solo_level_name(entry) :
+			kind == MAP_KIND_MULTIPLAYER ? names[entry] : custom_map_level_name(kind, entry);
+
+		if (name && !_stricmp(map_name_leaf(name), map_name_leaf(map_name)))
+			return entry;
+	}
+	return NONE;
+}
+
+/* "mp level list initialize" with the chip row: the remembered tabs (halo_map_tabs_start), on the map this machine
+hosts if it is one of theirs, else the multiplayer map used last if it is, else their first */
+static void map_tabs_start(struct widget_instance *list, char const *const *names, short last_used)
+{
+	struct halo_map_tabs_context context = map_tabs_context();
+	void *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	short entry = NONE;
+
+	halo_map_tabs_start(&map_tabs, &context,
+		halo_map_tabs_parse(HALO_MAP_TABS_FAMILY, config_string("game.map_family")),
+		halo_map_tabs_parse(HALO_MAP_TABS_SOURCE, config_string("game.map_source")));
+	map_list.kind = (short)halo_map_tabs_kind(&map_tabs);
+	if (game)
+		entry = map_kind_entry_of(map_list.kind, names, game->map.name);
+	if (entry == NONE && last_used >= 0 && last_used < map_list.map_count)
+		entry = map_kind_entry_of(map_list.kind, names, names[last_used]);
+	map_step_open(list, MAP_STEP_MAPS, entry == NONE ? 0 : entry);
+}
+
+static void map_tabs_chosen(struct widget_instance *row, int group, int tab);
+static boolean map_tabs_content_focus(struct widget_instance *row, struct widget_instance *list);
+static struct chip_owner const map_tabs_owner = { map_tabs_chosen, map_tabs_content_focus };
+
+/* each frame: the row's tabs from what can be chosen now (a rescan, or the game no longer hosted, may have moved a
+selection), drawn; the kind they choose */
+static short map_tabs_update(struct widget_instance *list, struct widget_instance *row)
+{
+	struct halo_map_tabs_context context = map_tabs_context();
+
+	(void)list;
+	halo_map_tabs_apply(&map_tabs, &context);
+	chip_row_update(row, &map_tabs, &map_tabs_owner, NULL);
+	return (short)halo_map_tabs_kind(&map_tabs);
+}
+
+/* A on a tab: its kind's maps from the first (the difficulty step, if it was open, closes), the focus kept on the
+row, and the choice remembered */
+static void map_tabs_chosen(struct widget_instance *row, int group, int tab)
+{
+	struct halo_map_tabs_context context = map_tabs_context();
+	struct widget_instance *list = widget_with_tag(screen_of(row), meta_of(row)->chip_row);
+
+	(void)group;
+	(void)tab;
+	halo_map_tabs_apply(&map_tabs, &context);
+	map_tabs_remember();
+	if (!list)
+		return;
+	map_list.kind = (short)halo_map_tabs_kind(&map_tabs);
+	map_step_open(list, MAP_STEP_MAPS, 0);
+	chip_row_enter(row);
+}
+
+/* Down from the row: the map chosen, or in the difficulty step the difficulty chosen; nothing when the strip has no
+maps */
+static boolean map_tabs_content_focus(struct widget_instance *row, struct widget_instance *list)
+{
+	(void)row;
+	if (map_list.step == MAP_STEP_DIFFICULTIES)
+	{
+		focus_chain(list);
+		map_kind_focus(list, 0, map_list.chosen);
+		return TRUE;
+	}
+	if (!halo_ui_grid_holds_focus(map_step_count()))
+		return FALSE;
+	map_grid_focus_list(list);
+	map_grid_reveal();
+	return TRUE;
+}
+
+/* Up off the list's top: onto the chip row (passed over when it has nothing to choose: FALSE), else the chooser */
+static boolean map_list_up_out(struct widget_instance *list)
+{
+	if (!map_tabs_row(list))
+	{
+		focus_row(list, 0);
+		return TRUE;
+	}
+	return chip_row_up(list);
+}
+
+/* the focus off a strip with no maps: onto the chooser, or the chip row, or when the row has nothing to choose
+either, held on its selected tab (it has to be somewhere) */
+static void map_list_focus_off_empty(struct widget_instance *list)
+{
+	if (!map_list_up_out(list))
+		chip_row_hold(map_tabs_row(list));
+}
+
+/* a map chosen with the chip row: it is of the family the chip says (the list holds that family alone; the map, not
+the chip, decides whether the hosted game is co-op), and the choice is remembered */
+static void map_tabs_map_chosen(short kind, short entry)
+{
+	boolean campaign = kind == MAP_KIND_SINGLEPLAYER || (kind != MAP_KIND_MULTIPLAYER &&
+		custom_edition_maps_level_campaign(custom_map_level_name(kind, entry)));
+
+	if (!halo_map_tabs_family_agrees(&map_tabs, campaign))
+		platform_log("menus: the map chosen on the Map screen is not of the family its chip row says (kind %d, entry %d)",
+			kind, entry);
+	map_tabs_remember();
+}
 /* probe-region: browser panels */
 static struct widget_instance *browser_chips(struct widget_instance *widget)
 {
@@ -8580,6 +8791,19 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port chip row up"))
 		{
 			chip_row_up(chip_row_holding(widget));
+			return TRUE;
+		}
+		else if (!strcmp(name, "port chip row back"))
+		{
+			/* (B on a chip row whose screen's B is its content's, as the Map screen's list's: the content's) */
+			struct widget_instance *row = chip_row_holding(widget);
+			struct widget_instance *content = row ? widget_with_tag(screen_of(row), meta_of(row)->chip_row) : NULL;
+			boolean deleted = FALSE;
+
+			if (content)
+				ui_widget_port_dispatch_event(content, BUTTON_B, event_controller(widget, event), &deleted);
+			if (deleted)
+				*widget_deleted = TRUE;
 			return TRUE;
 		}
 		else if (!strcmp(name, "port browser detail left"))

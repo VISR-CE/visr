@@ -102,6 +102,46 @@ def test_the_chip_rows_rules(tmp_path=None):
 
 
 
+def test_the_map_tabs_rules(tmp_path=None):
+    """port/ios/tests/menu_map_tabs_probe.c: the Map screen's chip row in every context (hosting or not, both
+    debug.map_picker_chips variants, 0, 1 and 9 custom maps of each family): CUSTOM follows the family chosen, the kind
+    listed is the chips' family and source, a choice in one group leaves the other's, the family group hides only as
+    asked, and the start is the remembered choice, settled, or MULTIPLAYER and ORIGINAL"""
+    import subprocess
+    import tempfile
+
+    from probekit import cc
+
+    with tempfile.TemporaryDirectory() as scratch:
+        binary = Path(tmp_path or scratch) / 'menu-map-tabs-probe'
+        cc.build([ROOT / 'port/ios/tests/menu_map_tabs_probe.c'], output=binary,
+                 includes=[ROOT / 'port/runtime/include'], extra_warnings=True, sanitize=True, options=['-O2'])
+        subprocess.run([str(binary)], check=True)
+
+
+def test_the_map_screen_chip_row_sits_above_its_strip():
+    """The Map screen's chip row (layout 1): the family group then the source group, in the chooser's band, Down to the
+    list and B the list's; every chip's tap area ends above the strip's frame, so nothing under a finger is both."""
+    for name, row, members in chip_rows():
+        if not name.endswith('mp_map_select.xml'):
+            continue
+        root = ET.parse(MENUS / 'xbox' / name).getroot()
+        widgets = {w.get('name'): w for w in root.iter('widget')}
+        grid = next(w for n, w in widgets.items() if n.endswith('/map_grid'))
+        content = widgets[row.get('chip_row')]
+        assert any(c.get('widget') == grid.get('name') for c in content.findall('child')), 'Down leaves to the strip'
+        assert {h.get('event') for h in row.findall('on[@run="port chip row back"]')} == {'b', 'back'}
+        leaves = [member.get('name').rsplit('/', 1)[-1] for member, _, _ in members]
+        assert leaves == [leaf for leaf, _, _ in (*g.MAP_FAMILY_CHIPS, *g.MAP_SOURCE_CHIPS)], leaves
+        assert [member.get('chip') for member, _, _ in members] == ['tab 0', 'tab 0', 'tab 1', 'tab 1']
+        for member, x, y in members:
+            assert y + int(member.get('height')) <= int(grid.get('top')), (member.get('name'), y)
+            assert x + int(member.get('width')) <= g.MAP_GRID_X + g.MAP_GRID_WIDTH, member.get('name')
+        break
+    else:
+        raise AssertionError('the Map screen has no chip row')
+
+
 def test_the_menus_apply_the_chip_rules():
     """The menus' code answers the engine and the row's events through halo_ui_chip_row.h, not rules of its own."""
     from probekit import source

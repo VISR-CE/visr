@@ -402,6 +402,12 @@ text = "JOIN GAME"
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_header_select_map_title]
 select_map = "SELECT MAP"
 
+[xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_family_campaign]
+text = "CAMPAIGN"
+
+[xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_family_multiplayer]
+text = "MULTIPLAYER"
+
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_empty]
 no_maps_installed = "No maps installed."
 no_custom_maps_installed = "No custom maps installed."
@@ -421,6 +427,12 @@ two_betrayals = "Two Betrayals"
 keyes = "Keyes"
 the_maw = "The Maw"
 this_level_unavailable = "This Level Unavailable"
+
+[xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_source_custom]
+text = "CUSTOM"
+
+[xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_source_original]
+text = "ORIGINAL"
 
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_mp_map_select_screen_bar_a]
 text = "SELECT"
