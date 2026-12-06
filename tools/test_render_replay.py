@@ -236,6 +236,7 @@ int main(void) {
     assert(same("debug.visibility_any_sample", "", "false"));
     assert(same("debug.texture_astc", "", "auto"));
     assert(same("display.late_start_rate", "", "60"));
+    assert(same("display.late_start_rate", "060", "60"));
     /* a value that is not the default: different; an unlisted name compares as text */
     assert(!same("debug.frame_load_gpu", "2", ""));
     assert(!same("debug.metal_scene_park", "false", ""));
