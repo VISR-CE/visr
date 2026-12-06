@@ -247,4 +247,19 @@ static inline void capture_frame_rate_apply(int *applied, int cap, void (*apply)
 	apply(cap);
 }
 
+/* whether a replay waits at a capture's hold records: a serial replay of a fixed-timestep run (the header's
+"fixed_timestep=true" line), whose holds waited on the game's own vertical blank clock. A real-time run's holds waited
+on the display, which a replay's present already follows; step reads every picture back and paced keeps its own rate */
+static inline int capture_replay_holds(const char *header, enum capture_replay_mode mode)
+{
+	const char *line;
+
+	if (mode != CAPTURE_REPLAY_SERIAL)
+		return 0;
+	for (line = header; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
+		if (!strncmp(line, "fixed_timestep=true\n", 20) || !strcmp(line, "fixed_timestep=true"))
+			return 1;
+	return 0;
+}
+
 #endif

@@ -100,4 +100,34 @@ static inline unsigned long vertical_blank_clock_hold(struct vertical_blank_cloc
 	return clock->count;
 }
 
+/* A replay's holds on the clock (host_render_replay.c): the clock starts at a pass's first hold record, and each one
+after waits the blanks the game waited since the hold before. A capture's first hold record counts from a hold before
+the window, so it only starts the clock */
+struct vertical_blank_hold
+{
+	struct vertical_blank_clock clock;
+	unsigned long since;
+	int started;
+};
+
+/* a pass begins: its first hold starts the clock again */
+static inline void vertical_blank_hold_reset(struct vertical_blank_hold *hold)
+{
+	hold->started = 0;
+}
+
+/* a hold record of BLANKS: returns the blanks waited for (0 for a pass's first record) */
+static inline unsigned long vertical_blank_hold_record(struct vertical_blank_hold *hold, unsigned long blanks)
+{
+	if (!hold->started)
+	{
+		hold->started = 1;
+		vertical_blank_clock_start(&hold->clock);
+		hold->since = hold->clock.count;
+		return 0;
+	}
+	hold->since = vertical_blank_clock_hold(&hold->clock, hold->since, blanks);
+	return blanks;
+}
+
 #endif

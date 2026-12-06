@@ -95,12 +95,11 @@ static struct
 	double rate;
 	/* the frame rate cap to hold frames to (capture_frame_rate), applied at the first frame */
 	int frame_rate, frame_rate_applied;
-	/* serial: the game's holds for its frame rate, on the game's own vertical blank clock (vertical_blank_clock.h):
-	the clock starts at a pass's first hold, and each hold after waits as many blanks after the one before as the
-	game did */
-	struct vertical_blank_clock blank_clock;
-	unsigned long blank_since, holds, held_blanks;
-	int blank_started;
+	/* the game's holds for its frame rate, waited on the game's own vertical blank clock (vertical_blank_clock.h)
+	when capture_replay_holds says so */
+	struct vertical_blank_hold hold;
+	int holds_wanted;
+	unsigned long holds, held_blanks;
 	/* paced: when the pass's first frame started (the uptime clock, nanoseconds) and that frame's number */
 	uint64_t pass_started;
 	uint32_t pass_first_frame, pass_now;
@@ -208,7 +207,7 @@ static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
 	capture_frame_rate_apply(&replay.frame_rate_applied, replay.frame_rate, host_frame_rate_profile);
 	if (pass != replay.pass_now || !replay.pass_started)
 	{
-		replay.blank_started = 0;
+		vertical_blank_hold_reset(&replay.hold);
 		replay.pass_now = pass;
 		replay.pass_started = gpu_capture_uptime_nanoseconds();
 		replay.pass_first_frame = frame;
@@ -227,23 +226,13 @@ static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
 	}
 }
 
-/* a hold record: serial waits the blanks the game waited, before the present (step and paced do not: step reads
-every picture back, paced keeps its own rate) */
+/* a hold record: the blanks the game waited, waited again where capture_replay_holds says (vertical_blank_clock.h) */
 static void replay_hold(void *context, uint32_t blanks)
 {
 	(void)context;
 	replay.holds++;
-	if (replay.mode != MODE_SERIAL)
-		return;
-	if (!replay.blank_started)
-	{
-		replay.blank_started = 1;
-		vertical_blank_clock_start(&replay.blank_clock);
-		replay.blank_since = replay.blank_clock.count;
-		return;
-	}
-	replay.held_blanks += blanks;
-	replay.blank_since = vertical_blank_clock_hold(&replay.blank_clock, replay.blank_since, blanks);
+	if (replay.holds_wanted)
+		replay.held_blanks += vertical_blank_hold_record(&replay.hold, blanks);
 }
 
 static void replay_frame_end(void *context, uint32_t pass, const struct gpu_replay_frame *frame)
@@ -395,6 +384,8 @@ void host_render_replay(void)
 
 		replay.frame_rate = pacing.cap;
 		replay.rate = pacing.rate;
+		replay.holds_wanted = capture_replay_holds(text, replay.mode == MODE_STEP ? CAPTURE_REPLAY_STEP :
+			replay.mode == MODE_SERIAL ? CAPTURE_REPLAY_SERIAL : CAPTURE_REPLAY_PACED);
 		if (pacing_error)
 		{
 			snprintf(result.error, sizeof(result.error), "%s", pacing_error);

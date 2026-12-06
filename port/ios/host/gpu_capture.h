@@ -149,8 +149,9 @@ Each one's payload is words (uint32_t), then a struct or bytes where named:
   ssao_apply                color, depth, count; count floats
   frame_context             scene class, frame rate, size; the level's name without its terminator
   soft_depth_warm           the backend's answer
-  hold                      the game held its frame for its frame rate before this present: the vertical blanks
-                            since the hold before (0 the window's first; port/linux/src/vertical_blank_clock.h) */
+  hold                      the game held its frame on the vertical blank before this present: the blanks since
+                            its hold on the blank before (0 for the run's first; port/linux/src/frame_hold.h). A
+                            replay starts its clock at a pass's first such record (vertical_blank_clock.h) */
 enum
 {
 	GPU_CAPTURE_RESTORE_NEVER, GPU_CAPTURE_RESTORE_TEXTURE_MAKE, GPU_CAPTURE_RESTORE_TEXTURE_FILL,

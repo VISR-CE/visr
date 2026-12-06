@@ -185,6 +185,58 @@ def build_and_run(tmp_path, name, program, includes):
     subprocess.run([str(binary)], check=True)
 
 
+def test_a_hold_waits_the_game_s_blanks_on_the_vertical_blank_clock(tmp_path):
+    # bug class: a replay that does not hold where the game held for its frame rate (an A10X iPad at 30 frames a
+    # second, Dec 6). The game's blank and the replay's hold are one 60 Hz clock (vertical_blank_clock.h)
+    build_and_run(tmp_path, "clock", r"""
+#include <assert.h>
+#include "vertical_blank_clock.h"
+static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+/* the blanks a clock started at T0 has passed at T (a sleep may run a few ms over, so counts are read off the schedule) */
+static unsigned long passed(double t0, double t) { return (unsigned long)((t - t0) * 60.0); }
+int main(void) {
+    struct vertical_blank_clock clock = { { 0, 0 }, 0 };
+    struct timespec pause = { 0, 58000000 };
+    struct vertical_blank_hold hold = { { { 0, 0 }, 0 }, 0, 1 };
+    unsigned long since;
+    double t0, began, took, before;
+    vertical_blank_clock_start(&clock);
+    t0 = seconds();
+    /* two blanks from the start: 33 ms */
+    since = vertical_blank_clock_hold(&clock, clock.count, 2);
+    took = seconds() - t0;
+    assert(since == 2 && took > 0.030 && took < 0.060);
+    /* a frame that works 58 ms past a hold of two waits for nothing and counts exactly the blanks it worked through */
+    nanosleep(&pause, NULL);
+    before = seconds();
+    since = vertical_blank_clock_hold(&clock, since, 2);
+    assert(seconds() - before < 0.005);
+    assert(since >= passed(t0, before) && since <= passed(t0, seconds()) && since >= 5);
+    /* the next hold of two waits to the blank two after: under 33 ms, and ends at exactly that count */
+    began = seconds();
+    {
+        unsigned long next = vertical_blank_clock_hold(&clock, since, 2);
+        took = seconds() - began;
+        assert(next == since + 2 && took > 0.010 && took < 0.045 && passed(t0, seconds()) >= next);
+        since = next;
+    }
+    /* a replay's holds: a pass's first record starts the clock and waits for nothing; the next waits its blanks */
+    vertical_blank_hold_reset(&hold);
+    began = seconds();
+    assert(vertical_blank_hold_record(&hold, 9) == 0 && seconds() - began < 0.005);
+    began = seconds();
+    assert(vertical_blank_hold_record(&hold, 2) == 2);
+    took = seconds() - began;
+    assert(took > 0.030 && took < 0.060);
+    /* a new pass starts again */
+    vertical_blank_hold_reset(&hold);
+    began = seconds();
+    assert(vertical_blank_hold_record(&hold, 2) == 0 && seconds() - began < 0.005);
+    return 0;
+}
+""", [mac_run_root() / "port/linux/src"])
+
+
 def test_the_game_s_blank_hold_and_its_blanks(tmp_path):
     # bug classes: a hold flag that never clears turns every fixed-timestep sleep into a real one; one that is never
     # set spins the core in the blank hold; a hold record of the count, not the blanks since the hold before
@@ -217,39 +269,19 @@ int main(void) {
     assert "halo_frame_hold_on_blank" not in probe_source.function(main, "main_update_time")
 
 
-def test_a_hold_waits_the_game_s_blanks_on_the_vertical_blank_clock(tmp_path):
-    # bug class: a replay that does not hold where the game held for its frame rate (an A10X iPad at 30 frames a
-    # second, Dec 6). The game's blank and the replay's hold are one clock (vertical_blank_clock.h)
-    import subprocess
-    sys.path.insert(0, str(mac_run_root() / "tools"))
-    from probekit import cc
-    c_file, binary = tmp_path / "clock.c", tmp_path / "clock"
-    c_file.write_text(r"""
+def test_which_replays_wait_at_holds(tmp_path):
+    build_and_run(tmp_path, "holds", r"""
 #include <assert.h>
-#include <stdio.h>
-#include "vertical_blank_clock.h"
-static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+#include "capture_settings.h"
 int main(void) {
-    struct vertical_blank_clock clock = { { 0, 0 }, 0 };
-    struct timespec pause = { 0, 50000000 };
-    unsigned long since;
-    double began;
-    vertical_blank_clock_start(&clock);
-    since = clock.count;
-    /* two blanks from the start: about 33 ms */
-    began = seconds();
-    since = vertical_blank_clock_hold(&clock, since, 2);
-    assert(since == 2 && seconds() - began > 0.025 && seconds() - began < 0.2);
-    /* a frame that worked 50 ms (three blanks) past a hold of two: no wait, and the blanks it worked through count */
-    nanosleep(&pause, NULL);
-    began = seconds();
-    since = vertical_blank_clock_hold(&clock, since, 2);
-    assert(seconds() - began < 0.01 && since >= 4);
+    const char *fixed = "validation=0\nfixed_timestep=true\nframe_rate=30\n", *real = "validation=0\nfixed_timestep=false\n";
+    assert(capture_replay_holds(fixed, CAPTURE_REPLAY_SERIAL));
+    assert(!capture_replay_holds(fixed, CAPTURE_REPLAY_STEP) && !capture_replay_holds(fixed, CAPTURE_REPLAY_PACED));
+    assert(!capture_replay_holds(real, CAPTURE_REPLAY_SERIAL) && !capture_replay_holds("validation=0\n", CAPTURE_REPLAY_SERIAL));
+    assert(capture_replay_holds("fixed_timestep=true", CAPTURE_REPLAY_SERIAL));
     return 0;
 }
-""")
-    cc.build([c_file], output=binary, apple=True, sanitize=True, options=["-O1"], includes=[mac_run_root() / "port/linux/src"])
-    subprocess.run([str(binary)], check=True)
+""", [mac_run_root() / "port/ios/host"])
 
 
 def test_the_replay_and_the_capture_use_the_shared_rules():
@@ -263,7 +295,9 @@ def test_the_replay_and_the_capture_use_the_shared_rules():
     probe_source.assert_reaches(host / "host_render_replay.c", "settings_differ", "capture_settings_differ", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "capture_frame_rate_apply", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_replay_pacing", depth=1)
-    probe_source.assert_reaches(host / "host_render_replay.c", "replay_hold", "vertical_blank_clock_hold", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "replay_hold", "vertical_blank_hold_record", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "vertical_blank_hold_reset", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_replay_holds", depth=1)
     probe_source.assert_reaches(host / "host_gpu_dispatch.c", "host_frame_hold_blanks", "gpu_capture_hold", depth=1)
 
 
