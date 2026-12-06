@@ -227,7 +227,7 @@ static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
 }
 
 /* a hold record: the blanks the game waited, waited again where capture_replay_holds says (vertical_blank_clock.h) */
-static void replay_hold(void *context, uint32_t blanks)
+static void replay_on_hold(void *context, uint32_t blanks)
 {
 	(void)context;
 	replay.holds++;
@@ -345,7 +345,7 @@ void host_render_replay(void)
 	const char *mode = getenv("HALO_RENDER_REPLAY_MODE"), *passes = getenv("HALO_RENDER_REPLAY_PASSES");
 	const char *rate = getenv("HALO_RENDER_REPLAY_RATE");
 	struct gpu_replay_host host = { .log = replay_log, .initialize_flags = replay_flags, .frame = replay_frame,
-		.frame_begin = replay_frame_begin, .frame_end = replay_frame_end, .hold = replay_hold, .interface_hash = GPU_INTERFACE_HASH,
+		.frame_begin = replay_frame_begin, .frame_end = replay_frame_end, .hold = replay_on_hold, .interface_hash = GPU_INTERFACE_HASH,
 		.front_end_hash = GPU_FRONT_END_HASH, .force = force && *force == '1' };
 	static char text[16384];
 	unsigned differ = 0;

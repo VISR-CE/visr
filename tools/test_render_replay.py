@@ -228,6 +228,11 @@ int main(void) {
     assert(vertical_blank_hold_record(&hold, 2) == 2);
     took = seconds() - began;
     assert(took > 0.030 && took < 0.060);
+    /* and the one after counts from there: two more blanks, another 33 ms */
+    began = seconds();
+    assert(vertical_blank_hold_record(&hold, 2) == 2);
+    took = seconds() - began;
+    assert(took > 0.025 && took < 0.060);
     /* a new pass starts again */
     vertical_blank_hold_reset(&hold);
     began = seconds();
@@ -295,7 +300,10 @@ def test_the_replay_and_the_capture_use_the_shared_rules():
     probe_source.assert_reaches(host / "host_render_replay.c", "settings_differ", "capture_settings_differ", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "capture_frame_rate_apply", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_replay_pacing", depth=1)
-    probe_source.assert_reaches(host / "host_render_replay.c", "replay_hold", "vertical_blank_hold_record", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "replay_on_hold", "vertical_blank_hold_record", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "replay_on_hold", "holds_wanted", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "replay_on_hold", depth=1)
+    probe_source.assert_reaches(mac_run_root() / "port/linux/src/d3d8_device.c", "halo_frame_holding", "frame_hold_sleeps", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "vertical_blank_hold_reset", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_replay_holds", depth=1)
     probe_source.assert_reaches(host / "host_gpu_dispatch.c", "host_frame_hold_blanks", "gpu_capture_hold", depth=1)
