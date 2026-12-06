@@ -8,6 +8,7 @@ first, then pixel shaders, then pipelines, each sorted. Each FOLDER is a run's -
 MAP.txt files (a `shader-lists-missed` folder pulled from a device or a runner).
 
     python3 tools/shader_lists.py merge FOLDER [FOLDER...]
+    python3 tools/shader_lists.py merge-shared PROOF_FOLDER [PROOF_FOLDER...]
     python3 tools/shader_lists.py canonicalize
     python3 tools/shader_lists.py stats
 
@@ -18,6 +19,12 @@ and pass the tool-side lint, and the lists are changed only if every map passes:
 field or a pipeline whose dependencies are in no list exits nonzero and leaves port/shader-lists as it was. A
 file harvested from a device is a delta (it holds only what the device compiled outside the warm-up): close it
 first with `shader-record close` (runbooks/benchmark-results.md, "Extract and harvest").
+
+The shared lists (shared.txt and shared-stereo.txt: the draws that do not depend on the map, warmed at launch and
+with every map) are merged by `merge-shared` alone, from compile proof folders (tools/compile_proof.py --shared),
+and only when those hold a run in every graphics mode, in mono and in stereo: a shared list recorded in one mode
+lacks what the others draw before a map is loaded (Hardcore rebuilds a border the others do not). `merge` refuses a
+folder that would add to a shared list.
 """
 import argparse
 import shutil
@@ -78,9 +85,80 @@ def install(staged, lists):
     return sizes
 
 
-def merge(folders, lists=LISTS):
-    """adds the folders' lines to the lists; returns how many each map gained"""
+def shared_names():
+    """the shared lists' file names (tools/data_pack.py, which holds them to shader_record.h's)"""
+    try:
+        import data_pack
+    except ImportError:
+        from tools import data_pack
+    return data_pack.SHARED_SHADER_LISTS
+
+
+def proof_cases(folder):
+    """a compile proof folder's cases as (graphics mode, "mono" or "stereo", the case's folder), from the names
+    tools/compile_proof.py gives them (SCENE-MODE-VARIANT); a folder that is not a proof's has none"""
+    try:
+        import compile_proof
+    except ImportError:
+        from tools import compile_proof
+    found = []
+    for case in sorted(path for path in Path(folder).iterdir() if path.is_dir()):
+        for mode in compile_proof.MODES:
+            scene, separator, variant = case.name.partition(f"-{mode}-")
+            if separator and scene in compile_proof.SCENES and variant in compile_proof.VARIANTS:
+                stereo = any(setting.startswith("display.stereo=") for setting in compile_proof.VARIANTS[variant][0])
+                found.append((mode, "stereo" if stereo else "mono", case))
+    return found
+
+
+def shared_coverage_missing(cases):
+    """the (mode, mono or stereo) pairs no case of a recording set ran, every one of which a shared list needs"""
+    try:
+        import compile_proof
+    except ImportError:
+        from tools import compile_proof
+    ran = {(mode, kind) for mode, kind, _case in cases}
+    return [(mode, kind) for mode in compile_proof.MODES for kind in ("mono", "stereo") if (mode, kind) not in ran]
+
+
+def merge_shared(folders, lists=LISTS):
+    """adds what compile proof runs recorded under the shared lists' names, closed against the lists; refuses a
+    recording set that lacks a graphics mode in mono or in stereo. Returns how many lines each shared list gained"""
+    cases = [case for folder in folders for case in proof_cases(folder)]
+    missing = shared_coverage_missing(cases)
+    if missing:
+        sys.exit(f"shader_lists: {lists} left unchanged: the shared lists are merged from runs in every graphics "
+                 f"mode, in mono and in stereo, and these have none of: "
+                 + ", ".join(f"{mode} {kind}" for mode, kind in missing)
+                 + " (record with tools/compile_proof.py --shared)")
+    with tempfile.TemporaryDirectory(prefix="visr-shader-lists-shared-") as temporary:
+        deltas = []
+        for index, (_mode, _kind, case) in enumerate(cases):
+            recorded = [path for path in (case / "runner/shader-lists").glob("*.txt") if path.name in shared_names()]
+            if recorded:
+                delta = Path(temporary) / f"delta{index}"
+                delta.mkdir()
+                for path in recorded:
+                    shutil.copyfile(path, delta / path.name)
+                deltas.append(delta)
+        if not deltas:
+            print("the shared lists: nothing recorded (no run compiled a draw the shared lists lack)")
+            return {}
+        closed = Path(temporary) / "closed"
+        run_tool(["close", "--out", str(closed), "--base", str(lists), *map(str, deltas)], lists)
+        return merge([closed], lists, shared=True)
+
+
+def merge(folders, lists=LISTS, shared=False):
+    """adds the folders' lines to the lists; returns how many each map gained. A folder that would add to a shared
+    list is refused unless the caller is merge_shared, which has checked the recording set"""
     folders = [recorded_lists(folder)[0].parent for folder in folders]
+    if not shared:
+        adding = sorted({path.name for folder in folders for path in folder.glob("*.txt")
+                         if path.name in shared_names() and read_lines(path) - read_lines(lists / path.name)})
+        if adding:
+            sys.exit(f"shader_lists: {lists} left unchanged: {', '.join(adding)} is merged by merge-shared, from "
+                     f"compile proof runs in every graphics mode, in mono and in stereo")
     gained = {}
     with tempfile.TemporaryDirectory(prefix="visr-shader-lists-") as temporary:
         staged = Path(temporary) / "out"
@@ -115,11 +193,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("merge").add_argument("folders", nargs="+", type=Path)
+    commands.add_parser("merge-shared").add_argument("folders", nargs="+", type=Path)
     commands.add_parser("canonicalize")
     commands.add_parser("stats")
     args = parser.parse_args()
     if args.command == "merge":
         merge(args.folders)
+    elif args.command == "merge-shared":
+        merge_shared(args.folders)
     elif args.command == "canonicalize":
         canonicalize()
     else:

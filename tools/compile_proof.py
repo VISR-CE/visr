@@ -41,6 +41,8 @@ SCENES = {
     "c10-idle": ("c10", "hard", None, 40),
 }
 MODES = ("hardcore", "classic", "enhanced")
+# the variants a recording of the shared lists runs every mode in: mono and stereo (--shared)
+SHARED_VARIANTS = ("base", "stereo")
 # name: (settings, the modes it applies to; None for all)
 VARIANTS = {
     "base": ([], None),
@@ -147,12 +149,20 @@ def main():
                         help="a setting for every case (repeatable)")
     parser.add_argument("--slowdown", type=float, default=3.0,
                         help="how many seconds a second of game time may take (a simulator needs more)")
+    parser.add_argument("--shared", action="store_true",
+                        help="the recording set for the shared lists: the scenes in every graphics mode, in mono and "
+                             "in stereo (tools/shader_lists.py merge-shared takes the folder and refuses less)")
     parser.add_argument("--menu", action="store_true", help="a request in the main menu fails a case too")
     parser.add_argument("--gate", action="store_true", help="exit 1 when a case has a request in play")
     parser.add_argument("--keep", action="store_true", help="keep each run's whole folder (default: its logs and lists)")
     args = parser.parse_args()
     # (commas too: a job argument with a space in it is split again on a remote host)
     scenes, modes, variants = (text.replace(",", " ").split() for text in (args.scenes, args.modes, args.variants))
+    if args.shared:
+        # (what a launch draws before any map differs by mode and by stereo: every mode, each way. A simulator of
+        # the headset adds its head-tracked view, the launch into the space)
+        modes = list(MODES)
+        variants = [*SHARED_VARIANTS, *(["head"] if args.simulator else [])]
     for names, known, what in ((scenes, SCENES, "scene"), (modes, MODES, "mode"), (variants, VARIANTS, "variant")):
         unknown = [name for name in names if name not in known]
         if unknown:

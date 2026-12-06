@@ -206,3 +206,72 @@ def test_the_bundled_lists_are_a_canonical_no_op():
         staged = Path(temporary) / "out"
         shader_lists.run_tool(["canonical", "--out", str(staged), str(shader_lists.LISTS)], shader_lists.LISTS)
         assert {path.name: path.read_bytes() for path in staged.glob("*.txt")} == before
+
+
+# ---- the shared lists: merged only from a recording in every graphics mode, in mono and in stereo ----
+
+def shared_proof(folder, cases, text=None):
+    """a compile proof folder: a case folder for each (scene, mode, variant), each with a recorded shared.txt"""
+    for scene, mode, variant in cases:
+        recorded = folder / f"{scene}-{mode}-{variant}" / "runner/shader-lists"
+        recorded.mkdir(parents=True)
+        (recorded / "shared.txt").write_text(text or f"{PIPELINE}\n{PS}\n{VS}\n")
+    return folder
+
+
+EVERY_MODE = [("menu", mode, variant) for mode in ("hardcore", "classic", "enhanced") for variant in ("base", "stereo")]
+
+
+def test_the_shared_lists_merge_from_a_recording_of_every_mode_in_mono_and_stereo(tmp_path):
+    lists = tmp_path / "lists"
+    gained = shader_lists.merge_shared([shared_proof(tmp_path / "proof", EVERY_MODE)], lists)
+    assert gained == {"shared": 3}
+    assert entries(lists / "shared.txt") == [VS, PS, PIPELINE]
+    assert (lists / "shared.txt").read_text().startswith("# shared: ")
+
+
+@pytest.mark.parametrize("left_out", EVERY_MODE)
+def test_a_recording_without_one_mode_or_one_of_mono_and_stereo_is_refused_by_name(tmp_path, left_out):
+    """the bug class: a shared list recorded in one mode. Its first recording was Enhanced in stereo, and Hardcore
+    then compiled a draw before any map that the list lacked"""
+    lists = tmp_path / "lists"
+    proof = shared_proof(tmp_path / "proof", [case for case in EVERY_MODE if case != left_out])
+    kind = "mono" if left_out[2] == "base" else "stereo"
+    with pytest.raises(SystemExit) as refused:
+        shader_lists.merge_shared([proof], lists)
+    assert f"{left_out[1]} {kind}" in str(refused.value) and "left unchanged" in str(refused.value)
+    assert not lists.exists()
+
+
+def test_a_recording_set_may_span_proof_folders_and_a_headset_run_is_stereo(tmp_path):
+    lists = tmp_path / "lists"
+    mono = shared_proof(tmp_path / "mac", [case for case in EVERY_MODE if case[2] == "base"])
+    head = shared_proof(tmp_path / "headset", [("a10", mode, "head") for mode in ("hardcore", "classic", "enhanced")])
+    assert shader_lists.merge_shared([mono, head], lists) == {"shared": 3}
+    # (and the folders of a level's scene with a name of its own parts are read: a30-idle)
+    assert [(mode, kind) for mode, kind, _case in
+            shader_lists.proof_cases(shared_proof(tmp_path / "idle", [("a30-idle", "classic", "head-late")]))] == [("classic", "stereo")]
+
+
+def test_the_plain_merge_refuses_to_add_to_a_shared_list(tmp_path):
+    """the way around the check: a run's folder merged by hand. A shared list already holding the lines is no change
+    and passes, and a map's list beside it is not merged either when the shared one is refused"""
+    lists = tmp_path / "lists"
+    recorded = tmp_path / "run/runner/shader-lists"
+    recorded.mkdir(parents=True)
+    (recorded / "shared.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
+    (recorded / "a10.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
+    with pytest.raises(SystemExit) as refused:
+        shader_lists.merge([tmp_path / "run"], lists)
+    assert "shared.txt is merged by merge-shared" in str(refused.value)
+    assert not lists.exists()
+    shader_lists.merge_shared([shared_proof(tmp_path / "proof", EVERY_MODE)], lists)
+    assert shader_lists.merge([tmp_path / "run"], lists)["a10"] == 3
+
+
+def test_the_proofs_shared_recording_set_covers_what_the_merge_asks_for(tmp_path):
+    """tools/compile_proof.py --shared runs every mode in these variants: the set the merge accepts, on a Mac alone"""
+    from tools import compile_proof
+    cases = shader_lists.proof_cases(shared_proof(tmp_path / "proof", [("menu", mode, variant) for mode in compile_proof.MODES
+                                                                         for variant in compile_proof.SHARED_VARIANTS]))
+    assert shader_lists.shared_coverage_missing(cases) == []
