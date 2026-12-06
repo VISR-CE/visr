@@ -23,7 +23,7 @@ GAME = ROOT / "port/linux/game"
 SOURCE = GAME / "render_interpolation.c"
 DIRECTOR = ROOT / "source/camera/director.c"
 DIRECTOR_HEADER = ROOT / "source/camera/director.h"
-CAMERA_FUNCTIONS = ["render_interpolation_fraction", "trace_yaw", "trace_camera", "camera_carrier", "camera_carrier_record", "camera_carrier_roots",
+CAMERA_FUNCTIONS = ["render_interpolation_fraction", "trace_yaw", "trace_camera", "camera_carrier", "camera_carrier_roots",
                     "vector_turn_about_up", "camera_facing_at", "camera_judge", "camera_blends",
                     "camera_previous_one_tick_back", "render_interpolation_blended_camera"]
 
@@ -124,6 +124,17 @@ static void rider_tick(void)
 	real_matrix4x3 node = placed(ship_at.position.x + 0.5f, ship_at.position.y, ship_at.position.z + 0.3f);
 
 	object_snapshot(&interpolated_objects[RIDER], RIDER, SHIP, &node, 1, previous_tick, &ship_at, 0, NULL);
+}
+
+/* the ship with two parts, the first ARM along it: a pose, which a tick may change */
+static void ship_parts_tick(real x, real arm)
+{
+	real_matrix4x3 nodes[3];
+
+	ship_at = nodes[0] = placed(x, 0.0f, 5.0f);
+	nodes[1] = placed(x + arm, 0.0f, 5.2f);
+	nodes[2] = placed(x + 0.3f, 0.0f, 5.1f);
+	object_snapshot(&interpolated_objects[SHIP], SHIP, NONE, nodes, 3, previous_tick, NULL, NONE, NULL);
 }
 
 /* a frame FRACTION of the way from the last tick to the next, the observer standing AT: the camera it draws */
@@ -314,6 +325,54 @@ int main(void)
 			check(camera->step.draw == _motion_camera_draw_blend && off_carrier(drawn, SHIP, &seat) < 2e-4, "carrier jump", "the camera is not blended on its carrier at tick", tick);
 	}
 
+	/* a carrier whose pose changed on a root the guard will not carry it on (its step broke by half a unit: an
+	impulse, no jump) is drawn whole at the latest tick with nothing said to have jumped. The camera's pair is still a
+	blend, and the camera goes where its carrier is drawn: at the latest tick with it, a tick ahead of what is blended
+	around them, never left between the ticks beside a carrier that is not there */
+	begin();
+	for (tick = 0; tick < 8; tick++)
+	{
+		struct interpolated_object *ship = &interpolated_objects[SHIP];
+
+		tick_begin();
+		ship_parts_tick(0.4f * (real)tick + (tick >= 6 ? 0.5f : 0.0f), tick >= 6 ? 3.0f : 1.5f);
+		at = beside(SHIP, &seat);
+		drawn = frame(0.5f, &at);
+		if (tick == 5)
+			check(ship->verdict.draw == _motion_verdict_draw_blend && off_carrier(drawn, SHIP, &seat) < 2e-4, "guarded pose", "the tick before is not blended, camera on carrier", ship->verdict.draw);
+		if (tick == 6)
+		{
+			check(ship->verdict.draw == _motion_verdict_draw_latest && ship->verdict.motion == _motion_verdict_continuous,
+				"guarded pose", "the scene is not a carrier drawn whole for its pose with no jump, draw", ship->verdict.draw);
+			check(camera->step.draw == _motion_camera_draw_blend, "guarded pose", "a carrier drawn whole without a jump cut its camera", camera->step.draw);
+			check(off_carrier(drawn, SHIP, &seat) < 2e-4, "guarded pose", "the camera is drawn off a carrier drawn whole at the latest tick by", off_carrier(drawn, SHIP, &seat));
+			check(sqrt(distance_squared(&drawn->position, &at)) < 2e-4, "guarded pose", "the camera is not where the latest tick has it, by", sqrt(distance_squared(&drawn->position, &at)));
+		}
+	}
+
+	/* a carrier whose record breaks (no tick snapshotted it, then one did) has nothing before it: it is not drawn
+	between ticks, and the camera cuts with it though its place on the carrier never changed. The carrier stands
+	still, so the snapshot left over from before the break looks like its last tick: only the broken record says
+	there is nothing to draw between */
+	begin();
+	for (tick = 0; tick < 9; tick++)
+	{
+		tick_begin();
+		if (tick == 5)
+			continue; /* (no snapshot, and no frame) */
+		ship_tick(2.0f, 0.0f);
+		at = beside(SHIP, &seat);
+		drawn = frame(0.5f, &at);
+		if (tick == 6)
+		{
+			check(!interpolated_objects[SHIP].has_previous, "lost record", "the scene's carrier has a snapshot before", 0);
+			check(camera->step.draw == _motion_camera_draw_cut_carrier, "lost record", "a carrier with nothing before it does not cut its camera", camera->step.draw);
+			check(drawn == &observer, "lost record", "the camera is not the observer as it stands", drawn->position.x);
+		}
+		if (tick == 8)
+			check(camera->step.draw == _motion_camera_draw_blend && off_carrier(drawn, SHIP, &seat) < 2e-4, "lost record", "two ticks on the camera is not blended on its carrier", camera->step.draw);
+	}
+
 	/* a cut made beside a steady carrier (a script's next shot of the same object) is a cut all the same, and the
 	camera is drawn at its new place from the carrier as drawn: not where the latest tick has it in the world, with
 	the carrier half a tick behind */
@@ -425,13 +484,13 @@ def camera_program(driver: str, source=None) -> str:
 
 
 def run_camera(tmp_path, driver: str, mutate=None):
-    """Builds a camera harness around DRIVER and runs it. MUTATE: (which, old, new), which being `header`
-    (`motion_verdict.h`) or `source` (`render_interpolation.c`): the text to break, which must occur exactly once."""
+    """Builds a camera harness around DRIVER and runs it. MUTATE: (which, old, new), or a list of them, which being
+    `header` (`motion_verdict.h`) or `source` (`render_interpolation.c`): the text to break, which must occur exactly
+    once."""
     header = (GAME / "motion_verdict.h").read_text().replace(
         '#include "../include/motion_verdict_event.h"', f'#include "{ROOT / "port/linux/include/motion_verdict_event.h"}"')
     source = SOURCE.read_text()
-    if mutate:
-        which, old, new = mutate
+    for which, old, new in ([mutate] if isinstance(mutate, tuple) else mutate or []):
         text = header if which == "header" else source
         assert text.count(old) == 1, old
         text = text.replace(old, new)
@@ -460,6 +519,18 @@ MUTATIONS = {
         "camera->carried = FALSE;", "ride: a carrier's speed cut the camera"),
     "a carried pair is drawn from the carrier as the frame draws it": (
         "source", "\tif (camera->carried && carrier)\n", "\tif (0)\n", "missed tick: on a carrier gathering speed"),
+    "a carried pair goes with a carrier drawn whole for its pose": (
+        # (the carrier's root blended by hand, whatever its verdict, in place of the root as the frame draws it)
+        "source", "\t\t*drawn = nodes ? nodes[0].position : *latest;\n",
+        "\t\tpoint_lerp(&record->nodes[(record->latest ^ 1) * record->node_capacity].position, latest, interpolation_fraction, drawn);\n",
+        "guarded pose: the camera is not where the latest tick has it"),
+    # (two places say it: the object's record calls a first tick a jump, and the camera does not read a verdict from a
+    # snapshot that is not there)
+    "a carrier with nothing before it is the camera's cut": (
+        [("source", "pair.carrier_jumped = carrier && (!carrier->has_previous ||", "pair.carrier_jumped = carrier && (0 ||"),
+         ("source", "\t\trecord->motion.motion = _motion_verdict_jump;\n\t\trecord->motion.reason = _motion_verdict_reason_no_step_before;\n",
+          "\t\trecord->motion.motion = _motion_verdict_continuous;\n")],
+        "lost record: a carrier with nothing before it does not cut its camera"),
     "a carrier's jump is the camera's cut": (
         "source", "pair.carrier_jumped = carrier && (!carrier->has_previous ||", "pair.carrier_jumped = 0 && (!carrier->has_previous ||",
         "carrier jump: a carrier put elsewhere does not cut its camera"),
@@ -476,11 +547,11 @@ MUTATIONS = {
 
 
 def test_each_carrier_rule_has_a_case_that_fails_without_it(tmp_path, subtests):
-    for name, (which, old, new, expected) in MUTATIONS.items():
+    for name, (*mutation, expected) in MUTATIONS.items():
         with subtests.test(name):
             folder = tmp_path / str(abs(hash(name)))
             folder.mkdir()
-            result = run_camera(folder, DRIVER, (which, old, new))
+            result = run_camera(folder, DRIVER, mutation[0] if len(mutation) == 1 else tuple(mutation))
             assert result.returncode != 0 and expected in result.stdout, result.stdout[:2000]
 
 

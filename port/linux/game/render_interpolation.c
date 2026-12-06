@@ -797,21 +797,34 @@ static int pose_snap_whole(void)
 static struct motion_verdict const *object_verdict(struct interpolated_object *record,
 	real_matrix4x3 const *previous, real_matrix4x3 const *latest);
 
+/* the record of an object as tick TICK snapshotted it: NULL for no object,
+one past the table, or one that tick did not snapshot. The one lookup: what
+an object rides, the nodes a frame draws and what a camera rides all find
+their record here */
+static struct interpolated_object *object_record_at(long object_index, long tick)
+{
+	struct interpolated_object *record;
+	long absolute_index;
+
+	if (!interpolated_objects || object_index == NONE)
+		return NULL;
+	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
+		return NULL;
+	record = &interpolated_objects[absolute_index];
+	return record->object_index == object_index && record->tick == tick ? record : NULL;
+}
+
 /* how this tick's frames draw what the object rides, where it rides it
 (motion_record_draw's CARRIER_DRAWN): a rider goes where its carrier is drawn.
 The carrier's own verdict says, which has its carrier's in it, and so on up */
 static int carrier_drawn(struct interpolated_object const *record)
 {
 	static int depth;
-	long parent = record->parent_object_index[record->latest];
-	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(parent);
-	struct interpolated_object *carrier;
+	struct interpolated_object *carrier = object_record_at(record->parent_object_index[record->latest], record->tick);
 	int how = 0;
 
-	if (parent == NONE || absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS || depth >= 8)
-		return 0;
-	carrier = &interpolated_objects[absolute_index];
-	if (carrier->object_index != parent || carrier->tick != record->tick)
+	if (!carrier || depth >= 8)
 		return 0;
 	/* (its first tick: not drawn between at all) */
 	if (!carrier->has_previous)
@@ -920,15 +933,11 @@ static struct motion_verdict const *object_verdict(
 real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 {
 	struct interpolated_object *record;
-	long absolute_index;
 
-	if (!interpolation_rendering || !interpolated_objects || object_index == NONE)
+	if (!interpolation_rendering)
 		return NULL;
-	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
-	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
-		return NULL;
-	record = &interpolated_objects[absolute_index];
-	if (record->object_index != object_index || record->tick != interpolation_tick || !record->has_previous)
+	record = object_record_at(object_index, interpolation_tick);
+	if (!record || !record->has_previous)
 		return NULL;
 	if (record->blended_frame != interpolation_frame)
 	{
@@ -1204,16 +1213,9 @@ by, so a chain is never blended across a jump its vehicle was not */
 real render_interpolation_fraction(void);
 float render_interpolation_object_shape_fraction(long object_index)
 {
-	struct interpolated_object *record;
-	long absolute_index;
+	struct interpolated_object *record = interpolation_rendering ? object_record_at(object_index, interpolation_tick) : NULL;
 
-	if (!interpolation_rendering || !interpolated_objects || object_index == NONE)
-		return render_interpolation_fraction();
-	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
-	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
-		return render_interpolation_fraction();
-	record = &interpolated_objects[absolute_index];
-	if (record->object_index != object_index || record->tick != interpolation_tick || !record->has_previous)
+	if (!record || !record->has_previous)
 		return render_interpolation_fraction();
 	return object_verdict(record, record->nodes + (record->latest ^ 1) * record->node_capacity,
 		record->nodes + record->latest * record->node_capacity)->motion == _motion_verdict_jump ?
@@ -1675,12 +1677,23 @@ that says so, with a case for each camera the director runs
 (director_camera_kind); a kind without one is unclassified and rides nothing
 (tools/test_camera_carrier.py fails on it).
 
-It supplies a place only. The game takes no camera's facing from an object's
-frame: a first-person or following camera faces as the player aims, a
-script's as the script says (a seat adds its roll, a turret seat its marker,
-both through the observer). And an object's nodes are blended place by
-place, so a camera kept at a head or beside a root stays there by its place
-from the root alone */
+A carrier without a record for the tick (object_record_at) leaves the camera
+a place in the world.
+
+It supplies a place only: the carrier's turn is deliberately not carried. On
+Vision Pro the view turns only with the player's head or stick, so nothing
+here turns a camera by what an object did. The game does take some facing
+from a vehicle: in a seat with the first-person-camera flag the camera's
+place, forward and up are the vehicle's "primary trigger" marker's
+(first_person_camera.c), and in other seats up is built in the vehicle's
+frame. Those reach the frames as every facing does, through the observer and
+the blend of the two kept facings, not through the carrier. What that leaves:
+when a carrier is drawn whole at the latest tick with no jump (a pose that
+changed on a root the guard would not carry it on), the camera's place goes
+there with it while its facing is still between the two kept, so the view
+lags a drawn turret's turn by under a tick. And an object's nodes are blended
+place by place, so a camera kept at a head or beside a root stays there by
+its place from the root alone */
 struct camera_carrier
 {
 	short kind; /* enum director_camera_kind */
@@ -1732,23 +1745,6 @@ static struct camera_carrier camera_carrier(short local_player_index)
 			carrier.object_index = NONE;
 	}
 	return carrier;
-}
-
-/* the tick's record of the object a camera rides: NULL without one (no
-object, or one the tick did not snapshot), and the camera is then a place in
-the world */
-static struct interpolated_object *camera_carrier_record(long object_index)
-{
-	struct interpolated_object *record;
-	long absolute_index;
-
-	if (!interpolated_objects || object_index == NONE)
-		return NULL;
-	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
-	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
-		return NULL;
-	record = &interpolated_objects[absolute_index];
-	return record->object_index == object_index && record->tick == interpolation_tick ? record : NULL;
 }
 
 /* a carrier's root as the latest tick left it, and as this frame draws it
@@ -1815,7 +1811,7 @@ static struct observer_result const *render_interpolation_direct_camera(
 	{
 		return observer;
 	}
-	/* (on foot: the player's unit, in no seat) */
+	/* (on foot: the first-person camera of the player's unit, in no seat) */
 	carrier = camera_carrier(local_player_index);
 	if (carrier.kind != _director_camera_kind_first_person || carrier.object_index == NONE || carrier.seated)
 		return observer;
@@ -2081,14 +2077,15 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 {
 	struct motion_camera_pair pair;
 	real_vector3d forward = camera->previous.forward;
-	struct interpolated_object *carrier = camera_carrier_record(camera->latest_carrier);
+	struct interpolated_object *carrier = object_record_at(camera->latest_carrier, interpolation_tick);
 
 	pair.has_previous = camera->has_previous;
 	pair.ticks = ticks;
 	pair.posing_changed = camera->previous_facing_posed != camera->latest_facing_posed;
 	/* what it rides jumped: the object's own verdict, which has in it the
-	game's events and whatever that object rides (a carrier in its first
-	tick is not drawn between ticks at all) */
+	game's events and whatever that object rides. A carrier in its first
+	tick is not drawn between ticks at all, and has no earlier snapshot to
+	read a verdict from */
 	pair.carrier_jumped = carrier && (!carrier->has_previous ||
 		object_verdict(carrier, carrier->nodes + (carrier->latest ^ 1) * carrier->node_capacity,
 			carrier->nodes + carrier->latest * carrier->node_capacity)->motion == _motion_verdict_jump);
@@ -2184,7 +2181,7 @@ static struct observer_result const *render_interpolation_blended_camera(
 	{
 		long ticks = camera->valid ? interpolation_tick - camera->tick : 0;
 		struct interpolated_object *kept_on =
-			camera_carrier_record(camera_carrier(local_player_index).object_index);
+			object_record_at(camera_carrier(local_player_index).object_index, interpolation_tick);
 
 		camera->has_previous = camera->valid;
 		camera->previous = camera->latest;
@@ -2231,7 +2228,7 @@ static struct observer_result const *render_interpolation_blended_camera(
 	latest_up = camera->latest.up;
 	camera_facing_at(camera->previous_facing_posed, camera->previous_head_yaw, taken, &previous_forward, &previous_up);
 	camera_facing_at(camera->latest_facing_posed, camera->latest_head_yaw, taken, &latest_forward, &latest_up);
-	carrier = camera_carrier_record(camera->latest_carrier);
+	carrier = object_record_at(camera->latest_carrier, interpolation_tick);
 	if (carrier)
 		camera_carrier_roots(carrier, &root_latest, &root_drawn);
 	if (!camera_blends(camera))
