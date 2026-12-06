@@ -55,7 +55,7 @@ Host only, 64-bit.
 #include "gpu_backend.h"
 
 #define GPU_CAPTURE_MAGIC "VISRCAP"
-enum { GPU_CAPTURE_FORMAT = 2 };
+enum { GPU_CAPTURE_FORMAT = 3 };
 
 /* a file: this header and its text, the preload section's records,
 GPU_CAPTURE_FRAMES_BEGIN, the frames section's records, GPU_CAPTURE_END; gzip-compressed, as three members one after
@@ -148,7 +148,9 @@ Each one's payload is words (uint32_t), then a struct or bytes where named:
   soft_depth_prepare        depth, the backend's answer, count; count floats
   ssao_apply                color, depth, count; count floats
   frame_context             scene class, frame rate, size; the level's name without its terminator
-  soft_depth_warm           the backend's answer */
+  soft_depth_warm           the backend's answer
+  hold                      the game held its frame for its frame rate before this present: the vertical blanks
+                            since the hold before (0 the window's first; port/linux/src/vertical_blank_clock.h) */
 enum
 {
 	GPU_CAPTURE_RESTORE_NEVER, GPU_CAPTURE_RESTORE_TEXTURE_MAKE, GPU_CAPTURE_RESTORE_TEXTURE_FILL,
@@ -185,7 +187,8 @@ enum
 	H(SOFT_DEPTH_PREPARE, soft_depth_prepare, NEVER, 0) \
 	H(SSAO_APPLY, ssao_apply, NEVER, 0) \
 	H(FRAME_CONTEXT, frame_context, ALWAYS, 0) \
-	H(SOFT_DEPTH_WARM, soft_depth_warm, ALWAYS, 0)
+	H(SOFT_DEPTH_WARM, soft_depth_warm, ALWAYS, 0) \
+	H(HOLD, hold, NEVER, 0)
 
 enum
 {
@@ -313,6 +316,9 @@ a folder and a window */
 void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_host *host);
 /* closes an open window's file (the process is exiting) */
 void gpu_capture_finish(void);
+/* the game held its frame for its frame rate (d3d8_device.c's halo_frame_hold_end, through host_frame_hold_blanks):
+a hold record in an open window, from the window's thread */
+void gpu_capture_hold(uint32_t blanks);
 
 /* ---------- replaying */
 
@@ -346,6 +352,8 @@ struct gpu_replay_host
 	section has been played, from 0. NULL for none */
 	void (*frame_begin)(void *context, uint32_t pass, uint32_t frame);
 	void (*frame_end)(void *context, uint32_t pass, const struct gpu_replay_frame *frame);
+	/* a hold record: the game held its frame this many vertical blanks after the hold before. NULL for none */
+	void (*hold)(void *context, uint32_t blanks);
 	/* how many times the frames section is played (0: once). Before each pass after the first, what the window
 	changed of the preload's resources is put back: a texture or buffer the window destroyed is made again, and one
 	it wrote to gets the preload's contents again. A texture the window itself made and left is destroyed, so each

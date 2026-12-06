@@ -30,6 +30,7 @@ Conventions carried over from the Xbox:
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
 #include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
 #include "quad_ranges.h"
+#include "vertical_blank_clock.h"
 #include "screenshot_schedule.h"
 #include "sdl_platform.h"
 #include "halo_ui_pointer.h"
@@ -1352,7 +1353,6 @@ static struct
 
 /* ---------- vertical blank emulation */
 
-#define VERTICAL_BLANK_NANOSECONDS (1000000000L / 60)
 
 static pthread_mutex_t vertical_blank_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t vertical_blank_condition = PTHREAD_COND_INITIALIZER;
@@ -1364,11 +1364,11 @@ static BOOL vertical_blank_thread_started = FALSE;
 
 static void *vertical_blank_thread(void *unused)
 {
-	struct timespec next;
+	struct vertical_blank_clock clock = { { 0, 0 }, 0 };
 	BOOL followed = FALSE;
 
 	(void)unused;
-	clock_gettime(CLOCK_MONOTONIC, &next);
+	vertical_blank_clock_start(&clock);
 	for (;;)
 	{
 		D3DCALLBACK callback;
@@ -1383,16 +1383,11 @@ static void *vertical_blank_thread(void *unused)
 		}
 		else
 		{
+			/* (vertical_blank_clock.h: a render replay holds its frames on the same clock) */
 			if (followed)
-				clock_gettime(CLOCK_MONOTONIC, &next);
+				vertical_blank_clock_start(&clock);
 			followed = FALSE;
-			next.tv_nsec += VERTICAL_BLANK_NANOSECONDS;
-			if (next.tv_nsec >= 1000000000L)
-			{
-				next.tv_nsec -= 1000000000L;
-				next.tv_sec++;
-			}
-			clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+			vertical_blank_clock_tick(&clock);
 		}
 
 		pthread_mutex_lock(&vertical_blank_lock);
@@ -1473,6 +1468,8 @@ drawn between ticks). main.c brackets each such wait with these, and the host's 
 start does not count the hold as the frame's work (port/ios/host/frame_pacer.h, "the game's own hold"). The game
 thread's only. */
 static struct timespec frame_hold_began;
+/* the vertical blank count at the last hold's end (0: no hold yet) */
+static unsigned long frame_hold_last_blank;
 
 void halo_frame_hold_begin(void)
 {
@@ -1483,9 +1480,17 @@ void halo_frame_hold_end(void)
 {
 #ifdef HALO_ILP32
 	struct timespec now;
+	unsigned long count;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	host_frame_held((double)(now.tv_sec - frame_hold_began.tv_sec) + (double)(now.tv_nsec - frame_hold_began.tv_nsec) / 1e9);
+	/* the blanks since the hold before, for a render capture's hold record (a replay waits as many on its own clock:
+	vertical_blank_clock.h); the first hold's are 0 */
+	pthread_mutex_lock(&vertical_blank_lock);
+	count = vertical_blank_count;
+	pthread_mutex_unlock(&vertical_blank_lock);
+	host_frame_hold_blanks(frame_hold_last_blank ? (int)(count - frame_hold_last_blank) : 0);
+	frame_hold_last_blank = count;
 #endif
 }
 

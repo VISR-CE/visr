@@ -16,7 +16,10 @@ call), saves each frame's picture or its times, and exits.
   HALO_RENDER_REPLAY_MODE   "step" (the default): fixed timestep, the backend's own pacing off, visibility answers
                             waited for, each frame's picture read back and hashed: for picture checks.
                             "serial": the same with no picture read back: the command buffers a fixed-timestep run
-                            of the game commits, for GPU time compared frame by frame with such a run. The
+                            of the game commits, for GPU time compared frame by frame with such a run. Where the
+                            game held a frame for its frame rate (a hold record), a serial replay waits as many of
+                            the game's vertical blanks (vertical_blank_clock.h) before the present; result.txt's
+                            holds and held_blanks count them. The
                             backend's pacing is off, not the display's: on an iPhone or iPad the layer still hands
                             out drawables at the display's refresh (an iPad Air 4 ran both a serial replay and a
                             fixed-timestep run of the game at one frame each 16.67 ms), so neither is unpaced there.
@@ -61,6 +64,7 @@ reached the backend.
 #endif
 #include "host_config.h"
 #include "capture_settings.h"
+#include "../../linux/src/vertical_blank_clock.h"
 #include "png_write.h"
 #include "gpu_interface_hash.h"
 
@@ -91,6 +95,12 @@ static struct
 	double rate;
 	/* the frame rate cap to hold frames to (capture_frame_rate), applied at the first frame */
 	int frame_rate, frame_rate_applied;
+	/* serial: the game's holds for its frame rate, on the game's own vertical blank clock (vertical_blank_clock.h):
+	the clock starts at a pass's first hold, and each hold after waits as many blanks after the one before as the
+	game did */
+	struct vertical_blank_clock blank_clock;
+	unsigned long blank_since, holds, held_blanks;
+	int blank_started;
 	/* paced: when the pass's first frame started (the uptime clock, nanoseconds) and that frame's number */
 	uint64_t pass_started;
 	uint32_t pass_first_frame, pass_now;
@@ -198,6 +208,7 @@ static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
 	capture_frame_rate_apply(&replay.frame_rate_applied, replay.frame_rate, host_frame_rate_profile);
 	if (pass != replay.pass_now || !replay.pass_started)
 	{
+		replay.blank_started = 0;
 		replay.pass_now = pass;
 		replay.pass_started = gpu_capture_uptime_nanoseconds();
 		replay.pass_first_frame = frame;
@@ -214,6 +225,25 @@ static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
 			nanosleep(&wait, NULL);
 		}
 	}
+}
+
+/* a hold record: serial waits the blanks the game waited, before the present (step and paced do not: step reads
+every picture back, paced keeps its own rate) */
+static void replay_hold(void *context, uint32_t blanks)
+{
+	(void)context;
+	replay.holds++;
+	if (replay.mode != MODE_SERIAL)
+		return;
+	if (!replay.blank_started)
+	{
+		replay.blank_started = 1;
+		vertical_blank_clock_start(&replay.blank_clock);
+		replay.blank_since = replay.blank_clock.count;
+		return;
+	}
+	replay.held_blanks += blanks;
+	replay.blank_since = vertical_blank_clock_hold(&replay.blank_clock, replay.blank_since, blanks);
 }
 
 static void replay_frame_end(void *context, uint32_t pass, const struct gpu_replay_frame *frame)
@@ -326,7 +356,7 @@ void host_render_replay(void)
 	const char *mode = getenv("HALO_RENDER_REPLAY_MODE"), *passes = getenv("HALO_RENDER_REPLAY_PASSES");
 	const char *rate = getenv("HALO_RENDER_REPLAY_RATE");
 	struct gpu_replay_host host = { .log = replay_log, .initialize_flags = replay_flags, .frame = replay_frame,
-		.frame_begin = replay_frame_begin, .frame_end = replay_frame_end, .interface_hash = GPU_INTERFACE_HASH,
+		.frame_begin = replay_frame_begin, .frame_end = replay_frame_end, .hold = replay_hold, .interface_hash = GPU_INTERFACE_HASH,
 		.front_end_hash = GPU_FRONT_END_HASH, .force = force && *force == '1' };
 	static char text[16384];
 	unsigned differ = 0;
@@ -484,11 +514,13 @@ report:
 #endif
 		fprintf(file, "status %d\nerror %s\nframes %u\nrecords %u\ndraws %u\ndraws_skipped %u\nstale_front_end %d\n"
 			"fuzz_mutations %lu\nfuzz_not_refused %lu\nmode %s\npasses %u\nrate %.3f\nunmapped %u\ndraw_results_differ %u\n"
-			"answers_differ %u\nincomplete %u\nsettings_differ %u\nstream %016llx\ndrawable %dx%d\nframe_rate %d\n", status, result.error,
+			"answers_differ %u\nincomplete %u\nsettings_differ %u\nstream %016llx\ndrawable %dx%d\nframe_rate %d\nholds %lu\n"
+			"held_blanks %lu\n", status, result.error,
 			result.frames, result.records, result.draws, result.draws_skipped, result.stale_front_end, replay.mutated,
 			replay.holes, replay.mode == MODE_STEP ? "step" : replay.mode == MODE_SERIAL ? "serial" : "paced", replay.passes,
 			replay.rate, result.unmapped, result.draw_results_differ, result.answers_differ, incomplete, differ,
-			(unsigned long long)result.end.stream, (int)drawable[0], (int)drawable[1], replay.frame_rate);
+			(unsigned long long)result.end.stream, (int)drawable[0], (int)drawable[1], replay.frame_rate, replay.holds,
+			replay.held_blanks);
 		/* what the capture was made by (a render validation build's stream is not for benchmarks or picture checks),
 		and who replayed it */
 		fprintf(file, "validation %d\n", strstr(text, "validation=1\n") != NULL);

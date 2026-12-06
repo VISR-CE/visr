@@ -747,6 +747,19 @@ static const struct gpu_backend *capture_wrap(const struct gpu_backend *chosen, 
 }
 #endif
 
+/* the game held a frame for its frame rate, BLANKS vertical blanks after its hold before (d3d8_device.c's
+halo_frame_hold_end): a capturing run records it where it came, before the frame's present (gpu_capture_hold), and a
+replay holds as many blanks there (host_render_replay.c) */
+void host_frame_hold_blanks(int blanks)
+{
+#if HALO_RENDER_CAPTURE
+	if (blanks >= 0)
+		gpu_capture_hold((uint32_t)blanks);
+#else
+	(void)blanks;
+#endif
+}
+
 /* debug.gpu_call_hash (gpu_call_hash.h): one line a frame from the wrapper the game's calls reach first, so a run
 with the queue and one without log hashes that compare. With debug.encode_thread on, a second wrapper sits behind
 the queue and every frame's hash there must equal the recorded hash in front: the queue dropped, reordered or

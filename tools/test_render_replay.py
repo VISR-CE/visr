@@ -11,7 +11,7 @@ from tools import gpu_interface_hash, render_replay  # noqa: E402
 
 
 def capture_bytes(interface_hash=0x11, front_end_hash=0x22, shader_language=1, first=600, count=30, label=b"metal a10",
-                  text=b"validation=0\nrecords=end,texture_create,draw\nincomplete=unsupported-call,output-changed\n", format=2):
+                  text=b"validation=0\nrecords=end,texture_create,draw\nincomplete=unsupported-call,output-changed\n", format=3):
     capabilities = struct.pack("<8BH6BI4x", 1, 1, 0, 0, 0, 0, 1, 1, shader_language, 0, 0, 0, 0, 0, 0, 4096)
     return render_replay.pack_header(capabilities, text, format, interface_hash, front_end_hash, 0x1002, first, count, b"ab12",
                                      label)
@@ -175,6 +175,41 @@ def test_capture_settings_fall_back_as_the_backend_does(tmp_path):
     assert checked >= 17
 
 
+def test_a_hold_waits_the_game_s_blanks_on_the_vertical_blank_clock(tmp_path):
+    # bug class: a replay that does not hold where the game held for its frame rate (an A10X iPad at 30 frames a
+    # second, Dec 6). The game's blank and the replay's hold are one clock (vertical_blank_clock.h)
+    import subprocess
+    sys.path.insert(0, str(mac_run_root() / "tools"))
+    from probekit import cc
+    c_file, binary = tmp_path / "clock.c", tmp_path / "clock"
+    c_file.write_text(r"""
+#include <assert.h>
+#include <stdio.h>
+#include "vertical_blank_clock.h"
+static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+int main(void) {
+    struct vertical_blank_clock clock = { { 0, 0 }, 0 };
+    struct timespec pause = { 0, 50000000 };
+    unsigned long since;
+    double began;
+    vertical_blank_clock_start(&clock);
+    since = clock.count;
+    /* two blanks from the start: about 33 ms */
+    began = seconds();
+    since = vertical_blank_clock_hold(&clock, since, 2);
+    assert(since == 2 && seconds() - began > 0.025 && seconds() - began < 0.2);
+    /* a frame that worked 50 ms (three blanks) past a hold of two: no wait, and the blanks it worked through count */
+    nanosleep(&pause, NULL);
+    began = seconds();
+    since = vertical_blank_clock_hold(&clock, since, 2);
+    assert(seconds() - began < 0.01 && since >= 4);
+    return 0;
+}
+""")
+    cc.build([c_file], output=binary, apple=True, sanitize=True, options=["-O1"], includes=[mac_run_root() / "port/linux/src"])
+    subprocess.run([str(binary)], check=True)
+
+
 def test_the_replay_and_the_capture_use_the_shared_rules():
     # the call sites forward to capture_settings.h, whose rules the program below tests; that each forwards is checked
     # here (a call site that kept its own compare or its own cap would not reach these)
@@ -186,6 +221,8 @@ def test_the_replay_and_the_capture_use_the_shared_rules():
     probe_source.assert_reaches(host / "host_render_replay.c", "settings_differ", "capture_settings_differ", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "capture_frame_rate_apply", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_replay_pacing", depth=1)
+    probe_source.assert_reaches(host / "host_render_replay.c", "replay_hold", "vertical_blank_clock_hold", depth=1)
+    probe_source.assert_reaches(host / "host_gpu_dispatch.c", "host_frame_hold_blanks", "gpu_capture_hold", depth=1)
 
 
 def test_capture_settings_compare_as_the_backend_uses_them(tmp_path):

@@ -342,3 +342,6 @@ static inline void frame_pacer_panel_period(double period)
 void host_frames_in_flight_scene(int at_30);
 void host_late_start_scene(int mode, int rate);
 void host_frame_held(double seconds);
+/* a guest import (guest_host.h), defined in host_gpu_dispatch.c: the blanks a hold of the game's ended after the hold
+before, for a render capture's hold record */
+void host_frame_hold_blanks(int blanks);

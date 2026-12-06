@@ -100,6 +100,7 @@ static uint32_t mock_anti_alias_prepare(uint32_t m, const char *s, const void *a
 	return 1;
 }
 static void mock_anti_alias(uint32_t m, gpu_texture t, const struct gpu_rect *r) { (void)t; note("anti_alias", m, r ? hash_bytes(r, sizeof(*r)) : 0); }
+static void noted_hold(void *context, uint32_t blanks) { (void)context; note("hold", blanks, 0); }
 static void mock_frame_context(uint32_t c, uint32_t r, const char *l) { note("frame_context", c << 16 | r, hash_bytes(l, strlen(l))); }
 static uint32_t mock_companion_size(uint32_t *width, uint32_t *height) { *width = *height = 0; return 0; }
 static void mock_companion_set(gpu_texture target) { note("companion_set", target != 0, 0); }
@@ -386,6 +387,9 @@ static void frames_change(struct gpu_backend *gpu, int unsupported)
 				gpu->texture_set_content(color, 80, 60);
 			}
 		}
+		/* the game's hold for its frame rate, before the present: a replay is told the same blanks at the same place */
+		note("hold", 2 + (uint32_t)frame, 0);
+		gpu_capture_hold(2 + (uint32_t)frame);
 		gpu->present(frame == 3 ? large : color);
 	}
 	(void)third;
@@ -531,7 +535,7 @@ int main(void)
 	char folder[PATH_MAX], path[256], damaged[256], expected[1 << 15], replayed[1 << 15];
 	struct gpu_capture_host capture_host = { log_line, folder, "1+2,5+2,9+3,14+3", 0x1234abcd, 0x5678, "guest", "probe", describe, NULL };
 	struct gpu_replay_host replay_host = { .log = log_line, .initialize_flags = same_flags, .interface_hash = 0x1234abcd,
-		.front_end_hash = 0x5678 };
+		.front_end_hash = 0x5678, .hold = noted_hold };
 	static char text[4096];
 	struct gpu_replay_result result;
 	struct gpu_backend gpu = mock, player;

@@ -219,6 +219,8 @@ __attribute__((weak)) int frame_pacer_wants_system_source(void)
 #endif
 __attribute__((weak)) void host_frame_held(double seconds)
 { }
+__attribute__((weak)) void host_frame_hold_blanks(int blanks)
+{ }
 __attribute__((weak)) void host_frames_in_flight_scene(int at_30)
 { }
 __attribute__((weak)) void host_late_start_scene(int mode, int rate)
@@ -365,6 +367,8 @@ __attribute__((weak)) struct frame_waits_taken frame_waits_take(double present_c
 __attribute__((weak)) const struct gpu_backend * gpu_call_hash_wrap(unsigned instance, const struct gpu_backend *chosen, gpu_call_hash_report report)
 { fprintf(stderr, "host_stubs: probe called gpu_call_hash_wrap without defining it\n"); abort(); }
 __attribute__((weak)) void gpu_capture_finish(void)
+{ }
+__attribute__((weak)) void gpu_capture_hold(uint32_t blanks)
 { }
 __attribute__((weak)) void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_host *host)
 { }
