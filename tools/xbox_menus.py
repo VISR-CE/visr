@@ -2256,20 +2256,19 @@ SCREEN_LAYOUTS['xbox/settings/gamepad_setup/gamepad_setup_screen']['ingame_help_
 NATIVE_SCREEN_LAYOUTS = {
     # System Link's server-list legend is in ui.map, whose positions require native-code changes.
     'server_list': {'kind': 'K2-B', 'native': True, 'legend': legend_positions(('y', 'b', 'a'))},
-    **{name: {'kind': 'K2-A', 'native': True} for name in ('profile_manager', 'profile_edit', 'profile_create',
-                                                          'mp_type', 'gametype_new', 'gametype_edit')},
+    **{name: {'kind': 'K2-A', 'native': True} for name in ('profile_edit', 'profile_create', 'mp_type', 'gametype_new', 'gametype_edit')},
     # These gametype editors receive generated rows, but their frame remains native.
     **{name: {'kind': 'K1', 'native': True} for name in ('gt_ctf', 'gt_koth', 'gt_slayer', 'gt_oddball', 'gt_race',
-                                                        'gt_player', 'gt_item', 'gt_indicator', 'advanced_controls')},
+                                                        'gt_player', 'gt_item', 'advanced_controls')},
     **{name: {'kind': 'K1', 'controller_picture': True}  # Controller art replaces the help box.
        for name in ('controller_edit', 'controller_options')},
     **{name: {'kind': 'K3'} for name in ('profile_select', 'level_select', 'difficulty', 'split_map', 'split_gametype',
                                          'gametype_select', 'gametype_type', 'conn_gametype', 'conn_postgame_map',
                                          'split_postgame_map', 'coop_p1', 'coop_p2', 'settings_profiles', 'profile_color')},
     **{name: {'kind': 'K4'} for name in ('split_pregame', 'split_profiles', 'conn_profiles', 'conn_pregame')},
-    **{name: {'kind': 'K9'} for name in ('main', 'custom_campaign', 'pause_sp_top', 'pause_sp_hub', 'pause_mp_top',
+    **{name: {'kind': 'K9'} for name in ('main', 'pause_sp_top', 'pause_sp_hub', 'pause_mp_top',
                                          'pause_mp_hub', 'pause_mp_scores')},
-    **{name: {'kind': 'K10'} for name in ('profile_name', 'gametype_name', 'xdemo_wait')},
+    **{name: {'kind': 'K10'} for name in ('profile_name', 'gametype_name')},
     'mp_map_select_grid': {'kind': 'K11'},
 }
 for page in PAGES:
@@ -2570,6 +2569,10 @@ def patch_document(names):
               run='mp type set mode', open=browser, picture=1,
               description='Split screen on iPhone needs\\ncontrollers for extra players.')
     patch_row(mp, 'remove', child='multiplayer_type_split_need_pad')
+    # GAME DEMOS: the disc's last main-menu row opens the Xbox demo-wait screen; the game hides it at run time, and the
+    # patch removes it so no screen the game can show is a demo (retired_menu_pieces.py)
+    main = patch(root, MM + 'main_menu_select_list', MM + 'main_menu')
+    patch_row(main, 'remove', child=MM + 'main_menu_item_game_demos')
     # Insert settings while the map's SAVE CHANGES anchor still exists, then remove it.
     # Apple TV keeps a DELETE PROFILE row because its remote has no X.
     edit = patch(root, PEP + 'profile_edit_select_list', PEP + 'player_profile_edit_screen')

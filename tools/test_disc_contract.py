@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 import disc_contract  # noqa: E402
+import retired_menu_pieces  # noqa: E402
 import ui_map_tags  # noqa: E402
 
 # Violations that are known and being fixed elsewhere, by (list, function), each with its reason. The test fails
@@ -97,8 +98,8 @@ TALL_OVERFLOW = {
 # Disc option lists on screens the game never shows (a redirect replaces the screen, or a patch removes the only
 # row that opened it). They are not laid out: a fit test of a layout no player sees is the bug class here.
 NEVER_SHOWN = {
-    'ctf_options_menu', 'koth_options_menu', 'oddball_options_menu', 'race_options_menu', 'slayer_options_menu',
-    'indicator_options_menu'}
+    'ctf_options_menu', 'koth_options_menu', 'oddball_options_menu', 'race_options_menu',
+    'slayer_options_menu'} | retired_menu_pieces.list_leaves()
 
 
 def shown_option_lists():

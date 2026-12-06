@@ -499,36 +499,6 @@
    "cap": 21.875
   },
   {
-   "name": "indicator_options_edit__header_indicator_options__0",
-   "tag": "ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\indicator_options_edit\\header_indicator_options",
-   "bitmap": 0,
-   "width": 512,
-   "height": 64,
-   "format": "dxt3",
-   "scale": 4,
-   "crc": 1149042616,
-   "text": "INDICATOR OPTIONS",
-   "lefts": [
-    31.125,
-    40.0,
-    63.625,
-    86.625,
-    94.875,
-    112.625,
-    135.5,
-    154.5,
-    179.125,
-    211.5,
-    236.625,
-    256.5,
-    277.125,
-    285.0,
-    309.5,
-    331.75
-   ],
-   "cap": 21.875
-  },
-  {
    "name": "item_options_edit__header_item_options__0",
    "tag": "ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\item_options_edit\\header_item_options",
    "bitmap": 0,

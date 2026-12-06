@@ -2299,9 +2299,6 @@ select_profile = "SELECT PROFILE"
 [xbox.titles.ui_shell_main_menu_player_profiles_select_header_select_profile_title]
 select_profile = "SELECT PROFILE"
 
-[xbox.titles.ui_shell_main_menu_settings_select_multiplayer_setup_indicator_options_edit_header_indicator_options_title]
-indicator_options = "INDICATOR OPTIONS"
-
 [xbox.titles.ui_shell_main_menu_settings_select_multiplayer_setup_item_options_edit_header_item_options_title]
 item_options = "ITEM OPTIONS"
 
