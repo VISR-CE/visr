@@ -42,14 +42,15 @@ static inline float halo_ui_strip_arrow_x(int side, float left_edge, float right
 	return edge > limit_x1 - width ? limit_x1 - width : edge;
 }
 
-/* How long an arrow shows its pressed frame after a step toward it, in drawn frames. */
-#define HALO_UI_STRIP_ARROW_FLASH 15
+/* How long a list's large arrow shows its pressed frame after a step toward it, in drawn frames (the spinner list's,
+the carousel's and the tile strip's alike). */
+#define HALO_UI_LIST_ARROW_FLASH_FRAMES 15
 
 /* The step's mark for the arrows: negative for a step left, positive for one right, counted down to 0 by
 halo_ui_strip_arrow_frames. */
 static inline short halo_ui_strip_arrow_flash(int direction)
 {
-	return (short)(direction < 0 ? -HALO_UI_STRIP_ARROW_FLASH : direction > 0 ? HALO_UI_STRIP_ARROW_FLASH : 0);
+	return (short)(direction < 0 ? -HALO_UI_LIST_ARROW_FLASH_FRAMES : direction > 0 ? HALO_UI_LIST_ARROW_FLASH_FRAMES : 0);
 }
 
 /* Which frame each arrow draws this time (0 at rest, 1 pressed): the pressed one on the side of the last step, for

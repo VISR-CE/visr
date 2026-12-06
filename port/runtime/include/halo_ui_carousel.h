@@ -173,36 +173,4 @@ static inline int halo_ui_carousel_controller_move(struct halo_ui_drag *drag, in
 	return 1;
 }
 
-enum halo_ui_carousel_tap
-{
-	HALO_UI_CAROUSEL_TAP_NONE,
-	HALO_UI_CAROUSEL_TAP_ACTIVATE,
-	HALO_UI_CAROUSEL_TAP_PEEK_LEFT,
-	HALO_UI_CAROUSEL_TAP_PEEK_RIGHT
-};
-
-/* Call only for a confirmed tap. The caller checks the cards' vertical band.
-   A partially clipped card scrolls toward its side; a full card activates. */
-static inline enum halo_ui_carousel_tap halo_ui_carousel_tap(float x, float scroll, int count, int *item)
-{
-	int begin, end;
-	*item = -1;
-	if (x < 0.0f || x >= HALO_UI_CAROUSEL_FRAME_WIDTH)
-		return HALO_UI_CAROUSEL_TAP_NONE;
-	halo_ui_carousel_visible_range(scroll, count, &begin, &end);
-	for (int index = begin; index < end; index++)
-	{
-		float left = halo_ui_carousel_item_x(index, scroll, count);
-		if (x < left || x >= left + HALO_UI_CAROUSEL_CARD_WIDTH)
-			continue;
-		*item = index;
-		if (left < 0.0f)
-			return HALO_UI_CAROUSEL_TAP_PEEK_LEFT;
-		if (left + HALO_UI_CAROUSEL_CARD_WIDTH > HALO_UI_CAROUSEL_FRAME_WIDTH)
-			return HALO_UI_CAROUSEL_TAP_PEEK_RIGHT;
-		return HALO_UI_CAROUSEL_TAP_ACTIVATE;
-	}
-	return HALO_UI_CAROUSEL_TAP_NONE;
-}
-
 #endif

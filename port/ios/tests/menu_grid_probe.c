@@ -546,8 +546,8 @@ static void check_arrows(struct halo_ui_grid const *grid)
 		assert(strip.first == 1 + side && strip.drag.target == (float)(1 + side) * pitch);
 		halo_ui_strip_arrow_frames(&strip.arrow_flash, &left_frame, &right_frame);
 		assert(left_frame == (side < 0) && right_frame == (side > 0));
-		/* (pressed for exactly HALO_UI_STRIP_ARROW_FLASH drawings, then at rest) */
-		for (drawn = 1; drawn < HALO_UI_STRIP_ARROW_FLASH; drawn++)
+		/* (pressed for exactly HALO_UI_LIST_ARROW_FLASH_FRAMES drawings, then at rest) */
+		for (drawn = 1; drawn < HALO_UI_LIST_ARROW_FLASH_FRAMES; drawn++)
 		{
 			halo_ui_strip_arrow_frames(&strip.arrow_flash, &left_frame, &right_frame);
 			assert(left_frame == (side < 0) && right_frame == (side > 0));

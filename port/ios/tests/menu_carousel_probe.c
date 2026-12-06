@@ -114,22 +114,10 @@ static void drag_and_tap(void)
     float slow_target = halo_ui_drag_snap(drag.offset, 167.0f, 0.0f, maximum);
     halo_ui_drag_release(&drag, 167.0f, 0.0f, maximum);
     assert(drag.target > slow_target);
-    int item = -1;
     halo_ui_drag_reset(&drag, 2.0f * 167.0f);
     halo_ui_drag_press(&drag, 250.0f, 100.0f);
     halo_ui_drag_move(&drag, 256.0f, 104.0f, 10.0f, FRAME, 0.0f, maximum);
     assert(halo_ui_drag_release(&drag, 167.0f, 0.0f, maximum));
-    assert(halo_ui_carousel_tap(250.0f, 2.0f, 10, &item) == HALO_UI_CAROUSEL_TAP_ACTIVATE && item == 3);
-    assert(halo_ui_carousel_tap(20.0f, 2.0f, 10, &item) == HALO_UI_CAROUSEL_TAP_PEEK_LEFT && item == 1);
-    assert(halo_ui_carousel_tap(600.0f, 2.0f, 10, &item) == HALO_UI_CAROUSEL_TAP_PEEK_RIGHT && item == 5);
-    assert(halo_ui_carousel_tap(20.0f, 0.0f, 10, &item) == HALO_UI_CAROUSEL_TAP_NONE);
-    assert(halo_ui_carousel_tap(238.0f, 0.0f, 10, &item) == HALO_UI_CAROUSEL_TAP_NONE);
-    assert(halo_ui_carousel_tap(650.0f, 2.0f, 10, &item) == HALO_UI_CAROUSEL_TAP_NONE);
-    assert(halo_ui_carousel_tap(320.0f, 0.0f, 1, &item) == HALO_UI_CAROUSEL_TAP_ACTIVATE && item == 0);
-    assert(halo_ui_carousel_tap(20.0f, 0.0f, 1, &item) == HALO_UI_CAROUSEL_TAP_NONE);
-    assert(halo_ui_carousel_tap(320.0f, 0.0f, 0, &item) == HALO_UI_CAROUSEL_TAP_NONE);
-    assert(halo_ui_carousel_tap(20.0f, 2.5f, 10, &item) == HALO_UI_CAROUSEL_TAP_PEEK_LEFT && item == 2);
-    assert(halo_ui_carousel_tap(200.0f, 2.5f, 10, &item) == HALO_UI_CAROUSEL_TAP_ACTIVATE && item == 3);
 }
 
 static void edge_fade(void)
