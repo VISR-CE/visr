@@ -191,7 +191,7 @@ void platform_filetime_to_unix_time(const FILETIME *file_time, unsigned long *se
 /* debug.fixed_timestep: the clocks below read a frame counter that
 D3DDevice_Present advances (halo_virtual_clock.h) */
 int platform_fixed_timestep(void);
-/* inside the game's hold of a frame for its frame rate (d3d8_device.c's halo_frame_hold_begin and _end) */
+/* inside the game's hold of a frame that waits on the vertical blank (d3d8_device.c; frame_hold.h) */
 int halo_frame_holding(void);
 /* whether the launch decided on the fixed timestep, which platform_clock_realtime
 can take onto real time for a while */

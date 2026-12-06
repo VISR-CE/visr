@@ -175,6 +175,48 @@ def test_capture_settings_fall_back_as_the_backend_does(tmp_path):
     assert checked >= 17
 
 
+def build_and_run(tmp_path, name, program, includes):
+    import subprocess
+    sys.path.insert(0, str(mac_run_root() / "tools"))
+    from probekit import cc
+    c_file, binary = tmp_path / f"{name}.c", tmp_path / name
+    c_file.write_text(program)
+    cc.build([c_file], output=binary, apple=True, sanitize=True, options=["-O1"], includes=includes)
+    subprocess.run([str(binary)], check=True)
+
+
+def test_the_game_s_blank_hold_and_its_blanks(tmp_path):
+    # bug classes: a hold flag that never clears turns every fixed-timestep sleep into a real one; one that is never
+    # set spins the core in the blank hold; a hold record of the count, not the blanks since the hold before
+    build_and_run(tmp_path, "frame_hold", r"""
+#include <assert.h>
+#include "frame_hold.h"
+int main(void) {
+    struct frame_hold hold = { 0, 0, 0 };
+    assert(!frame_hold_sleeps(&hold));
+    /* a hold not on the blank (the 33 ms Sleep with the throttle off): no real sleep, no record */
+    assert(frame_hold_end(&hold, 100) == -1 && !frame_hold_sleeps(&hold));
+    /* the blank hold: sleeps for real while on, records 0 the first time, then the blanks since the one before */
+    frame_hold_on_blank(&hold);
+    assert(frame_hold_sleeps(&hold));
+    assert(frame_hold_end(&hold, 120) == 0 && !frame_hold_sleeps(&hold));
+    frame_hold_on_blank(&hold);
+    assert(frame_hold_end(&hold, 122) == 2);
+    /* a hold off the blank between them changes nothing */
+    assert(frame_hold_end(&hold, 123) == -1);
+    frame_hold_on_blank(&hold);
+    assert(frame_hold_end(&hold, 125) == 3 && !frame_hold_sleeps(&hold));
+    return 0;
+}
+""", [mac_run_root() / "port/linux/src"])
+    # only the rasterizer throttle's hold waits on the blank; the 33 ms Sleep's (throttle off) keeps the virtual sleep
+    sys.path.insert(0, str(mac_run_root() / "tools"))
+    from probekit import source as probe_source
+    main = mac_run_root() / "source/main/main.c"
+    probe_source.assert_reaches(main, "main_rasterizer_throttle", "halo_frame_hold_on_blank", depth=1)
+    assert "halo_frame_hold_on_blank" not in probe_source.function(main, "main_update_time")
+
+
 def test_a_hold_waits_the_game_s_blanks_on_the_vertical_blank_clock(tmp_path):
     # bug class: a replay that does not hold where the game held for its frame rate (an A10X iPad at 30 frames a
     # second, Dec 6). The game's blank and the replay's hold are one clock (vertical_blank_clock.h)

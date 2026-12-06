@@ -31,6 +31,7 @@ Conventions carried over from the Xbox:
 #include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
 #include "quad_ranges.h"
 #include "vertical_blank_clock.h"
+#include "frame_hold.h"
 #include "screenshot_schedule.h"
 #include "sdl_platform.h"
 #include "halo_ui_pointer.h"
@@ -1468,38 +1469,44 @@ drawn between ticks). main.c brackets each such wait with these, and the host's 
 start does not count the hold as the frame's work (port/ios/host/frame_pacer.h, "the game's own hold"). The game
 thread's only. */
 static struct timespec frame_hold_began;
-/* inside the hold: xbox_kernel.c's Sleep really sleeps there under the fixed timestep (halo_frame_holding) */
-static volatile int frame_holding;
+/* frame_hold.h: which hold waits on the blank, and the blanks between such holds */
+static struct frame_hold frame_hold;
 
 int halo_frame_holding(void)
 {
-	return frame_holding;
+	return frame_hold_sleeps(&frame_hold);
 }
-/* the vertical blank count at the last hold's end (0: no hold yet) */
-static unsigned long frame_hold_last_blank;
 
 void halo_frame_hold_begin(void)
 {
 	clock_gettime(CLOCK_MONOTONIC, &frame_hold_began);
-	frame_holding = 1;
+}
+
+void halo_frame_hold_on_blank(void)
+{
+	frame_hold_on_blank(&frame_hold);
 }
 
 void halo_frame_hold_end(void)
 {
-	frame_holding = 0;
+	unsigned long count;
+	int blanks;
 #ifdef HALO_ILP32
 	struct timespec now;
-	unsigned long count;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	host_frame_held((double)(now.tv_sec - frame_hold_began.tv_sec) + (double)(now.tv_nsec - frame_hold_began.tv_nsec) / 1e9);
-	/* the blanks since the hold before, for a render capture's hold record (a replay waits as many on its own clock:
-	vertical_blank_clock.h); the first hold's are 0 */
+#endif
 	pthread_mutex_lock(&vertical_blank_lock);
 	count = vertical_blank_count;
 	pthread_mutex_unlock(&vertical_blank_lock);
-	host_frame_hold_blanks(frame_hold_last_blank ? (int)(count - frame_hold_last_blank) : 0);
-	frame_hold_last_blank = count;
+	blanks = frame_hold_end(&frame_hold, count);
+#ifdef HALO_ILP32
+	/* a hold on the blank: its blanks for a render capture's hold record */
+	if (blanks >= 0)
+		host_frame_hold_blanks(blanks);
+#else
+	(void)blanks;
 #endif
 }
 

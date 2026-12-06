@@ -27,6 +27,8 @@ int halo_interpolation_enabled(void);
 between a frame's start and its Present */
 void halo_frame_hold_begin(void);
 void halo_frame_hold_end(void);
+/* the hold that has begun waits on the vertical blank (main.c's main_rasterizer_throttle; port/linux/src/frame_hold.h) */
+void halo_frame_hold_on_blank(void);
 /* the seconds the menu scenario's world advances this frame: 0 while debug.menu_backdrop_freeze holds its backdrop, else `seconds` */
 float halo_menu_backdrop_seconds(int menu_scenario_loaded, float seconds);
 float game_time_get_tick_fraction(void);
