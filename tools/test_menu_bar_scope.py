@@ -79,6 +79,9 @@ static char const *tag_get_name(long tag_index) { (void)tag_index; abort(); }
 static short key_button = NONE;
 static short ui_mouse_key_button(struct widget_instance *widget) { (void)widget; return key_button; }
 static struct widget_instance *ui_legend_save_caption(struct widget_instance *widget) { (void)widget; abort(); }
+/* fake: the chip rows' answer (menu_functions.c), whether the focus ends on a tab already selected in its group */
+static boolean selected_tab;
+static boolean ui_widget_port_focus_is_selected_tab(struct widget_instance *widget) { (void)widget; return selected_tab; }
 static struct halo_menu_meta record;
 struct halo_menu_meta const *pc_menu_meta(long tag_index) { (void)tag_index; return &record; }
 __PIECES__
@@ -150,6 +153,14 @@ int main(void) {
     assert(!ui_legend_glyph_drawn(&bar) && ui_legend_suppressed(&bar));
     row.visible = TRUE;
     assert(ui_legend_glyph_drawn(&bar) && !ui_legend_suppressed(&bar));
+    /* the focus on a chip row's tab already selected: its A does nothing, so the select action is left out; the
+    other scopes are not */
+    selected_tab = TRUE;
+    assert(!ui_legend_glyph_drawn(&bar) && ui_legend_suppressed(&bar));
+    record.scope = HALO_MENU_SCOPE_BACK;
+    assert(ui_legend_glyph_drawn(&bar) && !ui_legend_suppressed(&bar));
+    record.scope = HALO_MENU_SCOPE_SELECT;
+    selected_tab = FALSE;
     /* (a widget that is no button has no glyph) */
     key_button = NONE;
     assert(!ui_legend_glyph_drawn(&bar));
