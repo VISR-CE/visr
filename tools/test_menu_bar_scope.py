@@ -79,3 +79,19 @@ int main(void) {
         probe.write_text(program)
         cc.build([probe], output=binary, relaxed=["unused-function"], options=["-O1"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
+
+
+def test_every_bar_action_a_legend_draws_has_something_to_do():
+    """Bug class: a legend that shows a key (a glyph for its slot) for an action the screen does not handle. Every
+    declared action runs a function, opens a screen, or hands its button to the focused widget (`focus`); a global
+    X or Y action has no focused widget to hand it to, so it must run or open."""
+    from xml.etree import ElementTree as ET
+    seen = 0
+    for path in sorted((ROOT / "port/assets/menus").glob("*/*.xml")):
+        for action in ET.parse(path).iter("action"):
+            seen += 1
+            handled = action.get("run") or action.get("open") or action.get("focus") == "true"
+            assert handled, (path.name, action.get("slot"), action.get("text"))
+            if action.get("slot") in ("x", "y"):
+                assert action.get("run") or action.get("open"), (path.name, action.get("slot"), action.get("text"))
+    assert seen > 20, "the menus' bar actions were not found"

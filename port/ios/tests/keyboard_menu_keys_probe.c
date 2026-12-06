@@ -12,6 +12,7 @@ typedef short SHORT;
 #define XINPUT_GAMEPAD_A 0
 #define XINPUT_GAMEPAD_B 1
 #define XINPUT_GAMEPAD_X 2
+#define XINPUT_GAMEPAD_Y 3
 #define XINPUT_GAMEPAD_DPAD_UP 1
 #define XINPUT_GAMEPAD_DPAD_DOWN 2
 #define XINPUT_GAMEPAD_DPAD_LEFT 4
@@ -23,6 +24,7 @@ typedef short SHORT;
 typedef struct {unsigned short wButtons;unsigned char bAnalogButtons[8];short sThumbLX,sThumbLY,sThumbRX,sThumbRY;} XINPUT_GAMEPAD;
 #include "sdl_platform.h"
 #include "halo_controller_glyphs.h"
+#define PROBE_ROW(button, scancode, label) {button, scancode, label},
 static int glyph_x_destructive;
 static BOOL text_typing, text_typing_enter_armed, text_typing_submit;
 /* ANALOG */
@@ -69,6 +71,30 @@ int main(void)
 		press(&input, secondary[scancode]); memset(&pad, 0, sizeof(pad));
 		keyboard_gamepad(&input, &pad);
 		assert(pad.bAnalogButtons[XINPUT_GAMEPAD_X] == 0 && pad.bAnalogButtons[XINPUT_GAMEPAD_B] == 0 && !pad.wButtons);
+	}
+	/* every key the legend names (halo_glyph_menu_key) presses the button it names, and only that one: the legend
+	and the keyboard read one table, so a screen that handles the button handles the key */
+	{
+		static const struct { int button, scancode; char const *label; } shown[] =
+			{ HALO_GLYPH_MENU_BINDINGS(PROBE_ROW) };
+		int row;
+
+		text_typing = FALSE;
+		glyph_x_destructive = FALSE;
+		for (row = 0; row < (int)(sizeof(shown) / sizeof(*shown)); row++)
+		{
+			int other;
+
+			assert(!strcmp(halo_glyph_menu_key(shown[row].button), shown[row].label));
+			press(&input, shown[row].scancode); memset(&pad, 0, sizeof(pad));
+			keyboard_gamepad(&input, &pad);
+			for (other = 0; other < 4; other++)
+				assert(pad.bAnalogButtons[other] == (other == shown[row].button ? 0xff : 0));
+		}
+		assert(shown[3].button == XINPUT_GAMEPAD_Y && !strcmp(shown[3].label, "Tab"));
+		press(&input, SDL_SCANCODE_TAB); memset(&pad, 0, sizeof(pad));
+		keyboard_gamepad(&input, &pad);
+		assert(pad.bAnalogButtons[XINPUT_GAMEPAD_Y] == 0xff);
 	}
 	/* the legend's label names that key */
 	assert(!strcmp(HALO_GLYPH_MENU_SECONDARY_LABEL, "Backspace"));
