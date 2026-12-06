@@ -345,12 +345,25 @@ the camera, whatever the camera's own step.
 The order of the rules: nothing kept, or kept too long ago; the carrier's
 jump; the camera's own events, which the game notes where it means another
 shot (motion_camera_note); and last the camera's step, the fallback for
-whatever nobody noted. */
+whatever nobody noted. The step is judged as an object's root is: not by how
+far it went alone, but against the step before it, so a camera flying fast
+and steadily is motion and a break in its step is the cut. */
 
-/* a camera cut: a move or a turn in one tick (33 ms) that no player's or
-scripted camera makes */
+/* a camera cut: a move or a turn in one tick (33 ms) that no player's camera
+makes, and no script's from rest */
 #define MOTION_CAMERA_CUT_DISTANCE 3.0f
 #define MOTION_CAMERA_CUT_COSINE 0.5f
+/* A step past MOTION_CAMERA_CUT_DISTANCE is still motion when it goes on from
+the step before it: a script's camera flies at 3 to 27 units a tick for
+seconds on end (the ends of a10, c20 and d40), and each tick of that is no
+cut. It goes on when the two steps (per tick, as vectors) differ by no more
+than MOTION_CAMERA_CUT_DISTANCE, or by this share of the longer one. The
+share is for the sampling: a script's camera moves every frame and is kept
+on the first frame after a tick, a frame's time early or late, so at 21
+units a tick consecutive steps were seen from 16 to 26 units */
+#define MOTION_CAMERA_STEP_CONTINUES 0.5f
+/* ... and no camera flies this far in a tick, whatever went before */
+#define MOTION_CAMERA_FLIGHT_LIMIT 50.0f
 /* the most ticks two kept samples may lie apart and still be read as one
 motion: a frame that ran four ticks is a hitch of an eighth of a second, and
 past three ticks the turn limit is half a circle and tests nothing. Farther
@@ -418,6 +431,16 @@ struct motion_camera_pair
 	/* one posed from the player's facing and the other not (a respawn, a
 	seat taken or left, a cutscene's start or end) */
 	int posing_changed;
+	/* the pair kept before this one made a step in the same frame (the world,
+	or the same carrier): its length per tick squared, and how far this
+	pair's step per tick is from it, squared (as vectors) */
+	int has_step_before;
+	float step_before_squared;
+	float step_change_squared;
+	/* the pair kept before this one was no motion to go on from, and said so
+	(nothing kept, a noted event, the carrier's jump): this pair's step is the
+	first of a new shot */
+	int new_shot;
 };
 
 struct motion_camera_step
@@ -472,8 +495,26 @@ static inline struct motion_camera_step motion_camera_pair(struct motion_camera_
 		ticks = (float)pair->ticks;
 	if (!(pair->step_squared <= MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE * ticks * ticks))
 	{
-		step.draw = _motion_camera_draw_cut_distance;
-		return step;
+		/* further than a camera goes from rest: a cut, unless it is a flight
+		going on (the step before it was much the same step) or setting out
+		(the first step of a shot the game said was new: there is nothing
+		before it to break from). A pair across a change of posing is two
+		cameras and goes on from nothing */
+		float per_tick_squared = pair->step_squared / (ticks * ticks);
+		float longer = per_tick_squared >= pair->step_before_squared ? per_tick_squared : pair->step_before_squared;
+		float allowed = MOTION_CAMERA_STEP_CONTINUES * MOTION_CAMERA_STEP_CONTINUES * longer;
+		int flying;
+
+		if (!(allowed >= MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE))
+			allowed = MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE;
+		flying = !pair->posing_changed &&
+			per_tick_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&
+			(pair->has_step_before ? pair->step_change_squared <= allowed : pair->new_shot);
+		if (!flying)
+		{
+			step.draw = _motion_camera_draw_cut_distance;
+			return step;
+		}
 	}
 	/* (an angle, so that it divides by the ticks; a cosine past 1 by rounding is no turn) */
 	turn = acosf(pair->turn_cosine > 1.0f ? 1.0f : pair->turn_cosine < -1.0f ? -1.0f : pair->turn_cosine);

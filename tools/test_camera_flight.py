@@ -1,0 +1,260 @@
+"""A camera flying fast and steadily is motion, not a cut on every tick.
+
+Bug class: a jump inferred from how far something went, instead of from whether its step broke (the class the object
+record fixed for roots: `test_motion_verdict.py`). The camera's step fallback called any step past 3 units a tick a
+cut. A script's camera flies faster than that for seconds on end (the ends of a10, c20 and d40: 3 to 27 units a tick,
+in unbroken runs of up to 78 ticks), so each of those ticks drew the observer as it stood, a tick ahead of the blended
+world, and the view leapt a tick's flight forward and back wherever the speed crossed the limit.
+
+The harness (`test_camera_carrier.py`'s: the real object record and camera functions) flies cameras and checks every
+pair's verdict and where the frames draw the camera. `test_motion_verdict.py` holds the rule's table.
+"""
+from test_camera_carrier import run_camera
+
+DRIVER = r"""
+#define SHIP 1
+static int failures;
+static long previous_tick;
+static struct observer_result observer;
+
+static void check(int ok, const char *test, const char *what, double value)
+{
+	if (!ok)
+	{
+		printf("FAIL %s: %s (%g)\n", test, what, value);
+		failures++;
+	}
+}
+
+static void begin(void)
+{
+	long index;
+
+	world_detach_all();
+	if (!interpolated_objects)
+		interpolated_objects = calloc(MAXIMUM_INTERPOLATED_OBJECTS, sizeof(*interpolated_objects));
+	for (index = 0; index < MAXIMUM_INTERPOLATED_OBJECTS; index++)
+		interpolated_objects[index].object_index = NONE;
+	memset(interpolated_cameras, 0, sizeof(interpolated_cameras));
+	camera_kind = _director_camera_kind_scripted;
+	player_unit = dead_unit = script_object = deleted_object = NONE;
+	facing_posed = FALSE;
+	config_revision++;
+}
+
+static void ticks_run(int count)
+{
+	while (count-- > 0)
+		previous_tick = interpolation_tick++;
+}
+
+static void ship_tick(real x)
+{
+	real_matrix4x3 m;
+
+	memset(&m, 0, sizeof(m));
+	m.scale = 1.0f;
+	m.forward.i = 1.0f; m.left.j = 1.0f; m.up.k = 1.0f;
+	m.position.x = x;
+	object_snapshot(&interpolated_objects[SHIP], SHIP, NONE, &m, 1, previous_tick, NULL, NONE, NULL);
+}
+
+/* a frame FRACTION of the way from the last tick to the next, the observer standing at X, Y */
+static struct observer_result const *frame(real fraction, real x, real y)
+{
+	interpolation_rendering = TRUE;
+	interpolation_frame++;
+	interpolation_fraction = fraction;
+	memset(&observer, 0, sizeof(observer));
+	observer.position.x = x;
+	observer.position.y = y;
+	observer.forward.i = 1.0f;
+	observer.up.k = 1.0f;
+	observer.field_of_view = 1.2f;
+	return render_interpolation_blended_camera(0, &observer);
+}
+
+/* the speed of a script's flight at TICK: from rest up to PEAK units a tick and down again, over 60 ticks, with the
+sampling's unevenness (a share UNEVEN of the step, early and late by turns) */
+static real flight_speed(int tick, real peak, real uneven)
+{
+	real speed = peak * (tick < 30 ? (real)tick : (real)(60 - tick)) / 30.0f;
+
+	return speed * (1.0f + (tick & 1 ? uneven : -uneven));
+}
+
+/* A script's camera flies along x as flight_speed says, one frame a tick, or every third frame two ticks when
+MISSED. Returns how many pairs were cut; *rough: the most the camera drawn halfway through a tick was from halfway
+between its two kept places */
+static int fly(real peak, real uneven, int missed, double *rough)
+{
+	struct interpolated_camera const *camera = &interpolated_cameras[0];
+	real x = 0.0f, before = 0.0f;
+	int tick, cuts = 0;
+
+	begin();
+	*rough = 0.0;
+	ticks_run(1);
+	frame(0.5f, 0.0f, 0.0f);
+	for (tick = 1; tick <= 60; tick++)
+	{
+		struct observer_result const *drawn;
+		int ran = missed && tick % 3 == 0 && tick < 60 ? 2 : 1;
+		real from = x;
+
+		before = flight_speed(tick, peak, uneven);
+		x += before;
+		if (ran == 2)
+		{
+			tick++;
+			from = x;
+			x += flight_speed(tick, peak, uneven);
+		}
+		ticks_run(ran);
+		drawn = frame(0.5f, x, 0.0f);
+		if (camera->step.draw != _motion_camera_draw_blend)
+			cuts++;
+		else if (fabs(drawn->position.x - (from + x) / 2.0f) > *rough)
+			*rough = fabs(drawn->position.x - (from + x) / 2.0f);
+	}
+	return cuts;
+}
+
+int main(void)
+{
+	struct interpolated_camera const *camera = &interpolated_cameras[0];
+	struct observer_result const *drawn;
+	double rough;
+	real peak;
+	int tick, missed;
+
+	/* the class: a flight from rest up to any speed a script's camera flies at and down again is one motion, every
+	pair a blend drawn between its two kept places: steady, with the sampling's unevenness, and over frames that ran
+	two ticks */
+	for (missed = 0; missed <= 1; missed++)
+	for (peak = 2.0f; peak < 31.0f; peak += 3.5f)
+	{
+		check(fly(peak, 0.0f, missed, &rough) == 0, "flight", "a steady flight was cut, at peak speed", peak);
+		/* (exactly so on frames a tick apart; after a frame that ran two ticks the earlier place is where the
+		camera was reckoned to be a tick back, off by half the speed it gained) */
+		check(rough < (missed ? peak / 50.0f : 2e-3f), "flight", "a flight is not drawn between its kept places, at peak speed", peak);
+		check(fly(peak, 0.2f, missed, &rough) == 0, "uneven flight", "a flight sampled unevenly was cut, at peak speed", peak);
+	}
+	/* (how fast: the fastest seen was 27 units a tick; nothing flies 60) */
+	check(fly(120.0f, 0.0f, 0, &rough) > 0, "flight", "a camera past the flight limit is never cut", 0);
+
+	/* a camera at rest that leaps is a cut, as it always was, and so is the leap out of a flight; the flight is
+	motion again two ticks later (the tick after the leap has the leap for its step before) */
+	begin();
+	for (tick = 0; tick < 16; tick++)
+	{
+		real x = tick < 6 ? 10.0f : tick < 10 ? 15.0f : 15.0f + 6.0f * (real)(tick - 9) + (tick >= 13 ? 80.0f : 0.0f);
+
+		ticks_run(1);
+		drawn = frame(0.5f, x, 0.0f);
+		if (tick == 6)
+			check(camera->step.draw == _motion_camera_draw_cut_distance && drawn == &observer, "leap", "a camera at rest that leaps 5 units is no cut", camera->step.draw);
+		if (tick == 7)
+			check(camera->step.draw == _motion_camera_draw_blend, "leap", "at rest after its leap the camera is cut", camera->step.draw);
+		if (tick == 10)
+			check(camera->step.draw == _motion_camera_draw_cut_distance, "leap", "a camera at rest that sets off at 6 units a tick with nothing said is no cut", camera->step.draw);
+		if (tick == 11 || tick == 12)
+			check(camera->step.draw == _motion_camera_draw_blend, "leap", "a flight going on from its first step is cut at tick", tick);
+		if (tick == 13)
+			check(camera->step.draw == _motion_camera_draw_cut_distance, "leap", "a leap of 80 units out of a flight is no cut", camera->step.draw);
+		if (tick == 15)
+			check(camera->step.draw == _motion_camera_draw_blend, "leap", "the flight is no motion again two ticks after the leap", camera->step.draw);
+	}
+
+	/* a flight that turns back on itself breaks its step: a cut */
+	begin();
+	for (tick = 0; tick < 12; tick++)
+	{
+		ticks_run(1);
+		if (tick == 0)
+			motion_camera_note(NONE, _motion_camera_event_script_set);
+		frame(0.5f, tick < 8 ? 6.0f * (real)tick : 6.0f * (real)(14 - tick), 0.0f);
+		if (tick == 8)
+			check(camera->step.draw == _motion_camera_draw_cut_distance, "turned back", "a flight that turns back is no cut", camera->step.draw);
+	}
+
+	/* a shot the game said was new may set off at once: its first step has nothing before it to break from */
+	begin();
+	for (tick = 0; tick < 10; tick++)
+	{
+		ticks_run(1);
+		if (tick == 5)
+			motion_camera_note(NONE, _motion_camera_event_script_set);
+		drawn = frame(0.5f, tick < 5 ? 10.0f : 110.0f + 6.0f * (real)(tick - 5), 0.0f);
+		if (tick == 5)
+			check(camera->step.draw == _motion_camera_draw_cut_event, "new shot", "the noted cut is no cut", camera->step.draw);
+		if (tick > 5)
+		{
+			check(camera->step.draw == _motion_camera_draw_blend, "new shot", "a new shot flying from its first tick is cut at tick", tick);
+			check(fabsf(drawn->position.x - (110.0f + 6.0f * ((real)(tick - 5) - 0.5f))) < 2e-3f, "new shot", "it is not drawn between its kept places at tick", tick);
+		}
+	}
+
+	/* a step is gone on from only in the frame it was made in: a camera flying in the world that a script then sets
+	beside an object has made no step from that object yet */
+	begin();
+	for (tick = 0; tick < 12; tick++)
+	{
+		ticks_run(1);
+		ship_tick(0.0f);
+		if (tick == 0)
+			motion_camera_note(NONE, _motion_camera_event_script_set);
+		if (tick == 6)
+			script_object = SHIP;
+		frame(0.5f, 6.0f * (real)tick, 0.0f);
+		if (tick == 5 || tick == 6)
+			check(camera->step.draw == _motion_camera_draw_blend && !camera->carried, "frames", "the flight in the world is cut at tick", tick);
+		if (tick == 7)
+			check(camera->carried && camera->step.draw == _motion_camera_draw_cut_distance, "frames", "a first fast step from a carrier goes on from a step in the world", camera->step.draw);
+		if (tick == 8)
+			check(camera->carried && camera->step.draw == _motion_camera_draw_blend, "frames", "a flight from its carrier is cut on its second step", camera->step.draw);
+	}
+
+	puts(failures ? "FAILED" : "ok");
+	return failures != 0;
+}
+"""
+
+
+def test_a_steady_flight_is_motion(tmp_path):
+    result = run_camera(tmp_path, DRIVER)
+    assert result.returncode == 0 and result.stdout.endswith("ok\n"), result.stdout + result.stderr
+
+
+# each rule's line broken, and the case that must then fail
+MUTATIONS = {
+    "the step before is told to the verdict": (
+        "source", "pair.has_step_before = camera->has_previous && camera->step_known && camera->step_carrier == made_in;",
+        "pair.has_step_before = 0;", "flight: a steady flight was cut"),
+    "a step is per tick": (
+        "source", "\tmade.i *= per_tick;\n\tmade.j *= per_tick;\n\tmade.k *= per_tick;\n", "",
+        "flight: a steady flight was cut"),
+    "a step is gone on from only in its own frame": (
+        "source", "camera->step_known && camera->step_carrier == made_in;", "camera->step_known;",
+        "frames: a first fast step from a carrier goes on from a step in the world"),
+    "a noted cut's step is not a step to go on from": (
+        "source", "camera->step.draw != _motion_camera_draw_no_history && camera->step.draw != _motion_camera_draw_cut_event &&",
+        "camera->step.draw != _motion_camera_draw_no_history &&",
+        "new shot: a new shot flying from its first tick is cut"),
+    "a new shot's first step has nothing to break from": (
+        "source", "\tpair.new_shot = camera->has_previous && (draw_before == _motion_camera_draw_first ||",
+        "\tpair.new_shot = 0 && (draw_before == _motion_camera_draw_first ||",
+        "new shot: a new shot flying from its first tick is cut"),
+    "the change is between two steps as vectors": (
+        "source", "\tchange.i = made.i - camera->step_made.i;\n", "\tchange.i = fabsf(made.i) - fabsf(camera->step_made.i);\n",
+        "turned back: a flight that turns back is no cut"),
+}
+
+
+def test_each_flight_rule_has_a_case_that_fails_without_it(tmp_path, subtests):
+    for name, (*mutation, expected) in MUTATIONS.items():
+        with subtests.test(name):
+            folder = tmp_path / str(abs(hash(name)))
+            folder.mkdir()
+            result = run_camera(folder, DRIVER, tuple(mutation))
+            assert result.returncode != 0 and expected in result.stdout, result.stdout[:3000]

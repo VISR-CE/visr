@@ -516,7 +516,7 @@ MUTATIONS = {
         "kinds: a camera of the director's has no case in camera_carrier"),
     "a pair one carrier has is judged by the camera's place from it": (
         "source", "camera->carried = camera->has_previous && carrier && camera->previous_carrier == camera->latest_carrier;",
-        "camera->carried = FALSE;", "ride: a carrier's speed cut the camera"),
+        "camera->carried = FALSE;", "correction: the camera left its corrected carrier"),
     "a carried pair is drawn from the carrier as the frame draws it": (
         "source", "\tif (camera->carried && carrier)\n", "\tif (0)\n", "missed tick: on a carrier gathering speed"),
     "a carried pair goes with a carrier drawn whole for its pose": (

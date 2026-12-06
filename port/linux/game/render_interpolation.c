@@ -200,6 +200,12 @@ struct interpolated_camera
 	(motion_camera_note; enum motion_camera_event): taken by the next one
 	kept, which is then not blended from this one */
 	byte note;
+	/* the step the kept pair made, per tick, in the frame it was judged in
+	(step_carrier: the carrier of a carried pair, NONE for the world), for
+	the next pair to be judged against; step_known once a pair has made one */
+	real_vector3d step_made;
+	long step_carrier;
+	boolean step_known;
 };
 
 struct interpolated_first_person
@@ -2108,6 +2114,10 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	int event = camera->note;
 	real_vector3d forward = camera->previous.forward;
 	struct interpolated_object *carrier = object_record_at(camera->latest_carrier, interpolation_tick);
+	real_vector3d made = { 0.0f, 0.0f, 0.0f }, change;
+	real per_tick = ticks > 1 ? 1.0f / (real)ticks : 1.0f;
+	long made_in;
+	int draw_before = camera->step.draw;
 
 	pair.has_previous = camera->has_previous;
 	pair.ticks = ticks;
@@ -2129,17 +2139,47 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	camera->carried = camera->has_previous && carrier && camera->previous_carrier == camera->latest_carrier;
 	if (camera->carried)
 	{
-		pair.step_squared = distance_squared(&camera->previous_offset, &camera->latest_offset);
+		made.i = camera->latest_offset.x - camera->previous_offset.x;
+		made.j = camera->latest_offset.y - camera->previous_offset.y;
+		made.k = camera->latest_offset.z - camera->previous_offset.z;
 	}
-	else
+	else if (camera->has_previous)
 	{
-		pair.step_squared = camera->has_previous ?
-			distance_squared(&camera->previous.position, &camera->latest.position) : 0.0f;
+		made.i = camera->latest.position.x - camera->previous.position.x;
+		made.j = camera->latest.position.y - camera->previous.position.y;
+		made.k = camera->latest.position.z - camera->previous.position.z;
 	}
+	made_in = camera->carried ? camera->latest_carrier : NONE;
+	pair.step_squared = made.i * made.i + made.j * made.j + made.k * made.k;
+	/* the step against the one the pair before made, per tick and in the
+	same frame: a flight going on is no cut however fast (motion_verdict.h).
+	And whether the pair before was the start of a shot that the record
+	knew of, so that this step is the shot's first */
+	made.i *= per_tick;
+	made.j *= per_tick;
+	made.k *= per_tick;
+	pair.has_step_before = camera->has_previous && camera->step_known && camera->step_carrier == made_in;
+	change.i = made.i - camera->step_made.i;
+	change.j = made.j - camera->step_made.j;
+	change.k = made.k - camera->step_made.k;
+	pair.step_before_squared = pair.has_step_before ? camera->step_made.i * camera->step_made.i +
+		camera->step_made.j * camera->step_made.j + camera->step_made.k * camera->step_made.k : 0.0f;
+	pair.step_change_squared = pair.has_step_before ? change.i * change.i + change.j * change.j + change.k * change.k : 0.0f;
+	pair.new_shot = camera->has_previous && (draw_before == _motion_camera_draw_first ||
+		draw_before == _motion_camera_draw_no_history || draw_before == _motion_camera_draw_cut_event ||
+		draw_before == _motion_camera_draw_cut_carrier);
 	pair.turn_cosine = forward.i * camera->latest.forward.i +
 		forward.j * camera->latest.forward.j +
 		forward.k * camera->latest.forward.k;
 	camera->step = motion_camera_pair(&pair);
+	/* this pair's step, for the next: none from a pair that said it was no
+	motion (nothing kept, an event, the carrier's jump), whose step is the
+	way from one shot to another */
+	camera->step_known = camera->has_previous && camera->step.draw != _motion_camera_draw_first &&
+		camera->step.draw != _motion_camera_draw_no_history && camera->step.draw != _motion_camera_draw_cut_event &&
+		camera->step.draw != _motion_camera_draw_cut_carrier;
+	camera->step_made = made;
+	camera->step_carrier = made_in;
 	if (camera == &interpolated_cameras[0] && halo_frame_trace_enabled())
 	{
 		platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f (as kept %.2f) to %.2f %s share %.2f "
