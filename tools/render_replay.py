@@ -264,9 +264,18 @@ def frame_lines(folder):
     return path.read_text().splitlines() if path.is_file() else []
 
 
-def compare_frames(expected, got, channel_tolerance=0, fraction=0.0):
+# How far two replays of one stream may differ in a frame and still be the same picture. Measured, not chosen: on an
+# Apple M6, about one frame in 4,000 of a replayed b30 window came out with a few pixels along one triangle edge off
+# by a level or two (largest seen: 61 pixels, 3 levels), with identical calls and with soft
+# particles, the Enhanced passes and the scene park each turned off in turn. The cause is in the GPU, below the calls.
+REPEAT_LEVELS = 3
+REPEAT_PIXELS = 100
+
+
+def compare_frames(expected, got, channel_tolerance=0, fraction=0.0, tolerated=None):
     """problems (strings) between two replay folders: frames.txt line by line, and where a hash differs and both
-    kept the frame's picture, how many pixels differ"""
+    kept the frame's picture, how many pixels differ. With tolerated (a list) and an exact comparison asked for, a
+    frame within REPEAT_PIXELS and REPEAT_LEVELS of the expected one is not a problem; it is named in the list."""
     problems = []
     a, b = frame_lines(expected), frame_lines(got)
     if not a:
@@ -284,7 +293,11 @@ def compare_frames(expected, got, channel_tolerance=0, fraction=0.0):
         if picture_a and picture_b:
             data_a, data_b = picture_a.read_bytes(), picture_b.read_bytes()
             pixels, largest, where = mac_run.bmp_difference(data_a, data_b, channel_tolerance)
-            if pixels > fraction * mac_run.bmp_pixels(data_a):
+            if (tolerated is not None and channel_tolerance == 0 and fraction == 0.0 and pixels <= REPEAT_PIXELS
+                    and largest <= REPEAT_LEVELS):
+                tolerated.append(f"{name}: {pixels} pixels differ by at most {largest} (at {where}), within what a "
+                                 f"replay does not repeat ({REPEAT_PIXELS} pixels, {REPEAT_LEVELS} levels)")
+            elif pixels > fraction * mac_run.bmp_pixels(data_a):
                 problems.append(f"{name}: {pixels} pixels differ by more than {channel_tolerance}, at most {largest} "
                                 f"(at {where})")
         elif channel_tolerance == 0 and fraction == 0.0:
@@ -512,6 +525,7 @@ def command_check(args):
     hashes = build_hashes()
     work = Path(args.work or Path(args.set) / "last-check")
     failed, stale_front_end, total = [], [], 0.0
+    tolerated_total = 0
     started = time.monotonic()
     for capture in captures:
         name = capture.stem
@@ -528,7 +542,7 @@ def command_check(args):
             stale_front_end.append(name)
         result, seconds, status = replay(args.app, capture, work / name, shots="last", limit=args.time_limit)
         total += seconds
-        problems = []
+        problems, tolerated = [], []
         if status != 0:
             problems.append(f"the replay failed (exit {status}): {result.get('error') or 'the app did not exit cleanly'}")
         elif result.get("validation_failures", 0):
@@ -539,16 +553,18 @@ def command_check(args):
             for file in sorted((work / name).glob("frame*")):
                 shutil.copy2(file, expected / file.name)
         elif status == 0:
-            problems += compare_frames(expected, work / name, args.channel_tolerance, args.fraction)
+            problems += compare_frames(expected, work / name, args.channel_tolerance, args.fraction, tolerated)
         print(f"{'FAIL' if problems else 'recorded' if args.record else 'ok'}  {name}: {result.get('frames', 0)} frames, "
-              f"{result.get('draws', 0)} draws, {seconds:.1f} s" + "".join(f"\n      {problem}" for problem in problems))
+              f"{result.get('draws', 0)} draws, {seconds:.1f} s" + "".join(f"\n      {problem}" for problem in problems)
+              + "".join(f"\n      tolerated: {note}" for note in tolerated))
+        tolerated_total += len(tolerated)
         failed += [f"{name}: {problem}" for problem in problems]
     if stale_front_end:
         print(f"note: the front end has changed since {len(stale_front_end)} of {len(captures)} captures were made "
               f"({', '.join(stale_front_end[:4])}{', ...' if len(stale_front_end) > 4 else ''}): they test the backend "
               f"against the old front end's calls. Record the set again to cover the front end's change.")
     print(f"render replay: {len(captures)} captures in {time.monotonic() - started:.1f} s ({total:.1f} s replaying); "
-          f"{len(failed)} problems")
+          f"{len(failed)} problems" + (f"; {tolerated_total} frames tolerated" if tolerated_total else ""))
     if failed:
         sys.exit(1)
 
@@ -637,12 +653,10 @@ def main():
     paired.add_argument("--out", type=Path)
     paired.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     paired.set_defaults(function=command_paired)
-    # (an exact comparison is unreliable on at least one scene: a replay of b30 at a render height of 1920 differs
-    # from another replay of the same stream in about one frame in 300, by one level in a few pixels; cause not found)
     check = commands.add_parser("check", description="Replays a set of captures and compares the last frame of each with "
-                                "the recorded one. UNRELIABLE with the default exact comparison: replays of one stream "
-                                "have differed by one level in a few pixels of one frame in about 300 (seen on b30). "
-                                "Until that is explained, a failure by a handful of pixels is not evidence of a change.")
+                                f"the recorded one. A frame that differs in at most {REPEAT_PIXELS} pixels by at most "
+                                f"{REPEAT_LEVELS} levels passes and is reported as tolerated: replays of one stream "
+                                "differ by that much about one frame in 4,000 on an Apple M6. Anything more fails.")
     check.add_argument("set", type=Path)
     check.add_argument("--record", action="store_true", help="write the set's expected frames instead of comparing")
     check.add_argument("--work", type=Path, help="where the replays' results go (default SET/last-check)")

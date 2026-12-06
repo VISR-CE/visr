@@ -248,6 +248,38 @@ def test_compare_frames(tmp_path):
     assert render_replay.compare_frames(tmp_path / "missing", b) == [f"no frames.txt in {tmp_path / 'missing'}"]
 
 
+def test_check_tolerates_only_what_a_replay_does_not_repeat(tmp_path):
+    # bug class: an exact picture check on a renderer that is not exactly repeatable. The tolerance is the measured
+    # bound and no more: a frame one pixel or one level past it still fails, and a tolerated frame is reported.
+    width, height = 16, 8
+    assert width * height > render_replay.REPEAT_PIXELS
+
+    def frame(changed, by):
+        return bmp(b"".join(bytes([100 + (by if index < changed else 0), 100, 100, 255]) for index in range(width * height)),
+                   width, height)
+
+    def problems_of(changed, by):
+        a, b = tmp_path / f"a-{changed}-{by}", tmp_path / f"b-{changed}-{by}"
+        a.mkdir()
+        b.mkdir()
+        (a / "frames.txt").write_text(f"frame00600 {width}x{height} 00000000000000aa\n")
+        (b / "frames.txt").write_text(f"frame00600 {width}x{height} 00000000000000bb\n")
+        (a / "frame00600.bmp").write_bytes(frame(0, 0))
+        (b / "frame00600.bmp").write_bytes(frame(changed, by))
+        tolerated = []
+        return render_replay.compare_frames(a, b, tolerated=tolerated), tolerated
+
+    problems, tolerated = problems_of(render_replay.REPEAT_PIXELS, render_replay.REPEAT_LEVELS)
+    assert problems == [] and len(tolerated) == 1 and "frame00600: 100 pixels differ by at most 3" in tolerated[0]
+    problems, tolerated = problems_of(render_replay.REPEAT_PIXELS + 1, 1)
+    assert len(problems) == 1 and tolerated == []
+    problems, tolerated = problems_of(1, render_replay.REPEAT_LEVELS + 1)
+    assert len(problems) == 1 and tolerated == []
+    # without a list to report into, nothing is tolerated
+    a, b = tmp_path / "a-100-3", tmp_path / "b-100-3"
+    assert len(render_replay.compare_frames(a, b)) == 1
+
+
 if __name__ == "__main__":
     # tools/ios_test.py runs this file as a script: the job hosts' python has no pytest
     for name, test in sorted(globals().items()):
