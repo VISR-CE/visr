@@ -308,6 +308,7 @@ int main(void)
 		{
 			check(camera->step.draw == _motion_camera_draw_cut_carrier, "carrier jump", "a carrier put elsewhere does not cut its camera", camera->step.draw);
 			check(drawn == &observer, "carrier jump", "the camera on a carrier drawn at the latest tick is not the observer as it stands", drawn->position.x);
+			check(noted && !strcmp(noted, "cut"), "carrier jump", "the frame is not noted as a cut", 0);
 		}
 		if (tick == 4 || tick == 8)
 			check(camera->step.draw == _motion_camera_draw_blend && off_carrier(drawn, SHIP, &seat) < 2e-4, "carrier jump", "the camera is not blended on its carrier at tick", tick);
@@ -383,7 +384,7 @@ int main(void)
 	check(fabs(drawn->position.x - (before.x + at.x) / 2) < 2e-4, "carrier change", "blended in the world, the camera is not halfway at", drawn->position.x);
 
 	/* a camera with nothing kept (the first frame of a level, or the first after a menu) on a carrier that has been
-	flying: the observer as it stands, on the carrier as drawn */
+	flying: the observer as it stands, on the carrier as drawn; and each is noted for what it is, not as a cut */
 	begin();
 	for (tick = 0; tick < 6; tick++)
 	{
@@ -393,6 +394,7 @@ int main(void)
 	at = beside(SHIP, &seat);
 	drawn = frame(0.5f, &at);
 	check(camera->step.draw == _motion_camera_draw_first && off_carrier(drawn, SHIP, &seat) < 2e-4, "first", "a first camera is drawn off its carrier by", off_carrier(drawn, SHIP, &seat));
+	check(noted && !strcmp(noted, "first"), "first", "a first camera is not noted as one", 0);
 	for (tick = 0; tick < MOTION_CAMERA_MAXIMUM_TICKS + 1; tick++)
 	{
 		tick_begin();
@@ -401,6 +403,7 @@ int main(void)
 	at = beside(SHIP, &seat);
 	drawn = frame(0.5f, &at);
 	check(camera->step.draw == _motion_camera_draw_no_history && off_carrier(drawn, SHIP, &seat) < 2e-4, "old", "a camera kept long ago is drawn off its carrier by", off_carrier(drawn, SHIP, &seat));
+	check(noted && !strcmp(noted, "no-history"), "old", "a camera kept long ago is not noted as one", 0);
 
 	puts(failures ? "FAILED" : "ok");
 	return failures != 0;
@@ -463,6 +466,9 @@ MUTATIONS = {
     "a cut camera rides its carrier as drawn": (
         "source", "if (carrier && memcmp(&root_drawn, &root_latest, sizeof(root_drawn)))", "if (0)",
         "own cut: a cut camera is drawn off its carrier"),
+    "a camera with nothing kept is noted for what it is": (
+        "source", 'motion_camera_draw_is_cut(camera->step.draw) ? "cut" : motion_camera_draw_name(camera->step.draw),',
+        '"cut",', "first: a first camera is not noted as one"),
     "the earlier place from the carrier is brought one tick back": (
         "source", "\tpoint_lerp(&camera->previous_offset, &camera->latest_offset, share, &camera->previous_offset);\n", "",
         "tracking: a camera moving along its carrier"),

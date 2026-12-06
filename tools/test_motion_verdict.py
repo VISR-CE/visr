@@ -1232,6 +1232,9 @@ int main(void)
 			pair.ticks = ticks;
 			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_carrier, "camera carrier", "a carrier's jump does not cut a still camera, at ticks", (double)ticks);
 		}
+		check(motion_camera_draw_is_cut(_motion_camera_draw_cut_carrier) && !motion_camera_draw_is_cut(_motion_camera_draw_first) &&
+			!motion_camera_draw_is_cut(_motion_camera_draw_no_history) && !motion_camera_draw_is_cut(_motion_camera_draw_blend),
+			"camera carrier", "which draws are cuts", 0);
 		pair.ticks = MOTION_CAMERA_MAXIMUM_TICKS + 1;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_no_history, "camera carrier", "an old pair on a carrier that jumped is no history", 0);
 		pair.ticks = 1;

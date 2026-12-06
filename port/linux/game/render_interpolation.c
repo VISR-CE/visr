@@ -2253,7 +2253,10 @@ static struct observer_result const *render_interpolation_blended_camera(
 		}
 		if (local_player_index == 0 && halo_frame_trace_enabled())
 			trace_camera(camera, drawn, motion_camera_draw_name(camera->step.draw));
-		camera_noted(halo_stereo_head_yaw_taken(), "cut", camera_facing_posed(local_player_index));
+		/* ("cut", or with nothing kept before, why not) */
+		camera_noted(halo_stereo_head_yaw_taken(),
+			motion_camera_draw_is_cut(camera->step.draw) ? "cut" : motion_camera_draw_name(camera->step.draw),
+			camera_facing_posed(local_player_index));
 		return drawn;
 	}
 

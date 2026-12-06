@@ -375,6 +375,13 @@ static inline const char *motion_camera_draw_name(int draw)
 	return draw >= 0 && draw < NUMBER_OF_MOTION_CAMERA_DRAWS ? names[draw] : "?";
 }
 
+/* a cut, as against a camera with nothing kept to blend from */
+static inline int motion_camera_draw_is_cut(int draw)
+{
+	return draw == _motion_camera_draw_cut_distance || draw == _motion_camera_draw_cut_turn ||
+		draw == _motion_camera_draw_cut_carrier;
+}
+
 /* two kept cameras */
 struct motion_camera_pair
 {

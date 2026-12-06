@@ -398,7 +398,8 @@ yaw the look has taken so far, all told (radians, left positive, wrapped to
 And, as render_interpolation.c hands main.c player one's camera each frame,
 the head yaw that camera holds (as that sum read when it was posed), the
 blend between ticks it drew (0 to 1), and how it made the camera ("blended",
-"direct", "cut", "live"): halo_stereo_head_orient takes the head yaw the
+"direct", "cut", "live", or "first" or "no-history" for a camera with nothing
+kept to blend from): halo_stereo_head_orient takes the head yaw the
 camera holds out of it, and debug.head_yaw_log logs all three. A frame
 without the call (no player camera) counts its camera as holding all the
 look took */
