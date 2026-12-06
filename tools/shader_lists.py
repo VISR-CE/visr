@@ -23,8 +23,9 @@ first with `shader-record close` (runbooks/benchmark-results.md, "Extract and ha
 The shared lists (shared.txt and shared-stereo.txt: the draws that do not depend on the map, warmed at launch and
 with every map) are merged by `merge-shared` alone, from compile proof folders (tools/compile_proof.py --shared),
 and only when those hold a run in every graphics mode, in mono and in stereo: a shared list recorded in one mode
-lacks what the others draw before a map is loaded (Hardcore rebuilds a border the others do not). `merge` refuses a
-folder that would add to a shared list.
+lacks what the others draw before a map is loaded (Hardcore rebuilds a border the others do not). Once the proof
+folders cover that, other folders (a device's harvest) may be given with them and their shared lines are merged too.
+`merge` merges the maps' lists and leaves a shared list's new lines out, saying so.
 """
 import argparse
 import shutil
@@ -122,8 +123,11 @@ def shared_coverage_missing(cases):
 
 
 def merge_shared(folders, lists=LISTS):
-    """adds what compile proof runs recorded under the shared lists' names, closed against the lists; refuses a
-    recording set that lacks a graphics mode in mono or in stereo. Returns how many lines each shared list gained"""
+    """adds what runs recorded under the shared lists' names, closed against the lists. The compile proof folders
+    among `folders` must hold a run in every graphics mode, in mono and in stereo, or nothing is merged; any other
+    folder (a device's harvest, a run's --out folder) then adds its shared lines too. Returns how many lines each
+    shared list gained"""
+    folders = [Path(folder) for folder in folders]
     cases = [case for folder in folders for case in proof_cases(folder)]
     missing = shared_coverage_missing(cases)
     if missing:
@@ -131,10 +135,13 @@ def merge_shared(folders, lists=LISTS):
                  f"mode, in mono and in stereo, and these have none of: "
                  + ", ".join(f"{mode} {kind}" for mode, kind in missing)
                  + " (record with tools/compile_proof.py --shared)")
+    proofs = {case.parent for _mode, _kind, case in cases}
+    sources = [case / "runner/shader-lists" for _mode, _kind, case in cases]
+    sources += [recorded_lists(folder)[0].parent for folder in folders if folder not in proofs]
     with tempfile.TemporaryDirectory(prefix="visr-shader-lists-shared-") as temporary:
         deltas = []
-        for index, (_mode, _kind, case) in enumerate(cases):
-            recorded = [path for path in (case / "runner/shader-lists").glob("*.txt") if path.name in shared_names()]
+        for index, source in enumerate(sources):
+            recorded = [path for path in source.glob("*.txt") if path.name in shared_names()]
             if recorded:
                 delta = Path(temporary) / f"delta{index}"
                 delta.mkdir()
@@ -150,17 +157,32 @@ def merge_shared(folders, lists=LISTS):
 
 
 def merge(folders, lists=LISTS, shared=False):
-    """adds the folders' lines to the lists; returns how many each map gained. A folder that would add to a shared
-    list is refused unless the caller is merge_shared, which has checked the recording set"""
+    """adds the folders' lines to the lists; returns how many each map gained. A shared list's new lines are left
+    out, with a line saying so, unless the caller is merge_shared, which has checked the recording set: the maps'
+    lists are merged either way"""
     folders = [recorded_lists(folder)[0].parent for folder in folders]
-    if not shared:
-        adding = sorted({path.name for folder in folders for path in folder.glob("*.txt")
-                         if path.name in shared_names() and read_lines(path) - read_lines(lists / path.name)})
-        if adding:
-            sys.exit(f"shader_lists: {lists} left unchanged: {', '.join(adding)} is merged by merge-shared, from "
-                     f"compile proof runs in every graphics mode, in mono and in stereo")
     gained = {}
     with tempfile.TemporaryDirectory(prefix="visr-shader-lists-") as temporary:
+        if not shared:
+            kept = []
+            for index, folder in enumerate(folders):
+                skipped = sorted(path.name for path in folder.glob("*.txt")
+                                 if path.name in shared_names() and read_lines(path) - read_lines(lists / path.name))
+                if not skipped:
+                    kept.append(folder)
+                    continue
+                print(f"{folder}: {', '.join(skipped)} not merged here: a shared list is merged by merge-shared, with "
+                      f"compile proof runs in every graphics mode, in mono and in stereo")
+                maps = Path(temporary) / f"maps{index}"
+                maps.mkdir()
+                for path in folder.glob("*.txt"):
+                    if path.name not in skipped:
+                        shutil.copyfile(path, maps / path.name)
+                if any(maps.iterdir()):
+                    kept.append(maps)
+            folders = kept
+            if not folders:
+                return gained
         staged = Path(temporary) / "out"
         run_tool(["merge", "--out", str(staged), str(lists), *map(str, folders)], lists)
         for name, (before, after) in install(staged, lists).items():

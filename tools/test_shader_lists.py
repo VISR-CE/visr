@@ -253,20 +253,41 @@ def test_a_recording_set_may_span_proof_folders_and_a_headset_run_is_stereo(tmp_
             shader_lists.proof_cases(shared_proof(tmp_path / "idle", [("a30-idle", "classic", "head-late")]))] == [("classic", "stereo")]
 
 
-def test_the_plain_merge_refuses_to_add_to_a_shared_list(tmp_path):
-    """the way around the check: a run's folder merged by hand. A shared list already holding the lines is no change
-    and passes, and a map's list beside it is not merged either when the shared one is refused"""
+def test_the_plain_merge_leaves_a_shared_lists_new_lines_out_and_merges_the_maps(tmp_path, capsys):
+    """the way around the check: a run's folder merged by hand. The maps' lists are merged, the shared list's new
+    lines are not, and the merge says so; a shared list already holding the lines is no change"""
     lists = tmp_path / "lists"
     recorded = tmp_path / "run/runner/shader-lists"
     recorded.mkdir(parents=True)
     (recorded / "shared.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
     (recorded / "a10.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
-    with pytest.raises(SystemExit) as refused:
-        shader_lists.merge([tmp_path / "run"], lists)
-    assert "shared.txt is merged by merge-shared" in str(refused.value)
-    assert not lists.exists()
+    assert shader_lists.merge([tmp_path / "run"], lists) == {"a10": 3}
+    assert "shared.txt not merged here" in capsys.readouterr().out
+    assert entries(lists / "a10.txt") == [VS, PS, PIPELINE] and not (lists / "shared.txt").exists()
+    # (a folder that holds a shared list alone merges nothing, and is not an error)
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    (alone / "shared.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
+    assert shader_lists.merge([alone], lists) == {}
     shader_lists.merge_shared([shared_proof(tmp_path / "proof", EVERY_MODE)], lists)
-    assert shader_lists.merge([tmp_path / "run"], lists)["a10"] == 3
+    capsys.readouterr()
+    assert shader_lists.merge([tmp_path / "run"], lists).get("shared", 0) == 0
+    assert "not merged here" not in capsys.readouterr().out
+
+
+def test_a_harvest_folder_adds_to_a_shared_list_only_beside_a_full_recording(tmp_path):
+    """a device's harvest (a folder of MAP.txt files) is no proof folder: its shared lines are merged once the
+    proof folders given with it hold every mode in mono and in stereo, and never by themselves"""
+    lists = tmp_path / "lists"
+    harvest = tmp_path / "harvest"
+    harvest.mkdir()
+    (harvest / "shared.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
+    with pytest.raises(SystemExit) as refused:
+        shader_lists.merge_shared([harvest], lists)
+    assert "hardcore mono" in str(refused.value) and not lists.exists()
+    proof = shared_proof(tmp_path / "proof", EVERY_MODE, text="# nothing recorded\n")
+    assert shader_lists.merge_shared([proof, harvest], lists) == {"shared": 3}
+    assert entries(lists / "shared.txt") == [VS, PS, PIPELINE]
 
 
 def test_the_proofs_shared_recording_set_covers_what_the_merge_asks_for(tmp_path):
