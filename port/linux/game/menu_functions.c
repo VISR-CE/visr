@@ -3518,9 +3518,7 @@ static boolean map_list_initialize(struct widget_instance *list)
 	char const *const *names;
 	short last_used = 0;
 
-	/* (debug.menu_open_host: a host's maps, with no server, for screenshots) */
-	map_list.hosting = (global_network_game_server_get() != NULL && !network_game_is_splitscreen_local()) ||
-		config_boolean("debug.menu_open_host");
+	map_list.hosting = global_network_game_server_get() != NULL && !network_game_is_splitscreen_local();
 	/* (the maps folders looked for again as the list opens) */
 	custom_edition_maps_look_again();
 	map_list.map_count = ui_widget_port_multiplayer_maps(&names, &last_used);
@@ -4902,38 +4900,24 @@ static void map_tabs_restart(short last_used)
 typedef char map_tabs_kind_order[MAP_KIND_SINGLEPLAYER == 0 && MAP_KIND_MULTIPLAYER == 1 &&
 	MAP_KIND_CUSTOM_SINGLEPLAYER == 2 && MAP_KIND_CUSTOM_MULTIPLAYER == 3 ? 1 : -1];
 
-static int map_tabs_variant(void)
-{
-	long variant = config_integer("debug.map_picker_chips");
-
-	return variant == HALO_MAP_TABS_CAMPAIGN_DISABLED || variant == HALO_MAP_TABS_FAMILY_HIDDEN ? (int)variant :
-		HALO_MAP_TABS_OFF;
-}
-
 /* the chip row over the Map screen's strip while debug.map_picker_chips asks for it, else NULL */
 static struct widget_instance *map_tabs_row(struct widget_instance *list)
 {
-	return map_tabs_variant() != HALO_MAP_TABS_OFF && map_grid(list) ? chip_row_above(screen_of(list), list) : NULL;
+	return config_integer("debug.map_picker_chips") == 1 && map_grid(list) ? chip_row_above(screen_of(list), list) : NULL;
 }
 
 static struct halo_map_tabs_context map_tabs_context(void)
 {
 	struct halo_map_tabs_context context;
 
-	context.hosting = map_list.hosting;
-	context.variant = map_tabs_variant();
 	context.custom_campaign = custom_edition_maps_count(TRUE);
 	context.custom_multiplayer = custom_edition_maps_count(FALSE);
 	return context;
 }
 
-/* the choice remembered for the next visit, while hosting (a visit that offers one family leaves it alone) */
+/* the choice remembered for the next visit */
 static void map_tabs_remember(void)
 {
-	struct halo_map_tabs_context context = map_tabs_context();
-
-	if (!halo_map_tabs_remembers(&context))
-		return;
 	config_write("game.map_family", halo_map_tabs_name(HALO_MAP_TABS_FAMILY, map_tabs.group[HALO_MAP_TABS_FAMILY].selected));
 	config_write("game.map_source", halo_map_tabs_name(HALO_MAP_TABS_SOURCE, map_tabs.group[HALO_MAP_TABS_SOURCE].selected));
 }

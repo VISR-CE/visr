@@ -1137,12 +1137,12 @@ static const struct config_setting config_settings[] =
 		"as the game's own maps' are before they run; false refuses them\n"
 		"(docs/custom_edition_caches.md).", _tier_player },
 	{ "game.map_family", _config_string, "\"\"", "HALO_MAP_FAMILY", _environment_value, _platform_all,
-		"The Map screen's maps when hosting a game, as last chosen there:\n"
-		"\"campaign\" or \"multiplayer\"; empty for the first visit's (multiplayer).\n"
+		"The Map screen's maps, as last chosen there: \"campaign\" or\n"
+		"\"multiplayer\"; empty for the first visit's (multiplayer).\n"
 		"Only with debug.map_picker_chips.", _tier_player, "|campaign|multiplayer" },
 	{ "game.map_source", _config_string, "\"\"", "HALO_MAP_SOURCE", _environment_value, _platform_all,
-		"The Map screen's maps when hosting a game, as last chosen there:\n"
-		"\"original\" or \"custom\" (custom_maps); empty for the first visit's\n"
+		"The Map screen's maps, as last chosen there: \"original\" or \"custom\"\n"
+		"(custom_maps); empty for the first visit's\n"
 		"(original). Only with debug.map_picker_chips.", _tier_player, "|original|custom" },
 	{ "display.first_person_legs", _config_boolean, "false", "HALO_FIRST_PERSON_LEGS", _environment_value, _platform_all,
 		"Your own legs in first person, seen looking down: your body as others\n"
@@ -2019,11 +2019,7 @@ static const struct config_setting config_settings[] =
 	{ "debug.map_picker_chips", _config_integer, "0", "HALO_MAP_PICKER_CHIPS", _environment_value, _platform_all,
 		"The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or\n"
 		"CUSTOM) in the map-kind chooser's place, for comparing: 0 (default) the\n"
-		"chooser; 1 the chip row, CAMPAIGN disabled where only multiplayer maps can\n"
-		"be hosted; 2 the chip row, the CAMPAIGN and MULTIPLAYER chips hidden there." },
-	{ "debug.menu_open_host", _config_boolean, "false", "HALO_MENU_OPEN_HOST", _environment_value, _platform_all,
-		"With debug.menu_open on the Map screen, list its maps as a network host's\n"
-		"(campaign maps too), though no game is hosted (for screenshots)." },
+		"chooser; 1 the chip row." },
 	{ "debug.menu_open_coop", _config_boolean, "false", "HALO_MENU_OPEN_COOP", _environment_value, _platform_all,
 		"With debug.menu_open on Server Setup, show it as a co-op host's, though\n"
 		"no game is hosted (for screenshots)." },

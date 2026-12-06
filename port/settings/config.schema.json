@@ -3527,19 +3527,8 @@
         "map_picker_chips": {
           "type": "integer",
           "default": 0,
-          "description": "The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM) in the map-kind chooser's place, for comparing: 0 (default) the chooser; 1 the chip row, CAMPAIGN disabled where only multiplayer maps can be hosted; 2 the chip row, the CAMPAIGN and MULTIPLAYER chips hidden there.",
+          "description": "The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM) in the map-kind chooser's place, for comparing: 0 (default) the chooser; 1 the chip row.",
           "x-environment": "HALO_MAP_PICKER_CHIPS",
-          "x-environment-style": "value",
-          "x-platforms": [
-            "apple",
-            "desktop"
-          ]
-        },
-        "menu_open_host": {
-          "type": "boolean",
-          "default": false,
-          "description": "With debug.menu_open on the Map screen, list its maps as a network host's (campaign maps too), though no game is hosted (for screenshots).",
-          "x-environment": "HALO_MENU_OPEN_HOST",
           "x-environment-style": "value",
           "x-platforms": [
             "apple",
@@ -5381,7 +5370,7 @@
         "map_family": {
           "type": "string",
           "default": "",
-          "description": "The Map screen's maps when hosting a game, as last chosen there: \"campaign\" or \"multiplayer\"; empty for the first visit's (multiplayer). Only with debug.map_picker_chips.",
+          "description": "The Map screen's maps, as last chosen there: \"campaign\" or \"multiplayer\"; empty for the first visit's (multiplayer). Only with debug.map_picker_chips.",
           "x-environment": "HALO_MAP_FAMILY",
           "x-environment-style": "value",
           "x-platforms": [
@@ -5398,7 +5387,7 @@
         "map_source": {
           "type": "string",
           "default": "",
-          "description": "The Map screen's maps when hosting a game, as last chosen there: \"original\" or \"custom\" (custom_maps); empty for the first visit's (original). Only with debug.map_picker_chips.",
+          "description": "The Map screen's maps, as last chosen there: \"original\" or \"custom\" (custom_maps); empty for the first visit's (original). Only with debug.map_picker_chips.",
           "x-environment": "HALO_MAP_SOURCE",
           "x-environment-style": "value",
           "x-platforms": [

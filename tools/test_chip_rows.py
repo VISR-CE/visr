@@ -198,14 +198,13 @@ static void usnprintf(wchar_t *text, int size, wchar_t const *format, ...)
 static struct widget_instance *screen_of(struct widget_instance *w) { while (w->parent) w=w->parent; return w; }
 /* the config: the two remembered tabs and the debug variant */
 static char family[16], source_tab[16];
-static long variant = HALO_MAP_TABS_CAMPAIGN_DISABLED;
-static long config_integer(char const *name) { assert(!strcmp(name,"debug.map_picker_chips")); return variant; } /* fake: the probe's variant */
+static long config_integer(char const *name) { assert(!strcmp(name,"debug.map_picker_chips")); return 1; } /* fake: the chip row on */
 static char const *config_string(char const *name) { return !strcmp(name,"game.map_family") ? family : source_tab; } /* fake: the probe's remembered tabs */
 static int config_write(char const *name, char const *value) { snprintf(!strcmp(name,"game.map_family") ? family : source_tab, 16, "%s", value); return 1; } /* fake: remembers the tabs */
 /* the map lists: 10 levels, 13 multiplayer maps, and the custom maps the probe sets */
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
 enum { MAP_STEP_MAPS, MAP_STEP_DIFFICULTIES };
-static struct { short kind, step; boolean hosting; short map_count, first, chosen; } map_list;
+static struct { short kind, step; short map_count, first, chosen; } map_list;
 static short customs[2];
 static short custom_edition_maps_count(boolean campaign) { return customs[campaign ? 1 : 0]; }
 static short map_kind_count(short kind, short count)
@@ -272,8 +271,8 @@ int main(void)
 {
     short kind;
 
-    /* hosting, nothing remembered, no custom maps: MULTIPLAYER and ORIGINAL, CUSTOM disabled */
-    map_list.hosting = TRUE; map_list.map_count = 13;
+    /* nothing remembered, no custom maps: MULTIPLAYER and ORIGINAL, CUSTOM disabled */
+    map_list.map_count = 13;
     make_screen();
     kind = map_tabs_update(&list, &row);
     assert(kind == MAP_KIND_MULTIPLAYER && map_list.kind == MAP_KIND_MULTIPLAYER);
@@ -288,14 +287,17 @@ int main(void)
     make_screen();
     kind = map_tabs_update(&list, &row);
     assert(kind == MAP_KIND_CUSTOM_SINGLEPLAYER && frame(0) == 1 && frame(1) == 0 && frame(2) == 0 && frame(3) == 1);
-    /* not hosting, the family group hidden: the remembered CAMPAIGN falls back to MULTIPLAYER, CUSTOM (none of that
-    family) to ORIGINAL; the family chips hide and the source chips move into their room; nothing is written */
-    map_list.hosting = FALSE; variant = HALO_MAP_TABS_FAMILY_HIDDEN;
+    /* the remembered CUSTOM with its last custom campaign map gone: ORIGINAL; every chip shows where it was laid out */
+    customs[1] = 0;
     make_screen();
     kind = map_tabs_update(&list, &row);
-    assert(kind == MAP_KIND_MULTIPLAYER && !chips[0].visible && !chips[1].visible && chips[2].visible);
-    assert(chips[2].horizontal_offset == 48 && chips[3].horizontal_offset == 148);
-    assert(!strcmp(family, "campaign") && !strcmp(source_tab, "custom"));
+    assert(kind == MAP_KIND_SINGLEPLAYER && frame(0) == 1 && frame(2) == 1 && frame(3) == HALO_UI_CHIP_FRAME_DISABLED);
+    for (int i=0;i<4;i++) assert(chips[i].visible && chips[i].horizontal_offset == 48+100*i+(i>=2?16:0));
+    /* A on MULTIPLAYER: its maps from the first, the focus kept on the row, and the choice remembered */
+    map_list_up_out(&list);
+    assert(chip_select(&chips[1]) && map_list.kind == MAP_KIND_MULTIPLAYER && map_list.chosen == 0);
+    assert(screen.focused_child == &row && row.focused_child == &chips[1]);
+    assert(!strcmp(family, "multiplayer") && !strcmp(source_tab, "original"));
     printf("map tabs start: ok\n");
     return 0;
 }
@@ -307,7 +309,7 @@ def test_the_map_screen_row_starts_on_its_first_update(tmp_path=None):
     row, so the list's "created" handler cannot find the row; the row starts on its first update instead. The probe
     makes the screen in the engine's order and checks the first update starts the row (selection from the remembered
     tabs or the defaults, CUSTOM disabled with no custom maps), that Up from the strip reaches it, that later updates
-    do not start it again, and that the hidden family group gives its room to the source group."""
+    do not start it again, and that A on a tab lists its maps from the first and remembers the choice."""
     import subprocess
     import tempfile
 

@@ -6,15 +6,14 @@ The Map screen's chip row (LAYOUTS.md "chip row"; spec 2026-12-05 chip tabs, lay
 from one source, so a list never mixes families. These are the row's rules over halo_ui_chip_row.h's state; the Map
 screen's code (port/linux/game/menu_functions.c) applies them, and port/ios/tests/menu_map_tabs_probe.c checks them.
 
-- CAMPAIGN is enabled only while this machine hosts a network game (co-op needs one); elsewhere the family group is
-  shown with CAMPAIGN disabled, or hidden (debug.map_picker_chips 1 or 2: both go on the boards for a decision).
+- The Map screen only opens while this machine hosts a game (every CREATE path and the host's postgame map pick), so
+  both families can always be chosen.
 - CUSTOM is enabled when the chosen family has custom maps; a family chosen with none while CUSTOM is selected selects
   ORIGINAL (halo_ui_chip_row_settle).
 - The family chip only filters the list: the map chosen still decides whether the hosted game is co-op, and the map's
   family is checked against the chip (halo_map_tabs_family_agrees) when it is chosen.
-- The starting selection is the last one made while hosting (game.map_family and game.map_source); a remembered tab
-  that is disabled now falls back to its group's first enabled tab. With nothing remembered: MULTIPLAYER and ORIGINAL.
-  A visit that is not hosting never writes them.
+- The starting selection is the last one made (game.map_family and game.map_source); a remembered CUSTOM that is
+  disabled now falls back to ORIGINAL. With nothing remembered: MULTIPLAYER and ORIGINAL.
 
 Pure state, no engine types.
 */
@@ -30,16 +29,10 @@ enum { HALO_MAP_TABS_FAMILY, HALO_MAP_TABS_SOURCE, HALO_MAP_TABS_GROUPS };
 enum { HALO_MAP_TABS_CAMPAIGN, HALO_MAP_TABS_MULTIPLAYER };
 enum { HALO_MAP_TABS_ORIGINAL, HALO_MAP_TABS_CUSTOM };
 
-/* debug.map_picker_chips: off (the map-kind chooser), or the chip row with CAMPAIGN disabled, or the family group
-hidden, where this machine is not hosting */
-enum { HALO_MAP_TABS_OFF, HALO_MAP_TABS_CAMPAIGN_DISABLED, HALO_MAP_TABS_FAMILY_HIDDEN };
-
-/* what the row's state is decided from */
+/* what the row's state is decided from: the custom maps of each family */
 struct halo_map_tabs_context
 {
-	int hosting;                /* this machine hosts a network game */
-	int variant;                /* debug.map_picker_chips */
-	int custom_campaign;        /* the custom maps of each family */
+	int custom_campaign;
 	int custom_multiplayer;
 };
 
@@ -63,23 +56,15 @@ static inline int halo_map_tabs_campaign(struct halo_ui_chip_row const *row)
 	return row->group[HALO_MAP_TABS_FAMILY].selected == HALO_MAP_TABS_CAMPAIGN;
 }
 
-/* Which tabs are enabled and whether the family group shows, from the context; a selection on a tab disabled now
-moves to its group's first enabled tab, the family first (CUSTOM's state follows the family chosen). Returns a bit
-for each group whose selection moved. */
+/* Which tabs are enabled, from the context: both families always, CUSTOM when the family chosen has custom maps; a
+CUSTOM selected that is disabled now moves to ORIGINAL. Returns a bit for each group whose selection moved. */
 static inline unsigned halo_map_tabs_apply(struct halo_ui_chip_row *row, struct halo_map_tabs_context const *context)
 {
-	unsigned moved;
-
-	row->group[HALO_MAP_TABS_FAMILY].enabled = (context->hosting ? 1u << HALO_MAP_TABS_CAMPAIGN : 0u) |
-		1u << HALO_MAP_TABS_MULTIPLAYER;
-	row->hidden = !context->hosting && context->variant == HALO_MAP_TABS_FAMILY_HIDDEN ? 1u << HALO_MAP_TABS_FAMILY : 0u;
-	/* (the source group whole while the family settles, so only the family's selection can move here) */
-	row->group[HALO_MAP_TABS_SOURCE].enabled = 3u;
-	moved = halo_ui_chip_row_settle(row);
+	row->group[HALO_MAP_TABS_FAMILY].enabled = 1u << HALO_MAP_TABS_CAMPAIGN | 1u << HALO_MAP_TABS_MULTIPLAYER;
 	row->group[HALO_MAP_TABS_SOURCE].enabled = 1u << HALO_MAP_TABS_ORIGINAL |
 		((halo_map_tabs_campaign(row) ? context->custom_campaign : context->custom_multiplayer) > 0 ?
 		1u << HALO_MAP_TABS_CUSTOM : 0u);
-	return moved | halo_ui_chip_row_settle(row);
+	return halo_ui_chip_row_settle(row);
 }
 
 /* The kind of map the strip lists, in the map lists' order (menu_functions.c MAP_KIND_*): the campaign's levels, the
@@ -122,13 +107,6 @@ static inline void halo_map_tabs_start(struct halo_ui_chip_row *row, struct halo
 	if (source >= 0 && source < 2)
 		row->group[HALO_MAP_TABS_SOURCE].selected = source;
 	halo_map_tabs_apply(row, context);
-}
-
-/* whether a choice made in this context is remembered: only while hosting, so a visit that offers one family leaves
-the hosting choice alone */
-static inline int halo_map_tabs_remembers(struct halo_map_tabs_context const *context)
-{
-	return context->hosting;
 }
 
 /* whether a map chosen (a campaign map or not) is of the family the chip says */
