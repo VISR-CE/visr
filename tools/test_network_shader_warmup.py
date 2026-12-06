@@ -16,11 +16,8 @@ from probekit import source as probe_source  # noqa: E402
 def test_network_maps_select_shader_capture_before_the_first_frame(tmp_path):
     loader = probe_source.function("source/networking/network_game_manager.c", "network_game_create_game_objects")
     warm = probe_source.function("port/linux/src/d3d8_device.c", "halo_shader_list_warm")
-    # Keep the real basename selection and disabled-GPU return. The rest compiles
-    # GPU programs, which this engine-boundary probe does not have a device for.
-    warm = warm[:warm.index("\t/* a run that dumps")] + "}\n"
-    # (its declarations name how many shared lists it reads)
-    warm = probe_source.macro("port/linux/src/d3d8_device.c", "SHADER_LIST_SHARED_COUNT") + "\n" + warm
+    # The map's own part, with the real basename selection. The list warm it ends in compiles GPU programs, which
+    # this engine-boundary probe does not have a device for: a stub stands for it.
     program = r'''
 #include <assert.h>
 #include <stdio.h>
@@ -44,7 +41,8 @@ struct network_game {
     struct { boolean game_objects_loaded; } local_data;
     struct network_player players[NETWORK_GAME_PLAYER_SLOTS];
 };
-static struct { char map[256]; unsigned long alias_count; BOOL roles_listed; } shader_list;
+static struct { char map[256]; unsigned long alias_count; BOOL roles_listed, shared_current; } shader_list;
+static unsigned long shader_list_warm_lists(void) { return 0; }
 static struct { int gl_ready; } device;
 static struct { int msl; } shader_dialect;
 static int connection, load_ok, spawn_ok, initialized, spawned;

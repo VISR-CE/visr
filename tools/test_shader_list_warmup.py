@@ -25,7 +25,8 @@ def entries(vertex_hash, pixel_byte):
 
 def test_captured_pipelines_warm_from_bundled_and_local_records():
     source = SOURCE.read_text()
-    actual = probe_source.enumeration_in(source, "HUD_LAYER_FORM_EXACT") + "\n" + "\n".join(probe_source.macro_in(source, name) for name in ("SHADER_LIST_SHARED", "SHADER_LIST_SHARED_STEREO", "SHADER_LIST_SHARED_COUNT")) + "\n" + "\n".join(probe_source.function_in(source, name) for name in (
+    actual = probe_source.enumeration_in(source, "HUD_LAYER_FORM_EXACT") + "\n" + "\n".join(probe_source.macro_in(source, name) for name in ("SHADER_LIST_SHARED", "SHADER_LIST_SHARED_STEREO", "SHADER_LIST_SHARED_COUNT",
+                                                                    "SHADER_LIST_LAUNCH_WAIT_MILLISECONDS")) + "\n" + "\n".join(probe_source.function_in(source, name) for name in (
         "hex_digit",
         "hex_bytes",
         "shader_list_program",
@@ -40,6 +41,8 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_pipeline_read",
         "per_pixel_lighting",
         "halo_shader_list_warm",
+        "shader_list_warm_lists",
+        "shader_list_warm_launch",
     ))
     host_prepare = probe_source.function_in(source, "shader_list_host_prepare")
     hdr_flags = "".join(probe_source.macro("port/linux/src/xgpu.h", name) + "\n" for name in (
@@ -50,6 +53,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include "gpu.h"
@@ -101,7 +105,10 @@ static struct {
     struct { uint64_t hash; gpu_shader shader; } *aliases;
     unsigned long alias_count, alias_capacity;
     BOOL roles_listed;
+    BOOL shared_current, warmed_once;
 } shader_list;
+static unsigned long shader_list_warm_lists(void);
+uint32_t gpu_compiles_outstanding(void) { return 0; }
 static struct { int gl_ready; unsigned long frame; } device;
 static struct { int msl; } shader_dialect;
 static struct { int vertex_bgra; int ambient_occlusion; int soft_particles; } device_capabilities;
@@ -191,9 +198,10 @@ static unsigned int read_file(const char *path, unsigned char **bytes) {
 /* (the shared lists are their own files beside the map's, as in the bundle: none unless the case wrote one) */
 static unsigned char *stub_shared_text[2];
 static uint32_t stub_shared_size[2];
-static unsigned shared_stereo_asked;
+static unsigned shared_stereo_asked, map_asked;
 uint32_t gpu_warm_list_read(const char *map, char *destination, uint32_t size) {
     int shared = !strcmp(map, "shared") ? 0 : !strcmp(map, "shared-stereo") ? 1 : -1;
+    map_asked += shared < 0;
     uint32_t length = shared >= 0 ? stub_shared_size[shared] : bundled_size;
     shared_stereo_asked += shared == 1;
     if (!destination) return length;
@@ -393,7 +401,20 @@ int main(int argc, char **argv) {
     stereo.mode = mode_flags & 8 ? HALO_STEREO_HEAD : 0;
     /* 1024: two eyes, so the HUD and the UI draw into stereo's HUD layer */
     stereo.eye_count = mode_flags & 1024 ? 2 : 0;
-    halo_shader_list_warm("levels/test/testmap");
+    /* 4096: the launch's warm-up, with no map loaded: the list warm alone, for the shared lists alone. No map's
+    own part runs (no observation generation), no map's list is asked for, and the shared list is the current one,
+    by its flag, so a draw before any map is recorded under its name */
+    if (mode_flags & 4096) {
+        shader_list_warm_launch();
+        assert(!map_asked && shader_list.shared_current && shader_list.warmed_once);
+#ifdef HALO_ILP32
+        assert(!observation_generation);
+#endif
+        assert(!strcmp(shader_list.map, "shared"));
+    } else {
+        halo_shader_list_warm("levels/test/testmap");
+        assert(!shader_list.shared_current && shader_list.warmed_once && !strcmp(shader_list.map, "testmap"));
+    }
     /* each role form is a pipeline beyond the listed one, and only a line with roles has any */
     assert(role_forms == ((mode_flags & 2048) ? expected_pipelines - 1 : 0));
     assert(vertex_count == expected_vertices);
@@ -440,6 +461,13 @@ int main(int argc, char **argv) {
             # the draws only stereo makes: their list is read while a stereo mode is in effect (with eyes, or before
             # its first stereo frame), and not even asked for without one, so a device that cannot enter stereo
             # builds none of them
+            # the launch: the shared list alone, its own lines and the device's record under its name; a map's list
+            # is not read, even one that exists
+            ("launch-shared", entries('3333333333333333', '01'), "", (1, 1, 1), 4096, entries('1111111111111111', '00')),
+            ("launch-nothing-shared", entries('3333333333333333', '01'), "", (0, 0, 0), 4096),
+            # a launch into stereo records the game's own HUD draw with its role, never the layer's form, so the
+            # shared line makes its form once: one listed pipeline and one form of it
+            ("launch-shared-hud-stereo", "", "", (1, 1, 2), 4096 | 2048 | 1024, entries('1111111111111111', '00') + " 6"),
             ("shared-stereo-off", entries('1111111111111111', '00'), "", (1, 1, 1), 0, "",
              entries('3333333333333333', '01')),
             ("shared-stereo-eyes", entries('1111111111111111', '00'), "", (2, 2, 2), 1024, "",

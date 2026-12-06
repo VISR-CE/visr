@@ -5784,6 +5784,11 @@ static struct
 	unsigned long alias_count, alias_capacity;
 	/* a pipeline line of the map's list had ROLES: a list from before them has none on any line */
 	BOOL roles_listed;
+	/* the current list is the shared one alone: the launch's, before any map is loaded (halo_shader_list_warm_launch
+	sets it, a map's warm-up clears it). A flag, never the name: a map named like the shared list is a map */
+	BOOL shared_current;
+	/* a list was warmed, the launch's or a map's: nothing is left for the launch to do */
+	BOOL warmed_once;
 } shader_list;
 
 #ifdef HALO_ILP32
@@ -6527,26 +6532,14 @@ static BOOL shader_list_shared_read(const uint32_t sizes[SHADER_LIST_SHARED_COUN
 	return TRUE;
 }
 
+static unsigned long shader_list_warm_lists(void);
+
+/* A map's warm-up: the map's own part (its shader observation generation, the performance report's identity and
+the name its draws are recorded under), then its lists (shader_list_warm_lists). */
 void halo_shader_list_warm(char const *map_name)
 {
 	const char *base = map_name;
 	const char *cursor;
-	char *text, *line, *next;
-	uint32_t size, shared_sizes[SHADER_LIST_SHARED_COUNT];
-	size_t shared_size;
-	size_t text_capacity, text_size;
-	unsigned long vertex_count = 0, pixel_count = 0, pipeline_count = 0, missing = 0;
-	double started;
-	int pass;
-	BOOL derive = shader_dialect.msl;
-	BOOL lit_wanted, soft_wanted;
-	struct shader_list_warm_record *records = NULL;
-	size_t record_count = 0, record_capacity = 0, original_count, record_index;
-	unsigned long derived_lit = 0, derived_unlit = 0, derived_soft = 0, derived_roles = 0, derived_hdr = 0,
-		derived_skipped = 0;
-	char recorded_path[512];
-	FILE *recorded = NULL;
-	uint32_t recorded_size = 0;
 #ifdef HALO_ILP32
 	char observation_map_key[64] = {0};
 	char observation_xbox_path[1024], observation_host_path[1024] = {0};
@@ -6583,30 +6576,56 @@ void halo_shader_list_warm(char const *map_name)
 	snprintf(shader_list.map, sizeof(shader_list.map), "%s", base);
 	shader_list.alias_count = 0;
 	shader_list.roles_listed = FALSE;
+	shader_list.shared_current = FALSE;
+	(void)shader_list_warm_lists();
+}
+
+/* The current list's warm-up: the shared lists, then the map's own unless the current list is the shared one alone,
+then what this device recorded under the current name. Returns how many lines named a shader that does not exist. */
+static unsigned long shader_list_warm_lists(void)
+{
+	char *text, *line, *next;
+	uint32_t size, shared_sizes[SHADER_LIST_SHARED_COUNT];
+	size_t shared_size;
+	size_t text_capacity, text_size;
+	unsigned long vertex_count = 0, pixel_count = 0, pipeline_count = 0, missing = 0;
+	double started;
+	int pass;
+	BOOL derive = shader_dialect.msl;
+	BOOL lit_wanted, soft_wanted;
+	struct shader_list_warm_record *records = NULL;
+	size_t record_count = 0, record_capacity = 0, original_count, record_index;
+	unsigned long derived_lit = 0, derived_unlit = 0, derived_soft = 0, derived_roles = 0, derived_hdr = 0,
+		derived_skipped = 0;
+	char recorded_path[512];
+	FILE *recorded = NULL;
+	uint32_t recorded_size = 0;
+
+	shader_list.warmed_once = TRUE;
 #ifdef HALO_IOS
 	/* a map picture render compiles each pipeline at its first draw and
 	waits for the compiles before the picture */
 	if (map_pictures_render_active())
 	{
 		platform_log("shader list %s: not warmed: map picture render", shader_list.map);
-		return;
+		return 0;
 	}
 #endif
 	if (!shader_list.map[0] || !device.gl_ready || !config_boolean("debug.shader_list_warm"))
-		return;
+		return 0;
 	/* a run that dumps its shaders (debug.gpu_dump_shaders: check-metal's) compiles each at its first draw, as
 	GL does, so the dump holds the shaders the run drew: the lists now carry shaders recorded in played sessions,
 	which a check's scene never draws */
 	if (*config_string("debug.gpu_dump_shaders"))
 	{
 		platform_log("shader list %s: not warmed: debug.gpu_dump_shaders dumps the shaders this run draws", shader_list.map);
-		return;
+		return 0;
 	}
 	lit_wanted = shader_dialect.msl && config_boolean_in_graphics_mode("display.per_pixel_lighting", GRAPHICS_MODE_ENHANCED);
 	soft_wanted = shader_dialect.msl && device_capabilities.soft_particles && halo_stereo_frame()->mode != HALO_STEREO_HEAD &&
 		(config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_CLASSIC) ||
 		 config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_ENHANCED));
-	size = gpu_warm_list_read(shader_list.map, NULL, 0);
+	size = shader_list.shared_current ? 0 : gpu_warm_list_read(shader_list.map, NULL, 0);
 	/* (the shared list's lines come first and are the map's own from there on: parsed, derived and built alike) */
 	shared_size = shader_list_shared_sizes(shared_sizes);
 	/* what earlier sessions on this device still had to make while drawing
@@ -6640,7 +6659,7 @@ void halo_shader_list_warm(char const *map_name)
 		if (recorded)
 			fclose(recorded);
 		shader_list_host_prepare(soft_wanted);
-		return;
+		return 0;
 	}
 	text_capacity = shared_size + size + 1 + recorded_size;
 	text = malloc(text_capacity + 1);
@@ -6650,7 +6669,7 @@ void halo_shader_list_warm(char const *map_name)
 		free(text);
 		if (recorded)
 			fclose(recorded);
-		return;
+		return 0;
 	}
 	text[shared_size + size] = '\n';
 	if (recorded)
@@ -6899,7 +6918,43 @@ void halo_shader_list_warm(char const *map_name)
 	platform_log("shader list %s: derived %lu lit, %lu unlit, %lu soft pipelines, %lu for their lines' roles and %lu for "
 		"HDR light sources; %lu skipped", shader_list.map, derived_lit, derived_unlit, derived_soft, derived_roles, derived_hdr,
 		derived_skipped);
+	return missing;
 }
+
+/* how long the launch waits for its warm-up's compiles before it lets the first frame draw without them */
+#define SHADER_LIST_LAUNCH_WAIT_MILLISECONDS 5000.0
+
+/* The launch's warm-up: the shared lists alone, before the first draw made with no map loaded (prepare_draw asks, once).
+A draw made before any map has no map's list to be in, so without this it compiles in its frame: a launch into the
+immersive space stalled on its first frame for its first draws' shaders and pipelines. It runs the list warm only, never a
+map's own part (no observation generation, no report identity), and makes the shared list the current one, so what
+such a frame still compiles is recorded under the shared list's name. The draw waits here until the compiles are
+done: the wait takes the place of that frame's stall. */
+static void shader_list_warm_launch(void)
+{
+	double started = halo_frame_trace_milliseconds(), waited;
+	unsigned long missing;
+
+	snprintf(shader_list.map, sizeof(shader_list.map), "%s", SHADER_LIST_SHARED);
+	shader_list.alias_count = 0;
+	shader_list.roles_listed = FALSE;
+	shader_list.shared_current = TRUE;
+	missing = shader_list_warm_lists();
+	while (gpu_compiles_outstanding() && halo_frame_trace_milliseconds() - started < SHADER_LIST_LAUNCH_WAIT_MILLISECONDS)
+	{
+		struct timespec pause = { 0, 1000000 };
+
+		nanosleep(&pause, NULL);
+	}
+	waited = halo_frame_trace_milliseconds() - started;
+	platform_log("shader list %s: the launch's warm-up took %.0f ms%s", shader_list.map, waited,
+		gpu_compiles_outstanding() ? "; its compiles are still running" : "");
+	/* (every shader a shared line names exists by the first draw: a line left out here is a list to fix) */
+	if (missing)
+		platform_log("shader list %s: %lu lines of the launch's warm-up named a shader that does not exist", shader_list.map,
+			missing);
+}
+
 
 /* ---------- per-draw state */
 
@@ -7553,6 +7608,9 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	struct fragment_entry *pixel_entry;
 	int stage;
 
+	/* (the first draw of a launch that has warmed no list yet: the shared lists, before it) */
+	if (!shader_list.warmed_once && device.gl_ready)
+		shader_list_warm_launch();
 	if (!device.gl_ready || !program || !device.vertex_shader || !program->instructions)
 	{
 		stats.skipped_no_program++;
