@@ -3,8 +3,9 @@
 The class: a development tool reachable in an App Store or TestFlight package. The guest is built the same way for
 every package (tools/test_ios_build.py, `test_guest_build_flags_are_identical_for_runner_and_app_store`), so its photo
 keys are kept out of release builds by the host: `host_photo_mode_available` returns 1 only in a development AppKit
-host (`HALO_DEVELOPMENT_HOOKS`), and `photo_mode_key` refuses every action without it. This probe runs the real
-`photo_mode_key` for every photo action against a release host and a development one. The host side, the overlay that
+host (`HALO_DEVELOPMENT_HOOKS`), and `photo_mode_key` refuses every action without it. One probe compiles the real
+`host_photo_mode_available` in every host configuration; the other runs the real `photo_mode_key` for every photo
+action against a release host and a development one. Each has a negative control. The host side, the overlay that
 draws the guides, the landmark count and the reticle, is checked by tools/host_syntax_check.py on the compiled release
 objects (`DEVELOPMENT_ONLY_SYMBOLS`).
 """
@@ -78,3 +79,39 @@ def test_probe_fails_when_the_host_gate_is_removed(tmp_path):
     # negative control: without the host check a release build would take every photo key, G included
     with source.mutating(PHOTO_MODE, GATE, ''):
         assert run_probe(tmp_path) != 0
+
+
+HOST_GATE = 'port/ios/host/host_benchmark.m'
+GATE_PROBE = r'''
+FUNCTION
+int main(void) { return host_photo_mode_available() == EXPECTED ? 0 : 1; }
+'''
+
+
+def gate_fails(tmp_path, function):
+    """the configurations (native Mac, development hooks) in which `function` does not return 1 exactly when both
+    are on"""
+    wrong = []
+    for native in (0, 1):
+        for hooks in (0, 1):
+            probe = tmp_path / f'gate-{native}{hooks}.c'
+            probe.write_text(GATE_PROBE.replace('FUNCTION', function))
+            executable = tmp_path / f'gate-{native}{hooks}'
+            defines = [f'HALO_NATIVE_MAC={native}', f'EXPECTED={int(native and hooks)}']
+            if hooks:
+                defines.append('HALO_DEVELOPMENT_HOOKS=1')
+            cc.build([probe], output=executable, std='c99', defines=defines)
+            if subprocess.run([str(executable)]).returncode:
+                wrong.append((native, hooks))
+    return wrong
+
+
+def test_the_host_gate_opens_only_in_a_development_mac_host(tmp_path):
+    assert gate_fails(tmp_path, source.function(HOST_GATE, 'host_photo_mode_available')) == []
+
+
+def test_gate_probe_fails_when_the_hooks_condition_is_dropped(tmp_path):
+    # negative control: a gate that forgets the development hooks would open photo mode in the shipped Mac app
+    function = source.mutated(source.function(HOST_GATE, 'host_photo_mode_available'),
+                              ' && defined(HALO_DEVELOPMENT_HOOKS)', '')
+    assert gate_fails(tmp_path, function) == [(1, 0)]
