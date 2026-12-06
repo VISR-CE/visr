@@ -39,7 +39,7 @@ def test_count_captions_declare_their_count():
 
 
 def test_a_group_is_one_segmented_control_and_groups_stand_apart():
-    """Bug class (Steve, Dec 6): two groups that read as four buttons of one set. A group's chips touch, its first and
+    """Bug class: two groups that read as four buttons of one set. A group's chips touch, its first and
     last draw the group's outer ends (solo, left, mid, right), and groups stand CHIP_GROUP_GAP apart at least; with the
     "apart" style the last group ends at the row's right end (before the actions), with "divided" every group starts
     from the left and a divider sits in each gap between groups, never inside one."""
@@ -84,7 +84,7 @@ def test_art_for_every_width_and_place_with_five_frames():
 
 
 def test_focus_is_the_outline_and_selection_the_fill():
-    """Steve, Dec 6: the outline means focus, as on a menu row; the fill (and the white caption) means selected. So the
+    """The outline means focus, as on a menu row; the fill (and the white caption) means selected. So the
     focused frames differ from the unfocused ones, and the selected frames from the unselected ones, at every place."""
     for width, position in g.chip_arts():
         frames = [(ART / f'chip_{width}_{position}__{i}.png').read_bytes() for i in range(g.CHIP_FRAMES)]
