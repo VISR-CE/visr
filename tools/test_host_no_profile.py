@@ -31,8 +31,9 @@ def test_host_no_profile():
     assert 'host_profile_continue' in poll
 
     cont = function(source, 'static boolean host_profile_continue(')
-    assert 'HOST_MAP_SELECT_NAME' in cont
+    assert 'host_map_open' in cont
     assert 'multiplayer_host_start' in cont
+    assert 'HOST_MAP_SELECT_NAME' in function(source, 'static boolean host_map_open(')
 
     # the game's own profile screen is used: no custom screen remains
     assert 'host_profile_screen' not in source
