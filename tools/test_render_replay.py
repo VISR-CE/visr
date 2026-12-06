@@ -192,6 +192,42 @@ def test_hook_file(tmp_path):
         raise AssertionError("another version of the hook's file was read")
 
 
+def test_hook_text_form(tmp_path):
+    path = tmp_path / "gpu-hook.txt"
+    head = "# clocks continuous_minus_absolute_s 0.5\n# gpu_hook buffers 4 dropped 0 classes 0=AGXBuffer:commit\n"
+    variants = "# gpu_hook variants AGXBuffer:commitAndHold=0/0\n"
+    lines = ("G 2.000000000 2.100000000 2.200000000 0 3\n"     # completed, carried the present
+             "G 1.000000000 1.100000000 1.200000000 0 2\n"
+             "G 3.000000000 0.000000000 0.000000000 0 0\n"     # never completed
+             "H nominal 0.5\nP 12.0\n")
+    path.write_text(head + variants + lines)
+    assert render_replay.read_hook(path) == [(1.0, 1.1, 1.2), (2.0, 2.1, 2.2)]
+    for bad in (head.replace("dropped 0", "dropped 3") + variants + lines,
+                head + variants.replace("=0/0", "=5/1") + lines, "P 12.0\nH nominal 0.5\n"):
+        path.write_text(bad)
+        try:
+            render_replay.read_hook(path)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"read a hook file it should refuse: {bad!r}")
+
+
+def test_presents_in_call(tmp_path):
+    # two frames; the present-carrying buffer of each commits between the present call and the frame's end
+    timing = ("pass,frame,began_ns,present_called_ns,ended_ns,cpu_ns,draws\n"
+              "0,1,1000000000,1008000000,1009000000,0,1\n0,2,1010000000,1018000000,1019000000,0,1\n")
+    path = tmp_path / "gpu-hook.txt"
+    path.write_text("G 1.001 1.002 1.004 0 2\nG 1.0085 1.009 1.010 0 3\nG 1.0185 1.019 1.020 0 3\n")
+    assert render_replay.presents_in_call(timing, path) == 1.0
+    # the same buffers on a clock 3 ms off: neither commit lies in its frame's present call
+    path.write_text("G 1.004 1.005 1.007 0 2\nG 1.0115 1.012 1.013 0 3\nG 1.0215 1.022 1.023 0 3\n")
+    assert render_replay.presents_in_call(timing, path) == 0.0
+    # no buffer marked as carrying a present: nothing to check
+    path.write_text("G 1.001 1.002 1.004 0 2\n")
+    assert render_replay.presents_in_call(timing, path) is None
+
+
 def test_header_refuses_other_files(tmp_path):
     path = tmp_path / "b.capture"
     with gzip.open(path, "wb") as file:

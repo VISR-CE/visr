@@ -23,7 +23,9 @@ Replay modes: "step" reads every frame's picture back, for picture checks; "seri
 fixed-timestep run of the game makes, for GPU time compared frame by frame with such a run; "paced" presents as the
 game does, at --rate frames a second. A timed mode plays the window --passes times (3 unless said) and its first pass
 is never measured: it compiles what the window needs. GPU time comes from the command-buffer hook, an insert
-library named by --hook-lib or CBGPU_LIB that writes cbgpu.bin beside the results.
+library named by --hook-lib or CBGPU_LIB that writes cbgpu.bin beside the results; on an iPhone or iPad the same
+hook writes a text form, which `gpu` reads as gpu-hook.txt. `gpu` refuses a result whose present-carrying buffers
+were not committed inside their frames' present calls: the hook's clock and the frame times' must be one.
 
 A replay's times leave out the simulation and the front end's translation. They are not the game's frame times and
 never go where a benchmark of the game goes.
@@ -65,6 +67,12 @@ HEADER_TAIL = struct.Struct("<II68s64sI")
 END_RECORD = 1
 # the command-buffer hook's file: this magic, a 64-byte header, 32-byte records
 HOOK_MAGIC = b"CBGPU001"
+# the hook's text form (an iPhone's or iPad's): "G <commit s> <GPU start s> <GPU end s> <class> <flags>" a buffer
+HOOK_TEXT = "gpu-hook.txt"
+# a buffer's flags: it carried the frame's present, it completed, a present's mark (no buffer)
+HOOK_PRESENT, HOOK_COMPLETED, HOOK_MARK = 1, 2, 16
+# the share of frames whose present-carrying buffer must commit inside the frame's present call (the clock check)
+PRESENTS_IN_CALL = 0.95
 
 
 def end_struct(reasons):
@@ -442,22 +450,55 @@ def union_ms(intervals):
     return total * 1000.0
 
 
-def read_hook(path):
-    """the command-buffer hook's file (a 64-byte header, then 32-byte records): (commit, GPU start, GPU end) in seconds
-    on the uptime clock, for each completed command buffer"""
+def hook_records(path):
+    """every record of the command-buffer hook's file, (commit, GPU start, GPU end, flags) in seconds on the uptime
+    clock: the binary form (a 64-byte header, then 32-byte records) or the text form (G lines). A text file that
+    says it dropped records or lost a commit is refused: its frames would be missing buffers"""
     raw = Path(path).read_bytes()
-    if raw[:8] != HOOK_MAGIC:
-        raise ValueError(f"{path} is not a command-buffer hook file this tool reads ({HOOK_MAGIC.decode()})")
-    buffers = []
-    for offset in range(64, len(raw) - 31, 32):
-        commit, start, end, _, flags = struct.unpack_from("<dddII", raw, offset)
-        if commit == 0.0:
-            if not any(raw[offset:offset + 4096]):
-                break
-            continue
-        if not flags & 16 and flags & 2 and end > start:
-            buffers.append((commit, start, end))
-    return sorted(buffers)
+    records = []
+    if raw[:8] == HOOK_MAGIC:
+        for offset in range(64, len(raw) - 31, 32):
+            commit, start, end, _, flags = struct.unpack_from("<dddII", raw, offset)
+            if commit == 0.0:
+                if not any(raw[offset:offset + 4096]):
+                    break
+                continue
+            records.append((commit, start, end, flags))
+        return records
+    text = raw.decode(errors="replace")
+    if not re.search(r"^G ", text, re.MULTILINE):
+        raise ValueError(f"{path} is not a command-buffer hook file this tool reads ({HOOK_MAGIC.decode()} or G lines)")
+    dropped = re.search(r"^# gpu_hook buffers \d+ dropped (\d+)", text, re.MULTILINE)
+    if dropped and int(dropped.group(1)):
+        raise ValueError(f"{path}: the hook dropped {dropped.group(1)} records")
+    lost = [match for match in re.findall(r"=\d+/(\d+)", "".join(re.findall(r"^# gpu_hook variants.*$", text, re.MULTILINE)))
+            if int(match)]
+    if lost:
+        raise ValueError(f"{path}: the hook lost commits it could not see")
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 6 and parts[0] == "G":
+            records.append((float(parts[1]), float(parts[2]), float(parts[3]), int(parts[5])))
+    return records
+
+
+def read_hook(path):
+    """(commit, GPU start, GPU end) in seconds on the uptime clock, for each completed command buffer in the
+    command-buffer hook's file"""
+    return sorted((commit, start, end) for commit, start, end, flags in hook_records(path)
+                  if not flags & HOOK_MARK and flags & HOOK_COMPLETED and end > start)
+
+
+def presents_in_call(timing, path):
+    """the clock check: the share of timed frames whose present-carrying command buffer was committed between the
+    frame's present call and its end, as it is when the hook's clock and the frame times' clock are one; None when
+    the file marks no present-carrying buffer"""
+    commits = sorted(commit for commit, _, _, flags in hook_records(path) if flags & HOOK_PRESENT and not flags & HOOK_MARK)
+    if not commits:
+        return None
+    rows = [[int(value) for value in line.split(",")] for line in timing.splitlines()[1:] if line.strip()]
+    inside = sum(1 for row in rows if bisect.bisect_left(commits, row[3] / 1e9) < bisect.bisect_right(commits, row[4] / 1e9))
+    return round(inside / len(rows), 5) if rows else None
 
 
 def frame_times(timing, buffers, skip_passes=0):
@@ -492,8 +533,10 @@ def command_gpu(args):
     folder = Path(args.folder)
     timing = folder / "timing.csv"
     hook = next(iter(sorted(folder.glob("cbgpu.bin*"), key=lambda path: (path.suffix != ".bin", path.name))), None)
+    if (folder / HOOK_TEXT).is_file():
+        hook = folder / HOOK_TEXT
     if not timing.is_file() or hook is None or hook.name.endswith(".log"):
-        sys.exit(f"{folder} needs timing.csv and the hook's cbgpu.bin")
+        sys.exit(f"{folder} needs timing.csv and the hook's cbgpu.bin or {HOOK_TEXT}")
     result = read_result(folder)
     # a timed mode's first pass compiles what the window needs: never measured
     skip = 1 if int(result.get("passes", 1) or 1) > 1 else 0
@@ -501,7 +544,7 @@ def command_gpu(args):
     out = {"method": f"render replay, {result['mode']}" if result.get("mode") else "game run, timed frames",
            "gpu_method": "command-buffer hook, commit order", "stream": result.get("stream"),
            "stale_front_end": result.get("stale_front_end"), "passes_measured": sorted({frame["pass"] for frame in frames}),
-           **summarize(frames), "per_frame": frames}
+           "presents_in_call": presents_in_call(timing.read_text(), hook), **summarize(frames), "per_frame": frames}
     for key in RESULT_PROBLEMS:
         if result.get(key):
             out.setdefault("problems", {})[key] = result[key]
@@ -513,6 +556,9 @@ def command_gpu(args):
     refuse(result_refusal(result), args.force, str(folder))
     if out["frames_without_buffers"]:
         sys.exit("the result is not usable: frames without command buffers")
+    if out["presents_in_call"] is not None and out["presents_in_call"] < PRESENTS_IN_CALL:
+        sys.exit(f"the result is not usable: only {out['presents_in_call']:.1%} of frames committed their present inside "
+                 "the present call, so the hook's clock and the frame times' clock disagree")
 
 
 def command_paired(args):
@@ -704,7 +750,7 @@ def main():
     pixels.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     pixels.set_defaults(function=command_pixels)
     gpu = commands.add_parser("gpu")
-    gpu.add_argument("folder", type=Path, help="a folder with timing.csv and the hook's cbgpu.bin")
+    gpu.add_argument("folder", type=Path, help=f"a folder with timing.csv and the hook's cbgpu.bin or {HOOK_TEXT}")
     gpu.add_argument("--out", type=Path, help="where the result goes (default FOLDER/frames.json)")
     gpu.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     gpu.set_defaults(function=command_gpu)
