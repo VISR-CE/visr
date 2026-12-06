@@ -19,6 +19,8 @@ def test_network_maps_select_shader_capture_before_the_first_frame(tmp_path):
     # Keep the real basename selection and disabled-GPU return. The rest compiles
     # GPU programs, which this engine-boundary probe does not have a device for.
     warm = warm[:warm.index("\t/* a run that dumps")] + "}\n"
+    # (its declarations name how many shared lists it reads)
+    warm = probe_source.macro("port/linux/src/d3d8_device.c", "SHADER_LIST_SHARED_COUNT") + "\n" + warm
     program = r'''
 #include <assert.h>
 #include <stdio.h>
