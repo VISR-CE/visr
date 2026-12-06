@@ -86,26 +86,85 @@ def joint_svg(chosen):
                f'stroke-width="{g.BROWSER_BORDER}" stroke-linejoin="round"/>')
 
 
-def chip_art(width):
-    """A chip's frames at one width (menu_geometry.CHIP_FRAMES; any chip row's member of that width draws them), the
-    browser's four chip states as they were: the disc's bar at rest, its outlined focus bar when selected (with or
-    without the focus), its filled bar when focused only; and the rest shape outlined in the disabled rows' gray."""
+def chip_segment(width, position, top, inset):
+    """The path of a chip's part of its group's shape, `inset` units in from its edges: rounded on the group's outer
+    ends only (a solo chip on both, a left one on its left, a right one on its right; a mid one on neither)."""
     g = menu_geometry
-    states = ((g.STANDARD_BAR_FILL, g.STANDARD_BAR_OPACITY, "none"), (g.STANDARD_FOCUS_FILL, 1, g.STANDARD_FOCUS_OUTLINE),
-              (g.STANDARD_FOCUS_FILL, 1, "none"), (g.STANDARD_FOCUS_FILL, 1, g.STANDARD_FOCUS_OUTLINE),
-              (g.STANDARD_BAR_FILL, g.STANDARD_BAR_OPACITY, g.DISABLED_OUTLINE))
-    assert len(states) == g.CHIP_FRAMES and states[g.CHIP_FRAME_DISABLED][2] == g.DISABLED_OUTLINE
-    return [rounded(width, g.CHIP_HEIGHT, fill, border, top=g.CHIP_ART_TOP, stroke_width=2, opacity=opacity)
-            for fill, opacity, border in states]
+    r = g.BROWSER_TAB_RADIUS
+    left_round, right_round = position in ('solo', 'left'), position in ('solo', 'right')
+    x0, x1, y0, y1 = inset, width - inset, top + inset, g.CHIP_HEIGHT - inset
+    parts = [f'M {x0 + (r if left_round else 0)} {y0}', f'L {x1 - (r if right_round else 0)} {y0}']
+    parts.append(f'A {r} {r} 0 0 1 {x1} {y0 + r} L {x1} {y1 - r} A {r} {r} 0 0 1 {x1 - r} {y1}' if right_round
+                 else f'L {x1} {y0} L {x1} {y1}')
+    parts.append(f'L {x0 + (r if left_round else 0)} {y1}')
+    parts.append(f'A {r} {r} 0 0 1 {x0} {y1 - r} L {x0} {y0 + r} A {r} {r} 0 0 1 {x0 + r} {y0} Z' if left_round
+                 else f'L {x0} {y1} L {x0} {y0} Z')
+    return ' '.join(parts)
+
+
+def chip_group_outline(width, position, top):
+    """The chip's part of its group's thin outline: the group's outer edges it lies on, and the line between it and the
+    chip before it (a chip after the first draws the join on its left edge)."""
+    g = menu_geometry
+    h = g.CHIP_GROUP_OUTLINE / 2
+    if position == 'solo':
+        return f'<path d="{chip_segment(width, position, top, h)}" fill="none" stroke="{g.STANDARD_OUTLINE}" ' \
+               f'stroke-width="{g.CHIP_GROUP_OUTLINE}"/>'
+    r = g.BROWSER_TAB_RADIUS
+    y0, y1 = top + h, g.CHIP_HEIGHT - h
+    lines = []
+    if position == 'left':
+        lines.append(f'M {width} {y0} L {h + r} {y0} A {r} {r} 0 0 0 {h} {y0 + r} L {h} {y1 - r} '
+                     f'A {r} {r} 0 0 0 {h + r} {y1} L {width} {y1}')
+    if position == 'mid':
+        lines.append(f'M 0 {y0} L {width} {y0} M 0 {y1} L {width} {y1}')
+    if position == 'right':
+        x1 = width - h
+        lines.append(f'M 0 {y0} L {x1 - r} {y0} A {r} {r} 0 0 1 {x1} {y0 + r} L {x1} {y1 - r} '
+                     f'A {r} {r} 0 0 1 {x1 - r} {y1} L 0 {y1}')
+    if position in ('mid', 'right'):
+        lines.append(f'M {h} {y0} L {h} {y1}')
+    return f'<path d="{" ".join(lines)}" fill="none" stroke="{g.STANDARD_OUTLINE}" stroke-width="{g.CHIP_GROUP_OUTLINE}"/>'
+
+
+def chip_art(width, position):
+    """A chip's frames (menu_geometry.CHIP_FRAMES) at one width and place in its group, from the menus' own colors:
+    rest (the disc's translucent bar), selected (the focus fill), focused (the bar with the focus outline, as a focused
+    menu row's), selected and focused (the fill with the outline), disabled (the rest; a lone chip's outline in the
+    disabled rows' gray). Each frame draws the chip's part of its group's thin outline under the focus outline."""
+    g = menu_geometry
+    top = g.CHIP_ART_TOP
+    bar = f'fill="{g.STANDARD_BAR_FILL}" fill-opacity="{g.STANDARD_BAR_OPACITY}"'
+    fill = f'fill="{g.STANDARD_FOCUS_FILL}"'
+    shape = chip_segment(width, position, top, 0)
+    focus = (f'<path d="{chip_segment(width, position, top, g.CHIP_FOCUS_OUTLINE / 2)}" fill="none" '
+             f'stroke="{g.STANDARD_FOCUS_OUTLINE}" stroke-width="{g.CHIP_FOCUS_OUTLINE}"/>')
+    group = chip_group_outline(width, position, top)
+    disabled = group if position != 'solo' else group.replace(g.STANDARD_OUTLINE, g.DISABLED_OUTLINE)
+    frames = (f'<path d="{shape}" {bar}/>{group}', f'<path d="{shape}" {fill}/>{group}',
+              f'<path d="{shape}" {bar}/>{group}{focus}', f'<path d="{shape}" {fill}/>{group}{focus}',
+              f'<path d="{shape}" {bar}/>{disabled}')
+    assert len(frames) == g.CHIP_FRAMES
+    return [svg(width, g.CHIP_HEIGHT, frame) for frame in frames]
+
+
+def chip_divider_art():
+    """The divider between two groups (CHIP_GROUP_STYLE "divided"): a line in the menus' outline color, the chips' art
+    height."""
+    g = menu_geometry
+    return svg(g.CHIP_DIVIDER_WIDTH, g.CHIP_HEIGHT,
+               f'<rect x="0" y="{g.CHIP_ART_TOP}" width="{g.CHIP_DIVIDER_WIDTH}" height="{g.CHIP_HEIGHT - g.CHIP_ART_TOP}" '
+               f'fill="{g.STANDARD_OUTLINE}"/>')
 
 
 def generate_chips(output=CHIP_ART):
     output.mkdir(parents=True, exist_ok=True)
     for stale in output.glob("chip_*.png"):
         stale.unlink()
-    for width in menu_geometry.chip_widths():
-        for index, document in enumerate(chip_art(width)):
-            render(output, f"chip_{width}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
+    for width, position in menu_geometry.chip_arts():
+        for index, document in enumerate(chip_art(width, position)):
+            render(output, f"chip_{width}_{position}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
+    render(output, "chip_divider", menu_geometry.CHIP_DIVIDER_WIDTH, menu_geometry.CHIP_HEIGHT, chip_divider_art())
 
 
 def generate(output, icons):

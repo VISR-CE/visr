@@ -137,13 +137,21 @@ BROWSER_CHIP_RIGHT = 616
 # group with one selected tab, then trailing actions, which take the focus and A but are never selected. A chip's box
 # is CHIP_HEIGHT tall (its tap area); its art is drawn from CHIP_ART_TOP down and its caption sits at CHIP_LABEL_Y.
 # A chip is as wide as its caption in CHIP_FONT (with its widest count, for a caption that has one) plus CHIP_PADDING
-# on each side, rounded up to an even unit; chips of a group are CHIP_GAP apart, groups CHIP_GROUP_GAP.
+# on each side, rounded up to an even unit. A group is one segmented control: its chips touch inside one thin outline
+# (CHIP_GROUP_OUTLINE units of STANDARD_OUTLINE), each drawing its part of it by its place in the group
+# (chip_position: solo, left, mid or right). Groups and actions are CHIP_GROUP_GAP apart at least. CHIP_GROUP_STYLE
+# says where the groups go: "apart" puts the last group at the row's right end (as the browser's FILTER is), "divided"
+# puts every group from the left with a divider (CHIP_DIVIDER_WIDTH units of STANDARD_OUTLINE) in the middle of the gap.
 CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
 CHIP_LABEL_Y, CHIP_LABEL_HEIGHT = 29, 23
 CHIP_FONT = 'ui\\small_ui'
-CHIP_PADDING, CHIP_GAP, CHIP_GROUP_GAP = 9, 5, 16
-# the art's frames: rest, selected, focused (rest + 2), selected and focused, disabled (the rest shape, outlined in
-# DISABLED_OUTLINE)
+CHIP_PADDING, CHIP_GROUP_GAP = 9, 16
+CHIP_GROUP_STYLE = 'apart'
+CHIP_GROUP_OUTLINE, CHIP_FOCUS_OUTLINE, CHIP_DIVIDER_WIDTH = 1, 2, 2
+CHIP_POSITIONS = ('solo', 'left', 'mid', 'right')
+# the art's frames: rest (the bar), selected (the focus fill; its caption is the white one), focused (the bar with the
+# focus outline, as a focused menu row's), selected and focused (the focus fill with the focus outline), disabled (the
+# rest; a lone chip's outline in DISABLED_OUTLINE). The outline means focus; the fill and the white caption, selected.
 CHIP_FRAMES, CHIP_FRAME_DISABLED = 5, 4
 assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the chip art'
 # Each chip row's members: (leaf, caption, max_count). A caption with "{count}" shows a count filled in by code, never
@@ -169,30 +177,56 @@ def chip_width(caption, max_count=None):
     return width + width % 2
 
 
-def chip_places(x, groups, actions=(), right=None):
-    """Each member's (leaf, caption, max_count, x, width, group), left to right from x: the groups' tabs (group 0, 1, ...)
-    CHIP_GAP apart, CHIP_GROUP_GAP between groups; then the actions (group None), after the last group, or ending at
-    `right` when it is given."""
+def chip_position(index, count):
+    """A chip's place in its group of `count` (an action is a group of one): the part of the group's outline it draws."""
+    if count == 1:
+        return 'solo'
+    return 'left' if index == 0 else 'right' if index == count - 1 else 'mid'
+
+
+def chip_places(x, groups, actions=(), right=None, style=None):
+    """Each member's (leaf, caption, max_count, x, width, group, position), left to right: the groups' tabs (group 0,
+    1, ...), each group's chips touching; then the actions (group None), each a chip alone, ending at `right` when it is
+    given, else after the last group. With CHIP_GROUP_STYLE "apart" and `right` given, the last of two or more groups
+    ends at `right` (or CHIP_GROUP_GAP before the actions); otherwise the groups follow each other CHIP_GROUP_GAP apart."""
+    style = style or CHIP_GROUP_STYLE
+    widths = [[chip_width(caption, max_count) for _, caption, max_count in members] for members in groups]
+    action_widths = [chip_width(caption, max_count) for _, caption, max_count in actions]
+    action_x = right - sum(action_widths) - CHIP_GROUP_GAP * (len(action_widths) - 1) if actions and right is not None \
+        else None
     places = []
     for group, members in enumerate(groups):
-        if group:
-            x += CHIP_GROUP_GAP - CHIP_GAP
-        for leaf, caption, max_count in members:
-            width = chip_width(caption, max_count)
-            places.append((leaf, caption, max_count, x, width, group))
-            x += width + CHIP_GAP
-    widths = [chip_width(caption, max_count) for _, caption, max_count in actions]
-    if actions:
-        x = right - sum(widths) - CHIP_GAP * (len(widths) - 1) if right is not None else x + CHIP_GROUP_GAP - CHIP_GAP
-    for (leaf, caption, max_count), width in zip(actions, widths):
-        places.append((leaf, caption, max_count, x, width, None))
-        x += width + CHIP_GAP
+        if group and style == 'apart' and right is not None and group == len(groups) - 1:
+            x = (action_x - CHIP_GROUP_GAP if action_x is not None else right) - sum(widths[group])
+        elif group:
+            x += CHIP_GROUP_GAP
+        for index, ((leaf, caption, max_count), width) in enumerate(zip(members, widths[group])):
+            places.append((leaf, caption, max_count, x, width, group, chip_position(index, len(members))))
+            x += width
+    x = action_x if action_x is not None else x + CHIP_GROUP_GAP
+    for (leaf, caption, max_count), width in zip(actions, action_widths):
+        places.append((leaf, caption, max_count, x, width, None, 'solo'))
+        x += width + CHIP_GROUP_GAP
     return places
 
 
-def chip_widths():
-    """Every chip width the menus use: one art bitmap each (xbox/chips/chip_<width>)."""
-    return sorted({chip_width(caption, max_count) for _, caption, max_count in CHIP_MEMBERS})
+def chip_dividers(places, style=None):
+    """The dividers' left edges between a row's groups: in the middle of each gap, with CHIP_GROUP_STYLE "divided"."""
+    if (style or CHIP_GROUP_STYLE) != 'divided':
+        return []
+    tabs = [place for place in places if place[5] is not None]
+    return [(left[3] + left[4] + right[3]) // 2 - CHIP_DIVIDER_WIDTH // 2
+            for left, right in zip(tabs, tabs[1:]) if left[5] != right[5]]
+
+
+# Every chip row the menus place, as chip_row() in tools/xbox_menus.py is called: (groups, actions, x, right)
+CHIP_ROWS = ()   # filled in below, once the rows' places are defined
+
+
+def chip_arts():
+    """Every chip art the menus use, (width, position): one bitmap each (xbox/chips/chip_<width>_<position>)."""
+    return sorted({(place[4], place[6]) for groups, actions, x, right in CHIP_ROWS
+                   for place in chip_places(x, groups, actions, right)})
 
 
 # A row's parts: the gametype icon, the player gauge, and the lock and big-game notice in the detail panel.
@@ -261,6 +295,9 @@ OWN_GEOMETRY_ROW_LISTS = {
                                               'server browser: the approved mockup C list'),
     f'{_MP}/join_game_legacy/join_game_items_list': (24, 24, 'legacy Direct Link table: the disc table'),
 }
+
+
+CHIP_ROWS = ((BROWSER_CHIP_GROUPS, BROWSER_CHIP_ACTIONS, BROWSER_LIST_X, BROWSER_CHIP_RIGHT),)
 
 
 def bar_caption_room(slot):

@@ -2776,7 +2776,7 @@ def test_browser_colors_and_sizes_come_from_menu_geometry():
         if w.get('color'):
             assert w.get('color').lower() in named_colors, (name, w.get('color'))
     assert not re.findall(r'#[0-9a-fA-F]{6}', (ROOT / 'tools/browser_assets.py').read_text())
-    for key, _, _, x, width, _ in g.chip_places(g.BROWSER_LIST_X, g.BROWSER_CHIP_GROUPS, g.BROWSER_CHIP_ACTIONS,
+    for key, _, _, x, width, _, _ in g.chip_places(g.BROWSER_LIST_X, g.BROWSER_CHIP_GROUPS, g.BROWSER_CHIP_ACTIONS,
                                                  right=g.BROWSER_CHIP_RIGHT):
         assert (widgets[key].get('width'), widgets[key].get('height')) == (str(width), str(g.CHIP_HEIGHT))
         chips = widgets['browser_chips'].findall('child')

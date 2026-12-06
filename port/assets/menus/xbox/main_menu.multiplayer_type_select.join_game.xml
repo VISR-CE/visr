@@ -554,32 +554,32 @@
 		<on event="down" run="port chip row leave" />
 		<on event="stick_down" run="port chip row leave" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_all" x="24" y="54" />
-		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_multiplayer" x="107" y="54" />
-		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_coop" x="262" y="54" />
+		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_multiplayer" x="102" y="54" />
+		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_coop" x="252" y="54" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_filter" x="548" y="54" />
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_all" width="78" height="54" bitmap="xbox/chips/chip_78" chip="tab 0" text="ALL {count}" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_all.text">
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_all" width="78" height="54" bitmap="xbox/chips/chip_78_left" chip="tab 0" text="ALL {count}" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_all.text">
 		<on event="a" run="port chip select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_all_label" y="29" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_all_white" y="29" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_all_label" type="text" width="78" height="23" font="ui\small_ui" color="#FF2896FF" align="center" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_all_white" type="text" width="78" height="23" font="ui\small_ui" color="#ffffff" align="center" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_multiplayer" width="150" height="54" bitmap="xbox/chips/chip_150" chip="tab 0" text="MULTIPLAYER {count}" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_multiplayer.text">
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_multiplayer" width="150" height="54" bitmap="xbox/chips/chip_150_mid" chip="tab 0" text="MULTIPLAYER {count}" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_multiplayer.text">
 		<on event="a" run="port chip select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_multiplayer_label" y="29" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_multiplayer_white" y="29" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_multiplayer_label" type="text" width="150" height="23" font="ui\small_ui" color="#FF2896FF" align="center" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_multiplayer_white" type="text" width="150" height="23" font="ui\small_ui" color="#ffffff" align="center" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_coop" width="96" height="54" bitmap="xbox/chips/chip_96" chip="tab 0" text="CO-OP {count}" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_coop.text">
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_coop" width="96" height="54" bitmap="xbox/chips/chip_96_right" chip="tab 0" text="CO-OP {count}" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_coop.text">
 		<on event="a" run="port chip select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_coop_label" y="29" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_coop_white" y="29" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_coop_label" type="text" width="96" height="23" font="ui\small_ui" color="#FF2896FF" align="center" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_chip_coop_white" type="text" width="96" height="23" font="ui\small_ui" color="#ffffff" align="center" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_filter" width="68" height="54" bitmap="xbox/chips/chip_68" chip="action" text="FILTER" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_filter.text">
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_filter" width="68" height="54" bitmap="xbox/chips/chip_68_solo" chip="action" text="FILTER" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_filter.text">
 		<on event="a" run="port browser filters open" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_filter_label" y="29" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_filter_white" y="29" />

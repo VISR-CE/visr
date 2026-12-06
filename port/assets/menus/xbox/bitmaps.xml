@@ -294,61 +294,36 @@
 	<bitmap name="xbox/bitmaps/slider_thumb">
 		<frame png="xbox/art/slider_thumb.png" width="25" height="25" />
 	</bitmap>
-	<bitmap name="xbox/chips/chip_68">
-		<frame png="xbox/art/chips/chip_68__0.png" width="68" height="54" />
-		<frame png="xbox/art/chips/chip_68__1.png" width="68" height="54" />
-		<frame png="xbox/art/chips/chip_68__2.png" width="68" height="54" />
-		<frame png="xbox/art/chips/chip_68__3.png" width="68" height="54" />
-		<frame png="xbox/art/chips/chip_68__4.png" width="68" height="54" />
+	<bitmap name="xbox/chips/chip_68_solo">
+		<frame png="xbox/art/chips/chip_68_solo__0.png" width="68" height="54" />
+		<frame png="xbox/art/chips/chip_68_solo__1.png" width="68" height="54" />
+		<frame png="xbox/art/chips/chip_68_solo__2.png" width="68" height="54" />
+		<frame png="xbox/art/chips/chip_68_solo__3.png" width="68" height="54" />
+		<frame png="xbox/art/chips/chip_68_solo__4.png" width="68" height="54" />
 	</bitmap>
-	<bitmap name="xbox/chips/chip_78">
-		<frame png="xbox/art/chips/chip_78__0.png" width="78" height="54" />
-		<frame png="xbox/art/chips/chip_78__1.png" width="78" height="54" />
-		<frame png="xbox/art/chips/chip_78__2.png" width="78" height="54" />
-		<frame png="xbox/art/chips/chip_78__3.png" width="78" height="54" />
-		<frame png="xbox/art/chips/chip_78__4.png" width="78" height="54" />
+	<bitmap name="xbox/chips/chip_78_left">
+		<frame png="xbox/art/chips/chip_78_left__0.png" width="78" height="54" />
+		<frame png="xbox/art/chips/chip_78_left__1.png" width="78" height="54" />
+		<frame png="xbox/art/chips/chip_78_left__2.png" width="78" height="54" />
+		<frame png="xbox/art/chips/chip_78_left__3.png" width="78" height="54" />
+		<frame png="xbox/art/chips/chip_78_left__4.png" width="78" height="54" />
 	</bitmap>
-	<bitmap name="xbox/chips/chip_80">
-		<frame png="xbox/art/chips/chip_80__0.png" width="80" height="54" />
-		<frame png="xbox/art/chips/chip_80__1.png" width="80" height="54" />
-		<frame png="xbox/art/chips/chip_80__2.png" width="80" height="54" />
-		<frame png="xbox/art/chips/chip_80__3.png" width="80" height="54" />
-		<frame png="xbox/art/chips/chip_80__4.png" width="80" height="54" />
+	<bitmap name="xbox/chips/chip_96_right">
+		<frame png="xbox/art/chips/chip_96_right__0.png" width="96" height="54" />
+		<frame png="xbox/art/chips/chip_96_right__1.png" width="96" height="54" />
+		<frame png="xbox/art/chips/chip_96_right__2.png" width="96" height="54" />
+		<frame png="xbox/art/chips/chip_96_right__3.png" width="96" height="54" />
+		<frame png="xbox/art/chips/chip_96_right__4.png" width="96" height="54" />
 	</bitmap>
-	<bitmap name="xbox/chips/chip_88">
-		<frame png="xbox/art/chips/chip_88__0.png" width="88" height="54" />
-		<frame png="xbox/art/chips/chip_88__1.png" width="88" height="54" />
-		<frame png="xbox/art/chips/chip_88__2.png" width="88" height="54" />
-		<frame png="xbox/art/chips/chip_88__3.png" width="88" height="54" />
-		<frame png="xbox/art/chips/chip_88__4.png" width="88" height="54" />
+	<bitmap name="xbox/chips/chip_150_mid">
+		<frame png="xbox/art/chips/chip_150_mid__0.png" width="150" height="54" />
+		<frame png="xbox/art/chips/chip_150_mid__1.png" width="150" height="54" />
+		<frame png="xbox/art/chips/chip_150_mid__2.png" width="150" height="54" />
+		<frame png="xbox/art/chips/chip_150_mid__3.png" width="150" height="54" />
+		<frame png="xbox/art/chips/chip_150_mid__4.png" width="150" height="54" />
 	</bitmap>
-	<bitmap name="xbox/chips/chip_94">
-		<frame png="xbox/art/chips/chip_94__0.png" width="94" height="54" />
-		<frame png="xbox/art/chips/chip_94__1.png" width="94" height="54" />
-		<frame png="xbox/art/chips/chip_94__2.png" width="94" height="54" />
-		<frame png="xbox/art/chips/chip_94__3.png" width="94" height="54" />
-		<frame png="xbox/art/chips/chip_94__4.png" width="94" height="54" />
-	</bitmap>
-	<bitmap name="xbox/chips/chip_96">
-		<frame png="xbox/art/chips/chip_96__0.png" width="96" height="54" />
-		<frame png="xbox/art/chips/chip_96__1.png" width="96" height="54" />
-		<frame png="xbox/art/chips/chip_96__2.png" width="96" height="54" />
-		<frame png="xbox/art/chips/chip_96__3.png" width="96" height="54" />
-		<frame png="xbox/art/chips/chip_96__4.png" width="96" height="54" />
-	</bitmap>
-	<bitmap name="xbox/chips/chip_120">
-		<frame png="xbox/art/chips/chip_120__0.png" width="120" height="54" />
-		<frame png="xbox/art/chips/chip_120__1.png" width="120" height="54" />
-		<frame png="xbox/art/chips/chip_120__2.png" width="120" height="54" />
-		<frame png="xbox/art/chips/chip_120__3.png" width="120" height="54" />
-		<frame png="xbox/art/chips/chip_120__4.png" width="120" height="54" />
-	</bitmap>
-	<bitmap name="xbox/chips/chip_150">
-		<frame png="xbox/art/chips/chip_150__0.png" width="150" height="54" />
-		<frame png="xbox/art/chips/chip_150__1.png" width="150" height="54" />
-		<frame png="xbox/art/chips/chip_150__2.png" width="150" height="54" />
-		<frame png="xbox/art/chips/chip_150__3.png" width="150" height="54" />
-		<frame png="xbox/art/chips/chip_150__4.png" width="150" height="54" />
+	<bitmap name="xbox/chips/chip_divider">
+		<frame png="xbox/art/chips/chip_divider.png" width="2" height="54" />
 	</bitmap>
 	<bitmap name="xbox/bitmaps/toggle_switch">
 		<frame png="xbox/art/toggle_switch__0.png" width="32" height="17" />

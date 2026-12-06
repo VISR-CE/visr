@@ -38,32 +38,58 @@ def test_count_captions_declare_their_count():
         raise AssertionError(f'{caption!r} with max_count {max_count} was measured')
 
 
-def test_places_left_to_right_with_group_and_action_gaps():
-    groups = (g.MAP_FAMILY_CHIPS, g.MAP_SOURCE_CHIPS)
-    places = g.chip_places(48, groups)
-    for left, right in zip(places, places[1:]):
-        gap = right[3] - (left[3] + left[4])
-        assert gap == (g.CHIP_GAP if left[5] == right[5] else g.CHIP_GROUP_GAP), (left, right)
-    assert [place[5] for place in places] == [0, 0, 1, 1]
-    browser = g.chip_places(24, g.BROWSER_CHIP_GROUPS, g.BROWSER_CHIP_ACTIONS, right=616)
-    assert browser[-1][5] is None and browser[-1][3] + browser[-1][4] == 616
-    assert browser[-1][3] > browser[-2][3] + browser[-2][4]
+def test_a_group_is_one_segmented_control_and_groups_stand_apart():
+    """Bug class (Steve, Dec 6): two groups that read as four buttons of one set. A group's chips touch, its first and
+    last draw the group's outer ends (solo, left, mid, right), and groups stand CHIP_GROUP_GAP apart at least; with the
+    "apart" style the last group ends at the row's right end (before the actions), with "divided" every group starts
+    from the left and a divider sits in each gap between groups, never inside one."""
+    for style in ('apart', 'divided'):
+        for groups, actions, x, right in g.CHIP_ROWS:
+            places = g.chip_places(x, groups, actions, right, style=style)
+            tabs = [p for p in places if p[5] is not None]
+            for left, after in zip(places, places[1:]):
+                gap = after[3] - (left[3] + left[4])
+                if left[5] is not None and left[5] == after[5]:
+                    assert gap == 0, ('a group touches', left, after)
+                else:
+                    assert gap >= g.CHIP_GROUP_GAP, ('groups stand apart', left, after)
+            for group in {p[5] for p in tabs}:
+                members = [p for p in tabs if p[5] == group]
+                expected = [g.chip_position(i, len(members)) for i in range(len(members))]
+                assert [p[6] for p in members] == expected
+            assert all(p[6] == 'solo' for p in places if p[5] is None)
+            if actions:
+                assert places[-1][3] + places[-1][4] == right
+            if style == 'apart' and len(groups) > 1:
+                end = (places[-len(actions)][3] - g.CHIP_GROUP_GAP) if actions else right
+                assert tabs[-1][3] + tabs[-1][4] == end, ('the last group at the right end', style)
+            dividers = g.chip_dividers(places, style=style)
+            joins = [(l, r) for l, r in zip(tabs, tabs[1:]) if l[5] != r[5]]
+            assert len(dividers) == (len(joins) if style == 'divided' else 0)
+            for d, (l, r) in zip(dividers, joins):
+                assert l[3] + l[4] < d and d + g.CHIP_DIVIDER_WIDTH < r[3], ('the divider is in the gap', d)
+            assert all(p[3] >= x for p in places) and all(p[3] + p[4] <= right for p in places)
 
 
-def test_art_for_every_width_with_five_frames():
-    for width in g.chip_widths():
+def test_art_for_every_width_and_place_with_five_frames():
+    arts = g.chip_arts()
+    for width, position in arts:
         for index in range(g.CHIP_FRAMES):
-            path = ART / f'chip_{width}__{index}.png'
+            path = ART / f'chip_{width}_{position}__{index}.png'
             assert path.is_file(), path
             assert menu_png.size(str(path)) == (width * 4, g.CHIP_HEIGHT * 4), path
-    widths = {int(path.stem.split('_')[1]) for path in ART.glob('chip_*.png')}
-    assert widths == set(g.chip_widths()), 'art for a width no row uses'
+    made = {tuple(path.stem.split('__')[0].split('_')[1:]) for path in ART.glob('chip_*__*.png')}
+    assert made == {(str(w), p) for w, p in arts}, 'art for a chip no row uses'
+    assert (ART / 'chip_divider.png').is_file()
 
 
-def test_disabled_frame_differs_from_the_rest_frame():
-    for width in g.chip_widths():
-        rest, disabled = (ART / f'chip_{width}__{i}.png' for i in (0, g.CHIP_FRAME_DISABLED))
-        assert rest.read_bytes() != disabled.read_bytes(), width
+def test_focus_is_the_outline_and_selection_the_fill():
+    """Steve, Dec 6: the outline means focus, as on a menu row; the fill (and the white caption) means selected. So the
+    focused frames differ from the unfocused ones, and the selected frames from the unselected ones, at every place."""
+    for width, position in g.chip_arts():
+        frames = [(ART / f'chip_{width}_{position}__{i}.png').read_bytes() for i in range(g.CHIP_FRAMES)]
+        assert len(set(frames[:4])) == 4, (width, position, 'rest, selected, focused and both all differ')
+        assert position != 'solo' or frames[g.CHIP_FRAME_DISABLED] != frames[0], (width, 'a lone disabled chip is grayed')
 
 
 def roots():
@@ -74,16 +100,18 @@ def roots():
 def test_chip_bitmaps_and_chips_agree():
     bitmaps = {b.get('name'): b for root in roots() for b in root.iter('bitmap')
                if b.get('name', '').startswith('xbox/chips/')}
-    assert set(bitmaps) == {f'xbox/chips/chip_{width}' for width in g.chip_widths()}
+    assert set(bitmaps) == {f'xbox/chips/chip_{w}_{p}' for w, p in g.chip_arts()} | {'xbox/chips/chip_divider'}
     for name, bitmap in bitmaps.items():
-        width = int(name.rsplit('_', 1)[1])
+        if name.endswith('divider'):
+            continue
+        width = int(name.split('_')[1])
         frames = bitmap.findall('frame')
         assert len(frames) == g.CHIP_FRAMES, name
         assert all((f.get('width'), f.get('height')) == (str(width), str(g.CHIP_HEIGHT)) for f in frames), name
     for root in roots():
         for element in root.iter('widget'):
             if element.get('chip'):
-                assert element.get('bitmap') == f"xbox/chips/chip_{element.get('width')}", element.get('name')
+                assert element.get('bitmap', '').startswith(f"xbox/chips/chip_{element.get('width')}_"), element.get('name')
 
 
 def test_the_chip_rows_rules(tmp_path=None):
@@ -148,7 +176,7 @@ def test_every_chip_row_is_whole():
             declared = {m[0]: m[2] for m in g.CHIP_MEMBERS}
             assert leaf in declared, leaf
             assert int(member.get('width')) == g.chip_width(caption, declared[leaf]), member.get('name')
-            assert member.get('bitmap') == f"xbox/chips/chip_{member.get('width')}", member.get('name')
+            assert member.get('bitmap', '').startswith(f"xbox/chips/chip_{member.get('width')}_"), member.get('name')
             assert max_count == declared[leaf] or declared[leaf] is None, member.get('name')
 
 
