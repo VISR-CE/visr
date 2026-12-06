@@ -275,15 +275,41 @@ int main(void) {
 
 
 def test_which_replays_wait_at_holds(tmp_path):
+    # bug class: the hold decision read the header's text "fixed_timestep=true", so a launch that asked for the fixed
+    # timestep as 1, on or TRUE, or an offscreen benchmark's launch (debug.benchmark_offscreen), replayed without its
+    # holds. The decision is the capture's own initialize flags, whatever the launch wrote
     build_and_run(tmp_path, "holds", r"""
 #include <assert.h>
 #include "capture_settings.h"
 int main(void) {
-    const char *fixed = "validation=0\nfixed_timestep=true\nframe_rate=30\n", *real = "validation=0\nfixed_timestep=false\n";
+    const uint32_t fixed = GPU_INITIALIZE_FIXED_TIMESTEP | GPU_INITIALIZE_METAL, real = GPU_INITIALIZE_METAL;
     assert(capture_replay_holds(fixed, CAPTURE_REPLAY_SERIAL));
     assert(!capture_replay_holds(fixed, CAPTURE_REPLAY_STEP) && !capture_replay_holds(fixed, CAPTURE_REPLAY_PACED));
-    assert(!capture_replay_holds(real, CAPTURE_REPLAY_SERIAL) && !capture_replay_holds("validation=0\n", CAPTURE_REPLAY_SERIAL));
-    assert(capture_replay_holds("fixed_timestep=true", CAPTURE_REPLAY_SERIAL));
+    assert(!capture_replay_holds(real, CAPTURE_REPLAY_SERIAL));
+    return 0;
+}
+""", [mac_run_root() / "port/ios/host"])
+    # the flags come from the capture's header struct, not its text: the replay passes header.initialize_flags
+    sys.path.insert(0, str(mac_run_root() / "tools"))
+    from probekit import source as probe_source
+    probe_source.assert_reaches(mac_run_root() / "port/ios/host/host_render_replay.c", "host_render_replay",
+                                "initialize_flags, replay.mode", depth=1)
+
+
+def test_capture_header_value(tmp_path):
+    build_and_run(tmp_path, "header", r"""
+#include <assert.h>
+#include <string.h>
+#include "capture_settings.h"
+int main(void) {
+    const char *header = "validation=1\nframe_rate_extra=9\nframe_rate=30\nset.debug.texture_astc=auto\nlast=end";
+    char value[64];
+    assert(capture_header_value(header, "frame_rate", value, sizeof(value)) && !strcmp(value, "30"));
+    assert(capture_header_value(header, "validation", value, sizeof(value)) && !strcmp(value, "1"));
+    assert(capture_header_value(header, "set.debug.texture_astc", value, sizeof(value)) && !strcmp(value, "auto"));
+    assert(capture_header_value(header, "last", value, sizeof(value)) && !strcmp(value, "end"));
+    assert(!capture_header_value(header, "frame", value, sizeof(value)));
+    assert(!capture_header_value(header, "missing", value, sizeof(value)));
     return 0;
 }
 """, [mac_run_root() / "port/ios/host"])

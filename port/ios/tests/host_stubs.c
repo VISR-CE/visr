@@ -280,6 +280,7 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 #endif  /* __APPLE__ */
 
 /* portable headers */
+#include "capture_settings.h"
 #include "frame_waits.h"
 #include "gpu_call_hash.h"
 #include "gpu_capture.h"
@@ -353,6 +354,8 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 __attribute__((weak)) void astc_store_map_arrived(const char *path)
 { }
 __attribute__((weak)) void astc_store_map_will_load(const char *name)
+{ }
+__attribute__((weak)) void capture_settings_config_read(void *context, const char *name, char *out, size_t size)
 { }
 __attribute__((weak)) void frame_waits_add_display(double seconds)
 { }

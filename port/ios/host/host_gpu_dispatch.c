@@ -681,7 +681,7 @@ static void capture_log(const char *line)
 
 /* the settings the Metal backend reads itself (capture_settings.h): a replay must read the same */
 
-static void capture_config_read(void *context, const char *name, char *out, size_t size)
+void capture_settings_config_read(void *context, const char *name, char *out, size_t size)
 {
 	(void)context;
 	host_config_string(name, "", out, size);
@@ -714,7 +714,7 @@ static void capture_describe(char *text, size_t size)
 	used = strlen(text);
 	snprintf(text + used, size - used, "frame_rate=%u\n", (unsigned)frame_rate_requested);
 	/* each as the backend uses it: the value with its fallback resolved (capture_settings.h) */
-	capture_settings_describe(text, size, capture_config_read, NULL);
+	capture_settings_describe(text, size, capture_settings_config_read, NULL);
 }
 
 static const struct gpu_backend *capture_wrap(const struct gpu_backend *chosen, uint32_t flags)

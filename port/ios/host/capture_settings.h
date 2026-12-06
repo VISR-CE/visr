@@ -13,6 +13,7 @@ tools/test_render_replay.py holds gpu_metal.m's reads against this list.
 #define CAPTURE_SETTINGS_H
 
 #include "../../linux/src/config_text_false.h"
+#include "../../linux/src/gpu.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,8 +99,29 @@ static inline const struct capture_setting *capture_setting_named(const char *na
 	return NULL;
 }
 
+/* a capture header's "KEY=VALUE" line's value, into OUT; 0 when the header has no such line */
+static inline int capture_header_value(const char *header, const char *key, char *out, size_t size)
+{
+	size_t length = strlen(key);
+	const char *line, *end;
+
+	for (line = header; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
+	{
+		if (strncmp(line, key, length) || line[length] != '=')
+			continue;
+		end = strchr(line, '\n');
+		if (!end)
+			end = line + strlen(line);
+		snprintf(out, size, "%.*s", (int)(end - line - length - 1), line + length + 1);
+		return 1;
+	}
+	return 0;
+}
+
 /* reads a setting's config text (host_config_string with an empty fallback, in the app) */
 typedef void (*capture_setting_reader)(void *context, const char *name, char *out, size_t size);
+/* the app's reader (host_gpu_dispatch.c), for the capture and the replay alike */
+void capture_settings_config_read(void *context, const char *name, char *out, size_t size);
 
 /* a capture header's settings: "set.NAME=VALUE" a line for each, appended to TEXT, VALUE as the backend uses it */
 static inline void capture_settings_describe(char *text, size_t size, capture_setting_reader read, void *context)
@@ -137,24 +159,22 @@ static inline int capture_setting_same(const char *name, const char *recorded, c
 	return !strcmp(recorded_out, now_out);
 }
 
-/* how many of HEADER's "set.NAME=VALUE" lines read otherwise through READ now; REPORT (or NULL) gets each */
+/* how many of this build's settings that HEADER recorded ("set.NAME=VALUE") read otherwise through READ now; REPORT
+(or NULL) gets each. A setting the header does not hold (a capture from before it was listed) is not compared */
 static inline unsigned capture_settings_differ(const char *header, capture_setting_reader read, void *context,
 	void (*report)(void *context, const char *name, const char *recorded, const char *now))
 {
 	unsigned differ = 0;
-	const char *line;
+	size_t index;
 
-	for (line = header; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
+	for (index = 0; index < CAPTURE_SETTINGS; index++)
 	{
-		char name[96], recorded[256], now[256], recorded_used[256], now_used[256];
-		const char *equals = strchr(line, '='), *end = strchr(line, '\n');
+		const char *name = capture_backend_settings[index].name;
+		char key[128], recorded[256], now[256], recorded_used[256], now_used[256];
 
-		if (strncmp(line, "set.", 4) || !equals || (end && equals > end))
+		snprintf(key, sizeof(key), "set.%s", name);
+		if (!capture_header_value(header, key, recorded, sizeof(recorded)))
 			continue;
-		if (!end)
-			end = line + strlen(line);
-		snprintf(name, sizeof(name), "%.*s", (int)(equals - line - 4), line + 4);
-		snprintf(recorded, sizeof(recorded), "%.*s", (int)(end - equals - 1), equals + 1);
 		read(context, name, now, sizeof(now));
 		if (!capture_setting_same(name, recorded, now, recorded_used, now_used))
 		{
@@ -177,13 +197,12 @@ rate. */
 CAPTURE_NO_FRAME_RATE for a header from before the line */
 static inline int capture_recorded_frame_rate(const char *header)
 {
-	const char *line;
+	char value[32];
 	unsigned recorded;
 
-	for (line = header; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
-		if (!strncmp(line, "frame_rate=", 11) && sscanf(line + 11, "%u", &recorded) == 1)
-			return recorded == 0xffffu ? -1 : recorded <= 1000 ? (int)recorded : CAPTURE_NO_FRAME_RATE;
-	return CAPTURE_NO_FRAME_RATE;
+	if (!capture_header_value(header, "frame_rate", value, sizeof(value)) || sscanf(value, "%u", &recorded) != 1)
+		return CAPTURE_NO_FRAME_RATE;
+	return recorded == 0xffffu ? -1 : recorded <= 1000 ? (int)recorded : CAPTURE_NO_FRAME_RATE;
 }
 
 enum capture_replay_mode { CAPTURE_REPLAY_STEP, CAPTURE_REPLAY_SERIAL, CAPTURE_REPLAY_PACED };
@@ -247,19 +266,13 @@ static inline void capture_frame_rate_apply(int *applied, int cap, void (*apply)
 	apply(cap);
 }
 
-/* whether a replay waits at a capture's hold records: a serial replay of a fixed-timestep run (the header's
-"fixed_timestep=true" line), whose holds waited on the game's own vertical blank clock. A real-time run's holds waited
-on the display, which a replay's present already follows; step reads every picture back and paced keeps its own rate */
-static inline int capture_replay_holds(const char *header, enum capture_replay_mode mode)
+/* whether a replay waits at a capture's hold records: a serial replay of a fixed-timestep run (the capture's
+initialize flags: GPU_INITIALIZE_FIXED_TIMESTEP, however the launch asked for it), whose holds waited on the game's own
+vertical blank clock. A real-time run's holds waited on the display, which a replay's present already follows; step
+reads every picture back and paced keeps its own rate */
+static inline int capture_replay_holds(uint32_t captured_flags, enum capture_replay_mode mode)
 {
-	const char *line;
-
-	if (mode != CAPTURE_REPLAY_SERIAL)
-		return 0;
-	for (line = header; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
-		if (!strncmp(line, "fixed_timestep=true\n", 20) || !strcmp(line, "fixed_timestep=true"))
-			return 1;
-	return 0;
+	return mode == CAPTURE_REPLAY_SERIAL && (captured_flags & GPU_INITIALIZE_FIXED_TIMESTEP) != 0;
 }
 
 #endif

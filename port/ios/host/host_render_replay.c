@@ -90,7 +90,7 @@ static struct
 	int metal;
 	uint32_t last_frame;
 	FILE *frames, *fuzz_log, *timing;
-	enum { MODE_STEP, MODE_SERIAL, MODE_PACED } mode;
+	enum capture_replay_mode mode;
 	uint32_t passes;
 	double rate;
 	/* the frame rate cap to hold frames to (capture_frame_rate), applied at the first frame */
@@ -139,7 +139,7 @@ static uint32_t replay_flags(void *context, uint32_t captured)
 	/* step and serial: the backend's pacing off (an iPhone's or iPad's layer still holds presents to the display's
 	refresh), and visibility answers wait for the GPU, as a deterministic run's do; paced: the backend paces its
 	presents and answers visibility from what has completed */
-	if (replay.mode == MODE_PACED)
+	if (replay.mode == CAPTURE_REPLAY_PACED)
 		flags &= ~(uint32_t)(GPU_INITIALIZE_FIXED_TIMESTEP | GPU_INITIALIZE_PACING_OFF);
 	else
 		flags |= GPU_INITIALIZE_FIXED_TIMESTEP | GPU_INITIALIZE_PACING_OFF;
@@ -163,7 +163,7 @@ static void replay_frame(void *context, uint32_t frame, const gpu_texture *pictu
 	(void)context;
 	SDL_PumpEvents();
 	/* pictures are read back in step mode alone (a readback commits and waits), and of the last pass */
-	if (!replay.shots || replay.fuzzing || replay.mode != MODE_STEP || replay.pass_now + 1 != replay.passes)
+	if (!replay.shots || replay.fuzzing || replay.mode != CAPTURE_REPLAY_STEP || replay.pass_now + 1 != replay.passes)
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -212,7 +212,7 @@ static void replay_frame_begin(void *context, uint32_t pass, uint32_t frame)
 		replay.pass_started = gpu_capture_uptime_nanoseconds();
 		replay.pass_first_frame = frame;
 	}
-	if (replay.mode == MODE_PACED && replay.rate > 0.0)
+	if (replay.mode == CAPTURE_REPLAY_PACED && replay.rate > 0.0)
 	{
 		uint64_t due = replay.pass_started + (uint64_t)((double)(frame - replay.pass_first_frame) * 1e9 / replay.rate);
 		uint64_t now = gpu_capture_uptime_nanoseconds();
@@ -279,12 +279,6 @@ static void replay_mutated(void *context, uint32_t operation, int refused)
 }
 #endif
 
-static void config_read(void *context, const char *name, char *out, size_t size)
-{
-	(void)context;
-	host_config_string(name, "", out, size);
-}
-
 static void settings_report(void *context, const char *name, const char *recorded, const char *now)
 {
 	(void)context;
@@ -295,7 +289,7 @@ static void settings_report(void *context, const char *name, const char *recorde
 logged */
 static unsigned settings_differ(const char *text)
 {
-	return capture_settings_differ(text, config_read, NULL, settings_report);
+	return capture_settings_differ(text, capture_settings_config_read, NULL, settings_report);
 }
 
 /* The window's drawable made the size the capture's was (the header's drawable=WIDTHxHEIGHT line), where the window
@@ -364,8 +358,8 @@ void host_render_replay(void)
 	mkdir(replay.out, 0755);
 	replay.shots = !shots || !strcmp(shots, "all") ? 2 : !strcmp(shots, "last") ? 1 : !strcmp(shots, "hashes") ? 3 : 0;
 	memset(&result, 0, sizeof(result));
-	replay.mode = mode && !strcmp(mode, "serial") ? MODE_SERIAL : mode && !strcmp(mode, "paced") ? MODE_PACED : MODE_STEP;
-	replay.passes = passes && atoi(passes) > 0 ? (uint32_t)atoi(passes) : replay.mode == MODE_STEP ? 1 : 3;
+	replay.mode = mode && !strcmp(mode, "serial") ? CAPTURE_REPLAY_SERIAL : mode && !strcmp(mode, "paced") ? CAPTURE_REPLAY_PACED : CAPTURE_REPLAY_STEP;
+	replay.passes = passes && atoi(passes) > 0 ? (uint32_t)atoi(passes) : replay.mode == CAPTURE_REPLAY_STEP ? 1 : 3;
 	replay.frame_rate = CAPTURE_NO_FRAME_RATE;
 	replay.rate = 60.0;
 	host.passes = replay.passes;
@@ -379,13 +373,11 @@ void host_render_replay(void)
 	{
 		struct capture_replay_pacing pacing;
 		const char *pacing_error = capture_replay_pacing(text, getenv("HALO_RENDER_REPLAY_FRAME_RATE"), rate,
-			replay.mode == MODE_STEP ? CAPTURE_REPLAY_STEP : replay.mode == MODE_SERIAL ? CAPTURE_REPLAY_SERIAL :
-			CAPTURE_REPLAY_PACED, &pacing);
+			replay.mode, &pacing);
 
 		replay.frame_rate = pacing.cap;
 		replay.rate = pacing.rate;
-		replay.holds_wanted = capture_replay_holds(text, replay.mode == MODE_STEP ? CAPTURE_REPLAY_STEP :
-			replay.mode == MODE_SERIAL ? CAPTURE_REPLAY_SERIAL : CAPTURE_REPLAY_PACED);
+		replay.holds_wanted = capture_replay_holds(header.initialize_flags, replay.mode);
 		if (pacing_error)
 		{
 			snprintf(result.error, sizeof(result.error), "%s", pacing_error);
@@ -394,7 +386,7 @@ void host_render_replay(void)
 		}
 		platform_log("render replay: frame rate cap %d (0: the display's pace, -1: unlimited, -2: none asked)",
 			replay.frame_rate);
-		if (replay.mode == MODE_PACED)
+		if (replay.mode == CAPTURE_REPLAY_PACED)
 			platform_log("render replay: paced at %.3f frames a second", replay.rate);
 	}
 	replay.last_frame = header.first_frame + header.frame_count - 1;
@@ -467,7 +459,7 @@ void host_render_replay(void)
 		host.passes = replay.passes = 1;
 	}
 #endif
-	platform_log("render replay: mode %s, %u pass%s", replay.mode == MODE_STEP ? "step" : replay.mode == MODE_SERIAL ? "serial" :
+	platform_log("render replay: mode %s, %u pass%s", replay.mode == CAPTURE_REPLAY_STEP ? "step" : replay.mode == CAPTURE_REPLAY_SERIAL ? "serial" :
 		"paced", replay.passes, replay.passes == 1 ? "" : "es");
 	started = mach_absolute_time();
 	status = gpu_replay_run(path, &entry_points, &host, &result);
@@ -508,13 +500,18 @@ report:
 			"answers_differ %u\nincomplete %u\nsettings_differ %u\nstream %016llx\ndrawable %dx%d\nframe_rate %d\nholds %lu\n"
 			"held_blanks %lu\n", status, result.error,
 			result.frames, result.records, result.draws, result.draws_skipped, result.stale_front_end, replay.mutated,
-			replay.holes, replay.mode == MODE_STEP ? "step" : replay.mode == MODE_SERIAL ? "serial" : "paced", replay.passes,
+			replay.holes, replay.mode == CAPTURE_REPLAY_STEP ? "step" : replay.mode == CAPTURE_REPLAY_SERIAL ? "serial" : "paced", replay.passes,
 			replay.rate, result.unmapped, result.draw_results_differ, result.answers_differ, incomplete, differ,
 			(unsigned long long)result.end.stream, (int)drawable[0], (int)drawable[1], replay.frame_rate, replay.holds,
 			replay.held_blanks);
 		/* what the capture was made by (a render validation build's stream is not for benchmarks or picture checks),
 		and who replayed it */
-		fprintf(file, "validation %d\n", strstr(text, "validation=1\n") != NULL);
+		{
+			char validation[8];
+
+			fprintf(file, "validation %d\n", capture_header_value(text, "validation", validation, sizeof(validation)) &&
+				!strcmp(validation, "1"));
+		}
 		{
 			char identity[512] = "", *at;
 
