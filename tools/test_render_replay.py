@@ -95,19 +95,40 @@ def test_pixels_pairs_frames_by_number(tmp_path):
         raise AssertionError("a replayed frame was compared with another frame's screenshot")
 
 
-def capture_settings_table():
-    """capture_settings.h's table: {name: (kind, fallback)}"""
-    import re
-    text = (mac_run_root() / "port/ios/host/capture_settings.h").read_text()
-    return {name: (kind, fallback) for name, kind, fallback in
-            re.findall(r'\{ "([a-z_.0-9]+)", CAPTURE_SETTING_([A-Z]+), "([^"]*)" \}', text)}
+def capture_settings_table(directory):
+    """capture_settings.h's table, as a program built with the header prints it: {name: (kind, fallback)}. The
+    program also holds debug.hdr_ceiling's fallback against HDR_CEILING (hdr_light.h)"""
+    import subprocess
+    sys.path.insert(0, str(mac_run_root() / "tools"))
+    from probekit import cc
+    c_file, binary = Path(directory) / "table.c", Path(directory) / "table"
+    c_file.write_text(r"""
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "capture_settings.h"
+#include "hdr_light.h"
+int main(void) {
+    static const char *const kinds[] = { "TEXT", "BOOLEAN", "REAL" };
+    size_t index;
+    assert(atof(capture_setting_named("debug.hdr_ceiling")->fallback) == HDR_CEILING);
+    for (index = 0; index < CAPTURE_SETTINGS; index++)
+        printf("%s %s %s\n", capture_backend_settings[index].name, kinds[capture_backend_settings[index].kind],
+            capture_backend_settings[index].fallback[0] ? capture_backend_settings[index].fallback : "-");
+    return 0;
+}
+""")
+    cc.build([c_file], output=binary, apple=True, sanitize=True, options=["-O1"],
+             includes=[mac_run_root() / "port/ios/host", mac_run_root() / "port/linux/src"])
+    lines = subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout.splitlines()
+    return {name: (kind, "" if fallback == "-" else fallback) for name, kind, fallback in (line.split() for line in lines)}
 
 
-def test_capture_lists_every_setting_the_metal_backend_reads():
+def test_capture_lists_every_setting_the_metal_backend_reads(tmp_path):
     # bug class: a setting the backend reads itself that a capture does not record, so a replay may read another value
     import re
     host = mac_run_root() / "port/ios/host"
-    listed = set(capture_settings_table())
+    listed = set(capture_settings_table(tmp_path))
     read = set(re.findall(r'host_config_[a-z_]+\("([a-z_.0-9]+)"', (host / "gpu_metal.m").read_text()))
     # read by the backend and not part of what it draws or when: logs, statistics and where screenshots go
     exempt = {"debug.frame_log", "debug.gpu_stats", "debug.screenshot_directory", "debug.screenshot_raw"}
@@ -115,14 +136,14 @@ def test_capture_lists_every_setting_the_metal_backend_reads():
     assert not exempt & listed and exempt <= read
 
 
-def test_capture_settings_fall_back_as_the_backend_does():
+def test_capture_settings_fall_back_as_the_backend_does(tmp_path):
     # bug class: a replay counted a key the game wrote as its default ("0") against an absent key ("") as a different
     # setting (iPad Air 4, Dec 6). The comparison resolves each key's fallback, so the table's kind and fallback must
     # be the ones the backend's own read uses
     import re
     root = mac_run_root()
     backend = "".join((root / "port/ios/host" / name).read_text() for name in ("gpu_metal.m", "host_frame_pacer.c"))
-    table = capture_settings_table()
+    table = capture_settings_table(tmp_path)
     kinds = {"string": "TEXT", "boolean": "BOOLEAN", "real": "REAL"}
     checked = 0
     for kind, name, fallback in re.findall(r'host_config_(string|boolean|real)\("([a-z_.0-9]+)", ([^,)]+)', backend):
@@ -135,12 +156,12 @@ def test_capture_settings_fall_back_as_the_backend_does():
         elif kind == "boolean":
             expected = "false" if fallback == "0" else "true"
         elif fallback == "HDR_CEILING":
-            expected = re.search(r"#define HDR_CEILING ([0-9.]+)f", (root / "port/linux/src/hdr_light.h").read_text()).group(1).rstrip("0").rstrip(".")
+            continue    # the table's program holds it against HDR_CEILING itself
         else:
             expected = str(float(fallback)).rstrip("0").rstrip(".")
         assert table[name][1] == expected, f"{name} falls back on {expected} in the backend, {table[name][1]} in the table"
         checked += 1
-    assert checked >= 15
+    assert checked >= 14
 
 
 def test_a_replay_holds_the_recorded_frame_rate_cap():
