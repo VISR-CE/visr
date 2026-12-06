@@ -2981,11 +2981,19 @@ static boolean multiplayer_host_start(struct widget_instance *widget, struct eve
 the server made. With no profile, the profile screen opens instead, and its
 choice goes on to the map (the browser's second handler, "mp type set mode",
 does not run once a screen has opened) */
+enum host_outcome
+{
+	_host_refused,			/* nothing was made (internet off, no player, the server not started) */
+	_host_profile_screen,	/* the profile screen is open, and host_profile_continue goes on from there */
+	_host_server_made		/* the server is made and player 1 is in */
+};
+
 static boolean multiplayer_host_mode(struct widget_instance *widget, struct event_record *event, short controller,
-	boolean *widget_deleted, short mode, boolean off)
+	boolean *widget_deleted, short mode, boolean off, enum host_outcome *outcome)
 {
 	struct player_profile profile;
 
+	*outcome = _host_refused;
 	if (off)
 		return campaign_fail();
 	multiplayer_mode_apply(mode);
@@ -2993,23 +3001,36 @@ static boolean multiplayer_host_mode(struct widget_instance *widget, struct even
 	{
 		host_profile.controller = controller;
 		host_profile.visited = FALSE;
+		*outcome = _host_profile_screen;
 		return ui_widget_port_open(widget, HOST_PROFILE_NAME, widget_deleted);
 	}
 	if (!multiplayer_player(controller))
 		return FALSE;
-	return multiplayer_host_start(widget, event, widget_deleted);
+	if (!multiplayer_host_start(widget, event, widget_deleted))
+		return FALSE;
+	*outcome = _host_server_made;
+	return TRUE;
 }
 
 static boolean multiplayer_host(struct widget_instance *widget, struct event_record *event, short controller,
 	boolean *widget_deleted)
 {
+	enum host_outcome outcome;
+
 	return multiplayer_host_mode(widget, event, controller, widget_deleted, multiplayer_mode_named(widget->name),
-		internet_item_off(widget));
+		internet_item_off(widget), &outcome);
 }
 
 /* hosting goes on to the map: the server is made and player 1 is in */
 static boolean host_map_open(struct widget_instance *widget, boolean *widget_deleted)
 {
+	/* (it fails with the game's port in use, by another copy of the game: the map list only for a game made, as the
+	Create Game item's second handler ("mp type set mode") checked) */
+	if (!global_network_game_server_get())
+	{
+		platform_log("menus: the game could not be made (is its port in use?)");
+		return campaign_fail();
+	}
 	*widget_deleted = FALSE;
 	return ui_widget_port_open(widget, HOST_MAP_SELECT_NAME, widget_deleted);
 }
@@ -3019,15 +3040,17 @@ so the mode cannot come from the widget that ran it) */
 static boolean browser_create(struct widget_instance *widget, struct event_record *event, short controller,
 	boolean *widget_deleted)
 {
+	enum host_outcome outcome;
+
 	if (!multiplayer_host_mode(widget, event, controller, widget_deleted,
-		_multiplayer_mode_host_internet, !config_boolean("network.online")))
+		_multiplayer_mode_host_internet, !config_boolean("network.online"), &outcome))
 	{
 		return FALSE;
 	}
 	/* with no profile the profile screen is open and host_profile_continue goes on to the map; otherwise the server
 	is made and the map is next, which the Create Game item's second handler ("mp type set mode") opens and a bar
 	action, which has one handler, cannot */
-	if (host_profile.controller != NONE)
+	if (outcome != _host_server_made)
 		return TRUE;
 	return host_map_open(widget, widget_deleted);
 }

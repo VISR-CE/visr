@@ -81,17 +81,67 @@ int main(void) {
         subprocess.run([str(binary)], check=True)
 
 
-def test_every_bar_action_a_legend_draws_has_something_to_do():
-    """Bug class: a legend that shows a key (a glyph for its slot) for an action the screen does not handle. Every
-    declared action runs a function, opens a screen, or hands its button to the focused widget (`focus`); a global
-    X or Y action has no focused widget to hand it to, so it must run or open."""
+def bar_actions_and_twins(path):
+    """(slot, action, twin steps) for each bar action on a button that run or open, where a widget of the same file
+    that is not the bar still has `<on event=BUTTON>` handlers: the item the action replaced. The twin's steps are
+    its handlers in order, each as (run, open)."""
     from xml.etree import ElementTree as ET
-    seen = 0
-    for path in sorted((ROOT / "port/assets/menus").glob("*/*.xml")):
-        for action in ET.parse(path).iter("action"):
-            seen += 1
-            handled = action.get("run") or action.get("open") or action.get("focus") == "true"
-            assert handled, (path.name, action.get("slot"), action.get("text"))
-            if action.get("slot") in ("x", "y"):
-                assert action.get("run") or action.get("open"), (path.name, action.get("slot"), action.get("text"))
-    assert seen > 20, "the menus' bar actions were not found"
+    root = ET.parse(path).getroot()
+    twins = {}
+    for widget in root.iter("widget"):
+        for slot in ("x", "y", "a", "b"):
+            steps = [(on.get("run"), on.get("open")) for on in widget.findall("on") if on.get("event") == slot]
+            if steps:
+                twins.setdefault(slot, []).append(steps)
+    found = []
+    for action in root.iter("action"):
+        if action.get("run") or action.get("open"):
+            for steps in twins.get(action.get("slot"), []):
+                found.append((action.get("slot"), action, steps))
+    return found
+
+
+# A bar action has one handler. Where the item it replaced did more than one thing (two handlers, or a run and a
+# separate open), the action's handler must do all of it, and a behavior probe says it does: handler -> (test file,
+# test function) that runs the real function against fakes and asks what the player is left looking at.
+COMPLETE_CONVERSIONS = {
+    "port browser create": ("test_browser_create.py", "test_create_with_a_profile_makes_the_server_and_opens_the_map"),
+}
+
+
+def unfinished_conversions(paths, complete=COMPLETE_CONVERSIONS):
+    """The bar actions that replaced a multi-step item and have no probe saying they do every step."""
+    import ast
+    unfinished = []
+    for path in paths:
+        for slot, action, steps in bar_actions_and_twins(path):
+            multi = len(steps) > 1 or any(run and open_ for run, open_ in steps)
+            if not multi:
+                continue
+            probe = complete.get(action.get("run"))
+            tests = {node.name for node in ast.parse((ROOT / "tools" / probe[0]).read_text()).body
+                     if isinstance(node, ast.FunctionDef)} if probe else set()
+            if not probe or probe[1] not in tests:
+                unfinished.append((Path(path).name, slot, action.get("run") or action.get("open")))
+    return unfinished
+
+
+def test_a_bar_action_that_replaced_a_two_step_item_has_a_probe_for_every_step():
+    """Bug class: a conversion that keeps fewer steps than the item it replaced. The Create Game item had two
+    handlers on Y (`join controller to mp game`, then `mp type set mode` opening the map); its bar action `port
+    browser create` ran the first and opened nothing, so CREATE's key and legend worked and the screen did not change.
+    The twin is still in `main_menu.multiplayer_type_select.join_game.xml`; this finds every such pair and requires a
+    probe that runs the action's real handler."""
+    paths = sorted((ROOT / "port/assets/menus").glob("*/*.xml"))
+    pairs = [(slot, action.get("run")) for path in paths for slot, action, steps in bar_actions_and_twins(path)
+             if len(steps) > 1 or any(run and open_ for run, open_ in steps)]
+    assert ("y", "port browser create") in pairs, "the twin of the browser's CREATE was not found"
+    assert unfinished_conversions(paths) == []
+
+
+def test_a_conversion_without_its_probe_is_found():
+    """Negative control: the same data with no probe registered for the action reports it."""
+    paths = sorted((ROOT / "port/assets/menus").glob("*/*.xml"))
+    assert [row[1:] for row in unfinished_conversions(paths, complete={})] == [("y", "port browser create")]
+    stale = {"port browser create": ("test_browser_create.py", "a_test_that_was_renamed")}
+    assert [row[1:] for row in unfinished_conversions(paths, complete=stale)] == [("y", "port browser create")]

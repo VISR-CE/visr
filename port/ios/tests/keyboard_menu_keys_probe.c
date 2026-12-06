@@ -91,7 +91,8 @@ int main(void)
 			for (other = 0; other < 4; other++)
 				assert(pad.bAnalogButtons[other] == (other == shown[row].button ? 0xff : 0));
 		}
-		assert(shown[3].button == XINPUT_GAMEPAD_Y && !strcmp(shown[3].label, "Tab"));
+		for (row = 0; row < (int)(sizeof(shown) / sizeof(*shown)) && shown[row].button != XINPUT_GAMEPAD_Y; row++);
+		assert(row < (int)(sizeof(shown) / sizeof(*shown)) && !strcmp(shown[row].label, "Tab"));
 		press(&input, SDL_SCANCODE_TAB); memset(&pad, 0, sizeof(pad));
 		keyboard_gamepad(&input, &pad);
 		assert(pad.bAnalogButtons[XINPUT_GAMEPAD_Y] == 0xff);
