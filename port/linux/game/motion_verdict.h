@@ -339,7 +339,7 @@ scripted camera makes */
 #define MOTION_CAMERA_CUT_DISTANCE 3.0f
 #define MOTION_CAMERA_CUT_COSINE 0.5f
 /* the most ticks two kept samples may lie apart and still be read as one
-motion: a frame that ran four ticks is a hitch of a ninth of a second, and
+motion: a frame that ran four ticks is a hitch of an eighth of a second, and
 past three ticks the turn limit is half a circle and tests nothing. Farther
 apart (the camera was not drawn for a while: a loading screen, a menu) the
 earlier sample is no history */
