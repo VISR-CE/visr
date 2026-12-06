@@ -146,7 +146,7 @@ static void edge_fade(void)
 }
 
 /* A shader that ignores vertex alpha draws the fade as constant-alpha strips: no two neighbors may differ by a
-   visible step (Steve saw 12 to 16 bands at 4 units a strip). */
+   visible step (4-unit strips showed 12 to 16 bands). */
 static void fade_bands(void)
 {
     float cuts[HALO_UI_CAROUSEL_MAX_CUTS];
