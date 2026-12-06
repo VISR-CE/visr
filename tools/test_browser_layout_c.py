@@ -390,7 +390,6 @@ struct widget_instance {
     struct { struct { short selected_index; } list; } parameters;
     boolean visible,disabled;
     int type;
-    short horizontal_offset;
     struct { short current_frame_index; } animation;
     wchar_t text[64];
 };
