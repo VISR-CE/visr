@@ -195,6 +195,62 @@ int main(void)
 		}
 	}
 
+	/* the tick after a noted cut is trusted for a flight's first step and nothing else: a change of posing 20 units
+	away is two cameras and a cut, and so is a step past anything that flies */
+	for (missed = 0; missed <= 1; missed++)
+	{
+		begin();
+		for (tick = 0; tick < 8; tick++)
+		{
+			ticks_run(1);
+			if (tick == 5)
+				motion_camera_note(NONE, _motion_camera_event_script_set);
+			if (tick == 6 && !missed)
+				facing_posed = TRUE;
+			frame(0.5f, tick < 5 ? 10.0f : tick == 5 ? 110.0f : missed ? 110.0f + 60.0f : 130.0f, 0.0f);
+			if (tick == 5)
+				check(camera->step.draw == _motion_camera_draw_cut_event, "after a cut", "the noted cut is no cut", camera->step.draw);
+			if (tick == 6 && !missed)
+				check(camera->step.draw == _motion_camera_draw_cut_distance, "after a cut", "a change of posing 20 units away is blended as a new shot's first step", camera->step.draw);
+			if (tick == 6 && missed)
+				check(camera->step.draw == _motion_camera_draw_cut_distance, "after a cut", "a step of 60 units is blended as a new shot's first step", camera->step.draw);
+		}
+	}
+	/* ... and after the carrier's jump the same */
+	begin();
+	script_object = SHIP;
+	for (tick = 0; tick < 8; tick++)
+	{
+		ticks_run(1);
+		if (tick == 5)
+			motion_verdict_note(SHIP, _motion_verdict_event_reset);
+		ship_tick(tick < 5 ? 0.0f : 2.0f);
+		if (tick == 6)
+			facing_posed = TRUE;
+		frame(0.5f, (tick < 5 ? 1.0f : 3.0f) + (tick >= 6 ? 20.0f : 0.0f), 0.0f);
+		if (tick == 5)
+			check(camera->step.draw == _motion_camera_draw_cut_carrier, "after a jump", "the carrier's jump is no cut", camera->step.draw);
+		if (tick == 6)
+			check(camera->step.draw == _motion_camera_draw_cut_distance, "after a jump", "a change of posing 20 units from the carrier is blended as a new shot's first step", camera->step.draw);
+	}
+	/* a camera with nothing kept, or kept too long ago, is missing data and no noted cut: a fast step after it is
+	judged as any fast step with nothing before it */
+	begin();
+	ticks_run(1);
+	frame(0.5f, 0.0f, 0.0f);
+	ticks_run(1);
+	frame(0.5f, 6.0f, 0.0f);
+	check(camera->step.draw == _motion_camera_draw_cut_distance, "missing data", "a fast step after a first camera is trusted", camera->step.draw);
+	ticks_run(1);
+	frame(0.5f, 12.0f, 0.0f);
+	check(camera->step.draw == _motion_camera_draw_blend, "missing data", "the flight is no motion from its second step", camera->step.draw);
+	ticks_run(MOTION_CAMERA_MAXIMUM_TICKS + 1);
+	frame(0.5f, 12.0f, 0.0f);
+	check(camera->step.draw == _motion_camera_draw_no_history, "missing data", "the scene has no gap", camera->step.draw);
+	ticks_run(1);
+	frame(0.5f, 18.0f, 0.0f);
+	check(camera->step.draw == _motion_camera_draw_cut_distance, "missing data", "a fast step after a camera kept long ago is trusted", camera->step.draw);
+
 	/* a step is gone on from only in the frame it was made in: a camera flying in the world that a script then sets
 	beside an object has made no step from that object yet */
 	begin();
@@ -238,13 +294,21 @@ MUTATIONS = {
         "source", "camera->step_known && camera->step_carrier == made_in;", "camera->step_known;",
         "frames: a first fast step from a carrier goes on from a step in the world"),
     "a noted cut's step is not a step to go on from": (
-        "source", "camera->step.draw != _motion_camera_draw_no_history && camera->step.draw != _motion_camera_draw_cut_event &&",
-        "camera->step.draw != _motion_camera_draw_no_history &&",
+        "source", "camera->step_known = camera->has_previous && motion_camera_draw_made_step(camera->step.draw);",
+        "camera->step_known = camera->has_previous;",
         "new shot: a new shot flying from its first tick is cut"),
     "a new shot's first step has nothing to break from": (
-        "source", "\tpair.new_shot = camera->has_previous && (draw_before == _motion_camera_draw_first ||",
-        "\tpair.new_shot = 0 && (draw_before == _motion_camera_draw_first ||",
-        "new shot: a new shot flying from its first tick is cut"),
+        "source", "\tpair.new_shot = camera->has_previous && motion_camera_draw_is_noted_cut(draw_before);\n",
+        "\tpair.new_shot = 0;\n", "new shot: a new shot flying from its first tick is cut"),
+    "only a noted cut starts a shot": (
+        "header", "\treturn draw == _motion_camera_draw_cut_event || draw == _motion_camera_draw_cut_carrier;\n",
+        "\treturn draw == _motion_camera_draw_cut_event || draw == _motion_camera_draw_cut_carrier || draw == _motion_camera_draw_first ||\n"
+        "\t\tdraw == _motion_camera_draw_no_history;\n", "missing data: a fast step after a"),
+    "a new shot's first step is not trusted across a change of posing": (
+        "header", "\t\tflying = !pair->posing_changed &&\n", "\t\tflying =\n", "after a cut: a change of posing 20 units away"),
+    "a new shot's first step is not trusted past the flight limit": (
+        "header", "\t\t\tper_tick_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n", "",
+        "after a cut: a step of 60 units"),
     "the change is between two steps as vectors": (
         "source", "\tchange.i = made.i - camera->step_made.i;\n", "\tchange.i = fabsf(made.i) - fabsf(camera->step_made.i);\n",
         "turned back: a flight that turns back is no cut"),

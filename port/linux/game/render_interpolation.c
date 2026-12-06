@@ -2155,6 +2155,10 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	same frame: a flight going on is no cut however fast (motion_verdict.h).
 	And whether the pair before was the start of a shot that the record
 	knew of, so that this step is the shot's first */
+	/* (per tick of the frame's ticks, here, for every pair. The verdict holds
+	a pair across a change of posing to one tick's limits whatever its ticks,
+	and goes on from no step there, so it reads none of this for that pair;
+	the pair after it gets the step as it was made) */
 	made.i *= per_tick;
 	made.j *= per_tick;
 	made.k *= per_tick;
@@ -2165,19 +2169,14 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	pair.step_before_squared = pair.has_step_before ? camera->step_made.i * camera->step_made.i +
 		camera->step_made.j * camera->step_made.j + camera->step_made.k * camera->step_made.k : 0.0f;
 	pair.step_change_squared = pair.has_step_before ? change.i * change.i + change.j * change.j + change.k * change.k : 0.0f;
-	pair.new_shot = camera->has_previous && (draw_before == _motion_camera_draw_first ||
-		draw_before == _motion_camera_draw_no_history || draw_before == _motion_camera_draw_cut_event ||
-		draw_before == _motion_camera_draw_cut_carrier);
+	pair.new_shot = camera->has_previous && motion_camera_draw_is_noted_cut(draw_before);
 	pair.turn_cosine = forward.i * camera->latest.forward.i +
 		forward.j * camera->latest.forward.j +
 		forward.k * camera->latest.forward.k;
 	camera->step = motion_camera_pair(&pair);
-	/* this pair's step, for the next: none from a pair that said it was no
-	motion (nothing kept, an event, the carrier's jump), whose step is the
-	way from one shot to another */
-	camera->step_known = camera->has_previous && camera->step.draw != _motion_camera_draw_first &&
-		camera->step.draw != _motion_camera_draw_no_history && camera->step.draw != _motion_camera_draw_cut_event &&
-		camera->step.draw != _motion_camera_draw_cut_carrier;
+	/* this pair's step, for the next: none from a pair that was no motion
+	of one camera (nothing kept, an event, the carrier's jump) */
+	camera->step_known = camera->has_previous && motion_camera_draw_made_step(camera->step.draw);
 	camera->step_made = made;
 	camera->step_carrier = made_in;
 	if (camera == &interpolated_cameras[0] && halo_frame_trace_enabled())

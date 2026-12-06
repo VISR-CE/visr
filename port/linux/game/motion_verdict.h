@@ -402,6 +402,24 @@ static inline int motion_camera_draw_is_cut(int draw)
 		draw == _motion_camera_draw_cut_carrier || draw == _motion_camera_draw_cut_event;
 }
 
+/* a cut the record was told of: the game's event, or the carrier's jump. The
+camera kept after it is a shot's first, and its first step has nothing before
+it to break from. (Not a camera with nothing kept or kept too long ago: that
+is missing data, and says nothing of what the camera did) */
+static inline int motion_camera_draw_is_noted_cut(int draw)
+{
+	return draw == _motion_camera_draw_cut_event || draw == _motion_camera_draw_cut_carrier;
+}
+
+/* the pair made a step that the next pair's may go on from: one camera's
+move from one kept place to the next, blended or cut by the step itself. Not
+the way from one shot to another, nor a pair with nothing before it */
+static inline int motion_camera_draw_made_step(int draw)
+{
+	return draw == _motion_camera_draw_blend || draw == _motion_camera_draw_cut_distance ||
+		draw == _motion_camera_draw_cut_turn;
+}
+
 static inline const char *motion_camera_event_name(int event)
 {
 	static const char *const names[NUMBER_OF_MOTION_CAMERA_EVENTS] =
@@ -437,9 +455,9 @@ struct motion_camera_pair
 	int has_step_before;
 	float step_before_squared;
 	float step_change_squared;
-	/* the pair kept before this one was no motion to go on from, and said so
-	(nothing kept, a noted event, the carrier's jump): this pair's step is the
-	first of a new shot */
+	/* the pair kept before this one was a cut the record was told of
+	(motion_camera_draw_is_noted_cut): this pair's step is the first of a new
+	shot */
 	int new_shot;
 };
 
