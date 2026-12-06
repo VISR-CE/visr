@@ -69,6 +69,7 @@ their handlers open opens.
 #include "../../runtime/include/halo_ui_grid.h"
 #include "../../runtime/include/halo_ui_chip_row.h"
 #include "../../runtime/include/halo_ui_map_tabs.h"
+#include "../../runtime/include/halo_ui_map_art.h"
 #include "../../runtime/include/halo_ui_drag.h"
 #include "../include/halo_ui_pointer.h"
 #include "halo_network_version.h"
@@ -2830,8 +2831,31 @@ kind's maps as picture tiles in rows that scroll sideways a column at a time (ha
 tools/menu_geometry.py's). The strip is one child of the list, under the screen's chip row; its tiles are placed here
 each frame, and the list's d-pad handlers and the screen's pointer rules below move among them. */
 
-/* (ui_widget.c: shows a frame of a picture widget's bitmap, and whether there is a picture there) */
-boolean ui_widget_port_picture_set(struct widget_instance *picture, short frame_index);
+/* (ui_widget.c: a map picture widget set to a map's picture by halo_ui_map_art.h's rule; the art shown) */
+int ui_widget_port_map_picture_set(struct widget_instance *picture, short display_index);
+
+/* probe-region: map art */
+/* a tile's parts for its art (halo_ui_map_art.h): a map's picture, its own or the unknown-map picture, with its name
+over a shade; a map whose pictures cannot be drawn, its name in an outlined box; an empty slot, the empty-slot picture
+alone. Only a map is an item: an empty slot is disabled, which keeps the focus, the buttons and the legend's SELECT
+off it. */
+static void map_tile_show(struct widget_instance *tile, enum halo_ui_map_art art, wchar_t const *name)
+{
+	boolean picture = art == HALO_UI_MAP_ART_PICTURE || art == HALO_UI_MAP_ART_UNKNOWN_MAP;
+	struct widget_instance *empty = named(tile, "map_grid_empty", 0);
+
+	tile->disabled = !halo_ui_map_art_is_item(art);
+	visible_set(named(tile, "map_grid_picture", 0), picture);
+	visible_set(named(tile, "map_grid_name", 0), picture);
+	visible_set(named(tile, "map_grid_shade", 0), picture);
+	visible_set(named(tile, "map_grid_no_art", 0), art == HALO_UI_MAP_ART_BARE);
+	visible_set(empty, art == HALO_UI_MAP_ART_EMPTY_SLOT);
+	if (empty)
+		empty->animation.current_frame_index = MENU_MAP_EMPTY_SLOT_FRAME;
+	text_set(named(tile, "map_grid_name", 0), name);
+	text_set(named(tile, "map_grid_no_art_name", 0), name);
+}
+/* probe-region-end: map art */
 
 static struct widget_instance *map_grid(struct widget_instance *list)
 {
@@ -2995,7 +3019,7 @@ static void map_grid_update(struct widget_instance *list, short count)
 		struct widget_instance *tile, *picture;
 		struct halo_ui_grid_rect rect;
 		wchar_t text[ROW_TEXT_LENGTH];
-		boolean art;
+		enum halo_ui_map_art art;
 
 		snprintf(name, sizeof(name), "map_grid_tile_%d", slot);
 		tile = named(grid, name, 0);
@@ -3007,25 +3031,19 @@ static void map_grid_update(struct widget_instance *list, short count)
 		tile->vertical_offset = (short)roundf(rect.y);
 		tile->visible = TRUE;
 		picture = named(tile, "map_grid_picture", 0);
-		/* (a placeholder is the unknown map's picture and nothing else: it is no item, so it is disabled, which
-		keeps the focus, the buttons and the legend's SELECT off it, and it has no name) */
-		tile->disabled = halo_ui_grid_placeholder(entry, count);
-		if (tile->disabled)
+		/* (a slot past the kind's maps pads the page: an empty slot, no item) */
+		text[0] = 0;
+		if (halo_ui_grid_placeholder(entry, count))
+			art = HALO_UI_MAP_ART_EMPTY_SLOT;
+		else
 		{
-			visible_set(picture, picture && ui_widget_port_picture_set(picture, custom_edition_maps_unknown_frame()));
-			visible_set(named(tile, "map_grid_name", 0), FALSE);
-			visible_set(named(tile, "map_grid_shade", 0), FALSE);
-			visible_set(named(tile, "map_grid_no_art", 0), FALSE);
-			continue;
+			art = picture ? (enum halo_ui_map_art)ui_widget_port_map_picture_set(picture, map_grid_display_index(entry)) :
+				HALO_UI_MAP_ART_BARE;
+			map_grid_entry_text(entry, text);
 		}
-		art = picture && ui_widget_port_picture_set(picture, map_grid_display_index(entry));
-		visible_set(picture, art);
-		visible_set(named(tile, "map_grid_name", 0), art);
-		visible_set(named(tile, "map_grid_shade", 0), art);
-		visible_set(named(tile, "map_grid_no_art", 0), !art);
-		map_grid_entry_text(entry, text);
-		text_set(named(tile, "map_grid_name", 0), text);
-		text_set(named(tile, "map_grid_no_art_name", 0), text);
+		map_tile_show(tile, art, text);
+		if (!halo_ui_map_art_is_item(art))
+			continue;
 		/* (the strip always has a focused tile, the one chosen while it is in view and else the first shown, so
 		the list's events have somewhere to go; the outline draws only while the strip holds the list's focus) */
 		if (entry == map_list.chosen || !grid->focused_child)
@@ -7131,8 +7149,9 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 				logged_name, map, level, count);
 		}
 	}
+	/* (the map's own picture, else the unknown-map picture: one rule with the tile strip, halo_ui_map_art.h) */
 	if ((widget = named(description, "lobby_map_pic", 0)) != NULL)
-		widget->animation.current_frame_index = map;
+		ui_widget_port_map_picture_set(widget, map);
 	if ((widget = named(description, "lobby_map_name", 0)) != NULL)
 		widget->parameters.text_box.string_list_index = map;
 	if (level == NONE)

@@ -55,8 +55,6 @@ short custom_edition_maps_level_display_index(
 /* The display index for a level name (a network game's map name): a stock
 campaign level, a CE map (custom_maps\<name>) this machine has, or NONE.
 Scans for maps the first time. */
-/* the level pictures' frame for a map with no picture of its own (the question mark) */
-short custom_edition_maps_unknown_frame(void);
 
 short custom_edition_maps_display_index(
 	char const *level_name);

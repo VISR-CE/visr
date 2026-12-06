@@ -701,6 +701,7 @@ long ui_redraw_touch_target_units(void);
 #include "halo_menu_meta.h"
 #include "halo_menus.h"
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
+#include "../../port/runtime/include/halo_ui_map_art.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
 
 /* ---------- constants */
@@ -9439,6 +9440,26 @@ boolean ui_widget_port_picture_set(struct widget_instance *picture, short frame_
 	picture->animation.current_frame_index = frame_index;
 	return custom_edition_maps_picture(definition->background_bitmap.index, &frame) != NULL ||
 		bitmap_group_get_bitmap_from_sequence(definition->background_bitmap.index, 0, frame) != NULL;
+}
+
+/* port: a map picture widget (the tile strip's, the server browser's) shows the map of this display index by the one
+rule of halo_ui_map_art.h: its own picture (the disc's frame, a rendered one or a custom map's), else the unknown-map
+picture, else nothing drawable (BARE). Returns the art shown. */
+int ui_widget_port_map_picture_set(struct widget_instance *picture, short display_index)
+{
+	struct ui_widget_definition *definition = ui_widget_definition_get(picture->definition_tag_index);
+	long bitmap = definition->background_bitmap.index;
+	short frame = display_index;
+	/* (custom_edition_maps_picture gives a picture of ours, or leaves a disc frame below the unknown one to the disc,
+	or moves any other frame to the unknown one) */
+	boolean own = custom_edition_maps_picture(bitmap, &frame) != NULL ||
+		(frame == display_index && display_index >= 0 && display_index < MENU_MAP_UNKNOWN_FRAME &&
+		bitmap_group_get_bitmap_from_sequence(bitmap, 0, display_index) != NULL);
+	enum halo_ui_map_art art = halo_ui_map_art(TRUE, own,
+		bitmap_group_get_bitmap_from_sequence(bitmap, 0, MENU_MAP_UNKNOWN_FRAME) != NULL);
+
+	picture->animation.current_frame_index = art == HALO_UI_MAP_ART_PICTURE ? display_index : MENU_MAP_UNKNOWN_FRAME;
+	return art;
 }
 
 static void ui_widgets_process_mouse(

@@ -303,6 +303,12 @@ MAP_GRID_SLOTS = math.ceil((MAP_GRID_WIDTH + 2 * MAP_GRID_PEEK + MAP_GRID_TILE_W
                            / (MAP_GRID_TILE_WIDTH + MAP_GRID_GAP)) * MAP_GRID_ROWS
 MAP_GRID_LABEL_HEIGHT = 28  # the darkened foot of a tile, which its name is drawn over
 MAP_GRID_INFO_Y = MAP_GRID_Y + MAP_GRID_HEIGHT + MAP_GRID_GAP
+# The two "?" pictures, each with its own meaning wherever a map's picture is shown (the tile strip and the server
+# browser; halo_ui_map_art.h says which a place gets): a map that exists but has no picture shows the disc's
+# unknown-map picture (a "?" over a gridded map), selectable like any map, with its name; a slot with no map (the strip
+# padded to a page) shows the disc's unknown picture on the plain blue gradient, and is no item. (tag, frame)
+MAP_UNKNOWN_PICTURE = ('ui\\shell\\bitmaps\\mp_map_grafix', 13)
+MAP_EMPTY_SLOT_PICTURE = ('ui\\shell\\bitmaps\\game_type_grafix', 5)
 # The Map screen's chip row (CAMPAIGN or MULTIPLAYER, then ORIGINAL or CUSTOM) in that band: its chips'
 # art ends where the band ends, so the strip and the info lines stay where they are, and its tap areas end above the
 # strip's. (Two stacked rows do not fit: the strip and the info lines would move down a row pitch, and the info lines
@@ -374,6 +380,8 @@ HEADER_VALUES = (
     ('MENU_MAP_GRID_Y', MAP_GRID_Y, "the map tile strip's first row"),
     ('MENU_MAP_GRID_PEEK', MAP_GRID_PEEK, 'how far a column beside the whole ones shows, fading out'),
     ('MENU_MAP_GRID_SLOTS', MAP_GRID_SLOTS, 'the tiles the engine places: every column that can show in the frame'),
+    ('MENU_MAP_UNKNOWN_FRAME', MAP_UNKNOWN_PICTURE[1], "a map with no picture: the map pictures' unknown-map frame"),
+    ('MENU_MAP_EMPTY_SLOT_FRAME', MAP_EMPTY_SLOT_PICTURE[1], "a slot with no map: the gametype pictures' unknown frame"),
     ('MENU_CHIP_FRAME_DISABLED', CHIP_FRAME_DISABLED, "a chip's disabled frame (rest 0, selected 1, focused + 2)"),
     ('MENU_DISABLED_TEXT', '0x' + DISABLED_TEXT[1:].upper(), "a disabled chip's caption (RGB)"),
 )

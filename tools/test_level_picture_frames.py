@@ -26,4 +26,6 @@ def test_only_stock_frames_keep_the_stock_picture():
 
 def test_unknown_frame_follows_the_last_stock_picture():
     frames = [int(m) for m in re.findall(r'", (\d+) \},?\n', STOCK)]
-    assert frames and max(frames) + 1 == int(re.search(r"#define UNKNOWN_LEVEL_FRAME (\d+)", SOURCE).group(1))
+    import menu_geometry
+
+    assert frames and max(frames) + 1 == menu_geometry.MAP_UNKNOWN_PICTURE[1]

@@ -308,6 +308,9 @@ static struct widget_instance *named(struct widget_instance *parent, char const 
         !strcmp(name,"lobby_map_name") ? &mp_name : &sp_name;
 }
 static void visible_set(struct widget_instance *widget,int visible) { widget->visible=visible; }
+/* (the picture rule itself is tools/test_map_art.py's: here, the map index the lobby resolved) */
+static int ui_widget_port_map_picture_set(struct widget_instance *widget, short index)
+{ widget->animation.current_frame_index=index; return 0; } /* fake: records the map index the lobby resolved */
 /* PRODUCTION */
 int main(void) {
     char const *bloodgulch[]={"bloodgulch","BloodGulch","levels\\test\\bloodgulch\\bloodgulch",

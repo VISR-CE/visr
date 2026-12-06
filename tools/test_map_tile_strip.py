@@ -125,7 +125,8 @@ def test_a_tile_is_a_tap_target_with_a_cropped_picture_and_art_of_its_size():
         assert {on.get('event'): on.get('run') for on in tile.findall('on')} == {
             'a': 'emit custom activation event', 'start': 'emit custom activation event'}
         parts = {c.get('widget').rsplit('/', 1)[-1]: c for c in tile.findall('child')}
-        assert list(parts) == ['map_grid_picture', 'map_grid_shade', 'map_grid_name', 'map_grid_no_art']
+        assert list(parts) == ['map_grid_picture', 'map_grid_shade', 'map_grid_name', 'map_grid_no_art',
+                               'map_grid_empty']
         # the shade is the tile's foot, and the name is on it
         shade = all_widgets[BASE + '/map_grid_shade']
         assert int(parts['map_grid_shade'].get('y')) + int(shade.get('height')) == g.MAP_GRID_TILE_HEIGHT
@@ -219,10 +220,10 @@ def test_what_a_windowed_list_lays_out_as_a_row_is_on_its_pitch():
     assert BASE + '/map_grid' in [c.get('widget') for c in strip_owner.findall('child')]
 
 
-def test_only_the_tiles_picture_takes_the_whole_of_a_maps_bitmap():
-    """Bug class: a role decided by a name. The tile picture needs every frame of the map's picture bitmap; that
-    is declared on the one bitmap that needs it (whole="true"), never read off a bitmap's name, so the other
-    screens that show a map picture keep the bitmap they had."""
+def test_only_the_tiles_pictures_take_the_whole_of_a_maps_bitmap():
+    """Bug class: a role decided by a name. The tile's picture and its empty-slot picture each need every frame of a
+    game bitmap; that is declared on the bitmaps that need it (whole="true"), never read off a bitmap's name, so the
+    other screens that show a map picture keep the bitmap they had."""
     bitmaps = [b for root in roots() for b in root.iter('bitmap')]
     whole = [b for b in bitmaps if b.get('whole') is not None]
     assert whole and all(b.get('whole') == 'true' for b in whole)
@@ -231,19 +232,19 @@ def test_only_the_tiles_picture_takes_the_whole_of_a_maps_bitmap():
         assert len(frames) == 1 and frames[0].get('map') and frames[0].get('png'), bitmap.get('name')
     names = {b.get('name') for b in whole}
     users = {name for name, widget in widgets().items() if widget.get('bitmap') in names}
-    assert users == {BASE + '/map_grid_picture'}, users
+    assert users == {BASE + '/map_grid_picture', BASE + '/map_grid_empty'}, users
 
 
 def test_the_strip_draws_a_full_page_and_placeholders_are_not_items():
-    """The product rule since Dec 5: the strip always shows at least 8 thumbnails; past the kind's maps they are the unknown map's
-    picture. The rule and its counts (0, 1, 7, 8, 9) are halo_ui_grid.h's, run by the probe below. Here: the
-    geometry's page is 8 and the strip has a widget for every tile of it, and the screen's code draws by the
-    rule, shows the unknown map's frame and disables what is no item (a disabled widget takes no event, holds no
-    focus and does not bring SELECT back: test_menu_bar_scope.py)."""
+    """The product rule since Dec 5: the strip always shows at least 8 thumbnails; past the kind's maps they are
+    empty slots (Dec 6: the empty-slot picture, not the unknown map's: tools/test_map_art.py). The rule and its counts
+    (0, 1, 7, 8, 9) are halo_ui_grid.h's, run by the probe below. Here: the geometry's page is 8 and the strip has a
+    widget for every tile of it, and the screen's code draws by the rule and shows each tile by its art, which
+    disables what is no item (a disabled widget takes no event, holds no focus and does not bring SELECT back:
+    test_menu_bar_scope.py)."""
     assert g.MAP_GRID_COLUMNS * g.MAP_GRID_ROWS == 8 <= g.MAP_GRID_SLOTS
     functions = ROOT / 'port/linux/game/menu_functions.c'
-    for needle in ('halo_ui_grid_tiles(', 'halo_ui_grid_placeholder(', 'custom_edition_maps_unknown_frame(',
-                   '->disabled = '):
+    for needle in ('halo_ui_grid_tiles(', 'halo_ui_grid_placeholder(', 'map_tile_show('):
         source.assert_reaches(functions, 'map_grid_update', needle, depth=0)
 
 

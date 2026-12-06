@@ -89,7 +89,7 @@ the lobby's is 139x113), and the unknown level's frame
 #define LEVEL_PICTURES_TAG_NAME "ui\\shell\\bitmaps\\mp_map_grafix"
 #define LEVEL_PICTURE_SHAPE_WIDTH 140
 #define LEVEL_PICTURE_SHAPE_HEIGHT 114
-#define UNKNOWN_LEVEL_FRAME 13
+#define UNKNOWN_LEVEL_FRAME MENU_MAP_UNKNOWN_FRAME
 
 /* The server browser's picture is the map's whole 2:1 picture (the rendered one is 512x256), not the 140x114 crop
 of the other menus: a texture of that shape (menu_geometry.h) */
@@ -760,11 +760,6 @@ short custom_edition_maps_level_display_index(
 	short map_index = level_index - globals->xbox_level_count;
 
 	return map_index >= 0 && map_index < globals->map_count ? FIRST_DISPLAY_INDEX + map_index : level_index;
-}
-
-short custom_edition_maps_unknown_frame(void)
-{
-	return UNKNOWN_LEVEL_FRAME;
 }
 
 short custom_edition_maps_display_index(

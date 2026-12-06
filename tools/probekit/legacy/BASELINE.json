@@ -104,7 +104,6 @@
   "test_join_guard.py": 6,
   "test_join_warning.py": 2,
   "test_lan_broadcast_default.py": 1,
-  "test_level_picture_frames.py": 1,
   "test_level_stencil_seam.py": 4,
   "test_light_storage.py": 1,
   "test_linux_build_classes.py": 2,

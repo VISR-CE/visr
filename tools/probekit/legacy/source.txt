@@ -54,7 +54,6 @@ test_interpolation_lead.py
 test_join_guard.py
 test_join_warning.py
 test_lan_broadcast_default.py
-test_level_picture_frames.py
 test_level_stencil_seam.py
 test_light_storage.py
 test_linux_build_classes.py

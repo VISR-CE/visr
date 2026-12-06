@@ -918,6 +918,9 @@ def gametype_editor(bitmaps):
 
 # the map bitmap whose frames the map picker's tiles show, one each
 MAP_GRID_PICTURES = 'ui\\shell\\bitmaps\\mp_map_grafix'
+# the game's bitmaps the strip's tiles show a frame each of, whole (menu_tags.c): the map pictures, and the empty
+# slot's picture (menu_geometry MAP_EMPTY_SLOT_PICTURE)
+WHOLE_MAP_PICTURES = (MAP_GRID_PICTURES, menu_geometry.MAP_EMPTY_SLOT_PICTURE[0])
 
 
 def whole_map_bitmap_name(name):
@@ -927,6 +930,11 @@ def whole_map_bitmap_name(name):
 def bitmap_document(assets, names):
     source_bitmaps = {b.get('name'): b for b in source('bitmaps.xml')}
     root = ET.Element('menus')
+    # the strip's tiles show a frame each: the whole of the game's bitmap, declared (menu_tags.c)
+    for name in WHOLE_MAP_PICTURES:
+        bitmap = ET.SubElement(root, 'bitmap', name=whole_map_bitmap_name(name), whole='true')
+        ET.SubElement(bitmap, 'frame', map=name, index='0',
+                      png='pictures/shell/bitmaps/game_type_grafix__5.png', width='256', height='128')
     for name in sorted(names | {f'pause/pausebox_{side}' for side in ('left', 'center', 'right')} | {'pause/pause_row'}):
         if name == 'browser/header_sort_filter':
             browser_title_assets(root)
@@ -935,11 +943,6 @@ def bitmap_document(assets, names):
             bitmap = ET.SubElement(root, 'bitmap', name='xbox/map/' + name.replace('\\', '/'))
             ET.SubElement(bitmap, 'frame', map=name, index='0',
                           png='pictures/shell/bitmaps/game_type_grafix__5.png', width='256', height='128')
-            if name == MAP_GRID_PICTURES:
-                # the strip's tiles show a frame each: the whole of the map's bitmap, declared (menu_tags.c)
-                bitmap = ET.SubElement(root, 'bitmap', name=whole_map_bitmap_name(name), whole='true')
-                ET.SubElement(bitmap, 'frame', map=name, index='0',
-                              png='pictures/shell/bitmaps/game_type_grafix__5.png', width='256', height='128')
             continue
         if name in LARGE_ARROWS:
             # ui.map's carousel arrows: two frames, at rest and pressed; a game map without them draws the small
@@ -1473,6 +1476,11 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
                    bitmap='xbox/art/map_grid_shade')
     label = widget(root, base + '/map_grid_name', type='text', width=g.MAP_GRID_TILE_WIDTH - 10, height=22,
                    font=small, color=menu_geometry.TEXT_WHITE.upper().replace('#', '#FF'), text_flags='no_focus_test')
+    # (a slot with no map, padding the page: menu_geometry MAP_EMPTY_SLOT_PICTURE, cropped as the map pictures are;
+    # the engine sets its frame, halo_ui_map_art.h)
+    empty = widget(root, base + '/map_grid_empty', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_TILE_HEIGHT,
+                   bitmap=whole_map_bitmap_name(g.MAP_EMPTY_SLOT_PICTURE[0]), picture_width=picture.get('width'),
+                   picture_height=picture.get('height'))
     bare = widget(root, base + '/map_grid_no_art', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_TILE_HEIGHT,
                   bitmap='xbox/art/map_grid_no_art')
     bare_name = widget(root, base + '/map_grid_no_art_name', type='text', width=g.MAP_GRID_TILE_WIDTH - 12,
@@ -1488,6 +1496,7 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
         child(tile, shade.get('name'), y=g.MAP_GRID_TILE_HEIGHT - g.MAP_GRID_LABEL_HEIGHT)
         child(tile, label.get('name'), x=5, y=g.MAP_GRID_TILE_HEIGHT - 24)
         child(tile, bare.get('name'))
+        child(tile, empty.get('name'))
     glow = xbox_menu_art.MAP_GRID_GLOW
     focus = widget(root, base + '/map_grid_focus', left=-glow, top=-glow, width=g.MAP_GRID_TILE_WIDTH + 2 * glow,
                    height=g.MAP_GRID_TILE_HEIGHT + 2 * glow, bitmap='xbox/art/map_grid_focus')
@@ -2056,8 +2065,9 @@ def browser_layout(root, widgets, bitmaps):
         bitmap = ET.SubElement(root, 'bitmap', name='xbox/browser/' + art)
         for index in range(count):
             # The Xbox's map pictures are 140x114 in the corner of a 256x128 texture.
-            # Xbox has thirteen map pictures, then its unknown-map picture.
-            frame = min(index, 13) if art == 'preview_mp' else index
+            # Xbox has thirteen map pictures, then its unknown-map picture (menu_geometry MAP_UNKNOWN_PICTURE: a map
+            # with no picture of its own)
+            frame = min(index, menu_geometry.MAP_UNKNOWN_PICTURE[1]) if art == 'preview_mp' else index
             # The widget shows the 2:1 picture whole. A stock frame (only drawn when the map has no rendered picture)
             # shows the middle band, 2:1, of the 140x114 corner of its 256x128 texture: the texture drawn
             # at the widget's width over 140 texels, slid up by the band's top.

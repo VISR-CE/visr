@@ -48,6 +48,8 @@
 #define MENU_MAP_GRID_Y             116 /* the map tile strip's first row */
 #define MENU_MAP_GRID_PEEK          65 /* how far a column beside the whole ones shows, fading out */
 #define MENU_MAP_GRID_SLOTS         12 /* the tiles the engine places: every column that can show in the frame */
+#define MENU_MAP_UNKNOWN_FRAME      13 /* a map with no picture: the map pictures' unknown-map frame */
+#define MENU_MAP_EMPTY_SLOT_FRAME   5 /* a slot with no map: the gametype pictures' unknown frame */
 #define MENU_CHIP_FRAME_DISABLED    4 /* a chip's disabled frame (rest 0, selected 1, focused + 2) */
 #define MENU_DISABLED_TEXT          0x7B8794 /* a disabled chip's caption (RGB) */
 
