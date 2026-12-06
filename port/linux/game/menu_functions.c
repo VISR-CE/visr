@@ -3230,7 +3230,7 @@ static void map_grid_update(struct widget_instance *list, short count)
 	struct widget_instance *grid = map_grid(list), *child;
 	struct widget_instance *outline = named(grid, "map_grid_focus", 0);
 	boolean maps = map_list.step == MAP_STEP_MAPS;
-	int begin, end;
+	int begin, end, tiles;
 	short slot;
 
 	visible_set(grid, maps);
@@ -3251,7 +3251,9 @@ static void map_grid_update(struct widget_instance *list, short count)
 	map_grid_info_update(list, count);
 	grid->focused_child = NULL;
 	visible_set(outline, FALSE);
-	halo_ui_grid_visible_columns(&shape, map_list.strip.drag.offset, count, &begin, &end);
+	/* (a full page of tiles at least: those past the kind's maps are placeholders) */
+	tiles = halo_ui_grid_tiles(&shape, count);
+	halo_ui_grid_visible_columns(&shape, map_list.strip.drag.offset, tiles, &begin, &end);
 	for (slot = 0; slot < MENU_MAP_GRID_SLOTS; slot++)
 	{
 		char name[32];
@@ -3264,13 +3266,24 @@ static void map_grid_update(struct widget_instance *list, short count)
 		snprintf(name, sizeof(name), "map_grid_tile_%d", slot);
 		tile = named(grid, name, 0);
 		visible_set(tile, FALSE);
-		if (!tile || entry >= end * shape.rows || entry >= count)
+		if (!tile || entry >= end * shape.rows || entry >= tiles)
 			continue;
 		rect = halo_ui_grid_tile_rect(&shape, entry, map_list.strip.drag.offset);
 		tile->horizontal_offset = (short)roundf(rect.x);
 		tile->vertical_offset = (short)roundf(rect.y);
 		tile->visible = TRUE;
 		picture = named(tile, "map_grid_picture", 0);
+		/* (a placeholder is the unknown map's picture and nothing else: it is no item, so it is disabled, which
+		keeps the focus, the buttons and the legend's SELECT off it, and it has no name) */
+		tile->disabled = halo_ui_grid_placeholder(entry, count);
+		if (tile->disabled)
+		{
+			visible_set(picture, picture && ui_widget_port_picture_set(picture, custom_edition_maps_unknown_frame()));
+			visible_set(named(tile, "map_grid_name", 0), FALSE);
+			visible_set(named(tile, "map_grid_shade", 0), FALSE);
+			visible_set(named(tile, "map_grid_no_art", 0), FALSE);
+			continue;
+		}
 		art = picture && ui_widget_port_picture_set(picture, map_grid_display_index(entry));
 		visible_set(picture, art);
 		visible_set(named(tile, "map_grid_name", 0), art);

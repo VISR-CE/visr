@@ -402,6 +402,73 @@ static void check_focus(struct halo_ui_grid const *grid)
 		}
 }
 
+/* The strip always shows a full page of thumbnails; with fewer items than that, the rest are placeholders (the
+product rule since Dec 5). The strip draws a full page of tiles at least; the ones past the real items are
+placeholders, which are not items: no direction reaches one, no hover or tap focuses or opens one, and drawing them
+moves nothing. For the map picker's shape that is 8 tiles, at counts 0, 1, 7, 8 and 9; every shape is checked. */
+static void check_placeholders(struct halo_ui_grid const *grid, int is_map)
+{
+	int page = halo_ui_grid_page(grid);
+	int counts[] = { 0, 1, page - 1, page, page + 1 };
+	int index, tile, finger, dx, dy;
+
+	assert(page == grid->columns * grid->rows);
+	if (is_map)
+		assert(page == 8 && counts[2] == 7 && counts[4] == 9);
+	for (index = 0; index < 5; index++)
+	{
+		int count = counts[index], tiles = halo_ui_grid_tiles(grid, count);
+		struct halo_ui_grid_strip strip;
+
+		if (count < 0)
+			continue;
+		/* a full page at least, never fewer than the items, and exactly the items once they fill a page */
+		assert(tiles == (count > page ? count : page) && tiles >= page && tiles >= count);
+		for (tile = 0; tile < tiles; tile++)
+			assert(halo_ui_grid_placeholder(tile, count) == (tile >= count));
+		/* drawing them needs no scrolling the items did not: a page fits the whole columns */
+		if (count <= page)
+			assert(halo_ui_grid_scroll_range(grid, count) == 0.0f && halo_ui_grid_scroll_range(grid, tiles) == 0.0f);
+		/* an empty strip keeps the focus on the item above it, placeholders or not */
+		assert(halo_ui_grid_holds_focus(count) == (count > 0));
+		/* no direction from any item reaches a placeholder */
+		for (tile = 0; tile < count; tile++)
+			for (dx = -1; dx <= 1; dx++)
+				for (dy = -1; dy <= 1; dy++)
+				{
+					int moved = halo_ui_grid_move(grid, tile, count, dx, dy);
+					assert(moved >= 0 && moved < count);
+				}
+		/* and no pointer: a hover or a tap on a placeholder's place focuses and opens nothing, finger or mouse */
+		for (finger = 0; finger < 2; finger++)
+			for (tile = count; tile < tiles; tile++)
+			{
+				struct halo_ui_grid_rect rect;
+				struct halo_ui_grid_input input;
+				struct halo_ui_grid_result result;
+				float x, y;
+
+				halo_ui_grid_strip_reset(grid, &strip, 0, count);
+				rect = halo_ui_grid_tile_rect(grid, tile, strip.drag.offset);
+				x = rect.x + rect.width / 2.0f;
+				y = rect.y + rect.height / 2.0f;
+				assert(halo_ui_grid_hit_test(grid, x, y, count, strip.drag.offset) < 0);
+				input = (struct halo_ui_grid_input){ x, y, x, y, 0, 0, 1, 0, finger, 0, 10.0f, 1.0f / 60.0f };
+				result = halo_ui_grid_pointer(grid, &strip, &input, count, count > 0 ? 0 : -1);
+				assert(result.focus < 0 && result.open < 0);
+				input.held = 1;
+				input.moved = 0;
+				result = halo_ui_grid_pointer(grid, &strip, &input, count, count > 0 ? 0 : -1);
+				assert(result.focus < 0 && result.open < 0);
+				input.held = 0;
+				input.clicks = 1;
+				result = halo_ui_grid_pointer(grid, &strip, &input, count, count > 0 ? 0 : -1);
+				assert(result.focus < 0 && result.open < 0 && !result.stepped);
+				assert(strip.drag.offset == 0.0f);
+			}
+	}
+}
+
 int main(void)
 {
 	struct halo_ui_grid map = halo_ui_map_grid();
@@ -425,6 +492,7 @@ int main(void)
 	{
 		check_shape(&shapes[index]);
 		check_focus(&shapes[index]);
+		check_placeholders(&shapes[index], index == 0);
 		check_pointer(&shapes[index], 0);
 		check_pointer(&shapes[index], 1);
 	}

@@ -226,6 +226,19 @@ def test_only_the_tiles_picture_takes_the_whole_of_a_maps_bitmap():
     assert users == {BASE + '/map_grid_picture'}, users
 
 
+def test_the_strip_draws_a_full_page_and_placeholders_are_not_items():
+    """The product rule since Dec 5: the strip always shows at least 8 thumbnails; past the kind's maps they are the unknown map's
+    picture. The rule and its counts (0, 1, 7, 8, 9) are halo_ui_grid.h's, run by the probe below. Here: the
+    geometry's page is 8 and the strip has a widget for every tile of it, and the screen's code draws by the
+    rule, shows the unknown map's frame and disables what is no item (a disabled widget takes no event, holds no
+    focus and does not bring SELECT back: test_menu_bar_scope.py)."""
+    assert g.MAP_GRID_COLUMNS * g.MAP_GRID_ROWS == 8 <= g.MAP_GRID_SLOTS
+    functions = ROOT / 'port/linux/game/menu_functions.c'
+    for needle in ('halo_ui_grid_tiles(', 'halo_ui_grid_placeholder(', 'custom_edition_maps_unknown_frame(',
+                   '->disabled = '):
+        source.assert_reaches(functions, 'map_grid_update', needle, depth=0)
+
+
 def test_an_empty_strip_never_keeps_the_focus():
     """Bug class: a focus container left focused with nothing focusable in it (a kind with no maps, the strip
     focused, trapped the d-pad). The rule is halo_ui_grid.h's (the probe below runs it); here, the screen's code

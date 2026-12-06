@@ -75,6 +75,28 @@ static inline int halo_ui_grid_row(struct halo_ui_grid const *grid, int index)
 	return index >= 0 && grid->rows > 0 ? index % grid->rows : -1;
 }
 
+/* A strip never looks short: it draws at least one full page of tiles (its whole columns by its rows). The tiles
+past the last real item are placeholders: `halo_ui_grid_tiles` of them are drawn in all, and only an index below
+`count` is a real item. A placeholder is not an item: nothing here focuses it, moves the focus to it, hovers it or
+takes a tap for it (every rule below is given `count`, the real items, never the tiles drawn), and since a page
+needs no scrolling, drawing it changes nothing about how far a strip moves. */
+static inline int halo_ui_grid_page(struct halo_ui_grid const *grid)
+{
+	return grid->columns > 0 && grid->rows > 0 ? grid->columns * grid->rows : 0;
+}
+
+static inline int halo_ui_grid_tiles(struct halo_ui_grid const *grid, int count)
+{
+	int page = halo_ui_grid_page(grid);
+
+	return count > page ? count : page;
+}
+
+static inline int halo_ui_grid_placeholder(int index, int count)
+{
+	return index >= (count > 0 ? count : 0);
+}
+
 /* The strip and the item above it (a chooser) share one focus. A strip with nothing in it cannot hold the focus:
 nothing in it would take a button, and no direction would leave it. */
 static inline int halo_ui_grid_holds_focus(int count)

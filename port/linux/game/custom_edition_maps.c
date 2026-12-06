@@ -762,6 +762,11 @@ short custom_edition_maps_level_display_index(
 	return map_index >= 0 && map_index < globals->map_count ? FIRST_DISPLAY_INDEX + map_index : level_index;
 }
 
+short custom_edition_maps_unknown_frame(void)
+{
+	return UNKNOWN_LEVEL_FRAME;
+}
+
 short custom_edition_maps_display_index(
 	char const *level_name)
 {

@@ -61,7 +61,7 @@ enum { _gamepad_analog_button_a, _gamepad_analog_button_b, _gamepad_analog_butto
 __META__
 enum { _ui_widget_type_container, _ui_widget_type_column_list };
 struct widget_instance { struct widget_instance *parent; long definition_tag_index; short local_player_index;
-    struct widget_instance *child, *next, *focused_child; boolean visible; short type; };
+    struct widget_instance *child, *next, *focused_child; boolean visible; short type; boolean disabled; };
 struct ui_widget_event_handler_reference { short event_type; long flags; };
 struct ui_widget_definition { struct { long count; void *address; } event_handlers; };
 /* a widget's handlers by its tag: 1 takes A, 2 takes only B (event type 1), 3 has an A handler that does nothing */
@@ -132,6 +132,13 @@ int main(void) {
         assert(ui_legend_suppressed(&bar) == select); /* a shown item in a hidden strip is not shown */
         BOTH_OR_NEITHER();
         strip.visible = TRUE;
+        assert(!ui_legend_suppressed(&bar));
+        BOTH_OR_NEITHER();
+        /* a shown item that is disabled (a strip's placeholder tile) takes nothing */
+        row.visible = FALSE; tile.visible = TRUE; tile.disabled = TRUE;
+        assert(ui_legend_suppressed(&bar) == select);
+        BOTH_OR_NEITHER();
+        tile.disabled = FALSE;
         assert(!ui_legend_suppressed(&bar));
         BOTH_OR_NEITHER();
         /* a list none of whose widgets takes A by a handler (settings rows) is not judged */

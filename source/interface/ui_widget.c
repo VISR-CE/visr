@@ -7528,7 +7528,8 @@ void ui_widget_port_bar_dim(
 }
 
 /* port: whether a widget, or one inside it, has a handler that does something for the A button (event type 0, the
-menus' "a"); with `shown`, only widgets that are shown count (a shown widget inside a hidden one is not shown) */
+menus' "a"); with `shown`, only widgets that are shown and not disabled count (a shown widget inside a hidden one
+is not shown; a disabled one, as a strip's placeholder tile, takes nothing) */
 static boolean ui_bar_select_target(
 	struct widget_instance *widget,
 	boolean shown)
@@ -7538,7 +7539,7 @@ static boolean ui_bar_select_target(
 	struct widget_instance *child;
 	long index;
 
-	if (shown && !widget->visible)
+	if (shown && (!widget->visible || widget->disabled))
 		return FALSE;
 	for (index = 0; index < definition->event_handlers.count; index++)
 		if (handlers[index].event_type == 0 && handlers[index].flags)
