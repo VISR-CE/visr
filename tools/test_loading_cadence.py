@@ -240,23 +240,36 @@ typedef void VOID;
 #define INFINITE ((DWORD)~0UL)
 #define WAIT_IO_COMPLETION 0xC0
 static __thread BOOL thread_is_worker;
-static BOOL platform_fixed_timestep(void) { return FALSE; }
+/* a fixed-timestep run's presenting thread when fixed, inside the game's frame hold when holding */
+static BOOL fixed, holding;
+static int quiescence_waits;
+static BOOL platform_fixed_timestep(void) { return fixed; }
 static BOOL platform_fixed_timestep_launch(void) { return FALSE; }
 static BOOL platform_run_apcs(void) { return FALSE; }
-static BOOL is_presenting_thread(void) { return FALSE; }
-static void platform_quiescence_wait(void) {}
+static BOOL is_presenting_thread(void) { return fixed; }
+static BOOL halo_frame_holding(void) { return holding; }
+static void platform_quiescence_wait(void) { quiescence_waits++; }
 static void workers_add(int delta) { (void)delta; }
 '''
     driver = r'''
-int main(void) {
+static uint64_t slept(void) {
     struct timespec before, after;
     assert(clock_gettime(CLOCK_MONOTONIC, &before) == 0);
     Sleep(1);
     assert(clock_gettime(CLOCK_MONOTONIC, &after) == 0);
-    uint64_t elapsed = (uint64_t)(after.tv_sec - before.tv_sec) * 1000000000ULL +
-        (uint64_t)(after.tv_nsec - before.tv_nsec);
-    assert(elapsed >= 1000000ULL);
+    return (uint64_t)(after.tv_sec - before.tv_sec) * 1000000000ULL + (uint64_t)(after.tv_nsec - before.tv_nsec);
+}
+int main(void) {
+    assert(slept() >= 1000000ULL);
     puts("PASS: Apple Sleep(1) yields for at least one millisecond");
+    /* the fixed timestep's presenting thread waits for the workers instead, except inside the game's frame hold,
+    which waits on the real-time vertical blank and must sleep there, not spin */
+    fixed = TRUE;
+    slept();
+    assert(quiescence_waits == 1);
+    holding = TRUE;
+    assert(slept() >= 1000000ULL && quiescence_waits == 1);
+    puts("PASS: under the fixed timestep Sleep(1) waits for the workers, and sleeps inside the frame hold");
     return 0;
 }
 '''

@@ -784,8 +784,11 @@ DWORD WINAPI SleepEx(DWORD milliseconds, BOOL alertable)
 	if (alertable && platform_run_apcs())
 		return WAIT_IO_COMPLETION;
 	/* with debug.fixed_timestep the presenting thread's sleeps wait for the
-	workers instead of for real time (the loading loop's Sleep(16)) */
-	if (milliseconds != INFINITE && platform_fixed_timestep() && is_presenting_thread())
+	workers instead of for real time (the loading loop's Sleep(16)), except
+	inside the game's hold of a frame for its frame rate: that waits on the
+	vertical blank, which runs in real time, and a Sleep(1) that returned at
+	once there spun the core for the hold's whole length, as real play does not */
+	if (milliseconds != INFINITE && platform_fixed_timestep() && is_presenting_thread() && !halo_frame_holding())
 	{
 		platform_quiescence_wait();
 		if (alertable && platform_run_apcs())

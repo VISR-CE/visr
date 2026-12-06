@@ -1468,16 +1468,25 @@ drawn between ticks). main.c brackets each such wait with these, and the host's 
 start does not count the hold as the frame's work (port/ios/host/frame_pacer.h, "the game's own hold"). The game
 thread's only. */
 static struct timespec frame_hold_began;
+/* inside the hold: xbox_kernel.c's Sleep really sleeps there under the fixed timestep (halo_frame_holding) */
+static volatile int frame_holding;
+
+int halo_frame_holding(void)
+{
+	return frame_holding;
+}
 /* the vertical blank count at the last hold's end (0: no hold yet) */
 static unsigned long frame_hold_last_blank;
 
 void halo_frame_hold_begin(void)
 {
 	clock_gettime(CLOCK_MONOTONIC, &frame_hold_began);
+	frame_holding = 1;
 }
 
 void halo_frame_hold_end(void)
 {
+	frame_holding = 0;
 #ifdef HALO_ILP32
 	struct timespec now;
 	unsigned long count;
