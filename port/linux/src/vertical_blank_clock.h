@@ -17,6 +17,15 @@ the run was. Header-only, for the guest and the host.
 
 #define VERTICAL_BLANK_NANOSECONDS (1000000000L / 60)
 
+/* the clock's two contacts with time: a test defines both before including this header, so the counting can be
+checked on a clock of its own instead of real sleeps */
+#ifndef VERTICAL_BLANK_NOW
+#define VERTICAL_BLANK_NOW(now) clock_gettime(CLOCK_MONOTONIC, (now))
+#endif
+#ifndef VERTICAL_BLANK_SLEEP_UNTIL
+#define VERTICAL_BLANK_SLEEP_UNTIL(at) vertical_blank_sleep_until(at)
+#endif
+
 struct vertical_blank_clock
 {
 	struct timespec next; /* the last blank (CLOCK_MONOTONIC) */
@@ -26,7 +35,7 @@ struct vertical_blank_clock
 /* the clock starts now; the count goes on */
 static inline void vertical_blank_clock_start(struct vertical_blank_clock *clock)
 {
-	clock_gettime(CLOCK_MONOTONIC, &clock->next);
+	VERTICAL_BLANK_NOW(&clock->next);
 }
 
 static inline void vertical_blank_clock_advance(struct vertical_blank_clock *clock)
@@ -65,7 +74,7 @@ static inline void vertical_blank_sleep_until(const struct timespec *at)
 static inline void vertical_blank_clock_tick(struct vertical_blank_clock *clock)
 {
 	vertical_blank_clock_advance(clock);
-	vertical_blank_sleep_until(&clock->next);
+	VERTICAL_BLANK_SLEEP_UNTIL(&clock->next);
 }
 
 /* counts the blanks that have passed without a tick (a clock nobody ticked while the frame worked, as a thread
@@ -74,7 +83,7 @@ static inline void vertical_blank_clock_catch_up(struct vertical_blank_clock *cl
 {
 	struct timespec now, following;
 
-	clock_gettime(CLOCK_MONOTONIC, &now);
+	VERTICAL_BLANK_NOW(&now);
 	for (;;)
 	{
 		following = clock->next;

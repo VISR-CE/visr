@@ -190,53 +190,74 @@ def test_a_hold_waits_the_game_s_blanks_on_the_vertical_blank_clock(tmp_path):
     # second, Dec 6). The game's blank and the replay's hold are one 60 Hz clock (vertical_blank_clock.h)
     build_and_run(tmp_path, "clock", r"""
 #include <assert.h>
+#include <time.h>
+/* a clock of the test's own: no real sleeps, so a busy host cannot move the counts */
+static struct timespec fake_now;
+static int sleeps;
+static void fake_read(struct timespec *now) { *now = fake_now; }
+static void fake_sleep(const struct timespec *at) {
+    sleeps++;
+    if (at->tv_sec > fake_now.tv_sec || (at->tv_sec == fake_now.tv_sec && at->tv_nsec > fake_now.tv_nsec)) fake_now = *at;
+}
+static void work(long nanoseconds) {
+    fake_now.tv_nsec += nanoseconds;
+    while (fake_now.tv_nsec >= 1000000000L) { fake_now.tv_nsec -= 1000000000L; fake_now.tv_sec++; }
+}
+#define VERTICAL_BLANK_NOW(now) fake_read(now)
+#define VERTICAL_BLANK_SLEEP_UNTIL(at) fake_sleep(at)
 #include "vertical_blank_clock.h"
-static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
-/* the blanks a clock started at T0 has passed at T (a sleep may run a few ms over, so counts are read off the schedule) */
-static unsigned long passed(double t0, double t) { return (unsigned long)((t - t0) * 60.0); }
+#define BLANK VERTICAL_BLANK_NANOSECONDS
 int main(void) {
     struct vertical_blank_clock clock = { { 0, 0 }, 0 };
-    struct timespec pause = { 0, 58000000 };
     struct vertical_blank_hold hold = { { { 0, 0 }, 0 }, 0, 1 };
     unsigned long since;
-    double t0, began, took, before;
+    fake_now.tv_sec = 1000;
     vertical_blank_clock_start(&clock);
-    t0 = seconds();
-    /* two blanks from the start: 33 ms */
+    /* two blanks from the start: two sleeps, to the second blank */
     since = vertical_blank_clock_hold(&clock, clock.count, 2);
-    took = seconds() - t0;
-    assert(since == 2 && took > 0.030 && took < 0.060);
-    /* a frame that works 58 ms past a hold of two waits for nothing and counts exactly the blanks it worked through */
-    nanosleep(&pause, NULL);
-    before = seconds();
+    assert(since == 2 && sleeps == 2);
+    /* a frame that works three and a half blanks past a hold of two waits for nothing and counts the three blanks it
+    worked through */
+    sleeps = 0;
+    work(3 * BLANK + BLANK / 2);
     since = vertical_blank_clock_hold(&clock, since, 2);
-    assert(seconds() - before < 0.005);
-    assert(since >= passed(t0, before) && since <= passed(t0, seconds()) && since >= 5);
-    /* the next hold of two waits to the blank two after: under 33 ms, and ends at exactly that count */
-    began = seconds();
-    {
-        unsigned long next = vertical_blank_clock_hold(&clock, since, 2);
-        took = seconds() - began;
-        assert(next == since + 2 && took > 0.010 && took < 0.045 && passed(t0, seconds()) >= next);
-        since = next;
-    }
-    /* a replay's holds: a pass's first record starts the clock and waits for nothing; the next waits its blanks */
+    assert(since == 5 && sleeps == 0);
+    /* the next hold of two sleeps twice, to the seventh blank */
+    since = vertical_blank_clock_hold(&clock, since, 2);
+    assert(since == 7 && sleeps == 2);
+    /* a frame that worked one blank: the hold sleeps once more */
+    sleeps = 0;
+    work(BLANK + 1000);
+    since = vertical_blank_clock_hold(&clock, since, 2);
+    assert(since == 9 && sleeps == 1);
+    /* a replay's holds: a pass's first record starts the clock and waits for nothing */
     vertical_blank_hold_reset(&hold);
-    began = seconds();
-    assert(vertical_blank_hold_record(&hold, 9) == 0 && seconds() - began < 0.005);
-    began = seconds();
-    assert(vertical_blank_hold_record(&hold, 2) == 2);
-    took = seconds() - began;
-    assert(took > 0.030 && took < 0.060);
-    /* and the one after counts from there: two more blanks, another 33 ms */
-    began = seconds();
-    assert(vertical_blank_hold_record(&hold, 2) == 2);
-    took = seconds() - began;
-    assert(took > 0.025 && took < 0.060);
+    sleeps = 0;
+    assert(vertical_blank_hold_record(&hold, 9) == 0 && sleeps == 0);
+    /* the next waits its blanks, and the one after counts from there */
+    assert(vertical_blank_hold_record(&hold, 2) == 2 && sleeps == 2);
+    assert(vertical_blank_hold_record(&hold, 2) == 2 && sleeps == 4);
     /* a new pass starts again */
     vertical_blank_hold_reset(&hold);
-    began = seconds();
-    assert(vertical_blank_hold_record(&hold, 2) == 0 && seconds() - began < 0.005);
+    assert(vertical_blank_hold_record(&hold, 2) == 0 && sleeps == 4);
+    return 0;
+}
+""", [mac_run_root() / "port/linux/src"])
+
+
+def test_the_vertical_blank_sleep_reaches_its_time(tmp_path):
+    # the one real sleep under the clock: it ends at or after the time asked (lower bound only: a busy host may run over)
+    build_and_run(tmp_path, "sleep", r"""
+#include <assert.h>
+#include "vertical_blank_clock.h"
+int main(void) {
+    struct timespec at, now;
+    clock_gettime(CLOCK_MONOTONIC, &at);
+    at.tv_nsec += 20000000L;
+    if (at.tv_nsec >= 1000000000L) { at.tv_nsec -= 1000000000L; at.tv_sec++; }
+    vertical_blank_sleep_until(&at);
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    assert(now.tv_sec > at.tv_sec || (now.tv_sec == at.tv_sec && now.tv_nsec >= at.tv_nsec));
     return 0;
 }
 """, [mac_run_root() / "port/linux/src"])
@@ -252,17 +273,17 @@ int main(void) {
     struct frame_hold hold = { 0, 0, 0 };
     assert(!frame_hold_sleeps(&hold));
     /* a hold not on the blank (the 33 ms Sleep with the throttle off): no real sleep, no record */
-    assert(frame_hold_end(&hold, 100) == -1 && !frame_hold_sleeps(&hold));
+    assert(frame_hold_ended(&hold, 100) == -1 && !frame_hold_sleeps(&hold));
     /* the blank hold: sleeps for real while on, records 0 the first time, then the blanks since the one before */
     frame_hold_on_blank(&hold);
     assert(frame_hold_sleeps(&hold));
-    assert(frame_hold_end(&hold, 120) == 0 && !frame_hold_sleeps(&hold));
+    assert(frame_hold_ended(&hold, 120) == 0 && !frame_hold_sleeps(&hold));
     frame_hold_on_blank(&hold);
-    assert(frame_hold_end(&hold, 122) == 2);
+    assert(frame_hold_ended(&hold, 122) == 2);
     /* a hold off the blank between them changes nothing */
-    assert(frame_hold_end(&hold, 123) == -1);
+    assert(frame_hold_ended(&hold, 123) == -1);
     frame_hold_on_blank(&hold);
-    assert(frame_hold_end(&hold, 125) == 3 && !frame_hold_sleeps(&hold));
+    assert(frame_hold_ended(&hold, 125) == 3 && !frame_hold_sleeps(&hold));
     return 0;
 }
 """, [mac_run_root() / "port/linux/src"])
@@ -330,6 +351,7 @@ def test_the_replay_and_the_capture_use_the_shared_rules():
     probe_source.assert_reaches(host / "host_render_replay.c", "replay_on_hold", "holds_wanted", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "replay_on_hold", depth=1)
     probe_source.assert_reaches(mac_run_root() / "port/linux/src/d3d8_device.c", "halo_frame_holding", "frame_hold_sleeps", depth=1)
+    probe_source.assert_reaches(mac_run_root() / "port/linux/src/d3d8_device.c", "halo_frame_hold_end", "frame_hold_ended(", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "replay_frame_begin", "vertical_blank_hold_reset", depth=1)
     probe_source.assert_reaches(host / "host_render_replay.c", "host_render_replay", "capture_replay_holds", depth=1)
     probe_source.assert_reaches(host / "host_gpu_dispatch.c", "host_frame_hold_blanks", "gpu_capture_hold", depth=1)

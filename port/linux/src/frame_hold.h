@@ -34,7 +34,7 @@ static inline int frame_hold_sleeps(const struct frame_hold *hold)
 
 /* a hold ends at vertical blank COUNT: the blanks since the blank hold before (0 for the first), or -1 for a hold
 not on the blank */
-static inline int frame_hold_end(struct frame_hold *hold, unsigned long count)
+static inline int frame_hold_ended(struct frame_hold *hold, unsigned long count)
 {
 	int blanks;
 

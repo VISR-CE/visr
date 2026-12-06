@@ -1500,7 +1500,7 @@ void halo_frame_hold_end(void)
 	pthread_mutex_lock(&vertical_blank_lock);
 	count = vertical_blank_count;
 	pthread_mutex_unlock(&vertical_blank_lock);
-	blanks = frame_hold_end(&frame_hold, count);
+	blanks = frame_hold_ended(&frame_hold, count);
 #ifdef HALO_ILP32
 	/* a hold on the blank: its blanks for a render capture's hold record */
 	if (blanks >= 0)
