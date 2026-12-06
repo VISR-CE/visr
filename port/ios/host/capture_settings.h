@@ -12,7 +12,7 @@ tools/test_render_replay.py holds gpu_metal.m's reads against this list.
 #ifndef CAPTURE_SETTINGS_H
 #define CAPTURE_SETTINGS_H
 
-#include "../../linux/src/port_config_text.h"
+#include "../../linux/src/config_text_false.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -178,7 +178,7 @@ int main(void) {
     return 0;
 }
 """)
-    cc.build([c_file], output=binary, apple=True, sanitize=True, options=["-O1"], includes=[mac_run_root() / "port/ios/host", mac_run_root() / "port/third_party/tomlc17"])
+    cc.build([c_file], output=binary, apple=True, sanitize=True, options=["-O1"], includes=[mac_run_root() / "port/ios/host"])
     subprocess.run([str(binary)], check=True)
 
 
