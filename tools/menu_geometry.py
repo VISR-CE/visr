@@ -139,15 +139,13 @@ BROWSER_CHIP_RIGHT = 616
 # A chip is as wide as its caption in CHIP_FONT (with its widest count, for a caption that has one) plus CHIP_PADDING
 # on each side, rounded up to an even unit. A group is one segmented control: its chips touch inside one thin outline
 # (CHIP_GROUP_OUTLINE units of STANDARD_OUTLINE), each drawing its part of it by its place in the group
-# (chip_position: solo, left, mid or right). Groups and actions are CHIP_GROUP_GAP apart at least. CHIP_GROUP_STYLE
-# says where the groups go: "apart" puts the last group at the row's right end (as the browser's FILTER is), "divided"
-# puts every group from the left with a divider (CHIP_DIVIDER_WIDTH units of STANDARD_OUTLINE) in the middle of the gap.
+# (chip_position: solo, left, mid or right). Groups and actions are CHIP_GROUP_GAP apart at least, and of two or more
+# groups the last ends at the row's right end (as the browser's FILTER does).
 CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
 CHIP_LABEL_Y, CHIP_LABEL_HEIGHT = 29, 23
 CHIP_FONT = 'ui\\small_ui'
 CHIP_PADDING, CHIP_GROUP_GAP = 9, 16
-CHIP_GROUP_STYLE = 'apart'
-CHIP_GROUP_OUTLINE, CHIP_FOCUS_OUTLINE, CHIP_DIVIDER_WIDTH = 1, 2, 2
+CHIP_GROUP_OUTLINE, CHIP_FOCUS_OUTLINE = 1, 2
 CHIP_POSITIONS = ('solo', 'left', 'mid', 'right')
 # the art's frames: rest (the bar), selected (the focus fill; its caption is the white one), focused (the bar with the
 # focus outline, as a focused menu row's), selected and focused (the focus fill with the focus outline), disabled (the
@@ -184,19 +182,18 @@ def chip_position(index, count):
     return 'left' if index == 0 else 'right' if index == count - 1 else 'mid'
 
 
-def chip_places(x, groups, actions=(), right=None, style=None):
+def chip_places(x, groups, actions=(), right=None):
     """Each member's (leaf, caption, max_count, x, width, group, position), left to right: the groups' tabs (group 0,
     1, ...), each group's chips touching; then the actions (group None), each a chip alone, ending at `right` when it is
-    given, else after the last group. With CHIP_GROUP_STYLE "apart" and `right` given, the last of two or more groups
-    ends at `right` (or CHIP_GROUP_GAP before the actions); otherwise the groups follow each other CHIP_GROUP_GAP apart."""
-    style = style or CHIP_GROUP_STYLE
+    given, else after the last group. With `right` given, the last of two or more groups ends at `right` (or
+    CHIP_GROUP_GAP before the actions); the groups before it follow each other CHIP_GROUP_GAP apart."""
     widths = [[chip_width(caption, max_count) for _, caption, max_count in members] for members in groups]
     action_widths = [chip_width(caption, max_count) for _, caption, max_count in actions]
     action_x = right - sum(action_widths) - CHIP_GROUP_GAP * (len(action_widths) - 1) if actions and right is not None \
         else None
     places = []
     for group, members in enumerate(groups):
-        if group and style == 'apart' and right is not None and group == len(groups) - 1:
+        if group and right is not None and group == len(groups) - 1:
             x = (action_x - CHIP_GROUP_GAP if action_x is not None else right) - sum(widths[group])
         elif group:
             x += CHIP_GROUP_GAP
@@ -208,15 +205,6 @@ def chip_places(x, groups, actions=(), right=None, style=None):
         places.append((leaf, caption, max_count, x, width, None, 'solo'))
         x += width + CHIP_GROUP_GAP
     return places
-
-
-def chip_dividers(places, style=None):
-    """The dividers' left edges between a row's groups: in the middle of each gap, with CHIP_GROUP_STYLE "divided"."""
-    if (style or CHIP_GROUP_STYLE) != 'divided':
-        return []
-    tabs = [place for place in places if place[5] is not None]
-    return [(left[3] + left[4] + right[3]) // 2 - CHIP_DIVIDER_WIDTH // 2
-            for left, right in zip(tabs, tabs[1:]) if left[5] != right[5]]
 
 
 # Every chip row the menus place, as chip_row() in tools/xbox_menus.py is called: (groups, actions, x, right)

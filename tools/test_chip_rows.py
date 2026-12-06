@@ -40,35 +40,28 @@ def test_count_captions_declare_their_count():
 
 def test_a_group_is_one_segmented_control_and_groups_stand_apart():
     """Bug class: two groups that read as four buttons of one set. A group's chips touch, its first and
-    last draw the group's outer ends (solo, left, mid, right), and groups stand CHIP_GROUP_GAP apart at least; with the
-    "apart" style the last group ends at the row's right end (before the actions), with "divided" every group starts
-    from the left and a divider sits in each gap between groups, never inside one."""
-    for style in ('apart', 'divided'):
-        for groups, actions, x, right in g.CHIP_ROWS:
-            places = g.chip_places(x, groups, actions, right, style=style)
-            tabs = [p for p in places if p[5] is not None]
-            for left, after in zip(places, places[1:]):
-                gap = after[3] - (left[3] + left[4])
-                if left[5] is not None and left[5] == after[5]:
-                    assert gap == 0, ('a group touches', left, after)
-                else:
-                    assert gap >= g.CHIP_GROUP_GAP, ('groups stand apart', left, after)
-            for group in {p[5] for p in tabs}:
-                members = [p for p in tabs if p[5] == group]
-                expected = [g.chip_position(i, len(members)) for i in range(len(members))]
-                assert [p[6] for p in members] == expected
-            assert all(p[6] == 'solo' for p in places if p[5] is None)
-            if actions:
-                assert places[-1][3] + places[-1][4] == right
-            if style == 'apart' and len(groups) > 1:
-                end = (places[-len(actions)][3] - g.CHIP_GROUP_GAP) if actions else right
-                assert tabs[-1][3] + tabs[-1][4] == end, ('the last group at the right end', style)
-            dividers = g.chip_dividers(places, style=style)
-            joins = [(l, r) for l, r in zip(tabs, tabs[1:]) if l[5] != r[5]]
-            assert len(dividers) == (len(joins) if style == 'divided' else 0)
-            for d, (l, r) in zip(dividers, joins):
-                assert l[3] + l[4] < d and d + g.CHIP_DIVIDER_WIDTH < r[3], ('the divider is in the gap', d)
-            assert all(p[3] >= x for p in places) and all(p[3] + p[4] <= right for p in places)
+    last draw the group's outer ends (solo, left, mid, right), groups stand CHIP_GROUP_GAP apart at least, and the
+    last group ends at the row's right end (before the actions)."""
+    for groups, actions, x, right in g.CHIP_ROWS:
+        places = g.chip_places(x, groups, actions, right)
+        tabs = [p for p in places if p[5] is not None]
+        for left, after in zip(places, places[1:]):
+            gap = after[3] - (left[3] + left[4])
+            if left[5] is not None and left[5] == after[5]:
+                assert gap == 0, ('a group touches', left, after)
+            else:
+                assert gap >= g.CHIP_GROUP_GAP, ('groups stand apart', left, after)
+        for group in {p[5] for p in tabs}:
+            members = [p for p in tabs if p[5] == group]
+            expected = [g.chip_position(i, len(members)) for i in range(len(members))]
+            assert [p[6] for p in members] == expected
+        assert all(p[6] == 'solo' for p in places if p[5] is None)
+        if actions:
+            assert places[-1][3] + places[-1][4] == right
+        if len(groups) > 1:
+            end = (places[-len(actions)][3] - g.CHIP_GROUP_GAP) if actions else right
+            assert tabs[-1][3] + tabs[-1][4] == end, 'the last group at the right end'
+        assert all(p[3] >= x for p in places) and all(p[3] + p[4] <= right for p in places)
 
 
 def test_art_for_every_width_and_place_with_five_frames():
@@ -80,7 +73,7 @@ def test_art_for_every_width_and_place_with_five_frames():
             assert menu_png.size(str(path)) == (width * 4, g.CHIP_HEIGHT * 4), path
     made = {tuple(path.stem.split('__')[0].split('_')[1:]) for path in ART.glob('chip_*__*.png')}
     assert made == {(str(w), p) for w, p in arts}, 'art for a chip no row uses'
-    assert (ART / 'chip_divider.png').is_file()
+    assert not list(ART.glob('chip_divider*')), 'no art for the dividers of the retired "divided" style'
 
 
 def test_focus_is_the_outline_and_selection_the_fill():
@@ -100,10 +93,8 @@ def roots():
 def test_chip_bitmaps_and_chips_agree():
     bitmaps = {b.get('name'): b for root in roots() for b in root.iter('bitmap')
                if b.get('name', '').startswith('xbox/chips/')}
-    assert set(bitmaps) == {f'xbox/chips/chip_{w}_{p}' for w, p in g.chip_arts()} | {'xbox/chips/chip_divider'}
+    assert set(bitmaps) == {f'xbox/chips/chip_{w}_{p}' for w, p in g.chip_arts()}
     for name, bitmap in bitmaps.items():
-        if name.endswith('divider'):
-            continue
         width = int(name.split('_')[1])
         frames = bitmap.findall('frame')
         assert len(frames) == g.CHIP_FRAMES, name
