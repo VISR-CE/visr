@@ -5087,8 +5087,9 @@ void display_errors_deferred_until_cinematic_stop(
 }
 
 /* port: whether an open menu holds this local player's input: a menu opened
-for them, or one that belongs to no player (a dialog). Another player's pause
-menu in split screen does not stop them. */
+for them, or one that belongs to no player (a dialog), the scores after a game
+or the on-screen keyboard (both take every player's pad). Another player's
+pause menu in split screen does not stop them. */
 boolean ui_widgets_hold_player_input(
 	short local_player_index)
 {
@@ -5107,6 +5108,10 @@ boolean ui_widgets_hold_player_input(
 				result = TRUE;
 				break;
 			}
+		}
+		if (!result)
+		{
+			result = virtual_keyboard_active() || game_engine_showing_postgame();
 		}
 	}
 

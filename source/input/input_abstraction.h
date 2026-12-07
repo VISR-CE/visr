@@ -60,6 +60,8 @@ byte input_abstraction_port_accept(
 	short controller_index);
 boolean input_abstraction_port_action_only(
 	short controller_index);
+/* port: the pad as the player's controls see it, a press a screen took held out (input_abstraction.c) */
+struct gamepad_state const *input_abstraction_get_control_gamepad_state(short controller_index);
 real input_abstraction_port_primary_trigger(
 	short controller_index);
 
