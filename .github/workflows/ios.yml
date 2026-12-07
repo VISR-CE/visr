@@ -105,6 +105,11 @@ jobs:
         run: python3 tools/ios_test.py
       - name: Build unsigned device IPA
         run: python3 tools/ios_build.py --unsigned --jobs 3 --ipa dist/VISR-iOS-unsigned.ipa
+      # The game's sources compile with warnings off, so a call to an undeclared function (which passes a float
+      # as a double and reads the result as an int) builds silently. This compiles each for syntax with that
+      # warning on and fails on a call that is not in tools/implicit_declarations_ledger.txt.
+      - name: Check the guest for undeclared calls
+        run: python3 tools/implicit_declarations.py --check --jobs 3
       - name: Build Mac Catalyst test host (runner and GL reference only; never shipped)
         run: python3 tools/ios_build.py --mac --jobs 3
       - name: Build ARM64 simulator app
