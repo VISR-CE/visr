@@ -336,6 +336,7 @@ symbols in this file:
 
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
 #include "../../port/runtime/include/halo_ui_map_tabs.h" /* port: LOAD LEVEL's CUSTOM CAMPAIGN card */
+#include "../../port/runtime/include/halo_ui_display_indices.h"
 #include "cseries/cseries.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
@@ -4206,8 +4207,8 @@ static void solo_level_select_list_update_displayed_items(
 		map_bitmap->visible = !ui_widget_port_load_level_card_is_custom((short)displayed_item_indices[item_index]);
 		if (ui_widget_port_load_level_card_is_custom((short)displayed_item_indices[item_index]))
 		{
-			map_name->parameters.text_box.string_list_index = HALO_LOAD_LEVEL_CARD_STRINGS;
-			map_description->parameters.text_box.string_list_index = HALO_LOAD_LEVEL_CARD_STRINGS + 1;
+			map_name->parameters.text_box.string_list_index = HALO_DISPLAY_LOAD_LEVEL_CARD_FIRST;
+			map_description->parameters.text_box.string_list_index = HALO_DISPLAY_LOAD_LEVEL_CARD_FIRST + 1;
 			completion_marker->visible = FALSE;
 			difficulty_marker->visible = FALSE;
 			cooperative_marker->visible = FALSE;

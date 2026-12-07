@@ -17,17 +17,21 @@ ui_widget.c ask this file for their names, descriptions and pictures.
 	0x3000 + n     stock campaign level n (co-op)
 	0x4000 + n     CE multiplayer map
 	0x6000 + n     CE campaign map (played alone or as co-op)
+
+The ranges, with every other reserved one, are in halo_ui_display_indices.h.
 */
 
 #ifndef __CUSTOM_EDITION_MAPS_H
 #define __CUSTOM_EDITION_MAPS_H
+
+#include "halo_ui_display_indices.h"
 
 /* ---------- constants */
 
 /* the most CE multiplayer maps the level list holds, which every map list
 (the menus', the Map screen's) has room for: as many as their display
 indices fit before the campaigns' (custom_edition_maps.c) */
-#define CUSTOM_EDITION_MAPS_MAXIMUM 8192
+#define CUSTOM_EDITION_MAPS_MAXIMUM HALO_DISPLAY_CUSTOM_MULTIPLAYER_COUNT
 
 /* ---------- structures */
 

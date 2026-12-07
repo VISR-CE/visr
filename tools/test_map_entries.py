@@ -156,3 +156,37 @@ def test_load_levels_card_is_counted_drawn_and_opened_by_its_one_rule():
     menus = ET.parse(ROOT / 'port/assets/menus/xbox/main_menu.multiplayer_type_select.mp_map_select.xml').getroot()
     card = menus.find('strings[@name="xbox/main_menu/solo_level_select/custom_campaign_card"]')
     assert card is not None and len(card.findall('string')) == 2 and all(s.get('id') for s in card)
+
+
+def test_the_reserved_index_ranges_never_meet(tmp_path=None):
+    """Bug class: reserved index ranges picked one at a time. The menus show things their tags do not have through
+    string list and display indices past the tags' own (Custom Edition maps, campaign levels in co-op, spinner extras,
+    LOAD LEVEL's card); the card's first range sat inside the CE multiplayer maps'. Every range is now in
+    halo_ui_display_indices.h, whose compile-time check fails if two meet. The test compiles the table, then the
+    table with each range moved onto its neighbor, which must not compile."""
+    import re
+
+    from probekit import cc
+
+    header = (ROOT / 'port/runtime/include/halo_ui_display_indices.h').read_text()
+    ranges = re.findall(r'#define HALO_DISPLAY_(\w+)_FIRST (\w+)', header)
+    assert [name for name, _ in ranges] == ['TAGS', 'CAMPAIGN_LEVELS', 'CUSTOM_MULTIPLAYER', 'CUSTOM_CAMPAIGN',
+                                            'SPINNER_EXTRAS', 'LOAD_LEVEL_CARD'], ranges
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(tmp_path or scratch)
+
+        def compiles(text, label):
+            (directory / 'halo_ui_display_indices.h').write_text(text)
+            probe = directory / f'{label}.c'
+            probe.write_text('#include "halo_ui_display_indices.h"\nint main(void) { return 0; }\n')
+            try:
+                cc.build([probe], output=directory / label, includes=[directory])
+            except (subprocess.CalledProcessError, AssertionError, RuntimeError):
+                return False
+            return True
+
+        assert compiles(header, 'table')
+        for (name, _), (_, following) in zip(ranges, ranges[1:]):
+            moved = re.sub(rf'(#define HALO_DISPLAY_{name}_FIRST) \w+', lambda m: f'{m.group(1)} ({following} - 1)',
+                           header)
+            assert not compiles(moved, f'moved_{name.lower()}'), f'{name} moved onto the next range still compiles'

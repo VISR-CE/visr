@@ -84,10 +84,9 @@ static inline struct halo_map_tabs_context halo_map_tabs_entry_context(enum halo
 
 /* LOAD LEVEL (the game's own card carousel of the campaign's levels) and its last card, CUSTOM CAMPAIGN, which opens
 the picker's custom campaign entry: shown only when custom campaign maps are installed. The card draws our caption and
-words (two string list indices past the level strings', from HALO_LOAD_LEVEL_CARD_STRINGS) and no picture: the level
-pictures have none for it (a question for its boards). */
+words (two string list indices of their own, HALO_DISPLAY_LOAD_LEVEL_CARD in halo_ui_display_indices.h) and no
+picture: the level pictures have none for it (a question for its boards). */
 #define HALO_LOAD_LEVEL_LEVELS 10
-#define HALO_LOAD_LEVEL_CARD_STRINGS 0x5100
 
 /* LOAD LEVEL's cards: the campaign's levels, then CUSTOM CAMPAIGN when there are custom campaign maps */
 static inline int halo_load_level_cards(int custom_campaign_maps)

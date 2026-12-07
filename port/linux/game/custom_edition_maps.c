@@ -47,6 +47,7 @@ Each map can have, beside it in its folder:
 #include "bmp_files.h"
 #include "custom_edition_cache.h"
 #include "custom_edition_maps.h"
+#include "halo_ui_display_indices.h"
 #include "map_share.h"
 #include "../../runtime/stock_maps.h"
 #include "menu_geometry.h"
@@ -58,9 +59,10 @@ Each map can have, beside it in its folder:
 
 /* ---------- constants */
 
-/* Custom Edition campaign maps, for co-op */
-#define MAXIMUM_CUSTOM_EDITION_CAMPAIGNS 1024
-#define FIRST_CUSTOM_CAMPAIGN_DISPLAY_INDEX 0x6000
+/* Custom Edition campaign maps, for co-op (their display indices: halo_ui_display_indices.h, the one table of the
+menus' reserved index ranges, with its checks that no two meet) */
+#define MAXIMUM_CUSTOM_EDITION_CAMPAIGNS HALO_DISPLAY_CUSTOM_CAMPAIGN_COUNT
+#define FIRST_CUSTOM_CAMPAIGN_DISPLAY_INDEX HALO_DISPLAY_CUSTOM_CAMPAIGN_FIRST
 /* room for the level list's Xbox levels (ui_widget_event_handler_functions.c has 13) */
 #define MAXIMUM_XBOX_LEVELS 16
 
@@ -70,13 +72,12 @@ Each map can have, beside it in its folder:
 	(CUSTOM_EDITION_MAXIMUM_LEVEL_NAME_LENGTH - (NUMBEROF(CUSTOM_EDITION_LEVEL_NAME_PREFIX) - 1))
 
 /* Display indices for CE multiplayer maps, clear of every string and frame
-index in the menus' tags (15 level names, 14 level pictures), and below the
-custom campaigns' and ui_widget.c's spinner descriptions' (0x7000). */
-#define FIRST_DISPLAY_INDEX 0x4000
+index in the menus' tags (halo_ui_display_indices.h) */
+#define FIRST_DISPLAY_INDEX HALO_DISPLAY_CUSTOM_MULTIPLAYER_FIRST
 
 /* The stock campaign levels, for co-op: their display indices, names, and
 pictures (the campaign menu's, one frame per level in order). */
-#define FIRST_CAMPAIGN_DISPLAY_INDEX 0x3000
+#define FIRST_CAMPAIGN_DISPLAY_INDEX HALO_DISPLAY_CAMPAIGN_LEVELS_FIRST
 #define CAMPAIGN_LEVEL_PICTURES_TAG_NAME "ui\\shell\\bitmaps\\sp_levels"
 #define CAMPAIGN_LEVEL_NAME_LENGTH 32
 /* filled from the stock table's campaign rows (stock_maps.h) when first asked for */
@@ -115,12 +116,9 @@ enum
 	_bitmap_format_a8r8g8b8 = 11,
 };
 
-/* (the multiplayer maps', custom campaigns' and spinner descriptions'
-display indices do not meet) */
-typedef char verify_multiplayer_display_indices[
-	FIRST_DISPLAY_INDEX + CUSTOM_EDITION_MAPS_MAXIMUM <= FIRST_CUSTOM_CAMPAIGN_DISPLAY_INDEX ? 1 : -1];
-typedef char verify_campaign_display_indices[
-	FIRST_CUSTOM_CAMPAIGN_DISPLAY_INDEX + MAXIMUM_CUSTOM_EDITION_CAMPAIGNS <= 0x7000 ? 1 : -1];
+/* (the stock levels fit their range; the ranges themselves are checked apart in halo_ui_display_indices.h) */
+typedef char verify_campaign_level_display_indices[
+	NUMBER_OF_SINGLE_PLAYER_LEVELS <= HALO_DISPLAY_CAMPAIGN_LEVELS_COUNT ? 1 : -1];
 
 /* ---------- structures */
 

@@ -703,6 +703,7 @@ long ui_redraw_touch_target_units(void);
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
 #include "../../port/runtime/include/halo_ui_map_art.h"
 #include "../../port/runtime/include/halo_ui_map_tabs.h"
+#include "../../port/runtime/include/halo_ui_display_indices.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
 
 /* ---------- constants */
@@ -1535,8 +1536,9 @@ static wchar_t *spinner_string_list_get_string(
 /* ---------- globals */
 
 /* port: text boxes' string list indices from here are the descriptions of
-spinners' extra items (kills_to_win_extra_descriptions) */
-#define SPINNER_EXTRA_DESCRIPTION_BASE 0x5000
+spinners' extra items (kills_to_win_extra_descriptions; the range is
+halo_ui_display_indices.h's, apart from every other reserved one) */
+#define SPINNER_EXTRA_DESCRIPTION_BASE HALO_DISPLAY_SPINNER_EXTRAS_FIRST
 /* ... and the pixels a spinner with extra items is wider (for three digits) */
 #define SPINNER_EXTRA_WIDTH 12
 
@@ -1559,6 +1561,8 @@ static wchar_t const *const kills_to_win_extra_descriptions[] =
 	L"Two hundred and fifty kills to win.",
 	L"Five hundred kills to win. You'll be here a while.",
 };
+typedef char verify_spinner_extra_descriptions[
+	NUMBEROF(kills_to_win_extra_descriptions) <= HALO_DISPLAY_SPINNER_EXTRAS_COUNT ? 1 : -1];
 
 /* port: an error message of the port's own text (display_error_text_deferred):
 the text waiting for its dialog, then the dialog's text box showing it */
@@ -6253,10 +6257,10 @@ static void widget_instance_render_text_box(
 				string = (wchar_t *)touch_text;
 		}
 		/* port: LOAD LEVEL's CUSTOM CAMPAIGN card's caption and words (halo_ui_map_tabs.h) */
-		if (string_list_index >= HALO_LOAD_LEVEL_CARD_STRINGS && string_list_index < HALO_LOAD_LEVEL_CARD_STRINGS + 2)
+		if (HALO_DISPLAY_IN(LOAD_LEVEL_CARD, string_list_index))
 		{
 			wchar_t const *card = ui_widget_port_load_level_card_string((short)(string_list_index -
-				HALO_LOAD_LEVEL_CARD_STRINGS));
+				HALO_DISPLAY_LOAD_LEVEL_CARD_FIRST));
 
 			string = (wchar_t *)(card ? card : L"");
 		}
