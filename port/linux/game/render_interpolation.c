@@ -206,6 +206,14 @@ struct interpolated_camera
 	real_vector3d step_made;
 	long step_carrier;
 	boolean step_known;
+	/* how far into its tick the frame that kept each sample was (the blend
+	it drew at), and the pair's step divided by the game time between those
+	two frames, where there was enough of it to divide by: a camera that
+	moves every frame has moved for that long, not for a whole tick */
+	real previous_fraction;
+	real latest_fraction;
+	real_vector3d step_made_timed;
+	boolean step_timed_known;
 };
 
 struct interpolated_first_person
@@ -2129,8 +2137,11 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	int event = camera->note;
 	real_vector3d forward = camera->previous.forward;
 	struct interpolated_object *carrier = object_record_at(camera->latest_carrier, interpolation_tick);
-	real_vector3d made = { 0.0f, 0.0f, 0.0f }, change;
+	real_vector3d made = { 0.0f, 0.0f, 0.0f }, made_timed, change;
 	real per_tick = ticks > 1 ? 1.0f / (real)ticks : 1.0f;
+	/* the game time, in ticks, between the two frames that kept the pair */
+	real kept_apart = (real)(ticks > 1 ? ticks : 1) + camera->latest_fraction - camera->previous_fraction;
+	boolean timed = camera->has_previous && kept_apart >= 0.25f;
 	long made_in;
 	int draw_before = camera->step.draw;
 
@@ -2166,6 +2177,13 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	}
 	made_in = camera->carried ? camera->latest_carrier : NONE;
 	pair.step_squared = made.i * made.i + made.j * made.j + made.k * made.k;
+	made_timed = made;
+	if (timed)
+	{
+		made_timed.i /= kept_apart;
+		made_timed.j /= kept_apart;
+		made_timed.k /= kept_apart;
+	}
 	/* the step against the one the pair before made, per tick and in the
 	same frame: a flight going on is no cut however fast (motion_verdict.h).
 	And whether the pair before was the start of a shot that the record
@@ -2184,6 +2202,15 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	pair.step_before_squared = pair.has_step_before ? camera->step_made.i * camera->step_made.i +
 		camera->step_made.j * camera->step_made.j + camera->step_made.k * camera->step_made.k : 0.0f;
 	pair.step_change_squared = pair.has_step_before ? change.i * change.i + change.j * change.j + change.k * change.k : 0.0f;
+	/* ... and the same by the time between the keeping frames */
+	pair.has_timed_steps = pair.has_step_before && timed && camera->step_timed_known;
+	change.i = made_timed.i - camera->step_made_timed.i;
+	change.j = made_timed.j - camera->step_made_timed.j;
+	change.k = made_timed.k - camera->step_made_timed.k;
+	pair.timed_step_squared = made_timed.i * made_timed.i + made_timed.j * made_timed.j + made_timed.k * made_timed.k;
+	pair.timed_step_before_squared = pair.has_timed_steps ? camera->step_made_timed.i * camera->step_made_timed.i +
+		camera->step_made_timed.j * camera->step_made_timed.j + camera->step_made_timed.k * camera->step_made_timed.k : 0.0f;
+	pair.timed_step_change_squared = pair.has_timed_steps ? change.i * change.i + change.j * change.j + change.k * change.k : 0.0f;
 	pair.new_shot = camera->has_previous && motion_camera_draw_is_noted_cut(draw_before);
 	if (camera_step_alone())
 	{
@@ -2199,6 +2226,8 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	camera->step_known = camera->has_previous && motion_camera_draw_made_step(camera->step.draw);
 	camera->step_made = made;
 	camera->step_carrier = made_in;
+	camera->step_made_timed = made_timed;
+	camera->step_timed_known = camera->step_known && timed;
 	if (camera == &interpolated_cameras[0] && halo_frame_trace_enabled())
 	{
 		platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f (as kept %.2f) to %.2f %s share %.2f "
@@ -2299,6 +2328,8 @@ static struct observer_result const *render_interpolation_blended_camera(
 		camera->latest_facing_posed = camera_facing_posed(local_player_index);
 		camera->tick = interpolation_tick;
 		camera->valid = TRUE;
+		camera->previous_fraction = camera->latest_fraction;
+		camera->latest_fraction = t;
 		/* judged once for the tick's frames, then one tick apart, as every
 		object's (render_interpolation_tick) */
 		camera_judge(camera, ticks);

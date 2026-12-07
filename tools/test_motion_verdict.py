@@ -1165,7 +1165,7 @@ int main(void)
 
 	/* the camera: its two kept samples judged once, per tick of game time between them */
 	{
-		struct motion_camera_pair pair = { 1, 1, 0, 0, 0.0f, 1.0f, 0, 0, 0.0f, 0.0f, 0 };
+		struct motion_camera_pair pair = { 1, 1, 0, 0, 0.0f, 1.0f, 0, 0, 0.0f, 0.0f, 0, 0.0f, 0.0f, 0.0f, 0 };
 		struct motion_camera_step step;
 		long ticks;
 		int posing;
@@ -1316,6 +1316,29 @@ int main(void)
 				check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera flight", "a flight goes on across a change of posing, at speed", speed);
 				pair.posing_changed = 0;
 			}
+			/* steps that differ by more than the share as kept (30 and 10 units a tick: a camera kept half a tick
+			late and then on time) are one flight when they are the same step by the time between the keeping frames;
+			a broken step is a cut by either count, and with no such time the ticks alone decide */
+			pair.ticks = 1;
+			pair.has_step_before = 1;
+			pair.new_shot = 0;
+			pair.step_squared = 900.0f;
+			pair.step_before_squared = 100.0f;
+			pair.step_change_squared = 400.0f;
+			pair.has_timed_steps = 1;
+			pair.timed_step_squared = 400.0f;
+			pair.timed_step_before_squared = 400.0f;
+			pair.timed_step_change_squared = 0.0f;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_blend, "camera timed", "a flight kept unevenly is cut though its steps agree by the time between the frames", 0);
+			pair.has_timed_steps = 0;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera timed", "steps with no time between frames are compared by it", 0);
+			pair.has_timed_steps = 1;
+			pair.timed_step_change_squared = 400.0f;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera timed", "a step broken by either count is a flight", 0);
+			pair.timed_step_change_squared = (real)NAN;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera timed", "a timed change that is no number is a flight", 0);
+			pair.has_timed_steps = 0;
+			pair.timed_step_squared = pair.timed_step_before_squared = pair.timed_step_change_squared = 0.0f;
 			/* a change that is no number is no flight */
 			pair.ticks = 1;
 			pair.step_squared = 25.0f;
@@ -1419,17 +1442,24 @@ MUTATIONS = {
         "header", "\tif (pair->event != _motion_camera_event_none)\n", "\tif (0)\n",
         "camera event: a noted shot does not cut a still camera"),
     "a flight is a step that goes on from the one before": (
-        "header", "(pair->has_step_before ? pair->step_change_squared <= allowed : pair->new_shot);", "(pair->has_step_before || pair->new_shot);",
+        "header", "(pair->has_step_before ? goes_on : pair->new_shot);", "(pair->has_step_before ? goes_on || 1 : pair->new_shot);",
         "camera flight: a flight turned back is no cut"),
     "no camera flies past the flight limit": (
-        "header", "\t\t\tper_tick_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n", "",
+        "header", "\t\t\tspeed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n",
+        "\t\t\t(speed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT || 1) &&\n",
         "camera flight: a steady flight is cut, or one past the flight limit is not"),
     "a flight does not go on across a change of posing": (
         "header", "\t\tflying = !pair->posing_changed &&\n", "\t\tflying =\n",
         "camera flight: a flight goes on across a change of posing"),
     "a fast step with nothing before it is a cut": (
-        "header", "(pair->has_step_before ? pair->step_change_squared <= allowed : pair->new_shot);", "(!pair->has_step_before || pair->step_change_squared <= allowed);",
+        "header", "(pair->has_step_before ? goes_on : pair->new_shot);", "(!pair->has_step_before || goes_on);",
         "camera flight: a fast step with nothing before it is no cut"),
+    "a flight may go on by the time between the keeping frames": (
+        "header", "\t\t\t(pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed);\n", "\t\t\t0;\n",
+        "camera timed: a flight kept unevenly is cut"),
+    "the timed comparison needs timed steps": (
+        "header", "\t\t\t(pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed);\n",
+        "\t\t\t(pair->timed_step_change_squared <= timed_allowed);\n", "camera timed: steps with no time between frames are compared by it"),
     "a camera kept long ago is no history": (
         "header", "if (pair->ticks > MOTION_CAMERA_MAXIMUM_TICKS)", "if (0)",
         "camera: a pair hundreds of ticks apart is no history"),

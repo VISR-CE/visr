@@ -121,6 +121,35 @@ static int fly(real peak, real uneven, int missed, double *rough)
 	return cuts;
 }
 
+/* where a camera that flies from rest up to PEAK units a tick and down again over 60 ticks is at game time TIME (in
+ticks): it moves every frame, as a script's camera does */
+static real flight_place(real time, real peak)
+{
+	if (time <= 30.0f)
+		return peak * time * time / 60.0f;
+	return peak * 15.0f + peak * ((60.0f * time - time * time / 2.0f) - 1350.0f) / 30.0f;
+}
+
+/* That camera kept by frames that come LATE of a tick after every other tick and at once after the rest (at 60
+frames a second with a 30 Hz tick a frame comes up to half a tick late). Returns how many pairs were cut */
+static int fly_kept_late(real peak, real late)
+{
+	struct interpolated_camera const *camera = &interpolated_cameras[0];
+	int tick, cuts = 0;
+
+	begin();
+	for (tick = 0; tick <= 60; tick++)
+	{
+		real fraction = tick & 1 ? late : 0.0f;
+
+		ticks_run(1);
+		frame(fraction, flight_place((real)tick + fraction, peak), 0.0f);
+		if (tick > 0 && camera->step.draw != _motion_camera_draw_blend)
+			cuts++;
+	}
+	return cuts;
+}
+
 int main(void)
 {
 	struct interpolated_camera const *camera = &interpolated_cameras[0];
@@ -140,7 +169,33 @@ int main(void)
 		camera was reckoned to be a tick back, off by half the speed it gained) */
 		check(rough < (missed ? peak / 50.0f : 2e-3f), "flight", "a flight is not drawn between its kept places, at peak speed", peak);
 		check(fly(peak, 0.2f, missed, &rough) == 0, "uneven flight", "a flight sampled unevenly was cut, at peak speed", peak);
+		/* at 60 frames a second a frame comes up to half a tick after its tick: a camera that moves every frame,
+		kept half a tick late after every other tick, makes steps of a half and one and a half of its speed by
+		turns. They differ by two thirds of the longer, and are still one flight, because each is the same step by
+		the game time between the two frames that kept it; a quarter and three quarters of a tick late the same */
+		check(fly_kept_late(peak, 0.5f) == 0, "60 fps flight", "a flight kept half a tick late on every other tick was cut, at peak speed", peak);
+		check(fly_kept_late(peak, 0.25f) == 0 && fly_kept_late(peak, 0.75f) == 0, "60 fps flight", "a flight kept a quarter or three quarters of a tick late was cut, at peak speed", peak);
 	}
+	/* a camera that moves once a tick (posed from what the tick left, not every frame) makes the same step a tick
+	however late its frames keep it and however many ticks a frame runs: one flight by the ticks, though by the time
+	between the keeping frames its steps look uneven */
+	begin();
+	{
+		int place = 0;
+
+		for (tick = 0; tick < 40; tick++)
+		{
+			int ran = tick % 3 == 2 ? 2 : 1;
+
+			place += ran;
+			ticks_run(ran);
+			frame(tick & 1 ? 0.5f : 0.0f, 6.0f * (real)place, 0.0f);
+			check(tick < 2 || camera->step.draw == _motion_camera_draw_blend, "per tick", "a camera that moves once a tick, kept at uneven times, is cut at frame", tick);
+		}
+	}
+	/* (steps that uneven with nothing in the keeping frames' times to explain them are a camera changing speed by
+	two thirds every tick: cuts once the speed is past the limit) */
+	check(fly(20.0f, 0.5f, 0, &rough) > 0, "60 fps flight", "steps differing by two thirds of the longer, every frame kept at the same point of its tick, are a flight", 0);
 	/* (how fast: the fastest seen was 27 units a tick; nothing flies 60) */
 	check(fly(120.0f, 0.0f, 0, &rough) > 0, "flight", "a camera past the flight limit is never cut", 0);
 
@@ -335,7 +390,7 @@ MUTATIONS = {
         "pair.has_step_before = 0;", "flight: a steady flight was cut"),
     "a step is per tick": (
         "source", "\tmade.i *= per_tick;\n\tmade.j *= per_tick;\n\tmade.k *= per_tick;\n", "",
-        "flight: a steady flight was cut"),
+        "per tick: a camera that moves once a tick"),
     "a step is gone on from only in its own frame": (
         "source", "camera->step_known && camera->step_carrier == made_in;", "camera->step_known;",
         "frames: a first fast step from a carrier goes on from a step in the world"),
@@ -345,6 +400,12 @@ MUTATIONS = {
         "new shot: a new shot flying from its first tick is cut"),
     "the setting restores the step judged alone": (
         "source", "\tif (camera_step_alone())\n", "\tif (0)\n", "step alone: with the setting a flight gathering speed is not cut"),
+    "a step is also compared by the time between the frames that kept it": (
+        "source", "\tpair.has_timed_steps = pair.has_step_before && timed && camera->step_timed_known;\n", "\tpair.has_timed_steps = 0;\n",
+        "60 fps flight: a flight kept half a tick late on every other tick was cut"),
+    "the keeping frame's place in its tick is kept": (
+        "source", "\t\tcamera->latest_fraction = t;\n", "\t\tcamera->latest_fraction = 0.0f;\n",
+        "60 fps flight: a flight kept half a tick late on every other tick was cut"),
     "a new shot's first step has nothing to break from": (
         "source", "\tpair.new_shot = camera->has_previous && motion_camera_draw_is_noted_cut(draw_before);\n",
         "\tpair.new_shot = 0;\n", "new shot: a new shot flying from its first tick is cut"),
@@ -355,7 +416,8 @@ MUTATIONS = {
     "a new shot's first step is not trusted across a change of posing": (
         "header", "\t\tflying = !pair->posing_changed &&\n", "\t\tflying =\n", "after a cut: a change of posing 20 units away"),
     "a new shot's first step is not trusted past the flight limit": (
-        "header", "\t\t\tper_tick_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n", "",
+        "header", "\t\t\tspeed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n",
+        "\t\t\t(speed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT || 1) &&\n",
         "after a cut: a step of 60 units"),
     "the change is between two steps as vectors": (
         "source", "\tchange.i = made.i - camera->step_made.i;\n", "\tchange.i = fabsf(made.i) - fabsf(camera->step_made.i);\n",
