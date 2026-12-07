@@ -463,7 +463,7 @@ text = "BACK"
 
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_solo_level_select_custom_campaign_card]
 custom_campaign = "Custom Campaign"
-play_a_campaign_map_nfrom_your_c_16b2ef = "Play a campaign map \\nfrom your custom \\nmaps folder."
+play_a_campaign_map_from_your_cu_da0cdc = "Play a campaign map from your custom maps folder."
 
 [xbox.main_menu_multiplayer_type_select_respawn_options_edit.xbox_main_menu_multiplayer_type_select_respawn_options_edit_header_respawn_options_title]
 respawn_options = "RESPAWN OPTIONS"

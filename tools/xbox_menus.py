@@ -918,8 +918,9 @@ def gametype_editor(bitmaps):
 
 # the map bitmap whose frames the map picker's tiles show, one each
 MAP_GRID_PICTURES = 'ui\\shell\\bitmaps\\mp_map_grafix'
-# LOAD LEVEL's CUSTOM CAMPAIGN card: its caption and its words, broken into lines as the level cards' words are
-LOAD_LEVEL_CARD_TEXT = ('Custom Campaign', 'Play a campaign map \\nfrom your custom \\nmaps folder.')
+# LOAD LEVEL's CUSTOM CAMPAIGN card: its caption and its words, one line that the card's text box wraps to its own
+# width (ui_widget.c wraps a box with room for two lines), so no break is baked in for one font or language
+LOAD_LEVEL_CARD_TEXT = ('Custom Campaign', 'Play a campaign map from your custom maps folder.')
 # the game's bitmaps the strip's tiles show a frame each of, whole (menu_tags.c): the map pictures, and the empty
 # slot's picture (menu_geometry MAP_EMPTY_SLOT_PICTURE)
 WHOLE_MAP_PICTURES = (MAP_GRID_PICTURES, menu_geometry.MAP_EMPTY_SLOT_PICTURE[0])
