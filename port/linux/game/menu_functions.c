@@ -485,8 +485,15 @@ static boolean setting_load(struct widget_instance *widget)
 
 	if (spinner_item(widget))
 		return TRUE;
-	if (!setting || !setting_text(setting->setting, current, sizeof(current), FALSE))
+	if (!setting)
 		return FALSE;
+	if (!setting_text(setting->setting, current, sizeof(current), FALSE))
+	{
+		/* (a change to the row is then refused and logged: setting_apply_now) */
+		setting->loaded_index = NONE;
+		platform_log("menus: could not read %s for its row", setting->setting);
+		return FALSE;
+	}
 	setting->loaded_index = setting_value_index(setting, current);
 	if (setting->loaded_index < (short)widget->parameters.list.number_of_items)
 		widget->parameters.list.selected_index = setting->loaded_index;
@@ -1534,8 +1541,16 @@ static boolean setting_apply_now(struct widget_instance *spinner, struct pc_menu
 	short loaded = setting->loaded_index;
 	short index = spinner->parameters.list.selected_index;
 
-	if (index < 0 || index >= setting->value_count || loaded == NONE || index == loaded)
+	if (index < 0 || index >= setting->value_count || index == loaded)
 		return TRUE;
+	/* a row whose value never read (setting_load: no profile being edited, a
+	setting the build does not have) has nothing it can save to: refused and
+	logged, never shown as changed while nothing was written */
+	if (loaded == NONE)
+	{
+		platform_log("menus: %s not saved: its row never read its value", setting->setting);
+		return FALSE;
+	}
 	if (!setting_changed_save(spinner, setting))
 		return FALSE;
 	if (spinner->parameters.list.selected_index != index)

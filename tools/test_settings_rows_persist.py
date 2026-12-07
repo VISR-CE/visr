@@ -1,0 +1,116 @@
+"""Every settings row persists on change: each spinner with `setting=` on every menu screen, stepped once through the
+production load, change and save code (port/ios/tests/settings_rows_persist_probe.c), reads back changed at the next
+launch. Bug class: a row that shows a new value while nothing reaches config.toml or the profile file (Dec 6: the
+CONTROLS screen's changes did not stick; a row whose value never read dropped its changes without a word).
+"""
+from pathlib import Path
+import re
+import subprocess
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from probekit import cc, source
+
+ROOT = Path(__file__).resolve().parents[1]
+MENU = ROOT / 'port/linux/game/menu_functions.c'
+CONFIG = ROOT / 'port/linux/src/port_config.c'
+PROBE = ROOT / 'port/ios/tests/settings_rows_persist_probe.c'
+CHANGE_EVENTS = ('left', 'right', 'stick_left', 'stick_right')
+
+
+def c_string(text):
+    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def settings_rows():
+    """(screen, widget, saves on close, setting, values) of every spinner with a setting on every menu screen."""
+    rows = []
+    for path in sorted((ROOT / 'port/assets/menus').rglob('*.xml')):
+        root = ET.parse(path).getroot()
+        screen = root.find('widget')
+        screen_name = screen.get('name', '').replace('\\', '/').rsplit('/', 1)[-1] if screen is not None else ''
+        for widget in root.iter('widget'):
+            if widget.get('type') != 'spinner' or not widget.get('setting'):
+                continue
+            runs = {on.get('event'): on.get('run') for on in widget.iterfind('on')}
+            assert runs.get('created') == 'port setting load', f'{path.name} {widget.get("name")} does not read its value'
+            changes = {runs.get(event) for event in CHANGE_EVENTS}
+            saves_on_close = runs.get('deleted') == 'port setting save'
+            assert changes == {'port setting changed'} or saves_on_close, \
+                f'{path.name} {widget.get("name")}: a change neither saves at once nor when the screen closes'
+            rows.append((screen_name, widget.get('name'), saves_on_close, widget.get('setting'),
+                         widget.get('values', widget.get('strings', '')).split('|')))
+    return rows
+
+
+def config_keys():
+    """port_config.c's table: each key and its default as config.toml's text gives it (strings unquoted)."""
+    text = CONFIG.read_text()
+    # (a default named by a macro: the Apple build's, its first definition, under #ifdef HALO_IOS)
+    macros = {}
+    for name, value in re.findall(r'\b(DEFAULT_\w+)[ \t]+("(?:[^"\\]|\\.)*")', text):
+        macros.setdefault(name, value)
+    keys = []
+    for name, default in re.findall(r'\{\s*"([a-z0-9_]+\.[a-z0-9_.]+)",\s*_config_\w+,\s*("(?:[^"\\]|\\.)*"|DEFAULT_\w+)',
+                                    text):
+        default = macros.get(default, default)[1:-1].encode().decode('unicode_escape')
+        if len(default) >= 2 and default[0] == default[-1] == '"':
+            default = default[1:-1]
+        keys.append((name, default))
+    return keys
+
+
+def program():
+    menu = '\n'.join((source.span(MENU, 'text_is_number', 'setting_save'),
+                      *(source.function(MENU, name) for name in (
+                          'screen_of', 'setting_changed_save', 'profile_save_now', 'setting_apply_now'))))
+    keys = ''.join(f'\t{{ {c_string(name)}, {c_string(default)} }},\n' for name, default in config_keys())
+    rows = ''.join(
+        f'\t{{ {c_string(screen)}, {c_string(widget)}, {int(on_close)}, '
+        f'{{ 0, {c_string(setting)}, {len(values)}, {{ {", ".join(c_string(v) for v in values)} }}, -1 }} }},\n'
+        for screen, widget, on_close, setting, values in settings_rows())
+    return (PROBE.read_text().replace('/* CONFIG_KEYS */', keys).replace('/* ROWS */', rows)
+            .replace('/* MENU */', menu))
+
+
+def run(tmp_path, name='probe'):
+    if not cc.available():
+        pytest.skip('A C compiler is required for the settings rows probe')
+    probe, binary = tmp_path / f'{name}.c', tmp_path / name
+    probe.write_text(program())
+    cc.build([probe, ROOT / 'port/linux/game/player_input_profile.c'], output=binary, std='gnu11',
+             includes=[ROOT / 'port/linux/game'], relaxed=['unused-function'], sanitize=True, port_stubs=True)
+    return subprocess.run([str(binary)], capture_output=True, text=True)
+
+
+def test_rows_cover_every_kind_of_setting():
+    settings = {row[3] for row in settings_rows()}
+    assert any(s.startswith('profile.mouse') for s in settings)  # (player_input_profile.c's)
+    assert 'profile.look_sensitivity' in settings and 'audio.volume' in settings
+    assert any(row[2] for row in settings_rows())  # (the browser's filters save when they close)
+
+
+def test_every_settings_row_persists_on_change(tmp_path):
+    result = run(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+# negative controls: each breaks one link of the chain, and the probe must catch it
+MUTATIONS = {
+    'no profile save after a change': ('if (!strncmp(setting->setting, "profile.", 8) && !profile_save_now())',
+                                       'if (0)'),
+    'a row that never read drops its change silently': (
+        'platform_log("menus: %s not saved: its row never read its value", setting->setting);\n\t\treturn FALSE;',
+        'return TRUE;'),
+    'a profile setting the table lost': ('{ "profile.autocenter", 3, FALSE },', ''),
+    'a config write that goes nowhere': ('return config_write(name, value);', 'return TRUE;'),
+}
+
+
+@pytest.mark.parametrize('mutation', sorted(MUTATIONS))
+def test_negative_controls_fail(tmp_path, mutation):
+    before, after = MUTATIONS[mutation]
+    with source.mutating(MENU, before, after):
+        result = run(tmp_path, 'mutant')
+    assert result.returncode == 1 and 'FAIL' in result.stdout, (mutation, result.stdout + result.stderr)
