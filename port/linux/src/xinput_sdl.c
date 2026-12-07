@@ -1232,8 +1232,12 @@ where the player holds no weapon yet */
 #define UNARMED_PRESS_POLLS 4
 #define UNARMED_PERIOD_POLLS 120
 
+/* "fire:<start>[,<hold>,<period>]": stands still and holds the right trigger from poll <start>, for <hold> polls
+of every <period> when those are given: a held charge (the plasma pistol's) or bursts, for captures */
 static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 {
+	static long fire_start = -1, fire_hold, fire_period;
+	static unsigned long fire_polls;
 	static long unarmed_start = -1;
 	static unsigned long unarmed_polls;
 	static int checked;
@@ -1265,6 +1269,16 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 		}
 		else if (!strncmp(setting, "unarmed:", 8))
 			unarmed_start = atol(setting + 8);
+		else if (!strncmp(setting, "fire:", 5))
+		{
+			if (sscanf(setting + 5, "%ld,%ld,%ld", &fire_start, &fire_hold, &fire_period) != 3 || fire_hold < 1 ||
+				fire_period < fire_hold)
+			{
+				fire_hold = fire_period = 1;
+			}
+			if (fire_start < 0)
+				fire_start = 0;
+		}
 		else if (!strncmp(setting, "bot:", 4))
 			seed = atoi(setting + 4);
 		else if (!strcmp(setting, "bot"))
@@ -1319,6 +1333,14 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 		press_polls = script_poll;
 		test_input_focus_walks(pad, press_polls);   /* (walks first: a press after a walk that lands this poll is held its full length) */
 		test_input_presses(pad, press_polls);
+		return;
+	}
+	if (fire_start >= 0)
+	{
+		long since = (long)fire_polls++ - fire_start;
+
+		if (since >= 0 && since % fire_period < fire_hold)
+			pad->bAnalogButtons[XINPUT_GAMEPAD_RIGHT_TRIGGER] = 255;
 		return;
 	}
 	if (unarmed_start >= 0)
