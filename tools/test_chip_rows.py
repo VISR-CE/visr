@@ -228,12 +228,32 @@ static short custom_edition_maps_count(boolean campaign) { return customs[campai
 static short map_kind_count(short kind, short count)
 { return kind == MAP_KIND_SINGLEPLAYER ? 10 : kind == MAP_KIND_MULTIPLAYER ? count : customs[kind == MAP_KIND_CUSTOM_SINGLEPLAYER]; }
 static short map_step_count(void) { return map_list.step == MAP_STEP_DIFFICULTIES ? 4 : map_kind_count(map_list.kind, map_list.map_count); }
-static char const *main_get_solo_level_name(short level) { (void)level; return "levels\\a10\\a10"; }
-static char const *custom_map_level_name(short kind, short entry) { (void)kind; (void)entry; return "custom_maps\\immure"; }
+/* the campaign's levels, and the custom maps: a custom a10 among the custom campaign maps (the test fixture's name,
+the stock a10's leaf too), so a map is known by its source as well as its name */
+static char const *const solo_levels[] = { "levels\\a10\\a10", "levels\\a30\\a30", "levels\\a50\\a50", "levels\\b30\\b30",
+    "levels\\b40\\b40", "levels\\c10\\c10", "levels\\c20\\c20", "levels\\c40\\c40", "levels\\d20\\d20", "levels\\d40\\d40" };
+static char const *main_get_solo_level_name(short level) { return level >= 0 && level < 10 ? solo_levels[level] : NULL; }
+static char const *const custom_campaign_names[] = { "custom_maps\\immure", "custom_maps\\a10" };
+static char const *const custom_multiplayer_names[] = { "custom_maps\\bloodgulch", "custom_maps\\hugeass" };
+#define NUMBER_OF_SINGLE_PLAYER_LEVELS 10
+static boolean custom_edition_level_name(char const *name) { return name && !strncmp(name, "custom_maps\\", 12); }
+static short custom_edition_maps_display_index_of(boolean campaign, short index)
+{ return index < 0 || index >= customs[campaign ? 1 : 0] ? NONE : (short)((campaign ? 0x6000 : 0x4000) + index); } /* fake: the custom maps' display indices */
+static short custom_edition_maps_display_index(char const *name)
+{
+    for (short i = 0; i < customs[1] && i < 2; i++) if (!strcmp(name, custom_campaign_names[i])) return (short)(0x6000 + i);
+    for (short i = 0; i < customs[0] && i < 2; i++) if (!strcmp(name, custom_multiplayer_names[i])) return (short)(0x4000 + i);
+    return NONE;
+} /* fake: a custom map's display index, NONE for any other */
+static char const *custom_map_level_name(short kind, short entry)
+{ return kind == MAP_KIND_CUSTOM_SINGLEPLAYER ? custom_campaign_names[entry % 2] : custom_multiplayer_names[entry % 2]; }
 static boolean custom_edition_maps_level_campaign(char const *name) { (void)name; return map_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER; }
+/* the game this machine hosts, if the probe hosts one */
 struct network_game { struct { char name[32]; } map; };
-static void *global_network_game_server_get(void) { return NULL; }
-static struct network_game *network_game_server_get_game(void *server) { (void)server; return NULL; }
+static struct network_game hosted_game;
+static int hosting;
+static void *global_network_game_server_get(void) { return hosting ? &hosted_game : NULL; } /* fake: the probe's server */
+static struct network_game *network_game_server_get_game(void *server) { return server; } /* fake: its game */
 static char const *const multiplayer_names[] = { "bloodgulch","damnation","prisoner","chillout","boarding","sidewinder",
     "ratrace","hangemhigh","derelict","beavercreek","longest","putput","wizard" };
 static short ui_widget_port_multiplayer_maps(char const *const **names, short *last_used)
@@ -261,6 +281,8 @@ def map_tabs_program():
     path = ROOT / 'port/linux/game/menu_functions.c'
     production = '\n'.join([source.function(ROOT / 'source/interface/ui_widget.c', 'ui_widget_port_draws_focus'),
                             source.function(path, 'focus_child'), source.function(path, 'focus_chain'),
+                            source.function(path, 'scenario_name'), source.function(path, 'campaign_level_of'),
+                            source.function(path, 'map_kind_display_index'),
                             source.region(path, 'chip rows'), source.region(path, 'map tabs')])
     return MAP_TABS_HARNESS.replace('/* PRODUCTION */', production)
 
@@ -346,6 +368,35 @@ int main(void)
     assert(frame(2) == HALO_UI_CHIP_FRAME_DISABLED && frame(3) == 1);
     /* the hidden family group moves nothing: ORIGINAL and CUSTOM stay where the menus put them, at the row's right */
     for (int i=0;i<4;i++) assert(chips[i].horizontal_offset == 48+100*i+(i>=2?16:0));
+    /* a hosted map starts the row on its own family and source, and the strip on it: the custom a10 is the custom
+    campaign's second map, never the stock a10 (the campaign's first level), whatever was remembered */
+    customs[1] = 2; hosting = 1;
+    for (int between = 0; between < 2; between++)
+    {
+        map_list.entry = between ? HALO_MAP_TABS_HOST_BETWEEN_ROUNDS : HALO_MAP_TABS_HOST;
+        map_list.hosted_campaign = TRUE;
+        snprintf(hosted_game.map.name, 32, "custom_maps\\a10");
+        snprintf(family,16,"campaign"); snprintf(source_tab,16,"original");
+        make_screen();
+        kind = map_tabs_update(&list, &row);
+        assert(kind == MAP_KIND_CUSTOM_SINGLEPLAYER && map_list.chosen == 1);
+        snprintf(hosted_game.map.name, 32, "levels\\a30\\a30");
+        snprintf(family,16,"campaign"); snprintf(source_tab,16,"custom");
+        make_screen();
+        kind = map_tabs_update(&list, &row);
+        assert(kind == MAP_KIND_SINGLEPLAYER && map_list.chosen == 1);
+        snprintf(hosted_game.map.name, 32, "levels\\a10\\a10");
+        make_screen();
+        kind = map_tabs_update(&list, &row);
+        assert(kind == MAP_KIND_SINGLEPLAYER && map_list.chosen == 0);
+    }
+    /* a map is never an entry of the other source's kinds */
+    assert(map_kind_entry_of(MAP_KIND_CUSTOM_SINGLEPLAYER, multiplayer_names, "levels\\a10\\a10") == NONE);
+    assert(map_kind_entry_of(MAP_KIND_SINGLEPLAYER, multiplayer_names, "custom_maps\\a10") == NONE);
+    assert(map_kind_entry_of(MAP_KIND_CUSTOM_SINGLEPLAYER, multiplayer_names, "custom_maps\\a10") == 1);
+    assert(map_kind_entry_of(MAP_KIND_CUSTOM_MULTIPLAYER, multiplayer_names, "bloodgulch") == NONE);
+    assert(map_kind_entry_of(MAP_KIND_MULTIPLAYER, multiplayer_names, "levels\\test\\damnation\\damnation") == 1);
+    hosting = 0; map_list.hosted_campaign = FALSE;
     map_list.entry = HALO_MAP_TABS_HOST;
     printf("map tabs start: ok\n");
     return 0;

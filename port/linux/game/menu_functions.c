@@ -4674,38 +4674,33 @@ static void map_tabs_remember(void)
 	config_write("game.map_source", halo_map_tabs_name(HALO_MAP_TABS_SOURCE, map_tabs.group[HALO_MAP_TABS_SOURCE].selected));
 }
 
-/* a level or map name's last part, the file's own name ("levels\test\bloodgulch\bloodgulch" is "bloodgulch") */
-static char const *map_name_leaf(char const *name)
-{
-	char const *leaf = name;
+static char const *scenario_name(char const *path);
+static short campaign_level_of(char const *map_name);
 
-	for (; name && *name; name++)
-	{
-		if (*name == '\\' || *name == '/')
-			leaf = name + 1;
-	}
-	return leaf;
-}
-
-/* the entry of a kind whose map is this one, else NONE */
+/* The entry of a kind whose map this is, else NONE. A Custom Edition map (a custom_maps\ level name) is told by its
+display index, a stock one by its scenario name (a game's map is a path or just a name, as lobby_map_show reads it),
+and a map of one source is never an entry of the other's kinds: the custom a10 is not the stock a10. */
 static short map_kind_entry_of(short kind, char const *const *names, char const *map_name)
 {
 	short entry, count = map_kind_count(kind, map_list.map_count);
 
-	for (entry = 0; map_name && *map_name && entry < count; entry++)
+	if (!map_name || !*map_name || custom != (kind == MAP_KIND_CUSTOM_SINGLEPLAYER || kind == MAP_KIND_CUSTOM_MULTIPLAYER))
+		return NONE;
+	if (kind == MAP_KIND_SINGLEPLAYER)
+		return campaign_level_of(map_name);
+	for (entry = 0; entry < count; entry++)
 	{
-		char const *name = kind == MAP_KIND_SINGLEPLAYER ? main_get_solo_level_name(entry) :
-			kind == MAP_KIND_MULTIPLAYER ? names[entry] : custom_map_level_name(kind, entry);
-
-		if (name && !_stricmp(map_name_leaf(name), map_name_leaf(map_name)))
+		if (custom ? custom_edition_maps_display_index(map_name) == map_kind_display_index(kind, entry) :
+			!_stricmp(scenario_name(names[entry]), scenario_name(map_name)))
 			return entry;
 	}
 	return NONE;
 }
 
-/* "mp level list initialize" with the chip row: the remembered tabs where the entry remembers them, else its own
-(halo_map_tabs_start), on the map this machine hosts if it is one of theirs, else the multiplayer map used last if it
-is, else their first */
+/* "mp level list initialize" with the chip row: the tabs of the map this machine hosts, its family and source, when it
+hosts one; else the remembered tabs where the entry remembers them; else the entry's own (halo_map_tabs_start). The
+strip starts on the hosted map if it is one of the kind's, else on the multiplayer map used last if it is, else on the
+first. */
 static void map_tabs_start(struct widget_instance *list, char const *const *names, short last_used)
 {
 	struct halo_map_tabs_context context = map_tabs_context();
@@ -4714,16 +4709,20 @@ static void map_tabs_start(struct widget_instance *list, char const *const *name
 	short entry = NONE;
 	boolean remembered = halo_map_tabs_remembers(map_list.entry);
 
-	halo_map_tabs_start(&map_tabs, &context,
-		remembered ? halo_map_tabs_parse(HALO_MAP_TABS_FAMILY, config_string("game.map_family")) : -1,
-		remembered ? halo_map_tabs_parse(HALO_MAP_TABS_SOURCE, config_string("game.map_source")) : -1);
+	if (hosted)
+	{
+		family = map_list.hosted_campaign ? HALO_MAP_TABS_CAMPAIGN : HALO_MAP_TABS_MULTIPLAYER;
+		source = custom_edition_level_name(hosted) ? HALO_MAP_TABS_CUSTOM : HALO_MAP_TABS_ORIGINAL;
+	}
+	halo_map_tabs_start(&map_tabs, &context, family, source);
 	map_list.kind = (short)halo_map_tabs_kind(&map_tabs);
-	if (game)
-		entry = map_kind_entry_of(map_list.kind, names, game->map.name);
+	if (hosted)
+		entry = map_kind_entry_of(map_list.kind, names, hosted);
 	if (entry == NONE && last_used >= 0 && last_used < map_list.map_count)
 		entry = map_kind_entry_of(map_list.kind, names, names[last_used]);
 	map_step_open(list, MAP_STEP_MAPS, entry == NONE ? 0 : entry);
 }
+	boolean custom = map_name && custom_edition_level_name(map_name);
 
 static void map_tabs_chosen(struct widget_instance *row, int group, int tab);
 static boolean map_tabs_content_focus(struct widget_instance *row, struct widget_instance *list);
@@ -4745,8 +4744,11 @@ static short map_tabs_update(struct widget_instance *list, struct widget_instanc
 	}
 	halo_map_tabs_apply(&map_tabs, &context);
 	chip_row_update(row, &map_tabs, &map_tabs_owner, NULL);
+	char const *hosted = game && game->map.name[0] ? game->map.name : NULL;
 	return (short)halo_map_tabs_kind(&map_tabs);
 }
+	int family = remembered ? halo_map_tabs_parse(HALO_MAP_TABS_FAMILY, config_string("game.map_family")) : -1;
+	int source = remembered ? halo_map_tabs_parse(HALO_MAP_TABS_SOURCE, config_string("game.map_source")) : -1;
 
 /* A on a tab: its kind's maps from the first (the difficulty step, if it was open, closes), the focus kept on the
 row, and the choice remembered */
