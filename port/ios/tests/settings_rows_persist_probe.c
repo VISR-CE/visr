@@ -111,7 +111,6 @@ static void platform_display_apply(void) { }
 static struct player_profile disk_profile, edit_profile;
 static struct player_input_profile disk_input, edit_input;
 static long edit_index = NONE;
-static int profile_saves;
 static struct player_profile *player_ui_get_edit_player_profile(void) { return edit_index == NONE ? NULL : &edit_profile; }
 static long player_ui_get_edit_profile_index(void) { return edit_index; }
 static struct player_input_profile *player_ui_get_edit_player_input(void) { return edit_index == NONE ? NULL : &edit_input; }
@@ -124,7 +123,6 @@ static boolean player_ui_save_profile(void)
 	disk_profile = edit_profile;
 	disk_input = edit_input;
 	edit_index = NONE;
-	profile_saves++;
 	return TRUE;
 }
 static void player_ui_begin_editing_profile(long index) { edit_index = index; edit_profile = disk_profile; edit_input = disk_input; }
