@@ -42,6 +42,7 @@ drive the controller.
 /* port/linux/game/network_aim_assist.c */
 extern unsigned char network_aim_assist_block_mouse(void);
 #include "halo_keyboard.h"
+#include "gamepad_latch.h"
 #include "mp_benchmark_probe.h"
 #include "benchmark_mp_arena.h"
 #include "halo_spatial.h"
@@ -651,27 +652,19 @@ static void keyboard_gamepad(const struct platform_input_state *input, XINPUT_GA
 	pad->bAnalogButtons[XINPUT_GAMEPAD_Y] |= analog(k[SDL_SCANCODE_TAB]);
 }
 
-/* the keys held when the game and the menus switch count as up until let go
-of: the escape that opens the pause menu does not also back out of it, nor
-the one that closes it pause the game again */
+/* what the keys and mouse buttons do across the switch between the game and the menus (gamepad_latch.h): one that is
+down as the menus come up does not act in them (the escape that opens the pause menu does not also back out of it)
+and goes back to the game when they go; one pressed while they are up does not reach the game until it is let go of
+(the space or click that picks RESUME is not also jump or fire). The pad's own buttons go through the same latch in
+input_abstraction.c. */
+typedef char input_hold_fits_the_keys[SDL_SCANCODE_COUNT <= INPUT_HOLD_MAX ? 1 : -1];
+
 static void keys_held_over_switch(struct platform_input_state *input)
 {
-	static unsigned char held[SDL_SCANCODE_COUNT];
-	static int menus = -1;
-	int scancode;
+	static struct input_hold keys_hold, mouse_hold;
 
-	if (menus != (input->menus != FALSE))
-	{
-		menus = input->menus != FALSE;
-		memcpy(held, input->keys, sizeof(held));
-	}
-	for (scancode = 0; scancode < SDL_SCANCODE_COUNT; scancode++)
-	{
-		if (!input->keys[scancode])
-			held[scancode] = 0;
-		else if (held[scancode])
-			input->keys[scancode] = 0;
-	}
+	input_hold_apply(&keys_hold, input->keys, SDL_SCANCODE_COUNT, input->menus != FALSE);
+	input_hold_apply(&mouse_hold, input->mouse_buttons, PLATFORM_MOUSE_BUTTON_COUNT, input->menus != FALSE);
 }
 
 /* ---------- the keyboard and mouse's own controls */

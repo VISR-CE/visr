@@ -1150,7 +1150,7 @@ static void get_local_player_input_blob(
 				&scenario_get_game_globals()->player_control,
 				0,
 				struct game_globals_player_control);
-			struct gamepad_state const *gamepad = input_get_gamepad_state(gamepad_index);
+			struct gamepad_state const *gamepad = input_abstraction_get_control_gamepad_state(gamepad_index);
 			struct game_input_state *input_state = input_abstraction_get_input_state(gamepad_index);
 			real look_yaw_rate = 0.f;
 			real look_pitch_rate = 0.f;

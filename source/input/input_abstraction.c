@@ -69,6 +69,7 @@ symbols in this file:
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
 #include "halo_keyboard.h" /* port */
+#include "gamepad_latch.h" /* port */
 
 /* ---------- constants */
 
@@ -209,6 +210,41 @@ static struct
 	long reload_down_time;
 } keyboard_controls[MAXIMUM_GAMEPADS];
 
+/* port: a press a screen took does not reach the player's controls (port/linux/include/gamepad_latch.h): the pad's
+buttons are held out by one input_hold per controller, in the one place the pad becomes the player's controls, under
+the one test of whether a screen holds the player's input (ui_widgets_hold_player_input). Every screen that returns to
+play, every player and every input that reaches the pad (a controller, Escape mapped to B) is covered. The original
+has input_suppress for the same job and nothing calls it; it lasts one input_update and remembers no button. */
+typedef char input_hold_fits_the_gamepad[NUMBER_OF_GAMEPAD_BUTTONS <= INPUT_HOLD_MAX ? 1 : -1];
+static struct input_hold gamepad_hold[MAXIMUM_GAMEPADS];
+static struct gamepad_state gamepad_for_controls[MAXIMUM_GAMEPADS];
+
+static void gamepad_hold_apply(
+	short controller_index,
+	struct gamepad_state const *gamepad)
+{
+	struct gamepad_state *result = &gamepad_for_controls[controller_index];
+	short button_index;
+
+	*result = *gamepad;
+	input_hold_apply(&gamepad_hold[controller_index], result->buttons, NUMBER_OF_GAMEPAD_BUTTONS,
+		ui_widgets_hold_player_input(controller_index));
+	/* (an analog button's pull goes with its button) */
+	for (button_index = 0; button_index < NUMBER_OF_GAMEPAD_ANALOG_BUTTONS; button_index++)
+	{
+		if (gamepad->buttons[button_index] && !result->buttons[button_index])
+			result->analog_buttons[button_index] = 0;
+	}
+}
+
+struct gamepad_state const *input_abstraction_get_control_gamepad_state(
+	short controller_index)
+{
+	if (!input_get_gamepad_state(controller_index))
+		return NULL;
+	return &gamepad_for_controls[controller_index];
+}
+
 static void keyboard_hold_ticks(
 	byte *ticks,
 	long *down_time,
@@ -309,7 +345,7 @@ real input_abstraction_port_primary_trigger(
 		return 0.f;
 	if (keyboard_controls[controller_index].ticks[_game_control_primary_trigger])
 		return 1.f;
-	gamepad = input_get_gamepad_state(controller_index);
+	gamepad = input_abstraction_get_control_gamepad_state(controller_index);
 	if (!gamepad)
 		return 0.f;
 	button_index = input_abstraction_globals.player_control_preferences[controller_index].game_control_to_xbox_buttons[_game_control_primary_trigger];
@@ -458,6 +494,12 @@ void input_abstraction_update(
 	for (controller_index = 0; controller_index < MAXIMUM_GAMEPADS; controller_index++)
 	{
 		struct gamepad_state const *gamepad = input_get_gamepad_state((short)controller_index);
+
+		if (gamepad)
+		{
+			gamepad_hold_apply((short)controller_index, gamepad);
+			gamepad = &gamepad_for_controls[controller_index];
+		}
 
 		if (gamepad)
 		{
