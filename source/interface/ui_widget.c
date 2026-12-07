@@ -874,9 +874,7 @@ enum
 enum
 {
 	/* only the bit this file tests is named */
-	_text_box_flashing_text_bit = 2,
-	/* port: the text is broken at spaces to the widget's width */
-	_text_box_port_wrap_bit = 4
+	_text_box_flashing_text_bit = 2
 };
 
 enum
@@ -3097,6 +3095,19 @@ static void ui_focus_check_item(
 			_widget_pass_unhandled_events_to_children_bit), has_event_child) &&
 		ui_focus_report_once(&reports, item->definition_tag_index))
 		platform_log("menus: focus invariant broken %s", item->name ? item->name : "?");
+}
+
+/* port: a text box left a line of its text out, below its bottom edge (draw_string_port_line_not_drawn). Logged once
+for a widget, as "menus: text line not drawn <name>", which the capture tools fail a run on, like the focus rule
+above. A text that changes while its screen is up (a list's description) is reported for its first such text. */
+static void ui_widget_port_text_line_not_drawn(
+	struct widget_instance *widget)
+{
+	extern void platform_log(char const *, ...);
+	static struct ui_focus_reports reports;
+
+	if (ui_focus_report_once(&reports, widget->definition_tag_index))
+		platform_log("menus: text line not drawn %s", widget->name ? widget->name : "?");
 }
 
 /* port: whether choosing a widget does anything: it or something in it is a list (a spinner) or has a handler for
@@ -6056,22 +6067,14 @@ void ui_widget_port_text_ellipsize(struct widget_instance *widget, wchar_t *text
 	draw_string_restore_font(old_font);
 }
 
-/* port: the port's own error text (display_error_text_deferred), which may be
-longer than a line of its dialog: broken at spaces (the strings' line break,
-'\r') where a line would be wider than `width` in the font drawn with.
-FALSE when a line is still wider (a word longer than a line). */
-static boolean ui_widget_port_text_wrap(
-	wchar_t *text,
-	rectangle2d const *bounds,
-	short width)
+/* port: the port's own error text (display_error_text_deferred) has line breaks made for the original dialog's width
+(a \r\n pair, from "\n"): a single break is a space here, since the dialog wraps the text to its own width as it draws
+(draw_unicode_string breaks a line at a space); a blank line (a paragraph break) stays. Done in place, and again each
+render: text already joined has no single break left. */
+static void ui_widget_port_text_unbreak(wchar_t *text)
 {
-	long line_start = 0;
-	long last_space = NONE;
 	long index;
-	boolean fits = TRUE;
 
-	/* the strings' line breaks (a \r\n pair, from "\n") were made for the original box's width: a single break is a
-	space now (this box wraps to its own width); a blank line (paragraph break) stays */
 	for (index = 1; text[index]; index++)
 	{
 		long run_end = index;
@@ -6095,48 +6098,50 @@ static boolean ui_widget_port_text_wrap(
 		else
 			index = run_end - 1;
 	}
+}
 
-	for (index = 0; ; index++)
+/* draw_string's flag to wrap a line too wide for its box at a space (_draw_text_wrap_horizontally_bit, draw_string.c) */
+#define UI_DRAW_TEXT_WRAP_HORIZONTALLY FLAG(0)
+
+/* port: the error dialog's text, laid out for the draw that follows: its authored line breaks joined, `bounds` (the
+text box's draw box) made `width` wide and kept centered (so any justification holds), and the draw mode set to wrap
+there: always, whatever the box's height in the large font. Text that would be taller than `height`, or that has a
+word longer than a line, is drawn in the menus' smaller font (`small_font_index`, when the map has it), which wraps
+the same way. The font to draw with. tools/harness/tests/test_text_wrap_words.py */
+static long ui_widget_port_error_text_layout(
+	wchar_t *text,
+	rectangle2d *bounds,
+	short width,
+	short height,
+	long font_index,
+	long small_font_index,
+	short justification,
+	real_argb_color const *color)
+{
+	short inset = (short)((bounds->x1 - bounds->x0 - width) / 2);
+	rectangle2d measure_bounds;
+	rectangle2d text_bounds;
+	rectangle2d cursor_bounds;
+
+	ui_widget_port_text_unbreak(text);
+	if (inset > 0)
 	{
-		wchar_t character = text[index];
-
-		/* a hard line break ends a word like a space does: the last word of each authored line is measured too */
-		if (character == L' ' || character == 0 || character == L'\r' || character == L'\n')
-		{
-			wchar_t line[256];
-			long length = MIN(index - line_start, (long)NUMBEROF(line) - 1);
-			rectangle2d text_bounds;
-			rectangle2d cursor_bounds;
-
-			csmemcpy(line, text + line_start, length * sizeof(wchar_t));
-			line[length] = 0;
-			draw_unicode_string_compute_bounds(bounds, line, &text_bounds, &cursor_bounds);
-			/* the glyphs of a line reach past its cursor: measure what is drawn */
-			if (MAX(cursor_bounds.x0, text_bounds.x1) - bounds->x0 > width && last_space != NONE)
-			{
-				text[last_space] = L'\r';
-				line_start = last_space + 1;
-				/* (the line begun, the word just measured: wider alone?) */
-				length = MIN(index - line_start, (long)NUMBEROF(line) - 1);
-				csmemcpy(line, text + line_start, length * sizeof(wchar_t));
-				line[length] = 0;
-				draw_unicode_string_compute_bounds(bounds, line, &text_bounds, &cursor_bounds);
-			}
-			if (MAX(cursor_bounds.x0, text_bounds.x1) - bounds->x0 > width)
-				fits = FALSE;
-			if (character == 0)
-				break;
-			if (character == L'\r' || character == L'\n')
-			{
-				line_start = index + 1;
-				last_space = NONE;
-				continue;
-			}
-			last_space = index;
-		}
+		bounds->x0 += inset;
+		bounds->x1 = (short)(bounds->x0 + width);
+	}
+	draw_string_set_draw_mode(font_index, NONE, justification, UI_DRAW_TEXT_WRAP_HORIZONTALLY, color);
+	/* (measured in a box as wide and without a bottom: every line counts) */
+	measure_bounds = *bounds;
+	measure_bounds.y1 = SHORT_MAX;
+	draw_string_port_reports_clear();
+	draw_unicode_string_compute_bounds(&measure_bounds, text, &text_bounds, &cursor_bounds);
+	if ((draw_string_port_cut_a_word() || cursor_bounds.y1 - bounds->y0 > height) && small_font_index != NONE)
+	{
+		font_index = small_font_index;
+		draw_string_set_draw_mode(font_index, NONE, justification, UI_DRAW_TEXT_WRAP_HORIZONTALLY, color);
 	}
 
-	return fits;
+	return font_index;
 }
 
 /* port: text drawn in place of a text box's own for one render (the commit page's SAVE
@@ -6145,8 +6150,6 @@ from a string list resizes that block every render, and pool_resize_pointer halt
 other pointer. */
 static wchar_t *ui_text_box_render_override = NULL;
 
-/* draw_string's flag to wrap a line too wide for its box at a space (_draw_text_wrap_horizontally_bit, draw_string.c) */
-#define UI_DRAW_TEXT_WRAP_HORIZONTALLY FLAG(0)
 
 /* port: on touch, the disc's menu strings that name a controller button ("Press %a-button or
 %y-button to start your own game") draw that button as an empty gap, since touch has no glyph for it:
@@ -6380,40 +6383,22 @@ static void widget_instance_render_text_box(
 	background draws (narrower than the text box; its picture is padded to a
 	power of two, so a margin of the text's offset on each side and as much
 	again), and as tall as the text box less its offset above and as much
-	below (the dialog's footer). Text that would be taller, or wider (a word
-	longer than a line), is drawn in the menus' smaller font. */
+	below (the dialog's footer): ui_widget_port_error_text_layout. */
 	if (widget == ui_widget_port_error_text_box)
 	{
 		struct bitmap_data *background = definition->background_bitmap.index != NONE ?
 			bitmap_group_get_bitmap_from_sequence(definition->background_bitmap.index, 0, 0) : NULL;
 		short width = (short)(definition->bounds.x1 - definition->bounds.x0);
 		short height = (short)(definition->bounds.y1 - definition->bounds.y0 - 2 * definition->vertical_offset);
-		wchar_t wrapped[512];
-		rectangle2d text_bounds;
-		rectangle2d cursor_bounds;
 
 		if (background && background->width > 0 && background->width < width)
 			width = background->width;
 		/* the frame's border takes about 4 units beyond the offset on each side: wrap to what is left */
 		width = (short)(width - 2 * (definition->horizontal_offset + 4));
-		ustrncpy(wrapped, *text, NUMBEROF(wrapped) - 1);
-		wrapped[NUMBEROF(wrapped) - 1] = 0;
-		if (!ui_widget_port_text_wrap(wrapped, &bounds, width) ||
-			(draw_unicode_string_compute_bounds(&bounds, wrapped, &text_bounds, &cursor_bounds),
-			cursor_bounds.y1 - bounds.y0 > height))
-		{
-			long small_font_index = tag_loaded('font', "ui\\small_ui");
-
-			if (small_font_index != NONE)
-			{
-				font_index = small_font_index;
-				draw_string_set_draw_mode(font_index, NONE, justification, 0, &color);
-			}
-		}
-		ui_widget_port_text_wrap(*text, &bounds, width);
+		font_index = ui_widget_port_error_text_layout(*text, &bounds, width, height, font_index,
+			tag_loaded('font', "ui\\small_ui"), justification, &color);
 	}
-	if (TEST_FLAG(definition->text_box_flags, _text_box_port_wrap_bit))
-		ui_widget_port_text_wrap(*text, &bounds, (short)(definition->bounds.x1 - definition->bounds.x0));
+	draw_string_port_reports_clear();
 	wchar_t const *display_text = *text;
 	if (string_has_icons_to_draw(display_text))
 	{
@@ -6425,6 +6410,13 @@ static void widget_instance_render_text_box(
 	}
 	else
 		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, display_text);
+	/* port: a line the box had no room for is left out by draw_unicode_string without a word (a line broken at a
+	word can need one more than the box holds): said once for a widget, so the every-screen sweep fails on it */
+	if (draw_string_port_line_not_drawn())
+		ui_widget_port_text_line_not_drawn(widget);
+	/* port: the wrap flag is this function's own (the game's text boxes never set it) and the draw mode is global:
+	left as the game leaves it, so a string drawn later without a mode of its own is not wrapped */
+	draw_string_set_format(NONE, justification, 0);
 
 	return;
 }

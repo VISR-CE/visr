@@ -574,8 +574,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_chips" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/join_game_items_list" />
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_list_status" type="text" width="222" height="66" font="ui\large_ui" color="#FF2896FF" text_flags="wrap" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_list_hint" type="text" width="222" height="66" font="ui\large_ui" color="#FF2896FF" text_flags="wrap" text="Select CREATE to start your own game." text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_list_hint.text" />
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_list_status" type="text" width="222" height="66" font="ui\large_ui" color="#FF2896FF" />
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_list_hint" type="text" width="222" height="66" font="ui\large_ui" color="#FF2896FF" text="Select CREATE to start your own game." text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_list_hint.text" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/join_game_items_list" type="column_list" width="294" height="421" visible_rows="6" flags="pass_unhandled_to_focused_child">
 		<data input="gamespy screen update" />
 		<on event="up" run="port browser rows up" />
