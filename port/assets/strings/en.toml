@@ -2253,10 +2253,6 @@ select_gametype = "SELECT GAMETYPE"
 [xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_4way_profile_select_header_select_profile_title]
 select_profile = "SELECT PROFILE"
 
-[xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_pregame_header_select_teams_title]
-select_teams = "SELECT TEAMS"
-enlisted_players = "ENLISTED PLAYERS"
-
 [xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_server_list_header_found_games_title]
 system_link_games = "SYSTEM LINK GAMES"
 

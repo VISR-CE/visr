@@ -19,8 +19,6 @@ DISC = {
     'ui\\shell\\main_menu\\gametype_select\\header_select_gametype': ['SELECT GAMETYPE'],
     'ui\\shell\\main_menu\\multiplayer_type_select\\connected\\4way_profile_select\\header_select_profile':
         ['SELECT PROFILE'],
-    'ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\header_select_teams':
-        ['SELECT TEAMS', 'ENLISTED PLAYERS'],
     'ui\\shell\\main_menu\\multiplayer_type_select\\connected\\server_list\\header_found_games': ['SYSTEM LINK GAMES'],
     'ui\\shell\\main_menu\\multiplayer_type_select\\coop\\header_select_profile_player_1': ['SELECT PROFILE: PLAYER 1'],
     'ui\\shell\\main_menu\\multiplayer_type_select\\coop\\header_select_profile_player_2': ['SELECT PROFILE: PLAYER 2'],

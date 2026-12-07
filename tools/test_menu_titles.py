@@ -32,7 +32,8 @@ def test_every_title_picture_is_a_declared_title():
     layout = json.loads((ROOT / 'tools/fixtures/disc_menu_layout.json').read_text())
     for name in layout:
         leaf = name.rsplit('\\', 1)[-1]
-        if leaf.startswith('header') and '\\error\\' not in name:
+        # (the disc's retired pregame, ENLISTED PLAYERS, stays in the layout record but is never drawn: its route is the lobby)
+        if leaf.startswith('header') and '\\error\\' not in name and '\\connected\\pregame\\' not in name:
             assert name in titles, f'the disc title {name} is not declared'
     for widget, name in titles.items():
         assert strings.get(name) and all(strings[name]), f'{widget}: its title has no text'

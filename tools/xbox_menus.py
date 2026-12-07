@@ -2088,7 +2088,7 @@ NATIVE_SCREEN_LAYOUTS = {
     **{name: {'kind': 'K3'} for name in ('profile_select', 'level_select', 'difficulty', 'split_map', 'split_gametype',
                                          'gametype_select', 'gametype_type', 'conn_gametype', 'conn_postgame_map',
                                          'split_postgame_map', 'coop_p1', 'coop_p2', 'settings_profiles', 'profile_color')},
-    **{name: {'kind': 'K4'} for name in ('split_pregame', 'split_profiles', 'conn_profiles', 'conn_pregame')},
+    **{name: {'kind': 'K4'} for name in ('split_pregame', 'split_profiles', 'conn_profiles')},
     **{name: {'kind': 'K9'} for name in ('main', 'custom_campaign', 'pause_sp_top', 'pause_sp_hub', 'pause_mp_top',
                                          'pause_mp_hub', 'pause_mp_scores')},
     **{name: {'kind': 'K10'} for name in ('profile_name', 'gametype_name', 'xdemo_wait')},
@@ -2541,7 +2541,11 @@ SCREEN_REPLACED = (('ui/shell/main_menu/settings_select/multiplayer_setup/playli
 
 
 # (the game's own screens that ours replaces on every platform, the Apple TV too)
-SCREEN_ALWAYS = (('ui/shell/' + MP + '/connected/connected_map_select_wrapper',
+SCREEN_ALWAYS = (
+    # (the disc's ENLISTED PLAYERS pregame, retired: every route that still names it, the disc's own system link
+    # list's JOIN included, gets the lobby)
+    ('ui/shell/' + MP + '/connected/pregame/connected_pregame_screen', 'pc/xbox/' + MP + '/lobby/lobby_screen'),
+    ('ui/shell/' + MP + '/connected/connected_map_select_wrapper',
                   'pc/xbox/' + MP + '/connected/connected_map_select_wrapper'),
                 ('ui/shell/' + PE + '/player_profile_edit_screen', 'pc/xbox/settings/settings_screen'),
                 ('ui/shell/main_menu/settings_select/player_setup/player_profile_select_screen',

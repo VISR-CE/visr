@@ -13,11 +13,6 @@
 		<string text="SELECT PROFILE" id="xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_4way_profile_select_header_select_profile_title.select_profile" />
 	</strings>
 	<title widget="ui\shell\main_menu\multiplayer_type_select\connected\4way_profile_select\header_select_profile" strings="ui/shell/main_menu/multiplayer_type_select/connected/4way_profile_select/header_select_profile/title" />
-	<strings name="ui/shell/main_menu/multiplayer_type_select/connected/pregame/header_select_teams/title">
-		<string text="SELECT TEAMS" id="xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_pregame_header_select_teams_title.select_teams" />
-		<string text="ENLISTED PLAYERS" id="xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_pregame_header_select_teams_title.enlisted_players" />
-	</strings>
-	<title widget="ui\shell\main_menu\multiplayer_type_select\connected\pregame\header_select_teams" strings="ui/shell/main_menu/multiplayer_type_select/connected/pregame/header_select_teams/title" />
 	<strings name="ui/shell/main_menu/multiplayer_type_select/connected/server_list/header_found_games/title">
 		<string text="SYSTEM LINK GAMES" id="xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_server_list_header_found_games_title.system_link_games" />
 	</strings>

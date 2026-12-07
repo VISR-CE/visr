@@ -30,3 +30,15 @@ def test_the_pregame_is_the_lobby_whatever_the_mode():
 def test_the_probe_checks_every_input_not_a_system_link_exception():
     probe = (ROOT / 'port/ios/tests/menu_patch_probe.c').read_text(encoding='utf-8')
     assert not re.search(r'probe_lan|system link game.s pregame stays', probe)
+
+
+def test_no_route_opens_the_disc_pregame():
+    """The disc's system link list opens the pregame by its tag name (`ui_widget_event_handler_functions.c`, the JOIN
+    row), without the `pc_menus_screen` call the port's own openers make, and a debug open takes the path as given. Both
+    reach `pc_menu_screen_open`, whose always-table is the one place that sees every opener."""
+    generator = (ROOT / 'tools/xbox_menus.py').read_text(encoding='utf-8')
+    assert "connected/pregame/connected_pregame_screen', 'pc/xbox/' + MP + '/lobby/lobby_screen'" in generator
+    header = (ROOT / 'port/linux/include/menu_equivalence.h').read_text(encoding='utf-8')
+    assert re.search(r'connected\\\\pregame\\\\connected_pregame_screen".*lobby\\\\lobby_screen', header)
+    assert 'conn_pregame' not in generator
+    assert 'header_select_teams' not in (ROOT / 'tools/menu_titles.py').read_text(encoding='utf-8')
