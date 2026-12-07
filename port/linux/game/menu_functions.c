@@ -4682,6 +4682,7 @@ display index, a stock one by its scenario name (a game's map is a path or just 
 and a map of one source is never an entry of the other's kinds: the custom a10 is not the stock a10. */
 static short map_kind_entry_of(short kind, char const *const *names, char const *map_name)
 {
+	boolean custom = map_name && custom_edition_level_name(map_name);
 	short entry, count = map_kind_count(kind, map_list.map_count);
 
 	if (!map_name || !*map_name || custom != (kind == MAP_KIND_CUSTOM_SINGLEPLAYER || kind == MAP_KIND_CUSTOM_MULTIPLAYER))
@@ -4706,8 +4707,11 @@ static void map_tabs_start(struct widget_instance *list, char const *const *name
 	struct halo_map_tabs_context context = map_tabs_context();
 	void *server = global_network_game_server_get();
 	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	char const *hosted = game && game->map.name[0] ? game->map.name : NULL;
 	short entry = NONE;
 	boolean remembered = halo_map_tabs_remembers(map_list.entry);
+	int family = remembered ? halo_map_tabs_parse(HALO_MAP_TABS_FAMILY, config_string("game.map_family")) : -1;
+	int source = remembered ? halo_map_tabs_parse(HALO_MAP_TABS_SOURCE, config_string("game.map_source")) : -1;
 
 	if (hosted)
 	{
@@ -4722,7 +4726,6 @@ static void map_tabs_start(struct widget_instance *list, char const *const *name
 		entry = map_kind_entry_of(map_list.kind, names, names[last_used]);
 	map_step_open(list, MAP_STEP_MAPS, entry == NONE ? 0 : entry);
 }
-	boolean custom = map_name && custom_edition_level_name(map_name);
 
 static void map_tabs_chosen(struct widget_instance *row, int group, int tab);
 static boolean map_tabs_content_focus(struct widget_instance *row, struct widget_instance *list);
@@ -4744,11 +4747,8 @@ static short map_tabs_update(struct widget_instance *list, struct widget_instanc
 	}
 	halo_map_tabs_apply(&map_tabs, &context);
 	chip_row_update(row, &map_tabs, &map_tabs_owner, NULL);
-	char const *hosted = game && game->map.name[0] ? game->map.name : NULL;
 	return (short)halo_map_tabs_kind(&map_tabs);
 }
-	int family = remembered ? halo_map_tabs_parse(HALO_MAP_TABS_FAMILY, config_string("game.map_family")) : -1;
-	int source = remembered ? halo_map_tabs_parse(HALO_MAP_TABS_SOURCE, config_string("game.map_source")) : -1;
 
 /* A on a tab: its kind's maps from the first (the difficulty step, if it was open, closes), the focus kept on the
 row, and the choice remembered */
