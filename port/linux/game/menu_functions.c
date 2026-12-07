@@ -621,30 +621,29 @@ static void server_browser_initialize(struct widget_instance *screen)
 	}
 }
 
-/* begins editing player 1's profile (as the campaign has it); FALSE if
-there is none */
-boolean pc_menu_profile_edit_begin(void)
+/* begins editing a profile for the settings, the one way they get one: "profile set edit begin" (the main menu's and
+the pause menu's SETTINGS), each settings screen as it opens (menu_tags.c's menu_settings_screen_opened: the main
+menu's SETTINGS opens the hub in the profile picker's place, and BACK from the hub's PROFILES picker reopens it,
+neither through "profile set edit begin"), a new profile's settings and the debug screens. With keep_picked, a
+profile already being edited stays the one edited (the PROFILES picker's choice), read again from its file: the
+copy is the whole profile, campaign progress too, and a copy kept while a level finished would write the older
+progress back with the next change. A copy with changes not yet saved is kept as it is. Otherwise player 1's
+profile (as the campaign has it) begins. FALSE when there is none. */
+boolean pc_menu_profile_edit_begin(boolean keep_picked)
 {
 	struct player_profile profile;
+	long index = player_ui_get_edit_profile_index();
 
+	if (keep_picked && player_ui_get_edit_player_profile() && index != NONE)
+	{
+		if (!player_ui_edit_profile_is_dirty())
+			player_ui_begin_editing_profile(index);
+		return player_ui_get_edit_player_profile() != NULL;
+	}
 	if (!campaign_profile(0, &profile))
 		return FALSE;
 	player_ui_begin_editing_profile(player_ui_get_active_player_profile_index(0));
 	return TRUE;
-}
-
-/* a settings screen opened as a screen (menu_tags.c's pc_menu_screen_open):
-the main menu's SETTINGS opens the hub in the profile picker's place, and
-BACK from the hub's PROFILES picker reopens it, and neither begins editing a
-profile, so the profile's rows (CONTROLLER SETUP's, the mouse's) had nothing
-to read or save to. The profile being edited stays; with none, player 1's
-begins. */
-void pc_menu_settings_screen_opened(void)
-{
-	if (player_ui_get_edit_player_profile())
-		return;
-	if (!pc_menu_profile_edit_begin())
-		platform_log("menus: settings opened with no profile to edit");
 }
 
 /* the game's own function of the name (as its tags name it), run for the
@@ -673,7 +672,7 @@ and only fails. */
 static boolean profile_edit_begin(struct widget_instance *widget, struct event_record *event,
 	boolean *widget_deleted)
 {
-	if (pc_menu_profile_edit_begin())
+	if (pc_menu_profile_edit_begin(FALSE))
 		return TRUE;
 	/* (a press: the profile is made on its controller) */
 	if (main_menu_is_active() && event && event->controller_index >= 0 && event->controller_index < 4)
@@ -691,7 +690,7 @@ static boolean new_profile_decision(struct widget_instance *widget, struct event
 {
 	if (!game_function("new campaign decision", widget, event, widget_deleted))
 		return FALSE;
-	return strcmp(widget->name, "settings_creating_profile") || pc_menu_profile_edit_begin();
+	return strcmp(widget->name, "settings_creating_profile") || pc_menu_profile_edit_begin(FALSE);
 }
 
 /* ---------- the campaign */

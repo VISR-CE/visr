@@ -36,8 +36,7 @@ void platform_log(char const *format, ...);
 static char const *config_string(char const *name) { return setting; }
 #define PC_MENU_TAG_PREFIX "pc\\"
 static struct { void *menus; } build = {0};
-boolean pc_menu_profile_edit_begin(void) { return 1; }
-void pc_menu_settings_screen_opened(void) { }
+boolean pc_menu_profile_edit_begin(boolean keep_picked) { return 1; }
 boolean pc_menu_gametype_edit_begin(void) { return 1; }
 char const *pc_menu_debug_error_variant(char const *name, boolean modal);
 static void display_error(short code, short player, boolean modal, boolean pause) {

@@ -3792,28 +3792,36 @@ boolean pc_menu_delete_from_select(void)
 
 static boolean menu_hub_open;
 
+/* a settings screen: the hub and its pages (pc\\xbox\\settings\\...). Its profile rows read and save the profile
+being edited, which opening it begins (menu_settings_screen_opened); tools/test_settings_rows_persist.py checks that
+every screen showing a profile row is one, or is listed there with what begins its editing. */
+static boolean menu_screen_is_settings(char const *name)
+{
+	static char const settings[] = PC_MENU_TAG_PREFIX "xbox\\settings\\";
+
+	return !strncmp(name, settings, sizeof(settings) - 1);
+}
+
 /* the screens the hub reaches and BACK returns to: its settings pages (pc\\xbox\\settings\\...), the profile screens
 (picker, edit, name and color edits) and the error and confirm screens they raise (the delete modal's CANCEL) */
 static boolean menu_screen_in_hub_flow(char const *name)
 {
-	static char const settings[] = "pc\\xbox\\settings\\";
 	static char const profiles[] = "ui\\shell\\main_menu\\settings_select\\player_setup\\";
 	static char const errors[] = "ui\\shell\\error\\";
 	static char const xbox_errors[] = "pc\\xbox\\error\\";
 
-	return !strncmp(name, settings, sizeof(settings) - 1) || !strncmp(name, profiles, sizeof(profiles) - 1) ||
+	return menu_screen_is_settings(name) || !strncmp(name, profiles, sizeof(profiles) - 1) ||
 		!strncmp(name, errors, sizeof(errors) - 1) || !strncmp(name, xbox_errors, sizeof(xbox_errors) - 1);
 }
 
-/* a settings screen (the hub and its pages) is shown with a profile being edited: its profile rows read and save
-that profile (menu_functions.c) */
+/* a settings screen is shown with a profile being edited, read fresh from its file: its profile rows read and save
+that profile (menu_functions.c's pc_menu_profile_edit_begin) */
 static void menu_settings_screen_opened(char const *name)
 {
-	static char const settings[] = "pc\\xbox\\settings\\";
-	extern void pc_menu_settings_screen_opened(void);
+	extern boolean pc_menu_profile_edit_begin(boolean keep_picked);
 
-	if (!strncmp(name, settings, sizeof(settings) - 1))
-		pc_menu_settings_screen_opened();
+	if (menu_screen_is_settings(name) && !pc_menu_profile_edit_begin(TRUE))
+		platform_log("menus: settings opened with no profile to edit");
 }
 
 long pc_menu_screen_open(long tag_index, char const *requested_name, boolean root)
@@ -3928,7 +3936,7 @@ char const *pc_menu_debug_screen_name(
 	char const *open)
 {
 	static char name[300];
-	extern boolean pc_menu_profile_edit_begin(void);
+	extern boolean pc_menu_profile_edit_begin(boolean keep_picked);
 	extern boolean pc_menu_gametype_edit_begin(void);
 
 	if (strchr(open, '\\'))
@@ -3937,7 +3945,7 @@ char const *pc_menu_debug_screen_name(
 		if (strstr(name, "\\playlist_edit\\"))
 			pc_menu_gametype_edit_begin();
 		else
-			pc_menu_profile_edit_begin();
+			pc_menu_profile_edit_begin(FALSE);
 		platform_log("menus: debug screen: the map's %s", name);
 		return name;
 	}
@@ -3953,7 +3961,7 @@ char const *pc_menu_debug_screen_name(
 		}
 		if (tag_loaded(UI_WIDGET_DEFINITION_TAG, name) != NONE)
 		{
-			pc_menu_profile_edit_begin();
+			pc_menu_profile_edit_begin(FALSE);
 			return name;
 		}
 	}

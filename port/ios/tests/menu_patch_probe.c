@@ -257,13 +257,10 @@ void display_error_abort_to_dashboard(short code, boolean optional)
 	(void)code; (void)optional;
 }
 
-boolean pc_menu_profile_edit_begin(void)
+boolean pc_menu_profile_edit_begin(boolean keep_picked)
 {
+	(void)keep_picked;
 	return TRUE;
-}
-
-void pc_menu_settings_screen_opened(void)
-{
 }
 
 boolean pc_menu_gametype_setup_active(void)
