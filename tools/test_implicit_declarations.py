@@ -8,32 +8,40 @@ import pytest
 
 import implicit_declarations
 
-CLANG = shutil.which("clang")
-# the guest's flags that matter here: gnu89 lets the call through, -w hides every warning about it
-GUEST_FLAGS = ["-std=gnu89", "-w", "-Wno-error=implicit-function-declaration", "-O2", "-MD", "-MF", "x.d", "-c"]
+from probekit import cc
+
+HAS_COMPILER = cc.available()
+
+
+def guest_like_command(source: str) -> list[str]:
+    """a compile as the guest's are: gnu89 lets the call through, -w hides every warning about it"""
+    return cc.command([source], output="x.o", std="gnu89", quiet=True, product="object")
 
 
 def scan(tmp_path: Path, source: str) -> set[tuple[str, str]]:
     (tmp_path / "x.c").write_text(source)
-    status, found, messages = implicit_declarations.scan([CLANG, *GUEST_FLAGS, "x.c", "-o", "x.o"], tmp_path)
+    status, found, messages = implicit_declarations.scan(guest_like_command("x.c"), tmp_path)
     assert status == 0, messages
     return found
 
 
-@pytest.mark.skipif(not CLANG, reason="needs clang")
+@pytest.mark.skipif(not HAS_COMPILER, reason="needs a C compiler")
 def test_an_undeclared_call_with_a_float_is_found_despite_the_flags_that_hide_it(tmp_path):
     assert scan(tmp_path, "unsigned f(float alpha) { return pin(alpha); }\n") == {("x.c", "pin")}
 
 
-@pytest.mark.skipif(not CLANG, reason="needs clang")
+@pytest.mark.skipif(not HAS_COMPILER, reason="needs a C compiler")
 def test_a_declared_call_is_not_reported(tmp_path):
     """the negative control: the same call with its declaration in view"""
     assert scan(tmp_path, "unsigned pin(float alpha);\nunsigned f(float alpha) { return pin(alpha); }\n") == set()
 
 
+@pytest.mark.skipif(not HAS_COMPILER, reason="needs a C compiler")
 def test_the_syntax_command_drops_the_flag_that_silences_warnings():
-    command = implicit_declarations.syntax_command(["clang", *GUEST_FLAGS, "x.c", "-o", "x.o"])
-    assert "-w" not in command and "-c" not in command and "x.o" not in command and "x.d" not in command
+    written = guest_like_command("x.c")
+    assert "-w" in written and "-c" in written
+    command = implicit_declarations.syntax_command(written)
+    assert "-w" not in command and "-c" not in command and "x.o" not in command
     assert command[-1] == "x.c" and "-Wimplicit-function-declaration" in command and "-std=gnu89" in command
 
 
