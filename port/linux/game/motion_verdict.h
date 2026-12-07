@@ -370,6 +370,13 @@ then makes the same step however unevenly it was kept. A flight goes on when
 either comparison says so; the share is what is left for a camera that
 really changes speed */
 #define MOTION_CAMERA_STEP_CONTINUES 0.5f
+/* The least game time, in ticks, between the two frames that kept a pair for
+its step to be divided by that time. A frame at the very end of one tick and
+the next at the very start of the following one keep two samples no time
+apart: the step divided by nothing is no speed (and stored, it would make
+the next pair's comparison say yes to anything). A quarter of a tick is half
+of the least a frame-rate of 60 leaves between such frames */
+#define MOTION_CAMERA_KEPT_APART_MINIMUM 0.25f
 /* ... and no camera flies this far in a tick, whatever went before. Between
 the two things the cutscene census of every campaign map measured: the
 fastest flight was 27 units a tick (the end of d40), and the shortest leaps
@@ -478,6 +485,25 @@ struct motion_camera_pair
 	int new_shot;
 };
 
+/* which comparison said a step past MOTION_CAMERA_CUT_DISTANCE was a flight
+(debug.frame_trace prints it) */
+enum motion_camera_flight
+{
+	_motion_camera_flight_none = 0, /* no long step, or a cut */
+	_motion_camera_flight_by_tick, /* it goes on from the step before, per tick */
+	_motion_camera_flight_by_time, /* ... only by the game time between the keeping frames */
+	_motion_camera_flight_by_both,
+	_motion_camera_flight_new_shot, /* the first step of a shot the record was told of */
+	NUMBER_OF_MOTION_CAMERA_FLIGHTS
+};
+
+static inline const char *motion_camera_flight_name(int flight)
+{
+	static const char *const names[NUMBER_OF_MOTION_CAMERA_FLIGHTS] = { "none", "tick", "time", "both", "new-shot" };
+
+	return (unsigned)flight < NUMBER_OF_MOTION_CAMERA_FLIGHTS ? names[flight] : "?";
+}
+
 struct motion_camera_step
 {
 	enum motion_camera_draw draw;
@@ -485,6 +511,7 @@ struct motion_camera_step
 	blended, so that the two lie one tick apart as every object's snapshots
 	do: (ticks - 1) / ticks, 0 for a pair one tick apart */
 	float previous_share;
+	enum motion_camera_flight flight;
 };
 
 /* The step is judged per tick: samples two ticks apart may lie twice as far
@@ -499,7 +526,7 @@ any other frame).
 (So written that a distance or a turn that is no number cuts.) */
 static inline struct motion_camera_step motion_camera_pair(struct motion_camera_pair const *pair)
 {
-	struct motion_camera_step step = { _motion_camera_draw_blend, 0.0f };
+	struct motion_camera_step step = { _motion_camera_draw_blend, 0.0f, _motion_camera_flight_none };
 	float ticks = 1.0f;
 	float turn;
 
@@ -545,15 +572,16 @@ static inline struct motion_camera_step motion_camera_pair(struct motion_camera_
 		makes the step as kept longer than the camera's speed) */
 		float speed_squared = pair->has_timed_steps && pair->timed_step_squared < per_tick_squared ?
 			pair->timed_step_squared : per_tick_squared;
-		int goes_on, flying;
+		int by_tick, by_time, goes_on, flying;
 
 		if (!(allowed >= MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE))
 			allowed = MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE;
 		if (!(timed_allowed >= MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE))
 			timed_allowed = MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE;
 		/* (by the ticks, or by the time between the frames that kept them) */
-		goes_on = pair->step_change_squared <= allowed ||
-			(pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed);
+		by_tick = pair->step_change_squared <= allowed;
+		by_time = pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed;
+		goes_on = by_tick || by_time;
 		flying = !pair->posing_changed &&
 			speed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&
 			(pair->has_step_before ? goes_on : pair->new_shot);
@@ -562,6 +590,9 @@ static inline struct motion_camera_step motion_camera_pair(struct motion_camera_
 			step.draw = _motion_camera_draw_cut_distance;
 			return step;
 		}
+		step.flight = !pair->has_step_before ? _motion_camera_flight_new_shot :
+			by_tick && by_time ? _motion_camera_flight_by_both :
+			by_tick ? _motion_camera_flight_by_tick : _motion_camera_flight_by_time;
 	}
 	/* (an angle, so that it divides by the ticks; a cosine past 1 by rounding is no turn) */
 	turn = acosf(pair->turn_cosine > 1.0f ? 1.0f : pair->turn_cosine < -1.0f ? -1.0f : pair->turn_cosine);

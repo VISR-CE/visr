@@ -60,15 +60,20 @@ static void ship_tick(real x)
 	object_snapshot(&interpolated_objects[SHIP], SHIP, NONE, &m, 1, previous_tick, NULL, NONE, NULL);
 }
 
+/* (the observer's height, for a scene that moves it) */
+static real frame_z;
+
 /* a frame FRACTION of the way from the last tick to the next, the observer standing at X, Y */
 static struct observer_result const *frame(real fraction, real x, real y)
 {
 	interpolation_rendering = TRUE;
 	interpolation_frame++;
 	interpolation_fraction = fraction;
+	interpolation_tick_fraction = fraction;
 	memset(&observer, 0, sizeof(observer));
 	observer.position.x = x;
 	observer.position.y = y;
+	observer.position.z = frame_z;
 	observer.forward.i = 1.0f;
 	observer.up.k = 1.0f;
 	observer.field_of_view = 1.2f;
@@ -132,10 +137,14 @@ static real flight_place(real time, real peak)
 
 /* That camera kept by frames that come LATE of a tick after every other tick and at once after the rest (at 60
 frames a second with a 30 Hz tick a frame comes up to half a tick late). Returns how many pairs were cut */
+static int by_time_seen;
+
 static int fly_kept_late(real peak, real late)
 {
 	struct interpolated_camera const *camera = &interpolated_cameras[0];
 	int tick, cuts = 0;
+
+	by_time_seen = 0;
 
 	begin();
 	for (tick = 0; tick <= 60; tick++)
@@ -146,6 +155,8 @@ static int fly_kept_late(real peak, real late)
 		frame(fraction, flight_place((real)tick + fraction, peak), 0.0f);
 		if (tick > 0 && camera->step.draw != _motion_camera_draw_blend)
 			cuts++;
+		if (camera->step.flight == _motion_camera_flight_by_time)
+			by_time_seen++;
 	}
 	return cuts;
 }
@@ -193,6 +204,31 @@ int main(void)
 			check(tick < 2 || camera->step.draw == _motion_camera_draw_blend, "per tick", "a camera that moves once a tick, kept at uneven times, is cut at frame", tick);
 		}
 	}
+	/* ... and the record says which comparison held (the frame trace prints it): at 20 units a tick, kept half a
+	tick late by turns, some steps are a flight by the time alone */
+	check(fly_kept_late(20.0f, 0.5f) == 0 && by_time_seen > 10, "60 fps flight", "no step was a flight by the time between the frames alone, steps", by_time_seen);
+
+	/* two frames with no game time between them (one at the very end of a tick, the next at the start of the
+	following one) keep a step that cannot be divided by that time: it is not kept as a timed step, and the pair
+	after it, a leap of 40 units, is a cut. (Divided by nothing it would be a speed without end, and any step
+	after it would compare as going on) */
+	begin();
+	for (tick = 0; tick < 12; tick++)
+	{
+		real fraction = tick == 7 ? 1.0f : 0.0f;
+		real time = (real)tick + fraction;
+
+		ticks_run(1);
+		/* (moving a little every way, so that no part of the step is nothing divided by nothing) */
+		frame_z = 0.3f * time + (tick == 8 ? 0.01f : 0.0f);
+		frame(fraction, 6.0f * time + (tick == 8 ? 0.01f : 0.0f) + (tick >= 9 ? 40.0f : 0.0f), 0.4f * time + (tick == 8 ? 0.01f : 0.0f));
+		if (tick == 8)
+			check(camera->step.draw == _motion_camera_draw_blend && !camera->step_timed_known, "no time apart", "a step kept over no game time is kept as a timed step", camera->step_timed_known);
+		if (tick == 9)
+			check(camera->step.draw == _motion_camera_draw_cut_distance, "no time apart", "a leap of 46 units after a step kept over no game time is a flight", camera->step.draw);
+	}
+	frame_z = 0.0f;
+
 	/* (steps that uneven with nothing in the keeping frames' times to explain them are a camera changing speed by
 	two thirds every tick: cuts once the speed is past the limit) */
 	check(fly(20.0f, 0.5f, 0, &rough) > 0, "60 fps flight", "steps differing by two thirds of the longer, every frame kept at the same point of its tick, are a flight", 0);
@@ -403,8 +439,14 @@ MUTATIONS = {
     "a step is also compared by the time between the frames that kept it": (
         "source", "\tpair.has_timed_steps = pair.has_step_before && timed && camera->step_timed_known;\n", "\tpair.has_timed_steps = 0;\n",
         "60 fps flight: a flight kept half a tick late on every other tick was cut"),
+    "a step kept over too little game time is not divided by it": (
+        "source", "kept_apart >= MOTION_CAMERA_KEPT_APART_MINIMUM;", "kept_apart >= -1.0f;",
+        "no time apart: a leap of 46 units after a step kept over no game time is a flight"),
+    "the earlier keeping frame's place in its tick is kept": (
+        "source", "\t\tcamera->previous_fraction = camera->latest_fraction;\n", "",
+        "60 fps flight: a flight kept half a tick late on every other tick was cut"),
     "the keeping frame's place in its tick is kept": (
-        "source", "\t\tcamera->latest_fraction = t;\n", "\t\tcamera->latest_fraction = 0.0f;\n",
+        "source", "\t\tcamera->latest_fraction = interpolation_tick_fraction;\n", "\t\tcamera->latest_fraction = 0.0f;\n",
         "60 fps flight: a flight kept half a tick late on every other tick was cut"),
     "a new shot's first step has nothing to break from": (
         "source", "\tpair.new_shot = camera->has_previous && motion_camera_draw_is_noted_cut(draw_before);\n",

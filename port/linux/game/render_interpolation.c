@@ -206,10 +206,12 @@ struct interpolated_camera
 	real_vector3d step_made;
 	long step_carrier;
 	boolean step_known;
-	/* how far into its tick the frame that kept each sample was (the blend
-	it drew at), and the pair's step divided by the game time between those
-	two frames, where there was enough of it to divide by: a camera that
-	moves every frame has moved for that long, not for a whole tick */
+	/* how far into its tick the frame that kept each sample was, by the
+	game's clock (interpolation_tick_fraction: a script's camera moves by
+	that clock's frame time, not by the blend the frame drew at), and the
+	pair's step divided by the game time between those two frames, where
+	there was enough of it to divide by: a camera that moves every frame has
+	moved for that long, not for a whole tick */
 	real previous_fraction;
 	real latest_fraction;
 	real_vector3d step_made_timed;
@@ -231,6 +233,11 @@ static struct interpolated_object *interpolated_objects;
 static struct interpolated_camera interpolated_cameras[MAXIMUM_LOCAL_PLAYERS];
 static struct interpolated_first_person interpolated_first_person[MAXIMUM_LOCAL_PLAYERS];
 static long interpolation_tick;
+/* how far into its tick the game's clock was when this frame began, as the
+clock has it (the frame's blend, interpolation_fraction, is that corrected for
+the display's lead and pinned: where things are drawn, not when the frame
+was) */
+static real interpolation_tick_fraction;
 /* a tick ran since the loop clock's last read (the display's schedule, below) */
 static int loop_frame_ticked;
 static long interpolation_frame;
@@ -1535,7 +1542,8 @@ void render_interpolation_frame_begin(void)
 	halo_texture_upscale_overlay();
 	interpolation_rendering = halo_interpolation_enabled();
 	interpolation_frame++;
-	interpolation_fraction = fraction_for_display(game_time_get_tick_fraction());
+	interpolation_tick_fraction = game_time_get_tick_fraction();
+	interpolation_fraction = fraction_for_display(interpolation_tick_fraction);
 }
 
 void render_interpolation_frame_end(void)
@@ -2141,7 +2149,7 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	real per_tick = ticks > 1 ? 1.0f / (real)ticks : 1.0f;
 	/* the game time, in ticks, between the two frames that kept the pair */
 	real kept_apart = (real)(ticks > 1 ? ticks : 1) + camera->latest_fraction - camera->previous_fraction;
-	boolean timed = camera->has_previous && kept_apart >= 0.25f;
+	boolean timed = camera->has_previous && kept_apart >= MOTION_CAMERA_KEPT_APART_MINIMUM;
 	long made_in;
 	int draw_before = camera->step.draw;
 
@@ -2231,13 +2239,13 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	if (camera == &interpolated_cameras[0] && halo_frame_trace_enabled())
 	{
 		platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f (as kept %.2f) to %.2f %s share %.2f "
-			"carrier %08lx %s event %s",
+			"carrier %08lx %s event %s kept %.2f flight %s",
 			interpolation_tick, ticks, sqrt((double)pair.step_squared),
 			trace_yaw(&forward), trace_yaw(&camera->previous.forward), trace_yaw(&camera->latest.forward),
 			motion_camera_draw_name(camera->step.draw), (double)camera->step.previous_share,
 			(unsigned long)camera->latest_carrier,
 			camera->carried ? "carried" : camera->latest_carrier != NONE ? "new" : "world",
-			motion_camera_event_name(event));
+			motion_camera_event_name(event), (double)kept_apart, motion_camera_flight_name(camera->step.flight));
 	}
 }
 
@@ -2329,7 +2337,7 @@ static struct observer_result const *render_interpolation_blended_camera(
 		camera->tick = interpolation_tick;
 		camera->valid = TRUE;
 		camera->previous_fraction = camera->latest_fraction;
-		camera->latest_fraction = t;
+		camera->latest_fraction = interpolation_tick_fraction;
 		/* judged once for the tick's frames, then one tick apart, as every
 		object's (render_interpolation_tick) */
 		camera_judge(camera, ticks);
