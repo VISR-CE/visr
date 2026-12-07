@@ -58,6 +58,10 @@ VARIANTS = {
     # (the headset as it ships: display.stereo off, the game in the window, and the player enters VR while it runs,
     # which turns the mode to head-tracked stereo in play; leaves, and enters again)
     "head-entered": (["display.immersive=false", "debug.test_theater_reopen=true"], None, BOTH),
+    # (the other direction: VR is entered at the first poll, before the launch's map is loaded, so the map is warmed
+    # in VR with display.stereo off; the next switch leaves VR and the window draws it. Read the run's log for
+    # "stereo: entered VR" ahead of the map's "shader list" line: a run that loaded the map first proves nothing new)
+    "head-left": (["display.immersive=false", "debug.test_theater_reopen=true", "debug.test_theater_first=1"], None, BOTH),
     "fxaa": (['display.anti_aliasing="fxaa"'], ("classic", "enhanced"), MONO),
     "smaa": (['display.anti_aliasing="smaa"'], ("classic", "enhanced"), MONO),
     "msaa4": (['display.anti_aliasing="msaa4x"'], ("classic", "enhanced"), MONO),

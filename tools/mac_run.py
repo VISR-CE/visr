@@ -313,6 +313,7 @@ DEFAULTS = {
     "debug.frame_counter": "false",
     "debug.test_extra_scene": "false",
     "debug.test_theater_reopen": "false",
+    "debug.test_theater_first": "900",
     "debug.gpu_flush_draws": "-1",
 }
 

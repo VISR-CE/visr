@@ -3314,6 +3314,16 @@
             "apple"
           ]
         },
+        "test_theater_first": {
+          "type": "integer",
+          "default": 900,
+          "description": "With debug.test_theater_reopen: how many event polls pass before the first switch. 1 enters VR before the launch's first map is loaded, so the map is loaded in VR and the next switch leaves it. For the simulator.",
+          "x-environment": "HALO_TEST_THEATER_FIRST",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "gl_debug": {
           "type": "boolean",
           "default": false,

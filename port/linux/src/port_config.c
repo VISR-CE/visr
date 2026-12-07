@@ -1918,6 +1918,10 @@ static const struct config_setting config_settings[] =
 		"Switch between the window and VR every 900 event polls, six times:\n"
 		"leave VR if the immersive space is open, else Enter VR (the host's\n"
 		"host_theater.m). For the simulator." },
+	{ "debug.test_theater_first", _config_integer, "900", "HALO_TEST_THEATER_FIRST", _environment_value, _platform_ios,
+		"With debug.test_theater_reopen: how many event polls pass before the\n"
+		"first switch. 1 enters VR before the launch's first map is loaded, so\n"
+		"the map is loaded in VR and the next switch leaves it. For the simulator." },
 	{ "debug.gl_debug", _config_boolean, "false", "HALO_GL_DEBUG", _environment_set_is_true, _platform_all,
 		"Report OpenGL errors in the log." },
 	{ "debug.render_validation", _config_string, "\"log\"", "HALO_RENDER_VALIDATION", _environment_value, _platform_ios,
