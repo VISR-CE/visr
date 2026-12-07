@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 DISC = {
     'ui\\shell\\main_menu\\main_menu': 'none',
     'ui\\shell\\solo_game\\pause_game\\pause_game': 'game',
+    'ui\\shell\\solo_game\\pause_game\\pause_game_split_screen': 'game',
     'ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game': 'game',
     'ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game': 'game',
     'ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game': 'game',

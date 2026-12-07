@@ -21,6 +21,7 @@
 	<back screen="xbox/error/confirm_join_big_modal_fullscreen" to="none" />
 	<back screen="ui\shell\main_menu\main_menu" to="none" />
 	<back screen="ui\shell\solo_game\pause_game\pause_game" to="game" />
+	<back screen="ui\shell\solo_game\pause_game\pause_game_split_screen" to="game" />
 	<back screen="ui\shell\multiplayer_game\pause_game\1p_pause_game" to="game" />
 	<back screen="ui\shell\multiplayer_game\pause_game\2p_pause_game" to="game" />
 	<back screen="ui\shell\multiplayer_game\pause_game\4p_pause_game" to="game" />

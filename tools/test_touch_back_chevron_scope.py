@@ -11,6 +11,7 @@ Checked here: the scope's answer for every kind of back (compiled from `ui_widge
 name, that the chevron and the swipe use it, and that the data names every dialog (the layout kind K8), the title
 and the top of each pause menu, and no ordinary screen.
 """
+import json
 import re
 import subprocess
 import xml.etree.ElementTree as ET
@@ -118,12 +119,42 @@ def test_every_dialog_screen_has_no_back_and_no_ordinary_screen_does():
     assert set(ours) <= screens
 
 
-def test_the_title_and_the_top_of_each_pause_menu_are_declared():
+LAYOUT = ROOT / "tools/fixtures/disc_menu_layout.json"
+
+
+def engine_pause_tops():
+    """The pause screens the engine opens, from its own pause-open code: every tag path it names with a `pause_game` folder."""
+    body = probe_source.body(WIDGET, "ui_check_for_pause_game")
+    names = {text.replace("\\\\", "\\") for text in re.findall(r'"(ui\\\\shell\\\\[a-z_]*game\\\\pause_game\\\\[a-z0-9_]+)"', body)}
+    assert names, "the pause-open code names no pause screen (renamed or split?)"
+    return names
+
+
+def test_every_pause_top_the_engine_opens_is_declared_to_return_to_the_game():
+    """The names come from the engine's pause-open code, not from this test or the generator's table: a pause screen the engine
+    opens under another name (it did: the campaign's is `solo_game`, not `pause_game`) draws the chevron until it is declared."""
+    backs = declared_backs()
+    opened = engine_pause_tops()
+    assert {name: backs.get(name) for name in opened} == {name: "game" for name in opened}
+    assert {name for name, where in backs.items() if where == "game"} == opened, "a declared pause top the engine never opens"
+
+
+def test_every_declared_screen_is_a_real_screen():
+    """A `<back>` that names nothing fails nothing at run time, so the screen would keep its chevron: ours must be a generated widget;
+    the disc's must be a tag of the disc's layout fixture, or a pause screen the engine opens (those are in the game maps, which the
+    fixture does not hold), by the exact path."""
+    layout = json.loads(LAYOUT.read_text())
+    screens = generated_screens()
+    opened = engine_pause_tops()
+    for name in declared_backs():
+        if "\\" in name:
+            assert name in layout or name in opened, f"{name} is not a disc screen or a pause screen the engine opens"
+        else:
+            assert name in screens, f"{name} is not a generated screen"
+
+
+def test_the_title_is_declared_and_every_value_is_valid():
     backs = declared_backs()
     assert backs["ui\\shell\\main_menu\\main_menu"] == "none"
-    pauses = {name: where for name, where in backs.items() if "pause_game" in name}
-    assert pauses and set(pauses.values()) == {"game"}
-    assert "ui\\shell\\solo_game\\pause_game\\pause_game" in pauses
-    assert any("multiplayer_game" in name for name in pauses)
     assert set(backs.values()) <= {"game", "none"}
     assert backs == {**{name: "none" for name in backs if "\\" not in name}, **menu_back.DISC}
