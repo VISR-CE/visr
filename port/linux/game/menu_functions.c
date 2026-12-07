@@ -6054,6 +6054,26 @@ gametype, the countdown */
 static struct network_player *lobby_players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static short lobby_player_count;
 
+/* debug.lobby_fake_players: made-up players for the roster, so its layout and scrolling can be screenshot the same each
+time at any size. The roster only: no machine joins. Development builds only (host_development_hooks). */
+static struct network_player lobby_fake_players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+static short lobby_fake_players_fill(void)
+{
+	short count, index;
+
+	if (!host_development_hooks())
+		return 0;
+	count = (short)PIN(config_integer("debug.lobby_fake_players"), 0, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
+	for (index = 0; index < count; index++)
+	{
+		memset(&lobby_fake_players[index], 0, sizeof(lobby_fake_players[index]));
+		usnprintf(lobby_fake_players[index].name, NUMBEROF(lobby_fake_players[index].name) - 1, L"BOT %d", index + 1);
+		lobby_players[index] = &lobby_fake_players[index];
+	}
+	return count;
+}
+
 /* split screen: up to 4 players on this machine. In the lobby, a controller
 not playing presses START to join ("port lobby join"), then chooses a
 profile (its screen, "port lobby player choose"); ADD PLAYER ("port lobby
@@ -6341,6 +6361,12 @@ static void lobby_update(struct widget_instance *list)
 	{
 		if (network_player_is_valid(&game->players[index]))
 			lobby_players[lobby_player_count++] = &game->players[index];
+	}
+	{
+		short fake = lobby_fake_players_fill();
+
+		if (fake > 0)
+			lobby_player_count = fake;
 	}
 	list_scroll(list, &multiplayer.lobby_first, lobby_player_count, LOBBY_ROWS);
 	if (multiplayer.lobby_first > MAX(0, lobby_player_count - LOBBY_ROWS))

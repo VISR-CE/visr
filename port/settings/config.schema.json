@@ -3462,6 +3462,17 @@
             "desktop"
           ]
         },
+        "lobby_fake_players": {
+          "type": "integer",
+          "default": 0,
+          "description": "Development builds only: the game lobby's roster lists this many made-up players (BOT 1, BOT 2, ...; 0 to 128) instead of the game's, so the roster's layout and scrolling look the same on every run. The roster only: no real machines join. App Store packages ignore it; 0 is off.",
+          "x-environment": "HALO_LOBBY_FAKE_PLAYERS",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "browser_fake_games": {
           "type": "boolean",
           "default": false,

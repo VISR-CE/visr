@@ -1978,6 +1978,12 @@ static const struct config_setting config_settings[] =
 		"BIG (12 of 16 players), to see the join warning without a real host; set\n"
 		"network.full_rate_players below 16, or network.player_capacity below\n"
 		"16 when full_rate_players is 0." },
+	{ "debug.lobby_fake_players", _config_integer, "0", "HALO_LOBBY_FAKE_PLAYERS", _environment_value,
+		_platform_all,
+		"Development builds only: the game lobby's roster lists this many made-up\n"
+		"players (BOT 1, BOT 2, ...; 0 to 128) instead of the game's, so the roster's\n"
+		"layout and scrolling look the same on every run. The roster only: no real\n"
+		"machines join. App Store packages ignore it; 0 is off." },
 	{ "debug.browser_fake_games", _config_boolean, "false", "HALO_BROWSER_FAKE_GAMES", _environment_value,
 		_platform_all,
 		"Development builds only: the server browser lists a fixed set of\n"
