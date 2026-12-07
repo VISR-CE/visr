@@ -30,6 +30,8 @@ Conventions carried over from the Xbox:
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
 #include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
 #include "quad_ranges.h"
+#include "vertical_blank_clock.h"
+#include "frame_hold.h"
 #include "screenshot_schedule.h"
 #include "sdl_platform.h"
 #include "halo_ui_pointer.h"
@@ -1352,7 +1354,6 @@ static struct
 
 /* ---------- vertical blank emulation */
 
-#define VERTICAL_BLANK_NANOSECONDS (1000000000L / 60)
 
 static pthread_mutex_t vertical_blank_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t vertical_blank_condition = PTHREAD_COND_INITIALIZER;
@@ -1364,11 +1365,11 @@ static BOOL vertical_blank_thread_started = FALSE;
 
 static void *vertical_blank_thread(void *unused)
 {
-	struct timespec next;
+	struct vertical_blank_clock clock = { { 0, 0 }, 0 };
 	BOOL followed = FALSE;
 
 	(void)unused;
-	clock_gettime(CLOCK_MONOTONIC, &next);
+	vertical_blank_clock_start(&clock);
 	for (;;)
 	{
 		D3DCALLBACK callback;
@@ -1383,16 +1384,11 @@ static void *vertical_blank_thread(void *unused)
 		}
 		else
 		{
+			/* (vertical_blank_clock.h: a render replay holds its frames on the same clock) */
 			if (followed)
-				clock_gettime(CLOCK_MONOTONIC, &next);
+				vertical_blank_clock_start(&clock);
 			followed = FALSE;
-			next.tv_nsec += VERTICAL_BLANK_NANOSECONDS;
-			if (next.tv_nsec >= 1000000000L)
-			{
-				next.tv_nsec -= 1000000000L;
-				next.tv_sec++;
-			}
-			clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+			vertical_blank_clock_tick(&clock);
 		}
 
 		pthread_mutex_lock(&vertical_blank_lock);
@@ -1473,19 +1469,44 @@ drawn between ticks). main.c brackets each such wait with these, and the host's 
 start does not count the hold as the frame's work (port/ios/host/frame_pacer.h, "the game's own hold"). The game
 thread's only. */
 static struct timespec frame_hold_began;
+/* frame_hold.h: which hold waits on the blank, and the blanks between such holds */
+static struct frame_hold frame_hold;
+
+int halo_frame_holding(void)
+{
+	return frame_hold_sleeps(&frame_hold);
+}
 
 void halo_frame_hold_begin(void)
 {
 	clock_gettime(CLOCK_MONOTONIC, &frame_hold_began);
 }
 
+void halo_frame_hold_on_blank(void)
+{
+	frame_hold_on_blank(&frame_hold);
+}
+
 void halo_frame_hold_end(void)
 {
+	unsigned long count;
+	int blanks;
 #ifdef HALO_ILP32
 	struct timespec now;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	host_frame_held((double)(now.tv_sec - frame_hold_began.tv_sec) + (double)(now.tv_nsec - frame_hold_began.tv_nsec) / 1e9);
+#endif
+	pthread_mutex_lock(&vertical_blank_lock);
+	count = vertical_blank_count;
+	pthread_mutex_unlock(&vertical_blank_lock);
+	blanks = frame_hold_ended(&frame_hold, count);
+#ifdef HALO_ILP32
+	/* a hold on the blank: its blanks for a render capture's hold record */
+	if (blanks >= 0)
+		host_frame_hold_blanks(blanks);
+#else
+	(void)blanks;
 #endif
 }
 
@@ -3418,20 +3439,32 @@ unsigned long halo_traced_shadows_releases(void)
 	return traced_shadows.releases;
 }
 
-/* whether the settings and the device trace object shadows: what a frame checks (traced_shadows_frame_on), and what
-a map's warm-up builds the traced forms of its pipelines for (halo_shader_list_warm) */
+/* whether this device's host can trace object shadows at all (the settings aside) */
+static BOOL traced_shadows_host_ready(void)
+{
+#ifdef HALO_ILP32
+	return host_traced_shadows_ready(config_boolean("debug.traced_shadows_any_gpu") ? 1 : 0) != 0;
+#else
+	return FALSE;
+#endif
+}
+
+/* Where object shadows are traced: Metal, the setting, a host that can trace, and no stereo (stereo_mode: the
+frame's for a draw, a mode the map can be played in for a warm-up; eyes: the frame has them). One answer for the
+frame's check (traced_shadows_wanted) and for the warm-up that builds the traced forms (traced_shadows_expected),
+as soft particles have (soft_particles_possible). */
+static BOOL traced_shadows_possible(int stereo_mode, BOOL eyes)
+{
+	return device.gl_ready && shader_dialect.msl && config_scene_boolean("display.traced_shadows", CONFIG_SCENE_GAMEPLAY) &&
+		stereo_mode == HALO_STEREO_OFF && !eyes && traced_shadows_host_ready();
+}
+
+/* whether the settings and the device trace object shadows in this frame: what a frame checks (traced_shadows_frame_on) */
 static BOOL traced_shadows_wanted(void)
 {
 	const struct halo_stereo_frame *stereo = halo_stereo_frame();
-	BOOL on = device.gl_ready && shader_dialect.msl && config_scene_boolean("display.traced_shadows", CONFIG_SCENE_GAMEPLAY) &&
-		stereo->mode == HALO_STEREO_OFF && !stereo->eye_count;
 
-#ifdef HALO_ILP32
-	on = on && host_traced_shadows_ready(config_boolean("debug.traced_shadows_any_gpu") ? 1 : 0) != 0;
-#else
-	on = FALSE;
-#endif
-	return on;
+	return traced_shadows_possible(stereo->mode, stereo->eye_count != 0);
 }
 
 static BOOL traced_shadows_frame_on(void)
@@ -6373,13 +6406,48 @@ A form keeps its line's roles, kind included: the draw it is made for carries ex
 target or eye), so the backend knows the pipeline in the draw's role and a derived form's draw is never one in a new
 role, which would be recorded and sent as a line of its own. Where the form is drawn is said beside them
 (GPU_PIPELINE_PLAIN_TARGET). Returns how many it sent to the warm-up. */
-/* Whether the map's HUD and UI draws will go into stereo's HUD layer: a stereo mode is the one the next frame will
-be in (halo_stereo_mode_expected). Not the last frame's mode or eyes: a launch's and its first map's warm-ups run
-before any frame has begun, when the last frame's mode still reads "off", and the layer's forms have to be built by
-the time a frame does have eyes. */
+/* Whether a rule about the stereo mode (soft_particles_possible, traced_shadows_possible) holds in any mode the map
+can be played in (halo_stereo_modes_reachable). A map's warm-up builds its forms once, so it builds them for every
+such mode: what is built for the mode at the warm-up alone compiles at its first draw after the player enters or
+leaves VR. With one mode the frame's eyes count as they do at a draw; with two, each side is asked as it is when
+drawn there, and the side without stereo has no eyes. */
+static BOOL stereo_reachable_any(BOOL (*possible)(int stereo_mode, BOOL eyes))
+{
+	int modes[2];
+	int count = halo_stereo_modes_reachable(modes), index;
+	BOOL eyes = count == 1 && halo_stereo_frame()->eye_count != 0;
+
+	for (index = 0; index < count; index++)
+		if (possible(modes[index], eyes))
+			return TRUE;
+	return FALSE;
+}
+
+/* a mode with eyes, whose HUD and UI draws go into stereo's HUD layer */
+static BOOL stereo_mode_has_hud_layer(int stereo_mode, BOOL eyes)
+{
+	return stereo_mode != HALO_STEREO_OFF || eyes;
+}
+
+/* Whether the map's HUD and UI draws will go into stereo's HUD layer while it is played: the frame has two eyes, or
+a mode the map can be played in is a stereo mode. Not the last frame's mode: a launch's and its first map's warm-ups
+run before any frame has begun, when the last frame's mode still reads "off", and the layer's forms have to be built
+by the time a frame does have eyes. */
 static BOOL stereo_hud_layer_expected(void)
 {
-	return halo_stereo_frame()->eye_count == 2 || halo_stereo_mode_expected() != HALO_STEREO_OFF;
+	return halo_stereo_frame()->eye_count == 2 || stereo_reachable_any(stereo_mode_has_hud_layer);
+}
+
+/* whether soft particle edges will be drawn while the map is played: the draw's own rule, in any mode it can be played in */
+static BOOL soft_particles_expected(void)
+{
+	return stereo_reachable_any(soft_particles_possible);
+}
+
+/* whether object shadows will be traced while the map is played: the frame's own rule, in any mode it can be played in */
+static BOOL traced_shadows_expected(void)
+{
+	return stereo_reachable_any(traced_shadows_possible);
 }
 
 /* HDR light sources' form of a pipeline the warm-up built (a listed line or one of its forms): the flags its draw
@@ -6413,7 +6481,7 @@ static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record 
 {
 	unsigned roles = record->description.roles;
 	unsigned long made = 0;
-	BOOL traced = traced_shadows_wanted();
+	BOOL traced = traced_shadows_expected();
 	struct gpu_pipeline_description form;
 	struct nv2a_pixel_shader_key key;
 
@@ -6632,7 +6700,7 @@ static unsigned long shader_list_warm_lists(void)
 		return 0;
 	}
 	lit_wanted = shader_dialect.msl && config_boolean_in_graphics_mode("display.per_pixel_lighting", GRAPHICS_MODE_ENHANCED);
-	soft_wanted = soft_particles_possible(halo_stereo_mode_expected(), halo_stereo_frame()->eye_count != 0) &&
+	soft_wanted = soft_particles_expected() &&
 		(config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_CLASSIC) ||
 		 config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_ENHANCED));
 	size = shader_list.shared_current ? 0 : gpu_warm_list_read(shader_list.map, NULL, 0);

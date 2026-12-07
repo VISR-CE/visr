@@ -664,6 +664,8 @@ static const struct gpu_backend *validation_wrap(const struct gpu_backend *chose
 #endif
 
 #if HALO_RENDER_CAPTURE
+#include "capture_settings.h"
+
 /* render capture (gpu_capture.h), in a build configured with it (HALO_RENDER_CAPTURE, which a render validation build
 includes): debug.render_capture names a folder (in the data folder unless a full path) and debug.render_capture_frames
 the windows of frames that go there, one file each ("600+30,1200+30"); the environment's HALO_RENDER_CAPTURE and
@@ -677,14 +679,13 @@ static void capture_log(const char *line)
 	platform_log("%s", line);
 }
 
-/* The settings the Metal backend reads itself, outside the backend table: a replay must read the same (the header's
-"set.NAME=VALUE" lines, which host_render_replay.c compares). A setting the backend starts to read belongs here;
-tools/test_render_replay.py holds gpu_metal.m's reads against this list. */
-static const char *const capture_backend_settings[] = { "debug.scene_format", "debug.output_format", "debug.metal_scene_park",
-	"debug.visibility_any_sample", "debug.texture_astc", "debug.present_dither", "debug.precision_ramp", "debug.stencil_views",
-	"debug.traced_shadows_refit", "debug.rate_map_test", "debug.frame_load_gpu", "display.scene_precision",
-	"display.frames_in_flight", "display.frame_source", "display.late_start", "display.frame_spacing", "display.frame_deadline",
-	"debug.hdr_ceiling", "debug.hdr_headroom" };
+/* the settings the Metal backend reads itself (capture_settings.h): a replay must read the same */
+
+void capture_settings_config_read(void *context, const char *name, char *out, size_t size)
+{
+	(void)context;
+	host_config_string(name, "", out, size);
+}
 
 /* a window's header text: the build, the device, the output and those settings */
 static void capture_describe(char *text, size_t size)
@@ -692,7 +693,6 @@ static void capture_describe(char *text, size_t size)
 	char value[256];
 	size_t used;
 	float width = 0, height = 0;
-	unsigned index;
 
 	host_picture_drawable(&width, &height);
 	/* (a render validation build's front end does not merge immediate-mode draws, so its stream holds draws a release
@@ -709,12 +709,12 @@ static void capture_describe(char *text, size_t size)
 	host_config_string("debug.fixed_timestep", "false", value, sizeof(value));
 	used = strlen(text);
 	snprintf(text + used, size - used, "fixed_timestep=%s\n", value);
-	for (index = 0; index < sizeof(capture_backend_settings) / sizeof(capture_backend_settings[0]); index++)
-	{
-		host_config_string(capture_backend_settings[index], "", value, sizeof(value));
-		used = strlen(text);
-		snprintf(text + used, size - used, "set.%s=%s\n", capture_backend_settings[index], value);
-	}
+	/* the frame rate cap the run requested (a profile's or display.frame_rate's; capture_settings.h): a replay
+	requests the same */
+	used = strlen(text);
+	snprintf(text + used, size - used, "frame_rate=%u\n", (unsigned)frame_rate_requested);
+	/* each as the backend uses it: the value with its fallback resolved (capture_settings.h) */
+	capture_settings_describe(text, size, capture_settings_config_read, NULL);
 }
 
 static const struct gpu_backend *capture_wrap(const struct gpu_backend *chosen, uint32_t flags)
@@ -746,6 +746,19 @@ static const struct gpu_backend *capture_wrap(const struct gpu_backend *chosen, 
 	return &captured;
 }
 #endif
+
+/* the game held a frame for its frame rate, BLANKS vertical blanks after its hold before (d3d8_device.c's
+halo_frame_hold_end): a capturing run records it where it came, before the frame's present (gpu_capture_hold), and a
+replay holds as many blanks there (host_render_replay.c) */
+void host_frame_hold_blanks(int blanks)
+{
+#if HALO_RENDER_CAPTURE
+	if (blanks >= 0)
+		gpu_capture_hold((uint32_t)blanks);
+#else
+	(void)blanks;
+#endif
+}
 
 /* debug.gpu_call_hash (gpu_call_hash.h): one line a frame from the wrapper the game's calls reach first, so a run
 with the queue and one without log hashes that compare. With debug.encode_thread on, a second wrapper sits behind

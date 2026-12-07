@@ -129,17 +129,6 @@
       "background": "glow"
     },
     {
-      "name": "indicator_options_edit__header_indicator_options__0",
-      "text": "INDICATOR OPTIONS",
-      "color": "#2995FF",
-      "cap": 22.0,
-      "baseline": 55.25,
-      "left": 31.25,
-      "near_alpha": 174.4,
-      "far_alpha": 20.1,
-      "background": "glow"
-    },
-    {
       "name": "item_options_edit__header_item_options__0",
       "text": "ITEM OPTIONS",
       "color": "#2995FF",

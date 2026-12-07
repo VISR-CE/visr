@@ -19,6 +19,7 @@ layouts).
 #include "../../game_perf_graphics.h"
 #include "../../shader_observations.h"
 #include "halo_stereo.h"
+#include "photo_overlay.h"
 #include "halo_spatial.h"
 #include "halo_host_pointer.h"
 
@@ -45,6 +46,8 @@ void host_frames_in_flight_scene(int at_30);
 void host_late_start_scene(int mode, int rate);
 /* the game held its frame this many seconds for its own frame rate, since the frame's start: a wait, not the frame's work (port/ios/host/host_frame_pacer.c) */
 void host_frame_held(double seconds);
+/* that hold ended BLANKS vertical blanks after the hold before (0: the first); a render capture records it (port/ios/host/host_gpu_dispatch.c) */
+void host_frame_hold_blanks(int blanks);
 /* display.encode_thread in force for the workload context: 1 thread, 0 off; the host switches at the next frame start (port/ios/host/host_gpu_dispatch.c) */
 void host_encode_thread_scene(int thread);
 
@@ -56,7 +59,8 @@ void host_touch_replay_active(int active);
 /* 1 when the host target was built with development hooks, otherwise 0. */
 int host_development_hooks(void);
 int host_photo_mode_available(void);
-void host_photo_mode_overlay(float fov, int speed, int guides, float focus_x, float focus_y, float roll_degrees);
+/* struct photo_overlay_state (photo_overlay.h) crosses as it is: every field is four bytes on both ABIs. */
+void host_photo_mode_overlay(const struct photo_overlay_state *state);
 /* Map pictures: 1 holds off App Nap and idle display sleep until 0. */
 void host_map_pictures_keep_awake(int on);
 /* Persisted disc-import stage; progress and completion are posted from the game thread. */

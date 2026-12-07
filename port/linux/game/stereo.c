@@ -66,6 +66,7 @@ brings bars in for titles (cinematics.c), following the held film.
 #include <string.h>
 
 #include "../src/halo_stereo.h"
+#include "../src/halo_host_flags.h"
 #include "../src/shader_list_warm.h"
 #include "../src/halo_stereo_window.h"
 #include "../src/halo_stereo_cutscene.h"
@@ -847,6 +848,13 @@ static int stereo_entered_now(void)
 #else
 	return 0;
 #endif
+}
+
+/* whether the player can enter VR from the window and leave it again while a map is played: on Apple Vision Pro,
+where stereo_entered_now can change between two frames, and nowhere else */
+static int stereo_can_enter(void)
+{
+	return halo_host_visionos() != 0;
 }
 
 /* the mode a display.stereo string names; sets *recognized to 0 for an unknown string */
@@ -1712,16 +1720,47 @@ void halo_stereo_tv_eyes(float depth_share, float convergence_meters, float view
 	}
 }
 
+/* display.stereo's mode: the frame's own reading once a frame has begun, the setting's before */
+static int stereo_mode_configured(void)
+{
+	int recognized;
+
+	return stereo_configured >= 0 ? stereo_configured : mode_from_name(config_string("display.stereo"), &recognized);
+}
+
 /* The mode the next frame will be in, asked before any frame has begun: display.stereo's, or HEAD while the player
 has entered VR over "off" (halo_stereo_mode_entered). halo_stereo_frame()->mode is the last frame's and is "off" until
 the first frame begins, which is after a launch's and its first map's shaders are warmed: what those build for the
 mode asks here. */
 int halo_stereo_mode_expected(void)
 {
-	int recognized;
-	int configured = stereo_configured >= 0 ? stereo_configured : mode_from_name(config_string("display.stereo"), &recognized);
+	return halo_stereo_mode_entered(stereo_mode_configured(), stereo_entered_now());
+}
 
-	return halo_stereo_mode_entered(configured, stereo_entered_now());
+/* The modes a map can be played in from here to its end, into modes; returns how many, 1 or 2. Where the player
+cannot enter VR that is the one mode the next frame will be in. Where the player can (stereo_can_enter), it is
+display.stereo's mode with VR left and with VR entered, whichever side the player is on now: two modes when
+display.stereo is "off" (the window, and head-tracked stereo), one when it names a mode, which entering and leaving
+keep. What is built once for a map and depends on the mode (its shader list's forms) is built for each of these,
+so crossing over in play finds everything made. */
+int halo_stereo_modes_reachable(int modes[2])
+{
+	int configured = stereo_mode_configured();
+	int count = 0, entered;
+
+	if (!stereo_can_enter())
+	{
+		modes[0] = halo_stereo_mode_expected();
+		return 1;
+	}
+	for (entered = 0; entered < 2; entered++)
+	{
+		int mode = halo_stereo_mode_entered(configured, entered);
+
+		if (!count || modes[0] != mode)
+			modes[count++] = mode;
+	}
+	return count;
 }
 
 const struct halo_stereo_frame *halo_stereo_frame(void)

@@ -236,6 +236,16 @@ def reachable_screens(layout, patches_root, ours, redirects, named=()):
     return shown
 
 
+def shown_screens():
+    """The screens the game can show after the shipped patches (reachable_screens as the game follows them)."""
+    import xbox_menus
+
+    root = ET.parse(XBOX / 'patches.xml').getroot()
+    redirects = {source.replace('/', '\\'): target.replace('/', '\\')
+                 for source, target in xbox_menus.SCREEN_ALWAYS + xbox_menus.SCREEN_REPLACED}
+    return reachable_screens(ui_map_tags.load_layout(), root, xbox_widgets(), redirects, screens_named_in_the_game())
+
+
 def screens_named_in_the_game():
     """Tag paths the game's own menu code names: screens it may open itself (an over-count is safe for a fit test)."""
     text = ''.join((ROOT / 'port/linux/game' / name).read_text() for name in ('menu_functions.c', 'menu_tags.c'))

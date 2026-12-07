@@ -7494,6 +7494,9 @@ static void output_link_stop(id link, NSThread *thread) {
 static void pacing_start(uint32_t flags)
 {
     output_initialize_flags=flags;
+	/* (the backend's own pacing only: CAMetalLayer's displaySyncEnabled is macOS-only, and on an iPhone or iPad the
+	layer still holds presents to the display's refresh; an iPad Air 4 ran a fixed-timestep run at one frame each
+	16.67 ms) */
 	pacing.off = (flags & (GPU_INITIALIZE_PACING_OFF | GPU_INITIALIZE_FIXED_TIMESTEP)) != 0;
 	pacing.any_rate = (flags & GPU_INITIALIZE_PACING_ANY_RATE) != 0;
 	pacing.refreshes = 1;

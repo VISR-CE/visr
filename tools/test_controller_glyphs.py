@@ -218,13 +218,14 @@ def test_keyboard_symbol_and_original_legend_policy(tmp_path):
     subprocess.run([str(binary)], check=True)
 
 
-def test_backspace_is_the_secondary_menu_key_and_still_edits_text(tmp_path):
-    """Backspace (the key Mac keyboards label "delete") triggers a list screen's secondary action, forward
-    delete is an alias, and on a text-entry screen neither reaches the menu. Runs the real keyboard_gamepad."""
-    if not cc.available(apple=True):
-        import pytest
-        pytest.skip('Apple compiler and frameworks are required')
+def run_keyboard_menu_keys_probe(tmp_path, mutate=None):
+    """Runs the real keyboard_gamepad (and the legend's key table) in keyboard_menu_keys_probe.c; mutate edits
+    xinput_sdl.c first, for a negative control. Returns the probe's exit status."""
     source = (ROOT / 'port/linux/src/xinput_sdl.c').read_text()
+    if mutate:
+        mutated = mutate(source)
+        assert mutated != source, 'the mutation changed nothing'
+        source = mutated
     program = (ROOT / 'port/ios/tests/keyboard_menu_keys_probe.c').read_text()
     for marker, name in (('/* ANALOG */', 'analog'), ('/* TYPING */', 'typing_gamepad'),
                          ('/* KEYBOARD */', 'keyboard_gamepad')):
@@ -237,7 +238,28 @@ def test_backspace_is_the_secondary_menu_key_and_still_edits_text(tmp_path):
              includes=includes, defines=defines,
              options=['-iquote', str(ROOT / 'port/linux/include'), '-iquote', str(ROOT / 'port/linux/src')],
              host_stubs=True)
-    subprocess.run([str(binary)], check=True)
+    return subprocess.run([str(binary)], check=False).returncode
+
+
+def test_backspace_is_the_secondary_menu_key_and_still_edits_text(tmp_path):
+    """Backspace (the key Mac keyboards label "delete") triggers a list screen's secondary action, forward
+    delete is an alias, and on a text-entry screen neither reaches the menu. Every key the legend names (Enter,
+    Escape, E, Tab) presses the button it names. Runs the real keyboard_gamepad."""
+    if not cc.available(apple=True):
+        import pytest
+        pytest.skip('Apple compiler and frameworks are required')
+    assert run_keyboard_menu_keys_probe(tmp_path) == 0
+
+
+def test_a_legend_key_the_keyboard_does_not_press_fails_the_probe(tmp_path):
+    """Negative control: with the table's keys no longer pressing their buttons (the legend would still draw Tab
+    for CREATE), the probe fails."""
+    if not cc.available(apple=True):
+        import pytest
+        pytest.skip('Apple compiler and frameworks are required')
+    unwired = lambda text: text.replace(
+        'pad->bAnalogButtons[menu_scancodes[button].button] |= analog(k[menu_scancodes[button].scancode]);', ';')
+    assert run_keyboard_menu_keys_probe(tmp_path, unwired) != 0
 
 
 if __name__ == '__main__':

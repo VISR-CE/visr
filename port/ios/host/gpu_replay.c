@@ -661,6 +661,11 @@ static int play(struct replay *replay, uint32_t operation, uint32_t *words, uint
 		backend->frame_context(words[0], words[1], level);
 		return 1;
 	}
+	case GPU_CAPTURE_HOLD:
+		NEED(4);
+		if (replay->host->hold)
+			replay->host->hold(replay->host->context, words[0]);
+		return 1;
 	case GPU_CAPTURE_SOFT_DEPTH_WARM:
 		NEED(4);
 		if (!backend->soft_depth_warm() != !words[0] && !replay->host->mutate)

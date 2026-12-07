@@ -6,6 +6,11 @@ void host_macos_window_ready(void *sdl_window);
 double host_macos_refresh_rate(void);
 /* Native screen pixels, available before SDL creates the game window. Main thread only. */
 void host_macos_screen_size(int *width, int *height);
+#ifdef HALO_DEVELOPMENT_HOOKS
+struct photo_overlay_state;
+/* Photo mode's guides, landmark count and reticle over the game view (development builds only); any thread. */
+void host_macos_photo_overlay(const struct photo_overlay_state *state);
+#endif
 #ifdef __OBJC__
 @class CADisplayLink;
 /* Create on the main thread; caller schedules and invalidates on its pacing thread. */

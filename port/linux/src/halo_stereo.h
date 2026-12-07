@@ -161,6 +161,9 @@ void halo_stereo_frame_begin(void);                    /* latches this frame's s
 const struct halo_stereo_frame *halo_stereo_frame(void);
 /* the mode the next frame will be in, known before the first frame begins (halo_stereo_frame's is the last frame's) */
 int halo_stereo_mode_expected(void);
+/* the modes a map can be played in, 1 or 2 of them: the next frame's, and where the player can enter and leave VR
+in play (Apple Vision Pro) the mode on each side of that */
+int halo_stereo_modes_reachable(int modes[2]);
 /* -1 mono, 0/1 an eye, 2 the HUD, 3 the zoomed picture, 4 the reticle. The
 HUD layer (and the reticle's and each HUD group's target) holds
 premultiplied color and, in alpha, how much of the picture still shows

@@ -219,6 +219,8 @@ __attribute__((weak)) int frame_pacer_wants_system_source(void)
 #endif
 __attribute__((weak)) void host_frame_held(double seconds)
 { }
+__attribute__((weak)) void host_frame_hold_blanks(int blanks)
+{ }
 __attribute__((weak)) void host_frames_in_flight_scene(int at_30)
 { }
 __attribute__((weak)) void host_late_start_scene(int mode, int rate)
@@ -278,6 +280,7 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 #endif  /* __APPLE__ */
 
 /* portable headers */
+#include "capture_settings.h"
 #include "frame_waits.h"
 #include "gpu_call_hash.h"
 #include "gpu_capture.h"
@@ -352,6 +355,8 @@ __attribute__((weak)) void astc_store_map_arrived(const char *path)
 { }
 __attribute__((weak)) void astc_store_map_will_load(const char *name)
 { }
+__attribute__((weak)) void capture_settings_config_read(void *context, const char *name, char *out, size_t size)
+{ }
 __attribute__((weak)) void frame_waits_add_display(double seconds)
 { }
 __attribute__((weak)) void frame_waits_add_game(double seconds)
@@ -365,6 +370,8 @@ __attribute__((weak)) struct frame_waits_taken frame_waits_take(double present_c
 __attribute__((weak)) const struct gpu_backend * gpu_call_hash_wrap(unsigned instance, const struct gpu_backend *chosen, gpu_call_hash_report report)
 { fprintf(stderr, "host_stubs: probe called gpu_call_hash_wrap without defining it\n"); abort(); }
 __attribute__((weak)) void gpu_capture_finish(void)
+{ }
+__attribute__((weak)) void gpu_capture_hold(uint32_t blanks)
 { }
 __attribute__((weak)) void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_host *host)
 { }
