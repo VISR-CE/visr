@@ -186,3 +186,57 @@ def test_mutants_of_the_redirect_fail_the_probe(mutant):
     except cc.BuildError:
         return  # a mutant that does not build is dead too
     assert code != 0, f'the probe passed with: {old} -> {new}'
+
+
+# every list the Map screen's panel reads by display index, from the generated screen: (widget, what it shows)
+MAP_PANEL_LISTS = (('mp_map_right_name', 'name'), ('mp_map_right_data', 'words'))
+MAP_PANEL_PROBE = r'''
+#include <stdio.h>
+#include "text_group.c"
+
+wchar_t *custom_edition_maps_name(short i) { return i == 0x6000 ? (wchar_t *)L"CE name" : NULL; }
+wchar_t *custom_edition_maps_description(short i) { return i == 0x6000 ? (wchar_t *)L"CE words" : NULL; }
+static char const *const names[] = {"", NAME_LIST, WORDS_LIST};
+static struct string_list lists[3];
+long tag_loaded(long group, const char *name) { (void)group; (void)name; return NONE; }
+void *tag_get(long group, long index) { (void)group; return &lists[index]; }
+char *tag_get_name(long index) { return (char *)names[index]; }
+void *tag_block_get_element_with_size(struct tag_block *block, long index, long size) { return (char *)block->address + index * size; }
+
+int main(void)
+{
+    int failures = 0;
+    if (wcscmp_short(unicode_string_list_get_string(1, 0x6000), L"CE name")) { printf("FAIL name\n"); failures++; }
+    if (wcscmp_short(unicode_string_list_get_string(2, 0x6000), L"CE words")) { printf("FAIL words\n"); failures++; }
+    return failures != 0;
+}
+'''
+
+
+def test_the_map_panel_reads_a_custom_edition_map_through_every_list_it_uses():
+    """Bug class: a renamed copy of a list the Custom Edition redirect knows by name. The Map screen's panel draws a
+    map's name and words from string lists by its display index; a Custom Edition campaign map's difficulties showed
+    "<missing string>" because the words list is map_data's player counts under a new name (tools/xbox_menus.py) that
+    text_group.c's redirect did not know. The lists come from the generated screen, as the menu loader names their tags."""
+    import xml.etree.ElementTree as ET
+
+    if not cc.available():
+        pytest.skip('no C compiler')
+    screen = ET.parse(ROOT / 'port/assets/menus/xbox/main_menu.multiplayer_type_select.mp_map_select.xml').getroot()
+    widgets = {e.get('name', '').rsplit('/', 1)[-1]: e for e in screen.iter('widget')}
+    tags = {what: 'pc\\' + widgets[name].get('string_list').replace('/', '\\') for name, what in MAP_PANEL_LISTS}
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        for name, text in STAND_INS.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text)
+        for header in HEADERS:
+            shutil.copy(ROOT / 'port/linux/include' / header, folder)
+        shutil.copy(ROOT / 'source/text/text_group.c', folder)
+        quoted = {what: '"' + tag.replace('\\', '\\\\') + '"' for what, tag in tags.items()}
+        (folder / 'probe.c').write_text(PRELUDE + f'#define NAME_LIST {quoted["name"]}\n#define WORDS_LIST {quoted["words"]}\n'
+                                        + MAP_PANEL_PROBE)
+        binary = cc.build([folder / 'probe.c'], output=folder / 'probe', includes=[folder],
+                          options=['-fshort-wchar'], relaxed=['unused-function', 'unused-variable'])
+        result = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert result.returncode == 0, (tags, result.stdout)
