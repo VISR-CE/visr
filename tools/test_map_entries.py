@@ -158,20 +158,22 @@ def test_load_levels_card_is_counted_drawn_and_opened_by_its_one_rule():
     assert card is not None and len(card.findall('string')) == 2 and all(s.get('id') for s in card)
 
 
+# the reserved ranges in order, each with its first index as halo_ui_display_indices.h defines it
+DISPLAY_RANGES = (('TAGS', '0'), ('CAMPAIGN_LEVELS', '0x3000'), ('CUSTOM_MULTIPLAYER', '0x4000'),
+                  ('CUSTOM_CAMPAIGN', '0x6000'), ('SPINNER_EXTRAS', '0x7000'), ('LOAD_LEVEL_CARD', '0x7100'))
+
+
 def test_the_reserved_index_ranges_never_meet(tmp_path=None):
     """Bug class: reserved index ranges picked one at a time. The menus show things their tags do not have through
     string list and display indices past the tags' own (Custom Edition maps, campaign levels in co-op, spinner extras,
     LOAD LEVEL's card); the card's first range sat inside the CE multiplayer maps'. Every range is now in
     halo_ui_display_indices.h, whose compile-time check fails if two meet. The test compiles the table, then the
-    table with each range moved onto its neighbor, which must not compile."""
-    import re
-
+    table with each range moved onto the next one, which must not compile."""
     from probekit import cc
 
     header = (ROOT / 'port/runtime/include/halo_ui_display_indices.h').read_text()
-    ranges = re.findall(r'#define HALO_DISPLAY_(\w+)_FIRST (\w+)', header)
-    assert [name for name, _ in ranges] == ['TAGS', 'CAMPAIGN_LEVELS', 'CUSTOM_MULTIPLAYER', 'CUSTOM_CAMPAIGN',
-                                            'SPINNER_EXTRAS', 'LOAD_LEVEL_CARD'], ranges
+    lines = [f'#define HALO_DISPLAY_{name}_FIRST {first}\n' for name, first in DISPLAY_RANGES]
+    assert all(header.count(line) == 1 for line in lines), 'DISPLAY_RANGES is the header\'s table, in its order'
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(tmp_path or scratch)
 
@@ -186,7 +188,6 @@ def test_the_reserved_index_ranges_never_meet(tmp_path=None):
             return True
 
         assert compiles(header, 'table')
-        for (name, _), (_, following) in zip(ranges, ranges[1:]):
-            moved = re.sub(rf'(#define HALO_DISPLAY_{name}_FIRST) \w+', lambda m: f'{m.group(1)} ({following} - 1)',
-                           header)
+        for (name, _), line, (_, following) in zip(DISPLAY_RANGES, lines, DISPLAY_RANGES[1:]):
+            moved = header.replace(line, f'#define HALO_DISPLAY_{name}_FIRST ({following} - 1)\n')
             assert not compiles(moved, f'moved_{name.lower()}'), f'{name} moved onto the next range still compiles'
