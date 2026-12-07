@@ -136,13 +136,19 @@ typedef char boolean;
 /* PREFIX */
 struct player_profile { int progress; };
 /* fakes: a profile file per index (its campaign progress), the edit copy, player 1's profile when there is one */
-static int disk_progress[8], player_one = 2, have_profile = 1, dirty, begins, logs;
+static int disk_progress[8], player_one = 2, have_profile = 1, dirty, begins, logs, unreadable = -1;
 static long edit_index = NONE;
 static struct player_profile edit_copy;
 static long player_ui_get_edit_profile_index(void) { return edit_index; }
 static struct player_profile *player_ui_get_edit_player_profile(void) { return edit_index == NONE ? NULL : &edit_copy; }
 static boolean player_ui_edit_profile_is_dirty(void) { return (boolean)dirty; }
-static void player_ui_begin_editing_profile(long index) { begins++; edit_index = index; edit_copy.progress = disk_progress[index]; dirty = 0; }
+/* fake: a profile whose file cannot be read leaves nothing being edited, as player_ui.c's does */
+static void player_ui_begin_editing_profile(long index)
+{
+    begins++; dirty = 0;
+    edit_index = index == unreadable ? NONE : index;
+    edit_copy.progress = disk_progress[index];
+}
 static long player_ui_get_active_player_profile_index(short local_player) { return player_one; }
 static boolean campaign_profile(short controller, struct player_profile *profile) { return (boolean)have_profile; }
 /* fake: counts the refusals logged */
@@ -166,6 +172,11 @@ int main(void)
     /* the pause menu's and the debug screens': player 1's, whatever was being edited */
     dirty = 0;
     CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one && begins == 3);
+    /* the kept profile's file cannot be read again: player 1's, not settings with nothing to edit */
+    edit_index = 5; unreadable = 5; logs = 0;
+    menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
+    CHECK(edit_index == player_one && begins == 5 && logs == 1);
+    unreadable = -1;
     /* no profile: refused and logged */
     edit_index = NONE; have_profile = 0; logs = 0;
     menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
@@ -198,8 +209,10 @@ def test_settings_screens_open_with_a_profile_being_edited(tmp_path):
 
 
 def test_settings_screen_negative_controls_fail(tmp_path):
-    for before, after in (('if (!player_ui_edit_profile_is_dirty())\n\t\t\tplayer_ui_begin_editing_profile(index);', ''),
-                          ('if (keep_picked && ', 'if (0 && ')):
+    for before, after in (('player_ui_begin_editing_profile(index);\n\t\tif (player_ui_get_edit_player_profile())',
+                           'if (player_ui_get_edit_player_profile())'),
+                          ('if (keep_picked && ', 'if (0 && '),
+                          ('if (player_ui_get_edit_player_profile())\n\t\t\treturn TRUE;', 'return TRUE;')):
         with source.mutating(MENU, before, after):
             result = run_opened(tmp_path, 'mutant')
         assert result.returncode == 1 and 'FAIL' in result.stdout, (before, result.stdout + result.stderr)

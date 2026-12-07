@@ -630,8 +630,9 @@ menu's SETTINGS opens the hub in the profile picker's place, and BACK from the h
 neither through "profile set edit begin"), a new profile's settings and the debug screens. With keep_picked, a
 profile already being edited stays the one edited (the PROFILES picker's choice), read again from its file: the
 copy is the whole profile, campaign progress too, and a copy kept while a level finished would write the older
-progress back with the next change. A copy with changes not yet saved is kept as it is. Otherwise player 1's
-profile (as the campaign has it) begins. FALSE when there is none. */
+progress back with the next change. A copy with changes not yet saved is kept as it is. Otherwise, and when the
+kept profile's file cannot be read again, player 1's profile (as the campaign has it) begins. FALSE when there is
+none. */
 boolean pc_menu_profile_edit_begin(boolean keep_picked)
 {
 	struct player_profile profile;
@@ -639,9 +640,12 @@ boolean pc_menu_profile_edit_begin(boolean keep_picked)
 
 	if (keep_picked && player_ui_get_edit_player_profile() && index != NONE)
 	{
-		if (!player_ui_edit_profile_is_dirty())
-			player_ui_begin_editing_profile(index);
-		return player_ui_get_edit_player_profile() != NULL;
+		if (player_ui_edit_profile_is_dirty())
+			return TRUE;
+		player_ui_begin_editing_profile(index);
+		if (player_ui_get_edit_player_profile())
+			return TRUE;
+		platform_log("menus: the profile being edited could not be read again; editing player 1's");
 	}
 	if (!campaign_profile(0, &profile))
 		return FALSE;
