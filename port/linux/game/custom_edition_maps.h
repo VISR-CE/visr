@@ -48,10 +48,6 @@ which shows maps added since). */
 void custom_edition_maps_look_again(
 	void);
 
-/* the display index of an entry in the latest level list */
-short custom_edition_maps_level_display_index(
-	short level_index);
-
 /* The display index for a level name (a network game's map name): a stock
 campaign level, a CE map (custom_maps\<name>) this machine has, or NONE.
 Scans for maps the first time. */

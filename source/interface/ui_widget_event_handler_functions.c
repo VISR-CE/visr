@@ -3057,7 +3057,6 @@ static boolean multiplayer_level_list_initialize(
 	char map_name[256];
 	struct ui_widget_definition *definition = ui_widget_definition_get(widget->definition_tag_index);
 	short level_count = 13;
-	char **levels;
 
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 1228,
 		definition->type == 2,
@@ -3065,19 +3064,14 @@ static boolean multiplayer_level_list_initialize(
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 1229,
 		definition->child_count == 3,
 		"expected 3 list items for 'multiplayer level list' widget");
-	/* port: the Xbox levels, then the Custom Edition maps in the maps
-	folders, looked for again as the list opens
-	(port/linux/game/custom_edition_maps.c) */
-	custom_edition_maps_look_again();
-	levels = custom_edition_maps_level_list(event_handler_functions.multiplayer_levels, level_count,
-		&level_count);
-	widget->generated_list = levels;
+	widget->generated_list = event_handler_functions.multiplayer_levels;
 	widget->generated_count = level_count;
 	if (saved_game_file_retrieve_last_used_multiplayer_map(map_name))
 	{
 		widget->data3C.selected_index = 0;
 		while (widget->data3C.selected_index < level_count &&
-			_stricmp(map_name, levels[widget->data3C.selected_index]))
+			_stricmp(map_name,
+				event_handler_functions.multiplayer_levels[widget->data3C.selected_index]))
 		{
 			widget->data3C.selected_index++;
 		}

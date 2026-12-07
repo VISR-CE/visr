@@ -753,15 +753,6 @@ void custom_edition_maps_look_again(
 	return;
 }
 
-short custom_edition_maps_level_display_index(
-	short level_index)
-{
-	struct custom_edition_maps_globals *globals = &custom_edition_maps_globals;
-	short map_index = level_index - globals->xbox_level_count;
-
-	return map_index >= 0 && map_index < globals->map_count ? FIRST_DISPLAY_INDEX + map_index : level_index;
-}
-
 short custom_edition_maps_display_index(
 	char const *level_name)
 {

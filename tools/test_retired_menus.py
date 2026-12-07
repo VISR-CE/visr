@@ -73,3 +73,24 @@ def test_the_pc_import_does_not_write_the_new_game_list_again():
     # (nor does the port's generator write the PC co-op screens)
     generated = '\n'.join(line for lines in port_settings.multiplayer_files().values() for line in lines)
     assert 'player_2_profile' not in generated and 'solo_level_select_screen' not in generated
+
+
+# the game's own map carousel (mp_map_select_list): every picker wrapper that held it opens the Map screen now
+# (tools/test_map_entries.py), so the port code that once fed it Custom Edition maps is gone, and its handlers are the
+# game's own again
+CAROUSEL_HANDLERS = (('source/interface/ui_widget_event_handler_functions.c', 'multiplayer_level_list_initialize'),
+                     ('source/interface/ui_widget_game_data_input_functions.c',
+                      'mp_level_select_list_update_displayed_items'))
+CAROUSEL_PORT_HOOKS = ('custom_edition_maps_level_display_index',)
+
+
+def test_the_retired_map_carousel_carries_no_port_code():
+    from probekit import source
+
+    for path, function in CAROUSEL_HANDLERS:
+        body = source.function(ROOT / path, function)
+        assert 'port:' not in body and 'custom_edition' not in body, (path, function)
+    for path in (*(ROOT / 'port/linux/game').glob('*.[ch]'), *(ROOT / 'source/interface').glob('*.[ch]')):
+        text = path.read_text(encoding='utf-8', errors='replace')
+        for hook in CAROUSEL_PORT_HOOKS:
+            assert hook not in text, (path.name, hook)

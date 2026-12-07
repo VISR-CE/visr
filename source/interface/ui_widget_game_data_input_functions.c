@@ -4388,10 +4388,6 @@ static void mp_level_select_list_update_displayed_items(
 				_ui_widget_type_text_box,
 			"expected a text box widget for the list item's third child (map description)");
 
-		/* port: the Custom Edition maps after the Xbox levels show their own
-		names, pictures and descriptions (port/linux/game/custom_edition_maps.c) */
-		displayed_item_indices[item_index] = custom_edition_maps_level_display_index(
-			(short)displayed_item_indices[item_index]);
 		map_name->parameters.text_box.string_list_index =
 			(short)displayed_item_indices[item_index];
 		map_bitmap->animation.current_frame_index =
