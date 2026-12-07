@@ -4161,10 +4161,6 @@ static struct chip_binding
 	long tag;
 	struct halo_ui_chip_row *state;
 	struct chip_owner const *owner;
-	/* each member's place as the menus lay it out (read when the row is bound), which a hidden group's room is taken
-	from (halo_ui_chip_place) */
-	short members;
-	short base_x[HALO_UI_CHIP_GROUPS * HALO_UI_CHIP_TABS + HALO_UI_CHIP_ACTIONS];
 } chip_bindings[4];
 
 static struct halo_menu_meta const *meta_of(struct widget_instance const *widget)
@@ -4299,27 +4295,6 @@ static void chip_caption(wchar_t *text, short length, wchar_t const *caption, in
 	text[written] = 0;
 }
 
-/* each member where it is drawn: where the menus lay it out, the members after a hidden group moved into its room */
-static void chip_row_place(struct widget_instance *row, struct chip_binding const *binding)
-{
-	int groups[NUMBEROF(binding->base_x)], xs[NUMBEROF(binding->base_x)], placed[NUMBEROF(binding->base_x)];
-	struct widget_instance *member;
-	short count = 0;
-
-	for (member = row->child; member && count < binding->members; member = member->next, count++)
-	{
-		int index;
-
-		if (!chip_member_place(member, &groups[count], &index))
-			groups[count] = -1;
-		xs[count] = binding->base_x[count];
-	}
-	halo_ui_chip_place(binding->state, groups, xs, count, placed);
-	count = 0;
-	for (member = row->child; member && count < binding->members; member = member->next, count++)
-		member->horizontal_offset = (short)placed[count];
-}
-
 /* The row bound to its owner's state, each frame, and drawn from it: each member's frame (disabled, selected,
 focused), its disabled flag, and its caption (the member's own text in its menu file, a count filled in from
 `counts`, one for each member in order or NULL), set in its blue text and in the white text shown while the tab is
@@ -4344,17 +4319,10 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			;
 		binding = &chip_bindings[slot];
 	}
-	if (binding->row != row || binding->tag != row->definition_tag_index)
-	{
-		binding->members = 0;
-		for (member = row->child; member && binding->members < NUMBEROF(binding->base_x); member = member->next)
-			binding->base_x[binding->members++] = member->horizontal_offset;
-	}
 	binding->row = row;
 	binding->tag = row->definition_tag_index;
 	binding->state = state;
 	binding->owner = owner;
-	chip_row_place(row, binding);
 	if (!halo_ui_chip_row_valid(state) && !logged)
 	{
 		logged = TRUE;

@@ -174,7 +174,7 @@ static void check_settle(void)
 
 static void check_hidden(void)
 {
-	int groups[16], indexes[16], xs[16], placed[16], count, from, member;
+	int groups[16], indexes[16], count, from;
 	struct halo_ui_chip_row row = row_of(2, 2, 0);
 
 	/* the map pickers' row with its first group hidden: never live, passed over, never entered or held */
@@ -187,34 +187,7 @@ static void check_hidden(void)
 		check(groups[halo_ui_chip_step(&row, groups, indexes, count, from, 1)] == 1, "right passes over a hidden group");
 		check(groups[halo_ui_chip_step(&row, groups, indexes, count, from, -1)] == 1, "left passes over a hidden group");
 	}
-	/* the room: a hidden group first, in the middle and last; the members after it move left into its place, the
-	others keep theirs */
-	for (member = 0; member < 3; member++)
-	{
-		int hidden = member, shift, m;
-
-		row = row_of(3, 2, 1);
-		row.hidden = 1u << hidden;
-		count = members_of(&row, groups, indexes);
-		for (m = 0; m < count; m++)
-			xs[m] = 48 + 90 * m + 20 * (groups[m] < 0 ? 3 : groups[m]);
-		halo_ui_chip_place(&row, groups, xs, count, placed);
-		shift = xs[2 * hidden + 2] - xs[2 * hidden];
-		for (m = 0; m < count; m++)
-		{
-			int after = groups[m] < 0 || groups[m] > hidden;
-
-			check(placed[m] == xs[m] - (after ? shift : 0), "the members after a hidden group take its place");
-		}
-		check(hidden == 0 ? placed[2] == xs[0] : placed[0] == xs[0], "the first shown member starts the row");
-	}
-	/* nothing hidden: every member where the menus put it */
 	row = row_of(2, 2, 1);
-	count = members_of(&row, groups, indexes);
-	for (member = 0; member < count; member++)
-		xs[member] = 10 * member;
-	halo_ui_chip_place(&row, groups, xs, count, placed);
-	check(!memcmp(xs, placed, sizeof(int) * (size_t)count), "nothing hidden moves nothing");
 	check(halo_ui_chip_hold_group(&row) == 0, "the first group holds the focus");
 }
 
