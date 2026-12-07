@@ -6276,7 +6276,9 @@ static void lobby_join_help(struct widget_instance *list)
 static void lobby_row_text(short row, wchar_t *text)
 {
 	struct network_player *player = lobby_players[multiplayer.lobby_first + row];
-	struct network_game *game = network_game_client_get_game(global_network_game_client_get());
+	void *client = global_network_game_client_get();
+	/* (no client when the roster is made up: debug.lobby_fake_players) */
+	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
 	wchar_t name[NUMBEROF(player->name) + 1];
 
 	ustrncpy(name, player->name, NUMBEROF(player->name));
@@ -6286,7 +6288,7 @@ static void lobby_row_text(short row, wchar_t *text)
 	else
 		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s", name);
 	/* (this machine's players, when it has more than one: their controllers) */
-	if (lobby_local_player_count() >= 2 && (short)player->machine_index == network_game_client_get_local_machine_index())
+	if (client && lobby_local_player_count() >= 2 && (short)player->machine_index == network_game_client_get_local_machine_index())
 	{
 		size_t length = ustrlen(text);
 
