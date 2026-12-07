@@ -2,6 +2,7 @@
 
 [exact]
 "bot window ran without its bot input" = "The bot window ran without its scripted player: the test setting that turns it on did not take effect, so the earlier row was really the plain campaign window and is withdrawn until the window is rerun. This is a test-tool failure, not a limit of the port."
+"the bot window (b30, test_input bot:1, applied to the run config) never got its level ready in two of two rounds: the game's script console never reported the level ready, so no frame times were taken; the same window with the bot input applied ran on the iPad Air (4th generation) and the iPad Pro 12.9-inch (2nd generation)" = "The bot window never got its level ready in two of two rounds on this iPad, so no frame times were taken; the same window with its bot input ran on the iPad Air (4th generation) and the iPad Pro 12.9-inch (2nd generation). The cause is not found yet."
 "console-unavailable" = "The app has no frame-time readout we could capture."
 "not measured on this device" = "Not run on this device."
 "no uncapped 2560×1920 matched-stock measurement" = "Only measured with the frame cap on, at another size or with other settings."
