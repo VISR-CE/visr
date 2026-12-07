@@ -2825,15 +2825,35 @@ static struct
 	boolean hosted_campaign;
 } map_list;
 
-/* the entry the next visit opens with, as its opener says (ui_widget_port_map_list_entry); a visit no opener marked is
-split screen's or a host's CREATE */
-static enum halo_map_tabs_entry map_list_next_entry = HALO_MAP_TABS_HOST;
+/* probe-region: map entry */
+/* The entry of the visit an open of ours is making (ui_widget_port_map_list_open), NONE outside one. It is set only
+for the length of the open: the screen's created handlers, the list's among them, run inside the load
+(widget_instance_initialize), so the entry goes with its own visit and a failed open leaves nothing for the next. */
+static int map_list_opening = NONE;
 
-/* (ui_widget.c's postgame loader, LOAD LEVEL's CUSTOM CAMPAIGN card) the next visit's entry */
-void ui_widget_port_map_list_entry(int entry)
+/* (ui_widget.c's loaders between rounds, LOAD LEVEL's CUSTOM CAMPAIGN card) open the Map screen as an entry: from a
+widget of the screen being left (ui_widget_port_open), or with none as a screen of its own */
+boolean ui_widget_port_map_list_open(int entry, char const *name, struct widget_instance *opener,
+	boolean *widget_deleted)
 {
-	map_list_next_entry = (enum halo_map_tabs_entry)PIN(entry, HALO_MAP_TABS_HOST, HALO_MAP_TABS_CUSTOM_CAMPAIGN);
+	boolean opened;
+
+	map_list_opening = PIN(entry, HALO_MAP_TABS_HOST, HALO_MAP_TABS_CUSTOM_CAMPAIGN);
+	opened = opener ? ui_widget_port_open(opener, name, widget_deleted) :
+		ui_widget_load_by_name_or_tag(name, NONE, NULL, NONE, NONE, NONE, NONE) != NULL;
+	map_list_opening = NONE;
+	return opened;
 }
+
+/* the entry of a visit starting now: the one its open passes, else (the game's own buttons open a host's CREATE and
+split screen's) split screen's while a split screen game is set up, else a host's CREATE */
+static enum halo_map_tabs_entry map_list_entry_now(void)
+{
+	if (map_list_opening != NONE)
+		return (enum halo_map_tabs_entry)map_list_opening;
+	return network_game_is_splitscreen_local() ? HALO_MAP_TABS_SPLIT_SCREEN : HALO_MAP_TABS_HOST;
+}
+/* probe-region-end: map entry */
 
 static boolean hosting_cooperative(void);
 
@@ -2858,8 +2878,7 @@ boolean ui_widget_port_load_level_card_is_custom(short card)
 /* (ui_widget_event_handler_functions.c) A on the card: the Map screen, on CAMPAIGN and CUSTOM alone */
 boolean ui_widget_port_load_level_card_open(struct widget_instance *list, boolean *widget_deleted)
 {
-	ui_widget_port_map_list_entry(HALO_MAP_TABS_CUSTOM_CAMPAIGN);
-	return ui_widget_port_open(list, MAP_SCREEN_NAME, widget_deleted);
+	return ui_widget_port_map_list_open(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_SCREEN_NAME, list, widget_deleted);
 }
 
 /* (ui_widget.c) the card's caption (0) and words (1), from the generated string list */
@@ -3288,10 +3307,8 @@ static boolean map_list_initialize(struct widget_instance *list)
 	char const *const *names;
 	short last_used = 0;
 
-	/* (the entry, once a visit: the opener's mark, else split screen's or a host's CREATE) */
-	map_list.entry = map_list_next_entry != HALO_MAP_TABS_HOST ? map_list_next_entry :
-		network_game_is_splitscreen_local() ? HALO_MAP_TABS_SPLIT_SCREEN : HALO_MAP_TABS_HOST;
-	map_list_next_entry = HALO_MAP_TABS_HOST;
+	/* (the entry, once a visit: the one its open passed, else split screen's or a host's CREATE) */
+	map_list.entry = map_list_entry_now();
 	map_list.hosted_campaign = hosting_cooperative();
 	/* (the maps folders looked for again as the list opens) */
 	custom_edition_maps_look_again();

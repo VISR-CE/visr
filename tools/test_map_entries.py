@@ -9,7 +9,9 @@ offers (halo_ui_map_tabs.h, probed in tools/test_chip_rows.py) and the step afte
   from nowhere.
 - After a map, by entry: a host's multiplayer map goes on to the host's gametypes; split screen's to split screen's
   own; a campaign map lists the difficulties, after which a host's is set up as co-op and goes to Server Setup, and
-  the custom campaign entry's is played alone."""
+  the custom campaign entry's is played alone.
+- The entry goes with its open and nothing else: an open that fails leaves no mark, so the next visit (a host's CREATE)
+  opens as itself."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -152,10 +154,80 @@ def test_load_levels_card_is_counted_drawn_and_opened_by_its_one_rule():
                           'solo_level_select_list_update_displayed_items', 'ui_widget_port_load_level_card_is_custom(',
                           depth=0)
     functions = ROOT / 'port/linux/game/menu_functions.c'
-    source.assert_reaches(functions, 'ui_widget_port_load_level_card_open', 'ui_widget_port_map_list_entry(', depth=0)
+    source.assert_reaches(functions, 'ui_widget_port_load_level_card_open', 'ui_widget_port_map_list_open(', depth=0)
     menus = ET.parse(ROOT / 'port/assets/menus/xbox/main_menu.multiplayer_type_select.mp_map_select.xml').getroot()
     card = menus.find('strings[@name="xbox/main_menu/solo_level_select/custom_campaign_card"]')
     assert card is not None and len(card.findall('string')) == 2 and all(s.get('id') for s in card)
+
+
+ENTRY_HARNESS = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "halo_ui_map_tabs.h"
+typedef int boolean;
+#define TRUE 1
+#define FALSE 0
+#define NONE (-1)
+#define PIN(x,a,b) ((x)<(a)?(a):(x)>(b)?(b):(x))
+struct widget_instance { int unused; };
+static enum halo_map_tabs_entry seen = (enum halo_map_tabs_entry)NONE;
+static boolean loads, split;
+static enum halo_map_tabs_entry map_list_entry_now(void);
+/* the screen's load: the list's created handler reads the entry inside it, as widget_instance_initialize runs it */
+static struct widget_instance screen;
+static struct widget_instance *ui_widget_load_by_name_or_tag(char const *name, long a, struct widget_instance *b,
+    short c, long d, long e, short f)
+{ (void)name; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; if (!loads) return NULL; seen = map_list_entry_now(); return &screen; } /* fake: the load, failing when the probe says */
+static boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *deleted)
+{ (void)widget; if (!ui_widget_load_by_name_or_tag(name, NONE, NULL, NONE, NONE, NONE, NONE)) return FALSE; *deleted = TRUE; return TRUE; } /* fake: as the real one, a load */
+static boolean network_game_is_splitscreen_local(void) { return split; } /* fake: the probe's game */
+/* PRODUCTION */
+int main(void)
+{
+    struct widget_instance card;
+    boolean deleted = FALSE;
+
+    /* an open passes its entry to the visit it makes */
+    loads = TRUE;
+    assert(ui_widget_port_map_list_open(HALO_MAP_TABS_CUSTOM_CAMPAIGN, "map", &card, &deleted) && deleted);
+    assert(seen == HALO_MAP_TABS_CUSTOM_CAMPAIGN);
+    assert(ui_widget_port_map_list_open(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS, "map", NULL, NULL));
+    assert(seen == HALO_MAP_TABS_HOST_BETWEEN_ROUNDS);
+    /* after it, a visit the game's own buttons open is a host's CREATE, or split screen's in a split screen game */
+    assert(map_list_entry_now() == HALO_MAP_TABS_HOST);
+    split = TRUE; assert(map_list_entry_now() == HALO_MAP_TABS_SPLIT_SCREEN); split = FALSE;
+    /* an open that fails leaves no mark: the next visit, a host's CREATE, opens as itself */
+    loads = FALSE;
+    assert(!ui_widget_port_map_list_open(HALO_MAP_TABS_CUSTOM_CAMPAIGN, "map", &card, &deleted));
+    assert(!ui_widget_port_map_list_open(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS, "map", NULL, NULL));
+    assert(map_list_entry_now() == HALO_MAP_TABS_HOST);
+    printf("map entry open: ok\n");
+    return 0;
+}
+"""
+
+
+def test_an_entry_goes_with_its_open_only(tmp_path=None):
+    """Bug class: a one-shot mark that outlives its use. The Map screen's entry was a global mark its opener set and
+    the next visit consumed, so an open that failed left it for an unrelated visit (a host's CREATE opening as the
+    custom campaign entry). It is now set only for the length of the open (ui_widget_port_map_list_open), inside which
+    the screen's handlers run. The probe opens as each entry, then fails an open and checks the next visit is a
+    host's CREATE; every opener of ours goes through it."""
+    from probekit import cc, source
+
+    functions = ROOT / 'port/linux/game/menu_functions.c'
+    source.assert_reaches(functions, 'map_list_initialize', 'map_list_entry_now(', depth=0)
+    for path, function in ((ROOT / 'source/interface/ui_widget.c', 'network_game_reset_to_pregame_ui'),
+                           (functions, 'ui_widget_port_load_level_card_open')):
+        source.assert_reaches(path, function, 'ui_widget_port_map_list_open(', depth=0)
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(tmp_path or scratch)
+        probe, binary = directory / 'map_entry_open.c', directory / 'map_entry_open'
+        probe.write_text(ENTRY_HARNESS.replace('/* PRODUCTION */', source.region(functions, 'map entry')))
+        cc.build([probe], output=binary, includes=[ROOT / 'port/runtime/include'], extra_warnings=True,
+                 sanitize=True, relaxed=['unused-function'])
+        subprocess.run([str(binary)], check=True)
 
 
 # the reserved ranges in order, each with its first index as halo_ui_display_indices.h defines it

@@ -5442,8 +5442,9 @@ void display_error_damaged_media(
 	return;
 }
 
-/* port: menu_functions.c's: the entry the Map screen's next visit opens with */
-void ui_widget_port_map_list_entry(int entry);
+/* port: menu_functions.c's: open the Map screen as an entry (halo_ui_map_tabs.h), which goes with that visit only */
+boolean ui_widget_port_map_list_open(int entry, char const *name, struct widget_instance *opener,
+	boolean *widget_deleted);
 /* port: menu_functions.c's: LOAD LEVEL's CUSTOM CAMPAIGN card's caption (0) and words (1) */
 wchar_t const *ui_widget_port_load_level_card_string(short index);
 
@@ -5464,9 +5465,10 @@ void network_game_reset_to_pregame_ui(
 		}
 		else
 		{
-			if (!ui_widget_load_by_name_or_tag(
+			/* port: the Map screen, as split screen's pick (port/runtime/include/halo_ui_map_tabs.h) */
+			if (!ui_widget_port_map_list_open(HALO_MAP_TABS_SPLIT_SCREEN,
 				"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_postgame_wrapper",
-				NONE, NULL, NONE, NONE, NONE, NONE))
+				NULL, NULL))
 			{
 				error(_error_silent, "failed to load map select postgame screen");
 			}
@@ -5478,12 +5480,11 @@ void network_game_reset_to_pregame_ui(
 		{
 			network_game_server_pause_countdown(global_network_game_server_get(), TRUE);
 			/* port: the Map screen opens as the host's pick between rounds, which offers the hosted game's family
-			only (port/runtime/include/halo_ui_map_tabs.h) */
-			ui_widget_port_map_list_entry(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS);
-			/* port: with the PC version's menus, theirs (port/linux/game/menu_tags.c) */
-			if (!ui_widget_load_by_name_or_tag(
+			only (port/runtime/include/halo_ui_map_tabs.h); with the PC version's menus, theirs
+			(port/linux/game/menu_tags.c) */
+			if (!ui_widget_port_map_list_open(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS,
 				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"),
-				NONE, NULL, NONE, NONE, NONE, NONE))
+				NULL, NULL))
 			{
 				error(_error_silent, "failed to load map select postgame screen");
 			}
