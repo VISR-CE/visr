@@ -376,7 +376,7 @@ int main(void)
         map_list.entry = between ? HALO_MAP_TABS_HOST_BETWEEN_ROUNDS : HALO_MAP_TABS_HOST;
         map_list.hosted_campaign = TRUE;
         snprintf(hosted_game.map.name, 32, "custom_maps\\a10");
-        snprintf(family,16,"campaign"); snprintf(source_tab,16,"original");
+        snprintf(family,16,"multiplayer"); snprintf(source_tab,16,"original");
         make_screen();
         kind = map_tabs_update(&list, &row);
         assert(kind == MAP_KIND_CUSTOM_SINGLEPLAYER && map_list.chosen == 1);
