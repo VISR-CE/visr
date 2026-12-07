@@ -5,7 +5,6 @@ SELECT MAP's card "Custom Campaig" over "n": the unicode parser never said where
 line at a letter, and a second wrap in ui_widget.c measured lines itself, in another width and by another test. Bug
 class: text measured in one box, drawn in another. There is one wrap now, the draw's own."""
 
-import re
 import sys
 from pathlib import Path
 
@@ -69,9 +68,8 @@ def generated(fault=None):
         config += structure(draw, name) + "\n"
     config += "static struct font_drawing_globals font_drawing_globals;\n"
     config += "static struct { rectangle2d bounds; struct font_header *last_font_header; } text_bounds_globals;\n"
-    for name in ("draw_string_port_word_cut", "draw_string_port_line_skipped"):
-        config += re.search(rf"^static boolean {name} = FALSE;$", draw, re.M).group(0) + "\n"
-    config += re.search(r"^#define UI_DRAW_TEXT_WRAP_HORIZONTALLY .*$", widget, re.M).group(0) + "\n"
+    config += "static boolean draw_string_port_word_cut, draw_string_port_line_skipped;\n"
+    config += probe_source.macro_in(widget, "UI_DRAW_TEXT_WRAP_HORIZONTALLY") + "\n"
     code = ""
     for source, names in ((draw, DRAW), (widget, WIDGET)):
         for name in names:
@@ -105,7 +103,7 @@ def test_the_second_wrap_stays_gone():
     import xbox_menus
 
     assert not probe_source.defined_in(read("source/interface/ui_widget.c"), "ui_widget_port_text_wrap")
-    names = re.search(r"text_flag_names\[\] = \{([^}]*)\}", read("port/linux/game/menu_tags.c")).group(1)
+    names = probe_source.block_in(read("port/linux/game/menu_tags.c"), "text_flag_names[] =")
     assert '"wrap"' not in names and '"flashing"' in names
     root = ET.Element("menus")
     ET.SubElement(root, "widget", {"name": "xbox/a_text", "type": "text", "text_flags": "no_focus_test wrap"})
