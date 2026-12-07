@@ -24,7 +24,7 @@ The ranges, with every other reserved one, are in halo_ui_display_indices.h.
 #ifndef __CUSTOM_EDITION_MAPS_H
 #define __CUSTOM_EDITION_MAPS_H
 
-#include "halo_ui_display_indices.h"
+#include "../../runtime/include/halo_ui_display_indices.h"
 
 /* ---------- constants */
 

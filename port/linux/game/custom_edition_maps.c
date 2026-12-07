@@ -47,7 +47,7 @@ Each map can have, beside it in its folder:
 #include "bmp_files.h"
 #include "custom_edition_cache.h"
 #include "custom_edition_maps.h"
-#include "halo_ui_display_indices.h"
+#include "../../runtime/include/halo_ui_display_indices.h"
 #include "map_share.h"
 #include "../../runtime/stock_maps.h"
 #include "menu_geometry.h"
