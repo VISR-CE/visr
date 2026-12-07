@@ -161,6 +161,9 @@ which replaces it) */
 /* (a picture's "files": the first byte is the texture the stand-in PNG decoder gives, 0 being one that cannot be
 drawn) */
 static const char shipped_png[] = "S";
+/* the declared back scopes: the disc's campaign pause screen returns to the game */
+static const char backs_xml[] =
+	"<menus>\n\t<back screen=\"ui\\shell\\solo_game\\pause_game\\pause_game\" to=\"game\" />\n</menus>\n";
 const struct menu_file_embedded menu_files_embedded[] =
 {
 	{ "xbox/patches.xml", (const unsigned int *)patches_xml, sizeof(patches_xml) - 1 },
@@ -168,8 +171,9 @@ const struct menu_file_embedded menu_files_embedded[] =
 	{ "sources/probe.xml", (const unsigned int *)pc_xml, sizeof(pc_xml) - 1 },
 	{ "xbox/art/shipped.png", (const unsigned int *)shipped_png, 1 },
 	{ "sources/language.xml", (const unsigned int *)language_xml, sizeof(language_xml) - 1 },
+	{ "xbox/backs.xml", (const unsigned int *)backs_xml, sizeof(backs_xml) - 1 },
 };
-const unsigned int menu_files_embedded_count = 5;
+const unsigned int menu_files_embedded_count = 6;
 
 /* ---------- what the game and the platform layer give */
 
@@ -561,6 +565,8 @@ static void map_build(void)
 		mp_screen = widget_add(MP "multiplayer_type_select_screen", _widget_type_container, 0, 0, 640, 480);
 		children_set(mp_screen, 4, children, screen_xs, screen_ys);
 	}
+	/* the disc's campaign pause screen, which a campaign map has (the menus declare it returns to the game) */
+	widget_add("ui\\shell\\solo_game\\pause_game\\pause_game", _widget_type_container, 0, 0, 640, 480);
 	/* the profile edit screen */
 	{
 		long rows[5], children[9];
@@ -1695,6 +1701,29 @@ static void quads_probe(void)
 	}
 }
 
+/* every screen the menus declare a back scope for, which this map has, resolves to that scope at run time (the engine
+reads it through pc_menu_meta: a screen left at the default would draw the BACK chevron on the pause menu) */
+static long check_declared_backs(char const *where)
+{
+	struct halo_menus const *menus = halo_menus_load();
+	long index, resolved = 0;
+
+	check(menus != NULL && menus->back_count > 0, "%s: the menus declare back scopes", where);
+	for (index = 0; menus && index < menus->back_count; index++)
+	{
+		struct halo_menu_back_screen const *back = &menus->backs[index];
+		long tag = strchr(back->screen, '\\') ? tag_loaded(UI_WIDGET_DEFINITION_TAG, back->screen) : NONE;
+		int expected = !strcmp(back->to, "game") ? HALO_MENU_BACK_GAME : HALO_MENU_BACK_NONE;
+
+		if (tag == NONE)
+			continue;
+		resolved++;
+		check(pc_menu_meta(tag)->back == expected, "%s: %s runs at its declared back scope (%d, wanted %d)", where,
+			back->screen, pc_menu_meta(tag)->back, expected);
+	}
+	return resolved;
+}
+
 int main(int argc, char **argv)
 {
 	snprintf(mode, sizeof(mode), "%s", argc > 1 ? argv[1] : "apple");
@@ -1758,6 +1787,7 @@ int main(int argc, char **argv)
 	else
 	{
 		check(menu_tags.loaded, "the menus loaded");
+		check(check_declared_backs("built menus") > 0, "built menus: a declared screen is in the map");
 		{
 			long tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\xbox\\test_spinner");
 			struct ui_widget_definition *definition = tag_get(UI_WIDGET_DEFINITION_TAG, tag);
@@ -1833,6 +1863,12 @@ int main(int argc, char **argv)
 		check_art();
 		menu_tags_unloaded();
 		check(table == map_table && table_count == map_count, "the map's own table is back after unloading");
+		/* a campaign map has no multiplayer collection, so its menus are not built: the declared scopes still hold */
+		menu_tags_loaded("a10");
+		check(!menu_tags.loaded, "a campaign map's menus are not built");
+		check(check_declared_backs("campaign map") > 0, "campaign map: a declared screen is in the map");
+		menu_tags_unloaded();
+		check(menu_tags.meta_count == 0, "a campaign map's declared scopes are released with it");
 	}
 	printf("%s (%s)\n", failures ? "menu patch probe FAILED" : "menu patch probe passed", mode);
 	return failures != 0;

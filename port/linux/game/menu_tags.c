@@ -1356,24 +1356,39 @@ static void titles_note(void)
 
 /* the menus' <back>s: each screen noted as one whose back action does not go to another menu screen (a screen of
 the map's that this map does not have is left alone, as the titles' are) */
-static void backs_note(void)
+static void backs_note(struct halo_menus const *menus, boolean own_screens)
 {
-	struct halo_menus const *menus = build.menus;
 	long index;
 
-	for (index = 0; index < menus->back_count && !build.failed; index++)
+	for (index = 0; index < menus->back_count; index++)
 	{
 		struct halo_menu_back_screen const *back = &menus->backs[index];
-		long screen = strchr(back->screen, '\\') ? tag_loaded(UI_WIDGET_DEFINITION_TAG, back->screen) :
-			tag_named(UI_WIDGET_DEFINITION_TAG, back->screen, back->file, back->line);
+		boolean disc = strchr(back->screen, '\\') != NULL;
+		long screen;
 		struct halo_menu_meta *meta;
 
+		/* (a screen of ours exists only in a map whose menus were built) */
+		if (!disc && !own_screens)
+			continue;
+		screen = disc ? tag_loaded(UI_WIDGET_DEFINITION_TAG, back->screen) :
+			tag_named(UI_WIDGET_DEFINITION_TAG, back->screen, back->file, back->line);
 		if (screen == NONE)
 			continue;
 		meta = meta_note(screen);
 		if (meta)
 			meta->back = !strcmp(back->to, "game") ? HALO_MENU_BACK_GAME : HALO_MENU_BACK_NONE;
 	}
+}
+
+/* a map whose menus are not built (a campaign map: no multiplayer collection, so no pause patch) still has the
+screens the menus' files declare a back for, and the disc's own pause menu is one: its scope is declared data, so it is
+noted whether or not the menus were built (menu_tags_loaded), never left at the default */
+static void backs_note_only(void)
+{
+	struct halo_menus const *menus = halo_menus_load();
+
+	if (menus)
+		backs_note(menus, FALSE);
 }
 
 /* a widget noted as a standard tall row */
@@ -3573,7 +3588,10 @@ void menu_tags_loaded(
 
 	/* (ui.map, and a multiplayer map: its pause menu's SETTINGS) */
 	if (game_map && tag_loaded('Soul', MULTIPLAYER_COLLECTION) == NONE)
+	{
+		backs_note_only();
 		return;
+	}
 	menus = halo_menus_load();
 	if (!menus)
 		return;
@@ -3673,7 +3691,7 @@ void menu_tags_loaded(
 	for (index = 0; index < widget_count && !build.failed; index++)
 		instances[DATUM_INDEX_TO_ABSOLUTE_INDEX(build.widget_tags[index])].base_address = widget_build(index);
 	titles_note();
-	backs_note();
+	backs_note(menus, TRUE);
 	if (build.failed)
 		goto failed;
 	for (index = 0; index < widget_count; index++)
@@ -3711,6 +3729,7 @@ void menu_tags_loaded(
 failed:
 	platform_log("menus: not added; using the game's own menus");
 	menu_tags_release();
+	backs_note_only();
 
 done:
 	free(build.widget_tags);
@@ -3724,7 +3743,7 @@ done:
 void menu_tags_unloaded(
 	void)
 {
-	if (menu_tags.loaded || menu_tags.block_count)
+	if (menu_tags.loaded || menu_tags.block_count || menu_tags.meta_count)
 		menu_tags_release();
 }
 
