@@ -344,6 +344,8 @@ int main(void)
     kind = map_tabs_update(&list, &row);
     assert(kind == MAP_KIND_CUSTOM_SINGLEPLAYER && !chips[0].visible && !chips[1].visible && chips[2].visible);
     assert(frame(2) == HALO_UI_CHIP_FRAME_DISABLED && frame(3) == 1);
+    /* the hidden family group moves nothing: ORIGINAL and CUSTOM stay where the menus put them, at the row's right */
+    for (int i=0;i<4;i++) assert(chips[i].horizontal_offset == 48+100*i+(i>=2?16:0));
     map_list.entry = HALO_MAP_TABS_HOST;
     printf("map tabs start: ok\n");
     return 0;
