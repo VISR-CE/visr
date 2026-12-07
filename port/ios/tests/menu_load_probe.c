@@ -111,6 +111,10 @@ boolean pc_menu_profile_edit_begin(void)
 	return TRUE;
 }
 
+void pc_menu_settings_screen_opened(void)
+{
+}
+
 boolean pc_menu_gametype_setup_active(void)
 {
 	return FALSE;
