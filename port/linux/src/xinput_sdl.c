@@ -47,7 +47,7 @@ extern void player_input_profile_mouse(short local_player_index, unsigned short 
 	unsigned short *vertical_sensitivity, int *invert, int *aim_assist);
 extern unsigned short player_input_profile_binding(short local_player_index, short action, short slot);
 #include "halo_keyboard.h"
-#include "gamepad_latch.h"
+#include "input_hold.h"
 #include "halo_controller_glyphs.h"
 #include "halo_ui_pointer.h"
 #ifdef HALO_IOS
@@ -762,12 +762,13 @@ static void keyboard_gamepad(const struct platform_input_state *input, XINPUT_GA
 #undef SECONDARY_DOWN
 }
 
-/* what the keys and mouse buttons do across the switch between the game and the menus (gamepad_latch.h): one that is
+/* what the keys and mouse buttons do across the switch between the game and the menus (input_hold.h): one that is
 down as the menus come up does not act in them (the escape that opens the pause menu does not also back out of it)
 and goes back to the game when they go; one pressed while they are up does not reach the game until it is let go of
 (the space or click that picks RESUME is not also jump or fire). The pad's own buttons go through the same latch in
 input_abstraction.c. */
 typedef char input_hold_fits_the_keys[SDL_SCANCODE_COUNT <= INPUT_HOLD_MAX ? 1 : -1];
+typedef char input_hold_fits_the_mouse[PLATFORM_MOUSE_BUTTON_COUNT <= INPUT_HOLD_MAX ? 1 : -1];
 
 static void keys_held_over_switch(struct platform_input_state *input)
 {

@@ -1,9 +1,10 @@
-"""A button press a menu takes does not reach the player's controls (port/linux/include/gamepad_latch.h).
+"""A button press a menu takes does not reach the player's controls (port/linux/include/input_hold.h).
 
 The class guarded: a press or release edge a screen consumes (B closing the pause menu, and every other screen that
 returns to play, for any input that reaches the pad: a controller, or Escape mapped to B) also acting as a game
-control on the same press. The latch lives in the one place the pad becomes the player's controls
-(source/input/input_abstraction.c), fed once a frame from the main loop.
+control on the same press. One latch (`input_hold`) holds the press out until release; the pad's copy is in the one
+place the pad becomes the player's controls (source/input/input_abstraction.c, under
+`ui_widgets_hold_player_input`), the keys' and mouse's in the platform's pad poll (port/linux/src/xinput_sdl.c).
 """
 import subprocess
 import sys
@@ -20,7 +21,7 @@ def test_latch_probe_passes_with_a_negative_control(tmp_path):
     if not cc.available():
         pytest.skip('A C compiler is required')
     binary = tmp_path / 'probe'
-    cc.build([ROOT / 'port/ios/tests/gamepad_latch_probe.c'], output=binary, std='gnu89', sanitize=True,
+    cc.build([ROOT / 'port/ios/tests/input_hold_probe.c'], output=binary, std='gnu89', sanitize=True,
              options=['-iquote', str(ROOT / 'source'), '-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)
 
