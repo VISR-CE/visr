@@ -123,7 +123,7 @@ def test_the_title_and_the_top_of_each_pause_menu_are_declared():
     assert backs["ui\\shell\\main_menu\\main_menu"] == "none"
     pauses = {name: where for name, where in backs.items() if "pause_game" in name}
     assert pauses and set(pauses.values()) == {"game"}
-    assert "ui\\shell\\pause_game\\pause_game" in pauses
+    assert "ui\\shell\\solo_game\\pause_game\\pause_game" in pauses
     assert any("multiplayer_game" in name for name in pauses)
     assert set(backs.values()) <= {"game", "none"}
     assert backs == {**{name: "none" for name in backs if "\\" not in name}, **menu_back.DISC}

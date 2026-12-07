@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 # the disc's screens whose back is not another menu screen: path -> where it goes
 DISC = {
     'ui\\shell\\main_menu\\main_menu': 'none',
-    'ui\\shell\\pause_game\\pause_game': 'game',
+    'ui\\shell\\solo_game\\pause_game\\pause_game': 'game',
     'ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game': 'game',
     'ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game': 'game',
     'ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game': 'game',
