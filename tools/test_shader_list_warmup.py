@@ -12,6 +12,46 @@ from probekit import source as probe_source  # noqa: E402
 SOURCE = ROOT / "port/linux/src/d3d8_device.c"
 
 
+# the probe's stereo flags: Apple Vision Pro, where the player enters and leaves VR in play; VR entered now. With
+# 8 (a frame begun in head), 1024 (two eyes) and 8192 (display.stereo names head, no frame begun) they are every
+# way a case says something about stereo
+VISION = 1 << 18
+ENTERED = 1 << 19
+STEREO_FLAGS = 8 | 1024 | 8192 | VISION | ENTERED
+
+# What each case that says something about stereo expects of the stereo side, written out: (the soft forms' host
+# program is prepared, the stereo list is asked for). A case with a stereo flag and no row here fails.
+STEREO_SIDE = {
+    "launch-shared-hud-stereo": (0, 1),
+    "shared-stereo-eyes": (0, 1),
+    "shared-stereo-mode": (0, 1),
+    "shared-stereo-before-any-frame": (0, 1),
+    "soft-stereo-before-any-frame": (0, 1),
+    "soft-stereo-eyes": (0, 1),
+    "head-stereo": (0, 1),
+    "role-hud-stereo": (0, 1),
+    "role-hud-stereo-before-its-first-frame": (0, 1),
+    "role-hud-stereo-before-any-frame": (0, 1),
+    "role-none-listed": (0, 1),
+    # Apple Vision Pro with display.stereo off: both sides, whichever the map is warmed on
+    "vision-window-builds-the-hud-layer": (0, 1),
+    "vision-window-reads-the-stereo-list": (0, 1),
+    "vision-window-builds-the-soft-forms": (1, 1),
+    "vision-vr-builds-the-hud-layer": (0, 1),
+    "vision-vr-builds-the-soft-forms": (1, 1),
+    "vision-vr-eyes-build-the-soft-forms": (1, 1),
+    # display.stereo names head: the window is never without stereo
+    "vision-head-configured-builds-no-soft-forms": (0, 1),
+    "vision-head-configured-entered-builds-no-soft-forms": (0, 1),
+    "one-mode-entered-builds-no-soft-forms": (0, 1),
+    "role-every-form": (0, 1),
+    "role-traced-shadow-vision-vr": (0, 1),
+    "role-traced-shadow-eyes": (0, 1),
+    "role-traced-shadow-stereo-before-any-frame": (0, 1),
+    "role-traced-shadow-vision-head-configured": (0, 1),
+}
+
+
 def pipeline(vertex_hash, variant=0, blend="0 1 2 3 15 0 0"):
     return (f"pipeline {vertex_hash}.{variant}.0 2222222222222222 "
             f"{blend} 00000000000000000000000000000000 1 2")
@@ -35,7 +75,7 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
         "shader_list_pixel_key",
         "shader_list_warm_remember",
         "hud_layer_blend_form",
-        "soft_particles_possible", "stereo_mode_can_change_in_play", "stereo_hud_layer_expected", "soft_particles_expected", "shader_list_shared_sizes", "shader_list_shared_read", "shader_list_warm_role_forms",
+        "soft_particles_possible", "traced_shadows_possible", "stereo_reachable_any", "stereo_mode_has_hud_layer", "stereo_hud_layer_expected", "soft_particles_expected", "traced_shadows_expected", "shader_list_shared_sizes", "shader_list_shared_read", "shader_list_warm_role_forms",
         "hdr_role_flags",
         "shader_list_warm_hdr_form",
         "shader_list_pipeline_read",
@@ -49,6 +89,11 @@ def test_captured_pipelines_warm_from_bundled_and_local_records():
     hdr_flags = "".join(probe_source.macro("port/linux/src/xgpu.h", name) + "\n" for name in (
         "XGPU_HDR_GAIN", "XGPU_HDR_RANGE_IN", "XGPU_HDR_RANGE_OUT", "XGPU_HDR_LAMP", "XGPU_HDR_STAGE_SCENE"))
     actual = hdr_flags + host_prepare + "\n" + actual
+    # the stereo side of the warm-up is the real one: the mode in effect and the modes a map can be played in come
+    # from stereo.c's own functions, over a faked display.stereo, a faked entered state and a faked platform
+    stereo_source = ROOT / "port/linux/game/stereo.c"
+    stereo_modes = "\n".join(
+        probe_source.function(stereo_source, name) for name in ("stereo_can_enter", "halo_stereo_mode_expected", "halo_stereo_modes_reachable"))
     probe = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -136,14 +181,23 @@ static int config_boolean_in_graphics_mode(const char *key, int mode) {
 }
 static struct halo_stereo_frame stereo;
 const struct halo_stereo_frame *halo_stereo_frame(void) { return &stereo; }
-/* (8192: display.stereo names head and no frame has begun, so the last frame's mode still reads off) */
-int halo_stereo_mode_expected(void) { return (mode_flags & 8192) ? HALO_STEREO_HEAD : stereo.mode; }
+/* fake: display.stereo is "head" when the case says so (8192: with no frame begun, so the last frame's mode still
+reads off; 8: with a frame begun in it), "off" otherwise */
+static int stereo_mode_configured(void) { return (mode_flags & (8 | 8192)) ? HALO_STEREO_HEAD : HALO_STEREO_OFF; }
+/* fake: the player has entered VR when the case says so (524288) */
+static int stereo_entered_now(void) { return (mode_flags & 524288) != 0; }
 /* fake: the probe is an Apple Vision Pro when the case says so (262144): the player can enter and leave VR in play */
 static int halo_host_visionos(void) { return (mode_flags & 262144) != 0; }
+''' + stereo_modes + r'''
 #define LIGHT_VISIBILITY_TRACED 1
 #define CONFIG_SCENE_GAMEPLAY 0
-/* fake: traced object shadows are in force when the case says so (256) */
-static BOOL traced_shadows_wanted(void) { return (mode_flags & 256) != 0; }
+/* fake: display.traced_shadows is on when the case says so (256) */
+static int config_scene_boolean(const char *key, int scene) {
+    (void)scene;
+    return !strcmp(key, "display.traced_shadows") && (mode_flags & 256);
+}
+/* fake: every host can trace */
+static BOOL traced_shadows_host_ready(void) { return TRUE; }
 /* fake: answers the traced lights cap the case sets (512) */
 static long config_scene_integer(const char *key, int scene) {
     (void)scene;
@@ -380,8 +434,13 @@ static void check_live_lighting(void) {
 }
 int main(int argc, char **argv) {
     unsigned int expected_vertices, expected_pixels, expected_pipelines;
-    assert(argc == 6 || argc == 7);
-    if (argc == 7) mode_flags = atoi(argv[6]);
+    unsigned int expected_soft, expected_stereo_list;
+    assert(argc == 9);
+    mode_flags = atoi(argv[6]);
+    /* what the case expects of the stereo side, written beside the case, not worked out again here: whether the
+    soft forms' host program is prepared, and whether the stereo list is asked for */
+    expected_soft = (unsigned int)strtoul(argv[7], NULL, 10);
+    expected_stereo_list = (unsigned int)strtoul(argv[8], NULL, 10);
     bundled_size = read_file(argv[1], &bundled_text);
     {
         static const char *const suffixes[2] = { "shared", "shared-stereo" };
@@ -452,17 +511,14 @@ int main(int argc, char **argv) {
     assert(vertex_count == expected_vertices);
     assert(pixel_count == expected_pixels);
     assert(pipeline_count == expected_pipelines);
-    assert(!shared_stereo_asked == !(stereo.eye_count == 2 || halo_stereo_mode_expected() != 0 || halo_host_visionos()));
+    assert(!shared_stereo_asked == !expected_stereo_list);
     printf("PASS: %u vertex, %u pixel, %u pipeline warmups\n", vertex_count, pixel_count, pipeline_count);
 #ifdef HALO_ILP32
     assert(ssao_prepared == (shader_dialect.msl && (mode_flags & 4) && !(mode_flags & 64) ? 1u : 0u));
-    /* (soft forms are for no stereo at all: not a stereo mode in the last frame, not eyes, and not a mode the
-    next frame will be in before any frame has begun) */
-    assert(soft_prepared == (shader_dialect.msl && (mode_flags & 2) && (!(mode_flags & (8 | 1024 | 8192)) || (mode_flags & 262144)) &&
-        !(mode_flags & 128) ? 1u : 0u));
 #else
-    assert(!ssao_prepared && !soft_prepared);
+    assert(!ssao_prepared);
 #endif
+    assert(soft_prepared == expected_soft);
     while (fragment_buckets[0]) {
         struct fragment_entry *entry = fragment_buckets[0];
         fragment_buckets[0] = entry->next;
@@ -526,16 +582,29 @@ int main(int argc, char **argv) {
             ("soft-stereo-before-any-frame", entries('1111111111111111', '00').replace(
                 "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | 8192),
             # the class: a form built for the mode at the warm-up alone, where the mode can change in play. On Apple
-            # Vision Pro (262144) the player enters VR from the window and leaves it at any time, so a map warmed in
-            # the window builds the HUD layer's forms and reads the stereo list, and a map warmed in VR builds the soft
-            # forms the window draws
-            ("vision-window-builds-the-hud-layer", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | 262144),
-            ("vision-window-reads-the-stereo-list", entries('1111111111111111', '00'), "", (2, 2, 2), 262144, "",
+            # Vision Pro (VISION) the player enters VR from the window (ENTERED) and leaves it at any time, so with
+            # display.stereo off a map is built for both sides whichever it is warmed on: the HUD layer's forms, the
+            # stereo list, and the soft forms the window draws
+            ("vision-window-builds-the-hud-layer", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | VISION),
+            ("vision-window-reads-the-stereo-list", entries('1111111111111111', '00'), "", (2, 2, 2), VISION, "",
              entries('3333333333333333', '01')),
+            ("vision-window-builds-the-soft-forms", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 2, 2), 2 | VISION),
+            ("vision-vr-builds-the-hud-layer", entries('1111111111111111', '00') + " 6", "", (1, 1, 2), 2048 | VISION | ENTERED),
             ("vision-vr-builds-the-soft-forms", entries('1111111111111111', '00').replace(
-                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 2, 2), 2 | 8192 | 262144),
-            ("vision-eyes-build-the-soft-forms", entries('1111111111111111', '00').replace(
-                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 2, 2), 2 | 1024 | 262144),
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 2, 2), 2 | VISION | ENTERED),
+            ("vision-vr-eyes-build-the-soft-forms", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 2, 2), 2 | 1024 | VISION | ENTERED),
+            # (and not for a side the player cannot reach: display.stereo names head, so leaving VR returns to head
+            # and the window is never without stereo. No soft forms, entered or not)
+            ("vision-head-configured-builds-no-soft-forms", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | 8192 | VISION),
+            ("vision-head-configured-entered-builds-no-soft-forms", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | 8192 | VISION | ENTERED),
+            # (where the player cannot enter or leave in play there is one mode, the next frame's: entered over
+            # "off" is head alone, with the stereo list and no soft forms)
+            ("one-mode-entered-builds-no-soft-forms", entries('1111111111111111', '00').replace(
+                "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | ENTERED),
             ("soft-stereo-eyes", entries('1111111111111111', '00').replace(
                 "0 1 2 3 15 0 0", "1 4 5 0 15 0 1"), "", (1, 1, 1), 2 | 1024),
             ("soft-no-soft-gpu", entries('1111111111111111', '00').replace(
@@ -585,7 +654,19 @@ int main(int argc, char **argv) {
             ("shared-stereo-before-any-frame", entries('1111111111111111', '00'), "", (2, 2, 2), 8192, "",
              entries('3333333333333333', '01')),
             ("role-hud-mono", entries('1111111111111111', '00') + " 6", "", (1, 1, 1), 2048),
-            ("role-every-form", entries('1111111111111111', '00') + " 30", "", (1, 3, 4), 2048 | 256 | 512 | 1024),
+            # (traced shadows are the window's, like soft particles: with eyes and one mode there are none; on Apple
+            # Vision Pro in VR over "off" the window is the other side, so its traced forms are built beside the layer's)
+            ("role-every-form", entries('1111111111111111', '00') + " 30", "", (1, 3, 4),
+             2048 | 256 | 512 | 1024 | VISION | ENTERED),
+            ("role-traced-shadow-vision-vr", entries('1111111111111111', '00') + " 18", "", (1, 2, 2),
+             2048 | 256 | VISION | ENTERED),
+            ("role-traced-shadow-eyes", entries('1111111111111111', '00') + " 18", "", (1, 1, 1), 2048 | 256 | 1024),
+            # (the class: a form derived from the last frame's state instead of the mode in effect. A launch into
+            # head-tracked stereo warms before any frame, when the last frame's mode reads off: no traced forms)
+            ("role-traced-shadow-stereo-before-any-frame", entries('1111111111111111', '00') + " 18", "", (1, 1, 1),
+             2048 | 256 | 8192),
+            ("role-traced-shadow-vision-head-configured", entries('1111111111111111', '00') + " 18", "", (1, 1, 1),
+             2048 | 256 | 8192 | VISION),
             ("role-none-listed", entries('1111111111111111', '00'), "", (1, 1, 1), 2048 | 256 | 512 | 1024),
             # ROLES 34 an additive draw in the view's HDR phase, into the scene's color (4096: HDR in force)
             ("role-hdr-gain", entries('1111111111111111', '00').replace("0 1 2 3 15 0 0", "1 1 1 0 15 0 0") + " 34", "",
@@ -610,8 +691,18 @@ int main(int argc, char **argv) {
                 del flags[1:]
                 if local:
                     (records / "testmap.txt").write_text(local)
+                mode = flags[0] if flags else 0
+                if mode & STEREO_FLAGS:
+                    soft, stereo_list = STEREO_SIDE[name]
+                else:
+                    # no stereo anywhere in the case: the soft forms follow the setting (2), Metal (not 16) and the
+                    # GPU (not 128), and the stereo list is not asked for
+                    soft, stereo_list = int(bool(mode & 2) and not mode & (16 | 128)), 0
+                if not defines:
+                    soft = 0  # (the desktop build prepares no host program)
                 subprocess.run([str(binary), str(bundle_file), str(records),
-                                *(str(value) for value in expected), *(str(value) for value in flags)], check=True)
+                                *(str(value) for value in expected), str(mode), str(soft), str(stereo_list)], check=True)
+        assert not set(STEREO_SIDE) - {case[0] for case in cases}, "STEREO_SIDE names a case that does not exist"
 
 
 if __name__ == "__main__":

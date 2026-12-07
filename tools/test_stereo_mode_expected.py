@@ -32,9 +32,13 @@ static int entered;
 static const char *config_string(const char *key) { assert(!strcmp(key, "display.stereo")); return configured_name; }
 /* fake: returns whether the probe has entered VR */
 static int host_stereo_entered(void) { return entered; }
+/* fake: the probe is an Apple Vision Pro when it says so */
+static int vision;
+static int halo_host_visionos(void) { return vision; }
 static int stereo_configured = -1;
 static const char *const mode_names[] = {"off", "head", "screen", "side_by_side"};
-""" + "".join(probe_source.function(STEREO, name) for name in ("stereo_entered_now", "mode_from_name", "halo_stereo_mode_expected")) + r"""
+""" + "".join(probe_source.function(STEREO, name) for name in ("stereo_entered_now", "stereo_can_enter", "mode_from_name", "stereo_mode_configured", "halo_stereo_mode_expected",
+                                                         "halo_stereo_modes_reachable")) + r"""
 int main(void) {
     /* display.stereo names head and no frame has begun (stereo_configured is still unread): head */
     configured_name = "head";
@@ -57,6 +61,29 @@ int main(void) {
     stereo_configured = HALO_STEREO_HEAD;
     configured_name = "off";
     assert(halo_stereo_mode_expected() == HALO_STEREO_HEAD);
+    /* the modes a map can be played in. Where the player cannot enter VR: the next frame's alone */
+    {
+        int modes[2] = { -1, -1 };
+        stereo_configured = -1;
+        configured_name = "off";
+        assert(halo_stereo_modes_reachable(modes) == 1 && modes[0] == HALO_STEREO_OFF);
+        configured_name = "screen";
+        assert(halo_stereo_modes_reachable(modes) == 1 && modes[0] == HALO_STEREO_SCREEN);
+        /* on Apple Vision Pro with display.stereo off: the window and head-tracked stereo, whichever side the
+        player is on now */
+        vision = 1;
+        configured_name = "off";
+        for (entered = 0; entered < 2; entered++)
+            assert(halo_stereo_modes_reachable(modes) == 2 && modes[0] == HALO_STEREO_OFF && modes[1] == HALO_STEREO_HEAD);
+        /* and a mode display.stereo names is the only one: entering and leaving keep it */
+        configured_name = "head";
+        for (entered = 0; entered < 2; entered++)
+            assert(halo_stereo_modes_reachable(modes) == 1 && modes[0] == HALO_STEREO_HEAD);
+        configured_name = "side_by_side";
+        entered = 1;
+        assert(halo_stereo_modes_reachable(modes) == 1 && modes[0] == HALO_STEREO_SIDE_BY_SIDE);
+        entered = 0;
+    }
     puts("stereo mode expected: ok");
     return 0;
 }
@@ -75,4 +102,10 @@ def test_the_frame_takes_its_mode_from_the_same_function():
     assert "halo_stereo_mode_entered" not in called and "host_stereo_entered" not in called
     # and the warm-up asks the same function, not the last frame's mode
     device = ROOT / "port/linux/src/d3d8_device.c"
-    probe_source.assert_reaches(device, "stereo_hud_layer_expected", "halo_stereo_mode_expected", depth=1)
+    # through the one function that says every mode the map can be played in, which each warm-up gate asks
+    assert "halo_stereo_mode_expected" in probe_source.called_names(probe_source.body(STEREO, "halo_stereo_modes_reachable"))
+    for gate in ("stereo_hud_layer_expected", "soft_particles_expected", "traced_shadows_expected"):
+        probe_source.assert_reaches(device, gate, "halo_stereo_modes_reachable", depth=2)
+    for name in ("stereo_hud_layer_expected", "soft_particles_expected", "traced_shadows_expected", "stereo_reachable_any"):
+        called = probe_source.called_names(probe_source.body(device, name))
+        assert "halo_host_visionos" not in called and "halo_stereo_mode_expected" not in called, name

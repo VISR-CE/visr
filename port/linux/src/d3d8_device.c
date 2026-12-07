@@ -3439,20 +3439,32 @@ unsigned long halo_traced_shadows_releases(void)
 	return traced_shadows.releases;
 }
 
-/* whether the settings and the device trace object shadows: what a frame checks (traced_shadows_frame_on), and what
-a map's warm-up builds the traced forms of its pipelines for (halo_shader_list_warm) */
+/* whether this device's host can trace object shadows at all (the settings aside) */
+static BOOL traced_shadows_host_ready(void)
+{
+#ifdef HALO_ILP32
+	return host_traced_shadows_ready(config_boolean("debug.traced_shadows_any_gpu") ? 1 : 0) != 0;
+#else
+	return FALSE;
+#endif
+}
+
+/* Where object shadows are traced: Metal, the setting, a host that can trace, and no stereo (stereo_mode: the
+frame's for a draw, a mode the map can be played in for a warm-up; eyes: the frame has them). One answer for the
+frame's check (traced_shadows_wanted) and for the warm-up that builds the traced forms (traced_shadows_expected),
+as soft particles have (soft_particles_possible). */
+static BOOL traced_shadows_possible(int stereo_mode, BOOL eyes)
+{
+	return device.gl_ready && shader_dialect.msl && config_scene_boolean("display.traced_shadows", CONFIG_SCENE_GAMEPLAY) &&
+		stereo_mode == HALO_STEREO_OFF && !eyes && traced_shadows_host_ready();
+}
+
+/* whether the settings and the device trace object shadows in this frame: what a frame checks (traced_shadows_frame_on) */
 static BOOL traced_shadows_wanted(void)
 {
 	const struct halo_stereo_frame *stereo = halo_stereo_frame();
-	BOOL on = device.gl_ready && shader_dialect.msl && config_scene_boolean("display.traced_shadows", CONFIG_SCENE_GAMEPLAY) &&
-		stereo->mode == HALO_STEREO_OFF && !stereo->eye_count;
 
-#ifdef HALO_ILP32
-	on = on && host_traced_shadows_ready(config_boolean("debug.traced_shadows_any_gpu") ? 1 : 0) != 0;
-#else
-	on = FALSE;
-#endif
-	return on;
+	return traced_shadows_possible(stereo->mode, stereo->eye_count != 0);
 }
 
 static BOOL traced_shadows_frame_on(void)
@@ -6394,32 +6406,48 @@ A form keeps its line's roles, kind included: the draw it is made for carries ex
 target or eye), so the backend knows the pipeline in the draw's role and a derived form's draw is never one in a new
 role, which would be recorded and sent as a line of its own. Where the form is drawn is said beside them
 (GPU_PIPELINE_PLAIN_TARGET). Returns how many it sent to the warm-up. */
-/* Whether the stereo mode can change while a map is played: on Apple Vision Pro the player enters VR from the
-window and leaves it again at any time (halo_stereo_mode_entered), and nowhere else. A map's warm-up builds its
-forms once, so there it builds them for both sides of that change: what is built for the mode at the warm-up alone
-compiles at the first draw after the player crosses over. */
-static BOOL stereo_mode_can_change_in_play(void)
+/* Whether a rule about the stereo mode (soft_particles_possible, traced_shadows_possible) holds in any mode the map
+can be played in (halo_stereo_modes_reachable). A map's warm-up builds its forms once, so it builds them for every
+such mode: what is built for the mode at the warm-up alone compiles at its first draw after the player enters or
+leaves VR. With one mode the frame's eyes count as they do at a draw; with two, each side is asked as it is when
+drawn there, and the side without stereo has no eyes. */
+static BOOL stereo_reachable_any(BOOL (*possible)(int stereo_mode, BOOL eyes))
 {
-	return halo_host_visionos() != 0;
+	int modes[2];
+	int count = halo_stereo_modes_reachable(modes), index;
+	BOOL eyes = count == 1 && halo_stereo_frame()->eye_count != 0;
+
+	for (index = 0; index < count; index++)
+		if (possible(modes[index], eyes))
+			return TRUE;
+	return FALSE;
 }
 
-/* Whether the map's HUD and UI draws will go into stereo's HUD layer while it is played: a stereo mode is the one
-the next frame will be in (halo_stereo_mode_expected), or the player can enter one. Not the last frame's mode or
-eyes: a launch's and its first map's warm-ups run before any frame has begun, when the last frame's mode still reads
-"off", and the layer's forms have to be built by the time a frame does have eyes. */
+/* a mode with eyes, whose HUD and UI draws go into stereo's HUD layer */
+static BOOL stereo_mode_has_hud_layer(int stereo_mode, BOOL eyes)
+{
+	return stereo_mode != HALO_STEREO_OFF || eyes;
+}
+
+/* Whether the map's HUD and UI draws will go into stereo's HUD layer while it is played: the frame has two eyes, or
+a mode the map can be played in is a stereo mode. Not the last frame's mode: a launch's and its first map's warm-ups
+run before any frame has begun, when the last frame's mode still reads "off", and the layer's forms have to be built
+by the time a frame does have eyes. */
 static BOOL stereo_hud_layer_expected(void)
 {
-	return halo_stereo_frame()->eye_count == 2 || halo_stereo_mode_expected() != HALO_STEREO_OFF ||
-		stereo_mode_can_change_in_play();
+	return halo_stereo_frame()->eye_count == 2 || stereo_reachable_any(stereo_mode_has_hud_layer);
 }
 
-/* Whether soft particle edges will be drawn while the map is played: the draw's own rule (soft_particles_possible)
-for the mode the next frame will be in, or for the window a player in VR can leave to. */
+/* whether soft particle edges will be drawn while the map is played: the draw's own rule, in any mode it can be played in */
 static BOOL soft_particles_expected(void)
 {
-	if (stereo_mode_can_change_in_play())
-		return soft_particles_possible(HALO_STEREO_OFF, FALSE);
-	return soft_particles_possible(halo_stereo_mode_expected(), halo_stereo_frame()->eye_count != 0);
+	return stereo_reachable_any(soft_particles_possible);
+}
+
+/* whether object shadows will be traced while the map is played: the frame's own rule, in any mode it can be played in */
+static BOOL traced_shadows_expected(void)
+{
+	return stereo_reachable_any(traced_shadows_possible);
 }
 
 /* HDR light sources' form of a pipeline the warm-up built (a listed line or one of its forms): the flags its draw
@@ -6453,7 +6481,7 @@ static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record 
 {
 	unsigned roles = record->description.roles;
 	unsigned long made = 0;
-	BOOL traced = traced_shadows_wanted();
+	BOOL traced = traced_shadows_expected();
 	struct gpu_pipeline_description form;
 	struct nv2a_pixel_shader_key key;
 

@@ -166,7 +166,7 @@ def front_end(tmp_path):
     return compile_harness(tmp_path, "front-end", FRONT_END, {
         "/*@release@*/": probe_source.function_in(source, "traced_shadows_release"),
         "/*@releases@*/": probe_source.function_in(source, "halo_traced_shadows_releases"),
-        "/*@frame_on@*/": probe_source.function_in(source, "traced_shadows_wanted") + "\n" + probe_source.function_in(source, "traced_shadows_frame_on"),
+        "/*@frame_on@*/": "\n".join(probe_source.function_in(source, name) for name in ("traced_shadows_host_ready", "traced_shadows_possible", "traced_shadows_wanted")) + "\n" + probe_source.function_in(source, "traced_shadows_frame_on"),
     })
 
 
