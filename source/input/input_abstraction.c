@@ -69,7 +69,7 @@ symbols in this file:
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
 #include "halo_keyboard.h" /* port */
-#include "gamepad_latch.h" /* port */
+#include "input_hold.h" /* port */
 
 /* ---------- constants */
 
@@ -210,7 +210,7 @@ static struct
 	long reload_down_time;
 } keyboard_controls[MAXIMUM_GAMEPADS];
 
-/* port: a press a screen took does not reach the player's controls (port/linux/include/gamepad_latch.h): the pad's
+/* port: a press a screen took does not reach the player's controls (port/linux/include/input_hold.h): the pad's
 buttons are held out by one input_hold per controller, in the one place the pad becomes the player's controls, under
 the one test of whether a screen holds the player's input (ui_widgets_hold_player_input). Every screen that returns to
 play, every player and every input that reaches the pad (a controller, Escape mapped to B) is covered. The original

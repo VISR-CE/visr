@@ -1,4 +1,4 @@
-/* A press a screen took stays out of the player's controls until let go of (port/linux/include/gamepad_latch.h).
+/* A press a screen took stays out of the player's controls until let go of (port/linux/include/input_hold.h).
 The rows are the game's own: the pad's buttons (input.h) and the keyboard's actions (halo_keyboard.h). Each poll is
 played as the main loop plays it: input_hold_apply is given the poll's bytes and whether a screen holds the input,
 and what it leaves is what the controls see. */
@@ -12,7 +12,7 @@ typedef int boolean;
 typedef short int16;
 #include "input/input.h"
 #include "halo_keyboard.h"
-#include "../../linux/include/gamepad_latch.h"
+#include "../../linux/include/input_hold.h"
 
 #define A _gamepad_analog_button_a
 #define B _gamepad_analog_button_b
@@ -103,7 +103,8 @@ int main(void)
 	see(&hold, with(RIGHT_TRIGGER, -1), ROWS, 1, 1);
 	assert(!see(&hold, with(RIGHT_TRIGGER, -1), ROWS, 0, 1).down[RIGHT_TRIGGER]);
 
-	/* the keyboard's actions: Space picks RESUME and is also jump; a held movement key goes on */
+	/* the keyboard: Space picks RESUME and is also jump; a held movement key goes on. The rows here are the action
+indices of halo_keyboard.h; the real code latches scancodes (xinput_sdl.c), the same rows of bytes to the latch */
 	memset(&hold, 0, sizeof(hold));
 	see(&hold, with(HALO_KEYBOARD_MOVE_FORWARD, -1), NUMBER_OF_HALO_KEYBOARD_ACTIONS, 0, 1);
 	see(&hold, with(HALO_KEYBOARD_MOVE_FORWARD, -1), NUMBER_OF_HALO_KEYBOARD_ACTIONS, 1, 1);
