@@ -3346,6 +3346,8 @@ void rasterizer_transparent_geometry_group_draw(
 							pixel32 background_pixel;
 							pixel32 flash_pixel;
 							pixel32 tint_pixel;
+							/* port: the blend constant, the tint but under a camouflage */
+							pixel32 blend_pixel;
 							real vsh_constants__texscale[3][4];
 							long result;
 
@@ -3436,6 +3438,42 @@ void rasterizer_transparent_geometry_group_draw(
 									&flash_color);
 								tint_pixel = real_a_rgb_color_to_pixel32(meter_brightness, &meter->tint_color);
 							}
+							blend_pixel = tint_pixel;
+
+							/* port: a meter on a camouflaged object fades with the camouflage, as the generic, chicago
+							and glass shaders above do (the original has no fade here, and a full camouflage left the
+							meter drawn at full strength). The blend is source*S + destination*D; the faded one is
+							source*S*fade + destination*(1 - fade*(1 - D)), which is the meter at fade 1 and the
+							destination alone at fade 0. S and D come from the blend constant, or in tint mode 2 from
+							the combiner's alpha (the tint's or the background's transparency). */
+							if (group->effect_type == _render_model_effect_type_active_camouflage)
+							{
+								real fade = PIN(1.0f - group->effect_intensity, 0.0f, 1.0f);
+								real_rgb_color faded_color;
+
+								if (TEST_FLAG(meter->flags, _shader_transparent_meter_flag_tint_mode_2_bit))
+								{
+									faded_color.red = PIN(meter_brightness*meter->tint_color.red, 0.0f, 1.0f)*fade;
+									faded_color.green = PIN(meter_brightness*meter->tint_color.green, 0.0f, 1.0f)*fade;
+									faded_color.blue = PIN(meter_brightness*meter->tint_color.blue, 0.0f, 1.0f)*fade;
+									blend_pixel = real_a_rgb_color_to_pixel32(0.0f, &faded_color);
+									tint_pixel = real_a_rgb_color_to_pixel32(
+										1.0f - fade*(1.0f - PIN(meter->meter_transparency, 0.0f, 1.0f)),
+										&faded_color);
+									background_pixel = real_a_rgb_color_to_pixel32(
+										1.0f - fade*(1.0f - PIN(meter->background_transparency, 0.0f, 1.0f)),
+										&meter->background_color);
+								}
+								else
+								{
+									faded_color.red = 1.0f - fade*(1.0f - PIN(meter->tint_color.red, 0.0f, 1.0f));
+									faded_color.green = 1.0f - fade*(1.0f - PIN(meter->tint_color.green, 0.0f, 1.0f));
+									faded_color.blue = 1.0f - fade*(1.0f - PIN(meter->tint_color.blue, 0.0f, 1.0f));
+									blend_pixel = real_a_rgb_color_to_pixel32(
+										PIN(meter_brightness, 0.0f, 1.0f)*fade,
+										&faded_color);
+								}
+							}
 
 							rasterizer_set_texture(
 								0,
@@ -3478,7 +3516,7 @@ void rasterizer_transparent_geometry_group_draw(
 								TEST_FLAG(meter->flags,
 									_shader_transparent_meter_flag_tint_mode_2_bit) ?
 									D3DBLEND_SRCALPHA : D3DBLEND_CONSTANTCOLOR);
-							SetRenderStateSmart(D3DRS_BLENDCOLOR, tint_pixel);
+							SetRenderStateSmart(D3DRS_BLENDCOLOR, blend_pixel);
 							SetRenderStateSmart(D3DRS_BLENDOP, D3DBLENDOP_ADD);
 							SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
 							rasterizer_set_vertex_shader_permutation(
