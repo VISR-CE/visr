@@ -114,3 +114,65 @@ def test_negative_controls_fail(tmp_path, mutation):
     with source.mutating(MENU, before, after):
         result = run(tmp_path, 'mutant')
     assert result.returncode == 1 and 'FAIL' in result.stdout, (mutation, result.stdout + result.stderr)
+
+
+# The rows above assume a profile is being edited. The main menu's SETTINGS opens the hub in the profile picker's
+# place and begins no editing, and neither does BACK from the hub's PROFILES picker (Dec 6, the second cause): every
+# settings screen opened as a screen begins player 1's profile when none is being edited.
+TAGS = ROOT / 'port/linux/game/menu_tags.c'
+OPENED_PROBE = r'''
+#include <stdio.h>
+#include <string.h>
+typedef char boolean;
+static int editing, begins, have_profile = 1;
+static int *player_ui_get_edit_player_profile(void) { return editing ? &editing : NULL; }
+/* fake: player 1's profile begins, when there is one */
+boolean pc_menu_profile_edit_begin(void) { begins++; editing = have_profile; return (boolean)have_profile; }
+/* fake: nothing to keep */
+void platform_log(const char *format, ...) { }
+/* FUNCTIONS */
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
+int main(void)
+{
+    menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
+    CHECK(editing && begins == 1);
+    menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
+    CHECK(begins == 1); /* (the profile being edited stays: the picker's choice) */
+    editing = 0;
+    menu_settings_screen_opened("ui\\shell\\main_menu\\main_menu");
+    CHECK(!editing && begins == 1);
+    menu_settings_screen_opened("pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen");
+    CHECK(editing && begins == 2);
+    editing = 0; have_profile = 0;
+    menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
+    CHECK(!editing && begins == 3);
+    return 0;
+}
+'''
+
+
+def run_opened(tmp_path, name='opened'):
+    if not cc.available():
+        pytest.skip('A C compiler is required for the settings screen probe')
+    functions = '\n'.join((source.function(MENU, 'pc_menu_settings_screen_opened'),
+                           source.function(TAGS, 'menu_settings_screen_opened')))
+    probe, binary = tmp_path / f'{name}.c', tmp_path / name
+    probe.write_text(OPENED_PROBE.replace('/* FUNCTIONS */', functions))
+    cc.build([probe], output=binary, std='gnu11', relaxed=['unused-function'], sanitize=True)
+    return subprocess.run([str(binary)], capture_output=True, text=True)
+
+
+def test_settings_screens_open_with_a_profile_being_edited(tmp_path):
+    source.assert_reaches(TAGS, 'pc_menu_screen_open', 'menu_settings_screen_opened')
+    result = run_opened(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_settings_screen_negative_controls_fail(tmp_path):
+    with source.mutating(MENU, 'if (!pc_menu_profile_edit_begin())', 'if (0)'):
+        result = run_opened(tmp_path, 'mutant')
+    assert result.returncode == 1 and 'FAIL' in result.stdout, result.stdout + result.stderr
+    with source.mutating(TAGS, 'menu_settings_screen_opened(target);', ''):
+        with source.mutating(TAGS, 'menu_settings_screen_opened(name);', ''):
+            with pytest.raises(AssertionError):
+                source.assert_reaches(TAGS, 'pc_menu_screen_open', 'menu_settings_screen_opened')

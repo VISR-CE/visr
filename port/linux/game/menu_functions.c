@@ -633,6 +633,20 @@ boolean pc_menu_profile_edit_begin(void)
 	return TRUE;
 }
 
+/* a settings screen opened as a screen (menu_tags.c's pc_menu_screen_open):
+the main menu's SETTINGS opens the hub in the profile picker's place, and
+BACK from the hub's PROFILES picker reopens it, and neither begins editing a
+profile, so the profile's rows (CONTROLLER SETUP's, the mouse's) had nothing
+to read or save to. The profile being edited stays; with none, player 1's
+begins. */
+void pc_menu_settings_screen_opened(void)
+{
+	if (player_ui_get_edit_player_profile())
+		return;
+	if (!pc_menu_profile_edit_begin())
+		platform_log("menus: settings opened with no profile to edit");
+}
+
 /* the game's own function of the name (as its tags name it), run for the
 widget: for ours of a name of the game's, which do more than it */
 static boolean game_function(char const *name, struct widget_instance *widget, struct event_record *event,

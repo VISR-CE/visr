@@ -3805,6 +3805,17 @@ static boolean menu_screen_in_hub_flow(char const *name)
 		!strncmp(name, errors, sizeof(errors) - 1) || !strncmp(name, xbox_errors, sizeof(xbox_errors) - 1);
 }
 
+/* a settings screen (the hub and its pages) is shown with a profile being edited: its profile rows read and save
+that profile (menu_functions.c) */
+static void menu_settings_screen_opened(char const *name)
+{
+	static char const settings[] = "pc\\xbox\\settings\\";
+	extern void pc_menu_settings_screen_opened(void);
+
+	if (!strncmp(name, settings, sizeof(settings) - 1))
+		pc_menu_settings_screen_opened();
+}
+
 long pc_menu_screen_open(long tag_index, char const *requested_name, boolean root)
 {
 	boolean from_hub;
@@ -3844,10 +3855,15 @@ long pc_menu_screen_open(long tag_index, char const *requested_name, boolean roo
 	ends with a screen outside the hub's own (the main menu and the rest). */
 	if (from_hub && menu_screen_in_hub_flow(name))
 		menu_hub_open = TRUE;
-	if (!target) return tag_index;
+	if (!target)
+	{
+		menu_settings_screen_opened(name);
+		return tag_index;
+	}
 	replacement = tag_loaded(UI_WIDGET_DEFINITION_TAG, target);
 	if (replacement == NONE) return tag_index;
 	platform_log("menus: screen %s -> %s", name, target);
+	menu_settings_screen_opened(target);
 	return replacement;
 }
 
