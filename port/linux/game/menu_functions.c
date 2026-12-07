@@ -489,8 +489,10 @@ static boolean setting_load(struct widget_instance *widget)
 		return FALSE;
 	if (!setting_text(setting->setting, current, sizeof(current), FALSE))
 	{
-		/* (a change to the row is then refused and logged: setting_apply_now) */
+		/* the row shows its first value, as the engine made it, and a change to it is refused, logged and put
+		back (setting_apply_now) */
 		setting->loaded_index = NONE;
+		widget->parameters.list.selected_index = 0;
 		platform_log("menus: could not read %s for its row", setting->setting);
 		return FALSE;
 	}
@@ -1557,11 +1559,13 @@ static boolean setting_apply_now(struct widget_instance *spinner, struct pc_menu
 	if (index < 0 || index >= setting->value_count || index == loaded)
 		return TRUE;
 	/* a row whose value never read (setting_load: no profile being edited, a
-	setting the build does not have) has nothing it can save to: refused and
-	logged, never shown as changed while nothing was written */
+	setting the build does not have) has nothing it can save to: refused,
+	logged and put back on the value it showed, so it never shows a change
+	that was not written */
 	if (loaded == NONE)
 	{
 		platform_log("menus: %s not saved: its row never read its value", setting->setting);
+		spinner->parameters.list.selected_index = 0;
 		return FALSE;
 	}
 	if (!setting_changed_save(spinner, setting))

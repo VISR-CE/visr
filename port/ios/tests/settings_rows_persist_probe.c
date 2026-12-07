@@ -206,6 +206,8 @@ int main(void)
 		if (!strncmp(setting->setting, "profile.", 8))
 		{
 			profile_rows++;
+			short shown;
+
 			edit_index = NONE;
 			last_log[0] = 0;
 			if (setting_load(&spinner) || !strstr(last_log, setting->setting))
@@ -215,11 +217,19 @@ int main(void)
 				failures++;
 				continue;
 			}
-			spinner.parameters.list.selected_index = (short)((wanted + 1) % setting->value_count);
+			shown = spinner.parameters.list.selected_index;
+			spinner.parameters.list.selected_index = (short)((shown + 1) % setting->value_count);
 			last_log[0] = 0;
 			if (setting_apply_now(&spinner, setting) || !strstr(last_log, setting->setting))
 			{
 				printf("FAIL %s (%s): with no profile, a change is dropped without a refusal\n", row->widget,
+					setting->setting);
+				failures++;
+				continue;
+			}
+			if (spinner.parameters.list.selected_index != shown)
+			{
+				printf("FAIL %s (%s): with no profile, the refused change still shows\n", row->widget,
 					setting->setting);
 				failures++;
 				continue;

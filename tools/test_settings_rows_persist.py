@@ -103,8 +103,11 @@ MUTATIONS = {
     'no profile save after a change': ('if (!strncmp(setting->setting, "profile.", 8) && !profile_save_now())',
                                        'if (0)'),
     'a row that never read drops its change silently': (
-        'platform_log("menus: %s not saved: its row never read its value", setting->setting);\n\t\treturn FALSE;',
+        'platform_log("menus: %s not saved: its row never read its value", setting->setting);\n'
+        '\t\tspinner->parameters.list.selected_index = 0;\n\t\treturn FALSE;',
         'return TRUE;'),
+    'a refused change still shows on its row': ('spinner->parameters.list.selected_index = 0;\n\t\treturn FALSE;',
+                                                'return FALSE;'),
     'a profile setting the table lost': ('{ "profile.autocenter", 3, FALSE },', ''),
     'a config write that goes nowhere': ('return config_write(name, value);', 'return TRUE;'),
 }
