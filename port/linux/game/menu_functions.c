@@ -4708,8 +4708,34 @@ static void map_tabs_remember(void)
 	config_write("game.map_source", halo_map_tabs_name(HALO_MAP_TABS_SOURCE, map_tabs.group[HALO_MAP_TABS_SOURCE].selected));
 }
 
-static char const *scenario_name(char const *path);
-static short campaign_level_of(char const *map_name);
+/* a scenario's name without its path */
+static char const *scenario_name(char const *path)
+{
+	char const *name = strrchr(path, '\\');
+	char const *slash = strrchr(path, '/');
+
+	if (slash && (!name || slash > name))
+		name = slash;
+	return name ? name + 1 : path;
+}
+
+/* the campaign level whose scenario a path or name is (a network co-op
+game's map), else NONE */
+static short campaign_level_of(char const *map_name)
+{
+	short level;
+
+	/* (a Custom Edition map, custom_maps\a30, is never one) */
+	if (custom_edition_level_name(map_name))
+		return NONE;
+	for (level = 0; level < NUMBER_OF_SINGLE_PLAYER_LEVELS; level++)
+	{
+		if (!_stricmp(scenario_name(main_get_solo_level_name(level)), scenario_name(map_name)))
+			return level;
+	}
+	return NONE;
+}
+
 
 /* The entry of a kind whose map this is, else NONE. A Custom Edition map (a custom_maps\ level name) is told by its
 display index, a stock one by its scenario name (a game's map is a path or just a name, as lobby_map_show reads it),
@@ -5054,34 +5080,6 @@ static boolean browser_initialize(struct widget_instance *screen, struct event_r
 	if (multiplayer.mode == _multiplayer_mode_server_browser && !browser_join_big.returning)
 		lobby_browser_begin();
 	return ui_widget_port_browse(screen, event, widget_deleted);
-}
-
-/* a scenario's name without its path */
-static char const *scenario_name(char const *path)
-{
-	char const *name = strrchr(path, '\\');
-	char const *slash = strrchr(path, '/');
-
-	if (slash && (!name || slash > name))
-		name = slash;
-	return name ? name + 1 : path;
-}
-
-/* the campaign level whose scenario a path or name is (a network co-op
-game's map), else NONE */
-static short campaign_level_of(char const *map_name)
-{
-	short level;
-
-	/* (a Custom Edition map, custom_maps\a30, is never one) */
-	if (custom_edition_level_name(map_name))
-		return NONE;
-	for (level = 0; level < NUMBER_OF_SINGLE_PLAYER_LEVELS; level++)
-	{
-		if (!_stricmp(scenario_name(main_get_solo_level_name(level)), scenario_name(map_name)))
-			return level;
-	}
-	return NONE;
 }
 
 /* a game's type as the browsers and lobby show it: its engine's name, or

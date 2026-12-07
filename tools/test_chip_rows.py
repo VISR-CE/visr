@@ -281,7 +281,6 @@ def map_tabs_program():
     path = ROOT / 'port/linux/game/menu_functions.c'
     production = '\n'.join([source.function(ROOT / 'source/interface/ui_widget.c', 'ui_widget_port_draws_focus'),
                             source.function(path, 'focus_child'), source.function(path, 'focus_chain'),
-                            source.function(path, 'scenario_name'), source.function(path, 'campaign_level_of'),
                             source.function(path, 'map_kind_display_index'),
                             source.region(path, 'chip rows'), source.region(path, 'map tabs')])
     return MAP_TABS_HARNESS.replace('/* PRODUCTION */', production)
