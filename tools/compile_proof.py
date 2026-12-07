@@ -43,26 +43,29 @@ SCENES = {
 MODES = ("hardcore", "classic", "enhanced")
 # the variants a recording of the shared lists runs every mode in: mono and stereo (--shared)
 SHARED_VARIANTS = ("base", "stereo")
-# name: (settings, the modes it applies to; None for all)
+MONO, STEREO, BOTH = ("mono",), ("stereo",), ("mono", "stereo")
+# name: (settings, the modes it applies to; None for all, what its frames are drawn in: without stereo, in stereo,
+# or both in one run). The last is what a recording of the shared lists counts the case as (tools/shader_lists.py
+# merge-shared), said here and not guessed from a setting's name
 VARIANTS = {
-    "base": ([], None),
-    "stereo": (['display.stereo="side_by_side"'], None),
+    "base": ([], None, MONO),
+    "stereo": (['display.stereo="side_by_side"'], None, STEREO),
     # (Apple Vision Pro, or its simulator: the head-tracked view, whose HUD is a layer of its own)
-    "head": (['display.stereo="head"', "display.immersive=true"], None),
+    "head": (['display.stereo="head"', "display.immersive=true"], None, STEREO),
     # (the same, entered while the game runs: debug.test_theater_reopen enters, leaves and enters again every 900
     # polls, so the space opens in play and again after the first opening's pipelines exist)
-    "head-late": (['display.stereo="head"', "display.immersive=false", "debug.test_theater_reopen=true"], None),
+    "head-late": (['display.stereo="head"', "display.immersive=false", "debug.test_theater_reopen=true"], None, STEREO),
     # (the headset as it ships: display.stereo off, the game in the window, and the player enters VR while it runs,
     # which turns the mode to head-tracked stereo in play; leaves, and enters again)
-    "head-entered": (["display.immersive=false", "debug.test_theater_reopen=true"], None),
-    "fxaa": (['display.anti_aliasing="fxaa"'], ("classic", "enhanced")),
-    "smaa": (['display.anti_aliasing="smaa"'], ("classic", "enhanced")),
-    "msaa4": (['display.anti_aliasing="msaa4x"'], ("classic", "enhanced")),
-    "precision16": (["display.scene_precision=16"], ("classic", "enhanced")),
-    "dynamic": (["display.dynamic_resolution=true", "display.render_height=1080"], ("classic", "enhanced")),
-    "metalfx": (['display.upscaler="metalfx"', "display.render_height=720"], ("classic", "enhanced")),
-    "traced": (["display.traced_shadows=true", "display.traced_lights=2"], ("enhanced",)),
-    "crt": (["display.crt_effect=true"], ("hardcore",)),
+    "head-entered": (["display.immersive=false", "debug.test_theater_reopen=true"], None, BOTH),
+    "fxaa": (['display.anti_aliasing="fxaa"'], ("classic", "enhanced"), MONO),
+    "smaa": (['display.anti_aliasing="smaa"'], ("classic", "enhanced"), MONO),
+    "msaa4": (['display.anti_aliasing="msaa4x"'], ("classic", "enhanced"), MONO),
+    "precision16": (["display.scene_precision=16"], ("classic", "enhanced"), MONO),
+    "dynamic": (["display.dynamic_resolution=true", "display.render_height=1080"], ("classic", "enhanced"), MONO),
+    "metalfx": (['display.upscaler="metalfx"', "display.render_height=720"], ("classic", "enhanced"), MONO),
+    "traced": (["display.traced_shadows=true", "display.traced_lights=2"], ("enhanced",), MONO),
+    "crt": (["display.crt_effect=true"], ("hardcore",), MONO),
 }
 
 

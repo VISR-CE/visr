@@ -253,6 +253,25 @@ def test_a_recording_set_may_span_proof_folders_and_a_headset_run_is_stereo(tmp_
             shader_lists.proof_cases(shared_proof(tmp_path / "idle", [("a30-idle", "classic", "head-late")]))] == [("classic", "stereo")]
 
 
+def test_a_variant_says_what_it_draws_in_and_the_merge_reads_that(tmp_path):
+    """the class: coverage guessed from a setting's name. The headset's shipped path has no display.stereo setting
+    (VR is entered in play), and was counted as mono alone. Each variant says what its frames are drawn in"""
+    from tools import compile_proof
+    for name, variant in compile_proof.VARIANTS.items():
+        assert len(variant) == 3 and variant[2] in (compile_proof.MONO, compile_proof.STEREO, compile_proof.BOTH), name
+    # (a variant with a display.stereo setting draws in stereo, whatever else it says)
+    for name, (settings, _modes, draws) in compile_proof.VARIANTS.items():
+        if any(setting.startswith("display.stereo=") for setting in settings):
+            assert draws == compile_proof.STEREO, name
+    entered = shared_proof(tmp_path / "entered", [("a10", mode, "head-entered") for mode in compile_proof.MODES])
+    cases = shader_lists.proof_cases(entered)
+    assert sorted({(mode, kind) for mode, kind, _case in cases}) == sorted(
+        (mode, kind) for mode in compile_proof.MODES for kind in ("mono", "stereo"))
+    # so a run of it in every mode is a whole recording set, and each case's lists are read once
+    assert shader_lists.shared_coverage_missing(cases) == []
+    assert shader_lists.merge_shared([entered], tmp_path / "lists") == {"shared": 3}
+
+
 def test_the_plain_merge_leaves_a_shared_lists_new_lines_out_and_merges_the_maps(tmp_path, capsys):
     """the way around the check: a run's folder merged by hand. The maps' lists are merged, the shared list's new
     lines are not, and the merge says so; a shared list already holding the lines is no change"""

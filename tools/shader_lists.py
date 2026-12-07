@@ -97,7 +97,8 @@ def shared_names():
 
 def proof_cases(folder):
     """a compile proof folder's cases as (graphics mode, "mono" or "stereo", the case's folder), from the names
-    tools/compile_proof.py gives them (SCENE-MODE-VARIANT); a folder that is not a proof's has none"""
+    tools/compile_proof.py gives them (SCENE-MODE-VARIANT) and what its variant table says the variant draws in
+    (a case that draws both ways is listed once for each); a folder that is not a proof's has none"""
     try:
         import compile_proof
     except ImportError:
@@ -107,8 +108,7 @@ def proof_cases(folder):
         for mode in compile_proof.MODES:
             scene, separator, variant = case.name.partition(f"-{mode}-")
             if separator and scene in compile_proof.SCENES and variant in compile_proof.VARIANTS:
-                stereo = any(setting.startswith("display.stereo=") for setting in compile_proof.VARIANTS[variant][0])
-                found.append((mode, "stereo" if stereo else "mono", case))
+                found += [(mode, kind, case) for kind in compile_proof.VARIANTS[variant][2]]
     return found
 
 
@@ -136,7 +136,7 @@ def merge_shared(folders, lists=LISTS):
                  + ", ".join(f"{mode} {kind}" for mode, kind in missing)
                  + " (record with tools/compile_proof.py --shared)")
     proofs = {case.parent for _mode, _kind, case in cases}
-    sources = [case / "runner/shader-lists" for _mode, _kind, case in cases]
+    sources = list(dict.fromkeys(case / "runner/shader-lists" for _mode, _kind, case in cases))
     sources += [recorded_lists(folder)[0].parent for folder in folders if folder not in proofs]
     with tempfile.TemporaryDirectory(prefix="visr-shader-lists-shared-") as temporary:
         deltas = []
