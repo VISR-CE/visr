@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from probekit import cc, source
+from probekit import cc, menu_screens, source
 
 ROOT = Path(__file__).resolve().parents[1]
 MENU = ROOT / 'port/linux/game/menu_functions.c'
@@ -149,16 +149,8 @@ static boolean campaign_profile(short controller, struct player_profile *profile
 void platform_log(const char *format, ...) { logs++; }
 /* FUNCTIONS */
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
-int main(int argc, char **argv)
+int main(void)
 {
-    if (argc > 2)
-    {
-        /* the predicates, for names from the assets: one line per name */
-        for (int index = 2; index < argc; index++)
-            printf("%d\n", !strcmp(argv[1], "settings") ? menu_screen_is_settings(argv[index]) :
-                menu_screen_in_hub_flow(argv[index]));
-        return 0;
-    }
     menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
     CHECK(edit_index == player_one && begins == 1);
     menu_settings_screen_opened("ui\\shell\\main_menu\\main_menu");
@@ -187,8 +179,7 @@ def opened_probe(tmp_path, name='opened'):
     if not cc.available():
         pytest.skip('A C compiler is required for the settings screen probe')
     functions = '\n'.join((source.function(MENU, 'pc_menu_profile_edit_begin'),
-                           *(source.function(TAGS, f) for f in (
-                               'menu_screen_is_settings', 'menu_screen_in_hub_flow', 'menu_settings_screen_opened'))))
+                           *(source.function(TAGS, f) for f in ('menu_screen_is_settings', 'menu_settings_screen_opened'))))
     probe, binary = tmp_path / f'{name}.c', tmp_path / name
     probe.write_text(OPENED_PROBE.replace('/* PREFIX */', source.macro(TAGS, 'PC_MENU_TAG_PREFIX'))
                      .replace('/* FUNCTIONS */', functions))
@@ -198,14 +189,6 @@ def opened_probe(tmp_path, name='opened'):
 
 def run_opened(tmp_path, name='opened'):
     return subprocess.run([str(opened_probe(tmp_path, name))], capture_output=True, text=True)
-
-
-def screen_predicate(tmp_path, predicate, names, name='predicate'):
-    """menu_tags.c's predicate ('settings': `menu_screen_is_settings`, 'hub': `menu_screen_in_hub_flow`), compiled,
-    for each tag name."""
-    result = subprocess.run([str(opened_probe(tmp_path, name)), predicate, *names], capture_output=True, text=True,
-                            check=True)
-    return dict(zip(names, (line == '1' for line in result.stdout.split())))
 
 
 def test_settings_screens_open_with_a_profile_being_edited(tmp_path):
@@ -268,7 +251,9 @@ def profile_row_screens():
 def test_every_screen_with_a_profile_row_begins_editing(tmp_path):
     screens = profile_row_screens()
     assert len(screens) >= 3 and set(EDITING_BEGUN_ELSEWHERE) <= set(screens), sorted(screens)
-    covered = screen_predicate(tmp_path, 'settings', sorted(screens))
+    if not cc.available():
+        pytest.skip('A C compiler is required for the settings screen predicate')
+    covered = menu_screens.screen_predicate(tmp_path, 'settings', sorted(screens))
     missing = [s for s in screens if not covered[s] and s not in EDITING_BEGUN_ELSEWHERE]
     assert not missing, f'screens showing profile rows that begin no editing: {missing}'
 

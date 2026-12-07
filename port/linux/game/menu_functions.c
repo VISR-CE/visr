@@ -79,6 +79,7 @@ their handlers open opens.
 #include "player_input_profile.h"
 #include "halo_menus.h"
 #include "halo_menu_meta.h"
+#include "menu_edit_begin.h"
 #include "halo_network_version.h"
 #include "halo_network_join.h"
 #include "halo_network_content.h"

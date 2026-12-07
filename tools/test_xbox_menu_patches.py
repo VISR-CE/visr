@@ -9,6 +9,10 @@ from pathlib import Path
 import re
 from xml.etree import ElementTree as ET
 
+import pytest
+
+from probekit import cc, menu_screens
+
 ROOT = Path(__file__).resolve().parents[1]
 MENUS = ROOT / "port/assets/menus/xbox"
 MP = "ui\\shell\\main_menu\\multiplayer_type_select\\"
@@ -267,8 +271,8 @@ def test_back_from_a_screen_opened_in_the_hub_flow_reaches_the_screen_below(tmp_
     profile page's rows open must keep the flow, or BACK from it lands on the hub (reported on the Duo: BACK from a
     profile's setting went to SETTINGS). Walks the profile page's patch rows through menu_tags.c's
     `menu_screen_in_hub_flow`, compiled."""
-    from test_settings_rows_persist import screen_predicate
-
+    if not cc.available():
+        pytest.skip("A C compiler is required for the hub flow predicate")
     always = [s.replace("\\\\", "\\") for s in re.findall(
         r'\{"([^"]+)", "pc\\\\xbox\\\\settings\\\\settings_screen"\}',
         (ROOT / "port/linux/include/menu_equivalence.h").read_text())]
@@ -276,12 +280,13 @@ def test_back_from_a_screen_opened_in_the_hub_flow_reaches_the_screen_below(tmp_
     patch = next(p for p in table() if p.get("screen", "").endswith("player_profile_edit_screen"))
     opened = ["pc\\" + r.get("open").replace("/", "\\") for r in rows(patch) if r.get("open")]
     assert len(opened) >= 5
-    in_flow = screen_predicate(tmp_path, "hub", always + opened)
+    in_flow = menu_screens.screen_predicate(tmp_path, "hub", always + opened)
     for screen in always:
         assert in_flow[screen], f"{screen} is not in the hub flow"
     for name in opened:
         assert in_flow[name], f"BACK from {name} would leave the hub flow"
-    assert not screen_predicate(tmp_path, "hub", ["pc\\xbox\\main_menu\\x"], "outside")["pc\\xbox\\main_menu\\x"]
+    outside = "pc\\xbox\\main_menu\\x"
+    assert not menu_screens.screen_predicate(tmp_path, "hub", [outside], "outside")[outside]
 
 
 def patched_row_widgets():

@@ -40,6 +40,7 @@ no screen pauses the game (a network game's clock runs on).
 #include "menu_equivalence.h"
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
+#include "menu_edit_begin.h"
 #include "../../runtime/menu_picture_upscaled.h"
 
 #include <stdlib.h>
@@ -3818,8 +3819,6 @@ static boolean menu_screen_in_hub_flow(char const *name)
 that profile (menu_functions.c's pc_menu_profile_edit_begin) */
 static void menu_settings_screen_opened(char const *name)
 {
-	extern boolean pc_menu_profile_edit_begin(boolean keep_picked);
-
 	if (menu_screen_is_settings(name) && !pc_menu_profile_edit_begin(TRUE))
 		platform_log("menus: settings opened with no profile to edit");
 }
@@ -3936,8 +3935,6 @@ char const *pc_menu_debug_screen_name(
 	char const *open)
 {
 	static char name[300];
-	extern boolean pc_menu_profile_edit_begin(boolean keep_picked);
-	extern boolean pc_menu_gametype_edit_begin(void);
 
 	if (strchr(open, '\\'))
 	{
