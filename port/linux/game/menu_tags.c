@@ -4118,20 +4118,12 @@ short pc_menu_string_index(
 }
 
 /* Named network transitions use the current input just like pc_menu_screen_open;
-these map-select and pregame screens are not in the equivalence table. */
+these map-select and pregame screens are not in the equivalence table. The disc's own pregame, ENLISTED PLAYERS, is
+retired: pc_menu_screen_open's always-table (menu_equivalence.h) turns it into the lobby for every opener, so this
+maps nothing. */
 char const *pc_menus_screen(
 	char const *name)
 {
-	static char const pregame[] =
-		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen";
-	/* (the generated lobby, for every network game: system link included, whose pregame is the lobby too. The
-	disc's own, ENLISTED PLAYERS, held four machines of four players and is retired) */
-	static char const lobby[] = "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen";
-
-	/* (the game's own screen name, but the lobby, which has the invites, the password and the players to add) */
-	if (menu_tags.loaded && !strcmp(name, pregame) &&
-		tag_loaded(UI_WIDGET_DEFINITION_TAG, lobby) != NONE)
-		return lobby;
 	return name;
 }
 

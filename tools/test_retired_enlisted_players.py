@@ -20,9 +20,9 @@ def pc_menus_screen():
 
 
 def test_the_pregame_is_the_lobby_whatever_the_mode():
+    """one route decides it: the always-table (`menu_equivalence.h`), so `pc_menus_screen` names no screen"""
     body = pc_menus_screen()
-    probe_source.assert_reaches('port/linux/game/menu_tags.c', 'pc_menus_screen', 'lobby')
-    assert not re.search(r'\blan\b|multiplayer_lan', body)
+    assert not re.search(r'pregame|lobby|\blan\b|multiplayer_lan', body)
     for path in (TAGS, FUNCTIONS):
         assert not re.search(r'pc_menu_multiplayer_lan', path.read_text(encoding='utf-8')), path
 

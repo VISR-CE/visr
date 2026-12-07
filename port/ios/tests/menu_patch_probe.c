@@ -1269,7 +1269,8 @@ static void check_apple(boolean tvos)
 		for (pad = 0; pad < 2; pad++)
 		{
 			input_pad = pad;
-			check(!strcmp(pc_menus_screen(pregame), lobby) && pc_menus_screen(postgame) == postgame,
+			check(pc_menu_screen_open(NONE, pregame, TRUE) == tag_loaded(UI_WIDGET_DEFINITION_TAG, lobby) &&
+				pc_menus_screen(postgame) == postgame,
 				"every network game's pregame is the generated lobby whatever the input (pad %d)", pad);
 		}
 		input_pad = 1;
