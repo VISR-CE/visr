@@ -151,6 +151,8 @@ symbols in this file:
 #include "interface/hud_definitions.h"
 #include "interface/hud_draw.h"
 #include "bitmaps/bitmap_color_conversion.h"
+/* port: real_alpha_to_pixel32_pinned; without its declaration the call passes its float as a double */
+#include "bitmaps/bitmaps_inlines.h"
 #include "bitmaps/bitmap_group.h"
 #include "effects/decals.h"
 #include "game/game_globals.h"
