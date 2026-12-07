@@ -59,13 +59,14 @@ static void check_settled(struct halo_ui_chip_row const *row, struct halo_map_ta
 	int customs = halo_map_tabs_campaign(row) ? context->custom_campaign : context->custom_multiplayer;
 	unsigned families = offered_families(entry, hosted_campaign), sources = offered_sources(entry);
 
-	check(halo_ui_chip_row_valid(row) || !(sources & 1u), "the row's invariants hold");
+	check(halo_ui_chip_row_valid(row), "the row's invariants hold, in every entry with any custom maps or none");
 	for (tab = 0; tab < 2; tab++)
 		check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_FAMILY, tab) == ((families >> tab) & 1u),
 			"a family can be chosen exactly when the entry offers it");
 	check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_SOURCE, HALO_MAP_TABS_CUSTOM) ==
-		(customs > 0 && ((sources >> HALO_MAP_TABS_CUSTOM) & 1u)),
-		"CUSTOM is enabled exactly when the entry offers it and the family chosen has custom maps");
+		(((sources >> HALO_MAP_TABS_CUSTOM) & 1u) && (customs > 0 || !(sources & 1u << HALO_MAP_TABS_ORIGINAL))),
+		"CUSTOM is enabled exactly when the entry offers it and the family chosen has custom maps, or it is the entry's "
+		"only source (the custom campaign entry with its maps gone: an empty list)");
 	check(halo_ui_chip_tab_enabled(row, HALO_MAP_TABS_SOURCE, HALO_MAP_TABS_ORIGINAL) ==
 		((sources >> HALO_MAP_TABS_ORIGINAL) & 1u), "ORIGINAL is enabled exactly when the entry offers it");
 	check((families >> row->group[HALO_MAP_TABS_FAMILY].selected) & 1u, "the family selected is one the entry offers");
@@ -96,9 +97,6 @@ static void check_contexts(void)
 		struct halo_ui_chip_row row;
 		int tab, customs;
 
-		/* (LOAD LEVEL shows its CUSTOM CAMPAIGN card only with custom campaign maps) */
-		if (entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN && !counts[campaign])
-			continue;
 		/* the start: remembered where the entry offers it, settled; else the entry's first tabs (MULTIPLAYER and
 		ORIGINAL for a host with nothing remembered) */
 		halo_map_tabs_start(&row, &context, family, source);
@@ -179,6 +177,15 @@ static void check_load_level(void)
 		for (card = 0; card <= HALO_LOAD_LEVEL_LEVELS; card++)
 			check(halo_load_level_card_is_custom(card, customs) == (customs > 0 && card == HALO_LOAD_LEVEL_LEVELS),
 				"the card is the last, after every level");
+		/* a rescan: the count is the cards now; a selection on a card that is gone falls back to the first level */
+		for (card = -1; card <= HALO_LOAD_LEVEL_LEVELS + 1; card++)
+		{
+			int selected = card;
+
+			check(halo_load_level_settle(&selected, customs) == halo_load_level_cards(customs), "the count is now's");
+			check(selected == (card >= 0 && card < halo_load_level_cards(customs) ? card : 0),
+				"a selection stays where its card is, else goes to the first level");
+		}
 	}
 }
 

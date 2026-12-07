@@ -1505,7 +1505,8 @@ typedef char verify_single_player_level_data_size[
 /* port: LOAD LEVEL's CUSTOM CAMPAIGN card (port/linux/game/menu_functions.c) */
 short ui_widget_port_load_level_cards(void);
 boolean ui_widget_port_load_level_card_is_custom(short card);
-boolean ui_widget_port_load_level_card_open(struct widget_instance *list, boolean *widget_deleted);
+int ui_widget_port_load_level_card_choose(struct widget_instance *list, short *card, short *cards,
+	boolean *widget_deleted);
 struct persistent_game_difficulty
 {
 	short value;
@@ -4372,11 +4373,20 @@ static boolean solo_level_set_next_map_name(
 	list_widget = widget;
 	result = FALSE;
 	/* port: LOAD LEVEL's CUSTOM CAMPAIGN card opens the Map screen on the custom campaign maps (its difficulty step
-	follows there), in the place of the difficulty menu this list opens */
-	if (ui_widget_port_load_level_card_is_custom(list_widget->data3C.selected_index))
+	follows there), in the place of the difficulty menu this list opens; with its maps gone since the list opened, the
+	card hides and the selection falls back to the first level */
 	{
-		ui_widget_port_load_level_card_open(list_widget, widget_deleted);
-		return FALSE;
+		short card = (short)list_widget->data3C.selected_index;
+		short cards = (short)list_widget->generated_count;
+		int chosen = ui_widget_port_load_level_card_choose(list_widget, &card, &cards, widget_deleted);
+
+		if (chosen == FALSE)
+		{
+			list_widget->data3C.selected_index = card;
+			list_widget->generated_count = cards;
+		}
+		if (chosen != NONE)
+			return FALSE;
 	}
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 724, list_widget->data3C.selected_index >= 0 && list_widget->data3C.selected_index < 10, "I don't think this is the solo level list widget");
 	switch (player_spawn_count)

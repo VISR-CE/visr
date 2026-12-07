@@ -11,7 +11,8 @@ screen's code (port/linux/game/menu_functions.c) applies them, and port/ios/test
   (MULTIPLAYER only) and LOAD LEVEL's CUSTOM CAMPAIGN card (the family group hidden on CAMPAIGN, CUSTOM only). A tab the
   entry does not offer is grayed, as CUSTOM is with no custom maps; only a host's CREATE remembers the choice.
 - CUSTOM is enabled when the chosen family has custom maps; a family chosen with none while CUSTOM is selected selects
-  ORIGINAL (halo_ui_chip_row_settle).
+  ORIGINAL (halo_ui_chip_row_settle). An entry that offers CUSTOM alone (the custom campaign entry) keeps it with
+  none, the maps gone since its card was drawn: an empty list, whose empty line shows and where BACK leaves.
 - The family chip only filters the list: the map chosen still decides whether the hosted game is co-op, and the map's
   family is checked against the chip (halo_map_tabs_family_agrees) when it is chosen.
 - The starting selection is the last one made (game.map_family and game.map_source); a remembered CUSTOM that is
@@ -94,6 +95,17 @@ static inline int halo_load_level_cards(int custom_campaign_maps)
 	return HALO_LOAD_LEVEL_LEVELS + (custom_campaign_maps > 0 ? 1 : 0);
 }
 
+/* LOAD LEVEL's cards after a rescan of the custom maps: their count, and the selection, which falls back to the first
+level when the card it was on is gone (the last custom campaign map removed while the list was open) */
+static inline int halo_load_level_settle(int *selected, int custom_campaign_maps)
+{
+	int cards = halo_load_level_cards(custom_campaign_maps);
+
+	if (*selected < 0 || *selected >= cards)
+		*selected = 0;
+	return cards;
+}
+
 /* whether a LOAD LEVEL card is CUSTOM CAMPAIGN */
 static inline int halo_load_level_card_is_custom(int card, int custom_campaign_maps)
 {
@@ -128,19 +140,21 @@ static inline int halo_map_tabs_campaign(struct halo_ui_chip_row const *row)
 }
 
 /* Which tabs are enabled, from the context: the families the entry offers, and its sources, CUSTOM only when the
-family chosen has custom maps; a selected tab that is disabled now moves to its group's first enabled one (the family
-first, so the source follows the family it settles on). Returns a bit for each group whose selection moved. */
+family chosen has custom maps (or when it is all the entry offers: its list is empty then); a selected tab that is
+disabled now moves to its group's first enabled one (the family first, so the source follows the family it settles
+on). Returns a bit for each group whose selection moved. */
 static inline unsigned halo_map_tabs_apply(struct halo_ui_chip_row *row, struct halo_map_tabs_context const *context)
 {
-	unsigned moved;
+	unsigned moved, sources;
 
 	row->hidden = context->family_hidden ? 1u << HALO_MAP_TABS_FAMILY : 0u;
 	row->group[HALO_MAP_TABS_FAMILY].enabled = context->families & 3u;
 	row->group[HALO_MAP_TABS_SOURCE].enabled = 0u;
 	moved = halo_ui_chip_row_settle(row);
-	row->group[HALO_MAP_TABS_SOURCE].enabled = context->sources & (1u << HALO_MAP_TABS_ORIGINAL |
+	sources = context->sources & (1u << HALO_MAP_TABS_ORIGINAL |
 		((halo_map_tabs_campaign(row) ? context->custom_campaign : context->custom_multiplayer) > 0 ?
 		1u << HALO_MAP_TABS_CUSTOM : 0u));
+	row->group[HALO_MAP_TABS_SOURCE].enabled = sources ? sources : context->sources & 3u;
 	return moved | halo_ui_chip_row_settle(row);
 }
 

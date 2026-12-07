@@ -2875,10 +2875,27 @@ boolean ui_widget_port_load_level_card_is_custom(short card)
 	return halo_load_level_card_is_custom(card, custom_edition_maps_count(TRUE));
 }
 
-/* (ui_widget_event_handler_functions.c) A on the card: the Map screen, on CAMPAIGN and CUSTOM alone */
-boolean ui_widget_port_load_level_card_open(struct widget_instance *list, boolean *widget_deleted)
+/* (ui_widget_event_handler_functions.c) A on LOAD LEVEL's card *card of *cards. A level's is the game's own: NONE. On
+the card the custom maps are looked at again: with its maps still there it opens the Map screen on CAMPAIGN and CUSTOM
+alone (TRUE); with them gone since the list opened, the card hides and the selection falls back to the first level
+(*cards and *card as they are now, halo_load_level_settle; FALSE). */
+int ui_widget_port_load_level_card_choose(struct widget_instance *list, short *card, short *cards,
+	boolean *widget_deleted)
 {
-	return ui_widget_port_map_list_open(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_SCREEN_NAME, list, widget_deleted);
+	int selected = *card;
+
+	if (*card < HALO_LOAD_LEVEL_LEVELS)
+		return NONE;
+	custom_edition_maps_look_again();
+	*cards = (short)halo_load_level_settle(&selected, custom_edition_maps_count(TRUE));
+	if (selected != *card)
+	{
+		*card = (short)selected;
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return FALSE;
+	}
+	ui_widget_port_map_list_open(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_SCREEN_NAME, list, widget_deleted);
+	return TRUE;
 }
 
 /* (ui_widget.c) the card's caption (0) and words (1), from the generated string list */
