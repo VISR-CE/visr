@@ -1,3 +1,38 @@
+## visr-v0.6.25 (2026-12-08)
+
+### Summary
+
+- Save your controller settings from the pause menu, then finish or leave a level. Your settings should stay as you saved them instead of reverting.
+- Close the pause menu with B and check that your character no longer melees as play resumes.
+- Dismiss screens with Space, Esc, or a click and check that you don't jump, act, or fire when play resumes.
+- Open the scores screen or the on-screen keyboard, press buttons, then return to play. Those presses shouldn't trigger any actions.
+- Hold a trigger or a movement key through a screen. It should keep working the moment play resumes.
+- Send your game to the background during a multiplayer match, then bring it back. Check that the "game is in the background," "is back," and "did not come back in time" notices show the correct player name and number of seconds.
+
+iCloud Saves is new and starts off. To try it, sign in to iCloud on each device, then turn on iCloud Saves under Network Setup in the game's profile settings (on iPhone, iPad and Apple Vision Pro also on VISR's page in the Settings app). It takes effect at the next launch.
+
+VISR automatically sends missing shader descriptions and device model information to improve loading. Reports exclude gameplay and personal file names. Apple's upload service attaches an account-specific identifier. Shader diagnostics are required in builds with shader uploads enabled.
+
+VISR automatically sends game performance data to improve the game. Reports exclude names, chat, and personal file names. Apple's upload service attaches an account-specific identifier. Performance diagnostics are required in builds with performance reports enabled. Sharing this data is part of testing; leaving the beta stops it.
+
+### Full changelog
+
+### fix
+
+- **profiles**: a pause-menu controller save now updates the local player's profile record — `player_ui_save_profile` wrote the file only, so `player_profile_save_last_level_played` and `player_profile_save_level_completed` put the old controller settings back at the next level; adds the `profile_save_record` harness test to `linux-compile.yml`
+- **input**: a press a screen takes no longer reaches the player's controls — closing the pause menu with B melee'd, or Space/Esc/a click jumped, acted or fired, as play resumed; `gamepad_latch.h` holds one `input_hold` per pad, keyboard and mouse that latches only what was pressed while a screen was up, applied where the pad becomes controls (`input_abstraction_update`, under `ui_widgets_hold_player_input`, now also true for the scores and the on-screen keyboard on every pad) and where the platform reads keys and mouse; what was already held through the screen, like a trigger or movement key, resumes at once
+- **network**: declare `usnprintf` where the away notice formats its text — `network_away.c` called the variadic `usnprintf` through an implicit declaration, which passes the player name and the seconds in registers while the function reads them from the stack, so the "game is in the background", "is back" and "did not come back in time" notices were built from whatever the stack held
+
+### refactor
+
+- **input**: rename `gamepad_latch.h` to `input_hold.h` (the pad, keys and mouse all use it), check `INPUT_HOLD_MAX` against the mouse buttons too, and say in the probe that its keyboard rows are action indices while the real code latches scancodes
+
+### test
+
+- **profiles**: drop the unread write counter from the `profile_save_record` harness test — clang's `-Wunused-but-set-global` rejected it under `-Werror` in `linux-compile.yml`
+- **saves**: relax gcc's `-Wformat-truncation` in the saved game reader probe — the probe's fixed-size path buffer made `-Werror` fail the Linux gcc build of `tools/test_saved_game_reader.py`, which uses `save_test_source` rather than clang
+- **input**: build `test_input_hold.py` without `probekit`, which this release line lacks — the probe compiles with the plain C compiler and the wiring check reads the function bodies directly
+
 ## visr-v0.6.24 (2026-12-03)
 
 ### Summary
