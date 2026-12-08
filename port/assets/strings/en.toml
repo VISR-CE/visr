@@ -147,8 +147,8 @@ s3 = "10 MINUTES"
 s4 = "15 MINUTES"
 
 [xbox.main_menu_multiplayer_type_select_game_options_edit.xbox_main_menu_multiplayer_type_select_game_options_edit_koth_team_play_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.main_menu_multiplayer_type_select_game_options_edit.xbox_main_menu_multiplayer_type_select_game_options_edit_labels]
 score_to_win = "SCORE TO WIN:"
@@ -173,8 +173,8 @@ s3 = "10"
 s4 = "15"
 
 [xbox.main_menu_multiplayer_type_select_game_options_edit.xbox_main_menu_multiplayer_type_select_game_options_edit_team_play_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.main_menu_multiplayer_type_select_game_options_edit.xbox_main_menu_multiplayer_type_select_game_options_edit_time_limit_spinner]
 s0 = "NONE"

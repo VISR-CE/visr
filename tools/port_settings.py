@@ -33,6 +33,8 @@ def apply_now_spinner_handlers():
 PE = "main_menu/settings_select/player_setup/player_profile_edit"
 YES_NO = [("YES", "true"), ("NO", "false")]
 ON_OFF = [("ON", "true"), ("OFF", "false")]
+# the state words of a switch row VISR draws (decision S1): the spinner's strings, first word = the on state
+SWITCH_WORDS = ["ON", "OFF"]
 SENSITIVITIES = [(f"{value:g}", f"{value:g}") for value in (0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4)]
 VOLUMES = [(str(step), f"{step / 10:g}") for step in range(11)]
 
@@ -1214,7 +1216,7 @@ def _game_options() -> list:
                                                        "25 MINUTES", "30 MINUTES", "45 MINUTES"], None, None)
     rows.append((f"{base}/op_time_limit", None, 1))
     for key in ("team_play", "koth_team_play"):
-        extra += _hosting_spinner(base, key, 2, ["YES", "NO"], None, None)
+        extra += _hosting_spinner(base, key, 2, SWITCH_WORDS, None, None)
         rows.append((f"{base}/op_{key}", None, 2))
     # the teams and HUD: its own screen, the friendly-fire state on the row
     screen = f"{MT}/teams_hud_edit/teams_hud_screen"

@@ -164,8 +164,8 @@
     "file": "main_menu.multiplayer_type_select.game_options_edit.xml",
     "name": "koth_team_play_spinner",
     "strings": [
-      "YES",
-      "NO"
+      "ON",
+      "OFF"
     ],
     "kind": 1,
     "on_index": 0,
@@ -204,8 +204,8 @@
     "file": "main_menu.multiplayer_type_select.game_options_edit.xml",
     "name": "team_play_spinner",
     "strings": [
-      "YES",
-      "NO"
+      "ON",
+      "OFF"
     ],
     "kind": 1,
     "on_index": 0,
