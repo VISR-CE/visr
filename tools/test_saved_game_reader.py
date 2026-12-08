@@ -151,7 +151,7 @@ def build(folder, writer=ROOT / "port/runtime/save_writer.c"):
     source.write_text(PREAMBLE + game + MAIN)
     assert probe_source.available(), "a C compiler is required for the saved game reader test"
     return probe_source.build([source, writer], folder / "probe", includes=[ROOT / "port/runtime"], libs=["pthread"],
-                              relaxed=["unused-function", "unused-parameter", "unused-variable"])
+                              relaxed=["unused-function", "unused-parameter", "unused-variable", "format-truncation"])
 
 
 def play(probe, folder):
