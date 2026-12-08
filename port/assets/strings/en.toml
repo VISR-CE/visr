@@ -486,8 +486,8 @@ odd_man_out = "ODD MAN OUT:"
 suicide_penalty = "SUICIDE PENALTY:"
 
 [xbox.main_menu_multiplayer_type_select_respawn_options_edit.xbox_main_menu_multiplayer_type_select_respawn_options_edit_odd_man_out_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.main_menu_multiplayer_type_select_respawn_options_edit.xbox_main_menu_multiplayer_type_select_respawn_options_edit_respawn_time_growth_spinner]
 s0 = "NONE"
@@ -605,8 +605,8 @@ text = "BACK"
 text = "INVITE"
 
 [xbox.main_menu_multiplayer_type_select_teams_hud_edit.xbox_main_menu_multiplayer_type_select_teams_hud_edit_autobalance_spinner]
-s0 = "NO"
-s1 = "YES"
+s0 = "OFF"
+s1 = "ON"
 
 [xbox.main_menu_multiplayer_type_select_teams_hud_edit.xbox_main_menu_multiplayer_type_select_teams_hud_edit_friendly_fire_penalty_spinner]
 s0 = "NONE"
@@ -644,8 +644,8 @@ green_triangles_will_appear_over_f13744 = "Green triangles will appear over the 
 your_teammates_will_only_be_deno_5c8d39 = "Your teammates will only be denoted by the color of\\ntheir armor."
 
 [xbox.main_menu_multiplayer_type_select_teams_hud_edit.xbox_main_menu_multiplayer_type_select_teams_hud_edit_indicator_options_friends_on_screen_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.main_menu_multiplayer_type_select_teams_hud_edit.xbox_main_menu_multiplayer_type_select_teams_hud_edit_indicator_options_players_on_radar_spinner]
 s0 = "ALL"
@@ -834,8 +834,8 @@ text = "MAP WEAPONS:"
 text = "STARTING EQUIPMENT:"
 
 [xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_map_weapons]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_spawn_weapons]
 custom = "CUSTOM"
@@ -1106,8 +1106,8 @@ captures_to_win = "CAPTURES TO WIN:"
 time_limit = "TIME LIMIT:"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_captures_to_win]
 1 = "1"
@@ -1117,12 +1117,12 @@ no = "NO"
 15 = "15"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_single_flag]
 off = "OFF"
@@ -1159,8 +1159,8 @@ score_to_win = "SCORE TO WIN:"
 team_play = "TEAM PLAY:"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_cap_oddball]
 you_will_have_no_special_abiliti_4850df = "You will have no special abilities while carrying the\\nball."
@@ -1244,8 +1244,8 @@ reverse_tag = "REVERSE TAG"
 juggernaut = "JUGGERNAUT"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_speed_with_ball]
 normal = "NORMAL"
@@ -1347,12 +1347,12 @@ kills_to_win = "KILLS TO WIN:"
 team_play = "TEAM PLAY:"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_vehicle_options_edit_cap_vehicle_options]
 vehicles_will_not_respawn = "Vehicles will not respawn."
@@ -1895,8 +1895,8 @@ press_a_key_a_mouse_button_or_tu_3e4db1 = "Press a key, a mouse button, or turn 
 text = "MOUSE SETUP"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_autocenter_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_autocenter_spinner_advanced]
 s0 = "ON"
@@ -1911,8 +1911,8 @@ s4 = "SWAP B, R STICK"
 s5 = "BUMPER JUMPER"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_flight_inversion_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_flight_inversion_spinner_advanced]
 s0 = "ON"
@@ -1949,8 +1949,8 @@ s0 = "ON"
 s1 = "OFF"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_invert_look_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_invert_look_spinner_advanced]
 s0 = "ON"
@@ -2091,8 +2091,8 @@ slow_and_drag_the_view_along_wit_ccedca = "Slow and drag the view along with a t
 in_first_person_turn_the_view_th_17a6eb = "In first person, turn the view the moment the\\nmouse moves, not up to two ticks later."
 
 [xbox.settings_mouse_settings.xbox_settings_mouse_settings_invert_mouse_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.settings_mouse_settings.xbox_settings_mouse_settings_labels]
 horizontal_sensitivity = "HORIZONTAL SENSITIVITY:"

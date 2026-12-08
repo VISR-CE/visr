@@ -2368,6 +2368,24 @@ def layout_geometry(documents):
                     c.set('y', str(LEGEND_Y))
 
 
+def switch_words(documents):
+    """Every two-value YES/NO list in the menus (a spinner's `strings`, a `<strings>` list some row reads through
+    `string_list`) is a switch, and a switch reads ON or OFF (decision S1): the words come from
+    `port_settings.SWITCH_WORDS`, the one place they are written. The disc's lists are converted here; the catalog
+    entries are renumbered from the new text when the file is written, so their ids follow the words."""
+    words = dict(zip(('YES', 'NO'), port_settings.SWITCH_WORDS))
+    for root in documents.values():
+        for spinner in root.iter('widget'):
+            strings = spinner.get('strings')
+            if strings in ('YES|NO', 'NO|YES'):
+                spinner.set('strings', '|'.join(words[w] for w in strings.split('|')))
+        for strings in root.iter('strings'):
+            entries = strings.findall('string')
+            if sorted(e.get('text') for e in entries) == ['NO', 'YES']:
+                for entry in entries:
+                    entry.set('text', words[entry.get('text')])
+
+
 def browser_error_layout(documents):
     root = documents['main_menu.multiplayer_type_select.join_game.xml']
     shared = documents['multiplayer.shared.xml']
@@ -2587,9 +2605,6 @@ def add_advanced_clones(documents):
         row.set('name', f'xbox/settings/gamepad_setup/op_{key}_advanced')
         spinner = deepcopy(next(w for w in gamepad if w.get('name') == f'xbox/settings/gamepad_setup/{key}_spinner'))
         spinner.set('name', f'xbox/settings/gamepad_setup/{key}_spinner_advanced')
-        # a switch's state word is ON or OFF, as on the Xbox's advanced rows; the words live here, in the catalog
-        if spinner.get('strings') == 'YES|NO':
-            spinner.set('strings', 'ON|OFF')
         for part in row.findall('child'):
             if part.get('widget', '').endswith(f'{key}_spinner'):
                 part.set('widget', f'xbox/settings/gamepad_setup/{key}_spinner_advanced')
@@ -3175,6 +3190,7 @@ def generate(assets=MENUS):
                 adjusted.add(id(row))
                 make_row_tall(row, bitmaps, documents, selected)
     add_advanced_clones(documents)
+    switch_words(documents)
     tall_disc_rows(documents)
     tall_patch_widgets(documents, bitmaps)
     native_header_sizes(documents, assets)

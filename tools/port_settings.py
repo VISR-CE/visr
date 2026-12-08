@@ -31,10 +31,9 @@ def apply_now_spinner_handlers():
 
 
 PE = "main_menu/settings_select/player_setup/player_profile_edit"
-YES_NO = [("YES", "true"), ("NO", "false")]
-ON_OFF = [("ON", "true"), ("OFF", "false")]
-# the state words of a switch row VISR draws (decision S1): the spinner's strings, first word = the on state
+# the state words of a switch row (decision S1), the one place they are written: the on state first
 SWITCH_WORDS = ["ON", "OFF"]
+ON_OFF = list(zip(SWITCH_WORDS, ("true", "false")))
 SENSITIVITIES = [(f"{value:g}", f"{value:g}") for value in (0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4)]
 VOLUMES = [(str(step), f"{step / 10:g}") for step in range(11)]
 
@@ -127,7 +126,7 @@ SCREENS = {
              "How fast the view turns side to side for the\nmouse's movement.", None),
             ("VERTICAL SENSITIVITY:", "profile.mouse_vertical_sensitivity", [("SAME", "0")] + SENSITIVITIES,
              "How fast the view turns up and down; Same\nturns it as fast as side to side.", None),
-            ("INVERT VERTICAL AXIS:", "profile.invert_mouse", YES_NO,
+            ("INVERT VERTICAL AXIS:", "profile.invert_mouse", ON_OFF,
              "Moving the mouse forward looks down.", None),
             ("AIM ASSIST:", "profile.mouse_aim_assist", ON_OFF,
              "Slow and drag the view along with a target while\naiming with the mouse, as with a controller.", None),
@@ -206,10 +205,10 @@ SCREENS = {
         "rows": [
             ("LOOK SENSITIVITY:", "profile.look_sensitivity", [(str(step), str(step)) for step in range(1, 11)],
              "How fast the right stick turns the view.", None),
-            ("INVERT LOOK:", "profile.invert_look", YES_NO, "Pushing the right stick up looks down.", None),
-            ("INVERT FLIGHT:", "profile.flight_inversion", YES_NO,
+            ("INVERT LOOK:", "profile.invert_look", ON_OFF, "Pushing the right stick up looks down.", None),
+            ("INVERT FLIGHT:", "profile.flight_inversion", ON_OFF,
              "Flying vehicles pitch as aircraft do: pushing up\nflies down.", None),
-            ("AUTO-CENTER LOOK:", "profile.autocenter", YES_NO,
+            ("AUTO-CENTER LOOK:", "profile.autocenter", ON_OFF,
              "Level the view while walking.", None),
             ("BUTTON LAYOUT:", "profile.button_preset",
              [("DEFAULT", "0"), ("SWAP TRIGGERS", "1"), ("SWAP A, L TRIGGER", "2"), ("SWAP B, L TRIGGER", "3"),
@@ -1268,7 +1267,7 @@ def _respawn_options() -> list:
     penalty = ["NONE", "5 SECONDS", "10 SECONDS", "15 SECONDS"]
     rows, extra = [], []
     for index, (key, strings) in enumerate((("respawn_time", seconds), ("respawn_time_growth", penalty),
-                                            ("odd_man_out", ["YES", "NO"]), ("suicide_penalty", penalty))):
+                                            ("odd_man_out", SWITCH_WORDS), ("suicide_penalty", penalty))):
         extra += _hosting_spinner(base, key, index, strings, None, None)
         rows.append((f"{base}/op_{key}", None, index))
     extra += _strings(f"{base}/labels", ["RESPAWN TIME:", "RESPAWN TIME GROWTH:", "ODD MAN OUT:", "SUICIDE PENALTY:"])
@@ -1308,10 +1307,10 @@ def _teams_hud() -> list:
     for index, (key, strings) in enumerate((
             ("friendly_fire", ["OFF", "ON", "SHIELD ONLY", "EXPLOSIVES ONLY"]),
             ("friendly_fire_penalty", ["NONE", "5 SECONDS", "10 SECONDS", "15 SECONDS"]),
-            ("autobalance", ["NO", "YES"]),
+            ("autobalance", SWITCH_WORDS[::-1]),
             ("indicator_options_radar display", ["MOTION TRACKER", "NAV POINTS", "NONE"]),
             ("indicator_options_players_on_radar", ["ALL", "FRIENDS", "NO"]),
-            ("indicator_options_friends_on_screen", ["YES", "NO"]))):
+            ("indicator_options_friends_on_screen", SWITCH_WORDS))):
         extra += _hosting_spinner(base, key, index, strings, None, None)
         rows.append((f"{base}/op_{key}", None, index))
     # (a row's name must not end in "_screen", which the layout checks read as a screen's)
@@ -1798,7 +1797,7 @@ def _coop() -> list:
 
 
 def _item_options_extras() -> list:
-    """Item Options' rows of the port's: the map's weapons (YES or NO), and
+    """Item Options' rows of the port's: the map's weapons (ON or OFF), and
     the loadout, CATEGORY (the weapon set) or CUSTOM (each player's primary
     and secondary weapons)"""
     base = "main_menu/settings_select/multiplayer_setup/item_options_edit"
@@ -1833,7 +1832,7 @@ def _item_options_extras() -> list:
                                                       ("height", 22), ("string_list", f"{base}/item_options_labels"),
                                                       ("string_index", 9), ("font", "ui\\large_ui"),
                                                       ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
-    lines += _strings(f"{base}/var_map_weapons", ["YES", "NO"])
+    lines += _strings(f"{base}/var_map_weapons", SWITCH_WORDS)
     lines += _strings(f"{base}/var_spawn_weapons", ["CUSTOM", "GENERIC", "AS SPECIFIED"])
     return lines
 

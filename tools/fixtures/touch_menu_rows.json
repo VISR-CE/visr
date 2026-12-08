@@ -231,8 +231,8 @@
     "file": "main_menu.multiplayer_type_select.respawn_options_edit.xml",
     "name": "odd_man_out_spinner",
     "strings": [
-      "YES",
-      "NO"
+      "ON",
+      "OFF"
     ],
     "kind": 1,
     "on_index": 0,
@@ -312,8 +312,8 @@
     "file": "main_menu.multiplayer_type_select.teams_hud_edit.xml",
     "name": "autobalance_spinner",
     "strings": [
-      "NO",
-      "YES"
+      "OFF",
+      "ON"
     ],
     "kind": 1,
     "on_index": 1,
@@ -349,8 +349,8 @@
     "file": "main_menu.multiplayer_type_select.teams_hud_edit.xml",
     "name": "indicator_options_friends_on_screen_spinner",
     "strings": [
-      "YES",
-      "NO"
+      "ON",
+      "OFF"
     ],
     "kind": 1,
     "on_index": 0,
@@ -600,8 +600,8 @@
     "file": "settings.gamepad_setup.xml",
     "name": "autocenter_spinner",
     "strings": [
-      "YES",
-      "NO"
+      "ON",
+      "OFF"
     ],
     "kind": 1,
     "on_index": 0,
@@ -626,8 +626,8 @@
     "file": "settings.gamepad_setup.xml",
     "name": "flight_inversion_spinner",
     "strings": [
-      "YES",
-      "NO"
+      "ON",
+      "OFF"
     ],
     "kind": 1,
     "on_index": 0,
@@ -659,8 +659,8 @@
     "file": "settings.gamepad_setup.xml",
     "name": "invert_look_spinner",
     "strings": [
-      "YES",
-      "NO"
+      "ON",
+      "OFF"
     ],
     "kind": 1,
     "on_index": 0,
@@ -766,8 +766,8 @@
     "file": "settings.mouse_settings.xml",
     "name": "invert_mouse_spinner",
     "strings": [
-      "YES",
-      "NO"
+      "ON",
+      "OFF"
     ],
     "kind": 1,
     "on_index": 0,
