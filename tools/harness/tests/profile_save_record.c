@@ -43,7 +43,6 @@ struct game_variant_options { int unused; };
 #define PROFILE_COUNT 3
 /* the fake disk: each profile's record and input settings, by index */
 static struct player_profile disk[PROFILE_COUNT];
-static int record_writes;
 
 static struct
 {
@@ -70,7 +69,7 @@ static void playlist_profile_save_with_options(long index, struct game_variant c
 { (void)index; (void)variant; (void)options; }
 static boolean saved_game_file_get_path_to_enclosing_directory(long index, char *path) { (void)index; (void)path; return FALSE; }
 static void saved_game_file_remember_last_used_multiplayer_variant_directory(char const *path) { (void)path; }
-static void player_profile_save(long index, struct player_profile const *profile) { disk[index] = *profile; record_writes++; }
+static void player_profile_save(long index, struct player_profile const *profile) { disk[index] = *profile; }
 static short main_get_current_solo_level(void) { return current_level; }
 static long player_ui_get_active_player_profile_index(short local) { return player_ui_globals.local_players[local].active_profile_index; }
 static void player_ui_get_active_player_profile(short local, void *profile)
