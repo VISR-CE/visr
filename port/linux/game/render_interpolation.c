@@ -36,6 +36,7 @@ with their unit, and with what it rides.
 #include "cseries.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
+#include "camera/camera_scripting.h"
 #include "camera/director.h"
 #include "camera/observer.h"
 #include "cutscene/cinematics.h"
@@ -93,9 +94,6 @@ like robots.) */
 another: their sum is drawn): past the largest a client's own unit or
 vehicle is corrected by (3 and 4 world units), short of a snap */
 #define CORRECTION_MAXIMUM 8.0f
-/* a camera cut: a jump or turn no player or scripted camera makes in 33 ms */
-#define CAMERA_CUT_DISTANCE 3.0f
-#define CAMERA_CUT_COSINE 0.5f
 
 /* ---------- structures */
 
@@ -175,9 +173,17 @@ struct interpolated_camera
 	struct observer_result previous;
 	struct observer_result latest;
 	struct observer_result blended;
-	/* its player's unit (or what it rides) corrected: as an object's */
-	real_vector3d correction;
-	real_vector3d correction_pending;
+	/* what each rode when it was kept (camera_carrier), NONE for a place in
+	the world or an object the tick has no record of; and its place from that
+	object's root as the tick left it (in the world, with no carrier). A pair
+	one object carried is judged
+	and drawn by those places, from the root as each frame draws it, so the
+	camera goes where its carrier is drawn: between the ticks, at the latest
+	one, gliding on a correction */
+	long previous_carrier;
+	long latest_carrier;
+	real_point3d previous_offset;
+	real_point3d latest_offset;
 	/* HEAD mode: the head yaw each holds (halo_stereo_head_yaw_taken when it
 	was kept: the first-person camera is posed each frame from the facing,
 	which has the head's yaw the look had taken by then), and whether it was
@@ -186,6 +192,14 @@ struct interpolated_camera
 	real latest_head_yaw;
 	boolean previous_facing_posed;
 	boolean latest_facing_posed;
+	/* how the frames between the two are drawn: judged once, when the latest
+	was kept (camera_judge), and whether by the places from one carrier */
+	struct motion_camera_step step;
+	boolean carried;
+	/* what the game said it did to the camera since the latest was kept
+	(motion_camera_note; enum motion_camera_event): taken by the next one
+	kept, which is then not blended from this one */
+	byte note;
 };
 
 struct interpolated_first_person
@@ -787,21 +801,34 @@ static int pose_snap_whole(void)
 static struct motion_verdict const *object_verdict(struct interpolated_object *record,
 	real_matrix4x3 const *previous, real_matrix4x3 const *latest);
 
+/* the record of an object as tick TICK snapshotted it: NULL for no object,
+one past the table, or one that tick did not snapshot. The one lookup: what
+an object rides, the nodes a frame draws and what a camera rides all find
+their record here */
+static struct interpolated_object *object_record_at(long object_index, long tick)
+{
+	struct interpolated_object *record;
+	long absolute_index;
+
+	if (!interpolated_objects || object_index == NONE)
+		return NULL;
+	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
+		return NULL;
+	record = &interpolated_objects[absolute_index];
+	return record->object_index == object_index && record->tick == tick ? record : NULL;
+}
+
 /* how this tick's frames draw what the object rides, where it rides it
 (motion_record_draw's CARRIER_DRAWN): a rider goes where its carrier is drawn.
 The carrier's own verdict says, which has its carrier's in it, and so on up */
 static int carrier_drawn(struct interpolated_object const *record)
 {
 	static int depth;
-	long parent = record->parent_object_index[record->latest];
-	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(parent);
-	struct interpolated_object *carrier;
+	struct interpolated_object *carrier = object_record_at(record->parent_object_index[record->latest], record->tick);
 	int how = 0;
 
-	if (parent == NONE || absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS || depth >= 8)
-		return 0;
-	carrier = &interpolated_objects[absolute_index];
-	if (carrier->object_index != parent || carrier->tick != record->tick)
+	if (!carrier || depth >= 8)
 		return 0;
 	/* (its first tick: not drawn between at all) */
 	if (!carrier->has_previous)
@@ -910,15 +937,11 @@ static struct motion_verdict const *object_verdict(
 real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 {
 	struct interpolated_object *record;
-	long absolute_index;
 
-	if (!interpolation_rendering || !interpolated_objects || object_index == NONE)
+	if (!interpolation_rendering)
 		return NULL;
-	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
-	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
-		return NULL;
-	record = &interpolated_objects[absolute_index];
-	if (record->object_index != object_index || record->tick != interpolation_tick || !record->has_previous)
+	record = object_record_at(object_index, interpolation_tick);
+	if (!record || !record->has_previous)
 		return NULL;
 	if (record->blended_frame != interpolation_frame)
 	{
@@ -1194,16 +1217,9 @@ by, so a chain is never blended across a jump its vehicle was not */
 real render_interpolation_fraction(void);
 float render_interpolation_object_shape_fraction(long object_index)
 {
-	struct interpolated_object *record;
-	long absolute_index;
+	struct interpolated_object *record = interpolation_rendering ? object_record_at(object_index, interpolation_tick) : NULL;
 
-	if (!interpolation_rendering || !interpolated_objects || object_index == NONE)
-		return render_interpolation_fraction();
-	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
-	if (absolute_index >= MAXIMUM_INTERPOLATED_OBJECTS)
-		return render_interpolation_fraction();
-	record = &interpolated_objects[absolute_index];
-	if (record->object_index != object_index || record->tick != interpolation_tick || !record->has_previous)
+	if (!record || !record->has_previous)
 		return render_interpolation_fraction();
 	return object_verdict(record, record->nodes + (record->latest ^ 1) * record->node_capacity,
 		record->nodes + record->latest * record->node_capacity)->motion == _motion_verdict_jump ?
@@ -1224,18 +1240,6 @@ void render_interpolation_tick(void)
 		return;
 	if (halo_frame_trace_enabled())
 		objects_self_check_report(previous_tick);
-	/* the cameras' corrections a tick on, as the objects' (below) */
-	{
-		short local_player_index;
-
-		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
-		{
-			struct interpolated_camera *camera = &interpolated_cameras[local_player_index];
-
-			if (camera->valid)
-				correction_advance(&camera->correction, &camera->correction_pending);
-		}
-	}
 	if (!interpolated_objects)
 	{
 		long index;
@@ -1572,8 +1576,10 @@ static void correct_object(long object_index, real_vector3d const *offset, boole
 		correction_add(&record->correction, &record->correction_pending, offset);
 		record->blended_frame = NONE;
 	}
-	/* a local player's unit (by itself, or with what it rides): its
-	first-person view, which the observer poses from it, glides with it */
+	/* a camera it carries (camera_carrier) glides with it by being drawn from
+	its root, which holds the glide: the camera's place from the root is as
+	it was. Its kept places in the world go with the snapshots, for a pair
+	that comes to be judged there (the carrier changed) */
 	{
 		short local_player_index;
 
@@ -1581,15 +1587,20 @@ static void correct_object(long object_index, real_vector3d const *offset, boole
 		{
 			struct interpolated_camera *camera = &interpolated_cameras[local_player_index];
 
-			if (!camera->valid || player_control_get_unit_index(local_player_index) != object_index)
+			if (!camera->valid)
 				continue;
-			camera->previous.position.x -= offset->i;
-			camera->previous.position.y -= offset->j;
-			camera->previous.position.z -= offset->k;
-			camera->latest.position.x -= offset->i;
-			camera->latest.position.y -= offset->j;
-			camera->latest.position.z -= offset->k;
-			correction_add(&camera->correction, &camera->correction_pending, offset);
+			if (camera->has_previous && camera->previous_carrier == object_index)
+			{
+				camera->previous.position.x -= offset->i;
+				camera->previous.position.y -= offset->j;
+				camera->previous.position.z -= offset->k;
+			}
+			if (camera->latest_carrier == object_index)
+			{
+				camera->latest.position.x -= offset->i;
+				camera->latest.position.y -= offset->j;
+				camera->latest.position.z -= offset->k;
+			}
 		}
 	}
 	object = object_get(object_index);
@@ -1664,6 +1675,95 @@ static boolean camera_facing_posed(short local_player_index)
 		observer_orientation_settled(local_player_index);
 }
 
+/* What a camera rides: the object the game poses it from, so that the camera
+is judged and drawn against that object and not the world. The one place
+that says so, with a case for each camera the director runs
+(director_camera_kind); a kind without one is unclassified and rides nothing
+(tools/test_camera_carrier.py fails on it).
+
+A carrier without a record for the tick (object_record_at) leaves the camera
+a place in the world.
+
+It supplies a place only: the carrier's turn is deliberately not carried. On
+Vision Pro the view turns only with the player's head or stick, so nothing
+here turns a camera by what an object did. The game does take some facing
+from a vehicle: in a seat with the first-person-camera flag the camera's
+place, forward and up are the vehicle's "primary trigger" marker's
+(first_person_camera.c), and in other seats up is built in the vehicle's
+frame. Those reach the frames as every facing does, through the observer and
+the blend of the two kept facings, not through the carrier. What that leaves:
+when a carrier is drawn whole at the latest tick with no jump (a pose that
+changed on a root the guard would not carry it on), the camera's place goes
+there with it while its facing is still between the two kept, so the view
+lags a drawn turret's turn by under a tick. And an object's nodes are blended
+place by place, so a camera kept at a head or beside a root stays there by
+its place from the root alone */
+struct camera_carrier
+{
+	short kind; /* enum director_camera_kind */
+	boolean classified;
+	long object_index; /* NONE: a place in the world */
+	boolean seated; /* what it rides rides something itself (a seat) */
+};
+
+static struct camera_carrier camera_carrier(short local_player_index)
+{
+	struct camera_carrier carrier = { NONE, TRUE, NONE, FALSE };
+
+	carrier.kind = director_camera_kind(local_player_index);
+	switch (carrier.kind)
+	{
+	case _director_camera_kind_first_person:
+	case _director_camera_kind_following:
+	case _director_camera_kind_orbiting:
+		/* at the head of the player's unit, behind it, around it
+		(unit_get_camera_position of that unit, seated or not) */
+		carrier.object_index = player_control_get_unit_index(local_player_index);
+		break;
+	case _director_camera_kind_dead:
+		/* about the body it watches, or a teammate */
+		carrier.object_index = director_dead_camera_unit(local_player_index);
+		break;
+	case _director_camera_kind_scripted:
+		/* beside the object the script named (camera_set_relative), or at
+		the head or about the body of a unit it named
+		(camera_set_first_person, camera_set_dead); a camera point or an
+		animation by itself is a place in the world */
+		carrier.object_index = scripted_camera_object_relative_to();
+		break;
+	case _director_camera_kind_flying:
+	case _director_camera_kind_editor:
+		/* flown by hand */
+		break;
+	default:
+		carrier.classified = FALSE;
+		break;
+	}
+	if (carrier.object_index != NONE)
+	{
+		struct object_datum *object = object_try_and_get(carrier.object_index);
+
+		if (object)
+			carrier.seated = object->object.parent_object_index != NONE;
+		else
+			carrier.object_index = NONE;
+	}
+	return carrier;
+}
+
+/* a carrier's root as the latest tick left it, and as this frame draws it
+(the latest tick's for an object not drawn between ticks) */
+static void camera_carrier_roots(struct interpolated_object *record, real_point3d *latest, real_point3d *drawn)
+{
+	*latest = record->nodes[record->latest * record->node_capacity].position;
+	if (drawn)
+	{
+		real_matrix4x3 const *nodes = render_interpolation_object_node_matrices(record->object_index);
+
+		*drawn = nodes ? nodes[0].position : *latest;
+	}
+}
+
 static void camera_noted(real head_yaw, char const *source, boolean holds_facing)
 {
 	camera_note.head_yaw = head_yaw;
@@ -1697,7 +1797,7 @@ static struct observer_result const *render_interpolation_direct_camera(
 	static int enabled;
 	static unsigned long read_at = (unsigned long)-1;
 	struct observer_result *direct;
-	long unit_index;
+	struct camera_carrier carrier;
 	extern int halo_controller_network_head_camera(short local_player_index);
 
 	if (read_at != config_changes())
@@ -1715,8 +1815,9 @@ static struct observer_result const *render_interpolation_direct_camera(
 	{
 		return observer;
 	}
-	unit_index = player_control_get_unit_index(local_player_index);
-	if (unit_index == NONE || object_get(unit_index)->object.parent_object_index != NONE)
+	/* (on foot: the first-person camera of the player's unit, in no seat) */
+	carrier = camera_carrier(local_player_index);
+	if (carrier.kind != _director_camera_kind_first_person || carrier.object_index == NONE || carrier.seated)
 		return observer;
 
 	direct = &direct_cameras[local_player_index];
@@ -1950,43 +2051,139 @@ static void vector_turn_about_up(real_vector3d *v, real angle)
 	v->j = i * s + j * c;
 }
 
+/* a kept camera's facing (and up, if any) as it holds the head yaw to_yaw: one
+posed from the player's facing held the head yaw the look had taken when it
+was kept, and is turned about the world's up by what the look took since; any
+other camera never held the head's turn and stays as it is. The one place a
+kept camera is turned: the pair's verdict, the share and each frame's blend
+all read facings through here, so the head's own turn is never taken for the
+camera's */
+static void camera_facing_at(boolean facing_posed, real held_yaw, real to_yaw,
+	real_vector3d *forward, real_vector3d *up)
+{
+	real turn;
+
+	if (!facing_posed)
+		return;
+	turn = remainderf(to_yaw - held_yaw, 2.0f * _pi);
+	if (turn != 0.0f)
+	{
+		vector_turn_about_up(forward, turn);
+		if (up)
+			vector_turn_about_up(up, turn);
+	}
+}
+
+/* The game's own word that a camera is another shot now (the callers are
+listed with enum motion_camera_event): latched here, in the tick or the frame
+that says it, and taken when the next camera is kept, the first frame drawn
+after a tick. A script's cut runs in a tick, so the frame after it is that
+one. The director changes a camera in a frame, so the frames left of that
+tick still draw the pair kept before, as they did when only the step could
+tell (under a tick late). The latest event stands.
+
+A note waits for the next camera kept, however long that is: while nothing
+draws between ticks (a menu, a loading screen, smooth motion off) none is,
+and the note taken afterwards is stale. After a long gap that costs nothing:
+the camera kept then has nothing kept before it, or what it has is too old
+(first, no-history), and both come before the event in the verdict's order.
+After a gap of a few ticks it is one cut, on a pair that spans the gap */
+void motion_camera_note(short local_player_index, int event)
+{
+	short index;
+
+	for (index = 0; index < MAXIMUM_LOCAL_PLAYERS; index++)
+	{
+		if (local_player_index == NONE || local_player_index == index)
+			interpolated_cameras[index].note = (byte)event;
+	}
+}
+
+/* the kept pair judged (motion_camera_pair), once, when the latest is kept:
+a cut, or a blend and how far back the earlier lies; with the earlier's
+facing as it holds the latest's head yaw */
+static void camera_judge(struct interpolated_camera *camera, long ticks)
+{
+	struct motion_camera_pair pair;
+	int event = camera->note;
+	real_vector3d forward = camera->previous.forward;
+	struct interpolated_object *carrier = object_record_at(camera->latest_carrier, interpolation_tick);
+
+	pair.has_previous = camera->has_previous;
+	pair.ticks = ticks;
+	pair.posing_changed = camera->previous_facing_posed != camera->latest_facing_posed;
+	/* what the game noted since the earlier was kept, taken once */
+	pair.event = event;
+	camera->note = _motion_camera_event_none;
+	/* what it rides jumped: the object's own verdict, which has in it the
+	game's events and whatever that object rides. A carrier in its first
+	tick is not drawn between ticks at all, and has no earlier snapshot to
+	read a verdict from */
+	pair.carrier_jumped = carrier && (!carrier->has_previous ||
+		object_verdict(carrier, carrier->nodes + (carrier->latest ^ 1) * carrier->node_capacity,
+			carrier->nodes + carrier->latest * carrier->node_capacity)->motion == _motion_verdict_jump);
+	camera_facing_at(camera->previous_facing_posed, camera->previous_head_yaw, camera->latest_head_yaw, &forward, NULL);
+	/* one carrier has both: the camera's own step is the change of its place
+	from that carrier, whatever the carrier did in the world. Otherwise (no
+	carrier, or another one) the two are places in the world */
+	camera->carried = camera->has_previous && carrier && camera->previous_carrier == camera->latest_carrier;
+	if (camera->carried)
+	{
+		pair.step_squared = distance_squared(&camera->previous_offset, &camera->latest_offset);
+	}
+	else
+	{
+		pair.step_squared = camera->has_previous ?
+			distance_squared(&camera->previous.position, &camera->latest.position) : 0.0f;
+	}
+	pair.turn_cosine = forward.i * camera->latest.forward.i +
+		forward.j * camera->latest.forward.j +
+		forward.k * camera->latest.forward.k;
+	camera->step = motion_camera_pair(&pair);
+	if (camera == &interpolated_cameras[0] && halo_frame_trace_enabled())
+	{
+		platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f (as kept %.2f) to %.2f %s share %.2f "
+			"carrier %08lx %s event %s",
+			interpolation_tick, ticks, sqrt((double)pair.step_squared),
+			trace_yaw(&forward), trace_yaw(&camera->previous.forward), trace_yaw(&camera->latest.forward),
+			motion_camera_draw_name(camera->step.draw), (double)camera->step.previous_share,
+			(unsigned long)camera->latest_carrier,
+			camera->carried ? "carried" : camera->latest_carrier != NONE ? "new" : "world",
+			motion_camera_event_name(event));
+	}
+}
+
+/* whether the frames between the kept pair are drawn as a blend of the two
+(else as the observer stands: a cut, or nothing to blend from) */
+static boolean camera_blends(struct interpolated_camera const *camera)
+{
+	return camera->step.draw == _motion_camera_draw_blend;
+}
+
 /* the camera as it stood one tick before its latest, when the frame that
 kept the latest ran more than one tick. The observer moves once a frame, so
 the camera kept before is ticks ticks back: blended over one tick's time it
 would cover ticks ticks of motion while every object covers one, and what the
 camera rides (a vehicle's seat) is drawn ahead of it for that frame, then
-back. Taken as the share (ticks - 1) / ticks of the way from the earlier
-camera to the latest; a cut between them stays a cut */
-static void camera_previous_one_tick_back(struct interpolated_camera *camera, long ticks)
+back. Taken as the share the pair's verdict gives ((ticks - 1) / ticks) of
+the way from the earlier camera to the latest; a cut between them stays a
+cut */
+static void camera_previous_one_tick_back(struct interpolated_camera *camera)
 {
-	real share;
+	real share = camera->step.previous_share;
 	real_vector3d forward, up;
 
-	if (ticks <= 1 || !camera->has_previous ||
-		camera->previous_facing_posed != camera->latest_facing_posed)
+	/* (a cut's share is none) */
+	if (share <= 0.0f)
 		return;
 	forward = camera->previous.forward;
 	up = camera->previous.up;
-	if (camera->previous_facing_posed)
-	{
-		/* both posed from the facing: the earlier turned to the latest's
-		head yaw first, so the share turns only what the camera did */
-		real turn = remainderf(camera->latest_head_yaw - camera->previous_head_yaw, 2.0f * _pi);
-
-		if (turn != 0.0f)
-		{
-			vector_turn_about_up(&forward, turn);
-			vector_turn_about_up(&up, turn);
-		}
-	}
-	if (!(distance_squared(&camera->previous.position, &camera->latest.position) <=
-			CAMERA_CUT_DISTANCE * CAMERA_CUT_DISTANCE) ||
-		!(forward.i * camera->latest.forward.i +
-			forward.j * camera->latest.forward.j +
-			forward.k * camera->latest.forward.k >= CAMERA_CUT_COSINE))
-		return;
-	share = (real)(ticks - 1) / (real)ticks;
+	/* the earlier turned to the latest's head yaw first, so the share turns
+	only what the camera did */
+	camera_facing_at(camera->previous_facing_posed, camera->previous_head_yaw, camera->latest_head_yaw, &forward, &up);
 	point_lerp(&camera->previous.position, &camera->latest.position, share, &camera->previous.position);
+	/* (and its place from its carrier, which is what a carried pair draws) */
+	point_lerp(&camera->previous_offset, &camera->latest_offset, share, &camera->previous_offset);
 	vector_nlerp(&forward, &camera->latest.forward, share, &camera->previous.forward);
 	vector_nlerp(&up, &camera->latest.up, share, &camera->previous.up);
 	camera->previous.field_of_view = lerp(camera->previous.field_of_view, camera->latest.field_of_view, share);
@@ -2000,6 +2197,8 @@ static struct observer_result const *render_interpolation_blended_camera(
 	struct interpolated_camera *camera;
 	real t = interpolation_fraction;
 	real_vector3d previous_forward, previous_up, latest_forward, latest_up;
+	struct interpolated_object *carrier;
+	real_point3d root_latest, root_drawn;
 	real taken;
 
 	if (!interpolation_rendering || !observer)
@@ -2015,24 +2214,36 @@ static struct observer_result const *render_interpolation_blended_camera(
 	if (!camera->valid || camera->tick != interpolation_tick)
 	{
 		long ticks = camera->valid ? interpolation_tick - camera->tick : 0;
+		struct interpolated_object *kept_on =
+			object_record_at(camera_carrier(local_player_index).object_index, interpolation_tick);
 
-		/* (its correction taken on each tick, render_interpolation_tick) */
-		if (!camera->valid)
-		{
-			camera->correction = *global_zero_vector3d;
-			camera->correction_pending = *global_zero_vector3d;
-		}
 		camera->has_previous = camera->valid;
 		camera->previous = camera->latest;
 		camera->latest = *observer;
+		/* what it rides, and where it is from that as the tick left both */
+		camera->previous_carrier = camera->latest_carrier;
+		camera->previous_offset = camera->latest_offset;
+		camera->latest_carrier = kept_on ? kept_on->object_index : NONE;
+		camera->latest_offset = observer->position;
+		if (kept_on)
+		{
+			real_point3d root;
+
+			camera_carrier_roots(kept_on, &root, NULL);
+			camera->latest_offset.x -= root.x;
+			camera->latest_offset.y -= root.y;
+			camera->latest_offset.z -= root.z;
+		}
 		camera->previous_head_yaw = camera->latest_head_yaw;
 		camera->latest_head_yaw = halo_stereo_head_yaw_taken();
 		camera->previous_facing_posed = camera->latest_facing_posed;
 		camera->latest_facing_posed = camera_facing_posed(local_player_index);
 		camera->tick = interpolation_tick;
 		camera->valid = TRUE;
-		/* one tick apart, as every object's (render_interpolation_tick) */
-		camera_previous_one_tick_back(camera, ticks);
+		/* judged once for the tick's frames, then one tick apart, as every
+		object's (render_interpolation_tick) */
+		camera_judge(camera, ticks);
+		camera_previous_one_tick_back(camera);
 	}
 	/* HEAD mode: each camera posed from the facing turned about the world's
 	up by the head yaw the look has taken since it was kept, so it holds the
@@ -2049,50 +2260,53 @@ static struct observer_result const *render_interpolation_blended_camera(
 	previous_up = camera->previous.up;
 	latest_forward = camera->latest.forward;
 	latest_up = camera->latest.up;
-	if (camera->previous_facing_posed)
+	camera_facing_at(camera->previous_facing_posed, camera->previous_head_yaw, taken, &previous_forward, &previous_up);
+	camera_facing_at(camera->latest_facing_posed, camera->latest_head_yaw, taken, &latest_forward, &latest_up);
+	carrier = object_record_at(camera->latest_carrier, interpolation_tick);
+	if (carrier)
+		camera_carrier_roots(carrier, &root_latest, &root_drawn);
+	if (!camera_blends(camera))
 	{
-		real turn = remainderf(taken - camera->previous_head_yaw, 2.0f * _pi);
+		/* a cut, or nothing to blend from: the observer as it stands, which
+		is where the latest tick has it. On a carrier it stands where it does
+		from the carrier, and the carrier is drawn where this frame draws it:
+		at the latest tick when it jumped (the observer as it is, to the bit),
+		between the ticks when the cut was the camera's own */
+		struct observer_result const *drawn = observer;
 
-		if (turn != 0.0f)
+		if (carrier && memcmp(&root_drawn, &root_latest, sizeof(root_drawn)))
 		{
-			vector_turn_about_up(&previous_forward, turn);
-			vector_turn_about_up(&previous_up, turn);
+			camera->blended = *observer;
+			camera->blended.position.x += root_drawn.x - root_latest.x;
+			camera->blended.position.y += root_drawn.y - root_latest.y;
+			camera->blended.position.z += root_drawn.z - root_latest.z;
+			drawn = &camera->blended;
 		}
-	}
-	if (camera->latest_facing_posed)
-	{
-		real turn = remainderf(taken - camera->latest_head_yaw, 2.0f * _pi);
-
-		if (turn != 0.0f)
-		{
-			vector_turn_about_up(&latest_forward, turn);
-			vector_turn_about_up(&latest_up, turn);
-		}
-	}
-	/* (so written that a position or direction not a number cuts) */
-	if (!camera->has_previous ||
-		!(distance_squared(&camera->previous.position, &camera->latest.position) <=
-			CAMERA_CUT_DISTANCE * CAMERA_CUT_DISTANCE) ||
-		!(previous_forward.i * latest_forward.i +
-			previous_forward.j * latest_forward.j +
-			previous_forward.k * latest_forward.k >= CAMERA_CUT_COSINE))
-	{
 		if (local_player_index == 0 && halo_frame_trace_enabled())
-			trace_camera(camera, observer, camera->has_previous ? "cut" : "first");
-		camera_noted(halo_stereo_head_yaw_taken(), "cut", camera_facing_posed(local_player_index));
-		return observer;
+			trace_camera(camera, drawn, motion_camera_draw_name(camera->step.draw));
+		/* ("cut", or with nothing kept before, why not) */
+		camera_noted(halo_stereo_head_yaw_taken(),
+			motion_camera_draw_is_cut(camera->step.draw) ? "cut" : motion_camera_draw_name(camera->step.draw),
+			camera_facing_posed(local_player_index));
+		return drawn;
 	}
 
 	camera->blended = camera->latest;
-	point_lerp(&camera->previous.position, &camera->latest.position, t, &camera->blended.position);
-	if (correction_significant(&camera->correction) || correction_significant(&camera->correction_pending))
+	if (camera->carried && carrier)
 	{
-		real_vector3d drawn;
+		/* on its carrier: its place from the carrier's root between the two
+		kept, from the root as this frame draws it (the carrier's own blend,
+		its jump, its glide on a correction) */
+		real_point3d from;
 
-		correction_drawn(&camera->correction, &camera->correction_pending, &drawn);
-		camera->blended.position.x += drawn.i;
-		camera->blended.position.y += drawn.j;
-		camera->blended.position.z += drawn.k;
+		point_lerp(&camera->previous_offset, &camera->latest_offset, t, &from);
+		camera->blended.position.x = root_drawn.x + from.x;
+		camera->blended.position.y = root_drawn.y + from.y;
+		camera->blended.position.z = root_drawn.z + from.z;
+	}
+	else
+	{
+		point_lerp(&camera->previous.position, &camera->latest.position, t, &camera->blended.position);
 	}
 	vector_nlerp(&previous_forward, &latest_forward, t, &camera->blended.forward);
 	vector_nlerp(&previous_up, &latest_up, t, &camera->blended.up);

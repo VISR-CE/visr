@@ -83,7 +83,6 @@ TEXTS = {
     MENU + "multiplayer_type_select\\header_multiplayer": ["MULTIPLAYER"],
     MENU + "multiplayer_type_select\\mp_map_select\\header_select_map": ["SELECT MAP"],
     MENU + "player_profiles_select\\header_select_profile": ["SELECT PROFILE"],
-    MENU + "settings_select\\multiplayer_setup\\indicator_options_edit\\header_indicator_options": ["INDICATOR OPTIONS"],
     MENU + "settings_select\\multiplayer_setup\\item_options_edit\\header_item_options": ["ITEM OPTIONS"],
     MENU + "settings_select\\multiplayer_setup\\name_edit\\header_gametype_name": ["GAMETYPE NAME"],
     MENU + "settings_select\\multiplayer_setup\\player_options_edit\\header_player_options": ["PLAYER OPTIONS"],

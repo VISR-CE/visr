@@ -58,8 +58,12 @@ static void phases(void)
 	assert(strstr(text, "phase=play kind=render-pipeline class=game-pipeline-hud ms=2.00 frame=600"));
 	frames(METAL_LEDGER_SUMMARY_FRAMES - 1);
 	assert(metal_ledger_frame(&ledger, text, sizeof(text)) == 1 && strstr(text, "frames=1200 library=0 function=0 render-pipeline=1 "));
+	/* work the launch started on a worker, which no frame waits for, ending in play: the launch's, without an event,
+	and play's count is as it was */
+	assert(metal_ledger_note_as(&ledger, METAL_LEDGER_LAUNCH, METAL_LEDGER_LIBRARY, "stereo-presenter", 0.002, text,
+		sizeof(text)) == METAL_LEDGER_LAUNCH && !text[0]);
 	assert(metal_ledger_total(&ledger, METAL_LEDGER_PLAY) == 1 && metal_ledger_total(&ledger, METAL_LEDGER_MENU) == 1);
-	assert(metal_ledger_total(&ledger, METAL_LEDGER_LOAD) == 4 && metal_ledger_total(&ledger, METAL_LEDGER_LAUNCH) == 2);
+	assert(metal_ledger_total(&ledger, METAL_LEDGER_LOAD) == 4 && metal_ledger_total(&ledger, METAL_LEDGER_LAUNCH) == 3);
 	/* a kept list built again after frames were shown: its own phase, whatever else is set but the loading screen,
 	said with the frames shown (the menu's would count too) and counted in the play summary */
 	metal_ledger_rebuilding(&ledger, 1);

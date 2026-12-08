@@ -114,12 +114,22 @@ enum
 	copied (between unlike formats as a draw) and read back as BGRA8 (gpu_texture_read). The GL backend
 	makes it BGRA8. Never an upload texture. */
 	GPU_FORMAT_SCENE_COLOR,
+	/* the same role in the float format of HDR light sources (Metal: RGBA16Float, values above 1.0 kept): the scene's
+	targets while HDR is in force for the level (d3d8_device.c, scene_role_wanted). Taken wherever
+	GPU_FORMAT_SCENE_COLOR is; read back clamped to [0, 1] as BGRA8. */
+	GPU_FORMAT_SCENE_HDR,
 };
+
+/* a format with the scene-color role, at either precision */
+static inline int gpu_format_scene_role(uint8_t format)
+{
+	return format == GPU_FORMAT_SCENE_COLOR || format == GPU_FORMAT_SCENE_HDR;
+}
 
 /* a format a color render target can have */
 static inline int gpu_format_color_target(uint8_t format)
 {
-	return format == GPU_FORMAT_BGRA8 || format == GPU_FORMAT_SCENE_COLOR;
+	return format == GPU_FORMAT_BGRA8 || gpu_format_scene_role(format);
 }
 
 /* gpu_texture_description.usage */
@@ -455,10 +465,17 @@ from a line (d3d8_device.c, shader_list_warm_role_forms) whose draw goes to a
 plain target though it carries its line's roles, kind included; it is built for
 BGRA8 alone. What a draw carries and what it is built for are two things.
 DERIVED_FORM, from gpu_pipeline_built_take: the draw that built the pipeline, or
-used it in a new role, was a form of the game's draw (gpu_draw.derived), so it
-is counted as a compile and is never a line for a list or the feed.
+used it in a new role, was a form of the game's draw (gpu_draw.derived). The
+form is counted as a compile and is never a line for a list or the feed; the
+description is of the game's draw instead, so far as the backend knows it: the
+blend is the game's (gpu_draw.game_blend), and the pixel shader is the game's
+where it exists (gpu_draw.game_pixel_shader), so the description is the one a
+list's line claimed; else it is still the form's, which the front end knows the
+game's key from. NO_LINE, with it: the
+form compiled, and its game's draw is one the lists or an earlier note already
+gave these roles, so the compile is counted and nothing is written or sent.
 Fixed-width fields only: it crosses from the guest to the host as it is. */
-enum { GPU_PIPELINE_ROLE_ONLY = 1, GPU_PIPELINE_PLAIN_TARGET = 2, GPU_PIPELINE_DERIVED_FORM = 4 };
+enum { GPU_PIPELINE_ROLE_ONLY = 1, GPU_PIPELINE_PLAIN_TARGET = 2, GPU_PIPELINE_DERIVED_FORM = 4, GPU_PIPELINE_NO_LINE = 8 };
 
 struct gpu_pipeline_description
 {
@@ -495,6 +512,9 @@ struct gpu_draw
 	uint32_t roles;               /* SHADER_RECORD_ROLE_* (shader_record.h): what the draw is for; recorded, never drawn from */
 	uint32_t derived;             /* nonzero: a form a setting made of the game's draw (another pixel shader, target or
 	                              blend); the lists hold the game's own, so its pipeline is never recorded */
+	struct gpu_blend_state game_blend; /* with derived: the blend the game set, which a list line of the game's draw holds */
+	gpu_shader game_pixel_shader; /* with derived: the game's own pixel shader where the front end has made it (a list
+	                              gave it, or it was drawn), else 0. The lists claimed the game's draw by it */
 };
 
 /* ---------- drawing */

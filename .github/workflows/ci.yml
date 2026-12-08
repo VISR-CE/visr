@@ -64,11 +64,13 @@ jobs:
             tools/harness/tests/test_biped_discard.py \
             tools/harness/tests/test_text_filter.py \
             tools/harness/tests/test_text_filter_runtime.py \
+            tools/harness/tests/test_text_wrap_words.py \
             tools/harness/tests/test_contrail_cleanup.py \
             tools/harness/tests/test_zsprite_depth.py \
             tools/harness/tests/test_aim_assist.py \
             tools/harness/tests/test_elevator_carry.py \
-            tools/harness/tests/test_elevator_correction.py
+            tools/harness/tests/test_elevator_correction.py \
+            tools/harness/tests/test_profile_save_record.py
       - name: Test report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

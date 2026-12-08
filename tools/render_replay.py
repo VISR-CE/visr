@@ -20,10 +20,15 @@ capture was made on, saves them or times them, and exits.
     render_replay.py across DIR_A DIR_B         compare two replays' frames within a tolerance (GL against Metal)
 
 Replay modes: "step" reads every frame's picture back, for picture checks; "serial" makes the command buffers a
-fixed-timestep run of the game makes, for GPU time compared frame by frame with such a run; "paced" presents as the
-game does, at --rate frames a second. A timed mode plays the window --passes times (3 unless said) and its first pass
+fixed-timestep run of the game makes, for GPU time compared frame by frame with such a run (both with the backend's
+pacing off; on an iPhone or iPad the display still takes one frame a refresh, so both run at the display's rate there);
+"paced" presents as the game does, at --rate frames a second. A timed mode plays the window --passes times (3 unless said) and its first pass
 is never measured: it compiles what the window needs. GPU time comes from the command-buffer hook, an insert
-library named by --hook-lib or CBGPU_LIB that writes cbgpu.bin beside the results.
+library named by --hook-lib or CBGPU_LIB that writes cbgpu.bin beside the results; on an iPhone or iPad the same
+hook writes a text form, which `gpu` reads as gpu-hook.txt. `gpu` refuses a result whose present-carrying buffers
+were not committed inside their frames' present calls: the hook's clock and the frame times' must be one.
+`gpu` also gives `gpu_busy_per_frame_ms`, the GPU's busy time over the whole window over its frames: a replay can
+overlap consecutive frames' buffers where the game did not, which raises each frame's own GPU time and not this.
 
 A replay's times leave out the simulation and the front end's translation. They are not the game's frame times and
 never go where a benchmark of the game goes.
@@ -48,6 +53,7 @@ import re
 import os
 import plistlib
 import shutil
+import statistics
 import struct
 import sys
 import time
@@ -58,13 +64,19 @@ import mac_run  # noqa: E402  (the native runner's launch and comparison helpers
 import game_perf_reports  # noqa: E402  (percentile)
 
 MAGIC = b"VISRCAP\0"
-FORMAT = 2
+FORMAT = 3
 # struct gpu_capture_header up to its capabilities, whose size the header itself gives
 HEADER_HEAD = struct.Struct("<8sIII6II")
 HEADER_TAIL = struct.Struct("<II68s64sI")
 END_RECORD = 1
 # the command-buffer hook's file: this magic, a 64-byte header, 32-byte records
 HOOK_MAGIC = b"CBGPU001"
+# the hook's text form (an iPhone's or iPad's): "G <commit s> <GPU start s> <GPU end s> <class> <flags>" a buffer
+HOOK_TEXT = "gpu-hook.txt"
+# a buffer's flags: it carried the frame's present, it completed, a present's mark (no buffer)
+HOOK_PRESENT, HOOK_COMPLETED, HOOK_MARK = 1, 2, 16
+# the share of frames whose present-carrying buffer must commit inside the frame's present call (the clock check)
+PRESENTS_IN_CALL = 0.95
 
 
 def end_struct(reasons):
@@ -264,9 +276,32 @@ def frame_lines(folder):
     return path.read_text().splitlines() if path.is_file() else []
 
 
-def compare_frames(expected, got, channel_tolerance=0, fraction=0.0):
+# How far two replays of one stream may differ in a frame and still be the same picture. Measured, not chosen: on an
+# Apple M6, about one frame in 4,000 of a replayed b30 window came out with a few pixels along one triangle edge off
+# by a level or two, with identical calls and with soft particles, the Enhanced passes and the scene park each turned
+# off in turn. The cause is in the GPU, below the calls. The largest seen in 45,000 replayed frames was 61 pixels and
+# 3 levels, in pictures 2732 by 2048.
+# - REPEAT_LEVELS is that largest value with no headroom, on purpose: a frame past it fails and gets looked at, and
+#   the bound is raised only by a measurement.
+# - REPEAT_PIXELS is for a picture REPEAT_HEIGHT lines tall. The pixels lie along an edge, so their count goes with
+#   the picture's height: repeat_pixels scales it.
+# A frame inside the bound is still not tolerated on that alone: check replays the capture once more (repeat_verdict).
+REPEAT_LEVELS = 3
+REPEAT_PIXELS = 100
+REPEAT_HEIGHT = 2048
+
+
+def repeat_pixels(height):
+    """the most pixels a frame of this height may differ in and still be within what a replay does not repeat"""
+    return max(1, -(-REPEAT_PIXELS * height // REPEAT_HEIGHT))
+
+
+def compare_frames(expected, got, channel_tolerance=0, fraction=0.0, within=None):
     """problems (strings) between two replay folders: frames.txt line by line, and where a hash differs and both
-    kept the frame's picture, how many pixels differ"""
+    kept the frame's picture, how many pixels differ. With within (a list) and an exact comparison asked for (no
+    channel tolerance, no fraction), a frame inside repeat_pixels and REPEAT_LEVELS of the expected one is not
+    reported as a problem here: it goes in the list as a dictionary (name, pixels, largest, where, bound, and the two
+    pictures' paths) for the caller to settle with repeat_verdict."""
     problems = []
     a, b = frame_lines(expected), frame_lines(got)
     if not a:
@@ -284,12 +319,54 @@ def compare_frames(expected, got, channel_tolerance=0, fraction=0.0):
         if picture_a and picture_b:
             data_a, data_b = picture_a.read_bytes(), picture_b.read_bytes()
             pixels, largest, where = mac_run.bmp_difference(data_a, data_b, channel_tolerance)
-            if pixels > fraction * mac_run.bmp_pixels(data_a):
+            bound = repeat_pixels(mac_run.read_image(data_a)[1])
+            if within is not None and channel_tolerance == 0 and fraction == 0.0 and pixels <= bound and largest <= REPEAT_LEVELS:
+                within.append({"name": name, "pixels": pixels, "largest": largest, "where": where, "bound": bound,
+                               "expected": picture_a, "got": picture_b})
+            elif pixels > fraction * mac_run.bmp_pixels(data_a):
                 problems.append(f"{name}: {pixels} pixels differ by more than {channel_tolerance}, at most {largest} "
                                 f"(at {where})")
         elif channel_tolerance == 0 and fraction == 0.0:
             problems.append(f"{name}: differs (hash {line_a.split()[2]} expected, {line_b.split()[2]} drawn)")
     return problems
+
+
+def differing_pixels(a, b):
+    """the (x, y) of every pixel whose color differs between two pictures of one size (alpha ignored)"""
+    width, height, pixels_a = mac_run.read_image(a)
+    _, _, pixels_b = mac_run.read_image(b)
+    row, found = width * 4, set()
+    for y in range(height):
+        line_a, line_b = pixels_a[y * row:(y + 1) * row], pixels_b[y * row:(y + 1) * row]
+        if line_a != line_b:
+            found.update((x, y) for x in range(width) if line_a[x * 4:x * 4 + 3] != line_b[x * 4:x * 4 + 3])
+    return found
+
+
+def repeat_verdict(frame, second, status=0):
+    """Whether a frame compare_frames found inside the bound is what a replay does not repeat, or a change: (True or
+    False, why). second is the same frame's picture from another replay of the same capture (bytes, or None when it
+    drew none) and status that replay's exit status. What a replay does not repeat does not come out in the same
+    pixels twice; a change in the renderer, or a record that itself caught an odd frame, does."""
+    size = f"{frame['pixels']} pixels differ by at most {frame['largest']} (at {frame['where']})"
+    if status != 0:
+        return False, f"{frame['name']}: {size}, and the second replay failed (exit {status})"
+    if second is None:
+        return False, f"{frame['name']}: {size}, and the second replay drew no picture of the frame"
+    record, first = Path(frame["expected"]).read_bytes(), Path(frame["got"]).read_bytes()
+    pixels, largest, _ = mac_run.bmp_difference(record, second, 0)
+    if pixels == 0:
+        return True, f"{frame['name']}: {size}; the second replay matched the record"
+    if pixels > frame["bound"] or largest > REPEAT_LEVELS:
+        return False, (f"{frame['name']}: {size}, and the second replay differs from the record in {pixels} pixels by "
+                       f"at most {largest}, past what a replay does not repeat ({frame['bound']} pixels, "
+                       f"{REPEAT_LEVELS} levels)")
+    shared = len(differing_pixels(record, first) & differing_pixels(record, second))
+    if shared:
+        return False, (f"{frame['name']}: {size}, and the second replay differs from the record in {shared} of the same "
+                       "pixels: a change in what is drawn, or a record that caught an odd frame (then record the set "
+                       "again)")
+    return True, f"{frame['name']}: {size}; the second replay differed in other pixels ({pixels}, at most {largest})"
 
 
 def command_info(args):
@@ -377,22 +454,55 @@ def union_ms(intervals):
     return total * 1000.0
 
 
-def read_hook(path):
-    """the command-buffer hook's file (a 64-byte header, then 32-byte records): (commit, GPU start, GPU end) in seconds
-    on the uptime clock, for each completed command buffer"""
+def hook_records(path):
+    """every record of the command-buffer hook's file, (commit, GPU start, GPU end, flags) in seconds on the uptime
+    clock: the binary form (a 64-byte header, then 32-byte records) or the text form (G lines). A text file that
+    says it dropped records or lost a commit is refused: its frames would be missing buffers"""
     raw = Path(path).read_bytes()
-    if raw[:8] != HOOK_MAGIC:
-        raise ValueError(f"{path} is not a command-buffer hook file this tool reads ({HOOK_MAGIC.decode()})")
-    buffers = []
-    for offset in range(64, len(raw) - 31, 32):
-        commit, start, end, _, flags = struct.unpack_from("<dddII", raw, offset)
-        if commit == 0.0:
-            if not any(raw[offset:offset + 4096]):
-                break
-            continue
-        if not flags & 16 and flags & 2 and end > start:
-            buffers.append((commit, start, end))
-    return sorted(buffers)
+    records = []
+    if raw[:8] == HOOK_MAGIC:
+        for offset in range(64, len(raw) - 31, 32):
+            commit, start, end, _, flags = struct.unpack_from("<dddII", raw, offset)
+            if commit == 0.0:
+                if not any(raw[offset:offset + 4096]):
+                    break
+                continue
+            records.append((commit, start, end, flags))
+        return records
+    text = raw.decode(errors="replace")
+    if not re.search(r"^G ", text, re.MULTILINE):
+        raise ValueError(f"{path} is not a command-buffer hook file this tool reads ({HOOK_MAGIC.decode()} or G lines)")
+    dropped = re.search(r"^# gpu_hook buffers \d+ dropped (\d+)", text, re.MULTILINE)
+    if dropped and int(dropped.group(1)):
+        raise ValueError(f"{path}: the hook dropped {dropped.group(1)} records")
+    lost = [match for match in re.findall(r"=\d+/(\d+)", "".join(re.findall(r"^# gpu_hook variants.*$", text, re.MULTILINE)))
+            if int(match)]
+    if lost:
+        raise ValueError(f"{path}: the hook lost commits it could not see")
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 6 and parts[0] == "G":
+            records.append((float(parts[1]), float(parts[2]), float(parts[3]), int(parts[5])))
+    return records
+
+
+def read_hook(path):
+    """(commit, GPU start, GPU end) in seconds on the uptime clock, for each completed command buffer in the
+    command-buffer hook's file"""
+    return sorted((commit, start, end) for commit, start, end, flags in hook_records(path)
+                  if not flags & HOOK_MARK and flags & HOOK_COMPLETED and end > start)
+
+
+def presents_in_call(timing, path):
+    """the clock check: the share of timed frames whose present-carrying command buffer was committed between the
+    frame's present call and its end, as it is when the hook's clock and the frame times' clock are one; None when
+    the file marks no present-carrying buffer"""
+    commits = sorted(commit for commit, _, _, flags in hook_records(path) if flags & HOOK_PRESENT and not flags & HOOK_MARK)
+    if not commits:
+        return None
+    rows = [[int(value) for value in line.split(",")] for line in timing.splitlines()[1:] if line.strip()]
+    inside = sum(1 for row in rows if bisect.bisect_left(commits, row[3] / 1e9) < bisect.bisect_right(commits, row[4] / 1e9))
+    return round(inside / len(rows), 5) if rows else None
 
 
 def frame_times(timing, buffers, skip_passes=0):
@@ -414,6 +524,20 @@ def frame_times(timing, buffers, skip_passes=0):
     return frames
 
 
+def busy_per_frame(timing, buffers, skip_passes=0):
+    """the GPU's busy time over each measured pass's whole window (the union of every command buffer's GPU interval
+    committed from its first frame's start to its last frame's end) over the pass's frames, the median over passes;
+    unlike a frame's own GPU time it does not count twice the time two frames' buffers run at once"""
+    rows = [[int(value) for value in line.split(",")] for line in timing.splitlines()[1:] if line.strip()]
+    commits = [buffer[0] for buffer in buffers]
+    values = []
+    for number in sorted({row[0] for row in rows if row[0] >= skip_passes}):
+        mine = [row for row in rows if row[0] == number]
+        first, last = bisect.bisect_left(commits, mine[0][2] / 1e9), bisect.bisect_right(commits, mine[-1][4] / 1e9)
+        values.append(union_ms([b[1:] for b in buffers[first:last]]) / len(mine))
+    return round(statistics.median(values), 5) if values else None
+
+
 def summarize(frames):
     gpu = [frame["gpu_ms"] for frame in frames]
     cpu = [frame["cpu_ms"] for frame in frames if frame["cpu_ms"]]
@@ -427,16 +551,20 @@ def command_gpu(args):
     folder = Path(args.folder)
     timing = folder / "timing.csv"
     hook = next(iter(sorted(folder.glob("cbgpu.bin*"), key=lambda path: (path.suffix != ".bin", path.name))), None)
+    if (folder / HOOK_TEXT).is_file():
+        hook = folder / HOOK_TEXT
     if not timing.is_file() or hook is None or hook.name.endswith(".log"):
-        sys.exit(f"{folder} needs timing.csv and the hook's cbgpu.bin")
+        sys.exit(f"{folder} needs timing.csv and the hook's cbgpu.bin or {HOOK_TEXT}")
     result = read_result(folder)
     # a timed mode's first pass compiles what the window needs: never measured
     skip = 1 if int(result.get("passes", 1) or 1) > 1 else 0
-    frames = frame_times(timing.read_text(), read_hook(hook), skip)
+    buffers = read_hook(hook)
+    frames = frame_times(timing.read_text(), buffers, skip)
     out = {"method": f"render replay, {result['mode']}" if result.get("mode") else "game run, timed frames",
            "gpu_method": "command-buffer hook, commit order", "stream": result.get("stream"),
            "stale_front_end": result.get("stale_front_end"), "passes_measured": sorted({frame["pass"] for frame in frames}),
-           **summarize(frames), "per_frame": frames}
+           "presents_in_call": presents_in_call(timing.read_text(), hook), **summarize(frames),
+           "gpu_busy_per_frame_ms": busy_per_frame(timing.read_text(), buffers, skip), "per_frame": frames}
     for key in RESULT_PROBLEMS:
         if result.get(key):
             out.setdefault("problems", {})[key] = result[key]
@@ -448,6 +576,9 @@ def command_gpu(args):
     refuse(result_refusal(result), args.force, str(folder))
     if out["frames_without_buffers"]:
         sys.exit("the result is not usable: frames without command buffers")
+    if out["presents_in_call"] is not None and out["presents_in_call"] < PRESENTS_IN_CALL:
+        sys.exit(f"the result is not usable: only {out['presents_in_call']:.1%} of frames committed their present inside "
+                 "the present call, so the hook's clock and the frame times' clock disagree")
 
 
 def command_paired(args):
@@ -512,6 +643,7 @@ def command_check(args):
     hashes = build_hashes()
     work = Path(args.work or Path(args.set) / "last-check")
     failed, stale_front_end, total = [], [], 0.0
+    tolerated_total = 0
     started = time.monotonic()
     for capture in captures:
         name = capture.stem
@@ -528,7 +660,7 @@ def command_check(args):
             stale_front_end.append(name)
         result, seconds, status = replay(args.app, capture, work / name, shots="last", limit=args.time_limit)
         total += seconds
-        problems = []
+        problems, tolerated, within = [], [], []
         if status != 0:
             problems.append(f"the replay failed (exit {status}): {result.get('error') or 'the app did not exit cleanly'}")
         elif result.get("validation_failures", 0):
@@ -539,16 +671,29 @@ def command_check(args):
             for file in sorted((work / name).glob("frame*")):
                 shutil.copy2(file, expected / file.name)
         elif status == 0:
-            problems += compare_frames(expected, work / name, args.channel_tolerance, args.fraction)
-        print(f"{'FAIL' if problems else 'recorded' if args.record else 'ok'}  {name}: {result.get('frames', 0)} frames, "
-              f"{result.get('draws', 0)} draws, {seconds:.1f} s" + "".join(f"\n      {problem}" for problem in problems))
+            problems += compare_frames(expected, work / name, args.channel_tolerance, args.fraction, within)
+        if within:
+            # inside the bound: the capture is replayed once more, and only a difference that does not repeat passes
+            again = work / f"{name}-again"
+            _, more, status_again = replay(args.app, capture, again, shots="last", limit=args.time_limit)
+            total += more
+            for frame in within:
+                picture = next((path for path in (again / f"{frame['name']}.png", again / f"{frame['name']}.bmp")
+                                if path.is_file()), None)
+                passes, why = repeat_verdict(frame, picture.read_bytes() if picture else None, status_again)
+                (tolerated if passes else problems).append(why)
+        word = "FAIL" if problems else "recorded" if args.record else "tolerated" if tolerated else "ok"
+        print(f"{word}  {name}: {result.get('frames', 0)} frames, "
+              f"{result.get('draws', 0)} draws, {seconds:.1f} s" + "".join(f"\n      {problem}" for problem in problems)
+              + "".join(f"\n      tolerated: {note}" for note in tolerated))
+        tolerated_total += len(tolerated)
         failed += [f"{name}: {problem}" for problem in problems]
     if stale_front_end:
         print(f"note: the front end has changed since {len(stale_front_end)} of {len(captures)} captures were made "
               f"({', '.join(stale_front_end[:4])}{', ...' if len(stale_front_end) > 4 else ''}): they test the backend "
               f"against the old front end's calls. Record the set again to cover the front end's change.")
     print(f"render replay: {len(captures)} captures in {time.monotonic() - started:.1f} s ({total:.1f} s replaying); "
-          f"{len(failed)} problems")
+          f"{len(failed)} problems" + (f"; {tolerated_total} frames tolerated" if tolerated_total else ""))
     if failed:
         sys.exit(1)
 
@@ -625,7 +770,7 @@ def main():
     pixels.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     pixels.set_defaults(function=command_pixels)
     gpu = commands.add_parser("gpu")
-    gpu.add_argument("folder", type=Path, help="a folder with timing.csv and the hook's cbgpu.bin")
+    gpu.add_argument("folder", type=Path, help=f"a folder with timing.csv and the hook's cbgpu.bin or {HOOK_TEXT}")
     gpu.add_argument("--out", type=Path, help="where the result goes (default FOLDER/frames.json)")
     gpu.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     gpu.set_defaults(function=command_gpu)
@@ -637,7 +782,13 @@ def main():
     paired.add_argument("--out", type=Path)
     paired.add_argument("--force", action="store_true", help="use a result that is not for benchmarks or picture checks")
     paired.set_defaults(function=command_paired)
-    check = commands.add_parser("check")
+    check = commands.add_parser("check", description="Replays a set of captures and compares the last frame of each with "
+                                f"the recorded one. Replays of one stream differ by a few pixels about one frame in "
+                                f"4,000 on an Apple M6, so a frame within {REPEAT_PIXELS} pixels (at {REPEAT_HEIGHT} "
+                                f"lines; fewer for a smaller picture) and {REPEAT_LEVELS} levels of the record makes "
+                                "check replay the capture once more: it passes, reported as tolerated, only if the "
+                                "second replay matches the record or differs elsewhere. The same difference twice "
+                                "fails, and so does anything past the bound.")
     check.add_argument("set", type=Path)
     check.add_argument("--record", action="store_true", help="write the set's expected frames instead of comparing")
     check.add_argument("--work", type=Path, help="where the replays' results go (default SET/last-check)")

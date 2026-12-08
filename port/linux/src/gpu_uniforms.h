@@ -27,7 +27,8 @@ enum
 (d3d8_device.c). screen_ui_transform: portrait scale and vertical offset
 (x and y); identity outside portrait UI spans. ps_c0 through texture_scale: the combiner registers that live in
 uniforms rather than in the program (C0/C1 of each stage and the final
-combiner) and texture constants. texture_lod_bias: one component per stage. */
+combiner) and texture constants. texture_lod_bias: one component per stage. hdr_gain: x the gain an additive
+draw takes with HDR light sources (XGPU_HDR_GAIN in its key; hdr_light.h). */
 #define GPU_UNIFORMS(X) \
 	X(c, vec4, 192, GPU_UNIFORM_VERTEX_CONSTANTS) \
 	X(viewport_scale, vec4, 1, GPU_UNIFORM_VERTEX) \
@@ -45,6 +46,7 @@ combiner) and texture constants. texture_lod_bias: one component per stage. */
 	X(bump_matrix, vec4, 4, GPU_UNIFORM_PIXEL) \
 	X(bump_luminance, vec4, 4, GPU_UNIFORM_PIXEL) \
 	X(texture_scale, vec4, 4, GPU_UNIFORM_PIXEL) \
+	X(hdr_gain, vec4, 1, GPU_UNIFORM_PIXEL) \
 	X(texture_lod_bias, vec4, 1, GPU_UNIFORM_PIXEL_LOD_BIAS)
 
 /* the fields of struct gpu_uniforms (gpu.h): every row but c, each a vec4

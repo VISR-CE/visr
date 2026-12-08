@@ -3,7 +3,8 @@
 32-bit guest lays it out) that reach the translator's paths no recorded scene does:
 every texture stage mode, the fog modes, every alpha test, alpha kill and color
 sign, the LSB mux, the GL dot mapping, a bump stage's named input and the final
-combiner's V1R0 sum. debug.gpu_shader_replay translates them like recorded keys, so a replay of
+combiner's V1R0 sum, and HDR light sources' flags (full-size keys with the extended hdr
+field). debug.gpu_shader_replay translates them like recorded keys, so a replay of
 this folder checks that every path's output compiles (tools/msl_compile.sh).
 
 shader_fixture_keys.py FOLDER
@@ -19,6 +20,14 @@ FINAL_ABCD, FINAL_EFG = 8, 9  # D3DRS_PSFINALCOMBINERINPUTSABCD, ...EFG
 ALPHA_OUTPUTS, RGB_OUTPUTS = 26, 45  # D3DRS_PSALPHAOUTPUTS0, D3DRS_PSRGBOUTPUTS0
 DOT_MAPPING, INPUT_TEXTURE = 55, 56  # D3DRS_PSDOTMAPPING, D3DRS_PSINPUTTEXTURE
 KEY_SIZE = 252
+FULL_SIZE = 276             # sizeof(struct nv2a_pixel_shader_key): the extended fields after the base key
+HDR_OFFSET = 272            # the hdr field (shader_record.h)
+# xgpu.h's XGPU_HDR_*
+HDR_GAIN, HDR_RANGE_IN, HDR_RANGE_OUT, HDR_LAMP = 0x01, 0x02, 0x04, 0x08
+
+
+def hdr_stage_scene(stage):
+    return 0x10 << stage
 SAMPLER_NONE, SAMPLER_2D, SAMPLER_3D, SAMPLER_CUBE = 0, 1, 2, 3
 D3DCMP_NEVER = 0x200        # the Xbox's D3DCMP_* run NEVER (0x200) to ALWAYS (0x207)
 
@@ -60,6 +69,13 @@ def key(modes, samplers, alpha_kill=(0, 0, 0, 0), color_sign=(0, 0, 0, 0), alpha
     return data
 
 
+def extended(data, hdr):
+    """a base key grown to the full key with the hdr field set (the fields between are 0)"""
+    full = bytearray(data) + bytes(FULL_SIZE - len(data))
+    struct.pack_into("<I", full, HDR_OFFSET, hdr)
+    return bytes(full)
+
+
 def keys():
     """name -> bytes"""
     result = {}
@@ -89,6 +105,15 @@ def keys():
     # alpha kill and color sign on a stage that samples nothing
     result["ps_passthru_sign"] = key((0x04, 0, 0, 0), (SAMPLER_NONE, 0, 0, 0), alpha_kill=(1, 0, 0, 0),
                                      color_sign=(0x0f, 0, 0, 0))
+    # HDR light sources: each flag on its own, then together, on a stage-0 lookup with the final combiner in use
+    sampled = key((0x01, 0x01, 0, 0), (SAMPLER_2D, SAMPLER_2D, 0, 0),
+                  state_words={FINAL_ABCD: 0x0e0e0e0e, FINAL_EFG: (0x1c << 8) | 0xe0})
+    flags = {"gain": HDR_GAIN, "range_out": HDR_RANGE_OUT, "lamp": HDR_LAMP,
+             "scene": hdr_stage_scene(0) | hdr_stage_scene(1),
+             "range_in": HDR_RANGE_IN | hdr_stage_scene(0),
+             "all": HDR_GAIN | HDR_RANGE_IN | HDR_RANGE_OUT | HDR_LAMP | hdr_stage_scene(0) | hdr_stage_scene(1)}
+    for name, hdr in flags.items():
+        result[f"ps_hdr_{name}"] = extended(sampled, hdr)
     return result
 
 

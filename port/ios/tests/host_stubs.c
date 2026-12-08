@@ -113,6 +113,8 @@ __attribute__((weak)) NSString * host_typed_outbox_store(NSString *folder, NSDat
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_store without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_typed_outbox_store_asset(NSString *folder, NSString *asset, NSDictionary *metadata, NSString *prefix, NSString *payload_hash, HostOutboxAssetValidator validate, NSError **error)
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_store_asset without defining it\n"); abort(); }
+__attribute__((weak)) void metal_compile_launch_work(int launch)
+{ }
 __attribute__((weak)) void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
 { }
 #endif  /* __OBJC__ */
@@ -217,6 +219,8 @@ __attribute__((weak)) int frame_pacer_wants_system_source(void)
 #endif
 __attribute__((weak)) void host_frame_held(double seconds)
 { }
+__attribute__((weak)) void host_frame_hold_blanks(int blanks)
+{ }
 __attribute__((weak)) void host_frames_in_flight_scene(int at_30)
 { }
 __attribute__((weak)) void host_late_start_scene(int mode, int rate)
@@ -276,6 +280,7 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 #endif  /* __APPLE__ */
 
 /* portable headers */
+#include "capture_settings.h"
 #include "frame_waits.h"
 #include "gpu_call_hash.h"
 #include "gpu_capture.h"
@@ -350,6 +355,8 @@ __attribute__((weak)) void astc_store_map_arrived(const char *path)
 { }
 __attribute__((weak)) void astc_store_map_will_load(const char *name)
 { }
+__attribute__((weak)) void capture_settings_config_read(void *context, const char *name, char *out, size_t size)
+{ }
 __attribute__((weak)) void frame_waits_add_display(double seconds)
 { }
 __attribute__((weak)) void frame_waits_add_game(double seconds)
@@ -363,6 +370,8 @@ __attribute__((weak)) struct frame_waits_taken frame_waits_take(double present_c
 __attribute__((weak)) const struct gpu_backend * gpu_call_hash_wrap(unsigned instance, const struct gpu_backend *chosen, gpu_call_hash_report report)
 { fprintf(stderr, "host_stubs: probe called gpu_call_hash_wrap without defining it\n"); abort(); }
 __attribute__((weak)) void gpu_capture_finish(void)
+{ }
+__attribute__((weak)) void gpu_capture_hold(uint32_t blanks)
 { }
 __attribute__((weak)) void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_host *host)
 { }
@@ -872,6 +881,12 @@ __attribute__((weak)) long host_guest_munmap(uint64_t address, uint64_t size)
 { fprintf(stderr, "host_stubs: probe called host_guest_munmap without defining it\n"); abort(); }
 __attribute__((weak)) uint32_t host_guest_on_stack(uintptr_t function, uint32_t argument, uintptr_t arena, void *stack_top)
 { fprintf(stderr, "host_stubs: probe called host_guest_on_stack without defining it\n"); abort(); }
+__attribute__((weak)) float host_hdr_limit(void)
+{ fprintf(stderr, "host_stubs: probe called host_hdr_limit without defining it\n"); abort(); }
+__attribute__((weak)) int host_hdr_output(void)
+{ fprintf(stderr, "host_stubs: probe called host_hdr_output without defining it\n"); abort(); }
+__attribute__((weak)) void host_hdr_state(int *active, const char **layer_format, float *headroom, float *limit)
+{ }
 __attribute__((weak)) void host_hinge_attach(void *root_view)
 { }
 __attribute__((weak)) void host_hinge_poll(void)
@@ -1520,6 +1535,10 @@ __attribute__((weak)) void host_stereo_space_opened(void *layer_renderer)
 __attribute__((weak)) int host_stereo_ui_ready(void)
 { fprintf(stderr, "host_stubs: probe called host_stereo_ui_ready without defining it\n"); abort(); }
 #endif
+#if defined(__OBJC__)
+__attribute__((weak)) void host_stereo_warm(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth, int asker)
+{ }
+#endif
 __attribute__((weak)) void host_stereo_world_recenter(int active)
 { }
 __attribute__((weak)) void host_texture_cache_directory(char *text, unsigned long size)
@@ -1658,6 +1677,8 @@ __attribute__((weak)) int host_theater_frame_repeat(void)
 __attribute__((weak)) double host_theater_last_presentation_time(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_last_presentation_time without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
+{ }
 __attribute__((weak)) void host_theater_load_settings(void)
 { }
 __attribute__((weak)) void host_theater_log_c(const char *message)
@@ -1733,6 +1754,10 @@ __attribute__((weak)) void host_theater_test_toggle(void)
 #if (defined(__OBJC__) && !defined(__swift__))
 __attribute__((weak)) id<MTLRasterizationRateMap> host_theater_view_rate_map(cp_drawable_t drawable, cp_view_texture_map_t map)
 { fprintf(stderr, "host_stubs: probe called host_theater_view_rate_map without defining it\n"); abort(); }
+#endif
+#if (defined(__OBJC__) && !defined(__swift__))
+__attribute__((weak)) void host_theater_warm(id<MTLDevice> device)
+{ }
 #endif
 __attribute__((weak)) int host_theater_window_parked(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_window_parked without defining it\n"); abort(); }

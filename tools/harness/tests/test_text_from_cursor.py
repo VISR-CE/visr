@@ -19,13 +19,16 @@ HELPER = "draw_unicode_string_compute_bounds_from_cursor"
 
 # a fault in the function and the case that must catch it
 NEGATIVE_CONTROLS = {
-    "drawn-in-the-ink-width": (("\tdraw_bounds->x1 = bounds->x1;\n", ""), "last-line-before-an-icon"),
+    # (a left-justified piece drawn in its own ink's width keeps its lines now: the wrap fits a glyph whose ink ends at
+    # the box's edge, the quantity the ink was measured by; the other justifications still move)
+    "drawn-in-the-ink-width": (("\tdraw_bounds->x1 = bounds->x1;\n", ""), "drawn-where-measured"),
     "drawn-from-the-ink-edge": (("\tdraw_bounds->x0 = bounds->x0;\n", ""), "drawn-where-measured"),
     "no-indent-to-the-cursor": (("draw_string_set_indents(initial_indent > 0 ? initial_indent : 0, 0);",
                                  "draw_string_set_indents(0, 0);"), "cursor-after-the-piece"),
 }
 
-FUNCTIONS = ("draw_string_set_indents", "parse_string_new", "parse_unicode_string", "draw_unicode_string_partial",
+FUNCTIONS = ("draw_string_set_indents", "parse_string_new", "draw_string_port_glyph_ink_right", "parse_unicode_string",
+             "draw_unicode_string_partial",
              "draw_unicode_string", "text_bounds_draw_character", "draw_unicode_string_compute_bounds", HELPER)
 
 
@@ -36,6 +39,7 @@ def generated(fault=None):
         config += structure(source, name) + "\n"
     config += "static struct font_drawing_globals font_drawing_globals;\n"
     config += "static struct { rectangle2d bounds; struct font_header *last_font_header; } text_bounds_globals;\n"
+    config += "static boolean draw_string_port_word_cut, draw_string_port_line_skipped;\n"
     code = ""
     for name in FUNCTIONS:
         text = function(source, name)

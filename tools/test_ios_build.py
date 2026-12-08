@@ -504,10 +504,15 @@ def test_development_hooks_are_compiled_out_of_app_store_packages(tmp_path):
     ('port/ios/host/host_import.m', 'HALO_TEXTURE_UPSCALE_IMPORT_PHASE'),
 ])
 def test_development_switches_are_read_only_inside_the_hooks_guard(path, switch):
-    lines = (Path(__file__).resolve().parents[1] / path).read_text().splitlines()
-    # the stack of open conditionals: True for "#ifdef HALO_DEVELOPMENT_HOOKS" (until its #else), False otherwise
-    stack, guarded = [], []
-    for line in lines:
+    guarded = hooks_guarded_reads((Path(__file__).resolve().parents[1] / path).read_text(), switch)
+    assert guarded and all(read for _, read in guarded)
+
+
+def hooks_guarded_reads(text, prefix):
+    """(line number, inside the guard) for each `getenv("<prefix>...")` of a C or Objective-C text: inside means
+    under an open "#ifdef HALO_DEVELOPMENT_HOOKS" (until its #else)."""
+    stack, reads = [], []
+    for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
         if stripped.startswith('#if'):
             stack.append(stripped == '#ifdef HALO_DEVELOPMENT_HOOKS')
@@ -515,9 +520,28 @@ def test_development_switches_are_read_only_inside_the_hooks_guard(path, switch)
             stack[-1] = False
         elif stripped.startswith('#endif') and stack:
             stack.pop()
-        if f'getenv("{switch}")' in line:
-            guarded.append(any(stack))
-    assert guarded and all(guarded)
+        if f'getenv("{prefix}' in line:
+            reads.append((number, any(stack)))
+    return reads
+
+
+def test_every_debug_switch_of_the_apple_hosts_is_read_only_inside_the_hooks_guard():
+    """Bug class: a development switch (HALO_DEBUG_*) a release build still reads, so an environment variable can change
+    a shipped app. Every `getenv("HALO_DEBUG_...")` under port/ios/host sits inside "#ifdef HALO_DEVELOPMENT_HOOKS",
+    which App Store packages compile out (ios_build.development_hooks)."""
+    root = Path(__file__).resolve().parents[1]
+    unguarded, seen = [], 0
+    for path in sorted((root / 'port/ios/host').glob('*.[cm]')):
+        for number, inside in hooks_guarded_reads(path.read_text(errors='replace'), 'HALO_DEBUG_'):
+            seen += 1
+            if not inside:
+                unguarded.append(f'{path.relative_to(root)}:{number}')
+    assert seen and unguarded == []
+
+
+def test_the_guard_scan_finds_an_unguarded_debug_switch():
+    text = '#ifdef HALO_DEVELOPMENT_HOOKS\ngetenv("HALO_DEBUG_A");\n#else\ngetenv("HALO_DEBUG_B");\n#endif\n'
+    assert hooks_guarded_reads(text, 'HALO_DEBUG_') == [(2, True), (4, False)]
 
 
 def test_the_guard_test_refuses_a_switch_under_another_conditional(tmp_path):

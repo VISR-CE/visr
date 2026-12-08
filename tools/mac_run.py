@@ -158,6 +158,7 @@ DEFAULTS = {
     "display.scene_precision": "8",
     "display.traced_shadows": "false",
     "display.traced_lights": "0",
+    "display.hdr_capable": "false",
     "display.compressed_textures": "false",
     "debug.texture_astc": '"off"',
     "debug.texture_astc_sync": "false",
@@ -312,6 +313,7 @@ DEFAULTS = {
     "debug.frame_counter": "false",
     "debug.test_extra_scene": "false",
     "debug.test_theater_reopen": "false",
+    "debug.test_theater_first": "900",
     "debug.gpu_flush_draws": "-1",
 }
 

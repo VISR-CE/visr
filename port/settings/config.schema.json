@@ -282,6 +282,29 @@
             "desktop"
           ]
         },
+        "hdr": {
+          "type": "boolean",
+          "default": true,
+          "description": "HDR light sources: lights, fire and the sun go brighter than white where the screen can show it (Enhanced, in the campaign, on a device whose profile allows it).",
+          "x-environment": "HALO_HDR",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ],
+          "x-tier": "player"
+        },
+        "hdr_capable": {
+          "type": "boolean",
+          "default": false,
+          "description": "The device may run HDR light sources: it holds its tier with the float scene and layer. Needs display.scene_precision 16 in the same workload context.",
+          "x-environment": "HALO_HDR_CAPABLE",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "effect_limits": {
           "type": "string",
           "default": "raised",
@@ -2738,7 +2761,7 @@
         "test_input": {
           "type": "string",
           "default": "",
-          "description": "\"bot:<seed>\" plays controller 1 with a scripted pattern (automated network tests); \"look:<seed>\" stands still, only turning and looking up and down; \"walklook:<seed>\" looks down, then walks; \"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>]]\" stands still and from poll <start> swaps weapons <swaps> times, zooms <clicks> times, presses the flashlight <lights> times (night vision), then clicks the zoom <unclicks> times more (out of it); \"aachord:<start>,<period>\" presses the live anti-aliasing chord (Back and R1) from poll <start> and every <period> polls after; \"unarmed:<start>\" stands still and from poll <start> presses melee and, between, the grenade, every 120 polls (a10's opening, before the first weapon); empty for none.",
+          "description": "\"bot:<seed>\" plays controller 1 with a scripted pattern (automated network tests); \"look:<seed>\" stands still, only turning and looking up and down; \"walklook:<seed>\" looks down, then walks; \"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>]]\" stands still and from poll <start> swaps weapons <swaps> times, zooms <clicks> times, presses the flashlight <lights> times (night vision), then clicks the zoom <unclicks> times more (out of it); \"aachord:<start>,<period>\" presses the live anti-aliasing chord (Back and R1) from poll <start> and every <period> polls after; \"unarmed:<start>\" stands still and from poll <start> presses melee and, between, the grenade, every 120 polls (a10's opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\" stands still and holds the fire trigger from poll <start> (for <hold> polls of every <period>, when given); empty for none.",
           "x-environment": "HALO_TEST_INPUT",
           "x-environment-style": "value",
           "x-platforms": [
@@ -3291,6 +3314,16 @@
             "apple"
           ]
         },
+        "test_theater_first": {
+          "type": "integer",
+          "default": 900,
+          "description": "With debug.test_theater_reopen: how many event polls pass before the first switch. 1 enters VR before the launch's first map is loaded, so the map is loaded in VR and the next switch leaves it. For the simulator.",
+          "x-environment": "HALO_TEST_THEATER_FIRST",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "gl_debug": {
           "type": "boolean",
           "default": false,
@@ -3824,6 +3857,50 @@
           "default": false,
           "description": "With screenshot_directory: a read of a scene target that is not BGRA8 also saves the target's own values as rawNNNNN.<format> (for banding analysis).",
           "x-environment": "HALO_SCREENSHOT_RAW",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "hdr_gain": {
+          "type": "number",
+          "default": 1.5,
+          "description": "For tests: the gain additive draws after the level's geometry take with HDR light sources in force (1.0 to the ceiling; out of range acts as 1.5).",
+          "x-environment": "HALO_HDR_GAIN",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "hdr_ceiling": {
+          "type": "number",
+          "default": 3.0,
+          "description": "For tests: the brightest HDR light sources may make the picture, in SDR whites (1.0 to 4.0; out of range acts as 3.0).",
+          "x-environment": "HALO_HDR_CEILING",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "hdr_headroom": {
+          "type": "number",
+          "default": 0.0,
+          "description": "For tests: stands in for the display's current and potential headroom (a Mac with no EDR screen); 0 reads the display.",
+          "x-environment": "HALO_HDR_HEADROOM",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "hdr_lamps": {
+          "type": "boolean",
+          "default": false,
+          "description": "With HDR light sources in force: self-lit lamps and light strips take the gain too.",
+          "x-environment": "HALO_HDR_LAMPS",
           "x-environment-style": "value",
           "x-platforms": [
             "apple",

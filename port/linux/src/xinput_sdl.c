@@ -47,6 +47,7 @@ extern void player_input_profile_mouse(short local_player_index, unsigned short 
 	unsigned short *vertical_sensitivity, int *invert, int *aim_assist);
 extern unsigned short player_input_profile_binding(short local_player_index, short action, short slot);
 #include "halo_keyboard.h"
+#include "input_hold.h"
 #include "halo_controller_glyphs.h"
 #include "halo_ui_pointer.h"
 #ifdef HALO_IOS
@@ -761,27 +762,20 @@ static void keyboard_gamepad(const struct platform_input_state *input, XINPUT_GA
 #undef SECONDARY_DOWN
 }
 
-/* the keys held when the game and the menus switch count as up until let go
-of: the escape that opens the pause menu does not also back out of it, nor
-the one that closes it pause the game again */
+/* what the keys and mouse buttons do across the switch between the game and the menus (input_hold.h): one that is
+down as the menus come up does not act in them (the escape that opens the pause menu does not also back out of it)
+and goes back to the game when they go; one pressed while they are up does not reach the game until it is let go of
+(the space or click that picks RESUME is not also jump or fire). The pad's own buttons go through the same latch in
+input_abstraction.c. */
+typedef char input_hold_fits_the_keys[SDL_SCANCODE_COUNT <= INPUT_HOLD_MAX ? 1 : -1];
+typedef char input_hold_fits_the_mouse[PLATFORM_MOUSE_BUTTON_COUNT <= INPUT_HOLD_MAX ? 1 : -1];
+
 static void keys_held_over_switch(struct platform_input_state *input)
 {
-	static unsigned char held[SDL_SCANCODE_COUNT];
-	static int menus = -1;
-	int scancode;
+	static struct input_hold keys_hold, mouse_hold;
 
-	if (menus != (input->menus != FALSE))
-	{
-		menus = input->menus != FALSE;
-		memcpy(held, input->keys, sizeof(held));
-	}
-	for (scancode = 0; scancode < SDL_SCANCODE_COUNT; scancode++)
-	{
-		if (!input->keys[scancode])
-			held[scancode] = 0;
-		else if (held[scancode])
-			input->keys[scancode] = 0;
-	}
+	input_hold_apply(&keys_hold, input->keys, SDL_SCANCODE_COUNT, input->menus != FALSE);
+	input_hold_apply(&mouse_hold, input->mouse_buttons, PLATFORM_MOUSE_BUTTON_COUNT, input->menus != FALSE);
 }
 
 /* ---------- the keyboard and mouse's own controls */
@@ -1238,8 +1232,12 @@ where the player holds no weapon yet */
 #define UNARMED_PRESS_POLLS 4
 #define UNARMED_PERIOD_POLLS 120
 
+/* "fire:<start>[,<hold>,<period>]": stands still and holds the right trigger from poll <start>, for <hold> polls
+of every <period> when those are given: a held charge (the plasma pistol's) or bursts, for captures */
 static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 {
+	static long fire_start = -1, fire_hold, fire_period;
+	static unsigned long fire_polls;
 	static long unarmed_start = -1;
 	static unsigned long unarmed_polls;
 	static int checked;
@@ -1271,6 +1269,16 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 		}
 		else if (!strncmp(setting, "unarmed:", 8))
 			unarmed_start = atol(setting + 8);
+		else if (!strncmp(setting, "fire:", 5))
+		{
+			if (sscanf(setting + 5, "%ld,%ld,%ld", &fire_start, &fire_hold, &fire_period) != 3 || fire_hold < 1 ||
+				fire_period < fire_hold)
+			{
+				fire_hold = fire_period = 1;
+			}
+			if (fire_start < 0)
+				fire_start = 0;
+		}
 		else if (!strncmp(setting, "bot:", 4))
 			seed = atoi(setting + 4);
 		else if (!strcmp(setting, "bot"))
@@ -1325,6 +1333,14 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 		press_polls = script_poll;
 		test_input_focus_walks(pad, press_polls);   /* (walks first: a press after a walk that lands this poll is held its full length) */
 		test_input_presses(pad, press_polls);
+		return;
+	}
+	if (fire_start >= 0)
+	{
+		long since = (long)fire_polls++ - fire_start;
+
+		if (since >= 0 && since % fire_period < fire_hold)
+			pad->bAnalogButtons[XINPUT_GAMEPAD_RIGHT_TRIGGER] = 255;
 		return;
 	}
 	if (unarmed_start >= 0)

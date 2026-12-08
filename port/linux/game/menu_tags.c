@@ -40,6 +40,7 @@ no screen pauses the game (a network game's clock runs on).
 #include "menu_equivalence.h"
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
+#include "menu_edit_begin.h"
 #include "../../runtime/menu_picture_upscaled.h"
 
 #include <stdlib.h>
@@ -361,7 +362,9 @@ static char const *const widget_flag_names[] =
 
 static char const *const widget_type_names[] = { "container", "text", "spinner", "column_list" };
 static char const *const list_flag_names[] = { "items_in_code", "items_from_strings", "one_tooltip", "single_preview" };
-static char const *const text_flag_names[] = { "editable", "password", "flashing", "no_focus_test", "wrap" };
+/* (no "wrap": a text box two lines tall wraps at words as it draws, in the box it draws in, so a file that still
+names the retired flag gets "there is no flag wrap") */
+static char const *const text_flag_names[] = { "editable", "password", "flashing", "no_focus_test" };
 static char const *const align_names[] = { "left", "right", "center" };
 /* (build_number and pid are the PC version's, which this engine has not) */
 static char const *const replace_names[] = { "none", "controller", "build_number", "pid" };
@@ -3888,17 +3891,34 @@ boolean pc_menu_delete_from_select(void)
 
 static boolean menu_hub_open;
 
+/* a settings screen: the hub and its pages (pc\\xbox\\settings\\...). Its profile rows read and save the profile
+being edited, which opening it begins (menu_settings_screen_opened); tools/test_settings_rows_persist.py checks that
+every screen showing a profile row is one, or is listed there with what begins its editing. */
+static boolean menu_screen_is_settings(char const *name)
+{
+	static char const settings[] = PC_MENU_TAG_PREFIX "xbox\\settings\\";
+
+	return !strncmp(name, settings, sizeof(settings) - 1);
+}
+
 /* the screens the hub reaches and BACK returns to: its settings pages (pc\\xbox\\settings\\...), the profile screens
 (picker, edit, name and color edits) and the error and confirm screens they raise (the delete modal's CANCEL) */
 static boolean menu_screen_in_hub_flow(char const *name)
 {
-	static char const settings[] = "pc\\xbox\\settings\\";
 	static char const profiles[] = "ui\\shell\\main_menu\\settings_select\\player_setup\\";
 	static char const errors[] = "ui\\shell\\error\\";
 	static char const xbox_errors[] = "pc\\xbox\\error\\";
 
-	return !strncmp(name, settings, sizeof(settings) - 1) || !strncmp(name, profiles, sizeof(profiles) - 1) ||
+	return menu_screen_is_settings(name) || !strncmp(name, profiles, sizeof(profiles) - 1) ||
 		!strncmp(name, errors, sizeof(errors) - 1) || !strncmp(name, xbox_errors, sizeof(xbox_errors) - 1);
+}
+
+/* a settings screen is shown with a profile being edited, read fresh from its file: its profile rows read and save
+that profile (menu_functions.c's pc_menu_profile_edit_begin) */
+static void menu_settings_screen_opened(char const *name)
+{
+	if (menu_screen_is_settings(name) && !pc_menu_profile_edit_begin(TRUE))
+		platform_log("menus: settings opened with no profile to edit");
 }
 
 long pc_menu_screen_open(long tag_index, char const *requested_name, boolean root)
@@ -3940,10 +3960,15 @@ long pc_menu_screen_open(long tag_index, char const *requested_name, boolean roo
 	ends with a screen outside the hub's own (the main menu and the rest). */
 	if (from_hub && menu_screen_in_hub_flow(name))
 		menu_hub_open = TRUE;
-	if (!target) return tag_index;
+	if (!target)
+	{
+		menu_settings_screen_opened(name);
+		return tag_index;
+	}
 	replacement = tag_loaded(UI_WIDGET_DEFINITION_TAG, target);
 	if (replacement == NONE) return tag_index;
 	platform_log("menus: screen %s -> %s", name, target);
+	menu_settings_screen_opened(target);
 	return replacement;
 }
 
@@ -4008,8 +4033,6 @@ char const *pc_menu_debug_screen_name(
 	char const *open)
 {
 	static char name[300];
-	extern boolean pc_menu_profile_edit_begin(void);
-	extern boolean pc_menu_gametype_edit_begin(void);
 
 	if (strchr(open, '\\'))
 	{
@@ -4017,7 +4040,7 @@ char const *pc_menu_debug_screen_name(
 		if (strstr(name, "\\playlist_edit\\"))
 			pc_menu_gametype_edit_begin();
 		else
-			pc_menu_profile_edit_begin();
+			pc_menu_profile_edit_begin(FALSE);
 		platform_log("menus: debug screen: the map's %s", name);
 		return name;
 	}
@@ -4033,7 +4056,7 @@ char const *pc_menu_debug_screen_name(
 		}
 		if (tag_loaded(UI_WIDGET_DEFINITION_TAG, name) != NONE)
 		{
-			pc_menu_profile_edit_begin();
+			pc_menu_profile_edit_begin(FALSE);
 			return name;
 		}
 	}

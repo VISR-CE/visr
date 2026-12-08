@@ -26,8 +26,12 @@ Conventions carried over from the Xbox:
 */
 
 #include "xgpu.h"
+#include "hdr_light.h"
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
+#include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
 #include "quad_ranges.h"
+#include "vertical_blank_clock.h"
+#include "frame_hold.h"
 #include "screenshot_schedule.h"
 #include "sdl_platform.h"
 #include "halo_ui_pointer.h"
@@ -35,6 +39,8 @@ Conventions carried over from the Xbox:
 #include "menu_scale.h"
 #include "halo_menu_screen.h"
 #include "port_config.h"
+#include "compile_drain.h"
+#include "shader_list_warm.h"
 #include "frame_rate_setting.h"
 #include "halo_host_flags.h"
 #include "port_graphics_modes.h"
@@ -1052,6 +1058,9 @@ struct fragment_entry
 	unsigned long hash;
 	struct nv2a_pixel_shader_key key;
 	gpu_shader shader;
+	/* a form's entry (draw_form_derived): the game's own pixel shader under it (draw_game_pixel_shader), kept at
+	the first draw that finds one made, so a form's draws do not look it up each time; 0 until then */
+	gpu_shader game_shader;
 	/* debug.gpu_dump_shaders, for a shader compiled at map load: its source,
 	dumped at its first draw (shader_dump_pending) */
 	char *dump_source;
@@ -1082,7 +1091,8 @@ struct render_target_entry
 	uint32_t samples;
 	/* made with the scene-color role (scene_color_role): GPU_FORMAT_SCENE_COLOR, freed when display.scene_precision
 	changes (scene_precision_frame) */
-	BOOL scene_color;
+	/* the role's format it was made in (enum scene_role), SCENE_ROLE_8 without the role */
+	int scene_color;
 	/* a color target of the scene's kind (scene_kind_surface): what a list line says of its target */
 	BOOL scene_target;
 };
@@ -1344,7 +1354,6 @@ static struct
 
 /* ---------- vertical blank emulation */
 
-#define VERTICAL_BLANK_NANOSECONDS (1000000000L / 60)
 
 static pthread_mutex_t vertical_blank_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t vertical_blank_condition = PTHREAD_COND_INITIALIZER;
@@ -1356,11 +1365,11 @@ static BOOL vertical_blank_thread_started = FALSE;
 
 static void *vertical_blank_thread(void *unused)
 {
-	struct timespec next;
+	struct vertical_blank_clock clock = { { 0, 0 }, 0 };
 	BOOL followed = FALSE;
 
 	(void)unused;
-	clock_gettime(CLOCK_MONOTONIC, &next);
+	vertical_blank_clock_start(&clock);
 	for (;;)
 	{
 		D3DCALLBACK callback;
@@ -1375,16 +1384,11 @@ static void *vertical_blank_thread(void *unused)
 		}
 		else
 		{
+			/* (vertical_blank_clock.h: a render replay holds its frames on the same clock) */
 			if (followed)
-				clock_gettime(CLOCK_MONOTONIC, &next);
+				vertical_blank_clock_start(&clock);
 			followed = FALSE;
-			next.tv_nsec += VERTICAL_BLANK_NANOSECONDS;
-			if (next.tv_nsec >= 1000000000L)
-			{
-				next.tv_nsec -= 1000000000L;
-				next.tv_sec++;
-			}
-			clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+			vertical_blank_clock_tick(&clock);
 		}
 
 		pthread_mutex_lock(&vertical_blank_lock);
@@ -1465,19 +1469,44 @@ drawn between ticks). main.c brackets each such wait with these, and the host's 
 start does not count the hold as the frame's work (port/ios/host/frame_pacer.h, "the game's own hold"). The game
 thread's only. */
 static struct timespec frame_hold_began;
+/* frame_hold.h: which hold waits on the blank, and the blanks between such holds */
+static struct frame_hold frame_hold;
+
+int halo_frame_holding(void)
+{
+	return frame_hold_sleeps(&frame_hold);
+}
 
 void halo_frame_hold_begin(void)
 {
 	clock_gettime(CLOCK_MONOTONIC, &frame_hold_began);
 }
 
+void halo_frame_hold_on_blank(void)
+{
+	frame_hold_on_blank(&frame_hold);
+}
+
 void halo_frame_hold_end(void)
 {
+	unsigned long count;
+	int blanks;
 #ifdef HALO_ILP32
 	struct timespec now;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	host_frame_held((double)(now.tv_sec - frame_hold_began.tv_sec) + (double)(now.tv_nsec - frame_hold_began.tv_nsec) / 1e9);
+#endif
+	pthread_mutex_lock(&vertical_blank_lock);
+	count = vertical_blank_count;
+	pthread_mutex_unlock(&vertical_blank_lock);
+	blanks = frame_hold_ended(&frame_hold, count);
+#ifdef HALO_ILP32
+	/* a hold on the blank: its blanks for a render capture's hold record */
+	if (blanks >= 0)
+		host_frame_hold_blanks(blanks);
+#else
+	(void)blanks;
 #endif
 }
 
@@ -1714,22 +1743,45 @@ mode switch: Hardcore keeps 8; a map load into the other workload context: a pro
 /* debug.knob_cycle's scene precision, -1 until the chord sets it */
 static int scene_precision_live = -1;
 
-static BOOL scene_precision_wanted(void)
+/* the scene-color role's format: 8 bits (no role), 16-bit unorm, or float with HDR light sources in force (hdr_light.h) */
+enum scene_role
+{
+	SCENE_ROLE_8,
+	SCENE_ROLE_16,
+	SCENE_ROLE_HDR,
+};
+
+static int hdr_wanted(int latch);
+
+/* the scene's role the settings ask for; with LATCH, HDR's host gate as latched for the level (hdr_gate_latch),
+without it the gate as it is now (the warm-up of a level that has not begun: shader_list_warm_hdr_form) */
+static int scene_role_of_settings(int latch)
 {
 	const char *format = config_string("debug.scene_format");
+	BOOL precise;
 
 	if (scene_precision_live >= 0)
-		return scene_precision_live >= 16;
-	if (*format)
-		return strcmp(format, "bgra8") != 0;
-	/* (the value in force for gameplay: a profile's [variable.display] may give multiplayer another one) */
-	return config_scene_integer("display.scene_precision", CONFIG_SCENE_GAMEPLAY) >= 16;
+		precise = scene_precision_live >= 16;
+	else if (*format)
+		precise = strcmp(format, "bgra8") != 0;
+	else
+		/* (the value in force for gameplay: a profile's [variable.display] may give multiplayer another one) */
+		precise = config_scene_integer("display.scene_precision", CONFIG_SCENE_GAMEPLAY) >= 16;
+	if (!precise)
+		return SCENE_ROLE_8;
+	return hdr_wanted(latch) ? SCENE_ROLE_HDR : SCENE_ROLE_16;
 }
 
-static BOOL scene_precision_current, scene_precision_known;
+static int scene_role_wanted(void)
+{
+	return scene_role_of_settings(1);
+}
 
-/* the targets that take the role: the back buffer's color in mono (the scene at any scale, and the display-sized
-one the HUD draws into). Not yet the stereo layers or a foveated eye, whose resolve and Compositor paths are BGRA8 */
+static int scene_precision_current;
+static BOOL scene_precision_known;
+
+static const char *const scene_role_names[] = { "8-bit", "16-bit", "float (HDR light sources)" };
+
 /* A list line's target kind (target_roles_of), a fact about the surface alone: the scene's own color is the back
 buffer's memory, in every layer of it (mono, native, each eye, a foveated eye, the HUD's layers), and the copy of
 the scene the game keeps as a color target over the depth buffer's memory. No setting, layer or eye changes the
@@ -1740,24 +1792,31 @@ static BOOL scene_kind_surface(const D3DSurface *surface)
 	return surface->Data == device.back_buffer.Data || surface->Data == device.depth_buffer.Data;
 }
 
-/* a target that takes the scene's color format when display.scene_precision moves it off BGRA8, whatever the
-setting is now */
-static BOOL scene_color_target(const D3DSurface *surface, int layer, unsigned char foveated_eye)
+/* the targets that take the scene's color format under ROLE (enum scene_role), by the surface's memory and layer: the
+back buffer's color in mono (the scene at any scale, and the display-sized one the HUD draws into) off SCENE_ROLE_8,
+and with HDR light sources (SCENE_ROLE_HDR) also the screen effect's copy of the scene
+(_rasterizer_target_render_primary_copy, a color target over the depth buffer's memory: an 8-bit copy would cut an HDR
+scene at white when a zoom's screen effect copies it back; at 16 bits it stays BGRA8, so a picture without HDR is as before). Not yet the
+stereo layers or a foveated eye, whose resolve and Compositor paths are BGRA8. The one rule for a target's format:
+scene_color_role, which picks it, and scene_precision_frame, which frees the targets made in the old one, both ask
+it. */
+static BOOL scene_color_target(unsigned long data, int layer, unsigned char foveated_eye, int role)
 {
-	return !foveated_eye && surface->Data == device.back_buffer.Data &&
-		(layer == HALO_STEREO_LAYER_MONO || layer == HALO_STEREO_LAYER_NATIVE);
+	if (role == SCENE_ROLE_8 || foveated_eye || (layer != HALO_STEREO_LAYER_MONO && layer != HALO_STEREO_LAYER_NATIVE))
+		return FALSE;
+	return data == device.back_buffer.Data || (role == SCENE_ROLE_HDR && data == device.depth_buffer.Data);
 }
 
+/* a target being made takes the role when the scene's color is above 8 bits and it is one of scene_color_target's */
 static BOOL scene_color_role(const D3DSurface *surface, int layer, unsigned char foveated_eye)
 {
 	if (!scene_precision_known)
 	{
-		scene_precision_current = scene_precision_wanted();
+		scene_precision_current = scene_role_wanted();
 		scene_precision_known = TRUE;
-		platform_log("scene precision: %s", scene_precision_current ? "the scene's color targets are high precision (16-bit)" :
-			"the scene's color targets are 8-bit");
+		platform_log("scene precision: the scene's color targets are %s", scene_role_names[scene_precision_current]);
 	}
-	return scene_precision_current && scene_color_target(surface, layer, foveated_eye);
+	return scene_color_target(surface->Data, layer, foveated_eye, scene_precision_current);
 }
 
 static int render_target_layer(void)
@@ -1988,8 +2047,9 @@ static struct render_target_entry *render_target_get_layer(const D3DSurface *sur
 
 		texture.type = GPU_TEXTURE_2D;
 		entry->scene_target = !depth && scene_kind_surface(surface);
-		entry->scene_color = !depth && scene_color_role(surface, layer, foveated_eye);
-		texture.format = depth ? GPU_FORMAT_DEPTH_STENCIL : entry->scene_color ? GPU_FORMAT_SCENE_COLOR : GPU_FORMAT_BGRA8;
+		entry->scene_color = !depth && scene_color_role(surface, layer, foveated_eye) ? scene_precision_current : SCENE_ROLE_8;
+		texture.format = depth ? GPU_FORMAT_DEPTH_STENCIL : !entry->scene_color ? GPU_FORMAT_BGRA8 :
+			scene_precision_current == SCENE_ROLE_HDR ? GPU_FORMAT_SCENE_HDR : GPU_FORMAT_SCENE_COLOR;
 		texture.usage = GPU_USAGE_RENDER_TARGET;
 		texture.foveated_eye = foveated_eye;
 		texture.width = (uint32_t)entry->target.allocated_width;
@@ -2174,6 +2234,9 @@ static unsigned long render_target_write_serial;
 samples a pixel (1 unless multisampled) */
 static float target_scale[2] = { 1.0f, 1.0f };
 static uint32_t target_samples = 1;
+/* the color target the draws go into has the scene-color role (HDR light sources take the gain and the lamps only
+there: a mirror, effect or side-by-side target is 8-bit) */
+static BOOL target_scene_role;
 
 /* multisampling's samples a pixel (display.anti_aliasing's "msaa2x" to
 "msaa8x", at most the GPU's: anti_aliasing_prepare), 0 without it */
@@ -2598,6 +2661,7 @@ static BOOL draw_targets(gpu_texture *color_texture, gpu_texture *depth_texture)
 		target_multisample(depth, samples);
 		target_samples = samples ? samples : 1;
 	}
+	target_scene_role = color && color->scene_color != SCENE_ROLE_8;
 	*color_texture = color ? color->target.texture : 0;
 	*depth_texture = depth ? depth->target.texture : 0;
 	return TRUE;
@@ -3207,6 +3271,15 @@ int halo_ambient_occlusion_effective(void)
 	return device.gl_ready && shader_dialect.msl && ssao_mode() > 0 && stereo->mode == HALO_STEREO_OFF;
 }
 
+/* Where soft particle edges can be drawn at all, whatever the setting says: a Metal device whose GPU runs the pass,
+and no stereo (stereo_mode: the frame's for a draw, the next frame's for a warm-up, halo_stereo_mode_expected; eyes:
+the frame has them). One answer for the draw-time check and for the warm-up that builds the soft forms, so a list is
+never warmed for forms no draw will use, nor a draw left without the forms it will. */
+static BOOL soft_particles_possible(int stereo_mode, BOOL eyes)
+{
+	return shader_dialect.msl && device_capabilities.soft_particles && stereo_mode == HALO_STEREO_OFF && !eyes;
+}
+
 /* whether soft particle edges are on for the frame: Metal, a GPU that can run the pass (gpu_capabilities.soft_particles),
 the live setting (which the graphics mode turns off where it does not apply), and no stereo. The draw-time check
 (soft_view_wanted) adds the view's own targets; reports (benchmark_suite.c's renderer_state) record this answer */
@@ -3214,8 +3287,8 @@ static BOOL soft_particles_enabled(void)
 {
 	const struct halo_stereo_frame *stereo = halo_stereo_frame();
 
-	return device.gl_ready && shader_dialect.msl && device_capabilities.soft_particles &&
-		config_boolean("display.soft_particles") && stereo->mode == HALO_STEREO_OFF && !stereo->eye_count;
+	return device.gl_ready && soft_particles_possible(stereo->mode, stereo->eye_count != 0) &&
+		config_boolean("display.soft_particles");
 }
 
 int halo_soft_particles_effective(void)
@@ -3366,20 +3439,32 @@ unsigned long halo_traced_shadows_releases(void)
 	return traced_shadows.releases;
 }
 
-/* whether the settings and the device trace object shadows: what a frame checks (traced_shadows_frame_on), and what
-a map's warm-up builds the traced forms of its pipelines for (halo_shader_list_warm) */
+/* whether this device's host can trace object shadows at all (the settings aside) */
+static BOOL traced_shadows_host_ready(void)
+{
+#ifdef HALO_ILP32
+	return host_traced_shadows_ready(config_boolean("debug.traced_shadows_any_gpu") ? 1 : 0) != 0;
+#else
+	return FALSE;
+#endif
+}
+
+/* Where object shadows are traced: Metal, the setting, a host that can trace, and no stereo (stereo_mode: the
+frame's for a draw, a mode the map can be played in for a warm-up; eyes: the frame has them). One answer for the
+frame's check (traced_shadows_wanted) and for the warm-up that builds the traced forms (traced_shadows_expected),
+as soft particles have (soft_particles_possible). */
+static BOOL traced_shadows_possible(int stereo_mode, BOOL eyes)
+{
+	return device.gl_ready && shader_dialect.msl && config_scene_boolean("display.traced_shadows", CONFIG_SCENE_GAMEPLAY) &&
+		stereo_mode == HALO_STEREO_OFF && !eyes && traced_shadows_host_ready();
+}
+
+/* whether the settings and the device trace object shadows in this frame: what a frame checks (traced_shadows_frame_on) */
 static BOOL traced_shadows_wanted(void)
 {
 	const struct halo_stereo_frame *stereo = halo_stereo_frame();
-	BOOL on = device.gl_ready && shader_dialect.msl && config_scene_boolean("display.traced_shadows", CONFIG_SCENE_GAMEPLAY) &&
-		stereo->mode == HALO_STEREO_OFF && !stereo->eye_count;
 
-#ifdef HALO_ILP32
-	on = on && host_traced_shadows_ready(config_boolean("debug.traced_shadows_any_gpu") ? 1 : 0) != 0;
-#else
-	on = FALSE;
-#endif
-	return on;
+	return traced_shadows_possible(stereo->mode, stereo->eye_count != 0);
 }
 
 static BOOL traced_shadows_frame_on(void)
@@ -3718,6 +3803,154 @@ void halo_soft_particles_finish(void)
 #endif
 }
 
+/* ---------- HDR light sources (hdr_light.h)
+
+In force for a level when the scene's targets are float (SCENE_ROLE_HDR): the mode is Enhanced (display.hdr is a
+graphics-mode row, false in Classic and Hardcore), the profile allows it (display.hdr_capable, in the context in force),
+the player's display.hdr is on, display.scene_precision is 16, and the host's output gate is open (host_hdr_output:
+the built-in panel's potential headroom, no external output, the float layer not refused). Nothing then clamps the
+scene at white: in each view's span from after the level's geometry, objects, lights and fog until the HUD (render.c's
+SHADER_RECORD_ROLE_HDR mark, draw_roles.h), additive draws take the gain (a pixel uniform, hdr_gain_uniform; the shader key
+carries only XGPU_HDR_GAIN), and the host limits the picture to its present limit. Passes that read the scene back
+clamp their samples to [0, 1] as the 8-bit target's texels were, except a HUD screen effect, which runs on the scene
+scaled into [0, 1] by HDR_RANGE (the zoom fix). */
+static int hdr_lamps;
+static float hdr_gain = HDR_GAIN;
+/* the gain the frame's additive draws take: hdr_gain held to the room the present limit leaves (hdr_gain_in_room),
+none at a limit of 1.0 */
+static float hdr_gain_frame = 1.0f;
+
+/* debug.hdr_gain and debug.hdr_lamps, and the present limit, read each frame so the knob chord (knob_cycle.h) and the
+display's headroom change them live */
+static void hdr_settings_read(void)
+{
+	float gain = (float)config_real("debug.hdr_gain");
+
+	hdr_gain = gain >= 1.0f && gain <= HDR_CEILING ? gain : HDR_GAIN;
+	hdr_lamps = config_boolean("debug.hdr_lamps");
+	hdr_gain_frame = hdr_gain_in_room(hdr_gain, halo_hdr_limit());
+}
+
+/* the host's gate as the level began: read once per level (halo_level_serial) so a late headroom poll, a
+Mac window moved to another screen or an external display connected mid-level never remakes the scene's targets
+mid-level in float; only a close follows at once, taking the scene back to 16 bits */
+static unsigned long hdr_gate_level = ~0ul;
+static int hdr_gate_open;
+
+static int hdr_gate_latch(unsigned long level, int open)
+{
+	if (level != hdr_gate_level)
+	{
+		hdr_gate_level = level;
+		hdr_gate_open = open;
+	}
+	else if (!open)
+		hdr_gate_open = 0;
+	return hdr_gate_open;
+}
+
+static int hdr_wanted(int latch)
+{
+	if (!shader_dialect.msl || !config_boolean("display.hdr") ||
+		!config_scene_boolean("display.hdr_capable", CONFIG_SCENE_GAMEPLAY))
+		return 0;
+#ifdef HALO_ILP32
+	return latch ? hdr_gate_latch(halo_level_serial(), host_hdr_output()) : host_hdr_output();
+#else
+	return 0;
+#endif
+}
+
+static int hdr_in_force(void)
+{
+	return scene_precision_known && scene_precision_current == SCENE_ROLE_HDR && shader_dialect.msl;
+}
+
+int halo_hdr_in_force(void)
+{
+	return hdr_in_force();
+}
+
+/* hdr_api.h: hdr_light.h's encode, for the game's caps */
+float halo_hdr_encode(float linear)
+{
+	return hdr_srgb_encode(linear);
+}
+
+/* the host's present limit, 1.0 with HDR off */
+float halo_hdr_limit(void)
+{
+#ifdef HALO_ILP32
+	if (hdr_in_force())
+		return host_hdr_limit();
+#endif
+	return 1.0f;
+}
+
+/* the caps' quads (rasterizer_xbox_screen_effect.c): their color is a combiner constant, at most 1.0; a value above
+1.0 is drawn as value / HDR_RANGE and the draws until halo_hdr_quad_end scale their color back up by HDR_RANGE, as a
+HUD screen effect's last pass does: they take its role (SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST, so XGPU_HDR_RANGE_OUT
+by hdr_role_flags, and a recorded quad's form is warmed like any other line's). Answers the constant's 8-bit level. */
+static int hdr_quad_saved_roles;
+
+unsigned long halo_hdr_quad_begin(float value)
+{
+	IMMEDIATE_FLUSH();
+	hdr_quad_saved_roles = hdr_effect_roles;
+	hdr_effect_roles = value > 1.0f ? SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST : 0;
+	if (value > 1.0f)
+		value /= HDR_RANGE;
+	value = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+	return (unsigned long)(value * 255.0f + 0.5f);
+}
+
+void halo_hdr_quad_end(void)
+{
+	IMMEDIATE_FLUSH();
+	hdr_effect_roles = hdr_quad_saved_roles;
+}
+
+/* the gain's uniform value: the frame's (hdr_settings_read) */
+static float hdr_gain_uniform(void)
+{
+	return hdr_gain_frame;
+}
+
+/* A draw's hdr key field from its roles (shader_record.h) and its blend: the one rule, asked by the draw
+(hdr_draw_flags) and by the warm-up for a listed line (shader_list_warm_hdr_form), so the form the warm-up builds is
+the one the draw asks for. In a scene-format target (SCENE_FORMAT), an additive draw in the view's phase
+(SHADER_RECORD_ROLE_HDR) takes the gain (its shader multiplies by hdr_gain_uniform) and, with debug.hdr_lamps
+(LAMPS), the lightmap pass with a
+self-illumination map takes the lamp gain. Anywhere, a HUD screen effect's first and last pass read the scene scaled
+into [0, 1] and scale it back (the zoom fix), and a stage that samples the scene's own targets clamps its samples. */
+static uint32_t hdr_role_flags(unsigned roles, const struct gpu_blend_state *blend, BOOL scene_format, BOOL lamps)
+{
+	uint32_t flags = 0;
+	int stage;
+
+	if (roles & SHADER_RECORD_ROLE_SCREEN_EFFECT_FIRST)
+		flags |= XGPU_HDR_RANGE_IN;
+	if (roles & SHADER_RECORD_ROLE_SCREEN_EFFECT_LAST)
+		flags |= XGPU_HDR_RANGE_OUT;
+	if (scene_format && (roles & SHADER_RECORD_ROLE_HDR) && blend->enable && blend->destination == GPU_BLEND_ONE &&
+		blend->operation == GPU_BLEND_OP_ADD && (blend->source == GPU_BLEND_ONE || blend->source == GPU_BLEND_SOURCE_ALPHA))
+		flags |= XGPU_HDR_GAIN;
+	if (scene_format && lamps && (roles & SHADER_RECORD_ROLE_LIGHTMAP_SELF_ILLUMINATION))
+		flags |= XGPU_HDR_LAMP;
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+		if (roles & SHADER_RECORD_ROLE_SAMPLES_SCENE_STAGE(stage))
+			flags |= XGPU_HDR_STAGE_SCENE(stage);
+	return flags;
+}
+
+/* the draw's hdr key field, 0 with HDR off: from its roles and blend (hdr_role_flags), in the target it draws into */
+static uint32_t hdr_draw_flags(unsigned roles, const struct gpu_blend_state *blend)
+{
+	if (!hdr_in_force())
+		return 0;
+	return hdr_role_flags(roles, blend, target_scene_role, hdr_lamps);
+}
+
 /* debug.rate_map_test, on Metal outside a stereo frame */
 static int rate_map_test(void)
 {
@@ -3935,8 +4168,10 @@ static void shader_replay(const char *directory)
 				(size - 2 * sizeof(DWORD)) / (4 * sizeof(DWORD)) == header[0])
 				source = nv2a_vertex_shader_translate(&dialect, header + 2, header[0], header[1]);
 		}
-		else if (pixel && data && (size == NV2A_PIXEL_SHADER_KEY_LIT_SIZE ||
-			size == NV2A_PIXEL_SHADER_KEY_BASE_SIZE))
+		/* (the full key too: a fixture with an extended field, such as HDR light sources' flags,
+		tools/shader_fixture_keys.py) */
+		else if (pixel && data && (size == sizeof(struct nv2a_pixel_shader_key) ||
+			size == NV2A_PIXEL_SHADER_KEY_LIT_SIZE || size == NV2A_PIXEL_SHADER_KEY_BASE_SIZE))
 		{
 			/* (a key as recorded before its later fields: those are 0) */
 			struct nv2a_pixel_shader_key key;
@@ -5461,7 +5696,22 @@ typedef char pixel_shader_key_size_assert[sizeof(struct nv2a_pixel_shader_key) %
 typedef char observation_pixel_size_assert[sizeof(struct nv2a_pixel_shader_key) <= SHADER_OBSERVATION_PIXEL_MAX ? 1 : -1];
 #endif
 
-static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
+/* the pixel shader made for a key, or 0: nothing is made (fragment_shader_get makes one) */
+static gpu_shader fragment_shader_made(const struct nv2a_pixel_shader_key *key)
+{
+	unsigned long hash = hash_words(key, nv2a_pixel_shader_key_size(key));
+	struct fragment_entry *entry;
+
+	for (entry = fragment_buckets[hash % FRAGMENT_BUCKETS]; entry; entry = entry->next)
+	{
+		if (entry->hash == hash && words_equal(&entry->key, key, sizeof(*key)))
+			return entry->shader;
+	}
+	return 0;
+}
+
+/* the pixel shader's entry for a key, made if there is none (its shader is 0 when the key cannot be translated) */
+static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_key *key)
 {
 	/* consecutive draws mostly use one of a few pixel shaders (an object's
 	parts take turns) */
@@ -5478,7 +5728,9 @@ static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
 		if (recent[index] && words_equal(&recent[index]->key, key, sizeof(*key)))
 		{
 			VALIDATION_PIXEL_SHADER(recent[index]);
-			return recent[index]->dump_source ? fragment_shader_first_draw(recent[index]) : recent[index]->shader;
+			if (recent[index]->dump_source)
+				(void)fragment_shader_first_draw(recent[index]);
+			return recent[index];
 		}
 	}
 	hash = hash_words(key, nv2a_pixel_shader_key_size(key));
@@ -5489,7 +5741,9 @@ static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
 		{
 			recent[recent_next++ % RECENT_FRAGMENT_COUNT] = entry;
 			VALIDATION_PIXEL_SHADER(entry);
-			return entry->dump_source ? fragment_shader_first_draw(entry) : entry->shader;
+			if (entry->dump_source)
+				(void)fragment_shader_first_draw(entry);
+			return entry;
 		}
 	}
 	entry = calloc(1, sizeof(*entry));
@@ -5506,7 +5760,12 @@ static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
 	recent[recent_next++ % RECENT_FRAGMENT_COUNT] = entry;
 	shader_list_pixel_made(&entry->key, entry->shader);
 	VALIDATION_PIXEL_SHADER(entry);
-	return entry->shader;
+	return entry;
+}
+
+static gpu_shader fragment_shader_get(const struct nv2a_pixel_shader_key *key)
+{
+	return fragment_entry_get(key)->shader;
 }
 
 
@@ -5545,7 +5804,7 @@ tools/shader_lists.py to merge into the repository's lists. */
 /* each shader handle's name in the lists, by handle */
 struct shader_list_name
 {
-	unsigned char kind;      /* 0 none, 1 vertex, 2 pixel */
+	unsigned char kind;      /* 0 none, 1 vertex, 2 pixel, 3 a form's pixel shader (draw_form_derived): never listed */
 	unsigned char variant;
 	unsigned long packed_mask;
 	uint64_t hash;
@@ -5569,6 +5828,11 @@ static struct
 	unsigned long alias_count, alias_capacity;
 	/* a pipeline line of the map's list had ROLES: a list from before them has none on any line */
 	BOOL roles_listed;
+	/* the current list is the shared one alone: the launch's, before any map is loaded (halo_shader_list_warm_launch
+	sets it, a map's warm-up clears it). A flag, never the name: a map named like the shared list is a map */
+	BOOL shared_current;
+	/* a list was warmed, the launch's or a map's: nothing is left for the launch to do */
+	BOOL warmed_once;
 } shader_list;
 
 #ifdef HALO_ILP32
@@ -5748,49 +6012,95 @@ enum
 };
 
 /* A draw is a form of the game's when a setting gave it another pixel shader (a multisampled alpha test's, soft
-particle edges', a traced object shadow's, a traced light's) or, in stereo's HUD layer, another blend
+particle edges', a traced object shadow's, a traced light's, HDR light sources') or, in stereo's HUD layer, another blend
 (hud_layer_form: HUD_LAYER_FORM_EXACT). The lists and the feed hold the game's own draws, and the warm-up makes
 each form from the game's line (shader_list_warm_role_forms), so a form that reaches a draw unbuilt is a compile to
 count and to fix there. It is never a shader or a pipeline to record or send: listed, it would be warmed as the
 game's own and have forms made of it in turn. */
+/* (the pixel shader key's fields that make a form: 0 in the game's own key. One table for telling a form and for
+taking it away, so a field added here is in both) */
+#define DRAW_FORM_KEY_FIELDS(X) X(alpha_test_samples) X(soft_depth) X(traced_shadow) X(light_visibility) X(hdr)
+
 static BOOL draw_form_derived(const struct nv2a_pixel_shader_key *key, int hud_layer_form)
 {
-	return key->alpha_test_samples || key->soft_depth || key->traced_shadow || key->light_visibility ||
-		hud_layer_form == HUD_LAYER_FORM_EXACT;
+#define DRAW_FORM_FIELD_SET(field) key->field ||
+	return DRAW_FORM_KEY_FIELDS(DRAW_FORM_FIELD_SET) hud_layer_form == HUD_LAYER_FORM_EXACT;
+#undef DRAW_FORM_FIELD_SET
 }
 
-/* a pipeline a draw built or took a new role in is a line and an observation unless the draw was a form */
-static BOOL shader_list_pipeline_kept(const struct gpu_pipeline_description *built)
+/* The game's own pixel shader key under a form's: what draw_form_derived tells a form by, taken away. When a form
+reaches a draw unbuilt, this is the line its map's list lacks, or holds without the role: the form is made from it
+(shader_list_warm_role_forms), so a device that always draws the form (stereo's HUD layer, soft particle edges)
+says the game's draw, which is what a list can hold. */
+static void draw_form_game_key(const struct nv2a_pixel_shader_key *form, struct nv2a_pixel_shader_key *game)
 {
-	return !(built->flags & GPU_PIPELINE_DERIVED_FORM);
+	*game = *form;
+#define DRAW_FORM_FIELD_CLEAR(field) game->field = 0;
+	DRAW_FORM_KEY_FIELDS(DRAW_FORM_FIELD_CLEAR)
+#undef DRAW_FORM_FIELD_CLEAR
+	nv2a_pixel_shader_key_canonicalize(game);
 }
 
-static void shader_list_pixel_made(const struct nv2a_pixel_shader_key *key, gpu_shader shader)
+/* The game's own pixel shader under a form's, for the backend's note of a form (gpu_draw.game_pixel_shader): the
+form's itself when only the target or the blend differs, else the one made for the game's key, 0 if none was.
+Every draw of a form asks, so the answer is kept on the form's entry (fragment_entry.game_shader) and looked up
+again only while there is none. */
+static gpu_shader draw_game_pixel_shader(struct fragment_entry *form)
 {
-	struct shader_list_name *name = shader_list_name(shader);
+	struct nv2a_pixel_shader_key game;
+
+	if (form->game_shader)
+		return form->game_shader;
+	draw_form_game_key(&form->key, &game);
+	form->game_shader = words_equal(&game, &form->key, sizeof(game)) ? form->shader : fragment_shader_made(&game);
+	return form->game_shader;
+}
+
+/* a pixel shader's line for the record, by its key */
+static void shader_list_pixel_line(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
+{
 	char line[64 + 2 * sizeof(*key)];
 	const unsigned char *bytes = (const unsigned char *)key;
 	unsigned long index, length;
 
-	/* (a form's shader is not listed or observed: draw_form_derived) */
-	if (!name || draw_form_derived(key, 0))
-		return;
-	name->kind = 2;
-	name->hash = hash64(key, nv2a_pixel_shader_key_size(key));
-	name->pixel_key = key;
+	length = (unsigned long)snprintf(line, sizeof(line), "ps %016llx ", (unsigned long long)hash);
+	for (index = 0; index < nv2a_pixel_shader_key_size(key); index++)
+		length += (unsigned long)snprintf(line + length, sizeof(line) - length, "%02x", bytes[index]);
+	shader_list_note(line, made);
+}
+
+/* a game's pixel shader, said to the feed and the record by its key (made: one was compiled for it just now) */
+static void shader_list_pixel_note(const struct nv2a_pixel_shader_key *key, uint64_t hash, BOOL made)
+{
 #ifdef HALO_ILP32
 	{
 		struct shader_observation event = {0};
-		event.kind = SHADER_OBSERVATION_PIXEL; event.pixel_hash = name->hash;
+		event.kind = SHADER_OBSERVATION_PIXEL; event.pixel_hash = hash;
 		event.pixel_size = (uint32_t)nv2a_pixel_shader_key_size(key); memcpy(event.pixel, key, event.pixel_size);
 		shader_observation_submit(&event);
 		if (shader_observation_replaces_record()) return;
 	}
 #endif
-	length = (unsigned long)snprintf(line, sizeof(line), "ps %016llx ", (unsigned long long)name->hash);
-	for (index = 0; index < nv2a_pixel_shader_key_size(key); index++)
-		length += (unsigned long)snprintf(line + length, sizeof(line) - length, "%02x", bytes[index]);
-	shader_list_made(line);
+	shader_list_pixel_line(key, hash, made);
+}
+
+static void shader_list_pixel_made(const struct nv2a_pixel_shader_key *key, gpu_shader shader)
+{
+	struct shader_list_name *name = shader_list_name(shader);
+
+	if (!name)
+		return;
+	name->pixel_key = key;
+	/* (a form's shader is not listed or observed, and is known by its key for the game's under it:
+	draw_form_derived, draw_form_game_key) */
+	if (draw_form_derived(key, HUD_LAYER_FORM_NONE))
+	{
+		name->kind = 3;
+		return;
+	}
+	name->kind = 2;
+	name->hash = hash64(key, nv2a_pixel_shader_key_size(key));
+	shader_list_pixel_note(key, name->hash, TRUE);
 }
 
 /* the pipelines draws built, counted (map_pictures_render.c's warm-up waits
@@ -5863,24 +6173,45 @@ static void shader_list_take_pipelines(void)
 	{
 		struct shader_list_name *vertex = shader_list_name(built.vertex_shader);
 		struct shader_list_name *pixel = shader_list_name(built.pixel_shader);
+		/* (a form's note is of the game's draw, gpu.h GPU_PIPELINE_DERIVED_FORM: nothing was compiled as the line) */
+		BOOL form = (built.flags & GPU_PIPELINE_DERIVED_FORM) != 0;
+		BOOL line_only = form || (built.flags & GPU_PIPELINE_ROLE_ONLY) != 0;
+		struct nv2a_pixel_shader_key game;
+		const struct nv2a_pixel_shader_key *pixel_key;
+		uint64_t pixel_hash;
 		char line[SHADER_RECORD_LINE_MAX];
 
 		/* (a pipeline the backend had, drawn in a role new to it: a line, and nothing compiled) */
 		if (!(built.flags & GPU_PIPELINE_ROLE_ONLY))
 			shader_list_pipelines_built++;
 
-		if (!shader_list_pipeline_kept(&built) || !vertex || !pixel || vertex->kind != 1 || pixel->kind != 2)
+		if ((built.flags & GPU_PIPELINE_NO_LINE) || !vertex || !pixel || vertex->kind != 1 || !pixel->pixel_key)
+			continue;
+		if (pixel->kind == 2)
+		{
+			pixel_key = pixel->pixel_key;
+			pixel_hash = pixel->hash;
+		}
+		else if (pixel->kind == 3 && form)
+		{
+			/* the game's pixel shader under the form's: it may never have been made here, so it is said too */
+			draw_form_game_key(pixel->pixel_key, &game);
+			pixel_key = &game;
+			pixel_hash = hash64(&game, nv2a_pixel_shader_key_size(&game));
+			shader_list_pixel_note(&game, pixel_hash, FALSE);
+		}
+		else
 			continue;
 #ifdef HALO_ILP32
 		/* (against a list from before the roles every pipeline drawn is in a role new to it, thousands a map:
 		those are the list's to gain when it is recorded again, not each device's to send) */
-		if (pixel->pixel_key && shader_list_observed((built.flags & GPU_PIPELINE_ROLE_ONLY) != 0, shader_list.roles_listed))
+		if (shader_list_observed(line_only, shader_list.roles_listed))
 		{
 			struct shader_observation event = {0};
 			event.kind = SHADER_OBSERVATION_PIPELINE;
 			event.vertex_hash = vertex->hash; event.variant = vertex->variant; event.packed_mask = vertex->packed_mask;
-			event.pixel_hash = pixel->hash; event.pixel_size = (uint32_t)nv2a_pixel_shader_key_size(pixel->pixel_key);
-			memcpy(event.pixel, pixel->pixel_key, event.pixel_size);
+			event.pixel_hash = pixel_hash; event.pixel_size = (uint32_t)nv2a_pixel_shader_key_size(pixel_key);
+			memcpy(event.pixel, pixel_key, event.pixel_size);
 			event.blend = built.blend; event.source = built.source; event.destination = built.destination;
 			event.operation = built.operation; event.write_mask = built.write_mask; event.exact_borders = built.exact_borders;
 			event.depth = built.depth; event.alpha_source = built.alpha_source; event.alpha_destination = built.alpha_destination;
@@ -5890,8 +6221,13 @@ static void shader_list_take_pipelines(void)
 			if (shader_observation_replaces_record()) continue;
 		}
 #endif
-		shader_list_pipeline_line(line, vertex->hash, vertex->variant, vertex->packed_mask, pixel->hash, &built);
-		shader_list_note(line, !(built.flags & GPU_PIPELINE_ROLE_ONLY));
+		/* (a record's pipeline line must be able to name its pixel shader. The lists hold a lit or otherwise
+		extended key's base, and the twin a list's warm-up made was never said, so a line that names one says it
+		too; tools reduce both to the base. The feed's event above carries the key itself) */
+		if (nv2a_pixel_shader_key_size(pixel_key) > NV2A_PIXEL_SHADER_KEY_BASE_SIZE)
+			shader_list_pixel_line(pixel_key, pixel_hash, FALSE);
+		shader_list_pipeline_line(line, vertex->hash, vertex->variant, vertex->packed_mask, pixel_hash, &built);
+		shader_list_note(line, !line_only);
 	}
 }
 
@@ -6070,12 +6406,82 @@ A form keeps its line's roles, kind included: the draw it is made for carries ex
 target or eye), so the backend knows the pipeline in the draw's role and a derived form's draw is never one in a new
 role, which would be recorded and sent as a line of its own. Where the form is drawn is said beside them
 (GPU_PIPELINE_PLAIN_TARGET). Returns how many it sent to the warm-up. */
+/* Whether a rule about the stereo mode (soft_particles_possible, traced_shadows_possible) holds in any mode the map
+can be played in (halo_stereo_modes_reachable). A map's warm-up builds its forms once, so it builds them for every
+such mode: what is built for the mode at the warm-up alone compiles at its first draw after the player enters or
+leaves VR. With one mode the frame's eyes count as they do at a draw; with two, each side is asked as it is when
+drawn there, and the side without stereo has no eyes. */
+static BOOL stereo_reachable_any(BOOL (*possible)(int stereo_mode, BOOL eyes))
+{
+	int modes[2];
+	int count = halo_stereo_modes_reachable(modes), index;
+	BOOL eyes = count == 1 && halo_stereo_frame()->eye_count != 0;
+
+	for (index = 0; index < count; index++)
+		if (possible(modes[index], eyes))
+			return TRUE;
+	return FALSE;
+}
+
+/* a mode with eyes, whose HUD and UI draws go into stereo's HUD layer */
+static BOOL stereo_mode_has_hud_layer(int stereo_mode, BOOL eyes)
+{
+	return stereo_mode != HALO_STEREO_OFF || eyes;
+}
+
+/* Whether the map's HUD and UI draws will go into stereo's HUD layer while it is played: the frame has two eyes, or
+a mode the map can be played in is a stereo mode. Not the last frame's mode: a launch's and its first map's warm-ups
+run before any frame has begun, when the last frame's mode still reads "off", and the layer's forms have to be built
+by the time a frame does have eyes. */
+static BOOL stereo_hud_layer_expected(void)
+{
+	return halo_stereo_frame()->eye_count == 2 || stereo_reachable_any(stereo_mode_has_hud_layer);
+}
+
+/* whether soft particle edges will be drawn while the map is played: the draw's own rule, in any mode it can be played in */
+static BOOL soft_particles_expected(void)
+{
+	return stereo_reachable_any(soft_particles_possible);
+}
+
+/* whether object shadows will be traced while the map is played: the frame's own rule, in any mode it can be played in */
+static BOOL traced_shadows_expected(void)
+{
+	return stereo_reachable_any(traced_shadows_possible);
+}
+
+/* HDR light sources' form of a pipeline the warm-up built (a listed line or one of its forms): the flags its draw
+will ask for, from the line's roles and blend by the draw's own rule (hdr_role_flags), with a target of the scene's
+kind taken as one in the scene's format. Answers how many it built, 0 or 1 */
+static unsigned long shader_list_warm_hdr_form(struct shader_list_warm_record **records, size_t *count, size_t *capacity,
+	const struct shader_list_warm_record *record)
+{
+	struct gpu_pipeline_description form = record->description;
+	struct nv2a_pixel_shader_key key = record->key;
+	struct gpu_blend_state blend = { 0 };
+
+	blend.enable = form.blend;
+	blend.source = form.source;
+	blend.destination = form.destination;
+	blend.operation = form.operation;
+	key.hdr = hdr_role_flags(form.roles, &blend,
+		(form.roles & SHADER_RECORD_ROLE_TARGET) == SHADER_RECORD_TARGET_SCENE, hdr_lamps);
+	if (!key.hdr)
+		return 0;
+	nv2a_pixel_shader_key_canonicalize(&key);
+	form.pixel_shader = fragment_shader_get(&key);
+	if (!form.pixel_shader || !shader_list_warm_remember(records, count, capacity, &form, record->program, record->variant, &key))
+		return 0;
+	gpu_pipeline_warm(&form);
+	return 1;
+}
+
 static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record **records, size_t *count, size_t *capacity,
 	const struct shader_list_warm_record *record)
 {
 	unsigned roles = record->description.roles;
 	unsigned long made = 0;
-	BOOL traced = traced_shadows_wanted();
+	BOOL traced = traced_shadows_expected();
 	struct gpu_pipeline_description form;
 	struct nv2a_pixel_shader_key key;
 
@@ -6107,7 +6513,7 @@ static unsigned long shader_list_warm_role_forms(struct shader_list_warm_record 
 			made++;
 		}
 	}
-	if ((roles & SHADER_RECORD_ROLE_HUD) && halo_stereo_frame()->eye_count == 2)
+	if ((roles & SHADER_RECORD_ROLE_HUD) && stereo_hud_layer_expected())
 	{
 		struct gpu_blend_state blend = { 0 };
 
@@ -6170,24 +6576,48 @@ void halo_perf_reports_map_begin(char const *map_name)
 #endif
 }
 
+/* The lists every map's warm-up reads before its own (in the bundle and the feed like a map's): the draws that do
+not depend on the map. A map's list holds what a recorded run of that map drew, so a draw the recorded runs did not
+make is missing from every map at once, and a draw made before any map is loaded has no map's list to be in.
+SHADER_LIST_SHARED is read always. SHADER_LIST_SHARED_STEREO holds the draws only stereo makes and is read while a
+stereo mode is in effect (stereo_hud_layer_expected), so a device that cannot enter one never builds them. */
+#define SHADER_LIST_SHARED SHADER_RECORD_SHARED_LIST
+#define SHADER_LIST_SHARED_STEREO SHADER_RECORD_SHARED_STEREO_LIST
+#define SHADER_LIST_SHARED_COUNT 2
+
+/* the shared lists' sizes, 0 for one that is not read now or does not exist; returns their text's size with a
+line break after each */
+static size_t shader_list_shared_sizes(uint32_t sizes[SHADER_LIST_SHARED_COUNT])
+{
+	sizes[0] = gpu_warm_list_read(SHADER_LIST_SHARED, NULL, 0);
+	sizes[1] = stereo_hud_layer_expected() ? gpu_warm_list_read(SHADER_LIST_SHARED_STEREO, NULL, 0) : 0;
+	return (size_t)sizes[0] + 1 + sizes[1] + 1;
+}
+
+/* reads them into text, each followed by a line break; FALSE if one changed size since it was measured */
+static BOOL shader_list_shared_read(const uint32_t sizes[SHADER_LIST_SHARED_COUNT], char *text)
+{
+	static const char *const names[SHADER_LIST_SHARED_COUNT] = { SHADER_LIST_SHARED, SHADER_LIST_SHARED_STEREO };
+	int index;
+
+	for (index = 0; index < SHADER_LIST_SHARED_COUNT; index++)
+	{
+		if (sizes[index] && gpu_warm_list_read(names[index], text, sizes[index]) != sizes[index])
+			return FALSE;
+		text[sizes[index]] = '\n';
+		text += sizes[index] + 1;
+	}
+	return TRUE;
+}
+
+static unsigned long shader_list_warm_lists(void);
+
+/* A map's warm-up: the map's own part (its shader observation generation, the performance report's identity and
+the name its draws are recorded under), then its lists (shader_list_warm_lists). */
 void halo_shader_list_warm(char const *map_name)
 {
 	const char *base = map_name;
 	const char *cursor;
-	char *text, *line, *next;
-	uint32_t size;
-	size_t text_capacity, text_size;
-	unsigned long vertex_count = 0, pixel_count = 0, pipeline_count = 0, missing = 0;
-	double started;
-	int pass;
-	BOOL derive = shader_dialect.msl;
-	BOOL lit_wanted, soft_wanted;
-	struct shader_list_warm_record *records = NULL;
-	size_t record_count = 0, record_capacity = 0, original_count, record_index;
-	unsigned long derived_lit = 0, derived_unlit = 0, derived_soft = 0, derived_roles = 0, derived_skipped = 0;
-	char recorded_path[512];
-	FILE *recorded = NULL;
-	uint32_t recorded_size = 0;
 #ifdef HALO_ILP32
 	char observation_map_key[64] = {0};
 	char observation_xbox_path[1024], observation_host_path[1024] = {0};
@@ -6224,30 +6654,58 @@ void halo_shader_list_warm(char const *map_name)
 	snprintf(shader_list.map, sizeof(shader_list.map), "%s", base);
 	shader_list.alias_count = 0;
 	shader_list.roles_listed = FALSE;
+	shader_list.shared_current = FALSE;
+	(void)shader_list_warm_lists();
+}
+
+/* The current list's warm-up: the shared lists, then the map's own unless the current list is the shared one alone,
+then what this device recorded under the current name. Returns how many lines named a shader that does not exist. */
+static unsigned long shader_list_warm_lists(void)
+{
+	char *text, *line, *next;
+	uint32_t size, shared_sizes[SHADER_LIST_SHARED_COUNT];
+	size_t shared_size;
+	size_t text_capacity, text_size;
+	unsigned long vertex_count = 0, pixel_count = 0, pipeline_count = 0, missing = 0;
+	double started;
+	int pass;
+	BOOL derive = shader_dialect.msl;
+	BOOL lit_wanted, soft_wanted;
+	struct shader_list_warm_record *records = NULL;
+	size_t record_count = 0, record_capacity = 0, original_count, record_index;
+	unsigned long derived_lit = 0, derived_unlit = 0, derived_soft = 0, derived_roles = 0, derived_hdr = 0,
+		derived_skipped = 0;
+	char recorded_path[512];
+	FILE *recorded = NULL;
+	uint32_t recorded_size = 0;
+
+	shader_list.warmed_once = TRUE;
 #ifdef HALO_IOS
 	/* a map picture render compiles each pipeline at its first draw and
 	waits for the compiles before the picture */
 	if (map_pictures_render_active())
 	{
 		platform_log("shader list %s: not warmed: map picture render", shader_list.map);
-		return;
+		return 0;
 	}
 #endif
 	if (!shader_list.map[0] || !device.gl_ready || !config_boolean("debug.shader_list_warm"))
-		return;
+		return 0;
 	/* a run that dumps its shaders (debug.gpu_dump_shaders: check-metal's) compiles each at its first draw, as
 	GL does, so the dump holds the shaders the run drew: the lists now carry shaders recorded in played sessions,
 	which a check's scene never draws */
 	if (*config_string("debug.gpu_dump_shaders"))
 	{
 		platform_log("shader list %s: not warmed: debug.gpu_dump_shaders dumps the shaders this run draws", shader_list.map);
-		return;
+		return 0;
 	}
 	lit_wanted = shader_dialect.msl && config_boolean_in_graphics_mode("display.per_pixel_lighting", GRAPHICS_MODE_ENHANCED);
-	soft_wanted = shader_dialect.msl && device_capabilities.soft_particles && halo_stereo_frame()->mode != HALO_STEREO_HEAD &&
+	soft_wanted = soft_particles_expected() &&
 		(config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_CLASSIC) ||
 		 config_boolean_in_graphics_mode("display.soft_particles", GRAPHICS_MODE_ENHANCED));
-	size = gpu_warm_list_read(shader_list.map, NULL, 0);
+	size = shader_list.shared_current ? 0 : gpu_warm_list_read(shader_list.map, NULL, 0);
+	/* (the shared list's lines come first and are the map's own from there on: parsed, derived and built alike) */
+	shared_size = shader_list_shared_sizes(shared_sizes);
 	/* what earlier sessions on this device still had to make while drawing
 	(shader_list_made's record) is warmed with the list, so a device stops
 	hitching on a shader the second time it meets it, without a new build */
@@ -6274,29 +6732,30 @@ void halo_shader_list_warm(char const *map_name)
 			rewind(recorded);
 		}
 	}
-	if (!size && !recorded_size)
+	if (!size && !shared_sizes[0] && !shared_sizes[1] && !recorded_size)
 	{
 		if (recorded)
 			fclose(recorded);
 		shader_list_host_prepare(soft_wanted);
-		return;
+		return 0;
 	}
-	text_capacity = (size_t)size + 1 + recorded_size;
+	text_capacity = shared_size + size + 1 + recorded_size;
 	text = malloc(text_capacity + 1);
-	if (!text || (size && gpu_warm_list_read(shader_list.map, text, size) != size))
+	if (!text || !shader_list_shared_read(shared_sizes, text) ||
+		(size && gpu_warm_list_read(shader_list.map, text + shared_size, size) != size))
 	{
 		free(text);
 		if (recorded)
 			fclose(recorded);
-		return;
+		return 0;
 	}
-	text[size] = '\n';
+	text[shared_size + size] = '\n';
 	if (recorded)
 	{
-		recorded_size = (uint32_t)fread(text + size + 1, 1, recorded_size, recorded);
+		recorded_size = (uint32_t)fread(text + shared_size + size + 1, 1, recorded_size, recorded);
 		fclose(recorded);
 	}
-	text_size = (size_t)size + 1 + recorded_size;
+	text_size = shared_size + size + 1 + recorded_size;
 	text[text_size] = 0;
 	if (recorded_size)
 		platform_log("shader list %s: with %u bytes recorded on this device (%s)", shader_list.map,
@@ -6511,6 +6970,21 @@ void halo_shader_list_warm(char const *map_name)
 		}
 		derived_roles += shader_list_warm_role_forms(&records, &record_count, &record_capacity, &record);
 	}
+	/* HDR light sources, when the level will have them (the settings and the host's gate as they are now:
+	scene_role_of_settings): the form of every pipeline built above, the listed lines and their forms alike, since a
+	soft particle or a lit draw in the view's phase takes the gain too */
+	if (scene_role_of_settings(0) == SCENE_ROLE_HDR)
+	{
+		size_t built = record_count;
+
+		hdr_settings_read();
+		for (record_index = 0; record_index < built; record_index++)
+		{
+			struct shader_list_warm_record record = records[record_index];
+
+			derived_hdr += shader_list_warm_hdr_form(&records, &record_count, &record_capacity, &record);
+		}
+	}
 	shader_list_host_prepare(soft_wanted);
 	gpu_warm_end();
 	shader_list_warming = FALSE;
@@ -6519,9 +6993,69 @@ void halo_shader_list_warm(char const *map_name)
 	platform_log("shader list %s: %lu vertex shaders, %lu pixel shaders and %lu pipelines compiled at load in %.0f ms; "
 		"%lu lines not used", shader_list.map, vertex_count, pixel_count, pipeline_count,
 		halo_frame_trace_milliseconds() - started, missing);
-	platform_log("shader list %s: derived %lu lit, %lu unlit, %lu soft pipelines and %lu for their lines' roles; %lu skipped",
-		shader_list.map, derived_lit, derived_unlit, derived_soft, derived_roles, derived_skipped);
+	platform_log("shader list %s: derived %lu lit, %lu unlit, %lu soft pipelines, %lu for their lines' roles and %lu for "
+		"HDR light sources; %lu skipped", shader_list.map, derived_lit, derived_unlit, derived_soft, derived_roles, derived_hdr,
+		derived_skipped);
+	return missing;
 }
+
+/* How long the launch waits for its warm-up's compiles before it lets the first frame begin without them: the
+budget for the launch's warm-up. What is still compiling then finishes on the workers, and a draw that needs one of
+them is skipped and its frame held as any draw's is (the backend's frame hold), so the launch is never kept longer
+than this by a slow compile. */
+#define SHADER_LIST_LAUNCH_WAIT_MILLISECONDS 250
+
+/* The launch's warm-up: the shared lists alone, before the first draw made with no map loaded (prepare_draw asks, once).
+A draw made before any map has no map's list to be in, so without this it compiles in its frame: a launch into the
+immersive space stalled on its first frame for its first draws' shaders and pipelines. It runs the list warm only, never a
+map's own part (no observation generation, no report identity), and makes the shared list the current one, so what
+such a frame still compiles is recorded under the shared list's name. The draw waits here until the compiles are
+done: the wait takes the place of that frame's stall. */
+static void shader_list_warm_launch(void)
+{
+	double started = halo_frame_trace_milliseconds(), wait_started;
+	unsigned long missing, outstanding, waited = 0;
+	struct compile_drain drain;
+
+	snprintf(shader_list.map, sizeof(shader_list.map), "%s", SHADER_LIST_SHARED);
+	shader_list.alias_count = 0;
+	shader_list.roles_listed = FALSE;
+	shader_list.shared_current = TRUE;
+	missing = shader_list_warm_lists();
+	/* (the compiles' headway is accounted as the loading screen's hold accounts it: compile_drain.h) */
+	/* (the budget is time on the clock, not a count of sleeps: a sleep on a loaded device takes longer than asked) */
+	wait_started = halo_frame_trace_milliseconds();
+	outstanding = gpu_compiles_outstanding();
+	compile_drain_begin(&drain, outstanding, 0);
+	while (compile_drain_look(&drain, outstanding, waited, 0) != COMPILE_DRAIN_DONE &&
+		waited < SHADER_LIST_LAUNCH_WAIT_MILLISECONDS)
+	{
+		struct timespec pause = { 0, 1000000 };
+
+		nanosleep(&pause, NULL);
+		waited = (unsigned long)(halo_frame_trace_milliseconds() - wait_started);
+		outstanding = gpu_compiles_outstanding();
+	}
+	/* (asynchronous compiles: without them the warm-up itself waited for every compile, and a miss at a draw would
+	have waited too; with them a miss was a skipped draw, so this wait is time the launch did not have before) */
+	platform_log("shader list %s: the launch's warm-up took %.0f ms, %lu of them waiting for its compiles (display.async_shaders "
+		"%s)%s", shader_list.map, halo_frame_trace_milliseconds() - started, waited, config_string("display.async_shaders"),
+		outstanding ? "; some are still running and finish on the workers" : "");
+	/* (every shader a shared line names exists by the first draw: a line left out here is a list to fix) */
+	if (missing)
+		platform_log("shader list %s: %lu lines of the launch's warm-up named a shader that does not exist", shader_list.map,
+			missing);
+}
+
+/* The launch's warm-up, asked for at each frame's begin (stereo.c, halo_stereo_frame_begin, before it opens the
+frame: on Vision Pro that is before the Compositor's frame is open, so the wait holds no open frame) and by the
+first draw (prepare_draw, for a draw made outside a frame). It runs once, and only if no list was warmed yet. */
+void halo_shader_list_warm_launch(void)
+{
+	if (!shader_list.warmed_once && device.gl_ready)
+		shader_list_warm_launch();
+}
+
 
 /* ---------- per-draw state */
 
@@ -6972,9 +7506,10 @@ static int hud_layer_blend(struct gpu_blend_state *blend)
 }
 
 /* fills the packet's raster state from the render states and the viewport; returns what stereo's HUD layer made
-of the blend (a HUD_LAYER_FORM_*), HUD_LAYER_FORM_NONE outside it */
+of the blend (a HUD_LAYER_FORM_*), HUD_LAYER_FORM_NONE outside it; game_blend takes the blend before that */
 static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, struct gpu_rect *scissor,
-	struct gpu_depth_stencil_state *depth_stencil, struct gpu_blend_state *blend, struct gpu_raster_state *raster)
+	struct gpu_depth_stencil_state *depth_stencil, struct gpu_blend_state *blend, struct gpu_blend_state *game_blend,
+	struct gpu_raster_state *raster)
 {
 	DWORD *rs = D3D__RenderState;
 	int hud_layer_form = HUD_LAYER_FORM_NONE;
@@ -7034,6 +7569,7 @@ static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, stru
 	blend->color_write_mask = (uint8_t)(((write & D3DCOLORWRITEENABLE_RED) ? 1 : 0) |
 		((write & D3DCOLORWRITEENABLE_GREEN) ? 2 : 0) | ((write & D3DCOLORWRITEENABLE_BLUE) ? 4 : 0) |
 		((write & D3DCOLORWRITEENABLE_ALPHA) ? 8 : 0));
+	*game_blend = *blend;
 	if (target_hud_layer)
 	{
 		hud_layer_form = hud_layer_blend(blend);
@@ -7063,7 +7599,7 @@ static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, stru
 
 /* the uniforms of the latest draws, converted from these inputs; the serial
 counts the conversions */
-#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 4 + 7 * D3DTSS_MAXSTAGES)
+#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 4 + 1 + 7 * D3DTSS_MAXSTAGES)
 
 static DWORD draw_uniform_inputs[DRAW_UNIFORM_INPUT_COUNT];
 static struct gpu_uniforms draw_uniforms;
@@ -7170,8 +7706,11 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	float texture_scale[4][4];
 	BOOL has_depth = FALSE, lit;
 	int hud_layer_form;
+	struct fragment_entry *pixel_entry;
 	int stage;
 
+	/* (the first draw of a launch that has warmed no list yet: the shared lists, before it) */
+	halo_shader_list_warm_launch();
 	if (!device.gl_ready || !program || !device.vertex_shader || !program->instructions)
 	{
 		stats.skipped_no_program++;
@@ -7211,13 +7750,14 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 		D3D__RenderState[D3DRS_STENCILENABLE]))
 		native_depth_asks++;
 	hud_layer_form = raster_state_fill(has_depth, &draw->viewport, &draw->scissor, &draw->depth_stencil, &draw->blend,
-		&draw->raster);
+		&draw->game_blend, &draw->raster);
 
 	pixel_key_begin(&key);
 	stages_fill(&key, texture_scale, draw->stages);
 	pixel_key_finish(&key);
-	draw->derived = draw_form_derived(&key, hud_layer_form);
 	draw->roles |= hdr_draw_roles();
+	key.hdr = hdr_draw_flags(draw->roles, &draw->blend);
+	draw->derived = draw_form_derived(&key, hud_layer_form);
 
 	/* per-pixel lighting: a lit program's lit shader, and its pixel shader
 	named by it (nv2a_pixel_shader_key lighting_program) */
@@ -7225,7 +7765,9 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	if (lit)
 		lighting_key_fill(&key, program, point_light_highlight, point_light_limit);
 	draw->vertex_shader = vertex_shader_get(program, immediate, lit);
-	draw->pixel_shader = fragment_shader_get(&key);
+	pixel_entry = fragment_entry_get(&key);
+	draw->pixel_shader = pixel_entry->shader;
+	draw->game_pixel_shader = draw->derived ? draw_game_pixel_shader(pixel_entry) : 0;
 	if (companion_flash_adapt && companion_active() && target_native)
 	{
 		key.combiner_state[D3DRS_PSRGBINPUTS0] = 0x01200000;
@@ -7291,6 +7833,11 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 		memcpy(&inputs[count++], &menu_zoom, sizeof(menu_zoom));
 		memcpy(&inputs[count++], &ui_scale, sizeof(ui_scale));
 		memcpy(&inputs[count++], &ui_y_offset, sizeof(ui_y_offset));
+		{
+			float gain = hdr_gain_uniform();
+
+			memcpy(&inputs[count++], &gain, sizeof(gain));
+		}
 		for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 		{
 			DWORD *state = D3D__TextureState[stage];
@@ -7335,6 +7882,8 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 			converted->fog_parameters[0][2] = dword_to_float(D3D__RenderState[D3DRS_FOGDENSITY]);
 			converted->fog_parameters[0][3] = 0.0f;
 			converted->alpha_reference[0][0] = (float)(D3D__RenderState[D3DRS_ALPHAREF] & 0xff);
+			converted->hdr_gain[0][0] = hdr_gain_uniform();
+			converted->hdr_gain[0][1] = converted->hdr_gain[0][2] = converted->hdr_gain[0][3] = 0.0f;
 			for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 			{
 				DWORD *state = D3D__TextureState[stage];
@@ -9299,24 +9848,24 @@ scene-color role that no longer matches goes, and is made again in the other for
 backend holds a texture until the frames using it are done) */
 static void scene_precision_frame(void)
 {
-	BOOL wanted = scene_precision_wanted();
+	int wanted = scene_role_wanted();
 	struct render_target_entry **link = &render_targets;
 	unsigned long freed = 0;
 
 	if (!scene_precision_known || wanted == scene_precision_current)
 		return;
 	scene_precision_current = wanted;
-	platform_log("scene precision: now %s; the scene's targets are made again", wanted ? "16-bit" : "8-bit");
+	platform_log("scene precision: now %s; the scene's targets are made again", scene_role_names[wanted]);
 	recent_render_targets_forget();
 	while (*link)
 	{
 		struct render_target_entry *entry = *link;
-		/* (the role's test on the entry's own surface and layer: a target that has the role and should not, or
-		should and does not) */
-		BOOL role = !entry->target.depth && entry->target.data == device.back_buffer.Data &&
-			!entry->target.foveated_eye && (entry->layer == HALO_STEREO_LAYER_MONO || entry->layer == HALO_STEREO_LAYER_NATIVE);
+		/* (the format the entry's own surface and layer take under the new role, by the one rule: a target made in
+		another one is made again) */
+		int format = !entry->target.depth &&
+			scene_color_target(entry->target.data, entry->layer, entry->target.foveated_eye, wanted) ? wanted : SCENE_ROLE_8;
 
-		if (!role || entry->scene_color == wanted)
+		if (entry->target.depth || entry->scene_color == format)
 		{
 			link = &entry->next;
 			continue;
@@ -9325,7 +9874,7 @@ static void scene_precision_frame(void)
 		render_target_entry_free(entry);
 		freed++;
 	}
-	platform_log("scene precision: %s bits a channel for the scene's color; freed %lu targets", wanted ? "16" : "8", freed);
+	platform_log("scene precision: the scene's color is %s; freed %lu targets", scene_role_names[wanted], freed);
 }
 
 /* debug.knob_cycle: the shadow, effect and mirror targets (128x128 and 320x240) whose size is not the one in force
@@ -9958,6 +10507,8 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	if (knob_release_frame && device.frame >= knob_release_frame)
 		knob_targets_release();
 	scene_precision_frame();
+	if (hdr_in_force())
+		hdr_settings_read();
 	device.frame++;
 	input_replay_frame(lroundf(screen_width * screen_scale[0]), lroundf(SCREEN_HEIGHT * screen_scale[1]));
 	/* (dynamic resolution: the run's size is its ceiling; the lines per frame are

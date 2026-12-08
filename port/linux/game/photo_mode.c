@@ -31,6 +31,7 @@
 #include "map_pictures.h"
 #include "physics/collisions.h"
 #include "../src/port_config.h"
+#include "../src/photo_overlay.h"
 #include "halo_keyboard.h"
 #include <math.h>
 #include <stdio.h>
@@ -51,17 +52,19 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 #ifdef HALO_ILP32
 int host_photo_mode_available(void);
 int host_map_pictures_import_stage(void);
-void host_photo_mode_overlay(float fov, int speed, int guides, float focus_x, float focus_y, float roll_degrees);
+void host_photo_mode_overlay(const struct photo_overlay_state *state);
 #else
 static int host_photo_mode_available(void) { return 0; }
 static int host_map_pictures_import_stage(void) { return 0; }
-static void host_photo_mode_overlay(float fov, int speed, int guides, float focus_x, float focus_y, float roll_degrees) { (void)fov; (void)speed; (void)guides; (void)focus_x; (void)focus_y; (void)roll_degrees; }
+static void host_photo_mode_overlay(const struct photo_overlay_state *state) { (void)state; }
 #endif
 
 static int active, pending, guides = 1, speed_step;
 /* Q and E held (set on the input thread, read on the game thread); roll in radians. */
 static volatile int roll_left, roll_right;
 static float roll;
+/* the index of the last landmark G recorded in this photo mode session, shown on the overlay (0: none) */
+static int landmark_count;
 static long settle_until;
 static struct director saved_director, *current_director;
 static struct cinematic_global_data saved_cinematic;
@@ -132,7 +135,8 @@ void photo_mode_end(void)
 	*director_camera_scripted = saved_scripted;
 	if (current_director) *current_director = saved_director;
 	current_director = NULL;
-	host_photo_mode_overlay(0,0,0,0.5f,0.5f,0);
+	landmark_count = 0;
+	{ struct photo_overlay_state hidden = { 0.f, 0, 0, 0, 0.5f, 0.5f, 0.f }; host_photo_mode_overlay(&hidden); }
 	error(_error_silent, "photo mode: exited; reload the map to play (AI and projectiles cannot be restored)");
 }
 
@@ -428,6 +432,49 @@ void photo_mode_prepare_variant(const char *key)
 void photo_mode_clear_variant(void)
 {
 	player_ui_clear_game_variant();
+}
+
+/* G: the collision ray from the camera center, this long in world units; its hit point is appended to
+d:\landmarks\<map>.json for the Bungie camera solver. Reached only through photo_mode_key, so only on development
+hosts. */
+#define PHOTO_LANDMARK_RAY_LENGTH 500.f
+static int landmark_action(struct flying_camera *camera)
+{
+	const unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_ignore_invisible_surfaces_bit);
+	char key[256], path[512], host_path[1024];
+	struct collision_result collision;
+	real_vector3d forward, ray;
+	real_point3d origin;
+	float point[3];
+	int index;
+	if (!map_key(key,sizeof(key))) return 0;
+	origin = camera->position;
+	vector3d_from_euler_angles2d(&forward,&camera->facing);
+	ray.i = forward.i * PHOTO_LANDMARK_RAY_LENGTH;
+	ray.j = forward.j * PHOTO_LANDMARK_RAY_LENGTH;
+	ray.k = forward.k * PHOTO_LANDMARK_RAY_LENGTH;
+	if (!collision_test_vector(flags,&origin,&ray,NONE,&collision))
+	{
+		error(_error_silent, "photo mode: landmark ray hit nothing within %.0f world units; aim at a surface", PHOTO_LANDMARK_RAY_LENGTH);
+		return 0;
+	}
+	if (snprintf(path,sizeof(path),"d:\\landmarks\\%s.json",key) >= (int)sizeof(path)) return 0;
+	platform_translate_path(path,host_path,sizeof(host_path));
+	_mkdir("d:\\landmarks");
+	point[0] = collision.point.x; point[1] = collision.point.y; point[2] = collision.point.z;
+	index = photo_landmark_append(path,key,point);
+	if (index <= 0)
+	{
+		const char *why = index == PHOTO_LANDMARK_FOREIGN ? "it is not this map's landmark file; move it aside to start a new one" :
+			index == PHOTO_LANDMARK_FULL ? "it already holds the most landmarks a file takes; start a new one" :
+			index == PHOTO_LANDMARK_UNWRITABLE ? "it cannot be written" : "the point or the map key is not valid";
+		error(_error_silent, "photo mode: landmark not recorded in %s: %s", host_path, why);
+		return 0;
+	}
+	landmark_count = index;
+	error(_error_silent, "photo mode: landmark %d at (%.4f, %.4f, %.4f) appended to %s",index,point[0],point[1],point[2],host_path);
+	return 1;
 }
 
 static int file_action(int action, struct flying_camera *camera)
@@ -985,7 +1032,13 @@ void photo_mode_update(struct director *director, boolean *controls_active, floa
 	}
 	fly(controls_active,seconds,facing,translation,camera);
 	if (action == PHOTO_SAVE || action == PHOTO_LOAD || action == PHOTO_LOAD_CANDIDATE) file_action(action,camera);
+	if (action == PHOTO_LANDMARK) landmark_action(camera);
 	if (action == PHOTO_TELEPORT) teleport_player(camera);
 	if (action == PHOTO_RENDER_CHECK) error(_error_silent, "photo mode: render check not implemented (phase 5)");
-	host_photo_mode_overlay(fov,speed_step,guides,metadata.focus[0],metadata.focus[1],roll * 180.f / 3.14159265f);
+	{
+		struct photo_overlay_state overlay;
+		overlay.fov = fov; overlay.speed = speed_step; overlay.guides = guides; overlay.landmarks = landmark_count;
+		overlay.focus_x = metadata.focus[0]; overlay.focus_y = metadata.focus[1]; overlay.roll_degrees = roll * 180.f / 3.14159265f;
+		host_photo_mode_overlay(&overlay);
+	}
 }

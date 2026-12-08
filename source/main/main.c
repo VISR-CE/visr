@@ -3087,8 +3087,10 @@ void main_rasterizer_throttle(
 			start_milliseconds = system_milliseconds();
 			did_throttle = TRUE;
 			profile_idle_start();
-			/* port: likewise the wait for the frame's blank (halo_frame_hold_begin) */
+			/* port: likewise the wait for the frame's blank (halo_frame_hold_begin), which waits on the blank
+			(halo_frame_hold_on_blank: it sleeps for real under the fixed timestep, and a capture records it) */
 			halo_frame_hold_begin();
+			halo_frame_hold_on_blank();
 			while ((__int64)rasterizer_globals.frame_and_vertical_blank_index < target_index)
 			{
 				/* port: a sleep between looks, not only while a map

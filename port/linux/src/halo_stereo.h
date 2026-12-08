@@ -159,6 +159,11 @@ static inline int halo_stereo_mode_entered(int configured, int entered)
 
 void halo_stereo_frame_begin(void);                    /* latches this frame's state */
 const struct halo_stereo_frame *halo_stereo_frame(void);
+/* the mode the next frame will be in, known before the first frame begins (halo_stereo_frame's is the last frame's) */
+int halo_stereo_mode_expected(void);
+/* the modes a map can be played in, 1 or 2 of them: the next frame's, and where the player can enter and leave VR
+in play (Apple Vision Pro) the mode on each side of that */
+int halo_stereo_modes_reachable(int modes[2]);
 /* -1 mono, 0/1 an eye, 2 the HUD, 3 the zoomed picture, 4 the reticle. The
 HUD layer (and the reticle's and each HUD group's target) holds
 premultiplied color and, in alpha, how much of the picture still shows
@@ -398,7 +403,8 @@ yaw the look has taken so far, all told (radians, left positive, wrapped to
 And, as render_interpolation.c hands main.c player one's camera each frame,
 the head yaw that camera holds (as that sum read when it was posed), the
 blend between ticks it drew (0 to 1), and how it made the camera ("blended",
-"direct", "cut", "live"): halo_stereo_head_orient takes the head yaw the
+"direct", "cut", "live", or "first" or "no-history" for a camera with nothing
+kept to blend from): halo_stereo_head_orient takes the head yaw the
 camera holds out of it, and debug.head_yaw_log logs all three. A frame
 without the call (no player camera) counts its camera as holding all the
 look took */

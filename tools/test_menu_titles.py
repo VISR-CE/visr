@@ -6,6 +6,8 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import retired_menu_pieces
+
 ROOT = Path(__file__).resolve().parents[1]
 XBOX = ROOT / 'port/assets/menus/xbox'
 
@@ -32,7 +34,8 @@ def test_every_title_picture_is_a_declared_title():
     layout = json.loads((ROOT / 'tools/fixtures/disc_menu_layout.json').read_text())
     for name in layout:
         leaf = name.rsplit('\\', 1)[-1]
-        if leaf.startswith('header') and '\\error\\' not in name:
+        retired = name.rsplit('\\', 1)[0] in retired_menu_pieces.folders()
+        if leaf.startswith('header') and '\\error\\' not in name and not retired:
             assert name in titles, f'the disc title {name} is not declared'
     for widget, name in titles.items():
         assert strings.get(name) and all(strings[name]), f'{widget}: its title has no text'

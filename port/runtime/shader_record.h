@@ -51,6 +51,14 @@ Three levels of rule, from what the app enforces to what only tools do:
 still, held the same lines in another envelope) */
 #define SHADER_RECORD_FORMAT_BEFORE_ROLES "shader-lists-2"
 
+/* The lists that hold the draws that do not depend on the map, read before every map's own (d3d8_device.c,
+halo_shader_list_warm) and warmed alone at launch: SHADER_RECORD_SHARED_LIST always, SHADER_RECORD_SHARED_STEREO_LIST
+while a stereo mode is in effect. They are files like a map's list, in the bundle and in the feed from this format
+on, and on disk the name is the list: these two names are not maps' (tools/data_pack.py keeps the same two for the
+feeds). */
+#define SHADER_RECORD_SHARED_LIST "shared"
+#define SHADER_RECORD_SHARED_STEREO_LIST "shared-stereo"
+
 /* 1 for the format before ROLES under either of its names: shader-lists-1 held the same lines in another
 envelope, so a feed, a URL or a set asked for by that name is that format's */
 static inline int shader_record_format_before_roles(const char *format)
@@ -124,7 +132,9 @@ COUNT elements of SIZE bytes; a multi-byte element is little-endian. */
 		"the lit vertex program's hash, low word first; 0 unlit") \
 	X(traced_shadow, 264, 4, 1, 0, 0, SHADER_RECORD_EXTENDED, "a traced object shadow's apply draw; never recorded") \
 	X(light_visibility, 268, 4, 1, 0, 0, SHADER_RECORD_EXTENDED, \
-		"what blocks a dynamic light's draw: 1 traced, 2 shadow map; never recorded")
+		"what blocks a dynamic light's draw: 1 traced, 2 shadow map; never recorded") \
+	X(hdr, 272, 4, 1, 0, 0, SHADER_RECORD_EXTENDED, \
+		"HDR light sources' flags (xgpu.h XGPU_HDR_*); never recorded: the warm-up derives them")
 
 /* A pipeline's numeric fields, required ones first: X(name, maximum, default, source). Each is 0..MAXIMUM. A
 field whose DEFAULT is another field is optional in the line (the 13-field form) and takes that field's value

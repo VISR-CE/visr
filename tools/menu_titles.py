@@ -29,8 +29,6 @@ DISC = {
     'ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\4way_profile_select\\header_select_profile':
         ['SELECT PROFILE'],
     'ui\\shell\\main_menu\\player_profiles_select\\header_select_profile': ['SELECT PROFILE'],
-    'ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\indicator_options_edit\\header_indicator_options':
-        ['INDICATOR OPTIONS'],
     'ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\item_options_edit\\header_item_options': ['ITEM OPTIONS'],
     'ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\name_edit\\header_gametype_name': ['GAMETYPE NAME'],
     'ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\player_options_edit\\header_player_options':

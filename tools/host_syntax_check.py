@@ -80,6 +80,12 @@ def plain_definitions(platform):
 
 VARIANTS = {'plain': plain_definitions, 'features': feature_definitions}
 
+# Development-only host code that a build without HALO_DEVELOPMENT_HOOKS (every App Store and TestFlight
+# package) must not contain: the camera tools' photo overlay (guides, landmark count and reticle) and its view
+# class. The plain variant must define none of them and the Mac features variant all of them, so a renamed
+# symbol fails here instead of passing unseen. platform -> names.
+DEVELOPMENT_ONLY_SYMBOLS = {'macosx': ('host_macos_photo_overlay', 'OBJC_CLASS_$_VISRPhotoGuides')}
+
 
 def common_definitions():
     return [
@@ -236,6 +242,30 @@ def missing_definitions(objects, listed=None, validation=True):
     return sorted(needed - defined)
 
 
+def defined_symbols(objects):
+    """every external symbol the objects define"""
+    defined = set()
+    for object_file in objects:
+        defined |= symbols(object_file, 'defined')
+    return defined
+
+
+def development_symbol_problems(platform, variant, objects):
+    """what is wrong with the development-only symbols of one compiled configuration: any of them defined
+    without the hooks (plain), or one missing with them (features)"""
+    names = set(DEVELOPMENT_ONLY_SYMBOLS.get(platform, ()))
+    if not names:
+        return None
+    defined = defined_symbols(objects) & names
+    if variant == 'plain' and defined:
+        return ('development-only code compiled without HALO_DEVELOPMENT_HOOKS (App Store packages would carry it): '
+                + ', '.join(sorted(defined)))
+    if variant == 'features' and defined != names:
+        return ('development-only symbols not defined with HALO_DEVELOPMENT_HOOKS on (renamed? update '
+                'DEVELOPMENT_ONLY_SYMBOLS): ' + ', '.join(sorted(names - defined)))
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--platform', action='append', choices=sorted(PLATFORMS), help='only these (default: all)')
@@ -286,6 +316,9 @@ def main():
         if missing:
             failures.append((label, 'guest imports', 'imported but defined by no compiled object (the link would fail): '
                              + ', '.join(missing)))
+        problem = development_symbol_problems(*label.split('/'), files)
+        if problem:
+            failures.append((label, 'development-only symbols', problem))
     for label, file, output in failures:
         name = str(Path(file).relative_to(ROOT)) if str(file).startswith(str(ROOT)) else file
         print(f'FAIL [{label}] {name}\n{output.rstrip()}\n', file=sys.stderr)

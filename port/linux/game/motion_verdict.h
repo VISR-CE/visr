@@ -325,4 +325,165 @@ static inline struct motion_verdict motion_record_draw(struct motion_record_moti
 	return verdict;
 }
 
+/* ---------- the camera
+
+The observer is posed once a frame, after the frame's ticks, so a camera is
+kept on the first frame drawn after a tick and its two kept samples may lie
+more than one tick apart (a frame that ran two ticks). The pair is judged
+once, when the later sample is kept, and the answer holds for every frame
+drawn between them: a cut is drawn as the live observer, anything else is
+blended.
+
+A camera rides what the game poses it from (render_interpolation.c's
+camera_carrier: the player's unit, the body a dead camera watches, the object
+a script set it beside). Both kept on one carrier, the pair is judged by the
+camera's place from the carrier, so a carrier's speed is no cut of the
+camera's and a cut made beside a steady carrier still is one; and the frames
+draw it from the carrier as they draw the carrier. A carrier that jumped cuts
+the camera, whatever the camera's own step.
+
+The order of the rules: nothing kept, or kept too long ago; the carrier's
+jump; the camera's own events, which the game notes where it means another
+shot (motion_camera_note); and last the camera's step, the fallback for
+whatever nobody noted. */
+
+/* a camera cut: a move or a turn in one tick (33 ms) that no player's or
+scripted camera makes */
+#define MOTION_CAMERA_CUT_DISTANCE 3.0f
+#define MOTION_CAMERA_CUT_COSINE 0.5f
+/* the most ticks two kept samples may lie apart and still be read as one
+motion: a frame that ran four ticks is a hitch of an eighth of a second, and
+past three ticks the turn limit is half a circle and tests nothing. Farther
+apart (the camera was not drawn for a while: a loading screen, a menu) the
+earlier sample is no history */
+#define MOTION_CAMERA_MAXIMUM_TICKS 4
+
+enum motion_camera_draw
+{
+	_motion_camera_draw_blend = 0,
+	/* nothing was kept before */
+	_motion_camera_draw_first,
+	/* what was kept before is too old to be this motion's start */
+	_motion_camera_draw_no_history,
+	_motion_camera_draw_cut_distance,
+	_motion_camera_draw_cut_turn,
+	/* what it rides jumped (the object's verdict) */
+	_motion_camera_draw_cut_carrier,
+	/* the game said this is another shot (motion_camera_note) */
+	_motion_camera_draw_cut_event,
+	NUMBER_OF_MOTION_CAMERA_DRAWS
+};
+
+static inline const char *motion_camera_draw_name(int draw)
+{
+	static const char *const names[NUMBER_OF_MOTION_CAMERA_DRAWS] =
+		{ "blend", "first", "no-history", "cut-distance", "cut-turn", "cut-carrier", "cut-event" };
+
+	return draw >= 0 && draw < NUMBER_OF_MOTION_CAMERA_DRAWS ? names[draw] : "?";
+}
+
+/* a cut, as against a camera with nothing kept to blend from */
+static inline int motion_camera_draw_is_cut(int draw)
+{
+	return draw == _motion_camera_draw_cut_distance || draw == _motion_camera_draw_cut_turn ||
+		draw == _motion_camera_draw_cut_carrier || draw == _motion_camera_draw_cut_event;
+}
+
+static inline const char *motion_camera_event_name(int event)
+{
+	static const char *const names[NUMBER_OF_MOTION_CAMERA_EVENTS] =
+	{
+		"none", "script set", "script animation", "script first person", "script dead", "director", "loaded",
+	};
+
+	return (unsigned)event < NUMBER_OF_MOTION_CAMERA_EVENTS ? names[event] : "?";
+}
+
+/* two kept cameras */
+struct motion_camera_pair
+{
+	int has_previous;
+	/* game ticks from the earlier sample to the later (1 or more) */
+	long ticks;
+	/* what the later rides jumped in its latest tick, or is in its first */
+	int carrier_jumped;
+	/* the game noted a camera event since the earlier was kept (enum
+	motion_camera_event; none is 0) */
+	int event;
+	/* the earlier to the later: the distance squared (between their places
+	from the carrier, when one carrier has both), and the cosine of the
+	turn between their facings (both holding the same head yaw) */
+	float step_squared;
+	float turn_cosine;
+	/* one posed from the player's facing and the other not (a respawn, a
+	seat taken or left, a cutscene's start or end) */
+	int posing_changed;
+};
+
+struct motion_camera_step
+{
+	enum motion_camera_draw draw;
+	/* how far the earlier sample is moved toward the later before it is
+	blended, so that the two lie one tick apart as every object's snapshots
+	do: (ticks - 1) / ticks, 0 for a pair one tick apart */
+	float previous_share;
+};
+
+/* The step is judged per tick: samples two ticks apart may lie twice as far
+apart and turn twice as far as samples one tick apart, so a frame that ran
+two ticks neither cuts a camera moving 2 units a tick nor hides a jump.
+
+A pair across a change of posing is two cameras, not one camera's motion: it
+is held to one tick's limits however many ticks apart, and the earlier is
+left where it was kept (a respawn on a frame that ran two ticks cuts, as on
+any other frame).
+
+(So written that a distance or a turn that is no number cuts.) */
+static inline struct motion_camera_step motion_camera_pair(struct motion_camera_pair const *pair)
+{
+	struct motion_camera_step step = { _motion_camera_draw_blend, 0.0f };
+	float ticks = 1.0f;
+	float turn;
+
+	if (!pair->has_previous)
+	{
+		step.draw = _motion_camera_draw_first;
+		return step;
+	}
+	if (pair->ticks > MOTION_CAMERA_MAXIMUM_TICKS)
+	{
+		step.draw = _motion_camera_draw_no_history;
+		return step;
+	}
+	if (pair->carrier_jumped)
+	{
+		step.draw = _motion_camera_draw_cut_carrier;
+		return step;
+	}
+	/* the camera's own events next, before its step: a script's cut to a
+	shot close by, or across a frame that ran several ticks, is a cut
+	however small the step per tick */
+	if (pair->event != _motion_camera_event_none)
+	{
+		step.draw = _motion_camera_draw_cut_event;
+		return step;
+	}
+	if (pair->ticks > 1 && !pair->posing_changed)
+		ticks = (float)pair->ticks;
+	if (!(pair->step_squared <= MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE * ticks * ticks))
+	{
+		step.draw = _motion_camera_draw_cut_distance;
+		return step;
+	}
+	/* (an angle, so that it divides by the ticks; a cosine past 1 by rounding is no turn) */
+	turn = acosf(pair->turn_cosine > 1.0f ? 1.0f : pair->turn_cosine < -1.0f ? -1.0f : pair->turn_cosine);
+	if (!(turn <= acosf(MOTION_CAMERA_CUT_COSINE) * ticks))
+	{
+		step.draw = _motion_camera_draw_cut_turn;
+		return step;
+	}
+	step.previous_share = (ticks - 1.0f) / ticks;
+	return step;
+}
+
 #endif

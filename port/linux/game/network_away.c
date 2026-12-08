@@ -21,6 +21,7 @@ local player's screen (hud_print_message). A joiner sees its host's.
 #include "interface/hud_messaging.h"
 #include "interface/player_ui.h"
 #include "interface/ui_widget.h"
+#include "text/unicode.h" /* usnprintf is variadic: an undeclared call passes its arguments in registers */
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "network_away.h"

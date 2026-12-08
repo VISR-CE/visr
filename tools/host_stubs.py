@@ -54,7 +54,7 @@ APPLE_C_HEADERS = {
     'host_frame_pacer.h', 'host_main_thread.h', 'host_quit_signals.h', 'host_spatial_input.h',
 }
 PORTABLE_HEADERS = {
-    'frame_waits.h', 'gpu_call_hash.h', 'gpu_capture.h', 'gpu_owner_check.h', 'gpu_queue.h', 'gpu_stream_ring.h',
+    'capture_settings.h', 'frame_waits.h', 'gpu_call_hash.h', 'gpu_capture.h', 'gpu_owner_check.h', 'gpu_queue.h', 'gpu_stream_ring.h',
     'host.h', 'host_astc_store.h', 'host_audio_output.h', 'host_audio_session.h', 'host_benchmark.h',
     'host_cloud_saves.h', 'host_config.h', 'host_controller_age.h', 'host_crash.h', 'host_data_updates.h',
     'host_external.h', 'host_external_mode.h', 'host_frame_counter_stats.h', 'host_frame_timeline.h',

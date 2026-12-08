@@ -12,6 +12,7 @@ import argparse
 import json
 import re
 import statistics
+import sys
 from pathlib import Path
 
 CPU = re.compile(r'frame CPU ([\d.]+) ms, GPU ([\d.]+) ms \(medians; 95th ([\d.]+), ([\d.]+)\)')
@@ -206,6 +207,18 @@ def window_columns(window: dict, stderr: str, frame_log: str) -> dict:
     return columns
 
 
+def publishable(columns: dict) -> dict:
+    """The columns, when they may become a sheet row. Raises ValueError('short-window') for a window whose logs ended inside it.
+
+    The Apple TV HD's frame logs end about 120 s after launch (tvOS puts an AirPlay card over the app), so a window longer than that
+    measured only part of its span (Dec 7 2026: VISR 0.6.19, 0.6.23 and 0.6.24 `x70-bridge` and `cutscene-rescue`). Every row builder
+    passes each window's columns through this before it writes a row.
+    """
+    if 'shorter than expected' in columns.get('note', ''):
+        raise ValueError('short-window')
+    return columns
+
+
 def main() -> int:
     import windows
     parser = argparse.ArgumentParser(description=__doc__)
@@ -213,8 +226,14 @@ def main() -> int:
     parser.add_argument('run_dir', type=Path, help='folder with stderr.log and frame-log.txt')
     args = parser.parse_args()
     table = windows.load()
-    print(json.dumps(window_columns(table[args.window], (args.run_dir / 'stderr.log').read_text(errors='replace'),
-                                    (args.run_dir / 'frame-log.txt').read_text(errors='replace')), indent=1))
+    columns = window_columns(table[args.window], (args.run_dir / 'stderr.log').read_text(errors='replace'),
+                             (args.run_dir / 'frame-log.txt').read_text(errors='replace'))
+    print(json.dumps(columns, indent=1))
+    try:
+        publishable(columns)
+    except ValueError as error:
+        print(f'{args.window}: {error}: the window is shorter than expected, not publishable', file=sys.stderr)
+        return 3
     return 0
 
 

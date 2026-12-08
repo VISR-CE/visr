@@ -246,6 +246,12 @@ static const struct config_setting config_settings[] =
 		"Bits a channel of the targets that hold the scene's color: 8, or 16 (smooth dark gradients; Metal),\n"
 		"with a 10-bit layer where the display takes one. Changes at a graphics mode switch, and at a map\n"
 		"load into the other workload context. Hardcore keeps 8 (display.graphics).", _tier_derived },
+	{ "display.hdr", _config_boolean, "true", "HALO_HDR", _environment_value, _platform_all,
+		"HDR light sources: lights, fire and the sun go brighter than white where the screen can show it (Enhanced,\n"
+		"in the campaign, on a device whose profile allows it).", _tier_player },
+	{ "display.hdr_capable", _config_boolean, "false", "HALO_HDR_CAPABLE", _environment_value, _platform_all,
+		"The device may run HDR light sources: it holds its tier with the float scene and layer. Needs\n"
+		"display.scene_precision 16 in the same workload context.", _tier_derived },
 	{ "display.effect_limits", _config_string, "\"raised\"", "HALO_EFFECT_LIMITS", _environment_value, _platform_all,
 		"How many bullet holes, scorch marks and blood stains a level keeps, and how\n"
 		"many particles each split-screen player sees of an effect: \"raised\" (default)\n"
@@ -1686,7 +1692,9 @@ static const struct config_setting config_settings[] =
 		"presses the live anti-aliasing chord (Back and R1) from poll <start> and\n"
 		"every <period> polls after; \"unarmed:<start>\" stands still and from poll\n"
 		"<start> presses melee and, between, the grenade, every 120 polls (a10's\n"
-		"opening, before the first weapon); empty for none." },
+		"opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\"\n"
+		"stands still and holds the fire trigger from poll <start> (for <hold>\n"
+		"polls of every <period>, when given); empty for none." },
 	{ "debug.side_by_side_screen", _config_boolean, "false", "HALO_SIDE_BY_SIDE_SCREEN", _environment_set_is_true,
 		_platform_ios,
 		"With display.stereo = \"side_by_side\": show the eyes SCREEN mode's\n"
@@ -1918,6 +1926,10 @@ static const struct config_setting config_settings[] =
 		"Switch between the window and VR every 900 event polls, six times:\n"
 		"leave VR if the immersive space is open, else Enter VR (the host's\n"
 		"host_theater.m). For the simulator." },
+	{ "debug.test_theater_first", _config_integer, "900", "HALO_TEST_THEATER_FIRST", _environment_value, _platform_ios,
+		"With debug.test_theater_reopen: how many event polls pass before the\n"
+		"first switch. 1 enters VR before the launch's first map is loaded, so\n"
+		"the map is loaded in VR and the next switch leaves it. For the simulator." },
 	{ "debug.gl_debug", _config_boolean, "false", "HALO_GL_DEBUG", _environment_set_is_true, _platform_all,
 		"Report OpenGL errors in the log." },
 	{ "debug.render_validation", _config_string, "\"log\"", "HALO_RENDER_VALIDATION", _environment_value, _platform_ios,
@@ -2092,6 +2104,17 @@ static const struct config_setting config_settings[] =
 	{ "debug.screenshot_raw", _config_boolean, "false", "HALO_SCREENSHOT_RAW", _environment_value, _platform_all,
 		"With screenshot_directory: a read of a scene target that is not BGRA8 also saves the target's own values\n"
 		"as rawNNNNN.<format> (for banding analysis)." },
+	{ "debug.hdr_gain", _config_real, "1.5", "HALO_HDR_GAIN", _environment_value, _platform_all,
+		"For tests: the gain additive draws after the level's geometry take with HDR light sources in force (1.0 to the\n"
+		"ceiling; out of range acts as 1.5)." },
+	{ "debug.hdr_ceiling", _config_real, "3.0", "HALO_HDR_CEILING", _environment_value, _platform_all,
+		"For tests: the brightest HDR light sources may make the picture, in SDR whites (1.0 to 4.0; out of range acts\n"
+		"as 3.0)." },
+	{ "debug.hdr_headroom", _config_real, "0.0", "HALO_HDR_HEADROOM", _environment_value, _platform_all,
+		"For tests: stands in for the display's current and potential headroom (a Mac with no EDR screen); 0 reads the\n"
+		"display." },
+	{ "debug.hdr_lamps", _config_boolean, "false", "HALO_HDR_LAMPS", _environment_value, _platform_all,
+		"With HDR light sources in force: self-lit lamps and light strips take the gain too." },
 	{ "debug.screenshot_directory", _config_string, "\"\"", "HALO_SCREENSHOT_DIR", _environment_value, _platform_all,
 		"A folder to save frames to (with screenshot_every); empty none." },
 	{ "debug.shadow_scenery", _config_integer, "0", "HALO_SHADOW_SCENERY", _environment_value, _platform_all,

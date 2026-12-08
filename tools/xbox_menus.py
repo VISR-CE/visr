@@ -208,6 +208,9 @@ def validate(root, assets):
     for element in root.iter():
         if element.tag == 'widget' and '\\' in element.get('name', ''):
             raise ValueError(f"map widget definition: {element.get('name')}")
+        # the retired flag: a text box two lines tall wraps at words as it draws (draw_unicode_string), in its draw box
+        if 'wrap' in element.get('text_flags', '').split():
+            raise ValueError(f"the text flag 'wrap' is retired (a box two lines tall wraps by itself): {element.get('name')}")
         for key in ('widget', 'description', 'root'):
             # (a patch row's description is text, whose "\n" is a line break; a <title> names a disc screen's
             # title widget by its path, as a patch names its list)
@@ -2017,9 +2020,9 @@ def browser_layout(root, widgets, bitmaps):
     # With no games the list area says why, as the Xbox's own empty list does.
     # Row-sized text, inset 36 units from both edges of the 294-wide list column, wrapping to a few lines.
     child(screen, base + '/browser_list_status', x=36, y=menu_geometry.BROWSER_PANEL_TOP + 2)
-    widget(root, base + '/browser_list_status', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE, text_flags='wrap')
+    widget(root, base + '/browser_list_status', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE)
     child(screen, base + '/browser_list_hint', x=36, y=menu_geometry.BROWSER_PANEL_TOP + 76)
-    widget(root, base + '/browser_list_hint', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE, text_flags='wrap',
+    widget(root, base + '/browser_list_hint', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE,
            text='Select CREATE to start your own game.')
     rows = widget(root, base + '/join_game_items_list', type='column_list', width=294, height=421,
                   visible_rows=menu_geometry.BROWSER_ROWS, flags='pass_unhandled_to_focused_child')
@@ -2414,11 +2417,10 @@ SCREEN_LAYOUTS['xbox/settings/gamepad_setup/gamepad_setup_screen']['ingame_help_
 NATIVE_SCREEN_LAYOUTS = {
     # System Link's server-list legend is in ui.map, whose positions require native-code changes.
     'server_list': {'kind': 'K2-B', 'native': True, 'legend': legend_positions(('y', 'b', 'a'))},
-    **{name: {'kind': 'K2-A', 'native': True} for name in ('profile_manager', 'profile_edit', 'profile_create',
-                                                          'mp_type', 'gametype_new', 'gametype_edit')},
+    **{name: {'kind': 'K2-A', 'native': True} for name in ('profile_edit', 'profile_create', 'mp_type', 'gametype_new', 'gametype_edit')},
     # These gametype editors receive generated rows, but their frame remains native.
     **{name: {'kind': 'K1', 'native': True} for name in ('gt_ctf', 'gt_koth', 'gt_slayer', 'gt_oddball', 'gt_race',
-                                                        'gt_player', 'gt_item', 'gt_indicator', 'advanced_controls')},
+                                                        'gt_player', 'gt_item', 'advanced_controls')},
     **{name: {'kind': 'K1', 'controller_picture': True}  # Controller art replaces the help box.
        for name in ('controller_edit', 'controller_options')},
     **{name: {'kind': 'K3'} for name in ('profile_select', 'level_select', 'difficulty', 'split_gametype',
@@ -2427,9 +2429,9 @@ NATIVE_SCREEN_LAYOUTS = {
     # (split screen's map pick and both picks between rounds open the generated Map screen, MAP_PICKER_SCREENS: K2-B)
     **{name: {'kind': 'K2-B', 'native': True} for name in ('split_map', 'split_postgame_map', 'conn_postgame_map')},
     **{name: {'kind': 'K4'} for name in ('split_pregame', 'split_profiles', 'conn_profiles', 'conn_pregame')},
-    **{name: {'kind': 'K9'} for name in ('main', 'custom_campaign', 'pause_sp_top', 'pause_sp_hub', 'pause_mp_top',
+    **{name: {'kind': 'K9'} for name in ('main', 'pause_sp_top', 'pause_sp_hub', 'pause_mp_top',
                                          'pause_mp_hub', 'pause_mp_scores')},
-    **{name: {'kind': 'K10'} for name in ('profile_name', 'gametype_name', 'xdemo_wait')},
+    **{name: {'kind': 'K10'} for name in ('profile_name', 'gametype_name')},
     'mp_map_select_grid': {'kind': 'K11'},
 }
 for page in PAGES:
@@ -2730,6 +2732,10 @@ def patch_document(names):
               run='mp type set mode', open=browser, picture=1,
               description='Split screen on iPhone needs\\ncontrollers for extra players.')
     patch_row(mp, 'remove', child='multiplayer_type_split_need_pad')
+    # GAME DEMOS: the disc's last main-menu row opens the Xbox demo-wait screen; the game hides it at run time, and the
+    # patch removes it so no screen the game can show is a demo (retired_menu_pieces.py)
+    main = patch(root, MM + 'main_menu_select_list', MM + 'main_menu')
+    patch_row(main, 'remove', child=MM + 'main_menu_item_game_demos')
     # Insert settings while the map's SAVE CHANGES anchor still exists, then remove it.
     # Apple TV keeps a DELETE PROFILE row because its remote has no X.
     edit = patch(root, PEP + 'profile_edit_select_list', PEP + 'player_profile_edit_screen')

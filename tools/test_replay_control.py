@@ -19,6 +19,11 @@ def main(argv=None):
     pieces = [probe_source.function("source/game/player_queues_new.c", "update_client_local_player_index")]
     for name in ("player_control_apply_replay", "handle_one_player_input", "player_control_permanent_impulse"):
         pieces.append(probe_source.function("source/game/player_control.c", name))
+    # the direct camera asks what the camera rides: the director's kinds, then the real camera_carrier over the probe's fakes
+    pieces.append(probe_source.enumeration("source/camera/director.h", "_director_camera_kind_first_person"))
+    pieces.append(probe_source.structure("port/linux/game/render_interpolation.c", "camera_carrier"))
+    # (the probe's objects are its units)
+    pieces.append("#define object_datum unit_datum\n" + probe_source.function("port/linux/game/render_interpolation.c", "camera_carrier") + "\n#undef object_datum")
     pieces.append("#define config_boolean direct_config_boolean\n" + probe_source.function("port/linux/game/render_interpolation.c", "render_interpolation_direct_camera") + "\n#undef config_boolean")
     body = "\n\n".join(pieces)
     variants = [("production", body, None)]

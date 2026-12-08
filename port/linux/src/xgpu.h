@@ -251,6 +251,10 @@ struct nv2a_pixel_shader_key
 	where a ray from the point reaches the light (nv2a_psh.c's traced light block); 2 the flashlight's shadow map.
 	One field, so no light is darkened by two sources. Never listed, recorded or observed */
 	uint32_t light_visibility;
+	/* HDR light sources' flags for this draw (XGPU_HDR_*, hdr_light.h; Metal only): the gain, the HUD screen effect's
+	range, the stages that sample the scene's own targets, the lamps. Never listed, recorded or observed: a list
+	holds the base key and the warm-up derives these variants from the pipeline's roles */
+	uint32_t hdr;
 };
 
 /* the struct is the table's record: every field at its offset and size, no padding, and the three key sizes
@@ -282,6 +286,18 @@ _Static_assert(D3DRS_PS_MAX == SHADER_RECORD_COMBINER_WORDS && D3DRS_PSCOMBINERC
 	"the combiner state's layout in shader_record.h is not the render states'");
 #define XGPU_COVERAGE_ALPHA 1
 #define XGPU_COVERAGE_POINT_THRESHOLD 2
+/* HDR light sources (hdr_light.h): the bits of nv2a_pixel_shader_key's hdr field. An additive draw after the level
+multiplies its color by the hdr_gain uniform before the blend adds it. A stage that samples the float scene's own
+targets (XGPU_HDR_STAGE_SCENE) reads them clamped to [0, 1], as the 8-bit targets they replace (nv2a_psh.c sample);
+in a HUD screen effect's first pass (XGPU_HDR_RANGE_IN) it reads them scaled by 1 / HDR_RANGE instead, and the
+effect's last pass (XGPU_HDR_RANGE_OUT; also the caps' quads above 1.0) scales its color back by HDR_RANGE. The
+lamps (debug.hdr_lamps, off by default): the lightmap pass's self-illumination, the final combiner's D, taken at
+the gain above white. */
+#define XGPU_HDR_GAIN 0x01
+#define XGPU_HDR_RANGE_IN 0x02
+#define XGPU_HDR_RANGE_OUT 0x04
+#define XGPU_HDR_LAMP 0x08
+#define XGPU_HDR_STAGE_SCENE(stage) (0x10u << (stage))
 
 /* a key's bytes that name its shader: the keys recorded before
 alpha_test_samples (shader lists, dumps, replays) are the shaders of keys
@@ -297,7 +313,7 @@ NV2A_PIXEL_SHADER_KEY_BASE_SIZE bytes, as it was recorded */
 
 static inline unsigned long nv2a_pixel_shader_key_size(const struct nv2a_pixel_shader_key *key)
 {
-	if (key->traced_shadow || key->light_visibility)
+	if (key->traced_shadow || key->light_visibility || key->hdr)
 		return sizeof(*key);
 	if (key->lighting_program[0] || key->lighting_program[1])
 		return NV2A_PIXEL_SHADER_KEY_LIT_SIZE;

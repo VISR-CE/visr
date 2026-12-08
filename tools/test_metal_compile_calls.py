@@ -103,3 +103,18 @@ def test_the_backend_reports_play_time_requests():
                            ("gpu_metal_frame_context", "metal_ledger_context"), ("async_frame_end", "metal_ledger_frame"),
                            ("metal_compile_note", "metal_ledger_note")):
         probe_source.assert_reaches(metal, function, call, depth=1)
+
+
+def test_a_warm_up_asks_for_no_pipeline_that_is_already_built():
+    """the class: a warm-up compiling what an earlier one built. The launch warms the shared lists and every map's
+    warm-up reads them again, so a listed pipeline is looked up in the table of built ones before a compile is
+    asked for, on the path that waits (gpu_metal_warm_end) and on the workers' (warm_end_background); the table
+    is not emptied between warm-ups"""
+    backend = ROOT / "port/ios/host/gpu_metal.m"
+    waiting = probe_source.body(backend, "gpu_metal_warm_end")
+    assert probe_source.calls_in_order(waiting, "metal_compile_lookup", "pipeline_make")
+    workers = probe_source.body(backend, "warm_end_background")
+    assert probe_source.calls_in_order(workers, "metal_compile_claim", "pipeline_request")
+    for name in ("gpu_metal_warm_begin", "gpu_metal_warm_end", "warm_end_background"):
+        called = probe_source.called_names(probe_source.body(backend, name))
+        assert "metal_compile_table_initialize" not in called, name

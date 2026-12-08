@@ -1321,6 +1321,16 @@ static void capture_frame_context(uint32_t scene_class, uint32_t frame_rate, con
 	capture.backend.frame_context(scene_class, frame_rate, level);
 }
 
+/* (only the window's thread calls it, between calls into the backend, so never inside a preload span, which opens
+and closes within one of those calls: the record goes to the frames section) */
+void gpu_capture_hold(uint32_t blanks)
+{
+	if (!capture.file)
+		return;
+	owner("gpu_capture_hold");
+	put(GPU_CAPTURE_HOLD, &blanks, 1, NULL, 0, NULL, 0);
+}
+
 static uint32_t capture_soft_depth_warm(void)
 {
 	uint32_t answer = capture.backend.soft_depth_warm();

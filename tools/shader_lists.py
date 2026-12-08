@@ -8,6 +8,7 @@ first, then pixel shaders, then pipelines, each sorted. Each FOLDER is a run's -
 MAP.txt files (a `shader-lists-missed` folder pulled from a device or a runner).
 
     python3 tools/shader_lists.py merge FOLDER [FOLDER...]
+    python3 tools/shader_lists.py merge-shared PROOF_FOLDER [PROOF_FOLDER...]
     python3 tools/shader_lists.py canonicalize
     python3 tools/shader_lists.py stats
 
@@ -18,6 +19,13 @@ and pass the tool-side lint, and the lists are changed only if every map passes:
 field or a pipeline whose dependencies are in no list exits nonzero and leaves port/shader-lists as it was. A
 file harvested from a device is a delta (it holds only what the device compiled outside the warm-up): close it
 first with `shader-record close` (runbooks/benchmark-results.md, "Extract and harvest").
+
+The shared lists (shared.txt and shared-stereo.txt: the draws that do not depend on the map, warmed at launch and
+with every map) are merged by `merge-shared` alone, from compile proof folders (tools/compile_proof.py --shared),
+and only when those hold a run in every graphics mode, in mono and in stereo: a shared list recorded in one mode
+lacks what the others draw before a map is loaded (Hardcore rebuilds a border the others do not). Once the proof
+folders cover that, other folders (a device's harvest) may be given with them and their shared lines are merged too.
+`merge` merges the maps' lists and leaves a shared list's new lines out, saying so.
 """
 import argparse
 import shutil
@@ -78,11 +86,103 @@ def install(staged, lists):
     return sizes
 
 
-def merge(folders, lists=LISTS):
-    """adds the folders' lines to the lists; returns how many each map gained"""
+def shared_names():
+    """the shared lists' file names (tools/data_pack.py, which holds them to shader_record.h's)"""
+    try:
+        import data_pack
+    except ImportError:
+        from tools import data_pack
+    return data_pack.SHARED_SHADER_LISTS
+
+
+def proof_cases(folder):
+    """a compile proof folder's cases as (graphics mode, "mono" or "stereo", the case's folder), from the names
+    tools/compile_proof.py gives them (SCENE-MODE-VARIANT) and what its variant table says the variant draws in
+    (a case that draws both ways is listed once for each); a folder that is not a proof's has none"""
+    try:
+        import compile_proof
+    except ImportError:
+        from tools import compile_proof
+    found = []
+    for case in sorted(path for path in Path(folder).iterdir() if path.is_dir()):
+        for mode in compile_proof.MODES:
+            scene, separator, variant = case.name.partition(f"-{mode}-")
+            if separator and scene in compile_proof.SCENES and variant in compile_proof.VARIANTS:
+                found += [(mode, kind, case) for kind in compile_proof.VARIANTS[variant].draws]
+    return found
+
+
+def shared_coverage_missing(cases):
+    """the (mode, mono or stereo) pairs no case of a recording set ran, every one of which a shared list needs"""
+    try:
+        import compile_proof
+    except ImportError:
+        from tools import compile_proof
+    ran = {(mode, kind) for mode, kind, _case in cases}
+    return [(mode, kind) for mode in compile_proof.MODES for kind in ("mono", "stereo") if (mode, kind) not in ran]
+
+
+def merge_shared(folders, lists=LISTS):
+    """adds what runs recorded under the shared lists' names, closed against the lists. The compile proof folders
+    among `folders` must hold a run in every graphics mode, in mono and in stereo, or nothing is merged; any other
+    folder (a device's harvest, a run's --out folder) then adds its shared lines too. Returns how many lines each
+    shared list gained"""
+    folders = [Path(folder) for folder in folders]
+    cases = [case for folder in folders for case in proof_cases(folder)]
+    missing = shared_coverage_missing(cases)
+    if missing:
+        sys.exit(f"shader_lists: {lists} left unchanged: the shared lists are merged from runs in every graphics "
+                 f"mode, in mono and in stereo, and these have none of: "
+                 + ", ".join(f"{mode} {kind}" for mode, kind in missing)
+                 + " (record with tools/compile_proof.py --shared)")
+    proofs = {case.parent for _mode, _kind, case in cases}
+    sources = list(dict.fromkeys(case / "runner/shader-lists" for _mode, _kind, case in cases))
+    sources += [recorded_lists(folder)[0].parent for folder in folders if folder not in proofs]
+    with tempfile.TemporaryDirectory(prefix="visr-shader-lists-shared-") as temporary:
+        deltas = []
+        for index, source in enumerate(sources):
+            recorded = [path for path in source.glob("*.txt") if path.name in shared_names()]
+            if recorded:
+                delta = Path(temporary) / f"delta{index}"
+                delta.mkdir()
+                for path in recorded:
+                    shutil.copyfile(path, delta / path.name)
+                deltas.append(delta)
+        if not deltas:
+            print("the shared lists: nothing recorded (no run compiled a draw the shared lists lack)")
+            return {}
+        closed = Path(temporary) / "closed"
+        run_tool(["close", "--out", str(closed), "--base", str(lists), *map(str, deltas)], lists)
+        return merge([closed], lists, shared=True)
+
+
+def merge(folders, lists=LISTS, shared=False):
+    """adds the folders' lines to the lists; returns how many each map gained. A shared list's new lines are left
+    out, with a line saying so, unless the caller is merge_shared, which has checked the recording set: the maps'
+    lists are merged either way"""
     folders = [recorded_lists(folder)[0].parent for folder in folders]
     gained = {}
     with tempfile.TemporaryDirectory(prefix="visr-shader-lists-") as temporary:
+        if not shared:
+            kept = []
+            for index, folder in enumerate(folders):
+                skipped = sorted(path.name for path in folder.glob("*.txt")
+                                 if path.name in shared_names() and read_lines(path) - read_lines(lists / path.name))
+                if not skipped:
+                    kept.append(folder)
+                    continue
+                print(f"{folder}: {', '.join(skipped)} not merged here: a shared list is merged by merge-shared, with "
+                      f"compile proof runs in every graphics mode, in mono and in stereo")
+                maps = Path(temporary) / f"maps{index}"
+                maps.mkdir()
+                for path in folder.glob("*.txt"):
+                    if path.name not in skipped:
+                        shutil.copyfile(path, maps / path.name)
+                if any(maps.iterdir()):
+                    kept.append(maps)
+            folders = kept
+            if not folders:
+                return gained
         staged = Path(temporary) / "out"
         run_tool(["merge", "--out", str(staged), str(lists), *map(str, folders)], lists)
         for name, (before, after) in install(staged, lists).items():
@@ -115,11 +215,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("merge").add_argument("folders", nargs="+", type=Path)
+    commands.add_parser("merge-shared").add_argument("folders", nargs="+", type=Path)
     commands.add_parser("canonicalize")
     commands.add_parser("stats")
     args = parser.parse_args()
     if args.command == "merge":
         merge(args.folders)
+    elif args.command == "merge-shared":
+        merge_shared(args.folders)
     elif args.command == "canonicalize":
         canonicalize()
     else:

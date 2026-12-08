@@ -29,6 +29,7 @@ to read the eyes' poses and presents it full view. */
 #include <stdatomic.h>
 #include <string.h>
 #include "metal_compile_calls.h"
+#include "presenter_prepare.h"
 
 /* about what the Vision Pro's displays resolve at the center of the view: a
 picture with more pixels per degree than this is wasted work (MetalFX's cost
@@ -542,8 +543,48 @@ void host_theater_test_toggle(void)
 	host_theater_enter();
 }
 
+/* Both presenters' pipelines, built before a frame needs them (presenter_prepare.h): at launch for the formats the
+app asks the layer for (host_theater_layer_formats), and when a space opens for the layer's own, which are the same
+unless the system does not offer them. warm_device
+is the game's, from the launch. */
+static id<MTLDevice> warm_device;
+static struct presenter_formats warm_formats;
+static void presenters_warm(MTLPixelFormat color, MTLPixelFormat depth, int asker);
+
+void host_theater_warm(id<MTLDevice> device)
+{
+	warm_device = device;
+	warm_formats = presenter_formats_at_launch();
+	presenters_warm((MTLPixelFormat)warm_formats.color, (MTLPixelFormat)warm_formats.depth, PRESENTER_BUILD_FOR_LAUNCH);
+}
+
+void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
+{
+	*color = (uint32_t)PRESENTER_COLOR_FORMAT;
+	*depth = (uint32_t)PRESENTER_DEPTH_FORMAT;
+}
+
 void host_theater_attach(void *renderer)
 {
+#if TARGET_OS_VISION
+	/* (before the layer renderer is set: no frame presents without it, so none reads the pipelines as a worker
+	starts on them) */
+	if (renderer && warm_device)
+	{
+		if (@available(visionOS 26.0, *))
+		{
+			cp_layer_renderer_configuration_t configuration =
+				cp_layer_renderer_get_configuration((__bridge cp_layer_renderer_t)renderer);
+			MTLPixelFormat color = cp_layer_renderer_configuration_get_color_format(configuration);
+			MTLPixelFormat depth = cp_layer_renderer_configuration_get_depth_format(configuration);
+
+			host_logf(HOST_LOG_INFO, "theater: the layer's formats are %lu and %lu%s", (unsigned long)color,
+				(unsigned long)depth, presenter_formats_keep(&warm_formats, color, depth) ?
+				", not the launch's: the presenters' pipelines build again" : ", the launch's");
+			presenters_warm(color, depth, PRESENTER_BUILD_FOR_SPACE);
+		}
+	}
+#endif
 	layer_renderer = (__bridge cp_layer_renderer_t)renderer;
 	runtime_quality = -1.0f;
 	screen_placed = NO;
@@ -633,6 +674,11 @@ int host_theater_active(void)
 	{
 		host_logf(HOST_LOG_INFO, "theater: the immersive space closed; back to the window");
 		frame_drop();
+		/* Ordering the presenters depend on: with no layer here, no present is in flight when the space opens
+		again, and host_theater_attach starts a worker that rewrites the pipelines' globals. presenter_prepare_ready
+		and presenter_prepare_warm read `built` after loading the building mark without a lock
+		(presenter_prepare.h), which is safe only while that holds. So the layer goes here, before any reattach,
+		and must stay ordered before that worker can run. */
 		layer_renderer = nil;
 		window_hidden(NO);
 		/* nothing tracks the room in the window: stop ARKit until the space
@@ -711,9 +757,11 @@ struct screen_uniforms
 	float brightness;
 };
 
+static BOOL prepared_for(MTLPixelFormat color, MTLPixelFormat depth);
+
 static BOOL prepare(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
 {
-	if (pipeline && pipeline_color == color && pipeline_depth == depth)
+	if (prepared_for(color, depth))
 		return YES;
 	NSError *error = nil;
 	id<MTLLibrary> library = metal_compile_library(device, shader_source, nil, "theater", &error);
@@ -1027,42 +1075,26 @@ void host_theater_frame_end_empty(id<MTLCommandQueue> queue, size_t first)
 	host_theater_frame_end();
 }
 
-/* prepare, without the game thread waiting on Metal's compiler while
-shaders compile off it (gpu_metal_async_compiles): the first call for a
-pair of formats builds the pipelines on a worker, and until they're ready
-the frame presents empty (host_theater_frame_end_empty). Nothing reads the
-pipelines while prepare_building is set, and the worker clears it last. 1
-ready, 0 failed (a failure isn't retried for the same formats), -1 building */
-static _Atomic int prepare_building;
-static BOOL prepare_failed;
-static MTLPixelFormat prepare_failed_color, prepare_failed_depth;
+/* prepare, without a frame waiting on Metal's compiler (presenter_prepare.h): built on a worker at launch
+(host_theater_warm), and again by a present whose drawable has other formats, which presents empty frames
+(host_theater_frame_end_empty) until they are ready. Nothing reads the pipelines while the worker builds, and it
+clears its mark last. */
+static BOOL prepared_for(MTLPixelFormat color, MTLPixelFormat depth)
+{
+	return pipeline && pipeline_color == color && pipeline_depth == depth;
+}
+
+static struct presenter presenter = { .build = prepare, .built = prepared_for, .name = "theater: the screen's pipelines" };
 
 static int prepare_ready(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
 {
-	if (atomic_load(&prepare_building))
-		return -1;
-	if (!gpu_metal_async_compiles() || (pipeline && pipeline_color == color && pipeline_depth == depth))
-		return prepare(device, color, depth) ? 1 : 0;
-	if (prepare_failed && prepare_failed_color == color && prepare_failed_depth == depth)
-		return 0;
-	atomic_store(&prepare_building, 1);
-	host_logf(HOST_LOG_INFO, "theater: building the screen's pipelines on a worker; empty frames until they're ready");
-	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^
-	{
-		@autoreleasepool
-		{
-			CFTimeInterval started = CACurrentMediaTime();
-			BOOL built = prepare(device, color, depth);
+	return presenter_prepare_ready(&presenter, gpu_metal_async_compiles(), device, color, depth);
+}
 
-			prepare_failed = !built;
-			prepare_failed_color = color;
-			prepare_failed_depth = depth;
-			host_logf(HOST_LOG_INFO, "theater: the screen's pipelines %s after %.0f ms", built ? "are ready" : "failed",
-				(CACurrentMediaTime() - started) * 1e3);
-			atomic_store(&prepare_building, 0);
-		}
-	});
-	return -1;
+static void presenters_warm(MTLPixelFormat color, MTLPixelFormat depth, int asker)
+{
+	presenter_prepare_warm(&presenter, warm_device, color, depth, asker);
+	host_stereo_warm(warm_device, color, depth, asker);
 }
 
 /* the script fade's tint for a target, premultiplied, with the intensity in
@@ -1122,7 +1154,7 @@ static void present_pictures(id<MTLCommandQueue> queue, id<MTLTexture> left, id<
 		if (!host_theater_frame_begin(0) || !host_theater_frame_ready())
 			return;
 		/* (the pipelines building on a worker: prepare_ready) */
-		if (atomic_load(&prepare_building))
+		if (atomic_load(&presenter.state.building))
 		{
 			host_theater_frame_end_empty(queue, 0);
 			return;

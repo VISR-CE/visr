@@ -46,10 +46,6 @@
 		<string text="SELECT PROFILE" id="xbox.titles.ui_shell_main_menu_player_profiles_select_header_select_profile_title.select_profile" />
 	</strings>
 	<title widget="ui\shell\main_menu\player_profiles_select\header_select_profile" strings="ui/shell/main_menu/player_profiles_select/header_select_profile/title" />
-	<strings name="ui/shell/main_menu/settings_select/multiplayer_setup/indicator_options_edit/header_indicator_options/title">
-		<string text="INDICATOR OPTIONS" id="xbox.titles.ui_shell_main_menu_settings_select_multiplayer_setup_indicator_options_edit_header_indicator_options_title.indicator_options" />
-	</strings>
-	<title widget="ui\shell\main_menu\settings_select\multiplayer_setup\indicator_options_edit\header_indicator_options" strings="ui/shell/main_menu/settings_select/multiplayer_setup/indicator_options_edit/header_indicator_options/title" />
 	<strings name="ui/shell/main_menu/settings_select/multiplayer_setup/item_options_edit/header_item_options/title">
 		<string text="ITEM OPTIONS" id="xbox.titles.ui_shell_main_menu_settings_select_multiplayer_setup_item_options_edit_header_item_options_title.item_options" />
 	</strings>

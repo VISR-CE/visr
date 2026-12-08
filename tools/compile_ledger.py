@@ -90,6 +90,10 @@ def classes(ledger, phase):
     return Counter((event["class"], event["kind"]) for event in ledger["events"] if event["phase"] == phase)
 
 
+# the ledger's name for the time before any map is loaded (metal_compile_ledger.h)
+NO_LEVEL = "none"
+
+
 def problems(ledger, minimum_frames=600, menu=False):
     """why the run does not show that play compiles nothing; empty when it does"""
     found = []
@@ -104,6 +108,16 @@ def problems(ledger, minimum_frames=600, menu=False):
                                   sorted(Counter((event["class"], event["kind"]) for event in ledger["events"]
                                                  if event["level"] == level and event["phase"] == phase).items()))
                 found.append(f"{level}: {requests} compile requests in {phase}" + (f" ({named})" if named else ""))
+    # a frame drawn before any map was loaded (the ledger's level "none"): no map's list covers it, so the shared
+    # list has to (halo_shader_list_warm's launch warm-up), whether or not the menu counts. The events name the
+    # classes, the clear pipeline among them
+    early = Counter((event["class"], event["kind"]) for event in ledger["events"]
+                    if event["level"] == NO_LEVEL and event["phase"] in ("menu", "play"))
+    if early:
+        named = ", ".join(f"{count} {requester} {kind}" for (requester, kind), count in sorted(early.items()))
+        problem = f"{sum(early.values())} compile requests on a frame drawn before any map was loaded ({named})"
+        if not any(found_problem.startswith(f"{NO_LEVEL}: ") for found_problem in found):
+            found.append(problem)
     # a kept list built again for other formats once frames of the level were shown: the game waited in play. The
     # ledger's own count (a summary's late-rebuild) is the authority, since event lines are capped; the events
     # name the classes, and stand in for a level left before a summary was due

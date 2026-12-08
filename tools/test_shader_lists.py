@@ -206,3 +206,122 @@ def test_the_bundled_lists_are_a_canonical_no_op():
         staged = Path(temporary) / "out"
         shader_lists.run_tool(["canonical", "--out", str(staged), str(shader_lists.LISTS)], shader_lists.LISTS)
         assert {path.name: path.read_bytes() for path in staged.glob("*.txt")} == before
+
+
+# ---- the shared lists: merged only from a recording in every graphics mode, in mono and in stereo ----
+
+def shared_proof(folder, cases, text=None):
+    """a compile proof folder: a case folder for each (scene, mode, variant), each with a recorded shared.txt"""
+    for scene, mode, variant in cases:
+        recorded = folder / f"{scene}-{mode}-{variant}" / "runner/shader-lists"
+        recorded.mkdir(parents=True)
+        (recorded / "shared.txt").write_text(text or f"{PIPELINE}\n{PS}\n{VS}\n")
+    return folder
+
+
+EVERY_MODE = [("menu", mode, variant) for mode in ("hardcore", "classic", "enhanced") for variant in ("base", "stereo")]
+
+
+def test_the_shared_lists_merge_from_a_recording_of_every_mode_in_mono_and_stereo(tmp_path):
+    lists = tmp_path / "lists"
+    gained = shader_lists.merge_shared([shared_proof(tmp_path / "proof", EVERY_MODE)], lists)
+    assert gained == {"shared": 3}
+    assert entries(lists / "shared.txt") == [VS, PS, PIPELINE]
+    assert (lists / "shared.txt").read_text().startswith("# shared: ")
+
+
+@pytest.mark.parametrize("left_out", EVERY_MODE)
+def test_a_recording_without_one_mode_or_one_of_mono_and_stereo_is_refused_by_name(tmp_path, left_out):
+    """the bug class: a shared list recorded in one mode. Its first recording was Enhanced in stereo, and Hardcore
+    then compiled a draw before any map that the list lacked"""
+    lists = tmp_path / "lists"
+    proof = shared_proof(tmp_path / "proof", [case for case in EVERY_MODE if case != left_out])
+    kind = "mono" if left_out[2] == "base" else "stereo"
+    with pytest.raises(SystemExit) as refused:
+        shader_lists.merge_shared([proof], lists)
+    assert f"{left_out[1]} {kind}" in str(refused.value) and "left unchanged" in str(refused.value)
+    assert not lists.exists()
+
+
+def test_a_recording_set_may_span_proof_folders_and_a_headset_run_is_stereo(tmp_path):
+    lists = tmp_path / "lists"
+    mono = shared_proof(tmp_path / "mac", [case for case in EVERY_MODE if case[2] == "base"])
+    head = shared_proof(tmp_path / "headset", [("a10", mode, "head") for mode in ("hardcore", "classic", "enhanced")])
+    assert shader_lists.merge_shared([mono, head], lists) == {"shared": 3}
+    # (and the folders of a level's scene with a name of its own parts are read: a30-idle)
+    assert [(mode, kind) for mode, kind, _case in
+            shader_lists.proof_cases(shared_proof(tmp_path / "idle", [("a30-idle", "classic", "head-late")]))] == [("classic", "stereo")]
+
+
+def test_a_variant_says_what_it_draws_in_and_the_merge_reads_that(tmp_path):
+    """the class: coverage guessed from a setting's name. The headset's shipped path has no display.stereo setting
+    (VR is entered in play), and was counted as mono alone. Each variant says what its frames are drawn in"""
+    from tools import compile_proof
+    for name, variant in compile_proof.VARIANTS.items():
+        assert variant.draws in (compile_proof.MONO, compile_proof.STEREO, compile_proof.BOTH), name
+    # (a variant with a display.stereo setting draws in stereo, whatever else it says)
+    for name, variant in compile_proof.VARIANTS.items():
+        if any(setting.startswith("display.stereo=") for setting in variant.settings):
+            assert variant.draws == compile_proof.STEREO, name
+    entered = shared_proof(tmp_path / "entered", [("a10", mode, "head-entered") for mode in compile_proof.MODES])
+    cases = shader_lists.proof_cases(entered)
+    assert sorted({(mode, kind) for mode, kind, _case in cases}) == sorted(
+        (mode, kind) for mode in compile_proof.MODES for kind in ("mono", "stereo"))
+    # so a run of it in every mode is a whole recording set, and each case's lists are read once
+    assert shader_lists.shared_coverage_missing(cases) == []
+    assert shader_lists.merge_shared([entered], tmp_path / "lists") == {"shared": 3}
+
+
+def test_head_left_is_not_measured_unless_vr_opens_before_the_maps_list():
+    from tools import compile_proof
+    late = "shader list shared: x\nshader list a10: x\nstereo: entered VR: y\n"
+    early = "shader list shared: x\nstereo: entered VR: y\nshader list a10: x\n"
+    assert compile_proof.ordering_problem("head-left", late).startswith("NOT MEASURED")
+    assert compile_proof.ordering_problem("head-left", "") is not None
+    assert compile_proof.ordering_problem("head-left", early) is None
+    assert compile_proof.ordering_problem("head-entered", late) is None
+
+
+def test_the_plain_merge_leaves_a_shared_lists_new_lines_out_and_merges_the_maps(tmp_path, capsys):
+    """the way around the check: a run's folder merged by hand. The maps' lists are merged, the shared list's new
+    lines are not, and the merge says so; a shared list already holding the lines is no change"""
+    lists = tmp_path / "lists"
+    recorded = tmp_path / "run/runner/shader-lists"
+    recorded.mkdir(parents=True)
+    (recorded / "shared.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
+    (recorded / "a10.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
+    assert shader_lists.merge([tmp_path / "run"], lists) == {"a10": 3}
+    assert "shared.txt not merged here" in capsys.readouterr().out
+    assert entries(lists / "a10.txt") == [VS, PS, PIPELINE] and not (lists / "shared.txt").exists()
+    # (a folder that holds a shared list alone merges nothing, and is not an error)
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    (alone / "shared.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
+    assert shader_lists.merge([alone], lists) == {}
+    shader_lists.merge_shared([shared_proof(tmp_path / "proof", EVERY_MODE)], lists)
+    capsys.readouterr()
+    assert shader_lists.merge([tmp_path / "run"], lists).get("shared", 0) == 0
+    assert "not merged here" not in capsys.readouterr().out
+
+
+def test_a_harvest_folder_adds_to_a_shared_list_only_beside_a_full_recording(tmp_path):
+    """a device's harvest (a folder of MAP.txt files) is no proof folder: its shared lines are merged once the
+    proof folders given with it hold every mode in mono and in stereo, and never by themselves"""
+    lists = tmp_path / "lists"
+    harvest = tmp_path / "harvest"
+    harvest.mkdir()
+    (harvest / "shared.txt").write_text(f"{PIPELINE}\n{PS}\n{VS}\n")
+    with pytest.raises(SystemExit) as refused:
+        shader_lists.merge_shared([harvest], lists)
+    assert "hardcore mono" in str(refused.value) and not lists.exists()
+    proof = shared_proof(tmp_path / "proof", EVERY_MODE, text="# nothing recorded\n")
+    assert shader_lists.merge_shared([proof, harvest], lists) == {"shared": 3}
+    assert entries(lists / "shared.txt") == [VS, PS, PIPELINE]
+
+
+def test_the_proofs_shared_recording_set_covers_what_the_merge_asks_for(tmp_path):
+    """tools/compile_proof.py --shared runs every mode in these variants: the set the merge accepts, on a Mac alone"""
+    from tools import compile_proof
+    cases = shader_lists.proof_cases(shared_proof(tmp_path / "proof", [("menu", mode, variant) for mode in compile_proof.MODES
+                                                                         for variant in compile_proof.SHARED_VARIANTS]))
+    assert shader_lists.shared_coverage_missing(cases) == []

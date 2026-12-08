@@ -314,6 +314,18 @@ def check_profile(path, keys, drop_in=False, scenes=None):
         full_rate, capacity = network.get("full_rate_players"), network.get("player_capacity")
         if type(full_rate) is int and type(capacity) is int and full_rate > capacity:
             problems.append("network.full_rate_players must not exceed network.player_capacity")
+    # HDR light sources need the 16-bit scene in the same workload context: a profile that turns on
+    # display.hdr_capable says display.scene_precision = 16 beside it, and [variable.display] (which inherits the
+    # profile's own values) either keeps 16 or says hdr_capable = false
+    display = table.get("display", {}) if isinstance(table.get("display"), dict) else {}
+    variable_table = table.get("variable", {}) if isinstance(table.get("variable"), dict) else {}
+    variable_display = variable_table.get("display", {}) if isinstance(variable_table.get("display"), dict) else {}
+    if display.get("hdr_capable") is True and display.get("scene_precision") != 16:
+        problems.append("display.hdr_capable = true needs display.scene_precision = 16 in the same profile")
+    if (variable_display.get("hdr_capable", display.get("hdr_capable")) is True and
+            variable_display.get("scene_precision", display.get("scene_precision")) != 16):
+        problems.append("display.hdr_capable is true for the variable workloads, whose display.scene_precision is not 16:"
+                        " set [variable.display] hdr_capable = false")
     check_context(table)
     variable = table.get("variable", {})
     if not isinstance(variable, dict):

@@ -324,6 +324,38 @@ boolean director_dead_camera_active(
 	return director_get(local_player_index)->camera_proc == (director_camera_update_proc)dead_camera_update;
 }
 
+/* port: the camera that runs, by its update procedure */
+short director_camera_kind(
+	short local_player_index)
+{
+	director_camera_update_proc proc = director_get(local_player_index)->camera_proc;
+
+	if (proc == (director_camera_update_proc)first_person_camera_update)
+		return _director_camera_kind_first_person;
+	if (proc == (director_camera_update_proc)following_camera_update)
+		return _director_camera_kind_following;
+	if (proc == (director_camera_update_proc)orbiting_camera_update)
+		return _director_camera_kind_orbiting;
+	if (proc == (director_camera_update_proc)flying_camera_update)
+		return _director_camera_kind_flying;
+	if (proc == (director_camera_update_proc)editor_camera_update)
+		return _director_camera_kind_editor;
+	if (proc == (director_camera_update_proc)scripted_camera_update)
+		return _director_camera_kind_scripted;
+	if (proc == (director_camera_update_proc)dead_camera_update)
+		return _director_camera_kind_dead;
+	return NONE;
+}
+
+long director_dead_camera_unit(
+	short local_player_index)
+{
+	struct director *camera = director_get(local_player_index);
+
+	return camera->camera_proc == (director_camera_update_proc)dead_camera_update ?
+		((struct dead_camera *)camera->camera_data)->unit_index : NONE;
+}
+
 director_perspective director_get_perspective(
 	short local_player_index)
 {
@@ -444,6 +476,11 @@ static void director_set_camera(
 {
 	struct director *director = director_get(local_player_index);
 
+	/* port: another camera with no glide to it is another shot (motion_camera_note,
+	port/linux/game/render_interpolation.c). The same camera set again is not: a script's camera_control 0 while
+	the player already has the camera makes the first-person camera anew, and nothing the player sees changes */
+	if (!interpolate && director->camera_proc != camera_proc)
+		motion_camera_note(local_player_index, _motion_camera_event_director);
 	director->camera_proc = camera_proc;
 	director->debug_input_scale = 1.f;
 	director->debug_controls = FALSE;
@@ -1108,6 +1145,10 @@ void director_initialize_for_saved_game(
 {
 	director_initialize_for_new_map();
 	director_script_camera(*director_camera_scripted);
+	/* port: every player's camera is the save's now (motion_camera_note, port/linux/game/render_interpolation.c).
+	Said here and not left to director_set_camera, which sees the same camera as before a revert and says nothing:
+	a checkpoint a step behind the player would be blended to, and the view would slide there */
+	motion_camera_note(NONE, _motion_camera_event_loaded);
 
 	return;
 }

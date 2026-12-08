@@ -127,6 +127,9 @@ host_soft_depth_prepare
 host_soft_depth_finish
 # the present pass (gpu_metal.m): debug.knob_cycle's present dither
 host_present_dither_set
+# HDR light sources (gpu_metal.m): the output gate the game reads at each level load
+host_hdr_output
+host_hdr_limit
 host_stereo_replay_begin
 host_stereo_replay_eye
 host_stereo_replay_constants
@@ -179,6 +182,7 @@ host_dynamic_resolution_scene
 host_frames_in_flight_scene
 host_late_start_scene
 host_frame_held
+host_frame_hold_blanks
 host_encode_thread_scene
 
 host_touch_replay_active

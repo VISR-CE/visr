@@ -784,8 +784,16 @@ DWORD WINAPI SleepEx(DWORD milliseconds, BOOL alertable)
 	if (alertable && platform_run_apcs())
 		return WAIT_IO_COMPLETION;
 	/* with debug.fixed_timestep the presenting thread's sleeps wait for the
-	workers instead of for real time (the loading loop's Sleep(16)) */
-	if (milliseconds != INFINITE && platform_fixed_timestep() && is_presenting_thread())
+	workers instead of for real time (the loading loop's Sleep(16)), except
+	inside the game's hold of a frame on the vertical blank (frame_hold.h):
+	the blank runs in real time, and a Sleep(1) that returned at once there
+	spun the core for the hold's whole length, as real play does not. The
+	33 ms hold with the throttle off keeps the virtual sleep. (Every
+	fixed-timestep run with the throttle engaged sleeps there now, ci_test's
+	and the capture check's included: wall time and determinism are as before,
+	but CPU time measured on such a run at 30 frames a second is lower than
+	on a run from before Dec 6, 2026) */
+	if (milliseconds != INFINITE && platform_fixed_timestep() && is_presenting_thread() && !halo_frame_holding())
 	{
 		platform_quiescence_wait();
 		if (alertable && platform_run_apcs())

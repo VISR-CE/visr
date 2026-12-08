@@ -72,6 +72,7 @@ their handlers open opens.
 #include "../../runtime/include/halo_ui_map_art.h"
 #include "../../runtime/include/halo_ui_drag.h"
 #include "../include/halo_ui_pointer.h"
+#include "menu_edit_begin.h"
 #include "halo_network_version.h"
 #include "halo_network_join.h"
 #include "halo_network_content.h"
@@ -479,8 +480,17 @@ static boolean setting_load(struct widget_instance *widget)
 
 	if (spinner_item(widget))
 		return TRUE;
-	if (!setting || !setting_text(setting->setting, current, sizeof(current), FALSE))
+	if (!setting)
 		return FALSE;
+	if (!setting_text(setting->setting, current, sizeof(current), FALSE))
+	{
+		/* the row shows its first value, as the engine made it, and a change to it is refused, logged and put
+		back (setting_apply_now) */
+		setting->loaded_index = NONE;
+		widget->parameters.list.selected_index = 0;
+		platform_log("menus: could not read %s for its row", setting->setting);
+		return FALSE;
+	}
 	setting->loaded_index = setting_value_index(setting, current);
 	if (setting->loaded_index < (short)widget->parameters.list.number_of_items)
 		widget->parameters.list.selected_index = setting->loaded_index;
@@ -608,12 +618,29 @@ static void server_browser_initialize(struct widget_instance *screen)
 	}
 }
 
-/* begins editing player 1's profile (as the campaign has it); FALSE if
-there is none */
-boolean pc_menu_profile_edit_begin(void)
+/* begins editing a profile for the settings, the one way they get one: "profile set edit begin" (the main menu's and
+the pause menu's SETTINGS), each settings screen as it opens (menu_tags.c's menu_settings_screen_opened: the main
+menu's SETTINGS opens the hub in the profile picker's place, and BACK from the hub's PROFILES picker reopens it,
+neither through "profile set edit begin"), a new profile's settings and the debug screens. With keep_picked, a
+profile already being edited stays the one edited (the PROFILES picker's choice), read again from its file: the
+copy is the whole profile, campaign progress too, and a copy kept while a level finished would write the older
+progress back with the next change. A copy with changes not yet saved is kept as it is. Otherwise, and when the
+kept profile's file cannot be read again, player 1's profile (as the campaign has it) begins. FALSE when there is
+none. */
+boolean pc_menu_profile_edit_begin(boolean keep_picked)
 {
 	struct player_profile profile;
+	long index = player_ui_get_edit_profile_index();
 
+	if (keep_picked && player_ui_get_edit_player_profile() && index != NONE)
+	{
+		if (player_ui_edit_profile_is_dirty())
+			return TRUE;
+		player_ui_begin_editing_profile(index);
+		if (player_ui_get_edit_player_profile())
+			return TRUE;
+		platform_log("menus: the profile being edited could not be read again; editing player 1's");
+	}
 	if (!campaign_profile(0, &profile))
 		return FALSE;
 	player_ui_begin_editing_profile(player_ui_get_active_player_profile_index(0));
@@ -646,7 +673,7 @@ and only fails. */
 static boolean profile_edit_begin(struct widget_instance *widget, struct event_record *event,
 	boolean *widget_deleted)
 {
-	if (pc_menu_profile_edit_begin())
+	if (pc_menu_profile_edit_begin(FALSE))
 		return TRUE;
 	/* (a press: the profile is made on its controller) */
 	if (main_menu_is_active() && event && event->controller_index >= 0 && event->controller_index < 4)
@@ -664,7 +691,7 @@ static boolean new_profile_decision(struct widget_instance *widget, struct event
 {
 	if (!game_function("new campaign decision", widget, event, widget_deleted))
 		return FALSE;
-	return strcmp(widget->name, "settings_creating_profile") || pc_menu_profile_edit_begin();
+	return strcmp(widget->name, "settings_creating_profile") || pc_menu_profile_edit_begin(FALSE);
 }
 
 /* ---------- the campaign */
@@ -1274,8 +1301,18 @@ static boolean setting_apply_now(struct widget_instance *spinner, struct pc_menu
 	short loaded = setting->loaded_index;
 	short index = spinner->parameters.list.selected_index;
 
-	if (index < 0 || index >= setting->value_count || loaded == NONE || index == loaded)
+	if (index < 0 || index >= setting->value_count || index == loaded)
 		return TRUE;
+	/* a row whose value never read (setting_load: no profile being edited, a
+	setting the build does not have) has nothing it can save to: refused,
+	logged and put back on the value it showed, so it never shows a change
+	that was not written */
+	if (loaded == NONE)
+	{
+		platform_log("menus: %s not saved: its row never read its value", setting->setting);
+		spinner->parameters.list.selected_index = 0;
+		return FALSE;
+	}
 	if (!setting_changed_save(spinner, setting))
 		return FALSE;
 	if (spinner->parameters.list.selected_index != index)
@@ -2721,11 +2758,20 @@ static boolean multiplayer_host_start(struct widget_instance *widget, struct eve
 the server made. With no profile, the profile screen opens instead, and its
 choice goes on to the map (the browser's second handler, "mp type set mode",
 does not run once a screen has opened) */
+enum host_outcome
+{
+	_host_refused,			/* nothing was made, and it said so (internet off, no player) */
+	_host_server_failed,	/* the server did not start (the game's port is in use, by another copy of the game) */
+	_host_asked_for_profile,	/* the profile screen is open, and host_profile_continue goes on from there */
+	_host_server_made		/* the server is made and player 1 is in */
+};
+
 static boolean multiplayer_host_mode(struct widget_instance *widget, struct event_record *event, short controller,
-	boolean *widget_deleted, short mode, boolean off)
+	boolean *widget_deleted, short mode, boolean off, enum host_outcome *outcome)
 {
 	struct player_profile profile;
 
+	*outcome = _host_refused;
 	if (off)
 		return campaign_fail();
 	multiplayer_mode_apply(mode);
@@ -2733,18 +2779,42 @@ static boolean multiplayer_host_mode(struct widget_instance *widget, struct even
 	{
 		host_profile.controller = controller;
 		host_profile.visited = FALSE;
+		*outcome = _host_asked_for_profile;
 		return ui_widget_port_open(widget, HOST_PROFILE_NAME, widget_deleted);
 	}
 	if (!multiplayer_player(controller))
 		return FALSE;
-	return multiplayer_host_start(widget, event, widget_deleted);
+	if (!multiplayer_host_start(widget, event, widget_deleted))
+	{
+		*outcome = _host_server_failed;
+		return FALSE;
+	}
+	*outcome = _host_server_made;
+	return TRUE;
+}
+
+/* the server did not start: said once, as the Create Game item's second handler ("mp type set mode") said it (a
+failed handler function plays no sound of its own) */
+static boolean host_failed(void)
+{
+	platform_log("menus: the game could not be made (is its port in use?)");
+	return campaign_fail();
 }
 
 static boolean multiplayer_host(struct widget_instance *widget, struct event_record *event, short controller,
 	boolean *widget_deleted)
 {
+	enum host_outcome outcome;
+
 	return multiplayer_host_mode(widget, event, controller, widget_deleted, multiplayer_mode_named(widget->name),
-		internet_item_off(widget));
+		internet_item_off(widget), &outcome);
+}
+
+/* hosting goes on to the map: the server is made and player 1 is in */
+static boolean host_map_open(struct widget_instance *widget, boolean *widget_deleted)
+{
+	*widget_deleted = FALSE;
+	return ui_widget_port_open(widget, HOST_MAP_SELECT_NAME, widget_deleted);
 }
 
 /* the server browser's CREATE: an Internet game, said outright (the bar's action is not an item named for its mode,
@@ -2752,8 +2822,19 @@ so the mode cannot come from the widget that ran it) */
 static boolean browser_create(struct widget_instance *widget, struct event_record *event, short controller,
 	boolean *widget_deleted)
 {
-	return multiplayer_host_mode(widget, event, controller, widget_deleted,
-		_multiplayer_mode_host_internet, !config_boolean("network.online"));
+	enum host_outcome outcome;
+
+	if (!multiplayer_host_mode(widget, event, controller, widget_deleted,
+		_multiplayer_mode_host_internet, !config_boolean("network.online"), &outcome))
+	{
+		return outcome == _host_server_failed ? host_failed() : FALSE;
+	}
+	/* with no profile the profile screen is open and host_profile_continue goes on to the map; otherwise the server
+	is made and the map is next, which the Create Game item's second handler ("mp type set mode") opens and a bar
+	action, which has one handler, cannot */
+	if (outcome != _host_server_made)
+		return TRUE;
+	return host_map_open(widget, widget_deleted);
 }
 
 /* the profile just made is player 1's: hosting goes on to the map */
@@ -2767,9 +2848,8 @@ static boolean host_profile_continue(struct widget_instance *widget, struct even
 	if (controller == NONE || !campaign_profile(controller, &profile) || !multiplayer_player(controller))
 		return campaign_fail();
 	if (!multiplayer_host_start(widget, event, widget_deleted))
-		return FALSE;
-	*widget_deleted = FALSE;
-	return ui_widget_port_open(widget, HOST_MAP_SELECT_NAME, widget_deleted);
+		return host_failed();
+	return host_map_open(widget, widget_deleted);
 }
 
 /* (from the profile list's update) once the profile screen's New Player

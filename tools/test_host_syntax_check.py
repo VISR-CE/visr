@@ -199,5 +199,45 @@ class ImportDefinitionCheck(unittest.TestCase):
                                                    'host_x': 'void host_frames_in_flight_scene(void) {}\n'}), [])
 
 
+# Mach-O symbols, as above: runs only where the sweep does.
+@unittest.skipUnless(platform.system() == 'Darwin' and cc.available() and shutil.which('nm'), 'needs a Mac')
+class DevelopmentOnlySymbolCheck(unittest.TestCase):
+    """the class: development-only host code (the camera tools' photo overlay) compiled into a build without
+    HALO_DEVELOPMENT_HOOKS, which every App Store and TestFlight package is"""
+
+    GUARDED = '#ifdef HALO_DEVELOPMENT_HOOKS\nvoid host_macos_photo_overlay(void) {}\n#endif\nvoid kept(void) {}\n'
+
+    def problem(self, text, variant, defines=()):
+        import host_syntax_check
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'host_x.c'
+            source.write_text(text)
+            obj = Path(folder) / '0-host_x.o'
+            cc.build([source], output=obj, product='object', defines=list(defines))
+            names = {'macosx': ('host_macos_photo_overlay',)}
+            original = host_syntax_check.DEVELOPMENT_ONLY_SYMBOLS
+            host_syntax_check.DEVELOPMENT_ONLY_SYMBOLS = names
+            try:
+                return host_syntax_check.development_symbol_problems('macosx', variant, [obj])
+            finally:
+                host_syntax_check.DEVELOPMENT_ONLY_SYMBOLS = original
+
+    def test_guarded_code_is_absent_from_the_release_objects(self):
+        self.assertIsNone(self.problem(self.GUARDED, 'plain'))
+
+    def test_unguarded_code_in_the_release_objects_is_reported(self):
+        unguarded = self.GUARDED.replace('#ifdef HALO_DEVELOPMENT_HOOKS\n', '').replace('#endif\n', '')
+        self.assertIn('host_macos_photo_overlay', self.problem(unguarded, 'plain'))
+
+    def test_a_renamed_symbol_is_reported_where_the_hooks_are_on(self):
+        self.assertIsNone(self.problem(self.GUARDED, 'features', ['HALO_DEVELOPMENT_HOOKS=1']))
+        renamed = self.GUARDED.replace('host_macos_photo_overlay', 'host_macos_photo_guides')
+        self.assertIn('host_macos_photo_overlay', self.problem(renamed, 'features', ['HALO_DEVELOPMENT_HOOKS=1']))
+
+    def test_the_real_list_names_the_mac_overlay(self):
+        import host_syntax_check
+        self.assertIn('host_macos_photo_overlay', host_syntax_check.DEVELOPMENT_ONLY_SYMBOLS['macosx'])
+
+
 if __name__ == '__main__':
     unittest.main()

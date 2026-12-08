@@ -764,6 +764,38 @@ static short parse_string(
 	return result;
 }
 
+/* port: what the last unicode strings laid out had to do to fit their boxes, kept until the caller clears it (a
+string with icons is drawn in pieces): a word wider than its line was cut at a letter, and a line with glyphs was
+left out because it starts at or below its box's bottom. They are the layout's own decisions, so a caller never
+measures a second time to learn them. */
+static boolean draw_string_port_word_cut = FALSE;
+static boolean draw_string_port_line_skipped = FALSE;
+
+void draw_string_port_reports_clear(void)
+{
+	draw_string_port_word_cut = FALSE;
+	draw_string_port_line_skipped = FALSE;
+
+	return;
+}
+
+boolean draw_string_port_cut_a_word(void)
+{
+	return draw_string_port_word_cut;
+}
+
+boolean draw_string_port_line_not_drawn(void)
+{
+	return draw_string_port_line_skipped;
+}
+
+/* port: the right edge of a glyph's ink with the pen at `pen_x`: where draw_unicode_string_partial draws it (and
+clips it to the box), so a wrapping line is measured by the quantity it is drawn with. */
+static short draw_string_port_glyph_ink_right(short pen_x, struct font_character const *character)
+{
+	return (short)(pen_x - character->bitmap_origin_x + character->bitmap_width);
+}
+
 static word parse_unicode_string(
 	struct parse_string_state *state)
 {
@@ -800,6 +832,13 @@ static word parse_unicode_string(
 		break;
 	case '\r':
 		state->result = _parsed_end_of_line;
+		break;
+	case ' ':
+		/* port: a space ends a word, so draw_unicode_string's wrap has a place to break a line. The game's parser
+		never said so and every wrapped line was cut at a letter ("Custom Campaig" over "n"). Only U+0020: a
+		no-break space stays a character. (i18n: CJK ranges and U+3000 are break points too, with the exclusions
+		parse_string's patterns have; 0.7.0 is English only.) tools/harness/tests/test_text_wrap_words.py */
+		state->result = _parsed_end_of_word;
 		break;
 	default:
 		state->result = _parsed_character;
@@ -1111,6 +1150,8 @@ void draw_string(
 			{
 				struct font_character *character = font_get_character_by_ascii_code(state.font_header, state.character);
 
+				/* port: this loop is the game's, unchanged on purpose: 8-bit strings break at the string list's
+				patterns (parse_string) with the game's own fit test. draw_unicode_string's wrap differs. */
 				if (character)
 				{
 					if (state.result != _parsed_end_of_word && previous_result == _parsed_end_of_word)
@@ -1263,6 +1304,9 @@ void draw_unicode_string(
 		short segment_end_index;
 		boolean done = FALSE;
 		rectangle2d line_bounds = *bounds;
+		/* port: for the wrap (see the loop below) */
+		short word_end_line_width = 0;
+		boolean line_has_glyph = FALSE;
 
 		if (tab_stop_count > 0)
 		{
@@ -1313,27 +1357,66 @@ void draw_unicode_string(
 			{
 				struct font_character *character = font_get_character_by_ascii_code(state.font_header, state.character);
 
+				/* port: where the line's last word ended, before the spaces after it */
+				if (state.result == _parsed_end_of_word && previous_result != _parsed_end_of_word)
+				{
+					word_end_line_width = line_width;
+				}
+
 				if (character)
 				{
+					/* port: a break is the start of a word after a space, and the line broken there is as wide as its
+					words: the spaces at its end do not move a centered or right-justified line */
 					if (state.result != _parsed_end_of_word && previous_result == _parsed_end_of_word)
 					{
 						break_string_index = segment_end_index;
-						break_line_width = line_width;
+						break_line_width = word_end_line_width;
 					}
 
-					if (character->bitmap_width + cursor.x + line_width < line_bounds.x1)
+					if (!TEST_FLAG(font_drawing_globals.current_flags, _draw_text_wrap_horizontally_bit))
 					{
+						/* the game's own test, kept on purpose for a line that does not wrap: it decides the width a
+						one-line string is justified by, which must not move. The wrap below differs. */
+						if (character->bitmap_width + cursor.x + line_width < line_bounds.x1)
+						{
+							line_width += character->character_width;
+						}
+					}
+					else if (state.result == _parsed_end_of_word)
+					{
+						/* port: a space never wraps a line: it hangs past the edge, and the line breaks at the next
+						letter that does not fit, so no line starts with a space */
 						line_width += character->character_width;
 					}
-					else if (TEST_FLAG(font_drawing_globals.current_flags, _draw_text_wrap_horizontally_bit))
+					else if (!line_has_glyph ||
+						draw_string_port_glyph_ink_right((short)(cursor.x + line_width), character) <= line_bounds.x1)
+					{
+						/* port: a glyph fits when its ink, where draw_unicode_string_partial draws it, ends inside the
+						box (the game's test left the origin out and stopped a unit early). A line's first glyph is
+						always taken, so every line advances. */
+						line_width += character->character_width;
+					}
+					else
 					{
 						if (break_string_index > 0)
 						{
 							segment_end_index = break_string_index;
 							line_width = break_line_width;
-							wrapped = TRUE;
 						}
+						else
+						{
+							/* port: a word wider than the line (or text with no spaces: CJK) is cut at a letter. The
+							letter that does not fit goes whole to the next line: segment_end_index is still the index
+							before it (the game drew it here, clipped at the box's edge). */
+							draw_string_port_word_cut = TRUE;
+						}
+						wrapped = TRUE;
 						done = TRUE;
+					}
+
+					if (state.result == _parsed_character && !wrapped)
+					{
+						line_has_glyph = TRUE;
 					}
 				}
 			}
@@ -1368,6 +1451,12 @@ void draw_unicode_string(
 				string,
 				segment_start_index,
 				segment_end_index);
+		}
+		else if (line_has_glyph)
+		{
+			/* port: a line below its box is left out without a word; say so (a line broken at a word can need one
+			more line than the same text cut at a letter) */
+			draw_string_port_line_skipped = TRUE;
 		}
 
 		state.string_index = segment_end_index;

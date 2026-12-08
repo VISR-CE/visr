@@ -283,31 +283,106 @@ def real_files():
     return files
 
 
+def has_roles(text):
+    """whether any pipeline line of the text has ROLES, the fourteenth field of a line counted from its `pipeline`"""
+    return any(len(line.split()) == 14 for line in text.splitlines() if line.startswith("pipeline "))
+
+
 def test_the_contract_agrees_with_the_legacy_validator_on_every_real_file(tmp_path, probes):
+    """a file without ROLES gets one verdict from both; a file with ROLES is one the builds before ROLES refuse as
+    it stands and are asked about as their feed holds it"""
     legacy, current = probes
+    with_roles = 0
     for path in real_files():
         folder = folder_with(tmp_path, path.read_text(), name="m.txt", sub="real")
         verdicts = [subprocess.run([str(probe), str(folder)], capture_output=True).returncode == 0 for probe in (legacy, current)]
-        assert verdicts[0] == verdicts[1], path
+        if has_roles(path.read_text()):
+            with_roles += 1
+            assert verdicts[0] is False, path
+            feed = tmp_path / "real-feed"
+            assert run("feed", "--format", "shader-lists-2", "--out", str(feed), str(folder)).returncode == (0 if verdicts[1] else 1), path
+            if verdicts[1]:
+                assert subprocess.run([str(legacy), str(feed)], capture_output=True).returncode == 0, path
+            shutil.rmtree(feed, ignore_errors=True)
+        else:
+            assert verdicts[0] == verdicts[1], path
         shutil.rmtree(folder)
+    assert with_roles    # the class is exercised: some bundled list holds a line with ROLES
 
 
 def test_the_bundled_lists_pass_admission_and_lint():
     assert run("check", "--lint", str(ROOT / "port/shader-lists")).returncode == 0
 
 
-def test_the_bundled_lists_are_the_same_bytes_in_both_formats(tmp_path, probes):
-    """shader-lists-3 changed no bundled list: each is a file the validator from before the contract admits, the
-    canonical form writes it back byte for byte, and so does the feed written for the builds before ROLES"""
+SHARED_LIST_LINES_MAX = 200
+
+
+def test_the_shared_lists_have_one_name_each_everywhere():
+    """the game, the list tool and the feed writer name the same two lists: the C side has one definition
+    (shader_record.h), which the game's macros and the tool's header table use, and the feed writer's names are those
+    with the lists' extension"""
+    header = ROOT / "port/runtime/shader_record.h"
+    names = [probe_source.macro(header, name).split('"')[1]
+             for name in ("SHADER_RECORD_SHARED_LIST", "SHADER_RECORD_SHARED_STEREO_LIST")]
+    assert tuple(name + ".txt" for name in names) == data_pack.SHARED_SHADER_LISTS
+    game = ROOT / "port/linux/src/d3d8_device.c"
+    for macro, shared in (("SHADER_LIST_SHARED", "SHADER_RECORD_SHARED_LIST"),
+                          ("SHADER_LIST_SHARED_STEREO", "SHADER_RECORD_SHARED_STEREO_LIST")):
+        assert probe_source.macro(game, macro).split()[-1] == shared
+    tool = (ROOT / "port/ios/tests/shader_record_tool.c").read_text()
+    table = probe_source.block_in(tool, "shared_lists[] =")
+    assert "SHADER_RECORD_SHARED_LIST" in table and "SHADER_RECORD_SHARED_STEREO_LIST" in table
+    assert not [name for name in names if f'"{name}"' in probe_source.mask(tool, strings=False)]
+
+
+def test_a_shared_list_holds_its_own_shaders_and_stays_small(tmp_path):
+    """the lists every map's warm-up reads before its own (data_pack.SHARED_SHADER_LISTS): each is built with every
+    map, so it stays short, and it is read without any map's list beside it, so it names no shader it does not
+    hold. The bug class: a line moved into a shared list, leaving its shader behind in the map's"""
+    found = [ROOT / "port/shader-lists" / name for name in data_pack.SHARED_SHADER_LISTS
+             if (ROOT / "port/shader-lists" / name).exists()]
+    assert found, "no shared list in the bundle"
+    for path in found:
+        entries = read_entries(path)
+        assert 0 < len(entries) <= SHARED_LIST_LINES_MAX, (path.name, len(entries))
+        assert any(line.startswith("pipeline ") for line in entries), path.name
+        for index, line in enumerate(entries):
+            if line.startswith("pipeline "):
+                continue
+            # (without one of its shaders the list is refused, whatever other list holds that shader)
+            folder = folder_with(tmp_path, "\n".join(entries[:index] + entries[index + 1:]) + "\n", name=path.name, sub=f"{path.stem}{index}")
+            result = run("check", str(folder))
+            assert result.returncode == 1 and "missing dependency" in result.stderr, (path.name, line)
+            shutil.rmtree(folder)
+
+
+def test_the_shared_lists_are_in_the_feed_from_the_format_whose_builds_read_them(tmp_path):
+    lists = {path.name: path.read_bytes() for path in (ROOT / "port/shader-lists").glob("*.txt")}
+    shared = set(data_pack.SHARED_SHADER_LISTS) & set(lists)
+    assert shared
+    assert set(data_pack.shader_feed_files(lists, "shader-lists-2")) == set(lists) - shared
+    assert set(data_pack.shader_feed_files(lists, "shader-lists-3")) == set(lists)
+    assert len(lists) <= 32  # HOST_SHADER_PACK_MAX_MAPS
+
+
+def test_the_bundled_lists_are_canonical_and_their_feed_for_the_builds_before_roles_is_admitted(tmp_path, probes):
+    """the canonical form writes each list back byte for byte; the feed written for the builds before ROLES is one
+    their validator admits, and it leaves a list without ROLES byte for byte as it was"""
     legacy, _ = probes
     lists = ROOT / "port/shader-lists"
     before = {path.name: path.read_bytes() for path in lists.glob("*.txt")}
     assert len(before) > 20
-    assert subprocess.run([str(legacy), str(lists)], capture_output=True).returncode == 0
     assert run("canonical", "--out", str(tmp_path / "canonical"), str(lists)).returncode == 0
     assert run("feed", "--format", "shader-lists-2", "--out", str(tmp_path / "feed"), str(lists)).returncode == 0
-    for sub in ("canonical", "feed"):
-        assert {path.name: path.read_bytes() for path in (tmp_path / sub).glob("*.txt")} == before
+    assert {path.name: path.read_bytes() for path in (tmp_path / "canonical").glob("*.txt")} == before
+    assert subprocess.run([str(legacy), str(tmp_path / "feed")], capture_output=True).returncode == 0
+    feed = {path.name: path.read_bytes() for path in (tmp_path / "feed").glob("*.txt")}
+    assert set(feed) == set(before)
+    for name, content in before.items():
+        if has_roles(content.decode()):
+            assert not has_roles(feed[name].decode()), name
+        else:
+            assert feed[name] == content, name
 
 
 # ---- refusals name the field ----
@@ -624,7 +699,13 @@ TAGGED = bool(data_pack.released_shader_validators())
 
 @pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
 def test_the_gate_passes_the_bundled_lists_and_refuses_a_sampler_type_of_six_naming_the_release(tmp_path):
-    assert data_pack.validate_shaders_with_released_apps(ROOT / "port/shader-lists", "shader-lists-2")[0] == "visr-v0.6.15"
+    """the bundled lists as the feed for those releases holds them, which is how the snapshot writer asks"""
+    lists = {path.name: path.read_bytes() for path in (ROOT / "port/shader-lists").glob("*.txt")}
+    feed = tmp_path / "feed"
+    feed.mkdir()
+    for name, content in data_pack.shader_feed_files(lists, "shader-lists-2").items():
+        (feed / name).write_bytes(content)
+    assert data_pack.validate_shaders_with_released_apps(feed, "shader-lists-2")[0] == "visr-v0.6.15"
     bad = folder_with(tmp_path, f"{ps(key(2, sampler_type=[6, 0, 0, 0]))}\n")
     with pytest.raises(ValueError, match="visr-v0.6.15 would refuse this shader snapshot"):
         data_pack.validate_shaders_with_released_apps(bad, "shader-lists-2")
@@ -981,3 +1062,15 @@ def test_pipeline_table_layout_the_parser_relies_on():
     assert [row[1] for row in pipeline][:7] == ["blend", "source", "destination", "operation", "write_mask",
                                                "exact_borders", "depth"]
     assert [row[1] for row in pipeline].index("attribute_kinds") == 7
+
+
+@pytest.mark.skipif(not TAGGED, reason="no release tags in this checkout")
+def test_every_release_before_the_shared_lists_admits_a_feed_that_carries_one(tmp_path):
+    """a feed for those releases leaves the shared lists out; if one ever carried them, every such release would
+    still admit it, since each judges a file by itself and never asks for the name"""
+    lists = ROOT / "port/shader-lists"
+    feed = tmp_path / "feed"
+    assert run("feed", "--format", "shader-lists-2", "--out", str(feed), str(lists)).returncode == 0
+    assert set(data_pack.SHARED_SHADER_LISTS) & {path.name for path in feed.glob("*.txt")}
+    admitted = data_pack.validate_shaders_with_released_apps(feed, "shader-lists-2")
+    assert admitted and admitted[0] == "visr-v0.6.15"

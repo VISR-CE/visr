@@ -1,6 +1,8 @@
 """Exercise touch keyboard eligibility and form completion without a window."""
+import re
 from pathlib import Path
 import subprocess
+import pytest
 from probekit import cc
 from probekit import source as probe_source
 
@@ -210,6 +212,107 @@ int main(void) {
     return 0;
 }
 ''')
+
+
+def test_host_starts_and_stops_text_input_only_on_the_main_thread(tmp_path):
+    """Bug class: UIKit called from the game thread. A keyboard field whose text input restarts (a new revision)
+    while the system keyboard is still coming up for it (the profile name field) stopped text input on the game
+    thread; UIKit's keyboard queue asserted and the app aborted. The probe's SDL calls fail unless they run inside
+    the main-thread hop."""
+    update = probe_source.function("port/ios/host/host_sdl.c", "text_input_update")
+    run_probe(tmp_path, r'''
+#include <assert.h>
+#include <stddef.h>
+#define TARGET_OS_TV 0
+#define TARGET_OS_VISION 0
+#define HALO_NATIVE_MAC 0
+#define HOST_LOG_INFO 0
+void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
+typedef int SDL_Window;
+static int text_input_wanted, text_input_on, text_input_masked, text_input_touch;
+static unsigned int text_input_revision, text_input_applied;
+static char text_input_title[64], text_input_text[512];
+static int on_main, starts, stops;
+static SDL_Window window;
+/* fake: returns the probe's window */
+static SDL_Window *host_sdl_window(void) { return &window; }
+/* fakes: SDL's text input refuses any thread but the main one, as UIKit does */
+static void SDL_StartTextInput(SDL_Window *w) { (void)w; assert(on_main); starts++; }
+static void SDL_StopTextInput(SDL_Window *w) { (void)w; assert(on_main); stops++; }
+static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w); }
+static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
+/* fake: the main-thread hop, marking the calls made inside it */
+static void host_main_sync_f(void *context, void (*fn)(void *)) { on_main = 1; fn(context); on_main = 0; }
+static int host_menu_touch(void) { return 0; }
+static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
+    (void)on; (void)title; (void)text; (void)masked; return 1;
+}
+''' + update + r'''
+int main(void) {
+    /* a keyboard field comes up, then its text input restarts before the next field: stop, then start again */
+    text_input_wanted = 1; text_input_revision++;
+    text_input_update(); assert(starts == 1 && text_input_on);
+    text_input_revision++; text_input_update();
+    assert(stops == 1 && starts == 2 && text_input_on);
+    text_input_wanted = 0; text_input_update(); assert(stops == 2 && !text_input_on);
+    return 0;
+}
+''')
+
+
+TEXT_INPUT_CALL = re.compile(r'\bSDL_(?:\w*TextInput\w*|ClearComposition)\s*\(')
+TEXT_INPUT_WRAPPERS = ('text_input_start_main', 'text_input_stop_main')
+HOST_SOURCES = ('*.c', '*.m', '*.mm', '*.h', '*.swift')
+
+
+def text_input_calls_outside_wrappers(text):
+    """What in a C, Objective-C or Swift text reaches SDL's text input off the main-thread hop: a function other than
+    the wrappers that calls any SDL text input function (start, stop, area, active, composition), and any use of a
+    wrapper that is not an argument of host_main_sync_f (a direct call runs on the calling thread)."""
+    found = []
+    for name, _, brace, end in probe_source.definitions(text):
+        if name not in TEXT_INPUT_WRAPPERS and TEXT_INPUT_CALL.search(text[brace:end]):
+            found.append(name)
+    masked = probe_source.mask(text)
+    for wrapper in TEXT_INPUT_WRAPPERS:
+        for use in re.finditer(r'\b%s\b' % wrapper, masked):
+            if re.match(r'\s*\(\s*void\s*\*', masked[use.end():]):
+                continue    # its definition
+            hop = masked.rfind('host_main_sync_f', 0, use.start())
+            if hop < 0 or ';' in masked[hop:use.start()] or '{' in masked[hop:use.start()]:
+                found.append(wrapper + ' called directly')
+    return found
+
+
+def test_no_host_code_starts_or_stops_text_input_outside_the_main_thread_wrappers():
+    """Every SDL text input call in the Apple hosts goes through the wrappers, and the wrappers run only as
+    host_main_sync_f's function, on the main thread."""
+    root = Path(__file__).resolve().parents[1]
+    offenders = []
+    for folder in ('port/ios/host', 'port/macos'):
+        for pattern in HOST_SOURCES:
+            for path in sorted((root / folder).rglob(pattern)):
+                text = path.read_text(errors='replace')
+                if 'TextInput' in text or 'ClearComposition' in text or 'text_input_' in text:
+                    offenders += [f'{path.relative_to(root)}:{name}'
+                                  for name in text_input_calls_outside_wrappers(text)]
+    assert offenders == []
+
+
+@pytest.mark.parametrize('body, found', [
+    ('if (on) SDL_StopTextInput(window);', ['update']),
+    ('SDL_StartTextInputWithProperties(window, props);', ['update']),
+    ('SDL_SetTextInputArea(window, &rect, 0);', ['update']),
+    ('return SDL_TextInputActive(window);', ['update']),
+    ('SDL_ClearComposition(window);', ['update']),
+    ('text_input_stop_main(window);', ['text_input_stop_main called directly']),
+    ('host_main_sync_f(window, on ? text_input_start_main : text_input_stop_main);', []),
+])
+def test_negative_control_the_text_input_scan(body, found):
+    text = ('static void text_input_start_main(void *w) { SDL_StartTextInput(w); }\n'
+            'static void text_input_stop_main(void *w) { SDL_StopTextInput(w); }\n'
+            'static int update(void) { %s return 0; }\n' % body)
+    assert text_input_calls_outside_wrappers(text) == found
 
 
 def test_touch_return_submits_once_after_field_closes(tmp_path):
