@@ -892,6 +892,24 @@ boolean player_ui_save_profile(
 			player_profile_save(
 				player_ui_globals.edit_profile_index,
 				&player_ui_globals.edit_profile.current.player);
+			/* port: a local player on this profile plays with the saved values from now on: its record's controller
+			settings drive the look and buttons (set_local_player_controls_from_player_profile) and a finished or
+			newly reached level writes that record back to the file (player_profile_save_last_level_played,
+			player_profile_save_level_completed). A record left as it was activated put the old controller settings
+			back on disk at the next level. */
+			{
+				short local_player_index;
+
+				for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+				{
+					if (player_ui_globals.local_players[local_player_index].active_profile_index ==
+						player_ui_globals.edit_profile_index)
+					{
+						player_ui_set_active_player_profile(local_player_index,
+							player_ui_globals.edit_profile_index, &player_ui_globals.edit_profile.current.player);
+					}
+				}
+			}
 			result = TRUE;
 			break;
 

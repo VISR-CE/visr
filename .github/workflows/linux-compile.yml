@@ -74,4 +74,5 @@ jobs:
             tools/harness/tests/test_aim_assist.py \
             tools/harness/tests/test_elevator_carry.py \
             tools/harness/tests/test_elevator_correction.py \
-            tools/harness/tests/test_elevator_prediction.py
+            tools/harness/tests/test_elevator_prediction.py \
+            tools/harness/tests/test_profile_save_record.py
