@@ -2,6 +2,7 @@
 
 [exact]
 "bot window ran without its bot input" = "The bot window ran without its scripted player: the test setting that turns it on did not take effect, so the earlier row was really the plain campaign window and is withdrawn until the window is rerun. This is a test-tool failure, not a limit of the port."
+"the bot window (b30, test_input bot:1, applied to the run config) never got its level ready in two of two rounds: the game's script console never reported the level ready, so no frame times were taken; the same window with the bot input applied ran on the iPad Air (4th generation) and the iPad Pro 12.9-inch (2nd generation)" = "The bot window never got its level ready in two of two rounds on this iPad, so no frame times were taken; the same window with its bot input ran on the iPad Air (4th generation) and the iPad Pro 12.9-inch (2nd generation). The cause is not found yet."
 "console-unavailable" = "The app has no frame-time readout we could capture."
 "not measured on this device" = "Not run on this device."
 "no uncapped 2560×1920 matched-stock measurement" = "Only measured with the frame cap on, at another size or with other settings."
@@ -32,6 +33,7 @@
 "does not run on A10X iPad: ANGLE Metal has no ES3 configuration" = "The app starts and then stops: its own log says \"FATAL: ANGLE Metal has no ES3 configuration\" on this iPad Pro 12.9-inch (2nd generation, A10X, iPadOS 17.7.11). Tested on November 30, 2026 with release apple-v0.3.0."
 "no window on tvOS (v0.9.2b)" = "The Apple TV app, built from the project's source with the steps in its README (version 0.3.0), runs the game but cannot make a window: its log says \"SDL_CreateWindow failed: OpenGL support is either not configured in SDL or not available in current SDL video driver (uikit) or platform\", so nothing is shown, and tvOS ends the app after about 10 seconds. The same error appears in the packaging project's own v0.5.0 Apple TV app. Tested on November 30, 2026 on the Apple TV HD with tvOS 26.6.1."
 "no window on tvOS 4K (v0.9.2b)" = "The Apple TV app, built from the project's source with the steps in its README (version 0.3.0), starts and shows its launcher screen, and the game loads a map, but it cannot make a window: its log says \"SDL_CreateWindow failed: OpenGL support is either not configured in SDL or not available in current SDL video driver (uikit) or platform\" and \"renderer=none\", so the game is never drawn. Tested on December 1, 2026 on the Apple TV 4K with tvOS 27.2.1."
+"no window on tvOS 4K (v0.9.2c)" = "The Apple TV app, built from the project's source with the steps in its README (version 0.9.2c, build 12), starts and shows its launcher screen, and the game loads a map, but it cannot make a window: its log says \"SDL_CreateWindow failed: OpenGL support is either not configured in SDL or not available in current SDL video driver (uikit) or platform\" and \"renderer=none\", so the game is never drawn. Tested on December 7, 2026 on the Apple TV 4K with tvOS 27.2.1."
 
 [patterns]
 # {suite} and {suites} are filled from the code.
@@ -63,5 +65,5 @@ partial_suite = "The {suite} suite is only measured for part of its windows (mis
 
 # A code that is a backlog, not a cause: the count of rows carrying it may only go down (checked by the guard).
 [no_gpu_ceiling]
-"not-yet-captured" = 34
+"not-yet-captured" = 33
 "predates-gpu-capture" = 75

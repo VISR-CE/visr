@@ -79,6 +79,7 @@ their handlers open opens.
 #include "player_input_profile.h"
 #include "halo_menus.h"
 #include "halo_menu_meta.h"
+#include "menu_edit_begin.h"
 #include "halo_network_version.h"
 #include "halo_network_join.h"
 #include "halo_network_content.h"
@@ -486,8 +487,17 @@ static boolean setting_load(struct widget_instance *widget)
 
 	if (spinner_item(widget))
 		return TRUE;
-	if (!setting || !setting_text(setting->setting, current, sizeof(current), FALSE))
+	if (!setting)
 		return FALSE;
+	if (!setting_text(setting->setting, current, sizeof(current), FALSE))
+	{
+		/* the row shows its first value, as the engine made it, and a change to it is refused, logged and put
+		back (setting_apply_now) */
+		setting->loaded_index = NONE;
+		widget->parameters.list.selected_index = 0;
+		platform_log("menus: could not read %s for its row", setting->setting);
+		return FALSE;
+	}
 	setting->loaded_index = setting_value_index(setting, current);
 	if (setting->loaded_index < (short)widget->parameters.list.number_of_items)
 		widget->parameters.list.selected_index = setting->loaded_index;
@@ -615,12 +625,29 @@ static void server_browser_initialize(struct widget_instance *screen)
 	}
 }
 
-/* begins editing player 1's profile (as the campaign has it); FALSE if
-there is none */
-boolean pc_menu_profile_edit_begin(void)
+/* begins editing a profile for the settings, the one way they get one: "profile set edit begin" (the main menu's and
+the pause menu's SETTINGS), each settings screen as it opens (menu_tags.c's menu_settings_screen_opened: the main
+menu's SETTINGS opens the hub in the profile picker's place, and BACK from the hub's PROFILES picker reopens it,
+neither through "profile set edit begin"), a new profile's settings and the debug screens. With keep_picked, a
+profile already being edited stays the one edited (the PROFILES picker's choice), read again from its file: the
+copy is the whole profile, campaign progress too, and a copy kept while a level finished would write the older
+progress back with the next change. A copy with changes not yet saved is kept as it is. Otherwise, and when the
+kept profile's file cannot be read again, player 1's profile (as the campaign has it) begins. FALSE when there is
+none. */
+boolean pc_menu_profile_edit_begin(boolean keep_picked)
 {
 	struct player_profile profile;
+	long index = player_ui_get_edit_profile_index();
 
+	if (keep_picked && player_ui_get_edit_player_profile() && index != NONE)
+	{
+		if (player_ui_edit_profile_is_dirty())
+			return TRUE;
+		player_ui_begin_editing_profile(index);
+		if (player_ui_get_edit_player_profile())
+			return TRUE;
+		platform_log("menus: the profile being edited could not be read again; editing player 1's");
+	}
 	if (!campaign_profile(0, &profile))
 		return FALSE;
 	player_ui_begin_editing_profile(player_ui_get_active_player_profile_index(0));
@@ -653,7 +680,7 @@ and only fails. */
 static boolean profile_edit_begin(struct widget_instance *widget, struct event_record *event,
 	boolean *widget_deleted)
 {
-	if (pc_menu_profile_edit_begin())
+	if (pc_menu_profile_edit_begin(FALSE))
 		return TRUE;
 	/* (a press: the profile is made on its controller) */
 	if (main_menu_is_active() && event && event->controller_index >= 0 && event->controller_index < 4)
@@ -671,7 +698,7 @@ static boolean new_profile_decision(struct widget_instance *widget, struct event
 {
 	if (!game_function("new campaign decision", widget, event, widget_deleted))
 		return FALSE;
-	return strcmp(widget->name, "settings_creating_profile") || pc_menu_profile_edit_begin();
+	return strcmp(widget->name, "settings_creating_profile") || pc_menu_profile_edit_begin(FALSE);
 }
 
 /* ---------- the campaign */
@@ -1535,8 +1562,18 @@ static boolean setting_apply_now(struct widget_instance *spinner, struct pc_menu
 	short loaded = setting->loaded_index;
 	short index = spinner->parameters.list.selected_index;
 
-	if (index < 0 || index >= setting->value_count || loaded == NONE || index == loaded)
+	if (index < 0 || index >= setting->value_count || index == loaded)
 		return TRUE;
+	/* a row whose value never read (setting_load: no profile being edited, a
+	setting the build does not have) has nothing it can save to: refused,
+	logged and put back on the value it showed, so it never shows a change
+	that was not written */
+	if (loaded == NONE)
+	{
+		platform_log("menus: %s not saved: its row never read its value", setting->setting);
+		spinner->parameters.list.selected_index = 0;
+		return FALSE;
+	}
 	if (!setting_changed_save(spinner, setting))
 		return FALSE;
 	if (spinner->parameters.list.selected_index != index)

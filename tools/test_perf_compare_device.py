@@ -59,10 +59,10 @@ def stderr(marker_at=1200):
     return '\n'.join(lines)
 
 
-def frame_log():
+def frame_log(count=14):
     # 300 frames per 5 s at 60 Hz; late frames grow late in the run
     rows = ['session start=2026-10-27T13:28:11-0700 build=1 version=0.5.1']
-    for i in range(14):
+    for i in range(count):
         late = 30 if i >= 8 else 0
         rows.append(f'frames time={5 * (i + 1) - 4.1} scene={"menu" if i == 0 else "gameplay"} level=d40 frames=300 fps=60.0 '
                     f'mean_ms=16.7 p95_ms=17.7 p99_ms={18.0 if not late else 33.0} late={late} gaps=0 size=2360x1640 cap=60 hz=60.0 '
@@ -204,3 +204,17 @@ def test_shot_tick_excludes_its_entries_only_when_cheap():
     assert skipped['shot_tick_note'].startswith('shot_tick 300 exclusion skipped')
     assert skipped['frames'] == device_log.window_columns({k: v for k, v in short.items() if k != 'shot_tick'},
                                                           stderr(), long_frame_log())['frames']
+
+
+def test_a_window_that_ends_inside_its_span_is_not_publishable():
+    short = device_log.window_columns(W['b40-exta'], stderr(marker_at=1200), frame_log())
+    assert 'shorter than expected' in short['note']
+    with pytest.raises(ValueError, match='short-window'):
+        device_log.publishable(short)
+
+
+def test_a_window_that_covers_its_span_is_publishable():
+    full = device_log.window_columns(W['c10'], stderr(), frame_log(40))  # negative control: no note, passes through unchanged
+    assert 'note' not in full
+    assert device_log.publishable(full) is full
+    assert device_log.publishable({'note': 'no window start in the logs'}) == {'note': 'no window start in the logs'}
