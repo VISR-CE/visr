@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
+from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 
 SOURCE_ROOT = Path(os.environ.get("ENUMERATION_WAIT_SOURCE_ROOT", ROOT))
 SAVED_GAME_FILES = "source/saved games/saved_game_files.c"
@@ -63,7 +64,7 @@ def probe(tmp_path_factory):
 
 
 def run(probe, *arguments):
-    return subprocess.run([str(probe), *arguments], capture_output=True, text=True, timeout=60)
+    return subprocess.run([str(probe), *arguments], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
 
 
 def test_the_file_has_mapfile_accessors():
