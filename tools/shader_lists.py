@@ -108,7 +108,7 @@ def proof_cases(folder):
         for mode in compile_proof.MODES:
             scene, separator, variant = case.name.partition(f"-{mode}-")
             if separator and scene in compile_proof.SCENES and variant in compile_proof.VARIANTS:
-                found += [(mode, kind, case) for kind in compile_proof.VARIANTS[variant][2]]
+                found += [(mode, kind, case) for kind in compile_proof.VARIANTS[variant].draws]
     return found
 
 

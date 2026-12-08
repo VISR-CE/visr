@@ -258,11 +258,11 @@ def test_a_variant_says_what_it_draws_in_and_the_merge_reads_that(tmp_path):
     (VR is entered in play), and was counted as mono alone. Each variant says what its frames are drawn in"""
     from tools import compile_proof
     for name, variant in compile_proof.VARIANTS.items():
-        assert len(variant) == 3 and variant[2] in (compile_proof.MONO, compile_proof.STEREO, compile_proof.BOTH), name
+        assert variant.draws in (compile_proof.MONO, compile_proof.STEREO, compile_proof.BOTH), name
     # (a variant with a display.stereo setting draws in stereo, whatever else it says)
-    for name, (settings, _modes, draws) in compile_proof.VARIANTS.items():
-        if any(setting.startswith("display.stereo=") for setting in settings):
-            assert draws == compile_proof.STEREO, name
+    for name, variant in compile_proof.VARIANTS.items():
+        if any(setting.startswith("display.stereo=") for setting in variant.settings):
+            assert variant.draws == compile_proof.STEREO, name
     entered = shared_proof(tmp_path / "entered", [("a10", mode, "head-entered") for mode in compile_proof.MODES])
     cases = shader_lists.proof_cases(entered)
     assert sorted({(mode, kind) for mode, kind, _case in cases}) == sorted(
@@ -270,6 +270,16 @@ def test_a_variant_says_what_it_draws_in_and_the_merge_reads_that(tmp_path):
     # so a run of it in every mode is a whole recording set, and each case's lists are read once
     assert shader_lists.shared_coverage_missing(cases) == []
     assert shader_lists.merge_shared([entered], tmp_path / "lists") == {"shared": 3}
+
+
+def test_head_left_is_not_measured_unless_vr_opens_before_the_maps_list():
+    from tools import compile_proof
+    late = "shader list shared: x\nshader list a10: x\nstereo: entered VR: y\n"
+    early = "shader list shared: x\nstereo: entered VR: y\nshader list a10: x\n"
+    assert compile_proof.ordering_problem("head-left", late).startswith("NOT MEASURED")
+    assert compile_proof.ordering_problem("head-left", "") is not None
+    assert compile_proof.ordering_problem("head-left", early) is None
+    assert compile_proof.ordering_problem("head-entered", late) is None
 
 
 def test_the_plain_merge_leaves_a_shared_lists_new_lines_out_and_merges_the_maps(tmp_path, capsys):
