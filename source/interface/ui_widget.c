@@ -6236,9 +6236,6 @@ static void widget_instance_render_text_box(
 	real_argb_color color;
 	rectangle2d bounds;
 	rectangle2d clip;
-	/* port: the text is the port's own, not the tag's: it wraps at its words to the box (ui_widget_port_text_wrap),
-	since draw_string's own wrap breaks a line inside a word and drops the letter it breaks at */
-	boolean port_wrap = FALSE;
 
 	if (definition->text_label_string_list.index != NONE)
 	{
@@ -6267,7 +6264,6 @@ static void widget_instance_render_text_box(
 				HALO_DISPLAY_LOAD_LEVEL_CARD_FIRST));
 
 			string = (wchar_t *)(card ? card : L"");
-			port_wrap = TRUE;
 		}
 		/* port: the description of a spinner's extra item */
 		if (string_list_index >= SPINNER_EXTRA_DESCRIPTION_BASE &&
@@ -6474,7 +6470,7 @@ static void widget_instance_render_text_box(
 		}
 		ui_widget_port_text_wrap(*text, &bounds, width);
 	}
-	if (port_wrap || TEST_FLAG(definition->text_box_flags, _text_box_port_wrap_bit))
+	if (TEST_FLAG(definition->text_box_flags, _text_box_port_wrap_bit))
 		ui_widget_port_text_wrap(*text, &bounds, (short)(definition->bounds.x1 - definition->bounds.x0));
 	wchar_t const *display_text = *text;
 	if (string_has_icons_to_draw(display_text))
