@@ -1341,15 +1341,18 @@ static boolean set_nth_entry_in_mapfile(
 
 	match_assert(
 		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
-		2020,
-		!saved_game_files_globals.enumeration_in_progress);
-	match_assert(
-		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
 		2021,
 		(memory_unit_index < NUMBER_OF_MEMORY_UNITS) && (file != NULL));
 
 	if (saved_game_files_take_mapfile_mutex())
 	{
+		/* port: checked with the mapfile's mutex held, which a listing holds from its
+		start to its end (enumerate_saved_game_files_start): a caller on another thread
+		has waited for the listing by now, and only the listing's own thread can fail */
+		match_assert(
+			"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
+			2020,
+			!saved_game_files_globals.enumeration_in_progress);
 		if (file_reference_create_from_path(&saved_game_files_globals.memory_unit_mapfile,
 				memory_unit_mapfile_path[memory_unit_index], FALSE) &&
 			file_open(&saved_game_files_globals.memory_unit_mapfile, FLAG(_permission_write_bit)))
@@ -2139,7 +2142,16 @@ static boolean enumerate_saved_game_files_start(
 		1647,
 		!saved_game_files_globals.enumeration_in_progress);
 
-	if (file_reference_create_from_path(&saved_game_files_globals.memory_unit_mapfile,
+	/* port: the listing holds the mapfile's mutex until enumerate_saved_game_files_end.
+	The launch's listing runs on its own thread while the menus draw, and a menu row that
+	read a saved game's name then halted in get_nth_entry_in_mapfile; the readers and
+	writers of the mapfile wait here instead (they take this mutex before anything else) */
+	if (!saved_game_files_take_mapfile_mutex())
+	{
+		error(_error_silent, "failed to take mapfile mutex");
+		saved_game_files_globals.next_enumerated_profile_index = NONE;
+	}
+	else if (file_reference_create_from_path(&saved_game_files_globals.memory_unit_mapfile,
 			memory_unit_mapfile_path[memory_unit], FALSE) &&
 		file_create(&saved_game_files_globals.memory_unit_mapfile) &&
 		file_open(&saved_game_files_globals.memory_unit_mapfile, FLAG(_permission_write_bit)))
@@ -2151,6 +2163,7 @@ static boolean enumerate_saved_game_files_start(
 	{
 		error(_error_silent, "failed to create/open memory unit mapfile for memory unit #%d", memory_unit);
 		saved_game_files_globals.next_enumerated_profile_index = NONE;
+		saved_game_files_release_mapfile_mutex();
 	}
 
 	return saved_game_files_globals.enumeration_in_progress;
@@ -2176,6 +2189,8 @@ static boolean enumerate_saved_game_files_end(
 
 	saved_game_files_globals.next_enumerated_profile_index = NONE;
 	saved_game_files_globals.enumeration_in_progress = FALSE;
+	/* port: taken in enumerate_saved_game_files_start */
+	saved_game_files_release_mapfile_mutex();
 
 	return TRUE;
 }
@@ -2510,15 +2525,18 @@ static boolean append_entry_to_mapfile(
 
 	match_assert(
 		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
-		2083,
-		!saved_game_files_globals.enumeration_in_progress);
-	match_assert(
-		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
 		2084,
 		(memory_unit_index < NUMBER_OF_MEMORY_UNITS) && (file != NULL) && (profile_index != NULL));
 
 	if (saved_game_files_take_mapfile_mutex())
 	{
+		/* port: checked with the mapfile's mutex held, which a listing holds from its
+		start to its end (enumerate_saved_game_files_start): a caller on another thread
+		has waited for the listing by now, and only the listing's own thread can fail */
+		match_assert(
+			"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
+			2083,
+			!saved_game_files_globals.enumeration_in_progress);
 		if (file_reference_create_from_path(&saved_game_files_globals.memory_unit_mapfile,
 				memory_unit_mapfile_path[memory_unit_index], FALSE) &&
 			file_open(&saved_game_files_globals.memory_unit_mapfile, FLAG(_permission_write_bit)))
@@ -2591,15 +2609,18 @@ static boolean remove_nth_entry_in_mapfile(
 
 	match_assert(
 		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
-		2172,
-		!saved_game_files_globals.enumeration_in_progress);
-	match_assert(
-		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
 		2173,
 		memory_unit_index < NUMBER_OF_MEMORY_UNITS);
 
 	if (saved_game_files_take_mapfile_mutex())
 	{
+		/* port: checked with the mapfile's mutex held, which a listing holds from its
+		start to its end (enumerate_saved_game_files_start): a caller on another thread
+		has waited for the listing by now, and only the listing's own thread can fail */
+		match_assert(
+			"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
+			2172,
+			!saved_game_files_globals.enumeration_in_progress);
 		if (file_reference_create_from_path(&saved_game_files_globals.memory_unit_mapfile,
 				memory_unit_mapfile_path[memory_unit_index], FALSE) &&
 			file_get_size(&saved_game_files_globals.memory_unit_mapfile, &mapfile_size) &&
@@ -2679,15 +2700,18 @@ static boolean get_nth_entry_in_mapfile(
 
 	match_assert(
 		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
-		1961,
-		!saved_game_files_globals.enumeration_in_progress);
-	match_assert(
-		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
 		1962,
 		(memory_unit_index < NUMBER_OF_MEMORY_UNITS) && (file != NULL));
 
 	if (saved_game_files_take_mapfile_mutex())
 	{
+		/* port: checked with the mapfile's mutex held, which a listing holds from its
+		start to its end (enumerate_saved_game_files_start): a caller on another thread
+		has waited for the listing by now, and only the listing's own thread can fail */
+		match_assert(
+			"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
+			1961,
+			!saved_game_files_globals.enumeration_in_progress);
 		if (file_reference_create_from_path(&saved_game_files_globals.memory_unit_mapfile,
 				memory_unit_mapfile_path[memory_unit_index], FALSE) &&
 			file_open(&saved_game_files_globals.memory_unit_mapfile, FLAG(_permission_read_bit)))
