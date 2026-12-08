@@ -267,6 +267,16 @@ boolean pc_menu_profile_edit_begin(boolean keep_picked)
 	return TRUE;
 }
 
+boolean pc_menu_profile_prompt_begin(char const *screen_name)
+{
+	(void)screen_name;
+	return TRUE;
+}
+
+void pc_menu_profile_prompt_end(void)
+{
+}
+
 boolean pc_menu_gametype_setup_active(void)
 {
 	return FALSE;

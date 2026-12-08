@@ -106,10 +106,26 @@ void display_error_abort_to_dashboard(short code, boolean optional)
 	(void)code; (void)optional;
 }
 
+/* fake: whether a profile exists to edit (profile_prompt_walk takes it away) */
+static boolean probe_has_profile = TRUE;
+
 boolean pc_menu_profile_edit_begin(boolean keep_picked)
 {
 	(void)keep_picked;
+	return probe_has_profile;
+}
+
+/* fake: the name keyboard, which records the screen it was asked for */
+static char probe_prompted[256];
+
+boolean pc_menu_profile_prompt_begin(char const *screen_name)
+{
+	snprintf(probe_prompted, sizeof(probe_prompted), "%s", screen_name);
 	return TRUE;
+}
+
+void pc_menu_profile_prompt_end(void)
+{
 }
 
 boolean pc_menu_gametype_setup_active(void)
@@ -312,6 +328,39 @@ int halo_menus_art_needs_save(char const *cache_path) { (void)cache_path; return
 int halo_menus_art_extract(void const *hardware_format, char const *cache_path)
 { (void)hardware_format; (void)cache_path; return 0; }
 
+/* every settings widget opened as a root screen with no profile: one that edits the profile does not open, and the
+name keyboard is asked for it; any other opens. Each is printed as PROMPT <name> <asked> for
+tools/test_settings_profile_prompt.py, which works out from the menus' files which ones edit the profile. */
+static void profile_prompt_walk(void)
+{
+	static char const settings[] = "pc\\xbox\\settings\\";
+	long index;
+
+	probe_has_profile = FALSE;
+	for (index = 0; index < table_count; index++)
+	{
+		char const *name = table[index].name;
+		long opened;
+
+		if (table[index].group_tag != UI_WIDGET_DEFINITION_TAG || !name || strncmp(name, settings, sizeof(settings) - 1))
+			continue;
+		probe_prompted[0] = '\0';
+		opened = pc_menu_screen_open(table[index].tag_index, NULL, TRUE);
+		if ((opened == NONE) != (probe_prompted[0] != '\0'))
+		{
+			printf("FAIL: %s with no profile neither opens nor asks for a name, or does both\n", name);
+			failures++;
+		}
+		if (probe_prompted[0] && strcmp(probe_prompted, name))
+		{
+			printf("FAIL: the name asked for %s was asked for %s\n", name, probe_prompted);
+			failures++;
+		}
+		printf("PROMPT %s %d\n", name, probe_prompted[0] != '\0');
+	}
+	probe_has_profile = TRUE;
+}
+
 int main(int argc, char **argv)
 {
 	FILE *list;
@@ -391,5 +440,6 @@ int main(int argc, char **argv)
 			}
 		}
 	}
+	profile_prompt_walk();
 	return failures != 0;
 }

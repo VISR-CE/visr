@@ -1546,12 +1546,82 @@ boolean pc_menu_profile_save_on_back(void)
 	return !pc_menu_profile_auto_save_enabled() || !player_ui_get_edit_player_profile() || profile_save_now();
 }
 
+boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
+struct widget_instance *ui_widget_port_active_screen(short local_player_index);
+
+/* the screen a new profile's name was asked for (pc_menu_profile_prompt_begin; empty for none), and the name the
+keyboard edits: a buffer of its own, so a confirmed name is known to answer this question and no other
+(pc_menu_profile_name_saved) */
+static struct
+{
+	char screen[256];
+	wchar_t name[12];
+} profile_prompt;
+
+boolean pc_menu_profile_prompt_begin(char const *screen_name)
+{
+	wchar_t name[128];
+
+	pc_menu_profile_prompt_end();
+	if (virtual_keyboard_active() || strlen(screen_name) >= sizeof(profile_prompt.screen))
+		return FALSE;
+	/* (the name offered is the first unused "New###", as the main menu's items offer: "new campaign chosen") */
+	saved_game_file_get_useable_untitled_profile_name(name);
+	ustrncpy(profile_prompt.name, name, NUMBEROF(profile_prompt.name) - 1);
+	profile_prompt.name[NUMBEROF(profile_prompt.name) - 1] = L'\0';
+	if (!virtual_keyboard_launch(profile_prompt.name, sizeof(profile_prompt.name), 8))
+		return FALSE;
+	strcpy(profile_prompt.screen, screen_name);
+	platform_log("menus: %s edits the profile and there is none: asking for a new one's name", screen_name);
+	return TRUE;
+}
+
+void pc_menu_profile_prompt_end(void)
+{
+	profile_prompt.screen[0] = '\0';
+}
+
+/* a confirmed name (pc_menu_profile_name_saved) that answers the question: the profile is made, it is player 1's (as
+the main menu's new profile is: "new campaign decision"), and the screen opens on it, in place of the one below,
+which BACK returns to. FALSE for a name typed for anything else. */
+boolean pc_menu_profile_prompt_answer(wchar_t const *name)
+{
+	char screen[sizeof(profile_prompt.screen)];
+	struct player_profile profile;
+	struct widget_instance *focus;
+	boolean deleted = FALSE;
+	long index;
+
+	if (!profile_prompt.screen[0] || name != profile_prompt.name)
+		return FALSE;
+	strcpy(screen, profile_prompt.screen);
+	pc_menu_profile_prompt_end();
+	index = player_profile_new(0, profile_prompt.name);
+	if (index == NONE || !player_profile_get(index, &profile))
+	{
+		platform_log("menus: the new profile could not be made");
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return TRUE;
+	}
+	player_ui_set_active_player_profile(0, index, &profile);
+	if (!pc_menu_profile_edit_begin(FALSE) || !(focus = ui_widget_port_active_screen(0)))
+		return TRUE;
+	/* (from the row chosen, so BACK comes back to it) */
+	while (focus->focused_child)
+		focus = focus->focused_child;
+	if (!ui_widget_port_open(focus, screen, &deleted))
+		platform_log("menus: %s could not open on the new profile", screen);
+	return TRUE;
+}
+
 /* virtual_keyboard.c calls this only after a name passes confirmation.
 The buffer identity excludes gametype names and other keyboard dialogs. */
 void pc_menu_profile_name_saved(wchar_t const *name)
 {
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 
+	if (pc_menu_profile_prompt_answer(name))
+		return;
 	if (pc_menu_profile_auto_save_enabled() && profile && name == profile->player_name && !profile_save_now())
 		platform_log("menus: could not save the profile's name");
 }

@@ -515,6 +515,10 @@ def settings_page(assets, folder, bitmaps):
         for on in root.iter('on'):
             if on.get('run') == 'controls screen init':
                 on.set('run', 'port controls init')
+        for element in root.iter('widget'):
+            if element.get('name') == f'{base}/options_menu':
+                # The bindings screen's rows are not profile settings; it declares that it edits the profile.
+                element.set('edits_profile', 'true')
     if folder == 'video_settings':
         ET.SubElement(root[0], 'on', event='deleted', run='port settings close')
     footer(root, base,

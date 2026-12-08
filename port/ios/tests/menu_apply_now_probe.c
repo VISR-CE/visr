@@ -57,6 +57,8 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 static short setting_value_index(struct pc_menu_setting *setting, char const *text) { return 0; }
 static struct player_profile *player_ui_get_edit_player_profile(void) { return edit_index == NONE ? NULL : &edit_profile; }
 static long player_ui_get_edit_profile_index(void) { return edit_index; }
+/* fake: a new profile's name asked for a settings screen answers nothing here (tools/test_settings_profile_prompt.py) */
+static boolean pc_menu_profile_prompt_answer(wchar_t const *name) { return FALSE; }
 static struct player_input_profile *player_ui_get_edit_player_input(void) { return edit_index == NONE ? NULL : &edit_input; }
 static boolean player_ui_edit_profile_is_dirty(void) { return memcmp(&disk_profile, &edit_profile, sizeof(edit_profile)) != 0 || memcmp(&disk_input, &edit_input, sizeof(edit_input)) != 0; }
 static boolean player_ui_save_profile(void) { disk_profile = edit_profile; disk_input = edit_input; edit_index = NONE; saves++; return TRUE; }

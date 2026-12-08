@@ -121,6 +121,7 @@ struct halo_menu_meta
 	unsigned char chip_part;   /* enum halo_menu_chip_part: a part of a counted chip */
 	unsigned char panel;       /* enum halo_menu_panel */
 	unsigned char back;        /* enum halo_menu_back: where a screen's back action goes */
+	unsigned char edits_profile; /* the screen edits the active profile (edits_profile="true") */
 };
 
 /* the record of a tag; one of nothing (every field 0, its tag, title_strings and chip_row NONE) for a tag the menus say nothing of, so a

@@ -1652,6 +1652,18 @@ static void *widget_build(long widget_index)
 				meta->panel = HALO_MENU_PANEL_DETAIL;
 		}
 	}
+	if (source->edits_profile)
+	{
+		if (strcmp(source->edits_profile, "true"))
+			problem(source->file, source->line, "edits_profile is true, or not given:", source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->edits_profile = TRUE;
+		}
+	}
 	reference_clear(&definition->list_header_bitmap, BITMAP_GROUP_TAG);
 	reference_clear(&definition->list_footer_bitmap, BITMAP_GROUP_TAG);
 	if (source->header_bitmap)
@@ -3468,6 +3480,43 @@ boolean pc_menu_definition_is_setting(long definition_index)
 	return setting_for_definition(definition_index) != NULL;
 }
 
+/* the deepest a screen's widgets nest (a screen, its list, a row, a spinner, its arrows: well under this) */
+#define MENU_TREE_DEPTH 12
+
+/* whether the widget or one under it edits the profile being edited: a row bound to one of the profile's settings
+("profile.*", setting_add), or a widget its XML declares edits_profile="true" (the keyboard's bindings screen, whose
+rows are not settings) */
+static boolean menu_definition_edits_profile(long definition_index, int depth)
+{
+	struct ui_widget_definition const *definition;
+	struct ui_widget_child_reference const *children;
+	struct pc_menu_setting const *setting;
+	long index;
+
+	if (definition_index == NONE || depth > MENU_TREE_DEPTH)
+		return FALSE;
+	setting = setting_for_definition(definition_index);
+	if (setting && !strncmp(setting->setting, "profile.", 8))
+		return TRUE;
+	if (pc_menu_meta(definition_index)->edits_profile)
+		return TRUE;
+	definition = tag_get(UI_WIDGET_DEFINITION_TAG, definition_index);
+	if (!definition)
+		return FALSE;
+	children = definition->child_widgets.address;
+	for (index = 0; index < definition->child_widgets.count; index++)
+	{
+		if (menu_definition_edits_profile(children[index].widget_tag.index, depth + 1))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+boolean pc_menu_screen_edits_profile(long tag_index)
+{
+	return menu_definition_edits_profile(tag_index, 0);
+}
+
 /* a settings list's value column (each row's spinner) as wide as the
 widest value of any of its rows, measured in its font, and the same for
 every row; the column keeps its right edge, so the spinners and their
@@ -3930,11 +3979,21 @@ static boolean menu_screen_in_hub_flow(char const *name)
 }
 
 /* a settings screen is shown with a profile being edited, read fresh from its file: its profile rows read and save
-that profile (menu_functions.c's pc_menu_profile_edit_begin) */
-static void menu_settings_screen_opened(char const *name)
+that profile (menu_functions.c's pc_menu_profile_edit_begin). With no profile, a screen that edits one asks for a
+new profile's name and opens once it is given, FALSE here (menu_edit_begin.h); the others open, their rows being
+the device's */
+static boolean menu_settings_screen_opened(long tag_index, char const *name)
 {
-	if (menu_screen_is_settings(name) && !pc_menu_profile_edit_begin(TRUE))
-		platform_log("menus: settings opened with no profile to edit");
+	if (!menu_screen_is_settings(name) || pc_menu_profile_edit_begin(TRUE))
+		return TRUE;
+	if (pc_menu_screen_edits_profile(tag_index))
+	{
+		if (!pc_menu_profile_prompt_begin(name))
+			platform_log("menus: %s edits the profile and the name of a new one could not be asked", name);
+		return FALSE;
+	}
+	platform_log("menus: settings opened with no profile to edit");
+	return TRUE;
 }
 
 long pc_menu_screen_open(long tag_index, char const *requested_name, boolean root)
@@ -3954,7 +4013,13 @@ long pc_menu_screen_open(long tag_index, char const *requested_name, boolean roo
 	if (root && (strstr(name, "\\confirm_delete_profile_modal_fullscreen") ||
 		strstr(name, "\\confirm_delete_gametype_modal_fullscreen")))
 		menu_delete_from_select = !strcmp(name, "ui\\shell\\error\\confirm_delete_profile_modal_fullscreen");
-	if (root) menu_profile_description(platform_menu_keyboard());
+	if (root)
+	{
+		menu_profile_description(platform_menu_keyboard());
+		/* (a name asked for a screen that edits the profile is answered before any other screen opens: one that
+		does opens on its own) */
+		pc_menu_profile_prompt_end();
+	}
 	/* The hub's PROFILES row opens the profile picker, and choosing a profile there opens the edit screen: both are always-redirects to the hub from the main menu, so while the hub flow is up (the hub, the picker and the edit screen opened from it, and back through them) they open as themselves. Any other root screen ends the flow. */
 	from_hub = menu_hub_open;
 	menu_hub_open = FALSE;
@@ -3977,15 +4042,11 @@ long pc_menu_screen_open(long tag_index, char const *requested_name, boolean roo
 	if (from_hub && menu_screen_in_hub_flow(name))
 		menu_hub_open = TRUE;
 	if (!target)
-	{
-		menu_settings_screen_opened(name);
-		return tag_index;
-	}
+		return menu_settings_screen_opened(tag_index, name) ? tag_index : NONE;
 	replacement = tag_loaded(UI_WIDGET_DEFINITION_TAG, target);
 	if (replacement == NONE) return tag_index;
 	platform_log("menus: screen %s -> %s", name, target);
-	menu_settings_screen_opened(target);
-	return replacement;
+	return menu_settings_screen_opened(replacement, target) ? replacement : NONE;
 }
 
 /* debug.menu_error is a runtime switch like debug.menu_open: the game code is one guest build for every package, so it cannot be compiled out. */

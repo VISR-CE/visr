@@ -16,7 +16,7 @@
 	</widget>
 	<widget name="xbox/settings/controls_setup/help" type="text" controller="1" left="68" top="335" width="482" height="75" string_list="xbox/settings/controls_setup/help_strings" font="ui\large_ui" color="#FFFFFFFF">
 	</widget>
-	<widget name="xbox/settings/controls_setup/options_menu" type="column_list" width="640" height="335" flags="pass_unhandled_to_focused_child up_down_tabs_children" description="xbox/settings/controls_setup/help" visible_rows="6">
+	<widget name="xbox/settings/controls_setup/options_menu" type="column_list" width="640" height="335" flags="pass_unhandled_to_focused_child up_down_tabs_children" description="xbox/settings/controls_setup/help" visible_rows="6" edits_profile="true">
 		<data input="controls update menu" />
 		<on event="created" run="port controls init" />
 		<child widget="xbox/settings/controls_setup/op_group" x="54" y="73" />

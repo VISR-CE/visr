@@ -886,6 +886,7 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 		{ "visible_rows", NULL, &widget.visible_rows },
 		{ "chip_row", &widget.chip_row }, { "chip", &widget.chip }, { "panel", &widget.panel },
 		{ "chip_part", &widget.chip_part },
+		{ "edits_profile", &widget.edits_profile },
 		{ "row_top", NULL, &widget.row_top }, { "row_pitch", NULL, &widget.row_pitch },
 	};
 

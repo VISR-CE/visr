@@ -126,6 +126,7 @@ struct halo_menu_widget
 	(panel="detail": the panel showing the chosen item); a part of a counted chip (chip_part=, enum
 	halo_menu_chip_part's names in lowercase: caption, caption_selected, ...) */
 	char const *chip_row, *chip, *panel, *chip_part;
+	char const *edits_profile;  /* edits_profile="true": this screen changes the active profile (SETTINGS asks for one first) */
 	/* a glyph or caption the reader made from a screen's <bar> <action>: the action's slot and scope (enum
 	halo_menu_slot and halo_menu_scope, halo_menu_meta.h; 0: not a bar's) */
 	long bar_slot, bar_scope;
