@@ -23,7 +23,7 @@
 "does not build for tvOS" = "The tvOS app cannot be built from the source as its own instructions describe: the build stops with a compile error, because the game's networking code includes a macOS-only CoreGraphics header that the tvOS SDK does not have."
 "does not run on Apple TV HD: ANGLE Metal has no ES3 configuration" = "The tvOS app builds and starts on the Apple TV HD but stops at a dialog, \"ANGLE Metal has no ES3 configuration\": its OpenGL ES layer (ANGLE on Metal) cannot create an ES 3 context on this device, so no frame is ever drawn."
 "permission-denied" = "The system did not allow the measurement."
-"frame rate pinned to the display rate" = "The app is locked to the display's 60 Hz refresh even with its frame cap and vsync off, so its uncapped speed cannot be measured on this display."
+"frame rate pinned to the display rate" = "The app is locked to the display's refresh rate even with its frame cap and vsync off, so its uncapped speed cannot be measured on this display."
 "match did not start" = "The hosted match did not start without a person at the keyboard."
 "engine assertion (sound_dsound.h:35)" = "The game halts on a sound engine assertion during this window."
 "no tvOS development profile for this port" = "The release ships a tvOS app, but no tvOS development profile for it lists this Apple TV, so it cannot be installed here, and its timing hook that records frame times exists only for iOS."
