@@ -157,9 +157,7 @@ assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the c
 BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL {count}', 999), ('browser_chip_multiplayer', 'MULTIPLAYER {count}', 999),
                         ('browser_chip_coop', 'CO-OP {count}', 999)),)
 BROWSER_CHIP_ACTIONS = (('browser_filter', 'FILTER', None),)
-MAP_FAMILY_CHIPS = (('map_family_campaign', 'CAMPAIGN', None), ('map_family_multiplayer', 'MULTIPLAYER', None))
-MAP_SOURCE_CHIPS = (('map_source_original', 'ORIGINAL', None), ('map_source_custom', 'CUSTOM', None))
-CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS, *MAP_FAMILY_CHIPS, *MAP_SOURCE_CHIPS)
+CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS)
 
 
 def chip_caption(caption, count):
