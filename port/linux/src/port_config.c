@@ -878,6 +878,13 @@ static const struct config_setting config_settings[] =
 		"read it, a few milliseconds on the frames that run a game tick. Only the\n"
 		"picture moves; aim and shots are the game's as before. Off by default;\n"
 		"F9 switches it while playing. Player one's controller, on foot.", _tier_player },
+	{ "display.presentation_turn", _config_boolean, "false", "HALO_PRESENTATION_TURN", _environment_value, _platform_all,
+		"Carry a stick's turn on to when the frame is shown: the view turns on at\n"
+		"the rate the stick was turning it, from when the game read it to the\n"
+		"frame's presentation time, and gives the difference back when the game\n"
+		"catches up. Only the picture moves; aim and shots are the game's as\n"
+		"before. Off by default; a measurement switch until input-to-present is\n"
+		"measured with it on and off.", _tier_tuning },
 	{ "display.presentation_lead", _config_boolean, "true", "HALO_PRESENTATION_LEAD", _environment_value, _platform_all,
 		"Time the blend between game ticks by when each frame is shown, measured\n"
 		"from when the frame read the game clock, so moving things step evenly\n"

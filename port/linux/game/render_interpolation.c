@@ -47,6 +47,7 @@ with their unit, and with what it rides.
 #include "../src/halo_stereo.h"
 #include "../src/input_replay.h"
 #include "interpolation_lead.h"
+#include "presentation_turn.h"
 #include "motion_verdict.h"
 
 /* main.c */
@@ -1898,21 +1899,116 @@ there is to gain. */
 int halo_look_stick_latest(float *read_x, float *read_y, float *now_x, float *now_y, float *age_seconds);
 float halo_look_read_age(void);
 double halo_frame_trace_milliseconds(void);
+int halo_look_live(void);
 
 static int late_look_setting = -1;
+/* display.presentation_turn (presentation_turn.h), read once with display.late_look */
+static int presentation_turn_setting = -1;
+static struct presentation_turn presentation_turn;
 
-void halo_late_look_toggle(void)
+static void late_look_read_settings(void)
 {
 	if (late_look_setting < 0)
 		late_look_setting = config_boolean("display.late_look") ? 1 : 0;
-	late_look_setting = !late_look_setting;
-	platform_log("late look %s (toggled)", late_look_setting ? "on" : "off");
+	if (presentation_turn_setting < 0)
+		presentation_turn_setting = config_boolean("display.presentation_turn") ? 1 : 0;
 }
 
+/* this frame's presentation time on the loop clock, 0 when it is not known (a fixed timestep, no schedule yet, or a
+stereo frame not opened yet) */
+static double loop_frame_presentation(void)
+{
+	if (platform_fixed_timestep() || loop_clock_read_milliseconds <= 0.0)
+		return 0.0;
+	if (stereo_leading)
+		return stereo_presentation_frame == loop_frame ? stereo_presentation_milliseconds : 0.0;
+	return next_frame_due_milliseconds;
+}
+
+/* the development builds' look timing switch (sdl_platform.c): off, the late look, then the presentation turn while a
+presentation time is known, then off */
+void halo_late_look_toggle(void)
+{
+	late_look_read_settings();
+	if (presentation_turn_setting)
+		late_look_setting = presentation_turn_setting = 0;
+	else if (!late_look_setting)
+		late_look_setting = 1;
+	else if (loop_frame_presentation() != 0.0)
+		presentation_turn_setting = 1;
+	else
+		late_look_setting = 0;
+	presentation_turn_reset(&presentation_turn);
+	if (presentation_turn_setting)
+		platform_log("late look on, presentation turn on (toggled)");
+	else
+		platform_log("late look %s (toggled)", late_look_setting ? "on" : "off");
+}
+
+/* the camera turned past its yaw and pitch */
+static void look_turn_camera(struct observer_result *camera, real yaw, real pitch, real more_yaw, real more_pitch)
+{
+	real new_pitch = pitch + more_pitch;
+
+	if (more_yaw == 0.0f && more_pitch == 0.0f)
+		return;
+	new_pitch = new_pitch > 1.5f ? 1.5f : new_pitch < -1.5f ? -1.5f : new_pitch;
+	camera->forward.i = (real)(cos(new_pitch) * cos(yaw + more_yaw));
+	camera->forward.j = (real)(cos(new_pitch) * sin(yaw + more_yaw));
+	camera->forward.k = (real)sin(new_pitch);
+	observer_up_from_forward(&camera->forward, &camera->up);
+}
+
+/* the turn the stick makes, at the presentation's time (presentation_turn.h). EXACT: the headset's smooth turn, whose
+rate the look says; else the rate is the game's turn this frame, TURN_YAW and TURN_PITCH over SECONDS, while a
+gamepad's stick made it (a mouse's, a finger's and the keys' turn is used up the frame it comes: there is no rate to
+carry on). The stick read again at the camera (late look) scales the rate down as far as it has come back since, never
+up past what the game read. 0 when there is nothing to time the turn by */
+static int presentation_turn_look(struct observer_result *camera, real yaw, real pitch, int exact, float exact_rate,
+	real turn_yaw, real turn_pitch, real seconds)
+{
+	struct presentation_turn_frame frame;
+	float read_x = 0.0f, read_y = 0.0f, now_x, now_y, age, extra[PRESENTATION_TURN_AXES];
+	int stick;
+
+	frame.presentation = loop_frame_presentation();
+	if (frame.presentation == 0.0 || !halo_look_live())
+		return 0;
+	stick = halo_look_stick_latest(&read_x, &read_y, &now_x, &now_y, &age);
+	if (!exact && !stick)
+		return 0;
+	frame.clock_read = frame.known_until = loop_clock_read_milliseconds;
+	frame.rate[0] = frame.rate[1] = 0.0f;
+	if (exact)
+		frame.rate[0] = exact_rate;
+	else if (seconds > 0.002f && seconds < 0.1f)
+	{
+		if (read_x != 0.0f && fabsf(turn_yaw) < PRESENTATION_TURN_FASTEST * seconds)
+			frame.rate[0] = turn_yaw / seconds;
+		if (read_y != 0.0f && fabsf(turn_pitch) < PRESENTATION_TURN_FASTEST * seconds)
+			frame.rate[1] = turn_pitch / seconds;
+	}
+	/* (a rate with the stick near rest is not this stick's: the other stick's look) */
+	if (late_look_setting && stick && (frame.rate[0] == 0.0f || fabsf(read_x) > LATE_LOOK_STICK_AT_REST) &&
+		(frame.rate[1] == 0.0f || fabsf(read_y) > LATE_LOOK_STICK_AT_REST))
+	{
+		frame.known_until = halo_frame_trace_milliseconds();
+		if (frame.rate[0] != 0.0f)
+			frame.rate[0] *= PIN(now_x / read_x, 0.0f, 1.0f);
+		if (frame.rate[1] != 0.0f)
+			frame.rate[1] *= PIN(now_y / read_y, 0.0f, 1.0f);
+	}
+	presentation_turn_step(&presentation_turn, &frame, extra);
+	look_turn_camera(camera, yaw, pitch, extra[0], extra[1]);
+	return 1;
+}
+
+/* the camera turned a little more by the stick read again (display.late_look), or by the turn timed to the
+presentation (display.presentation_turn) */
 static void late_look(struct observer_result *camera)
 {
 	static real previous_yaw, previous_pitch;
-	static double previous_ms;
+	static double previous_ms, previous_clock_read;
 	static real rate_yaw, rate_pitch;      /* radians a second at full stick, from the game's last turns */
 	static float previous_head_yaw;
 	static double ages;
@@ -1920,9 +2016,10 @@ static void late_look(struct observer_result *camera)
 	static unsigned long counted, applied;
 	float read_x, read_y, now_x, now_y, age;
 	int stick_turn;
+	float smooth_rate = halo_stereo_smooth_turn_rate_take();
 	real yaw = (real)atan2(camera->forward.j, camera->forward.i);
 	real pitch = (real)asin(camera->forward.k < -1.0f ? -1.0f : camera->forward.k > 1.0f ? 1.0f : camera->forward.k);
-	double now_ms = halo_frame_trace_milliseconds();
+	double now_ms = halo_frame_trace_milliseconds(), previous_clock = previous_clock_read;
 	real seconds = (real)((now_ms - previous_ms) / 1000.0);
 	/* the head's turn the look took this frame is in the facing's too (display.stereo = "head"): the stick's turn is
 	the facing's less the head's */
@@ -1930,12 +2027,12 @@ static void late_look(struct observer_result *camera)
 	real turn_yaw = yaw - previous_yaw - remainderf(head_yaw - previous_head_yaw, (float)(2.0 * M_PI));
 	real turn_pitch = pitch - previous_pitch;
 
-	if (late_look_setting < 0)
-		late_look_setting = config_boolean("display.late_look") ? 1 : 0;
+	late_look_read_settings();
 	previous_head_yaw = head_yaw;
 	previous_yaw = yaw;
 	previous_pitch = pitch;
 	previous_ms = now_ms;
+	previous_clock_read = loop_clock_read_milliseconds;
 	/* the age is logged whether or not there is a stick to read again: it is what a re-read could gain */
 	ages += halo_look_read_age();
 	if (++counted >= 600)
@@ -1951,12 +2048,15 @@ static void late_look(struct observer_result *camera)
 	stick_turn = halo_stereo_late_look_turn();
 	if (stick_turn < 0)
 		return;
-	if (!halo_look_stick_latest(&read_x, &read_y, &now_x, &now_y, &age))
-		return;
 	while (turn_yaw > (real)M_PI)
 		turn_yaw -= (real)(2.0 * M_PI);
 	while (turn_yaw < -(real)M_PI)
 		turn_yaw += (real)(2.0 * M_PI);
+	if (presentation_turn_setting && presentation_turn_look(camera, yaw, pitch, stick_turn > 0, smooth_rate, turn_yaw,
+		turn_pitch, (real)((loop_clock_read_milliseconds - previous_clock) / 1000.0)))
+		return;
+	if (!halo_look_stick_latest(&read_x, &read_y, &now_x, &now_y, &age))
+		return;
 	/* the game's rate, while the stick it read was well over and the frame was a frame */
 	if (seconds > 0.002f && seconds < 0.1f)
 	{
@@ -1974,13 +2074,7 @@ static void late_look(struct observer_result *camera)
 			more_pitch < -LATE_LOOK_MAXIMUM ? -LATE_LOOK_MAXIMUM : more_pitch;
 		if (more_yaw != 0.0f || more_pitch != 0.0f)
 		{
-			real new_pitch = pitch + more_pitch;
-
-			new_pitch = new_pitch > 1.5f ? 1.5f : new_pitch < -1.5f ? -1.5f : new_pitch;
-			camera->forward.i = (real)(cos(new_pitch) * cos(yaw + more_yaw));
-			camera->forward.j = (real)(cos(new_pitch) * sin(yaw + more_yaw));
-			camera->forward.k = (real)sin(new_pitch);
-			observer_up_from_forward(&camera->forward, &camera->up);
+			look_turn_camera(camera, yaw, pitch, more_yaw, more_pitch);
 			turned += fabsf(more_yaw) + fabsf(more_pitch);
 			applied++;
 		}

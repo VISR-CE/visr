@@ -2199,8 +2199,16 @@ static struct
 {
 	double read_ms;              /* halo_frame_trace_milliseconds' clock; 0 before the first read */
 	float x, y;
-	int valid;
+	int live;                    /* the input is a player's: not a test's or a replay's */
+	int valid;                   /* live, with a controller to read again */
 } look_read;
+
+/* nonzero when the look the game last read was a player's, not a test's or a replay's, which must play the same every
+time (display.presentation_turn) */
+int halo_look_live(void)
+{
+	return look_read.live;
+}
 
 /* how long ago the game last read player one's controller, in seconds (0
 before it has): what a re-read just before the camera could gain, whether or
@@ -2311,9 +2319,9 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 
 		/* (display.late_look: what the stick was when the game read it; not
 		a test's or a replay's input) */
-		look_read.valid = port_gamepad(gamepads, count, 0) != NULL && !platform_fixed_timestep() &&
-			probe_policy == mp_benchmark_probe_ordinary_input &&
+		look_read.live = !platform_fixed_timestep() && probe_policy == mp_benchmark_probe_ordinary_input &&
 			!config_string("debug.test_input")[0] && !config_string("debug.input_replay")[0];
+		look_read.valid = look_read.live && port_gamepad(gamepads, count, 0) != NULL;
 		look_read.x = (float)state->Gamepad.sThumbRX / 32767.0f;
 		look_read.y = (float)state->Gamepad.sThumbRY / 32767.0f;
 		look_read.read_ms = halo_frame_trace_milliseconds();

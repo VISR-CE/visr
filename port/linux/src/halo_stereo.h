@@ -410,6 +410,7 @@ without the call (no player camera) counts its camera as holding all the
 look took */
 float halo_stereo_head_yaw_taken(void);
 int halo_stereo_late_look_turn(void);
+float halo_stereo_smooth_turn_rate_take(void);
 void halo_stereo_camera_head_yaw(float head_yaw, float fraction, const char *source);
 /* The first-person body (port/linux/game/first_person_body.c): nonzero
 while object_index is the local player's unit, drawn below the view in

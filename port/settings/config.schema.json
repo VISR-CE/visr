@@ -1119,6 +1119,18 @@
           ],
           "x-tier": "player"
         },
+        "presentation_turn": {
+          "type": "boolean",
+          "default": false,
+          "description": "Carry a stick's turn on to when the frame is shown: the view turns on at the rate the stick was turning it, from when the game read it to the frame's presentation time, and gives the difference back when the game catches up. Only the picture moves; aim and shots are the game's as before. Off by default; a measurement switch until input-to-present is measured with it on and off.",
+          "x-environment": "HALO_PRESENTATION_TURN",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ],
+          "x-tier": "tuning"
+        },
         "presentation_lead": {
           "type": "boolean",
           "default": true,

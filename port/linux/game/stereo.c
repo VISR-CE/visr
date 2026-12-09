@@ -170,6 +170,9 @@ pitch (the look's pitch follows it), and the stick's turn: its snaps
 static float head_pending_yaw, head_pitch_now;
 static int head_pitch_known;
 static float snap_pending, smooth_yaw;
+/* the smooth turn's rate this frame's look made (radians a second, left positive), until the camera takes it
+(display.presentation_turn) */
+static float smooth_rate;
 static int snap_armed = 1;
 
 /* how the right stick turns the look in HEAD mode (input.turn), read once */
@@ -1985,7 +1988,7 @@ void halo_stereo_replay_look(short gamepad_index, float yaw)
 		return;
 	/* Do not consume head_pending_yaw or head_seat_leftover: the recorded
 	   control pose does not contain the live head's motion. */
-	snap_pending = smooth_yaw = head_request = head_fold = 0.0f;
+	snap_pending = smooth_yaw = smooth_rate = head_request = head_fold = 0.0f;
 	vignette_strength = 0.0f;
 	vignette_stick_read = 1;
 	if (fabsf(yaw) < SNAP_RELEASE)
@@ -2001,7 +2004,7 @@ void halo_stereo_stick_look(short gamepad_index, float yaw_response, float time_
 	if (gamepad_index != 0)
 		return;
 	vignette_stick_read = 1;
-	smooth_yaw = 0.0f;
+	smooth_yaw = smooth_rate = 0.0f;
 	/* not head-tracked, or HEAD mode's third person: the game's own turn and
 	pitch, which swing a vehicle's chase camera and aim its guns; no snaps,
 	no vignette */
@@ -2016,6 +2019,8 @@ void halo_stereo_stick_look(short gamepad_index, float yaw_response, float time_
 		this frame's time: the game's own turn would speed up to three times
 		as fast while the stick is held over */
 		smooth_yaw = yaw_response * smooth_degrees_per_second * (3.14159265f / 180.0f) * time_delta;
+		if (time_delta > 0.0f)
+			smooth_rate = smooth_yaw / time_delta;
 		turn_fraction = fabsf(yaw_response) * smooth_degrees_per_second / VIGNETTE_FULL_RATE;
 	} else if (turn_mode == TURN_SNAP) {
 		/* a snap turns the way the stick would turn the look smoothly */
@@ -2102,6 +2107,15 @@ int halo_stereo_late_look_turn(void)
 		return 0;
 	turn_settings();
 	return turn_mode == TURN_SMOOTH ? 1 : -1;
+}
+
+/* the smooth turn's rate the last look made, once: 0 after it is taken */
+float halo_stereo_smooth_turn_rate_take(void)
+{
+	float rate = smooth_rate;
+
+	smooth_rate = 0.0f;
+	return rate;
 }
 
 /* the head's pitch inside the game's limit */
