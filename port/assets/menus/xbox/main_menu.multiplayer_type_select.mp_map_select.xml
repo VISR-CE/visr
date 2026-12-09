@@ -216,6 +216,17 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_tile_10" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_tile_11" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_focus" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_1" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_2" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_3" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_4" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_5" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_6" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_7" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_8" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_9" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_focus" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_picture" controller="1" left="0" top="0" width="130" height="96" bitmap="xbox/map_whole/ui/shell/bitmaps/mp_map_grafix" picture_width="140" picture_height="114">
 	</widget>
@@ -335,6 +346,105 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_empty" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_focus" left="-8" top="-8" width="146" height="112" bitmap="xbox/art/map_grid_focus" />
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" width="195" height="96" bitmap="xbox/browser/preview_mp" />
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" width="195" height="48" bitmap="xbox/art/map_grid_wide_shade" />
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" type="text" width="185" height="40" font="ui\small_ui" color="#FFFFFFFF" text_flags="no_focus_test bottom" />
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" width="195" height="96" bitmap="xbox/map_whole/ui/shell/bitmaps/game_type_grafix" picture_width="140" picture_height="114" />
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" width="195" height="96" bitmap="xbox/art/map_grid_wide_no_art">
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art_name" x="6" y="24" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art_name" type="text" width="183" height="48" font="ui\small_ui" color="#FF2896FF" align="center" text_flags="no_focus_test" />
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_0" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_1" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_2" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_3" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_4" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_5" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_6" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_7" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_8" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_tile_9" width="195" height="96">
+		<on event="a" run="emit custom activation event" />
+		<on event="start" run="emit custom activation event" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_picture" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_shade" y="48" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_name" x="5" y="52" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_no_art" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_empty" />
+	</widget>
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/wide/map_grid_wide_focus" left="-8" top="-8" width="211" height="112" bitmap="xbox/art/map_grid_wide_focus" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_name" type="text" left="48" top="322" width="544" height="26" font="ui\large_ui" color="#FF2896FF" text_flags="no_focus_test" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_facts" type="text" left="48" top="348" width="544" height="20" font="ui\small_ui" color="#FF2896FF" text_flags="no_focus_test" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_words" type="text" left="48" top="366" width="544" height="40" font="ui\small_ui" color="#FF2896FF" text_flags="no_focus_test" />

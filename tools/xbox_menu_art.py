@@ -138,25 +138,40 @@ MAP_GRID_SHADE, MAP_GRID_SHADE_OPACITY = '#000000', 0.85
 MAP_GRID_GLOW = 8  # how far the focus outline's glow reaches outside the tile
 
 
-def map_grid_shapes():
-    """The map tile strip's art (tools/menu_geometry.py MAP_GRID_*): name -> (width, height, svg shapes). The
-    focus is the disc panel's outline color around the tile with a glow outside it; a tile without a picture is the
-    disc panel's fill and outline; the shade is a tile's darkened foot."""
+def map_grid_tile_shapes():
+    """The tile shapes the map strip draws, prefix -> tile width: the narrow tiles and the wide ones a short list
+    shows (tools/menu_geometry.py MAP_GRID_WIDE_*); both are MAP_GRID_TILE_HEIGHT high."""
     g = menu_geometry
-    width, height, glow = g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_TILE_HEIGHT, MAP_GRID_GLOW
+    return {'map_grid': g.MAP_GRID_TILE_WIDTH, 'map_grid_wide': g.MAP_GRID_WIDE_TILE_WIDTH}
+
+
+def map_grid_shapes():
+    """The map tile strip's art (tools/menu_geometry.py MAP_GRID_*), for each tile shape: name -> (width, height,
+    svg shapes). The focus is the disc panel's outline color around the tile with a glow outside it; a tile without
+    a picture is the disc panel's fill and outline; the shade is a tile's darkened foot."""
+    shapes = {}
+    for prefix, width in map_grid_tile_shapes().items():
+        for leaf, art in map_grid_shape(width).items():
+            shapes[prefix + leaf] = art
+    return shapes
+
+
+def map_grid_shape(width):
+    g = menu_geometry
+    height, glow = g.MAP_GRID_TILE_HEIGHT, MAP_GRID_GLOW
     outline = (f'<rect x="{glow}" y="{glow}" width="{width}" height="{height}" rx="2" fill="none" '
                f'stroke="{g.STANDARD_FOCUS_OUTLINE}"')
     return {
-        'map_grid_focus': (width + 2 * glow, height + 2 * glow,
+        '_focus': (width + 2 * glow, height + 2 * glow,
                            '<defs><filter id="glow" x="-30%" y="-30%" width="160%" height="160%">'
                            '<feGaussianBlur stdDeviation="3"/></filter></defs>'
                            f'{outline} stroke-width="5" opacity=".8" filter="url(#glow)"/>'
                            f'{outline} stroke-width="2.5"/>'),
-        'map_grid_no_art': (width, height,
+        '_no_art': (width, height,
                             f'<rect x="1" y="1" width="{width - 2}" height="{height - 2}" rx="2" '
                             f'fill="{g.STANDARD_PANEL_FILL}" stroke="{g.STANDARD_OUTLINE}" '
                             f'stroke-width="{g.LIST_DETAIL_BORDER}"/>'),
-        'map_grid_shade': (width, g.MAP_GRID_LABEL_HEIGHT,
+        '_shade': (width, g.MAP_GRID_LABEL_HEIGHT,
                            '<defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">'
                            f'<stop stop-color="{MAP_GRID_SHADE}" stop-opacity="0"/>'
                            f'<stop offset="1" stop-color="{MAP_GRID_SHADE}" stop-opacity="{MAP_GRID_SHADE_OPACITY}"/>'

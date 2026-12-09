@@ -20,7 +20,7 @@ static void check_shape(struct halo_ui_grid const *grid)
 	struct halo_ui_grid_rect whole = halo_ui_grid_whole(grid), frame = halo_ui_grid_frame(grid);
 
 	assert(halo_ui_grid_valid(grid));
-	assert(frame.x == whole.x - grid->peek && frame.width == whole.width + 2 * grid->peek);
+	assert(frame.x == whole.x - grid->peek && frame.width == whole.width + grid->peek + halo_ui_grid_peek_right(grid));
 	for (int count = 0; count <= grid->rows * (grid->columns + 5) + 1; count++)
 	{
 		int columns = halo_ui_grid_column_count(grid, count);
@@ -565,14 +565,27 @@ static void check_arrows(struct halo_ui_grid const *grid)
 int main(void)
 {
 	struct halo_ui_grid map = halo_ui_map_grid();
+	struct halo_ui_grid wide = halo_ui_map_grid_wide();
 	struct halo_ui_grid const shapes[] =
 	{
 		map,
-		{ 10.0f, 20.0f, 50.0f, 30.0f, 4.0f, 65.0f, 1, 3 },
-		{ 0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 65.0f, 3, 2 },
-		{ 100.0f, 50.0f, 90.0f, 40.0f, 12.0f, 80.0f, 2, 5 },
+		wide,
+		{ 10.0f, 20.0f, 50.0f, 30.0f, 4.0f, 30.0f, 2, 2, 90.0f },
+		{ 10.0f, 20.0f, 50.0f, 30.0f, 4.0f, 65.0f, 1, 3, 0.0f },
+		{ 0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 65.0f, 3, 2, 0.0f },
+		{ 100.0f, 50.0f, 90.0f, 40.0f, 12.0f, 80.0f, 2, 5, 0.0f },
 	};
 	struct halo_ui_grid invalid = map;
+	struct halo_ui_grid_rect map_frame = halo_ui_grid_frame(&map), wide_frame = halo_ui_grid_frame(&wide);
+
+	/* the wide shape: tiles half again as wide, the same rows, height and frame, for ten maps or fewer */
+	assert(wide.tile_width == 1.5f * map.tile_width && wide.tile_height == map.tile_height && wide.rows == map.rows);
+	assert(wide_frame.x == map_frame.x && wide_frame.y == map_frame.y &&
+		wide_frame.width == map_frame.width && wide_frame.height == map_frame.height);
+	assert(halo_ui_grid_slots(&wide) == MENU_MAP_GRID_WIDE_SLOTS && halo_ui_grid_slots(&map) == MENU_MAP_GRID_SLOTS);
+	assert(halo_ui_map_grid_is_wide(0) && halo_ui_map_grid_is_wide(MENU_MAP_GRID_WIDE_MAX_ENTRIES));
+	assert(!halo_ui_map_grid_is_wide(MENU_MAP_GRID_WIDE_MAX_ENTRIES + 1));
+	assert(halo_ui_map_grid_for(10).tile_width == wide.tile_width && halo_ui_map_grid_for(11).tile_width == map.tile_width);
 
 	/* the map picker's peeks fade out exactly as a carousel's do, and its whole columns end at the lists' edge */
 	assert(map.peek == HALO_UI_CAROUSEL_FADE_WIDTH);

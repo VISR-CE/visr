@@ -3330,7 +3330,7 @@ static void map_grid_focus_list(struct widget_instance *list)
 /* the strip glides to where the map chosen is whole */
 static void map_grid_reveal(void)
 {
-	struct halo_ui_grid shape = halo_ui_map_grid();
+	struct halo_ui_grid shape = halo_ui_map_grid_for(map_entry_count());
 
 	halo_ui_grid_strip_reveal(&shape, &map_list.strip, map_list.chosen, map_entry_count());
 }
@@ -3550,16 +3550,31 @@ static void map_grid_info_update(struct widget_instance *list, short count)
 		words_line->vertical_offset = (short)(facts[0] ? 0 : -MENU_MAP_GRID_INFO_WORDS_RISE);
 }
 
+/* a tile of the strip's narrow set, or of the wide set a short list uses (halo_ui_map_grid_is_wide) */
+static struct widget_instance *map_grid_tile(struct widget_instance *grid, boolean wide, short slot)
+{
+	char name[32];
+
+	snprintf(name, sizeof(name), wide ? "map_grid_wide_tile_%d" : "map_grid_tile_%d", slot);
+	return named(grid, name, 0);
+}
+
 /* each frame: the strip moved on, and its tiles given the maps now in view */
 static void map_grid_update(struct widget_instance *list, short count)
 {
-	struct halo_ui_grid shape = halo_ui_map_grid();
+	struct halo_ui_grid shape = halo_ui_map_grid_for(count);
+	/* (a short list has its own set of wider tiles and their outline: the other set stays hidden) */
+	boolean wide = halo_ui_map_grid_is_wide(count);
+	short slots = (short)(wide ? MENU_MAP_GRID_WIDE_SLOTS : MENU_MAP_GRID_SLOTS);
 	struct widget_instance *grid = map_grid(list), *child;
-	struct widget_instance *outline = named(grid, "map_grid_focus", 0);
+	struct widget_instance *outline = named(grid, wide ? "map_grid_wide_focus" : "map_grid_focus", 0);
 	int begin, end, tiles;
 	short slot;
 
 	visible_set(grid, TRUE);
+	visible_set(named(grid, wide ? "map_grid_focus" : "map_grid_wide_focus", 0), FALSE);
+	for (slot = 0; slot < (wide ? MENU_MAP_GRID_SLOTS : MENU_MAP_GRID_WIDE_SLOTS); slot++)
+		visible_set(map_grid_tile(grid, !wide, slot), FALSE);
 	for (child = list->child; child; child = child->next)
 	{
 		if (!strncmp(child->name, "list_item_", 10))
@@ -3574,17 +3589,15 @@ static void map_grid_update(struct widget_instance *list, short count)
 	/* (a full page of tiles at least: those past the kind's maps are placeholders) */
 	tiles = halo_ui_grid_tiles(&shape, count);
 	halo_ui_grid_visible_columns(&shape, map_list.strip.drag.offset, tiles, &begin, &end);
-	for (slot = 0; slot < MENU_MAP_GRID_SLOTS; slot++)
+	for (slot = 0; slot < slots; slot++)
 	{
-		char name[32];
 		short entry = (short)(begin * shape.rows + slot);
 		struct widget_instance *tile, *picture;
 		struct halo_ui_grid_rect rect;
 		wchar_t text[ROW_TEXT_LENGTH];
 		enum halo_ui_map_art art;
 
-		snprintf(name, sizeof(name), "map_grid_tile_%d", slot);
-		tile = named(grid, name, 0);
+		tile = map_grid_tile(grid, wide, slot);
 		visible_set(tile, FALSE);
 		if (!tile || entry >= end * shape.rows || entry >= tiles)
 			continue;
@@ -3628,8 +3641,8 @@ Among the tiles a step is halo_ui_grid_move's, and up from the top row is the ch
 rows go up and down, and up from the first is the chip row too. */
 static boolean map_grid_direction(struct widget_instance *list, int dx, int dy)
 {
-	struct halo_ui_grid shape = halo_ui_map_grid();
 	short count = map_entry_count();
+	struct halo_ui_grid shape = halo_ui_map_grid_for(count);
 
 	if (!map_grid(list))
 		return FALSE;
@@ -3674,7 +3687,7 @@ halo_ui_grid_pointer's rules, with the map it says to focus or to open (A, as th
 when the strip took the pointer. */
 int ui_widget_port_screen_pointer(struct widget_instance *root, struct halo_ui_pointer *pointer, float dt)
 {
-	struct halo_ui_grid shape = halo_ui_map_grid();
+	struct halo_ui_grid shape = halo_ui_map_grid_for(map_entry_count());
 	struct widget_instance *list = map_list.grid_list;
 	struct halo_ui_grid_input input;
 	struct halo_ui_grid_result result;
@@ -3719,12 +3732,11 @@ static boolean map_grid_is_shown(struct widget_instance *strip)
 boolean ui_widget_port_strip_arrow_x(struct widget_instance *strip, int side, float width, float limit_x0,
 	float limit_x1, float *x)
 {
-	struct halo_ui_grid shape = halo_ui_map_grid();
-	short count;
+	short count = map_entry_count();
+	struct halo_ui_grid shape = halo_ui_map_grid_for(count);
 
 	if (!map_grid_is_shown(strip))
 		return FALSE;
-	count = map_entry_count();
 	if (!halo_ui_grid_can_step(&shape, side, map_list.strip.drag.offset, count))
 		return FALSE;
 	*x = halo_ui_grid_arrow_x(&shape, side, map_list.strip.drag.offset, halo_ui_grid_tiles(&shape, count), width,
@@ -3740,7 +3752,7 @@ short *ui_widget_port_strip_arrow_flash(struct widget_instance *strip)
 /* a click on a large arrow: the strip goes a column that way, as a tap on a peek does, the focus following */
 void ui_widget_port_strip_step(struct widget_instance *strip, int side)
 {
-	struct halo_ui_grid shape = halo_ui_map_grid();
+	struct halo_ui_grid shape = halo_ui_map_grid_for(map_entry_count());
 
 	if (map_grid_is_shown(strip) && halo_ui_grid_holds_focus(map_entry_count()))
 		halo_ui_grid_strip_step_toward(&shape, &map_list.strip, side, map_entry_count());
@@ -3755,7 +3767,7 @@ static void map_open(struct widget_instance *list, short entry)
 	map_list.chosen = (short)PIN(entry, 0, MAX(count - 1, 0));
 	if (map_grid(list))
 	{
-		struct halo_ui_grid shape = halo_ui_map_grid();
+		struct halo_ui_grid shape = halo_ui_map_grid_for(count);
 
 		halo_ui_grid_strip_reset(&shape, &map_list.strip, map_list.chosen, count);
 		map_grid_focus_list(list);

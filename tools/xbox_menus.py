@@ -1490,6 +1490,46 @@ def map_screen_layout(root, widgets, shared, bitmaps):
              back_to_content=True)
 
 
+def map_grid_tiles(root, grid, base, prefix, width, slots, art, picture):
+    """One shape of the map strip's tiles (map_tile_strip): `slots` tiles named `prefix`_tile_N, each `width` wide,
+    holding the picture `art`, its name over a shaded foot, the outlined box a map without a picture shows and the
+    empty slot's picture, and the shape's focus outline `prefix`_focus; all children of the strip `grid`. The art is
+    xbox_menu_art.map_grid_shapes' for the prefix."""
+    g = menu_geometry
+    small = r'ui\small_ui'
+    height = g.MAP_GRID_TILE_HEIGHT
+    shade = widget(root, base + '/map_grid_shade', width=width, height=g.MAP_GRID_LABEL_HEIGHT,
+                   bitmap=f'xbox/art/{prefix}_shade')
+    # (the name: whole, on one line or wrapped at words onto two, the last at the tile's foot (text_flags "bottom");
+    # a name longer than two lines ends in an ellipsis after its last word that fits: ui_widget.c's fit rule)
+    label = widget(root, base + '/map_grid_name', type='text', width=width - 10, height=g.MAP_GRID_NAME_HEIGHT,
+                   font=small, color=menu_geometry.TEXT_WHITE.upper().replace('#', '#FF'),
+                   text_flags='no_focus_test bottom')
+    # (a slot with no map, padding the page: menu_geometry MAP_EMPTY_SLOT_PICTURE, cropped as the map pictures are;
+    # the engine sets its frame, halo_ui_map_art.h)
+    empty = widget(root, base + '/map_grid_empty', width=width, height=height,
+                   bitmap=whole_map_bitmap_name(g.MAP_EMPTY_SLOT_PICTURE[0]), picture_width=picture.get('width'),
+                   picture_height=picture.get('height'))
+    bare = widget(root, base + '/map_grid_no_art', width=width, height=height, bitmap=f'xbox/art/{prefix}_no_art')
+    bare_name = widget(root, base + '/map_grid_no_art_name', type='text', width=width - 12, height=48, font=small,
+                       color=BLUE, align='center', text_flags='no_focus_test')
+    child(bare, bare_name.get('name'), x=6, y=(height - 48) // 2)
+    for slot in range(slots):
+        tile = widget(root, f'{base}/{prefix}_tile_{slot}', width=width, height=height)
+        for event in ('a', 'start'):
+            ET.SubElement(tile, 'on', event=event, run='emit custom activation event')
+        child(grid, tile.get('name'))
+        child(tile, art.get('name'))
+        child(tile, shade.get('name'), y=height - g.MAP_GRID_LABEL_HEIGHT)
+        child(tile, label.get('name'), x=5, y=height - g.MAP_GRID_NAME_HEIGHT - 4)
+        child(tile, bare.get('name'))
+        child(tile, empty.get('name'))
+    glow = xbox_menu_art.MAP_GRID_GLOW
+    focus = widget(root, f'{base}/{prefix}_focus', left=-glow, top=-glow, width=width + 2 * glow,
+                   height=height + 2 * glow, bitmap=f'xbox/art/{prefix}_focus')
+    child(grid, focus.get('name'))
+
+
 def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
     """The map picker's tile strip (menu_geometry MAP_GRID_*; the arithmetic is halo_ui_grid.h's, and the map list's
     code in menu_functions.c says which map each tile shows and where it is as the strip moves). The strip is one
@@ -1523,42 +1563,19 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
     picture = widgets[base + '/mp_map_right_pic']
     # (the disc's picture box is the part of its padded frame that holds the picture)
     assert picture.get('bitmap') == 'xbox/map/' + MAP_GRID_PICTURES.replace('\\', '/'), picture.get('bitmap')
+    # the narrow tiles: the disc's map pictures cropped to the tile's shape
     art = copy(picture.get('name'), base + '/map_grid_picture', left=0, top=0, width=g.MAP_GRID_TILE_WIDTH,
                bitmap=whole_map_bitmap_name(MAP_GRID_PICTURES),
                height=g.MAP_GRID_TILE_HEIGHT, picture_width=picture.get('width'),
                picture_height=picture.get('height'))
-    shade = widget(root, base + '/map_grid_shade', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_LABEL_HEIGHT,
-                   bitmap='xbox/art/map_grid_shade')
-    # (the name: whole, on one line or wrapped at words onto two, the last at the tile's foot (text_flags "bottom");
-    # a name longer than two lines ends in an ellipsis after its last word that fits: ui_widget.c's fit rule)
-    label = widget(root, base + '/map_grid_name', type='text', width=g.MAP_GRID_TILE_WIDTH - 10,
-                   height=g.MAP_GRID_NAME_HEIGHT, font=small,
-                   color=menu_geometry.TEXT_WHITE.upper().replace('#', '#FF'), text_flags='no_focus_test bottom')
-    # (a slot with no map, padding the page: menu_geometry MAP_EMPTY_SLOT_PICTURE, cropped as the map pictures are;
-    # the engine sets its frame, halo_ui_map_art.h)
-    empty = widget(root, base + '/map_grid_empty', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_TILE_HEIGHT,
-                   bitmap=whole_map_bitmap_name(g.MAP_EMPTY_SLOT_PICTURE[0]), picture_width=picture.get('width'),
-                   picture_height=picture.get('height'))
-    bare = widget(root, base + '/map_grid_no_art', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_TILE_HEIGHT,
-                  bitmap='xbox/art/map_grid_no_art')
-    bare_name = widget(root, base + '/map_grid_no_art_name', type='text', width=g.MAP_GRID_TILE_WIDTH - 12,
-                       height=48, font=small, color=BLUE, align='center', text_flags='no_focus_test')
-    child(bare, bare_name.get('name'), x=6, y=(g.MAP_GRID_TILE_HEIGHT - 48) // 2)
-    for slot in range(g.MAP_GRID_SLOTS):
-        tile = widget(root, f'{base}/map_grid_tile_{slot}', width=g.MAP_GRID_TILE_WIDTH,
-                      height=g.MAP_GRID_TILE_HEIGHT)
-        for event in ('a', 'start'):
-            ET.SubElement(tile, 'on', event=event, run='emit custom activation event')
-        child(grid, tile.get('name'))
-        child(tile, art.get('name'))
-        child(tile, shade.get('name'), y=g.MAP_GRID_TILE_HEIGHT - g.MAP_GRID_LABEL_HEIGHT)
-        child(tile, label.get('name'), x=5, y=g.MAP_GRID_TILE_HEIGHT - g.MAP_GRID_NAME_HEIGHT - 4)
-        child(tile, bare.get('name'))
-        child(tile, empty.get('name'))
-    glow = xbox_menu_art.MAP_GRID_GLOW
-    focus = widget(root, base + '/map_grid_focus', left=-glow, top=-glow, width=g.MAP_GRID_TILE_WIDTH + 2 * glow,
-                   height=g.MAP_GRID_TILE_HEIGHT + 2 * glow, bitmap='xbox/art/map_grid_focus')
-    child(grid, focus.get('name'))
+    map_grid_tiles(root, grid, base, 'map_grid', g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_SLOTS, art, picture)
+    # the wide tiles a short list shows (menu_geometry MAP_GRID_WIDE_*): the 2:1 rendered pictures the server
+    # browser's preview shows (the engine sets each map's, custom_edition_maps.c), cropped to the wide tile's shape;
+    # the same leaf names under their own path, so the list's code fills either set the same way
+    wide_art = widget(root, base + '/wide/map_grid_picture', width=g.MAP_GRID_WIDE_TILE_WIDTH,
+                      height=g.MAP_GRID_TILE_HEIGHT, bitmap='xbox/browser/preview_mp')
+    map_grid_tiles(root, grid, base + '/wide', 'map_grid_wide', g.MAP_GRID_WIDE_TILE_WIDTH, g.MAP_GRID_WIDE_SLOTS,
+                   wide_art, picture)
     # the focused map's name, facts and description, under the strip: lines of text, children of the list as its scroll
     # arrows are (a child with children of its own would be a row on the list's pitch)
     name = widget(root, base + '/map_grid_info_name', type='text', left=g.MAP_GRID_X, top=g.MAP_GRID_INFO_Y,

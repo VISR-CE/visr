@@ -377,6 +377,15 @@
 	<bitmap name="xbox/art/map_grid_shade">
 		<frame png="xbox/art/map_grid_shade.png" width="130" height="48" x="0" y="0" />
 	</bitmap>
+	<bitmap name="xbox/art/map_grid_wide_focus">
+		<frame png="xbox/art/map_grid_wide_focus.png" width="211" height="112" x="0" y="0" />
+	</bitmap>
+	<bitmap name="xbox/art/map_grid_wide_no_art">
+		<frame png="xbox/art/map_grid_wide_no_art.png" width="195" height="96" x="0" y="0" />
+	</bitmap>
+	<bitmap name="xbox/art/map_grid_wide_shade">
+		<frame png="xbox/art/map_grid_wide_shade.png" width="195" height="48" x="0" y="0" />
+	</bitmap>
 	<bitmap name="xbox/bitmaps/row_36/option_bkds">
 		<frame png="pictures/shell/bitmaps/option_bkds__0.png" width="512" height="48" map="ui\shell\bitmaps\option_bkds" index="0" y="-1" />
 		<frame png="pictures/shell/bitmaps/option_bkds__1.png" width="512" height="44" map="ui\shell\bitmaps\option_bkds" index="1" />

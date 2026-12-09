@@ -34,6 +34,9 @@ ROOT = Path(__file__).resolve().parents[1]
 MENUS = ROOT / 'port/assets/menus'
 BASE = 'xbox/main_menu/multiplayer_type_select/mp_map_select'
 LIST = BASE + '/mp_map_select_list_2'
+# the strip's tile shapes (menu_geometry MAP_GRID_*): (path, name prefix, tile width, tiles), in the strip's order
+SHAPES = [(BASE, 'map_grid', g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_SLOTS),
+          (BASE + '/wide', 'map_grid_wide', g.MAP_GRID_WIDE_TILE_WIDTH, g.MAP_GRID_WIDE_SLOTS)]
 
 
 def roots():
@@ -96,8 +99,10 @@ def test_the_strip_is_its_frame_and_holds_the_tiles_the_arithmetic_shows():
     assert box(grid) == (g.MAP_GRID_X - g.MAP_GRID_PEEK, g.MAP_GRID_Y,
                          g.MAP_GRID_X + g.MAP_GRID_WIDTH + g.MAP_GRID_PEEK, g.MAP_GRID_Y + g.MAP_GRID_HEIGHT)
     children = [c.get('widget') for c in grid.findall('child')]
-    tiles = [f'{BASE}/map_grid_tile_{slot}' for slot in range(g.MAP_GRID_SLOTS)]
-    assert children == tiles + [BASE + '/map_grid_focus']
+    expected = []
+    for base, prefix, _, slots in SHAPES:
+        expected += [f'{base}/{prefix}_tile_{slot}' for slot in range(slots)] + [f'{base}/{prefix}_focus']
+    assert children == expected
     # (the engine places them each frame: a place in the file would be a second copy of the arithmetic)
     assert all(c.get('x') is None and c.get('y') is None for c in grid.findall('child'))
     # every column that can have a part in the frame has a tile for each of its rows
@@ -114,26 +119,31 @@ def test_the_strip_is_its_frame_and_holds_the_tiles_the_arithmetic_shows():
     assert 'tabs_children' not in rows.get('flags', '')
 
 
+def test_the_wide_shape_is_a_short_lists_option_of_the_same_strip():
+    """the grid option (halo_ui_grid.h halo_ui_map_grid_for, run by the probe below): a list of at most
+    MAP_GRID_WIDE_MAX_ENTRIES maps shows tiles 1.5x as wide, in the same rows and height, in the same frame with the
+    same left edge (the wider tiles' columns end at another place, so the right peek is what the frame has left)"""
+    assert 2 * g.MAP_GRID_WIDE_TILE_WIDTH == 3 * g.MAP_GRID_TILE_WIDTH
+    assert g.MAP_GRID_WIDE_MAX_ENTRIES == 10
+    assert g.MAP_GRID_WIDE_COLUMNS * g.MAP_GRID_ROWS <= g.MAP_GRID_WIDE_MAX_ENTRIES <= g.MAP_GRID_WIDE_SLOTS
+    wide_whole = g.MAP_GRID_WIDE_COLUMNS * (g.MAP_GRID_WIDE_TILE_WIDTH + g.MAP_GRID_GAP) - g.MAP_GRID_GAP
+    assert g.MAP_GRID_WIDE_WIDTH == wide_whole
+    assert (g.MAP_GRID_PEEK + g.MAP_GRID_WIDE_WIDTH + g.MAP_GRID_WIDE_PEEK_FAR ==
+            g.MAP_GRID_PEEK + g.MAP_GRID_WIDTH + g.MAP_GRID_PEEK)
+    assert set(xbox_menu_art.map_grid_tile_shapes()) == {prefix for _, prefix, _, _ in SHAPES}
+
+
 def test_a_tile_is_a_tap_target_with_a_cropped_picture_and_art_of_its_size():
+    for shape in SHAPES:
+        check_tile_shape(*shape)
     all_widgets = widgets()
     bitmaps = {b.get('name'): b for root in roots() for b in root.iter('bitmap')}
-    size = (str(g.MAP_GRID_TILE_WIDTH), str(g.MAP_GRID_TILE_HEIGHT))
-    assert min(g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_TILE_HEIGHT) >= g.COMFORTABLE_PITCH
-    for slot in range(g.MAP_GRID_SLOTS):
-        tile = all_widgets[f'{BASE}/map_grid_tile_{slot}']
-        assert (tile.get('width'), tile.get('height')) == size
-        assert {on.get('event'): on.get('run') for on in tile.findall('on')} == {
-            'a': 'emit custom activation event', 'start': 'emit custom activation event'}
-        parts = {c.get('widget').rsplit('/', 1)[-1]: c for c in tile.findall('child')}
-        assert list(parts) == ['map_grid_picture', 'map_grid_shade', 'map_grid_name', 'map_grid_no_art',
-                               'map_grid_empty']
-        # the shade is the tile's foot, and the name is on it
-        shade = all_widgets[BASE + '/map_grid_shade']
-        assert int(parts['map_grid_shade'].get('y')) + int(shade.get('height')) == g.MAP_GRID_TILE_HEIGHT
-        name = all_widgets[BASE + '/map_grid_name']
-        assert int(parts['map_grid_name'].get('y')) >= int(parts['map_grid_shade'].get('y'))
-        assert int(parts['map_grid_name'].get('y')) + int(name.get('height')) <= g.MAP_GRID_TILE_HEIGHT
-        assert int(parts['map_grid_name'].get('x')) + int(name.get('width')) <= g.MAP_GRID_TILE_WIDTH
+    # the wide tiles show the 2:1 rendered pictures the server browser's preview shows, the engine setting each map's
+    wide = all_widgets[BASE + '/wide/map_grid_picture']
+    assert box(wide) == (0, 0, g.MAP_GRID_WIDE_TILE_WIDTH, g.MAP_GRID_TILE_HEIGHT)
+    frame = bitmaps[wide.get('bitmap')].find('frame')
+    # (the stand-in frame the engine replaces is the disc's 541x271 box; the rendered pictures are 512x256)
+    assert abs(int(frame.get('width')) / int(frame.get('height')) - 2) < 0.01
     picture = all_widgets[BASE + '/map_grid_picture']
     assert box(picture) == (0, 0, g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_TILE_HEIGHT)
     # the picture's part of the disc's frame is the box the disc's own screen shows it in
@@ -145,24 +155,47 @@ def test_a_tile_is_a_tap_target_with_a_cropped_picture_and_art_of_its_size():
     frame = bitmaps[picture.get('bitmap')].find('frame')
     assert int(picture.get('picture_width')) <= int(frame.get('width'))
     assert int(picture.get('picture_height')) <= int(frame.get('height'))
+    assert set(xbox_menu_art.map_grid_shapes()) == {
+        prefix + leaf for _, prefix, _, _ in SHAPES for leaf in ('_focus', '_no_art', '_shade')}
+
+
+def check_tile_shape(base, prefix, width, slots):
+    all_widgets = widgets()
+    bitmaps = {b.get('name'): b for root in roots() for b in root.iter('bitmap')}
+    size = (str(width), str(g.MAP_GRID_TILE_HEIGHT))
+    assert min(width, g.MAP_GRID_TILE_HEIGHT) >= g.COMFORTABLE_PITCH
+    for slot in range(slots):
+        tile = all_widgets[f'{base}/{prefix}_tile_{slot}']
+        assert (tile.get('width'), tile.get('height')) == size
+        assert {on.get('event'): on.get('run') for on in tile.findall('on')} == {
+            'a': 'emit custom activation event', 'start': 'emit custom activation event'}
+        parts = {c.get('widget').rsplit('/', 1)[-1]: c for c in tile.findall('child')}
+        assert list(parts) == ['map_grid_picture', 'map_grid_shade', 'map_grid_name', 'map_grid_no_art',
+                               'map_grid_empty']
+        # the shade is the tile's foot, and the name is on it
+        shade = all_widgets[base + '/map_grid_shade']
+        assert int(parts['map_grid_shade'].get('y')) + int(shade.get('height')) == g.MAP_GRID_TILE_HEIGHT
+        name = all_widgets[base + '/map_grid_name']
+        assert int(parts['map_grid_name'].get('y')) >= int(parts['map_grid_shade'].get('y'))
+        assert int(parts['map_grid_name'].get('y')) + int(name.get('height')) <= g.MAP_GRID_TILE_HEIGHT
+        assert int(parts['map_grid_name'].get('x')) + int(name.get('width')) <= width
     # the strip's own art is drawn at the size it was drawn for (4x pictures, placed at their size in units)
     glow = xbox_menu_art.MAP_GRID_GLOW
     expected = {
-        'map_grid_focus': (g.MAP_GRID_TILE_WIDTH + 2 * glow, g.MAP_GRID_TILE_HEIGHT + 2 * glow),
-        'map_grid_no_art': (g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_TILE_HEIGHT),
-        'map_grid_shade': (g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_LABEL_HEIGHT),
+        f'{prefix}_focus': (width + 2 * glow, g.MAP_GRID_TILE_HEIGHT + 2 * glow),
+        f'{prefix}_no_art': (width, g.MAP_GRID_TILE_HEIGHT),
+        f'{prefix}_shade': (width, g.MAP_GRID_LABEL_HEIGHT),
     }
-    assert set(xbox_menu_art.map_grid_shapes()) == set(expected)
     for name, (width, height) in expected.items():
-        widget = all_widgets[f'{BASE}/{name}']
+        widget = all_widgets[f'{base}/{name}' if name.endswith('_focus') else f'{base}/map_grid' + name[len(prefix):]]
         assert (int(widget.get('width')), int(widget.get('height'))) == (width, height), name
         frame = bitmaps[widget.get('bitmap')].find('frame')
         assert (int(frame.get('width')), int(frame.get('height'))) == (width, height), name
         assert (frame.get('x'), frame.get('y')) == ('0', '0'), name
         assert menu_png.size(str(MENUS / frame.get('png'))) == (4 * width, 4 * height), name
     # the outline surrounds the tile it is moved to
-    focus = all_widgets[BASE + '/map_grid_focus']
-    assert box(focus) == (-glow, -glow, g.MAP_GRID_TILE_WIDTH + glow, g.MAP_GRID_TILE_HEIGHT + glow)
+    focus = all_widgets[f'{base}/{prefix}_focus']
+    assert box(focus) == (-glow, -glow, width + glow, g.MAP_GRID_TILE_HEIGHT + glow)
 
 
 def test_the_info_lines_words_are_catalog_strings():
@@ -232,7 +265,7 @@ def test_only_the_tiles_pictures_take_the_whole_of_a_maps_bitmap():
         assert len(frames) == 1 and frames[0].get('map') and frames[0].get('png'), bitmap.get('name')
     names = {b.get('name') for b in whole}
     users = {name for name, widget in widgets().items() if widget.get('bitmap') in names}
-    assert users == {BASE + '/map_grid_picture', BASE + '/map_grid_empty'}, users
+    assert users == {BASE + '/map_grid_picture', BASE + '/map_grid_empty', BASE + '/wide/map_grid_empty'}, users
 
 
 def test_the_strip_draws_a_full_page_and_placeholders_are_not_items():

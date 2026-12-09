@@ -5,7 +5,9 @@ A strip of tiles in a few rows that scrolls sideways a column at a time: the
 map picker's. Items fill the strip column by column, so item 0 is the first
 column's top tile and item `rows` the next column's. `columns` whole columns
 show; the column beside them at either end peeks `peek` units into the strip's
-frame, where the carousel's edge fade takes it out (halo_ui_carousel.h).
+frame, where the carousel's edge fade takes it out (halo_ui_carousel.h). A strip
+whose whole columns do not fill its frame peeks further on the right
+(`peek_far`), so a shape with wider tiles keeps the same frame and left edge.
 
 Pure arithmetic in menu units, shared by the menus and the probes. Scroll is
 how far the strip has moved, in units: one column is halo_ui_grid_pitch_x.
@@ -37,6 +39,8 @@ struct halo_ui_grid
 	/* how far a column beside the whole ones shows */
 	float peek;
 	int rows, columns;
+	/* how far the column right of the whole ones shows, where that differs from `peek` (0: the same) */
+	float peek_far;
 };
 
 struct halo_ui_grid_rect
@@ -50,15 +54,43 @@ static inline struct halo_ui_grid halo_ui_map_grid(void)
 	{
 		(float)MENU_MAP_GRID_X, (float)MENU_MAP_GRID_Y,
 		(float)MENU_MAP_GRID_TILE_WIDTH, (float)MENU_MAP_GRID_TILE_HEIGHT, (float)MENU_MAP_GRID_GAP,
-		(float)MENU_MAP_GRID_PEEK, MENU_MAP_GRID_ROWS, MENU_MAP_GRID_COLUMNS
+		(float)MENU_MAP_GRID_PEEK, MENU_MAP_GRID_ROWS, MENU_MAP_GRID_COLUMNS, 0.0f
 	};
 	return grid;
+}
+
+/* The map picker's wide shape: the same rows and frame, tiles half again as wide, for a short list. */
+static inline struct halo_ui_grid halo_ui_map_grid_wide(void)
+{
+	struct halo_ui_grid grid = halo_ui_map_grid();
+	grid.tile_width = (float)MENU_MAP_GRID_WIDE_TILE_WIDTH;
+	grid.columns = MENU_MAP_GRID_WIDE_COLUMNS;
+	grid.peek_far = (float)MENU_MAP_GRID_WIDE_PEEK_FAR;
+	return grid;
+}
+
+/* whether a list of `count` maps shows as wide tiles: MENU_MAP_GRID_WIDE_MAX_ENTRIES or fewer */
+static inline int halo_ui_map_grid_is_wide(int count)
+{
+	return count <= MENU_MAP_GRID_WIDE_MAX_ENTRIES;
+}
+
+/* the map picker's shape for a list of `count` maps */
+static inline struct halo_ui_grid halo_ui_map_grid_for(int count)
+{
+	return halo_ui_map_grid_is_wide(count) ? halo_ui_map_grid_wide() : halo_ui_map_grid();
 }
 
 static inline int halo_ui_grid_valid(struct halo_ui_grid const *grid)
 {
 	return grid->rows > 0 && grid->columns > 0 && grid->tile_width > 0.0f && grid->tile_height > 0.0f &&
-		grid->gap >= 0.0f && grid->peek >= 0.0f;
+		grid->gap >= 0.0f && grid->peek >= 0.0f && grid->peek_far >= 0.0f;
+}
+
+/* the right-hand peek: `peek_far` where a shape sets one, else `peek` */
+static inline float halo_ui_grid_peek_right(struct halo_ui_grid const *grid)
+{
+	return grid->peek_far > 0.0f ? grid->peek_far : grid->peek;
 }
 
 static inline float halo_ui_grid_pitch_x(struct halo_ui_grid const *grid)
@@ -126,7 +158,8 @@ static inline int halo_ui_grid_column_count(struct halo_ui_grid const *grid, int
 static inline int halo_ui_grid_slots(struct halo_ui_grid const *grid)
 {
 	float pitch = halo_ui_grid_pitch_x(grid);
-	float reach = (float)grid->columns * pitch - grid->gap + 2.0f * grid->peek + grid->tile_width;
+	float reach = (float)grid->columns * pitch - grid->gap + grid->peek + halo_ui_grid_peek_right(grid) +
+		grid->tile_width;
 	return pitch > 0.0f ? (int)ceilf(reach / pitch) * grid->rows : 0;
 }
 
@@ -146,7 +179,7 @@ static inline struct halo_ui_grid_rect halo_ui_grid_frame(struct halo_ui_grid co
 {
 	struct halo_ui_grid_rect rect = halo_ui_grid_whole(grid);
 	rect.x -= grid->peek;
-	rect.width += 2.0f * grid->peek;
+	rect.width += grid->peek + halo_ui_grid_peek_right(grid);
 	return rect;
 }
 
@@ -260,7 +293,7 @@ static inline void halo_ui_grid_visible_columns(struct halo_ui_grid const *grid,
 	pitch = halo_ui_grid_pitch_x(grid);
 	/* (a column's right edge is past the frame's left, and its left edge before the frame's right) */
 	low = (int)floorf((scroll - grid->peek - grid->tile_width) / pitch) + 1;
-	high = (int)ceilf((scroll + (float)grid->columns * pitch - grid->gap + grid->peek) / pitch);
+	high = (int)ceilf((scroll + (float)grid->columns * pitch - grid->gap + halo_ui_grid_peek_right(grid)) / pitch);
 	*begin = low < 0 ? 0 : low > columns ? columns : low;
 	*end = high < 0 ? 0 : high > columns ? columns : high;
 }

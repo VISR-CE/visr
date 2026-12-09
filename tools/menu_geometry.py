@@ -451,6 +451,17 @@ MAP_GRID_HEIGHT = MAP_GRID_ROWS * (MAP_GRID_TILE_HEIGHT + MAP_GRID_GAP) - MAP_GR
 # tiles the engine places: every column that can have a part inside the strip's frame while it moves
 MAP_GRID_SLOTS = math.ceil((MAP_GRID_WIDTH + 2 * MAP_GRID_PEEK + MAP_GRID_TILE_WIDTH)
                            / (MAP_GRID_TILE_WIDTH + MAP_GRID_GAP)) * MAP_GRID_ROWS
+# The wide shape, for a short list (MAP_GRID_WIDE_MAX_ENTRIES or fewer maps): the same two rows of tiles 1.5 times as
+# wide (the picture cropped to about 2:1 from the 512x256 wide picture), MAP_GRID_WIDE_COLUMNS whole columns from
+# MAP_GRID_X. The column past them peeks MAP_GRID_WIDE_PEEK_FAR units, so the strip's frame is the same as the narrow
+# shape's: only the tiles differ.
+MAP_GRID_WIDE_MAX_ENTRIES = 10
+MAP_GRID_WIDE_TILE_WIDTH, MAP_GRID_WIDE_COLUMNS = MAP_GRID_TILE_WIDTH * 3 // 2, 2
+MAP_GRID_WIDE_WIDTH = MAP_GRID_WIDE_COLUMNS * (MAP_GRID_WIDE_TILE_WIDTH + MAP_GRID_GAP) - MAP_GRID_GAP
+MAP_GRID_WIDE_PEEK_FAR = MAP_GRID_WIDTH + MAP_GRID_PEEK - MAP_GRID_WIDE_WIDTH
+MAP_GRID_WIDE_SLOTS = math.ceil((MAP_GRID_WIDE_WIDTH + MAP_GRID_PEEK + MAP_GRID_WIDE_PEEK_FAR + MAP_GRID_WIDE_TILE_WIDTH)
+                                / (MAP_GRID_WIDE_TILE_WIDTH + MAP_GRID_GAP)) * MAP_GRID_ROWS
+assert MAP_GRID_WIDE_PEEK_FAR >= MAP_GRID_PEEK, "the wide shape's far peek shows at least a narrow peek"
 # a tile's name: at most MAP_GRID_NAME_LINES lines of the small font (20 units a line), the last at the tile's foot
 MAP_GRID_NAME_LINES = 2
 MAP_GRID_NAME_HEIGHT = MAP_GRID_NAME_LINES * 20
@@ -548,6 +559,11 @@ HEADER_VALUES = (
     ('MENU_MAP_GRID_Y', MAP_GRID_Y, "the map tile strip's first row"),
     ('MENU_MAP_GRID_PEEK', MAP_GRID_PEEK, 'how far a column beside the whole ones shows, fading out'),
     ('MENU_MAP_GRID_SLOTS', MAP_GRID_SLOTS, 'the tiles the engine places: every column that can show in the frame'),
+    ('MENU_MAP_GRID_WIDE_MAX_ENTRIES', MAP_GRID_WIDE_MAX_ENTRIES, 'the most maps the strip shows as wide tiles'),
+    ('MENU_MAP_GRID_WIDE_TILE_WIDTH', MAP_GRID_WIDE_TILE_WIDTH, "a wide tile's width"),
+    ('MENU_MAP_GRID_WIDE_COLUMNS', MAP_GRID_WIDE_COLUMNS, 'the whole columns of wide tiles in view'),
+    ('MENU_MAP_GRID_WIDE_PEEK_FAR', MAP_GRID_WIDE_PEEK_FAR, 'how far the column past the wide ones shows'),
+    ('MENU_MAP_GRID_WIDE_SLOTS', MAP_GRID_WIDE_SLOTS, 'the wide tiles the engine places'),
     ('MENU_MAP_UNKNOWN_FRAME', MAP_UNKNOWN_PICTURE[1], "a map with no picture: the map pictures' unknown-map frame"),
     ('MENU_MAP_EMPTY_SLOT_FRAME', MAP_EMPTY_SLOT_PICTURE[1], "a slot with no map: the gametype pictures' unknown frame"),
     ('MENU_CHIP_FRAME_DISABLED', CHIP_FRAME_DISABLED, "a chip's disabled frame (rest 0, selected 1, focused + 2)"),
