@@ -4404,18 +4404,6 @@ static boolean chip_row_enter(struct widget_instance *row)
 	return TRUE;
 }
 
-/* The focus held on the first shown group's selected tab, dead row or not: when neither the row nor its content can take
-the focus (no disc and no custom maps), it has to be somewhere. */
-static void chip_row_hold(struct widget_instance *row)
-{
-	struct chip_binding *binding = chip_binding_of(row);
-	int group = binding ? halo_ui_chip_hold_group(binding->state) : -1;
-	struct widget_instance *member = group >= 0 ? chip_member_at(row, group, binding->state->group[group].selected) : NULL;
-
-	if (member)
-		focus_chain(member);
-}
-
 /* Down from the row: its content takes the focus on its current item (the owner's answer); a chip row under it is
 entered, or passed through when dead. FALSE when nothing below can take it: the focus stays on the row. */
 static boolean chip_row_leave(struct widget_instance *row)
@@ -8236,11 +8224,6 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port chip row leave"))
 		{
 			chip_row_leave(chip_row_holding(widget));
-			return TRUE;
-		}
-		else if (!strcmp(name, "port chip row up"))
-		{
-			chip_row_up(chip_row_holding(widget));
 			return TRUE;
 		}
 		else if (!strcmp(name, "port browser detail left"))

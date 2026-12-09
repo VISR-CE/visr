@@ -481,7 +481,7 @@ static char const *const port_function_names[] =
 	"port setting preview", "port setting revert",
 	"port controls init", "port controls defaults",
 	/* (a chip row's, LAYOUTS.md "chip row") */
-	"port chip select", "port chip row leave", "port chip row up",
+	"port chip select", "port chip row leave",
 };
 
 /* the PC version's game data functions that the Xbox's have not, from

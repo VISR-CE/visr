@@ -559,7 +559,7 @@ int main(void)
     lobby_browser.count=0; focus_chain(&chips[0]);
     assert(!chip_row_leave(&sections[0]));
     assert(screen.focused_child==&sections[0] && sections[0].focused_child==&chips[0]);
-    (void)chip_row_hold; (void)chip_row_holding;   /* (the map pickers' and the row events') */
+    (void)chip_row_holding;   /* (the map pickers' and the row events') */
     return 0;
 }
 """
