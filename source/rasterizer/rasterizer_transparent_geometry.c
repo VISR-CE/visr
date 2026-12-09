@@ -92,6 +92,7 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox_state.h"
 #include "shaders/shader_definitions.h"
 #include "shaders/shaders.h"
+#include "draw_layers.h" /* port/linux/game: the first-person layers */
 
 /* ---------- constants */
 
@@ -100,6 +101,8 @@ enum
 	_shader_type_transparent_water = 7,
 	_rasterizer_geometry_first_person_bit = 7,
 	_rasterizer_target_render_primary = 0,
+	/* render_model_effect's type for active camouflage, whose shader reads the scene behind it */
+	_render_model_effect_type_active_camouflage = 1,
 };
 
 /* ---------- macros */
@@ -114,7 +117,10 @@ struct transparent_geometry_group
 	long object_index;
 	long source_object_index;
 	struct shader *shader;
-	byte opaque10[0x44];
+	byte opaque10[4];
+	/* the group's model effect (rasterizer_model_types.h's render_model_effect) starts at 0x14 with its type */
+	short effect_type;
+	byte opaque16[0x3E];
 	long dynamic_vertex_buffer_index;
 	struct vertex_buffer const *vertex_buffer;
 	byte opaque5c[0x14];
@@ -136,6 +142,8 @@ typedef char transparent_geometry_group_source_object_index_offset_assert[
 	offsetof(struct transparent_geometry_group, source_object_index) == 0x8 ? 1 : -1];
 typedef char transparent_geometry_group_shader_offset_assert[
 	offsetof(struct transparent_geometry_group, shader) == 0xC ? 1 : -1];
+typedef char transparent_geometry_group_effect_type_offset_assert[
+	offsetof(struct transparent_geometry_group, effect_type) == 0x14 ? 1 : -1];
 typedef char transparent_geometry_group_dynamic_vertex_buffer_index_offset_assert[
 	offsetof(struct transparent_geometry_group, dynamic_vertex_buffer_index) == 0x54 ? 1 : -1];
 typedef char transparent_geometry_group_vertex_buffer_offset_assert[
@@ -596,9 +604,17 @@ void rasterizer_transparent_geometry_draw(
 					!first_person_flag);
 			}
 
+			/* port: the first-person weapon's transparent parts and the particles on it (the muzzle flash) are the
+			gun's layer (draw_layers.h). A camouflaged group's shader reads the scene behind it, so it gets its own
+			layer. The group's draw also makes the object's second-list groups, right after its last camouflage group
+			(rasterizer_xbox_transparent_geometry.c): they land in the same layer, in that order */
+			halo_draw_layer(TEST_FLAG(group->geometry_flags, _rasterizer_geometry_first_person_bit) ?
+				halo_draw_layer_gun(group->effect_type == _render_model_effect_type_active_camouflage) :
+				HALO_DRAW_LAYER_SCENE);
 			rasterizer_transparent_geometry_group_draw(group, FALSE);
 			transparent_geometry_group_index++;
 		}
+		halo_draw_layer(HALO_DRAW_LAYER_SCENE);
 
 		if (!water && global_window_parameters.window_index != NONE)
 		{

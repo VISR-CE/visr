@@ -71,6 +71,7 @@ brings bars in for titles (cinematics.c), following the held film.
 #include "../src/halo_stereo_window.h"
 #include "../src/halo_stereo_cutscene.h"
 #include "../src/halo_spatial.h"
+#include "draw_layers.h"
 
 /* port/linux/src/port_config.c */
 const char *config_string(const char *name);
@@ -1917,6 +1918,8 @@ int halo_stereo_eye_unzoomed(void)
 
 void halo_stereo_zoom_overlay(int on)
 {
+	/* the scope's overlay is the screen's layer (draw_layers.h) */
+	halo_draw_layer(on ? HALO_DRAW_LAYER_OVERLAY : HALO_DRAW_LAYER_SCENE);
 	if (on) {
 		if (zoom_frame && stereo_layer == HALO_STEREO_LAYER_HUD) {
 			stereo_layer = HALO_STEREO_LAYER_ZOOM;

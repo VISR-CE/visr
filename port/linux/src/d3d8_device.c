@@ -29,6 +29,7 @@ Conventions carried over from the Xbox:
 #include "hdr_light.h"
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
 #include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
+#include "../game/draw_layers.h" /* the draw layers the game tags, defined here */
 #include "quad_ranges.h"
 #include "vertical_blank_clock.h"
 #include "frame_hold.h"
@@ -7746,6 +7747,34 @@ counts the conversions */
 
 static DWORD draw_uniform_inputs[DRAW_UNIFORM_INPUT_COUNT];
 static struct gpu_uniforms draw_uniforms;
+
+/* the layer the following draws belong to (draw_layers.h): kept at the scene's in a frame that is not tagged, so such
+a frame draws exactly as it would without the tags. The batch so far is drawn in the layer it was made in */
+int halo_draw_layers_frame(void)
+{
+	return 0;
+}
+
+int halo_draw_layers_camouflage(void)
+{
+	return 0;
+}
+
+unsigned int halo_draw_layer_now(void)
+{
+	return draw_uniforms.layer;
+}
+
+void halo_draw_layer(unsigned int layer)
+{
+	if (!halo_draw_layers_frame())
+		layer = 0;
+	if (draw_uniforms.layer == layer)
+		return;
+	IMMEDIATE_FLUSH();
+	draw_uniforms.layer = layer;
+	draw_uniforms.serial++;
+}
 
 /* the pixel shader key of the render state as set: the part that does not
 depend on the bound textures (pixel_key_begin), then the part that follows

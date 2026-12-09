@@ -93,6 +93,7 @@ symbols in this file:
 #include <stdio.h>
 #include <math.h>
 #include "draw_roles.h" /* port/linux/game: the HDR phase's role */
+#include "draw_layers.h" /* port/linux/game: the albedo pass under the first-person flashlight */
 #include "hdr_api.h" /* port/linux/game: HDR light sources' light cap */
 
 /* ---------- constants */
@@ -517,7 +518,11 @@ static void render_window(
 
 		/* port: HDR light sources: the lights' sum held at the present limit before the textures multiply it */
 		rasterizer_hdr_light_cap();
+		/* port: the textures that multiply the light the first-person flashlight left are its albedo layer */
+		if (lights_fp_flashlight_drawn)
+			halo_draw_layer(HALO_DRAW_LAYER_ALBEDO);
 		structure_render_diffuse_texture();
+		halo_draw_layer(HALO_DRAW_LAYER_SCENE);
 
 		rasterizer_decals_begin(_decal_layer_primary);
 		for (rendered_cluster_index = 0;

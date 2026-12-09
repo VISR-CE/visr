@@ -270,8 +270,12 @@ struct gpu_uniforms
 {
 	GPU_UNIFORMS(GPU_UNIFORM_FIELD)
 	uint32_t serial;
-	uint32_t pad[3];
+	/* the layer of the frame the draw belongs to (draw_layers.h's HALO_DRAW_LAYER_*); 0, the scene, unless the
+	frame is tagged */
+	uint32_t layer;
+	uint32_t pad[2];
 };
+_Static_assert(sizeof(struct gpu_uniforms) % 16 == 0, "gpu_uniforms is uploaded in 16-byte rows");
 
 /* ---------- draw state (the spec's draw packet, filled in sub-step e) */
 

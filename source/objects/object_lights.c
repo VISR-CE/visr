@@ -1811,6 +1811,7 @@ static void light_get_bounding_sphere(
 #include "light_render_selection.h"
 #include "traced_shadow_casters.h" /* port/linux/game */
 #include "draw_roles.h" /* port/linux/game */
+#include "draw_layers.h" /* port/linux/game */
 #include "light_visibility.h"
 
 /* (light_visibility.h's owner types are object_types.h's) */
@@ -2147,6 +2148,9 @@ static boolean lights_select_level(unsigned char *diffuse, unsigned char *specul
 	return TRUE;
 }
 
+/* port: this view's own flashlight was drawn into its layer (draw_layers.h); render.c tags the albedo pass after it */
+int lights_fp_flashlight_drawn;
+
 void lights_render_diffuse(
 	void)
 {
@@ -2157,6 +2161,7 @@ void lights_render_diffuse(
 	static unsigned long views, total, weapons, retained;
 	unsigned long view_total = 0, view_weapons = 0, view_retained = 0;
 
+	lights_fp_flashlight_drawn = FALSE;
 	rasterizer_environment_diffuse_lights_begin();
 	if (should_render_lights())
 	{
@@ -2206,12 +2211,26 @@ void lights_render_diffuse(
 					light_visibility_next(path, strength);
 					light_visibility_pending.rasterizer_light_index = light->rasterizer_light_index;
 				}
-				structure_render_diffuse_light(
-					light->rasterizer_light_index,
-					&center,
-					radius,
-					cluster_count,
-					skip_clusters ? NULL : cluster_indices);
+				{
+					/* port: the first local player's own flashlight on the level is its own layer (draw_layers.h);
+					objects keep it in their own draws */
+					boolean own = render.local_player_index==0 && halo_draw_layers_frame() &&
+						TEST_FLAG(light->flags, _point_light_attached_to_first_person_weapon_bit);
+
+					if (own)
+					{
+						lights_fp_flashlight_drawn = TRUE;
+						halo_draw_layer(HALO_DRAW_LAYER_FLASHLIGHT);
+					}
+					structure_render_diffuse_light(
+						light->rasterizer_light_index,
+						&center,
+						radius,
+						cluster_count,
+						skip_clusters ? NULL : cluster_indices);
+					if (own)
+						halo_draw_layer(HALO_DRAW_LAYER_SCENE);
+				}
 			}
 		}
 	}
