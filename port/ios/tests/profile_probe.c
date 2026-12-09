@@ -504,11 +504,12 @@ static void check_shipped(const char *shipped)
 		!strcmp(profile.model_file, "apple-tv-4k-3rd.toml"));
 	/* Vision Pro: the headset sweep's values, which are the built-in defaults too, SMAA, and full rate up to 48
 	players (the warnings' threshold, measured on the M2 headset; the class profile carries it for newer headsets
-	too, so both layers set it: 9 values) */
+	too, so both layers set it; both layers also keep flashlight shadows off until a stereo check passes: 11 values) */
 	profile = resolve(shipped, device("visionos", "RealityDevice14,1", "", 8), NULL, "");
 	assert(has(&profile, "display.render_quality", "0.6") && has(&profile, "display.foveation", "true"));
-	assert(!strcmp(profile.model_file, "vision-pro-m2.toml") && profile.count == 9 && has(&profile, "display.anti_aliasing", "smaa") &&
-		has(&profile, "display.renderer", "metal") && has(&profile, "network.full_rate_players", "48"));
+	assert(!strcmp(profile.model_file, "vision-pro-m2.toml") && profile.count == 11 && has(&profile, "display.anti_aliasing", "smaa") &&
+		has(&profile, "display.renderer", "metal") && has(&profile, "network.full_rate_players", "48") &&
+		has(&profile, "display.flashlight_shadows", "0"));
 	/* iPhone 17 Pro, iPad Pro (M1) and the Macs: values equal to the built-in defaults, and the iPhone and iPad
 	class profile's Metal; the M1 iPad Pro and the 17 Pro take the ladder's 60 (120 at 1080 lines missed on the Maw on the
 	17 Pro; on the M1, 120 read 75% to 97% on time on builds before and after Game Mode, below the 99.5% hold) */
@@ -575,8 +576,8 @@ static void check_shipped(const char *shipped)
 		!strcmp(profile.class_file, "iphone-ipad.toml"));
 	/* (the class's full rate up to 48 players is the M2's figure, until the newer headset is measured) */
 	profile = resolve(shipped, device("visionos", "RealityDevice99,1", "", 15), NULL, "");
-	assert(profile.count == 5 && has(&profile, "display.anti_aliasing", "smaa") && !profile.model_file[0] && has(&profile, "display.renderer", "metal") &&
-		has(&profile, "network.full_rate_players", "48"));
+	assert(profile.count == 6 && has(&profile, "display.anti_aliasing", "smaa") && !profile.model_file[0] && has(&profile, "display.renderer", "metal") &&
+		has(&profile, "network.full_rate_players", "48") && has(&profile, "display.flashlight_shadows", "0"));
 	check_unprofiled_models(shipped);
 }
 
