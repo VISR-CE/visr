@@ -5887,7 +5887,7 @@ typedef char pixel_shader_key_size_assert[sizeof(struct nv2a_pixel_shader_key) %
 typedef char observation_pixel_size_assert[sizeof(struct nv2a_pixel_shader_key) <= SHADER_OBSERVATION_PIXEL_MAX ? 1 : -1];
 #endif
 
-/* debug.shader_library: a base key's source (no extended field set, so its size is the base size) goes to the
+/* display.shader_library: a base key's source (no extended field set, so its size is the base size) goes to the
 Metal backend headed by a comment that carries the key's bytes, and the backend makes the shader from its generic
 library instead of compiling the source where the library covers the key (gpu_metal.m's generic_key_parse). The
 key travels in the source so that the backend interface keeps its shape for this experiment. Not with the debug
@@ -5897,7 +5897,7 @@ static int shader_library_wanted(const struct nv2a_pixel_shader_key *key)
 	static int wanted = -1;
 
 	if (wanted < 0)
-		wanted = shader_dialect.msl && config_boolean("debug.shader_library") && !shader_dialect.debug_texture0 &&
+		wanted = shader_dialect.msl && config_boolean("display.shader_library") && !shader_dialect.debug_texture0 &&
 			!shader_dialect.debug_flat && !(shader_dialect.debug_expression && *shader_dialect.debug_expression);
 	return wanted && nv2a_pixel_shader_key_size(key) == SHADER_RECORD_KEY_BASE_SIZE;
 }

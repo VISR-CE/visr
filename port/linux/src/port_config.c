@@ -313,6 +313,11 @@ static const struct config_setting config_settings[] =
 		"With the Metal renderer, keep the game's DXT textures compressed on the GPU\n"
 		"where it supports them (BC1-3): a quarter to an eighth of the memory, and\n"
 		"faster loads. false decodes them, as OpenGL ES must." },
+	{ "display.shader_library", _config_boolean, "false", "HALO_SHADER_LIBRARY", _environment_value, _platform_ios,
+		"With the Metal renderer, make each pixel shader the generic shader library\n"
+		"covers by specializing its prebuilt function instead of compiling\n"
+		"translated source; the others compile as before. Device profiles turn it\n"
+		"on where it costs no GPU time (A14 and newer, M-series)." },
 	{ "display.render_scale", _config_real, "1.0", "HALO_RENDER_SCALE", _environment_value, _platform_ios,
 		"Render at this fraction of the display's pixels each way (0.25 to 1.0;\n"
 		"0.67 draws under half the pixels), scaled back up by display.upscaler.\n"
@@ -1991,11 +1996,6 @@ static const struct config_setting config_settings[] =
 		"run that pass ahead of the scene's in a command buffer of its own instead\n"
 		"of storing and reloading the scene's color and depth, where nothing in\n"
 		"between reads them. False: end and reopen the pass, to compare." },
-	{ "debug.shader_library", _config_boolean, "false", "HALO_SHADER_LIBRARY", _environment_value, _platform_ios,
-		"With the Metal renderer, make each pixel shader the generic shader library\n"
-		"covers by specializing its prebuilt function instead of compiling\n"
-		"translated source; the others compile as before. An experiment, to\n"
-		"compare load time and GPU time." },
 	{ "debug.metal_specialize", _config_boolean, "true", "HALO_METAL_SPECIALIZE", _environment_value, _platform_ios,
 		"With the Metal renderer, specialize each pipeline's vertex shader for its\n"
 		"attribute formats; false uses the unspecialized shaders, which read the\n"

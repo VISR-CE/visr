@@ -506,7 +506,7 @@ set_source_files_properties(${HALO_HARDWARE_CATALOG} PROPERTIES MACOSX_PACKAGE_L
 file(GLOB HALO_SHADER_LISTS CONFIGURE_DEPENDS "${ROOT}/port/shader-lists/*.txt")
 target_sources(VISR PRIVATE ${HALO_SHADER_LISTS})
 set_source_files_properties(${HALO_SHADER_LISTS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/shader-lists)
-# the generic shader library (port/ios/shaders; debug.shader_library): built from repository files alone, one
+# the generic shader library (port/ios/shaders; display.shader_library): built from repository files alone, one
 # metallib for each pixel math mode, for this target's Metal platform
 if(HALO_NATIVE_MAC)
     set(HALO_METAL_SDK macosx)

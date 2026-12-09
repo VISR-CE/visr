@@ -186,7 +186,7 @@ Handles index tables of these; 0 is none. */
 	BOOL traced_light;
 	/* a pixel shader that reads a flashlight shadow map (created with GPU_SHADER_READS_LIGHT_MAP) */
 	BOOL reads_light_map;
-	/* a pixel shader made from the generic shader library (debug.shader_library; generic_function): its key,
+	/* a pixel shader made from the generic shader library (display.shader_library; generic_function): its key,
 	which its exact-border variants are specialized from instead of compiled from source */
 	BOOL generic;
 	uint8_t generic_key[GENERIC_PIXEL_KEY_SIZE];
@@ -2682,7 +2682,7 @@ static void shader_failure_line(MetalShader *record, uint32_t stage, NSString *t
 		(int)(end ? end - line : (long)strlen(line)), line);
 }
 
-/* ---------- the generic shader library (debug.shader_library; an experiment)
+/* ---------- the generic shader library (display.shader_library; an experiment)
 
 The app carries a library compiled at build time from port/ios/shaders, the same for every game: one pixel
 function whose function constants are a pixel shader key's words (generic_constants.h). With the setting on, the
@@ -2716,7 +2716,7 @@ static id<MTLLibrary> generic_library_get(void)
 		if (url)
 			generic_library = [device newLibraryWithURL:url error:&error];
 		if (generic_library)
-			platform_log("Metal: generic shader library: generic-%s.metallib loaded (debug.shader_library)", mode);
+			platform_log("Metal: generic shader library: generic-%s.metallib loaded (display.shader_library)", mode);
 		else
 			platform_log("Metal: generic shader library: cannot load generic-%s.metallib (%s); every shader compiles "
 				"from source", mode, url ? error.localizedDescription.UTF8String : "not in the app");

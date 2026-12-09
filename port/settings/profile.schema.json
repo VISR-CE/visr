@@ -142,6 +142,11 @@
           "default": true,
           "description": "With the Metal renderer, keep the game's DXT textures compressed on the GPU where it supports them (BC1-3): a quarter to an eighth of the memory, and faster loads. false decodes them, as OpenGL ES must. Profile values outside the accepted set are refused, not clamped."
         },
+        "shader_library": {
+          "type": "boolean",
+          "default": false,
+          "description": "With the Metal renderer, make each pixel shader the generic shader library covers by specializing its prebuilt function instead of compiling translated source; the others compile as before. Device profiles turn it on where it costs no GPU time (A14 and newer, M-series). Profile values outside the accepted set are refused, not clamped."
+        },
         "high_res_hud": {
           "type": "boolean",
           "default": true,
@@ -2455,6 +2460,50 @@
           ]
         },
         "display.compressed_textures": {
+          "type": "object",
+          "properties": {
+            "basis": {
+              "enum": [
+                "measured",
+                "assumed",
+                "inherited"
+              ]
+            },
+            "why": {
+              "type": "string",
+              "minLength": 20
+            },
+            "source": {
+              "type": "string",
+              "minLength": 10
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "basis",
+            "why"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "basis": {
+                    "const": "measured"
+                  }
+                },
+                "required": [
+                  "basis"
+                ]
+              },
+              "then": {
+                "required": [
+                  "source"
+                ]
+              }
+            }
+          ]
+        },
+        "display.shader_library": {
           "type": "object",
           "properties": {
             "basis": {

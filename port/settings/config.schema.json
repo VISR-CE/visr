@@ -436,6 +436,16 @@
             "apple"
           ]
         },
+        "shader_library": {
+          "type": "boolean",
+          "default": false,
+          "description": "With the Metal renderer, make each pixel shader the generic shader library covers by specializing its prebuilt function instead of compiling translated source; the others compile as before. Device profiles turn it on where it costs no GPU time (A14 and newer, M-series).",
+          "x-environment": "HALO_SHADER_LIBRARY",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "render_scale": {
           "type": "number",
           "default": 1.0,
@@ -3468,16 +3478,6 @@
           "default": true,
           "description": "The Metal renderer: when the game leaves the scene's pass to draw into another target (object shadows, small effect targets) and comes back, run that pass ahead of the scene's in a command buffer of its own instead of storing and reloading the scene's color and depth, where nothing in between reads them. False: end and reopen the pass, to compare.",
           "x-environment": "HALO_METAL_SCENE_PARK",
-          "x-environment-style": "value",
-          "x-platforms": [
-            "apple"
-          ]
-        },
-        "shader_library": {
-          "type": "boolean",
-          "default": false,
-          "description": "With the Metal renderer, make each pixel shader the generic shader library covers by specializing its prebuilt function instead of compiling translated source; the others compile as before. An experiment, to compare load time and GPU time.",
-          "x-environment": "HALO_SHADER_LIBRARY",
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
