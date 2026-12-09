@@ -584,6 +584,25 @@ probe('natpmp-probe', ['port/ios/tests/natpmp_probe.c', 'port/ios/host/host_natp
 # internet play's away notice (p2p_away.h): the packet an app in the background sends its peers and when a wait is up
 probe('away-probe', ['port/ios/tests/away_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
+# the re-aim's one decision for a frame (turn_warp.h): nothing is left out of a frame a menu or the pause covers
+probe('turn-warp-frame-probe', ['port/ios/tests/turn_warp_frame_probe.c'],
+    flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src', '-Iport/runtime'])
+# the re-aim's look: the stick's integral in the game's own terms, no frame drawn ahead unless it is re-aimed (letting go of
+# the stick never turns the view back, zoomed or not), the mouse's look never re-aimed, a change of input stepping nothing
+probe('turn-warp-look-probe', ['port/ios/tests/turn_warp_look_probe.c'],
+    flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
+# ...and the presenter composes every frame handed to it by one rule: nothing but turn_warp_present_composed
+# decides it (a second rule there once showed the mouse's frames unturned)
+_presenter = 'port/ios/host/host_turn_warp.m'
+def _setting_functions(path, pattern):
+    """The functions in path whose bodies match pattern (an assignment, a condition), in file order."""
+    text = probe_source.read(path)
+    return [name for name, _, brace, close in probe_source.definitions(text, path) if re.search(pattern, text[brace:close])]
+_reaim = re.findall(r'parameters\.reaim\s*=\s*([^;]*);', probe_source.body(_presenter, 'present'))
+assert _setting_functions(_presenter, r'parameters\.reaim\s*=') == ['present'] and len(_reaim) == 2 and \
+    sorted(bool(re.match(r'turn_warp_present_composed\(', r)) for r in _reaim) == [False, True] and \
+    any(re.fullmatch(r'parameters\.scene', r) for r in _reaim), \
+    'the presenter withholds the composition by another rule'
 # the alpha pin of the Xbox renderer's constants (alpha_pin.h): no value leaves 0 to 1
 probe('alpha-pin-probe', ['port/ios/tests/alpha_pin_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/game'])

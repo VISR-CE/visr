@@ -69,6 +69,7 @@ build with render validation; nothing otherwise */
 #include "host_output_sync.h"
 #include "host_window_stats.h"
 #include "host_game_thread.h"
+#include "host_turn_warp.h"
 #include "host_external.h"
 
 #import <Metal/Metal.h>
@@ -805,6 +806,13 @@ static id<MTLCommandBuffer> command_buffer(void)
 /* the open pass's depth-stencil target, whose store is decided when the pass
 ends (pass_finish) */
 static id<MTLTexture> pass_depth_texture;
+#if HALO_TURN_WARP_HOST
+/* display.turn_warp: the depth texture last drawn with each color target, and that target: the scene's depth
+for the re-aim when another target's pass came between the scene's last draw and its hand-over (a view that draws a
+texture of its own late, as some of Blood Gulch's do, left the frame with no depth, so no gun mask and no mesh) */
+static id<MTLTexture> warp_depth_texture;
+static gpu_texture warp_depth_color;
+#endif
 
 /* (the open pass's limit, as pass_traffic_count saw it: zero for a pass that
 covers its targets whole) */
@@ -1005,7 +1013,7 @@ static void pass_finish_open(BOOL frame_end)
 	pass_samples = 1;
 	if (encoder && pass_depth_texture)
 	{
-		MTLStoreAction store = frame_end ? MTLStoreActionDontCare : MTLStoreActionStore;
+		MTLStoreAction store = frame_end && !host_turn_warp_active() ? MTLStoreActionDontCare : MTLStoreActionStore;
 
 		if (pass_multisample_depth)
 		{
@@ -3410,6 +3418,10 @@ static BOOL pass_begin(gpu_texture color, gpu_texture depth, const struct gpu_cl
 			pass_multisample_depth = YES;
 		}
 		pass_depth_texture = pass.depthAttachment.texture;
+#if HALO_TURN_WARP_HOST
+		warp_depth_texture = pass_depth_texture;
+		warp_depth_color = color;
+#endif
 		use_texture(depth_record);
 	}
 	{
@@ -7118,6 +7130,11 @@ static void gpu_metal_traced_shadows_resolve(gpu_texture color, gpu_texture dept
 }
 
 /* probe-region-end: traced-sections */
+#if HALO_TURN_WARP_HOST
+/* display.turn_warp: the texture the last frame's scene was drawn in (gpu_metal_upscale), compared only */
+static void *warp_scene_last;
+#endif
+
 static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_constant_store *constants,
 	const struct gpu_uniforms *uniforms)
 {
@@ -7128,6 +7145,9 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 		__unsafe_unretained MetalShader *vertex = table_get(shaders, draw->vertex_shader);
 		__unsafe_unretained MetalShader *pixel = table_get(shaders, draw->pixel_shader);
 		__unsafe_unretained MetalTexture *depth = texture_record(draw->depth_target);
+#if HALO_TURN_WARP_HOST
+		__unsafe_unretained MetalTexture *draw_color = texture_record(draw->color_target);
+#endif
 		__unsafe_unretained id<MTLRenderPipelineState> pipeline;
 		unsigned long width, height;
 		struct gpu_rect area;
@@ -7269,6 +7289,29 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 				"target; the draw is dropped", area.x, area.y, area.width, area.height, width, height);
 			return 1;
 		}
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: a re-aimed frame's scene is drawn wider than it is shown each way, and a tilt needs
+		less of that than a turn: the rows past the tilt's margin are left out of every draw into the scene */
+		if (warp_scene_last && draw_color && (__bridge void *)draw_color->texture == warp_scene_last && host_turn_warp_active())
+		{
+			float rows = host_turn_warp_rows();
+
+			if (rows < 1.0f)
+			{
+				NSUInteger content_width, content_height, top, bottom, from, to;
+
+				texture_content(draw_color, draw_color->texture, &content_width, &content_height);
+				top = (NSUInteger)floorf((float)content_height * (1.0f - rows) * 0.5f);
+				bottom = (NSUInteger)ceilf((float)content_height * (1.0f + rows) * 0.5f);
+				from = scissor.y > top ? scissor.y : top;
+				to = scissor.y + scissor.height < bottom ? scissor.y + scissor.height : bottom;
+				if (to <= from)
+					return 1;
+				scissor.y = from;
+				scissor.height = to - from;
+			}
+		}
+#endif
 		if (visibility.active && !visibility.entry_open)
 		{
 			unsigned long entry = visibility.next;
@@ -8671,6 +8714,9 @@ void gpu_metal_frame_deadline_hold(int held)
 #endif
 
 /* shown: the frame has a drawable, or a texture of the virtual display's */
+#if HALO_TURN_WARP_HOST
+static BOOL pacing_warp_frame;
+#endif
 static CFTimeInterval pacing_schedule(BOOL shown, uint32_t *next_frame_due)
 {
 	CFTimeInterval now = CACurrentMediaTime(), period, hold, interval;
@@ -8727,6 +8773,19 @@ static CFTimeInterval pacing_schedule(BOOL shown, uint32_t *next_frame_due)
 	}
 	if (!shown || period < 1.0 / 240.0 || period > 1.0 / 20.0)
 	{
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: a frame handed to the re-aim has no drawable of its own and is not paced here, but it
+		is a frame of the game's: the frame log counts it (its lines, the thermal state among them, are what a device's
+		gates read), late against the frame rate's cap alone */
+		if (pacing_warp_frame && period >= 1.0 / 240.0 && period <= 1.0 / 20.0)
+		{
+			double target = host_frame_rate_target();
+			long asked = target > 0.0 ? lround(1.0 / (period * target)) : 1;
+
+			frame_log_frame(now, interval, interval > 0.0 && interval < 0.25 ? lround(interval / period) : 0, asked > 1 ? asked : 1, period);
+			return 0.0;
+		}
+#endif
 		/* (the one frame an output change skips is this one: frame_log_frame, below, is not reached to end the
 		skip, and without this an offscreen benchmark, which has no drawable, would skip every frame after one) */
 		frame_log.skip_transition = 0;
@@ -9165,6 +9224,11 @@ static void system_frames_start(void)
 {
 	if (!frame_pacer_wants_system_source())
 		return;
+#if HALO_TURN_WARP_HOST
+	/* display.turn_warp: the re-aim's own display link takes the layer's drawables */
+	if (host_turn_warp_active())
+		return;
+#endif
 	if (@available(iOS 17.0, tvOS 17.0, macCatalyst 17.0, macOS 14.0, *))
 	{
 		int latency = frame_pacer_in_flight();
@@ -11621,6 +11685,16 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 			gpu_metal_anti_alias(GPU_ANTI_ALIAS_FXAA, source, &scene);
 		command_buffer();
 		/* (only the scene's own pass: another target's depth is its own affair) */
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: the scene and its depth, for the re-aim */
+		float warp_overscan = host_turn_warp_active() && whole ? host_turn_warp_overscan() : 1.0f;
+		if (host_turn_warp_active() && whole)
+			warp_scene_last = (__bridge void *)picture;
+		if (host_turn_warp_active() && whole)
+			host_turn_warp_scene(picture, encoder && pass_color == source ? pass_depth_texture :
+				warp_depth_color == source ? warp_depth_texture : nil,
+				(float)content_width / (float)picture.width, (float)content_height / (float)picture.height);
+#endif
 		if (encoder && pass_color == source)
 			pass_finish(YES);
 		else
@@ -11687,6 +11761,13 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 		[encoder setCullMode:MTLCullModeNone];
 		[encoder setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
 		[encoder setViewport:(MTLViewport){ 0.0, 0.0, (double)target.width, (double)target.height, 0.0, 1.0 }];
+#if HALO_TURN_WARP_HOST
+		/* (the scene is drawn wider than it is shown: its middle fills the picture) */
+		if (warp_overscan != 1.0f)
+			[encoder setViewport:(MTLViewport){ -0.5 * (warp_overscan - 1.0) * target.width,
+				-0.5 * (warp_overscan - 1.0) * target.height, warp_overscan * target.width, warp_overscan * target.height,
+				0.0, 1.0 }];
+#endif
 		[encoder setScissorRect:scissor];
 		[encoder setFragmentTexture:picture atIndex:0];
 		[encoder setFragmentSamplerState:present_sampler atIndex:0];
@@ -11732,6 +11813,18 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 		}
 		pass_commands++;
 		visibility.entry_open = 0;
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: the picture before the HUD, at the display's size, so the HUD is exactly what the
+		finished picture adds to it */
+		if (host_turn_warp_active() && whole && host_turn_warp_reaims())
+		{
+			pass_end();
+			host_turn_warp_before_hud(commands, target);
+			if (!pass_begin(destination, 0, NULL))
+				return;
+			native_pass.color = destination;
+		}
+#endif
         perf_group = HOST_PERF_HUD;
         /* The HUD shares the upscale's encoder: a second encoder would store and
          * reload the whole display target every frame. Draw-boundary devices
@@ -11852,6 +11945,12 @@ static uint32_t present_frame(gpu_texture back_buffer)
 		/* debug.benchmark_virtual_display: a presented run's frame goes to the virtual display's texture */
 		BOOL virtual_frame = HALO_FRAME_PACING && !offscreen && atomic_load(&virtual_display_on);
 		int virtual_texture = -1;
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: the frame goes into a texture that the display link's thread shows */
+		BOOL warp_frame = host_turn_warp_active() && !offscreen && !virtual_frame;
+#else
+		const BOOL warp_frame = NO;
+#endif
 		/* the next frame's visibility answers: from frames before in pipelined offscreen runs and on the virtual
 		display; otherwise waited for (the fixed timestep) or the latest (real time) */
 		gpu_metal_visibility_latency_set((offscreen && host_benchmark_offscreen_pipelined()) || virtual_frame ?
@@ -11944,13 +12043,18 @@ static uint32_t present_frame(gpu_texture back_buffer)
 #endif
 		waited = CACurrentMediaTime();
 		/* display.frame_rate's cap; its sleep counts as waiting, not as the
-		frame's CPU time, and the pacer is told of it (frame_pacer.h, "the game's own hold") */
+		frame's CPU time, and the pacer is told of it (frame_pacer.h, "the game's own hold"). A re-aimed frame is
+		handed over first and waits after (host_turn_warp_wait, below): it is not shown an interval late for the wait's
+		sake */
+#if HALO_TURN_WARP_HOST
+		if (!warp_frame)
+#endif
 		if (!offscreen)
 			frame_pacer_frame_held(host_frame_rate_limit());
 		/* (a frame that gave up waiting for a frame in flight's slot isn't
 		shown, and the window keeps the frame it has: host_frame_pacer.h) */
 		BOOL gave_up = !frame_pacer_frame_begin(&paced, frames, pacing.work_started,
-			!frame_held && !unsynced && !offscreen);
+			!frame_held && !unsynced && !offscreen && !warp_frame);
 		if (offscreen)
 		{
 			drawable = nil;
@@ -11963,6 +12067,14 @@ static uint32_t present_frame(gpu_texture back_buffer)
 			target = virtual_texture >= 0 ? virtual_display.textures[virtual_texture] : nil;
 		}
 		else
+#if HALO_TURN_WARP_HOST
+		if (warp_frame)
+		{
+			drawable = nil;
+			target = frame_held || gave_up ? nil : host_turn_warp_target(layer);
+		}
+		else
+#endif
 #if HALO_FRAME_PACING && !TARGET_OS_SIMULATOR
 		if (system_frames.active)
 			drawable = frame_held || gave_up ? nil : system_frame_take();
@@ -12082,6 +12194,9 @@ static uint32_t present_frame(gpu_texture back_buffer)
 					frame_context_wait(frame_pacer_aimed(&paced));
 				/* (the frame's waits for the display, for the pacer's cost of it: pacing_schedule clears them) */
 				frame_display_waited = frame_waits_display(host_gpu_present_called());
+#if HALO_TURN_WARP_HOST
+				pacing_warp_frame = warp_frame && target != nil;
+#endif
 				hold = pacing_schedule(drawable != nil || virtual_texture >= 0, &next_frame_due);
 				/* (offscreen: nothing is shown, so nothing is paced or presented) */
 #if HALO_FRAME_PACING
@@ -12099,6 +12214,11 @@ static uint32_t present_frame(gpu_texture back_buffer)
 						frame_pacer_frame_handed(&paced);
 					virtual_texture = -1;
 				}
+				else
+#endif
+#if HALO_TURN_WARP_HOST
+				if (warp_frame)
+					host_turn_warp_submit(commands, labs(width - window_width) <= 2 && labs(height - window_height) <= 2, picture);
 				else
 #endif
 				if (!offscreen)
@@ -12186,6 +12306,10 @@ static uint32_t present_frame(gpu_texture back_buffer)
 		BOOL main_shown = drawable && record && record->texture && !frame_held;
 		drawable = nil;
 		commit(YES);
+#if HALO_TURN_WARP_HOST
+		if (warp_frame)
+			host_turn_warp_wait();
+#endif
 		companion_present(main_shown);
 		os_unfair_lock_lock(&compile_stats_lock);
 		if (metal_debug && (compile_stats.count[COMPILE_LIBRARY] || compile_stats.count[COMPILE_SPECIALIZE] ||
@@ -12742,6 +12866,10 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 			host_fatal("Metal is unavailable (layer %p, device %p)", (__bridge void *)layer, (__bridge void *)device);
 		host_perf_metal_initialize(device);
 		queue = [device newCommandQueue];
+#if HALO_TURN_WARP_HOST
+		/* for debug.turn_warp_queue "game": the re-aim may use this queue in place of one of its own */
+		host_turn_warp_game_queue(queue);
+#endif
 		/* (after the device: the archive is the device's, and named by its GPU) */
 		if (!(flags & GPU_INITIALIZE_NO_PIPELINE_ARCHIVE))
 			archive_open();

@@ -52,6 +52,7 @@ OBJC_HEADERS = {
 }
 APPLE_C_HEADERS = {
     'host_frame_pacer.h', 'host_main_thread.h', 'host_quit_signals.h', 'host_spatial_input.h',
+    'host_turn_warp.h',
 }
 PORTABLE_HEADERS = {
     'capture_settings.h', 'frame_waits.h', 'gpu_call_hash.h', 'gpu_capture.h', 'gpu_owner_check.h', 'gpu_queue.h', 'gpu_stream_ring.h',

@@ -1131,6 +1131,17 @@
           ],
           "x-tier": "tuning"
         },
+        "turn_warp": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show each frame at the display's refresh rate turned by the look input read just before it is shown, on the first player's own view of one of the game's maps with nothing over it (a zoomed view is shown as drawn). Only the picture moves; aim and shots are the game's as before. Off by default; a measurement switch until input-to-present is measured with it on and off.",
+          "x-environment": "HALO_TURN_WARP",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "x-tier": "tuning"
+        },
         "presentation_lead": {
           "type": "boolean",
           "default": true,
@@ -2022,6 +2033,56 @@
           "default": -1.0,
           "description": "Tuning input.aim_loss_grace live: from 0.0 up, the seconds of lost hand tracking that hold the last aim, in place of the device profile's. Negative uses the profile's.",
           "x-environment": "HALO_AIM_LOSS_GRACE_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_mesh": {
+          "type": "integer",
+          "default": 0,
+          "description": "With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many pixels per cell instead of per pixel; 0 is per pixel.",
+          "x-environment": "HALO_TURN_WARP_MESH_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_overscan": {
+          "type": "number",
+          "default": 0.0,
+          "description": "With display.turn_warp: the drawn view's size against the shown one's, from 1.0 to 4.0, for the margin a turn reveals; 0.0 uses the built-in size.",
+          "x-environment": "HALO_TURN_WARP_OVERSCAN_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_overscan_tall": {
+          "type": "number",
+          "default": 0.0,
+          "description": "With display.turn_warp: the same for the view's height, from 1.0 up and never above the width's; 0.0 uses the built-in size.",
+          "x-environment": "HALO_TURN_WARP_OVERSCAN_TALL_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_yaw_log": {
+          "type": "boolean",
+          "default": false,
+          "description": "With display.turn_warp: log each shown frame's turn against the game's.",
+          "x-environment": "HALO_TURN_WARP_YAW_LOG_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_queue": {
+          "type": "string",
+          "default": "own",
+          "description": "With display.turn_warp: the one Metal queue the re-aim's commands go down. own (the default) is a queue of its own; game is the game's queue. Only one is ever made per configuration.",
+          "x-environment": "HALO_TURN_WARP_QUEUE_DEBUG",
           "x-environment-style": "value",
           "x-platforms": [
             "apple"

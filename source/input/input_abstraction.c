@@ -889,3 +889,11 @@ static void set_default_game_input_preferences(
 
 	return;
 }
+
+#ifdef HALO_ILP32
+/* port: display.turn_warp, the player's invert-look setting */
+int halo_turn_warp_inverted(short controller_index)
+{
+	return input_abstraction_globals.player_control_preferences[controller_index].invert_look;
+}
+#endif

@@ -1,0 +1,1319 @@
+/* the turn-warp presenter (display.turn_warp): host_turn_warp.h */
+#import <Foundation/Foundation.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "host_turn_warp.h"
+
+#if !HALO_TURN_WARP_HOST
+int host_turn_warp_active(void) { return 0; }
+void host_turn_warp_guard(float free_ticks, int cut, int carried) { (void)free_ticks, (void)cut, (void)carried; }
+void host_turn_warp_bars(float fraction) { (void)fraction; }
+float host_turn_warp_take(void) { return 0.0f; }
+float host_turn_warp_rate(void) { return 0.0f; }
+float host_turn_warp_take_pitch(float scale) { (void)scale; return 0.0f; }
+float host_turn_warp_rate_pitch(void) { return 0.0f; }
+void host_turn_warp_mouse_fed(float x, float y) { (void)x, (void)y; }
+void host_turn_warp_look(const float *values, int count) { (void)values, (void)count; }
+float host_turn_warp_overscan_drawn(void) { return 1.0f; }
+int host_turn_warp_reaims(void) { return 0; }
+float host_turn_warp_rows(void) { return 1.0f; }
+int host_turn_warp_option(int which) { (void)which; return 0; }
+void host_turn_warp_mouse_drained(float x, float y) { (void)x, (void)y; }
+void host_turn_warp_held(int held) { (void)held; }
+void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float unread_x, float unread_y)
+{
+	(void)yaw_per_pixel, (void)pitch_per_pixel, (void)unread_x, (void)unread_y;
+}
+void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32)
+{
+	(void)x; (void)y; (void)z; (void)yaw; (void)added_pitch; (void)tick; (void)p22; (void)p32;
+}
+float host_turn_warp_age(void) { return 0.0f; }
+float host_turn_warp_shown_in(void) { return 0.0f; }
+float host_turn_warp_middle(float x, float y, float z, int tick, float *added)
+{
+	(void)x, (void)y, (void)z, (void)tick, (void)added;
+	return 0.0f;
+}
+void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float tangent_y)
+{
+	(void)pitch; (void)added_yaw; (void)tangent_x; (void)tangent_y;
+}
+#else
+#if HALO_NATIVE_MAC
+#import <AppKit/AppKit.h>
+#else
+#import <UIKit/UIKit.h>
+#endif
+#import <GameController/GameController.h>
+#import <os/lock.h>
+#include <simd/simd.h>
+#include <stdatomic.h>
+#include "ios_host.h"
+#if HALO_NATIVE_MAC
+#include "host_macos.h"
+#endif
+#include "depth_decode.h"
+#include "turn_warp.h"
+#include "host_config.h"
+
+#define SLOTS 5
+#define MOST_HZ 120.0f /* a 240 Hz display gave drawables at 120 */
+
+struct frame_state
+{
+	double integral, taken;      /* the stick's turn the frame holds, and when it took it */
+	double integral_pitch, position[3]; /* (the tick's; the frame is drawn from drawn_added past it) */
+	float drawn_added[3];
+	float free_ticks; int cut;   /* TURN_WARP_GUARDED: the game's word on the tick (host_turn_warp_guard) */
+	int carried;                 /* (and whether the camera rides something: then only the turn is re-aimed) */
+	float bars;                  /* the cinematic bars' share of the view's height, top and bottom each (host_turn_warp_bars) */
+	float pitch, added, tan_x, tan_y, yaw, added_pitch, p22, p32;
+	BOOL mouse_look;             /* the mouse looked when the frame's tick took its input (turn_warp_mouse_looks) */
+	double mouse[2];             /* the mouse's pixels (as fed) the frame's tick took, and radians a pixel */
+	float mouse_scale[2];
+	int held;                    /* the game holds the view from the player (host_turn_warp_held) */
+	long tick;
+	BOOL place;
+	BOOL camera, scene;
+	float content[2];
+};
+
+static struct slot
+{
+	id<MTLTexture> picture, scene, bare, full, depth, stencil; /* (full: the picture with the HUD at the back buffer's
+		size, as bare is: the two are sampled alike, where the picture was resampled to the drawable's) */
+	struct frame_state state;
+	int users;                   /* re-aims in flight that read it */
+	BOOL busy;                   /* the game's frame in it is not finished */
+	unsigned long serial;
+} slots[SLOTS];
+
+static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT; /* everything from here on */
+static struct turn_warp_integral integral, integral_pitch;
+static double last_take_pitch;
+static float pitch_scale = 0.5f;
+static struct turn_warp_path path;
+static struct frame_state making;
+static double last_take, refresh_last, refresh_period, camera_made, finish_average, link_target;
+static int newest = -1, drawing = -1;
+static const int rate_index = 2;
+/* when the stick was last deflected and the mouse last moved, and the share of the place's prediction shown */
+static double stick_moved_at, mouse_moved_at, place_weight = 1.0, place_eased_at;
+static unsigned long serial, shown_serial;
+static float screen_rate;
+
+/* the draw thread's, until the submit */
+static id<MTLTexture> scene_source, depth_source;
+static float scene_content[2];
+/* the picture before the HUD: the textures go round with the slots */
+static id<MTLTexture> bare_next;
+static BOOL bare_made;
+
+static dispatch_semaphore_t frame_turn;
+static CAMetalLayer *window_layer;
+static id<MTLCommandQueue> warp_queue;
+/* the game's queue, from the renderer: the re-aim uses it in place of a queue of its own when debug.turn_warp_queue is "game" */
+static id<MTLCommandQueue> game_queue;
+static id<MTLLibrary> library;
+static id<MTLRenderPipelineState> pipeline;
+static MTLPixelFormat pipeline_format;
+/* the grid mesh (debug.turn_warp_mesh): its pipeline, the shown size's map of the drawn frame's places and the depth it
+sorts by, and the cell size in pixels (0: the per-pixel re-aim) */
+static id<MTLRenderPipelineState> mesh_pipeline;
+static id<MTLDepthStencilState> mesh_nearest;
+static id<MTLTexture> mesh_map, mesh_depth;
+static unsigned mesh_cell;
+static id<MTLDepthStencilState> unused_depth;
+
+static struct
+{
+	unsigned long refreshes, presents, frames, shown, fresh;
+	unsigned long late, skipped, missed; /* missed: refreshes the display showed no new picture at, from the presented times */
+	double since, sample_to_shown, take_to_shown, worst_yaw, yaw, worst_pitch, worst_moved, gpu, gpu_worst;
+	/* (what turned the view: seconds the stick was held, the mouse's pixels, and the turn the game's takes
+	applied from the stick and from the mouse, in radians) */
+	double stick_held, mouse_pixels, game_stick_turn, game_mouse_turn;
+	double game_gpu_time; unsigned long game_gpu_frames; /* the game's frames' GPU time, summed */
+} counts;
+static BOOL stick_from_pad; /* (the last stick(): whether the pad was off center) */
+#define LATENCIES 1024
+static float latencies[LATENCIES]; /* of the re-aim's, its commit to its GPU work's end, since the last log */
+static unsigned long latency_count;
+static double game_gpu; /* the game's last frame's */
+static double game_gpu_span[4]; /* the GPU start and end of the game's last frame, then of the one before (slow re-aim log) */
+static int by_value(const void *a, const void *b) { return *(const float *)a < *(const float *)b ? -1 : 1; }
+
+
+
+int host_turn_warp_active(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		on = host_config_boolean("display.turn_warp", 0);
+		if (on)
+		{
+			int cell = (int)host_config_real("debug.turn_warp_mesh", 0.0);
+
+			mesh_cell = cell == 8 || cell == 16 ? (unsigned)cell : 0;
+			if (mesh_cell)
+				host_logf(HOST_LOG_INFO, "turn warp: on, a mesh of %u px cells", mesh_cell);
+			else
+				host_logf(HOST_LOG_INFO, "turn warp: on");
+		}
+	}
+	return on;
+}
+
+static float taken_pitch;
+
+/* the game's look as its last tick applied it (host_turn_warp_look; turn_warp.h), and the seconds the yaw has been pegged */
+static struct turn_warp_look game_look;
+static double look_pegged, look_sampled_at;
+
+static int look_said;
+
+/* VALUES: the yaw's and the pitch's radians a second at full deflection, as this tick scales them (the zoom, stun and
+doubled spin in; the pitch negative when inverted), the sensitivity's own yaw rate in degrees a second (not used here), the look
+acceleration's time and scale, the pegging threshold, then the look function's points */
+void host_turn_warp_look(const float *values, int count)
+{
+	int points = count - 6;
+
+	if (points < 2 || points > TURN_WARP_CURVE_MOST)
+	{
+		static int said;
+
+		if (!said++)
+			host_logf(HOST_LOG_INFO, "turn warp: the game's look was not taken: a curve of %d points", points);
+		return;
+	}
+	os_unfair_lock_lock(&lock);
+	game_look.yaw_rate = values[0];
+	game_look.pitch_rate = values[1];
+	game_look.acceleration_time = values[3];
+	game_look.acceleration_scale = values[4];
+	game_look.pegging_threshold = values[5];
+	memcpy(game_look.curve, values + 6, sizeof(float) * (size_t)points);
+	game_look.points = points;
+	/* (said once the rates are the game's own: they are zero until the player has control) */
+	if (!look_said && values[0] != 0.0f && (look_said = 1))
+		host_logf(HOST_LOG_INFO, "turn warp: the game's look: yaw %.1f and pitch %.1f degrees a second at full deflection, "
+			"acceleration to %.2f times over %.2f s once past %.2f of the stick, a curve of %d points (%.3f %.3f %.3f %.3f ...)",
+			values[0] * 57.29578, values[1] * 57.29578, values[4], values[3], values[5], points, values[6], values[7],
+			points > 2 ? values[8] : 0.0f, points > 3 ? values[9] : 0.0f);
+	game_look.known = 1;
+	os_unfair_lock_unlock(&lock);
+}
+
+/* how much wider than it is shown a frame is drawn, each way: debug.turn_warp_overscan (1 to 4; TURN_WARP_OVERSCAN when
+unset). Of its height only overscan_tall is drawn (debug.turn_warp_overscan_tall, 1 to the other; TURN_WARP_OVERSCAN_TALL
+when unset) */
+static float overscan_tall;
+
+static float overscan_factor(void)
+{
+	static float factor;
+
+	if (factor == 0.0f)
+	{
+		float value = host_config_real("debug.turn_warp_overscan", 0.0), tall = host_config_real("debug.turn_warp_overscan_tall", 0.0);
+		float wide = value >= 1.0f && value <= 4.0f ? value : TURN_WARP_OVERSCAN;
+
+		overscan_tall = tall >= 1.0f ? tall : TURN_WARP_OVERSCAN_TALL;
+		if (overscan_tall > wide)
+			overscan_tall = wide;
+		host_logf(HOST_LOG_INFO, "turn warp: frames are drawn %.3f times as wide and as tall as they are shown", wide);
+		host_logf(HOST_LOG_INFO, "turn warp: of a frame's height %.3f times what is shown is drawn (%.1f%% of its rows)",
+			overscan_tall, 100.0 * overscan_tall / wide);
+		factor = wide;
+	}
+	return factor;
+}
+
+/* the part of a re-aimed frame's rows that is drawn, about its middle: 1 when the frame being made is not re-aimed */
+float host_turn_warp_rows(void)
+{
+	float wide = overscan_factor();
+
+	return making.camera ? overscan_tall / wide : 1.0f;
+}
+
+float host_turn_warp_overscan_drawn(void) { return overscan_factor(); }
+
+
+/* the game's questions: TURN_WARP_OPTION_GAME_LOOK whether the stick's integral is in the game's own look (then the game
+applies a take as it is), TURN_WARP_OPTION_YAW_LOG the game's line a frame beside the presenter's a refresh
+(debug.turn_warp_yaw_log); the rest are off */
+int host_turn_warp_option(int which)
+{
+	if (which == TURN_WARP_OPTION_YAW_LOG)
+		return host_config_boolean("debug.turn_warp_yaw_log", 0);
+	return which == TURN_WARP_OPTION_GAME_LOOK;
+}
+
+float host_turn_warp_take(void)
+{
+	double now = CACurrentMediaTime(), total;
+	float turned;
+
+	os_unfair_lock_lock(&lock);
+	total = turn_warp_at(&integral, now);
+	/* (a pause, a menu, a load: what the stick did meanwhile is dropped) */
+	turned = now - making.taken < 0.25 && making.taken != 0.0 ? (float)(total - last_take) : 0.0f;
+	last_take = total;
+	making.integral = total;
+	{
+		double total_pitch = turn_warp_at(&integral_pitch, now);
+
+		taken_pitch = turned == 0.0f && (making.taken == 0.0 || now - making.taken >= 0.25) ? 0.0f : (float)(total_pitch - last_take_pitch);
+		last_take_pitch = total_pitch;
+		making.integral_pitch = total_pitch;
+	}
+	making.taken = now;
+	making.mouse_look = turn_warp_mouse_looks(mouse_moved_at, stick_moved_at);
+	counts.game_stick_turn += fabs((double)turned);
+	os_unfair_lock_unlock(&lock);
+	return turned;
+}
+
+float host_turn_warp_take_pitch(float scale)
+{
+	pitch_scale = scale;
+	return taken_pitch;
+}
+
+float host_turn_warp_rate_pitch(void) { return integral_pitch.rate; }
+
+/* the mouse's pixels: fed by the host's events, drained by the game's polls (under the lock) */
+static double mouse_fed[2], mouse_drained[2], mouse_taken_before;
+static float mouse_scale[2];
+
+void host_turn_warp_mouse_fed(float x, float y)
+{
+	os_unfair_lock_lock(&lock);
+	mouse_fed[0] += x, mouse_fed[1] += y;
+	if (x != 0.0f || y != 0.0f)
+		mouse_moved_at = CACurrentMediaTime();
+	counts.mouse_pixels += fabs((double)x) + fabs((double)y);
+	os_unfair_lock_unlock(&lock);
+}
+
+void host_turn_warp_mouse_drained(float x, float y)
+{
+	os_unfair_lock_lock(&lock);
+	mouse_drained[0] += x, mouse_drained[1] += y;
+	os_unfair_lock_unlock(&lock);
+}
+
+/* the frame being made holds every pixel drained before the game's read; the refreshes re-aim it by the pixels fed
+since, through the same mapping the next tick applies, so that tick lands where they showed */
+void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float unread_x, float unread_y)
+{
+	os_unfair_lock_lock(&lock);
+	counts.game_mouse_turn += fabs((mouse_drained[0] - unread_x - mouse_taken_before) * (double)yaw_per_pixel);
+	mouse_taken_before = mouse_drained[0] - unread_x;
+	making.mouse[0] = mouse_drained[0] - unread_x;
+	making.mouse[1] = mouse_drained[1] - unread_y;
+	making.mouse_scale[0] = mouse_scale[0] = yaw_per_pixel;
+	making.mouse_scale[1] = mouse_scale[1] = pitch_per_pixel;
+	os_unfair_lock_unlock(&lock);
+}
+
+/* where the frame being made is drawn from, past its tick's place (ADDED), and how many milliseconds past
+its first showing its middle is */
+static float guard_free = (float)TURN_WARP_MOST_AHEAD;
+static int guard_cut, guard_carried;
+
+void host_turn_warp_held(int held)
+{
+	os_unfair_lock_lock(&lock);
+	making.held = held;
+	os_unfair_lock_unlock(&lock);
+}
+
+void host_turn_warp_guard(float free_ticks, int cut, int carried)
+{
+	os_unfair_lock_lock(&lock);
+	guard_free = free_ticks;
+	guard_cut = cut;
+	guard_carried = carried != 0;
+	os_unfair_lock_unlock(&lock);
+}
+
+/* the cinematic bars drawn in the frame being made (cinematics.c): outside them the frame is shown as drawn, so nothing
+the re-aim moves reaches into a bar, and nothing in a bar (a title) moves */
+void host_turn_warp_bars(float fraction)
+{
+	os_unfair_lock_lock(&lock);
+	making.bars = fraction > 0.0f && fraction < 0.5f ? fraction : 0.0f;
+	os_unfair_lock_unlock(&lock);
+}
+
+float host_turn_warp_middle(float x, float y, float z, int tick, float *added)
+{
+	static double last[3], step[3];
+	static long last_tick;
+	double at[3] = { x, y, z }, far = 0.0, middle;
+	long ticks = tick - last_tick;
+	int axis;
+
+	for (axis = 0; axis < 3; axis++)
+	{
+		if (ticks > 0)
+			step[axis] = (at[axis] - last[axis]) / (double)ticks;
+		last[axis] = at[axis];
+		far += step[axis] * step[axis];
+	}
+	if (ticks < 0 || ticks > 4 || sqrt(far) > TURN_WARP_FASTEST_TICK)
+		step[0] = step[1] = step[2] = 0.0;
+	last_tick = tick;
+	os_unfair_lock_lock(&lock);
+	middle = turn_warp_middle(refresh_period, 0);
+	making.free_ticks = guard_free;
+	making.cut = guard_cut;
+	making.carried = guard_carried;
+	for (axis = 0; axis < 3; axis++)
+		added[axis] = making.drawn_added[axis] = making.cut || making.carried || making.mouse_look ? 0.0f :
+			(float)(step[axis] * fmin(middle, making.free_ticks));
+	os_unfair_lock_unlock(&lock);
+	return (float)(middle * TURN_WARP_TICK * 1000.0);
+}
+
+void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32)
+{
+	os_unfair_lock_lock(&lock);
+	making.position[0] = x - making.drawn_added[0];
+	making.position[1] = y - making.drawn_added[1];
+	making.position[2] = z - making.drawn_added[2];
+	making.yaw = yaw;
+	making.added_pitch = added_pitch;
+	making.tick = tick;
+	making.p22 = p22;
+	making.p32 = p32;
+	making.place = YES;
+	os_unfair_lock_unlock(&lock);
+}
+
+float host_turn_warp_rate(void) { return integral.rate; }
+float host_turn_warp_age(void) { return (float)((CACurrentMediaTime() - making.taken) * 1000.0); }
+
+float host_turn_warp_shown_in(void)
+{
+	double now = CACurrentMediaTime(), finish, shown;
+
+	os_unfair_lock_lock(&lock);
+	camera_made = now;
+	finish = now + (finish_average > 0.0 ? finish_average : 0.015);
+	/* the first refresh after it is finished, shown at that refresh's target */
+	shown = refresh_period > 0.0 ? refresh_last + ceil((finish - refresh_last) / refresh_period) * refresh_period +
+		(link_target - refresh_last) : finish;
+	os_unfair_lock_unlock(&lock);
+	return (float)((shown - now) * 1000.0);
+}
+
+void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float tangent_y)
+{
+	os_unfair_lock_lock(&lock);
+	making.pitch = pitch;
+	making.added = added_yaw;
+	making.tan_x = tangent_x;
+	making.tan_y = tangent_y;
+	making.camera = tangent_x > 0.0f && tangent_y > 0.0f;
+	os_unfair_lock_unlock(&lock);
+}
+
+void host_turn_warp_game_queue(id<MTLCommandQueue> queue) { game_queue = queue; }
+
+float host_turn_warp_overscan(void) { return making.camera ? overscan_factor() : 1.0f; }
+/* whether the frame being made is one the presenter re-aims: asked by the renderer in place of "its overscan is not 1",
+which took a frame drawn with no margin for one shown as drawn */
+int host_turn_warp_reaims(void) { return making.camera ? 1 : 0; }
+
+/* the next of the game's 30 frames a second, on the display's own refreshes: an uneven sleep would put a judder into
+plain 30 that the display's schedule does not have */
+void host_turn_warp_wait(void)
+{
+	if (!frame_turn)
+		return;
+	while (dispatch_semaphore_wait(frame_turn, DISPATCH_TIME_NOW) == 0)
+		;
+	dispatch_semaphore_wait(frame_turn, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10));
+}
+
+static id<MTLTexture> texture_like(id<MTLTexture> have, id<MTLDevice> device, MTLPixelFormat format, NSUInteger width, NSUInteger height,
+	MTLTextureUsage usage);
+
+void host_turn_warp_before_hud(id<MTLCommandBuffer> commands, id<MTLTexture> picture)
+{
+	id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+
+	bare_next = texture_like(bare_next, commands.device, picture.pixelFormat, picture.width, picture.height, MTLTextureUsageShaderRead);
+	[blit copyFromTexture:picture toTexture:bare_next];
+	[blit endEncoding];
+	bare_made = YES;
+}
+
+void host_turn_warp_scene(id<MTLTexture> scene, id<MTLTexture> depth, float content_x, float content_y)
+{
+	scene_source = scene;
+	depth_source = depth;
+	scene_content[0] = content_x;
+	scene_content[1] = content_y;
+}
+
+/* ---------- the re-aim */
+
+static NSString *const shader_source = @
+"#include <metal_stdlib>\n"
+"using namespace metal;\n"
+"struct Parameters { float3x3 turn; float2 tangents; float2 content; float overscan; int scene; int reaim; int stencil; int moved; float4 offset; float p22; float p32; int mesh; float bars; float2 drawn; };\n"
+"struct Corner { float4 position [[position]]; float2 ndc; };\n"
+"vertex Corner warp_vertex(uint id [[vertex_id]]) {\n"
+"  float2 p = float2(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0); Corner c; c.position = float4(p, 0, 1); c.ndc = p; return c; }\n"
+"static float2 uv_of(float2 ndc, float2 content) { return float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * content; }\n"
+"static bool gun_at(texture2d<uint> stencil, float2 uv, int on) { if (!on) return false;\n"
+"  float2 size = float2(stencil.get_width(), stencil.get_height());\n"
+"  return (stencil.read(uint2(clamp(uv, 0.0, 0.9999) * size)).r & 1u) != 0u; }\n"
+DEPTH_VIEW_DISTANCE_MSL
+"constant float NEAREST = 0.2;\n"
+/* where the shown ray meets the drawn frame's surfaces. The ray starts at the shown camera, OFFSET from the drawn one; its
+points are OFFSET * w + ray (w one over the distance), which the drawn frame projects without dividing by w; w = 0 is the
+direction alone. A pixel along that line answers if its own surface's w puts it where it is: how far off, in pixels, is
+what its surface's place misses it by. From near to far the first that does, and again from there; and otherwise (what the
+drawn frame never saw) the least far off of what is behind the nearest surface met */
+/* (functions, not lambdas: Metal before 3.2, iPadOS 17 on the A10X, has none) */
+"static float2 moved_uv_at(float w, float3 ray, constant Parameters &p) {\n"
+"  float3 q = p.offset.xyz * w + ray; float2 ndc = q.z < -1e-4 ? -q.xy / q.z / p.tangents : float2(9.0);\n"
+"  return uv_of(clamp(ndc, -p.drawn, p.drawn), p.content); }\n"
+/* (the surface's w along the ray: its distance along the drawn view, as a multiple of the ray) */
+"static float moved_seen_at(float2 uv, float w, float3 ray, constant Parameters &p, depth2d<float> depth) {\n"
+"  constexpr sampler nearest(filter::nearest, address::clamp_to_edge);\n"
+"  float z = depth_view_distance(depth.sample(nearest, uv), p.p22, p.p32);\n"
+"  return clamp(-(p.offset.z * w + ray.z) / max(z, 0.01), 0.0, 20.0); }\n"
+"#define uv_at(w) moved_uv_at((w), ray, p)\n"
+"#define seen_at(uv, w) moved_seen_at((uv), (w), ray, p, depth)\n"
+"static float2 moved_uv(float3 ray, constant Parameters &p, texture2d<uint> stencil, depth2d<float> depth) {\n"
+"  float most = 1.0 / NEAREST;\n"
+"  float2 size = float2(depth.get_width(), depth.get_height());\n"
+"  float2 far_uv = uv_at(0.0);\n"
+"  float pixels = length((uv_at(most) - far_uv) * size);\n"
+"  int steps = clamp(int(pixels / 3.0), 4, 28);\n"
+"  float per_w = pixels / most, nearest_seen = 0.0, off_behind = 1e9, off_any = 1e9;\n"
+"  float2 any = far_uv, behind = far_uv; bool have_behind = false;\n"
+"  for (int i = 0; i <= steps; i++) {\n"
+"    float t = 1.0 - float(i) / float(steps), w = t * t * most, t2 = t + 1.0 / float(steps);\n"
+"    float2 uv = uv_at(w);\n"
+"    if (gun_at(stencil, uv, p.stencil)) continue;\n"
+"    float s = seen_at(uv, w), off = abs(s - w) * per_w;\n"
+"    if (off < (t2 * t2 * most - w) * per_w + 1.5) {\n"
+"      float2 u1 = uv_at(s); float s1 = seen_at(u1, s);\n"
+"      float2 u2 = uv_at(s1); float s2 = seen_at(u2, s1);\n"
+"      if (!gun_at(stencil, u2, p.stencil) && abs(s2 - s1) * per_w < 1.5) return uv_at(s2); }\n"
+"    nearest_seen = max(nearest_seen, s);\n"
+"    if (off < off_any) { off_any = off; any = uv; }\n"
+"    if (s < nearest_seen * 0.8 && off < off_behind) { off_behind = off; behind = uv; have_behind = true; } }\n"
+"  return have_behind ? behind : any; }\n"
+"#undef uv_at\n"
+"#undef seen_at\n"
+/* the grid mesh: the drawn frame's depth every GRID.z pixels, each point moved to where the shown camera sees it
+and the cells between drawn as flat pieces, nearest in front; what each shown pixel gets is the drawn frame's place, which
+the re-aim then reads in place of moved_uv's search. A cell across a depth edge is stretched across the gap */
+"struct MeshPoint { float4 position [[position]]; float2 uv; float gun; };\n"
+"vertex MeshPoint mesh_vertex(uint id [[vertex_id]], constant Parameters &p [[buffer(0)]], constant uint4 &grid [[buffer(1)]],\n"
+"  depth2d<float> depth [[texture(0)]], texture2d<uint> stencil [[texture(1)]]) {\n"
+"  const uint2 corners[6] = { uint2(0, 0), uint2(1, 0), uint2(0, 1), uint2(1, 0), uint2(1, 1), uint2(0, 1) };\n"
+"  uint cell = id / 6u; uint2 g = uint2(cell % grid.x, cell / grid.x) + corners[id % 6u];\n"
+"  float2 size = float2(depth.get_width(), depth.get_height());\n"
+"  float2 uv = min(float2(g) * float(grid.z) / size, p.content);\n"
+"  float z = max(depth_view_distance(depth.read(uint2(min(uv * size, size - 1.0))), p.p22, p.p32), NEAREST);\n"
+"  float2 ndc = float2(uv.x / p.content.x * 2.0 - 1.0, 1.0 - uv.y / p.content.y * 2.0);\n"
+"  float3 s = transpose(p.turn) * (float3(ndc * p.tangents, -1.0) * z - p.offset.xyz);\n"
+/* (a point on the gun is not the world's: every cell it is a corner of is left out, for the gap to be filled as without a
+mesh, never stretched to the gun's depth) */
+"  MeshPoint o; o.uv = uv; o.gun = gun_at(stencil, uv, p.stencil) ? 1.0 : 0.0;\n"
+"  o.position = s.z < -1e-3 ? float4(-s.xy / s.z / p.tangents * p.overscan, -s.z / (1.0 - s.z), 1.0) : float4(0.0, 0.0, 2.0, 1.0);\n"
+"  return o; }\n"
+"fragment float4 mesh_fragment(MeshPoint in [[stage_in]], constant Parameters &p [[buffer(0)]], texture2d<uint> stencil [[texture(1)]]) {\n"
+"  if (in.gun > 0.0 || gun_at(stencil, in.uv, p.stencil)) discard_fragment();\n"
+"  return float4(in.uv, 0.0, 1.0); }\n"
+"fragment float4 warp_fragment(Corner in [[stage_in]], constant Parameters &p [[buffer(0)]],\n"
+"  texture2d<float> picture [[texture(0)]], texture2d<float> scene [[texture(1)]], texture2d<uint> stencil [[texture(2)]],\n"
+"  texture2d<float> bare [[texture(3)]], depth2d<float> depth [[texture(4)]],\n"
+"  texture2d<float> full [[texture(5)]], texture2d<float> mesh [[texture(6)]]) {\n"
+"  constexpr sampler linear(filter::linear, address::clamp_to_edge);\n"
+"#define scene_at(uv) (scene.sample(linear, (uv)).rgb)\n"
+"  float4 shown = picture.sample(linear, uv_of(in.ndc, 1.0));\n"
+"  if (!p.scene) return float4(shown.rgb, 1.0);\n"
+/* (a cinematic bar, and what is drawn on it, is shown as drawn) */
+"  { float y = uv_of(in.ndc, 1.0).y; if (y < p.bars || y > 1.0 - p.bars) return float4(shown.rgb, 1.0); }\n"
+"  float2 fixed_ndc = in.ndc / p.overscan, fixed_uv = uv_of(fixed_ndc, p.content);\n"
+"  if (!p.reaim) return float4(shown.rgb, 1.0);\n"
+/* the HUD is what the finished picture has that the scene under it has not, and stays where it is: exact for what it
+adds; where it darkens (an opaque part, a menu) the finished picture is shown as it is, its scene unturned */
+"  float3 hud = full.sample(linear, uv_of(in.ndc, 1.0)).rgb - bare.sample(linear, uv_of(in.ndc, 1.0)).rgb;\n"
+"  float darkened = smoothstep(0.02, 0.08, -min(min(hud.r, hud.g), hud.b));\n"
+"  float3 color;\n"
+"  if (gun_at(stencil, fixed_uv, p.stencil)) color = scene_at(fixed_uv);\n"
+"  else {\n"
+"    float3 ray = p.turn * float3(fixed_ndc * p.tangents, -1.0);\n"
+"    float2 ndc = ray.z < 0.0 ? -ray.xy / ray.z / p.tangents : float2(9.0);\n"
+/* (past what the frame drew, its edge is drawn out) */
+"    { float2 uv = uv_of(clamp(ndc, -p.drawn, p.drawn), p.content);\n"
+"      if (p.moved && p.mesh) { constexpr sampler nearest(filter::nearest, address::clamp_to_edge);\n"
+"        float2 m = mesh.sample(nearest, uv_of(in.ndc, 1.0)).rg; if (m.x >= 0.0) uv = m; }\n"
+"      else if (p.moved) uv = moved_uv(ray, p, stencil, depth);\n"
+/* a hole the gun covered in the frame: the nearest world beside it, across */
+"      if (gun_at(stencil, uv, p.stencil)) { float step = 4.0 / float(stencil.get_width()); float2 best = uv;\n"
+"        for (int i = 1; i <= 80; i++) { float2 a = uv + float2(step * i, 0), b = uv - float2(step * i, 0);\n"
+"          if (a.x < p.content.x && !gun_at(stencil, a, 1)) { best = a; break; }\n"
+"          if (b.x > 0.0 && !gun_at(stencil, b, 1)) { best = b; break; } } uv = best; }\n"
+"      color = scene_at(uv); } }\n"
+"  return float4(saturate(mix(color + hud, shown.rgb, darkened)), 1.0); }\n"
+"#undef scene_at\n";
+
+struct parameters { simd_float3x3 turn; simd_float2 tangents, content; float overscan; int scene, reaim, stencil, moved; simd_float4 offset; float p22, p32; int mesh; float bars; simd_float2 drawn; };
+
+/* left and right, and up; each -1 to 1: the controller's right stick */
+static simd_float2 pad_stick(void);
+
+static simd_float2 stick(void)
+{
+	simd_float2 pad = pad_stick();
+
+	stick_from_pad = fabsf(pad.x) > 0.1f || fabsf(pad.y) > 0.1f;
+	return pad;
+}
+
+static simd_float2 pad_stick(void)
+{
+	GCExtendedGamepad *pad = GCController.current.extendedGamepad;
+
+	if (!pad)
+	{
+		for (GCController *controller in GCController.controllers)
+		{
+			if (controller.extendedGamepad) { pad = controller.extendedGamepad; break; }
+		}
+	}
+	return pad ? simd_make_float2(pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value) : simd_make_float2(0.0f, 0.0f);
+}
+
+/* (under the lock) */
+static void stick_sample(double time, simd_float2 sticks)
+{
+	if (turn_warp_stick(sticks.x) != 0.0f || turn_warp_stick(sticks.y) != 0.0f)
+		stick_moved_at = time;
+	if (game_look.known)
+	{
+		struct turn_warp_look look = game_look;
+		float rates[2];
+
+		turn_warp_look_rates(&look, turn_warp_stick(sticks.x), turn_warp_stick(sticks.y),
+			look_sampled_at > 0.0 && time - look_sampled_at < 0.25 ? time - look_sampled_at : 0.0, &look_pegged, rates);
+		look_sampled_at = time;
+		turn_warp_sample(&integral, time, rates[0]);
+		turn_warp_sample(&integral_pitch, time, rates[1]);
+		return;
+	}
+	turn_warp_sample(&integral, time, turn_warp_rate(sticks.x, turn_warp_rates[rate_index]));
+	turn_warp_sample(&integral_pitch, time, -turn_warp_rate(sticks.y, turn_warp_rates[rate_index]) * pitch_scale);
+}
+
+static BOOL pipeline_for(id<MTLDevice> device, MTLPixelFormat format)
+{
+	NSError *error = nil;
+	MTLRenderPipelineDescriptor *descriptor;
+
+	if (pipeline && pipeline_format == format)
+		return YES;
+	if (!library)
+		library = [device newLibraryWithSource:shader_source options:nil error:&error];
+	if (!library)
+	{
+		static int told;
+		if (!told++) host_logf(HOST_LOG_ERROR, "turn warp: no shader: %s", error.description.UTF8String);
+		return NO;
+	}
+	descriptor = [MTLRenderPipelineDescriptor new];
+	descriptor.vertexFunction = [library newFunctionWithName:@"warp_vertex"];
+	descriptor.fragmentFunction = [library newFunctionWithName:@"warp_fragment"];
+	descriptor.colorAttachments[0].pixelFormat = format;
+	pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+	pipeline_format = format;
+	if (!pipeline)
+		host_logf(HOST_LOG_ERROR, "turn warp: no pipeline: %s", error.description.UTF8String);
+	return pipeline != nil;
+}
+
+static id<MTLTexture> texture_like(id<MTLTexture> have, id<MTLDevice> device, MTLPixelFormat format, NSUInteger width, NSUInteger height,
+	MTLTextureUsage usage);
+
+/* the re-aim of PICTURE (with its scene, gun stencil, HUD-less copy, depth and HUD copy) into TARGET: with the grid mesh,
+its map first */
+
+static void encode_warp(id<MTLCommandBuffer> commands, id<MTLTexture> target, struct parameters parameters, id<MTLTexture> picture,
+	id<MTLTexture> scene, id<MTLTexture> stencil, id<MTLTexture> bare, id<MTLTexture> depth, id<MTLTexture> full)
+{
+	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	id<MTLRenderCommandEncoder> encoder;
+	id<MTLDevice> device = picture.device;
+
+	parameters.mesh = parameters.mesh && parameters.moved && depth;
+	if (parameters.mesh && !mesh_pipeline)
+	{
+		MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
+		MTLDepthStencilDescriptor *nearest = [MTLDepthStencilDescriptor new];
+		NSError *error = nil;
+
+		descriptor.vertexFunction = [library newFunctionWithName:@"mesh_vertex"];
+		descriptor.fragmentFunction = [library newFunctionWithName:@"mesh_fragment"];
+		descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Float;
+		descriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+		mesh_pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		if (!mesh_pipeline)
+			host_logf(HOST_LOG_ERROR, "turn warp: no mesh pipeline: %s", error.description.UTF8String);
+		nearest.depthCompareFunction = MTLCompareFunctionLess;
+		nearest.depthWriteEnabled = YES;
+		mesh_nearest = [device newDepthStencilStateWithDescriptor:nearest];
+	}
+	parameters.mesh = parameters.mesh && mesh_pipeline;
+	if (parameters.mesh)
+	{
+		unsigned cell = mesh_cell;
+		simd_uint4 grid = { (unsigned)ceil(depth.width * parameters.content.x / cell),
+			(unsigned)ceil(depth.height * parameters.content.y / cell), cell, 0 };
+
+		mesh_map = texture_like(mesh_map, device, MTLPixelFormatRG32Float, target.width, target.height,
+			MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+		mesh_depth = texture_like(mesh_depth, device, MTLPixelFormatDepth32Float, target.width, target.height, MTLTextureUsageRenderTarget);
+		pass.colorAttachments[0].texture = mesh_map;
+		pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+		pass.colorAttachments[0].clearColor = MTLClearColorMake(-1.0, -1.0, 0.0, 0.0);
+		pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+		pass.depthAttachment.texture = mesh_depth;
+		pass.depthAttachment.loadAction = MTLLoadActionClear;
+		pass.depthAttachment.clearDepth = 1.0;
+		pass.depthAttachment.storeAction = MTLStoreActionDontCare;
+		encoder = [commands renderCommandEncoderWithDescriptor:pass];
+		encoder.label = @"turn warp mesh";
+		[encoder setRenderPipelineState:mesh_pipeline];
+		[encoder setDepthStencilState:mesh_nearest];
+		[encoder setVertexBytes:&parameters length:sizeof(parameters) atIndex:0];
+		[encoder setVertexBytes:&grid length:sizeof(grid) atIndex:1];
+		[encoder setVertexTexture:depth atIndex:0];
+		[encoder setVertexTexture:stencil atIndex:1];
+		[encoder setFragmentBytes:&parameters length:sizeof(parameters) atIndex:0];
+		[encoder setFragmentTexture:stencil atIndex:1];
+		[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:(NSUInteger)grid.x * grid.y * 6];
+		[encoder endEncoding];
+		pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	}
+	pass.colorAttachments[0].texture = target;
+	pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+	encoder = [commands renderCommandEncoderWithDescriptor:pass];
+	[encoder setRenderPipelineState:pipeline];
+	[encoder setFragmentBytes:&parameters length:sizeof(parameters) atIndex:0];
+	[encoder setFragmentTexture:picture atIndex:0];
+	[encoder setFragmentTexture:scene ?: picture atIndex:1];
+	[encoder setFragmentTexture:stencil atIndex:2];
+	[encoder setFragmentTexture:bare ?: picture atIndex:3];
+	[encoder setFragmentTexture:depth atIndex:4];
+	[encoder setFragmentTexture:full ?: picture atIndex:5];
+	[encoder setFragmentTexture:parameters.mesh ? mesh_map : picture atIndex:6];
+	[encoder endEncoding];
+}
+
+static void present(CADisplayLink *link, double sampled)
+{
+	struct frame_state state;
+	struct parameters parameters = { 0 };
+	struct turn_warp_integral now_integral, now_pitch;
+	double pitch = 0.0, offset[3] = { 0.0, 0.0, 0.0 }, moved = 0.0;
+	int index;
+	BOOL fresh;
+	id<CAMetalDrawable> drawable;
+	id<MTLCommandBuffer> commands;
+	id<MTLRenderCommandEncoder> encoder;
+	MTLRenderPassDescriptor *pass;
+	id<MTLTexture> picture, scene, stencil, bare, full, depth;
+	double yaw = 0.0, mouse_now[2] = { 0.0, 0.0 }, mouse_yaw = 0.0, mouse_pitch = 0.0, weight = 1.0;
+	BOOL mouse_looks = NO, plain_for_mouse = NO;
+	float turn[3][3];
+	double target_time = link.targetTimestamp;
+	__block double committed_at = 0.0;
+
+	os_unfair_lock_lock(&lock);
+	index = newest;
+	fresh = index >= 0 && slots[index].serial != shown_serial;
+	if (index < 0 || !window_layer)
+	{
+		os_unfair_lock_unlock(&lock);
+		return;
+	}
+	slots[index].users++;
+	os_unfair_lock_unlock(&lock);
+	drawable = [window_layer nextDrawable];
+	/* nextDrawable may have waited for a refresh: the newest frame, and the stick, as of now */
+	sampled = CACurrentMediaTime();
+	{
+		simd_float2 sticks = stick();
+
+		os_unfair_lock_lock(&lock);
+		stick_sample(sampled, sticks);
+		slots[index].users--;
+		index = newest;
+		slots[index].users++;
+		now_integral = integral;
+		now_pitch = integral_pitch;
+		mouse_now[0] = mouse_fed[0], mouse_now[1] = mouse_fed[1];
+		/* which input looks, and the place's prediction eased out for the mouse and back in for the stick */
+		mouse_looks = turn_warp_mouse_looks(mouse_moved_at, stick_moved_at);
+		place_weight = turn_warp_input_ease(place_weight, mouse_looks,
+			place_eased_at > 0.0 && sampled - place_eased_at < 0.25 ? sampled - place_eased_at : TURN_WARP_INPUT_EASE);
+		place_eased_at = sampled;
+		weight = place_weight;
+		state = slots[index].state;
+		picture = slots[index].picture;
+		scene = slots[index].scene;
+		stencil = slots[index].stencil;
+		bare = slots[index].bare;
+		full = slots[index].full;
+		depth = stencil ? slots[index].depth : nil;
+		fresh = slots[index].serial != shown_serial;
+		shown_serial = slots[index].serial;
+		if (fresh && state.place && state.camera)
+			turn_warp_path_tick(&path, state.position, state.tick, sampled, 0, state.free_ticks,
+				state.cut || state.carried);
+		else if (fresh)
+			path.known = 0;
+		if (path.known && state.place && depth && !state.carried && weight > 0.0)
+		{
+			double shown[3], x, y, z;
+			float cy = cosf(state.yaw), sy = sinf(state.yaw), cp = cosf(state.pitch), sp = sinf(state.pitch);
+
+			/* from the drawn camera to the shown one, in the drawn camera's axes: right, up, back */
+			turn_warp_path_at(&path, sampled, 0, shown);
+			x = (shown[0] - state.position[0] - state.drawn_added[0]) * weight;
+			y = (shown[1] - state.position[1] - state.drawn_added[1]) * weight;
+			z = (shown[2] - state.position[2] - state.drawn_added[2]) * weight;
+			offset[0] = x * sy - y * cy;
+			offset[1] = -x * sp * cy - y * sp * sy + z * cp;
+			offset[2] = -(x * cp * cy + y * cp * sy + z * sp);
+			moved = sqrt(x * x + y * y + z * z);
+		}
+		os_unfair_lock_unlock(&lock);
+	}
+	if (!drawable || !pipeline_for(picture.device, drawable.texture.pixelFormat))
+	{
+		os_unfair_lock_lock(&lock);
+		slots[index].users--;
+		os_unfair_lock_unlock(&lock);
+		return;
+	}
+	parameters.scene = state.scene && scene && state.camera;
+	/* (a frame made while the mouse looked, with the mouse still looking and the place's prediction eased out, is shown
+	as it was drawn: there is nothing of the stick's to turn it by. The mouse's own turn is never re-aimed) */
+	plain_for_mouse = state.mouse_look && mouse_looks && weight <= 0.0;
+	parameters.reaim = parameters.scene;
+	{
+		static int logged = -1;
+
+		if ((int)mouse_looks != logged)
+		{
+			static unsigned long changes;
+
+			logged = mouse_looks;
+			if (changes++ < 60)
+				host_logf(HOST_LOG_INFO, "turn warp: %s looks: %s", mouse_looks ? "the mouse" : "the stick", mouse_looks ?
+					"frames are shown as drawn, at the game's rate" : "frames are re-aimed at every refresh");
+		}
+	}
+	if (parameters.reaim)
+		yaw = turn_warp_shown_yaw(0.0, (double)state.added, state.integral, turn_warp_at(&now_integral, sampled));
+	if (parameters.reaim)
+	{
+		double target = state.pitch + turn_warp_at(&now_pitch, sampled) - state.integral_pitch - (double)state.added_pitch +
+			mouse_pitch;
+
+		/* (never past the limits the facing stops at; a camera already past them stays) */
+		target = fmin(target, fmax(TURN_WARP_PITCH_LIMIT, state.pitch));
+		target = fmax(target, fmin(-TURN_WARP_PITCH_LIMIT, state.pitch));
+		pitch = target - state.pitch;
+	}
+	/* whether the game turns as its input says: each new frame's facing against the frame before's and the turn the takes
+	between them held (the stick's and arrows' integral, what the game added, the mouse's pixels). Where the game drops
+	its input (a look held by a script, a seat's stops, a menu over the game) a re-aim by that input would show a turn the
+	next frame takes back, at every tick; so it is left out until a frame turns as asked again. Only a frame whose
+	takes asked for a turn is judged, and the verdict holds through the frames that asked for none: a recoil, a shove or a
+	scripted turn with the stick at rest says nothing about the input. Where the game says it holds the view (host_turn_warp_held) the re-aim is left out at once, with no
+	frame's wait */
+	{
+		static BOOL known, follows = YES, logged_as = YES;
+		static double last_yaw, last_asked[2], since, missed, missed_most;
+		static unsigned long frames, unfollowed;
+		const double least = 0.1 * M_PI / 180.0, moving = 0.2 * M_PI / 180.0;
+
+		if (fresh && state.camera)
+		{
+			double asked_yaw = state.integral + (double)state.added + state.mouse[0] * (double)state.mouse_scale[0];
+			double asked_pitch = state.integral_pitch + (double)state.added_pitch + state.mouse[1] * (double)state.mouse_scale[1];
+
+			if (state.cut)
+				follows = YES;
+			else if (known)
+			{
+				double asked = asked_yaw - last_asked[0], turned = remainder((double)state.yaw - last_yaw, 2.0 * M_PI);
+				double miss = fabs(turned - asked);
+
+				/* (judged by how much of the asked turn the game made, the asked way: a dropped input makes none of it,
+				while a ride that turns under the camera, a recoil or a jump of the view adds its own and is no sign) */
+				if (fabs(asked) > moving)
+					follows = (asked > 0.0 ? turned : -turned) >= 0.4 * fabs(asked) - least;
+				if (fabs(asked) > moving)
+				{
+					missed += miss;
+					missed_most = fmax(missed_most, miss);
+					frames++;
+				}
+				unfollowed += !follows || state.held;
+			}
+			known = !state.cut;
+			last_yaw = state.yaw;
+			last_asked[0] = asked_yaw, last_asked[1] = asked_pitch;
+			if (follows != logged_as)
+			{
+				static unsigned long changes;
+
+				logged_as = follows;
+				if (changes++ < 40)
+					host_logf(HOST_LOG_INFO, "turn warp: the game %s as its input says: the input's re-aim is %s",
+						follows ? "turns again" : "does not turn", follows ? "back" : "left out");
+			}
+			if (since <= 0.0)
+				since = sampled;
+			else if (sampled - since >= 5.0)
+			{
+				if (frames || unfollowed)
+					host_logf(HOST_LOG_INFO, "turn warp: follow: %lu frames asked to turn, the game's turn %.3f degrees from its input's on "
+						"average, %.3f at most; %lu frames with the input's re-aim left out", frames,
+						frames ? missed / (double)frames * 180.0 / M_PI : 0.0, missed_most * 180.0 / M_PI, unfollowed);
+				since = sampled;
+				missed = missed_most = 0.0;
+				frames = unfollowed = 0;
+			}
+		}
+		if (!follows || state.held)
+			yaw = pitch = mouse_yaw = mouse_pitch = 0.0;
+	}
+	{
+		int turned;
+
+		parameters.reaim = turn_warp_present_composed(reaim, parameters.scene, sampled - state.taken >= 0.25, plain_for_mouse,
+			yaw, pitch, &turned);
+		/* (a frame composed without its turn: shown where it was drawn, with its gun and its HUD) */
+		if (!turned)
+		{
+			yaw = pitch = mouse_yaw = mouse_pitch = moved = 0.0;
+			offset[0] = offset[1] = offset[2] = 0.0;
+		}
+	}
+	/* (the mouse's share, and the shown facing's jump at each new frame past the turn the stick and the mouse made
+	between the two refreshes: a tick that lands where the re-aim showed jumps 0) */
+	if (state.mouse_scale[0] != 0.0f)
+	{
+		static double last_shown, last_turn, since, reaimed, reaimed_most, jumped, jumped_most;
+		static unsigned long reaims, jumps;
+		static BOOL known;
+		double turn_now = turn_warp_at(&now_integral, sampled) + mouse_now[0] * (double)state.mouse_scale[0];
+		double shown = (double)state.yaw + (parameters.reaim ? yaw : 0.0);
+
+		if (parameters.reaim)
+		{
+			reaimed += fabs(mouse_yaw);
+			reaimed_most = fmax(reaimed_most, fabs(mouse_yaw));
+			reaims++;
+		}
+		if (fresh && known && parameters.reaim)
+		{
+			double jump = remainder(shown - last_shown - (turn_now - last_turn), 2.0 * M_PI);
+
+			jumped += fabs(jump);
+			jumped_most = fmax(jumped_most, fabs(jump));
+			jumps++;
+		}
+		known = parameters.reaim;
+		last_shown = shown;
+		last_turn = turn_now;
+		if (since <= 0.0)
+			since = sampled;
+		else if (sampled - since >= 5.0)
+		{
+			if (reaimed_most > 0.0)
+				host_logf(HOST_LOG_INFO, "turn warp: mouse: re-aimed by %.2f degrees on average, %.2f at most, over %lu "
+					"refreshes; new frames jumped %.3f degrees on average, %.3f at most, past the turn (%lu frames)",
+					reaims ? reaimed / reaims * 180.0 / M_PI : 0.0, reaimed_most * 180.0 / M_PI, reaims,
+					jumps ? jumped / jumps * 180.0 / M_PI : 0.0, jumped_most * 180.0 / M_PI, jumps);
+			since = sampled;
+			reaimed = reaimed_most = jumped = jumped_most = 0.0;
+			reaims = jumps = 0;
+		}
+	}
+	parameters.moved = parameters.reaim && moved > 1e-5 && moved < 0.75;
+	/* debug.turn_warp_yaw_log: every refresh's shown facing beside the game's, for a release, a zoom, a change of input:
+	seconds, the frame, the game's yaw and pitch for it, what it was drawn ahead by, the re-aim's turn, the yaw shown, the
+	stick's rate, the tangents (the zoom), which input looks, and the place moved (all degrees) */
+	{
+		static int logging = -1;
+
+		if (logging < 0)
+			logging = host_config_boolean("debug.turn_warp_yaw_log", 0);
+		if (logging && state.camera)
+			host_logf(HOST_LOG_INFO, "turn warp: yaw log: %.4f f%lu game %.3f %.3f ahead %.3f reaim %.3f %.3f shown %.3f rate %.1f "
+				"tan %.4f %s%s moved %.4f", sampled, shown_serial, ((double)state.yaw - (double)state.added) * 57.29578,
+				(double)state.pitch * 57.29578, (double)state.added * 57.29578, yaw * 57.29578, pitch * 57.29578,
+				((double)state.yaw + yaw) * 57.29578, (double)now_integral.rate * 57.29578, state.tan_x,
+				mouse_looks ? "mouse" : "stick", parameters.reaim ? "" : " as-drawn", moved);
+	}
+	parameters.offset = simd_make_float4((float)offset[0], (float)offset[1], (float)offset[2], 0.0f);
+	parameters.p22 = state.p22;
+	parameters.p32 = state.p32;
+	parameters.bars = state.bars;
+	turn_warp_matrix(state.pitch, state.pitch + (float)pitch, (float)yaw, turn);
+	parameters.turn = (simd_float3x3){{ { turn[0][0], turn[0][1], turn[0][2] }, { turn[1][0], turn[1][1], turn[1][2] },
+		{ turn[2][0], turn[2][1], turn[2][2] } }};
+	parameters.tangents = (simd_float2){ state.tan_x, state.tan_y };
+	parameters.content = (simd_float2){ state.content[0], state.content[1] };
+	parameters.overscan = overscan_factor();
+	/* (what of the drawn frame holds a picture: all its width, and of its height the rows the renderer drew; a re-aim
+	past them draws their edge out) */
+	parameters.drawn = (simd_float2){ 0.998f, 0.998f * overscan_tall / parameters.overscan };
+	parameters.stencil = stencil != nil;
+	parameters.mesh = mesh_cell > 0;
+	commands = [warp_queue commandBuffer];
+	commands.label = @"turn warp";
+	encode_warp(commands, drawable.texture, parameters, picture, scene, stencil, bare, depth, full);
+	{
+		double taken = fresh ? state.taken : 0.0;
+
+		[drawable addPresentedHandler:^(id<MTLDrawable> done) {
+			if (done.presentedTime <= 0.0) return;
+			os_unfair_lock_lock(&lock);
+			{
+				static double last_shown;
+				double gap = done.presentedTime - last_shown;
+
+				if (last_shown > 0.0 && refresh_period > 0.0 && gap > refresh_period * 1.5 && gap < 1.0)
+					counts.missed += (unsigned long)lround(gap / refresh_period) - 1;
+				last_shown = done.presentedTime;
+			}
+			counts.shown++;
+			counts.sample_to_shown += done.presentedTime - sampled;
+			if (taken > 0.0) { counts.take_to_shown += done.presentedTime - taken; counts.frames++; }
+			os_unfair_lock_unlock(&lock);
+		}];
+	}
+	[commands addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+		double gpu = completed.GPUEndTime - completed.GPUStartTime;
+		double game_started, game_ended, game_started_before, game_ended_before;
+		static int slow_logged;
+
+		os_unfair_lock_lock(&lock);
+		game_started = game_gpu_span[0], game_ended = game_gpu_span[1];
+		game_started_before = game_gpu_span[2], game_ended_before = game_gpu_span[3];
+		latencies[latency_count++ % LATENCIES] = (float)((completed.GPUEndTime - committed_at) * 1000.0);
+		/* (its refresh was when the link was called for; done after its target, it is shown a refresh late) */
+		counts.late += completed.GPUEndTime > target_time;
+		counts.gpu += gpu;
+		counts.gpu_worst = fmax(counts.gpu_worst, gpu);
+		slots[index].users--;
+		os_unfair_lock_unlock(&lock);
+		/* a re-aim that took the GPU longer than a 120 Hz refresh, against the game's last two frames on the GPU (the first
+		400 of a run): where it started and ended, how long it waited to start, and the phone's thermal state */
+		if (gpu > 1.0 / 120.0 && slow_logged < 400)
+		{
+			slow_logged++;
+			host_logf(HOST_LOG_INFO, "turn warp: slow re-aim: on the GPU %.2f ms from %.4f, committed %.2f ms before; the game's "
+				"frames on the GPU %.2f to %.2f ms and %.2f to %.2f ms from the re-aim's start; thermal state %ld",
+				gpu * 1000.0, completed.GPUStartTime, (completed.GPUStartTime - committed_at) * 1000.0,
+				(game_started - completed.GPUStartTime) * 1000.0, (game_ended - completed.GPUStartTime) * 1000.0,
+				(game_started_before - completed.GPUStartTime) * 1000.0, (game_ended_before - completed.GPUStartTime) * 1000.0,
+				(long)NSProcessInfo.processInfo.thermalState);
+		}
+	}];
+	[commands presentDrawable:drawable];
+	committed_at = CACurrentMediaTime();
+	[commands commit];
+	os_unfair_lock_lock(&lock);
+	counts.presents++;
+	counts.yaw += fabs(yaw);
+	counts.fresh += fresh;
+	counts.worst_pitch = fmax(counts.worst_pitch, fabs(pitch));
+	counts.worst_moved = fmax(counts.worst_moved, parameters.moved ? moved : 0.0);
+	counts.worst_yaw = fmax(counts.worst_yaw, fabs(yaw));
+	os_unfair_lock_unlock(&lock);
+}
+
+/* the display's most refreshes a second, and a display link for it: the Mac's from its window's screen */
+static double display_rate(void)
+{
+#if HALO_NATIVE_MAC
+	return host_macos_refresh_rate();
+#else
+	return (double)UIScreen.mainScreen.maximumFramesPerSecond;
+#endif
+}
+
+static CADisplayLink *display_link(id target, SEL selector)
+{
+#if HALO_NATIVE_MAC
+	return host_macos_display_link(target, selector);
+#else
+	return [CADisplayLink displayLinkWithTarget:target selector:selector];
+#endif
+}
+
+@interface TurnWarpClock : NSObject
+- (void)refresh:(CADisplayLink *)link;
+@end
+
+@implementation TurnWarpClock
+- (void)refresh:(CADisplayLink *)link
+{
+	@autoreleasepool
+	{
+		double now = CACurrentMediaTime();
+		simd_float2 sticks = stick();
+		float screen = fminf((float)display_rate(), MOST_HZ);
+		BOOL log;
+		typeof(counts) taken;
+		float p50 = 0.0f, p95 = 0.0f, worst = 0.0f;
+
+		if (screen > 0.0f && screen != screen_rate)
+		{
+			screen_rate = screen;
+			link.preferredFrameRateRange = CAFrameRateRangeMake(screen, screen, screen);
+			host_logf(HOST_LOG_INFO, "turn warp: the display refreshes at up to %.0f Hz", screen);
+		}
+		os_unfair_lock_lock(&lock);
+		stick_sample(now, sticks);
+		if (refresh_last > 0.0 && link.timestamp - refresh_last < 0.1)
+		{
+			counts.stick_held += stick_from_pad ? link.timestamp - refresh_last : 0.0;
+		}
+		refresh_last = link.timestamp;
+		link_target = link.targetTimestamp;
+		refresh_period = link.targetTimestamp - link.timestamp;
+		counts.refreshes++;
+		{
+			/* (by the refreshes' times, not their count: one the link does not come for still passes) */
+			static double due, before;
+
+			if (link.timestamp > due - refresh_period * 0.5)
+			{
+				due = link.timestamp - due > TURN_WARP_TICK ? link.timestamp + TURN_WARP_TICK : due + TURN_WARP_TICK;
+				dispatch_semaphore_signal(frame_turn);
+			}
+			if (before != 0.0 && refresh_period > 0.0)
+				counts.skipped += (unsigned long)fmax(lround((link.timestamp - before) / refresh_period) - 1, 0);
+			before = link.timestamp;
+		}
+		if (counts.since == 0.0) counts.since = now;
+		log = now - counts.since >= 5.0;
+		if (log)
+		{
+			unsigned long have = latency_count < LATENCIES ? latency_count : LATENCIES;
+
+			qsort(latencies, have, sizeof(*latencies), by_value);
+			p50 = have ? latencies[have / 2] : 0.0f;
+			p95 = have ? latencies[have * 95 / 100] : 0.0f;
+			worst = have ? latencies[have - 1] : 0.0f;
+			latency_count = 0;
+		}
+		taken = counts;
+		if (log) { memset(&counts, 0, sizeof(counts)); counts.since = now; }
+		os_unfair_lock_unlock(&lock);
+		if (log)
+			host_logf(HOST_LOG_INFO, "turn warp: the link at %.1f Hz (period %.2f ms), %.1f presents a second, %.1f game frames a "
+				"second first shown; stick sample to shown %.1f ms, the game's read to the frame's first showing %.1f ms; "
+				"%.1f new frames a second; re-aimed by %.2f degrees on average, %.2f at most, pitch %.2f at most, moved %.3f at most; GPU %.2f ms, %.2f at most; commit to GPU end p50 %.2f p95 %.2f worst %.2f ms; "
+				"of %lu refreshes %lu re-aims ended after the target, %lu not presented, %lu skipped by the link, %lu missed on the screen; game GPU %.2f ms on average (%lu frames); "
+				"input: stick %.1f s, mouse %.0f pixels; the game turned %.1f degrees by the stick, %.1f by the mouse",
+				taken.refreshes / (now - taken.since), refresh_period * 1000.0,
+				taken.presents / (now - taken.since), taken.frames / (now - taken.since),
+				taken.shown ? taken.sample_to_shown / taken.shown * 1000.0 : 0.0,
+				taken.frames ? taken.take_to_shown / taken.frames * 1000.0 : 0.0, 
+				taken.fresh / (now - taken.since), taken.presents ? taken.yaw / taken.presents * 57.29578 : 0.0, taken.worst_yaw * 57.29578,
+				taken.worst_pitch * 57.29578, taken.worst_moved, taken.presents ? taken.gpu / taken.presents * 1000.0 : 0.0,
+				taken.gpu_worst * 1000.0, p50, p95, worst, taken.refreshes, taken.late,
+				taken.refreshes > taken.presents ? taken.refreshes - taken.presents : 0, taken.skipped, taken.missed,
+				taken.game_gpu_frames ? taken.game_gpu_time / taken.game_gpu_frames * 1000.0 : 0.0, taken.game_gpu_frames,
+				taken.stick_held, taken.mouse_pixels, taken.game_stick_turn * 57.29578, taken.game_mouse_turn * 57.29578);
+		present(link, now);
+	}
+}
+@end
+
+static void start(CAMetalLayer *layer)
+{
+	static dispatch_once_t once;
+
+	dispatch_once(&once, ^{
+		CADisplayLink *link = display_link([TurnWarpClock new], @selector(refresh:));
+		NSThread *thread;
+
+		window_layer = layer;
+		frame_turn = dispatch_semaphore_create(0);
+		/* debug.turn_warp_queue picks the one queue the re-aim's commands go down: "own" (the default) a queue of its own,
+		sharing the GPU with the game's frame as the system sees fit; "game" the game's queue, in the order they are
+		committed. Only one is ever made or used: a judder a hands-on test saw on the Mac came from two queues competing,
+		and with either alone the view was smooth */
+		char queue_choice[8];
+
+		host_config_string("debug.turn_warp_queue", "own", queue_choice, sizeof queue_choice);
+		if (game_queue && !strcmp(queue_choice, "game"))
+		{
+			warp_queue = game_queue;
+			host_logf(HOST_LOG_INFO, "turn warp: the re-aim's commands go down the game's queue");
+		}
+		else
+		{
+			warp_queue = [layer.device newCommandQueue];
+			host_logf(HOST_LOG_INFO, "turn warp: the re-aim's commands go down a queue of its own");
+		}
+		screen_rate = fminf((float)display_rate(), MOST_HZ);
+		if (screen_rate < 60.0f) screen_rate = 60.0f;
+		host_logf(HOST_LOG_INFO, "turn warp: the display refreshes at up to %.0f Hz", screen_rate);
+		thread = [[NSThread alloc] initWithBlock:^{
+			link.preferredFrameRateRange = CAFrameRateRangeMake(screen_rate, screen_rate, screen_rate);
+			[link addToRunLoop:NSRunLoop.currentRunLoop forMode:NSRunLoopCommonModes];
+			while (true)
+				@autoreleasepool { [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.distantFuture]; }
+		}];
+		thread.name = @"turn warp";
+		thread.qualityOfService = NSQualityOfServiceUserInteractive;
+		[thread start];
+	});
+}
+
+static id<MTLTexture> texture_like(id<MTLTexture> have, id<MTLDevice> device, MTLPixelFormat format, NSUInteger width, NSUInteger height,
+	MTLTextureUsage usage)
+{
+	MTLTextureDescriptor *descriptor;
+
+	if (have && have.pixelFormat == format && have.width == width && have.height == height)
+		return have;
+	descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
+	descriptor.usage = usage;
+	descriptor.storageMode = MTLStorageModePrivate;
+	return [device newTextureWithDescriptor:descriptor];
+}
+
+id<MTLTexture> host_turn_warp_target(CAMetalLayer *layer)
+{
+	int index, chosen = -1;
+	CGSize size = layer.drawableSize;
+
+	start(layer);
+	if (size.width < 1 || size.height < 1)
+		return nil;
+	os_unfair_lock_lock(&lock);
+	for (index = 0; index < SLOTS; index++)
+	{
+		if (index != newest && !slots[index].busy && slots[index].users == 0 &&
+			(chosen < 0 || slots[index].serial < slots[chosen].serial))
+			chosen = index;
+	}
+	if (chosen >= 0)
+		slots[chosen].busy = YES;
+	drawing = chosen;
+	os_unfair_lock_unlock(&lock);
+	if (chosen < 0)
+	{
+		static unsigned long dropped;
+		if (dropped++ % 100 == 0) host_logf(HOST_LOG_WARN, "turn warp: no free frame (%lu so far)", dropped);
+		return nil;
+	}
+	slots[chosen].picture = texture_like(slots[chosen].picture, layer.device, layer.pixelFormat, (NSUInteger)size.width,
+		(NSUInteger)size.height, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+	return slots[chosen].picture;
+}
+
+void host_turn_warp_submit(id<MTLCommandBuffer> commands, BOOL whole, id<MTLTexture> finished)
+{
+	int index = drawing;
+	struct slot *slot;
+	double made;
+
+	if (index < 0)
+		return;
+	drawing = -1;
+	slot = &slots[index];
+	os_unfair_lock_lock(&lock);
+	slot->state = making;
+	making.camera = making.place = NO;
+	making.bars = 0.0f;
+	made = camera_made;
+	camera_made = 0.0;
+	os_unfair_lock_unlock(&lock);
+	slot->state.scene = NO;
+	slot->stencil = nil;
+	if (scene_source && bare_made && slot->state.camera && whole && finished && finished.width == bare_next.width &&
+		finished.height == bare_next.height)
+	{
+		id<MTLTexture> bare = slot->bare;
+
+		id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+
+		slot->scene = texture_like(slot->scene, commands.device, scene_source.pixelFormat, scene_source.width, scene_source.height,
+			MTLTextureUsageShaderRead);
+		[blit copyFromTexture:scene_source toTexture:slot->scene];
+		slot->full = texture_like(slot->full, commands.device, finished.pixelFormat, finished.width, finished.height, MTLTextureUsageShaderRead);
+		[blit copyFromTexture:finished toTexture:slot->full];
+		slot->bare = bare_next;
+		bare_next = bare;
+		slot->state.scene = YES;
+		slot->state.content[0] = scene_content[0];
+		slot->state.content[1] = scene_content[1];
+		if (depth_source && depth_source.sampleCount == 1 && depth_source.pixelFormat == MTLPixelFormatDepth32Float_Stencil8 &&
+			depth_source.storageMode != MTLStorageModeMemoryless && depth_source.width == scene_source.width)
+		{
+			slot->depth = texture_like(slot->depth, commands.device, depth_source.pixelFormat, depth_source.width, depth_source.height,
+				MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView | MTLTextureUsageRenderTarget);
+			[blit copyFromTexture:depth_source toTexture:slot->depth];
+			slot->stencil = [slot->depth newTextureViewWithPixelFormat:MTLPixelFormatX32_Stencil8];
+		}
+		[blit endEncoding];
+	}
+	{
+		static int logged = -1;
+		int what = (slot->state.scene ? 1 : 0) + (slot->stencil ? 2 : 0);
+
+		if (what != logged)
+			host_logf(HOST_LOG_INFO, "turn warp: frames come %s (scene %lux%lu, depth format %lu)", what == 3 ? "with the scene and the "
+				"gun's mask" : what == 1 ? "with the scene and no gun mask: the gun turns with the world" : "whole: nothing to re-aim",
+				(unsigned long)scene_source.width, (unsigned long)scene_source.height, (unsigned long)depth_source.pixelFormat);
+		logged = what;
+	}
+	scene_source = depth_source = nil;
+	bare_made = NO;
+	[commands addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+		double now = CACurrentMediaTime();
+
+		os_unfair_lock_lock(&lock);
+		game_gpu = completed.GPUEndTime - completed.GPUStartTime;
+		game_gpu_span[2] = game_gpu_span[0], game_gpu_span[3] = game_gpu_span[1];
+		game_gpu_span[0] = completed.GPUStartTime, game_gpu_span[1] = completed.GPUEndTime;
+		counts.game_gpu_time += game_gpu, counts.game_gpu_frames++;
+		slot->busy = NO;
+		slot->serial = ++serial;
+		newest = index;
+		if (made > 0.0)
+			finish_average = finish_average > 0.0 ? finish_average + 0.1 * (now - made - finish_average) : now - made;
+		os_unfair_lock_unlock(&lock);
+	}];
+}
+#endif

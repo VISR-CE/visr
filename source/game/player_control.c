@@ -1406,6 +1406,72 @@ static void get_local_player_input_blob(
 						input->facing_delta.yaw = facing_scale * look_delta.yaw;
 						input->facing_delta.pitch = facing_scale * look_delta.pitch;
 					}
+#ifdef HALO_ILP32
+					/* port: display.turn_warp, the stick's turn, integrated at the display's refreshes */
+					{
+						extern int host_turn_warp_active(void);
+						extern float host_turn_warp_take(void);
+						extern float host_turn_warp_take_pitch(float scale);
+						extern int halo_turn_warp_inverted(short controller_index);
+
+						if (gamepad_index == 0 && host_turn_warp_active())
+						{
+							real pitch_scale = look_yaw_rate > 0.f ? look_pitch_rate / look_yaw_rate : 0.5f;
+							real turned_pitch;
+							extern void host_turn_warp_look(const float *values, int count);
+							enum { TURN_WARP_LOOK_POINTS = 16 }; /* (TURN_WARP_CURVE_MOST in turn_warp.h) */
+							extern int host_turn_warp_option(int which);
+							/* (1: TURN_WARP_OPTION_GAME_LOOK, held to that number in turn_warp.h) the stick's integral is in this look's own terms: the rates
+							as this tick scales them, the zoom, stun and doubled spin in, on the globals' curve and
+							acceleration, so a take is applied as it is and the presenter shows no turn the game will not
+							make */
+							/* (a curve of more points than the presenter keeps is handed over sampled at that many: every
+							globals' curve reaches it, so the look is the game's whatever the map) */
+							int game_look = host_turn_warp_option(1) && constants->look_function.count > 1;
+
+							if (game_look)
+							{
+								float values[6 + TURN_WARP_LOOK_POINTS];
+								real scale = 1.f;
+								short point;
+								short points = MIN(constants->look_function.count, TURN_WARP_LOOK_POINTS);
+
+								if (player->unit_index != NONE && control->zoom_level != NONE)
+									scale /= unit_get_zoom_magnification(player->unit_index, control->zoom_level);
+								if (player->unit_index != NONE)
+									scale *= 1.f - unit_get(player->unit_index)->unit.body_stun *
+										TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->player_information, 0,
+											struct game_globals_player_information)->stun_turning_penalty;
+								values[0] = look_yaw_rate * TICKS_PER_SECOND * yaw_spin_scale * scale;
+								values[1] = look_pitch_rate * TICKS_PER_SECOND * pitch_spin_scale * scale *
+									(halo_turn_warp_inverted(gamepad_index) ? -1.f : 1.f);
+								values[2] = player_look_yaw_rate[local_player_index];
+								values[3] = constants->look_acceleration_time;
+								values[4] = constants->look_acceleration_scale;
+								values[5] = constants->look_pegging_threshold;
+								for (point = 0; point < points; point++)
+									values[6 + point] = points == constants->look_function.count ?
+										((real const *)constants->look_function.address)[point] :
+										evaluate_piecewise_linear_function(constants->look_function.count,
+											constants->look_function.address, (real)point / (real)(points - 1));
+								host_turn_warp_look(values, 6 + points);
+							}
+
+							input->facing_delta.yaw = host_turn_warp_take();
+							turned_pitch = host_turn_warp_take_pitch(
+								halo_turn_warp_inverted(gamepad_index) ? -pitch_scale : pitch_scale);
+							input->facing_delta.pitch = turned_pitch;
+							if (!game_look && player->unit_index != NONE && control->zoom_level != NONE)
+								input->facing_delta.pitch /= unit_get_zoom_magnification(
+									player->unit_index,
+									control->zoom_level);
+							if (!game_look && player->unit_index != NONE && control->zoom_level != NONE)
+								input->facing_delta.yaw /= unit_get_zoom_magnification(
+									player->unit_index,
+									control->zoom_level);
+						}
+					}
+#endif
 					{
 						/* direct mouse aim (port/linux/src/xinput_sdl.c) */
 						extern int halo_linux_mouse_look(short gamepad_index, real *yaw, real *pitch);
@@ -1429,6 +1495,43 @@ static void get_local_player_input_blob(
 							input->facing_delta.yaw += mouse_yaw;
 							input->facing_delta.pitch += mouse_pitch;
 						}
+#ifdef HALO_ILP32
+						/* port: display.turn_warp, the mouse's mapping and what this take holds, so the display's refreshes
+						re-aim by the motion since, as the next tick will turn */
+						{
+							extern int host_turn_warp_active(void);
+							extern void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float unread_x,
+								float unread_y);
+							extern void halo_linux_mouse_scale(float *yaw_per_pixel, float *pitch_per_pixel);
+							extern void platform_mouse_unread(float *x, float *y);
+
+							if (gamepad_index == 0 && host_turn_warp_active())
+							{
+								float yaw_per_pixel = 0.f, pitch_per_pixel = 0.f, unread_x, unread_y;
+
+								if (!photo_mode_active())
+								{
+									halo_linux_mouse_scale(&yaw_per_pixel, &pitch_per_pixel);
+									if (player->unit_index != NONE && control->zoom_level != NONE)
+									{
+										real inverse_zoom = 1.f / unit_get_zoom_magnification(
+											player->unit_index,
+											control->zoom_level);
+
+										yaw_per_pixel *= inverse_zoom;
+										pitch_per_pixel *= inverse_zoom;
+									}
+								}
+								platform_mouse_unread(&unread_x, &unread_y);
+								host_turn_warp_mouse_take(yaw_per_pixel, pitch_per_pixel, unread_x, unread_y);
+								{
+									extern void host_turn_warp_held(int held);
+
+									host_turn_warp_held(player_control_camera_control_disabled());
+								}
+							}
+						}
+#endif
 					}
 					/* port: seat gameplay keeps this ordinary stick delta. The
 					following HMD addition changes only the local camera's look. */

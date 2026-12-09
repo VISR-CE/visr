@@ -49,6 +49,12 @@ with their unit, and with what it rides.
 #include "interpolation_lead.h"
 #include "presentation_turn.h"
 #include "motion_verdict.h"
+#ifdef HALO_ILP32
+#include "physics/collisions.h"
+#include "units/bipeds.h"
+#include "../src/turn_warp.h"
+#include "turn_warp_guest.h"
+#endif
 
 /* main.c */
 boolean main_port_main_menu_loaded(void);
@@ -1811,6 +1817,137 @@ static struct observer_result const *render_interpolation_blended_camera(
 	struct observer_result const *observer);
 
 /* (display.late_look, below; unused on Android, which has no direct camera) */
+#ifdef HALO_ILP32
+/* display.turn_warp: 1, once a frame, if the frame's camera is the player's own first-person one */
+static int turn_warp_camera;
+
+/* the turn the re-aim takes back: the camera's yaw past the facing, and its pitch */
+static real camera_added_yaw;
+static real turn_warp_added_pitch;
+
+/* display.turn_warp's guards (turn_warp.h), for player one's camera at TICK: whether the tick is a jump, and how many ticks of its
+move the prediction may carry on before the level stops it. The trace reads the collision as the rasterizer's does; the
+game is not touched */
+static void turn_warp_guard(struct observer_result const *camera, long tick)
+{
+	static real_point3d last;
+	static long last_tick = -1, last_unit = NONE, last_parent = NONE;
+	static float free_ticks = (float)TURN_WARP_MOST_AHEAD;
+	static int cut = 1, last_carried;
+	long unit = player_control_get_unit_index(0), parent = NONE, root, ticks = tick - last_tick;
+	int carried;
+
+	if (unit != NONE)
+		parent = object_get(unit)->object.parent_object_index;
+	/* carried: the camera rides something that moves (a seat in a vehicle or a dropship, a scripted camera set relative
+	to an object). Its place is not predicted: what rides with it (a cabin, the marines beside the player) stays put in the
+	view while the world goes by, so a predicted place would split the near from the far. Only the turn is re-aimed, which
+	no depth changes */
+	carried = parent != NONE || (halo_scripted_director_camera() && scripted_camera_object_relative_to() != NONE);
+	if (last_tick < 0 || ticks != 0)
+	{
+		real_vector3d step;
+		real length;
+
+		step.i = camera->position.x - last.x;
+		step.j = camera->position.y - last.y;
+		step.k = camera->position.z - last.z;
+		if (ticks > 0)
+			scale_vector3d(&step, 1.0f / (real)ticks, &step);
+		length = magnitude3d(&step);
+		cut = last_tick < 0 || carried != last_carried || turn_warp_guard_cut(ticks, length, unit == last_unit && parent == last_parent);
+		free_ticks = (float)TURN_WARP_MOST_AHEAD;
+		if (!cut && length > 0.0001f)
+		{
+			struct collision_result collision;
+			real_vector3d ray;
+			real_point3d from = camera->position;
+			real size = 0.0f, reach;
+
+			/* the body that moves: on foot the player's pill, about the eye; riding, the vehicle's bounding sphere */
+			for (root = unit; root != NONE && object_get(root)->object.parent_object_index != NONE;)
+				root = object_get(root)->object.parent_object_index;
+			if (root != NONE && root == unit && object_get_type(unit) == _object_type_biped)
+			{
+				real_point3d base;
+				real height;
+
+				biped_get_physics_pill(unit, &base, &height, &size);
+			}
+			else if (root != NONE)
+				object_get_bounding_sphere(root, &from, &size);
+			size += (real)TURN_WARP_WALL_MARGIN;
+			reach = length * (real)TURN_WARP_MOST_AHEAD + size;
+			scale_vector3d(&step, reach / length, &ray);
+			/* (what the body can come up against: the level, its invisible walls, and scenery, machines and vehicles
+			other than the one the player rides) */
+			if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+				FLAG(_collision_test_objects_bit) | _collision_test_objects_sight_blocking_flags, &from, &ray, root, &collision))
+				free_ticks = (float)turn_warp_free_ticks(length, 1, collision.t * reach, size);
+		}
+		last = camera->position;
+		last_tick = tick;
+		last_unit = unit;
+		last_parent = parent;
+		last_carried = carried;
+	}
+	host_turn_warp_guard(free_ticks, cut, carried);
+}
+
+/* the decision itself, from the game's state as it stands: asked before the frame's camera is turned (late_look, so a
+frame shown as drawn is drawn where the game has it) and again where its camera is set (main.c). Both ask here, so
+they cannot disagree. REASON, when given: why a frame whose camera was made is not re-aimed, or NULL */
+static int turn_warp_frame_decide(int made, int first_player, int zoomed, const char **reason)
+{
+	extern boolean ui_widgets_active(void);
+	extern boolean custom_edition_cache_tags_loaded(void);
+	extern boolean custom_edition_cache_stock_content(void);
+	int menu_up = ui_widgets_active() != FALSE, paused = game_time_get_paused() != FALSE;
+	int custom_map = made && turn_warp_map_unvetted(custom_edition_cache_tags_loaded() != FALSE,
+		custom_edition_cache_tags_loaded() && custom_edition_cache_stock_content());
+
+	/* (a zoomed view is shown as drawn: its scope is fixed to the screen) */
+	if (reason)
+		*reason = turn_warp_frame_reason(first_player, zoomed, menu_up, paused, custom_map);
+	return turn_warp_frame_reaimed(made, first_player, zoomed, menu_up, paused, custom_map);
+}
+
+int render_interpolation_turn_warp_frame(int made, int first_player, int zoomed)
+{
+	const char *reason;
+	int reaimed = turn_warp_frame_decide(made, first_player, zoomed, &reason);
+
+	if (first_player)
+	{
+		/* (said when it changes, and again at each map's load: the game's clock starts over) */
+		static const char *logged = "";
+		static long logged_tick;
+		long tick = game_time_get();
+
+		if (made && (reason != logged || tick < logged_tick))
+		{
+			logged = reason;
+			if (reason)
+				platform_log("turn warp: frames are shown as drawn: %s", reason);
+			else
+				platform_log("turn warp: frames are handed to the re-aim");
+		}
+		if (made)
+			logged_tick = tick;
+	}
+	return reaimed;
+
+int render_interpolation_turn_warp(real *added_yaw, real *added_pitch)
+{
+	int made = turn_warp_camera;
+
+	turn_warp_camera = 0;
+	*added_yaw = camera_added_yaw;
+	*added_pitch = turn_warp_added_pitch;
+	return made;
+}
+#endif
+
 static void late_look(struct observer_result *camera) __attribute__((unused));
 
 /* A first-person view is posed from the player's facing, which the input
@@ -1833,6 +1970,13 @@ static struct observer_result const *render_interpolation_direct_camera(
 	struct observer_result *direct;
 	struct camera_carrier carrier;
 	extern int halo_controller_network_head_camera(short local_player_index);
+#ifdef HALO_ILP32
+	/* display.turn_warp: every first-person camera the player aims is re-aimed, a seat's and a cutscene's (the
+	Pelican at the start of b30) too */
+	int any_seat = local_player_index == 0 && host_turn_warp_active();
+#else
+	const int any_seat = 0;
+#endif
 
 	if (read_at != config_changes())
 	{
@@ -1845,13 +1989,13 @@ static struct observer_result const *render_interpolation_direct_camera(
 		!observer || input_replay_controls_facing(local_player_index) ||
 		director_get_perspective(local_player_index) != _director_perspective_first_person ||
 		director_inhibited_facing(local_player_index) ||
-		cinematic_in_progress())
+		(cinematic_in_progress() && !any_seat))
 	{
 		return observer;
 	}
 	/* (on foot: the first-person camera of the player's unit, in no seat) */
 	carrier = camera_carrier(local_player_index);
-	if (carrier.kind != _director_camera_kind_first_person || carrier.object_index == NONE || carrier.seated)
+	if (carrier.kind != _director_camera_kind_first_person || carrier.object_index == NONE || (carrier.seated && !any_seat))
 		return observer;
 
 	direct = &direct_cameras[local_player_index];
@@ -2044,6 +2188,46 @@ static void late_look(struct observer_result *camera)
 		turned = 0.0f;
 		counted = applied = 0;
 	}
+#ifdef HALO_ILP32
+	/* display.turn_warp: the camera turned all the way to its first showing, which the re-aim then starts from. A frame
+	shown as drawn (zoomed, under a menu or the pause) is drawn where the game has it, with none of the turn or the
+	place a re-aim would have taken back */
+	if (host_turn_warp_active())
+	{
+		float age_ms = host_turn_warp_age(), lead_ms = host_turn_warp_shown_in();
+		float extra[PRESENTATION_TURN_AXES] = { 0.0f, 0.0f };
+		float added[3] = { 0.0f, 0.0f, 0.0f };
+		int reaimed = turn_warp_frame_decide(1, 1, player_control_get_zoom_level(0) != NONE, NULL);
+
+		/* drawn as at the middle of the refreshes it is shown for, in place as well as in turn */
+		turn_warp_guard(camera, (long)game_time_get());
+		lead_ms += host_turn_warp_middle(camera->position.x, camera->position.y, camera->position.z, (int)game_time_get(), added);
+		if (!reaimed)
+			added[0] = added[1] = added[2] = 0.0f;
+		camera->position.x += added[0];
+		camera->position.y += added[1];
+		camera->position.z += added[2];
+		turn_warp_camera = 1;
+		if (age_ms + lead_ms < 100.0f)
+		{
+			extra[0] = (float)turn_warp_drawn_ahead(reaimed, host_turn_warp_rate(), (age_ms + lead_ms) / 1000.0f);
+			extra[1] = (float)turn_warp_drawn_ahead(reaimed, host_turn_warp_rate_pitch(), (age_ms + lead_ms) / 1000.0f);
+			/* (no further than the facing can go) */
+			extra[1] = PIN(pitch + extra[1], -TURN_WARP_PITCH_LIMIT, TURN_WARP_PITCH_LIMIT) -
+				PIN(pitch, -TURN_WARP_PITCH_LIMIT, TURN_WARP_PITCH_LIMIT);
+		}
+		camera_added_yaw = extra[0];
+		turn_warp_added_pitch = extra[1];
+		/* (debug.turn_warp_yaw_log: the frame as the game draws it, for the frames shown as drawn too) */
+		if (host_turn_warp_option(TURN_WARP_OPTION_YAW_LOG))
+			platform_log("turn warp: frame log: %.4f tick %ld game %.3f %.3f ahead %.3f %.3f rate %.1f zoom %d %s",
+				now_ms / 1000.0, (long)game_time_get(), yaw * 57.29578, pitch * 57.29578, extra[0] * 57.29578,
+				extra[1] * 57.29578, host_turn_warp_rate() * 57.29578, (int)player_control_get_zoom_level(0),
+				reaimed ? "re-aimed" : "as-drawn");
+		look_turn_camera(camera, yaw, pitch, extra[0], extra[1]);
+		return;
+	}
+#endif
 	/* head-driven look: the stick's turn is a snap or nothing (no rate to carry on), or smooth yaw alone */
 	stick_turn = halo_stereo_late_look_turn();
 	if (stick_turn < 0)

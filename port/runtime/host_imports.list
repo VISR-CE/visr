@@ -237,3 +237,22 @@ host_save_copy_file
 host_save_file_pending
 host_config_file_lock
 host_config_file_unlock
+
+# the turn-warp presenter, display.turn_warp (host_turn_warp.m)
+host_turn_warp_active
+host_turn_warp_middle
+host_turn_warp_guard
+host_turn_warp_bars
+host_turn_warp_take
+host_turn_warp_rate
+host_turn_warp_age
+host_turn_warp_shown_in
+host_turn_warp_camera
+host_turn_warp_take_pitch
+host_turn_warp_rate_pitch
+host_turn_warp_position
+host_turn_warp_mouse_take
+host_turn_warp_held
+host_turn_warp_look
+host_turn_warp_overscan_drawn
+host_turn_warp_option

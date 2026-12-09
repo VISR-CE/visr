@@ -90,6 +90,24 @@ void host_exit(int code) __attribute__((noreturn));
 /* 1 after main_game_render finishes, 0 before main_pregame_render draws.
    The host waits for the following presentation before accepting trial data. */
 void host_data_updates_frame_ready(int ready);
+/* display.turn_warp, the turn-warp presenter (port/ios/host/host_turn_warp.h) */
+int host_turn_warp_active(void);
+void host_turn_warp_guard(float free_ticks, int cut, int carried);
+void host_turn_warp_bars(float fraction);
+float host_turn_warp_take(void);
+float host_turn_warp_rate(void);
+float host_turn_warp_take_pitch(float scale);
+float host_turn_warp_rate_pitch(void);
+void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32);
+void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float unread_x, float unread_y);
+void host_turn_warp_held(int held);
+void host_turn_warp_look(const float *values, int count);
+float host_turn_warp_overscan_drawn(void);
+int host_turn_warp_option(int which);
+float host_turn_warp_age(void);
+float host_turn_warp_shown_in(void);
+float host_turn_warp_middle(float x, float y, float z, int tick, float *added);
+void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float tangent_y);
 /* the benchmark's CPU split (host_benchmark.h): main_loop's marks around its
 ticks (0 and 1, with how many ran) and its render (2 and 3), and the D3D8
 device's translation time within the render (4, in nanoseconds) */

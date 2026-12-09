@@ -500,6 +500,15 @@ void cinematic_render(
 					viewport_height, &bar_fraction);
 				bar_height = bar_amount * bar_fraction;
 			}
+#ifdef HALO_ILP32
+			/* port: display.turn_warp, the bars' share of the view, for the presenter, which re-aims only what lies
+			between them */
+			{
+				extern void host_turn_warp_bars(float fraction);
+
+				host_turn_warp_bars((float)bar_height);
+			}
+#endif
 
 			bar.x0 = (short)fast_ftol((real)render.camera.viewport_bounds.x0);
 			bar.x1 = (short)fast_ftol((real)render.camera.viewport_bounds.x1);

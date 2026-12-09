@@ -780,6 +780,25 @@ static const struct config_setting config_settings[] =
 		"Tuning input.aim_loss_grace live: from 0.0 up, the seconds of lost hand\n"
 		"tracking that hold the last aim, in place of the device profile's. Negative\n"
 		"uses the profile's." },
+	{ "debug.turn_warp_mesh", _config_integer, "0", "HALO_TURN_WARP_MESH_DEBUG", _environment_value, _platform_ios,
+		"With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many\n"
+		"pixels per cell instead of per pixel; 0 is per pixel." },
+	{ "debug.turn_warp_overscan", _config_real, "0.0", "HALO_TURN_WARP_OVERSCAN_DEBUG", _environment_value, _platform_ios,
+		"With display.turn_warp: the drawn view's size against the shown one's,\n"
+		"from 1.0 to 4.0, for the margin a turn reveals; 0.0 uses the built-in\n"
+		"size." },
+	{ "debug.turn_warp_overscan_tall", _config_real, "0.0", "HALO_TURN_WARP_OVERSCAN_TALL_DEBUG", _environment_value,
+		_platform_ios,
+		"With display.turn_warp: the same for the view's height, from 1.0 up and\n"
+		"never above the width's; 0.0 uses the built-in size." },
+	{ "debug.turn_warp_yaw_log", _config_boolean, "false", "HALO_TURN_WARP_YAW_LOG_DEBUG", _environment_value,
+		_platform_ios,
+		"With display.turn_warp: log each shown frame's turn against the game's." },
+	{ "debug.turn_warp_queue", _config_string, "\"own\"", "HALO_TURN_WARP_QUEUE_DEBUG", _environment_value,
+		_platform_ios,
+		"With display.turn_warp: the one Metal queue the re-aim's commands go\n"
+		"down. own (the default) is a queue of its own; game is the game's\n"
+		"queue. Only one is ever made per configuration." },
 	{ "debug.texture_idle_seconds", _config_real, "-1.0", "HALO_TEXTURE_IDLE_SECONDS_DEBUG", _environment_value, _platform_all,
 		"Tuning display.texture_idle_seconds live: from 10 up, the seconds a\n"
 		"texture goes undrawn before the cache drops it, in place of the device\n"
@@ -885,6 +904,13 @@ static const struct config_setting config_settings[] =
 		"catches up. Only the picture moves; aim and shots are the game's as\n"
 		"before. Off by default; a measurement switch until input-to-present is\n"
 		"measured with it on and off.", _tier_tuning },
+	{ "display.turn_warp", _config_boolean, "false", "HALO_TURN_WARP", _environment_value, _platform_ios,
+		"Show each frame at the display's refresh rate turned by the look input\n"
+		"read just before it is shown, on the first player's own view of one of\n"
+		"the game's maps with nothing over it (a zoomed view is shown as drawn).\n"
+		"Only the picture moves; aim and shots are the game's as before. Off by\n"
+		"default; a measurement switch until input-to-present is measured with\n"
+		"it on and off.", _tier_tuning },
 	{ "display.presentation_lead", _config_boolean, "true", "HALO_PRESENTATION_LEAD", _environment_value, _platform_all,
 		"Time the blend between game ticks by when each frame is shown, measured\n"
 		"from when the frame read the game clock, so moving things step evenly\n"

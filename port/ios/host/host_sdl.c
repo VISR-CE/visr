@@ -31,10 +31,12 @@ so the audio callback is handed to a thread that has one.
 #include "host_main_thread.h"
 #include "host_present_stall.h"
 #include "host_startup.h"
+#include "host_turn_warp.h"
 
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
@@ -662,6 +664,17 @@ static int synthetic_key(SDL_Event *event)
 }
 #endif
 
+/* port: display.turn_warp, the mouse's motion as it arrives, for the re-aim at every refresh (host_turn_warp.h) */
+static int mouse_watched;
+
+static bool mouse_watch(void *data, SDL_Event *event)
+{
+	(void)data;
+	if (event->type == SDL_EVENT_MOUSE_MOTION)
+		host_turn_warp_mouse_fed(event->motion.xrel, event->motion.yrel);
+	return true;
+}
+
 static int next_event(SDL_Event *event)
 {
 	if (!host_game_thread_enabled())
@@ -753,10 +766,18 @@ int host_sdl_poll_event(void *event)
 		return 1;
 	}
 #endif
+	if (!mouse_watched)
+	{
+		mouse_watched = 1;
+		SDL_AddEventWatch(mouse_watch, NULL);
+	}
 	do
 	{
 		if (!next_event(&host_event))
 			return 0;
+		/* (every motion taken off the queue counts as drained, the held back too: the re-aim's mouse) */
+		if (host_event.type == SDL_EVENT_MOUSE_MOTION)
+			host_turn_warp_mouse_drained(host_event.motion.xrel, host_event.motion.yrel);
 	}
 #if HALO_NATIVE_MAC
 	/* the chords and the removed function keys never reach the game (the menu
