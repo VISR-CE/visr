@@ -200,6 +200,7 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 		const char *type = alpha ? "float" : "vec3";
 		const char *prefix = alpha ? "a" : "c";
 		const char *mapping = output_mapping(flags);
+		char name[8];
 		char mapped[64];
 
 		xgpu_text_append(text, "\t\t%s %sA = ", type, prefix);
@@ -210,14 +211,14 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 		combiner_input(text, (inputs >> 8) & 0xff, alpha, stage, unique_c0, unique_c1);
 		xgpu_text_append(text, ";\n\t\t%s %sD = ", type, prefix);
 		combiner_input(text, inputs & 0xff, alpha, stage, unique_c0, unique_c1);
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 
 		if (!alpha && (flags & 0x02))
-			xgpu_text_append(text, "\t\tvec3 cAB = vec3(dot(cA, cB));\n");
+			xgpu_text_append_code(text, "\t\tvec3 cAB = vec3(dot(cA, cB));\n");
 		else
 			xgpu_text_append(text, "\t\t%s %sAB = %sA * %sB;\n", type, prefix, prefix, prefix);
 		if (!alpha && (flags & 0x01))
-			xgpu_text_append(text, "\t\tvec3 cCD = vec3(dot(cC, cD));\n");
+			xgpu_text_append_code(text, "\t\tvec3 cCD = vec3(dot(cC, cD));\n");
 		else
 			xgpu_text_append(text, "\t\t%s %sCD = %sC * %sD;\n", type, prefix, prefix, prefix);
 		if (flags & 0x04)
@@ -234,18 +235,15 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 		{
 			xgpu_text_append(text, "\t\t%s %sSUM = %sAB + %sCD;\n", type, prefix, prefix, prefix);
 		}
-		snprintf(mapped, sizeof(mapped), mapping, "%sAB");
-		xgpu_text_append(text, "\t\t%sAB = clamp(", prefix);
-		xgpu_text_append(text, mapped, prefix);
-		xgpu_text_append(text, ", -1.0, 1.0);\n");
-		snprintf(mapped, sizeof(mapped), mapping, "%sCD");
-		xgpu_text_append(text, "\t\t%sCD = clamp(", prefix);
-		xgpu_text_append(text, mapped, prefix);
-		xgpu_text_append(text, ", -1.0, 1.0);\n");
-		snprintf(mapped, sizeof(mapped), mapping, "%sSUM");
-		xgpu_text_append(text, "\t\t%sSUM = clamp(", prefix);
-		xgpu_text_append(text, mapped, prefix);
-		xgpu_text_append(text, ", -1.0, 1.0);\n");
+		snprintf(name, sizeof(name), "%sAB", prefix);
+		snprintf(mapped, sizeof(mapped), mapping, name);
+		xgpu_text_append(text, "\t\t%s = clamp(%s, -1.0, 1.0);\n", name, mapped);
+		snprintf(name, sizeof(name), "%sCD", prefix);
+		snprintf(mapped, sizeof(mapped), mapping, name);
+		xgpu_text_append(text, "\t\t%s = clamp(%s, -1.0, 1.0);\n", name, mapped);
+		snprintf(name, sizeof(name), "%sSUM", prefix);
+		snprintf(mapped, sizeof(mapped), mapping, name);
+		xgpu_text_append(text, "\t\t%s = clamp(%s, -1.0, 1.0);\n", name, mapped);
 	}
 
 	/* write back only after both portions have read their inputs */
@@ -275,7 +273,7 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 		if (sum)
 			xgpu_text_append(text, "\t\t%s.%s = %sSUM;\n", sum, component, prefix);
 	}
-	xgpu_text_append(text, "\t}\n");
+	xgpu_text_append_code(text, "\t}\n");
 }
 
 /* ---------- texture stages */
@@ -454,7 +452,7 @@ static void sample(struct xgpu_text *text, const struct nv2a_dialect *dialect, c
 	int scaled = clamped && (key->hdr & XGPU_HDR_RANGE_IN);
 
 	if (clamped)
-		xgpu_text_append(text, "clamp(");
+		xgpu_text_append_code(text, "clamp(");
 	switch (key->sampler_type[stage])
 	{
 	case _xgpu_sampler_3d:
@@ -481,9 +479,14 @@ static void sample(struct xgpu_text *text, const struct nv2a_dialect *dialect, c
 	/* ES samplers have no LOD bias: pass D3DTSS_MIPMAPLODBIAS to the lookup */
 	if (dialect->shader_lod_bias)
 		xgpu_text_append(text, ", texture_lod_bias[%d]", stage);
-	xgpu_text_append(text, ")");
+	xgpu_text_append_code(text, ")");
 	if (clamped)
-		xgpu_text_append(text, scaled ? " * vec4(vec3(1.0 / %.1f), 1.0), 0.0, 1.0)" : ", 0.0, 1.0)", (double)HDR_RANGE);
+	{
+		if (scaled)
+			xgpu_text_append(text, " * vec4(vec3(1.0 / %.1f), 1.0), 0.0, 1.0)", (double)HDR_RANGE);
+		else
+			xgpu_text_append_code(text, ", 0.0, 1.0)");
+	}
 }
 
 static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key, int stage)
@@ -505,7 +508,7 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dia
 		snprintf(coordinates, sizeof(coordinates), "vec4(xT%d.xyz / (xT%d.w != 0.0 ? xT%d.w : 1.0), 1.0)", stage, stage, stage);
 		xgpu_text_append(text, "\tt%d = ", stage);
 		sample(text, dialect, key, stage, coordinates);
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 		if (stage == 0 && (key->coverage_alpha & XGPU_COVERAGE_POINT_THRESHOLD) &&
 			key->sampler_type[stage] == _xgpu_sampler_2d)
 		{
@@ -531,7 +534,7 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dia
 		snprintf(coordinates, sizeof(coordinates), "xT%d", stage);
 		xgpu_text_append(text, "\tt%d = ", stage);
 		sample(text, dialect, key, stage, coordinates);
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 		break;
 	case _mode_passthru:
 		/* clamped to [0, 1], as the hardware does (NV_texture_shader; nxdk
@@ -564,7 +567,7 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dia
 			" bump_matrix[%d].y * d.x + bump_matrix[%d].w * d.y);\n", stage, stage, stage, stage, stage);
 		xgpu_text_append(text, "\t\tt%d = ", stage);
 		sample(text, dialect, key, stage, "vec4(coordinates, 0.0, 1.0)");
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 		if (mode == _mode_bumpenvmap_luminance)
 		{
 			/* every channel, unclamped, by the luminance in red, as xemu's
@@ -573,7 +576,7 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dia
 			xgpu_text_append(text, "\t\tt%d *= bump_luminance[%d].x * t%d.r + bump_luminance[%d].y;\n",
 				stage, stage, input, stage);
 		}
-		xgpu_text_append(text, "\t}\n");
+		xgpu_text_append_code(text, "\t}\n");
 		break;
 	}
 	case _mode_dot_product:
@@ -587,7 +590,7 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dia
 		xgpu_text_append(text, ");\n\tt%d = ", stage);
 		snprintf(coordinates, sizeof(coordinates), "vec4(dot%d, dot%d, 0.0, 1.0)", stage - 1, stage);
 		sample(text, dialect, key, stage, coordinates);
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 		break;
 	case _mode_dot_zw:
 		xgpu_text_append(text, "\tdot%d = dot(xT%d.xyz, ", stage, stage);
@@ -603,24 +606,24 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dia
 		/* the normal takes its third component from stage 3's dot product */
 		xgpu_text_append(text, "\tdot%d = dot(xT%d.xyz, ", stage, stage);
 		dot_input(text, state, stage);
-		xgpu_text_append(text, ");\n\tdot3 = dot(xT3.xyz, ");
+		xgpu_text_append_code(text, ");\n\tdot3 = dot(xT3.xyz, ");
 		dot_input(text, state, 3);
 		xgpu_text_append(text, ");\n\tt%d = ", stage);
 		sample(text, dialect, key, stage, "vec4(dot1, dot2, dot3, 1.0)");
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 		break;
 	case _mode_dot_reflect_specular:
 	case _mode_dot_reflect_specular_constant:
 		xgpu_text_append(text, "\tdot%d = dot(xT%d.xyz, ", stage, stage);
 		dot_input(text, state, stage);
-		xgpu_text_append(text, ");\n\t{\n\t\tvec3 n = vec3(dot1, dot2, dot3);\n");
+		xgpu_text_append_code(text, ");\n\t{\n\t\tvec3 n = vec3(dot1, dot2, dot3);\n");
 		if (mode == _mode_dot_reflect_specular)
-			xgpu_text_append(text, "\t\tvec3 e = vec3(xT1.w, xT2.w, xT3.w);\n");
+			xgpu_text_append_code(text, "\t\tvec3 e = vec3(xT1.w, xT2.w, xT3.w);\n");
 		else
-			xgpu_text_append(text, "\t\tvec3 e = ps_c0[0].xyz;\n");
+			xgpu_text_append_code(text, "\t\tvec3 e = ps_c0[0].xyz;\n");
 		xgpu_text_append(text, "\t\tvec3 r = 2.0 * n * dot(n, e) / max(dot(n, n), 1.0e-20) - e;\n\t\tt%d = ", stage);
 		sample(text, dialect, key, stage, "vec4(r, 1.0)");
-		xgpu_text_append(text, ";\n\t}\n");
+		xgpu_text_append_code(text, ";\n\t}\n");
 		break;
 	case _mode_dot_str_3d:
 	case _mode_dot_str_cube:
@@ -628,26 +631,28 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_dialect *dia
 		dot_input(text, state, stage);
 		xgpu_text_append(text, ");\n\tt%d = ", stage);
 		sample(text, dialect, key, stage, "vec4(dot1, dot2, dot3, 1.0)");
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 		break;
 	case _mode_dependent_ar:
 		snprintf(coordinates, sizeof(coordinates), "vec4(t%d.a, t%d.r, 0.0, 1.0)", stage_input(state, stage), stage_input(state, stage));
 		xgpu_text_append(text, "\tt%d = ", stage);
 		sample(text, dialect, key, stage, coordinates);
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 		break;
 	case _mode_dependent_gb:
 		snprintf(coordinates, sizeof(coordinates), "vec4(t%d.g, t%d.b, 0.0, 1.0)", stage_input(state, stage), stage_input(state, stage));
 		xgpu_text_append(text, "\tt%d = ", stage);
 		sample(text, dialect, key, stage, coordinates);
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 		break;
 	default:
 		/* a NONE stage reads as (0, 0, 0, 1), as xemu's psh.c has it (so r0.a
 		starts at 1 when stage 0 is NONE); a sampling stage without a
 		texture stays 0 */
-		xgpu_text_append(text, programmed == _mode_none ? "\tt%d = vec4(0.0, 0.0, 0.0, 1.0);\n" : "\tt%d = vec4(0.0);\n",
-			stage);
+		if (programmed == _mode_none)
+			xgpu_text_append(text, "\tt%d = vec4(0.0, 0.0, 0.0, 1.0);\n", stage);
+		else
+			xgpu_text_append(text, "\tt%d = vec4(0.0);\n", stage);
 		break;
 	}
 
@@ -729,11 +734,11 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 		recorded on ES 3.1 still emits these lines when replayed on ES 3.0 */
 		if (key->count_samples)
 		{
-			xgpu_text_append(&text,
+			xgpu_text_append_code(&text,
 				"layout(early_fragment_tests) in;\n"
 				"layout(binding = 0, offset = 0) uniform atomic_uint visible_samples;\n");
 		}
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"precision highp float;\n"
 			"precision highp int;\n"
 			"precision highp sampler2D;\n"
@@ -746,7 +751,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	}
 	if (!dialect->msl)
 	{
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"in vec4 xD0;\n"
 			"in vec4 xD1;\n"
 			"in vec4 xB0;\n"
@@ -762,7 +767,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			xgpu_text_append(&text, "uniform %s tex%d;\n", sampler_declaration(key->sampler_type[stage]), stage);
 	}
 	/* GLSL and MSL alike */
-	xgpu_text_append(&text,
+	xgpu_text_append_code(&text,
 		"float signed_byte(float x)\n"
 		"{\n"
 		"	float b = floor(x * 255.0 + 0.5);\n"
@@ -775,18 +780,18 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	if (dialect->msl)
 		nv2a_msl_fragment_main(&text, dialect, key, writes_depth, lighting);
 	else
-		xgpu_text_append(&text, "void main()\n{\n");
+		xgpu_text_append_code(&text, "void main()\n{\n");
 	if (lighting)
 		nv2a_lighting_pixel_block(&text, lighting_instructions, lighting_count, lighting,
 			stage_mode(key, 3) == _mode_cubemap && key->sampler_type[3] == _xgpu_sampler_cube ? key->lighting_highlight : 0,
 			key->lighting_point_lights);
-	xgpu_text_append(&text,
+	xgpu_text_append_code(&text,
 		"\tvec4 v0 = xD0;\n"
 		"\tvec4 v1 = xD1;\n"
 		"\tvec4 t0 = vec4(0.0), t1 = vec4(0.0), t2 = vec4(0.0), t3 = vec4(0.0);\n"
 		"\tfloat dot0 = 0.0, dot1 = 0.0, dot2 = 0.0, dot3 = 0.0;\n");
 	if (writes_depth)
-		xgpu_text_append(&text, "\tfloat replaced_depth = 1.0;\n");
+		xgpu_text_append_code(&text, "\tfloat replaced_depth = 1.0;\n");
 
 	for (stage = 0; stage < 4; stage++)
 		texture_stage(&text, dialect, key, stage);
@@ -795,7 +800,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	if (lighting && key->lighting_highlight && stage_mode(key, 3) == _mode_cubemap &&
 		key->sampler_type[3] == _xgpu_sampler_cube)
 	{
-		xgpu_text_append(&text, "\tt3.rgb += ppl_highlight;\n");
+		xgpu_text_append_code(&text, "\tt3.rgb += ppl_highlight;\n");
 	}
 	/* A traced object shadow (nv2a_pixel_shader_key traced_shadow; Metal). Stage 0 is the shadow map, white where
 	the caster covers this point of the receiver. In its place, one ray from the point toward the light, against
@@ -810,7 +815,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	It leaves in alpha (below), where the shadows' blend keeps the smallest; 1 where nothing was hit.
 	traced_basis: traced_shadows_format.h */
 	if (dialect->msl && key->traced_shadow)
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"\tfloat traced_radius = 1.0;\n"
 			"\t{\n"
 			"\t\tfloat r = traced_basis[0].w;\n"
@@ -857,7 +862,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\tbool traced_has_coordinate = int(traced_light.attenuation_stage) != %d;\n"
 			"\tbool traced_diffuse = int(traced_light.attenuation_stage) == %d;\n",
 			LIGHT_VISIBILITY_STAGE_NONE, LIGHT_VISIBILITY_STAGE_DIFFUSE);
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"\tfloat2 light_screen = light_position.xy;\n"
 			"\tif (traced_light.foveated > 0.5)\n"
 			"\t{\n"
@@ -892,7 +897,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 		&& LIGHT_VISIBILITY_MAP_ROW_RIGHT == 2 && LIGHT_VISIBILITY_MAP_ROW_UP == 3 && LIGHT_VISIBILITY_MAP_ROW_LOOKUP == 4,
 		"the light map block's row numbers are light_visibility.h's");
 	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"\tfloat light_lit = 1.0, light_inside = 0.0, light_stored = 0.0, light_reference_seen = 0.0;\n"
 			"\t{\n"
 			"\t\tconstexpr sampler light_map_compare(coord::normalized, filter::linear, address::clamp_to_edge,\n"
@@ -928,24 +933,24 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 		switch (key->fog_table_mode)
 		{
 		case D3DFOG_EXP:
-			xgpu_text_append(&text, "\tfloat fog_factor = exp(-fog_parameters.z * xFog);\n");
+			xgpu_text_append_code(&text, "\tfloat fog_factor = exp(-fog_parameters.z * xFog);\n");
 			break;
 		case D3DFOG_EXP2:
-			xgpu_text_append(&text, "\tfloat fog_factor = exp(-(fog_parameters.z * xFog) * (fog_parameters.z * xFog));\n");
+			xgpu_text_append_code(&text, "\tfloat fog_factor = exp(-(fog_parameters.z * xFog) * (fog_parameters.z * xFog));\n");
 			break;
 		case D3DFOG_LINEAR:
-			xgpu_text_append(&text, "\tfloat fog_factor = (fog_parameters.y - xFog) / max(fog_parameters.y - fog_parameters.x, 1.0e-6);\n");
+			xgpu_text_append_code(&text, "\tfloat fog_factor = (fog_parameters.y - xFog) / max(fog_parameters.y - fog_parameters.x, 1.0e-6);\n");
 			break;
 		default:
-			xgpu_text_append(&text, "\tfloat fog_factor = xFog;\n");
+			xgpu_text_append_code(&text, "\tfloat fog_factor = xFog;\n");
 			break;
 		}
 	}
 	else
 	{
-		xgpu_text_append(&text, "\tfloat fog_factor = 1.0;\n");
+		xgpu_text_append_code(&text, "\tfloat fog_factor = 1.0;\n");
 	}
-	xgpu_text_append(&text,
+	xgpu_text_append_code(&text,
 		"\tvec4 fog = vec4(fog_color.rgb, clamp(fog_factor, 0.0, 1.0));\n"
 		"\tvec4 r0 = vec4(0.0, 0.0, 0.0, t0.a);\n"
 		"\tvec4 r1 = vec4(0.0);\n");
@@ -955,39 +960,39 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 
 	if (final_abcd == 0 && final_efg == 0)
 	{
-		xgpu_text_append(&text, "\tvec4 result = r0;\n");
+		xgpu_text_append_code(&text, "\tvec4 result = r0;\n");
 	}
 	else
 	{
 		unsigned long settings = final_efg & 0xff;
 
-		xgpu_text_append(&text, "\tvec4 ef_product = vec4(");
+		xgpu_text_append_code(&text, "\tvec4 ef_product = vec4(");
 		final_input(&text, (final_efg >> 24) & 0xff, FALSE);
-		xgpu_text_append(&text, " * ");
+		xgpu_text_append_code(&text, " * ");
 		final_input(&text, (final_efg >> 16) & 0xff, FALSE);
-		xgpu_text_append(&text, ", 0.0);\n");
+		xgpu_text_append_code(&text, ", 0.0);\n");
 		/* the sum's terms unclamped, as xemu's psh.c; only the clamp setting
 		(0x80) clamps the sum */
 		xgpu_text_append(&text, "\tvec4 v1r0_sum = vec4(%s + %s, 0.0);\n",
 			(settings & 0x40) ? "(1.0 - v1.rgb)" : "v1.rgb",
 			(settings & 0x20) ? "(1.0 - r0.rgb)" : "r0.rgb");
 		if (settings & 0x80)
-			xgpu_text_append(&text, "\tv1r0_sum = clamp(v1r0_sum, 0.0, 1.0);\n");
-		xgpu_text_append(&text, "\tvec3 fA = ");
+			xgpu_text_append_code(&text, "\tv1r0_sum = clamp(v1r0_sum, 0.0, 1.0);\n");
+		xgpu_text_append_code(&text, "\tvec3 fA = ");
 		final_input(&text, (final_abcd >> 24) & 0xff, FALSE);
-		xgpu_text_append(&text, ";\n\tvec3 fB = ");
+		xgpu_text_append_code(&text, ";\n\tvec3 fB = ");
 		final_input(&text, (final_abcd >> 16) & 0xff, FALSE);
-		xgpu_text_append(&text, ";\n\tvec3 fC = ");
+		xgpu_text_append_code(&text, ";\n\tvec3 fC = ");
 		final_input(&text, (final_abcd >> 8) & 0xff, FALSE);
-		xgpu_text_append(&text, ";\n\tvec3 fD = ");
+		xgpu_text_append_code(&text, ";\n\tvec3 fD = ");
 		final_input(&text, final_abcd & 0xff, FALSE);
-		xgpu_text_append(&text, ";\n\tfloat fG = ");
+		xgpu_text_append_code(&text, ";\n\tfloat fG = ");
 		final_input(&text, (final_efg >> 8) & 0xff, TRUE);
-		xgpu_text_append(&text, ";\n\tvec4 result = vec4(fA * fB + (1.0 - fA) * fC + fD, fG);\n");
+		xgpu_text_append_code(&text, ";\n\tvec4 result = vec4(fA * fB + (1.0 - fA) * fC + fD, fG);\n");
 	}
 
 	if (key->coverage_alpha & XGPU_COVERAGE_ALPHA)
-		xgpu_text_append(&text, "\tresult.a = mix(1.0, result.a, t0.g);\n");
+		xgpu_text_append_code(&text, "\tresult.a = mix(1.0, result.a, t0.g);\n");
 	/* soft particle edges (nv2a_pixel_shader_key soft_depth, Metal only): the
 	sprite fades over the last debug.soft_particle_distance in front of the
 	surface behind it, toward what its blend leaves unchanged. Depth is
@@ -1004,7 +1009,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\tresult = clamp(result, 0.0, 1.0) * soft_fade;\n",
 		};
 
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"\tuint2 soft_texel = min(uint2(soft_position.xy / max(soft.w, 1.0)), uint2(soft_depth.get_width() - 1, soft_depth.get_height() - 1));\n"
 			"\tfloat soft_scene = soft_depth.read(soft_texel).r;\n"
 			"\tfloat soft_view = depth_view_distance(soft_position.z, soft.x, soft.y);\n"
@@ -1019,7 +1024,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 
 		if (!comparison)
 		{
-			xgpu_text_append(&text, "\tdiscard;\n");
+			xgpu_text_append_code(&text, "\tdiscard;\n");
 		}
 		else if (*comparison && key->alpha_test_samples && dialect->msl && comparison[0] != '=' && comparison[0] != '!')
 		{
@@ -1043,22 +1048,22 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	/* (a traced shadow's alpha, after the game's alpha test read the shader's own.) The pixels the draw darkens widen
 	the window's bounds (TRACED_SHADOWS_BOUNDS_RECORD_MSL) */
 	if (dialect->msl && key->traced_shadow)
-		xgpu_text_append(&text, "\tresult.a = traced_radius;\n" TRACED_SHADOWS_BOUNDS_RECORD_MSL);
+		xgpu_text_append_code(&text, "\tresult.a = traced_radius;\n" TRACED_SHADOWS_BOUNDS_RECORD_MSL);
 	if (dialect->debug_expression && *dialect->debug_expression)
 		xgpu_text_append(&text, "\tresult = vec4(vec3(%s), 1.0);\n", dialect->debug_expression);
 	if (dialect->debug_texture0)
-		xgpu_text_append(&text, "\tresult = vec4(t0.rgb, 1.0);\n");
+		xgpu_text_append_code(&text, "\tresult = vec4(t0.rgb, 1.0);\n");
 	if (dialect->debug_flat)
-		xgpu_text_append(&text, "\tresult = xD0.a > 0.0 ? vec4(xD0.rgb, 1.0) : vec4(1.0, 0.0, 1.0, 1.0);\n");
+		xgpu_text_append_code(&text, "\tresult = xD0.a > 0.0 ? vec4(xD0.rgb, 1.0) : vec4(1.0, 0.0, 1.0, 1.0);\n");
 	if (dialect->es && key->count_samples)
-		xgpu_text_append(&text, "\tatomicCounterIncrement(visible_samples);\n");
+		xgpu_text_append_code(&text, "\tatomicCounterIncrement(visible_samples);\n");
 	if (writes_depth && !dialect->msl)
-		xgpu_text_append(&text, "\tgl_FragDepth = replaced_depth;\n");
+		xgpu_text_append_code(&text, "\tgl_FragDepth = replaced_depth;\n");
 	/* (a traced light reaches only the points its ray did) */
 	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_TRACED)
 	{
 		light_visibility_emit(&text, "traced_point", "traced_normal", "traced_bias");
-		xgpu_text_append(&text, "\tresult.rgb *= traced_lit;\n");
+		xgpu_text_append_code(&text, "\tresult.rgb *= traced_lit;\n");
 		/* (debug.traced_light_depth_point 2: a pass with an attenuation coordinate shows how far its depth point is
 		from it, red 1 at a world unit, and green where the depth point lies behind the camera. 3: which part of the
 		rebuild is off, against the attenuation point taken into the view: red where the depth is more than 2% off,
@@ -1066,7 +1071,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 		numbers against green 1, as the pass's blend scales all three alike: red 0.5 + 25 (rebuilt depth over the
 		attenuation point's - 1), so 0 and 1 are 2% short and long; blue ten times the distance between the two points,
 		1 at a tenth of a world unit) */
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"\tif (traced_light.depth_point_mode > 1.5 && traced_light.depth_point_mode < 2.5 && traced_has_coordinate)\n"
 			"\t\tresult = float4(saturate(length(traced_depth_point - traced_attenuation_point)), light_view.z > 0.0 ? 1.0 : 0.0, 0.0, 1.0);\n"
 			"\tif (traced_light.depth_point_mode > 2.5 && traced_has_coordinate)\n"
@@ -1087,20 +1092,20 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	/* (a flashlight shadow map's light reaches only what the map says is lit; its view tints instead: red blocked,
 	green lit, inside the map; view 2 shows the stored depth in red and the lookup's reference in green, times 4) */
 	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"\tif (light_map_values[4].y > 1.5)\n"
 			"\t\tresult.rgb = mix(result.rgb, float3(saturate(light_stored * 4.0), saturate(light_reference_seen * 4.0), 0.25), light_inside);\n"
 			"\telse if (light_map_values[4].y > 0.5)\n"
 			"\t\tresult.rgb *= mix(float3(1.0), mix(float3(1.0, 0.1, 0.1), float3(0.1, 1.0, 0.1), light_lit), light_inside);\n"
 			"\telse\n"
 			"\t\tresult.rgb *= light_lit;\n");
-	xgpu_text_append(&text, "\tfragment_color = clamp(result, 0.0, 1.0);\n");
+	xgpu_text_append_code(&text, "\tfragment_color = clamp(result, 0.0, 1.0);\n");
 	if (dialect->msl && (key->hdr & XGPU_HDR_LAMP) && (final_abcd || final_efg))
-		xgpu_text_append(&text, "\tfragment_color.rgb = max(result.rgb + fD * (hdr_gain.x - 1.0), 0.0);\n");
+		xgpu_text_append_code(&text, "\tfragment_color.rgb = max(result.rgb + fD * (hdr_gain.x - 1.0), 0.0);\n");
 	if (dialect->msl && (key->hdr & XGPU_HDR_RANGE_OUT))
 		xgpu_text_append(&text, "\tfragment_color.rgb *= %.1f;\n", (double)HDR_RANGE);
 	if (dialect->msl && (key->hdr & XGPU_HDR_GAIN))
-		xgpu_text_append(&text, "\tfragment_color.rgb *= hdr_gain.x;\n");
+		xgpu_text_append_code(&text, "\tfragment_color.rgb *= hdr_gain.x;\n");
 	if (dialect->msl)
 	{
 		/* (a depth that is not finite, from a NaN interpolant, is the far
@@ -1112,10 +1117,10 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 				"\t\t1.0 - replaced_depth : 0.0;\n%s\treturn output;\n",
 				key->alpha_test_samples ? "\toutput.sample_mask = uint(gl_SampleMask[0]);\n" : "");
 		else if (key->alpha_test_samples)
-			xgpu_text_append(&text, "\treturn FragmentOut{ fragment_color, uint(gl_SampleMask[0]) };\n");
+			xgpu_text_append_code(&text, "\treturn FragmentOut{ fragment_color, uint(gl_SampleMask[0]) };\n");
 		else
-			xgpu_text_append(&text, "\treturn fragment_color;\n");
+			xgpu_text_append_code(&text, "\treturn fragment_color;\n");
 	}
-	xgpu_text_append(&text, "}\n");
+	xgpu_text_append_code(&text, "}\n");
 	return text.buffer;
 }

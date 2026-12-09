@@ -157,7 +157,7 @@ static void lighting_members(struct xgpu_text *text, const struct nv2a_lighting_
 	for (index = 0; index < lighting->live_count; index++)
 		xgpu_text_append(text, "	float4 xL%lu [[user(xL%lu)]];\n", index, index);
 	if (lighting->normal >= 0)
-		xgpu_text_append(text, "	float xLn [[user(xLn)]];\n");
+		xgpu_text_append_code(text, "	float xLn [[user(xLn)]];\n");
 }
 
 /* the uniforms, in gpu_uniforms.h's order and C's layout: every row a
@@ -166,13 +166,13 @@ stages declare the whole struct, since the backend binds the same bytes to
 each */
 static void msl_uniform_struct(struct xgpu_text *text)
 {
-	xgpu_text_append(text, "struct Uniforms\n{\n");
+	xgpu_text_append_code(text, "struct Uniforms\n{\n");
 #define DECLARE_ROW(name, glsl_type, count, uniform_stage) \
 	if ((uniform_stage) != GPU_UNIFORM_VERTEX_CONSTANTS) \
 		xgpu_text_append(text, "\tfloat4 " #name "[%d];\n", (int)(count));
 	GPU_UNIFORMS(DECLARE_ROW)
 #undef DECLARE_ROW
-	xgpu_text_append(text, "};\n");
+	xgpu_text_append_code(text, "};\n");
 }
 
 void nv2a_msl_prelude(struct xgpu_text *text, int stage)
@@ -192,11 +192,11 @@ static void msl_uniform_locals(struct xgpu_text *text, const struct nv2a_dialect
 		((uniform_stage) == GPU_UNIFORM_PIXEL_LOD_BIAS && stage == GPU_UNIFORM_PIXEL && dialect->shader_lod_bias)) \
 	{ \
 		if ((count) > 1) \
-			xgpu_text_append(text, "\tconstant float4 *" #name " = u." #name ";\n"); \
+			xgpu_text_append_code(text, "\tconstant float4 *" #name " = u." #name ";\n"); \
 		else if (!strcmp(#glsl_type, "float")) \
-			xgpu_text_append(text, "\tfloat " #name " = u." #name "[0].x;\n"); \
+			xgpu_text_append_code(text, "\tfloat " #name " = u." #name "[0].x;\n"); \
 		else \
-			xgpu_text_append(text, "\tvec4 " #name " = u." #name "[0];\n"); \
+			xgpu_text_append_code(text, "\tvec4 " #name " = u." #name "[0];\n"); \
 	}
 	GPU_UNIFORMS(BIND_UNIFORM)
 #undef BIND_UNIFORM
@@ -206,7 +206,7 @@ void nv2a_msl_vertex_outputs(struct xgpu_text *text, const struct nv2a_lighting_
 {
 	unsigned long index;
 
-	xgpu_text_append(text,
+	xgpu_text_append_code(text,
 		"struct VertexOut\n"
 		"{\n"
 		"\tfloat4 gl_Position [[position, invariant]];\n"
@@ -214,7 +214,7 @@ void nv2a_msl_vertex_outputs(struct xgpu_text *text, const struct nv2a_lighting_
 	for (index = 0; index < VARYING_COUNT; index++)
 		xgpu_text_append(text, "\tfloat4 %s [[user(%s)]];\n", varyings[index], varyings[index]);
 	lighting_members(text, lighting);
-	xgpu_text_append(text, "\tfloat xFog [[user(xFog)]];\n};\n");
+	xgpu_text_append_code(text, "\tfloat xFog [[user(xFog)]];\n};\n");
 }
 
 void nv2a_msl_vertex_main(struct xgpu_text *text, const struct nv2a_dialect *dialect,
@@ -222,12 +222,12 @@ void nv2a_msl_vertex_main(struct xgpu_text *text, const struct nv2a_dialect *dia
 {
 	unsigned long index;
 
-	xgpu_text_append(text,
+	xgpu_text_append_code(text,
 		"vertex VertexOut vertex_main(uint vid [[vertex_id]], constant float4 *c [[buffer(0)]],\n"
 		"\tconstant Uniforms &u [[buffer(1)]], constant AttributeTable &table [[buffer(2)]]");
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 		xgpu_text_append(text, ",\n\tdevice const uchar *stream%lu [[buffer(%lu)]]", index, 10 + index);
-	xgpu_text_append(text, ")\n{\n");
+	xgpu_text_append_code(text, ")\n{\n");
 	msl_uniform_locals(text, dialect, GPU_UNIFORM_VERTEX);
 	/* the inputs the GLSL dialect declares, which its v%lu = v%lu_in copies
 	read */
@@ -240,16 +240,16 @@ void nv2a_msl_vertex_main(struct xgpu_text *text, const struct nv2a_dialect *dia
 			xgpu_text_append(text, "\tvec4 v%lu_in = fetch_attribute(%lu, vid, table, stream%lu, attribute_kind%lu);\n",
 				index, index, index, index);
 	}
-	xgpu_text_append(text, "\tfloat4 gl_Position;\n\tfloat gl_PointSize;\n");
+	xgpu_text_append_code(text, "\tfloat4 gl_Position;\n\tfloat gl_PointSize;\n");
 	for (index = 0; index < VARYING_COUNT; index++)
 		xgpu_text_append(text, "\tvec4 %s;\n", varyings[index]);
-	xgpu_text_append(text, "\tfloat xFog;\n");
+	xgpu_text_append_code(text, "\tfloat xFog;\n");
 	if (lighting)
 	{
 		for (index = 0; index < lighting->live_count; index++)
 			xgpu_text_append(text, "\tvec4 xL%lu = vec4(0.0);\n", index);
 		if (lighting->normal >= 0)
-			xgpu_text_append(text, "\tfloat xLn = 0.0;\n");
+			xgpu_text_append_code(text, "\tfloat xLn = 0.0;\n");
 	}
 }
 
@@ -257,7 +257,7 @@ void nv2a_msl_vertex_return(struct xgpu_text *text, const struct nv2a_lighting_s
 {
 	unsigned long index;
 
-	xgpu_text_append(text, "\tVertexOut out;\n\tout.gl_Position = gl_Position;\n\tout.gl_PointSize = gl_PointSize;\n");
+	xgpu_text_append_code(text, "\tVertexOut out;\n\tout.gl_Position = gl_Position;\n\tout.gl_PointSize = gl_PointSize;\n");
 	for (index = 0; index < VARYING_COUNT; index++)
 		xgpu_text_append(text, "\tout.%s = %s;\n", varyings[index], varyings[index]);
 	if (lighting)
@@ -265,20 +265,20 @@ void nv2a_msl_vertex_return(struct xgpu_text *text, const struct nv2a_lighting_s
 		for (index = 0; index < lighting->live_count; index++)
 			xgpu_text_append(text, "\tout.xL%lu = xL%lu;\n", index, index);
 		if (lighting->normal >= 0)
-			xgpu_text_append(text, "\tout.xLn = xLn;\n");
+			xgpu_text_append_code(text, "\tout.xLn = xLn;\n");
 	}
-	xgpu_text_append(text, "\tout.xFog = xFog;\n\treturn out;\n");
+	xgpu_text_append_code(text, "\tout.xFog = xFog;\n\treturn out;\n");
 }
 
 void nv2a_msl_fragment_inputs(struct xgpu_text *text, const struct nv2a_lighting_slice *lighting)
 {
 	unsigned long index;
 
-	xgpu_text_append(text, "struct FragmentIn\n{\n");
+	xgpu_text_append_code(text, "struct FragmentIn\n{\n");
 	for (index = 0; index < VARYING_COUNT; index++)
 		xgpu_text_append(text, "\tfloat4 %s [[user(%s)]];\n", varyings[index], varyings[index]);
 	lighting_members(text, lighting);
-	xgpu_text_append(text, "\tfloat xFog [[user(xFog)]];\n};\n");
+	xgpu_text_append_code(text, "\tfloat xFog [[user(xFog)]];\n};\n");
 }
 
 void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *dialect,
@@ -298,7 +298,7 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	allocated size. Buffer 2 holds two float4s a stage: the screen size and
 	the physical size, then the allocated size (gpu_metal.m's bind_stages) */
 	if (foveated)
-		xgpu_text_append(text,
+		xgpu_text_append_code(text,
 			"static float2 foveated_coordinates(float2 coordinates, constant rasterization_rate_map_data &map,\n"
 			"\tfloat4 screen_physical, float4 allocated)\n"
 			"{\n"
@@ -316,7 +316,7 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	border's weight in the filtered sample, the same in every channel, so
 	black + color * (white - black) is the sample with the game's color
 	(borders, buffer 3). Without it, the text compiles as it always has. */
-	xgpu_text_append(text,
+	xgpu_text_append_code(text,
 		"#ifndef EXACT_BORDERS\n"
 		"#define EXACT_BORDERS 0\n"
 		"#endif\n"
@@ -332,30 +332,30 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	/* a multisampled alpha test (nv2a_pixel_shader_key alpha_test_samples)
 	chooses the samples it covers, as GLSL's gl_SampleMask[0] */
 	if (writes_depth && key->alpha_test_samples)
-		xgpu_text_append(text,
+		xgpu_text_append_code(text,
 			"struct FragmentWithDepth { float4 color [[color(0)]]; float depth [[depth(any)]]; "
 			"uint sample_mask [[sample_mask]]; };\n");
 	else if (writes_depth)
-		xgpu_text_append(text,
+		xgpu_text_append_code(text,
 			"struct FragmentWithDepth { float4 color [[color(0)]]; float depth [[depth(any)]]; };\n");
 	else if (key->alpha_test_samples)
-		xgpu_text_append(text, "struct FragmentOut { float4 color [[color(0)]]; uint sample_mask [[sample_mask]]; };\n");
+		xgpu_text_append_code(text, "struct FragmentOut { float4 color [[color(0)]]; uint sample_mask [[sample_mask]]; };\n");
 	/* an object shadow's apply draw that traces its caster (nv2a_pixel_shader_key traced_shadow): the caster's
 	acceleration structure (buffer 6), the level's (7), the shadow's basis (8, traced_shadows_format.h) and the
 	window's darkened bounds (9), which gpu_metal.m binds to such a draw (traced_draw_bind). The mark
 	(TRACED_SHADOWS_SHADER_MARK) is how the backend knows the shader */
 	if (key->traced_shadow)
-		xgpu_text_append(text, "#include <metal_raytracing>\n" TRACED_SHADOWS_SHADER_MARK);
+		xgpu_text_append_code(text, "#include <metal_raytracing>\n" TRACED_SHADOWS_SHADER_MARK);
 	/* a dynamic light's draw that traces its light (nv2a_pixel_shader_key light_visibility traced): the frame's casters as one
 	instance structure (buffer 6, with the level's structure as an instance of its own), the level's (7) and the
 	light (8, traced_shadows_format.h), which gpu_metal.m binds (traced_light_bind) */
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
-		xgpu_text_append(text, "#include <metal_raytracing>\n" TRACED_LIGHT_SHADER_MARK TRACED_SHADOWS_LIGHT_MSL);
+		xgpu_text_append_code(text, "#include <metal_raytracing>\n" TRACED_LIGHT_SHADER_MARK TRACED_SHADOWS_LIGHT_MSL);
 	/* a dynamic light's draw that reads a flashlight shadow map (nv2a_pixel_shader_key light_visibility map;
 	prototype): gpu_metal.m binds the map and its values (gpu_metal_light_map_bind) to the shaders d3d8_device.c
 	created with GPU_SHADER_READS_LIGHT_MAP (pixel_shader_stage), from the same key field */
 	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
-		xgpu_text_append(text, "#define LIGHT_MAP 1\n");
+		xgpu_text_append_code(text, "#define LIGHT_MAP 1\n");
 	xgpu_text_append(text, "fragment %s fragment_main(FragmentIn in [[stage_in]], constant Uniforms &u [[buffer(0)]]",
 		writes_depth ? "FragmentWithDepth" : key->alpha_test_samples ? "FragmentOut" : "float4");
 	for (stage = 0; stage < 4; stage++)
@@ -367,7 +367,7 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 			type, stage, stage, stage, stage);
 	}
 	if (foveated)
-		xgpu_text_append(text, ",\n\tconstant rasterization_rate_map_data &rate_map [[buffer(1)]],"
+		xgpu_text_append_code(text, ",\n\tconstant rasterization_rate_map_data &rate_map [[buffer(1)]],"
 			"\n\tconstant float4 *foveation [[buffer(2)]]");
 	/* soft particle edges (nv2a_pixel_shader_key soft_depth): the scene's view
 	distances (texture 8) and the depth row p22, p32, 1 / fade distance and the
@@ -375,36 +375,36 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	which gpu_metal.m binds while a view's transparent geometry is drawn
 	(host_soft_depth_prepare) */
 	if (key->soft_depth)
-		xgpu_text_append(text, ",\n\ttexture2d<float, access::read> soft_depth [[texture(8)]],"
+		xgpu_text_append_code(text, ",\n\ttexture2d<float, access::read> soft_depth [[texture(8)]],"
 			"\n\tconstant float4 &soft [[buffer(5)]], float4 soft_position [[position]]");
 	if (key->traced_shadow)
-		xgpu_text_append(text, ",\n\tmetal::raytracing::primitive_acceleration_structure traced_caster [[buffer(6)]],"
+		xgpu_text_append_code(text, ",\n\tmetal::raytracing::primitive_acceleration_structure traced_caster [[buffer(6)]],"
 			"\n\tmetal::raytracing::primitive_acceleration_structure traced_world [[buffer(7)]],"
 			"\n\tconstant float4 *traced_basis [[buffer(8)]], device atomic_uint *traced_bounds [[buffer(9)]],"
 			"\n\tfloat4 traced_position [[position]]");
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
-		xgpu_text_append(text, ",\n\tmetal::raytracing::instance_acceleration_structure traced_blockers [[buffer(6)]],"
+		xgpu_text_append_code(text, ",\n\tmetal::raytracing::instance_acceleration_structure traced_blockers [[buffer(6)]],"
 			"\n\tmetal::raytracing::primitive_acceleration_structure traced_world [[buffer(7)]],"
 			"\n\tconstant traced_shadows_light &traced_light [[buffer(8)]], float4 light_position [[position]]");
 	/* (a traced light rebuilt from depth on a foveated pass decodes the eye's rate map: gpu_metal.m binds the pass's
 	map at buffer 1, or a stand-in on a pass without one) */
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED && !foveated)
-		xgpu_text_append(text, ",\n\tconstant rasterization_rate_map_data &rate_map [[buffer(1)]]");
+		xgpu_text_append_code(text, ",\n\tconstant rasterization_rate_map_data &rate_map [[buffer(1)]]");
 	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
-		xgpu_text_append(text, ",\n\tdepth2d<float> light_map [[texture(" LIGHT_VISIBILITY_MAP_SLOT_TEXT ")]],"
+		xgpu_text_append_code(text, ",\n\tdepth2d<float> light_map [[texture(" LIGHT_VISIBILITY_MAP_SLOT_TEXT ")]],"
 			"\n\tconstant float4 *light_map_values [[buffer(" LIGHT_VISIBILITY_MAP_SLOT_TEXT ")]]");
 	/* per-pixel lighting reads the vertex constants (gpu_metal.m binds them
 	to every pixel shader at buffer 4) */
 	if (lighting)
-		xgpu_text_append(text, ",\n\tconstant float4 *c [[buffer(4)]]");
-	xgpu_text_append(text, "\n#if EXACT_BORDERS\n\t, constant Borders &borders [[buffer(3)]]\n#endif\n");
+		xgpu_text_append_code(text, ",\n\tconstant float4 *c [[buffer(4)]]");
+	xgpu_text_append_code(text, "\n#if EXACT_BORDERS\n\t, constant Borders &borders [[buffer(3)]]\n#endif\n");
 	for (stage = 0; stage < 4; stage++)
 		xgpu_text_append(text, "#if EXACT_BORDERS & %d\n\t, sampler tex%d_white [[sampler(%d)]]\n#endif\n",
 			1 << stage, stage, 4 + stage);
-	xgpu_text_append(text, ")\n{\n");
+	xgpu_text_append_code(text, ")\n{\n");
 	/* after the signature: defined before it, this would also replace the
 	[[texture(n)]] attributes. Every lookup has a bias (shader_lod_bias). */
-	xgpu_text_append(text, "#if EXACT_BORDERS\n");
+	xgpu_text_append_code(text, "#if EXACT_BORDERS\n");
 	for (stage = 0; stage < 4; stage++)
 		xgpu_text_append(text,
 			"#if EXACT_BORDERS & %d\n"
@@ -413,19 +413,19 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 			"#define tex%d_lookup(coordinates, b) tex%d.sample(tex%d_sampler, coordinates, b)\n"
 			"#endif\n",
 			1 << stage, stage, stage, stage, stage, stage, stage, stage, stage);
-	xgpu_text_append(text,
+	xgpu_text_append_code(text,
 		"#define texture(t, coordinates, b) t##_lookup(coordinates, bias(b))\n"
 		"#else\n"
 		"#define texture(t, coordinates, b) (t).sample(t##_sampler, coordinates, bias(b))\n"
 		"#endif\n");
 	if (foveated)
-		xgpu_text_append(text, "#define texture_foveated(stage, t, coordinates, b) (t).sample(t##_sampler, "
+		xgpu_text_append_code(text, "#define texture_foveated(stage, t, coordinates, b) (t).sample(t##_sampler, "
 			"foveated_coordinates(coordinates, rate_map, foveation[(stage) * 2], foveation[(stage) * 2 + 1]), bias(b))\n");
 	for (index = 0; index < VARYING_COUNT; index++)
 		xgpu_text_append(text, "\tvec4 %s = in.%s;\n", varyings[index], varyings[index]);
-	xgpu_text_append(text, "\tfloat xFog = in.xFog;\n");
+	xgpu_text_append_code(text, "\tfloat xFog = in.xFog;\n");
 	msl_uniform_locals(text, dialect, GPU_UNIFORM_PIXEL);
-	xgpu_text_append(text, "\tfloat4 fragment_color;\n");
+	xgpu_text_append_code(text, "\tfloat4 fragment_color;\n");
 	if (key->alpha_test_samples)
-		xgpu_text_append(text, "\tint gl_SampleMask[1] = { -1 };\n");
+		xgpu_text_append_code(text, "\tint gl_SampleMask[1] = { -1 };\n");
 }
