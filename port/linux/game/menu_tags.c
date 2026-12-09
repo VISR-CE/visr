@@ -40,6 +40,7 @@ no screen pauses the game (a network game's clock runs on).
 #include "menu_equivalence.h"
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
+#include "../../runtime/include/halo_ui_chip_row.h"
 #include "menu_edit_begin.h"
 #include "../../runtime/menu_picture_upscaled.h"
 
@@ -1566,7 +1567,7 @@ static void *widget_build(long widget_index)
 	}
 	if (source->chip)
 	{
-		int group = !strncmp(source->chip, "tab ", 4) && source->chip[4] >= '0' && source->chip[4] <= '7' &&
+		int group = !strncmp(source->chip, "tab ", 4) && source->chip[4] >= '0' && source->chip[4] < '0' + HALO_UI_CHIP_GROUPS &&
 			!source->chip[5] ? source->chip[4] - '0' : -1;
 
 		if (group >= 0 || !strcmp(source->chip, "action"))
@@ -1580,7 +1581,7 @@ static void *widget_build(long widget_index)
 			}
 		}
 		else
-			problem(source->file, source->line, "chip is \"tab N\" (N 0 to 7) or \"action\":", source->name);
+			problem(source->file, source->line, "chip is \"tab N\" (N below HALO_UI_CHIP_GROUPS) or \"action\":", source->name);
 	}
 	if (source->panel)
 	{

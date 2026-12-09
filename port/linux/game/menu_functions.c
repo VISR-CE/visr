@@ -4369,7 +4369,7 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 		if (label && label->type == 1)
 		{
 			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(member->definition_tag_index),
-				counts ? counts[place] : NONE);
+				counts && place < HALO_UI_CHIP_MEMBERS ? counts[place] : NONE);
 			text_set(label, text);
 			visible_set(label, !selected);
 			if (white && white->type == 1)
@@ -5373,7 +5373,6 @@ static void browser_name_set(struct widget_instance *cell, wchar_t *text)
 the setting each chooses. */
 /* probe-region: browser tabs */
 static char const *const browser_chip_values[] = { "all", "multiplayer", "coop" };
-#define BROWSER_CHIP_MAX_COUNT 999   /* the most a type tab's count shows (menu_geometry.py measures its width with it) */
 
 static void lobby_map_show(struct widget_instance *description, char const *map_name);
 static boolean browser_chip_content_focus(struct widget_instance *row, struct widget_instance *list);
@@ -5387,7 +5386,7 @@ static void browser_c_controls_update(struct widget_instance *list)
 {
 	struct widget_instance *chips = browser_chips(list);
 	char const *games = config_string("network.browser_games");
-	int counts[4];
+	int counts[HALO_UI_CHIP_MEMBERS];
 	short index;
 
 	if (!chips)
@@ -5396,9 +5395,10 @@ static void browser_c_controls_update(struct widget_instance *list)
 	{
 		if (games && !strcmp(games, browser_chip_values[index]))
 			browser_chip_state.group[0].selected = index;
-		counts[index] = MIN(lobby_browser.chip_counts[index], BROWSER_CHIP_MAX_COUNT);
+		counts[index] = MIN(lobby_browser.chip_counts[index], HALO_UI_CHIP_COUNT_MAX);
 	}
-	counts[3] = NONE;
+	for (; index < NUMBEROF(counts); index++)
+		counts[index] = NONE;
 	chip_row_update(chips, &browser_chip_state, &browser_chip_owner, counts);
 }
 /* probe-region-end: browser tabs */

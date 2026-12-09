@@ -163,7 +163,7 @@ def test_every_chip_row_is_whole():
         assert kinds == sorted(kinds, key=lambda kind: (kind == 'action', kind)), ('tabs by group, then actions', kinds)
         for member, _, _ in members:
             caption = member.get('text')
-            max_count = 999 if '{count}' in caption else None
+            max_count = g.CHIP_COUNT_MAX if '{count}' in caption else None
             assert caption and member.get('text_id') and f'"{caption}"' in catalog, member.get('name')
             leaf = member.get('name').rsplit('/', 1)[-1]
             declared = {m[0]: m[2] for m in g.CHIP_MEMBERS}

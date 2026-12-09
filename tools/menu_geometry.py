@@ -155,11 +155,15 @@ CHIP_FRAMES = 5
 # the disabled frame's index is the runtime's (halo_ui_chip_row.h), the one definition code draws with
 CHIP_FRAME_DISABLED = int(re.search(r'#define\s+HALO_UI_CHIP_FRAME_DISABLED\s+(\d+)',
                                     (ROOT / 'port/runtime/include/halo_ui_chip_row.h').read_text()).group(1))
+# the most a count caption shows, the runtime's (halo_ui_chip_row.h) so the measured width and the code's cap agree
+CHIP_COUNT_MAX = int(re.search(r'#define\s+HALO_UI_CHIP_COUNT_MAX\s+(\d+)',
+                               (ROOT / 'port/runtime/include/halo_ui_chip_row.h').read_text()).group(1))
 assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the chip art'
 # Each chip row's members: (leaf, caption, max_count). A caption with "{count}" shows a count filled in by code, never
 # more than max_count, and is measured with it. Captions are the English text of the catalog (tools/menu_catalog.py).
-BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL {count}', 999), ('browser_chip_multiplayer', 'MULTIPLAYER {count}', 999),
-                        ('browser_chip_coop', 'CO-OP {count}', 999)),)
+BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL {count}', CHIP_COUNT_MAX),
+                        ('browser_chip_multiplayer', 'MULTIPLAYER {count}', CHIP_COUNT_MAX),
+                        ('browser_chip_coop', 'CO-OP {count}', CHIP_COUNT_MAX)),)
 BROWSER_CHIP_ACTIONS = (('browser_filter', 'FILTER', None),)
 CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS)
 

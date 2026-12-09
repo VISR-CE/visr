@@ -27,6 +27,10 @@ Pure state, shared by the menus and port/ios/tests/menu_chip_row_probe.c.
 #define HALO_UI_CHIP_GROUPS 4
 #define HALO_UI_CHIP_TABS 8
 #define HALO_UI_CHIP_ACTIONS 4
+/* a row's members in order (every group's tabs, then the actions): what a caller's per-member array holds */
+#define HALO_UI_CHIP_MEMBERS (HALO_UI_CHIP_GROUPS * HALO_UI_CHIP_TABS + HALO_UI_CHIP_ACTIONS)
+/* the most a tab's "{count}" shows (menu_geometry.py measures the caption's width with it) */
+#define HALO_UI_CHIP_COUNT_MAX 999
 
 /* a chip's art frames (menu_geometry.py CHIP_FRAMES): rest 0, selected 1, focused + 2, disabled 4 */
 #define HALO_UI_CHIP_FRAME_DISABLED 4
