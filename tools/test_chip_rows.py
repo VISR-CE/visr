@@ -221,13 +221,12 @@ static char const *config_string(char const *name) { return !strcmp(name,"game.m
 static int config_write(char const *name, char const *value) { snprintf(!strcmp(name,"game.map_family") ? family : source_tab, 16, "%s", value); return 1; } /* fake: remembers the tabs */
 /* the map lists: 10 levels, 13 multiplayer maps, and the custom maps the probe sets */
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
-enum { MAP_STEP_MAPS };
-static struct { short kind, step; short map_count, first, chosen; enum halo_map_tabs_entry entry; boolean hosted_campaign; } map_list;
+static struct { short kind; short map_count, first, chosen; enum halo_map_tabs_entry entry; boolean hosted_campaign; } map_list;
 static short customs[2];
 static short custom_edition_maps_count(boolean campaign) { return customs[campaign ? 1 : 0]; }
 static short map_kind_count(short kind, short count)
 { return kind == MAP_KIND_SINGLEPLAYER ? 10 : kind == MAP_KIND_MULTIPLAYER ? count : customs[kind == MAP_KIND_CUSTOM_SINGLEPLAYER]; }
-static short map_step_count(void) { return map_kind_count(map_list.kind, map_list.map_count); }
+static short map_entry_count(void) { return map_kind_count(map_list.kind, map_list.map_count); }
 /* the campaign's levels, and the custom maps: a custom a10 among the custom campaign maps (the test fixture's name,
 the stock a10's leaf too), so a map is known by its source as well as its name */
 static char const *const solo_levels[] = { "levels\\a10\\a10", "levels\\a30\\a30", "levels\\a50\\a50", "levels\\b30\\b30",
@@ -258,14 +257,14 @@ static char const *const multiplayer_names[] = { "bloodgulch","damnation","priso
     "ratrace","hangemhigh","derelict","beavercreek","longest","putput","wizard" };
 static short ui_widget_port_multiplayer_maps(char const *const **names, short *last_used)
 { *names = multiplayer_names; if (last_used) *last_used = 0; return 13; }
-/* the strip: the list's first child; opening a step focuses it, as the real one does */
+/* the strip: the list's first child; opening the maps focuses it, as the real one does */
 static struct widget_instance *map_grid(struct widget_instance *list) { return list->child; }
 static int opened;
 static void focus_chain(struct widget_instance *widget);
 static void map_grid_focus_list(struct widget_instance *list) { focus_chain(map_grid(list)); }
 static void map_grid_reveal(void) {}
-static void map_step_open(struct widget_instance *list, short step, short entry)
-{ map_list.step = step; map_list.chosen = entry; opened++; if (step == MAP_STEP_MAPS) map_grid_focus_list(list); }
+static void map_open(struct widget_instance *list, short entry)
+{ map_list.chosen = entry; opened++; map_grid_focus_list(list); }
 static int halo_ui_grid_holds_focus(int count) { return count > 0; }
 static void focus_row(struct widget_instance *list, short row) { (void)list; (void)row; }
 static void map_rows_focus(struct widget_instance *list, short first, short chosen) { (void)list; (void)first; (void)chosen; }

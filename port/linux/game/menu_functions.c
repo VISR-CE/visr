@@ -2876,11 +2876,6 @@ screen); a level or Custom Edition campaign map goes on to the game's own SELECT
 declared next step (difficulty_next) is Server Setup for a hosted network co-op game, or starting the campaign
 alone (LOAD LEVEL's level cards and CUSTOM CAMPAIGN card). */
 
-enum
-{
-	MAP_STEP_MAPS,
-};
-
 /* what the game's SELECT DIFFICULTY screen does with the difficulty chosen: set by the flow that opens it (never
 read off the screen's name), and back to START wherever a flow begins or leaves */
 enum
@@ -2896,7 +2891,7 @@ static struct
 
 static struct
 {
-	short kind, step;
+	short kind;
 	/* the multiplayer maps (ui_widget_port_multiplayer_maps): the Xbox's,
 	then the Custom Edition ones */
 	short map_count;
@@ -3004,7 +2999,7 @@ static struct widget_instance *chip_row_above(struct widget_instance *screen, st
 
 #define SERVER_SETUP_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\server_settings\\server_settings_screen"
 
-static short map_step_count(void)
+static short map_entry_count(void)
 {
 	return map_kind_count(map_list.kind, map_list.map_count);
 }
@@ -3066,7 +3061,7 @@ static void map_grid_reveal(void)
 {
 	struct halo_ui_grid shape = halo_ui_map_grid();
 
-	halo_ui_grid_strip_reveal(&shape, &map_list.strip, map_list.chosen, map_step_count());
+	halo_ui_grid_strip_reveal(&shape, &map_list.strip, map_list.chosen, map_entry_count());
 }
 
 static void map_grid_entry_text(short entry, wchar_t *text)
@@ -3238,11 +3233,9 @@ static void map_grid_info_update(struct widget_instance *list, short count)
 	boolean custom = map_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER || map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER;
 	short length, index;
 
-	visible_set(name_line, map_list.step == MAP_STEP_MAPS);
-	visible_set(facts_line, map_list.step == MAP_STEP_MAPS && count > 0);
-	visible_set(words_line, map_list.step == MAP_STEP_MAPS && count > 0);
-	if (map_list.step != MAP_STEP_MAPS)
-		return;
+	visible_set(name_line, TRUE);
+	visible_set(facts_line, count > 0);
+	visible_set(words_line, count > 0);
 	if (count <= 0)
 	{
 		/* (a kind with no maps says so where a map's name would be) */
@@ -3285,17 +3278,10 @@ static void map_grid_update(struct widget_instance *list, short count)
 	struct halo_ui_grid shape = halo_ui_map_grid();
 	struct widget_instance *grid = map_grid(list), *child;
 	struct widget_instance *outline = named(grid, "map_grid_focus", 0);
-	boolean maps = map_list.step == MAP_STEP_MAPS;
 	int begin, end, tiles;
 	short slot;
 
-	visible_set(grid, maps);
-	if (!maps)
-	{
-		map_grid_info_update(list, count);
-		return;
-	}
-	/* (the numbered rows are the difficulty step's) */
+	visible_set(grid, TRUE);
 	for (child = list->child; child; child = child->next)
 	{
 		if (!strncmp(child->name, "list_item_", 10))
@@ -3365,7 +3351,7 @@ rows go up and down, and up from the first is the chip row too. */
 static boolean map_grid_direction(struct widget_instance *list, int dx, int dy)
 {
 	struct halo_ui_grid shape = halo_ui_map_grid();
-	short count = map_step_count();
+	short count = map_entry_count();
 
 	if (!map_grid(list))
 		return FALSE;
@@ -3406,7 +3392,7 @@ int ui_widget_port_screen_pointer(struct widget_instance *root, struct halo_ui_p
 	struct halo_ui_grid_result result;
 
 	/* (the list is looked for, never read, until it is found under the screen in front) */
-	if (!list || !widget_within(root, list) || map_list.step != MAP_STEP_MAPS || !map_grid(list))
+	if (!list || !widget_within(root, list) || !map_grid(list))
 	{
 		map_list.strip.captured = map_list.strip.was_held = 0;
 		return 0;
@@ -3414,7 +3400,7 @@ int ui_widget_port_screen_pointer(struct widget_instance *root, struct halo_ui_p
 	input = (struct halo_ui_grid_input){ pointer->x, pointer->y, pointer->click_x, pointer->click_y,
 		pointer->held, pointer->left_clicks, pointer->moved, pointer->wheel_steps, pointer->radius > 0,
 		pointer->back_swipes, halo_ui_drag_slop(pointer->radius), dt };
-	result = halo_ui_grid_pointer(&shape, &map_list.strip, &input, map_step_count(),
+	result = halo_ui_grid_pointer(&shape, &map_list.strip, &input, map_entry_count(),
 		list->focused_child == map_grid(list) ? map_list.chosen : NONE);
 	/* (the host turns a finger's drag into wheel steps for the lists: the strip has its own drag) */
 	if (result.taken || pointer->radius > 0)
@@ -3434,10 +3420,10 @@ int ui_widget_port_screen_pointer(struct widget_instance *root, struct halo_ui_p
 	return 1;
 }
 
-/* the strip shown now, if it is this one: the generated Map screen's, in its maps step */
+/* the strip shown now, if it is this one: the generated Map screen's. */
 static boolean map_grid_is_shown(struct widget_instance *strip)
 {
-	return strip && map_list.grid_list && map_list.step == MAP_STEP_MAPS && strip == map_grid(map_list.grid_list);
+	return strip && map_list.grid_list && strip == map_grid(map_list.grid_list);
 }
 
 /* (ui_widget.c) the strip's large arrows, the carousel's: each shows while the strip can step a column that way
@@ -3450,7 +3436,7 @@ boolean ui_widget_port_strip_arrow_x(struct widget_instance *strip, int side, fl
 
 	if (!map_grid_is_shown(strip))
 		return FALSE;
-	count = map_step_count();
+	count = map_entry_count();
 	if (!halo_ui_grid_can_step(&shape, side, map_list.strip.drag.offset, count))
 		return FALSE;
 	*x = halo_ui_grid_arrow_x(&shape, side, map_list.strip.drag.offset, halo_ui_grid_tiles(&shape, count), width,
@@ -3468,19 +3454,18 @@ void ui_widget_port_strip_step(struct widget_instance *strip, int side)
 {
 	struct halo_ui_grid shape = halo_ui_map_grid();
 
-	if (map_grid_is_shown(strip) && halo_ui_grid_holds_focus(map_step_count()))
-		halo_ui_grid_strip_step_toward(&shape, &map_list.strip, side, map_step_count());
+	if (map_grid_is_shown(strip) && halo_ui_grid_holds_focus(map_entry_count()))
+		halo_ui_grid_strip_step_toward(&shape, &map_list.strip, side, map_entry_count());
 }
 
-/* opens a step at the entry given */
-static void map_step_open(struct widget_instance *list, short step, short entry)
+/* opens the maps at the entry given */
+static void map_open(struct widget_instance *list, short entry)
 {
 	short count;
 
-	map_list.step = step;
-	count = map_step_count();
+	count = map_entry_count();
 	map_list.chosen = (short)PIN(entry, 0, MAX(count - 1, 0));
-	if (map_grid(list) && step == MAP_STEP_MAPS)
+	if (map_grid(list))
 	{
 		struct halo_ui_grid shape = halo_ui_map_grid();
 
@@ -3520,7 +3505,7 @@ static boolean map_list_initialize(struct widget_instance *list)
 		last_used -= xbox_multiplayer_map_count(map_list.map_count);
 	}
 	map_list.grid_list = map_grid(list) ? list : NULL;
-	map_step_open(list, MAP_STEP_MAPS, last_used);
+	map_open(list, last_used);
 	/* (the chip row starts on its first update: it is the screen's child after the list, so it does not exist yet
 	while the list is being made) */
 	map_tabs_restart((short)(last_used + (map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER ?
@@ -3542,15 +3527,15 @@ static void map_list_update(struct widget_instance *list)
 		boolean above = map_grid_row_focused(list);
 
 		map_list.kind = kind;
-		map_step_open(list, MAP_STEP_MAPS, 0);
+		map_open(list, 0);
 		if (map_grid(list) && above)
 			map_list_up_out(list);
 	}
-	count = map_step_count();
+	count = map_entry_count();
 	if (map_grid(list))
 	{
 		/* (a strip with no maps cannot hold the focus, however the kind came to change: the chip row takes it) */
-		if (map_list.step == MAP_STEP_MAPS && !halo_ui_grid_holds_focus(count) && !map_grid_row_focused(list))
+		if (!halo_ui_grid_holds_focus(count) && !map_grid_row_focused(list))
 			map_list_focus_off_empty(list);
 		map_grid_update(list, count);
 		/* (the panel's backdrop is the screen's, beside the list: it goes with the panel) */
@@ -3591,9 +3576,9 @@ static boolean map_list_choose(struct widget_instance *list, short controller, b
 {
 	short chosen = map_list.chosen;
 
-	if (chosen >= map_step_count())
+	if (chosen >= map_entry_count())
 		return campaign_fail();
-	if (map_list.step == MAP_STEP_MAPS && map_tabs_row(list))
+	if (map_tabs_row(list))
 		map_tabs_map_chosen(map_list.kind, chosen);
 	/* (a multiplayer map: the Xbox's, then the Custom Edition ones, in the
 	multiplayer maps; split screen's goes on to its own gametypes) */
@@ -4975,7 +4960,7 @@ static void map_tabs_start(struct widget_instance *list, char const *const *name
 		entry = map_kind_entry_of(map_list.kind, names, hosted);
 	if (entry == NONE && last_used >= 0 && last_used < map_list.map_count)
 		entry = map_kind_entry_of(map_list.kind, names, names[last_used]);
-	map_step_open(list, MAP_STEP_MAPS, entry == NONE ? 0 : entry);
+	map_open(list, entry == NONE ? 0 : entry);
 }
 
 static void map_tabs_chosen(struct widget_instance *row, int group, int tab);
@@ -5015,7 +5000,7 @@ static void map_tabs_chosen(struct widget_instance *row, int group, int tab)
 	if (!list)
 		return;
 	map_list.kind = (short)halo_map_tabs_kind(&map_tabs);
-	map_step_open(list, MAP_STEP_MAPS, 0);
+	map_open(list, 0);
 	chip_row_enter(row);
 }
 
@@ -5024,7 +5009,7 @@ maps */
 static boolean map_tabs_content_focus(struct widget_instance *row, struct widget_instance *list)
 {
 	(void)row;
-	if (!halo_ui_grid_holds_focus(map_step_count()))
+	if (!halo_ui_grid_holds_focus(map_entry_count()))
 		return FALSE;
 	map_grid_focus_list(list);
 	map_grid_reveal();

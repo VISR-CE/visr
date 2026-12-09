@@ -60,13 +60,12 @@ typedef int boolean;
 struct widget_instance { int unused; };
 struct player_profile { int unused; };
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
-enum { MAP_STEP_MAPS };
 enum { DIFFICULTY_NEXT_START, DIFFICULTY_NEXT_SERVER_SETUP };
 static struct { short next; char map_name[256]; } difficulty_next;
-static struct { short kind, step; short map_count, first, chosen; enum halo_map_tabs_entry entry; } map_list;
-static short map_step_count(void) { return 3; }
-static void map_step_open(struct widget_instance *list, short step, short entry)
-{ (void)list; map_list.step = step; map_list.chosen = entry; }
+static struct { short kind; short map_count, first, chosen; enum halo_map_tabs_entry entry; } map_list;
+static short map_entry_count(void) { return 3; }
+static void map_open(struct widget_instance *list, short entry)
+{ (void)list; map_list.chosen = entry; }
 /* what the step after a map did: the screen opened, the map chosen for a game, the co-op set up, the level started */
 static char const *opened;
 static int map_chosen = -1, coop = -1, started = -1;
@@ -88,12 +87,12 @@ static void ui_play_audio_feedback_sound(int sound) { (void)sound; }
 static short main_get_difficulty(void) { return 2; }
 /* PRODUCTION */
 static struct widget_instance list;
-static boolean choose(int entry, int kind, int step, short chosen)
+static boolean choose(int entry, int kind, short chosen)
 {
     boolean deleted = FALSE;
 
     opened = NULL; map_chosen = coop = started = -1;
-    map_list.entry = (enum halo_map_tabs_entry)entry; map_list.kind = (short)kind; map_list.step = (short)step;
+    map_list.entry = (enum halo_map_tabs_entry)entry; map_list.kind = (short)kind;
     map_list.chosen = chosen; map_list.map_count = 13;
     return map_list_choose(&list, 0, &deleted);
 }
@@ -106,9 +105,9 @@ int main(void)
         boolean split = entry == HALO_MAP_TABS_SPLIT_SCREEN;
 
         /* a multiplayer map: chosen, then the host's gametypes (TRUE: the list's own open), or split screen's */
-        assert(choose(entry, MAP_KIND_MULTIPLAYER, MAP_STEP_MAPS, 1) && map_chosen == 1);
+        assert(choose(entry, MAP_KIND_MULTIPLAYER, 1) && map_chosen == 1);
         assert(split ? opened && !strcmp(opened, SPLIT_SCREEN_GAMETYPES_NAME) : opened == NULL);
-        assert(choose(entry, MAP_KIND_CUSTOM_MULTIPLAYER, MAP_STEP_MAPS, 1) && map_chosen == 14);
+        assert(choose(entry, MAP_KIND_CUSTOM_MULTIPLAYER, 1) && map_chosen == 14);
         assert(split ? opened != NULL : opened == NULL);
     }
     /* a host's campaign map: the game's own difficulty screen opens with Server Setup declared as its next step */
@@ -119,7 +118,7 @@ int main(void)
 
         for (kind = MAP_KIND_SINGLEPLAYER; kind <= MAP_KIND_CUSTOM_SINGLEPLAYER; kind += 2)
         {
-            assert(choose(entry, kind, MAP_STEP_MAPS, 1) && coop == -1 && started == -1);
+            assert(choose(entry, kind, 1) && coop == -1 && started == -1);
             assert(opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME) && difficulty_next.next == DIFFICULTY_NEXT_SERVER_SETUP);
             /* the screen's start: co-op set up at its difficulty, Server Setup opened, the step consumed */
             assert(ui_widget_port_difficulty_next(&list, &deleted) && coop == 2 && !strcmp(opened, SERVER_SETUP_NAME));
@@ -128,7 +127,7 @@ int main(void)
     }
     /* the custom campaign entry's: its map is the game's, then the game's own SELECT DIFFICULTY screen (which starts it
     alone) opens; no difficulty list of ours, no co-op */
-    assert(choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_STEP_MAPS, 0));
+    assert(choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, 0));
     assert(started == 1 && coop == -1 && opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME));
     {
         boolean deleted = FALSE;
@@ -303,6 +302,6 @@ def test_the_ad_hoc_difficulty_step_is_gone():
 
     menus = ROOT / 'port/linux/game/menu_functions.c'
     text = menus.read_text()
-    for retired in ('MAP_STEP_DIFFICULTIES', 'map_difficulty_text'):
+    for retired in ('MAP_STEP_DIFFICULTIES', 'MAP_STEP_MAPS', 'map_step_open', 'map_step_count', 'map_difficulty_text'):
         assert retired not in text, f'{retired} came back: the game has one SELECT DIFFICULTY screen'
     assert source.reach(menus, 'map_list_choose', 1).keys().isdisjoint({'campaign_start'})
