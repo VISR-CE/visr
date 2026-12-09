@@ -15,6 +15,7 @@ gpu_call_hash.c and gpu_queue.c. */
 #include "gpu_owner_check.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -250,9 +251,10 @@ static void play(const struct gpu_backend *backend)
 			}
 			if (kind == 9)
 			{
+				memset(&uniforms, (int)random32(), offsetof(struct gpu_uniforms, serial));
 				uniforms.serial++;
+				uniforms.layer = random32() % 4;
 				uniforms.pad[0] = random32();
-				memset(&uniforms, (int)random32(), sizeof(uniforms) - sizeof(uniforms.serial) - sizeof(uniforms.pad));
 			}
 			/* now and then a draw from a second store, and back */
 			if (kind == 10)

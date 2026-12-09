@@ -32,7 +32,7 @@ def build_and_run(probe, name):
 
 
 def test_an_untagged_frame_never_flushes_or_changes_the_draw_packet():
-    hooks = "\n".join(probe_source.function_in(FRONT.read_text(), name) for name in HOOKS)
+    hooks = "\n".join(probe_source.function(FRONT, name) for name in HOOKS)
     build_and_run(r'''
 #include <assert.h>
 #include "draw_layers.h"
@@ -66,8 +66,9 @@ int main(void) {
 def test_the_frame_and_camouflage_predicates_are_off():
     # off equals main until a presenter lands: the predicates are the one switch, and neither reads a setting yet
     for name in ("halo_draw_layers_frame", "halo_draw_layers_camouflage"):
-        body = probe_source.body_in(FRONT.read_text(), name)
-        assert re.fullmatch(r"\s*\{?\s*return 0;\s*\}?\s*", body), f"{name} must return 0 until the presenter lands"
+        body = probe_source.body(FRONT, name)
+        statements = probe_source.mask(body).strip().removeprefix("{").removesuffix("}").split()
+        assert statements == ["return", "0;"], f"{name} must return 0 until the presenter lands"
 
 
 def test_only_the_hook_sets_the_layer_and_every_tag_is_named():
@@ -76,21 +77,21 @@ def test_only_the_hook_sets_the_layer_and_every_tag_is_named():
     for path in GAME:
         text = probe_source.mask(path.read_text(errors="replace"))
         if re.search(r"\.layer\s*=[^=]", text) and path == FRONT:
-            hook = probe_source.mask(probe_source.function_in(FRONT.read_text(), "halo_draw_layer"))
+            hook = probe_source.mask(probe_source.function(FRONT, "halo_draw_layer"))
             if len(re.findall(r"\.layer\s*=[^=]", text)) != len(re.findall(r"\.layer\s*=[^=]", hook)):
                 assigned.append(str(path.relative_to(ROOT)))
         literal += [f"{path.relative_to(ROOT)}: {match.group(0)}"
                     for match in re.finditer(r"\bhalo_draw_layer\s*\(\s*\d", text)]
-        if re.search(r"\bextern\b[^;]*\bhalo_draw_layer\b", text):
+        if any("halo_draw_layer" in statement.split() and "extern" in statement.split()
+               for statement in text.replace("(", " ").split(";")):
             literal.append(f"{path.relative_to(ROOT)}: a local declaration of halo_draw_layer (include draw_layers.h)")
     assert not assigned, f"the draw packet's layer is set outside halo_draw_layer: {assigned}"
     assert not literal, "layer tags must use draw_layers.h's names: " + "; ".join(literal)
 
 
 def test_the_header_is_the_one_definition_of_the_layers():
-    header = HEADER.read_text()
-    for name in ("SCENE", "GUN", "FLASHLIGHT", "ALBEDO", "OVERLAY", "CAMOUFLAGE", "SCOPE"):
-        assert re.search(rf"#define HALO_DRAW_LAYER_{name}\b", header), name
+    # the untagged-frame probe compiles every named layer from the header, so a missing name fails there
+    header = probe_source.read(HEADER)
     assert "HALO_ILP32" not in header
     assert re.search(r"_Static_assert\(sizeof\(struct gpu_uniforms\) % 16 == 0", GPU.read_text())
     for path in GAME:
@@ -99,8 +100,8 @@ def test_the_header_is_the_one_definition_of_the_layers():
 
 
 def test_the_transparent_geometry_reads_a_named_effect_type():
-    text = (ROOT / "source/rasterizer/rasterizer_transparent_geometry.c").read_text()
-    assert re.search(r"\bshort effect_type;", text) and "effect_type_offset_assert" in text
+    text = probe_source.read(ROOT / "source/rasterizer/rasterizer_transparent_geometry.c")
+    assert "effect_type_offset_assert" in text and re.search(r"->\s*effect_type\b", text)
     assert not re.search(r"\(\s*(short|unsigned short|int16_t)\s*\*\s*\)[^;]*opaque10", text), "read effect_type, not opaque10"
 
 
