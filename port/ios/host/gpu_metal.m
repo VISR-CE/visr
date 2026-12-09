@@ -2660,8 +2660,8 @@ static void shader_failure_line(MetalShader *record, uint32_t stage, NSString *t
 	/* the first line that names an error, else the first line */
 	for (const char *at = message; at && *at; at = strchr(at, '\n') ? strchr(at, '\n') + 1 : NULL)
 	{
-		if (strncmp(at, "error:", 6) == 0 || strstr(at, ": error:") && (!strchr(at, '\n') ||
-			strstr(at, ": error:") < strchr(at, '\n')))
+		if (strncmp(at, "error:", 6) == 0 || (strstr(at, ": error:") && (!strchr(at, '\n') ||
+			strstr(at, ": error:") < strchr(at, '\n'))))
 		{
 			line = at;
 			break;
