@@ -1,12 +1,12 @@
 /*
 METAL_COMPILE_CALLS.H
 
-The only places the app asks Metal's compiler for anything: a library from source, a function specialized
-with constants, a render pipeline, a compute pipeline. Each call names its requester (a static string) and is
-entered in the compile ledger (metal_compile_ledger.h) with the phase the game was in, so the count of
-requests made during play is complete by construction. tools/test_metal_compile_calls.py fails on a
-newLibraryWithSource, newFunctionWithName:constantValues:, newRenderPipelineState or newComputePipelineState
-call anywhere else in port/ios.
+The only places the app asks Metal's compiler for anything: a library from source, a precompiled library loaded
+from a file, a function specialized with constants, a render pipeline, a compute pipeline. Each call names its
+requester (a static string) and is entered in the compile ledger (metal_compile_ledger.h) with the phase the game
+was in, so the count of requests made during play is complete by construction. tools/test_metal_compile_calls.py
+fails on a library load (from source, a file, data or the default library), a specialization, a pipeline or a
+binary archive call anywhere else in port/ios unless it is listed there with a reason.
 
 Getting a function out of a library by name alone ([library newFunctionWithName:]) compiles nothing and is
 called directly.
@@ -31,6 +31,18 @@ static inline id<MTLLibrary> metal_compile_library(id<MTLDevice> device, NSStrin
 {
 	CFTimeInterval started = CACurrentMediaTime();
 	id<MTLLibrary> library = [device newLibraryWithSource:source options:options error:error];
+
+	metal_compile_note(METAL_LEDGER_LIBRARY, requester, started);
+	return library;
+}
+
+/* A precompiled library (a .metallib in the app): nothing is compiled, but the first load reads the file and hands
+it to the driver, which costs time wherever it happens */
+static inline id<MTLLibrary> metal_compile_library_file(id<MTLDevice> device, NSURL *url, const char *requester,
+	NSError **error)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLLibrary> library = [device newLibraryWithURL:url error:error];
 
 	metal_compile_note(METAL_LEDGER_LIBRARY, requester, started);
 	return library;

@@ -2714,7 +2714,7 @@ static id<MTLLibrary> generic_library_get(void)
 		url = [[NSBundle mainBundle] URLForResource:[NSString stringWithFormat:@"generic-%s", mode]
 			withExtension:@"metallib" subdirectory:@"generic-shaders"];
 		if (url)
-			generic_library = [device newLibraryWithURL:url error:&error];
+			generic_library = metal_compile_library_file(device, url, "generic-shader-library", &error);
 		if (generic_library)
 			platform_log("Metal: generic shader library: generic-%s.metallib loaded (display.shader_library)", mode);
 		else

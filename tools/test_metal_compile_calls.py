@@ -17,11 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 APPLE = ROOT / "port/ios"
 CALLS = "port/ios/host/metal_compile_calls.h"
 
-# what asks Metal's compiler for something; [library newFunctionWithName:] alone compiles nothing
+# what asks Metal's compiler or driver for something: libraries (from source or precompiled), specializations,
+# pipelines and binary archives; [library newFunctionWithName:] alone compiles nothing
 REQUESTS = re.compile(
     r"newLibraryWithSource\s*:|newLibraryWithStitchedDescriptor\s*:|"
     r"newRenderPipelineStateWith\w*\s*:|newComputePipelineStateWith\w*\s*:|"
-    r"newFunctionWithName\s*:[^;]*?constantValues\s*:|newFunctionWithDescriptor\s*:", re.S)
+    r"newFunctionWithName\s*:[^;]*?constantValues\s*:|newFunctionWithDescriptor\s*:|"
+    r"newLibraryWith(?:URL|Data|File)\s*:|newDefaultLibrary\w*|newDynamicLibrary\w*\s*:|"
+    r"newBinaryArchiveWithDescriptor\s*:|add(?:Render|Compute|Tile|Mesh)PipelineFunctionsWithDescriptor\s*:", re.S)
 
 # file -> (requests, why they are outside the ledger)
 OUTSIDE = {
@@ -29,6 +32,10 @@ OUTSIDE = {
         2, "the texture upscaler's refine kernels, made once on its worker when a generator is created; the "
            "upscaler does not run during gameplay (host_texture_upscale.m), and the file is also built into "
            "tools that have no backend"),
+    "port/ios/host/gpu_metal.m": (
+        3, "the pipeline archive: two newBinaryArchiveWithDescriptor calls open or start the archive file once at "
+           "the backend's start (archive_open), and addRenderPipelineFunctionsWithDescriptor stores a "
+           "pipeline just built by metal_compile_render_pipeline, whose request the ledger already holds"),
 }
 
 WRAPPERS = {
@@ -37,6 +44,7 @@ WRAPPERS = {
     "metal_compile_render_pipeline": "newRenderPipelineStateWithDescriptor",
     "metal_compile_render_pipeline_archived": "MTLPipelineOptionFailOnBinaryArchiveMiss",
     "metal_compile_compute_pipeline": "newComputePipelineStateWithFunction",
+    "metal_compile_library_file": "newLibraryWithURL",
 }
 
 
@@ -86,6 +94,13 @@ def test_the_scan_sees_a_request():
         "[library newFunctionWithName:@\"vertex_main\"\n\tconstantValues:values error:&error]",
         "[device newRenderPipelineStateWithTileDescriptor:tile options:0 reflection:nil error:nil]",
         "[post.smaa newFunctionWithName:names[which] constantValues:values error:&error]",
+        "[device newLibraryWithURL:url error:&error]",
+        "[device newLibraryWithData:data error:&error]",
+        "[device newDefaultLibrary]",
+        "[device newDefaultLibraryWithBundle:bundle error:&error]",
+        "[device newDynamicLibrary:library error:&error]",
+        "[device newBinaryArchiveWithDescriptor:descriptor error:&error]",
+        "[archive addRenderPipelineFunctionsWithDescriptor:descriptor error:nil]",
     ]
     for sample in samples:
         assert REQUESTS.search(sample), sample
