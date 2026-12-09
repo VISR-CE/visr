@@ -20,6 +20,7 @@ static inline int port_profile_apply_class(const char *name)
 		{"display.anisotropic_filtering", PORT_PROFILE_LEVEL},
 		{"display.dynamic_light_limit", PORT_PROFILE_HOT},
 		{"display.specular_light_limit", PORT_PROFILE_HOT},
+		{"display.shader_library", PORT_PROFILE_SESSION}, /* read once at the first pixel shader (d3d8_device.c, shader_library_wanted) */
 		{"display.shadow_map_size", PORT_PROFILE_LEVEL}, /* atlas target recreation */
 		{"display.shadow_minimum_size", PORT_PROFILE_HOT},
 		{"display.traced_shadows", PORT_PROFILE_HOT}, /* decided again each frame (d3d8_device.c, traced_shadows_frame_on) */
