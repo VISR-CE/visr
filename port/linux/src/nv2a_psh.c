@@ -167,16 +167,17 @@ static const char *destination_name(unsigned long reg)
 	}
 }
 
-static const char *output_mapping(unsigned long flags)
+/* the output mapping applied to a named value, written into out; each case's format is a literal */
+static void output_mapped(unsigned long flags, const char *name, char *out, size_t size)
 {
 	switch (flags & 0x38)
 	{
-	case 0x08: return "(%s - 0.5)";
-	case 0x10: return "(%s * 2.0)";
-	case 0x18: return "((%s - 0.5) * 2.0)";
-	case 0x20: return "(%s * 4.0)";
-	case 0x30: return "(%s * 0.5)";
-	default: return "(%s)";
+	case 0x08: snprintf(out, size, "(%s - 0.5)", name); break;
+	case 0x10: snprintf(out, size, "(%s * 2.0)", name); break;
+	case 0x18: snprintf(out, size, "((%s - 0.5) * 2.0)", name); break;
+	case 0x20: snprintf(out, size, "(%s * 4.0)", name); break;
+	case 0x30: snprintf(out, size, "(%s * 0.5)", name); break;
+	default: snprintf(out, size, "(%s)", name); break;
 	}
 }
 
@@ -199,7 +200,6 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 		unsigned long flags = outputs >> 12;
 		const char *type = alpha ? "float" : "vec3";
 		const char *prefix = alpha ? "a" : "c";
-		const char *mapping = output_mapping(flags);
 		char name[8];
 		char mapped[64];
 
@@ -236,13 +236,13 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 			xgpu_text_append(text, "\t\t%s %sSUM = %sAB + %sCD;\n", type, prefix, prefix, prefix);
 		}
 		snprintf(name, sizeof(name), "%sAB", prefix);
-		snprintf(mapped, sizeof(mapped), mapping, name);
+		output_mapped(flags, name, mapped, sizeof(mapped));
 		xgpu_text_append(text, "\t\t%s = clamp(%s, -1.0, 1.0);\n", name, mapped);
 		snprintf(name, sizeof(name), "%sCD", prefix);
-		snprintf(mapped, sizeof(mapped), mapping, name);
+		output_mapped(flags, name, mapped, sizeof(mapped));
 		xgpu_text_append(text, "\t\t%s = clamp(%s, -1.0, 1.0);\n", name, mapped);
 		snprintf(name, sizeof(name), "%sSUM", prefix);
-		snprintf(mapped, sizeof(mapped), mapping, name);
+		output_mapped(flags, name, mapped, sizeof(mapped));
 		xgpu_text_append(text, "\t\t%s = clamp(%s, -1.0, 1.0);\n", name, mapped);
 	}
 

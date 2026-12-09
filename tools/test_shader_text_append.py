@@ -5,6 +5,7 @@
 `light_face % 3`) is read as a conversion: the text is corrupted or cut short and the shader fails to compile. Every
 call must pass a format made only of string literals (and `#name` stringify pieces inside macros), with exactly as many
 conversions as arguments; a block with no arguments goes through `xgpu_text_append_code`, which copies it as is.
+The same holds for `snprintf` in those files, whose output becomes shader text: its format is a literal too.
 """
 import re
 import sys
@@ -14,7 +15,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from probekit import source as probe_source  # noqa: E402
 
-GENERATORS = sorted((ROOT / "port/linux/src").glob("nv2a_*.c")) + sorted((ROOT / "port/linux/src").glob("xgpu*.c"))
+SOURCE_SUFFIXES = {".c", ".h", ".m", ".mm", ".cc", ".cpp"}
+# every port source that writes shader text: any file that calls the appender, wherever it lives
+GENERATORS = sorted(path for path in (ROOT / "port").rglob("*")
+                    if path.suffix in SOURCE_SUFFIXES and path.is_file()
+                    and "xgpu_text_append" in path.read_text(errors="replace"))
 CONVERSION = re.compile(r"%(%|[-+ #0]*(\*|\d+)?(\.(\*|\d+))?(hh|h|ll|l|z|j|t|L)?([diouxXeEfFgGaAcspn]))")
 
 
@@ -61,20 +66,25 @@ def literal_format(argument: str) -> str | None:
 def problems_in(text: str, where: str) -> list[str]:
     masked = probe_source.mask(text)
     found = []
-    for match in re.finditer(r"\bxgpu_text_append\s*\(", masked):
+    for match in re.finditer(r"\b(xgpu_text_append|snprintf)\s*\(", masked):
         if masked[:match.start()].rstrip().endswith(("void", "*")):
             continue
+        appender = match.group(1) == "xgpu_text_append"
+        at = 1 if appender else 2
         line = text.count("\n", 0, match.start()) + 1
         parts, _ = arguments(text, masked, match.end() - 1)
-        if len(parts) < 2:
+        if len(parts) <= at:
             continue
-        form = literal_format(parts[1])
+        form = literal_format(parts[at])
         if form is None:
-            found.append(f"{where}:{line}: format is not a literal: {parts[1][:60]}")
+            found.append(f"{where}:{line}: {match.group(1)} format is not a literal: {parts[at][:60]}")
             continue
-        extra = parts[2:]
+        extra = parts[at + 1:]
         if not extra:
-            found.append(f"{where}:{line}: no arguments, use xgpu_text_append_code")
+            if appender:
+                found.append(f"{where}:{line}: no arguments, use xgpu_text_append_code")
+            elif "%" in form:
+                found.append(f"{where}:{line}: '%' in an snprintf format with no arguments")
             continue
         stripped = CONVERSION.sub("", form)
         if "%" in stripped:
@@ -109,13 +119,19 @@ def test_catches_shader_code_as_format():
     assert any("not a literal" in p for p in problems_in(chosen, "mutant"))
     count = 'xgpu_text_append(text, "%s %s", one);\n'
     assert any("conversions" in p for p in problems_in(count, "mutant"))
+    mapped = 'snprintf(mapped, sizeof(mapped), mapping, name);\n'
+    assert any("not a literal" in p for p in problems_in(mapped, "mutant"))
+    printed = 'snprintf(out, size, "%s %d", name);\n'
+    assert any("conversions" in p for p in problems_in(printed, "mutant"))
 
 
 def test_accepts_literal_formats():
     good = ('xgpu_text_append(text, "\\tt%d = %s;\\n", stage, value);\n'
             'xgpu_text_append(text, "uniform " #glsl_type " " #name "[%d];\\n", (int)(count));\n'
             'xgpu_text_append(text, "100%% %s", word);\n'
-            'xgpu_text_append_code(text, "\\tint face = light_face % 3;\\n");\n')
+            'xgpu_text_append_code(text, "\\tint face = light_face % 3;\\n");\n'
+            'snprintf(out, size, "(%s * 2.0)", name);\n'
+            'snprintf(name, sizeof(name), "xT%d", stage);\n')
     assert problems_in(good, "good") == []
 
 
