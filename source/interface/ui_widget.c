@@ -7664,11 +7664,8 @@ static boolean ui_bar_select_target(
 	return FALSE;
 }
 
-/* port: a legend never offers an action that cannot happen. A bar's select action sends A to the focused widget;
-when the focus is in a list whose items take A and none of them is shown (a list with no items: a map kind with no
-maps, a browser with no games), there is nothing to select, and the action is not drawn on any input. A list none
-of whose widgets takes A by a handler (a list of settings rows) is not judged here, nor a focus outside any list. */
-static boolean ui_bar_select_empty(
+/* port: the innermost column list on the focus chain from the screen's root: the list the select action's A goes to */
+static struct widget_instance *ui_bar_focused_list(
 	struct widget_instance *action)
 {
 	struct widget_instance *widget = action, *list = NULL;
@@ -7678,7 +7675,46 @@ static boolean ui_bar_select_empty(
 	for (; widget; widget = widget->focused_child)
 		if (widget->type == _ui_widget_type_column_list)
 			list = widget;
+	return list;
+}
+
+/* port: a legend never offers an action that cannot happen. A bar's select action sends A to the focused widget;
+when the focus is in a list whose items take A and none of them is shown (a list with no items: a map kind with no
+maps, a browser with no games), there is nothing to select, and the action is not drawn on any input. A list none
+of whose widgets takes A by a handler (a list of settings rows) is not judged here, nor a focus outside any list. */
+static boolean ui_bar_select_empty(
+	struct widget_instance *action)
+{
+	struct widget_instance *list = ui_bar_focused_list(action);
+
 	return list && ui_bar_select_target(list, FALSE) && !ui_bar_select_target(list, TRUE);
+}
+
+/* port: whether a widget, or one inside it, is a standard value row's spinner: a declared row (the menus' own
+files, or a tall row; ui_widget_row_is_standard) drawn as a switch, a dropdown or a slider, which changes with left
+and right or a tap. A carousel (a spinner list that holds its items as child widgets) is not one. */
+static boolean ui_bar_has_value_row(
+	struct widget_instance *widget)
+{
+	struct widget_instance *child;
+
+	if (widget->type == _ui_widget_type_spinner_list && ui_widget_row_is_standard(widget) &&
+		!ui_widget_definition_get(widget->definition_tag_index)->child_widgets.count)
+		return TRUE;
+	for (child = widget->child; child; child = child->next)
+		if (ui_bar_has_value_row(child))
+			return TRUE;
+	return FALSE;
+}
+
+/* port: a focused value row with no A handler has nothing for A to select, so the select action is not offered on
+any input (S7). A row that also takes A (one that opens a screen in a mixed list) keeps it. */
+static boolean ui_bar_focus_is_value_row(
+	struct widget_instance *action)
+{
+	struct widget_instance *list = ui_bar_focused_list(action), *row = list ? list->focused_child : NULL;
+
+	return row && ui_bar_has_value_row(row) && !ui_bar_select_target(row, TRUE);
 }
 
 /* port: a bar action that cannot happen now, on any input: its glyph and its caption are both left out (the one
@@ -7689,7 +7725,8 @@ static boolean ui_bar_action_unavailable(
 	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
 
 	return meta->role == HALO_MENU_ROLE_BAR_ACTION && meta->scope == HALO_MENU_SCOPE_SELECT &&
-		(ui_bar_select_empty(widget) || ui_widget_port_focus_is_selected_tab(widget));
+		(ui_bar_select_empty(widget) || ui_bar_focus_is_value_row(widget) ||
+			ui_widget_port_focus_is_selected_tab(widget));
 }
 
 /* port: whether a legend button's glyph is drawn for the input in use: not a bar action's that cannot happen

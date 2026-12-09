@@ -40,7 +40,11 @@ def test_bar_actions_show_by_scope():
     meta = (ROOT / "port/linux/include/halo_menu_meta.h").read_text()
     pieces = [function(source, "static short ui_bar_slot_button(unsigned char slot)"),
               function(source, "static boolean ui_bar_select_target("),
+              function(source, "static struct widget_instance *ui_bar_focused_list("),
               function(source, "static boolean ui_bar_select_empty("),
+              function(source, "static boolean ui_widget_row_is_standard("),
+              function(source, "static boolean ui_bar_has_value_row("),
+              function(source, "static boolean ui_bar_focus_is_value_row("),
               function(source, "static boolean ui_bar_action_unavailable("),
               function(source, "static boolean ui_legend_glyph_drawn("),
               function(source, "static boolean ui_legend_suppressed(struct widget_instance *widget)")]
@@ -59,17 +63,21 @@ typedef int boolean;
 #define NONE (-1)
 enum { _gamepad_analog_button_a, _gamepad_analog_button_b, _gamepad_analog_button_x, _gamepad_analog_button_y };
 __META__
-enum { _ui_widget_type_container, _ui_widget_type_column_list };
+enum { _ui_widget_type_container, _ui_widget_type_column_list, _ui_widget_type_spinner_list };
 struct widget_instance { struct widget_instance *parent; long definition_tag_index; short local_player_index;
     struct widget_instance *child, *next, *focused_child; boolean visible; short type; };
 struct ui_widget_event_handler_reference { short event_type; long flags; };
-struct ui_widget_definition { struct { long count; void *address; } event_handlers; };
+struct ui_widget_definition { struct { long count; void *address; } event_handlers; struct { long count; } child_widgets; };
 /* a widget's handlers by its tag: 1 takes A, 2 takes only B (event type 1), 3 has an A handler that does nothing */
 static struct ui_widget_event_handler_reference takes_a = { 0, 1 }, takes_b = { 1, 1 }, idle_a = { 0, 0 };
-static struct ui_widget_definition definitions[] = { { { 0, NULL } }, { { 1, &takes_a } }, { { 1, &takes_b } },
-    { { 1, &idle_a } } };
+/* tag 4 is a declared (standard) spinner row, 5 a declared carousel (a spinner list that holds child widgets) */
+static struct ui_widget_definition definitions[] = { { { 0, NULL }, { 0 } }, { { 1, &takes_a }, { 0 } },
+    { { 1, &takes_b }, { 0 } }, { { 1, &idle_a }, { 0 } }, { { 0, NULL }, { 0 } }, { { 0, NULL }, { 2 } } };
 static struct ui_widget_definition *ui_widget_definition_get(long tag_index)
-{ return &definitions[tag_index >= 1 && tag_index <= 3 ? tag_index : 0]; }
+{ return &definitions[tag_index >= 1 && tag_index <= 5 ? tag_index : 0]; }
+/* the menus' declared rows: a widget whose tag is 4 or 5 is in the menus' own files, none is a tall row */
+static int pc_menu_tag(long tag_index) { return tag_index == 4 || tag_index == 5; }
+static int pc_menu_row_tall(long tag_index) { (void)tag_index; return 0; }
 static short local_player_index_for_draw_string_and_hack_in_icons = 0;
 static int touch;
 static int controller_glyph_hidden(short owner, short button) { (void)owner; (void)button; return touch; }
@@ -147,6 +155,25 @@ int main(void) {
         assert(!ui_legend_suppressed(&bar));
         BOTH_OR_NEITHER();
         screen.focused_child = &list;
+    }
+    /* a focused value row (a spinner, no A handler) has nothing to select (S7); one that also takes A keeps the action */
+    {
+        struct widget_instance value = { &list, 2, NONE, NULL, NULL, NULL, TRUE, _ui_widget_type_container };
+        struct widget_instance spin = { &value, 4, NONE, NULL, NULL, NULL, TRUE, _ui_widget_type_spinner_list };
+        value.child = &spin; list.child = &value; list.focused_child = &value; row.next = NULL;
+        record.scope = HALO_MENU_SCOPE_SELECT; row.visible = tile.visible = strip.visible = TRUE;
+        assert(ui_legend_suppressed(&bar) && !ui_legend_glyph_drawn(&bar));
+        record.scope = HALO_MENU_SCOPE_BACK;
+        assert(!ui_legend_suppressed(&bar));
+        record.scope = HALO_MENU_SCOPE_SELECT;
+        spin.definition_tag_index = 5;                /* a carousel is not a value row */
+        assert(!ui_legend_suppressed(&bar));
+        spin.definition_tag_index = 0;                /* nor is a spinner the menus do not declare */
+        assert(!ui_legend_suppressed(&bar));
+        spin.definition_tag_index = 4;
+        value.definition_tag_index = 1;               /* the row also takes A: it opens something */
+        assert(!ui_legend_suppressed(&bar));
+        list.child = &other; list.focused_child = &other; row.next = &strip;
     }
     /* and the glyph of the select action over a list with nothing to select is not drawn with a controller */
     record.scope = HALO_MENU_SCOPE_SELECT; row.visible = tile.visible = FALSE;
@@ -258,3 +285,66 @@ def test_every_bar_action_a_legend_draws_has_something_to_do():
             if action.get("slot") in ("x", "y"):
                 assert action.get("run") or action.get("open"), (path.name, action.get("slot"), action.get("text"))
     assert seen > 20, "the menus' bar actions were not found"
+
+
+def _xbox_value_row_survey(paths=None):
+    """Classify every row of every column list in the Xbox menus: `value` (the row holds a childless `spinner`
+    widget and no A handler, so the engine's declared-standard-row check calls it a value row) or `action` (a row
+    that takes A). Returns (value_rows, action_rows, mixed_lists, lists_with_a_handler_above_value_rows)."""
+    from xml.etree import ElementTree as ET
+    value_rows = action_rows = mixed = leaks = 0
+    for path in paths or sorted((ROOT / "port/assets/menus/xbox").glob("*.xml")):
+        widgets = {w.get("name"): w for w in ET.parse(path).getroot().iter("widget")}
+
+        def subtree(w):
+            yield w
+            for c in w.findall("child"):
+                t = widgets.get(c.get("widget"))
+                if t is not None:
+                    yield from subtree(t)
+
+        def takes_a(w):
+            return any(on.get("event") == "a" for on in w.findall("on"))
+
+        for column in widgets.values():
+            if column.get("type") != "column_list":
+                continue
+            kinds = set()
+            for c in column.findall("child"):
+                row = widgets.get(c.get("widget"))
+                if row is None:
+                    continue
+                parts = list(subtree(row))
+                spinner = any(w.get("type") == "spinner" and not w.findall("child") for w in parts)
+                if any(takes_a(w) for w in parts):
+                    action_rows += 1
+                    kinds.add("action")
+                elif spinner:
+                    value_rows += 1
+                    kinds.add("value")
+                    leaks += takes_a(column)
+            mixed += kinds == {"value", "action"}
+    return value_rows, action_rows, mixed, leaks
+
+
+def test_every_value_row_in_a_column_list_has_no_a_caption():
+    """Bug class: a bar's A caption offered while the focus is on a value row (S7). Walks every column list in the
+    Xbox menus. A value row (a childless `spinner` with no A handler in its row) must not sit under a list that
+    takes A for it, because the caption would then be true; a row that takes A keeps its caption. The engine side
+    of the classification is checked by the probe in `test_value_row_focus_has_no_a_caption`."""
+    value_rows, action_rows, mixed, leaks = _xbox_value_row_survey()
+    assert value_rows >= 50, f"only {value_rows} value rows found: the walk reads the wrong attributes"
+    assert action_rows, "no rows that take A found: the walk reads the wrong attributes"
+    assert mixed >= 5, f"only {mixed} mixed lists found: the walk reads the wrong attributes"
+    assert leaks == 0, f"{leaks} value rows sit under a list that handles A"
+
+
+def test_value_row_survey_negative_control():
+    """The survey must notice a value row hiding under an A handler, or the class test above cannot fail."""
+    import tempfile
+    xml = ('<menus><widget name="l" type="column_list"><on event="a" run="go" /><child widget="r" /></widget>'
+           '<widget name="r"><child widget="s" /></widget><widget name="s" type="spinner" /></menus>')
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "leak.xml"
+        path.write_text(xml)
+        assert _xbox_value_row_survey([path]) == (1, 0, 0, 1)
