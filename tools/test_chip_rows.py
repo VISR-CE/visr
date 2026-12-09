@@ -10,12 +10,14 @@ tools/menu_geometry.py, the art on disk and the shipped menu files:
 - every chip bitmap the menus declare has the five frames at its width, and every chip the menus place uses one;
 - every chip row of every screen draws the one chip: the shared art by width and place, one height, one pair of
   captions, one frame rule and one focus rule, with no look for a screen to choose (the last five tests)."""
+import re
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import menu_geometry as g
 import menu_png
 import menu_text_metrics
+from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parent.parent
 MENUS = ROOT / 'port/assets/menus'
@@ -352,3 +354,66 @@ if __name__ == '__main__':
     for name, test in sorted(globals().items()):
         if name.startswith('test_'):
             test()
+
+
+MENU_FUNCTIONS = ROOT / 'port/linux/game/menu_functions.c'
+
+
+def caption_pairs():
+    """Every chip's two captions as (chip name, [(link widget name, its element)]) in child order."""
+    for name, row, members in chip_rows():
+        widgets = {}
+        for root in roots():
+            widgets.update({w.get('name'): w for w in root.iter('widget')})
+        for member, _, _ in members:
+            if member.get('chip') == 'action' and not member.findall('child'):
+                continue
+            yield member.get('name'), [widgets[c.get('widget')] for c in member.findall('child')]
+
+
+def test_chip_captions_use_the_named_color_tokens():
+    """Bug class: a caption color written as a literal in one screen's file. Every chip caption is the HUD blue (shown
+    when the chip is not chosen) or white (when it is), the two tokens tools/menu_geometry.py names."""
+    seen = 0
+    for name, pair in caption_pairs():
+        assert [part.get('color').lower() for part in pair] == [g.TEXT_BLUE, g.TEXT_WHITE], name
+        seen += 1
+    assert seen
+
+
+def test_chip_caption_pair_is_blue_first_white_second():
+    """chip_row_update puts the blue caption on the chip's first child and the white one on the child after it, so the
+    files must list them in that order: blue (_label) first, white (_white) second."""
+    for name, pair in caption_pairs():
+        assert [part.get('name')[len(name):] for part in pair] == ['_label', '_white'], name
+    update = probe_source.function(MENU_FUNCTIONS, 'chip_row_update')
+    assert 'label = member->child, *white = label ? label->next : NULL' in update
+
+
+def test_chip_row_bindings_are_per_row_not_per_screen():
+    """Bug class: state for 'the' chip row of a screen, so a second row on the screen evicts or drives the first. Each
+    row binds a slot of its own, found by the row itself; the engine's delete hook frees only that row's slot; and
+    running out of slots is logged, not silently shared."""
+    update = probe_source.function(MENU_FUNCTIONS, 'chip_row_update')
+    assert 'chip_binding_of(row)' in update
+    assert 'chip_bindings[slot].row' in update and 'more live chip rows than bindings' in update
+    assert 'chip_bindings[0]' not in update
+    hook = probe_source.function(MENU_FUNCTIONS, 'ui_widget_port_widget_deleted')
+    assert 'chip_bindings[index].row == widget' in hook
+    assert 'chip_bindings[index].row ==' in hook and 'memset' in hook and 'break' not in hook.split('memset')[0]
+
+
+def test_first_chip_row_lookup_is_not_screen_identity():
+    """Bug class: asking for a screen's first chip row to learn which screen this is (a screen with two rows, or a map
+    picker with a chip row, then looks like the browser). Only browser_chips calls chip_row_of, and only after the
+    screen declares its detail panel."""
+    text = MENU_FUNCTIONS.read_text()
+    own = probe_source.function(MENU_FUNCTIONS, 'chip_row_of')
+    calls = [m.start() for m in re.finditer(r'\bchip_row_of\(', text)]
+    inside = [c for c in calls if text.index(own) <= c < text.index(own) + len(own)]
+    outside = [c for c in calls if c not in inside]
+    assert len(outside) == 1, 'browser_chips only'
+    chips = probe_source.function(MENU_FUNCTIONS, 'browser_chips')
+    assert 'browser_layout_c(widget) ?' in chips
+    layout = probe_source.function(MENU_FUNCTIONS, 'browser_layout_c')
+    assert 'HALO_MENU_PANEL_DETAIL' in layout and 'chip_row' not in layout

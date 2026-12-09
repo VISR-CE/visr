@@ -245,6 +245,7 @@ LOCK_COLOR = '#cfe8ff'
 GAUGE_TRACK, GAUGE_FILL = '#133e75', STANDARD_OUTLINE
 SCRIM_COLOR = '#030c1c'
 TEXT_WHITE = '#ffffff'
+TEXT_BLUE = '#ff2896ff'  # the HUD blue: an unselected chip's caption
 assert BROWSER_PANEL_TOP + (BROWSER_ROWS - 1) * BROWSER_ROW_PITCH + BROWSER_ROW_HEIGHT == BROWSER_PANEL_TOP + BROWSER_DETAIL_HEIGHT, \
     'the first and last rows reach the panel top and bottom: the joint merges their edges'
 assert BROWSER_LIST_X + BROWSER_TAB_WIDTH < BROWSER_PANEL_LEFT < BROWSER_LIST_X + BROWSER_TAB_REACH
