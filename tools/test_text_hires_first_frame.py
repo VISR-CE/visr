@@ -49,10 +49,9 @@ const struct text_hires_embedded text_hires_embedded[] = {
 };
 const unsigned int text_hires_embedded_count = 1;
 
-void platform_log(const char *format, ...) { (void)format; }
-int config_boolean(const char *name) { (void)name; return 1; }
+int config_boolean(const char *name) { (void)name; return 1; } /* fake: hires text must be on for the probe */
 float halo_screen_pixel_scale(void) { return 2.0f; }
-unsigned long config_changes(void) { return 0; }
+unsigned long config_changes(void) { return 0; } /* fake: the probe's settings never change */
 
 /* the port's stdio.h routes the printf family to the game's own formatter */
 #undef vsnprintf
@@ -241,7 +240,7 @@ def run_probe(tmp_path, source_text: str, name: str) -> dict:
     binary = folder / "probe"
     # the folder first, for the file under test and the font; the sources' folder for its headers (and for
     # its ../../third_party include, which resolves from there)
-    cc.build([program], output=binary, std="c11", quiet=True,
+    cc.build([program], output=binary, std="c11", quiet=True, port_stubs=True,
              includes=[folder, ROOT / "port/linux/src", ROOT / "port/linux/include"])
     output = subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout
     return {key: int(value) for key, value in re.findall(r"^(\w+)=(-?\d+)$", output, re.MULTILINE)}

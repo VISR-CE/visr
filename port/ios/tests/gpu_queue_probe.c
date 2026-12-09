@@ -217,6 +217,9 @@ static void play(const struct gpu_backend *backend)
 			big[frame] ^= 0x5a;
 			backend->texture_upload(texture, 0, 0, big, sizeof(big));
 		}
+		/* a band of rows patched in place, as the hires text atlas does at each bind */
+		if (frame % 7 == 4)
+			backend->texture_upload_rows(texture, 0, frame % 16, 2, big + frame, 512);
 		backend->buffer_write(buffer, frame * 8, 64, big + frame, frame & 3);
 		/* no data: the backend must still be handed the size */
 		if (frame % 9 == 2)
