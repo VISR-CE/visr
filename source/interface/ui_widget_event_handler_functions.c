@@ -1507,6 +1507,8 @@ short ui_widget_port_load_level_cards(void);
 boolean ui_widget_port_load_level_card_is_custom(short card);
 int ui_widget_port_load_level_card_choose(struct widget_instance *list, short *card, short *cards,
 	boolean *widget_deleted);
+/* port: a declared next step for SELECT DIFFICULTY (menu_functions.c) */
+boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *widget_deleted);
 struct persistent_game_difficulty
 {
 	short value;
@@ -2305,6 +2307,12 @@ static boolean start_new_game(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+	/* the flow that opened SELECT DIFFICULTY may declare a different next step */
+	if (ui_widget_port_difficulty_next(widget, widget_deleted))
+	{
+		return TRUE;
+	}
+
 	main_set_difficulty(1);
 	main_set_map_name(event_handler_functions.map_name);
 	game_connection_set(0);

@@ -2263,6 +2263,7 @@ typedef char verify_advertised_game_open_offset[offsetof(struct advertised_game,
 short ui_widget_port_multiplayer_maps(char const *const **names, short *last_used);
 boolean ui_widget_port_multiplayer_map_choose(short level_index);
 boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty);
+boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *widget_deleted);
 short ui_widget_port_gametypes(long *indices, short maximum, short *last_used);
 boolean ui_widget_port_gametype_choose(long profile_index);
 boolean ui_widget_port_host(struct widget_instance *widget, struct event_record *event, boolean *widget_deleted);
@@ -2871,15 +2872,27 @@ MULTIPLAYER maps, CUSTOM SINGLEPLAYER or CUSTOM MULTIPLAYER maps (above). It
 opens from several places, its entry (halo_ui_map_tabs.h; spec 2026-12-06
 select map everywhere), which decides the tabs offered and the step after a
 map: a multiplayer map goes on to the gametypes (split screen's on split
-screen); a level or Custom Edition campaign map lists the difficulties (B
-goes back to the map), then is hosted as a network co-op game, which goes to
-Server Setup, or from LOAD LEVEL's CUSTOM CAMPAIGN card is played alone. */
+screen); a level or Custom Edition campaign map goes on to the game's own SELECT DIFFICULTY screen, whose
+declared next step (difficulty_next) is Server Setup for a hosted network co-op game, or starting the campaign
+alone (LOAD LEVEL's level cards and CUSTOM CAMPAIGN card). */
 
 enum
 {
 	MAP_STEP_MAPS,
-	MAP_STEP_DIFFICULTIES,
 };
+
+/* what the game's SELECT DIFFICULTY screen does with the difficulty chosen: set by the flow that opens it (never
+read off the screen's name), and back to START wherever a flow begins or leaves */
+enum
+{
+	DIFFICULTY_NEXT_START,
+	DIFFICULTY_NEXT_SERVER_SETUP,
+};
+static struct
+{
+	short next;
+	char map_name[256];
+} difficulty_next;
 
 static struct
 {
@@ -2888,9 +2901,6 @@ static struct
 	then the Custom Edition ones */
 	short map_count;
 	short first, chosen;
-	/* the level or Custom Edition campaign map (the kind's entry) whose
-	difficulties are listed */
-	short level;
 	/* the generated Map screen's list, whose maps are a strip of tiles (NULL on the disc's own map screens); the
 	strip's scroll and the pointer's hold on it (halo_ui_grid.h); the map each placed tile shows */
 	struct widget_instance *grid_list;
@@ -2959,6 +2969,7 @@ int ui_widget_port_load_level_card_choose(struct widget_instance *list, short *c
 {
 	int selected = *card;
 
+	difficulty_next.next = DIFFICULTY_NEXT_START;
 	if (*card < HALO_LOAD_LEVEL_LEVELS)
 		return NONE;
 	custom_edition_maps_look_again();
@@ -2995,8 +3006,6 @@ static struct widget_instance *chip_row_above(struct widget_instance *screen, st
 
 static short map_step_count(void)
 {
-	if (map_list.step == MAP_STEP_DIFFICULTIES)
-		return NUMBER_OF_GAME_DIFFICULTY_LEVELS;
 	return map_kind_count(map_list.kind, map_list.map_count);
 }
 
@@ -3360,17 +3369,6 @@ static boolean map_grid_direction(struct widget_instance *list, int dx, int dy)
 
 	if (!map_grid(list))
 		return FALSE;
-	if (map_list.step == MAP_STEP_DIFFICULTIES)
-	{
-		if (dy < 0 && map_list.chosen == 0)
-			map_list_up_out(list);
-		else if (dy)
-		{
-			map_list.chosen = (short)PIN(map_list.chosen + dy, 0, count - 1);
-			map_rows_focus(list, map_list.first, map_list.chosen);
-		}
-		return TRUE;
-	}
 	if ((dy < 0 && halo_ui_grid_up_leaves(&shape, map_list.chosen, count)) || !halo_ui_grid_holds_focus(count))
 	{
 		if (!map_list_up_out(list))
@@ -3501,17 +3499,13 @@ static void map_level_text(short level, wchar_t *text)
 	string_get("pc\\xbox\\main_menu\\map_list", level, text);
 }
 
-static void map_difficulty_text(short difficulty, wchar_t *text)
-{
-	string_get("pc\\xbox\\main_menu\\player_profiles_select\\difficulty_names", difficulty, text);
-}
-
 /* "mp level list initialize": on the multiplayer map used last */
 static boolean map_list_initialize(struct widget_instance *list)
 {
 	char const *const *names;
 	short last_used = 0;
 
+	difficulty_next.next = DIFFICULTY_NEXT_START;
 	/* (the entry, once a visit: the one its open passed, else split screen's or a host's CREATE) */
 	map_list.entry = map_list_entry_now();
 	map_list.hosted_campaign = hosting_cooperative();
@@ -3560,24 +3554,18 @@ static void map_list_update(struct widget_instance *list)
 			map_list_focus_off_empty(list);
 		map_grid_update(list, count);
 		/* (the panel's backdrop is the screen's, beside the list: it goes with the panel) */
-		visible_set(named(list->parent, "sel_list_desc_bkd", 0), map_list.step != MAP_STEP_MAPS);
-		if (map_list.step == MAP_STEP_MAPS)
-		{
-			/* (the tiles are the pictures, and the lines under the strip the words: the panel is the
-			difficulty step's) */
-			visible_set(named(description, "mp_map_right_item", 0), FALSE);
-			return;
-		}
+		visible_set(named(list->parent, "sel_list_desc_bkd", 0), FALSE);
+		/* (the tiles are the pictures, and the lines under the strip the words: no panel) */
+		visible_set(named(description, "mp_map_right_item", 0), FALSE);
+		return;
 	}
-	entry = map_rows_update(list, &map_list.first, count, map_list.step == MAP_STEP_DIFFICULTIES ?
-		map_difficulty_text : kind == MAP_KIND_SINGLEPLAYER ? map_level_text :
+	entry = map_rows_update(list, &map_list.first, count, kind == MAP_KIND_SINGLEPLAYER ? map_level_text :
 		kind == MAP_KIND_MULTIPLAYER ? multiplayer_map_text :
 		kind == MAP_KIND_CUSTOM_SINGLEPLAYER ? custom_campaign_map_text : custom_multiplayer_map_text);
 	if (entry != NONE)
 		map_list.chosen = entry;
 	visible_set(named(description, "mp_map_right_item", 0), map_list.chosen < count);
-	/* (the map whose difficulties are listed, else the one chosen) */
-	shown = map_list.step == MAP_STEP_DIFFICULTIES ? map_list.level : map_list.chosen;
+	shown = map_list.chosen;
 	if (kind == MAP_KIND_SINGLEPLAYER)
 	{
 		map_description_show(description, shown, NONE);
@@ -3586,8 +3574,7 @@ static void map_list_update(struct widget_instance *list)
 	else
 	{
 		map_description_show(description, NONE,
-			map_list.step == MAP_STEP_DIFFICULTIES || map_list.chosen < count ? map_kind_display_index(kind, shown) :
-			NONE);
+			map_list.chosen < count ? map_kind_display_index(kind, shown) : NONE);
 	}
 	profile_name_show(description);
 }
@@ -3608,16 +3595,6 @@ static boolean map_list_choose(struct widget_instance *list, short controller, b
 		return campaign_fail();
 	if (map_list.step == MAP_STEP_MAPS && map_tabs_row(list))
 		map_tabs_map_chosen(map_list.kind, chosen);
-	if (map_list.step == MAP_STEP_DIFFICULTIES)
-	{
-		char const *map_name = map_list.kind == MAP_KIND_SINGLEPLAYER ? main_get_solo_level_name(map_list.level) :
-			custom_map_level_name(map_list.kind, map_list.level);
-
-		/* the co-op game set up, then Server Setup in the gametypes' place */
-		if (!ui_widget_port_cooperative_level_choose(map_name, chosen))
-			return campaign_fail();
-		return ui_widget_port_open(list, SERVER_SETUP_NAME, widget_deleted);
-	}
 	/* (a multiplayer map: the Xbox's, then the Custom Edition ones, in the
 	multiplayer maps; split screen's goes on to its own gametypes) */
 	if (map_list.kind == MAP_KIND_MULTIPLAYER || map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER)
@@ -3640,24 +3617,47 @@ static boolean map_list_choose(struct widget_instance *list, short controller, b
 		if (!map_name || !campaign_profile(controller, &profile))
 			return campaign_fail();
 		campaign_select_map(map_name, controller);
+		difficulty_next.next = DIFFICULTY_NEXT_START;
 		return ui_widget_port_open(list, DIFFICULTY_SCREEN_NAME, widget_deleted);
 	}
-	map_list.level = chosen;
-	map_step_open(list, MAP_STEP_DIFFICULTIES, (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1));
-	return FALSE;
+	/* a hosted co-op game: the game's own SELECT DIFFICULTY screen, which then sets the game up and goes on to
+	Server Setup (the gametypes' place) */
+	{
+		char const *map_name = map_list.kind == MAP_KIND_SINGLEPLAYER ? main_get_solo_level_name(chosen) :
+			custom_map_level_name(map_list.kind, chosen);
+
+		if (!map_name)
+			return campaign_fail();
+		strncpy(difficulty_next.map_name, map_name, sizeof(difficulty_next.map_name) - 1);
+		difficulty_next.map_name[sizeof(difficulty_next.map_name) - 1] = 0;
+		difficulty_next.next = DIFFICULTY_NEXT_SERVER_SETUP;
+		return ui_widget_port_open(list, DIFFICULTY_SCREEN_NAME, widget_deleted);
+	}
+}
+
+/* the game's SELECT DIFFICULTY screen's start (its list's OK, with the difficulty chosen): the declared next step
+when it is Server Setup, the co-op game set up and Server Setup opened (TRUE); FALSE leaves it to start the
+campaign alone */
+boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *widget_deleted)
+{
+	if (difficulty_next.next != DIFFICULTY_NEXT_SERVER_SETUP)
+		return FALSE;
+	difficulty_next.next = DIFFICULTY_NEXT_START;
+	if (!ui_widget_port_cooperative_level_choose(difficulty_next.map_name, main_get_difficulty()))
+	{
+		campaign_fail();
+		return TRUE;
+	}
+	ui_widget_port_open(widget, SERVER_SETUP_NAME, widget_deleted);
+	return TRUE;
 }
 /* probe-region-end: map choose */
 
-/* "port map list back" (B on the list): from the difficulties back to the
-level, else out of the Map screen */
+/* "port map list back" (B on the list): out of the Map screen */
 static boolean map_list_back(struct widget_instance *list, boolean *widget_deleted)
 {
 	ui_play_audio_feedback_sound(SOUND_BACK);
-	if (map_list.step == MAP_STEP_DIFFICULTIES)
-	{
-		map_step_open(list, MAP_STEP_MAPS, map_list.level);
-		return TRUE;
-	}
+	difficulty_next.next = DIFFICULTY_NEXT_START;
 	ui_widget_port_go_back(list);
 	*widget_deleted = TRUE;
 	return TRUE;
@@ -5019,17 +5019,11 @@ static void map_tabs_chosen(struct widget_instance *row, int group, int tab)
 	chip_row_enter(row);
 }
 
-/* Down from the row: the map chosen, or in the difficulty step the difficulty chosen; nothing when the strip has no
+/* Down from the row: the map chosen; nothing when the strip has no
 maps */
 static boolean map_tabs_content_focus(struct widget_instance *row, struct widget_instance *list)
 {
 	(void)row;
-	if (map_list.step == MAP_STEP_DIFFICULTIES)
-	{
-		focus_chain(list);
-		map_rows_focus(list, map_list.first, map_list.chosen);
-		return TRUE;
-	}
 	if (!halo_ui_grid_holds_focus(map_step_count()))
 		return FALSE;
 	map_grid_focus_list(list);

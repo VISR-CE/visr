@@ -221,13 +221,13 @@ static char const *config_string(char const *name) { return !strcmp(name,"game.m
 static int config_write(char const *name, char const *value) { snprintf(!strcmp(name,"game.map_family") ? family : source_tab, 16, "%s", value); return 1; } /* fake: remembers the tabs */
 /* the map lists: 10 levels, 13 multiplayer maps, and the custom maps the probe sets */
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
-enum { MAP_STEP_MAPS, MAP_STEP_DIFFICULTIES };
+enum { MAP_STEP_MAPS };
 static struct { short kind, step; short map_count, first, chosen; enum halo_map_tabs_entry entry; boolean hosted_campaign; } map_list;
 static short customs[2];
 static short custom_edition_maps_count(boolean campaign) { return customs[campaign ? 1 : 0]; }
 static short map_kind_count(short kind, short count)
 { return kind == MAP_KIND_SINGLEPLAYER ? 10 : kind == MAP_KIND_MULTIPLAYER ? count : customs[kind == MAP_KIND_CUSTOM_SINGLEPLAYER]; }
-static short map_step_count(void) { return map_list.step == MAP_STEP_DIFFICULTIES ? 4 : map_kind_count(map_list.kind, map_list.map_count); }
+static short map_step_count(void) { return map_kind_count(map_list.kind, map_list.map_count); }
 /* the campaign's levels, and the custom maps: a custom a10 among the custom campaign maps (the test fixture's name,
 the stock a10's leaf too), so a map is known by its source as well as its name */
 static char const *const solo_levels[] = { "levels\\a10\\a10", "levels\\a30\\a30", "levels\\a50\\a50", "levels\\b30\\b30",

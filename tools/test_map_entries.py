@@ -8,8 +8,9 @@ offers (halo_ui_map_tabs.h, probed in tools/test_chip_rows.py) and the step afte
 - Every map picker wrapper of the game opens ours (the generated screen equivalences), so the carousel is reachable
   from nowhere.
 - After a map, by entry: a host's multiplayer map goes on to the host's gametypes; split screen's to split screen's
-  own; a campaign map lists the difficulties, after which a host's is set up as co-op and goes to Server Setup, and
-  the custom campaign entry's goes to the game's own SELECT DIFFICULTY screen, as LOAD LEVEL does.
+  own; a campaign map goes to the game's own SELECT DIFFICULTY screen, as LOAD LEVEL does, with the next step declared
+  by the flow that opened it: a host's sets the co-op game up and goes to Server Setup, the custom campaign entry's
+  starts the campaign alone.
 - The entry goes with its open and nothing else: an open that fails leaves no mark, so the next visit (a host's CREATE)
   opens as itself."""
 from pathlib import Path
@@ -59,12 +60,16 @@ typedef int boolean;
 struct widget_instance { int unused; };
 struct player_profile { int unused; };
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
-enum { MAP_STEP_MAPS, MAP_STEP_DIFFICULTIES };
-static struct { short kind, step; short map_count, first, chosen, level; enum halo_map_tabs_entry entry; } map_list;
+enum { MAP_STEP_MAPS };
+enum { DIFFICULTY_NEXT_START, DIFFICULTY_NEXT_SERVER_SETUP };
+static struct { short next; char map_name[256]; } difficulty_next;
+static struct { short kind, step; short map_count, first, chosen; enum halo_map_tabs_entry entry; } map_list;
+static short map_step_count(void) { return 3; }
+static void map_step_open(struct widget_instance *list, short step, short entry)
+{ (void)list; map_list.step = step; map_list.chosen = entry; }
 /* what the step after a map did: the screen opened, the map chosen for a game, the co-op set up, the level started */
 static char const *opened;
-static int map_chosen = -1, coop = -1, started = -1, stepped = -1;
-static short map_step_count(void) { return map_list.step == MAP_STEP_DIFFICULTIES ? 4 : 3; }
+static int map_chosen = -1, coop = -1, started = -1;
 static boolean campaign_fail(void) { return FALSE; }
 static struct widget_instance *map_tabs_row(struct widget_instance *list) { (void)list; return NULL; } /* fake: no row */
 static void map_tabs_map_chosen(short kind, short entry) { (void)kind; (void)entry; }
@@ -81,15 +86,13 @@ static boolean ui_widget_port_multiplayer_map_choose(short index) { map_chosen =
 static short xbox_multiplayer_map_count(short count) { return count; }
 static void ui_play_audio_feedback_sound(int sound) { (void)sound; }
 static short main_get_difficulty(void) { return 2; }
-static void map_step_open(struct widget_instance *list, short step, short entry)
-{ (void)list; map_list.step = step; map_list.chosen = entry; stepped = step; }
 /* PRODUCTION */
 static struct widget_instance list;
 static boolean choose(int entry, int kind, int step, short chosen)
 {
     boolean deleted = FALSE;
 
-    opened = NULL; map_chosen = coop = started = stepped = -1;
+    opened = NULL; map_chosen = coop = started = -1;
     map_list.entry = (enum halo_map_tabs_entry)entry; map_list.kind = (short)kind; map_list.step = (short)step;
     map_list.chosen = chosen; map_list.map_count = 13;
     return map_list_choose(&list, 0, &deleted);
@@ -108,17 +111,30 @@ int main(void)
         assert(choose(entry, MAP_KIND_CUSTOM_MULTIPLAYER, MAP_STEP_MAPS, 1) && map_chosen == 14);
         assert(split ? opened != NULL : opened == NULL);
     }
-    /* a campaign map: the difficulties, from the difficulty last played */
-    assert(!choose(HALO_MAP_TABS_HOST, MAP_KIND_SINGLEPLAYER, MAP_STEP_MAPS, 1) && stepped == MAP_STEP_DIFFICULTIES);
-    assert(map_list.chosen == 2 && map_list.level == 1);
-    /* a host's difficulty: co-op set up, Server Setup opened */
-    assert(choose(HALO_MAP_TABS_HOST, MAP_KIND_SINGLEPLAYER, MAP_STEP_DIFFICULTIES, 3) && coop == 3 && started == -1);
-    assert(opened && !strcmp(opened, SERVER_SETUP_NAME));
-    assert(choose(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_STEP_DIFFICULTIES, 1) && coop == 1);
+    /* a host's campaign map: the game's own difficulty screen opens with Server Setup declared as its next step */
+    for (entry = HALO_MAP_TABS_HOST; entry <= HALO_MAP_TABS_HOST_BETWEEN_ROUNDS; entry++)
+    {
+        boolean deleted = FALSE;
+        int kind;
+
+        for (kind = MAP_KIND_SINGLEPLAYER; kind <= MAP_KIND_CUSTOM_SINGLEPLAYER; kind += 2)
+        {
+            assert(choose(entry, kind, MAP_STEP_MAPS, 1) && coop == -1 && started == -1);
+            assert(opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME) && difficulty_next.next == DIFFICULTY_NEXT_SERVER_SETUP);
+            /* the screen's start: co-op set up at its difficulty, Server Setup opened, the step consumed */
+            assert(ui_widget_port_difficulty_next(&list, &deleted) && coop == 2 && !strcmp(opened, SERVER_SETUP_NAME));
+            assert(!ui_widget_port_difficulty_next(&list, &deleted));
+        }
+    }
     /* the custom campaign entry's: its map is the game's, then the game's own SELECT DIFFICULTY screen (which starts it
     alone) opens; no difficulty list of ours, no co-op */
-    assert(choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_STEP_MAPS, 0) && stepped == -1);
+    assert(choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_STEP_MAPS, 0));
     assert(started == 1 && coop == -1 && opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME));
+    {
+        boolean deleted = FALSE;
+
+        assert(difficulty_next.next == DIFFICULTY_NEXT_START && !ui_widget_port_difficulty_next(&list, &deleted) && coop == -1);
+    }
     printf("map entries: ok\n");
     return 0;
 }
@@ -266,26 +282,27 @@ def test_the_reserved_index_ranges_never_meet(tmp_path=None):
 
 def test_every_campaign_start_reaches_the_games_one_difficulty_screen():
     """Class: one question (which difficulty) asked by two screens. LOAD LEVEL opens the game's SELECT DIFFICULTY
-    after a level; the custom campaign entry opens that same screen by name, and nothing of ours draws or answers a
-    difficulty list for a solo start (the host's co-op alone keeps ours, since its next screen is Server Setup)."""
+    after a level; every start from SELECT MAP (the custom campaign entry, a host's co-op) opens that same screen, the
+    flow declaring its next step; the screen's start reaches that declared step, by no name matching; and nothing of
+    ours draws or answers a difficulty list."""
     from probekit import source
 
     from xml.etree import ElementTree as ET
 
     menus = ROOT / 'port/linux/game/menu_functions.c'
+    handlers = ROOT / 'source/interface/ui_widget_event_handler_functions.c'
     opened = {e.get('open') for e in ET.parse(ROOT / 'tools/menu_sources/main_menu.xml').iter('on')}
     assert opened.issuperset({'main_menu/difficulty_select/difficulty_select_list_screen'})
     source.assert_reaches(menus, 'map_list_choose', 'DIFFICULTY_SCREEN_NAME', depth=0)
+    source.assert_reaches(menus, 'map_list_choose', 'DIFFICULTY_NEXT_SERVER_SETUP', depth=0)
+    source.assert_reaches(handlers, 'start_new_game', 'ui_widget_port_difficulty_next', depth=0)
 
 
-def test_the_ad_hoc_solo_difficulty_list_is_gone():
-    import re
-
+def test_the_ad_hoc_difficulty_step_is_gone():
     from probekit import source
 
     menus = ROOT / 'port/linux/game/menu_functions.c'
-    chooser = source.function(menus, 'map_list_choose')
+    text = menus.read_text()
+    for retired in ('MAP_STEP_DIFFICULTIES', 'map_difficulty_text'):
+        assert retired not in text, f'{retired} came back: the game has one SELECT DIFFICULTY screen'
     assert source.reach(menus, 'map_list_choose', 1).keys().isdisjoint({'campaign_start'})
-    step = chooser[chooser.index('if (map_list.step == MAP_STEP_DIFFICULTIES)'):]
-    step = step[:step.index('/* (a multiplayer map')]
-    assert not re.search('CUSTOM_CAMPAIGN|campaign_profile', step)
