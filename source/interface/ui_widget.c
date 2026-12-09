@@ -1434,6 +1434,10 @@ boolean ui_widget_port_text_editing(
 static boolean ui_bar_key_is_letter(
 	struct widget_instance *screen,
 	struct event_record const *event);
+/* port: whether the screen's bar action on the event's button is hidden (its button does nothing then) */
+static boolean ui_bar_action_hidden(
+	struct widget_instance *screen,
+	struct event_record const *event);
 /* port: where in its widget, and how large, the menus draw a frame of
 ui.map's that they scale (port/linux/game/menu_tags.c) */
 boolean pc_menu_frame_placement(
@@ -3974,6 +3978,9 @@ static void event_handler_dispatch(
 	/* port: a bar action declared while_typing="pointer" (the password's X): its key is a letter while a field is
 	being typed in, so only a tap or a click on the action runs it */
 	if (ui_bar_key_is_letter(widget, event))
+		return;
+	/* port: a bar action left out while it does not apply (the joined player's lobby has no START GAME) */
+	if (ui_bar_action_hidden(widget, event))
 		return;
 	if (TEST_FLAG(handler->flags, _event_handler_run_scenario_script_bit) &&
 		handler->script[0])
@@ -7644,6 +7651,35 @@ void ui_widget_port_bar_dim(
 		caption->alpha_modifier = dim ? 0.45f : 1.0f;
 	if (glyph)
 		glyph->alpha_modifier = dim ? 0.45f : 1.0f;
+}
+
+/* port: an action of a screen's bar left out while it does not apply (its glyph and caption hidden, so it is not
+drawn and a tap or a click finds nothing, and its button does nothing), by the action's button */
+void ui_widget_port_bar_hide(
+	struct widget_instance *screen,
+	short button,
+	boolean hide)
+{
+	struct widget_instance *caption = ui_bar_action_widget(screen, button, TRUE);
+	struct widget_instance *glyph = ui_bar_action_widget(screen, button, FALSE);
+
+	if (caption)
+		caption->visible = !hide;
+	if (glyph)
+		glyph->visible = !hide;
+}
+
+/* port: the event is a button whose bar action on the (shown) screen is hidden (ui_widget_port_bar_hide) */
+static boolean ui_bar_action_hidden(
+	struct widget_instance *screen,
+	struct event_record const *event)
+{
+	struct widget_instance *action;
+
+	if (!screen || !screen->visible || !event || event->type != _event_type_button)
+		return FALSE;
+	action = ui_bar_action_widget(screen, event->data.button.index, FALSE);
+	return action && !action->visible;
 }
 
 /* port: whether a widget, or one inside it, has a handler that does something for the A button (event type 0, the
