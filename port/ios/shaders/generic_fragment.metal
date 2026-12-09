@@ -44,6 +44,7 @@ foveated stage, buffer 3 the border colors and samplers 4-7 the white borders.
 */
 
 #include <metal_stdlib>
+#include "generic_constant_indices.h"
 using namespace metal;
 #pragma clang diagnostic ignored "-Wunused-variable"
 #pragma clang diagnostic ignored "-Wunused-function"
@@ -93,7 +94,7 @@ struct FragmentWithDepth
 	float depth [[depth(any)]];
 };
 
-#define PS_STATE(n) constant uint ps_state##n [[function_constant(32 + n)]];
+#define PS_STATE(n) constant uint ps_state##n [[function_constant(GENERIC_PIXEL_STATE_INDEX + n)]];
 PS_STATE(0) PS_STATE(1) PS_STATE(2) PS_STATE(3) PS_STATE(4) PS_STATE(5) PS_STATE(6) PS_STATE(7)
 PS_STATE(8) PS_STATE(9)
 PS_STATE(26) PS_STATE(27) PS_STATE(28) PS_STATE(29) PS_STATE(30) PS_STATE(31) PS_STATE(32) PS_STATE(33)
@@ -102,35 +103,35 @@ PS_STATE(42)
 PS_STATE(45) PS_STATE(46) PS_STATE(47) PS_STATE(48) PS_STATE(49) PS_STATE(50) PS_STATE(51) PS_STATE(52)
 PS_STATE(53) PS_STATE(55) PS_STATE(56)
 #undef PS_STATE
-constant uint ps_texture_modes [[function_constant(89)]];
-constant uint ps_sampler_kinds [[function_constant(90)]];
-constant uint ps_alpha_kill [[function_constant(91)]];
-constant uint ps_color_sign [[function_constant(92)]];
-constant uint ps_alpha_function [[function_constant(93)]];
-constant uint ps_fog [[function_constant(94)]];
-constant uint ps_coverage [[function_constant(95)]];
-constant uint ps_exact_borders [[function_constant(96)]];
+constant uint ps_texture_modes [[function_constant(GENERIC_PIXEL_TEXTURE_MODES_INDEX)]];
+constant uint ps_sampler_kinds [[function_constant(GENERIC_PIXEL_SAMPLER_KINDS_INDEX)]];
+constant uint ps_alpha_kill [[function_constant(GENERIC_PIXEL_ALPHA_KILL_INDEX)]];
+constant uint ps_color_sign [[function_constant(GENERIC_PIXEL_COLOR_SIGN_INDEX)]];
+constant uint ps_alpha_function [[function_constant(GENERIC_PIXEL_ALPHA_FUNCTION_INDEX)]];
+constant uint ps_fog [[function_constant(GENERIC_PIXEL_FOG_INDEX)]];
+constant uint ps_coverage [[function_constant(GENERIC_PIXEL_COVERAGE_INDEX)]];
+constant uint ps_exact_borders [[function_constant(GENERIC_PIXEL_EXACT_BORDERS_INDEX)]];
 #ifdef GENERIC_SALT
-constant uint ps_salt [[function_constant(97)]];
+constant uint ps_salt [[function_constant(GENERIC_PIXEL_SALT_INDEX)]];
 #endif
-constant bool ps_tex0_2d [[function_constant(100)]];
-constant bool ps_tex0_3d [[function_constant(101)]];
-constant bool ps_tex0_cube [[function_constant(102)]];
-constant bool ps_tex1_2d [[function_constant(103)]];
-constant bool ps_tex1_3d [[function_constant(104)]];
-constant bool ps_tex1_cube [[function_constant(105)]];
-constant bool ps_tex2_2d [[function_constant(106)]];
-constant bool ps_tex2_3d [[function_constant(107)]];
-constant bool ps_tex2_cube [[function_constant(108)]];
-constant bool ps_tex3_2d [[function_constant(109)]];
-constant bool ps_tex3_3d [[function_constant(110)]];
-constant bool ps_tex3_cube [[function_constant(111)]];
-constant bool ps_foveated [[function_constant(112)]];
-constant bool ps_borders [[function_constant(113)]];
-constant bool ps_white0 [[function_constant(114)]];
-constant bool ps_white1 [[function_constant(115)]];
-constant bool ps_white2 [[function_constant(116)]];
-constant bool ps_white3 [[function_constant(117)]];
+constant bool ps_tex0_2d [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 0)]];
+constant bool ps_tex0_3d [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 1)]];
+constant bool ps_tex0_cube [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 2)]];
+constant bool ps_tex1_2d [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 3)]];
+constant bool ps_tex1_3d [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 4)]];
+constant bool ps_tex1_cube [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 5)]];
+constant bool ps_tex2_2d [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 6)]];
+constant bool ps_tex2_3d [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 7)]];
+constant bool ps_tex2_cube [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 8)]];
+constant bool ps_tex3_2d [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 9)]];
+constant bool ps_tex3_3d [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 10)]];
+constant bool ps_tex3_cube [[function_constant(GENERIC_PIXEL_TEXTURE_INDEX + 11)]];
+constant bool ps_foveated [[function_constant(GENERIC_PIXEL_FOVEATED_INDEX)]];
+constant bool ps_borders [[function_constant(GENERIC_PIXEL_BORDERS_INDEX)]];
+constant bool ps_white0 [[function_constant(GENERIC_PIXEL_WHITE_INDEX + 0)]];
+constant bool ps_white1 [[function_constant(GENERIC_PIXEL_WHITE_INDEX + 1)]];
+constant bool ps_white2 [[function_constant(GENERIC_PIXEL_WHITE_INDEX + 2)]];
+constant bool ps_white3 [[function_constant(GENERIC_PIXEL_WHITE_INDEX + 3)]];
 
 /* the names nv2a_psh.c gives its numbers */
 enum

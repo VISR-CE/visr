@@ -6,7 +6,7 @@ shader key's bytes (struct nv2a_pixel_shader_key, xgpu.h) as generic_fragment.me
 Metal types, so that the Metal backend (gpu_metal.m) and the comparison tool (tools/generic_compare) fill the same
 values the same way. The vertex unit the tool also times is in tools/generic_compare.
 
-The indices are the ones generic_fragment.metal declares; the two must change together.
+The constant indices are in port/ios/shaders/generic_constant_indices.h, which generic_fragment.metal includes too.
 */
 
 #ifndef GENERIC_CONSTANTS_H
@@ -15,24 +15,12 @@ The indices are the ones generic_fragment.metal declares; the two must change to
 #include <stdint.h>
 #include <string.h>
 
+#include "../shaders/generic_constant_indices.h"
+
 /* ---------- pixel shaders */
 
 /* a base key (shader_record.h's SHADER_RECORD_KEY_BASE_SIZE): the generic function covers no longer one */
 #define GENERIC_PIXEL_KEY_SIZE 252
-#define GENERIC_PIXEL_STATE_INDEX 32
-#define GENERIC_PIXEL_TEXTURE_MODES_INDEX 89
-#define GENERIC_PIXEL_SAMPLER_KINDS_INDEX 90
-#define GENERIC_PIXEL_ALPHA_KILL_INDEX 91
-#define GENERIC_PIXEL_COLOR_SIGN_INDEX 92
-#define GENERIC_PIXEL_ALPHA_FUNCTION_INDEX 93
-#define GENERIC_PIXEL_FOG_INDEX 94
-#define GENERIC_PIXEL_COVERAGE_INDEX 95
-#define GENERIC_PIXEL_EXACT_BORDERS_INDEX 96
-#define GENERIC_PIXEL_SALT_INDEX 97
-#define GENERIC_PIXEL_TEXTURE_INDEX 100
-#define GENERIC_PIXEL_FOVEATED_INDEX 112
-#define GENERIC_PIXEL_BORDERS_INDEX 113
-#define GENERIC_PIXEL_WHITE_INDEX 114
 
 struct generic_constant_word
 {
