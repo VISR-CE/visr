@@ -86,6 +86,13 @@ int map_pictures_scenario_key(int index, char *key, size_t size)
 	return name && photo_map_key(name, 0, NULL, key, size) && !strncmp(key, "stock:", 6);
 }
 
+/* the map is not loaded yet, so every framing counts as inside here */
+static int placement_unknown(const struct photo_shot *shot, int leaf_test, void *context)
+{
+	(void)shot; (void)leaf_test; (void)context;
+	return 1;
+}
+
 int map_pictures_scenario_identity(int index, char *key, size_t size, char hash_hex[65], char stamp[MAP_PICTURES_STAMP_SIZE],
 	const char *known_stamp, const char *known_hash, uint32_t *revision, uint32_t *framing_hash)
 {
@@ -106,9 +113,12 @@ int map_pictures_scenario_identity(int index, char *key, size_t size, char hash_
 		for (i = 0; i < 32; i++) sprintf(hash_hex + i * 2, "%02x", hash[i]);
 		hash_hex[64] = 0;
 	}
-	/* the same sources photo mode loads from (photo_mode.c): the data folder's fragment, then the bundle */
+	/* the framing photo mode will load (photo_mode.c): the data folder's fragment, then the bundle, with a damaged
+	fragment passed over as the load passes it over. Whether the camera is inside the map is checked only once the
+	map is loaded; a refused framing is caught at capture and the picture is recorded as automatic. */
 	if (snprintf(path, sizeof(path), "d:\\framings\\%s.json", key) < (int)sizeof(path) &&
-		photo_framing_lookup(path, "d:\\map-framings.json", key, &shot, &saved) != PHOTO_FRAMING_NONE && saved > 0)
+		photo_framing_lookup_checked(path, "d:\\map-framings.json", key, &shot, &saved, placement_unknown, NULL) !=
+			PHOTO_FRAMING_NONE && saved > 0)
 	{
 		*revision = (uint32_t)saved;
 		*framing_hash = photo_shot_hash(&shot);

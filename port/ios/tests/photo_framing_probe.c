@@ -14,11 +14,14 @@ void photo_framing_report(const char *message)
 
 static float refuse_below;
 
-/* a stand-in for the game's leaf test: a shot below refuse_below is outside the map */
-static int above_floor(const struct photo_shot *shot, void *context)
+/* a stand-in for the game's placement check: the bounds part always applies; with leaf_test set, a shot below
+   refuse_below is also outside the map, and a bounds floor far below keeps a check without the leaf part */
+static float bounds_below = -1e30f;
+static int above_floor(const struct photo_shot *shot, int leaf_test, void *context)
 {
     (void)context;
-    return shot->position[2] >= refuse_below;
+    if (shot->position[2] < bounds_below) return 0;
+    return !leaf_test || shot->position[2] >= refuse_below;
 }
 
 int main(int argc, char **argv)
@@ -38,10 +41,17 @@ int main(int argc, char **argv)
         printf("%d %d\n", source, source ? revision : 0);
         return 0;
     }
-    if (argc == 6 && !strcmp(argv[1], "--lookup-refuse-below"))
+    if (argc == 4 && !strcmp(argv[1], "--leaf-test"))
+    {
+        int source = photo_framing_lookup(NULL, argv[2][0] ? argv[2] : NULL, argv[3], &loaded, &revision);
+        printf("%d %d\n", source, source ? photo_framing_leaf_test(source, &loaded) : -1);
+        return 0;
+    }
+    if ((argc == 6 || argc == 7) && !strcmp(argv[1], "--lookup-refuse-below"))
     {
         int source;
         refuse_below = (float)atof(argv[5]);
+        if (argc == 7) bounds_below = (float)atof(argv[6]);
         source = photo_framing_lookup_checked(argv[2][0] ? argv[2] : NULL, argv[3][0] ? argv[3] : NULL, argv[4],
             &loaded, &revision, above_floor, NULL);
         printf("%d %d %.3f\n", source, source ? revision : 0, source ? loaded.position[2] : 0.0f);
@@ -68,6 +78,24 @@ int main(int argc, char **argv)
         edit = shot; edit.moved_vehicle_count = 1; strcpy(edit.moved_vehicles[0].tag, "vehicles\\warthog"); assert(photo_shot_hash(&edit) != base);
         edit = shot; edit.position[0] = 0.f; shot.position[0] = -0.f; assert(photo_shot_hash(&edit) == photo_shot_hash(&shot));
         shot.position[0] = 1;
+    }
+    {
+        /* same pose: position, view, fov and settling; a solver flag alone does not make a pose different */
+        struct photo_shot edit = shot;
+        assert(photo_shot_same_pose(&shot, &edit));
+        edit.solver = 1; assert(photo_shot_same_pose(&shot, &edit));
+        edit = shot; edit.position[2] = 3.01f; assert(!photo_shot_same_pose(&shot, &edit));
+        edit = shot; edit.fov = 1.2f; assert(!photo_shot_same_pose(&shot, &edit));
+        edit = shot; edit.up[1] = 0.1f; assert(!photo_shot_same_pose(&shot, &edit));
+        edit = shot; edit.forward[0] = 0.9f; edit.forward[1] = 0.1f; assert(!photo_shot_same_pose(&shot, &edit));
+        /* the leaf test is skipped only for hand poses shipped with the app or the feed */
+        edit = shot; edit.solver = 0;
+        assert(!photo_framing_leaf_test(PHOTO_FRAMING_BUNDLED, &edit));
+        assert(!photo_framing_leaf_test(PHOTO_FRAMING_FEED, &edit));
+        assert(photo_framing_leaf_test(PHOTO_FRAMING_FRAGMENT, &edit));
+        edit.solver = 1;
+        assert(photo_framing_leaf_test(PHOTO_FRAMING_BUNDLED, &edit));
+        assert(photo_framing_leaf_test(PHOTO_FRAMING_FEED, &edit));
     }
     {
         float d[3];

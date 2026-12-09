@@ -319,6 +319,47 @@ def test_lookup_order(tmp_path, native_probe):
     assert json.loads(fragment.read_text())['maps']['stock:example']['revision'] == 4
     assert lookup(native_probe, fragment, bundle, 'stock:example') == (1, 4)
     assert lookup(native_probe, None, BUNDLE, 'stock:a10')[0] == 2
+    # a damaged fragment is not replaced by the bundle behind the author's back
+    fragment.write_text('{"schema": 2, "maps": ')
+    assert lookup(native_probe, fragment, bundle, 'stock:example') == (0, 0)
+
+
+def test_bundled_shots_are_hand_poses():
+    """Class: every shot shipped with the app is a hand pose (no source, or source "hand"); a solver pose must not
+    ship, because bundled hand poses skip the leaf test."""
+    for key, entry in json.loads(BUNDLE.read_text())['maps'].items():
+        for shot in entry['shots']:
+            assert shot.get('source', 'hand') == 'hand', key
+
+
+def test_bundled_hand_poses_skip_leaf_test(native_probe):
+    """Class: no bundled hand pose can be refused by the leaf test (hand-placed cameras sometimes sit where the leaf
+    lookup misreads them, for example inside scenery); every bundled key resolves with the leaf test off."""
+    for key in json.loads(BUNDLE.read_text())['maps']:
+        out = subprocess.run([str(native_probe), '--leaf-test', str(BUNDLE), key],
+                             check=True, capture_output=True, text=True).stdout.split()
+        assert out == ['2', '0'], key
+
+
+def test_leaf_rule_exempts_only_shipped_hand_poses(tmp_path, native_probe):
+    """Class: the leaf test is skipped only for a shipped hand pose; a shipped solver pose and every local fragment
+    keep it, and the bounds check applies to all of them."""
+    bundle = tmp_path / 'bundle.json'
+    bundle.write_text(fragment_at(-5.0, 'hand', 9))
+    # the leaf floor at 0 would refuse z=-5, but a bundled hand pose skips the leaf test
+    assert checked_lookup(native_probe, None, bundle, 0)[:3] == (2, 9, -5.0)
+    # the bounds check still refuses it
+    assert checked_lookup(native_probe, None, bundle, 0, bounds=-1)[:2] == (0, 0)
+    bundle.write_text(fragment_at(-5.0, None, 9))
+    assert checked_lookup(native_probe, None, bundle, 0)[:3] == (2, 9, -5.0)
+    # negative control: a shipped solver pose keeps the leaf test
+    bundle.write_text(fragment_at(-5.0, 'solver', 9))
+    assert checked_lookup(native_probe, None, bundle, 0)[:2] == (0, 0)
+    # a local hand fragment keeps the leaf test too
+    bundle.write_text(fragment_at(10.0, 'hand', 9))
+    fragment = tmp_path / 'stock:example.json'
+    fragment.write_text(fragment_at(-5.0, 'hand', 3))
+    assert checked_lookup(native_probe, fragment, bundle, 0)[:3] == (2, 9, 10.0)
 
 
 def test_candidate_never_resolves_until_chosen(tmp_path, native_probe):
@@ -431,9 +472,21 @@ def test_backup_refuses_damaged_or_bad_stamp(tmp_path, native_probe):
     assert not (tmp_path / 'stock:example.hand.json').exists()
 
 
-def checked_lookup(native_probe, fragment, bundle, floor):
+def test_backup_never_overwrites_an_aside_file(tmp_path, native_probe):
+    """Class: two backups in the same second keep both poses; a backup never overwrites a file set aside earlier."""
+    active = tmp_path / 'stock:example.json'
+    first, second = fragment_at(1.0, 'solver', 1), fragment_at(2.0, 'solver', 2)
+    for text in (first, second):
+        active.write_text(text)
+        subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', '20261209-000001'], check=True)
+    kept = {path.read_text() for path in tmp_path.iterdir() if path != active}
+    assert first in kept and second in kept
+
+
+def checked_lookup(native_probe, fragment, bundle, floor, bounds=None):
+    extra = [] if bounds is None else [str(bounds)]
     result = subprocess.run([str(native_probe), '--lookup-refuse-below', str(fragment or ''), str(bundle or ''),
-                             'stock:example', str(floor)], capture_output=True, text=True, check=True)
+                             'stock:example', str(floor)] + extra, capture_output=True, text=True, check=True)
     source, revision, z = result.stdout.split()
     return int(source), int(revision), float(z), result.stderr
 
@@ -456,6 +509,6 @@ def test_refused_local_fragment_falls_back_to_bundle(tmp_path, native_probe):
     assert (source, revision, z) == (2, 9, 10.0)
     assert 'damaged' in report
     # a refused bundled framing gives the automatic camera, never a pose outside the map
-    assert checked_lookup(native_probe, None, bundle, 20)[:2] == (0, 0)
+    assert checked_lookup(native_probe, None, bundle, 20, bounds=20)[:2] == (0, 0)
     # the author's file is left as it was
     assert fragment.read_text() == '{"schema": 2, "maps": '

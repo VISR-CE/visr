@@ -87,15 +87,25 @@ int photo_volume_write(const char *path, const char *key, int bsp, const float b
 enum { PHOTO_FRAMING_NONE, PHOTO_FRAMING_FRAGMENT, PHOTO_FRAMING_BUNDLED, PHOTO_FRAMING_FEED };
 /* A map's saved framing: the data folder's fragment wins; a stock map then uses the framings bundled with
 the app (bundle_path, schema 2 with one entry per framed map) and never the feed; any other map asks the feed.
-Returns the PHOTO_FRAMING_ source, or PHOTO_FRAMING_NONE when the map has no framing (automatic camera). */
+A fragment that is present but damaged gives PHOTO_FRAMING_NONE: it is not replaced by another source behind the
+author's back. Returns the PHOTO_FRAMING_ source, or PHOTO_FRAMING_NONE when the map has no framing (automatic camera). */
 int photo_framing_lookup(const char *fragment_path, const char *bundle_path, const char *key,
 	struct photo_shot *shot, int *revision);
-/* photo_framing_lookup with a placement check: inside (when not NULL) returns 0 for a shot whose camera is
-outside the map. A damaged local fragment, or one inside refuses, is skipped with a message to
-photo_framing_report, and the lookup goes on to the bundled framings or the feed; a refused bundled or feed shot
-gives PHOTO_FRAMING_NONE. */
+/* Whether a framing from source must pass the map's leaf test as well as its bounds: 0 for a hand-placed shot
+bundled with the app or published on the feed (curated and looked at by a person; the leaf tree may call an
+open-sky camera outside), 1 for everything else (local fragments, solver output, unsaved cameras). */
+int photo_framing_leaf_test(int source, const struct photo_shot *shot);
+/* photo_framing_lookup with a placement check, used where the map is loaded and the check can run: inside (when
+not NULL) returns 0 for a shot whose camera is outside the map; leaf_test is photo_framing_leaf_test's answer for
+the shot. A damaged local fragment, or one inside refuses, is skipped with a message to photo_framing_report (the
+author is told), and the lookup goes on to the bundled framings or the feed; a refused bundled or feed shot gives
+PHOTO_FRAMING_NONE. */
 int photo_framing_lookup_checked(const char *fragment_path, const char *bundle_path, const char *key,
-	struct photo_shot *shot, int *revision, int (*inside)(const struct photo_shot *shot, void *context), void *context);
+	struct photo_shot *shot, int *revision, int (*inside)(const struct photo_shot *shot, int leaf_test, void *context),
+	void *context);
+/* 1 when two shots frame the same picture (same BSP, position, direction, up and field of view, within float
+noise): a solver pose the author saved unchanged stays the solver's, a moved one becomes the author's. */
+int photo_shot_same_pose(const struct photo_shot *a, const struct photo_shot *b);
 /* Supplied by the caller (the game logs it and shows it in photo mode): a framing was skipped, and why. */
 void photo_framing_report(const char *message);
 /* Framings published on the framings feed for a custom map ("blake2b:<64 hex>" key): 1 with the shot when the

@@ -480,10 +480,36 @@ unsigned int photo_shot_hash(const struct photo_shot *s)
 int photo_framing_lookup(const char *fragment_path, const char *bundle_path, const char *key,
 	struct photo_shot *shot, int *revision)
 {
+	FILE *file = fragment_path && key_valid(key) ? fopen(fragment_path,"r") : NULL;
+	if (file)
+	{
+		fclose(file);
+		if (photo_fragment_read(fragment_path,key,shot,revision)) return PHOTO_FRAMING_FRAGMENT;
+		*revision = 0;
+		return PHOTO_FRAMING_NONE;
+	}
 	return photo_framing_lookup_checked(fragment_path,bundle_path,key,shot,revision,NULL,NULL);
 }
+int photo_framing_leaf_test(int source, const struct photo_shot *shot)
+{
+	return !((source == PHOTO_FRAMING_BUNDLED || source == PHOTO_FRAMING_FEED) && !shot->solver);
+}
+int photo_shot_same_pose(const struct photo_shot *a, const struct photo_shot *b)
+{
+	float distance = 0.f, dot = 0.f;
+	int i;
+	if (a->bsp != b->bsp || fabsf(a->fov - b->fov) >= 1e-4f) return 0;
+	for (i = 0; i < 3; i++)
+	{
+		distance += (a->position[i] - b->position[i]) * (a->position[i] - b->position[i]);
+		dot += a->forward[i] * b->forward[i];
+	}
+	return distance < 1e-6f && dot > 0.99999f &&
+		fabsf(photo_roll_from_up(a->forward,a->up) - photo_roll_from_up(b->forward,b->up)) < 1e-4f;
+}
 int photo_framing_lookup_checked(const char *fragment_path, const char *bundle_path, const char *key,
-	struct photo_shot *shot, int *revision, int (*inside)(const struct photo_shot *shot, void *context), void *context)
+	struct photo_shot *shot, int *revision, int (*inside)(const struct photo_shot *shot, int leaf_test, void *context),
+	void *context)
 {
 	FILE *file;
 	int source = PHOTO_FRAMING_NONE;
@@ -496,7 +522,7 @@ int photo_framing_lookup_checked(const char *fragment_path, const char *bundle_p
 		fclose(file);
 		if (photo_fragment_read(fragment_path,key,shot,revision))
 		{
-			if (!inside || inside(shot,context)) return PHOTO_FRAMING_FRAGMENT;
+			if (!inside || inside(shot,photo_framing_leaf_test(PHOTO_FRAMING_FRAGMENT,shot),context)) return PHOTO_FRAMING_FRAGMENT;
 			snprintf(message,sizeof(message),"local framing %s puts the camera outside the map; using the next source",fragment_path);
 		}
 		else snprintf(message,sizeof(message),"local framing %s is damaged; using the next source",fragment_path);
@@ -507,7 +533,7 @@ int photo_framing_lookup_checked(const char *fragment_path, const char *bundle_p
 	if (!strncmp(key,"stock:",6))
 	{ if (bundle_path && photo_fragment_read(bundle_path,key,shot,revision)) source = PHOTO_FRAMING_BUNDLED; }
 	else if (photo_framing_feed_lookup(key,shot,revision)) source = PHOTO_FRAMING_FEED;
-	if (source != PHOTO_FRAMING_NONE && inside && !inside(shot,context))
+	if (source != PHOTO_FRAMING_NONE && inside && !inside(shot,photo_framing_leaf_test(source,shot),context))
 	{
 		photo_framing_report(source == PHOTO_FRAMING_BUNDLED ? "bundled framing puts the camera outside the map; using the automatic camera" :
 			"feed framing puts the camera outside the map; using the automatic camera");
@@ -551,10 +577,27 @@ static int file_put(const char *path, const char *text, size_t length)
 	if (!f) return 0;
 	return atomic_commit(f,temp,path,fwrite(text,1,length,f) == length);
 }
+/* Writes text to "<base><middle><stamp>.json", or to "<base><middle><stamp>-<n>.json" when a backup of that name
+is already on disk (two saves in one second), so a backup never overwrites another. */
+static int put_aside(const char *base, const char *middle, const char *stamp, const char *text, size_t length)
+{
+	char aside[1100];
+	int n;
+	for (n = 1; n < 100; n++)
+	{
+		FILE *existing;
+		int written = n == 1 ? snprintf(aside,sizeof(aside),"%s%s%s.json",base,middle,stamp) :
+			snprintf(aside,sizeof(aside),"%s%s%s-%d.json",base,middle,stamp,n);
+		if (written < 0 || written >= (int)sizeof(aside)) return 0;
+		if (!(existing = fopen(aside,"r"))) return file_put(aside,text,length);
+		fclose(existing);
+	}
+	return 0;
+}
 int photo_fragment_backup(const char *path, const char *key, const char *stamp)
 {
 	struct photo_shot active;
-	char base[1024], hand[1060], aside[1100];
+	char base[1024], hand[1060];
 	char *text, *old;
 	size_t length, old_length, n = strlen(path);
 	int revision, ok;
@@ -565,7 +608,7 @@ int photo_fragment_backup(const char *path, const char *key, const char *stamp)
 		!photo_fragment_read(path,key,&active,&revision) || !(text = file_slurp(path,&length))) return 0;
 	memcpy(base,path,n - 5); base[n - 5] = 0;
 	if (active.solver)
-		ok = snprintf(aside,sizeof(aside),"%s.%s.json",base,stamp) < (int)sizeof(aside) && file_put(aside,text,length);
+		ok = put_aside(base,".",stamp,text,length);
 	else
 	{
 		ok = snprintf(hand,sizeof(hand),"%s.hand.json",base) < (int)sizeof(hand);
@@ -573,7 +616,7 @@ int photo_fragment_backup(const char *path, const char *key, const char *stamp)
 		if (ok && (old = file_slurp(hand,&old_length)))
 		{
 			if (old_length != length || memcmp(old,text,length))
-				ok = snprintf(aside,sizeof(aside),"%s.hand.%s.json",base,stamp) < (int)sizeof(aside) && file_put(aside,old,old_length);
+				ok = put_aside(base,".hand.",stamp,old,old_length);
 			free(old);
 		}
 		ok = ok && file_put(hand,text,length);

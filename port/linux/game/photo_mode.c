@@ -171,9 +171,11 @@ static int map_key(char *key, size_t size)
 	return photo_map_key(name,1,hash,key,size);
 }
 
-/* The class rule for every framing photo mode saves or loads: the camera sits inside the loaded BSP's bounds and in
-one of its leaves. A solve can land just past a wall or under the floor, where the picture renders black. */
-static int inside_bsp(const struct photo_shot *shot)
+/* The class rule for every framing photo mode saves or loads: the camera sits inside the loaded BSP's bounds and,
+when leaf_test is set, in one of its leaves. A solve can land just past a wall or under the floor, where the picture
+renders black. Hand poses shipped with the app or on the feed skip the leaf test (photo_framing_leaf_test): a person
+placed and looked at them, and an open-sky camera may sit in no leaf. */
+static int inside_bsp(const struct photo_shot *shot, int leaf_test)
 {
 	struct structure_bsp *bsp;
 	real_point3d point;
@@ -187,7 +189,7 @@ static int inside_bsp(const struct photo_shot *shot)
 		return 0;
 	}
 	memcpy(&point,shot->position,sizeof(shot->position));
-	if (scenario_leaf_index_from_point(&point) == NONE)
+	if (leaf_test && scenario_leaf_index_from_point(&point) == NONE)
 	{
 		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d (outside the level geometry)",
 			shot->position[0], shot->position[1], shot->position[2], shot->bsp);
@@ -197,12 +199,12 @@ static int inside_bsp(const struct photo_shot *shot)
 }
 
 /* photo_framing_lookup_checked's placement check: switches to the shot's BSP to ask, and back when it refuses. */
-static int framing_inside(const struct photo_shot *shot, void *context)
+static int framing_inside(const struct photo_shot *shot, int leaf_test, void *context)
 {
 	int previous_bsp = *(const int *)context;
 	if (shot->bsp < 0 || shot->bsp >= global_scenario->structure_bsp_references.count || shot->bsp > 32767) return 0;
 	if (shot->bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot->bsp)) return 0;
-	if (inside_bsp(shot)) return 1;
+	if (inside_bsp(shot,leaf_test)) return 1;
 	if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
 	return 0;
 }
@@ -440,18 +442,7 @@ static void camera_shot(struct flying_camera *camera, struct photo_shot *shot)
 	shot->fov = camera->field_of_view;
 	shot->bsp = global_structure_bsp_index_get();
 	/* a solver framing stays one only while the camera still holds the pose it was loaded with; any move makes it a hand pose */
-	if (shot->solver)
-	{
-		float distance = 0.f, dot = 0.f;
-		int i;
-		for (i=0;i<3;i++)
-		{
-			distance += (shot->position[i]-metadata.position[i])*(shot->position[i]-metadata.position[i]);
-			dot += shot->forward[i]*metadata.forward[i];
-		}
-		shot->solver = distance < 1e-6f && fabsf(shot->fov-metadata.fov) < 1e-4f && dot > 0.99999f &&
-			shot->bsp == metadata.bsp && fabsf(photo_roll_from_up(shot->forward,shot->up)-photo_roll_from_up(metadata.forward,metadata.up)) < 1e-4f;
-	}
+	if (shot->solver) shot->solver = photo_shot_same_pose(shot,&metadata);
 }
 
 /* Before a map loads: the framing's gametype becomes the one the load starts with, as scene_restore only
@@ -587,7 +578,7 @@ static int file_action(int action, struct flying_camera *camera)
 	{
 		char stamp[32];
 		time_t now = time(NULL);
-		if (!inside_bsp(&shot))
+		if (!inside_bsp(&shot,1))
 		{
 			error(_error_silent, "photo mode: camera is outside the map; save refused");
 			show_notice(PHOTO_NOTICE_OUTSIDE_MAP); return 0;
@@ -631,7 +622,7 @@ static int file_action(int action, struct flying_camera *camera)
 		}
 		if (shot.bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot.bsp))
 		{ error(_error_silent, "photo mode: BSP switch failed; load refused"); return 0; }
-		if (!inside_bsp(&shot))
+		if (!inside_bsp(&shot,source == PHOTO_FRAMING_NONE ? 1 : photo_framing_leaf_test(source,&shot)))
 		{
 			if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
 			error(_error_silent, "photo mode: position outside BSP bounds; load refused"); return 0;
@@ -915,7 +906,7 @@ static int auto_camera(struct flying_camera *camera)
 	{
 		float f;
 		memcpy(shot.position, candidates[i].position, sizeof(shot.position));
-		if (!inside_bsp(&shot) || !auto_normalize(candidates[i].forward))
+		if (!inside_bsp(&shot,1) || !auto_normalize(candidates[i].forward))
 		{
 			error(_error_silent, "photo capture: %s auto candidate %d (%s) outside BSP %d; skipped", map, i, candidates[i].what, bsp);
 			continue;
