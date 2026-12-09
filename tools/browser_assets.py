@@ -155,15 +155,6 @@ def generate_chips(output=CHIP_ART):
     for width, position in menu_geometry.chip_arts():
         for index, document in enumerate(chip_art(width, position)):
             render(output, f"chip_{width}_{position}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
-    # A counted chip's badge (a trial look of its count): a filled pill around the digits, in a frame as tall as the
-    # caption's box.
-    g = menu_geometry
-    for stale in output.glob("count_badge_*.png"):
-        stale.unlink()
-    for width in g.chip_badge_widths():
-        render(output, f"count_badge_{width}", width, g.CHIP_LABEL_HEIGHT, svg(width, g.CHIP_LABEL_HEIGHT,
-               f'<rect x="0" y="{g.CHIP_BADGE_TOP}" width="{width}" height="{g.CHIP_BADGE_HEIGHT}" '
-               f'rx="{g.CHIP_BADGE_HEIGHT / 2}" fill="{g.CHIP_BADGE_FILL}"/>'))
 
 
 def generate(output, icons):

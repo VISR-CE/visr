@@ -3483,22 +3483,6 @@
             "desktop"
           ]
         },
-        "menu_chip_count": {
-          "type": "string",
-          "default": "plain",
-          "description": "Development builds only: how a tab with a count draws the count, for comparison pictures: plain (after the caption, in its color), badge (in a filled badge beside the caption) or value (in the value color beside the caption). App Store packages ignore it and draw plain.",
-          "x-environment": "HALO_MENU_CHIP_COUNT",
-          "x-environment-style": "value",
-          "x-platforms": [
-            "apple",
-            "desktop"
-          ],
-          "enum": [
-            "plain",
-            "badge",
-            "value"
-          ]
-        },
         "menu_min_scale": {
           "type": "boolean",
           "default": true,

@@ -104,11 +104,7 @@ def roots():
 def test_chip_bitmaps_and_chips_agree():
     bitmaps = {b.get('name'): b for root in roots() for b in root.iter('bitmap')
                if b.get('name', '').startswith('xbox/chips/')}
-    badges = {f'xbox/chips/count_badge_{w}': w for w in g.chip_badge_widths()}
-    assert set(bitmaps) == {f'xbox/chips/chip_{w}_{p}' for w, p in g.chip_arts()} | set(badges)
-    for name, width in badges.items():
-        (frame,) = bitmaps.pop(name).findall('frame')
-        assert (frame.get('width'), frame.get('height')) == (str(width), str(g.CHIP_LABEL_HEIGHT)), name
+    assert set(bitmaps) == {f'xbox/chips/chip_{w}_{p}' for w, p in g.chip_arts()}
     for name, bitmap in bitmaps.items():
         width = int(name.split('_')[1])
         frames = bitmap.findall('frame')
@@ -337,9 +333,9 @@ def by_part(links, widgets, roles):
 
 
 def count_parts(member, links, widgets, width):
-    """A counted chip's parts for the trial looks of its count (debug.menu_chip_count), checked against the one
-    measurement (`chip_parts`): the caption alone twice (blue, white), then a box that never takes the pointer holding
-    the count three ways (on a badge, bare, and bare on the selected tab), each wide enough for the largest count.
+    """A counted chip's parts, checked against the one measurement (`chip_parts`): the caption alone twice (blue,
+    white), then a box that never takes the pointer holding the count twice (white, and blue on the selected tab),
+    each wide enough for the largest count.
     Returns what the parts look like apart from their sizes, places and names, which every counted chip shares."""
     caption = catalog_text(member)
     max_count = declared_members()[member.get('name').rsplit('/', 1)[-1]][1]
@@ -351,19 +347,17 @@ def count_parts(member, links, widgets, width):
         assert part.get('text') == g.chip_caption_alone(caption) and part.get('font') == g.CHIP_FONT
         assert menu_text_metrics.box_fits(g.CHIP_FONT, part.get('text'), caption_width, int(part.get('height')))
     assert 'no_focused_child' in box.get('flags').split() and int(box_link.get('x', 0)) == 0
-    counts = by_part(box.findall('child'), widgets, ('badge', 'value', 'value_selected'))
+    counts = by_part(box.findall('child'), widgets, ('value', 'value_selected'))
     for link, part in counts:
         assert (int(link.get('x')), int(part.get('width')), part.get('align')) == (count_x, count_width, 'center'), \
             part.get('name')
         assert menu_text_metrics.box_fits(part.get('font'), str(max_count), count_width, int(part.get('height')))
-    badge, value, value_selected = (part for _, part in counts)
-    assert badge.get('bitmap') == f'xbox/chips/count_badge_{count_width}'
-    assert badge.get('color').lower()[-6:] == g.CHIP_BADGE_TEXT.lower()[-6:]
+    value, value_selected = (part for _, part in counts)
     assert value.get('color').lower()[-6:] == g.TEXT_WHITE.lower()[-6:]
     assert value_selected.get('color') == widgets[member.findall('child')[0].get('widget')].get('color')
     skip = ('name', 'width', 'text', 'text_id', 'bitmap')
     return tuple(tuple(sorted((k, v) for k, v in part.attrib.items() if k not in skip))
-                 for part in (alone, alone_white, box, badge, value, value_selected))
+                 for part in (alone, alone_white, box, value, value_selected))
 
 
 def test_every_chip_row_draws_the_one_chip():
@@ -583,10 +577,20 @@ def test_first_chip_row_lookup_is_not_screen_identity():
     assert 'HALO_MENU_PANEL_DETAIL' in layout and 'chip_row' not in layout
 
 
-def test_the_count_look_is_the_shared_rule_and_a_development_setting():
-    """Which parts of a counted chip show is the header's rule (halo_ui_chip_count_parts, proven per look by the chip
-    row probe), not arithmetic in the menu code, and the look setting is read only in development builds."""
+def test_the_count_beside_the_caption_is_the_only_count_look():
+    """Which parts of a counted chip show is the header's rule (halo_ui_chip_count_parts, proven by the chip row
+    probe), not arithmetic in the menu code. The trial looks are retired: the plain and badge looks, their setting and
+    their art stay deleted."""
     assert 'halo_ui_chip_count_parts' in probe_source.called_names(probe_source.function(MENU_FUNCTIONS, 'chip_row_update'))
-    assert probe_source.reach_contains(MENU_FUNCTIONS, 'chip_row_update', 'chip_count_look', depth=0)
-    look = probe_source.called_names(probe_source.function(MENU_FUNCTIONS, 'chip_count_look'))
-    assert 'host_development_hooks' in look and 'halo_ui_chip_count_look' in look
+    gone = {
+        ROOT / 'port/linux/src/port_config.c': 'menu_chip_count',
+        ROOT / 'port/settings/config.schema.json': 'menu_chip_count',
+        ROOT / 'port/linux/README.md': 'menu_chip_count',
+        MENU_FUNCTIONS: 'chip_count_look',
+    }
+    for path, word in gone.items():
+        assert word not in path.read_text(), (path, word)
+    for header in ROOT.glob('port/**/*.h'):
+        text = header.read_text(errors='replace')
+        assert 'HALO_MENU_CHIP_PART_BADGE' not in text and 'halo_ui_chip_count_look' not in text, header
+    assert not list(ROOT.glob('port/assets/menus/xbox/art/chips/count_badge_*')), 'the badge art is retired'

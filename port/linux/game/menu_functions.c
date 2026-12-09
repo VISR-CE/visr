@@ -4294,13 +4294,6 @@ static struct widget_instance *chip_row_of(struct widget_instance *widget)
 	return NULL;
 }
 
-/* How a tab with a count shows its count (halo_ui_chip_count_parts): the chips' look, or in development builds the
-trial debug.menu_chip_count names, for comparison pictures. */
-static int chip_count_look(void)
-{
-	return halo_ui_chip_count_look(host_development_hooks() ? config_string("debug.menu_chip_count") : NULL);
-}
-
 static boolean chip_row_enter(struct widget_instance *row);
 static boolean chip_row_leave(struct widget_instance *row);
 
@@ -4331,7 +4324,8 @@ static void chip_caption(wchar_t *text, short length, wchar_t const *caption, in
 /* The row bound to its owner's state, each frame, and drawn from it: each member's frame (disabled, selected,
 focused), its disabled flag, and its caption (the member's own text in its menu file, a count filled in from
 `counts`, one for each member in order or NULL), set in its blue text and in the white text shown while the tab is
-selected, or, in a trial look of the count (chip_count_look), beside its caption in a box of its own (neither caption has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
+selected; a counted tab shows its caption alone with the count beside it in a box of its own (halo_ui_chip_count_parts;
+neither caption has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
 already been settled by the owner; the invariants are checked (and logged) here. A focused member that became
 disabled hands the focus to the row's entry, or to the content when the row is dead. */
 static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row *state, struct chip_owner const *owner,
@@ -4394,7 +4388,7 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			struct widget_instance *alone_white = chip_part_of(member, HALO_MENU_CHIP_PART_ALONE_SELECTED);
 			struct widget_instance *box = chip_part_of(member, HALO_MENU_CHIP_PART_COUNT_BOX);
 			int count = counts && place < HALO_UI_CHIP_MEMBERS ? counts[place] : NONE;
-			unsigned parts = halo_ui_chip_count_parts(chip_count_look(), box && count != NONE, selected);
+			unsigned parts = halo_ui_chip_count_parts(box && count != NONE, selected);
 
 			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(member->definition_tag_index), count);
 			text_set(label, text);
@@ -4409,15 +4403,12 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			visible_set(box, (parts & HALO_UI_CHIP_PARTS_COUNT_BOX) != 0);
 			if (box)
 			{
-				struct widget_instance *badge = chip_part_of(box, HALO_MENU_CHIP_PART_BADGE);
 				struct widget_instance *value = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE);
 				struct widget_instance *value_selected = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE_SELECTED);
 
 				/* (the box takes no focus and no pointer, so the count keeps its color on a focused chip) */
 				box->disabled = TRUE;
 				chip_caption(text, NUMBEROF(text), L"{count}", count);
-				text_set(badge, text);
-				visible_set(badge, (parts & HALO_UI_CHIP_PART_BADGE) != 0);
 				text_set(value, text);
 				visible_set(value, (parts & HALO_UI_CHIP_PART_VALUE) != 0);
 				text_set(value_selected, text);

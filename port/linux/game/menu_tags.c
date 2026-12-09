@@ -1623,7 +1623,7 @@ static void *widget_build(long widget_index)
 	if (source->chip_part)
 	{
 		static char const *const parts[] = { NULL, "caption", "caption_selected", "alone", "alone_selected", "count_box",
-			"badge", "value", "value_selected" };
+			"value", "value_selected" };
 		int part;
 
 		for (part = HALO_MENU_CHIP_PART_VALUE_SELECTED; part > HALO_MENU_CHIP_PART_NONE; part--)

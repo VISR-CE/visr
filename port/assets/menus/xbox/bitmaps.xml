@@ -322,9 +322,6 @@
 		<frame png="xbox/art/chips/chip_150_mid__3.png" width="150" height="54" />
 		<frame png="xbox/art/chips/chip_150_mid__4.png" width="150" height="54" />
 	</bitmap>
-	<bitmap name="xbox/chips/count_badge_36">
-		<frame png="xbox/art/chips/count_badge_36.png" width="36" height="23" />
-	</bitmap>
 	<bitmap name="xbox/bitmaps/toggle_switch">
 		<frame png="xbox/art/toggle_switch__0.png" width="32" height="17" />
 		<frame png="xbox/art/toggle_switch__1.png" width="32" height="17" />

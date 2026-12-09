@@ -82,7 +82,7 @@ enum halo_menu_chip
 };
 
 /* a part of a counted chip (chip_part=): its two captions, the caption alone in both colors, the count's box and
-the box's count in each look (halo_ui_chip_row.h's HALO_UI_CHIP_PART_*); code finds a part by this, never by its
+the box's count in both colors (halo_ui_chip_row.h's HALO_UI_CHIP_PART_*); code finds a part by this, never by its
 place among the chip's children */
 enum halo_menu_chip_part
 {
@@ -92,7 +92,6 @@ enum halo_menu_chip_part
 	HALO_MENU_CHIP_PART_ALONE,
 	HALO_MENU_CHIP_PART_ALONE_SELECTED,
 	HALO_MENU_CHIP_PART_COUNT_BOX,
-	HALO_MENU_CHIP_PART_BADGE,
 	HALO_MENU_CHIP_PART_VALUE,
 	HALO_MENU_CHIP_PART_VALUE_SELECTED
 };

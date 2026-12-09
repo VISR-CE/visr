@@ -971,11 +971,6 @@ def bitmap_document(assets, names):
         for index in range(menu_geometry.CHIP_FRAMES):
             ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_{width}_{position}__{index}.png', width=str(width),
                           height=str(menu_geometry.CHIP_HEIGHT))
-    # (a counted chip's badge, a trial look of its count: one for each count box's width)
-    for width in menu_geometry.chip_badge_widths():
-        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/chips/count_badge_{width}')
-        ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/count_badge_{width}.png', width=str(width),
-                      height=str(menu_geometry.CHIP_LABEL_HEIGHT))
     bitmap = ET.SubElement(root, 'bitmap', name='xbox/bitmaps/toggle_switch')
     for on in (0, 1):
         ET.SubElement(bitmap, 'frame', png=f'xbox/art/toggle_switch__{on}.png',
@@ -1809,9 +1804,8 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
                font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center', chip_part='caption_selected')
         if max_count is None:
             continue
-        # A caption with a count also has the caption alone and the count in a box of its own (the trial looks of the
-        # count, which code shows in place of the captions above: debug.menu_chip_count), in this order after them. The
-        # box takes no focus, so a focused chip's count keeps its color. (Their names are short: a widget's last name
+        # A caption with a count also has the caption alone and the count in a box of its own, in this order after them
+        # (code shows them in place of the captions above once the count is known). The box takes no focus, so a focused chip's count keeps its color. (Their names are short: a widget's last name
         # holds 31 letters.) Each part names its role (chip_part=), which code finds it by.
         caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
         line = dict(type='text', height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT)
@@ -1822,9 +1816,7 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
         child(chip, base + '/' + member + '_num')
         count = widget(root, base + '/' + member + '_num', width=width, height=g.CHIP_HEIGHT, flags='no_focused_child',
                        chip_part='count_box')
-        for suffix, color, more in (('_numa', g.CHIP_BADGE_TEXT, dict(bitmap=f'xbox/chips/count_badge_{count_width}',
-                                                                      chip_part='badge')),
-                                    ('_numb', g.TEXT_WHITE, dict(chip_part='value')),
+        for suffix, color, more in (('_numb', g.TEXT_WHITE, dict(chip_part='value')),
                                     ('_numc', BLUE, dict(chip_part='value_selected'))):
             child(count, base + '/' + member + suffix, x=count_x, y=g.CHIP_LABEL_Y)
             widget(root, base + '/' + member + suffix, width=count_width, color=color, align='center', **line, **more)
