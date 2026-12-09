@@ -72,6 +72,7 @@ static void ui_mouse_press(int button) {assert(button==_gamepad_analog_button_a)
 static void ui_mouse_give_focus(struct widget_instance *w) {(void)w;}
 static int step_to_slot_calls;
 static short ui_mouse_radius;
+static boolean ui_pointer_is_finger(void) { return ui_mouse_radius > 0; }
 static void ui_mouse_step_list_to_slot(struct widget_instance *slot) {(void)slot;step_to_slot_calls++;}
 static int drawn[64],drawn_count;
 static void ui_carousel_rebind(struct widget_instance *w) { int slot=0; for(struct widget_instance*c=w->child;c;c=c->next) c->bound=ui_widget_port_carousel_first(w)+slot++; }
@@ -143,15 +144,15 @@ int main(void) {
     for every input but touch; the other side's arrow stays and follows the outermost card. */
  controls=0;state->frame=(rectangle2d){120,0,250,640};
  for(controls=0;controls<=1;controls++){
-  rectangle2d a;
+  rectangle2d a;struct halo_menu_screen scr;halo_screen_menu_screen_rect(TRUE,&scr);
   halo_ui_drag_reset(&state->drag,0);state->first=state->binding_first=0;
-  assert(!ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a));assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+  assert(!ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&scr,&a));assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&scr,&a));
   halo_ui_drag_reset(&state->drag,7*167);state->first=state->binding_first=7;
-  assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a));assert(!ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+  assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&scr,&a));assert(!ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&scr,&a));
   ui_mouse_target_count=0;ui_mouse_note_carousel_peeks(&w,(point2d){0,0});
   {int arrows=0;for(int i=0;i<ui_mouse_target_count;i++)if(ui_mouse_targets[i].bounds.y0==190)arrows++;assert(arrows==1);}
   halo_ui_drag_reset(&state->drag,3*167);state->first=state->binding_first=3;
-  assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&a)&&ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&a));
+  assert(ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},-1,&scr,&a)&&ui_carousel_arrow_bounds(&w,&defs[0],(point2d){0,0},1,&scr,&a));
  }
  controls=0;
  halo_ui_drag_reset(&state->drag,2*167);state->first=state->binding_first=2;state->frame=(rectangle2d){120,100,250,600};

@@ -6606,9 +6606,11 @@ static boolean ui_carousel_arrow_bounds(
 	struct ui_widget_definition *definition,
 	point2d offset,
 	int side,
+	const struct halo_menu_screen *screen,
 	rectangle2d *bounds)
 {
-	float scroll = ui_carousel_state(list)->drag.offset / HALO_UI_CAROUSEL_PITCH;
+	struct ui_carousel_state *state = ui_carousel_state(list);
+	float scroll = state->drag.offset / HALO_UI_CAROUSEL_PITCH;
 
 	if (halo_ui_carousel_max_first(list->parameters.list.number_of_items) == 0 || halo_menu_pointer_controls() == 2 ||
 		!halo_ui_carousel_can_step(side, scroll, list->parameters.list.number_of_items))
@@ -6616,14 +6618,11 @@ static boolean ui_carousel_arrow_bounds(
 	*bounds = side < 0 ? definition->list_header_bounds : definition->list_footer_bounds;
 	{
 		/* port: only the arrow's height and width come from the definition; its x follows the visible cards */
-		struct ui_carousel_state *state = ui_carousel_state(list);
-		struct halo_menu_screen screen;
 		long width = bounds->x1 - bounds->x0;
 
-		halo_screen_menu_screen_rect(TRUE, &screen);
 		bounds->x0 = (short)roundf(halo_ui_carousel_arrow_x(side, scroll,
 			list->parameters.list.number_of_items, (float)state->frame.x0, (float)state->frame.x1,
-			(float)width, HALO_UI_CAROUSEL_ARROW_GAP, (float)screen.safe_x0, (float)screen.safe_x1));
+			(float)width, HALO_UI_CAROUSEL_ARROW_GAP, (float)screen->safe_x0, (float)screen->safe_x1));
 		bounds->x1 = (short)(bounds->x0 + width);
 	}
 	bounds->y0 += offset.y;
@@ -6680,21 +6679,21 @@ static void ui_carousel_draw_arrows(
 {
 	long frames[2];
 	int side;
+	struct halo_menu_screen screen;
 
 	ui_list_arrow_frames(list, &frames[0], &frames[1]);
+	halo_screen_menu_screen_rect(TRUE, &screen);
 	for (side = -1; side <= 1; side += 2)
 	{
 		rectangle2d bounds;
 		struct bitmap_data *bitmap = bitmap_group_get_bitmap_from_sequence(
 			side < 0 ? definition->list_header_bitmap.index : definition->list_footer_bitmap.index, 0,
 			frames[side > 0]);
-		struct halo_menu_screen screen;
 		rectangle2d reach;
 
-		if (!bitmap || !ui_carousel_arrow_bounds(list, definition, offset, side, &bounds))
+		if (!bitmap || !ui_carousel_arrow_bounds(list, definition, offset, side, &screen, &bounds))
 			continue;
 		/* port: an arrow may sit past the strip's clip, out to the screen's edges */
-		halo_screen_menu_screen_rect(TRUE, &screen);
 		reach = clip_rect ? *clip_rect : bounds;
 		reach.x0 = (short)screen.x0;
 		reach.x1 = (short)screen.x1;
@@ -6968,6 +6967,13 @@ static boolean ui_mouse_noting_targets = FALSE;
 whether the menu has drawn since the pointer came: a click before the first draw
 has no targets to find and would otherwise be the "nothing to pick" A */
 static short ui_mouse_radius = 0;
+
+/* the one per-event pointer-kind check: a finger reports a contact radius, a mouse does not. Every
+read of the radius as a kind goes through here (tools/test_focus_draw_rule.py guards it). */
+static boolean ui_pointer_is_finger(void)
+{
+	return ui_mouse_radius > 0;
+}
 static boolean ui_mouse_menu_drawn = FALSE;
 /* port: touch BACK. A screen whose legend has a B button (BACK, CANCEL, LEAVE) shows a chevron beside
 its title and answers a swipe in from the left edge with that B. The title's helmet picture places the
@@ -7229,14 +7235,16 @@ static void ui_mouse_note_carousel_peeks(
 	int count = list->parameters.list.number_of_items;
 	int begin, end, item;
 	int side;
+	struct halo_menu_screen screen;
 	if (!list->child || halo_ui_carousel_max_first(count) == 0)
 		return;
+	halo_screen_menu_screen_rect(TRUE, &screen);
 	/* port: the large arrows step the strip once, as a peek tap does */
 	for (side = -1; side <= 1; side += 2)
 	{
 		rectangle2d arrow;
 		if (ui_mouse_target_count < UI_MOUSE_MAXIMUM_TARGETS &&
-			ui_carousel_arrow_bounds(list, ui_widget_definition_get(list->definition_tag_index), offset, side, &arrow))
+			ui_carousel_arrow_bounds(list, ui_widget_definition_get(list->definition_tag_index), offset, side, &screen, &arrow))
 		{
 			struct ui_mouse_target *target = &ui_mouse_targets[ui_mouse_target_count++];
 			target->widget = list;
@@ -7249,11 +7257,11 @@ static void ui_mouse_note_carousel_peeks(
 	for (item = begin; item < end; item++)
 	{
 		rectangle2d bounds;
-		int side;
+		int direction;
 		struct ui_mouse_target *target;
 		if (!ui_carousel_card_rect(list, item, offset, &bounds))
 			return;
-		side = bounds.x0 >= state->frame.x0;
+		direction = bounds.x0 >= state->frame.x0 ? 1 : -1;
 		if (bounds.x0 >= state->frame.x0 && bounds.x1 <= state->frame.x1)
 			continue;
 		if (ui_mouse_target_count >= UI_MOUSE_MAXIMUM_TARGETS)
@@ -7268,7 +7276,7 @@ static void ui_mouse_note_carousel_peeks(
 		target->widget = list;
 		target->bounds = bounds;
 		target->kind = _ui_mouse_target_carousel_peek;
-		target->button_index = side ? 1 : -1;
+		target->button_index = direction;
 	}
 }
 
@@ -8026,7 +8034,7 @@ static void ui_touch_back_chevron_draw(
 	long safe_left = ui_widget_safe_left(clip->x0);
 	rectangle2d hit;
 
-	if (!(ui_touch_back_seen || ui_touch_back_generic) || ui_mouse_radius <= 0 ||
+	if (!(ui_touch_back_seen || ui_touch_back_generic) || !ui_pointer_is_finger() ||
 		ui_mouse_target_count >= UI_MOUSE_MAXIMUM_TARGETS)
 		return;
 	/* drawn in the menu window, like its tap target, the title's helmet it sits beside and the
@@ -8709,7 +8717,7 @@ static struct ui_mouse_target *ui_mouse_target_at(
 
 		if (x >= bounds->x0 && x < bounds->x1 && y >= bounds->y0 && y < bounds->y1)
 			return &ui_mouse_targets[index];
-		if (ui_mouse_radius > 0)
+		if (ui_pointer_is_finger())
 		{
 			long distance = ui_mouse_distance_squared(x, y, bounds);
 
@@ -8854,7 +8862,7 @@ static boolean ui_mouse_focus_slot_target(
 
 		/* only the card's drawn rectangle focuses it: a touch zone that reaches into the gaps or out to the
 		frame's edge (a picker's, a strip's step zones) is for fingers, so a mouse over it changes nothing */
-		if (ui_mouse_radius == 0 &&
+		if (!ui_pointer_is_finger() &&
 			(!ui_carousel_card_rect(list, item, (point2d){0, 0}, &card) || x < card.x0 || x >= card.x1))
 			return FALSE;
 		/* a strip on its way somewhere keeps its window: a card outside it is drawn, but taking focus would
@@ -8865,13 +8873,6 @@ static boolean ui_mouse_focus_slot_target(
 		ui_mouse_give_focus(list);
 		if (item < 0 || item >= count)
 			return TRUE;
-		if (halo_ui_carousel_focus_in_window(item, first, count) != item)
-		{
-			first = halo_ui_carousel_clamp_first(item < first ? item : item - 2, count);
-			state->first = state->binding_first = first;
-			halo_ui_drag_glide(&state->drag, first * HALO_UI_CAROUSEL_PITCH);
-			ui_carousel_rebind(list);
-		}
 		ui_carousel_focus(list, item, first);
 		return TRUE;
 	}
@@ -9962,7 +9963,7 @@ static short menu_title_touch_shift(
 {
 	long reach, safe_left, scale_x = 1, helmet_left, needed;
 
-	if (ui_mouse_radius <= 0 || !clip || !menu_title_icon(widget, picture))
+	if (!ui_pointer_is_finger() || !clip || !menu_title_icon(widget, picture))
 		return 0;
 	reach = MAX(ui_redraw_touch_target_units(), 32);
 	safe_left = ui_widget_safe_left(clip->x0);

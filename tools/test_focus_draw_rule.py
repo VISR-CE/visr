@@ -22,6 +22,8 @@ LIST_RULE = "ui_list_child_draws_focus"
 
 # functions that read the pointer kind for something other than drawing focus (touch wording, the touch legend, whether
 # the carousel shows its two arrows)
+FINGER_CHECK = "ui_pointer_is_finger"
+
 NOT_FOCUS = {"ui_touch_disc_text", "ui_widget_port_postgame_legend", "ui_carousel_arrow_bounds"}
 
 
@@ -100,6 +102,11 @@ def pointer_violations(source):
         name = enclosing_function(source, match.start())
         if name not in NOT_FOCUS | {RULE}:
             found.append((source.count("\n", 0, match.start()) + 1, name))
+    # the per-event finger-or-mouse check (the contact radius) is one helper, never a second record of the kind
+    for match in re.finditer(r"ui_mouse_radius\s*(?:<=|>=|==|!=|<|>)\s*0", source):
+        name = enclosing_function(source, match.start())
+        if name != FINGER_CHECK:
+            found.append((source.count("\n", 0, match.start()) + 1, name))
     return found
 
 
@@ -146,6 +153,7 @@ def test_the_scan_finds_each_kind_of_bypass():
          "item == saved_selected, item == saved_selected);"),
         ("engine", "if (ui_list_child_draws_focus(widget, child))\n\t\t{\n\t\t\tif (child->animation.number_of_sprite_frames == 2)",
          "if (child == widget->focused_child)\n\t\t{\n\t\t\tif (child->animation.number_of_sprite_frames == 2)"),
+        ("engine", "if (!ui_pointer_is_finger() &&\n", "if (ui_mouse_radius == 0 &&\n"),
         ("engine", "ui_list_child_draws_focus(widget, child) : child == widget->focused_child;",
          "child == widget->focused_child : child == widget->focused_child;"),
     ]
