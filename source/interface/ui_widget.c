@@ -7515,6 +7515,45 @@ void ui_widget_port_bar_dim(
 		glyph->alpha_modifier = dim ? 0.45f : 1.0f;
 }
 
+/* port: whether a widget, or one inside it, has a handler that does something for the A button (event type 0, the
+menus' "a"); with `shown`, only widgets that are shown count (a shown widget inside a hidden one is not shown) */
+static boolean ui_bar_select_target(
+	struct widget_instance *widget,
+	boolean shown)
+{
+	struct ui_widget_definition *definition = ui_widget_definition_get(widget->definition_tag_index);
+	struct ui_widget_event_handler_reference *handlers = definition->event_handlers.address;
+	struct widget_instance *child;
+	long index;
+
+	if (shown && !widget->visible)
+		return FALSE;
+	for (index = 0; index < definition->event_handlers.count; index++)
+		if (handlers[index].event_type == 0 && handlers[index].flags)
+			return TRUE;
+	for (child = widget->child; child; child = child->next)
+		if (ui_bar_select_target(child, shown))
+			return TRUE;
+	return FALSE;
+}
+
+/* port: a legend never offers an action that cannot happen. A bar's select action sends A to the focused widget;
+when the focus is in a list whose items take A and none of them is shown (a list with no items: a map kind with no
+maps, a browser with no games), there is nothing to select, and the action is not drawn on any input. A list none
+of whose widgets takes A by a handler (a list of settings rows) is not judged here, nor a focus outside any list. */
+static boolean ui_bar_select_empty(
+	struct widget_instance *action)
+{
+	struct widget_instance *widget = action, *list = NULL;
+
+	while (widget->parent)
+		widget = widget->parent;
+	for (; widget; widget = widget->focused_child)
+		if (widget->type == _ui_widget_type_column_list)
+			list = widget;
+	return list && ui_bar_select_target(list, FALSE) && !ui_bar_select_target(list, TRUE);
+}
+
 static boolean ui_touch_legend_suppressed(struct widget_instance *widget)
 {
 	short button = ui_mouse_key_button(widget);
@@ -7528,8 +7567,12 @@ static boolean ui_touch_legend_suppressed(struct widget_instance *widget)
 	/* a bar's action (the menus' data says its slot and scope): on touch, select is a tap on the item and back is
 	the title's chevron, so neither is drawn; a screen-wide action is */
 	if (meta->role == HALO_MENU_ROLE_BAR_ACTION)
+	{
+		if (meta->scope == HALO_MENU_SCOPE_SELECT && ui_bar_select_empty(widget))
+			return TRUE;
 		return (meta->scope == HALO_MENU_SCOPE_SELECT || meta->scope == HALO_MENU_SCOPE_BACK) &&
 			controller_glyph_hidden(owner, ui_bar_slot_button(meta->slot)) != 0;
+	}
 	if (button != _gamepad_analog_button_a && button != _gamepad_analog_button_b &&
 		button != _gamepad_analog_button_x) return FALSE;
 	name = tag_get_name(widget->definition_tag_index);
