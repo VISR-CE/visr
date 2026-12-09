@@ -3192,8 +3192,9 @@ static wchar_t const *map_words_string(char const *disc_list, char const *our_li
 
 /* The description of a map of a kind, "" when it has none. A campaign level's is the text LOAD LEVEL's card shows,
 read from the card's own string list (MAP_WORDS_CAMPAIGN_LIST is the list of the card's description widget); a
-multiplayer map's is the first lines of the disc's map screen text; a custom campaign map's is its own description
-file's, when it has one; a custom multiplayer map has its facts line alone. Nothing here is written for a map. */
+multiplayer map's is the first lines of the disc's map screen text; a custom map's, campaign or multiplayer, is its
+own description file's (the <name>.txt beside the map, its author's words), and a custom map without one has its
+facts line alone. Nothing here is written for a map. */
 #define MAP_WORDS_CAMPAIGN_LIST "ui\\shell\\main_menu\\solo_level_select\\map_data"
 #define MAP_WORDS_CAMPAIGN_OUR_LIST "pc\\xbox\\main_menu\\solo_level_select\\map_data"
 #define MAP_WORDS_MULTIPLAYER_LIST "ui\\shell\\main_menu\\multiplayer_type_select\\mp_map_select\\map_data"
@@ -3212,6 +3213,7 @@ static void map_words(int kind, short entry, short display, wchar_t *text, short
 		string = map_words_string(MAP_WORDS_MULTIPLAYER_LIST, MAP_WORDS_MULTIPLAYER_OUR_LIST, display);
 		break;
 	case MAP_KIND_CUSTOM_SINGLEPLAYER:
+	case MAP_KIND_CUSTOM_MULTIPLAYER:
 		string = custom_edition_maps_own_description(display);
 		break;
 	default:

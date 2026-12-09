@@ -155,7 +155,9 @@ struct custom_edition_maps_globals
 static struct custom_edition_maps_globals custom_edition_maps_globals;
 
 /* for a map without a description file */
+/* probe-region: default description */
 static wchar_t const default_description[] = L"Halo Custom\r\nEdition map";
+/* probe-region-end: default description */
 
 /* ---------- private code */
 

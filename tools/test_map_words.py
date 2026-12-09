@@ -2,8 +2,8 @@
 "map words" region).
 
 A campaign level shows the words LOAD LEVEL's card shows, read from the card's own string list, never from a copy
-written for this screen; a multiplayer map shows the first lines of the disc's map screen text; a custom campaign map
-shows its own description file's words when it has one; a custom multiplayer map shows none. The disc's words are
+written for this screen; a multiplayer map shows the first lines of the disc's map screen text; a custom map, campaign
+or multiplayer, shows its own description file's words (the `<name>.txt` beside it) and none without one. The disc's words are
 broken into short lines for a narrow card, some inside a word ("Cove-" over "nant"), so they are flowed into one line
 that the text box wraps in its own width.
 
@@ -112,10 +112,11 @@ int main(void)
         expect(MAP_KIND_MULTIPLAYER, 3, (short)(sizeof(multiplayer) / sizeof(multiplayer[0])), L"");
         expect(MAP_KIND_MULTIPLAYER, 3, NONE, L"");
     }
-    /* a custom campaign map: its own file's words, or none; a custom multiplayer map: none */
+    /* a custom map, campaign or multiplayer: its own file's words, or none */
     expect(MAP_KIND_CUSTOM_SINGLEPLAYER, 0, 30, L"Hold the ridge against the Flood.");
     expect(MAP_KIND_CUSTOM_SINGLEPLAYER, 1, 31, L"");
-    expect(MAP_KIND_CUSTOM_MULTIPLAYER, 0, 30, L"");
+    expect(MAP_KIND_CUSTOM_MULTIPLAYER, 0, 30, L"Hold the ridge against the Flood.");
+    expect(MAP_KIND_CUSTOM_MULTIPLAYER, 1, 31, L"");
     /* the flow: breaks of every kind, a word put back together, a compound's hyphen kept, a dash kept */
     {
         wchar_t text[MAP_WORDS_LENGTH];
@@ -224,3 +225,49 @@ def test_the_line_is_inside_the_band_and_every_stock_description_fits_it_whole()
         lines, complete = menu_text_metrics.layout(font, text, width, True)
         assert complete and len(lines) <= g.MAP_GRID_INFO_WORDS_LINES, (text, lines)
         assert menu_text_metrics.box_fits(font, text, width, height), text
+
+
+OWN_DESCRIPTION = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+typedef int boolean;
+#define NONE -1
+#define csmemcmp memcmp
+struct custom_edition_map { wchar_t description[128]; };
+%(default)s
+/* maps by display index: 0 has its author's file, 1 has none (the default words), 2 is a campaign level listed as
+a co-op map, and there is no map 3 */
+static struct custom_edition_map maps[3] = { { L"Two bases \r\nin a canyon." }, { L"Halo Custom\r\nEdition map" },
+    { L"A level's words" } };
+static struct custom_edition_map *custom_edition_map_get(short index) { return index >= 0 && index < 3 ? &maps[index] : NULL; }
+static short campaign_level_get(short index) { return index == 2 ? 4 : NONE; }
+/* PRODUCTION */
+%(function)s
+int main(void)
+{
+    assert(!wcscmp(maps[1].description, default_description));
+    assert(custom_edition_maps_own_description(0) == maps[0].description);
+    assert(!custom_edition_maps_own_description(1));
+    assert(!custom_edition_maps_own_description(2));
+    assert(!custom_edition_maps_own_description(3) && !custom_edition_maps_own_description(NONE));
+    printf("own description: ok\n");
+    return 0;
+}
+"""
+
+
+def test_a_custom_maps_own_description_is_its_file_and_never_the_default_words(tmp_path):
+    """The words SELECT MAP shows for a custom map are the ones its author put in `<name>.txt`: a map without the
+    file (which carries the default "Halo Custom Edition map") and a campaign level listed among the co-op maps have
+    none, so the line is never filled with words nobody wrote for the map."""
+    from probekit import cc, source
+
+    maps = ROOT / 'port/linux/game/custom_edition_maps.c'
+    text = OWN_DESCRIPTION % {'default': source.region(maps, 'default description'),
+                              'function': source.function(maps, 'custom_edition_maps_own_description')}
+    probe, binary = tmp_path / 'own_description.c', tmp_path / 'own_description'
+    probe.write_text(text)
+    cc.build([probe], output=binary, extra_warnings=True, sanitize=True)
+    subprocess.run([str(binary)], check=True)
