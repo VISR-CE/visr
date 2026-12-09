@@ -26,6 +26,7 @@ Conventions carried over from the Xbox:
 */
 
 #include "xgpu.h"
+#include "../../runtime/generic_key_mark.h"
 #include "hdr_light.h"
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
 #include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
@@ -5888,7 +5889,7 @@ typedef char observation_pixel_size_assert[sizeof(struct nv2a_pixel_shader_key) 
 #endif
 
 /* display.shader_library: a base key's source (no extended field set, so its size is the base size) goes to the
-Metal backend headed by a comment that carries the key's bytes, and the backend makes the shader from its generic
+Metal backend headed by a comment that carries the key's bytes (generic_key_mark.h), and the backend makes the shader from its generic
 library instead of compiling the source where the library covers the key (gpu_metal.m's generic_key_parse). The
 key travels in the source so that the backend interface keeps its shape. Not with the debug
 dialects, whose shaders differ from the key's. */
@@ -5902,18 +5903,18 @@ static int shader_library_wanted(const struct nv2a_pixel_shader_key *key)
 	return wanted && nv2a_pixel_shader_key_size(key) == SHADER_RECORD_KEY_BASE_SIZE;
 }
 
-static char *shader_library_mark(char *source, const struct nv2a_pixel_shader_key *key)
+/* a copy of the source headed by the key's mark (generic_key_mark.h), for the backend only (dumps keep the plain
+source); 0 if there is no memory for it, and the plain source compiles as ever */
+static char *shader_library_mark(const char *source, const struct nv2a_pixel_shader_key *key)
 {
-	static const char mark[] = "/* generic-key ";
-	size_t size = sizeof(mark) - 1 + 2 * SHADER_RECORD_KEY_BASE_SIZE + 4 + strlen(source) + 1;
-	char *marked = malloc(size);
-	char *out = marked + sprintf(marked, "%s", mark);
-	unsigned long index;
+	size_t length = strlen(source) + 1;
+	char *marked = malloc(GENERIC_KEY_MARK_SIZE + length);
 
-	for (index = 0; index < SHADER_RECORD_KEY_BASE_SIZE; index++)
-		out += sprintf(out, "%02x", ((const unsigned char *)key)[index]);
-	sprintf(out, " */\n%s", source);
-	free(source);
+	if (marked)
+	{
+		generic_key_mark_write(marked, (const unsigned char *)key);
+		memcpy(marked + GENERIC_KEY_MARK_SIZE, source, length);
+	}
 	return marked;
 }
 
@@ -5942,7 +5943,7 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	unsigned long hash, index;
 	struct fragment_entry **bucket;
 	struct fragment_entry *entry;
-	char *source;
+	char *source, *marked;
 
 	for (index = 0; index < RECENT_FRAGMENT_COUNT; index++)
 	{
@@ -5971,9 +5972,9 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	entry->hash = hash;
 	entry->key = *key;
 	source = nv2a_pixel_shader_translate(&shader_dialect, key);
-	if (source && shader_library_wanted(key))
-		source = shader_library_mark(source, key);
-	entry->shader = source ? gpu_shader_create(pixel_shader_stage(key), source) : 0;
+	marked = source && shader_library_wanted(key) ? shader_library_mark(source, key) : 0;
+	entry->shader = source ? gpu_shader_create(pixel_shader_stage(key), marked ? marked : source) : 0;
+	free(marked);
 	/* once per key (the entry keeps the failure): its draws are skipped from now on, so say which key */
 	if (!entry->shader)
 		platform_log("SHADER COMPILE FAILED: pixel key hash 0x%08lx (light_visibility %u, traced_shadow %u, "

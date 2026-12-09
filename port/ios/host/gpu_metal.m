@@ -40,6 +40,7 @@ but never returns to its run loop, which would otherwise drain them.
 #include "hdr_light.h"
 #include "scene_readback.h"
 #include "generic_constants.h"
+#include "../../runtime/generic_key_mark.h"
 #include "ios_host.h"
 #include "metal_state_cache.h"
 #include "metal_scene_park.h"
@@ -2691,7 +2692,8 @@ fragment_shader_get), and the shader is made by specializing the library's funct
 source is not compiled. A key the function does not cover, or a function that cannot be made, compiles its
 source as ever. One library file for each pixel math mode (shaders/build_library.sh), since a library keeps the
 mode it was compiled with. */
-#define GENERIC_KEY_MARK "/* generic-key "
+_Static_assert(GENERIC_PIXEL_KEY_SIZE == SHADER_RECORD_KEY_BASE_SIZE,
+	"the generic function's key is not a base key (generic_constants.h, shader_record.h)");
 static id<MTLLibrary> generic_library;
 /* what this launch made each way (pixel shaders and their exact-border variants) and the seconds its threads
 spent, summed over the workers: the experiment's own count, logged after each warm (generic_log) */
@@ -2727,20 +2729,8 @@ static id<MTLLibrary> generic_library_get(void)
 /* the key a source's first line carries, if it does and the library covers it */
 static BOOL generic_key_parse(const char *source, uint8_t key[GENERIC_PIXEL_KEY_SIZE])
 {
-	const char *digits = source + sizeof(GENERIC_KEY_MARK) - 1;
-	int index;
-
-	if (strncmp(source, GENERIC_KEY_MARK, sizeof(GENERIC_KEY_MARK) - 1))
-		return NO;
-	for (index = 0; index < GENERIC_PIXEL_KEY_SIZE; index++)
-	{
-		unsigned value;
-
-		if (sscanf(digits + 2 * index, "%2x", &value) != 1)
-			return NO;
-		key[index] = (uint8_t)value;
-	}
-	return generic_pixel_covers(key, GENERIC_PIXEL_KEY_SIZE) && generic_library_get() != nil;
+	return generic_key_mark_read(source, key) && generic_pixel_covers(key, GENERIC_PIXEL_KEY_SIZE) &&
+		generic_library_get() != nil;
 }
 
 /* the library's function for a key, with the stages in exact (a mask) rebuilding their border colors; nil,
