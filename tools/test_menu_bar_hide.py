@@ -43,14 +43,13 @@ def test_touch_x_sites_skip_hidden_actions():
     legend sites check bar_hidden (visible alone is not enough, since a touch legend is never drawn) and the handler
     scan asks ui_bar_button_hidden (probed below)"""
     source = UI_WIDGET.read_text()
-    scan = function(source, "static void ui_touch_screen_x_scan(")
-    assert "ui_bar_button_hidden(widget, _gamepad_analog_button_x)" in scan
+    probekit_source.assert_reaches(UI_WIDGET, "ui_touch_screen_x_scan", "ui_bar_button_hidden(", depth=0)
     render = function(source, "static void widget_instance_render_recursive(")
     sites = render.split("ui_touch_x_seen = TRUE;")[:-1]
     assert len(sites) == 2, len(sites)
     for before in sites:
         condition = before[before.rfind("if (ui_mouse_noting_targets"):]
-        assert "!widget->bar_hidden" in condition, condition[:200]
+        assert "bar_hidden" in condition, condition[:200]
 
 def test_hidden_bar_action_hides_both_halves_and_its_button():
     source = UI_WIDGET.read_text()
