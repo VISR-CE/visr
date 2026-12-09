@@ -285,12 +285,12 @@ def test_chip_parts_are_found_by_role():
                 assert part.get('chip_part'), part.get('name')
                 for inner in part.findall('child'):
                     assert widgets[inner.get('widget')].get('chip_part'), inner.get('widget')
-    text = source.mask(source.read(ROOT / 'port/linux/game/menu_functions.c'), strings=False)
-    body = text[text.index('static void chip_row_update('):]
-    body = body[:body.index('\n}\n')]
+    path = ROOT / 'port/linux/game/menu_functions.c'
+    source.assert_reaches(path, 'chip_row_update', 'chip_part_of(', depth=0)
+    body = source.reach(path, 'chip_row_update', depth=0)['chip_row_update']
     # the row's members are walked in order (their order is the tabs' order); a member's parts are looked up by role
     walked = set(re.findall(r'(\w+)\s*->\s*(?:next|child)\b', body))
-    assert 'chip_part_of(' in body and walked <= {'row', 'member'}, ('chip parts found by position', walked)
+    assert walked <= {'row', 'member'}, ('chip parts found by position', walked)
 
 
 # ---------- one chip style: no screen draws a chip its own way
