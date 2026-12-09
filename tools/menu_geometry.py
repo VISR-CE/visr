@@ -11,6 +11,7 @@ draws a row's dropdown chevron with them).
 from __future__ import annotations
 
 import math
+import re
 import argparse
 from pathlib import Path
 import sys
@@ -150,7 +151,10 @@ CHIP_POSITIONS = ('solo', 'left', 'mid', 'right')
 # the art's frames: rest (the bar), selected (the focus fill; its caption is the white one), focused (the bar with the
 # focus outline, as a focused menu row's), selected and focused (the focus fill with the focus outline), disabled (the
 # rest; a lone chip's outline in DISABLED_OUTLINE). The outline means focus; the fill and the white caption, selected.
-CHIP_FRAMES, CHIP_FRAME_DISABLED = 5, 4
+CHIP_FRAMES = 5
+# the disabled frame's index is the runtime's (halo_ui_chip_row.h), the one definition code draws with
+CHIP_FRAME_DISABLED = int(re.search(r'#define\s+HALO_UI_CHIP_FRAME_DISABLED\s+(\d+)',
+                                    (ROOT / 'port/runtime/include/halo_ui_chip_row.h').read_text()).group(1))
 assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the chip art'
 # Each chip row's members: (leaf, caption, max_count). A caption with "{count}" shows a count filled in by code, never
 # more than max_count, and is measured with it. Captions are the English text of the catalog (tools/menu_catalog.py).
@@ -330,7 +334,6 @@ HEADER_VALUES = (
     ('MENU_BROWSER_ROWS', BROWSER_ROWS, "the server browser's visible rows, one joined panel outline for each"),
     ('MENU_BROWSER_PICTURE_WIDTH', BROWSER_PICTURE_TEXTURE[0], "the server browser's map picture, whole (2:1)"),
     ('MENU_BROWSER_PICTURE_HEIGHT', BROWSER_PICTURE_TEXTURE[1], "the server browser's map picture, whole (2:1)"),
-    ('MENU_CHIP_FRAME_DISABLED', CHIP_FRAME_DISABLED, "a chip's disabled frame (rest 0, selected 1, focused + 2)"),
     ('MENU_DISABLED_TEXT', '0x' + DISABLED_TEXT[1:].upper(), "a disabled chip's caption (RGB)"),
 )
 

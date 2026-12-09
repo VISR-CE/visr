@@ -39,7 +39,6 @@
 #define MENU_BROWSER_ROWS           6 /* the server browser's visible rows, one joined panel outline for each */
 #define MENU_BROWSER_PICTURE_WIDTH  512 /* the server browser's map picture, whole (2:1) */
 #define MENU_BROWSER_PICTURE_HEIGHT 256 /* the server browser's map picture, whole (2:1) */
-#define MENU_CHIP_FRAME_DISABLED    4 /* a chip's disabled frame (rest 0, selected 1, focused + 2) */
 #define MENU_DISABLED_TEXT          0x7B8794 /* a disabled chip's caption (RGB) */
 
 #endif
