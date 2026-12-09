@@ -40,5 +40,30 @@
 #define MENU_BROWSER_PICTURE_WIDTH  512 /* the server browser's map picture, whole (2:1) */
 #define MENU_BROWSER_PICTURE_HEIGHT 256 /* the server browser's map picture, whole (2:1) */
 #define MENU_DISABLED_TEXT          0x7B8794 /* a disabled chip's caption (RGB) */
+#define MENU_K12_LEFT               24 /* the game lobby (K12) */
+#define MENU_K12_RIGHT              616 /* the game lobby (K12) */
+#define MENU_K12_STRIP_Y            78 /* the game lobby (K12) */
+#define MENU_K12_STRIP_HEIGHT       66 /* the game lobby (K12) */
+#define MENU_K12_STATUS_RIGHT       606 /* the game lobby (K12) */
+#define MENU_K12_STATUS_WIDTH       200 /* the game lobby (K12) */
+#define MENU_K12_PANEL_TOP          152 /* the game lobby (K12) */
+#define MENU_K12_PANEL_BOTTOM       400 /* the game lobby (K12) */
+#define MENU_K12_TEAM_WIDTH         292 /* the game lobby (K12) */
+#define MENU_K12_RED_X              24 /* the game lobby (K12) */
+#define MENU_K12_BLUE_X             324 /* the game lobby (K12) */
+#define MENU_K12_HEADER_HEIGHT      32 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_INSET        8 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_TOP          186 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_PITCH        26 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_HEIGHT       24 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_ROWS         8 /* the game lobby (K12) */
+#define MENU_K12_TEAM_ENTRY_WIDTH   276 /* the game lobby (K12) */
+#define MENU_K12_COLUMN_GAP         8 /* the game lobby (K12) */
+#define MENU_K12_TEAM_COLUMN_WIDTH  134 /* the game lobby (K12) */
+#define MENU_K12_FFA_COLUMNS        3 /* the game lobby (K12) */
+#define MENU_K12_FFA_COLUMN_GAP     9 /* the game lobby (K12) */
+#define MENU_K12_FFA_COLUMN_WIDTH   186 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_POOL         32 /* the game lobby (K12) */
+#define MENU_K12_TAG_WIDTH          34 /* the game lobby (K12) */
 
 #endif
