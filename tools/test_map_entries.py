@@ -9,7 +9,7 @@ offers (halo_ui_map_tabs.h, probed in tools/test_chip_rows.py) and the step afte
   from nowhere.
 - After a map, by entry: a host's multiplayer map goes on to the host's gametypes; split screen's to split screen's
   own; a campaign map lists the difficulties, after which a host's is set up as co-op and goes to Server Setup, and
-  the custom campaign entry's is played alone.
+  the custom campaign entry's goes to the game's own SELECT DIFFICULTY screen, as LOAD LEVEL does.
 - The entry goes with its open and nothing else: an open that fails leaves no mark, so the next visit (a host's CREATE)
   opens as itself."""
 from pathlib import Path
@@ -71,8 +71,8 @@ static void map_tabs_map_chosen(short kind, short entry) { (void)kind; (void)ent
 static char const *main_get_solo_level_name(short level) { (void)level; return "levels\\a10\\a10"; }
 static char const *custom_map_level_name(short kind, short entry) { (void)kind; (void)entry; return "custom_maps\\immure"; }
 static boolean campaign_profile(short controller, struct player_profile *profile) { (void)controller; (void)profile; return TRUE; } /* fake: a profile */
-static void campaign_start(char const *map_name, short difficulty, short controller)
-{ (void)map_name; (void)controller; started = difficulty; }
+static void campaign_select_map(char const *map_name, short controller)
+{ (void)controller; started = map_name != NULL; } /* fake: the map the game's own difficulty screen starts */
 static boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty)
 { (void)map_name; coop = difficulty; return TRUE; } /* fake: the co-op game set up */
 static boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *deleted)
@@ -115,11 +115,10 @@ int main(void)
     assert(choose(HALO_MAP_TABS_HOST, MAP_KIND_SINGLEPLAYER, MAP_STEP_DIFFICULTIES, 3) && coop == 3 && started == -1);
     assert(opened && !strcmp(opened, SERVER_SETUP_NAME));
     assert(choose(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_STEP_DIFFICULTIES, 1) && coop == 1);
-    /* the custom campaign entry's: played alone, at the difficulty chosen, nothing opened, no co-op */
-    assert(!choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_STEP_MAPS, 0) &&
-        stepped == MAP_STEP_DIFFICULTIES);
-    assert(!choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_STEP_DIFFICULTIES, 3));
-    assert(started == 3 && coop == -1 && opened == NULL);
+    /* the custom campaign entry's: its map is the game's, then the game's own SELECT DIFFICULTY screen (which starts it
+    alone) opens; no difficulty list of ours, no co-op */
+    assert(choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_STEP_MAPS, 0) && stepped == -1);
+    assert(started == 1 && coop == -1 && opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME));
     printf("map entries: ok\n");
     return 0;
 }
@@ -263,3 +262,26 @@ def test_the_reserved_index_ranges_never_meet(tmp_path=None):
         for (name, _), line, (_, following) in zip(DISPLAY_RANGES, lines, DISPLAY_RANGES[1:]):
             moved = header.replace(line, f'#define HALO_DISPLAY_{name}_FIRST ({following} - 1)\n')
             assert not compiles(moved, f'moved_{name.lower()}'), f'{name} moved onto the next range still compiles'
+
+
+def test_every_campaign_start_reaches_the_games_one_difficulty_screen():
+    """Class: one question (which difficulty) asked by two screens. LOAD LEVEL opens the game's SELECT DIFFICULTY
+    after a level; the custom campaign entry opens that same screen by name, and nothing of ours draws or answers a
+    difficulty list for a solo start (the host's co-op alone keeps ours, since its next screen is Server Setup)."""
+    import re
+
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    disc = (ROOT / 'tools/menu_sources/main_menu.xml').read_text()
+    screen = re.search(r'#define DIFFICULTY_SCREEN_NAME "([^"]+)"', source).group(1).replace('\\\\', '/')
+    assert screen.replace('ui/shell/', '') in disc.replace('\\', '/') or screen.split('/')[-1] in disc
+    assert source.count('DIFFICULTY_SCREEN_NAME') == 2  # the define and the one open
+
+
+def test_the_ad_hoc_solo_difficulty_list_is_gone():
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    assert 'campaign_start' not in source
+    region = source[source.index('/* probe-region: map choose */'):source.index('/* probe-region-end: map choose */')]
+    assert 'HALO_MAP_TABS_CUSTOM_CAMPAIGN' in region
+    difficulties = region[region.index('if (map_list.step == MAP_STEP_DIFFICULTIES)'):]
+    difficulties = difficulties[:difficulties.index('/* (a multiplayer map')]
+    assert 'CUSTOM_CAMPAIGN' not in difficulties and 'campaign_profile' not in difficulties

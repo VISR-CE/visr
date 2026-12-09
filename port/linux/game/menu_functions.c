@@ -954,17 +954,12 @@ static boolean campaign_profile(short controller, struct player_profile *profile
 	return TRUE;
 }
 
-/* plays the map alone, at the difficulty (a saved game in it goes on: main.c's main_new_map, if its difficulty is
-this one) */
-static void campaign_start(char const *map_name, short difficulty, short controller)
+/* the map a solo game is played in, for the game's SELECT DIFFICULTY screen to start */
+static void campaign_select_map(char const *map_name, short controller)
 {
 	if (player_spawn_count < 2)
 		player_ui_set_single_player_local_player_controller(0, controller);
 	main_set_map_name(map_name);
-	main_set_difficulty(difficulty);
-	game_connection_set(0);
-	main_menu_switch_to_single_player();
-	player_ui_remember_player1_profile(TRUE);
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 }
 
@@ -3598,6 +3593,7 @@ static void map_list_update(struct widget_instance *list)
 }
 
 /* probe-region: map choose */
+#define DIFFICULTY_SCREEN_NAME "ui\\shell\\main_menu\\difficulty_select\\difficulty_select_list_screen"
 #define SPLIT_SCREEN_GAMETYPES_NAME "ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\gametype_select_screen_wrapper"
 
 /* "mp level select" (the list's OK): the map chosen, or a level's
@@ -3617,16 +3613,6 @@ static boolean map_list_choose(struct widget_instance *list, short controller, b
 		char const *map_name = map_list.kind == MAP_KIND_SINGLEPLAYER ? main_get_solo_level_name(map_list.level) :
 			custom_map_level_name(map_list.kind, map_list.level);
 
-		/* LOAD LEVEL's custom campaign: the map played alone at the difficulty chosen */
-		if (map_list.entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN)
-		{
-			struct player_profile profile;
-
-			if (!map_name || !campaign_profile(controller, &profile))
-				return campaign_fail();
-			campaign_start(map_name, chosen, controller);
-			return FALSE;
-		}
 		/* the co-op game set up, then Server Setup in the gametypes' place */
 		if (!ui_widget_port_cooperative_level_choose(map_name, chosen))
 			return campaign_fail();
@@ -3644,6 +3630,18 @@ static boolean map_list_choose(struct widget_instance *list, short controller, b
 		return TRUE;
 	}
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
+	/* LOAD LEVEL's custom campaign: the map is the game's, and the difficulty is asked by the game's own SELECT
+	DIFFICULTY screen (the one LOAD LEVEL opens after a level), which starts it alone */
+	if (map_list.entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN)
+	{
+		struct player_profile profile;
+		char const *map_name = custom_map_level_name(map_list.kind, chosen);
+
+		if (!map_name || !campaign_profile(controller, &profile))
+			return campaign_fail();
+		campaign_select_map(map_name, controller);
+		return ui_widget_port_open(list, DIFFICULTY_SCREEN_NAME, widget_deleted);
+	}
 	map_list.level = chosen;
 	map_step_open(list, MAP_STEP_DIFFICULTIES, (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1));
 	return FALSE;
