@@ -1,11 +1,12 @@
 """Flashlight shadow maps (light_visibility.h, the MAP path): the setting is a profile choice that only Enhanced keeps."""
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import source as probe_source  # noqa: E402
+from probekit import cc, source as probe_source  # noqa: E402
 
 KEY = "display.flashlight_shadows"
 
@@ -71,3 +72,60 @@ def test_light_map_shaders_are_flagged_by_their_key_not_their_text():
     capture = probe_source.body(ROOT / "port/ios/host/gpu_capture.c", "capture_shader_create")
     assert re.search(r"entry->stage\s*=\s*stage\s*;", capture)
     assert not re.search(r"\(\s*uint8_t\s*\)\s*stage\b", capture)
+
+
+LIGHTS = ROOT / "source/objects/object_lights.c"
+COUNT_PROBE = r'''
+typedef int boolean;
+#define FALSE 0
+#define TRUE 1
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define LIGHT_VISIBILITY_MAPS MAPS
+
+FUNCTION
+
+int main(void)
+{
+	/* positive control: Enhanced's value outside versus play draws maps, capped at the window's slots */
+	if (light_map_count_wanted(1, FALSE, TRUE, FALSE) != 1) return 1;
+	if (light_map_count_wanted(LIGHT_VISIBILITY_MAPS + 3, FALSE, TRUE, FALSE) != LIGHT_VISIBILITY_MAPS) return 2;
+	/* a profile value of 0 (Vision Pro), and the value Classic and Hardcore force */
+	if (light_map_count_wanted(0, FALSE, TRUE, FALSE) != 0) return 3;
+	if (light_map_count_wanted(CLASSIC, FALSE, TRUE, FALSE) != 0) return 4;
+	if (light_map_count_wanted(HARDCORE, FALSE, TRUE, FALSE) != 0) return 5;
+	/* player-versus-player draws none whatever the value */
+	if (light_map_count_wanted(1, TRUE, TRUE, FALSE) != 0) return 6;
+	if (light_map_count_wanted(4, TRUE, TRUE, FALSE) != 0) return 7;
+	return 0;
+}
+'''
+
+
+def _run_count_probe(tmp_path):
+    if not cc.available():
+        import pytest
+        pytest.skip("A C compiler is required")
+    modes = _read("port/linux/src/port_graphics_modes.h")
+    classic, hardcore = re.search(r'X\("%s", "([^"]*)", "([^"]*)"\)' % re.escape(KEY), modes).groups()
+    maps = re.search(r"LIGHT_VISIBILITY_MAPS = (\d+)", _read("port/linux/game/light_visibility.h")).group(1)
+    probe = tmp_path / "flashlight-map-count.c"
+    probe.write_text(COUNT_PROBE.replace("FUNCTION", probe_source.function(LIGHTS, "light_map_count_wanted")))
+    executable = tmp_path / "flashlight-map-count"
+    cc.build([probe], output=executable, std="c99", defines=[f"MAPS={maps}", f"CLASSIC={classic}",
+                                                               f"HARDCORE={hardcore}"])
+    return subprocess.run([str(executable)]).returncode
+
+
+def test_no_map_at_zero_in_classic_or_in_versus_play(tmp_path):
+    """The class: a path that runs while its setting says off. The window's map count is the one decision every map
+    draw follows (light_visibility_choose_maps), so with the profile at 0, the value Classic and Hardcore force, or a
+    player-versus-player game it is 0."""
+    assert probe_source.reach_contains(LIGHTS, "light_visibility_choose_maps", "light_map_count_wanted(", depth=1)
+    assert _run_count_probe(tmp_path) == 0
+
+
+def test_count_probe_fails_without_the_versus_check(tmp_path):
+    # negative control: without the player-versus-player check, a versus game would draw maps
+    with probe_source.mutating(LIGHTS, "|| player_versus_player ", ""):
+        assert _run_count_probe(tmp_path) != 0
+
