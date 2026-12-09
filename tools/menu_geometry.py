@@ -11,11 +11,13 @@ draws a row's dropdown chevron with them).
 from __future__ import annotations
 
 import math
+import re
 import argparse
 from pathlib import Path
 import sys
 
 import menu_text_metrics
+from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / 'port/linux/include/menu_geometry.h'
@@ -114,6 +116,14 @@ TITLE_RULE_GAP = 4  # the disc's own: its backdrop (xbox/bitmaps/gradient) draws
 TITLE_RULE_Y = TITLE_CAPS_BOTTOM + TITLE_RULE_GAP
 TITLE_RULE_LEGACY = 66  # where the rule was drawn before, touching the capitals
 BROWSER_CONTENT_SHIFT = TITLE_RULE_Y - TITLE_RULE_LEGACY
+# A chip's box is CHIP_HEIGHT tall (its tap area) and its art is drawn from CHIP_ART_TOP down (the chip row, below).
+CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
+# Where a chip row sits on every screen that has one: its chips' art is CHIP_ROW_MARGIN under the title's rule, and
+# the screen's content starts CHIP_ROW_MARGIN under the art, so the row has the same gap above it as below it. The
+# chip row (xbox_menus.chip_row) places its chips at CHIP_ROW_Y itself; a screen takes CHIP_ROW_CONTENT_TOP for its content's top.
+CHIP_ROW_MARGIN = 6
+CHIP_ROW_Y = TITLE_RULE_Y + CHIP_ROW_MARGIN - CHIP_ART_TOP
+CHIP_ROW_CONTENT_TOP = CHIP_ROW_Y + CHIP_HEIGHT + CHIP_ROW_MARGIN
 BROWSER_ROW_PITCH, BROWSER_ROW_HEIGHT = 46, 43
 # The server browser's rows are tabs, as the gametype editor's: the tab (BROWSER_TAB_WIDTH wide) is outlined all around
 # and the chosen game's reaches BROWSER_TAB_REACH, over the detail panel's left border, in the panel's own fill, so
@@ -127,17 +137,96 @@ BROWSER_BORDER = 2  # the joined outline's stroke: the disc's own panel outline 
 BROWSER_ROWS = 6
 BROWSER_TAB_WIDTH, BROWSER_TAB_REACH = 270, 282
 BROWSER_PANEL_WIDTH, BROWSER_PANEL_RADIUS, BROWSER_TAB_RADIUS = 312, 9, 7
-BROWSER_PANEL_TOP = 110 + BROWSER_CONTENT_SHIFT
 BROWSER_DETAIL_HEIGHT = 273  # the panel's height: the six rows end at its bottom (the assert below)
-# The chips above the list (a tab each) and the FILTER toggle: name, art, x, width; one height and one y. Each draws
-# its outline from BROWSER_CHIP_ART_TOP down (a shorter bar than its box, so a tap lands above it) and its caption
-# sits at BROWSER_CHIP_LABEL_Y.
-BROWSER_CHIPS = (('browser_chip_all', 'chip_all', 24, 78), ('browser_chip_multiplayer', 'chip_multiplayer', 107, 144),
-                 ('browser_chip_coop', 'chip_coop', 256, 100), ('browser_filter', 'toggle', 442, 174))
-BROWSER_CHIP_HEIGHT, BROWSER_CHIP_ART_TOP = 54, 22
-BROWSER_CHIP_Y = 50 + BROWSER_CONTENT_SHIFT
-BROWSER_CHIP_LABEL_Y, BROWSER_CHIP_LABEL_HEIGHT = 29, 23
-assert BROWSER_CHIP_ART_TOP < BROWSER_CHIP_LABEL_Y < BROWSER_CHIP_HEIGHT, 'the caption sits inside the chip art'
+# The chip row above the list (BROWSER_CHIP_GROUPS, below): the right end of FILTER, its action.
+BROWSER_CHIP_RIGHT = 616
+# A chip row (the shared frame's optional row of tabs under the title, LAYOUTS.md "chip row"): tabs in groups, each
+# group with one selected tab, then trailing actions, which take the focus and A but are never selected. A chip's box
+# is CHIP_HEIGHT tall (its tap area); its art is drawn from CHIP_ART_TOP down and its caption sits at CHIP_LABEL_Y.
+# A chip is as wide as its caption in CHIP_FONT (with its widest count, for a caption that has one) plus CHIP_PADDING
+# on each side, rounded up to an even unit. A group is one segmented control: its chips touch inside one thin outline
+# (CHIP_GROUP_OUTLINE units of STANDARD_OUTLINE), each drawing its part of it by its place in the group
+# (chip_position: solo, left, mid or right). Groups and actions are CHIP_GROUP_GAP apart at least, and of two or more
+# groups the last ends at the row's right end (as the browser's FILTER does).
+CHIP_LABEL_Y, CHIP_LABEL_HEIGHT = 29, 23
+CHIP_FONT = 'ui\\small_ui'
+CHIP_PADDING, CHIP_GROUP_GAP = 9, 16
+CHIP_GROUP_OUTLINE, CHIP_FOCUS_OUTLINE = 1, 2
+CHIP_POSITIONS = ('solo', 'left', 'mid', 'right')
+# the art's frames: rest (the bar), selected (the focus fill; its caption is the white one), focused (the bar with the
+# focus outline, as a focused menu row's), selected and focused (the focus fill with the focus outline), disabled (the
+# rest; a lone chip's outline in DISABLED_OUTLINE). The outline means focus; the fill and the white caption, selected.
+CHIP_FRAMES = 5
+CHIP_ROW_HEADER = ROOT / 'port/runtime/include/halo_ui_chip_row.h'
+# the disabled frame's index is the runtime's (halo_ui_chip_row.h), the one definition code draws with
+CHIP_FRAME_DISABLED = int(probe_source.constant(CHIP_ROW_HEADER, 'HALO_UI_CHIP_FRAME_DISABLED'))
+# the most a count caption shows, the runtime's (halo_ui_chip_row.h) so the measured width and the code's cap agree
+CHIP_COUNT_MAX = int(probe_source.constant(CHIP_ROW_HEADER, 'HALO_UI_CHIP_COUNT_MAX'))
+assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the chip art'
+# Each chip row's members: (leaf, caption, max_count). A caption with "{count}" shows a count filled in by code, never
+# more than max_count, and is measured with it. Captions are the English text of the catalog (tools/menu_catalog.py).
+BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL {count}', CHIP_COUNT_MAX),
+                        ('browser_chip_multiplayer', 'MULTIPLAYER {count}', CHIP_COUNT_MAX),
+                        ('browser_chip_coop', 'CO-OP {count}', CHIP_COUNT_MAX)),)
+BROWSER_CHIP_ACTIONS = (('browser_filter', 'FILTER', None),)
+CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS)
+
+
+def chip_caption(caption, count):
+    """A chip's caption as drawn: its count, if it has one, filled in."""
+    return caption.replace('{count}', str(count)) if '{count}' in caption else caption
+
+
+def chip_width(caption, max_count=None):
+    """A chip's width: its caption with its widest count, plus the padding, rounded up to an even unit."""
+    if ('{count}' in caption) != (max_count is not None):
+        raise ValueError(f'{caption!r}: a caption with a count declares max_count, and only such a caption')
+    width = menu_text_metrics.text_width(CHIP_FONT, chip_caption(caption, max_count)) + 2 * CHIP_PADDING
+    return width + width % 2
+
+
+def chip_position(index, count):
+    """A chip's place in its group of `count` (an action is a group of one): the part of the group's outline it draws."""
+    if count == 1:
+        return 'solo'
+    return 'left' if index == 0 else 'right' if index == count - 1 else 'mid'
+
+
+def chip_places(x, groups, actions=(), right=None):
+    """Each member's (leaf, caption, max_count, x, width, group, position), left to right: the groups' tabs (group 0,
+    1, ...), each group's chips touching; then the actions (group None), each a chip alone, ending at `right` when it is
+    given, else after the last group. With `right` given, the last of two or more groups ends at `right` (or
+    CHIP_GROUP_GAP before the actions); the groups before it follow each other CHIP_GROUP_GAP apart."""
+    widths = [[chip_width(caption, max_count) for _, caption, max_count in members] for members in groups]
+    action_widths = [chip_width(caption, max_count) for _, caption, max_count in actions]
+    action_x = right - sum(action_widths) - CHIP_GROUP_GAP * (len(action_widths) - 1) if actions and right is not None \
+        else None
+    places = []
+    for group, members in enumerate(groups):
+        if group and right is not None and group == len(groups) - 1:
+            x = (action_x - CHIP_GROUP_GAP if action_x is not None else right) - sum(widths[group])
+        elif group:
+            x += CHIP_GROUP_GAP
+        for index, ((leaf, caption, max_count), width) in enumerate(zip(members, widths[group])):
+            places.append((leaf, caption, max_count, x, width, group, chip_position(index, len(members))))
+            x += width
+    x = action_x if action_x is not None else x + CHIP_GROUP_GAP
+    for (leaf, caption, max_count), width in zip(actions, action_widths):
+        places.append((leaf, caption, max_count, x, width, None, 'solo'))
+        x += width + CHIP_GROUP_GAP
+    return places
+
+
+# Every chip row the menus place, as chip_row() in tools/xbox_menus.py is called: (groups, actions, x, right)
+CHIP_ROWS = ()   # filled in below, once the rows' places are defined
+
+
+def chip_arts():
+    """Every chip art the menus use, (width, position): one bitmap each (xbox/chips/chip_<width>_<position>)."""
+    return sorted({(place[4], place[6]) for groups, actions, x, right in CHIP_ROWS
+                   for place in chip_places(x, groups, actions, right)})
+
+
 # A row's parts: the gametype icon, the player gauge, and the lock and big-game notice in the detail panel.
 BROWSER_ICON_SIZE, BROWSER_GAUGE_SIZE = 36, 42
 BROWSER_BIG_HEIGHT = 20
@@ -160,7 +249,8 @@ LOCK_COLOR = '#cfe8ff'
 GAUGE_TRACK, GAUGE_FILL = '#133e75', STANDARD_OUTLINE
 SCRIM_COLOR = '#030c1c'
 TEXT_WHITE = '#ffffff'
-assert BROWSER_PANEL_TOP + (BROWSER_ROWS - 1) * BROWSER_ROW_PITCH + BROWSER_ROW_HEIGHT == BROWSER_PANEL_TOP + BROWSER_DETAIL_HEIGHT, \
+TEXT_BLUE = '#ff2896ff'  # the HUD blue: an unselected chip's caption
+assert CHIP_ROW_CONTENT_TOP + (BROWSER_ROWS - 1) * BROWSER_ROW_PITCH + BROWSER_ROW_HEIGHT == CHIP_ROW_CONTENT_TOP + BROWSER_DETAIL_HEIGHT, \
     'the first and last rows reach the panel top and bottom: the joint merges their edges'
 assert BROWSER_LIST_X + BROWSER_TAB_WIDTH < BROWSER_PANEL_LEFT < BROWSER_LIST_X + BROWSER_TAB_REACH
 # The detail panel's preview, one set of numbers for the art, the widgets, the text and the pictures the engine loads.
@@ -171,7 +261,7 @@ assert BROWSER_LIST_X + BROWSER_TAB_WIDTH < BROWSER_PANEL_LEFT < BROWSER_LIST_X 
 # 1.5): the picture's top, left and right, the rows' left, and the pills' bottom. One number, so a layout change moves all.
 BROWSER_PANEL_INSET = 8
 BROWSER_PREVIEW_X = BROWSER_PANEL_LEFT + BROWSER_PANEL_INSET
-BROWSER_PREVIEW_Y = BROWSER_PANEL_TOP + BROWSER_PANEL_INSET
+BROWSER_PREVIEW_Y = CHIP_ROW_CONTENT_TOP + BROWSER_PANEL_INSET
 BROWSER_PREVIEW_WIDTH = BROWSER_PANEL_WIDTH - 2 * BROWSER_PANEL_INSET
 BROWSER_PREVIEW_HEIGHT = BROWSER_PREVIEW_WIDTH // 2  # the picture is 2:1
 assert BROWSER_PANEL_INSET > BROWSER_BORDER, 'the content clears the panel outline'
@@ -197,12 +287,15 @@ assert BROWSER_PREVIEW_WIDTH * BROWSER_PICTURE_TEXTURE[1] == BROWSER_PREVIEW_HEI
     'the preview shows the picture whole, at its own shape'
 assert BROWSER_NAME_Y + BROWSER_NAME_HEIGHT <= BROWSER_TYPE_Y + 1 and BROWSER_TYPE_Y + BROWSER_TYPE_HEIGHT \
     <= BROWSER_PREVIEW_Y + BROWSER_PREVIEW_HEIGHT, 'the name and the gametype line sit inside the scrim'
-assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + BROWSER_PANEL_INSET <= BROWSER_PANEL_TOP + BROWSER_DETAIL_HEIGHT, \
+assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + BROWSER_PANEL_INSET <= CHIP_ROW_CONTENT_TOP + BROWSER_DETAIL_HEIGHT, \
     'the pills keep the panel inset above its bottom edge'
 OWN_GEOMETRY_ROW_LISTS = {
     f'{_MP}/join_game/join_game_items_list': (BROWSER_ROW_PITCH, BROWSER_ROW_HEIGHT,
                                               'server browser: the approved mockup C list'),
 }
+
+
+CHIP_ROWS = ((BROWSER_CHIP_GROUPS, BROWSER_CHIP_ACTIONS, BROWSER_LIST_X, BROWSER_CHIP_RIGHT),)
 
 
 def bar_caption_room(slot):
@@ -249,6 +342,7 @@ HEADER_VALUES = (
     ('MENU_BROWSER_ROWS', BROWSER_ROWS, "the server browser's visible rows, one joined panel outline for each"),
     ('MENU_BROWSER_PICTURE_WIDTH', BROWSER_PICTURE_TEXTURE[0], "the server browser's map picture, whole (2:1)"),
     ('MENU_BROWSER_PICTURE_HEIGHT', BROWSER_PICTURE_TEXTURE[1], "the server browser's map picture, whole (2:1)"),
+    ('MENU_DISABLED_TEXT', '0x' + DISABLED_TEXT[1:].upper(), "a disabled chip's caption (RGB)"),
 )
 
 

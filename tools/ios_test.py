@@ -530,6 +530,9 @@ probe('menu-drag-probe', ['port/ios/tests/menu_drag_probe.c'],
 # the three-card carousel's nonwrapping window, centered peeks, controller glide, and tap behavior
 probe('menu-carousel-probe', ['port/ios/tests/menu_carousel_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/runtime/include'])
+# chip rows (the server browser's and the map pickers' tabs): widths, art, and the rules
+# (port/ios/tests/menu_chip_row_probe.c, which the test builds)
+run('python3', 'tools/test_chip_rows.py')
 # a look and pinch on the Vision Pro's menus: the ray to the menus' surface, the hand's travel, the picture fractions
 probe('menu-gaze-probe', ['port/ios/tests/menu_gaze_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host', '-Iport/linux/src',

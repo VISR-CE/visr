@@ -273,7 +273,7 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
     assert len(rows) == 6
     assert widgets['join_game_items_list'].get('visible_rows') == '6'
     assert [(int(c.get('x')), int(c.get('y'))) for c in rows] == [
-        (24, __import__('menu_geometry').BROWSER_PANEL_TOP + 46 * i) for i in range(6)]
+        (24, __import__('menu_geometry').CHIP_ROW_CONTENT_TOP + 46 * i) for i in range(6)]
     bitmaps = {b.get('name'): b for b in root.iter('bitmap')}
     for index in range(1, 7):
         row = widgets[f'server_item_{index}']
@@ -286,10 +286,13 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
         'browser_chip_all', 'browser_chip_multiplayer', 'browser_chip_coop', 'browser_filter']
     for key in ('browser_chip_all', 'browser_chip_multiplayer', 'browser_chip_coop', 'browser_filter'):
         assert widgets[key].get('height') == '54'
-        run = 'port browser filters open' if key == 'browser_filter' else 'port browser chip select'
-        assert widgets[key].find('on[@event="a"][@run="%s"]' % run) is not None
+        # (the type tabs are the chip row's tabs, chosen by their place; FILTER is its action)
+        run, chip = ('port browser filters open', 'action') if key == 'browser_filter' else ('port chip select', 'tab 0')
+        assert widgets[key].find('on[@event="a"][@run="%s"]' % run) is not None and widgets[key].get('chip') == chip
+    assert widgets['browser_chips'].get('chip_row').endswith('/join_game_items_list')
+    assert widgets['browser_detail'].get('panel') == 'detail'
     panel = widgets['browser_detail']
-    assert (panel.get('left'), panel.get('top'), panel.get('width'), panel.get('height')) == ('304', str(__import__('menu_geometry').BROWSER_PANEL_TOP), '312', '273')
+    assert (panel.get('left'), panel.get('top'), panel.get('width'), panel.get('height')) == ('304', str(__import__('menu_geometry').CHIP_ROW_CONTENT_TOP), '312', '273')
     assert all(len(name.rsplit('/', 1)[-1]) <= 31 for name in widgets)
     assert widgets['browser_connection_status'].get('height') == str(__import__('menu_geometry').BROWSER_DETAIL_LINE)
     assert widgets['join_game_screen'].get('type') == 'column_list'
@@ -299,7 +302,7 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
     content = widgets['browser_detail_content']
     assert content.get('flags') == 'no_focused_child'
     assert (content.get('left'), content.get('top'), content.get('width'), content.get('height')) == (
-        '304', str(__import__('menu_geometry').BROWSER_PANEL_TOP), '312', '273')
+        '304', str(__import__('menu_geometry').CHIP_ROW_CONTENT_TOP), '312', '273')
     names = {c.get('widget').rsplit('/', 1)[-1] for c in content.findall('child')}
     assert {'lobby_map_pic', 'replay_level_right_pic', 'browser_connection_status',
             'browser_rules_label', 'browser_detail_rules', 'browser_detail_name'} <= names
@@ -403,7 +406,7 @@ def test_browser_actions_are_a_bar_and_the_list_takes_only_its_own_keys():
     rows = widgets['join_game_items_list']
     assert rows.find('on[@event="up"][@run="port browser rows up"]') is not None
     assert rows.find('on[@event="down"][@run="port browser rows down"]') is not None
-    assert widgets['browser_chips'].find('on[@event="down"][@run="port browser chips navigation"]') is not None
+    assert widgets['browser_chips'].find('on[@event="down"][@run="port chip row leave"]') is not None
 
 
 def test_multiplayer_list_viewports_stop_before_help_and_footer():
@@ -2403,7 +2406,7 @@ def test_browser_joint_widgets_replace_the_detail_panel_art():
     names = [f'browser_joint_{row}' for row in range(g.BROWSER_ROWS)] + ['browser_joint_none']
     for name in names:
         widget = widgets[name]
-        assert (int(widget.get('left')), int(widget.get('top'))) == (g.BROWSER_LIST_X, g.BROWSER_PANEL_TOP)
+        assert (int(widget.get('left')), int(widget.get('top'))) == (g.BROWSER_LIST_X, g.CHIP_ROW_CONTENT_TOP)
         assert (int(widget.get('width')), int(widget.get('height'))) == (g.BROWSER_JOINT_WIDTH, g.BROWSER_DETAIL_HEIGHT)
     assert widgets['browser_detail'].get('bitmap') is None
 
@@ -2495,9 +2498,12 @@ def test_title_rule_leaves_the_discs_gap_under_the_capitals_on_every_backdrop():
     assert not list((ROOT / 'port/assets/menus/xbox/art/browser').glob('backdrop*')), 'no backdrop art of its own'
     _, widgets = browser_c_widgets()
     chip_tops = {int(c.get('y')) for c in widgets['browser_chips'].findall('child')}
-    assert min(chip_tops) - 50 == g.BROWSER_CONTENT_SHIFT, 'the chips moved down with the rule'
-    assert g.BROWSER_PANEL_TOP - 110 == g.BROWSER_CONTENT_SHIFT, 'the rows and the panel moved with it'
-    assert g.BROWSER_PANEL_TOP + g.BROWSER_DETAIL_HEIGHT < g.RULE_Y, 'and still end above the bottom bar'
+    # (where the chips and the content sat while the rule was at TITLE_RULE_LEGACY, by the same chip row rule)
+    legacy_chip_y = g.TITLE_RULE_LEGACY + g.CHIP_ROW_MARGIN - g.CHIP_ART_TOP
+    legacy_content_top = legacy_chip_y + g.CHIP_HEIGHT + g.CHIP_ROW_MARGIN
+    assert min(chip_tops) - legacy_chip_y == g.BROWSER_CONTENT_SHIFT, 'the chips moved down with the rule'
+    assert g.CHIP_ROW_CONTENT_TOP - legacy_content_top == g.BROWSER_CONTENT_SHIFT, 'the rows and the panel moved with it'
+    assert g.CHIP_ROW_CONTENT_TOP + g.BROWSER_DETAIL_HEIGHT < g.RULE_Y, 'and still end above the bottom bar'
 
 
 def test_browser_map_picture_sits_inside_the_panel_outline_in_every_joint():
@@ -2507,7 +2513,7 @@ def test_browser_map_picture_sits_inside_the_panel_outline_in_every_joint():
     import mac_run
     import menu_geometry as g
     px = 4
-    left, top = g.BROWSER_PREVIEW_X - g.BROWSER_LIST_X, g.BROWSER_PREVIEW_Y - g.BROWSER_PANEL_TOP
+    left, top = g.BROWSER_PREVIEW_X - g.BROWSER_LIST_X, g.BROWSER_PREVIEW_Y - g.CHIP_ROW_CONTENT_TOP
     right, bottom = left + g.BROWSER_PREVIEW_WIDTH, top + g.BROWSER_PREVIEW_HEIGHT
     assert top >= g.BROWSER_BORDER and g.BROWSER_JOINT_WIDTH - right >= g.BROWSER_BORDER
     border = tuple(int(g.BROWSER_PANEL_BORDER[i:i + 2], 16) for i in (1, 3, 5))
@@ -2531,7 +2537,7 @@ def test_every_detail_panel_element_stays_inside_the_panel():
     import menu_geometry as g
     _, widgets = browser_c_widgets()
     content = widgets['browser_detail_content']
-    left, top = g.BROWSER_PANEL_LEFT, g.BROWSER_PANEL_TOP
+    left, top = g.BROWSER_PANEL_LEFT, g.CHIP_ROW_CONTENT_TOP
     right, bottom = left + 312, top + g.BROWSER_DETAIL_HEIGHT
     placed = {}
     for child in content.findall('child'):
@@ -2683,10 +2689,12 @@ def test_every_dialog_legend_label_fits_its_standard_slot_in_every_input_family(
 
 def test_browser_is_told_apart_from_the_legacy_table_in_one_place():
     """Bug class: layout detection by probing for a widget name, written out in every function that needed the answer
-    (nine copies, one a string literal of the other screen's path). One lookup, `browser_chips`, answers it, and the
-    server browser's update carries none of the legacy table's sort, filter, paging or ticker code."""
+    (nine copies, one a string literal of the other screen's path). One lookup, `browser_chips` (the screen's chip
+    row, by the menus' data), answers it, and the server browser's update carries none of the legacy table's sort,
+    filter, paging or ticker code."""
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
-    assert source.count('"browser_chips", 0)') == 1
+    from probekit import source as probe_source
+    probe_source.assert_reaches(ROOT / 'port/linux/game/menu_functions.c', 'browser_chips', 'chip_row_of(', depth=0)
     assert 'layout_c' not in source.split('static void lobby_browser_update(', 1)[1].split('\nstatic ', 1)[0]
     for dead in ('browser_sort_headers', 'browser_headers_usable', 'browser_header_select', 'browser_filters_button_update',
                  'browser_filters_changed', 'browser_listing_region', 'server_kind_text'):
@@ -2729,11 +2737,12 @@ def test_browser_colors_and_sizes_come_from_menu_geometry():
         if w.get('color'):
             assert w.get('color').lower() in named_colors, (name, w.get('color'))
     assert not re.findall(r'#[0-9a-fA-F]{6}', (ROOT / 'tools/browser_assets.py').read_text())
-    for key, _, x, width in g.BROWSER_CHIPS:
-        assert (widgets[key].get('width'), widgets[key].get('height')) == (str(width), str(g.BROWSER_CHIP_HEIGHT))
+    for key, _, _, x, width, _, _ in g.chip_places(g.BROWSER_LIST_X, g.BROWSER_CHIP_GROUPS, g.BROWSER_CHIP_ACTIONS,
+                                                 right=g.BROWSER_CHIP_RIGHT):
+        assert (widgets[key].get('width'), widgets[key].get('height')) == (str(width), str(g.CHIP_HEIGHT))
         chips = widgets['browser_chips'].findall('child')
         placed = next(c for c in chips if c.get('widget').endswith('/' + key))
-        assert (placed.get('x'), placed.get('y')) == (str(x), str(g.BROWSER_CHIP_Y))
+        assert (placed.get('x'), placed.get('y')) == (str(x), str(g.CHIP_ROW_Y))
     assert widgets['join_game_items_list'].get('visible_rows') == str(g.BROWSER_ROWS)
     for leaf in ('browser_detail', 'browser_detail_content'):
         assert (widgets[leaf].get('width'), widgets[leaf].get('height')) == (

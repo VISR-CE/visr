@@ -40,6 +40,7 @@ no screen pauses the game (a network game's clock runs on).
 #include "menu_equivalence.h"
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
+#include "../../runtime/include/halo_ui_chip_row.h"
 #include "menu_edit_begin.h"
 #include "../../runtime/menu_picture_upscaled.h"
 
@@ -360,7 +361,9 @@ static char const *const widget_flag_names[] =
 
 static char const *const widget_type_names[] = { "container", "text", "spinner", "column_list" };
 static char const *const list_flag_names[] = { "items_in_code", "items_from_strings", "one_tooltip", "single_preview" };
-static char const *const text_flag_names[] = { "editable", "password", "flashing", "no_focus_test", "wrap" };
+/* (no "wrap": a text box two lines tall wraps at words as it draws, in the box it draws in, so a file that still
+names the retired flag gets "there is no flag wrap") */
+static char const *const text_flag_names[] = { "editable", "password", "flashing", "no_focus_test" };
 static char const *const align_names[] = { "left", "right", "center" };
 /* (build_number and pid are the PC version's, which this engine has not) */
 static char const *const replace_names[] = { "none", "controller", "build_number", "pid" };
@@ -426,7 +429,7 @@ static char const *const port_function_names[] =
 	"mp level select", "mp profiles list initialize", "mp profiles list dispose", "mp profile set for game",
 	"port lobby preview join",
 	"port browser join big confirm", "port browser join big back",
-	"port browser chip select", "port browser chips navigation", "port browser rows up", "port browser rows down",
+	"port browser rows up", "port browser rows down", "port browser detail left",
 	"port browser filters reset", "port browser filters open", "port browser ip open", "port browser create",
 	"port setup edit",
 	"port map list back",
@@ -476,6 +479,8 @@ static char const *const port_function_names[] =
 	"port setting changed", "port settings close", "port settings defaults apply",
 	"port setting preview", "port setting revert",
 	"port controls init", "port controls defaults",
+	/* (a chip row's, LAYOUTS.md "chip row") */
+	"port chip select", "port chip row leave",
 };
 
 /* the PC version's game data functions that the Xbox's have not, from
@@ -1317,6 +1322,7 @@ static struct halo_menu_meta *meta_note(long tag_index)
 	memset(&grown[menu_tags.meta_count], 0, sizeof(*grown));
 	grown[menu_tags.meta_count].tag_index = tag_index;
 	grown[menu_tags.meta_count].title_strings = NONE;
+	grown[menu_tags.meta_count].chip_row = NONE;
 	return &grown[menu_tags.meta_count++];
 }
 
@@ -1539,6 +1545,52 @@ static void *widget_build(long widget_index)
 
 			if (meta)
 				meta->visible_rows = (short)source->visible_rows;
+		}
+	}
+	if (source->chip_row)
+	{
+		/* a chip row: a column list whose left and right step its members (left_right_tabs_items, which the
+		generator writes with it) and whose Down leaves to the widget named */
+		long target = tag_named(UI_WIDGET_DEFINITION_TAG, source->chip_row, source->file, source->line);
+
+		if (definition->type != _widget_type_column_list)
+			problem(source->file, source->line, "a chip row is a column list:", source->name);
+		else if (target != NONE)
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->chip_row = target;
+		}
+	}
+	if (source->chip)
+	{
+		int group = !strncmp(source->chip, "tab ", 4) && source->chip[4] >= '0' && source->chip[4] < '0' + HALO_UI_CHIP_GROUPS &&
+			!source->chip[5] ? source->chip[4] - '0' : -1;
+
+		if (group >= 0 || !strcmp(source->chip, "action"))
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+			{
+				meta->chip = (unsigned char)(group < 0 ? HALO_MENU_CHIP_ACTION : HALO_MENU_CHIP_TAB);
+				meta->chip_group = (unsigned char)(group < 0 ? 0 : group);
+			}
+		}
+		else
+			problem(source->file, source->line, "chip is \"tab N\" (N below HALO_UI_CHIP_GROUPS) or \"action\":", source->name);
+	}
+	if (source->panel)
+	{
+		if (strcmp(source->panel, "detail"))
+			problem(source->file, source->line, "panel is detail, or not given:", source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->panel = HALO_MENU_PANEL_DETAIL;
 		}
 	}
 	reference_clear(&definition->list_header_bitmap, BITMAP_GROUP_TAG);
@@ -4070,7 +4122,7 @@ boolean pc_menu_tag(
 struct halo_menu_meta const *pc_menu_meta(
 	long tag_index)
 {
-	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, NONE };
+	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, NONE, NONE, 0, 0, 0 };
 	long index;
 
 	/* (read while the tags are built too: a patch asks whether a row it shares is tall already) */
@@ -4136,6 +4188,24 @@ short pc_menu_string_index(
 	struct ui_widget_definition *definition = tag_get(UI_WIDGET_DEFINITION_TAG, definition_index);
 
 	return definition ? definition->string_list_index : NONE;
+}
+
+/* a widget's own text as its menu file gives it (a chip's caption, which its screen's code sets in the chip's text
+widgets with "{count}" filled in); NULL for a widget with none */
+wchar_t const *pc_menu_widget_text(
+	long definition_index)
+{
+	struct ui_widget_definition *definition = definition_index == NONE ? NULL :
+		tag_get(UI_WIDGET_DEFINITION_TAG, definition_index);
+
+	struct string_list const *strings;
+
+	if (!definition || definition->text_label_string_list.index == NONE || definition->string_list_index < 0)
+		return NULL;
+	strings = tag_get(UNICODE_STRING_LIST_TAG, definition->text_label_string_list.index);
+	if (!strings || definition->string_list_index >= strings->strings.count)
+		return NULL;
+	return ((struct string_list_entry const *)strings->strings.address)[definition->string_list_index].string.address;
 }
 
 /* Named network transitions use the current input just like pc_menu_screen_open;

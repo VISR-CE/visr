@@ -97,6 +97,11 @@ void draw_unicode_string_compute_bounds(
 	wchar_t const *string,
 	rectangle2d *text_bounds,
 	rectangle2d *cursor_bounds);
+/* port: what the unicode strings laid out since the last clear had to do to fit (draw_string.c) */
+void draw_string_port_reports_clear(void);
+boolean draw_string_port_cut_a_word(void);
+boolean draw_string_port_line_not_drawn(void);
+
 void draw_unicode_string_compute_bounds_from_cursor(
 	rectangle2d const *bounds,
 	wchar_t const *string,

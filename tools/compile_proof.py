@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -43,34 +44,49 @@ SCENES = {
 MODES = ("hardcore", "classic", "enhanced")
 # the variants a recording of the shared lists runs every mode in: mono and stereo (--shared)
 SHARED_VARIANTS = ("base", "stereo")
-# name: (settings, the modes it applies to; None for all)
-VARIANTS = {
-    "base": ([], None),
-    "stereo": (['display.stereo="side_by_side"'], None),
+MONO, STEREO, BOTH = ("mono",), ("stereo",), ("mono", "stereo")
+# a variant: its settings, the modes it applies to (None for all), what its frames are drawn in (without stereo, in
+# stereo, or both in one run: what a recording of the shared lists counts the case as, tools/shader_lists.py
+# merge-shared, said here and not guessed from a setting's name), and whether the run only shows what it claims when
+# VR is open before the launch's map has its shader list (read from the log: see ordering_problem)
+class Variant(NamedTuple):
+    settings: list
+    modes: Optional[tuple]
+    draws: tuple
+    vr_before_map: bool = False
+
+
+VARIANTS = {k: Variant(*v) for k, v in {
+    "base": ([], None, MONO),
+    "stereo": (['display.stereo="side_by_side"'], None, STEREO),
     # (Apple Vision Pro, or its simulator: the head-tracked view, whose HUD is a layer of its own)
-    "head": (['display.stereo="head"', "display.immersive=true"], None),
+    "head": (['display.stereo="head"', "display.immersive=true"], None, STEREO),
     # (the same, entered while the game runs: debug.test_theater_reopen enters, leaves and enters again every 900
     # polls, so the space opens in play and again after the first opening's pipelines exist)
-    "head-late": (['display.stereo="head"', "display.immersive=false", "debug.test_theater_reopen=true"], None),
+    "head-late": (['display.stereo="head"', "display.immersive=false", "debug.test_theater_reopen=true"], None, STEREO),
     # (the headset as it ships: display.stereo off, the game in the window, and the player enters VR while it runs,
     # which turns the mode to head-tracked stereo in play; leaves, and enters again)
-    "head-entered": (["display.immersive=false", "debug.test_theater_reopen=true"], None),
-    "fxaa": (['display.anti_aliasing="fxaa"'], ("classic", "enhanced")),
-    "smaa": (['display.anti_aliasing="smaa"'], ("classic", "enhanced")),
-    "msaa4": (['display.anti_aliasing="msaa4x"'], ("classic", "enhanced")),
-    "precision16": (["display.scene_precision=16"], ("classic", "enhanced")),
-    "dynamic": (["display.dynamic_resolution=true", "display.render_height=1080"], ("classic", "enhanced")),
-    "metalfx": (['display.upscaler="metalfx"', "display.render_height=720"], ("classic", "enhanced")),
-    "traced": (["display.traced_shadows=true", "display.traced_lights=2"], ("enhanced",)),
-    "crt": (["display.crt_effect=true"], ("hardcore",)),
-}
+    "head-entered": (["display.immersive=false", "debug.test_theater_reopen=true"], None, BOTH),
+    # (the other direction: VR is entered at the first poll, to have the launch's map warmed in VR with display.stereo
+    # off, and the next switch leaves VR. The space opens after the map's list is written, so today's run does NOT
+    # show that: vr_before_map makes the proof say NOT MEASURED until the map's load is held for the space)
+    "head-left": (["display.immersive=false", "debug.test_theater_reopen=true", "debug.test_theater_first=1"], None, BOTH,
+                  True),
+    "fxaa": (['display.anti_aliasing="fxaa"'], ("classic", "enhanced"), MONO),
+    "smaa": (['display.anti_aliasing="smaa"'], ("classic", "enhanced"), MONO),
+    "precision16": (["display.scene_precision=16"], ("classic", "enhanced"), MONO),
+    "dynamic": (["display.dynamic_resolution=true", "display.render_height=1080"], ("classic", "enhanced"), MONO),
+    "metalfx": (['display.upscaler="metalfx"', "display.render_height=720"], ("classic", "enhanced"), MONO),
+    "traced": (["display.traced_shadows=true", "display.traced_lights=2"], ("enhanced",), MONO),
+    "crt": (["display.crt_effect=true"], ("hardcore",), MONO),
+}.items()}
 
 
 def cases(scenes, modes, variants):
     for scene in scenes:
         for mode in modes:
             for variant in variants:
-                only = VARIANTS[variant][1]
+                only = VARIANTS[variant].modes
                 if only is None or mode in only:
                     yield scene, mode, variant
 
@@ -92,7 +108,7 @@ def command(case, out, args):
         run += ["--bundle-id", args.bundle_id]
     if args.maps:
         run += ["--maps", str(args.maps)]
-    for setting in VARIANTS[variant][0] + args.set:
+    for setting in VARIANTS[variant].settings + args.set:
         run += ["--set", setting]
     if level:
         run += ["--init", f"game_difficulty_set {difficulty}", "--init", f"map_name {level}"]
@@ -100,6 +116,19 @@ def command(case, out, args):
             run += ["--set", f'debug.input_replay="{(RECORDINGS / (recording + ".input")).resolve()}"',
                     "--set", "display.direct_camera=false"]
     return run
+
+
+def ordering_problem(variant, log_text):
+    """for a variant that needs VR open before the map's list is written: why the log does not show it, else None"""
+    if not VARIANTS[variant].vr_before_map:
+        return None
+    lines = log_text.splitlines()
+    entered = next((n for n, line in enumerate(lines) if "stereo: entered VR" in line), None)
+    listed = next((n for n, line in enumerate(lines) if "shader list " in line and "shader list shared" not in line), None)
+    if entered is None or listed is None or entered > listed:
+        return ("NOT MEASURED: the map's shader list is written before \"stereo: entered VR\" "
+                f"(log lines {listed} and {entered}), so the map was not warmed in VR")
+    return None
 
 
 def row(name, ledger, found):
@@ -165,7 +194,7 @@ def main():
         # (what a launch draws before any map differs by mode and by stereo: every mode, each way. A simulator of
         # the headset adds its head-tracked view, the launch into the space)
         modes = list(MODES)
-        variants = [*SHARED_VARIANTS, *(["head"] if args.simulator else [])]
+        variants = [*SHARED_VARIANTS, *(["head", "head-entered"] if args.simulator else [])]
     for names, known, what in ((scenes, SCENES, "scene"), (modes, MODES, "mode"), (variants, VARIANTS, "variant")):
         unknown = [name for name in names if name not in known]
         if unknown:
@@ -187,6 +216,9 @@ def main():
             found = [problem for problem in found if "proves nothing" not in problem]
             if sum(phases.get("menu", {}).get("frames", 0) for phases in ledger["levels"].values()) < 600:
                 found.append("fewer than 600 frames of the menu logged: the run proves nothing")
+        ordering = ordering_problem(case[2], log.read_text(errors="replace") if log.is_file() else "")
+        if ordering:
+            found.append(ordering)
         if status:
             found.append(f"mac_run.py exit {status}")
         rows.append(row(name, ledger, found))

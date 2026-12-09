@@ -206,5 +206,5 @@ def test_a_focus_report_names_a_widget_once_and_a_full_table_reports_nothing(tmp
     cc.build([probe], output=binary, std='c11', port_stubs=True)
     output = subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout
     assert re.search(r'^\d+ reports$', output, re.M), output
-    # both reports go through it, and neither keeps a table of its own
-    assert source.count('ui_focus_report_once(&reports') == 2 and 'reported[' not in source
+    # the three reports (the two focus rules and a text box's line left out) go through it, and none keeps a table of its own
+    assert source.count('ui_focus_report_once(&reports') == 3 and 'reported[' not in source

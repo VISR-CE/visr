@@ -1048,7 +1048,7 @@ def _code_screen() -> list:
     # (what connecting says once a code is sent: it takes the help's place, menu_functions.c's code_screen_update)
     extra += _widget(f"{base}/code_status", [("type", "text"), ("controller", 1), ("left", 68), ("top", 120),
                                              ("width", 482), ("height", 60), ("font", "ui\\large_ui"),
-                                             ("color", "#FFFFFFFF"), ("text_flags", "wrap")], [])
+                                             ("color", "#FFFFFFFF")], [])
     extra += _button(f"{base}/button_defaults", 3, [])
     extra += _widget(f"{base}/button_ok", [("type", "text"), ("width", 128), ("height", 24),
                                            ("bitmap", "bitmaps/text_button_background"), ("text", "JOIN GAME"),

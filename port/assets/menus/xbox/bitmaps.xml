@@ -294,6 +294,34 @@
 	<bitmap name="xbox/bitmaps/slider_thumb">
 		<frame png="xbox/art/slider_thumb.png" width="25" height="25" />
 	</bitmap>
+	<bitmap name="xbox/chips/chip_68_solo">
+		<frame png="xbox/art/chips/chip_68_solo__0.png" width="68" height="54" />
+		<frame png="xbox/art/chips/chip_68_solo__1.png" width="68" height="54" />
+		<frame png="xbox/art/chips/chip_68_solo__2.png" width="68" height="54" />
+		<frame png="xbox/art/chips/chip_68_solo__3.png" width="68" height="54" />
+		<frame png="xbox/art/chips/chip_68_solo__4.png" width="68" height="54" />
+	</bitmap>
+	<bitmap name="xbox/chips/chip_78_left">
+		<frame png="xbox/art/chips/chip_78_left__0.png" width="78" height="54" />
+		<frame png="xbox/art/chips/chip_78_left__1.png" width="78" height="54" />
+		<frame png="xbox/art/chips/chip_78_left__2.png" width="78" height="54" />
+		<frame png="xbox/art/chips/chip_78_left__3.png" width="78" height="54" />
+		<frame png="xbox/art/chips/chip_78_left__4.png" width="78" height="54" />
+	</bitmap>
+	<bitmap name="xbox/chips/chip_96_right">
+		<frame png="xbox/art/chips/chip_96_right__0.png" width="96" height="54" />
+		<frame png="xbox/art/chips/chip_96_right__1.png" width="96" height="54" />
+		<frame png="xbox/art/chips/chip_96_right__2.png" width="96" height="54" />
+		<frame png="xbox/art/chips/chip_96_right__3.png" width="96" height="54" />
+		<frame png="xbox/art/chips/chip_96_right__4.png" width="96" height="54" />
+	</bitmap>
+	<bitmap name="xbox/chips/chip_150_mid">
+		<frame png="xbox/art/chips/chip_150_mid__0.png" width="150" height="54" />
+		<frame png="xbox/art/chips/chip_150_mid__1.png" width="150" height="54" />
+		<frame png="xbox/art/chips/chip_150_mid__2.png" width="150" height="54" />
+		<frame png="xbox/art/chips/chip_150_mid__3.png" width="150" height="54" />
+		<frame png="xbox/art/chips/chip_150_mid__4.png" width="150" height="54" />
+	</bitmap>
 	<bitmap name="xbox/bitmaps/toggle_switch">
 		<frame png="xbox/art/toggle_switch__0.png" width="32" height="17" />
 		<frame png="xbox/art/toggle_switch__1.png" width="32" height="17" />

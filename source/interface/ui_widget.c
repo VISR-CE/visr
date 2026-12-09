@@ -874,9 +874,7 @@ enum
 enum
 {
 	/* only the bit this file tests is named */
-	_text_box_flashing_text_bit = 2,
-	/* port: the text is broken at spaces to the widget's width */
-	_text_box_port_wrap_bit = 4
+	_text_box_flashing_text_bit = 2
 };
 
 enum
@@ -1412,12 +1410,22 @@ boolean pc_menu_patch_list_index(
 (port/linux/game/menu_functions.c), and draw in gray. */
 boolean ui_widget_port_browser_row_unavailable(
 	struct widget_instance *widget);
+/* port: a chip row's member that a controller's or a keyboard's left and right pass over (a dead group's tab), and
+whether the focus ends on a tab already selected in its group, whose A does nothing (menu_functions.c, the rules
+halo_ui_chip_row.h's) */
+boolean ui_widget_port_focus_passes_over(
+	struct widget_instance *widget);
+boolean ui_widget_port_focus_is_selected_tab(
+	struct widget_instance *widget);
 /* port: a disabled row (grayed INTERNET or SPLIT SCREEN) refuses an activation (menu_functions.c) */
 boolean ui_widget_port_disabled_row_activation(
 	struct widget_instance const *widget,
 	short event_type);
 /* port: a graphics-mode override locks editing without disabling the row (menu_functions.c). */
 boolean ui_widget_port_graphics_locked(
+	struct widget_instance *widget);
+/* port: a widget is about to be deleted; a chip row drops its binding (menu_functions.c) */
+void ui_widget_port_widget_deleted(
 	struct widget_instance *widget);
 /* port: a text field is being typed in (menu_functions.c) */
 boolean ui_widget_port_text_editing(
@@ -2812,6 +2820,7 @@ void ui_widget_delete(
 	ui_widget_delete_children_recursive(widget);
 	if (widget->previous)
 		widget->previous->next = widget->next;
+	ui_widget_port_widget_deleted(widget); /* port */
 	if (widget->next)
 		widget->next->previous = widget->previous;
 	if (widget->parent && widget->parent->child == widget)
@@ -3099,6 +3108,19 @@ static void ui_focus_check_item(
 		platform_log("menus: focus invariant broken %s", item->name ? item->name : "?");
 }
 
+/* port: a text box left a line of its text out, below its bottom edge (draw_string_port_line_not_drawn). Logged once
+for a widget, as "menus: text line not drawn <name>", which the capture tools fail a run on, like the focus rule
+above. A text that changes while its screen is up (a list's description) is reported for its first such text. */
+static void ui_widget_port_text_line_not_drawn(
+	struct widget_instance *widget)
+{
+	extern void platform_log(char const *, ...);
+	static struct ui_focus_reports reports;
+
+	if (ui_focus_report_once(&reports, widget->definition_tag_index))
+		platform_log("menus: text line not drawn %s", widget->name ? widget->name : "?");
+}
+
 /* port: whether choosing a widget does anything: it or something in it is a list (a spinner) or has a handler for
 a controller event (the first 24 event types: buttons, the pad and the sticks) that does something. A row with only
 empty handlers and text, as a row that shows a value, does not. */
@@ -3376,7 +3398,8 @@ boolean widget_event_function_list_widget_goto_next_item(
 			{
 				long tries = 0;
 
-				while (widget_instance_port_is_label(child) && tries++ < 256)
+				while ((widget_instance_port_is_label(child) || ui_widget_port_focus_passes_over(child)) &&
+					tries++ < 256)
 				{
 					child = child->next;
 					item_index++;
@@ -3529,7 +3552,8 @@ boolean widget_event_function_list_widget_goto_previous_item(
 			{
 				long tries = 0;
 
-				while (widget_instance_port_is_label(child) && tries++ < 256)
+				while ((widget_instance_port_is_label(child) || ui_widget_port_focus_passes_over(child)) &&
+					tries++ < 256)
 				{
 					child = child->previous;
 					item_index--;
@@ -6056,22 +6080,14 @@ void ui_widget_port_text_ellipsize(struct widget_instance *widget, wchar_t *text
 	draw_string_restore_font(old_font);
 }
 
-/* port: the port's own error text (display_error_text_deferred), which may be
-longer than a line of its dialog: broken at spaces (the strings' line break,
-'\r') where a line would be wider than `width` in the font drawn with.
-FALSE when a line is still wider (a word longer than a line). */
-static boolean ui_widget_port_text_wrap(
-	wchar_t *text,
-	rectangle2d const *bounds,
-	short width)
+/* port: the port's own error text (display_error_text_deferred) has line breaks made for the original dialog's width
+(a \r\n pair, from "\n"): a single break is a space here, since the dialog wraps the text to its own width as it draws
+(draw_unicode_string breaks a line at a space); a blank line (a paragraph break) stays. Done in place, and again each
+render: text already joined has no single break left. */
+static void ui_widget_port_text_unbreak(wchar_t *text)
 {
-	long line_start = 0;
-	long last_space = NONE;
 	long index;
-	boolean fits = TRUE;
 
-	/* the strings' line breaks (a \r\n pair, from "\n") were made for the original box's width: a single break is a
-	space now (this box wraps to its own width); a blank line (paragraph break) stays */
 	for (index = 1; text[index]; index++)
 	{
 		long run_end = index;
@@ -6095,48 +6111,50 @@ static boolean ui_widget_port_text_wrap(
 		else
 			index = run_end - 1;
 	}
+}
 
-	for (index = 0; ; index++)
+/* draw_string's flag to wrap a line too wide for its box at a space (_draw_text_wrap_horizontally_bit, draw_string.c) */
+#define UI_DRAW_TEXT_WRAP_HORIZONTALLY FLAG(0)
+
+/* port: the error dialog's text, laid out for the draw that follows: its authored line breaks joined, `bounds` (the
+text box's draw box) made `width` wide and kept centered (so any justification holds), and the draw mode set to wrap
+there: always, whatever the box's height in the large font. Text that would be taller than `height`, or that has a
+word longer than a line, is drawn in the menus' smaller font (`small_font_index`, when the map has it), which wraps
+the same way. The font to draw with. tools/harness/tests/test_text_wrap_words.py */
+static long ui_widget_port_error_text_layout(
+	wchar_t *text,
+	rectangle2d *bounds,
+	short width,
+	short height,
+	long font_index,
+	long small_font_index,
+	short justification,
+	real_argb_color const *color)
+{
+	short inset = (short)((bounds->x1 - bounds->x0 - width) / 2);
+	rectangle2d measure_bounds;
+	rectangle2d text_bounds;
+	rectangle2d cursor_bounds;
+
+	ui_widget_port_text_unbreak(text);
+	if (inset > 0)
 	{
-		wchar_t character = text[index];
-
-		/* a hard line break ends a word like a space does: the last word of each authored line is measured too */
-		if (character == L' ' || character == 0 || character == L'\r' || character == L'\n')
-		{
-			wchar_t line[256];
-			long length = MIN(index - line_start, (long)NUMBEROF(line) - 1);
-			rectangle2d text_bounds;
-			rectangle2d cursor_bounds;
-
-			csmemcpy(line, text + line_start, length * sizeof(wchar_t));
-			line[length] = 0;
-			draw_unicode_string_compute_bounds(bounds, line, &text_bounds, &cursor_bounds);
-			/* the glyphs of a line reach past its cursor: measure what is drawn */
-			if (MAX(cursor_bounds.x0, text_bounds.x1) - bounds->x0 > width && last_space != NONE)
-			{
-				text[last_space] = L'\r';
-				line_start = last_space + 1;
-				/* (the line begun, the word just measured: wider alone?) */
-				length = MIN(index - line_start, (long)NUMBEROF(line) - 1);
-				csmemcpy(line, text + line_start, length * sizeof(wchar_t));
-				line[length] = 0;
-				draw_unicode_string_compute_bounds(bounds, line, &text_bounds, &cursor_bounds);
-			}
-			if (MAX(cursor_bounds.x0, text_bounds.x1) - bounds->x0 > width)
-				fits = FALSE;
-			if (character == 0)
-				break;
-			if (character == L'\r' || character == L'\n')
-			{
-				line_start = index + 1;
-				last_space = NONE;
-				continue;
-			}
-			last_space = index;
-		}
+		bounds->x0 += inset;
+		bounds->x1 = (short)(bounds->x0 + width);
+	}
+	draw_string_set_draw_mode(font_index, NONE, justification, UI_DRAW_TEXT_WRAP_HORIZONTALLY, color);
+	/* (measured in a box as wide and without a bottom: every line counts) */
+	measure_bounds = *bounds;
+	measure_bounds.y1 = SHORT_MAX;
+	draw_string_port_reports_clear();
+	draw_unicode_string_compute_bounds(&measure_bounds, text, &text_bounds, &cursor_bounds);
+	if ((draw_string_port_cut_a_word() || cursor_bounds.y1 - bounds->y0 > height) && small_font_index != NONE)
+	{
+		font_index = small_font_index;
+		draw_string_set_draw_mode(font_index, NONE, justification, UI_DRAW_TEXT_WRAP_HORIZONTALLY, color);
 	}
 
-	return fits;
+	return font_index;
 }
 
 /* port: text drawn in place of a text box's own for one render (the commit page's SAVE
@@ -6145,8 +6163,6 @@ from a string list resizes that block every render, and pool_resize_pointer halt
 other pointer. */
 static wchar_t *ui_text_box_render_override = NULL;
 
-/* draw_string's flag to wrap a line too wide for its box at a space (_draw_text_wrap_horizontally_bit, draw_string.c) */
-#define UI_DRAW_TEXT_WRAP_HORIZONTALLY FLAG(0)
 
 /* port: on touch, the disc's menu strings that name a controller button ("Press %a-button or
 %y-button to start your own game") draw that button as an empty gap, since touch has no glyph for it:
@@ -6326,6 +6342,11 @@ static void widget_instance_render_text_box(
 		clip = bounds;
 	}
 #endif
+	/* port: a chip's caption is the color its row's state gives it (blue, or the white caption while its tab is
+	selected, halo_ui_chip_row.h): never the focus's white, which would follow the row's focused member even while
+	the row does not have the screen's focus; a chip's focus is its art's frame */
+	if (focus && widget->parent && pc_menu_meta(widget->parent->definition_tag_index)->chip)
+		focus = FALSE;
 	if (focus)
 	{
 		color = get_ui_argb_white();
@@ -6347,6 +6368,13 @@ static void widget_instance_render_text_box(
 	/* port: unsupported modes and incompatible versions in the browser. */
 	if (ui_widget_port_browser_row_unavailable(widget))
 		color.red = color.green = color.blue = 0.5f;
+	/* port: a disabled chip's caption (a chip row's member, halo_menu_meta.h), in the disabled rows' gray */
+	if (widget->parent && widget->parent->disabled && pc_menu_meta(widget->parent->definition_tag_index)->chip)
+	{
+		color.red = (real)((MENU_DISABLED_TEXT >> 16) & 0xFF) / 255.0f;
+		color.green = (real)((MENU_DISABLED_TEXT >> 8) & 0xFF) / 255.0f;
+		color.blue = (real)(MENU_DISABLED_TEXT & 0xFF) / 255.0f;
+	}
 	color.alpha = alpha_modifier * color_alpha;
 	if (TEST_FLAG(definition->text_box_flags, _text_box_flashing_text_bit))
 	{
@@ -6380,40 +6408,22 @@ static void widget_instance_render_text_box(
 	background draws (narrower than the text box; its picture is padded to a
 	power of two, so a margin of the text's offset on each side and as much
 	again), and as tall as the text box less its offset above and as much
-	below (the dialog's footer). Text that would be taller, or wider (a word
-	longer than a line), is drawn in the menus' smaller font. */
+	below (the dialog's footer): ui_widget_port_error_text_layout. */
 	if (widget == ui_widget_port_error_text_box)
 	{
 		struct bitmap_data *background = definition->background_bitmap.index != NONE ?
 			bitmap_group_get_bitmap_from_sequence(definition->background_bitmap.index, 0, 0) : NULL;
 		short width = (short)(definition->bounds.x1 - definition->bounds.x0);
 		short height = (short)(definition->bounds.y1 - definition->bounds.y0 - 2 * definition->vertical_offset);
-		wchar_t wrapped[512];
-		rectangle2d text_bounds;
-		rectangle2d cursor_bounds;
 
 		if (background && background->width > 0 && background->width < width)
 			width = background->width;
 		/* the frame's border takes about 4 units beyond the offset on each side: wrap to what is left */
 		width = (short)(width - 2 * (definition->horizontal_offset + 4));
-		ustrncpy(wrapped, *text, NUMBEROF(wrapped) - 1);
-		wrapped[NUMBEROF(wrapped) - 1] = 0;
-		if (!ui_widget_port_text_wrap(wrapped, &bounds, width) ||
-			(draw_unicode_string_compute_bounds(&bounds, wrapped, &text_bounds, &cursor_bounds),
-			cursor_bounds.y1 - bounds.y0 > height))
-		{
-			long small_font_index = tag_loaded('font', "ui\\small_ui");
-
-			if (small_font_index != NONE)
-			{
-				font_index = small_font_index;
-				draw_string_set_draw_mode(font_index, NONE, justification, 0, &color);
-			}
-		}
-		ui_widget_port_text_wrap(*text, &bounds, width);
+		font_index = ui_widget_port_error_text_layout(*text, &bounds, width, height, font_index,
+			tag_loaded('font', "ui\\small_ui"), justification, &color);
 	}
-	if (TEST_FLAG(definition->text_box_flags, _text_box_port_wrap_bit))
-		ui_widget_port_text_wrap(*text, &bounds, (short)(definition->bounds.x1 - definition->bounds.x0));
+	draw_string_port_reports_clear();
 	wchar_t const *display_text = *text;
 	if (string_has_icons_to_draw(display_text))
 	{
@@ -6425,6 +6435,13 @@ static void widget_instance_render_text_box(
 	}
 	else
 		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, display_text);
+	/* port: a line the box had no room for is left out by draw_unicode_string without a word (a line broken at a
+	word can need one more than the box holds): said once for a widget, so the every-screen sweep fails on it */
+	if (draw_string_port_line_not_drawn())
+		ui_widget_port_text_line_not_drawn(widget);
+	/* port: the wrap flag is this function's own (the game's text boxes never set it) and the draw mode is global:
+	left as the game leaves it, so a string drawn later without a mode of its own is not wrapped */
+	draw_string_set_format(NONE, justification, 0);
 
 	return;
 }
@@ -7523,7 +7540,68 @@ void ui_widget_port_bar_dim(
 		glyph->alpha_modifier = dim ? 0.45f : 1.0f;
 }
 
-static boolean ui_touch_legend_suppressed(struct widget_instance *widget)
+/* port: whether a widget, or one inside it, has a handler that does something for the A button (event type 0, the
+menus' "a"); with `shown`, only widgets that are shown count (a shown widget inside a hidden one is not shown) */
+static boolean ui_bar_select_target(
+	struct widget_instance *widget,
+	boolean shown)
+{
+	struct ui_widget_definition *definition = ui_widget_definition_get(widget->definition_tag_index);
+	struct ui_widget_event_handler_reference *handlers = definition->event_handlers.address;
+	struct widget_instance *child;
+	long index;
+
+	if (shown && !widget->visible)
+		return FALSE;
+	for (index = 0; index < definition->event_handlers.count; index++)
+		if (handlers[index].event_type == 0 && handlers[index].flags)
+			return TRUE;
+	for (child = widget->child; child; child = child->next)
+		if (ui_bar_select_target(child, shown))
+			return TRUE;
+	return FALSE;
+}
+
+/* port: a legend never offers an action that cannot happen. A bar's select action sends A to the focused widget;
+when the focus is in a list whose items take A and none of them is shown (a list with no items: a map kind with no
+maps, a browser with no games), there is nothing to select, and the action is not drawn on any input. A list none
+of whose widgets takes A by a handler (a list of settings rows) is not judged here, nor a focus outside any list. */
+static boolean ui_bar_select_empty(
+	struct widget_instance *action)
+{
+	struct widget_instance *widget = action, *list = NULL;
+
+	while (widget->parent)
+		widget = widget->parent;
+	for (; widget; widget = widget->focused_child)
+		if (widget->type == _ui_widget_type_column_list)
+			list = widget;
+	return list && ui_bar_select_target(list, FALSE) && !ui_bar_select_target(list, TRUE);
+}
+
+/* port: a bar action that cannot happen now, on any input: its glyph and its caption are both left out (the one
+answer for the two draws, so a bar never shows a button without its caption or a caption without its button) */
+static boolean ui_bar_action_unavailable(
+	struct widget_instance *widget)
+{
+	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
+
+	return meta->role == HALO_MENU_ROLE_BAR_ACTION && meta->scope == HALO_MENU_SCOPE_SELECT &&
+		(ui_bar_select_empty(widget) || ui_widget_port_focus_is_selected_tab(widget));
+}
+
+/* port: whether a legend button's glyph is drawn for the input in use: not a bar action's that cannot happen
+(a controller draws every other glyph; what a finger or a mouse hides is ui_legend_suppressed's and the glyph
+drawing's own) */
+static boolean ui_legend_glyph_drawn(
+	struct widget_instance *widget)
+{
+	return ui_mouse_key_button(widget) != NONE && !ui_bar_action_unavailable(widget);
+}
+
+/* port: whether a legend button (its pill, its caption) is left out: an action that cannot happen, on every input;
+and on touch, what a tap or the title's chevron does instead */
+static boolean ui_legend_suppressed(struct widget_instance *widget)
 {
 	short button = ui_mouse_key_button(widget);
 	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
@@ -7536,8 +7614,12 @@ static boolean ui_touch_legend_suppressed(struct widget_instance *widget)
 	/* a bar's action (the menus' data says its slot and scope): on touch, select is a tap on the item and back is
 	the title's chevron, so neither is drawn; a screen-wide action is */
 	if (meta->role == HALO_MENU_ROLE_BAR_ACTION)
+	{
+		if (ui_bar_action_unavailable(widget))
+			return TRUE;
 		return (meta->scope == HALO_MENU_SCOPE_SELECT || meta->scope == HALO_MENU_SCOPE_BACK) &&
 			controller_glyph_hidden(owner, ui_bar_slot_button(meta->slot)) != 0;
+	}
 	if (button != _gamepad_analog_button_a && button != _gamepad_analog_button_b &&
 		button != _gamepad_analog_button_x) return FALSE;
 	name = tag_get_name(widget->definition_tag_index);
@@ -7557,7 +7639,7 @@ static boolean ui_touch_legend_suppressed(struct widget_instance *widget)
 }
 
 /* whether a suppressed touch legend button owns this caption text box */
-static boolean ui_touch_legend_caption_suppressed(struct widget_instance *caption, point2d offset)
+static boolean ui_legend_caption_suppressed(struct widget_instance *caption, point2d offset)
 {
 	struct widget_instance *sibling;
 
@@ -7568,7 +7650,7 @@ static boolean ui_touch_legend_caption_suppressed(struct widget_instance *captio
 		rectangle2d bounds, drawn_unused;
 		struct ui_widget_definition *sibling_definition;
 		point2d sibling_offset = offset;
-		if (sibling == caption || ui_mouse_key_button(sibling) == NONE || !ui_touch_legend_suppressed(sibling)) continue;
+		if (sibling == caption || ui_mouse_key_button(sibling) == NONE || !ui_legend_suppressed(sibling)) continue;
 		sibling_definition = ui_widget_definition_get(sibling->definition_tag_index);
 		/* offset is the caption's; both share the parent, so adjust by the offset difference */
 		sibling_offset.x += sibling->horizontal_offset - caption->horizontal_offset;
@@ -10042,7 +10124,7 @@ static void widget_instance_render_recursive(
 	{
 		rectangle2d legend_bounds, legend_drawn;
 		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_b &&
-			ui_touch_legend_suppressed(widget))
+			ui_legend_suppressed(widget))
 			ui_touch_back_seen = TRUE;
 		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_x &&
 			!ui_widget_is_global_x_action(widget))
@@ -10080,7 +10162,7 @@ static void widget_instance_render_recursive(
 		}
 		if (ui_mouse_key_button(widget) != NONE &&
 			ui_mouse_legend_bounds(widget, definition, offset, &legend_bounds, &legend_drawn, NULL) &&
-			!ui_touch_legend_suppressed(widget))
+			!ui_legend_suppressed(widget))
 		{
 			boolean pressed = widget == ui_touch_legend_pressed && ui_touch_legend_pressed_frames > 0;
 			/* (the button is wider than the caption widget, so the caption's clip would cut its right cap) */
@@ -10215,7 +10297,9 @@ static void widget_instance_render_recursive(
 				ui_redraw_note(tag_get_name(definition->background_bitmap.index),
 					_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, FALSE), bitmap->width, bitmap->height);
 			}
-			if (shown && ui_mouse_key_button(widget) != NONE && !custom_edition_picture)
+			if (shown && ui_mouse_key_button(widget) != NONE && !custom_edition_picture && !ui_legend_glyph_drawn(widget))
+				shown = FALSE;
+			else if (shown && ui_mouse_key_button(widget) != NONE && !custom_edition_picture)
 			{
 				short owner = widget->local_player_index == NONE ?
 					local_player_index_for_draw_string_and_hack_in_icons : widget->local_player_index;
@@ -10312,7 +10396,7 @@ static void widget_instance_render_recursive(
 	switch (widget->type)
 	{
 	case _ui_widget_type_text_box:
-		if (ui_touch_legend_caption_suppressed(widget, offset)) break;
+		if (ui_legend_caption_suppressed(widget, offset)) break;
 		{
 			/* port: on touch and mouse a commit page's A caption reads SAVE */
 			static wchar_t save_text[] = { 'S', 'A', 'V', 'E', 0 };

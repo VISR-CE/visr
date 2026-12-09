@@ -121,6 +121,10 @@ struct halo_menu_widget
 	long has_width, has_height;
 	/* a column list's rows shown at once (0: all) */
 	long visible_rows;
+	/* a chip row (chip_row=): the widget its Down leaves to, by name (its content, or the chip row under it); a
+	member of one (chip="tab N", the tabs of group N, from 0 at the left, or chip="action"); and the panel role
+	(panel="detail": the panel showing the chosen item) */
+	char const *chip_row, *chip, *panel;
 	/* a glyph or caption the reader made from a screen's <bar> <action>: the action's slot and scope (enum
 	halo_menu_slot and halo_menu_scope, halo_menu_meta.h; 0: not a bar's) */
 	long bar_slot, bar_scope;

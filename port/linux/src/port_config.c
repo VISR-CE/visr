@@ -1684,7 +1684,9 @@ static const struct config_setting config_settings[] =
 		"presses the live anti-aliasing chord (Back and R1) from poll <start> and\n"
 		"every <period> polls after; \"unarmed:<start>\" stands still and from poll\n"
 		"<start> presses melee and, between, the grenade, every 120 polls (a10's\n"
-		"opening, before the first weapon); empty for none." },
+		"opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\"\n"
+		"stands still and holds the fire trigger from poll <start> (for <hold>\n"
+		"polls of every <period>, when given); empty for none." },
 	{ "debug.side_by_side_screen", _config_boolean, "false", "HALO_SIDE_BY_SIDE_SCREEN", _environment_set_is_true,
 		_platform_ios,
 		"With display.stereo = \"side_by_side\": show the eyes SCREEN mode's\n"
@@ -1916,6 +1918,10 @@ static const struct config_setting config_settings[] =
 		"Switch between the window and VR every 900 event polls, six times:\n"
 		"leave VR if the immersive space is open, else Enter VR (the host's\n"
 		"host_theater.m). For the simulator." },
+	{ "debug.test_theater_first", _config_integer, "900", "HALO_TEST_THEATER_FIRST", _environment_value, _platform_ios,
+		"With debug.test_theater_reopen: how many event polls pass before the\n"
+		"first switch. 1 enters VR before the launch's first map is loaded, so\n"
+		"the map is loaded in VR and the next switch leaves it. For the simulator." },
 	{ "debug.gl_debug", _config_boolean, "false", "HALO_GL_DEBUG", _environment_set_is_true, _platform_all,
 		"Report OpenGL errors in the log." },
 	{ "debug.render_validation", _config_string, "\"log\"", "HALO_RENDER_VALIDATION", _environment_value, _platform_ios,

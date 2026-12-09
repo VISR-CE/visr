@@ -718,17 +718,22 @@ int host_sdl_poll_event(void *event)
 		host_theater_chord(held || host_spatial_sense_menus_held());
 	}
 	/* debug.test_theater_reopen: Exit VR if the space is open, else Enter VR,
-	every 900 polls, six times */
+	six times, 900 polls apart. The first is after debug.test_theater_first
+	polls (900 unless set): 1 enters VR before the launch's first map is
+	loaded, so the map is loaded in VR and the next switch leaves it */
 	{
 		static int test_theater_reopen = -1;
-		static unsigned long theater_polls;
+		static unsigned long theater_polls, theater_first;
 
 		if (test_theater_reopen < 0)
 		{
+			long first = host_config_integer("debug.test_theater_first", 900);
 
 			test_theater_reopen = host_config_boolean("debug.test_theater_reopen", 0);
+			theater_first = first > 0 ? (unsigned long)first : 900;
 		}
-		if (test_theater_reopen && ++theater_polls % 900 == 0 && theater_polls <= 5400)
+		if (test_theater_reopen && ++theater_polls >= theater_first && (theater_polls - theater_first) % 900 == 0 &&
+			theater_polls <= theater_first + 4500)
 			host_theater_test_toggle();
 	}
 #else

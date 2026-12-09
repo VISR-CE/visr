@@ -19,6 +19,7 @@ import menu_geometry  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "port/assets/menus/xbox/art/browser"
+CHIP_ART = ROOT / "port/assets/menus/xbox/art/chips"  # a chip row's art, one set of frames for each width
 SCALE = 4
 ROW_HEIGHT, ROW_TAB_WIDTH, ROW_ART_WIDTH = (menu_geometry.BROWSER_ROW_HEIGHT, menu_geometry.BROWSER_TAB_WIDTH,
                                             menu_geometry.BROWSER_TAB_REACH)
@@ -85,6 +86,77 @@ def joint_svg(chosen):
                f'stroke-width="{g.BROWSER_BORDER}" stroke-linejoin="round"/>')
 
 
+def chip_segment(width, position, top, inset):
+    """The path of a chip's part of its group's shape, `inset` units in from its edges: rounded on the group's outer
+    ends only (a solo chip on both, a left one on its left, a right one on its right; a mid one on neither)."""
+    g = menu_geometry
+    r = g.BROWSER_TAB_RADIUS
+    left_round, right_round = position in ('solo', 'left'), position in ('solo', 'right')
+    x0, x1, y0, y1 = inset, width - inset, top + inset, g.CHIP_HEIGHT - inset
+    parts = [f'M {x0 + (r if left_round else 0)} {y0}', f'L {x1 - (r if right_round else 0)} {y0}']
+    parts.append(f'A {r} {r} 0 0 1 {x1} {y0 + r} L {x1} {y1 - r} A {r} {r} 0 0 1 {x1 - r} {y1}' if right_round
+                 else f'L {x1} {y0} L {x1} {y1}')
+    parts.append(f'L {x0 + (r if left_round else 0)} {y1}')
+    parts.append(f'A {r} {r} 0 0 1 {x0} {y1 - r} L {x0} {y0 + r} A {r} {r} 0 0 1 {x0 + r} {y0} Z' if left_round
+                 else f'L {x0} {y1} L {x0} {y0} Z')
+    return ' '.join(parts)
+
+
+def chip_group_outline(width, position, top):
+    """The chip's part of its group's thin outline: the group's outer edges it lies on, and the line between it and the
+    chip before it (a chip after the first draws the join on its left edge)."""
+    g = menu_geometry
+    h = g.CHIP_GROUP_OUTLINE / 2
+    if position == 'solo':
+        return f'<path d="{chip_segment(width, position, top, h)}" fill="none" stroke="{g.STANDARD_OUTLINE}" ' \
+               f'stroke-width="{g.CHIP_GROUP_OUTLINE}"/>'
+    r = g.BROWSER_TAB_RADIUS
+    y0, y1 = top + h, g.CHIP_HEIGHT - h
+    lines = []
+    if position == 'left':
+        lines.append(f'M {width} {y0} L {h + r} {y0} A {r} {r} 0 0 0 {h} {y0 + r} L {h} {y1 - r} '
+                     f'A {r} {r} 0 0 0 {h + r} {y1} L {width} {y1}')
+    if position == 'mid':
+        lines.append(f'M 0 {y0} L {width} {y0} M 0 {y1} L {width} {y1}')
+    if position == 'right':
+        x1 = width - h
+        lines.append(f'M 0 {y0} L {x1 - r} {y0} A {r} {r} 0 0 1 {x1} {y0 + r} L {x1} {y1 - r} '
+                     f'A {r} {r} 0 0 1 {x1 - r} {y1} L 0 {y1}')
+    if position in ('mid', 'right'):
+        lines.append(f'M {h} {y0} L {h} {y1}')
+    return f'<path d="{" ".join(lines)}" fill="none" stroke="{g.STANDARD_OUTLINE}" stroke-width="{g.CHIP_GROUP_OUTLINE}"/>'
+
+
+def chip_art(width, position):
+    """A chip's frames (menu_geometry.CHIP_FRAMES) at one width and place in its group, from the menus' own colors:
+    rest (the disc's translucent bar), selected (the focus fill), focused (the bar with the focus outline, as a focused
+    menu row's), selected and focused (the fill with the outline), disabled (the rest; a lone chip's outline in the
+    disabled rows' gray). Each frame draws the chip's part of its group's thin outline under the focus outline."""
+    g = menu_geometry
+    top = g.CHIP_ART_TOP
+    bar = f'fill="{g.STANDARD_BAR_FILL}" fill-opacity="{g.STANDARD_BAR_OPACITY}"'
+    fill = f'fill="{g.STANDARD_FOCUS_FILL}"'
+    shape = chip_segment(width, position, top, 0)
+    focus = (f'<path d="{chip_segment(width, position, top, g.CHIP_FOCUS_OUTLINE / 2)}" fill="none" '
+             f'stroke="{g.STANDARD_FOCUS_OUTLINE}" stroke-width="{g.CHIP_FOCUS_OUTLINE}"/>')
+    group = chip_group_outline(width, position, top)
+    disabled = group if position != 'solo' else group.replace(g.STANDARD_OUTLINE, g.DISABLED_OUTLINE)
+    frames = (f'<path d="{shape}" {bar}/>{group}', f'<path d="{shape}" {fill}/>{group}',
+              f'<path d="{shape}" {bar}/>{group}{focus}', f'<path d="{shape}" {fill}/>{group}{focus}',
+              f'<path d="{shape}" {bar}/>{disabled}')
+    assert len(frames) == g.CHIP_FRAMES
+    return [svg(width, g.CHIP_HEIGHT, frame) for frame in frames]
+
+
+def generate_chips(output=CHIP_ART):
+    output.mkdir(parents=True, exist_ok=True)
+    for stale in output.glob("chip_*.png"):
+        stale.unlink()
+    for width, position in menu_geometry.chip_arts():
+        for index, document in enumerate(chip_art(width, position)):
+            render(output, f"chip_{width}_{position}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
+
+
 def generate(output, icons):
     output.mkdir(parents=True, exist_ok=True)
 
@@ -102,16 +174,6 @@ def generate(output, icons):
          f'fill="{g.STANDARD_BAR_FILL}" fill-opacity="{g.STANDARD_BAR_OPACITY}"/>'))
     # (the chosen game's tab is drawn by its joint, with the panel: this frame draws nothing)
     draw("row__1", ROW_ART_WIDTH, ROW_HEIGHT, svg(ROW_ART_WIDTH, ROW_HEIGHT, ""))
-
-    # Four states let code distinguish focus from the selected type chip: the disc's bar (unselected), its outlined
-    # focus bar, and the selected chip's filled bar, with or without focus.
-    states = ((g.STANDARD_BAR_FILL, g.STANDARD_BAR_OPACITY, "none"), (g.STANDARD_FOCUS_FILL, 1, g.STANDARD_FOCUS_OUTLINE),
-              (g.STANDARD_FOCUS_FILL, 1, "none"), (g.STANDARD_FOCUS_FILL, 1, g.STANDARD_FOCUS_OUTLINE))
-    for _, name, _, width in g.BROWSER_CHIPS:
-        for index, (fill, opacity, border) in enumerate(states):
-            draw(f"{name}__{index}", width, g.BROWSER_CHIP_HEIGHT,
-                 rounded(width, g.BROWSER_CHIP_HEIGHT, fill, border, top=g.BROWSER_CHIP_ART_TOP, stroke_width=2,
-                         opacity=opacity))
 
     # (transparent, so 1x: thirty preview frames fall back to it, and at 4x they cost the Apple TV HD about 90 MB)
     draw("preview_none", 310, 155, svg(310, 155, ""), scale=1)
@@ -179,6 +241,7 @@ def main():
     parser.add_argument("--icons", type=Path, default=ART / "icons")
     args = parser.parse_args()
     generate(args.output, args.icons)
+    generate_chips()
 
 
 if __name__ == "__main__":
