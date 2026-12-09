@@ -372,3 +372,90 @@ def test_bundled_bloodgulch_keeps_moved_warthog():
     assert scene['variant'] == 'slayer'
     moved = scene['moved_vehicles']
     assert any(v['tag'].endswith('warthog') for v in moved)
+
+
+def fragment_at(z, source=None, revision=1):
+    data = good()
+    entry = data['maps']['stock:example']
+    entry['revision'] = revision
+    entry['shots'][0]['position'][2] = z
+    if source is None:
+        entry['shots'][0].pop('source', None)
+    else:
+        entry['shots'][0]['source'] = source
+    return json.dumps(data)
+
+
+def run_saves(native_probe, folder, steps, backup=True):
+    """Each step is (text, stamp): the photo-mode save of text over the active fragment, after its backup."""
+    active = folder / 'stock:example.json'
+    for text, stamp in steps:
+        if backup and active.exists():
+            subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', stamp], check=True)
+        active.write_text(text)
+
+
+def hand_poses_kept(folder, steps):
+    kept = {path.read_text() for path in folder.iterdir()}
+    return all(text in kept for text, _ in steps if json.loads(text)['maps']['stock:example']['shots'][0].get('source', 'hand') == 'hand')
+
+
+def test_save_never_loses_a_hand_pose(tmp_path, native_probe):
+    """Class: a photo-mode save over the active fragment never loses a hand pose, whatever mix of hand and solver
+    poses came before it (a missing source counts as hand)."""
+    steps = [(fragment_at(1.0, None, 1), '20261208-000001'), (fragment_at(2.0, 'solver', 2), '20261208-000002'),
+             (fragment_at(3.0, 'hand', 3), '20261208-000003'), (fragment_at(4.0, 'solver', 4), '20261208-000004'),
+             (fragment_at(5.0, 'hand', 5), '20261208-000005'), (fragment_at(6.0, 'hand', 6), '20261208-000006')]
+    saved = tmp_path / 'saved'
+    saved.mkdir()
+    run_saves(native_probe, saved, steps)
+    assert hand_poses_kept(saved, steps)
+    hand = json.loads((saved / 'stock:example.hand.json').read_text())
+    assert hand['maps']['stock:example']['shots'][0]['position'][2] == 5.0
+    # solver poses are kept too, under their stamp
+    assert (saved / 'stock:example.20261208-000003.json').exists()
+    # negative control: without the backup the same saves lose hand poses, and the check sees it
+    unsaved = tmp_path / 'unsaved'
+    unsaved.mkdir()
+    run_saves(native_probe, unsaved, steps, backup=False)
+    assert not hand_poses_kept(unsaved, steps)
+
+
+def test_backup_refuses_damaged_or_bad_stamp(tmp_path, native_probe):
+    active = tmp_path / 'stock:example.json'
+    assert subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', 'x']).returncode == 0
+    active.write_text('{"schema": 2')
+    assert subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', 'x']).returncode == 1
+    active.write_text(fragment_at(1.0, 'hand'))
+    assert subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', 'a/b']).returncode == 1
+    assert not (tmp_path / 'stock:example.hand.json').exists()
+
+
+def checked_lookup(native_probe, fragment, bundle, floor):
+    result = subprocess.run([str(native_probe), '--lookup-refuse-below', str(fragment or ''), str(bundle or ''),
+                             'stock:example', str(floor)], capture_output=True, text=True, check=True)
+    source, revision, z = result.stdout.split()
+    return int(source), int(revision), float(z), result.stderr
+
+
+def test_refused_local_fragment_falls_back_to_bundle(tmp_path, native_probe):
+    """Class: a local fragment that is damaged or puts the camera outside the map never reaches the camera; the map
+    gets its bundled framing instead of the automatic camera, and the refusal is reported."""
+    bundle = tmp_path / 'bundle.json'
+    bundle.write_text(fragment_at(10.0, 'hand', 9))
+    fragment = tmp_path / 'stock:example.json'
+    fragment.write_text(fragment_at(-5.0, 'solver', 3))
+    # negative control: a fragment inside the map wins over the bundle, with nothing reported
+    assert checked_lookup(native_probe, fragment, bundle, -100)[:3] == (1, 3, -5.0)
+    assert checked_lookup(native_probe, fragment, bundle, -100)[3] == ''
+    source, revision, z, report = checked_lookup(native_probe, fragment, bundle, 0)
+    assert (source, revision, z) == (2, 9, 10.0)
+    assert 'outside the map' in report
+    fragment.write_text('{"schema": 2, "maps": ')
+    source, revision, z, report = checked_lookup(native_probe, fragment, bundle, 0)
+    assert (source, revision, z) == (2, 9, 10.0)
+    assert 'damaged' in report
+    # a refused bundled framing gives the automatic camera, never a pose outside the map
+    assert checked_lookup(native_probe, None, bundle, 20)[:2] == (0, 0)
+    # the author's file is left as it was
+    assert fragment.read_text() == '{"schema": 2, "maps": '

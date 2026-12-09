@@ -37,6 +37,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <direct.h>
+#include <time.h>
 
 void platform_log(const char *format, ...);
 int halo_linux_mouse_look(short gamepad_index, float *yaw, float *pitch);
@@ -76,6 +77,10 @@ static struct photo_shot metadata;
 /* Scripted capture (map_pictures_render.c): entered without a key or debug.photo_mode, no
 fly input, no overlay. capture_failed is set when entry was refused. */
 static int scripted, capture_failed, capture_framed, capture_revision, last_from_fragment, last_revision;
+/* the notice the overlay shows (PHOTO_NOTICE_* | sequence << 8): game time stands still in photo mode, so the host times it */
+static int notice, notice_sequence;
+
+static void show_notice(int code) { notice = code | (++notice_sequence & 0xffffff) << 8; }
 /* A scripted capture hides the local players' units and what they carry once the entry settle ends. */
 static int capture_hide;
 
@@ -136,7 +141,7 @@ void photo_mode_end(void)
 	if (current_director) *current_director = saved_director;
 	current_director = NULL;
 	landmark_count = 0;
-	{ struct photo_overlay_state hidden = { 0.f, 0, 0, 0, 0.5f, 0.5f, 0.f }; host_photo_mode_overlay(&hidden); }
+	{ struct photo_overlay_state hidden = { 0.f, 0, 0, 0, 0.5f, 0.5f, 0.f, 0 }; host_photo_mode_overlay(&hidden); }
 	error(_error_silent, "photo mode: exited; reload the map to play (AI and projectiles cannot be restored)");
 }
 
@@ -164,9 +169,12 @@ static int map_key(char *key, size_t size)
 	return photo_map_key(name,1,hash,key,size);
 }
 
-static int inside_bsp(struct photo_shot *shot)
+/* The class rule for every framing photo mode saves or loads: the camera sits inside the loaded BSP's bounds and in
+one of its leaves. A solve can land just past a wall or under the floor, where the picture renders black. */
+static int inside_bsp(const struct photo_shot *shot)
 {
 	struct structure_bsp *bsp;
+	real_point3d point;
 	int i;
 	if (shot->bsp != global_structure_bsp_index_get() || !(bsp = global_structure_bsp_get())) return 0;
 	for (i=0;i<3;i++) if (shot->position[i] < bsp->world_bounds.n[i*2] || shot->position[i] > bsp->world_bounds.n[i*2+1])
@@ -176,7 +184,31 @@ static int inside_bsp(struct photo_shot *shot)
 			shot->position[i] < bsp->world_bounds.n[i*2] ? bsp->world_bounds.n[i*2] - shot->position[i] : shot->position[i] - bsp->world_bounds.n[i*2+1]);
 		return 0;
 	}
+	memcpy(&point,shot->position,sizeof(shot->position));
+	if (scenario_leaf_index_from_point(&point) == NONE)
+	{
+		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d (outside the level geometry)",
+			shot->position[0], shot->position[1], shot->position[2], shot->bsp);
+		return 0;
+	}
 	return 1;
+}
+
+/* photo_framing_lookup_checked's placement check: switches to the shot's BSP to ask, and back when it refuses. */
+static int framing_inside(const struct photo_shot *shot, void *context)
+{
+	int previous_bsp = *(const int *)context;
+	if (shot->bsp < 0 || shot->bsp >= global_scenario->structure_bsp_references.count || shot->bsp > 32767) return 0;
+	if (shot->bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot->bsp)) return 0;
+	if (inside_bsp(shot)) return 1;
+	if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
+	return 0;
+}
+
+void photo_framing_report(const char *message)
+{
+	error(_error_silent, "photo mode: %s", message);
+	show_notice(PHOTO_NOTICE_FRAMING_IGNORED);
 }
 
 /* Scenario vehicles do not retain a placement index. Named objects can be matched
@@ -405,6 +437,19 @@ static void camera_shot(struct flying_camera *camera, struct photo_shot *shot)
 	photo_roll_up(shot->forward,camera->roll,shot->up);
 	shot->fov = camera->field_of_view;
 	shot->bsp = global_structure_bsp_index_get();
+	/* a solver framing stays one only while the camera still holds the pose it was loaded with; any move makes it a hand pose */
+	if (shot->solver)
+	{
+		float distance = 0.f, dot = 0.f;
+		int i;
+		for (i=0;i<3;i++)
+		{
+			distance += (shot->position[i]-metadata.position[i])*(shot->position[i]-metadata.position[i]);
+			dot += shot->forward[i]*metadata.forward[i];
+		}
+		shot->solver = distance < 1e-6f && fabsf(shot->fov-metadata.fov) < 1e-4f && dot > 0.99999f &&
+			shot->bsp == metadata.bsp && fabsf(photo_roll_from_up(shot->forward,shot->up)-photo_roll_from_up(metadata.forward,metadata.up)) < 1e-4f;
+	}
 }
 
 /* Before a map loads: the framing's gametype becomes the one the load starts with, as scene_restore only
@@ -496,9 +541,22 @@ static int file_action(int action, struct flying_camera *camera)
 	camera_shot(camera,&shot);
 	if (action == PHOTO_SAVE)
 	{
-		if (!inside_bsp(&shot)) { error(_error_silent, "photo mode: camera is outside the current BSP bounds; save refused"); return 0; }
+		char stamp[32];
+		time_t now = time(NULL);
+		if (!inside_bsp(&shot))
+		{
+			error(_error_silent, "photo mode: camera is outside the map; save refused");
+			show_notice(PHOTO_NOTICE_OUTSIDE_MAP); return 0;
+		}
 		scene_record(&shot);
 		_mkdir(folder);
+		/* never lose the framing this save replaces: a hand pose goes to <map>.hand.json, a solve to a dated copy */
+		strftime(stamp,sizeof(stamp),"%Y%m%d-%H%M%S",localtime(&now));
+		if (!photo_fragment_backup(path,key,stamp))
+		{
+			error(_error_silent, "photo mode: cannot back up the framing at %s; save refused", host_path);
+			show_notice(PHOTO_NOTICE_BACKUP_FAILED); return 0;
+		}
 		/* a first save over a bundled framing continues its revision, so the menu picture is remade */
 		{ struct photo_shot bundled; if (photo_framing_lookup(NULL,bundle_path,key,&bundled,&revision) != PHOTO_FRAMING_BUNDLED) revision = 0; }
 		if (!photo_fragment_write_from(path,key,&shot,revision)) { error(_error_silent, "photo mode: fragment save failed: %s", host_path); return 0; }
@@ -518,7 +576,8 @@ static int file_action(int action, struct flying_camera *camera)
 		/* Debug-only: J loads framings/<map>.solved.json, the candidate a tool wrote beside the active framing. Tools never
 		write the active <map>.json; choosing a candidate is J, then the save key. */
 		if (action == PHOTO_LOAD_CANDIDATE && !exists) { error(_error_silent, "photo mode: no solved framing %s", host_path); return 0; }
-		source = photo_framing_lookup(path,action == PHOTO_LOAD_CANDIDATE ? NULL : bundle_path,key,&shot,&revision);
+		/* a damaged fragment, or one outside the map, is skipped (and reported) for the bundled framing */
+		source = photo_framing_lookup_checked(path,action == PHOTO_LOAD_CANDIDATE ? NULL : bundle_path,key,&shot,&revision,framing_inside,&previous_bsp);
 		/* A scripted capture uses only the map's own framing, never the last camera.txt. */
 		if (source == PHOTO_FRAMING_NONE && !exists && scripted) return 0;
 		if (!(source != PHOTO_FRAMING_NONE || (!exists && photo_camera_read(camera_path,&shot))) ||
@@ -526,7 +585,7 @@ static int file_action(int action, struct flying_camera *camera)
 		{
 			error(_error_silent, "photo mode: invalid framing or BSP index; load refused (%s)", exists || source != PHOTO_FRAMING_NONE ? host_path : host_camera_path); return 0;
 		}
-		if (shot.bsp != previous_bsp && !scenario_switch_structure_bsp((short)shot.bsp))
+		if (shot.bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot.bsp))
 		{ error(_error_silent, "photo mode: BSP switch failed; load refused"); return 0; }
 		if (!inside_bsp(&shot))
 		{
@@ -1039,6 +1098,7 @@ void photo_mode_update(struct director *director, boolean *controls_active, floa
 		struct photo_overlay_state overlay;
 		overlay.fov = fov; overlay.speed = speed_step; overlay.guides = guides; overlay.landmarks = landmark_count;
 		overlay.focus_x = metadata.focus[0]; overlay.focus_y = metadata.focus[1]; overlay.roll_degrees = roll * 180.f / 3.14159265f;
+		overlay.notice = notice;
 		host_photo_mode_overlay(&overlay);
 	}
 }

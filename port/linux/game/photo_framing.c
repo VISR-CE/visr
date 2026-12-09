@@ -165,7 +165,7 @@ int photo_shot_valid(const struct photo_shot *s)
 	return axes_valid(s->forward,s->up) &&
 		__builtin_isfinite(s->fov) && s->fov >= 0.2f && s->fov <= 2.6f && s->bsp >= 0 &&
 		s->settle_ticks >= 0 && s->settle_ticks <= 600 && s->safe[0] < s->safe[2] && s->safe[1] < s->safe[3] &&
-		(s->erase_ai == 0 || s->erase_ai == 1) && memchr(s->variant, 0, sizeof(s->variant));
+		(s->erase_ai == 0 || s->erase_ai == 1) && (s->solver == 0 || s->solver == 1) && memchr(s->variant, 0, sizeof(s->variant));
 }
 
 /* A bounded JSON reader. Token subtrees end at next, so object lookup cannot
@@ -327,8 +327,11 @@ static int mp_read(struct json *j, int i, struct photo_mp_scene *m)
 static int shot_read(struct json *j, int i, struct photo_shot *s)
 {
 	int fov = field(j, i, "fov"), scene = field(j, i, "scene"), variant = field(j, scene, "variant"), ai = field(j, scene, "ai");
-	int mp=field(j,scene,"mp"), moved=field(j,scene,"moved_vehicles"), item;
+	int mp=field(j,scene,"mp"), moved=field(j,scene,"moved_vehicles"), source=field(j,i,"source"), item;
 	memset(s,0,sizeof(*s));
+	/* a missing source is a hand-set framing (every framing written before the field existed) */
+	if (source && !equal(j,source,"hand") && !equal(j,source,"solver")) return 0;
+	s->solver = source && equal(j,source,"solver");
 	if (mp) { s->has_mp=1; if (!mp_read(j,mp,&s->mp)) return 0; }
 	if (moved)
 	{
@@ -477,19 +480,41 @@ unsigned int photo_shot_hash(const struct photo_shot *s)
 int photo_framing_lookup(const char *fragment_path, const char *bundle_path, const char *key,
 	struct photo_shot *shot, int *revision)
 {
+	return photo_framing_lookup_checked(fragment_path,bundle_path,key,shot,revision,NULL,NULL);
+}
+int photo_framing_lookup_checked(const char *fragment_path, const char *bundle_path, const char *key,
+	struct photo_shot *shot, int *revision, int (*inside)(const struct photo_shot *shot, void *context), void *context)
+{
 	FILE *file;
+	int source = PHOTO_FRAMING_NONE;
 	*revision = 0;
 	if (!key_valid(key)) return PHOTO_FRAMING_NONE;
 	file = fragment_path ? fopen(fragment_path,"r") : NULL;
 	if (file)
 	{
+		char message[1280];
 		fclose(file);
-		/* a damaged fragment is not replaced by another source behind the author's back */
-		return photo_fragment_read(fragment_path,key,shot,revision) ? PHOTO_FRAMING_FRAGMENT : PHOTO_FRAMING_NONE;
+		if (photo_fragment_read(fragment_path,key,shot,revision))
+		{
+			if (!inside || inside(shot,context)) return PHOTO_FRAMING_FRAGMENT;
+			snprintf(message,sizeof(message),"local framing %s puts the camera outside the map; using the next source",fragment_path);
+		}
+		else snprintf(message,sizeof(message),"local framing %s is damaged; using the next source",fragment_path);
+		/* the author's file stays on disk untouched; the map keeps the framing it would have without it */
+		photo_framing_report(message);
+		*revision = 0;
 	}
 	if (!strncmp(key,"stock:",6))
-		return bundle_path && photo_fragment_read(bundle_path,key,shot,revision) ? PHOTO_FRAMING_BUNDLED : PHOTO_FRAMING_NONE;
-	return photo_framing_feed_lookup(key,shot,revision) ? PHOTO_FRAMING_FEED : PHOTO_FRAMING_NONE;
+	{ if (bundle_path && photo_fragment_read(bundle_path,key,shot,revision)) source = PHOTO_FRAMING_BUNDLED; }
+	else if (photo_framing_feed_lookup(key,shot,revision)) source = PHOTO_FRAMING_FEED;
+	if (source != PHOTO_FRAMING_NONE && inside && !inside(shot,context))
+	{
+		photo_framing_report(source == PHOTO_FRAMING_BUNDLED ? "bundled framing puts the camera outside the map; using the automatic camera" :
+			"feed framing puts the camera outside the map; using the automatic camera");
+		source = PHOTO_FRAMING_NONE;
+	}
+	if (source == PHOTO_FRAMING_NONE) *revision = 0;
+	return source;
 }
 /* A file written whole or not at all: atomic_open opens a temporary file beside path (temp holds its name),
 atomic_commit closes it and, when ok and nothing failed while writing, renames it over path; otherwise it removes it.
@@ -505,6 +530,56 @@ static int atomic_commit(FILE *f, const char *temp, const char *path, int ok)
 	if (fclose(f)) ok = 0;
 	if (ok && !rename(temp,path)) return 1;
 	remove(temp); return 0;
+}
+/* The whole file at path, at most JSON_FILE_MAX bytes, in a malloc'd buffer (free it), or NULL. */
+static char *file_slurp(const char *path, size_t *length)
+{
+	FILE *file = fopen(path,"rb");
+	char *text = file ? malloc(JSON_FILE_MAX + 1) : NULL;
+	if (text)
+	{
+		*length = fread(text,1,JSON_FILE_MAX + 1,file);
+		if (ferror(file) || *length > JSON_FILE_MAX) { free(text); text = NULL; }
+	}
+	if (file) fclose(file);
+	return text;
+}
+static int file_put(const char *path, const char *text, size_t length)
+{
+	char temp[1100];
+	FILE *f = atomic_open(path,temp,sizeof(temp));
+	if (!f) return 0;
+	return atomic_commit(f,temp,path,fwrite(text,1,length,f) == length);
+}
+int photo_fragment_backup(const char *path, const char *key, const char *stamp)
+{
+	struct photo_shot active;
+	char base[1024], hand[1060], aside[1100];
+	char *text, *old;
+	size_t length, old_length, n = strlen(path);
+	int revision, ok;
+	FILE *file = fopen(path,"r");
+	if (!file) return 1;
+	fclose(file);
+	if (!stamp || !*stamp || strpbrk(stamp,"/\\:") || n < 5 || n >= sizeof(base) || strcmp(path + n - 5,".json") ||
+		!photo_fragment_read(path,key,&active,&revision) || !(text = file_slurp(path,&length))) return 0;
+	memcpy(base,path,n - 5); base[n - 5] = 0;
+	if (active.solver)
+		ok = snprintf(aside,sizeof(aside),"%s.%s.json",base,stamp) < (int)sizeof(aside) && file_put(aside,text,length);
+	else
+	{
+		ok = snprintf(hand,sizeof(hand),"%s.hand.json",base) < (int)sizeof(hand);
+		/* an older hand pose that differs is kept under the stamp, never overwritten */
+		if (ok && (old = file_slurp(hand,&old_length)))
+		{
+			if (old_length != length || memcmp(old,text,length))
+				ok = snprintf(aside,sizeof(aside),"%s.hand.%s.json",base,stamp) < (int)sizeof(aside) && file_put(aside,old,old_length);
+			free(old);
+		}
+		ok = ok && file_put(hand,text,length);
+	}
+	free(text);
+	return ok;
 }
 int photo_fragment_write(const char *path, const char *key, const struct photo_shot *s)
 {
@@ -528,7 +603,7 @@ int photo_fragment_write_from(const char *path, const char *key, const struct ph
 	fputs(",\n        \"up\": ",f); vector_write(f,s->up,3);
 	fprintf(f,",\n        \"fov\": %.9g,\n        \"bsp\": %d,\n        \"focus\": ",s->fov,s->bsp); vector_write(f,s->focus,2);
 	fputs(",\n        \"safe\": ",f); vector_write(f,s->safe,4);
-	fprintf(f,",\n        \"settle_ticks\": %d,\n        \"source\": \"hand\",\n        \"scene\": {\"ai\": \"%s\", \"variant\": \"",s->settle_ticks,s->erase_ai ? "erase" : "keep");
+	fprintf(f,",\n        \"settle_ticks\": %d,\n        \"source\": \"%s\",\n        \"scene\": {\"ai\": \"%s\", \"variant\": \"",s->settle_ticks,s->solver ? "solver" : "hand",s->erase_ai ? "erase" : "keep");
 	/* Engine variant names are printable identifiers, never arbitrary JSON text. */
 	{ const unsigned char *p = (const unsigned char *)s->variant;
 	  for (; *p; p++) { if (*p < 32 || *p == '"' || *p == '\\') return atomic_commit(f,temp,path,0); fputc(*p,f); } }

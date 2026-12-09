@@ -6,6 +6,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* the game shows these on screen; the probe prints them so tests can check them */
+void photo_framing_report(const char *message)
+{
+    fprintf(stderr, "report: %s\n", message);
+}
+
+static float refuse_below;
+
+/* a stand-in for the game's leaf test: a shot below refuse_below is outside the map */
+static int above_floor(const struct photo_shot *shot, void *context)
+{
+    (void)context;
+    return shot->position[2] >= refuse_below;
+}
+
 int main(int argc, char **argv)
 {
     struct photo_shot shot = {.position={1,2,3}, .forward={1,0,0}, .up={0,0,1}, .fov=1.12f,
@@ -23,6 +38,17 @@ int main(int argc, char **argv)
         printf("%d %d\n", source, source ? revision : 0);
         return 0;
     }
+    if (argc == 6 && !strcmp(argv[1], "--lookup-refuse-below"))
+    {
+        int source;
+        refuse_below = (float)atof(argv[5]);
+        source = photo_framing_lookup_checked(argv[2][0] ? argv[2] : NULL, argv[3][0] ? argv[3] : NULL, argv[4],
+            &loaded, &revision, above_floor, NULL);
+        printf("%d %d %.3f\n", source, source ? revision : 0, source ? loaded.position[2] : 0.0f);
+        return 0;
+    }
+    if (argc == 5 && !strcmp(argv[1], "--backup"))
+        return photo_fragment_backup(argv[2], argv[3], argv[4]) ? 0 : 1;
     if (argc == 5 && !strcmp(argv[1], "--write-from"))
         return photo_fragment_write_from(argv[2], argv[3], &shot, atoi(argv[4])) ? 0 : 1;
     assert(argc == 2);

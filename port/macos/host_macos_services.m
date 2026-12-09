@@ -442,13 +442,14 @@ int host_benchmark_notice(const char *heading, const char *detail, double second
 #if defined(HALO_DEVELOPMENT_HOOKS)
 /* The landmark reticle: how long it flashes red after G records a landmark, and its size in points (a cross with
    arms from RETICLE_GAP to RETICLE_ARM out of the center; the flash adds a ring of RETICLE_RING radius). */
-static const CFTimeInterval LANDMARK_FLASH_SECONDS = 0.3;
+static const CFTimeInterval LANDMARK_FLASH_SECONDS = 0.3, PHOTO_NOTICE_SECONDS = 4;
 static const CGFloat RETICLE_ARM = 10, RETICLE_GAP = 3, RETICLE_RING = 14, RETICLE_OUTLINE_WIDTH = 3;
 
 /* A sibling of the Metal drawable: guides never enter camera captures or render targets. */
 @interface VISRPhotoGuides : NSView
 @property(nonatomic) struct photo_overlay_state state;
 @property(nonatomic) CFTimeInterval flashUntil;
+@property(nonatomic) CFTimeInterval noticeUntil;
 @end
 @implementation VISRPhotoGuides
 - (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
@@ -464,6 +465,7 @@ static const CGFloat RETICLE_ARM = 10, RETICLE_GAP = 3, RETICLE_RING = 14, RETIC
         NSForegroundColorAttributeName: NSColor.whiteColor,
         NSBackgroundColorAttributeName: [NSColor.blackColor colorWithAlphaComponent:0.8]
     }];
+    [self drawNotice];
     [self drawLandmarkReticle];
     if (!state.guides) return;
     CGFloat width = MIN(self.bounds.size.width, self.bounds.size.height * 2.0);
@@ -482,6 +484,22 @@ static const CGFloat RETICLE_ARM = 10, RETICLE_GAP = 3, RETICLE_RING = 14, RETIC
         if (i == 2) { CGFloat dash[] = {5, 4}; [path setLineDash:dash count:2 phase:0]; }
         [path stroke];
     }
+}
+- (void)drawNotice {
+    static NSString *const messages[] = {
+        [PHOTO_NOTICE_OUTSIDE_MAP] = @"Not saved: the camera is outside the map",
+        [PHOTO_NOTICE_BACKUP_FAILED] = @"Not saved: the current framing could not be backed up",
+        [PHOTO_NOTICE_FRAMING_IGNORED] = @"A framing was damaged or outside the map and was skipped (see the log)",
+    };
+    int code = self.state.notice & 0xff;
+    if (CACurrentMediaTime() >= self.noticeUntil || code <= 0 || code >= (int)(sizeof(messages) / sizeof(messages[0])) || !messages[code]) return;
+    NSDictionary *attributes = @{
+        NSFontAttributeName: [NSFont monospacedSystemFontOfSize:16 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: NSColor.whiteColor,
+        NSBackgroundColorAttributeName: [NSColor.systemRedColor colorWithAlphaComponent:0.85]
+    };
+    NSSize size = [messages[code] sizeWithAttributes:attributes];
+    [messages[code] drawAtPoint:NSMakePoint(round((self.bounds.size.width - size.width) / 2), 40) withAttributes:attributes];
 }
 /* The camera center, where G casts its landmark ray. The game view is centered in the window (the letterbox
    bars are symmetric), so the window center is the ray origin's projection. Black under white reads on any
@@ -526,6 +544,11 @@ void host_macos_photo_overlay(const struct photo_overlay_state *state) {
         }
         if (next.landmarks && next.landmarks != overlay.state.landmarks)
             overlay.flashUntil = CACurrentMediaTime() + LANDMARK_FLASH_SECONDS;
+        if (next.notice && next.notice != overlay.state.notice) {
+            overlay.noticeUntil = CACurrentMediaTime() + PHOTO_NOTICE_SECONDS;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(PHOTO_NOTICE_SECONDS * NSEC_PER_SEC)),
+                dispatch_get_main_queue(), ^{ overlay.needsDisplay = YES; });
+        }
         overlay.state = next;
         overlay.hidden = NO; overlay.needsDisplay = YES;
     });

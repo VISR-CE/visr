@@ -17,8 +17,19 @@ struct photo_overlay_state
 	int landmarks; /* the index of the last landmark G recorded, 0 for none */
 	float focus_x, focus_y; /* the tile's focus, 0..1 across the master frame */
 	float roll_degrees;
+	/* a notice to show for a few seconds: the low byte is a PHOTO_NOTICE_* code, the rest a sequence
+	number, so a repeated notice still shows again; 0 for none */
+	int notice;
 };
 
-typedef char photo_overlay_state_size_checked[sizeof(struct photo_overlay_state) == 7 * 4 ? 1 : -1];
+enum
+{
+	PHOTO_NOTICE_NONE,
+	PHOTO_NOTICE_OUTSIDE_MAP, /* a save was refused: the camera is outside the map */
+	PHOTO_NOTICE_BACKUP_FAILED, /* a save was refused: the active framing could not be backed up */
+	PHOTO_NOTICE_FRAMING_IGNORED /* a damaged framing, or one outside the map, was skipped */
+};
+
+typedef char photo_overlay_state_size_checked[sizeof(struct photo_overlay_state) == 8 * 4 ? 1 : -1];
 
 #endif

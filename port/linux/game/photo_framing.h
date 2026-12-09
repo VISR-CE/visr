@@ -25,6 +25,8 @@ struct photo_shot
 {
 	float position[3], forward[3], up[3], fov;
 	int bsp, settle_ticks, erase_ai;
+	/* 1 when a camera tool solved the pose ("source": "solver"), 0 for a pose set by hand; a missing source is hand */
+	int solver;
 	float focus[2], safe[4];
 	char variant[64];
 	int has_mp;
@@ -53,6 +55,11 @@ int photo_fragment_read(const char *path, const char *key, struct photo_shot *sh
 int photo_fragment_write(const char *path, const char *key, const struct photo_shot *shot);
 /* Like photo_fragment_write, but a new file starts above base_revision (the bundled framing it replaces). */
 int photo_fragment_write_from(const char *path, const char *key, const struct photo_shot *shot, int base_revision);
+/* Before a save replaces the framing at path (the active fragment, "<folder>/<key>.json"): keeps the file it
+replaces. A hand-set framing is copied to "<key>.hand.json" (an older, different hand copy there first moves to
+"<key>.hand.<stamp>.json"); a solver framing is copied to "<key>.<stamp>.json". 1 when nothing was at path or the
+copy is written; 0 when path holds a damaged fragment or a copy failed, and the save must not go ahead. */
+int photo_fragment_backup(const char *path, const char *key, const char *stamp);
 /* Camera tools (G in photo mode, development hosts only): appends a world point to the landmark file at path,
 {"schema": 1, "map": key, "landmarks": [{"index": 1, "point": [x, y, z]}, ...]}, which the Bungie camera solver
 reads. The file is parsed and rewritten whole through a temporary file. Returns the new landmark's index (1 for a
@@ -74,6 +81,14 @@ the app (bundle_path, schema 2 with one entry per framed map) and never the feed
 Returns the PHOTO_FRAMING_ source, or PHOTO_FRAMING_NONE when the map has no framing (automatic camera). */
 int photo_framing_lookup(const char *fragment_path, const char *bundle_path, const char *key,
 	struct photo_shot *shot, int *revision);
+/* photo_framing_lookup with a placement check: inside (when not NULL) returns 0 for a shot whose camera is
+outside the map. A damaged local fragment, or one inside refuses, is skipped with a message to
+photo_framing_report, and the lookup goes on to the bundled framings or the feed; a refused bundled or feed shot
+gives PHOTO_FRAMING_NONE. */
+int photo_framing_lookup_checked(const char *fragment_path, const char *bundle_path, const char *key,
+	struct photo_shot *shot, int *revision, int (*inside)(const struct photo_shot *shot, void *context), void *context);
+/* Supplied by the caller (the game logs it and shows it in photo mode): a framing was skipped, and why. */
+void photo_framing_report(const char *message);
 /* Framings published on the framings feed for a custom map ("blake2b:<64 hex>" key): 1 with the shot when the
 host has a verified feed file newer than the bundled framings that lists the map, otherwise 0. */
 int photo_framing_feed_lookup(const char *key, struct photo_shot *shot, int *revision);
