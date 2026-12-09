@@ -493,7 +493,7 @@ static void render_window(
 			rasterizer_frustum->projection_matrix[2][2], rasterizer_frustum->projection_matrix[3][2]);
 		rasterizer_lens_flares_submit_occlusion_tests();
 		render_object_shadows();
-		/* port: flashlight shadow maps (prototype, debug.flashlight_shadows) */
+		/* port: flashlight shadow maps (display.flashlight_shadows) */
 		lights_render_light_maps();
 		lights_render_diffuse();
 

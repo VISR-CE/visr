@@ -92,6 +92,13 @@
           "default": 0,
           "description": "How many of a view's dynamic lights (the flashlight, plasma, explosions, muzzle flashes) light the level only where a ray from the surface reaches them, so walls and characters block them: 0 none, as the game draws them, and none unless display.traced_shadows is on too. A device profile's choice, with display.traced_shadows, for GPUs with ray tracing hardware (Apple GPU family 9 and later). Enhanced graphics only: Classic and Hardcore turn it off (display.graphics). Profile values outside the accepted set are refused, not clamped."
         },
+        "flashlight_shadows": {
+          "type": "integer",
+          "minimum": 0.0,
+          "maximum": 4.0,
+          "default": 1,
+          "description": "How many flashlights carried by characters (0 to 4, nearest the camera first) draw a shadow map of the characters and objects in their beam, and light the level only where nothing stands between; 0 none, as the game draws them. Walls do not block. A light display.traced_lights already traces keeps its traced form. Metal only; off in player-versus-player games, where a shadow thrown around a corner is information. A device profile may set it, in the variable context too. Enhanced graphics only: Classic and Hardcore turn it off (display.graphics). Profile values outside the accepted set are refused, not clamped."
+        },
         "effect_resolution": {
           "type": "string",
           "enum": [
@@ -635,6 +642,13 @@
               "maximum": 128.0,
               "default": 0,
               "description": "How many of a view's dynamic lights (the flashlight, plasma, explosions, muzzle flashes) light the level only where a ray from the surface reaches them, so walls and characters block them: 0 none, as the game draws them, and none unless display.traced_shadows is on too. A device profile's choice, with display.traced_shadows, for GPUs with ray tracing hardware (Apple GPU family 9 and later). Enhanced graphics only: Classic and Hardcore turn it off (display.graphics). Profile values outside the accepted set are refused, not clamped."
+            },
+            "flashlight_shadows": {
+              "type": "integer",
+              "minimum": 0.0,
+              "maximum": 4.0,
+              "default": 1,
+              "description": "How many flashlights carried by characters (0 to 4, nearest the camera first) draw a shadow map of the characters and objects in their beam, and light the level only where nothing stands between; 0 none, as the game draws them. Walls do not block. A light display.traced_lights already traces keeps its traced form. Metal only; off in player-versus-player games, where a shadow thrown around a corner is information. A device profile may set it, in the variable context too. Enhanced graphics only: Classic and Hardcore turn it off (display.graphics). Profile values outside the accepted set are refused, not clamped."
             },
             "effect_limits": {
               "type": "string",
@@ -1957,6 +1971,94 @@
           ]
         },
         "variable.display.traced_lights": {
+          "type": "object",
+          "properties": {
+            "basis": {
+              "enum": [
+                "measured",
+                "assumed",
+                "inherited"
+              ]
+            },
+            "why": {
+              "type": "string",
+              "minLength": 20
+            },
+            "source": {
+              "type": "string",
+              "minLength": 10
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "basis",
+            "why"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "basis": {
+                    "const": "measured"
+                  }
+                },
+                "required": [
+                  "basis"
+                ]
+              },
+              "then": {
+                "required": [
+                  "source"
+                ]
+              }
+            }
+          ]
+        },
+        "display.flashlight_shadows": {
+          "type": "object",
+          "properties": {
+            "basis": {
+              "enum": [
+                "measured",
+                "assumed",
+                "inherited"
+              ]
+            },
+            "why": {
+              "type": "string",
+              "minLength": 20
+            },
+            "source": {
+              "type": "string",
+              "minLength": 10
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "basis",
+            "why"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "basis": {
+                    "const": "measured"
+                  }
+                },
+                "required": [
+                  "basis"
+                ]
+              },
+              "then": {
+                "required": [
+                  "source"
+                ]
+              }
+            }
+          ]
+        },
+        "variable.display.flashlight_shadows": {
           "type": "object",
           "properties": {
             "basis": {

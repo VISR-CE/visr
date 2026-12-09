@@ -878,7 +878,7 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\tfloat3 traced_normal = cross(dfdx(traced_point), dfdy(traced_point));\n");
 	}
 
-	/* A flashlight shadow map (nv2a_pixel_shader_key light_visibility map; prototype, debug.flashlight_shadows): the level's
+	/* A flashlight shadow map (nv2a_pixel_shader_key light_visibility map; display.flashlight_shadows): the level's
 	diffuse light pass (rasterizer_xbox_environment.c) draws each light's surfaces once more, additively. The lit
 	point is rebuilt from the distance attenuation coordinates, which the game's vertex shader makes as
 	0.5 - (light - point) / (2 radius), and projected into the map the game drew from the light this frame

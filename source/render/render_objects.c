@@ -664,7 +664,7 @@ static void render_far_scenery_eye_matrices(
 real_matrix4x3 const *first_person_legs_shadow_node_matrices(long object_index, real_matrix4x3 const *nodes);
 #include "traced_shadow_casters.h"
 
-/* port: flashlight shadow maps (prototype, debug.flashlight_shadows; object_lights.c's lights_render_light_maps).
+/* port: flashlight shadow maps (display.flashlight_shadows; object_lights.c's lights_render_light_maps).
 Between rasterizer_light_map_begin and _end, the window's rendered objects inside the light's cone draw their shadow
 parts into its map: units, vehicles, weapons, equipment, devices and scenery, never the light's owner family (the
 owner's root object and everything attached to it: the weapon it holds, the vehicle it rides and that vehicle's

@@ -1233,7 +1233,7 @@ static void diffuse_light_gel_matrix(
 	normalize3d(&gel_matrix->left);
 }
 
-/* port: flashlight shadow maps (prototype, debug.flashlight_shadows). object_lights.c's lights_render_light_maps
+/* port: flashlight shadow maps (display.flashlight_shadows). object_lights.c's lights_render_light_maps
 sets up a map for each light it picks (rasterizer_light_map_setup: the frustum from the light's gel orientation, the
 map's view-projection rows for the caster draws, the lookup's values) and draws its casters; the light's diffuse
 draws then read it (light_visibility.h's map path: rasterizer_light_map_bind, d3d8_device.c's halo_light_map_key). The table

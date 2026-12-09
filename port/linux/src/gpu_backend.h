@@ -42,7 +42,7 @@ answer 0.
   from the inputs it checks first, so a producer has the answer before the
   call is made. soft_depth_prepare answers the same, or 0 when an allocation
   it then makes fails.
-- light_map_bind (prototype, debug.flashlight_shadows): a flashlight shadow
+- light_map_bind (display.flashlight_shadows): a flashlight shadow
   map's depth texture and its count floats (d3d8_device.c's halo_light_map_key)
   for the light draws that follow, which read it when their shader does; a
   count of 0 ends it.

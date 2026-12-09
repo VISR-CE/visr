@@ -281,6 +281,13 @@ static const struct config_setting config_settings[] =
 		"the game draws them, and none unless display.traced_shadows is on too. A device profile's choice,\n"
 		"with display.traced_shadows, for GPUs with ray tracing hardware (Apple GPU family 9 and later).\n"
 		"Enhanced graphics only: Classic and Hardcore turn it off (display.graphics)." },
+	{ "display.flashlight_shadows", _config_integer, "1", "HALO_FLASHLIGHT_SHADOWS", _environment_value, _platform_ios,
+		"How many flashlights carried by characters (0 to 4, nearest the camera first) draw a shadow map of\n"
+		"the characters and objects in their beam, and light the level only where nothing stands between; 0\n"
+		"none, as the game draws them. Walls do not block. A light display.traced_lights already traces keeps\n"
+		"its traced form. Metal only; off in player-versus-player games, where a shadow thrown around a\n"
+		"corner is information. A device profile may set it, in the variable context too. Enhanced graphics\n"
+		"only: Classic and Hardcore turn it off (display.graphics)." },
 	{ "display.shadow_props", _config_boolean, "true", "HALO_SHADOW_PROPS", _environment_value, _platform_all,
 		"Give the level's Covenant crates, shield and field emitters, and its devices (machines, controls and\n"
 		"light fixtures) a shadow of their own, which the original game never drew for scenery or devices.\n"
@@ -2187,24 +2194,20 @@ static const struct config_setting config_settings[] =
 	{ "debug.traced_shadows_world", _config_boolean, "true", "HALO_TRACED_SHADOWS_WORLD", _environment_value, _platform_ios,
 		"With display.traced_shadows: a shadow's ray also stops at the level's own surfaces, so a shadow does\n"
 		"not reach through a floor or a wall to a surface beyond it." },
-	{ "debug.flashlight_shadows", _config_integer, "0", "HALO_FLASHLIGHT_SHADOWS", _environment_value, _platform_ios,
-		"Prototype (Metal): up to this many flashlights carried by units (0 to 4) draw a shadow map of the\n"
-		"characters and objects in their beam, and light the level only where the map says nothing stands\n"
-		"between; 0 off. Walls do not block." },
 	{ "debug.flashlight_shadow_size", _config_integer, "512", "HALO_FLASHLIGHT_SHADOW_SIZE", _environment_value,
 		_platform_ios,
-		"With debug.flashlight_shadows: each map's size in texels (256 to 1024)." },
+		"With display.flashlight_shadows: each map's size in texels (256 to 1024)." },
 	{ "debug.flashlight_shadow_angle", _config_real, "40", "HALO_FLASHLIGHT_SHADOW_ANGLE", _environment_value,
 		_platform_ios,
-		"With debug.flashlight_shadows: the map's half-angle in degrees (10 to 60); outside it the light is\n"
+		"With display.flashlight_shadows: the map's half-angle in degrees (10 to 60); outside it the light is\n"
 		"never darkened." },
 	{ "debug.flashlight_shadow_bias", _config_real, "0.02", "HALO_FLASHLIGHT_SHADOW_BIAS", _environment_value,
 		_platform_ios,
-		"With debug.flashlight_shadows: world units a lit point is moved toward the light before it is\n"
+		"With display.flashlight_shadows: world units a lit point is moved toward the light before it is\n"
 		"compared with the map." },
 	{ "debug.flashlight_shadow_pcf", _config_integer, "1", "HALO_FLASHLIGHT_SHADOW_PCF", _environment_value,
 		_platform_ios,
-		"With debug.flashlight_shadows: 1 one filtered comparison, 4 a 2x2 grid of them (a softer edge)." },
+		"With display.flashlight_shadows: 1 one filtered comparison, 4 a 2x2 grid of them (a softer edge)." },
 	{ "debug.flashlight_shadow_repeat", _config_integer, "1", "HALO_FLASHLIGHT_SHADOW_REPEAT", _environment_value,
 		_platform_ios,
 		"For cost measurements: draw each flashlight shadow map this many times over (1 to 64); the picture is\n"
@@ -2215,14 +2218,14 @@ static const struct config_setting config_settings[] =
 		"picture is the same." },
 	{ "debug.flashlight_shadow_view", _config_integer, "0", "HALO_FLASHLIGHT_SHADOW_VIEW", _environment_value,
 		_platform_ios,
-		"With debug.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the\n"
+		"With display.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the\n"
 		"map's orientation; 2 shows the map's stored depth in red and the lookup's reference in green; 0 off." },
 	{ "debug.flashlight_shadow_flip", _config_boolean, "false", "HALO_FLASHLIGHT_SHADOW_FLIP", _environment_set_is_true,
 		_platform_ios,
-		"With debug.flashlight_shadows: read the map upside down (an orientation check for the prototype)." },
+		"With display.flashlight_shadows: read the map upside down (an orientation check for the prototype)." },
 	{ "debug.flashlight_shadow_ab", _config_boolean, "false", "HALO_FLASHLIGHT_SHADOW_AB", _environment_set_is_true,
 		_platform_ios,
-		"For cost measurements: with debug.flashlight_shadows, every second block of 300 frames draws no map and\n"
+		"For cost measurements: with display.flashlight_shadows, every second block of 300 frames draws no map and\n"
 		"no lookup, for an in-run A/B against HALO_RT_GPU_LOG's 300-frame GPU blocks." },
 	{ "debug.spike_script", _config_string, "\"\"", "HALO_SPIKE_SCRIPT", _environment_value, _platform_ios,
 		"Spike tooling: timed commands (\"TICK COMMAND\" lines separated by ';', \"map NAME\" first) for a level\n"

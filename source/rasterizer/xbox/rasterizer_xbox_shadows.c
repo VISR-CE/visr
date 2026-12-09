@@ -1443,7 +1443,7 @@ static void rasterizer_shadow_convolve(
 	return;
 }
 
-/* port: flashlight shadow maps (prototype, debug.flashlight_shadows; object_lights.c's lights_render_light_maps).
+/* port: flashlight shadow maps (display.flashlight_shadows; object_lights.c's lights_render_light_maps).
 Between begin and end, render_model's shadow parts (_rasterizer_environment_shadow_model_begin and _draw) draw
 into map slot's depth target (d3d8_device.c's halo_light_map_target_begin) through the light's view-projection:
 rows, five 4-vectors at vertex constants -68 to -64 as _rasterizer_environment_shadow_begin sets them, here x, y,

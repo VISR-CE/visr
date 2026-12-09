@@ -3959,7 +3959,7 @@ static uint32_t hdr_draw_flags(unsigned roles, const struct gpu_blend_state *ble
 	return hdr_role_flags(roles, blend, target_scene_role, hdr_lamps);
 }
 
-/* ---------- flashlight shadow maps (prototype, debug.flashlight_shadows)
+/* ---------- flashlight shadow maps (display.flashlight_shadows)
 
 The game draws the characters and objects in a flashlight's beam into a depth map from the light
 (source/objects/object_lights.c's lights_render_light_maps): halo_light_map_target_begin makes one of this file's

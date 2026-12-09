@@ -5712,7 +5712,7 @@ static struct
 	BOOL active, tried, failed;
 } soft;
 
-/* flashlight shadow maps (prototype, debug.flashlight_shadows; gpu_metal_light_map_bind): the map and its values,
+/* flashlight shadow maps (display.flashlight_shadows; gpu_metal_light_map_bind): the map and its values,
 bound to the draws whose shader reads them (texture and fragment buffer GPU_METAL_LIGHT_MAP_SLOT) while they last */
 enum { GPU_METAL_LIGHT_MAP_SLOT = 10, GPU_METAL_LIGHT_MAP_FLOATS = 32 };
 static struct
@@ -12948,7 +12948,7 @@ static void gpu_metal_soft_depth_finish(void)
 	soft.active = NO;
 }
 
-/* ---------- flashlight shadow maps (prototype, debug.flashlight_shadows; d3d8_device.c's halo_light_map_key)
+/* ---------- flashlight shadow maps (display.flashlight_shadows; d3d8_device.c's halo_light_map_key)
 
 The map is a depth target the game drew this frame's casters into; the light draws that follow and whose shader
 reads it (nv2a_psh.c's light map block) get it and its values. A count of 0 ends it. */

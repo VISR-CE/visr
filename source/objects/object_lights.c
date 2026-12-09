@@ -2094,6 +2094,7 @@ void light_visibility_end(
 
 long config_integer(const char *name);
 double config_real(const char *name);
+long config_scene_integer(const char *name, int scene); /* port/linux/src/port_config.h; scene 0 is CONFIG_SCENE_GAMEPLAY */
 static long light_render_dynamic_override = -1, light_render_specular_override = -1;
 
 void lights_port_benchmark_limits(long dynamic, long specular)
@@ -2222,7 +2223,7 @@ void lights_render_diffuse(
 	return;
 }
 
-/* port: the flashlight shadow map path (light_visibility.h; prototype, debug.flashlight_shadows). Up to that many of
+/* port: the flashlight shadow map path (light_visibility.h; display.flashlight_shadows). Up to that many of
 the window's flashlights (lights whose definition is a unit's flashlight) that no other source blocks, nearest the
 camera first, are given the map path; lights_render_light_maps then draws each a depth map of the rendered characters
 and objects in its beam (rasterizer_light_map_setup, render_objects_light_map_casters), and its diffuse draws read it
@@ -2233,11 +2234,13 @@ starts past the viewer's eye, as the ray-traced path's stop-short rule does. */
 static void light_visibility_choose_maps(
 	short window)
 {
-	long wanted = config_integer("debug.flashlight_shadows");
+	long wanted = config_scene_integer("display.flashlight_shadows", 0 /* CONFIG_SCENE_GAMEPLAY */);
 	short slot, at, count = 0;
 
 	light_visibility_windows[window].map_count = 0;
-	if (wanted <= 0 || !should_render_lights() || halo_light_map_ab_skip())
+	/* (a shadow thrown around a corner is information in a player-versus-player game: no map there, as the
+	traced path blocks nothing there) */
+	if (wanted <= 0 || game_engine_running() || !should_render_lights() || halo_light_map_ab_skip())
 		return;
 	wanted = MIN(wanted, LIGHT_VISIBILITY_MAPS);
 	for (slot = 0; slot < light_visibility_windows[window].count; slot++)

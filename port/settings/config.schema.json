@@ -362,6 +362,16 @@
             "apple"
           ]
         },
+        "flashlight_shadows": {
+          "type": "integer",
+          "default": 1,
+          "description": "How many flashlights carried by characters (0 to 4, nearest the camera first) draw a shadow map of the characters and objects in their beam, and light the level only where nothing stands between; 0 none, as the game draws them. Walls do not block. A light display.traced_lights already traces keeps its traced form. Metal only; off in player-versus-player games, where a shadow thrown around a corner is information. A device profile may set it, in the variable context too. Enhanced graphics only: Classic and Hardcore turn it off (display.graphics).",
+          "x-environment": "HALO_FLASHLIGHT_SHADOWS",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "shadow_props": {
           "type": "boolean",
           "default": true,
@@ -4135,20 +4145,10 @@
             "apple"
           ]
         },
-        "flashlight_shadows": {
-          "type": "integer",
-          "default": 0,
-          "description": "Prototype (Metal): up to this many flashlights carried by units (0 to 4) draw a shadow map of the characters and objects in their beam, and light the level only where the map says nothing stands between; 0 off. Walls do not block.",
-          "x-environment": "HALO_FLASHLIGHT_SHADOWS",
-          "x-environment-style": "value",
-          "x-platforms": [
-            "apple"
-          ]
-        },
         "flashlight_shadow_size": {
           "type": "integer",
           "default": 512,
-          "description": "With debug.flashlight_shadows: each map's size in texels (256 to 1024).",
+          "description": "With display.flashlight_shadows: each map's size in texels (256 to 1024).",
           "x-environment": "HALO_FLASHLIGHT_SHADOW_SIZE",
           "x-environment-style": "value",
           "x-platforms": [
@@ -4158,7 +4158,7 @@
         "flashlight_shadow_angle": {
           "type": "number",
           "default": 40,
-          "description": "With debug.flashlight_shadows: the map's half-angle in degrees (10 to 60); outside it the light is never darkened.",
+          "description": "With display.flashlight_shadows: the map's half-angle in degrees (10 to 60); outside it the light is never darkened.",
           "x-environment": "HALO_FLASHLIGHT_SHADOW_ANGLE",
           "x-environment-style": "value",
           "x-platforms": [
@@ -4168,7 +4168,7 @@
         "flashlight_shadow_bias": {
           "type": "number",
           "default": 0.02,
-          "description": "With debug.flashlight_shadows: world units a lit point is moved toward the light before it is compared with the map.",
+          "description": "With display.flashlight_shadows: world units a lit point is moved toward the light before it is compared with the map.",
           "x-environment": "HALO_FLASHLIGHT_SHADOW_BIAS",
           "x-environment-style": "value",
           "x-platforms": [
@@ -4178,7 +4178,7 @@
         "flashlight_shadow_pcf": {
           "type": "integer",
           "default": 1,
-          "description": "With debug.flashlight_shadows: 1 one filtered comparison, 4 a 2x2 grid of them (a softer edge).",
+          "description": "With display.flashlight_shadows: 1 one filtered comparison, 4 a 2x2 grid of them (a softer edge).",
           "x-environment": "HALO_FLASHLIGHT_SHADOW_PCF",
           "x-environment-style": "value",
           "x-platforms": [
@@ -4208,7 +4208,7 @@
         "flashlight_shadow_view": {
           "type": "integer",
           "default": 0,
-          "description": "With debug.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the map's orientation; 2 shows the map's stored depth in red and the lookup's reference in green; 0 off.",
+          "description": "With display.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the map's orientation; 2 shows the map's stored depth in red and the lookup's reference in green; 0 off.",
           "x-environment": "HALO_FLASHLIGHT_SHADOW_VIEW",
           "x-environment-style": "value",
           "x-platforms": [
@@ -4218,7 +4218,7 @@
         "flashlight_shadow_flip": {
           "type": "boolean",
           "default": false,
-          "description": "With debug.flashlight_shadows: read the map upside down (an orientation check for the prototype).",
+          "description": "With display.flashlight_shadows: read the map upside down (an orientation check for the prototype).",
           "x-environment": "HALO_FLASHLIGHT_SHADOW_FLIP",
           "x-environment-style": "set_is_true",
           "x-platforms": [
@@ -4228,7 +4228,7 @@
         "flashlight_shadow_ab": {
           "type": "boolean",
           "default": false,
-          "description": "For cost measurements: with debug.flashlight_shadows, every second block of 300 frames draws no map and no lookup, for an in-run A/B against HALO_RT_GPU_LOG's 300-frame GPU blocks.",
+          "description": "For cost measurements: with display.flashlight_shadows, every second block of 300 frames draws no map and no lookup, for an in-run A/B against HALO_RT_GPU_LOG's 300-frame GPU blocks.",
           "x-environment": "HALO_FLASHLIGHT_SHADOW_AB",
           "x-environment-style": "set_is_true",
           "x-platforms": [

@@ -635,7 +635,7 @@ void rasterizer_environment_diffuse_light_draw(
 	struct vertex_buffer const *vertex_buffer);
 void rasterizer_environment_shadows_begin(
 	void);
-/* port: flashlight shadow maps (prototype, debug.flashlight_shadows; rasterizer_xbox_environment.c,
+/* port: flashlight shadow maps (display.flashlight_shadows; rasterizer_xbox_environment.c,
 rasterizer_xbox_shadows.c, object_lights.c's lights_render_light_maps) */
 void rasterizer_light_maps_reset(
 	void);
