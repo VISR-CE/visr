@@ -91,7 +91,7 @@ static void visible_set(struct widget_instance *w, boolean v) { (void)w; (void)v
 static boolean browser_item_usable(struct widget_instance *w) { (void)w; return 1; }
 static boolean browser_filters_returning;
 static int filter_opens, filter_focuses;
-static struct widget_instance *browser_chips(struct widget_instance *w) { (void)w; return NULL; }
+static boolean browser_layout_c(struct widget_instance *w) { (void)w; return 0; }
 static void browser_filters_focus(struct widget_instance *w) { (void)w; filter_focuses++; }
 static void browser_focus(struct widget_instance *w) { (void)w; }
 static void focus_chain(struct widget_instance *w) { (void)w; }
