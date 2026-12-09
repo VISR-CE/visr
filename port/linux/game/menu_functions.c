@@ -879,7 +879,7 @@ static short focused_row(struct widget_instance *list)
 	for (child = list->child; child && index < MAXIMUM_ROWS; child = child->next, index++)
 	{
 		if (child == list->focused_child)
-			return strncmp(child->name, "list_item_", 10) ? NONE : index;
+			return ui_widget_port_list_row(child) ? index : NONE;
 	}
 	return NONE;
 }
@@ -917,7 +917,7 @@ static void rows_update(struct widget_instance *list, short count, void (*row_te
 		wchar_t text[ROW_TEXT_LENGTH];
 		struct widget_instance *arrows = named(row, "list_item_arrows", 0);
 
-		if (strncmp(row->name, "list_item_", 10))
+		if (!ui_widget_port_list_row(row))
 			break;
 		row->visible = index < count;
 		if (index < count)
@@ -1131,7 +1131,7 @@ static short map_rows_update(struct widget_instance *list, short *first, short c
 	{
 		wchar_t text[ROW_TEXT_LENGTH];
 
-		if (strncmp(child->name, "list_item_", 10))
+		if (!ui_widget_port_list_row(child))
 			break;
 		child->visible = index < shown;
 		if (index < shown)
@@ -3577,7 +3577,7 @@ static void map_grid_update(struct widget_instance *list, short count)
 		visible_set(map_grid_tile(grid, !wide, slot), FALSE);
 	for (child = list->child; child; child = child->next)
 	{
-		if (!strncmp(child->name, "list_item_", 10))
+		if (ui_widget_port_list_row(child))
 			child->visible = FALSE;
 	}
 	/* (a strip the pointer moved takes the focus along once it is at rest) */
@@ -9168,7 +9168,7 @@ static short list_rows(struct widget_instance *list, short maximum)
 
 	for (child = list->child; child && rows < maximum; child = child->next)
 	{
-		if (strncmp(child->name, "list_item_", 10))
+		if (!ui_widget_port_list_row(child))
 			break;
 		rows++;
 	}

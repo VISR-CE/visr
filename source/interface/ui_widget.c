@@ -9490,7 +9490,7 @@ static boolean ui_mouse_selection_row(
 	struct widget_instance *widget)
 {
 	return widget && widget->parent && (ui_widget_port_selection_row(widget) ||
-		(pc_menu_tag(widget->parent->definition_tag_index) && !strncmp(widget->name, "list_item_", 10)));
+		(pc_menu_tag(widget->parent->definition_tag_index) && ui_widget_port_list_row(widget)));
 }
 
 /* port: a press the menus post from their updates (menu_functions.c: the
@@ -11299,6 +11299,12 @@ static boolean ui_widget_should_render(
 		}
 	}
 	return should_render;
+}
+
+boolean ui_widget_port_list_row(
+	struct widget_instance const *widget)
+{
+	return widget && !strncmp(widget->name, "list_item_", 10);
 }
 
 boolean ui_widget_port_screen_visible(

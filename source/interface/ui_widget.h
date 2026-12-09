@@ -170,6 +170,10 @@ short ui_widget_spinner_own_item_count(
 short ui_widget_spinner_extra_description(
 	struct widget_instance *spinner,
 	short item_index);
+/* port: whether a widget is a numbered row of a list (the generated menus name
+them list_item_<n>: tools/xbox_menus.py); the one place that knows the name */
+boolean ui_widget_port_list_row(
+	struct widget_instance const *widget);
 /* port: whether a screen draws over this local player, across all controller slots. */
 boolean ui_widget_port_screen_visible(short local_player_index);
 
