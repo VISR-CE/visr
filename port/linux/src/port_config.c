@@ -317,7 +317,7 @@ static const struct config_setting config_settings[] =
 		"With the Metal renderer, make each pixel shader the generic shader library\n"
 		"covers by specializing its prebuilt function instead of compiling\n"
 		"translated source; the others compile as before. Device profiles turn it\n"
-		"on where it costs no GPU time (A14 and newer, M-series)." },
+		"on where it costs no GPU time (A14 and newer, M-series). Read at start." },
 	{ "display.render_scale", _config_real, "1.0", "HALO_RENDER_SCALE", _environment_value, _platform_ios,
 		"Render at this fraction of the display's pixels each way (0.25 to 1.0;\n"
 		"0.67 draws under half the pixels), scaled back up by display.upscaler.\n"
@@ -2393,6 +2393,7 @@ static const char *const config_launch_only[] =
 	"display.hud_depth_relax",
 	"display.hud_depth_relax_delay",
 	"display.hud_resolution",
+	"display.shader_library",
 	"debug.telnet_console",
 	"debug.telnet_console_port",
 	"debug.texture_override_directory",

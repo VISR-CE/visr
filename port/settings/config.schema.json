@@ -439,12 +439,13 @@
         "shader_library": {
           "type": "boolean",
           "default": false,
-          "description": "With the Metal renderer, make each pixel shader the generic shader library covers by specializing its prebuilt function instead of compiling translated source; the others compile as before. Device profiles turn it on where it costs no GPU time (A14 and newer, M-series).",
+          "description": "With the Metal renderer, make each pixel shader the generic shader library covers by specializing its prebuilt function instead of compiling translated source; the others compile as before. Device profiles turn it on where it costs no GPU time (A14 and newer, M-series). Read at start.",
           "x-environment": "HALO_SHADER_LIBRARY",
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
-          ]
+          ],
+          "x-live": false
         },
         "render_scale": {
           "type": "number",
