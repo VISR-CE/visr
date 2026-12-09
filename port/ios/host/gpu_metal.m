@@ -2759,7 +2759,7 @@ static id<MTLFunction> generic_function(const uint8_t *key, unsigned exact)
 		[values setConstantValue:&constants.words[index].value type:MTLDataTypeUInt atIndex:constants.words[index].index];
 	for (index = 0; index < constants.flag_count; index++)
 		[values setConstantValue:&constants.flags[index].value type:MTLDataTypeBool atIndex:constants.flags[index].index];
-	function = [generic_library newFunctionWithName:@(constants.entry) constantValues:values error:&error];
+	function = metal_compile_function(generic_library, @(constants.entry), values, "generic-shader", &error);
 	if (function)
 	{
 		atomic_fetch_add(&generic_made, 1);
