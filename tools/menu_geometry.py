@@ -164,22 +164,18 @@ CHIP_FRAME_DISABLED = int(probe_source.constant(CHIP_ROW_HEADER, 'HALO_UI_CHIP_F
 # the most a count caption shows, the runtime's (halo_ui_chip_row.h) so the measured width and the code's cap agree
 CHIP_COUNT_MAX = int(probe_source.constant(CHIP_ROW_HEADER, 'HALO_UI_CHIP_COUNT_MAX'))
 assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the chip art'
-# Each chip row's members: (leaf, caption, max_count). A caption with "{count}" shows a count filled in by code, never
-# more than max_count, and is measured with it. Captions are the English text of the catalog (tools/menu_catalog.py).
-BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL {count}', CHIP_COUNT_MAX),
-                        ('browser_chip_multiplayer', 'MULTIPLAYER {count}', CHIP_COUNT_MAX),
-                        ('browser_chip_coop', 'CO-OP {count}', CHIP_COUNT_MAX)),)
+# Each chip row's members: (leaf, caption, max_count). A chip with a max_count shows a count beside its caption, set by
+# code, never more than max_count, and is measured with it. Captions are the English text of the catalog
+# (tools/menu_catalog.py), never changed by the count.
+BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL', CHIP_COUNT_MAX),
+                        ('browser_chip_multiplayer', 'MULTIPLAYER', CHIP_COUNT_MAX),
+                        ('browser_chip_coop', 'CO-OP', CHIP_COUNT_MAX)),)
 BROWSER_CHIP_ACTIONS = (('browser_filter', 'FILTER', None),)
 CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS)
 # A chip's count sits in a box of its own beside the caption, in the value color (white, blue on the selected chip).
 # The box holds the chip's largest count with CHIP_COUNT_PAD on each side, the count centered in it, CHIP_COUNT_GAP
 # right of the caption. Caption and count fit inside the chip's width (chip_parts asserts the fit).
 CHIP_COUNT_PAD, CHIP_COUNT_GAP = 3, 4
-
-
-def chip_caption_alone(caption):
-    """A count caption without its count: what a counted chip draws beside the count's box."""
-    return caption.replace('{count}', '').strip()
 
 
 def chip_count_width(max_count):
@@ -190,23 +186,18 @@ def chip_count_width(max_count):
 def chip_parts(caption, max_count, width):
     """Where a chip `width` wide draws its caption alone and its count's box, centered together: ``(caption x, caption
     width, count x, count width)`` from the chip's left edge."""
-    caption_width = math.ceil(menu_text_metrics.text_width(CHIP_FONT, chip_caption_alone(caption))) + 1
+    caption_width = math.ceil(menu_text_metrics.text_width(CHIP_FONT, caption)) + 1
     count_width = chip_count_width(max_count)
     x = (width - (caption_width + CHIP_COUNT_GAP + count_width)) // 2
     assert x >= CHIP_PADDING // 2, f'the chip {caption} has no room for its count box'
     return x, caption_width, x + caption_width + CHIP_COUNT_GAP, count_width
 
 
-def chip_caption(caption, count):
-    """A chip's caption as drawn: its count, if it has one, filled in."""
-    return caption.replace('{count}', str(count)) if '{count}' in caption else caption
-
-
 def chip_width(caption, max_count=None):
-    """A chip's width: its caption with its widest count, plus the padding, rounded up to an even unit."""
-    if ('{count}' in caption) != (max_count is not None):
-        raise ValueError(f'{caption!r}: a caption with a count declares max_count, and only such a caption')
-    width = math.ceil(menu_text_metrics.text_width(CHIP_FONT, chip_caption(caption, max_count))) + 2 * CHIP_PADDING
+    """A chip's width: its caption, and its widest count after a space if it has one, plus the padding, rounded up to
+    an even unit."""
+    measured = caption if max_count is None else f'{caption} {max_count}'
+    width = math.ceil(menu_text_metrics.text_width(CHIP_FONT, measured)) + 2 * CHIP_PADDING
     return width + width % 2
 
 

@@ -1776,8 +1776,7 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
     given). `content` is the widget Down leaves to (chip_row=, the screen's content or the chip row under it). Each
     tab says its group (chip="tab N") and A on it runs "port chip select", which the screen's code answers by the
     group and the tab's place in it; an action (chip="action") runs its own. A chip's art is the shared chip art of
-    its width; its caption is the blue text (a count caption's "{count}" filled in by code), copied to the white text
-    shown while it is selected. The row places itself: its chips' top is CHIP_ROW_Y on every screen, and the
+    its width; its caption is the blue text, copied by code to the white text shown while it is selected. The row places itself: its chips' top is CHIP_ROW_Y on every screen, and the
     screen's content starts at CHIP_ROW_CONTENT_TOP. Returns the members' places."""
     g = menu_geometry
     y = g.CHIP_ROW_Y
@@ -1804,20 +1803,21 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
                font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center', chip_part='caption_selected')
         if max_count is None:
             continue
-        # A caption with a count also has the caption alone and the count in a box of its own, in this order after them
-        # (code shows them in place of the captions above once the count is known). The box takes no focus, so a focused chip's count keeps its color. (Their names are short: a widget's last name
-        # holds 31 letters.) Each part names its role (chip_part=), which code finds it by.
+        # A chip with a count also has the caption alone and the count in a box of its own, in this order after them
+        # (code shows them in place of the captions above once the count is known). The box takes no focus, so a
+        # focused chip's count keeps its color. (Their names are short: a widget's last name holds 31 letters.) Each
+        # part names its role (chip_part=), which code finds it by.
         caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
         line = dict(type='text', height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT)
         for suffix, color, part in (('_cap', BLUE, 'alone'), ('_capw', g.TEXT_WHITE, 'alone_selected')):
             child(chip, base + '/' + member + suffix, x=caption_x, y=g.CHIP_LABEL_Y)
             widget(root, base + '/' + member + suffix, width=caption_width, color=color, chip_part=part,
-                   text=g.chip_caption_alone(caption), **line)
-        child(chip, base + '/' + member + '_num')
-        count = widget(root, base + '/' + member + '_num', width=width, height=g.CHIP_HEIGHT, flags='no_focused_child',
+                   text=caption, **line)
+        child(chip, base + '/' + member + '_cnt')
+        count = widget(root, base + '/' + member + '_cnt', width=width, height=g.CHIP_HEIGHT, flags='no_focused_child',
                        chip_part='count_box')
-        for suffix, color, more in (('_numb', g.TEXT_WHITE, dict(chip_part='value')),
-                                    ('_numc', BLUE, dict(chip_part='value_selected'))):
+        for suffix, color, more in (('_val', g.TEXT_WHITE, dict(chip_part='value')),
+                                    ('_valsel', BLUE, dict(chip_part='value_selected'))):
             child(count, base + '/' + member + suffix, x=count_x, y=g.CHIP_LABEL_Y)
             widget(root, base + '/' + member + suffix, width=count_width, color=color, align='center', **line, **more)
     return places

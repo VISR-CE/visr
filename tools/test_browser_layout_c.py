@@ -412,7 +412,7 @@ static struct halo_menu_meta const *pc_menu_meta(long tag)
     for (int i=HALO_MENU_CHIP_PART_CAPTION;i<=HALO_MENU_CHIP_PART_VALUE_SELECTED;i++) metas[i].chip_part=(unsigned char)i;
     return &metas[tag>=0 && tag<32 ? tag : 0];
 }
-static wchar_t const *pc_menu_widget_text(long tag) { (void)tag; return L"CAP {count}"; } /* fake: one caption with a count */
+static wchar_t const *pc_menu_widget_text(long tag) { (void)tag; return L"CAP"; } /* fake: every caption */
 static void platform_log(char const *format, ...) { (void)format; assert(!"a chip row's invariants hold"); } /* fake: any log is a broken invariant */
 static struct { short count,chosen,first,controller,chip_counts[3]; void *games; } lobby_browser;
 static struct widget_instance *expected_post_row;
@@ -520,7 +520,7 @@ int main(void)
     assert(chips[0].animation.current_frame_index==3);
     assert(chips[1].animation.current_frame_index==0 && chips[2].animation.current_frame_index==0);
     assert(chips[3].animation.current_frame_index==0);
-    assert(!wcscmp(captions[0].text,L"CAP 999") && !wcscmp(captions[1].text,L"CAP 999") && !wcscmp(captions[2].text,L"CAP 7"));
+    assert(!wcscmp(captions[0].text,L"CAP") && !wcscmp(captions[1].text,L"CAP") && !wcscmp(captions[2].text,L"CAP"));
     assert(!captions[0].visible && captions[1].visible && captions[2].visible && !captions[3].visible);
     /* A counted tab has, after its two captions, the caption alone in both colors and the count's box: once the count
        is known the tab shows the caption alone and its count beside it (white, blue on the selected tab). */
@@ -544,8 +544,24 @@ int main(void)
             assert(part[2].visible && part[2].disabled);
             assert(part[3].visible==!selected && part[4].visible==selected);
             assert(!wcscmp(part[3].text,chip ? L"7" : L"999") && !wcscmp(part[4].text,part[3].text));
-            assert(!wcscmp(label->text,chip ? L"CAP 7" : L"CAP 999"));
+            assert(!wcscmp(label->text,L"CAP"));
         }
+        /* A count not known yet (NONE), or no counts at all: the caption by itself, never a placeholder, and no box */
+        lobby_browser.chip_counts[1]=NONE;
+        for (int pass=0;pass<2;pass++)
+        {
+            if (pass) chip_row_update(&sections[0],&browser_chip_state,&browser_chip_owner,NULL);
+            else browser_c_controls_update(list);
+            for (int chip=pass ? 0 : 1;chip<2;chip++)
+            {
+                struct widget_instance *label=&captions[2*chip], *white=&captions[2*chip+1], *part=parts[chip];
+                int selected=chip==0;
+                assert(!wcscmp(label->text,L"CAP") && !wcscmp(white->text,L"CAP") && !wcschr(label->text,L'{'));
+                assert(label->visible==!selected && white->visible==selected);
+                assert(!part[0].visible && !part[1].visible && !part[2].visible);
+            }
+        }
+        lobby_browser.chip_counts[1]=7;
         captions[1].next=captions[3].next=NULL;
     }
     assert(ui_widget_port_focus_is_selected_tab(&legend[0]));
