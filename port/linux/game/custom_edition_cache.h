@@ -159,6 +159,12 @@ boolean custom_edition_install_present(
 	void);
 boolean custom_edition_cache_tags_loaded(
 	void);
+/* Whether the loaded map's content is a stock map's, however it is named
+and wherever it lies (map_share_map_stock_check). FALSE with none loaded, and
+FALSE until the answer is known: the map's hash is taken off the calling
+thread, started when the map loads. Logged once the answer is known. */
+boolean custom_edition_cache_stock_content(
+	void);
 /* Whether the structure bsp reference (of the loaded map's scenario) names
 bytes of the map that load to the top of its tag cache, above its tags:
 logged when not. */

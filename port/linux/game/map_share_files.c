@@ -135,6 +135,16 @@ struct map_share_files_globals
 	long job_owner;
 	struct naming job_naming;
 
+	/* the stock-map check's hashing thread and its job, and its last
+	answer, for the file's path, size and time written
+	(map_share_map_stock_check) */
+	struct thread_reference *stock_thread;
+	struct hash_job stock_job;
+	char stock_path[MAP_SHARE_PATH_SIZE];
+	unsigned long stock_size;
+	unsigned long stock_modified;
+	short stock_answer;
+
 	/* the maps' hashes found, and the next of them to replace */
 	struct known_hash known[MAXIMUM_KNOWN_HASHES];
 	short next_known;
@@ -847,6 +857,83 @@ void map_share_map_hash_remember(
 		known->modified = modified;
 	}
 	csmemcpy(known->hash, hash, MAP_SHARE_HASH_BYTES);
+}
+
+/* the stock-map answer for content, kept for the file's stamp */
+static enum map_share_stock_answer stock_answer_keep(
+	char const *path,
+	unsigned long size,
+	unsigned long modified,
+	byte const *content,
+	long campaign)
+{
+	struct map_share_files_globals *globals = &map_share_files_globals;
+	enum map_share_stock_answer answer = content && campaign >= 0 &&
+		map_share_file_judge(path, _map_share_file_map, size, NULL, 0, content, campaign) ==
+		_map_share_policy_stock_map ? _map_share_stock_yes : _map_share_stock_no;
+
+	csmemset(globals->stock_path, 0, sizeof(globals->stock_path));
+	csstrncpy(globals->stock_path, path, sizeof(globals->stock_path) - 1);
+	globals->stock_size = size;
+	globals->stock_modified = modified;
+	globals->stock_answer = (short)answer;
+	return answer;
+}
+
+enum map_share_stock_answer map_share_map_stock_check(
+	char const *path)
+{
+	struct map_share_files_globals *globals = &map_share_files_globals;
+	struct known_hash *known;
+	unsigned long size;
+	unsigned long modified;
+
+	if (globals->stock_thread)
+	{
+		struct hash_job *job = &globals->stock_job;
+
+		if (!thread_has_exited(globals->stock_thread))
+			return _map_share_stock_pending;
+		dispose_thread(globals->stock_thread);
+		globals->stock_thread = NULL;
+		/* (its file's hash and content kept like a catalog job's, and the
+		answer for its stamp; a file that changed while it was read is
+		hashed again when asked) */
+		if (!job->failed && job->modified)
+		{
+			map_share_map_hash_remember(job->path, job->hash);
+			known = known_hash_find(job->path, job->size, job->modified);
+			if (known)
+			{
+				csmemcpy(known->content, job->content, MAP_SHARE_POLICY_CONTENT_BYTES);
+				known->campaign = job->campaign;
+				known->content_known = job->campaign >= 0;
+			}
+			stock_answer_keep(job->path, job->size, job->modified, job->content, job->campaign);
+		}
+		else if (job->failed && file_stamp(job->path, &size, &modified))
+			stock_answer_keep(job->path, size, modified, NULL, -1);
+		free(job->piece_hashes);
+		job->piece_hashes = NULL;
+	}
+	if (!file_stamp(path, &size, &modified) || size > MAXIMUM_FILE_BYTES)
+		return _map_share_stock_no;
+	if (globals->stock_size == size && globals->stock_modified == modified &&
+		!csstrcasecmp(globals->stock_path, path))
+	{
+		return (enum map_share_stock_answer)globals->stock_answer;
+	}
+	known = known_hash_find(path, size, modified);
+	if (known && known->content_known)
+		return stock_answer_keep(path, size, modified, known->content, known->campaign);
+	csmemset(&globals->stock_job, 0, sizeof(globals->stock_job));
+	csstrncpy(globals->stock_job.path, path, sizeof(globals->stock_job.path) - 1);
+	if (!create_thread(1, hash_job_run, &globals->stock_job, &globals->stock_thread))
+	{
+		globals->stock_thread = NULL;
+		return _map_share_stock_no;
+	}
+	return _map_share_stock_pending;
 }
 
 boolean map_share_map_stamp(

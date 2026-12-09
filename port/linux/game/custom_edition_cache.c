@@ -76,6 +76,9 @@ struct custom_edition_cache_globals
 	/* the loaded map's file (custom_edition_cache_loaded_path), while it
 	is open */
 	char map_path[MAP_PATH_SIZE];
+	/* the loaded map's stock-map answer (map_share_map_stock_check), and
+	whether it was logged: asked after each load */
+	short stock_answer;
 	/* the Halo PC behaviours the loaded map relies on (enum
 	custom_edition_behaviour, flags) */
 	uint32_t behaviours;
@@ -1060,6 +1063,10 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 	globals->tag_cache_bytes = report.tag_cache_bytes;
 	globals->file_length = report.identity.file_length;
 	globals->tags_loaded = TRUE;
+	/* start the stock-map hash now, off this thread, so the answer is
+	ready by the time a frame asks for it */
+	globals->stock_answer = _map_share_stock_pending;
+	(void)custom_edition_cache_stock_content();
 
 	return (struct cache_file_tag_header *)tag_cache;
 }
@@ -1104,6 +1111,26 @@ boolean custom_edition_cache_tags_loaded(
 	void)
 {
 	return custom_edition_cache_globals.tags_loaded;
+}
+
+boolean custom_edition_cache_stock_content(
+	void)
+{
+	struct custom_edition_cache_globals *globals = &custom_edition_cache_globals;
+	char const *path = custom_edition_cache_loaded_path();
+
+	if (!globals->tags_loaded || !path)
+		return FALSE;
+	if (globals->stock_answer == _map_share_stock_pending)
+	{
+		globals->stock_answer = (short)map_share_map_stock_check(path);
+		if (globals->stock_answer != _map_share_stock_pending)
+		{
+			error(_error_silent, "custom edition: the loaded map's content is %s",
+				globals->stock_answer == _map_share_stock_yes ? "a stock map's" : "not a stock map's");
+		}
+	}
+	return globals->stock_answer == _map_share_stock_yes;
 }
 
 boolean custom_edition_cache_relies_on(

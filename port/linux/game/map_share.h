@@ -100,6 +100,19 @@ if it cannot be read. */
 boolean map_share_map_hash(
 	char const *path,
 	byte *hash);
+/* Whether a map file's content is a stock map's (map_share_file_judge), for
+the map loaded. The file is never read on the calling thread: its hash is
+taken on a thread of its own, one file at a time, and pending is the answer
+until it is done. The answer is kept for the run by the file's path, size and
+time written. A file that cannot be read is not a stock map's. */
+enum map_share_stock_answer
+{
+	_map_share_stock_pending = 0,
+	_map_share_stock_no,
+	_map_share_stock_yes,
+};
+enum map_share_stock_answer map_share_map_stock_check(
+	char const *path);
 /* A map file's size and write time as text ("size:modified"), what map_share_map_hash keys its remembered hashes
 by: a hash taken under the same stamp stands for the file. FALSE if the file cannot be stamped. */
 boolean map_share_map_stamp(
