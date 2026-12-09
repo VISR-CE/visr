@@ -804,19 +804,30 @@ static void object_snapshot(
 	object_record(record, previous_tick, carrier, carrier_node, velocity);
 }
 
+/* a debug boolean read again only when the config changed (the draw asks every object, every frame) */
+struct cached_debug_flag
+{
+	int enabled;
+	unsigned long read_at;
+};
+
+static int cached_debug_boolean(struct cached_debug_flag *flag, char const *name)
+{
+	if (flag->read_at != config_changes() + 1)
+	{
+		flag->read_at = config_changes() + 1;
+		flag->enabled = config_boolean(name);
+	}
+	return flag->enabled;
+}
+
 /* debug.pose_snap_whole: an object whose pose changed is drawn whole at the
 latest tick whatever its root did, as every build before drew it */
 static int pose_snap_whole(void)
 {
-	static int enabled;
-	static unsigned long read_at = (unsigned long)-1;
+	static struct cached_debug_flag flag;
 
-	if (read_at != config_changes())
-	{
-		read_at = config_changes();
-		enabled = config_boolean("debug.pose_snap_whole");
-	}
-	return enabled;
+	return cached_debug_boolean(&flag, "debug.pose_snap_whole");
 }
 
 static struct motion_verdict const *object_verdict(struct interpolated_object *record,
@@ -2125,15 +2136,9 @@ void motion_camera_note(short local_player_index, int event)
 as every build before the flight rule judged it */
 static int camera_step_alone(void)
 {
-	static int enabled;
-	static unsigned long read_at = (unsigned long)-1;
+	static struct cached_debug_flag flag;
 
-	if (read_at != config_changes())
-	{
-		read_at = config_changes();
-		enabled = config_boolean("debug.camera_step_alone");
-	}
-	return enabled;
+	return cached_debug_boolean(&flag, "debug.camera_step_alone");
 }
 
 /* the kept pair judged (motion_camera_pair), once, when the latest is kept:
