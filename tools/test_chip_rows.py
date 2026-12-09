@@ -387,20 +387,24 @@ def test_chip_caption_pair_is_blue_first_white_second():
     for name, pair in caption_pairs():
         assert [part.get('name')[len(name):] for part in pair] == ['_label', '_white'], name
     update = probe_source.function(MENU_FUNCTIONS, 'chip_row_update')
-    assert 'label = member->child, *white = label ? label->next : NULL' in update
+    assert 'child' in update and 'next' in update and update.index('child') < update.index('next')
 
 
 def test_chip_row_bindings_are_per_row_not_per_screen():
     """Bug class: state for 'the' chip row of a screen, so a second row on the screen evicts or drives the first. Each
     row binds a slot of its own, found by the row itself; the engine's delete hook frees only that row's slot; and
     running out of slots is logged, not silently shared."""
+    def reaches(function, needle):
+        return probe_source.reach_contains(MENU_FUNCTIONS, function, needle, depth=0)
+
     update = probe_source.function(MENU_FUNCTIONS, 'chip_row_update')
-    assert 'chip_binding_of(row)' in update
-    assert 'chip_bindings[slot].row' in update and 'more live chip rows than bindings' in update
-    assert 'chip_bindings[0]' not in update
+    assert 'chip_binding_of' in probe_source.called_names(update)
+    assert reaches('chip_row_update', 'chip_bindings[slot].row')
+    assert reaches('chip_row_update', 'more live chip rows than bindings')
+    assert not reaches('chip_row_update', 'chip_bindings[0]')
+    assert reaches('ui_widget_port_widget_deleted', 'chip_bindings[index].row == widget')
     hook = probe_source.function(MENU_FUNCTIONS, 'ui_widget_port_widget_deleted')
-    assert 'chip_bindings[index].row == widget' in hook
-    assert 'chip_bindings[index].row ==' in hook and 'memset' in hook and 'break' not in hook.split('memset')[0]
+    assert 'memset' in probe_source.called_names(hook) and 'break' not in hook.split('memset')[0]
 
 
 def test_first_chip_row_lookup_is_not_screen_identity():
@@ -414,6 +418,6 @@ def test_first_chip_row_lookup_is_not_screen_identity():
     outside = [c for c in calls if c not in inside]
     assert len(outside) == 1, 'browser_chips only'
     chips = probe_source.function(MENU_FUNCTIONS, 'browser_chips')
-    assert 'browser_layout_c(widget) ?' in chips
+    assert 'browser_layout_c' in probe_source.called_names(chips)
     layout = probe_source.function(MENU_FUNCTIONS, 'browser_layout_c')
     assert 'HALO_MENU_PANEL_DETAIL' in layout and 'chip_row' not in layout

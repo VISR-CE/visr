@@ -17,6 +17,7 @@ from pathlib import Path
 import sys
 
 import menu_text_metrics
+from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / 'port/linux/include/menu_geometry.h'
@@ -152,12 +153,11 @@ CHIP_POSITIONS = ('solo', 'left', 'mid', 'right')
 # focus outline, as a focused menu row's), selected and focused (the focus fill with the focus outline), disabled (the
 # rest; a lone chip's outline in DISABLED_OUTLINE). The outline means focus; the fill and the white caption, selected.
 CHIP_FRAMES = 5
+CHIP_ROW_HEADER = ROOT / 'port/runtime/include/halo_ui_chip_row.h'
 # the disabled frame's index is the runtime's (halo_ui_chip_row.h), the one definition code draws with
-CHIP_FRAME_DISABLED = int(re.search(r'#define\s+HALO_UI_CHIP_FRAME_DISABLED\s+(\d+)',
-                                    (ROOT / 'port/runtime/include/halo_ui_chip_row.h').read_text()).group(1))
+CHIP_FRAME_DISABLED = int(probe_source.constant(CHIP_ROW_HEADER, 'HALO_UI_CHIP_FRAME_DISABLED'))
 # the most a count caption shows, the runtime's (halo_ui_chip_row.h) so the measured width and the code's cap agree
-CHIP_COUNT_MAX = int(re.search(r'#define\s+HALO_UI_CHIP_COUNT_MAX\s+(\d+)',
-                               (ROOT / 'port/runtime/include/halo_ui_chip_row.h').read_text()).group(1))
+CHIP_COUNT_MAX = int(probe_source.constant(CHIP_ROW_HEADER, 'HALO_UI_CHIP_COUNT_MAX'))
 assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the chip art'
 # Each chip row's members: (leaf, caption, max_count). A caption with "{count}" shows a count filled in by code, never
 # more than max_count, and is measured with it. Captions are the English text of the catalog (tools/menu_catalog.py).
