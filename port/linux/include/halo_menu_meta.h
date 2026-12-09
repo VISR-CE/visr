@@ -98,6 +98,16 @@ enum halo_menu_chip_part
 	HALO_MENU_CHIP_PART_VALUE,
 	HALO_MENU_CHIP_PART_VALUE_SELECTED
 };
+/* a map strip's tile shape (map_tile=): the narrow tiles, or the wide ones a short list shows (halo_ui_map_grid_is_wide) */
+enum halo_menu_map_tile
+{
+	HALO_MENU_MAP_TILE_NONE,
+	HALO_MENU_MAP_TILE_NARROW,
+	HALO_MENU_MAP_TILE_WIDE
+};
+/* a map_tile_slot that is the shape's focus outline, not a tile */
+#define HALO_MENU_MAP_TILE_FOCUS 0xFF
+
 /* a panel's part in its screen (panel=) */
 enum halo_menu_panel
 {
@@ -133,6 +143,8 @@ struct halo_menu_meta
 	unsigned char back;        /* enum halo_menu_back: where a screen's back action goes */
 	unsigned char edits_profile; /* the screen edits the active profile (edits_profile="true") */
 	unsigned char focus;       /* enum halo_menu_focus_item: what a list's children draw focus as (focus=; 0: rows) */
+	unsigned char map_tile;    /* enum halo_menu_map_tile: a map strip's tile or focus outline, of that shape */
+	unsigned char map_tile_slot; /* its slot, from 0 at the strip's left (HALO_MENU_MAP_TILE_FOCUS: the focus outline) */
 };
 
 /* the record of a tag; one of nothing (every field 0, its tag, title_strings and chip_row NONE) for a tag the menus say nothing of, so a

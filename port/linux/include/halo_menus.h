@@ -131,8 +131,10 @@ struct halo_menu_widget
 	member of one (chip="tab N", the tabs of group N, from 0 at the left, or chip="action"); and the panel role
 	(panel="detail": the panel showing the chosen item); a part of a counted chip (chip_part=, enum
 	halo_menu_chip_part's names in lowercase: caption, caption_selected, ...); what a column list's children draw
-	focus as (focus="entry": entries that neither a help box nor a side panel follows, no focus on touch) */
-	char const *chip_row, *chip, *panel, *chip_part, *focus;
+	focus as (focus="entry": entries that neither a help box nor a side panel follows, no focus on touch); a map
+	strip's tile or focus outline (map_tile="narrow N" or "wide N", the tile of slot N of that shape, or
+	"narrow focus"/"wide focus") */
+	char const *chip_row, *chip, *panel, *chip_part, *focus, *map_tile;
 	/* a picture widget: the part of its frame that holds the picture, from the frame's corner (a disc frame is
 	padded to a power of two); the widget shows that part cropped evenly to its own shape (0: the frame as it is) */
 	long picture_width, picture_height;

@@ -893,6 +893,7 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 		{ "chip_part", &widget.chip_part }, { "focus", &widget.focus },
 		{ "picture_width", NULL, &widget.picture_width }, { "picture_height", NULL, &widget.picture_height },
 		{ "edits_profile", &widget.edits_profile },
+		{ "map_tile", &widget.map_tile },
 		{ "row_top", NULL, &widget.row_top }, { "row_pitch", NULL, &widget.row_pitch },
 	};
 

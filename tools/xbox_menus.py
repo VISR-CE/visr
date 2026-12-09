@@ -1490,11 +1490,12 @@ def map_screen_layout(root, widgets, shared, bitmaps):
              back_to_content=True)
 
 
-def map_grid_tiles(root, grid, base, prefix, width, slots, art, picture):
+def map_grid_tiles(root, grid, base, prefix, shape, width, slots, art, picture):
     """One shape of the map strip's tiles (map_tile_strip): `slots` tiles named `prefix`_tile_N, each `width` wide,
     holding the picture `art`, its name over a shaded foot, the outlined box a map without a picture shows and the
     empty slot's picture, and the shape's focus outline `prefix`_focus; all children of the strip `grid`. The art is
-    xbox_menu_art.map_grid_shapes' for the prefix."""
+    xbox_menu_art.map_grid_shapes' for the prefix. Each tile names its role (map_tile="`shape` N", the focus
+    map_tile="`shape` focus"), which code finds it by."""
     g = menu_geometry
     small = r'ui\small_ui'
     height = g.MAP_GRID_TILE_HEIGHT
@@ -1515,7 +1516,7 @@ def map_grid_tiles(root, grid, base, prefix, width, slots, art, picture):
                        color=BLUE, align='center', text_flags='no_focus_test')
     child(bare, bare_name.get('name'), x=6, y=(height - 48) // 2)
     for slot in range(slots):
-        tile = widget(root, f'{base}/{prefix}_tile_{slot}', width=width, height=height)
+        tile = widget(root, f'{base}/{prefix}_tile_{slot}', width=width, height=height, map_tile=f'{shape} {slot}')
         for event in ('a', 'start'):
             ET.SubElement(tile, 'on', event=event, run='emit custom activation event')
         child(grid, tile.get('name'))
@@ -1526,7 +1527,7 @@ def map_grid_tiles(root, grid, base, prefix, width, slots, art, picture):
         child(tile, empty.get('name'))
     glow = xbox_menu_art.MAP_GRID_GLOW
     focus = widget(root, f'{base}/{prefix}_focus', left=-glow, top=-glow, width=width + 2 * glow,
-                   height=height + 2 * glow, bitmap=f'xbox/art/{prefix}_focus')
+                   height=height + 2 * glow, bitmap=f'xbox/art/{prefix}_focus', map_tile=f'{shape} focus')
     child(grid, focus.get('name'))
 
 
@@ -1568,13 +1569,13 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
                bitmap=whole_map_bitmap_name(MAP_GRID_PICTURES),
                height=g.MAP_GRID_TILE_HEIGHT, picture_width=picture.get('width'),
                picture_height=picture.get('height'))
-    map_grid_tiles(root, grid, base, 'map_grid', g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_SLOTS, art, picture)
+    map_grid_tiles(root, grid, base, 'map_grid', 'narrow', g.MAP_GRID_TILE_WIDTH, g.MAP_GRID_SLOTS, art, picture)
     # the wide tiles a short list shows (menu_geometry MAP_GRID_WIDE_*): the 2:1 rendered pictures the server
     # browser's preview shows (the engine sets each map's, custom_edition_maps.c), cropped to the wide tile's shape;
     # the same leaf names under their own path, so the list's code fills either set the same way
     wide_art = widget(root, base + '/wide/map_grid_picture', width=g.MAP_GRID_WIDE_TILE_WIDTH,
                       height=g.MAP_GRID_TILE_HEIGHT, bitmap='xbox/browser/preview_mp')
-    map_grid_tiles(root, grid, base + '/wide', 'map_grid_wide', g.MAP_GRID_WIDE_TILE_WIDTH, g.MAP_GRID_WIDE_SLOTS,
+    map_grid_tiles(root, grid, base + '/wide', 'map_grid_wide', 'wide', g.MAP_GRID_WIDE_TILE_WIDTH, g.MAP_GRID_WIDE_SLOTS,
                    wide_art, picture)
     # the focused map's name, facts and description, under the strip: lines of text, children of the list as its scroll
     # arrows are (a child with children of its own would be a row on the list's pitch)

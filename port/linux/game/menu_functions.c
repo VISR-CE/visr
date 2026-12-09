@@ -3550,13 +3550,20 @@ static void map_grid_info_update(struct widget_instance *list, short count)
 		words_line->vertical_offset = (short)(facts[0] ? 0 : -MENU_MAP_GRID_INFO_WORDS_RISE);
 }
 
-/* a tile of the strip's narrow set, or of the wide set a short list uses (halo_ui_map_grid_is_wide) */
-static struct widget_instance *map_grid_tile(struct widget_instance *grid, boolean wide, short slot)
+/* the strip's tile of a slot in a shape (enum halo_menu_map_tile), or with slot HALO_MENU_MAP_TILE_FOCUS the shape's
+focus outline: found by its role (map_tile=), NULL if the strip has none */
+static struct widget_instance *map_grid_tile(struct widget_instance *grid, int shape, int slot)
 {
-	char name[32];
+	struct widget_instance *child;
 
-	snprintf(name, sizeof(name), wide ? "map_grid_wide_tile_%d" : "map_grid_tile_%d", slot);
-	return named(grid, name, 0);
+	for (child = grid ? grid->child : NULL; child; child = child->next)
+	{
+		struct halo_menu_meta const *meta = pc_menu_meta(child->definition_tag_index);
+
+		if (meta->map_tile == shape && meta->map_tile_slot == slot)
+			return child;
+	}
+	return NULL;
 }
 
 /* each frame: the strip moved on, and its tiles given the maps now in view */
@@ -3564,17 +3571,21 @@ static void map_grid_update(struct widget_instance *list, short count)
 {
 	struct halo_ui_grid shape = halo_ui_map_grid_for(count);
 	/* (a short list has its own set of wider tiles and their outline: the other set stays hidden) */
-	boolean wide = halo_ui_map_grid_is_wide(count);
-	short slots = (short)(wide ? MENU_MAP_GRID_WIDE_SLOTS : MENU_MAP_GRID_SLOTS);
+	int tile_shape = halo_ui_map_grid_is_wide(count) ? HALO_MENU_MAP_TILE_WIDE : HALO_MENU_MAP_TILE_NARROW;
+	short slots = (short)(tile_shape == HALO_MENU_MAP_TILE_WIDE ? MENU_MAP_GRID_WIDE_SLOTS : MENU_MAP_GRID_SLOTS);
 	struct widget_instance *grid = map_grid(list), *child;
-	struct widget_instance *outline = named(grid, wide ? "map_grid_wide_focus" : "map_grid_focus", 0);
+	struct widget_instance *outline = map_grid_tile(grid, tile_shape, HALO_MENU_MAP_TILE_FOCUS);
 	int begin, end, tiles;
 	short slot;
 
 	visible_set(grid, TRUE);
-	visible_set(named(grid, wide ? "map_grid_focus" : "map_grid_wide_focus", 0), FALSE);
-	for (slot = 0; slot < (wide ? MENU_MAP_GRID_SLOTS : MENU_MAP_GRID_WIDE_SLOTS); slot++)
-		visible_set(map_grid_tile(grid, !wide, slot), FALSE);
+	for (child = grid->child; child; child = child->next)
+	{
+		int shape = pc_menu_meta(child->definition_tag_index)->map_tile;
+
+		if (shape != HALO_MENU_MAP_TILE_NONE && shape != tile_shape)
+			visible_set(child, FALSE);
+	}
 	for (child = list->child; child; child = child->next)
 	{
 		if (ui_widget_port_list_row(child))
@@ -3597,7 +3608,7 @@ static void map_grid_update(struct widget_instance *list, short count)
 		wchar_t text[ROW_TEXT_LENGTH];
 		enum halo_ui_map_art art;
 
-		tile = map_grid_tile(grid, wide, slot);
+		tile = map_grid_tile(grid, tile_shape, slot);
 		visible_set(tile, FALSE);
 		if (!tile || entry >= end * shape.rows || entry >= tiles)
 			continue;

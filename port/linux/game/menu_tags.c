@@ -1672,6 +1672,28 @@ static void *widget_build(long widget_index)
 				meta->chip_part = (unsigned char)part;
 		}
 	}
+	if (source->map_tile)
+	{
+		/* a map strip's tile ("narrow N", "wide N") or its shape's focus outline ("narrow focus", "wide focus") */
+		char const *rest = !strncmp(source->map_tile, "narrow ", 7) ? source->map_tile + 7 :
+			!strncmp(source->map_tile, "wide ", 5) ? source->map_tile + 5 : NULL;
+		char *end = NULL;
+		long slot = rest && !strcmp(rest, "focus") ? HALO_MENU_MAP_TILE_FOCUS : rest ? strtol(rest, &end, 10) : -1;
+
+		if (!rest || (slot != HALO_MENU_MAP_TILE_FOCUS && (end == rest || *end || slot < 0 || slot >= HALO_MENU_MAP_TILE_FOCUS)))
+			problem(source->file, source->line, "map_tile is \"narrow N\", \"wide N\", \"narrow focus\" or \"wide focus\":",
+				source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+			{
+				meta->map_tile = (unsigned char)(source->map_tile[0] == 'n' ? HALO_MENU_MAP_TILE_NARROW : HALO_MENU_MAP_TILE_WIDE);
+				meta->map_tile_slot = (unsigned char)slot;
+			}
+		}
+	}
 	if (source->panel)
 	{
 		if (strcmp(source->panel, "detail"))

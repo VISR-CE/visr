@@ -119,6 +119,20 @@ def test_the_strip_is_its_frame_and_holds_the_tiles_the_arithmetic_shows():
     assert 'tabs_children' not in rows.get('flags', '')
 
 
+def test_the_engine_finds_the_strips_tiles_by_their_role_not_by_their_names():
+    """every tile and focus outline of the strip carries its role (map_tile="<shape> <slot>|focus", halo_menu_meta.h),
+    nothing else does, and the engine never builds a tile's name to find it"""
+    all_widgets = widgets()
+    grid = all_widgets[BASE + '/map_grid']
+    expected = {}
+    for (base, prefix, _, slots), shape in zip(SHAPES, ('narrow', 'wide')):
+        expected.update({f'{base}/{prefix}_tile_{slot}': f'{shape} {slot}' for slot in range(slots)})
+        expected[f'{base}/{prefix}_focus'] = f'{shape} focus'
+    assert {c.get('widget'): all_widgets[c.get('widget')].get('map_tile') for c in grid.findall('child')} == expected
+    assert {name for name, w in all_widgets.items() if w.get('map_tile')} == set(expected)
+    source.assert_reaches(ROOT / 'port/linux/game/menu_functions.c', 'map_grid_tile', 'map_tile_slot', depth=1)
+
+
 def test_the_wide_shape_is_a_short_lists_option_of_the_same_strip():
     """the grid option (halo_ui_grid.h halo_ui_map_grid_for, run by the probe below): a list of at most
     MAP_GRID_WIDE_MAX_ENTRIES maps shows tiles 1.5x as wide, in the same rows and height, in the same frame with the
