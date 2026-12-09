@@ -56,6 +56,9 @@ TOGGLE_SLOT = SWITCH_WIDTH + SWITCH_TEXT_GAP
 DROPDOWN_SLOT = VALUE_MARGIN
 # Pointer dropdown option rows (at least 44 pt on the iPhone 17 Pro in landscape at the minimum menu scale).
 DROPDOWN_PITCH = 52
+# The least size of a tap target on a touch screen, in points (Apple's Human Interface Guidelines; the default of
+# input.ui_touch_target): test_menu_tap_targets checks every touch-visible target against it at each device's scale.
+MIN_TAP_POINTS = 44
 
 # The button bar: four fixed slots, left to right X, Y, B and A, right-aligned. Each slot is as wide as the widest
 # caption it ever holds, in the bar's one caption font, plus padding on each side; a touch pill fills its slot, and
