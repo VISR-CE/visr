@@ -4155,13 +4155,16 @@ struct chip_owner
 	boolean (*content_focus)(struct widget_instance *row, struct widget_instance *content);
 };
 
+/* one binding per live chip row; a row's binding is dropped when the engine deletes it (ui_widget_port_widget_deleted),
+so two rows on one screen never evict each other */
+#define CHIP_BINDING_COUNT 8
 static struct chip_binding
 {
 	struct widget_instance *row;
 	long tag;
 	struct halo_ui_chip_row *state;
 	struct chip_owner const *owner;
-} chip_bindings[4];
+} chip_bindings[CHIP_BINDING_COUNT];
 
 static struct halo_menu_meta const *meta_of(struct widget_instance const *widget)
 {
@@ -4183,6 +4186,17 @@ static struct chip_binding *chip_binding_of(struct widget_instance const *row)
 			return &chip_bindings[index];
 	}
 	return NULL;
+}
+
+void ui_widget_port_widget_deleted(struct widget_instance *widget)
+{
+	short index;
+
+	for (index = 0; widget && index < NUMBEROF(chip_bindings); index++)
+	{
+		if (chip_bindings[index].row == widget)
+			memset(&chip_bindings[index], 0, sizeof(chip_bindings[index]));
+	}
 }
 
 /* a member's group (-1 for an action) and its place in it, counted over the row's members before it */
@@ -4314,9 +4328,13 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 		return;
 	if (!binding)
 	{
-		/* (a slot whose row is gone, or the oldest) */
-		for (slot = 0; slot < NUMBEROF(chip_bindings) - 1 && chip_bindings[slot].row; slot++)
+		for (slot = 0; slot < NUMBEROF(chip_bindings) && chip_bindings[slot].row; slot++)
 			;
+		if (slot == NUMBEROF(chip_bindings))
+		{
+			platform_log("menus: more live chip rows than bindings");
+			return;
+		}
 		binding = &chip_bindings[slot];
 	}
 	binding->row = row;

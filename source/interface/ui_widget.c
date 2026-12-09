@@ -1424,6 +1424,9 @@ boolean ui_widget_port_disabled_row_activation(
 /* port: a graphics-mode override locks editing without disabling the row (menu_functions.c). */
 boolean ui_widget_port_graphics_locked(
 	struct widget_instance *widget);
+/* port: a widget is about to be deleted; a chip row drops its binding (menu_functions.c) */
+void ui_widget_port_widget_deleted(
+	struct widget_instance *widget);
 /* port: a text field is being typed in (menu_functions.c) */
 boolean ui_widget_port_text_editing(
 	void);
@@ -2817,6 +2820,7 @@ void ui_widget_delete(
 	ui_widget_delete_children_recursive(widget);
 	if (widget->previous)
 		widget->previous->next = widget->next;
+	ui_widget_port_widget_deleted(widget); /* port */
 	if (widget->next)
 		widget->next->previous = widget->previous;
 	if (widget->parent && widget->parent->child == widget)
