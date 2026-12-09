@@ -146,4 +146,4 @@ source = "`ipad-pro-12-9-2nd.toml` variable.display.effect_limits evidence, main
 [evidence."display.shader_library"]
 basis = "assumed"
 why = "A15 is above the A14, the lowest GPU measured to pass: b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
-source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"
+source = "VISR generic shader library at commit 5cc8a380f (then `debug.shader_library`), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

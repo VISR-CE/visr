@@ -82,4 +82,4 @@ why = "Above 720 lines, upscaled textures add visible detail. The iPhone and iPa
 [evidence."display.shader_library"]
 basis = "assumed"
 why = "M4 is above the M1, measured to pass: b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
-source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"
+source = "VISR generic shader library at commit 5cc8a380f (then `debug.shader_library`), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

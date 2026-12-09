@@ -137,4 +137,4 @@ source = "VISR scene precision pairs, main 3220916d5 (build 20261124.085457), a1
 [evidence."display.shader_library"]
 basis = "measured"
 why = "Measured on this model: b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass). Off keeps compiling translated source here."
-source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"
+source = "VISR generic shader library at commit 5cc8a380f (then `debug.shader_library`), b30-fight GPU mean, library off versus on, presented, 2026-12-08"
