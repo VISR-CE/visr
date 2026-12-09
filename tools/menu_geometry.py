@@ -117,6 +117,14 @@ TITLE_RULE_GAP = 4  # the disc's own: its backdrop (xbox/bitmaps/gradient) draws
 TITLE_RULE_Y = TITLE_CAPS_BOTTOM + TITLE_RULE_GAP
 TITLE_RULE_LEGACY = 66  # where the rule was drawn before, touching the capitals
 BROWSER_CONTENT_SHIFT = TITLE_RULE_Y - TITLE_RULE_LEGACY
+# A chip's box is CHIP_HEIGHT tall (its tap area) and its art is drawn from CHIP_ART_TOP down (the chip row, below).
+CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
+# Where a chip row sits on every screen that has one: its chips' art is CHIP_ROW_MARGIN under the title's rule, and
+# the screen's content starts CHIP_ROW_MARGIN under the art, so the row has the same gap above it as below it. A
+# screen takes CHIP_ROW_Y for its chips' top and CHIP_ROW_CONTENT_TOP for its content's; neither is a screen's own.
+CHIP_ROW_MARGIN = 6
+CHIP_ROW_Y = TITLE_RULE_Y + CHIP_ROW_MARGIN - CHIP_ART_TOP
+CHIP_ROW_CONTENT_TOP = CHIP_ROW_Y + CHIP_HEIGHT + CHIP_ROW_MARGIN
 BROWSER_ROW_PITCH, BROWSER_ROW_HEIGHT = 46, 43
 # The server browser's rows are tabs, as the gametype editor's: the tab (BROWSER_TAB_WIDTH wide) is outlined all around
 # and the chosen game's reaches BROWSER_TAB_REACH, over the detail panel's left border, in the panel's own fill, so
@@ -130,10 +138,10 @@ BROWSER_BORDER = 2  # the joined outline's stroke: the disc's own panel outline 
 BROWSER_ROWS = 6
 BROWSER_TAB_WIDTH, BROWSER_TAB_REACH = 270, 282
 BROWSER_PANEL_WIDTH, BROWSER_PANEL_RADIUS, BROWSER_TAB_RADIUS = 312, 9, 7
-BROWSER_PANEL_TOP = 110 + BROWSER_CONTENT_SHIFT
+BROWSER_PANEL_TOP = CHIP_ROW_CONTENT_TOP
 BROWSER_DETAIL_HEIGHT = 273  # the panel's height: the six rows end at its bottom (the assert below)
 # The chip row above the list (BROWSER_CHIP_GROUPS, below): its chips' top, and the right end of FILTER, its action.
-BROWSER_CHIP_Y = 50 + BROWSER_CONTENT_SHIFT
+BROWSER_CHIP_Y = CHIP_ROW_Y
 BROWSER_CHIP_RIGHT = 616
 # A chip row (the shared frame's optional row of tabs under the title, LAYOUTS.md "chip row"): tabs in groups, each
 # group with one selected tab, then trailing actions, which take the focus and A but are never selected. A chip's box
@@ -143,7 +151,6 @@ BROWSER_CHIP_RIGHT = 616
 # (CHIP_GROUP_OUTLINE units of STANDARD_OUTLINE), each drawing its part of it by its place in the group
 # (chip_position: solo, left, mid or right). Groups and actions are CHIP_GROUP_GAP apart at least, and of two or more
 # groups the last ends at the row's right end (as the browser's FILTER does).
-CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
 CHIP_LABEL_Y, CHIP_LABEL_HEIGHT = 29, 23
 CHIP_FONT = 'ui\\small_ui'
 CHIP_PADDING, CHIP_GROUP_GAP = 9, 16

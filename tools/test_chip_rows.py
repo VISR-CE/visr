@@ -175,6 +175,25 @@ def test_every_chip_row_is_whole():
             assert max_count == declared[leaf] or declared[leaf] is None, member.get('name')
 
 
+def test_every_chip_row_has_the_same_gap_above_it_as_below_it():
+    """Bug class: each screen placing its chip row and its content by its own numbers, so the gap under the tabs differs
+    from the gap over them and from the next screen's. On every screen with a chip row the chips' art starts
+    CHIP_ROW_MARGIN under the title's rule and the row's content (the widget chip_row= names) starts CHIP_ROW_MARGIN under
+    the chips, whose tap areas end where their art does."""
+    rows = chip_rows()
+    assert rows, 'no chip row in the menus'
+    assert g.CHIP_ROW_MARGIN > 0
+    for name, row, members in rows:
+        root = ET.parse(MENUS / 'xbox' / name).getroot()
+        content = next(w for w in root.iter('widget') if w.get('name') == row.get('chip_row'))
+        tops = {y for _, _, y in members}
+        bottoms = {y + int(member.get('height')) for member, _, y in members}
+        assert len(tops) == 1 and len(bottoms) == 1, (name, 'the chips are one row', tops, bottoms)
+        above = tops.pop() + g.CHIP_ART_TOP - g.TITLE_RULE_Y
+        below = min(int(c.get('y')) for c in content.findall('child') if c.get('y') is not None) - bottoms.pop()
+        assert above == below == g.CHIP_ROW_MARGIN, (name, above, below)
+
+
 def test_chip_tap_areas_are_apart_and_large_enough():
     """Neighbors' tap areas do not overlap, and each is at least DROPDOWN_PITCH units each way (menu_geometry: 44 pt
     on the smallest iPhone in landscape at the minimum menu scale)."""
