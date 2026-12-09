@@ -268,20 +268,24 @@ def test_every_campaign_start_reaches_the_games_one_difficulty_screen():
     """Class: one question (which difficulty) asked by two screens. LOAD LEVEL opens the game's SELECT DIFFICULTY
     after a level; the custom campaign entry opens that same screen by name, and nothing of ours draws or answers a
     difficulty list for a solo start (the host's co-op alone keeps ours, since its next screen is Server Setup)."""
-    import re
+    from probekit import source
 
-    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
-    disc = (ROOT / 'tools/menu_sources/main_menu.xml').read_text()
-    screen = re.search(r'#define DIFFICULTY_SCREEN_NAME "([^"]+)"', source).group(1).replace('\\\\', '/')
-    assert screen.replace('ui/shell/', '') in disc.replace('\\', '/') or screen.split('/')[-1] in disc
-    assert source.count('DIFFICULTY_SCREEN_NAME') == 2  # the define and the one open
+    from xml.etree import ElementTree as ET
+
+    menus = ROOT / 'port/linux/game/menu_functions.c'
+    opened = {e.get('open') for e in ET.parse(ROOT / 'tools/menu_sources/main_menu.xml').iter('on')}
+    assert opened.issuperset({'main_menu/difficulty_select/difficulty_select_list_screen'})
+    source.assert_reaches(menus, 'map_list_choose', 'DIFFICULTY_SCREEN_NAME', depth=0)
 
 
 def test_the_ad_hoc_solo_difficulty_list_is_gone():
-    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
-    assert 'campaign_start' not in source
-    region = source[source.index('/* probe-region: map choose */'):source.index('/* probe-region-end: map choose */')]
-    assert 'HALO_MAP_TABS_CUSTOM_CAMPAIGN' in region
-    difficulties = region[region.index('if (map_list.step == MAP_STEP_DIFFICULTIES)'):]
-    difficulties = difficulties[:difficulties.index('/* (a multiplayer map')]
-    assert 'CUSTOM_CAMPAIGN' not in difficulties and 'campaign_profile' not in difficulties
+    import re
+
+    from probekit import source
+
+    menus = ROOT / 'port/linux/game/menu_functions.c'
+    chooser = source.function(menus, 'map_list_choose')
+    assert source.reach(menus, 'map_list_choose', 1).keys().isdisjoint({'campaign_start'})
+    step = chooser[chooser.index('if (map_list.step == MAP_STEP_DIFFICULTIES)'):]
+    step = step[:step.index('/* (a multiplayer map')]
+    assert not re.search('CUSTOM_CAMPAIGN|campaign_profile', step)
