@@ -4561,16 +4561,24 @@ static pthread_rwlock_t archive_lock = PTHREAD_RWLOCK_INITIALIZER;
 /* HALO_METAL_COLD in the app's environment (the shader library experiment's cold loads): before the device is
 made, delete what earlier launches left of compiled shaders in the app's caches folder, the system's Metal cache
 (every folder named com.apple.metal) and the pipeline archives, and log what was there. A measurement's cold start
-without reinstalling the app. */
+without reinstalling the app. It deletes files, so only development builds have it. */
+#ifdef HALO_DEVELOPMENT_HOOKS
 static void metal_cold_start(void)
 {
+	if (!getenv("HALO_METAL_COLD"))
+		return;
+
 	NSFileManager *files = [NSFileManager defaultManager];
-	NSString *bundle = [NSBundle mainBundle].bundleIdentifier ?: @"VISR";
+	NSString *bundle = [NSBundle mainBundle].bundleIdentifier;
 	NSMutableArray<NSURL *> *roots = [NSMutableArray array], *found = [NSMutableArray array];
 	char user_caches[PATH_MAX] = "";
 
-	if (!getenv("HALO_METAL_COLD"))
+	/* both roots below are named after the bundle; without its name there is no folder known to be the app's own */
+	if (!bundle.length)
+	{
+		platform_log("Metal: cold start: no bundle identifier, nothing deleted (HALO_METAL_COLD)");
 		return;
+	}
 	/* the app's own folders only: a Mac app outside a sandbox shares its caches folder with every other app, and
 	the system keeps its Metal cache in the user's cache folder under the bundle's name */
 #if TARGET_OS_OSX || TARGET_OS_MACCATALYST
@@ -4615,6 +4623,7 @@ static void metal_cold_start(void)
 	}
 	platform_log("Metal: cold start: %lu shader cache folders found (HALO_METAL_COLD)", (unsigned long)found.count);
 }
+#endif
 
 static void archive_open(void)
 {
@@ -12725,7 +12734,9 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		frame_load_passes = (long)host_config_real("debug.frame_load_gpu", 0.0);
 #endif
 		host_main_sync(^{ layer = (__bridge CAMetalLayer *)host_sdl_metal_layer(); });
+#ifdef HALO_DEVELOPMENT_HOOKS
 		metal_cold_start();
+#endif
 		device = MTLCreateSystemDefaultDevice();
 		if (!layer || !device)
 			host_fatal("Metal is unavailable (layer %p, device %p)", (__bridge void *)layer, (__bridge void *)device);

@@ -539,6 +539,18 @@ def test_every_debug_switch_of_the_apple_hosts_is_read_only_inside_the_hooks_gua
     assert seen and unguarded == []
 
 
+def test_switches_that_delete_files_are_development_only():
+    """Bug class: a launch switch that deletes files (HALO_METAL_COLD empties the shader caches for cold-start
+    measurements) compiled into a shipped app, where an environment variable could make it remove data. Each such
+    switch is read only inside "#ifdef HALO_DEVELOPMENT_HOOKS"."""
+    root = Path(__file__).resolve().parents[1]
+    reads = []
+    for path in sorted((root / 'port/ios/host').glob('*.[cm]')):
+        reads += [(path.name, number, inside)
+                  for number, inside in hooks_guarded_reads(path.read_text(errors='replace'), 'HALO_METAL_COLD')]
+    assert reads and all(inside for _, _, inside in reads), reads
+
+
 def test_the_guard_scan_finds_an_unguarded_debug_switch():
     text = '#ifdef HALO_DEVELOPMENT_HOOKS\ngetenv("HALO_DEBUG_A");\n#else\ngetenv("HALO_DEBUG_B");\n#endif\n'
     assert hooks_guarded_reads(text, 'HALO_DEBUG_') == [(2, True), (4, False)]
