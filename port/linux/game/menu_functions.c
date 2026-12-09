@@ -167,6 +167,7 @@ short ui_widget_port_list_index(struct widget_instance *list_widget);
 /* which of its captions the screen's bar action on the button shows (its strings=) */
 void ui_widget_port_bar_caption(struct widget_instance *screen, short button, short index);
 void ui_widget_port_bar_dim(struct widget_instance *screen, short button, boolean dim);
+void ui_widget_port_bar_hide(struct widget_instance *screen, short button, boolean hide);
 boolean ui_widget_port_saved_game(char const **map_name, short *level, short *difficulty);
 char const *ui_widget_event_handler_function_name(long function_index);
 short main_get_solo_level_from_name(char const *name);
