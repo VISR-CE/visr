@@ -72,12 +72,14 @@ def compile_step(sources, output=None, flags=(), product='object', **where):
 # never keeps its own copy of a host function only because production code started calling it; it overrides a
 # default by defining it. Every probe is recorded in the ledger, and unless run=False it runs at once, with `args`.
 # A probe whose run is a separate call (a driver script, run_uikit_app, a redirected output) passes run=False.
-def probe(name, sources, flags=(), args=(), run=True):
+def probe(name, sources, flags=None, args=(), run=True, **options):
     output = BUILD / name
-    sources, flags = [str(source) for source in sources], [str(flag) for flag in flags]
-    command = cc.command(sources, output=output, flags=flags, apple=True)
-    cc.runner_build('ios_test.py', sources, output=output, flags=flags, apple=True, host_stubs=links_probe(command),
-                    stub_directory=BUILD, cwd=ROOT)
+    sources = [str(source) for source in sources]
+    if flags is not None or not options:
+        options['flags'] = [str(flag) for flag in flags or ()]
+    command = cc.command(sources, output=output, apple=True, **options)
+    cc.runner_build('ios_test.py', sources, output=output, apple=True, host_stubs=links_probe(command),
+                    stub_directory=BUILD, cwd=ROOT, **options)
     probes.note_built(output, command)
     if run:
         execute([output, *args])
@@ -586,11 +588,11 @@ probe('away-probe', ['port/ios/tests/away_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
 # the re-aim's one decision for a frame (turn_warp.h): nothing is left out of a frame a menu or the pause covers
 probe('turn-warp-frame-probe', ['port/ios/tests/turn_warp_frame_probe.c'],
-    flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src', '-Iport/runtime'])
+    includes=['port/linux/src', 'port/runtime'], sanitize=True, options=['-O2'])
 # the re-aim's look: the stick's integral in the game's own terms, no frame drawn ahead unless it is re-aimed (letting go of
 # the stick never turns the view back, zoomed or not), the mouse's look never re-aimed, a change of input stepping nothing
 probe('turn-warp-look-probe', ['port/ios/tests/turn_warp_look_probe.c'],
-    flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # ...and the presenter composes every frame handed to it by one rule: nothing but turn_warp_present_composed
 # decides it (a second rule there once showed the mouse's frames unturned)
 _presenter = 'port/ios/host/host_turn_warp.m'
