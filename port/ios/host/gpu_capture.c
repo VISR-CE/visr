@@ -71,7 +71,8 @@ struct buffer_entry
 
 struct shader_entry
 {
-	uint8_t live, stage;
+	uint8_t live;
+	uint32_t stage; /* with its GPU_SHADER_* flags, so a replay creates the same shader */
 	uint32_t epoch;
 	char *text;
 };
@@ -999,7 +1000,7 @@ static gpu_shader capture_shader_create(uint32_t stage, const char *source)
 		free(entry->text);
 		memset(entry, 0, sizeof(*entry));
 		entry->live = 1;
-		entry->stage = (uint8_t)stage;
+		entry->stage = stage;
 		entry->text = strdup(source);
 		/* made inside a window: its create stays where it happened */
 		if (capture.file && entry->text)

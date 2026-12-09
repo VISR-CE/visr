@@ -4227,6 +4227,13 @@ Translates every recorded shader input in a folder into its replay folder,
 so the translators' output can be compared byte for byte across changes
 without playing to the scenes that first produced them. */
 
+/* the stage gpu_shader_create gets for a pixel key's shader: the key's own flags ride with it, so the backend
+need not read them back out of the translated source */
+static uint32_t pixel_shader_stage(const struct nv2a_pixel_shader_key *key)
+{
+	return GPU_SHADER_PIXEL | (key->light_visibility == LIGHT_VISIBILITY_MAP ? GPU_SHADER_READS_LIGHT_MAP : 0);
+}
+
 static char *read_whole_file(const char *path, unsigned long *size)
 {
 	FILE *file = fopen(path, "rb");
@@ -4281,6 +4288,7 @@ static void shader_replay(const char *directory)
 		size_t length = strlen(name);
 		BOOL vertex = length > 4 && !strcmp(name + length - 4, ".vsh");
 		BOOL pixel = length > 4 && !strcmp(name + length - 4, ".key");
+		uint32_t stage = vertex ? GPU_SHADER_VERTEX : GPU_SHADER_PIXEL;
 		unsigned long size = 0;
 		char *data, *source = NULL;
 		FILE *file;
@@ -4309,6 +4317,7 @@ static void shader_replay(const char *directory)
 			memset(&key, 0, sizeof(key));
 			memcpy(&key, data, size);
 			source = nv2a_pixel_shader_translate(&dialect, &key);
+			stage = pixel_shader_stage(&key);
 		}
 		free(data);
 		if (!source)
@@ -4323,7 +4332,7 @@ static void shader_replay(const char *directory)
 			fputs(source, file);
 			fclose(file);
 		}
-		if (compile && gpu_shader_create(vertex ? GPU_SHADER_VERTEX : GPU_SHADER_PIXEL, source))
+		if (compile && gpu_shader_create(stage, source))
 			compiled++;
 		free(source);
 		translated++;
@@ -5880,7 +5889,7 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	entry->hash = hash;
 	entry->key = *key;
 	source = nv2a_pixel_shader_translate(&shader_dialect, key);
-	entry->shader = source ? gpu_shader_create(GPU_SHADER_PIXEL, source) : 0;
+	entry->shader = source ? gpu_shader_create(pixel_shader_stage(key), source) : 0;
 	entry->dump_source = shader_dump_pending(source);
 	if (source && debug_settings.dump_shaders && !entry->dump_source)
 		fragment_shader_dump(entry, source);

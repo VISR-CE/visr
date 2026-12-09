@@ -352,8 +352,8 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
 		xgpu_text_append(text, "#include <metal_raytracing>\n" TRACED_LIGHT_SHADER_MARK TRACED_SHADOWS_LIGHT_MSL);
 	/* a dynamic light's draw that reads a flashlight shadow map (nv2a_pixel_shader_key light_visibility map;
-	prototype): gpu_metal.m binds the map and its values (gpu_metal_light_map_bind) to the shaders whose source
-	carries the define */
+	prototype): gpu_metal.m binds the map and its values (gpu_metal_light_map_bind) to the shaders d3d8_device.c
+	created with GPU_SHADER_READS_LIGHT_MAP (pixel_shader_stage), from the same key field */
 	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
 		xgpu_text_append(text, "#define LIGHT_MAP 1\n");
 	xgpu_text_append(text, "fragment %s fragment_main(FragmentIn in [[stage_in]], constant Uniforms &u [[buffer(0)]]",

@@ -44,3 +44,23 @@ def test_no_reader_of_the_retired_debug_key():
         for path in (ROOT / folder).rglob("*"):
             if path.suffix in (".c", ".h", ".m", ".mm", ".cpp", ".swift"):
                 assert not pattern.search(path.read_text(errors="ignore")), path
+
+
+def test_light_map_shaders_are_flagged_by_their_key_not_their_text():
+    """The class: a backend deciding what a shader binds by searching its translated source. The pixel key's
+    light_visibility rides into gpu_shader_create as a stage flag; every layer that checks or stores the stage masks
+    the flag off, and capture keeps it so a replay creates the same shader."""
+    metal = _read("port/ios/host/gpu_metal.m")
+    assert "#define LIGHT_MAP 1" not in metal
+    assert "flags & GPU_SHADER_READS_LIGHT_MAP" in metal
+    assert "stage &= GPU_SHADER_STAGE_MASK" in metal
+    device = _read("port/linux/src/d3d8_device.c")
+    assert re.search(r"light_visibility == LIGHT_VISIBILITY_MAP \? GPU_SHADER_READS_LIGHT_MAP", device)
+    assert "gpu_shader_create(GPU_SHADER_PIXEL," not in device
+    assert device.count("pixel_shader_stage(&key)") == 1 and "pixel_shader_stage(key)" in device
+    validate = _read("port/ios/host/gpu_validate.c")
+    assert "stage &= GPU_SHADER_STAGE_MASK" in validate
+    assert "backend.shader_create(flags, source)" in validate
+    assert "(stage & GPU_SHADER_STAGE_MASK) == GPU_SHADER_VERTEX" in _read("port/linux/src/gpu_gl.c")
+    capture = _read("port/ios/host/gpu_capture.c")
+    assert "entry->stage = stage;" in capture and "(uint8_t)stage" not in capture
