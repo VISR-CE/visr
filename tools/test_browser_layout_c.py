@@ -396,9 +396,12 @@ struct widget_instance {
 };
 enum halo_menu_chip { HALO_MENU_CHIP_NONE, HALO_MENU_CHIP_TAB, HALO_MENU_CHIP_ACTION };
 enum halo_menu_panel { HALO_MENU_PANEL_NONE, HALO_MENU_PANEL_DETAIL };
-struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, panel; };
+enum halo_menu_chip_part { HALO_MENU_CHIP_PART_NONE, HALO_MENU_CHIP_PART_CAPTION, HALO_MENU_CHIP_PART_CAPTION_SELECTED,
+    HALO_MENU_CHIP_PART_ALONE, HALO_MENU_CHIP_PART_ALONE_SELECTED, HALO_MENU_CHIP_PART_COUNT_BOX, HALO_MENU_CHIP_PART_BADGE,
+    HALO_MENU_CHIP_PART_VALUE, HALO_MENU_CHIP_PART_VALUE_SELECTED };
+struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, panel, chip_part; };
 /* the menus' data for the harness's tags: 10 the chips (Down to 11, the list), 12 the detail panel, 20-22 the type
-tabs, 23 FILTER */
+tabs, 23 FILTER, 1-8 a counted chip's parts (each tag its enum halo_menu_chip_part) */
 static struct halo_menu_meta const *pc_menu_meta(long tag)
 {
     static struct halo_menu_meta metas[32];
@@ -406,6 +409,7 @@ static struct halo_menu_meta const *pc_menu_meta(long tag)
     metas[10].chip_row=11; metas[12].panel=HALO_MENU_PANEL_DETAIL;
     for (int i=20;i<23;i++) metas[i].chip=HALO_MENU_CHIP_TAB;
     metas[23].chip=HALO_MENU_CHIP_ACTION;
+    for (int i=HALO_MENU_CHIP_PART_CAPTION;i<=HALO_MENU_CHIP_PART_VALUE_SELECTED;i++) metas[i].chip_part=(unsigned char)i;
     return &metas[tag>=0 && tag<32 ? tag : 0];
 }
 static wchar_t const *pc_menu_widget_text(long tag) { (void)tag; return L"CAP {count}"; } /* fake: one caption with a count */
@@ -481,7 +485,8 @@ int main(void)
     memset(captions,0,sizeof(captions));
     children(&screen,sections,4); children(&sections[0],chips,4); children(&sections[1],rows,6);
     children(&sections[3],legend,3);
-    for (int i=0;i<4;i++) { captions[2*i].type=captions[2*i+1].type=1; captions[2*i].name=captions[2*i+1].name="g"; children(&chips[i],&captions[2*i],2); }
+    for (int i=0;i<4;i++) { captions[2*i].type=captions[2*i+1].type=1; captions[2*i].name=captions[2*i+1].name="g";
+        captions[2*i].definition_tag_index=HALO_MENU_CHIP_PART_CAPTION; captions[2*i+1].definition_tag_index=HALO_MENU_CHIP_PART_CAPTION_SELECTED; children(&chips[i],&captions[2*i],2); }
     for (int i=0;i<6;i++) rows[i].visible=TRUE;
     struct widget_instance *list=&sections[1];
     assert(browser_chips(list)==&sections[0] && panel_of(&screen,HALO_MENU_PANEL_DETAIL)==&sections[2]);
@@ -528,7 +533,7 @@ int main(void)
         memset(parts,0,sizeof(parts));
         for (int chip=0;chip<2;chip++)
         {
-            for (int i=0;i<6;i++) { parts[chip][i].type=1; parts[chip][i].name="g"; }
+            for (int i=0;i<6;i++) { parts[chip][i].type=1; parts[chip][i].name="g"; parts[chip][i].definition_tag_index=HALO_MENU_CHIP_PART_ALONE+i; }
             captions[2*chip+1].next=&parts[chip][0]; parts[chip][0].next=&parts[chip][1]; parts[chip][1].next=&parts[chip][2];
             parts[chip][0].parent=parts[chip][1].parent=parts[chip][2].parent=&chips[chip];
             children(&parts[chip][2],&parts[chip][3],3);

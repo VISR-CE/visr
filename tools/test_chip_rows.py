@@ -34,9 +34,9 @@ def test_chip_width_fits_its_widest_caption():
         if max_count is not None:
             # (a counted chip also holds its caption and its count's box side by side: the trial looks of the count)
             caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
-            assert g.CHIP_PADDING <= caption_x and caption_x + caption_width <= count_x, caption
-            assert count_x + count_width <= width - g.CHIP_PADDING, caption
-            need = max(need, caption_width + g.CHIP_COUNT_GAP + count_width)
+            # (the box look fits inside the plain look's width, so it never widens the chip)
+            assert g.CHIP_COUNT_PAD <= caption_x and caption_x + caption_width <= count_x, caption
+            assert count_x + count_width <= width - g.CHIP_COUNT_PAD, caption
         assert width < need + 2 * g.CHIP_PADDING + 2, caption
 
 
@@ -179,7 +179,7 @@ def test_every_chip_row_is_whole():
             max_count = g.CHIP_COUNT_MAX if '{count}' in caption else None
             assert caption and member.get('text_id') and f'"{caption}"' in catalog, member.get('name')
             leaf = member.get('name').rsplit('/', 1)[-1]
-            declared = {m[0]: m[2] for m in g.CHIP_MEMBERS}
+            declared = {leaf: max_count for leaf, (_, max_count) in declared_members().items()}
             assert leaf in declared, leaf
             assert int(member.get('width')) == g.chip_width(caption, declared[leaf]), member.get('name')
             assert member.get('bitmap', '').startswith(f"xbox/chips/chip_{member.get('width')}_"), member.get('name')
@@ -258,6 +258,41 @@ def test_no_chip_or_panel_is_found_by_name():
         assert f'"{name}"' not in text, name
 
 
+def test_plain_chip_widths_are_unchanged():
+    """The plain look (no count box) keeps the browser's chip widths from before the count trial: the count's box
+    fits inside the chip the plain caption already measures, never widening it."""
+    widths = {}
+    for _, row, members in chip_rows():
+        widths.update((member.get('name').rsplit('/', 1)[-1], int(member.get('width'))) for member, _, _ in members)
+    assert {leaf: widths[leaf] for leaf in ('browser_chip_all', 'browser_chip_multiplayer', 'browser_chip_coop')} == \
+        {'browser_chip_all': 78, 'browser_chip_multiplayer': 150, 'browser_chip_coop': 96}
+
+
+def test_chip_parts_are_found_by_role():
+    """Bug class: code that finds a chip's parts by their order among its children, so adding or reordering a part
+    shows the wrong one. Every chip part carries its chip_part role, and the engine looks parts up by role
+    (chip_part_of), never by walking sibling links."""
+    import re
+    from probekit import source
+
+    for _, row, members in chip_rows():
+        widgets = {}
+        for root in roots():
+            widgets.update((w.get('name'), w) for w in root.iter('widget'))
+        for member, _, _ in members:
+            for link in member.iter('child'):
+                part = widgets[link.get('widget')]
+                assert part.get('chip_part'), part.get('name')
+                for inner in part.findall('child'):
+                    assert widgets[inner.get('widget')].get('chip_part'), inner.get('widget')
+    text = source.mask(source.read(ROOT / 'port/linux/game/menu_functions.c'), strings=False)
+    body = text[text.index('static void chip_row_update('):]
+    body = body[:body.index('\n}\n')]
+    # the row's members are walked in order (their order is the tabs' order); a member's parts are looked up by role
+    walked = set(re.findall(r'(\w+)\s*->\s*(?:next|child)\b', body))
+    assert 'chip_part_of(' in body and walked <= {'row', 'member'}, ('chip parts found by position', walked)
+
+
 # ---------- one chip style: no screen draws a chip its own way
 
 def chip_look(member, widgets):
@@ -265,8 +300,10 @@ def chip_look(member, widgets):
     children (the two captions) with everything but their names and widths."""
     own = {'name', 'width', 'bitmap', 'chip', 'text', 'text_id'}
     children = []
-    for link in member.findall('child')[:2]:
+    for link in member.findall('child'):
         part = widgets[link.get('widget')]
+        if part.get('chip_part') not in ('caption', 'caption_selected'):
+            continue
         suffix = part.get('name')[len(member.get('name')):]
         children.append((suffix, link.get('x'), link.get('y'),
                          tuple(sorted((k, v) for k, v in part.attrib.items() if k not in ('name', 'width', 'text_id')))))
@@ -274,10 +311,29 @@ def chip_look(member, widgets):
             tuple(sorted(h.get('event') for h in member.findall('on'))))
 
 
+def declared_members():
+    """Every chip row's members as menu_geometry declares them, by leaf: (caption, max_count)."""
+    return {leaf: (caption, max_count) for groups, actions, _, _ in g.CHIP_ROWS
+            for leaf, caption, max_count in (*(m for group in groups for m in group), *actions)}
+
+
 def catalog_text(member):
-    """A chip's caption as the catalog holds it (with "{count}" where the engine writes a count)."""
-    captions = {leaf: caption for leaf, caption, _ in g.CHIP_MEMBERS}
-    return captions[member.get('name').rsplit('/', 1)[-1]]
+    """A chip's caption as the catalog holds it (with "{count}" where the engine writes a count): the member's own
+    caption, so every chip row is covered, not one screen's list."""
+    caption = member.get('text')
+    assert caption == declared_members()[member.get('name').rsplit('/', 1)[-1]][0], member.get('name')
+    return caption
+
+
+def by_part(links, widgets, roles):
+    """The parts under links, found by their chip_part role (as the engine finds them), in the order of roles."""
+    parts = {}
+    for link in links:
+        part = widgets[link.get('widget')]
+        assert part.get('chip_part') in roles and part.get('chip_part') not in parts, part.get('name')
+        parts[part.get('chip_part')] = (link, part)
+    assert sorted(parts) == sorted(roles), (roles, sorted(parts))
+    return [parts[role] for role in roles]
 
 
 def count_parts(member, links, widgets, width):
@@ -286,23 +342,24 @@ def count_parts(member, links, widgets, width):
     the count three ways (on a badge, bare, and bare on the selected tab), each wide enough for the largest count.
     Returns what the parts look like apart from their sizes, places and names, which every counted chip shares."""
     caption = catalog_text(member)
-    max_count = next(m for leaf, _, m in g.CHIP_MEMBERS if member.get('name').endswith('/' + leaf))
+    max_count = declared_members()[member.get('name').rsplit('/', 1)[-1]][1]
     caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
-    alone, alone_white, box = (widgets[link.get('widget')] for link in links)
-    for link, part in zip(links[:2], (alone, alone_white)):
+    (alone_link, alone), (alone_white_link, alone_white), (box_link, box) = \
+        by_part(links, widgets, ('alone', 'alone_selected', 'count_box'))
+    for link, part in ((alone_link, alone), (alone_white_link, alone_white)):
         assert (int(link.get('x')), int(part.get('width'))) == (caption_x, caption_width), part.get('name')
         assert part.get('text') == g.chip_caption_alone(caption) and part.get('font') == g.CHIP_FONT
         assert menu_text_metrics.box_fits(g.CHIP_FONT, part.get('text'), caption_width, int(part.get('height')))
-    assert 'no_focused_child' in box.get('flags').split() and int(links[2].get('x', 0)) == 0
-    counts = [(int(link.get('x')), widgets[link.get('widget')]) for link in box.findall('child')]
-    assert len(counts) == 3, box.get('name')
-    for x, part in counts:
-        assert (x, int(part.get('width')), part.get('align')) == (count_x, count_width, 'center'), part.get('name')
+    assert 'no_focused_child' in box.get('flags').split() and int(box_link.get('x', 0)) == 0
+    counts = by_part(box.findall('child'), widgets, ('badge', 'value', 'value_selected'))
+    for link, part in counts:
+        assert (int(link.get('x')), int(part.get('width')), part.get('align')) == (count_x, count_width, 'center'), \
+            part.get('name')
         assert menu_text_metrics.box_fits(part.get('font'), str(max_count), count_width, int(part.get('height')))
     badge, value, value_selected = (part for _, part in counts)
     assert badge.get('bitmap') == f'xbox/chips/count_badge_{count_width}'
     assert badge.get('color').lower()[-6:] == g.CHIP_BADGE_TEXT.lower()[-6:]
-    assert value.get('color').lower()[-6:] == 'ffffff'
+    assert value.get('color').lower()[-6:] == g.TEXT_WHITE.lower()[-6:]
     assert value_selected.get('color') == widgets[member.findall('child')[0].get('widget')].get('color')
     skip = ('name', 'width', 'text', 'text_id', 'bitmap')
     return tuple(tuple(sorted((k, v) for k, v in part.attrib.items() if k not in skip))
@@ -335,10 +392,14 @@ def test_every_chip_row_draws_the_one_chip():
                 links = member.findall('child')
                 counted = '{count}' in catalog_text(member)
                 assert len(links) == (5 if counted else 2), (member.get('name'), 'two captions, and a count\'s parts')
+                caption_roles = ('caption', 'caption_selected')
                 if counted:
-                    counted_look = count_parts(member, links[2:], widgets, width)
+                    others = [link for link in links
+                              if widgets[link.get('widget')].get('chip_part') not in caption_roles]
+                    counted_look = count_parts(member, others, widgets, width)
                     assert count_looks.setdefault('look', counted_look) == counted_look, member.get('name')
-                links = links[:2]
+                links = [link for link, _ in by_part([link for link in links if widgets[link.get('widget')]
+                                                      .get('chip_part') in caption_roles], widgets, caption_roles)]
                 captions = [widgets[link.get('widget')] for link in links]
                 assert [(c.get('type'), c.get('font'), c.get('height'), c.get('align')) for c in captions] == \
                     [('text', g.CHIP_FONT, str(g.CHIP_LABEL_HEIGHT), 'center')] * 2, member.get('name')

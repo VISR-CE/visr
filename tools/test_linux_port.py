@@ -196,7 +196,7 @@ MENU_ATTRIBUTES = {
                "footer_bitmap", "header_bounds", "footer_bounds", "child_controller", "x", "y", "left", "top",
                "width", "height", "text_x", "text_y", "auto_close", "auto_close_fade", "string_index", "platform", "visible_rows",
                "row_top", "row_pitch", "row", "id", "text_id", "description_id", "strings_ids", "help_ids", "chip_row",
-               "chip", "panel"},
+               "chip", "panel", "chip_part"},
     "child": {"widget", "controller", "x", "y", "platform"},
     "on": {"event", "run", "script", "open", "replace", "close", "widget", "focus", "reload", "sound", "otherwise",
            "label", "back", "branch", "platform"},

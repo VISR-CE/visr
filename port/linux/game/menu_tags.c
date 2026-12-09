@@ -1583,6 +1583,26 @@ static void *widget_build(long widget_index)
 		else
 			problem(source->file, source->line, "chip is \"tab N\" (N below HALO_UI_CHIP_GROUPS) or \"action\":", source->name);
 	}
+	if (source->chip_part)
+	{
+		static char const *const parts[] = { NULL, "caption", "caption_selected", "alone", "alone_selected", "count_box",
+			"badge", "value", "value_selected" };
+		int part;
+
+		for (part = HALO_MENU_CHIP_PART_VALUE_SELECTED; part > HALO_MENU_CHIP_PART_NONE; part--)
+			if (!strcmp(source->chip_part, parts[part]))
+				break;
+		if (part == HALO_MENU_CHIP_PART_NONE)
+			problem(source->file, source->line, "chip_part is a part of a counted chip (caption, ..., value_selected):",
+				source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->chip_part = (unsigned char)part;
+		}
+	}
 	if (source->panel)
 	{
 		if (strcmp(source->panel, "detail"))

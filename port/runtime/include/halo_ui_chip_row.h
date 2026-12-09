@@ -152,13 +152,14 @@ enum
 {
 	HALO_UI_CHIP_COUNT_PLAIN, /* in the caption's own text and color, after a space */
 	HALO_UI_CHIP_COUNT_BADGE, /* in a filled badge beside the caption */
-	HALO_UI_CHIP_COUNT_VALUE, /* in the value color beside the caption (the caption's color on the selected tab) */
+	HALO_UI_CHIP_COUNT_VALUE, /* beside the caption in the other color: white (the value color) beside a blue caption,
+	                             blue beside the selected tab's white caption */
 	HALO_UI_CHIP_COUNT_LOOKS
 };
 
-/* a counted chip's parts in the menus' child order (menu_geometry.py chip_parts): the caption with its count in both
-colors, the caption alone in both colors, then the count's box holding the count on a badge, in the value color, and
-in the selected tab's caption color */
+/* a counted chip's parts (menu_geometry.py chip_parts; each widget names its part with chip_part=, enum
+halo_menu_chip_part): the caption with its count in both colors, the caption alone in both colors, then the count's
+box holding the count on a badge, in white (the value color) and in blue (the selected tab's count) */
 enum
 {
 	HALO_UI_CHIP_PART_CAPTION = 1 << 0,

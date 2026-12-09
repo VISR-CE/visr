@@ -4172,6 +4172,17 @@ static struct halo_menu_meta const *meta_of(struct widget_instance const *widget
 	return pc_menu_meta(widget ? widget->definition_tag_index : NONE);
 }
 
+/* the child of a chip (or of its count's box) that plays a part (enum halo_menu_chip_part), NULL if none does */
+static struct widget_instance *chip_part_of(struct widget_instance *parent, int part)
+{
+	struct widget_instance *child;
+
+	for (child = parent ? parent->child : NULL; child; child = child->next)
+		if (meta_of(child)->chip_part == part)
+			return child;
+	return NULL;
+}
+
 static boolean chip_row_is(struct widget_instance const *widget)
 {
 	return widget && meta_of(widget)->chip_row != NONE;
@@ -4360,7 +4371,8 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 		boolean enabled, selected, shown, focused = row->focused_child == member && row->parent &&
 			row->parent->focused_child == row;
 		wchar_t text[ROW_TEXT_LENGTH];
-		struct widget_instance *label = member->child, *white = label ? label->next : NULL;
+		struct widget_instance *label = chip_part_of(member, HALO_MENU_CHIP_PART_CAPTION);
+		struct widget_instance *white = chip_part_of(member, HALO_MENU_CHIP_PART_CAPTION_SELECTED);
 
 		if (!chip_member_place(member, &group, &index))
 			continue;
@@ -4376,10 +4388,11 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			ui_widget_port_draws_focus(HALO_MENU_FOCUS_CHIP, focused), enabled);
 		if (label && label->type == 1)
 		{
-			/* (a member with a count has, after its two captions, the caption alone in both colors and the count's
-			   box: menu_geometry.chip_parts) */
-			struct widget_instance *alone = white ? white->next : NULL, *alone_white = alone ? alone->next : NULL;
-			struct widget_instance *box = alone_white ? alone_white->next : NULL;
+			/* (a member with a count also has the caption alone in both colors and the count's box:
+			   menu_geometry.chip_parts) */
+			struct widget_instance *alone = chip_part_of(member, HALO_MENU_CHIP_PART_ALONE);
+			struct widget_instance *alone_white = chip_part_of(member, HALO_MENU_CHIP_PART_ALONE_SELECTED);
+			struct widget_instance *box = chip_part_of(member, HALO_MENU_CHIP_PART_COUNT_BOX);
 			int count = counts && place < HALO_UI_CHIP_MEMBERS ? counts[place] : NONE;
 			unsigned parts = halo_ui_chip_count_parts(chip_count_look(), box && count != NONE, selected);
 
@@ -4396,8 +4409,9 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			visible_set(box, (parts & HALO_UI_CHIP_PARTS_COUNT_BOX) != 0);
 			if (box)
 			{
-				struct widget_instance *badge = box->child, *value = badge ? badge->next : NULL;
-				struct widget_instance *value_selected = value ? value->next : NULL;
+				struct widget_instance *badge = chip_part_of(box, HALO_MENU_CHIP_PART_BADGE);
+				struct widget_instance *value = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE);
+				struct widget_instance *value_selected = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE_SELECTED);
 
 				/* (the box takes no focus and no pointer, so the count keeps its color on a focused chip) */
 				box->disabled = TRUE;

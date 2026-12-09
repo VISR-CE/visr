@@ -1802,26 +1802,29 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
         ET.SubElement(chip, 'on', event='a', run=runs.get(member, 'port chip select'))
         child(chip, base + '/' + member + '_label', y=g.CHIP_LABEL_Y)
         widget(root, base + '/' + member + '_label', type='text', width=width,
-               height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT, color=BLUE, align='center')
+               height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT, color=BLUE, align='center', chip_part='caption')
         child(chip, base + '/' + member + '_white', y=g.CHIP_LABEL_Y)
         widget(root, base + '/' + member + '_white', type='text', width=width, height=g.CHIP_LABEL_HEIGHT,
-               font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center')
+               font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center', chip_part='caption_selected')
         if max_count is None:
             continue
         # A caption with a count also has the caption alone and the count in a box of its own (the trial looks of the
         # count, which code shows in place of the captions above: debug.menu_chip_count), in this order after them. The
         # box takes no focus, so a focused chip's count keeps its color. (Their names are short: a widget's last name
-        # holds 31 letters.)
+        # holds 31 letters.) Each part names its role (chip_part=), which code finds it by.
         caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
         line = dict(type='text', height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT)
-        for suffix, color in (('_cap', BLUE), ('_capw', g.TEXT_WHITE)):
+        for suffix, color, part in (('_cap', BLUE, 'alone'), ('_capw', g.TEXT_WHITE, 'alone_selected')):
             child(chip, base + '/' + member + suffix, x=caption_x, y=g.CHIP_LABEL_Y)
-            widget(root, base + '/' + member + suffix, width=caption_width, color=color,
+            widget(root, base + '/' + member + suffix, width=caption_width, color=color, chip_part=part,
                    text=g.chip_caption_alone(caption), **line)
         child(chip, base + '/' + member + '_num')
-        count = widget(root, base + '/' + member + '_num', width=width, height=g.CHIP_HEIGHT, flags='no_focused_child')
-        for suffix, color, more in (('_numa', g.CHIP_BADGE_TEXT, dict(bitmap=f'xbox/chips/count_badge_{count_width}')),
-                                    ('_numb', g.TEXT_WHITE, {}), ('_numc', BLUE, {})):
+        count = widget(root, base + '/' + member + '_num', width=width, height=g.CHIP_HEIGHT, flags='no_focused_child',
+                       chip_part='count_box')
+        for suffix, color, more in (('_numa', g.CHIP_BADGE_TEXT, dict(bitmap=f'xbox/chips/count_badge_{count_width}',
+                                                                      chip_part='badge')),
+                                    ('_numb', g.TEXT_WHITE, dict(chip_part='value')),
+                                    ('_numc', BLUE, dict(chip_part='value_selected'))):
             child(count, base + '/' + member + suffix, x=count_x, y=g.CHIP_LABEL_Y)
             widget(root, base + '/' + member + suffix, width=count_width, color=color, align='center', **line, **more)
     return places

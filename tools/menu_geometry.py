@@ -174,9 +174,9 @@ CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS)
 # A chip's count in a box of its own beside the caption (the trial looks, debug.menu_chip_count: a filled badge with
 # the count in the dark blue the big-game notice writes on its fill, or the bare count in the value color). The box
 # holds the chip's largest count with CHIP_COUNT_PAD on each side, the count centered in it, CHIP_COUNT_GAP right of
-# the caption; the badge is drawn CHIP_BADGE_TOP down its art, CHIP_BADGE_HEIGHT tall, around the digits. A chip with a
-# count is as wide as the widest look needs.
-CHIP_COUNT_PAD, CHIP_COUNT_GAP = 4, 5
+# the caption; the badge is drawn CHIP_BADGE_TOP down its art, CHIP_BADGE_HEIGHT tall, around the digits. The trial
+# looks fit inside the plain chip's width (a chip is never widened for them; chip_parts asserts the fit).
+CHIP_COUNT_PAD, CHIP_COUNT_GAP = 3, 4
 CHIP_BADGE_TOP, CHIP_BADGE_HEIGHT = 1, 16
 
 
@@ -209,12 +209,7 @@ def chip_width(caption, max_count=None):
     """A chip's width: its caption with its widest count, plus the padding, rounded up to an even unit."""
     if ('{count}' in caption) != (max_count is not None):
         raise ValueError(f'{caption!r}: a caption with a count declares max_count, and only such a caption')
-    width = menu_text_metrics.text_width(CHIP_FONT, chip_caption(caption, max_count))
-    if max_count is not None:
-        # (and room for the caption with its count in a box of its own beside it: chip_parts)
-        alone = math.ceil(menu_text_metrics.text_width(CHIP_FONT, chip_caption_alone(caption))) + 1
-        width = max(width, alone + CHIP_COUNT_GAP + chip_count_width(max_count))
-    width = math.ceil(width) + 2 * CHIP_PADDING
+    width = math.ceil(menu_text_metrics.text_width(CHIP_FONT, chip_caption(caption, max_count))) + 2 * CHIP_PADDING
     return width + width % 2
 
 
