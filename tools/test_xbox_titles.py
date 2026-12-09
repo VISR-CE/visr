@@ -106,11 +106,12 @@ def shipped_plates():
     """(name, RGBA texels, scale) of every shipped disc title header picture"""
     np = need('numpy')
     Image = need('PIL.Image')
+    import title_plate
     found = []
     scales = {entry['name']: entry['scale'] for entry in json.loads((TITLES / 'titles.json').read_text())['assets']}
     for path in sorted(TITLES.glob('*__header_*.png')):
         image = np.asarray(Image.open(path).convert('RGBA'))
-        found.append((path.name, image, scales[path.stem]))
+        found.append((path.name, image, scales.get(path.stem) or title_plate.header_scale(image)))
     assert found
     return found
 
