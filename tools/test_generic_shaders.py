@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from probekit import cc, source
+
 ROOT = Path(__file__).parents[1]
 PSH = ROOT / "port/linux/src/nv2a_psh.c"
 CONSTANTS = ROOT / "port/ios/host/generic_constants.h"
@@ -37,9 +39,7 @@ UNREAD_STATES = set(range(10, 26)) | {43, 44, 54}
 
 
 def key_fields():
-    text = RECORD.read_text()
-    block = text[text.index("#define SHADER_RECORD_PS_FIELDS(X)"):]
-    block = block[:block.index("\n\n")]
+    block = source.macro(RECORD, "SHADER_RECORD_PS_FIELDS")
     return {
         name: (int(offset), int(size) * int(count))
         for name, offset, size, count in re.findall(r"X\((\w+), (\d+), (\d+), (\d+),", block)
@@ -51,16 +51,15 @@ def states_enum():
 
 
 def generic_states():
-    text = CONSTANTS.read_text()
-    match = re.search(r"static const uint8_t states\[\] = \{([^}]*)\}", text)
-    assert match, "generic_pixel_constants_fill's states table moved"
-    return {int(value) for value in match.group(1).replace("\n", " ").split(",")}
+    text = source.body(CONSTANTS, "generic_pixel_constants_fill")
+    table = text.partition("states[]")[2].partition("{")[2].partition("}")[0]
+    assert table.strip(), "generic_pixel_constants_fill's states table moved"
+    return {int(value) for value in table.replace("\n", " ").split(",") if value.strip()}
 
 
 def generic_read_bytes():
     """Key bytes generic_pixel_constants_fill reads outside the combiner words."""
-    text = CONSTANTS.read_text()
-    body = text[text.index("static inline void generic_pixel_constants_fill"):]
+    body = source.body(CONSTANTS, "generic_pixel_constants_fill")
     read = set()
     for offset in re.findall(r"generic_key_word\(key, (\d+)\)", body):
         read |= set(range(int(offset), int(offset) + 4))
@@ -114,10 +113,9 @@ def test_extended_keys_are_refused():
     fields = key_fields()
     assert min(offset for offset, _ in fields.values() if offset >= BASE_SIZE) == BASE_SIZE
     assert max(offset + size for offset, size in fields.values() if offset < BASE_SIZE) == BASE_SIZE
-    text = CONSTANTS.read_text()
-    assert re.search(r"#define GENERIC_PIXEL_KEY_SIZE 252\b", text)
-    covers = text[text.index("static inline int generic_pixel_covers"):]
-    assert re.search(r"if \(key_size != GENERIC_PIXEL_KEY_SIZE\)\s*return 0;", covers[:600])
+    assert source.constant(CONSTANTS, "GENERIC_PIXEL_KEY_SIZE") == "252"
+    covers = source.body(CONSTANTS, "generic_pixel_covers")
+    assert re.search(r"if \(key_size != GENERIC_PIXEL_KEY_SIZE\)\s*return 0;", covers)
 
 
 MARK_TEST = r"""
@@ -156,9 +154,6 @@ int main(void)
 def test_key_mark_round_trips(tmp_path):
     (tmp_path / "mark.c").write_text(MARK_TEST)
     program = tmp_path / "mark"
-    subprocess.run(
-        ["cc", "-std=c99", "-Wall", "-Werror", "-I", str(MARK.parent), "-o", str(program), str(tmp_path / "mark.c")],
-        check=True,
-    )
+    cc.build([tmp_path / "mark.c"], output=program, std="c99", includes=[MARK.parent])
     result = subprocess.run([str(program)], capture_output=True, text=True)
     assert result.returncode == 0 and result.stdout == "ok\n"
