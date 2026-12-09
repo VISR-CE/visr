@@ -642,7 +642,6 @@ void rasterizer_light_maps_reset(
 boolean rasterizer_light_map_setup(
 	long light_index,
 	short slot,
-	unsigned long size,
 	real tangent_half_angle,
 	real eye_distance,
 	real rows[20],

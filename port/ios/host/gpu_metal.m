@@ -58,6 +58,7 @@ build with render validation; nothing otherwise */
 #include "host_benchmark_offscreen.h"
 #import "host_data_updates.h"
 #include "gpu_metal_presentation.h"
+#include "../../linux/game/light_visibility.h" /* the light map's slot and values rows */
 #include "blue_noise.h"
 #include "halo_display.h"
 #include "depth_decode.h"
@@ -5717,7 +5718,8 @@ static struct
 
 /* flashlight shadow maps (display.flashlight_shadows; gpu_metal_light_map_bind): the map and its values,
 bound to the draws whose shader reads them (texture and fragment buffer GPU_METAL_LIGHT_MAP_SLOT) while they last */
-enum { GPU_METAL_LIGHT_MAP_SLOT = 10, GPU_METAL_LIGHT_MAP_FLOATS = 32 };
+enum { GPU_METAL_LIGHT_MAP_SLOT = LIGHT_VISIBILITY_MAP_SLOT, GPU_METAL_LIGHT_MAP_FLOATS = 32 };
+_Static_assert(GPU_METAL_LIGHT_MAP_FLOATS >= 4 * LIGHT_VISIBILITY_MAP_ROWS, "the light map values fit");
 static struct
 {
 	id<MTLTexture> texture;

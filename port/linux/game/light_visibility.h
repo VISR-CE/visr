@@ -71,6 +71,25 @@ enum
 	LIGHT_VISIBILITY_LAST_BLOCKED_OWNER_TYPE = 5,
 };
 
+/* The map path's binding and values (display.flashlight_shadows). The light's diffuse draws read the map at Metal
+texture LIGHT_VISIBILITY_MAP_SLOT and its values at fragment buffer LIGHT_VISIBILITY_MAP_SLOT (nv2a_msl.c declares
+them, gpu_metal.m binds them). The values are float4 rows, written by rasterizer_xbox_environment.c's
+rasterizer_light_map_setup and read by nv2a_psh.c's light map block. */
+#define LIGHT_VISIBILITY_MAP_SLOT 10
+#define LIGHT_VISIBILITY_MAP_SLOT_TEXT_OF(value) #value
+#define LIGHT_VISIBILITY_MAP_SLOT_TEXT_OF_VALUE(value) LIGHT_VISIBILITY_MAP_SLOT_TEXT_OF(value)
+#define LIGHT_VISIBILITY_MAP_SLOT_TEXT LIGHT_VISIBILITY_MAP_SLOT_TEXT_OF_VALUE(LIGHT_VISIBILITY_MAP_SLOT)
+
+enum
+{
+	LIGHT_VISIBILITY_MAP_ROW_POSITION = 0, /* xyz the light's position, w its radius */
+	LIGHT_VISIBILITY_MAP_ROW_FORWARD = 1,  /* xyz the light's forward axis, w the map's near plane */
+	LIGHT_VISIBILITY_MAP_ROW_RIGHT = 2,    /* xyz the light's right axis, w the map's far plane */
+	LIGHT_VISIBILITY_MAP_ROW_UP = 3,       /* xyz the light's up axis, w the tangent of the map's half-angle */
+	LIGHT_VISIBILITY_MAP_ROW_LOOKUP = 4,   /* x the depth bias (world units), y the debug view (debug.flashlight_shadow_view) */
+	LIGHT_VISIBILITY_MAP_ROWS = 5,
+};
+
 struct light_visibility_candidate
 {
 	unsigned long id;   /* the light's datum index: the same light keeps it from frame to frame */

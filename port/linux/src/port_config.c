@@ -2194,35 +2194,10 @@ static const struct config_setting config_settings[] =
 	{ "debug.traced_shadows_world", _config_boolean, "true", "HALO_TRACED_SHADOWS_WORLD", _environment_value, _platform_ios,
 		"With display.traced_shadows: a shadow's ray also stops at the level's own surfaces, so a shadow does\n"
 		"not reach through a floor or a wall to a surface beyond it." },
-	{ "debug.flashlight_shadow_size", _config_integer, "512", "HALO_FLASHLIGHT_SHADOW_SIZE", _environment_value,
-		_platform_ios,
-		"With display.flashlight_shadows: each map's size in texels (256 to 1024)." },
-	{ "debug.flashlight_shadow_angle", _config_real, "40", "HALO_FLASHLIGHT_SHADOW_ANGLE", _environment_value,
-		_platform_ios,
-		"With display.flashlight_shadows: the map's half-angle in degrees (10 to 60); outside it the light is\n"
-		"never darkened." },
-	{ "debug.flashlight_shadow_bias", _config_real, "0.02", "HALO_FLASHLIGHT_SHADOW_BIAS", _environment_value,
-		_platform_ios,
-		"With display.flashlight_shadows: world units a lit point is moved toward the light before it is\n"
-		"compared with the map." },
-	{ "debug.flashlight_shadow_pcf", _config_integer, "1", "HALO_FLASHLIGHT_SHADOW_PCF", _environment_value,
-		_platform_ios,
-		"With display.flashlight_shadows: 1 one filtered comparison, 4 a 2x2 grid of them (a softer edge)." },
-	{ "debug.flashlight_shadow_repeat", _config_integer, "1", "HALO_FLASHLIGHT_SHADOW_REPEAT", _environment_value,
-		_platform_ios,
-		"For cost measurements: draw each flashlight shadow map this many times over (1 to 64); the picture is\n"
-		"the same." },
-	{ "debug.flashlight_shadow_lookup_repeat", _config_integer, "1", "HALO_FLASHLIGHT_SHADOW_LOOKUP_REPEAT",
-		_environment_value, _platform_ios,
-		"For cost measurements: read the flashlight shadow map this many times per lit pixel (1 to 64); the\n"
-		"picture is the same." },
 	{ "debug.flashlight_shadow_view", _config_integer, "0", "HALO_FLASHLIGHT_SHADOW_VIEW", _environment_value,
 		_platform_ios,
 		"With display.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the\n"
 		"map's orientation; 2 shows the map's stored depth in red and the lookup's reference in green; 0 off." },
-	{ "debug.flashlight_shadow_flip", _config_boolean, "false", "HALO_FLASHLIGHT_SHADOW_FLIP", _environment_set_is_true,
-		_platform_ios,
-		"With display.flashlight_shadows: read the map upside down (an orientation check for the prototype)." },
 	{ "debug.flashlight_shadow_ab", _config_boolean, "false", "HALO_FLASHLIGHT_SHADOW_AB", _environment_set_is_true,
 		_platform_ios,
 		"For cost measurements: with display.flashlight_shadows, every second block of 300 frames draws no map and\n"

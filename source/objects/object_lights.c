@@ -189,6 +189,15 @@ symbols in this file:
 /* port: port/linux/src (halo.log) */
 void platform_log(const char *format, ...);
 int config_boolean(const char *name); /* port/linux/src/port_config.c */
+unsigned long config_changes(void); /* port/linux/src/port_config.c */
+
+/* port: light through a wall, or a shadow thrown around a corner, is information in a player-versus-player game, so
+neither the traced nor the map path blocks or shades any light there */
+static boolean lights_player_versus_player(
+	void)
+{
+	return game_engine_running();
+}
 
 /* ---------- constants */
 
@@ -1950,8 +1959,7 @@ void lights_choose_visibility(
 				light->position.z, render.camera.position.x, render.camera.position.y, render.camera.position.z);
 		}
 	}
-	/* (light through a wall is information in a player-versus-player game: no source blocks it there) */
-	traced_lights_choose(candidates, count, game_engine_running(), traced);
+	traced_lights_choose(candidates, count, lights_player_versus_player(), traced);
 	for (i = 0; i < count; i++)
 	{
 		if (traced[i] > 0.f)
@@ -2227,22 +2235,59 @@ void lights_render_diffuse(
 the window's flashlights (lights whose definition is a unit's flashlight) that no other source blocks, nearest the
 camera first, are given the map path; lights_render_light_maps then draws each a depth map of the rendered characters
 and objects in its beam (rasterizer_light_map_setup, render_objects_light_map_casters), and its diffuse draws read it
-(light_visibility_begin). A light within LIGHT_MAP_CARRIED_DISTANCE of the camera is the viewer's own: its map
-starts past the viewer's eye, as the ray-traced path's stop-short rule does. */
-#define LIGHT_MAP_CARRIED_DISTANCE 1.5f
+(light_visibility_begin). The window's own player's flashlight starts its map past the viewer's eye, as the
+ray-traced path's stop-short rule does. */
+enum
+{
+	LIGHT_MAP_SIZE = 512, /* texels per side */
+	LIGHT_MAP_CASTERS = 24 /* the most objects drawn into one map */
+};
+#define LIGHT_MAP_HALF_ANGLE_DEGREES 40.0
+
+/* whether the light hangs off the unit the window's player is driving */
+static boolean light_map_light_is_viewers(
+	const struct light_datum *light)
+{
+	long player_index = local_player_get_player_index(render.local_player_index);
+	long owner;
+
+	if (player_index == NONE || light->object_index == NONE)
+		return FALSE;
+	owner = object_get_ultimate_parent(light->object_index);
+	return owner != NONE && owner == player_get(player_index)->unit_index;
+}
+
+/* how many flashlight maps a window draws: none with the setting at 0 (Classic, Hardcore and Vision Pro profiles),
+in player-versus-player games, with lights off or on a frame the A/B toggle skips; otherwise the setting, capped */
+static long light_map_count_wanted(
+	long setting,
+	boolean player_versus_player,
+	boolean lights_rendered,
+	boolean ab_skipped)
+{
+	if (setting <= 0 || player_versus_player || !lights_rendered || ab_skipped)
+		return 0;
+	return MIN(setting, LIGHT_VISIBILITY_MAPS);
+}
 
 static void light_visibility_choose_maps(
 	short window)
 {
-	long wanted = config_scene_integer("display.flashlight_shadows", 0 /* CONFIG_SCENE_GAMEPLAY */);
+	static long wanted_setting;
+	static unsigned long read_at = (unsigned long)-1;
+	long wanted;
 	short slot, at, count = 0;
 
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		wanted_setting = config_scene_integer("display.flashlight_shadows", 0 /* CONFIG_SCENE_GAMEPLAY */);
+	}
 	light_visibility_windows[window].map_count = 0;
-	/* (a shadow thrown around a corner is information in a player-versus-player game: no map there, as the
-	traced path blocks nothing there) */
-	if (wanted <= 0 || game_engine_running() || !should_render_lights() || halo_light_map_ab_skip())
+	wanted = light_map_count_wanted(wanted_setting, lights_player_versus_player(), should_render_lights(),
+		halo_light_map_ab_skip());
+	if (!wanted)
 		return;
-	wanted = MIN(wanted, LIGHT_VISIBILITY_MAPS);
 	for (slot = 0; slot < light_visibility_windows[window].count; slot++)
 	{
 		struct light_datum *light = light_get(lights_globals.scene_point_lights[slot]);
@@ -2282,9 +2327,7 @@ void lights_render_light_maps(
 	void)
 {
 	short window = render.window_index, map;
-	unsigned long size;
-	real tangent;
-	long repeats;
+	static real tangent;
 	static unsigned long windows;
 	unsigned long casters = 0;
 	short count;
@@ -2292,10 +2335,9 @@ void lights_render_light_maps(
 	rasterizer_light_maps_reset();
 	if (window < 0 || window >= MAXIMUM_WINDOWS)
 		return;
+	if (tangent == 0.0f)
+		tangent = (real)tan(LIGHT_MAP_HALF_ANGLE_DEGREES * _pi / 180.0);
 	count = light_visibility_windows[window].map_count;
-	size = (unsigned long)PIN(config_integer("debug.flashlight_shadow_size"), 256, 1024);
-	tangent = (real)tan(PIN(config_real("debug.flashlight_shadow_angle"), 10.0, 60.0) * _pi / 180.0);
-	repeats = PIN(config_integer("debug.flashlight_shadow_repeat"), 1, 64);
 	for (map = 0; map < count; map++)
 	{
 		short slot = light_visibility_windows[window].map_slot[map];
@@ -2304,27 +2346,21 @@ void lights_render_light_maps(
 		real rows[20];
 		real_point3d position;
 		real_vector3d forward;
-		long repeat;
 
 		if (light_visibility_windows[window].light_index[slot] != lights_globals.scene_point_lights[slot])
 			continue;
 		light = light_get(lights_globals.scene_point_lights[slot]);
-		if (!rasterizer_light_map_setup(light->rasterizer_light_index, map, size, tangent,
-				distance < LIGHT_MAP_CARRIED_DISTANCE ? distance : 0.0f, rows, &position, &forward))
+		if (!rasterizer_light_map_setup(light->rasterizer_light_index, map, tangent,
+				light_map_light_is_viewers(light) ? distance : 0.0f, rows, &position, &forward) ||
+			!rasterizer_light_map_begin(map, LIGHT_MAP_SIZE, rows))
 			continue;
-		/* (debug.flashlight_shadow_repeat draws the same map again, for cost runs) */
-		for (repeat = 0; repeat < repeats; repeat++)
-		{
-			if (!rasterizer_light_map_begin(map, size, rows))
-				break;
-			casters += render_objects_light_map_casters(light->object_index, &position, &forward, tangent,
-				rasterizer_lights.lights[light->rasterizer_light_index].radius, 24);
-			rasterizer_light_map_end();
-		}
+		casters += render_objects_light_map_casters(light->object_index, &position, &forward, tangent,
+			rasterizer_lights.lights[light->rasterizer_light_index].radius, LIGHT_MAP_CASTERS);
+		rasterizer_light_map_end();
 	}
 	if (count && (windows++ % 600) == 0)
-		platform_log("flashlight shadows: %d maps of %lu, %lu caster draws, nearest light %.2f from the camera",
-			(int)count, size, casters, (double)light_visibility_windows[window].map_distance[0]);
+		platform_log("flashlight shadows: %d maps of %d, %lu caster draws, nearest light %.2f from the camera",
+			(int)count, (int)LIGHT_MAP_SIZE, casters, (double)light_visibility_windows[window].map_distance[0]);
 }
 
 void lights_render_specular(

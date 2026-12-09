@@ -1240,13 +1240,16 @@ draws then read it (light_visibility.h's map path: rasterizer_light_map_bind, d3
 holds one window's maps. */
 enum
 {
-	LIGHT_MAP_VALUES = 24
+	LIGHT_MAP_VALUES = 4 * LIGHT_VISIBILITY_MAP_ROWS
 };
 
 /* the nearest a carried light's map begins past the carrier's eye (the ray-traced path's stop-short rule and its
 debug.traced_light_stop_margin), and the nearest any map begins, world units */
 #define LIGHT_MAP_STOP_MARGIN 0.1f
 #define LIGHT_MAP_NEAR_MINIMUM 0.05f
+/* how far in front of the stored depth a lit point may sit and still read as lit, world units along the beam
+(the map's acne margin) */
+#define LIGHT_MAP_BIAS 0.02f
 
 static struct
 {
@@ -1258,9 +1261,24 @@ static short light_map_count;
 
 void halo_light_map_key(int slot, const float *values, unsigned long count);
 void halo_light_visibility_key(int path);
-double config_real(const char *name);
 long config_integer(const char *name);
-int config_boolean(const char *name);
+unsigned long config_changes(void);
+
+/* debug.flashlight_shadow_view (0 off, 1 lit and blocked tint, 2 stored depth and reference), read again only when
+Settings changes */
+static real light_map_debug_view(
+	void)
+{
+	static real view;
+	static unsigned long read_at = (unsigned long)-1;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		view = (real)PIN(config_integer("debug.flashlight_shadow_view"), 0, 2);
+	}
+	return view;
+}
 
 void rasterizer_light_maps_reset(
 	void)
@@ -1271,7 +1289,6 @@ void rasterizer_light_maps_reset(
 boolean rasterizer_light_map_setup(
 	long light_index,
 	short slot,
-	unsigned long size,
 	real tangent_half_angle,
 	real eye_distance,
 	real rows[20],
@@ -1327,29 +1344,25 @@ boolean rasterizer_light_map_setup(
 	light_maps[light_map_count].slot = slot;
 	values = light_maps[light_map_count].values;
 	csmemset(values, 0, sizeof(light_maps[light_map_count].values));
-	/* nv2a_psh.c's light map block reads these */
-	values[0] = light->position.x;
-	values[1] = light->position.y;
-	values[2] = light->position.z;
-	values[3] = light->radius;
-	values[4] = gel_matrix.forward.i;
-	values[5] = gel_matrix.forward.j;
-	values[6] = gel_matrix.forward.k;
-	values[7] = near_plane;
-	values[8] = right.i;
-	values[9] = right.j;
-	values[10] = right.k;
-	values[11] = far_plane;
-	values[12] = gel_matrix.up.i;
-	values[13] = gel_matrix.up.j;
-	values[14] = gel_matrix.up.k;
-	values[15] = tangent_half_angle;
-	values[16] = (real)config_real("debug.flashlight_shadow_bias");
-	values[17] = (real)PIN(config_integer("debug.flashlight_shadow_lookup_repeat"), 1, 64);
-	values[18] = (real)PIN(config_integer("debug.flashlight_shadow_view"), 0, 2);
-	values[19] = config_boolean("debug.flashlight_shadow_flip") ? 1.0f : 0.0f;
-	values[20] = config_integer("debug.flashlight_shadow_pcf") >= 4 ? 4.0f : 1.0f;
-	values[21] = 1.0f / (real)size;
+	/* nv2a_psh.c's light map block reads these: light_visibility.h's LIGHT_VISIBILITY_MAP_ROW_* rows */
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_POSITION + 0] = light->position.x;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_POSITION + 1] = light->position.y;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_POSITION + 2] = light->position.z;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_POSITION + 3] = light->radius;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_FORWARD + 0] = gel_matrix.forward.i;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_FORWARD + 1] = gel_matrix.forward.j;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_FORWARD + 2] = gel_matrix.forward.k;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_FORWARD + 3] = near_plane;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_RIGHT + 0] = right.i;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_RIGHT + 1] = right.j;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_RIGHT + 2] = right.k;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_RIGHT + 3] = far_plane;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_UP + 0] = gel_matrix.up.i;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_UP + 1] = gel_matrix.up.j;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_UP + 2] = gel_matrix.up.k;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_UP + 3] = tangent_half_angle;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_LOOKUP + 0] = LIGHT_MAP_BIAS;
+	values[4 * LIGHT_VISIBILITY_MAP_ROW_LOOKUP + 1] = light_map_debug_view();
 	light_map_count++;
 	*position = light->position;
 	*forward = gel_matrix.forward;

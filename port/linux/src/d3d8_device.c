@@ -3992,9 +3992,13 @@ int halo_light_map_target_begin(int slot, unsigned long size)
 	if (!shader_dialect.msl || slot < 0 || slot >= LIGHT_VISIBILITY_MAPS || light_map.drawing || size < 64 || size > 2048)
 		return 0;
 	IMMEDIATE_FLUSH();
-	/* (a new size is a new allocation; the old one is left, as the prototype changes size rarely) */
+	/* (a new size is a new allocation: the old pair is freed first) */
 	if (light_map.size[slot] != size)
 	{
+		if (light_map.color[slot].Data)
+			platform_contiguous_free(PLATFORM_PHYSICAL_TO_VIRTUAL(light_map.color[slot].Data));
+		if (light_map.depth[slot].Data)
+			platform_contiguous_free(PLATFORM_PHYSICAL_TO_VIRTUAL(light_map.depth[slot].Data));
 		d3d8_surface_initialize(&light_map.color[slot], D3DFMT_LIN_R5G6B5, size, size);
 		d3d8_surface_initialize(&light_map.depth[slot], D3DFMT_LIN_D24S8, size, size);
 		if (!light_map.color[slot].Data || !light_map.depth[slot].Data)

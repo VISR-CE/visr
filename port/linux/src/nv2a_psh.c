@@ -884,9 +884,13 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	0.5 - (light - point) / (2 radius), and projected into the map the game drew from the light this frame
 	(d3d8_device.c's halo_light_map_target_begin: the characters and objects in the beam, reversed depth, 1 at the
 	near plane). The reference is the point's depth along the light's forward axis less the bias, stored the way the map
-	stores it (depth_decode.h's depth_stored_from_view, the game's row of the map's near and far), so the hardware comparison tells lit (1) from blocked (0). Outside the map's frustum the light is never
-	darkened. light_map_values (d3d8_device.c's light_map_values): 0 position and radius, 1 forward and near,
-	2 right and far, 3 up and the half-angle's tangent, 4 bias, repeats, view and flip, 5 filter and texel size */
+	stores it (depth_decode.h's depth_stored_from_view, the game's row of the map's near and far), so the hardware
+	comparison tells lit (1) from blocked (0); its linear filter blends the four nearest texels. Outside the map's
+	frustum the light is never darkened. light_map_values holds light_visibility.h's LIGHT_VISIBILITY_MAP_ROW_* rows,
+	written by rasterizer_xbox_environment.c's rasterizer_light_map_setup. */
+	_Static_assert(LIGHT_VISIBILITY_MAP_ROW_POSITION == 0 && LIGHT_VISIBILITY_MAP_ROW_FORWARD == 1
+		&& LIGHT_VISIBILITY_MAP_ROW_RIGHT == 2 && LIGHT_VISIBILITY_MAP_ROW_UP == 3 && LIGHT_VISIBILITY_MAP_ROW_LOOKUP == 4,
+		"the light map block's row numbers are light_visibility.h's");
 	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
 		xgpu_text_append(&text,
 			"\tfloat light_lit = 1.0, light_inside = 0.0, light_stored = 0.0, light_reference_seen = 0.0;\n"
@@ -902,30 +906,13 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\t\t\t\tdot(light_offset, light_map_values[3].xyz)) / (light_z * light_map_values[3].w);\n"
 			"\t\t\tif (all(abs(light_ndc) < 1.0))\n"
 			"\t\t\t{\n"
-			"\t\t\t\tfloat2 light_uv = float2(light_ndc.x * 0.5 + 0.5,\n"
-			"\t\t\t\t\tlight_map_values[4].w > 0.5 ? light_ndc.y * 0.5 + 0.5 : 0.5 - light_ndc.y * 0.5);\n"
+			"\t\t\t\tfloat2 light_uv = float2(light_ndc.x * 0.5 + 0.5, 0.5 - light_ndc.y * 0.5);\n"
 			"\t\t\t\tfloat light_zr = max(light_z - light_map_values[4].x, light_near);\n"
 			"\t\t\t\tfloat light_p22 = -light_far / (light_far - light_near);\n"
 			"\t\t\t\tfloat light_reference = depth_stored_from_view(light_zr, light_p22, light_p22 * light_near);\n"
-			"\t\t\t\tfloat light_texel = light_map_values[5].y;\n"
-			"\t\t\t\tint light_repeats = clamp(int(light_map_values[4].y), 1, 64);\n"
-			"\t\t\t\tfloat light_sum = 0.0;\n"
-			"\t\t\t\tfor (int repeat = 0; repeat < 64; repeat++)\n"
-			"\t\t\t\t{\n"
-			"\t\t\t\t\tif (repeat >= light_repeats)\n"
-			"\t\t\t\t\t\tbreak;\n"
-			"\t\t\t\t\tfloat2 at = light_uv + float2(1.0e-7 * float(repeat), 0.0);\n"
-			"\t\t\t\t\tif (light_map_values[5].x > 1.5)\n"
-			"\t\t\t\t\t\tlight_sum += 0.25 * (light_map.sample_compare(light_map_compare, at + float2(-0.5, -0.5) * light_texel, light_reference)\n"
-			"\t\t\t\t\t\t\t+ light_map.sample_compare(light_map_compare, at + float2(0.5, -0.5) * light_texel, light_reference)\n"
-			"\t\t\t\t\t\t\t+ light_map.sample_compare(light_map_compare, at + float2(-0.5, 0.5) * light_texel, light_reference)\n"
-			"\t\t\t\t\t\t\t+ light_map.sample_compare(light_map_compare, at + float2(0.5, 0.5) * light_texel, light_reference));\n"
-			"\t\t\t\t\telse\n"
-			"\t\t\t\t\t\tlight_sum += light_map.sample_compare(light_map_compare, at, light_reference);\n"
-			"\t\t\t\t}\n"
-			"\t\t\t\tlight_lit = light_sum / float(light_repeats);\n"
+			"\t\t\t\tlight_lit = light_map.sample_compare(light_map_compare, light_uv, light_reference);\n"
 			"\t\t\t\tlight_inside = 1.0;\n"
-			"\t\t\t\tif (light_map_values[4].z > 1.5)\n"
+			"\t\t\t\tif (light_map_values[4].y > 1.5)\n"
 			"\t\t\t\t{\n"
 			"\t\t\t\t\tconstexpr sampler light_map_plain(coord::normalized, filter::nearest, address::clamp_to_edge);\n"
 			"\t\t\t\t\tlight_stored = light_map.sample(light_map_plain, light_uv);\n"
@@ -1101,9 +1088,9 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	green lit, inside the map; view 2 shows the stored depth in red and the lookup's reference in green, times 4) */
 	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
 		xgpu_text_append(&text,
-			"\tif (light_map_values[4].z > 1.5)\n"
+			"\tif (light_map_values[4].y > 1.5)\n"
 			"\t\tresult.rgb = mix(result.rgb, float3(saturate(light_stored * 4.0), saturate(light_reference_seen * 4.0), 0.25), light_inside);\n"
-			"\telse if (light_map_values[4].z > 0.5)\n"
+			"\telse if (light_map_values[4].y > 0.5)\n"
 			"\t\tresult.rgb *= mix(float3(1.0), mix(float3(1.0, 0.1, 0.1), float3(0.1, 1.0, 0.1), light_lit), light_inside);\n"
 			"\telse\n"
 			"\t\tresult.rgb *= light_lit;\n");

@@ -391,8 +391,8 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED && !foveated)
 		xgpu_text_append(text, ",\n\tconstant rasterization_rate_map_data &rate_map [[buffer(1)]]");
 	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
-		xgpu_text_append(text, ",\n\tdepth2d<float> light_map [[texture(10)]],"
-			"\n\tconstant float4 *light_map_values [[buffer(10)]]");
+		xgpu_text_append(text, ",\n\tdepth2d<float> light_map [[texture(" LIGHT_VISIBILITY_MAP_SLOT_TEXT ")]],"
+			"\n\tconstant float4 *light_map_values [[buffer(" LIGHT_VISIBILITY_MAP_SLOT_TEXT ")]]");
 	/* per-pixel lighting reads the vertex constants (gpu_metal.m binds them
 	to every pixel shader at buffer 4) */
 	if (lighting)
