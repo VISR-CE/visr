@@ -18,8 +18,8 @@ row behaves alike, whatever its screen.
 - A on a tab selects it within its group; on the tab already selected, or a disabled one, nothing happens.
 - Each group's selected tab is enabled and each group has an enabled tab (halo_ui_chip_row_valid); when a change
   disables a selected tab, halo_ui_chip_row_settle selects its group's first enabled tab.
-- A tab can carry a count. It stands in the caption's own text (the plain look) or, in a trial look, beside the
-  caption on a badge or in the value color; halo_ui_chip_count_parts says which of a chip's parts each look draws.
+- A tab can carry a count, drawn in the value color in a box of its own beside the caption alone; while the count is
+  not known the tab shows its caption by itself. halo_ui_chip_count_parts says which of a chip's parts show.
 
 Pure state, shared by the menus and port/ios/tests/menu_chip_row_probe.c.
 */
@@ -31,7 +31,7 @@ Pure state, shared by the menus and port/ios/tests/menu_chip_row_probe.c.
 #define HALO_UI_CHIP_ACTIONS 4
 /* a row's members in order (every group's tabs, then the actions): what a caller's per-member array holds */
 #define HALO_UI_CHIP_MEMBERS (HALO_UI_CHIP_GROUPS * HALO_UI_CHIP_TABS + HALO_UI_CHIP_ACTIONS)
-/* the most a tab's "{count}" shows (menu_geometry.py measures the caption's width with it) */
+/* the most a tab's count shows (menu_geometry.py sizes the chip and its count's box with it) */
 #define HALO_UI_CHIP_COUNT_MAX 999
 
 /* a chip's art frames (menu_geometry.py CHIP_FRAMES): rest 0, selected 1, focused + 2, disabled 4 */
@@ -147,8 +147,8 @@ static inline int halo_ui_chip_frame(int selected, int focused, int enabled)
 }
 
 /* a counted chip's parts (menu_geometry.py chip_parts; each widget names its part with chip_part=, enum
-halo_menu_chip_part): the caption with its count in both colors, the caption alone in both colors, then the count's
-box holding the count in white (the value color) and in blue (the selected tab's count) */
+halo_menu_chip_part): the caption centered in both colors, the caption alone (left of the count) in both colors, then
+the count's box holding the count in white (the value color) and in blue (the selected tab's count) */
 enum
 {
 	HALO_UI_CHIP_PART_CAPTION = 1 << 0,

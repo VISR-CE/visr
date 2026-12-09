@@ -4255,7 +4255,7 @@ short pc_menu_string_index(
 }
 
 /* a widget's own text as its menu file gives it (a chip's caption, which its screen's code sets in the chip's text
-widgets with "{count}" filled in); NULL for a widget with none */
+widgets); NULL for a widget with none */
 wchar_t const *pc_menu_widget_text(
 	long definition_index)
 {
