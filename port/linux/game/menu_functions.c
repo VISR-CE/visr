@@ -1552,11 +1552,13 @@ struct widget_instance *ui_widget_port_active_screen(short local_player_index);
 /* the screen a new profile's name was asked for (pc_menu_profile_prompt_begin; empty for none), and the name the
 keyboard edits: a buffer of its own, so a confirmed name is known to answer this question and no other
 (pc_menu_profile_name_saved) */
+/* probe-region: profile_prompt_state */
 static struct
 {
 	char screen[256];
 	wchar_t name[12];
 } profile_prompt;
+/* probe-region-end: profile_prompt_state */
 
 boolean pc_menu_profile_prompt_begin(char const *screen_name)
 {

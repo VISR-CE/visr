@@ -141,8 +141,7 @@ MENU_FUNCTIONS = ROOT / 'port/linux/game/menu_functions.c'
 
 def prompt_probe(tmp_path):
     """The production prompt functions (menu_functions.c) run against fakes; the probe's own asserts are the test."""
-    text = source.read(MENU_FUNCTIONS)
-    state = text[text.index('static struct\n{\n\tchar screen[256];'):text.index('} profile_prompt;') + len('} profile_prompt;')]
+    state = source.region(MENU_FUNCTIONS, 'profile_prompt_state')
     production = state + '\n' + '\n'.join(source.function(MENU_FUNCTIONS, name) for name in (
         'pc_menu_profile_prompt_begin', 'pc_menu_profile_prompt_end', 'pc_menu_profile_prompt_answer'))
     program = tmp_path / 'profile-prompt.c'
