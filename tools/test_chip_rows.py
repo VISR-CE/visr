@@ -7,7 +7,9 @@ tools/menu_geometry.py, the art on disk and the shipped menu files:
 - a chip's width is its widest caption, with its widest count, plus the padding, so no caption is clipped;
 - the members of a row lie left to right without overlapping, the groups' gap wider than the chips' gap;
 - art is drawn for every width the rows use, five frames each, and is named for its width, never for a screen;
-- every chip bitmap the menus declare has the five frames at its width, and every chip the menus place uses one."""
+- every chip bitmap the menus declare has the five frames at its width, and every chip the menus place uses one;
+- every chip row of every screen draws the one chip: the shared art by width and place, one height, one pair of
+  captions, one frame rule and one focus rule, with no look for a screen to choose (the last five tests)."""
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -196,6 +198,155 @@ def test_no_chip_or_panel_is_found_by_name():
     names.update(leaf for leaf, _, _ in g.CHIP_MEMBERS)
     for name in sorted(names):
         assert f'"{name}"' not in text, name
+
+
+# ---------- one chip style: no screen draws a chip its own way
+
+def chip_look(member, widgets):
+    """What a chip looks like apart from its size, caption and place: its attributes' names, its height, and its
+    children (the two captions) with everything but their names and widths."""
+    own = {'name', 'width', 'bitmap', 'chip', 'text', 'text_id'}
+    children = []
+    for link in member.findall('child'):
+        part = widgets[link.get('widget')]
+        suffix = part.get('name')[len(member.get('name')):]
+        children.append((suffix, link.get('x'), link.get('y'),
+                         tuple(sorted((k, v) for k, v in part.attrib.items() if k not in ('name', 'width', 'text_id')))))
+    return (tuple(sorted(set(member.attrib) - own)), member.get('height'), tuple(children),
+            tuple(sorted(h.get('event') for h in member.findall('on'))))
+
+
+def test_every_chip_row_draws_the_one_chip():
+    """Bug class: a screen that draws its tabs its own way (art of its own, a height, font, color or caption place of
+    its own, an outline rule of its own), so two screens' chips look different. Every chip of every chip row in the
+    shipped menus has the shared art of its measured width and of its place in its group, the one height, and the one
+    pair of captions; a group's chips touch; and apart from size, caption and place all chips are the same widget."""
+    looks = {}
+    for name, row, members in chip_rows():
+        widgets = {}
+        for root in roots():
+            widgets.update((w.get('name'), w) for w in root.iter('widget'))
+        groups = {}
+        for member, x, y in members:
+            groups.setdefault(member.get('chip'), []).append((member, x, y))
+        for kind, chips in groups.items():
+            for index, (member, x, y) in enumerate(chips):
+                position = 'solo' if kind == 'action' else g.chip_position(index, len(chips))
+                width = int(member.get('width'))
+                assert member.get('bitmap') == f'xbox/chips/chip_{width}_{position}', (name, member.get('name'))
+                assert int(member.get('height')) == g.CHIP_HEIGHT, member.get('name')
+                assert y == members[0][2], (member.get('name'), 'one row, one height on the screen')
+                if kind != 'action' and index:
+                    before, before_x, _ = chips[index - 1]
+                    assert before_x + int(before.get('width')) == x, (member.get('name'), "a group's chips touch")
+                captions = [widgets[link.get('widget')] for link in member.findall('child')]
+                assert [(c.get('type'), c.get('font'), c.get('height'), c.get('align')) for c in captions] == \
+                    [('text', g.CHIP_FONT, str(g.CHIP_LABEL_HEIGHT), 'center')] * 2, member.get('name')
+                assert [link.get('y') for link in member.findall('child')] == [str(g.CHIP_LABEL_Y)] * 2
+                assert all(int(c.get('width')) == width for c in captions), member.get('name')
+                looks.setdefault(chip_look(member, widgets), []).append(f"{name}: {member.get('name')}")
+    assert len(looks) == 1, 'chips that differ by more than size, caption and place: ' + \
+        '; '.join(found[0] for found in looks.values())
+
+
+def test_chip_art_is_only_the_chip_rows():
+    """The shared chip art is drawn by chip rows' members and nothing else, and there is no other chip art: no
+    widget outside a chip row uses it, no member uses other art, every chip= widget is a chip row's child, and no
+    picture or bitmap named for a chip lives outside xbox/chips (a screen's private set)."""
+    members = {member.get('name') for _, _, row_members in chip_rows() for member, _, _ in row_members}
+    for root in roots():
+        for element in root.iter('widget'):
+            art = element.get('bitmap', '').startswith('xbox/chips/')
+            assert art == (element.get('name') in members), (element.get('name'), element.get('bitmap'))
+            assert (element.get('chip') is not None) == (element.get('name') in members), element.get('name')
+        for bitmap in root.iter('bitmap'):
+            named = bitmap.get('name', '')
+            assert 'chip' not in named.lower() or named.startswith('xbox/chips/chip_'), named
+            for frame in bitmap.iter('frame'):
+                png = frame.get('png', '')
+                assert ('chip' in png.rsplit('/', 1)[-1].lower()) == named.startswith('xbox/chips/'), (named, png)
+    strays = [str(path.relative_to(MENUS)) for path in MENUS.rglob('*') if path.is_file()
+              and 'chip' in path.name.lower() and path.parent != ART]
+    assert not strays, strays
+    assert {path.suffix for path in ART.iterdir()} == {'.png'}, 'only the generated frames'
+
+
+MENU_GENERATORS = ('xbox_menus.py', 'menu_geometry.py', 'browser_assets.py', 'port_settings.py', 'ce_menus.py')
+
+
+def test_the_generator_has_one_chip_builder_with_no_style_to_choose():
+    """Chips are written by `chip_row` in tools/xbox_menus.py and by nothing else in tools/, and neither it nor the
+    geometry's chip functions take a look to choose (a style, a height, a font, a color, art): a screen gives its
+    members and where the row is, nothing about how a chip is drawn."""
+    import ast
+
+    look_words = ('style', 'look', 'height', 'font', 'color', 'colour', 'art', 'bitmap', 'outline', 'frame', 'padding')
+    seen = set()
+    for path in sorted((ROOT / 'tools').glob('*.py')):
+        if path.name.startswith('test_'):
+            continue
+        tree = ast.parse(path.read_text())
+        for function in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+            if function.name.startswith('chip') and path.name in MENU_GENERATORS:
+                names = [a.arg for a in (*function.args.args, *function.args.kwonlyargs)]
+                seen.add(function.name)
+                assert not [n for n in names if any(word in n.lower() for word in look_words)], \
+                    (path.name, function.name, names)
+            for node in ast.walk(function):
+                # (a menu widget's chip= attribute: the widget builders' keyword; other tools have chips of silicon)
+                if isinstance(node, ast.Call) and any(k.arg == 'chip' for k in node.keywords) and \
+                        getattr(node.func, 'id', getattr(node.func, 'attr', '')) in ('widget', 'copy', 'SubElement'):
+                    assert (path.name, function.name) == ('xbox_menus.py', 'chip_row'), \
+                        (path.name, function.name, 'writes a chip of its own')
+    assert {'chip_row', 'chip_places', 'chip_width', 'chip_position', 'chip_arts'} <= seen, seen
+    styles = [name for name in vars(g) if 'CHIP' in name and ('STYLE' in name or 'LOOK' in name)]
+    assert not styles, styles
+
+
+def test_the_engine_sets_a_chip_frame_in_one_place():
+    """A chip's frame (rest, selected, focused, disabled) is set by `chip_row_update` from the one frame rule
+    (`halo_ui_chip_frame`) and the one focus rule asked as a chip (`HALO_MENU_FOCUS_CHIP`); no screen's code asks
+    either, so no screen can light its chips by a rule of its own."""
+    from probekit import source
+
+    for path in (ROOT / 'port/linux/game/menu_functions.c', ROOT / 'source/interface/ui_widget.c'):
+        text = source.read(path)
+        masked = source.mask(text)
+        for needle in ('halo_ui_chip_frame', 'HALO_MENU_FOCUS_CHIP'):
+            users = {name for name, start, _, end in source.definitions(text) if needle in masked[start:end]}
+            assert users <= {'chip_row_update'}, (path.name, needle, users)
+    source.assert_reaches(ROOT / 'port/linux/game/menu_functions.c', 'chip_row_update', 'HALO_MENU_FOCUS_CHIP', depth=0)
+
+
+def test_a_chip_draws_its_focus_outline_on_every_input_but_touch(tmp_path=None):
+    """The real focus rule (ui_widget.c's ui_widget_port_draws_focus), asked as a chip: a focused chip draws its
+    outline with a controller, a keyboard or a mouse and none on touch, where its white caption shows its selection;
+    a row still draws its focus on touch."""
+    import subprocess
+    import tempfile
+
+    from probekit import cc, source
+
+    program = '\n'.join([
+        '#include <assert.h>',
+        source.enumeration(ROOT / 'port/linux/include/halo_menu_meta.h', 'HALO_MENU_FOCUS_CHIP'),
+        'static int pointer_controls; /* the input in use: 0 controller or keyboard, 1 mouse, 2 touch */',
+        'static int halo_menu_pointer_controls(void) { return pointer_controls; } /* fake: the probe\'s input */',
+        source.function(ROOT / 'source/interface/ui_widget.c', 'ui_widget_port_draws_focus'),
+        'int main(void) {',
+        '    for (pointer_controls = 0; pointer_controls < 3; pointer_controls++) {',
+        '        assert(ui_widget_port_draws_focus(HALO_MENU_FOCUS_CHIP, 1) == (pointer_controls != 2));',
+        '        assert(!ui_widget_port_draws_focus(HALO_MENU_FOCUS_CHIP, 0));',
+        '        assert(ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, 1));',
+        '    }',
+        '    return 0;',
+        '}', ''])
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(tmp_path or scratch)
+        probe = directory / 'chip_focus_probe.c'
+        probe.write_text(program)
+        cc.build([probe], output=directory / 'chip-focus-probe', extra_warnings=True, options=['-O1'])
+        subprocess.run([str(directory / 'chip-focus-probe')], check=True)
 
 if __name__ == '__main__':
     for name, test in sorted(globals().items()):
