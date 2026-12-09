@@ -4488,15 +4488,8 @@ boolean ui_widget_port_focus_is_selected_tab(struct widget_instance *widget)
 		binding->state->group[group].selected == index;
 }
 
-/* the layout C server browser's chip row on this widget's screen; NULL on every other screen (the legacy table
-that LAN and Direct Link use has none), so it is the one test for which of the two screens this is */
 /* probe-region-end: chip rows */
 /* probe-region: browser panels */
-static struct widget_instance *browser_chips(struct widget_instance *widget)
-{
-	return chip_row_of(screen_of(widget));
-}
-
 /* the screen's panel of a role (halo_menu_meta.h's panel=), else NULL */
 static struct widget_instance *panel_of(struct widget_instance *widget, enum halo_menu_panel role)
 {
@@ -4511,6 +4504,19 @@ static struct widget_instance *panel_of(struct widget_instance *widget, enum hal
 			return found;
 	}
 	return NULL;
+}
+
+/* whether this widget's screen is the server browser's layout C: the one screen whose menu file has a detail panel (the
+legacy table that LAN and Direct Link use has none). Never infer it from a chip row: a screen may hold several. */
+static boolean browser_layout_c(struct widget_instance *widget)
+{
+	return panel_of(screen_of(widget), HALO_MENU_PANEL_DETAIL) != NULL;
+}
+
+/* the layout C server browser's chip row (its screen's first); NULL on every other screen */
+static struct widget_instance *browser_chips(struct widget_instance *widget)
+{
+	return browser_layout_c(widget) ? chip_row_of(screen_of(widget)) : NULL;
 }
 
 /* probe-region-end: browser panels */
@@ -4535,7 +4541,7 @@ static void browser_focus(struct widget_instance *list)
 	short index;
 
 	/* Layout C keeps selection in lobby_browser.chosen while focus is on another panel. */
-	if (browser_chips(list) && list->parent->focused_child != list)
+	if (browser_layout_c(list) && list->parent->focused_child != list)
 		list->focused_child = focused = NULL;
 
 	/* (the rows' backgrounds: the focused one's outlined frame. The engine
@@ -4548,13 +4554,13 @@ static void browser_focus(struct widget_instance *list)
 		if (row_index == NONE)
 			continue;
 		/* (layout C's rows are tabs: the game chosen stays joined to the detail panel, whoever has the focus) */
-		if (browser_chips(list))
+		if (browser_layout_c(list))
 			row->animation.current_frame_index =
 				row->visible && browser_row_chosen(row_index) ? 1 : 0;
 		else
 			row->animation.current_frame_index = ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, row == focused) ? 1 : 0;
 	}
-	if (browser_chips(list) && list->parent->focused_child != list)
+	if (browser_layout_c(list) && list->parent->focused_child != list)
 		return;
 
 	focus_off_hidden(named(list, "join_game_button_bar", 0));
@@ -4651,7 +4657,7 @@ static boolean browser_initialize(struct widget_instance *screen, struct event_r
 	short index;
 
 	/* System invites can open the shared browser path from any screen. Only internet listings use layout C. */
-	if (multiplayer.mode != _multiplayer_mode_server_browser && browser_chips(screen))
+	if (multiplayer.mode != _multiplayer_mode_server_browser && browser_layout_c(screen))
 		return ui_widget_port_open(screen,
 			"pc\\xbox\\main_menu\\multiplayer_type_select\\join_game_legacy\\join_game_screen", widget_deleted);
 	server_browser_initialize(screen);
@@ -5601,7 +5607,7 @@ static void browser_chip_chosen(struct widget_instance *row, int group, int tab)
 /* A posted join completion must reach a row even if the player moved to chips or the legend meanwhile. */
 static void browser_ready_post(struct widget_instance *list)
 {
-	if (browser_chips(list))
+	if (browser_layout_c(list))
 	{
 		if (!list->focused_child)
 			lobby_browser_focus_row(list, (short)PIN(lobby_browser.chosen - lobby_browser.first, 0, lobby_browser_rows(list) - 1));
@@ -5713,7 +5719,7 @@ static void lobby_browser_update(struct widget_instance *list)
 	short chosen;
 	short rows = lobby_browser_rows(list);
 
-	if (!browser_chips(list))
+	if (!browser_layout_c(list))
 		return;
 	lobby_browser.count = lobby_browser_games_read(lobby_browser.games);
 	lobby_browser.first = (short)PIN(lobby_browser.first, 0, MAX(0, lobby_browser.count - rows));
@@ -8672,7 +8678,7 @@ static boolean invite_waits(void)
 static void invite_jump(struct widget_instance *screen)
 {
 	boolean deleted = FALSE;
-	boolean layout_c = browser_chips(screen) != NULL;
+	boolean layout_c = browser_layout_c(screen);
 
 	multiplayer.invite_jump = FALSE;
 	/* (from Join Game's Server Browser, whose browsing "gamespy screen
