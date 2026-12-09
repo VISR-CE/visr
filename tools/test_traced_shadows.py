@@ -13,6 +13,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from probekit import cc  # noqa: E402
+from probekit import source as probe_source  # noqa: E402
 
 
 def test_records_skinning_and_caster_cache():
@@ -541,12 +542,17 @@ def test_the_visibility_function_compiles_for_metal(tmp_path):
 
     emitter = shader[shader.index("static void light_visibility_emit"):]
     emitter = emitter[:emitter.index("point, normal, bias, LIGHT_VISIBILITY_BLACK")]
-    body = literals(emitter[emitter.index("xgpu_text_append(text,"):]) % (
+    def appends(text, end=None):
+        """Where each shader-text append call starts (formatted or code-only), outside comments and literals."""
+        masked = probe_source.mask(text)[:end]
+        return [m.start() for m in re.finditer(r"\bxgpu_text_append(?:_code)?\s*\(", masked)]
+
+    body = literals(emitter[appends(emitter)[0]:]) % (
         "traced_point", "traced_normal", "traced_bias", 1.0 / 512.0, 2, 2, 7, 2)
     first = shader.index('"\\tbool traced_has_coordinate')
     stages = literals(shader[first:shader.index(");", first)]) % (0, 2)
     at = shader.index("float3 traced_point = ")
-    before = shader[shader.rindex("xgpu_text_append(&text,", 0, at):]
+    before = shader[appends(shader, at)[-1]:]
     before = literals(before[:before.index('");') + 1])
     # (the light record's shader struct, as the header makes it)
     program = tmp_path / "record.c"
