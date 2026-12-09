@@ -70,6 +70,7 @@ jobs:
             tools/harness/tests/test_aim_assist.py \
             tools/harness/tests/test_elevator_carry.py \
             tools/harness/tests/test_elevator_correction.py \
+            tools/harness/tests/test_map_share_stock.py \
             tools/harness/tests/test_profile_save_record.py
       - name: Test report
         if: always()
