@@ -2227,9 +2227,6 @@ static const struct config_setting config_settings[] =
 		_platform_ios,
 		"For cost measurements: with display.flashlight_shadows, every second block of 300 frames draws no map and\n"
 		"no lookup, for an in-run A/B against HALO_RT_GPU_LOG's 300-frame GPU blocks." },
-	{ "debug.spike_script", _config_string, "\"\"", "HALO_SPIKE_SCRIPT", _environment_value, _platform_ios,
-		"Spike tooling: timed commands (\"TICK COMMAND\" lines separated by ';', \"map NAME\" first) for a level\n"
-		"without a recording; spike.txt in the data folder wins. Not for landing." },
 	{ "debug.screenshot_frames", _config_string, "\"\"", "HALO_SCREENSHOT_FRAMES", _environment_value, _platform_all,
 		"With screenshot_every: save only frames in these ranges, \"900-1200;1800-2100\" (\",\" also separates them);\n"
 		"empty saves every one." },

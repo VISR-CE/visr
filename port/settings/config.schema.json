@@ -4235,16 +4235,6 @@
             "apple"
           ]
         },
-        "spike_script": {
-          "type": "string",
-          "default": "",
-          "description": "Spike tooling: timed commands (\"TICK COMMAND\" lines separated by ';', \"map NAME\" first) for a level without a recording; spike.txt in the data folder wins. Not for landing.",
-          "x-environment": "HALO_SPIKE_SCRIPT",
-          "x-environment-style": "value",
-          "x-platforms": [
-            "apple"
-          ]
-        },
         "screenshot_frames": {
           "type": "string",
           "default": "",
