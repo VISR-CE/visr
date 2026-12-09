@@ -40,6 +40,8 @@ NEGATIVE_CONTROLS = {
                                    "cursor.x + unwrapped_pen >= line_bounds.x1"), "a-line-that-only-just-fits"),
     "a-line-cut-at-the-left-not-reported": (("draw_unicode_string", "cursor.x + unwrapped_ink_left < line_bounds.x0 || ",
                                              ""), "any-text-any-box"),
+    "a-wrapped-line-left-of-the-box": (("draw_unicode_string", "cursor.x + wrapped_ink_left < line_bounds.x0", "FALSE"),
+                                        "any-text-any-box"),
     "a-cut-line-fits": (("ui_widget_port_text_overflows", " || draw_string_port_line_cut()", ""), "any-text-any-box"),
     "a-line-left-out-fits": (("ui_widget_port_text_overflows", " || draw_string_port_line_not_drawn()", ""),
                              "select-map-tile-captions"),

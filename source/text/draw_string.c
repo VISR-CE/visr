@@ -1315,6 +1315,9 @@ void draw_unicode_string(
 		/* port: for the wrap (see the loop below) */
 		short word_end_line_width = 0;
 		boolean line_has_glyph = FALSE;
+		/* port: for a wrapping line, the left edge of its ink from the pen (see the placement after the loop) */
+		short wrapped_ink_left = SHORT_MAX;
+		short break_ink_left = SHORT_MAX;
 		/* port: a line that does not wrap: where the pen is (line_width stops at the first glyph the game's test
 		turns down, and the glyphs after it are drawn all the same, clipped at the box), and the line's ink from where
 		it starts, for the report of a clipped line once the line is placed */
@@ -1385,6 +1388,7 @@ void draw_unicode_string(
 					{
 						break_string_index = segment_end_index;
 						break_line_width = word_end_line_width;
+						break_ink_left = wrapped_ink_left;
 					}
 
 					if (!TEST_FLAG(font_drawing_globals.current_flags, _draw_text_wrap_horizontally_bit))
@@ -1419,6 +1423,11 @@ void draw_unicode_string(
 						/* port: a glyph fits when its ink, where draw_unicode_string_partial draws it, ends inside the
 						box (the game's test left the origin out and stopped a unit early). A line's first glyph is
 						always taken, so every line advances. */
+						if (state.result == _parsed_character && character->bitmap_width > 0 &&
+							line_width - character->bitmap_origin_x < wrapped_ink_left)
+						{
+							wrapped_ink_left = (short)(line_width - character->bitmap_origin_x);
+						}
 						line_width += character->character_width;
 					}
 					else
@@ -1427,6 +1436,7 @@ void draw_unicode_string(
 						{
 							segment_end_index = break_string_index;
 							line_width = break_line_width;
+							wrapped_ink_left = break_ink_left;
 						}
 						else
 						{
@@ -1463,6 +1473,19 @@ void draw_unicode_string(
 		case _text_justification_right:
 			cursor.x = rectangle2d_width(&line_bounds) + line_bounds.x0 - state.font_header->leading_width - line_width;
 			break;
+		}
+
+		/* port: a wrapping line was measured where a left-justified line starts, so a centered or right-justified one,
+		placed by its width, can start its ink left of the box (a glyph whose ink starts left of its pen, a right
+		edge reached by ink that hangs past its advance) and lose it to the clip. Its ink starts at the box's edge
+		instead, never right of the left-justified line, where the line was measured and fits. */
+		if (wrapped_ink_left != SHORT_MAX && cursor.x + wrapped_ink_left < line_bounds.x0)
+		{
+			short left_pen = (short)(state.font_header->leading_width + line_bounds.x0);
+
+			cursor.x = (short)(line_bounds.x0 - wrapped_ink_left);
+			if (cursor.x > left_pen)
+				cursor.x = left_pen;
 		}
 
 		/* port: a line that does not wrap is drawn whole from where its justification put it, clipped to its box: say
