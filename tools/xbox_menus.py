@@ -958,6 +958,9 @@ def gametype_editor(bitmaps):
 
 # the map bitmap whose frames the map picker's tiles show, one each
 MAP_GRID_PICTURES = 'ui\\shell\\bitmaps\\mp_map_grafix'
+# the server browser's 2:1 multiplayer map previews (the engine picks each map's frame by this tag name,
+# custom_edition_maps.c BROWSER_MAP_PICTURES_TAG_NAME); SELECT MAP's wide tiles show the same pictures
+BROWSER_MP_PREVIEW = 'preview_mp'
 # LOAD LEVEL's CUSTOM CAMPAIGN card: its caption and its words, one line that the card's text box wraps to its own
 # width (ui_widget.c wraps a box with room for two lines), so no break is baked in for one font or language
 LOAD_LEVEL_CARD_TEXT = ('Custom Campaign', 'Play a campaign map from your custom maps folder.')
@@ -1575,7 +1578,7 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
     # browser's preview shows (the engine sets each map's, custom_edition_maps.c), cropped to the wide tile's shape;
     # the same leaf names under their own path, so the list's code fills either set the same way
     wide_art = widget(root, base + '/wide/map_grid_picture', width=g.MAP_GRID_WIDE_TILE_WIDTH,
-                      height=g.MAP_GRID_TILE_HEIGHT, bitmap='xbox/browser/preview_mp')
+                      height=g.MAP_GRID_TILE_HEIGHT, bitmap='xbox/browser/' + BROWSER_MP_PREVIEW)
     map_grid_tiles(root, grid, base + '/wide', 'map_grid_wide', 'wide', g.MAP_GRID_WIDE_TILE_WIDTH, g.MAP_GRID_WIDE_SLOTS,
                    wide_art, picture)
     # the focused map's name, facts and description, under the strip: lines of text, children of the list as its scroll
@@ -1976,7 +1979,7 @@ def wide_map_pictures(root, content, base, prefix, x, y, width, height):
     """Add the 2:1 map and campaign-level pictures (lobby_map_pic, replay_level_right_pic) at x, y in content."""
     # Xbox has thirteen map pictures, then its unknown-map picture.
     for leaf, art, source, count, last in (
-            ('lobby_map_pic', 'preview_mp', r'ui\shell\bitmaps\mp_map_grafix', 20, 13),
+            ('lobby_map_pic', BROWSER_MP_PREVIEW, r'ui\shell\bitmaps\mp_map_grafix', 20, 13),
             ('replay_level_right_pic', 'preview_sp', r'ui\shell\bitmaps\sp_levels', 10, 9)):
         map_picture(root, content, base + '/' + leaf, prefix + art, source, count, last, x, y, width, height)
 
