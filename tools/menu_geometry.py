@@ -171,6 +171,33 @@ BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL {count}', CHIP_COUNT_MAX),
                         ('browser_chip_coop', 'CO-OP {count}', CHIP_COUNT_MAX)),)
 BROWSER_CHIP_ACTIONS = (('browser_filter', 'FILTER', None),)
 CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS)
+# A chip's count in a box of its own beside the caption (the trial looks, debug.menu_chip_count: a filled badge with
+# the count in the dark blue the big-game notice writes on its fill, or the bare count in the value color). The box
+# holds the chip's largest count with CHIP_COUNT_PAD on each side, the count centered in it, CHIP_COUNT_GAP right of
+# the caption; the badge is drawn CHIP_BADGE_TOP down its art, CHIP_BADGE_HEIGHT tall, around the digits. A chip with a
+# count is as wide as the widest look needs.
+CHIP_COUNT_PAD, CHIP_COUNT_GAP = 4, 5
+CHIP_BADGE_TOP, CHIP_BADGE_HEIGHT = 1, 16
+
+
+def chip_caption_alone(caption):
+    """A count caption without its count: what the trial looks draw beside the count's box."""
+    return caption.replace('{count}', '').strip()
+
+
+def chip_count_width(max_count):
+    """The count box of a chip whose largest count is `max_count`."""
+    return math.ceil(menu_text_metrics.text_width(CHIP_FONT, str(max_count))) + 2 * CHIP_COUNT_PAD
+
+
+def chip_parts(caption, max_count, width):
+    """Where a chip `width` wide draws its caption alone and its count's box, centered together: ``(caption x, caption
+    width, count x, count width)`` from the chip's left edge."""
+    caption_width = math.ceil(menu_text_metrics.text_width(CHIP_FONT, chip_caption_alone(caption))) + 1
+    count_width = chip_count_width(max_count)
+    x = (width - (caption_width + CHIP_COUNT_GAP + count_width)) // 2
+    assert x >= CHIP_PADDING // 2, f'the chip {caption} has no room for its count box'
+    return x, caption_width, x + caption_width + CHIP_COUNT_GAP, count_width
 
 
 def chip_caption(caption, count):
@@ -182,7 +209,12 @@ def chip_width(caption, max_count=None):
     """A chip's width: its caption with its widest count, plus the padding, rounded up to an even unit."""
     if ('{count}' in caption) != (max_count is not None):
         raise ValueError(f'{caption!r}: a caption with a count declares max_count, and only such a caption')
-    width = menu_text_metrics.text_width(CHIP_FONT, chip_caption(caption, max_count)) + 2 * CHIP_PADDING
+    width = menu_text_metrics.text_width(CHIP_FONT, chip_caption(caption, max_count))
+    if max_count is not None:
+        # (and room for the caption with its count in a box of its own beside it: chip_parts)
+        alone = math.ceil(menu_text_metrics.text_width(CHIP_FONT, chip_caption_alone(caption))) + 1
+        width = max(width, alone + CHIP_COUNT_GAP + chip_count_width(max_count))
+    width = math.ceil(width) + 2 * CHIP_PADDING
     return width + width % 2
 
 
@@ -228,6 +260,12 @@ def chip_arts():
                    for place in chip_places(x, groups, actions, right)})
 
 
+def chip_badge_widths():
+    """Every count box's width the chip rows use: one badge art each (xbox/chips/count_badge_<width>)."""
+    return sorted({chip_count_width(place[2]) for groups, actions, x, right in CHIP_ROWS
+                   for place in chip_places(x, groups, actions, right) if place[2] is not None})
+
+
 # A row's parts: the gametype icon, the player gauge, and the lock and big-game notice in the detail panel.
 BROWSER_ICON_SIZE, BROWSER_GAUGE_SIZE = 36, 42
 BROWSER_BIG_HEIGHT = 20
@@ -246,6 +284,7 @@ BROWSER_PANEL_BORDER = STANDARD_OUTLINE  # the panel's outline and the chosen ta
 # read these; tools/test_xbox_menus.py fails on a color literal in either). A blocked item is the disabled rows' gray.
 DISABLED_TEXT, DISABLED_OUTLINE = '#7b8794', '#4a5563'
 NOTICE_FILL, NOTICE_TEXT = '#e8b520', '#0a2245'  # the big-game notice: yellow, with the HUD's dark blue on it
+CHIP_BADGE_FILL, CHIP_BADGE_TEXT = STANDARD_OUTLINE, NOTICE_TEXT  # a chip's count badge (a trial look)
 LOCK_COLOR = '#cfe8ff'
 GAUGE_TRACK, GAUGE_FILL = '#133e75', STANDARD_OUTLINE
 SCRIM_COLOR = '#030c1c'

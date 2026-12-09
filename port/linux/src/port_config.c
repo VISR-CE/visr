@@ -1990,6 +1990,11 @@ static const struct config_setting config_settings[] =
 		"fourteen made-up games instead of the live list, so its sort, filters\n"
 		"and empty result look the same on every run. App Store packages ignore\n"
 		"it." },
+	{ "debug.menu_chip_count", _config_string, "\"plain\"", "HALO_MENU_CHIP_COUNT", _environment_value, _platform_all,
+		"Development builds only: how a tab with a count draws the count, for\n"
+		"comparison pictures: plain (after the caption, in its color), badge (in a\n"
+		"filled badge beside the caption) or value (in the value color beside the\n"
+		"caption). App Store packages ignore it and draw plain.", _tier_derived, "plain|badge|value" },
 	{ "debug.menu_min_scale", _config_boolean, "true", "HALO_MENU_MIN_SCALE", _environment_value, _platform_all,
 		"Enlarge front-end and pause menu widgets toward one point per menu unit\n"
 		"by cropping only their backdrop margins. visionOS keeps its existing scale." },

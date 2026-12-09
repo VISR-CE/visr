@@ -970,6 +970,11 @@ def bitmap_document(assets, names):
         for index in range(menu_geometry.CHIP_FRAMES):
             ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_{width}_{position}__{index}.png', width=str(width),
                           height=str(menu_geometry.CHIP_HEIGHT))
+    # (a counted chip's badge, a trial look of its count: one for each count box's width)
+    for width in menu_geometry.chip_badge_widths():
+        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/chips/count_badge_{width}')
+        ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/count_badge_{width}.png', width=str(width),
+                      height=str(menu_geometry.CHIP_LABEL_HEIGHT))
     bitmap = ET.SubElement(root, 'bitmap', name='xbox/bitmaps/toggle_switch')
     for on in (0, 1):
         ET.SubElement(bitmap, 'frame', png=f'xbox/art/toggle_switch__{on}.png',
@@ -1787,7 +1792,7 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
         ET.SubElement(row, 'on', event=event, run='port chip row leave')
     runs = {action[0]: action[3] for action in actions}
     places = g.chip_places(x, groups, [action[:3] for action in actions], right)
-    for member, caption, _, member_x, width, group, position in places:
+    for member, caption, max_count, member_x, width, group, position in places:
         child(row, base + '/' + member, x=member_x, y=y)
         # (the caption is the chip's own text, which nothing draws: a text widget's own text is drawn again every
         # frame over what code sets, so the two captions are code's, copied from this one)
@@ -1801,6 +1806,24 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
         child(chip, base + '/' + member + '_white', y=g.CHIP_LABEL_Y)
         widget(root, base + '/' + member + '_white', type='text', width=width, height=g.CHIP_LABEL_HEIGHT,
                font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center')
+        if max_count is None:
+            continue
+        # A caption with a count also has the caption alone and the count in a box of its own (the trial looks of the
+        # count, which code shows in place of the captions above: debug.menu_chip_count), in this order after them. The
+        # box takes no focus, so a focused chip's count keeps its color. (Their names are short: a widget's last name
+        # holds 31 letters.)
+        caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
+        line = dict(type='text', height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT)
+        for suffix, color in (('_cap', BLUE), ('_capw', g.TEXT_WHITE)):
+            child(chip, base + '/' + member + suffix, x=caption_x, y=g.CHIP_LABEL_Y)
+            widget(root, base + '/' + member + suffix, width=caption_width, color=color,
+                   text=g.chip_caption_alone(caption), **line)
+        child(chip, base + '/' + member + '_num')
+        count = widget(root, base + '/' + member + '_num', width=width, height=g.CHIP_HEIGHT, flags='no_focused_child')
+        for suffix, color, more in (('_numa', g.CHIP_BADGE_TEXT, dict(bitmap=f'xbox/chips/count_badge_{count_width}')),
+                                    ('_numb', g.TEXT_WHITE, {}), ('_numc', BLUE, {})):
+            child(count, base + '/' + member + suffix, x=count_x, y=g.CHIP_LABEL_Y)
+            widget(root, base + '/' + member + suffix, width=count_width, color=color, align='center', **line, **more)
     return places
 
 

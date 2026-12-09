@@ -343,10 +343,18 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
 
 
 def test_browser_code_filled_text_has_no_definition_string():
+    import menu_geometry as g
+
     _, widgets = browser_c_widgets()
     static = {'browser_rules_label', 'browser_equipment_label', 'browser_host_label', 'browser_list_hint',
               'browser_filter_label', 'browser_detail_password',
               'browser_ip_address_caption', 'browser_create_inter_caption', 'browser_back_caption'}
+    # (a counted tab's caption alone, in both colors, is its own fixed text: menu_geometry.chip_parts)
+    counted = [leaf for leaf, _, maximum in g.BROWSER_CHIP_GROUPS[0] if maximum]
+    assert counted
+    captions = {leaf + part for leaf in counted for part in ('_cap', '_capw')}
+    assert captions <= widgets.keys()
+    static |= captions
     dynamic = {name: w for name, w in widgets.items() if w.get('type') == 'text' and name not in static}
     assert {'browser_detail_name', 'browser_detail_status',
             'browser_chip_all_label', 'browser_chip_all_white', 'server_item_players'} <= dynamic.keys()

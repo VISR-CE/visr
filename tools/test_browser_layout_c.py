@@ -441,7 +441,10 @@ static void ui_widget_port_post_button(short controller, short button)
     assert(parent->parameters.list.selected_index==atoi(row->name+12)-1);
     posts++;
 }
-static char const *config_string(char const *key) { (void)key; return config_value; } /* fake: what config_write remembered */
+static int development; /* fake: the probe says whether this is a development build */
+static int host_development_hooks(void) { return development; }
+static char const *count_look; /* fake: debug.menu_chip_count, set by the probe */
+static char const *config_string(char const *key) { return strcmp(key,"debug.menu_chip_count") ? config_value : count_look; } /* fake: what config_write remembered */
 static int config_write(char const *key, char const *value) { /* fake: remembers the browser's games */ (void)key; snprintf(config_value,sizeof(config_value),"%s",value); writes++; return 1; }
 static short lobby_browser_games_read(void *games) { (void)games; return lobby_browser.count; } /* fake: the probe sets the count */
 static void ui_play_audio_feedback_sound(int sound) { (void)sound; sounds++; } /* fake: counts the sounds */
@@ -517,6 +520,40 @@ int main(void)
     assert(chips[3].animation.current_frame_index==0);
     assert(!wcscmp(captions[0].text,L"CAP 999") && !wcscmp(captions[1].text,L"CAP 999") && !wcscmp(captions[2].text,L"CAP 7"));
     assert(!captions[0].visible && captions[1].visible && captions[2].visible && !captions[3].visible);
+    /* The count's looks (debug.menu_chip_count): a counted tab has, after its two captions, the caption alone in both
+       colors and the count's box; the selected tab and an unselected one, in each look, and only in a development build. */
+    {
+        struct widget_instance parts[2][6];
+        static char const *const looks[]={NULL,"plain","badge","value","nonsense"};
+        memset(parts,0,sizeof(parts));
+        for (int chip=0;chip<2;chip++)
+        {
+            for (int i=0;i<6;i++) { parts[chip][i].type=1; parts[chip][i].name="g"; }
+            captions[2*chip+1].next=&parts[chip][0]; parts[chip][0].next=&parts[chip][1]; parts[chip][1].next=&parts[chip][2];
+            parts[chip][0].parent=parts[chip][1].parent=parts[chip][2].parent=&chips[chip];
+            children(&parts[chip][2],&parts[chip][3],3);
+        }
+        for (int build=0;build<2;build++) for (int look=0;look<5;look++)
+        {
+            int trial=build && (look==2 || look==3);   /* (badge or value, in a development build) */
+            development=build; count_look=looks[look];
+            browser_c_controls_update(list);
+            for (int chip=0;chip<2;chip++)
+            {
+                struct widget_instance *label=&captions[2*chip], *white=&captions[2*chip+1], *part=parts[chip];
+                int selected=chip==0;
+                assert(label->visible==(!trial && !selected) && white->visible==(!trial && selected));
+                assert(part[0].visible==(trial && !selected) && part[1].visible==(trial && selected));
+                assert(part[2].visible==trial && part[2].disabled);
+                assert(part[3].visible==(trial && look==2));
+                assert(part[4].visible==(trial && look==3 && !selected) && part[5].visible==(trial && look==3 && selected));
+                assert(!wcscmp(part[3].text,chip ? L"7" : L"999") && !wcscmp(part[4].text,part[3].text) && !wcscmp(part[5].text,part[3].text));
+                assert(!wcscmp(label->text,chip ? L"CAP 7" : L"CAP 999"));
+            }
+        }
+        development=0; count_look=NULL;
+        captions[1].next=captions[3].next=NULL;
+    }
     assert(ui_widget_port_focus_is_selected_tab(&legend[0]));
     for (int i=0;i<4;i++) assert(!ui_widget_port_focus_passes_over(&chips[i]));
     browser_focus(list); /* Rendering must clear the old row's local focus. */
