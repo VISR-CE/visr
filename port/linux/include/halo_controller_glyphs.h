@@ -108,9 +108,9 @@ int halo_menu_input_kind(void);
 int halo_menu_pointer_controls(void);
 
 /* One record says which input the menus and the prompts follow (xinput_sdl.c's glyph_menu_input), and
-halo_glyph_input_note is the only way it changes. Everything drawn for an input is read off that record by the two
-functions below and by the legend's family, so the legend, the help wording and an option row's arrows or controls
-cannot disagree. */
+halo_glyph_input_note is the only way it changes. The help wording, an option row's controls and the legend's family
+are all read off that record by the functions below. The legend's family also depends on whether a keyboard is
+attached (a mouse with none shows touch's), so it can differ from the controls: the mouse's controls stay 1 on either. */
 
 /* the help wording's input: the mouse reads as the keyboard, only its legend art differs */
 static inline int halo_glyph_input_kind(struct halo_glyph_input input)
@@ -126,11 +126,13 @@ static inline int halo_glyph_input_pointer_controls(struct halo_glyph_input inpu
 }
 
 /* the legend's art: a controller's own (""), the keyboard's keycaps, which the mouse shares (its main and secondary
-labels draw as mouse art), or touch's */
-static inline char const *halo_glyph_input_family(struct halo_glyph_input input)
+labels draw as mouse art) when a keyboard is attached, or touch's, which a mouse with no keyboard shares (the pills
+are the buttons a device without a keyboard shows). The option rows' controls stay the mouse's
+(halo_glyph_input_pointer_controls), so arrows and mouse-style rows do not follow the legend. */
+static inline char const *halo_glyph_input_family(struct halo_glyph_input input, int keyboard_attached)
 {
-	return input.source == HALO_GLYPH_INPUT_KEYBOARD || input.source == HALO_GLYPH_INPUT_MOUSE ? "keyboard" :
-		input.source == HALO_GLYPH_INPUT_TOUCH ? "touch" : "";
+	return input.source == HALO_GLYPH_INPUT_KEYBOARD || (input.source == HALO_GLYPH_INPUT_MOUSE && keyboard_attached) ?
+		"keyboard" : input.source == HALO_GLYPH_INPUT_TOUCH || input.source == HALO_GLYPH_INPUT_MOUSE ? "touch" : "";
 }
 
 /* SDL's numbers for the modifier keys, which this header cannot include SDL for (xinput_sdl.c, which does, asserts

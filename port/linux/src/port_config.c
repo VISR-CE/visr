@@ -1672,7 +1672,7 @@ static const struct config_setting config_settings[] =
 		"be set up and started first (a host's messages to its own client are\n"
 		"damaged too)." },
 	{ "debug.controller_glyph_family", _config_string, "\"\"", "HALO_CONTROLLER_GLYPH_FAMILY", _environment_value, _platform_all,
-		"Development capture override by controller port, comma-separated: xbox, playstation, switch, mfi, keyboard, touch, missing." },
+		"Development capture override by controller port, comma-separated: xbox, playstation, switch, mfi, keyboard, touch, missing; for the menus' input as a whole (the first part), also mouse (a mouse with no keyboard attached) and mouse+keyboard." },
 	{ "debug.test_input", _config_string, "\"\"", "HALO_TEST_INPUT", _environment_value, _platform_all,
 		"\"bot:<seed>\" plays controller 1 with a scripted pattern (automated\n"
 		"network tests); \"look:<seed>\" stands still, only turning and looking\n"
@@ -1990,6 +1990,11 @@ static const struct config_setting config_settings[] =
 		"fourteen made-up games instead of the live list, so its sort, filters\n"
 		"and empty result look the same on every run. App Store packages ignore\n"
 		"it." },
+	{ "debug.menu_chip_count", _config_string, "\"plain\"", "HALO_MENU_CHIP_COUNT", _environment_value, _platform_all,
+		"Development builds only: how a tab with a count draws the count, for\n"
+		"comparison pictures: plain (after the caption, in its color), badge (in a\n"
+		"filled badge beside the caption) or value (in the value color beside the\n"
+		"caption). App Store packages ignore it and draw plain.", _tier_derived, "plain|badge|value" },
 	{ "debug.menu_min_scale", _config_boolean, "true", "HALO_MENU_MIN_SCALE", _environment_value, _platform_all,
 		"Enlarge front-end and pause menu widgets toward one point per menu unit\n"
 		"by cropping only their backdrop margins. visionOS keeps its existing scale." },

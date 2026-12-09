@@ -95,6 +95,7 @@ their handlers open opens.
 #include "../src/halo_internet.h"
 #include "../src/halo_direct_ip.h"
 #include "../include/menu_gametype.h"
+#include "../include/halo_development_hooks.h"
 #ifdef HALO_IOS
 #include "../src/halo_lan_targets.h"
 #include "../src/posix.h"
@@ -4172,6 +4173,17 @@ static struct halo_menu_meta const *meta_of(struct widget_instance const *widget
 	return pc_menu_meta(widget ? widget->definition_tag_index : NONE);
 }
 
+/* the child of a chip (or of its count's box) that plays a part (enum halo_menu_chip_part), NULL if none does */
+static struct widget_instance *chip_part_of(struct widget_instance *parent, int part)
+{
+	struct widget_instance *child;
+
+	for (child = parent ? parent->child : NULL; child; child = child->next)
+		if (meta_of(child)->chip_part == part)
+			return child;
+	return NULL;
+}
+
 static boolean chip_row_is(struct widget_instance const *widget)
 {
 	return widget && meta_of(widget)->chip_row != NONE;
@@ -4283,6 +4295,13 @@ static struct widget_instance *chip_row_of(struct widget_instance *widget)
 	return NULL;
 }
 
+/* How a tab with a count shows its count (halo_ui_chip_count_parts): the chips' look, or in development builds the
+trial debug.menu_chip_count names, for comparison pictures. */
+static int chip_count_look(void)
+{
+	return halo_ui_chip_count_look(host_development_hooks() ? config_string("debug.menu_chip_count") : NULL);
+}
+
 static boolean chip_row_enter(struct widget_instance *row);
 static boolean chip_row_leave(struct widget_instance *row);
 
@@ -4313,7 +4332,7 @@ static void chip_caption(wchar_t *text, short length, wchar_t const *caption, in
 /* The row bound to its owner's state, each frame, and drawn from it: each member's frame (disabled, selected,
 focused), its disabled flag, and its caption (the member's own text in its menu file, a count filled in from
 `counts`, one for each member in order or NULL), set in its blue text and in the white text shown while the tab is
-selected (neither has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
+selected, or, in a trial look of the count (chip_count_look), beside its caption in a box of its own (neither caption has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
 already been settled by the owner; the invariants are checked (and logged) here. A focused member that became
 disabled hands the focus to the row's entry, or to the content when the row is dead. */
 static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row *state, struct chip_owner const *owner,
@@ -4353,7 +4372,8 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 		boolean enabled, selected, shown, focused = row->focused_child == member && row->parent &&
 			row->parent->focused_child == row;
 		wchar_t text[ROW_TEXT_LENGTH];
-		struct widget_instance *label = member->child, *white = label ? label->next : NULL;
+		struct widget_instance *label = chip_part_of(member, HALO_MENU_CHIP_PART_CAPTION);
+		struct widget_instance *white = chip_part_of(member, HALO_MENU_CHIP_PART_CAPTION_SELECTED);
 
 		if (!chip_member_place(member, &group, &index))
 			continue;
@@ -4369,14 +4389,40 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			ui_widget_port_draws_focus(HALO_MENU_FOCUS_CHIP, focused), enabled);
 		if (label && label->type == 1)
 		{
-			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(member->definition_tag_index),
-				counts && place < HALO_UI_CHIP_MEMBERS ? counts[place] : NONE);
+			/* (a member with a count also has the caption alone in both colors and the count's box:
+			   menu_geometry.chip_parts) */
+			struct widget_instance *alone = chip_part_of(member, HALO_MENU_CHIP_PART_ALONE);
+			struct widget_instance *alone_white = chip_part_of(member, HALO_MENU_CHIP_PART_ALONE_SELECTED);
+			struct widget_instance *box = chip_part_of(member, HALO_MENU_CHIP_PART_COUNT_BOX);
+			int count = counts && place < HALO_UI_CHIP_MEMBERS ? counts[place] : NONE;
+			unsigned parts = halo_ui_chip_count_parts(chip_count_look(), box && count != NONE, selected);
+
+			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(member->definition_tag_index), count);
 			text_set(label, text);
-			visible_set(label, !selected);
+			visible_set(label, (parts & HALO_UI_CHIP_PART_CAPTION) != 0);
 			if (white && white->type == 1)
 			{
 				text_set(white, text);
-				visible_set(white, selected);
+				visible_set(white, (parts & HALO_UI_CHIP_PART_CAPTION_SELECTED) != 0);
+			}
+			visible_set(alone, (parts & HALO_UI_CHIP_PART_ALONE) != 0);
+			visible_set(alone_white, (parts & HALO_UI_CHIP_PART_ALONE_SELECTED) != 0);
+			visible_set(box, (parts & HALO_UI_CHIP_PARTS_COUNT_BOX) != 0);
+			if (box)
+			{
+				struct widget_instance *badge = chip_part_of(box, HALO_MENU_CHIP_PART_BADGE);
+				struct widget_instance *value = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE);
+				struct widget_instance *value_selected = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE_SELECTED);
+
+				/* (the box takes no focus and no pointer, so the count keeps its color on a focused chip) */
+				box->disabled = TRUE;
+				chip_caption(text, NUMBEROF(text), L"{count}", count);
+				text_set(badge, text);
+				visible_set(badge, (parts & HALO_UI_CHIP_PART_BADGE) != 0);
+				text_set(value, text);
+				visible_set(value, (parts & HALO_UI_CHIP_PART_VALUE) != 0);
+				text_set(value_selected, text);
+				visible_set(value_selected, (parts & HALO_UI_CHIP_PART_VALUE_SELECTED) != 0);
 			}
 		}
 	}
@@ -5208,19 +5254,6 @@ static short browser_filter_and_sort(struct p2p_listing *games, short count, sho
 	memcpy(games, browser_sorting.sorted, (size_t)written * sizeof(*games));
 	return written;
 }
-
-/* whether development-only switches apply: the host's build says so (HALO_DEVELOPMENT_HOOKS, off in App Store
-packages; the guest is not compiled with it) */
-#ifdef HALO_ILP32
-extern int host_development_hooks(void);
-#else
-static int host_development_hooks(void)
-{
-	char const *value = getenv("HALO_DEVELOPMENT_HOOKS");
-
-	return value && !strcmp(value, "1");
-}
-#endif
 
 /* debug.browser_fake_games: a fixed list in place of the live one, so the browser's sort, filters and empty
 result can be screenshot the same each time. Development builds only (host_development_hooks). */

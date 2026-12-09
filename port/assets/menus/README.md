@@ -237,6 +237,14 @@ finds titles only by this element, never by a widget's name or picture.
 `tools/menu_titles.py` writes them: the generated screens' titles in their own
 files, the disc screens' in `titles.xml`.
 
+### `<back>`
+
+`<back screen="..." to="game|none"/>` says where a screen's back action goes when that is not another menu screen:
+`game` is the game in progress (the top of the pause menu), `none` is nowhere (the title, and every dialog, which
+answers its own OK and CANCEL). The screen is a widget, ours by name or the map's by its path with backslashes. The
+engine draws the touch BACK chevron, and answers the edge swipe, only for a screen with no `<back>`, whose back goes
+to another menu screen; it never reads the screen's name or kind. `tools/menu_back.py` writes them into `backs.xml`.
+
 ### `<patch>`
 
 The Xbox look's files (`xbox/`) change some of `ui.map`'s own lists with

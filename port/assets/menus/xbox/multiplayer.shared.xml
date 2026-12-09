@@ -522,8 +522,8 @@
 		<on event="left_mouse" run="mouse emit back event" />
 	</widget>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/var_kill_in_order">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/slayer_labels">
 		<string text="DEATH BONUS:" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_slayer_labels.death_bonus" />
@@ -533,8 +533,8 @@
 		<string text="TEAM PLAY:" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_slayer_labels.team_play" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/var_death_bonus">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/race_edit/var_team_scoring">
 		<string text="MINIMUM" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_race_edit_var_team_scoring.minimum" />
@@ -611,8 +611,8 @@
 		<string text="FAST" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_speed_with_ball.fast" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/oddball_edit/var_random_start">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/oddball_edit/cap_oddball">
 		<string text="You will have no special abilities while carrying the\nball." id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_cap_oddball.you_will_have_no_special_abiliti_4850df" />
@@ -686,8 +686,8 @@
 		<string text="16" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_ball_spawn_count.16" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/koth_edit/var_moving_hill">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/koth_edit/koth_labels">
 		<string text="MOVING HILL:" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_koth_labels.moving_hill" />
@@ -729,12 +729,12 @@
 		<string text="TIME LIMIT:" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_ctf_labels.time_limit" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/ctf_edit/var_flag_must_reset">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/ctf_edit/var_flag_at_home">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/ctf_edit/cap_ctf">
 		<string text="You must carry your own flag into the opposing\nteam's base to score." id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_cap_ctf.you_must_carry_your_own_flag_int_0202d5" />
@@ -770,8 +770,8 @@
 		<string text="15" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_captures_to_win.15" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/ctf_edit/var_assault">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/vehicle_options_edit/var_vehicles_respawn">
 		<string text="NEVER" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_vehicle_options_edit_var_vehicles_respawn.never" />
