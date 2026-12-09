@@ -13,6 +13,7 @@ renderer = "metal"
 foveation = true
 anti_aliasing = "smaa"
 render_quality = 0.6
+flashlight_shadows = 0
 
 [network]
 full_rate_players = 48
@@ -20,6 +21,10 @@ full_rate_players = 48
 [evidence."display.anti_aliasing"]
 basis = "assumed"
 why = "Taken from the M2 headset's measured default, in vision-pro-m2.toml."
+
+[evidence."display.flashlight_shadows"]
+basis = "assumed"
+why = "Stereo flashlight shadow maps are not verified yet (the Mac runner has no stereo mode), so the headset keeps the game's unshadowed flashlight until a stereo check passes."
 
 [evidence."display.foveation"]
 basis = "assumed"

@@ -10,6 +10,7 @@ models = ["RealityDevice14,1"]
 foveation = true
 anti_aliasing = "smaa"
 render_quality = 0.6
+flashlight_shadows = 0
 
 [network]
 full_rate_players = 48
@@ -18,6 +19,10 @@ full_rate_players = 48
 basis = "measured"
 why = "SMAA was picked in a Vision Pro session on 2026-10-30; off looked clearly worse and the methods looked alike. GPU median at quality 0.6 in ms, off then SMAA: b30 7.5, 7.6; c10 8.4, 9.8; b40 8.4, 9.8, under the 11.1 ms budget at 90 Hz."
 source = "Headset anti-aliasing session and A/B rehearsals, 2026-10-30."
+
+[evidence."display.flashlight_shadows"]
+basis = "assumed"
+why = "Stereo flashlight shadow maps are not verified yet (the Mac runner has no stereo mode), so the headset keeps the game's unshadowed flashlight until a stereo check passes."
 
 [evidence."display.foveation"]
 basis = "measured"
