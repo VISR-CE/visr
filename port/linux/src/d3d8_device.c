@@ -5890,7 +5890,7 @@ typedef char observation_pixel_size_assert[sizeof(struct nv2a_pixel_shader_key) 
 /* display.shader_library: a base key's source (no extended field set, so its size is the base size) goes to the
 Metal backend headed by a comment that carries the key's bytes, and the backend makes the shader from its generic
 library instead of compiling the source where the library covers the key (gpu_metal.m's generic_key_parse). The
-key travels in the source so that the backend interface keeps its shape for this experiment. Not with the debug
+key travels in the source so that the backend interface keeps its shape. Not with the debug
 dialects, whose shaders differ from the key's. */
 static int shader_library_wanted(const struct nv2a_pixel_shader_key *key)
 {

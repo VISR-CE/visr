@@ -2682,7 +2682,7 @@ static void shader_failure_line(MetalShader *record, uint32_t stage, NSString *t
 		(int)(end ? end - line : (long)strlen(line)), line);
 }
 
-/* ---------- the generic shader library (display.shader_library; an experiment)
+/* ---------- the generic shader library (display.shader_library)
 
 The app carries a library compiled at build time from port/ios/shaders, the same for every game: one pixel
 function whose function constants are a pixel shader key's words (generic_constants.h). With the setting on, the
