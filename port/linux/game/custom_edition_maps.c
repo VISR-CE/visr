@@ -902,6 +902,22 @@ wchar_t *custom_edition_maps_description(
 	return map ? map->description : NULL;
 }
 
+/* a custom map's own description (its <name>.txt), or NULL when it has none: never the default words a map
+without a file gets, nor the words of a campaign level listed as a co-op map */
+wchar_t *custom_edition_maps_own_description(
+	short display_index)
+{
+	struct custom_edition_map *map = custom_edition_map_get(display_index);
+
+	if (!map || campaign_level_get(display_index) != NONE ||
+		!csmemcmp(map->description, default_description, sizeof(default_description)))
+	{
+		return NULL;
+	}
+
+	return map->description;
+}
+
 #ifdef HALO_IOS
 void platform_log(char const *format, ...);
 /* map_pictures_render.c: the stock map's persistent rendered picture, a BMP file */

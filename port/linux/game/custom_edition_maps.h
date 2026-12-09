@@ -102,6 +102,9 @@ wchar_t *custom_edition_maps_name(
 	short display_index);
 wchar_t *custom_edition_maps_description(
 	short display_index);
+/* a custom map's own description (its <name>.txt), or NULL when it has none */
+wchar_t *custom_edition_maps_own_description(
+	short display_index);
 
 /* Called by ui_widget.c when a bitmap widget draws frame *frame_index of a
 bitmap tag. If the tag is the level pictures and the frame is a display

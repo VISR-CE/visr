@@ -317,7 +317,14 @@ MAP_EMPTY_SLOT_PICTURE = ('ui\\shell\\bitmaps\\game_type_grafix', 5)
 # strip's. (Two stacked rows do not fit: the strip and the info lines would move down a row pitch, and the info lines
 # would end at 415, past the bar's rule at 409.)
 MAP_CHIP_Y = FIRST_ROW + COMFORTABLE_PITCH - CHIP_HEIGHT
-MAP_GRID_INFO_HEIGHT = 56
+# The info lines under the strip: the focused map's name, its facts (a custom map's kind, its player counts) and its
+# description, at most MAP_GRID_INFO_WORDS_LINES lines of the small font. A map with no facts has its description
+# where the facts would be (the engine moves it up by MAP_GRID_INFO_WORDS_Y - MAP_GRID_INFO_FACTS_Y).
+MAP_GRID_INFO_FACTS_Y = MAP_GRID_INFO_Y + 26
+MAP_GRID_INFO_WORDS_Y = MAP_GRID_INFO_FACTS_Y + 18
+MAP_GRID_INFO_WORDS_LINES = 2
+MAP_GRID_INFO_WORDS_HEIGHT = MAP_GRID_INFO_WORDS_LINES * 20
+MAP_GRID_INFO_HEIGHT = MAP_GRID_INFO_WORDS_Y + MAP_GRID_INFO_WORDS_HEIGHT - MAP_GRID_INFO_Y
 # The card carousel's two large arrows, as ui.map's carousel lists bound them (their list header and footer bounds):
 # the left 18 units wide, the right 35, both 170 high. The map tile strip draws the same arrows, centered on its
 # height; where they sit across follows the columns in view (halo_ui_strip_arrows.h).
@@ -375,6 +382,8 @@ HEADER_VALUES = (
     ('MENU_BROWSER_PICTURE_WIDTH', BROWSER_PICTURE_TEXTURE[0], "the server browser's map picture, whole (2:1)"),
     ('MENU_BROWSER_PICTURE_HEIGHT', BROWSER_PICTURE_TEXTURE[1], "the server browser's map picture, whole (2:1)"),
     ('MENU_MAP_GRID_ROWS', MAP_GRID_ROWS, "the map tile strip's rows"),
+    ('MENU_MAP_GRID_INFO_WORDS_RISE', MAP_GRID_INFO_WORDS_Y - MAP_GRID_INFO_FACTS_Y,
+     "how far up a map's description moves when the map has no facts line"),
     ('MENU_MAP_GRID_COLUMNS', MAP_GRID_COLUMNS, "the map tile strip's whole columns in view"),
     ('MENU_MAP_GRID_TILE_WIDTH', MAP_GRID_TILE_WIDTH, 'a map tile'),
     ('MENU_MAP_GRID_TILE_HEIGHT', MAP_GRID_TILE_HEIGHT, 'a map tile'),

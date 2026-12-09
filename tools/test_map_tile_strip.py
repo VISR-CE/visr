@@ -80,11 +80,11 @@ def test_the_screens_bands_do_not_overlap_and_end_above_the_bar():
     for (_, end), (start, _) in zip(bands, bands[1:]):
         assert end <= start, bands
     # the info lines' text stays inside their box, and inside the whole columns' span
-    for leaf in ('map_grid_info_name', 'map_grid_info_facts'):
+    for leaf in ('map_grid_info_name', 'map_grid_info_facts', 'map_grid_info_words'):
         left, top, right, bottom = box(all_widgets[f'{BASE}/{leaf}'])
         assert info[0] <= left and right <= info[2] and info[1] <= top and bottom <= info[3], leaf
     # none is a row on the list's pitch: each is placed by its own bounds
-    for leaf in ('map_grid', 'map_grid_info_name', 'map_grid_info_facts'):
+    for leaf in ('map_grid', 'map_grid_info_name', 'map_grid_info_facts', 'map_grid_info_words'):
         placed = rows.find(f'child[@widget="{BASE}/{leaf}"]')
         assert placed is not None and placed.get('y') is None and placed.get('x') is None, leaf
 

@@ -55,6 +55,7 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_name" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_facts" />
+		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_words" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2/scroll_up_arrow" x="574" y="112" />
 		<child widget="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2/scroll_down_arrow" x="574" y="352" />
 	</widget>
@@ -335,7 +336,8 @@
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_focus" left="-8" top="-8" width="146" height="112" bitmap="xbox/art/map_grid_focus" />
 	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_name" type="text" left="48" top="324" width="544" height="26" font="ui\large_ui" color="#FF2896FF" text_flags="no_focus_test" />
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_facts" type="text" left="48" top="354" width="544" height="22" font="ui\small_ui" color="#FF2896FF" text_flags="no_focus_test" />
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_facts" type="text" left="48" top="350" width="544" height="20" font="ui\small_ui" color="#FF2896FF" text_flags="no_focus_test" />
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_info_words" type="text" left="48" top="368" width="544" height="40" font="ui\small_ui" color="#FF2896FF" text_flags="no_focus_test" />
 	<strings name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_grid_kinds">
 		<string text="Custom map" id="xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_map_grid_kinds.custom_map" />
 	</strings>

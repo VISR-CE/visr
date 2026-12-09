@@ -3118,17 +3118,123 @@ static void map_grid_player_counts(short display, wchar_t *text)
 	}
 }
 
-/* under the strip: the name of the map chosen, then whether it is a stock or a custom map and its player counts */
+/* probe-region: map words */
+/* A map's description for the line under the strip, from the words its own screen shows. The disc's descriptions are
+broken into short lines for a narrow card, some inside a word ("Cove-" over "nant"): here the first paragraph (up to
+a blank line) is flowed into one line for the text box to wrap in its own width. A line break is a space; a break
+after a hyphen that split a word (a small letter follows) puts the word back together, and one after a hyphen of a
+compound ("Hydro-" over "Processing") keeps the hyphen. A line that only states player counts is left out: the facts
+line has them. */
+#define MAP_WORDS_LENGTH 192
+
+static void map_words_flow(wchar_t const *string, wchar_t *text, short capacity)
+{
+	short length = 0;
+
+	while (string && *string)
+	{
+		wchar_t const *end = string, *last;
+		boolean counts = FALSE;
+
+		while (*end && *end != '\r' && *end != '\n')
+			end++;
+		for (last = end; last > string && last[-1] == ' '; last--)
+			;
+		while (string < last && *string == ' ')
+			string++;
+		if (last - string >= 8 && string[0] >= '0' && string[0] <= '9')
+		{
+			wchar_t const *at;
+
+			for (at = string; at + 8 <= last && !counts; at++)
+				counts = at[0] == ' ' && at[1] == 'p' && at[2] == 'l' && at[3] == 'a' && at[4] == 'y' && at[5] == 'e' &&
+					at[6] == 'r' && at[7] == 's';
+		}
+		if (string == last && length)
+			break;
+		if (string < last && !counts)
+		{
+			if (length && text[length - 1] == '-' && length >= 2 && text[length - 2] != ' ')
+			{
+				if (*string >= 'a' && *string <= 'z')
+					length--;
+			}
+			else if (length && length < capacity - 1)
+				text[length++] = ' ';
+			for (; string < last && length < capacity - 1; string++)
+				text[length++] = *string;
+		}
+		/* (one line break: "\r\n", or either alone) */
+		string = end;
+		if (*string == '\r')
+			string++;
+		if (*string == '\n')
+			string++;
+	}
+	text[length] = 0;
+}
+
+/* a string of the disc's list, or of our list of the same strings when the map in use has no such list; NULL past
+the list's end (a string list too short answers with a built-in string, text_group.c) */
+static wchar_t const *map_words_string(char const *disc_list, char const *our_list, short index)
+{
+	long tag_index = tag_loaded('ustr', disc_list);
+	struct string_list *strings;
+
+	if (tag_index == NONE)
+		tag_index = tag_loaded('ustr', our_list);
+	strings = tag_index != NONE ? unicode_string_list_definition_get(tag_index) : NULL;
+	if (!strings || index < 0 || index >= strings->strings.count)
+		return NULL;
+
+	return unicode_string_list_get_string(tag_index, index);
+}
+
+/* The description of a map of a kind, "" when it has none. A campaign level's is the text LOAD LEVEL's card shows,
+read from the card's own string list (MAP_WORDS_CAMPAIGN_LIST is the list of the card's description widget); a
+multiplayer map's is the first lines of the disc's map screen text; a custom campaign map's is its own description
+file's, when it has one; a custom multiplayer map has its facts line alone. Nothing here is written for a map. */
+#define MAP_WORDS_CAMPAIGN_LIST "ui\\shell\\main_menu\\solo_level_select\\map_data"
+#define MAP_WORDS_CAMPAIGN_OUR_LIST "pc\\xbox\\main_menu\\solo_level_select\\map_data"
+#define MAP_WORDS_MULTIPLAYER_LIST "ui\\shell\\main_menu\\multiplayer_type_select\\mp_map_select\\map_data"
+#define MAP_WORDS_MULTIPLAYER_OUR_LIST "pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\map_data"
+
+static void map_words(int kind, short entry, short display, wchar_t *text, short capacity)
+{
+	wchar_t const *string = NULL;
+
+	switch (kind)
+	{
+	case MAP_KIND_SINGLEPLAYER:
+		string = map_words_string(MAP_WORDS_CAMPAIGN_LIST, MAP_WORDS_CAMPAIGN_OUR_LIST, entry);
+		break;
+	case MAP_KIND_MULTIPLAYER:
+		string = map_words_string(MAP_WORDS_MULTIPLAYER_LIST, MAP_WORDS_MULTIPLAYER_OUR_LIST, display);
+		break;
+	case MAP_KIND_CUSTOM_SINGLEPLAYER:
+		string = custom_edition_maps_own_description(display);
+		break;
+	default:
+		break;
+	}
+	map_words_flow(string, text, capacity);
+}
+/* probe-region-end: map words */
+
+/* under the strip: the name of the map chosen, then whether it is a stock or a custom map and its player counts,
+then its description (map_words) */
 static void map_grid_info_update(struct widget_instance *list, short count)
 {
 	struct widget_instance *name_line = named(list, "map_grid_info_name", 0);
 	struct widget_instance *facts_line = named(list, "map_grid_info_facts", 0);
-	wchar_t name[ROW_TEXT_LENGTH], counts[ROW_TEXT_LENGTH], facts[ROW_TEXT_LENGTH];
+	struct widget_instance *words_line = named(list, "map_grid_info_words", 0);
+	wchar_t name[ROW_TEXT_LENGTH], counts[ROW_TEXT_LENGTH], facts[ROW_TEXT_LENGTH], words[MAP_WORDS_LENGTH];
 	boolean custom = map_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER || map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER;
 	short length, index;
 
 	visible_set(name_line, map_list.step == MAP_STEP_MAPS);
 	visible_set(facts_line, map_list.step == MAP_STEP_MAPS && count > 0);
+	visible_set(words_line, map_list.step == MAP_STEP_MAPS && count > 0);
 	if (map_list.step != MAP_STEP_MAPS)
 		return;
 	if (count <= 0)
@@ -3160,6 +3266,11 @@ static void map_grid_info_update(struct widget_instance *list, short count)
 	facts[length] = 0;
 	text_set(name_line, name);
 	text_set(facts_line, facts);
+	/* (the description follows the map chosen, as the name does; with no facts line it takes that line's place) */
+	map_words(map_list.kind, map_list.chosen, map_grid_display_index(map_list.chosen), words, MAP_WORDS_LENGTH);
+	text_set_length(words_line, words, MAP_WORDS_LENGTH);
+	if (words_line)
+		words_line->vertical_offset = (short)(facts[0] ? 0 : -MENU_MAP_GRID_INFO_WORDS_RISE);
 }
 
 /* each frame: the strip moved on, and its tiles given the maps now in view */

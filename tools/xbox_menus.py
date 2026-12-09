@@ -1515,15 +1515,21 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
     focus = widget(root, base + '/map_grid_focus', left=-glow, top=-glow, width=g.MAP_GRID_TILE_WIDTH + 2 * glow,
                    height=g.MAP_GRID_TILE_HEIGHT + 2 * glow, bitmap='xbox/art/map_grid_focus')
     child(grid, focus.get('name'))
-    # the focused map's name and facts, under the strip: two lines of text, children of the list as its scroll
+    # the focused map's name, facts and description, under the strip: lines of text, children of the list as its scroll
     # arrows are (a child with children of its own would be a row on the list's pitch)
     name = widget(root, base + '/map_grid_info_name', type='text', left=g.MAP_GRID_X, top=g.MAP_GRID_INFO_Y,
                   width=g.MAP_GRID_WIDTH, height=26, font=r'ui\large_ui', color=BLUE, text_flags='no_focus_test')
     facts = widget(root, base + '/map_grid_info_facts', type='text', left=g.MAP_GRID_X,
-                   top=g.MAP_GRID_INFO_Y + 30, width=g.MAP_GRID_WIDTH, height=22, font=small, color=BLUE,
+                   top=g.MAP_GRID_INFO_FACTS_Y, width=g.MAP_GRID_WIDTH, height=20, font=small, color=BLUE,
                    text_flags='no_focus_test')
+    # (the map's description, as LOAD LEVEL's card and the disc's map screen word it: the engine reads it from their
+    # string lists and flows it to this width; two lines, then the fit rule's ellipsis)
+    words = widget(root, base + '/map_grid_info_words', type='text', left=g.MAP_GRID_X,
+                   top=g.MAP_GRID_INFO_WORDS_Y, width=g.MAP_GRID_WIDTH, height=g.MAP_GRID_INFO_WORDS_HEIGHT,
+                   font=small, color=BLUE, text_flags='no_focus_test')
     child(rows, name.get('name'))
     child(rows, facts.get('name'))
+    child(rows, words.get('name'))
     kinds = ET.SubElement(root, 'strings', name=base + '/map_grid_kinds')
     # (a built-in map's line is its player counts alone; a custom map's says so first)
     ET.SubElement(kinds, 'string', text='Custom map')
