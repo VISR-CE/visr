@@ -56,6 +56,7 @@ void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float 
 #include "depth_decode.h"
 #include "turn_warp.h"
 #include "host_config.h"
+#include "metal_compile_calls.h"
 
 #define SLOTS 5
 #define MOST_HZ 120.0f /* a 240 Hz display gave drawables at 120 */
@@ -630,7 +631,7 @@ static BOOL pipeline_for(id<MTLDevice> device, MTLPixelFormat format)
 	if (pipeline && pipeline_format == format)
 		return YES;
 	if (!library)
-		library = [device newLibraryWithSource:shader_source options:nil error:&error];
+		library = metal_compile_library(device, shader_source, nil, "turn-warp", &error);
 	if (!library)
 	{
 		static int told;
@@ -641,7 +642,7 @@ static BOOL pipeline_for(id<MTLDevice> device, MTLPixelFormat format)
 	descriptor.vertexFunction = [library newFunctionWithName:@"warp_vertex"];
 	descriptor.fragmentFunction = [library newFunctionWithName:@"warp_fragment"];
 	descriptor.colorAttachments[0].pixelFormat = format;
-	pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+	pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "turn-warp", &error);
 	pipeline_format = format;
 	if (!pipeline)
 		host_logf(HOST_LOG_ERROR, "turn warp: no pipeline: %s", error.description.UTF8String);
@@ -672,7 +673,7 @@ static void encode_warp(id<MTLCommandBuffer> commands, id<MTLTexture> target, st
 		descriptor.fragmentFunction = [library newFunctionWithName:@"mesh_fragment"];
 		descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Float;
 		descriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
-		mesh_pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+		mesh_pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "turn-warp-mesh", &error);
 		if (!mesh_pipeline)
 			host_logf(HOST_LOG_ERROR, "turn warp: no mesh pipeline: %s", error.description.UTF8String);
 		nearest.depthCompareFunction = MTLCompareFunctionLess;
