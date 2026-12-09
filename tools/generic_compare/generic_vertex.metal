@@ -4,7 +4,7 @@ GENERIC_VERTEX.METAL
 The NV2A's vertex program unit written once, with a program's instructions as Metal function constants: it is
 nv2a_vsh.c's translation (port/linux/src) with each instruction's fields read from constants instead of printed
 into source text, inside nv2a_msl.c's frame (the 16 attribute streams and their kinds, the uniforms, the outputs).
-What the translator works out by reading a program is worked out by the same rules in C (generic_constants.h) and
+What the translator works out by reading a program is worked out by the same rules in C (generic_vertex_constants.h) and
 handed over as each slot's flags: where the clip position is captured and which instructions' operands the reversed
 depth is rebuilt from.
 

@@ -29,6 +29,7 @@ Exit status 0 when it ran; the result is in the JSON.
 #include <string.h>
 
 #include "generic_constants.h"
+#include "generic_vertex_constants.h"
 
 /* ---------- the translators (libtranslator.a, translator_shim.sh): xgpu.h's declarations, restated because that
 header wants the guest's platform.h */
