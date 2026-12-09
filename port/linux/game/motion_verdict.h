@@ -23,6 +23,11 @@ is drawn whole at the latest tick, as before. */
 /* world units (10 feet each) a root may move in one tick: well beyond any
 vehicle, short of any teleport */
 #define MOTION_VERDICT_ROOT_JUMP 10.0f
+/* ... but a root that went on from a step before it at a step like it flies, up to this far in a tick: the most any
+camera follows one (the cutscene census of every campaign map measured 27 at the fastest, d40; the shortest leaps nobody
+noted were 60 to 82, d20). The share a step may change by is the camera's, so a subject and its camera agree */
+#define MOTION_CAMERA_FLIGHT_LIMIT 50.0f
+#define MOTION_CAMERA_STEP_CONTINUES 0.5f
 /* ... a node may move in the root's frame in one tick before the pose is
 another one: further than any limb or part of a model moves in 33 ms, short of
 the game changing a pose at once (an actor waking, a model swapped) */
@@ -238,7 +243,25 @@ static inline float motion_step_allowed(float step_squared, float before_squared
 static inline struct motion_record_motion motion_record_root(struct motion_record_root const *root)
 {
 	struct motion_record_motion result = { _motion_verdict_jump, _motion_verdict_reason_none };
-	float change[3];
+	float change[3], change_squared = 0.0f, before_squared = 0.0f, step_squared = 0.0f;
+	int far_root = !(root->world_step_squared <= MOTION_VERDICT_ROOT_JUMP * MOTION_VERDICT_ROOT_JUMP);
+	int flies = 0;
+
+	if (root->has_step_before)
+	{
+		change[0] = root->step[0] - root->step_before[0];
+		change[1] = root->step[1] - root->step_before[1];
+		change[2] = root->step[2] - root->step_before[2];
+		change_squared = change[0] * change[0] + change[1] * change[1] + change[2] * change[2];
+		before_squared = root->step_before[0] * root->step_before[0] + root->step_before[1] * root->step_before[1] +
+			root->step_before[2] * root->step_before[2];
+		step_squared = root->step[0] * root->step[0] + root->step[1] * root->step[1] + root->step[2] * root->step[2];
+		/* (past the distance it is a jump unless it flies on: a step before it and a step like it, up to the limit a
+		camera follows one at, so that what a flying camera follows and the camera go on the same way) */
+		flies = root->world_step_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&
+			change_squared <= motion_step_allowed(step_squared, before_squared, MOTION_CAMERA_STEP_CONTINUES,
+			MOTION_VERDICT_STEP_JUMP);
+	}
 
 	if (root->event != _motion_verdict_event_none && root->event != _motion_verdict_event_follows_host)
 		result.reason = _motion_verdict_reason_event;
@@ -246,7 +269,14 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 		result.motion = _motion_verdict_continuous;
 	else if (root->unwritten_before)
 		result.reason = _motion_verdict_reason_first_step;
-	else if (!(root->world_step_squared <= MOTION_VERDICT_ROOT_JUMP * MOTION_VERDICT_ROOT_JUMP))
+	else if (far_root && !root->has_step_before && root->event != _motion_verdict_event_follows_host &&
+		root->world_step_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT)
+	{
+		/* (a first step at a flight's speed is a jump like any first step, but it is a step: what goes on from it at
+		that speed flies) */
+		result.reason = _motion_verdict_reason_first_step;
+	}
+	else if (far_root && !(flies && root->event != _motion_verdict_event_follows_host))
 		result.reason = _motion_verdict_reason_root_distance;
 	else if (root->event == _motion_verdict_event_follows_host)
 		result.motion = _motion_verdict_continuous;
@@ -263,19 +293,10 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 		else
 			result.motion = _motion_verdict_continuous;
 	}
+	else if (far_root ? !flies : !(change_squared <= MOTION_VERDICT_STEP_JUMP * MOTION_VERDICT_STEP_JUMP))
+		result.reason = _motion_verdict_reason_step_jump;
 	else
-	{
-		change[0] = root->step[0] - root->step_before[0];
-		change[1] = root->step[1] - root->step_before[1];
-		change[2] = root->step[2] - root->step_before[2];
-		if (!(change[0] * change[0] + change[1] * change[1] + change[2] * change[2] <=
-			MOTION_VERDICT_STEP_JUMP * MOTION_VERDICT_STEP_JUMP))
-		{
-			result.reason = _motion_verdict_reason_step_jump;
-		}
-		else
-			result.motion = _motion_verdict_continuous;
-	}
+		result.motion = _motion_verdict_continuous;
 	return result;
 }
 
@@ -380,7 +401,6 @@ and how far into its tick each frame was): a camera that moves every frame
 then makes the same step however unevenly it was kept. A flight goes on when
 either comparison says so; the share is what is left for a camera that
 really changes speed */
-#define MOTION_CAMERA_STEP_CONTINUES 0.5f
 /* The least game time, in ticks, between the two frames that kept a pair for
 its step to be divided by that time. A frame at the very end of one tick and
 the next at the very start of the following one keep two samples no time
@@ -395,7 +415,6 @@ nobody noted were 60 to 82 units (d20) */
 /* the share of the longer timed step the timed step may change by: kept at any time of a tick the steps divided by their
 time are alike to within sampling noise, while a once-a-tick camera whose step tripled shows 0.37 */
 #define MOTION_CAMERA_TIMED_STEP_CONTINUES 0.3f
-#define MOTION_CAMERA_FLIGHT_LIMIT 50.0f
 /* the most ticks two kept samples may lie apart and still be read as one
 motion: a frame that ran four ticks is a hitch of an eighth of a second, and
 past three ticks the turn limit is half a circle and tests nothing. Farther

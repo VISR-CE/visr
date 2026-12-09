@@ -507,6 +507,37 @@ static int crate_moved(real speed, real turn, real offset, int note, int *after)
 	return how;
 }
 
+/* A ship already in flight: it moves SPEED a tick along a line, steady from the first tick; on tick 5 it is put OFFSET
+further on, with the game saying so (NOTE) or not. Returns how tick 5 is drawn (tick 4 is checked steady); *reason_then
+is the verdict's reason on tick 5 */
+static int reason_then;
+static int ship_flew(real speed, real offset, int note)
+{
+	real x = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 node;
+
+		tick_begin();
+		x += speed + (tick == 5 ? offset : 0.0f);
+		node = placed(x, 0.0f, 2.0f, 0.0f);
+		if (tick == 5 && note)
+			motion_verdict_note(CRATE, note);
+		object_tick(CRATE, &node, 1, NONE, NULL);
+		if (tick == 4)
+			check((drawn_how(CRATE) == 0) == (speed <= MOTION_CAMERA_FLIGHT_LIMIT), "flight", "a ship in steady flight is blended, or one past the limit is not, at speed", speed);
+		if (tick == 5)
+		{
+			how = drawn_how(CRATE);
+			reason_then = interpolated_objects[CRATE].verdict.reason;
+		}
+	}
+	return how;
+}
+
 /* A carrier that flies SPEED a tick and turns TURN a tick, with a passenger on its node 1, three units out. On tick 5
 the carrier is put CARRIER_OFFSET further on and the passenger moves SEAT_OFFSET in the carrier's frame. Returns how
 the passenger is drawn on tick 5; *carrier_how: the carrier */
@@ -1000,6 +1031,20 @@ static void record_cases(void)
 		}
 	}
 
+	/* a ship a flying camera follows, at 10 to 27 units a tick, flies on: the camera blends up to 50 units a tick, so the
+	subject it follows must too, or it is drawn at the latest tick against a blended camera. Only a flight goes on that
+	way: a leap, a stop that is no flight's, a step past the limit, or a noted move is still a jump */
+	for (speed = 12.0f; speed < 27.1f; speed += 7.5f)
+	{
+		check(ship_flew(speed, 0.0f, 0) == 0, "flight", "a ship flying on at speed is not blended", speed);
+		check(ship_flew(speed, 0.0f, 0) == 0 && reason_then == _motion_verdict_reason_none, "flight", "a ship flying on at speed is a jump by reason", reason_then);
+		check(ship_flew(speed, 30.0f, 0) == 1, "flight", "a leap of 30 units out of a flight is drawn between at speed", speed);
+		check(ship_flew(speed, 0.0f, _motion_verdict_event_reset) == 1, "flight", "a noted move in a flight is drawn between at speed", speed);
+	}
+	check(ship_flew(60.0f, 0.0f, 0) == 1, "flight", "a ship past the limit of a flight is drawn between", 60);
+	check(ship_flew(40.0f, 20.0f, 0) == 1, "flight", "a flight sped up past the limit is drawn between", 0);
+	check(ship_flew(20.0f, -30.0f, 0) == 1, "flight", "a flight put back 10 units is drawn between", 0);
+
 	/* a rider goes where its carrier went: judged in the carrier's frame, so a carrier that turns hard under it is no
 	jump of the rider's, and the carrier's jump is */
 	for (turn = 0.0f; turn < 0.9f; turn += 0.4f)
@@ -1479,6 +1524,16 @@ MUTATIONS = {
         "header", "\t\t\tspeed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n",
         "\t\t\t(speed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT || 1) &&\n",
         "camera flight: a steady flight is cut, or one past the flight limit is not"),
+    "a ship in flight is a jump past the distance": (
+        "header", "\telse if (far_root && !(flies && root->event != _motion_verdict_event_follows_host))\n",
+        "\telse if (far_root)\n", "flight: a ship flying on at speed is not blended"),
+    "a ship's first step at flight speed is a distance jump": (
+        "header", "\telse if (far_root && !root->has_step_before && root->event != _motion_verdict_event_follows_host &&\n",
+        "\telse if (0 && far_root && !root->has_step_before && root->event != _motion_verdict_event_follows_host &&\n",
+        "flight: a ship in steady flight is blended"),
+    "a ship past the flight limit flies": (
+        "header", "\t\tflies = root->world_step_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n",
+        "\t\tflies = 1 &&\n", "flight: a flight sped up past the limit is drawn between"),
     "a flight does not go on across a change of posing": (
         "header", "\t\tflying = !pair->posing_changed &&\n", "\t\tflying =\n",
         "camera flight: a flight goes on across a change of posing"),
@@ -1486,7 +1541,7 @@ MUTATIONS = {
         "header", "(pair->has_step_before ? goes_on : pair->new_shot);", "(!pair->has_step_before || goes_on);",
         "camera flight: a fast step with nothing before it is no cut"),
     "a flight may go on by the time between the keeping frames": (
-        "header", "\t\tby_time = pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed;\n", "\t\tby_time = 0;\n",
+        "header", "\t\tby_time = pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed;\n", "\t\tby_time = 0 && pair->timed_step_change_squared <= timed_allowed;\n",
         "camera timed: a flight kept unevenly is cut"),
     "a flight's speed is the timed one where that is the shorter": (
         "header", "float speed_squared = pair->has_timed_steps && pair->timed_step_squared < per_tick_squared ?",
