@@ -2696,7 +2696,7 @@ _Static_assert(GENERIC_PIXEL_KEY_SIZE == SHADER_RECORD_KEY_BASE_SIZE,
 	"the generic function's key is not a base key (generic_constants.h, shader_record.h)");
 static id<MTLLibrary> generic_library;
 /* what this launch made each way (pixel shaders and their exact-border variants) and the seconds its threads
-spent, summed over the workers: the experiment's own count, logged after each warm (generic_log) */
+spent, summed over the workers: the library's own count, logged after each warm (generic_log) */
 static _Atomic unsigned long generic_made, generic_failed, generic_source_made;
 static _Atomic uint64_t generic_microseconds, generic_source_microseconds;
 
@@ -4548,7 +4548,7 @@ alone: Metal's headers promise nothing about using one archive from several
 threads at once */
 static pthread_rwlock_t archive_lock = PTHREAD_RWLOCK_INITIALIZER;
 
-/* HALO_METAL_COLD in the app's environment (the shader library experiment's cold loads): before the device is
+/* HALO_METAL_COLD in the app's environment (cold-start measurements of display.shader_library): before the device is
 made, delete what earlier launches left of compiled shaders in the app's caches folder, the system's Metal cache
 (every folder named com.apple.metal) and the pipeline archives, and log what was there. A measurement's cold start
 without reinstalling the app. It deletes files, so only development builds have it. */
@@ -9060,7 +9060,7 @@ static void gpu_metal_frame_start(void)
 					cpu_before = cpu_now;
 					wall_before = wall_now;
 				}
-				/* (and the process's memory, for the shader library experiment) */
+				/* (and the process's memory, for display.shader_library measurements) */
 				{
 					task_vm_info_data_t info;
 					mach_msg_type_number_t info_count = TASK_VM_INFO_COUNT;

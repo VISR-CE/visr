@@ -5,9 +5,9 @@
 # CORPUS is a dump folder (debug.gpu_dump_shaders) whose pixel keys join the lists' and whose vertex programs are
 # timed; without one, the lists' keys alone are checked and no vertex program is timed.
 #
-# Question: does a game shader made by specializing the prebuilt generic function draw exactly what today's
-# per-state translated source draws, and what does making one cost, cold, against today's path? Decision it
-# feeds: continue to the full generic shader library or stop. Timing: label every number with this host's chip.
+# Checks that a game shader made by specializing the prebuilt generic function draws exactly what the per-state
+# translated source draws, and times making one each way, cold. Run it after changing generic_fragment.metal,
+# generic_constants.h or the translator. Timing: label every number with this host's chip.
 set -eu
 out=$1
 corpus=${2:-}
