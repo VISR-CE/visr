@@ -65,6 +65,7 @@ jobs:
             tools/harness/tests/test_text_filter.py \
             tools/harness/tests/test_text_filter_runtime.py \
             tools/harness/tests/test_text_wrap_words.py \
+            tools/harness/tests/test_text_fit.py \
             tools/harness/tests/test_contrail_cleanup.py \
             tools/harness/tests/test_zsprite_depth.py \
             tools/harness/tests/test_aim_assist.py \

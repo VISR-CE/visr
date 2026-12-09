@@ -58,6 +58,8 @@ static void ui_widget_draw_touch_legend(rectangle2d const *bounds, rectangle2d c
 { (void)clip; (void)alpha; (void)pressed; assert(bounds->x1 > bounds->x0); pills++; }
 static void rasterizer_draw_unicode_string(rectangle2d const *bounds, void *a, void *b, long c, wchar_t const *text)
 { (void)a; (void)b; (void)c; assert(bounds && text[0]); texts++; }
+static void ui_widget_port_draw_text_fitted(rectangle2d const *bounds, rectangle2d const *clip, wchar_t const *text)
+{ rasterizer_draw_unicode_string(bounds, (void *)clip, NULL, 0, text); }
 ''' + slots + r'''
 static short ui_postgame_pending = NONE, ui_postgame_pressed = NONE, ui_postgame_pressed_frames;
 ''' + legend + pressed + r'''

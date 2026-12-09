@@ -847,6 +847,9 @@ void rasterizer_draw_unicode_string(rectangle2d *bounds, rectangle2d *clip, void
  assert(clip && !cursor && !flags && !wcscmp(text, L"5"));
  assert(bounds->x0 == 217 && bounds->x1 == 275 && bounds->y0 == 40 && bounds->y1 == 68); strings++;
 }
+void ui_widget_port_draw_text_fitted(rectangle2d *bounds, rectangle2d *clip, wchar_t const *text) {
+ rasterizer_draw_unicode_string(bounds, clip, NULL, 0, text);
+}
 ''' + block(source, 'static void ui_widget_row_draw_slider(') + r'''
 int main(void) {
  struct widget_instance w = {0}; struct ui_widget_definition d = {0};

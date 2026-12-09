@@ -873,8 +873,13 @@ enum
 
 enum
 {
-	/* only the bit this file tests is named */
-	_text_box_flashing_text_bit = 2
+	/* only the bits this file tests are named */
+	_text_box_editable_bit = 0,
+	_text_box_password_bit = 1,
+	_text_box_flashing_text_bit = 2,
+	/* port: the menus' own text flag "bottom" (menu_tags.c): the box's last line sits at its foot, however many lines
+	the text takes (a map tile's name, one line or two over the tile's shade). The map's own tags have four flags. */
+	_text_box_port_bottom_bit = 4
 };
 
 enum
@@ -6160,6 +6165,111 @@ static long ui_widget_port_error_text_layout(
 	return font_index;
 }
 
+/* port: THE FIT RULE of every text box, in the draw mode and the box the draw that follows uses: text is drawn whole,
+or it ends in an ellipsis after the last word that fits. Never a glyph cut at the box's edge, a word broken across
+lines or a line left out below the box. A box wraps (two lines tall) or holds one line; either way the layout itself
+(draw_unicode_string, measuring) says whether the text fit, so nothing here measures by a rule of its own. Text that
+does not fit loses whole words from its end until it does, "..." in their place; a first word wider than the box
+alone loses letters instead (the one case a word cannot be kept whole). `fitted` holds the shortened text. The text to
+draw; `text_bounds` is the ink of what will be drawn and `line_left_out` whether the whole text had a line below the
+box. tools/harness/tests/test_text_fit.py */
+#define UI_TEXT_FIT_CAPACITY 512
+#define UI_TEXT_FIT_SPACE(character) ((character) == L' ' || (character) == L'\r' || (character) == L'\n' || (character) == L'\t')
+
+static boolean ui_widget_port_text_overflows(
+	rectangle2d const *bounds,
+	wchar_t const *text,
+	rectangle2d *text_bounds)
+{
+	rectangle2d cursor_bounds;
+
+	draw_string_port_reports_clear();
+	draw_unicode_string_compute_bounds(bounds, text, text_bounds, &cursor_bounds);
+
+	return draw_string_port_cut_a_word() || draw_string_port_line_not_drawn() || draw_string_port_line_cut();
+}
+
+static wchar_t const *ui_widget_port_text_fit(
+	rectangle2d const *bounds,
+	wchar_t const *text,
+	wchar_t *fitted,
+	rectangle2d *text_bounds,
+	boolean *line_left_out)
+{
+	static wchar_t const ellipsis[] = L"...";
+	long length, end, first_word, index;
+
+	*line_left_out = FALSE;
+	if (!ui_widget_port_text_overflows(bounds, text, text_bounds))
+		return text;
+	*line_left_out = draw_string_port_line_not_drawn();
+	for (length = 0; text[length] && length < UI_TEXT_FIT_CAPACITY - (long)NUMBEROF(ellipsis); length++)
+		fitted[length] = text[length];
+	/* whole words, from the end: the ellipsis goes after a word, not after the space or the comma that followed it */
+	for (end = length; ; )
+	{
+		while (end > 0 && !UI_TEXT_FIT_SPACE(fitted[end - 1]))
+			end--;
+		while (end > 0 && (UI_TEXT_FIT_SPACE(fitted[end - 1]) || fitted[end - 1] == L',' || fitted[end - 1] == L'.' ||
+			fitted[end - 1] == L':' || fitted[end - 1] == L';'))
+			end--;
+		if (end <= 0)
+			break;
+		for (index = 0; index < (long)NUMBEROF(ellipsis); index++)
+			fitted[end + index] = ellipsis[index];
+		if (!ui_widget_port_text_overflows(bounds, fitted, text_bounds))
+			return fitted;
+	}
+	/* the first word alone is wider than the box: its letters */
+	for (first_word = 0; first_word < length && !UI_TEXT_FIT_SPACE(text[first_word]); first_word++)
+		fitted[first_word] = text[first_word];
+	for (end = first_word - 1; end > 0; end--)
+	{
+		for (index = 0; index < (long)NUMBEROF(ellipsis); index++)
+			fitted[end + index] = ellipsis[index];
+		if (!ui_widget_port_text_overflows(bounds, fitted, text_bounds))
+			return fitted;
+	}
+	/* (a box too small for a letter and the ellipsis: the text as it was) */
+	ui_widget_port_text_overflows(bounds, text, text_bounds);
+
+	return text;
+}
+
+/* port: a caption drawn outside a text box (a spinner's value, a slider's, a touch legend's caption), in the draw mode already set: by the same fit rule. Every caption the menus draw goes through
+ui_widget_port_text_fit: tools/harness/tests/test_text_fit.py counts the draws that do not. */
+static void ui_widget_port_draw_text_fitted(
+	rectangle2d *bounds,
+	rectangle2d *clip,
+	wchar_t const *text)
+{
+	wchar_t fitted[UI_TEXT_FIT_CAPACITY];
+	rectangle2d text_bounds;
+	boolean line_left_out;
+
+	if (!text)
+		return;
+	rasterizer_draw_unicode_string(bounds, clip, NULL, 0,
+		ui_widget_port_text_fit(bounds, text, fitted, &text_bounds, &line_left_out));
+}
+
+/* port: how far down a text box flagged "bottom" starts its text, so its last line is the box's last: the lines the
+box holds less the lines the fitted text takes (`text_bounds`, its ink), in the font's line height. */
+static short ui_widget_port_text_bottom_shift(
+	rectangle2d const *bounds,
+	rectangle2d const *text_bounds,
+	short line_height)
+{
+	short held, taken;
+
+	if (line_height <= 0 || text_bounds->y1 <= bounds->y0)
+		return 0;
+	held = (short)((bounds->y1 - bounds->y0) / line_height);
+	taken = (short)((text_bounds->y1 - bounds->y0 + line_height - 1) / line_height);
+
+	return (short)(held > taken ? (held - taken) * line_height : 0);
+}
+
 /* port: text drawn in place of a text box's own for one render (the commit page's SAVE
 caption). The widget's text stays a widget_memory_pool block: a text box whose text comes
 from a string list resizes that block every render, and pool_resize_pointer halts on any
@@ -6426,8 +6536,29 @@ static void widget_instance_render_text_box(
 		font_index = ui_widget_port_error_text_layout(*text, &bounds, width, height, font_index,
 			tag_loaded('font', "ui\\small_ui"), justification, &color);
 	}
-	draw_string_port_reports_clear();
 	wchar_t const *display_text = *text;
+	wchar_t fitted_text[UI_TEXT_FIT_CAPACITY];
+	boolean line_left_out = FALSE;
+	/* port: the fit rule (ui_widget_port_text_fit), for every text box: the text whole, or ending in an ellipsis
+	after the last word that fits. Not text with icons (drawn in pieces from a cursor) or text being typed (its field
+	scrolls). A box flagged "bottom" then starts its text where its last line is the box's last. */
+	if (!string_has_icons_to_draw(display_text) &&
+		!TEST_FLAG(definition->text_box_flags, _text_box_editable_bit) &&
+		!TEST_FLAG(definition->text_box_flags, _text_box_password_bit))
+	{
+		rectangle2d text_bounds;
+
+		display_text = ui_widget_port_text_fit(&bounds, display_text, fitted_text, &text_bounds, &line_left_out);
+		if (TEST_FLAG(definition->text_box_flags, _text_box_port_bottom_bit) &&
+			pc_menu_tag(widget->definition_tag_index))
+		{
+			struct font_header *font_header = font_definition_get(font_index);
+
+			bounds.y0 += ui_widget_port_text_bottom_shift(&bounds, &text_bounds, (short)(font_header->ascending_height +
+				font_header->descending_height + font_header->leading_height));
+		}
+	}
+	draw_string_port_reports_clear();
 	if (string_has_icons_to_draw(display_text))
 	{
 		short saved_player = local_player_index_for_draw_string_and_hack_in_icons;
@@ -6440,7 +6571,8 @@ static void widget_instance_render_text_box(
 		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, display_text);
 	/* port: a line the box had no room for is left out by draw_unicode_string without a word (a line broken at a
 	word can need one more than the box holds): said once for a widget, so the every-screen sweep fails on it */
-	if (draw_string_port_line_not_drawn())
+	if (draw_string_port_line_not_drawn() ||
+		(line_left_out && definition->text_label_string_list.index != NONE))
 		ui_widget_port_text_line_not_drawn(widget);
 	/* port: the wrap flag is this function's own (the game's text boxes never set it) and the draw mode is global:
 	left as the game leaves it, so a string drawn later without a mode of its own is not wrapped */
@@ -6581,7 +6713,7 @@ static void ui_widget_row_draw_slider(struct widget_instance *widget,
 	bounds.y0 += offset.y; bounds.y1 += offset.y;
 	color.alpha *= widget_instance_get_cumulative_alpha_modifier(widget);
 	draw_string_set_draw_mode(definition->text_font.index, NONE, 1, 0, &color);
-	rasterizer_draw_unicode_string(&bounds, clip, NULL, 0,
+	ui_widget_port_draw_text_fitted(&bounds, clip,
 		spinner_string_list_get_string(definition->text_label_string_list.index, (short)selected));
 }
 
@@ -6912,7 +7044,7 @@ static void widget_instance_render_spinner_list(
 					definition->justification,
 					0,
 					&color);
-				rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, item_text);
+				ui_widget_port_draw_text_fitted(&bounds, &clip, item_text);
 			}
 		}
 		if (definition->text_label_string_list.index != NONE)
@@ -7989,7 +8121,7 @@ boolean ui_widget_port_postgame_legend(
 		text_bounds.x0 = (short)(center_x - text_width / 2);
 		text_bounds.y0 = (short)(drawn.y0 + 9);
 		draw_string_set_draw_mode(font_index, NONE, 0, 0, &color);
-		rasterizer_draw_unicode_string(&text_bounds, NULL, NULL, 0, captions[index]);
+		ui_widget_port_draw_text_fitted(&text_bounds, NULL, captions[index]);
 		if (ui_mouse_target_count < UI_MOUSE_MAXIMUM_TARGETS)
 		{
 			struct ui_mouse_target *target = &ui_mouse_targets[ui_mouse_target_count++];
@@ -9234,6 +9366,7 @@ static void ui_dropdown_draw(void)
 		text.x0 += 6; text.x1 -= 2;
 		text.y0 += (HALO_DROPDOWN_PITCH - 26) / 2;
 		draw_string_set_draw_mode(definition->text_font.index, NONE, 0, 0, &color);
+		/* (not by the fit rule: the popup is as wide as its widest option, so an option is never shortened) */
 		rasterizer_draw_unicode_string(&text, &text, NULL, 0,
 			spinner_string_list_get_string(definition->text_label_string_list.index, (short)option));
 		if (option == ui_dropdown_widget->parameters.list.selected_index)
