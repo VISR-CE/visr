@@ -208,6 +208,20 @@ int main(void)
 	tick late by turns, some steps are a flight by the time alone */
 	check(fly_kept_late(20.0f, 0.5f) == 0 && by_time_seen > 10, "60 fps flight", "no step was a flight by the time between the frames alone, steps", by_time_seen);
 
+	/* a camera that moves once a tick whose step triples is no flight going on, however far apart in game time the two
+	frames that kept it were: kept 1.9 ticks apart, its tripled step is 1.6 times the step before by the time, within the
+	sampling's unevenness, and still three times by the tick */
+	begin();
+	for (tick = 0; tick < 14; tick++)
+	{
+		real x = tick < 9 ? 6.0f * (real)tick : 6.0f * 8.0f + 18.0f * (real)(tick - 8);
+
+		ticks_run(1);
+		frame(tick == 9 ? 0.9f : 0.0f, x, 0.0f);
+		if (tick == 9)
+			check(camera->step.draw == _motion_camera_draw_cut_distance, "tripled step", "a step three times the step before is cut", camera->step.draw);
+	}
+
 	/* two frames with no game time between them (one at the very end of a tick, the next at the start of the
 	following one) keep a step that cannot be divided by that time: it is not kept as a timed step, and the pair
 	after it, a leap of 40 units, is a cut. (Divided by nothing it would be a speed without end, and any step
@@ -439,6 +453,9 @@ MUTATIONS = {
     "a step is also compared by the time between the frames that kept it": (
         "source", "\tpair.has_timed_steps = pair.has_step_before && timed && camera->step_timed_known;\n", "\tpair.has_timed_steps = 0;\n",
         "60 fps flight: a flight kept half a tick late on every other tick was cut"),
+    "a timed step passes only a small change": (
+        "header", "#define MOTION_CAMERA_TIMED_STEP_CONTINUES 0.3f", "#define MOTION_CAMERA_TIMED_STEP_CONTINUES 0.5f",
+        "tripled step: a step three times the step before is cut"),
     "a step kept over too little game time is not divided by it": (
         "source", "kept_apart >= MOTION_CAMERA_KEPT_APART_MINIMUM;", "kept_apart >= -1.0f;",
         "no time apart: a leap of 46 units after a step kept over no game time is a flight"),

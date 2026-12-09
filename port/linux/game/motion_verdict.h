@@ -223,6 +223,17 @@ struct motion_record_motion
 	enum motion_verdict_reason reason;
 };
 
+/* how much a step may change from the step before it and still be the same movement going on: SHARE of the longer of
+the two (squared), and never less than FLOOR (a step that small is no change worth a verdict). A value that is not a
+number gives the floor, the cautious side */
+static inline float motion_step_allowed(float step_squared, float before_squared, float share, float floor)
+{
+	float longer = step_squared >= before_squared ? step_squared : before_squared;
+	float allowed = share * share * longer;
+
+	return allowed >= floor * floor ? allowed : floor * floor;
+}
+
 /* (every comparison so written that a value that is not a number is a jump) */
 static inline struct motion_record_motion motion_record_root(struct motion_record_root const *root)
 {
@@ -381,6 +392,9 @@ of the least a frame-rate of 60 leaves between such frames */
 the two things the cutscene census of every campaign map measured: the
 fastest flight was 27 units a tick (the end of d40), and the shortest leaps
 nobody noted were 60 to 82 units (d20) */
+/* the share of the longer timed step the timed step may change by: kept at any time of a tick the steps divided by their
+time are alike to within sampling noise, while a once-a-tick camera whose step tripled shows 0.37 */
+#define MOTION_CAMERA_TIMED_STEP_CONTINUES 0.3f
 #define MOTION_CAMERA_FLIGHT_LIMIT 50.0f
 /* the most ticks two kept samples may lie apart and still be read as one
 motion: a frame that ran four ticks is a hitch of an eighth of a second, and
@@ -563,21 +577,16 @@ static inline struct motion_camera_step motion_camera_pair(struct motion_camera_
 		before it to break from). A pair across a change of posing is two
 		cameras and goes on from nothing */
 		float per_tick_squared = pair->step_squared / (ticks * ticks);
-		float longer = per_tick_squared >= pair->step_before_squared ? per_tick_squared : pair->step_before_squared;
-		float allowed = MOTION_CAMERA_STEP_CONTINUES * MOTION_CAMERA_STEP_CONTINUES * longer;
-		float timed_longer = pair->timed_step_squared >= pair->timed_step_before_squared ?
-			pair->timed_step_squared : pair->timed_step_before_squared;
-		float timed_allowed = MOTION_CAMERA_STEP_CONTINUES * MOTION_CAMERA_STEP_CONTINUES * timed_longer;
+		float allowed = motion_step_allowed(per_tick_squared, pair->step_before_squared,
+			MOTION_CAMERA_STEP_CONTINUES, MOTION_CAMERA_CUT_DISTANCE);
+		float timed_allowed = motion_step_allowed(pair->timed_step_squared, pair->timed_step_before_squared,
+			MOTION_CAMERA_TIMED_STEP_CONTINUES, MOTION_CAMERA_CUT_DISTANCE);
 		/* (how fast it flies: by the time between the keeping frames where that is known, since a frame kept late
 		makes the step as kept longer than the camera's speed) */
 		float speed_squared = pair->has_timed_steps && pair->timed_step_squared < per_tick_squared ?
 			pair->timed_step_squared : per_tick_squared;
 		int by_tick, by_time, goes_on, flying;
 
-		if (!(allowed >= MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE))
-			allowed = MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE;
-		if (!(timed_allowed >= MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE))
-			timed_allowed = MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE;
 		/* (by the ticks, or by the time between the frames that kept them) */
 		by_tick = pair->step_change_squared <= allowed;
 		by_time = pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed;
