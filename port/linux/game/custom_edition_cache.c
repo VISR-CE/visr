@@ -76,8 +76,9 @@ struct custom_edition_cache_globals
 	/* the loaded map's file (custom_edition_cache_loaded_path), while it
 	is open */
 	char map_path[MAP_PATH_SIZE];
-	/* the loaded map's stock-map answer (map_share_map_stock_check), and
-	whether it was logged: asked after each load */
+	/* the loaded map's stock-map answer (map_share_map_stock_check):
+	pending after each load until custom_edition_cache_stock_content is
+	asked and the hash finishes */
 	short stock_answer;
 	/* the Halo PC behaviours the loaded map relies on (enum
 	custom_edition_behaviour, flags) */
@@ -1063,10 +1064,9 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 	globals->tag_cache_bytes = report.tag_cache_bytes;
 	globals->file_length = report.identity.file_length;
 	globals->tags_loaded = TRUE;
-	/* start the stock-map hash now, off this thread, so the answer is
-	ready by the time a frame asks for it */
+	/* the stock-map hash starts on the first custom_edition_cache_stock_content
+	call, so a load nothing asks about costs nothing */
 	globals->stock_answer = _map_share_stock_pending;
-	(void)custom_edition_cache_stock_content();
 
 	return (struct cache_file_tag_header *)tag_cache;
 }
