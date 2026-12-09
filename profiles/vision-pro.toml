@@ -9,6 +9,7 @@ platform = "visionos"
 gpu_family = [1, 0]
 
 [display]
+shader_library = true
 renderer = "metal"
 foveation = true
 anti_aliasing = "smaa"
@@ -42,3 +43,8 @@ source = "Headset foveation sweep, a10 benchmark, 2026-10-07"
 [evidence."network.full_rate_players"]
 basis = "assumed"
 why = "Taken from the M2 headset, where 48 players was the largest count that held 90 Hz on 99.5% of frames; a newer headset likely holds more and should get its own measurement."
+
+[evidence."display.shader_library"]
+basis = "assumed"
+why = "M2 is above the M1, measured to pass: b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
+source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

@@ -8,6 +8,7 @@ platform = "ios"
 models = ["iPad16,3", "iPad16,4", "iPad16,5", "iPad16,6"]
 
 [display]
+shader_library = true
 upscaled_textures = true
 frame_rate = "120"
 render_height = 0
@@ -77,3 +78,8 @@ source = "ipad-pro-m1.toml network.full_rate_players evidence, main e77a24957, 2
 [evidence."display.upscaled_textures"]
 basis = "assumed"
 why = "Above 720 lines, upscaled textures add visible detail. The iPhone and iPad class profile turns them off for the weakest devices, so this model sets them on."
+
+[evidence."display.shader_library"]
+basis = "assumed"
+why = "M4 is above the M1, measured to pass: b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
+source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

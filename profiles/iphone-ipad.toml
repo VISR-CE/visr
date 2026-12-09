@@ -16,6 +16,7 @@ gpu_family = [1, 0]
 # the iPad Pro 12.9-inch (1st generation, A9X; ipad-pro-12-9-1st.toml), which was measured at 720 lines. Menus and
 # cutscenes stay at the display's own size, as that device left them.
 [display]
+shader_library = false
 upscaled_textures = false
 renderer = "metal"
 render_height = 720
@@ -97,3 +98,8 @@ why = "At a 720-line ceiling, upscaled textures add little visible detail and co
 basis = "inherited"
 why = "This device holds 16 players or fewer at full rate; the measured iPad Pro 12.9 (2nd generation) gained 13% of its frame rate in a 128-player fight from the Xbox's decal set. Split screen gets the Xbox's share of an effect's particles as well, as on the Xbox."
 source = "`ipad-pro-12-9-2nd.toml` variable.display.effect_limits evidence, main 1a41b6f59, 2026-11-20"
+
+[evidence."display.shader_library"]
+basis = "assumed"
+why = "The class covers iPhones and iPads down to the A9X; models at the A14 and above turn it on in their own profiles. b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
+source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

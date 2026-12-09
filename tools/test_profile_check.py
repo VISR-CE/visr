@@ -334,4 +334,47 @@ for malformed in ({"hardware": {}}, {"hardware": [None]},
 # iPad Air 4 at 30 frames a second where two showed 60 (frame_pacer_adapt.h)
 assert "debug.encode_thread" not in KEYS, "debug.encode_thread must not be a profile key: use display.encode_thread"
 
+# Every device resolves display.shader_library from the shipped profiles rather than the built-in default: each class
+# profile sets it, so any model or catalog-inherited source lands on an explicit value. Walking the hardware catalog in
+# tier order (an entry without its own profile takes the nearest profiled source at or below its tier, as inheritance
+# does), the library is on from the A14 (Apple7) up and never switches back off on stronger hardware; the A10X, measured
+# slower with it, stays off.
+def shipped_shader_library():
+    tables = {path.stem: profile_check.load_toml(path) for path in profile_check.PROFILES.glob("*.toml")
+              if path.stem != "TEMPLATE"}
+    classes = {table["match"]["platform"]: table for table in tables.values() if table["kind"] == "class"}
+    for platform, table in classes.items():
+        assert "shader_library" in table.get("display", {}), f"class {platform}: display.shader_library is not set"
+    by_model = {}
+    for table in tables.values():
+        if table["kind"] != "model":
+            continue
+        value = table.get("display", {}).get("shader_library", classes[table["match"]["platform"]]["display"]["shader_library"])
+        for identifier in table["match"].get("models", []):
+            by_model[identifier] = value
+    catalog = profile_check.load_toml(profile_check.PROFILES / "hardware/catalog.toml")["hardware"]
+    resolved = {}
+    ranges = {"iPhone": lambda e: e["platform"] == "ios" and e["tier"] < 1000,
+              "iPad": lambda e: e["platform"] == "ios" and e["tier"] >= 1000,
+              "Apple TV": lambda e: e["platform"] == "tvos"}
+    for line, member in ranges.items():
+        entries = sorted((entry for entry in catalog if member(entry)), key=lambda entry: entry["tier"])
+        source = classes[entries[0]["platform"]]["display"]["shader_library"]
+        for entry in entries:
+            own = {by_model[identifier] for identifier in entry["models"] if identifier in by_model}
+            assert len(own) <= 1, f"{entry['id']}: its models resolve display.shader_library differently"
+            source = own.pop() if own else source
+            resolved[entry["id"]] = (line, entry, source)
+    return resolved
+
+
+resolved = shipped_shader_library()
+for identity, (_, entry, value) in resolved.items():
+    if entry.get("gpu_family", 0) >= 7:
+        assert value, f"{identity} (Apple{entry['gpu_family']}) resolves display.shader_library off; A14 and newer take it"
+assert not resolved["ipad-pro-12-9-2nd"][2] and not resolved["apple-tv-4k-1st"][2], "the A10X measured slower with the library"
+for line in ("iPhone", "iPad", "Apple TV"):
+    values = [value for _, (owner, _, value) in sorted(resolved.items(), key=lambda item: item[1][1]["tier"]) if owner == line]
+    assert values == sorted(values), f"{line}: display.shader_library turns off again on stronger hardware"
+
 print("PASS: profile_check.py validates settings, evidence, scene coverage and catalog player-threshold order")

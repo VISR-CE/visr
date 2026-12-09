@@ -16,6 +16,7 @@ platform = "tvos"
 models = ["AppleTV6,2"]
 
 [display]
+shader_library = false
 upscaled_textures = false
 render_scale = 1.0
 shadow_map_size = 128
@@ -99,3 +100,8 @@ source = "`apple-tv-hd.toml` network.full_rate_players evidence, main e77a24957,
 basis = "inherited"
 why = "This device holds 16 players or fewer at full rate; the measured iPad Pro 12.9 (2nd generation) gained 13% of its frame rate in a 128-player fight from the Xbox's decal set. Split screen gets the Xbox's share of an effect's particles as well, as on the Xbox."
 source = "`ipad-pro-12-9-2nd.toml` variable.display.effect_limits evidence, main 1a41b6f59, 2026-11-20"
+
+[evidence."display.shader_library"]
+basis = "inherited"
+why = "Same A10X GPU as the iPad Pro 12.9 (2nd generation), where b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
+source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

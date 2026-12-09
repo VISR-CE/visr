@@ -9,6 +9,7 @@ models = ["iPhone18,1"]
 and_newer = true
 
 [display]
+shader_library = true
 scene_precision = 16
 upscaled_textures = true
 frame_rate = "60"
@@ -97,3 +98,8 @@ source = "Inferred from the measured pairs on the A10X iPad Pro, iPad Air (4th g
 basis = "assumed"
 why = "Multiplayer and the other variable workloads were not measured at 16 bits (larger games, wider dynamic resolution), so they keep the 8-bit scene until a pair there shows the cost."
 source = "Inferred from the measured pairs on the A10X iPad Pro, iPad Air (4th generation), iPhone 12 Pro and M1 iPad Pro: VISR scene precision pairs, main 3220916d5 (build 20261124.085457), a10-heroic campaign window, the profile as shipped with display.scene_precision 8 and 16 interleaved (8, 16, 8, 16), bench/latency-matrix.py, presented, debug.gpu_stats, 2026-11-24"
+
+[evidence."display.shader_library"]
+basis = "assumed"
+why = "A19 Pro is above the A14, the lowest GPU measured to pass: b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
+source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

@@ -11,6 +11,7 @@ gpu_family = [1, 0]
 # The floor: a device weaker than every measured Apple TV profile gets the weakest measured device's settings,
 # the Apple TV HD's (apple-tv-hd.toml). Each Apple TV model with its own profile states every value below.
 [display]
+shader_library = false
 renderer = "metal"
 render_height = 1080
 upscaled_textures = false
@@ -87,3 +88,8 @@ source = "`apple-tv-hd.toml` network.full_rate_players evidence, main e77a24957,
 basis = "inherited"
 why = "This device holds 16 players or fewer at full rate; the measured iPad Pro 12.9 (2nd generation) gained 13% of its frame rate in a 128-player fight from the Xbox's decal set. Split screen gets the Xbox's share of an effect's particles as well, as on the Xbox."
 source = "`ipad-pro-12-9-2nd.toml` variable.display.effect_limits evidence, main 1a41b6f59, 2026-11-20"
+
+[evidence."display.shader_library"]
+basis = "assumed"
+why = "The class covers the A8 and A10X Apple TVs, below the A14; the A15 Apple TV turns it on in its own profile. b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
+source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

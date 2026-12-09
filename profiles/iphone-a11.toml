@@ -13,6 +13,7 @@ platform = "ios"
 models = ["iPhone10,1", "iPhone10,2", "iPhone10,3", "iPhone10,4", "iPhone10,5", "iPhone10,6"]
 
 [display]
+shader_library = false
 frame_rate = "30"
 render_height = 720
 shadow_map_size = 128
@@ -84,3 +85,8 @@ why = "Cutscenes render at native resolution (0), as in the class profile."
 basis = "inherited"
 why = "This device holds 16 players or fewer at full rate; the measured iPad Pro 12.9 (2nd generation) gained 13% of its frame rate in a 128-player fight from the Xbox's decal set. Split screen gets the Xbox's share of an effect's particles as well, as on the Xbox."
 source = "`ipad-pro-12-9-2nd.toml` variable.display.effect_limits evidence, main 1a41b6f59, 2026-11-20"
+
+[evidence."display.shader_library"]
+basis = "assumed"
+why = "A11 to A13 are untested, so they stay off below the A14 by hardware catalog order (coordinator decision, may be revisited). b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
+source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"

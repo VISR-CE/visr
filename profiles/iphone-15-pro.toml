@@ -19,6 +19,7 @@ platform = "ios"
 models = ["iPhone16,1", "iPhone16,2", "iPhone17,1", "iPhone17,2", "iPhone18,3", "iPhone18,4"]
 
 [display]
+shader_library = true
 upscaled_textures = true
 frame_rate = "120"
 render_height = 0
@@ -114,3 +115,8 @@ why = "Above 720 lines, upscaled textures add visible detail. The iPhone and iPa
 basis = "inherited"
 why = "This device holds 32 players at full rate, as the measured iPhone 12 Pro does, which spent 6% less CPU a frame in a 128-player fight with the Xbox's decal set. Split screen gets the Xbox's share of an effect's particles as well, as on the Xbox."
 source = "`iphone-12-pro.toml` variable.display.effect_limits evidence, main 1a41b6f59, 2026-11-20"
+
+[evidence."display.shader_library"]
+basis = "assumed"
+why = "A17 Pro is above the A14, the lowest GPU measured to pass: b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
+source = "VISR generic shader library spike (branch feat/shader-library-profiles), b30-fight GPU mean, library off versus on, presented, 2026-12-08"
