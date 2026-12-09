@@ -1769,15 +1769,17 @@ def gametype_select_layout(root, widgets, bitmaps):
 JOINTS = tuple(str(row) for row in range(menu_geometry.BROWSER_ROWS)) + ('none',)
 
 
-def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=None):
+def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=None):
     """A chip row (LAYOUTS.md "chip row", menu_geometry.chip_places) as `parent`'s child: a column list whose left and
     right step across its chips, the groups' tabs, then the actions (`(leaf, caption, max_count, run)`, at `right` when
     given). `content` is the widget Down leaves to (chip_row=, the screen's content or the chip row under it). Each
     tab says its group (chip="tab N") and A on it runs "port chip select", which the screen's code answers by the
     group and the tab's place in it; an action (chip="action") runs its own. A chip's art is the shared chip art of
     its width; its caption is the blue text (a count caption's "{count}" filled in by code), copied to the white text
-    shown while it is selected. Returns the members' places."""
+    shown while it is selected. The row places itself: its chips' top is CHIP_ROW_Y on every screen, and the
+    screen's content starts at CHIP_ROW_CONTENT_TOP. Returns the members' places."""
     g = menu_geometry
+    y = g.CHIP_ROW_Y
     child(parent, base + '/' + leaf)
     row = widget(root, base + '/' + leaf, type='column_list', width=640, height=y + g.CHIP_HEIGHT,
                  flags='pass_unhandled_to_focused_child left_right_tabs_items', chip_row=content)
@@ -1881,15 +1883,15 @@ def browser_layout(root, widgets, bitmaps):
     # (the chips: the type tabs ALL, MULTIPLAYER and CO-OP with their counts, and FILTER at the right end, which opens
     # the filters screen; Down goes to the games)
     chip_row(root, actions, base, 'browser_chips', base + '/join_game_items_list', menu_geometry.BROWSER_CHIP_GROUPS,
-             menu_geometry.BROWSER_LIST_X, menu_geometry.BROWSER_CHIP_Y,
+             menu_geometry.BROWSER_LIST_X,
              actions=[(*action, 'port browser filters open') for action in menu_geometry.BROWSER_CHIP_ACTIONS],
              right=menu_geometry.BROWSER_CHIP_RIGHT)
     child(actions, base + '/join_game_items_list')
     # With no games the list area says why, as the Xbox's own empty list does.
     # Row-sized text, inset 36 units from both edges of the 294-wide list column, wrapping to a few lines.
-    child(screen, base + '/browser_list_status', x=36, y=menu_geometry.BROWSER_PANEL_TOP + 2)
+    child(screen, base + '/browser_list_status', x=36, y=menu_geometry.CHIP_ROW_CONTENT_TOP + 2)
     widget(root, base + '/browser_list_status', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE)
-    child(screen, base + '/browser_list_hint', x=36, y=menu_geometry.BROWSER_PANEL_TOP + 76)
+    child(screen, base + '/browser_list_hint', x=36, y=menu_geometry.CHIP_ROW_CONTENT_TOP + 76)
     widget(root, base + '/browser_list_hint', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE,
            text='Select CREATE to start your own game.')
     rows = widget(root, base + '/join_game_items_list', type='column_list', width=294, height=421,
@@ -1899,7 +1901,7 @@ def browser_layout(root, widgets, bitmaps):
                        ('down', 'port browser rows down'), ('stick_down', 'port browser rows down')):
         ET.SubElement(rows, 'on', event=event, run=run)
     for index in range(menu_geometry.BROWSER_ROWS):
-        child(rows, base + f'/server_item_{index + 1}', x=menu_geometry.BROWSER_LIST_X, y=menu_geometry.BROWSER_PANEL_TOP + index * menu_geometry.BROWSER_ROW_PITCH)
+        child(rows, base + f'/server_item_{index + 1}', x=menu_geometry.BROWSER_LIST_X, y=menu_geometry.CHIP_ROW_CONTENT_TOP + index * menu_geometry.BROWSER_ROW_PITCH)
         row = widget(root, base + f'/server_item_{index + 1}', width=menu_geometry.BROWSER_TAB_REACH, height=menu_geometry.BROWSER_ROW_HEIGHT,
                      bitmap='xbox/browser/c_row', color='#FFFFFF')
         ET.SubElement(row, 'on', event='a', run='gamespy select item')
@@ -1922,16 +1924,16 @@ def browser_layout(root, widgets, bitmaps):
             attributes['bitmap'] = 'xbox/browser/' + bitmap
         widget(root, base + '/server_item_' + leaf, **attributes)
     for name in JOINTS:
-        widget(root, base + '/browser_joint_' + name, left=menu_geometry.BROWSER_LIST_X, top=menu_geometry.BROWSER_PANEL_TOP,
+        widget(root, base + '/browser_joint_' + name, left=menu_geometry.BROWSER_LIST_X, top=menu_geometry.CHIP_ROW_CONTENT_TOP,
                width=menu_geometry.BROWSER_JOINT_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT, bitmap='xbox/browser/joint_' + name)
         browser_bitmap(root, 'joint_' + name, menu_geometry.BROWSER_JOINT_WIDTH, menu_geometry.BROWSER_DETAIL_HEIGHT, ['joint__' + name])
-    detail = widget(root, base + '/browser_detail', type='column_list', left=menu_geometry.BROWSER_PANEL_LEFT, top=menu_geometry.BROWSER_PANEL_TOP,
+    detail = widget(root, base + '/browser_detail', type='column_list', left=menu_geometry.BROWSER_PANEL_LEFT, top=menu_geometry.CHIP_ROW_CONTENT_TOP,
                     width=menu_geometry.BROWSER_PANEL_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT,
                     flags='pass_unhandled_to_focused_child', panel='detail')
     for event in ('left', 'stick_left'):
         ET.SubElement(detail, 'on', event=event, run='port browser detail left')
     # A content container breaks focus inheritance so descriptive colors stay blue.
-    content = widget(root, base + '/browser_detail_content', left=menu_geometry.BROWSER_PANEL_LEFT, top=menu_geometry.BROWSER_PANEL_TOP,
+    content = widget(root, base + '/browser_detail_content', left=menu_geometry.BROWSER_PANEL_LEFT, top=menu_geometry.CHIP_ROW_CONTENT_TOP,
                      width=menu_geometry.BROWSER_PANEL_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT,
                      flags='no_focused_child')
     # Child coordinates are absolute menu coordinates: bounds do not offset children.
@@ -1983,7 +1985,7 @@ def browser_layout(root, widgets, bitmaps):
             ('browser_detail_net_blocked', g.BROWSER_NET_PILL_X, g.BROWSER_PILL_Y, g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, 'small', g.DISABLED_TEXT, ''),
             ('browser_detail_password', g.BROWSER_PASSWORD_PILL_X, g.BROWSER_PILL_Y, g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, 'small', '#FFFFFFFF', 'PASSWORD'),
             ('browser_detail_lock', g.BROWSER_PASSWORD_PILL_X + 7, g.BROWSER_LOCK_Y, g.BROWSER_LOCK_WIDTH, g.BROWSER_LOCK_HEIGHT, None, None, ''),
-            ('browser_detail_status', g.BROWSER_PREVIEW_X + 4, g.BROWSER_PANEL_TOP + 103, g.BROWSER_PREVIEW_WIDTH - 8, 160, 'small', '#FFFFFFFF', '')):
+            ('browser_detail_status', g.BROWSER_PREVIEW_X + 4, g.CHIP_ROW_CONTENT_TOP + 103, g.BROWSER_PREVIEW_WIDTH - 8, 160, 'small', '#FFFFFFFF', '')):
         child(detail if leaf == 'browser_detail_status' else content, base + '/' + leaf, x=x, y=y)
         if leaf == 'browser_detail_lock':
             widget(root, base + '/' + leaf, width=width, height=height, bitmap='xbox/browser/lock')

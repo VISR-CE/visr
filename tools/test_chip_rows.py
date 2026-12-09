@@ -175,6 +175,26 @@ def test_every_chip_row_is_whole():
             assert max_count == declared[leaf] or declared[leaf] is None, member.get('name')
 
 
+def chip_row_gaps(root, row):
+    """The gap between the title's rule and a chip row's art, and between its chips and its content (the widget
+    chip_row= names), in screen units. Each widget's place counts: its own top, where its parent places it, and its
+    children's y."""
+    widgets = {w.get('name'): w for w in root.iter('widget')}
+    placed = {c.get('widget'): int(c.get('y', 0)) for w in widgets.values() for c in w.findall('child')}
+
+    def top(name):
+        return int(widgets[name].get('top', 0)) + placed.get(name, 0)
+
+    content = widgets[row.get('chip_row')]
+    members = [(widgets[c.get('widget')], int(c.get('y', 0))) for c in row.findall('child')]
+    tops = {top(row.get('name')) + y for _, y in members}
+    bottoms = {top(row.get('name')) + y + int(member.get('height')) for member, y in members}
+    assert len(tops) == 1 and len(bottoms) == 1, (row.get('name'), 'the chips are one row', tops, bottoms)
+    above = tops.pop() + g.CHIP_ART_TOP - g.TITLE_RULE_Y
+    below = top(content.get('name')) + min(int(c.get('y', 0)) for c in content.findall('child')) - bottoms.pop()
+    return above, below
+
+
 def test_every_chip_row_has_the_same_gap_above_it_as_below_it():
     """Bug class: each screen placing its chip row and its content by its own numbers, so the gap under the tabs differs
     from the gap over them and from the next screen's. On every screen with a chip row the chips' art starts
@@ -183,15 +203,21 @@ def test_every_chip_row_has_the_same_gap_above_it_as_below_it():
     rows = chip_rows()
     assert rows, 'no chip row in the menus'
     assert g.CHIP_ROW_MARGIN > 0
-    for name, row, members in rows:
+    for name, row, _ in rows:
         root = ET.parse(MENUS / 'xbox' / name).getroot()
-        content = next(w for w in root.iter('widget') if w.get('name') == row.get('chip_row'))
-        tops = {y for _, _, y in members}
-        bottoms = {y + int(member.get('height')) for member, _, y in members}
-        assert len(tops) == 1 and len(bottoms) == 1, (name, 'the chips are one row', tops, bottoms)
-        above = tops.pop() + g.CHIP_ART_TOP - g.TITLE_RULE_Y
-        below = min(int(c.get('y')) for c in content.findall('child') if c.get('y') is not None) - bottoms.pop()
-        assert above == below == g.CHIP_ROW_MARGIN, (name, above, below)
+        assert chip_row_gaps(root, row) == (g.CHIP_ROW_MARGIN, g.CHIP_ROW_MARGIN), name
+
+
+def test_chip_row_gap_check_catches_a_moved_row_or_content():
+    """Negative control: the gap check above fails when a screen moves its chip row or its content by its own top."""
+    name, row, _ = chip_rows()[0]
+    for moved in ('row', 'content'):
+        root = ET.parse(MENUS / 'xbox' / name).getroot()
+        target = row.get('name') if moved == 'row' else row.get('chip_row')
+        widget = next(w for w in root.iter('widget') if w.get('name') == target)
+        widget.set('top', str(int(widget.get('top', 0)) + 4))
+        copy = next(w for w in root.iter('widget') if w.get('name') == row.get('name'))
+        assert chip_row_gaps(root, copy) != (g.CHIP_ROW_MARGIN, g.CHIP_ROW_MARGIN), moved
 
 
 def test_chip_tap_areas_are_apart_and_large_enough():

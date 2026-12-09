@@ -120,8 +120,8 @@ BROWSER_CONTENT_SHIFT = TITLE_RULE_Y - TITLE_RULE_LEGACY
 # A chip's box is CHIP_HEIGHT tall (its tap area) and its art is drawn from CHIP_ART_TOP down (the chip row, below).
 CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
 # Where a chip row sits on every screen that has one: its chips' art is CHIP_ROW_MARGIN under the title's rule, and
-# the screen's content starts CHIP_ROW_MARGIN under the art, so the row has the same gap above it as below it. A
-# screen takes CHIP_ROW_Y for its chips' top and CHIP_ROW_CONTENT_TOP for its content's; neither is a screen's own.
+# the screen's content starts CHIP_ROW_MARGIN under the art, so the row has the same gap above it as below it. The
+# chip row (xbox_menus.chip_row) places its chips at CHIP_ROW_Y itself; a screen takes CHIP_ROW_CONTENT_TOP for its content's top.
 CHIP_ROW_MARGIN = 6
 CHIP_ROW_Y = TITLE_RULE_Y + CHIP_ROW_MARGIN - CHIP_ART_TOP
 CHIP_ROW_CONTENT_TOP = CHIP_ROW_Y + CHIP_HEIGHT + CHIP_ROW_MARGIN
@@ -138,10 +138,8 @@ BROWSER_BORDER = 2  # the joined outline's stroke: the disc's own panel outline 
 BROWSER_ROWS = 6
 BROWSER_TAB_WIDTH, BROWSER_TAB_REACH = 270, 282
 BROWSER_PANEL_WIDTH, BROWSER_PANEL_RADIUS, BROWSER_TAB_RADIUS = 312, 9, 7
-BROWSER_PANEL_TOP = CHIP_ROW_CONTENT_TOP
 BROWSER_DETAIL_HEIGHT = 273  # the panel's height: the six rows end at its bottom (the assert below)
-# The chip row above the list (BROWSER_CHIP_GROUPS, below): its chips' top, and the right end of FILTER, its action.
-BROWSER_CHIP_Y = CHIP_ROW_Y
+# The chip row above the list (BROWSER_CHIP_GROUPS, below): the right end of FILTER, its action.
 BROWSER_CHIP_RIGHT = 616
 # A chip row (the shared frame's optional row of tabs under the title, LAYOUTS.md "chip row"): tabs in groups, each
 # group with one selected tab, then trailing actions, which take the focus and A but are never selected. A chip's box
@@ -253,7 +251,7 @@ GAUGE_TRACK, GAUGE_FILL = '#133e75', STANDARD_OUTLINE
 SCRIM_COLOR = '#030c1c'
 TEXT_WHITE = '#ffffff'
 TEXT_BLUE = '#ff2896ff'  # the HUD blue: an unselected chip's caption
-assert BROWSER_PANEL_TOP + (BROWSER_ROWS - 1) * BROWSER_ROW_PITCH + BROWSER_ROW_HEIGHT == BROWSER_PANEL_TOP + BROWSER_DETAIL_HEIGHT, \
+assert CHIP_ROW_CONTENT_TOP + (BROWSER_ROWS - 1) * BROWSER_ROW_PITCH + BROWSER_ROW_HEIGHT == CHIP_ROW_CONTENT_TOP + BROWSER_DETAIL_HEIGHT, \
     'the first and last rows reach the panel top and bottom: the joint merges their edges'
 assert BROWSER_LIST_X + BROWSER_TAB_WIDTH < BROWSER_PANEL_LEFT < BROWSER_LIST_X + BROWSER_TAB_REACH
 # The detail panel's preview, one set of numbers for the art, the widgets, the text and the pictures the engine loads.
@@ -264,7 +262,7 @@ assert BROWSER_LIST_X + BROWSER_TAB_WIDTH < BROWSER_PANEL_LEFT < BROWSER_LIST_X 
 # 1.5): the picture's top, left and right, the rows' left, and the pills' bottom. One number, so a layout change moves all.
 BROWSER_PANEL_INSET = 8
 BROWSER_PREVIEW_X = BROWSER_PANEL_LEFT + BROWSER_PANEL_INSET
-BROWSER_PREVIEW_Y = BROWSER_PANEL_TOP + BROWSER_PANEL_INSET
+BROWSER_PREVIEW_Y = CHIP_ROW_CONTENT_TOP + BROWSER_PANEL_INSET
 BROWSER_PREVIEW_WIDTH = BROWSER_PANEL_WIDTH - 2 * BROWSER_PANEL_INSET
 BROWSER_PREVIEW_HEIGHT = BROWSER_PREVIEW_WIDTH // 2  # the picture is 2:1
 assert BROWSER_PANEL_INSET > BROWSER_BORDER, 'the content clears the panel outline'
@@ -290,7 +288,7 @@ assert BROWSER_PREVIEW_WIDTH * BROWSER_PICTURE_TEXTURE[1] == BROWSER_PREVIEW_HEI
     'the preview shows the picture whole, at its own shape'
 assert BROWSER_NAME_Y + BROWSER_NAME_HEIGHT <= BROWSER_TYPE_Y + 1 and BROWSER_TYPE_Y + BROWSER_TYPE_HEIGHT \
     <= BROWSER_PREVIEW_Y + BROWSER_PREVIEW_HEIGHT, 'the name and the gametype line sit inside the scrim'
-assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + BROWSER_PANEL_INSET <= BROWSER_PANEL_TOP + BROWSER_DETAIL_HEIGHT, \
+assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + BROWSER_PANEL_INSET <= CHIP_ROW_CONTENT_TOP + BROWSER_DETAIL_HEIGHT, \
     'the pills keep the panel inset above its bottom edge'
 OWN_GEOMETRY_ROW_LISTS = {
     f'{_MP}/join_game/join_game_items_list': (BROWSER_ROW_PITCH, BROWSER_ROW_HEIGHT,
