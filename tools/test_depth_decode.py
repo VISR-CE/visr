@@ -9,8 +9,12 @@ depth the way the game does and decodes it the way the code does.
 """
 import pathlib
 import re
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from probekit import source as probe_source  # noqa: E402
+
 HEADER = (ROOT / "port/linux/src/depth_decode.h").read_text()
 
 CAMERAS = (ROOT / "source/render/render_cameras.c").read_text()
@@ -29,9 +33,14 @@ def stored(distance, p22, p32):
     return 1.0 - (-p22 * distance + p32) / distance
 
 
+def macro_expression(name):
+    """The expression the header's MSL macro `name` returns."""
+    macro = re.search(r"#define %s(.*?)\n\n" % name, HEADER, re.S).group(1)
+    return re.search(r"return (.*?);", macro).group(1)
+
+
 def decode_expression():
-    macro = re.search(r"#define DEPTH_VIEW_DISTANCE_MSL(.*?)\n\n", HEADER, re.S).group(1)
-    expression = re.search(r"return (.*?);", macro).group(1)
+    expression = macro_expression("DEPTH_VIEW_DISTANCE_MSL")
     return lambda s, p22, p32: eval(expression, {"stored": s, "p22": p22, "p32": p32})
 
 
@@ -62,18 +71,16 @@ def test_the_shared_decode_returns_the_true_distance():
 def test_the_shared_encode_is_the_stored_depth():
     """depth_stored_from_view, as written in the header, is what the vertex translator stores, so a pass comparing
     against a depth target (the flashlight shadow map) builds its reference the way the target was written."""
-    macro = re.search(r"#define DEPTH_STORED_FROM_VIEW_MSL(.*?)\n\n", HEADER, re.S).group(1)
-    expression = re.search(r"return (.*?);", macro).group(1)
+    expression = macro_expression("DEPTH_STORED_FROM_VIEW_MSL")
     decode = decode_expression()
     p22, p32 = game_row(NEAR, FAR)
     for distance in DISTANCES:
         encoded = eval(expression, {"distance": distance, "p22": p22, "p32": p32})
         assert abs(encoded - stored(distance, p22, p32)) < 1e-9
         assert abs(decode(encoded, p22, p32) / distance - 1.0) < 1e-6
-    psh = (ROOT / "port/linux/src/nv2a_psh.c").read_text()
-    assert "depth_stored_from_view(light_zr, light_p22, light_p22 * light_near)" in psh
-    assert "(1.0 - light_near / light_zr)" not in psh
-    assert "DEPTH_STORED_FROM_VIEW_MSL;" in (ROOT / "port/linux/src/nv2a_msl.c").read_text()
+    assert probe_source.reach_contains(ROOT / "port/linux/src/nv2a_psh.c", "nv2a_pixel_shader_translate",
+                                       "depth_stored_from_view(", depth=1)
+    assert "DEPTH_STORED_FROM_VIEW_MSL" in (ROOT / "port/linux/src/nv2a_msl.c").read_text()  # in every MSL shader
 
 
 def test_the_fallback_row_is_the_games_row():

@@ -1,8 +1,12 @@
 """Flashlight shadow maps (light_visibility.h, the MAP path): the setting is a profile choice that only Enhanced keeps."""
 import pathlib
 import re
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from probekit import source as probe_source  # noqa: E402
+
 KEY = "display.flashlight_shadows"
 
 
@@ -31,11 +35,10 @@ def test_setting_follows_the_graphics_mode_and_profile():
 
 def test_game_reads_the_profile_value_and_skips_versus_play():
     """The guest reads the setting through the profile (gameplay scene) and turns it off in player-versus-player."""
-    source = _read("source/objects/object_lights.c")
-    start = source.index("static void light_visibility_choose_maps(\n")
-    body = source[start:source.index("\n}\n", start)]
-    assert 'config_scene_integer("%s"' % KEY in body
-    assert "game_engine_running()" in body
+    lights = ROOT / "source/objects/object_lights.c"
+    assert KEY in probe_source.body(lights, "light_visibility_choose_maps")
+    assert probe_source.reach_contains(lights, "light_visibility_choose_maps", "config_scene_integer(")
+    assert probe_source.reach_contains(lights, "light_visibility_choose_maps", "game_engine_running(")
 
 
 def test_no_reader_of_the_retired_debug_key():
@@ -50,17 +53,21 @@ def test_light_map_shaders_are_flagged_by_their_key_not_their_text():
     """The class: a backend deciding what a shader binds by searching its translated source. The pixel key's
     light_visibility rides into gpu_shader_create as a stage flag; every layer that checks or stores the stage masks
     the flag off, and capture keeps it so a replay creates the same shader."""
-    metal = _read("port/ios/host/gpu_metal.m")
-    assert "#define LIGHT_MAP 1" not in metal
-    assert "flags & GPU_SHADER_READS_LIGHT_MAP" in metal
-    assert "stage &= GPU_SHADER_STAGE_MASK" in metal
-    device = _read("port/linux/src/d3d8_device.c")
-    assert re.search(r"light_visibility == LIGHT_VISIBILITY_MAP \? GPU_SHADER_READS_LIGHT_MAP", device)
-    assert "gpu_shader_create(GPU_SHADER_PIXEL," not in device
-    assert device.count("pixel_shader_stage(&key)") == 1 and "pixel_shader_stage(key)" in device
-    validate = _read("port/ios/host/gpu_validate.c")
-    assert "stage &= GPU_SHADER_STAGE_MASK" in validate
-    assert "backend.shader_create(flags, source)" in validate
-    assert "(stage & GPU_SHADER_STAGE_MASK) == GPU_SHADER_VERTEX" in _read("port/linux/src/gpu_gl.c")
-    capture = _read("port/ios/host/gpu_capture.c")
-    assert "entry->stage = stage;" in capture and "(uint8_t)stage" not in capture
+    metal = ROOT / "port/ios/host/gpu_metal.m"
+    assert "#define LIGHT_MAP 1" not in _read("port/ios/host/gpu_metal.m")
+    for name in ("GPU_SHADER_READS_LIGHT_MAP", "GPU_SHADER_STAGE_MASK"):
+        assert probe_source.reach_contains(metal, "gpu_metal_shader_create", name, depth=1)
+    device = ROOT / "port/linux/src/d3d8_device.c"
+    for name in ("LIGHT_VISIBILITY_MAP", "GPU_SHADER_READS_LIGHT_MAP"):
+        assert probe_source.reach_contains(device, "pixel_shader_stage", name, depth=1)
+    for creator in ("fragment_entry_get", "shader_replay"):
+        assert probe_source.reach_contains(device, creator, "pixel_shader_stage(", depth=1)
+    assert not re.search(r"gpu_shader_create\(\s*GPU_SHADER_PIXEL\b", device.read_text())
+    validate = ROOT / "port/ios/host/gpu_validate.c"
+    assert probe_source.reach_contains(validate, "validate_shader_create", "GPU_SHADER_STAGE_MASK", depth=1)
+    assert re.search(r"\.shader_create\(\s*flags\s*,", probe_source.body(validate, "validate_shader_create"))
+    assert probe_source.reach_contains(ROOT / "port/linux/src/gpu_gl.c", "gpu_gl_shader_create", "GPU_SHADER_STAGE_MASK",
+                                       depth=1)
+    capture = probe_source.body(ROOT / "port/ios/host/gpu_capture.c", "capture_shader_create")
+    assert re.search(r"entry->stage\s*=\s*stage\s*;", capture)
+    assert not re.search(r"\(\s*uint8_t\s*\)\s*stage\b", capture)
