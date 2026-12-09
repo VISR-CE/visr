@@ -1684,16 +1684,23 @@ static const struct config_setting config_settings[] =
 		"\"bot:<seed>\" plays controller 1 with a scripted pattern (automated\n"
 		"network tests); \"look:<seed>\" stands still, only turning and looking\n"
 		"up and down; \"walklook:<seed>\" looks down, then walks;\n"
-		"\"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>]]\" stands still and\n"
-		"from poll <start> swaps weapons <swaps> times, zooms <clicks> times,\n"
-		"presses the flashlight <lights> times (night vision), then clicks the\n"
-		"zoom <unclicks> times more (out of it); \"aachord:<start>,<period>\"\n"
+		"\"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>[,<turn>]]]\" stands\n"
+		"still and from poll <start> swaps weapons <swaps> times, zooms <clicks>\n"
+		"times, presses the flashlight <lights> times (night vision), then clicks\n"
+		"the zoom <unclicks> times more (out of it); with <turn> 1 it then turns\n"
+		"left and right with the right stick, over and over; \"aachord:<start>,<period>\"\n"
 		"presses the live anti-aliasing chord (Back and R1) from poll <start> and\n"
 		"every <period> polls after; \"unarmed:<start>\" stands still and from poll\n"
 		"<start> presses melee and, between, the grenade, every 120 polls (a10's\n"
 		"opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\"\n"
 		"stands still and holds the fire trigger from poll <start> (for <hold>\n"
 		"polls of every <period>, when given); empty for none." },
+	{ "debug.test_keys", _config_string, "\"\"", "HALO_TEST_KEYS", _environment_value, _platform_all,
+		"Development builds only: \"<seconds>:<scancode>+<scancode>,...\" presses\n"
+		"those keys together as the window's own key events, <seconds> after the\n"
+		"first frame, each chord held 150 ms, then the next chord (SDL scancodes:\n"
+		"225+30 is Shift and 1), for testing keyboard paths with no one at the\n"
+		"keyboard; empty for none." },
 	{ "debug.side_by_side_screen", _config_boolean, "false", "HALO_SIDE_BY_SIDE_SCREEN", _environment_set_is_true,
 		_platform_ios,
 		"With display.stereo = \"side_by_side\": show the eyes SCREEN mode's\n"

@@ -1718,6 +1718,91 @@ void platform_exit_after_script_began(unsigned long began_frame)
 	__atomic_store_n(&exit_script_began_next, began_frame + 1, __ATOMIC_RELEASE);
 }
 
+/* debug.test_keys (development builds only): "<seconds>:<scancode>+<scancode>,..." presses those keys together, as the
+window's own key events, <seconds> after the first pump, each chord held 150 ms (225+30: Shift and 1). It drives the keyboard
+paths a test runner has no person for. The events wait here and are read before the window's: the Apple guest cannot push its
+own into SDL's queue. Event thread only. */
+#define TEST_KEYS_HELD_MS 150
+static SDL_Event test_keys[8];
+static int test_keys_count;
+
+static void test_key_push(const SDL_Event *event)
+{
+	if (test_keys_count < (int)(sizeof(test_keys) / sizeof(test_keys[0])))
+		test_keys[test_keys_count++] = *event;
+}
+
+static int test_key_next(SDL_Event *event)
+{
+	if (!test_keys_count)
+		return 0;
+	*event = test_keys[0];
+	memmove(test_keys, test_keys + 1, (size_t)--test_keys_count * sizeof(test_keys[0]));
+	return 1;
+}
+
+static int test_key_is_shift(int code)
+{
+	return code == SDL_SCANCODE_LSHIFT || code == SDL_SCANCODE_RSHIFT;
+}
+
+static void test_keys_pump(Uint64 now_ms)
+{
+	static const char *script;
+	static Uint64 started_ms, release_ms;
+	static int held[4], held_count, read;
+
+	if (!read)
+	{
+		read = 1;
+		script = host_development_hooks() ? config_string("debug.test_keys") : NULL;
+		started_ms = now_ms;
+		if (script && *script)
+			platform_log("test keys: %s", script);
+	}
+	if (held_count && now_ms >= release_ms)
+	{
+		for (int index = held_count - 1; index >= 0; index--)
+		{
+			SDL_Event key = { .type = SDL_EVENT_KEY_UP };
+
+			key.key.scancode = (SDL_Scancode)held[index];
+			key.key.down = false;
+			test_key_push(&key);
+		}
+		held_count = 0;
+	}
+	if (script && *script && !held_count)
+	{
+		double at = 0.0;
+		int used = 0;
+
+		if (sscanf(script, " %lf:%n", &at, &used) == 1 && used && now_ms - started_ms >= (Uint64)(at * 1000.0))
+		{
+			const char *codes = script + used;
+			int code, more = 0;
+
+			while (held_count < 4 && sscanf(codes, "%d%n", &code, &more) == 1)
+			{
+				SDL_Event key = { .type = SDL_EVENT_KEY_DOWN };
+
+				key.key.scancode = (SDL_Scancode)code;
+				key.key.down = true;
+				key.key.mod = test_key_is_shift(code) || (held_count && test_key_is_shift(held[0])) ? SDL_KMOD_LSHIFT : 0;
+				test_key_push(&key);
+				held[held_count++] = code;
+				codes += more;
+				if (*codes != '+')
+					break;
+				codes++;
+			}
+			platform_log("test keys: pressed %.*s", (int)(codes - script), script);
+			release_ms = now_ms + TEST_KEYS_HELD_MS;
+			script = *codes == ',' ? codes + 1 : codes + strlen(codes);
+		}
+	}
+}
+
 void platform_pump_events(void)
 {
 	/* debug.exit_after (seconds) ends the game that long after the window
@@ -1777,8 +1862,9 @@ void platform_pump_events(void)
 	if (last_pump_ms && now_ms - last_pump_ms < PUMP_INTERVAL_MS)
 		return;
 	last_pump_ms = now_ms;
+	test_keys_pump(now_ms);
 	pthread_mutex_lock(&input_lock);
-	while (SDL_PollEvent(&event))
+	while (test_key_next(&event) || SDL_PollEvent(&event))
 	{
 		if (input_state.focused) halo_controller_glyph_input_event(&event);
 		switch (event.type)

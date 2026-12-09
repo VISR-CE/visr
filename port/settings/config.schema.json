@@ -2771,8 +2771,19 @@
         "test_input": {
           "type": "string",
           "default": "",
-          "description": "\"bot:<seed>\" plays controller 1 with a scripted pattern (automated network tests); \"look:<seed>\" stands still, only turning and looking up and down; \"walklook:<seed>\" looks down, then walks; \"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>]]\" stands still and from poll <start> swaps weapons <swaps> times, zooms <clicks> times, presses the flashlight <lights> times (night vision), then clicks the zoom <unclicks> times more (out of it); \"aachord:<start>,<period>\" presses the live anti-aliasing chord (Back and R1) from poll <start> and every <period> polls after; \"unarmed:<start>\" stands still and from poll <start> presses melee and, between, the grenade, every 120 polls (a10's opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\" stands still and holds the fire trigger from poll <start> (for <hold> polls of every <period>, when given); empty for none.",
+          "description": "\"bot:<seed>\" plays controller 1 with a scripted pattern (automated network tests); \"look:<seed>\" stands still, only turning and looking up and down; \"walklook:<seed>\" looks down, then walks; \"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>[,<turn>]]]\" stands still and from poll <start> swaps weapons <swaps> times, zooms <clicks> times, presses the flashlight <lights> times (night vision), then clicks the zoom <unclicks> times more (out of it); with <turn> 1 it then turns left and right with the right stick, over and over; \"aachord:<start>,<period>\" presses the live anti-aliasing chord (Back and R1) from poll <start> and every <period> polls after; \"unarmed:<start>\" stands still and from poll <start> presses melee and, between, the grenade, every 120 polls (a10's opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\" stands still and holds the fire trigger from poll <start> (for <hold> polls of every <period>, when given); empty for none.",
           "x-environment": "HALO_TEST_INPUT",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "test_keys": {
+          "type": "string",
+          "default": "",
+          "description": "Development builds only: \"<seconds>:<scancode>+<scancode>,...\" presses those keys together as the window's own key events, <seconds> after the first frame, each chord held 150 ms, then the next chord (SDL scancodes: 225+30 is Shift and 1), for testing keyboard paths with no one at the keyboard; empty for none.",
+          "x-environment": "HALO_TEST_KEYS",
           "x-environment-style": "value",
           "x-platforms": [
             "apple",
