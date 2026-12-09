@@ -1026,6 +1026,8 @@ struct vertex_shader_object
 	gpu_shader shader[4];
 	/* the packed-attribute mask each was translated with */
 	unsigned long shader_packed_mask[4];
+	/* each that failed to translate or compile: not tried again (its draws are skipped) */
+	BOOL shader_failed[4];
 	/* debug.gpu_dump_shaders, for each compiled at map load: its source,
 	dumped at its first draw (shader_dump_pending) */
 	char *dump_source[4];
@@ -5792,13 +5794,20 @@ static char *shader_dump_pending(const char *source)
 packed_mask the first time */
 static gpu_shader vertex_shader_compile(struct vertex_shader_object *program, int variant, unsigned long packed_mask)
 {
-	if (!program->shader[variant])
+	if (!program->shader[variant] && !program->shader_failed[variant])
 	{
 		char *source = nv2a_vertex_shader_translate_lit(&shader_dialect, program->instructions,
 			program->instruction_count, packed_mask, variant >= 2);
 
 		program->shader[variant] = source ? gpu_shader_create(GPU_SHADER_VERTEX, source) : 0;
 		program->shader_packed_mask[variant] = packed_mask;
+		/* once per program and variant, like a pixel key (fragment_entry_get) */
+		if (!program->shader[variant])
+		{
+			program->shader_failed[variant] = TRUE;
+			platform_log("SHADER COMPILE FAILED: vertex program %lu variant %d (packed mask 0x%lx): %s", program->id,
+				variant, packed_mask, source ? "it does not compile" : "it does not translate");
+		}
 		program->dump_source[variant] = shader_dump_pending(source);
 		if (source && debug_settings.dump_shaders && !program->dump_source[variant])
 			vertex_shader_dump(program, variant, source);
