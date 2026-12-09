@@ -73,6 +73,15 @@ enum
 };
 #define PHOTO_MAX_LANDMARKS 1000
 int photo_landmark_append(const char *path, const char *key, const float point[3]);
+/* Camera tools (G in photo mode, development hosts only): writes the loaded BSP's placement volume for the Bungie
+camera solver, which refuses a solved pose the game would refuse (inside_bsp in photo_mode.c):
+{"schema": 1, "map": key, "bsp": n, "bounds": [x0, x1, y0, y1, z0, z1], "planes": [[i, j, k, d], ...],
+"nodes": [[plane, back, front], ...]}. planes and nodes are the collision BSP's 3D tree as bsp3d_test_point walks
+it: from node 0, a child is chosen by the sign of the point's distance to the node's plane (front when >= 0); a
+negative child ends the walk, -1 meaning solid and any other the leaf (index & 0x7fffffff). Floats print with
+9 significant digits, so they read back exactly. Written whole through a temporary file. 1 when written. */
+int photo_volume_write(const char *path, const char *key, int bsp, const float bounds[6], int plane_count,
+	const float *planes, int node_count, const int *nodes);
 
 /* Where a map's saved framing came from. */
 enum { PHOTO_FRAMING_NONE, PHOTO_FRAMING_FRAGMENT, PHOTO_FRAMING_BUNDLED, PHOTO_FRAMING_FEED };

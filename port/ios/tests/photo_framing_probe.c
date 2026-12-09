@@ -234,6 +234,28 @@ int main(int argc, char **argv)
         assert(photo_landmark_append(landmark_path, "stock:example", first) == PHOTO_LANDMARK_FULL);
         remove(landmark_path);
     }
+    {   /* G's map volume: bounds, planes and nodes as solve_camera.py reads them; bad input writes nothing */
+        static const char expected[] = "{\"schema\": 1, \"map\": \"stock:example\", \"bsp\": 2,\n"
+            "\"bounds\": [-1, 1, -2.5, 2.5, 0, 10],\n\"planes\": [\n[1, 0, 0, 0.25],\n[0, 0, 1, -3]],\n"
+            "\"nodes\": [\n[0, 1, -2147483648],\n[1, -1, -2147483647]]}\n";
+        const float bounds[] = {-1.f, 1.f, -2.5f, 2.5f, 0.f, 10.f}, planes[] = {1.f, 0.f, 0.f, 0.25f, 0.f, 0.f, 1.f, -3.f};
+        const float bad_planes[] = {1.f, 0.f, 0.f, NAN, 0.f, 0.f, 1.f, -3.f};
+        const int nodes[] = {0, 1, (int)0x80000000, 1, -1, (int)0x80000001};
+        char volume_path[1024], text[4096];
+        FILE *file;
+        size_t length;
+        snprintf(volume_path, sizeof(volume_path), "%s.volume", argv[1]);
+        remove(volume_path);
+        assert(photo_volume_write(volume_path, "stock:example", 2, bounds, 2, planes, 2, nodes));
+        file = fopen(volume_path, "r"); assert(file);
+        length = fread(text, 1, sizeof(text) - 1, file); fclose(file); text[length] = 0;
+        assert(!strcmp(text, expected));
+        remove(volume_path);
+        assert(!photo_volume_write(volume_path, "../bad", 2, bounds, 2, planes, 2, nodes));
+        assert(!photo_volume_write(volume_path, "stock:example", 2, bounds, 2, bad_planes, 2, nodes));
+        assert(!photo_volume_write(volume_path, "stock:example", 2, bounds, 2, planes, 0, nodes));
+        file = fopen(volume_path, "r"); assert(!file);
+    }
     puts("photo framing probe passed");
     return 0;
 }

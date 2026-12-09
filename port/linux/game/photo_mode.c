@@ -30,11 +30,13 @@
 #include "map_share.h"
 #include "map_pictures.h"
 #include "physics/collisions.h"
+#include "physics/bsp3d.h"
 #include "../src/port_config.h"
 #include "../src/photo_overlay.h"
 #include "halo_keyboard.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <direct.h>
 #include <time.h>
@@ -483,6 +485,47 @@ void photo_mode_clear_variant(void)
 d:\landmarks\<map>.json for the Bungie camera solver. Reached only through photo_mode_key, so only on development
 hosts. */
 #define PHOTO_LANDMARK_RAY_LENGTH 500.f
+/* Writes the loaded BSP's bounds and leaf tree to d:\map-volumes\<key>.bsp<N>.json once, so offline tools
+(solve_camera.py) can apply the same inside_bsp rule before they write a solved framing. The folder is not
+d:\landmarks, whose newest file match.sh reads. */
+static void volume_dump(const char *key)
+{
+	char path[512], host_path[1024];
+	struct structure_bsp *bsp = global_structure_bsp_get();
+	struct bsp3d *tree = global_bsp3d_get();
+	float bounds[6], *planes;
+	int *nodes, plane_count, node_count, i, written;
+	short bsp_index = global_structure_bsp_index_get();
+	FILE *existing;
+	if (!bsp || !tree || bsp_index < 0) return;
+	if (snprintf(path,sizeof(path),"d:\\map-volumes\\%s.bsp%d.json",key,bsp_index) >= (int)sizeof(path)) return;
+	platform_translate_path(path,host_path,sizeof(host_path));
+	if ((existing = fopen(path,"rb"))) { fclose(existing); return; }
+	plane_count = tree->planes.count; node_count = tree->nodes.count;
+	if (plane_count < 0 || node_count < 1) return;
+	planes = malloc(sizeof(float)*4*(plane_count ? plane_count : 1));
+	nodes = malloc(sizeof(int)*3*node_count);
+	if (planes && nodes)
+	{
+		for (i=0;i<6;i++) bounds[i] = bsp->world_bounds.n[i];
+		for (i=0;i<plane_count;i++)
+		{
+			const real_plane3d *plane = TAG_BLOCK_GET_ELEMENT(&tree->planes,i,real_plane3d);
+			planes[i*4] = plane->n.i; planes[i*4+1] = plane->n.j; planes[i*4+2] = plane->n.k; planes[i*4+3] = plane->d;
+		}
+		for (i=0;i<node_count;i++)
+		{
+			const struct bsp3d_node *node = TAG_BLOCK_GET_ELEMENT(&tree->nodes,i,struct bsp3d_node);
+			nodes[i*3] = (int)node->plane_designator; nodes[i*3+1] = (int)node->children[0]; nodes[i*3+2] = (int)node->children[1];
+		}
+		_mkdir("d:\\map-volumes");
+		written = photo_volume_write(path,key,bsp_index,bounds,plane_count,planes,node_count,nodes);
+		error(_error_silent, written ? "photo mode: wrote the map volume (%d planes, %d nodes) to %s" :
+			"photo mode: could not write the map volume (%d planes, %d nodes) to %s", plane_count, node_count, host_path);
+	}
+	free(planes); free(nodes);
+}
+
 static int landmark_action(struct flying_camera *camera)
 {
 	const unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
@@ -518,6 +561,7 @@ static int landmark_action(struct flying_camera *camera)
 		return 0;
 	}
 	landmark_count = index;
+	volume_dump(key);
 	error(_error_silent, "photo mode: landmark %d at (%.4f, %.4f, %.4f) appended to %s",index,point[0],point[1],point[2],host_path);
 	return 1;
 }

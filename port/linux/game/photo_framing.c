@@ -679,6 +679,27 @@ int photo_landmark_append(const char *path, const char *key, const float point[3
 	json_file_free(text,j);
 	return result;
 }
+int photo_volume_write(const char *path, const char *key, int bsp, const float bounds[6], int plane_count,
+	const float *planes, int node_count, const int *nodes)
+{
+	char temp[1024];
+	FILE *f;
+	int i;
+	if (!key_valid(key) || !path || bsp < 0 || plane_count < 0 || node_count < 1 || (plane_count && !planes) || !nodes)
+		return 0;
+	for (i = 0; i < 6; i++) if (!__builtin_isfinite(bounds[i])) return 0;
+	for (i = 0; i < plane_count * 4; i++) if (!__builtin_isfinite(planes[i])) return 0;
+	if (!(f = atomic_open(path,temp,sizeof(temp)))) return 0;
+	fprintf(f,"{\"schema\": 1, \"map\": \"%s\", \"bsp\": %d,\n\"bounds\": [%.9g, %.9g, %.9g, %.9g, %.9g, %.9g],\n\"planes\": [",
+		key,bsp,bounds[0],bounds[1],bounds[2],bounds[3],bounds[4],bounds[5]);
+	for (i = 0; i < plane_count; i++)
+		fprintf(f,"%s[%.9g, %.9g, %.9g, %.9g]",i ? ",\n" : "\n",planes[i*4],planes[i*4+1],planes[i*4+2],planes[i*4+3]);
+	fputs("],\n\"nodes\": [",f);
+	for (i = 0; i < node_count; i++)
+		fprintf(f,"%s[%d, %d, %d]",i ? ",\n" : "\n",nodes[i*3],nodes[i*3+1],nodes[i*3+2]);
+	fputs("]}\n",f);
+	return atomic_commit(f,temp,path,1);
+}
 int photo_camera_read(const char *path, struct photo_shot *s)
 {
 	FILE *f = fopen(path,"r"); int n, ch;
