@@ -597,12 +597,10 @@ def test_the_count_beside_the_caption_is_the_only_count_look():
 def test_chip_part_names_follow_the_enum():
     """The menu compiler's chip_part= names are the enum halo_menu_chip_part in order, lowercased, and every
     chip_part= in the menus names one of them."""
-    header = (ROOT / 'port/linux/include/halo_menu_meta.h').read_text()
-    body = re.search(r'enum halo_menu_chip_part\s*\{([^}]*)\}', header).group(1)
-    enum = [name.strip().removeprefix('HALO_MENU_CHIP_PART_').lower() for name in body.split(',') if name.strip()]
-    tags = (ROOT / 'port/linux/game/menu_tags.c').read_text()
-    table = re.search(r'parts\[\]\s*=\s*\{([^}]*)\}', tags).group(1)
-    names = [name.strip().strip('"') for name in table.split(',') if name.strip()]
+    declared = probe_source.enumeration('port/linux/include/halo_menu_meta.h', 'HALO_MENU_CHIP_PART_NONE')
+    enum = [name.lower() for name in re.findall(r'HALO_MENU_CHIP_PART_(\w+)', declared)]
+    table = probe_source.block('port/linux/game/menu_tags.c', 'static char const *const parts[] =')
+    names = [name.strip('"') for name in re.findall(r'NULL|"\w+"', table)]
     assert enum[0] == 'none' and names[0] == 'NULL', (enum, names)
     assert names[1:] == enum[1:], (names, enum)
     used = {part for path in (ROOT / 'port/assets/menus').rglob('*.xml')
