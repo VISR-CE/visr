@@ -1891,6 +1891,7 @@ input or a replay (halo_look_stick_latest answers 0), so those play the
 same. Player one's controller only. The log says every 600 frames how old
 the game's read was when the camera was built, on or off: that age is all
 there is to gain. */
+/* probe-region: look timing */
 #define LATE_LOOK_STICK 0.25f          /* a stick this far over gives a rate */
 #define LATE_LOOK_MAXIMUM 0.05f        /* radians a frame, about 3 degrees */
 
@@ -1913,18 +1914,25 @@ static void late_look(struct observer_result *camera)
 	static real previous_yaw, previous_pitch;
 	static double previous_ms;
 	static real rate_yaw, rate_pitch;      /* radians a second at full stick, from the game's last turns */
+	static float previous_head_yaw;
 	static double ages;
 	static real turned;
 	static unsigned long counted, applied;
 	float read_x, read_y, now_x, now_y, age;
+	int stick_turn;
 	real yaw = (real)atan2(camera->forward.j, camera->forward.i);
 	real pitch = (real)asin(camera->forward.k < -1.0f ? -1.0f : camera->forward.k > 1.0f ? 1.0f : camera->forward.k);
 	double now_ms = halo_frame_trace_milliseconds();
 	real seconds = (real)((now_ms - previous_ms) / 1000.0);
-	real turn_yaw = yaw - previous_yaw, turn_pitch = pitch - previous_pitch;
+	/* the head's turn the look took this frame is in the facing's too (display.stereo = "head"): the stick's turn is
+	the facing's less the head's */
+	float head_yaw = halo_stereo_head_yaw_taken();
+	real turn_yaw = yaw - previous_yaw - remainderf(head_yaw - previous_head_yaw, (float)(2.0 * M_PI));
+	real turn_pitch = pitch - previous_pitch;
 
 	if (late_look_setting < 0)
 		late_look_setting = config_boolean("display.late_look") ? 1 : 0;
+	previous_head_yaw = head_yaw;
 	previous_yaw = yaw;
 	previous_pitch = pitch;
 	previous_ms = now_ms;
@@ -1939,6 +1947,10 @@ static void late_look(struct observer_result *camera)
 		turned = 0.0f;
 		counted = applied = 0;
 	}
+	/* head-driven look: the stick's turn is a snap or nothing (no rate to carry on), or smooth yaw alone */
+	stick_turn = halo_stereo_late_look_turn();
+	if (stick_turn < 0)
+		return;
 	if (!halo_look_stick_latest(&read_x, &read_y, &now_x, &now_y, &age))
 		return;
 	while (turn_yaw > (real)M_PI)
@@ -1950,12 +1962,12 @@ static void late_look(struct observer_result *camera)
 	{
 		if (fabsf(read_x) > LATE_LOOK_STICK)
 			rate_yaw = turn_yaw / (read_x * seconds);
-		if (fabsf(read_y) > LATE_LOOK_STICK)
+		if (fabsf(read_y) > LATE_LOOK_STICK && stick_turn == 0)
 			rate_pitch = turn_pitch / (read_y * seconds);
 	}
 	if (late_look_setting && age > 0.0f && age < 0.05f)
 	{
-		real more_yaw = rate_yaw * now_x * age, more_pitch = rate_pitch * now_y * age;
+		real more_yaw = rate_yaw * now_x * age, more_pitch = stick_turn ? 0.0f : rate_pitch * now_y * age;
 
 		more_yaw = more_yaw > LATE_LOOK_MAXIMUM ? LATE_LOOK_MAXIMUM : more_yaw < -LATE_LOOK_MAXIMUM ? -LATE_LOOK_MAXIMUM : more_yaw;
 		more_pitch = more_pitch > LATE_LOOK_MAXIMUM ? LATE_LOOK_MAXIMUM :
@@ -1974,6 +1986,8 @@ static void late_look(struct observer_result *camera)
 		}
 	}
 }
+
+/* probe-region-end: look timing */
 
 /* The replay trace separates the tick observer, the selected base camera, and
    main.c's camera effects. Stereo orientation is applied after this trace. */

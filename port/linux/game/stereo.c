@@ -2094,6 +2094,16 @@ int halo_stereo_head_drives_look(short gamepad_index)
 	return head_tracking(gamepad_index);
 }
 
+/* for the camera's late turn (render_interpolation.c): 0 when the head does not drive player one's look, 1 when the
+right stick turns it smoothly, -1 when it snaps (a snap is not a rate to carry on) */
+int halo_stereo_late_look_turn(void)
+{
+	if (!head_tracking(0))
+		return 0;
+	turn_settings();
+	return turn_mode == TURN_SMOOTH ? 1 : -1;
+}
+
 /* the head's pitch inside the game's limit */
 static float head_pitch_limited(void)
 {

@@ -409,6 +409,7 @@ camera holds out of it, and debug.head_yaw_log logs all three. A frame
 without the call (no player camera) counts its camera as holding all the
 look took */
 float halo_stereo_head_yaw_taken(void);
+int halo_stereo_late_look_turn(void);
 void halo_stereo_camera_head_yaw(float head_yaw, float fraction, const char *source);
 /* The first-person body (port/linux/game/first_person_body.c): nonzero
 while object_index is the local player's unit, drawn below the view in
