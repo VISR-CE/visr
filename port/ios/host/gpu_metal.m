@@ -2529,7 +2529,8 @@ for: shader libraries compiled, vertex functions specialized and pipelines
 made (each the newLibrary, newFunction or newRenderPipelineState call
 alone), with their time and the longest one; logged and reset at a frame
 with any (gpu_metal_present) */
-enum { COMPILE_LIBRARY, COMPILE_SPECIALIZE, COMPILE_PIPELINE, COMPILE_KINDS };
+/* (COMPILE_GENERIC: a pixel shader specialized from the generic library instead of its source compiled) */
+enum { COMPILE_LIBRARY, COMPILE_SPECIALIZE, COMPILE_PIPELINE, COMPILE_GENERIC, COMPILE_KINDS };
 static struct
 {
 	unsigned long count[COMPILE_KINDS];
@@ -2640,7 +2641,7 @@ static unsigned long skipping_frames;
 static const char *compile_kind_name(int kind)
 {
 	return kind == COMPILE_LIBRARY ? "shader library" : kind == COMPILE_SPECIALIZE ? "vertex specialization" :
-		"pipeline";
+		kind == COMPILE_GENERIC ? "generic specialization" : "pipeline";
 }
 
 /* the workers' queue: a draw's compiles ahead of a map list's */
@@ -2696,7 +2697,9 @@ _Static_assert(GENERIC_PIXEL_KEY_SIZE == SHADER_RECORD_KEY_BASE_SIZE,
 	"the generic function's key is not a base key (generic_constants.h, shader_record.h)");
 static id<MTLLibrary> generic_library;
 /* what this launch made each way (pixel shaders and their exact-border variants) and the seconds its threads
-spent, summed over the workers: the library's own count, logged after each warm (generic_log) */
+spent, summed over the workers, logged after each warm (generic_log): unlike compile_stats, which counts only
+what is made while drawing (COMPILE_GENERIC beside COMPILE_LIBRARY), these count a warm's work too, the A/B
+that tells the library's cost from the source compiles it replaces */
 static _Atomic unsigned long generic_made, generic_failed, generic_source_made;
 static _Atomic uint64_t generic_microseconds, generic_source_microseconds;
 
@@ -2885,9 +2888,11 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 					id<MTLLibrary> compiled = shader_generic_make(record, text) ? nil : stage == GPU_SHADER_PIXEL ?
 						pixel_source_compile(text, "game-shader", &failure) : metal_compile_library(device, text, options, "game-shader", &failure);
 
+					int kind = record->generic ? COMPILE_GENERIC : COMPILE_LIBRARY;
+
 					if (play)
-						compile_count(COMPILE_LIBRARY, begun, 1);
-					metal_compile_finished(&compile_totals, COMPILE_LIBRARY, CACurrentMediaTime() - begun);
+						compile_count(kind, begun, 1);
+					metal_compile_finished(&compile_totals, kind, CACurrentMediaTime() - begun);
 					BOOL succeeded = record->generic || shader_finish(record, stage, text, compiled, failure);
 					metal_compile_progress_finish(&loading_compiles, progress_token, succeeded);
 					atomic_fetch_sub(&compiles_outstanding, 1);
@@ -2901,7 +2906,7 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 		started = CACurrentMediaTime();
 		library = shader_generic_make(record, text) ? nil : stage == GPU_SHADER_PIXEL ? pixel_source_compile(text, "game-shader", &error) :
 			metal_compile_library(device, text, options, "game-shader", &error);
-		compile_count(COMPILE_LIBRARY, started, 1);
+		compile_count(record->generic ? COMPILE_GENERIC : COMPILE_LIBRARY, started, 1);
 		if (!record->generic && !shader_finish(record, stage, text, library, error))
 			return 0;
 		return [shaders add:record];
@@ -12182,14 +12187,16 @@ static uint32_t present_frame(gpu_texture back_buffer)
 		companion_present(main_shown);
 		os_unfair_lock_lock(&compile_stats_lock);
 		if (metal_debug && (compile_stats.count[COMPILE_LIBRARY] || compile_stats.count[COMPILE_SPECIALIZE] ||
-			compile_stats.count[COMPILE_PIPELINE]))
+			compile_stats.count[COMPILE_PIPELINE] || compile_stats.count[COMPILE_GENERIC]))
 			platform_log("Metal: frame %lu compiled %lu libraries (%.1f ms, longest %.1f), specialized %lu vertex "
-				"functions (%.1f ms, longest %.1f), made %lu pipelines (%.1f ms, longest %.1f)", frames,
+				"functions (%.1f ms, longest %.1f), made %lu pipelines (%.1f ms, longest %.1f), specialized %lu generic "
+				"pixel functions (%.1f ms, longest %.1f)", frames,
 				compile_stats.count[COMPILE_LIBRARY], compile_stats.seconds[COMPILE_LIBRARY] * 1e3,
 				compile_stats.longest[COMPILE_LIBRARY] * 1e3, compile_stats.count[COMPILE_SPECIALIZE],
 				compile_stats.seconds[COMPILE_SPECIALIZE] * 1e3, compile_stats.longest[COMPILE_SPECIALIZE] * 1e3,
 				compile_stats.count[COMPILE_PIPELINE], compile_stats.seconds[COMPILE_PIPELINE] * 1e3,
-				compile_stats.longest[COMPILE_PIPELINE] * 1e3);
+				compile_stats.longest[COMPILE_PIPELINE] * 1e3, compile_stats.count[COMPILE_GENERIC],
+				compile_stats.seconds[COMPILE_GENERIC] * 1e3, compile_stats.longest[COMPILE_GENERIC] * 1e3);
 		memset(compile_stats.count, 0, sizeof(compile_stats.count));
 		memset(compile_stats.seconds, 0, sizeof(compile_stats.seconds));
 		memset(compile_stats.longest, 0, sizeof(compile_stats.longest));
@@ -12219,11 +12226,12 @@ static uint32_t present_frame(gpu_texture back_buffer)
 			os_unfair_lock_lock(&compile_stats_lock);
 			if (metal_debug)
 				platform_log("Metal: so far %lu shader libraries (%.0f ms), %lu vertex specializations (%.0f ms), "
-					"%lu pipelines (%.0f ms) made while drawing; the compile ledger has %lu requests in play and %lu in "
-					"the menu", compile_stats.total_count[COMPILE_LIBRARY],
+					"%lu pipelines (%.0f ms), %lu generic pixel specializations (%.0f ms) made while drawing; the compile "
+					"ledger has %lu requests in play and %lu in the menu", compile_stats.total_count[COMPILE_LIBRARY],
 					compile_stats.total_seconds[COMPILE_LIBRARY] * 1e3, compile_stats.total_count[COMPILE_SPECIALIZE],
 					compile_stats.total_seconds[COMPILE_SPECIALIZE] * 1e3, compile_stats.total_count[COMPILE_PIPELINE],
-					compile_stats.total_seconds[COMPILE_PIPELINE] * 1e3, metal_ledger_total(&compile_ledger, METAL_LEDGER_PLAY),
+					compile_stats.total_seconds[COMPILE_PIPELINE] * 1e3, compile_stats.total_count[COMPILE_GENERIC],
+					compile_stats.total_seconds[COMPILE_GENERIC] * 1e3, metal_ledger_total(&compile_ledger, METAL_LEDGER_PLAY),
 					metal_ledger_total(&compile_ledger, METAL_LEDGER_MENU));
 			os_unfair_lock_unlock(&compile_stats_lock);
 			metal_state_take_counts(&state_cache);
