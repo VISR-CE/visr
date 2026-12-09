@@ -50,7 +50,12 @@ def xml_names() -> set:
     for path in (MENUS / "xbox").glob("*.xml"):
         if path.name == "patches.xml":
             continue  # (resolved against the disc's tags by tools/test_shipped_menu_patches.py)
-        for attribute, value in re.findall(r'\b(\w+)="([^"]*\\[^"]*)"', path.read_text(encoding="utf-8")):
+        text = path.read_text(encoding="utf-8")
+        if path.name == "backs.xml":
+            # (a pause top, `to="game"`, is a tag of the game's maps and not of ui.map: the engine's own pause-open code names
+            # it, which tools/test_touch_back_chevron_scope.py checks)
+            text = re.sub(r'<back [^>]*to="game"[^>]*/>', "", text)
+        for attribute, value in re.findall(r'\b(\w+)="([^"]*\\[^"]*)"', text):
             if attribute in TAG_ATTRIBUTES and re.fullmatch(r"[\w ]+(\\[\w ]+)+", value):
                 names.add(value)
     return names

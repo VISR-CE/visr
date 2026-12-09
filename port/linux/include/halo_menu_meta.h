@@ -44,6 +44,15 @@ enum halo_menu_scope
 	HALO_MENU_SCOPE_POINTER
 };
 
+/* where a screen's back action goes (the <back> element): to another menu screen, which the touch BACK chevron is for,
+or not: to the game in progress (the top of the pause menu), or nowhere (the title, a dialog) */
+enum halo_menu_back
+{
+	HALO_MENU_BACK_MENU,
+	HALO_MENU_BACK_GAME,
+	HALO_MENU_BACK_NONE
+};
+
 /* what an action's key does while a text field is being typed in: acts, or is a letter (the keyboard's E is X), so
 only a tap or a click on the action runs it */
 enum halo_menu_typing
@@ -72,6 +81,21 @@ enum halo_menu_chip
 	HALO_MENU_CHIP_ACTION
 };
 
+/* a part of a counted chip (chip_part=): its two captions, the caption alone in both colors, the count's box and
+the box's count in each look (halo_ui_chip_row.h's HALO_UI_CHIP_PART_*); code finds a part by this, never by its
+place among the chip's children */
+enum halo_menu_chip_part
+{
+	HALO_MENU_CHIP_PART_NONE,
+	HALO_MENU_CHIP_PART_CAPTION,
+	HALO_MENU_CHIP_PART_CAPTION_SELECTED,
+	HALO_MENU_CHIP_PART_ALONE,
+	HALO_MENU_CHIP_PART_ALONE_SELECTED,
+	HALO_MENU_CHIP_PART_COUNT_BOX,
+	HALO_MENU_CHIP_PART_BADGE,
+	HALO_MENU_CHIP_PART_VALUE,
+	HALO_MENU_CHIP_PART_VALUE_SELECTED
+};
 /* a panel's part in its screen (panel=) */
 enum halo_menu_panel
 {
@@ -95,7 +119,9 @@ struct halo_menu_meta
 	long chip_row;             /* a chip row (chip_row=): the widget tag its Down leaves to, its content (NONE: not a chip row) */
 	unsigned char chip;        /* enum halo_menu_chip: a chip row's member */
 	unsigned char chip_group;  /* a tab's group in its row, from 0 at the left */
+	unsigned char chip_part;   /* enum halo_menu_chip_part: a part of a counted chip */
 	unsigned char panel;       /* enum halo_menu_panel */
+	unsigned char back;        /* enum halo_menu_back: where a screen's back action goes */
 };
 
 /* the record of a tag; one of nothing (every field 0, its tag, title_strings and chip_row NONE) for a tag the menus say nothing of, so a

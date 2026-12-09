@@ -30,6 +30,7 @@ static struct ui_mouse_target ui_mouse_targets[96];
 static long ui_mouse_target_count;
 static int ui_mouse_noting_targets=1,hidden;
 static short ui_mouse_radius;
+static boolean ui_pointer_is_finger(void) { return ui_mouse_radius > 0; }
 static short __attribute__((unused)) local_player_index_for_draw_string_and_hack_in_icons=0;
 static struct ui_widget_definition definitions[2]={{{0,0,26,21},{NONE}},{{0,0,22,100},{5}}};
 static struct ui_widget_definition *ui_widget_definition_get(int i) {return &definitions[i];}

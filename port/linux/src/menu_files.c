@@ -273,6 +273,7 @@ enum element
 	_element_bar,
 	_element_action,
 	_element_title,
+	_element_back,
 };
 
 /* an attribute an element may have: its text (text) or number (number,
@@ -884,6 +885,7 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 		{ "auto_close_fade", NULL, &widget.auto_close_fade }, { "string_index", NULL, &widget.string_index },
 		{ "visible_rows", NULL, &widget.visible_rows },
 		{ "chip_row", &widget.chip_row }, { "chip", &widget.chip }, { "panel", &widget.panel },
+		{ "chip_part", &widget.chip_part },
 		{ "row_top", NULL, &widget.row_top }, { "row_pitch", NULL, &widget.row_pitch },
 	};
 
@@ -1277,6 +1279,26 @@ static void read_title(struct reader *reader, const XML_Char **attributes)
 	menus->titles[menus->title_count++] = title;
 }
 
+static void read_back(struct reader *reader, const XML_Char **attributes)
+{
+	struct halo_menus *menus = &reader->menus;
+	struct halo_menu_back_screen back;
+	struct attribute table[] = { { "screen", &back.screen }, { "to", &back.to } };
+
+	memset(&back, 0, sizeof(back));
+	back.file = reader->file;
+	back.line = current_line(reader);
+	read_attributes(reader, "back", attributes, table, sizeof(table) / sizeof(*table));
+	if (!reader->failed && (!back.screen || !back.to))
+		reader_error(reader, "a <back> needs a screen and where its back action goes");
+	else if (!reader->failed && strcmp(back.to, "game") && strcmp(back.to, "none"))
+		reader_error(reader, "a <back>'s to is game or none");
+	else if (!reader->failed)
+		back.scope = !strcmp(back.to, "game") ? HALO_MENU_BACK_GAME : HALO_MENU_BACK_NONE;
+	GROW(reader, menus->backs, menus->back_count);
+	menus->backs[menus->back_count++] = back;
+}
+
 /* a picture: a frame of the description's own bitmap by its number, or
 png: and a PNG's path in the menus folder.
 port: bitmap: names an XML bitmap whose first frame is copied. */
@@ -1430,6 +1452,11 @@ static void XMLCALL element_start(void *data, const XML_Char *name, const XML_Ch
 	{
 		element = _element_title;
 		read_title(reader, attributes);
+	}
+	else if (!strcmp(name, "back") && parent == _element_menus)
+	{
+		element = _element_back;
+		read_back(reader, attributes);
 	}
 	else if (!strcmp(name, "patch") && parent == _element_menus)
 	{

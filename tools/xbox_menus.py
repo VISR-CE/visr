@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import argparse
 import about_data
+import menu_back
 import menu_titles
 from copy import deepcopy
 import json
@@ -970,6 +971,11 @@ def bitmap_document(assets, names):
         for index in range(menu_geometry.CHIP_FRAMES):
             ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/chip_{width}_{position}__{index}.png', width=str(width),
                           height=str(menu_geometry.CHIP_HEIGHT))
+    # (a counted chip's badge, a trial look of its count: one for each count box's width)
+    for width in menu_geometry.chip_badge_widths():
+        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/chips/count_badge_{width}')
+        ET.SubElement(bitmap, 'frame', png=f'{ART}/chips/count_badge_{width}.png', width=str(width),
+                      height=str(menu_geometry.CHIP_LABEL_HEIGHT))
     bitmap = ET.SubElement(root, 'bitmap', name='xbox/bitmaps/toggle_switch')
     for on in (0, 1):
         ET.SubElement(bitmap, 'frame', png=f'xbox/art/toggle_switch__{on}.png',
@@ -1791,7 +1797,7 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
         ET.SubElement(row, 'on', event=event, run='port chip row leave')
     runs = {action[0]: action[3] for action in actions}
     places = g.chip_places(x, groups, [action[:3] for action in actions], right)
-    for member, caption, _, member_x, width, group, position in places:
+    for member, caption, max_count, member_x, width, group, position in places:
         child(row, base + '/' + member, x=member_x, y=y)
         # (the caption is the chip's own text, which nothing draws: a text widget's own text is drawn again every
         # frame over what code sets, so the two captions are code's, copied from this one)
@@ -1801,10 +1807,31 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
         ET.SubElement(chip, 'on', event='a', run=runs.get(member, 'port chip select'))
         child(chip, base + '/' + member + '_label', y=g.CHIP_LABEL_Y)
         widget(root, base + '/' + member + '_label', type='text', width=width,
-               height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT, color=BLUE, align='center')
+               height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT, color=BLUE, align='center', chip_part='caption')
         child(chip, base + '/' + member + '_white', y=g.CHIP_LABEL_Y)
         widget(root, base + '/' + member + '_white', type='text', width=width, height=g.CHIP_LABEL_HEIGHT,
-               font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center')
+               font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center', chip_part='caption_selected')
+        if max_count is None:
+            continue
+        # A caption with a count also has the caption alone and the count in a box of its own (the trial looks of the
+        # count, which code shows in place of the captions above: debug.menu_chip_count), in this order after them. The
+        # box takes no focus, so a focused chip's count keeps its color. (Their names are short: a widget's last name
+        # holds 31 letters.) Each part names its role (chip_part=), which code finds it by.
+        caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
+        line = dict(type='text', height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT)
+        for suffix, color, part in (('_cap', BLUE, 'alone'), ('_capw', g.TEXT_WHITE, 'alone_selected')):
+            child(chip, base + '/' + member + suffix, x=caption_x, y=g.CHIP_LABEL_Y)
+            widget(root, base + '/' + member + suffix, width=caption_width, color=color, chip_part=part,
+                   text=g.chip_caption_alone(caption), **line)
+        child(chip, base + '/' + member + '_num')
+        count = widget(root, base + '/' + member + '_num', width=width, height=g.CHIP_HEIGHT, flags='no_focused_child',
+                       chip_part='count_box')
+        for suffix, color, more in (('_numa', g.CHIP_BADGE_TEXT, dict(bitmap=f'xbox/chips/count_badge_{count_width}',
+                                                                      chip_part='badge')),
+                                    ('_numb', g.TEXT_WHITE, dict(chip_part='value')),
+                                    ('_numc', BLUE, dict(chip_part='value_selected'))):
+            child(count, base + '/' + member + suffix, x=count_x, y=g.CHIP_LABEL_Y)
+            widget(root, base + '/' + member + suffix, width=count_width, color=color, align='center', **line, **more)
     return places
 
 
@@ -2164,6 +2191,50 @@ def layout_geometry(documents):
                     c.set('y', str(LEGEND_Y))
 
 
+def switch_words(documents):
+    """Every two-value YES/NO list in the menus (a spinner's `strings`, a `<strings>` list some row reads through
+    `string_list`) is a switch, and a switch reads ON or OFF (decision S1): the words come from
+    `port_settings.SWITCH_WORDS`, the one place they are written. The disc's lists are converted here; the catalog
+    entries are renumbered from the new text when the file is written, so their ids follow the words."""
+    words = dict(zip(('YES', 'NO'), port_settings.SWITCH_WORDS))
+    for root in documents.values():
+        for spinner in root.iter('widget'):
+            strings = spinner.get('strings')
+            if strings in ('YES|NO', 'NO|YES'):
+                spinner.set('strings', '|'.join(words[w] for w in strings.split('|')))
+        for strings in root.iter('strings'):
+            entries = strings.findall('string')
+            if sorted(e.get('text') for e in entries) == ['NO', 'YES']:
+                for entry in entries:
+                    entry.set('text', words[entry.get('text')])
+
+
+def browser_error_layout(documents):
+    root = documents['main_menu.multiplayer_type_select.join_game.xml']
+    shared = documents['multiplayer.shared.xml']
+    widgets = {w.get('name'): w for r in (root, shared) for w in r.findall('widget')}
+    # (the server browser's legacy table, which owns the error screen, lives under join_game_legacy)
+    base = next(b for b in (f'xbox/{MP}/join_game_legacy', f'xbox/{MP}/join_game')
+                if b + '/gamespy_error_fullscreen' in widgets)
+    screen = widgets[base + '/gamespy_error_fullscreen']
+    # gamespy screen update needs the panel's first child to remain its text box.
+    pane = widgets['xbox/error/browser_error_panel']
+    pane.attrib.update(width='640', height='480')
+    text = widgets['xbox/error/error_text_box']
+    text.attrib.update(width=str(DIALOG_PANEL[2]), height=str(DIALOG_PANEL[3]), text_x='9', text_y='36',
+                       bitmap='xbox/bitmaps/alert_bkd')
+    screen.set('bitmap', 'xbox/bitmaps/semi_transparent_grey')
+    for c in pane.findall('child'):
+        position = DIALOG_HEADER_POSITION if c.get('widget').endswith('/header_error') else DIALOG_PANEL[:2]
+        c.attrib.update(x=str(position[0]), y=str(position[1]))
+    for c in list(screen.findall('child')):
+        if 'button_bar' in c.get('widget'):
+            screen.remove(c)
+        elif c.get('widget') == pane.get('name'):
+            c.attrib.update(x='0', y='0')
+    dialog_legend_targets(root, screen, base + '/error_legend')
+
+
 def dialog_slots():
     """The dialog legend's fixed slots: {button: (panel-relative x, width)}, B (CANCEL) on the left and A (OK) on the right.
 
@@ -2357,9 +2428,6 @@ def add_advanced_clones(documents):
         row.set('name', f'xbox/settings/gamepad_setup/op_{key}_advanced')
         spinner = deepcopy(next(w for w in gamepad if w.get('name') == f'xbox/settings/gamepad_setup/{key}_spinner'))
         spinner.set('name', f'xbox/settings/gamepad_setup/{key}_spinner_advanced')
-        # a switch's state word is ON or OFF, as on the Xbox's advanced rows; the words live here, in the catalog
-        if spinner.get('strings') == 'YES|NO':
-            spinner.set('strings', 'ON|OFF')
         for part in row.findall('child'):
             if part.get('widget', '').endswith(f'{key}_spinner'):
                 part.set('widget', f'xbox/settings/gamepad_setup/{key}_spinner_advanced')
@@ -2943,6 +3011,7 @@ def generate(assets=MENUS):
                 adjusted.add(id(row))
                 make_row_tall(row, bitmaps, documents, selected)
     add_advanced_clones(documents)
+    switch_words(documents)
     tall_disc_rows(documents)
     tall_patch_widgets(documents, bitmaps)
     native_header_sizes(documents, assets)
@@ -2950,6 +3019,9 @@ def generate(assets=MENUS):
     # in a file of their own
     documents['titles.xml'] = ET.Element('menus')
     menu_titles.declare(documents, documents['titles.xml'])
+    # where a screen's back goes when it is not another menu screen (tools/menu_back.py)
+    documents['backs.xml'] = ET.Element('menus')
+    menu_back.declare(documents, SCREEN_LAYOUTS, documents['backs.xml'])
     for root in documents.values():
         validate(root, assets)
     output = assets / 'xbox'
