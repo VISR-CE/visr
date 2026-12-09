@@ -115,11 +115,12 @@ def test_every_menu_text_is_drawn_by_the_fit_rule():
     ui_widget.c are the named ones, each with its reason. A new direct draw of menu text fails here."""
     widget = read("source/interface/ui_widget.c")
     box = function(widget, "widget_instance_render_text_box")
-    assert "display_text = ui_widget_port_text_fit(&bounds, display_text, fitted_text, &text_bounds, &line_left_out);" in box
-    assert box.count("rasterizer_draw_unicode_string(") == 1
-    assert "rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, display_text);" in box
+    DRAW = r"\brasterizer_draw_unicode_string\("
+    fit = re.search(r"\bdisplay_text = ui_widget_port_text_fit\(&bounds, display_text, fitted_text,", box)
+    draws = [match.start() for match in re.finditer(DRAW + r"&bounds, &clip, NULL, 0, display_text\);", box)]
+    assert fit and len(draws) == len(re.findall(DRAW, box)) == 1 and fit.start() < draws[0]
     # (text with icons is drawn in pieces from a cursor, and text being typed scrolls in its field)
-    assert box.count("draw_string_and_hack_in_icons(") == 1
+    assert len(re.findall(r"\bdraw_string_and_hack_in_icons\(", box)) == 1
     direct = {
         "widget_instance_render_text_box": 1,   # the text the fit gave
         "ui_widget_port_draw_text_fitted": 1,   # the same, for a caption outside a text box
@@ -127,10 +128,10 @@ def test_every_menu_text_is_drawn_by_the_fit_rule():
         "ui_dropdown_draw": 1,                  # a dropdown's option: the popup is as wide as its widest option
     }
     masked = probe_source.mask(widget, strings=False)
-    assert masked.count("rasterizer_draw_unicode_string(") == sum(direct.values()), \
+    assert len(re.findall(DRAW, masked)) == sum(direct.values()), \
         "ui_widget.c draws text directly somewhere new: draw a caption with ui_widget_port_draw_text_fitted"
     for name, count in direct.items():
-        assert probe_source.mask(function(widget, name), strings=False).count("rasterizer_draw_unicode_string(") == count, name
+        assert len(re.findall(DRAW, probe_source.mask(function(widget, name), strings=False))) == count, name
 
 
 def test_the_tile_name_holds_two_lines_at_the_tiles_foot():
@@ -151,4 +152,4 @@ def test_the_tile_name_holds_two_lines_at_the_tiles_foot():
     # the flag is the menus' own, past the map's four text flags, where ui_widget.c reads it
     names = re.findall(r'"(\w+)"', probe_source.block_in(read("port/linux/game/menu_tags.c"), "text_flag_names[] ="))
     assert names.index("bottom") == 4
-    assert "_text_box_port_bottom_bit = 4" in read("source/interface/ui_widget.c")
+    assert re.search(r"\b_text_box_port_bottom_bit = (\d+)", read("source/interface/ui_widget.c")).group(1) == "4"

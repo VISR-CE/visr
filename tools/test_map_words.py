@@ -11,6 +11,7 @@ Bug classes: a second copy of a text (the words here are found by the card's lis
 (every stock description fits the line's two lines whole; a longer one ends in the fit rule's ellipsis, which
 tools/harness/tests/test_text_fit.py holds)."""
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -192,8 +193,8 @@ def test_the_words_are_read_from_the_list_load_levels_cards_show():
     assert words.get('string_list') is None and words.get('strings') is None
     # the line follows the map chosen each frame, with the name and the facts
     update = source.function(ROOT / 'port/linux/game/menu_functions.c', 'map_grid_info_update')
-    assert 'map_words(map_list.kind, map_list.chosen, map_grid_display_index(map_list.chosen), words,' in update
-    assert '-MENU_MAP_GRID_INFO_WORDS_RISE' in update
+    assert re.search(r'\bmap_words\(map_list\.kind, map_list\.chosen, map_grid_display_index\(map_list\.chosen\), words,', update)
+    assert re.search(r'-MENU_MAP_GRID_INFO_WORDS_RISE\b', update)
 
 
 def test_the_line_is_inside_the_band_and_every_stock_description_fits_it_whole():
