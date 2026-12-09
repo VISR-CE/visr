@@ -54,8 +54,10 @@ static const char msl_prelude[] =
 	"#define lessThan(a, b) ((a) < (b))\n"
 	"#define greaterThanEqual(a, b) ((a) >= (b))\n"
 	"#define discard discard_fragment()\n"
-	/* the one decode of a stored depth (depth_decode.h), for the pixel shaders that rebuild a distance from it */
-	DEPTH_VIEW_DISTANCE_MSL;
+	/* the one decode of a stored depth (depth_decode.h), for the pixel shaders that rebuild a distance from it, and its
+	inverse for those that compare against one */
+	DEPTH_VIEW_DISTANCE_MSL
+	DEPTH_STORED_FROM_VIEW_MSL;
 
 /* the vertex shader reads its own attributes (vertex pulling): per draw the
 backend describes each of the 16 in an AttributeTable entry, the C struct

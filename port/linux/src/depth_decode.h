@@ -14,12 +14,22 @@ from the row with GL formulas (which give n / 2), halves every distance from the
 
 DEPTH_VIEW_DISTANCE_MSL is the decode as Metal source text, depth_view_distance(stored, p22, p32): the projection's
 depth row in, the linear view distance out. Every program that rebuilds a distance from depth emits it ahead of its
-code. depth_view_distance_c is the same decode for C. */
+code. depth_view_distance_c is the same decode for C.
+
+DEPTH_STORED_FROM_VIEW_MSL is its inverse, depth_stored_from_view(distance, p22, p32): the depth a view distance is
+stored as, for a pass that compares a point against a depth target instead of reading a distance back (the flashlight
+shadow map's reference in nv2a_psh.c). */
 
 #define DEPTH_VIEW_DISTANCE_MSL \
 	"static float depth_view_distance(float stored, float p22, float p32)\n" \
 	"{\n" \
 	"\treturn p32 / (p22 + 1.0 - stored);\n" \
+	"}\n"
+
+#define DEPTH_STORED_FROM_VIEW_MSL \
+	"static float depth_stored_from_view(float distance, float p22, float p32)\n" \
+	"{\n" \
+	"\treturn p22 + 1.0 - p32 / distance;\n" \
 	"}\n"
 
 static inline float depth_view_distance_c(float stored, float p22, float p32)

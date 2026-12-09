@@ -883,8 +883,8 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 	point is rebuilt from the distance attenuation coordinates, which the game's vertex shader makes as
 	0.5 - (light - point) / (2 radius), and projected into the map the game drew from the light this frame
 	(d3d8_device.c's halo_light_map_target_begin: the characters and objects in the beam, reversed depth, 1 at the
-	near plane). The reference is the point's depth along the light's forward axis less the bias, in the map's own
-	depth, so the hardware comparison tells lit (1) from blocked (0). Outside the map's frustum the light is never
+	near plane). The reference is the point's depth along the light's forward axis less the bias, stored the way the map
+	stores it (depth_decode.h's depth_stored_from_view, the game's row of the map's near and far), so the hardware comparison tells lit (1) from blocked (0). Outside the map's frustum the light is never
 	darkened. light_map_values (d3d8_device.c's light_map_values): 0 position and radius, 1 forward and near,
 	2 right and far, 3 up and the half-angle's tangent, 4 bias, repeats, view and flip, 5 filter and texel size */
 	if (dialect->msl && key->light_visibility == LIGHT_VISIBILITY_MAP)
@@ -905,7 +905,8 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 			"\t\t\t\tfloat2 light_uv = float2(light_ndc.x * 0.5 + 0.5,\n"
 			"\t\t\t\t\tlight_map_values[4].w > 0.5 ? light_ndc.y * 0.5 + 0.5 : 0.5 - light_ndc.y * 0.5);\n"
 			"\t\t\t\tfloat light_zr = max(light_z - light_map_values[4].x, light_near);\n"
-			"\t\t\t\tfloat light_reference = 1.0 - light_far / (light_far - light_near) * (1.0 - light_near / light_zr);\n"
+			"\t\t\t\tfloat light_p22 = -light_far / (light_far - light_near);\n"
+			"\t\t\t\tfloat light_reference = depth_stored_from_view(light_zr, light_p22, light_p22 * light_near);\n"
 			"\t\t\t\tfloat light_texel = light_map_values[5].y;\n"
 			"\t\t\t\tint light_repeats = clamp(int(light_map_values[4].y), 1, 64);\n"
 			"\t\t\t\tfloat light_sum = 0.0;\n"

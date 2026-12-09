@@ -59,6 +59,23 @@ def test_the_shared_decode_returns_the_true_distance():
         assert abs(decode(stored(distance, p22, p32), p22, p32) / distance - 1.0) < 1e-6
 
 
+def test_the_shared_encode_is_the_stored_depth():
+    """depth_stored_from_view, as written in the header, is what the vertex translator stores, so a pass comparing
+    against a depth target (the flashlight shadow map) builds its reference the way the target was written."""
+    macro = re.search(r"#define DEPTH_STORED_FROM_VIEW_MSL(.*?)\n\n", HEADER, re.S).group(1)
+    expression = re.search(r"return (.*?);", macro).group(1)
+    decode = decode_expression()
+    p22, p32 = game_row(NEAR, FAR)
+    for distance in DISTANCES:
+        encoded = eval(expression, {"distance": distance, "p22": p22, "p32": p32})
+        assert abs(encoded - stored(distance, p22, p32)) < 1e-9
+        assert abs(decode(encoded, p22, p32) / distance - 1.0) < 1e-6
+    psh = (ROOT / "port/linux/src/nv2a_psh.c").read_text()
+    assert "depth_stored_from_view(light_zr, light_p22, light_p22 * light_near)" in psh
+    assert "(1.0 - light_near / light_zr)" not in psh
+    assert "DEPTH_STORED_FROM_VIEW_MSL;" in (ROOT / "port/linux/src/nv2a_msl.c").read_text()
+
+
 def test_the_fallback_row_is_the_games_row():
     decode = decode_expression()
     p22, p32 = fallback_row(NEAR, FAR)
@@ -94,7 +111,7 @@ def test_every_reader_of_a_depth_target_uses_the_shared_decode():
     assert metal.count("\n\tDEPTH_VIEW_DISTANCE_MSL\n") == 2  # ambient occlusion, soft particle distances
     assert "depth_view_distance(stored, p.depth_p22, p.depth_p32)" in metal
     assert "depth_view_distance(stored, p.x, p.y)" in metal
-    assert "DEPTH_VIEW_DISTANCE_MSL;" in (ROOT / "port/linux/src/nv2a_msl.c").read_text()  # in every MSL shader
+    assert "\tDEPTH_VIEW_DISTANCE_MSL\n" in (ROOT / "port/linux/src/nv2a_msl.c").read_text()  # in every MSL shader
     assert "depth_view_distance(soft_position.z, soft.x, soft.y)" in (ROOT / "port/linux/src/nv2a_psh.c").read_text()
     assert "depth_view_distance(light_position.z, traced_light.depth_p22, traced_light.depth_p32)" in (
         ROOT / "port/linux/src/nv2a_psh.c").read_text()  # the traced light's depth point
