@@ -367,70 +367,109 @@ def check_profile(path, keys, drop_in=False, scenes=None):
     return problems, table
 
 
-def check_full_rate_order(tables, catalog):
-    """A stronger catalog tier cannot set a lower full-rate player threshold within one product line.
+def catalog_lines(entry):
+    """the product lines one catalog entry belongs to: (platform, line) pairs that order its tier.
 
-    iPhone and iPad tiers share a platform but belong to independent families.
-    Exact models inherit a missing threshold from their applicable GPU-family class.
-    Hardware without a tier or any declared threshold does not establish an order.
-    Zero means unlimited, equivalent to the game's maximum of 128 players here.
+    iPhone and iPad tiers share a platform but belong to independent lines, named by the model identifier prefix;
+    a Mac entry with chips is the Mac line.
+    """
+    platform = entry.get("platform")
+    models = entry.get("models", [])
+    if not isinstance(models, list):
+        models = []
+    lines = {parsed[1] for name in models if isinstance(name, str)
+             and (parsed := re.match(r"^(iPhone|iPad|AppleTV|RealityDevice)[0-9]+,", name))}
+    if platform == "mac" and entry.get("chips"):
+        lines.add("Mac")
+    return {(platform, line) for line in lines}
+
+
+def class_for(tables, platform, gpu_family):
+    """the one class profile whose GPU family bounds cover this hardware, or None when none or several do"""
+    if type(gpu_family) is not int:
+        return None
+    classes = []
+    for class_table in tables.values():
+        class_match = class_table.get("match", {})
+        if (class_table.get("kind") != "class" or not isinstance(class_match, dict)
+                or class_match.get("platform") != platform):
+            continue
+        bounds = class_match.get("gpu_family")
+        if (isinstance(bounds, list) and len(bounds) == 2 and all(type(bound) is int for bound in bounds)
+                and bounds[0] <= gpu_family and (bounds[1] == 0 or gpu_family <= bounds[1])):
+            classes.append(class_table)
+    # Ambiguous or missing class coverage is reported separately by check_set.
+    return classes[0] if len(classes) == 1 else None
+
+
+def profiled_setting(tables, entry, section, key):
+    """{profile file: value} for the model profiles that match one catalog entry exactly.
+
+    A model profile without the key takes it from the class covering the entry's GPU family; the value is None when
+    neither sets it. Catalog inheritance is not followed: an entry without its own profile takes a weaker source's
+    values, so ordering the profiled entries orders every entry.
+    """
+    values = {}
+    for file, table in sorted(tables.items()):
+        match, settings = table.get("match", {}), table.get(section, {})
+        if not isinstance(match, dict) or not isinstance(settings, dict):
+            continue
+        if table.get("kind") != "model" or match.get("platform") != entry.get("platform"):
+            continue
+        if not any(isinstance(match.get(field, []), list) and isinstance(entry.get(field, []), list)
+                   and any(name in match.get(field, []) for name in entry.get(field, []))
+                   for field in ("models", "chips")):
+            continue
+        value = settings.get(key)
+        if key not in settings:
+            fallback = class_for(tables, entry.get("platform"), entry.get("gpu_family"))
+            if fallback is not None and isinstance(fallback.get(section, {}), dict):
+                value = fallback.get(section, {}).get(key)
+        values[file] = value
+    return values
+
+
+def check_setting_order(tables, catalog, section, key, rank):
+    """A stronger catalog tier cannot rank a setting below a weaker tier within one product line.
+
+    rank maps a value to something comparable, or None for a value that does not establish an order (unset or
+    malformed values are reported by the per-profile checks). Hardware without a tier does not establish an order.
     """
     ranked = []
     hardware = catalog.get("hardware", [])
     if not isinstance(hardware, list):
         return []  # The catalog checker reports malformed catalog fields.
     for entry in hardware:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or type(entry.get("tier")) is not int:
             continue
-        tier, platform = entry.get("tier"), entry.get("platform")
-        if type(tier) is not int:
-            continue
-        models = entry.get("models", [])
-        if not isinstance(models, list):
-            models = []
-        families = {parsed[1] for name in models if isinstance(name, str)
-                    and (parsed := re.match(r"^(iPhone|iPad|AppleTV|RealityDevice)[0-9]+,", name))}
-        if platform == "mac" and entry.get("chips"):
-            families.add("Mac")
-        for file, table in sorted(tables.items()):
-            match, network = table.get("match", {}), table.get("network", {})
-            if not isinstance(match, dict) or not isinstance(network, dict):
+        for file, value in profiled_setting(tables, entry, section, key).items():
+            order = rank(value)
+            if order is None:
                 continue
-            if table.get("kind") != "model" or match.get("platform") != platform:
-                continue
-            limit = network.get("full_rate_players")
-            if "full_rate_players" not in network and type(entry.get("gpu_family")) is int:
-                classes = []
-                for class_table in tables.values():
-                    class_match = class_table.get("match", {})
-                    if (class_table.get("kind") != "class" or not isinstance(class_match, dict)
-                            or class_match.get("platform") != platform):
-                        continue
-                    bounds = class_match.get("gpu_family")
-                    if (isinstance(bounds, list) and len(bounds) == 2
-                            and all(type(bound) is int for bound in bounds)
-                            and bounds[0] <= entry["gpu_family"]
-                            and (bounds[1] == 0 or entry["gpu_family"] <= bounds[1])):
-                        classes.append(class_table)
-                # Ambiguous or missing class coverage is reported separately by check_set.
-                if len(classes) == 1 and isinstance(classes[0].get("network", {}), dict):
-                    limit = classes[0].get("network", {}).get("full_rate_players")
-            if type(limit) is not int or not 0 <= limit <= 128:
-                continue
-            if not any(isinstance(match.get(field, []), list) and isinstance(entry.get(field, []), list)
-                       and any(name in match.get(field, []) for name in entry.get(field, []))
-                       for field in ("models", "chips")):
-                continue
-            for family in families:
-                ranked.append((platform, family, tier, file, limit or 128))
+            for line in catalog_lines(entry):
+                ranked.append((line, entry["tier"], file, order))
     problems = set()
-    for platform, family, tier, file, limit in ranked:
-        for other_platform, other_family, weaker_tier, weaker_file, weaker_limit in ranked:
-            if ((platform, family) == (other_platform, other_family) and tier > weaker_tier
-                    and file != weaker_file and limit < weaker_limit):
-                problems.add(f"{file}: network.full_rate_players ranks below {weaker_file} "
-                             f"on stronger {family} hardware (catalog tiers {tier} > {weaker_tier})")
+    for line, tier, file, order in ranked:
+        for other_line, weaker_tier, weaker_file, weaker_order in ranked:
+            if line == other_line and tier > weaker_tier and file != weaker_file and order < weaker_order:
+                problems.add(f"{file}: {section}.{key} ranks below {weaker_file} "
+                             f"on stronger {line[1]} hardware (catalog tiers {tier} > {weaker_tier})")
     return sorted(problems)
+
+
+def check_full_rate_order(tables, catalog):
+    """A stronger catalog tier cannot set a lower full-rate player threshold within one product line.
+
+    Zero means unlimited, equivalent to the game's maximum of 128 players here.
+    """
+    return check_setting_order(tables, catalog, "network", "full_rate_players",
+                               lambda limit: (limit or 128) if type(limit) is int and 0 <= limit <= 128 else None)
+
+
+def check_shader_library_order(tables, catalog):
+    """Once a product line turns the generic shader library on, stronger hardware in that line keeps it on."""
+    return check_setting_order(tables, catalog, "display", "shader_library",
+                               lambda value: int(value) if type(value) is bool else None)
 
 
 def check_set(tables, catalog=None):
@@ -443,6 +482,7 @@ def check_set(tables, catalog=None):
             problems.append(f"hardware/catalog.toml: cannot check full-rate player order: {error}")
             catalog = {}
     problems.extend(check_full_rate_order(tables, catalog))
+    problems.extend(check_shader_library_order(tables, catalog))
     claimed = {}
     rules = {}
     for file, table in sorted(tables.items()):
