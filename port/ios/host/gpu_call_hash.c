@@ -148,6 +148,18 @@ static void hashed_texture_upload(gpu_texture texture, uint32_t face, uint32_t l
 	h->next->texture_upload(texture, face, level, data, size);
 }
 
+static void hashed_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data,
+	uint32_t size)
+{
+	struct hasher *h = current;
+	command(h, GPU_OPERATION_texture_upload_rows);
+	mix64(h, texture);
+	mix64(h, ((uint64_t)level << 32) | y);
+	mix64(h, rows);
+	mix_bytes(h, data, size);
+	h->next->texture_upload_rows(texture, level, y, rows, data, size);
+}
+
 static void hashed_texture_copy_level(gpu_texture source, gpu_texture destination, uint32_t level)
 {
 	struct hasher *h = current;

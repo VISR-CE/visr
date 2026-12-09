@@ -161,6 +161,11 @@ gpu_texture gpu_texture_create(const struct gpu_texture_description *description
 /* one face (0 unless a cube) and level; a refresh uploads every face and
 level in order, starting from face 0, level 0 */
 void gpu_texture_upload(gpu_texture texture, uint32_t face, uint32_t level, const void *data, uint32_t size);
+/* gpu_texture_upload_rows: rows y up to y + rows of one level of a 2D texture,
+size bytes of whole rows, in place: the texels outside them keep what they
+hold, so a draw already made with the texture may see the new rows (callers
+only fill rows no earlier draw sampled, as the text atlas does, text_hires.c) */
+void gpu_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data, uint32_t size);
 /* level 0 of source into level of destination (mip composites) */
 void gpu_texture_copy_level(gpu_texture source, gpu_texture destination, uint32_t level);
 /* gpu_texture_copy_rects: a rectangle of level 0 of the source, in texels, into
@@ -851,6 +856,8 @@ points call its own functions. */
 	F(gpu_texture, texture_create, (const struct gpu_texture_description *description), (description)) \
 	P(texture_upload, (gpu_texture texture, uint32_t face, uint32_t level, const void *data, uint32_t size), \
 		(texture, face, level, data, size)) \
+	P(texture_upload_rows, (gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data, uint32_t size), \
+		(texture, level, y, rows, data, size)) \
 	P(texture_copy_level, (gpu_texture source, gpu_texture destination, uint32_t level), (source, destination, level)) \
 	P(texture_copy_rects, (gpu_texture source, const struct gpu_texture_copy *copies, uint32_t count), \
 		(source, copies, count)) \

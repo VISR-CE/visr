@@ -115,6 +115,13 @@ void gpu_texture_upload(gpu_texture texture, uint32_t face, uint32_t level, cons
 	host_gpu_texture_upload(texture, face, level, data, size);
 }
 
+void gpu_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data, uint32_t size)
+{
+	IMMEDIATE_FLUSH();
+	GPU_PROFILED(texture)
+	host_gpu_texture_upload_rows(texture, level, y, rows, data, size);
+}
+
 void gpu_texture_copy_level(gpu_texture source, gpu_texture destination, uint32_t level)
 {
 	IMMEDIATE_FLUSH();

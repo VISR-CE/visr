@@ -56,7 +56,7 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 /* the atlas's placeholder: the D3D texture of the bitmap the game binds,
 and its size; NULL forgets it */
 void text_hires_register_atlas(const unsigned long *texture, unsigned long width, unsigned long height);
-/* each frame's start: the atlas goes up to the GPU at most once in a frame */
+/* each frame's start: a full atlas deferred from the last frame is reset here */
 void text_hires_begin_frame(void);
 
 /* the GL texture of the atlas when data (a D3D texture's Data) is its

@@ -536,6 +536,39 @@ static void validate_texture_upload(gpu_texture texture, uint32_t face, uint32_t
 	validation.backend.texture_upload(texture, face, level, data, size);
 }
 
+static void validate_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data,
+	uint32_t size)
+{
+	struct texture_entry *entry = texture_entry(texture);
+	unsigned long before = validation.failures;
+
+	validation.call = "texture_upload_rows";
+	if (!entry)
+		REPORT(UPLOAD_INVALID, 1, "texture %u is not a live texture", texture);
+	else if (entry->description.usage != GPU_USAGE_UPLOAD)
+		REPORT(UPLOAD_INVALID, 2, "texture %u is a render target", texture);
+	else if (!data)
+		REPORT(UPLOAD_INVALID, 3, "texture %u: no data", texture);
+	else if (level >= entry->levels || entry->description.type != GPU_TEXTURE_2D)
+		REPORT(UPLOAD_INVALID, 4, "texture %u: rows of level %u of a texture with %u levels", texture, level, entry->levels);
+	/* rows patch a level already uploaded whole, of an uncompressed format */
+	else if (entry->description.format != GPU_FORMAT_BGRA8 || !(entry->uploaded[0] & (1u << level)))
+		REPORT(UPLOAD_INVALID, 5, "texture %u level %u: rows before a whole upload, or of format %u", texture, level,
+			entry->description.format);
+	else
+	{
+		uint32_t width = entry->description.width >> level ? entry->description.width >> level : 1;
+		uint32_t height = entry->description.height >> level ? entry->description.height >> level : 1;
+
+		if (!rows || y > height || rows > height - y || size < (uint64_t)rows * width * 4)
+			REPORT(UPLOAD_SHORT, entry->description.format, "texture %u level %u: rows %u+%u, %u bytes, of a level %u high",
+				texture, level, y, rows, size, height);
+	}
+	if (rejected(before))
+		return;
+	validation.backend.texture_upload_rows(texture, level, y, rows, data, size);
+}
+
 static void validate_texture_copy_level(gpu_texture source, gpu_texture destination, uint32_t level)
 {
 	struct texture_entry *from = texture_entry(source), *to = texture_entry(destination);

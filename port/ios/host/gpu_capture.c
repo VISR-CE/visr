@@ -781,6 +781,43 @@ static void capture_texture_upload(gpu_texture texture, uint32_t face, uint32_t 
 	capture.backend.texture_upload(texture, face, level, data, size);
 }
 
+/* rows patch the kept copy of the level, and a capture records the whole
+patched level as an ordinary upload, so the capture format and its readers
+stay as they are */
+static void capture_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data,
+	uint32_t size)
+{
+	struct texture_entry *entry = texture_entry(texture);
+
+	if (entry && data && level < LEVELS && entry->description.format == GPU_FORMAT_BGRA8 && armed())
+	{
+		uint32_t width = entry->description.width >> level ? entry->description.width >> level : 1;
+		uint32_t height = entry->description.height >> level ? entry->description.height >> level : 1;
+		uint64_t wanted = level_bytes(&entry->description, level), offset = (uint64_t)y * width * 4;
+
+		if (!entry->data[0][level] || entry->size[0][level] < wanted)
+		{
+			unsigned char *whole = calloc(1, wanted ? wanted : 1);
+
+			if (whole && entry->data[0][level])
+				memcpy(whole, entry->data[0][level], entry->size[0][level]);
+			free(entry->data[0][level]);
+			entry->data[0][level] = whole;
+			entry->size[0][level] = whole ? (uint32_t)wanted : 0;
+		}
+		if (entry->data[0][level] && y < height && offset + size <= wanted)
+		{
+			memcpy((unsigned char *)entry->data[0][level] + offset, data, size);
+			if (capture.file && entry->epoch == capture.epoch)
+			{
+				owner("gpu_texture_upload_rows");
+				put_upload(texture, 0, level, entry->data[0][level], entry->size[0][level]);
+			}
+		}
+	}
+	capture.backend.texture_upload_rows(texture, level, y, rows, data, size);
+}
+
 static void capture_texture_copy_level(gpu_texture source, gpu_texture destination, uint32_t level)
 {
 	if (capture.file)

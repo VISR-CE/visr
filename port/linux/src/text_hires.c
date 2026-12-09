@@ -64,8 +64,10 @@ static int pack_x, pack_y, pack_row_height;
 static int dirty_top = ATLAS_SIZE, dirty_bottom;
 static unsigned long placeholder_data, placeholder_width, placeholder_height;
 static gpu_texture atlas_texture;
-/* the frame the atlas last went up in, and the frame now (text_hires_begin_frame) */
-static unsigned long upload_frame = (unsigned long)-1, current_frame;
+/* the texture needs the whole atlas (made new, or the atlas emptied); text has been drawn from
+the atlas this frame (text_hires_begin_frame clears it); the atlas filled after that, so it empties
+at the next frame's start, not under the draws already made from it */
+static int whole_pending = 1, drew_this_frame, reset_pending;
 
 /* tag names compared as the game does, ignoring case (and without the POSIX
 strcasecmp, which the Windows build has not) */
@@ -107,6 +109,21 @@ static void atlas_reset(float scale)
 	pack_x = pack_y = pack_row_height = 0;
 	dirty_top = 0;
 	dirty_bottom = ATLAS_SIZE;
+	whole_pending = 1;
+	reset_pending = 0;
+}
+
+/* the atlas is full: emptied now, or at the next frame's start when this frame has already
+drawn from it (a glyph that does not fit is then missing for this one frame) */
+static int atlas_full(float scale)
+{
+	if (drew_this_frame)
+	{
+		reset_pending = 1;
+		return 0;
+	}
+	atlas_reset(scale);
+	return 1;
 }
 
 long text_hires_font(char const *tag_name, float cap_height, float oversample, const char *variant)
@@ -197,10 +214,7 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 			break;
 	}
 	if (probe == GLYPH_CACHE_SIZE)
-	{
-		atlas_reset(scale);
-		return text_hires_glyph(font, code, glyph);
-	}
+		return atlas_full(scale) ? text_hires_glyph(font, code, glyph) : 0;
 	if (glyphs[slot].font == -1)
 	{
 		/* rasterized now */
@@ -227,10 +241,7 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 				pack_row_height = 0;
 			}
 			if (pack_y + height + 2 * ATLAS_PADDING > ATLAS_SIZE)
-			{
-				atlas_reset(scale);
-				return text_hires_glyph(font, code, glyph);
-			}
+				return atlas_full(scale) ? text_hires_glyph(font, code, glyph) : 0;
 			stbtt_MakeGlyphBitmap(&fonts[font].info,
 				atlas + (pack_y + ATLAS_PADDING) * ATLAS_SIZE + pack_x + ATLAS_PADDING,
 				width, height, ATLAS_SIZE, pixels, pixels, index);
@@ -274,7 +285,9 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 
 void text_hires_begin_frame(void)
 {
-	current_frame++;
+	drew_this_frame = 0;
+	if (reset_pending && atlas)
+		atlas_reset(atlas_scale);
 }
 
 void text_hires_register_atlas(const unsigned long *texture, unsigned long width, unsigned long height)
@@ -300,34 +313,47 @@ unsigned int text_hires_atlas_texture(unsigned long data)
 		description.depth = 1;
 		description.levels = 1;
 		atlas_texture = gpu_texture_create(&description);
+		whole_pending = 1;
+	}
+	if (!atlas_texture)
+		return 0;
+	/* (white, the glyph's coverage its alpha, as the maps' fonts are; so the same bytes in BGRA as
+	in RGBA.) The rows glyphs were added to go up at every bind, so a glyph is in the texture for
+	the draw that asked for it. Whole, 16 MB, only when the texture is new or the atlas emptied:
+	a whole upload at each bind put up 72 of them in a menu screen's first frames, over 1 GB held
+	at once, and tvOS ended the app on an Apple TV HD. The atlas only gains glyphs between resets,
+	so rows written in place cannot change what an earlier draw this frame sampled */
+	if (whole_pending)
+	{
 		dirty_top = 0;
 		dirty_bottom = ATLAS_SIZE;
 	}
-	/* (gpu.h uploads whole levels, 16 MB of BGRA here: a menu screen that adds a glyph at each of
-	its first draws put up 72 of them within a few frames, over 1 GB held at once, and tvOS ended
-	the app on an Apple TV HD. At most one a frame; a glyph added after it is drawn from the next) */
-	if (dirty_top < dirty_bottom && upload_frame != current_frame)
+	if (dirty_top < dirty_bottom)
 	{
-		upload_frame = current_frame;
-		/* (white, the glyph's coverage its alpha, as the maps' fonts are; so
-		the same bytes in BGRA as in RGBA). gpu.h uploads whole levels, so
-		the atlas goes up whole, on the frames that add glyphs */
-		unsigned char *texels = malloc((size_t)ATLAS_SIZE * ATLAS_SIZE * 4);
+		long rows = dirty_bottom - dirty_top;
+		unsigned char *texels = malloc((size_t)rows * ATLAS_SIZE * 4);
 
 		if (texels)
 		{
+			const unsigned char *source = atlas + (size_t)dirty_top * ATLAS_SIZE;
 			long index;
 
-			for (index = 0; index < (long)ATLAS_SIZE * ATLAS_SIZE; index++)
+			for (index = 0; index < rows * ATLAS_SIZE; index++)
 			{
 				texels[index * 4 + 0] = texels[index * 4 + 1] = texels[index * 4 + 2] = 255;
-				texels[index * 4 + 3] = atlas[index];
+				texels[index * 4 + 3] = source[index];
 			}
-			gpu_texture_upload(atlas_texture, 0, 0, texels, (uint32_t)ATLAS_SIZE * ATLAS_SIZE * 4);
+			if (whole_pending)
+				gpu_texture_upload(atlas_texture, 0, 0, texels, (uint32_t)ATLAS_SIZE * ATLAS_SIZE * 4);
+			else
+				gpu_texture_upload_rows(atlas_texture, 0, (uint32_t)dirty_top, (uint32_t)rows, texels,
+					(uint32_t)(rows * ATLAS_SIZE * 4));
 			free(texels);
+			whole_pending = 0;
 			dirty_top = ATLAS_SIZE;
 			dirty_bottom = 0;
 		}
 	}
+	drew_this_frame = 1;
 	return atlas_texture;
 }
