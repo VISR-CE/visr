@@ -157,4 +157,27 @@ def test_the_title_is_declared_and_every_value_is_valid():
     backs = declared_backs()
     assert backs["ui\\shell\\main_menu\\main_menu"] == "none"
     assert set(backs.values()) <= {"game", "none"}
-    assert backs == {**{name: "none" for name in backs if "\\" not in name}, **menu_back.DISC}
+    assert backs == {**{name: "none" for name in backs if "\\" not in name}, **menu_back.DISC,
+                     **{name: "none" for name in menu_back.disc_dialogs()}}
+
+
+def test_no_disc_dialog_gets_a_chevron():
+    """Class: the disc's own dialogs (roots under ui\\shell\\error that no other tag embeds) are found from the layout
+    fixture and declared by path, never by a match on their name."""
+    dialogs = menu_back.disc_dialogs()
+    layout = json.loads(LAYOUT.read_text())
+    assert len(dialogs) >= 8 and set(dialogs) <= set(layout)
+    backs = declared_backs()
+    for name in dialogs:
+        assert backs.get(name) == "none", f"{name} is a disc dialog with no declared back"
+
+
+def test_disc_dialogs_ignore_names_and_embedding():
+    layout = {
+        "ui\\shell\\error\\a": {"handlers": [1], "children": []},
+        "ui\\shell\\error\\b": {"handlers": [1], "children": [{"widget": "ui\\shell\\error\\c"}]},
+        "ui\\shell\\error\\c": {"handlers": [1], "children": []},
+        "ui\\shell\\error\\d": {"handlers": [], "children": []},
+        "ui\\shell\\other\\dialog": {"handlers": [1], "children": []},
+    }
+    assert menu_back.disc_dialogs(layout) == ["ui\\shell\\error\\a", "ui\\shell\\error\\b"]

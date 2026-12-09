@@ -201,6 +201,8 @@ another menu screen (halo_menu_meta.h's HALO_MENU_BACK_MENU). The touch BACK che
 struct halo_menu_back_screen
 {
 	char const *screen, *to;
+	/* `to` read once into its scope (HALO_MENU_BACK_GAME or HALO_MENU_BACK_NONE, halo_menu_meta.h); every user reads this */
+	int scope;
 	char const *file;
 	long line;
 };

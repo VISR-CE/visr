@@ -75,6 +75,17 @@ def test_menu_patches(tmp_path):
             check_saved_picture(tmp_path / "menus/cache/xbox/v1/upgrade.png")
 
 
+def test_dropping_the_campaign_back_scopes_fails_the_probe(tmp_path):
+    """Negative control: without `backs_note_only()` a campaign map's screens carry no declared back, and the probe's
+    declared-scope check must notice."""
+    binary = build_probe(tmp_path, "port/ios/tests/menu_patch_probe.c", mutate={
+        "port/linux/game/menu_tags.c": lambda text: text.replace("\tbacks_note_only();", "\t(void)backs_note_only;")})
+    (tmp_path / "menus/xbox").mkdir(parents=True)
+    failed = [mode for mode in ("apple", "tvos")
+              if subprocess.run([str(binary), mode, str(tmp_path)], capture_output=True, text=True).returncode != 0]
+    assert failed, "the probe passed without backs_note_only()"
+
+
 if __name__ == "__main__":
     import tempfile
 

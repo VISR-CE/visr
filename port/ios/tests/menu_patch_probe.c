@@ -1713,7 +1713,7 @@ static long check_declared_backs(char const *where)
 	{
 		struct halo_menu_back_screen const *back = &menus->backs[index];
 		long tag = strchr(back->screen, '\\') ? tag_loaded(UI_WIDGET_DEFINITION_TAG, back->screen) : NONE;
-		int expected = !strcmp(back->to, "game") ? HALO_MENU_BACK_GAME : HALO_MENU_BACK_NONE;
+		int expected = back->scope;
 
 		if (tag == NONE)
 			continue;

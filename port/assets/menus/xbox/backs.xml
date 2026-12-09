@@ -19,6 +19,14 @@
 	<back screen="xbox/error/confirm_delete_profile_modal_fullscreen" to="none" />
 	<back screen="xbox/error/confirm_delete_gametype_modal_fullscreen" to="none" />
 	<back screen="xbox/error/confirm_join_big_modal_fullscreen" to="none" />
+	<back screen="ui\shell\error\aborting_to_dashboard_please_wait" to="none" />
+	<back screen="ui\shell\error\confirm_delete_gametype_modal_fullscreen" to="none" />
+	<back screen="ui\shell\error\confirm_delete_profile_modal_fullscreen" to="none" />
+	<back screen="ui\shell\error\error_abort_to_dashboard" to="none" />
+	<back screen="ui\shell\error\error_abort_to_dashboard_you_have_no_choice" to="none" />
+	<back screen="ui\shell\error\error_modal_fullscreen" to="none" />
+	<back screen="ui\shell\error\error_nonmodal_fullscreen" to="none" />
+	<back screen="ui\shell\error\warning_saving_file_screen" to="none" />
 	<back screen="ui\shell\main_menu\main_menu" to="none" />
 	<back screen="ui\shell\solo_game\pause_game\pause_game" to="game" />
 	<back screen="ui\shell\solo_game\pause_game\pause_game_split_screen" to="game" />

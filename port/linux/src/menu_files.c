@@ -1293,6 +1293,8 @@ static void read_back(struct reader *reader, const XML_Char **attributes)
 		reader_error(reader, "a <back> needs a screen and where its back action goes");
 	else if (!reader->failed && strcmp(back.to, "game") && strcmp(back.to, "none"))
 		reader_error(reader, "a <back>'s to is game or none");
+	else if (!reader->failed)
+		back.scope = !strcmp(back.to, "game") ? HALO_MENU_BACK_GAME : HALO_MENU_BACK_NONE;
 	GROW(reader, menus->backs, menus->back_count);
 	menus->backs[menus->back_count++] = back;
 }

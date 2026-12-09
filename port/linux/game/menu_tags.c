@@ -1376,7 +1376,7 @@ static void backs_note(struct halo_menus const *menus, boolean own_screens)
 			continue;
 		meta = meta_note(screen);
 		if (meta)
-			meta->back = !strcmp(back->to, "game") ? HALO_MENU_BACK_GAME : HALO_MENU_BACK_NONE;
+			meta->back = back->scope;
 	}
 }
 
