@@ -2647,6 +2647,35 @@ int gpu_metal_async_compiles(void)
 	return async_compiles;
 }
 
+/* a shader that doesn't compile, as one line a log search finds (SHADER COMPILE FAILED): its stage, the
+light paths it takes, a hash of its text (the front end's line for the same failure names its key) and
+the compiler's first error line. Its draws are skipped from then on, so the line is the only sign */
+static void shader_failure_line(MetalShader *record, uint32_t stage, NSString *text, NSError *error)
+{
+	const char *message = error ? error.localizedDescription.UTF8String : "no error text";
+	const char *line = message, *end;
+	uint32_t hash = 2166136261u;
+	const unsigned char *byte;
+
+	/* the first line that names an error, else the first line */
+	for (const char *at = message; at && *at; at = strchr(at, '\n') ? strchr(at, '\n') + 1 : NULL)
+	{
+		if (strncmp(at, "error:", 6) == 0 || strstr(at, ": error:") && (!strchr(at, '\n') ||
+			strstr(at, ": error:") < strchr(at, '\n')))
+		{
+			line = at;
+			break;
+		}
+	}
+	end = strchr(line, '\n');
+	for (byte = (const unsigned char *)text.UTF8String; *byte; byte++)
+		hash = (hash ^ *byte) * 16777619u;
+	platform_log("SHADER COMPILE FAILED: %s shader%s%s%s, text hash 0x%08x: %.*s",
+		stage == GPU_SHADER_VERTEX ? "vertex" : "pixel", record->reads_constants ? " PER_PIXEL_LIGHT" : "",
+		record->traced_light ? " TRACED_LIGHT" : "", record->traced_shadow ? " TRACED_SHADOW" : "", hash,
+		(int)(end ? end - line : (long)strlen(line)), line);
+}
+
 /* a shader's library made into its record: its function (a vertex shader's
 unspecialized one) and what later specializations or variants compile from;
 NO, logged, if it can't be */
@@ -2658,6 +2687,7 @@ static BOOL shader_finish(MetalShader *record, uint32_t stage, NSString *text, i
 			error.localizedDescription.UTF8String);
 	if (!library)
 	{
+		shader_failure_line(record, stage, text, error);
 		platform_log("cannot compile the %s shader:\n%s\n%s", stage == GPU_SHADER_VERTEX ? "vertex" : "pixel",
 			error.localizedDescription.UTF8String, text.UTF8String);
 		GPU_VALIDATION_REPORT(GPU_VALIDATION_SHADER_COMPILE_FAILED, stage << 8 | 1, "Metal: cannot compile a %s shader: %s",

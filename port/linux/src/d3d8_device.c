@@ -5895,6 +5895,11 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	entry->key = *key;
 	source = nv2a_pixel_shader_translate(&shader_dialect, key);
 	entry->shader = source ? gpu_shader_create(pixel_shader_stage(key), source) : 0;
+	/* once per key (the entry keeps the failure): its draws are skipped from now on, so say which key */
+	if (!entry->shader)
+		platform_log("SHADER COMPILE FAILED: pixel key hash 0x%08lx (light_visibility %u, traced_shadow %u, "
+			"point lights %u): %s", hash, (unsigned)key->light_visibility, (unsigned)key->traced_shadow,
+			(unsigned)key->lighting_point_lights, source ? "it does not compile" : "it does not translate");
 	entry->dump_source = shader_dump_pending(source);
 	if (source && debug_settings.dump_shaders && !entry->dump_source)
 		fragment_shader_dump(entry, source);
