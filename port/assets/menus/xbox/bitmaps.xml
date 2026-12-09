@@ -375,7 +375,7 @@
 		<frame png="xbox/art/map_grid_no_art.png" width="130" height="96" x="0" y="0" />
 	</bitmap>
 	<bitmap name="xbox/art/map_grid_shade">
-		<frame png="xbox/art/map_grid_shade.png" width="130" height="28" x="0" y="0" />
+		<frame png="xbox/art/map_grid_shade.png" width="130" height="48" x="0" y="0" />
 	</bitmap>
 	<bitmap name="xbox/bitmaps/row_36/option_bkds">
 		<frame png="pictures/shell/bitmaps/option_bkds__0.png" width="512" height="48" map="ui\shell\bitmaps\option_bkds" index="0" y="-1" />

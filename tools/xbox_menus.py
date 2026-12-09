@@ -1485,8 +1485,11 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
                picture_height=picture.get('height'))
     shade = widget(root, base + '/map_grid_shade', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_LABEL_HEIGHT,
                    bitmap='xbox/art/map_grid_shade')
-    label = widget(root, base + '/map_grid_name', type='text', width=g.MAP_GRID_TILE_WIDTH - 10, height=22,
-                   font=small, color=menu_geometry.TEXT_WHITE.upper().replace('#', '#FF'), text_flags='no_focus_test')
+    # (the name: whole, on one line or wrapped at words onto two, the last at the tile's foot (text_flags "bottom");
+    # a name longer than two lines ends in an ellipsis after its last word that fits: ui_widget.c's fit rule)
+    label = widget(root, base + '/map_grid_name', type='text', width=g.MAP_GRID_TILE_WIDTH - 10,
+                   height=g.MAP_GRID_NAME_HEIGHT, font=small,
+                   color=menu_geometry.TEXT_WHITE.upper().replace('#', '#FF'), text_flags='no_focus_test bottom')
     # (a slot with no map, padding the page: menu_geometry MAP_EMPTY_SLOT_PICTURE, cropped as the map pictures are;
     # the engine sets its frame, halo_ui_map_art.h)
     empty = widget(root, base + '/map_grid_empty', width=g.MAP_GRID_TILE_WIDTH, height=g.MAP_GRID_TILE_HEIGHT,
@@ -1505,7 +1508,7 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
         child(grid, tile.get('name'))
         child(tile, art.get('name'))
         child(tile, shade.get('name'), y=g.MAP_GRID_TILE_HEIGHT - g.MAP_GRID_LABEL_HEIGHT)
-        child(tile, label.get('name'), x=5, y=g.MAP_GRID_TILE_HEIGHT - 24)
+        child(tile, label.get('name'), x=5, y=g.MAP_GRID_TILE_HEIGHT - g.MAP_GRID_NAME_HEIGHT - 4)
         child(tile, bare.get('name'))
         child(tile, empty.get('name'))
     glow = xbox_menu_art.MAP_GRID_GLOW

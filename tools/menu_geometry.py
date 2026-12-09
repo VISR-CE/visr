@@ -301,7 +301,10 @@ MAP_GRID_HEIGHT = MAP_GRID_ROWS * (MAP_GRID_TILE_HEIGHT + MAP_GRID_GAP) - MAP_GR
 # tiles the engine places: every column that can have a part inside the strip's frame while it moves
 MAP_GRID_SLOTS = math.ceil((MAP_GRID_WIDTH + 2 * MAP_GRID_PEEK + MAP_GRID_TILE_WIDTH)
                            / (MAP_GRID_TILE_WIDTH + MAP_GRID_GAP)) * MAP_GRID_ROWS
-MAP_GRID_LABEL_HEIGHT = 28  # the darkened foot of a tile, which its name is drawn over
+# a tile's name: at most MAP_GRID_NAME_LINES lines of the small font (20 units a line), the last at the tile's foot
+MAP_GRID_NAME_LINES = 2
+MAP_GRID_NAME_HEIGHT = MAP_GRID_NAME_LINES * 20
+MAP_GRID_LABEL_HEIGHT = MAP_GRID_NAME_HEIGHT + 8  # the darkened foot of a tile, which its name is drawn over
 MAP_GRID_INFO_Y = MAP_GRID_Y + MAP_GRID_HEIGHT + MAP_GRID_GAP
 # The two "?" pictures, each with its own meaning wherever a map's picture is shown (the tile strip and the server
 # browser; halo_ui_map_art.h says which a place gets): a map that exists but has no picture shows the disc's
