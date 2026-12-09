@@ -125,6 +125,8 @@ TUNING_OFF_HEADSET = {
     'display.presentation_lead',
     # carries the stick's turn on to the presentation time; a measurement switch until input-to-present is measured
     'display.presentation_turn',
+    # shows each frame re-aimed to the newest look; a measurement switch until input-to-present is measured with it
+    'display.turn_warp',
     # the override of smooth motion, which follows the frame rate in force (smooth_motion.h); the SMOOTH MOTION row is gone
     'display.interpolation',
     # a safety switch, on by default; off only to compare with the Xbox's Save and Quit-only writes

@@ -798,7 +798,7 @@ static const struct config_setting config_settings[] =
 		_platform_ios,
 		"With display.turn_warp: the one Metal queue the re-aim's commands go\n"
 		"down. own (the default) is a queue of its own; game is the game's\n"
-		"queue. Only one is ever made per configuration." },
+		"queue. Only one is ever made per configuration.", _tier_derived, "own|game" },
 	{ "debug.texture_idle_seconds", _config_real, "-1.0", "HALO_TEXTURE_IDLE_SECONDS_DEBUG", _environment_value, _platform_all,
 		"Tuning display.texture_idle_seconds live: from 10 up, the seconds a\n"
 		"texture goes undrawn before the cache drops it, in place of the device\n"
