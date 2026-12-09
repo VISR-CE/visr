@@ -13,13 +13,14 @@ written down by name: it is what their widgets do.
 """
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 import pytest
 
 import test_menu_builder_loads as loads
-from probekit import source
+from probekit import cc, source
 
 pytestmark = pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('xcrun'),
                                 reason='needs the Apple toolchain (xcrun)')
@@ -135,17 +136,47 @@ def test_a_walk_that_stops_at_the_screen_fails(tmp_path):
             test_every_settings_screen_that_edits_the_profile_asks_for_a_name(tmp_path)
 
 
-def test_cancelling_the_prompt_leaves_the_hub_up():
-    """pc_menu_screen_open answers NONE while the name is asked (no screen replaces the hub), and ui_widget.c opens
-    nothing for NONE, so the hub widget stays; the question is forgotten when the next root screen opens."""
-    ui = ROOT / 'source/interface/ui_widget.c'
-    text = source.read(ui)
-    open_call = 'long screen_tag = pc_menu_screen_open(tag_index, name, parent == NULL);'
-    assert open_call in text
-    after = text[text.index(open_call):]
-    assert 'tag_index = screen_tag;' in after[:400]
-    assert 'if (tag_index != NONE)' in after[after.index('tag_index = screen_tag;'):][:120]
-    tags_text = source.read(TAGS)
-    assert '? tag_index : NONE' in tags_text and '? replacement : NONE' in tags_text
-    # (the next root screen forgets an unanswered question: tag loads call pc_menu_profile_prompt_end)
-    assert 'pc_menu_profile_prompt_end();' in tags_text
+MENU_FUNCTIONS = ROOT / 'port/linux/game/menu_functions.c'
+
+
+def prompt_probe(tmp_path):
+    """The production prompt functions (menu_functions.c) run against fakes; the probe's own asserts are the test."""
+    text = source.read(MENU_FUNCTIONS)
+    state = text[text.index('static struct\n{\n\tchar screen[256];'):text.index('} profile_prompt;') + len('} profile_prompt;')]
+    production = state + '\n' + '\n'.join(source.function(MENU_FUNCTIONS, name) for name in (
+        'pc_menu_profile_prompt_begin', 'pc_menu_profile_prompt_end', 'pc_menu_profile_prompt_answer'))
+    program = tmp_path / 'profile-prompt.c'
+    program.write_text((ROOT / 'port/ios/tests/profile_prompt_probe.c').read_text().replace('/* PRODUCTION */', production))
+    binary = tmp_path / 'profile-prompt'
+    cc.build([program], output=binary, std='c11', port_stubs=True)
+    return subprocess.run([str(binary)], capture_output=True, text=True)
+
+
+def test_canceling_the_prompt_leaves_the_hub_up(tmp_path):
+    """Canceled, the hub stays (pc_menu_screen_open answers NONE for the screen that asked, the walk above) and the
+    question is forgotten: no profile is made and no screen opens, even for a late answer."""
+    result = prompt_probe(tmp_path)
+    assert result.returncode == 0, result.stdout[-1500:] + result.stderr[-1500:]
+    test_every_settings_screen_that_edits_the_profile_asks_for_a_name(tmp_path)
+
+
+def test_a_cancel_that_opens_the_screen_anyway_fails(tmp_path):
+    with source.mutating(TAGS, 'platform_log("menus: %s edits the profile and the name of a new one could not be asked", name);\n\t\treturn FALSE;',
+                         'platform_log("menus: %s edits the profile and the name of a new one could not be asked", name);\n\t\treturn TRUE;'):
+        with pytest.raises(AssertionError):
+            test_canceling_the_prompt_leaves_the_hub_up(tmp_path)
+
+
+def test_a_prompt_answered_from_another_keyboard_is_ignored(tmp_path):
+    """The probe offers the same text in a buffer of its own: it must answer nothing (the identity check)."""
+    assert prompt_probe(tmp_path).returncode == 0
+
+
+def test_a_prompt_that_takes_any_keyboards_name_fails(tmp_path):
+    with source.mutating(MENU_FUNCTIONS, '|| name != profile_prompt.name)', ')'):
+        assert prompt_probe(tmp_path).returncode != 0
+
+
+def test_a_cancel_that_keeps_the_question_fails(tmp_path):
+    with source.mutating(MENU_FUNCTIONS, "\tprofile_prompt.screen[0] = '\\0';\n}", '}'):
+        assert prompt_probe(tmp_path).returncode != 0
