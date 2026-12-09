@@ -1936,6 +1936,7 @@ int render_interpolation_turn_warp_frame(int made, int first_player, int zoomed)
 			logged_tick = tick;
 	}
 	return reaimed;
+}
 
 int render_interpolation_turn_warp(real *added_yaw, real *added_pitch)
 {
