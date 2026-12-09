@@ -466,6 +466,11 @@ assert MAP_GRID_WIDE_PEEK_FAR >= MAP_GRID_PEEK, "the wide shape's far peek shows
 MAP_GRID_NAME_LINES = 2
 MAP_GRID_NAME_HEIGHT = MAP_GRID_NAME_LINES * 20
 MAP_GRID_LABEL_HEIGHT = MAP_GRID_NAME_HEIGHT + 8  # the darkened foot of a tile, which its name is drawn over
+MAP_GRID_NAME_INSET = 5  # the name's margin from the tile's left and right edges
+MAP_GRID_NAME_FOOT = 4  # the name's last line sits this far above the tile's bottom edge
+# a map with no picture: its name, centered in the tile, in a box of up to two lines with a wider margin
+MAP_GRID_NO_ART_NAME_INSET = 6
+MAP_GRID_NO_ART_NAME_HEIGHT = 48
 MAP_GRID_INFO_Y = MAP_GRID_Y + MAP_GRID_HEIGHT + MAP_GRID_GAP
 # The two "?" pictures, each with its own meaning wherever a map's picture is shown (the tile strip and the server
 # browser; halo_ui_map_art.h says which a place gets): a map that exists but has no picture shows the disc's
