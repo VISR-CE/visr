@@ -28,7 +28,7 @@ from probekit import cc, source
 
 import menu_geometry as g
 import menu_png
-import test_menu_tap_targets
+import test_menu_tap_targets as tap_targets
 import xbox_menu_art
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,7 +178,7 @@ def check_tile_shape(base, prefix, width, slots):
     bitmaps = {b.get('name'): b for root in roots() for b in root.iter('bitmap')}
     size = (str(width), str(g.MAP_GRID_TILE_HEIGHT))
     # every tile is a tap target, so the every-screen sweep holds it to g.MIN_TAP_POINTS at each device's real scale
-    swept = test_menu_tap_targets.tappables()
+    swept = tap_targets.tappables()
     assert all(f'{base}/{prefix}_tile_{slot}' in swept for slot in range(slots))
     for slot in range(slots):
         tile = all_widgets[f'{base}/{prefix}_tile_{slot}']
