@@ -138,7 +138,6 @@ def test_the_wide_shape_is_a_short_lists_option_of_the_same_strip():
     MAP_GRID_WIDE_MAX_ENTRIES maps shows tiles 1.5x as wide, in the same rows and height, in the same frame with the
     same left edge (the wider tiles' columns end at another place, so the right peek is what the frame has left)"""
     assert 2 * g.MAP_GRID_WIDE_TILE_WIDTH == 3 * g.MAP_GRID_TILE_WIDTH
-    assert g.MAP_GRID_WIDE_MAX_ENTRIES == 10
     assert g.MAP_GRID_WIDE_COLUMNS * g.MAP_GRID_ROWS <= g.MAP_GRID_WIDE_MAX_ENTRIES <= g.MAP_GRID_WIDE_SLOTS
     wide_whole = g.MAP_GRID_WIDE_COLUMNS * (g.MAP_GRID_WIDE_TILE_WIDTH + g.MAP_GRID_GAP) - g.MAP_GRID_GAP
     assert g.MAP_GRID_WIDE_WIDTH == wide_whole

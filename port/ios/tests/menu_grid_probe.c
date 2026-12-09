@@ -585,7 +585,8 @@ int main(void)
 	assert(halo_ui_grid_slots(&wide) == MENU_MAP_GRID_WIDE_SLOTS && halo_ui_grid_slots(&map) == MENU_MAP_GRID_SLOTS);
 	assert(halo_ui_map_grid_is_wide(0) && halo_ui_map_grid_is_wide(MENU_MAP_GRID_WIDE_MAX_ENTRIES));
 	assert(!halo_ui_map_grid_is_wide(MENU_MAP_GRID_WIDE_MAX_ENTRIES + 1));
-	assert(halo_ui_map_grid_for(10).tile_width == wide.tile_width && halo_ui_map_grid_for(11).tile_width == map.tile_width);
+	assert(halo_ui_map_grid_for(MENU_MAP_GRID_WIDE_MAX_ENTRIES).tile_width == wide.tile_width &&
+		halo_ui_map_grid_for(MENU_MAP_GRID_WIDE_MAX_ENTRIES + 1).tile_width == map.tile_width);
 
 	/* the map picker's peeks fade out exactly as a carousel's do, and its whole columns end at the lists' edge */
 	assert(map.peek == HALO_UI_CAROUSEL_FADE_WIDTH);
