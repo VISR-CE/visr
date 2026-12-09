@@ -1264,7 +1264,9 @@ struct widget_instance
 	boolean delete_recursion_lock;
 	boolean widget_is_error_dialog;
 	boolean close_if_local_player_controller_present;
-	byte pad17;
+	/* port (was padding): a bar action the screen left out (ui_widget_port_bar_hide), apart from `visible`, which a
+	touch legend also clears for actions it only does not draw */
+	boolean bar_hidden;
 	long creation_time;
 	unsigned long milliseconds_to_auto_close;
 	unsigned long auto_close_fade_time;
@@ -7638,48 +7640,75 @@ void ui_widget_port_bar_caption(
 		caption->parameters.text_box.string_list_index = index;
 }
 
+/* port: a screen's bar action, both its widgets (glyph and caption; either may be missing), by the action's button */
+static void ui_bar_action_widgets(
+	struct widget_instance *screen,
+	short button,
+	struct widget_instance *widgets[2])
+{
+	widgets[0] = ui_bar_action_widget(screen, button, FALSE);
+	widgets[1] = ui_bar_action_widget(screen, button, TRUE);
+}
+
 /* port: an action of a screen's bar shown dimmed while it cannot be used (its glyph and caption), by the action's button */
 void ui_widget_port_bar_dim(
 	struct widget_instance *screen,
 	short button,
 	boolean dim)
 {
-	struct widget_instance *caption = ui_bar_action_widget(screen, button, TRUE);
-	struct widget_instance *glyph = ui_bar_action_widget(screen, button, FALSE);
+	struct widget_instance *widgets[2];
+	long i;
 
-	if (caption)
-		caption->alpha_modifier = dim ? 0.45f : 1.0f;
-	if (glyph)
-		glyph->alpha_modifier = dim ? 0.45f : 1.0f;
+	ui_bar_action_widgets(screen, button, widgets);
+	for (i = 0; i < 2; i++)
+		if (widgets[i])
+			widgets[i]->alpha_modifier = dim ? 0.45f : 1.0f;
 }
 
-/* port: an action of a screen's bar left out while it does not apply (its glyph and caption hidden, so it is not
-drawn and a tap or a click finds nothing, and its button does nothing), by the action's button */
+/* port: an action of a screen's bar left out while it does not apply, on every input: its glyph and caption are not
+drawn, a tap or a click finds nothing, touch's press-and-hold does not offer it and its button does nothing
+(ui_bar_button_hidden), by the action's button */
 void ui_widget_port_bar_hide(
 	struct widget_instance *screen,
 	short button,
 	boolean hide)
 {
-	struct widget_instance *caption = ui_bar_action_widget(screen, button, TRUE);
-	struct widget_instance *glyph = ui_bar_action_widget(screen, button, FALSE);
+	struct widget_instance *widgets[2];
+	long i;
 
-	if (caption)
-		caption->visible = !hide;
-	if (glyph)
-		glyph->visible = !hide;
+	ui_bar_action_widgets(screen, button, widgets);
+	for (i = 0; i < 2; i++)
+		if (widgets[i])
+		{
+			widgets[i]->visible = !hide;
+			widgets[i]->bar_hidden = hide;
+		}
 }
 
-/* port: the event is a button whose bar action on the (shown) screen is hidden (ui_widget_port_bar_hide) */
+/* port: the button's bar action is left out (ui_widget_port_bar_hide): the bar that owns it is the nearest widget,
+from the one whose handler matched up through its parents, with an action on that button, so a handler on a list or
+a row inside the screen is refused like the screen's own */
+static boolean ui_bar_button_hidden(
+	struct widget_instance *widget,
+	short button)
+{
+	for (; widget; widget = widget->parent)
+	{
+		struct widget_instance *action = ui_bar_action_widget(widget, button, FALSE);
+
+		/* a screen not shown has no bar to judge */
+		if (action)
+			return action->bar_hidden && widget->visible;
+	}
+	return FALSE;
+}
+
+/* port: the event is a button whose bar action is left out (ui_bar_button_hidden) */
 static boolean ui_bar_action_hidden(
-	struct widget_instance *screen,
+	struct widget_instance *widget,
 	struct event_record const *event)
 {
-	struct widget_instance *action;
-
-	if (!screen || !screen->visible || !event || event->type != _event_type_button)
-		return FALSE;
-	action = ui_bar_action_widget(screen, event->data.button.index, FALSE);
-	return action && !action->visible;
+	return event && event->type == _event_type_button && ui_bar_button_hidden(widget, event->data.button.index);
 }
 
 /* port: whether a widget, or one inside it, has a handler that does something for the A button (event type 0, the
@@ -8085,7 +8114,7 @@ static void ui_touch_screen_x_scan(
 {
 	long depth;
 
-	if (ui_screen_has_global_x_action(widget, 0))
+	if (ui_screen_has_global_x_action(widget, 0) || ui_bar_button_hidden(widget, _gamepad_analog_button_x))
 		return;
 	for (depth = 0; widget && depth < 8; depth++, widget = widget->focused_child)
 		if (ui_touch_widget_x_scan(widget))
@@ -10319,8 +10348,9 @@ static void widget_instance_render_recursive(
 	if (!widget->visible)
 	{
 		/* touch draws no X legend, so the secondary action (X) is known from the screen's own X button
-		even when it is hidden: its caption widget labels the press-and-hold context menu */
-		if (ui_mouse_noting_targets && widget->parent &&
+		even when it is not drawn: its caption widget labels the press-and-hold context menu; an action the
+		screen left out (bar_hidden) is not offered */
+		if (ui_mouse_noting_targets && widget->parent && !widget->bar_hidden &&
 			ui_mouse_key_button(widget) == _gamepad_analog_button_x && !ui_widget_is_global_x_action(widget))
 		{
 			struct widget_instance *sibling, *caption = NULL;
@@ -10356,7 +10386,7 @@ static void widget_instance_render_recursive(
 			ui_legend_suppressed(widget))
 			ui_touch_back_seen = TRUE;
 		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_x &&
-			!ui_widget_is_global_x_action(widget))
+			!ui_widget_is_global_x_action(widget) && !widget->bar_hidden)
 		{
 			struct widget_instance *caption = NULL;
 
