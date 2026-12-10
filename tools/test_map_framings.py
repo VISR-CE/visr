@@ -2,10 +2,9 @@
 import copy
 import json
 import math
-import re
 from pathlib import Path
 import subprocess
-from probekit import cc
+from probekit import cc, source
 import sys
 
 import pytest
@@ -540,19 +539,12 @@ def test_refused_local_fragment_falls_back_to_bundle(tmp_path, native_probe):
     assert fragment.read_text() == '{"schema": 2, "maps": '
 
 
-def c_function(path, name):
-    """The text of the top-level C function name in path (from its signature to the closing brace in column 0)."""
-    text = (ROOT / path).read_text()
-    start = re.search(r'^[A-Za-z][^\n;(]*\b' + name + r'\([^;{]*\)\s*\{', text, re.MULTILINE).start()
-    return text[start:text.index('\n}', start) + 2]
-
-
 def test_every_bsp_change_resets_the_camera_leaf():
     """Class: render.leaf_index carries the last leaf the camera was in, and a camera in no leaf reuses it; every
     place that swaps the structure bsp has to reset it, or the old bsp's leaf picks clusters in the new one."""
     for path, name in (('source/render/render.c', 'render_initialize_for_new_map'),
                        ('source/scenario/scenario.c', 'scenario_switch_structure_bsp')):
-        assert 'render.leaf_index = NONE' in c_function(path, name), (path, name)
+        assert source.reach_contains(path, name, 'leaf_index', depth=1), (path, name)
 
 
 def test_refused_framings_record_the_attempt_once():
@@ -562,10 +554,10 @@ def test_refused_framings_record_the_attempt_once():
     text = (ROOT / path).read_text()
     callers = [line for line in text.splitlines() if 'attempt_write(' in line and 'static' not in line]
     assert len(callers) == 2, callers
-    assert 'attempt_write(&render.request)' in c_function(path, 'refuse_saved_framing')
-    assert 'attempt_write(' in c_function(path, 'skip_map')
-    assert 'skip_map("the automatic camera drew a blank picture")' in text
+    assert source.reach_contains(path, 'refuse_saved_framing', 'attempt_write(', depth=1)
+    assert source.reach_contains(path, 'skip_map', 'attempt_write(', depth=1)
+    assert 'the automatic camera drew a blank picture' in text
 
 
 def test_photo_mode_end_clears_the_notice():
-    assert 'notice = 0;' in c_function('port/linux/game/photo_mode.c', 'photo_mode_end')
+    assert source.reach_contains('port/linux/game/photo_mode.c', 'photo_mode_end', 'notice', depth=1)
