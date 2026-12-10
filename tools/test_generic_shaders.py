@@ -214,3 +214,27 @@ def test_no_other_uniform_struct_in_shaders():
         for path in folder.iterdir():
             if path.suffix in (".metal", ".h", ".m") and uniforms_struct(path):
                 assert path.resolve() in known, f"{path}: a uniforms struct outside the checked list"
+
+
+def test_translator_shim_copies_every_header_it_compiles():
+    """`translator_shim.sh` builds copies of the translators outside the tree, so a header one of them starts to
+    include has to join its copy list; a missing one stopped `tools/generic_compare` from building at all."""
+    shim = (ROOT / "tools/generic_compare/translator_shim.sh").read_text()
+    copied = set(re.search(r"for name in (.*?); do\n\s*cp ", shim, re.S).group(1).replace("\\", " ").split())
+    src = ROOT / "port/linux/src"
+    pending = [name for name in copied if name.endswith(".c")]
+    seen = set()
+    missing = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for header in re.findall(r'^\s*#\s*include\s+"([^"/]+)"', (src / name).read_text(), re.M):
+            if header == "platform.h":
+                continue  # the shim writes its own
+            if header not in copied:
+                missing.add(f"{name} includes {header}")
+            elif header not in seen:
+                pending.append(header)
+    assert not missing, sorted(missing)

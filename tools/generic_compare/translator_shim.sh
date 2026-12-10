@@ -7,7 +7,7 @@ set -eu
 repo=$1
 out=$2
 mkdir -p "$out/shim/src" "$out/shim/game" "$out/runtime"
-for name in nv2a_psh.c nv2a_vsh.c nv2a_msl.c xgpu_text.c xgpu.h gpu.h gpu_uniforms.h halo_stereo.h depth_decode.h \
+for name in nv2a_psh.c nv2a_vsh.c nv2a_msl.c xgpu_text.c xgpu.h gpu.h gpu_uniforms.h halo_stereo.h depth_decode.h hdr_light.h \
 	traced_shadows_format.h; do
 	cp "$repo/port/linux/src/$name" "$out/shim/src/$name"
 done
