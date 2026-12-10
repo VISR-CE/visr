@@ -115,6 +115,7 @@ void photo_mode_prepare_variant(const char *key) { (void)key; }
 void photo_mode_clear_variant(void) { }
 void dsound_set_capture_mute(int on) { muted = on; }
 void photo_mode_capture_begin(void) { }
+void photo_mode_capture_begin_automatic(void) { }
 static int refuse_framing;
 int photo_mode_capture_state(int *framed, int *revision) { *framed = !refuse_framing; *revision = stub_revision; return 1; }
 

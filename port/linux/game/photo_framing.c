@@ -501,7 +501,7 @@ long photo_framing_view_leaf(const float position[3], const float forward[3],
 	int step, steps = (int)(PHOTO_VIEW_LEAF_REACH / PHOTO_VIEW_LEAF_STEP + 0.5f), i;
 	long leaf = leaf_at(position, context);
 	if (leaf >= 0) return leaf;
-	if (!(length > 1e-6f) || !isfinite(length)) return -1;
+	if (!(length > 1e-6f) || !__builtin_isfinite(length)) return -1;
 	for (step = 1; step <= steps; step++)
 	{
 		for (i = 0; i < 3; i++) point[i] = position[i] + forward[i] / length * PHOTO_VIEW_LEAF_STEP * (float)step;
