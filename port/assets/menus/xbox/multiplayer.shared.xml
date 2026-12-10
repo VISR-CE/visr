@@ -1004,19 +1004,6 @@
 	</widget>
 	<widget name="xbox/main_menu/gametype_select/locked_gametype_icon" controller="1" width="16" height="16" bitmap="xbox/bitmaps/locked_gametype">
 	</widget>
-	<strings name="xbox/main_menu/map_list">
-		<string text="The Pillar of \nAutumn" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_pillar_of_nautumn" />
-		<string text="Halo" id="xbox.multiplayer_shared.xbox_main_menu_map_list.halo" />
-		<string text="The Truth and \nReconciliation" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_truth_and_nreconciliation" />
-		<string text="The Silent \nCartographer" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_silent_ncartographer" />
-		<string text="Assault on the\nControl Room" id="xbox.multiplayer_shared.xbox_main_menu_map_list.assault_on_the_ncontrol_room" />
-		<string text="343 Guilty \nSpark" id="xbox.multiplayer_shared.xbox_main_menu_map_list.343_guilty_nspark" />
-		<string text="The Library" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_library" />
-		<string text="Two Betrayals" id="xbox.multiplayer_shared.xbox_main_menu_map_list.two_betrayals" />
-		<string text="Keyes" id="xbox.multiplayer_shared.xbox_main_menu_map_list.keyes" />
-		<string text="The Maw" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_maw" />
-		<string text="This Level\nUnavailable" id="xbox.multiplayer_shared.xbox_main_menu_map_list.this_level_nunavailable" />
-	</strings>
 	<strings name="xbox/main_menu/quit_select/header_quit_game_prompt">
 		<string text="Are you sure you wish to\nexit Halo?" id="xbox.multiplayer_shared.xbox_main_menu_quit_select_header_quit_game_prompt.are_you_sure_you_wish_to_nexit_halo" />
 		<string text="Quit?" id="xbox.multiplayer_shared.xbox_main_menu_quit_select_header_quit_game_prompt.quit" />
@@ -1046,6 +1033,10 @@
 		<string text="Unknown Level" id="xbox.multiplayer_shared.xbox_main_menu_mp_map_list.unknown_level" />
 		<string text=" " id="xbox.multiplayer_shared.xbox_main_menu_mp_map_list.x" />
 	</strings>
+	<widget name="xbox/main_menu/solo_level_select/replay_level_right_name" type="text" controller="1" left="323" top="115" width="254" height="22" string_list="xbox/main_menu/map_list" string_index="2" font="ui\large_ui" color="#FF2896FF">
+	</widget>
+	<widget name="xbox/main_menu/solo_level_select/replay_level_right_pic" controller="1" left="335" top="142" width="140" height="114" bitmap="xbox/map/ui/shell/bitmaps/sp_levels">
+	</widget>
 	<widget name="xbox/main_menu/solo_level_select/replay_level_right_data" type="text" controller="1" left="336" top="253" width="260" height="136" string_list="xbox/main_menu/solo_level_select/map_data" string_index="2" font="ui\small_ui" color="#FF2896FF">
 	</widget>
 	<strings name="xbox/main_menu/solo_level_select/map_data">
@@ -1061,6 +1052,19 @@
 		<string text="Destroy Halo before \nHalo destroys all life \nin the galaxy." id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.destroy_halo_before_nhalo_destro_4a25ef" />
 		<string text="You cannot play\nthis level... yet!" id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.you_cannot_play_nthis_level_yet" />
 		<string text="You have a game in\nprogress on this\nlevel. Select to\ncontinue your game." id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.you_have_a_game_in_nprogress_on__120622" />
+	</strings>
+	<strings name="xbox/main_menu/map_list">
+		<string text="The Pillar of \nAutumn" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_pillar_of_nautumn" />
+		<string text="Halo" id="xbox.multiplayer_shared.xbox_main_menu_map_list.halo" />
+		<string text="The Truth and \nReconciliation" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_truth_and_nreconciliation" />
+		<string text="The Silent \nCartographer" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_silent_ncartographer" />
+		<string text="Assault on the\nControl Room" id="xbox.multiplayer_shared.xbox_main_menu_map_list.assault_on_the_ncontrol_room" />
+		<string text="343 Guilty \nSpark" id="xbox.multiplayer_shared.xbox_main_menu_map_list.343_guilty_nspark" />
+		<string text="The Library" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_library" />
+		<string text="Two Betrayals" id="xbox.multiplayer_shared.xbox_main_menu_map_list.two_betrayals" />
+		<string text="Keyes" id="xbox.multiplayer_shared.xbox_main_menu_map_list.keyes" />
+		<string text="The Maw" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_maw" />
+		<string text="This Level\nUnavailable" id="xbox.multiplayer_shared.xbox_main_menu_map_list.this_level_nunavailable" />
 	</strings>
 	<strings name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_data">
 		<string text="Splash Splash\nBang Bang\n\n2-8 players" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_mp_map_select_map_data.splash_splash_nbang_bang_n_n2_8_players" />

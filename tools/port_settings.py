@@ -1598,6 +1598,11 @@ def _lobby() -> list:
     # network_game_reset_to_pregame_ui opening it in place of the Xbox's
     # pregame: leaving it goes to the main menu, as the PC version's postgame
     # screens do)
+    # (K12: the strip, the team panels, the roster entries and the button bar
+    # are xbox_menus.py's lobby_layout; nothing on the screen takes the focus.
+    # Left and right move the pressing controller's own player to the other
+    # team; X opens SERVER SETUP with the countdown held, B leaves, Y invites,
+    # A starts: the bar's actions)
     lines = _widget(f"{base}/lobby_screen", [("width", 640), ("height", 480),
                                              ("flags", "pass_unhandled_to_focused_child main_menu_if_no_history"),
                                              ("bitmap", "bitmaps/gradient")],
@@ -1606,78 +1611,16 @@ def _lobby() -> list:
                      '<on event="created" run="net server allow start"/>',
                      '<on event="b" run="port lobby leave" back="true"/>',
                      '<on event="back" run="port lobby leave" back="true"/>',
-                     # (the invite link in the share sheet: Apple builds alone)
-                     '<on event="y" run="port lobby share" platform="apple"/>',
+                     '<on event="left" run="port lobby team left"/>',
+                     '<on event="right" run="port lobby team right"/>',
                      f'<on event="start" run="port lobby join" open="{base}/player_profile_screen" branch="true"/>',
-                     '<child widget="main_menu/new_select/sel_list_desc_bkd"/>',
                      f'<child widget="{base}/lobby_list"/>',
-                     f'<child widget="{base}/header_lobby"/>',
-                     f'<child widget="{base}/lobby_join_help"/>'])
+                     f'<child widget="{base}/header_lobby"/>'])
     lines += _header(f"{base}/header_lobby", f"{base}/header_lobby")
-    lines += _widget(f"{base}/lobby_join_help", [("type", "text"), ("controller", 1), ("left", 355), ("top", 446),
-                                                 ("width", 275), ("height", 24), ("font", "ui\\small_ui"),
-                                                 ("color", "#FF2896FF"), ("align", "right"), ("text_y", 5),
-                                                 ("text_flags", "no_focus_test")], [])
-    # (its rows: any controller's left and right switch its own player's team,
-    # on the rows only, so that they move along the buttons)
-    rows = [f'<child widget="{base}/list_item_{index}" x="20" y="{73 + 30 * index}"/>' for index in range(11)]
+    # (the roster's data functions alone: no rows)
     lines += _widget(f"{base}/lobby_list", [("type", "column_list"), ("width", 640), ("height", 480),
-                                            ("flags", "pass_unhandled_to_focused_child up_down_tabs_children"),
-                                            ("description", f"{base}/lobby_desc")],
-                     ['<data input="net splitscreen prejoin players"/>', '<data input="port lobby update"/>',
-                      *rows,
-                      f'<child widget="{base}/lobby_button_bar" y="414"/>'])
-    for index in range(11):
-        lines += _widget(f"{base}/list_item_{index}",
-                         [("width", 390), ("height", 28),
-                          ("bitmap", "bitmaps/sel_list_item_bkd_top" if index == 0 else "bitmaps/sel_list_item_bkd"),
-                          ("font", "ui\\large_ui"), ("color", "#FF2896FF"), ("align", "center"), ("text_y", 3)],
-                         ['<on event="left right" run="swap player team"/>',
-                          '<child widget="main_menu/new_select/list_item_text" x="25"/>',
-                          '<child widget="main_menu/new_select/list_item_arrows"/>'])
-    lines += _widget(f"{base}/lobby_desc", [("width", 640), ("height", 480)],
-                     ['<child widget="main_menu/current_profile_name"/>',
-                      f'<child widget="{base}/lobby_right_item" x="22" y="2"/>'])
-    lines += _widget(f"{base}/lobby_right_item", [("controller", 1), ("left", 406), ("top", 75), ("width", 162),
-                                                  ("height", 326),
-                                                  ("bitmap", "bitmaps/spinner_list_3_wide_item_background")],
-                     # (a campaign level's picture and name in place of the
-                     # map's, for network co-op: menu_functions.c's
-                     # lobby_map_show)
-                     [f'<child widget="{base}/lobby_map_pic"/>', f'<child widget="{base}/lobby_map_name"/>',
-                      '<child widget="main_menu/solo_level_select/replay_level_right_pic"/>',
-                      '<child widget="main_menu/solo_level_select/replay_level_right_name"/>',
-                      f'<child widget="{base}/lobby_game_data"/>'])
-    lines += _widget(f"{base}/lobby_map_pic", [("controller", 1), ("left", 419), ("top", 87), ("width", 140),
-                                               ("height", 114), ("bitmap", "ui\\shell\\bitmaps\\mp_map_grafix")], [])
-    lines += _widget(f"{base}/lobby_map_name", [("type", "text"), ("controller", 1), ("left", 417), ("top", 204),
-                                                ("width", 146), ("height", 43), ("string_list", "main_menu/mp_map_list"),
-                                                ("font", "ui\\large_ui"), ("color", "#FF2896FF")], [])
-    lines += _widget(f"{base}/lobby_game_data", [("type", "text"), ("controller", 1), ("left", 417), ("top", 250),
-                                                 ("width", 146), ("height", 144), ("font", "ui\\small_ui"),
-                                                 ("color", "#FF2896FF")], [])
-    lines += _widget(f"{base}/lobby_button_bar", [("type", "column_list"), ("width", 640), ("height", 28),
-                                                  ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
-                     # (SWITCH TEAM first: hidden in a game without teams, which
-                     # moves the focus to the first shown, START NOW; at the end
-                     # it traps none)
-                     [f'<child widget="{base}/lobby_button_team" x="120" y="1"/>',
-                      f'<child widget="{base}/lobby_button_start" x="250" y="1"/>',
-                      f'<child widget="{base}/lobby_button_add" x="380" y="1"/>',
-                      f'<child widget="{base}/lobby_button_leave" x="510" y="1"/>'])
-    for key, caption, handlers in (
-        ("add", "ADD PLAYER", ['<on event="a" run="port lobby add player"/>',
-                               '<on event="start" run="port lobby add player"/>']),
-        ("team", "SWITCH TEAM", ['<on event="a" run="swap player team"/>', '<on event="start" run="swap player team"/>']),
-        ("start", "START NOW", ['<on event="a" run="net game speed start"/>',
-                                '<on event="start" run="net game speed start"/>']),
-        ("leave", "LEAVE", ['<on event="a" run="mouse emit back event"/>',
-                            '<on event="start" run="mouse emit back event"/>'])):
-        lines += _widget(f"{base}/lobby_button_{key}", [("type", "text"), ("width", 128), ("height", 24),
-                                                       ("bitmap", "bitmaps/text_button_background"),
-                                                       ("text", caption), ("font", "ui\\small_ui"),
-                                                       ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
-                         handlers + ['<on event="left_mouse" run="mouse emit accept event"/>'])
+                                            ("flags", "no_focused_child")],
+                     ['<data input="net splitscreen prejoin players"/>', '<data input="port lobby update"/>'])
     # a split screen player's profile, chosen as they join the lobby (any
     # controller's presses: Co-op's rows; the host's countdown waits)
     lines += _widget(f"{base}/player_profile_screen", [("width", 640), ("height", 480),
@@ -1715,32 +1658,11 @@ def _lobby() -> list:
                       '<on event="b" run="port lobby preview leave" back="true"/>',
                       '<on event="back" run="port lobby preview leave" back="true"/>',
                       f'<on event="start" run="port lobby preview add" open="{base}/player_profile_screen" branch="true"/>',
-                      '<child widget="main_menu/new_select/sel_list_desc_bkd"/>',
                       f'<child widget="{base}/preview_list"/>',
-                      f'<child widget="{base}/header_lobby"/>',
-                      f'<child widget="{base}/lobby_join_help"/>'])
+                      f'<child widget="{base}/header_lobby"/>'])
     lines += _widget(f"{base}/preview_list", [("type", "column_list"), ("width", 640), ("height", 480),
-                                              ("flags", "pass_unhandled_to_focused_child up_down_tabs_children"),
-                                              ("description", f"{base}/lobby_desc")],
-                     ['<data input="port lobby preview update"/>',
-                      f'<child widget="{base}/preview_status" x="30" y="75"/>',
-                      f'<child widget="{base}/preview_button_bar" y="414"/>'])
-    lines += _widget(f"{base}/preview_status", [("type", "text"), ("controller", 1), ("width", 360), ("height", 300),
-                                                ("font", "ui\\large_ui"), ("color", "#FF2896FF")], [])
-    lines += _widget(f"{base}/preview_button_bar", [("type", "column_list"), ("width", 640), ("height", 28),
-                                                    ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
-                     [f'<child widget="{base}/preview_button_join" x="250" y="1"/>',
-                      f'<child widget="{base}/preview_button_add" x="380" y="1"/>',
-                      f'<child widget="{base}/preview_button_back" x="510" y="1"/>'])
-    for key, caption, run in (("join", "JOIN GAME", "port lobby preview join"),
-                              ("add", "ADD PLAYER", "port lobby add player"),
-                              ("back", "BACK", "mouse emit back event")):
-        lines += _widget(f"{base}/preview_button_{key}", [("type", "text"), ("width", 128), ("height", 24),
-                                                         ("bitmap", "bitmaps/text_button_background"),
-                                                         ("text", caption), ("font", "ui\\small_ui"),
-                                                         ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
-                         [f'<on event="a" run="{run}"/>', f'<on event="start" run="{run}"/>',
-                          '<on event="left_mouse" run="mouse emit accept event"/>'])
+                                              ("flags", "no_focused_child")],
+                     ['<data input="port lobby preview update"/>'])
     return lines
 
 

@@ -64,6 +64,7 @@
 #define MENU_K12_FFA_COLUMN_GAP     9 /* the game lobby (K12) */
 #define MENU_K12_FFA_COLUMN_WIDTH   186 /* the game lobby (K12) */
 #define MENU_K12_ENTRY_POOL         32 /* the game lobby (K12) */
+#define MENU_K12_TAG_POOL           5 /* the game lobby (K12) */
 #define MENU_K12_TAG_WIDTH          34 /* the game lobby (K12) */
 #define MENU_K12_TAG_HEIGHT         14 /* the game lobby (K12) */
 #define MENU_K12_TAG_GAP            6 /* the game lobby (K12) */

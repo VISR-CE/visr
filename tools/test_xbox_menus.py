@@ -239,8 +239,8 @@ def test_multiplayer_files_preserve_pc_wiring_and_widget_names():
                 expected = [(e.get('event'), e.get(key)) for e in original.findall(tag)
                             if e.get(key) != 'gamespy select header']
                 actual = [(e.get('event'), e.get(key)) for e in copied.findall(tag)]
-                if '/lobby/lobby_button_' in name or name.endswith('/lobby/lobby_screen'):
-                    # The distinct shortcuts are checked by the lobby action test.
+                if name.endswith('/lobby/lobby_screen'):
+                    # The lobby's actions are its bar's, checked by the lobby action test.
                     if tag == 'on':
                         continue
                 assert all(item in actual for item in expected), (name, expected, actual)
@@ -1232,21 +1232,67 @@ def test_every_legend_button_has_a_key_and_action():
     assert count > 40
 
 
-def test_lobby_actions_have_distinct_live_shortcuts_and_glyphs():
+def test_lobby_actions_are_the_standard_bar():
     root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
     widgets = {w.get('name').rsplit('/', 1)[-1]: w for w in root.iter('widget')}
-    expected = {'start': 'a', 'team': 'x', 'add': 'y', 'leave': 'b', 'share': 'left_thumb'}
     screen = widgets['lobby_screen']
-    for action, button in expected.items():
-        target = widgets['lobby_button_' + action]
-        assert target.get('type') != 'text', action
-        assert target.find(f'on[@event="{button}"]') is not None, action
-        assert any(c.get('widget').endswith('/' + button + '_butn') for c in target.findall('child'))
-        if action != 'start':  # A acts on the focused button only
-            assert screen.find(f'on[@event="{button}"]') is not None
-    assert len({screen.find(f'on[@event="{b}"]').get('run') for a, b in expected.items() if a != 'start'}) == 4
-    assert not any('/legend/' in c.get('widget') for c in screen.findall('child'))
+    bar = {a.get('slot'): a for a in screen.find('bar').findall('action')}
+    assert {slot: a.get('text') for slot, a in bar.items()} == {
+        'x': 'SETTINGS', 'y': 'INVITE', 'b': 'LEAVE', 'a': 'START GAME'}
+    assert bar['b'].get('scope') == 'back'
+    assert len({a.get('run') for a in bar.values()}) == 4
     assert screen.find('on[@event="start"][@run="port lobby join"]') is not None
+    assert {screen.find(f'on[@event="{e}"]').get('run') for e in ('left', 'right')} == {
+        'port lobby team left', 'port lobby team right'}
+
+
+def test_lobby_k12_roster_fits_its_panels():
+    """K12 (game strip + roster panels): every entry slot the code can place lies inside its panel."""
+    import re
+    header = (ROOT / 'port/linux/include/menu_geometry.h').read_text()
+    k = {m[0]: int(m[1]) for m in re.findall(r'#define MENU_K12_(\w+)\s+\(?(-?\d+)\)?', header)}
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    widgets = {w.get('name').rsplit('/', 1)[-1]: w for w in root.iter('widget')}
+    placed = {c.get('widget').rsplit('/', 1)[-1]: c for c in widgets['lobby_list'].findall('child')}
+    entries = [n for n in widgets if re.fullmatch(r'lobby_entry_\d+', n)]
+    assert len(entries) == k['ENTRY_POOL']
+    for name in entries:
+        entry = widgets[name]
+        assert int(entry.get('height')) == k['ENTRY_HEIGHT']
+        assert {c.get('x') for c in entry.findall('child')} == {str(k['ENTRY_INSET'])}
+    for panel, x in (('lobby_red_panel', k['RED_X']), ('lobby_blue_panel', k['BLUE_X']),
+                     ('lobby_ffa_panel', k['LEFT'])):
+        child, widget = placed[panel], widgets[panel]
+        assert int(child.get('x')) == x, panel
+        bottom = int(child.get('y')) + int(widget.get('height'))
+        assert k['ENTRY_TOP'] + k['ENTRY_ROWS'] * k['ENTRY_PITCH'] <= bottom, panel
+        right = x + int(widget.get('width'))
+        assert right <= 640 - k['LEFT'], panel
+        if panel == 'lobby_ffa_panel':
+            used = k['FFA_COLUMNS'] * k['FFA_COLUMN_WIDTH'] + (k['FFA_COLUMNS'] - 1) * k['FFA_COLUMN_GAP']
+            assert x + used <= right
+        else:
+            assert x + k['TEAM_ENTRY_WIDTH'] <= right
+            assert 2 * k['TEAM_COLUMN_WIDTH'] + k['COLUMN_GAP'] == k['TEAM_ENTRY_WIDTH']
+    tags = [n for n in widgets if re.fullmatch(r'lobby_tag_\d+', n)]
+    assert tags and all(int(widgets[t].get('width')) == k['TAG_WIDTH'] for t in tags)
+    assert all(int(widgets[t].get('height')) == k['TAG_HEIGHT'] for t in tags)
+    for side in ('left', 'right'):
+        # one pointer per side, placed beside the first own entry at run time
+        assert int(widgets[f'lobby_pointer_{side}'].get('width')) == k['POINTER_WIDTH']
+        assert not [n for n in widgets if re.fullmatch(rf'lobby_pointer_{side}_\w+', n)]
+
+
+def test_retired_lobby_roster_is_gone():
+    """The K12 roster replaced the eleven-row lobby list and its button column."""
+    names = {w.get('name').rsplit('/', 1)[-1] for path in (MENUS / 'xbox').glob('*.xml')
+             for w in ET.parse(path).iter('widget')}
+    assert not any(n.startswith(('lobby_button_', 'preview_button_', 'lobby_row_', 'lobby_item_'))
+                   for n in names)
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    for retired in ('LOBBY_ROWS', 'lobby_first', 'lobby_row_text', 'lobby_join_help', 'lobby_game_data'):
+        assert retired not in source, retired
+    assert 'lobby_button_' not in (ROOT / 'source/interface/ui_widget.c').read_text()
 
 
 def test_visible_action_bars_use_glyph_caption_pairs():
@@ -1991,10 +2037,10 @@ def test_legends_share_y_and_spacing(density):
         for button, x, y in items:
             assert (x, y) == (expected[button], 414), f'{name}: {button} legend at {(x, y)}'
     lobby = widgets[f'xbox/{module.MP}/lobby/lobby_list']
-    placed = sorted(module.density_rows(lobby, widgets), key=lambda c: int(c.get('y')))
-    # The roster scrolls; only its visible window must clear the legend.
-    shown = placed[:int(lobby.get('visible_rows', len(placed)))]
-    assert max(int(c.get('y')) + int(widgets[c.get('widget')].get('height')) for c in shown) <= 414, 'lobby: roster overlaps bar'
+    # K12: the strip and roster panels are placed children; every one clears the bar.
+    placed = lobby.findall('child')
+    assert placed, 'lobby: no placed children'
+    assert max(int(c.get('y')) + int(widgets[c.get('widget')].get('height')) for c in placed) <= 414, 'lobby: roster overlaps bar'
 
 
 def test_send_log_keeps_send_action_and_adds_cancel():

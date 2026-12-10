@@ -69,7 +69,8 @@ def test_menus_have_unique_definitions_and_tiled_tap_bands():
                 assert all(int(height) >= 36 for height in heights)
         visible = int(options.get('visible_rows', len(slots)))
         assert slots[0] + visible * pitch <= 414
-    assert seen >= 4
+    # the K12 lobby roster left this set (its entries have their own geometry, tested in test_xbox_menus)
+    assert seen >= 3
 
 
 def test_fixed_settings_fit_and_use_comfortable_tap_bands():

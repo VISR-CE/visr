@@ -354,47 +354,35 @@ add_player = "ADD PLAYER"
 [xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_header_lobby_title]
 game_lobby = "GAME LOBBY"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_add_caption]
-text = "ADD PLAYER"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_blue_title]
+text = "BLUE TEAM"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_leave_caption]
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_ffa_title]
+text = "PLAYERS"
+
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_red_title]
+text = "RED TEAM"
+
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_a]
+text = "START GAME"
+
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_b]
 text = "LEAVE"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_share_caption]
-text = "SHARE"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_x]
+text = "SETTINGS"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_start_caption]
-text = "START NOW"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_team_caption]
-text = "SWITCH TEAM"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_y]
+text = "INVITE"
 
 [xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_help]
 text = "The new player's profile."
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_screen_bar_a]
-text = "SELECT"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_screen_bar_b]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_add]
-text = "ADD PLAYER"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_back]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_add_caption]
-text = "ADD PLAYER"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_back_caption]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_join_caption]
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_screen_bar_a]
 text = "JOIN GAME"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_join]
-text = "JOIN GAME"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_screen_bar_b]
+text = "BACK"
 
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_header_select_map_title]
 select_map = "SELECT MAP"

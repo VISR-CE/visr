@@ -2461,7 +2461,6 @@ Xbox's networking, run by the engine's port entry points
 #define GAMETYPE_ROWS 10
 #define MAXIMUM_GAMETYPES 100
 #define BROWSER_ROWS 15
-#define LOBBY_ROWS 11
 #define TEXT_FIELD_LENGTH 128
 #define PLAYLIST_READ_ONLY_BIT 0x40000000UL
 /* (a key stroke's modifier, as input_xbox.c has them: shift, control) */
@@ -2564,6 +2563,8 @@ struct network_game *network_game_server_get_game(void *server);
 short network_game_client_get_local_machine_index(void);
 short network_game_client_get_seconds_to_game_start(void *client);
 boolean network_player_is_valid(struct network_player *player);
+boolean network_game_client_update_local_player_data(void *client, struct network_player *player);
+int halo_menu_pointer_controls(void);
 boolean playlist_profile_get(long index, struct game_variant *variant);
 boolean playlist_profile_get_display_name(long index, wchar_t *name);
 boolean input_get_key(struct key_stroke *key);
@@ -2629,7 +2630,6 @@ static struct
 	short cooperative_maximum_players_index;
 	boolean cooperative_maximum_players_set;
 	/* the lobby's */
-	short lobby_first;
 	/* the game under way whose lobby is shown before joining it: its key
 	(the client's slot it is in may come to hold another game) */
 	byte preview_key_id[8];
@@ -4020,22 +4020,6 @@ static boolean advertised_in_progress(struct advertised_game *game)
 static short browser_row_index(struct widget_instance *row)
 {
 	return row && !strncmp(row->name, "server_item_", 12) ? (short)(atoi(row->name + 12) - 1) : NONE;
-}
-
-/* a bar of buttons' focus, off one hidden: on its first one shown */
-static void focus_off_hidden(struct widget_instance *bar)
-{
-	struct widget_instance *button;
-
-	for (button = bar && bar->focused_child && !bar->focused_child->visible ? bar->child : NULL; button;
-		button = button->next)
-	{
-		if (button->visible)
-		{
-			focus_child(bar, button);
-			break;
-		}
-	}
 }
 
 /* ---------- chip rows (LAYOUTS.md "chip row"; the rules are halo_ui_chip_row.h's)
@@ -6504,36 +6488,37 @@ static short lobby_player_count;
 time at any size. The roster only: no machine joins. Development builds only (host_development_hooks). */
 static struct network_player lobby_fake_players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 
-static short lobby_fake_players_fill(void)
+static short lobby_fake_players_fill(short start)
 {
 	short count, index;
 
 	if (!host_development_hooks())
-		return 0;
-	count = (short)PIN(config_integer("debug.lobby_fake_players"), 0, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
+		return start;
+	count = (short)PIN(config_integer("debug.lobby_fake_players"), 0, HALO_PORT_MAXIMUM_NETWORK_PLAYERS - start);
 	for (index = 0; index < count; index++)
 	{
-		memset(&lobby_fake_players[index], 0, sizeof(lobby_fake_players[index]));
-		usnprintf(lobby_fake_players[index].name, NUMBEROF(lobby_fake_players[index].name) - 1, L"BOT %d", index + 1);
-		lobby_players[index] = &lobby_fake_players[index];
+		struct network_player *player = &lobby_fake_players[index];
+
+		memset(player, 0, sizeof(*player));
+		usnprintf(player->name, NUMBEROF(player->name) - 1, L"BOT %d", index + 1);
+		/* (alternate teams; no machine, so never drawn as this machine's) */
+		player->team_index = (char)(index % 2);
+		player->machine_index = (char)NONE;
+		lobby_players[start + index] = player;
 	}
-	return count;
+	return (short)(start + count);
 }
 
 /* split screen: up to 4 players on this machine. In the lobby, a controller
 not playing presses START to join ("port lobby join"), then chooses a
-profile (its screen, "port lobby player choose"); ADD PLAYER ("port lobby
-add player") gives one gamepad its own controller first (as it shares
-player 1's: pc_menu_split_players). A player's B leaves the game alone ("port
-lobby leave"; the machine's last leaves it). In game, a player's pause menu's
-QUIT is theirs (the Xbox's "mp game player quit") */
+profile (its screen, "port lobby player choose"). A player's B leaves the
+game alone ("port lobby leave"; the machine's last leaves it). In game, a
+player's pause menu's QUIT is theirs (the Xbox's "mp game player quit") */
 static struct
 {
-	/* ADD PLAYER chosen: one gamepad is the new player's */
-	boolean adding;
 	/* the controller choosing its profile, NONE if none */
 	short controller;
-} lobby_join = { FALSE, NONE };
+} lobby_join = { NONE };
 
 /* the client's player of the controller on this machine, NULL if none */
 static struct network_player *lobby_local_player(short controller)
@@ -6580,53 +6565,29 @@ screen until the game ends). Then one gamepad is its own controller, not
 sharing player 1's with the keyboard */
 unsigned char pc_menu_split_players(void)
 {
-	return player_spawn_count >= 2 || lobby_join.adding || lobby_join.controller != NONE ||
+	return player_spawn_count >= 2 || lobby_join.controller != NONE ||
 		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
-}
-
-/* the lobby's widget that has the focus (the one a press goes to) */
-static struct widget_instance *focused_leaf(struct widget_instance *widget)
-{
-	while (widget->parent)
-		widget = widget->parent;
-	while (widget->focused_child)
-		widget = widget->focused_child;
-	return widget;
 }
 
 /* "port lobby open" (the lobby made, or come back to): no player being added */
 static boolean lobby_join_reset(void)
 {
-	lobby_join.adding = FALSE;
 	lobby_join.controller = NONE;
 	return TRUE;
 }
 
-/* "port lobby add player" (ADD PLAYER): the next START of another controller
-joins (one gamepad leaves the keyboard's controller for its own) */
-static boolean lobby_add_player(void)
-{
-	if (lobby_local_player_count() >= MAXIMUM_LOCAL_PLAYERS)
-		return campaign_fail();
-	lobby_join.adding = TRUE;
-	return TRUE;
-}
-
 /* "port lobby join" (START): a controller not playing joins, choosing its
-profile next (FALSE: no profile screen); a player's START is the focused
-button's */
-static boolean lobby_join_start(struct widget_instance *widget, short controller, boolean *widget_deleted)
+profile next (FALSE: no profile screen); a player's START does nothing */
+static boolean lobby_join_start(short controller)
 {
 	void *client = global_network_game_client_get();
 	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
 	short state_data;
 
 	if (lobby_controller_playing(controller))
-	{
-		ui_widget_port_dispatch_event(focused_leaf(widget), BUTTON_START, controller, widget_deleted);
 		return FALSE;
-	}
-	if (!game || network_game_client_get_state(client, &state_data) != _client_state_pregame)
+	if (!game || network_game_client_get_state(client, &state_data) != _client_state_pregame ||
+		lobby_local_player_count() >= MAXIMUM_LOCAL_PLAYERS)
 		return campaign_fail();
 	if (lobby_player_count >= game->maximum_players)
 	{
@@ -6639,7 +6600,7 @@ static boolean lobby_join_start(struct widget_instance *widget, short controller
 
 /* "port lobby leave" (B): a player leaves the game, the machine's last
 leaving it (TRUE: back from the lobby); a controller not playing cancels
-ADD PLAYER */
+its join */
 static boolean lobby_leave(struct widget_instance *widget, struct event_record *event, short controller,
 	boolean *widget_deleted)
 {
@@ -6697,52 +6658,6 @@ static boolean lobby_player_choose(void)
 	return TRUE;
 }
 
-/* the lobby's line under its players: how another player joins */
-static void lobby_join_help(struct widget_instance *list)
-{
-	struct widget_instance *help = named(screen_of(list), "lobby_join_help", 0);
-	wchar_t const *text = L"";
-	short controller;
-
-	if (lobby_join.adding)
-	{
-		text = L"New player: press START.";
-	}
-	else if (lobby_local_player_count() < MAXIMUM_LOCAL_PLAYERS)
-	{
-		for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS; controller++)
-		{
-			if (input_has_gamepad(controller) && !lobby_controller_playing(controller))
-				text = L"Another controller: START joins.";
-		}
-	}
-	text_set(help, text);
-}
-
-static void lobby_row_text(short row, wchar_t *text)
-{
-	struct network_player *player = lobby_players[multiplayer.lobby_first + row];
-	void *client = global_network_game_client_get();
-	/* (no client when the roster is made up: debug.lobby_fake_players) */
-	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
-	wchar_t name[NUMBEROF(player->name) + 1];
-
-	ustrncpy(name, player->name, NUMBEROF(player->name));
-	name[NUMBEROF(player->name)] = 0;
-	if (game && game->variant.universal_variant.teams)
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s  (%s)", name, player->team_index ? L"BLUE" : L"RED");
-	else
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s", name);
-	/* (this machine's players, when it has more than one: their controllers) */
-	if (client && lobby_local_player_count() >= 2 && (short)player->machine_index == network_game_client_get_local_machine_index())
-	{
-		size_t length = ustrlen(text);
-
-		usnprintf(text + length, ROW_TEXT_LENGTH - 1 - length, L"  [P%d]", player->controller_index + 1);
-	}
-	text[ROW_TEXT_LENGTH - 1] = 0;
-}
-
 /* the lobby's panel's map: its picture and name */
 static void lobby_map_show(struct widget_instance *description, char const *map_name)
 {
@@ -6765,7 +6680,6 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 	/* (a network co-op game's level: its picture and name, sp_levels' and
 	map_list's, in the place of the map's) */
 	visible_set(named(description, "lobby_map_pic", 0), level == NONE);
-	visible_set(named(description, "lobby_map_name", 0), level == NONE);
 	visible_set(named(description, "replay_level_right_pic", 0), level != NONE);
 	visible_set(named(description, "replay_level_right_name", 0), level != NONE);
 	{
@@ -6784,8 +6698,6 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 	}
 	if ((widget = named(description, "lobby_map_pic", 0)) != NULL)
 		widget->animation.current_frame_index = map;
-	if ((widget = named(description, "lobby_map_name", 0)) != NULL)
-		widget->parameters.text_box.string_list_index = map;
 	if (level == NONE)
 		return;
 	if ((widget = named(description, "replay_level_right_pic", 0)) != NULL)
@@ -6794,82 +6706,341 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 		widget->parameters.text_box.string_list_index = level;
 }
 
+/* "port lobby update": the K12 lobby. A game strip (the game's name, its gametype and map, its rules, the map's
+picture; the status and join code at its right) over the roster: a red and a blue panel in a team game, one panel
+of three columns in a free-for-all. A panel's players fill one wide column of 8 entries, then two narrow ones (16 a
+team); this machine's players are drawn as theirs (white, a lit entry, HOST and P1-P4 tags), and a controller that
+could join gets a ghost entry. Every place comes from menu_geometry.h's K12 block */
+enum
+{
+	_lobby_entry_plain,
+	_lobby_entry_own,
+	_lobby_entry_ghost,
+	NUMBER_OF_LOBBY_ENTRY_STATES
+};
+
+/* the entry bitmap's frame for an entry's width (its widths in xbox_menus.py's order: team, team column, free-for-all
+column) and state */
+static short lobby_entry_frame(short width, short state)
+{
+	short width_index = width == MENU_K12_TEAM_ENTRY_WIDTH ? 0 : width == MENU_K12_TEAM_COLUMN_WIDTH ? 1 : 2;
+
+	return (short)(width_index * NUMBER_OF_LOBBY_ENTRY_STATES + state);
+}
+
+/* puts the slot's entry at x, y (the screen's 640x480) at the width, in the state, with the text (cut to fit) */
+static void lobby_entry_place(struct widget_instance *list, short slot, short x, short y, short width, short state,
+	wchar_t const *text)
+{
+	char entry_name[32];
+	wchar_t shown[ROW_TEXT_LENGTH];
+	struct widget_instance *entry, *name, *mine;
+
+	snprintf(entry_name, sizeof(entry_name), "lobby_entry_%d", slot);
+	if ((entry = named(list, entry_name, 0)) == NULL)
+		return;
+	entry->horizontal_offset = x;
+	entry->vertical_offset = y;
+	entry->animation.current_frame_index = lobby_entry_frame(width, state);
+	visible_set(entry, TRUE);
+	name = named(entry, "name", 0);
+	mine = named(entry, "mine", 0);
+	ustrncpy(shown, text, NUMBEROF(shown) - 1);
+	shown[NUMBEROF(shown) - 1] = 0;
+	if (name)
+		ui_widget_port_text_ellipsize_within(name, shown, (short)NUMBEROF(shown),
+			(short)(width - 2 * MENU_K12_ENTRY_INSET));
+	text_set(name, state == _lobby_entry_own ? L"" : shown);
+	text_set(mine, state == _lobby_entry_own ? shown : L"");
+	visible_set(name, state != _lobby_entry_own);
+	visible_set(mine, state == _lobby_entry_own);
+}
+
+/* a panel's nth entry's place and width: one wide column up to 8 entries, then two narrow ones, filled down first
+(a team panel at panel_x); the free-for-all panel's three columns */
+static void lobby_entry_cell(boolean teams, short panel_x, short count, short nth, short *x, short *y, short *width)
+{
+	short row = (short)(nth % MENU_K12_ENTRY_ROWS), column = (short)(nth / MENU_K12_ENTRY_ROWS);
+
+	*y = (short)(MENU_K12_ENTRY_TOP + row * MENU_K12_ENTRY_PITCH);
+	if (!teams)
+	{
+		*width = MENU_K12_FFA_COLUMN_WIDTH;
+		*x = (short)(MENU_K12_LEFT + MENU_K12_ENTRY_INSET + column * (MENU_K12_FFA_COLUMN_WIDTH + MENU_K12_FFA_COLUMN_GAP));
+	}
+	else if (count <= MENU_K12_ENTRY_ROWS)
+	{
+		*width = MENU_K12_TEAM_ENTRY_WIDTH;
+		*x = (short)(panel_x + MENU_K12_ENTRY_INSET);
+	}
+	else
+	{
+		*width = MENU_K12_TEAM_COLUMN_WIDTH;
+		*x = (short)(panel_x + MENU_K12_ENTRY_INSET + column * (MENU_K12_TEAM_COLUMN_WIDTH + MENU_K12_COLUMN_GAP));
+	}
+}
+
+/* shows the tag in the slot as the kth (from the right) at the right end of an entry, with the label */
+static void lobby_tag_place(struct widget_instance *list, short slot, short k, short x, short y, short width,
+	wchar_t const *label)
+{
+	char tag_name[16];
+	struct widget_instance *tag;
+
+	snprintf(tag_name, sizeof(tag_name), "lobby_tag_%d", slot);
+	if ((tag = named(list, tag_name, 0)) == NULL)
+		return;
+	tag->horizontal_offset = (short)(x + width - MENU_K12_TAG_GAP - MENU_K12_TAG_WIDTH * (k + 1) - MENU_K12_TAG_GAP * k);
+	tag->vertical_offset = (short)(y + (MENU_K12_ENTRY_HEIGHT - MENU_K12_TAG_HEIGHT) / 2);
+	text_set(named(tag, "label", 0), label);
+	visible_set(tag, TRUE);
+}
+
+/* shows a pointer beside an own entry in a team game, toward the other team (the team it moves to) */
+static void lobby_pointer_place(struct widget_instance *list, boolean right, short x, short y, short width)
+{
+	struct widget_instance *pointer = named(list, right ? "lobby_pointer_right" : "lobby_pointer_left", 0);
+
+	if (!pointer)
+		return;
+	pointer->horizontal_offset = (short)(right ? x + width + 1 : x - MENU_K12_POINTER_WIDTH - 1);
+	pointer->vertical_offset = (short)(y + (MENU_K12_ENTRY_HEIGHT - MENU_K12_POINTER_HEIGHT) / 2);
+	visible_set(pointer, TRUE);
+}
+
+/* the lobby's roster: its panels, titles, entries, tags, pointers and the ghost entry */
+static void lobby_roster_show(struct widget_instance *list, struct network_game *game)
+{
+	boolean teams = game->variant.universal_variant.teams != 0;
+	short machine_index = network_game_client_get_local_machine_index();
+	short local_count = lobby_local_player_count();
+	boolean pointers = teams && halo_menu_pointer_controls() == 0;
+	short team_count[2] = { 0, 0 }, placed[2] = { 0, 0 }, tags = 0, slot = 0, index, controller;
+	boolean host_tagged = FALSE, ghost = FALSE, left_pointer = FALSE, right_pointer = FALSE;
+	wchar_t title[ROW_TEXT_LENGTH];
+	short cap = teams ? 2 * MENU_K12_ENTRY_ROWS : MENU_K12_FFA_COLUMNS * MENU_K12_ENTRY_ROWS;
+
+	for (index = 0; index < lobby_player_count; index++)
+		team_count[teams && lobby_players[index]->team_index == 1]++;
+	if (local_count < MAXIMUM_LOCAL_PLAYERS)
+	{
+		for (controller = 0; !ghost && controller < MAXIMUM_LOCAL_PLAYERS; controller++)
+			ghost = input_has_gamepad(controller) && !lobby_controller_playing(controller);
+	}
+	visible_set(named(list, "lobby_red_panel", 0), teams);
+	visible_set(named(list, "lobby_blue_panel", 0), teams);
+	visible_set(named(list, "lobby_ffa_panel", 0), !teams);
+	if (teams)
+	{
+		usnprintf(title, NUMBEROF(title) - 1, L"RED TEAM  %d", team_count[0]);
+		title[NUMBEROF(title) - 1] = 0;
+		text_set(named(list, "lobby_red_title", 0), title);
+		usnprintf(title, NUMBEROF(title) - 1, L"BLUE TEAM  %d", team_count[1]);
+		title[NUMBEROF(title) - 1] = 0;
+		text_set(named(list, "lobby_blue_title", 0), title);
+	}
+	else
+	{
+		usnprintf(title, NUMBEROF(title) - 1, L"PLAYERS  %d", team_count[0]);
+		title[NUMBEROF(title) - 1] = 0;
+		text_set(named(list, "lobby_ffa_title", 0), title);
+	}
+	for (index = 0; index < lobby_player_count && slot < MENU_K12_ENTRY_POOL; index++)
+	{
+		struct network_player *player = lobby_players[index];
+		short team = (short)(teams && player->team_index == 1);
+		short panel_x = team ? MENU_K12_BLUE_X : MENU_K12_RED_X;
+		/* (a ghost entry counts in its panel's columns: red's in a team game) */
+		short count = (short)(team_count[team] + (ghost && team == 0 ? 1 : 0));
+		boolean own = machine_index != NONE && (short)player->machine_index == machine_index;
+		wchar_t name[NUMBEROF(player->name) + 1];
+		short x, y, width;
+
+		if (placed[team] >= cap)
+			continue;
+		lobby_entry_cell(teams, panel_x, count, placed[team]++, &x, &y, &width);
+		ustrncpy(name, player->name, NUMBEROF(name) - 1);
+		name[NUMBEROF(name) - 1] = 0;
+		lobby_entry_place(list, slot++, x, y, width, own ? _lobby_entry_own : _lobby_entry_plain, name);
+		if (!own)
+			continue;
+		{
+			short k = 0;
+
+			if (!host_tagged && global_network_game_server_get() && tags < MENU_K12_TAG_POOL)
+			{
+				lobby_tag_place(list, tags++, k++, x, y, width, L"HOST");
+				host_tagged = TRUE;
+			}
+			if (local_count >= 2 && tags < MENU_K12_TAG_POOL)
+			{
+				wchar_t label[4];
+
+				usnprintf(label, NUMBEROF(label) - 1, L"P%d", (int)player->controller_index + 1);
+				label[NUMBEROF(label) - 1] = 0;
+				lobby_tag_place(list, tags++, k, x, y, width, label);
+			}
+		}
+		if (pointers && !team && !right_pointer)
+		{
+			lobby_pointer_place(list, TRUE, x, y, width);
+			right_pointer = TRUE;
+		}
+		else if (pointers && team && !left_pointer)
+		{
+			lobby_pointer_place(list, FALSE, x, y, width);
+			left_pointer = TRUE;
+		}
+	}
+	if (ghost && slot < MENU_K12_ENTRY_POOL && placed[0] < cap)
+	{
+		short x, y, width;
+
+		lobby_entry_cell(teams, MENU_K12_RED_X, (short)(team_count[0] + 1), placed[0]++, &x, &y, &width);
+		lobby_entry_place(list, slot++, x, y, width, _lobby_entry_ghost, L"Press START to join");
+	}
+	for (; slot < MENU_K12_ENTRY_POOL; slot++)
+	{
+		char entry_name[32];
+
+		snprintf(entry_name, sizeof(entry_name), "lobby_entry_%d", slot);
+		visible_set(named(list, entry_name, 0), FALSE);
+	}
+	for (; tags < MENU_K12_TAG_POOL; tags++)
+	{
+		char tag_name[16];
+
+		snprintf(tag_name, sizeof(tag_name), "lobby_tag_%d", tags);
+		visible_set(named(list, tag_name, 0), FALSE);
+	}
+	if (!right_pointer)
+		visible_set(named(list, "lobby_pointer_right", 0), FALSE);
+	if (!left_pointer)
+		visible_set(named(list, "lobby_pointer_left", 0), FALSE);
+}
+
 /* "port lobby update" */
 static void lobby_update(struct widget_instance *list)
 {
-	struct widget_instance *description = list->parameters.list.extended_description;
+	struct widget_instance *screen = screen_of(list);
 	void *client = global_network_game_client_get();
 	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
 	short state_data, state = client ? network_game_client_get_state(client, &state_data) : NONE;
+	boolean ready = game != NULL && state >= _client_state_pregame;
+	boolean host = global_network_game_server_get() != NULL;
 	wchar_t text[LOBBY_TEXT_LENGTH];
+	char code[16];
 	short index;
+	static char const *const game_widgets[] = { "lobby_strip", "lobby_name", "lobby_mode", "lobby_rules",
+		"lobby_map_pic", "replay_level_right_pic", "lobby_red_panel", "lobby_blue_panel", "lobby_ffa_panel" };
 
 	lobby_player_count = 0;
-	for (index = 0; game && state >= _client_state_pregame && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; ready && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 	{
 		if (network_player_is_valid(&game->players[index]))
 			lobby_players[lobby_player_count++] = &game->players[index];
 	}
+	lobby_player_count = lobby_fake_players_fill(lobby_player_count);
+	/* (SETTINGS comes with the lobby settings screen; a client neither invites nor starts) */
+	ui_widget_port_bar_hide(screen, _gamepad_analog_button_x, TRUE);
+	ui_widget_port_bar_hide(screen, _gamepad_analog_button_y, !host);
+	ui_widget_port_bar_hide(screen, _gamepad_analog_button_a, !host);
+	visible_set(named(list, "lobby_arrow", 0), FALSE);
+	if (!ready)
 	{
-		short fake = lobby_fake_players_fill();
+		for (index = 0; index < (short)NUMBEROF(game_widgets); index++)
+			visible_set(named(list, game_widgets[index], 0), FALSE);
+		for (index = 0; index < MENU_K12_ENTRY_POOL; index++)
+		{
+			char entry_name[32];
 
-		if (fake > 0)
-			lobby_player_count = fake;
-	}
-	list_scroll(list, &multiplayer.lobby_first, lobby_player_count, LOBBY_ROWS);
-	if (multiplayer.lobby_first > MAX(0, lobby_player_count - LOBBY_ROWS))
-		multiplayer.lobby_first = (short)MAX(0, lobby_player_count - LOBBY_ROWS);
-	rows_update(list, (short)MIN(lobby_player_count, LOBBY_ROWS), lobby_row_text);
-	lobby_join_help(list);
-	visible_set(named(list, "lobby_button_team", 0), game && game->variant.universal_variant.teams);
-	/* (the buttons' focus, off Switch Team when it is hidden) */
-	focus_off_hidden(named(list, "lobby_button_bar", 0));
-	visible_set(named(description, "lobby_right_item", 0), game != NULL && state >= _client_state_pregame);
-	if (!game || state < _client_state_pregame)
-	{
-		profile_name_show(description);
+			snprintf(entry_name, sizeof(entry_name), "lobby_entry_%d", index);
+			visible_set(named(list, entry_name, 0), FALSE);
+		}
+		for (index = 0; index < MENU_K12_TAG_POOL; index++)
+		{
+			char tag_name[16];
+
+			snprintf(tag_name, sizeof(tag_name), "lobby_tag_%d", index);
+			visible_set(named(list, tag_name, 0), FALSE);
+		}
+		visible_set(named(list, "lobby_pointer_left", 0), FALSE);
+		visible_set(named(list, "lobby_pointer_right", 0), FALSE);
+		visible_set(named(list, "lobby_code", 0), FALSE);
+		text_set(named(list, "lobby_status", 0), L"Connected to the host: waiting for its game...");
 		return;
 	}
-	lobby_map_show(description, game->map.name);
+	for (index = 0; index < 4; index++)
+		visible_set(named(list, game_widgets[index], 0), TRUE);
+	lobby_map_show(list, game->map.name);
 	{
-		short seconds = network_game_client_get_seconds_to_game_start(client);
-		char code[16];
 		wchar_t gametype[NUMBEROF(game->variant.human_readable_game_description) + 1];
+		wchar_t map[ROW_TEXT_LENGTH];
 
 		ustrncpy(gametype, game->variant.human_readable_game_description, NUMBEROF(gametype) - 1);
 		gametype[NUMBEROF(gametype) - 1] = 0;
-		usnprintf(text, NUMBEROF(text) - 1, L"%s\r\n%s\r\n%d of %d players\r\n\r\n%s", gametype,
-			engine_names[PIN(game->variant.game_engine_index, 0, 5)], lobby_player_count, game->maximum_players,
-			seconds > 0 ? L"Starting in:" : game->machine_count < 2 ? L"Waiting for players" : L"");
+		text_set(named(list, "lobby_name", 0), gametype);
+		map[0] = 0;
+		map_display_name(game->map.name, map);
+		usnprintf(text, NUMBEROF(text) - 1, L"%s \x00B7 %s", engine_names[PIN(game->variant.game_engine_index, 0, 5)],
+			map);
 		text[NUMBEROF(text) - 1] = 0;
-		if (seconds > 0)
-		{
-			size_t length = ustrlen(text);
-
-			usnprintf(text + length, NUMBEROF(text) - 1 - length, L" %d", seconds);
-		}
-		/* (the join code, which friends type under Join Game > Direct Link,
-		on a line of its own: after "Join code: " the panel cuts its last
-		character off, and it has room for two lines after the countdown's.
-		The invite link is still on the clipboard where there is one, but an
-		Apple TV has none to paste from. An invite reaches no one without a
-		broker: said in the same two lines, until one is reached) */
-		if (global_network_game_server_get() && p2p_host_code(code, sizeof(code)) &&
-			p2p_servers_status() == HALO_INTERNET_SERVERS_UNREACHABLE)
-		{
-			size_t length = ustrlen(text);
-
-			usnprintf(text + length, NUMBEROF(text) - 1 - length, L"\r\nNo matchmaking servers:\r\ninvites won't work");
-		}
-		else if (global_network_game_server_get() && p2p_host_code(code, sizeof(code)))
-		{
-			size_t length = ustrlen(text);
-
-			usnprintf(text + length, NUMBEROF(text) - 1 - length, L"\r\nJoin code:\r\n%hs", code);
-		}
-		text_set_length(named(description, "lobby_game_data", 0), text, LOBBY_TEXT_LENGTH);
+		text_set_length(named(list, "lobby_mode", 0), text, LOBBY_TEXT_LENGTH);
+		usnprintf(text, NUMBEROF(text) - 1, L"%s \x00B7 %d of %d players",
+			game->variant.universal_variant.teams ? L"Teams" : L"Free for all", lobby_player_count,
+			game->maximum_players);
+		text[NUMBEROF(text) - 1] = 0;
+		text_set_length(named(list, "lobby_rules", 0), text, LOBBY_TEXT_LENGTH);
 	}
-	profile_name_show(description);
+	{
+		short seconds = network_game_client_get_seconds_to_game_start(client);
+
+		if (seconds > 0)
+			usnprintf(text, NUMBEROF(text) - 1, L"Starting in %d", seconds);
+		else
+			usnprintf(text, NUMBEROF(text) - 1, L"%s", game->machine_count < 2 ? L"Waiting for players" :
+				L"Waiting for the host");
+		text[NUMBEROF(text) - 1] = 0;
+		text_set_length(named(list, "lobby_status", 0), text, LOBBY_TEXT_LENGTH);
+	}
+	/* (the join code, which friends type under Join Game > Direct Link; an invite reaches no one without a broker,
+	said in its place until one is reached) */
+	if (host && p2p_host_code(code, sizeof(code)))
+	{
+		if (p2p_servers_status() == HALO_INTERNET_SERVERS_UNREACHABLE)
+			usnprintf(text, NUMBEROF(text) - 1, L"No matchmaking servers: invites won't work");
+		else
+			usnprintf(text, NUMBEROF(text) - 1, L"JOIN CODE %hs", code);
+		text[NUMBEROF(text) - 1] = 0;
+		text_set_length(named(list, "lobby_code", 0), text, LOBBY_TEXT_LENGTH);
+		visible_set(named(list, "lobby_code", 0), TRUE);
+	}
+	else
+		visible_set(named(list, "lobby_code", 0), FALSE);
+	lobby_roster_show(list, game);
+}
+
+/* "port lobby team left" / "port lobby team right": the controller's player moves to the red (0) or blue (1) team */
+static boolean lobby_team_set(short controller, short team)
+{
+	struct network_player *player = lobby_local_player(controller);
+	struct network_player copy;
+
+	if (!player)
+		return FALSE;
+	copy = *player;
+	copy.team_index = (char)team;
+	if (!network_game_client_update_local_player_data(global_network_game_client_get(), &copy))
+		platform_log("menus: lobby: failed to update controller %d's team", controller);
+	return TRUE;
+}
+
+/* "port lobby settings": the lobby settings screen is not built yet; the bar hides X until it is */
+static boolean lobby_settings(struct widget_instance *widget, boolean *widget_deleted)
+{
+	(void)widget;
+	(void)widget_deleted;
+	return FALSE;
 }
 
 /* ---- an in-progress game's lobby, before joining it (Direct Link and
@@ -6897,85 +7068,55 @@ static struct advertised_game *preview_game(void)
 	return NULL;
 }
 
-/* the preview's status's end: the players joining from here, when there
-are more than one (split screen) */
-static void preview_players_text(wchar_t *text, short size)
-{
-	short controller;
-	size_t length;
-
-	if (lobby_local_player_count() < 2)
-		return;
-	length = ustrlen(text);
-	usnprintf(text + length, size - 1 - length, L"\r\n\r\nJoining from here:");
-	for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS; controller++)
-	{
-		struct player_profile profile;
-		wchar_t name[NUMBEROF(profile.player_name) + 1];
-
-		if (!player_ui_local_player_wants_to_play_multiplayer(controller))
-			continue;
-		player_ui_get_active_player_profile(controller, &profile);
-		ustrncpy(name, profile.player_name, NUMBEROF(profile.player_name));
-		name[NUMBEROF(profile.player_name)] = 0;
-		text[size - 1] = 0;
-		length = ustrlen(text);
-		usnprintf(text + length, size - 1 - length, L"\r\n%s  [P%d]", name, controller + 1);
-	}
-	text[size - 1] = 0;
-}
-
-/* "port lobby preview update" */
+/* "port lobby preview update": the strip only (the players' names come
+with joining) */
 static void preview_update(struct widget_instance *list)
 {
-	struct widget_instance *description = list->parameters.list.extended_description;
 	struct advertised_game *game = preview_game();
-	boolean valid = game != NULL;
-	wchar_t text[LOBBY_TEXT_LENGTH], name[NUMBEROF(game->game_name) + 1];
+	wchar_t text[LOBBY_TEXT_LENGTH];
 
-	visible_set(named(description, "lobby_right_item", 0), valid);
-	if (valid)
+	if (game)
 	{
-		wchar_t type[ROW_TEXT_LENGTH];
+		wchar_t type[ROW_TEXT_LENGTH], map[ROW_TEXT_LENGTH];
 
-		lobby_map_show(description, game->map_name);
-
+		lobby_map_show(list, game->map_name);
+		ustrncpy(text, game->game_name, NUMBEROF(game->game_name));
+		text[NUMBEROF(game->game_name)] = 0;
+		text_set_length(named(list, "preview_name", 0), text, LOBBY_TEXT_LENGTH);
 		advertised_game_type_text(game, type, NUMBEROF(type));
-		usnprintf(text, NUMBEROF(text) - 1, L"%s\r\n%d of %d players\r\non %d machine%s", type,
+		map_display_name(game->map_name, map);
+		usnprintf(text, NUMBEROF(text) - 1, L"%s · %s", type, map);
+		text[NUMBEROF(text) - 1] = 0;
+		text_set_length(named(list, "preview_mode", 0), text, LOBBY_TEXT_LENGTH);
+		usnprintf(text, NUMBEROF(text) - 1, L"%d of %d players, on %d machine%s",
 			game->player_count, game->maximum_player_count, game->machine_count,
 			game->machine_count == 1 ? L"" : L"s");
 		text[NUMBEROF(text) - 1] = 0;
-		text_set_length(named(description, "lobby_game_data", 0), text, LOBBY_TEXT_LENGTH);
-		ustrncpy(name, game->game_name, NUMBEROF(game->game_name));
-		name[NUMBEROF(game->game_name)] = 0;
-		/* (the text box does not wrap: lines of up to 28 characters) */
-		usnprintf(text, NUMBEROF(text) - 1, L"%s\r\n\r\nThis game has already\r\nstarted.\r\n\r\n%s", name,
-			game->open ? L"Select JOIN GAME\r\nto jump in." :
-			L"It cannot be joined now:\r\nit is loading, over or full.");
-		text[NUMBEROF(text) - 1] = 0;
-		preview_players_text(text, NUMBEROF(text));
+		text_set_length(named(list, "preview_rules", 0), text, LOBBY_TEXT_LENGTH);
+		usnprintf(text, NUMBEROF(text) - 1, L"%s",
+			game->open ? L"Ready to join" : L"Can't join: it is loading, over or full");
 	}
 	else
+	{
+		text_set_length(named(list, "preview_name", 0), L"", LOBBY_TEXT_LENGTH);
+		text_set_length(named(list, "preview_mode", 0), L"", LOBBY_TEXT_LENGTH);
+		text_set_length(named(list, "preview_rules", 0), L"", LOBBY_TEXT_LENGTH);
 		usnprintf(text, NUMBEROF(text) - 1, L"The game is gone.");
+	}
 	text[NUMBEROF(text) - 1] = 0;
 	text_set_length(named(list, "preview_status", 0), text, LOBBY_TEXT_LENGTH);
-	lobby_join_help(list);
-	profile_name_show(description);
+	ui_widget_port_bar_dim(screen_of(list), _gamepad_analog_button_a, !game || !game->open);
 }
 
 /* "port lobby preview add" (START): as the lobby's ("port lobby join"), a
-controller not joining chooses its profile, to join with the others; a
-joining player's START is the focused button's */
-static boolean preview_add(struct widget_instance *widget, short controller, boolean *widget_deleted)
+controller not joining chooses its profile, to join with the others */
+static boolean preview_add(short controller)
 {
 	struct advertised_game *game = preview_game();
 	short count = lobby_local_player_count();
 
 	if (lobby_controller_playing(controller))
-	{
-		ui_widget_port_dispatch_event(focused_leaf(widget), BUTTON_START, controller, widget_deleted);
 		return FALSE;
-	}
 	if (!game || !game->open || count >= MAXIMUM_LOCAL_PLAYERS)
 		return campaign_fail();
 	if (game->player_count + count >= game->maximum_player_count)
@@ -6988,15 +7129,16 @@ static boolean preview_add(struct widget_instance *widget, short controller, boo
 }
 
 /* "port lobby preview leave" (B): a joining player stays out, the last of
-them backing out (TRUE); a controller not joining cancels ADD PLAYER, else
-backs out for them all (the game is not joined yet: none is kept here) */
+them backing out (TRUE); a controller not joining cancels a profile pick
+under way, else backs out for them all (the game is not joined yet: none
+is kept here) */
 static boolean preview_leave(short controller)
 {
 	short index;
 
 	if (!lobby_controller_playing(controller))
 	{
-		if (lobby_join.adding)
+		if (lobby_join.controller != NONE)
 		{
 			lobby_join_reset();
 			return FALSE;
@@ -8330,13 +8472,21 @@ boolean pc_menu_event_function_invoke(
 		{
 			return lobby_join_reset();
 		}
-		else if (!strcmp(name, "port lobby add player"))
-		{
-			return lobby_add_player();
-		}
 		else if (!strcmp(name, "port lobby join"))
 		{
-			return lobby_join_start(widget, controller, widget_deleted);
+			return lobby_join_start(controller);
+		}
+		else if (!strcmp(name, "port lobby team left"))
+		{
+			return lobby_team_set(controller, 0);
+		}
+		else if (!strcmp(name, "port lobby team right"))
+		{
+			return lobby_team_set(controller, 1);
+		}
+		else if (!strcmp(name, "port lobby settings"))
+		{
+			return lobby_settings(widget, widget_deleted);
 		}
 		else if (!strcmp(name, "port lobby leave"))
 		{
@@ -8352,7 +8502,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "port lobby preview add"))
 		{
-			return preview_add(widget, controller, widget_deleted);
+			return preview_add(controller);
 		}
 		else if (!strcmp(name, "port lobby preview leave"))
 		{
