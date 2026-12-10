@@ -82,6 +82,15 @@ def fuzz_key(rng):
                        rng.randrange(4), 0, coverage)
 
 
+def base_key(data):
+    """A key's base bytes, or None for a key with an extended field set: the game compiles those from source and
+    never asks the library for them (`shader_library_wanted`), so there is nothing to compare. A base key may
+    arrive at its full size with the extended fields zero."""
+    if any(data[KEY_SIZE:]):
+        return None
+    return bytes(data[:KEY_SIZE])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("repo", type=Path)
@@ -116,8 +125,13 @@ def main():
             add(path.read_bytes()[:KEY_SIZE].hex(), "corpus")
     sys.path.insert(0, str(arguments.repo / "tools"))
     import shader_fixture_keys
+    extended = 0
     for name, data in shader_fixture_keys.keys().items():
-        add(data.hex(), "fixture")
+        base = base_key(data)
+        if base is None:
+            extended += 1
+        else:
+            add(base.hex(), "fixture")
     rng = random.Random(20261203)
     for _ in range(arguments.fuzz):
         add(fuzz_key(rng).hex(), "fuzz")
@@ -126,7 +140,7 @@ def main():
         for mask in [0] + sorted(exact.get(key_hex, ())):
             lines.append(f"{names[key_hex]} {key_hex} {mask} {','.join(labels)}")
     arguments.out.write_text("\n".join(lines) + "\n")
-    print(f"cases: {len(sets)} keys, {len(lines)} cases")
+    print(f"cases: {len(sets)} keys, {len(lines)} cases; {extended} fixture keys with extended fields left out")
 
 
 if __name__ == "__main__":

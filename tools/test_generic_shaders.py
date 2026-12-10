@@ -238,3 +238,28 @@ def test_translator_shim_copies_every_header_it_compiles():
             elif header not in seen:
                 pending.append(header)
     assert not missing, sorted(missing)
+
+
+def test_compare_cases_take_every_fixture_key_size(tmp_path):
+    """The key-size class: the fixture set holds base keys and full-size keys with extended fields. The comparison's
+    case list has to build from all of them: base bytes for a key without extended fields, and no case for a key
+    with one, which the game never sends to the library. A size the list refused stopped the comparison before it
+    drew anything."""
+    import subprocess
+    import sys
+
+    sys.path.insert(0, str(ROOT / "tools"))
+    sys.path.insert(0, str(ROOT / "tools/generic_compare"))
+    import cases
+    import shader_fixture_keys
+
+    fixtures = shader_fixture_keys.keys()
+    covered = {cases.base_key(data).hex() for data in fixtures.values() if cases.base_key(data) is not None}
+    assert covered and all(len(key) == 2 * cases.KEY_SIZE for key in covered)
+    assert cases.base_key(bytes(cases.KEY_SIZE) + b"\x01" + bytes(23)) is None
+    assert cases.base_key(bytes(cases.KEY_SIZE + 24)) == bytes(cases.KEY_SIZE)
+    out = tmp_path / "cases.txt"
+    subprocess.run([sys.executable, str(ROOT / "tools/generic_compare/cases.py"), str(ROOT), str(out), "--fuzz", "0"],
+                   check=True)
+    listed = {line.split()[1] for line in out.read_text().splitlines() if "fixture" in line.split()[3]}
+    assert listed == covered
