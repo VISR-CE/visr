@@ -146,8 +146,78 @@ static void bmp_round_trip(void)
 			((uint32_t)src[i * 4 + 1] << 8) | src[i * 4]));
 }
 
+static void fill(uint8_t *bgra, size_t pixels, uint8_t b, uint8_t g, uint8_t r)
+{
+	size_t i;
+
+	for (i = 0; i < pixels; i++)
+	{
+		bgra[i * 4] = b;
+		bgra[i * 4 + 1] = g;
+		bgra[i * 4 + 2] = r;
+		bgra[i * 4 + 3] = 255;
+	}
+}
+
+static void blank_pictures(void)
+{
+	enum { W = 64, H = 32, STRIDE = W * 4 + 16 };
+	static uint8_t bgra[STRIDE * H];
+	size_t y;
+
+	memset(bgra, 0, sizeof(bgra));
+	assert(map_pictures_blank(bgra, W, H, STRIDE));
+	/* a framing that draws nothing measured 1.0: still blank */
+	for (y = 0; y < H; y++) fill(bgra + y * STRIDE, W, 1, 1, 1);
+	assert(map_pictures_blank(bgra, W, H, STRIDE));
+	/* the darkest real built-in picture (a50) measured 11.2: not blank */
+	for (y = 0; y < H; y++) fill(bgra + y * STRIDE, W, 11, 11, 11);
+	assert(!map_pictures_blank(bgra, W, H, STRIDE));
+	/* black with a few bright pixels (a lit doorway): not blank */
+	memset(bgra, 0, sizeof(bgra));
+	for (y = 0; y < 4; y++) fill(bgra + y * STRIDE, 16, 255, 255, 255);
+	assert(!map_pictures_blank(bgra, W, H, STRIDE));
+	/* padding past the row is not read */
+	memset(bgra, 255, sizeof(bgra));
+	for (y = 0; y < H; y++) fill(bgra + y * STRIDE, W, 0, 0, 0);
+	assert(map_pictures_blank(bgra, W, H, STRIDE));
+	assert(!map_pictures_blank(NULL, W, H, STRIDE));
+	assert(!map_pictures_blank(bgra, 0, H, STRIDE));
+	assert(!map_pictures_blank(bgra, W, 0, STRIDE));
+	assert(!map_pictures_blank(bgra, W, H, W * 4 - 1));
+}
+
+/* the class: any curated framing whose render is black is refused and the map takes the automatic camera,
+   like a framing that fails the leaf test; an automatic render is never refused */
+static void black_render_falls_back(void)
+{
+	enum { W = 32, H = 16 };
+	static uint8_t black[W * H * 4];
+	struct map_pictures_metadata metadata;
+
+	memset(black, 0, sizeof(black));
+	memset(&metadata, 0, sizeof(metadata));
+	metadata.framing = MAP_PICTURES_CURATED;
+	metadata.framing_revision = 4;
+	metadata.framing_hash = 0x1234;
+	metadata.auto_version = 0;
+	assert(map_pictures_render_refused(&metadata, black, W, H, W * 4));
+	map_pictures_fall_back_to_auto(&metadata, 3);
+	assert(metadata.framing == MAP_PICTURES_AUTO);
+	assert(metadata.framing_revision == 0 && metadata.framing_hash == 0);
+	assert(metadata.auto_version == 3);
+	assert(!map_pictures_render_refused(&metadata, black, W, H, W * 4));
+	assert(!map_pictures_render_refused(NULL, black, W, H, W * 4));
+	/* falling back again leaves the automatic metadata alone */
+	map_pictures_fall_back_to_auto(&metadata, 7);
+	assert(metadata.auto_version == 3);
+	map_pictures_fall_back_to_auto(NULL, 3);
+}
+
 int main(void)
 {
+	blank_pictures();
+	black_render_falls_back();
 	crop_rows();
 	colors_and_split();
 	sampling_and_stride();

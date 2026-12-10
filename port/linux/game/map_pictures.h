@@ -47,6 +47,9 @@ int map_pictures_meta_parse(const char *json, size_t length, struct map_pictures
 characters) stands for the file and nothing is read. */
 int map_pictures_hash_known(const char *stamp, const char *known_stamp, const char *known_hash);
 int map_pictures_is_stale(const struct map_pictures_metadata *cached, const struct map_pictures_request *wanted);
+/* A curated framing the capture refused (outside the map, or a blank picture) falls back to the automatic camera:
+   the metadata becomes auto:<auto_version> with no framing revision or hash. Other metadata is left as it is. */
+void map_pictures_fall_back_to_auto(struct map_pictures_metadata *metadata, uint32_t auto_version);
 /* root is trusted. The key becomes one percent-encoded component; no I/O. */
 int map_pictures_cache_path(char *buf, size_t size, const char *root, const char *map_key);
 

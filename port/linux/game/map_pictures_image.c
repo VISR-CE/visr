@@ -67,6 +67,32 @@ int map_pictures_crop_resample(const uint8_t *src, uint32_t src_width, uint32_t 
 	return 1;
 }
 
+int map_pictures_blank(const uint8_t *bgra, uint32_t width, uint32_t height, size_t stride)
+{
+	double sum = 0.0;
+	uint32_t x, y;
+
+	if (!bgra || !width || !height || stride / 4 < width)
+		return 0;
+	for (y = 0; y < height; y++)
+	{
+		const uint8_t *row = bgra + (size_t)y * stride;
+		uint64_t line = 0;
+
+		/* luma times 1000: 114 B + 587 G + 299 R */
+		for (x = 0; x < width; x++)
+			line += 114u * row[x * 4] + 587u * row[x * 4 + 1] + 299u * row[x * 4 + 2];
+		sum += (double)line;
+	}
+	return sum / 1000.0 / ((double)width * height) <= MAP_PICTURES_BLANK_MEAN;
+}
+
+int map_pictures_render_refused(const struct map_pictures_metadata *metadata, const uint8_t *bgra, uint32_t width,
+	uint32_t height, size_t stride)
+{
+	return metadata && metadata->framing == MAP_PICTURES_CURATED && map_pictures_blank(bgra, width, height, stride);
+}
+
 size_t map_pictures_bmp_size(uint32_t width, uint32_t height)
 {
 	uint64_t bytes;

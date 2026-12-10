@@ -79,6 +79,8 @@ static struct photo_shot metadata;
 /* Scripted capture (map_pictures_render.c): entered without a key or debug.photo_mode, no
 fly input, no overlay. capture_failed is set when entry was refused. */
 static int scripted, capture_failed, capture_framed, capture_revision, last_from_fragment, last_revision;
+/* the scripted capture skips the map's framing and uses the automatic camera (photo_mode_capture_begin_automatic) */
+static int capture_automatic;
 /* the notice the overlay shows (PHOTO_NOTICE_* | sequence << 8): game time stands still in photo mode, so the host times it */
 static int notice, notice_sequence;
 
@@ -1003,8 +1005,14 @@ static void clear_level_start_effects(void)
 void photo_mode_capture_begin(void)
 {
 	photo_mode_end();
-	scripted = 1; capture_failed = 0; capture_framed = 0; capture_revision = 0; capture_hide = 0;
+	scripted = 1; capture_failed = 0; capture_framed = 0; capture_revision = 0; capture_hide = 0; capture_automatic = 0;
 	pending = PHOTO_TOGGLE;
+}
+
+void photo_mode_capture_begin_automatic(void)
+{
+	photo_mode_capture_begin();
+	capture_automatic = 1;
 }
 
 int photo_mode_capture_state(int *framed, int *revision)
@@ -1064,7 +1072,7 @@ void photo_mode_update(struct director *director, boolean *controls_active, floa
 		error(_error_silent, "photo mode: entered; AI erased; reload the map to play");
 		if (scripted)
 		{
-			if (file_action(PHOTO_LOAD,camera) && last_from_fragment) { capture_framed = 1; capture_revision = last_revision; }
+			if (!capture_automatic && file_action(PHOTO_LOAD,camera) && last_from_fragment) { capture_framed = 1; capture_revision = last_revision; }
 			else if (!auto_camera(camera) && !view_camera(camera)) { error(_error_silent, "photo capture: no framing, no usable player start and no player view"); capture_failed = 1; }
 			capture_bsp = global_structure_bsp_index_get(); capture_cleared = 0;
 			capture_hide = !capture_failed;

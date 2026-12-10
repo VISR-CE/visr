@@ -186,6 +186,16 @@ int map_pictures_hash_known(const char *stamp, const char *known_stamp, const ch
 	return 1;
 }
 
+void map_pictures_fall_back_to_auto(struct map_pictures_metadata *metadata, uint32_t auto_version)
+{
+	if (!metadata || metadata->framing != MAP_PICTURES_CURATED)
+		return;
+	metadata->framing = MAP_PICTURES_AUTO;
+	metadata->framing_revision = 0;
+	metadata->framing_hash = 0;
+	metadata->auto_version = auto_version;
+}
+
 int map_pictures_is_stale(const struct map_pictures_metadata *cached, const struct map_pictures_request *wanted)
 {
 	const struct map_pictures_metadata *m;

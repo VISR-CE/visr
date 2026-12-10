@@ -21,4 +21,16 @@ size_t map_pictures_bmp_size(uint32_t width, uint32_t height);
 size_t map_pictures_bmp_encode(uint8_t *out, size_t size, const uint8_t *bgra,
 	uint32_t width, uint32_t height);
 
+/* A picture whose mean luma (0-255) is at most this is blank. A framing that draws nothing measures 1.0; the darkest
+   real picture of the 23 built-in maps (a50) measures 11.2. */
+#define MAP_PICTURES_BLANK_MEAN 2.0
+/* 1 when top-down BGRA's mean luma (Rec. 601) is at most MAP_PICTURES_BLANK_MEAN; 0 otherwise and for invalid
+   arguments (null buffer, zero size, a stride below width*4). */
+int map_pictures_blank(const uint8_t *bgra, uint32_t width, uint32_t height, size_t stride);
+struct map_pictures_metadata;
+/* 1 when the render is refused: a curated framing drew a blank picture. The caller then falls back to the
+   automatic camera (map_pictures_fall_back_to_auto), like a framing that fails the leaf test. */
+int map_pictures_render_refused(const struct map_pictures_metadata *metadata, const uint8_t *bgra, uint32_t width,
+	uint32_t height, size_t stride);
+
 #endif
