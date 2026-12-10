@@ -57,6 +57,8 @@ void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float 
 #include "turn_warp.h"
 #include "host_config.h"
 #include "metal_compile_calls.h"
+#include "presenter_prepare.h"
+#include "host_theater.h"
 
 #define SLOTS 5
 #define MOST_HZ 120.0f /* a 240 Hz display gave drawables at 120 */
@@ -623,30 +625,65 @@ static void stick_sample(double time, simd_float2 sticks)
 	turn_warp_sample(&integral_pitch, time, -turn_warp_rate(sticks.y, turn_warp_rates[rate_index]) * pitch_scale);
 }
 
-static BOOL pipeline_for(id<MTLDevice> device, MTLPixelFormat format)
+/* the re-aim's pipelines, built before a frame needs them (presenter_prepare.h): at the window layer's start for its
+format, and again by a present whose drawable has another one, which shows the game's own frame until they are
+ready. The grid mesh's pipeline comes with them; without it the re-aim is per pixel. Nothing reads them while the
+worker builds, and it clears its mark last. */
+static BOOL build(id<MTLDevice> device, MTLPixelFormat color, MTLPixelFormat depth)
 {
 	NSError *error = nil;
 	MTLRenderPipelineDescriptor *descriptor;
+	MTLDepthStencilDescriptor *nearest;
 
-	if (pipeline && pipeline_format == format)
-		return YES;
+	(void)depth;
 	if (!library)
 		library = metal_compile_library(device, shader_source, nil, "turn-warp", &error);
 	if (!library)
 	{
-		static int told;
-		if (!told++) host_logf(HOST_LOG_ERROR, "turn warp: no shader: %s", error.description.UTF8String);
+		host_logf(HOST_LOG_ERROR, "turn warp: no shader: %s", error.description.UTF8String);
 		return NO;
 	}
 	descriptor = [MTLRenderPipelineDescriptor new];
 	descriptor.vertexFunction = [library newFunctionWithName:@"warp_vertex"];
 	descriptor.fragmentFunction = [library newFunctionWithName:@"warp_fragment"];
-	descriptor.colorAttachments[0].pixelFormat = format;
+	descriptor.colorAttachments[0].pixelFormat = color;
 	pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "turn-warp", &error);
-	pipeline_format = format;
+	pipeline_format = color;
 	if (!pipeline)
+	{
 		host_logf(HOST_LOG_ERROR, "turn warp: no pipeline: %s", error.description.UTF8String);
-	return pipeline != nil;
+		return NO;
+	}
+	if (!mesh_pipeline)
+	{
+		descriptor = [MTLRenderPipelineDescriptor new];
+		descriptor.vertexFunction = [library newFunctionWithName:@"mesh_vertex"];
+		descriptor.fragmentFunction = [library newFunctionWithName:@"mesh_fragment"];
+		descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Float;
+		descriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+		mesh_pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "turn-warp-mesh",
+			&error);
+		if (!mesh_pipeline)
+			host_logf(HOST_LOG_ERROR, "turn warp: no mesh pipeline: %s", error.description.UTF8String);
+		nearest = [MTLDepthStencilDescriptor new];
+		nearest.depthCompareFunction = MTLCompareFunctionLess;
+		nearest.depthWriteEnabled = YES;
+		mesh_nearest = [device newDepthStencilStateWithDescriptor:nearest];
+	}
+	return YES;
+}
+
+static BOOL built(MTLPixelFormat color, MTLPixelFormat depth)
+{
+	(void)depth;
+	return pipeline && pipeline_format == color;
+}
+
+static struct presenter presenter = { .build = build, .built = built, .name = "turn warp: the re-aim's pipelines" };
+
+static int prepare_ready(id<MTLDevice> device, MTLPixelFormat color)
+{
+	return presenter_prepare_ready(&presenter, gpu_metal_async_compiles(), device, color, MTLPixelFormatInvalid);
 }
 
 static id<MTLTexture> texture_like(id<MTLTexture> have, id<MTLDevice> device, MTLPixelFormat format, NSUInteger width, NSUInteger height,
@@ -663,23 +700,6 @@ static void encode_warp(id<MTLCommandBuffer> commands, id<MTLTexture> target, st
 	id<MTLDevice> device = picture.device;
 
 	parameters.mesh = parameters.mesh && parameters.moved && depth;
-	if (parameters.mesh && !mesh_pipeline)
-	{
-		MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
-		MTLDepthStencilDescriptor *nearest = [MTLDepthStencilDescriptor new];
-		NSError *error = nil;
-
-		descriptor.vertexFunction = [library newFunctionWithName:@"mesh_vertex"];
-		descriptor.fragmentFunction = [library newFunctionWithName:@"mesh_fragment"];
-		descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Float;
-		descriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
-		mesh_pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "turn-warp-mesh", &error);
-		if (!mesh_pipeline)
-			host_logf(HOST_LOG_ERROR, "turn warp: no mesh pipeline: %s", error.description.UTF8String);
-		nearest.depthCompareFunction = MTLCompareFunctionLess;
-		nearest.depthWriteEnabled = YES;
-		mesh_nearest = [device newDepthStencilStateWithDescriptor:nearest];
-	}
 	parameters.mesh = parameters.mesh && mesh_pipeline;
 	if (parameters.mesh)
 	{
@@ -808,7 +828,7 @@ static void present(CADisplayLink *link, double sampled)
 		}
 		os_unfair_lock_unlock(&lock);
 	}
-	if (!drawable || !pipeline_for(picture.device, drawable.texture.pixelFormat))
+	if (!drawable || prepare_ready(picture.device, drawable.texture.pixelFormat) != 1)
 	{
 		os_unfair_lock_lock(&lock);
 		slots[index].users--;
@@ -1167,6 +1187,7 @@ static void start(CAMetalLayer *layer)
 		NSThread *thread;
 
 		window_layer = layer;
+		presenter_prepare_warm(&presenter, layer.device, layer.pixelFormat, MTLPixelFormatInvalid, PRESENTER_BUILD_FOR_LAUNCH);
 		frame_turn = dispatch_semaphore_create(0);
 		/* debug.turn_warp_queue picks the one queue the re-aim's commands go down: "own" (the default) a queue of its own,
 		sharing the GPU with the game's frame as the system sees fit; "game" the game's queue, in the order they are
