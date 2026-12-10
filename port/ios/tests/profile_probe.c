@@ -504,10 +504,10 @@ static void check_shipped(const char *shipped)
 		!strcmp(profile.model_file, "apple-tv-4k-3rd.toml"));
 	/* Vision Pro: the headset sweep's values, which are the built-in defaults too, SMAA, and full rate up to 48
 	players (the warnings' threshold, measured on the M2 headset; the class profile carries it for newer headsets
-	too, so both layers set it; both layers also keep flashlight shadows off until a stereo check passes: 11 values) */
+	too, so both layers set it; both layers also keep flashlight shadows off until a stereo check passes: 12 values, the shader library among them) */
 	profile = resolve(shipped, device("visionos", "RealityDevice14,1", "", 8), NULL, "");
 	assert(has(&profile, "display.render_quality", "0.6") && has(&profile, "display.foveation", "true"));
-	assert(!strcmp(profile.model_file, "vision-pro-m2.toml") && profile.count == 11 && has(&profile, "display.anti_aliasing", "smaa") &&
+	assert(!strcmp(profile.model_file, "vision-pro-m2.toml") && profile.count == 12 && has(&profile, "display.anti_aliasing", "smaa") &&
 		has(&profile, "display.renderer", "metal") && has(&profile, "network.full_rate_players", "48") &&
 		has(&profile, "display.flashlight_shadows", "0"));
 	/* iPhone 17 Pro, iPad Pro (M1) and the Macs: values equal to the built-in defaults, and the iPhone and iPad
@@ -561,22 +561,22 @@ static void check_shipped(const char *shipped)
 	profile = resolve(shipped, a13, NULL, "");
 	assert(profile.inherited && !strcmp(profile.model_file, "iphone-a11.toml"));
 	profile = resolve(shipped, device("mac", "Mac14,5", "Apple M2 Max", 8), NULL, "");
-	assert(profile.count == 3 && has(&profile, "display.model_lod", "max") &&
+	assert(profile.count == 4 && has(&profile, "display.model_lod", "max") &&
 		has(&profile, "display.compressed_textures", "true") && has(&profile, "display.renderer", "metal"));
 	profile = resolve(shipped, device("mac", "Mac16,10", "Apple M4", 9), NULL, "");
-	assert(profile.count == 2 && has(&profile, "display.shadow_map_size", "128") && has(&profile, "display.renderer", "metal"));
+	assert(profile.count == 3 && has(&profile, "display.shadow_map_size", "128") && has(&profile, "display.renderer", "metal"));
 	profile = resolve(shipped, device("mac", "Mac17,1", "Apple M6", 11), NULL, "");
-	assert(profile.count == 1 && !strcmp(profile.model_file, "mac-m6.toml") && has(&profile, "display.renderer", "metal"));
+	assert(profile.count == 2 && !strcmp(profile.model_file, "mac-m6.toml") && has(&profile, "display.renderer", "metal"));
 	/* a Mac, an iPhone and a headset nobody has measured: their class, nothing refused */
 	profile = resolve(shipped, device("mac", "Mac15,3", "Apple M3 Max", 9), NULL, "");
-	assert(profile.count == 1 && !strcmp(profile.class_file, "mac.toml") && has(&profile, "display.renderer", "metal") &&
+	assert(profile.count == 2 && !strcmp(profile.class_file, "mac.toml") && has(&profile, "display.renderer", "metal") &&
 		!strstr(logged, "ignored"));
 	profile = resolve(shipped, device("ios", "iPhone18,9", "", 15), NULL, "");
 	assert(has(&profile, "display.renderer", "metal") && has(&profile, "display.render_height", "720") &&
 		!strcmp(profile.class_file, "iphone-ipad.toml"));
 	/* (the class's full rate up to 48 players is the M2's figure, until the newer headset is measured) */
 	profile = resolve(shipped, device("visionos", "RealityDevice99,1", "", 15), NULL, "");
-	assert(profile.count == 6 && has(&profile, "display.anti_aliasing", "smaa") && !profile.model_file[0] && has(&profile, "display.renderer", "metal") &&
+	assert(profile.count == 7 && has(&profile, "display.anti_aliasing", "smaa") && !profile.model_file[0] && has(&profile, "display.renderer", "metal") &&
 		has(&profile, "network.full_rate_players", "48") && has(&profile, "display.flashlight_shadows", "0"));
 	check_unprofiled_models(shipped);
 }
