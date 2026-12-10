@@ -3110,6 +3110,16 @@
             "apple"
           ]
         },
+        "present_stall_ms": {
+          "type": "integer",
+          "default": 2000,
+          "description": "Milliseconds without a presented frame, in the foreground, before the log gets one backtrace of every thread (0 turns the check off).",
+          "x-environment": "HALO_PRESENT_STALL_MS",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "frame_cpu_probe": {
           "type": "boolean",
           "default": false,
