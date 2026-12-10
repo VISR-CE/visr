@@ -341,6 +341,26 @@ def test_bundled_hand_poses_skip_leaf_test(native_probe):
         assert out == ['2', '0'], key
 
 
+def view_leaf(native_probe, position, forward, wall):
+    args = [str(native_probe), '--view-leaf', *map(str, position), *map(str, forward), str(wall)]
+    return int(subprocess.run(args, check=True, capture_output=True, text=True).stdout)
+
+
+@pytest.mark.parametrize('position,forward,wall,leaf', [
+    ((1, 0, 0), (1, 0, 0), 0.5, 7),      # in a leaf already: that leaf
+    ((0, 0, 0), (1, 0, 0), 0.5, 7),      # in no leaf, a leaf half a unit ahead: the leaf it looks into
+    ((0, 0, 0), (10, 0, 0), 0.9, 7),     # forward need not be normalized
+    ((0, 0, 0), (10, 0, 0), 1.5, -1),    # ...and is normalized: the reach stays one unit, not ten
+    ((0, 0, 0), (1, 0, 0), 1.2, -1),     # the nearest leaf is past the reach: refused
+    ((0, 0, 0), (-1, 0, 0), 0.5, -1),    # a leaf behind the camera does not count
+    ((0, 0, 0), (0, 0, 0), 0.5, -1),     # no view direction: refused
+])
+def test_view_leaf_seeds_open_sky_poses(native_probe, position, forward, wall, leaf):
+    """Class: a camera in no leaf renders from the first leaf along its view ray within one unit, or is refused;
+    it never falls back to whatever leaf the renderer used last (the Putput black picture)."""
+    assert view_leaf(native_probe, position, forward, wall) == leaf
+
+
 def test_leaf_rule_exempts_only_shipped_hand_poses(tmp_path, native_probe):
     """Class: the leaf test is skipped only for a shipped hand pose; a shipped solver pose and every local fragment
     keep it, and the bounds check applies to all of them."""

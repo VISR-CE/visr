@@ -494,6 +494,21 @@ int photo_framing_leaf_test(int source, const struct photo_shot *shot)
 {
 	return !((source == PHOTO_FRAMING_BUNDLED || source == PHOTO_FRAMING_FEED) && !shot->solver);
 }
+long photo_framing_view_leaf(const float position[3], const float forward[3],
+	long (*leaf_at)(const float point[3], void *context), void *context)
+{
+	float length = sqrtf(forward[0]*forward[0] + forward[1]*forward[1] + forward[2]*forward[2]), point[3];
+	int step, steps = (int)(PHOTO_VIEW_LEAF_REACH / PHOTO_VIEW_LEAF_STEP + 0.5f), i;
+	long leaf = leaf_at(position, context);
+	if (leaf >= 0) return leaf;
+	if (!(length > 1e-6f) || !isfinite(length)) return -1;
+	for (step = 1; step <= steps; step++)
+	{
+		for (i = 0; i < 3; i++) point[i] = position[i] + forward[i] / length * PHOTO_VIEW_LEAF_STEP * (float)step;
+		if ((leaf = leaf_at(point, context)) >= 0) return leaf;
+	}
+	return -1;
+}
 int photo_shot_same_pose(const struct photo_shot *a, const struct photo_shot *b)
 {
 	float distance = 0.f, dot = 0.f;

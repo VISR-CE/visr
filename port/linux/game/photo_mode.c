@@ -21,6 +21,7 @@
 #include "interface/player_ui.h"
 #include "interface/hud_messaging.h"
 #include "scenario/scenario.h"
+#include "render/render.h"
 #include "scenario/scenario_definitions.h"
 #include "structures/structure_bsp_definitions.h"
 #include "main/main.h"
@@ -176,9 +177,20 @@ static int map_key(char *key, size_t size)
 /* The class rule for every framing photo mode saves or loads: the camera sits inside the loaded BSP's bounds and,
 when leaf_test is set, in one of its leaves. A solve can land just past a wall or under the floor, where the picture
 renders black. Hand poses shipped with the app or on the feed skip the leaf test (photo_framing_leaf_test): a person
-placed and looked at them, and an open-sky camera may sit in no leaf. */
-static int inside_bsp(const struct photo_shot *shot, int leaf_test)
+placed and looked at them, and an open-sky camera may sit in no leaf. Such a camera still needs a leaf to render
+from: it gets the first leaf along its view ray (photo_framing_view_leaf), stored in *render_leaf when that is not
+NULL, and is refused when nothing within reach is in a leaf. */
+static long leaf_at_point(const float point[3], void *context)
 {
+	real_point3d p;
+	(void)context;
+	memcpy(&p,point,sizeof(float)*3);
+	return scenario_leaf_index_from_point(&p);
+}
+
+static int inside_bsp(const struct photo_shot *shot, int leaf_test, long *render_leaf)
+{
+	long leaf;
 	struct structure_bsp *bsp;
 	real_point3d point;
 	int i;
@@ -191,12 +203,20 @@ static int inside_bsp(const struct photo_shot *shot, int leaf_test)
 		return 0;
 	}
 	memcpy(&point,shot->position,sizeof(shot->position));
-	if (leaf_test && scenario_leaf_index_from_point(&point) == NONE)
+	leaf = scenario_leaf_index_from_point(&point);
+	if (leaf == NONE && leaf_test)
 	{
 		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d (outside the level geometry)",
 			shot->position[0], shot->position[1], shot->position[2], shot->bsp);
 		return 0;
 	}
+	if (leaf == NONE && (leaf = photo_framing_view_leaf(shot->position,shot->forward,leaf_at_point,NULL)) < 0)
+	{
+		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d and no leaf lies within %.2f units along the view",
+			shot->position[0], shot->position[1], shot->position[2], shot->bsp, PHOTO_VIEW_LEAF_REACH);
+		return 0;
+	}
+	if (render_leaf) *render_leaf = leaf;
 	return 1;
 }
 
@@ -206,7 +226,7 @@ static int framing_inside(const struct photo_shot *shot, int leaf_test, void *co
 	int previous_bsp = *(const int *)context;
 	if (shot->bsp < 0 || shot->bsp >= global_scenario->structure_bsp_references.count || shot->bsp > 32767) return 0;
 	if (shot->bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot->bsp)) return 0;
-	if (inside_bsp(shot,leaf_test)) return 1;
+	if (inside_bsp(shot,leaf_test,NULL)) return 1;
 	if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
 	return 0;
 }
@@ -580,7 +600,7 @@ static int file_action(int action, struct flying_camera *camera)
 	{
 		char stamp[32];
 		time_t now = time(NULL);
-		if (!inside_bsp(&shot,1))
+		if (!inside_bsp(&shot,1,NULL))
 		{
 			error(_error_silent, "photo mode: camera is outside the map; save refused");
 			show_notice(PHOTO_NOTICE_OUTSIDE_MAP); return 0;
@@ -607,6 +627,7 @@ static int file_action(int action, struct flying_camera *camera)
 	{
 		FILE *file = fopen(path,"r");
 		int exists = file != NULL, source;
+		long render_leaf = NONE;
 		if (file) fclose(file);
 		int previous_bsp = global_structure_bsp_index_get();
 		shot.has_mp=0; shot.moved_vehicle_count=0;
@@ -624,7 +645,7 @@ static int file_action(int action, struct flying_camera *camera)
 		}
 		if (shot.bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot.bsp))
 		{ error(_error_silent, "photo mode: BSP switch failed; load refused"); return 0; }
-		if (!inside_bsp(&shot,source == PHOTO_FRAMING_NONE ? 1 : photo_framing_leaf_test(source,&shot)))
+		if (!inside_bsp(&shot,source == PHOTO_FRAMING_NONE ? 1 : photo_framing_leaf_test(source,&shot),&render_leaf))
 		{
 			if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
 			error(_error_silent, "photo mode: position outside BSP bounds; load refused"); return 0;
@@ -636,6 +657,8 @@ static int file_action(int action, struct flying_camera *camera)
 			settle_until = game_time_get() + shot.settle_ticks;
 		}
 		scene_restore(&shot);
+		/* The renderer keeps its last leaf for a camera in no leaf; start it from this pose's view leaf instead. */
+		render.leaf_index = render_leaf;
 		memcpy(&camera->position,shot.position,sizeof(shot.position));
 		{ real_vector3d forward; memcpy(&forward,shot.forward,sizeof(shot.forward)); euler_angles2d_from_vector3d(&camera->facing,&forward); }
 		camera->roll = roll = photo_roll_from_up(shot.forward,shot.up);
@@ -908,7 +931,7 @@ static int auto_camera(struct flying_camera *camera)
 	{
 		float f;
 		memcpy(shot.position, candidates[i].position, sizeof(shot.position));
-		if (!inside_bsp(&shot,1) || !auto_normalize(candidates[i].forward))
+		if (!inside_bsp(&shot,1,NULL) || !auto_normalize(candidates[i].forward))
 		{
 			error(_error_silent, "photo capture: %s auto candidate %d (%s) outside BSP %d; skipped", map, i, candidates[i].what, bsp);
 			continue;

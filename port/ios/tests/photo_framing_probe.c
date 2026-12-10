@@ -24,6 +24,14 @@ static int above_floor(const struct photo_shot *shot, int leaf_test, void *conte
     return !leaf_test || shot->position[2] >= refuse_below;
 }
 
+/* a stand-in leaf lookup for --view-leaf: everything at x >= view_wall is leaf 7, everything else is in no leaf */
+static float view_wall;
+static long wall_leaf(const float point[3], void *context)
+{
+    (void)context;
+    return point[0] >= view_wall ? 7 : -1;
+}
+
 int main(int argc, char **argv)
 {
     struct photo_shot shot = {.position={1,2,3}, .forward={1,0,0}, .up={0,0,1}, .fov=1.12f,
@@ -45,6 +53,14 @@ int main(int argc, char **argv)
     {
         int source = photo_framing_lookup(NULL, argv[2][0] ? argv[2] : NULL, argv[3], &loaded, &revision);
         printf("%d %d\n", source, source ? photo_framing_leaf_test(source, &loaded) : -1);
+        return 0;
+    }
+    if (argc == 9 && !strcmp(argv[1], "--view-leaf"))
+    {
+        float position[3], view[3];
+        for (int i = 0; i < 3; i++) { position[i] = (float)atof(argv[2+i]); view[i] = (float)atof(argv[5+i]); }
+        view_wall = (float)atof(argv[8]);
+        printf("%ld\n", photo_framing_view_leaf(position, view, wall_leaf, NULL));
         return 0;
     }
     if ((argc == 6 || argc == 7) && !strcmp(argv[1], "--lookup-refuse-below"))

@@ -198,6 +198,8 @@ void render_initialize_for_new_map(
 	void)
 {
 	render_objects_initialize_for_new_map();
+	/* A camera in no leaf reuses render.leaf_index; another map's leaf would pick the wrong clusters here. */
+	render.leaf_index = NONE;
 }
 
 void render_dispose_from_old_map(

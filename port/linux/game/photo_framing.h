@@ -95,6 +95,16 @@ int photo_framing_lookup(const char *fragment_path, const char *bundle_path, con
 bundled with the app or published on the feed (curated and looked at by a person; the leaf tree may call an
 open-sky camera outside), 1 for everything else (local fragments, solver output, unsaved cameras). */
 int photo_framing_leaf_test(int source, const struct photo_shot *shot);
+/* The leaf the renderer should start from for a camera at position looking along forward. A camera in a leaf gets
+that leaf. A camera in no leaf (an open-sky hand pose) gets the first leaf along its view ray within
+PHOTO_VIEW_LEAF_REACH world units, sampled every PHOTO_VIEW_LEAF_STEP; without it the renderer would reuse
+whatever leaf an earlier camera, or an earlier map, left behind and draw the wrong clusters (a black picture).
+leaf_at returns a leaf index, or a negative value for no leaf. Returns -1 when nothing within reach is in a leaf:
+the pose is refused. */
+#define PHOTO_VIEW_LEAF_STEP 0.025f
+#define PHOTO_VIEW_LEAF_REACH 1.0f
+long photo_framing_view_leaf(const float position[3], const float forward[3],
+	long (*leaf_at)(const float point[3], void *context), void *context);
 /* photo_framing_lookup with a placement check, used where the map is loaded and the check can run: inside (when
 not NULL) returns 0 for a shot whose camera is outside the map; leaf_test is photo_framing_leaf_test's answer for
 the shot. A damaged local fragment, or one inside refuses, is skipped with a message to photo_framing_report (the
