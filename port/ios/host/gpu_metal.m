@@ -1371,8 +1371,9 @@ static void hdr_layer_describe(CAMetalLayer *shown, char *out, size_t size)
 		CFRelease(space_name);
 }
 
-/* the built-in layer's screen's headroom, now and potential, and whether an external output is connected; logged when
-they change. debug.hdr_headroom, when above 0, stands in for both (a Mac runner capture with no EDR screen). Main thread. */
+/* the built-in layer's screen's headroom, now and potential, and whether the game is drawing to an external
+output; logged when they change. debug.hdr_headroom, when above 0, stands in for both (a Mac runner capture with no
+EDR screen). Main thread. */
 static void hdr_headroom_poll(void)
 {
 	float now = 1.0f, potential = 1.0f;
@@ -1416,7 +1417,7 @@ static void hdr_headroom_poll(void)
 		logged_potential = potential;
 		logged_external = external;
 		platform_log("Metal: hdr: headroom %.2f, potential %.2f%s; the gate is %s", (double)now, (double)potential,
-			external ? ", an external output is connected" : "", host_hdr_output() ? "open" : "closed");
+			external ? ", the game is drawing to an external output" : "", host_hdr_output() ? "open" : "closed");
 	}
 }
 
@@ -1493,7 +1494,8 @@ static BOOL hdr_float_layer_refused(void)
 
 /* HDR light sources' gate (hdr_light.h): the built-in output can show the float scene above white. Its screen's
 potential headroom (read before any format change: an iPhone reports it without the layer opting in, a Mac window's
-screen likewise) is at least HDR_GATE_POTENTIAL, no external output is connected, and the float layer has not been
+screen likewise) is at least HDR_GATE_POTENTIAL, the game is not drawing to an external output (mirroring the
+built-in screen to another display leaves HDR on: the game's own layer decides), and the float layer has not been
 refused. The game asks at each level load. Any thread. */
 int host_hdr_output(void)
 {
