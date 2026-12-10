@@ -92,7 +92,9 @@ static struct slot
 	unsigned long serial;
 } slots[SLOTS];
 
-static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT; /* everything from here on */
+/* the lock guards the statics from here to the next blank line, and every other static marked "under the lock": a
+function that touches one takes the lock or says it is called with it held (tools/test_turn_warp_lock_contract.py) */
+static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
 static struct turn_warp_integral integral, integral_pitch;
 static double last_take_pitch;
 static float pitch_scale = 0.5f;
@@ -104,6 +106,8 @@ static const int rate_index = 2;
 /* when the stick was last deflected and the mouse last moved, and the share of the place's prediction shown */
 static double stick_moved_at, mouse_moved_at, place_weight = 1.0, place_eased_at;
 static unsigned long serial, shown_serial;
+
+/* the display-link thread's: set at the start before that thread starts, then only by its refreshes */
 static float screen_rate;
 
 /* the draw thread's, until the submit */
@@ -170,11 +174,11 @@ int host_turn_warp_active(void)
 	return on;
 }
 
-static float taken_pitch;
+static float taken_pitch; /* under the lock */
 
 /* the game's look as its last tick applied it (host_turn_warp_look; turn_warp.h), and the seconds the yaw has been pegged */
-static struct turn_warp_look game_look;
-static double look_pegged, look_sampled_at;
+static struct turn_warp_look game_look; /* under the lock */
+static double look_pegged, look_sampled_at; /* under the lock */
 
 static int look_said;
 
@@ -236,12 +240,23 @@ static float overscan_factor(void)
 	return factor;
 }
 
+/* whether the frame being made is one the presenter re-aims (making is under the lock) */
+static int making_camera(void)
+{
+	int camera;
+
+	os_unfair_lock_lock(&lock);
+	camera = making.camera ? 1 : 0;
+	os_unfair_lock_unlock(&lock);
+	return camera;
+}
+
 /* the part of a re-aimed frame's rows that is drawn, about its middle: 1 when the frame being made is not re-aimed */
 float host_turn_warp_rows(void)
 {
 	float wide = overscan_factor();
 
-	return making.camera ? overscan_tall / wide : 1.0f;
+	return making_camera() ? overscan_tall / wide : 1.0f;
 }
 
 float host_turn_warp_overscan_drawn(void) { return overscan_factor(); }
@@ -284,15 +299,28 @@ float host_turn_warp_take(void)
 
 float host_turn_warp_take_pitch(float scale)
 {
+	float taken;
+
+	os_unfair_lock_lock(&lock);
 	pitch_scale = scale;
-	return taken_pitch;
+	taken = taken_pitch;
+	os_unfair_lock_unlock(&lock);
+	return taken;
 }
 
-float host_turn_warp_rate_pitch(void) { return integral_pitch.rate; }
+float host_turn_warp_rate_pitch(void)
+{
+	float rate;
+
+	os_unfair_lock_lock(&lock);
+	rate = integral_pitch.rate;
+	os_unfair_lock_unlock(&lock);
+	return rate;
+}
 
 /* the mouse's pixels: fed by the host's events, drained by the game's polls (under the lock) */
-static double mouse_fed[2], mouse_drained[2], mouse_taken_before;
-static float mouse_scale[2];
+static double mouse_fed[2], mouse_drained[2], mouse_taken_before; /* under the lock */
+static float mouse_scale[2]; /* under the lock */
 
 void host_turn_warp_mouse_fed(float x, float y)
 {
@@ -327,8 +355,8 @@ void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float
 
 /* where the frame being made is drawn from, past its tick's place (ADDED), and how many milliseconds past
 its first showing its middle is */
-static float guard_free = (float)TURN_WARP_MOST_AHEAD;
-static int guard_cut, guard_carried;
+static float guard_free = (float)TURN_WARP_MOST_AHEAD; /* under the lock */
+static int guard_cut, guard_carried; /* under the lock */
 
 void host_turn_warp_held(int held)
 {
@@ -400,8 +428,25 @@ void host_turn_warp_position(float x, float y, float z, float yaw, float added_p
 	os_unfair_lock_unlock(&lock);
 }
 
-float host_turn_warp_rate(void) { return integral.rate; }
-float host_turn_warp_age(void) { return (float)((CACurrentMediaTime() - making.taken) * 1000.0); }
+float host_turn_warp_rate(void)
+{
+	float rate;
+
+	os_unfair_lock_lock(&lock);
+	rate = integral.rate;
+	os_unfair_lock_unlock(&lock);
+	return rate;
+}
+
+float host_turn_warp_age(void)
+{
+	double taken;
+
+	os_unfair_lock_lock(&lock);
+	taken = making.taken;
+	os_unfair_lock_unlock(&lock);
+	return (float)((CACurrentMediaTime() - taken) * 1000.0);
+}
 
 float host_turn_warp_shown_in(void)
 {
@@ -430,10 +475,10 @@ void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float 
 
 void host_turn_warp_game_queue(id<MTLCommandQueue> queue) { game_queue = queue; }
 
-float host_turn_warp_overscan(void) { return making.camera ? overscan_factor() : 1.0f; }
+float host_turn_warp_overscan(void) { return making_camera() ? overscan_factor() : 1.0f; }
 /* whether the frame being made is one the presenter re-aims: asked by the renderer in place of "its overscan is not 1",
 which took a frame drawn with no margin for one shown as drawn */
-int host_turn_warp_reaims(void) { return making.camera ? 1 : 0; }
+int host_turn_warp_reaims(void) { return making_camera(); }
 
 /* the next of the game's 30 frames a second, on the display's own refreshes: an uneven sleep would put a judder into
 plain 30 that the display's schedule does not have */
@@ -604,7 +649,7 @@ static simd_float2 pad_stick(void)
 	return pad ? simd_make_float2(pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value) : simd_make_float2(0.0f, 0.0f);
 }
 
-/* (under the lock) */
+/* called with the lock held (from refresh:) */
 static void stick_sample(double time, simd_float2 sticks)
 {
 	if (turn_warp_stick(sticks.x) != 0.0f || turn_warp_stick(sticks.y) != 0.0f)
