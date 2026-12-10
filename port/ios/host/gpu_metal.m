@@ -1381,7 +1381,7 @@ static void hdr_headroom_poll(void)
 	int external = 0;
 
 #if (TARGET_OS_IOS && !TARGET_OS_MACCATALYST) || TARGET_OS_TV
-	external = host_external_screen() != NULL;
+	external = host_external_active();
 	if (@available(iOS 16.0, tvOS 16.0, *))
 	{
 		UIScreen *screen = hdr_layer_screen(layer);

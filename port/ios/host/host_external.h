@@ -32,6 +32,8 @@ int host_external_picture_place(struct host_picture_place *out);
 void host_external_safe_insets(float *insets);
 void *host_external_phone_layer(void);
 /* Borrowed UIKit objects: consume screen and scene on main while the flag is on. */
+/* The output screen, falling back to the device's own screen: never NULL on iPhone and iPad, so never a
+   test for an external display (use host_external_active; tools/test_external_screen_boolean.py). */
 void *host_external_screen(void);
 /* the UIWindowScene the renderer presents in (its display's clock drives frame pacing); NULL if unknown */
 void *host_external_scene(void);
