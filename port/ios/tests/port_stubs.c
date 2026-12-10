@@ -21,6 +21,10 @@
 #include "port_config.h"
 
 /* copied from headers a plain C probe cannot include */
+void halo_draw_layer(unsigned int layer);  /* port/linux/game/draw_layers.h */
+unsigned int halo_draw_layer_now(void);  /* port/linux/game/draw_layers.h */
+int halo_draw_layers_camouflage(void);  /* port/linux/game/draw_layers.h */
+int halo_draw_layers_frame(void);  /* port/linux/game/draw_layers.h */
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));  /* port/ios/host/host.h */
 void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));  /* port/linux/src/platform.h */
 
@@ -110,6 +114,14 @@ __attribute__((weak)) int config_write(const char *name, const char *value)
 { fprintf(stderr, "port_stubs: probe called config_write without defining it\n"); abort(); }
 __attribute__((weak)) int config_write_boolean(const char *name, int value)
 { fprintf(stderr, "port_stubs: probe called config_write_boolean without defining it\n"); abort(); }
+__attribute__((weak)) void halo_draw_layer(unsigned int layer)
+{ }
+__attribute__((weak)) unsigned int halo_draw_layer_now(void)
+{ unsigned int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
+__attribute__((weak)) int halo_draw_layers_camouflage(void)
+{ int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
+__attribute__((weak)) int halo_draw_layers_frame(void)
+{ int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_logf(int priority, const char *format, ...)
 { }
 __attribute__((weak)) void platform_log(const char *format, ...)
