@@ -263,3 +263,18 @@ def test_compare_cases_take_every_fixture_key_size(tmp_path):
                    check=True)
     listed = {line.split()[1] for line in out.read_text().splitlines() if "fixture" in line.split()[3]}
     assert listed == covered
+
+
+def test_compare_tool_key_sizes_match_the_fixture_module():
+    """The same class: `compare.m` restates the key's base and full sizes, and refuses to run when the full size is
+    not the translator's. Both have to equal the sizes `shader_fixture_keys` holds, which its own tests tie to
+    `struct nv2a_pixel_shader_key`."""
+    import re
+    import sys
+
+    sys.path.insert(0, str(ROOT / "tools"))
+    import shader_fixture_keys
+
+    text = (ROOT / "tools/generic_compare/compare.m").read_text()
+    sizes = {name: int(value) for name, value in re.findall(r"^#define (KEY_SIZE|KEY_FULL_SIZE) (\d+)$", text, re.M)}
+    assert sizes == {"KEY_SIZE": shader_fixture_keys.KEY_SIZE, "KEY_FULL_SIZE": shader_fixture_keys.FULL_SIZE}

@@ -70,7 +70,7 @@ static const struct nv2a_dialect metal_dialect = { .version = 1, .msl = 1, .clip
 	.sample_mask = 1 };
 
 #define KEY_SIZE 252
-#define KEY_FULL_SIZE 272
+#define KEY_FULL_SIZE 276
 
 /* ---------- cases */
 
