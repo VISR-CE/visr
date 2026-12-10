@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_browser_text_fit(tmp_path):
     ui = (ROOT / 'source/interface/ui_widget.c').read_text()
     production = function(ui, 'static short ui_widget_port_text_width(')
+    production += '\n' + function(ui, 'void ui_widget_port_text_ellipsize_within(')
     production += '\n' + function(ui, 'void ui_widget_port_text_ellipsize(')
     production += '\n' + function(ui, 'short ui_widget_port_font_text_width(')
     fixture = r'''

@@ -1249,8 +1249,8 @@ def test_lobby_actions_are_the_standard_bar():
 def test_lobby_k12_roster_fits_its_panels():
     """K12 (game strip + roster panels): every entry slot the code can place lies inside its panel."""
     import re
-    header = (ROOT / 'port/linux/include/menu_geometry.h').read_text()
-    k = {m[0]: int(m[1]) for m in re.findall(r'#define MENU_K12_(\w+)\s+\(?(-?\d+)\)?', header)}
+    import menu_geometry as g
+    k = {name[len('K12_'):]: value for name, value in vars(g).items() if name.startswith('K12_')}
     root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
     widgets = {w.get('name').rsplit('/', 1)[-1]: w for w in root.iter('widget')}
     placed = {c.get('widget').rsplit('/', 1)[-1]: c for c in widgets['lobby_list'].findall('child')}
