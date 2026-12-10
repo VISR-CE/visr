@@ -145,7 +145,7 @@
         "shader_library": {
           "type": "boolean",
           "default": false,
-          "description": "With the Metal renderer, make each pixel shader the generic shader library covers by specializing its prebuilt function instead of compiling translated source; the others compile as before. Device profiles turn it on where it costs no GPU time (A14 and newer, M-series). Read at start. Profile values outside the accepted set are refused, not clamped."
+          "description": "With the Metal renderer, make each unlisted pixel shader (one no shader list warmed, so it is made while drawing) that the generic shader library covers by specializing its prebuilt function instead of compiling translated source: a few ms instead of tens. Listed shaders and the ones it does not cover compile as before. Device profiles turn it on where it costs no GPU time (A14 and newer, M-series). Read at start. Profile values outside the accepted set are refused, not clamped."
         },
         "high_res_hud": {
           "type": "boolean",

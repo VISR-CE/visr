@@ -314,10 +314,12 @@ static const struct config_setting config_settings[] =
 		"where it supports them (BC1-3): a quarter to an eighth of the memory, and\n"
 		"faster loads. false decodes them, as OpenGL ES must." },
 	{ "display.shader_library", _config_boolean, "false", "HALO_SHADER_LIBRARY", _environment_value, _platform_ios,
-		"With the Metal renderer, make each pixel shader the generic shader library\n"
+		"With the Metal renderer, make each unlisted pixel shader (one no shader\n"
+		"list warmed, so it is made while drawing) that the generic shader library\n"
 		"covers by specializing its prebuilt function instead of compiling\n"
-		"translated source; the others compile as before. Device profiles turn it\n"
-		"on where it costs no GPU time (A14 and newer, M-series). Read at start." },
+		"translated source: a few ms instead of tens. Listed shaders and the ones\n"
+		"it does not cover compile as before. Device profiles turn it on where it\n"
+		"costs no GPU time (A14 and newer, M-series). Read at start." },
 	{ "display.render_scale", _config_real, "1.0", "HALO_RENDER_SCALE", _environment_value, _platform_ios,
 		"Render at this fraction of the display's pixels each way (0.25 to 1.0;\n"
 		"0.67 draws under half the pixels), scaled back up by display.upscaler.\n"

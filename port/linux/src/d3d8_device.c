@@ -5888,11 +5888,14 @@ typedef char pixel_shader_key_size_assert[sizeof(struct nv2a_pixel_shader_key) %
 typedef char observation_pixel_size_assert[sizeof(struct nv2a_pixel_shader_key) <= SHADER_OBSERVATION_PIXEL_MAX ? 1 : -1];
 #endif
 
-/* display.shader_library: a base key's source (no extended field set, so its size is the base size) goes to the
-Metal backend headed by a comment that carries the key's bytes (generic_key_mark.h), and the backend makes the shader from its generic
-library instead of compiling the source where the library covers the key (gpu_metal.m's generic_key_parse). The
-key travels in the source so that the backend interface keeps its shape. Not with the debug
-dialects, whose shaders differ from the key's. */
+/* display.shader_library: an unlisted base key's source (no extended field set, so its size is the base size) goes
+to the Metal backend headed by a comment that carries the key's bytes (generic_key_mark.h), and the backend makes the
+shader from its generic library instead of compiling the source where the library covers the key (gpu_metal.m's
+generic_key_parse). The key travels in the source so that the backend interface keeps its shape. Unlisted means made
+while drawing: a shader the lists warm (halo_shader_list_warm, the launch's warm-up, the forms derived from their
+lines) compiles from its source, so the library takes only the draw-time compiles no list held, where a translated
+library's ~40 ms stalls a frame and a specialization's ~7 ms does not. This is the one place the choice is made. Not
+with the debug dialects, whose shaders differ from the key's. */
 static int shader_library_wanted(const struct nv2a_pixel_shader_key *key)
 {
 	static int wanted = -1;
@@ -5900,7 +5903,7 @@ static int shader_library_wanted(const struct nv2a_pixel_shader_key *key)
 	if (wanted < 0)
 		wanted = shader_dialect.msl && config_boolean("display.shader_library") && !shader_dialect.debug_texture0 &&
 			!shader_dialect.debug_flat && !(shader_dialect.debug_expression && *shader_dialect.debug_expression);
-	return wanted && nv2a_pixel_shader_key_size(key) == SHADER_RECORD_KEY_BASE_SIZE;
+	return wanted && !shader_list_warming && nv2a_pixel_shader_key_size(key) == SHADER_RECORD_KEY_BASE_SIZE;
 }
 
 /* a copy of the source headed by the key's mark (generic_key_mark.h), for the backend only (dumps keep the plain

@@ -25,6 +25,7 @@ CONSTANTS = ROOT / "port/ios/host/generic_constants.h"
 RECORD = ROOT / "port/runtime/shader_record.h"
 PDB = ROOT / "port/include/xdk/xdk_pdb.h"
 MARK = ROOT / "port/runtime/generic_key_mark.h"
+DEVICE = ROOT / "port/linux/src/d3d8_device.c"
 
 BASE_SIZE = 252
 
@@ -117,6 +118,20 @@ def test_extended_keys_are_refused():
     covers = source.body(CONSTANTS, "generic_pixel_covers")
     assert re.search(r"if \(key_size != GENERIC_PIXEL_KEY_SIZE\)\s*return 0;", covers)
 
+
+
+def test_only_unlisted_keys_reach_the_library():
+    """Bug class: a shader a list warms goes to the generic library. Listed shaders compile from their source while
+    the lists warm (no frame waits on them), so the library takes only the draw-time compiles no list held; the choice
+    is made in one place, `shader_library_wanted`, and nothing else marks a source for the backend."""
+    text = source.read(DEVICE)
+    wanted = source.body(DEVICE, "shader_library_wanted")
+    assert re.search(r"return wanted && !shader_list_warming &&", wanted)
+    masked = source.mask(text)
+    assert len(re.findall(r"\bshader_library_wanted\(", masked)) == 2  # the definition and its one caller
+    assert len(re.findall(r"\bshader_library_mark\(", masked)) == 2
+    caller = re.search(r"\? shader_library_mark\(", masked)
+    assert caller and "shader_library_wanted(key)" in masked[caller.start() - 80:caller.start()]
 
 MARK_TEST = r"""
 #include <stdio.h>
