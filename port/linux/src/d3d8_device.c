@@ -5898,7 +5898,7 @@ library's ~40 ms stalls a frame and a specialization's ~7 ms does not. This is t
 with the debug dialects, whose shaders differ from the key's.
 
 Under relaxed or fast math a specialization may differ from the source's shader by a float or two (tools/generic_compare
-holds fixture keys to bit for bit and other keys to 2 ulp); listed keys, the shipped maps' shaders, always compile from
+holds fixture keys to bit for bit and other keys to at most one 8-bit level on at most 1% of pixels, depth unchanged); listed keys, the shipped maps' shaders, always compile from
 source, so their pixels do not change. A key the library made during one map can carry over into a later map's list
 while its pipeline stays cached, and that list key then keeps the library's version until the pipeline is made again:
 accepted, since the difference is not visible. */

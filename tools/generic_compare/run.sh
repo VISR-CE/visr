@@ -22,7 +22,7 @@ tool="$out/build/generic_compare"
 sysctl -n machdep.cpu.brand_string | tee "$out/chip.txt"
 uptime | tee -a "$out/chip.txt"
 # every mode the app uses (relaxed on newer GPUs, fast on the A8, safe as an override) meets report.py's `verdict`:
-# fixture keys draw bit for bit what their source draws, other keys stay within 2 ulp
+# fixture keys draw bit for bit what their source draws, other keys change at most one 8-bit level on at most 1% of pixels
 for mode in safe relaxed fast; do
 	"$tool" check --library "$out/build/generic-$mode.metallib" --cases "$out/cases.txt" --math "$mode" \
 		--out "$out/check-$mode.json" 2> "$out/check-$mode.log" || echo "check $mode: exit $?"
