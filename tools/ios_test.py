@@ -650,9 +650,6 @@ probe('join-link-probe', ['port/ios/tests/join_link_probe.c'],
 probe('qr-probe', ['port/ios/tests/qr_probe.m', 'port/ios/host/host_qr.m'],
     flags=['-fobjc-arc', '-Wall', '-Werror', '-framework', 'Foundation', '-framework', 'CoreImage', '-framework',
     'CoreGraphics', '-Iport/ios/host'])
-# the present stall check (present_stall.h): one report per foreground stall, never before the first frame
-probe('present-stall-probe', ['port/ios/tests/present_stall_probe.c'],
-    flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
 # the frame pacer's rules (frame_pacer.h), with made-up refreshes and presented times
 probe('frame-pacer-probe', ['port/ios/tests/frame_pacer_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])

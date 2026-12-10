@@ -57,7 +57,7 @@ PORTABLE_HEADERS = {
     'capture_settings.h', 'frame_waits.h', 'gpu_call_hash.h', 'gpu_capture.h', 'gpu_owner_check.h', 'gpu_queue.h', 'gpu_stream_ring.h',
     'host.h', 'host_astc_store.h', 'host_audio_output.h', 'host_audio_session.h', 'host_benchmark.h',
     'host_cloud_saves.h', 'host_config.h', 'host_controller_age.h', 'host_crash.h', 'host_data_updates.h',
-    'host_external.h', 'host_external_mode.h', 'host_present_stall.h', 'present_stall.h', 'host_frame_counter_stats.h', 'host_frame_timeline.h',
+    'host_external.h', 'host_external_mode.h', 'host_present_stall.h', 'host_frame_counter_stats.h', 'host_frame_timeline.h',
     'host_game_thread.h', 'host_geometry.h', 'host_guest_environment.h', 'host_hinge.h', 'host_join_link.h',
     'host_lan.h', 'host_log_file.h', 'host_log_send.h', 'host_low_power.h', 'host_main_sync_log.h', 'host_natpmp.h',
     'host_open_website.h', 'host_perf_hooks.h', 'host_perf_metal.h', 'host_perf_reports.h', 'host_posture.h',

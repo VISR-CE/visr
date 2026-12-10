@@ -1829,6 +1829,9 @@ static const struct config_setting config_settings[] =
 		"Log when each frame reached the display and how long after its work began\n"
 		"(the frame pacer, with the Metal renderer; not a Vision Pro or a\n"
 		"simulator), to see how evenly and how late frames are shown." },
+	{ "debug.present_stall_ms", _config_integer, "2000", "HALO_PRESENT_STALL_MS", _environment_value, _platform_ios,
+		"Milliseconds without a presented frame, in the foreground, before the\n"
+		"log gets one backtrace of every thread (0 turns the check off)." },
 	{ "debug.frame_cpu_probe", _config_boolean, "false", "HALO_FRAME_CPU_PROBE", _environment_set_is_true, _platform_ios,
 		"Benchmark reports also carry, for every frame, the drawing thread's own\n"
 		"CPU time, the whole app's, and how long a fixed loop took (which falls\n"

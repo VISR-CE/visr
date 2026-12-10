@@ -1,7 +1,7 @@
 /* The present stall check (port/ios/host/present_stall.h), driven with made-up times: no clock, no threads.
 Bug class: a game or main thread stuck after a pause, fold or posture change leaves no evidence, because nothing
 presents and nothing logs. The check must report once per stall, never before the first frame, and never for
-time spent in the background. tools/ios_test.py builds and runs it. */
+time spent in the background. tools/test_present_stall.py builds and runs it. */
 #include "present_stall.h"
 
 #include <stdio.h>
