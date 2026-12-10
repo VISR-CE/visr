@@ -2257,32 +2257,6 @@ def switch_words(documents):
                     entry.set('text', words[entry.get('text')])
 
 
-def browser_error_layout(documents):
-    root = documents['main_menu.multiplayer_type_select.join_game.xml']
-    shared = documents['multiplayer.shared.xml']
-    widgets = {w.get('name'): w for r in (root, shared) for w in r.findall('widget')}
-    # (the server browser's legacy table, which owns the error screen, lives under join_game_legacy)
-    base = next(b for b in (f'xbox/{MP}/join_game_legacy', f'xbox/{MP}/join_game')
-                if b + '/gamespy_error_fullscreen' in widgets)
-    screen = widgets[base + '/gamespy_error_fullscreen']
-    # gamespy screen update needs the panel's first child to remain its text box.
-    pane = widgets['xbox/error/browser_error_panel']
-    pane.attrib.update(width='640', height='480')
-    text = widgets['xbox/error/error_text_box']
-    text.attrib.update(width=str(DIALOG_PANEL[2]), height=str(DIALOG_PANEL[3]), text_x='9', text_y='36',
-                       bitmap='xbox/bitmaps/alert_bkd')
-    screen.set('bitmap', 'xbox/bitmaps/semi_transparent_grey')
-    for c in pane.findall('child'):
-        position = DIALOG_HEADER_POSITION if c.get('widget').endswith('/header_error') else DIALOG_PANEL[:2]
-        c.attrib.update(x=str(position[0]), y=str(position[1]))
-    for c in list(screen.findall('child')):
-        if 'button_bar' in c.get('widget'):
-            screen.remove(c)
-        elif c.get('widget') == pane.get('name'):
-            c.attrib.update(x='0', y='0')
-    dialog_legend_targets(root, screen, base + '/error_legend')
-
-
 def dialog_slots():
     """The dialog legend's fixed slots: {button: (panel-relative x, width)}, B (CANCEL) on the left and A (OK) on the right.
 

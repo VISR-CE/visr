@@ -35,7 +35,6 @@ LOCAL_FOCUS = {
     "graphics_rows_show": "repair: a row just hidden had the list's focus, so the list holds it",
     "audio_rows_show": "repair: a row just hidden had the list's focus, so the list holds it",
     "video_rows_show": "repair: a row just hidden had the list's focus, so the list holds it",
-    "focus_off_hidden": "repair: a bar whose focused button was hidden holds the focus",
     "browser_focus": "its own list's fallback, run only while the list holds the focus (it returns early otherwise)",
     "lobby_browser_focus_row": "the browser's rows: layout C keeps the list's child while another panel holds the focus; "
         "a caller that must give the focus calls focus_chain next (browser_first_game_focus, browser_chips_navigation)",
