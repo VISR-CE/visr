@@ -1,5 +1,6 @@
 /* the re-aim's one decision for a frame (turn_warp.h's turn_warp_frame_reaimed): a frame is handed to the re-aim only
-   when nothing covers the game, the view is not zoomed and the map is one of the game's own. Every other case is shown
+   when nothing covers the game, the view is not zoomed, the map is one of the game's own and the graphics mode is not
+   Hardcore. Every other case is shown
    as drawn, with a reason for the log */
 #include "turn_warp.h"
 #include "stock_maps.h"
@@ -9,27 +10,32 @@
 #include <math.h>
 
 int main(void) {
-    int made, first, zoomed, menu, paused, custom, reaimed = 0;
+    int made, first, zoomed, menu, paused, custom, hardcore, reaimed = 0;
 
     for (made = 0; made < 2; made++)
         for (first = 0; first < 2; first++)
             for (zoomed = 0; zoomed < 2; zoomed++)
                 for (menu = 0; menu < 2; menu++)
                     for (paused = 0; paused < 2; paused++)
-                        for (custom = 0; custom < 2; custom++) {
-                            int is = turn_warp_frame_reaimed(made, first, zoomed, menu, paused, custom);
-                            const char *reason = turn_warp_frame_reason(first, zoomed, menu, paused, custom);
+                        for (custom = 0; custom < 2; custom++)
+                        for (hardcore = 0; hardcore < 2; hardcore++) {
+                            int is = turn_warp_frame_reaimed(made, first, zoomed, menu, paused, custom, hardcore);
+                            const char *reason = turn_warp_frame_reason(first, zoomed, menu, paused, custom, hardcore);
 
-                            /* a menu or the pause over the game, a zoom, another player's view, a custom map: never */
-                            assert(!(is && (menu || paused || zoomed || !first || !made || custom)));
+                            /* a menu or the pause over the game, a zoom, another player's view, a custom map, the
+                               Hardcore graphics mode (it has no SMOOTH VIEW): never */
+                            assert(!(is && (menu || paused || zoomed || !first || !made || custom || hardcore)));
                             /* a frame whose camera was made is re-aimed exactly when there is no reason not to */
                             assert(!made || is == (reason == NULL));
                             reaimed += is;
                         }
     /* and exactly the one case is: the first player's own aimed camera, nothing over it, on one of the game's own maps */
-    assert(reaimed == 1 && turn_warp_frame_reaimed(1, 1, 0, 0, 0, 0));
+    assert(reaimed == 1 && turn_warp_frame_reaimed(1, 1, 0, 0, 0, 0, 0));
     /* a custom map is the reason given whatever else holds: it is the one that lasts the whole map */
-    assert(turn_warp_frame_reason(1, 1, 1, 1, 1) == turn_warp_frame_reason(1, 0, 0, 0, 1));
+    assert(turn_warp_frame_reason(1, 1, 1, 1, 1, 0) == turn_warp_frame_reason(1, 0, 0, 0, 1, 0));
+    /* and Hardcore before it: the mode lasts across maps */
+    assert(turn_warp_frame_reason(1, 1, 1, 1, 1, 1) == turn_warp_frame_reason(1, 0, 0, 0, 0, 1));
+    assert(turn_warp_frame_reason(1, 0, 0, 0, 0, 1) != NULL);
     /* which maps: by content, with the table every list of the game's maps reads (stock_maps.h), never by name */
     {
         int count, index, with_content = 0;
@@ -52,7 +58,7 @@ int main(void) {
             /* Custom Edition's copy of a stock map: the game's own, so re-aimed */
             assert(stock_map_with_content(content) == &maps[index]);
             assert(!turn_warp_map_unvetted(1, stock_map_with_content(content) != NULL));
-            assert(turn_warp_frame_reaimed(1, 1, 0, 0, 0, turn_warp_map_unvetted(1, stock_map_with_content(content) != NULL)));
+            assert(turn_warp_frame_reaimed(1, 1, 0, 0, 0, turn_warp_map_unvetted(1, stock_map_with_content(content) != NULL), 0));
             /* the same file with one byte of content changed, under the same name: not the game's own */
             content[7] ^= 1;
             assert(!stock_map_with_content(content));
@@ -62,7 +68,7 @@ int main(void) {
         assert(with_content >= 10);
         /* a community map: shown as drawn */
         assert(!stock_map_with_content(community));
-        assert(!turn_warp_frame_reaimed(1, 1, 0, 0, 0, turn_warp_map_unvetted(1, stock_map_with_content(community) != NULL)));
+        assert(!turn_warp_frame_reaimed(1, 1, 0, 0, 0, turn_warp_map_unvetted(1, stock_map_with_content(community) != NULL), 0));
         /* the disc's maps are never a custom cache, whatever their content says */
         assert(!turn_warp_map_unvetted(0, 0) && !turn_warp_map_unvetted(0, 1));
     }

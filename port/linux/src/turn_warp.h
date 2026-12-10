@@ -184,11 +184,13 @@ shown where the game has it, and the prediction resumes from there */
 /* whether a frame is handed to the re-aim, and so drawn wider: the one decision both follow. The re-aim's picture is
 the whole frame turned, gun and HUD with it; a menu or the pause over the game covers the scene, so such a frame is shown
 as drawn. So is every frame of a map that is not one of the game's own (CUSTOM_MAP: turn_warp_map_unvetted), and every
-zoomed frame (ZOOMED: a scope's mask is fixed to the screen and would turn with the scene). MADE: the frame's camera is
+zoomed frame (ZOOMED: a scope's mask is fixed to the screen and would turn with the scene), and every frame in the
+Hardcore graphics mode (HARDCORE: the original game's look, which has no SMOOTH VIEW). MADE: the frame's camera is
 one the player aims, in the only window */
-static inline int turn_warp_frame_reaimed(int made, int first_player, int zoomed, int menu_up, int paused, int custom_map)
+static inline int turn_warp_frame_reaimed(int made, int first_player, int zoomed, int menu_up, int paused, int custom_map,
+	int hardcore)
 {
-	return made && first_player && !zoomed && !menu_up && !paused && !custom_map;
+	return made && first_player && !zoomed && !menu_up && !paused && !custom_map && !hardcore;
 }
 
 /* whether a map is content the re-aim was not checked against: one loaded from a cache file other than the disc's
@@ -215,9 +217,10 @@ static inline double turn_warp_margin_ticks(double fov, double magnification, do
 }
 
 /* why a frame whose camera was made is not re-aimed, for the log; NULL when it is */
-static inline const char *turn_warp_frame_reason(int first_player, int zoomed, int menu_up, int paused, int custom_map)
+static inline const char *turn_warp_frame_reason(int first_player, int zoomed, int menu_up, int paused, int custom_map,
+	int hardcore)
 {
-	return custom_map ? "the map is not one of the game's own" : !first_player ? "it is another player's view" :
+	return hardcore ? "the graphics mode is Hardcore" : custom_map ? "the map is not one of the game's own" : !first_player ? "it is another player's view" :
 		menu_up ? "a menu is over the game" : paused ? "the game is paused" :
 		zoomed ? "the view is zoomed" : NULL;
 }

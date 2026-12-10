@@ -52,6 +52,7 @@ with their unit, and with what it rides.
 #ifdef HALO_ILP32
 #include "physics/collisions.h"
 #include "units/bipeds.h"
+#include "../src/port_graphics_modes.h"
 #include "../src/turn_warp.h"
 #include "turn_warp_guest.h"
 #endif
@@ -62,6 +63,7 @@ boolean main_port_main_menu_loaded(void);
 /* port/linux/src/port_config.c */
 int config_boolean(const char *name);
 unsigned long config_changes(void);
+int config_graphics_mode(void);
 
 #include <math.h>
 #include <stdlib.h>
@@ -1902,14 +1904,15 @@ static int turn_warp_frame_decide(int made, int first_player, int zoomed, const 
 	extern boolean ui_widgets_active(void);
 	extern boolean custom_edition_cache_tags_loaded(void);
 	extern boolean custom_edition_cache_stock_content(void);
+	int hardcore = config_graphics_mode() == GRAPHICS_MODE_HARDCORE;
 	int menu_up = ui_widgets_active() != FALSE, paused = game_time_get_paused() != FALSE;
 	int custom_map = made && turn_warp_map_unvetted(custom_edition_cache_tags_loaded() != FALSE,
 		custom_edition_cache_tags_loaded() && custom_edition_cache_stock_content());
 
 	/* (a zoomed view is shown as drawn: its scope is fixed to the screen) */
 	if (reason)
-		*reason = turn_warp_frame_reason(first_player, zoomed, menu_up, paused, custom_map);
-	return turn_warp_frame_reaimed(made, first_player, zoomed, menu_up, paused, custom_map);
+		*reason = turn_warp_frame_reason(first_player, zoomed, menu_up, paused, custom_map, hardcore);
+	return turn_warp_frame_reaimed(made, first_player, zoomed, menu_up, paused, custom_map, hardcore);
 }
 
 int render_interpolation_turn_warp_frame(int made, int first_player, int zoomed)
