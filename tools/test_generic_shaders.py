@@ -294,28 +294,34 @@ def test_compare_tool_key_sizes_match_the_fixture_module():
     assert sizes == {"KEY_SIZE": shader_fixture_keys.KEY_SIZE, "KEY_FULL_SIZE": shader_fixture_keys.FULL_SIZE}
 
 
-def _case(name, sets, status="exact", ulp=0):
-    return {"name": name, "sets": sets, "status": status, "largest_ulp": ulp}
+def _case(name, sets, status="exact", levels=0, changed=0, depth=0):
+    return {"name": name, "sets": sets, "status": status, "largest_8bit_levels": levels, "pixels_differing_8bit": changed,
+            "pixels_differing_depth": depth, "pixels": 16384, "largest_ulp": 65024 if status == "differs" else 0}
 
 
 def test_generic_compare_verdict():
     """Bug class: the generic library draws a key differently from its translated source and the comparison still
     passes. The library makes only unlisted keys (community maps, no reference picture), so a fixture key must match
-    bit for bit and any other key may differ by at most `ULP_BOUND` floats; a discard mismatch or a failed case
-    always breaks the rule. This checks the rule itself on made-up reports, since the CI job has no GPU."""
+    bit for bit and any other key, in an 8-bit target, may move a channel by at most `LEVEL_BOUND` levels on at most
+    `CHANGED_SHARE_BOUND` of its pixels with depth unchanged; a discard mismatch (255 levels) or a failed case always
+    breaks the rule, and a large ulp distance alone does not. This checks the rule itself on made-up reports, since
+    the CI job has no GPU."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("generic_compare_report", ROOT / "tools/generic_compare/report.py")
     report = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(report)
-    assert report.ULP_BOUND == 2
-    holds = {"cases": [_case("a", ["fixture"]), _case("b", ["list:a10"], "differs", 2), _case("c", ["fuzz"], "differs", 1)]}
+    assert (report.LEVEL_BOUND, report.CHANGED_SHARE_BOUND) == (1, 0.01)
+    holds = {"cases": [_case("a", ["fixture"]), _case("b", ["list:a10"], "differs", 1, 10), _case("c", ["fuzz"], "differs")]}
     assert report.verdict(holds) == []
     broken = {"cases": [
-        _case("fixture-off", ["fixture", "list:a10"], "differs", 1),
-        _case("list-far", ["list:a10"], "differs", 3),
-        _case("discard", ["corpus"], "differs", 0xFFFFFFFF),
+        _case("fixture-off", ["fixture", "list:a10"], "differs"),
+        _case("two-levels", ["list:a10"], "differs", 2, 1),
+        _case("area", ["corpus"], "differs", 1, 200),
+        _case("depth", ["corpus"], "differs", 0, 0, 1),
+        _case("discard", ["corpus"], "differs", 255, 1),
         _case("failed", ["fuzz"], "translator_failed"),
-        {"name": "old", "sets": ["list:b30"], "status": "differs"},
+        {"name": "old", "sets": ["list:b30"], "status": "differs", "largest_ulp": 1},
     ]}
-    assert [name for name, _ in report.verdict(broken)] == ["fixture-off", "list-far", "discard", "failed", "old"]
+    assert [name for name, _ in report.verdict(broken)] == ["fixture-off", "two-levels", "area", "depth", "discard",
+                                                           "failed", "old"]

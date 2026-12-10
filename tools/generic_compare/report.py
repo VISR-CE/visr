@@ -44,7 +44,8 @@ def check_section(path, lines):
             if first:
                 ulp = f" ({case['largest_ulp']} ulp)" if "largest_ulp" in case else ""
                 line += (f", largest difference {case.get('largest_difference', 0):.3g}{ulp}, "
-                         f"{case.get('pixels_differing_8bit', 0)} pixels differ at 8 bits, "
+                         f"{case.get('pixels_differing_8bit', 0)} pixels differ at 8 bits "
+                         f"(at most {case.get('largest_8bit_levels', '?')} levels), "
                          f"{case.get('pixels_differing_depth', 0)} in depth"
                          f", {case['pixels_differing']} of {case['pixels']} pixels; first at inputs {first['inputs']} "
                          f"({first['x']}, {first['y']}): translator {first['translator']} / generic {first['generic']}")
@@ -57,13 +58,17 @@ def check_section(path, lines):
 
 
 # The library makes only pixel shaders no list held (`shader_library_wanted`), and those come from community maps,
-# which have no reference picture. The rule, for every math mode the app uses: a fixture key (the shipped maps' and
-# the tests' shaders) draws bit for bit what its translated source draws; any other key stays within ULP_BOUND
-# floats of it in every color component and in depth, and never discards where the source drew or the reverse.
-ULP_BOUND = 2
+# which have no reference picture. The rule, for every math mode the app uses, is about what a player sees: a fixture
+# key (the shipped maps' and the tests' shaders) draws bit for bit what its translated source draws; any other key,
+# written to an 8-bit target, moves no color channel by more than LEVEL_BOUND levels, changes at most
+# CHANGED_SHARE_BOUND of the pixels it draws, never changes depth, and never discards where the source drew or the
+# reverse (compare.m counts that as 255 levels). Ulp distances on the float target are reported, not judged: a few
+# ulp near zero are thousands of ulp apart and still the same 8-bit level.
+LEVEL_BOUND = 1
+CHANGED_SHARE_BOUND = 0.01
 
 
-def verdict(report, bound=ULP_BOUND):
+def verdict(report):
     """The cases of one check report that break the rule, as (name, reason) pairs; empty when it holds."""
     broken = []
     for case in report["cases"]:
@@ -74,10 +79,15 @@ def verdict(report, bound=ULP_BOUND):
             broken.append((case["name"], f"fixture key {status}"))
         elif status != "differs":
             broken.append((case["name"], status))
-        elif "largest_ulp" not in case:
-            broken.append((case["name"], "differs; no ulp distance in this report"))
-        elif case["largest_ulp"] > bound:
-            broken.append((case["name"], f"{case['largest_ulp']} ulp apart (bound {bound})"))
+        elif "largest_8bit_levels" not in case:
+            broken.append((case["name"], "differs; no 8-bit level distance in this report"))
+        elif case["largest_8bit_levels"] > LEVEL_BOUND:
+            broken.append((case["name"], f"{case['largest_8bit_levels']} levels apart at 8 bits (bound {LEVEL_BOUND})"))
+        elif case.get("pixels_differing_depth", 0):
+            broken.append((case["name"], f"{case['pixels_differing_depth']} pixels differ in depth"))
+        elif case.get("pixels_differing_8bit", 0) > CHANGED_SHARE_BOUND * case["pixels"]:
+            broken.append((case["name"], f"{case['pixels_differing_8bit']} of {case['pixels']} pixels change at 8 bits "
+                           f"(bound {CHANGED_SHARE_BOUND:.0%})"))
     return broken
 
 

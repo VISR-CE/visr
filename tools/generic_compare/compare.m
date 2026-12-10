@@ -552,6 +552,7 @@ static int command_check(NSString *library_path, NSString *cases_path, const cha
 			unsigned long differing = 0, discarded = 0, drawn = 0, differing_levels = 0, differing_depth = 0;
 			double largest = 0.0;
 			uint64_t largest_ulp = 0;
+			long largest_level = 0;
 			int seed, foveated = 0, stage;
 
 			generic_pixel_constants_fill(&constants, item->key, item->exact);
@@ -663,8 +664,17 @@ static int command_check(NSString *library_path, NSString *cases_path, const cha
 							if (!(apart <= largest))
 								largest = apart;
 							largest_ulp = MAX(largest_ulp, ulps_apart(a[channel], b[channel]));
-							levels |= lround(fmin(fmax(a[channel], 0.0f), 1.0f) * 255.0) != lround(fmin(fmax(b[channel], 0.0f), 1.0f) * 255.0);
+							{
+								long level_a = lround(fmin(fmax(a[channel], 0.0f), 1.0f) * 255.0);
+								long level_b = lround(fmin(fmax(b[channel], 0.0f), 1.0f) * 255.0);
+
+								levels |= level_a != level_b;
+								largest_level = MAX(largest_level, labs(level_a - level_b));
+							}
 						}
+						/* one side discarded where the other drew: the whole pixel changes */
+						if ((a[0] == -7.0f) != (b[0] == -7.0f))
+							largest_level = 255;
 						differing_levels += levels;
 						differing_depth += old_depth[pixel] != new_depth[pixel];
 						/* one side discarded where the other drew is as far apart as two pixels get */
@@ -683,6 +693,7 @@ static int command_check(NSString *library_path, NSString *cases_path, const cha
 			}
 			result[@"largest_difference"] = @(largest);
 			result[@"largest_ulp"] = @(largest_ulp);
+			result[@"largest_8bit_levels"] = @(largest_level);
 			result[@"pixels_differing_8bit"] = @(differing_levels);
 			result[@"pixels_differing_depth"] = @(differing_depth);
 			if (differing)
