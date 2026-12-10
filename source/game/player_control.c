@@ -1419,7 +1419,7 @@ static void get_local_player_input_blob(
 							real pitch_scale = look_yaw_rate > 0.f ? look_pitch_rate / look_yaw_rate : 0.5f;
 							real turned_pitch;
 							extern void host_turn_warp_look(const float *values, int count);
-							enum { TURN_WARP_LOOK_POINTS = 16 }; /* (TURN_WARP_CURVE_MOST in turn_warp.h) */
+							enum { TURN_WARP_LOOK_POINTS = 16 }; /* (TURN_WARP_CURVE_MOST in turn_warp.h; the slots below are held to host_turn_warp_look by tools/test_turn_warp_look_mirror.py) */
 							extern int host_turn_warp_option(int which);
 							/* (1: TURN_WARP_OPTION_GAME_LOOK, held to that number in turn_warp.h) the stick's integral is in this look's own terms: the rates
 							as this tick scales them, the zoom, stun and doubled spin in, on the globals' curve and

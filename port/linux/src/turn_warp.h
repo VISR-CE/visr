@@ -132,7 +132,7 @@ static inline double turn_warp_shown_yaw(double drawn, double added, double inte
 }
 
 enum { TURN_WARP_OPTION_WORST, TURN_WARP_OPTION_GAME_LOOK, TURN_WARP_OPTION_YAW_LOG };
-/* (the engine's own sources ask by number, without this header: `player_control.c` asks 1 and `xinput_sdl.c` asks 0) */
+/* (the engine's own source asks by number, without this header: `player_control.c` asks 1, held to it with the look's slots by tools/test_turn_warp_look_mirror.py) */
 _Static_assert(TURN_WARP_OPTION_WORST == 0 && TURN_WARP_OPTION_GAME_LOOK == 1, "the options asked by number keep their numbers");
 
 /* how far ahead of the game's facing a frame is drawn: the turn the stick's rate makes by the frame's showing, which the
