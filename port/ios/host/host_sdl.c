@@ -766,7 +766,8 @@ int host_sdl_poll_event(void *event)
 		return 1;
 	}
 #endif
-	if (!mouse_watched)
+	/* with display.turn_warp off the watch is never installed and no motion touches the warp's lock */
+	if (!mouse_watched && host_turn_warp_active())
 	{
 		mouse_watched = 1;
 		SDL_AddEventWatch(mouse_watch, NULL);
@@ -776,7 +777,7 @@ int host_sdl_poll_event(void *event)
 		if (!next_event(&host_event))
 			return 0;
 		/* (every motion taken off the queue counts as drained, the held back too: the re-aim's mouse) */
-		if (host_event.type == SDL_EVENT_MOUSE_MOTION)
+		if (mouse_watched && host_event.type == SDL_EVENT_MOUSE_MOTION)
 			host_turn_warp_mouse_drained(host_event.motion.xrel, host_event.motion.yrel);
 	}
 #if HALO_NATIVE_MAC
