@@ -130,8 +130,8 @@ def test_only_unlisted_keys_reach_the_library():
     masked = source.mask(text)
     assert len(re.findall(r"\bshader_library_wanted\(", masked)) == 2  # the definition and its one caller
     assert len(re.findall(r"\bshader_library_mark\(", masked)) == 2
-    caller = re.search(r"\? shader_library_mark\(", masked)
-    assert caller and "shader_library_wanted(key)" in masked[caller.start() - 80:caller.start()]
+    getter = source.body(DEVICE, "fragment_entry_get")
+    assert re.search(r"\bshader_library_wanted\(key\) \? shader_library_mark\(", getter)
 
 MARK_TEST = r"""
 #include <stdio.h>
@@ -284,14 +284,13 @@ def test_compare_tool_key_sizes_match_the_fixture_module():
     """The same class: `compare.m` restates the key's base and full sizes, and refuses to run when the full size is
     not the translator's. Both have to equal the sizes `shader_fixture_keys` holds, which its own tests tie to
     `struct nv2a_pixel_shader_key`."""
-    import re
     import sys
 
     sys.path.insert(0, str(ROOT / "tools"))
     import shader_fixture_keys
 
-    text = (ROOT / "tools/generic_compare/compare.m").read_text()
-    sizes = {name: int(value) for name, value in re.findall(r"^#define (KEY_SIZE|KEY_FULL_SIZE) (\d+)$", text, re.M)}
+    compare = ROOT / "tools/generic_compare/compare.m"
+    sizes = {name: int(source.macro(compare, name).split()[-1]) for name in ("KEY_SIZE", "KEY_FULL_SIZE")}
     assert sizes == {"KEY_SIZE": shader_fixture_keys.KEY_SIZE, "KEY_FULL_SIZE": shader_fixture_keys.FULL_SIZE}
 
 
