@@ -518,6 +518,8 @@ static void check_shipped(const char *shipped)
 		has(&profile, "display.anisotropic_filtering", "16") &&
 		has(&profile, "display.shadow_map_size", "128") && has(&profile, "display.renderer", "metal") &&
 		has(&profile, "display.anti_aliasing", "fxaa"));
+	/* the generic shader library is on from the A14 up */
+	assert(has(&profile, "display.shader_library", "true"));
 	profile = resolve(shipped, device("ios", "iPad13,9", "", 7), NULL, "");
 	assert(has(&profile, "display.render_height", "1080") && has(&profile, "display.frame_rate", "60") &&
 		has(&profile, "display.effect_resolution", "half") && has(&profile, "display.renderer", "metal"));
@@ -545,6 +547,7 @@ static void check_shipped(const char *shipped)
 	/* The measured first-generation 12.9-inch iPad uses its own 720-line, 30 frames a second model profile. The neighboring
 	   cellular identifier is cataloged, but a device reporting no memory or display cannot inherit and keeps the class floor. */
 	profile = resolve(shipped, device("ios", "iPad6,7", "", 3), NULL, "");
+	assert(has(&profile, "display.shader_library", "false"));
 	assert(!strcmp(profile.model_file, "ipad-pro-12-9-1st.toml") &&
 		has(&profile, "display.render_height", "720") && has(&profile, "display.frame_rate", "30") &&
 		has(&profile, "display.renderer", "metal"));
