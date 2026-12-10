@@ -157,3 +157,60 @@ def test_key_mark_round_trips(tmp_path):
     cc.build([tmp_path / "mark.c"], output=program, std="c99", includes=[MARK.parent])
     result = subprocess.run([str(program)], capture_output=True, text=True)
     assert result.returncode == 0 and result.stdout == "ok\n"
+
+
+# Bug class: a copy of the uniform buffer's layout kept by hand. The backend fills one buffer from gpu_uniforms.h's
+# table; a struct that lists the rows itself reads the wrong slot for every row after one added to the table (a
+# copy without hdr_gain made texture_lod_bias read hdr_gain's 1.0, so every library shader sampled a mip too low).
+UNIFORMS = ROOT / "port/linux/src/gpu_uniforms.h"
+UNIFORM_STRUCTS = [
+    ROOT / "port/ios/shaders/generic_fragment.metal",
+    ROOT / "tools/generic_compare/generic_vertex.metal",
+    ROOT / "tools/generic_compare/compare.m",
+]
+UNIFORM_READERS = [
+    ROOT / "port/ios/shaders/generic_fragment_body.h",
+    ROOT / "tools/generic_compare/generic_vertex_body.h",
+]
+
+
+def uniform_rows():
+    rows = re.findall(r"X\((\w+), \w+, \d+, \w+\)", source.macro(UNIFORMS, "GPU_UNIFORMS"))
+    assert len(rows) > 10, "GPU_UNIFORMS moved"
+    return rows
+
+
+def uniforms_struct(path):
+    """The file's uniform buffer struct (Uniforms in Metal, uniforms in the harness), or None."""
+    for name in ("Uniforms", "uniforms"):
+        try:
+            return source.structure(path, name)
+        except LookupError:
+            continue
+    return None
+
+
+@pytest.mark.parametrize("path", UNIFORM_STRUCTS, ids=lambda path: path.name)
+def test_uniform_structs_come_from_the_table(path):
+    struct = uniforms_struct(path)
+    assert struct, f"{path.name}: no uniforms struct"
+    # one table expansion and the struct's own closing semicolon: any row written by hand adds a semicolon
+    assert len(re.findall(r"\bGPU_UNIFORMS\(\w+\)", struct)) == 1 and len(struct.split(";")) == 2, (
+        f"{path.name}: the uniforms struct must be GPU_UNIFORMS(...) alone, never rows written by hand: {struct}"
+    )
+
+
+@pytest.mark.parametrize("path", UNIFORM_READERS, ids=lambda path: path.name)
+def test_generic_bodies_read_only_table_rows(path):
+    read = set(re.findall(r"\bu\.(\w+)", path.read_text()))
+    assert read, f"{path.name}: no uniform reads found"
+    assert read <= set(uniform_rows()), f"not rows of GPU_UNIFORMS: {sorted(read - set(uniform_rows()))}"
+
+
+def test_no_other_uniform_struct_in_shaders():
+    """Any other Metal source declaring the buffer's struct has to join UNIFORM_STRUCTS."""
+    known = {path.resolve() for path in UNIFORM_STRUCTS}
+    for folder in (ROOT / "port/ios/shaders", ROOT / "tools/generic_compare"):
+        for path in folder.iterdir():
+            if path.suffix in (".metal", ".h", ".m") and uniforms_struct(path):
+                assert path.resolve() in known, f"{path}: a uniforms struct outside the checked list"

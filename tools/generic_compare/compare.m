@@ -30,6 +30,7 @@ Exit status 0 when it ran; the result is in the JSON.
 
 #include "generic_constants.h"
 #include "generic_vertex_constants.h"
+#include "gpu_uniforms.h"
 
 /* ---------- the translators (libtranslator.a, translator_shim.sh): xgpu.h's declarations, restated because that
 header wants the guest's platform.h */
@@ -216,12 +217,10 @@ struct corner
 	float fog[4];
 };
 
-/* (generic_fragment.metal's struct Uniforms: gpu_uniforms.h's rows but c) */
+/* struct gpu_uniforms, from its table like generic_fragment.metal's struct Uniforms */
 struct uniforms
 {
-	float viewport_scale[1][4], viewport_offset[1][4], point_size[1][4], screen_offset[1][4], screen_ui_transform[1][4];
-	float ps_c0[8][4], ps_c1[8][4], ps_final_c0[1][4], ps_final_c1[1][4], fog_color[1][4], fog_parameters[1][4];
-	float alpha_reference[1][4], bump_matrix[4][4], bump_luminance[4][4], texture_scale[4][4], texture_lod_bias[1][4];
+	GPU_UNIFORMS(GPU_UNIFORM_FIELD)
 };
 
 static NSString *const probe_source =
@@ -338,6 +337,8 @@ static void inputs_fill(int seed, struct corner corners[4], struct uniforms *uni
 	}
 	for (row = 0; row < (int)(sizeof(*uniforms) / sizeof(float)); row++)
 		values[row] = tame ? random_range(0.0f, 1.0f) : random_range(-1.0f, 2.0f);
+	/* never the 1 the game has by default, nor a LOD bias: a library that reads a neighbor's slot shows */
+	uniforms->hdr_gain[0][0] = random_range(1.5f, 3.0f);
 	uniforms->alpha_reference[0][0] = tame ? 128.0f : (float)(random_next() % 256);
 	for (row = 0; row < 4; row++)
 	{

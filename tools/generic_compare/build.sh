@@ -15,14 +15,14 @@ for salted in "" "-salted"; do
 	define=()
 	[ -n "$salted" ] && define=(-DGENERIC_SALT)
 	xcrun --sdk macosx metal -std=metal3.0 -fpreserve-invariance -fmetal-math-mode=safe ${define[@]+"${define[@]}"} \
-		-c "$here/generic_vertex.metal" -o "$out/generic_vertex$salted.air"
+		-I "$repo/port/linux/src" -c "$here/generic_vertex.metal" -o "$out/generic_vertex$salted.air"
 	for mode in safe relaxed fast; do
 		xcrun --sdk macosx metal -std=metal3.0 -fpreserve-invariance "-fmetal-math-mode=$mode" ${define[@]+"${define[@]}"} \
-			-c "$shaders/generic_fragment.metal" -o "$out/generic_fragment-$mode$salted.air"
+			-I "$repo/port/linux/src" -c "$shaders/generic_fragment.metal" -o "$out/generic_fragment-$mode$salted.air"
 		xcrun --sdk macosx metallib "$out/generic_fragment-$mode$salted.air" "$out/generic_vertex$salted.air" \
 			-o "$out/generic-$mode$salted.metallib"
 	done
 done
-xcrun clang -O2 -fobjc-arc -Wall -I "$repo/port/ios/host" -I "$here" "$here/compare.m" "$out/libtranslator.a" \
-	-framework Foundation -framework Metal -framework QuartzCore -o "$out/generic_compare"
+xcrun clang -O2 -fobjc-arc -Wall -I "$repo/port/ios/host" -I "$repo/port/linux/src" -I "$here" "$here/compare.m" \
+	"$out/libtranslator.a" -framework Foundation -framework Metal -framework QuartzCore -o "$out/generic_compare"
 ls -l "$out"/*.metallib "$out/generic_compare"

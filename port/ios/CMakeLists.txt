@@ -535,7 +535,7 @@ add_custom_command(
     OUTPUT ${HALO_GENERIC_SHADER_LIBRARIES}
     COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/shaders/build_library.sh" "${HALO_METAL_SDK}" "${HALO_METAL_TARGET}"
         "${HALO_GENERIC_SHADER_DIR}"
-    DEPENDS ${HALO_GENERIC_SHADER_INPUTS}
+    DEPENDS ${HALO_GENERIC_SHADER_INPUTS} "${ROOT}/port/linux/src/gpu_uniforms.h"
     COMMENT "Compiling the generic shader library for ${HALO_METAL_TARGET}"
     VERBATIM)
 add_custom_target(halo_generic_shaders DEPENDS ${HALO_GENERIC_SHADER_LIBRARIES})

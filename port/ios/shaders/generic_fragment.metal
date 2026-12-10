@@ -45,30 +45,19 @@ foveated stage, buffer 3 the border colors and samplers 4-7 the white borders.
 
 #include <metal_stdlib>
 #include "generic_constant_indices.h"
+#include "gpu_uniforms.h"
 using namespace metal;
 #pragma clang diagnostic ignored "-Wunused-variable"
 #pragma clang diagnostic ignored "-Wunused-function"
 
-/* gpu_uniforms.h's rows but c, in its order (struct gpu_uniforms, gpu.h) */
+/* struct gpu_uniforms (gpu.h): gpu_uniforms.h's rows but c, expanded from its table so that a row added there cannot
+shift the ones after it here (a copy kept by hand once missed hdr_gain, and texture_lod_bias read its slot) */
+#define GENERIC_UNIFORM_ROW(name, glsl_type, count, stage) GPU_UNIFORM_IF_NOT_CONSTANTS_##stage(float4 name[count];)
 struct Uniforms
 {
-	float4 viewport_scale[1];
-	float4 viewport_offset[1];
-	float4 point_size[1];
-	float4 screen_offset[1];
-	float4 screen_ui_transform[1];
-	float4 ps_c0[8];
-	float4 ps_c1[8];
-	float4 ps_final_c0[1];
-	float4 ps_final_c1[1];
-	float4 fog_color[1];
-	float4 fog_parameters[1];
-	float4 alpha_reference[1];
-	float4 bump_matrix[4];
-	float4 bump_luminance[4];
-	float4 texture_scale[4];
-	float4 texture_lod_bias[1];
+	GPU_UNIFORMS(GENERIC_UNIFORM_ROW)
 };
+#undef GENERIC_UNIFORM_ROW
 
 struct FragmentIn
 {

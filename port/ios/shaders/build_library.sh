@@ -5,7 +5,8 @@
 # the Metal backend uses (gpu_metal.m's pixel_compile_options: relaxed where the GPU has it, fast on an A8, else
 # safe). SDK is an xcrun SDK name, TARGET a Metal target triple
 # (air64-apple-ios16.0, air64-apple-tvos16.0-simulator, air64-apple-macosx14.0, ...). Reads only files in this
-# folder: the library holds nothing from a game.
+# folder and the uniform table (port/linux/src/gpu_uniforms.h), which lays out the buffer the functions read: the
+# library holds nothing from a game.
 set -eu
 sdk=$1
 target=$2
@@ -14,6 +15,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 for mode in safe relaxed fast; do
 	xcrun --sdk "$sdk" metal -std=metal3.0 -target "$target" -fpreserve-invariance "-fmetal-math-mode=$mode" \
-		-c "$here/generic_fragment.metal" -o "$out/generic_fragment-$mode.air"
+		-I "$here/../../linux/src" -c "$here/generic_fragment.metal" -o "$out/generic_fragment-$mode.air"
 	xcrun --sdk "$sdk" metallib "$out/generic_fragment-$mode.air" -o "$out/generic-$mode.metallib"
 done
