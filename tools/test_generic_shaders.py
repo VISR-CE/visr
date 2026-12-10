@@ -293,3 +293,30 @@ def test_compare_tool_key_sizes_match_the_fixture_module():
     text = (ROOT / "tools/generic_compare/compare.m").read_text()
     sizes = {name: int(value) for name, value in re.findall(r"^#define (KEY_SIZE|KEY_FULL_SIZE) (\d+)$", text, re.M)}
     assert sizes == {"KEY_SIZE": shader_fixture_keys.KEY_SIZE, "KEY_FULL_SIZE": shader_fixture_keys.FULL_SIZE}
+
+
+def _case(name, sets, status="exact", ulp=0):
+    return {"name": name, "sets": sets, "status": status, "largest_ulp": ulp}
+
+
+def test_generic_compare_verdict():
+    """Bug class: the generic library draws a key differently from its translated source and the comparison still
+    passes. The library makes only unlisted keys (community maps, no reference picture), so a fixture key must match
+    bit for bit and any other key may differ by at most `ULP_BOUND` floats; a discard mismatch or a failed case
+    always breaks the rule. This checks the rule itself on made-up reports, since the CI job has no GPU."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("generic_compare_report", ROOT / "tools/generic_compare/report.py")
+    report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(report)
+    assert report.ULP_BOUND == 2
+    holds = {"cases": [_case("a", ["fixture"]), _case("b", ["list:a10"], "differs", 2), _case("c", ["fuzz"], "differs", 1)]}
+    assert report.verdict(holds) == []
+    broken = {"cases": [
+        _case("fixture-off", ["fixture", "list:a10"], "differs", 1),
+        _case("list-far", ["list:a10"], "differs", 3),
+        _case("discard", ["corpus"], "differs", 0xFFFFFFFF),
+        _case("failed", ["fuzz"], "translator_failed"),
+        {"name": "old", "sets": ["list:b30"], "status": "differs"},
+    ]}
+    assert [name for name, _ in report.verdict(broken)] == ["fixture-off", "list-far", "discard", "failed", "old"]

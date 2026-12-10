@@ -197,6 +197,22 @@ static MTLFunctionConstantValues *generic_values(const uint8_t *key, unsigned ex
 #define TARGET_SIZE 64
 #define SEEDS 4
 
+/* how many floats lie between a and b: their bit patterns on one ordered integer line (negative floats mirrored
+below zero), so 1 is adjacent floats at any magnitude; NaN against anything else is the largest distance */
+static uint64_t ulps_apart(float a, float b)
+{
+	int32_t bits_a, bits_b;
+	int64_t ordered_a, ordered_b;
+
+	if (a != a || b != b)
+		return (a != a && b != b) ? 0 : UINT32_MAX;
+	memcpy(&bits_a, &a, 4);
+	memcpy(&bits_b, &b, 4);
+	ordered_a = bits_a < 0 ? -(int64_t)(bits_a & 0x7fffffff) : bits_a;
+	ordered_b = bits_b < 0 ? -(int64_t)(bits_b & 0x7fffffff) : bits_b;
+	return (uint64_t)(ordered_a > ordered_b ? ordered_a - ordered_b : ordered_b - ordered_a);
+}
+
 static uint64_t random_state;
 static void random_seed(uint64_t seed) { random_state = seed * 0x9e3779b97f4a7c15ull + 0x1234567; }
 static uint32_t random_next(void)
@@ -535,6 +551,7 @@ static int command_check(NSString *library_path, NSString *cases_path, const cha
 			id<MTLRenderPipelineState> old_pipeline = nil, new_pipeline = nil;
 			unsigned long differing = 0, discarded = 0, drawn = 0, differing_levels = 0, differing_depth = 0;
 			double largest = 0.0;
+			uint64_t largest_ulp = 0;
 			int seed, foveated = 0, stage;
 
 			generic_pixel_constants_fill(&constants, item->key, item->exact);
@@ -645,14 +662,27 @@ static int command_check(NSString *library_path, NSString *cases_path, const cha
 
 							if (!(apart <= largest))
 								largest = apart;
+							largest_ulp = MAX(largest_ulp, ulps_apart(a[channel], b[channel]));
 							levels |= lround(fmin(fmax(a[channel], 0.0f), 1.0f) * 255.0) != lround(fmin(fmax(b[channel], 0.0f), 1.0f) * 255.0);
 						}
 						differing_levels += levels;
 						differing_depth += old_depth[pixel] != new_depth[pixel];
+						/* one side discarded where the other drew is as far apart as two pixels get */
+						if ((a[0] == -7.0f) != (b[0] == -7.0f))
+							largest_ulp = UINT32_MAX;
+						else
+						{
+							float depth_a, depth_b;
+
+							memcpy(&depth_a, old_depth + pixel, 4);
+							memcpy(&depth_b, new_depth + pixel, 4);
+							largest_ulp = MAX(largest_ulp, ulps_apart(depth_a, depth_b));
+						}
 					}
 				}
 			}
 			result[@"largest_difference"] = @(largest);
+			result[@"largest_ulp"] = @(largest_ulp);
 			result[@"pixels_differing_8bit"] = @(differing_levels);
 			result[@"pixels_differing_depth"] = @(differing_depth);
 			if (differing)

@@ -3,6 +3,7 @@
 cases that are not exact with their first differing pixel, and the timing tables.
 
 report.py OUT
+report.py --verdict OUT: exit status 1 unless every math mode's check meets the library's rule (`verdict`)
 """
 import collections
 import json
@@ -41,7 +42,8 @@ def check_section(path, lines):
             line = f"- `{case['name']}` (exact borders {case['exact_borders']}, {','.join(sorted({s.split(':')[0] for s in case['sets']}))}): {case['status']}"
             first = case.get("first_difference")
             if first:
-                line += (f", largest difference {case.get('largest_difference', 0):.3g}, "
+                ulp = f" ({case['largest_ulp']} ulp)" if "largest_ulp" in case else ""
+                line += (f", largest difference {case.get('largest_difference', 0):.3g}{ulp}, "
                          f"{case.get('pixels_differing_8bit', 0)} pixels differ at 8 bits, "
                          f"{case.get('pixels_differing_depth', 0)} in depth"
                          f", {case['pixels_differing']} of {case['pixels']} pixels; first at inputs {first['inputs']} "
@@ -52,6 +54,45 @@ def check_section(path, lines):
         if len(others) > 60:
             lines.append(f"- and {len(others) - 60} more")
         lines.append("")
+
+
+# The library makes only pixel shaders no list held (`shader_library_wanted`), and those come from community maps,
+# which have no reference picture. The rule, for every math mode the app uses: a fixture key (the shipped maps' and
+# the tests' shaders) draws bit for bit what its translated source draws; any other key stays within ULP_BOUND
+# floats of it in every color component and in depth, and never discards where the source drew or the reverse.
+ULP_BOUND = 2
+
+
+def verdict(report, bound=ULP_BOUND):
+    """The cases of one check report that break the rule, as (name, reason) pairs; empty when it holds."""
+    broken = []
+    for case in report["cases"]:
+        status = case["status"]
+        if status == "exact":
+            continue
+        if any(label.split(":")[0] == "fixture" for label in case["sets"]):
+            broken.append((case["name"], f"fixture key {status}"))
+        elif status != "differs":
+            broken.append((case["name"], status))
+        elif "largest_ulp" not in case:
+            broken.append((case["name"], "differs; no ulp distance in this report"))
+        elif case["largest_ulp"] > bound:
+            broken.append((case["name"], f"{case['largest_ulp']} ulp apart (bound {bound})"))
+    return broken
+
+
+def verdict_main(out):
+    failed = False
+    for mode in ("safe", "relaxed", "fast"):
+        path = out / f"check-{mode}.json"
+        if not path.exists():
+            continue
+        broken = verdict(json.loads(path.read_text()))
+        print(f"verdict {mode}: {'holds' if not broken else f'{len(broken)} cases break it'}")
+        for name, reason in broken[:20]:
+            print(f"  {name}: {reason}")
+        failed |= bool(broken)
+    return 1 if failed else 0
 
 
 def row(label, entry):
@@ -93,6 +134,8 @@ def time_section(path, lines):
 
 
 def main():
+    if sys.argv[1] == "--verdict":
+        sys.exit(verdict_main(Path(sys.argv[2])))
     out = Path(sys.argv[1])
     lines = ["# generic_compare", ""]
     chip = out / "chip.txt"

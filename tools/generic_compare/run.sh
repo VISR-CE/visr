@@ -21,7 +21,8 @@ python3 "$here/cases.py" "$repo" "$out/cases.txt" ${corpus_arguments[@]+"${corpu
 tool="$out/build/generic_compare"
 sysctl -n machdep.cpu.brand_string | tee "$out/chip.txt"
 uptime | tee -a "$out/chip.txt"
-# condition one: exact under safe math. Relaxed and fast are for information (the app's modes on newer and older GPUs)
+# every mode the app uses (relaxed on newer GPUs, fast on the A8, safe as an override) meets report.py's `verdict`:
+# fixture keys draw bit for bit what their source draws, other keys stay within 2 ulp
 for mode in safe relaxed fast; do
 	"$tool" check --library "$out/build/generic-$mode.metallib" --cases "$out/cases.txt" --math "$mode" \
 		--out "$out/check-$mode.json" 2> "$out/check-$mode.log" || echo "check $mode: exit $?"
@@ -44,4 +45,6 @@ if [ "${GENERIC_COMPARE_TIME:-1}" = 1 ]; then
 		--salt "$salt" --sets list:a10,list:bloodgulch ${programs[@]+"${programs[@]}"} --out "$out/time-warm.json" > /dev/null
 	uptime | tee -a "$out/chip.txt"
 fi
-python3 "$here/report.py" "$out" | tee "$out/report.md"
+python3 "$here/report.py" "$out" > "$out/report.md"
+cat "$out/report.md"
+python3 "$here/report.py" --verdict "$out"
