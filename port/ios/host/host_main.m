@@ -10,6 +10,7 @@
 #import <Metal/Metal.h>
 #include "ios_host.h"
 #include "host_main_thread.h"
+#include "host_present_stall.h"
 #include "host_game_thread.h"
 #if HALO_NATIVE_MAC || TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION)
 #include <pthread.h>
@@ -385,6 +386,7 @@ static void *game_thread_main(void *context) {
             host_thread_interactive())
             host_crash("could not configure game thread");
         if (host_crash_thread_install()) host_crash("could not install game crash stack");
+        host_present_stall_install();
         host_guest_on_stack(start.entry, start.boot, start.arena, start.stack);
         host_exit(0);
     }

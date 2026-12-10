@@ -1,6 +1,7 @@
 #include "host_app_version.h"
 #include "host_startup.h"
 #include "host_main_thread.h"
+#include "host_present_stall.h"
 #include "astc_policy.h"
 #include "host_perf_hooks.h"
 #include "host_perf_metal.h"
@@ -11939,6 +11940,7 @@ static uint32_t present_frame(gpu_texture back_buffer)
 						frame_pacer_frame_handed(&paced);
 					}
 #endif
+					host_present_stall_note();
 #if TARGET_OS_SIMULATOR
 					(void)hold;
 					[commands presentDrawable:drawable];

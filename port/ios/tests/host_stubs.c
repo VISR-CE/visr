@@ -318,6 +318,7 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 #include "host_perf_reports.h"
 #include "host_posture.h"
 #include "host_posture_layout.h"
+#include "host_present_stall.h"
 #include "host_profile.h"
 #include "host_recording_pack.h"
 #include "host_save_writer.h"
@@ -1171,6 +1172,10 @@ __attribute__((weak)) void host_present_dither_set(int on)
 __attribute__((weak)) void host_present_input_update(void)
 { }
 #endif
+__attribute__((weak)) void host_present_stall_install(void)
+{ }
+__attribute__((weak)) void host_present_stall_note(void)
+{ }
 #if (defined(__OBJC__) && !HALO_NATIVE_MAC)
 __attribute__((weak)) UIWindow * host_present_window(void)
 { fprintf(stderr, "host_stubs: probe called host_present_window without defining it\n"); abort(); }
