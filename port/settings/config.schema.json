@@ -2086,6 +2086,10 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
+          ],
+          "enum": [
+            "own",
+            "game"
           ]
         },
         "texture_idle_seconds": {
