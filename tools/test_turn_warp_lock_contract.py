@@ -6,13 +6,14 @@ above it that it is called with the lock held, and then be called only from func
 this guards: a one-line accessor (`host_turn_warp_rate`, `host_turn_warp_age`) reading shared state bare.
 """
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'tools'))
+from probekit import source as probe_source  # noqa: E402
+
 SOURCE = ROOT / 'port/ios/host/host_turn_warp.m'
-DECLARED = re.compile(r'^static\s+(?:const\s+)?(?:struct\s+\w+|[\w<>* ]+?)\s+([^;=(]+?)(?:=[^;]*)?;', re.M)
-FUNCTION = re.compile(r'^(?:static\s+)?[\w ]+?\*?\s*\b(\w+)\s*\([^;{]*\)\s*\n?\{', re.M)
-METHOD = re.compile(r'^- \([^)]*\)(\w+)[^{]*\{', re.M)
 HELD = 'with the lock held'
 
 
@@ -25,35 +26,37 @@ def _names(declaration):
     return names
 
 
+def _declared(line):
+    """The names a file-scope `static` variable line declares; none for a function or anything else."""
+    words = line.split(None, 1)
+    if len(words) < 2 or words[0] != 'static' or ';' not in line or '(' in line.split('=', 1)[0]:
+        return []
+    return _names(line.split(';', 1)[0])
+
+
 def _guarded(text):
-    start = text.index('static os_unfair_lock lock')
-    block = text[start:text.index('\n\n', start)]
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.split('=', 1)[0].split()[-2:] == ['os_unfair_lock', 'lock'])
     names = set()
-    for line in block.splitlines()[1:]:
-        match = DECLARED.match(line)
-        if match:
-            names.update(_names(match.group(1)))
-    for line in text.splitlines():
+    for line in lines[start + 1:]:
+        if not line.strip():
+            break
+        names.update(_declared(line))
+    for line in lines:
         if line.startswith('static') and 'under the lock' in line:
-            match = DECLARED.match(line)
-            assert match, f'a static marked under the lock does not parse: {line}'
-            names.update(_names(match.group(1)))
+            declared = _declared(line)
+            assert declared, f'a static marked under the lock does not parse: {line}'
+            names.update(declared)
     return names
 
 
 def _bodies(text):
     """Each top-level C function and Objective-C method: name, the comment above it and its body."""
     found = []
-    for pattern in (FUNCTION, METHOD):
-        for match in pattern.finditer(text):
-            depth, end = 0, match.end() - 1
-            for end in range(match.end() - 1, len(text)):
-                depth += {'{': 1, '}': -1}.get(text[end], 0)
-                if depth == 0:
-                    break
-            before = text[max(0, match.start() - 400):match.start()]
-            comment = before[before.rfind('/*'):] if before.rstrip().endswith('*/') else ''
-            found.append((match.group(1), comment, text[match.end():end]))
+    for name, start, brace, end in probe_source.definitions(text, str(SOURCE)):
+        before = text[max(0, start - 400):start]
+        comment = before[before.rfind('/*'):] if before.rstrip().endswith('*/') else ''
+        found.append((name, comment, text[brace + 1:end]))
     return found
 
 

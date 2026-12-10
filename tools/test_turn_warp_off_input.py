@@ -19,7 +19,7 @@ def test_the_mouse_watch_is_installed_only_with_the_warp_on():
     installs = [m.start() for m in re.finditer(r'SDL_AddEventWatch\(\s*mouse_watch\b', text)]
     assert len(installs) == 1, installs
     guard = text[text.rindex('if (', 0, installs[0]):installs[0]]
-    assert 'host_turn_warp_active()' in guard, f'the mouse watch install is not gated on the warp: {guard!r}'
+    assert re.search(r'\bhost_turn_warp_active\(\)', guard), f'the mouse watch install is not gated on the warp: {guard!r}'
 
 
 def test_every_warp_call_in_the_input_path_is_gated():
