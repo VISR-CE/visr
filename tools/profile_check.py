@@ -479,7 +479,7 @@ def check_set(tables, catalog=None):
         try:
             catalog = load_toml(PROFILES / "hardware/catalog.toml")
         except (OSError, ParseError) as error:
-            problems.append(f"hardware/catalog.toml: cannot check full-rate player order: {error}")
+            problems.append(f"hardware/catalog.toml: cannot check the full-rate player or shader library order: {error}")
             catalog = {}
     problems.extend(check_full_rate_order(tables, catalog))
     problems.extend(check_shader_library_order(tables, catalog))
