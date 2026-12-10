@@ -427,7 +427,9 @@ upscale_off = BUILD / 'profile-feed-probe-upscale-off'
 shutil.rmtree(upscale_off, ignore_errors=True)
 shutil.copytree(ROOT / 'profiles', upscale_off)
 apple_tv = upscale_off / 'apple-tv-4k-3rd.toml'
-apple_tv.write_text(apple_tv.read_text().replace('[display]\nupscaled_textures = true\n', '[display]\nupscaled_textures = false\n', 1))
+turned_off = re.sub(r'^upscaled_textures = true$', 'upscaled_textures = false', apple_tv.read_text(), count=1, flags=re.M)
+assert turned_off != apple_tv.read_text(), 'apple-tv-4k-3rd.toml no longer turns upscaled textures on in [display]'
+apple_tv.write_text(turned_off)
 run('python3', 'tools/profile_revision.py', '--bump', '--profiles', upscale_off)
 run('python3', 'tools/data_pack.py', '--kind', 'profiles', '--channel', 'tester', '--sequence', '2',
     '--compatibility', 'device-profiles-5:tvos/AppleTV14,1/_', '--input', upscale_off, '--signing-key', seed,
