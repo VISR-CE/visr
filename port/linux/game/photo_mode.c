@@ -131,6 +131,8 @@ void photo_mode_end(void)
 	roll = 0;
 	scripted = 0;
 	capture_bsp = -1;
+	/* a stale notice would show on the next entry (photo_mode_capture_begin comes through here too) */
+	notice = 0;
 	if (!active) return;
 	active = 0;
 	global_connection_dont_timeout = saved_dont_timeout;

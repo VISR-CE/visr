@@ -329,9 +329,9 @@ static int shot_read(struct json *j, int i, struct photo_shot *s)
 	int fov = field(j, i, "fov"), scene = field(j, i, "scene"), variant = field(j, scene, "variant"), ai = field(j, scene, "ai");
 	int mp=field(j,scene,"mp"), moved=field(j,scene,"moved_vehicles"), source=field(j,i,"source"), item;
 	memset(s,0,sizeof(*s));
-	/* a missing source is a hand-set framing (every framing written before the field existed) */
-	if (source && !equal(j,source,"hand") && !equal(j,source,"solver")) return 0;
-	s->solver = source && equal(j,source,"solver");
+	/* a missing source is a hand-set framing (every framing written before the field existed); a source this build
+	   does not know reads as solver, so its framing still gets the leaf test */
+	s->solver = source && !equal(j,source,"hand");
 	if (mp) { s->has_mp=1; if (!mp_read(j,mp,&s->mp)) return 0; }
 	if (moved)
 	{

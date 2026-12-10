@@ -187,8 +187,8 @@ static void blank_pictures(void)
 	assert(!map_pictures_blank(bgra, W, H, W * 4 - 1));
 }
 
-/* the class: any curated framing whose render is black is refused and the map takes the automatic camera,
-   like a framing that fails the leaf test; an automatic render is never refused */
+/* the class: any render that is black is refused, whatever drew it; a curated framing then falls back to the
+   automatic camera, like a framing that fails the leaf test */
 static void black_render_falls_back(void)
 {
 	enum { W = 32, H = 16 };
@@ -206,7 +206,7 @@ static void black_render_falls_back(void)
 	assert(metadata.framing == MAP_PICTURES_AUTO);
 	assert(metadata.framing_revision == 0 && metadata.framing_hash == 0);
 	assert(metadata.auto_version == 3);
-	assert(!map_pictures_render_refused(&metadata, black, W, H, W * 4));
+	assert(map_pictures_render_refused(&metadata, black, W, H, W * 4));
 	assert(!map_pictures_render_refused(NULL, black, W, H, W * 4));
 	/* falling back again leaves the automatic metadata alone */
 	map_pictures_fall_back_to_auto(&metadata, 7);

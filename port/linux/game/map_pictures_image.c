@@ -90,7 +90,7 @@ int map_pictures_blank(const uint8_t *bgra, uint32_t width, uint32_t height, siz
 int map_pictures_render_refused(const struct map_pictures_metadata *metadata, const uint8_t *bgra, uint32_t width,
 	uint32_t height, size_t stride)
 {
-	return metadata && metadata->framing == MAP_PICTURES_CURATED && map_pictures_blank(bgra, width, height, stride);
+	return metadata && map_pictures_blank(bgra, width, height, stride);
 }
 
 size_t map_pictures_bmp_size(uint32_t width, uint32_t height)

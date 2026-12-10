@@ -28,8 +28,9 @@ size_t map_pictures_bmp_encode(uint8_t *out, size_t size, const uint8_t *bgra,
    arguments (null buffer, zero size, a stride below width*4). */
 int map_pictures_blank(const uint8_t *bgra, uint32_t width, uint32_t height, size_t stride);
 struct map_pictures_metadata;
-/* 1 when the render is refused: a curated framing drew a blank picture. The caller then falls back to the
-   automatic camera (map_pictures_fall_back_to_auto), like a framing that fails the leaf test. */
+/* 1 when the render is refused: any framing, curated or automatic, drew a blank picture. A refused curated
+   framing falls back to the automatic camera (map_pictures_fall_back_to_auto), like a framing that fails the leaf
+   test; a refused automatic render writes no picture. */
 int map_pictures_render_refused(const struct map_pictures_metadata *metadata, const uint8_t *bgra, uint32_t width,
 	uint32_t height, size_t stride);
 

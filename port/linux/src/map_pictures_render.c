@@ -463,6 +463,14 @@ static void advance(void)
 	wait_menu();
 }
 
+/* the saved framing was refused (failed leaf test, blank picture): record the attempt so the next launch does not
+   retry it, then make the request the automatic camera's */
+static void refuse_saved_framing(void)
+{
+	attempt_write(&render.request);
+	map_pictures_fall_back_to_auto(&render.request.metadata, AUTO_VERSION);
+}
+
 /* this map failed; the next one follows (advance) */
 static void skip_map(const char *why)
 {
@@ -644,13 +652,7 @@ void map_pictures_render_update(void)
 				platform_log("map pictures: %s: framing revision %d, expected %u", render.key, revision,
 					render.request.metadata.framing_revision);
 			if (!framed && render.request.metadata.framing == MAP_PICTURES_CURATED)
-			{
-				/* the saved framing was refused: what was drawn is the automatic camera's */
-				render.request.metadata.framing = MAP_PICTURES_AUTO;
-				attempt_write(&render.request); /* (before the request becomes the automatic one) */
-				render.request.metadata.framing = MAP_PICTURES_CURATED;
-				map_pictures_fall_back_to_auto(&render.request.metadata, AUTO_VERSION);
-			}
+				refuse_saved_framing(); /* the saved framing was refused: what was drawn is the automatic camera's */
 			render.captured = time;
 			platform_log("map pictures: %s: capture began at %.1f s", render.key, (time - render.run_start) / 1000.0);
 			render.updates = 0;
@@ -695,16 +697,20 @@ void map_pictures_render_update(void)
 	case STATE_FRAME_PENDING:
 		if (render.frame_done)
 		{
+			if (render.frame_blank && render.request.metadata.framing != MAP_PICTURES_CURATED)
+			{
+				/* the automatic camera drew nothing: write no picture; the recorded attempt stops a retry
+				   on every launch */
+				skip_map("the automatic camera drew a blank picture");
+				return;
+			}
 			if (render.frame_blank)
 			{
 				/* the saved framing drew nothing: refuse it like a failed leaf test and take the automatic
 				   camera's picture instead (that render is automatic, so this happens once per map) */
 				platform_log("map pictures: %s: the saved framing drew a blank picture (mean luma at most %.0f); "
 					"using the automatic camera", render.key, MAP_PICTURES_BLANK_MEAN);
-				render.request.metadata.framing = MAP_PICTURES_AUTO;
-				attempt_write(&render.request);
-				render.request.metadata.framing = MAP_PICTURES_CURATED;
-				map_pictures_fall_back_to_auto(&render.request.metadata, AUTO_VERSION);
+				refuse_saved_framing();
 				photo_mode_end();
 				photo_mode_capture_begin_automatic();
 				render.settled = time;
@@ -795,7 +801,8 @@ void map_pictures_render_frame(const uint8_t *bgra, uint32_t width, uint32_t hei
 	render.wants_frame = 0;
 	if (map_pictures_render_refused(&render.request.metadata, bgra, width, height, stride))
 	{
-		/* write nothing: the update loop falls back to the automatic camera */
+		/* write nothing: the update loop falls back to the automatic camera, or skips the map when the
+		   automatic camera drew the blank */
 		render.frame_milliseconds = now() - start;
 		render.frame_blank = 1;
 		render.frame_ok = 1;
