@@ -187,7 +187,6 @@ symbols in this file:
 #include "scenario_definitions.h"
 #include "fog_definitions.h"
 #include "sky_definitions.h"
-#include "render/render.h"
 #include "render/render_cameras.h"
 #include "render/render_debug.h"
 #include "scenario/wind.h"
@@ -1168,8 +1167,6 @@ boolean scenario_switch_structure_bsp(
 			global_structure_bsp_loads++;
 			/* port: cache buckets while the newly current bsp's tags are loaded */
 			structure_culling_structure_bsp_loaded();
-			/* port: a camera in no leaf reuses render.leaf_index; the old bsp's leaf would pick wrong clusters here */
-			render.leaf_index = NONE;
 
 			if (had_old_structure_bsp)
 			{

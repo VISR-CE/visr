@@ -539,12 +539,22 @@ def test_refused_local_fragment_falls_back_to_bundle(tmp_path, native_probe):
     assert fragment.read_text() == '{"schema": 2, "maps": '
 
 
-def test_every_bsp_change_resets_the_camera_leaf():
-    """Class: render.leaf_index carries the last leaf the camera was in, and a camera in no leaf reuses it; every
-    place that swaps the structure bsp has to reset it, or the old bsp's leaf picks clusters in the new one."""
+def test_player_rendering_keeps_the_stale_leaf():
+    """Class: render.leaf_index carries the last leaf the camera was in, and a camera in no leaf reuses it. Play depends
+    on that (a10's opening camera sits in no leaf), so map load and bsp switches must not reset it."""
     for path, name in (('source/render/render.c', 'render_initialize_for_new_map'),
                        ('source/scenario/scenario.c', 'scenario_switch_structure_bsp')):
-        assert source.reach_contains(path, name, 'leaf_index', depth=1), (path, name)
+        assert not source.reach_contains(path, name, 'leaf_index', depth=1), (path, name)
+
+
+def test_capture_path_seeds_the_camera_leaf():
+    """Class: a map-picture or photo-mode capture seeds the renderer's leaf from the camera's view, after placing the
+    camera and after switching back to the capture bsp, so an open-sky pose never reuses a stale leaf."""
+    path = 'port/linux/game/photo_mode.c'
+    source.assert_reaches(path, 'seed_capture_leaf', 'photo_framing_view_leaf', depth=0)
+    source.assert_reaches(path, 'seed_capture_leaf', 'leaf_index', depth=0)
+    for caller in ('photo_mode_update', 'clear_level_start_effects'):
+        assert 'seed_capture_leaf' in source.called_names(source.body(path, caller)), caller
 
 
 def test_refused_framings_record_the_attempt_once():

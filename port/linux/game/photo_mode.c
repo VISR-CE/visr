@@ -74,6 +74,9 @@ static struct director saved_director, *current_director;
 static struct cinematic_global_data saved_cinematic;
 static struct hud_scripted_globals_definition saved_hud;
 static int capture_bsp = -1, capture_cleared;
+/* the scripted capture's camera, kept to seed the renderer's leaf again after a BSP switch (seed_capture_leaf) */
+static struct flying_camera capture_camera;
+static int capture_camera_set;
 static int saved_input, saved_scripted, saved_bsp, saved_dont_timeout, saved_deathless = -1, report_settle;
 static float saved_speed, fov;
 static struct photo_shot metadata;
@@ -131,6 +134,7 @@ void photo_mode_end(void)
 	roll = 0;
 	scripted = 0;
 	capture_bsp = -1;
+	capture_camera_set = 0;
 	/* a stale notice would show on the next entry (photo_mode_capture_begin comes through here too) */
 	notice = 0;
 	if (!active) return;
@@ -980,6 +984,22 @@ static int view_camera(struct flying_camera *camera)
 	return 1;
 }
 
+/* The capture path's leaf seed. The renderer keeps the last leaf the camera was in and reuses it for a camera in no
+leaf; that stale leaf is the original game's behavior for play and stays so, but a capture is placed fresh after a map
+load or a BSP switch, where the stale leaf belongs to another map or BSP and the picture renders black (Putput). So the
+capture path, and only it, starts the renderer from the leaf its camera looks into (photo_framing_view_leaf). */
+static void seed_capture_leaf(const struct flying_camera *camera)
+{
+	real_vector3d forward;
+	float position[3], direction[3];
+	long leaf;
+	vector3d_from_euler_angles2d(&forward,&camera->facing);
+	memcpy(position,&camera->position,sizeof(position));
+	direction[0] = forward.i; direction[1] = forward.j; direction[2] = forward.k;
+	leaf = photo_framing_view_leaf(position,direction,leaf_at_point,NULL);
+	render.leaf_index = leaf < 0 ? NONE : leaf;
+}
+
 /* A scripted capture starts right after the map loads, while the level's
    startup scripts still run during the settle ticks: they can fade the screen,
    shake the camera, switch the BSP away from the framing's or leave subtitles
@@ -1024,6 +1044,7 @@ static void clear_level_start_effects(void)
 	{
 		error(_error_silent, "photo capture: a script switched to BSP %d; back to BSP %d", global_structure_bsp_index_get(), capture_bsp);
 		if (!scenario_switch_structure_bsp((short)capture_bsp)) capture_bsp = -1;
+		else if (capture_camera_set) seed_capture_leaf(&capture_camera);
 	}
 }
 
@@ -1101,6 +1122,7 @@ void photo_mode_update(struct director *director, boolean *controls_active, floa
 			else if (!auto_camera(camera) && !view_camera(camera)) { error(_error_silent, "photo capture: no framing, no usable player start and no player view"); capture_failed = 1; }
 			capture_bsp = global_structure_bsp_index_get(); capture_cleared = 0;
 			capture_hide = !capture_failed;
+			if (!capture_failed) { capture_camera = *camera; capture_camera_set = 1; seed_capture_leaf(camera); }
 		}
 		if (global_scenario->type == _scenario_type_multiplayer)
 		{
