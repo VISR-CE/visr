@@ -5895,7 +5895,13 @@ generic_key_parse). The key travels in the source so that the backend interface 
 while drawing: a shader the lists warm (halo_shader_list_warm, the launch's warm-up, the forms derived from their
 lines) compiles from its source, so the library takes only the draw-time compiles no list held, where a translated
 library's ~40 ms stalls a frame and a specialization's ~7 ms does not. This is the one place the choice is made. Not
-with the debug dialects, whose shaders differ from the key's. */
+with the debug dialects, whose shaders differ from the key's.
+
+Under relaxed or fast math a specialization may differ from the source's shader by a float or two (tools/generic_compare
+holds fixture keys to bit for bit and other keys to 2 ulp); listed keys, the shipped maps' shaders, always compile from
+source, so their pixels do not change. A key the library made during one map can carry over into a later map's list
+while its pipeline stays cached, and that list key then keeps the library's version until the pipeline is made again:
+accepted, since the difference is not visible. */
 static int shader_library_wanted(const struct nv2a_pixel_shader_key *key)
 {
 	static int wanted = -1;
