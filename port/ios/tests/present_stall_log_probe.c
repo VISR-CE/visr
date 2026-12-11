@@ -15,6 +15,8 @@ stack logs the interrupted thread's frames. */
 #include <sys/ucontext.h>
 #include <unistd.h>
 
+#include "test_tmpdir.h"
+
 /* host_crash.c's guest lookups: nothing here is guest code */
 static uintptr_t host_arena;
 static int guest_code_contains(uintptr_t address)
@@ -44,7 +46,8 @@ static int failures;
 		} \
 	} while (0)
 
-static char path[] = "/tmp/present_stall_log_probe.XXXXXX";
+static char folder[PATH_MAX];
+static char path[PATH_MAX];
 static char contents[65536];
 
 /* empties the log file and points the crash log at it */
@@ -52,7 +55,7 @@ static void log_open(void)
 {
 	if (log_descriptor >= 0)
 		close(log_descriptor);
-	log_descriptor = open(path, O_RDWR | O_TRUNC);
+	log_descriptor = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 }
 
 static const char *log_read(void)
@@ -83,11 +86,11 @@ static void stall_frames(int number, siginfo_t *info, void *context)
 int main(void)
 {
 #if defined(__aarch64__)
-	int made = mkstemp(path);
-	CHECK(made >= 0);
-	if (made < 0)
+	char const *made = test_mkdtemp(folder, sizeof(folder), "present-stall-log-probe");
+	CHECK(made != NULL);
+	if (!made)
 		return 1;
-	close(made);
+	snprintf(path, sizeof(path), "%s/stall.log", folder);
 
 	/* a game thread stopped in guest code: its frame pointer is on the arena stack, whose first record
 	leads back to the host stack that entered the guest */
@@ -138,7 +141,6 @@ int main(void)
 	}
 
 	close(log_descriptor);
-	unlink(path);
 #endif
 	if (failures)
 		return 1;
