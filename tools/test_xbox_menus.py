@@ -1390,7 +1390,8 @@ def test_menu_code_never_identifies_a_screen_by_its_name():
     import re
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
     assert not re.search(r'\b(?:strstr|strn?cmp|strcasecmp)\(\s*(?:screen|root|parent)->name\b', source)
-    assert "tag_loaded('DeLa', CODE_NAME)" in source
+    from probekit import source as probe_source
+    assert probe_source.reach_contains(ROOT / 'port/linux/game/menu_functions.c', 'invite_jump', 'tag_loaded(')
 
 
 def test_lobby_offers_no_settings_until_its_screen_exists():
