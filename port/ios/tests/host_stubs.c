@@ -1149,8 +1149,6 @@ __attribute__((weak)) uint64_t host_perf_hooks_gpu_reserve(void)
 { fprintf(stderr, "host_stubs: probe called host_perf_hooks_gpu_reserve without defining it\n"); abort(); }
 __attribute__((weak)) void host_perf_hooks_loading(int loading)
 { }
-__attribute__((weak)) void host_level_ready(void)
-{ }
 __attribute__((weak)) void host_perf_hooks_pacing(uint64_t microseconds)
 { }
 __attribute__((weak)) void host_perf_hooks_phase(int phase, int value)
@@ -1761,6 +1759,8 @@ __attribute__((weak)) int host_theater_frame_repeat(void)
 __attribute__((weak)) double host_theater_last_presentation_time(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_last_presentation_time without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_theater_launch_settled(void)
+{ }
 __attribute__((weak)) void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
 { }
 __attribute__((weak)) void host_theater_load_settings(void)

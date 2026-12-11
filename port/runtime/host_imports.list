@@ -207,6 +207,7 @@ host_shader_observation_append
 host_shader_observation_recording
 
 host_perf_hooks_loading
+host_level_ready
 host_perf_reports_activate
 host_perf_reports_graphics_snapshot
 host_perf_reports_identity

@@ -56,6 +56,8 @@ def test_only_the_settle_hook_sets_the_mark():
 def test_every_map_load_tells_the_host_its_level_is_ready():
     probe_source.assert_reaches(MAIN, "main_new_map", "host_level_ready")
     probe_source.assert_reaches(HOST_MAIN, "host_level_ready", SETTLE)
+    imports = (ROOT / "port/runtime/host_imports.list").read_text().split()
+    assert "host_level_ready" in imports, "the guest image cannot reach a host hook missing from host_imports.list"
 
 
 def test_the_guards_catch_their_mutations():
