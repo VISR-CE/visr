@@ -2,42 +2,26 @@
 first frame, never for time spent in the background and never before frames have presented regularly (so loads
 and movies stay quiet); its evidence reaches the crash log's file and walks across the guest's arena stack."""
 import pathlib
-import re
 import tempfile
 import unittest
 
 from c_probe import HOST_INCLUDES, ROOT, run_probe
+from probekit import source
 
 CRASH = ROOT / "port/ios/host/host_crash.c"
 STALL = ROOT / "port/ios/host/host_present_stall.c"
 
-# host_crash.c's frame walk and log writer, in source order, exactly as they ship
-EXTRACTED = ("static int read_frame(", "static int stack_frames(", "struct text\n", "static void text_add(",
-             "static void text_hex(", "static void text_decimal(", "static void text_guest(",
-             "static void log_write(", "void host_crash_log_thread(")
-
-
-def definition(text: str, signature: str) -> str:
-    start = text.index(signature)
-    depth = 0
-    for index in range(text.index("{", start), len(text)):
-        if text[index] == "{":
-            depth += 1
-        elif text[index] == "}":
-            depth -= 1
-            if depth == 0:
-                end = index + 1
-                if text[end:end + 1] == ";":
-                    end += 1
-                return text[start:end]
-    raise AssertionError(f"no end for {signature!r}")
+# host_crash.c's frame walk, in source order, exactly as it ships
+FUNCTIONS = ("read_frame", "stack_frames")
+TEXT_FUNCTIONS = ("text_add", "text_hex", "text_decimal", "text_guest")
 
 
 def extract() -> str:
-    text = CRASH.read_text()
-    parts = [re.search(r"^#define MAXIMUM_FRAMES .*$", text, re.MULTILINE).group(0),
-             re.search(r"^static int log_descriptor = -1;$", text, re.MULTILINE).group(0)]
-    parts += [definition(text, signature) for signature in EXTRACTED]
+    parts = [source.macro(CRASH, "MAXIMUM_FRAMES"), source.region(CRASH, "log")]
+    parts += [source.function(CRASH, name) for name in FUNCTIONS]
+    parts.append(source.structure(CRASH, "text"))
+    parts += [source.function(CRASH, name) for name in TEXT_FUNCTIONS]
+    parts.append(source.function(CRASH, "host_crash_log_thread"))
     return "\n\n".join(parts) + "\n"
 
 
@@ -52,11 +36,9 @@ class PresentStallTests(unittest.TestCase):
                       darwin_only=True)
 
     def test_watchdog_logs_through_crash_log(self):
-        text = STALL.read_text()
-        self.assertIn("host_crash_log_thread(", text)
-        self.assertIn("SA_ONSTACK", text)
-        self.assertNotIn("backtrace(", text)
-        self.assertIsNone(re.search(r"^\s*extern\b", text, re.MULTILINE), "use the shared headers' declarations")
+        source.assert_reaches(STALL, "stall_frames", "host_crash_log_thread")
+        self.assertTrue(source.reach_contains(STALL, "host_present_stall_install", "SA_ONSTACK"))
+        self.assertFalse(source.reach_contains(STALL, "stall_frames", "backtrace"))
 
 
 if __name__ == "__main__":

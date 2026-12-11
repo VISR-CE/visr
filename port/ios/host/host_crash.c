@@ -242,6 +242,7 @@ static void text_guest_frames(struct text *text, const uintptr_t *frames, int co
 
 /* ---------- the log */
 
+/* probe-region: log */
 static int log_descriptor = -1;
 
 static void log_write(const char *string, size_t length)
@@ -251,6 +252,7 @@ static void log_write(const char *string, size_t length)
 	write(2, "halo-ios: ", 10);
 	write(2, string, length);
 }
+/* probe-region-end: log */
 
 /* ---------- faults */
 
