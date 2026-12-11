@@ -27,6 +27,8 @@
 #include "host_report_delivery.h"
 #include "metal_compile_calls.h"
 
+__attribute__((weak)) int gpu_metal_async_compiles(void)
+{ fprintf(stderr, "host_stubs: probe called gpu_metal_async_compiles without defining it\n"); abort(); }
 __attribute__((weak)) BOOL host_benchmark_archive_interrupted(NSString *folder, NSError **error)
 { fprintf(stderr, "host_stubs: probe called host_benchmark_archive_interrupted without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_benchmark_catalog_file_sha256(NSString *folder)
@@ -451,10 +453,6 @@ __attribute__((weak)) void gpu_capture_hold(uint32_t blanks)
 { }
 __attribute__((weak)) void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_host *host)
 { }
-#if defined(__OBJC__)
-__attribute__((weak)) int gpu_metal_async_compiles(void)
-{ fprintf(stderr, "host_stubs: probe called gpu_metal_async_compiles without defining it\n"); abort(); }
-#endif
 #if defined(__OBJC__)
 __attribute__((weak)) void gpu_metal_count_gpu_time(id<MTLCommandBuffer> commands)
 { }

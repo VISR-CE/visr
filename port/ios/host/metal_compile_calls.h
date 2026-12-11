@@ -25,6 +25,9 @@ void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
 is done): they are entered as the launch's even when they end after the first frame. Only presenter_prepare.h's
 launch build does. */
 void metal_compile_launch_work(int launch);
+/* gpu_metal.m: 1 while shaders and pipelines compile off the game thread (display.async_shaders), when the
+presenters (presenter_prepare.h) build theirs on a worker too */
+int gpu_metal_async_compiles(void);
 
 static inline id<MTLLibrary> metal_compile_library(id<MTLDevice> device, NSString *source, MTLCompileOptions *options,
 	const char *requester, NSError **error)
