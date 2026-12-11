@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 from unittest import SkipTest
 
-from probekit import cc
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -132,6 +132,5 @@ def test_focus_entry_lists_are_declared_lists_without_help_or_panel():
                 assert widget.get("panel") is None, (path.name, widget.get("name"))
                 declared.append(widget.get("name"))
     assert any(name.endswith("/lobby/lobby_list") for name in declared), declared
-    assert '{ "focus", &widget.focus }' in (ROOT / "port/linux/src/menu_files.c").read_text()
-    tags = (ROOT / "port/linux/game/menu_tags.c").read_text()
-    assert "HALO_MENU_FOCUS_ENTRY" in tags and '"entry"' in tags
+    assert source.reach_contains(ROOT / "port/linux/src/menu_files.c", "read_widget", '"focus"')
+    assert source.reach_contains(ROOT / "port/linux/game/menu_tags.c", "widget_build", "HALO_MENU_FOCUS_ENTRY")

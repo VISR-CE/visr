@@ -1345,11 +1345,12 @@ def test_text_set_length_always_resizes_its_block():
     copying into a smaller block wrote over the next block's header and halted the lobby.
     """
     import re
+    from probekit import source as probe_source
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
-    body = re.search(r'static void text_set_length\(.*?\n\}\n', source, re.S).group(0)
+    body = probe_source.body_in(source, 'text_set_length', 'menu_functions.c')
     assert re.search(r'text_box->parameters\.text_box\.text = ui_widget_realloc\(\s*'
                      r'text_box->parameters\.text_box\.text,\s*length \* sizeof\(wchar_t\)', body), body
-    assert 'if (!text_box->parameters.text_box.text)' not in body
+    assert not re.search(r'if \(!text_box->parameters\.text_box\.text\)', body), body
     # every other writer of a widget's text goes through text_set_length
     assert len(re.findall(r'parameters\.text_box\.text = ui_widget_realloc', source)) == 1
 
