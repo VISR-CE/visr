@@ -360,13 +360,19 @@ K12_TEAM_COLUMN_WIDTH = (K12_TEAM_ENTRY_WIDTH - K12_COLUMN_GAP) // 2  # a team o
 K12_FFA_COLUMNS = 3
 K12_FFA_COLUMN_GAP = 9
 K12_FFA_COLUMN_WIDTH = (K12_WIDTH - 2 * K12_ENTRY_INSET - (K12_FFA_COLUMNS - 1) * K12_FFA_COLUMN_GAP) // K12_FFA_COLUMNS
-K12_ENTRY_POOL = 32  # entry widgets made once; a frame shows at most a panel's worth (2 teams x 2 columns x 8)
 K12_TAG_POOL = 5  # tag widgets made once: HOST plus P1-P4
-K12_TAG_WIDTH = 34  # an own entry's tag (HOST, P1-P4), right-aligned in the entry
+K12_TAG_WIDTH = 44  # an own entry's tag (HOST, P1-P4), right-aligned in the entry
 K12_TAG_HEIGHT = 14
 K12_TAG_GAP = 6  # between an own entry's name and its tag, and between the tag and the arrow
 K12_POINTER_WIDTH, K12_POINTER_HEIGHT = 7, 10  # an own entry's team-switch arrow (controller and keyboard)
 K12_RULE_INSET = 8  # the rule under a panel's header, in from the panel's sides
+
+
+# entry widgets made once, one pool per entry width, each defined at its width (a widget's frame and text take the
+# definition's bounds, so an entry never borrows a wider one's): the most entries of that width one frame shows
+K12_TEAM_ENTRY_POOL = 2 * K12_ENTRY_ROWS  # both teams in one column each
+K12_TEAM_COLUMN_POOL = 2 * 2 * K12_ENTRY_ROWS  # both teams in two columns each
+K12_FFA_POOL = K12_FFA_COLUMNS * K12_ENTRY_ROWS
 
 
 def k12_entry_widths():
@@ -374,9 +380,14 @@ def k12_entry_widths():
     return (K12_TEAM_ENTRY_WIDTH, K12_TEAM_COLUMN_WIDTH, K12_FFA_COLUMN_WIDTH)
 
 
+def k12_entry_pools():
+    """Each roster entry width with its pool size, in k12_entry_widths() order."""
+    return tuple(zip(k12_entry_widths(), (K12_TEAM_ENTRY_POOL, K12_TEAM_COLUMN_POOL, K12_FFA_POOL)))
+
+
 assert K12_TEAM_WIDTH * 2 + K12_PANEL_GAP == K12_WIDTH, 'the two team panels fill the width exactly'
 assert K12_ENTRY_TOP + K12_ENTRY_ROWS * K12_ENTRY_PITCH <= K12_PANEL_BOTTOM, 'eight entries fit the panel'
-assert K12_ENTRY_POOL >= 2 * 2 * K12_ENTRY_ROWS and K12_ENTRY_POOL >= K12_FFA_COLUMNS * K12_ENTRY_ROWS
+assert len(set(k12_entry_widths())) == 3, 'each entry width names one pool'
 assert K12_PANEL_BOTTOM < RULE_Y, 'the panels stay above the bar rule'
 assert K12_TEXT_WIDTH > 200, 'the strip lines keep room beside the status'
 OWN_GEOMETRY_ROW_LISTS = {
@@ -438,7 +449,7 @@ HEADER_VALUES = (
         'K12_PANEL_TOP', 'K12_PANEL_BOTTOM', 'K12_TEAM_WIDTH', 'K12_RED_X', 'K12_BLUE_X', 'K12_HEADER_HEIGHT',
         'K12_ENTRY_INSET', 'K12_ENTRY_TOP', 'K12_ENTRY_PITCH', 'K12_ENTRY_HEIGHT', 'K12_ENTRY_ROWS',
         'K12_TEAM_ENTRY_WIDTH', 'K12_COLUMN_GAP', 'K12_TEAM_COLUMN_WIDTH', 'K12_FFA_COLUMNS', 'K12_FFA_COLUMN_GAP',
-        'K12_FFA_COLUMN_WIDTH', 'K12_ENTRY_POOL', 'K12_TAG_POOL', 'K12_TAG_WIDTH', 'K12_TAG_HEIGHT', 'K12_TAG_GAP',
+        'K12_FFA_COLUMN_WIDTH', 'K12_TEAM_ENTRY_POOL', 'K12_TEAM_COLUMN_POOL', 'K12_FFA_POOL', 'K12_TAG_POOL', 'K12_TAG_WIDTH', 'K12_TAG_HEIGHT', 'K12_TAG_GAP',
         'K12_POINTER_WIDTH', 'K12_POINTER_HEIGHT')),
 )
 

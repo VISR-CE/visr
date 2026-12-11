@@ -63,9 +63,11 @@
 #define MENU_K12_FFA_COLUMNS        3 /* the game lobby (K12) */
 #define MENU_K12_FFA_COLUMN_GAP     9 /* the game lobby (K12) */
 #define MENU_K12_FFA_COLUMN_WIDTH   186 /* the game lobby (K12) */
-#define MENU_K12_ENTRY_POOL         32 /* the game lobby (K12) */
+#define MENU_K12_TEAM_ENTRY_POOL    16 /* the game lobby (K12) */
+#define MENU_K12_TEAM_COLUMN_POOL   32 /* the game lobby (K12) */
+#define MENU_K12_FFA_POOL           24 /* the game lobby (K12) */
 #define MENU_K12_TAG_POOL           5 /* the game lobby (K12) */
-#define MENU_K12_TAG_WIDTH          34 /* the game lobby (K12) */
+#define MENU_K12_TAG_WIDTH          44 /* the game lobby (K12) */
 #define MENU_K12_TAG_HEIGHT         14 /* the game lobby (K12) */
 #define MENU_K12_TAG_GAP            6 /* the game lobby (K12) */
 #define MENU_K12_POINTER_WIDTH      7 /* the game lobby (K12) */

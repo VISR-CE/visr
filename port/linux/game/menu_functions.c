@@ -6718,29 +6718,61 @@ enum
 	NUMBER_OF_LOBBY_ENTRY_STATES
 };
 
-/* the entry bitmap's frame for an entry's width (its widths in xbox_menus.py's order: team, team column, free-for-all
-column) and state */
-static short lobby_entry_frame(short width, short state)
-{
-	short width_index = width == MENU_K12_TEAM_ENTRY_WIDTH ? 0 : width == MENU_K12_TEAM_COLUMN_WIDTH ? 1 : 2;
+/* the entry pools, one per entry width (xbox_menus.py defines each at its width, so an entry's frame and text take
+it): the widths in k12_entry_widths()'s order (team, team column, free-for-all column) and each pool's size */
+static short const lobby_entry_widths[] = { MENU_K12_TEAM_ENTRY_WIDTH, MENU_K12_TEAM_COLUMN_WIDTH, MENU_K12_FFA_COLUMN_WIDTH };
+static short const lobby_entry_pools[] = { MENU_K12_TEAM_ENTRY_POOL, MENU_K12_TEAM_COLUMN_POOL, MENU_K12_FFA_POOL };
 
-	return (short)(width_index * NUMBER_OF_LOBBY_ENTRY_STATES + state);
+/* the pool of an entry width, or NONE */
+static short lobby_entry_pool_index(short width)
+{
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(lobby_entry_widths); index++)
+	{
+		if (lobby_entry_widths[index] == width)
+			return index;
+	}
+	return NONE;
 }
 
-/* puts the slot's entry at x, y (the screen's 640x480) at the width, in the state, with the text (cut to fit) */
-static void lobby_entry_place(struct widget_instance *list, short slot, short x, short y, short width, short state,
-	wchar_t const *text)
+/* the pool's nth entry widget */
+static struct widget_instance *lobby_entry_named(struct widget_instance *list, short pool, short nth)
 {
 	char entry_name[32];
+
+	snprintf(entry_name, sizeof(entry_name), "lobby_entry_%d_%d", (int)lobby_entry_widths[pool], (int)nth);
+	return named(list, entry_name, 0);
+}
+
+/* hides every pool's entries from its used count on (used: one count per pool, or NULL to hide them all) */
+static void lobby_entries_hide(struct widget_instance *list, short const *used)
+{
+	short pool, nth;
+
+	for (pool = 0; pool < (short)NUMBEROF(lobby_entry_pools); pool++)
+	{
+		for (nth = used ? used[pool] : 0; nth < lobby_entry_pools[pool]; nth++)
+			visible_set(lobby_entry_named(list, pool, nth), FALSE);
+	}
+}
+
+/* puts the width's pool's next entry (used counts each pool's placed entries) at x, y (the screen's 640x480), in the
+state, with the text (cut to fit) */
+static void lobby_entry_place(struct widget_instance *list, short *used, short x, short y, short width, short state,
+	wchar_t const *text)
+{
 	wchar_t shown[ROW_TEXT_LENGTH];
 	struct widget_instance *entry, *name, *mine;
+	short pool = lobby_entry_pool_index(width);
 
-	snprintf(entry_name, sizeof(entry_name), "lobby_entry_%d", slot);
-	if ((entry = named(list, entry_name, 0)) == NULL)
+	if (pool == NONE || used[pool] >= lobby_entry_pools[pool])
+		return;
+	if ((entry = lobby_entry_named(list, pool, used[pool]++)) == NULL)
 		return;
 	entry->horizontal_offset = x;
 	entry->vertical_offset = y;
-	entry->animation.current_frame_index = lobby_entry_frame(width, state);
+	entry->animation.current_frame_index = state;
 	visible_set(entry, TRUE);
 	name = named(entry, "name", 0);
 	mine = named(entry, "mine", 0);
@@ -6814,7 +6846,7 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 	short machine_index = network_game_client_get_local_machine_index();
 	short local_count = lobby_local_player_count();
 	boolean pointers = teams && halo_menu_pointer_controls() == 0;
-	short team_count[2] = { 0, 0 }, placed[2] = { 0, 0 }, tags = 0, slot = 0, index, controller;
+	short team_count[2] = { 0, 0 }, placed[2] = { 0, 0 }, used[NUMBEROF(lobby_entry_pools)] = { 0 }, tags = 0, index, controller;
 	boolean host_tagged = FALSE, ghost = FALSE, left_pointer = FALSE, right_pointer = FALSE;
 	wchar_t title[ROW_TEXT_LENGTH];
 	short cap = teams ? 2 * MENU_K12_ENTRY_ROWS : MENU_K12_FFA_COLUMNS * MENU_K12_ENTRY_ROWS;
@@ -6844,7 +6876,7 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		title[NUMBEROF(title) - 1] = 0;
 		text_set(named(list, "lobby_ffa_title", 0), title);
 	}
-	for (index = 0; index < lobby_player_count && slot < MENU_K12_ENTRY_POOL; index++)
+	for (index = 0; index < lobby_player_count; index++)
 	{
 		struct network_player *player = lobby_players[index];
 		short team = (short)(teams && player->team_index == 1);
@@ -6860,7 +6892,7 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		lobby_entry_cell(teams, panel_x, count, placed[team]++, &x, &y, &width);
 		ustrncpy(name, player->name, NUMBEROF(name) - 1);
 		name[NUMBEROF(name) - 1] = 0;
-		lobby_entry_place(list, slot++, x, y, width, own ? _lobby_entry_own : _lobby_entry_plain, name);
+		lobby_entry_place(list, used, x, y, width, own ? _lobby_entry_own : _lobby_entry_plain, name);
 		if (!own)
 			continue;
 		{
@@ -6891,20 +6923,14 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 			left_pointer = TRUE;
 		}
 	}
-	if (ghost && slot < MENU_K12_ENTRY_POOL && placed[0] < cap)
+	if (ghost && placed[0] < cap)
 	{
 		short x, y, width;
 
 		lobby_entry_cell(teams, MENU_K12_RED_X, (short)(team_count[0] + 1), placed[0]++, &x, &y, &width);
-		lobby_entry_place(list, slot++, x, y, width, _lobby_entry_ghost, L"Press START to join");
+		lobby_entry_place(list, used, x, y, width, _lobby_entry_ghost, L"Press START to join");
 	}
-	for (; slot < MENU_K12_ENTRY_POOL; slot++)
-	{
-		char entry_name[32];
-
-		snprintf(entry_name, sizeof(entry_name), "lobby_entry_%d", slot);
-		visible_set(named(list, entry_name, 0), FALSE);
-	}
+	lobby_entries_hide(list, used);
 	for (; tags < MENU_K12_TAG_POOL; tags++)
 	{
 		char tag_name[16];
@@ -6949,13 +6975,7 @@ static void lobby_update(struct widget_instance *list)
 	{
 		for (index = 0; index < (short)NUMBEROF(game_widgets); index++)
 			visible_set(named(list, game_widgets[index], 0), FALSE);
-		for (index = 0; index < MENU_K12_ENTRY_POOL; index++)
-		{
-			char entry_name[32];
-
-			snprintf(entry_name, sizeof(entry_name), "lobby_entry_%d", index);
-			visible_set(named(list, entry_name, 0), FALSE);
-		}
+		lobby_entries_hide(list, NULL);
 		for (index = 0; index < MENU_K12_TAG_POOL; index++)
 		{
 			char tag_name[16];

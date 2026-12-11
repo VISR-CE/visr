@@ -1254,8 +1254,8 @@ def test_lobby_k12_roster_fits_its_panels():
     root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
     widgets = {w.get('name').rsplit('/', 1)[-1]: w for w in root.iter('widget')}
     placed = {c.get('widget').rsplit('/', 1)[-1]: c for c in widgets['lobby_list'].findall('child')}
-    entries = [n for n in widgets if re.fullmatch(r'lobby_entry_\d+', n)]
-    assert len(entries) == k['ENTRY_POOL']
+    entries = [n for n in widgets if re.fullmatch(r'lobby_entry_\d+_\d+', n)]
+    assert len(entries) == sum(pool for _, pool in g.k12_entry_pools())
     for name in entries:
         entry = widgets[name]
         assert int(entry.get('height')) == k['ENTRY_HEIGHT']
@@ -1283,6 +1283,37 @@ def test_lobby_k12_roster_fits_its_panels():
         assert not [n for n in widgets if re.fullmatch(rf'lobby_pointer_{side}_\w+', n)]
 
 
+def test_lobby_entries_are_defined_at_their_drawn_width():
+    """Bug class: a pooled widget placed at a width other than its definition's draws its frame at the definition's
+    bounds (entry outlines overlapped when one pool, defined 276 wide, held the 134- and 186-wide entries).
+
+    Every roster entry is defined at its pool's width, its bitmap's frames are that width, and its text fits inside it.
+    """
+    import re
+    import menu_geometry as g
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    widgets = {w.get('name').rsplit('/', 1)[-1]: w for w in root.iter('widget')}
+    pools = dict(g.k12_entry_pools())
+    seen = {}
+    for name, widget in widgets.items():
+        match = re.fullmatch(r'lobby_entry_(\d+)_(\d+)', name)
+        if not match:
+            continue
+        width = int(match.group(1))
+        assert width in pools, name
+        assert int(widget.get('width')) == width, name
+        assert widget.get('bitmap') == f'xbox/lobby/entry_{width}', name
+        for leaf in ('name', 'mine'):
+            text = next(w for w in root.iter('widget') if w.get('name').endswith(f'/{name}/{leaf}'))
+            assert int(text.get('width')) + 2 * g.K12_ENTRY_INSET <= width, name
+        seen[width] = seen.get(width, 0) + 1
+    assert seen == pools
+    for width in pools:
+        bitmap = next(b for b in root.iter('bitmap') if b.get('name') == f'xbox/lobby/entry_{width}')
+        frames = bitmap.findall('frame')
+        assert frames and all(int(f.get('width')) == width for f in frames), width
+
+
 def test_lobby_code_filled_text_has_no_generated_text():
     """Bug class: a generated text attribute fights the C text_set on code-filled lobby leaves.
 
@@ -1298,7 +1329,7 @@ def test_lobby_code_filled_text_has_no_generated_text():
         code_filled = (
             leaf in {'lobby_name', 'lobby_mode', 'lobby_rules', 'lobby_status', 'lobby_code',
                      'lobby_red_title', 'lobby_blue_title', 'lobby_ffa_title'}
-            or re.search(r'lobby_entry_\d+/(name|mine)$', path)
+            or re.search(r'lobby_entry_\d+_\d+/(name|mine)$', path)
             or re.search(r'lobby_tag_\d+/label$', path))
         if widget.get('type') == 'text' and code_filled:
             filled += 1

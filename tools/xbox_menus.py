@@ -2020,10 +2020,9 @@ def lobby_layout(root):
     lobby_bitmap(root, 'tag', g.K12_TAG_WIDTH, g.K12_TAG_HEIGHT, (('tag', 0),))
     for name in ('pointer_left', 'pointer_right'):
         lobby_bitmap(root, name, g.K12_POINTER_WIDTH, g.K12_POINTER_HEIGHT, ((name, 0),))
-    # frames by width (team 276, team column 134, free-for-all column 186), each plain, own, ghost
-    widths = (g.K12_TEAM_ENTRY_WIDTH, g.K12_TEAM_COLUMN_WIDTH, g.K12_FFA_COLUMN_WIDTH)
-    lobby_bitmap(root, 'entry', 0, g.K12_ENTRY_HEIGHT,
-                 [(f'entry_{w}__{state}', w) for w in widths for state in range(3)])
+    # one entry bitmap per width (team, team column, free-for-all column), its frames plain, own, ghost
+    for w in g.k12_entry_widths():
+        lobby_bitmap(root, f'entry_{w}', w, g.K12_ENTRY_HEIGHT, [(f'entry_{w}__{state}', 0) for state in range(3)])
 
     lobby_strip(root, lobby_list, base, 'lobby_', host=True)
     wide_map_pictures(root, lobby_list, base, 'xbox/lobby/', g.K12_PICTURE_X, g.K12_PICTURE_Y,
@@ -2048,17 +2047,19 @@ def lobby_layout(root):
     child(element, base + '/lobby_ffa_title', x=g.K12_SQUARE_INSET, y=(g.K12_HEADER_HEIGHT - 22) // 2)
     widget(root, base + '/lobby_ffa_title', type='text', font=r'ui\large_ui', color=TEXT_WHITE,
            width=g.K12_WIDTH - 2 * g.K12_SQUARE_INSET, height=22)
-    # the entry pool: C places each entry (horizontal/vertical offset) and picks its frame; an entry's name is
-    # blue for other devices' players and white for this device's (one of the two is empty)
-    for index in range(g.K12_ENTRY_POOL):
-        entry = base + f'/lobby_entry_{index}'
-        child(lobby_list, entry, x=0, y=0)
-        element = widget(root, entry, width=g.K12_TEAM_ENTRY_WIDTH, height=g.K12_ENTRY_HEIGHT,
-                         bitmap='xbox/lobby/entry')
-        for leaf, color in (('name', BLUE), ('mine', TEXT_WHITE)):
-            child(element, entry + '/' + leaf, x=g.K12_ENTRY_INSET, y=1)
-            widget(root, entry + '/' + leaf, type='text', font=r'ui\large_ui', color=color,
-                   width=g.K12_TEAM_ENTRY_WIDTH - 2 * g.K12_ENTRY_INSET, height=22)
+    # the entry pools, one per width and each defined at it: C places each entry (horizontal/vertical offset) and
+    # picks its state's frame; an entry's name is blue for other devices' players and white for this device's (one
+    # of the two is empty)
+    for entry_width, pool in g.k12_entry_pools():
+        for index in range(pool):
+            entry = base + f'/lobby_entry_{entry_width}_{index}'
+            child(lobby_list, entry, x=0, y=0)
+            element = widget(root, entry, width=entry_width, height=g.K12_ENTRY_HEIGHT,
+                             bitmap=f'xbox/lobby/entry_{entry_width}')
+            for leaf, color in (('name', BLUE), ('mine', TEXT_WHITE)):
+                child(element, entry + '/' + leaf, x=g.K12_ENTRY_INSET, y=1)
+                widget(root, entry + '/' + leaf, type='text', font=r'ui\large_ui', color=color,
+                       width=entry_width - 2 * g.K12_ENTRY_INSET, height=22)
     # tags: HOST plus P1-P4 (local players); pointers: one per side, beside the first own entry
     for index in range(g.K12_TAG_POOL):
         tag = base + f'/lobby_tag_{index}'
