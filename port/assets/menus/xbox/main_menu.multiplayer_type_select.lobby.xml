@@ -112,7 +112,6 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_1" x="0" y="0" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_2" x="0" y="0" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_3" x="0" y="0" />
-		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_4" x="0" y="0" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_pointer_left" x="0" y="0" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_pointer_right" x="0" y="0" />
 	</widget>
@@ -715,10 +714,6 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_3/label" x="0" y="-2" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_3/label" type="text" font="ui\small_ui" color="#ffffff" align="center" width="44" height="18" />
-	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_4" width="44" height="14" bitmap="xbox/lobby/tag">
-		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_4/label" x="0" y="-2" />
-	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_4/label" type="text" font="ui\small_ui" color="#ffffff" align="center" width="44" height="18" />
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_pointer_left" width="7" height="10" bitmap="xbox/lobby/pointer_left" />
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_pointer_right" width="7" height="10" bitmap="xbox/lobby/pointer_right" />
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/preview_strip" width="592" height="66" bitmap="xbox/lobby/strip" />

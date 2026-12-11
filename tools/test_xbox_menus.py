@@ -1336,6 +1336,23 @@ def test_lobby_own_entry_draws_no_outline():
     assert 'FOCUS' not in entry, entry
 
 
+def test_lobby_tags_only_name_this_devices_players():
+    """Bug class: a roster tag that only one machine can compute is shown as if everyone saw it.
+
+    The host's own HOST tag told the host nothing, and clients cannot tell which machine hosts,
+    so the retired HOST tag stays gone: the tag pool holds only P1-P4 for this device's players.
+    """
+    import re
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    assert 'L"HOST"' not in source
+    assert 'host_tagged' not in source
+    assert re.search(r'#define MENU_K12_TAG_POOL\s+4\b', (ROOT / 'port/linux/include/menu_geometry.h').read_text())
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    tags = {w.get('name').rsplit('/', 1)[-1] for w in root.iter('widget')
+            if re.search(r'lobby_tag_\d+$', w.get('name') or '')}
+    assert tags == {f'lobby_tag_{index}' for index in range(4)}, tags
+
+
 def test_lobby_code_filled_text_has_no_generated_text():
     """Bug class: a generated text attribute fights the C text_set on code-filled lobby leaves.
 

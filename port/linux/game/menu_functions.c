@@ -6708,8 +6708,8 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 /* "port lobby update": the K12 lobby. A game strip (the game's name, its gametype and map, its rules, the map's
 picture; the status and join code at its right) over the roster: a red and a blue panel in a team game, one panel
 of three columns in a free-for-all. A panel's players fill one wide column of 8 entries, then two narrow ones (16 a
-team); this machine's players are drawn as theirs (white text in a plain entry, P1-P4 tags), the host's entry
-carries a HOST tag for the other machines, and a controller that could join gets a ghost entry. Every place comes
+team); this machine's players are drawn as theirs (white text in a plain entry, P1-P4 tags when it has several),
+and a controller that could join gets a ghost entry. Every place comes
 from menu_geometry.h's K12 block */
 enum
 {
@@ -6816,8 +6816,8 @@ static void lobby_entry_cell(boolean teams, short panel_x, short count, short nt
 	}
 }
 
-/* shows the tag in the slot as the kth (from the right) at the right end of an entry, with the label */
-static void lobby_tag_place(struct widget_instance *list, short slot, short k, short x, short y, short width,
+/* shows the tag in the slot at the right end of an entry, with the label */
+static void lobby_tag_place(struct widget_instance *list, short slot, short x, short y, short width,
 	wchar_t const *label)
 {
 	char tag_name[16];
@@ -6826,7 +6826,7 @@ static void lobby_tag_place(struct widget_instance *list, short slot, short k, s
 	snprintf(tag_name, sizeof(tag_name), "lobby_tag_%d", slot);
 	if ((tag = named(list, tag_name, 0)) == NULL)
 		return;
-	tag->horizontal_offset = (short)(x + width - MENU_K12_TAG_GAP - MENU_K12_TAG_WIDTH * (k + 1) - MENU_K12_TAG_GAP * k);
+	tag->horizontal_offset = (short)(x + width - MENU_K12_TAG_GAP - MENU_K12_TAG_WIDTH);
 	tag->vertical_offset = (short)(y + (MENU_K12_ENTRY_HEIGHT - MENU_K12_TAG_HEIGHT) / 2);
 	text_set(named(tag, "label", 0), label);
 	visible_set(tag, TRUE);
@@ -6852,7 +6852,7 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 	short local_count = lobby_local_player_count();
 	boolean pointers = teams && halo_menu_pointer_controls() == 0;
 	short team_count[2] = { 0, 0 }, placed[2] = { 0, 0 }, used[NUMBEROF(lobby_entry_pools)] = { 0 }, tags = 0, index, controller;
-	boolean host_tagged = FALSE, ghost = FALSE, left_pointer = FALSE, right_pointer = FALSE;
+	boolean ghost = FALSE, left_pointer = FALSE, right_pointer = FALSE;
 	wchar_t title[ROW_TEXT_LENGTH];
 	short cap = teams ? 2 * MENU_K12_ENTRY_ROWS : MENU_K12_FFA_COLUMNS * MENU_K12_ENTRY_ROWS;
 
@@ -6900,22 +6900,13 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		lobby_entry_place(list, used, x, y, width, own ? _lobby_entry_own : _lobby_entry_plain, name);
 		if (!own)
 			continue;
+		if (local_count >= 2 && tags < MENU_K12_TAG_POOL)
 		{
-			short k = 0;
+			wchar_t label[4];
 
-			if (!host_tagged && global_network_game_server_get() && tags < MENU_K12_TAG_POOL)
-			{
-				lobby_tag_place(list, tags++, k++, x, y, width, L"HOST");
-				host_tagged = TRUE;
-			}
-			if (local_count >= 2 && tags < MENU_K12_TAG_POOL)
-			{
-				wchar_t label[4];
-
-				usnprintf(label, NUMBEROF(label) - 1, L"P%d", (int)player->controller_index + 1);
-				label[NUMBEROF(label) - 1] = 0;
-				lobby_tag_place(list, tags++, k, x, y, width, label);
-			}
+			usnprintf(label, NUMBEROF(label) - 1, L"P%d", (int)player->controller_index + 1);
+			label[NUMBEROF(label) - 1] = 0;
+			lobby_tag_place(list, tags++, x, y, width, label);
 		}
 		if (pointers && !team && !right_pointer)
 		{
