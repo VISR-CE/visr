@@ -6965,7 +6965,7 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		short x, y, width;
 
 		lobby_entry_cell(teams, MENU_K12_RED_X, (short)(team_count[0] + 1), placed[0]++, &x, &y, &width);
-		lobby_entry_place(list, used, x, y, width, _lobby_entry_ghost, FALSE, L"Press START to join");
+		lobby_entry_place(list, used, x, y, width, _lobby_entry_ghost, FALSE, L"Another player can join here");
 	}
 	lobby_entries_hide(list, used);
 	for (; tags < MENU_K12_TAG_POOL; tags++)

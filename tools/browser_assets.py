@@ -174,7 +174,7 @@ def lobby_panel(width, height, header):
 
 def lobby_entry(width, kind):
     # One roster entry: 0 a player (nothing drawn: the name alone; this device's players differ only by white text,
-    # since an outline reads as a focus that moves between players), 1 the ghost entry ("Press START to join", the
+    # since an outline reads as a focus that moves between players), 1 the ghost entry ("Another player can join here", the
     # disabled outline).
     g = menu_geometry
     height = g.K12_ENTRY_HEIGHT
