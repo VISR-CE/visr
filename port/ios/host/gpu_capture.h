@@ -55,7 +55,7 @@ Host only, 64-bit.
 #include "gpu_backend.h"
 
 #define GPU_CAPTURE_MAGIC "VISRCAP"
-enum { GPU_CAPTURE_FORMAT = 3 };
+enum { GPU_CAPTURE_FORMAT = 4 };
 
 /* a file: this header and its text, the preload section's records,
 GPU_CAPTURE_FRAMES_BEGIN, the frames section's records, GPU_CAPTURE_END; gzip-compressed, as three members one after
@@ -151,7 +151,8 @@ Each one's payload is words (uint32_t), then a struct or bytes where named:
   soft_depth_warm           the backend's answer
   hold                      the game held its frame on the vertical blank before this present: the blanks since
                             its hold on the blank before (0 for the run's first; port/linux/src/frame_hold.h). A
-                            replay starts its clock at a pass's first such record (vertical_blank_clock.h) */
+                            replay starts its clock at a pass's first such record (vertical_blank_clock.h)
+  light_map_bind            a flashlight shadow map: map, count; count floats (0 ends it) */
 enum
 {
 	GPU_CAPTURE_RESTORE_NEVER, GPU_CAPTURE_RESTORE_TEXTURE_MAKE, GPU_CAPTURE_RESTORE_TEXTURE_FILL,
@@ -189,7 +190,8 @@ enum
 	H(SSAO_APPLY, ssao_apply, NEVER, 0) \
 	H(FRAME_CONTEXT, frame_context, ALWAYS, 0) \
 	H(SOFT_DEPTH_WARM, soft_depth_warm, ALWAYS, 0) \
-	H(HOLD, hold, NEVER, 0)
+	H(HOLD, hold, NEVER, 0) \
+	H(LIGHT_MAP_BIND, light_map_bind, NEVER, 0)
 
 enum
 {

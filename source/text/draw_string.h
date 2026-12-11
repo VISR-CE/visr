@@ -101,6 +101,7 @@ void draw_unicode_string_compute_bounds(
 void draw_string_port_reports_clear(void);
 boolean draw_string_port_cut_a_word(void);
 boolean draw_string_port_line_not_drawn(void);
+boolean draw_string_port_line_cut(void);
 
 void draw_unicode_string_compute_bounds_from_cursor(
 	rectangle2d const *bounds,

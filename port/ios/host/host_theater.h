@@ -22,9 +22,6 @@ void host_theater_present_eyes(id<MTLCommandQueue> queue, id<MTLTexture> left, i
 /* gpu_metal.m: counts a presenter's command buffer's GPU time with the
 game's (pacing_gpu_nanoseconds), before it commits */
 void gpu_metal_count_gpu_time(id<MTLCommandBuffer> commands);
-/* gpu_metal.m: 1 while shaders and pipelines compile off the game thread
-(display.async_shaders), when the presenters build theirs on a worker too */
-int gpu_metal_async_compiles(void);
 #endif
 
 #if defined(__OBJC__) && !defined(__swift__)

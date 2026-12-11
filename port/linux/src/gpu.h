@@ -230,6 +230,11 @@ uint32_t gpu_stream(uint32_t kind, const void *data, uint32_t size, gpu_buffer *
 /* ---------- shaders */
 
 enum { GPU_SHADER_VERTEX = 1, GPU_SHADER_PIXEL };
+/* flags or'd into gpu_shader_create's stage above GPU_SHADER_STAGE_MASK; layers
+that only need the stage mask them off. GPU_SHADER_READS_LIGHT_MAP: a pixel
+shader whose key asked for a flashlight shadow map (nv2a_pixel_shader_key
+light_visibility map), so the backend binds the map to its draws */
+enum { GPU_SHADER_STAGE_MASK = 0xffu, GPU_SHADER_READS_LIGHT_MAP = 0x100u };
 
 /* source is in the dialect gpu_capabilities.shader_language names; 0 if it
 doesn't compile */
@@ -265,8 +270,12 @@ struct gpu_uniforms
 {
 	GPU_UNIFORMS(GPU_UNIFORM_FIELD)
 	uint32_t serial;
-	uint32_t pad[3];
+	/* the layer of the frame the draw belongs to (draw_layers.h's HALO_DRAW_LAYER_*); 0, the scene, unless the
+	frame is tagged */
+	uint32_t layer;
+	uint32_t pad[2];
 };
+_Static_assert(sizeof(struct gpu_uniforms) % 16 == 0, "gpu_uniforms is uploaded in 16-byte rows");
 
 /* ---------- draw state (the spec's draw packet, filled in sub-step e) */
 

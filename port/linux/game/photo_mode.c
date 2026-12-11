@@ -21,6 +21,7 @@
 #include "interface/player_ui.h"
 #include "interface/hud_messaging.h"
 #include "scenario/scenario.h"
+#include "render/render.h"
 #include "scenario/scenario_definitions.h"
 #include "structures/structure_bsp_definitions.h"
 #include "main/main.h"
@@ -30,13 +31,16 @@
 #include "map_share.h"
 #include "map_pictures.h"
 #include "physics/collisions.h"
+#include "physics/bsp3d.h"
 #include "../src/port_config.h"
 #include "../src/photo_overlay.h"
 #include "halo_keyboard.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <direct.h>
+#include <time.h>
 
 void platform_log(const char *format, ...);
 int halo_linux_mouse_look(short gamepad_index, float *yaw, float *pitch);
@@ -70,12 +74,21 @@ static struct director saved_director, *current_director;
 static struct cinematic_global_data saved_cinematic;
 static struct hud_scripted_globals_definition saved_hud;
 static int capture_bsp = -1, capture_cleared;
+/* the scripted capture's camera, kept to seed the renderer's leaf again after a BSP switch (seed_capture_leaf) */
+static struct flying_camera capture_camera;
+static int capture_camera_set;
 static int saved_input, saved_scripted, saved_bsp, saved_dont_timeout, saved_deathless = -1, report_settle;
 static float saved_speed, fov;
 static struct photo_shot metadata;
 /* Scripted capture (map_pictures_render.c): entered without a key or debug.photo_mode, no
 fly input, no overlay. capture_failed is set when entry was refused. */
 static int scripted, capture_failed, capture_framed, capture_revision, last_from_fragment, last_revision;
+/* the scripted capture skips the map's framing and uses the automatic camera (photo_mode_capture_begin_automatic) */
+static int capture_automatic;
+/* the notice the overlay shows (PHOTO_NOTICE_* | sequence << 8): game time stands still in photo mode, so the host times it */
+static int notice, notice_sequence;
+
+static void show_notice(int code) { notice = code | (++notice_sequence & 0xffffff) << 8; }
 /* A scripted capture hides the local players' units and what they carry once the entry settle ends. */
 static int capture_hide;
 
@@ -121,6 +134,9 @@ void photo_mode_end(void)
 	roll = 0;
 	scripted = 0;
 	capture_bsp = -1;
+	capture_camera_set = 0;
+	/* a stale notice would show on the next entry (photo_mode_capture_begin comes through here too) */
+	notice = 0;
 	if (!active) return;
 	active = 0;
 	global_connection_dont_timeout = saved_dont_timeout;
@@ -136,7 +152,7 @@ void photo_mode_end(void)
 	if (current_director) *current_director = saved_director;
 	current_director = NULL;
 	landmark_count = 0;
-	{ struct photo_overlay_state hidden = { 0.f, 0, 0, 0, 0.5f, 0.5f, 0.f }; host_photo_mode_overlay(&hidden); }
+	{ struct photo_overlay_state hidden = { 0.f, 0, 0, 0, 0.5f, 0.5f, 0.f, 0 }; host_photo_mode_overlay(&hidden); }
 	error(_error_silent, "photo mode: exited; reload the map to play (AI and projectiles cannot be restored)");
 }
 
@@ -164,9 +180,25 @@ static int map_key(char *key, size_t size)
 	return photo_map_key(name,1,hash,key,size);
 }
 
-static int inside_bsp(struct photo_shot *shot)
+/* The class rule for every framing photo mode saves or loads: the camera sits inside the loaded BSP's bounds and,
+when leaf_test is set, in one of its leaves. A solve can land just past a wall or under the floor, where the picture
+renders black. Hand poses shipped with the app or on the feed skip the leaf test (photo_framing_leaf_test): a person
+placed and looked at them, and an open-sky camera may sit in no leaf. Such a camera still needs a leaf to render
+from: it gets the first leaf along its view ray (photo_framing_view_leaf), stored in *render_leaf when that is not
+NULL, and is refused when nothing within reach is in a leaf. */
+static long leaf_at_point(const float point[3], void *context)
 {
+	real_point3d p;
+	(void)context;
+	memcpy(&p,point,sizeof(float)*3);
+	return scenario_leaf_index_from_point(&p);
+}
+
+static int inside_bsp(const struct photo_shot *shot, int leaf_test, long *render_leaf)
+{
+	long leaf;
 	struct structure_bsp *bsp;
+	real_point3d point;
 	int i;
 	if (shot->bsp != global_structure_bsp_index_get() || !(bsp = global_structure_bsp_get())) return 0;
 	for (i=0;i<3;i++) if (shot->position[i] < bsp->world_bounds.n[i*2] || shot->position[i] > bsp->world_bounds.n[i*2+1])
@@ -176,7 +208,39 @@ static int inside_bsp(struct photo_shot *shot)
 			shot->position[i] < bsp->world_bounds.n[i*2] ? bsp->world_bounds.n[i*2] - shot->position[i] : shot->position[i] - bsp->world_bounds.n[i*2+1]);
 		return 0;
 	}
+	memcpy(&point,shot->position,sizeof(shot->position));
+	leaf = scenario_leaf_index_from_point(&point);
+	if (leaf == NONE && leaf_test)
+	{
+		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d (outside the level geometry)",
+			shot->position[0], shot->position[1], shot->position[2], shot->bsp);
+		return 0;
+	}
+	if (leaf == NONE && (leaf = photo_framing_view_leaf(shot->position,shot->forward,leaf_at_point,NULL)) < 0)
+	{
+		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d and no leaf lies within %.2f units along the view",
+			shot->position[0], shot->position[1], shot->position[2], shot->bsp, PHOTO_VIEW_LEAF_REACH);
+		return 0;
+	}
+	if (render_leaf) *render_leaf = leaf;
 	return 1;
+}
+
+/* photo_framing_lookup_checked's placement check: switches to the shot's BSP to ask, and back when it refuses. */
+static int framing_inside(const struct photo_shot *shot, int leaf_test, void *context)
+{
+	int previous_bsp = *(const int *)context;
+	if (shot->bsp < 0 || shot->bsp >= global_scenario->structure_bsp_references.count || shot->bsp > 32767) return 0;
+	if (shot->bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot->bsp)) return 0;
+	if (inside_bsp(shot,leaf_test,NULL)) return 1;
+	if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
+	return 0;
+}
+
+void photo_framing_report(const char *message)
+{
+	error(_error_silent, "photo mode: %s", message);
+	show_notice(PHOTO_NOTICE_FRAMING_IGNORED);
 }
 
 /* Scenario vehicles do not retain a placement index. Named objects can be matched
@@ -405,6 +469,8 @@ static void camera_shot(struct flying_camera *camera, struct photo_shot *shot)
 	photo_roll_up(shot->forward,camera->roll,shot->up);
 	shot->fov = camera->field_of_view;
 	shot->bsp = global_structure_bsp_index_get();
+	/* a solver framing stays one only while the camera still holds the pose it was loaded with; any move makes it a hand pose */
+	if (shot->solver) shot->solver = photo_shot_same_pose(shot,&metadata);
 }
 
 /* Before a map loads: the framing's gametype becomes the one the load starts with, as scene_restore only
@@ -438,6 +504,47 @@ void photo_mode_clear_variant(void)
 d:\landmarks\<map>.json for the Bungie camera solver. Reached only through photo_mode_key, so only on development
 hosts. */
 #define PHOTO_LANDMARK_RAY_LENGTH 500.f
+/* Writes the loaded BSP's bounds and leaf tree to d:\map-volumes\<key>.bsp<N>.json once, so offline tools
+(solve_camera.py) can apply the same inside_bsp rule before they write a solved framing. The folder is not
+d:\landmarks, whose newest file match.sh reads. */
+static void volume_dump(const char *key)
+{
+	char path[512], host_path[1024];
+	struct structure_bsp *bsp = global_structure_bsp_get();
+	struct bsp3d *tree = global_bsp3d_get();
+	float bounds[6], *planes;
+	int *nodes, plane_count, node_count, i, written;
+	short bsp_index = global_structure_bsp_index_get();
+	FILE *existing;
+	if (!bsp || !tree || bsp_index < 0) return;
+	if (snprintf(path,sizeof(path),"d:\\map-volumes\\%s.bsp%d.json",key,bsp_index) >= (int)sizeof(path)) return;
+	platform_translate_path(path,host_path,sizeof(host_path));
+	if ((existing = fopen(path,"rb"))) { fclose(existing); return; }
+	plane_count = tree->planes.count; node_count = tree->nodes.count;
+	if (plane_count < 0 || node_count < 1) return;
+	planes = malloc(sizeof(float)*4*(plane_count ? plane_count : 1));
+	nodes = malloc(sizeof(int)*3*node_count);
+	if (planes && nodes)
+	{
+		for (i=0;i<6;i++) bounds[i] = bsp->world_bounds.n[i];
+		for (i=0;i<plane_count;i++)
+		{
+			const real_plane3d *plane = TAG_BLOCK_GET_ELEMENT(&tree->planes,i,real_plane3d);
+			planes[i*4] = plane->n.i; planes[i*4+1] = plane->n.j; planes[i*4+2] = plane->n.k; planes[i*4+3] = plane->d;
+		}
+		for (i=0;i<node_count;i++)
+		{
+			const struct bsp3d_node *node = TAG_BLOCK_GET_ELEMENT(&tree->nodes,i,struct bsp3d_node);
+			nodes[i*3] = (int)node->plane_designator; nodes[i*3+1] = (int)node->children[0]; nodes[i*3+2] = (int)node->children[1];
+		}
+		_mkdir("d:\\map-volumes");
+		written = photo_volume_write(path,key,bsp_index,bounds,plane_count,planes,node_count,nodes);
+		error(_error_silent, written ? "photo mode: wrote the map volume (%d planes, %d nodes) to %s" :
+			"photo mode: could not write the map volume (%d planes, %d nodes) to %s", plane_count, node_count, host_path);
+	}
+	free(planes); free(nodes);
+}
+
 static int landmark_action(struct flying_camera *camera)
 {
 	const unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
@@ -473,6 +580,7 @@ static int landmark_action(struct flying_camera *camera)
 		return 0;
 	}
 	landmark_count = index;
+	volume_dump(key);
 	error(_error_silent, "photo mode: landmark %d at (%.4f, %.4f, %.4f) appended to %s",index,point[0],point[1],point[2],host_path);
 	return 1;
 }
@@ -496,9 +604,22 @@ static int file_action(int action, struct flying_camera *camera)
 	camera_shot(camera,&shot);
 	if (action == PHOTO_SAVE)
 	{
-		if (!inside_bsp(&shot)) { error(_error_silent, "photo mode: camera is outside the current BSP bounds; save refused"); return 0; }
+		char stamp[32];
+		time_t now = time(NULL);
+		if (!inside_bsp(&shot,1,NULL))
+		{
+			error(_error_silent, "photo mode: camera is outside the map; save refused");
+			show_notice(PHOTO_NOTICE_OUTSIDE_MAP); return 0;
+		}
 		scene_record(&shot);
 		_mkdir(folder);
+		/* never lose the framing this save replaces: a hand pose goes to <map>.hand.json, a solve to a dated copy */
+		strftime(stamp,sizeof(stamp),"%Y%m%d-%H%M%S",localtime(&now));
+		if (!photo_fragment_backup(path,key,stamp))
+		{
+			error(_error_silent, "photo mode: cannot back up the framing at %s; save refused", host_path);
+			show_notice(PHOTO_NOTICE_BACKUP_FAILED); return 0;
+		}
 		/* a first save over a bundled framing continues its revision, so the menu picture is remade */
 		{ struct photo_shot bundled; if (photo_framing_lookup(NULL,bundle_path,key,&bundled,&revision) != PHOTO_FRAMING_BUNDLED) revision = 0; }
 		if (!photo_fragment_write_from(path,key,&shot,revision)) { error(_error_silent, "photo mode: fragment save failed: %s", host_path); return 0; }
@@ -512,13 +633,15 @@ static int file_action(int action, struct flying_camera *camera)
 	{
 		FILE *file = fopen(path,"r");
 		int exists = file != NULL, source;
+		long render_leaf = NONE;
 		if (file) fclose(file);
 		int previous_bsp = global_structure_bsp_index_get();
 		shot.has_mp=0; shot.moved_vehicle_count=0;
 		/* Debug-only: J loads framings/<map>.solved.json, the candidate a tool wrote beside the active framing. Tools never
 		write the active <map>.json; choosing a candidate is J, then the save key. */
 		if (action == PHOTO_LOAD_CANDIDATE && !exists) { error(_error_silent, "photo mode: no solved framing %s", host_path); return 0; }
-		source = photo_framing_lookup(path,action == PHOTO_LOAD_CANDIDATE ? NULL : bundle_path,key,&shot,&revision);
+		/* a damaged fragment, or one outside the map, is skipped (and reported) for the bundled framing */
+		source = photo_framing_lookup_checked(path,action == PHOTO_LOAD_CANDIDATE ? NULL : bundle_path,key,&shot,&revision,framing_inside,&previous_bsp);
 		/* A scripted capture uses only the map's own framing, never the last camera.txt. */
 		if (source == PHOTO_FRAMING_NONE && !exists && scripted) return 0;
 		if (!(source != PHOTO_FRAMING_NONE || (!exists && photo_camera_read(camera_path,&shot))) ||
@@ -526,9 +649,9 @@ static int file_action(int action, struct flying_camera *camera)
 		{
 			error(_error_silent, "photo mode: invalid framing or BSP index; load refused (%s)", exists || source != PHOTO_FRAMING_NONE ? host_path : host_camera_path); return 0;
 		}
-		if (shot.bsp != previous_bsp && !scenario_switch_structure_bsp((short)shot.bsp))
+		if (shot.bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot.bsp))
 		{ error(_error_silent, "photo mode: BSP switch failed; load refused"); return 0; }
-		if (!inside_bsp(&shot))
+		if (!inside_bsp(&shot,source == PHOTO_FRAMING_NONE ? 1 : photo_framing_leaf_test(source,&shot),&render_leaf))
 		{
 			if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
 			error(_error_silent, "photo mode: position outside BSP bounds; load refused"); return 0;
@@ -540,6 +663,8 @@ static int file_action(int action, struct flying_camera *camera)
 			settle_until = game_time_get() + shot.settle_ticks;
 		}
 		scene_restore(&shot);
+		/* The renderer keeps its last leaf for a camera in no leaf; start it from this pose's view leaf instead. */
+		render.leaf_index = render_leaf;
 		memcpy(&camera->position,shot.position,sizeof(shot.position));
 		{ real_vector3d forward; memcpy(&forward,shot.forward,sizeof(shot.forward)); euler_angles2d_from_vector3d(&camera->facing,&forward); }
 		camera->roll = roll = photo_roll_from_up(shot.forward,shot.up);
@@ -812,7 +937,7 @@ static int auto_camera(struct flying_camera *camera)
 	{
 		float f;
 		memcpy(shot.position, candidates[i].position, sizeof(shot.position));
-		if (!inside_bsp(&shot) || !auto_normalize(candidates[i].forward))
+		if (!inside_bsp(&shot,1,NULL) || !auto_normalize(candidates[i].forward))
 		{
 			error(_error_silent, "photo capture: %s auto candidate %d (%s) outside BSP %d; skipped", map, i, candidates[i].what, bsp);
 			continue;
@@ -859,6 +984,22 @@ static int view_camera(struct flying_camera *camera)
 	return 1;
 }
 
+/* The capture path's leaf seed. The renderer keeps the last leaf the camera was in and reuses it for a camera in no
+leaf; that stale leaf is the original game's behavior for play and stays so, but a capture is placed fresh after a map
+load or a BSP switch, where the stale leaf belongs to another map or BSP and the picture renders black (Putput). So the
+capture path, and only it, starts the renderer from the leaf its camera looks into (photo_framing_view_leaf). */
+static void seed_capture_leaf(const struct flying_camera *camera)
+{
+	real_vector3d forward;
+	float position[3], direction[3];
+	long leaf;
+	vector3d_from_euler_angles2d(&forward,&camera->facing);
+	memcpy(position,&camera->position,sizeof(position));
+	direction[0] = forward.i; direction[1] = forward.j; direction[2] = forward.k;
+	leaf = photo_framing_view_leaf(position,direction,leaf_at_point,NULL);
+	render.leaf_index = leaf < 0 ? NONE : leaf;
+}
+
 /* A scripted capture starts right after the map loads, while the level's
    startup scripts still run during the settle ticks: they can fade the screen,
    shake the camera, switch the BSP away from the framing's or leave subtitles
@@ -903,14 +1044,21 @@ static void clear_level_start_effects(void)
 	{
 		error(_error_silent, "photo capture: a script switched to BSP %d; back to BSP %d", global_structure_bsp_index_get(), capture_bsp);
 		if (!scenario_switch_structure_bsp((short)capture_bsp)) capture_bsp = -1;
+		else if (capture_camera_set) seed_capture_leaf(&capture_camera);
 	}
 }
 
 void photo_mode_capture_begin(void)
 {
 	photo_mode_end();
-	scripted = 1; capture_failed = 0; capture_framed = 0; capture_revision = 0; capture_hide = 0;
+	scripted = 1; capture_failed = 0; capture_framed = 0; capture_revision = 0; capture_hide = 0; capture_automatic = 0;
 	pending = PHOTO_TOGGLE;
+}
+
+void photo_mode_capture_begin_automatic(void)
+{
+	photo_mode_capture_begin();
+	capture_automatic = 1;
 }
 
 int photo_mode_capture_state(int *framed, int *revision)
@@ -970,10 +1118,11 @@ void photo_mode_update(struct director *director, boolean *controls_active, floa
 		error(_error_silent, "photo mode: entered; AI erased; reload the map to play");
 		if (scripted)
 		{
-			if (file_action(PHOTO_LOAD,camera) && last_from_fragment) { capture_framed = 1; capture_revision = last_revision; }
+			if (!capture_automatic && file_action(PHOTO_LOAD,camera) && last_from_fragment) { capture_framed = 1; capture_revision = last_revision; }
 			else if (!auto_camera(camera) && !view_camera(camera)) { error(_error_silent, "photo capture: no framing, no usable player start and no player view"); capture_failed = 1; }
 			capture_bsp = global_structure_bsp_index_get(); capture_cleared = 0;
 			capture_hide = !capture_failed;
+			if (!capture_failed) { capture_camera = *camera; capture_camera_set = 1; seed_capture_leaf(camera); }
 		}
 		if (global_scenario->type == _scenario_type_multiplayer)
 		{
@@ -1039,6 +1188,7 @@ void photo_mode_update(struct director *director, boolean *controls_active, floa
 		struct photo_overlay_state overlay;
 		overlay.fov = fov; overlay.speed = speed_step; overlay.guides = guides; overlay.landmarks = landmark_count;
 		overlay.focus_x = metadata.focus[0]; overlay.focus_y = metadata.focus[1]; overlay.roll_degrees = roll * 180.f / 3.14159265f;
+		overlay.notice = notice;
 		host_photo_mode_overlay(&overlay);
 	}
 }

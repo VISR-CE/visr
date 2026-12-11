@@ -1570,7 +1570,7 @@ static GLuint compile_shader(GLenum type, const char *source, const char *what)
 
 static gpu_shader gpu_gl_shader_create(uint32_t stage, const char *source)
 {
-	return stage == GPU_SHADER_VERTEX ? compile_shader(GL_VERTEX_SHADER, source, "vertex") :
+	return (stage & GPU_SHADER_STAGE_MASK) == GPU_SHADER_VERTEX ? compile_shader(GL_VERTEX_SHADER, source, "vertex") :
 		compile_shader(GL_FRAGMENT_SHADER, source, "pixel");
 }
 

@@ -132,7 +132,7 @@ static struct
 	unsigned long last_reads;
 	uint32_t last_pipelines;
 	int clean_run, warm_capped;
-	volatile int wants_frame, frame_done, frame_ok;
+	volatile int wants_frame, frame_done, frame_ok, frame_blank;
 	double frame_milliseconds;
 } render;
 
@@ -463,6 +463,14 @@ static void advance(void)
 	wait_menu();
 }
 
+/* the saved framing was refused (failed leaf test, blank picture): record the attempt so the next launch does not
+   retry it, then make the request the automatic camera's */
+static void refuse_saved_framing(void)
+{
+	attempt_write(&render.request);
+	map_pictures_fall_back_to_auto(&render.request.metadata, AUTO_VERSION);
+}
+
 /* this map failed; the next one follows (advance) */
 static void skip_map(const char *why)
 {
@@ -512,9 +520,10 @@ void map_pictures_render_update(void)
 			/* no import stage and no development switch: after the menu is up, a launch with a stale or
 			missing picture starts the stage itself (STATE_SCAN) */
 			render.index = 0;
-			/* a benchmark suite owns map loading for its whole run */
+			/* a benchmark suite owns map loading for its whole run; any other scripted run (a runner launch,
+			test input, screenshots, a fixed timestep, a replay) skips the tour unless debug.map_pictures_scan asks */
 			render.state = (config_string("debug.benchmark_suite")[0] ||
-				(getenv("HALO_RUNNER") && !config_boolean("debug.map_pictures_scan"))) ? STATE_DONE : STATE_SCAN;
+				(config_scripted_run() && !config_boolean("debug.map_pictures_scan"))) ? STATE_DONE : STATE_SCAN;
 			return;
 		}
 		start_run(time);
@@ -644,14 +653,7 @@ void map_pictures_render_update(void)
 				platform_log("map pictures: %s: framing revision %d, expected %u", render.key, revision,
 					render.request.metadata.framing_revision);
 			if (!framed && render.request.metadata.framing == MAP_PICTURES_CURATED)
-			{
-				/* the saved framing was refused: what was drawn is the automatic camera's */
-				render.request.metadata.framing = MAP_PICTURES_AUTO;
-				attempt_write(&render.request); /* (before the request becomes the automatic one) */
-				render.request.metadata.framing_revision = 0;
-				render.request.metadata.framing_hash = 0;
-				render.request.metadata.auto_version = AUTO_VERSION;
-			}
+				refuse_saved_framing(); /* the saved framing was refused: what was drawn is the automatic camera's */
 			render.captured = time;
 			platform_log("map pictures: %s: capture began at %.1f s", render.key, (time - render.run_start) / 1000.0);
 			render.updates = 0;
@@ -687,6 +689,7 @@ void map_pictures_render_update(void)
 			render.warmed = time;
 			render.frame_done = 0;
 			render.frame_ok = 0;
+			render.frame_blank = 0;
 			render.wants_frame = 1;
 			render.state = STATE_FRAME_PENDING;
 		}
@@ -695,6 +698,26 @@ void map_pictures_render_update(void)
 	case STATE_FRAME_PENDING:
 		if (render.frame_done)
 		{
+			if (render.frame_blank && render.request.metadata.framing != MAP_PICTURES_CURATED)
+			{
+				/* the automatic camera drew nothing: write no picture; the recorded attempt stops a retry
+				   on every launch */
+				skip_map("the automatic camera drew a blank picture");
+				return;
+			}
+			if (render.frame_blank)
+			{
+				/* the saved framing drew nothing: refuse it like a failed leaf test and take the automatic
+				   camera's picture instead (that render is automatic, so this happens once per map) */
+				platform_log("map pictures: %s: the saved framing drew a blank picture (mean luma at most %.0f); "
+					"using the automatic camera", render.key, MAP_PICTURES_BLANK_MEAN);
+				refuse_saved_framing();
+				photo_mode_end();
+				photo_mode_capture_begin_automatic();
+				render.settled = time;
+				render.state = STATE_CAPTURING;
+				return;
+			}
 			if (!render.frame_ok)
 			{
 				skip_map("the picture could not be written");
@@ -777,6 +800,16 @@ void map_pictures_render_frame(const uint8_t *bgra, uint32_t width, uint32_t hei
 	if (!render.wants_frame)
 		return;
 	render.wants_frame = 0;
+	if (map_pictures_render_refused(&render.request.metadata, bgra, width, height, stride))
+	{
+		/* write nothing: the update loop falls back to the automatic camera, or skips the map when the
+		   automatic camera drew the blank */
+		render.frame_milliseconds = now() - start;
+		render.frame_blank = 1;
+		render.frame_ok = 1;
+		render.frame_done = 1;
+		return;
+	}
 	picture = malloc((size_t)PICTURE_WIDTH * PICTURE_HEIGHT * 4);
 	menu = malloc((size_t)MENU_WIDTH * MENU_HEIGHT * 4);
 	bmp = bmp_size ? malloc(bmp_size) : NULL;

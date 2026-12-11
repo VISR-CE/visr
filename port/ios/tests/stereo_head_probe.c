@@ -206,6 +206,7 @@ short main_get_window_count(void) { return probe_windows; }
 void halo_controller_sample_draw(void) {}
 
 #include "../../linux/game/stereo.c"
+#include "../../linux/game/presentation_turn.c"
 
 /* the frames the film shows after a cutscene once the camera is at the
 eyes, in HEAD mode: its ease into a window onto the world, 30 thirtieths of
@@ -392,7 +393,7 @@ static void restart(const char *turn, double snap_angle, double smooth_turn_spee
 	setting_comfort_vignette = comfort_vignette;
 	turn_mode = -1;
 	stereo_configured = -1;
-	snap_pending = smooth_yaw = 0.0f;
+	snap_pending = smooth_yaw = smooth_rate = 0.0f;
 	snap_armed = 1;
 	vignette_strength = 0.0f;
 	unrecognized_logged = 0;
@@ -527,6 +528,83 @@ static void turning(void)
 	restart("smooth", 30.0, 360.0, 1);
 	hold_stick(1.0f, 0.5f, 90.0f, &peak);
 	check(fabsf(peak - 1.0f) < 0.001f, "vignette: at 360 deg/s, full");
+}
+
+/* display.presentation_turn (presentation_turn.c) with the look's own rate: the stick held from rest to rest while the
+head pans and the frames are shown at uneven times (a tick's frame 10 ms later, every third frame held for a refresh
+more). The eyes' yaw less the head's, the body's, is on a line in presentation time, the head's is untouched, and the
+look's turn is what it is without */
+static void presentation_turning(void)
+{
+	double clock = 1000.0, last_clock = clock, presentation = 0.0;
+	double lag_low = 1e9, lag_high = -1e9, read_low = 1e9, read_high = -1e9;
+	float facing = 0.0f, plain_facing = 0.0f, worst_head = 0.0f, peak = -1e9f;
+	struct presentation_turn state;
+	int frame;
+
+	printf("the smooth turn at the presentation's time (display.presentation_turn):\n");
+	restart("smooth", 30.0, 120.0, 0);
+	check(halo_stereo_smooth_turn_rate_take() == 0.0f, "no look yet: no rate");
+	presentation_turn_reset(&state);
+	for (frame = 0; frame < 600; frame++) {
+		float stick = frame >= 200 && frame < 450 ? 1.0f : 0.0f;
+		float yaw = stick, pitch = 0.0f, look_yaw, look_pitch, rate, extra[PRESENTATION_TURN_AXES];
+		float forward[3], up[3] = { 0.0f, 0.0f, 1.0f }, head_yaw = 0.4f * sinf((float)frame * 0.05f), body, elapsed;
+		struct presentation_turn_frame timed = { 0 };
+		double refreshes;
+
+		clock = fmax(clock + 9.0, presentation - 30.0 - 6.0 * (frame % 4));
+		elapsed = (float)((clock - last_clock) / 1000.0);
+		last_clock = clock;
+		halo_stereo_stick_look(0, response(stick), elapsed, &yaw, &pitch);
+		if (halo_stereo_head_look(0, 0.0f, &look_yaw, &look_pitch))
+			facing += look_yaw;
+		plain_facing += response(stick) * 120.0f * DEGREES * elapsed;
+		set_pose(head_yaw, 0.0f, 0.0f);
+		halo_stereo_frame_begin();
+		refreshes = ceil((clock + 24.0 + (frame % 3 == 0 ? 10.0 : 0.0)) / 11.111) + (frame % 3 == 1 ? 1.0 : 0.0);
+		presentation = fmax(presentation + 11.111, refreshes * 11.111);
+		rate = halo_stereo_smooth_turn_rate_take();
+		if (frame == 300)
+			check(fabsf(rate - 120.0f * DEGREES) < 1e-3f && halo_stereo_smooth_turn_rate_take() == 0.0f,
+				"the rate is the look's, once");
+		timed.clock_read = timed.known_until = clock;
+		timed.presentation = presentation;
+		timed.rate[0] = rate;
+		presentation_turn_step(&state, &timed, extra);
+		forward[0] = cosf(facing + extra[0]);
+		forward[1] = sinf(facing + extra[0]);
+		forward[2] = 0.0f;
+		halo_stereo_head_orient(forward, up);
+		body = remainderf(atan2f(forward[1], forward[0]) - head_yaw, TWO_PI);
+		/* the eyes are the head's and the body's, whatever the camera was turned by */
+		worst_head = fmaxf(worst_head, fabsf(remainderf(body - (facing + extra[0] - head_yaw_taken), TWO_PI)));
+		if (frame >= 400 && frame < 449) {
+			float turned = facing + extra[0] - head_yaw_taken, read = facing - head_yaw_taken;
+			double lag = presentation - turned / (120.0 * DEGREES) * 1000.0;
+			double read_lag = presentation - read / (120.0 * DEGREES) * 1000.0;
+
+			lag_low = fmin(lag_low, lag); lag_high = fmax(lag_high, lag);
+			read_low = fmin(read_low, read_lag); read_high = fmax(read_high, read_lag);
+		}
+		peak = fmaxf(peak, facing + extra[0] - head_yaw_taken);
+	}
+	printf("  the body's yaw is off a line by %.3f ms (as read: %.3f ms)\n", lag_high - lag_low, read_high - read_low);
+	check(read_high - read_low > 5.0, "as read, the frames' times show in the turn");
+	check(lag_high - lag_low < 0.1, "timed, the body turns on a line in presentation time");
+	check(lag_high < read_low + 0.1, "timed, the turn is never shown later than as read at its soonest");
+	check(worst_head < 1e-4f, "the head's yaw is the eyes' to the bit of a float's rounding");
+	check(fabsf(facing - head_yaw_taken - plain_facing) < 1e-3f, "the look's own turn is what it was");
+	check(peak - plain_facing <= 120.0f * DEGREES * (float)PRESENTATION_TURN_MAXIMUM_MS / 1000.0f, "past its rest by no more than the cap");
+	/* a snap has no rate, nor has a look without the head */
+	restart("snap", 30.0, 120.0, 0);
+	hold_stick(1.0f, 0.1f, 90.0f, NULL);
+	check(halo_stereo_smooth_turn_rate_take() == 0.0f, "snap: no rate");
+	restart("smooth", 30.0, 120.0, 0);
+	hold_stick(1.0f, 0.1f, 90.0f, NULL);
+	halo_stereo_replay_look(0, 1.0f);
+	check(halo_stereo_smooth_turn_rate_take() == 0.0f, "a replay's look: no rate");
+	restart("smooth", 30.0, 120.0, 0);
 }
 
 /* the vignette's easing, alone */
@@ -3388,6 +3466,7 @@ int main(int argc, char **argv)
 	pan("level pan at -10 deg, 5 deg roll", -10.0f * DEGREES, 5.0f * DEGREES);
 	pan("level pan at 30 deg pitch", 30.0f * DEGREES, 0.0f);
 	turning();
+	presentation_turning();
 	vignette_easing();
 	vignette_binocular();
 	film_mapping_check();

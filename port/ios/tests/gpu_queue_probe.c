@@ -15,6 +15,7 @@ gpu_call_hash.c and gpu_queue.c. */
 #include "gpu_owner_check.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -250,9 +251,10 @@ static void play(const struct gpu_backend *backend)
 			}
 			if (kind == 9)
 			{
+				memset(&uniforms, (int)random32(), offsetof(struct gpu_uniforms, serial));
 				uniforms.serial++;
+				uniforms.layer = random32() % 4;
 				uniforms.pad[0] = random32();
-				memset(&uniforms, (int)random32(), sizeof(uniforms) - sizeof(uniforms.serial) - sizeof(uniforms.pad));
 			}
 			/* now and then a draw from a second store, and back */
 			if (kind == 10)
@@ -298,6 +300,11 @@ static void play(const struct gpu_backend *backend)
 				backend->traced_shadows_data(1 + frame % 6, (uint32_t)index, (frame & 4) ? NULL : side_values,
 					(frame & 4) ? 0 : 6 * (uint32_t)sizeof(float));
 				backend->traced_shadows_resolve(texture, texture + 1, texture + 2, side_values, 11);
+				/* a flashlight shadow map's binding: a map with its values, and the unbind (no map, no values) */
+				if (frame & 1)
+					backend->light_map_bind(texture + 1, side_values, 6);
+				else
+					backend->light_map_bind(0, NULL, 0);
 				/* an output change between draws: the frame's commands so far reach the backend first */
 				if (index % 6 == 0)
 					(void)backend->output(NULL, NULL, 800, 600 + (int)index);

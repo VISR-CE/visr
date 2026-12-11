@@ -124,6 +124,7 @@ symbols in this file:
 #include "sound/game_sound.h"
 #include "sound/sound_manager.h"
 #include "units/units.h"
+#include "draw_layers.h" /* port/linux/game */
 
 /* ---------- constants */
 
@@ -501,6 +502,10 @@ void first_person_weapon_draw(
 						weapon_definition->weapon.interface_definition.first_person_animations.index);
 					struct render_lighting *lighting= object_get_cached_render_lighting(unit_index, FLT_MAX);
 
+					/* port: the first local player's weapon draws are the gun's layer (draw_layers.h) */
+					if (render.local_player_index==0)
+						halo_draw_layer(halo_draw_layer_gun(TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ||
+							unit->unit.active_camouflage>0.0f));
 					model_effect.modifier_shader= NULL;
 					if (TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ||
 						unit->unit.active_camouflage>0.0f)
@@ -565,6 +570,7 @@ void first_person_weapon_draw(
 							0,
 							FLAG(_render_model_first_person_bit));
 					}
+					halo_draw_layer(HALO_DRAW_LAYER_SCENE); /* port */
 				}
 			}
 		}

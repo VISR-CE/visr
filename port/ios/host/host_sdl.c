@@ -29,11 +29,14 @@ so the audio callback is handed to a thread that has one.
 #include "host_game_thread.h"
 #include "host_controller_age.h"
 #include "host_main_thread.h"
+#include "host_present_stall.h"
 #include "host_startup.h"
+#include "host_turn_warp.h"
 
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
@@ -124,6 +127,7 @@ static void menu_pointer_hint(void *userdata, const char *name, const char *old_
 static void menu_pointer_event(const SDL_Event *event, int real_motion);
 static void menu_pointer_sync(void);
 static void touch_gameplay_hint(void *userdata, const char *name, const char *old_value, const char *value);
+static void present_steady_hint(void *userdata, const char *name, const char *old_value, const char *value);
 
 int host_sdl_init(uint32_t flags)
 {
@@ -134,6 +138,7 @@ int host_sdl_init(uint32_t flags)
 		hinted = 1;
 		SDL_AddHintCallback("VISR_MENU_ACTIVE", menu_pointer_hint, NULL);
 		SDL_AddHintCallback("VISR_TOUCH_GAMEPLAY", touch_gameplay_hint, NULL);
+		SDL_AddHintCallback("VISR_PRESENT_STEADY", present_steady_hint, NULL);
 	}
 	return SDL_Init((SDL_InitFlags)flags);
 }
@@ -659,6 +664,17 @@ static int synthetic_key(SDL_Event *event)
 }
 #endif
 
+/* port: display.turn_warp, the mouse's motion as it arrives, for the re-aim at every refresh (host_turn_warp.h) */
+static int mouse_watched;
+
+static bool mouse_watch(void *data, SDL_Event *event)
+{
+	(void)data;
+	if (event->type == SDL_EVENT_MOUSE_MOTION)
+		host_turn_warp_mouse_fed(event->motion.xrel, event->motion.yrel);
+	return true;
+}
+
 static int next_event(SDL_Event *event)
 {
 	if (!host_game_thread_enabled())
@@ -750,10 +766,19 @@ int host_sdl_poll_event(void *event)
 		return 1;
 	}
 #endif
+	/* with display.turn_warp off the watch is never installed and no motion touches the warp's lock */
+	if (!mouse_watched && host_turn_warp_active())
+	{
+		mouse_watched = 1;
+		SDL_AddEventWatch(mouse_watch, NULL);
+	}
 	do
 	{
 		if (!next_event(&host_event))
 			return 0;
+		/* (every motion taken off the queue counts as drained, the held back too: the re-aim's mouse) */
+		if (mouse_watched && host_event.type == SDL_EVENT_MOUSE_MOTION)
+			host_turn_warp_mouse_drained(host_event.motion.xrel, host_event.motion.yrel);
 	}
 #if HALO_NATIVE_MAC
 	/* the chords and the removed function keys never reach the game (the menu
@@ -1628,6 +1653,16 @@ static void touch_gameplay_hint(void *userdata, const char *name, const char *ol
 	(void)name;
 	(void)old_value;
 	atomic_store(&touch_gameplay_hinted, gameplay);
+}
+
+/* the guest publishes VISR_PRESENT_STEADY while frames present steadily (not during map loads or movies); the
+present-stall watchdog arms only then */
+static void present_steady_hint(void *userdata, const char *name, const char *old_value, const char *value)
+{
+	(void)userdata;
+	(void)name;
+	(void)old_value;
+	host_present_stall_steady(value && (value[0] == '1' || !SDL_strcasecmp(value, "true")));
 }
 
 static void touch_gameplay_main(void *context)

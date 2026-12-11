@@ -1040,6 +1040,19 @@ static void queued_traced_shadows_resolve(gpu_texture color, gpu_texture depth, 
 	record_end();
 }
 
+/* { map, 0 } then the values (d3d8_device.c's halo_light_map_key) */
+static void queued_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	struct writer writer;
+	uint32_t header[2] = { map, 0 };
+	uint32_t size = count * (uint32_t)sizeof(*values);
+
+	writer.at = record_begin(GPU_OPERATION_light_map_bind, 8 + bytes_size(size));
+	put(&writer, header, 8);
+	put_bytes(&writer, values, size);
+	record_end();
+}
+
 /* the switches (gpu_backend.h's GPU_HOST_SWITCH_OPERATIONS) */
 #define QUEUED_SWITCH(name) \
 	static void queued_##name(int value) \
@@ -1447,6 +1460,15 @@ static void consume_traced_shadows_resolve(struct reader *reader)
 	reader->consumer->next->traced_shadows_resolve(header[0], header[1], header[2], values, size / (uint32_t)sizeof(float));
 }
 
+static void consume_light_map_bind(struct reader *reader)
+{
+	const uint32_t *header = take(reader, 8);
+	uint32_t size;
+	const void *values = take_bytes(reader, &size);
+
+	reader->consumer->next->light_map_bind(mapped(reader->consumer, header[0]), values, size / (uint32_t)sizeof(float));
+}
+
 #define CONSUME_SWITCH(name) \
 	static void consume_##name(struct reader *reader) { reader->consumer->next->name((int)TAKE(reader, int64_t)); }
 GPU_HOST_SWITCH_OPERATIONS(CONSUME_SWITCH)
@@ -1553,6 +1575,7 @@ static const uint8_t replayed[GPU_OPERATION_COUNT] = {
 	[GPU_OPERATION_soft_depth_prepare] = 1,
 	[GPU_OPERATION_soft_depth_finish] = 1,
 	[GPU_OPERATION_ssao_apply] = 1,
+	[GPU_OPERATION_light_map_bind] = 1,
 };
 
 /* a span end's record: whether the producer found it replayable, verify, then the map */
@@ -2572,6 +2595,17 @@ static void verify_ssao_apply(gpu_texture color, gpu_texture depth, const float 
 	if (verify_phase == VERIFY_TEE)
 		eye.live_next->ssao_apply(color, depth, values, count);
 }
+
+static void verify_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	VERIFY_BEGIN(light_map_bind);
+	log_put(log, &map, sizeof(map));
+	if (values)
+		log_put(log, values, count * sizeof(*values));
+	VERIFY_END();
+	if (verify_phase == VERIFY_TEE)
+		eye.live_next->light_map_bind(map, values, count);
+}
 #undef VERIFY_BEGIN
 #undef VERIFY_END
 
@@ -2591,6 +2625,7 @@ static void verify_install(struct gpu_backend *backend, const struct gpu_backend
 	backend->soft_depth_prepare = verify_soft_depth_prepare;
 	backend->soft_depth_finish = verify_soft_depth_finish;
 	backend->ssao_apply = verify_ssao_apply;
+	backend->light_map_bind = verify_light_map_bind;
 }
 
 static struct gpu_backend verify_backend;

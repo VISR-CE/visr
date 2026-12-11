@@ -191,58 +191,40 @@ static void check_hidden(void)
 	check(halo_ui_chip_hold_group(&row) == 0, "the first group holds the focus");
 }
 
-static void check_count_looks(void)
+static void check_count_parts(void)
 {
-	static char const *const names[HALO_UI_CHIP_COUNT_LOOKS] = { "plain", "badge", "value" };
 	unsigned const captions = HALO_UI_CHIP_PART_CAPTION | HALO_UI_CHIP_PART_CAPTION_SELECTED |
 		HALO_UI_CHIP_PART_ALONE | HALO_UI_CHIP_PART_ALONE_SELECTED;
 	unsigned const for_selected = HALO_UI_CHIP_PART_CAPTION_SELECTED | HALO_UI_CHIP_PART_ALONE_SELECTED |
 		HALO_UI_CHIP_PART_VALUE_SELECTED;
 	unsigned const for_others = HALO_UI_CHIP_PART_CAPTION | HALO_UI_CHIP_PART_ALONE | HALO_UI_CHIP_PART_VALUE;
-	int look, counted, selected;
+	int counted, selected;
 
-	/* a setting's value names its look; no value, another word or a longer or shorter one is the chips' look */
-	for (look = 0; look < HALO_UI_CHIP_COUNT_LOOKS; look++)
-		check(halo_ui_chip_count_look(names[look]) == look, "a look's name chooses it");
-	check(halo_ui_chip_count_look(NULL) == HALO_UI_CHIP_COUNT_PLAIN && halo_ui_chip_count_look("") ==
-		HALO_UI_CHIP_COUNT_PLAIN && halo_ui_chip_count_look("badges") == HALO_UI_CHIP_COUNT_PLAIN &&
-		halo_ui_chip_count_look("val") == HALO_UI_CHIP_COUNT_PLAIN && halo_ui_chip_count_look("Badge") ==
-		HALO_UI_CHIP_COUNT_PLAIN, "anything else is the plain look");
-	/* (one past the looks too: a look nothing names draws as a whole chip, never as no caption) */
-	for (look = 0; look <= HALO_UI_CHIP_COUNT_LOOKS; look++)
-		for (counted = 0; counted < 2; counted++)
-			for (selected = 0; selected < 2; selected++)
-			{
-				unsigned parts = halo_ui_chip_count_parts(look, counted, selected);
-				unsigned caption = parts & captions, count = parts & HALO_UI_CHIP_PARTS_COUNT_BOX;
-				int beside = counted && look != HALO_UI_CHIP_COUNT_PLAIN;
+	for (counted = 0; counted < 2; counted++)
+		for (selected = 0; selected < 2; selected++)
+		{
+			unsigned parts = halo_ui_chip_count_parts(counted, selected);
+			unsigned caption = parts & captions, count = parts & HALO_UI_CHIP_PARTS_COUNT_BOX;
 
-				check(caption && !(caption & (caption - 1)), "a chip draws exactly one caption");
-				check(!(parts & (selected ? for_others : for_selected)), "the selected tab's parts are its own");
-				check(!(parts & ~(captions | HALO_UI_CHIP_PARTS_COUNT_BOX)), "no part but the chip's");
-				check(beside ? count && !(count & (count - 1)) : !count,
-					"the count stands beside the caption once, and only in a trial look of a counted chip");
-				check(!(caption & (HALO_UI_CHIP_PART_ALONE | HALO_UI_CHIP_PART_ALONE_SELECTED)) == !beside,
-					"the caption stands alone exactly when its count stands beside it");
-			}
-	check(halo_ui_chip_count_parts(HALO_UI_CHIP_COUNT_PLAIN, 1, 0) == HALO_UI_CHIP_PART_CAPTION &&
-		halo_ui_chip_count_parts(HALO_UI_CHIP_COUNT_PLAIN, 1, 1) == HALO_UI_CHIP_PART_CAPTION_SELECTED,
-		"plain: the count in the caption's own text");
-	check(halo_ui_chip_count_parts(HALO_UI_CHIP_COUNT_BADGE, 1, 0) ==
-		(HALO_UI_CHIP_PART_ALONE | HALO_UI_CHIP_PART_BADGE) &&
-		halo_ui_chip_count_parts(HALO_UI_CHIP_COUNT_BADGE, 1, 1) ==
-		(HALO_UI_CHIP_PART_ALONE_SELECTED | HALO_UI_CHIP_PART_BADGE), "badge: the same badge on every tab");
-	check(halo_ui_chip_count_parts(HALO_UI_CHIP_COUNT_VALUE, 1, 0) ==
-		(HALO_UI_CHIP_PART_ALONE | HALO_UI_CHIP_PART_VALUE) &&
-		halo_ui_chip_count_parts(HALO_UI_CHIP_COUNT_VALUE, 1, 1) ==
-		(HALO_UI_CHIP_PART_ALONE_SELECTED | HALO_UI_CHIP_PART_VALUE_SELECTED),
-		"value: the value color, and the caption's color on the selected tab");
+			check(caption && !(caption & (caption - 1)), "a chip draws exactly one caption");
+			check(!(parts & (selected ? for_others : for_selected)), "the selected tab's parts are its own");
+			check(!(parts & ~(captions | HALO_UI_CHIP_PARTS_COUNT_BOX)), "no part but the chip's");
+			check(counted ? count && !(count & (count - 1)) : !count,
+				"the count stands beside the caption once, and only on a counted chip");
+			check(!(caption & (HALO_UI_CHIP_PART_ALONE | HALO_UI_CHIP_PART_ALONE_SELECTED)) == !counted,
+				"the caption stands alone exactly when its count stands beside it");
+		}
+	check(halo_ui_chip_count_parts(0, 0) == HALO_UI_CHIP_PART_CAPTION &&
+		halo_ui_chip_count_parts(0, 1) == HALO_UI_CHIP_PART_CAPTION_SELECTED, "no count: the whole caption");
+	check(halo_ui_chip_count_parts(1, 0) == (HALO_UI_CHIP_PART_ALONE | HALO_UI_CHIP_PART_VALUE) &&
+		halo_ui_chip_count_parts(1, 1) == (HALO_UI_CHIP_PART_ALONE_SELECTED | HALO_UI_CHIP_PART_VALUE_SELECTED),
+		"a count: the value color, and the caption's color on the selected tab");
 }
 
 int main(void)
 {
 	check_frames();
-	check_count_looks();
+	check_count_parts();
 	check_stepping();
 	check_enter_and_select();
 	check_settle();

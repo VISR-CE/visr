@@ -888,13 +888,15 @@ static gpu_shader validate_shader_create(uint32_t stage, const char *source)
 	gpu_shader handle;
 	struct shader_entry *entry;
 	unsigned long before = validation.failures;
+	uint32_t flags = stage;
 
+	stage &= GPU_SHADER_STAGE_MASK;
 	validation.call = "shader_create";
 	if ((stage != GPU_SHADER_VERTEX && stage != GPU_SHADER_PIXEL) || !source || !*source)
 		REPORT(SHADER_COMPILE_FAILED, 1, "stage %u, source %s", stage, source ? "empty" : "missing");
 	if (rejected(before))
 		return 0;
-	handle = validation.backend.shader_create(stage, source);
+	handle = validation.backend.shader_create(flags, source);
 	if (!handle)
 	{
 		REPORT(SHADER_COMPILE_FAILED, stage << 8, "the backend could not compile a %s shader",

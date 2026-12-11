@@ -69,6 +69,7 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox_internal.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
+#include "draw_layers.h" /* port/linux/game */
 
 /* ---------- constants */
 
@@ -286,6 +287,11 @@ void rasterizer_active_camouflage_cache_primary_render_target(
 	{
 		real screen_projection[5][4];
 		rectangle2d bounds;
+		/* port: the copy of the scene is made from inside a group's draw, which may be tagged with a first-person
+		layer (rasterizer_transparent_geometry.c); the copy itself is the scene's */
+		unsigned int layer_before = halo_draw_layer_now();
+
+		halo_draw_layer(HALO_DRAW_LAYER_SCENE);
 
 		match_assert(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_active_camouflage.c",
@@ -462,6 +468,7 @@ void rasterizer_active_camouflage_cache_primary_render_target(
 		bounds.y0 = (local_active_camouflage_debug_cache_count + 1) * 96;
 		bounds.y1 = (local_active_camouflage_debug_cache_count + 2) * 96;
 		rasterizer_secondary_render_target_debug(&bounds);
+		halo_draw_layer(layer_before); /* port */
 
 		local_active_camouflage_debug_cache_count++;
 		if (!rasterizer_debug_options.active_camouflage_multipass_enabled)

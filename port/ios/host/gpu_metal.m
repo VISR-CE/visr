@@ -1,6 +1,7 @@
 #include "host_app_version.h"
 #include "host_startup.h"
 #include "host_main_thread.h"
+#include "host_present_stall.h"
 #include "astc_policy.h"
 #include "host_perf_hooks.h"
 #include "host_perf_metal.h"
@@ -38,6 +39,8 @@ but never returns to its run loop, which would otherwise drain them.
 #include "../../runtime/shader_record.h"
 #include "hdr_light.h"
 #include "scene_readback.h"
+#include "generic_constants.h"
+#include "../../runtime/generic_key_mark.h"
 #include "ios_host.h"
 #include "metal_state_cache.h"
 #include "metal_scene_park.h"
@@ -58,6 +61,7 @@ build with render validation; nothing otherwise */
 #include "host_benchmark_offscreen.h"
 #import "host_data_updates.h"
 #include "gpu_metal_presentation.h"
+#include "../../linux/game/light_visibility.h" /* the light map's slot and values rows */
 #include "blue_noise.h"
 #include "halo_display.h"
 #include "depth_decode.h"
@@ -65,6 +69,7 @@ build with render validation; nothing otherwise */
 #include "host_output_sync.h"
 #include "host_window_stats.h"
 #include "host_game_thread.h"
+#include "host_turn_warp.h"
 #include "host_external.h"
 
 #import <Metal/Metal.h>
@@ -181,6 +186,12 @@ Handles index tables of these; 0 is none. */
 	/* a pixel shader that traces a dynamic light (nv2a_psh.c's traced light block): its draws bind the blockers
 	and the light (traced_light_bind) */
 	BOOL traced_light;
+	/* a pixel shader that reads a flashlight shadow map (created with GPU_SHADER_READS_LIGHT_MAP) */
+	BOOL reads_light_map;
+	/* a pixel shader made from the generic shader library (display.shader_library; generic_function): its key,
+	which its exact-border variants are specialized from instead of compiled from source */
+	BOOL generic;
+	uint8_t generic_key[GENERIC_PIXEL_KEY_SIZE];
 	/* a vertex shader's library, and its function specialized for each set
 	of attribute kinds it is drawn with (vertex_function) */
 	id<MTLLibrary> library;
@@ -795,6 +806,13 @@ static id<MTLCommandBuffer> command_buffer(void)
 /* the open pass's depth-stencil target, whose store is decided when the pass
 ends (pass_finish) */
 static id<MTLTexture> pass_depth_texture;
+#if HALO_TURN_WARP_HOST
+/* display.turn_warp: the depth texture last drawn with each color target, and that target: the scene's depth
+for the re-aim when another target's pass came between the scene's last draw and its hand-over (a view that draws a
+texture of its own late, as some of Blood Gulch's do, left the frame with no depth, so no gun mask and no mesh) */
+static id<MTLTexture> warp_depth_texture;
+static gpu_texture warp_depth_color;
+#endif
 
 /* (the open pass's limit, as pass_traffic_count saw it: zero for a pass that
 covers its targets whole) */
@@ -995,7 +1013,7 @@ static void pass_finish_open(BOOL frame_end)
 	pass_samples = 1;
 	if (encoder && pass_depth_texture)
 	{
-		MTLStoreAction store = frame_end ? MTLStoreActionDontCare : MTLStoreActionStore;
+		MTLStoreAction store = frame_end && !host_turn_warp_active() ? MTLStoreActionDontCare : MTLStoreActionStore;
 
 		if (pass_multisample_depth)
 		{
@@ -1361,8 +1379,9 @@ static void hdr_layer_describe(CAMetalLayer *shown, char *out, size_t size)
 		CFRelease(space_name);
 }
 
-/* the built-in layer's screen's headroom, now and potential, and whether an external output is connected; logged when
-they change. debug.hdr_headroom, when above 0, stands in for both (a Mac runner capture with no EDR screen). Main thread. */
+/* the built-in layer's screen's headroom, now and potential, and whether the game is drawing to an external
+output; logged when they change. debug.hdr_headroom, when above 0, stands in for both (a Mac runner capture with no
+EDR screen). Main thread. */
 static void hdr_headroom_poll(void)
 {
 	float now = 1.0f, potential = 1.0f;
@@ -1371,7 +1390,7 @@ static void hdr_headroom_poll(void)
 	int external = 0;
 
 #if (TARGET_OS_IOS && !TARGET_OS_MACCATALYST) || TARGET_OS_TV
-	external = host_external_screen() != NULL;
+	external = host_external_active();
 	if (@available(iOS 16.0, tvOS 16.0, *))
 	{
 		UIScreen *screen = hdr_layer_screen(layer);
@@ -1406,7 +1425,7 @@ static void hdr_headroom_poll(void)
 		logged_potential = potential;
 		logged_external = external;
 		platform_log("Metal: hdr: headroom %.2f, potential %.2f%s; the gate is %s", (double)now, (double)potential,
-			external ? ", an external output is connected" : "", host_hdr_output() ? "open" : "closed");
+			external ? ", the game is drawing to an external output" : "", host_hdr_output() ? "open" : "closed");
 	}
 }
 
@@ -1483,7 +1502,8 @@ static BOOL hdr_float_layer_refused(void)
 
 /* HDR light sources' gate (hdr_light.h): the built-in output can show the float scene above white. Its screen's
 potential headroom (read before any format change: an iPhone reports it without the layer opting in, a Mac window's
-screen likewise) is at least HDR_GATE_POTENTIAL, no external output is connected, and the float layer has not been
+screen likewise) is at least HDR_GATE_POTENTIAL, the game is not drawing to an external output (mirroring the
+built-in screen to another display leaves HDR on: the game's own layer decides), and the float layer has not been
 refused. The game asks at each level load. Any thread. */
 int host_hdr_output(void)
 {
@@ -2519,7 +2539,8 @@ for: shader libraries compiled, vertex functions specialized and pipelines
 made (each the newLibrary, newFunction or newRenderPipelineState call
 alone), with their time and the longest one; logged and reset at a frame
 with any (gpu_metal_present) */
-enum { COMPILE_LIBRARY, COMPILE_SPECIALIZE, COMPILE_PIPELINE, COMPILE_KINDS };
+/* (COMPILE_GENERIC: a pixel shader specialized from the generic library instead of its source compiled) */
+enum { COMPILE_LIBRARY, COMPILE_SPECIALIZE, COMPILE_PIPELINE, COMPILE_GENERIC, COMPILE_KINDS };
 static struct
 {
 	unsigned long count[COMPILE_KINDS];
@@ -2630,7 +2651,7 @@ static unsigned long skipping_frames;
 static const char *compile_kind_name(int kind)
 {
 	return kind == COMPILE_LIBRARY ? "shader library" : kind == COMPILE_SPECIALIZE ? "vertex specialization" :
-		"pipeline";
+		kind == COMPILE_GENERIC ? "generic specialization" : "pipeline";
 }
 
 /* the workers' queue: a draw's compiles ahead of a map list's */
@@ -2644,6 +2665,138 @@ int gpu_metal_async_compiles(void)
 	return async_compiles;
 }
 
+/* a shader that doesn't compile, as one line a log search finds (SHADER COMPILE FAILED): its stage, the
+light paths it takes, a hash of its text (the front end's line for the same failure names its key) and
+the compiler's first error line. Its draws are skipped from then on, so the line is the only sign */
+static void shader_failure_line(MetalShader *record, uint32_t stage, NSString *text, NSError *error)
+{
+	const char *message = error ? error.localizedDescription.UTF8String : "no error text";
+	const char *line = message, *end;
+	uint32_t hash = 2166136261u;
+	const unsigned char *byte;
+
+	/* the first line that names an error, else the first line */
+	for (const char *at = message; at && *at; at = strchr(at, '\n') ? strchr(at, '\n') + 1 : NULL)
+	{
+		if (strncmp(at, "error:", 6) == 0 || (strstr(at, ": error:") && (!strchr(at, '\n') ||
+			strstr(at, ": error:") < strchr(at, '\n'))))
+		{
+			line = at;
+			break;
+		}
+	}
+	end = strchr(line, '\n');
+	for (byte = (const unsigned char *)text.UTF8String; *byte; byte++)
+		hash = (hash ^ *byte) * 16777619u;
+	platform_log("SHADER COMPILE FAILED: %s shader%s%s%s, text hash 0x%08x: %.*s",
+		stage == GPU_SHADER_VERTEX ? "vertex" : "pixel", record->reads_constants ? " PER_PIXEL_LIGHT" : "",
+		record->traced_light ? " TRACED_LIGHT" : "", record->traced_shadow ? " TRACED_SHADOW" : "", hash,
+		(int)(end ? end - line : (long)strlen(line)), line);
+}
+
+/* ---------- the generic shader library (display.shader_library)
+
+The app carries a library compiled at build time from port/ios/shaders, the same for every game: one pixel
+function whose function constants are a pixel shader key's words (generic_constants.h). With the setting on, the
+front end heads a base key's translated source with a comment that carries the key (d3d8_device.c's
+fragment_shader_get), and the shader is made by specializing the library's function with those constants; the
+source is not compiled. A key the function does not cover, or a function that cannot be made, compiles its
+source as ever. One library file for each pixel math mode (shaders/build_library.sh), since a library keeps the
+mode it was compiled with. */
+_Static_assert(GENERIC_PIXEL_KEY_SIZE == SHADER_RECORD_KEY_BASE_SIZE,
+	"the generic function's key is not a base key (generic_constants.h, shader_record.h)");
+static id<MTLLibrary> generic_library;
+/* what this launch made each way (pixel shaders and their exact-border variants) and the seconds its threads
+spent, summed over the workers, logged after each warm (generic_log): unlike compile_stats, which counts only
+what is made while drawing (COMPILE_GENERIC beside COMPILE_LIBRARY), these count a warm's work too, the A/B
+that tells the library's cost from the source compiles it replaces */
+static _Atomic unsigned long generic_made, generic_failed, generic_source_made;
+static _Atomic uint64_t generic_microseconds, generic_source_microseconds;
+
+static id<MTLLibrary> generic_library_get(void)
+{
+	static dispatch_once_t once;
+
+	dispatch_once(&once, ^
+	{
+		const char *mode = "safe";
+		NSError *error = nil;
+		NSURL *url;
+
+		if (@available(iOS 18.0, tvOS 18.0, visionOS 2.0, macOS 15.0, *))
+			mode = pixel_compile_options.mathMode == MTLMathModeFast ? "fast" :
+				pixel_compile_options.mathMode == MTLMathModeRelaxed ? "relaxed" : "safe";
+		url = [[NSBundle mainBundle] URLForResource:[NSString stringWithFormat:@"generic-%s", mode]
+			withExtension:@"metallib" subdirectory:@"generic-shaders"];
+		if (url)
+			generic_library = metal_compile_library_file(device, url, "generic-shader-library", &error);
+		if (generic_library)
+			platform_log("Metal: generic shader library: generic-%s.metallib loaded (display.shader_library)", mode);
+		else
+			platform_log("Metal: generic shader library: cannot load generic-%s.metallib (%s); every shader compiles "
+				"from source", mode, url ? error.localizedDescription.UTF8String : "not in the app");
+	});
+	return generic_library;
+}
+
+/* the key a source's first line carries, if it does and the library covers it */
+static BOOL generic_key_parse(const char *source, uint8_t key[GENERIC_PIXEL_KEY_SIZE])
+{
+	return generic_key_mark_read(source, key) && generic_pixel_covers(key, GENERIC_PIXEL_KEY_SIZE) &&
+		generic_library_get() != nil;
+}
+
+/* the library's function for a key, with the stages in exact (a mask) rebuilding their border colors; nil,
+logged, if it cannot be made */
+static id<MTLFunction> generic_function(const uint8_t *key, unsigned exact)
+{
+	struct generic_pixel_constants constants;
+	MTLFunctionConstantValues *values = [MTLFunctionConstantValues new];
+	CFTimeInterval started = CACurrentMediaTime();
+	NSError *error = nil;
+	id<MTLFunction> function;
+	int index;
+
+	generic_pixel_constants_fill(&constants, key, exact);
+	for (index = 0; index < constants.word_count; index++)
+		[values setConstantValue:&constants.words[index].value type:MTLDataTypeUInt atIndex:constants.words[index].index];
+	for (index = 0; index < constants.flag_count; index++)
+		[values setConstantValue:&constants.flags[index].value type:MTLDataTypeBool atIndex:constants.flags[index].index];
+	function = metal_compile_function(generic_library, @(constants.entry), values, "generic-shader", &error);
+	if (function)
+	{
+		atomic_fetch_add(&generic_made, 1);
+		atomic_fetch_add(&generic_microseconds, (uint64_t)((CACurrentMediaTime() - started) * 1e6));
+	}
+	else
+	{
+		atomic_fetch_add(&generic_failed, 1);
+		platform_log("Metal: generic shader library: cannot specialize %s (exact borders %#x): %s; compiling the source",
+			constants.entry, exact, error.localizedDescription.UTF8String);
+	}
+	return function;
+}
+
+/* a pixel shader's source compiled, counted beside the library's specializations */
+static id<MTLLibrary> pixel_source_compile(NSString *text, const char *name, NSError **error)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLLibrary> library = metal_compile_library(device, text, pixel_compile_options, name, error);
+
+	atomic_fetch_add(&generic_source_made, 1);
+	atomic_fetch_add(&generic_source_microseconds, (uint64_t)((CACurrentMediaTime() - started) * 1e6));
+	return library;
+}
+
+static void generic_log(const char *when)
+{
+	platform_log("Metal: pixel shader functions %s: %lu specialized from the generic library in %.1f ms, %lu compiled "
+		"from source in %.1f ms (thread time, summed), %lu specializations failed", when,
+		(unsigned long)atomic_load(&generic_made), atomic_load(&generic_microseconds) / 1e3,
+		(unsigned long)atomic_load(&generic_source_made), atomic_load(&generic_source_microseconds) / 1e3,
+		(unsigned long)atomic_load(&generic_failed));
+}
+
 /* a shader's library made into its record: its function (a vertex shader's
 unspecialized one) and what later specializations or variants compile from;
 NO, logged, if it can't be */
@@ -2655,6 +2808,7 @@ static BOOL shader_finish(MetalShader *record, uint32_t stage, NSString *text, i
 			error.localizedDescription.UTF8String);
 	if (!library)
 	{
+		shader_failure_line(record, stage, text, error);
 		platform_log("cannot compile the %s shader:\n%s\n%s", stage == GPU_SHADER_VERTEX ? "vertex" : "pixel",
 			error.localizedDescription.UTF8String, text.UTF8String);
 		GPU_VALIDATION_REPORT(GPU_VALIDATION_SHADER_COMPILE_FAILED, stage << 8 | 1, "Metal: cannot compile a %s shader: %s",
@@ -2683,6 +2837,19 @@ static BOOL shader_finish(MetalShader *record, uint32_t stage, NSString *text, i
 	return YES;
 }
 
+/* a record the generic library covers made from it (its source kept, as shader_finish keeps it); NO for any other,
+and for one whose function cannot be made, which then compiles its source */
+static BOOL shader_generic_make(MetalShader *record, NSString *text)
+{
+	if (!record->generic)
+		return NO;
+	record->function = generic_function(record->generic_key, 0);
+	record->generic = record->function != nil;
+	if (record->generic)
+		record->source = text;
+	return record->generic;
+}
+
 /* the translators' MSL (nv2a_msl.c); 0 if it doesn't compile, which the front
 end counts as a draw skipped for its program, as under GL. While warming,
 the handle comes back at once and the shader compiles in the background (and
@@ -2690,6 +2857,9 @@ so under display.async_shaders); one that fails then has no function, and
 its draws are skipped as a pipeline that can't be made (draw_pipeline) */
 static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 {
+	uint32_t flags = stage;
+
+	stage &= GPU_SHADER_STAGE_MASK;
 	@autoreleasepool
 	{
 		NSError *error = nil;
@@ -2703,6 +2873,8 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 		record->reads_constants = stage != GPU_SHADER_VERTEX && strstr(source, "constant float4 *c [[buffer(4)]]") != NULL;
 		record->traced_shadow = stage == GPU_SHADER_PIXEL && strstr(source, TRACED_SHADOWS_SHADER_MARK) != NULL;
 		record->traced_light = stage == GPU_SHADER_PIXEL && strstr(source, TRACED_LIGHT_SHADER_MARK) != NULL;
+		record->reads_light_map = stage == GPU_SHADER_PIXEL && (flags & GPU_SHADER_READS_LIGHT_MAP) != 0;
+		record->generic = stage == GPU_SHADER_PIXEL && generic_key_parse(source, record->generic_key);
 		/* (each on a worker thread, compiled synchronously there: not with
 		newLibraryWithSource's completion handler, which runs on Metal's
 		compiler queue, where shader_finish's newFunctionWithName waits on
@@ -2723,12 +2895,15 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 				{
 					NSError *failure = nil;
 					CFTimeInterval begun = CACurrentMediaTime();
-					id<MTLLibrary> compiled = metal_compile_library(device, text, options, "game-shader", &failure);
+					id<MTLLibrary> compiled = shader_generic_make(record, text) ? nil : stage == GPU_SHADER_PIXEL ?
+						pixel_source_compile(text, "game-shader", &failure) : metal_compile_library(device, text, options, "game-shader", &failure);
+
+					int kind = record->generic ? COMPILE_GENERIC : COMPILE_LIBRARY;
 
 					if (play)
-						compile_count(COMPILE_LIBRARY, begun, 1);
-					metal_compile_finished(&compile_totals, COMPILE_LIBRARY, CACurrentMediaTime() - begun);
-					BOOL succeeded = shader_finish(record, stage, text, compiled, failure);
+						compile_count(kind, begun, 1);
+					metal_compile_finished(&compile_totals, kind, CACurrentMediaTime() - begun);
+					BOOL succeeded = record->generic || shader_finish(record, stage, text, compiled, failure);
 					metal_compile_progress_finish(&loading_compiles, progress_token, succeeded);
 					atomic_fetch_sub(&compiles_outstanding, 1);
 					dispatch_group_leave(record->compiled);
@@ -2739,9 +2914,10 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 			return [shaders add:record];
 		}
 		started = CACurrentMediaTime();
-		library = metal_compile_library(device, text, options, "game-shader", &error);
-		compile_count(COMPILE_LIBRARY, started, 1);
-		if (!shader_finish(record, stage, text, library, error))
+		library = shader_generic_make(record, text) ? nil : stage == GPU_SHADER_PIXEL ? pixel_source_compile(text, "game-shader", &error) :
+			metal_compile_library(device, text, options, "game-shader", &error);
+		compile_count(record->generic ? COMPILE_GENERIC : COMPILE_LIBRARY, started, 1);
+		if (!record->generic && !shader_finish(record, stage, text, library, error))
 			return 0;
 		return [shaders add:record];
 	}
@@ -2764,11 +2940,13 @@ static id<MTLFunction> pixel_function(MetalShader *pixel, unsigned exact)
 			{
 				NSError *error = nil;
 				NSString *text = [NSString stringWithFormat:@"#define EXACT_BORDERS %u\n%@", exact, pixel->source];
-				/* relaxed, as the plain variant (gpu_metal_initialize) */
-				id<MTLLibrary> library = metal_compile_library(device, text, pixel_compile_options, "exact-borders", &error);
+				id<MTLLibrary> library = nil;
 
 				pixel->exact_tried |= 1u << exact;
-				if (library)
+				if (pixel->generic)
+					pixel->exact[exact] = generic_function(pixel->generic_key, exact);
+				/* relaxed, as the plain variant (gpu_metal_initialize) */
+				if (!pixel->exact[exact] && (library = pixel_source_compile(text, "exact-borders", &error)) != nil)
 					pixel->exact[exact] = [library newFunctionWithName:@"fragment_main"];
 				if (!pixel->exact[exact])
 				{
@@ -3240,6 +3418,10 @@ static BOOL pass_begin(gpu_texture color, gpu_texture depth, const struct gpu_cl
 			pass_multisample_depth = YES;
 		}
 		pass_depth_texture = pass.depthAttachment.texture;
+#if HALO_TURN_WARP_HOST
+		warp_depth_texture = pass_depth_texture;
+		warp_depth_color = color;
+#endif
 		use_texture(depth_record);
 	}
 	{
@@ -4385,6 +4567,73 @@ alone: Metal's headers promise nothing about using one archive from several
 threads at once */
 static pthread_rwlock_t archive_lock = PTHREAD_RWLOCK_INITIALIZER;
 
+/* HALO_METAL_COLD in the app's environment (cold-start measurements of display.shader_library): before the device is
+made, delete what earlier launches left of compiled shaders in the app's caches folder, the system's Metal cache
+(every folder named com.apple.metal) and the pipeline archives, and log what was there. A measurement's cold start
+without reinstalling the app. It deletes files, so only development builds have it. */
+#ifdef HALO_DEVELOPMENT_HOOKS
+static void metal_cold_start(void)
+{
+	if (!getenv("HALO_METAL_COLD"))
+		return;
+
+	NSFileManager *files = [NSFileManager defaultManager];
+	NSString *bundle = [NSBundle mainBundle].bundleIdentifier;
+	NSMutableArray<NSURL *> *roots = [NSMutableArray array], *found = [NSMutableArray array];
+	char user_caches[PATH_MAX] = "";
+
+	/* both roots below are named after the bundle; without its name there is no folder known to be the app's own */
+	if (!bundle.length)
+	{
+		platform_log("Metal: cold start: no bundle identifier, nothing deleted (HALO_METAL_COLD)");
+		return;
+	}
+	/* the app's own folders only: a Mac app outside a sandbox shares its caches folder with every other app, and
+	the system keeps its Metal cache in the user's cache folder under the bundle's name */
+#if TARGET_OS_OSX || TARGET_OS_MACCATALYST
+	[roots addObject:[[NSURL fileURLWithPath:@(host_startup_get()->caches_root) isDirectory:YES]
+		URLByAppendingPathComponent:bundle isDirectory:YES]];
+#else
+	[roots addObject:[NSURL fileURLWithPath:@(host_startup_get()->caches_root) isDirectory:YES]];
+#endif
+	if (confstr(_CS_DARWIN_USER_CACHE_DIR, user_caches, sizeof(user_caches)) && user_caches[0])
+		[roots addObject:[[NSURL fileURLWithPath:@(user_caches) isDirectory:YES] URLByAppendingPathComponent:bundle
+			isDirectory:YES]];
+	for (NSURL *root in roots)
+	{
+		NSDirectoryEnumerator<NSURL *> *walk = [files enumeratorAtURL:root includingPropertiesForKeys:nil options:0
+			errorHandler:nil];
+
+		for (NSURL *item in walk)
+		{
+			NSString *name = item.lastPathComponent;
+
+			if ([name isEqualToString:@"com.apple.metal"] || [name isEqualToString:@"metal-pipelines"])
+			{
+				[found addObject:item];
+				[walk skipDescendants];
+			}
+			else if (walk.level >= 3)
+				[walk skipDescendants];
+		}
+	}
+	for (NSURL *item in found)
+	{
+		unsigned long long bytes = 0;
+		NSError *error = nil;
+		BOOL removed;
+
+		for (NSString *inner in [files subpathsAtPath:item.path])
+			bytes += [[files attributesOfItemAtPath:[item.path stringByAppendingPathComponent:inner] error:nil] fileSize];
+		removed = [files removeItemAtURL:item error:&error];
+		platform_log("Metal: cold start: %s %s/%s (%llu bytes)%s%s", removed ? "deleted" : "could not delete",
+			item.URLByDeletingLastPathComponent.lastPathComponent.UTF8String, item.lastPathComponent.UTF8String, bytes,
+			removed ? "" : ": ", removed ? "" : error.localizedDescription.UTF8String);
+	}
+	platform_log("Metal: cold start: %lu shader cache folders found (HALO_METAL_COLD)", (unsigned long)found.count);
+}
+#endif
+
 static void archive_open(void)
 {
 	NSFileManager *files = [NSFileManager defaultManager];
@@ -5310,8 +5559,10 @@ static void gpu_metal_warm_end(void)
 					const uint32_t *variant = ((NSData *)variants[item]).bytes;
 					MetalShader *pixel = table_get(shaders, variant[0]);
 					NSString *text = [NSString stringWithFormat:@"#define EXACT_BORDERS %u\n%@", variant[1], pixel->source];
-					id<MTLLibrary> library = metal_compile_library(device, text, pixel_compile_options, "exact-borders", nil);
-					id function = [library newFunctionWithName:@"fragment_main"];
+					id function = pixel->generic ? generic_function(pixel->generic_key, variant[1]) : nil;
+
+					if (!function)
+						function = [pixel_source_compile(text, "exact-borders", NULL) newFunctionWithName:@"fragment_main"];
 
 					if (function)
 					{
@@ -5386,6 +5637,7 @@ static void gpu_metal_warm_end(void)
 			"for the shaders",
 			(unsigned long)names.count, listed, (unsigned long)specialize.count,
 			(CACurrentMediaTime() - shaders_done) * 1e3, (shaders_done - started) * 1e3);
+		generic_log("since launch, after this warm");
 	}
 }
 
@@ -5708,6 +5960,17 @@ static struct
 	float parameters[4];
 	BOOL active, tried, failed;
 } soft;
+
+/* flashlight shadow maps (display.flashlight_shadows; gpu_metal_light_map_bind): the map and its values,
+bound to the draws whose shader reads them (texture and fragment buffer GPU_METAL_LIGHT_MAP_SLOT) while they last */
+enum { GPU_METAL_LIGHT_MAP_SLOT = LIGHT_VISIBILITY_MAP_SLOT, GPU_METAL_LIGHT_MAP_FLOATS = 32 };
+_Static_assert(GPU_METAL_LIGHT_MAP_FLOATS >= 4 * LIGHT_VISIBILITY_MAP_ROWS, "the light map values fit");
+static struct
+{
+	id<MTLTexture> texture;
+	float values[GPU_METAL_LIGHT_MAP_FLOATS];
+	BOOL active;
+} light_map;
 
 static void bind_stages(const struct gpu_draw *draw, unsigned exact)
 {
@@ -6867,6 +7130,11 @@ static void gpu_metal_traced_shadows_resolve(gpu_texture color, gpu_texture dept
 }
 
 /* probe-region-end: traced-sections */
+#if HALO_TURN_WARP_HOST
+/* display.turn_warp: the texture the last frame's scene was drawn in (gpu_metal_upscale), compared only */
+static void *warp_scene_last;
+#endif
+
 static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_constant_store *constants,
 	const struct gpu_uniforms *uniforms)
 {
@@ -6877,6 +7145,9 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 		__unsafe_unretained MetalShader *vertex = table_get(shaders, draw->vertex_shader);
 		__unsafe_unretained MetalShader *pixel = table_get(shaders, draw->pixel_shader);
 		__unsafe_unretained MetalTexture *depth = texture_record(draw->depth_target);
+#if HALO_TURN_WARP_HOST
+		__unsafe_unretained MetalTexture *draw_color = texture_record(draw->color_target);
+#endif
 		__unsafe_unretained id<MTLRenderPipelineState> pipeline;
 		unsigned long width, height;
 		struct gpu_rect area;
@@ -7018,6 +7289,29 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 				"target; the draw is dropped", area.x, area.y, area.width, area.height, width, height);
 			return 1;
 		}
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: a re-aimed frame's scene is drawn wider than it is shown each way, and a tilt needs
+		less of that than a turn: the rows past the tilt's margin are left out of every draw into the scene */
+		if (warp_scene_last && draw_color && (__bridge void *)draw_color->texture == warp_scene_last && host_turn_warp_active())
+		{
+			float rows = host_turn_warp_rows();
+
+			if (rows < 1.0f)
+			{
+				NSUInteger content_width, content_height, top, bottom, from, to;
+
+				texture_content(draw_color, draw_color->texture, &content_width, &content_height);
+				top = (NSUInteger)floorf((float)content_height * (1.0f - rows) * 0.5f);
+				bottom = (NSUInteger)ceilf((float)content_height * (1.0f + rows) * 0.5f);
+				from = scissor.y > top ? scissor.y : top;
+				to = scissor.y + scissor.height < bottom ? scissor.y + scissor.height : bottom;
+				if (to <= from)
+					return 1;
+				scissor.y = from;
+				scissor.height = to - from;
+			}
+		}
+#endif
 		if (visibility.active && !visibility.entry_open)
 		{
 			unsigned long entry = visibility.next;
@@ -7119,6 +7413,14 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 			traced_draw_bind();
 		if (pixel->traced_light)
 			traced_light_bind();
+		/* a flashlight shadow map (gpu_metal_light_map_bind), on the draws whose shader reads it */
+		if (light_map.active && pixel && pixel->reads_light_map)
+		{
+			[encoder setFragmentTexture:light_map.texture atIndex:GPU_METAL_LIGHT_MAP_SLOT];
+			metal_state_always(&state_cache);
+			[encoder setFragmentBytes:light_map.values length:sizeof(light_map.values) atIndex:GPU_METAL_LIGHT_MAP_SLOT];
+			metal_state_always(&state_cache);
+		}
 		bind_constants(constants, uniforms, pixel && pixel->reads_constants);
 		bind_attributes(draw, &attributes);
 		pass_commands++;
@@ -8412,6 +8714,9 @@ void gpu_metal_frame_deadline_hold(int held)
 #endif
 
 /* shown: the frame has a drawable, or a texture of the virtual display's */
+#if HALO_TURN_WARP_HOST
+static BOOL pacing_warp_frame;
+#endif
 static CFTimeInterval pacing_schedule(BOOL shown, uint32_t *next_frame_due)
 {
 	CFTimeInterval now = CACurrentMediaTime(), period, hold, interval;
@@ -8468,6 +8773,19 @@ static CFTimeInterval pacing_schedule(BOOL shown, uint32_t *next_frame_due)
 	}
 	if (!shown || period < 1.0 / 240.0 || period > 1.0 / 20.0)
 	{
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: a frame handed to the re-aim has no drawable of its own and is not paced here, but it
+		is a frame of the game's: the frame log counts it (its lines, the thermal state among them, are what a device's
+		gates read), late against the frame rate's cap alone */
+		if (pacing_warp_frame && period >= 1.0 / 240.0 && period <= 1.0 / 20.0)
+		{
+			double target = host_frame_rate_target();
+			long asked = target > 0.0 ? lround(1.0 / (period * target)) : 1;
+
+			frame_log_frame(now, interval, interval > 0.0 && interval < 0.25 ? lround(interval / period) : 0, asked > 1 ? asked : 1, period);
+			return 0.0;
+		}
+#endif
 		/* (the one frame an output change skips is this one: frame_log_frame, below, is not reached to end the
 		skip, and without this an offscreen benchmark, which has no drawable, would skip every frame after one) */
 		frame_log.skip_transition = 0;
@@ -8669,6 +8987,7 @@ static void companion_present(BOOL main_shown)
 		[present setFragmentBytes:&brightness length:sizeof(brightness) atIndex:0];
 		[present drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 		[present endEncoding];
+		host_present_stall_note();
 		[buffer presentDrawable:drawable];
 		[buffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
 			if (completed.status == MTLCommandBufferStatusError)
@@ -8807,6 +9126,15 @@ static void gpu_metal_frame_start(void)
 					cpu_before = cpu_now;
 					wall_before = wall_now;
 				}
+				/* (and the process's memory, for display.shader_library measurements) */
+				{
+					task_vm_info_data_t info;
+					mach_msg_type_number_t info_count = TASK_VM_INFO_COUNT;
+
+					if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &info_count) == KERN_SUCCESS)
+						platform_log("rt-gpu: block %lu memory: footprint %.1f MB", blocks - 1,
+							(double)info.phys_footprint / 1048576.0);
+				}
 				timed = 0;
 			}
 		}
@@ -8896,6 +9224,11 @@ static void system_frames_start(void)
 {
 	if (!frame_pacer_wants_system_source())
 		return;
+#if HALO_TURN_WARP_HOST
+	/* display.turn_warp: the re-aim's own display link takes the layer's drawables */
+	if (host_turn_warp_active())
+		return;
+#endif
 	if (@available(iOS 17.0, tvOS 17.0, macCatalyst 17.0, macOS 14.0, *))
 	{
 		int latency = frame_pacer_in_flight();
@@ -11352,6 +11685,16 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 			gpu_metal_anti_alias(GPU_ANTI_ALIAS_FXAA, source, &scene);
 		command_buffer();
 		/* (only the scene's own pass: another target's depth is its own affair) */
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: the scene and its depth, for the re-aim */
+		float warp_overscan = host_turn_warp_active() && whole ? host_turn_warp_overscan() : 1.0f;
+		if (host_turn_warp_active() && whole)
+			warp_scene_last = (__bridge void *)picture;
+		if (host_turn_warp_active() && whole)
+			host_turn_warp_scene(picture, encoder && pass_color == source ? pass_depth_texture :
+				warp_depth_color == source ? warp_depth_texture : nil,
+				(float)content_width / (float)picture.width, (float)content_height / (float)picture.height);
+#endif
 		if (encoder && pass_color == source)
 			pass_finish(YES);
 		else
@@ -11418,6 +11761,13 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 		[encoder setCullMode:MTLCullModeNone];
 		[encoder setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
 		[encoder setViewport:(MTLViewport){ 0.0, 0.0, (double)target.width, (double)target.height, 0.0, 1.0 }];
+#if HALO_TURN_WARP_HOST
+		/* (the scene is drawn wider than it is shown: its middle fills the picture) */
+		if (warp_overscan != 1.0f)
+			[encoder setViewport:(MTLViewport){ -0.5 * (warp_overscan - 1.0) * target.width,
+				-0.5 * (warp_overscan - 1.0) * target.height, warp_overscan * target.width, warp_overscan * target.height,
+				0.0, 1.0 }];
+#endif
 		[encoder setScissorRect:scissor];
 		[encoder setFragmentTexture:picture atIndex:0];
 		[encoder setFragmentSamplerState:present_sampler atIndex:0];
@@ -11463,6 +11813,18 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 		}
 		pass_commands++;
 		visibility.entry_open = 0;
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: the picture before the HUD, at the display's size, so the HUD is exactly what the
+		finished picture adds to it */
+		if (host_turn_warp_active() && whole && host_turn_warp_reaims())
+		{
+			pass_end();
+			host_turn_warp_before_hud(commands, target);
+			if (!pass_begin(destination, 0, NULL))
+				return;
+			native_pass.color = destination;
+		}
+#endif
         perf_group = HOST_PERF_HUD;
         /* The HUD shares the upscale's encoder: a second encoder would store and
          * reload the whole display target every frame. Draw-boundary devices
@@ -11583,6 +11945,12 @@ static uint32_t present_frame(gpu_texture back_buffer)
 		/* debug.benchmark_virtual_display: a presented run's frame goes to the virtual display's texture */
 		BOOL virtual_frame = HALO_FRAME_PACING && !offscreen && atomic_load(&virtual_display_on);
 		int virtual_texture = -1;
+#if HALO_TURN_WARP_HOST
+		/* display.turn_warp: the frame goes into a texture that the display link's thread shows */
+		BOOL warp_frame = host_turn_warp_active() && !offscreen && !virtual_frame;
+#else
+		const BOOL warp_frame = NO;
+#endif
 		/* the next frame's visibility answers: from frames before in pipelined offscreen runs and on the virtual
 		display; otherwise waited for (the fixed timestep) or the latest (real time) */
 		gpu_metal_visibility_latency_set((offscreen && host_benchmark_offscreen_pipelined()) || virtual_frame ?
@@ -11675,13 +12043,18 @@ static uint32_t present_frame(gpu_texture back_buffer)
 #endif
 		waited = CACurrentMediaTime();
 		/* display.frame_rate's cap; its sleep counts as waiting, not as the
-		frame's CPU time, and the pacer is told of it (frame_pacer.h, "the game's own hold") */
+		frame's CPU time, and the pacer is told of it (frame_pacer.h, "the game's own hold"). A re-aimed frame is
+		handed over first and waits after (host_turn_warp_wait, below): it is not shown an interval late for the wait's
+		sake */
+#if HALO_TURN_WARP_HOST
+		if (!warp_frame)
+#endif
 		if (!offscreen)
 			frame_pacer_frame_held(host_frame_rate_limit());
 		/* (a frame that gave up waiting for a frame in flight's slot isn't
 		shown, and the window keeps the frame it has: host_frame_pacer.h) */
 		BOOL gave_up = !frame_pacer_frame_begin(&paced, frames, pacing.work_started,
-			!frame_held && !unsynced && !offscreen);
+			!frame_held && !unsynced && !offscreen && !warp_frame);
 		if (offscreen)
 		{
 			drawable = nil;
@@ -11694,6 +12067,14 @@ static uint32_t present_frame(gpu_texture back_buffer)
 			target = virtual_texture >= 0 ? virtual_display.textures[virtual_texture] : nil;
 		}
 		else
+#if HALO_TURN_WARP_HOST
+		if (warp_frame)
+		{
+			drawable = nil;
+			target = frame_held || gave_up ? nil : host_turn_warp_target(layer);
+		}
+		else
+#endif
 #if HALO_FRAME_PACING && !TARGET_OS_SIMULATOR
 		if (system_frames.active)
 			drawable = frame_held || gave_up ? nil : system_frame_take();
@@ -11813,6 +12194,9 @@ static uint32_t present_frame(gpu_texture back_buffer)
 					frame_context_wait(frame_pacer_aimed(&paced));
 				/* (the frame's waits for the display, for the pacer's cost of it: pacing_schedule clears them) */
 				frame_display_waited = frame_waits_display(host_gpu_present_called());
+#if HALO_TURN_WARP_HOST
+				pacing_warp_frame = warp_frame && target != nil;
+#endif
 				hold = pacing_schedule(drawable != nil || virtual_texture >= 0, &next_frame_due);
 				/* (offscreen: nothing is shown, so nothing is paced or presented) */
 #if HALO_FRAME_PACING
@@ -11830,6 +12214,11 @@ static uint32_t present_frame(gpu_texture back_buffer)
 						frame_pacer_frame_handed(&paced);
 					virtual_texture = -1;
 				}
+				else
+#endif
+#if HALO_TURN_WARP_HOST
+				if (warp_frame)
+					host_turn_warp_submit(commands, labs(width - window_width) <= 2 && labs(height - window_height) <= 2, picture);
 				else
 #endif
 				if (!offscreen)
@@ -11883,6 +12272,7 @@ static uint32_t present_frame(gpu_texture back_buffer)
 						frame_pacer_frame_handed(&paced);
 					}
 #endif
+					host_present_stall_note();
 #if TARGET_OS_SIMULATOR
 					(void)hold;
 					[commands presentDrawable:drawable];
@@ -11916,17 +12306,23 @@ static uint32_t present_frame(gpu_texture back_buffer)
 		BOOL main_shown = drawable && record && record->texture && !frame_held;
 		drawable = nil;
 		commit(YES);
+#if HALO_TURN_WARP_HOST
+		if (warp_frame)
+			host_turn_warp_wait();
+#endif
 		companion_present(main_shown);
 		os_unfair_lock_lock(&compile_stats_lock);
 		if (metal_debug && (compile_stats.count[COMPILE_LIBRARY] || compile_stats.count[COMPILE_SPECIALIZE] ||
-			compile_stats.count[COMPILE_PIPELINE]))
+			compile_stats.count[COMPILE_PIPELINE] || compile_stats.count[COMPILE_GENERIC]))
 			platform_log("Metal: frame %lu compiled %lu libraries (%.1f ms, longest %.1f), specialized %lu vertex "
-				"functions (%.1f ms, longest %.1f), made %lu pipelines (%.1f ms, longest %.1f)", frames,
+				"functions (%.1f ms, longest %.1f), made %lu pipelines (%.1f ms, longest %.1f), specialized %lu generic "
+				"pixel functions (%.1f ms, longest %.1f)", frames,
 				compile_stats.count[COMPILE_LIBRARY], compile_stats.seconds[COMPILE_LIBRARY] * 1e3,
 				compile_stats.longest[COMPILE_LIBRARY] * 1e3, compile_stats.count[COMPILE_SPECIALIZE],
 				compile_stats.seconds[COMPILE_SPECIALIZE] * 1e3, compile_stats.longest[COMPILE_SPECIALIZE] * 1e3,
 				compile_stats.count[COMPILE_PIPELINE], compile_stats.seconds[COMPILE_PIPELINE] * 1e3,
-				compile_stats.longest[COMPILE_PIPELINE] * 1e3);
+				compile_stats.longest[COMPILE_PIPELINE] * 1e3, compile_stats.count[COMPILE_GENERIC],
+				compile_stats.seconds[COMPILE_GENERIC] * 1e3, compile_stats.longest[COMPILE_GENERIC] * 1e3);
 		memset(compile_stats.count, 0, sizeof(compile_stats.count));
 		memset(compile_stats.seconds, 0, sizeof(compile_stats.seconds));
 		memset(compile_stats.longest, 0, sizeof(compile_stats.longest));
@@ -11956,11 +12352,12 @@ static uint32_t present_frame(gpu_texture back_buffer)
 			os_unfair_lock_lock(&compile_stats_lock);
 			if (metal_debug)
 				platform_log("Metal: so far %lu shader libraries (%.0f ms), %lu vertex specializations (%.0f ms), "
-					"%lu pipelines (%.0f ms) made while drawing; the compile ledger has %lu requests in play and %lu in "
-					"the menu", compile_stats.total_count[COMPILE_LIBRARY],
+					"%lu pipelines (%.0f ms), %lu generic pixel specializations (%.0f ms) made while drawing; the compile "
+					"ledger has %lu requests in play and %lu in the menu", compile_stats.total_count[COMPILE_LIBRARY],
 					compile_stats.total_seconds[COMPILE_LIBRARY] * 1e3, compile_stats.total_count[COMPILE_SPECIALIZE],
 					compile_stats.total_seconds[COMPILE_SPECIALIZE] * 1e3, compile_stats.total_count[COMPILE_PIPELINE],
-					compile_stats.total_seconds[COMPILE_PIPELINE] * 1e3, metal_ledger_total(&compile_ledger, METAL_LEDGER_PLAY),
+					compile_stats.total_seconds[COMPILE_PIPELINE] * 1e3, compile_stats.total_count[COMPILE_GENERIC],
+					compile_stats.total_seconds[COMPILE_GENERIC] * 1e3, metal_ledger_total(&compile_ledger, METAL_LEDGER_PLAY),
 					metal_ledger_total(&compile_ledger, METAL_LEDGER_MENU));
 			os_unfair_lock_unlock(&compile_stats_lock);
 			metal_state_take_counts(&state_cache);
@@ -12461,11 +12858,18 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		frame_load_passes = (long)host_config_real("debug.frame_load_gpu", 0.0);
 #endif
 		host_main_sync(^{ layer = (__bridge CAMetalLayer *)host_sdl_metal_layer(); });
+#ifdef HALO_DEVELOPMENT_HOOKS
+		metal_cold_start();
+#endif
 		device = MTLCreateSystemDefaultDevice();
 		if (!layer || !device)
 			host_fatal("Metal is unavailable (layer %p, device %p)", (__bridge void *)layer, (__bridge void *)device);
 		host_perf_metal_initialize(device);
 		queue = [device newCommandQueue];
+#if HALO_TURN_WARP_HOST
+		/* for debug.turn_warp_queue "game": the re-aim may use this queue in place of one of its own */
+		host_turn_warp_game_queue(queue);
+#endif
 		/* (after the device: the archive is the device's, and named by its GPU) */
 		if (!(flags & GPU_INITIALIZE_NO_PIPELINE_ARCHIVE))
 			archive_open();
@@ -12925,6 +13329,27 @@ static uint32_t gpu_metal_soft_depth_prepare(gpu_texture depth, const float *val
 static void gpu_metal_soft_depth_finish(void)
 {
 	soft.active = NO;
+}
+
+/* ---------- flashlight shadow maps (display.flashlight_shadows; d3d8_device.c's halo_light_map_key)
+
+The map is a depth target the game drew this frame's casters into; the light draws that follow and whose shader
+reads it (nv2a_psh.c's light map block) get it and its values. A count of 0 ends it. */
+static void gpu_metal_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	MetalTexture *record = map ? texture_record(map) : nil;
+
+	if (!count || !values || !record || !record->texture)
+	{
+		light_map.active = NO;
+		light_map.texture = nil;
+		return;
+	}
+	memset(light_map.values, 0, sizeof(light_map.values));
+	memcpy(light_map.values, values, (count < GPU_METAL_LIGHT_MAP_FLOATS ? count : GPU_METAL_LIGHT_MAP_FLOATS) *
+		sizeof(float));
+	light_map.texture = record->texture;
+	light_map.active = YES;
 }
 
 #define GPU_METAL_FUNCTION(type, name, parameters, arguments) .name = gpu_metal_##name,

@@ -97,7 +97,10 @@ none to use */
 int halo_look_stick_latest(float *read_x, float *read_y, float *now_x, float *now_y, float *age_seconds);
 /* and how long ago that read was, whether or not there is a stick to read again */
 float halo_look_read_age(void);
-/* render_interpolation.c: display.late_look on and off while playing (F9) */
+/* and whether that read was a player's, not a test's or a replay's (display.presentation_turn) */
+int halo_look_live(void);
+/* render_interpolation.c: development builds' look timing switch while playing (F9): off, display.late_look, then
+display.presentation_turn while a presentation time is known */
 void halo_late_look_toggle(void);
 /* render_interpolation.c: display.presentation_lead on or off, for a live comparison */
 void halo_presentation_lead_toggle(void);

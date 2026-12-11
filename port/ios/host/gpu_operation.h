@@ -105,6 +105,7 @@ off, so input is read no earlier and no later) */
 #define GPU_OPERATION_CLASS_traced_shadows_ready THREAD_SAFE
 #define GPU_OPERATION_CLASS_traced_shadows_data RECORDED
 #define GPU_OPERATION_CLASS_traced_shadows_resolve RECORDED
+#define GPU_OPERATION_CLASS_light_map_bind RECORDED
 #define GPU_OPERATION_CLASS_set_upscaler RECORDED
 #define GPU_OPERATION_CLASS_upscaler QUERY
 #define GPU_OPERATION_CLASS_set_crt RECORDED

@@ -1547,12 +1547,84 @@ boolean pc_menu_profile_save_on_back(void)
 	return !pc_menu_profile_auto_save_enabled() || !player_ui_get_edit_player_profile() || profile_save_now();
 }
 
+boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
+struct widget_instance *ui_widget_port_active_screen(short local_player_index);
+
+/* the screen a new profile's name was asked for (pc_menu_profile_prompt_begin; empty for none), and the name the
+keyboard edits: a buffer of its own, so a confirmed name is known to answer this question and no other
+(pc_menu_profile_name_saved) */
+/* probe-region: profile_prompt_state */
+static struct
+{
+	char screen[256];
+	wchar_t name[12];
+} profile_prompt;
+/* probe-region-end: profile_prompt_state */
+
+boolean pc_menu_profile_prompt_begin(char const *screen_name)
+{
+	wchar_t name[128];
+
+	pc_menu_profile_prompt_end();
+	if (virtual_keyboard_active() || strlen(screen_name) >= sizeof(profile_prompt.screen))
+		return FALSE;
+	/* (the name offered is the first unused "New###", as the main menu's items offer: "new campaign chosen") */
+	saved_game_file_get_useable_untitled_profile_name(name);
+	ustrncpy(profile_prompt.name, name, NUMBEROF(profile_prompt.name) - 1);
+	profile_prompt.name[NUMBEROF(profile_prompt.name) - 1] = L'\0';
+	if (!virtual_keyboard_launch(profile_prompt.name, sizeof(profile_prompt.name), 8))
+		return FALSE;
+	strcpy(profile_prompt.screen, screen_name);
+	platform_log("menus: %s edits the profile and there is none: asking for a new one's name", screen_name);
+	return TRUE;
+}
+
+void pc_menu_profile_prompt_end(void)
+{
+	profile_prompt.screen[0] = '\0';
+}
+
+/* a confirmed name (pc_menu_profile_name_saved) that answers the question: the profile is made, it is player 1's (as
+the main menu's new profile is: "new campaign decision"), and the screen opens on it, in place of the one below,
+which BACK returns to. FALSE for a name typed for anything else. */
+boolean pc_menu_profile_prompt_answer(wchar_t const *name)
+{
+	char screen[sizeof(profile_prompt.screen)];
+	struct player_profile profile;
+	struct widget_instance *focus;
+	boolean deleted = FALSE;
+	long index;
+
+	if (!profile_prompt.screen[0] || name != profile_prompt.name)
+		return FALSE;
+	strcpy(screen, profile_prompt.screen);
+	pc_menu_profile_prompt_end();
+	index = player_profile_new(0, profile_prompt.name);
+	if (index == NONE || !player_profile_get(index, &profile))
+	{
+		platform_log("menus: the new profile could not be made");
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return TRUE;
+	}
+	player_ui_set_active_player_profile(0, index, &profile);
+	if (!pc_menu_profile_edit_begin(FALSE) || !(focus = ui_widget_port_active_screen(0)))
+		return TRUE;
+	/* (from the row chosen, so BACK comes back to it) */
+	while (focus->focused_child)
+		focus = focus->focused_child;
+	if (!ui_widget_port_open(focus, screen, &deleted))
+		platform_log("menus: %s could not open on the new profile", screen);
+	return TRUE;
+}
+
 /* virtual_keyboard.c calls this only after a name passes confirmation.
 The buffer identity excludes gametype names and other keyboard dialogs. */
 void pc_menu_profile_name_saved(wchar_t const *name)
 {
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 
+	if (pc_menu_profile_prompt_answer(name))
+		return;
 	if (pc_menu_profile_auto_save_enabled() && profile && name == profile->player_name && !profile_save_now())
 		platform_log("menus: could not save the profile's name");
 }
@@ -4175,44 +4247,15 @@ static struct widget_instance *chip_row_of(struct widget_instance *widget)
 	return NULL;
 }
 
-/* How a tab with a count shows its count (halo_ui_chip_count_parts): the chips' look, or in development builds the
-trial debug.menu_chip_count names, for comparison pictures. */
-static int chip_count_look(void)
-{
-	return halo_ui_chip_count_look(host_development_hooks() ? config_string("debug.menu_chip_count") : NULL);
-}
-
 static boolean chip_row_enter(struct widget_instance *row);
 static boolean chip_row_leave(struct widget_instance *row);
 
-/* a caption with its count: "{count}" in the menu file's text replaced */
-static void chip_caption(wchar_t *text, short length, wchar_t const *caption, int count)
-{
-	wchar_t const placeholder[] = L"{count}";
-	short written = 0;
-
-	for (; caption && *caption && written < length - 1; caption++)
-	{
-		if (count != NONE && !ustrncmp(caption, placeholder, NUMBEROF(placeholder) - 1))
-		{
-			wchar_t number[16];
-			short digit;
-
-			usnprintf(number, NUMBEROF(number) - 1, L"%d", count);
-			for (digit = 0; number[digit] && written < length - 1; digit++)
-				text[written++] = number[digit];
-			caption += NUMBEROF(placeholder) - 2;
-		}
-		else
-			text[written++] = *caption;
-	}
-	text[written] = 0;
-}
-
 /* The row bound to its owner's state, each frame, and drawn from it: each member's frame (disabled, selected,
-focused), its disabled flag, and its caption (the member's own text in its menu file, a count filled in from
-`counts`, one for each member in order or NULL), set in its blue text and in the white text shown while the tab is
-selected, or, in a trial look of the count (chip_count_look), beside its caption in a box of its own (neither caption has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
+focused), its disabled flag, and its caption (the member's own text in its menu file, never changed by its count),
+set in its blue text and in the white text shown while the tab is
+selected; a tab with a count in `counts` (one for each member in order, or NULL; NONE while not known) shows its
+caption alone with the count beside it in a box of its own, else the caption by itself (halo_ui_chip_count_parts;
+neither caption has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
 already been settled by the owner; the invariants are checked (and logged) here. A focused member that became
 disabled hands the focus to the row's entry, or to the content when the row is dead. */
 static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row *state, struct chip_owner const *owner,
@@ -4251,7 +4294,8 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 		int group, index;
 		boolean enabled, selected, shown, focused = row->focused_child == member && row->parent &&
 			row->parent->focused_child == row;
-		wchar_t text[ROW_TEXT_LENGTH];
+		wchar_t text[16];
+		wchar_t const *caption;
 		struct widget_instance *label = chip_part_of(member, HALO_MENU_CHIP_PART_CAPTION);
 		struct widget_instance *white = chip_part_of(member, HALO_MENU_CHIP_PART_CAPTION_SELECTED);
 
@@ -4275,14 +4319,14 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			struct widget_instance *alone_white = chip_part_of(member, HALO_MENU_CHIP_PART_ALONE_SELECTED);
 			struct widget_instance *box = chip_part_of(member, HALO_MENU_CHIP_PART_COUNT_BOX);
 			int count = counts && place < HALO_UI_CHIP_MEMBERS ? counts[place] : NONE;
-			unsigned parts = halo_ui_chip_count_parts(chip_count_look(), box && count != NONE, selected);
+			unsigned parts = halo_ui_chip_count_parts(box && count != NONE, selected);
 
-			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(member->definition_tag_index), count);
-			text_set(label, text);
+			caption = pc_menu_widget_text(member->definition_tag_index);
+			text_set(label, caption);
 			visible_set(label, (parts & HALO_UI_CHIP_PART_CAPTION) != 0);
 			if (white && white->type == 1)
 			{
-				text_set(white, text);
+				text_set(white, caption);
 				visible_set(white, (parts & HALO_UI_CHIP_PART_CAPTION_SELECTED) != 0);
 			}
 			visible_set(alone, (parts & HALO_UI_CHIP_PART_ALONE) != 0);
@@ -4290,15 +4334,14 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			visible_set(box, (parts & HALO_UI_CHIP_PARTS_COUNT_BOX) != 0);
 			if (box)
 			{
-				struct widget_instance *badge = chip_part_of(box, HALO_MENU_CHIP_PART_BADGE);
 				struct widget_instance *value = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE);
 				struct widget_instance *value_selected = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE_SELECTED);
 
 				/* (the box takes no focus and no pointer, so the count keeps its color on a focused chip) */
 				box->disabled = TRUE;
-				chip_caption(text, NUMBEROF(text), L"{count}", count);
-				text_set(badge, text);
-				visible_set(badge, (parts & HALO_UI_CHIP_PART_BADGE) != 0);
+				text[0] = 0;
+				if (count != NONE)
+					usnprintf(text, NUMBEROF(text) - 1, L"%d", count);
 				text_set(value, text);
 				visible_set(value, (parts & HALO_UI_CHIP_PART_VALUE) != 0);
 				text_set(value_selected, text);

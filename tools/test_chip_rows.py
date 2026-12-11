@@ -27,26 +27,17 @@ ART = MENUS / 'xbox/art/chips'
 def test_chip_width_fits_its_widest_caption():
     for _, caption, max_count in g.CHIP_MEMBERS:
         width = g.chip_width(caption, max_count)
-        text = g.chip_caption(caption, max_count)
+        text = caption if max_count is None else f'{caption} {max_count}'
         assert width % 2 == 0
         assert width >= menu_text_metrics.text_width(g.CHIP_FONT, text) + 2 * g.CHIP_PADDING, caption
         need = menu_text_metrics.text_width(g.CHIP_FONT, text)
         if max_count is not None:
-            # (a counted chip also holds its caption and its count's box side by side: the trial looks of the count)
+            # (a counted chip also holds its caption alone and its count's box side by side)
             caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
-            # (the box look fits inside the plain look's width, so it never widens the chip)
+            # (they fit inside the width the caption and its largest count measure, so the box never widens the chip)
             assert g.CHIP_COUNT_PAD <= caption_x and caption_x + caption_width <= count_x, caption
             assert count_x + count_width <= width - g.CHIP_COUNT_PAD, caption
         assert width < need + 2 * g.CHIP_PADDING + 2, caption
-
-
-def test_count_captions_declare_their_count():
-    for caption, max_count in (('ALL {count}', None), ('ALL', 9)):
-        try:
-            g.chip_width(caption, max_count)
-        except ValueError:
-            continue
-        raise AssertionError(f'{caption!r} with max_count {max_count} was measured')
 
 
 def test_a_group_is_one_segmented_control_and_groups_stand_apart():
@@ -104,11 +95,7 @@ def roots():
 def test_chip_bitmaps_and_chips_agree():
     bitmaps = {b.get('name'): b for root in roots() for b in root.iter('bitmap')
                if b.get('name', '').startswith('xbox/chips/')}
-    badges = {f'xbox/chips/count_badge_{w}': w for w in g.chip_badge_widths()}
-    assert set(bitmaps) == {f'xbox/chips/chip_{w}_{p}' for w, p in g.chip_arts()} | set(badges)
-    for name, width in badges.items():
-        (frame,) = bitmaps.pop(name).findall('frame')
-        assert (frame.get('width'), frame.get('height')) == (str(width), str(g.CHIP_LABEL_HEIGHT)), name
+    assert set(bitmaps) == {f'xbox/chips/chip_{w}_{p}' for w, p in g.chip_arts()}
     for name, bitmap in bitmaps.items():
         width = int(name.split('_')[1])
         frames = bitmap.findall('frame')
@@ -168,6 +155,7 @@ def test_every_chip_row_is_whole():
     catalog = (ROOT / 'port/assets/strings/en.toml').read_text()
     rows = chip_rows()
     assert rows, 'no chip row in the menus'
+    declared = {leaf: max_count for leaf, (_, max_count) in declared_members().items()}
     for name, row, members in rows:
         assert 'left_right_tabs_items' in row.get('flags', '').split(), (name, row.get('name'))
         assert row.get('type') == 'column_list', row.get('name')
@@ -176,14 +164,11 @@ def test_every_chip_row_is_whole():
         assert kinds == sorted(kinds, key=lambda kind: (kind == 'action', kind)), ('tabs by group, then actions', kinds)
         for member, _, _ in members:
             caption = member.get('text')
-            max_count = g.CHIP_COUNT_MAX if '{count}' in caption else None
             assert caption and member.get('text_id') and f'"{caption}"' in catalog, member.get('name')
             leaf = member.get('name').rsplit('/', 1)[-1]
-            declared = {leaf: max_count for leaf, (_, max_count) in declared_members().items()}
             assert leaf in declared, leaf
             assert int(member.get('width')) == g.chip_width(caption, declared[leaf]), member.get('name')
             assert member.get('bitmap', '').startswith(f"xbox/chips/chip_{member.get('width')}_"), member.get('name')
-            assert max_count == declared[leaf] or declared[leaf] is None, member.get('name')
 
 
 def chip_row_gaps(root, row):
@@ -259,8 +244,8 @@ def test_no_chip_or_panel_is_found_by_name():
 
 
 def test_plain_chip_widths_are_unchanged():
-    """The plain look (no count box) keeps the browser's chip widths from before the count trial: the count's box
-    fits inside the chip the plain caption already measures, never widening it."""
+    """The browser's chips keep their widths: a counted chip measures its caption and its largest count, and the
+    count's box fits inside that width, never widening it."""
     widths = {}
     for _, row, members in chip_rows():
         widths.update((member.get('name').rsplit('/', 1)[-1], int(member.get('width'))) for member, _, _ in members)
@@ -318,7 +303,7 @@ def declared_members():
 
 
 def catalog_text(member):
-    """A chip's caption as the catalog holds it (with "{count}" where the engine writes a count): the member's own
+    """A chip's caption as the catalog holds it (plain: the engine writes a count in a box of its own): the member's own
     caption, so every chip row is covered, not one screen's list."""
     caption = member.get('text')
     assert caption == declared_members()[member.get('name').rsplit('/', 1)[-1]][0], member.get('name')
@@ -337,9 +322,9 @@ def by_part(links, widgets, roles):
 
 
 def count_parts(member, links, widgets, width):
-    """A counted chip's parts for the trial looks of its count (debug.menu_chip_count), checked against the one
-    measurement (`chip_parts`): the caption alone twice (blue, white), then a box that never takes the pointer holding
-    the count three ways (on a badge, bare, and bare on the selected tab), each wide enough for the largest count.
+    """A counted chip's parts, checked against the one measurement (`chip_parts`): the caption alone twice (blue,
+    white), then a box that never takes the pointer holding the count twice (white, and blue on the selected tab),
+    each wide enough for the largest count.
     Returns what the parts look like apart from their sizes, places and names, which every counted chip shares."""
     caption = catalog_text(member)
     max_count = declared_members()[member.get('name').rsplit('/', 1)[-1]][1]
@@ -348,22 +333,20 @@ def count_parts(member, links, widgets, width):
         by_part(links, widgets, ('alone', 'alone_selected', 'count_box'))
     for link, part in ((alone_link, alone), (alone_white_link, alone_white)):
         assert (int(link.get('x')), int(part.get('width'))) == (caption_x, caption_width), part.get('name')
-        assert part.get('text') == g.chip_caption_alone(caption) and part.get('font') == g.CHIP_FONT
+        assert part.get('text') == caption and part.get('font') == g.CHIP_FONT
         assert menu_text_metrics.box_fits(g.CHIP_FONT, part.get('text'), caption_width, int(part.get('height')))
     assert 'no_focused_child' in box.get('flags').split() and int(box_link.get('x', 0)) == 0
-    counts = by_part(box.findall('child'), widgets, ('badge', 'value', 'value_selected'))
+    counts = by_part(box.findall('child'), widgets, ('value', 'value_selected'))
     for link, part in counts:
         assert (int(link.get('x')), int(part.get('width')), part.get('align')) == (count_x, count_width, 'center'), \
             part.get('name')
         assert menu_text_metrics.box_fits(part.get('font'), str(max_count), count_width, int(part.get('height')))
-    badge, value, value_selected = (part for _, part in counts)
-    assert badge.get('bitmap') == f'xbox/chips/count_badge_{count_width}'
-    assert badge.get('color').lower()[-6:] == g.CHIP_BADGE_TEXT.lower()[-6:]
+    value, value_selected = (part for _, part in counts)
     assert value.get('color').lower()[-6:] == g.TEXT_WHITE.lower()[-6:]
     assert value_selected.get('color') == widgets[member.findall('child')[0].get('widget')].get('color')
     skip = ('name', 'width', 'text', 'text_id', 'bitmap')
     return tuple(tuple(sorted((k, v) for k, v in part.attrib.items() if k not in skip))
-                 for part in (alone, alone_white, box, badge, value, value_selected))
+                 for part in (alone, alone_white, box, value, value_selected))
 
 
 def test_every_chip_row_draws_the_one_chip():
@@ -390,7 +373,7 @@ def test_every_chip_row_draws_the_one_chip():
                     before, before_x, _ = chips[index - 1]
                     assert before_x + int(before.get('width')) == x, (member.get('name'), "a group's chips touch")
                 links = member.findall('child')
-                counted = '{count}' in catalog_text(member)
+                counted = declared_members()[member.get('name').rsplit('/', 1)[-1]][1] is not None
                 assert len(links) == (5 if counted else 2), (member.get('name'), 'two captions, and a count\'s parts')
                 caption_roles = ('caption', 'caption_selected')
                 if counted:
@@ -527,7 +510,7 @@ def caption_pairs():
         for member, _, _ in members:
             if member.get('chip') == 'action' and not member.findall('child'):
                 continue
-            # (the first two: a counted chip's parts for the trial looks of its count follow them, checked by count_parts)
+            # (the first two: a counted chip's other parts follow them, checked by count_parts)
             yield member.get('name'), [widgets[c.get('widget')] for c in member.findall('child')[:2]]
 
 
@@ -583,10 +566,43 @@ def test_first_chip_row_lookup_is_not_screen_identity():
     assert 'HALO_MENU_PANEL_DETAIL' in layout and 'chip_row' not in layout
 
 
-def test_the_count_look_is_the_shared_rule_and_a_development_setting():
-    """Which parts of a counted chip show is the header's rule (halo_ui_chip_count_parts, proven per look by the chip
-    row probe), not arithmetic in the menu code, and the look setting is read only in development builds."""
+RETIRED_CHIP_WORDS = (
+    'HALO_UI_CHIP_PART_BADGE', 'HALO_MENU_CHIP_PART_BADGE', 'HALO_UI_CHIP_COUNT_LOOK', 'HALO_UI_CHIP_COUNT_PLAIN',
+    'HALO_UI_CHIP_COUNT_BADGE', 'HALO_UI_CHIP_COUNT_BOX', 'halo_ui_chip_count_look', 'chip_part="badge"',
+    "chip_part='badge'", 'count_badge', 'menu_chip_count', 'chip_count_look', 'chip_caption_alone', 'chip_caption(',
+)
+# (a caption with the count filled in by code, like 'ALL {count}'; f-strings elsewhere keep their {count})
+RETIRED_COUNT_CAPTION = re.compile(r'[A-Z] \{count\}')
+
+
+def test_the_count_beside_the_caption_is_the_only_count_look():
+    """Bug class: a retired count look surviving somewhere. Which parts of a counted chip show is the header's rule
+    (halo_ui_chip_count_parts, proven by the chip row probe), not arithmetic in the menu code; captions are plain
+    and the engine never fills a count into one. Nothing under port/ or tools/ (code, headers, menu XML, settings,
+    docs) names the plain or badge looks, their setting, their part, their art or the "{count}" caption."""
     assert 'halo_ui_chip_count_parts' in probe_source.called_names(probe_source.function(MENU_FUNCTIONS, 'chip_row_update'))
-    assert probe_source.reach_contains(MENU_FUNCTIONS, 'chip_row_update', 'chip_count_look', depth=0)
-    look = probe_source.called_names(probe_source.function(MENU_FUNCTIONS, 'chip_count_look'))
-    assert 'host_development_hooks' in look and 'halo_ui_chip_count_look' in look
+    found = []
+    for top in ('port', 'tools'):
+        for path in (ROOT / top).rglob('*'):
+            if path.suffix not in {'.c', '.h', '.m', '.cpp', '.xml', '.py', '.json', '.md', '.toml', '.tsv'} \
+                    or not path.is_file() or path == Path(__file__).resolve():
+                continue
+            text = path.read_text(errors='replace')
+            found += [(str(path.relative_to(ROOT)), word) for word in RETIRED_CHIP_WORDS if word in text]
+            found += [(str(path.relative_to(ROOT)), match) for match in RETIRED_COUNT_CAPTION.findall(text)]
+    assert not found, found
+    assert not list(ROOT.glob('port/assets/menus/xbox/art/chips/count_badge_*')), 'the badge art is retired'
+
+
+def test_chip_part_names_follow_the_enum():
+    """The menu compiler's chip_part= names are the enum halo_menu_chip_part in order, lowercased, and every
+    chip_part= in the menus names one of them."""
+    declared = probe_source.enumeration('port/linux/include/halo_menu_meta.h', 'HALO_MENU_CHIP_PART_NONE')
+    enum = [name.lower() for name in re.findall(r'HALO_MENU_CHIP_PART_(\w+)', declared)]
+    table = probe_source.block('port/linux/game/menu_tags.c', 'static char const *const parts[] =')
+    names = [name.strip('"') for name in re.findall(r'NULL|"\w+"', table)]
+    assert enum[0] == 'none' and names[0] == 'NULL', (enum, names)
+    assert names[1:] == enum[1:], (names, enum)
+    used = {part for path in (ROOT / 'port/assets/menus').rglob('*.xml')
+            for part in re.findall(r'chip_part="([^"]*)"', path.read_text())}
+    assert used and used <= set(enum[1:]), used

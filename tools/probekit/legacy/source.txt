@@ -40,7 +40,6 @@ test_console_config.py
 test_controller_glyphs.py
 test_controller_metadata_queue.py
 test_death_timing.py
-test_depth_decode.py
 test_direct_ip.py
 test_embed_title_replacements.py
 test_event_records_zeroed.py

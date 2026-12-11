@@ -334,4 +334,83 @@ for malformed in ({"hardware": {}}, {"hardware": [None]},
 # iPad Air 4 at 30 frames a second where two showed 60 (frame_pacer_adapt.h)
 assert "debug.encode_thread" not in KEYS, "debug.encode_thread must not be a profile key: use display.encode_thread"
 
-print("PASS: profile_check.py validates settings, evidence, scene coverage and catalog player-threshold order")
+# The shader library follows the same catalog order rule as the full-rate threshold, through the shared check.
+def library_profile(identity, value):
+    return {"kind": "model", "match": {"platform": "ios", "models": [identity]}, "display": {"shader_library": value}}
+
+
+library_catalog = {"hardware": [
+    {"platform": "ios", "models": ["iPhone12,1"], "tier": 120, "gpu_family": 6},
+    {"platform": "ios", "models": ["iPhone13,1"], "tier": 130, "gpu_family": 7},
+    {"platform": "ios", "models": ["iPad8,1"], "tier": 1080, "gpu_family": 5},
+]}
+library = {"a13.toml": library_profile("iPhone12,1", True), "a14.toml": library_profile("iPhone13,1", False),
+           "a12x.toml": library_profile("iPad8,1", True)}
+errors = profile_check.check_shader_library_order(library, library_catalog)
+assert len(errors) == 1 and "a14.toml" in errors[0] and "a13.toml" in errors[0], errors
+assert errors[0] in profile_check.check_set({**whole, **library}, library_catalog)
+library["a14.toml"]["display"]["shader_library"] = True
+assert profile_check.check_shader_library_order(library, library_catalog) == []
+# Off below on in one line is the intended shape; the iPad line is ordered separately from the iPhone line.
+library["a13.toml"]["display"]["shader_library"] = False
+assert profile_check.check_shader_library_order(library, library_catalog) == []
+# A model without the key takes its class's value for the entry's GPU family.
+del library["a14.toml"]["display"]
+library["a13.toml"]["display"]["shader_library"] = True
+library["old.toml"] = {"kind": "class", "match": {"platform": "ios", "gpu_family": [1, 6]},
+                       "display": {"shader_library": True}}
+library["new.toml"] = {"kind": "class", "match": {"platform": "ios", "gpu_family": [7, 0]},
+                       "display": {"shader_library": False}}
+assert len(profile_check.check_shader_library_order(library, library_catalog)) == 1
+library["new.toml"]["display"]["shader_library"] = True
+assert profile_check.check_shader_library_order(library, library_catalog) == []
+# The line and class helpers behind both rules.
+assert profile_check.catalog_lines({"platform": "ios", "models": ["iPad8,1", "iPhone12,1"]}) == {
+    ("ios", "iPad"), ("ios", "iPhone")}
+assert profile_check.catalog_lines({"platform": "mac", "chips": ["Apple M4"]}) == {("mac", "Mac")}
+assert profile_check.class_for(library, "ios", 9) is library["new.toml"]
+assert profile_check.class_for(library, "tvos", 9) is None
+
+# Every device resolves display.shader_library from the shipped profiles rather than the built-in default: each class
+# sets it, so any model or catalog-inherited source lands on an explicit value. The A14 (Apple7) and newer take it;
+# the A10X, measured slower with it, stays off. check_set already enforces that no line turns it off again.
+LIBRARY_GPU_FAMILY = 7  # Apple7 is the A14
+LIBRARY_MEASURED_SLOWER = ("ipad-pro-12-9-2nd", "apple-tv-4k-1st")  # the A10X in an iPad and an Apple TV
+
+
+def shipped_shader_library():
+    """{catalog id: resolved value}, walking each product line in tier order.
+
+    An entry without its own profile takes the nearest profiled source at or below its tier in the same line, as
+    inheritance does, or else its class; envelopes are not checked here (profile_check's set checks cover them).
+    """
+    tables = {path.name: profile_check.load_toml(path) for path in profile_check.PROFILES.glob("*.toml")
+              if path.stem != "TEMPLATE"}
+    for file, table in tables.items():
+        if table["kind"] == "class":
+            assert "shader_library" in table.get("display", {}), f"{file}: display.shader_library is not set"
+    hardware = profile_check.load_toml(profile_check.PROFILES / "hardware/catalog.toml")["hardware"]
+    resolved = {}
+    for line in sorted({line for entry in hardware for line in profile_check.catalog_lines(entry)}):
+        source = None
+        for entry in sorted((entry for entry in hardware if type(entry.get("tier")) is int
+                             and line in profile_check.catalog_lines(entry)), key=lambda entry: entry["tier"]):
+            own = set(profile_check.profiled_setting(tables, entry, "display", "shader_library").values())
+            assert len(own) <= 1, f"{entry['id']}: its models resolve display.shader_library differently"
+            if own:
+                source = own.pop()
+            elif source is None:
+                source = profile_check.class_for(tables, entry["platform"], entry.get("gpu_family"))["display"][
+                    "shader_library"]
+            resolved[entry["id"]] = (entry, source)
+    return resolved
+
+
+resolved = shipped_shader_library()
+for identity, (entry, value) in resolved.items():
+    if entry.get("gpu_family", 0) >= LIBRARY_GPU_FAMILY:
+        assert value, f"{identity} (Apple{entry['gpu_family']}) resolves display.shader_library off; A14 and newer take it"
+for identity in LIBRARY_MEASURED_SLOWER:
+    assert not resolved[identity][1], f"{identity}: the A10X measured slower with the library"
+
+print("PASS: profile_check.py validates settings, evidence, scene coverage and catalog order")

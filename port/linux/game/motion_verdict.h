@@ -23,6 +23,11 @@ is drawn whole at the latest tick, as before. */
 /* world units (10 feet each) a root may move in one tick: well beyond any
 vehicle, short of any teleport */
 #define MOTION_VERDICT_ROOT_JUMP 10.0f
+/* ... but a root that went on from a step before it at a step like it flies, up to this far in a tick: the most any
+camera follows one (the cutscene census of every campaign map measured 27 at the fastest, d40; the shortest leaps nobody
+noted were 60 to 82, d20). The share a step may change by is the camera's, so a subject and its camera agree */
+#define MOTION_CAMERA_FLIGHT_LIMIT 50.0f
+#define MOTION_CAMERA_STEP_CONTINUES 0.5f
 /* ... a node may move in the root's frame in one tick before the pose is
 another one: further than any limb or part of a model moves in 33 ms, short of
 the game changing a pose at once (an actor waking, a model swapped) */
@@ -223,11 +228,40 @@ struct motion_record_motion
 	enum motion_verdict_reason reason;
 };
 
+/* how much a step may change from the step before it and still be the same movement going on: SHARE of the longer of
+the two (squared), and never less than FLOOR (a step that small is no change worth a verdict). A value that is not a
+number gives the floor, the cautious side */
+static inline float motion_step_allowed(float step_squared, float before_squared, float share, float floor)
+{
+	float longer = step_squared >= before_squared ? step_squared : before_squared;
+	float allowed = share * share * longer;
+
+	return allowed >= floor * floor ? allowed : floor * floor;
+}
+
 /* (every comparison so written that a value that is not a number is a jump) */
 static inline struct motion_record_motion motion_record_root(struct motion_record_root const *root)
 {
 	struct motion_record_motion result = { _motion_verdict_jump, _motion_verdict_reason_none };
-	float change[3];
+	float change[3], change_squared = 0.0f, before_squared = 0.0f, step_squared = 0.0f;
+	int far_root = !(root->world_step_squared <= MOTION_VERDICT_ROOT_JUMP * MOTION_VERDICT_ROOT_JUMP);
+	int flies = 0;
+
+	if (root->has_step_before)
+	{
+		change[0] = root->step[0] - root->step_before[0];
+		change[1] = root->step[1] - root->step_before[1];
+		change[2] = root->step[2] - root->step_before[2];
+		change_squared = change[0] * change[0] + change[1] * change[1] + change[2] * change[2];
+		before_squared = root->step_before[0] * root->step_before[0] + root->step_before[1] * root->step_before[1] +
+			root->step_before[2] * root->step_before[2];
+		step_squared = root->step[0] * root->step[0] + root->step[1] * root->step[1] + root->step[2] * root->step[2];
+		/* (past the distance it is a jump unless it flies on: a step before it and a step like it, up to the limit a
+		camera follows one at, so that what a flying camera follows and the camera go on the same way) */
+		flies = root->world_step_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&
+			change_squared <= motion_step_allowed(step_squared, before_squared, MOTION_CAMERA_STEP_CONTINUES,
+			MOTION_VERDICT_STEP_JUMP);
+	}
 
 	if (root->event != _motion_verdict_event_none && root->event != _motion_verdict_event_follows_host)
 		result.reason = _motion_verdict_reason_event;
@@ -235,7 +269,14 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 		result.motion = _motion_verdict_continuous;
 	else if (root->unwritten_before)
 		result.reason = _motion_verdict_reason_first_step;
-	else if (!(root->world_step_squared <= MOTION_VERDICT_ROOT_JUMP * MOTION_VERDICT_ROOT_JUMP))
+	else if (far_root && !root->has_step_before && root->event != _motion_verdict_event_follows_host &&
+		root->world_step_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT)
+	{
+		/* (a first step at a flight's speed is a jump like any first step, but it is a step: what goes on from it at
+		that speed flies) */
+		result.reason = _motion_verdict_reason_first_step;
+	}
+	else if (far_root && !(flies && root->event != _motion_verdict_event_follows_host))
 		result.reason = _motion_verdict_reason_root_distance;
 	else if (root->event == _motion_verdict_event_follows_host)
 		result.motion = _motion_verdict_continuous;
@@ -252,19 +293,10 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 		else
 			result.motion = _motion_verdict_continuous;
 	}
+	else if (far_root ? !flies : !(change_squared <= MOTION_VERDICT_STEP_JUMP * MOTION_VERDICT_STEP_JUMP))
+		result.reason = _motion_verdict_reason_step_jump;
 	else
-	{
-		change[0] = root->step[0] - root->step_before[0];
-		change[1] = root->step[1] - root->step_before[1];
-		change[2] = root->step[2] - root->step_before[2];
-		if (!(change[0] * change[0] + change[1] * change[1] + change[2] * change[2] <=
-			MOTION_VERDICT_STEP_JUMP * MOTION_VERDICT_STEP_JUMP))
-		{
-			result.reason = _motion_verdict_reason_step_jump;
-		}
-		else
-			result.motion = _motion_verdict_continuous;
-	}
+		result.motion = _motion_verdict_continuous;
 	return result;
 }
 
@@ -345,12 +377,44 @@ the camera, whatever the camera's own step.
 The order of the rules: nothing kept, or kept too long ago; the carrier's
 jump; the camera's own events, which the game notes where it means another
 shot (motion_camera_note); and last the camera's step, the fallback for
-whatever nobody noted. */
+whatever nobody noted. The step is judged as an object's root is: not by how
+far it went alone, but against the step before it, so a camera flying fast
+and steadily is motion and a break in its step is the cut. */
 
-/* a camera cut: a move or a turn in one tick (33 ms) that no player's or
-scripted camera makes */
+/* a camera cut: a move or a turn in one tick (33 ms) that no player's camera
+makes, and no script's from rest */
 #define MOTION_CAMERA_CUT_DISTANCE 3.0f
 #define MOTION_CAMERA_CUT_COSINE 0.5f
+/* A step past MOTION_CAMERA_CUT_DISTANCE is still motion when it goes on from
+the step before it: a script's camera flies at 3 to 27 units a tick for
+seconds on end (the ends of a10, c20 and d40), and each tick of that is no
+cut. It goes on when the two steps (per tick, as vectors) differ by no more
+than MOTION_CAMERA_CUT_DISTANCE, or by this share of the longer one. The
+share is for the sampling: a script's camera moves every frame and is kept
+on the first frame after a tick, a frame's time early or late, so at 21
+units a tick consecutive steps were seen from 16 to 26 units (0.38 of the
+longer, at 120 frames a second; at 60 a frame comes up to twice as late).
+
+So the two steps are compared a second way as well, each divided by the game
+time between the two frames that kept its samples (the ticks between them,
+and how far into its tick each frame was): a camera that moves every frame
+then makes the same step however unevenly it was kept. A flight goes on when
+either comparison says so; the share is what is left for a camera that
+really changes speed */
+/* The least game time, in ticks, between the two frames that kept a pair for
+its step to be divided by that time. A frame at the very end of one tick and
+the next at the very start of the following one keep two samples no time
+apart: the step divided by nothing is no speed (and stored, it would make
+the next pair's comparison say yes to anything). A quarter of a tick is half
+of the least a frame-rate of 60 leaves between such frames */
+#define MOTION_CAMERA_KEPT_APART_MINIMUM 0.25f
+/* ... and no camera flies this far in a tick, whatever went before. Between
+the two things the cutscene census of every campaign map measured: the
+fastest flight was 27 units a tick (the end of d40), and the shortest leaps
+nobody noted were 60 to 82 units (d20) */
+/* the share of the longer timed step the timed step may change by: kept at any time of a tick the steps divided by their
+time are alike to within sampling noise, while a once-a-tick camera whose step tripled shows 0.37 */
+#define MOTION_CAMERA_TIMED_STEP_CONTINUES 0.3f
 /* the most ticks two kept samples may lie apart and still be read as one
 motion: a frame that ran four ticks is a hitch of an eighth of a second, and
 past three ticks the turn limit is half a circle and tests nothing. Farther
@@ -389,6 +453,24 @@ static inline int motion_camera_draw_is_cut(int draw)
 		draw == _motion_camera_draw_cut_carrier || draw == _motion_camera_draw_cut_event;
 }
 
+/* a cut the record was told of: the game's event, or the carrier's jump. The
+camera kept after it is a shot's first, and its first step has nothing before
+it to break from. (Not a camera with nothing kept or kept too long ago: that
+is missing data, and says nothing of what the camera did) */
+static inline int motion_camera_draw_is_noted_cut(int draw)
+{
+	return draw == _motion_camera_draw_cut_event || draw == _motion_camera_draw_cut_carrier;
+}
+
+/* the pair made a step that the next pair's may go on from: one camera's
+move from one kept place to the next, blended or cut by the step itself. Not
+the way from one shot to another, nor a pair with nothing before it */
+static inline int motion_camera_draw_made_step(int draw)
+{
+	return draw == _motion_camera_draw_blend || draw == _motion_camera_draw_cut_distance ||
+		draw == _motion_camera_draw_cut_turn;
+}
+
 static inline const char *motion_camera_event_name(int event)
 {
 	static const char *const names[NUMBER_OF_MOTION_CAMERA_EVENTS] =
@@ -418,7 +500,42 @@ struct motion_camera_pair
 	/* one posed from the player's facing and the other not (a respawn, a
 	seat taken or left, a cutscene's start or end) */
 	int posing_changed;
+	/* the pair kept before this one made a step in the same frame (the world,
+	or the same carrier): its length per tick squared, and how far this
+	pair's step per tick is from it, squared (as vectors) */
+	int has_step_before;
+	float step_before_squared;
+	float step_change_squared;
+	/* the same three with each step divided by the game time between the two
+	frames that kept its samples, where both pairs have that time */
+	int has_timed_steps;
+	float timed_step_squared;
+	float timed_step_before_squared;
+	float timed_step_change_squared;
+	/* the pair kept before this one was a cut the record was told of
+	(motion_camera_draw_is_noted_cut): this pair's step is the first of a new
+	shot */
+	int new_shot;
 };
+
+/* which comparison said a step past MOTION_CAMERA_CUT_DISTANCE was a flight
+(debug.frame_trace prints it) */
+enum motion_camera_flight
+{
+	_motion_camera_flight_none = 0, /* no long step, or a cut */
+	_motion_camera_flight_by_tick, /* it goes on from the step before, per tick */
+	_motion_camera_flight_by_time, /* ... only by the game time between the keeping frames */
+	_motion_camera_flight_by_both,
+	_motion_camera_flight_new_shot, /* the first step of a shot the record was told of */
+	NUMBER_OF_MOTION_CAMERA_FLIGHTS
+};
+
+static inline const char *motion_camera_flight_name(int flight)
+{
+	static const char *const names[NUMBER_OF_MOTION_CAMERA_FLIGHTS] = { "none", "tick", "time", "both", "new-shot" };
+
+	return (unsigned)flight < NUMBER_OF_MOTION_CAMERA_FLIGHTS ? names[flight] : "?";
+}
 
 struct motion_camera_step
 {
@@ -427,6 +544,7 @@ struct motion_camera_step
 	blended, so that the two lie one tick apart as every object's snapshots
 	do: (ticks - 1) / ticks, 0 for a pair one tick apart */
 	float previous_share;
+	enum motion_camera_flight flight;
 };
 
 /* The step is judged per tick: samples two ticks apart may lie twice as far
@@ -441,7 +559,7 @@ any other frame).
 (So written that a distance or a turn that is no number cuts.) */
 static inline struct motion_camera_step motion_camera_pair(struct motion_camera_pair const *pair)
 {
-	struct motion_camera_step step = { _motion_camera_draw_blend, 0.0f };
+	struct motion_camera_step step = { _motion_camera_draw_blend, 0.0f, _motion_camera_flight_none };
 	float ticks = 1.0f;
 	float turn;
 
@@ -472,8 +590,37 @@ static inline struct motion_camera_step motion_camera_pair(struct motion_camera_
 		ticks = (float)pair->ticks;
 	if (!(pair->step_squared <= MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE * ticks * ticks))
 	{
-		step.draw = _motion_camera_draw_cut_distance;
-		return step;
+		/* further than a camera goes from rest: a cut, unless it is a flight
+		going on (the step before it was much the same step) or setting out
+		(the first step of a shot the game said was new: there is nothing
+		before it to break from). A pair across a change of posing is two
+		cameras and goes on from nothing */
+		float per_tick_squared = pair->step_squared / (ticks * ticks);
+		float allowed = motion_step_allowed(per_tick_squared, pair->step_before_squared,
+			MOTION_CAMERA_STEP_CONTINUES, MOTION_CAMERA_CUT_DISTANCE);
+		float timed_allowed = motion_step_allowed(pair->timed_step_squared, pair->timed_step_before_squared,
+			MOTION_CAMERA_TIMED_STEP_CONTINUES, MOTION_CAMERA_CUT_DISTANCE);
+		/* (how fast it flies: by the time between the keeping frames where that is known, since a frame kept late
+		makes the step as kept longer than the camera's speed) */
+		float speed_squared = pair->has_timed_steps && pair->timed_step_squared < per_tick_squared ?
+			pair->timed_step_squared : per_tick_squared;
+		int by_tick, by_time, goes_on, flying;
+
+		/* (by the ticks, or by the time between the frames that kept them) */
+		by_tick = pair->step_change_squared <= allowed;
+		by_time = pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed;
+		goes_on = by_tick || by_time;
+		flying = !pair->posing_changed &&
+			speed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&
+			(pair->has_step_before ? goes_on : pair->new_shot);
+		if (!flying)
+		{
+			step.draw = _motion_camera_draw_cut_distance;
+			return step;
+		}
+		step.flight = !pair->has_step_before ? _motion_camera_flight_new_shot :
+			by_tick && by_time ? _motion_camera_flight_by_both :
+			by_tick ? _motion_camera_flight_by_tick : _motion_camera_flight_by_time;
 	}
 	/* (an angle, so that it divides by the ticks; a cosine past 1 by rounding is no turn) */
 	turn = acosf(pair->turn_cosine > 1.0f ? 1.0f : pair->turn_cosine < -1.0f ? -1.0f : pair->turn_cosine);

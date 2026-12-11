@@ -47,7 +47,15 @@ with their unit, and with what it rides.
 #include "../src/halo_stereo.h"
 #include "../src/input_replay.h"
 #include "interpolation_lead.h"
+#include "presentation_turn.h"
 #include "motion_verdict.h"
+#ifdef HALO_ILP32
+#include "physics/collisions.h"
+#include "units/bipeds.h"
+#include "../src/port_graphics_modes.h"
+#include "../src/turn_warp.h"
+#include "turn_warp_guest.h"
+#endif
 
 /* main.c */
 boolean main_port_main_menu_loaded(void);
@@ -55,6 +63,7 @@ boolean main_port_main_menu_loaded(void);
 /* port/linux/src/port_config.c */
 int config_boolean(const char *name);
 unsigned long config_changes(void);
+int config_graphics_mode(void);
 
 #include <math.h>
 #include <stdlib.h>
@@ -200,6 +209,22 @@ struct interpolated_camera
 	(motion_camera_note; enum motion_camera_event): taken by the next one
 	kept, which is then not blended from this one */
 	byte note;
+	/* the step the kept pair made, per tick, in the frame it was judged in
+	(step_carrier: the carrier of a carried pair, NONE for the world), for
+	the next pair to be judged against; step_known once a pair has made one */
+	real_vector3d step_made;
+	long step_carrier;
+	boolean step_known;
+	/* how far into its tick the frame that kept each sample was, by the
+	game's clock (interpolation_tick_fraction: a script's camera moves by
+	that clock's frame time, not by the blend the frame drew at), and the
+	pair's step divided by the game time between those two frames, where
+	there was enough of it to divide by: a camera that moves every frame has
+	moved for that long, not for a whole tick */
+	real previous_fraction;
+	real latest_fraction;
+	real_vector3d step_made_timed;
+	boolean step_timed_known;
 };
 
 struct interpolated_first_person
@@ -217,6 +242,11 @@ static struct interpolated_object *interpolated_objects;
 static struct interpolated_camera interpolated_cameras[MAXIMUM_LOCAL_PLAYERS];
 static struct interpolated_first_person interpolated_first_person[MAXIMUM_LOCAL_PLAYERS];
 static long interpolation_tick;
+/* how far into its tick the game's clock was when this frame began, as the
+clock has it (the frame's blend, interpolation_fraction, is that corrected for
+the display's lead and pinned: where things are drawn, not when the frame
+was) */
+static real interpolation_tick_fraction;
 /* a tick ran since the loop clock's last read (the display's schedule, below) */
 static int loop_frame_ticked;
 static long interpolation_frame;
@@ -783,19 +813,30 @@ static void object_snapshot(
 	object_record(record, previous_tick, carrier, carrier_node, velocity);
 }
 
+/* a debug boolean read again only when the config changed (the draw asks every object, every frame) */
+struct cached_debug_flag
+{
+	int enabled;
+	unsigned long read_at;
+};
+
+static int cached_debug_boolean(struct cached_debug_flag *flag, char const *name)
+{
+	if (flag->read_at != config_changes() + 1)
+	{
+		flag->read_at = config_changes() + 1;
+		flag->enabled = config_boolean(name);
+	}
+	return flag->enabled;
+}
+
 /* debug.pose_snap_whole: an object whose pose changed is drawn whole at the
 latest tick whatever its root did, as every build before drew it */
 static int pose_snap_whole(void)
 {
-	static int enabled;
-	static unsigned long read_at = (unsigned long)-1;
+	static struct cached_debug_flag flag;
 
-	if (read_at != config_changes())
-	{
-		read_at = config_changes();
-		enabled = config_boolean("debug.pose_snap_whole");
-	}
-	return enabled;
+	return cached_debug_boolean(&flag, "debug.pose_snap_whole");
 }
 
 static struct motion_verdict const *object_verdict(struct interpolated_object *record,
@@ -1521,7 +1562,8 @@ void render_interpolation_frame_begin(void)
 	halo_texture_upscale_overlay();
 	interpolation_rendering = halo_interpolation_enabled();
 	interpolation_frame++;
-	interpolation_fraction = fraction_for_display(game_time_get_tick_fraction());
+	interpolation_tick_fraction = game_time_get_tick_fraction();
+	interpolation_fraction = fraction_for_display(interpolation_tick_fraction);
 }
 
 void render_interpolation_frame_end(void)
@@ -1777,6 +1819,139 @@ static struct observer_result const *render_interpolation_blended_camera(
 	struct observer_result const *observer);
 
 /* (display.late_look, below; unused on Android, which has no direct camera) */
+#ifdef HALO_ILP32
+/* display.turn_warp: 1, once a frame, if the frame's camera is the player's own first-person one */
+static int turn_warp_camera;
+
+/* the turn the re-aim takes back: the camera's yaw past the facing, and its pitch */
+static real camera_added_yaw;
+static real turn_warp_added_pitch;
+
+/* display.turn_warp's guards (turn_warp.h), for player one's camera at TICK: whether the tick is a jump, and how many ticks of its
+move the prediction may carry on before the level stops it. The trace reads the collision as the rasterizer's does; the
+game is not touched */
+static void turn_warp_guard(struct observer_result const *camera, long tick)
+{
+	static real_point3d last;
+	static long last_tick = -1, last_unit = NONE, last_parent = NONE;
+	static float free_ticks = (float)TURN_WARP_MOST_AHEAD;
+	static int cut = 1, last_carried;
+	long unit = player_control_get_unit_index(0), parent = NONE, root, ticks = tick - last_tick;
+	int carried;
+
+	if (unit != NONE)
+		parent = object_get(unit)->object.parent_object_index;
+	/* carried: the camera rides something that moves (a seat in a vehicle or a dropship, a scripted camera set relative
+	to an object). Its place is not predicted: what rides with it (a cabin, the marines beside the player) stays put in the
+	view while the world goes by, so a predicted place would split the near from the far. Only the turn is re-aimed, which
+	no depth changes */
+	carried = parent != NONE || (halo_scripted_director_camera() && scripted_camera_object_relative_to() != NONE);
+	if (last_tick < 0 || ticks != 0)
+	{
+		real_vector3d step;
+		real length;
+
+		step.i = camera->position.x - last.x;
+		step.j = camera->position.y - last.y;
+		step.k = camera->position.z - last.z;
+		if (ticks > 0)
+			scale_vector3d(&step, 1.0f / (real)ticks, &step);
+		length = magnitude3d(&step);
+		cut = last_tick < 0 || carried != last_carried || turn_warp_guard_cut(ticks, length, unit == last_unit && parent == last_parent);
+		free_ticks = (float)TURN_WARP_MOST_AHEAD;
+		if (!cut && length > 0.0001f)
+		{
+			struct collision_result collision;
+			real_vector3d ray;
+			real_point3d from = camera->position;
+			real size = 0.0f, reach;
+
+			/* the body that moves: on foot the player's pill, about the eye; riding, the vehicle's bounding sphere */
+			for (root = unit; root != NONE && object_get(root)->object.parent_object_index != NONE;)
+				root = object_get(root)->object.parent_object_index;
+			if (root != NONE && root == unit && object_get_type(unit) == _object_type_biped)
+			{
+				real_point3d base;
+				real height;
+
+				biped_get_physics_pill(unit, &base, &height, &size);
+			}
+			else if (root != NONE)
+				object_get_bounding_sphere(root, &from, &size);
+			size += (real)TURN_WARP_WALL_MARGIN;
+			reach = length * (real)TURN_WARP_MOST_AHEAD + size;
+			scale_vector3d(&step, reach / length, &ray);
+			/* (what the body can come up against: the level, its invisible walls, and scenery, machines and vehicles
+			other than the one the player rides) */
+			if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+				FLAG(_collision_test_objects_bit) | _collision_test_objects_sight_blocking_flags, &from, &ray, root, &collision))
+				free_ticks = (float)turn_warp_free_ticks(length, 1, collision.t * reach, size);
+		}
+		last = camera->position;
+		last_tick = tick;
+		last_unit = unit;
+		last_parent = parent;
+		last_carried = carried;
+	}
+	host_turn_warp_guard(free_ticks, cut, carried);
+}
+
+/* the decision itself, from the game's state as it stands: asked before the frame's camera is turned (late_look, so a
+frame shown as drawn is drawn where the game has it) and again where its camera is set (main.c). Both ask here, so
+they cannot disagree. REASON, when given: why a frame whose camera was made is not re-aimed, or NULL */
+static int turn_warp_frame_decide(int made, int first_player, int zoomed, const char **reason)
+{
+	extern boolean ui_widgets_active(void);
+	extern boolean custom_edition_cache_tags_loaded(void);
+	extern boolean custom_edition_cache_stock_content(void);
+	int hardcore = config_graphics_mode() == GRAPHICS_MODE_HARDCORE;
+	int menu_up = ui_widgets_active() != FALSE, paused = game_time_get_paused() != FALSE;
+	int custom_map = made && turn_warp_map_unvetted(custom_edition_cache_tags_loaded() != FALSE,
+		custom_edition_cache_tags_loaded() && custom_edition_cache_stock_content());
+
+	/* (a zoomed view is shown as drawn: its scope is fixed to the screen) */
+	if (reason)
+		*reason = turn_warp_frame_reason(first_player, zoomed, menu_up, paused, custom_map, hardcore);
+	return turn_warp_frame_reaimed(made, first_player, zoomed, menu_up, paused, custom_map, hardcore);
+}
+
+int render_interpolation_turn_warp_frame(int made, int first_player, int zoomed)
+{
+	const char *reason;
+	int reaimed = turn_warp_frame_decide(made, first_player, zoomed, &reason);
+
+	if (first_player)
+	{
+		/* (said when it changes, and again at each map's load: the game's clock starts over) */
+		static const char *logged = "";
+		static long logged_tick;
+		long tick = game_time_get();
+
+		if (made && (reason != logged || tick < logged_tick))
+		{
+			logged = reason;
+			if (reason)
+				platform_log("turn warp: frames are shown as drawn: %s", reason);
+			else
+				platform_log("turn warp: frames are handed to the re-aim");
+		}
+		if (made)
+			logged_tick = tick;
+	}
+	return reaimed;
+}
+
+int render_interpolation_turn_warp(real *added_yaw, real *added_pitch)
+{
+	int made = turn_warp_camera;
+
+	turn_warp_camera = 0;
+	*added_yaw = camera_added_yaw;
+	*added_pitch = turn_warp_added_pitch;
+	return made;
+}
+#endif
+
 static void late_look(struct observer_result *camera) __attribute__((unused));
 
 /* A first-person view is posed from the player's facing, which the input
@@ -1799,6 +1974,13 @@ static struct observer_result const *render_interpolation_direct_camera(
 	struct observer_result *direct;
 	struct camera_carrier carrier;
 	extern int halo_controller_network_head_camera(short local_player_index);
+#ifdef HALO_ILP32
+	/* display.turn_warp: every first-person camera the player aims is re-aimed, a seat's and a cutscene's (the
+	Pelican at the start of b30) too */
+	int any_seat = local_player_index == 0 && host_turn_warp_active();
+#else
+	const int any_seat = 0;
+#endif
 
 	if (read_at != config_changes())
 	{
@@ -1811,13 +1993,13 @@ static struct observer_result const *render_interpolation_direct_camera(
 		!observer || input_replay_controls_facing(local_player_index) ||
 		director_get_perspective(local_player_index) != _director_perspective_first_person ||
 		director_inhibited_facing(local_player_index) ||
-		cinematic_in_progress())
+		(cinematic_in_progress() && !any_seat))
 	{
 		return observer;
 	}
 	/* (on foot: the first-person camera of the player's unit, in no seat) */
 	carrier = camera_carrier(local_player_index);
-	if (carrier.kind != _director_camera_kind_first_person || carrier.object_index == NONE || carrier.seated)
+	if (carrier.kind != _director_camera_kind_first_person || carrier.object_index == NONE || (carrier.seated && !any_seat))
 		return observer;
 
 	direct = &direct_cameras[local_player_index];
@@ -1858,43 +2040,147 @@ input or a replay (halo_look_stick_latest answers 0), so those play the
 same. Player one's controller only. The log says every 600 frames how old
 the game's read was when the camera was built, on or off: that age is all
 there is to gain. */
+/* probe-region: look timing */
 #define LATE_LOOK_STICK 0.25f          /* a stick this far over gives a rate */
 #define LATE_LOOK_MAXIMUM 0.05f        /* radians a frame, about 3 degrees */
 
 int halo_look_stick_latest(float *read_x, float *read_y, float *now_x, float *now_y, float *age_seconds);
 float halo_look_read_age(void);
 double halo_frame_trace_milliseconds(void);
+int halo_look_live(void);
 
 static int late_look_setting = -1;
+/* display.presentation_turn (presentation_turn.h), read once with display.late_look */
+static int presentation_turn_setting = -1;
+static struct presentation_turn presentation_turn;
 
-void halo_late_look_toggle(void)
+static void late_look_read_settings(void)
 {
 	if (late_look_setting < 0)
 		late_look_setting = config_boolean("display.late_look") ? 1 : 0;
-	late_look_setting = !late_look_setting;
-	platform_log("late look %s (toggled)", late_look_setting ? "on" : "off");
+	if (presentation_turn_setting < 0)
+		presentation_turn_setting = config_boolean("display.presentation_turn") ? 1 : 0;
 }
 
+/* this frame's presentation time on the loop clock, 0 when it is not known (a fixed timestep, no schedule yet, or a
+stereo frame not opened yet) */
+static double loop_frame_presentation(void)
+{
+	if (platform_fixed_timestep() || loop_clock_read_milliseconds <= 0.0)
+		return 0.0;
+	if (stereo_leading)
+		return stereo_presentation_frame == loop_frame ? stereo_presentation_milliseconds : 0.0;
+	return next_frame_due_milliseconds;
+}
+
+/* the development builds' look timing switch (sdl_platform.c): off, the late look, then the presentation turn while a
+presentation time is known, then off */
+void halo_late_look_toggle(void)
+{
+	late_look_read_settings();
+	if (presentation_turn_setting)
+		late_look_setting = presentation_turn_setting = 0;
+	else if (!late_look_setting)
+		late_look_setting = 1;
+	else if (loop_frame_presentation() != 0.0)
+		presentation_turn_setting = 1;
+	else
+		late_look_setting = 0;
+	presentation_turn_reset(&presentation_turn);
+	if (presentation_turn_setting)
+		platform_log("late look on, presentation turn on (toggled)");
+	else
+		platform_log("late look %s (toggled)", late_look_setting ? "on" : "off");
+}
+
+/* the camera turned past its yaw and pitch */
+static void look_turn_camera(struct observer_result *camera, real yaw, real pitch, real more_yaw, real more_pitch)
+{
+	real new_pitch = pitch + more_pitch;
+
+	if (more_yaw == 0.0f && more_pitch == 0.0f)
+		return;
+	new_pitch = new_pitch > 1.5f ? 1.5f : new_pitch < -1.5f ? -1.5f : new_pitch;
+	camera->forward.i = (real)(cos(new_pitch) * cos(yaw + more_yaw));
+	camera->forward.j = (real)(cos(new_pitch) * sin(yaw + more_yaw));
+	camera->forward.k = (real)sin(new_pitch);
+	observer_up_from_forward(&camera->forward, &camera->up);
+}
+
+/* the turn the stick makes, at the presentation's time (presentation_turn.h). EXACT: the headset's smooth turn, whose
+rate the look says; else the rate is the game's turn this frame, TURN_YAW and TURN_PITCH over SECONDS, while a
+gamepad's stick made it (a mouse's, a finger's and the keys' turn is used up the frame it comes: there is no rate to
+carry on). The stick read again at the camera (late look) scales the rate down as far as it has come back since, never
+up past what the game read. 0 when there is nothing to time the turn by */
+static int presentation_turn_look(struct observer_result *camera, real yaw, real pitch, int exact, float exact_rate,
+	real turn_yaw, real turn_pitch, real seconds)
+{
+	struct presentation_turn_frame frame;
+	float read_x = 0.0f, read_y = 0.0f, now_x, now_y, age, extra[PRESENTATION_TURN_AXES];
+	int stick;
+
+	frame.presentation = loop_frame_presentation();
+	if (frame.presentation == 0.0 || !halo_look_live())
+		return 0;
+	stick = halo_look_stick_latest(&read_x, &read_y, &now_x, &now_y, &age);
+	if (!exact && !stick)
+		return 0;
+	frame.clock_read = frame.known_until = loop_clock_read_milliseconds;
+	frame.rate[0] = frame.rate[1] = 0.0f;
+	if (exact)
+		frame.rate[0] = exact_rate;
+	else if (seconds > 0.002f && seconds < 0.1f)
+	{
+		if (read_x != 0.0f && fabsf(turn_yaw) < PRESENTATION_TURN_FASTEST * seconds)
+			frame.rate[0] = turn_yaw / seconds;
+		if (read_y != 0.0f && fabsf(turn_pitch) < PRESENTATION_TURN_FASTEST * seconds)
+			frame.rate[1] = turn_pitch / seconds;
+	}
+	/* (a rate with the stick near rest is not this stick's: the other stick's look) */
+	if (late_look_setting && stick && (frame.rate[0] == 0.0f || fabsf(read_x) > LATE_LOOK_STICK_AT_REST) &&
+		(frame.rate[1] == 0.0f || fabsf(read_y) > LATE_LOOK_STICK_AT_REST))
+	{
+		frame.known_until = halo_frame_trace_milliseconds();
+		if (frame.rate[0] != 0.0f)
+			frame.rate[0] *= PIN(now_x / read_x, 0.0f, 1.0f);
+		if (frame.rate[1] != 0.0f)
+			frame.rate[1] *= PIN(now_y / read_y, 0.0f, 1.0f);
+	}
+	presentation_turn_step(&presentation_turn, &frame, extra);
+	look_turn_camera(camera, yaw, pitch, extra[0], extra[1]);
+	return 1;
+}
+
+/* the camera turned a little more by the stick read again (display.late_look), or by the turn timed to the
+presentation (display.presentation_turn) */
 static void late_look(struct observer_result *camera)
 {
 	static real previous_yaw, previous_pitch;
-	static double previous_ms;
+	static double previous_ms, previous_clock_read;
 	static real rate_yaw, rate_pitch;      /* radians a second at full stick, from the game's last turns */
+	static float previous_head_yaw;
 	static double ages;
 	static real turned;
 	static unsigned long counted, applied;
 	float read_x, read_y, now_x, now_y, age;
+	int stick_turn;
+	float smooth_rate = halo_stereo_smooth_turn_rate_take();
 	real yaw = (real)atan2(camera->forward.j, camera->forward.i);
 	real pitch = (real)asin(camera->forward.k < -1.0f ? -1.0f : camera->forward.k > 1.0f ? 1.0f : camera->forward.k);
-	double now_ms = halo_frame_trace_milliseconds();
+	double now_ms = halo_frame_trace_milliseconds(), previous_clock = previous_clock_read;
 	real seconds = (real)((now_ms - previous_ms) / 1000.0);
-	real turn_yaw = yaw - previous_yaw, turn_pitch = pitch - previous_pitch;
+	/* the head's turn the look took this frame is in the facing's too (display.stereo = "head"): the stick's turn is
+	the facing's less the head's */
+	float head_yaw = halo_stereo_head_yaw_taken();
+	real turn_yaw = yaw - previous_yaw - remainderf(head_yaw - previous_head_yaw, (float)(2.0 * M_PI));
+	real turn_pitch = pitch - previous_pitch;
 
-	if (late_look_setting < 0)
-		late_look_setting = config_boolean("display.late_look") ? 1 : 0;
+	late_look_read_settings();
+	previous_head_yaw = head_yaw;
 	previous_yaw = yaw;
 	previous_pitch = pitch;
 	previous_ms = now_ms;
+	previous_clock_read = loop_clock_read_milliseconds;
 	/* the age is logged whether or not there is a stick to read again: it is what a re-read could gain */
 	ages += halo_look_read_age();
 	if (++counted >= 600)
@@ -1906,41 +2192,84 @@ static void late_look(struct observer_result *camera)
 		turned = 0.0f;
 		counted = applied = 0;
 	}
-	if (!halo_look_stick_latest(&read_x, &read_y, &now_x, &now_y, &age))
+#ifdef HALO_ILP32
+	/* display.turn_warp: the camera turned all the way to its first showing, which the re-aim then starts from. A frame
+	shown as drawn (zoomed, under a menu or the pause) is drawn where the game has it, with none of the turn or the
+	place a re-aim would have taken back */
+	if (host_turn_warp_active())
+	{
+		float age_ms = host_turn_warp_age(), lead_ms = host_turn_warp_shown_in();
+		float extra[PRESENTATION_TURN_AXES] = { 0.0f, 0.0f };
+		float added[3] = { 0.0f, 0.0f, 0.0f };
+		int reaimed = turn_warp_frame_decide(1, 1, player_control_get_zoom_level(0) != NONE, NULL);
+
+		/* drawn as at the middle of the refreshes it is shown for, in place as well as in turn */
+		turn_warp_guard(camera, (long)game_time_get());
+		lead_ms += host_turn_warp_middle(camera->position.x, camera->position.y, camera->position.z, (int)game_time_get(), added);
+		if (!reaimed)
+			added[0] = added[1] = added[2] = 0.0f;
+		camera->position.x += added[0];
+		camera->position.y += added[1];
+		camera->position.z += added[2];
+		turn_warp_camera = 1;
+		if (age_ms + lead_ms < 100.0f)
+		{
+			extra[0] = (float)turn_warp_drawn_ahead(reaimed, host_turn_warp_rate(), (age_ms + lead_ms) / 1000.0f);
+			extra[1] = (float)turn_warp_drawn_ahead(reaimed, host_turn_warp_rate_pitch(), (age_ms + lead_ms) / 1000.0f);
+			/* (no further than the facing can go) */
+			extra[1] = PIN(pitch + extra[1], -TURN_WARP_PITCH_LIMIT, TURN_WARP_PITCH_LIMIT) -
+				PIN(pitch, -TURN_WARP_PITCH_LIMIT, TURN_WARP_PITCH_LIMIT);
+		}
+		camera_added_yaw = extra[0];
+		turn_warp_added_pitch = extra[1];
+		/* (debug.turn_warp_yaw_log: the frame as the game draws it, for the frames shown as drawn too) */
+		if (host_turn_warp_option(TURN_WARP_OPTION_YAW_LOG))
+			platform_log("turn warp: frame log: %.4f tick %ld game %.3f %.3f ahead %.3f %.3f rate %.1f zoom %d %s",
+				now_ms / 1000.0, (long)game_time_get(), yaw * 57.29578, pitch * 57.29578, extra[0] * 57.29578,
+				extra[1] * 57.29578, host_turn_warp_rate() * 57.29578, (int)player_control_get_zoom_level(0),
+				reaimed ? "re-aimed" : "as-drawn");
+		look_turn_camera(camera, yaw, pitch, extra[0], extra[1]);
+		return;
+	}
+#endif
+	/* head-driven look: the stick's turn is a snap or nothing (no rate to carry on), or smooth yaw alone */
+	stick_turn = halo_stereo_late_look_turn();
+	if (stick_turn < 0)
 		return;
 	while (turn_yaw > (real)M_PI)
 		turn_yaw -= (real)(2.0 * M_PI);
 	while (turn_yaw < -(real)M_PI)
 		turn_yaw += (real)(2.0 * M_PI);
+	if (presentation_turn_setting && presentation_turn_look(camera, yaw, pitch, stick_turn > 0, smooth_rate, turn_yaw,
+		turn_pitch, (real)((loop_clock_read_milliseconds - previous_clock) / 1000.0)))
+		return;
+	if (!halo_look_stick_latest(&read_x, &read_y, &now_x, &now_y, &age))
+		return;
 	/* the game's rate, while the stick it read was well over and the frame was a frame */
 	if (seconds > 0.002f && seconds < 0.1f)
 	{
 		if (fabsf(read_x) > LATE_LOOK_STICK)
 			rate_yaw = turn_yaw / (read_x * seconds);
-		if (fabsf(read_y) > LATE_LOOK_STICK)
+		if (fabsf(read_y) > LATE_LOOK_STICK && stick_turn == 0)
 			rate_pitch = turn_pitch / (read_y * seconds);
 	}
 	if (late_look_setting && age > 0.0f && age < 0.05f)
 	{
-		real more_yaw = rate_yaw * now_x * age, more_pitch = rate_pitch * now_y * age;
+		real more_yaw = rate_yaw * now_x * age, more_pitch = stick_turn ? 0.0f : rate_pitch * now_y * age;
 
 		more_yaw = more_yaw > LATE_LOOK_MAXIMUM ? LATE_LOOK_MAXIMUM : more_yaw < -LATE_LOOK_MAXIMUM ? -LATE_LOOK_MAXIMUM : more_yaw;
 		more_pitch = more_pitch > LATE_LOOK_MAXIMUM ? LATE_LOOK_MAXIMUM :
 			more_pitch < -LATE_LOOK_MAXIMUM ? -LATE_LOOK_MAXIMUM : more_pitch;
 		if (more_yaw != 0.0f || more_pitch != 0.0f)
 		{
-			real new_pitch = pitch + more_pitch;
-
-			new_pitch = new_pitch > 1.5f ? 1.5f : new_pitch < -1.5f ? -1.5f : new_pitch;
-			camera->forward.i = (real)(cos(new_pitch) * cos(yaw + more_yaw));
-			camera->forward.j = (real)(cos(new_pitch) * sin(yaw + more_yaw));
-			camera->forward.k = (real)sin(new_pitch);
-			observer_up_from_forward(&camera->forward, &camera->up);
+			look_turn_camera(camera, yaw, pitch, more_yaw, more_pitch);
 			turned += fabsf(more_yaw) + fabsf(more_pitch);
 			applied++;
 		}
 	}
 }
+
+/* probe-region-end: look timing */
 
 /* The replay trace separates the tick observer, the selected base camera, and
    main.c's camera effects. Stereo orientation is applied after this trace. */
@@ -2099,6 +2428,15 @@ void motion_camera_note(short local_player_index, int event)
 	}
 }
 
+/* debug.camera_step_alone: the camera's step is judged by its length alone,
+as every build before the flight rule judged it */
+static int camera_step_alone(void)
+{
+	static struct cached_debug_flag flag;
+
+	return cached_debug_boolean(&flag, "debug.camera_step_alone");
+}
+
 /* the kept pair judged (motion_camera_pair), once, when the latest is kept:
 a cut, or a blend and how far back the earlier lies; with the earlier's
 facing as it holds the latest's head yaw */
@@ -2108,6 +2446,13 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	int event = camera->note;
 	real_vector3d forward = camera->previous.forward;
 	struct interpolated_object *carrier = object_record_at(camera->latest_carrier, interpolation_tick);
+	real_vector3d made = { 0.0f, 0.0f, 0.0f }, made_timed, change;
+	real per_tick = ticks > 1 ? 1.0f / (real)ticks : 1.0f;
+	/* the game time, in ticks, between the two frames that kept the pair */
+	real kept_apart = (real)(ticks > 1 ? ticks : 1) + camera->latest_fraction - camera->previous_fraction;
+	boolean timed = camera->has_previous && kept_apart >= MOTION_CAMERA_KEPT_APART_MINIMUM;
+	long made_in;
+	int draw_before = camera->step.draw;
 
 	pair.has_previous = camera->has_previous;
 	pair.ticks = ticks;
@@ -2129,27 +2474,79 @@ static void camera_judge(struct interpolated_camera *camera, long ticks)
 	camera->carried = camera->has_previous && carrier && camera->previous_carrier == camera->latest_carrier;
 	if (camera->carried)
 	{
-		pair.step_squared = distance_squared(&camera->previous_offset, &camera->latest_offset);
+		made.i = camera->latest_offset.x - camera->previous_offset.x;
+		made.j = camera->latest_offset.y - camera->previous_offset.y;
+		made.k = camera->latest_offset.z - camera->previous_offset.z;
 	}
-	else
+	else if (camera->has_previous)
 	{
-		pair.step_squared = camera->has_previous ?
-			distance_squared(&camera->previous.position, &camera->latest.position) : 0.0f;
+		made.i = camera->latest.position.x - camera->previous.position.x;
+		made.j = camera->latest.position.y - camera->previous.position.y;
+		made.k = camera->latest.position.z - camera->previous.position.z;
+	}
+	made_in = camera->carried ? camera->latest_carrier : NONE;
+	pair.step_squared = made.i * made.i + made.j * made.j + made.k * made.k;
+	made_timed = made;
+	if (timed)
+	{
+		made_timed.i /= kept_apart;
+		made_timed.j /= kept_apart;
+		made_timed.k /= kept_apart;
+	}
+	/* the step against the one the pair before made, per tick and in the
+	same frame: a flight going on is no cut however fast (motion_verdict.h).
+	And whether the pair before was the start of a shot that the record
+	knew of, so that this step is the shot's first */
+	/* (per tick of the frame's ticks, here, for every pair. The verdict holds
+	a pair across a change of posing to one tick's limits whatever its ticks,
+	and goes on from no step there, so it reads none of this for that pair;
+	the pair after it gets the step as it was made) */
+	made.i *= per_tick;
+	made.j *= per_tick;
+	made.k *= per_tick;
+	pair.has_step_before = camera->has_previous && camera->step_known && camera->step_carrier == made_in;
+	change.i = made.i - camera->step_made.i;
+	change.j = made.j - camera->step_made.j;
+	change.k = made.k - camera->step_made.k;
+	pair.step_before_squared = pair.has_step_before ? camera->step_made.i * camera->step_made.i +
+		camera->step_made.j * camera->step_made.j + camera->step_made.k * camera->step_made.k : 0.0f;
+	pair.step_change_squared = pair.has_step_before ? change.i * change.i + change.j * change.j + change.k * change.k : 0.0f;
+	/* ... and the same by the time between the keeping frames */
+	pair.has_timed_steps = pair.has_step_before && timed && camera->step_timed_known;
+	change.i = made_timed.i - camera->step_made_timed.i;
+	change.j = made_timed.j - camera->step_made_timed.j;
+	change.k = made_timed.k - camera->step_made_timed.k;
+	pair.timed_step_squared = made_timed.i * made_timed.i + made_timed.j * made_timed.j + made_timed.k * made_timed.k;
+	pair.timed_step_before_squared = pair.has_timed_steps ? camera->step_made_timed.i * camera->step_made_timed.i +
+		camera->step_made_timed.j * camera->step_made_timed.j + camera->step_made_timed.k * camera->step_made_timed.k : 0.0f;
+	pair.timed_step_change_squared = pair.has_timed_steps ? change.i * change.i + change.j * change.j + change.k * change.k : 0.0f;
+	pair.new_shot = camera->has_previous && motion_camera_draw_is_noted_cut(draw_before);
+	if (camera_step_alone())
+	{
+		pair.has_step_before = 0;
+		pair.new_shot = 0;
 	}
 	pair.turn_cosine = forward.i * camera->latest.forward.i +
 		forward.j * camera->latest.forward.j +
 		forward.k * camera->latest.forward.k;
 	camera->step = motion_camera_pair(&pair);
+	/* this pair's step, for the next: none from a pair that was no motion
+	of one camera (nothing kept, an event, the carrier's jump) */
+	camera->step_known = camera->has_previous && motion_camera_draw_made_step(camera->step.draw);
+	camera->step_made = made;
+	camera->step_carrier = made_in;
+	camera->step_made_timed = made_timed;
+	camera->step_timed_known = camera->step_known && timed;
 	if (camera == &interpolated_cameras[0] && halo_frame_trace_enabled())
 	{
 		platform_log("frame trace camera: tick %ld ticks %ld step %.3f yaw %.2f (as kept %.2f) to %.2f %s share %.2f "
-			"carrier %08lx %s event %s",
+			"carrier %08lx %s event %s kept %.2f flight %s",
 			interpolation_tick, ticks, sqrt((double)pair.step_squared),
 			trace_yaw(&forward), trace_yaw(&camera->previous.forward), trace_yaw(&camera->latest.forward),
 			motion_camera_draw_name(camera->step.draw), (double)camera->step.previous_share,
 			(unsigned long)camera->latest_carrier,
 			camera->carried ? "carried" : camera->latest_carrier != NONE ? "new" : "world",
-			motion_camera_event_name(event));
+			motion_camera_event_name(event), (double)kept_apart, motion_camera_flight_name(camera->step.flight));
 	}
 }
 
@@ -2240,6 +2637,8 @@ static struct observer_result const *render_interpolation_blended_camera(
 		camera->latest_facing_posed = camera_facing_posed(local_player_index);
 		camera->tick = interpolation_tick;
 		camera->valid = TRUE;
+		camera->previous_fraction = camera->latest_fraction;
+		camera->latest_fraction = interpolation_tick_fraction;
 		/* judged once for the tick's frames, then one tick apart, as every
 		object's (render_interpolation_tick) */
 		camera_judge(camera, ticks);

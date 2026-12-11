@@ -5,7 +5,7 @@ shared probe build (tools/probekit/cc.py)."""
 from pathlib import Path
 import shutil
 
-from probekit import cc
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPAT = ROOT / "port/third_party/expat"
@@ -19,8 +19,9 @@ def build_probe(directory: Path, probe: str, extra_sources: tuple = (), mutate=N
     """`probe` is the path (from the repository root) of the probe's C file; extra_sources are C files already in
     directory (generated beside it). Returns the binary, named for the probe."""
     shutil.copytree(ROOT / "port/ios/tests/menu_patch", directory, dirs_exist_ok=True)
-    for source in (*SHARED_SOURCES, probe):
-        shutil.copy2(ROOT / source, directory)
+    # (through probekit's reader, so a negative control's `source.mutating` reaches the probe it builds)
+    for path in (*SHARED_SOURCES, probe):
+        (directory / Path(path).name).write_text(source.read(path), encoding="latin-1")
     name = Path(probe).stem
     binary = directory / name
     for source_path, edit in (mutate or {}).items():  # a negative control: the probe built against a broken copy

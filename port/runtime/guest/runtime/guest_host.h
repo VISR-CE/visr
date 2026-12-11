@@ -90,6 +90,24 @@ void host_exit(int code) __attribute__((noreturn));
 /* 1 after main_game_render finishes, 0 before main_pregame_render draws.
    The host waits for the following presentation before accepting trial data. */
 void host_data_updates_frame_ready(int ready);
+/* display.turn_warp, the turn-warp presenter (port/ios/host/host_turn_warp.h) */
+int host_turn_warp_active(void);
+void host_turn_warp_guard(float free_ticks, int cut, int carried);
+void host_turn_warp_bars(float fraction);
+float host_turn_warp_take(void);
+float host_turn_warp_rate(void);
+float host_turn_warp_take_pitch(float scale);
+float host_turn_warp_rate_pitch(void);
+void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32);
+void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float unread_x, float unread_y);
+void host_turn_warp_held(int held);
+void host_turn_warp_look(const float *values, int count);
+float host_turn_warp_overscan_drawn(void);
+int host_turn_warp_option(int which);
+float host_turn_warp_age(void);
+float host_turn_warp_shown_in(void);
+float host_turn_warp_middle(float x, float y, float z, int tick, float *added);
+void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float tangent_y);
 /* the benchmark's CPU split (host_benchmark.h): main_loop's marks around its
 ticks (0 and 1, with how many ran) and its render (2 and 3), and the D3D8
 device's translation time within the render (4, in nanoseconds) */
@@ -302,6 +320,9 @@ as view distances for the transparent geometry drawn next (count floats: near, f
 fade distance, the distances' scale); 1 when it was. Finish ends it */
 uint32_t host_soft_depth_prepare(gpu_texture depth, const float *parameters, uint32_t count);
 void host_soft_depth_finish(void);
+/* flashlight shadow maps (display.flashlight_shadows; port/linux/src/d3d8_device.c, gpu_metal.m): the map
+and count floats for the light draws that follow (nv2a_psh.c's light map block); a count of 0 ends it */
+void host_light_map_bind(gpu_texture map, const float *values, uint32_t count);
 /* debug.stereo_replay (port/linux/src/d3d8_device.c's halo_stereo_replay_*, the iOS host's gpu_queue.h): begin
 opens a span for eye 0's pass and answers its mode (HALO_STEREO_REPLAY_*; OFF opens none); eye marks the calls
 after it for one eye (HALO_STEREO_REPLAY_EYE_*) or both; constants holds eye 1's values for count registers from

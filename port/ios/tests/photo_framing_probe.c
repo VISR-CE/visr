@@ -6,6 +6,32 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* the game shows these on screen; the probe prints them so tests can check them */
+void photo_framing_report(const char *message)
+{
+    fprintf(stderr, "report: %s\n", message);
+}
+
+static float refuse_below;
+
+/* a stand-in for the game's placement check: the bounds part always applies; with leaf_test set, a shot below
+   refuse_below is also outside the map, and a bounds floor far below keeps a check without the leaf part */
+static float bounds_below = -1e30f;
+static int above_floor(const struct photo_shot *shot, int leaf_test, void *context)
+{
+    (void)context;
+    if (shot->position[2] < bounds_below) return 0;
+    return !leaf_test || shot->position[2] >= refuse_below;
+}
+
+/* a stand-in leaf lookup for --view-leaf: everything at x >= view_wall is leaf 7, everything else is in no leaf */
+static float view_wall;
+static long wall_leaf(const float point[3], void *context)
+{
+    (void)context;
+    return point[0] >= view_wall ? 7 : -1;
+}
+
 int main(int argc, char **argv)
 {
     struct photo_shot shot = {.position={1,2,3}, .forward={1,0,0}, .up={0,0,1}, .fov=1.12f,
@@ -23,6 +49,32 @@ int main(int argc, char **argv)
         printf("%d %d\n", source, source ? revision : 0);
         return 0;
     }
+    if (argc == 4 && !strcmp(argv[1], "--leaf-test"))
+    {
+        int source = photo_framing_lookup(NULL, argv[2][0] ? argv[2] : NULL, argv[3], &loaded, &revision);
+        printf("%d %d\n", source, source ? photo_framing_leaf_test(source, &loaded) : -1);
+        return 0;
+    }
+    if (argc == 9 && !strcmp(argv[1], "--view-leaf"))
+    {
+        float position[3], view[3];
+        for (int i = 0; i < 3; i++) { position[i] = (float)atof(argv[2+i]); view[i] = (float)atof(argv[5+i]); }
+        view_wall = (float)atof(argv[8]);
+        printf("%ld\n", photo_framing_view_leaf(position, view, wall_leaf, NULL));
+        return 0;
+    }
+    if ((argc == 6 || argc == 7) && !strcmp(argv[1], "--lookup-refuse-below"))
+    {
+        int source;
+        refuse_below = (float)atof(argv[5]);
+        if (argc == 7) bounds_below = (float)atof(argv[6]);
+        source = photo_framing_lookup_checked(argv[2][0] ? argv[2] : NULL, argv[3][0] ? argv[3] : NULL, argv[4],
+            &loaded, &revision, above_floor, NULL);
+        printf("%d %d %.3f\n", source, source ? revision : 0, source ? loaded.position[2] : 0.0f);
+        return 0;
+    }
+    if (argc == 5 && !strcmp(argv[1], "--backup"))
+        return photo_fragment_backup(argv[2], argv[3], argv[4]) ? 0 : 1;
     if (argc == 5 && !strcmp(argv[1], "--write-from"))
         return photo_fragment_write_from(argv[2], argv[3], &shot, atoi(argv[4])) ? 0 : 1;
     assert(argc == 2);
@@ -42,6 +94,24 @@ int main(int argc, char **argv)
         edit = shot; edit.moved_vehicle_count = 1; strcpy(edit.moved_vehicles[0].tag, "vehicles\\warthog"); assert(photo_shot_hash(&edit) != base);
         edit = shot; edit.position[0] = 0.f; shot.position[0] = -0.f; assert(photo_shot_hash(&edit) == photo_shot_hash(&shot));
         shot.position[0] = 1;
+    }
+    {
+        /* same pose: position, view, fov and settling; a solver flag alone does not make a pose different */
+        struct photo_shot edit = shot;
+        assert(photo_shot_same_pose(&shot, &edit));
+        edit.solver = 1; assert(photo_shot_same_pose(&shot, &edit));
+        edit = shot; edit.position[2] = 3.01f; assert(!photo_shot_same_pose(&shot, &edit));
+        edit = shot; edit.fov = 1.2f; assert(!photo_shot_same_pose(&shot, &edit));
+        edit = shot; edit.up[1] = 0.1f; assert(!photo_shot_same_pose(&shot, &edit));
+        edit = shot; edit.forward[0] = 0.9f; edit.forward[1] = 0.1f; assert(!photo_shot_same_pose(&shot, &edit));
+        /* the leaf test is skipped only for hand poses shipped with the app or the feed */
+        edit = shot; edit.solver = 0;
+        assert(!photo_framing_leaf_test(PHOTO_FRAMING_BUNDLED, &edit));
+        assert(!photo_framing_leaf_test(PHOTO_FRAMING_FEED, &edit));
+        assert(photo_framing_leaf_test(PHOTO_FRAMING_FRAGMENT, &edit));
+        edit.solver = 1;
+        assert(photo_framing_leaf_test(PHOTO_FRAMING_BUNDLED, &edit));
+        assert(photo_framing_leaf_test(PHOTO_FRAMING_FEED, &edit));
     }
     {
         float d[3];
@@ -207,6 +277,28 @@ int main(int argc, char **argv)
         fputs("]}\n", file); fclose(file);
         assert(photo_landmark_append(landmark_path, "stock:example", first) == PHOTO_LANDMARK_FULL);
         remove(landmark_path);
+    }
+    {   /* G's map volume: bounds, planes and nodes as solve_camera.py reads them; bad input writes nothing */
+        static const char expected[] = "{\"schema\": 1, \"map\": \"stock:example\", \"bsp\": 2,\n"
+            "\"bounds\": [-1, 1, -2.5, 2.5, 0, 10],\n\"planes\": [\n[1, 0, 0, 0.25],\n[0, 0, 1, -3]],\n"
+            "\"nodes\": [\n[0, 1, -2147483648],\n[1, -1, -2147483647]]}\n";
+        const float bounds[] = {-1.f, 1.f, -2.5f, 2.5f, 0.f, 10.f}, planes[] = {1.f, 0.f, 0.f, 0.25f, 0.f, 0.f, 1.f, -3.f};
+        const float bad_planes[] = {1.f, 0.f, 0.f, NAN, 0.f, 0.f, 1.f, -3.f};
+        const int nodes[] = {0, 1, (int)0x80000000, 1, -1, (int)0x80000001};
+        char volume_path[1024], text[4096];
+        FILE *file;
+        size_t length;
+        snprintf(volume_path, sizeof(volume_path), "%s.volume", argv[1]);
+        remove(volume_path);
+        assert(photo_volume_write(volume_path, "stock:example", 2, bounds, 2, planes, 2, nodes));
+        file = fopen(volume_path, "r"); assert(file);
+        length = fread(text, 1, sizeof(text) - 1, file); fclose(file); text[length] = 0;
+        assert(!strcmp(text, expected));
+        remove(volume_path);
+        assert(!photo_volume_write(volume_path, "../bad", 2, bounds, 2, planes, 2, nodes));
+        assert(!photo_volume_write(volume_path, "stock:example", 2, bounds, 2, bad_planes, 2, nodes));
+        assert(!photo_volume_write(volume_path, "stock:example", 2, bounds, 2, planes, 0, nodes));
+        file = fopen(volume_path, "r"); assert(!file);
     }
     puts("photo framing probe passed");
     return 0;

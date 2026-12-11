@@ -385,6 +385,9 @@ symbols in this file:
 #include "map_share.h" /* port: port/linux/game/map_share.c */
 #include "network_away.h" /* port: port/linux/game/network_away.c */
 #include "network_aim_assist.h" /* port: port/linux/game/network_aim_assist.c */
+#ifdef HALO_ILP32
+#include "turn_warp_guest.h" /* port: display.turn_warp */
+#endif
 #include "cseries/profile_sections.h"
 #ifdef HALO_PROFILE
 #include "profile_trace.h"
@@ -3734,6 +3737,38 @@ static void main_game_render(
 		}
 
 		set_window_camera_values(window, observer);
+#ifdef HALO_ILP32
+		/* display.turn_warp: the first-person view is drawn wider than it is shown, and its pose is handed to the
+		presenter for the re-aim */
+		{
+			real added_yaw, added_pitch;
+
+			/* (one decision for the frame, port/linux/src/turn_warp.h: a re-aimed frame is re-aimed whole, its
+			first-person weapon included) */
+			if (render_interpolation_turn_warp_frame(
+				player_window_count == 1 && host_turn_warp_active() && render_interpolation_turn_warp(&added_yaw, &added_pitch),
+				window->local_player_index == 0, player_control_get_zoom_level(0) != NONE))
+			{
+				rectangle2d const *view = &window->rasterizer_camera.viewport_bounds;
+				real up = host_turn_warp_overscan_drawn() /* TURN_WARP_OVERSCAN */ * tangent(window->rasterizer_camera.vertical_field_of_view * 0.5f);
+
+				window->rasterizer_camera.vertical_field_of_view = 2.0f * arctangent(up, 1.0f);
+				/* (what is drawn is chosen by this one) */
+				if (!debug_render_freeze)
+					window->render_camera = window->rasterizer_camera;
+				host_turn_warp_camera((float)asin(PIN(window->rasterizer_camera.forward.k, -1.0f, 1.0f)), added_yaw,
+					up * (real)(view->x1 - view->x0) / (real)(view->y1 - view->y0), up);
+				{
+					struct render_camera const *camera = &window->rasterizer_camera;
+
+					host_turn_warp_position(camera->position.x, camera->position.y, camera->position.z,
+						(float)atan2(camera->forward.j, camera->forward.i), added_pitch, (int)game_time_get(),
+						-camera->z_far / (camera->z_far - camera->z_near),
+						-camera->z_far * camera->z_near / (camera->z_far - camera->z_near));
+				}
+			}
+		}
+#endif
 		/* port: compare replay aim with the camera after effects, before stereo. */
 		{
 			extern void render_interpolation_replay_camera_trace(short local_player_index, real_vector3d const *forward);
