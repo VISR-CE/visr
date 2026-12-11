@@ -29,9 +29,10 @@ The class: about 170 test files each built their probes with their own compiler 
   it may have none. These
   break on a refactor that keeps the behavior, and are replaced by behavior probes as they break.
 
-- Rule F: no Python file under `tools/` writes out the enumerator list of `enum halo_menu_focus_item`; probes read
-  it from `port/linux/include/halo_menu_meta.h` with `probekit.source.enumeration`, because a hand copy goes stale
-  when a focus kind is added.
+- Rule F: no Python file under `tools/` writes out the enumerator list of an enum in
+  `port/linux/include/halo_menu_meta.h` (roles, slots, scopes, focus kinds, chips, chip parts, panels and the rest);
+  probes read it from the header with `probekit.source.enumeration`, because a hand copy goes stale when a kind is
+  added.
 
 Rules 3a and 3b lint every Python file under `tools/` except `probekit/source.py`; `legacy/source_exempt.txt` names
 the detector and the tests of `probekit.source` themselves, with reasons.
@@ -660,34 +661,38 @@ def test_rule_s_a_probes_string_fake_does_not_stand_in_for_a_typed_read():
     assert not stranded, 'these probes fake the string reader for a typed setting:\n' + '\n'.join(stranded)
 
 
-# Rule F: an enumerator list written out in a Python file: a brace that opens on two or more HALO_MENU_FOCUS_
-# names separated by commas (an initializer naming one focus kind is not a copy of the enum)
-HAND_COPIED_FOCUS_ENUM = re.compile(r'\{\s*HALO_MENU_FOCUS_\w+\s*(?:=[^,{}]*)?,\s*HALO_MENU_FOCUS_\w+')
+# Rule F: an enumerator list written out in a Python file: a brace that opens on two or more HALO_MENU_ names
+# separated by commas (every enumerator of halo_menu_meta.h starts with HALO_MENU_). An initializer, the brace
+# after an =, is a list of values, not a copy of an enum.
+HAND_COPIED_MENU_META_ENUM = re.compile(r'\{\s*HALO_MENU_[A-Z]\w*\s*(?:=[^,{}]*)?,\s*HALO_MENU_[A-Z]\w*')
 
-
-def hand_copied_focus_enums(files):
-    """each file that writes out `enum halo_menu_focus_item` itself, with the line it starts on"""
+def hand_copied_menu_meta_enums(files):
+    """each file that writes out an enum of `halo_menu_meta.h` itself, with the lines the copies start on"""
     found = {}
     for name, path in files.items():
         text = path.read_text(errors='replace')
-        lines = [text.count('\n', 0, match.start()) + 1 for match in HAND_COPIED_FOCUS_ENUM.finditer(text)]
+        lines = [text.count('\n', 0, match.start()) + 1 for match in HAND_COPIED_MENU_META_ENUM.finditer(text)
+                 if not text[:match.start()].rstrip().endswith('=')]
         if lines:
             found[name] = lines
     return found
 
-
-def test_rule_f_probes_read_the_focus_kinds_from_the_header():
-    found = hand_copied_focus_enums(source_linted_files())
-    assert not found, ('these files write out the HALO_MENU_FOCUS_ enum themselves; read it with '
+def test_rule_f_probes_read_the_menu_meta_enums_from_the_header():
+    found = hand_copied_menu_meta_enums(source_linted_files())
+    assert not found, ('these files write out an enum of halo_menu_meta.h themselves; read it with '
                        'probekit.source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", member): '
                        f'{found}')
-
 
 def test_negative_control_rule_f_sees_a_hand_copy_and_accepts_a_read(tmp_path):
     copied = tmp_path / 'test_copied.py'
     copied.write_text('HARNESS = """\nenum halo_menu_focus_item {\n\tHALO_MENU_FOCUS_NONE,\n'
                       '\tHALO_MENU_FOCUS_ROW,\n};\n"""\n')
+    parts = tmp_path / 'test_parts.py'
+    parts.write_text('HARNESS = r"""\nenum { HALO_MENU_TYPING_KEY, ' 'HALO_MENU_TYPING_POINTER };\n'
+                     'enum halo_menu_chip_part { HALO_MENU_CHIP_PART_NONE = 0, ' 'HALO_MENU_CHIP_PART_CAPTION };\n"""\n')
     read = tmp_path / 'test_read.py'
     read.write_text('kinds = source.enumeration(HEADER, "HALO_MENU_FOCUS_ROW")\n'
-                    'HARNESS = "/* FOCUS KINDS */ int k = HALO_MENU_FOCUS_ROW;"\n')
-    assert hand_copied_focus_enums({'test_copied.py': copied, 'test_read.py': read}) == {'test_copied.py': [2]}
+                    'HARNESS = "/* FOCUS KINDS */ int k = HALO_MENU_FOCUS_ROW; struct m s = { HALO_MENU_PANEL_DETAIL };\n'
+                    'unsigned char const slots[] = { HALO_MENU_SLOT_X, ' 'HALO_MENU_SLOT_Y };"\n')
+    files = {'test_copied.py': copied, 'test_parts.py': parts, 'test_read.py': read}
+    assert hand_copied_menu_meta_enums(files) == {'test_copied.py': [2], 'test_parts.py': [2, 3]}

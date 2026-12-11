@@ -394,11 +394,7 @@ struct widget_instance {
     struct { short current_frame_index; } animation;
     wchar_t text[64];
 };
-enum halo_menu_chip { HALO_MENU_CHIP_NONE, HALO_MENU_CHIP_TAB, HALO_MENU_CHIP_ACTION };
-enum halo_menu_panel { HALO_MENU_PANEL_NONE, HALO_MENU_PANEL_DETAIL };
-enum halo_menu_chip_part { HALO_MENU_CHIP_PART_NONE, HALO_MENU_CHIP_PART_CAPTION, HALO_MENU_CHIP_PART_CAPTION_SELECTED,
-    HALO_MENU_CHIP_PART_ALONE, HALO_MENU_CHIP_PART_ALONE_SELECTED, HALO_MENU_CHIP_PART_COUNT_BOX, HALO_MENU_CHIP_PART_BADGE,
-    HALO_MENU_CHIP_PART_VALUE, HALO_MENU_CHIP_PART_VALUE_SELECTED };
+/* CHIP KINDS */
 struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, panel, chip_part, focus; };
 /* the menus' data for the harness's tags: 10 the chips (Down to 11, the list), 12 the detail panel, 20-22 the type
 tabs, 23 FILTER, 1-8 a counted chip's parts (each tag its enum halo_menu_chip_part) */
@@ -605,8 +601,12 @@ int main(void)
 }
 """
     probe, binary = tmp_path / "browser_navigation.c", tmp_path / "browser_navigation"
-    focus_kinds = probe_source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", "HALO_MENU_FOCUS_CHIP")
-    probe.write_text(harness.replace("/* FOCUS KINDS */", focus_kinds).replace("/* PRODUCTION */", production))
+    header = ROOT / "port/linux/include/halo_menu_meta.h"
+    focus_kinds = probe_source.enumeration(header, "HALO_MENU_FOCUS_CHIP")
+    chip_kinds = "\n".join(probe_source.enumeration(header, member) for member in
+                           ("HALO_MENU_CHIP_TAB", "HALO_MENU_PANEL_DETAIL", "HALO_MENU_CHIP_PART_BADGE"))
+    probe.write_text(harness.replace("/* FOCUS KINDS */", focus_kinds).replace("/* CHIP KINDS */", chip_kinds)
+                     .replace("/* PRODUCTION */", production))
     cc.build([probe], output=binary, std="c11", extra_warnings=True, port_stubs=True,
              includes=[ROOT / "port/runtime/include"])
     subprocess.run([str(binary)], check=True)
@@ -821,7 +821,7 @@ static struct widget_instance *named(struct widget_instance *w, char const *name
 }
 static struct widget_instance *screen_of(struct widget_instance *w) { while (w->parent) w = w->parent; return w; }
 /* (the screen's panel the menus' data marks panel="detail": the harness's detail) */
-enum halo_menu_panel { HALO_MENU_PANEL_NONE, HALO_MENU_PANEL_DETAIL };
+/* PANEL KINDS */
 static struct widget_instance *panel_of(struct widget_instance *w, enum halo_menu_panel role) { return w == &screen && role == HALO_MENU_PANEL_DETAIL ? &detail : NULL; }
 static void visible_set(struct widget_instance *w, int v) { if (w) w->visible = v; }
 static void text_set(struct widget_instance *w, wchar_t const *t) { if (w) { wcsncpy(w->text, t, ROW_TEXT_LENGTH * 2 - 1); } }
@@ -962,7 +962,8 @@ int main(void)
 }
 '''
     probe, binary = tmp_path / "detail.c", tmp_path / "detail"
-    probe.write_text(harness)
+    panel_kinds = probe_source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", "HALO_MENU_PANEL_DETAIL")
+    probe.write_text(harness.replace("/* PANEL KINDS */", panel_kinds))
     cc.build([probe], output=binary, std="c11", extra_warnings=True, relaxed=["unused-function"],
              options=["-iquote", ROOT / "port/linux/src", "-iquote", ROOT / "port/linux/include"], port_stubs=True)
     subprocess.run([str(binary)], check=True)
