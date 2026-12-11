@@ -555,6 +555,20 @@ int halo_linux_mouse_look(short gamepad_index, float *yaw, float *pitch)
 	return TRUE;
 }
 
+#ifdef HALO_ILP32
+/* port: the mouse's yaw and pitch per pixel for display.turn_warp, the same mapping
+halo_linux_mouse_look applies to the motion it takes */
+void halo_linux_mouse_scale(float *yaw_per_pixel, float *pitch_per_pixel)
+{
+	const float scale = 0.0022f;
+	struct mouse_values mouse;
+
+	mouse_values_read(&mouse);
+	*yaw_per_pixel = -scale * mouse.sensitivity;
+	*pitch_per_pixel = (mouse.invert ? scale : -scale) * mouse.vertical_sensitivity;
+}
+#endif
+
 /* whether the player on the gamepad aims with the mouse (it moved after the
 right stick last did) and the profile's mouse aim assist is off: then the view's
 magnetism leaves them be (player_control.c); the bullets' autoaim stays */

@@ -2189,6 +2189,15 @@ void platform_mouse_menus_changed(BOOL up)
 {
 	platform_mouse_capture(!up && !input_state.mouse_released);
 }
+
+/* port: the mouse motion gathered since the game last read it, for display.turn_warp */
+void platform_mouse_unread(float *x, float *y)
+{
+	pthread_mutex_lock(&input_lock);
+	*x = input_state.mouse_dx;
+	*y = input_state.mouse_dy;
+	pthread_mutex_unlock(&input_lock);
+}
 #endif
 
 #if !defined(HALO_ANDROID) && !defined(HALO_ILP32)
