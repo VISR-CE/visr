@@ -76,3 +76,15 @@ def test_background_texture_work_stays_out_of_measured_runs():
     readers = [path.name for path in host.glob("host_texture_*.m")
                if "HALO_FIXED_TIMESTEP" in path.read_text() or "debug.input_replay" in path.read_text()]
     assert readers == ["host_texture_upscale.m"], f"measured-run settings read outside host_texture_measured_run: {readers}"
+
+
+def test_map_picture_refresh_stays_out_of_measured_runs():
+    """Bug class: a measured run (a screenshot capture, a fixed timestep, a benchmark) on a device with no cached map
+    pictures starts the picture tour from the main menu, which loads maps behind the frames being captured. Every host
+    entry point that starts the refresh asks the one measured-run check before it starts anything."""
+    for path in ("port/ios/host/host_import.m", "port/macos/host_macos_import.m"):
+        text = (ROOT / path).read_text()
+        body = text[text.index("int host_map_pictures_begin_refresh(void) {"):]
+        body = body[:body.index("\n}\n")]
+        assert "host_texture_measured_run()" in body, f"{path}: the map picture refresh does not ask host_texture_measured_run"
+        assert body.index("host_texture_measured_run()") < body.index("pictures_try_mark_pending"), f"{path}: asks too late"
