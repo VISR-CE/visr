@@ -1353,6 +1353,20 @@ def test_lobby_tags_only_name_this_devices_players():
     assert tags == {f'lobby_tag_{index}' for index in range(4)}, tags
 
 
+def test_lobby_status_addresses_the_readers_role():
+    """Bug class: a status line addressed to the wrong role.
+
+    The host saw "Waiting for the host", which is itself. The lobby status counts machines
+    for "Waiting for players", then tells the host it can start and clients to wait for it.
+    """
+    import re
+    from probekit import source as probe_source
+    body = probe_source.body_in((ROOT / 'port/linux/game/menu_functions.c').read_text(), 'lobby_update', 'menu_functions.c')
+    assert re.search(r'boolean host = global_network_game_server_get\(\) != NULL;', body)
+    assert re.search(r'game->machine_count < 2 \? L"Waiting for players" :\s*'
+                     r'host \? L"Ready to start" : L"Waiting for the host"', body)
+
+
 def test_lobby_code_filled_text_has_no_generated_text():
     """Bug class: a generated text attribute fights the C text_set on code-filled lobby leaves.
 

@@ -7014,7 +7014,7 @@ static void lobby_update(struct widget_instance *list)
 			usnprintf(text, NUMBEROF(text) - 1, L"Starting in %d", seconds);
 		else
 			usnprintf(text, NUMBEROF(text) - 1, L"%s", game->machine_count < 2 ? L"Waiting for players" :
-				L"Waiting for the host");
+				host ? L"Ready to start" : L"Waiting for the host");
 		text[NUMBEROF(text) - 1] = 0;
 		text_set_length(named(list, "lobby_status", 0), text, LOBBY_TEXT_LENGTH);
 	}
