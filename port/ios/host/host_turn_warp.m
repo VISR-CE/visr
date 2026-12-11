@@ -102,7 +102,8 @@ static struct turn_warp_path path;
 static struct frame_state making;
 static double last_take, refresh_last, refresh_period, camera_made, finish_average, link_target;
 static int newest = -1, drawing = -1;
-static const int rate_index = 2;
+/* the look rate, in degrees a second, for a stick before the game hands over its own look (turn_warp_look) */
+static const float stick_degrees = 120.0f;
 /* when the stick was last deflected and the mouse last moved, and the share of the place's prediction shown */
 static double stick_moved_at, mouse_moved_at, place_weight = 1.0, place_eased_at;
 static unsigned long serial, shown_serial;
@@ -402,7 +403,7 @@ float host_turn_warp_middle(float x, float y, float z, int tick, float *added)
 		step[0] = step[1] = step[2] = 0.0;
 	last_tick = tick;
 	os_unfair_lock_lock(&lock);
-	middle = turn_warp_middle(refresh_period, 0);
+	middle = turn_warp_middle(refresh_period);
 	making.free_ticks = guard_free;
 	making.cut = guard_cut;
 	making.carried = guard_carried;
@@ -666,8 +667,8 @@ static void stick_sample(double time, simd_float2 sticks)
 		turn_warp_sample(&integral_pitch, time, rates[1]);
 		return;
 	}
-	turn_warp_sample(&integral, time, turn_warp_rate(sticks.x, turn_warp_rates[rate_index]));
-	turn_warp_sample(&integral_pitch, time, -turn_warp_rate(sticks.y, turn_warp_rates[rate_index]) * pitch_scale);
+	turn_warp_sample(&integral, time, turn_warp_rate(sticks.x, stick_degrees));
+	turn_warp_sample(&integral_pitch, time, -turn_warp_rate(sticks.y, stick_degrees) * pitch_scale);
 }
 
 /* the re-aim's pipelines, built before a frame needs them (presenter_prepare.h): at the window layer's start for its
@@ -852,7 +853,7 @@ static void present(CADisplayLink *link, double sampled)
 		fresh = slots[index].serial != shown_serial;
 		shown_serial = slots[index].serial;
 		if (fresh && state.place && state.camera)
-			turn_warp_path_tick(&path, state.position, state.tick, sampled, 0, state.free_ticks,
+			turn_warp_path_tick(&path, state.position, state.tick, sampled, state.free_ticks,
 				state.cut || state.carried);
 		else if (fresh)
 			path.known = 0;
@@ -862,7 +863,7 @@ static void present(CADisplayLink *link, double sampled)
 			float cy = cosf(state.yaw), sy = sinf(state.yaw), cp = cosf(state.pitch), sp = sinf(state.pitch);
 
 			/* from the drawn camera to the shown one, in the drawn camera's axes: right, up, back */
-			turn_warp_path_at(&path, sampled, 0, shown);
+			turn_warp_path_at(&path, sampled, shown);
 			x = (shown[0] - state.position[0] - state.drawn_added[0]) * weight;
 			y = (shown[1] - state.position[1] - state.drawn_added[1]) * weight;
 			z = (shown[2] - state.position[2] - state.drawn_added[2]) * weight;
@@ -978,7 +979,7 @@ static void present(CADisplayLink *link, double sampled)
 	{
 		int turned;
 
-		parameters.reaim = turn_warp_present_composed(reaim, parameters.scene, sampled - state.taken >= 0.25, plain_for_mouse,
+		parameters.reaim = turn_warp_present_composed(parameters.scene, sampled - state.taken >= 0.25, plain_for_mouse,
 			yaw, pitch, &turned);
 		/* (a frame composed without its turn: shown where it was drawn, with its gun and its HUD) */
 		if (!turned)
