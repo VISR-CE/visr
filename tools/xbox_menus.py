@@ -1988,13 +1988,13 @@ def lobby_strip(root, content, base, prefix, host):
              ('rules', g.K12_RULES_Y, g.K12_LINE_HEIGHT, small, BLUE))
     for leaf, y, height, font, color in lines:
         child(content, base + '/' + prefix + leaf, x=g.K12_TEXT_X, y=y)
-        widget(root, base + '/' + prefix + leaf, type='text', text='', font=font, color=color,
+        widget(root, base + '/' + prefix + leaf, type='text', font=font, color=color,
                width=g.K12_TEXT_WIDTH, height=height)
     status_x = g.K12_STATUS_RIGHT - g.K12_STATUS_WIDTH
     leaves = (('status', g.K12_STATUS_Y, TEXT_WHITE),) + ((('code', g.K12_CODE_Y, BLUE),) if host else ())
     for leaf, y, color in leaves:
         child(content, base + '/' + prefix + leaf, x=status_x, y=y)
-        widget(root, base + '/' + prefix + leaf, type='text', text='', font=small, color=color, align='right',
+        widget(root, base + '/' + prefix + leaf, type='text', font=small, color=color, align='right',
                width=g.K12_STATUS_WIDTH, height=g.K12_LINE_HEIGHT)
     if not host:
         return
@@ -2029,8 +2029,7 @@ def lobby_layout(root):
     wide_map_pictures(root, lobby_list, base, 'xbox/lobby/', g.K12_PICTURE_X, g.K12_PICTURE_Y,
                       g.K12_PICTURE_WIDTH, g.K12_PICTURE_HEIGHT)
     # the panels: clicking the other team's panel switches team (mouse and touch)
-    for team, x, title, square in (('red', g.K12_RED_X, 'RED TEAM', 'square_red'),
-                                   ('blue', g.K12_BLUE_X, 'BLUE TEAM', 'square_blue')):
+    for team, x, square in (('red', g.K12_RED_X, 'square_red'), ('blue', g.K12_BLUE_X, 'square_blue')):
         panel = base + f'/lobby_{team}_panel'
         child(lobby_list, panel, x=x, y=g.K12_PANEL_TOP)
         element = widget(root, panel, width=g.K12_TEAM_WIDTH, height=g.K12_PANEL_HEIGHT,
@@ -2041,13 +2040,13 @@ def lobby_layout(root):
         widget(root, base + f'/lobby_{team}_square', width=g.K12_SQUARE, height=g.K12_SQUARE,
                bitmap='xbox/lobby/' + square)
         child(element, base + f'/lobby_{team}_title', x=g.K12_TITLE_INSET, y=(g.K12_HEADER_HEIGHT - 22) // 2)
-        widget(root, base + f'/lobby_{team}_title', type='text', text=title, font=r'ui\large_ui',
+        widget(root, base + f'/lobby_{team}_title', type='text', font=r'ui\large_ui',
                color=TEXT_WHITE, width=g.K12_TEAM_WIDTH - g.K12_TITLE_INSET - g.K12_RULE_INSET, height=22)
     panel = base + '/lobby_ffa_panel'
     child(lobby_list, panel, x=g.K12_LEFT, y=g.K12_PANEL_TOP)
     element = widget(root, panel, width=g.K12_WIDTH, height=g.K12_PANEL_HEIGHT, bitmap='xbox/lobby/ffa_panel')
     child(element, base + '/lobby_ffa_title', x=g.K12_SQUARE_INSET, y=(g.K12_HEADER_HEIGHT - 22) // 2)
-    widget(root, base + '/lobby_ffa_title', type='text', text='PLAYERS', font=r'ui\large_ui', color=TEXT_WHITE,
+    widget(root, base + '/lobby_ffa_title', type='text', font=r'ui\large_ui', color=TEXT_WHITE,
            width=g.K12_WIDTH - 2 * g.K12_SQUARE_INSET, height=22)
     # the entry pool: C places each entry (horizontal/vertical offset) and picks its frame; an entry's name is
     # blue for other devices' players and white for this device's (one of the two is empty)
@@ -2058,7 +2057,7 @@ def lobby_layout(root):
                          bitmap='xbox/lobby/entry')
         for leaf, color in (('name', BLUE), ('mine', TEXT_WHITE)):
             child(element, entry + '/' + leaf, x=g.K12_ENTRY_INSET, y=1)
-            widget(root, entry + '/' + leaf, type='text', text='', font=r'ui\large_ui', color=color,
+            widget(root, entry + '/' + leaf, type='text', font=r'ui\large_ui', color=color,
                    width=g.K12_TEAM_ENTRY_WIDTH - 2 * g.K12_ENTRY_INSET, height=22)
     # tags: HOST plus P1-P4 (local players); pointers: one per side, beside the first own entry
     for index in range(g.K12_TAG_POOL):
@@ -2066,7 +2065,7 @@ def lobby_layout(root):
         child(lobby_list, tag, x=0, y=0)
         element = widget(root, tag, width=g.K12_TAG_WIDTH, height=g.K12_TAG_HEIGHT, bitmap='xbox/lobby/tag')
         child(element, tag + '/label', x=0, y=-2)
-        widget(root, tag + '/label', type='text', text='', font=small, color=TEXT_WHITE, align='center',
+        widget(root, tag + '/label', type='text', font=small, color=TEXT_WHITE, align='center',
                width=g.K12_TAG_WIDTH, height=g.K12_LINE_HEIGHT)
     for side in ('left', 'right'):
         pointer = base + f'/lobby_pointer_{side}'

@@ -354,15 +354,6 @@ add_player = "ADD PLAYER"
 [xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_header_lobby_title]
 game_lobby = "GAME LOBBY"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_blue_title]
-text = "BLUE TEAM"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_ffa_title]
-text = "PLAYERS"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_red_title]
-text = "RED TEAM"
-
 [xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_a]
 text = "START GAME"
 

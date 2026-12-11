@@ -1283,6 +1283,29 @@ def test_lobby_k12_roster_fits_its_panels():
         assert not [n for n in widgets if re.fullmatch(rf'lobby_pointer_{side}_\w+', n)]
 
 
+def test_lobby_code_filled_text_has_no_generated_text():
+    """Bug class: a generated text attribute fights the C text_set on code-filled lobby leaves.
+
+    Every text leaf the lobby code fills (strip, roster entries, tags, panel titles) carries
+    no text attribute, so the generated XML never supplies a competing string.
+    """
+    import re
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    filled = 0
+    for widget in root.iter('widget'):
+        path = widget.get('name')
+        leaf = path.rsplit('/', 1)[-1]
+        code_filled = (
+            leaf in {'lobby_name', 'lobby_mode', 'lobby_rules', 'lobby_status', 'lobby_code',
+                     'lobby_red_title', 'lobby_blue_title', 'lobby_ffa_title'}
+            or re.search(r'lobby_entry_\d+/(name|mine)$', path)
+            or re.search(r'lobby_tag_\d+/label$', path))
+        if widget.get('type') == 'text' and code_filled:
+            filled += 1
+            assert widget.get('text') is None and widget.get('text_id') is None, path
+    assert filled > 8
+
+
 def test_retired_lobby_roster_is_gone():
     """The K12 roster replaced the eleven-row lobby list and its button column."""
     names = {w.get('name').rsplit('/', 1)[-1] for path in (MENUS / 'xbox').glob('*.xml')
