@@ -1057,6 +1057,10 @@ probe('foveation-scale-probe', ['port/ios/tests/foveation_scale_probe.c'],
 # Enter VR on Apple Vision Pro: the stereo mode it gives, and the controller's chord
 probe('stereo-entry-probe', ['port/ios/tests/stereo_entry_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '-Iport/linux/src', '-Iport/ios/host'])
+# Apple Vision Pro's launch: opening the space and parking the window wait for the settle,
+# which runs what waited exactly once, and closing the theater drops what still waits
+probe('launch-gate-probe', ['port/ios/tests/launch_gate_probe.c', 'port/ios/host/host_launch_gate.c'],
+    flags=['-O2', '-fsanitize=address,undefined', '-Iport/ios/host'])
 # head-tracked stereo's look: the world holds still in the room while the head pans, and
 # the right stick's turn (the probe includes port/linux/game/stereo.c)
 probe('stereo-head-probe', ['port/ios/tests/stereo_head_probe.c', 'port/ios/host/host_stereo_head.c'],

@@ -1,13 +1,14 @@
-"""visionOS: the immersive space never opens and the game's window is never put away before the first level is ready.
+"""visionOS: the immersive space never opens and the game's window is never put away before the launch settles.
 
 The class: the main thread blocked for seconds on visionOS while the immersive space is the app's only scene, which
-the system answers by killing the app for an unresponsive scene. A map's first load blocks the main thread (the
-guest runs there), so opening the space or parking the launch window before that load finishes kills the app at
-launch. Both actions pass one gate, `launch_unsettled_defer`, which holds them until `host_theater_launch_settled`
-runs; the guest signals that through `host_level_ready` at the end of every map load.
+the system answers by killing the app for an unresponsive scene. The first map load blocks the main thread (the guest
+runs there), so opening the space or parking the launch window before it finishes kills the app at launch. Both
+actions pass one gate, `launch_unsettled_defer`, built on the pure-C `host_launch_gate`, whose behavior (defer before
+the settle, run once after it, nothing after a cancel) is proved by the compiled `launch-gate-probe` in
+`tools/ios_test.py`. These checks hold the wiring around it: both actions ask the gate first, the first ready presented
+frame and a render replay settle the launch, the waiting work runs on a later main-queue turn, and leaving VR drops it.
 """
 from pathlib import Path
-import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,31 +16,34 @@ sys.path.insert(0, str(ROOT / "tools"))
 from probekit import source as probe_source  # noqa: E402
 
 THEATER = "port/ios/host/host_theater.m"
-HOST_MAIN = "port/ios/host/host_main.m"
-MAIN = "source/main/main.c"
+DISPATCH = "port/ios/host/host_gpu_dispatch.c"
+REPLAY = "port/ios/host/host_render_replay.c"
+IOS_TEST = ROOT / "tools/ios_test.py"
 GATE = "launch_unsettled_defer"
 GATED = ("space_open", "window_park")
 SETTLE = "host_theater_launch_settled"
 
 
-def first_call(path, name):
-    names = probe_source.called_names(probe_source.body(path, name))
-    return names[0] if names else None
+def gate_first(text, name):
+    """`name` asks the gate before it calls anything else (the main-thread hop aside)."""
+    names = [called for called in probe_source.called_names(probe_source.body_in(text, name, THEATER))
+             if called != "host_main_sync"]
+    return bool(names) and names[0] == GATE
 
 
-def settled_writers(text):
-    """The functions in `text` that set the launch-settled mark."""
-    masked = probe_source.mask(text)
-    writers = set()
-    for name, start, _, end in probe_source.definitions(text):
-        if re.search(r"\blaunch_settled\s*=(?!=)", masked[start:end]):
-            writers.add(name)
-    return writers
+def settle_body(text):
+    return probe_source.mask(probe_source.body_in(text, SETTLE, THEATER), strings=False)
 
 
-def test_space_open_and_window_park_start_at_the_one_gate():
+def test_space_open_and_window_park_ask_the_one_gate_first():
+    text = probe_source.read(THEATER)
     for name in GATED:
-        assert first_call(THEATER, name) == GATE, f"{name} must ask {GATE} before anything else"
+        assert gate_first(text, name), f"{name} must ask {GATE} before anything else"
+
+
+def test_the_gate_is_the_probed_c_gate():
+    assert "host_launch_gate_defer" in probe_source.body(THEATER, GATE), \
+        f"{GATE} must defer through host_launch_gate, which launch-gate-probe exercises"
 
 
 def test_only_space_open_asks_swift_for_the_space():
@@ -49,21 +53,42 @@ def test_only_space_open_asks_swift_for_the_space():
     assert callers == ["space_open"], f"the space opens only through space_open, not {callers}"
 
 
-def test_only_the_settle_hook_sets_the_mark():
-    assert settled_writers(probe_source.read(THEATER)) == {SETTLE}
+def test_the_settle_runs_the_waiting_work_on_a_later_main_queue_turn():
+    body = settle_body(probe_source.read(THEATER))
+    assert probe_source.calls_in_order(body, "dispatch_async(dispatch_get_main_queue()", "host_launch_gate_settle",
+                                       "space_open", "window_park"), \
+        f"{SETTLE} must settle the gate inside dispatch_async on the main queue, then open the space and park"
+    assert "host_main_sync" not in body, f"{SETTLE} must never run the waiting work inline"
 
 
-def test_every_map_load_tells_the_host_its_level_is_ready():
-    probe_source.assert_reaches(MAIN, "main_new_map", "host_level_ready")
-    probe_source.assert_reaches(HOST_MAIN, "host_level_ready", SETTLE)
-    imports = (ROOT / "port/runtime/host_imports.list").read_text().split()
-    assert "host_level_ready" in imports, "the guest image cannot reach a host hook missing from host_imports.list"
+def test_the_first_ready_presented_frame_settles_the_launch():
+    probe_source.assert_reaches(DISPATCH, "data_updates_presented", SETTLE)
+
+
+def test_a_render_replay_settles_before_it_holds_the_main_thread():
+    assert probe_source.calls_in_order(probe_source.body(REPLAY, "host_render_replay"), SETTLE, "gpu_replay_run")
+
+
+def test_leaving_vr_drops_what_waited():
+    probe_source.assert_reaches(THEATER, "host_theater_close", "host_launch_gate_cancel")
+
+
+def test_the_gate_probe_runs():
+    text = IOS_TEST.read_text()
+    assert "'launch-gate-probe'" in text and "port/ios/host/host_launch_gate.c" in text
 
 
 def test_the_guards_catch_their_mutations():
-    with probe_source.mutating(THEATER, "if (launch_unsettled_defer(&launch_deferred_open", "if (0 && (&launch_deferred_open"):
-        assert first_call(THEATER, "space_open") != GATE
     text = probe_source.read(THEATER)
-    stray = probe_source.mutated(text, "static void window_unpark(void)\n{",
-                                 "static void window_unpark(void)\n{\n\tlaunch_settled = YES;")
-    assert settled_writers(stray) == {SETTLE, "window_unpark"}
+    skipped = probe_source.mutated(text, "if (launch_unsettled_defer(HOST_LAUNCH_PARK", "if (0 && (HOST_LAUNCH_PARK")
+    assert not gate_first(skipped, "window_park")
+    inline = probe_source.mutated(text, "dispatch_async(dispatch_get_main_queue(), ^{\n\t\tunsigned run",
+                                  "host_main_sync(^{\n\t\tunsigned run")
+    assert "dispatch_async(dispatch_get_main_queue()" not in settle_body(inline)
+    with probe_source.mutating(DISPATCH, "        host_theater_launch_settled();\n", "\n"):
+        try:
+            probe_source.assert_reaches(DISPATCH, "data_updates_presented", SETTLE)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("dropping the settle from data_updates_presented went unnoticed")
