@@ -1612,3 +1612,17 @@ def test_default_time_limit_covers_a_slow_host_for_scripted_input():
     assert mac_run.default_time_limit(short) == 150.0
     other = argparse.Namespace(exit_after=200.0, set=["debug.test_input='bot:x'"])
     assert mac_run.default_time_limit(other) == 320.0
+
+
+def test_touch_family_runs_get_a_finger_unless_they_script_one():
+    """the class: a run forcing the touch glyph family must reach the game with a finger, or every touch-only element
+    gated on `ui_pointer_is_finger` (BACK chevron, sliders, dropdowns) is missing from its shots"""
+    touch = ['debug.controller_glyph_family="touch"']
+    launch = mac_run.simulator_launch_environment(touch, {"PATH": "/bin"})
+    assert launch[mac_run.POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_TAP
+    assert launch["PATH"] == "/bin"
+    own = {mac_run.POINTER_SCRIPT_VARIABLE: "90 drag 0.5 0.7 0.5 0.3"}
+    assert mac_run.simulator_launch_environment(touch, own) == own
+    for family in ("xbox", "keyboard", "mouse+keyboard"):
+        settings = [f'debug.controller_glyph_family="{family}"']
+        assert mac_run.POINTER_SCRIPT_VARIABLE not in mac_run.simulator_launch_environment(settings, {})

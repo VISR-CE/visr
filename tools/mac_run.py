@@ -1149,6 +1149,30 @@ def default_time_limit(args):
     return limit
 
 
+# A forced touch glyph family draws the touch legends, but the game counts the pointer as a finger only once one has
+# touched the window (`ui_pointer_is_finger`), and the BACK chevron, slider and dropdown paths wait for that. A simulator
+# run has no finger, so a run that forces the touch family gets the capture sweep's tap (all_menus.py `TOUCH_SCRIPT`):
+# one tap at a spot no screen kind uses, left of the lists and below the chevron. A run that sets its own
+# HALO_MENU_POINTER_SCRIPT keeps it.
+TOUCH_FAMILY_TAP = "60 tap 0.060 0.700"
+POINTER_SCRIPT_VARIABLE = "SIMCTL_CHILD_HALO_MENU_POINTER_SCRIPT"
+
+
+def forces_touch_family(settings):
+    """True when the --set items force the touch glyph family"""
+    return any(str(item).replace(" ", "") in ('debug.controller_glyph_family="touch"', "debug.controller_glyph_family='touch'")
+               for item in settings)
+
+
+def simulator_launch_environment(settings, environment):
+    """the environment `simctl launch` runs with: `environment`, plus the touch-family tap when the run forces the touch
+    family and sets no pointer script of its own"""
+    launch = dict(environment)
+    if forces_touch_family(settings) and POINTER_SCRIPT_VARIABLE not in launch:
+        launch[POINTER_SCRIPT_VARIABLE] = TOUCH_FAMILY_TAP
+    return launch
+
+
 def simulator_pattern(udid):
     """a pgrep -f pattern matching the game's executable in simulator udid"""
     # (a simulator in a custom device set, `simctl --set`, runs from that set's folder: .../<set>/<udid>/data/..., not CoreSimulator/Devices;
@@ -1181,7 +1205,8 @@ def run_simulator(args):
         documents.mkdir(parents=True, exist_ok=True)
         run_command("cp", "-c", "-R", args.maps, documents / "maps")
     prepare(args, documents)
-    run_command("xcrun", "simctl", "launch", udid, bundle_id, stdout=subprocess.DEVNULL)
+    run_command("xcrun", "simctl", "launch", udid, bundle_id, stdout=subprocess.DEVNULL,
+                env=simulator_launch_environment(args.set, os.environ))
     if not wait_for(lambda: simulator_running(udid), 60):
         collect(documents, args.out)
         sys.exit(f"the game did not start in simulator {udid} within 60 seconds; logs are in {args.out}")
