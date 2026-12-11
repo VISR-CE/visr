@@ -97,6 +97,18 @@ int main(void) {
     current_font=227; cell_definition.bounds.x1=30;
     wcscpy(text, L"WWWW");
     ui_widget_port_text_ellipsize(&box, text, 32); assert(current_font == 227);
+    /* a widget placed in a slot narrower than its definition fits the slot and still ends in a visible ellipsis;
+    a slot wider than the definition, or none (0), keeps the definition's width */
+    cell_definition.bounds.x1=33; cell_definition.horizontal_offset=2;
+    wcscpy(text, L"WWWW");
+    ui_widget_port_text_ellipsize_within(&box, text, 32, 24);
+    assert(!wcscmp(text, L"W..."));
+    wcscpy(text, L"WWWW");
+    ui_widget_port_text_ellipsize_within(&box, text, 32, 100);
+    assert(!wcscmp(text, L"WW..."));
+    wcscpy(text, L"WWWW");
+    ui_widget_port_text_ellipsize_within(&box, text, 32, 0);
+    assert(!wcscmp(text, L"WW..."));
     return 0;
 }
 '''
