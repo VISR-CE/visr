@@ -181,6 +181,11 @@ void ui_widget_port_text_ellipsize(
 	struct widget_instance *widget,
 	wchar_t *text,
 	short capacity);
+void ui_widget_port_text_ellipsize_within(
+	struct widget_instance *widget,
+	wchar_t *text,
+	short capacity,
+	short limit);
 void ui_widget_delete(
 	struct widget_instance *widget);
 void ui_widgets_close_all(

@@ -6046,6 +6046,13 @@ short ui_widget_port_font_text_width(long font_index, void const *text)
 font's metrics and glyph table so a cut name ends visibly in an ellipsis. */
 void ui_widget_port_text_ellipsize(struct widget_instance *widget, wchar_t *text, short capacity)
 {
+	ui_widget_port_text_ellipsize_within(widget, text, capacity, 0);
+}
+
+/* the same, for a widget placed in a narrower slot than its definition: the text fits within `limit` pixels when
+that is positive and smaller than the definition's width */
+void ui_widget_port_text_ellipsize_within(struct widget_instance *widget, wchar_t *text, short capacity, short limit)
+{
 	struct ui_widget_definition *definition;
 	wchar_t const *suffix;
 	long old_font;
@@ -6059,6 +6066,8 @@ void ui_widget_port_text_ellipsize(struct widget_instance *widget, wchar_t *text
 	/* draw_unicode_string requires a glyph to end strictly before x1, and the last dot of the suffix was clipped at
 	the edge (rows showed ".." for "..."), so keep a 3 pixel margin. */
 	width = definition->bounds.x1 - definition->bounds.x0 - definition->horizontal_offset - 1 - 3;
+	if (limit > 0 && limit - 1 - 3 < width)
+		width = limit - 1 - 3;
 	old_font = draw_string_get_font();
 	draw_string_set_font(definition->text_font.index);
 	draw_string_set_format(NONE, 0, 0);
