@@ -2059,7 +2059,7 @@ def lobby_layout(root):
                 child(element, entry + '/' + leaf, x=g.K12_ENTRY_INSET, y=1)
                 widget(root, entry + '/' + leaf, type='text', font=r'ui\large_ui', color=color,
                        width=entry_width - 2 * g.K12_ENTRY_INSET, height=22)
-    # tags: HOST plus P1-P4 (local players); pointers: one per side, beside the first own entry
+    # tags: P1-P4 (this device's players, when it has several); pointers: one per side, beside the first own entry
     for index in range(g.K12_TAG_POOL):
         tag = base + f'/lobby_tag_{index}'
         child(lobby_list, tag, x=0, y=0)

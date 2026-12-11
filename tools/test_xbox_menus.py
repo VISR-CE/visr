@@ -1329,7 +1329,10 @@ def test_lobby_own_entry_draws_no_outline():
         assert len(bitmap.findall('frame')) == 2, bitmap.get('name')
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
     body = probe_source.body_in(source, 'lobby_entry_place', 'menu_functions.c')
-    assert re.search(r'current_frame_index = state == _lobby_entry_own \? _lobby_entry_plain : state', body), body
+    assert re.search(r'current_frame_index = frame;', body), body
+    # the retired own-row state (it drew an outline) stays gone: an entry is plain or ghost
+    assert '_lobby_entry_own' not in source
+    assert re.search(r'_lobby_entry_plain,\s*_lobby_entry_ghost,\s*NUMBER_OF_LOBBY_ENTRY_FRAMES', source)
     import ast
     art = (ROOT / 'tools/browser_assets.py').read_text()
     entry = next(ast.get_source_segment(art, node) for node in ast.parse(art).body
@@ -1351,6 +1354,8 @@ def test_lobby_tags_only_name_this_devices_players():
     sys.path.insert(0, str(ROOT / 'tools'))
     import menu_geometry
     assert menu_geometry.K12_TAG_POOL == 4
+    # sized for the two-character P1-P4 (44 was HOST's width)
+    assert menu_geometry.K12_TAG_WIDTH == 34
     root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
     tags = {w.get('name').rsplit('/', 1)[-1] for w in root.iter('widget')
             if re.search(r'lobby_tag_\d+$', w.get('name') or '')}

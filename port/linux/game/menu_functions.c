@@ -6759,11 +6759,7 @@ enum
 	/* the entry bitmap's frames */
 	_lobby_entry_plain,
 	_lobby_entry_ghost,
-	NUMBER_OF_LOBBY_ENTRY_FRAMES,
-
-	/* this machine's player: the plain frame (no outline, which would read as a focus moving between players), its
-	name white */
-	_lobby_entry_own = NUMBER_OF_LOBBY_ENTRY_FRAMES
+	NUMBER_OF_LOBBY_ENTRY_FRAMES
 };
 
 /* the entry pools, one per entry width (xbox_menus.py defines each at its width, so an entry's frame and text take
@@ -6806,9 +6802,11 @@ static void lobby_entries_hide(struct widget_instance *list, short const *used)
 }
 
 /* puts the width's pool's next entry (used counts each pool's placed entries) at x, y (the screen's 640x480), in the
-state, with the text (cut to fit) */
-static void lobby_entry_place(struct widget_instance *list, short *used, short x, short y, short width, short state,
-	wchar_t const *text)
+frame, with the text (cut to fit); own: this machine's player, whose name is white (in the plain frame: an outline
+would read as a focus moving between players). A text widget's color is its definition's, so the white name is the
+entry's second text child, like a chip's selected caption */
+static void lobby_entry_place(struct widget_instance *list, short *used, short x, short y, short width, short frame,
+	boolean own, wchar_t const *text)
 {
 	wchar_t shown[ROW_TEXT_LENGTH];
 	struct widget_instance *entry, *name, *mine;
@@ -6820,7 +6818,7 @@ static void lobby_entry_place(struct widget_instance *list, short *used, short x
 		return;
 	entry->horizontal_offset = x;
 	entry->vertical_offset = y;
-	entry->animation.current_frame_index = state == _lobby_entry_own ? _lobby_entry_plain : state;
+	entry->animation.current_frame_index = frame;
 	visible_set(entry, TRUE);
 	name = named(entry, "name", 0);
 	mine = named(entry, "mine", 0);
@@ -6829,10 +6827,10 @@ static void lobby_entry_place(struct widget_instance *list, short *used, short x
 	if (name)
 		ui_widget_port_text_ellipsize_within(name, shown, (short)NUMBEROF(shown),
 			(short)(width - 2 * MENU_K12_ENTRY_INSET));
-	text_set(name, state == _lobby_entry_own ? L"" : shown);
-	text_set(mine, state == _lobby_entry_own ? shown : L"");
-	visible_set(name, state != _lobby_entry_own);
-	visible_set(mine, state == _lobby_entry_own);
+	text_set(name, own ? L"" : shown);
+	text_set(mine, own ? shown : L"");
+	visible_set(name, !own);
+	visible_set(mine, own);
 }
 
 /* a panel's nth entry's place and width: one wide column up to 8 entries, then two narrow ones, filled down first
@@ -6940,7 +6938,7 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		lobby_entry_cell(teams, panel_x, count, placed[team]++, &x, &y, &width);
 		ustrncpy(name, player->name, NUMBEROF(name) - 1);
 		name[NUMBEROF(name) - 1] = 0;
-		lobby_entry_place(list, used, x, y, width, own ? _lobby_entry_own : _lobby_entry_plain, name);
+		lobby_entry_place(list, used, x, y, width, _lobby_entry_plain, own, name);
 		if (!own)
 			continue;
 		if (local_count >= 2 && tags < MENU_K12_TAG_POOL)
@@ -6967,7 +6965,7 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		short x, y, width;
 
 		lobby_entry_cell(teams, MENU_K12_RED_X, (short)(team_count[0] + 1), placed[0]++, &x, &y, &width);
-		lobby_entry_place(list, used, x, y, width, _lobby_entry_ghost, L"Press START to join");
+		lobby_entry_place(list, used, x, y, width, _lobby_entry_ghost, FALSE, L"Press START to join");
 	}
 	lobby_entries_hide(list, used);
 	for (; tags < MENU_K12_TAG_POOL; tags++)
