@@ -2,7 +2,7 @@
 from pathlib import Path
 import subprocess
 
-from probekit import cc
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,3 +59,15 @@ int main(void)
     executable = tmp_path / "photo-capture-gate"
     cc.build([probe], output=executable, std="c99", extra_warnings=True, port_stubs=True)
     subprocess.run([str(executable)], check=True)
+
+
+def test_scripted_runs_decide_the_refresh_in_one_place():
+    # Class: a scripted launch (runner, test input, screenshots, a replay) started the map picture tour behind the
+    # frames it measured. The guest decides it once, through config_scripted_run() (the C harness above runs it both
+    # ways); the hosts' begin_refresh carries no gate of its own, and nothing reads HALO_RUNNER for it directly.
+    render = "port/linux/src/map_pictures_render.c"
+    assert "config_scripted_run" in source.called_names(source.body(render, "map_pictures_render_update"))
+    assert "HALO_RUNNER" not in source.mask(source.read(render), strings=False)
+    for host in ("port/ios/host/host_import.m", "port/macos/host_macos_import.m"):
+        called = source.called_names(source.body(host, "host_map_pictures_begin_refresh"))
+        assert not {"getenv", "config_scripted_run", "host_texture_measured_run"} & set(called), host

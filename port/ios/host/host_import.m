@@ -553,10 +553,6 @@ int host_map_pictures_import_stage(void) { return atomic_load(&pictures_pending)
 int host_map_pictures_begin_refresh(void) {
     __block int started=0;
     if(!pictures_supported())return 0;
-    /* a measured run (screenshots, a fixed timestep, a benchmark, a replay) never starts the picture tour: it would load
-       maps behind the frames being measured or captured, like the other background texture work */
-    const char *measured=host_texture_measured_run();
-    if(measured){host_logf(HOST_LOG_INFO,"Map refresh not started: measured run (%s)",measured);return 0;}
     host_main_sync(^{
         if(atomic_load(&pictures_pending)){started=1;return;}
         if(!import_documents.length)return;

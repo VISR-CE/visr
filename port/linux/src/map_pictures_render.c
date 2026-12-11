@@ -520,9 +520,10 @@ void map_pictures_render_update(void)
 			/* no import stage and no development switch: after the menu is up, a launch with a stale or
 			missing picture starts the stage itself (STATE_SCAN) */
 			render.index = 0;
-			/* a benchmark suite owns map loading for its whole run */
+			/* a benchmark suite owns map loading for its whole run; any other scripted run (a runner launch,
+			test input, screenshots, a fixed timestep, a replay) skips the tour unless debug.map_pictures_scan asks */
 			render.state = (config_string("debug.benchmark_suite")[0] ||
-				(getenv("HALO_RUNNER") && !config_boolean("debug.map_pictures_scan"))) ? STATE_DONE : STATE_SCAN;
+				(config_scripted_run() && !config_boolean("debug.map_pictures_scan"))) ? STATE_DONE : STATE_SCAN;
 			return;
 		}
 		start_run(time);
