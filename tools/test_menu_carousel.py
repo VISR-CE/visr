@@ -292,7 +292,10 @@ def test_carousel_production_integration():
         PREAMBLE,
         source[start:end],
         STUBS,
-        "enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD };",
+        # the focus kinds are the header's own; every list here is the data's plain kind (no focus=)
+        probe_source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", "HALO_MENU_FOCUS_ENTRY"),
+        "struct halo_menu_meta { unsigned char focus; };",
+        "static struct halo_menu_meta const *pc_menu_meta(long tag) { static struct halo_menu_meta const none; (void)tag; return &none; }",
         probe_source.function_in(source, "ui_widget_port_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_focus_item", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_child_draws_focus", "ui_widget.c"),

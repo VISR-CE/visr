@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 from unittest import SkipTest
 
-from probekit import cc
+from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,7 +57,7 @@ struct widget_instance {
 };
 struct ui_widget_definition { int unused; };
 static int pointer_controls;
-enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP, HALO_MENU_FOCUS_ENTRY };
+__FOCUS_KINDS__
 struct halo_menu_meta { unsigned char focus; };
 static struct halo_menu_meta metas[2] = { { 0 }, { HALO_MENU_FOCUS_ENTRY } };
 static struct halo_menu_meta const *pc_menu_meta(long tag) { return &metas[tag]; }
@@ -110,7 +110,8 @@ int main(void) {
     return 0;
 }
 '''
-    program = harness.replace("__PIECES__", "\n".join(re.sub(r"static __inline ", "static ", piece) for piece in pieces))
+    focus_kinds = probe_source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", "HALO_MENU_FOCUS_ENTRY")
+    program = harness.replace("__FOCUS_KINDS__", focus_kinds).replace("__PIECES__", "\n".join(re.sub(r"static __inline ", "static ", piece) for piece in pieces))
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
@@ -131,6 +132,5 @@ def test_focus_entry_lists_are_declared_lists_without_help_or_panel():
                 assert widget.get("focus") == "entry", (path.name, widget.get("name"))
                 assert widget.get("panel") is None, (path.name, widget.get("name"))
                 declared.append(widget.get("name"))  # none yet; the lobby roster is the first
-    assert '{ "focus", &widget.focus }' in (ROOT / "port/linux/src/menu_files.c").read_text()
-    tags = (ROOT / "port/linux/game/menu_tags.c").read_text()
-    assert "HALO_MENU_FOCUS_ENTRY" in tags and '"entry"' in tags
+    assert probe_source.reach_contains(ROOT / "port/linux/src/menu_files.c", "read_widget", '"focus"')
+    assert probe_source.reach_contains(ROOT / "port/linux/game/menu_tags.c", "widget_build", "HALO_MENU_FOCUS_ENTRY")

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 from probekit import cc
+from probekit import source as probe_source
 from test_menu_cancel import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -518,7 +519,11 @@ def test_the_graphics_rows_follow_the_mode(tmp_path):
         'static void graphics_rows_show('))
     functions = block((ROOT / 'port/linux/src/menu_files.c').read_text(), 'long halo_menus_utf16(') + '\n' + functions
     # (menu_functions.c's declaration of the engine's focus rule, compiled below from ui_widget.c)
-    functions = ('enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP };\n'
+    # (the focus kinds are the header's own; the settings lists are the data's plain kind, no focus=)
+    functions = (probe_source.enumeration(ROOT / 'port/linux/include/halo_menu_meta.h', 'HALO_MENU_FOCUS_ENTRY') + '\n'
+                 'struct halo_menu_meta { unsigned char focus; };\n'
+                 'static struct halo_menu_meta const *pc_menu_meta(long tag) '
+                 '{ static struct halo_menu_meta const none; (void)tag; return &none; }\n'
                  'int ui_widget_port_draws_focus(enum halo_menu_focus_item item, int focused);\n' + functions)
     ui = (ROOT / 'source/interface/ui_widget.c').read_text()
     # (the lists draw their focus only for a controller or a mouse: 0, no pointer)
