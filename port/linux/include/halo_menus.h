@@ -124,8 +124,9 @@ struct halo_menu_widget
 	/* a chip row (chip_row=): the widget its Down leaves to, by name (its content, or the chip row under it); a
 	member of one (chip="tab N", the tabs of group N, from 0 at the left, or chip="action"); and the panel role
 	(panel="detail": the panel showing the chosen item); a part of a counted chip (chip_part=, enum
-	halo_menu_chip_part's names in lowercase: caption, caption_selected, ...) */
-	char const *chip_row, *chip, *panel, *chip_part;
+	halo_menu_chip_part's names in lowercase: caption, caption_selected, ...); what a column list's children draw
+	focus as (focus="entry": entries that neither a help box nor a side panel follows, no focus on touch) */
+	char const *chip_row, *chip, *panel, *chip_part, *focus;
 	char const *edits_profile;  /* edits_profile="true": this screen changes the active profile (SETTINGS asks for one first) */
 	/* a glyph or caption the reader made from a screen's <bar> <action>: the action's slot and scope (enum
 	halo_menu_slot and halo_menu_scope, halo_menu_meta.h; 0: not a bar's) */

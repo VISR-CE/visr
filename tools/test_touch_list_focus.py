@@ -5,6 +5,8 @@ touch, as on every other input, so a touch player sees which row the panel descr
 list draws its focus (selected frame, white text) on every input, at any depth (a row's text inside a row), and the
 list keeps its focused child. A carousel card is the exception: no focus outline while the last input is touch, and
 the list updaters ask the list for its kind (`ui_list_focus_item`), so they draw a carousel's cards as the carousel does.
+A list whose data declares its children entries (focus="entry", read through `pc_menu_meta`: a list that neither a
+help box nor a side panel follows) draws no focus on touch either, through the same rule.
 """
 
 from pathlib import Path
@@ -50,11 +52,15 @@ enum { _ui_widget_type_container, _ui_widget_type_text_box, _ui_widget_type_spin
 struct widget_instance {
     struct widget_instance *parent, *child, *next, *focused_child;
     short type;
+    long definition_tag_index;
     struct { short current_frame_index, number_of_sprite_frames; } animation;
 };
 struct ui_widget_definition { int unused; };
 static int pointer_controls;
-enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD };
+enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP, HALO_MENU_FOCUS_ENTRY };
+struct halo_menu_meta { unsigned char focus; };
+static struct halo_menu_meta metas[2] = { { 0 }, { HALO_MENU_FOCUS_ENTRY } };
+static struct halo_menu_meta const *pc_menu_meta(long tag) { return &metas[tag]; }
 static int halo_menu_pointer_controls(void) { return pointer_controls; }
 static boolean carousel;
 static boolean ui_widget_is_carousel(struct widget_instance *widget) { (void)widget; return carousel; }
@@ -93,6 +99,13 @@ int main(void) {
         assert(row[1].animation.current_frame_index == (pointer_controls != 2));
         assert(row[0].animation.current_frame_index == 0);
         carousel = FALSE;
+        /* a list the data marks focus="entry": its entries as the rule says, rows elsewhere */
+        list.definition_tag_index = 1;
+        list.type = _ui_widget_type_column_list;
+        column_list_update(&list, &definition);
+        assert(row[1].animation.current_frame_index == (pointer_controls != 2));
+        assert(row[0].animation.current_frame_index == 0);
+        list.definition_tag_index = 0;
     }
     return 0;
 }
@@ -104,3 +117,20 @@ int main(void) {
         probe.write_text(program)
         cc.build([probe], output=binary, options=["-O1"])
         subprocess.run([str(binary)], check=True)
+
+
+def test_focus_entry_lists_are_declared_lists_without_help_or_panel():
+    """focus="entry" is data: a list declares it, the loader reads it and menu_tags.c accepts it only on a column list,
+    so a list's kind never comes from its name"""
+    import xml.etree.ElementTree as ET
+    menus = ROOT / "port/assets/menus/xbox"
+    declared = []
+    for path in sorted(menus.glob("*.xml")):
+        for widget in ET.parse(path).getroot().iter("widget"):
+            if widget.get("focus") is not None:
+                assert widget.get("focus") == "entry", (path.name, widget.get("name"))
+                assert widget.get("panel") is None, (path.name, widget.get("name"))
+                declared.append(widget.get("name"))  # none yet; the lobby roster is the first
+    assert '{ "focus", &widget.focus }' in (ROOT / "port/linux/src/menu_files.c").read_text()
+    tags = (ROOT / "port/linux/game/menu_tags.c").read_text()
+    assert "HALO_MENU_FOCUS_ENTRY" in tags and '"entry"' in tags

@@ -530,7 +530,7 @@ static struct
 	struct menu_patch_index *patch_indices;
 	long patch_index_count;
 	/* what the menus' data says of a widget, by tag (halo_menu_meta.h): a standard tall row (row="tall", and the
-	map's rows a patch made tall), a list's window of rows (visible_rows=) */
+	map's rows a patch made tall), a list's window of rows (visible_rows=), what a list's children draw focus as (focus=) */
 	struct halo_menu_meta *meta;
 	long meta_count;
 	boolean loaded;
@@ -1663,6 +1663,18 @@ static void *widget_build(long widget_index)
 
 			if (meta)
 				meta->edits_profile = TRUE;
+		}
+	}
+	if (source->focus)
+	{
+		if (definition->type != _widget_type_column_list || strcmp(source->focus, "entry"))
+			problem(source->file, source->line, "focus is entry, for a column list, or not given:", source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->focus = HALO_MENU_FOCUS_ENTRY;
 		}
 	}
 	reference_clear(&definition->list_header_bitmap, BITMAP_GROUP_TAG);

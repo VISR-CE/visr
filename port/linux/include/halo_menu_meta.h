@@ -63,13 +63,15 @@ enum halo_menu_typing
 
 /* what draws focus, for the one focus rule (ui_widget.c's ui_widget_port_draws_focus). On touch, focus draws only
 where other content follows it: a row of a list (its selected frame, white text, plasma; a help box or a side panel
-follows it) draws it on every input, touch too; a carousel card, a map tile and a chip of a chip row draw none on
-touch (a chip already shows its selection, by its white caption) */
+follows it) draws it on every input, touch too; a carousel card, a map tile, a chip of a chip row and an entry of a
+list that neither a help box nor a side panel follows (focus="entry" on the list: the lobby roster) draw none on touch
+(a chip already shows its selection, by its white caption) */
 enum halo_menu_focus_item
 {
 	HALO_MENU_FOCUS_ROW,
 	HALO_MENU_FOCUS_CARD,
-	HALO_MENU_FOCUS_CHIP
+	HALO_MENU_FOCUS_CHIP,
+	HALO_MENU_FOCUS_ENTRY
 };
 
 /* a member of a chip row (chip=): a tab of one of its groups, which a group's one selected tab is, or an action,
@@ -122,6 +124,7 @@ struct halo_menu_meta
 	unsigned char panel;       /* enum halo_menu_panel */
 	unsigned char back;        /* enum halo_menu_back: where a screen's back action goes */
 	unsigned char edits_profile; /* the screen edits the active profile (edits_profile="true") */
+	unsigned char focus;       /* enum halo_menu_focus_item: what a list's children draw focus as (focus=; 0: rows) */
 };
 
 /* the record of a tag; one of nothing (every field 0, its tag, title_strings and chip_row NONE) for a tag the menus say nothing of, so a

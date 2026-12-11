@@ -5846,8 +5846,9 @@ static __inline real widget_instance_get_cumulative_alpha_modifier(
 
 /* port: the one rule for drawing focus (a row's selected frame, white text, the plasma, a card's outline): whether a
 focused item of a kind (halo_menu_meta.h) draws as focused. A list's rows draw their focus on every input, touch
-too, so a touch player sees which row the panel describes. A carousel card draws no focus outline while the last
-input is touch: a finger does not move focus and a tap acts on the card it lands on. Every place that draws focus
+too, so a touch player sees which row the panel describes. A carousel card, and an entry of a list that neither a
+help box nor a side panel follows (focus="entry"), draws no focus while the last input is touch: a finger does not
+move focus and a tap acts on the item it lands on. Every place that draws focus
 asks this (ui_list_child_draws_focus for a list's child, the carousel's cards, and the port's own lists in
 menu_functions.c); tools/test_focus_draw_rule.py fails on one that does not. */
 int ui_widget_port_draws_focus(
@@ -5857,12 +5858,16 @@ int ui_widget_port_draws_focus(
 	return focused && (item == HALO_MENU_FOCUS_ROW || halo_menu_pointer_controls() != 2);
 }
 
-/* port: the kind of item a list's children are (halo_menu_meta.h): a carousel's are cards, any other list's rows.
-The list updaters and the carousel both ask this, so one widget never has two rules. */
+/* port: the kind of item a list's children are (halo_menu_meta.h): a carousel's are cards, a list the data marks
+(focus=) its kind, any other list's rows. The list updaters and the carousel both ask this, so one widget never has
+two rules. */
 static enum halo_menu_focus_item ui_list_focus_item(
 	struct widget_instance *list)
 {
-	return ui_widget_is_carousel(list) ? HALO_MENU_FOCUS_CARD : HALO_MENU_FOCUS_ROW;
+	if (ui_widget_is_carousel(list))
+		return HALO_MENU_FOCUS_CARD;
+	return pc_menu_meta(list->definition_tag_index)->focus == HALO_MENU_FOCUS_ENTRY ? HALO_MENU_FOCUS_ENTRY :
+		HALO_MENU_FOCUS_ROW;
 }
 
 /* port: whether a list draws its child as focused (ui_widget_port_draws_focus) */
