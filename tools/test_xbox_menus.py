@@ -1330,9 +1330,10 @@ def test_lobby_own_entry_draws_no_outline():
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
     body = probe_source.body_in(source, 'lobby_entry_place', 'menu_functions.c')
     assert re.search(r'current_frame_index = state == _lobby_entry_own \? _lobby_entry_plain : state', body), body
+    import ast
     art = (ROOT / 'tools/browser_assets.py').read_text()
-    entry = art[art.index('def lobby_entry('):]
-    entry = entry[:entry.index('\ndef ', 1)]
+    entry = next(ast.get_source_segment(art, node) for node in ast.parse(art).body
+                 if isinstance(node, ast.FunctionDef) and node.name == 'lobby_entry')
     assert 'FOCUS' not in entry, entry
 
 
@@ -1346,7 +1347,10 @@ def test_lobby_tags_only_name_this_devices_players():
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
     assert 'L"HOST"' not in source
     assert 'host_tagged' not in source
-    assert re.search(r'#define MENU_K12_TAG_POOL\s+4\b', (ROOT / 'port/linux/include/menu_geometry.h').read_text())
+    # menu_geometry.py generates menu_geometry.h (its --check keeps the two equal)
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import menu_geometry
+    assert menu_geometry.K12_TAG_POOL == 4
     root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
     tags = {w.get('name').rsplit('/', 1)[-1] for w in root.iter('widget')
             if re.search(r'lobby_tag_\d+$', w.get('name') or '')}
@@ -1362,7 +1366,7 @@ def test_lobby_status_addresses_the_readers_role():
     import re
     from probekit import source as probe_source
     body = probe_source.body_in((ROOT / 'port/linux/game/menu_functions.c').read_text(), 'lobby_update', 'menu_functions.c')
-    assert re.search(r'boolean host = global_network_game_server_get\(\) != NULL;', body)
+    assert re.search(r'\bhost = global_network_game_server_get\(\) != NULL;', body)
     assert re.search(r'game->machine_count < 2 \? L"Waiting for players" :\s*'
                      r'host \? L"Ready to start" : L"Waiting for the host"', body)
 
