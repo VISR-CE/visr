@@ -4807,6 +4807,11 @@ void halo_ui_pointer_feedback(int kind)
 {
 	(void)kind;
 }
+
+/* no host here to tell that gameplay ended */
+void halo_ui_pointer_gameplay_end(void)
+{
+}
 #endif
 
 /* takes up the display's shape and resolution, or the window's, if they
