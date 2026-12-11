@@ -1153,8 +1153,8 @@ def default_time_limit(args):
 # touched the window (`ui_pointer_is_finger`), and the BACK chevron, slider and dropdown paths wait for that. A run with
 # no finger (a simulator, the native app under a script) that forces the touch family therefore gets one tap at a spot no
 # screen kind uses, left of the lists and below the chevron, on menu frame EARLY_POINTER_FRAME: a sequence shot lands
-# on frame 30, so a later tap misses the shots before it. The capture sweep (step-tools menu-capture all_menus.py)
-# imports these constants for its own pointer scripts. A run that sets its own HALO_MENU_POINTER_SCRIPT keeps it.
+# on frame 30, so a later tap misses the shots before it. The menu capture sweep imports these constants for its own
+# pointer scripts. A run that sets its own HALO_MENU_POINTER_SCRIPT keeps it.
 MENU_EMPTY_SPOT = "0.060 0.700"
 EARLY_POINTER_FRAME = 8
 TOUCH_FAMILY_TAP = f"{EARLY_POINTER_FRAME} tap {MENU_EMPTY_SPOT}"
