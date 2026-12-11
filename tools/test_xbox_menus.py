@@ -2368,8 +2368,17 @@ def test_dialog_touch_buttons_sit_inside_their_dialog_box():
         for c in modal.findall('child'):
             if c.get('widget').endswith(('/a_butn', '/b_butn')):
                 assert px <= int(c.get('x')) and int(c.get('x')) + gen.DIALOG_SLOT_MIN <= px + pw
-    widgets = {w.get('name'): w for path in (MENUS / 'xbox').glob('*.xml') for w in ET.parse(path).iter('widget')}
-    assert widgets['xbox/error/error_text_box'].get('bitmap') == 'xbox/bitmaps/alert_bkd'
+
+
+def test_shared_error_widgets_all_have_a_parent():
+    """Class: a retired dialog leaves its parts behind (the PC error panel's 280-wide text box outlived it).
+
+    Every non-screen widget under xbox/error/ in the shared document must be some widget's child."""
+    referenced = {c.get('widget') for path in (MENUS / 'xbox').glob('*.xml') for c in ET.parse(path).iter('child')}
+    shared = ET.parse(MENUS / 'xbox/multiplayer.shared.xml').getroot()
+    orphans = [w.get('name') for w in shared.iter('widget') if w.get('name', '').startswith('xbox/error/')
+               and not w.get('name').endswith('_fullscreen') and w.get('name') not in referenced]
+    assert not orphans, orphans
 
 
 def test_panel_frames_fit_their_panels():

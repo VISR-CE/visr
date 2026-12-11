@@ -2993,7 +2993,9 @@ def generate(assets=MENUS):
                 if stale is not None:
                     shared.remove(stale)
     # The PC's error panel was the retired table's own dialog; the engine's error screens above replace it.
-    shared.remove(shared.find("widget[@name='xbox/error/error_modal']"))
+    # Its text box, button bar and OK button had no other parent, so they go with it.
+    for name in ('error_modal', 'error_text_box', 'error_modal_button_bar', 'error_modal_button_ok'):
+        shared.remove(shared.find(f"widget[@name='xbox/error/{name}']"))
     documents['main_menu.settings_select.multiplayer_setup.item_options_edit.port.xml'] = item_options_document(
         assets, names)
     documents['main_menu.settings_select.multiplayer_setup.player_options_edit.port.xml'] = item_options_document(
