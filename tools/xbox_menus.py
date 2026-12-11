@@ -2011,6 +2011,8 @@ def lobby_layout(root):
     small = r'ui\small_ui'
     screens = {w.get('name'): w for w in root.findall('widget')}
     lobby_screen, lobby_list = screens[base + '/lobby_screen'], screens[base + '/lobby_list']
+    # The roster's entries: no help box or side panel follows them, so they draw no focus on touch (focus=, D5).
+    lobby_list.set('focus', 'entry')
     preview_screen, preview_list = screens[base + '/preview_screen'], screens[base + '/preview_list']
     lobby_bitmap(root, 'strip', g.K12_WIDTH, g.K12_STRIP_HEIGHT, (('strip', 0),))
     lobby_bitmap(root, 'team_panel', g.K12_TEAM_WIDTH, g.K12_PANEL_HEIGHT, (('team_panel', 0),))

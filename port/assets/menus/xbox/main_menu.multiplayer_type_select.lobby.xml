@@ -21,7 +21,7 @@
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/header_lobby" controller="1" left="35" top="11" width="512" height="64" bitmap="xbox/main_menu/multiplayer_type_select/lobby/header_lobby">
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_list" type="column_list" width="640" height="480" flags="no_focused_child">
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_list" type="column_list" width="640" height="480" flags="no_focused_child" focus="entry">
 		<data input="net splitscreen prejoin players" />
 		<data input="port lobby update" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_strip" x="24" y="78" />
