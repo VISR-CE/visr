@@ -1362,6 +1362,23 @@ def test_lobby_tags_only_name_this_devices_players():
     assert tags == {f'lobby_tag_{index}' for index in range(4)}, tags
 
 
+def test_menu_messages_are_whole_and_written_once():
+    """Bug class: player-visible text assembled or copied in ways a string catalog cannot hold.
+
+    An English plural built by a suffix ("machine%s" with "s") cannot be translated; a message
+    copied into two places drifts ("Connected to the host. ..." vs "...: waiting ..."); a
+    message naming an input ("Press START") breaks on every other input (rule S10).
+    """
+    import re
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    assert not re.search(r'L""\s*:\s*L"s"|L"s"\s*:\s*L""', source)
+    for name in ('HOST_GAME_WAIT_TEXT', 'NETWORK_VERSION_INCOMPATIBLE_FORMAT'):
+        literal = re.search(r'#define %s (L"[^"]*")' % name, source).group(1)
+        assert source.count(literal) == 1, name
+        assert source.count(name) >= 3, name
+    assert 'Press START' not in source
+
+
 def test_lobby_status_addresses_the_readers_role():
     """Bug class: a status line addressed to the wrong role.
 

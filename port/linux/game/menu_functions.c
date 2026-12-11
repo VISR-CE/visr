@@ -2553,6 +2553,11 @@ longest password */
 /* the lobby's panel's lines (the gametype, the players, the countdown, the
 invite) */
 #define LOBBY_TEXT_LENGTH (ROW_TEXT_LENGTH * 4)
+/* Player-visible messages shown from more than one place: one copy each so they cannot drift apart. */
+#define HOST_GAME_WAIT_TEXT L"Connected to the host. Waiting for its game..."
+#define NETWORK_VERSION_INCOMPATIBLE_FORMAT L"Network version %u is not compatible with this build"
+/* The other-version state `debug.direct_link_state` 3 shows without a host (screenshots only). */
+#define DIRECT_LINK_STATE_PREVIEW_VERSION 40u
 
 enum
 {
@@ -4037,7 +4042,7 @@ static void direct_link_status(wchar_t *text, short size, int stage, int seconds
 		usnprintf(text, size - 1, L"Found the host. Connecting directly... (%d s)", seconds);
 		break;
 	case P2P_JOIN_CONNECTED:
-		usnprintf(text, size - 1, L"Connected to the host. Waiting for its game...");
+		usnprintf(text, size - 1, L"%s", HOST_GAME_WAIT_TEXT);
 		break;
 	case P2P_JOIN_NO_SERVER:
 		usnprintf(text, size - 1, L"Couldn't reach the matchmaking servers. Check your connection.");
@@ -6122,7 +6127,7 @@ static enum halo_direct_link_step direct_link_step(wchar_t *text, short size, st
 		else if (forced == 2)
 			direct_link_status(text, size, P2P_JOIN_NOT_FOUND, 0, 0);
 		else
-			usnprintf(text, size - 1, L"Network version %u is not compatible with this build", 40u);
+			usnprintf(text, size - 1, NETWORK_VERSION_INCOMPATIBLE_FORMAT, DIRECT_LINK_STATE_PREVIEW_VERSION);
 		text[size - 1] = 0;
 		return forced == 1 ? HALO_DIRECT_LINK_WAIT : forced == 2 ? HALO_DIRECT_LINK_FAILED : HALO_DIRECT_LINK_BLOCKED;
 	}
@@ -6154,7 +6159,7 @@ static enum halo_direct_link_step direct_link_step(wchar_t *text, short size, st
 			if (reason)
 				usnprintf(text, size - 1, L"%hs", reason);
 			else
-				usnprintf(text, size - 1, L"Network version %u is not compatible with this build",
+				usnprintf(text, size - 1, NETWORK_VERSION_INCOMPATIBLE_FORMAT,
 					network_game_client_advertised_game_version(global_network_game_client_get(), game));
 		}
 		break;
@@ -7023,7 +7028,7 @@ static void lobby_update(struct widget_instance *list)
 		visible_set(named(list, "lobby_pointer_left", 0), FALSE);
 		visible_set(named(list, "lobby_pointer_right", 0), FALSE);
 		visible_set(named(list, "lobby_code", 0), FALSE);
-		text_set(named(list, "lobby_status", 0), L"Connected to the host: waiting for its game...");
+		text_set(named(list, "lobby_status", 0), HOST_GAME_WAIT_TEXT);
 		return;
 	}
 	for (index = 0; index < 4; index++)
@@ -7144,9 +7149,9 @@ static void preview_update(struct widget_instance *list)
 		usnprintf(text, NUMBEROF(text) - 1, L"%s · %s", type, map);
 		text[NUMBEROF(text) - 1] = 0;
 		text_set_length(named(list, "preview_mode", 0), text, LOBBY_TEXT_LENGTH);
-		usnprintf(text, NUMBEROF(text) - 1, L"%d of %d players, on %d machine%s",
+		usnprintf(text, NUMBEROF(text) - 1, L"%d of %d players, on %d %s",
 			game->player_count, game->maximum_player_count, game->machine_count,
-			game->machine_count == 1 ? L"" : L"s");
+			game->machine_count == 1 ? L"machine" : L"machines");
 		text[NUMBEROF(text) - 1] = 0;
 		text_set_length(named(list, "preview_rules", 0), text, LOBBY_TEXT_LENGTH);
 		usnprintf(text, NUMBEROF(text) - 1, L"%s",
