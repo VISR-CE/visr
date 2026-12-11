@@ -58,7 +58,6 @@ void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float 
 #include "host_config.h"
 #include "metal_compile_calls.h"
 #include "presenter_prepare.h"
-#include "host_theater.h"
 
 #define SLOTS 5
 #define MOST_HZ 120.0f /* a 240 Hz display gave drawables at 120 */

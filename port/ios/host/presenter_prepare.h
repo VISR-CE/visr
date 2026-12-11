@@ -98,6 +98,9 @@ static inline void presenter_formats_parse(const char *text, struct presenter_fo
 #import <Metal/Metal.h>
 #include "host.h"
 #include "metal_compile_calls.h"
+/* gpu_metal.m: 1 while shaders and pipelines compile off the game thread
+(display.async_shaders), when the presenters build theirs on a worker too */
+int gpu_metal_async_compiles(void);
 
 /* The formats the app asks the Compositor's layer for (Theater.swift, through host_theater_layer_formats), and so
 the ones the launch builds for. What was kept from the last layer is only for a system that does not offer these.
