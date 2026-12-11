@@ -2031,15 +2031,15 @@ def lobby_layout(root):
         child(element, base + f'/lobby_{team}_square', x=g.K12_SQUARE_INSET, y=square_top)
         widget(root, base + f'/lobby_{team}_square', width=g.K12_SQUARE, height=g.K12_SQUARE,
                bitmap='xbox/lobby/' + square)
-        child(element, base + f'/lobby_{team}_title', x=g.K12_TITLE_INSET, y=(g.K12_HEADER_HEIGHT - 22) // 2)
+        child(element, base + f'/lobby_{team}_title', x=g.K12_TITLE_INSET, y=(g.K12_HEADER_HEIGHT - g.K12_TITLE_HEIGHT) // 2)
         widget(root, base + f'/lobby_{team}_title', type='text', font=r'ui\large_ui',
-               color=TEXT_WHITE, width=g.K12_TEAM_WIDTH - g.K12_TITLE_INSET - g.K12_RULE_INSET, height=22)
+               color=TEXT_WHITE, width=g.K12_TEAM_WIDTH - g.K12_TITLE_INSET - g.K12_RULE_INSET, height=g.K12_TITLE_HEIGHT)
     panel = base + '/lobby_ffa_panel'
     child(lobby_list, panel, x=g.K12_LEFT, y=g.K12_PANEL_TOP)
     element = widget(root, panel, width=g.K12_WIDTH, height=g.K12_PANEL_HEIGHT, bitmap='xbox/lobby/ffa_panel')
-    child(element, base + '/lobby_ffa_title', x=g.K12_SQUARE_INSET, y=(g.K12_HEADER_HEIGHT - 22) // 2)
+    child(element, base + '/lobby_ffa_title', x=g.K12_SQUARE_INSET, y=(g.K12_HEADER_HEIGHT - g.K12_TITLE_HEIGHT) // 2)
     widget(root, base + '/lobby_ffa_title', type='text', font=r'ui\large_ui', color=TEXT_WHITE,
-           width=g.K12_WIDTH - 2 * g.K12_SQUARE_INSET, height=22)
+           width=g.K12_WIDTH - 2 * g.K12_SQUARE_INSET, height=g.K12_TITLE_HEIGHT)
     # the entry pools, one per width and each defined at it: C places each entry (horizontal/vertical offset) and
     # picks its state's frame; an entry's name is blue for other devices' players and white for this device's (one
     # of the two is empty)
@@ -2050,15 +2050,15 @@ def lobby_layout(root):
             element = widget(root, entry, width=entry_width, height=g.K12_ENTRY_HEIGHT,
                              bitmap=f'xbox/lobby/entry_{entry_width}')
             for leaf, color in (('name', BLUE), ('mine', TEXT_WHITE)):
-                child(element, entry + '/' + leaf, x=g.K12_ENTRY_INSET, y=1)
+                child(element, entry + '/' + leaf, x=g.K12_ENTRY_INSET, y=g.K12_ENTRY_TEXT_Y)
                 widget(root, entry + '/' + leaf, type='text', font=r'ui\large_ui', color=color,
-                       width=entry_width - 2 * g.K12_ENTRY_INSET, height=22)
+                       width=entry_width - 2 * g.K12_ENTRY_INSET, height=g.K12_ENTRY_TEXT_HEIGHT)
     # tags: P1-P4 (this device's players, when it has several); pointers: one per side, beside the first own entry
     for index in range(g.K12_TAG_POOL):
         tag = base + f'/lobby_tag_{index}'
         child(lobby_list, tag, x=0, y=0)
         element = widget(root, tag, width=g.K12_TAG_WIDTH, height=g.K12_TAG_HEIGHT, bitmap='xbox/lobby/tag')
-        child(element, tag + '/label', x=0, y=-2)
+        child(element, tag + '/label', x=0, y=g.K12_TAG_LABEL_Y)
         widget(root, tag + '/label', type='text', font=small, color=TEXT_WHITE, align='center',
                width=g.K12_TAG_WIDTH, height=g.K12_LINE_HEIGHT)
     for side in ('left', 'right'):
