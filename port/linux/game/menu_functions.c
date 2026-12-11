@@ -4629,13 +4629,15 @@ static boolean lobby_browser_select(struct widget_instance *widget, short contro
 static boolean browser_initialize(struct widget_instance *screen, struct event_record *event,
 	boolean *widget_deleted)
 {
-	char const *const titles[] = { "header_internet", "header_lan", "header_direct_link", "header_server_browser" };
+	/* (the disc's mode titles this screen no longer shows: it is only the server browser) */
+	char const *const retired_titles[] = { "header_internet", "header_lan", "header_direct_link" };
 	char const *const unused[] = { "op_browser_mode", "join_game_button_update" };
 	short index;
 
 	server_browser_initialize(screen);
-	for (index = 0; index < NUMBEROF(titles); index++)
-		visible_set(named(screen, titles[index], 0), !strcmp(titles[index], "header_server_browser"));
+	for (index = 0; index < NUMBEROF(retired_titles); index++)
+		visible_set(named(screen, retired_titles[index], 0), FALSE);
+	visible_set(named(screen, "header_server_browser", 0), TRUE);
 	for (index = 0; index < NUMBEROF(unused); index++)
 		visible_set(named(screen, unused[index], 0), FALSE);
 	{
@@ -8754,7 +8756,7 @@ static void invite_jump(struct widget_instance *screen)
 	player_spawn_count = 1;
 	player_ui_reset_single_player_local_player_controllers();
 	/* (already there: the screen's update takes the invite) */
-	if (!strstr(screen->name, "code_screen"))
+	if (screen->definition_tag_index != tag_loaded('DeLa', CODE_NAME))
 		ui_widget_port_open(screen, CODE_NAME, &deleted);
 }
 

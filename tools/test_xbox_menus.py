@@ -1379,6 +1379,20 @@ def test_menu_messages_are_whole_and_written_once():
     assert 'Press START' not in source
 
 
+def test_menu_code_never_identifies_a_screen_by_its_name():
+    """Bug class: a screen recognized by matching its tag name as text.
+
+    `strstr(screen->name, "code_screen")` decided whether the invite already showed the code
+    screen, and `browser_initialize` compared the title widgets' names to pick one to show.
+    A renamed tag or a second screen with a similar name breaks both silently; the definition
+    tag (`tag_loaded('DeLa', ...)`) or a fixed list of widget names says the same thing exactly.
+    """
+    import re
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    assert not re.search(r'\b(?:strstr|strn?cmp|strcasecmp)\(\s*(?:screen|root|parent)->name\b', source)
+    assert "tag_loaded('DeLa', CODE_NAME)" in source
+
+
 def test_lobby_status_addresses_the_readers_role():
     """Bug class: a status line addressed to the wrong role.
 
