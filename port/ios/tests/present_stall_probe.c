@@ -21,6 +21,32 @@ static int failures;
 #define MS 1000000ull
 #define LIMIT (2000 * MS)
 
+/* the host's watchdog (host_present_stall.c) over present_stall.h, with times in milliseconds */
+struct sim {
+	uint32_t count;
+	uint64_t previous;
+	int steady;
+	struct present_stall state;
+};
+
+static void sim_present(struct sim *sim, unsigned long long t)
+{
+	sim->count = present_stall_count(sim->previous, t * MS, sim->count, LIMIT);
+	sim->previous = t * MS;
+}
+
+static void sim_steady(struct sim *sim, int steady)
+{
+	sim->steady = steady;
+	if (!steady)
+		sim->count = 0;
+}
+
+static uint64_t sim_check(struct sim *sim, unsigned long long t)
+{
+	return present_stall_check(&sim->state, t * MS, sim->previous, !present_stall_armed(sim->steady, sim->count), LIMIT);
+}
+
 int main(void)
 {
 	/* nothing has presented yet: launch and loading never count as a stall */
@@ -68,13 +94,13 @@ int main(void)
 	CHECK(present_stall_count(1000 * MS, 3000 * MS, 7, LIMIT) == 1);
 	CHECK(present_stall_count(1000 * MS, 999 * MS, 7, LIMIT) == 1);
 
-	/* armed only during gameplay after enough regular presents */
+	/* armed only while presents are steady (not a map load or movie) after enough regular presents */
 	CHECK(!present_stall_armed(1, PRESENT_STALL_ARM_PRESENTS - 1));
 	CHECK(present_stall_armed(1, PRESENT_STALL_ARM_PRESENTS));
 	CHECK(!present_stall_armed(0, 100000));
 
 	/* a 10 s load after gameplay: the first present after it restarts the run, so the watchdog stays
-	disarmed until gameplay has presented regularly again */
+	disarmed until frames have presented regularly again */
 	{
 		uint32_t count = 0;
 		uint64_t previous = 0;
@@ -86,6 +112,52 @@ int main(void)
 		CHECK(present_stall_armed(1, count));
 		count = present_stall_count(previous, 12000 * MS, count, LIMIT);
 		CHECK(!present_stall_armed(1, count));
+	}
+
+	/* the Duo freeze: gameplay, then the pause menu (still steady: menus and pause present every frame,
+	and pausing does not restart the run), then presents stop. The stall is reported, in the pause menu
+	and after unpausing alike, as host_present_stall.c's check would see it every 500 ms */
+	for (int unpause = 0; unpause <= 1; unpause++)
+	{
+		struct sim sim = {0};
+		uint64_t reported = 0;
+		unsigned long long t = 1000;
+
+		sim_steady(&sim, 1);
+		for (; t <= 2000; t += 16)
+			sim_present(&sim, t);
+		/* pause: the menus come up; the steady hint does not change */
+		for (; t <= 3000; t += 16)
+			sim_present(&sim, t);
+		if (unpause)
+			for (; t <= 3100; t += 16)
+				sim_present(&sim, t);
+		for (unsigned long long c = 500; c <= 8000; c += 500)
+		{
+			uint64_t stalled = sim_check(&sim, c);
+			if (stalled && !reported)
+				reported = c;
+		}
+		CHECK(reported != 0);
+		CHECK(reported <= t + 2000 + 500);
+	}
+
+	/* a map load (steady 0, presents continuing under the loading bar) never reports, and the run starts
+	over afterward, so the first steady frames do not arm the watchdog */
+	{
+		struct sim sim = {0};
+		unsigned long long t = 1000;
+
+		sim_steady(&sim, 1);
+		for (; t <= 2000; t += 16)
+			sim_present(&sim, t);
+		sim_steady(&sim, 0);
+		for (unsigned long long c = 2500; c <= 9000; c += 500)
+			CHECK(sim_check(&sim, c) == 0);
+		sim_steady(&sim, 1);
+		sim_present(&sim, 9000);
+		CHECK(!present_stall_armed(sim.steady, sim.count));
+		CHECK(sim_check(&sim, 12000) == 0);
 	}
 
 	if (failures)

@@ -1,6 +1,6 @@
 """The present stall watchdog: the check (`present_stall.h`) reports once per foreground stall, never before the
-first frame, never for time spent in the background and never before gameplay has presented regularly (so loads
-and dialogs stay quiet); its evidence reaches the crash log's file and walks across the guest's arena stack."""
+first frame, never for time spent in the background and never before frames have presented regularly (so loads
+and movies stay quiet); its evidence reaches the crash log's file and walks across the guest's arena stack."""
 import pathlib
 import re
 import tempfile

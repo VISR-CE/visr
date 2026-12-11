@@ -3113,7 +3113,7 @@
         "present_stall_ms": {
           "type": "integer",
           "default": 2000,
-          "description": "Milliseconds without a presented frame during gameplay before ios-runtime.log gets one set of stack frames from the game thread and the main thread. Checked only on iPhone and iPad (not Vision Pro or Mac Catalyst), and only while gameplay is presenting regularly: map loads, menus, dialogs and movies do not count (0 turns the check off).",
+          "description": "Milliseconds without a presented frame before ios-runtime.log gets one set of stack frames from the game thread and the main thread. Checked only on iPhone and iPad (not Vision Pro, Apple TV, Mac Catalyst or the native Mac app), and only while frames are presenting regularly: gameplay, menus and pause count; map loads, movies and time in the background do not (0 turns the check off).",
           "x-environment": "HALO_PRESENT_STALL_MS",
           "x-environment-style": "value",
           "x-platforms": [

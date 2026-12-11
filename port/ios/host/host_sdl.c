@@ -125,6 +125,7 @@ static void menu_pointer_hint(void *userdata, const char *name, const char *old_
 static void menu_pointer_event(const SDL_Event *event, int real_motion);
 static void menu_pointer_sync(void);
 static void touch_gameplay_hint(void *userdata, const char *name, const char *old_value, const char *value);
+static void present_steady_hint(void *userdata, const char *name, const char *old_value, const char *value);
 
 int host_sdl_init(uint32_t flags)
 {
@@ -135,6 +136,7 @@ int host_sdl_init(uint32_t flags)
 		hinted = 1;
 		SDL_AddHintCallback("VISR_MENU_ACTIVE", menu_pointer_hint, NULL);
 		SDL_AddHintCallback("VISR_TOUCH_GAMEPLAY", touch_gameplay_hint, NULL);
+		SDL_AddHintCallback("VISR_PRESENT_STEADY", present_steady_hint, NULL);
 	}
 	return SDL_Init((SDL_InitFlags)flags);
 }
@@ -1629,7 +1631,16 @@ static void touch_gameplay_hint(void *userdata, const char *name, const char *ol
 	(void)name;
 	(void)old_value;
 	atomic_store(&touch_gameplay_hinted, gameplay);
-	host_present_stall_gameplay(gameplay);
+}
+
+/* the guest publishes VISR_PRESENT_STEADY while frames present steadily (not during map loads or movies); the
+present-stall watchdog arms only then */
+static void present_steady_hint(void *userdata, const char *name, const char *old_value, const char *value)
+{
+	(void)userdata;
+	(void)name;
+	(void)old_value;
+	host_present_stall_steady(value && (value[0] == '1' || !SDL_strcasecmp(value, "true")));
 }
 
 static void touch_gameplay_main(void *context)

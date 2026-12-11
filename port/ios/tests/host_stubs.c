@@ -1174,11 +1174,11 @@ __attribute__((weak)) void host_present_dither_set(int on)
 __attribute__((weak)) void host_present_input_update(void)
 { }
 #endif
-__attribute__((weak)) void host_present_stall_gameplay(int gameplay)
-{ }
 __attribute__((weak)) void host_present_stall_install(void)
 { }
 __attribute__((weak)) void host_present_stall_note(void)
+{ }
+__attribute__((weak)) void host_present_stall_steady(int steady)
 { }
 #if (defined(__OBJC__) && !HALO_NATIVE_MAC)
 __attribute__((weak)) UIWindow * host_present_window(void)

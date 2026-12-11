@@ -4639,12 +4639,21 @@ static int touch_gameplay = -1;
 /* A map load is starting: gameplay ends before the game thread blocks in the load (no update runs
 then), so the host does not take the load for gameplay (its touch controls, its present-stall
 watchdog), and the next update sends gameplay again. */
+/* frames present steadily (gameplay, menus and pause alike) except during map loads and movies; the host's
+present-stall watchdog arms only then */
+static int present_steady = -1;
+
 void halo_ui_pointer_gameplay_end(void)
 {
 	if (touch_gameplay != 0)
 	{
 		touch_gameplay = 0;
 		host_sdl_set_hint("VISR_TOUCH_GAMEPLAY", "0");
+	}
+	if (present_steady != 0)
+	{
+		present_steady = 0;
+		host_sdl_set_hint("VISR_PRESENT_STEADY", "0");
 	}
 }
 
@@ -4676,6 +4685,15 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 		{
 			touch_gameplay = gameplay;
 			host_sdl_set_hint("VISR_TOUCH_GAMEPLAY", gameplay ? "1" : "0");
+		}
+	}
+	{
+		int steady = !halo_touch_overlay_covered();
+
+		if (steady != present_steady)
+		{
+			present_steady = steady;
+			host_sdl_set_hint("VISR_PRESENT_STEADY", steady ? "1" : "0");
 		}
 	}
 	ui_mouse_hold_update(menus_active);

@@ -2,12 +2,11 @@
 #include <stdint.h>
 
 /* When a frame-present stall gets reported (host_present_stall.c). The watchdog is armed only while
-gameplay is presenting regularly: the guest says a map is running with nothing over it (no menu,
-pause, dialog, movie, loading bar or cutscene; a map load ends it before the load starts), and at
-least PRESENT_STALL_ARM_PRESENTS presents have come with no gap of limit or longer between them. A
-stall is then a stretch of at least limit nanoseconds with no present; time disarmed (also in the
-background or in an offscreen benchmark) restarts it. Each stall is reported once; a present after
-the report ends it. */
+frames are presenting steadily: the guest says no map load or movie is under way (gameplay, menus and
+pause all count; a map load ends it before the load starts), and at least PRESENT_STALL_ARM_PRESENTS
+presents have come with no gap of limit or longer between them. A stall is then a stretch of at least
+limit nanoseconds with no present; time disarmed (also in the background or in an offscreen
+benchmark) restarts it. Each stall is reported once; a present after the report ends it. */
 #define PRESENT_STALL_CHECK_NS (500ull * 1000 * 1000)
 #define PRESENT_STALL_ARM_PRESENTS 30
 
@@ -25,10 +24,10 @@ static inline uint32_t present_stall_count(uint64_t previous, uint64_t now, uint
     return count < UINT32_MAX ? count + 1 : count;
 }
 
-/* whether a stall may be reported: gameplay is up and presents have been regular */
-static inline int present_stall_armed(int gameplay, uint32_t count)
+/* whether a stall may be reported: no map load or movie is under way and presents have been regular */
+static inline int present_stall_armed(int steady, uint32_t count)
 {
-    return gameplay && count >= PRESENT_STALL_ARM_PRESENTS;
+    return steady && count >= PRESENT_STALL_ARM_PRESENTS;
 }
 
 /* now and last_present are monotonic nanoseconds (0 = never presented); quiet is nonzero while the

@@ -21,7 +21,7 @@
 
 static _Atomic uint64_t last_present;
 static _Atomic uint32_t present_count;   /* the run of regular presents (present_stall_count) */
-static _Atomic int gameplay;
+static _Atomic int steady;   /* the guest's VISR_PRESENT_STEADY hint */
 static pthread_t game_thread, main_thread;
 static _Atomic int main_known;   /* set once the main queue has run note_main */
 static dispatch_source_t timer;
@@ -35,13 +35,19 @@ void host_present_stall_note(void)
     uint64_t now = now_ns();
     uint64_t previous = atomic_exchange_explicit(&last_present, now, memory_order_relaxed);
     uint32_t count = atomic_load_explicit(&present_count, memory_order_relaxed);
-    atomic_store_explicit(&present_count, present_stall_count(previous, now, count, limit_ns),
-                          memory_order_relaxed);
+    /* a compare-and-swap, so a reset from host_present_stall_steady between the load and the store is
+       not overwritten: the loop retries from 0 */
+    while (!atomic_compare_exchange_weak_explicit(&present_count, &count,
+                                                  present_stall_count(previous, now, count, limit_ns),
+                                                  memory_order_relaxed, memory_order_relaxed)) {
+    }
 }
 
-void host_present_stall_gameplay(int value)
+void host_present_stall_steady(int value)
 {
-    atomic_store(&gameplay, value != 0);
+    atomic_store(&steady, value != 0);
+    /* a map load or movie restarts the run, so the watchdog stays disarmed until presents are regular
+       again; menus and pause do not end it */
     if (!value) atomic_store_explicit(&present_count, 0, memory_order_relaxed);
 }
 
@@ -68,13 +74,13 @@ static void note_main(void *context)
 static void check(void *context)
 {
     (void)context;
-    int armed = present_stall_armed(atomic_load(&gameplay),
+    int armed = present_stall_armed(atomic_load(&steady),
                                     atomic_load_explicit(&present_count, memory_order_relaxed));
     int quiet = !armed || host_lifecycle_in_background() || host_benchmark_offscreen_active();
     uint64_t last = atomic_load_explicit(&last_present, memory_order_relaxed);
     uint64_t stalled = present_stall_check(&state, now_ns(), last, quiet, limit_ns);
     if (!stalled) return;
-    host_logf(HOST_LOG_INFO, "present stall: no frame presented for %llu ms during gameplay",
+    host_logf(HOST_LOG_INFO, "present stall: no frame presented for %llu ms",
               (unsigned long long)(stalled / 1000000));
     pthread_kill(game_thread, PRESENT_STALL_SIGNAL);
     if (atomic_load(&main_known) && !pthread_equal(main_thread, game_thread))
@@ -109,6 +115,6 @@ void host_present_stall_install(void)
 
 void host_present_stall_install(void) {}
 void host_present_stall_note(void) {}
-void host_present_stall_gameplay(int gameplay) { (void)gameplay; }
+void host_present_stall_steady(int steady) { (void)steady; }
 
 #endif
