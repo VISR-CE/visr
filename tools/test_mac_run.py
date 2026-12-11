@@ -1622,11 +1622,21 @@ def test_touch_family_runs_get_a_finger_unless_they_script_one():
     assert launch[mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_TAP
     assert launch["PATH"] == "/bin"
     own = {mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE: "90 drag 0.5 0.7 0.5 0.3"}
-    assert mac_run.simulator_launch_environment(touch, own) == own
+    assert mac_run.simulator_launch_environment(touch, own) == {**own, mac_run.SIMULATOR_RUNNER_VARIABLE: "1"}
     assert mac_run.simulator_launch_environment(["debug.controller_glyph_family = 'touch'"], {})
     for family in ("xbox", "keyboard", "mouse+keyboard"):
         settings = [f'debug.controller_glyph_family="{family}"']
         assert mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE not in mac_run.simulator_launch_environment(settings, {})
+
+
+def test_runner_launches_mark_the_game_as_a_scripted_run(tmp_path):
+    """the class: every runner launch, simulator or Mac app, sets HALO_RUNNER, so the game's scripted-run decisions
+    (`config_scripted_run`: no map-picture tour, no first-launch prompts) hold for both"""
+    for settings in ([], ['debug.controller_glyph_family="touch"']):
+        assert mac_run.simulator_launch_environment(settings, {})[mac_run.SIMULATOR_RUNNER_VARIABLE] == "1"
+    assert mac_run.SIMULATOR_RUNNER_VARIABLE == "SIMCTL_CHILD_HALO_RUNNER"
+    command = mac_run.native_command(Path("/b/VISR.app"), tmp_path / "data", tmp_path / "out", {})
+    assert "HALO_RUNNER=1" in command
 
 
 def test_touch_family_tap_lands_before_the_first_sequence_shot():

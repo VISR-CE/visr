@@ -1160,6 +1160,7 @@ EARLY_POINTER_FRAME = 8
 TOUCH_FAMILY_TAP = f"{EARLY_POINTER_FRAME} tap {MENU_EMPTY_SPOT}"
 POINTER_SCRIPT_VARIABLE = "HALO_MENU_POINTER_SCRIPT"
 SIMULATOR_POINTER_SCRIPT_VARIABLE = "SIMCTL_CHILD_" + POINTER_SCRIPT_VARIABLE
+SIMULATOR_RUNNER_VARIABLE = "SIMCTL_CHILD_HALO_RUNNER"
 
 
 def set_value(settings, key, default=None):
@@ -1187,8 +1188,11 @@ def pointer_script_environment(settings, environment, variable):
 
 
 def simulator_launch_environment(settings, environment):
-    """the environment `simctl launch` runs with (simctl passes SIMCTL_CHILD_ variables to the game)"""
-    return pointer_script_environment(settings, environment, SIMULATOR_POINTER_SCRIPT_VARIABLE)
+    """the environment `simctl launch` runs with (simctl passes SIMCTL_CHILD_ variables to the game): HALO_RUNNER
+    marks the launch as a scripted run, as `native_command` does for the Mac app"""
+    launch = pointer_script_environment(settings, environment, SIMULATOR_POINTER_SCRIPT_VARIABLE)
+    launch[SIMULATOR_RUNNER_VARIABLE] = "1"
+    return launch
 
 
 def native_launch_environment(settings, inherited, environment):
