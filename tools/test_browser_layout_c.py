@@ -371,7 +371,7 @@ def test_browser_controller_navigation(tmp_path):
 typedef int boolean;
 #define TRUE 1
 #define FALSE 0
-enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP };
+/* FOCUS KINDS */
 static int ui_widget_port_draws_focus(enum halo_menu_focus_item kind, int focused) { (void)kind; return focused; } /* fake: a controller's (the touch rule is tools/test_chip_rows.py's) */
 #define NONE -1
 #define MAX(a,b) ((a)>(b)?(a):(b))
@@ -605,7 +605,8 @@ int main(void)
 }
 """
     probe, binary = tmp_path / "browser_navigation.c", tmp_path / "browser_navigation"
-    probe.write_text(harness.replace("/* PRODUCTION */", production))
+    focus_kinds = probe_source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", "HALO_MENU_FOCUS_CHIP")
+    probe.write_text(harness.replace("/* FOCUS KINDS */", focus_kinds).replace("/* PRODUCTION */", production))
     cc.build([probe], output=binary, std="c11", extra_warnings=True, port_stubs=True,
              includes=[ROOT / "port/runtime/include"])
     subprocess.run([str(binary)], check=True)

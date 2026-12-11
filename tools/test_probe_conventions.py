@@ -29,6 +29,10 @@ The class: about 170 test files each built their probes with their own compiler 
   it may have none. These
   break on a refactor that keeps the behavior, and are replaced by behavior probes as they break.
 
+- Rule F: no Python file under `tools/` writes out the enumerator list of `enum halo_menu_focus_item`; probes read
+  it from `port/linux/include/halo_menu_meta.h` with `probekit.source.enumeration`, because a hand copy goes stale
+  when a focus kind is added.
+
 Rules 3a and 3b lint every Python file under `tools/` except `probekit/source.py`; `legacy/source_exempt.txt` names
 the detector and the tests of `probekit.source` themselves, with reasons.
 
@@ -654,3 +658,36 @@ def test_rule_s_a_probes_string_fake_does_not_stand_in_for_a_typed_read():
     never consulted: such a probe fakes the typed reader too, or takes PROBE_CONFIG_STRINGS (probe_config.h)"""
     stranded = stub_lint.stranded_string_fakes()
     assert not stranded, 'these probes fake the string reader for a typed setting:\n' + '\n'.join(stranded)
+
+
+# Rule F: an enumerator list written out in a Python file: a brace that opens on two or more HALO_MENU_FOCUS_
+# names separated by commas (an initializer naming one focus kind is not a copy of the enum)
+HAND_COPIED_FOCUS_ENUM = re.compile(r'\{\s*HALO_MENU_FOCUS_\w+\s*(?:=[^,{}]*)?,\s*HALO_MENU_FOCUS_\w+')
+
+
+def hand_copied_focus_enums(files):
+    """each file that writes out `enum halo_menu_focus_item` itself, with the line it starts on"""
+    found = {}
+    for name, path in files.items():
+        text = path.read_text(errors='replace')
+        lines = [text.count('\n', 0, match.start()) + 1 for match in HAND_COPIED_FOCUS_ENUM.finditer(text)]
+        if lines:
+            found[name] = lines
+    return found
+
+
+def test_rule_f_probes_read_the_focus_kinds_from_the_header():
+    found = hand_copied_focus_enums(source_linted_files())
+    assert not found, ('these files write out the HALO_MENU_FOCUS_ enum themselves; read it with '
+                       'probekit.source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", member): '
+                       f'{found}')
+
+
+def test_negative_control_rule_f_sees_a_hand_copy_and_accepts_a_read(tmp_path):
+    copied = tmp_path / 'test_copied.py'
+    copied.write_text('HARNESS = """\nenum halo_menu_focus_item {\n\tHALO_MENU_FOCUS_NONE,\n'
+                      '\tHALO_MENU_FOCUS_ROW,\n};\n"""\n')
+    read = tmp_path / 'test_read.py'
+    read.write_text('kinds = source.enumeration(HEADER, "HALO_MENU_FOCUS_ROW")\n'
+                    'HARNESS = "/* FOCUS KINDS */ int k = HALO_MENU_FOCUS_ROW;"\n')
+    assert hand_copied_focus_enums({'test_copied.py': copied, 'test_read.py': read}) == {'test_copied.py': [2]}
