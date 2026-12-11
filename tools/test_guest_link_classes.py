@@ -12,27 +12,28 @@ that nothing in the guest defines (the host imports in port/runtime/host_imports
 import re
 
 from tools import linux_build
-from tools.test_linux_build_classes import CONFIG, DIRECTIVE, KEYWORDS, LITERAL, ROOT, blank_comments
+from tools.probekit import source
+from tools.test_linux_build_classes import CONFIG, DIRECTIVE, LITERAL, ROOT, blank_comments
 
 GUEST_MACRO = re.compile(r"\bHALO_ILP32\b")
-# `extern int f(int);` and `extern char const *g(void);`, not `exit OF((int))` (a K&R prototype macro) or a
-# pointer to a function
-EXTERN_FUNCTION = re.compile(r"^extern\s+[^;(){}=]*?\b(\w+)\s*\((?![(*])[^;{}]*\)\s*(?:__attribute__\s*\(\(.*\)\)\s*)?;$")
-# a function head at file scope, bodies already emptied: `type name(params) {}` or K&R `name(a) int a; {}`
-FUNCTION_HEAD = re.compile(r"\b(\w+)\s*\((?:[^(){};]|\([^(){};]*\))*\)(?:[^(){};]*;)*\s*\{")
+# what follows the `extern` word in `extern int f(int);` and `extern char const *g(void);`, not `exit OF((int))` (a
+# K&R prototype macro) or a pointer to a function
+EXTERN_FUNCTION = re.compile(r"[^;(){}=]*?\b(\w+)\s*\((?![(*])[^;{}]*\)\s*(?:__attribute__\s*\(\(.*\)\)\s*)?$")
 
 
-def guest_branch(word, rest):
+def guest_branch(word, rest, both_ways):
     """(this branch is compiled in the guest, its #else is): only a plain test of `HALO_ILP32` decides; any other
-    condition counts as compiled both ways"""
+    condition counts as compiled both ways when `both_ways`, else as taking its first branch only"""
     if not GUEST_MACRO.search(rest) or "||" in rest or "&&" in rest:
-        return True, True
+        return True, both_ways
     negated = word == "ifndef" or bool(re.search(r"!\s*(?:defined\s*\(?\s*)?HALO_ILP32", rest))
     return not negated, negated
 
 
-def guest_text(path):
-    """the lines the guest compile keeps (`HALO_ILP32` taken as defined), comments blanked, strings emptied"""
+def guest_text(path, both_ways):
+    """the lines the guest compile keeps (`HALO_ILP32` taken as defined), comments blanked, strings emptied.
+    `both_ways` keeps both branches of any other condition: right for collecting declarations, but an `#if`/`#else`
+    pair that each open the same brace would unbalance the file scope definitions are found in"""
     stack, kept = [], []
     for line in blank_comments(path.read_text(errors="replace")).splitlines():
         match = DIRECTIVE.match(line)
@@ -42,14 +43,24 @@ def guest_text(path):
         kept.append("")
         word, rest = match.groups()
         if word in ("if", "ifdef", "ifndef"):
-            stack.append(list(guest_branch(word, rest)))
+            stack.append(list(guest_branch(word, rest, both_ways)))
         elif word == "elif" and stack:
-            stack[-1] = list(guest_branch("if", rest))
+            stack[-1] = list(guest_branch("if", rest, both_ways))
         elif word == "else" and stack:
             stack[-1] = [stack[-1][1], True]
         elif word == "endif" and stack:
             stack.pop()
-    return "\n".join(line for line in kept if not line.lstrip().startswith("#"))
+    return "\n".join(without_directives(kept))
+
+
+def without_directives(lines):
+    """the lines with each remaining preprocessor line (`#define`, `#include`) and its backslash continuations blanked:
+    a multi-line macro body's braces would otherwise unbalance the file scope"""
+    continued = False
+    for line in lines:
+        directive = continued or line.lstrip().startswith("#")
+        continued = directive and line.rstrip().endswith("\\")
+        yield "" if directive else line
 
 
 def guest_sources():
@@ -61,41 +72,37 @@ def guest_sources():
     return sources
 
 
-def file_scope(text):
-    """the text with every brace body emptied to `{}`, leaving file-scope declarations and function heads"""
-    out, depth = [], 0
-    for char in text:
-        if char == "{":
-            if depth == 0:
-                out.append(char)
-            depth += 1
-        elif char == "}":
-            depth = max(depth - 1, 0)
-            if depth == 0:
-                out.append(char)
-        elif depth == 0:
-            out.append(char)
-    return "".join(out)
-
-
 def external_definitions(text):
-    """the names of the non-static functions this text defines"""
-    scope = file_scope(text)
-    names = set()
-    for match in FUNCTION_HEAD.finditer(scope):
-        head = scope[max(scope.rfind(";", 0, match.start()), scope.rfind("}", 0, match.start())) + 1:match.start()]
-        if match.group(1) in KEYWORDS or re.search(r"\bstatic\b|=", head):
-            continue
-        names.add(match.group(1))
-    return names
+    """the names of the non-static functions this text defines (`probekit.source.definitions` finds them)"""
+    masked = source.mask(text)
+    return {name for name, line_start, brace, _ in source.definitions(text, old_style=True)
+            if "static" not in masked[line_start:brace].split()}
+
+
+def declarations(text):
+    """each statement or declaration the text ends with a semicolon, at file scope or inside a function, with its
+    words joined by single spaces"""
+    piece = []
+    for char in source.mask(text):
+        if char in ";{}":
+            if char == ";":
+                yield " ".join("".join(piece).split())
+            piece = []
+        else:
+            piece.append(char)
 
 
 def extern_declarations(text):
     """the names in `extern` function declarations, at file scope or inside a function"""
-    for match in re.finditer(r"(?<!\w)extern\b[^;{}]*;", text):
-        found = EXTERN_FUNCTION.match(" ".join(match.group(0).split()))
-        if found:
-            yield found.group(1)
+    for declaration in declarations(text):
+        words = declaration.split(" ")
+        # the word may follow the tail of the statement before (a `;` inside a macro call's parentheses)
+        for at, word in enumerate(words):
+            if word == "extern":
+                found = EXTERN_FUNCTION.fullmatch(" ".join(words[at + 1:]))
+                if found:
+                    yield found.group(1)
+                break
 
 
 def host_imports():
@@ -107,9 +114,8 @@ def test_guest_defines_every_function_code_declares_extern():
     """an `extern` function declaration in a guest C unit with no definition the guest link compiles"""
     defined, declared = host_imports(), {}
     for path in guest_sources():
-        text = guest_text(path)
-        defined |= external_definitions(text)
-        for name in extern_declarations(text):
+        defined |= external_definitions(guest_text(path, both_ways=False))
+        for name in extern_declarations(guest_text(path, both_ways=True)):
             declared.setdefault(name, path.relative_to(ROOT))
     missing = sorted(f"{name} (declared in {where})" for name, where in declared.items() if name not in defined)
     assert not missing, "functions the guest declares extern but never defines:\n" + "\n".join(missing)

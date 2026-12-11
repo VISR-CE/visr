@@ -115,6 +115,24 @@ def test_prototypes_comments_and_macros_are_not_definitions():
     assert source.defined_in(C, 'helper') and not source.defined_in(C, 'commented_out')
 
 
+OLD_STYLE = '''
+int deflate_init(strm, level)
+    z_stream *strm;
+    int level;
+{
+    return level;
+}
+int prototype(int value);
+static int not_a_definition(value) int value; int other = 1; {
+'''
+
+
+def test_old_style_definitions_are_found_only_when_asked_for():
+    assert [name for name, *_ in source.definitions(OLD_STYLE)] == []
+    names = [name for name, *_ in source.definitions(OLD_STYLE, old_style=True)]
+    assert names == ['deflate_init']
+
+
 def test_a_missing_name_says_renamed_wrapped_or_split_with_the_closest_names():
     with pytest.raises(LookupError, match='renamed, wrapped or split') as failure:
         source.function_in(C, 'present_frames', 'port/x.c')

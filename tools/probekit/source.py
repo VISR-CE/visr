@@ -146,18 +146,29 @@ def _after_annotations(masked: str, index: int) -> int:
     return index
 
 
-def definitions(text: str, where: str = "the text") -> list[tuple[str, int, int, int]]:
+def definitions(text: str, where: str = "the text", old_style: bool = False) -> list[tuple[str, int, int, int]]:
     """Every top-level definition in a text: (name, start of its line, index of its opening brace, end). An Objective-C
-    method is named by its first selector part; `selector()` gives the full one."""
+    method is named by its first selector part; `selector()` gives the full one. With `old_style`, K&R definitions
+    count too (`f(a)\n\tint a;\n{`: parameter declarations between the parameter list and the brace)."""
     try:
-        return list(_definitions(text))
+        return list(_definitions(text, old_style))
     except UnbalancedBraces:
         raise UnbalancedBraces(f"{where} has unbalanced braces (an #if branch that opens a brace it does not close?)") \
             from None
 
 
+def _old_style_brace(masked: str, after_parameters: int) -> int:
+    """The brace of a K&R body after its parameter declarations (each ending in `;`, none holding a brace or `=`), or
+    len(masked) when what follows the parameter list is not that"""
+    brace = masked.find("{", after_parameters)
+    between = masked[after_parameters:brace].strip()
+    if brace == -1 or not between.endswith(";") or any(char in between for char in "}=#"):
+        return len(masked)
+    return brace
+
+
 @functools.lru_cache(maxsize=64)
-def _definitions(text: str) -> tuple[tuple[str, int, int, int], ...]:
+def _definitions(text: str, old_style: bool = False) -> tuple[tuple[str, int, int, int], ...]:
     masked = mask(text)
     depths = _depths(masked)
     found = []
@@ -184,6 +195,8 @@ def _definitions(text: str) -> tuple[tuple[str, int, int, int], ...]:
             brace = _after_annotations(masked, after_parameters)
         except LookupError:
             continue
+        if old_style and brace < len(masked) and masked[brace] != "{":
+            brace = _old_style_brace(masked, after_parameters)
         if brace >= len(masked) or masked[brace] != "{":
             continue
         found.append((name, line_start, brace, _closing(masked, brace)))
