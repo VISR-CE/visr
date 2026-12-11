@@ -2112,20 +2112,19 @@ static void set_textbox_to_build_number(
 	}
 #endif
 
-	if (!widget->parameters.text_box.text)
+	// The renderer resizes this buffer to the string list's length each frame, so
+	// always restore the full size before writing the build number into it.
+	widget->parameters.text_box.text = ui_widget_realloc(
+		widget->parameters.text_box.text,
+		sizeof(build_number_string),
+		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
+		0x25E);
+	if (widget->parameters.text_box.text)
 	{
-		widget->parameters.text_box.text = ui_widget_realloc(
-			NULL,
-			sizeof(build_number_string),
-			"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
-			0x25E);
-		if (widget->parameters.text_box.text)
-		{
-			csmemset(
-				widget->parameters.text_box.text,
-				0,
-				sizeof(build_number_string));
-		}
+		csmemset(
+			widget->parameters.text_box.text,
+			0,
+			sizeof(build_number_string));
 	}
 
 	if (widget->parameters.text_box.text)

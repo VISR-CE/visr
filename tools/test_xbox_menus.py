@@ -1267,13 +1267,40 @@ def test_text_set_length_always_resizes_its_block():
     copying into a smaller block wrote over the next block's header and halted the lobby.
     """
     import re
+    from probekit import source as probe_source
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
-    body = re.search(r'static void text_set_length\(.*?\n\}\n', source, re.S).group(0)
+    body = probe_source.body(ROOT / 'port/linux/game/menu_functions.c', 'text_set_length')
     assert re.search(r'text_box->parameters\.text_box\.text = ui_widget_realloc\(\s*'
                      r'text_box->parameters\.text_box\.text,\s*length \* sizeof\(wchar_t\)', body), body
-    assert 'if (!text_box->parameters.text_box.text)' not in body
     # every other writer of a widget's text goes through text_set_length
     assert len(re.findall(r'parameters\.text_box\.text = ui_widget_realloc', source)) == 1
+
+
+def test_text_box_text_is_resized_before_every_write():
+    """Bug class: a text box's text allocated only when NULL, then written at a fixed size.
+
+    The renderer shrinks a text box's text to its string's exact length each frame, so a
+    writer that allocates only when the pointer is NULL later copies into a smaller block
+    and corrupts the pool (text_set_length, the build-number label). Every allocation of a
+    text box's text must resize the existing pointer, in every C source file.
+    """
+    import re
+    assign = re.compile(r'([\w>.\-]+parameters\.text_box\.text)\s*=\s*ui_widget_realloc\(\s*([^,]+?)\s*,')
+    guarded = re.compile(r'if\s*\(\s*!\s*[\w>.\-]+parameters\.text_box\.text\s*\)\s*\{?\s*'
+                         r'[\w>.\-]+\s*=\s*ui_widget_realloc')
+    files = [f for d in ('port', 'source') for ext in ('*.c', '*.m') for f in (ROOT / d).rglob(ext)]
+    assert len(files) > 100, len(files)
+    found, problems = 0, []
+    for path in files:
+        source = path.read_text(errors='replace')
+        for target, existing in assign.findall(source):
+            found += 1
+            if existing != target:
+                problems.append(f'{path.relative_to(ROOT)}: {target} allocated from {existing}')
+        if guarded.search(source):
+            problems.append(f'{path.relative_to(ROOT)}: allocation only when NULL')
+    assert found >= 19, found
+    assert not problems, problems
 
 
 def test_visible_action_bars_use_glyph_caption_pairs():
