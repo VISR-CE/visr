@@ -854,17 +854,16 @@ int menu_test_focus_text(char *text, int size)
 }
 
 /* the text box's own text (as the server list sets its items'), in a
-buffer of length characters (made the first time: a text box is always
-given the same length) */
+buffer of length characters; the block is resized on every call, because
+the renderer resizes a text box's text to its string's exact length, so a
+block made earlier may be smaller than length (copying into it would write
+over the next block's header) */
 static void text_set_length(struct widget_instance *text_box, wchar_t const *text, short length)
 {
 	if (!text_box)
 		return;
-	if (!text_box->parameters.text_box.text)
-	{
-		text_box->parameters.text_box.text = ui_widget_realloc(NULL, length * sizeof(wchar_t),
-			__FILE__, __LINE__);
-	}
+	text_box->parameters.text_box.text = ui_widget_realloc(text_box->parameters.text_box.text,
+		length * sizeof(wchar_t), __FILE__, __LINE__);
 	if (text_box->parameters.text_box.text)
 	{
 		ustrncpy(text_box->parameters.text_box.text, text, length - 1);

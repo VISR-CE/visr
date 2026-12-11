@@ -1259,6 +1259,23 @@ def test_lobby_actions_have_distinct_live_shortcuts_and_glyphs():
     assert screen.find('on[@event="start"][@run="port lobby join"]') is not None
 
 
+def test_text_set_length_always_resizes_its_block():
+    """Bug class: code-filled text copied into a widget pool block smaller than its length.
+
+    The renderer resizes a text box's text to its string's exact length, so text_set_length
+    must resize the block to the length it copies on every call, never only when it is NULL;
+    copying into a smaller block wrote over the next block's header and halted the lobby.
+    """
+    import re
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    body = re.search(r'static void text_set_length\(.*?\n\}\n', source, re.S).group(0)
+    assert re.search(r'text_box->parameters\.text_box\.text = ui_widget_realloc\(\s*'
+                     r'text_box->parameters\.text_box\.text,\s*length \* sizeof\(wchar_t\)', body), body
+    assert 'if (!text_box->parameters.text_box.text)' not in body
+    # every other writer of a widget's text goes through text_set_length
+    assert len(re.findall(r'parameters\.text_box\.text = ui_widget_realloc', source)) == 1
+
+
 def test_visible_action_bars_use_glyph_caption_pairs():
     widgets = {w.get('name'): w for path in (MENUS / 'xbox').glob('*.xml')
                for w in ET.parse(path).iter('widget')}
