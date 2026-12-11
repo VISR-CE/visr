@@ -395,6 +395,39 @@ static void crash_signal(int number, siginfo_t *info, void *context)
 		raise(number);
 }
 
+/* the interrupted thread's frames, one line each, to ios-runtime.log (and stderr): for a signal
+   handler that runs on the thread itself (host_present_stall.c), so the walk starts from the
+   interrupted pc and frame pointer, which may be on the guest's arena stack. Async-signal-safe */
+void host_crash_log_thread(const char *label, const void *context)
+{
+	char line[512];
+	const ucontext_t *ucontext = context;
+	uintptr_t pc = 0, fp = 0, frames[MAXIMUM_FRAMES];
+	int count, index;
+
+	if (ucontext && ucontext->uc_mcontext)
+	{
+		pc = (uintptr_t)arm_thread_state64_get_pc(ucontext->uc_mcontext->__ss);
+		fp = (uintptr_t)arm_thread_state64_get_fp(ucontext->uc_mcontext->__ss);
+	}
+	else
+		fp = (uintptr_t)__builtin_frame_address(0);
+	count = stack_frames(pc, fp, frames, MAXIMUM_FRAMES);
+	for (index = 0; index < count; index++)
+	{
+		struct text frame = { line, sizeof(line), 0 };
+
+		text_add(&frame, label);
+		text_add(&frame, " frame ");
+		text_decimal(&frame, index);
+		text_add(&frame, ": ");
+		text_hex(&frame, frames[index], 16);
+		text_guest(&frame, frames[index], index > 0 || !pc);
+		text_add(&frame, "\n");
+		log_write(line, frame.length);
+	}
+}
+
 /* Alternate signal stacks are per thread. This storage lives until process exit,
    as does the dedicated game thread; the main thread keeps its existing stack. */
 int host_crash_thread_install(void)

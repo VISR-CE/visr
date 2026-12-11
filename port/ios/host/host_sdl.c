@@ -29,6 +29,7 @@ so the audio callback is handed to a thread that has one.
 #include "host_game_thread.h"
 #include "host_controller_age.h"
 #include "host_main_thread.h"
+#include "host_present_stall.h"
 #include "host_startup.h"
 
 #include <SDL3/SDL.h>
@@ -1628,6 +1629,7 @@ static void touch_gameplay_hint(void *userdata, const char *name, const char *ol
 	(void)name;
 	(void)old_value;
 	atomic_store(&touch_gameplay_hinted, gameplay);
+	host_present_stall_gameplay(gameplay);
 }
 
 static void touch_gameplay_main(void *context)

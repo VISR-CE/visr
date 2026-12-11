@@ -905,6 +905,10 @@ int main(int argc,char **argv) {
             return 0;
         }
 #endif
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION
+        /* the game runs on the main thread when the game thread is off; game_thread_main installs it otherwise */
+        host_present_stall_install();
+#endif
         host_guest_on_stack((uintptr_t)host_pointer(host_image.header->start),guest_pointer(boot),host_arena,(char *)stack+stack_size+0x4000);
     }
     return 0;

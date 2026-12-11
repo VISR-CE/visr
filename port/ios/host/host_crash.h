@@ -22,6 +22,11 @@ void host_crash_install(int descriptor);
 /* Once on a process-lifetime game thread, before entering guest code. */
 int host_crash_thread_install(void);
 
+/* writes the frames of the thread it runs on to ios-runtime.log, each line led by label; context
+is a signal handler's ucontext (its walk starts at the interrupted pc and frame, crossing the guest's
+arena stack), or NULL for the caller's own frames. Async-signal-safe */
+void host_crash_log_thread(const char *label, const void *context);
+
 /* host_crash (a host bug, or a guest failure the host is told of) is
 declared in host.h, beside host_fatal */
 

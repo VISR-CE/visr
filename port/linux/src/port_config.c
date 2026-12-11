@@ -1830,8 +1830,11 @@ static const struct config_setting config_settings[] =
 		"(the frame pacer, with the Metal renderer; not a Vision Pro or a\n"
 		"simulator), to see how evenly and how late frames are shown." },
 	{ "debug.present_stall_ms", _config_integer, "2000", "HALO_PRESENT_STALL_MS", _environment_value, _platform_ios,
-		"Milliseconds without a presented frame, in the foreground, before the\n"
-		"log gets one backtrace of every thread (0 turns the check off)." },
+		"Milliseconds without a presented frame during gameplay before\n"
+		"ios-runtime.log gets one set of stack frames from the game thread and\n"
+		"the main thread. Checked only on iPhone and iPad (not Vision Pro or Mac\n"
+		"Catalyst), and only while gameplay is presenting regularly: map loads,\n"
+		"menus, dialogs and movies do not count (0 turns the check off)." },
 	{ "debug.frame_cpu_probe", _config_boolean, "false", "HALO_FRAME_CPU_PROBE", _environment_set_is_true, _platform_ios,
 		"Benchmark reports also carry, for every frame, the drawing thread's own\n"
 		"CPU time, the whole app's, and how long a fixed loop took (which falls\n"

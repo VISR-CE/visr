@@ -1,20 +1,39 @@
 #pragma once
 #include <stdint.h>
 
-/* When a frame-present stall gets reported (host_present_stall.c). A stall is a stretch of at least
-limit nanoseconds with no present, counted only while the app is in the foreground and drawing on
-screen: time in the background or in an offscreen benchmark restarts the count. Nothing is reported
-before the first present (startup and the first map load have their own logs), and each stall is
-reported once; a present after the report ends it. */
+/* When a frame-present stall gets reported (host_present_stall.c). The watchdog is armed only while
+gameplay is presenting regularly: the guest says a map is running with nothing over it (no menu,
+pause, dialog, movie, loading bar or cutscene; a map load ends it before the load starts), and at
+least PRESENT_STALL_ARM_PRESENTS presents have come with no gap of limit or longer between them. A
+stall is then a stretch of at least limit nanoseconds with no present; time disarmed (also in the
+background or in an offscreen benchmark) restarts it. Each stall is reported once; a present after
+the report ends it. */
+#define PRESENT_STALL_CHECK_NS (500ull * 1000 * 1000)
+#define PRESENT_STALL_ARM_PRESENTS 30
+
 struct present_stall {
-    uint64_t quiet_since;   /* when the last background or offscreen stretch ended */
+    uint64_t quiet_since;   /* when the last disarmed stretch ended */
     uint64_t reported_for;  /* the last present the current report was about; 0 when none */
     int reported;
 };
 
+/* the run of regular presents after one at now, given the run count before it and the previous
+present (0 = none): a gap of limit or longer starts a new run */
+static inline uint32_t present_stall_count(uint64_t previous, uint64_t now, uint32_t count, uint64_t limit)
+{
+    if (!previous || now < previous || now - previous >= limit) return 1;
+    return count < UINT32_MAX ? count + 1 : count;
+}
+
+/* whether a stall may be reported: gameplay is up and presents have been regular */
+static inline int present_stall_armed(int gameplay, uint32_t count)
+{
+    return gameplay && count >= PRESENT_STALL_ARM_PRESENTS;
+}
+
 /* now and last_present are monotonic nanoseconds (0 = never presented); quiet is nonzero while the
-app is backgrounded or rendering offscreen. Returns how long the stall has lasted when it should be
-reported now, else 0. */
+watchdog is disarmed (present_stall_armed false, backgrounded, or rendering offscreen). Returns how
+long the stall has lasted when it should be reported now, else 0. */
 static inline uint64_t present_stall_check(struct present_stall *s, uint64_t now, uint64_t last_present,
                                            int quiet, uint64_t limit)
 {

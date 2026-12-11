@@ -108,6 +108,7 @@ __attribute__((unused)) static int game_map_loading_in_progress(real *progress) 
     *progress = copy_fraction; return copying;
 }
 static void halo_main_time_restart(void) {}
+static void halo_ui_pointer_gameplay_end(void) {}
 static void main_rasterizer_throttle(void) {}
 static void main_present_frame(void) {}
 static void main_pregame_render(void);

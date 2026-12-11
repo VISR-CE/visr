@@ -8726,6 +8726,7 @@ static void companion_present(BOOL main_shown)
 		[present setFragmentBytes:&brightness length:sizeof(brightness) atIndex:0];
 		[present drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 		[present endEncoding];
+		host_present_stall_note();
 		[buffer presentDrawable:drawable];
 		[buffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
 			if (completed.status == MTLCommandBufferStatusError)

@@ -4633,9 +4633,24 @@ int halo_touch_overlay_covered(void)
 	return bink_playback_in_progress() != 0 || progress_bar_is_active() != 0;
 }
 
+/* the last VISR_TOUCH_GAMEPLAY sent to the host; -1 before the first */
+static int touch_gameplay = -1;
+
+/* A map load is starting: gameplay ends before the game thread blocks in the load (no update runs
+then), so the host does not take the load for gameplay (its touch controls, its present-stall
+watchdog), and the next update sends gameplay again. */
+void halo_ui_pointer_gameplay_end(void)
+{
+	if (touch_gameplay != 0)
+	{
+		touch_gameplay = 0;
+		host_sdl_set_hint("VISR_TOUCH_GAMEPLAY", "0");
+	}
+}
+
 int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 {
-	static int pause_menu = -1, menu_up = -1, touch_gameplay = -1;
+	static int pause_menu = -1, menu_up = -1;
 	int paused = menus_active && halo_scene_class() != CONFIG_SCENE_MENU;
 	struct host_ui_pointer host;
 

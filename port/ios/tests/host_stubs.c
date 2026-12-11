@@ -638,6 +638,8 @@ __attribute__((weak)) void host_crash(const char *format, ...)
 { abort(); }
 __attribute__((weak)) void host_crash_install(int descriptor)
 { }
+__attribute__((weak)) void host_crash_log_thread(const char *label, const void *context)
+{ }
 __attribute__((weak)) int host_crash_thread_install(void)
 { fprintf(stderr, "host_stubs: probe called host_crash_thread_install without defining it\n"); abort(); }
 __attribute__((weak)) void host_data_updates_frame_ready(int ready)
@@ -1172,6 +1174,8 @@ __attribute__((weak)) void host_present_dither_set(int on)
 __attribute__((weak)) void host_present_input_update(void)
 { }
 #endif
+__attribute__((weak)) void host_present_stall_gameplay(int gameplay)
+{ }
 __attribute__((weak)) void host_present_stall_install(void)
 { }
 __attribute__((weak)) void host_present_stall_note(void)
