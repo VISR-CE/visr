@@ -557,8 +557,8 @@ static void validate_texture_upload_rows(gpu_texture texture, uint32_t level, ui
 			entry->description.format);
 	else
 	{
-		uint32_t width = entry->description.width >> level ? entry->description.width >> level : 1;
-		uint32_t height = entry->description.height >> level ? entry->description.height >> level : 1;
+		uint32_t width = level_dimension(entry->description.width, level);
+		uint32_t height = level_dimension(entry->description.height, level);
 
 		if (!rows || y > height || rows > height - y || size < (uint64_t)rows * width * 4)
 			REPORT(UPLOAD_SHORT, entry->description.format, "texture %u level %u: rows %u+%u, %u bytes, of a level %u high",

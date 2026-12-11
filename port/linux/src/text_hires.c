@@ -68,6 +68,11 @@ static gpu_texture atlas_texture;
 the atlas this frame (text_hires_begin_frame clears it); the atlas filled after that, so it empties
 at the next frame's start, not under the draws already made from it */
 static int whole_pending = 1, drew_this_frame, reset_pending;
+static float pending_scale;   /* the scale the deferred reset empties the atlas for */
+/* bytes put up this frame: never over UPLOAD_BUDGET, the one whole 16 MB upload main makes in a
+frame, however many glyphs the frame asks for (the texture's first whole upload counts as all of it) */
+static unsigned long frame_uploaded;
+#define UPLOAD_BUDGET ((unsigned long)ATLAS_SIZE * ATLAS_SIZE * 4)
 
 /* tag names compared as the game does, ignoring case (and without the POSIX
 strcasecmp, which the Windows build has not) */
@@ -107,9 +112,10 @@ static void atlas_reset(float scale)
 		glyphs[index].font = -1;
 	atlas_scale = scale;
 	pack_x = pack_y = pack_row_height = 0;
-	dirty_top = 0;
-	dirty_bottom = ATLAS_SIZE;
-	whole_pending = 1;
+	/* the texture, uploaded whole once, keeps the old glyphs in rows nothing samples: a glyph is
+	only sampled from the rows its shelf puts up, so an emptied atlas puts up rows, not 16 MB */
+	dirty_top = ATLAS_SIZE;
+	dirty_bottom = 0;
 	reset_pending = 0;
 }
 
@@ -120,10 +126,26 @@ static int atlas_full(float scale)
 	if (drew_this_frame)
 	{
 		reset_pending = 1;
+		pending_scale = scale;
 		return 0;
 	}
 	atlas_reset(scale);
 	return 1;
+}
+
+/* whether adding rows top..bottom keeps what the frame puts up (what it has, and the rows the
+next bind puts up) within UPLOAD_BUDGET; a frame that has put up nothing takes any one glyph */
+static int upload_fits(int top, int bottom)
+{
+	unsigned long rows, cost;
+
+	if (top > dirty_top)
+		top = dirty_top;
+	if (bottom < dirty_bottom)
+		bottom = dirty_bottom;
+	rows = (unsigned long)(bottom - top);
+	cost = whole_pending ? UPLOAD_BUDGET : rows * ATLAS_SIZE * 4;
+	return frame_uploaded == 0 || frame_uploaded + cost <= UPLOAD_BUDGET;
 }
 
 long text_hires_font(char const *tag_name, float cap_height, float oversample, const char *variant)
@@ -203,10 +225,14 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 
 	if (font < 0 || font >= font_count || fonts[font].scale <= 0.0f || !placeholder_data || scale <= 0.0f)
 		return 0;
-	if (!atlas || scale != atlas_scale)
+	if (!atlas)
 		atlas_reset(scale);
+	else if (scale != atlas_scale && !atlas_full(scale))
+		return 0;	/* (the scale changed after text was drawn this frame: the atlas empties at the next frame's start) */
 	if (!atlas)
 		return 0;
+	if (reset_pending)
+		pending_scale = scale;
 	slot = ((unsigned long)font * 2654435761UL ^ code * 40503UL) & (GLYPH_CACHE_SIZE - 1);
 	for (probe = 0; probe < GLYPH_CACHE_SIZE; probe++, slot = (slot + 1) & (GLYPH_CACHE_SIZE - 1))
 	{
@@ -242,6 +268,8 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 			}
 			if (pack_y + height + 2 * ATLAS_PADDING > ATLAS_SIZE)
 				return atlas_full(scale) ? text_hires_glyph(font, code, glyph) : 0;
+			if (!upload_fits(pack_y, pack_y + height + 2 * ATLAS_PADDING))
+				return 0;	/* (put up next frame, when this frame's budget is spent) */
 			stbtt_MakeGlyphBitmap(&fonts[font].info,
 				atlas + (pack_y + ATLAS_PADDING) * ATLAS_SIZE + pack_x + ATLAS_PADDING,
 				width, height, ATLAS_SIZE, pixels, pixels, index);
@@ -286,8 +314,9 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 void text_hires_begin_frame(void)
 {
 	drew_this_frame = 0;
+	frame_uploaded = 0;
 	if (reset_pending && atlas)
-		atlas_reset(atlas_scale);
+		atlas_reset(pending_scale > 0.0f ? pending_scale : atlas_scale);
 }
 
 void text_hires_register_atlas(const unsigned long *texture, unsigned long width, unsigned long height)
@@ -343,6 +372,7 @@ unsigned int text_hires_atlas_texture(unsigned long data)
 				texels[index * 4 + 0] = texels[index * 4 + 1] = texels[index * 4 + 2] = 255;
 				texels[index * 4 + 3] = source[index];
 			}
+			frame_uploaded += whole_pending ? UPLOAD_BUDGET : (unsigned long)rows * ATLAS_SIZE * 4;
 			if (whole_pending)
 				gpu_texture_upload(atlas_texture, 0, 0, texels, (uint32_t)ATLAS_SIZE * ATLAS_SIZE * 4);
 			else

@@ -791,8 +791,8 @@ static void capture_texture_upload_rows(gpu_texture texture, uint32_t level, uin
 
 	if (entry && data && level < LEVELS && entry->description.format == GPU_FORMAT_BGRA8 && armed())
 	{
-		uint32_t width = entry->description.width >> level ? entry->description.width >> level : 1;
-		uint32_t height = entry->description.height >> level ? entry->description.height >> level : 1;
+		uint32_t width = level_dimension(entry->description.width, level);
+		uint32_t height = level_dimension(entry->description.height, level);
 		uint64_t wanted = level_bytes(&entry->description, level), offset = (uint64_t)y * width * 4;
 
 		if (!entry->data[0][level] || entry->size[0][level] < wanted)

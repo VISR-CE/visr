@@ -9,8 +9,13 @@ the atlas the CPU rasterized, and a rows upload may only write texels no earlier
 fills the atlas within a frame: the glyph that does not fit is not drawn that frame, the texture keeps what earlier
 draws sampled, and the next frame starts over with every glyph drawable again.
 
-Two older versions of the file are the controls: the one that uploaded the atlas at most once a frame (missing
-glyphs on a string's first frame) and the one that uploaded it whole at every bind (over the byte budget).
+A frame never puts up more than the 16 MB of one whole atlas (main's cap), however large the glyphs (the biggest
+font at 4K and Vision Pro pixel scales) and however many fit, and a change of pixel scale after text was drawn
+waits for the next frame instead of emptying the atlas under earlier draws.
+
+The controls are built from the current source with one guard removed each (no `git show`, so they run in a
+shallow checkout): without the budget a frame goes over 16 MB, without the deferral a scale change overwrites
+texels an earlier draw sampled, and with one upload a frame the later strings' glyphs are missing.
 """
 from pathlib import Path
 import re
@@ -23,10 +28,8 @@ from probekit import cc  # noqa: E402
 
 SOURCE = ROOT / "port/linux/src/text_hires.c"
 FONT = ROOT / "port/assets/fonts/Overpass-750.ttf"
-# the commit before the change, whose atlas went up at most once a frame
-CAPPED_REVISION = "8c5e18eb7"
-# the 72 first-frame strings of a menu screen, each with a glyph of its own, may put up this many bytes
-FIRST_FRAME_BUDGET = 32 << 20
+# one whole atlas (2048 x 2048 BGRA8), the most main puts up in a frame and the most a frame may put up here
+FRAME_BUDGET = 2048 * 2048 * 4
 
 HARNESS = r'''
 /* the platform layer's headers read the Xbox SDK's; the file under test needs only the log from them */
@@ -50,7 +53,8 @@ const struct text_hires_embedded text_hires_embedded[] = {
 const unsigned int text_hires_embedded_count = 1;
 
 int config_boolean(const char *name) { (void)name; return 1; } /* fake: hires text must be on for the probe */
-float halo_screen_pixel_scale(void) { return 2.0f; }
+static float probe_scale = 2.0f;
+float halo_screen_pixel_scale(void) { return probe_scale; }
 unsigned long config_changes(void) { return 0; } /* fake: the probe's settings never change */
 
 /* the port's stdio.h routes the printf family to the game's own formatter */
@@ -71,6 +75,15 @@ int halo_linux_snprintf(char *buffer, size_t count, const char *format, ...)
 static unsigned char *shadow;
 static unsigned long long uploaded;
 static int textures, whole_uploads, row_uploads, overwrites;
+static unsigned long long frame_bytes, max_frame_bytes;
+
+static void count_upload(unsigned long long bytes)
+{
+	uploaded += bytes;
+	frame_bytes += bytes;
+	if (frame_bytes > max_frame_bytes)
+		max_frame_bytes = frame_bytes;
+}
 
 gpu_texture gpu_texture_create(const struct gpu_texture_description *description)
 {
@@ -86,7 +99,7 @@ void gpu_texture_upload(gpu_texture texture, uint32_t face, uint32_t level, cons
 	if (size != (uint32_t)SIDE * SIDE * 4)
 		abort();
 	memcpy(shadow, data, size);
-	uploaded += size;
+	count_upload(size);
 	whole_uploads++;
 }
 
@@ -105,7 +118,7 @@ void gpu_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, ui
 		if (target[index + 3] && memcmp(target + index, bytes + index, 4))
 			overwrites++;
 	memcpy(target, data, size);
-	uploaded += size;
+	count_upload(size);
 	row_uploads++;
 }
 
@@ -135,6 +148,12 @@ static unsigned long next_code(const char **text)
 	if ((code & 0xE0) == 0xC0) { *text += 2; return ((code & 0x1F) << 6) | (s[1] & 0x3F); }
 	*text += 3;
 	return ((code & 0x0F) << 12) | ((s[1] & 0x3F) << 6) | (s[2] & 0x3F);
+}
+
+static void begin(void)
+{
+	frame_bytes = 0;
+	text_hires_begin_frame();
 }
 
 /* lays a string out and binds the atlas for its draw: how many glyphs were drawable */
@@ -168,7 +187,7 @@ int main(void)
 		return 2;
 
 	/* one frame: each string's glyphs are in the texture at its own draw */
-	text_hires_begin_frame();
+	begin();
 	for (index = 0; index < sizeof strings / sizeof *strings; index++)
 	{
 		long missing;
@@ -192,11 +211,12 @@ int main(void)
 		draw(font, text);
 	}
 	printf("first_frame_bytes=%llu\n", uploaded);
+	printf("burst_missing=%ld\n", missing_texels());
 	printf("overwrites=%d\n", overwrites);
 
 	/* the atlas fills within a frame: earlier draws keep what they sampled, the glyph that does not fit waits
 	for the next frame, which starts over */
-	text_hires_begin_frame();
+	begin();
 	for (step = 0; step < 400 && full_at < 0; step++)
 	{
 		char text[4] = { 0 };
@@ -217,10 +237,63 @@ int main(void)
 	printf("filled=%d\n", filled);
 	printf("missing_while_filling=%d\n", missing_in_frame);
 	printf("overwrites_after_fill=%d\n", overwrites);
-	text_hires_begin_frame();
+	begin();
 	later = draw(font, "SELECT PROFILE");
 	printf("next_frame_drawable=%d\n", later);
 	printf("next_frame_missing=%ld\n", missing_texels());
+	printf("fill_max_frame_bytes=%llu\n", max_frame_bytes);
+
+	/* the pixel scale changes after text was drawn this frame: the glyph is not drawn and the atlas keeps what
+	earlier draws sampled; the next frame empties it and draws at the new scale */
+	{
+		int before = overwrites, same_frame, next;
+		float old_scale = atlas_scale;
+
+		begin();
+		draw(font, "AB");
+		probe_scale = 3.0f;
+		same_frame = draw(font, "CD");
+		printf("scale_same_frame_drawable=%d\n", same_frame);
+		printf("scale_same_frame_kept=%d\n", atlas_scale == old_scale);
+		printf("scale_same_frame_missing=%ld\n", missing_texels());
+		printf("scale_same_frame_overwrites=%d\n", overwrites - before);
+		begin();
+		next = draw(font, "CD");
+		printf("scale_next_frame_drawable=%d\n", next);
+		printf("scale_next_frame_adopted=%d\n", atlas_scale == 3.0f);
+		probe_scale = 2.0f;
+	}
+
+	/* the worst case: the biggest font at the pixel scales of 1x, a phone, 4K and Vision Pro, a frame asking for
+	far more glyphs than fit, over many frames and several atlas resets */
+	{
+		static const float scales[] = { 1.0f, 2.0f, 3.0f, 4.0f, 6.0f };
+		unsigned int which;
+		int frame, glyphs_drawn = 0;
+
+		max_frame_bytes = 0;
+		for (which = 0; which < sizeof scales / sizeof *scales; which++)
+		{
+			probe_scale = scales[which];
+			for (frame = 0; frame < 40; frame++)
+			{
+				begin();
+				for (step = 0; step < 60; step++)
+				{
+					char text[4] = { 0 };
+					unsigned long code = 0x400 + (unsigned long)((frame * 60 + step) % 250);
+
+					text[0] = (char)(0xC0 | (code >> 6));
+					text[1] = (char)(0x80 | (code & 0x3F));
+					if (text_hires_covers(big, code) && draw(big, text) > 0)
+						glyphs_drawn++;
+				}
+			}
+		}
+		printf("worst_max_frame_bytes=%llu\n", max_frame_bytes);
+		printf("worst_glyphs_drawn=%d\n", glyphs_drawn);
+		probe_scale = 2.0f;
+	}
 	return 0;
 }
 '''
@@ -249,7 +322,8 @@ def run_probe(tmp_path, source_text: str, name: str) -> dict:
 def test_every_glyph_is_in_the_texture_at_its_first_draw(tmp_path):
     results = run_probe(tmp_path, SOURCE.read_text(), "current")
     assert results["first_frame_missing"] == 0
-    assert results["first_frame_bytes"] <= FIRST_FRAME_BUDGET
+    assert results["first_frame_bytes"] <= FRAME_BUDGET
+    assert results["burst_missing"] == 0
     assert results["overwrites"] == 0
     assert results["full_at"] > 0
     assert results["missing_while_filling"] == 0
@@ -258,20 +332,38 @@ def test_every_glyph_is_in_the_texture_at_its_first_draw(tmp_path):
     assert results["next_frame_missing"] == 0
 
 
-def capped_source() -> str:
-    return subprocess.run(["git", "-C", str(ROOT), "show", f"{CAPPED_REVISION}:port/linux/src/text_hires.c"],
-                          check=True, capture_output=True, text=True).stdout
+def test_a_frame_never_puts_up_more_than_one_atlas(tmp_path):
+    results = run_probe(tmp_path, SOURCE.read_text(), "budget")
+    assert results["fill_max_frame_bytes"] <= FRAME_BUDGET
+    assert results["worst_max_frame_bytes"] <= FRAME_BUDGET
+    assert results["worst_glyphs_drawn"] > 0  # the budget defers glyphs, it does not starve the text
 
 
-def test_control_once_a_frame_misses_glyphs(tmp_path):
-    results = run_probe(tmp_path, capped_source(), "capped")
-    assert results["first_frame_missing"] > 0
+def test_a_scale_change_after_drawing_waits_for_the_next_frame(tmp_path):
+    results = run_probe(tmp_path, SOURCE.read_text(), "scale")
+    assert results["scale_same_frame_drawable"] == 0
+    assert results["scale_same_frame_kept"] == 1
+    assert results["scale_same_frame_missing"] == 0
+    assert results["scale_next_frame_drawable"] == 2
+    assert results["scale_next_frame_adopted"] == 1
+    assert results["scale_same_frame_overwrites"] == 0
 
 
-def test_control_whole_upload_at_every_bind_is_over_budget(tmp_path):
-    uncapped = capped_source().replace("dirty_top < dirty_bottom && upload_frame != current_frame",
-                                       "dirty_top < dirty_bottom")
-    assert "upload_frame != current_frame" not in uncapped
-    results = run_probe(tmp_path, uncapped, "uncapped")
-    assert results["first_frame_missing"] == 0
-    assert results["first_frame_bytes"] > FIRST_FRAME_BUDGET
+def mutated(old: str, new: str) -> str:
+    text = SOURCE.read_text()
+    assert text.count(old) == 1, old
+    return text.replace(old, new)
+
+
+def test_control_without_the_budget_goes_over(tmp_path):
+    results = run_probe(tmp_path, mutated("if (!upload_fits(pack_y, pack_y + height + 2 * ATLAS_PADDING))",
+                                          "if (0)"), "no_budget")
+    assert results["worst_max_frame_bytes"] > FRAME_BUDGET
+
+
+def test_control_without_the_deferral_overwrites(tmp_path):
+    results = run_probe(tmp_path, mutated("else if (scale != atlas_scale && !atlas_full(scale))",
+                                          "else if (scale != atlas_scale && (atlas_reset(scale), 0))"),
+                        "no_deferral")
+    assert results["scale_same_frame_missing"] > 0 or results["scale_same_frame_overwrites"] > 0
+
