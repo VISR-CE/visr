@@ -1149,6 +1149,8 @@ __attribute__((weak)) uint64_t host_perf_hooks_gpu_reserve(void)
 { fprintf(stderr, "host_stubs: probe called host_perf_hooks_gpu_reserve without defining it\n"); abort(); }
 __attribute__((weak)) void host_perf_hooks_loading(int loading)
 { }
+__attribute__((weak)) void host_level_ready(void)
+{ }
 __attribute__((weak)) void host_perf_hooks_pacing(uint64_t microseconds)
 { }
 __attribute__((weak)) void host_perf_hooks_phase(int phase, int value)

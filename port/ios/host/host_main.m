@@ -247,6 +247,17 @@ static BOOL scene_is_the_games(UIScene *scene) {
         [NSStringFromClass([(NSObject *)scene.delegate class]) isEqualToString:@"SDLUIKitSceneDelegate"];
 }
 
+/* main_new_map's end (guest_host.h): the first level ready settles the
+launch. On visionOS, the immersive space and the parked window wait for it
+(host_theater.m), so the app keeps a responsive window scene through a map's
+first load, which holds the main thread */
+void host_level_ready(void) {
+#if TARGET_OS_VISION
+    extern void host_theater_launch_settled(void);
+    host_theater_launch_settled();
+#endif
+}
+
 int host_scene_is_games(void *scene) {
     return scene_is_the_games((__bridge UIScene *)scene);
 }

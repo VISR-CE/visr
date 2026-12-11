@@ -333,6 +333,12 @@ static UIWindow *game_window(void)
 static BOOL ornament_shown;
 /* the space was asked to open and hasn't attached (or failed) yet */
 static BOOL space_opening;
+/* host_theater_launch_settled: the first level is ready. Until then the guest
+may hold the main thread for seconds (a map's first load), and with the space
+open and the window put away visionOS kills the app for an unresponsive
+scene; the space's opening and the window's parking wait for it here */
+static BOOL launch_settled;
+static BOOL launch_deferred_open, launch_deferred_park;
 static struct host_stereo_chord chord;
 
 /* SDL's UIWindow for the game, whatever scene holds it (none while parked) */
@@ -408,8 +414,27 @@ static void window_adopt(UIWindowScene *scene)
 	host_extra_scene_restore_watch();
 }
 
+/* the one gate for what must wait for host_theater_launch_settled: YES (the
+caller returns) and the action marked pending while the launch is unsettled */
+static BOOL launch_unsettled_defer(BOOL *pending, const char *what)
+{
+	__block BOOL deferred = NO;
+
+	host_main_sync(^{
+		if (launch_settled)
+			return;
+		if (!*pending)
+			host_logf(HOST_LOG_INFO, "theater: %s waits for the first level to be ready", what);
+		*pending = YES;
+		deferred = YES;
+	});
+	return deferred;
+}
+
 static void window_park(void)
 {
+	if (launch_unsettled_defer(&launch_deferred_park, "putting the game's window away"))
+		return;
 	host_main_sync(^{
 		UIWindow *window = sdl_window();
 		UIWindowScene *scene = window.windowScene;
@@ -456,6 +481,8 @@ static void window_unpark(void)
 
 static void space_open(void)
 {
+	if (launch_unsettled_defer(&launch_deferred_open, "opening the immersive space"))
+		return;
 	if (space_opening || layer_renderer)
 		return;
 	space_opening = YES;
@@ -506,6 +533,24 @@ void host_theater_close(void)
 {
 	host_logf(HOST_LOG_INFO, "theater: leaving VR");
 	scenes_close(scene_is_space, "the immersive space");
+}
+
+void host_theater_launch_settled(void)
+{
+	host_main_async(^{
+		if (launch_settled)
+			return;
+		launch_settled = YES;
+		if (!launch_deferred_open && !launch_deferred_park)
+			return;
+		host_logf(HOST_LOG_INFO, "theater: the first level is ready; doing what waited for it");
+		if (launch_deferred_open)
+			space_open();
+		/* a park waits for the space it makes room for */
+		if (launch_deferred_park && layer_renderer)
+			window_park();
+		launch_deferred_open = launch_deferred_park = NO;
+	});
 }
 
 void host_theater_start(int open)

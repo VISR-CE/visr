@@ -417,6 +417,8 @@ int halo_translation_nanoseconds_take(void);
 /* port: per-game loading boundaries (d3d8_device.c resolves cache paths). */
 void halo_perf_reports_map_begin(const char *map_name);
 void host_perf_hooks_loading(int loading);
+/* port: a level is ready; the first settles the launch (host_main.m) */
+void host_level_ready(void);
 long network_objects_perf_count(void);
 /* port: a level that does not load is a bad or missing map file, which the
 player can fix: a message, not a crash (port/ios/host/host_crash.c) */
@@ -1667,6 +1669,7 @@ static void main_new_map(
 	halo_loading_screen_finish();
 #ifdef HALO_IOS
 	host_perf_hooks_loading(0);
+	host_level_ready();
 	MAIN_CPU_PHASE(8, 5); /* port: map-load end */
 #endif
 

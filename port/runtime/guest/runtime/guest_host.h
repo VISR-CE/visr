@@ -113,6 +113,9 @@ ticks (0 and 1, with how many ran) and its render (2 and 3), and the D3D8
 device's translation time within the render (4, in nanoseconds) */
 void host_frame_cpu_phase(int phase, int ticks);
 void host_perf_hooks_loading(int loading);
+/* main_new_map's end: a level is ready. The first one settles the launch
+(host_theater_launch_settled on visionOS) */
+void host_level_ready(void);
 void host_perf_reports_activate(const char *map_name, int suppressed);
 void host_perf_reports_identity(const char *resolved_path);
 void host_perf_reports_graphics_snapshot(const struct game_perf_graphics_snapshot *snapshot);
