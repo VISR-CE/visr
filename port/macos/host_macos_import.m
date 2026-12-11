@@ -240,10 +240,6 @@ int host_map_pictures_import_stage(void) { return atomic_load(&pictures_pending)
    import runs, started from the menu. The marker lets a quit during it resume at the next launch. 1 once it is up. */
 int host_map_pictures_begin_refresh(void) {
     __block int started=0;
-    /* a measured run (screenshots, a fixed timestep, a benchmark, a replay) never starts the picture tour: it would load
-       maps behind the frames being measured or captured, like the other background texture work */
-    const char *measured=host_texture_measured_run();
-    if(measured){host_logf(HOST_LOG_INFO,"Map refresh not started: measured run (%s)",measured);return 0;}
     void (^begin)(void)=^{
         if(atomic_load(&pictures_pending)){started=1;return;}
         if(!pictures_marker.length)return;
