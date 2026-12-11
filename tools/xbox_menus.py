@@ -1992,12 +1992,6 @@ def lobby_strip(root, content, base, prefix, host):
         child(content, base + '/' + prefix + leaf, x=status_x, y=y)
         widget(root, base + '/' + prefix + leaf, type='text', font=small, color=color, align='right',
                width=g.K12_STATUS_WIDTH, height=g.K12_LINE_HEIGHT)
-    if not host:
-        return
-    # touch only: the chevron that opens SETTINGS (C shows it and places it)
-    child(content, base + '/lobby_arrow', x=g.K12_STATUS_RIGHT - g.K12_ARROW_WIDTH, y=g.K12_CODE_Y + 5)
-    arrow = widget(root, base + '/lobby_arrow', width=12, height=8, bitmap='xbox/bitmaps/dropdown_chevron')
-    ET.SubElement(arrow, 'on', event='left_mouse', run='port lobby settings')
 
 
 def lobby_layout(root):
@@ -2072,8 +2066,7 @@ def lobby_layout(root):
         child(lobby_list, pointer, x=0, y=0)
         widget(root, pointer, width=g.K12_POINTER_WIDTH, height=g.K12_POINTER_HEIGHT,
                bitmap='xbox/lobby/pointer_' + side)
-    bar(lobby_screen, [('x', 'global', 'SETTINGS', {'run': 'port lobby settings'}),
-                       ('y', 'global', 'INVITE', {'run': 'port lobby share'}),
+    bar(lobby_screen, [('y', 'global', 'INVITE', {'run': 'port lobby share'}),
                        ('b', 'back', 'LEAVE', {'run': 'port lobby leave'}),
                        ('a', 'global', 'START GAME', {'run': 'net game speed start'})])
 

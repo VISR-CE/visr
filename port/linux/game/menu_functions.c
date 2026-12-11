@@ -7010,11 +7010,9 @@ static void lobby_update(struct widget_instance *list)
 			lobby_players[lobby_player_count++] = &game->players[index];
 	}
 	lobby_player_count = lobby_fake_players_fill(lobby_player_count);
-	/* (SETTINGS comes with the lobby settings screen; a client neither invites nor starts) */
-	ui_widget_port_bar_hide(screen, _gamepad_analog_button_x, TRUE);
+	/* (a client neither invites nor starts) */
 	ui_widget_port_bar_hide(screen, _gamepad_analog_button_y, !host);
 	ui_widget_port_bar_hide(screen, _gamepad_analog_button_a, !host);
-	visible_set(named(list, "lobby_arrow", 0), FALSE);
 	if (!ready)
 	{
 		for (index = 0; index < (short)NUMBEROF(game_widgets); index++)
@@ -7096,14 +7094,6 @@ static boolean lobby_team_set(short controller, short team)
 	if (!network_game_client_update_local_player_data(global_network_game_client_get(), &copy))
 		platform_log("menus: lobby: failed to update controller %d's team", controller);
 	return TRUE;
-}
-
-/* "port lobby settings": the lobby settings screen is not built yet; the bar hides X until it is */
-static boolean lobby_settings(struct widget_instance *widget, boolean *widget_deleted)
-{
-	(void)widget;
-	(void)widget_deleted;
-	return FALSE;
 }
 
 /* ---- an in-progress game's lobby, before joining it (Direct Link and
@@ -8546,10 +8536,6 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port lobby team right"))
 		{
 			return lobby_team_set(controller, 1);
-		}
-		else if (!strcmp(name, "port lobby settings"))
-		{
-			return lobby_settings(widget, widget_deleted);
 		}
 		else if (!strcmp(name, "port lobby leave"))
 		{

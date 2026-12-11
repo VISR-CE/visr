@@ -13,7 +13,6 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_list" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/header_lobby" />
 		<bar>
-			<action slot="x" scope="global" text="SETTINGS" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_x.text" run="port lobby settings" />
 			<action slot="y" scope="global" text="INVITE" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_y.text" run="port lobby share" />
 			<action slot="b" scope="back" text="LEAVE" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_b.text" run="port lobby leave" />
 			<action slot="a" scope="global" text="START GAME" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_a.text" run="net game speed start" />
@@ -30,7 +29,6 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_rules" x="145" y="120" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_status" x="406" y="84" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_code" x="406" y="108" />
-		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_arrow" x="594" y="113" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_map_pic" x="31" y="85" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/replay_level_right_pic" x="31" y="85" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_red_panel" x="24" y="152" />
@@ -209,9 +207,6 @@
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_rules" type="text" font="ui\small_ui" color="#FF2896FF" width="261" height="18" />
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_status" type="text" font="ui\small_ui" color="#ffffff" align="right" width="200" height="18" />
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_code" type="text" font="ui\small_ui" color="#FF2896FF" align="right" width="200" height="18" />
-	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_arrow" width="12" height="8" bitmap="xbox/bitmaps/dropdown_chevron">
-		<on event="left_mouse" run="port lobby settings" />
-	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/lobby/lobby_map_pic" width="104" height="52" bitmap="xbox/lobby/preview_mp" />
 	<bitmap name="xbox/lobby/preview_mp">
 		<frame map="ui\shell\bitmaps\mp_map_grafix" index="0" png="xbox/art/browser/preview_none.png" x="0" y="-16" width="190" height="95" />

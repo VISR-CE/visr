@@ -1238,9 +1238,9 @@ def test_lobby_actions_are_the_standard_bar():
     screen = widgets['lobby_screen']
     bar = {a.get('slot'): a for a in screen.find('bar').findall('action')}
     assert {slot: a.get('text') for slot, a in bar.items()} == {
-        'x': 'SETTINGS', 'y': 'INVITE', 'b': 'LEAVE', 'a': 'START GAME'}
+        'y': 'INVITE', 'b': 'LEAVE', 'a': 'START GAME'}
     assert bar['b'].get('scope') == 'back'
-    assert len({a.get('run') for a in bar.values()}) == 4
+    assert len({a.get('run') for a in bar.values()}) == 3
     assert screen.find('on[@event="start"][@run="port lobby join"]') is not None
     assert {screen.find(f'on[@event="{e}"]').get('run') for e in ('left', 'right')} == {
         'port lobby team left', 'port lobby team right'}
@@ -1391,6 +1391,24 @@ def test_menu_code_never_identifies_a_screen_by_its_name():
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
     assert not re.search(r'\b(?:strstr|strn?cmp|strcasecmp)\(\s*(?:screen|root|parent)->name\b', source)
     assert "tag_loaded('DeLa', CODE_NAME)" in source
+
+
+def test_lobby_offers_no_settings_until_its_screen_exists():
+    """Bug class: a bar action or tappable with no screen behind it.
+
+    The lobby bar drew SETTINGS in the X slot and the touch host had a chevron for it, but the
+    lobby settings screen does not exist, so the handler did nothing. Both are gone until that
+    screen is built; this keeps the dead action from coming back.
+    """
+    lobby = (ROOT / 'port/assets/menus/xbox/main_menu.multiplayer_type_select.lobby.xml').read_text()
+    screen = ET.fromstring(lobby)
+    slots = {action.get('slot') for action in screen.iter('action')}
+    assert 'x' not in slots
+    assert 'lobby_arrow' not in lobby
+    for path in ('port/linux/game/menu_functions.c', 'port/linux/game/menu_tags.c', 'tools/xbox_menus.py'):
+        text = (ROOT / path).read_text()
+        assert 'port lobby settings' not in text, path
+        assert 'lobby_arrow' not in text, path
 
 
 def test_lobby_status_addresses_the_readers_role():
