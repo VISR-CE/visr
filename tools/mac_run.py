@@ -1150,27 +1150,54 @@ def default_time_limit(args):
 
 
 # A forced touch glyph family draws the touch legends, but the game counts the pointer as a finger only once one has
-# touched the window (`ui_pointer_is_finger`), and the BACK chevron, slider and dropdown paths wait for that. A simulator
-# run has no finger, so a run that forces the touch family gets the capture sweep's tap (all_menus.py `TOUCH_SCRIPT`):
-# one tap at a spot no screen kind uses, left of the lists and below the chevron. A run that sets its own
-# HALO_MENU_POINTER_SCRIPT keeps it.
-TOUCH_FAMILY_TAP = "60 tap 0.060 0.700"
-POINTER_SCRIPT_VARIABLE = "SIMCTL_CHILD_HALO_MENU_POINTER_SCRIPT"
+# touched the window (`ui_pointer_is_finger`), and the BACK chevron, slider and dropdown paths wait for that. A run with
+# no finger (a simulator, the native app under a script) that forces the touch family therefore gets one tap at a spot no
+# screen kind uses, left of the lists and below the chevron, on menu frame EARLY_POINTER_FRAME: a sequence shot lands
+# on frame 30, so a later tap misses the shots before it. The capture sweep (step-tools menu-capture all_menus.py)
+# imports these constants for its own pointer scripts. A run that sets its own HALO_MENU_POINTER_SCRIPT keeps it.
+MENU_EMPTY_SPOT = "0.060 0.700"
+EARLY_POINTER_FRAME = 8
+TOUCH_FAMILY_TAP = f"{EARLY_POINTER_FRAME} tap {MENU_EMPTY_SPOT}"
+POINTER_SCRIPT_VARIABLE = "HALO_MENU_POINTER_SCRIPT"
+SIMULATOR_POINTER_SCRIPT_VARIABLE = "SIMCTL_CHILD_" + POINTER_SCRIPT_VARIABLE
+
+
+def set_value(settings, key, default=None):
+    """the value a run's --set items leave in force for key, quotes stripped (default without one)"""
+    value = default
+    for assignment in settings:
+        name, _, text = str(assignment).partition("=")
+        if name.strip() == key:
+            value = text.strip()
+    return value.strip('"\'') if isinstance(value, str) else value
 
 
 def forces_touch_family(settings):
     """True when the --set items force the touch glyph family"""
-    return any(str(item).replace(" ", "") in ('debug.controller_glyph_family="touch"', "debug.controller_glyph_family='touch'")
-               for item in settings)
+    return set_value(settings, "debug.controller_glyph_family") == "touch"
+
+
+def pointer_script_environment(settings, environment, variable):
+    """environment, plus the touch-family tap under variable when the run forces the touch family and sets no pointer
+    script of its own"""
+    launch = dict(environment)
+    if forces_touch_family(settings) and variable not in launch:
+        launch[variable] = TOUCH_FAMILY_TAP
+    return launch
 
 
 def simulator_launch_environment(settings, environment):
-    """the environment `simctl launch` runs with: `environment`, plus the touch-family tap when the run forces the touch
-    family and sets no pointer script of its own"""
+    """the environment `simctl launch` runs with (simctl passes SIMCTL_CHILD_ variables to the game)"""
+    return pointer_script_environment(settings, environment, SIMULATOR_POINTER_SCRIPT_VARIABLE)
+
+
+def native_launch_environment(settings, inherited, environment):
+    """the game variables `open` passes the native app: environment, the caller's own pointer script (an app open
+    starts does not inherit the caller's environment) and otherwise the touch-family tap"""
     launch = dict(environment)
-    if forces_touch_family(settings) and POINTER_SCRIPT_VARIABLE not in launch:
-        launch[POINTER_SCRIPT_VARIABLE] = TOUCH_FAMILY_TAP
-    return launch
+    if POINTER_SCRIPT_VARIABLE in inherited:
+        launch.setdefault(POINTER_SCRIPT_VARIABLE, inherited[POINTER_SCRIPT_VARIABLE])
+    return pointer_script_environment(settings, launch, POINTER_SCRIPT_VARIABLE)
 
 
 def simulator_pattern(udid):
@@ -1661,6 +1688,7 @@ def run_native(args):
     for assignment in getattr(args, "app_env", None) or []:
         name, _, value = assignment.partition("=")
         environment[name] = value
+    environment = native_launch_environment(args.set, os.environ, environment)
     if "MTL_DEBUG_LAYER_WARNING_MODE" in environment:
         # an open-launched app's NSLog lands in stderr.log, which check-metal greps for validation errors,
         # while the Xcode-launched iPad runner's goes to the unified log. Both runners get the same warnings
@@ -1686,12 +1714,7 @@ def run_native(args):
 
 def renderer_setting(settings):
     """the display.renderer a run's --set leaves in force (DEFAULTS' "gl" without one)"""
-    value = DEFAULTS["display.renderer"]
-    for assignment in settings:
-        key, _, text = assignment.partition("=")
-        if key.strip() == "display.renderer":
-            value = text.strip()
-    return value.strip('"\'').lower()
+    return set_value(settings, "display.renderer", DEFAULTS["display.renderer"]).lower()
 
 
 def run(args):
