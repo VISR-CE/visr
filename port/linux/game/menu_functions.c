@@ -6708,14 +6708,19 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 /* "port lobby update": the K12 lobby. A game strip (the game's name, its gametype and map, its rules, the map's
 picture; the status and join code at its right) over the roster: a red and a blue panel in a team game, one panel
 of three columns in a free-for-all. A panel's players fill one wide column of 8 entries, then two narrow ones (16 a
-team); this machine's players are drawn as theirs (white, a lit entry, HOST and P1-P4 tags), and a controller that
-could join gets a ghost entry. Every place comes from menu_geometry.h's K12 block */
+team); this machine's players are drawn as theirs (white text in a plain entry, P1-P4 tags), the host's entry
+carries a HOST tag for the other machines, and a controller that could join gets a ghost entry. Every place comes
+from menu_geometry.h's K12 block */
 enum
 {
+	/* the entry bitmap's frames */
 	_lobby_entry_plain,
-	_lobby_entry_own,
 	_lobby_entry_ghost,
-	NUMBER_OF_LOBBY_ENTRY_STATES
+	NUMBER_OF_LOBBY_ENTRY_FRAMES,
+
+	/* this machine's player: the plain frame (no outline, which would read as a focus moving between players), its
+	name white */
+	_lobby_entry_own = NUMBER_OF_LOBBY_ENTRY_FRAMES
 };
 
 /* the entry pools, one per entry width (xbox_menus.py defines each at its width, so an entry's frame and text take
@@ -6772,7 +6777,7 @@ static void lobby_entry_place(struct widget_instance *list, short *used, short x
 		return;
 	entry->horizontal_offset = x;
 	entry->vertical_offset = y;
-	entry->animation.current_frame_index = state;
+	entry->animation.current_frame_index = state == _lobby_entry_own ? _lobby_entry_plain : state;
 	visible_set(entry, TRUE);
 	name = named(entry, "name", 0);
 	mine = named(entry, "mine", 0);

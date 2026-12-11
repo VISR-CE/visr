@@ -1314,6 +1314,28 @@ def test_lobby_entries_are_defined_at_their_drawn_width():
         assert frames and all(int(f.get('width')) == width for f in frames), width
 
 
+def test_lobby_own_entry_draws_no_outline():
+    """Bug class: an outline on an element that is not the focus reads as a focus.
+
+    The roster has no focus, so this device's players use the plain entry frame and only
+    their white name text marks them; the entry bitmap keeps just the plain and ghost frames.
+    """
+    import re
+    from probekit import source as probe_source
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    bitmaps = [b for b in root.iter('bitmap') if re.fullmatch(r'xbox/lobby/entry_\d+', b.get('name') or '')]
+    assert bitmaps
+    for bitmap in bitmaps:
+        assert len(bitmap.findall('frame')) == 2, bitmap.get('name')
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    body = probe_source.body_in(source, 'lobby_entry_place', 'menu_functions.c')
+    assert re.search(r'current_frame_index = state == _lobby_entry_own \? _lobby_entry_plain : state', body), body
+    art = (ROOT / 'tools/browser_assets.py').read_text()
+    entry = art[art.index('def lobby_entry('):]
+    entry = entry[:entry.index('\ndef ', 1)]
+    assert 'FOCUS' not in entry, entry
+
+
 def test_lobby_code_filled_text_has_no_generated_text():
     """Bug class: a generated text attribute fights the C text_set on code-filled lobby leaves.
 

@@ -182,14 +182,13 @@ def lobby_panel(width, height, header):
 
 
 def lobby_entry(width, kind):
-    # One roster entry: 0 another device's player (nothing drawn: the name alone), 1 this device's player (the focus
-    # look: filled and outlined), 2 the ghost entry ("Press START to join", the disabled outline).
+    # One roster entry: 0 a player (nothing drawn: the name alone; this device's players differ only by white text,
+    # since an outline reads as a focus that moves between players), 1 the ghost entry ("Press START to join", the
+    # disabled outline).
     g = menu_geometry
     height = g.K12_ENTRY_HEIGHT
     if kind == 0:
         return svg(width, height, '')
-    if kind == 1:
-        return rounded(width, height, g.STANDARD_FOCUS_FILL, g.STANDARD_FOCUS_OUTLINE)
     return rounded(width, height, "none", g.DISABLED_OUTLINE)
 
 
@@ -215,7 +214,7 @@ def generate_lobby(output=LOBBY_ART):
         render(output, f"square_{name}", square, square, svg(square, square, f'<rect width="{square}" height="{square}" '
                                                                      f'rx="2" fill="{color}"/>'))
     for width in g.k12_entry_widths():
-        for kind in range(3):
+        for kind in range(2):
             render(output, f"entry_{width}__{kind}", width, g.K12_ENTRY_HEIGHT, lobby_entry(width, kind),
                    scale=1 if kind == 0 else SCALE)
     render(output, "tag", g.K12_TAG_WIDTH, g.K12_TAG_HEIGHT,

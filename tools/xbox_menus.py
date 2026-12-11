@@ -2022,9 +2022,10 @@ def lobby_layout(root):
     lobby_bitmap(root, 'tag', g.K12_TAG_WIDTH, g.K12_TAG_HEIGHT, (('tag', 0),))
     for name in ('pointer_left', 'pointer_right'):
         lobby_bitmap(root, name, g.K12_POINTER_WIDTH, g.K12_POINTER_HEIGHT, ((name, 0),))
-    # one entry bitmap per width (team, team column, free-for-all column), its frames plain, own, ghost
+    # one entry bitmap per width (team, team column, free-for-all column), its frames plain and ghost (this device's
+    # players use the plain frame: only their white text marks them)
     for w in g.k12_entry_widths():
-        lobby_bitmap(root, f'entry_{w}', w, g.K12_ENTRY_HEIGHT, [(f'entry_{w}__{state}', 0) for state in range(3)])
+        lobby_bitmap(root, f'entry_{w}', w, g.K12_ENTRY_HEIGHT, [(f'entry_{w}__{state}', 0) for state in range(2)])
 
     lobby_strip(root, lobby_list, base, 'lobby_', host=True)
     wide_map_pictures(root, lobby_list, base, 'xbox/lobby/', g.K12_PICTURE_X, g.K12_PICTURE_Y,
