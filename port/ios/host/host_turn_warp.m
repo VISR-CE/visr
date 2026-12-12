@@ -110,7 +110,8 @@ static const float stick_degrees = 120.0f;
 static double stick_moved_at, mouse_moved_at, place_weight = 1.0, place_eased_at;
 static unsigned long serial, shown_serial;
 /* when drawables may be asked for (turn_warp_pacing.h): in flight, backoff, pauses */
-static struct turn_warp_pacing pacing = { .last_probe = -1.0e9 };
+/* (file scope cannot call turn_warp_pacing_init; this is the same starting value it sets) */
+static struct turn_warp_pacing pacing = TURN_WARP_PACING_INITIAL;
 
 /* the display-link thread's: set at the start before that thread starts, then only by its refreshes */
 static float screen_rate;
@@ -805,6 +806,11 @@ static void pacing_log(enum turn_warp_pacing_event event)
 		host_logf(HOST_LOG_INFO, "turn warp: %s", turn_warp_pacing_event_name(event));
 }
 
+/* how long a pause off the main thread waits for the presents already out, and how often it looks: about 100 ms is
+   several refreshes even at 30 Hz */
+#define TURN_WARP_PAUSE_WAIT 0.1
+#define TURN_WARP_PAUSE_POLL_US 1000
+
 void host_turn_warp_pause(void)
 {
 	double began = CACurrentMediaTime(), waited = 0.0;
@@ -817,10 +823,10 @@ void host_turn_warp_pause(void)
 	out = pacing.in_flight;
 	os_unfair_lock_unlock(&lock);
 	pacing_log(event);
-	/* the presents already out resolve on their own threads; about 100 ms is several refreshes even at 30 Hz */
-	while (wait && out > 0 && waited < 0.1)
+	/* the presents already out resolve on their own threads */
+	while (wait && out > 0 && waited < TURN_WARP_PAUSE_WAIT)
 	{
-		usleep(1000);
+		usleep(TURN_WARP_PAUSE_POLL_US);
 		waited = CACurrentMediaTime() - began;
 		os_unfair_lock_lock(&lock);
 		out = pacing.in_flight;
@@ -860,6 +866,7 @@ static void present(CADisplayLink *link, double sampled)
 	enum turn_warp_pacing_choice choice;
 	enum turn_warp_pacing_event event = TURN_WARP_PACING_SAME;
 	double asked, waited;
+	unsigned long epoch;
 	BOOL input;
 	__block BOOL resolved = NO;
 
@@ -884,6 +891,8 @@ static void present(CADisplayLink *link, double sampled)
 		pacing_log(event);
 		return;
 	}
+	/* the place just taken belongs to this epoch: its word changes nothing once stuck places were given back */
+	epoch = pacing.epoch;
 	slots[index].users++;
 	os_unfair_lock_unlock(&lock);
 	pacing_log(event);
@@ -892,7 +901,7 @@ static void present(CADisplayLink *link, double sampled)
 	sampled = CACurrentMediaTime();
 	waited = sampled - asked;
 	os_unfair_lock_lock(&lock);
-	event = turn_warp_pacing_drawable(&pacing, sampled, waited, drawable != nil);
+	event = turn_warp_pacing_drawable(&pacing, sampled, waited, drawable != nil, epoch);
 	os_unfair_lock_unlock(&lock);
 	pacing_log(event);
 	{
@@ -949,7 +958,7 @@ static void present(CADisplayLink *link, double sampled)
 		slots[index].users--;
 		/* (with no drawable its place was given back already) */
 		if (drawable)
-			turn_warp_pacing_release(&pacing, CACurrentMediaTime());
+			turn_warp_pacing_release(&pacing, CACurrentMediaTime(), epoch);
 		os_unfair_lock_unlock(&lock);
 		return;
 	}
@@ -1146,7 +1155,7 @@ static void present(CADisplayLink *link, double sampled)
 			if (!resolved)
 			{
 				resolved = YES;
-				word = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), done.presentedTime > 0.0);
+				word = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), done.presentedTime > 0.0, epoch);
 			}
 			if (done.presentedTime <= 0.0)
 			{
@@ -1188,7 +1197,7 @@ static void present(CADisplayLink *link, double sampled)
 		if (completed.error && !resolved)
 		{
 			resolved = YES;
-			failed = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), 0);
+			failed = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), 0, epoch);
 		}
 		os_unfair_lock_unlock(&lock);
 		pacing_log(failed);

@@ -594,7 +594,8 @@ probe('turn-warp-frame-probe', ['port/ios/tests/turn_warp_frame_probe.c'],
 probe('turn-warp-look-probe', ['port/ios/tests/turn_warp_look_probe.c'],
     includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # the presenter's pacing guard (turn_warp_pacing.h): presents stop within 12 refreshes when nothing is shown, drawables never
-# exceed the cap, the in-flight count is never reset by age, probes go out at most once a second, and cadence returns after one
+# exceed the cap, places out for seconds without word are given back (a late word frees nothing newer), probes go out at
+# most once a second, and cadence returns after one
 probe('turn-warp-pacing-probe', ['port/ios/tests/turn_warp_pacing_probe.c'],
     includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # ...and the presenter composes every frame handed to it by one rule: nothing but turn_warp_present_composed

@@ -1,5 +1,6 @@
 /* the re-aim presenter's pacing (turn_warp_pacing.h) against a stub layer with the faults a compositor can show it:
-   presents reported not shown, presents that never get word, and a drawable that takes a second and then does not come.
+   presents reported not shown, presents that never get word (given back after TURN_WARP_PACING_STUCK), and a drawable
+   that takes a second and then does not come.
    The stub runs the presenter's order of calls (host_turn_warp.m's present): decide, ask the layer for a drawable,
    present it, and resolve it when the stub's compositor answers, one refresh later or never */
 #include "turn_warp.h"
@@ -18,9 +19,11 @@ struct stub {
 	double now;
 	int refresh;
 	double answer_at[64]; /* the compositor's pending answers, in order */
+	unsigned long answer_epoch[64]; /* the epoch each answered place was taken in */
 	int answers;
 	int presents, normal_presents, probes, max_in_flight, slow_waits;
-	int last_in_flight, in_flight_drops;
+	int last_in_flight, in_flight_drops; /* drops other than the stuck give-back */
+	int last_expired;
 	double last_probe, min_probe_gap;
 	int backoff_refresh, last_normal_refresh, resumed_refresh, first_normal_after_resume;
 	int fresh, input;
@@ -39,7 +42,7 @@ static void stub_init(struct stub *s, enum fault fault)
 	*s = zero;
 	turn_warp_pacing_init(&s->pacing);
 	s->fault = fault;
-	s->last_probe = -1.0e9;
+	s->last_probe = TURN_WARP_PACING_NEVER;
 	s->min_probe_gap = 1.0e9;
 	s->backoff_refresh = s->last_normal_refresh = s->resumed_refresh = s->first_normal_after_resume = -1;
 	s->fresh = 1;
@@ -63,12 +66,15 @@ static void refresh(struct stub *s)
 	enum turn_warp_pacing_choice choice;
 	int i, got = 1;
 	double waited = 0.0;
+	unsigned long epoch;
 
 	/* the compositor's answers due by now (never, for SILENT) */
 	while (s->answers > 0 && s->answer_at[0] <= s->now) {
-		note(s, turn_warp_pacing_resolved(&s->pacing, s->now, s->shown_rule(s)));
-		for (i = 1; i < s->answers; i++)
+		note(s, turn_warp_pacing_resolved(&s->pacing, s->now, s->shown_rule(s), s->answer_epoch[0]));
+		for (i = 1; i < s->answers; i++) {
 			s->answer_at[i - 1] = s->answer_at[i];
+			s->answer_epoch[i - 1] = s->answer_epoch[i];
+		}
 		s->answers--;
 	}
 	if (s->ticking)
@@ -79,6 +85,7 @@ static void refresh(struct stub *s)
 	}
 	choice = turn_warp_pacing_decide(&s->pacing, s->now, s->fresh, s->input, turn_warp_path_moving(&s->path, s->now),
 		&event);
+	epoch = s->pacing.epoch; /* the place's epoch, as host_turn_warp.m keeps it */
 	note(s, event);
 	if (choice != TURN_WARP_SKIP) {
 		/* nextDrawable */
@@ -88,7 +95,7 @@ static void refresh(struct stub *s)
 			got = s->fault == CRASH;
 			s->now += waited; /* the presenter's thread was stuck that long */
 		}
-		note(s, turn_warp_pacing_drawable(&s->pacing, s->now, waited, got));
+		note(s, turn_warp_pacing_drawable(&s->pacing, s->now, waited, got, epoch));
 		if (got) {
 			s->presents++;
 			if (choice == TURN_WARP_PROBE) {
@@ -102,16 +109,19 @@ static void refresh(struct stub *s)
 				if (s->resumed_refresh >= 0 && s->first_normal_after_resume < 0)
 					s->first_normal_after_resume = s->refresh;
 			}
-			if (s->fault != SILENT)
+			if (s->fault != SILENT) {
+				s->answer_epoch[s->answers] = epoch;
 				s->answer_at[s->answers++] = s->now + PERIOD;
+			}
 		}
 	}
 	if (s->pacing.in_flight > s->max_in_flight)
 		s->max_in_flight = s->pacing.in_flight;
-	/* exact count: it falls only by answers and given-back drawables, never by age */
-	if (s->pacing.in_flight < s->last_in_flight && s->fault == SILENT)
+	/* exact count: it falls only by answers, given-back drawables and the stuck give-back */
+	if (s->pacing.in_flight < s->last_in_flight && s->fault == SILENT && s->pacing.expired == (unsigned)s->last_expired)
 		s->in_flight_drops++;
 	s->last_in_flight = s->pacing.in_flight;
+	s->last_expired = (int)s->pacing.expired;
 	assert(s->answers <= TURN_WARP_PACING_CAP);
 	s->refresh++;
 	s->now += PERIOD;
@@ -197,15 +207,21 @@ int main(void)
 	assert(s.first_normal_after_resume >= 0 && s.first_normal_after_resume - s.resumed_refresh <= 2);
 	assert(!s.pacing.backoff);
 
-	/* handlers never fire: the cap holds, the count is never reset by age, and presents stop for good */
+	/* handlers never fire: the cap holds, backoff within the silence, the places come back after
+	   TURN_WARP_PACING_STUCK and probes go on at most once a second (without the give-back they stopped for good) */
 	stub_init(&s, SILENT);
 	run(&s, 40.0);
-	assert(s.presents == TURN_WARP_PACING_CAP);
-	assert(s.max_in_flight == TURN_WARP_PACING_CAP && s.pacing.in_flight == TURN_WARP_PACING_CAP);
+	assert(s.max_in_flight == TURN_WARP_PACING_CAP);
 	assert(s.in_flight_drops == 0);
 	assert(s.pacing.backoff);
-	assert(s.backoff_refresh >= 0 && s.backoff_refresh <= (int)(TURN_WARP_PACING_WAIT * RATE) + 2);
-	printf("never answered: %d presents in 40 s, backoff at refresh %d\n", s.presents, s.backoff_refresh);
+	assert(s.backoff_refresh >= 0 && s.backoff_refresh <= (int)(TURN_WARP_PACING_SILENCE * RATE) + 2);
+	/* two probes fill the cap, the next give-back comes STUCK after the first: about two probes every three seconds */
+	assert(s.probes >= 20 && s.probes <= 40);
+	assert(s.pacing.expired >= 10);
+	assert(s.min_probe_gap >= TURN_WARP_PACING_PROBE - 1e-9);
+	assert(s.presents <= TURN_WARP_PACING_CAP + 40);
+	printf("never answered: %d presents and %d probes in 40 s, %lu give-backs, backoff at refresh %d\n", s.presents,
+		s.probes, s.pacing.expired, s.backoff_refresh);
 
 	/* nextDrawable blocks a second and then gives nothing: backoff at once, at most one try a second */
 	stub_init(&s, SLOW_NONE);
@@ -248,7 +264,7 @@ int main(void)
 
 		turn_warp_pacing_init(&p);
 		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
-		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1);
+		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1, p.epoch);
 		assert(p.in_flight == 1);
 		assert(turn_warp_pacing_pause(&p, 1.0, 0, &event) == 1 && event == TURN_WARP_PACING_SAME && !p.backoff);
 		turn_warp_pacing_resume(&p);
@@ -259,9 +275,9 @@ int main(void)
 		assert(p.paused == 0);
 		/* the backoff costs a refresh, not a second: the next refresh probes and a shown probe ends it */
 		assert(turn_warp_pacing_decide(&p, 1.0 + PERIOD, 0, 0, 0, &event) == TURN_WARP_PROBE);
-		turn_warp_pacing_drawable(&p, 1.0 + PERIOD, 0.0, 1);
-		assert(turn_warp_pacing_resolved(&p, 1.1, 0) == TURN_WARP_PACING_SAME && p.backoff);
-		assert(turn_warp_pacing_resolved(&p, 1.1, 1) == TURN_WARP_PACING_RESUMED && !p.backoff);
+		turn_warp_pacing_drawable(&p, 1.0 + PERIOD, 0.0, 1, p.epoch);
+		assert(turn_warp_pacing_resolved(&p, 1.1, 0, p.epoch) == TURN_WARP_PACING_SAME && p.backoff);
+		assert(turn_warp_pacing_resolved(&p, 1.1, 1, p.epoch) == TURN_WARP_PACING_RESUMED && !p.backoff);
 		assert(p.in_flight == 0);
 		assert(turn_warp_pacing_pause(&p, 1.2, 1, &event) == 0 && event == TURN_WARP_PACING_SAME);
 		turn_warp_pacing_resume(&p);
@@ -277,15 +293,36 @@ int main(void)
 		turn_warp_pacing_init(&p);
 		assert(turn_warp_pacing_take_backoff(&p, 1.0) == 0.0);
 		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
-		assert(turn_warp_pacing_drawable(&p, 1.0, 0.0, 0) == TURN_WARP_PACING_BACKOFF_NONE);
+		assert(turn_warp_pacing_drawable(&p, 1.0, 0.0, 0, p.epoch) == TURN_WARP_PACING_BACKOFF_NONE);
 		seconds = turn_warp_pacing_take_backoff(&p, 3.0);
 		assert(seconds > 1.99 && seconds < 2.01);
 		turn_warp_pacing_decide(&p, 3.5, 1, 0, 0, &event);
-		turn_warp_pacing_drawable(&p, 3.5, 0.0, 1);
-		assert(turn_warp_pacing_resolved(&p, 4.0, 1) == TURN_WARP_PACING_RESUMED);
+		turn_warp_pacing_drawable(&p, 3.5, 0.0, 1, p.epoch);
+		assert(turn_warp_pacing_resolved(&p, 4.0, 1, p.epoch) == TURN_WARP_PACING_RESUMED);
 		seconds = turn_warp_pacing_take_backoff(&p, 5.0);
 		assert(seconds > 0.99 && seconds < 1.01);
 		assert(turn_warp_pacing_take_backoff(&p, 6.0) == 0.0);
+	}
+
+	/* a word that comes after its place was given back does not free a newer place, though a shown one still ends
+	   the backoff */
+	{
+		struct turn_warp_pacing p;
+		enum turn_warp_pacing_event event;
+		unsigned long old;
+
+		turn_warp_pacing_init(&p);
+		assert(turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event) == TURN_WARP_PRESENT);
+		old = p.epoch;
+		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1, old);
+		turn_warp_pacing_decide(&p, 1.0 + TURN_WARP_PACING_STUCK + 0.1, 1, 0, 0, &event);
+		assert(event == TURN_WARP_PACING_EXPIRED && p.expired == 1 && p.epoch != old && p.backoff);
+		assert(p.in_flight == 1); /* the give-back, then the probe that refresh sent */
+		turn_warp_pacing_drawable(&p, 4.1, 0.0, 1, p.epoch);
+		assert(turn_warp_pacing_resolved(&p, 4.2, 0, old) == TURN_WARP_PACING_SAME && p.in_flight == 1);
+		assert(turn_warp_pacing_resolved(&p, 4.2, 1, old) == TURN_WARP_PACING_RESUMED && p.in_flight == 1);
+		assert(turn_warp_pacing_resolved(&p, 4.3, 1, p.epoch) == TURN_WARP_PACING_SAME && p.in_flight == 0);
+		printf("late word after a give-back: newer place kept\n");
 	}
 	printf("turn_warp_pacing_probe: ok\n");
 	return 0;

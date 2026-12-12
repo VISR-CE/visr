@@ -7,11 +7,14 @@ every refresh, so the compositor's word is the only thing that says whether its 
 make it stop when that word is missing or says no, instead of presenting into a layer that does not show them:
 
 - in flight counts drawables from the moment one is asked for until its present is resolved (shown, or reported not
-  shown). It is exact: it is never reset by age, and nothing is asked for while TURN_WARP_PACING_CAP are out. A present
-  whose word never comes keeps its place for good, so the presenter stops rather than guesses.
+  shown), and nothing is asked for while TURN_WARP_PACING_CAP are out. Places out longer than TURN_WARP_PACING_STUCK
+  without word are given back all at once, with the presenter already in backoff, so a compositor that loses a pair of
+  presents still gets its probes; each place carries the epoch it was taken in, and a word that comes after its place
+  was given back changes nothing in flight.
 - TURN_WARP_PACING_UNSHOWN presents in a row reported not shown, a drawable that took longer than
-  TURN_WARP_PACING_WAIT to arrive, no drawable at all, or one out longer than that without word, put the presenter in
-  backoff: it presents one probe each TURN_WARP_PACING_PROBE seconds and nothing else. A probe that is shown ends it.
+  TURN_WARP_PACING_DRAWABLE_WAIT to arrive, no drawable at all, or one out longer than TURN_WARP_PACING_SILENCE without
+  word, put the presenter in backoff: it presents one probe each TURN_WARP_PACING_PROBE seconds and nothing else. A
+  probe that is shown ends it.
 - a refresh presents nothing only when the picture would not change: no new game frame, no look input, and no predicted
   movement (turn_warp_path_moving). Walking still presents at every refresh; menus, loads and pauses leave the layer idle.
 - while a change to the layer is pending (paused) nothing is asked for; the code changing the layer waits for in flight
@@ -23,9 +26,15 @@ caller holds its own lock around each of them. */
 
 #define TURN_WARP_PACING_CAP 2        /* drawables out at once: the one on the screen's way and the one after it */
 #define TURN_WARP_PACING_UNSHOWN 12   /* presents in a row not shown before backoff */
-#define TURN_WARP_PACING_WAIT 0.25    /* seconds: a longer wait for a drawable, or a longer silence after one, backs off */
+#define TURN_WARP_PACING_DRAWABLE_WAIT 0.25 /* seconds: a longer wait in nextDrawable backs off */
+#define TURN_WARP_PACING_SILENCE 0.25 /* seconds: a present out longer than this without word backs off */
+#define TURN_WARP_PACING_STUCK 3.0    /* seconds: places out longer than this without word are given back */
 #define TURN_WARP_PACING_PROBE 1.0    /* seconds between probes in backoff */
 #define TURN_WARP_PACING_INPUT 0.25   /* seconds: look input this recent still changes the picture */
+#define TURN_WARP_PACING_NEVER (-1.0e9) /* a time long past: the next probe may go at once */
+
+/* a pacing with nothing out, no backoff and no probe yet; turn_warp_pacing_init sets the same */
+#define TURN_WARP_PACING_INITIAL { .last_probe = TURN_WARP_PACING_NEVER }
 
 enum turn_warp_pacing_choice { TURN_WARP_SKIP, TURN_WARP_PRESENT, TURN_WARP_PROBE };
 
@@ -37,7 +46,8 @@ enum turn_warp_pacing_event {
 	TURN_WARP_PACING_BACKOFF_NONE,    /* no drawable came */
 	TURN_WARP_PACING_BACKOFF_SILENT,  /* a present went too long without word */
 	TURN_WARP_PACING_BACKOFF_MAIN,    /* the layer changed on the main thread with presents out */
-	TURN_WARP_PACING_RESUMED          /* a present was shown again */
+	TURN_WARP_PACING_RESUMED,         /* a present was shown again */
+	TURN_WARP_PACING_EXPIRED          /* places out too long without word were given back */
 };
 
 struct turn_warp_pacing {
@@ -50,15 +60,15 @@ struct turn_warp_pacing {
 	double backoff_ended;   /* seconds of backoff that ended since then, not yet taken */
 	double last_probe;      /* when the last probe went out */
 	double oldest_out;      /* when the oldest unresolved drawable was asked for, 0 with none out */
-	unsigned long presents, probes, unshown, shown;
+	unsigned long epoch;    /* bumped when stuck places are given back; each place keeps the one it was taken in */
+	unsigned long presents, probes, unshown, shown, expired;
 };
 
 static inline void turn_warp_pacing_init(struct turn_warp_pacing *p)
 {
-	struct turn_warp_pacing zero = { 0 };
+	struct turn_warp_pacing initial = TURN_WARP_PACING_INITIAL;
 
-	*p = zero;
-	p->last_probe = -1.0e9;
+	*p = initial;
 }
 
 static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_warp_pacing *p, double now,
@@ -74,12 +84,20 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_
 /* at each refresh: whether to ask for a drawable. A present or probe takes its place in flight here, so a pause that
    checks in flight under the same lock cannot miss it. fresh: a game frame not yet shown; input: look input within
    TURN_WARP_PACING_INPUT (or an ease still running); moving: the predicted position still changes
-   (turn_warp_path_moving). *event says if backoff began because a drawable went silent. */
+   (turn_warp_path_moving). *event says if backoff began because a drawable went silent, or stuck places were given
+   back. A place taken here belongs to p->epoch as it is on return: the caller keeps it for that place's word. */
 static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_warp_pacing *p, double now, int fresh,
 	int input, int moving, enum turn_warp_pacing_event *event)
 {
 	*event = TURN_WARP_PACING_SAME;
-	if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_WAIT)
+	if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_STUCK) {
+		turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
+		p->in_flight = 0;
+		p->oldest_out = 0.0;
+		p->epoch++;
+		p->expired++;
+		*event = TURN_WARP_PACING_EXPIRED;
+	} else if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_SILENCE)
 		*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
 	if (p->paused > 0 || p->in_flight >= TURN_WARP_PACING_CAP)
 		return TURN_WARP_SKIP;
@@ -111,7 +129,7 @@ static inline int turn_warp_pacing_pause(struct turn_warp_pacing *p, double now,
 	if (on_main) {
 		*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_MAIN);
 		if (*event == TURN_WARP_PACING_BACKOFF_MAIN)
-			p->last_probe = -1.0e9;
+			p->last_probe = TURN_WARP_PACING_NEVER;
 		return 0;
 	}
 	return 1;
@@ -123,9 +141,12 @@ static inline void turn_warp_pacing_resume(struct turn_warp_pacing *p)
 		p->paused--;
 }
 
-/* a drawable asked for gave back its place without a present (it never came, or the frame could not be drawn) */
-static inline void turn_warp_pacing_release(struct turn_warp_pacing *p, double now)
+/* a drawable asked for gave back its place without a present (it never came, or the frame could not be drawn). A place
+   from an earlier epoch was given back already. */
+static inline void turn_warp_pacing_release(struct turn_warp_pacing *p, double now, unsigned long epoch)
 {
+	if (epoch != p->epoch)
+		return;
 	if (p->in_flight > 0 && --p->in_flight == 0)
 		p->oldest_out = 0.0;
 	else if (p->in_flight > 0)
@@ -134,13 +155,13 @@ static inline void turn_warp_pacing_release(struct turn_warp_pacing *p, double n
 
 /* once nextDrawable returns: how long it waited and whether a drawable came. With none, the place is given back. */
 static inline enum turn_warp_pacing_event turn_warp_pacing_drawable(struct turn_warp_pacing *p, double now,
-	double waited, int got)
+	double waited, int got, unsigned long epoch)
 {
 	if (!got) {
-		turn_warp_pacing_release(p, now);
+		turn_warp_pacing_release(p, now, epoch);
 		return turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_NONE);
 	}
-	if (waited > TURN_WARP_PACING_WAIT) {
+	if (waited > TURN_WARP_PACING_DRAWABLE_WAIT) {
 		/* the present still goes out, as this second's probe */
 		p->last_probe = now;
 		return turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_WAIT);
@@ -148,10 +169,12 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_drawable(struct turn_
 	return TURN_WARP_PACING_SAME;
 }
 
-/* the compositor's word on one present: shown (its presented time above 0) or not. Called once per present. */
-static inline enum turn_warp_pacing_event turn_warp_pacing_resolved(struct turn_warp_pacing *p, double now, int shown)
+/* the compositor's word on one present: shown (its presented time above 0) or not. Called once per present. A word
+   for a place given back already still counts: a shown one says the compositor is showing pictures again. */
+static inline enum turn_warp_pacing_event turn_warp_pacing_resolved(struct turn_warp_pacing *p, double now, int shown,
+	unsigned long epoch)
 {
-	turn_warp_pacing_release(p, now);
+	turn_warp_pacing_release(p, now, epoch);
 	if (shown) {
 		p->shown++;
 		p->unshown_run = 0;
@@ -189,6 +212,7 @@ static inline const char *turn_warp_pacing_event_name(enum turn_warp_pacing_even
 	case TURN_WARP_PACING_BACKOFF_SILENT: return "backing off: a present went without word";
 	case TURN_WARP_PACING_BACKOFF_MAIN: return "backing off: the layer changed on the main thread with presents out";
 	case TURN_WARP_PACING_RESUMED: return "resumed: a probe was shown";
+	case TURN_WARP_PACING_EXPIRED: return "giving back places: presents went seconds without word";
 	default: return "";
 	}
 }
