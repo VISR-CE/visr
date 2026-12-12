@@ -26,6 +26,7 @@
 "frame rate pinned to the display rate" = "The app is locked to the display's refresh rate even with its frame cap and vsync off, so its uncapped speed cannot be measured on this display."
 "match did not start" = "The hosted match did not start without a person at the keyboard."
 "engine assertion (sound_dsound.h:35)" = "The game halts on a sound engine assertion during this window."
+"has no tvOS app target" = "The project has no tvOS app target: its Xcode project and sources build only for iPhone, iPad and Mac, so there is nothing to build or install on an Apple TV."
 "no tvOS development profile for this port" = "The release ships a tvOS app, but no tvOS development profile for it lists this Apple TV, so it cannot be installed here, and its timing hook that records frame times exists only for iOS."
 "second split-screen player never joined" = "The host never had both local split-screen players in any of the three rounds, so the co-op window could not be measured."
 "a round did not finish" = "One round did not finish because the app closed its console connection, so fewer than three valid rounds were recorded."
