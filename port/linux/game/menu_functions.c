@@ -4966,13 +4966,6 @@ static struct widget_instance *panel_of(struct widget_instance *widget, enum hal
 	return NULL;
 }
 
-/* whether this widget's screen is the server browser's layout C: the one screen whose menu file has a detail panel (the
-legacy table that LAN and Direct Link use has none). Never infer it from a chip row: a screen may hold several. */
-static boolean browser_layout_c(struct widget_instance *widget)
-{
-	return panel_of(screen_of(widget), HALO_MENU_PANEL_DETAIL) != NULL;
-}
-
 /* probe-region-end: browser panels */
 
 /* whether the browser's list's child can take focus (once visible) */
@@ -5866,8 +5859,6 @@ static void browser_bar_update(struct widget_instance *list)
 	struct widget_instance *screen = screen_of(list);
 	boolean present = browser_list.chosen >= 0 && browser_list.chosen < browser_list.count;
 
-	if (!panel_of(screen, HALO_MENU_PANEL_DETAIL))
-		return;
 	ui_widget_port_bar_dim(screen, _gamepad_analog_button_a, !present ||
 		browser_join_block(&lobby_browser.games[browser_list.chosen]) != _browser_join_ok || browser_join_under_way());
 }
@@ -5885,11 +5876,6 @@ static void join_press_post(struct widget_instance *row, short controller)
 /* A posted join completion must reach a row even if the player moved to chips or the legend meanwhile. */
 static void browser_ready_post(struct widget_instance *list)
 {
-	if (!browser_layout_c(list))
-	{
-		join_press_post(NULL, lobby_browser.controller);
-		return;
-	}
 	list_detail_ready_focus(&browser_kind, list);
 	join_press_post(list->focused_child, lobby_browser.controller);
 }
@@ -5954,8 +5940,6 @@ static void lobby_browser_update(struct widget_instance *list)
 	unsigned long now = system_milliseconds();
 	short rows = list_detail_rows(&browser_kind, list);
 
-	if (!browser_layout_c(list))
-		return;
 	list_detail_window_update(&browser_kind, list);
 	/* (the first game found takes the focus from the buttons, which had it
 	while there were none) */

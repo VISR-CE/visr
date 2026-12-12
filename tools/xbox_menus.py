@@ -2870,7 +2870,7 @@ def is_option_list(options, widgets):
 
 def density_rows(options, widgets):
     option_list = is_option_list(options, widgets)
-    # The server browser (list + detail) and its legacy table have their own fixed geometry; its filters are a standard list.
+    # The server browser (list + detail) has its own fixed geometry; its filters are a standard list.
     if '/multiplayer_type_select/join_game' in options.get('name', '') and not in_filter_screen(options.get('name', '')):
         return []
     return [c for c in options.findall('child')

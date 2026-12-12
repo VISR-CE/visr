@@ -2985,16 +2985,19 @@ def test_every_dialog_legend_label_fits_its_standard_slot_in_every_input_family(
         assert used <= slot, (label, used, slot)
 
 
-def test_browser_is_told_apart_from_the_legacy_table_in_one_place():
-    """Bug class: layout detection by probing for a widget name, written out in every function that needed the answer
-    (nine copies, one a string literal of the other screen's path). One lookup, `list_detail_kind_of` (the screen's
-    name against each kind's list name), answers it, and the server browser's update carries none of the legacy
-    table's sort, filter, paging or ticker code."""
+def test_the_browser_is_found_in_one_place():
+    """Bug class: layout detection by probing for a widget name or panel, written out in every function that needed the
+    answer (nine copies, one a string literal of the other screen's path). One lookup, `list_detail_kind_of` (the
+    screen's name against each kind's list name), answers it; with the PC table retired no browser function asks which
+    layout it is on, and the server browser's update carries none of that table's sort, filter, paging or ticker code."""
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
     from probekit import source as probe_source
     assert 'browser_chips' not in source and 'chip_row_of' not in source
     probe_source.assert_reaches(ROOT / 'port/linux/game/menu_functions.c', 'list_detail_kind_of', 'list_name', depth=0)
-    assert 'layout_c' not in source.split('static void lobby_browser_update(', 1)[1].split('\nstatic ', 1)[0]
+    assert 'layout_c' not in source and 'legacy table' not in source
+    for name in ('browser_bar_update', 'browser_ready_post', 'lobby_browser_update'):
+        body = source.split(f'static void {name}(struct widget_instance *list)\n{{', 1)[1].split('\n}\n', 1)[0]
+        assert 'HALO_MENU_PANEL_DETAIL' not in body, name
     for dead in ('browser_sort_headers', 'browser_headers_usable', 'browser_header_select', 'browser_filters_button_update',
                  'browser_filters_changed', 'browser_listing_region', 'server_kind_text'):
         assert dead not in source, dead
@@ -3007,7 +3010,7 @@ def test_browser_is_told_apart_from_the_legacy_table_in_one_place():
 def test_browser_bitmap_frames_are_the_size_of_the_widgets_that_draw_them():
     """Bug class (a stale 'big.png', 145x118 art put into a 124x100 widget): a bitmap's frame size must equal the
     widget that shows it, or the engine scales or crops the art. Checked for every browser bitmap and every widget on
-    it on layout C (the legacy table's glyphs are the disc's 32x32 art in a smaller widget); the map pictures are exempt (their frames hold the 256x128 texture the widget shows a band of) and so is the
+    it on layout C (the retired PC table's glyphs are the disc's 32x32 art in a smaller widget); the map pictures are exempt (their frames hold the 256x128 texture the widget shows a band of) and so is the
     joint, which is drawn at its own left and top."""
     root, _ = browser_c_widgets()
     frames = {b.get('name'): {(f.get('width'), f.get('height')) for f in b.findall('frame')}
