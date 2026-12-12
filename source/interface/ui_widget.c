@@ -10353,7 +10353,7 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 		struct ui_widget_definition *card_definition;
 		point2d card_offset = offset;
 		rectangle2d card_rect;
-		int slot;
+		int slot, focus;
 		/* At most two windows cover the visible strip, even between items.
 		Rebind once per window, rather than once per card and its cache load. */
 		state->binding_first = halo_ui_carousel_clamp_first(begin + (item - begin) / 3 * 3, count);
@@ -10376,10 +10376,9 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 		if (!ui_carousel_card_rect(list, item, offset, &card_rect))
 			continue;
 		card_offset.x = card_rect.x0 - card_definition->bounds.x0 - card->horizontal_offset;
+		focus = ui_widget_list_draws_focus(list, item == saved_selected);
 		ui_mouse_noting_targets = FALSE;
-		widget_instance_render_recursive(card, &frame, card_offset,
-			ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected),
-			ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected));
+		widget_instance_render_recursive(card, &frame, card_offset, focus, focus);
 		ui_mouse_noting_targets = noting;
 		if (noting && card->visible && !card->disabled && !list->disabled &&
 			widget_instance_can_receive_events(list) &&

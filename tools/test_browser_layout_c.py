@@ -371,7 +371,7 @@ def test_browser_controller_navigation(tmp_path):
 typedef int boolean;
 #define TRUE 1
 #define FALSE 0
-enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP };
+/* FOCUS ENUM */
 static int ui_widget_port_draws_focus(enum halo_menu_focus_item kind, int focused) { (void)kind; return focused; } /* fake: a controller's (the touch rule is tools/test_chip_rows.py's) */
 struct widget_instance;
 static int ui_widget_list_draws_focus(struct widget_instance *list, int focused) { (void)list; return focused; } /* fake: the same controller rule, asked by a list */
@@ -615,6 +615,7 @@ int main(void)
     probe, binary = tmp_path / "browser_navigation.c", tmp_path / "browser_navigation"
     header = ROOT / "port/linux/include/halo_menu_meta.h"
     probe.write_text(harness.replace("/* META STRUCT */", probe_source.structure(header, "halo_menu_meta"))
+                     .replace("/* FOCUS ENUM */", probe_source.enumeration(header, "HALO_MENU_FOCUS_ENTRY"))
                      .replace("/* PRODUCTION */", production))
     cc.build([probe], output=binary, std="c11", extra_warnings=True, port_stubs=True,
              includes=[ROOT / "port/runtime/include"])

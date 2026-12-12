@@ -147,14 +147,64 @@ def test_the_rule_is_where_the_lists_get_it():
     assert f"int {LIST_FOCUS}(struct widget_instance *list, int focused);" in header
 
 
+# the only functions that name a list's kinds of item: the rule, the list's kind (ui_list_focus_item) and the menu
+# data's parser that records a list's focus= kind
+KIND_NAMERS = {RULE, "ui_list_focus_item", "widget_build"}
+LIST_KINDS = re.compile(r"\bHALO_MENU_FOCUS_(?:ROW|CARD|ENTRY)\b")
+
+
+def menu_sources():
+    """every C and Objective-C file of the game and the port"""
+    return {path: path.read_text(errors="replace") for folder in ("source", "port")
+            for pattern in ("*.c", "*.m") for path in sorted((ROOT / folder).rglob(pattern))}
+
+
+def kind_violations(sources):
+    """a list's kind of item named outside the allowed functions, and a call of the rule that does not name a chip"""
+    found = []
+    for path, source in sources.items():
+        if "HALO_MENU_FOCUS_" not in source and RULE not in source:
+            continue
+        for match in LIST_KINDS.finditer(source):
+            name = enclosing_function(source, match.start())
+            if name not in KIND_NAMERS:
+                found.append((path.name, source.count("\n", 0, match.start()) + 1, name))
+        for match in re.finditer(rf"\b{RULE}\s*\(", source):
+            name = enclosing_function(source, match.start())
+            if name is None or name in (RULE, LIST_FOCUS):
+                # (the declaration or definition itself, and the list rule asking with the list's kind)
+                continue
+            if not re.match(r"\s*HALO_MENU_FOCUS_CHIP\s*,", source[match.end():]):
+                found.append((path.name, source.count("\n", 0, match.start()) + 1, name))
+    return found
+
+
 def test_no_list_names_its_own_kind_of_item():
     """bug class: a list deciding its focus kind on its own. A list's rows, cards and entries draw focus by the kind
     its data gives it (ui_list_focus_item); a hard-coded kind (a list that said ROW while its data said entry) drew
-    focus under a finger where the list's data says not to."""
-    for path in (ENGINE, PORT):
-        source = path.read_text()
-        for kind in ("ROW", "ENTRY", "CARD"):
-            assert f"{RULE}(HALO_MENU_FOCUS_{kind}" not in source, (path.name, kind)
+    focus under a finger where the list's data says not to. Only the rule, ui_list_focus_item and the data's parser
+    name a list's kinds, in any file; every other call of the rule names a chip, which is not a list's item."""
+    found = kind_violations(menu_sources())
+    assert not found, f"a list's kind of item named outside {sorted(KIND_NAMERS)}: {found}"
+
+
+def test_the_kind_scan_finds_each_way_of_naming_a_kind():
+    """a hard-coded kind after a line break, through a local variable, and in another file, each found"""
+    sources = menu_sources()
+    port_source = sources[PORT]
+    good = "ui_widget_port_draws_focus(HALO_MENU_FOCUS_CHIP, focused)"
+    assert port_source.count(good) == 1
+    assert not kind_violations({PORT: port_source})
+    for bad in ("ui_widget_port_draws_focus(\n\t\t\t\tHALO_MENU_FOCUS_ROW, focused)",
+                "ui_widget_port_draws_focus(kind, focused)",
+                "ui_widget_port_draws_focus(HALO_MENU_FOCUS_CARD, focused)"):
+        assert kind_violations({PORT: port_source.replace(good, bad)}), f"the scan missed: {bad}"
+    local = port_source.replace(good, "ui_widget_port_draws_focus(kind, focused)").replace(
+        "static", "static enum halo_menu_focus_item const kind = HALO_MENU_FOCUS_ROW;\nstatic", 1)
+    assert kind_violations({PORT: local}), "the scan missed a kind kept in a variable"
+    tags = ROOT / "port/linux/game/menu_tags.c"
+    elsewhere = "\nstatic int tags_focus(int focused)\n{\n\treturn ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, focused);\n}\n"
+    assert kind_violations({tags: sources[tags] + elsewhere}), "the scan missed a kind named in another file"
 
 
 def test_the_scan_finds_each_kind_of_bypass():
@@ -169,8 +219,8 @@ def test_the_scan_finds_each_kind_of_bypass():
          "child->animation.current_frame_index = child == list->focused_child ? 1 : 0;"),
         ("engine", "ui_widget_list_draws_focus(widget, item_index == widget->parameters.list.selected_index));",
          "item_index == widget->parameters.list.selected_index);"),
-        ("engine", "ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected),\n\t\t\tui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected));",
-         "item == saved_selected, item == saved_selected);"),
+        ("engine", "focus = ui_widget_list_draws_focus(list, item == saved_selected);",
+         "focus = item == saved_selected;"),
         ("engine", "if (ui_list_child_draws_focus(widget, child))\n\t\t{\n\t\t\tif (child->animation.number_of_sprite_frames == 2)",
          "if (child == widget->focused_child)\n\t\t{\n\t\t\tif (child->animation.number_of_sprite_frames == 2)"),
         ("engine", "if (!ui_pointer_is_finger() &&\n", "if (ui_mouse_radius == 0 &&\n"),

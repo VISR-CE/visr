@@ -520,8 +520,9 @@ def test_the_graphics_rows_follow_the_mode(tmp_path):
     functions = block((ROOT / 'port/linux/src/menu_files.c').read_text(), 'long halo_menus_utf16(') + '\n' + functions
     # (menu_functions.c's declaration of the engine's focus rule, compiled below from ui_widget.c)
     # (the focus kinds are the header's own; the settings lists are the data's plain kind, no focus=)
-    functions = (probe_source.enumeration(ROOT / 'port/linux/include/halo_menu_meta.h', 'HALO_MENU_FOCUS_ENTRY') + '\n'
-                 'struct halo_menu_meta { unsigned char focus; };\n'
+    meta_header = ROOT / 'port/linux/include/halo_menu_meta.h'
+    functions = (probe_source.enumeration(meta_header, 'HALO_MENU_FOCUS_ENTRY') + '\n'
+                 + probe_source.structure(meta_header, 'halo_menu_meta') + '\n'
                  'static struct halo_menu_meta const *pc_menu_meta(long tag) '
                  '{ static struct halo_menu_meta const none; (void)tag; return &none; }\n'
                  'int ui_widget_port_draws_focus(enum halo_menu_focus_item item, int focused);\n'
