@@ -9059,7 +9059,8 @@ static BOOL frame_rate_sync(void)
 {
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
 	static int sync_asked = -1;
-	static void *sync_layer;
+	/* weak, so a freed layer reads nil and a new one at the same address still counts as new */
+	static __weak CAMetalLayer *sync_layer;
 	double cap = host_frame_rate_cap();
 	CFTimeInterval period;
 	BOOL sync;
@@ -9070,12 +9071,12 @@ static BOOL frame_rate_sync(void)
 	sync = !host_frame_rate_unlimited() && !(period > 0.0 && cap > 1.0 / period + 0.5);
 	if (@available(macCatalyst 13.1, *))
 	{
-		if (sync_asked != (int)sync || sync_layer != (__bridge void *)layer)
+		if (sync_asked != (int)sync || sync_layer != layer)
 		{
 			CAMetalLayer *target = layer;
 
 			sync_asked = sync;
-			sync_layer = (__bridge void *)layer;
+			sync_layer = layer;
 			host_turn_warp_pause();
 			host_main_async(^{
 				if (target.displaySyncEnabled != sync)
