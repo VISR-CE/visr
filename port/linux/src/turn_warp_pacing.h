@@ -7,9 +7,12 @@ every refresh, so the compositor's word is the only thing that says whether its 
 make it stop when that word is missing or says no, instead of presenting into a layer that does not show them:
 
 - in flight counts drawables from the moment one is asked for until its present is resolved (shown, or reported not
-  shown), and nothing is asked for while the cap is out, except one probe in backoff (so at most cap + 1). The cap
-  follows the display link's rate (turn_warp_pacing_cap_for_rate): TURN_WARP_PACING_CAP at 60 Hz or below, 1 above it,
-  where iOS can hold two presents in a row without word and only the stuck give-back would free them. The probe that
+  shown), and nothing is asked for while the cap is out, except one probe in backoff (so at most cap + 1, or one more than a
+  higher cap the drawables still out were taken under). The cap
+  follows the display link's rate (turn_warp_pacing_cap_for_rate): TURN_WARP_PACING_CAP at 60 Hz,
+  TURN_WARP_PACING_CAP_FAST at 120 Hz, where iOS can hold two presents in a row without word and only the stuck
+  give-back would free them. Between TURN_WARP_PACING_CAP_RATE_SLOW and TURN_WARP_PACING_CAP_RATE_FAST the cap stays
+  as it is, so a rate measured near one threshold does not flip it at every refresh. The probe that
   may go out at the cap reports such a held present within TURN_WARP_PACING_SILENCE of being sent instead of
   TURN_WARP_PACING_STUCK. Places out longer than TURN_WARP_PACING_STUCK
   without word are given back all at once, with the presenter already in backoff, so a compositor that loses a pair of
@@ -30,8 +33,10 @@ caller holds its own lock around each of them. */
 
 #define TURN_WARP_PACING_CAP 2        /* drawables out at once at 60 Hz or below: the one on the screen's way and the
                                          one after it */
-#define TURN_WARP_PACING_CAP_FAST 1   /* drawables out at once above TURN_WARP_PACING_CAP_RATE */
-#define TURN_WARP_PACING_CAP_RATE 61.0 /* Hz: above this the fast cap applies (60 Hz links measure a little either side) */
+#define TURN_WARP_PACING_CAP_FAST 1   /* drawables out at once above TURN_WARP_PACING_CAP_RATE_FAST */
+#define TURN_WARP_PACING_CAP_RATE_FAST 70.0 /* Hz: above this the fast cap applies. Clear of 60 Hz links, which measure
+                                               a little either side and at the fast cap would present at half rate */
+#define TURN_WARP_PACING_CAP_RATE_SLOW 65.0 /* Hz: at or below this TURN_WARP_PACING_CAP applies again */
 #define TURN_WARP_PACING_UNSHOWN 12   /* presents in a row not shown before backoff */
 #define TURN_WARP_PACING_DRAWABLE_WAIT 0.25 /* seconds: a longer wait in nextDrawable backs off */
 #define TURN_WARP_PACING_SILENCE 0.25 /* seconds: a present out longer than this without word backs off */
@@ -60,6 +65,7 @@ enum turn_warp_pacing_event {
 struct turn_warp_pacing {
 	int in_flight;          /* drawables asked for and not yet resolved */
 	int cap;                /* drawables out at once outside a probe (turn_warp_pacing_set_rate) */
+	int cap_out;            /* the higher cap the drawables still out were taken under, 0 when none are over the cap */
 	int unshown_run;        /* presents in a row reported not shown */
 	int backoff;            /* 1 while only probes go out */
 	int paused;             /* pending changes to the layer; nothing is asked for while it is above 0 */
@@ -79,20 +85,28 @@ static inline void turn_warp_pacing_init(struct turn_warp_pacing *p)
 	*p = initial;
 }
 
-/* the cap for a display link running at hz */
-static inline int turn_warp_pacing_cap_for_rate(double hz)
+/* the cap for a display link running at hz, given the cap in use: between the two thresholds it is kept */
+static inline int turn_warp_pacing_cap_for_rate(double hz, int cap)
 {
-	return hz > TURN_WARP_PACING_CAP_RATE ? TURN_WARP_PACING_CAP_FAST : TURN_WARP_PACING_CAP;
+	if (hz > TURN_WARP_PACING_CAP_RATE_FAST)
+		return TURN_WARP_PACING_CAP_FAST;
+	if (hz <= TURN_WARP_PACING_CAP_RATE_SLOW)
+		return TURN_WARP_PACING_CAP;
+	return cap;
 }
 
 /* sets the cap for the link's measured rate; returns 1 when it changed. A lower cap with more out than it allows
-   only stops new presents until enough of them resolve */
+   stops new presents until enough of them resolve, but the probe still goes as it would under the cap they were taken
+   under: presents held without word under the old cap are reported by it, not given back after
+   TURN_WARP_PACING_STUCK */
 static inline int turn_warp_pacing_set_rate(struct turn_warp_pacing *p, double hz)
 {
-	int cap = turn_warp_pacing_cap_for_rate(hz);
+	int cap = turn_warp_pacing_cap_for_rate(hz, p->cap);
 
 	if (cap == p->cap)
 		return 0;
+	if (cap < p->cap && p->in_flight > cap && p->cap > p->cap_out)
+		p->cap_out = p->cap;
 	p->cap = cap;
 	return 1;
 }
@@ -120,13 +134,17 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 		turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
 		p->in_flight = 0;
 		p->oldest_out = 0.0;
+		p->cap_out = 0;
 		p->epoch++;
 		p->expired++;
 		*event = TURN_WARP_PACING_EXPIRED;
 	} else if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_SILENCE)
 		*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
+	if (p->in_flight <= p->cap)
+		p->cap_out = 0;
 	/* at the cap only a backoff probe may go: it is how a present held without word gets reported */
-	if (p->paused > 0 || p->in_flight > p->cap || (!p->backoff && p->in_flight >= p->cap))
+	if (p->paused > 0 || p->in_flight > (p->cap_out > p->cap ? p->cap_out : p->cap) ||
+		(!p->backoff && p->in_flight >= p->cap))
 		return TURN_WARP_SKIP;
 	if (p->backoff) {
 		if (now - p->last_probe < TURN_WARP_PACING_PROBE)

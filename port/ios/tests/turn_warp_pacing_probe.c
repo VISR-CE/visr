@@ -1,16 +1,18 @@
 /* the re-aim presenter's pacing (turn_warp_pacing.h) against a stub layer with the faults a compositor can show it:
    presents reported not shown, presents that never get word (given back after TURN_WARP_PACING_STUCK), presents held
    without word until a later present displaces them, and a drawable that takes a second and then does not come. The
-   fault runs repeat at both caps: the link's rate set as at 60 Hz (TURN_WARP_PACING_CAP) and at 120 Hz (1).
+   fault runs repeat at both caps: the link's rate set as at 60 Hz (TURN_WARP_PACING_CAP) and at 120 Hz
+   (TURN_WARP_PACING_CAP_FAST).
    The stub runs the presenter's order of calls (host_turn_warp.m's present): decide, ask the layer for a drawable,
-   present it, and resolve it when the stub's compositor answers, one refresh later or never */
+   present it, and resolve it when the stub's compositor answers, word_delay + 1 refreshes later or never. The stub
+   steps one refresh at a time at the link's rate */
 #include "turn_warp.h"
 #include "turn_warp_pacing.h"
 #include <assert.h>
 #include <stdio.h>
 
-#define RATE 120.0
-#define PERIOD (1.0 / RATE)
+#define FAST_HZ 120.0
+#define SLOW_HZ 60.0
 
 enum fault { HEALTHY, UNSHOWN, SILENT, SLOW_NONE, CRASH, HELD };
 
@@ -19,6 +21,7 @@ struct stub {
 	enum fault fault;
 	double hz; /* the link rate given to turn_warp_pacing_set_rate at each refresh, as host_turn_warp.m does */
 	int hold; /* HELD: the next this many presents get no word until a later present displaces them */
+	int word_delay; /* the refreshes between the one after a present and the one at whose start its word is handled */
 	double now;
 	int refresh;
 	double answer_at[64]; /* the compositor's pending answers, in order */
@@ -32,7 +35,7 @@ struct stub {
 	int backoff_refresh, last_normal_refresh, resumed_refresh, first_normal_after_resume;
 	int fresh, input;
 	struct turn_warp_path path; /* the player's predicted motion (host_turn_warp.m's path) */
-	int ticking; /* the game ticks at 30 Hz: a new frame every fourth refresh, and the path restarts from it */
+	int ticking; /* the game ticks every TURN_WARP_TICK: a new frame then, and the path restarts from it */
 	int (*shown_rule)(struct stub *);
 };
 
@@ -70,7 +73,7 @@ static void refresh(struct stub *s)
 	enum turn_warp_pacing_event event;
 	enum turn_warp_pacing_choice choice;
 	int i, got = 1;
-	double waited = 0.0;
+	double waited = 0.0, word = (s->word_delay + 0.5) / s->hz; /* due mid-refresh: handled at the next start */
 	unsigned long epoch;
 
 	/* the compositor's answers due by now (never, for SILENT) */
@@ -86,7 +89,7 @@ static void refresh(struct stub *s)
 	}
 	if (s->ticking)
 	{
-		s->fresh = s->refresh % 4 == 0;
+		s->fresh = s->refresh % (int)(TURN_WARP_TICK * s->hz + 0.5) == 0;
 		if (s->fresh)
 			s->path.time = s->now;
 	}
@@ -125,10 +128,10 @@ static void refresh(struct stub *s)
 				else /* a later present displaces the held ones: their word comes with its own */
 					for (i = 0; i < s->answers; i++)
 						if (s->answer_held[i])
-							s->answer_at[i] = s->now + PERIOD;
+							s->answer_at[i] = s->now + word;
 				s->answer_epoch[s->answers] = epoch;
 				s->answer_held[s->answers] = held;
-				s->answer_at[s->answers++] = held ? 1.0e9 : s->now + PERIOD;
+				s->answer_at[s->answers++] = held ? 1.0e9 : s->now + word;
 			}
 		}
 	}
@@ -139,9 +142,10 @@ static void refresh(struct stub *s)
 		s->in_flight_drops++;
 	s->last_in_flight = s->pacing.in_flight;
 	s->last_expired = (int)s->pacing.expired;
-	assert(s->answers <= s->pacing.cap + 1);
+	/* at most one probe over the cap, or over the higher cap the drawables still out were taken under */
+	assert(s->answers <= (s->pacing.cap_out > s->pacing.cap ? s->pacing.cap_out : s->pacing.cap) + 1);
 	s->refresh++;
-	s->now += PERIOD;
+	s->now += 1.0 / s->hz;
 }
 
 static void run(struct stub *s, double seconds)
@@ -156,7 +160,7 @@ static void run(struct stub *s, double seconds)
 static void fault_runs(double hz)
 {
 	struct stub s;
-	int cap = turn_warp_pacing_cap_for_rate(hz);
+	int cap = turn_warp_pacing_cap_for_rate(hz, TURN_WARP_PACING_CAP);
 
 	/* shown time 0: presents stop once 12 in a row come back not shown, then one probe a second */
 	stub_init(&s, UNSHOWN, hz);
@@ -184,7 +188,7 @@ static void fault_runs(double hz)
 	assert(s.max_in_flight == cap + 1);
 	assert(s.in_flight_drops == 0);
 	assert(s.pacing.backoff);
-	assert(s.backoff_refresh >= 0 && s.backoff_refresh <= (int)(TURN_WARP_PACING_SILENCE * RATE) + 2);
+	assert(s.backoff_refresh >= 0 && s.backoff_refresh <= (int)(TURN_WARP_PACING_SILENCE * hz) + 2);
 	/* two probes fill the cap, the next give-back comes STUCK after the first: about two probes every three seconds */
 	assert(s.probes >= 20 && s.probes <= 40);
 	assert(s.pacing.expired >= 10);
@@ -215,14 +219,14 @@ int main(void)
 	struct stub s;
 
 	/* healthy: a present at every refresh with a new frame, never more than the cap out */
-	stub_init(&s, HEALTHY, 60.0);
+	stub_init(&s, HEALTHY, SLOW_HZ);
 	run(&s, 10.0);
 	assert(s.backoff_refresh < 0);
-	assert(s.normal_presents >= (int)(10.0 * RATE) - 2);
+	assert(s.normal_presents >= (int)(10.0 * SLOW_HZ) - 2);
 	assert(s.max_in_flight <= TURN_WARP_PACING_CAP);
 
 	/* nothing changed (no new frame, no look input): menus, loads and pauses leave the layer idle */
-	stub_init(&s, HEALTHY, 60.0);
+	stub_init(&s, HEALTHY, SLOW_HZ);
 	run(&s, 1.0);
 	s.fresh = 0;
 	s.presents = 0;
@@ -230,10 +234,10 @@ int main(void)
 	assert(s.presents == 0);
 	s.input = 1;
 	run(&s, 1.0);
-	assert(s.presents >= (int)RATE - 2);
+	assert(s.presents >= (int)SLOW_HZ - 2);
 
 	/* walking at a 30 Hz tick: the prediction moves the view between frames, so every refresh presents */
-	stub_init(&s, HEALTHY, 60.0);
+	stub_init(&s, HEALTHY, SLOW_HZ);
 	s.ticking = 1;
 	s.path.known = 1;
 	s.path.most = 2.0;
@@ -241,7 +245,7 @@ int main(void)
 	run(&s, 1.0);
 	s.presents = 0;
 	run(&s, 5.0);
-	assert(s.presents >= (int)(5.0 * RATE) - 2);
+	assert(s.presents >= (int)(5.0 * SLOW_HZ) - 2);
 	printf("walking: %d presents in 5 s\n", s.presents);
 
 	/* standing still while the game ticks: only the new frames present */
@@ -249,7 +253,7 @@ int main(void)
 	run(&s, 1.0);
 	s.presents = 0;
 	run(&s, 5.0);
-	assert(s.presents <= (int)(5.0 * RATE / 4.0) + 2 && s.presents >= (int)(5.0 * RATE / 4.0) - 2);
+	assert(s.presents <= (int)(5.0 / TURN_WARP_TICK) + 2 && s.presents >= (int)(5.0 / TURN_WARP_TICK) - 2);
 	printf("standing: %d presents in 5 s\n", s.presents);
 
 	/* the ticks stop mid-stride: the prediction carries on for its ticks, then the layer goes idle */
@@ -260,14 +264,15 @@ int main(void)
 	s.path.time = s.now;
 	s.presents = 0;
 	run(&s, 5.0);
-	assert(s.presents >= (int)(2.0 * TURN_WARP_TICK * RATE) - 1 && s.presents <= (int)(2.0 * TURN_WARP_TICK * RATE) + 1);
+	assert(s.presents >= (int)(2.0 * TURN_WARP_TICK * SLOW_HZ) - 1 &&
+		s.presents <= (int)(2.0 * TURN_WARP_TICK * SLOW_HZ) + 1);
 	printf("ticks stop while moving: %d presents, then idle\n", s.presents);
 
-	fault_runs(60.0);
-	fault_runs(RATE);
+	fault_runs(SLOW_HZ);
+	fault_runs(FAST_HZ);
 
 	/* a pending layer change: nothing is asked for while paused; in flight drains to 0 as answers come */
-	stub_init(&s, HEALTHY, 60.0);
+	stub_init(&s, HEALTHY, SLOW_HZ);
 	run(&s, 1.0);
 	{
 		enum turn_warp_pacing_event event;
@@ -275,12 +280,12 @@ int main(void)
 		assert(turn_warp_pacing_pause(&s.pacing, s.now, 0, &event) == (s.pacing.in_flight > 0));
 	}
 	s.presents = 0;
-	run(&s, 3 * PERIOD);
+	run(&s, 3.0 / SLOW_HZ);
 	assert(s.pacing.in_flight == 0);
 	run(&s, 1.0);
 	assert(s.presents == 0);
 	turn_warp_pacing_resume(&s.pacing);
-	run(&s, 2 * PERIOD);
+	run(&s, 2.0 / SLOW_HZ);
 	assert(s.presents > 0);
 
 	/* a pause from the main thread never waits, since the presents' handlers may need the main thread to run:
@@ -301,8 +306,8 @@ int main(void)
 		turn_warp_pacing_resume(&p);
 		assert(p.paused == 0);
 		/* the backoff costs a refresh, not a second: the next refresh probes and a shown probe ends it */
-		assert(turn_warp_pacing_decide(&p, 1.0 + PERIOD, 0, 0, 0, &event) == TURN_WARP_PROBE);
-		turn_warp_pacing_drawable(&p, 1.0 + PERIOD, 0.0, 1, p.epoch);
+		assert(turn_warp_pacing_decide(&p, 1.0 + 1.0 / SLOW_HZ, 0, 0, 0, &event) == TURN_WARP_PROBE);
+		turn_warp_pacing_drawable(&p, 1.0 + 1.0 / SLOW_HZ, 0.0, 1, p.epoch);
 		assert(turn_warp_pacing_resolved(&p, 1.1, 0, p.epoch) == TURN_WARP_PACING_SAME && p.backoff);
 		assert(turn_warp_pacing_resolved(&p, 1.1, 1, p.epoch) == TURN_WARP_PACING_RESUMED && !p.backoff);
 		assert(p.in_flight == 0);
@@ -351,22 +356,35 @@ int main(void)
 		assert(turn_warp_pacing_resolved(&p, 4.3, 1, p.epoch) == TURN_WARP_PACING_SAME && p.in_flight == 0);
 		printf("late word after a give-back: newer place kept\n");
 	}
-	/* the cap follows the link: TURN_WARP_PACING_CAP at 60 Hz (which measures a little either side), 1 above */
+	/* the cap follows the link: TURN_WARP_PACING_CAP at 60 Hz (which measures a little either side),
+	   TURN_WARP_PACING_CAP_FAST above TURN_WARP_PACING_CAP_RATE_FAST, and between the two thresholds the cap in use is
+	   kept, so a link measured near one of them does not flip it at every refresh */
 	{
 		struct turn_warp_pacing p;
+		const int caps[2] = { TURN_WARP_PACING_CAP, TURN_WARP_PACING_CAP_FAST };
 
-		assert(turn_warp_pacing_cap_for_rate(59.94) == TURN_WARP_PACING_CAP);
-		assert(turn_warp_pacing_cap_for_rate(60.0) == TURN_WARP_PACING_CAP);
-		assert(turn_warp_pacing_cap_for_rate(60.9) == TURN_WARP_PACING_CAP);
-		assert(turn_warp_pacing_cap_for_rate(90.0) == 1);
-		assert(turn_warp_pacing_cap_for_rate(120.0) == 1);
+		for (int i = 0; i < 2; i++) {
+			assert(turn_warp_pacing_cap_for_rate(59.94, caps[i]) == TURN_WARP_PACING_CAP);
+			assert(turn_warp_pacing_cap_for_rate(60.0, caps[i]) == TURN_WARP_PACING_CAP);
+			assert(turn_warp_pacing_cap_for_rate(60.9, caps[i]) == TURN_WARP_PACING_CAP);
+			assert(turn_warp_pacing_cap_for_rate(TURN_WARP_PACING_CAP_RATE_SLOW, caps[i]) == TURN_WARP_PACING_CAP);
+			assert(turn_warp_pacing_cap_for_rate(66.0, caps[i]) == caps[i]);
+			assert(turn_warp_pacing_cap_for_rate(68.0, caps[i]) == caps[i]);
+			assert(turn_warp_pacing_cap_for_rate(TURN_WARP_PACING_CAP_RATE_FAST, caps[i]) == caps[i]);
+			assert(turn_warp_pacing_cap_for_rate(70.1, caps[i]) == TURN_WARP_PACING_CAP_FAST);
+			assert(turn_warp_pacing_cap_for_rate(90.0, caps[i]) == TURN_WARP_PACING_CAP_FAST);
+			assert(turn_warp_pacing_cap_for_rate(120.0, caps[i]) == TURN_WARP_PACING_CAP_FAST);
+		}
 		turn_warp_pacing_init(&p);
 		assert(p.cap == TURN_WARP_PACING_CAP);
 		assert(turn_warp_pacing_set_rate(&p, 60.0) == 0);
-		assert(turn_warp_pacing_set_rate(&p, 120.0) == 1 && p.cap == 1);
-		assert(turn_warp_pacing_set_rate(&p, 119.88) == 0 && p.cap == 1);
+		assert(turn_warp_pacing_set_rate(&p, 120.0) == 1 && p.cap == TURN_WARP_PACING_CAP_FAST);
+		assert(turn_warp_pacing_set_rate(&p, 119.88) == 0 && p.cap == TURN_WARP_PACING_CAP_FAST);
+		assert(turn_warp_pacing_set_rate(&p, 68.0) == 0 && p.cap == TURN_WARP_PACING_CAP_FAST);
 		assert(turn_warp_pacing_set_rate(&p, 60.0) == 1 && p.cap == TURN_WARP_PACING_CAP);
-		printf("cap: %d at 60 Hz, 1 at 120 Hz\n", TURN_WARP_PACING_CAP);
+		assert(turn_warp_pacing_set_rate(&p, 68.0) == 0 && p.cap == TURN_WARP_PACING_CAP);
+		printf("cap: %d at 60 Hz, %d at 120 Hz, kept between %.0f and %.0f Hz\n", TURN_WARP_PACING_CAP,
+			TURN_WARP_PACING_CAP_FAST, TURN_WARP_PACING_CAP_RATE_SLOW, TURN_WARP_PACING_CAP_RATE_FAST);
 	}
 
 	/* at the cap: outside backoff nothing goes; in backoff one probe may (cap + 1 out), then nothing until a place
@@ -377,7 +395,7 @@ int main(void)
 		double t;
 
 		for (int hz = 60; hz <= 120; hz += 60) {
-			int cap = turn_warp_pacing_cap_for_rate(hz), i;
+			int cap = turn_warp_pacing_cap_for_rate(hz, TURN_WARP_PACING_CAP), i;
 
 			turn_warp_pacing_init(&p);
 			turn_warp_pacing_set_rate(&p, hz);
@@ -404,34 +422,88 @@ int main(void)
 	}
 
 	/* iOS holds presents without word until a later present displaces them: the pair seen at 120 presents a second
-	   with cap 2 (the Dec 12 trial), and the single one seen with cap 1. The probe at the cap is that later present,
-	   so they are reported within the silence, not after TURN_WARP_PACING_STUCK. */
-	for (int cap = TURN_WARP_PACING_CAP; cap >= 1; cap--) {
-		int start;
+	   with cap 2 (the Dec 12 trial), and the single one seen with TURN_WARP_PACING_CAP_FAST. The probe at the cap is
+	   that later present, so they are reported within the silence, not after TURN_WARP_PACING_STUCK. */
+	{
+		const int caps[2] = { TURN_WARP_PACING_CAP, TURN_WARP_PACING_CAP_FAST };
 
-		stub_init(&s, HELD, cap == 1 ? RATE : 60.0);
-		run(&s, 2.0);
-		assert(s.backoff_refresh < 0 && s.pacing.cap == cap);
-		start = s.refresh;
-		s.hold = cap;
-		run(&s, 4.0);
-		assert(s.backoff_refresh >= start);
-		assert((s.backoff_refresh - start) * PERIOD <= TURN_WARP_PACING_SILENCE + 2.0 * PERIOD);
-		assert(s.resumed_refresh > s.backoff_refresh);
-		assert((s.resumed_refresh - start) * PERIOD <= TURN_WARP_PACING_SILENCE + 4.0 * PERIOD);
-		assert(s.pacing.expired == 0);
-		assert(s.max_in_flight <= cap + 1);
-		assert(!s.pacing.backoff);
-		printf("cap %d, %d held: backoff after %.3f s, resumed after %.3f s, no give-back\n", cap, cap,
-			(s.backoff_refresh - start) * PERIOD, (s.resumed_refresh - start) * PERIOD);
+		for (int i = 0; i < 2; i++) {
+			int cap = caps[i], start;
+			double period;
+
+			stub_init(&s, HELD, cap == TURN_WARP_PACING_CAP_FAST ? FAST_HZ : SLOW_HZ);
+			period = 1.0 / s.hz;
+			run(&s, 2.0);
+			assert(s.backoff_refresh < 0 && s.pacing.cap == cap);
+			start = s.refresh;
+			s.hold = cap;
+			run(&s, 4.0);
+			assert(s.backoff_refresh >= start);
+			assert((s.backoff_refresh - start) * period <= TURN_WARP_PACING_SILENCE + 2.0 * period);
+			assert(s.resumed_refresh > s.backoff_refresh);
+			assert((s.resumed_refresh - start) * period <= TURN_WARP_PACING_SILENCE + 4.0 * period);
+			assert(s.pacing.expired == 0);
+			assert(s.max_in_flight <= cap + 1);
+			assert(!s.pacing.backoff);
+			printf("cap %d, %d held: backoff after %.3f s, resumed after %.3f s, no give-back\n", cap, cap,
+				(s.backoff_refresh - start) * period, (s.resumed_refresh - start) * period);
+		}
 	}
 
-	/* healthy at 120 Hz with cap 1: a present at every refresh all the same */
-	stub_init(&s, HEALTHY, RATE);
-	run(&s, 10.0);
-	assert(s.backoff_refresh < 0);
-	assert(s.normal_presents >= (int)(10.0 * RATE) - 2);
-	assert(s.max_in_flight <= 1);
+	/* the cap falls from TURN_WARP_PACING_CAP to TURN_WARP_PACING_CAP_FAST (the link goes from 60 to 120 Hz) with
+	   two presents held: more are out than the new cap allows, and without the old cap's probe they would wait for the
+   stuck give-back */
+	{
+		int start;
+
+		stub_init(&s, HELD, SLOW_HZ);
+		run(&s, 2.0);
+		assert(s.pacing.cap == TURN_WARP_PACING_CAP);
+		s.hold = TURN_WARP_PACING_CAP;
+		while (s.pacing.in_flight < TURN_WARP_PACING_CAP || s.hold > 0)
+			refresh(&s);
+		s.hz = FAST_HZ;
+		start = s.refresh;
+		run(&s, 5.0);
+		/* the probe goes as it would under the old cap and reports the held pair within the silence */
+		assert(s.pacing.cap == TURN_WARP_PACING_CAP_FAST && s.pacing.cap_out == 0);
+		assert(s.backoff_refresh >= start);
+		assert(s.resumed_refresh > s.backoff_refresh);
+		assert((s.resumed_refresh - start) / FAST_HZ <= TURN_WARP_PACING_SILENCE + 4.0 / FAST_HZ);
+		assert(s.pacing.expired == 0);
+		assert(s.max_in_flight <= TURN_WARP_PACING_CAP + 1);
+		assert(!s.pacing.backoff);
+		printf("cap %d to %d, %d held: backoff after %.3f s, resumed after %.3f s, %lu give-backs\n",
+			TURN_WARP_PACING_CAP, TURN_WARP_PACING_CAP_FAST, TURN_WARP_PACING_CAP, (s.backoff_refresh - start) / FAST_HZ,
+			(s.resumed_refresh - start) / FAST_HZ, s.pacing.expired);
+	}
+
+	/* the presents a second follow the delay before word: with word handled L + 1 refreshes after a present, at most
+	   cap presents go per L + 1 refreshes, so refresh x cap / (L + 1). The Dec 12 trial measured about 40 a second at
+	   120 Hz with TURN_WARP_PACING_CAP_FAST, which is L = 2 */
+	{
+		const double rates[2] = { FAST_HZ, SLOW_HZ };
+
+		for (int i = 0; i < 2; i++)
+			for (int delay = 1; delay <= 2; delay++) {
+				int cap, expect;
+
+				stub_init(&s, HEALTHY, rates[i]);
+				s.word_delay = delay;
+				run(&s, 1.0);
+				cap = s.pacing.cap;
+				assert(cap == turn_warp_pacing_cap_for_rate(rates[i], TURN_WARP_PACING_CAP));
+				s.normal_presents = 0;
+				s.max_in_flight = 0;
+				run(&s, 10.0);
+				expect = (int)(10.0 * rates[i] * cap / (delay + 1) + 0.5);
+				assert(s.backoff_refresh < 0);
+				assert(s.normal_presents >= expect - 2 && s.normal_presents <= expect + 2);
+				assert(s.max_in_flight <= cap);
+				printf("%.0f Hz, cap %d, word after %d refreshes: %.1f presents a second\n", rates[i], cap, delay + 1,
+					s.normal_presents / 10.0);
+			}
+	}
 	printf("turn_warp_pacing_probe: ok\n");
 	return 0;
 }
