@@ -879,7 +879,8 @@ static void present(CADisplayLink *link, double sampled)
 		return;
 	}
 	/* a drawable is asked for only when the pacing allows it (turn_warp_pacing.h): never while the layer is being
-	changed, never with two out, once a second while presents go unshown, and only when the picture would change */
+	changed, never with more than the cap out (one above 60 Hz, two at 60; a backoff probe may make it one more), once
+	a second while presents go unshown, and only when the picture would change */
 	asked = CACurrentMediaTime();
 	input = asked - stick_moved_at < TURN_WARP_PACING_INPUT || asked - mouse_moved_at < TURN_WARP_PACING_INPUT ||
 		(place_weight > 0.0 && place_weight < 1.0);
@@ -1264,6 +1265,8 @@ static CADisplayLink *display_link(id target, SEL selector)
 		unsigned long unshown = 0;
 		double backoff_seconds = 0.0;
 		float p50 = 0.0f, p95 = 0.0f, worst = 0.0f;
+		int cap_changed, cap;
+		double hz;
 
 		if (screen > 0.0f && screen != screen_rate)
 		{
@@ -1280,6 +1283,10 @@ static CADisplayLink *display_link(id target, SEL selector)
 		refresh_last = link.timestamp;
 		link_target = link.targetTimestamp;
 		refresh_period = link.targetTimestamp - link.timestamp;
+		/* the presents allowed out follow the link's rate (turn_warp_pacing_cap_for_rate) */
+		hz = refresh_period > 0.0 ? 1.0 / refresh_period : screen_rate;
+		cap_changed = turn_warp_pacing_set_rate(&pacing, hz);
+		cap = pacing.cap;
 		counts.refreshes++;
 		{
 			/* (by the refreshes' times, not their count: one the link does not come for still passes) */
@@ -1316,6 +1323,8 @@ static CADisplayLink *display_link(id target, SEL selector)
 			backoff_seconds = turn_warp_pacing_take_backoff(&pacing, now);
 		}
 		os_unfair_lock_unlock(&lock);
+		if (cap_changed)
+			host_logf(HOST_LOG_INFO, "turn warp: at most %d present%s in flight at %.0f Hz", cap, cap == 1 ? "" : "s", hz);
 		if (log)
 			host_logf(HOST_LOG_INFO, "turn warp: the link at %.1f Hz (period %.2f ms), %.1f presents a second, %.1f game frames a "
 				"second first shown; stick sample to shown %.1f ms, the game's read to the frame's first showing %.1f ms; "

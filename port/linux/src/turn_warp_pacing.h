@@ -7,7 +7,11 @@ every refresh, so the compositor's word is the only thing that says whether its 
 make it stop when that word is missing or says no, instead of presenting into a layer that does not show them:
 
 - in flight counts drawables from the moment one is asked for until its present is resolved (shown, or reported not
-  shown), and nothing is asked for while TURN_WARP_PACING_CAP are out. Places out longer than TURN_WARP_PACING_STUCK
+  shown), and nothing is asked for while the cap is out, except one probe in backoff (so at most cap + 1). The cap
+  follows the display link's rate (turn_warp_pacing_cap_for_rate): TURN_WARP_PACING_CAP at 60 Hz or below, 1 above it,
+  where iOS can hold two presents in a row without word and only the stuck give-back would free them. The probe that
+  may go out at the cap reports such a held present within TURN_WARP_PACING_SILENCE of being sent instead of
+  TURN_WARP_PACING_STUCK. Places out longer than TURN_WARP_PACING_STUCK
   without word are given back all at once, with the presenter already in backoff, so a compositor that loses a pair of
   presents still gets its probes; each place carries the epoch it was taken in, and a word that comes after its place
   was given back changes nothing in flight.
@@ -24,7 +28,10 @@ make it stop when that word is missing or says no, instead of presenting into a 
 The functions are pure and take the time they are told, so a probe can replay any fault (turn_warp_pacing_probe.c). The
 caller holds its own lock around each of them. */
 
-#define TURN_WARP_PACING_CAP 2        /* drawables out at once: the one on the screen's way and the one after it */
+#define TURN_WARP_PACING_CAP 2        /* drawables out at once at 60 Hz or below: the one on the screen's way and the
+                                         one after it */
+#define TURN_WARP_PACING_CAP_FAST 1   /* drawables out at once above TURN_WARP_PACING_CAP_RATE */
+#define TURN_WARP_PACING_CAP_RATE 61.0 /* Hz: above this the fast cap applies (60 Hz links measure a little either side) */
 #define TURN_WARP_PACING_UNSHOWN 12   /* presents in a row not shown before backoff */
 #define TURN_WARP_PACING_DRAWABLE_WAIT 0.25 /* seconds: a longer wait in nextDrawable backs off */
 #define TURN_WARP_PACING_SILENCE 0.25 /* seconds: a present out longer than this without word backs off */
@@ -34,7 +41,7 @@ caller holds its own lock around each of them. */
 #define TURN_WARP_PACING_NEVER (-1.0e9) /* a time long past: the next probe may go at once */
 
 /* a pacing with nothing out, no backoff and no probe yet; turn_warp_pacing_init sets the same */
-#define TURN_WARP_PACING_INITIAL { .last_probe = TURN_WARP_PACING_NEVER }
+#define TURN_WARP_PACING_INITIAL { .cap = TURN_WARP_PACING_CAP, .last_probe = TURN_WARP_PACING_NEVER }
 
 enum turn_warp_pacing_choice { TURN_WARP_SKIP, TURN_WARP_PRESENT, TURN_WARP_PROBE };
 
@@ -52,6 +59,7 @@ enum turn_warp_pacing_event {
 
 struct turn_warp_pacing {
 	int in_flight;          /* drawables asked for and not yet resolved */
+	int cap;                /* drawables out at once outside a probe (turn_warp_pacing_set_rate) */
 	int unshown_run;        /* presents in a row reported not shown */
 	int backoff;            /* 1 while only probes go out */
 	int paused;             /* pending changes to the layer; nothing is asked for while it is above 0 */
@@ -69,6 +77,24 @@ static inline void turn_warp_pacing_init(struct turn_warp_pacing *p)
 	struct turn_warp_pacing initial = TURN_WARP_PACING_INITIAL;
 
 	*p = initial;
+}
+
+/* the cap for a display link running at hz */
+static inline int turn_warp_pacing_cap_for_rate(double hz)
+{
+	return hz > TURN_WARP_PACING_CAP_RATE ? TURN_WARP_PACING_CAP_FAST : TURN_WARP_PACING_CAP;
+}
+
+/* sets the cap for the link's measured rate; returns 1 when it changed. A lower cap with more out than it allows
+   only stops new presents until enough of them resolve */
+static inline int turn_warp_pacing_set_rate(struct turn_warp_pacing *p, double hz)
+{
+	int cap = turn_warp_pacing_cap_for_rate(hz);
+
+	if (cap == p->cap)
+		return 0;
+	p->cap = cap;
+	return 1;
 }
 
 static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_warp_pacing *p, double now,
@@ -99,7 +125,8 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 		*event = TURN_WARP_PACING_EXPIRED;
 	} else if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_SILENCE)
 		*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
-	if (p->paused > 0 || p->in_flight >= TURN_WARP_PACING_CAP)
+	/* at the cap only a backoff probe may go: it is how a present held without word gets reported */
+	if (p->paused > 0 || p->in_flight > p->cap || (!p->backoff && p->in_flight >= p->cap))
 		return TURN_WARP_SKIP;
 	if (p->backoff) {
 		if (now - p->last_probe < TURN_WARP_PACING_PROBE)
