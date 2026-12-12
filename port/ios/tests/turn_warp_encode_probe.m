@@ -97,10 +97,11 @@ static id<MTLTexture> make_stencil(id<MTLDevice> device)
 	return stencil;
 }
 
-/* the picture as read at shown pixel (X, Y) with OVERSCAN: the middle 1/OVERSCAN of it stretched over the target */
-static void expected(int x, int y, float overscan, float rgb[3])
+/* the picture as read at shown pixel (X, Y) with OVERSCAN: the middle 1/OVERSCAN of its CONTENT part (the top left
+CW x CH of the texture) stretched over the target */
+static void expected(int x, int y, float overscan, float cw, float ch, float rgb[3])
 {
-	float u = 0.5f + ((x + 0.5f) / WIDTH - 0.5f) / overscan, v = 0.5f + ((y + 0.5f) / HEIGHT - 0.5f) / overscan;
+	float u = (0.5f + ((x + 0.5f) / WIDTH - 0.5f) / overscan) * cw, v = (0.5f + ((y + 0.5f) / HEIGHT - 0.5f) / overscan) * ch;
 	int cx = (int)floorf(u * WIDTH), cy = (int)floorf(v * HEIGHT);
 
 	rgb[0] = fminf(fmaxf(u, 0.5f / WIDTH), 1.0f - 0.5f / WIDTH);
@@ -108,7 +109,7 @@ static void expected(int x, int y, float overscan, float rgb[3])
 	rgb[2] = ((cx / 8 + cy / 8) & 1) ? 0.75f : 0.25f;
 }
 
-static int check(const char *name, id<MTLTexture> target, float overscan)
+static int check(const char *name, id<MTLTexture> target, float overscan, float cw, float ch)
 {
 	uint8_t *pixels = malloc(WIDTH * HEIGHT * 4);
 	int x, y, bad = 0, magenta = 0;
@@ -124,7 +125,7 @@ static int check(const char *name, id<MTLTexture> target, float overscan)
 
 			if (p[0] == 255 && p[1] == 0 && p[2] == 255)
 				magenta++;
-			expected(x, y, overscan, want);
+			expected(x, y, overscan, cw, ch, want);
 			for (c = 0; c < 2; c++)
 			{
 				off = fabsf(got[c] - want[c]);
@@ -134,7 +135,8 @@ static int check(const char *name, id<MTLTexture> target, float overscan)
 			}
 			/* (the checker's edges blend under a linear sample: only its pixels away from an edge are held to it) */
 			{
-				float u = 0.5f + ((x + 0.5f) / WIDTH - 0.5f) / overscan, v = 0.5f + ((y + 0.5f) / HEIGHT - 0.5f) / overscan;
+				float u = (0.5f + ((x + 0.5f) / WIDTH - 0.5f) / overscan) * cw;
+				float v = (0.5f + ((y + 0.5f) / HEIGHT - 0.5f) / overscan) * ch;
 				float fx = fmodf(u * WIDTH, 8.0f), fy = fmodf(v * HEIGHT, 8.0f);
 
 				if (fx > 1.0f && fx < 7.0f && fy > 1.0f && fy < 7.0f && fabsf(got[2] - want[2]) > 3.0f / 255.0f)
@@ -165,15 +167,20 @@ int main(void)
 		{
 			const char *name;
 			int scene, reaim, moved, mesh;
-			float overscan;
+			float overscan, tall, content;
 		} cases[] = {
-			{ "copy", 0, 0, 0, 0, 1.0f },
-			{ "no re-aim", 1, 0, 0, 0, 1.0f },
-			{ "re-aim", 1, 1, 0, 0, 1.0f },
-			{ "re-aim, moved", 1, 1, 1, 0, 1.0f },
-			{ "re-aim, grid mesh", 1, 1, 1, 1, 1.0f },
-			{ "re-aim, overscan", 1, 1, 0, 0, 1.25f },
-			{ "grid mesh, overscan", 1, 1, 1, 1, 1.25f },
+			{ "copy", 0, 0, 0, 0, 1.0f, 1.0f, 1.0f },
+			{ "no re-aim", 1, 0, 0, 0, 1.0f, 1.0f, 1.0f },
+			{ "re-aim", 1, 1, 0, 0, 1.0f, 1.0f, 1.0f },
+			{ "re-aim, moved", 1, 1, 1, 0, 1.0f, 1.0f, 1.0f },
+			{ "re-aim, grid mesh", 1, 1, 1, 1, 1.0f, 1.0f, 1.0f },
+			{ "re-aim, overscan", 1, 1, 0, 0, 1.25f, 1.25f, 1.0f },
+			{ "grid mesh, overscan", 1, 1, 1, 1, 1.25f, 1.25f, 1.0f },
+			/* the default on a Mac: 1.5 times as wide and as tall, of which 1.15 of the shown height is drawn, in the top
+			left part of a bigger scene texture (resolution scaling) */
+			{ "re-aim, 1.5 x 1.15", 1, 1, 0, 0, 1.5f, 1.15f, 0.75f },
+			{ "moved, 1.5 x 1.15", 1, 1, 1, 0, 1.5f, 1.15f, 0.75f },
+			{ "grid mesh, 1.5 x 1.15", 1, 1, 1, 1, 1.5f, 1.15f, 0.75f },
 		};
 		size_t i;
 		int ok = 1;
@@ -221,8 +228,9 @@ int main(void)
 
 			parameters.turn = matrix_identity_float3x3;
 			parameters.tangents = simd_make_float2(1.0f, 0.75f);
-			parameters.content = simd_make_float2(1.0f, 1.0f);
-			parameters.drawn = simd_make_float2(1.0f, 1.0f);
+			parameters.content = simd_make_float2(cases[i].content, cases[i].content);
+			/* (as the presenter sets it: the drawn rows, as a part of the drawn height) */
+			parameters.drawn = simd_make_float2(0.998f, 0.998f * cases[i].tall / cases[i].overscan);
 			parameters.overscan = cases[i].overscan;
 			parameters.scene = cases[i].scene;
 			parameters.reaim = cases[i].reaim;
@@ -235,7 +243,8 @@ int main(void)
 			[commands commit];
 			[commands waitUntilCompleted];
 			assert(commands.status == MTLCommandBufferStatusCompleted);
-			ok &= check(cases[i].name, target, cases[i].reaim ? cases[i].overscan : 1.0f);
+			ok &= cases[i].reaim ? check(cases[i].name, target, cases[i].overscan, cases[i].content, cases[i].content) :
+				check(cases[i].name, target, 1.0f, 1.0f, 1.0f);
 		}
 		if (!ok)
 		{

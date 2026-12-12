@@ -630,6 +630,26 @@ _final = probe_source.read('port/ios/host/turn_warp_encode.h')
 assert re.search(r'colorAttachments\[0\]\.texture = target;\s*pass\.colorAttachments\[0\]\.loadAction = MTLLoadActionClear;'
     r'\s*pass\.colorAttachments\[0\]\.clearColor = MTLClearColorMake\(0\.0, 0\.0, 0\.0, 1\.0\);', _final), \
     'the pass onto the drawable does not clear it to black first'
+# the renderer hands a re-aimed frame's overscanned scene to the warp the same way on every upscale path: MetalFX never scales
+# it into the target (that path returns before the crop viewport and host_turn_warp_before_hud, so the wide scene was
+# squeezed onto the display and frames came whole), the rows scissor cuts only scene draws of re-aimed frames (never the
+# HUD or a menu drawn into the scene's texture after its upscale), and a re-aimed frame with no bare picture is said once
+_upscale = probe_source.body('port/ios/host/gpu_metal.m', 'gpu_metal_upscale')
+_scaled = re.findall(r'upscale_into\([^;]*?,\s*(\w+)\);', _upscale)
+assert _scaled and 'target' not in _scaled and \
+    re.search(r'if \(warp_overscan != 1\.0f\)\s*scaler_output = nil;', _upscale) and \
+    re.search(r'if \(picture == target\)\s*scaled = YES;', _upscale), \
+    'MetalFX can scale a re-aimed frame\'s overscanned scene straight into the target'
+assert re.search(r'warp_scene_last = host_turn_warp_active\(\) && host_turn_warp_reaims\(\) \? picture : nil;\s*'
+    r'warp_scene_drawing = NO;', _upscale), 'the upscale does not end the scene draws of a re-aimed frame'
+_metal = probe_source.read('port/ios/host/gpu_metal.m')
+assert re.search(r'if \(warp_scene_drawing && warp_scene_last && draw_color && draw_color->texture == warp_scene_last &&\s*'
+    r'host_turn_warp_active\(\) && host_turn_warp_reaims\(\)\)', _metal), \
+    'the rows scissor is not limited to the scene draws of re-aimed frames'
+assert re.search(r'host_turn_warp_submit\([^;]*\);\s*(/\*[^*]*\*/\s*)?warp_scene_drawing = YES;', _metal), \
+    'a frame\'s submit does not start the next frame\'s scene draws'
+assert re.search(r'state\.camera && !bare_made && !warned_bare\)\s*\{\s*host_logf\(HOST_LOG_WARN,',
+    probe_source.body(_presenter, 'host_turn_warp_submit')), 'a re-aimed frame with no bare picture is not reported'
 # the alpha pin of the Xbox renderer's constants (alpha_pin.h): no value leaves 0 to 1
 probe('alpha-pin-probe', ['port/ios/tests/alpha_pin_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/game'])

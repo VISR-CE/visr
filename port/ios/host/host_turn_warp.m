@@ -1308,12 +1308,24 @@ void host_turn_warp_submit(id<MTLCommandBuffer> commands, BOOL whole, id<MTLText
 	}
 	{
 		static int logged = -1;
+		static BOOL warned_bare;
 		int what = (slot->state.scene ? 1 : 0) + (slot->stencil ? 2 : 0);
 
+		/* a camera frame with no bare picture is drawn but never re-aimed: the renderer skipped host_turn_warp_before_hud (an
+		upscale path that went straight into the target, say), which is a bug, so it is said once at warning level */
+		if (slot->state.camera && !bare_made && !warned_bare)
+		{
+			host_logf(HOST_LOG_WARN, "turn warp: a re-aimed frame came with no bare picture (scene %lux%lu, content %.3f x %.3f, finished "
+				"%lux%lu): it is shown whole", (unsigned long)scene_source.width, (unsigned long)scene_source.height, scene_content[0],
+				scene_content[1], (unsigned long)finished.width, (unsigned long)finished.height);
+			warned_bare = YES;
+		}
 		if (what != logged)
-			host_logf(HOST_LOG_INFO, "turn warp: frames come %s (scene %lux%lu, depth format %lu)", what == 3 ? "with the scene and the "
-				"gun's mask" : what == 1 ? "with the scene and no gun mask: the gun turns with the world" : "whole: nothing to re-aim",
-				(unsigned long)scene_source.width, (unsigned long)scene_source.height, (unsigned long)depth_source.pixelFormat);
+			host_logf(slot->state.camera && !what ? HOST_LOG_WARN : HOST_LOG_INFO, "turn warp: frames come %s (scene %lux%lu, content "
+				"%.3f x %.3f, finished %lux%lu, depth format %lu)", what == 3 ? "with the scene and the gun's mask" : what == 1 ? "with the "
+				"scene and no gun mask: the gun turns with the world" : "whole: nothing to re-aim", (unsigned long)scene_source.width,
+				(unsigned long)scene_source.height, scene_content[0], scene_content[1], (unsigned long)finished.width,
+				(unsigned long)finished.height, (unsigned long)depth_source.pixelFormat);
 		logged = what;
 	}
 	scene_source = depth_source = nil;

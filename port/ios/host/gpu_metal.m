@@ -7164,8 +7164,11 @@ static void gpu_metal_traced_shadows_resolve(gpu_texture color, gpu_texture dept
 
 /* probe-region-end: traced-sections */
 #if HALO_TURN_WARP_HOST
-/* display.turn_warp: the texture the last frame's scene was drawn in (gpu_metal_upscale), compared only */
-static void *warp_scene_last;
+/* display.turn_warp: the texture the last re-aimed frame's scene was drawn in (gpu_metal_upscale), held so its address
+cannot be reused by another texture; warp_scene_drawing is YES from a frame's submit to its scene's upscale, the only
+stretch in which a draw into it is a scene draw (a draw into it after the upscale, a menu or the HUD, is never cut) */
+static id<MTLTexture> warp_scene_last;
+static BOOL warp_scene_drawing;
 #endif
 
 static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_constant_store *constants,
@@ -7325,7 +7328,8 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 #if HALO_TURN_WARP_HOST
 		/* display.turn_warp: a re-aimed frame's scene is drawn wider than it is shown each way, and a tilt needs
 		less of that than a turn: the rows past the tilt's margin are left out of every draw into the scene */
-		if (warp_scene_last && draw_color && (__bridge void *)draw_color->texture == warp_scene_last && host_turn_warp_active())
+		if (warp_scene_drawing && warp_scene_last && draw_color && draw_color->texture == warp_scene_last &&
+			host_turn_warp_active() && host_turn_warp_reaims())
 		{
 			float rows = host_turn_warp_rows();
 
@@ -11751,8 +11755,12 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 #if HALO_TURN_WARP_HOST
 		/* display.turn_warp: the scene and its depth, for the re-aim */
 		float warp_overscan = host_turn_warp_active() && whole ? host_turn_warp_overscan() : 1.0f;
-		if (host_turn_warp_active() && whole)
-			warp_scene_last = (__bridge void *)picture;
+		/* (the scene is drawn: what follows into it is not a scene draw) */
+		if (whole)
+		{
+			warp_scene_last = host_turn_warp_active() && host_turn_warp_reaims() ? picture : nil;
+			warp_scene_drawing = NO;
+		}
 		if (host_turn_warp_active() && whole)
 			host_turn_warp_scene(picture, encoder && pass_color == source ? pass_depth_texture :
 				warp_depth_color == source ? warp_depth_texture : nil,
@@ -11781,10 +11789,19 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
         perf_group = HOST_PERF_UPSCALE;
 		/* display.upscaler = "metalfx", which scales whole pictures only:
 		straight into the target if it can be the scaler's output, else into
-		the scaler's own texture, which the quad copies */
+		the scaler's own texture, which the quad copies. A re-aimed frame's
+		scene (display.turn_warp) is wider than the target shows: the scaler
+		writes its own texture and the quad crops its middle, so the early
+		return below is never taken on one and the bare copy is always made */
 		if (whole)
 		{
-			picture = upscale_into(picture, content_width, content_height, (long)target.width, (long)target.height, target);
+			id<MTLTexture> scaler_output = target;
+#if HALO_TURN_WARP_HOST
+			if (warp_overscan != 1.0f)
+				scaler_output = nil;
+#endif
+			picture = upscale_into(picture, content_width, content_height, (long)target.width, (long)target.height,
+				scaler_output);
 			if (pass_log && picture != source_record->texture)
 				[pass_log appendFormat:@"\n  upscale: MetalFX, texture %u %lux%lu into %s %lux%lu", source,
 					(unsigned long)source_record->texture.width, (unsigned long)source_record->texture.height,
@@ -12283,7 +12300,11 @@ static uint32_t present_frame(gpu_texture back_buffer)
 #endif
 #if HALO_TURN_WARP_HOST
 				if (warp_frame)
+				{
 					host_turn_warp_submit(commands, labs(width - window_width) <= 2 && labs(height - window_height) <= 2, picture);
+					/* (the next frame's scene draws until its upscale) */
+					warp_scene_drawing = YES;
+				}
 				else
 #endif
 				if (!offscreen)
