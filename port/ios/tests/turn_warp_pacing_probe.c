@@ -2,6 +2,7 @@
    presents reported not shown, presents that never get word, and a drawable that takes a second and then does not come.
    The stub runs the presenter's order of calls (host_turn_warp.m's present): decide, ask the layer for a drawable,
    present it, and resolve it when the stub's compositor answers, one refresh later or never */
+#include "turn_warp.h"
 #include "turn_warp_pacing.h"
 #include <assert.h>
 #include <stdio.h>
@@ -23,6 +24,8 @@ struct stub {
 	double last_probe, min_probe_gap;
 	int backoff_refresh, last_normal_refresh, resumed_refresh, first_normal_after_resume;
 	int fresh, input;
+	struct turn_warp_path path; /* the player's predicted motion (host_turn_warp.m's path) */
+	int ticking; /* the game ticks at 30 Hz: a new frame every fourth refresh, and the path restarts from it */
 	int (*shown_rule)(struct stub *);
 };
 
@@ -68,7 +71,14 @@ static void refresh(struct stub *s)
 			s->answer_at[i - 1] = s->answer_at[i];
 		s->answers--;
 	}
-	choice = turn_warp_pacing_decide(&s->pacing, s->now, s->fresh, s->input, &event);
+	if (s->ticking)
+	{
+		s->fresh = s->refresh % 4 == 0;
+		if (s->fresh)
+			s->path.time = s->now;
+	}
+	choice = turn_warp_pacing_decide(&s->pacing, s->now, s->fresh, s->input, turn_warp_path_moving(&s->path, s->now),
+		&event);
 	note(s, event);
 	if (choice != TURN_WARP_SKIP) {
 		/* nextDrawable */
@@ -137,6 +147,37 @@ int main(void)
 	run(&s, 1.0);
 	assert(s.presents >= (int)RATE - 2);
 
+	/* walking at a 30 Hz tick: the prediction moves the view between frames, so every refresh presents */
+	stub_init(&s, HEALTHY);
+	s.ticking = 1;
+	s.path.known = 1;
+	s.path.most = 2.0;
+	s.path.position[0] = 0.1;
+	run(&s, 1.0);
+	s.presents = 0;
+	run(&s, 5.0);
+	assert(s.presents >= (int)(5.0 * RATE) - 2);
+	printf("walking: %d presents in 5 s\n", s.presents);
+
+	/* standing still while the game ticks: only the new frames present */
+	s.path.previous[0] = s.path.position[0];
+	run(&s, 1.0);
+	s.presents = 0;
+	run(&s, 5.0);
+	assert(s.presents <= (int)(5.0 * RATE / 4.0) + 2 && s.presents >= (int)(5.0 * RATE / 4.0) - 2);
+	printf("standing: %d presents in 5 s\n", s.presents);
+
+	/* the ticks stop mid-stride: the prediction carries on for its ticks, then the layer goes idle */
+	s.path.previous[0] = 0.0;
+	run(&s, 1.0);
+	s.ticking = 0;
+	s.fresh = 0;
+	s.path.time = s.now;
+	s.presents = 0;
+	run(&s, 5.0);
+	assert(s.presents >= (int)(2.0 * TURN_WARP_TICK * RATE) - 1 && s.presents <= (int)(2.0 * TURN_WARP_TICK * RATE) + 1);
+	printf("ticks stop while moving: %d presents, then idle\n", s.presents);
+
 	/* shown time 0: presents stop once 12 in a row come back not shown, then one probe a second */
 	stub_init(&s, UNSHOWN);
 	run(&s, 40.0);
@@ -185,15 +226,47 @@ int main(void)
 	/* a pending layer change: nothing is asked for while paused; in flight drains to 0 as answers come */
 	stub_init(&s, HEALTHY);
 	run(&s, 1.0);
-	s.pacing.paused++;
+	{
+		enum turn_warp_pacing_event event;
+
+		assert(turn_warp_pacing_pause(&s.pacing, s.now, 0, &event) == (s.pacing.in_flight > 0));
+	}
 	s.presents = 0;
 	run(&s, 3 * PERIOD);
 	assert(s.pacing.in_flight == 0);
 	run(&s, 1.0);
 	assert(s.presents == 0);
-	s.pacing.paused--;
+	turn_warp_pacing_resume(&s.pacing);
 	run(&s, 2 * PERIOD);
 	assert(s.presents > 0);
+
+	/* a pause from the main thread never waits, since the presents' handlers may need the main thread to run:
+	   with presents out it backs off instead; with none out there is nothing to wait for */
+	{
+		struct turn_warp_pacing p;
+		enum turn_warp_pacing_event event;
+
+		turn_warp_pacing_init(&p);
+		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
+		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1);
+		assert(p.in_flight == 1);
+		assert(turn_warp_pacing_pause(&p, 1.0, 0, &event) == 1 && event == TURN_WARP_PACING_SAME && !p.backoff);
+		turn_warp_pacing_resume(&p);
+		p.last_probe = 0.9; /* a probe went out recently */
+		assert(turn_warp_pacing_pause(&p, 1.0, 1, &event) == 0);
+		assert(event == TURN_WARP_PACING_BACKOFF_MAIN && p.backoff && p.paused == 1);
+		turn_warp_pacing_resume(&p);
+		assert(p.paused == 0);
+		/* the backoff costs a refresh, not a second: the next refresh probes and a shown probe ends it */
+		assert(turn_warp_pacing_decide(&p, 1.0 + PERIOD, 0, 0, 0, &event) == TURN_WARP_PROBE);
+		turn_warp_pacing_drawable(&p, 1.0 + PERIOD, 0.0, 1);
+		assert(turn_warp_pacing_resolved(&p, 1.1, 0) == TURN_WARP_PACING_SAME && p.backoff);
+		assert(turn_warp_pacing_resolved(&p, 1.1, 1) == TURN_WARP_PACING_RESUMED && !p.backoff);
+		assert(p.in_flight == 0);
+		assert(turn_warp_pacing_pause(&p, 1.2, 1, &event) == 0 && event == TURN_WARP_PACING_SAME);
+		turn_warp_pacing_resume(&p);
+		printf("main-thread pause: no wait, backoff with presents out\n");
+	}
 
 	/* backoff time for the window's log line */
 	{
@@ -203,11 +276,11 @@ int main(void)
 
 		turn_warp_pacing_init(&p);
 		assert(turn_warp_pacing_take_backoff(&p, 1.0) == 0.0);
-		turn_warp_pacing_decide(&p, 1.0, 1, 0, &event);
+		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
 		assert(turn_warp_pacing_drawable(&p, 1.0, 0.0, 0) == TURN_WARP_PACING_BACKOFF_NONE);
 		seconds = turn_warp_pacing_take_backoff(&p, 3.0);
 		assert(seconds > 1.99 && seconds < 2.01);
-		turn_warp_pacing_decide(&p, 3.5, 1, 0, &event);
+		turn_warp_pacing_decide(&p, 3.5, 1, 0, 0, &event);
 		turn_warp_pacing_drawable(&p, 3.5, 0.0, 1);
 		assert(turn_warp_pacing_resolved(&p, 4.0, 1) == TURN_WARP_PACING_RESUMED);
 		seconds = turn_warp_pacing_take_backoff(&p, 5.0);

@@ -808,14 +808,17 @@ static void pacing_log(enum turn_warp_pacing_event event)
 void host_turn_warp_pause(void)
 {
 	double began = CACurrentMediaTime(), waited = 0.0;
-	int out;
+	enum turn_warp_pacing_event event;
+	int out, wait;
 
+	/* never wait on the main thread: the presents' handlers may be delivered there (turn_warp_pacing_pause) */
 	os_unfair_lock_lock(&lock);
-	pacing.paused++;
+	wait = turn_warp_pacing_pause(&pacing, began, [NSThread isMainThread], &event);
 	out = pacing.in_flight;
 	os_unfair_lock_unlock(&lock);
+	pacing_log(event);
 	/* the presents already out resolve on their own threads; about 100 ms is several refreshes even at 30 Hz */
-	while (out > 0 && waited < 0.1)
+	while (wait && out > 0 && waited < 0.1)
 	{
 		usleep(1000);
 		waited = CACurrentMediaTime() - began;
@@ -823,7 +826,7 @@ void host_turn_warp_pause(void)
 		out = pacing.in_flight;
 		os_unfair_lock_unlock(&lock);
 	}
-	if (out > 0)
+	if (wait && out > 0)
 		host_logf(HOST_LOG_INFO, "turn warp: the layer changes with %d presents still out after %.0f ms", out,
 			waited * 1000.0);
 }
@@ -831,8 +834,7 @@ void host_turn_warp_pause(void)
 void host_turn_warp_resume(void)
 {
 	os_unfair_lock_lock(&lock);
-	if (pacing.paused > 0)
-		pacing.paused--;
+	turn_warp_pacing_resume(&pacing);
 	os_unfair_lock_unlock(&lock);
 }
 
@@ -870,11 +872,12 @@ static void present(CADisplayLink *link, double sampled)
 		return;
 	}
 	/* a drawable is asked for only when the pacing allows it (turn_warp_pacing.h): never while the layer is being
-	changed, never with two out, once a second while presents go unshown, and only for a new frame or recent look */
+	changed, never with two out, once a second while presents go unshown, and only when the picture would change */
 	asked = CACurrentMediaTime();
 	input = asked - stick_moved_at < TURN_WARP_PACING_INPUT || asked - mouse_moved_at < TURN_WARP_PACING_INPUT ||
 		(place_weight > 0.0 && place_weight < 1.0);
-	choice = turn_warp_pacing_decide(&pacing, asked, fresh, input, &event);
+	/* walking: the predicted position moves the picture between the game's ticks, so those refreshes present too */
+	choice = turn_warp_pacing_decide(&pacing, asked, fresh, input, turn_warp_path_moving(&path, asked), &event);
 	if (choice == TURN_WARP_SKIP)
 	{
 		os_unfair_lock_unlock(&lock);

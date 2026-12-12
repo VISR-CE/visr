@@ -12,9 +12,11 @@ make it stop when that word is missing or says no, instead of presenting into a 
 - TURN_WARP_PACING_UNSHOWN presents in a row reported not shown, a drawable that took longer than
   TURN_WARP_PACING_WAIT to arrive, no drawable at all, or one out longer than that without word, put the presenter in
   backoff: it presents one probe each TURN_WARP_PACING_PROBE seconds and nothing else. A probe that is shown ends it.
-- a refresh with no new game frame and no look input presents nothing, so menus, loads and pauses leave the layer idle.
+- a refresh presents nothing only when the picture would not change: no new game frame, no look input, and no predicted
+  movement (turn_warp_path_moving). Walking still presents at every refresh; menus, loads and pauses leave the layer idle.
 - while a change to the layer is pending (paused) nothing is asked for; the code changing the layer waits for in flight
-  to reach 0 (host_turn_warp_pause).
+  to reach 0 (host_turn_warp_pause), except on the main thread, where the presents' handlers may be waiting to run: there
+  it does not wait and the presenter backs off instead (turn_warp_pacing_pause).
 
 The functions are pure and take the time they are told, so a probe can replay any fault (turn_warp_pacing_probe.c). The
 caller holds its own lock around each of them. */
@@ -34,6 +36,7 @@ enum turn_warp_pacing_event {
 	TURN_WARP_PACING_BACKOFF_WAIT,    /* a drawable took too long to arrive */
 	TURN_WARP_PACING_BACKOFF_NONE,    /* no drawable came */
 	TURN_WARP_PACING_BACKOFF_SILENT,  /* a present went too long without word */
+	TURN_WARP_PACING_BACKOFF_MAIN,    /* the layer changed on the main thread with presents out */
 	TURN_WARP_PACING_RESUMED          /* a present was shown again */
 };
 
@@ -70,9 +73,10 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_
 
 /* at each refresh: whether to ask for a drawable. A present or probe takes its place in flight here, so a pause that
    checks in flight under the same lock cannot miss it. fresh: a game frame not yet shown; input: look input within
-   TURN_WARP_PACING_INPUT (or an ease still running). *event says if backoff began because a drawable went silent. */
+   TURN_WARP_PACING_INPUT (or an ease still running); moving: the predicted position still changes
+   (turn_warp_path_moving). *event says if backoff began because a drawable went silent. */
 static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_warp_pacing *p, double now, int fresh,
-	int input, enum turn_warp_pacing_event *event)
+	int input, int moving, enum turn_warp_pacing_event *event)
 {
 	*event = TURN_WARP_PACING_SAME;
 	if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_WAIT)
@@ -84,12 +88,39 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 			return TURN_WARP_SKIP;
 		p->last_probe = now;
 		p->probes++;
-	} else if (!fresh && !input)
+	} else if (!fresh && !input && !moving)
 		return TURN_WARP_SKIP;
 	if (p->in_flight++ == 0)
 		p->oldest_out = now;
 	p->presents++;
 	return p->backoff ? TURN_WARP_PROBE : TURN_WARP_PRESENT;
+}
+
+/* a change to the layer begins: nothing more is asked for until turn_warp_pacing_resume. Returns 1 when the caller
+   should wait (about 100 ms) for in flight to drain. On the main thread it never should: the presents' handlers may be
+   delivered there, so waiting could only time out with the main thread blocked. With presents out it backs off instead:
+   the first refresh after the resume probes at once, and a shown probe ends the backoff, so a rotation costs a refresh
+   or two while a compositor that stays silent still gets at most one probe a second. */
+static inline int turn_warp_pacing_pause(struct turn_warp_pacing *p, double now, int on_main,
+	enum turn_warp_pacing_event *event)
+{
+	*event = TURN_WARP_PACING_SAME;
+	p->paused++;
+	if (p->in_flight == 0)
+		return 0;
+	if (on_main) {
+		*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_MAIN);
+		if (*event == TURN_WARP_PACING_BACKOFF_MAIN)
+			p->last_probe = -1.0e9;
+		return 0;
+	}
+	return 1;
+}
+
+static inline void turn_warp_pacing_resume(struct turn_warp_pacing *p)
+{
+	if (p->paused > 0)
+		p->paused--;
 }
 
 /* a drawable asked for gave back its place without a present (it never came, or the frame could not be drawn) */
@@ -156,6 +187,7 @@ static inline const char *turn_warp_pacing_event_name(enum turn_warp_pacing_even
 	case TURN_WARP_PACING_BACKOFF_WAIT: return "backing off: the drawable was slow to arrive";
 	case TURN_WARP_PACING_BACKOFF_NONE: return "backing off: no drawable came";
 	case TURN_WARP_PACING_BACKOFF_SILENT: return "backing off: a present went without word";
+	case TURN_WARP_PACING_BACKOFF_MAIN: return "backing off: the layer changed on the main thread with presents out";
 	case TURN_WARP_PACING_RESUMED: return "resumed: a probe was shown";
 	default: return "";
 	}
