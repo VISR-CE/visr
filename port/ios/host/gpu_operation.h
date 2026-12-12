@@ -52,6 +52,7 @@ enum gpu_operation
 
 #define GPU_OPERATION_CLASS_texture_create AT_ONCE
 #define GPU_OPERATION_CLASS_texture_upload RECORDED
+#define GPU_OPERATION_CLASS_texture_upload_rows RECORDED
 #define GPU_OPERATION_CLASS_texture_copy_level RECORDED
 #define GPU_OPERATION_CLASS_texture_copy_rects RECORDED
 #define GPU_OPERATION_CLASS_texture_generate_mipmaps RECORDED

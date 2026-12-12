@@ -36,6 +36,7 @@ def test_list_rows_draw_focus_on_every_input():
     source = (ROOT / "source/interface/ui_widget.c").read_text()
     pieces = [function(source, "int ui_widget_port_draws_focus(\n"),
               function(source, "static enum halo_menu_focus_item ui_list_focus_item(\n"),
+              function(source, "int ui_widget_list_draws_focus(\n"),
               function(source, "static boolean ui_list_child_draws_focus(\n"),
               function(source, "static boolean widget_instance_text_box_is_focused(\n"),
               function(source, "static __inline void spinner_list_update(\n"),

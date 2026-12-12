@@ -20,6 +20,10 @@ static void fake_texture_upload(gpu_texture t, uint32_t f, uint32_t l, const voi
 {
 	(void)t, (void)f, (void)l, (void)d, (void)s;
 }
+static void fake_texture_upload_rows(gpu_texture t, uint32_t l, uint32_t y, uint32_t r, const void *d, uint32_t s)
+{
+	(void)t, (void)l, (void)y, (void)r, (void)d, (void)s;
+}
 static void fake_texture_copy_level(gpu_texture s, gpu_texture d, uint32_t l) { (void)s, (void)d, (void)l; }
 static void fake_texture_copy_rects(gpu_texture s, const struct gpu_texture_copy *c, uint32_t n)
 {

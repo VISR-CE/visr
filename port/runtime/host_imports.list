@@ -81,6 +81,7 @@ host_sdl_destroy_audio_stream
 # GPU backend (gpu.h)
 host_gpu_texture_create
 host_gpu_texture_upload
+host_gpu_texture_upload_rows
 host_gpu_texture_copy_level
 host_gpu_texture_copy_rects
 host_gpu_texture_generate_mipmaps

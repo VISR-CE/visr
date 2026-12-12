@@ -373,6 +373,8 @@ typedef int boolean;
 #define FALSE 0
 /* FOCUS KINDS */
 static int ui_widget_port_draws_focus(enum halo_menu_focus_item kind, int focused) { (void)kind; return focused; } /* fake: a controller's (the touch rule is tools/test_chip_rows.py's) */
+struct widget_instance;
+static int ui_widget_list_draws_focus(struct widget_instance *list, int focused) { (void)list; return focused; } /* fake: the same controller rule, asked by a list */
 #define NONE -1
 #define MAX(a,b) ((a)>(b)?(a):(b))
 #define MIN(a,b) ((a)<(b)?(a):(b))
@@ -395,7 +397,7 @@ struct widget_instance {
     wchar_t text[64];
 };
 /* CHIP KINDS */
-struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, panel, chip_part, focus; };
+/* META STRUCT */
 /* the menus' data for the harness's tags: 10 the chips (Down to 11, the list), 12 the detail panel, 20-22 the type
 tabs, 23 FILTER, 1-8 a counted chip's parts (each tag its enum halo_menu_chip_part) */
 static struct halo_menu_meta const *pc_menu_meta(long tag)
@@ -611,6 +613,7 @@ int main(void)
     chip_kinds = "\n".join(probe_source.enumeration(header, member) for member in
                            ("HALO_MENU_CHIP_TAB", "HALO_MENU_PANEL_DETAIL", "HALO_MENU_CHIP_PART_COUNT_BOX"))
     probe.write_text(harness.replace("/* FOCUS KINDS */", focus_kinds).replace("/* CHIP KINDS */", chip_kinds)
+                     .replace("/* META STRUCT */", probe_source.structure(header, "halo_menu_meta"))
                      .replace("/* PRODUCTION */", production))
     cc.build([probe], output=binary, std="c11", extra_warnings=True, port_stubs=True,
              includes=[ROOT / "port/runtime/include"])

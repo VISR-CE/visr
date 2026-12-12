@@ -1166,6 +1166,22 @@ static void gpu_gl_texture_upload(gpu_texture texture, uint32_t face, uint32_t l
 	}
 }
 
+/* rows of a 2D BGRA8 level already uploaded whole (gpu.h) */
+static void gpu_gl_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data,
+	uint32_t size)
+{
+	struct texture_record *record = texture_record(texture);
+	GLsizei width = texture_level_dimension(record->description.width, level);
+
+	(void)size;
+	if (record->description.format != GPU_FORMAT_BGRA8 || record->target != GL_TEXTURE_2D)
+		return;
+	glBindTexture(record->target, texture);
+	state_invalidate();
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glTexSubImage2D(GL_TEXTURE_2D, (GLint)level, 0, (GLint)y, width, (GLsizei)rows, GL_BGRA, GL_UNSIGNED_BYTE, data);
+}
+
 static void framebuffers_forget(GLuint texture);
 
 static void gpu_gl_texture_destroy(gpu_texture texture)

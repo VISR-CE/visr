@@ -753,6 +753,20 @@ static void queued_texture_upload(gpu_texture texture, uint32_t face, uint32_t l
 	record_end();
 }
 
+static void queued_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data,
+	uint32_t size)
+{
+	struct writer writer;
+	uint32_t header[4] = { texture, level, y, rows };
+
+	span_rewrite(span.textures, texture, "a texture upload");
+
+	writer.at = record_begin(GPU_OPERATION_texture_upload_rows, 16 + bytes_size(size));
+	put(&writer, header, 16);
+	put_bytes(&writer, data, size);
+	record_end();
+}
+
 static void queued_texture_copy_level(gpu_texture source, gpu_texture destination, uint32_t level)
 {
 	uint32_t arguments[4] = { source, destination, level, 0 };
@@ -1245,6 +1259,15 @@ static void consume_texture_upload(struct reader *reader)
 	const void *data = take_bytes(reader, &size);
 
 	reader->consumer->next->texture_upload(words[0], words[1], words[2], data, size);
+}
+
+static void consume_texture_upload_rows(struct reader *reader)
+{
+	const uint32_t *words = take(reader, 16);
+	uint32_t size;
+	const void *data = take_bytes(reader, &size);
+
+	reader->consumer->next->texture_upload_rows(words[0], words[1], words[2], words[3], data, size);
 }
 
 static void consume_texture_copy_level(struct reader *reader)

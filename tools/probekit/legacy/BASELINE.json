@@ -93,7 +93,7 @@
   "test_direct_ip.py": 3,
   "test_embed_title_replacements.py": 1,
   "test_event_records_zeroed.py": 1,
-  "test_focus_draw_rule.py": 3,
+  "test_focus_draw_rule.py": 1,
   "test_graphics_modes.py": 1,
   "test_graphics_settings_capture.py": 1,
   "test_host_no_profile.py": 1,

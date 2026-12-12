@@ -5870,12 +5870,21 @@ static enum halo_menu_focus_item ui_list_focus_item(
 		HALO_MENU_FOCUS_ROW;
 }
 
-/* port: whether a list draws its child as focused (ui_widget_port_draws_focus) */
+/* port: whether a list draws a focused item of its own as focused: the list's kind of item (ui_list_focus_item)
+under the one rule. A list never names its kind itself; tools/test_focus_draw_rule.py fails on one that does. */
+int ui_widget_list_draws_focus(
+	struct widget_instance *list,
+	int focused)
+{
+	return ui_widget_port_draws_focus(ui_list_focus_item(list), focused);
+}
+
+/* port: whether a list draws its child as focused (ui_widget_list_draws_focus) */
 static boolean ui_list_child_draws_focus(
 	struct widget_instance *list,
 	struct widget_instance *child)
 {
-	return ui_widget_port_draws_focus(ui_list_focus_item(list), child == list->focused_child);
+	return ui_widget_list_draws_focus(list, child == list->focused_child);
 }
 
 static boolean widget_instance_text_box_is_focused(
@@ -10336,7 +10345,7 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 		struct ui_widget_definition *card_definition;
 		point2d card_offset = offset;
 		rectangle2d card_rect;
-		int slot;
+		int slot, focus;
 		/* At most two windows cover the visible strip, even between items.
 		Rebind once per window, rather than once per card and its cache load. */
 		state->binding_first = halo_ui_carousel_clamp_first(begin + (item - begin) / 3 * 3, count);
@@ -10359,10 +10368,9 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 		if (!ui_carousel_card_rect(list, item, offset, &card_rect))
 			continue;
 		card_offset.x = card_rect.x0 - card_definition->bounds.x0 - card->horizontal_offset;
+		focus = ui_widget_list_draws_focus(list, item == saved_selected);
 		ui_mouse_noting_targets = FALSE;
-		widget_instance_render_recursive(card, &frame, card_offset,
-			ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected),
-			ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected));
+		widget_instance_render_recursive(card, &frame, card_offset, focus, focus);
 		ui_mouse_noting_targets = noting;
 		if (noting && card->visible && !card->disabled && !list->disabled &&
 			widget_instance_can_receive_events(list) &&
@@ -11238,7 +11246,7 @@ static void widget_instance_render_column_list(
 				clip_rect,
 				offset,
 				focus,
-				ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, item_index == widget->parameters.list.selected_index));
+				ui_widget_list_draws_focus(widget, item_index == widget->parameters.list.selected_index));
 			item_index++;
 		}
 	}

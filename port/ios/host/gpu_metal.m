@@ -1875,6 +1875,39 @@ static void gpu_metal_texture_upload(gpu_texture texture, uint32_t face, uint32_
 	}
 }
 
+/* in place, never renamed: the caller fills only rows no earlier draw sampled
+(gpu.h), so a command buffer still in flight with the texture reads the same
+texels it was encoded against */
+static void gpu_metal_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data,
+	uint32_t size)
+{
+	@autoreleasepool
+	{
+		MetalTexture *record = texture_record(texture);
+		unsigned long width, height, row, image;
+
+		if (!record || !record->texture || record->description.format != GPU_FORMAT_BGRA8 ||
+			record->description.type != GPU_TEXTURE_2D || level >= record->levels)
+		{
+			GPU_VALIDATION_REPORT(GPU_VALIDATION_UPLOAD_IGNORED, 3, "Metal: texture %u level %u: rows of no such texture or "
+				"level, one never uploaded whole, or not a 2D BGRA8 texture", texture, level);
+			return;
+		}
+		width = level_dimension(record->description.width, level);
+		height = level_dimension(record->description.height, level);
+		level_layout(record->description.format, width, rows, &row, &image);
+		if (!rows || y > height || rows > height - y || size < image)
+		{
+			GPU_VALIDATION_REPORT(GPU_VALIDATION_UPLOAD_IGNORED, 4, "Metal: texture %u level %u: rows %u+%u, %u bytes, of a "
+				"level %lu high", texture, level, y, rows, size, height);
+			return;
+		}
+		host_perf_hooks_dynamic_ignore(DYNAMIC_RESOLUTION_TEXTURE);
+		[record->texture replaceRegion:MTLRegionMake2D(0, y, width, rows) mipmapLevel:level slice:0 withBytes:data
+			bytesPerRow:row bytesPerImage:image];
+	}
+}
+
 static void gpu_metal_texture_destroy(gpu_texture texture)
 {
 	@autoreleasepool
