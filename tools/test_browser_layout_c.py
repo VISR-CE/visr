@@ -349,6 +349,7 @@ def test_browser_controller_navigation(tmp_path):
         "static short lobby_browser_rows(",
         "static boolean browser_row_chosen(short row_index)\n{",
         "static void browser_focus(",
+        "static void join_press_post(",
         "static void browser_ready_post(",
         "static void browser_first_game_focus(",
         "static boolean browser_rows_navigation(",
