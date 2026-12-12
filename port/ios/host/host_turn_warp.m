@@ -28,6 +28,8 @@ void host_turn_warp_position(float x, float y, float z, float yaw, float added_p
 {
 	(void)x; (void)y; (void)z; (void)yaw; (void)added_pitch; (void)tick; (void)p22; (void)p32;
 }
+void host_turn_warp_pause(void) {}
+void host_turn_warp_resume(void) {}
 float host_turn_warp_age(void) { return 0.0f; }
 float host_turn_warp_shown_in(void) { return 0.0f; }
 float host_turn_warp_middle(float x, float y, float z, int tick, float *added)
@@ -55,6 +57,7 @@ void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float 
 #endif
 #include "depth_decode.h"
 #include "turn_warp.h"
+#include "turn_warp_pacing.h"
 #include "host_config.h"
 #include "metal_compile_calls.h"
 #include "presenter_prepare.h"
@@ -106,6 +109,8 @@ static const float stick_degrees = 120.0f;
 /* when the stick was last deflected and the mouse last moved, and the share of the place's prediction shown */
 static double stick_moved_at, mouse_moved_at, place_weight = 1.0, place_eased_at;
 static unsigned long serial, shown_serial;
+/* when drawables may be asked for (turn_warp_pacing.h): in flight, backoff, pauses */
+static struct turn_warp_pacing pacing = { .last_probe = -1.0e9 };
 
 /* the display-link thread's: set at the start before that thread starts, then only by its refreshes */
 static float screen_rate;
@@ -793,6 +798,44 @@ static void encode_warp(id<MTLCommandBuffer> commands, id<MTLTexture> target, st
 	[encoder endEncoding];
 }
 
+/* a change in the pacing, logged outside the lock */
+static void pacing_log(enum turn_warp_pacing_event event)
+{
+	if (event != TURN_WARP_PACING_SAME)
+		host_logf(HOST_LOG_INFO, "turn warp: %s", turn_warp_pacing_event_name(event));
+}
+
+void host_turn_warp_pause(void)
+{
+	double began = CACurrentMediaTime(), waited = 0.0;
+	int out;
+
+	os_unfair_lock_lock(&lock);
+	pacing.paused++;
+	out = pacing.in_flight;
+	os_unfair_lock_unlock(&lock);
+	/* the presents already out resolve on their own threads; about 100 ms is several refreshes even at 30 Hz */
+	while (out > 0 && waited < 0.1)
+	{
+		usleep(1000);
+		waited = CACurrentMediaTime() - began;
+		os_unfair_lock_lock(&lock);
+		out = pacing.in_flight;
+		os_unfair_lock_unlock(&lock);
+	}
+	if (out > 0)
+		host_logf(HOST_LOG_INFO, "turn warp: the layer changes with %d presents still out after %.0f ms", out,
+			waited * 1000.0);
+}
+
+void host_turn_warp_resume(void)
+{
+	os_unfair_lock_lock(&lock);
+	if (pacing.paused > 0)
+		pacing.paused--;
+	os_unfair_lock_unlock(&lock);
+}
+
 static void present(CADisplayLink *link, double sampled)
 {
 	struct frame_state state;
@@ -812,6 +855,12 @@ static void present(CADisplayLink *link, double sampled)
 	double target_time = link.targetTimestamp;
 	__block double committed_at = 0.0;
 
+	enum turn_warp_pacing_choice choice;
+	enum turn_warp_pacing_event event = TURN_WARP_PACING_SAME;
+	double asked, waited;
+	BOOL input;
+	__block BOOL resolved = NO;
+
 	os_unfair_lock_lock(&lock);
 	index = newest;
 	fresh = index >= 0 && slots[index].serial != shown_serial;
@@ -820,11 +869,29 @@ static void present(CADisplayLink *link, double sampled)
 		os_unfair_lock_unlock(&lock);
 		return;
 	}
+	/* a drawable is asked for only when the pacing allows it (turn_warp_pacing.h): never while the layer is being
+	changed, never with two out, once a second while presents go unshown, and only for a new frame or recent look */
+	asked = CACurrentMediaTime();
+	input = asked - stick_moved_at < TURN_WARP_PACING_INPUT || asked - mouse_moved_at < TURN_WARP_PACING_INPUT ||
+		(place_weight > 0.0 && place_weight < 1.0);
+	choice = turn_warp_pacing_decide(&pacing, asked, fresh, input, &event);
+	if (choice == TURN_WARP_SKIP)
+	{
+		os_unfair_lock_unlock(&lock);
+		pacing_log(event);
+		return;
+	}
 	slots[index].users++;
 	os_unfair_lock_unlock(&lock);
+	pacing_log(event);
 	drawable = [window_layer nextDrawable];
 	/* nextDrawable may have waited for a refresh: the newest frame, and the stick, as of now */
 	sampled = CACurrentMediaTime();
+	waited = sampled - asked;
+	os_unfair_lock_lock(&lock);
+	event = turn_warp_pacing_drawable(&pacing, sampled, waited, drawable != nil);
+	os_unfair_lock_unlock(&lock);
+	pacing_log(event);
 	{
 		simd_float2 sticks = stick();
 
@@ -877,6 +944,9 @@ static void present(CADisplayLink *link, double sampled)
 	{
 		os_unfair_lock_lock(&lock);
 		slots[index].users--;
+		/* (with no drawable its place was given back already) */
+		if (drawable)
+			turn_warp_pacing_release(&pacing, CACurrentMediaTime());
 		os_unfair_lock_unlock(&lock);
 		return;
 	}
@@ -1066,8 +1136,21 @@ static void present(CADisplayLink *link, double sampled)
 		double taken = fresh ? state.taken : 0.0;
 
 		[drawable addPresentedHandler:^(id<MTLDrawable> done) {
-			if (done.presentedTime <= 0.0) return;
+			enum turn_warp_pacing_event word = TURN_WARP_PACING_SAME;
+
+			/* the compositor's word on this present, counted once: shown or not */
 			os_unfair_lock_lock(&lock);
+			if (!resolved)
+			{
+				resolved = YES;
+				word = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), done.presentedTime > 0.0);
+			}
+			if (done.presentedTime <= 0.0)
+			{
+				os_unfair_lock_unlock(&lock);
+				pacing_log(word);
+				return;
+			}
 			{
 				static double last_shown;
 				double gap = done.presentedTime - last_shown;
@@ -1080,11 +1163,13 @@ static void present(CADisplayLink *link, double sampled)
 			counts.sample_to_shown += done.presentedTime - sampled;
 			if (taken > 0.0) { counts.take_to_shown += done.presentedTime - taken; counts.frames++; }
 			os_unfair_lock_unlock(&lock);
+			pacing_log(word);
 		}];
 	}
 	[commands addCompletedHandler:^(id<MTLCommandBuffer> completed) {
 		double gpu = completed.GPUEndTime - completed.GPUStartTime;
 		double game_started, game_ended, game_started_before, game_ended_before;
+		enum turn_warp_pacing_event failed = TURN_WARP_PACING_SAME;
 		static int slow_logged;
 
 		os_unfair_lock_lock(&lock);
@@ -1096,7 +1181,14 @@ static void present(CADisplayLink *link, double sampled)
 		counts.gpu += gpu;
 		counts.gpu_worst = fmax(counts.gpu_worst, gpu);
 		slots[index].users--;
+		/* a command buffer that failed never reaches the screen, and its presented handler may never be called */
+		if (completed.error && !resolved)
+		{
+			resolved = YES;
+			failed = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), 0);
+		}
 		os_unfair_lock_unlock(&lock);
+		pacing_log(failed);
 		/* a re-aim that took the GPU longer than a 120 Hz refresh, against the game's last two frames on the GPU (the first
 		400 of a run): where it started and ended, how long it waited to start, and the phone's thermal state */
 		if (gpu > 1.0 / 120.0 && slow_logged < 400)
@@ -1156,6 +1248,9 @@ static CADisplayLink *display_link(id target, SEL selector)
 		float screen = fminf((float)display_rate(), MOST_HZ);
 		BOOL log;
 		typeof(counts) taken;
+		static unsigned long unshown_before;
+		unsigned long unshown = 0;
+		double backoff_seconds = 0.0;
 		float p50 = 0.0f, p95 = 0.0f, worst = 0.0f;
 
 		if (screen > 0.0f && screen != screen_rate)
@@ -1200,14 +1295,22 @@ static CADisplayLink *display_link(id target, SEL selector)
 			latency_count = 0;
 		}
 		taken = counts;
-		if (log) { memset(&counts, 0, sizeof(counts)); counts.since = now; }
+		if (log)
+		{
+			memset(&counts, 0, sizeof(counts));
+			counts.since = now;
+			unshown = pacing.unshown - unshown_before;
+			unshown_before = pacing.unshown;
+			backoff_seconds = turn_warp_pacing_take_backoff(&pacing, now);
+		}
 		os_unfair_lock_unlock(&lock);
 		if (log)
 			host_logf(HOST_LOG_INFO, "turn warp: the link at %.1f Hz (period %.2f ms), %.1f presents a second, %.1f game frames a "
 				"second first shown; stick sample to shown %.1f ms, the game's read to the frame's first showing %.1f ms; "
 				"%.1f new frames a second; re-aimed by %.2f degrees on average, %.2f at most, pitch %.2f at most, moved %.3f at most; GPU %.2f ms, %.2f at most; commit to GPU end p50 %.2f p95 %.2f worst %.2f ms; "
 				"of %lu refreshes %lu re-aims ended after the target, %lu not presented, %lu skipped by the link, %lu missed on the screen; game GPU %.2f ms on average (%lu frames); "
-				"input: stick %.1f s, mouse %.0f pixels; the game turned %.1f degrees by the stick, %.1f by the mouse",
+				"input: stick %.1f s, mouse %.0f pixels; the game turned %.1f degrees by the stick, %.1f by the mouse; "
+				"%lu presents not shown, %.1f s in backoff",
 				taken.refreshes / (now - taken.since), refresh_period * 1000.0,
 				taken.presents / (now - taken.since), taken.frames / (now - taken.since),
 				taken.shown ? taken.sample_to_shown / taken.shown * 1000.0 : 0.0,
@@ -1217,7 +1320,8 @@ static CADisplayLink *display_link(id target, SEL selector)
 				taken.gpu_worst * 1000.0, p50, p95, worst, taken.refreshes, taken.late,
 				taken.refreshes > taken.presents ? taken.refreshes - taken.presents : 0, taken.skipped, taken.missed,
 				taken.game_gpu_frames ? taken.game_gpu_time / taken.game_gpu_frames * 1000.0 : 0.0, taken.game_gpu_frames,
-				taken.stick_held, taken.mouse_pixels, taken.game_stick_turn * 57.29578, taken.game_mouse_turn * 57.29578);
+				taken.stick_held, taken.mouse_pixels, taken.game_stick_turn * 57.29578, taken.game_mouse_turn * 57.29578,
+				unshown, backoff_seconds);
 		present(link, now);
 	}
 }

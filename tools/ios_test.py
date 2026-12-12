@@ -593,6 +593,10 @@ probe('turn-warp-frame-probe', ['port/ios/tests/turn_warp_frame_probe.c'],
 # the stick never turns the view back, zoomed or not), the mouse's look never re-aimed, a change of input stepping nothing
 probe('turn-warp-look-probe', ['port/ios/tests/turn_warp_look_probe.c'],
     includes=['port/linux/src'], sanitize=True, options=['-O2'])
+# the presenter's pacing guard (turn_warp_pacing.h): presents stop within 12 refreshes when nothing is shown, drawables never
+# exceed the cap, the in-flight count is never reset by age, probes go out at most once a second, and cadence returns after one
+probe('turn-warp-pacing-probe', ['port/ios/tests/turn_warp_pacing_probe.c'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # ...and the presenter composes every frame handed to it by one rule: nothing but turn_warp_present_composed
 # decides it (a second rule there once showed the mouse's frames unturned)
 _presenter = 'port/ios/host/host_turn_warp.m'

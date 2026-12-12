@@ -318,6 +318,8 @@ __attribute__((weak)) float host_turn_warp_overscan(void)
 #endif
 __attribute__((weak)) float host_turn_warp_overscan_drawn(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_overscan_drawn without defining it\n"); abort(); }
+__attribute__((weak)) void host_turn_warp_pause(void)
+{ }
 __attribute__((weak)) void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32)
 { }
 __attribute__((weak)) float host_turn_warp_rate(void)
@@ -328,6 +330,8 @@ __attribute__((weak)) float host_turn_warp_rate_pitch(void)
 __attribute__((weak)) int host_turn_warp_reaims(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_reaims without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_turn_warp_resume(void)
+{ }
 #if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
 __attribute__((weak)) float host_turn_warp_rows(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_rows without defining it\n"); abort(); }

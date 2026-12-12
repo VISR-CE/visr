@@ -1,0 +1,219 @@
+/* the re-aim presenter's pacing (turn_warp_pacing.h) against a stub layer with the faults a compositor can show it:
+   presents reported not shown, presents that never get word, and a drawable that takes a second and then does not come.
+   The stub runs the presenter's order of calls (host_turn_warp.m's present): decide, ask the layer for a drawable,
+   present it, and resolve it when the stub's compositor answers, one refresh later or never */
+#include "turn_warp_pacing.h"
+#include <assert.h>
+#include <stdio.h>
+
+#define RATE 120.0
+#define PERIOD (1.0 / RATE)
+
+enum fault { HEALTHY, UNSHOWN, SILENT, SLOW_NONE, CRASH };
+
+struct stub {
+	struct turn_warp_pacing pacing;
+	enum fault fault;
+	double now;
+	int refresh;
+	double answer_at[64]; /* the compositor's pending answers, in order */
+	int answers;
+	int presents, normal_presents, probes, max_in_flight, slow_waits;
+	int last_in_flight, in_flight_drops;
+	double last_probe, min_probe_gap;
+	int backoff_refresh, last_normal_refresh, resumed_refresh, first_normal_after_resume;
+	int fresh, input;
+	int (*shown_rule)(struct stub *);
+};
+
+static int never_shown(struct stub *s) { (void)s; return 0; }
+static int always_shown(struct stub *s) { (void)s; return 1; }
+
+static void stub_init(struct stub *s, enum fault fault)
+{
+	struct stub zero = { 0 };
+
+	*s = zero;
+	turn_warp_pacing_init(&s->pacing);
+	s->fault = fault;
+	s->last_probe = -1.0e9;
+	s->min_probe_gap = 1.0e9;
+	s->backoff_refresh = s->last_normal_refresh = s->resumed_refresh = s->first_normal_after_resume = -1;
+	s->fresh = 1;
+	s->shown_rule = fault == HEALTHY ? always_shown : never_shown;
+}
+
+static void note(struct stub *s, enum turn_warp_pacing_event event)
+{
+	if (event == TURN_WARP_PACING_SAME)
+		return;
+	if (event == TURN_WARP_PACING_RESUMED)
+		s->resumed_refresh = s->refresh, s->first_normal_after_resume = -1;
+	else if (s->backoff_refresh < 0)
+		s->backoff_refresh = s->refresh;
+}
+
+/* one refresh of the display link */
+static void refresh(struct stub *s)
+{
+	enum turn_warp_pacing_event event;
+	enum turn_warp_pacing_choice choice;
+	int i, got = 1;
+	double waited = 0.0;
+
+	/* the compositor's answers due by now (never, for SILENT) */
+	while (s->answers > 0 && s->answer_at[0] <= s->now) {
+		note(s, turn_warp_pacing_resolved(&s->pacing, s->now, s->shown_rule(s)));
+		for (i = 1; i < s->answers; i++)
+			s->answer_at[i - 1] = s->answer_at[i];
+		s->answers--;
+	}
+	choice = turn_warp_pacing_decide(&s->pacing, s->now, s->fresh, s->input, &event);
+	note(s, event);
+	if (choice != TURN_WARP_SKIP) {
+		/* nextDrawable */
+		if ((s->fault == SLOW_NONE && s->slow_waits < 3) || (s->fault == CRASH && s->slow_waits < 1)) {
+			s->slow_waits++;
+			waited = 1.0;
+			got = s->fault == CRASH;
+			s->now += waited; /* the presenter's thread was stuck that long */
+		}
+		note(s, turn_warp_pacing_drawable(&s->pacing, s->now, waited, got));
+		if (got) {
+			s->presents++;
+			if (choice == TURN_WARP_PROBE) {
+				s->probes++;
+				if (s->now - s->last_probe < s->min_probe_gap)
+					s->min_probe_gap = s->now - s->last_probe;
+				s->last_probe = s->now;
+			} else {
+				s->normal_presents++;
+				s->last_normal_refresh = s->refresh;
+				if (s->resumed_refresh >= 0 && s->first_normal_after_resume < 0)
+					s->first_normal_after_resume = s->refresh;
+			}
+			if (s->fault != SILENT)
+				s->answer_at[s->answers++] = s->now + PERIOD;
+		}
+	}
+	if (s->pacing.in_flight > s->max_in_flight)
+		s->max_in_flight = s->pacing.in_flight;
+	/* exact count: it falls only by answers and given-back drawables, never by age */
+	if (s->pacing.in_flight < s->last_in_flight && s->fault == SILENT)
+		s->in_flight_drops++;
+	s->last_in_flight = s->pacing.in_flight;
+	assert(s->answers <= TURN_WARP_PACING_CAP);
+	s->refresh++;
+	s->now += PERIOD;
+}
+
+static void run(struct stub *s, double seconds)
+{
+	double until = s->now + seconds;
+
+	while (s->now < until)
+		refresh(s);
+}
+
+int main(void)
+{
+	struct stub s;
+
+	/* healthy: a present at every refresh with a new frame, never more than the cap out */
+	stub_init(&s, HEALTHY);
+	run(&s, 10.0);
+	assert(s.backoff_refresh < 0);
+	assert(s.normal_presents >= (int)(10.0 * RATE) - 2);
+	assert(s.max_in_flight <= TURN_WARP_PACING_CAP);
+
+	/* nothing changed (no new frame, no look input): menus, loads and pauses leave the layer idle */
+	stub_init(&s, HEALTHY);
+	run(&s, 1.0);
+	s.fresh = 0;
+	s.presents = 0;
+	run(&s, 5.0);
+	assert(s.presents == 0);
+	s.input = 1;
+	run(&s, 1.0);
+	assert(s.presents >= (int)RATE - 2);
+
+	/* shown time 0: presents stop once 12 in a row come back not shown, then one probe a second */
+	stub_init(&s, UNSHOWN);
+	run(&s, 40.0);
+	assert(s.backoff_refresh >= 0 && s.backoff_refresh <= TURN_WARP_PACING_UNSHOWN + 1);
+	assert(s.last_normal_refresh <= s.backoff_refresh);
+	assert(s.normal_presents <= TURN_WARP_PACING_UNSHOWN + TURN_WARP_PACING_CAP);
+	assert(s.min_probe_gap >= TURN_WARP_PACING_PROBE - 1e-9);
+	assert(s.probes <= 40);
+	assert(s.max_in_flight <= TURN_WARP_PACING_CAP);
+	printf("not shown: backoff at refresh %d, %d presents and %d probes in 40 s\n", s.backoff_refresh,
+		s.normal_presents, s.probes);
+
+	/* ...and once a probe is shown, normal cadence returns within two refreshes */
+	s.shown_rule = always_shown;
+	run(&s, 2.0);
+	assert(s.resumed_refresh >= 0);
+	assert(s.first_normal_after_resume >= 0 && s.first_normal_after_resume - s.resumed_refresh <= 2);
+	assert(!s.pacing.backoff);
+
+	/* handlers never fire: the cap holds, the count is never reset by age, and presents stop for good */
+	stub_init(&s, SILENT);
+	run(&s, 40.0);
+	assert(s.presents == TURN_WARP_PACING_CAP);
+	assert(s.max_in_flight == TURN_WARP_PACING_CAP && s.pacing.in_flight == TURN_WARP_PACING_CAP);
+	assert(s.in_flight_drops == 0);
+	assert(s.pacing.backoff);
+	assert(s.backoff_refresh >= 0 && s.backoff_refresh <= (int)(TURN_WARP_PACING_WAIT * RATE) + 2);
+	printf("never answered: %d presents in 40 s, backoff at refresh %d\n", s.presents, s.backoff_refresh);
+
+	/* nextDrawable blocks a second and then gives nothing: backoff at once, at most one try a second */
+	stub_init(&s, SLOW_NONE);
+	run(&s, 40.0);
+	assert(s.backoff_refresh == 0);
+	assert(s.normal_presents == 0);
+	assert(s.min_probe_gap >= TURN_WARP_PACING_PROBE - 1e-9);
+	assert(s.probes <= 40);
+	printf("slow then none: %d probes in 40 s\n", s.probes);
+
+	/* the Dec 11 crash: one 1 s wait, then every present not shown. That run made about 4,800 presents in 40 s */
+	stub_init(&s, CRASH);
+	run(&s, 40.0);
+	assert(s.presents < 60);
+	assert(s.max_in_flight <= TURN_WARP_PACING_CAP);
+	printf("crash replay: %d presents in 40 s\n", s.presents);
+
+	/* a pending layer change: nothing is asked for while paused; in flight drains to 0 as answers come */
+	stub_init(&s, HEALTHY);
+	run(&s, 1.0);
+	s.pacing.paused++;
+	s.presents = 0;
+	run(&s, 3 * PERIOD);
+	assert(s.pacing.in_flight == 0);
+	run(&s, 1.0);
+	assert(s.presents == 0);
+	s.pacing.paused--;
+	run(&s, 2 * PERIOD);
+	assert(s.presents > 0);
+
+	/* backoff time for the window's log line */
+	{
+		struct turn_warp_pacing p;
+		enum turn_warp_pacing_event event;
+		double seconds;
+
+		turn_warp_pacing_init(&p);
+		assert(turn_warp_pacing_take_backoff(&p, 1.0) == 0.0);
+		turn_warp_pacing_decide(&p, 1.0, 1, 0, &event);
+		assert(turn_warp_pacing_drawable(&p, 1.0, 0.0, 0) == TURN_WARP_PACING_BACKOFF_NONE);
+		seconds = turn_warp_pacing_take_backoff(&p, 3.0);
+		assert(seconds > 1.99 && seconds < 2.01);
+		turn_warp_pacing_decide(&p, 3.5, 1, 0, &event);
+		turn_warp_pacing_drawable(&p, 3.5, 0.0, 1);
+		assert(turn_warp_pacing_resolved(&p, 4.0, 1) == TURN_WARP_PACING_RESUMED);
+		seconds = turn_warp_pacing_take_backoff(&p, 5.0);
+		assert(seconds > 0.99 && seconds < 1.01);
+		assert(turn_warp_pacing_take_backoff(&p, 6.0) == 0.0);
+	}
+	printf("turn_warp_pacing_probe: ok\n");
+	return 0;
+}

@@ -9052,10 +9052,14 @@ display's rate. A cap at or under the display's rate keeps the refresh wait
 too, so those frames don't tear, and host_frame_rate_limit holds the cap. The
 display's rate is the pacing clock's, which starts a few frames in (not at
 all with debug.fixed_timestep, where only "unlimited" lifts the wait).
-Returns whether frames go unsynchronized. */
+Returns whether frames go unsynchronized. The layer is changed on the main
+thread, and only when the wanted value changes, inside the turn-warp presenter's
+gate (host_turn_warp_pause): the frame path only notes what it wants. */
 static BOOL frame_rate_sync(void)
 {
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
+	static int sync_asked = -1;
+	static void *sync_layer;
 	double cap = host_frame_rate_cap();
 	CFTimeInterval period;
 	BOOL sync;
@@ -9066,10 +9070,22 @@ static BOOL frame_rate_sync(void)
 	sync = !host_frame_rate_unlimited() && !(period > 0.0 && cap > 1.0 / period + 0.5);
 	if (@available(macCatalyst 13.1, *))
 	{
-		if (layer.displaySyncEnabled != sync)
+		if (sync_asked != (int)sync || sync_layer != (__bridge void *)layer)
 		{
-			layer.displaySyncEnabled = sync;
-			platform_log("Metal: frames %s the display's refresh (display.frame_rate)", sync ? "wait for" : "no longer wait for");
+			CAMetalLayer *target = layer;
+
+			sync_asked = sync;
+			sync_layer = (__bridge void *)layer;
+			host_turn_warp_pause();
+			host_main_async(^{
+				if (target.displaySyncEnabled != sync)
+				{
+					target.displaySyncEnabled = sync;
+					platform_log("Metal: frames %s the display's refresh (display.frame_rate)", sync ? "wait for" :
+						"no longer wait for");
+				}
+				host_turn_warp_resume();
+			});
 		}
 		return !sync;
 	}
@@ -9335,9 +9351,13 @@ static void output_slot_wait(void *context) {
 static void output_slot_release(void *context) {
     (void)context;dispatch_semaphore_signal(frame_slots);
 }
+/* Every change to the layer's properties waits for the turn-warp presenter's presents to come back and keeps it
+from asking for a drawable until the change is made (host_turn_warp_pause). */
 static void output_mutate(void *context) {
     dispatch_block_t mutation=(__bridge dispatch_block_t)context;
+    host_turn_warp_pause();
     mutation();
+    host_turn_warp_resume();
 }
 static BOOL output_cap_layer(CAMetalLayer *target, int width, int height);
 static int output_change(void *new_layer, void *screen, int width, int height, int change_scale)
@@ -9464,8 +9484,17 @@ static void gpu_metal_output_cap_commit(void)
 		return;
 	}
 	int capped = host_output_cap_apply(native_width, native_height, cap, &width, &height);
-	if (threaded ? !output_change((__bridge void *)built_in, NULL, width, height, 1) :
-        (!output_cap_layer(built_in, width, height) || !gpu_metal_output((__bridge void *)built_in, NULL, width, height)))
+	BOOL applied;
+	if (threaded)
+		applied = output_change((__bridge void *)built_in, NULL, width, height, 1);
+	else
+	{
+		host_turn_warp_pause();
+		applied = output_cap_layer(built_in, width, height);
+		host_turn_warp_resume();
+		applied = applied && gpu_metal_output((__bridge void *)built_in, NULL, width, height);
+	}
+	if (!applied)
 		return;
     dispatch_block_t publish=^{
         if (capped)
@@ -11884,6 +11913,7 @@ static void layer_format_follow(MTLPixelFormat wanted)
 		return;
 	layer_format_asked = wanted;
 	atomic_store(&layer_format_reported, (uint32_t)wanted);
+	host_turn_warp_pause();
 	host_main_async(^{
 		MTLPixelFormat reported = MTLPixelFormatInvalid;
 
@@ -11911,6 +11941,7 @@ static void layer_format_follow(MTLPixelFormat wanted)
 			/* (the float layer is the extended-range one, and any other is not: HDR light sources) */
 			hdr_layer_configure(target);
 		}
+		host_turn_warp_resume();
 	});
 }
 
@@ -12913,6 +12944,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		host_theater_start((flags & GPU_INITIALIZE_IMMERSIVE) != 0);
 #endif
 		__block MTLPixelFormat layer_format;
+		host_turn_warp_pause();
 		host_main_sync(^{
 			/* SDL's view sets the layer's scale and drawableSize (from layoutSubviews) */
 			layer.device = device;
@@ -12941,6 +12973,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 			}
 #endif
 		});
+		host_turn_warp_resume();
 		textures = [MetalTable new];
 		buffers = [MetalTable new];
 		producer_streams_initialize();
