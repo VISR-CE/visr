@@ -134,13 +134,9 @@ def test_every_focus_draw_site_asks_the_rule():
 
 
 def test_the_rule_is_where_the_lists_get_it():
-    engine = ENGINE.read_text()
-    rule = engine[engine.index(f"int {RULE}("):]
-    assert "halo_menu_pointer_controls() != 2" in rule[:rule.index("}")]
-    list_focus = engine[engine.index(f"int {LIST_FOCUS}("):]
-    assert f"{RULE}(ui_list_focus_item(list), focused)" in list_focus[:list_focus.index("}")]
-    list_rule = engine[engine.index(f"static boolean {LIST_RULE}("):]
-    assert LIST_FOCUS in list_rule[:list_rule.index("}")]
+    assert "halo_menu_pointer_controls() != 2" in probe_source.body(ENGINE, RULE)
+    assert f"{RULE}(ui_list_focus_item(list), focused)" in probe_source.body(ENGINE, LIST_FOCUS)
+    assert LIST_FOCUS in probe_source.body(ENGINE, LIST_RULE)
     assert '#include "halo_menu_meta.h"' in PORT.read_text()
     header = (ROOT / "port/linux/include/halo_menu_meta.h").read_text()
     assert f"int {RULE}(enum halo_menu_focus_item item, int focused);" in header
