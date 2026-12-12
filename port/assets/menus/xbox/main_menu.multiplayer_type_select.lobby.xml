@@ -17,7 +17,7 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_list" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/header_lobby" />
 		<bar>
-			<action slot="y" scope="global" text="INVITE" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_y.text" run="port lobby share" />
+			<action slot="y" scope="global" text="INVITE" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_y.text" run="port lobby share" platform="apple" />
 			<action slot="b" scope="back" text="LEAVE" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_b.text" run="port lobby leave" />
 			<action slot="a" scope="global" text="START GAME" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_a.text" run="net game speed start" />
 		</bar>

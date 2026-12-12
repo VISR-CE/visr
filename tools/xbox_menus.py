@@ -245,7 +245,8 @@ def bar(screen, actions):
     actions: (slot, scope, caption, what) with slot x, y, b or a; scope global, select or back; caption a string,
     or a list of captions the port picks from at run time (ui_widget_port_bar_caption; what's 'index' is the first
     shown); what is {'focus': 'true'} (the focused widget takes the button) or {'run': ...} / {'open': ...}, plus
-    'while_typing': 'pointer' for an action whose key is a letter while a field is being typed in.
+    'while_typing': 'pointer' for an action whose key is a letter while a field is being typed in, and 'platform'
+    for an action only some builds have (the reader skips it elsewhere, like any element; menu_files.c).
     """
     element = ET.SubElement(screen, 'bar')
     for slot, scope, caption, what in actions:
@@ -2066,7 +2067,8 @@ def lobby_layout(root):
         child(lobby_list, pointer, x=0, y=0)
         widget(root, pointer, width=g.K12_POINTER_WIDTH, height=g.K12_POINTER_HEIGHT,
                bitmap='xbox/lobby/pointer_' + side)
-    bar(lobby_screen, [('y', 'global', 'INVITE', {'run': 'port lobby share'}),
+    # the invite sheet exists only on Apple builds (lobby_share), so other builds draw no INVITE pill
+    bar(lobby_screen, [('y', 'global', 'INVITE', {'run': 'port lobby share', 'platform': 'apple'}),
                        ('b', 'back', 'LEAVE', {'run': 'port lobby leave'}),
                        ('a', 'global', 'START GAME', {'run': 'net game speed start'})])
 

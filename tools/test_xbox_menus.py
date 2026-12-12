@@ -1241,6 +1241,9 @@ def test_lobby_actions_are_the_standard_bar():
         'y': 'INVITE', 'b': 'LEAVE', 'a': 'START GAME'}
     assert bar['b'].get('scope') == 'back'
     assert len({a.get('run') for a in bar.values()}) == 3
+    # INVITE opens the Apple share sheet (lobby_share is HALO_IOS only): other builds must not draw a dead pill
+    assert bar['y'].get('platform') == 'apple'
+    assert all(a.get('platform') is None for slot, a in bar.items() if slot != 'y')
     assert screen.find('on[@event="start"][@run="port lobby join"]') is not None
     assert {screen.find(f'on[@event="{e}"]').get('run') for e in ('left', 'right')} == {
         'port lobby team left', 'port lobby team right'}
