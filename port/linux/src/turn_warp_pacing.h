@@ -134,7 +134,6 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 		turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
 		p->in_flight = 0;
 		p->oldest_out = 0.0;
-		p->cap_out = 0;
 		p->epoch++;
 		p->expired++;
 		*event = TURN_WARP_PACING_EXPIRED;

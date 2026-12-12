@@ -879,7 +879,8 @@ static void present(CADisplayLink *link, double sampled)
 		return;
 	}
 	/* a drawable is asked for only when the pacing allows it (turn_warp_pacing.h): never while the layer is being
-	changed, never with more than the cap out (one above 60 Hz, two at 60; a backoff probe may make it one more), once
+	changed, never with more than the cap out (TURN_WARP_PACING_CAP_FAST above TURN_WARP_PACING_CAP_RATE_FAST,
+	TURN_WARP_PACING_CAP at or below TURN_WARP_PACING_CAP_RATE_SLOW; a backoff probe may make it one more), once
 	a second while presents go unshown, and only when the picture would change */
 	asked = CACurrentMediaTime();
 	input = asked - stick_moved_at < TURN_WARP_PACING_INPUT || asked - mouse_moved_at < TURN_WARP_PACING_INPUT ||

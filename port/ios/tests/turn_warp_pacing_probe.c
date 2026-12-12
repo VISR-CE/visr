@@ -452,7 +452,7 @@ int main(void)
 
 	/* the cap falls from TURN_WARP_PACING_CAP to TURN_WARP_PACING_CAP_FAST (the link goes from 60 to 120 Hz) with
 	   two presents held: more are out than the new cap allows, and without the old cap's probe they would wait for the
-   stuck give-back */
+	   stuck give-back */
 	{
 		int start;
 
@@ -476,6 +476,38 @@ int main(void)
 		printf("cap %d to %d, %d held: backoff after %.3f s, resumed after %.3f s, %lu give-backs\n",
 			TURN_WARP_PACING_CAP, TURN_WARP_PACING_CAP_FAST, TURN_WARP_PACING_CAP, (s.backoff_refresh - start) / FAST_HZ,
 			(s.resumed_refresh - start) / FAST_HZ, s.pacing.expired);
+	}
+
+	/* a fault that starts right after that cap fall: the probe under the old cap adds no more than one over it, probes
+	   stay at most one a second, and when nothing answers the give-back clears the old cap with the places */
+	{
+		const enum fault faults[2] = { UNSHOWN, SILENT };
+		int f;
+
+		for (f = 0; f < 2; f++) {
+			stub_init(&s, HELD, SLOW_HZ);
+			run(&s, 2.0);
+			s.hold = TURN_WARP_PACING_CAP;
+			while (s.pacing.in_flight < TURN_WARP_PACING_CAP || s.hold > 0)
+				refresh(&s);
+			s.hz = FAST_HZ;
+			s.fault = faults[f];
+			s.shown_rule = never_shown;
+			run(&s, 40.0);
+			assert(s.pacing.cap == TURN_WARP_PACING_CAP_FAST);
+			assert(s.pacing.backoff);
+			assert(s.max_in_flight <= TURN_WARP_PACING_CAP + 1);
+			assert(s.min_probe_gap >= TURN_WARP_PACING_PROBE - 1e-9);
+			assert(s.probes <= 41);
+			if (faults[f] == SILENT) {
+				assert(s.pacing.expired >= 10);
+				assert(s.in_flight_drops == 0);
+			}
+			assert(s.pacing.in_flight > s.pacing.cap || s.pacing.cap_out == 0);
+			printf("cap %d to %d, %d held, then %s: %d probes in 40 s, %lu give-backs, most out %d\n",
+				TURN_WARP_PACING_CAP, TURN_WARP_PACING_CAP_FAST, TURN_WARP_PACING_CAP,
+				faults[f] == SILENT ? "never answered" : "not shown", s.probes, s.pacing.expired, s.max_in_flight);
+		}
 	}
 
 	/* the presents a second follow the delay before word: with word handled L + 1 refreshes after a present, at most
