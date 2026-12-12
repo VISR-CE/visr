@@ -312,15 +312,16 @@ static void external_fit(UIView *root) {
             external_fit_pending=1;
         return;
     }
-    layer.contentsGravity=kCAGravityResize;
-    if(!CGRectEqualToRect(external_metal_view.frame,frame))external_metal_view.frame=frame;
-    /* (a size UIKit changed with the frame goes back to the renderer's; the SMOOTH VIEW presenter is paused
-       around it like every other layer write) */
-    if(!CGSizeEqualToSize(layer.drawableSize,external_drawable)) {
-        host_turn_warp_pause();
-        layer.drawableSize=external_drawable;
-        host_turn_warp_resume();
-    }
+    BOOL gravity_off=![layer.contentsGravity isEqualToString:kCAGravityResize];
+    BOOL frame_off=!CGRectEqualToRect(external_metal_view.frame,frame);
+    if(!gravity_off && !frame_off && CGSizeEqualToSize(layer.drawableSize,external_drawable))return;
+    /* (the SMOOTH VIEW presenter is paused around every layer write, the frame too: a size UIKit changes with
+       the frame goes back to the renderer's here) */
+    host_turn_warp_pause();
+    if(gravity_off)layer.contentsGravity=kCAGravityResize;
+    if(frame_off)external_metal_view.frame=frame;
+    if(!CGSizeEqualToSize(layer.drawableSize,external_drawable))layer.drawableSize=external_drawable;
+    host_turn_warp_resume();
 }
 @interface VISRExternalSceneDelegate : NSObject <UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;

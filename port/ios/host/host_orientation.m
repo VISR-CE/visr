@@ -245,14 +245,9 @@ static void relayout_to_scene(void) {
             /* The SDL metal view (the layer's delegate) can keep the previous screen's frame while the
                drawable already matches, so SDL never sees a resize. Check the layer's own bounds too. */
             UIView *metal_view = [layer.delegate isKindOfClass:UIView.class] ? (UIView *)layer.delegate : nil;
-            BOOL bounds_off = NO;
-            if (metal_view && !CGRectEqualToRect(metal_view.frame, view.bounds)) {
-                metal_view.frame = view.bounds; [metal_view setNeedsLayout]; bounds_off = YES;
-            }
-            if (!CGSizeEqualToSize(layer.bounds.size, view.bounds.size)) {
-                layer.frame = view.bounds; bounds_off = YES;
-            }
-            if (bounds_off) changed = YES;
+            BOOL metal_view_off = metal_view && !CGRectEqualToRect(metal_view.frame, view.bounds);
+            BOOL layer_bounds_off = !CGSizeEqualToSize(layer.bounds.size, view.bounds.size);
+            if (metal_view_off || layer_bounds_off) changed = YES;
             CGFloat scale = windowScene.screen.nativeScale > 0 ? windowScene.screen.nativeScale : windowScene.screen.scale;
             CGSize want = CGSizeMake(round(bounds.size.width * scale), round(bounds.size.height * scale));
             int width = 0, height = 0;
@@ -265,16 +260,20 @@ static void relayout_to_scene(void) {
             SDL_GetWindowSizeInPixels(sdl, &pw, &ph);
             BOOL sdl_off = width != (int)bounds.size.width || height != (int)bounds.size.height ||
                            abs(pw - (int)want.width) > 1 || abs(ph - (int)want.height) > 1;
-            if (changed) { [view setNeedsLayout]; [view layoutIfNeeded]; }
             double now = CACurrentMediaTime();
             BOOL log_it = (changed || layer_off || sdl_off) && now - last_relayout_log > 0.25;
             if (log_it) last_relayout_log = now;
             if (log_it && layer_off) host_logf(HOST_LOG_INFO, "relayout: drawable %.0fx%.0f -> %.0fx%.0f",
                 layer.drawableSize.width, layer.drawableSize.height, want.width, want.height);
-            if (layer.contentsScale != scale || layer_off) {
-                /* (the SMOOTH VIEW presenter must not hold a drawable across a layer change; on main this never
-                   waits, it backs the presenter off instead) */
+            if (changed || layer.contentsScale != scale || layer_off) {
+                /* (the SMOOTH VIEW presenter must not hold a drawable across a layer change: the metal view's frame,
+                   the layer's frame and the forced layout below, where SDL writes the drawable size, all sit inside
+                   the pause; on main the pause never waits, it backs the presenter off instead. Layout UIKit runs
+                   on its own, outside this function, is bounded by the presenter's pacing, not by this gate) */
                 host_turn_warp_pause();
+                if (metal_view_off) { metal_view.frame = view.bounds; [metal_view setNeedsLayout]; }
+                if (layer_bounds_off) layer.frame = view.bounds;
+                if (changed) { [view setNeedsLayout]; [view layoutIfNeeded]; }
                 if (layer.contentsScale != scale) layer.contentsScale = scale;
                 if (layer_off) layer.drawableSize = want;
                 host_turn_warp_resume();
