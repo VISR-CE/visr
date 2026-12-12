@@ -97,7 +97,7 @@ int main(void) {
     struct widget_instance glyphs[4], captions[4], other = { &screen, 0, NULL, NULL, TRUE, _ui_widget_type_text_box, 0, NULL, 0 };
     struct widget_instance *last = &other;
     /* a list inside the screen and a row inside the list, both carrying handlers but no bar of their own
-    (LOAD GAME's saves list holds the X handler) */
+    (the list holds the X handler) */
     struct widget_instance list = { &screen, 0, NULL, NULL, TRUE, _ui_widget_type_container, 0, NULL, 1 };
     struct widget_instance row = { &list, 0, NULL, NULL, TRUE, _ui_widget_type_text_box, 0, NULL, 1 };
     list.child = &row; list.focused_child = &row; other.next = NULL;

@@ -8297,8 +8297,8 @@ static boolean ui_touch_widget_x_scan(
 	return ui_widget_x_handler_style(widget, &ui_touch_x_destructive);
 }
 
-/* the screen's own handlers first, then those of the focused child chain: a list widget (LOAD GAME's saves)
-carries the X handler for the item held, not the screen */
+/* the screen's own handlers first, then those of the focused child chain: a list widget can
+carry the X handler for the item held, not the screen */
 static void ui_touch_screen_x_scan(
 	struct widget_instance *widget)
 {
