@@ -68,7 +68,9 @@ struct event_record { int unused; };
 struct widget_instance { char const *name; short row; struct widget_instance *child, *next; boolean disabled, visible; };
 struct advertised_game { unsigned char key_id[8], xnaddr[12]; int player_count, maximum_player_count, open, live, valid; };
 static struct { short mode, game_count, game_chosen; struct advertised_game *games[4]; unsigned char preview_key_id[8], preview_xnaddr[12]; } multiplayer;
-static struct { short count, first, chosen, controller; boolean ready, joining; unsigned long begin_time; struct p2p_listing games[4], password_game; } lobby_browser;
+struct list_detail_state { short count, first, chosen, hidden; short tab_counts[4]; };
+static struct list_detail_state browser_list;
+static struct { short controller; boolean ready, joining; unsigned long begin_time; struct p2p_listing games[4], password_game; } lobby_browser;
 static long capacity = 8, full_rate;
 static short const maximum_players[] = {2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128};
 static int joins, passwords, warnings, previews, failures, backs, controller_seen, begins, stops;
@@ -81,7 +83,7 @@ static int xbox_look;
 /* STATE */
 static boolean browser_initialize(struct widget_instance *, struct event_record *, boolean *);
 static void lobby_browser_end(void);
-static void lobby_browser_begin(void) { begins++; lobby_browser.first=lobby_browser.chosen=lobby_browser.count=0; }
+static void lobby_browser_begin(void) { begins++; browser_list.first=browser_list.chosen=browser_list.count=0; }
 void p2p_lobby_browse(int active) { if (!active) stops++; }
 static void server_browser_initialize(struct widget_instance *w) { (void)w; }
 static void visible_set(struct widget_instance *w, boolean v) { (void)w; (void)v; }
@@ -113,6 +115,13 @@ static void ui_widget_port_go_back(struct widget_instance *w) { boolean deleted=
 static struct widget_instance *ui_widget_port_active_screen(short p) { (void)p; return xbox_look ? &xbox_screen : &join_button; }
 static struct widget_instance *named(struct widget_instance *w, char const *name, int n) { (void)w; (void)n; return !xbox_look && !strcmp(name,"join_game_button_join") ? &join_button : NULL; }
 static short browser_row_index(struct widget_instance *w) { return w->row; }
+/* the browser's kind, cut to its open: the row is the harness widget's own number */
+struct list_detail_kind { boolean (*open)(struct widget_instance *, short, short, boolean *, boolean); };
+static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row, boolean *widget_deleted,
+    boolean confirmed);
+static struct list_detail_kind const browser_kind = { .open = lobby_browser_select };
+static boolean list_detail_open(struct list_detail_kind const *kind, struct widget_instance *w, short c, boolean *d,
+    boolean confirmed) { return kind->open(w, c, browser_row_index(w), d, confirmed); }
 int p2p_lobby_games(struct p2p_listing *out, int max) { assert(available_count<=max); memcpy(out, available, sizeof(available)); return available_count; }
 static short lobby_browser_games_read(struct p2p_listing *games) { return (short)p2p_lobby_games(games, LOBBY_BROWSER_GAMES); }
 static struct advertised_game *lobby_browser_joined_game(void) { return NULL; }
@@ -122,15 +131,15 @@ __attribute__((unused)) static unsigned long system_milliseconds(void) { return 
 __attribute__((unused)) static void ui_play_audio_feedback_sound(int s) { (void)s; }
 /* PRODUCTION */
 /* (the dispatcher's "gamespy select item": the row's game of the internet list) */
-static boolean browser_select(struct widget_instance *w, struct event_record *e, short c, boolean *d) { (void)e; return lobby_browser_select(w, c, browser_row_index(w), d, FALSE); }
+static boolean browser_select(struct widget_instance *w, struct event_record *e, short c, boolean *d) { (void)e; return list_detail_open(&browser_kind, w, c, d, FALSE); }
 static void reset(int mode)
 {
     memset(&browser_join_big, 0, sizeof(browser_join_big));
     memset(&multiplayer, 0, sizeof(multiplayer));
-    memset(&lobby_browser, 0, sizeof(lobby_browser));
+    memset(&lobby_browser, 0, sizeof(lobby_browser)); memset(&browser_list, 0, sizeof(browser_list));
     joins=passwords=warnings=previews=failures=backs=begins=stops=0; capacity=8; full_rate=0; xbox_look=0;
     multiplayer.mode=mode;
-    available_count=lobby_browser.count=1;
+    available_count=browser_list.count=1;
     memset(available, 0, sizeof(available));
     available[0].identifier[0]=42; strcpy(available[0].invite, "original invite");
     available[0].open=1;

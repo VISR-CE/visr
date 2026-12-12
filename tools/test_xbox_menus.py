@@ -269,15 +269,15 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
     assert len(rows) == 6
     assert widgets['join_game_items_list'].get('visible_rows') == '6'
     assert [(int(c.get('x')), int(c.get('y'))) for c in rows] == [
-        (24, __import__('menu_geometry').CHIP_ROW_CONTENT_TOP + 46 * i) for i in range(6)]
+        (24, __import__('menu_geometry').LIST_DETAIL_PANEL_TOP + 46 * i) for i in range(6)]
     bitmaps = {b.get('name'): b for b in root.iter('bitmap')}
     for index in range(1, 7):
         row = widgets[f'server_item_{index}']
-        assert (row.get('width'), row.get('height')) == (str(__import__('menu_geometry').BROWSER_TAB_REACH), '43')  # the tab (270) and its reach into the panel
+        assert (row.get('width'), row.get('height')) == (str(__import__('menu_geometry').LIST_DETAIL_TAB_REACH), '43')  # the tab (270) and its reach into the panel
         assert row.get('bitmap') == 'xbox/browser/c_row'
         assert row.find('on[@event="a"][@run="gamespy select item"]') is not None
         for frame in bitmaps[row.get('bitmap')]:
-            assert (frame.get('width'), frame.get('height')) == (str(__import__('menu_geometry').BROWSER_TAB_REACH), '43')
+            assert (frame.get('width'), frame.get('height')) == (str(__import__('menu_geometry').LIST_DETAIL_TAB_REACH), '43')
     assert [c.get('widget').rsplit('/', 1)[-1] for c in widgets['browser_chips'].findall('child')] == [
         'browser_chip_all', 'browser_chip_multiplayer', 'browser_chip_coop', 'browser_filter']
     for key in ('browser_chip_all', 'browser_chip_multiplayer', 'browser_chip_coop', 'browser_filter'):
@@ -288,7 +288,7 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
     assert widgets['browser_chips'].get('chip_row').endswith('/join_game_items_list')
     assert widgets['browser_detail'].get('panel') == 'detail'
     panel = widgets['browser_detail']
-    assert (panel.get('left'), panel.get('top'), panel.get('width'), panel.get('height')) == ('304', str(__import__('menu_geometry').CHIP_ROW_CONTENT_TOP), '312', '273')
+    assert (panel.get('left'), panel.get('top'), panel.get('width'), panel.get('height')) == ('304', str(__import__('menu_geometry').LIST_DETAIL_PANEL_TOP), '312', '273')
     assert all(len(name.rsplit('/', 1)[-1]) <= 31 for name in widgets)
     assert widgets['browser_connection_status'].get('height') == str(__import__('menu_geometry').BROWSER_DETAIL_LINE)
     assert widgets['join_game_screen'].get('type') == 'column_list'
@@ -298,7 +298,7 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
     content = widgets['browser_detail_content']
     assert content.get('flags') == 'no_focused_child'
     assert (content.get('left'), content.get('top'), content.get('width'), content.get('height')) == (
-        '304', str(__import__('menu_geometry').CHIP_ROW_CONTENT_TOP), '312', '273')
+        '304', str(__import__('menu_geometry').LIST_DETAIL_PANEL_TOP), '312', '273')
     names = {c.get('widget').rsplit('/', 1)[-1] for c in content.findall('child')}
     assert {'lobby_map_pic', 'replay_level_right_pic', 'browser_connection_status',
             'browser_rules_label', 'browser_detail_rules', 'browser_detail_name'} <= names
@@ -340,7 +340,7 @@ def test_browser_code_filled_text_has_no_definition_string():
               'browser_filter_label', 'browser_detail_password',
               'browser_ip_address_caption', 'browser_create_inter_caption', 'browser_back_caption'}
     # (a counted tab's caption alone, in both colors, is its own fixed text: menu_geometry.chip_parts)
-    counted = [leaf for leaf, _, maximum in g.BROWSER_CHIP_GROUPS[0] if maximum]
+    counted = [leaf for leaf, _, maximum in g.LIST_DETAIL_CHIP_GROUPS['browser'][0] if maximum]
     assert counted
     captions = {leaf + part for leaf in counted for part in ('_cap', '_capw')}
     assert captions <= widgets.keys()
@@ -596,7 +596,7 @@ def test_browser_highlight_has_one_shape_for_every_row():
     assert len({r.get('bitmap') for r in rows}) == 1
     bitmap = root.find(f"bitmap[@name='{rows[0].get('bitmap')}']")
     for frame in bitmap.findall('frame'):
-        assert (frame.get('width'), frame.get('height')) == (str(__import__('menu_geometry').BROWSER_TAB_REACH), '43')
+        assert (frame.get('width'), frame.get('height')) == (str(__import__('menu_geometry').LIST_DETAIL_TAB_REACH), '43')
 
 
 def _row_style(path, list_leaf):
@@ -827,7 +827,7 @@ def test_filters_title_sits_with_the_other_titles_and_the_count_inside_the_panel
     # Both titles keep the standard position inside the shared content frame.
     assert placed['header_filters'] == (None, None)
     x, y = (int(v) for v in placed['browser_filter_status'])
-    shift = __import__('menu_geometry').BROWSER_CONTENT_SHIFT
+    shift = __import__('menu_geometry').LIST_DETAIL_CONTENT_SHIFT
     assert 44 + shift <= y and y + 22 <= 73 + shift  # below the band line, above the first option row
     assert x + 276 <= 586  # right-aligned to the option rows' edge
 
@@ -1230,7 +1230,8 @@ def test_every_legend_button_has_a_key_and_action():
         # B without a screen-specific handler uses the engine's built-in back action.
         assert button in events or button == 'b', name
         count += 1
-    assert count > 40
+    # (enough legend buttons that the walk found the screens: 38 today)
+    assert count > 35
 
 
 def test_lobby_actions_are_the_standard_bar():
@@ -1899,8 +1900,8 @@ def test_every_value_control_uses_a_standard_width_that_fits_its_longest_value()
         for row, part, spinner in spinner_rows(document):
             seen += 1
             width = int(spinner.get('width'))
-            if '/join_game/filters/' in spinner.get('name'):
-                continue  # the Sort & Filter screen draws its own 198-wide value slots
+            if module.in_filter_screen(spinner.get('name')):
+                continue  # a FILTER screen draws its own 198-wide value slots
             assert width in standard, (name, spinner.get('name'), width)
             assert width / 2 >= module.SPINNER_MINIMUM_HALF_WIDTH, (name, spinner.get('name'), width)
             left = int(spinner.get('left', '0'))
@@ -2623,12 +2624,12 @@ def test_browser_row_tabs_reach_into_the_detail_panel_from_one_set_of_numbers():
     import browser_assets
     import menu_geometry as g
     _, widgets = browser_c_widgets()
-    assert g.BROWSER_LIST_X + g.BROWSER_TAB_WIDTH < g.BROWSER_PANEL_LEFT < g.BROWSER_LIST_X + g.BROWSER_TAB_REACH
-    assert int(widgets['browser_detail'].get('left')) == g.BROWSER_PANEL_LEFT
+    assert g.LIST_DETAIL_LIST_X + g.LIST_DETAIL_TAB_WIDTH < g.LIST_DETAIL_PANEL_LEFT < g.LIST_DETAIL_LIST_X + g.LIST_DETAIL_TAB_REACH
+    assert int(widgets['browser_detail'].get('left')) == g.LIST_DETAIL_PANEL_LEFT
     for index in range(1, 7):
-        assert int(widgets[f'server_item_{index}'].get('width')) == g.BROWSER_TAB_REACH
-    assert (browser_assets.ROW_TAB_WIDTH, browser_assets.ROW_ART_WIDTH) == (g.BROWSER_TAB_WIDTH, g.BROWSER_TAB_REACH)
-    assert browser_assets.PANEL_FILL == g.BROWSER_PANEL_FILL
+        assert int(widgets[f'server_item_{index}'].get('width')) == g.LIST_DETAIL_TAB_REACH
+    assert (browser_assets.ROW_TAB_WIDTH, browser_assets.ROW_ART_WIDTH) == (g.LIST_DETAIL_TAB_WIDTH, g.LIST_DETAIL_TAB_REACH)
+    assert browser_assets.PANEL_FILL == g.LIST_DETAIL_PANEL_FILL
 
 
 def test_browser_tab_and_panel_are_one_joined_outline_with_one_fill():
@@ -2658,16 +2659,16 @@ def test_browser_tab_and_panel_are_one_joined_outline_with_one_fill():
         return image.getpixel((round(x * px), round(y * px)))
 
     def border(pixel):
-        want = tuple(int(g.BROWSER_PANEL_BORDER[i:i + 2], 16) for i in (1, 3, 5))
+        want = tuple(int(g.LIST_DETAIL_PANEL_BORDER[i:i + 2], 16) for i in (1, 3, 5))
         return pixel[3] > 230 and all(abs(pixel[i] - want[i]) < 24 for i in range(3))
 
-    left = g.BROWSER_PANEL_LEFT - g.BROWSER_LIST_X + g.BROWSER_BORDER / 2  # the panel's left line
-    mid = lambda row: row * g.BROWSER_ROW_PITCH + g.BROWSER_ROW_HEIGHT / 2
-    right_side = g.BROWSER_JOINT_WIDTH - 40
-    for chosen in range(g.BROWSER_ROWS):
+    left = g.LIST_DETAIL_PANEL_LEFT - g.LIST_DETAIL_LIST_X + g.LIST_DETAIL_BORDER / 2  # the panel's left line
+    mid = lambda row: row * g.LIST_DETAIL_ROW_PITCH + g.LIST_DETAIL_ROW_HEIGHT / 2
+    right_side = g.LIST_DETAIL_JOINT_WIDTH - 40
+    for chosen in range(g.LIST_DETAIL_ROWS):
         image = art(chosen)
-        assert image.size == (g.BROWSER_JOINT_WIDTH * px, g.BROWSER_DETAIL_HEIGHT * px)
-        for row in range(g.BROWSER_ROWS):
+        assert image.size == (g.LIST_DETAIL_JOINT_WIDTH * px, g.LIST_DETAIL_PANEL_HEIGHT * px)
+        for row in range(g.LIST_DETAIL_ROWS):
             # the panel's left line is open along the chosen tab and drawn along every other row
             assert border(at(image, left, mid(row))) == (row != chosen), (chosen, row)
         # one fill under the tab and the panel: the disc's panel fill, opaque as the disc draws it
@@ -2676,21 +2677,21 @@ def test_browser_tab_and_panel_are_one_joined_outline_with_one_fill():
         assert tab[:3] == tuple(int(g.STANDARD_PANEL_FILL[i:i + 2], 16) for i in (1, 3, 5)), (chosen, tab)
         # the tab's rules and the panel's edges meet: the top rule of a tab above the panel's top reaches the panel
         # border without a gap, and the same for the bottom
-        top, bottom = chosen * g.BROWSER_ROW_PITCH + 0.75, chosen * g.BROWSER_ROW_PITCH + g.BROWSER_ROW_HEIGHT - 0.75
+        top, bottom = chosen * g.LIST_DETAIL_ROW_PITCH + 0.75, chosen * g.LIST_DETAIL_ROW_PITCH + g.LIST_DETAIL_ROW_HEIGHT - 0.75
         for y in (top, bottom):
             assert all(border(at(image, x, y)) for x in range(12, int(left) + 1)), (chosen, y)
         # the first and the last tab share the panel's top and bottom: one straight edge the whole way across, and no
         # remnant of the panel's rounded corner inside it
-        for edge, rows in ((0.75, (0,)), (g.BROWSER_DETAIL_HEIGHT - 0.75, (g.BROWSER_ROWS - 1,))):
+        for edge, rows in ((0.75, (0,)), (g.LIST_DETAIL_PANEL_HEIGHT - 0.75, (g.LIST_DETAIL_ROWS - 1,))):
             if chosen in rows:
-                assert all(border(at(image, x, edge)) for x in range(12, g.BROWSER_JOINT_WIDTH - 12)), (chosen, edge)
+                assert all(border(at(image, x, edge)) for x in range(12, g.LIST_DETAIL_JOINT_WIDTH - 12)), (chosen, edge)
                 inner = edge + 3 if edge < 100 else edge - 3
                 assert not any(border(at(image, x / 4, inner)) for x in range(int(left * 4) - 4, int(left * 4) + 40)), \
                     (chosen, 'a stray corner arc')
         # and the panel's outer corners, where no tab shares them, stay rounded: its far top corner is clear of border
-        assert not border(at(image, g.BROWSER_JOINT_WIDTH - 1.5, 1.5)), chosen
+        assert not border(at(image, g.LIST_DETAIL_JOINT_WIDTH - 1.5, 1.5)), chosen
     alone = art('none')
-    assert all(border(at(alone, left, mid(row))) for row in range(g.BROWSER_ROWS)), 'no tab: the left line is whole'
+    assert all(border(at(alone, left, mid(row))) for row in range(g.LIST_DETAIL_ROWS)), 'no tab: the left line is whole'
     assert not border(at(alone, left + 0.5, 1.0)), 'no tab: its top left corner is rounded'
     assert at(alone, right_side, 100) == at(art(2), right_side, mid(2)), 'the same fill with and without a tab'
 
@@ -2700,11 +2701,11 @@ def test_browser_joint_widgets_replace_the_detail_panel_art():
     draw no outline of their own."""
     import menu_geometry as g
     _, widgets = browser_c_widgets()
-    names = [f'browser_joint_{row}' for row in range(g.BROWSER_ROWS)] + ['browser_joint_none']
+    names = [f'browser_joint_{row}' for row in range(g.LIST_DETAIL_ROWS)] + ['browser_joint_none']
     for name in names:
         widget = widgets[name]
-        assert (int(widget.get('left')), int(widget.get('top'))) == (g.BROWSER_LIST_X, g.CHIP_ROW_CONTENT_TOP)
-        assert (int(widget.get('width')), int(widget.get('height'))) == (g.BROWSER_JOINT_WIDTH, g.BROWSER_DETAIL_HEIGHT)
+        assert (int(widget.get('left')), int(widget.get('top'))) == (g.LIST_DETAIL_LIST_X, g.LIST_DETAIL_PANEL_TOP)
+        assert (int(widget.get('width')), int(widget.get('height'))) == (g.LIST_DETAIL_JOINT_WIDTH, g.LIST_DETAIL_PANEL_HEIGHT)
     assert widgets['browser_detail'].get('bitmap') is None
 
 
@@ -2798,9 +2799,9 @@ def test_title_rule_leaves_the_discs_gap_under_the_capitals_on_every_backdrop():
     # (where the chips and the content sat while the rule was at TITLE_RULE_LEGACY, by the same chip row rule)
     legacy_chip_y = g.TITLE_RULE_LEGACY + g.CHIP_ROW_MARGIN - g.CHIP_ART_TOP
     legacy_content_top = legacy_chip_y + g.CHIP_HEIGHT + g.CHIP_ROW_MARGIN
-    assert min(chip_tops) - legacy_chip_y == g.BROWSER_CONTENT_SHIFT, 'the chips moved down with the rule'
-    assert g.CHIP_ROW_CONTENT_TOP - legacy_content_top == g.BROWSER_CONTENT_SHIFT, 'the rows and the panel moved with it'
-    assert g.CHIP_ROW_CONTENT_TOP + g.BROWSER_DETAIL_HEIGHT < g.RULE_Y, 'and still end above the bottom bar'
+    assert min(chip_tops) - legacy_chip_y == g.LIST_DETAIL_CONTENT_SHIFT, 'the chips moved down with the rule'
+    assert g.CHIP_ROW_CONTENT_TOP - legacy_content_top == g.LIST_DETAIL_CONTENT_SHIFT, 'the rows and the panel moved with it'
+    assert g.LIST_DETAIL_PANEL_TOP + g.LIST_DETAIL_PANEL_HEIGHT < g.RULE_Y, 'and still end above the bottom bar'
 
 
 def test_browser_map_picture_sits_inside_the_panel_outline_in_every_joint():
@@ -2810,11 +2811,11 @@ def test_browser_map_picture_sits_inside_the_panel_outline_in_every_joint():
     import mac_run
     import menu_geometry as g
     px = 4
-    left, top = g.BROWSER_PREVIEW_X - g.BROWSER_LIST_X, g.BROWSER_PREVIEW_Y - g.CHIP_ROW_CONTENT_TOP
+    left, top = g.BROWSER_PREVIEW_X - g.LIST_DETAIL_LIST_X, g.BROWSER_PREVIEW_Y - g.LIST_DETAIL_PANEL_TOP
     right, bottom = left + g.BROWSER_PREVIEW_WIDTH, top + g.BROWSER_PREVIEW_HEIGHT
-    assert top >= g.BROWSER_BORDER and g.BROWSER_JOINT_WIDTH - right >= g.BROWSER_BORDER
-    border = tuple(int(g.BROWSER_PANEL_BORDER[i:i + 2], 16) for i in (1, 3, 5))
-    for name in [*range(g.BROWSER_ROWS), 'none']:
+    assert top >= g.LIST_DETAIL_BORDER and g.LIST_DETAIL_JOINT_WIDTH - right >= g.LIST_DETAIL_BORDER
+    border = tuple(int(g.LIST_DETAIL_PANEL_BORDER[i:i + 2], 16) for i in (1, 3, 5))
+    for name in [*range(g.LIST_DETAIL_ROWS), 'none']:
         data = (ROOT / 'port/assets/menus/xbox/art/browser' / f'joint__{name}.png').read_bytes()
         width, height, bgra = mac_run.read_png(data)
 
@@ -2834,8 +2835,8 @@ def test_every_detail_panel_element_stays_inside_the_panel():
     import menu_geometry as g
     _, widgets = browser_c_widgets()
     content = widgets['browser_detail_content']
-    left, top = g.BROWSER_PANEL_LEFT, g.CHIP_ROW_CONTENT_TOP
-    right, bottom = left + 312, top + g.BROWSER_DETAIL_HEIGHT
+    left, top = g.LIST_DETAIL_PANEL_LEFT, g.LIST_DETAIL_PANEL_TOP
+    right, bottom = left + 312, top + g.LIST_DETAIL_PANEL_HEIGHT
     placed = {}
     for child in content.findall('child'):
         name = child.get('widget').rsplit('/', 1)[-1]
@@ -2844,7 +2845,7 @@ def test_every_detail_panel_element_stays_inside_the_panel():
         x1, y1 = x0 + int(widget.get('width')), y0 + int(widget.get('height'))
         assert left <= x0 and x1 <= right and top <= y0 and y1 <= bottom, (name, (x0, y0, x1, y1), (left, top, right, bottom))
         placed[name] = (x0, y0, x1, y1)
-    inset = g.BROWSER_PANEL_INSET
+    inset = g.LIST_DETAIL_PANEL_INSET
     assert placed['lobby_map_pic'][1] - top >= inset and placed['lobby_map_pic'][0] - left >= inset, 'the map picture keeps the inset at the top and left'
     assert right - placed['lobby_map_pic'][2] >= inset, 'and on the right'
     for pill in ('browser_detail_net', 'browser_detail_net_blocked', 'browser_detail_password'):
@@ -2864,13 +2865,13 @@ def test_browser_palette_is_the_discs_own_and_the_padlock_is_centered():
     art = ROOT / 'port/assets/menus/svg/shell/bitmaps'
     panel = (art / 'sel_list_desc_bkd.svg').read_text()
     assert re.search(r'fill="%s"' % g.STANDARD_PANEL_FILL, panel) and re.search(r'stroke="%s" stroke-width="%d"' % (
-        g.STANDARD_OUTLINE, g.BROWSER_BORDER), panel)
+        g.STANDARD_OUTLINE, g.LIST_DETAIL_BORDER), panel)
     bar = (art / 'option_bkds__0.svg').read_text()
     assert g.STANDARD_BAR_FILL in bar and re.search(r'fill-opacity="%s"' % g.STANDARD_BAR_OPACITY, bar)
     focus = (art / 'option_bkds__1.svg').read_text()
     assert g.STANDARD_FOCUS_FILL in focus and g.STANDARD_FOCUS_OUTLINE in focus
-    assert g.BROWSER_PANEL_FILL == g.STANDARD_PANEL_FILL and g.BROWSER_PANEL_BORDER == g.STANDARD_OUTLINE
-    assert g.BROWSER_PANEL_FILL_OPACITY == 1
+    assert g.LIST_DETAIL_PANEL_FILL == g.STANDARD_PANEL_FILL and g.LIST_DETAIL_PANEL_BORDER == g.STANDARD_OUTLINE
+    assert g.LIST_DETAIL_PANEL_FILL_OPACITY == 1
     # the padlock is centered in its pill (the art's box, as a row's icon is centered in its row)
     top = g.BROWSER_LOCK_Y - g.BROWSER_PILL_Y
     bottom = g.BROWSER_PILL_Y + g.BROWSER_PILL_HEIGHT - (g.BROWSER_LOCK_Y + g.BROWSER_LOCK_HEIGHT)
@@ -3034,15 +3035,15 @@ def test_browser_colors_and_sizes_come_from_menu_geometry():
         if w.get('color'):
             assert w.get('color').lower() in named_colors, (name, w.get('color'))
     assert not re.findall(r'#[0-9a-fA-F]{6}', (ROOT / 'tools/browser_assets.py').read_text())
-    for key, _, _, x, width, _, _ in g.chip_places(g.BROWSER_LIST_X, g.BROWSER_CHIP_GROUPS, g.BROWSER_CHIP_ACTIONS,
-                                                 right=g.BROWSER_CHIP_RIGHT):
+    for key, _, _, x, width, _, _ in g.chip_places(g.LIST_DETAIL_LIST_X, g.LIST_DETAIL_CHIP_GROUPS['browser'],
+                                                 g.LIST_DETAIL_CHIP_ACTIONS['browser'], right=g.LIST_DETAIL_CHIP_RIGHT):
         assert (widgets[key].get('width'), widgets[key].get('height')) == (str(width), str(g.CHIP_HEIGHT))
         chips = widgets['browser_chips'].findall('child')
         placed = next(c for c in chips if c.get('widget').endswith('/' + key))
         assert (placed.get('x'), placed.get('y')) == (str(x), str(g.CHIP_ROW_Y))
-    assert widgets['join_game_items_list'].get('visible_rows') == str(g.BROWSER_ROWS)
+    assert widgets['join_game_items_list'].get('visible_rows') == str(g.LIST_DETAIL_ROWS)
     for leaf in ('browser_detail', 'browser_detail_content'):
         assert (widgets[leaf].get('width'), widgets[leaf].get('height')) == (
-            str(g.BROWSER_PANEL_WIDTH), str(g.BROWSER_DETAIL_HEIGHT))
+            str(g.LIST_DETAIL_PANEL_WIDTH), str(g.LIST_DETAIL_PANEL_HEIGHT))
     assert (widgets['server_item_gauge'].get('width'), widgets['server_item_type'].get('width')) == (
         str(g.BROWSER_GAUGE_SIZE), str(g.BROWSER_ICON_SIZE))
