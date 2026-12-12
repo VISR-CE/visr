@@ -6333,6 +6333,24 @@ static wchar_t const *ui_touch_disc_text(
 	return NULL;
 }
 
+/* port: why SYSTEM LINK PLAY's list can stay empty as the platform sees the LAN (Local Network
+access off, Apple devices only), from menu_functions.c; NULL keeps the disc's own "looking for
+games" message. tools/test_lan_empty_text.py checks that this caller exists. */
+wchar_t const *ui_widget_port_lan_empty_text(void);
+
+static wchar_t const *ui_lan_empty_text(
+	long string_list_tag_index)
+{
+	char const *name;
+
+	if (string_list_tag_index == NONE)
+		return NULL;
+	name = tag_get_name(string_list_tag_index);
+	if (!name || strcmp(name, "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\server_list\\looking_for_servers_message"))
+		return NULL;
+	return ui_widget_port_lan_empty_text();
+}
+
 static void widget_instance_render_text_box(
 	struct widget_instance *widget,
 	struct ui_widget_definition *definition,
@@ -6370,6 +6388,13 @@ static void widget_instance_render_text_box(
 
 			if (touch_text)
 				string = (wchar_t *)touch_text;
+		}
+		/* port: on every input, why SYSTEM LINK PLAY's list stays empty */
+		{
+			wchar_t const *lan_text = ui_lan_empty_text(definition->text_label_string_list.index);
+
+			if (lan_text)
+				string = (wchar_t *)lan_text;
 		}
 		/* port: the description of a spinner's extra item */
 		if (string_list_index >= SPINNER_EXTRA_DESCRIPTION_BASE &&

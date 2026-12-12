@@ -3183,6 +3183,23 @@ static boolean host_profile_continue(struct widget_instance *widget, struct even
 	return host_map_open(widget, widget_deleted);
 }
 
+/* (from ui_widget.c's text-box render) SYSTEM LINK PLAY's empty-list message when the
+platform knows why no game can appear: Local Network access off, or discovery that reaches
+only other Apple devices. NULL keeps the disc's "looking for games" message. */
+wchar_t const *ui_widget_port_lan_empty_text(void)
+{
+#ifdef HALO_IOS
+	switch (halo_lan_empty_text(posix_lan_status()))
+	{
+	case HALO_LAN_TEXT_REFUSED:
+		return L"Local network access is off for VISR in\r\nSettings > Privacy & Security > Local Network.";
+	case HALO_LAN_TEXT_APPLE_ONLY:
+		return L"Looking for games from other iPhones, iPads, and Vision Pros on your Wi-Fi network.\r\nFor other systems, use an invite link.";
+	}
+#endif
+	return NULL;
+}
+
 /* (from the profile list's update) once the profile screen's New Player
 Profile made one (the game's own name keyboard and saving screens ran), the
 host goes on */
