@@ -1601,8 +1601,9 @@ def _lobby() -> list:
     # (K12: the strip, the team panels, the roster entries and the button bar
     # are xbox_menus.py's lobby_layout; nothing on the screen takes the focus.
     # Left and right move the pressing controller's own player to the other
-    # team; X opens SERVER SETUP with the countdown held, B leaves, Y invites,
-    # A starts: the bar's actions)
+    # team; up and down (and the right stick) scroll the roster past what its
+    # panels fit, as the wheel and a drag over the entries do; B leaves,
+    # Y invites, A starts: the bar's actions)
     lines = _widget(f"{base}/lobby_screen", [("width", 640), ("height", 480),
                                              ("flags", "pass_unhandled_to_focused_child main_menu_if_no_history"),
                                              ("bitmap", "bitmaps/gradient")],
@@ -1613,6 +1614,10 @@ def _lobby() -> list:
                      '<on event="back" run="port lobby leave" back="true"/>',
                      '<on event="left" run="port lobby team left"/>',
                      '<on event="right" run="port lobby team right"/>',
+                     '<on event="up" run="port lobby scroll up"/>',
+                     '<on event="down" run="port lobby scroll down"/>',
+                     '<on event="right_stick_up" run="port lobby scroll up"/>',
+                     '<on event="right_stick_down" run="port lobby scroll down"/>',
                      f'<on event="start" run="port lobby join" open="{base}/player_profile_screen" branch="true"/>',
                      f'<child widget="{base}/lobby_list"/>',
                      f'<child widget="{base}/header_lobby"/>'])

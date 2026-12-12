@@ -7269,6 +7269,12 @@ static boolean ui_mouse_click_pending = FALSE;
 static short ui_mouse_hover_x, ui_mouse_hover_y;
 static boolean ui_mouse_hover_dragging;
 static short ui_mouse_click_x, ui_mouse_click_y;
+/* port: the pointer's last hover x in menu units, so a screen with two side-by-side lists (the lobby roster) can tell
+which one the wheel is over */
+short ui_widget_port_pointer_x(void)
+{
+	return ui_mouse_hover_x;
+}
 /* port: the touch legend button a tap just hit, drawn brighter for a few frames */
 static struct widget_instance *ui_touch_legend_pressed = NULL;
 static short ui_touch_legend_pressed_frames = 0;
@@ -9904,7 +9910,12 @@ static void ui_widgets_process_mouse(
 			{
 				struct ui_mouse_target *under = ui_mouse_target_at(pointer.x, pointer.y);
 
-				over_row = under && (under->kind == _ui_mouse_target_item || under->kind == _ui_mouse_target_value);
+				/* a list that focuses no child (the lobby roster) has no highlight for hover to own, so a drag over its
+				entries still scrolls it */
+				over_row = under && (under->kind == _ui_mouse_target_item || under->kind == _ui_mouse_target_value) &&
+					!(under->widget && under->widget->parent &&
+						TEST_FLAG(ui_widget_definition_get(under->widget->parent->definition_tag_index)->flags,
+							_widget_dont_focus_a_specific_child_bit));
 			}
 			else
 				finger = FALSE; /* a horizontal list keeps the wheel's direction */

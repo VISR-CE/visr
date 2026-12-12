@@ -165,6 +165,7 @@ boolean ui_widget_port_dispatch_event(struct widget_instance *widget, short even
 	boolean *deleted);
 void ui_widget_port_go_back(struct widget_instance *widget);
 short ui_widget_port_list_index(struct widget_instance *list_widget);
+short ui_widget_port_pointer_x(void);
 /* which of its captions the screen's bar action on the button shows (its strings=) */
 void ui_widget_port_bar_caption(struct widget_instance *screen, short button, short index);
 void ui_widget_port_bar_dim(struct widget_instance *screen, short button, boolean dim);
@@ -6635,10 +6636,22 @@ unsigned char pc_menu_split_players(void)
 		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
 }
 
+/* the roster's scrolling, per panel (red or the free-for-all list 0, blue 1): the first entry it shows, whether a
+player has scrolled it (until then it shows the column holding this machine's first player), and what the last
+roster showed, so scrolling stops at the ends: whether the game has teams, each panel's entries (the ghost
+included) and how many a panel shows at once */
+static short lobby_scroll_first[2];
+static boolean lobby_scrolled[2];
+static boolean lobby_scroll_teams;
+static short lobby_scroll_total[2];
+static short lobby_scroll_cap = 1;
+
 /* "port lobby open" (the lobby made, or come back to): no player being added */
 static boolean lobby_join_reset(void)
 {
 	lobby_join.controller = NONE;
+	lobby_scrolled[0] = lobby_scrolled[1] = FALSE;
+	lobby_scroll_first[0] = lobby_scroll_first[1] = 0;
 	return TRUE;
 }
 
@@ -6910,24 +6923,61 @@ static void lobby_pointer_place(struct widget_instance *list, boolean right, sho
 }
 
 /* the lobby's roster: its panels, titles, entries, tags, pointers and the ghost entry */
+/* the first entry a roster panel shows: a panel scrolls a column (MENU_K12_ENTRY_ROWS entries) at a time, so the
+offset is clamped to a column boundary from 0 to the last column whose window still reaches the panel's last
+entry (total: the panel's entries; cap: how many it shows at once) */
+static short lobby_roster_first(short total, short cap, short offset)
+{
+	short last = 0;
+
+	if (total > cap)
+		last = (short)((total - cap + MENU_K12_ENTRY_ROWS - 1) / MENU_K12_ENTRY_ROWS * MENU_K12_ENTRY_ROWS);
+	if (offset > last)
+		offset = last;
+	if (offset < 0)
+		offset = 0;
+	return (short)(offset / MENU_K12_ENTRY_ROWS * MENU_K12_ENTRY_ROWS);
+}
+
 static void lobby_roster_show(struct widget_instance *list, struct network_game *game)
 {
 	boolean teams = game->variant.universal_variant.teams != 0;
 	short machine_index = network_game_client_get_local_machine_index();
 	short local_count = lobby_local_player_count();
 	boolean pointers = teams && halo_menu_pointer_controls() == 0;
-	short team_count[2] = { 0, 0 }, placed[2] = { 0, 0 }, used[NUMBEROF(lobby_entry_pools)] = { 0 }, tags = 0, index, controller;
+	short team_count[2] = { 0, 0 }, seen[2] = { 0, 0 }, own_slot[2] = { NONE, NONE }, first[2], total[2];
+	short used[NUMBEROF(lobby_entry_pools)] = { 0 }, tags = 0, index, controller, panel;
 	boolean ghost = FALSE, left_pointer = FALSE, right_pointer = FALSE;
 	wchar_t title[ROW_TEXT_LENGTH];
 	short cap = teams ? 2 * MENU_K12_ENTRY_ROWS : MENU_K12_FFA_COLUMNS * MENU_K12_ENTRY_ROWS;
 
 	for (index = 0; index < lobby_player_count; index++)
-		team_count[teams && lobby_players[index]->team_index == 1]++;
+	{
+		short team = (short)(teams && lobby_players[index]->team_index == 1);
+
+		if (own_slot[team] == NONE && machine_index != NONE && (short)lobby_players[index]->machine_index == machine_index)
+			own_slot[team] = team_count[team];
+		team_count[team]++;
+	}
 	if (local_count < MAXIMUM_LOCAL_PLAYERS)
 	{
 		for (controller = 0; !ghost && controller < MAXIMUM_LOCAL_PLAYERS; controller++)
 			ghost = input_has_gamepad(controller) && !lobby_controller_playing(controller);
 	}
+	/* (the ghost entry is red's last, or the free-for-all list's) */
+	total[0] = (short)(team_count[0] + (ghost ? 1 : 0));
+	total[1] = team_count[1];
+	for (panel = 0; panel < 2; panel++)
+	{
+		short offset = lobby_scrolled[panel] ? lobby_scroll_first[panel] :
+			own_slot[panel] == NONE ? 0 : (short)(own_slot[panel] / MENU_K12_ENTRY_ROWS * MENU_K12_ENTRY_ROWS);
+
+		first[panel] = lobby_roster_first(total[panel], cap, offset);
+		lobby_scroll_first[panel] = first[panel];
+		lobby_scroll_total[panel] = total[panel];
+	}
+	lobby_scroll_teams = teams;
+	lobby_scroll_cap = cap;
 	visible_set(named(list, "lobby_red_panel", 0), teams);
 	visible_set(named(list, "lobby_blue_panel", 0), teams);
 	visible_set(named(list, "lobby_ffa_panel", 0), !teams);
@@ -6951,15 +7001,15 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		struct network_player *player = lobby_players[index];
 		short team = (short)(teams && player->team_index == 1);
 		short panel_x = team ? MENU_K12_BLUE_X : MENU_K12_RED_X;
-		/* (a ghost entry counts in its panel's columns: red's in a team game) */
-		short count = (short)(team_count[team] + (ghost && team == 0 ? 1 : 0));
+		short slot = seen[team]++;
 		boolean own = machine_index != NONE && (short)player->machine_index == machine_index;
 		wchar_t name[NUMBEROF(player->name) + 1];
 		short x, y, width;
 
-		if (placed[team] >= cap)
+		/* (entries scrolled out of the panel's window are not shown) */
+		if (slot < first[team] || slot >= first[team] + cap)
 			continue;
-		lobby_entry_cell(teams, panel_x, count, placed[team]++, &x, &y, &width);
+		lobby_entry_cell(teams, panel_x, total[team], (short)(slot - first[team]), &x, &y, &width);
 		ustrncpy(name, player->name, NUMBEROF(name) - 1);
 		name[NUMBEROF(name) - 1] = 0;
 		lobby_entry_place(list, used, x, y, width, _lobby_entry_plain, own, name);
@@ -6984,11 +7034,11 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 			left_pointer = TRUE;
 		}
 	}
-	if (ghost && placed[0] < cap)
+	if (ghost && team_count[0] >= first[0] && team_count[0] < first[0] + cap)
 	{
 		short x, y, width;
 
-		lobby_entry_cell(teams, MENU_K12_RED_X, (short)(team_count[0] + 1), placed[0]++, &x, &y, &width);
+		lobby_entry_cell(teams, MENU_K12_RED_X, total[0], (short)(team_count[0] - first[0]), &x, &y, &width);
 		lobby_entry_place(list, used, x, y, width, _lobby_entry_ghost, FALSE, L"Another player can join here");
 	}
 	lobby_entries_hide(list, used);
@@ -7096,6 +7146,27 @@ static void lobby_update(struct widget_instance *list)
 	else
 		visible_set(named(list, "lobby_code", 0), FALSE);
 	lobby_roster_show(list, game);
+}
+
+/* "port lobby scroll up" / "port lobby scroll down" (direction -1 / 1: up, the stick, the wheel, a finger's drag):
+the roster panel scrolls a column back or on. With teams, a pointer scrolls the panel it is over; a controller
+or the keyboard scrolls its own player's team's panel (red without a player) */
+static boolean lobby_scroll(short controller, short direction)
+{
+	short panel = 0;
+
+	if (lobby_scroll_teams && halo_menu_pointer_controls() != 0)
+		panel = (short)(ui_widget_port_pointer_x() >= MENU_K12_BLUE_X);
+	else if (lobby_scroll_teams)
+	{
+		struct network_player *player = lobby_local_player(controller);
+
+		panel = (short)(player && player->team_index == 1);
+	}
+	lobby_scrolled[panel] = TRUE;
+	lobby_scroll_first[panel] = lobby_roster_first(lobby_scroll_total[panel], lobby_scroll_cap,
+		(short)(lobby_scroll_first[panel] + direction * MENU_K12_ENTRY_ROWS));
+	return TRUE;
 }
 
 /* "port lobby team left" / "port lobby team right": the controller's player moves to the red (0) or blue (1) team */
@@ -8545,6 +8616,14 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port lobby join"))
 		{
 			return lobby_join_start(controller);
+		}
+		else if (!strcmp(name, "port lobby scroll up"))
+		{
+			return lobby_scroll(controller, -1);
+		}
+		else if (!strcmp(name, "port lobby scroll down"))
+		{
+			return lobby_scroll(controller, 1);
 		}
 		else if (!strcmp(name, "port lobby team left"))
 		{

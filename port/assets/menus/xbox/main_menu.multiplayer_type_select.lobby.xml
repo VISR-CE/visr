@@ -9,6 +9,10 @@
 		<on event="back" run="port lobby leave" back="true" />
 		<on event="left" run="port lobby team left" />
 		<on event="right" run="port lobby team right" />
+		<on event="up" run="port lobby scroll up" />
+		<on event="down" run="port lobby scroll down" />
+		<on event="right_stick_up" run="port lobby scroll up" />
+		<on event="right_stick_down" run="port lobby scroll down" />
 		<on event="start" run="port lobby join" open="xbox/main_menu/multiplayer_type_select/lobby/player_profile_screen" branch="true" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_list" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/header_lobby" />

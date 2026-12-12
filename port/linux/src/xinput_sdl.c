@@ -1059,7 +1059,7 @@ d-pad repeat cannot fire inside it; see test_focus_walk.h), and nothing
 else is pressed (a menu walked by script). Presses at the same POLL are held
 together: "back@100 down@100" is debug.knob_cycle's chord */
 #define TEST_PRESS_POLLS 4
-#define TEST_PRESS_MAX 192   /* (scrolling a 128-player roster to its end takes about 130) */
+#define TEST_PRESS_MAX 192   /* long press scripts; a 128-player roster pages to its end in about 16 presses */
 
 static struct
 {
