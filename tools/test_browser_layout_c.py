@@ -401,7 +401,7 @@ enum halo_menu_panel { HALO_MENU_PANEL_NONE, HALO_MENU_PANEL_DETAIL };
 enum halo_menu_chip_part { HALO_MENU_CHIP_PART_NONE, HALO_MENU_CHIP_PART_CAPTION, HALO_MENU_CHIP_PART_CAPTION_SELECTED,
     HALO_MENU_CHIP_PART_ALONE, HALO_MENU_CHIP_PART_ALONE_SELECTED, HALO_MENU_CHIP_PART_COUNT_BOX,
     HALO_MENU_CHIP_PART_VALUE, HALO_MENU_CHIP_PART_VALUE_SELECTED };
-struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, panel, chip_part, focus; };
+/* META STRUCT */
 /* the menus' data for the harness's tags: 10 the chips (Down to 11, the list), 12 the detail panel, 20-22 the type
 tabs, 23 FILTER, 1-8 a counted chip's parts (each tag its enum halo_menu_chip_part) */
 static struct halo_menu_meta const *pc_menu_meta(long tag)
@@ -613,7 +613,9 @@ int main(void)
 }
 """
     probe, binary = tmp_path / "browser_navigation.c", tmp_path / "browser_navigation"
-    probe.write_text(harness.replace("/* PRODUCTION */", production))
+    header = ROOT / "port/linux/include/halo_menu_meta.h"
+    probe.write_text(harness.replace("/* META STRUCT */", probe_source.structure(header, "halo_menu_meta"))
+                     .replace("/* PRODUCTION */", production))
     cc.build([probe], output=binary, std="c11", extra_warnings=True, port_stubs=True,
              includes=[ROOT / "port/runtime/include"])
     subprocess.run([str(binary)], check=True)
