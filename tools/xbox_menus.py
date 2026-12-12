@@ -146,8 +146,7 @@ def panel(spec):
 # Caption boxes for known legend labels, in small_ui units. The touch pill
 # runs from the glyph to the caption box's right edge plus 8 units each side,
 # so these widths decide how tightly a bar packs.
-LEGEND_CAPTION_WIDTHS = {'START NOW': 90, 'SWITCH TEAM': 100, 'ADD PLAYER': 108,
-                         'LEAVE': 50, 'SHARE': 55}
+LEGEND_CAPTION_WIDTHS = {'ADD PLAYER': 108, 'LEAVE': 50, 'SHARE': 55}
 LEGEND_RIGHT = 608
 LEGEND_PILL_PAD, LEGEND_GAP = 8, 4
 # Touch pills run from y 397 (60 units centered on the glyph); boxes above
@@ -256,6 +255,15 @@ def bar(screen, actions):
         fit = {} if font == 'large' else {'size': font}
         ET.SubElement(element, 'action', {'slot': slot, 'scope': scope, **text, **fit, **what})
     return element
+
+
+def drop_profile_list_bar(root):
+    """Remove every placement of the profile list's shared OK / BACK bar (player_2_button_bar) from a document
+    whose screens draw their own bar or legend, so the two never stack."""
+    for parent in root.iter('widget'):
+        for c in list(parent.findall('child')):
+            if c.get('widget', '').endswith('/player_2_button_bar'):
+                parent.remove(c)
 
 
 def legend(root, screen, base, accept='SELECT', cancel='CANCEL', accept_platform=None, buttons=None,
@@ -1142,16 +1150,9 @@ def multiplayer_documents(assets, bitmaps):
                 legend(root, w, w.get('name') + '/legend', cancel='BACK')
         # The legend already carries SELECT / BACK, so the shared OK / BACK bar
         # that the profile list places under it would draw a second row.
-        for parent in root.iter('widget'):
-            for c in list(parent.findall('child')):
-                if c.get('widget', '').endswith('/player_2_button_bar'):
-                    parent.remove(c)
+        drop_profile_list_bar(root)
     # The lobby's profile pick draws the standard bar, so it drops the shared OK / BACK bar too.
-    lobby_root = documents['main_menu.multiplayer_type_select.lobby.xml']
-    for parent in lobby_root.iter('widget'):
-        for c in list(parent.findall('child')):
-            if c.get('widget', '').endswith('/player_2_button_bar'):
-                parent.remove(c)
+    drop_profile_list_bar(documents['main_menu.multiplayer_type_select.lobby.xml'])
     for page in ('server_settings', 'coop_options'):
         root = documents['main_menu.multiplayer_type_select.' + page + '.xml']
         apply_now_spinners(root)
