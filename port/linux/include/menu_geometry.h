@@ -36,7 +36,9 @@
 #define MENU_BAR_GLYPH_RAISE        3 /* a bar action's glyph, up from the center of its box onto its caption's capitals */
 #define MENU_TITLE_RULE_Y           70 /* the rule under a screen's title */
 #define MENU_BAR_RULE_Y             409 /* the bar's top rule */
-#define MENU_BROWSER_ROWS           6 /* the server browser's visible rows, one joined panel outline for each */
+#define MENU_LIST_DETAIL_ROWS       6 /* a list-detail screen's visible rows, one joined panel outline for each */
+#define MENU_BROWSER_ROWS           "server_item_1", "server_item_2", "server_item_3", "server_item_4", "server_item_5", "server_item_6" /* the browser list-detail screen's rows: its list's row widgets, in window order */
+#define MENU_BROWSER_JOINTS         "browser_joint_0", "browser_joint_1", "browser_joint_2", "browser_joint_3", "browser_joint_4", "browser_joint_5", "browser_joint_none" /* the browser list-detail screen's joined outlines: one for each row of the window, in order, then the one for no row */
 #define MENU_BROWSER_PICTURE_WIDTH  512 /* the server browser's map picture, whole (2:1) */
 #define MENU_BROWSER_PICTURE_HEIGHT 256 /* the server browser's map picture, whole (2:1) */
 #define MENU_DISABLED_TEXT          0x7B8794 /* a disabled chip's caption (RGB) */

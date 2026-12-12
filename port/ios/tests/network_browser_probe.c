@@ -21,7 +21,9 @@ typedef int boolean;
 struct advertised_game { wchar_t game_name[16]; int engine_type, player_count, maximum_player_count; };
 struct widget_instance { wchar_t text[96]; char const *name; struct widget_instance *parent; struct { short current_frame_index; } animation; };
 static struct { struct advertised_game *games[1]; int mode, game_count; } multiplayer;
-static struct { int count, first; struct p2p_listing games[3]; } lobby_browser;
+struct list_detail_state { short count, first, chosen, hidden; short tab_counts[4]; };
+static struct list_detail_state browser_list;
+static struct { struct p2p_listing games[3]; } lobby_browser;
 static int online = 1;
 /* fake: the probe switches the online setting per case */
 static int config_boolean(char const *name) { (void)name; return online; }
@@ -43,8 +45,8 @@ int main(void)
 	render_tint(&cell, &red, &green, &blue);
 	assert(red == 0.1f && green == 0.3f && blue == 0.8f);
 	multiplayer.mode = _multiplayer_mode_server_browser;
-	lobby_browser.count = 2;
-	lobby_browser.first = 1;
+	browser_list.count = 2;
+	browser_list.first = 1;
 	{
 		/* the internet row's gray comes from the real browser_listing_blocked: a version this build cannot join, or a
 		kind it does not play; offline, a failed join and a full game stay readable (not gray), and a Delta listing is

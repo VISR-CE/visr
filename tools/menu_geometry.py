@@ -109,13 +109,13 @@ _MP = 'xbox/main_menu/multiplayer_type_select'
 # down (ui_widget.c menu_title_icon), so they end at TITLE_CAPS_BOTTOM. The disc's screens (measured on the Direct IP
 # screen) leave TITLE_RULE_GAP units between the capitals and the rule under them. Every screen's backdrop is the disc's own
 # gradient, whose rule is at TITLE_RULE_Y, and a screen's content starts TITLE_RULE_Y - TITLE_RULE_LEGACY below where it did when the
-# rule sat on the capitals (the server browser's and its filters'), BROWSER_CONTENT_SHIFT.
+# rule sat on the capitals (the server browser's and its filters'), LIST_DETAIL_CONTENT_SHIFT.
 TITLE_TOP = 11
 TITLE_CAPS_BOTTOM = TITLE_TOP + 33 + 22
 TITLE_RULE_GAP = 4  # the disc's own: its backdrop (xbox/bitmaps/gradient) draws the rule at y 70
 TITLE_RULE_Y = TITLE_CAPS_BOTTOM + TITLE_RULE_GAP
 TITLE_RULE_LEGACY = 66  # where the rule was drawn before, touching the capitals
-BROWSER_CONTENT_SHIFT = TITLE_RULE_Y - TITLE_RULE_LEGACY
+LIST_DETAIL_CONTENT_SHIFT = TITLE_RULE_Y - TITLE_RULE_LEGACY
 # A chip's box is CHIP_HEIGHT tall (its tap area) and its art is drawn from CHIP_ART_TOP down (the chip row, below).
 CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
 # Where a chip row sits on every screen that has one: its chips' art is CHIP_ROW_MARGIN under the title's rule, and
@@ -124,22 +124,33 @@ CHIP_HEIGHT, CHIP_ART_TOP = 54, 22
 CHIP_ROW_MARGIN = 6
 CHIP_ROW_Y = TITLE_RULE_Y + CHIP_ROW_MARGIN - CHIP_ART_TOP
 CHIP_ROW_CONTENT_TOP = CHIP_ROW_Y + CHIP_HEIGHT + CHIP_ROW_MARGIN
-BROWSER_ROW_PITCH, BROWSER_ROW_HEIGHT = 46, 43
-# The server browser's rows are tabs, as the gametype editor's: the tab (BROWSER_TAB_WIDTH wide) is outlined all around
-# and the chosen game's reaches BROWSER_TAB_REACH, over the detail panel's left border, in the panel's own fill, so
+LIST_DETAIL_ROW_PITCH, LIST_DETAIL_ROW_HEIGHT = 46, 43
+# The server browser's rows are tabs, as the gametype editor's: the tab (LIST_DETAIL_TAB_WIDTH wide) is outlined all around
+# and the chosen game's reaches LIST_DETAIL_TAB_REACH, over the detail panel's left border, in the panel's own fill, so
 # tab and panel are one shape. The panel is drawn first so the tab lies over it.
-BROWSER_LIST_X, BROWSER_PANEL_LEFT = 24, 304
-BROWSER_BORDER = 2  # the joined outline's stroke: the disc's own panel outline (sel_list_desc_bkd)
+LIST_DETAIL_LIST_X, LIST_DETAIL_PANEL_LEFT = 24, 304
+LIST_DETAIL_BORDER = 2  # the joined outline's stroke: the disc's own panel outline (sel_list_desc_bkd)
 # The tab and the panel are ONE shape: browser_assets.joined_outline_path draws the panel with the chosen game's tab
 # merged into its left side, as a single outlined, singly filled path (the "joint" art, one per visible row, plus one
 # for no chosen game). The tab's own widget draws nothing while chosen, so no outline or fill is drawn twice and the
 # translucent fill cannot double up where the two meet.
-BROWSER_ROWS = 6
-BROWSER_TAB_WIDTH, BROWSER_TAB_REACH = 270, 282
-BROWSER_PANEL_WIDTH, BROWSER_PANEL_RADIUS, BROWSER_TAB_RADIUS = 312, 9, 7
-BROWSER_DETAIL_HEIGHT = 273  # the panel's height: the six rows end at its bottom (the assert below)
-# The chip row above the list (BROWSER_CHIP_GROUPS, below): the right end of FILTER, its action.
-BROWSER_CHIP_RIGHT = 616
+LIST_DETAIL_ROWS = 6
+LIST_DETAIL_TAB_WIDTH, LIST_DETAIL_TAB_REACH = 270, 282
+LIST_DETAIL_PANEL_WIDTH, LIST_DETAIL_PANEL_RADIUS, LIST_DETAIL_TAB_RADIUS = 312, 9, 7
+LIST_DETAIL_PANEL_TOP = CHIP_ROW_CONTENT_TOP  # the panel starts where the content under the chip row does
+LIST_DETAIL_PANEL_HEIGHT = 273  # the panel's height: the six rows end at its bottom (the assert below)
+# Every list-and-detail screen's rows: {kind: the leaf stem of a row and of its cells}. A row's widget is the stem and
+# its place in the window, from 1; the port reads the names from the header (MENU_<KIND>_ROWS), never from a number.
+LIST_DETAIL_ROW_STEMS = {
+    'browser': 'server_item',
+}
+
+
+def list_detail_row_names(kind):
+    """One kind's row widgets' leaves, in window order."""
+    return tuple(f'{LIST_DETAIL_ROW_STEMS[kind]}_{index + 1}' for index in range(LIST_DETAIL_ROWS))
+# The chip row above a list-and-detail list (LIST_DETAIL_CHIP_GROUPS, below): the right end of FILTER, its action.
+LIST_DETAIL_CHIP_RIGHT = 616
 # A chip row (the shared frame's optional row of tabs under the title, LAYOUTS.md "chip row"): tabs in groups, each
 # group with one selected tab, then trailing actions, which take the focus and A but are never selected. A chip's box
 # is CHIP_HEIGHT tall (its tap area); its art is drawn from CHIP_ART_TOP down and its caption sits at CHIP_LABEL_Y.
@@ -163,14 +174,17 @@ CHIP_FRAME_DISABLED = int(probe_source.constant(CHIP_ROW_HEADER, 'HALO_UI_CHIP_F
 # the most a count caption shows, the runtime's (halo_ui_chip_row.h) so the measured width and the code's cap agree
 CHIP_COUNT_MAX = int(probe_source.constant(CHIP_ROW_HEADER, 'HALO_UI_CHIP_COUNT_MAX'))
 assert CHIP_ART_TOP < CHIP_LABEL_Y < CHIP_HEIGHT, 'the caption sits inside the chip art'
-# Each chip row's members: (leaf, caption, max_count). A chip with a max_count shows a count beside its caption, set by
-# code, never more than max_count, and is measured with it. Captions are the English text of the catalog
-# (tools/menu_catalog.py), never changed by the count.
-BROWSER_CHIP_GROUPS = ((('browser_chip_all', 'ALL', CHIP_COUNT_MAX),
-                        ('browser_chip_multiplayer', 'MULTIPLAYER', CHIP_COUNT_MAX),
-                        ('browser_chip_coop', 'CO-OP', CHIP_COUNT_MAX)),)
-BROWSER_CHIP_ACTIONS = (('browser_filter', 'FILTER', None),)
-CHIP_MEMBERS = (*BROWSER_CHIP_GROUPS[0], *BROWSER_CHIP_ACTIONS)
+# Each chip row's members: (leaf, caption, max_count). A chip with a max_count shows a count beside its plain caption,
+# never more than max_count, and is measured with it. Captions are the English text of the catalog (tools/menu_catalog.py).
+LIST_DETAIL_CHIP_GROUPS = {
+    'browser': ((('browser_chip_all', 'ALL', CHIP_COUNT_MAX), ('browser_chip_multiplayer', 'MULTIPLAYER', CHIP_COUNT_MAX),
+                 ('browser_chip_coop', 'CO-OP', CHIP_COUNT_MAX)),),
+}
+LIST_DETAIL_CHIP_ACTIONS = {
+    'browser': (('browser_filter', 'FILTER', None),),
+}
+CHIP_MEMBERS = tuple(member for kind in LIST_DETAIL_CHIP_GROUPS
+                     for member in (*LIST_DETAIL_CHIP_GROUPS[kind][0], *LIST_DETAIL_CHIP_ACTIONS[kind]))
 # A chip's count sits in a box of its own beside the caption, in the value color (white, blue on the selected chip).
 # The box holds the chip's largest count with CHIP_COUNT_PAD on each side, the count centered in it, CHIP_COUNT_GAP
 # right of the caption. Caption and count fit inside the chip's width (chip_parts asserts the fit).
@@ -245,17 +259,19 @@ def chip_arts():
 # A row's parts: the gametype icon, the player gauge, and the lock and big-game notice in the detail panel.
 BROWSER_ICON_SIZE, BROWSER_GAUGE_SIZE = 36, 42
 BROWSER_BIG_HEIGHT = 20
-BROWSER_LABEL_COLUMN = 76  # the detail rows' label column (RULES, HOST), the value starts this far right
-BROWSER_JOINT_WIDTH = BROWSER_PANEL_LEFT - BROWSER_LIST_X + BROWSER_PANEL_WIDTH  # from the tab's left to the panel's right
+# the detail rows' label column (RULES, EQUIPMENT, HOST): the value starts this far right. The widest label, EQUIPMENT,
+# is 83 units of the small font, and a one-line box stops at the first letter that does not fit (76 drew "EQUIPMEN").
+BROWSER_LABEL_COLUMN = 92
+LIST_DETAIL_JOINT_WIDTH = LIST_DETAIL_PANEL_LEFT - LIST_DETAIL_LIST_X + LIST_DETAIL_PANEL_WIDTH  # from the tab's left to the panel's right
 # The browser draws with the disc's own colors, never its own: the panel and the chosen game's tab are the disc's panel
 # (sel_list_desc_bkd: an opaque fill, a 2 unit outline), an unselected row is the disc's translucent bar and a focused
 # one its outlined bar (option_bkds). tools/test_xbox_menus.py reads these back from the disc's art.
 STANDARD_PANEL_FILL, STANDARD_OUTLINE = '#000e23', '#2995ff'
 STANDARD_BAR_FILL, STANDARD_BAR_OPACITY = '#001122', 0.6
 STANDARD_FOCUS_FILL, STANDARD_FOCUS_OUTLINE = '#002244', '#2299ff'
-BROWSER_PANEL_FILL = STANDARD_PANEL_FILL
-BROWSER_PANEL_FILL_OPACITY = 1
-BROWSER_PANEL_BORDER = STANDARD_OUTLINE  # the panel's outline and the chosen tab's rules: one line where they meet
+LIST_DETAIL_PANEL_FILL = STANDARD_PANEL_FILL
+LIST_DETAIL_PANEL_FILL_OPACITY = 1
+LIST_DETAIL_PANEL_BORDER = STANDARD_OUTLINE  # the panel's outline and the chosen tab's rules: one line where they meet
 # The rest of the browser's colors, named once (the widgets in tools/xbox_menus.py and the art in tools/browser_assets.py
 # read these; tools/test_xbox_menus.py fails on a color literal in either). A blocked item is the disabled rows' gray.
 DISABLED_TEXT, DISABLED_OUTLINE = '#7b8794', '#4a5563'
@@ -266,21 +282,26 @@ SCRIM_COLOR = '#030c1c'
 TEXT_WHITE = '#ffffff'
 TEXT_BLUE = '#ff2896ff'  # the HUD blue: an unselected chip's caption
 TEAM_RED, TEAM_BLUE = '#e23c32', '#3c78ff'  # the game lobby's team squares
-assert CHIP_ROW_CONTENT_TOP + (BROWSER_ROWS - 1) * BROWSER_ROW_PITCH + BROWSER_ROW_HEIGHT == CHIP_ROW_CONTENT_TOP + BROWSER_DETAIL_HEIGHT, \
+assert LIST_DETAIL_PANEL_TOP + (LIST_DETAIL_ROWS - 1) * LIST_DETAIL_ROW_PITCH + LIST_DETAIL_ROW_HEIGHT == LIST_DETAIL_PANEL_TOP + LIST_DETAIL_PANEL_HEIGHT, \
     'the first and last rows reach the panel top and bottom: the joint merges their edges'
-assert BROWSER_LIST_X + BROWSER_TAB_WIDTH < BROWSER_PANEL_LEFT < BROWSER_LIST_X + BROWSER_TAB_REACH
+assert LIST_DETAIL_LIST_X + LIST_DETAIL_TAB_WIDTH < LIST_DETAIL_PANEL_LEFT < LIST_DETAIL_LIST_X + LIST_DETAIL_TAB_REACH
 # The detail panel's preview, one set of numbers for the art, the widgets, the text and the pictures the engine loads.
 # The map's picture is the photo-mode frame, 2:1 and whole (its native shape: no crop), inset in the panel; the
 # server name and the gametype line sit over a darkened band (the scrim) along its foot, the gametype's silhouette
 # over its top right; the rules and the host follow it, then the room for the explainer and the password pill.
-# Everything in the panel keeps BROWSER_PANEL_INSET units from its edges (more than the outline's stroke, BROWSER_BORDER
+# Everything in the panel keeps LIST_DETAIL_PANEL_INSET units from its edges (more than the outline's stroke, LIST_DETAIL_BORDER
 # 1.5): the picture's top, left and right, the rows' left, and the pills' bottom. One number, so a layout change moves all.
-BROWSER_PANEL_INSET = 8
-BROWSER_PREVIEW_X = BROWSER_PANEL_LEFT + BROWSER_PANEL_INSET
-BROWSER_PREVIEW_Y = CHIP_ROW_CONTENT_TOP + BROWSER_PANEL_INSET
-BROWSER_PREVIEW_WIDTH = BROWSER_PANEL_WIDTH - 2 * BROWSER_PANEL_INSET
+LIST_DETAIL_PANEL_INSET = 8
+# (the room inside the inset, any list-and-detail screen's: where its panel's content starts and how wide it runs)
+LIST_DETAIL_CONTENT_X = LIST_DETAIL_PANEL_LEFT + LIST_DETAIL_PANEL_INSET
+LIST_DETAIL_CONTENT_Y = LIST_DETAIL_PANEL_TOP + LIST_DETAIL_PANEL_INSET
+LIST_DETAIL_CONTENT_WIDTH = LIST_DETAIL_PANEL_WIDTH - 2 * LIST_DETAIL_PANEL_INSET
+LIST_DETAIL_CONTENT_BOTTOM = LIST_DETAIL_PANEL_TOP + LIST_DETAIL_PANEL_HEIGHT - LIST_DETAIL_PANEL_INSET
+BROWSER_PREVIEW_X = LIST_DETAIL_CONTENT_X
+BROWSER_PREVIEW_Y = LIST_DETAIL_CONTENT_Y
+BROWSER_PREVIEW_WIDTH = LIST_DETAIL_CONTENT_WIDTH
 BROWSER_PREVIEW_HEIGHT = BROWSER_PREVIEW_WIDTH // 2  # the picture is 2:1
-assert BROWSER_PANEL_INSET > BROWSER_BORDER, 'the content clears the panel outline'
+assert LIST_DETAIL_PANEL_INSET > LIST_DETAIL_BORDER, 'the content clears the panel outline'
 BROWSER_PICTURE_TEXTURE = (512, 256)  # the picture's menu copy (map_pictures_render.c writes a 512x256 BMP)
 BROWSER_SCRIM_HEIGHT = 44
 BROWSER_SCRIM_TOP = BROWSER_PREVIEW_Y + BROWSER_PREVIEW_HEIGHT - BROWSER_SCRIM_HEIGHT
@@ -303,13 +324,13 @@ assert BROWSER_PREVIEW_WIDTH * BROWSER_PICTURE_TEXTURE[1] == BROWSER_PREVIEW_HEI
     'the preview shows the picture whole, at its own shape'
 assert BROWSER_NAME_Y + BROWSER_NAME_HEIGHT <= BROWSER_TYPE_Y + 1 and BROWSER_TYPE_Y + BROWSER_TYPE_HEIGHT \
     <= BROWSER_PREVIEW_Y + BROWSER_PREVIEW_HEIGHT, 'the name and the gametype line sit inside the scrim'
-assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + BROWSER_PANEL_INSET <= CHIP_ROW_CONTENT_TOP + BROWSER_DETAIL_HEIGHT, \
+assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + LIST_DETAIL_PANEL_INSET <= LIST_DETAIL_PANEL_TOP + LIST_DETAIL_PANEL_HEIGHT, \
     'the pills keep the panel inset above its bottom edge'
 # The game lobby (layout kind K12, approved Dec 6): a game strip across the top (the map's picture, the game's name, its
 # mode and map, its rules and player count; the status and the host's join code at the right), then the roster panels
 # (RED TEAM and BLUE TEAM side by side, or one PLAYERS panel for free-for-all) down to the bar. One set of numbers for
 # the art (tools/browser_assets.py), the widgets (tools/xbox_menus.py) and the run-time layout (menu_functions.c).
-K12_LEFT, K12_RIGHT = BROWSER_LIST_X, BROWSER_CHIP_RIGHT
+K12_LEFT, K12_RIGHT = LIST_DETAIL_LIST_X, LIST_DETAIL_CHIP_RIGHT
 K12_WIDTH = K12_RIGHT - K12_LEFT
 K12_STRIP_Y, K12_STRIP_HEIGHT = TITLE_RULE_Y + 8, 66
 K12_PICTURE_X, K12_PICTURE_Y, K12_PICTURE_WIDTH, K12_PICTURE_HEIGHT = K12_LEFT + 7, K12_STRIP_Y + 7, 104, 52
@@ -373,13 +394,33 @@ assert K12_ENTRY_TOP + K12_ENTRY_ROWS * K12_ENTRY_PITCH <= K12_PANEL_BOTTOM, 'ei
 assert len(set(k12_entry_widths())) == 3, 'each entry width names one pool'
 assert K12_PANEL_BOTTOM < RULE_Y, 'the panels stay above the bar rule'
 assert K12_TEXT_WIDTH > 200, 'the strip lines keep room beside the status'
+# Every list-and-detail screen's list, by kind: its folder's and its list's leaves under the multiplayer menus. The
+# lists keep the kind's own row pitch (OWN_GEOMETRY_ROW_LISTS), and each folder's `filters` folder is its FILTER screen.
+LIST_DETAIL_LISTS = {
+    'browser': ('join_game', 'join_game_items_list', 'server browser: the approved mockup C list'),
+}
+assert LIST_DETAIL_LISTS.keys() == LIST_DETAIL_ROW_STEMS.keys() == LIST_DETAIL_CHIP_GROUPS.keys() \
+    == LIST_DETAIL_CHIP_ACTIONS.keys()
+# The kinds the engine has no `struct list_detail_kind` for yet. The generator builds their screens (so every pass and
+# test sees them) but does not write their files: a file may only name functions the engine dispatches
+# (tools/test_menu_contract.py), and a title's picture must ship (tools/test_xbox_titles.py). Empty once each is wired.
+LIST_DETAIL_PENDING = ()
+LIST_DETAIL_SHIPPED = tuple(kind for kind in LIST_DETAIL_LISTS if kind not in LIST_DETAIL_PENDING)
 OWN_GEOMETRY_ROW_LISTS = {
-    f'{_MP}/join_game/join_game_items_list': (BROWSER_ROW_PITCH, BROWSER_ROW_HEIGHT,
-                                              'server browser: the approved mockup C list'),
+    f'{_MP}/{folder}/{leaf}': (LIST_DETAIL_ROW_PITCH, LIST_DETAIL_ROW_HEIGHT, why)
+    for folder, leaf, why in (LIST_DETAIL_LISTS[kind] for kind in LIST_DETAIL_SHIPPED)
 }
 
 
-CHIP_ROWS = ((BROWSER_CHIP_GROUPS, BROWSER_CHIP_ACTIONS, BROWSER_LIST_X, BROWSER_CHIP_RIGHT),)
+def list_detail_joint_names(kind):
+    """The kind's joined outlines of panel and chosen row: one for each row of the window, in order, then the one
+    drawn while no row is chosen."""
+    return tuple(f'{kind}_joint_{row}' for row in range(LIST_DETAIL_ROWS)) + (f'{kind}_joint_none',)
+
+
+CHIP_ROWS = tuple((LIST_DETAIL_CHIP_GROUPS[kind], LIST_DETAIL_CHIP_ACTIONS[kind], LIST_DETAIL_LIST_X, LIST_DETAIL_CHIP_RIGHT)
+                  for kind in LIST_DETAIL_SHIPPED)
+
 
 
 def bar_caption_room(slot):
@@ -394,6 +435,7 @@ def bar_caption_font(slot, captions):
         if all(menu_text_metrics.text_width(font, caption) <= bar_caption_room(slot) for caption in captions):
             return name
     raise ValueError(f'{captions} do not fit the {slot} slot in either font')
+
 
 HEADER_VALUES = (
     ('MENU_FIRST_ROW', FIRST_ROW, "the first option row's y"),
@@ -423,7 +465,13 @@ HEADER_VALUES = (
     ('MENU_BAR_GLYPH_RAISE', BAR_GLYPH_RAISE, "a bar action's glyph, up from the center of its box onto its caption's capitals"),
     ('MENU_TITLE_RULE_Y', TITLE_RULE_Y, "the rule under a screen's title"),
     ('MENU_BAR_RULE_Y', RULE_Y, "the bar's top rule"),
-    ('MENU_BROWSER_ROWS', BROWSER_ROWS, "the server browser's visible rows, one joined panel outline for each"),
+    ('MENU_LIST_DETAIL_ROWS', LIST_DETAIL_ROWS, "a list-detail screen's visible rows, one joined panel outline for each"),
+    *((f'MENU_{kind.upper()}_ROWS', ', '.join(f'"{leaf}"' for leaf in list_detail_row_names(kind)),
+       f"the {kind} list-detail screen's rows: its list's row widgets, in window order")
+      for kind in LIST_DETAIL_ROW_STEMS),
+    *((f'MENU_{kind.upper()}_JOINTS', ', '.join(f'"{leaf}"' for leaf in list_detail_joint_names(kind)),
+       f"the {kind} list-detail screen's joined outlines: one for each row of the window, in order, then the one for no row")
+      for kind in LIST_DETAIL_ROW_STEMS),
     ('MENU_BROWSER_PICTURE_WIDTH', BROWSER_PICTURE_TEXTURE[0], "the server browser's map picture, whole (2:1)"),
     ('MENU_BROWSER_PICTURE_HEIGHT', BROWSER_PICTURE_TEXTURE[1], "the server browser's map picture, whole (2:1)"),
     ('MENU_DISABLED_TEXT', '0x' + DISABLED_TEXT[1:].upper(), "a disabled chip's caption (RGB)"),

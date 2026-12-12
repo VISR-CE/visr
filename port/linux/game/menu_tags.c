@@ -431,6 +431,7 @@ static char const *const port_function_names[] =
 	"port lobby preview join",
 	"port browser join big confirm", "port browser join big back",
 	"port browser rows up", "port browser rows down", "port browser detail left",
+	"port browser rows left", "port browser rows right",
 	"port browser filters reset", "port browser filters open", "port browser ip open", "port browser create",
 	"port setup edit",
 	"port map list back",
