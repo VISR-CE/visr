@@ -206,14 +206,14 @@
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_list_hint" type="text" width="222" height="66" font="ui\large_ui" color="#FF2896FF" text="Select CREATE to start your own game." text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_list_hint.text" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/join_game_items_list" type="column_list" width="294" height="421" visible_rows="6" flags="pass_unhandled_to_focused_child">
 		<data input="gamespy screen update" />
-		<on event="up" run="port browser rows up" />
-		<on event="stick_up" run="port browser rows up" />
-		<on event="down" run="port browser rows down" />
-		<on event="stick_down" run="port browser rows down" />
-		<on event="left" run="port browser rows left" />
-		<on event="stick_left" run="port browser rows left" />
-		<on event="right" run="port browser rows right" />
-		<on event="stick_right" run="port browser rows right" />
+		<on event="up" run="port list detail rows up" />
+		<on event="stick_up" run="port list detail rows up" />
+		<on event="down" run="port list detail rows down" />
+		<on event="stick_down" run="port list detail rows down" />
+		<on event="left" run="port list detail rows left" />
+		<on event="stick_left" run="port list detail rows left" />
+		<on event="right" run="port list detail rows right" />
+		<on event="stick_right" run="port list detail rows right" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_1" x="24" y="114" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_2" x="24" y="160" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_3" x="24" y="206" />
@@ -310,8 +310,8 @@
 	</bitmap>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail" type="column_list" left="304" top="114" width="312" height="273" flags="pass_unhandled_to_focused_child" panel="detail">
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_content" />
-		<on event="left" run="port browser detail left" />
-		<on event="stick_left" run="port browser detail left" />
+		<on event="left" run="port list detail detail left" />
+		<on event="stick_left" run="port list detail detail left" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_status" x="316" y="217" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_content" left="304" top="114" width="312" height="273" flags="no_focused_child">

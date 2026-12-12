@@ -91,7 +91,6 @@ static boolean browser_item_usable(struct widget_instance *w) { (void)w; return 
 static boolean browser_filters_returning;
 static int filter_opens, filter_focuses;
 static void browser_filters_focus(struct widget_instance *w) { (void)w; filter_focuses++; }
-static void browser_focus(struct widget_instance *w) { (void)w; }
 static void focus_chain(struct widget_instance *w) { (void)w; }
 static boolean ui_widget_port_browse(struct widget_instance *w, struct event_record *e, boolean *d) { (void)w; (void)e; (void)d; return 1; }
 
@@ -116,10 +115,11 @@ static struct widget_instance *ui_widget_port_active_screen(short p) { (void)p; 
 static struct widget_instance *named(struct widget_instance *w, char const *name, int n) { (void)w; (void)n; return !xbox_look && !strcmp(name,"join_game_button_join") ? &join_button : NULL; }
 static short browser_row_index(struct widget_instance *w) { return w->row; }
 /* the browser's kind, cut to its open: the row is the harness widget's own number */
-struct list_detail_kind { boolean (*open)(struct widget_instance *, short, short, boolean *, boolean); };
+struct list_detail_kind { char const *list_name; boolean (*open)(struct widget_instance *, short, short, boolean *, boolean); };
 static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row, boolean *widget_deleted,
     boolean confirmed);
-static struct list_detail_kind const browser_kind = { .open = lobby_browser_select };
+static struct list_detail_kind const browser_kind = { .list_name = "join_game_items_list", .open = lobby_browser_select };
+static void list_detail_focus(struct list_detail_kind const *kind, struct widget_instance *list) { (void)kind; (void)list; }
 static boolean list_detail_open(struct list_detail_kind const *kind, struct widget_instance *w, short c, boolean *d,
     boolean confirmed) { return kind->open(w, c, browser_row_index(w), d, confirmed); }
 int p2p_lobby_games(struct p2p_listing *out, int max) { assert(available_count<=max); memcpy(out, available, sizeof(available)); return available_count; }

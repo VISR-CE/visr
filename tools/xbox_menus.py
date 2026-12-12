@@ -1769,8 +1769,17 @@ def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=Non
     return places
 
 
+# The folder of the list-and-detail screens' bitmaps (their art is under xbox/art/browser/): every list-and-detail
+# kind's rows, joints and panel art are named under it.
+LIST_DETAIL_ART = 'xbox/browser/'
+
+# The events every list-and-detail screen's rows and detail panel send; the port finds the screen's kind
+# (menu_functions.c's list_detail_event), so no event names a kind.
+LIST_DETAIL_EVENT = 'port list detail '
+
+
 def browser_bitmap(root, name, width, height, frames):
-    bitmap = ET.SubElement(root, 'bitmap', name='xbox/browser/' + name)
+    bitmap = ET.SubElement(root, 'bitmap', name=LIST_DETAIL_ART + name)
     for filename in frames:
         ET.SubElement(bitmap, 'frame', png='xbox/art/browser/' + filename + '.png',
                       width=str(width), height=str(height))
@@ -1842,10 +1851,11 @@ def list_detail_layout(root, base, originals, spec, drawn):
     ``screen``  the screen widget: ``leaf``, ``events`` (each a function's name, or the handler's attributes), the
                 ``header`` it places and the ``actions`` container's leaf
     ``art``     the screen's own art, ``(name, width, height, frames)``
-    ``list``    the rows: ``leaf``, ``data``, the ``up``, ``down``, ``left``, ``right`` and ``select`` functions and the ``cells`` of a row
+    ``list``    the rows: ``leaf``, ``data``, the ``select`` function and the ``cells`` of a row (up, down, left and right
+                are the kind's: the generic ``LIST_DETAIL_EVENT`` events)
                 (the rows' names are the kind's, ``menu_geometry.list_detail_row_names``)
     ``chips``   the kind (``menu_geometry.LIST_DETAIL_CHIP_GROUPS``, ``LIST_DETAIL_ROW_STEMS``), the ``filter`` function of
-                its chip row's action and the ``detail_left`` function of its panel
+                its chip row's action
     ``empty``   the empty list's ``hint`` and, when the reason is always the same, its ``status`` (otherwise the port
                 writes the reason above the hint)
     ``detail``  the panel's lines, in drawing order: ``picture``, ``image`` or ``text``
@@ -1905,15 +1915,14 @@ def list_detail_layout(root, base, originals, spec, drawn):
                   visible_rows=g.LIST_DETAIL_ROWS, flags='pass_unhandled_to_focused_child')
     ET.SubElement(rows, 'data', input=rows_spec['data'])
     # (a row has no left or right of its own, so in the list they choose the tab before or after: the kind's own step)
-    for event, run in (('up', rows_spec['up']), ('stick_up', rows_spec['up']),
-                       ('down', rows_spec['down']), ('stick_down', rows_spec['down']),
-                       ('left', rows_spec['left']), ('stick_left', rows_spec['left']),
-                       ('right', rows_spec['right']), ('stick_right', rows_spec['right'])):
+    for event, run in ((event, LIST_DETAIL_EVENT + 'rows ' + direction)
+                       for direction in ('up', 'down', 'left', 'right')
+                       for event in (direction, 'stick_' + direction)):
         ET.SubElement(rows, 'on', event=event, run=run)
     for index, leaf in enumerate(g.list_detail_row_names(chips_spec['kind'])):
         child(rows, base + '/' + leaf, x=g.LIST_DETAIL_LIST_X, y=g.LIST_DETAIL_PANEL_TOP + index * g.LIST_DETAIL_ROW_PITCH)
         row = widget(root, base + '/' + leaf, width=g.LIST_DETAIL_TAB_REACH, height=g.LIST_DETAIL_ROW_HEIGHT,
-                     bitmap='xbox/browser/c_row', color='#FFFFFF')
+                     bitmap=LIST_DETAIL_ART + 'c_row', color='#FFFFFF')
         ET.SubElement(row, 'on', event='a', run=rows_spec['select'])
         ET.SubElement(row, 'on', event='start', run=rows_spec['select'])
         for cell in rows_spec['cells']:
@@ -1926,17 +1935,17 @@ def list_detail_layout(root, base, originals, spec, drawn):
             if 'align' in cell:
                 attributes['align'] = cell['align']
         if 'art' in cell:
-            attributes['bitmap'] = 'xbox/browser/' + cell['art']
+            attributes['bitmap'] = LIST_DETAIL_ART + cell['art']
         widget(root, row_name + '_' + cell['leaf'], **attributes)
     for name in JOINTS:
         widget(root, prefix + '_joint_' + name, left=g.LIST_DETAIL_LIST_X, top=g.LIST_DETAIL_PANEL_TOP,
-               width=g.LIST_DETAIL_JOINT_WIDTH, height=g.LIST_DETAIL_PANEL_HEIGHT, bitmap='xbox/browser/joint_' + name)
+               width=g.LIST_DETAIL_JOINT_WIDTH, height=g.LIST_DETAIL_PANEL_HEIGHT, bitmap=LIST_DETAIL_ART + 'joint_' + name)
         draw('joint_' + name, g.LIST_DETAIL_JOINT_WIDTH, g.LIST_DETAIL_PANEL_HEIGHT, ['joint__' + name])
     detail = widget(root, prefix + '_detail', type='column_list', left=g.LIST_DETAIL_PANEL_LEFT, top=g.LIST_DETAIL_PANEL_TOP,
                     width=g.LIST_DETAIL_PANEL_WIDTH, height=g.LIST_DETAIL_PANEL_HEIGHT,
                     flags='pass_unhandled_to_focused_child', panel='detail')
     for event in ('left', 'stick_left'):
-        ET.SubElement(detail, 'on', event=event, run=chips_spec['detail_left'])
+        ET.SubElement(detail, 'on', event=event, run=LIST_DETAIL_EVENT + 'detail left')
     # A content container breaks focus inheritance so descriptive colors stay blue.
     content = widget(root, prefix + '_detail_content', left=g.LIST_DETAIL_PANEL_LEFT, top=g.LIST_DETAIL_PANEL_TOP,
                      width=g.LIST_DETAIL_PANEL_WIDTH, height=g.LIST_DETAIL_PANEL_HEIGHT,
@@ -1946,14 +1955,14 @@ def list_detail_layout(root, base, originals, spec, drawn):
         name = base + '/' + line['leaf']
         if line['kind'] == 'picture':
             # the preview: the 2:1 picture whole, its stock frames from the disc's own map pictures
-            map_picture(root, content, name, 'xbox/browser/' + line['art'], line['source'], line['count'],
+            map_picture(root, content, name, LIST_DETAIL_ART + line['art'], line['source'], line['count'],
                         line.get('last', line['count'] - 1), g.BROWSER_PREVIEW_X, g.BROWSER_PREVIEW_Y,
                         g.BROWSER_PREVIEW_WIDTH, g.BROWSER_PREVIEW_HEIGHT)
             continue
         # (a line outside the content container can take focus: the panel's scrolling text)
         child(detail if line.get('outside') else content, name, x=line['x'], y=line['y'])
         if line['kind'] == 'image':
-            widget(root, name, width=line['width'], height=line['height'], bitmap='xbox/browser/' + line['art'])
+            widget(root, name, width=line['width'], height=line['height'], bitmap=LIST_DETAIL_ART + line['art'])
             continue
         item = widget(root, name, type='text', width=line['width'], height=line['height'],
                       font='ui\\' + line['font'] + '_ui', color=line['color'])
@@ -2008,8 +2017,7 @@ def browser_layout(root, widgets, bitmaps, drawn):
              ('badge', g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, ['badge__0', 'badge__1']),
              ('lock', g.BROWSER_LOCK_WIDTH, g.BROWSER_LOCK_HEIGHT, ['lock'])),
         list=dict(leaf='join_game_items_list', data='gamespy screen update',
-                  up='port browser rows up', down='port browser rows down',
-                  left='port browser rows left', right='port browser rows right', select='gamespy select item',
+                  select='gamespy select item',
                   cells=(dict(leaf='type', x=6, y=5, width=g.BROWSER_ICON_SIZE, height=g.BROWSER_ICON_SIZE,
                               art='gametype'),
                          dict(leaf='server_name', x=48, y=3, width=168, height=24, font='large', color=g.TEXT_WHITE),
@@ -2018,7 +2026,7 @@ def browser_layout(root, widgets, bitmaps, drawn):
                               art='gauge'),
                          dict(leaf='players', x=222, y=11, width=g.BROWSER_GAUGE_SIZE, height=18, font='small',
                               color=g.TEXT_WHITE, align='center'))),
-        chips=dict(kind='browser', filter='port browser filters open', detail_left='port browser detail left'),
+        chips=dict(kind='browser', filter='port browser filters open'),
         empty=dict(hint='Select CREATE to start your own game.'),
         detail=[
             # The Xbox has thirteen map pictures, then its unknown-map picture.

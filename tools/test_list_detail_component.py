@@ -2,15 +2,21 @@
 and the `list_detail_*` functions do the rest. Bug class guarded here: a screen growing its own copy of what the component
 does (a second focus path, a row found by its name), and a hook declared on the kind that nothing reads or that a kind
 leaves unset."""
+from functools import lru_cache
 from pathlib import Path
 import re
 
+import pytest
+
 import menu_geometry
+import xbox_menus
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 MENU = "port/linux/game/menu_functions.c"
 SOURCE = (ROOT / MENU).read_text()
+TAGS = (ROOT / "port/linux/game/menu_tags.c").read_text()
+SCREEN_STEM = "main_menu.multiplayer_type_select."
 
 
 def _kind_members():
@@ -26,7 +32,7 @@ def _kind_members():
 def _kinds():
     """Each `struct list_detail_kind` table in the file: its name and its initializer. (A new kind marks its tables as a
     region and is read here; test_every_table_of_the_kind_is_in_a_region fails until it is.)"""
-    tables = probe_source.region(MENU, "list_detail_kinds_browser")
+    tables = probe_source.region(MENU, "list_detail_kinds")
     found, name, members = [], None, []
     for line in probe_source.mask(tables, strings=False).splitlines():
         if line.endswith(" ="):
@@ -46,15 +52,6 @@ def test_every_table_of_the_kind_is_in_a_region():
     assert len(tables) == len(set(tables)) == len(defined)
 
 
-def test_the_browser_has_no_focus_path_of_its_own():
-    # The browser's focus is the component's: no branch for a browser without tabs, and no row found by its name.
-    body = probe_source.body_in(SOURCE, "browser_focus", MENU)
-    statements = [line.strip() for line in probe_source.mask(body, strings=False).splitlines() if line.strip()]
-    assert statements == ["list_detail_focus(&browser_kind, list);"], statements
-    # The comment that described the retired table's rows went with its focus path.
-    assert "PC version's 15" not in SOURCE
-
-
 def test_no_list_detail_row_is_found_by_a_name_written_out():
     # A row is one the kind declares (its `row_names`, from the generator): no row's name is spelled in the code.
     declared = {name for kind in menu_geometry.LIST_DETAIL_ROW_STEMS for name in menu_geometry.list_detail_row_names(kind)}
@@ -66,7 +63,7 @@ def test_no_list_detail_row_is_found_by_a_name_written_out():
 
 def test_every_member_of_the_kind_is_read_and_every_kind_sets_it():
     members, hooks = _kind_members()
-    assert {"row_fill", "detail", "bar", "open", "tab_count_read", "row_unavailable"} <= set(hooks)
+    assert {"row_fill", "detail", "bar", "open", "row_unavailable"} <= set(hooks)
     code = probe_source.mask(SOURCE)
     unread = [name for name in members if not re.search(rf"(?:kind->|_kind\.){name}\b", code)]
     assert not unread, f"members of struct list_detail_kind that nothing reads: {unread}"
@@ -101,3 +98,41 @@ def test_every_declared_joint_is_a_widget_of_a_shipped_screen():
         missing = [name for name in names if f'/{name}"' not in shipped]
         assert not missing, f"{macro} names widgets no shipped screen has: {missing}"
         assert f"{{ {macro} }}" in SOURCE, f"{macro} is not read by the menus"
+
+
+@lru_cache(maxsize=None)
+def _built():
+    return xbox_menus.build()
+
+
+@pytest.mark.parametrize("kind", sorted(menu_geometry.LIST_DETAIL_LISTS))
+def test_every_kind_is_wired_through_the_generic_events(kind):
+    # Each kind's screen sends the component's own events, so no kind needs an event (or a C branch) of its own.
+    folder, list_leaf, _ = menu_geometry.LIST_DETAIL_LISTS[kind]
+    root = _built()[f"{SCREEN_STEM}{folder}.xml"]
+    widgets = {w.get("name"): w for w in root.iter("widget")}
+    base = f"xbox/{xbox_menus.MP}/{folder}"
+    runs = {on.get("event"): on.get("run") for on in widgets[f"{base}/{list_leaf}"].findall("on")}
+    for direction in ("up", "down", "left", "right"):
+        for event in (direction, "stick_" + direction):
+            assert runs.get(event) == f"{xbox_menus.LIST_DETAIL_EVENT}rows {direction}", (kind, event, runs)
+    detail = [w for w in widgets.values() if w.get("panel") == "detail"]
+    assert len(detail) == 1, (kind, [w.get("name") for w in detail])
+    assert {on.get("event"): on.get("run") for on in detail[0].findall("on")} == {
+        event: f"{xbox_menus.LIST_DETAIL_EVENT}detail left" for event in ("left", "stick_left")}
+    for leaf in menu_geometry.list_detail_row_names(kind):
+        events = {on.get("event") for on in widgets[f"{base}/{leaf}"].findall("on")}
+        assert {"a", "start"} <= events, (kind, leaf, events)
+    if kind in menu_geometry.LIST_DETAIL_SHIPPED:
+        # (the engine finds the kind by its list: a shipped kind has a table in list_detail_kinds[])
+        tables = probe_source.region(MENU, "list_detail_kinds")
+        assert f'.list_name = "{list_leaf}",' in tables, kind
+
+
+def test_the_generic_events_are_the_only_list_detail_events():
+    # The engine registers and dispatches the generator's event names, and no kind keeps per-kind row or detail events.
+    assert f'#define LIST_DETAIL_EVENT "{xbox_menus.LIST_DETAIL_EVENT}"' in SOURCE
+    for suffix in ("rows up", "rows down", "rows left", "rows right", "detail left"):
+        assert f'"{xbox_menus.LIST_DETAIL_EVENT}{suffix}"' in TAGS, suffix
+    for text in (SOURCE, TAGS):
+        assert not re.search(r'"port (?!list detail )\w+ (?:rows|detail) ', text), "a kind's own row or detail event"

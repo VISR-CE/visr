@@ -41,7 +41,7 @@ int main(void)
 	struct widget_instance cell = { .name = "server_item_type", .parent = &row };
 	struct widget_instance outside = { .name = "profile_name" };
 	float red, green, blue;
-	assert(!ui_widget_port_browser_row_unavailable(&outside));
+	assert(!ui_widget_port_row_unavailable(&outside));
 	render_tint(&cell, &red, &green, &blue);
 	assert(red == 0.1f && green == 0.3f && blue == 0.8f);
 	multiplayer.mode = _multiplayer_mode_server_browser;
@@ -55,25 +55,25 @@ int main(void)
 
 		memset(listing, 0, sizeof(*listing));
 		listing->open = 1; listing->network_version = HALO_PORT_NETWORK_VERSION;
-		assert(!ui_widget_port_browser_row_unavailable(&cell));
+		assert(!ui_widget_port_row_unavailable(&cell));
 		listing->network_version = HALO_PORT_NETWORK_VERSION + 20;
-		assert(ui_widget_port_browser_row_unavailable(&cell));
+		assert(ui_widget_port_row_unavailable(&cell));
 		listing->network_version = 0;
-		assert(!ui_widget_port_browser_row_unavailable(&cell));
+		assert(!ui_widget_port_row_unavailable(&cell));
 		listing->network_version = HALO_PORT_NETWORK_VERSION;
 		for (unsigned k = 0; k <= 255; k++)
 		{
 			listing->kind = (unsigned char)k;
-			assert(ui_widget_port_browser_row_unavailable(&cell) == (halo_network_kind_reason(k) != NULL));
+			assert(ui_widget_port_row_unavailable(&cell) == (halo_network_kind_reason(k) != NULL));
 		}
 		listing->kind = 0;
-		online = 0; assert(!ui_widget_port_browser_row_unavailable(&cell)); online = 1;
-		listing->failed = 1; assert(!ui_widget_port_browser_row_unavailable(&cell)); listing->failed = 0;
-		listing->open = 0; assert(!ui_widget_port_browser_row_unavailable(&cell)); listing->open = 1;
+		online = 0; assert(!ui_widget_port_row_unavailable(&cell)); online = 1;
+		listing->failed = 1; assert(!ui_widget_port_row_unavailable(&cell)); listing->failed = 0;
+		listing->open = 0; assert(!ui_widget_port_row_unavailable(&cell)); listing->open = 1;
 		listing->from_delta = 1; listing->kind = 3;
-		assert(ui_widget_port_browser_row_unavailable(&cell));
+		assert(ui_widget_port_row_unavailable(&cell));
 		listing->kind = 0;
-		assert(!ui_widget_port_browser_row_unavailable(&cell));
+		assert(!ui_widget_port_row_unavailable(&cell));
 	}
 	puts("PASS: the internet browser's gray unavailable rows");
 	return 0;

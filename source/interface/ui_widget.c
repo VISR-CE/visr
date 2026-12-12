@@ -1413,9 +1413,9 @@ boolean pc_menu_patch_list_index(
 	long list_tag,
 	long row_tag,
 	short *description);
-/* port: unavailable browser rows stay focusable for their reason text
+/* port: unavailable list-and-detail rows stay focusable for their reason text
 (port/linux/game/menu_functions.c), and draw in gray. */
-boolean ui_widget_port_browser_row_unavailable(
+boolean ui_widget_port_row_unavailable(
 	struct widget_instance *widget);
 /* port: a chip row's member that a controller's or a keyboard's left and right pass over (a dead group's tab), and
 whether the focus ends on a tab already selected in its group, whose A does nothing (menu_functions.c, the rules
@@ -6536,7 +6536,7 @@ static void widget_instance_render_text_box(
 		}
 	}
 	/* port: unsupported modes and incompatible versions in the browser. */
-	if (ui_widget_port_browser_row_unavailable(widget))
+	if (ui_widget_port_row_unavailable(widget))
 		color.red = color.green = color.blue = 0.5f;
 	/* port: a disabled chip's caption (a chip row's member, halo_menu_meta.h), in the disabled rows' gray */
 	if (widget->parent && widget->parent->disabled && pc_menu_meta(widget->parent->definition_tag_index)->chip)

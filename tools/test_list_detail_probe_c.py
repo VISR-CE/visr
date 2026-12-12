@@ -102,8 +102,12 @@ static struct list_detail_state state;
 static short entries, kept = NONE; /* how many the read finds, and the entry it keeps chosen (NONE: it keeps none) */
 static short filled[LIST_DETAIL_MAXIMUM_ROWS], opened_row, asked_unavailable;
 #define WINDOW NUMBEROF(row_names)
+static short tab_entries = 7; /* what the read counts for every tab */
 static short probe_read(void)
 {
+    int tab;
+    for (tab = 0; tab < LIST_DETAIL_MAXIMUM_TABS; tab++)
+        state.tab_counts[tab] = tab_entries;
     if (kept != NONE && kept < entries)
     {
         state.chosen = kept;
@@ -111,8 +115,6 @@ static short probe_read(void)
     }
     return entries;
 }
-static short tab_entries = 7;
-static short probe_tab_count(short tab) { (void)tab; return tab_entries; }
 static void probe_row_fill(struct widget_instance *row, short index)
 {
     int place;
@@ -135,7 +137,7 @@ static struct list_detail_kind const kind = {
     .list_name = LIST_NAME, .row_names = row_names, .row_count = NUMBEROF(row_names),
     .chips = &chip_state, .chip_owner = &chip_owner, .tab_setting = "the tab", .tab_values = tab_values,
     .tab_count = TAB_COUNT, .state = &state, .read = probe_read,
-    .tab_count_read = probe_tab_count, .row_fill = probe_row_fill, .row_unavailable = probe_row_unavailable,
+    .joint_names = joint_names, .row_fill = probe_row_fill, .row_unavailable = probe_row_unavailable,
     .detail = probe_detail, .bar = probe_bar, .open = probe_open,
 };
 
@@ -349,7 +351,7 @@ int main(void)
     assert(screen.focused_child == the_tabs && the_tabs->focused_child == &tabs[1]);
     assert(!chip_row_leave(the_tabs) && screen.focused_child == the_tabs);
     assert(chip_row_holding(&tabs[1]) == the_tabs && chip_row_holding(the_list) == NULL);
-    assert(chip_row_of(&screen) == the_tabs);
+    assert(chip_row_above(&screen, the_list) == the_tabs);
     list_detail_rows_navigation(&kind, the_list, TRUE);
     update();
     assert(state.chosen == 0 && state.first == 0);
@@ -477,6 +479,11 @@ int main(void)
         list_detail_joint_show(&screen, joint_names, WINDOW, (short)step);
         assert(joint_shown() == (step >= 0 && step < WINDOW ? step : WINDOW));
     }
+
+    /* a new browsing session: nothing found, the window at the top, nothing chosen, no tab counted */
+    state.count = 5; state.first = 2; state.chosen = 3; state.tab_counts[1] = 4;
+    list_detail_reset(&kind);
+    assert(!state.count && !state.first && !state.chosen && !state.tab_counts[1]);
     puts("ok");
     return 0;
 }

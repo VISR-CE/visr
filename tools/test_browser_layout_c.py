@@ -464,7 +464,6 @@ def test_detail_panel_pills_and_connect_line_follow_the_chosen_game(tmp_path):
         "static void browser_listing_subtitle(",
         "static void browser_detail_gametype_set(",
         "static void list_detail_joint_show(",
-        "static void browser_joint_show(",
         "static void browser_c_detail_update(struct widget_instance *list, wchar_t const *status)\n{",
         "static void browser_bar_update(struct widget_instance *list)\n{",
     )
@@ -475,7 +474,10 @@ def test_detail_panel_pills_and_connect_line_follow_the_chosen_game(tmp_path):
     production = join_enum + phrases + "\n".join(function(source, signature) for signature in signatures)
     # The panel and the bar are updated together, in this order (`list_detail_panels_update`).
     production += ("\nstatic void panel_update(struct widget_instance *list)\n"
-                   "{ browser_c_detail_update(list, L\"\"); browser_bar_update(list); }\n")
+                   "{ list_detail_joint_show(&screen, browser_joint_names, MENU_LIST_DETAIL_ROWS,\n"
+                   "\tbrowser_list.chosen >= 0 && browser_list.chosen < browser_list.count\n"
+                   "\t? (short)(browser_list.chosen - browser_list.first) : NONE);\n"
+                   "  browser_c_detail_update(list, L\"\"); browser_bar_update(list); }\n")
     harness = r'''
 #define HALO_IOS 1
 #include <assert.h>

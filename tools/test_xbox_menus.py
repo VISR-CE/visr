@@ -408,8 +408,8 @@ def test_browser_actions_are_a_bar_and_the_list_takes_only_its_own_keys():
         *[f'browser_joint_{row}' for row in range(6)], 'browser_joint_none',
         'browser_detail', 'browser_chips', 'join_game_items_list']  # (the joined panel outline first, then the text)
     rows = widgets['join_game_items_list']
-    assert rows.find('on[@event="up"][@run="port browser rows up"]') is not None
-    assert rows.find('on[@event="down"][@run="port browser rows down"]') is not None
+    assert rows.find('on[@event="up"][@run="port list detail rows up"]') is not None
+    assert rows.find('on[@event="down"][@run="port list detail rows down"]') is not None
     assert widgets['browser_chips'].find('on[@event="down"][@run="port chip row leave"]') is not None
 
 
@@ -2987,12 +2987,13 @@ def test_every_dialog_legend_label_fits_its_standard_slot_in_every_input_family(
 
 def test_browser_is_told_apart_from_the_legacy_table_in_one_place():
     """Bug class: layout detection by probing for a widget name, written out in every function that needed the answer
-    (nine copies, one a string literal of the other screen's path). One lookup, `browser_chips` (the screen's chip
-    row, by the menus' data), answers it, and the server browser's update carries none of the legacy table's sort,
-    filter, paging or ticker code."""
+    (nine copies, one a string literal of the other screen's path). One lookup, `list_detail_kind_of` (the screen's
+    name against each kind's list name), answers it, and the server browser's update carries none of the legacy
+    table's sort, filter, paging or ticker code."""
     source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
     from probekit import source as probe_source
-    probe_source.assert_reaches(ROOT / 'port/linux/game/menu_functions.c', 'browser_chips', 'chip_row_of(', depth=0)
+    assert 'browser_chips' not in source and 'chip_row_of' not in source
+    probe_source.assert_reaches(ROOT / 'port/linux/game/menu_functions.c', 'list_detail_kind_of', 'list_name', depth=0)
     assert 'layout_c' not in source.split('static void lobby_browser_update(', 1)[1].split('\nstatic ', 1)[0]
     for dead in ('browser_sort_headers', 'browser_headers_usable', 'browser_header_select', 'browser_filters_button_update',
                  'browser_filters_changed', 'browser_listing_region', 'server_kind_text'):

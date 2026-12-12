@@ -4251,22 +4251,6 @@ static struct widget_instance *chip_row_above(struct widget_instance *screen, st
 	return NULL;
 }
 
-/* the screen's first chip row (the top one), else NULL */
-static struct widget_instance *chip_row_of(struct widget_instance *widget)
-{
-	struct widget_instance *child, *found;
-
-	for (child = widget ? widget->child : NULL; child; child = child->next)
-	{
-		if (chip_row_is(child))
-			return child;
-		found = chip_row_of(child);
-		if (found)
-			return found;
-	}
-	return NULL;
-}
-
 static boolean chip_row_enter(struct widget_instance *row);
 static boolean chip_row_leave(struct widget_instance *row);
 
@@ -4504,6 +4488,8 @@ struct list_detail_kind
 	char const *list_name; /* the list's widget */
 	char const *const *row_names; /* the list's rows, in window order, as the generator declares them (menu_geometry.h) */
 	short row_count;
+	/* the outlines that join the detail panel to a row: one for each row, then the panel's alone (menu_geometry.h) */
+	char const *const *joint_names;
 	/* the tabs: the one group of the screen's chip row (its state and what answers it), left to right */
 	struct halo_ui_chip_row *chips;
 	struct chip_owner const *chip_owner;
@@ -4511,8 +4497,9 @@ struct list_detail_kind
 	char const *const *tab_values;
 	short tab_count;
 	struct list_detail_state *state;
-	short (*read)(void); /* filters and sorts the entries again; returns their count */
-	short (*tab_count_read)(short tab); /* how many entries the tab would show */
+	/* filters and sorts the entries again, counting what each tab would show into the state's tab_counts; returns the
+	count */
+	short (*read)(void);
 	void (*row_fill)(struct widget_instance *row, short index); /* a shown row's cells, from the entry at this index */
 	boolean (*row_unavailable)(short index); /* whether the entry's row is drawn dimmed */
 	/* the detail panel from the chosen entry; with none chosen, the status line shown in the list's place */
@@ -4631,7 +4618,7 @@ static void list_detail_tabs_update(struct list_detail_kind const *kind, struct 
 	kind->chips->group[0].selected = list_detail_tab(kind);
 	/* (the generator left the caption room for a count no larger than this, whatever the kind can hold) */
 	for (index = 0; index < NUMBEROF(counts); index++)
-		counts[index] = index < kind->tab_count ? MIN(kind->tab_count_read(index), HALO_UI_CHIP_COUNT_MAX) : NONE;
+		counts[index] = index < kind->tab_count ? MIN(kind->state->tab_counts[index], HALO_UI_CHIP_COUNT_MAX) : NONE;
 	chip_row_update(chips, kind->chips, kind->chip_owner, counts);
 }
 
@@ -4807,14 +4794,25 @@ static void list_detail_joint_show(struct widget_instance *screen, char const *c
 		visible_set(named(screen, names[index], 0), index == row);
 }
 
-/* Everything beside the rows, once they are filled: the detail panel, the bar, the tabs, and the list's focus. */
+/* Everything beside the rows, once they are filled: the detail panel and its joint to the chosen row, the bar, the tabs,
+and the list's focus. */
 static void list_detail_panels_update(struct list_detail_kind const *kind, struct widget_instance *list,
 	wchar_t const *status)
 {
+	struct list_detail_state const *state = kind->state;
+
+	list_detail_joint_show(screen_of(list), kind->joint_names, kind->row_count,
+		state->chosen >= 0 && state->chosen < state->count ? (short)(state->chosen - state->first) : NONE);
 	kind->detail(list, status);
 	kind->bar(list);
 	list_detail_tabs_update(kind, list);
 	list_detail_focus(kind, list);
+}
+
+/* A new browsing session: nothing found, the window at the top, nothing chosen or hidden, no tab counted. */
+static void list_detail_reset(struct list_detail_kind const *kind)
+{
+	memset(kind->state, 0, sizeof(*kind->state));
 }
 
 /* Whether the kind draws this row of its list dimmed: the entry the row shows decides. */
@@ -4839,7 +4837,6 @@ static boolean list_detail_open(struct list_detail_kind const *kind, struct widg
 static struct list_detail_state browser_list;
 
 static short browser_games_reread(void);
-static short browser_tab_count(short tab);
 static void browser_row_fill(struct widget_instance *row, short index);
 static boolean browser_row_blocked(short index);
 static void browser_c_detail_update(struct widget_instance *list, wchar_t const *status);
@@ -4853,13 +4850,32 @@ static char const *const browser_joint_names[] = { MENU_BROWSER_JOINTS };
 static char const *const browser_tab_values[] = { MENU_BROWSER_FILTER_GAMES_VALUES };
 /* probe-region-end: browser_tabs */
 
-/* probe-region: list_detail_kinds_browser */
-static boolean browser_chip_content_focus(struct widget_instance *row, struct widget_instance *list);
-static void browser_chip_chosen(struct widget_instance *row, int group, int tab);
+/* probe-region: list_detail_kinds */
+static struct list_detail_kind const *list_detail_kind_of(struct widget_instance *widget);
 
-static struct chip_owner const browser_chip_owner = { browser_chip_chosen, browser_chip_content_focus };
-/* (one group of the three type tabs, all enabled, and FILTER) */
-static struct halo_ui_chip_row browser_chip_state = { 1, { { 3, 0, 7u } }, 1, 1u, -1, 0u };
+/* A kind's tabs answer through the kind on their screen. */
+static void list_detail_chip_chosen(struct widget_instance *row, int group, int tab)
+{
+	struct list_detail_kind const *kind = list_detail_kind_of(row);
+
+	(void)group;
+	if (kind)
+		list_detail_tab_chosen(kind, row, tab);
+}
+
+static boolean list_detail_chip_content_focus(struct widget_instance *row, struct widget_instance *list)
+{
+	struct list_detail_kind const *kind = list_detail_kind_of(row);
+
+	return kind && list_detail_content_focus(kind, list);
+}
+
+static struct chip_owner const list_detail_chip_owner = { list_detail_chip_chosen, list_detail_chip_content_focus };
+
+/* (one group of the type tabs, all enabled, and FILTER) */
+_Static_assert(NUMBEROF(browser_tab_values) <= LIST_DETAIL_MAXIMUM_TABS, "the browser has more tabs than a list holds");
+static struct halo_ui_chip_row browser_chip_state =
+	{ 1, { { NUMBEROF(browser_tab_values), 0, (1u << NUMBEROF(browser_tab_values)) - 1 } }, 1, 1u, -1, 0u };
 
 /* the server browser (layout C) */
 static struct list_detail_kind const browser_kind =
@@ -4867,26 +4883,55 @@ static struct list_detail_kind const browser_kind =
 	.list_name = "join_game_items_list",
 	.row_names = browser_row_names,
 	.row_count = NUMBEROF(browser_row_names),
+	.joint_names = browser_joint_names,
 	.chips = &browser_chip_state,
-	.chip_owner = &browser_chip_owner,
+	.chip_owner = &list_detail_chip_owner,
 	.tab_setting = MENU_BROWSER_FILTER_GAMES_SETTING,
 	.tab_values = browser_tab_values,
 	.tab_count = NUMBEROF(browser_tab_values),
 	.state = &browser_list,
 	.read = browser_games_reread,
-	.tab_count_read = browser_tab_count,
 	.row_fill = browser_row_fill,
 	.row_unavailable = browser_row_blocked,
 	.detail = browser_c_detail_update,
 	.bar = browser_bar_update,
 	.open = lobby_browser_select,
 };
-/* probe-region-end: list_detail_kinds_browser */
 
-static short browser_row_index(struct widget_instance *row)
+/* every list-and-detail screen */
+static struct list_detail_kind const *const list_detail_kinds[] = { &browser_kind };
+
+/* The kind whose list is on the widget's screen, else NULL: a screen holds at most one. */
+static struct list_detail_kind const *list_detail_kind_of(struct widget_instance *widget)
 {
-	return list_detail_row_index(&browser_kind, row);
+	struct widget_instance *screen = widget ? screen_of(widget) : NULL;
+	short index;
+
+	for (index = 0; screen && index < (short)NUMBEROF(list_detail_kinds); index++)
+		if (named(screen, list_detail_kinds[index]->list_name, 0))
+			return list_detail_kinds[index];
+	return NULL;
 }
+
+/* The events every list-detail screen's rows and detail panel send (the generator's list_detail_layout), for the kind of the
+screen they are on: "port list detail detail left", "port list detail rows up" (down, left, right) */
+#define LIST_DETAIL_EVENT "port list detail "
+
+static boolean list_detail_event(struct widget_instance *widget, char const *event)
+{
+	struct list_detail_kind const *kind = list_detail_kind_of(widget);
+
+	if (!kind)
+		return FALSE;
+	if (!strcmp(event, "detail left"))
+		return list_detail_detail_left(kind, widget);
+	if (!strcmp(event, "rows up") || !strcmp(event, "rows down"))
+		return list_detail_rows_navigation(kind, widget, !strcmp(event, "rows down"));
+	if (!strcmp(event, "rows left") || !strcmp(event, "rows right"))
+		return list_detail_rows_tab_step(kind, widget, !strcmp(event, "rows right"));
+	return FALSE;
+}
+/* probe-region-end: list_detail_kinds */
 
 /* a bar of buttons' focus, off one hidden: on its first one shown */
 static void focus_off_hidden(struct widget_instance *bar)
@@ -4928,24 +4973,12 @@ static boolean browser_layout_c(struct widget_instance *widget)
 	return panel_of(screen_of(widget), HALO_MENU_PANEL_DETAIL) != NULL;
 }
 
-/* the layout C server browser's chip row (its screen's first); NULL on every other screen */
-static struct widget_instance *browser_chips(struct widget_instance *widget)
-{
-	return browser_layout_c(widget) ? chip_row_of(screen_of(widget)) : NULL;
-}
-
 /* probe-region-end: browser panels */
 
 /* whether the browser's list's child can take focus (once visible) */
 static boolean browser_item_usable(struct widget_instance *child)
 {
-	return browser_row_index(child) != NONE || chip_row_is(child) || meta_of(child)->panel == HALO_MENU_PANEL_DETAIL;
-}
-
-/* the browser's focus and its rows' frames */
-static void browser_focus(struct widget_instance *list)
-{
-	list_detail_focus(&browser_kind, list);
+	return list_detail_row_index(&browser_kind, child) != NONE || chip_row_is(child) || meta_of(child)->panel == HALO_MENU_PANEL_DETAIL;
 }
 
 /* ui_widget_port_open replaces the browser. Keep its selection and browsing
@@ -5004,8 +5037,8 @@ static boolean browser_filters_returning;
 /* the chips' focus (back from the filters screen) */
 static void browser_filters_focus(struct widget_instance *list)
 {
-	if (list && browser_chips(list))
-		focus_chain(browser_chips(list));
+	if (list && list_detail_tabs(&browser_kind, list))
+		focus_chain(list_detail_tabs(&browser_kind, list));
 }
 
 /* (the server browser's: below) */
@@ -5028,14 +5061,14 @@ static boolean browser_initialize(struct widget_instance *screen, struct event_r
 	for (index = 0; index < NUMBEROF(unused); index++)
 		visible_set(named(screen, unused[index], 0), FALSE);
 	{
-		struct widget_instance *list = named(screen, "join_game_items_list", 0);
+		struct widget_instance *list = named(screen, browser_kind.list_name, 0);
 		struct widget_instance *child;
 
 		/* (only the games' rows and the buttons take focus: not the titles, nor the ticker) */
 		for (child = list ? list->child : NULL; child; child = child->next)
 			child->disabled = !browser_item_usable(child);
 		if (list)
-			browser_focus(list);
+			list_detail_focus(&browser_kind, list);
 	}
 	if (named(screen, "button_refresh_create_inter", 0))
 		focus_chain(named(screen, "button_refresh_create_inter", 0));
@@ -5043,7 +5076,7 @@ static boolean browser_initialize(struct widget_instance *screen, struct event_r
 	if (browser_filters_returning)
 	{
 		browser_filters_returning = FALSE;
-		browser_filters_focus(named(screen, "join_game_items_list", 0));
+		browser_filters_focus(named(screen, browser_kind.list_name, 0));
 		return ui_widget_port_browse(screen, event, widget_deleted);
 	}
 	if (!browser_join_big.returning)
@@ -5208,25 +5241,26 @@ static boolean browser_row_blocked(short index)
 	return browser_listing_blocked(&lobby_browser.games[index]);
 }
 
-/* Called by ui_widget.c for a row's text. Keep unavailable rows focusable
-so their version or unsupported-mode reason remains visible in the ticker. */
-boolean ui_widget_port_browser_row_unavailable(struct widget_instance *widget)
+/* Called by ui_widget.c for a row's text: whether the row is drawn dimmed. Unavailable rows stay focusable, so a
+list-and-detail row keeps its reason (another version, a mode this device cannot play) in the detail panel. */
+boolean ui_widget_port_row_unavailable(struct widget_instance *widget)
 {
+	short index;
+
 	for (; widget; widget = widget->parent)
 	{
 		if (internet_item_off(widget) || split_item_off(widget))
 			return TRUE;
-		if (widget->parent && !strcmp(widget->parent->name, browser_kind.list_name))
-			return list_detail_row_unavailable(&browser_kind, widget);
+		for (index = 0; widget->parent && index < (short)NUMBEROF(list_detail_kinds); index++)
+			if (!strcmp(widget->parent->name, list_detail_kinds[index]->list_name))
+				return list_detail_row_unavailable(list_detail_kinds[index], widget);
 	}
 	return FALSE;
 }
 
 static void lobby_browser_begin(void)
 {
-	browser_list.count = 0;
-	browser_list.first = 0;
-	browser_list.chosen = 0;
+	list_detail_reset(&browser_kind);
 	lobby_browser.shown = FALSE;
 	/* (going on with the join the password screen began) */
 	lobby_browser.joining = lobby_browser.password_joined;
@@ -5492,8 +5526,9 @@ static short browser_filter_and_sort(struct p2p_listing *games, short count, sho
 	{
 		if (browser_listing_other_filters(&games[read]))
 		{
-			browser_list.tab_counts[0]++;
-			browser_list.tab_counts[browser_listing_cooperative(&games[read]) ? 2 : 1]++;
+			browser_list.tab_counts[MENU_BROWSER_FILTER_GAMES_ALL]++;
+			browser_list.tab_counts[browser_listing_cooperative(&games[read]) ? MENU_BROWSER_FILTER_GAMES_COOP
+				: MENU_BROWSER_FILTER_GAMES_MULTIPLAYER]++;
 		}
 		if (browser_listing_in_chip(&games[read]))
 			in_chip++;
@@ -5649,18 +5684,6 @@ static struct advertised_game *lobby_browser_joined_game(void)
 	return NULL;
 }
 
-/* the focus on a game's row (0 to LIST_DETAIL_MAXIMUM_ROWS - 1) */
-static void lobby_browser_focus_row(struct widget_instance *list, short row)
-{
-	list_detail_focus_row(&browser_kind, list, row);
-}
-
-/* the games' rows the browser has, which it scrolls a window of */
-static short lobby_browser_rows(struct widget_instance *list)
-{
-	return list_detail_rows(&browser_kind, list);
-}
-
 static void browser_name_set(struct widget_instance *cell, wchar_t *text)
 {
 	ui_widget_port_text_ellipsize(cell, text, ROW_TEXT_LENGTH);
@@ -5669,11 +5692,6 @@ static void browser_name_set(struct widget_instance *cell, wchar_t *text)
 
 static void lobby_map_show(struct widget_instance *description, char const *map_name);
 
-
-static short browser_tab_count(short tab)
-{
-	return browser_list.tab_counts[tab];
-}
 
 /* The frame rate the device's profile targets in a variable workload, which is what multiplayer and online
 co-op run in, with the player's own display.frame_rate winning as it would in that game. "display" means one
@@ -5709,12 +5727,6 @@ static void browser_detail_gametype_set(struct widget_instance *detail, short fr
 		picture->animation.current_frame_index = frame;
 }
 
-/* The chosen game's tab and the detail panel are one outline: the joint of its row in the window, or the panel's alone. */
-static void browser_joint_show(struct widget_instance *screen, short row)
-{
-	list_detail_joint_show(screen, browser_joint_names, MENU_LIST_DETAIL_ROWS, row);
-}
-
 /* a listing's second line, in its row and in its detail panel alike: its type, then its map */
 static void browser_listing_subtitle(struct p2p_listing const *game, wchar_t *text, short size)
 {
@@ -5736,7 +5748,6 @@ static void browser_c_detail_update(struct widget_instance *list, wchar_t const 
 
 	if (!detail)
 		return;
-	browser_joint_show(screen, present ? browser_list.chosen - browser_list.first : NONE);
 	/* This color-preserving wrapper is display-only, not a column-list pointer target. */
 	child = named(detail, "browser_detail_content", 0);
 	if (child)
@@ -5861,13 +5872,6 @@ static void browser_bar_update(struct widget_instance *list)
 		browser_join_block(&lobby_browser.games[browser_list.chosen]) != _browser_join_ok || browser_join_under_way());
 }
 
-/* a type tab chosen: its games, from the first */
-static void browser_chip_chosen(struct widget_instance *row, int group, int tab)
-{
-	(void)group;
-	list_detail_tab_chosen(&browser_kind, row, tab);
-}
-
 
 /* A join that is ready presses its JOIN row: joining replaces widgets only in event dispatch, so the row takes the
 focus and a synthetic A goes to the controller that asked to join (one a local player holds; else player one's) */
@@ -5888,30 +5892,6 @@ static void browser_ready_post(struct widget_instance *list)
 	}
 	list_detail_ready_focus(&browser_kind, list);
 	join_press_post(list->focused_child, lobby_browser.controller);
-}
-
-/* Down from the chips: the chosen game's row; with no games the focus stays on the chips */
-static boolean browser_chip_content_focus(struct widget_instance *row, struct widget_instance *list)
-{
-	(void)row;
-	return list_detail_content_focus(&browser_kind, list);
-}
-
-/* Left from the detail panel: the chosen game, else (no games) the chips */
-static boolean browser_detail_left(struct widget_instance *widget)
-{
-	return list_detail_detail_left(&browser_kind, widget);
-}
-
-static boolean browser_rows_navigation(struct widget_instance *widget, boolean down)
-{
-	return list_detail_rows_navigation(&browser_kind, widget, down);
-}
-
-/* "port browser rows left", "port browser rows right" */
-static boolean browser_rows_tab_step(struct widget_instance *widget, boolean next)
-{
-	return list_detail_rows_tab_step(&browser_kind, widget, next);
 }
 
 
@@ -5943,14 +5923,6 @@ static boolean browser_filters_reset(struct widget_instance *widget)
 	return TRUE;
 }
 
-/* The first game found takes the focus. The row takes it through its parents too, unless the player already moved to the chips:
-setting only the list's child leaves the panel the screen starts on (the detail) the real focus, which no Down leaves, and
-browser_focus clears the row again. */
-static void browser_first_game_focus(struct widget_instance *list)
-{
-	list_detail_first_focus(&browser_kind, list);
-}
-
 /* a game's row: its name, its type and map (or that it is being joined), its type's icon, and its players */
 static void browser_row_fill(struct widget_instance *row, short index)
 {
@@ -5978,33 +5950,24 @@ static void browser_row_fill(struct widget_instance *row, short index)
 and the detail panel and controls. Only layout C has this list; no other screen's list reaches it. */
 static void lobby_browser_update(struct widget_instance *list)
 {
-	short focused = browser_row_index(list->focused_child);
 	wchar_t text[ROW_TEXT_LENGTH * 2];
 	unsigned long now = system_milliseconds();
-	short rows = lobby_browser_rows(list);
+	short rows = list_detail_rows(&browser_kind, list);
 
 	if (!browser_layout_c(list))
 		return;
-	browser_list.count = lobby_browser_games_read(lobby_browser.games);
-	browser_list.first = (short)PIN(browser_list.first, 0, MAX(0, browser_list.count - rows));
+	list_detail_window_update(&browser_kind, list);
 	/* (the first game found takes the focus from the buttons, which had it
 	while there were none) */
 	if (browser_list.count && !lobby_browser.shown)
 	{
-		struct widget_instance *first_row = named(list, browser_kind.row_names[0], 0);
-
 		lobby_browser.shown = TRUE;
-		if (first_row)
+		if (named(list, browser_kind.row_names[0], 0))
 		{
-			first_row->visible = TRUE;
-			browser_first_game_focus(list);
-			focused = 0;
+			list_detail_first_focus(&browser_kind, list);
+			browser_list.chosen = browser_list.first;
 		}
 	}
-	if (focused != NONE)
-		browser_list.chosen = (short)(browser_list.first + focused);
-	browser_list.chosen = (short)PIN(browser_list.chosen, 0, MAX(0, browser_list.count - 1));
-	list_detail_rows_fill(&browser_kind, list);
 	/* joining: once the host is reached, its game joined (by an A press, on
 	its row); given up after a while */
 	if (lobby_browser.ready && now - lobby_browser.ready_time > 3000 &&
@@ -6031,7 +5994,7 @@ static void lobby_browser_update(struct widget_instance *list)
 				if (!memcmp(lobby_browser.games[index].identifier, lobby_browser.identifier, 6) &&
 					index >= browser_list.first && index < browser_list.first + rows)
 				{
-					lobby_browser_focus_row(list, (short)(index - browser_list.first));
+					list_detail_focus_row(&browser_kind, list, (short)(index - browser_list.first));
 				}
 			}
 			lobby_browser.ready_time = now;
@@ -8646,16 +8609,8 @@ boolean pc_menu_event_function_invoke(
 			chip_row_leave(chip_row_holding(widget));
 			return TRUE;
 		}
-		else if (!strcmp(name, "port browser detail left"))
-			return browser_detail_left(widget);
-		else if (!strcmp(name, "port browser rows up"))
-			return browser_rows_navigation(widget, FALSE);
-		else if (!strcmp(name, "port browser rows down"))
-			return browser_rows_navigation(widget, TRUE);
-		else if (!strcmp(name, "port browser rows left"))
-			return browser_rows_tab_step(widget, FALSE);
-		else if (!strcmp(name, "port browser rows right"))
-			return browser_rows_tab_step(widget, TRUE);
+		else if (!strncmp(name, LIST_DETAIL_EVENT, sizeof(LIST_DETAIL_EVENT) - 1))
+			return list_detail_event(widget, name + sizeof(LIST_DETAIL_EVENT) - 1);
 		else if (!strcmp(name, "port browser filters reset"))
 			return browser_filters_reset(widget);
 		else if (!strcmp(name, "port browser filters open"))
