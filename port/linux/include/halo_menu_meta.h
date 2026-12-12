@@ -107,6 +107,10 @@ enum halo_menu_panel
 /* whether a focused item of the kind draws as focused (ui_widget.c) */
 int ui_widget_port_draws_focus(enum halo_menu_focus_item item, int focused);
 
+struct widget_instance;
+/* whether a list draws a focused item of its own as focused, by the list's kind of item (ui_widget.c) */
+int ui_widget_list_draws_focus(struct widget_instance *list, int focused);
+
 struct halo_menu_meta
 {
 	long tag_index;

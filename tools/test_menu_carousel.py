@@ -298,6 +298,7 @@ def test_carousel_production_integration():
         "static struct halo_menu_meta const *pc_menu_meta(long tag) { static struct halo_menu_meta const none; (void)tag; return &none; }",
         probe_source.function_in(source, "ui_widget_port_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_focus_item", "ui_widget.c"),
+        probe_source.function_in(source, "ui_widget_list_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_child_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_pointer", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_card_rect", "ui_widget.c"),

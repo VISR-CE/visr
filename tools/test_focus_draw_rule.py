@@ -19,6 +19,13 @@ PORT = ROOT / "port/linux/game/menu_functions.c"
 
 RULE = "ui_widget_port_draws_focus"
 LIST_RULE = "ui_list_child_draws_focus"
+# a list's own items: the rule asked with the list's kind of item, which the list never names itself
+LIST_FOCUS = "ui_widget_list_draws_focus"
+RULES = (RULE, LIST_RULE, LIST_FOCUS)
+
+
+def asks_rule(text):
+    return any(rule in text for rule in RULES)
 
 # functions that read the pointer kind for something other than drawing focus (touch wording, the touch legend, whether
 # the carousel shows its two arrows)
@@ -59,12 +66,12 @@ def frame_violations(source):
         if "current_frame_index" not in text or "=" not in text:
             continue
         compares_focus = re.search(r"focused_child|\bfocused\b|selected_index|saved_selected", text)
-        if compares_focus and RULE not in text and LIST_RULE not in text:
+        if compares_focus and not asks_rule(text):
             found.append((line, text))
     # a frame set to 1 inside an if on two-frame bitmaps: the if (or the one around it) must ask the rule
     for match in re.finditer(r"current_frame_index = 1;", source):
         window = source[max(0, match.start() - 240):match.start()]
-        if RULE not in window and LIST_RULE not in window and "number_of_sprite_frames == 2" in window:
+        if not asks_rule(window) and "number_of_sprite_frames == 2" in window:
             found.append((source.count("\n", 0, match.start()) + 1, "current_frame_index = 1"))
     return found
 
@@ -77,7 +84,7 @@ def render_violations(source):
         if len(args) != 5 or args[0].startswith("struct"):
             continue
         for arg in args[3:]:
-            if arg in ("focus", "use_nifty_plasma_fx", "TRUE", "FALSE") or RULE in arg:
+            if arg in ("focus", "use_nifty_plasma_fx", "TRUE", "FALSE") or asks_rule(arg):
                 continue
             found.append((source.count("\n", 0, match.start()) + 1, arg))
     for line, text in statements(source):
@@ -87,7 +94,7 @@ def render_violations(source):
             continue
         value = assigned.group(2)
         # (TRUE: a definition flagged to always draw the plasma, which is not focus)
-        if RULE in value or LIST_RULE in value or re.match(r"focus &&", value) or value == "TRUE":
+        if asks_rule(value) or re.match(r"focus &&", value) or value == "TRUE":
             # (a non-list parent passes its plain focused child on, which only matters to a list beneath it, and a
             # list decides with the rule)
             continue
@@ -130,24 +137,37 @@ def test_the_rule_is_where_the_lists_get_it():
     engine = ENGINE.read_text()
     rule = engine[engine.index(f"int {RULE}("):]
     assert "halo_menu_pointer_controls() != 2" in rule[:rule.index("}")]
+    list_focus = engine[engine.index(f"int {LIST_FOCUS}("):]
+    assert f"{RULE}(ui_list_focus_item(list), focused)" in list_focus[:list_focus.index("}")]
     list_rule = engine[engine.index(f"static boolean {LIST_RULE}("):]
-    assert RULE in list_rule[:list_rule.index("}")]
+    assert LIST_FOCUS in list_rule[:list_rule.index("}")]
     assert '#include "halo_menu_meta.h"' in PORT.read_text()
     header = (ROOT / "port/linux/include/halo_menu_meta.h").read_text()
     assert f"int {RULE}(enum halo_menu_focus_item item, int focused);" in header
+    assert f"int {LIST_FOCUS}(struct widget_instance *list, int focused);" in header
+
+
+def test_no_list_names_its_own_kind_of_item():
+    """bug class: a list deciding its focus kind on its own. A list's rows, cards and entries draw focus by the kind
+    its data gives it (ui_list_focus_item); a hard-coded kind (a list that said ROW while its data said entry) drew
+    focus under a finger where the list's data says not to."""
+    for path in (ENGINE, PORT):
+        source = path.read_text()
+        for kind in ("ROW", "ENTRY", "CARD"):
+            assert f"{RULE}(HALO_MENU_FOCUS_{kind}" not in source, (path.name, kind)
 
 
 def test_the_scan_finds_each_kind_of_bypass():
     """the sites as they were before the rule, one per kind, each found"""
     engine, port = ENGINE.read_text(), PORT.read_text()
     bypasses = [
-        ("port", "row->animation.current_frame_index = ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, row == list->focused_child) ? 1 : 0;",
+        ("port", "row->animation.current_frame_index = ui_widget_list_draws_focus(list, row == list->focused_child) ? 1 : 0;",
          "row->animation.current_frame_index = row == list->focused_child ? 1 : 0;"),
-        ("port", "row->animation.current_frame_index = ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, row == focused) ? 1 : 0;",
+        ("port", "row->animation.current_frame_index = ui_widget_list_draws_focus(list, row == focused) ? 1 : 0;",
          "row->animation.current_frame_index = row == focused ? 1 : 0;"),
         ("engine", "child->animation.current_frame_index =\n\t\t\t\t\t\tui_list_child_draws_focus(list, child) ? 1 : 0;",
          "child->animation.current_frame_index = child == list->focused_child ? 1 : 0;"),
-        ("engine", "ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, item_index == widget->parameters.list.selected_index));",
+        ("engine", "ui_widget_list_draws_focus(widget, item_index == widget->parameters.list.selected_index));",
          "item_index == widget->parameters.list.selected_index);"),
         ("engine", "ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected),\n\t\t\tui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected));",
          "item == saved_selected, item == saved_selected);"),

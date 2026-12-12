@@ -1945,7 +1945,7 @@ static void graphics_rows_show(struct widget_instance *list)
 		/* column_list_update runs before event navigation. Match the outline to the focus used for help
 		during this draw, including when hiding the CRT row moves focus back to GRAPHICS. */
 		if (row->animation.number_of_sprite_frames == 2)
-			row->animation.current_frame_index = ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, row == list->focused_child) ? 1 : 0;
+			row->animation.current_frame_index = ui_widget_list_draws_focus(list, row == list->focused_child) ? 1 : 0;
 		for (part = row->child; part; part = part->next)
 		{
 			if (strstr(part->name, "_replaced"))
@@ -4653,7 +4653,7 @@ static void browser_focus(struct widget_instance *list)
 			row->animation.current_frame_index =
 				row->visible && browser_row_chosen(row_index) ? 1 : 0;
 		else
-			row->animation.current_frame_index = ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, row == focused) ? 1 : 0;
+			row->animation.current_frame_index = ui_widget_list_draws_focus(list, row == focused) ? 1 : 0;
 	}
 	if (browser_layout_c(list) && list->parent->focused_child != list)
 		return;
