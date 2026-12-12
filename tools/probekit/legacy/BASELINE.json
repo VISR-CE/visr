@@ -221,7 +221,7 @@
   "test_benchmark_window_shot.py": 2,
   "test_browser_layout_c.py": 4,
   "test_browser_shortcut_input.py": 1,
-  "test_browser_touch_legends.py": 5,
+  "test_browser_touch_legends.py": 4,
   "test_cinematic_video_borders.py": 2,
   "test_compute_dispatch_gate.py": 4,
   "test_console_config.py": 12,

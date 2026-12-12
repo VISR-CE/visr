@@ -42,14 +42,13 @@ def test_touch_x_sites_skip_hidden_actions():
     """every place that offers the X action to right-click and press-and-hold skips an action the screen left out:
     the two legend sites ask ui_secondary_action_offered, which checks bar_hidden (visible alone is not enough, since
     a touch legend is never drawn), and the handler scan asks ui_bar_button_hidden (probed below)"""
-    source = UI_WIDGET.read_text()
     probekit_source.assert_reaches(UI_WIDGET, "ui_touch_screen_x_scan", "ui_bar_button_hidden(", depth=0)
-    offered = function(source, "static boolean ui_secondary_action_offered(")
-    assert "widget->bar_hidden" in offered and "ui_bar_action_unavailable(widget)" in offered
-    render = function(source, "static void widget_instance_render_recursive(")
-    assert render.count("ui_secondary_action_offered(widget)") == 2
-    assert render.count("ui_secondary_action_note(caption);") == 2
-    assert "ui_touch_x_seen = TRUE;" not in render
+    probekit_source.assert_reaches(UI_WIDGET, "ui_secondary_action_offered", "bar_hidden", depth=0)
+    probekit_source.assert_reaches(UI_WIDGET, "ui_secondary_action_offered", "ui_bar_action_unavailable(", depth=0)
+    render = probekit_source.body(UI_WIDGET, "widget_instance_render_recursive")
+    assert probekit_source.calls_in_order(render, "ui_secondary_action_offered", "ui_secondary_action_note",
+                                          "ui_secondary_action_offered", "ui_secondary_action_note")
+    assert "ui_touch_x_seen" not in render
 
 
 def test_hidden_bar_action_hides_both_halves_and_its_button():

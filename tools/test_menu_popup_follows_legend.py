@@ -11,48 +11,57 @@ import subprocess
 import tempfile
 from unittest import SkipTest
 from probekit import cc
-
-from test_menu_bar_scope import function
+from probekit import source
 
 ROOT = Path(__file__).resolve().parents[1]
 UI_WIDGET = ROOT / "source/interface/ui_widget.c"
 
 
 def test_the_popup_has_no_answer_of_its_own():
-    source = UI_WIDGET.read_text()
-    note = function(source, "static void ui_secondary_action_note(")
-    render = function(source, "static void widget_instance_render_recursive(")
-    # the popup opens, and press-and-hold grows, on the legend's answer alone
-    assert "ui_hold_grows = ui_touch_x_seen;" in source
-    assert "ui_popup_pending <= 1 && ui_touch_x_seen)" in source
-    # one writer says an action is offered and names it, and only the legend sites call it, behind the one question
-    assert source.count("ui_touch_x_seen = TRUE") == 1 and "ui_touch_x_seen = TRUE;" in note
-    writes = re.findall(r"ui_touch_x_caption\[[^\]]*\] = [^;]*;", source)
-    assert len(writes) == 3 and sum(write in note for write in writes) == 2, writes
-    assert source.count("ui_secondary_action_note(caption);") == 2 == render.count("ui_secondary_action_note(caption);")
-    for site in render.split("ui_secondary_action_note(caption);")[:-1]:
-        assert "ui_secondary_action_offered(widget)" in site[site.rfind("if (ui_mouse_noting_targets"):]
-    # nothing is left over from the last frame's item or screen
-    reset = source[source.index("ui_touch_x_caption[0] = 0;") - 200:source.index("ui_touch_x_caption[0] = 0;")]
-    assert "ui_touch_x_seen = FALSE;" in reset
-    # the handler scan styles the action and nothing more; no caption is made up and no handler or tag name is read
-    scan = function(source, "static boolean ui_touch_widget_x_scan(")
-    assert "ui_touch_x_seen" not in scan and "ui_touch_x_caption" not in scan
-    assert '"OPTIONS"' not in source and '"DELETE"' not in source and "del playlist" not in source
-    offered = function(source, "static boolean ui_secondary_action_offered(")
-    assert "tag_get_name" not in offered and "function_name" not in offered
+    """Who touches the popup's state, by function: the offer flag and the caption have one writer besides the
+    per-frame resets (ui_secondary_action_note), the note is called only from the two legend sites behind the one
+    question, the mouse code that opens the popup reads the flag, and the handler scan only styles the action."""
+    text = source.read(UI_WIDGET)
+    names = ("ui_touch_x_seen", "ui_touch_x_caption", "ui_secondary_action_note", "ui_secondary_action_offered")
+    users = {}
+    for name, _, brace, end in source.definitions(text):
+        body = source.mask(text[brace:end])
+        counts = {key: len(re.findall(rf"\b{key}\b", body)) for key in names}
+        if any(counts.values()):
+            users[name] = {key: count for key, count in counts.items() if count}
+    assert users == {
+        # a screen change and each frame start without an offer; the frame also clears the caption
+        "ui_mouse_forget_targets": {"ui_touch_x_seen": 1},
+        "render_ui_widgets": {"ui_touch_x_seen": 1, "ui_touch_x_caption": 1},
+        # the one writer: the offer and the legend's own caption
+        "ui_secondary_action_note": {"ui_touch_x_seen": 1, "ui_touch_x_caption": 2},
+        # the two legend sites (a row's X and the screen's X) ask the one question, then note the answer
+        "widget_instance_render_recursive": {"ui_secondary_action_note": 2, "ui_secondary_action_offered": 2},
+        # press-and-hold grows and the popup opens on the flag; the popup draws the caption
+        "ui_widgets_process_mouse": {"ui_touch_x_seen": 2},
+        "ui_hold_popup_draw": {"ui_touch_x_caption": 1},
+    }, users
+    render = source.body(UI_WIDGET, "widget_instance_render_recursive")
+    assert source.calls_in_order(render, "ui_secondary_action_offered", "ui_secondary_action_note",
+                                 "ui_secondary_action_offered", "ui_secondary_action_note")
+    # the one question reads the bar, never a handler or tag name
+    assert set(source.called_names(source.body(UI_WIDGET, "ui_secondary_action_offered"))) == {
+        "ui_mouse_key_button", "ui_widget_is_global_x_action", "ui_bar_action_unavailable", "controller_glyph_hidden"}
+    # and no caption is made up
+    strings = source.mask(text, strings=False)
+    for word in ("OPTIONS", "DELETE"):
+        assert f'"{word}"' not in strings
 
 
 def test_popup_offer_equals_the_legend_for_locked_and_unlocked_items():
-    source = UI_WIDGET.read_text()
     meta = (ROOT / "port/linux/include/halo_menu_meta.h").read_text()
-    pieces = [function(source, "static short ui_bar_slot_button(unsigned char slot)"),
-              function(source, "static struct widget_instance *ui_bar_action_widget("),
-              function(source, "static void ui_bar_action_widgets("),
-              function(source, "void ui_widget_port_bar_hide("),
-              function(source, "static boolean ui_bar_action_unavailable("),
-              function(source, "static boolean ui_secondary_action_offered("),
-              function(source, "static void ui_secondary_action_note(")]
+    pieces = [source.function(UI_WIDGET, "ui_bar_slot_button"),
+              source.function(UI_WIDGET, "ui_bar_action_widget"),
+              source.function(UI_WIDGET, "ui_bar_action_widgets"),
+              source.function(UI_WIDGET, "ui_widget_port_bar_hide"),
+              source.function(UI_WIDGET, "ui_bar_action_unavailable"),
+              source.function(UI_WIDGET, "ui_secondary_action_offered"),
+              source.function(UI_WIDGET, "ui_secondary_action_note")]
     if not cc.available():
         raise SkipTest("A C compiler is required for the popup probe")
     harness = r'''
