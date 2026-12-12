@@ -613,6 +613,23 @@ assert _setting_functions(_presenter, r'parameters\.reaim\s*=') == ['present'] a
     sorted(bool(re.match(r'turn_warp_present_composed\(', r)) for r in _reaim) == [False, True] and \
     any(re.fullmatch(r'parameters\.scene', r) for r in _reaim), \
     'the presenter withholds the composition by another rule'
+# the re-aim's passes run offscreen on the Mac's GPU: a magenta target comes back holding the picture on every path (plain
+# copy, no re-aim, per-pixel re-aim, the searched move, the grid mesh) and the picture's middle with overscan; a final pass
+# that drew nothing once left the drawable cleared and nothing else (a solid color on screen)
+probe('turn-warp-encode-probe', ['port/ios/tests/turn_warp_encode_probe.m'],
+    flags=['-O2', '-fobjc-arc', '-Iport/ios/host', '-Iport/linux/src', '-framework', 'Foundation', '-framework', 'Metal'])
+# ...and every render pass the presenter encodes draws something before it ends, and the pass onto the drawable clears to
+# black first (nothing from an earlier frame or the drawable's last contents shows through)
+for _path in (_presenter, 'port/ios/host/turn_warp_encode.h'):
+    _text = probe_source.read(_path)
+    for _pass in re.finditer(r'renderCommandEncoderWithDescriptor:', _text):
+        _end = _text.find('endEncoding', _pass.end())
+        assert _end > 0 and re.search(r'\bdraw(Indexed)?Primitives:', _text[_pass.end():_end]), \
+            f'{_path}: a render pass at offset {_pass.start()} ends without a draw'
+_final = probe_source.read('port/ios/host/turn_warp_encode.h')
+assert re.search(r'colorAttachments\[0\]\.texture = target;\s*pass\.colorAttachments\[0\]\.loadAction = MTLLoadActionClear;'
+    r'\s*pass\.colorAttachments\[0\]\.clearColor = MTLClearColorMake\(0\.0, 0\.0, 0\.0, 1\.0\);', _final), \
+    'the pass onto the drawable does not clear it to black first'
 # the alpha pin of the Xbox renderer's constants (alpha_pin.h): no value leaves 0 to 1
 probe('alpha-pin-probe', ['port/ios/tests/alpha_pin_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/game'])
