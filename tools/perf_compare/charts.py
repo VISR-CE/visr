@@ -878,12 +878,12 @@ SHARED_UPSTREAMS = {"bitmoda/MeshCE"}
 
 
 def label_problems(rows: list[dict[str, str]]) -> list[str]:
-    """Row-labeling faults: a release row built from a "-dev" engine must say "pre-release" in its notes, and one upstream
+    """Row-labeling faults: a release row built from a "-dev" engine must say "pre-release" in its label or notes, and one upstream
     (the release_url repository, or the port id) must carry a single display name."""
     problems = []
     for row in rows:
-        if row.get("release_kind") == "release" and "-dev" in row.get("build", "") and "pre-release" not in row.get("notes", ""):
-            problems.append(f'{row["label"]}: release row with build "{row["build"]}" lacks "pre-release" in its notes')
+        if row.get("release_kind") == "release" and "-dev" in row.get("build", "") and "pre-release" not in row.get("notes", "") + row.get("label", ""):
+            problems.append(f'{row["label"]}: release row with build "{row["build"]}" lacks "pre-release" in its label or notes')
     for field, key in (("release_url repository", lambda r: "/".join(r.get("release_url", "").split("/")[3:5])), ("port", lambda r: r.get("port", ""))):
         names: dict[str, set[str]] = {}
         for row in rows:
