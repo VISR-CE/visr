@@ -7966,6 +7966,11 @@ static void gametype_edit_list_update(struct widget_instance *list)
 	if ((widget = named(list, "first_row_seam", 0)) != NULL)
 		widget->visible = focused_row(list) == 0;
 	visible_set(named(description, "gametype_right_item", 0), gametype_edit.count > 0);
+	/* (DELETE is a custom game type's alone: the bar drops it for a built-in one and for an empty list, and the
+	   right-click and press-and-hold popup follows the bar) */
+	ui_widget_port_bar_hide(screen_of(list), _gamepad_analog_button_x,
+		gametype_edit.chosen >= gametype_edit.count ||
+			((unsigned long)gametype_edit.gametypes[gametype_edit.chosen] & PLAYLIST_READ_ONLY_BIT) != 0);
 	if (gametype_edit.chosen < gametype_edit.count)
 	{
 		long profile_index = gametype_edit.gametypes[gametype_edit.chosen];

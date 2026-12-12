@@ -1156,7 +1156,7 @@ def test_legend_touch_rectangles_fit_without_overlapping():
             count += 1
     # (the placed legends left; declared bars are placed by the engine and checked by
     # test_declared_bar_captions_fit_their_slots and the touch legend probe)
-    assert count >= 7
+    assert count >= 3
 
 
 def test_declared_bar_captions_fit_their_slots():

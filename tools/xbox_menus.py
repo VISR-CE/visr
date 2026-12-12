@@ -247,7 +247,7 @@ def bar(screen, actions):
 
     actions: (slot, scope, caption, what) with slot x, y, b or a; scope global, select or back; caption a string,
     or a list of captions the port picks from at run time (ui_widget_port_bar_caption; what's 'index' is the first
-    shown); what is {'focus': 'true'} (the focused widget takes the button) or {'run': ...} / {'open': ...}, plus
+    shown); what is {'focus': 'true'} (the focused widget takes the button) or {'run': ...} and/or {'open': ...}, plus
     'while_typing': 'pointer' for an action whose key is a letter while a field is being typed in.
     """
     element = ET.SubElement(screen, 'bar')
@@ -1700,10 +1700,6 @@ def gametype_select_layout(root, widgets, bitmaps):
     child(rows, GT + '/first_row_seam', x=GT_PANEL[0] + 1, y=GT_LIST_Y)
     rows.set('height', '400')
     rows.set('description', GT + '/gametype_extended_desc')
-    # Create New and Delete are the Y and X buttons, as in the game's own
-    # screen; the PC buttons' events are reused on the list and their captions
-    ET.SubElement(rows, 'on', event='y', run='create&edit playlist profile',
-                  open=r'ui\shell\main_menu\settings_select\multiplayer_setup\create_and_edit_new_gametype_screen')
     for event in ('b', 'back'):
         ET.SubElement(screen, 'on', event=event, back='true')
     # the panel: the gametype's picture, lock, name and what it plays like
@@ -1731,43 +1727,26 @@ def gametype_select_layout(root, widgets, bitmaps):
     data = widgets['xbox/main_menu/gametype_select/gametype_right_data']
     data.attrib.update(left=str(left + 19), top=str(top + 158), width=str(width - 38), height='150',
                        font=r'ui\large_ui', color=BLUE)
-    # the action bar, as the server browser's: X, Y, B and A with their captions
-    items = (('y_butn', 'CREATE NEW', 132, 'playlist_button_new'),
-             ('x_butn', 'DELETE', 80, 'playlist_button_delete'),
-             ('b_butn', 'BACK', 52, None),
-             ('a_butn', 'SELECT', 70, None))
-    widths = {icon[0]: legend_caption_width(caption) for icon, caption, _, _ in items}
-    positions = legend_positions(('y', 'x', 'b', 'a'), widths)
-    for icon, caption, caption_width, button in items:
-        x, caption_width = positions[icon[0]], widths[icon[0]]
-        art = f'{GT}/legend/{icon}'
-        child(screen, art, x=x, y=414)
-        widget(root, art, type='container', width=21, height=26, bitmap=f'xbox/browser/{icon}')
-        label = f'{GT}/legend/{caption.lower().replace(" ", "_")}'
-        if button:
-            source = widgets[f'{GT}/{button}']
-            source.attrib.pop('string_list', None)
-            source.attrib.pop('string_index', None)
-            source.attrib.update(text=caption, width=str(caption_width), height='22', font=r'ui\small_ui',
-                                 align='left', text_y='0', color=BLUE)
-            source.attrib.pop('bitmap', None)
-            if button == 'playlist_button_new':
-                # (a click on the caption creates, as Y does; the PC button's click posted A)
-                for event in source.findall("on[@event='left_mouse']"):
-                    event.attrib.pop('run')
-                    event.set('run', 'create&edit playlist profile')
-                    event.set('open', r'ui\shell\main_menu\settings_select\multiplayer_setup\create_and_edit_new_gametype_screen')
-            child(screen, source.get('name'), x=x + CAPTION_OFFSET, y=LEGEND_Y)
-        else:
-            text = text_widget(root, label, caption, width=caption_width, height=22)
-            text.set('font', r'ui\small_ui')
-            ET.SubElement(text, 'on', event='left_mouse',
-                          run='mouse emit back event' if icon == 'b_butn' else 'mouse emit accept event')
-            child(screen, label, x=x + CAPTION_OFFSET, y=LEGEND_Y)
-        # The slot width is shared with every other multi-button legend.
-    # (the PC bar's OK and BACK are not used: this bar has its own)
+    # The standard bar (the engine places it). X is the focused game type's own action, so the port can take it away
+    # for a built-in one (gametype_edit_list_update, ui_widget_port_bar_hide): the legend and the popup then agree.
+    delete = {'run': 'request del playlist profile', 'open': 'xbox/error/confirm_delete_gametype_modal_fullscreen'}
+    create = {'run': 'create&edit playlist profile',
+              'open': r'ui\shell\main_menu\settings_select\multiplayer_setup\create_and_edit_new_gametype_screen'}
+    # (the bar's handlers are the screen's, which a button reaches before the list: the list's own would never run)
+    for on in [on for on in rows.findall('on') if on.get('event') in ('x', 'y')]:
+        rows.remove(on)
+    bar(screen, [('x', 'select', 'DELETE', delete),
+                 ('y', 'global', 'CREATE NEW', create),
+                 ('b', 'back', 'BACK', {'focus': 'true'}),
+                 ('a', 'select', 'SELECT', {'focus': 'true'})])
+    # (the PC bar's OK, NEW and DELETE buttons are not used: the bar above replaces them)
+    retired = {GT + '/' + leaf for leaf in ('playlist_button_ok', 'playlist_button_new', 'playlist_button_delete')}
+    for holder in root.iter('widget'):
+        for c in list(holder.findall('child')):
+            if c.get('widget') in retired:
+                holder.remove(c)
     for existing in list(root):
-        if existing.get('name') in (GT + '/playlist_button_ok',):
+        if existing.get('name') in retired:
             root.remove(existing)
 
 
