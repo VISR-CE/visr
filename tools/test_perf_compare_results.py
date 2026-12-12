@@ -363,3 +363,12 @@ def test_a_no_gpu_tag_becomes_the_reasons_sentence_and_never_reaches_a_page():
         assert "[no-gpu:" not in (root / page).read_text(encoding="utf-8")
     for page in (root / "docs/site/benchmarks").glob("*.svg"):
         assert "[no-gpu:" not in page.read_text(encoding="utf-8")
+
+
+def test_label_problems_flag_dev_release_rows_and_split_upstream_names():
+    from perf_compare.charts import label_problems
+    base = {"label": "X", "port": "p", "port_name": "P", "build": "1.0", "notes": "", "release_kind": "release", "release_url": "https://github.com/o/r/releases/tag/v1"}
+    assert label_problems([base]) == []
+    assert label_problems([{**base, "build": "1.0-dev abc"}])
+    assert label_problems([{**base, "build": "1.0-dev abc", "notes": "Earlier pre-release."}]) == []
+    assert label_problems([base, {**base, "port_name": "Q"}])

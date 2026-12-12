@@ -873,6 +873,28 @@ def static_source_stamp(source_text: str) -> str:
     return hashlib.sha256(source_text.encode("utf-8")).hexdigest()
 
 
+# One repository published under two names on purpose: bitmoda/MeshCE carries the MeshCE builds and the earlier OpenCE for Mac builds.
+SHARED_UPSTREAMS = {"bitmoda/MeshCE"}
+
+
+def label_problems(rows: list[dict[str, str]]) -> list[str]:
+    """Row-labeling faults: a release row built from a "-dev" engine must say "pre-release" in its notes, and one upstream
+    (the release_url repository, or the port id) must carry a single display name."""
+    problems = []
+    for row in rows:
+        if row.get("release_kind") == "release" and "-dev" in row.get("build", "") and "pre-release" not in row.get("notes", ""):
+            problems.append(f'{row["label"]}: release row with build "{row["build"]}" lacks "pre-release" in its notes')
+    for field, key in (("release_url repository", lambda r: "/".join(r.get("release_url", "").split("/")[3:5])), ("port", lambda r: r.get("port", ""))):
+        names: dict[str, set[str]] = {}
+        for row in rows:
+            if key(row):
+                names.setdefault(key(row), set()).add(row.get("port_name", ""))
+        for upstream, shown in sorted(names.items()):
+            if len(shown) > 1 and upstream not in SHARED_UPSTREAMS:
+                problems.append(f'{field} {upstream} has {len(shown)} display names: {", ".join(sorted(shown))}')
+    return problems
+
+
 def static_svg_problems(source_text: str | None, svg: str | None) -> list[str]:
     """What a pre-rendered chart SVG got wrong compared with the chart source it should show.
 
