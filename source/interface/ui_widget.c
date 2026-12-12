@@ -7195,8 +7195,6 @@ A destructive row is drawn in the HUD's red-orange with a trash glyph. */
 #define UI_POPUP_RADIUS 10
 static boolean ui_touch_x_seen = FALSE;
 static boolean ui_touch_x_destructive = FALSE;
-/* the widget whose X handler deletes a gametype; its first child is the list of profile indices */
-static struct widget_instance *ui_touch_x_playlist_widget = NULL;
 static char ui_touch_x_caption[24];
 static boolean ui_hold_active = FALSE;
 static boolean ui_hold_light_done = FALSE;
@@ -7953,6 +7951,33 @@ static boolean ui_bar_action_unavailable(
 			ui_widget_port_focus_is_selected_tab(widget));
 }
 
+/* port: whether this legend button is the secondary action (X) the screen offers for the focused item. The one
+answer for both sides: the legend draws the action by it, and right-click, press-and-hold and their popup offer
+exactly what it says, never a guess of their own. Not a screen-wide X (that is a bar button, not an item's
+action), not one the screen left out (bar_hidden) and not one that cannot happen for the focused item; a legend
+that is not shown counts only where the input in use is what hides it (a finger draws no X legend) */
+static boolean ui_secondary_action_offered(struct widget_instance *widget)
+{
+	short owner = widget->local_player_index == NONE ?
+		local_player_index_for_draw_string_and_hack_in_icons : widget->local_player_index;
+
+	if (ui_mouse_key_button(widget) != _gamepad_analog_button_x || ui_widget_is_global_x_action(widget))
+		return FALSE;
+	if (widget->bar_hidden || ui_bar_action_unavailable(widget)) return FALSE;
+	return widget->visible || controller_glyph_hidden(owner, _gamepad_analog_button_x) != 0;
+}
+
+/* port: notes the offered secondary action and its legend caption, which is the popup's label */
+static void ui_secondary_action_note(struct widget_instance *caption)
+{
+	long length;
+
+	ui_touch_x_seen = TRUE;
+	for (length = 0; length < 23 && caption->parameters.text_box.text[length]; length++)
+		ui_touch_x_caption[length] = (char)caption->parameters.text_box.text[length];
+	ui_touch_x_caption[length] = 0;
+}
+
 /* port: whether a legend button's glyph is drawn for the input in use: not a bar action's that cannot happen
 (a controller draws every other glyph; what a finger or a mouse hides is ui_legend_suppressed's and the glyph
 drawing's own) */
@@ -8212,8 +8237,9 @@ static boolean ui_touch_screen_back_acts(
 	return widget_globals.widget_stack[widget_stack] != NULL;
 }
 
-/* port: the screen's own secondary (X) action, read from its event handlers so touch (which draws no legends) knows
-whether press-and-hold has a popup to open; a handler whose function name says delete is the destructive kind */
+/* port: the style of the screen's own secondary (X) action, read from its event handlers: a handler in the
+destructive table draws the X glyph and the popup in the destructive color. Whether the action is offered and what
+it is called are the legend's answer (ui_secondary_action_offered), never this scan's */
 extern char const *ui_widget_event_handler_function_name(long function_index);
 extern char const *pc_menu_function_name(long function_index);
 extern boolean ui_widget_event_handler_function_is_destructive(char const *function_name);
@@ -8240,26 +8266,10 @@ static boolean ui_touch_widget_x_scan(
 		function_name = function_index >= PC_MENU_FUNCTION_BASE && function_index < 0x8000 ?
 			pc_menu_function_name(function_index - PC_MENU_FUNCTION_BASE) :
 			ui_widget_event_handler_function_name(function_index);
-		ui_touch_x_seen = TRUE;
 		ui_touch_x_destructive = ui_widget_event_handler_function_is_destructive(function_name);
-		ui_touch_x_playlist_widget = function_name && strstr(function_name, "del playlist profile") ?
-			widget : NULL;
-		strcpy(ui_touch_x_caption, ui_touch_x_destructive ? "DELETE" : "OPTIONS");
 		return TRUE;
 	}
 	return FALSE;
-}
-
-/* FALSE when the focused gametype is a built-in (locked): it can not be deleted, so the hold has nothing to offer */
-static boolean ui_touch_x_row_deletable(void)
-{
-	struct widget_instance *list;
-
-	if (!ui_touch_x_playlist_widget || !(list = ui_touch_x_playlist_widget->child) ||
-		!list->parameters.list.list_items ||
-		(unsigned short)list->parameters.list.selected_index >= list->parameters.list.number_of_items)
-		return TRUE;
-	return !(((long *)list->parameters.list.list_items)[list->parameters.list.selected_index] & 0x40000000);
 }
 
 /* the screen's own handlers first, then those of the focused child chain: a list widget (LOAD GAME's saves)
@@ -9783,7 +9793,7 @@ static void ui_widgets_process_mouse(
 				}
 				else if (ui_hold_focused && !ui_hold_grows && ++ui_hold_focus_frames >= 2)
 				{
-					ui_hold_grows = ui_touch_x_seen && ui_touch_x_row_deletable();
+					ui_hold_grows = ui_touch_x_seen;
 				}
 				if (ui_hold_grows && !ui_hold_light_done)
 				{
@@ -9856,7 +9866,7 @@ static void ui_widgets_process_mouse(
 		}
 		if (ui_popup_pending > 0 && !ui_popup_open)
 		{
-			if (--ui_popup_pending <= 1 && ui_touch_x_seen && ui_touch_x_row_deletable())
+			if (--ui_popup_pending <= 1 && ui_touch_x_seen)
 			{
 				ui_popup_anchor.x0 = ui_popup_anchor.x1 = ui_popup_pending_x;
 				ui_popup_anchor.y0 = ui_popup_anchor.y1 = ui_popup_pending_y;
@@ -10502,11 +10512,9 @@ static void widget_instance_render_recursive(
 
 	if (!widget->visible)
 	{
-		/* touch draws no X legend, so the secondary action (X) is known from the screen's own X button
-		even when it is not drawn: its caption widget labels the press-and-hold context menu; an action the
-		screen left out (bar_hidden) is not offered */
-		if (ui_mouse_noting_targets && widget->parent && !widget->bar_hidden &&
-			ui_mouse_key_button(widget) == _gamepad_analog_button_x && !ui_widget_is_global_x_action(widget))
+		/* touch draws no X legend, so there the secondary action (X) is known from the screen's own X
+		button even when it is not drawn: its caption widget labels the press-and-hold context menu */
+		if (ui_mouse_noting_targets && widget->parent && ui_secondary_action_offered(widget))
 		{
 			struct widget_instance *sibling, *caption = NULL;
 			short best = 0x7fff;
@@ -10523,14 +10531,7 @@ static void widget_instance_render_recursive(
 				if (distance < best) { best = distance; caption = sibling; }
 			}
 			if (caption && best < 17 && caption->parameters.text_box.text && caption->parameters.text_box.text[0])
-			{
-				long length;
-
-				ui_touch_x_seen = TRUE;
-				for (length = 0; length < 23 && caption->parameters.text_box.text[length]; length++)
-					ui_touch_x_caption[length] = (char)caption->parameters.text_box.text[length];
-				ui_touch_x_caption[length] = 0;
-			}
+				ui_secondary_action_note(caption);
 		}
 		return;
 	}
@@ -10540,8 +10541,7 @@ static void widget_instance_render_recursive(
 		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_b &&
 			ui_legend_suppressed(widget))
 			ui_touch_back_seen = TRUE;
-		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_x &&
-			!ui_widget_is_global_x_action(widget) && !widget->bar_hidden)
+		if (ui_mouse_noting_targets && ui_secondary_action_offered(widget))
 		{
 			struct widget_instance *caption = NULL;
 
@@ -10565,14 +10565,7 @@ static void widget_instance_render_recursive(
 				}
 			}
 			if (caption && caption->parameters.text_box.text && caption->parameters.text_box.text[0])
-			{
-				long length;
-
-				ui_touch_x_seen = TRUE;
-				for (length = 0; length < 23 && caption->parameters.text_box.text[length]; length++)
-					ui_touch_x_caption[length] = (char)caption->parameters.text_box.text[length];
-				ui_touch_x_caption[length] = 0;
-			}
+				ui_secondary_action_note(caption);
 		}
 		if (ui_mouse_key_button(widget) != NONE &&
 			ui_mouse_legend_bounds(widget, definition, offset, &legend_bounds, &legend_drawn, NULL) &&
@@ -11070,7 +11063,7 @@ void render_ui_widgets(
 					ui_touch_back_seen = FALSE;
 					ui_touch_title_seen = FALSE;
 					ui_touch_x_seen = FALSE;
-					ui_touch_x_playlist_widget = NULL;
+					ui_touch_x_caption[0] = 0;   /* the legend drawn this frame names the action, or nothing does */
 					ui_touch_x_destructive = FALSE;   /* a screen with no destructive X must not keep the last screen's */
 					ui_touch_back_generic = ui_touch_screen_back_acts(widget);
 					ui_touch_back_scope = ui_touch_screen_back_scope(widget);

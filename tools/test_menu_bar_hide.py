@@ -39,17 +39,18 @@ def test_menu_code_finds_bar_actions_only_through_the_hooks():
 
 
 def test_touch_x_sites_skip_hidden_actions():
-    """every place that offers the X action to touch's press-and-hold skips an action the screen left out: the two
-    legend sites check bar_hidden (visible alone is not enough, since a touch legend is never drawn) and the handler
-    scan asks ui_bar_button_hidden (probed below)"""
+    """every place that offers the X action to right-click and press-and-hold skips an action the screen left out:
+    the two legend sites ask ui_secondary_action_offered, which checks bar_hidden (visible alone is not enough, since
+    a touch legend is never drawn), and the handler scan asks ui_bar_button_hidden (probed below)"""
     source = UI_WIDGET.read_text()
     probekit_source.assert_reaches(UI_WIDGET, "ui_touch_screen_x_scan", "ui_bar_button_hidden(", depth=0)
+    offered = function(source, "static boolean ui_secondary_action_offered(")
+    assert "widget->bar_hidden" in offered and "ui_bar_action_unavailable(widget)" in offered
     render = function(source, "static void widget_instance_render_recursive(")
-    sites = render.split("ui_touch_x_seen = TRUE;")[:-1]
-    assert len(sites) == 2, len(sites)
-    for before in sites:
-        condition = before[before.rfind("if (ui_mouse_noting_targets"):]
-        assert "bar_hidden" in condition, condition[:200]
+    assert render.count("ui_secondary_action_offered(widget)") == 2
+    assert render.count("ui_secondary_action_note(caption);") == 2
+    assert "ui_touch_x_seen = TRUE;" not in render
+
 
 def test_hidden_bar_action_hides_both_halves_and_its_button():
     source = UI_WIDGET.read_text()
@@ -82,10 +83,10 @@ static struct halo_menu_meta records[5];
 struct halo_menu_meta const *pc_menu_meta(long tag_index) { return &records[tag_index >= 1 && tag_index <= 4 ? tag_index : 0]; }
 /* a bar action's name says nothing: reading it is the bug */
 static char const *tag_get_name(long tag_index) { (void)tag_index; abort(); }
-/* touch's handler scan: a widget with an X handler offers press-and-hold */
-static boolean ui_touch_x_seen;
+/* the handler scan: a widget with an X handler gives the X action its style */
+static boolean ui_touch_x_destructive;
 static boolean ui_screen_has_global_x_action(struct widget_instance *widget, long depth) { (void)widget; (void)depth; return FALSE; }
-static boolean ui_touch_widget_x_scan(struct widget_instance *widget) { if (!widget->x_handler) return FALSE; ui_touch_x_seen = TRUE; return TRUE; }
+static boolean ui_touch_widget_x_scan(struct widget_instance *widget) { if (!widget->x_handler) return FALSE; ui_touch_x_destructive = TRUE; return TRUE; }
 __PIECES__
 int main(void) {
     static unsigned char const slots[] = { HALO_MENU_SLOT_X, HALO_MENU_SLOT_Y, HALO_MENU_SLOT_B, HALO_MENU_SLOT_A };
@@ -121,10 +122,10 @@ int main(void) {
             assert(ui_bar_action_hidden(&list, &press) == (i == hidden));
             assert(ui_bar_action_hidden(&row, &press) == (i == hidden));
         }
-        /* touch's press-and-hold offers X only while X is not hidden, though the list still has an X handler */
-        ui_touch_x_seen = FALSE;
+        /* a hidden X takes no style from the scan, though the list still has an X handler */
+        ui_touch_x_destructive = FALSE;
         ui_touch_screen_x_scan(&screen);
-        assert(ui_touch_x_seen == (buttons[hidden] != _gamepad_analog_button_x));
+        assert(ui_touch_x_destructive == (buttons[hidden] != _gamepad_analog_button_x));
         assert(other.visible);
         /* a hidden screen's actions are not judged (nothing on it is shown) */
         screen.visible = FALSE;
@@ -138,9 +139,9 @@ int main(void) {
             assert(glyphs[i].visible && captions[i].visible && !ui_bar_action_hidden(&screen, &press));
             assert(!ui_bar_action_hidden(&row, &press));
         }
-        ui_touch_x_seen = FALSE;
+        ui_touch_x_destructive = FALSE;
         ui_touch_screen_x_scan(&screen);
-        assert(ui_touch_x_seen);
+        assert(ui_touch_x_destructive);
     }
     /* an event that is not a button, no event, and a screen without the action are not judged */
     { struct event_record none = { _event_type_none, { { _gamepad_analog_button_a, FALSE } } };
