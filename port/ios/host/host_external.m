@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <math.h>
 #include "ios_host.h"
+#include "host_turn_warp.h"
 #include "host_external.h"
 #include "host_main_thread.h"
 #include "host_game_thread.h"
@@ -313,8 +314,13 @@ static void external_fit(UIView *root) {
     }
     layer.contentsGravity=kCAGravityResize;
     if(!CGRectEqualToRect(external_metal_view.frame,frame))external_metal_view.frame=frame;
-    /* (a size UIKit changed with the frame goes back to the renderer's) */
-    if(!CGSizeEqualToSize(layer.drawableSize,external_drawable))layer.drawableSize=external_drawable;
+    /* (a size UIKit changed with the frame goes back to the renderer's; the SMOOTH VIEW presenter is paused
+       around it like every other layer write) */
+    if(!CGSizeEqualToSize(layer.drawableSize,external_drawable)) {
+        host_turn_warp_pause();
+        layer.drawableSize=external_drawable;
+        host_turn_warp_resume();
+    }
 }
 @interface VISRExternalSceneDelegate : NSObject <UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;

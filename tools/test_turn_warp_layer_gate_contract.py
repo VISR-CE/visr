@@ -1,13 +1,18 @@
-"""Every change to the shown CAMetalLayer goes through the turn-warp presenter's gate (gpu_metal.m, host_turn_warp.m).
+"""Every change to a CAMetalLayer in the iOS host goes through the turn-warp presenter's gate (port/ios/host, host_turn_warp.m).
 
 The class of bug this guards: a presenter with no compositor feedback sharing a layer with code that changes it outside
 a common gate. The SMOOTH VIEW presenter asks the layer for drawables on its own display-link thread; a property write
 (sync, format, size, scale, color space) made while its presents are out is the shape that hung the window server.
+A first version of this test looked only at gpu_metal.m and only at receivers it named, and so missed the size and
+scale writes in host_orientation.m and host_external.m: the writes are found here by scanning every host source.
 
-So a layer property write in gpu_metal.m sits in a gated function (one that calls `host_turn_warp_pause` and
-`host_turn_warp_resume` the same number of times, or hands its change to `output_mutate`, which does), or in a helper
-whose every caller is gated. And in host_turn_warp.m, `nextDrawable` is reached only in `present`, after the pacing
-guard (`turn_warp_pacing_decide`) has said yes, and no present is scheduled for a later time.
+A write is a layer write unless it plainly is not: its chain goes through a pipeline attachment, or every type its root
+is declared with in that file is something other than a layer. An undeclared root, `id`, `CALayer`, `CAMetalLayer` or a
+chain through `.layer` counts as a layer. Each layer write sits in a gated function (one that calls
+`host_turn_warp_pause` and `host_turn_warp_resume` the same number of times, or hands its change to `output_mutate`,
+which does), or in a helper whose every caller in the same file is gated. And in host_turn_warp.m, `nextDrawable` is
+reached only in `present`, after the pacing guard (`turn_warp_pacing_decide`) has said yes, and no present is scheduled
+for a later time.
 """
 import re
 import sys
@@ -17,13 +22,19 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 from probekit import source as probe_source  # noqa: E402
 
-RENDERER = ROOT / 'port/ios/host/gpu_metal.m'
-PRESENTER = ROOT / 'port/ios/host/host_turn_warp.m'
+HOST = ROOT / 'port/ios/host'
+RENDERER = HOST / 'gpu_metal.m'
+PRESENTER = HOST / 'host_turn_warp.m'
+SOURCES = ('.m', '.mm', '.c', '.cpp', '.h', '.swift')
 PROPERTIES = ('displaySyncEnabled', 'pixelFormat', 'drawableSize', 'contentsScale', 'device', 'framebufferOnly',
               'wantsExtendedDynamicRangeContent', 'colorspace', 'maximumDrawableCount', 'presentsWithTransaction',
               'EDRMetadata')
-LAYERS = ('layer', 'target', 'shown', 'built_in', 'window_layer')
-WRITE = re.compile(r'\b(?:%s)\s*\.\s*(?:%s)\s*=(?!=)' % ('|'.join(LAYERS), '|'.join(PROPERTIES)))
+# root identifier, then any chain of `.name` or `[index]`, then `.property =` (not `==`)
+WRITE = re.compile(r'(?<![\w.\]])(\w+)((?:\s*\[[^\]\n]*\]|\s*\.\s*\w+)*?)\s*\.\s*(%s)\s*=(?!=)'
+                   % '|'.join(PROPERTIES))
+SETTER = re.compile(r'\[\s*([^\[\]]+?)\s+set(%s)\s*:' % '|'.join(p[0].upper() + p[1:] for p in PROPERTIES))
+LAYER_TYPES = {'CAMetalLayer', 'CALayer', 'id'}
+NOT_A_LAYER_CHAIN = re.compile(r'\b(?:colorAttachments|depthAttachment|stencilAttachment)\b')
 
 
 def _strip(text):
@@ -34,6 +45,41 @@ def _strip(text):
 def _functions(path):
     text = _strip(path.read_text())
     return {name: text[brace + 1:end] for name, start, brace, end in probe_source.definitions(text, str(path))}
+
+
+def _declared_types(text, name):
+    """Every type `name` is declared with anywhere in text (`Type *name`, `Type name`)."""
+    found = {m.group(1) for m in re.finditer(
+        r'\b(\w+)\s*\*\s*(?:const\s+|__strong\s+|__weak\s+)?%s\b\s*(?=[=;,)])' % re.escape(name), text)}
+    found |= {m.group(1) for m in re.finditer(r'\b(\w+)\s+%s\s*(?=[=;,)])' % re.escape(name), text)
+              if m.group(1) not in ('return', 'else', 'case', 'goto', 'sizeof')}
+    return found
+
+
+def _is_layer(text, root, chain):
+    if re.search(r'\.\s*layer\b', chain):
+        return True
+    if NOT_A_LAYER_CHAIN.search(chain):
+        return False
+    types = _declared_types(text, root)
+    return not types or bool(types & LAYER_TYPES)
+
+
+def _layer_writes():
+    """(file, line, offset, text) for every layer property write in the host sources, by scan."""
+    writes = []
+    for path in sorted(HOST.iterdir()):
+        if path.suffix not in SOURCES:
+            continue
+        text = _strip(path.read_text(errors='replace'))
+        for m in WRITE.finditer(text):
+            if _is_layer(text, m.group(1), m.group(2)):
+                writes.append((path, text.count('\n', 0, m.start()) + 1, m.start(), text))
+        for m in SETTER.finditer(text):
+            root = m.group(1).split('.')[0].strip()
+            if _is_layer(text, root, m.group(1)[len(root):]):
+                writes.append((path, text.count('\n', 0, m.start()) + 1, m.start(), text))
+    return writes
 
 
 def _gated(body):
@@ -52,17 +98,30 @@ def _covered(name, functions, seen=()):
                                  for caller in callers)
 
 
-def test_layer_writes_are_found():
-    functions = _functions(RENDERER)
-    writers = {name for name, body in functions.items() if WRITE.search(body)}
-    # the known writers: a rename or a move must still be seen by the rule below
-    assert {'hdr_layer_configure', 'frame_rate_sync', 'output_change', 'output_cap_layer', 'layer_format_follow',
-            'gpu_metal_initialize'} <= writers, writers
+def test_layer_writes_are_found_in_every_host_file_that_has_them():
+    files = {path.name for path, *_ in _layer_writes()}
+    # a scan that went blind would pass the rule below with nothing to check
+    assert {'gpu_metal.m', 'host_orientation.m', 'host_external.m'} <= files, files
+
+
+def test_the_scan_tells_layers_from_descriptors():
+    text = _strip('CAMetalLayer *layer; MTLRenderPipelineDescriptor *descriptor; struct plan plan;\n'
+                  'descriptor.colorAttachments[0].pixelFormat = f; plan.device = d; layer.pixelFormat = f;\n'
+                  'view.layer.contentsScale = s; mystery.drawableSize = z;')
+    found = [(m.group(1), _is_layer(text, m.group(1), m.group(2))) for m in WRITE.finditer(text)]
+    assert found == [('descriptor', False), ('plan', False), ('layer', True), ('view', True), ('mystery', True)], found
 
 
 def test_every_layer_write_is_inside_the_gate():
-    functions = _functions(RENDERER)
-    bare = [name for name, body in functions.items() if WRITE.search(body) and not _covered(name, functions)]
+    bare = []
+    tables = {}
+    for path, line, offset, text in _layer_writes():
+        if path not in tables:
+            tables[path] = (probe_source.definitions(text, str(path)), _functions(path))
+        definitions, functions = tables[path]
+        owner = next((name for name, start, brace, end in definitions if brace < offset < end), None)
+        if owner is None or not _covered(owner, functions):
+            bare.append(f'{path.name}:{line} ({owner or "outside any function"})')
     assert not bare, f'layer properties written outside host_turn_warp_pause/resume: {bare}'
 
 

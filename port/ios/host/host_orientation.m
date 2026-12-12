@@ -3,6 +3,7 @@
 #include "host_config.h"
 #include "host_geometry.h"
 #include "host_geometry_debounce.h"
+#include "host_turn_warp.h"
 #import <QuartzCore/QuartzCore.h>
 #include <pthread.h>
 #include <SDL3/SDL.h>
@@ -265,14 +266,18 @@ static void relayout_to_scene(void) {
             BOOL sdl_off = width != (int)bounds.size.width || height != (int)bounds.size.height ||
                            abs(pw - (int)want.width) > 1 || abs(ph - (int)want.height) > 1;
             if (changed) { [view setNeedsLayout]; [view layoutIfNeeded]; }
-            if (layer.contentsScale != scale) layer.contentsScale = scale;
             double now = CACurrentMediaTime();
             BOOL log_it = (changed || layer_off || sdl_off) && now - last_relayout_log > 0.25;
             if (log_it) last_relayout_log = now;
-            if (layer_off) {
-                if (log_it) host_logf(HOST_LOG_INFO, "relayout: drawable %.0fx%.0f -> %.0fx%.0f",
-                    layer.drawableSize.width, layer.drawableSize.height, want.width, want.height);
-                layer.drawableSize = want;
+            if (log_it && layer_off) host_logf(HOST_LOG_INFO, "relayout: drawable %.0fx%.0f -> %.0fx%.0f",
+                layer.drawableSize.width, layer.drawableSize.height, want.width, want.height);
+            if (layer.contentsScale != scale || layer_off) {
+                /* (the SMOOTH VIEW presenter must not hold a drawable across a layer change; on main this never
+                   waits, it backs the presenter off instead) */
+                host_turn_warp_pause();
+                if (layer.contentsScale != scale) layer.contentsScale = scale;
+                if (layer_off) layer.drawableSize = want;
+                host_turn_warp_resume();
             }
             if (sdl_off) {
                 if (log_it) host_logf(HOST_LOG_INFO, "relayout: SDL window %dx%d -> %.0fx%.0f", width, height,
