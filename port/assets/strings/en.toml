@@ -252,7 +252,7 @@ text = "CREATE"
 text = "BACK"
 
 [xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_filters_screen_bar_x]
-text = "RESET"
+text = "DEFAULTS"
 
 [xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_full_spinner]
 s0 = "ON"

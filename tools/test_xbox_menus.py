@@ -642,7 +642,7 @@ def test_every_option_list_is_made_of_the_standard_rows():
     assert widgets['sort_spinner'].get('strings') == 'MOST PLAYERS|NAME|MAP|GAME'
     assert widgets['filters_screen'].find('data[@input="port browser filters update"]') is not None
     bar = {a.get('slot'): a for a in widgets['filters_screen'].find('bar').findall('action')}
-    assert (bar['x'].get('text'), bar['x'].get('run')) == ('RESET', 'port browser filters reset')
+    assert (bar['x'].get('text'), bar['x'].get('run')) == ('DEFAULTS', 'port browser filters reset')
     assert (bar['b'].get('text'), bar['b'].get('scope')) == ('BACK', 'back')
 
 

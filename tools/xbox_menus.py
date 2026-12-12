@@ -75,7 +75,7 @@ MP = 'main_menu/multiplayer_type_select'
 FILTER_SCREENS = {
     'browser': dict(
         rows=(('sort', 'MOST PLAYERS|NAME|MAP|GAME'), ('full', None), ('locked', None), ('unjoinable', None)),
-        reset='port browser filters reset', reset_caption='RESET', update='port browser filters update', status='browser_filter_status',
+        reset='port browser filters reset', reset_caption='DEFAULTS', update='port browser filters update', status='browser_filter_status',
         title='xbox/browser/header_sort_filter'),
 }
 
