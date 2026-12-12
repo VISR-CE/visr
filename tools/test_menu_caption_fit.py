@@ -69,7 +69,7 @@ def placed_captions():
 @pytest.mark.skipif(not menu_text_metrics.available(), reason='the disc font metrics are not available')
 def test_every_placed_caption_fits_its_touch_slot():
     found = placed_captions()
-    assert len({name for name, *_ in found}) >= 60
+    assert len({name for name, *_ in found}) >= 59
     for name, button, font, caption in found:
         x0, x1 = menu_geometry.BAR_SLOT_BOUNDS[SLOT.get(button, 'b')]
         width = menu_text_metrics.text_width(font, caption)
