@@ -40,11 +40,13 @@ def test_menu_code_finds_bar_actions_only_through_the_hooks():
 
 def test_touch_x_sites_skip_hidden_actions():
     """every place that offers the X action to right-click and press-and-hold skips an action the screen left out:
-    the two legend sites ask ui_secondary_action_offered, which checks bar_hidden (visible alone is not enough, since
-    a touch legend is never drawn), and the handler scan asks ui_bar_button_hidden (probed below)"""
+    the two legend sites ask ui_secondary_action_offered, which asks the legend's own decision
+    (ui_legend_action_state), and that checks bar_hidden (visible alone is not enough, since a touch legend is never
+    drawn); the handler scan asks ui_bar_button_hidden (probed below)"""
     probekit_source.assert_reaches(UI_WIDGET, "ui_touch_screen_x_scan", "ui_bar_button_hidden(", depth=0)
-    probekit_source.assert_reaches(UI_WIDGET, "ui_secondary_action_offered", "bar_hidden", depth=0)
-    probekit_source.assert_reaches(UI_WIDGET, "ui_secondary_action_offered", "ui_bar_action_unavailable(", depth=0)
+    probekit_source.assert_reaches(UI_WIDGET, "ui_secondary_action_offered", "ui_legend_action_state(", depth=0)
+    probekit_source.assert_reaches(UI_WIDGET, "ui_legend_action_state", "bar_hidden", depth=0)
+    probekit_source.assert_reaches(UI_WIDGET, "ui_legend_action_state", "ui_bar_action_unavailable(", depth=0)
     render = probekit_source.body(UI_WIDGET, "widget_instance_render_recursive")
     assert probekit_source.calls_in_order(render, "ui_secondary_action_offered", "ui_secondary_action_note",
                                           "ui_secondary_action_offered", "ui_secondary_action_note")
