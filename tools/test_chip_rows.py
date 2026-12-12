@@ -555,7 +555,7 @@ def test_first_chip_row_lookup_is_not_screen_identity():
     picker with a chip row, then looks like the browser). No code looks up a screen's first chip row: a list-and-detail
     screen is known by its kind's list name (`list_detail_kind_of`)."""
     text = MENU_FUNCTIONS.read_text()
-    assert 'chip_row_of(' not in text
+    assert 'chip_row_of' not in probe_source.called_names(text)
     kind_of = probe_source.function(MENU_FUNCTIONS, 'list_detail_kind_of')
     assert 'chip_row' not in kind_of and 'list_name' in kind_of
 

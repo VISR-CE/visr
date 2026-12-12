@@ -126,7 +126,7 @@ def test_every_kind_is_wired_through_the_generic_events(kind):
     if kind in menu_geometry.LIST_DETAIL_SHIPPED:
         # (the engine finds the kind by its list: a shipped kind has a table in list_detail_kinds[])
         tables = probe_source.region(MENU, "list_detail_kinds")
-        assert f'.list_name = "{list_leaf}",' in tables, kind
+        assert list_leaf in re.findall(r'\.list_name\s*=\s*"([^"]*)"', tables), kind
 
 
 def test_the_generic_events_are_the_only_list_detail_events():

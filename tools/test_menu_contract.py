@@ -57,7 +57,7 @@ def test_every_port_function_the_xml_runs_is_dispatched():
     # (the list-detail kinds' events all pass through one prefix, then list_detail_event splits them)
     list_detail = 'port list detail '
     assert f'#define LIST_DETAIL_EVENT "{list_detail}"' in FUNCTIONS
-    assert '!strncmp(name, LIST_DETAIL_EVENT, sizeof(LIST_DETAIL_EVENT) - 1)' in FUNCTIONS
+    assert 'LIST_DETAIL_EVENT' in re.findall(r'!strncmp\(name, (\w+), sizeof\(\1\) - 1\)', FUNCTIONS)
     used = set()
     for root in xml_roots().values():
         for element in root.iter():
