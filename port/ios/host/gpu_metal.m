@@ -11792,12 +11792,14 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 		the scaler's own texture, which the quad copies. A re-aimed frame's
 		scene (display.turn_warp) is wider than the target shows: the scaler
 		writes its own texture and the quad crops its middle, so the early
-		return below is never taken on one and the bare copy is always made */
+		return below is never taken on a re-aimed frame (widened or not yet)
+		and the bare copy is always made */
 		if (whole)
 		{
 			id<MTLTexture> scaler_output = target;
 #if HALO_TURN_WARP_HOST
-			if (warp_overscan != 1.0f)
+			/* (every re-aimed frame, widened or not: its bare picture is what confirms the crop to the game) */
+			if (host_turn_warp_active() && host_turn_warp_reaims())
 				scaler_output = nil;
 #endif
 			picture = upscale_into(picture, content_width, content_height, (long)target.width, (long)target.height,

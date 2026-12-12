@@ -631,13 +631,14 @@ assert re.search(r'colorAttachments\[0\]\.texture = target;\s*pass\.colorAttachm
     r'\s*pass\.colorAttachments\[0\]\.clearColor = MTLClearColorMake\(0\.0, 0\.0, 0\.0, 1\.0\);', _final), \
     'the pass onto the drawable does not clear it to black first'
 # the renderer hands a re-aimed frame's overscanned scene to the warp the same way on every upscale path: MetalFX never scales
-# it into the target (that path returns before the crop viewport and host_turn_warp_before_hud, so the wide scene was
-# squeezed onto the display and frames came whole), the rows scissor cuts only scene draws of re-aimed frames (never the
+# a re-aimed frame, widened or not, into the target (that path returns before the crop viewport and
+# host_turn_warp_before_hud, so the wide scene was squeezed onto the display and frames came whole, and an unwidened one
+# never made the bare picture that lets the game widen), the rows scissor cuts only scene draws of re-aimed frames (never the
 # HUD or a menu drawn into the scene's texture after its upscale), and a re-aimed frame with no bare picture is said once
 _upscale = probe_source.body('port/ios/host/gpu_metal.m', 'gpu_metal_upscale')
 _scaled = re.findall(r'upscale_into\([^;]*?,\s*(\w+)\);', _upscale)
 assert _scaled and 'target' not in _scaled and \
-    re.search(r'if \(warp_overscan != 1\.0f\)\s*scaler_output = nil;', _upscale) and \
+    re.search(r'if \(host_turn_warp_active\(\) && host_turn_warp_reaims\(\)\)\s*scaler_output = nil;', _upscale) and \
     re.search(r'if \(picture == target\)\s*scaled = YES;', _upscale), \
     'MetalFX can scale a re-aimed frame\'s overscanned scene straight into the target'
 assert re.search(r'warp_scene_last = host_turn_warp_active\(\) && host_turn_warp_reaims\(\) \? picture : nil;\s*'
@@ -650,6 +651,30 @@ assert re.search(r'host_turn_warp_submit\([^;]*\);\s*(/\*[^*]*\*/\s*)?warp_scene
     'a frame\'s submit does not start the next frame\'s scene draws'
 assert re.search(r'state\.camera && !bare_made && !warned_bare\)\s*\{\s*host_logf\(HOST_LOG_WARN,',
     probe_source.body(_presenter, 'host_turn_warp_submit')), 'a re-aimed frame with no bare picture is not reported'
+# the game widens a re-aimed view only once the renderer has cropped one (a path that shows the scene whole, at any size
+# or upscaler, never shows a widened view): the overscan the game is told is 1 until the submit confirms a crop (a scene
+# and bare picture came for a re-aimed frame), and the crop and presenter use the overscan each frame was drawn with
+_drawn = probe_source.body(_presenter, 'host_turn_warp_overscan_drawn', 'drawn_latched')
+assert re.search(r'drawn = crop_confirmed \? wide : 1\.0f;\s*drawn_latched = drawn;', _drawn), \
+    'the game is told to widen the view before the renderer has confirmed a crop'
+assert re.search(r'making\.overscan = drawn_latched;', probe_source.body(_presenter, 'host_turn_warp_camera', 'making')), \
+    'a re-aimed frame does not keep the overscan it was drawn with'
+assert re.search(r'making\.camera && making\.overscan > 1\.0f \? making\.overscan : 1\.0f',
+    probe_source.body(_presenter, 'host_turn_warp_overscan')), 'the renderer crops by an overscan the frame was not drawn with'
+assert re.search(r'parameters\.overscan = state\.overscan > 1\.0f \? state\.overscan : 1\.0f;', probe_source.read(_presenter)), \
+    'the presenter re-aims by an overscan the frame was not drawn with'
+_submit = probe_source.body(_presenter, 'host_turn_warp_submit')
+assert re.search(r'if \(slot->state\.camera\)\s*\{[^}]*?BOOL cropped = slot->state\.scene;[^}]*?crop_confirmed = cropped;', _submit), \
+    'the submit does not confirm (or withdraw) the crop from each re-aimed frame'
+assert re.search(r'if \(scene_source && bare_made && slot->state\.camera && whole && finished', _submit), \
+    'a re-aimed frame counts as cropped without its bare picture'
+# ...and the crop pass runs on every scene size: smaller than the display goes through the upscale as before, the
+# display's own size keeps the native layer on under turn warp (it used to skip the pass, so the scene was shown whole)
+_device = probe_source.read('port/linux/src/d3d8_device.c')
+assert re.search(r'if \(!companion_active\(\) && \(!native_hud_wanted \|\| \(!turn_warp_native_layer\(\) &&\s*'
+    r'screen_scale_native\[0\] <= screen_scale\[0\]', _device) and \
+    re.search(r'on = host_turn_warp_active\(\) != 0;', _device), \
+    'a scene at the display\'s size skips the crop pass under turn warp'
 # the alpha pin of the Xbox renderer's constants (alpha_pin.h): no value leaves 0 to 1
 probe('alpha-pin-probe', ['port/ios/tests/alpha_pin_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/game'])

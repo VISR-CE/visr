@@ -74,6 +74,7 @@ struct frame_state
 	int carried;                 /* (and whether the camera rides something: then only the turn is re-aimed) */
 	float bars;                  /* the cinematic bars' share of the view's height, top and bottom each (host_turn_warp_bars) */
 	float pitch, added, tan_x, tan_y, yaw, added_pitch, p22, p32;
+	float overscan, tall;        /* how much wider and taller than shown the game drew the frame (1, 1 when it did not widen) */
 	BOOL mouse_look;             /* the mouse looked when the frame's tick took its input (turn_warp_mouse_looks) */
 	double mouse[2];             /* the mouse's pixels (as fed) the frame's tick took, and radians a pixel */
 	float mouse_scale[2];
@@ -102,6 +103,11 @@ static double last_take_pitch;
 static float pitch_scale = 0.5f;
 static struct turn_warp_path path;
 static struct frame_state making;
+/* whether the renderer cropped the last re-aimed frame out of its scene and kept its picture before the HUD (the
+submit's word), and the overscan the game was told for the frame it is drawing now: the game widens its view only once
+a crop is confirmed, so a renderer path that shows the scene whole never shows a widened view */
+static BOOL crop_confirmed;
+static float drawn_latched = 1.0f;
 static double last_take, refresh_last, refresh_period, camera_made, finish_average, link_target;
 static int newest = -1, drawing = -1;
 /* the look rate, in degrees a second, for a stick before the game hands over its own look (turn_warp_look) */
@@ -257,15 +263,31 @@ static int making_camera(void)
 	return camera;
 }
 
-/* the part of a re-aimed frame's rows that is drawn, about its middle: 1 when the frame being made is not re-aimed */
+/* the part of a re-aimed frame's rows that is drawn, about its middle: 1 when the frame being made is not re-aimed or
+was drawn unwidened */
 float host_turn_warp_rows(void)
 {
-	float wide = overscan_factor();
+	float rows;
 
-	return making_camera() ? overscan_tall / wide : 1.0f;
+	os_unfair_lock_lock(&lock);
+	rows = making.camera && making.overscan > 1.0f ? making.tall / making.overscan : 1.0f;
+	os_unfair_lock_unlock(&lock);
+	return rows;
 }
 
-float host_turn_warp_overscan_drawn(void) { return overscan_factor(); }
+/* the game's: how much wider than shown to draw the view it is about to pass to host_turn_warp_camera; 1 until the
+renderer has confirmed it crops re-aimed frames (crop_confirmed), so the view is never widened on a path that would
+show it whole */
+float host_turn_warp_overscan_drawn(void)
+{
+	float wide = overscan_factor(), drawn;
+
+	os_unfair_lock_lock(&lock);
+	drawn = crop_confirmed ? wide : 1.0f;
+	drawn_latched = drawn;
+	os_unfair_lock_unlock(&lock);
+	return drawn;
+}
 
 
 /* the game's questions: TURN_WARP_OPTION_GAME_LOOK whether the stick's integral is in the game's own look (then the game
@@ -476,12 +498,24 @@ void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float 
 	making.tan_x = tangent_x;
 	making.tan_y = tangent_y;
 	making.camera = tangent_x > 0.0f && tangent_y > 0.0f;
+	making.overscan = drawn_latched;
+	making.tall = drawn_latched > 1.0f ? overscan_tall : 1.0f;
+	drawn_latched = 1.0f;
 	os_unfair_lock_unlock(&lock);
 }
 
 void host_turn_warp_game_queue(id<MTLCommandQueue> queue) { game_queue = queue; }
 
-float host_turn_warp_overscan(void) { return making_camera() ? overscan_factor() : 1.0f; }
+/* the renderer's: how much wider than shown the frame being made was drawn (what it crops), 1 when it is not re-aimed */
+float host_turn_warp_overscan(void)
+{
+	float overscan;
+
+	os_unfair_lock_lock(&lock);
+	overscan = making.camera && making.overscan > 1.0f ? making.overscan : 1.0f;
+	os_unfair_lock_unlock(&lock);
+	return overscan;
+}
 /* whether the frame being made is one the presenter re-aims: asked by the renderer in place of "its overscan is not 1",
 which took a frame drawn with no margin for one shown as drawn */
 int host_turn_warp_reaims(void) { return making_camera(); }
@@ -975,10 +1009,11 @@ static void present(CADisplayLink *link, double sampled)
 		{ turn[2][0], turn[2][1], turn[2][2] } }};
 	parameters.tangents = (simd_float2){ state.tan_x, state.tan_y };
 	parameters.content = (simd_float2){ state.content[0], state.content[1] };
-	parameters.overscan = overscan_factor();
+	/* (the frame's own: the game draws unwidened until a crop is confirmed) */
+	parameters.overscan = state.overscan > 1.0f ? state.overscan : 1.0f;
 	/* (what of the drawn frame holds a picture: all its width, and of its height the rows the renderer drew; a re-aim
 	past them draws their edge out) */
-	parameters.drawn = (simd_float2){ 0.998f, 0.998f * overscan_tall / parameters.overscan };
+	parameters.drawn = (simd_float2){ 0.998f, 0.998f * (state.overscan > 1.0f ? state.tall : 1.0f) / parameters.overscan };
 	parameters.stencil = stencil != nil;
 	parameters.mesh = mesh_cell > 0;
 	commands = [warp_queue commandBuffer];
@@ -1273,6 +1308,7 @@ void host_turn_warp_submit(id<MTLCommandBuffer> commands, BOOL whole, id<MTLText
 	os_unfair_lock_lock(&lock);
 	slot->state = making;
 	making.camera = making.place = NO;
+	making.overscan = making.tall = 1.0f;
 	making.bars = 0.0f;
 	made = camera_made;
 	camera_made = 0.0;
@@ -1327,6 +1363,21 @@ void host_turn_warp_submit(id<MTLCommandBuffer> commands, BOOL whole, id<MTLText
 				(unsigned long)scene_source.height, scene_content[0], scene_content[1], (unsigned long)finished.width,
 				(unsigned long)finished.height, (unsigned long)depth_source.pixelFormat);
 		logged = what;
+	}
+	/* a re-aimed frame the renderer cropped (its scene and bare picture came) lets the next ones widen; one it showed
+	whole stops them, so a widened view is never shown as drawn for more than the frame that found the path */
+	if (slot->state.camera)
+	{
+		static int said = -1;
+		BOOL cropped = slot->state.scene;
+
+		os_unfair_lock_lock(&lock);
+		crop_confirmed = cropped;
+		os_unfair_lock_unlock(&lock);
+		if (said != (int)cropped)
+			host_logf(cropped ? HOST_LOG_INFO : HOST_LOG_WARN, "turn warp: %s", cropped ? "the renderer crops re-aimed frames: "
+				"the view is drawn wider than shown" : "the renderer showed a re-aimed frame whole: the view is drawn as shown");
+		said = cropped;
 	}
 	scene_source = depth_source = nil;
 	bare_made = NO;

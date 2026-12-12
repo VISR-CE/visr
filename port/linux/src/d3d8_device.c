@@ -1211,7 +1211,11 @@ stood nearer than the screen.
 
 Off (native_hud_active) where the scene is already the display's size, in any
 stereo mode, and on a backend without gpu_upscale (visionOS): then none of
-this runs, and the back buffer has its one target as before. */
+this runs, and the back buffer has its one target as before. Turn warp
+(display.turn_warp) keeps it on at the display's size too: its re-aimed frames
+are drawn wider than shown, and the span's end is where the backend crops the
+shown part out of the scene and keeps the picture before the HUD; without the
+pass the game draws them as shown (host_turn_warp_overscan_drawn). */
 
 /* display.native_hud and the backend's part, read once the backend is up: -1
 until then */
@@ -1292,6 +1296,20 @@ static void graphics_settings_read(void)
 #endif
 }
 
+/* whether turn warp needs the native layer even with the scene at the display's size (native_hud_active) */
+static BOOL turn_warp_native_layer(void)
+{
+#ifdef HALO_ILP32
+	static int on = -1;
+
+	if (on < 0)
+		on = host_turn_warp_active() != 0;
+	return on != 0;
+#else
+	return FALSE;
+#endif
+}
+
 static BOOL native_hud_active(void)
 {
 	const struct halo_stereo_frame *stereo;
@@ -1305,8 +1323,8 @@ static BOOL native_hud_active(void)
 	/* (dynamic resolution at a ceiling below the display keeps the layer on at the ceiling too; at the display's
 	own resolution, the scene and HUD share the pool's target while it renders the ceiling, and the layer comes on
 	only while the scene renders below it) */
-	if (!companion_active() && (!native_hud_wanted ||
-		(screen_scale_native[0] <= screen_scale[0] && screen_scale_native[1] <= screen_scale[1])))
+	if (!companion_active() && (!native_hud_wanted || (!turn_warp_native_layer() &&
+		screen_scale_native[0] <= screen_scale[0] && screen_scale_native[1] <= screen_scale[1])))
 		return FALSE;
 	stereo = halo_stereo_frame();
 	return stereo->mode == HALO_STEREO_OFF && stereo->eye_count == 0 && !rate_map_test();
