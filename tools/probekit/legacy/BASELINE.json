@@ -250,7 +250,7 @@
   "test_linux_video_driver.py": 3,
   "test_lobby_map_name.py": 3,
   "test_mac_shortcuts.py": 1,
-  "test_mac_unsynced_present.py": 2,
+  "test_mac_unsynced_present.py": 1,
   "test_map_pictures_import.py": 2,
   "test_map_pictures_offscreen.py": 7,
   "test_map_pictures_silent.py": 5,

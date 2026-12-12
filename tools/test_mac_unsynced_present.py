@@ -22,7 +22,9 @@ def test_unsynchronized_frames_wait_for_their_drawable():
 
 def test_unsynchronized_frames_still_leave_the_refresh():
     sync = probe_source.function(SOURCE, "frame_rate_sync")
-    assert "layer.displaySyncEnabled = sync;" in sync
+    # the layer is written on the main thread inside the turn-warp presenter's gate
+    assert probe_source.calls_in_order(sync, "host_turn_warp_pause()", "host_main_async(",
+                                       "target.displaySyncEnabled = sync;", "host_turn_warp_resume()")
     assert "sync = !host_frame_rate_unlimited()" in sync
 
 
