@@ -5560,16 +5560,26 @@ static void browser_chip_chosen(struct widget_instance *row, int group, int tab)
 }
 
 
+/* A join that is ready presses its JOIN row: joining replaces widgets only in event dispatch, so the row takes the
+focus and a synthetic A goes to the controller that asked to join (one a local player holds; else player one's) */
+static void join_press_post(struct widget_instance *row, short controller)
+{
+	if (row)
+		focus_chain(row);
+	ui_widget_port_post_button(controller >= 0 && controller < 4 ? controller : 0, BUTTON_A);
+}
+
 /* A posted join completion must reach a row even if the player moved to chips or the legend meanwhile. */
 static void browser_ready_post(struct widget_instance *list)
 {
-	if (browser_layout_c(list))
+	if (!browser_layout_c(list))
 	{
-		if (!list->focused_child)
-			lobby_browser_focus_row(list, (short)PIN(lobby_browser.chosen - lobby_browser.first, 0, lobby_browser_rows(list) - 1));
-		focus_chain(list->focused_child);
+		join_press_post(NULL, lobby_browser.controller);
+		return;
 	}
-	ui_widget_port_post_button(lobby_browser.controller, BUTTON_A);
+	if (!list->focused_child)
+		lobby_browser_focus_row(list, (short)PIN(lobby_browser.chosen - lobby_browser.first, 0, lobby_browser_rows(list) - 1));
+	join_press_post(list->focused_child, lobby_browser.controller);
 }
 
 /* Down from the chips: the chosen game's row; with no games the focus stays on the chips */
@@ -6203,8 +6213,10 @@ static boolean code_screen_initialize(struct widget_instance *list, struct event
 	if (platform_clipboard_get(clipboard, sizeof(clipboard)) && strstr(clipboard, "halo://join/"))
 		snprintf(code_screen.text, sizeof(code_screen.text), "%s", clipboard);
 	code_screen.help = _code_help_ask;
-	/* (an invite taken before this screen opened: already connecting) */
+	/* (an invite taken before this screen opened: already connecting, and the game it joins is pressed for the
+	screen's player; JOIN GAME pressed later names its own controller) */
 	code_screen.sent = multiplayer.invite_pending;
+	code_screen.controller = event_controller(list, event);
 	code_screen.ready = FALSE;
 	ui_widget_port_browse(list, event, widget_deleted);
 	if (row && !code_screen.sent && (platform_text_auto_open() || config_string("debug.menu_text_seed")[0]))
@@ -6240,10 +6252,9 @@ static void code_screen_update(struct widget_instance *list)
 	if ((step == HALO_DIRECT_LINK_JOIN || step == HALO_DIRECT_LINK_UNDER_WAY) && join &&
 		(!code_screen.ready || now - code_screen.posted_time > 1000))
 	{
-		focus_chain(join);
 		code_screen.ready = TRUE;
 		code_screen.posted_time = now;
-		ui_widget_port_post_button(code_screen.controller, BUTTON_A);
+		join_press_post(join, code_screen.controller);
 	}
 }
 
@@ -6409,10 +6420,9 @@ static void direct_ip_update(struct widget_instance *list)
 			for (row = list->child; row; row = row->next)
 				if (!strcmp(row->name, "direct_ip_button_join"))
 				{
-					focus_chain(row);
 					direct_join.ready = TRUE;
 					direct_join.posted_time = now;
-					ui_widget_port_post_button(direct_join.controller, BUTTON_A);
+					join_press_post(row, direct_join.controller);
 					break;
 				}
 		}
