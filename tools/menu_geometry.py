@@ -259,9 +259,6 @@ def chip_arts():
 # A row's parts: the gametype icon, the player gauge, and the lock and big-game notice in the detail panel.
 BROWSER_ICON_SIZE, BROWSER_GAUGE_SIZE = 36, 42
 BROWSER_BIG_HEIGHT = 20
-# the detail rows' label column (RULES, EQUIPMENT, HOST): the value starts this far right. The widest label, EQUIPMENT,
-# is 83 units of the small font, and a one-line box stops at the first letter that does not fit (76 drew "EQUIPMEN").
-BROWSER_LABEL_COLUMN = 92
 LIST_DETAIL_JOINT_WIDTH = LIST_DETAIL_PANEL_LEFT - LIST_DETAIL_LIST_X + LIST_DETAIL_PANEL_WIDTH  # from the tab's left to the panel's right
 # The browser draws with the disc's own colors, never its own: the panel and the chosen game's tab are the disc's panel
 # (sel_list_desc_bkd: an opaque fill, a 2 unit outline), an unselected row is the disc's translucent bar and a focused
@@ -285,6 +282,12 @@ TEAM_RED, TEAM_BLUE = '#e23c32', '#3c78ff'  # the game lobby's team squares
 assert LIST_DETAIL_PANEL_TOP + (LIST_DETAIL_ROWS - 1) * LIST_DETAIL_ROW_PITCH + LIST_DETAIL_ROW_HEIGHT == LIST_DETAIL_PANEL_TOP + LIST_DETAIL_PANEL_HEIGHT, \
     'the first and last rows reach the panel top and bottom: the joint merges their edges'
 assert LIST_DETAIL_LIST_X + LIST_DETAIL_TAB_WIDTH < LIST_DETAIL_PANEL_LEFT < LIST_DETAIL_LIST_X + LIST_DETAIL_TAB_REACH
+# The rows' column list (the engine's scroll area for the window of rows) and, with no rows, the two lines saying why,
+# as the Xbox's own empty list does: row-sized text inset from both edges of the list column, wrapping to a few lines.
+LIST_DETAIL_COLUMN_WIDTH, LIST_DETAIL_COLUMN_HEIGHT = 294, 421
+LIST_DETAIL_EMPTY_X, LIST_DETAIL_EMPTY_WIDTH, LIST_DETAIL_EMPTY_HEIGHT = 36, 222, 66
+LIST_DETAIL_EMPTY_STATUS_TOP, LIST_DETAIL_EMPTY_HINT_TOP = 2, 76  # below the panel top
+assert LIST_DETAIL_EMPTY_X * 2 + LIST_DETAIL_EMPTY_WIDTH == LIST_DETAIL_COLUMN_WIDTH, 'the empty lines are centered in the column'
 # The detail panel's preview, one set of numbers for the art, the widgets, the text and the pictures the engine loads.
 # The map's picture is the photo-mode frame, 2:1 and whole (its native shape: no crop), inset in the panel; the
 # server name and the gametype line sit over a darkened band (the scrim) along its foot, the gametype's silhouette
@@ -297,33 +300,38 @@ LIST_DETAIL_CONTENT_X = LIST_DETAIL_PANEL_LEFT + LIST_DETAIL_PANEL_INSET
 LIST_DETAIL_CONTENT_Y = LIST_DETAIL_PANEL_TOP + LIST_DETAIL_PANEL_INSET
 LIST_DETAIL_CONTENT_WIDTH = LIST_DETAIL_PANEL_WIDTH - 2 * LIST_DETAIL_PANEL_INSET
 LIST_DETAIL_CONTENT_BOTTOM = LIST_DETAIL_PANEL_TOP + LIST_DETAIL_PANEL_HEIGHT - LIST_DETAIL_PANEL_INSET
-BROWSER_PREVIEW_X = LIST_DETAIL_CONTENT_X
-BROWSER_PREVIEW_Y = LIST_DETAIL_CONTENT_Y
-BROWSER_PREVIEW_WIDTH = LIST_DETAIL_CONTENT_WIDTH
-BROWSER_PREVIEW_HEIGHT = BROWSER_PREVIEW_WIDTH // 2  # the picture is 2:1
+# A detail panel's attribute lines (one attribute per line, Dec 8: the browser's RULES, EQUIPMENT, HOST): a blue label,
+# then its value this far right. The widest label so far, EQUIPMENT, is 83 units of the small font, and a one-line box
+# stops at the first letter that does not fit (76 drew "EQUIPMEN").
+LIST_DETAIL_LABEL_COLUMN = 92
+LIST_DETAIL_LINE = 18  # the pitch of the attribute lines
+# A detail panel's picture: the panel's content width, 2:1.
+LIST_DETAIL_PICTURE_X = LIST_DETAIL_CONTENT_X
+LIST_DETAIL_PICTURE_Y = LIST_DETAIL_CONTENT_Y
+LIST_DETAIL_PICTURE_WIDTH = LIST_DETAIL_CONTENT_WIDTH
+LIST_DETAIL_PICTURE_HEIGHT = LIST_DETAIL_PICTURE_WIDTH // 2  # the picture is 2:1
 assert LIST_DETAIL_PANEL_INSET > LIST_DETAIL_BORDER, 'the content clears the panel outline'
 BROWSER_PICTURE_TEXTURE = (512, 256)  # the picture's menu copy (map_pictures_render.c writes a 512x256 BMP)
 BROWSER_SCRIM_HEIGHT = 44
-BROWSER_SCRIM_TOP = BROWSER_PREVIEW_Y + BROWSER_PREVIEW_HEIGHT - BROWSER_SCRIM_HEIGHT
+BROWSER_SCRIM_TOP = LIST_DETAIL_PICTURE_Y + LIST_DETAIL_PICTURE_HEIGHT - BROWSER_SCRIM_HEIGHT
 BROWSER_NAME_Y, BROWSER_NAME_HEIGHT = BROWSER_SCRIM_TOP, 25
 BROWSER_TYPE_Y, BROWSER_TYPE_HEIGHT = BROWSER_NAME_Y + 24, 20
 BROWSER_BADGE_WIDTH, BROWSER_BADGE_HEIGHT, BROWSER_BADGE_INSET = 62, 50, 6
-BROWSER_DETAIL_LINE = 18  # the pitch of the rows below the picture
-BROWSER_RULES_Y = BROWSER_PREVIEW_Y + BROWSER_PREVIEW_HEIGHT + 1
-BROWSER_HOST_Y = BROWSER_RULES_Y + BROWSER_DETAIL_LINE
-BROWSER_STATUS_Y = BROWSER_HOST_Y + BROWSER_DETAIL_LINE
-BROWSER_NOTICE_Y, BROWSER_NOTICE_HEIGHT = BROWSER_STATUS_Y + BROWSER_DETAIL_LINE, 36  # the explainer (two lines) or the big-game notice
+BROWSER_RULES_Y = LIST_DETAIL_PICTURE_Y + LIST_DETAIL_PICTURE_HEIGHT + 1
+BROWSER_HOST_Y = BROWSER_RULES_Y + LIST_DETAIL_LINE
+BROWSER_STATUS_Y = BROWSER_HOST_Y + LIST_DETAIL_LINE
+BROWSER_NOTICE_Y, BROWSER_NOTICE_HEIGHT = BROWSER_STATUS_Y + LIST_DETAIL_LINE, 36  # the explainer (two lines) or the big-game notice
 BROWSER_PILL_Y = BROWSER_NOTICE_Y + BROWSER_NOTICE_HEIGHT
 BROWSER_PILL_WIDTH, BROWSER_PILL_HEIGHT, BROWSER_PILL_GAP = 120, 18, 8
-BROWSER_NET_PILL_X = BROWSER_PREVIEW_X  # the network version's pill, then the password's beside it
+BROWSER_NET_PILL_X = LIST_DETAIL_PICTURE_X  # the network version's pill, then the password's beside it
 BROWSER_PASSWORD_PILL_X = BROWSER_NET_PILL_X + BROWSER_PILL_WIDTH + BROWSER_PILL_GAP
 BROWSER_LOCK_WIDTH, BROWSER_LOCK_HEIGHT = 12, 14  # the padlock in the password pill, centered in it like any row's icon
 BROWSER_LOCK_Y = BROWSER_PILL_Y + (BROWSER_PILL_HEIGHT - BROWSER_LOCK_HEIGHT) // 2
-assert BROWSER_PASSWORD_PILL_X + BROWSER_PILL_WIDTH <= BROWSER_PREVIEW_X + BROWSER_PREVIEW_WIDTH, 'both pills fit the panel'
-assert BROWSER_PREVIEW_WIDTH * BROWSER_PICTURE_TEXTURE[1] == BROWSER_PREVIEW_HEIGHT * BROWSER_PICTURE_TEXTURE[0], \
+assert BROWSER_PASSWORD_PILL_X + BROWSER_PILL_WIDTH <= LIST_DETAIL_PICTURE_X + LIST_DETAIL_PICTURE_WIDTH, 'both pills fit the panel'
+assert LIST_DETAIL_PICTURE_WIDTH * BROWSER_PICTURE_TEXTURE[1] == LIST_DETAIL_PICTURE_HEIGHT * BROWSER_PICTURE_TEXTURE[0], \
     'the preview shows the picture whole, at its own shape'
 assert BROWSER_NAME_Y + BROWSER_NAME_HEIGHT <= BROWSER_TYPE_Y + 1 and BROWSER_TYPE_Y + BROWSER_TYPE_HEIGHT \
-    <= BROWSER_PREVIEW_Y + BROWSER_PREVIEW_HEIGHT, 'the name and the gametype line sit inside the scrim'
+    <= LIST_DETAIL_PICTURE_Y + LIST_DETAIL_PICTURE_HEIGHT, 'the name and the gametype line sit inside the scrim'
 assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + LIST_DETAIL_PANEL_INSET <= LIST_DETAIL_PANEL_TOP + LIST_DETAIL_PANEL_HEIGHT, \
     'the pills keep the panel inset above its bottom edge'
 # The game lobby (layout kind K12, approved Dec 6): a game strip across the top (the map's picture, the game's name, its

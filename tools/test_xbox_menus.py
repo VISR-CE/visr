@@ -290,7 +290,7 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
     panel = widgets['browser_detail']
     assert (panel.get('left'), panel.get('top'), panel.get('width'), panel.get('height')) == ('304', str(__import__('menu_geometry').LIST_DETAIL_PANEL_TOP), '312', '273')
     assert all(len(name.rsplit('/', 1)[-1]) <= 31 for name in widgets)
-    assert widgets['browser_connection_status'].get('height') == str(__import__('menu_geometry').BROWSER_DETAIL_LINE)
+    assert widgets['browser_connection_status'].get('height') == str(__import__('menu_geometry').LIST_DETAIL_LINE)
     assert widgets['join_game_screen'].get('type') == 'column_list'
     assert widgets['browser_detail'].get('type') == 'column_list'
     assert [c.get('widget').rsplit('/', 1)[-1] for c in panel.findall('child')] == [
@@ -323,7 +323,7 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
         frames = bitmaps['xbox/browser/' + art].findall('frame')
         assert len(frames) == count
         assert len({(f.get('x'), f.get('y'), f.get('width'), f.get('height')) for f in frames}) == 1
-        assert (widgets[leaf].get('width'), widgets[leaf].get('height')) == (str(g.BROWSER_PREVIEW_WIDTH), str(g.BROWSER_PREVIEW_HEIGHT))
+        assert (widgets[leaf].get('width'), widgets[leaf].get('height')) == (str(g.LIST_DETAIL_PICTURE_WIDTH), str(g.LIST_DETAIL_PICTURE_HEIGHT))
         assert all(f.get('map') and f.get('png') for f in frames)
     assert [int(f.get('index')) for f in bitmaps['xbox/browser/preview_mp']] == list(range(13)) + [13] * 7
     for key in ('browser_chip_all', 'browser_chip_multiplayer', 'browser_chip_coop', 'browser_filter'):
@@ -2720,7 +2720,7 @@ def test_browser_preview_scrim_and_text_come_from_one_set_of_numbers():
     order = [c.get('widget').rsplit('/', 1)[-1] for c in content.findall('child')]
     placed = {c.get('widget').rsplit('/', 1)[-1]: (int(c.get('x')), int(c.get('y'))) for c in content.findall('child')}
     size = lambda leaf: (int(widgets[leaf].get('width')), int(widgets[leaf].get('height')))
-    px, py, pw, ph = g.BROWSER_PREVIEW_X, g.BROWSER_PREVIEW_Y, g.BROWSER_PREVIEW_WIDTH, g.BROWSER_PREVIEW_HEIGHT
+    px, py, pw, ph = g.LIST_DETAIL_PICTURE_X, g.LIST_DETAIL_PICTURE_Y, g.LIST_DETAIL_PICTURE_WIDTH, g.LIST_DETAIL_PICTURE_HEIGHT
     assert pw == 2 * ph, 'the picture is shown whole at its own 2:1 shape: no crop'
     assert placed['lobby_map_pic'] == placed['replay_level_right_pic'] == (px, py)
     assert size('lobby_map_pic') == size('replay_level_right_pic') == (pw, ph)
@@ -2743,7 +2743,7 @@ def test_browser_preview_scrim_and_text_come_from_one_set_of_numbers():
     panel_bottom = int(widgets['browser_detail'].get('top')) + int(widgets['browser_detail'].get('height'))
     for leaf in ('browser_join_reason', 'browser_detail_big', 'browser_detail_password'):
         assert placed[leaf][1] + size(leaf)[1] <= panel_bottom, leaf
-    assert placed['browser_join_reason'][1] >= placed['browser_connection_status'][1] + g.BROWSER_DETAIL_LINE
+    assert placed['browser_join_reason'][1] >= placed['browser_connection_status'][1] + g.LIST_DETAIL_LINE
     # Bug class: panel text that does not fit its box is cut ("Turn on Internet play in Settings to join g..."): every
     # notice the panel can show must draw whole in its own box, never rely on the ellipsis, which is the safety net.
     # The box holds one line (wrapping needs two lines of height), so each string must fit the width the ellipsis
@@ -2774,7 +2774,7 @@ def test_browser_picture_texture_is_the_pictures_own_shape():
     engine makes for it has the widget's shape: a stretched texture of another shape would distort the map."""
     import menu_geometry as g
     w, h = g.BROWSER_PICTURE_TEXTURE
-    assert w * g.BROWSER_PREVIEW_HEIGHT == h * g.BROWSER_PREVIEW_WIDTH
+    assert w * g.LIST_DETAIL_PICTURE_HEIGHT == h * g.LIST_DETAIL_PICTURE_WIDTH
     header = (ROOT / 'port/linux/include/menu_geometry.h').read_text() if 'ROOT' in globals() else ''
     assert f'MENU_BROWSER_PICTURE_WIDTH' in header and str(w) in header
 
@@ -2811,8 +2811,8 @@ def test_browser_map_picture_sits_inside_the_panel_outline_in_every_joint():
     import mac_run
     import menu_geometry as g
     px = 4
-    left, top = g.BROWSER_PREVIEW_X - g.LIST_DETAIL_LIST_X, g.BROWSER_PREVIEW_Y - g.LIST_DETAIL_PANEL_TOP
-    right, bottom = left + g.BROWSER_PREVIEW_WIDTH, top + g.BROWSER_PREVIEW_HEIGHT
+    left, top = g.LIST_DETAIL_PICTURE_X - g.LIST_DETAIL_LIST_X, g.LIST_DETAIL_PICTURE_Y - g.LIST_DETAIL_PANEL_TOP
+    right, bottom = left + g.LIST_DETAIL_PICTURE_WIDTH, top + g.LIST_DETAIL_PICTURE_HEIGHT
     assert top >= g.LIST_DETAIL_BORDER and g.LIST_DETAIL_JOINT_WIDTH - right >= g.LIST_DETAIL_BORDER
     border = tuple(int(g.LIST_DETAIL_PANEL_BORDER[i:i + 2], 16) for i in (1, 3, 5))
     for name in [*range(g.LIST_DETAIL_ROWS), 'none']:

@@ -238,8 +238,8 @@ def generate(output, icons):
     for chosen in (*range(menu_geometry.LIST_DETAIL_ROWS), None):
         draw(f"joint__{'none' if chosen is None else chosen}", menu_geometry.LIST_DETAIL_JOINT_WIDTH,
              menu_geometry.LIST_DETAIL_PANEL_HEIGHT, joint_svg(chosen))
-    draw("big", g.BROWSER_PREVIEW_WIDTH, g.BROWSER_BIG_HEIGHT,
-         rounded(g.BROWSER_PREVIEW_WIDTH, g.BROWSER_BIG_HEIGHT, g.NOTICE_FILL, radius=3))
+    draw("big", g.LIST_DETAIL_PICTURE_WIDTH, g.BROWSER_BIG_HEIGHT,
+         rounded(g.LIST_DETAIL_PICTURE_WIDTH, g.BROWSER_BIG_HEIGHT, g.NOTICE_FILL, radius=3))
     # The detail panel's info pills: normal (HUD blue) and blocked (grayed as the disabled rows are, never red).
     for index, border in enumerate((menu_geometry.STANDARD_OUTLINE, menu_geometry.DISABLED_OUTLINE)):
         draw(f"badge__{index}", menu_geometry.BROWSER_PILL_WIDTH, menu_geometry.BROWSER_PILL_HEIGHT,
@@ -266,7 +266,7 @@ def generate(output, icons):
 
     # The scrim along the map picture's foot, under the server name and the gametype line: a dark band, a little
     # lighter at its top so it reads as shading of the picture, not a box.
-    scrim_width, scrim_height = menu_geometry.BROWSER_PREVIEW_WIDTH, menu_geometry.BROWSER_SCRIM_HEIGHT
+    scrim_width, scrim_height = menu_geometry.LIST_DETAIL_PICTURE_WIDTH, menu_geometry.BROWSER_SCRIM_HEIGHT
     draw("scrim", scrim_width, scrim_height, svg(scrim_width, scrim_height,
          '<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1">'
          f'<stop offset="0" stop-color="{g.SCRIM_COLOR}" stop-opacity="0.45"/>'

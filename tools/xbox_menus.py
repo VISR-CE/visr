@@ -1842,6 +1842,25 @@ def redraw_titles():
         xbox_menu_art.title_art(png.parent, {png.stem: TITLES[name]})
 
 
+def list_detail_lines(detail):
+    """A detail panel's lines with each ``attribute`` line spelled out as its label and value text lines.
+
+    The attribute column is the kind's (``LIST_DETAIL_LABEL_COLUMN``, ``LIST_DETAIL_LINE``), so every list-and-detail
+    screen lines its labels and values up the same way.
+    """
+    g = menu_geometry
+    left, value_x = g.LIST_DETAIL_CONTENT_X, g.LIST_DETAIL_CONTENT_X + g.LIST_DETAIL_LABEL_COLUMN
+    for line in detail:
+        if line['kind'] != 'attribute':
+            yield line
+            continue
+        yield dict(kind='text', leaf=line['label'], x=left, y=line['y'], width=g.LIST_DETAIL_LABEL_COLUMN,
+                   height=g.LIST_DETAIL_LINE, font='small', color=BLUE, text=line['caption'])
+        yield dict(kind='text', leaf=line['value'], x=value_x, y=line['y'],
+                   width=g.LIST_DETAIL_CONTENT_WIDTH - g.LIST_DETAIL_LABEL_COLUMN, height=g.LIST_DETAIL_LINE,
+                   font='small', color='#FFFFFFFF', text='')
+
+
 def list_detail_layout(root, base, originals, spec, drawn):
     """Build one list-and-detail screen (layout kind K6): chips over a list of rows, the chosen row's detail panel beside it.
 
@@ -1858,7 +1877,8 @@ def list_detail_layout(root, base, originals, spec, drawn):
                 its chip row's action
     ``empty``   the empty list's ``hint`` and, when the reason is always the same, its ``status`` (otherwise the port
                 writes the reason above the hint)
-    ``detail``  the panel's lines, in drawing order: ``picture``, ``image`` or ``text``
+    ``detail``  the panel's lines, in drawing order: ``picture``, ``image``, ``text`` or ``attribute`` (one attribute
+                per line, Dec 8: a blue ``label`` with its ``caption``, then its ``value`` in white, at ``y``)
     ``bar``     the legend's entries
 
     ``originals`` are the widgets the screen replaces; its title widgets are reused. ``drawn`` holds the art the
@@ -1903,15 +1923,17 @@ def list_detail_layout(root, base, originals, spec, drawn):
              right=g.LIST_DETAIL_CHIP_RIGHT)
     child(actions, base + '/' + rows_spec['leaf'])
     # With no rows the list area says why, as the Xbox's own empty list does.
-    # Row-sized text, inset 36 units from both edges of the 294-wide list column, wrapping to a few lines.
-    child(screen, prefix + '_list_status', x=36, y=g.LIST_DETAIL_PANEL_TOP + 2)
-    status = widget(root, prefix + '_list_status', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE)
+    # Row-sized text, inset from both edges of the list column, wrapping to a few lines.
+    child(screen, prefix + '_list_status', x=g.LIST_DETAIL_EMPTY_X, y=g.LIST_DETAIL_PANEL_TOP + g.LIST_DETAIL_EMPTY_STATUS_TOP)
+    status = widget(root, prefix + '_list_status', type='text', width=g.LIST_DETAIL_EMPTY_WIDTH,
+                    height=g.LIST_DETAIL_EMPTY_HEIGHT, font=r'ui\large_ui', color=BLUE)
     if spec['empty'].get('status'):
         status.set('text', spec['empty']['status'])
-    child(screen, prefix + '_list_hint', x=36, y=g.LIST_DETAIL_PANEL_TOP + 76)
-    widget(root, prefix + '_list_hint', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE,
-           text=spec['empty']['hint'])
-    rows = widget(root, base + '/' + rows_spec['leaf'], type='column_list', width=294, height=421,
+    child(screen, prefix + '_list_hint', x=g.LIST_DETAIL_EMPTY_X, y=g.LIST_DETAIL_PANEL_TOP + g.LIST_DETAIL_EMPTY_HINT_TOP)
+    widget(root, prefix + '_list_hint', type='text', width=g.LIST_DETAIL_EMPTY_WIDTH, height=g.LIST_DETAIL_EMPTY_HEIGHT,
+           font=r'ui\large_ui', color=BLUE, text=spec['empty']['hint'])
+    rows = widget(root, base + '/' + rows_spec['leaf'], type='column_list', width=g.LIST_DETAIL_COLUMN_WIDTH,
+                  height=g.LIST_DETAIL_COLUMN_HEIGHT,
                   visible_rows=g.LIST_DETAIL_ROWS, flags='pass_unhandled_to_focused_child')
     ET.SubElement(rows, 'data', input=rows_spec['data'])
     # (a row has no left or right of its own, so in the list they choose the tab before or after: the kind's own step)
@@ -1951,13 +1973,13 @@ def list_detail_layout(root, base, originals, spec, drawn):
                      width=g.LIST_DETAIL_PANEL_WIDTH, height=g.LIST_DETAIL_PANEL_HEIGHT,
                      flags='no_focused_child')
     # Child coordinates are absolute menu coordinates: bounds do not offset children.
-    for line in spec['detail']:
+    for line in list_detail_lines(spec['detail']):
         name = base + '/' + line['leaf']
         if line['kind'] == 'picture':
             # the preview: the 2:1 picture whole, its stock frames from the disc's own map pictures
             map_picture(root, content, name, LIST_DETAIL_ART + line['art'], line['source'], line['count'],
-                        line.get('last', line['count'] - 1), g.BROWSER_PREVIEW_X, g.BROWSER_PREVIEW_Y,
-                        g.BROWSER_PREVIEW_WIDTH, g.BROWSER_PREVIEW_HEIGHT)
+                        line.get('last', line['count'] - 1), g.LIST_DETAIL_PICTURE_X, g.LIST_DETAIL_PICTURE_Y,
+                        g.LIST_DETAIL_PICTURE_WIDTH, g.LIST_DETAIL_PICTURE_HEIGHT)
             continue
         # (a line outside the content container can take focus: the panel's scrolling text)
         child(detail if line.get('outside') else content, name, x=line['x'], y=line['y'])
@@ -1990,16 +2012,14 @@ def browser_layout(root, widgets, bitmaps, drawn):
                       png=f'xbox/art/{button[0]}_butn.png', **size)
     bitmaps.add('browser/header_sort_filter')
     g = menu_geometry
-    left, value_x = g.BROWSER_PREVIEW_X, g.BROWSER_PREVIEW_X + g.BROWSER_LABEL_COLUMN
-    wide, value_width = g.BROWSER_PREVIEW_WIDTH, g.BROWSER_PREVIEW_WIDTH - g.BROWSER_LABEL_COLUMN
+    left, wide = g.LIST_DETAIL_PICTURE_X, g.LIST_DETAIL_PICTURE_WIDTH
 
     def text(leaf, x, y, width, height, color, caption='', font='small', **more):
         return dict(kind='text', leaf=leaf, x=x, y=y, width=width, height=height, font=font, color=color,
                     text=caption, **more)
 
-    def labeled(label, caption, value, y):
-        return [text(label, left, y, g.BROWSER_LABEL_COLUMN, g.BROWSER_DETAIL_LINE, BLUE, caption),
-                text(value, value_x, y, value_width, g.BROWSER_DETAIL_LINE, '#FFFFFFFF')]
+    def attribute(label, caption, value, y):
+        return dict(kind='attribute', label=label, caption=caption, value=value, y=y)
 
     # (the pill: one style, its frames normal and blocked; the password pill's text leaves room for the lock)
     pill = dict(bitmap='xbox/browser/badge', align='center', text_y='1')
@@ -2011,9 +2031,9 @@ def browser_layout(root, widgets, bitmaps, drawn):
         art=(('gametype', g.BROWSER_ICON_SIZE, g.BROWSER_ICON_SIZE, [f'gametype__{i}' for i in range(6)]),
              ('gametype_large', g.BROWSER_BADGE_WIDTH, g.BROWSER_BADGE_HEIGHT,
               [f'gametype_large__{i}' for i in range(7)]),
-             ('scrim', g.BROWSER_PREVIEW_WIDTH, g.BROWSER_SCRIM_HEIGHT, ['scrim']),
+             ('scrim', g.LIST_DETAIL_PICTURE_WIDTH, g.BROWSER_SCRIM_HEIGHT, ['scrim']),
              ('gauge', g.BROWSER_GAUGE_SIZE, g.BROWSER_GAUGE_SIZE, [f'gauge__{i:02}' for i in range(33)]),
-             ('big', g.BROWSER_PREVIEW_WIDTH, g.BROWSER_BIG_HEIGHT, ['big']),
+             ('big', g.LIST_DETAIL_PICTURE_WIDTH, g.BROWSER_BIG_HEIGHT, ['big']),
              ('badge', g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, ['badge__0', 'badge__1']),
              ('lock', g.BROWSER_LOCK_WIDTH, g.BROWSER_LOCK_HEIGHT, ['lock'])),
         list=dict(leaf='join_game_items_list', data='gamespy screen update',
@@ -2038,14 +2058,14 @@ def browser_layout(root, widgets, bitmaps, drawn):
             dict(kind='image', leaf='browser_detail_scrim', art='scrim', x=left, y=g.BROWSER_SCRIM_TOP, width=wide,
                  height=g.BROWSER_SCRIM_HEIGHT),
             dict(kind='image', leaf='browser_detail_gametype', art='gametype_large',
-                 x=left + wide - g.BROWSER_BADGE_WIDTH - g.BROWSER_BADGE_INSET, y=g.BROWSER_PREVIEW_Y + g.BROWSER_BADGE_INSET,
+                 x=left + wide - g.BROWSER_BADGE_WIDTH - g.BROWSER_BADGE_INSET, y=g.LIST_DETAIL_PICTURE_Y + g.BROWSER_BADGE_INSET,
                  width=g.BROWSER_BADGE_WIDTH, height=g.BROWSER_BADGE_HEIGHT),
             text('browser_detail_name', left, g.BROWSER_NAME_Y, wide, g.BROWSER_NAME_HEIGHT, g.TEXT_WHITE, font='large'),
             text('browser_detail_type', left, g.BROWSER_TYPE_Y, wide, g.BROWSER_TYPE_HEIGHT, BLUE),
-            *labeled('browser_rules_label', 'RULES', 'browser_detail_rules', g.BROWSER_RULES_Y),
-            *labeled('browser_equipment_label', 'EQUIPMENT', 'browser_detail_equipment', g.BROWSER_HOST_Y),
-            *labeled('browser_host_label', 'HOST', 'browser_detail_host', g.BROWSER_HOST_Y),
-            text('browser_connection_status', left, g.BROWSER_STATUS_Y, wide, g.BROWSER_DETAIL_LINE, BLUE),
+            attribute('browser_rules_label', 'RULES', 'browser_detail_rules', g.BROWSER_RULES_Y),
+            attribute('browser_equipment_label', 'EQUIPMENT', 'browser_detail_equipment', g.BROWSER_HOST_Y),
+            attribute('browser_host_label', 'HOST', 'browser_detail_host', g.BROWSER_HOST_Y),
+            text('browser_connection_status', left, g.BROWSER_STATUS_Y, wide, g.LIST_DETAIL_LINE, BLUE),
             text('browser_detail_big', left, g.BROWSER_NOTICE_Y, wide, g.BROWSER_BIG_HEIGHT, g.NOTICE_TEXT,
                  style=dict(bitmap='xbox/browser/big', text_x='5', text_y='2')),
             text('browser_join_reason', left, g.BROWSER_NOTICE_Y, wide, g.BROWSER_NOTICE_HEIGHT, '#FFFFFFFF'),

@@ -181,3 +181,22 @@ def test_every_detail_panel_text_box_stays_inside_the_panel_and_keeps_its_words(
             if box.get('text'):
                 assert menu_text_metrics.box_fits(box.get('font'), box.get('text'), width, height,
                                                   int(box.get('text_x', 0)), int(box.get('text_y', 0))), (kind, leaf)
+
+
+def test_the_kind_lays_out_an_attribute_line_as_its_label_and_value():
+    """Class: one attribute per line (Dec 8) is the kind's layout, so a caller names an attribute and never places its
+    label and value columns itself (which would let two list-and-detail screens line them up differently)."""
+    g = menu_geometry
+    label, value = xbox_menus.list_detail_lines([dict(kind='attribute', label='l', caption='RULES', value='v', y=50)])
+    assert (label['leaf'], label['x'], label['y'], label['width'], label['text']) == \
+        ('l', g.LIST_DETAIL_CONTENT_X, 50, g.LIST_DETAIL_LABEL_COLUMN, 'RULES')
+    assert (value['leaf'], value['x'], value['y'], value['width']) == \
+        ('v', g.LIST_DETAIL_CONTENT_X + g.LIST_DETAIL_LABEL_COLUMN, 50, g.LIST_DETAIL_CONTENT_WIDTH - g.LIST_DETAIL_LABEL_COLUMN)
+    assert label['color'] == xbox_menus.BLUE and value['color'] == '#FFFFFFFF'
+    assert label['height'] == value['height'] == g.LIST_DETAIL_LINE
+    import ast
+    import inspect
+    tree = ast.parse(inspect.getsource(xbox_menus))
+    users = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+             for inner in ast.walk(node) if isinstance(inner, ast.Attribute) and inner.attr == 'LIST_DETAIL_LABEL_COLUMN'}
+    assert users == {'list_detail_lines'}, users
