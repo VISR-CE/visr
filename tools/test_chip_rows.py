@@ -552,18 +552,12 @@ def test_chip_row_bindings_are_per_row_not_per_screen():
 
 def test_first_chip_row_lookup_is_not_screen_identity():
     """Bug class: asking for a screen's first chip row to learn which screen this is (a screen with two rows, or a map
-    picker with a chip row, then looks like the browser). Only browser_chips calls chip_row_of, and only after the
-    screen declares its detail panel."""
+    picker with a chip row, then looks like the browser). No code looks up a screen's first chip row: a list-and-detail
+    screen is known by its kind's list name (`list_detail_kind_of`)."""
     text = MENU_FUNCTIONS.read_text()
-    own = probe_source.function(MENU_FUNCTIONS, 'chip_row_of')
-    calls = [m.start() for m in re.finditer(r'\bchip_row_of\(', text)]
-    inside = [c for c in calls if text.index(own) <= c < text.index(own) + len(own)]
-    outside = [c for c in calls if c not in inside]
-    assert len(outside) == 1, 'browser_chips only'
-    chips = probe_source.function(MENU_FUNCTIONS, 'browser_chips')
-    assert 'browser_layout_c' in probe_source.called_names(chips)
-    layout = probe_source.function(MENU_FUNCTIONS, 'browser_layout_c')
-    assert 'HALO_MENU_PANEL_DETAIL' in layout and 'chip_row' not in layout
+    assert 'chip_row_of' not in probe_source.called_names(text)
+    kind_of = probe_source.function(MENU_FUNCTIONS, 'list_detail_kind_of')
+    assert 'chip_row' not in kind_of and 'list_name' in kind_of
 
 
 RETIRED_CHIP_WORDS = (

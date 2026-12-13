@@ -26,7 +26,7 @@ SHORT_ROW_LISTS = {
 BROWSER_LISTS = menu_geometry.OWN_GEOMETRY_ROW_LISTS  # (exempt from the standard pitch; asserted below)
 # Screens still laid out by their own code and skipped by `layout_geometry`.
 LEGACY_SCREENS = {
-    f'{MP}/direct_ip/direct_ip_screen', f'{MP}/join_game/filters/filters_screen',
+    f'{MP}/direct_ip/direct_ip_screen', *(f'{MP}/{xbox_menus.filter_page(kind)}/filters_screen' for kind in menu_geometry.LIST_DETAIL_SHIPPED),
     *(f'xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/{kind}_edit/{kind}_options_screen'
       for kind in ('ctf', 'koth', 'oddball', 'race', 'slayer')),
 }

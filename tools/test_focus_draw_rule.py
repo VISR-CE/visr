@@ -209,8 +209,8 @@ def test_the_scan_finds_each_kind_of_bypass():
     bypasses = [
         ("port", "row->animation.current_frame_index = ui_widget_list_draws_focus(list, row == list->focused_child) ? 1 : 0;",
          "row->animation.current_frame_index = row == list->focused_child ? 1 : 0;"),
-        ("port", "row->animation.current_frame_index = ui_widget_list_draws_focus(list, row == focused) ? 1 : 0;",
-         "row->animation.current_frame_index = row == focused ? 1 : 0;"),
+        ("port", "member->animation.current_frame_index = (short)halo_ui_chip_frame(selected,\n\t\t\tui_widget_port_draws_focus(HALO_MENU_FOCUS_CHIP, focused), enabled);",
+         "member->animation.current_frame_index = (short)((selected ? 1 : 0) + (row->focused_child == member ? 2 : 0));"),
         ("engine", "child->animation.current_frame_index =\n\t\t\t\t\t\tui_list_child_draws_focus(list, child) ? 1 : 0;",
          "child->animation.current_frame_index = child == list->focused_child ? 1 : 0;"),
         ("engine", "ui_widget_list_draws_focus(widget, item_index == widget->parameters.list.selected_index));",

@@ -206,10 +206,14 @@
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_list_hint" type="text" width="222" height="66" font="ui\large_ui" color="#FF2896FF" text="Select CREATE to start your own game." text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_list_hint.text" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/join_game_items_list" type="column_list" width="294" height="421" visible_rows="6" flags="pass_unhandled_to_focused_child">
 		<data input="gamespy screen update" />
-		<on event="up" run="port browser rows up" />
-		<on event="stick_up" run="port browser rows up" />
-		<on event="down" run="port browser rows down" />
-		<on event="stick_down" run="port browser rows down" />
+		<on event="up" run="port list detail rows up" />
+		<on event="stick_up" run="port list detail rows up" />
+		<on event="down" run="port list detail rows down" />
+		<on event="stick_down" run="port list detail rows down" />
+		<on event="left" run="port list detail rows left" />
+		<on event="stick_left" run="port list detail rows left" />
+		<on event="right" run="port list detail rows right" />
+		<on event="stick_right" run="port list detail rows right" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_1" x="24" y="114" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_2" x="24" y="160" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_3" x="24" y="206" />
@@ -218,8 +222,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_6" x="24" y="344" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_1" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -227,8 +231,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_2" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -236,8 +240,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_3" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -245,8 +249,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_4" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -254,8 +258,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_5" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -263,8 +267,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_6" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -306,8 +310,8 @@
 	</bitmap>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail" type="column_list" left="304" top="114" width="312" height="273" flags="pass_unhandled_to_focused_child" panel="detail">
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_content" />
-		<on event="left" run="port browser detail left" />
-		<on event="stick_left" run="port browser detail left" />
+		<on event="left" run="port list detail detail left" />
+		<on event="stick_left" run="port list detail detail left" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_status" x="316" y="217" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_content" left="304" top="114" width="312" height="273" flags="no_focused_child">
@@ -318,11 +322,11 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_name" x="312" y="226" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_type" x="312" y="250" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_rules_label" x="312" y="271" />
-		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_rules" x="388" y="271" />
+		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_rules" x="404" y="271" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_equipment_label" x="312" y="289" />
-		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_equipment" x="388" y="289" />
+		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_equipment" x="404" y="289" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_host_label" x="312" y="289" />
-		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_host" x="388" y="289" />
+		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_host" x="404" y="289" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_connection_status" x="312" y="307" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_big" x="312" y="325" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/browser_join_reason" x="312" y="325" />
@@ -371,12 +375,12 @@
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_gametype" width="62" height="50" bitmap="xbox/browser/gametype_large" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_name" type="text" width="296" height="25" font="ui\large_ui" color="#ffffff" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_type" type="text" width="296" height="20" font="ui\small_ui" color="#FF2896FF" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_rules_label" type="text" width="76" height="18" font="ui\small_ui" color="#FF2896FF" text="RULES" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_rules_label.text" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_rules" type="text" width="220" height="18" font="ui\small_ui" color="#FFFFFFFF" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_equipment_label" type="text" width="76" height="18" font="ui\small_ui" color="#FF2896FF" text="EQUIPMENT" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_equipment_label.text" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_equipment" type="text" width="220" height="18" font="ui\small_ui" color="#FFFFFFFF" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_host_label" type="text" width="76" height="18" font="ui\small_ui" color="#FF2896FF" text="HOST" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_host_label.text" />
-	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_host" type="text" width="220" height="18" font="ui\small_ui" color="#FFFFFFFF" />
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_rules_label" type="text" width="92" height="18" font="ui\small_ui" color="#FF2896FF" text="RULES" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_rules_label.text" />
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_rules" type="text" width="204" height="18" font="ui\small_ui" color="#FFFFFFFF" />
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_equipment_label" type="text" width="92" height="18" font="ui\small_ui" color="#FF2896FF" text="EQUIPMENT" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_equipment_label.text" />
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_equipment" type="text" width="204" height="18" font="ui\small_ui" color="#FFFFFFFF" />
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_host_label" type="text" width="92" height="18" font="ui\small_ui" color="#FF2896FF" text="HOST" text_id="xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_host_label.text" />
+	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_host" type="text" width="204" height="18" font="ui\small_ui" color="#FFFFFFFF" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_connection_status" type="text" width="296" height="18" font="ui\small_ui" color="#FF2896FF" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_detail_big" type="text" width="296" height="20" font="ui\small_ui" color="#0a2245" bitmap="xbox/browser/big" text_x="5" text_y="2" />
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/browser_join_reason" type="text" width="296" height="36" font="ui\small_ui" color="#FFFFFFFF" />

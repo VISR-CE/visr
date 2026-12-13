@@ -1170,18 +1170,24 @@ BROWSER_FILTERS = [
 ]
 
 
-def _browser_filters() -> list:
-    """the server browser's FILTERS screen, in the original's place (join_game/filters): its sort and the few
-    filters; each spinner writes its setting as it changes (port setting save), and B goes back"""
-    base = f"{MT}/join_game/filters"
-    spec = {"screen": "filters_screen", "spacing": 30,
-            "header": ("header_filters", f"{base}/header_filters")}
+# Every list-and-detail screen's FILTER screen: its folder and its rows. All are one screen (_filters_screen), with the
+# one title picture; tools/xbox_menus.py's FILTER_SCREENS lays each out by the same folder.
+FILTER_SCREENS = {
+    f"{MT}/join_game/filters": BROWSER_FILTERS,
+}
+FILTERS_HEADER = f"{MT}/join_game/filters/header_filters"
+
+
+def _filters_screen(base: str, filters: list) -> list:
+    """a list-and-detail screen's FILTER screen (the server browser's is in the original's place, join_game/filters):
+    a row for each filter; each spinner writes its setting as it changes (port setting save), and B goes back"""
+    spec = {"screen": "filters_screen", "spacing": 30, "header": ("header_filters", FILTERS_HEADER)}
     rows, extra = [], []
-    for index, (key, _, strings, setting, values, _) in enumerate(BROWSER_FILTERS):
+    for index, (key, _, strings, setting, values, _) in enumerate(filters):
         extra += _hosting_spinner(base, key, index, strings, setting, values)
         rows.append((f"{base}/op_{key}", None, index))
-    extra += _strings(f"{base}/labels", [label for _, label, *_ in BROWSER_FILTERS])
-    extra += _strings(f"{base}/help_strings", [""] + [help for *_, help in BROWSER_FILTERS])
+    extra += _strings(f"{base}/labels", [label for _, label, *_ in filters])
+    extra += _strings(f"{base}/help_strings", [""] + [help for *_, help in filters])
     extra += _button(f"{base}/button_ok", 1, ['<on event="a" back="true"/>', '<on event="start" back="true"/>'])
     lines = _screen(base, spec, rows, ["port settings help"], [], extra)
     return [line for line in lines if f'<child widget="{base}/button_defaults"' not in line
@@ -1826,7 +1832,8 @@ def multiplayer_files() -> dict:
         f"{MT}/join_game".replace("/", ".") + ".port.xml": head + _join_game_extras() + ["</menus>", ""],
         f"{MT}/server_settings".replace("/", ".") + ".xml": head + _server_settings() + ["</menus>", ""],
         f"{MT}/coop_options".replace("/", ".") + ".xml": head + _coop_options() + ["</menus>", ""],
-        f"{MT}/join_game/filters".replace("/", ".") + ".xml": head + _browser_filters() + ["</menus>", ""],
+        **{base.replace("/", ".") + ".xml": head + _filters_screen(base, filters) + ["</menus>", ""]
+           for base, filters in FILTER_SCREENS.items()},
         f"{MT}/game_options_edit".replace("/", ".") + ".xml": head + _game_options() + ["</menus>", ""],
         f"{MT}/respawn_options_edit".replace("/", ".") + ".xml": head + _respawn_options() + ["</menus>", ""],
         f"{MT}/teams_hud_edit".replace("/", ".") + ".xml": head + _teams_hud() + ["</menus>", ""],

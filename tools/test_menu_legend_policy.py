@@ -116,7 +116,9 @@ def test_destructive_x_is_declared_by_function_name_and_published_once_per_scree
     functions = (ROOT / 'source/interface/ui_widget_event_handler_functions.c').read_text()
     table = re.search(r'destructive\[\] = \{([^}]*)\}', functions).group(1)
     declared = set(re.findall(r'"([^"]+)"', table))
-    assert declared and all(f'"{name}",' in functions for name in declared)
+    # a port function ("port ...") is named in the port's own table (menu_tags.c), a disc function in this file's
+    names = functions + (ROOT / 'port/linux/game/menu_tags.c').read_text()
+    assert declared and all(f'"{name}",' in names for name in declared)
     for path in glob.glob(str(ROOT / 'port/assets/menus/xbox/*.xml')):
         for run in re.findall(r'<on event="x"[^>]*run="([^"]*)"', Path(path).read_text()):
             if 'del' in run.split() or 'delete' in run:
