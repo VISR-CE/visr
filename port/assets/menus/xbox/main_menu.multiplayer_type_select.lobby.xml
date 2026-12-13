@@ -159,7 +159,7 @@
 			<action slot="a" scope="global" text="JOIN GAME" text_id="xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_screen_bar_a.text" run="port lobby preview join" />
 		</bar>
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/lobby/preview_list" type="column_list" width="640" height="480" flags="no_focused_child">
+	<widget name="xbox/main_menu/multiplayer_type_select/lobby/preview_list" type="column_list" width="640" height="480" flags="no_focused_child" focus="entry">
 		<data input="port lobby preview update" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/preview_strip" x="24" y="78" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/preview_name" x="145" y="82" />
@@ -168,6 +168,87 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/preview_status" x="406" y="84" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_map_pic" x="31" y="85" />
 		<child widget="xbox/main_menu/multiplayer_type_select/lobby/replay_level_right_pic" x="31" y="85" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_red_panel" x="24" y="152" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_blue_panel" x="324" y="152" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_ffa_panel" x="24" y="152" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_0" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_1" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_2" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_3" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_4" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_5" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_6" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_7" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_8" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_9" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_10" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_11" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_12" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_13" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_14" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_276_15" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_0" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_1" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_2" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_3" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_4" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_5" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_6" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_7" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_8" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_9" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_10" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_11" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_12" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_13" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_14" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_15" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_16" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_17" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_18" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_19" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_20" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_21" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_22" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_23" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_24" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_25" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_26" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_27" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_28" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_29" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_30" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_134_31" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_0" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_1" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_2" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_3" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_4" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_5" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_6" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_7" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_8" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_9" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_10" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_11" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_12" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_13" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_14" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_15" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_16" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_17" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_18" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_19" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_20" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_21" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_22" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_entry_186_23" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_0" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_1" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_2" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_tag_3" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_pointer_left" x="0" y="0" />
+		<child widget="xbox/main_menu/multiplayer_type_select/lobby/lobby_pointer_right" x="0" y="0" />
 	</widget>
 	<bitmap name="xbox/lobby/strip">
 		<frame png="xbox/art/lobby/strip.png" width="592" height="66" />

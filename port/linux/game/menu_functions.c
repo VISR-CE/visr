@@ -2711,6 +2711,9 @@ static struct
 	(the client's slot it is in may come to hold another game) */
 	byte preview_key_id[8];
 	byte preview_xnaddr[12];
+	/* its players, as the listing named them (the pre-join lobby is shown only with some) */
+	short preview_roster_count;
+	struct p2p_roster_player preview_roster[P2P_LISTING_MAXIMUM_ROSTER];
 	/* Server Setup's PUBLIC GAME: OFF (each new game starts with
 	network.host_public's choice: ON unless set otherwise) */
 	boolean game_private;
@@ -4821,6 +4824,9 @@ static struct
 	boolean from_delta;
 	unsigned char identifier[6];
 	char name[P2P_LISTING_NAME_SIZE + 1];
+	/* its players, as Delta's list names them (roster_count 0: none known) */
+	short roster_count;
+	struct p2p_roster_player roster[P2P_LISTING_MAXIMUM_ROSTER];
 	unsigned long join_time;
 	short controller;
 	/* when the press was posted (again if it was lost) */
@@ -5846,12 +5852,42 @@ static boolean lobby_browser_join(struct p2p_listing const *game, short controll
 	csmemcpy(lobby_browser.identifier, game->identifier, sizeof(lobby_browser.identifier));
 	csmemcpy(lobby_browser.name, game->name, sizeof(lobby_browser.name));
 	lobby_browser.from_delta = game->from_delta != 0;
+	lobby_browser.roster_count = game->roster_known ? (short)PIN(game->roster_count, 0, P2P_LISTING_MAXIMUM_ROSTER) : 0;
+	csmemcpy(lobby_browser.roster, game->roster, sizeof(lobby_browser.roster));
 	lobby_browser.joining = TRUE;
 	lobby_browser.ready = FALSE;
 	lobby_browser.join_time = system_milliseconds();
 	lobby_browser.controller = controller;
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	return TRUE;
+}
+
+/* a game reached, joined: one under way whose players are known (roster_count of roster) shows its pre-join lobby
+first (PREVIEW_NAME), its players there with this machine's joining them; any other is joined at once, for a lobby
+with no one to show tells nothing the browser's row did not */
+static boolean lobby_join_reset(void);
+static boolean prejoin_open_or_join(struct widget_instance *widget, short controller, struct advertised_game *game,
+	struct p2p_roster_player const *roster, short roster_count, boolean *widget_deleted)
+{
+	if (advertised_in_progress(game) && roster && roster_count > 0)
+	{
+		/* (player 1 joining it: others join them there) */
+		if (!multiplayer_player(controller))
+			return FALSE;
+		csmemcpy(multiplayer.preview_key_id, game->key_id, sizeof(multiplayer.preview_key_id));
+		csmemcpy(multiplayer.preview_xnaddr, game->xnaddr, sizeof(multiplayer.preview_xnaddr));
+		multiplayer.preview_roster_count = (short)PIN(roster_count, 0, P2P_LISTING_MAXIMUM_ROSTER);
+		csmemcpy(multiplayer.preview_roster, roster,
+			sizeof(multiplayer.preview_roster[0]) * multiplayer.preview_roster_count);
+		/* (its roster panels start at their top, as the lobby's do) */
+		lobby_join_reset();
+		return ui_widget_port_open(widget, PREVIEW_NAME, widget_deleted);
+	}
+	if (!game->open)
+		return campaign_fail();
+	if (!multiplayer_player(controller))
+		return FALSE;
+	return ui_widget_port_join(widget, game, LOBBY_NAME, widget_deleted);
 }
 
 /* the server browser's rows: a row (or the confirm of the big-game dialog) joins its game's invite, a game with a password once its
@@ -5874,20 +5910,8 @@ static boolean lobby_browser_select(struct widget_instance *widget, short contro
 		/* (a join under way, or a client that is not idle: the request is ignored, the join goes on) */
 		if (!network_game_client_can_initiate_join(global_network_game_client_get(), found))
 			return TRUE;
-		if (advertised_in_progress(found))
-		{
-			/* (player 1 joining it: others join them there) */
-			if (!multiplayer_player(controller))
-				return FALSE;
-			csmemcpy(multiplayer.preview_key_id, found->key_id, sizeof(multiplayer.preview_key_id));
-			csmemcpy(multiplayer.preview_xnaddr, found->xnaddr, sizeof(multiplayer.preview_xnaddr));
-			return ui_widget_port_open(widget, PREVIEW_NAME, widget_deleted);
-		}
-		if (!found->open)
-			return campaign_fail();
-		if (!multiplayer_player(controller))
-			return FALSE;
-		return ui_widget_port_join(widget, found, LOBBY_NAME, widget_deleted);
+		return prejoin_open_or_join(widget, controller, found, lobby_browser.roster, lobby_browser.roster_count,
+			widget_deleted);
 	}
 	/* (what is left is a row's A or Start, or the big-game dialog's confirm: the browser's buttons have their own
 	events, "port browser filters open", "port browser ip open" and "port browser create", and its lists refresh
@@ -6276,13 +6300,9 @@ static boolean code_screen_join(struct widget_instance *widget, short controller
 		code_screen.sent = code_screen.ready = FALSE;
 		if (!multiplayer_player(controller))
 			return FALSE;
+		/* (Direct Link names no players: a game under way is joined at once) */
 		if (step == HALO_DIRECT_LINK_UNDER_WAY)
-		{
-			/* (a game under way: its lobby first, then JOIN GAME) */
-			csmemcpy(multiplayer.preview_key_id, game->key_id, sizeof(multiplayer.preview_key_id));
-			csmemcpy(multiplayer.preview_xnaddr, game->xnaddr, sizeof(multiplayer.preview_xnaddr));
-			return ui_widget_port_open(widget, PREVIEW_NAME, widget_deleted);
-		}
+			return prejoin_open_or_join(widget, controller, game, NULL, 0, widget_deleted);
 		return ui_widget_port_join(widget, game, LOBBY_NAME, widget_deleted);
 	}
 	/* (connecting with nothing new typed: nothing to do but wait) */
@@ -6932,7 +6952,6 @@ static void lobby_pointer_place(struct widget_instance *list, boolean right, sho
 	visible_set(pointer, TRUE);
 }
 
-/* the lobby's roster: its panels, titles, entries, tags, pointers and the ghost entry */
 /* the first entry a roster panel shows: a panel scrolls a column (MENU_K12_ENTRY_ROWS entries) at a time, so the
 offset is clamped to a column boundary from 0 to the last column whose window still reaches the panel's last
 entry (total: the panel's entries; cap: how many it shows at once) */
@@ -6949,23 +6968,45 @@ static short lobby_roster_first(short total, short cap, short offset)
 	return (short)(offset / MENU_K12_ENTRY_ROWS * MENU_K12_ENTRY_ROWS);
 }
 
-static void lobby_roster_show(struct widget_instance *list, struct network_game *game)
+/* one roster entry, wherever its player comes from: a network game's player in the lobby, or, before joining a game
+under way, a player the Delta List names or a split screen player joining from this machine */
+struct lobby_roster_entry
 {
-	boolean teams = game->variant.universal_variant.teams != 0;
-	short machine_index = network_game_client_get_local_machine_index();
-	short local_count = lobby_local_player_count();
-	boolean pointers = teams && halo_menu_pointer_controls() == 0;
+	/* the panel: 0 red (or the free-for-all list), 1 blue */
+	short team;
+	/* this machine's (white text; a P1-P4 tag when it has several; the team pointer) */
+	boolean own;
+	/* an own entry's controller, for its tag */
+	short controller;
+	wchar_t name[16];
+};
+
+/* sets an entry's name from a name buffer that may be full without a terminator */
+static void lobby_roster_name_set(struct lobby_roster_entry *entry, wchar_t const *name, size_t name_count)
+{
+	size_t count = name_count < NUMBEROF(entry->name) - 1 ? name_count : NUMBEROF(entry->name) - 1;
+
+	ustrncpy(entry->name, name, count);
+	entry->name[count] = 0;
+}
+
+/* draws a roster: its panels, titles, entries, tags, pointers and the ghost entry (teams: the red and blue panels,
+else the free-for-all one; local_count: this machine's players; pointers: own entries get the team pointer) */
+static void lobby_roster_draw(struct widget_instance *list, struct lobby_roster_entry const *entries, short count,
+	boolean teams, short local_count, boolean pointers)
+{
 	short team_count[2] = { 0, 0 }, seen[2] = { 0, 0 }, own_slot[2] = { NONE, NONE }, first[2], total[2];
 	short used[NUMBEROF(lobby_entry_pools)] = { 0 }, tags = 0, index, controller, panel;
 	boolean ghost = FALSE, left_pointer = FALSE, right_pointer = FALSE;
 	wchar_t title[ROW_TEXT_LENGTH];
 	short cap = teams ? 2 * MENU_K12_ENTRY_ROWS : MENU_K12_FFA_COLUMNS * MENU_K12_ENTRY_ROWS;
 
-	for (index = 0; index < lobby_player_count; index++)
+	pointers = pointers && teams && halo_menu_pointer_controls() == 0;
+	for (index = 0; index < count; index++)
 	{
-		short team = (short)(teams && lobby_players[index]->team_index == 1);
+		short team = (short)(teams && entries[index].team == 1);
 
-		if (own_slot[team] == NONE && machine_index != NONE && (short)lobby_players[index]->machine_index == machine_index)
+		if (own_slot[team] == NONE && entries[index].own)
 			own_slot[team] = team_count[team];
 		team_count[team]++;
 	}
@@ -7006,30 +7047,26 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		title[NUMBEROF(title) - 1] = 0;
 		text_set(named(list, "lobby_ffa_title", 0), title);
 	}
-	for (index = 0; index < lobby_player_count; index++)
+	for (index = 0; index < count; index++)
 	{
-		struct network_player *player = lobby_players[index];
-		short team = (short)(teams && player->team_index == 1);
+		struct lobby_roster_entry const *entry = &entries[index];
+		short team = (short)(teams && entry->team == 1);
 		short panel_x = team ? MENU_K12_BLUE_X : MENU_K12_RED_X;
 		short slot = seen[team]++;
-		boolean own = machine_index != NONE && (short)player->machine_index == machine_index;
-		wchar_t name[NUMBEROF(player->name) + 1];
 		short x, y, width;
 
 		/* (entries scrolled out of the panel's window are not shown) */
 		if (slot < first[team] || slot >= first[team] + cap)
 			continue;
 		lobby_entry_cell(teams, panel_x, total[team], (short)(slot - first[team]), &x, &y, &width);
-		ustrncpy(name, player->name, NUMBEROF(name) - 1);
-		name[NUMBEROF(name) - 1] = 0;
-		lobby_entry_place(list, used, x, y, width, _lobby_entry_plain, own, name);
-		if (!own)
+		lobby_entry_place(list, used, x, y, width, _lobby_entry_plain, entry->own, entry->name);
+		if (!entry->own)
 			continue;
 		if (local_count >= 2 && tags < MENU_K12_TAG_POOL)
 		{
 			wchar_t label[4];
 
-			usnprintf(label, NUMBEROF(label) - 1, L"P%d", (int)player->controller_index + 1);
+			usnprintf(label, NUMBEROF(label) - 1, L"P%d", (int)entry->controller + 1);
 			label[NUMBEROF(label) - 1] = 0;
 			lobby_tag_place(list, tags++, x, y, width, label);
 		}
@@ -7063,6 +7100,27 @@ static void lobby_roster_show(struct widget_instance *list, struct network_game 
 		visible_set(named(list, "lobby_pointer_right", 0), FALSE);
 	if (!left_pointer)
 		visible_set(named(list, "lobby_pointer_left", 0), FALSE);
+}
+
+/* the lobby's roster: the network game's players (lobby_players), this machine's drawn as its own */
+static void lobby_roster_show(struct widget_instance *list, struct network_game *game)
+{
+	static struct lobby_roster_entry entries[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	boolean teams = game->variant.universal_variant.teams != 0;
+	short machine_index = network_game_client_get_local_machine_index();
+	short index;
+
+	for (index = 0; index < lobby_player_count && index < (short)NUMBEROF(entries); index++)
+	{
+		struct network_player const *player = lobby_players[index];
+		struct lobby_roster_entry *entry = &entries[index];
+
+		entry->team = (short)(player->team_index == 1);
+		entry->own = machine_index != NONE && (short)player->machine_index == machine_index;
+		entry->controller = (short)player->controller_index;
+		lobby_roster_name_set(entry, player->name, NUMBEROF(player->name));
+	}
+	lobby_roster_draw(list, entries, index, teams, lobby_local_player_count(), TRUE);
 }
 
 /* "port lobby update" */
@@ -7198,11 +7256,14 @@ static boolean lobby_team_set(short controller, short team)
 	return TRUE;
 }
 
-/* ---- an in-progress game's lobby, before joining it (Direct Link and
-LAN's rows of games under way): what its advertisement tells (no players'
-names: they come with joining), JOIN GAME. Split screen players join here
-as in the lobby (lobby_join), for the game starts at once for a machine
-that joins it: player 1 as it opens, the others with START */
+/* ---- an in-progress game's lobby, before joining it (the browser's rows of
+games under way whose listing names their players: Delta's roster): what its
+advertisement tells, its players in the lobby's roster panels with this
+machine's joining them, JOIN GAME. Shown only with players to show
+(prejoin_open_or_join): a game under way with none known is joined at once.
+Split screen players join here as in the lobby (lobby_join), for the game
+starts at once for a machine that joins it: player 1 as it opens, the others
+with START */
 
 /* the previewed game, found again among the client's (NULL: gone) */
 static struct advertised_game *preview_game(void)
@@ -7223,12 +7284,63 @@ static struct advertised_game *preview_game(void)
 	return NULL;
 }
 
-/* "port lobby preview update": the strip only (the players' names come
-with joining) */
+/* the pre-join roster: the listing's players (multiplayer.preview_roster)
+then this machine's joining them, each on the smaller team in a team game;
+returns the count. Teams show when a listed player has one (Delta's -1: none) */
+static short preview_roster_entries(struct lobby_roster_entry *entries, short size, boolean *teams)
+{
+	short count = 0, team_counts[2] = {0, 0};
+	short index, controller;
+
+	*teams = FALSE;
+	for (index = 0; index < multiplayer.preview_roster_count && index < P2P_LISTING_MAXIMUM_ROSTER; index++)
+		*teams = *teams || multiplayer.preview_roster[index].team >= 0;
+	for (index = 0; index < multiplayer.preview_roster_count && index < P2P_LISTING_MAXIMUM_ROSTER && count < size; index++)
+	{
+		struct p2p_roster_player const *listed = &multiplayer.preview_roster[index];
+		struct lobby_roster_entry *entry = &entries[count++];
+		wchar_t name[NUMBEROF(listed->name)];
+		short letter;
+
+		/* (listed names are validated ASCII, terminated: delta_list.c) */
+		for (letter = 0; letter < (short)NUMBEROF(name) - 1 && listed->name[letter]; letter++)
+			name[letter] = (wchar_t)(unsigned char)listed->name[letter];
+		name[letter] = 0;
+		entry->team = (short)(*teams && (listed->team & 1));
+		entry->own = FALSE;
+		entry->controller = NONE;
+		lobby_roster_name_set(entry, name, NUMBEROF(name));
+		team_counts[entry->team]++;
+	}
+	for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS && count < size; controller++)
+	{
+		struct lobby_roster_entry *entry;
+		struct player_profile profile;
+
+		if (!lobby_controller_playing(controller))
+			continue;
+		entry = &entries[count++];
+		player_ui_get_active_player_profile(controller, &profile);
+		entry->team = (short)(*teams && team_counts[1] < team_counts[0]);
+		entry->own = TRUE;
+		entry->controller = controller;
+		lobby_roster_name_set(entry, profile.player_name, NUMBEROF(profile.player_name));
+		team_counts[entry->team]++;
+	}
+	return count;
+}
+
+/* "port lobby preview update": the strip, and the roster panels with the
+game's listed players and this machine's joining them */
 static void preview_update(struct widget_instance *list)
 {
+	static struct lobby_roster_entry entries[P2P_LISTING_MAXIMUM_ROSTER + MAXIMUM_LOCAL_PLAYERS];
+	boolean teams;
+	short count = preview_roster_entries(entries, (short)NUMBEROF(entries), &teams);
 	struct advertised_game *game = preview_game();
 	wchar_t text[LOBBY_TEXT_LENGTH];
+
+	lobby_roster_draw(list, entries, count, teams, lobby_local_player_count(), FALSE);
 
 	if (game)
 	{
