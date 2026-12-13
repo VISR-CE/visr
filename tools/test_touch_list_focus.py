@@ -60,7 +60,7 @@ struct ui_widget_definition { int unused; };
 static int pointer_controls;
 __FOCUS_KINDS__
 struct halo_menu_meta { unsigned char focus; };
-static struct halo_menu_meta metas[2] = { { 0 }, { HALO_MENU_FOCUS_ENTRY } };
+static struct halo_menu_meta metas[3] = { { 0 }, { HALO_MENU_FOCUS_ENTRY }, { HALO_MENU_FOCUS_CARD } };
 static struct halo_menu_meta const *pc_menu_meta(long tag) { return &metas[tag]; }
 static int halo_menu_pointer_controls(void) { return pointer_controls; }
 static boolean carousel;
@@ -103,6 +103,13 @@ int main(void) {
         /* a list the data marks focus="entry" (the lobby roster): its entries as the rule says, rows elsewhere */
         list.definition_tag_index = 1;
         list.type = _ui_widget_type_column_list;
+        column_list_update(&list, &definition);
+        assert(row[1].animation.current_frame_index == (pointer_controls != 2));
+        assert(row[0].animation.current_frame_index == 0);
+        list.definition_tag_index = 0;
+        /* a list the data marks focus="card" (the map strip) is a card list with no carousel predicate involved */
+        assert(!carousel);
+        list.definition_tag_index = 2;
         column_list_update(&list, &definition);
         assert(row[1].animation.current_frame_index == (pointer_controls != 2));
         assert(row[0].animation.current_frame_index == 0);

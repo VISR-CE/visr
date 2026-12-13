@@ -129,6 +129,18 @@ def check_probe_fails_on_a_refused_menu(directory: Path) -> None:
     assert result.returncode == 1 and "strings are for" in result.stdout, result.stdout[-800:]
 
 
+def check_loader_refuses_an_unknown_focus(directory: Path) -> None:
+    """focus is data the loader checks: a column list may declare entry or card, anything else is refused."""
+    for value, refused in (("bogus", True), ("card", False)):
+        widget = f'<menus><widget name="xbox/focus_probe/list" type="column_list" width="64" height="64" focus="{value}"/></menus>'
+        binary = build(directory / value, {"xbox/focus_probe.xml": widget.encode()})
+        result = run(binary, directory / value, PLATFORM_SETS["iphone"])
+        if refused:
+            assert result.returncode == 1 and "focus is entry or card" in result.stdout, result.stdout[-800:]
+        else:
+            assert "focus is entry or card" not in result.stdout, result.stdout[-800:]
+
+
 def check_probe_fails_on_a_misspelled_path(directory: Path) -> None:
     """The map has only the disc's tags: a path the menus misspell (a widget, a font) is refused, as in the game."""
     misspelled = (b'<menus><widget name="xbox/misspelled/widget" type="text" font="ui\\shell\\no_such_font">'
@@ -149,6 +161,10 @@ def test_shipped_menus_load_for_every_platform_set(tmp_path):
 
 def test_the_probe_fails_on_a_menu_the_builder_refuses(tmp_path):
     check_probe_fails_on_a_refused_menu(tmp_path / "refused")
+
+
+def test_the_loader_refuses_an_unknown_focus_and_accepts_card(tmp_path):
+    check_loader_refuses_an_unknown_focus(tmp_path / "focus")
 
 
 if __name__ == "__main__":
