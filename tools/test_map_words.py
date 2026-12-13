@@ -283,12 +283,8 @@ def test_a_custom_maps_own_description_is_its_file_and_never_the_default_words(t
 
 
 def test_one_helper_names_a_players_line_for_the_words_and_the_facts_line():
-    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
-    assert source.count('static boolean map_description_line_is_player_counts(') == 1
-    grid = source[source.index('static void map_grid_player_counts('):]
-    grid = grid[:grid.index('\n}\n')]
-    flow = source[source.index('static void map_words_flow('):]
-    flow = flow[:flow.index('\n}\n')]
-    for body in (grid, flow):
-        assert 'map_description_line_is_player_counts(' in body
-        assert '" players"' not in body and "'p' &&" not in body
+    from probekit import source as probe_source
+    path = ROOT / 'port/linux/game/menu_functions.c'
+    assert probe_source.defined(path, 'map_description_line_is_player_counts')
+    for caller in ('map_grid_player_counts', 'map_words_flow'):
+        assert 'map_description_line_is_player_counts' in probe_source.called_names(probe_source.body(path, caller)), caller

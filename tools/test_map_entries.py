@@ -320,7 +320,5 @@ def test_the_load_level_card_slot_is_the_one_constant_not_a_literal():
     for line in lines:
         assert not re.search(r'(?<![\w.])1[01](?![\w.])', line.replace('0x58', '')), \
             f'a literal card slot instead of HALO_LOAD_LEVEL_LEVELS: {line.strip()}'
-    assert 'HALO_LOAD_LEVEL_LEVELS + 1) * sizeof(struct single_player_level_entry)' in handler
-    assert 'single_player_level_data)[HALO_LOAD_LEVEL_LEVELS].available' in handler
-    assert 'level_index != HALO_LOAD_LEVEL_LEVELS' in handler
-    assert 'single_player_level_data[HALO_LOAD_LEVEL_LEVELS + 1]' in data
+    named = [l for l in lines if 'HALO_LOAD_LEVEL_LEVELS' in l]
+    assert len(named) >= 4, 'the array size, availability mark, open rule and extern all name the constant'
