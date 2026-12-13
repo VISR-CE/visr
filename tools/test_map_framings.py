@@ -335,8 +335,8 @@ def test_bundled_shots_are_hand_poses():
 
 
 def test_chiron_keeps_the_hand_pose():
-    """Class: a solver pose shipped in the bundle (bundled shots carry no source flag, so the hand-pose test above cannot
-    see it) and was exempt from the leaf test. Revision 2 shipped a solver pose for Chiron TL34 that drew no level
+    """Regression pin for Chiron TL34 (an instance pin, not a class test): a solver pose shipped in the bundle (bundled
+    shots carry no source flag, so the hand-pose test above cannot see it) and was exempt from the leaf test. Revision 2 shipped a solver pose for Chiron TL34 that drew no level
     structure (a black map picture); revision 3 restored the hand pose. Pin it so a later bundle regeneration cannot
     replace it unnoticed. Whether a bundled position sits inside its BSP needs the map files, so the map-pictures seed
     run (renderer blank-picture floor, MAP_PICTURES_BLANK_MEAN) is the check for that."""

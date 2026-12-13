@@ -478,7 +478,7 @@ unsigned int photo_shot_hash(const struct photo_shot *s)
 	return h ? h : 1u;
 }
 /* Unchecked placement; a damaged fragment falls through to the bundled framing exactly as photo_framing_lookup_checked
-does, so the game variant and the loaded camera never come from different sources. */
+does, so for a damaged fragment the game variant and the loaded camera come from the same source. */
 int photo_framing_lookup(const char *fragment_path, const char *bundle_path, const char *key,
 	struct photo_shot *shot, int *revision)
 {
