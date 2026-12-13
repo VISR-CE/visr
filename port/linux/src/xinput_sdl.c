@@ -1871,6 +1871,13 @@ int halo_menu_pointer_controls(void)
 	return halo_glyph_input_pointer_controls(glyph_input_shown(NULL));
 }
 
+/* A text field's entry, read off the same shown record as the legend: the system's keyboard for touch or a keyboard,
+the letter grid for a controller or a mouse. */
+int halo_menu_text_system(void)
+{
+	return halo_glyph_input_text_system(glyph_input_shown(NULL));
+}
+
 /* Controller prompts share input's port assignment; keyboard actions retain
 semantic identity because reload and action have independent bindings. */
 int halo_controller_glyph_request(short player, short semantic, short physical, char *label, unsigned int size)

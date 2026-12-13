@@ -142,23 +142,25 @@ int main(void) {
 ''')
 
 
-def test_system_keyboard_keeps_tv_and_hardware_entry(tmp_path):
+def test_system_keyboard_follows_the_menus_input_and_keeps_tv(tmp_path):
+    """An Apple TV always types on its own keyboard; elsewhere the menus' current input decides, never whether a
+    keyboard is attached (a player on a controller at a Mac or an iPad with a keyboard still gets the grid)."""
     source = "port/runtime/guest/runtime/guest_sdl.c"
+    body = probe_source.function(source, "platform_text_system")
+    assert "host_menu_keyboard" not in body and "host_menu_touch" not in body
     run_probe(tmp_path, r'''
 #include <assert.h>
 #include <stddef.h>
 #include <string.h>
-static int touch, keyboard, tv;
+static int menu_system, tv;
 static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NULL; }
 #define getenv fake_env
-int host_menu_touch(void) { return touch; }
-int host_menu_keyboard(void) { return keyboard; }
-''' + probe_source.function(source, "platform_text_system") + r'''
+int halo_menu_text_system(void) { return menu_system; }
+''' + body + r'''
 int main(void) {
     for (tv = 0; tv <= 1; tv++)
-        for (touch = 0; touch <= 1; touch++)
-            for (keyboard = 0; keyboard <= 1; keyboard++)
-                assert(platform_text_system() == (tv || touch || keyboard));
+        for (menu_system = 0; menu_system <= 1; menu_system++)
+            assert(platform_text_system() == (tv || menu_system));
     return 0;
 }
 ''')
@@ -388,8 +390,8 @@ struct key_stroke { int key; };
 static int touch, keyboard, tv;
 static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NULL; }
 #define getenv fake_env
-int host_menu_touch(void) { return touch; }
-int host_menu_keyboard(void) { return keyboard; }
+/* fake: the menus' current input is touch or a keyboard (the real choice is tested in test_menu_input_switch.py) */
+int halo_menu_text_system(void) { return touch || keyboard; }
 ''' + probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_system") + r'''
 static int system_opened, grid_launches, grid_active, grid_gone, finished;
 static wchar_t *grid_buffer; static word grid_size; static wchar_t const *grid_caption;
@@ -421,7 +423,7 @@ static void reset(void) { system_opened = grid_launches = grid_active = grid_gon
 int main(void) {
     struct widget_instance row = {"field"};
     (void)text_field_caption_text;
-    /* controller and mouse: neither touch nor a keyboard nor an Apple TV */
+    /* the menus' input a controller or a mouse, not on an Apple TV */
     for (int input = 0; input < 2; input++) {
         for (int masked = 0; masked <= 1; masked++) {
             reset(); touch = keyboard = tv = 0;
@@ -479,7 +481,7 @@ int main(void) {
             }
         }
     }
-    /* touch, a keyboard and an Apple TV keep the system's own entry */
+    /* the menus' input touch or a keyboard, and an Apple TV, keep the system's own entry */
     for (int which = 0; which < 3; which++) {
         reset(); touch = which == 0; keyboard = which == 1; tv = which == 2;
         text_field_begin(&row, "abc", 8, done);

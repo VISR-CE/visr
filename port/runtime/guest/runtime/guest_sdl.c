@@ -84,7 +84,11 @@ char *SDL_GetClipboardText(void)
 int platform_text_system(void)
 {
 	const char *tv = getenv("HALO_HOST_TVOS");
-	return (tv && !strcmp(tv, "1")) || host_menu_touch() || host_menu_keyboard();
+	int halo_menu_text_system(void);
+
+	/* tvOS always types on its own keyboard; elsewhere the menus' current input decides (a keyboard being attached
+	does not: a player on a controller at a Mac still gets the grid) */
+	return (tv && !strcmp(tv, "1")) || halo_menu_text_system();
 }
 
 int platform_text_touch(void)
