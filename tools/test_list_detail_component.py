@@ -157,3 +157,19 @@ def test_the_two_step_tap_is_answered_by_the_kinds_table():
     code = probe_source.mask(renderer, strings=False)
     spelled = sorted(stem for stem in menu_geometry.LIST_DETAIL_ROW_STEMS.values() if f'"{stem}' in code)
     assert not spelled, f"row stems spelled in the renderer instead of read from the kinds table: {spelled}"
+
+
+def test_a_kind_is_opened_and_driven_by_the_component():
+    # Bug class: a screen of the kind growing its own copy of the component's open and per-frame work (which children take
+    # focus, when the first entry takes it, when the panels redraw), so a second kind starts without it. A kind's screen
+    # hands both to `list_detail_initialize` and `list_detail_update`; the kind adds only its own tick and status line.
+    for kind_name, _ in _kinds():
+        uses = [name for name, _, _, _ in probe_source.definitions(SOURCE, MENU)
+                if not name.startswith("list_detail_")
+                and f"&{kind_name}" in probe_source.mask(probe_source.function_in(SOURCE, name, MENU), strings=False)]
+        called = {call for name in uses for call in probe_source.called_names(probe_source.function_in(SOURCE, name, MENU))}
+        assert {"list_detail_initialize", "list_detail_update"} <= called, (kind_name, sorted(called))
+    update = probe_source.function_in(SOURCE, "list_detail_update", MENU)
+    assert probe_source.calls_in_order(update, "list_detail_window_update(", "list_detail_first_focus(", "kind->tick(",
+                                       "kind->status(", "list_detail_panels_update(")
+    assert "list_detail_item_usable" in probe_source.called_names(probe_source.function_in(SOURCE, "list_detail_initialize", MENU))

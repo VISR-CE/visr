@@ -2995,13 +2995,14 @@ def test_the_browser_is_found_in_one_place():
     assert 'browser_chips' not in source and 'chip_row_of' not in source
     probe_source.assert_reaches(ROOT / 'port/linux/game/menu_functions.c', 'list_detail_kind_of', 'list_name', depth=0)
     assert 'layout_c' not in source and 'legacy table' not in source
-    for name in ('browser_bar_update', 'browser_ready_post', 'lobby_browser_update'):
+    for name in ('browser_bar_update', 'browser_ready_post', 'lobby_browser_tick'):
         body = source.split(f'static void {name}(struct widget_instance *list)\n{{', 1)[1].split('\n}\n', 1)[0]
         assert 'HALO_MENU_PANEL_DETAIL' not in body, name
     for dead in ('browser_sort_headers', 'browser_headers_usable', 'browser_header_select', 'browser_filters_button_update',
                  'browser_filters_changed', 'browser_listing_region', 'server_kind_text'):
         assert dead not in source, dead
-    update = source.split('static void lobby_browser_update(', 1)[1].split('\n}\n', 1)[0]
+    update = ''.join(source.split(f'static void {name}(', 1)[1].split('\n}\n', 1)[0]
+                     for name in ('lobby_browser_tick', 'lobby_browser_status'))
     for dead in ('ticker_player_info', 'ticker_rules_info', 'page_count_label', 'server_item_ping', 'server_item_classic',
                  'halo_network_kind_reason', 'extended_description'):
         assert dead not in update, dead

@@ -87,7 +87,6 @@ static void lobby_browser_begin(void) { begins++; browser_list.first=browser_lis
 void p2p_lobby_browse(int active) { if (!active) stops++; }
 static void server_browser_initialize(struct widget_instance *w) { (void)w; }
 static void visible_set(struct widget_instance *w, boolean v) { (void)w; (void)v; }
-static boolean browser_item_usable(struct widget_instance *w) { (void)w; return 1; }
 static boolean browser_filters_returning;
 static int filter_opens, filter_focuses;
 static void browser_filters_focus(struct widget_instance *w) { (void)w; filter_focuses++; }
@@ -119,7 +118,7 @@ struct list_detail_kind { char const *list_name; boolean (*open)(struct widget_i
 static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row, boolean *widget_deleted,
     boolean confirmed);
 static struct list_detail_kind const browser_kind = { .list_name = "join_game_items_list", .open = lobby_browser_select };
-static void list_detail_focus(struct list_detail_kind const *kind, struct widget_instance *list) { (void)kind; (void)list; }
+static void list_detail_initialize(struct list_detail_kind const *kind, struct widget_instance *screen) { (void)kind; (void)screen; }
 static boolean list_detail_open(struct list_detail_kind const *kind, struct widget_instance *w, short c, boolean *d,
     boolean confirmed) { return kind->open(w, c, browser_row_index(w), d, confirmed); }
 int p2p_lobby_games(struct p2p_listing *out, int max) { assert(available_count<=max); memcpy(out, available, sizeof(available)); return available_count; }

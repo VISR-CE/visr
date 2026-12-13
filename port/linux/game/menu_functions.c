@@ -4479,6 +4479,7 @@ struct list_detail_state
 {
 	short count, first, chosen, hidden;
 	short tab_counts[LIST_DETAIL_MAXIMUM_TABS];
+	boolean shown; /* whether an entry has been found (the first took the focus) */
 };
 
 /* One list-and-detail screen (layout kind K6): a row of tabs over a windowed list, beside a detail panel. The list_detail_*
@@ -4505,6 +4506,10 @@ struct list_detail_kind
 	/* the detail panel from the chosen entry; with none chosen, the status line shown in the list's place */
 	void (*detail)(struct widget_instance *list, wchar_t const *status);
 	void (*bar)(struct widget_instance *list); /* the button bar's state for the chosen entry */
+	/* the kind's own work each frame, once the rows are filled and before the panels (NULL: none) */
+	void (*tick)(struct widget_instance *list);
+	/* the line shown in the list's place while it has no entries (empty text: none) */
+	void (*status)(wchar_t *text, short size);
 	/* A on a row (its place in the window, NONE off the rows), or a dialog's confirm of the chosen entry */
 	boolean (*open)(struct widget_instance *widget, short controller, short row, boolean *widget_deleted,
 		boolean confirmed);
@@ -4832,6 +4837,52 @@ static boolean list_detail_open(struct list_detail_kind const *kind, struct widg
 {
 	return kind->open(widget, controller, list_detail_row_index(kind, widget), widget_deleted, confirmed);
 }
+
+/* Whether a child of the kind's list can take focus (once visible): its rows, its tabs and its detail panel, never a title
+or a status line. */
+static boolean list_detail_item_usable(struct list_detail_kind const *kind, struct widget_instance *child)
+{
+	return list_detail_row_index(kind, child) != NONE || chip_row_is(child) || meta_of(child)->panel == HALO_MENU_PANEL_DETAIL;
+}
+
+/* The screen opened: only the list's usable children take focus, and the focus goes where the kind's state says. */
+static void list_detail_initialize(struct list_detail_kind const *kind, struct widget_instance *screen)
+{
+	struct widget_instance *list = named(screen, kind->list_name, 0);
+	struct widget_instance *child;
+
+	if (!list)
+		return;
+	for (child = list->child; child; child = child->next)
+		child->disabled = !list_detail_item_usable(kind, child);
+	list_detail_focus(kind, list);
+}
+
+/* Each frame: the list read again and its rows filled, the first entry found given the focus, the kind's own work, then
+the panels with the kind's status line. */
+static void list_detail_update(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	wchar_t status[ROW_TEXT_LENGTH * 2];
+	struct list_detail_state *state = kind->state;
+
+	list_detail_window_update(kind, list);
+	/* (the first entry found takes the focus from the buttons, which had it while there were none) */
+	if (state->count && !state->shown)
+	{
+		state->shown = TRUE;
+		if (named(list, kind->row_names[0], 0))
+		{
+			list_detail_first_focus(kind, list);
+			state->chosen = state->first;
+		}
+	}
+	if (kind->tick)
+		kind->tick(list);
+	status[0] = 0;
+	kind->status(status, NUMBEROF(status));
+	status[NUMBEROF(status) - 1] = 0;
+	list_detail_panels_update(kind, list, status);
+}
 /* probe-region-end: list_detail_component */
 
 static struct list_detail_state browser_list;
@@ -4841,6 +4892,8 @@ static void browser_row_fill(struct widget_instance *row, short index);
 static boolean browser_row_blocked(short index);
 static void browser_c_detail_update(struct widget_instance *list, wchar_t const *status);
 static void browser_bar_update(struct widget_instance *list);
+static void lobby_browser_tick(struct widget_instance *list);
+static void lobby_browser_status(wchar_t *text, short size);
 static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row,
 	boolean *widget_deleted, boolean confirmed);
 
@@ -4895,6 +4948,8 @@ static struct list_detail_kind const browser_kind =
 	.row_unavailable = browser_row_blocked,
 	.detail = browser_c_detail_update,
 	.bar = browser_bar_update,
+	.tick = lobby_browser_tick,
+	.status = lobby_browser_status,
 	.open = lobby_browser_select,
 };
 
@@ -4984,12 +5039,6 @@ static struct widget_instance *panel_of(struct widget_instance *widget, enum hal
 
 /* probe-region-end: browser panels */
 
-/* whether the browser's list's child can take focus (once visible) */
-static boolean browser_item_usable(struct widget_instance *child)
-{
-	return list_detail_row_index(&browser_kind, child) != NONE || chip_row_is(child) || meta_of(child)->panel == HALO_MENU_PANEL_DETAIL;
-}
-
 /* ui_widget_port_open replaces the browser. Keep its selection and browsing
 session until the warning returns through the normal widget history. */
 static struct
@@ -5052,7 +5101,6 @@ static void browser_filters_focus(struct widget_instance *list)
 
 /* (the server browser's: below) */
 static void lobby_browser_begin(void);
-static void lobby_browser_update(struct widget_instance *list);
 
 /* "gamespy screen init": the mode's title and parts; the games' client */
 static boolean browser_initialize(struct widget_instance *screen, struct event_record *event,
@@ -5069,16 +5117,7 @@ static boolean browser_initialize(struct widget_instance *screen, struct event_r
 	visible_set(named(screen, "header_server_browser", 0), TRUE);
 	for (index = 0; index < NUMBEROF(unused); index++)
 		visible_set(named(screen, unused[index], 0), FALSE);
-	{
-		struct widget_instance *list = named(screen, browser_kind.list_name, 0);
-		struct widget_instance *child;
-
-		/* (only the games' rows and the buttons take focus: not the titles, nor the ticker) */
-		for (child = list ? list->child : NULL; child; child = child->next)
-			child->disabled = !browser_item_usable(child);
-		if (list)
-			list_detail_focus(&browser_kind, list);
-	}
+	list_detail_initialize(&browser_kind, screen);
 	if (named(screen, "button_refresh_create_inter", 0))
 		focus_chain(named(screen, "button_refresh_create_inter", 0));
 	/* (back from FILTERS: the same browsing session, its list kept, and the focus on FILTERS again) */
@@ -5218,8 +5257,6 @@ join that failed */
 static struct
 {
 	struct p2p_listing games[LOBBY_BROWSER_GAMES];
-	/* whether it has shown a game (the first has the focus) */
-	boolean shown;
 	unsigned long begin_time;
 	/* a game being joined: its host, its name, since when, the controller
 	that asked; ready: its game reached (the A press posted) */
@@ -5276,7 +5313,6 @@ boolean ui_widget_port_selection_row(struct widget_instance *widget)
 static void lobby_browser_begin(void)
 {
 	list_detail_reset(&browser_kind);
-	lobby_browser.shown = FALSE;
 	/* (going on with the join the password screen began) */
 	lobby_browser.joining = lobby_browser.password_joined;
 	lobby_browser.ready = FALSE;
@@ -5954,26 +5990,12 @@ static void browser_row_fill(struct widget_instance *row, short index)
 	text_set(named(row, "server_item_players", 0), text);
 }
 
-/* "gamespy screen update" for the server browser: the rows, the line shown in their place when there are none,
-and the detail panel and controls. Only layout C has this list; no other screen's list reaches it. */
-static void lobby_browser_update(struct widget_instance *list)
+/* The server browser's own work each frame (list_detail_update): a game being joined, reached or given up. */
+static void lobby_browser_tick(struct widget_instance *list)
 {
-	wchar_t text[ROW_TEXT_LENGTH * 2];
 	unsigned long now = system_milliseconds();
 	short rows = list_detail_rows(&browser_kind, list);
 
-	list_detail_window_update(&browser_kind, list);
-	/* (the first game found takes the focus from the buttons, which had it
-	while there were none) */
-	if (browser_list.count && !lobby_browser.shown)
-	{
-		lobby_browser.shown = TRUE;
-		if (named(list, browser_kind.row_names[0], 0))
-		{
-			list_detail_first_focus(&browser_kind, list);
-			browser_list.chosen = browser_list.first;
-		}
-	}
 	/* joining: once the host is reached, its game joined (by an A press, on
 	its row); given up after a while */
 	if (lobby_browser.ready && now - lobby_browser.ready_time > 3000 &&
@@ -6026,53 +6048,55 @@ static void lobby_browser_update(struct widget_instance *list)
 			}
 		}
 	}
-	/* the line below the rows */
-	{
-		if (!config_boolean("network.public_lobby"))
-			usnprintf(text, NUMBEROF(text) - 1, L"The public game list is turned off.");
-		else if (!browser_list.count && browser_list.hidden)
-		{
-			usnprintf(text, NUMBEROF(text) - 1, L"No games match your filters. %d are hidden.",
-				browser_list.hidden);
-		}
-		else if (!browser_list.count)
-		{
-			int newer, older;
+}
 
-			p2p_lobby_other_versions(&newer, &older);
-			switch (halo_internet_browser_empty(p2p_servers_status(),
-				now - lobby_browser.begin_time < LOBBY_BROWSER_LOOK_TIME, newer, older))
-			{
-			case HALO_INTERNET_BROWSER_LOOKING:
-				usnprintf(text, NUMBEROF(text) - 1, L"Looking for public games...");
-				break;
-			case HALO_INTERNET_BROWSER_NO_SERVERS:
-				usnprintf(text, NUMBEROF(text) - 1, L"Couldn't reach the matchmaking servers. Check your internet connection.");
-				break;
-			/* (the list shows only this build's network version) */
-			case HALO_INTERNET_BROWSER_NEWER_ONLY:
-				usnprintf(text, NUMBEROF(text) - 1, L"No games on version %d. %d are on a newer version, so update the game to join them.",
-					HALO_PORT_NETWORK_VERSION, newer);
-				break;
-			case HALO_INTERNET_BROWSER_OLDER_ONLY:
-				usnprintf(text, NUMBEROF(text) - 1, L"No games on version %d. %d are on an older version.",
-					HALO_PORT_NETWORK_VERSION, older);
-				break;
-			default:
-				usnprintf(text, NUMBEROF(text) - 1, L"No public games right now.");
-				break;
-			}
-		}
-		else
-			text[0] = 0;
-		/* (shown in the list's place only while no game is chosen; a chosen game's reason is the detail panel's) */
-		text[NUMBEROF(text) - 1] = 0;
-		list_detail_panels_update(&browser_kind, list, text);
+/* The server browser's line below the rows: shown in the list's place only while no game is chosen (a chosen game's reason
+is the detail panel's). */
+static void lobby_browser_status(wchar_t *text, short size)
+{
+	unsigned long now = system_milliseconds();
+
+	if (!config_boolean("network.public_lobby"))
+		usnprintf(text, size - 1, L"The public game list is turned off.");
+	else if (!browser_list.count && browser_list.hidden)
+	{
+		usnprintf(text, size - 1, L"No games match your filters. %d are hidden.",
+			browser_list.hidden);
 	}
+	else if (!browser_list.count)
+	{
+		int newer, older;
+
+		p2p_lobby_other_versions(&newer, &older);
+		switch (halo_internet_browser_empty(p2p_servers_status(),
+			now - lobby_browser.begin_time < LOBBY_BROWSER_LOOK_TIME, newer, older))
+		{
+		case HALO_INTERNET_BROWSER_LOOKING:
+			usnprintf(text, size - 1, L"Looking for public games...");
+			break;
+		case HALO_INTERNET_BROWSER_NO_SERVERS:
+			usnprintf(text, size - 1, L"Couldn't reach the matchmaking servers. Check your internet connection.");
+			break;
+		/* (the list shows only this build's network version) */
+		case HALO_INTERNET_BROWSER_NEWER_ONLY:
+			usnprintf(text, size - 1, L"No games on version %d. %d are on a newer version, so update the game to join them.",
+				HALO_PORT_NETWORK_VERSION, newer);
+			break;
+		case HALO_INTERNET_BROWSER_OLDER_ONLY:
+			usnprintf(text, size - 1, L"No games on version %d. %d are on an older version.",
+				HALO_PORT_NETWORK_VERSION, older);
+			break;
+		default:
+			usnprintf(text, size - 1, L"No public games right now.");
+			break;
+		}
+	}
+	else
+		text[0] = 0;
 }
 
 /* the game's host reached by its invite (joined, once it is reached:
-lobby_browser_update) */
+lobby_browser_tick) */
 static boolean lobby_browser_join(struct p2p_listing const *game, short controller)
 {
 	if (!p2p_join_invite(game->invite))
@@ -6318,7 +6342,7 @@ static void browser_update(struct widget_instance *list)
 {
 	/* (back on the list of games: a host that left the profile picker without a profile is not waiting any more) */
 	host_profile.controller = NONE;
-	lobby_browser_update(list);
+	list_detail_update(&browser_kind, list);
 }
 
 /* Direct Link: a friend's join code (p2p_code.h) or an invite link typed or pasted, then JOIN GAME. The screen then

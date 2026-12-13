@@ -37,5 +37,6 @@ def test_internet_browser_names_a_kind_by_the_one_kind_table(tmp_path):
     assert "halo_network_kind_title(game->kind)" in function(
         source, "static void browser_listing_type_text(struct p2p_listing const *game, wchar_t *text, short size)\n{")
     assert "halo_network_kind_reason(game->kind)" in function(source, "static short browser_join_block(")
-    update = function(source, "static void lobby_browser_update(struct widget_instance *list)\n{")
+    update = function(source, "static void lobby_browser_tick(struct widget_instance *list)\n{") + function(
+        source, "static void lobby_browser_status(wchar_t *text, short size)\n{")
     assert "halo_network_kind_reason" not in update and "game_kind_type_text" not in update
