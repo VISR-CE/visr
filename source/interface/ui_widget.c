@@ -7210,12 +7210,36 @@ static real ui_hold_shrink_from = 0.0f;
 #define UI_HOLD_SHRINK_MS 100
 static boolean ui_hold_swallow = FALSE;
 static unsigned long ui_hold_start_ms = 0;
+/* how long the finger was last seen down on the held item */
+static unsigned long ui_hold_down_ms = 0;
 static rectangle2d ui_hold_bounds;
 /* the held item, and where its card art was last drawn (before growing) */
 static struct widget_instance *ui_hold_widget = NULL;
 static rectangle2d ui_hold_drawn;
 static boolean ui_hold_drawn_valid = FALSE;
 static boolean ui_popup_open = FALSE;
+
+/* port: what a touch press on an item (a row, a value row, a card, a tile or a chip) does at a moment of its
+hold. While the finger is down: nothing until the hold threshold, then an item with a secondary action opens
+its context menu. On release: a press shorter than the threshold is a tap that acts on the item; a longer one
+never acts, whether its menu opened or the item has no secondary action (a long press is not a tap, as on iOS) */
+enum
+{
+	_ui_hold_waiting,
+	_ui_hold_open_menu,
+	_ui_hold_release_tap,
+	_ui_hold_release_nothing
+};
+
+static short ui_hold_outcome(
+	boolean down,
+	boolean offers_secondary,
+	unsigned long held_ms)
+{
+	if (down)
+		return offers_secondary && held_ms >= UI_HOLD_OPEN_MS ? _ui_hold_open_menu : _ui_hold_waiting;
+	return held_ms >= UI_HOLD_OPEN_MS ? _ui_hold_release_nothing : _ui_hold_release_tap;
+}
 static rectangle2d ui_popup_anchor;
 static boolean ui_popup_anchor_is_item = FALSE;
 #define UI_POPUP_MAXIMUM_ROWS 4
@@ -9818,6 +9842,7 @@ static void ui_widgets_process_mouse(
 					ui_hold_grows = FALSE;
 					ui_hold_shrinking = FALSE;
 					ui_hold_start_ms = now;
+					ui_hold_down_ms = 0;
 					ui_hold_bounds = target->bounds;
 					ui_hold_widget = target->widget;
 					ui_hold_drawn_valid = FALSE;
@@ -9827,6 +9852,7 @@ static void ui_widgets_process_mouse(
 			{
 				unsigned long elapsed = now - ui_hold_start_ms;
 
+				ui_hold_down_ms = elapsed;
 				/* whether the item has a secondary action is its own: the screen's X legend follows
 				the focused item, so the held item takes focus at 0.15 s and grows only when the
 				legend stays up; an item without one neither grows nor opens a menu */
@@ -9848,7 +9874,7 @@ static void ui_widgets_process_mouse(
 					ui_hold_light_done = TRUE;
 					halo_ui_pointer_feedback(3);
 				}
-				if (ui_hold_grows && elapsed >= UI_HOLD_OPEN_MS)
+				if (ui_hold_outcome(TRUE, ui_hold_grows, elapsed) == _ui_hold_open_menu)
 				{
 					target = ui_mouse_target_at(pointer.x, pointer.y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
@@ -9875,6 +9901,14 @@ static void ui_widgets_process_mouse(
 			{
 				ui_hold_shrinking = TRUE;
 				ui_hold_shrink_ms = system_milliseconds();
+			}
+			/* a long press released on an item without a secondary action (its menu would have opened
+			otherwise) is not also a tap */
+			if (ui_hold_active && !pointer.down &&
+				ui_hold_outcome(FALSE, ui_hold_grows, ui_hold_down_ms) == _ui_hold_release_nothing)
+			{
+				pointer.left_clicks = 0;
+				ui_mouse_click_pending = FALSE;
 			}
 			ui_hold_active = FALSE;
 			ui_hold_grows = FALSE;
