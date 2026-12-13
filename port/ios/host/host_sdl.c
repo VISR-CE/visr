@@ -1565,17 +1565,23 @@ int host_menu_text_result(char *buffer, uint32_t size);
 #endif
 static int text_input_wanted, text_input_on, text_input_masked;
 #if !TARGET_OS_TV
-static int text_input_touch;
+static int text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 #endif
 static char text_input_title[64], text_input_text[512];
 
-void host_sdl_text_input(int on, const char *title, const char *text, int masked)
+void host_sdl_text_input(int on, const char *title, const char *text, int masked, int touch)
 {
+#if TARGET_OS_TV
+	(void)touch;
+#endif
 	if (on)
 	{
 #if !TARGET_OS_TV
 		text_input_revision++;
+		/* the guest's answer (the menus' input is a finger), never the attached devices': a finger on an iPad with
+		a keyboard attached still gets the prompt the guest is waiting on */
+		text_input_touch_wanted = touch != 0;
 #endif
 		SDL_strlcpy(text_input_title, title ? title : "", sizeof(text_input_title));
 		SDL_strlcpy(text_input_text, text ? text : "", sizeof(text_input_text));
@@ -2338,7 +2344,7 @@ static void text_input_update(void)
 #else
 #if !TARGET_OS_VISION && !HALO_NATIVE_MAC
 	if (text_input_wanted && !text_input_on)
-		text_input_touch = host_menu_touch();
+		text_input_touch = text_input_touch_wanted;
 	if (text_input_touch)
 	{
 		if (host_menu_text_prompt(text_input_wanted, text_input_title, text_input_text, text_input_masked))

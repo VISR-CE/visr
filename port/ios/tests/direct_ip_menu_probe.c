@@ -11,7 +11,7 @@ typedef unsigned short word;
 #define NONE (-1)
 #define BUTTON_A 0
 #define TEXT_FIELD_LENGTH 128
-#define PASSWORD_LENGTH 32
+#define PASSWORD_LENGTH 31
 #define MAXIMUM_ADVERTISED_GAMES 9
 #define LOBBY_NAME "lobby"
 struct widget_instance

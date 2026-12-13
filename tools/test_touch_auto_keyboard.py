@@ -142,23 +142,58 @@ int main(void) {
 ''')
 
 
-def test_auto_open_keeps_tv_and_hardware_entry(tmp_path):
+def test_system_keyboard_follows_the_menus_input_and_keeps_tv(tmp_path):
+    """An Apple TV always types on its own keyboard; elsewhere the menus' current input decides, never whether a
+    keyboard is attached (a player on a controller at a Mac or an iPad with a keyboard still gets the grid)."""
     source = "port/runtime/guest/runtime/guest_sdl.c"
+    body = probe_source.function(source, "platform_text_system")
+    assert "host_menu_keyboard" not in body and "host_menu_touch" not in body
     run_probe(tmp_path, r'''
 #include <assert.h>
 #include <stddef.h>
 #include <string.h>
-static int touch, keyboard, tv;
+static int menu_system, tv;
 static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NULL; }
 #define getenv fake_env
-int host_menu_touch(void) { return touch; }
-int host_menu_keyboard(void) { return keyboard; }
-''' + probe_source.function(source, "platform_text_auto_open") + r'''
+int halo_menu_text_system(void) { return menu_system; }
+''' + body + r'''
 int main(void) {
     for (tv = 0; tv <= 1; tv++)
-        for (touch = 0; touch <= 1; touch++)
-            for (keyboard = 0; keyboard <= 1; keyboard++)
-                assert(platform_text_auto_open() == (tv || touch || keyboard));
+        for (menu_system = 0; menu_system <= 1; menu_system++)
+            assert(platform_text_system() == (tv || menu_system));
+    return 0;
+}
+''')
+
+
+TEXT_ENTRY_PREDICATES = ("platform_text_system", "platform_text_touch")
+
+
+def test_no_text_entry_predicate_reads_the_attached_devices():
+    """Every guest predicate that picks a text entry (the system's keyboard or the letter grid) reads the menus' shown
+    input, never whether a keyboard is attached or the pointer was last a finger (host_menu_keyboard,
+    host_menu_touch): those disagree with the legend the player sees."""
+    source = "port/runtime/guest/runtime/guest_sdl.c"
+    found = {name for name, *_ in probe_source.definitions(probe_source.read(source), source)
+             if name.startswith("platform_text_")}
+    assert found >= set(TEXT_ENTRY_PREDICATES), found
+    for name in sorted(found):
+        body = probe_source.function(source, name)
+        assert "host_menu_keyboard" not in body and "host_menu_touch" not in body, name
+
+
+def test_name_grid_hands_off_to_a_finger_only(tmp_path):
+    """The profile and game type name grid opens the system's keyboard only when the menus' input is a finger; a
+    keyboard types into the grid, a controller or a mouse keeps it."""
+    body = probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_touch")
+    run_probe(tmp_path, r'''
+#include <assert.h>
+static int menu_touch;
+int halo_menu_text_touch(void) { return menu_touch; }
+''' + body + r'''
+int main(void) {
+    for (menu_touch = 0; menu_touch <= 1; menu_touch++)
+        assert(platform_text_touch() == menu_touch);
     return 0;
 }
 ''')
@@ -176,10 +211,10 @@ def test_host_retries_presentation_and_restarts_between_fields(tmp_path):
 /* host.h needs SDL; port_stubs.c defines host_logf (a no-op) from its declaration there */
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 typedef int SDL_Window;
-static int text_input_wanted, text_input_on, text_input_masked, text_input_touch;
+static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
-static int starts, stops, prompts, dismissals, ready, touch = 1;
+static int starts, stops, prompts, dismissals, ready;
 static SDL_Window window;
 /* fake: returns the probe's window; the default aborts */
 static SDL_Window *host_sdl_window(void) { return &window; }
@@ -189,7 +224,6 @@ static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w)
 static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
 /* fake: runs the main-thread hop inline, so the counts are set when it returns */
 static void host_main_sync_f(void *context, void (*fn)(void *)) { fn(context); }
-static int host_menu_touch(void) { return touch; }
 static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
     (void)title; (void)text; (void)masked;
     if (on) prompts++; else dismissals++;
@@ -197,7 +231,7 @@ static int host_menu_text_prompt(int on, const char *title, const char *text, in
 }
 ''' + update + r'''
 int main(void) {
-    text_input_wanted = 1; text_input_revision++;
+    text_input_touch_wanted = 1; text_input_wanted = 1; text_input_revision++;
     text_input_update(); assert(prompts == 1 && !text_input_on);
     ready = 1; text_input_update(); assert(prompts == 2 && text_input_on);
     text_input_update(); assert(prompts == 2);
@@ -206,7 +240,7 @@ int main(void) {
     assert(dismissals == 1 && prompts == 3 && text_input_on);
     text_input_wanted = 0; text_input_update();
     assert(dismissals == 2 && !text_input_on && !starts && !stops);
-    touch = 0; text_input_wanted = 1; text_input_revision++;
+    text_input_touch_wanted = 0; text_input_wanted = 1; text_input_revision++;
     text_input_update(); assert(starts == 1 && text_input_on);
     text_input_wanted = 0; text_input_update(); assert(stops == 1);
     return 0;
@@ -229,7 +263,7 @@ def test_host_starts_and_stops_text_input_only_on_the_main_thread(tmp_path):
 #define HOST_LOG_INFO 0
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 typedef int SDL_Window;
-static int text_input_wanted, text_input_on, text_input_masked, text_input_touch;
+static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
 static int on_main, starts, stops;
@@ -243,7 +277,6 @@ static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w)
 static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
 /* fake: the main-thread hop, marking the calls made inside it */
 static void host_main_sync_f(void *context, void (*fn)(void *)) { on_main = 1; fn(context); on_main = 0; }
-static int host_menu_touch(void) { return 0; }
 static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
     (void)on; (void)title; (void)text; (void)masked; return 1;
 }
@@ -259,6 +292,86 @@ int main(void) {
 }
 ''')
 
+
+HOST_TEXT_ENTRY = ("host_sdl_text_input", "text_input_update", "host_sdl_text_result")
+
+
+def test_no_text_entry_step_reads_the_attached_devices():
+    """Bug class: a text entry chosen from the attached devices instead of the menus' shown input. The guest picks the
+    entry (platform_text_* predicates) and hands its answer down; neither the guest's handoff (platform_text_field)
+    nor the host's text-entry path may work it out again from host_menu_keyboard or host_menu_touch, which disagree
+    with the input the player sees (a finger on an iPad with a keyboard attached)."""
+    steps = [("port/linux/src/xinput_sdl.c", "platform_text_field")]
+    steps += [("port/ios/host/host_sdl.c", name) for name in HOST_TEXT_ENTRY]
+    for path, name in steps:
+        body = probe_source.function(path, name)
+        assert "host_menu_keyboard" not in body and "host_menu_touch" not in body, name
+
+
+def test_name_grid_handoff_gets_a_result_for_a_finger_with_or_without_a_keyboard(tmp_path):
+    """The name grid hands off to the system's keyboard when the menus' input is a finger and then waits for
+    host_sdl_text_result. With a keyboard attached the host used to decide touch from the devices (no finger there by
+    its rule), started SDL's text input instead of its prompt and returned 0 forever: no grid, no prompt. The probe's
+    device reads say what an iPad with and without a keyboard would."""
+    source = "port/ios/host/host_sdl.c"
+    bodies = "".join(probe_source.function(source, name) for name in HOST_TEXT_ENTRY)
+    run_probe(tmp_path, r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#define TARGET_OS_TV 0
+#define TARGET_OS_VISION 0
+#define HALO_NATIVE_MAC 0
+#define HOST_LOG_INFO 0
+void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
+typedef int SDL_Window;
+static size_t fake_strlcpy(char *dst, const char *src, size_t size) {
+    size_t n = strlen(src); if (size) { size_t c = n < size - 1 ? n : size - 1; memcpy(dst, src, c); dst[c] = 0; }
+    return n;
+}
+#define SDL_strlcpy fake_strlcpy
+static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
+static unsigned int text_input_revision, text_input_applied;
+static char text_input_title[64], text_input_text[512];
+static int keyboard, starts, prompts;
+static SDL_Window window;
+/* fake: returns the probe's window */
+static SDL_Window *host_sdl_window(void) { return &window; }
+static void SDL_StartTextInput(SDL_Window *w) { (void)w; starts++; }
+static void SDL_StopTextInput(SDL_Window *w) { (void)w; }
+static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w); }
+static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
+/* fake: runs the main-thread hop inline */
+static void host_main_sync_f(void *context, void (*fn)(void *)) { fn(context); }
+/* fakes: the attached devices, as host_menu_pointer.h reads them (a keyboard attached hides the finger) */
+__attribute__((unused)) static int host_menu_keyboard(void) { return keyboard; }
+__attribute__((unused)) static int host_menu_touch(void) { return !keyboard; }
+static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
+    (void)title; (void)text; (void)masked; if (on) prompts++; return 1;
+}
+static int host_menu_text_result(char *buffer, uint32_t size) { fake_strlcpy(buffer, "chief", size); return 1; }
+''' + bodies + r'''
+int main(void) {
+    char name[32];
+    for (keyboard = 0; keyboard <= 1; keyboard++) {
+        int had_starts = starts, had_prompts = prompts;
+        /* the menus' input is a finger: the guest says touch, so the prompt, and its text comes back */
+        host_sdl_text_input(1, "NAME", "", 0, 1);
+        text_input_update();
+        assert(prompts == had_prompts + 1 && starts == had_starts && text_input_on);
+        assert(host_sdl_text_result(name, sizeof(name)) == 1 && !strcmp(name, "chief"));
+        host_sdl_text_input(0, NULL, NULL, 0, 0); text_input_update();
+        /* the menus' input is a keyboard: the guest says not touch, so SDL text input and no prompt */
+        host_sdl_text_input(1, "NAME", "", 0, 0);
+        text_input_update();
+        assert(prompts == had_prompts + 1 && starts == had_starts + 1 && text_input_on);
+        assert(host_sdl_text_result(name, sizeof(name)) == 0);
+        host_sdl_text_input(0, NULL, NULL, 0, 0); text_input_update();
+    }
+    return 0;
+}
+''')
 
 TEXT_INPUT_CALL = re.compile(r'\bSDL_(?:\w*TextInput\w*|ClearComposition)\s*\(')
 TEXT_INPUT_WRAPPERS = ('text_input_start_main', 'text_input_stop_main')
@@ -327,8 +440,9 @@ typedef int BOOL;
 typedef unsigned char BYTE;
 static int text_typing_field, text_typing_submit, text_typing_enter_armed;
 static int host_calls;
-static void halo_host_text_input(int on, const char *title, const char *text, int masked) {
-    (void)on; (void)title; (void)text; (void)masked; host_calls++;
+static int platform_text_touch(void) { return 0; }
+static void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch) {
+    (void)on; (void)title; (void)text; (void)masked; (void)touch; host_calls++;
 }
 static void text_typing_update(void) {}
 static BYTE analog(BOOL down) { return down ? 255 : 0; }
@@ -355,3 +469,332 @@ int main(void) {
     return 0;
 }
 ''')
+
+
+MENU = "port/linux/game/menu_functions.c"
+KEYBOARD = "source/interface/virtual_keyboard.c"
+HEADER = "source/interface/virtual_keyboard.h"
+
+
+def _text_field_probe(menu_text):
+    """text_field_start and the letter grid's callbacks over the real platform_text_system, with the
+    grid, the system's keyboard and the field's finish recorded."""
+    state = probe_source.region(MENU, "text_field_state")
+    grid = probe_source.region(MENU, "text_field_grid_state")
+    names = ["text_field_grid_saved", "text_field_grid_canceled", "text_field_start", "text_field_begin",
+             "text_field_begin_masked", "text_field_end", "text_field_insert"]
+    return r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+typedef unsigned char boolean;
+typedef unsigned short word;
+#define TRUE 1
+#define FALSE 0
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define NUMBEROF(a) (sizeof(a) / sizeof((a)[0]))
+#define TEXT_FIELD_LENGTH 256
+''' + probe_source.macro_in(probe_source.read(HEADER), "VIRTUAL_KEYBOARD_FIELD_LENGTH", HEADER) + r'''
+struct widget_instance { const char *name; };
+struct key_stroke { int key; };
+static int touch, keyboard, tv;
+static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NULL; }
+#define getenv fake_env
+/* fake: the menus' current input is touch or a keyboard (the real choice is tested in test_menu_input_switch.py) */
+int halo_menu_text_system(void) { return touch || keyboard; }
+''' + probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_system") + r'''
+static int system_opened, grid_launches, grid_active, grid_gone, finished;
+static wchar_t *grid_buffer; static word grid_size; static wchar_t const *grid_caption;
+static void (*grid_saved)(wchar_t const *); static void (*grid_canceled)(void);
+static char done_text[TEXT_FIELD_LENGTH]; static int done_calls;
+static const wchar_t caption[] = L"PASSWORD";
+static void focus_chain(struct widget_instance *row) { (void)row; }
+static unsigned long system_milliseconds(void) { return 0; }
+static boolean input_get_key(struct key_stroke *key) { (void)key; return FALSE; }
+static void platform_text_field(int on, const char *title, const char *text, int masked)
+{ (void)title; (void)text; (void)masked; if (on) system_opened++; }
+static const char *text_field_title(struct widget_instance const *row) { (void)row; return "PASSWORD"; }
+static wchar_t const *text_field_caption(struct widget_instance const *row) { (void)row; return caption; }
+static boolean virtual_keyboard_active(void) { return grid_active; }
+static void virtual_keyboard_close(void) { void (*c)(void) = grid_canceled; grid_active = 0; grid_canceled = NULL; if (c) c(); }
+static boolean virtual_keyboard_launch_field(wchar_t *buffer, word size, wchar_t const *title,
+    void (*saved)(wchar_t const *), void (*canceled)(void))
+{ if (grid_active || grid_gone) return FALSE; grid_launches++; grid_active = 1; grid_buffer = buffer; grid_size = size;
+  grid_caption = title; grid_saved = saved; grid_canceled = canceled; return TRUE; }
+static void done(char const *text) { done_calls++; snprintf(done_text, sizeof(done_text), "%s", text); }
+''' + state + "\n" + grid + r'''
+static void text_field_finish(boolean advance);
+static void text_field_end(boolean keep);
+static void text_field_insert(char const *text);
+''' + "\n".join(probe_source.function_in(menu_text, name, MENU) for name in names) + r'''
+static void text_field_finish(boolean advance) { (void)advance; finished++; text_field_end(TRUE); }
+static void reset(void) { system_opened = grid_launches = grid_active = grid_gone = finished = done_calls = 0; done_text[0] = 0;
+  grid_saved = NULL; grid_canceled = NULL; }
+int main(void) {
+    struct widget_instance row = {"field"};
+    (void)text_field_caption_text;
+    /* the menus' input a controller or a mouse, not on an Apple TV */
+    for (int input = 0; input < 2; input++) {
+        for (int masked = 0; masked <= 1; masked++) {
+            reset(); touch = keyboard = tv = 0;
+            if (masked) text_field_begin_masked(&row, "abc", 8, done); else text_field_begin(&row, "abc", 8, done);
+            assert(grid_launches == 1 && system_opened == 0);
+            assert(grid_caption == caption);
+            assert(grid_size == 9 * sizeof(wchar_t));
+            assert(grid_buffer[0] == L'a' && grid_buffer[2] == L'c' && grid_buffer[3] == 0);
+            grid_active = 0; grid_saved(L"helloé");
+            assert(finished == 1 && done_calls == 1 && !strcmp(done_text, "hello?"));
+            assert(!text_field.row);
+            /* backing out keeps the field's text as it was and does not finish */
+            reset();
+            text_field_begin(&row, "abc", 8, done);
+            virtual_keyboard_close();
+            assert(!text_field.row && done_calls == 0 && !strcmp(text_field.text, "abc"));
+            /* a field longer than the grid's buffer is held to it */
+            reset();
+            text_field_begin(&row, "", 200, done);
+            assert(grid_size == 32 * sizeof(wchar_t));
+            text_field_end(FALSE);
+            assert(!grid_active);
+            /* no grid to edit with (one already up, or the keyboard disposed and its
+            tag gone): the field closes as it was instead of waiting on nothing */
+            for (int why = 0; why < 2; why++) {
+                reset(); grid_active = why == 0; grid_gone = why == 1;
+                text_field_begin(&row, "abc", 8, done);
+                assert(grid_launches == 0 && !text_field.row && !text_field_grid);
+                assert(done_calls == 0 && !strcmp(text_field.text, "abc"));
+            }
+            /* the grid disposed under an open field cancels it */
+            reset();
+            text_field_begin(&row, "abc", 8, done);
+            { void (*canceled)(void) = grid_canceled; grid_active = 0; grid_saved = NULL; grid_canceled = NULL;
+              grid_gone = 1; canceled(); }
+            assert(!text_field.row && !text_field_grid && done_calls == 0 && !strcmp(text_field.text, "abc"));
+            /* a value longer than the grid: DONE on the unedited copy keeps it whole,
+            an edit replaces it */
+            {
+                static const char whole[] = "0123456789012345678901234567890123456789";
+                reset();
+                text_field_begin(&row, whole, 127, done);
+                assert(grid_size == 32 * sizeof(wchar_t) && grid_buffer[30] == L'0' && grid_buffer[31] == 0);
+                grid_active = 0; grid_saved(grid_buffer);
+                assert(done_calls == 1 && !strcmp(done_text, whole));
+                reset();
+                text_field_begin(&row, whole, 127, done);
+                grid_buffer[30] = L'X';
+                grid_active = 0; grid_saved(grid_buffer);
+                assert(done_calls == 1 && strlen(done_text) == 31 && done_text[30] == 'X');
+                reset();
+                text_field_begin(&row, whole, 127, done);
+                grid_active = 0; grid_saved(L"xyz");
+                assert(done_calls == 1 && !strcmp(done_text, "xyz"));
+            }
+        }
+    }
+    /* the menus' input touch or a keyboard, and an Apple TV, keep the system's own entry */
+    for (int which = 0; which < 3; which++) {
+        reset(); touch = which == 0; keyboard = which == 1; tv = which == 2;
+        text_field_begin(&row, "abc", 8, done);
+        assert(system_opened == 1 && grid_launches == 0);
+        text_field_end(FALSE);
+    }
+    return 0;
+}
+'''
+
+
+def test_every_text_field_route_opens_the_letter_grid_on_controller_and_mouse(tmp_path):
+    menu_text = probe_source.read(MENU)
+    starts = [name for name, *_ in probe_source.definitions(menu_text, MENU)
+              if "text_field_start" in probe_source.called_names(probe_source.function_in(menu_text, name, MENU))]
+    # every route reaches text_field_start (directly, or through the begin wrappers), so the probe of it covers them all
+    starts = set(starts) - {"text_field_start"}
+    assert {"text_field_begin", "text_field_begin_masked"} <= starts, starts
+    begins = [name for name, *_ in probe_source.definitions(menu_text, MENU)
+              if {"text_field_begin", "text_field_begin_masked"} & set(
+                  probe_source.called_names(probe_source.function_in(menu_text, name, MENU)))]
+    assert len(begins) >= 4, begins
+    run_probe(tmp_path, _text_field_probe(menu_text))
+
+
+@pytest.mark.parametrize("before, after", [
+    ("if (platform_text_system())", "if (1)"),
+    ("\t\t\ttext_field_grid = FALSE;\n\t\t\ttext_field_end(FALSE);\n", "\t\t\ttext_field_grid = FALSE;\n"),
+    ("text_field_grid_cut = text_field.text[length] ? length : 0;", "text_field_grid_cut = 0;"),
+], ids=["routing", "launch-failure-end", "cut-copy-kept"])
+def test_letter_grid_probe_fails_without_the_routing(tmp_path, before, after):
+    menu_text = probe_source.mutated(probe_source.read(MENU), before, after)
+    with pytest.raises(subprocess.CalledProcessError):
+        run_probe(tmp_path, _text_field_probe(menu_text))
+
+
+def test_text_fields_open_on_every_input_and_take_captions_from_the_menu():
+    menu_text = probe_source.read(MENU)
+    assert "platform_text_auto_open" not in menu_text
+    for name in ["password_screen_initialize", "code_screen_initialize", "direct_ip_initialize"]:
+        body = probe_source.function_in(menu_text, name, MENU)
+        assert not re.search(r"host_menu_(touch|keyboard)|platform_text_(system|touch)", body), name
+    title = probe_source.function_in(menu_text, "text_field_title", MENU)
+    caption = probe_source.function_in(menu_text, "text_field_caption", MENU)
+    assert "strstr" not in title + caption and '"' not in caption
+    for path in ["port/runtime/guest/runtime/guest_sdl.c", "port/linux/src/xinput_sdl.c"]:
+        assert "platform_text_auto_open" not in probe_source.read(path)
+
+
+
+def _dispose_probe(dispose):
+    """virtual_keyboard_dispose over stand-ins for the grid's globals: a field the grid was editing is told it
+    closed, once, and none of its callbacks outlive the grid."""
+    return r'''
+#include <assert.h>
+#include <stddef.h>
+#include <wchar.h>
+typedef unsigned char boolean;
+#define TRUE 1
+#define FALSE 0
+#define NONE -1
+static struct { boolean active, shift_active, caps_active, symbols_active; void *keyboard; short row, column;
+    short buffer_size; short last_event, last_key; short number_of_event_repeats; wchar_t *text_buffer, *cursor;
+    unsigned long time_of_last_event; } virtual_keyboard_globals;
+static boolean virtual_keyboard_system;
+static wchar_t const *virtual_keyboard_field_caption;
+static void (*virtual_keyboard_field_saved)(wchar_t const *text);
+static void (*virtual_keyboard_field_canceled)(void);
+static int flushed, canceled_calls, saved_calls;
+static void event_manager_flush(void) { flushed++; }
+static void platform_text_field(int on, const char *title, const char *text, int masked)
+{ (void)on; (void)title; (void)text; (void)masked; }
+static void saved(wchar_t const *text) { (void)text; saved_calls++; }
+static void canceled(void) { canceled_calls++; }
+''' + dispose + r'''
+int main(void) {
+    virtual_keyboard_field_caption = L"PASSWORD";
+    virtual_keyboard_field_saved = saved;
+    virtual_keyboard_field_canceled = canceled;
+    virtual_keyboard_dispose();
+    assert(canceled_calls == 1 && saved_calls == 0);
+    assert(!virtual_keyboard_field_caption && !virtual_keyboard_field_saved && !virtual_keyboard_field_canceled);
+    virtual_keyboard_dispose();
+    assert(canceled_calls == 1);
+    /* a profile name (no field) has nothing to tell */
+    virtual_keyboard_field_canceled = canceled;
+    virtual_keyboard_dispose();
+    assert(canceled_calls == 1 && !virtual_keyboard_field_canceled);
+    return 0;
+}
+'''
+
+
+def test_disposing_the_letter_grid_ends_the_field_it_was_editing(tmp_path):
+    run_probe(tmp_path, _dispose_probe(probe_source.function(KEYBOARD, "virtual_keyboard_dispose")))
+
+
+def test_dispose_probe_fails_when_the_callbacks_outlive_the_grid(tmp_path):
+    dispose = probe_source.mutated(probe_source.function(KEYBOARD, "virtual_keyboard_dispose"),
+                                         "\t\tvirtual_keyboard_field_saved = NULL;\n\t\tvirtual_keyboard_field_canceled = NULL;\n"
+                                         "\t\tif (canceled)", "\t\tif (canceled)")
+    with pytest.raises(subprocess.CalledProcessError):
+        run_probe(tmp_path, _dispose_probe(dispose))
+
+
+# Fields whose maximum may exceed the letter grid's capacity (VIRTUAL_KEYBOARD_FIELD_LENGTH): the grid shows
+# and edits the first part, and DONE on an unedited copy keeps the whole value.
+GRID_CAPACITY_ALLOWLIST = {
+    "code_screen.text": "DIRECT LINK: join codes are short; a full invite link comes from the clipboard",
+    "direct_address": "DIRECT IP: addresses are short; a long host name comes from the clipboard or a keyboard",
+}
+TEXT_FIELD_CALLS = ("text_field_start", "text_field_begin", "text_field_begin_masked")
+
+
+def _arguments(text, opening):
+    """The top-level arguments of the call whose '(' is at opening."""
+    depth, start, arguments = 0, opening + 1, []
+    for index in range(opening, len(text)):
+        if text[index] in "([{":
+            depth += 1
+        elif text[index] in ")]}":
+            depth -= 1
+            if depth == 0:
+                arguments.append(text[start:index].strip())
+                return arguments
+        elif text[index] == "," and depth == 1:
+            arguments.append(text[start:index].strip())
+            start = index + 1
+    raise AssertionError("unclosed call")
+
+
+def _branches(expression):
+    """The two results of a top-level 'a ? b : c', or the expression itself."""
+    match = re.fullmatch(r"\s*[\w.]+\s*\?\s*(.+?)\s*:\s*(.+?)\s*", expression, re.S)
+    return [match.group(1), match.group(2)] if match else [expression.strip()]
+
+
+def _value(expression, menu_text, header_text):
+    def array_length(name, kind):
+        field = name.split(".")[-1]
+        sizes = set()
+        for found in re.finditer(rf"\b{field}\[(\w+)\]", menu_text):
+            statement = menu_text[max(menu_text.rfind(c, 0, found.start()) for c in ";{}") + 1:found.start()]
+            words = statement.replace("*", " ").split()
+            element = next((word for word in ("wchar_t", "char") if word in words), None)
+            if element and "=" not in statement and "(" not in statement:
+                sizes.add((element, found.group(1)))
+        assert sizes, f"no array named {field}"
+        assert len({size for _, size in sizes}) == 1, sizes
+        element, size = sizes.pop()
+        assert kind == "NUMBEROF" or element == "char", f"sizeof on a {element} array {field}"
+        return f"({size})"
+
+    text = re.sub(r"\b(NUMBEROF|sizeof)\s*\(\s*([\w.]+)\s*\)", lambda m: array_length(m.group(2), m.group(1)), expression)
+    for _ in range(8):
+        def macro(match):
+            name = match.group(0)
+            for source in (menu_text, header_text):
+                try:
+                    line = probe_source.macro_in(source, name, "the source")
+                except LookupError:
+                    continue
+                return f"({line.split(name, 1)[1].strip()})"
+            return name
+        text = re.sub(r"\b[A-Z_][A-Z0-9_]+\b", macro, text)
+    assert re.fullmatch(r"[\d\s()+\-*/]+", text), f"cannot resolve {expression!r}: {text!r}"
+    return eval(text)  # digits and arithmetic only, checked above
+
+
+def _grid_capacity_findings(menu_text, header_text):
+    capacity = _value("VIRTUAL_KEYBOARD_FIELD_LENGTH", menu_text, header_text)
+    wrappers = {name: probe_source.function_in(menu_text, name, MENU) for name in TEXT_FIELD_CALLS}
+    callers, over = [], []
+    for match in re.finditer(rf"\b({'|'.join(TEXT_FIELD_CALLS)})\s*\(", probe_source.mask(menu_text)):
+        line_start = menu_text.rfind("\n", 0, match.start()) + 1
+        if menu_text[line_start:match.start()].strip().startswith("static"):
+            continue  # a declaration or the definition
+        if any(match.start() > menu_text.find(body) and match.start() < menu_text.find(body) + len(body)
+               for body in wrappers.values()):
+            continue  # the wrappers pass their own maximum on
+        arguments = _arguments(menu_text, match.end() - 1)
+        for field, maximum in zip(*(_branches(argument) for argument in arguments[1:3])):
+            if len(_branches(arguments[1])) != len(_branches(arguments[2])):
+                raise AssertionError(f"unpaired field and maximum: {arguments[1:3]}")
+            callers.append(field)
+            if _value(maximum, menu_text, header_text) > capacity and field not in GRID_CAPACITY_ALLOWLIST:
+                over.append((field, maximum))
+    return capacity, callers, over
+
+
+def test_every_text_field_fits_the_letter_grid_or_is_allowlisted():
+    capacity, callers, over = _grid_capacity_findings(probe_source.read(MENU), probe_source.read(HEADER))
+    assert capacity == 31
+    assert len(callers) >= 10, callers
+    assert not over, over
+    assert set(GRID_CAPACITY_ALLOWLIST) <= set(callers), "stale allowlist entries"
+
+
+def test_grid_capacity_check_finds_a_field_past_the_grid():
+    menu_text = probe_source.mutated(probe_source.read(MENU), "#define PASSWORD_LENGTH VIRTUAL_KEYBOARD_FIELD_LENGTH",
+                                     "#define PASSWORD_LENGTH 32")
+    _, _, over = _grid_capacity_findings(menu_text, probe_source.read(HEADER))
+    assert ("multiplayer.game_password", "PASSWORD_LENGTH") in over, over
+    assert ('""', "PASSWORD_LENGTH") in over, over

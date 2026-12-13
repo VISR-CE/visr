@@ -260,6 +260,37 @@ int main(void)
 		assert(halo_menu_pointer_controls() == 0 && !*halo_glyph_input_family(glyph_input_shown(NULL), keyboard));
 	}
 	keyboard = 1;
+	/* a text field's entry follows the same shown input, every kind and every capture pin: the system's keyboard for
+	   touch and a keyboard, the letter grid for a controller and a mouse, whether or not a keyboard is attached */
+	{
+		static const struct { int source; int system; int touch; } kinds[] = {
+			{ TOUCH, 1, 1 }, { HALO_GLYPH_INPUT_KEYBOARD, 1, 0 }, { PAD, 0, 0 }, { MOUSE, 0, 0 } };
+		static const struct { char const *family; int system; int touch; } pins[] = {
+			{ "touch", 1, 1 }, { "keyboard", 1, 0 }, { "xbox", 0, 0 }, { "mouse", 0, 0 }, { "mouse+keyboard", 0, 0 } };
+		for (int k = 0; k < 2; k++)
+		{
+			keyboard = k;
+			family = ""; dev = 0;
+			for (unsigned i = 0; i < sizeof(kinds) / sizeof(*kinds); i++)
+			{
+				glyph_menu_input.source = kinds[i].source;
+				assert(halo_menu_text_system() == kinds[i].system);
+				assert(halo_menu_text_touch() == kinds[i].touch);   /* the name grid's hand-off: a finger only */
+			}
+			dev = 1;
+			for (unsigned i = 0; i < sizeof(pins) / sizeof(*pins); i++)
+			{
+				glyph_menu_input.source = kinds[i % 2].source;   /* the pin wins over the record */
+				family = pins[i].family;
+				assert(halo_menu_text_system() == pins[i].system);
+				assert(halo_menu_text_touch() == pins[i].touch);
+			}
+			family = ",keyboard"; glyph_menu_input.source = TOUCH; assert(halo_menu_text_system() == 1);   /* no pin */
+			assert(halo_menu_text_touch() == 1);
+			glyph_menu_input.source = MOUSE; assert(halo_menu_text_system() == 0); assert(halo_menu_text_touch() == 0);
+		}
+		family = ""; dev = 0; keyboard = 1;
+	}
 	printf("%d steps\n", step);
 	return 0;
 }
@@ -355,7 +386,7 @@ int main(void)
 
 SHARED = ('static void glyph_input_note(', 'static unsigned int glyph_gamepad_controls(', 'static void glyph_pad_activity(',
           'static struct halo_glyph_input glyph_input_shown(', 'static int glyph_keyboard_shown(', 'int halo_menu_input_kind(',
-          'void halo_menu_pointer_activity(', 'int halo_menu_pointer_controls(',
+          'void halo_menu_pointer_activity(', 'int halo_menu_pointer_controls(', 'int halo_menu_text_system(', 'int halo_menu_text_touch(',
           'void halo_controller_glyph_pointer_activity(')
 
 

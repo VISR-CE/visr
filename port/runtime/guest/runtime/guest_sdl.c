@@ -81,20 +81,28 @@ char *SDL_GetClipboardText(void)
 
 /* ---------- the system's keyboard (a menu's text field, xinput_sdl.c) */
 
-int platform_text_auto_open(void)
+int platform_text_system(void)
 {
 	const char *tv = getenv("HALO_HOST_TVOS");
-	return (tv && !strcmp(tv, "1")) || host_menu_touch() || host_menu_keyboard();
+	int halo_menu_text_system(void);
+
+	/* tvOS always types on its own keyboard; elsewhere the menus' current input decides (a keyboard being attached
+	does not: a player on a controller at a Mac still gets the grid) */
+	return (tv && !strcmp(tv, "1")) || halo_menu_text_system();
 }
 
 int platform_text_touch(void)
 {
-	return host_menu_touch();
+	int halo_menu_text_touch(void);
+
+	/* the menus' current input decides, like platform_text_system: a finger gets the system's keyboard over the name
+	grid, a controller, a mouse or a keyboard keeps the grid (a keyboard types into it) */
+	return halo_menu_text_touch();
 }
 
-void halo_host_text_input(int on, const char *title, const char *text, int masked)
+void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch)
 {
-	host_sdl_text_input(on, title, text, masked);
+	host_sdl_text_input(on, title, text, masked, touch);
 }
 
 int halo_host_text_result(char *buffer, unsigned int size)

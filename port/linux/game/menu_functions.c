@@ -2286,7 +2286,9 @@ longest password */
 #define FILTERS_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\join_game\\filters\\filters_screen"
 /* join by address: the DIRECT IP screen, opened from the server browser's X */
 #define DIRECT_IP_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\direct_ip\\direct_ip_screen"
-#define PASSWORD_LENGTH 32
+/* (the letter grid's longest text, so a password typed on a touch screen or a
+keyboard can be typed on a controller too) */
+#define PASSWORD_LENGTH VIRTUAL_KEYBOARD_FIELD_LENGTH
 /* the lobby's panel's lines (the gametype, the players, the countdown, the
 invite) */
 #define LOBBY_TEXT_LENGTH (ROW_TEXT_LENGTH * 4)
@@ -2391,7 +2393,7 @@ void p2p_set_hosting_allowed(int allowed);
 int p2p_peer_address(unsigned char const *identifier, unsigned long *address);
 int platform_clipboard_get(char *text, int size);
 void platform_clipboard_set(char const *text);
-int platform_text_auto_open(void);
+int platform_text_system(void);
 void platform_text_field_submit(void);
 void platform_text_field(int typing, char const *title, char const *text, int masked);
 int platform_text_field_result(char *text, int size);
@@ -2466,6 +2468,7 @@ static struct
 /* ---- a text field (Direct Link's link, the game's name): the keyboard
 types into it (Ctrl+V pastes), its row's A (enter) is done, B (escape)
 cancels */
+/* probe-region: text_field_state */
 static struct
 {
 	struct widget_instance *row;
@@ -2481,6 +2484,7 @@ static struct
 field not shown for a while is let go of: its screen has gone) */
 static unsigned long text_field_shown_time;
 static int text_field_passes_unshown;
+/* probe-region-end: text_field_state */
 
 static boolean text_field_editing(struct widget_instance *row)
 {
@@ -2493,14 +2497,93 @@ boolean ui_widget_port_text_editing(void)
 	return text_field_editing(NULL);
 }
 
-/* the field's title for the system's dialog (an Apple TV's), by its row */
-static char const *text_field_title(struct widget_instance const *row)
+/* the letter grid's text while it edits the field (controller and mouse: text_field_start), and the field's caption */
+/* probe-region: text_field_grid_state */
+static boolean text_field_grid;
+static wchar_t text_field_wide[VIRTUAL_KEYBOARD_FIELD_LENGTH + 1];
+/* (when the field's text was longer than the grid holds: the length the grid
+was given, so DONE on that text unedited keeps the whole of it) */
+static size_t text_field_grid_cut;
+static wchar_t text_field_caption_text[64];
+/* probe-region-end: text_field_grid_state */
+
+/* the field's caption: the first text its menu file gives its row or the row's widgets (the row's label), its
+closing colon dropped; empty for a row with none */
+static wchar_t const *text_field_caption_find(struct widget_instance const *widget)
 {
-	return !row ? "" : strstr(row->name, "password") ? "Password" : strstr(row->name, "code") ? "Join Code" :
-		strstr(row->name, "address") ? "Server Address" : strstr(row->name, "port") ? "Server Port" :
-		strstr(row->name, "name") ? "Game Name" : "";
+	for (; widget; widget = widget->next)
+	{
+		wchar_t const *text = pc_menu_widget_text(widget->definition_tag_index);
+		if (text && text[0])
+			return text;
+		if ((text = text_field_caption_find(widget->child)) != NULL)
+			return text;
+	}
+	return NULL;
 }
 
+static wchar_t const *text_field_caption(struct widget_instance const *row)
+{
+	wchar_t const *text = !row ? NULL : pc_menu_widget_text(row->definition_tag_index);
+	size_t length = 0;
+
+	if (row && (!text || !text[0]))
+		text = text_field_caption_find(row->child);
+	for (; text && text[length] && length < NUMBEROF(text_field_caption_text) - 1; length++)
+		text_field_caption_text[length] = text[length];
+	while (length && (text_field_caption_text[length - 1] == L':' || text_field_caption_text[length - 1] == L' '))
+		length--;
+	text_field_caption_text[length] = 0;
+	return text_field_caption_text;
+}
+
+/* the caption as the system's dialog's title (an Apple TV's): its ASCII letters */
+static char const *text_field_title(struct widget_instance const *row)
+{
+	static char title[NUMBEROF(text_field_caption_text)];
+	wchar_t const *caption = text_field_caption(row);
+	size_t length;
+
+	for (length = 0; caption[length] && length < sizeof(title) - 1; length++)
+		title[length] = caption[length] >= L' ' && caption[length] <= L'~' ? (char)caption[length] : '?';
+	title[length] = 0;
+	return title;
+}
+
+static void text_field_finish(boolean advance);
+static void text_field_end(boolean keep);
+static void text_field_insert(char const *text);
+
+/* the letter grid's DONE: its text becomes the field's, which finishes as Return does */
+static void text_field_grid_saved(wchar_t const *text)
+{
+	char narrow[TEXT_FIELD_LENGTH];
+	size_t length;
+
+	if (!text_field_grid || !text_field.row)
+		return;
+	text_field_grid = FALSE;
+	for (length = 0; text[length] && length < sizeof(narrow) - 1; length++)
+		narrow[length] = text[length] >= L' ' && text[length] <= L'~' ? (char)text[length] : '?';
+	narrow[length] = 0;
+	/* (a cut copy left as it was never replaces the whole text) */
+	if (!(text_field_grid_cut && length == text_field_grid_cut && !memcmp(narrow, text_field.text, length)))
+	{
+		text_field.text[0] = 0;
+		text_field_insert(narrow);
+	}
+	text_field_finish(TRUE);
+}
+
+/* the letter grid backed out of: the field's text is as it was */
+static void text_field_grid_canceled(void)
+{
+	if (!text_field_grid)
+		return;
+	text_field_grid = FALSE;
+	if (text_field.row)
+		text_field_end(FALSE);
+}
 
 static void text_field_start(struct widget_instance *row, char const *text, short maximum,
 	void (*done)(char const *text), boolean masked)
@@ -2508,7 +2591,7 @@ static void text_field_start(struct widget_instance *row, char const *text, shor
 	struct key_stroke key;
 
 	if (text_field.row)
-		platform_text_field(FALSE, NULL, NULL, FALSE);
+		text_field_end(FALSE);
 	text_field.row = row;
 	focus_chain(row);
 
@@ -2521,7 +2604,32 @@ static void text_field_start(struct widget_instance *row, char const *text, shor
 	text_field_passes_unshown = 0;
 	while (input_get_key(&key))
 		;
-	platform_text_field(TRUE, text_field_title(row), text_field.text, masked);
+	/* the platform's own text entry where it has one (touch's keyboard, a
+	hardware keyboard, an Apple TV's dialog); the letter grid on controller
+	and mouse */
+	if (platform_text_system())
+	{
+		platform_text_field(TRUE, text_field_title(row), text_field.text, masked);
+		return;
+	}
+	{
+		size_t count = MIN((size_t)text_field.maximum + 1, NUMBEROF(text_field_wide));
+		size_t length;
+
+		for (length = 0; text_field.text[length] && length < count - 1; length++)
+			text_field_wide[length] = (wchar_t)(unsigned char)text_field.text[length];
+		text_field_wide[length] = 0;
+		text_field_grid_cut = text_field.text[length] ? length : 0;
+		text_field_grid = TRUE;
+		/* (no grid to edit with: the field closes as it was, not left open
+		with nothing to type into it) */
+		if (!virtual_keyboard_launch_field(text_field_wide, (word)(count * sizeof(wchar_t)), text_field_caption(row),
+			text_field_grid_saved, text_field_grid_canceled))
+		{
+			text_field_grid = FALSE;
+			text_field_end(FALSE);
+		}
+	}
 }
 
 static void text_field_begin(struct widget_instance *row, char const *text, short maximum,
@@ -2541,6 +2649,13 @@ static void text_field_end(boolean keep)
 {
 	void (*done)(char const *text) = text_field.done;
 
+	/* (the flag goes first: closing the grid cancels it, which would end the field again) */
+	if (text_field_grid)
+	{
+		text_field_grid = FALSE;
+		if (virtual_keyboard_active())
+			virtual_keyboard_close();
+	}
 	platform_text_field(FALSE, NULL, NULL, FALSE);
 	text_field.row = NULL;
 	text_field.done = NULL;
@@ -6865,7 +6980,7 @@ static boolean password_screen_initialize(struct widget_instance *list)
 	password_screen.text[0] = 0;
 	password_screen.help = _password_help_ask;
 	password_screen.hidden = FALSE;
-	if (row && (platform_text_auto_open() || config_string("debug.menu_text_seed")[0]))
+	if (row)
 	{
 		text_field_start(row, "", PASSWORD_LENGTH, password_screen_done, password_screen.hidden);
 		/* (debug.menu_text_seed: text already held, the keyboard closed; a leading '*' starts it hidden) */
@@ -7106,7 +7221,7 @@ static boolean code_screen_initialize(struct widget_instance *list, struct event
 	code_screen.controller = event_controller(list, event);
 	code_screen.ready = FALSE;
 	ui_widget_port_browse(list, event, widget_deleted);
-	if (row && !code_screen.sent && (platform_text_auto_open() || config_string("debug.menu_text_seed")[0]))
+	if (row && !code_screen.sent)
 	{
 		text_field_begin(row, code_screen.text, TEXT_FIELD_LENGTH - 1, code_screen_done);
 		if (config_string("debug.menu_text_seed")[0])
@@ -7278,7 +7393,7 @@ static boolean direct_ip_initialize(struct widget_instance *list)
 	direct_ip_cancel();
 	direct_address[0] = 0;
 	snprintf(direct_port, sizeof(direct_port), "5150");
-	if (row && platform_text_auto_open()) direct_ip_edit(row);
+	if (row) direct_ip_edit(row);
 	return TRUE;
 }
 
@@ -9726,7 +9841,7 @@ void pc_menu_game_data_function_invoke(
 	functions have run a while without it shown; a long frame alone, such
 	as a load's, is no sign of that, and would put an Apple TV's dialog
 	away) */
-	if (text_field.row && ++text_field_passes_unshown > 30 && system_milliseconds() - text_field_shown_time > 500)
+	if (text_field.row && !text_field_grid && ++text_field_passes_unshown > 30 && system_milliseconds() - text_field_shown_time > 500)
 		text_field_end(FALSE);
 	if (!strcmp(name, "mp map list update"))
 		map_list_update(widget);

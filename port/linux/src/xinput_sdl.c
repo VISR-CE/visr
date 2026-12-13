@@ -639,8 +639,9 @@ static void text_typing_update(void)
 }
 
 #ifdef HALO_IOS
-/* (guest_sdl.c: the host's system keyboard) */
-void halo_host_text_input(int on, const char *title, const char *text, int masked);
+/* (guest_sdl.c: the host's system keyboard, and whether the menus' input is a finger) */
+void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch);
+int platform_text_touch(void);
 int halo_host_text_result(char *buffer, unsigned int size);
 #endif
 
@@ -654,7 +655,7 @@ Start once (typing_gamepad), as Enter does */
 static BOOL text_typing_submit;
 
 #ifndef HALO_IOS
-int platform_text_auto_open(void) { return 1; }
+int platform_text_system(void) { return 1; }
 int platform_text_touch(void) { return 0; }
 #endif
 
@@ -664,9 +665,10 @@ void platform_text_field(int typing, const char *title, const char *text, int ma
 	/* (an Apple device's keyboard is the system's: on screen, up while the
 	field is edited, its keys typing into it as a hardware keyboard's do; an
 	Apple TV's, a dialog whose text platform_text_field_result gives;
-	host_sdl.c) */
+	host_sdl.c; the host asks with its own prompt when the menus' input is a
+	finger, and takes that answer from here instead of reading the devices) */
 	if ((typing != 0) != text_typing_field)
-		halo_host_text_input(typing != 0, title, text, masked);
+		halo_host_text_input(typing != 0, title, text, masked, typing && platform_text_touch());
 #else
 	(void)title;
 	(void)text;
@@ -1869,6 +1871,19 @@ void halo_menu_pointer_activity(struct halo_ui_pointer const *pointer)
 int halo_menu_pointer_controls(void)
 {
 	return halo_glyph_input_pointer_controls(glyph_input_shown(NULL));
+}
+
+/* A text field's entry, read off the same shown record as the legend: the system's keyboard for touch or a keyboard,
+the letter grid for a controller or a mouse. */
+int halo_menu_text_system(void)
+{
+	return halo_glyph_input_text_system(glyph_input_shown(NULL));
+}
+
+/* The name grid's hand-off to the system's keyboard, read off the same shown record: a finger only. */
+int halo_menu_text_touch(void)
+{
+	return halo_glyph_input_text_touch(glyph_input_shown(NULL));
 }
 
 /* Controller prompts share input's port assignment; keyboard actions retain

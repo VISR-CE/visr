@@ -106,6 +106,12 @@ enum { HALO_INPUT_KEYBOARD, HALO_INPUT_CONTROLLER, HALO_INPUT_TOUCH };
 int halo_menu_input_kind(void);
 /* 0 keyboard/controller, 1 mouse, 2 finger or pinch. */
 int halo_menu_pointer_controls(void);
+/* 1 when a menu's text field takes the system's keyboard (touch, keyboard), 0 when it opens the letter grid
+(controller, mouse). */
+int halo_menu_text_system(void);
+/* 1 when the name grid (profile and game type names) hands off to the system's keyboard: a finger only, since the grid
+already takes a keyboard's typing. */
+int halo_menu_text_touch(void);
 
 /* One record says which input the menus and the prompts follow (xinput_sdl.c's glyph_menu_input), and
 halo_glyph_input_note is the only way it changes. The help wording, an option row's controls and the legend's family
@@ -117,6 +123,20 @@ static inline int halo_glyph_input_kind(struct halo_glyph_input input)
 {
 	return input.source == HALO_GLYPH_INPUT_KEYBOARD || input.source == HALO_GLYPH_INPUT_MOUSE ? HALO_INPUT_KEYBOARD :
 		input.source == HALO_GLYPH_INPUT_TOUCH ? HALO_INPUT_TOUCH : HALO_INPUT_CONTROLLER;
+}
+
+/* a text field's entry: the system's keyboard (1) for a finger or a keyboard, the letter grid (0) for a controller or a
+mouse, so a player who has no keyboard in hand is never handed one */
+static inline int halo_glyph_input_text_system(struct halo_glyph_input input)
+{
+	return input.source == HALO_GLYPH_INPUT_TOUCH || input.source == HALO_GLYPH_INPUT_KEYBOARD;
+}
+
+/* the touch half of that rule, for the name grid: a keyboard types into the grid itself, so only a finger gets the
+system's keyboard there */
+static inline int halo_glyph_input_text_touch(struct halo_glyph_input input)
+{
+	return input.source == HALO_GLYPH_INPUT_TOUCH;
 }
 
 /* an option row's controls (halo_menu_row.h): 0 arrows for a keyboard or a controller, 1 mouse, 2 finger or pinch */
