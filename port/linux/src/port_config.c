@@ -1325,10 +1325,12 @@ static const struct config_setting config_settings[] =
 		"has it can join), name, map, engine (game type number), players,\n"
 		"maximum_players, open, version (network version), teams, delta (the\n"
 		"major while its Delta socket is open, otherwise 0), platform_key, arch,\n"
-		"build and capabilities (platform only). With network.delta_peer on,\n"
-		"also open the Delta socket for LAN and internet games. No machines,\n"
-		"roster, profile or stats are sent to the list. The server sees this machine's\n"
-		"internet address. The game is withdrawn when it ends or goes private.", _tier_player },
+		"build, capabilities (platform only) and roster (the first 16 players'\n"
+		"names and teams, kept current as players join and leave). With\n"
+		"network.delta_peer on, also open the Delta socket for LAN and internet\n"
+		"games. No machines, profile or stats are sent to the list. The server\n"
+		"sees this machine's internet address. The game is withdrawn when it\n"
+		"ends or goes private.", _tier_player },
 	{ "network.delta_url", _config_string, "\"https://halo.milenko.org\"", "HALO_NET_DELTA_URL", _environment_value,
 		_platform_all,
 		"The address of Delta's public game list, whose /v1/games the server\n"

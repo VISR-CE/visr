@@ -190,6 +190,9 @@ static struct
 	int engine_type;
 	int flags;
 	int player_count, maximum_player_count;
+	/* its players by name, for Delta's list (p2p_set_game_roster) */
+	int roster_count;
+	struct p2p_roster_player roster[P2P_LISTING_MAXIMUM_ROSTER];
 	/* the password's key (p2p_set_hosting_password), if it has one */
 	int has_password;
 	unsigned char password_key[P2P_PASSWORD_KEY_SIZE];
@@ -1070,6 +1073,37 @@ void p2p_set_game_listing(const char *name, const char *map, const char *gametyp
 	pthread_mutex_unlock(&p2p_lock);
 }
 
+void p2p_set_game_roster(int count, const int *teams, const char names[][P2P_LISTING_ROSTER_NAME_SIZE + 1])
+{
+	struct p2p_roster_player roster[P2P_LISTING_MAXIMUM_ROSTER];
+	int index, kept = 0;
+	char *character;
+
+	memset(roster, 0, sizeof(roster));
+	for (index = 0; teams && names && index < count && kept < P2P_LISTING_MAXIMUM_ROSTER; index++)
+	{
+		if (teams[index] < -1 || teams[index] > 15)
+			continue;
+		sanitize(roster[kept].name, P2P_LISTING_ROSTER_NAME_SIZE, names[index], P2P_LISTING_ROSTER_NAME_SIZE);
+		if (!roster[kept].name[0])
+			continue;
+		/* (the list's separators: kept out of a name) */
+		for (character = roster[kept].name; *character; character++)
+			if (*character == '|' || *character == ':')
+				*character = '?';
+		roster[kept].team = (signed char)teams[index];
+		kept++;
+	}
+	/* (only the game's server writes these: unchanged, it need not wait for
+	the lock) */
+	if (kept == lobby.roster_count && !memcmp(roster, lobby.roster, sizeof(roster)))
+		return;
+	pthread_mutex_lock(&p2p_lock);
+	memcpy(lobby.roster, roster, sizeof(roster));
+	lobby.roster_count = kept;
+	pthread_mutex_unlock(&p2p_lock);
+}
+
 void p2p_lobby_browse(int on)
 {
 	pthread_mutex_lock(&p2p_lock);
@@ -1260,6 +1294,22 @@ void p2p_lobby_delta_games(const struct delta_game *games, int count)
 		shown->from_delta = 1;
 		shown->map_family = (unsigned char)(!game->family[0] || !strcmp(game->family, "xbox") ?
 			P2P_MAP_FAMILY_XBOX : !strcmp(game->family, "ce") ? P2P_MAP_FAMILY_CE : P2P_MAP_FAMILY_OTHER);
+		shown->roster_known = (unsigned char)(game->roster_known != 0);
+		/* (the slot held another game before) */
+		shown->roster_count = 0;
+		memset(shown->roster, 0, sizeof(shown->roster));
+		for (digit = 0; game->roster_known && digit < game->roster_count && digit < P2P_LISTING_MAXIMUM_ROSTER;
+			digit++)
+		{
+			struct p2p_roster_player *player = &shown->roster[shown->roster_count];
+
+			if (game->roster[digit].team < -1 || game->roster[digit].team > 15 || !game->roster[digit].name[0])
+				continue;
+			player->team = (signed char)(shown->has_teams ? game->roster[digit].team : -1);
+			sanitize(player->name, P2P_LISTING_ROSTER_NAME_SIZE, game->roster[digit].name,
+				P2P_LISTING_ROSTER_NAME_SIZE);
+			shown->roster_count++;
+		}
 		lobby.delta_count++;
 	}
 	lobby.delta_time = p2p_now() ? p2p_now() : 1;
@@ -1287,6 +1337,14 @@ int p2p_lobby_delta_wanted(struct delta_announce *announce)
 	announce->open = (lobby.flags & _listing_open) != 0;
 	announce->teams = (lobby.flags & _listing_has_teams) != 0;
 	announce->version = delta_legacy_announce_version();
+	for (announce->roster_count = 0; announce->roster_count < lobby.roster_count &&
+		announce->roster_count < DELTA_MAXIMUM_ROSTER; announce->roster_count++)
+	{
+		struct delta_roster_player *player = &announce->roster[announce->roster_count];
+
+		player->team = announce->teams ? lobby.roster[announce->roster_count].team : -1;
+		snprintf(player->name, sizeof(player->name), "%s", lobby.roster[announce->roster_count].name);
+	}
 #ifdef HALO_IOS
 	delta_platform_key(announce->platform_key, delta_platform_current(halo_host_flag("HALO_HOST_MAC"),
 		halo_host_flag("HALO_HOST_TVOS"), halo_host_visionos()), 0, 0, 0);
