@@ -60,10 +60,10 @@ def test_the_status_line_is_development_only_and_names_the_presenter_state():
     assert re.search(r'!\s*host_turn_warp_active\s*\(\s*\)', body), 'shown only with SMOOTH VIEW available'
     assert re.search(r'\bhost_turn_warp_label\s*\(', body), "the presenter's half comes from host_turn_warp_label"
     assert re.search(r'\brender_interpolation_turn_warp_switched_on\s*\(', body), 'it shows the A/B state'
-    assert 'host_turn_warp_label' in probe_source.read(IMPORTS).split()
+    assert re.search(r'^\s*host_turn_warp_label\b', probe_source.read(IMPORTS), re.MULTILINE), 'host_turn_warp_label is imported'
     label = probe_source.function(PRESENTER, 'host_turn_warp_label', which='RE-AIMING')
     for word in ('RE-AIMING', 'AS DRAWN', 'HZ', 'FPS'):
-        assert word in label, 'host_turn_warp_label shows %s' % word
+        assert re.search(re.escape(word), label), 'host_turn_warp_label shows %s' % word
 
 
 def test_the_switch_turns_the_presenter_off_without_touching_the_layer():
