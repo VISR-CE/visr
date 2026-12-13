@@ -96,9 +96,9 @@ their handlers open opens.
 #include "../src/halo_direct_ip.h"
 #include "../include/menu_gametype.h"
 #include "../include/halo_development_hooks.h"
+#include "../src/halo_direct_link.h"
 #ifdef HALO_IOS
 #include "../src/halo_lan_targets.h"
-#include "../src/halo_direct_link.h"
 #include "../src/posix.h"
 /* These host imports are declared here because game sources do not include
    the guest runtime headers (guest/runtime/guest_host.h). */
