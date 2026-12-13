@@ -323,6 +323,31 @@ static double knob_message_milliseconds = -1.0;
 static char knob_message_text[96];
 
 int benchmark_suite_window_marker(char *text, size_t size);
+int render_interpolation_turn_warp_switched_on(void);
+
+/* SMOOTH VIEW's debug status line (development builds only): on or switched off by the A/B switch, then the
+presenter's half (host_turn_warp_label): what it shows, the screen's rate and the game's frame rate. Drawn with the
+debug text, after the re-aim (gpu_metal.m: host_turn_warp_before_hud), so it shows on the re-aimed picture */
+static void turn_warp_status_line(char *text, size_t size)
+{
+#ifdef HALO_ILP32
+	char presenter[128];
+	size_t used = strlen(text);
+
+	if (!host_development_hooks() || !host_turn_warp_active() || used + 1 >= size)
+		return;
+	if (render_interpolation_turn_warp_switched_on())
+	{
+		host_turn_warp_label(presenter, sizeof(presenter));
+		snprintf(text + used, size - used, "%sSMOOTH VIEW ON | %s", used ? " | " : "", presenter);
+	}
+	else
+		snprintf(text + used, size - used, "%sSMOOTH VIEW OFF (A/B)", used ? " | " : "");
+#else
+	(void)text;
+	(void)size;
+#endif
+}
 
 void halo_render_scale_overlay(void)
 {
@@ -338,6 +363,7 @@ void halo_render_scale_overlay(void)
 	if (render_scale_changed_milliseconds >= 0.0 &&
 		halo_frame_trace_milliseconds() - render_scale_changed_milliseconds <= 2000.0)
 		snprintf(text + strlen(text), sizeof(text) - strlen(text), "%srender scale %.2f", *text ? " | " : "", render_scale_live);
+	turn_warp_status_line(text, sizeof(text));
 	if (*text) render_debug_string(0, text);
 }
 

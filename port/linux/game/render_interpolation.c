@@ -1896,6 +1896,22 @@ static void turn_warp_guard(struct observer_result const *camera, long tick)
 	host_turn_warp_guard(free_ticks, cut, carried);
 }
 
+/* the in-game A/B switch (development builds only, xinput_sdl.c and sdl_platform.c): off shows every frame as drawn
+while the presenter keeps running, so the two can be compared live without restarting it */
+static int turn_warp_switched_off;
+
+int render_interpolation_turn_warp_switch(void)
+{
+	turn_warp_switched_off = !turn_warp_switched_off;
+	platform_log("turn warp: SMOOTH VIEW switched %s (A/B)", turn_warp_switched_off ? "off" : "on");
+	return !turn_warp_switched_off;
+}
+
+int render_interpolation_turn_warp_switched_on(void)
+{
+	return !turn_warp_switched_off;
+}
+
 /* the decision itself, from the game's state as it stands: asked before the frame's camera is turned (late_look, so a
 frame shown as drawn is drawn where the game has it) and again where its camera is set (main.c). Both ask here, so
 they cannot disagree. REASON, when given: why a frame whose camera was made is not re-aimed, or NULL */
@@ -1909,6 +1925,12 @@ static int turn_warp_frame_decide(int made, int first_player, int zoomed, const 
 	int custom_map = made && turn_warp_map_unvetted(custom_edition_cache_tags_loaded() != FALSE,
 		custom_edition_cache_tags_loaded() && custom_edition_cache_stock_content());
 
+	if (turn_warp_switched_off)
+	{
+		if (reason)
+			*reason = "SMOOTH VIEW is switched off (A/B)";
+		return 0;
+	}
 	/* (a zoomed view is shown as drawn: its scope is fixed to the screen) */
 	if (reason)
 		*reason = turn_warp_frame_reason(first_player, zoomed, menu_up, paused, custom_map, hardcore);

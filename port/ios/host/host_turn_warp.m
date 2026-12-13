@@ -41,6 +41,7 @@ void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float 
 {
 	(void)pitch; (void)added_yaw; (void)tangent_x; (void)tangent_y;
 }
+void host_turn_warp_label(char *text, size_t size) { if (size) text[0] = 0; }
 #else
 #if HALO_NATIVE_MAC
 #import <AppKit/AppKit.h>
@@ -115,6 +116,9 @@ static const float stick_degrees = 120.0f;
 /* when the stick was last deflected and the mouse last moved, and the share of the place's prediction shown */
 static double stick_moved_at, mouse_moved_at, place_weight = 1.0, place_eased_at;
 static unsigned long serial, shown_serial;
+/* what the last present showed, for the debug status line (host_turn_warp_label): 0 as drawn, 1 re-aimed for the
+stick, 2 as drawn for the mouse */
+static _Atomic int shown_mode;
 /* when drawables may be asked for (turn_warp_pacing.h): in flight, backoff, pauses */
 /* (file scope cannot call turn_warp_pacing_init; this is the same starting value it sets) */
 static struct turn_warp_pacing pacing = TURN_WARP_PACING_INITIAL;
@@ -519,6 +523,36 @@ float host_turn_warp_overscan(void)
 /* whether the frame being made is one the presenter re-aims: asked by the renderer in place of "its overscan is not 1",
 which took a frame drawn with no margin for one shown as drawn */
 int host_turn_warp_reaims(void) { return making_camera(); }
+
+/* the presenter's half of the debug status line (d3d8_device.c, development builds only): what the last present
+showed, the display link's rate and the game's frame rate, counted from its finished frames over half a second or more.
+The game thread's only */
+void host_turn_warp_label(char *text, size_t size)
+{
+	static const char *const shown[] = {"AS DRAWN", "RE-AIMING (STICK)", "AS DRAWN (MOUSE)"};
+	static unsigned long counted_serial;
+	static double counted_at;
+	static float game_fps;
+	double now = CACurrentMediaTime(), period;
+	unsigned long finished;
+	int mode = atomic_load_explicit(&shown_mode, memory_order_relaxed);
+
+	if (!size)
+		return;
+	os_unfair_lock_lock(&lock);
+	finished = serial;
+	period = refresh_period;
+	os_unfair_lock_unlock(&lock);
+	if (counted_at <= 0.0 || now - counted_at > 5.0 || finished < counted_serial)
+		counted_at = now, counted_serial = finished, game_fps = 0.0f;
+	else if (now - counted_at >= 0.5)
+	{
+		game_fps = (float)((finished - counted_serial) / (now - counted_at));
+		counted_at = now, counted_serial = finished;
+	}
+	snprintf(text, size, "%s | SCREEN %.0f HZ | GAME %.0f FPS", shown[mode >= 0 && mode < 3 ? mode : 0],
+		period > 0.0 ? 1.0 / period : (double)0.0f, game_fps);
+}
 
 /* the next of the game's 30 frames a second, on the display's own refreshes: an uneven sleep would put a judder into
 plain 30 that the display's schedule does not have */
@@ -936,6 +970,7 @@ static void present(CADisplayLink *link, double sampled)
 
 		parameters.reaim = turn_warp_present_composed(parameters.scene, sampled - state.taken >= 0.25, plain_for_mouse,
 			yaw, pitch, &turned);
+		atomic_store_explicit(&shown_mode, turned ? 1 : plain_for_mouse ? 2 : 0, memory_order_relaxed);
 		/* (a frame composed without its turn: shown where it was drawn, with its gun and its HUD) */
 		if (!turned)
 		{

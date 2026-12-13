@@ -1,6 +1,7 @@
 /* display.turn_warp: the re-aimed present (port/linux/src/turn_warp.h), the native Mac app, iPhone, iPad and Apple TV */
 #ifndef HOST_TURN_WARP_H
 #define HOST_TURN_WARP_H
+#include <stddef.h>
 #include <stdint.h>
 #include <TargetConditionals.h>
 
@@ -33,6 +34,8 @@ void host_turn_warp_held(int held);
 void host_turn_warp_look(const float *values, int count);
 float host_turn_warp_overscan_drawn(void);
 int host_turn_warp_option(int which);
+/* the presenter's half of the debug status line: what it shows, the screen's rate and the game's frame rate */
+void host_turn_warp_label(char *text, size_t size);
 /* the stick's rate at the last refresh */
 float host_turn_warp_rate(void);
 /* milliseconds since the take, and from now until the frame being made is first shown, as far as can be told */

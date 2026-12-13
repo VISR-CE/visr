@@ -104,6 +104,7 @@ void host_turn_warp_held(int held);
 void host_turn_warp_look(const float *values, int count);
 float host_turn_warp_overscan_drawn(void);
 int host_turn_warp_option(int which);
+void host_turn_warp_label(char *text, unsigned long size);
 float host_turn_warp_age(void);
 float host_turn_warp_shown_in(void);
 float host_turn_warp_middle(float x, float y, float z, int tick, float *added);

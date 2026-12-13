@@ -56,6 +56,12 @@ int platform_menu_keyboard(void)
 }
 
 #include "../include/halo_development_hooks.h"
+#ifdef HALO_ILP32
+/* SMOOTH VIEW's A/B switch (render_interpolation.c) and its notice (d3d8_device.c) */
+int host_turn_warp_active(void);
+int render_interpolation_turn_warp_switch(void);
+void halo_knob_message(const char *text);
+#endif
 
 static SDL_Window *platform_window;
 static SDL_GLContext platform_gl_context;
@@ -1939,6 +1945,13 @@ void platform_pump_events(void)
 #endif
 				)
 				halo_late_look_toggle();
+#ifdef HALO_ILP32
+			/* F7: SMOOTH VIEW's A/B switch, the keyboard's Back+Y (xinput_sdl.c: turn_warp_switch_chord); development
+			builds with display.turn_warp on only */
+			if (event.key.down && !event.key.repeat && event.key.scancode == SDL_SCANCODE_F7 &&
+				host_development_hooks() && host_turn_warp_active())
+				halo_knob_message(render_interpolation_turn_warp_switch() ? "SMOOTH VIEW ON" : "SMOOTH VIEW OFF");
+#endif
 			if (binding_capture == _binding_capture_waiting && event.key.down && !event.key.repeat &&
 				event.key.scancode != SDL_SCANCODE_F11 && event.key.scancode != SDL_SCANCODE_F12)
 			{

@@ -156,6 +156,36 @@ static void portrait_field_of_view_chord(XINPUT_GAMEPAD *pad)
 	pad->bAnalogButtons[XINPUT_GAMEPAD_WHITE] = 0;
 }
 
+/* render_interpolation.c, guest_host.h */
+int render_interpolation_turn_warp_switch(void);
+int host_turn_warp_active(void);
+/* d3d8_device.c */
+void halo_knob_message(const char *text);
+
+/* SMOOTH VIEW's A/B switch (development builds with display.turn_warp on only): while Back is held, Y switches
+SMOOTH VIEW off and on live (render_interpolation_turn_warp_switch), says which for two seconds and logs it; the
+debug status line keeps showing the state. The game doesn't see Y meanwhile */
+static void turn_warp_switch_chord(XINPUT_GAMEPAD *pad)
+{
+#ifdef HALO_ILP32
+	static int held;
+	int pressed;
+
+	if (!host_development_hooks() || !host_turn_warp_active() || !(pad->wButtons & XINPUT_GAMEPAD_BACK))
+	{
+		held = 0;
+		return;
+	}
+	pressed = pad->bAnalogButtons[XINPUT_GAMEPAD_Y] > 64;
+	if (pressed && !held)
+		halo_knob_message(render_interpolation_turn_warp_switch() ? "SMOOTH VIEW ON" : "SMOOTH VIEW OFF");
+	held = pressed;
+	pad->bAnalogButtons[XINPUT_GAMEPAD_Y] = 0;
+#else
+	(void)pad;
+#endif
+}
+
 #ifdef HALO_IOS
 int host_external_cycle(int direction);
 int host_external_force(const char *mode);
@@ -2345,6 +2375,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		aim_pitch_offset_chord(&state->Gamepad);
 		anti_aliasing_chord(&state->Gamepad);
 		portrait_field_of_view_chord(&state->Gamepad);
+		turn_warp_switch_chord(&state->Gamepad);
 
 		/* (display.late_look: what the stick was when the game read it; not
 		a test's or a replay's input) */
