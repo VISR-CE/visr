@@ -75,8 +75,6 @@ char const *pc_menu_function_name(long function_index);
 char const *pc_menu_game_data_input_name(long function_index);
 boolean pc_menu_tag(long tag_index);
 boolean pc_menu_row_tall(long tag_index);
-/* whether the multiplayer mode chosen is system link (menu_functions.c) */
-boolean pc_menu_multiplayer_lan(void);
 short pc_menu_list_window(long tag_index);
 boolean pc_menu_patch_list_index(long list_tag, long row_tag, short *description);
 boolean pc_menu_patch_row_help(long list_tag, long row_tag, short *help, short *length);
@@ -439,6 +437,7 @@ static char const *const port_function_names[] =
 	"port pause end game",
 	"port coop begin", "port coop player 2 list initialize", "port coop player 2",
 	"port lobby open", "port lobby add player", "port lobby join", "port lobby leave",
+	"port lobby team left", "port lobby team right", "port lobby scroll up", "port lobby scroll down",
 	"port lobby player list initialize", "port lobby player choose",
 	"port lobby preview add", "port lobby preview leave",
 	/* (the gametype editor's: the Xbox's walk their rows by place, which the
@@ -4347,20 +4346,12 @@ wchar_t const *pc_menu_widget_text(
 }
 
 /* Named network transitions use the current input just like pc_menu_screen_open;
-these map-select and pregame screens are not in the equivalence table. */
+these map-select and pregame screens are not in the equivalence table. The disc's own pregame, ENLISTED PLAYERS, is
+retired: pc_menu_screen_open's always-table (menu_equivalence.h) turns it into the lobby for every opener, so this
+maps nothing. */
 char const *pc_menus_screen(
 	char const *name)
 {
-	static char const pregame[] =
-		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen";
-	/* (the generated lobby, for games that are not system link) */
-	static char const lobby[] = "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen";
-
-	/* (the game's own screens, but the pregame of an Internet or Direct Link game: the lobby, which has the
-	invites, the password and the players to add; system link keeps the game's) */
-	if (menu_tags.loaded && !strcmp(name, pregame) && !pc_menu_multiplayer_lan() &&
-		tag_loaded(UI_WIDGET_DEFINITION_TAG, lobby) != NONE)
-		return lobby;
 	return name;
 }
 

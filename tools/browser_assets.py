@@ -20,6 +20,7 @@ import menu_geometry  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "port/assets/menus/xbox/art/browser"
 CHIP_ART = ROOT / "port/assets/menus/xbox/art/chips"  # a chip row's art, one set of frames for each width
+LOBBY_ART = ROOT / "port/assets/menus/xbox/art/lobby"  # the game lobby (K12): strip, roster panels, entries
 SCALE = 4
 ROW_HEIGHT, ROW_TAB_WIDTH, ROW_ART_WIDTH = (menu_geometry.BROWSER_ROW_HEIGHT, menu_geometry.BROWSER_TAB_WIDTH,
                                             menu_geometry.BROWSER_TAB_REACH)
@@ -157,6 +158,63 @@ def generate_chips(output=CHIP_ART):
             render(output, f"chip_{width}_{position}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
 
 
+def lobby_panel(width, height, header):
+    # A roster panel (or, with no header, the game strip): the browser's panel, with a rule under its header.
+    g = menu_geometry
+    stroke, half = g.BROWSER_BORDER, g.BROWSER_BORDER / 2
+    rule = ''
+    if header:
+        rule = (f'<line x1="{g.K12_RULE_INSET}" y1="{header}" x2="{width - g.K12_RULE_INSET}" y2="{header}" '
+                f'stroke="{g.STANDARD_OUTLINE}" stroke-width="1"/>')
+    return svg(width, height,
+               f'<rect x="{half}" y="{half}" width="{width - stroke}" height="{height - stroke}" '
+               f'rx="{g.BROWSER_PANEL_RADIUS}" fill="{g.BROWSER_PANEL_FILL}" stroke="{g.STANDARD_OUTLINE}" '
+               f'stroke-width="{stroke}"/>{rule}')
+
+
+def lobby_entry(width, kind):
+    # One roster entry: 0 a player (nothing drawn: the name alone; this device's players differ only by white text,
+    # since an outline reads as a focus that moves between players), 1 the ghost entry ("Another player can join here", the
+    # disabled outline).
+    g = menu_geometry
+    height = g.K12_ENTRY_HEIGHT
+    if kind == 0:
+        return svg(width, height, '')
+    return rounded(width, height, "none", g.DISABLED_OUTLINE)
+
+
+def lobby_pointer(direction):
+    # An own entry's team-switch arrow, pointing at the other team's panel.
+    g = menu_geometry
+    w, h = g.K12_POINTER_WIDTH, g.K12_POINTER_HEIGHT
+    points = f"0,0 {w},{h / 2} 0,{h}" if direction == "right" else f"{w},0 0,{h / 2} {w},{h}"
+    return svg(w, h, f'<polygon points="{points}" fill="{g.TEXT_WHITE}"/>')
+
+
+def generate_lobby(output=LOBBY_ART):
+    g = menu_geometry
+    output.mkdir(parents=True, exist_ok=True)
+    for stale in output.glob("*.png"):
+        stale.unlink()
+    render(output, "strip", g.K12_WIDTH, g.K12_STRIP_HEIGHT, lobby_panel(g.K12_WIDTH, g.K12_STRIP_HEIGHT, 0))
+    height = g.K12_PANEL_HEIGHT
+    render(output, "team_panel", g.K12_TEAM_WIDTH, height, lobby_panel(g.K12_TEAM_WIDTH, height, g.K12_HEADER_HEIGHT))
+    render(output, "ffa_panel", g.K12_WIDTH, height, lobby_panel(g.K12_WIDTH, height, g.K12_HEADER_HEIGHT))
+    square = g.K12_SQUARE
+    for name, color in (("red", g.TEAM_RED), ("blue", g.TEAM_BLUE)):
+        render(output, f"square_{name}", square, square, svg(square, square, f'<rect width="{square}" height="{square}" '
+                                                                     f'rx="2" fill="{color}"/>'))
+    for width in g.k12_entry_widths():
+        for kind in range(2):
+            render(output, f"entry_{width}__{kind}", width, g.K12_ENTRY_HEIGHT, lobby_entry(width, kind),
+                   scale=1 if kind == 0 else SCALE)
+    render(output, "tag", g.K12_TAG_WIDTH, g.K12_TAG_HEIGHT,
+           rounded(g.K12_TAG_WIDTH, g.K12_TAG_HEIGHT, "none", g.STANDARD_OUTLINE, radius=g.K12_TAG_HEIGHT / 2,
+                   stroke_width=1))
+    for direction in ("left", "right"):
+        render(output, f"pointer_{direction}", g.K12_POINTER_WIDTH, g.K12_POINTER_HEIGHT, lobby_pointer(direction))
+
+
 def generate(output, icons):
     output.mkdir(parents=True, exist_ok=True)
 
@@ -242,6 +300,7 @@ def main():
     args = parser.parse_args()
     generate(args.output, args.icons)
     generate_chips()
+    generate_lobby()
 
 
 if __name__ == "__main__":

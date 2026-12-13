@@ -274,6 +274,26 @@ static inline void turn_warp_path_at(const struct turn_warp_path *path, double t
 		shown[axis] = path->position[axis] + (path->position[axis] - path->previous[axis]) * ticks + path->correction[axis] * left;
 }
 
+/* whether the position turn_warp_path_at gives still changes at time: the prediction carries a velocity on (until
+path->most ticks) or a correction is still being let go. A presenter may skip a refresh only when it does not */
+#define TURN_WARP_PATH_STILL 1e-4 /* world units: a correction left this small no longer moves the picture */
+static inline int turn_warp_path_moving(const struct turn_warp_path *path, double time)
+{
+	double age = time - path->time, left, carried = 0.0, velocity = 0.0;
+	int axis;
+
+	if (!path->known)
+		return 0;
+	age = age > 0.0 ? age : 0.0;
+	left = exp(-age / TURN_WARP_PATH_EASE);
+	for (axis = 0; axis < 3; axis++)
+	{
+		velocity += (path->position[axis] - path->previous[axis]) * (path->position[axis] - path->previous[axis]);
+		carried += path->correction[axis] * path->correction[axis];
+	}
+	return (velocity > 0.0 && age / TURN_WARP_TICK < path->most) || sqrt(carried) * left > TURN_WARP_PATH_STILL;
+}
+
 static inline void turn_warp_path_tick(struct turn_warp_path *path, const double position[3], long tick, double time, double most,
 	int cut)
 {

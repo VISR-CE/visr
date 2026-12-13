@@ -248,27 +248,6 @@ text = "IP ADDRESS"
 [xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_join_game_screen_bar_y]
 text = "CREATE"
 
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_create]
-text = "CREATE GAME"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_error_legend_a_butn_touch_caption]
-text = "OK"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_error_legend_accept]
-text = "OK"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_header_internet_title]
-internet_lobby = "INTERNET LOBBY"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_header_lan_title]
-lan_lobby = "LAN LOBBY"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_legend_accept]
-text = "SELECT"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_legend_cancel]
-text = "BACK"
-
 [xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_filters_screen_bar_b]
 text = "BACK"
 
@@ -375,47 +354,23 @@ add_player = "ADD PLAYER"
 [xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_header_lobby_title]
 game_lobby = "GAME LOBBY"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_add_caption]
-text = "ADD PLAYER"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_a]
+text = "START GAME"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_leave_caption]
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_b]
 text = "LEAVE"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_share_caption]
-text = "SHARE"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_start_caption]
-text = "START NOW"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_team_caption]
-text = "SWITCH TEAM"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_y]
+text = "INVITE"
 
 [xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_help]
 text = "The new player's profile."
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_screen_bar_a]
-text = "SELECT"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_screen_bar_b]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_add]
-text = "ADD PLAYER"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_back]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_add_caption]
-text = "ADD PLAYER"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_back_caption]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_join_caption]
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_screen_bar_a]
 text = "JOIN GAME"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_join]
-text = "JOIN GAME"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_screen_bar_b]
+text = "BACK"
 
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_header_select_map_title]
 select_map = "SELECT MAP"
@@ -2300,10 +2255,6 @@ select_gametype = "SELECT GAMETYPE"
 
 [xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_4way_profile_select_header_select_profile_title]
 select_profile = "SELECT PROFILE"
-
-[xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_pregame_header_select_teams_title]
-select_teams = "SELECT TEAMS"
-enlisted_players = "ENLISTED PLAYERS"
 
 [xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_server_list_header_found_games_title]
 system_link_games = "SYSTEM LINK GAMES"

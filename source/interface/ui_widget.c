@@ -6333,6 +6333,24 @@ static wchar_t const *ui_touch_disc_text(
 	return NULL;
 }
 
+/* port: why SYSTEM LINK PLAY's list can stay empty as the platform sees the LAN (Local Network
+access off, Apple devices only), from menu_functions.c; NULL keeps the disc's own "looking for
+games" message. tools/test_lan_empty_text.py checks that this caller exists. */
+wchar_t const *ui_widget_port_lan_empty_text(void);
+
+static wchar_t const *ui_lan_empty_text(
+	long string_list_tag_index)
+{
+	char const *name;
+
+	if (string_list_tag_index == NONE)
+		return NULL;
+	name = tag_get_name(string_list_tag_index);
+	if (!name || strcmp(name, "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\server_list\\looking_for_servers_message"))
+		return NULL;
+	return ui_widget_port_lan_empty_text();
+}
+
 /* port: fills a text box's text from its string list. Render calls it, and so does a legend caption the
 touch bar never draws, because the press-and-hold popup reads its label from that text */
 static void ui_text_box_text_resolve(
@@ -6358,6 +6376,13 @@ static void ui_text_box_text_resolve(
 
 			if (touch_text)
 				string = (wchar_t *)touch_text;
+		}
+		/* port: on every input, why SYSTEM LINK PLAY's list stays empty */
+		{
+			wchar_t const *lan_text = ui_lan_empty_text(definition->text_label_string_list.index);
+
+			if (lan_text)
+				string = (wchar_t *)lan_text;
 		}
 		/* port: the description of a spinner's extra item */
 		if (string_list_index >= SPINNER_EXTRA_DESCRIPTION_BASE &&
@@ -7286,6 +7311,12 @@ static boolean ui_mouse_click_pending = FALSE;
 static short ui_mouse_hover_x, ui_mouse_hover_y;
 static boolean ui_mouse_hover_dragging;
 static short ui_mouse_click_x, ui_mouse_click_y;
+/* port: the pointer's last hover x in menu units, so a screen with two side-by-side lists (the lobby roster) can tell
+which one the wheel is over */
+short ui_widget_port_pointer_x(void)
+{
+	return ui_mouse_hover_x;
+}
 /* port: the touch legend button a tap just hit, drawn brighter for a few frames */
 static struct widget_instance *ui_touch_legend_pressed = NULL;
 static short ui_touch_legend_pressed_frames = 0;
@@ -8063,14 +8094,6 @@ static short ui_legend_action_state(struct widget_instance *widget)
 	leaf = name ? strrchr(name, '\\') : NULL;
 	leaf = leaf ? leaf + 1 : name;
 	if (!leaf || strstr(leaf, "_sm")) return _ui_legend_action_drawn;
-	/* the lobby and the lobby preview keep their action buttons (global actions);
-	LEAVE and BACK stay on the chevron */
-	if (button != _gamepad_analog_button_b && widget->parent)
-	{
-		char const *parent_name = tag_get_name(widget->parent->definition_tag_index);
-		if (parent_name && (strstr(parent_name, "lobby_button_") || strstr(parent_name, "preview_button_")))
-			return _ui_legend_action_drawn;
-	}
 	if (button == _gamepad_analog_button_a && ui_legend_save_caption(widget)) return _ui_legend_action_drawn;
 	return controller_glyph_hidden(owner, button) != 0 ? _ui_legend_action_by_input : _ui_legend_action_drawn;
 }
@@ -10039,7 +10062,12 @@ static void ui_widgets_process_mouse(
 			{
 				struct ui_mouse_target *under = ui_mouse_target_at(pointer.x, pointer.y);
 
-				over_row = under && (under->kind == _ui_mouse_target_item || under->kind == _ui_mouse_target_value);
+				/* a list that focuses no child (the lobby roster) has no highlight for hover to own, so a drag over its
+				entries still scrolls it */
+				over_row = under && (under->kind == _ui_mouse_target_item || under->kind == _ui_mouse_target_value) &&
+					!(under->widget && under->widget->parent &&
+						TEST_FLAG(ui_widget_definition_get(under->widget->parent->definition_tag_index)->flags,
+							_widget_dont_focus_a_specific_child_bit));
 			}
 			else
 				finger = FALSE; /* a horizontal list keeps the wheel's direction */

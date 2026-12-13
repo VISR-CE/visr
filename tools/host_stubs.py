@@ -66,7 +66,7 @@ PORTABLE_HEADERS = {
     'host_shader_upload.h', 'host_socket_revival.h', 'host_spatial_gamepad.h', 'host_spatial_pose.h',
     'host_spatial_record.h', 'host_startup.h', 'host_stereo.h', 'host_stereo_head.h', 'host_stereo_hud.h',
     'host_stereo_posture.h', 'host_texture_repair.h', 'host_texture_settings.h', 'host_texture_upscale.h',
-    'host_theater.h', 'host_thread_cpu.h', 'host_window_stats.h', 'ios_host.h', 'menu_background_redraw.h',
+    'host_launch_gate.h', 'host_theater.h', 'host_thread_cpu.h', 'host_window_stats.h', 'ios_host.h', 'menu_background_redraw.h',
     'menu_difficulty.h', 'menu_picture_redraw.h', 'menu_picture_shapes.h', 'menu_picture_trace.h', 'metal_gate.h',
     'texture_refine.h', 'texture_upscale_encode.h', 'texture_upscale_generate.h', 'texture_upscale_model.h',
     'texture_upscale_pixels.h',

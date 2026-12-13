@@ -318,6 +318,8 @@ __attribute__((weak)) float host_turn_warp_overscan(void)
 #endif
 __attribute__((weak)) float host_turn_warp_overscan_drawn(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_overscan_drawn without defining it\n"); abort(); }
+__attribute__((weak)) void host_turn_warp_pause(void)
+{ }
 __attribute__((weak)) void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32)
 { }
 __attribute__((weak)) float host_turn_warp_rate(void)
@@ -328,6 +330,8 @@ __attribute__((weak)) float host_turn_warp_rate_pitch(void)
 __attribute__((weak)) int host_turn_warp_reaims(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_reaims without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_turn_warp_resume(void)
+{ }
 #if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
 __attribute__((weak)) float host_turn_warp_rows(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_rows without defining it\n"); abort(); }
@@ -384,6 +388,7 @@ __attribute__((weak)) void host_turn_warp_wait(void)
 #include "host_hinge.h"
 #include "host_join_link.h"
 #include "host_lan.h"
+#include "host_launch_gate.h"
 #include "host_log_file.h"
 #include "host_log_send.h"
 #include "host_low_power.h"
@@ -1039,6 +1044,14 @@ __attribute__((weak)) int host_lan_txt_build(unsigned char *txt, int size, unsig
 { fprintf(stderr, "host_stubs: probe called host_lan_txt_build without defining it\n"); abort(); }
 __attribute__((weak)) int host_lan_txt_matches(const unsigned char *txt, int length, unsigned version, uint32_t fork)
 { fprintf(stderr, "host_stubs: probe called host_lan_txt_matches without defining it\n"); abort(); }
+__attribute__((weak)) void host_launch_gate_cancel(struct host_launch_gate *gate, unsigned actions)
+{ }
+__attribute__((weak)) int host_launch_gate_defer(struct host_launch_gate *gate, unsigned action)
+{ fprintf(stderr, "host_stubs: probe called host_launch_gate_defer without defining it\n"); abort(); }
+__attribute__((weak)) int host_launch_gate_pending(const struct host_launch_gate *gate, unsigned action)
+{ fprintf(stderr, "host_stubs: probe called host_launch_gate_pending without defining it\n"); abort(); }
+__attribute__((weak)) unsigned host_launch_gate_settle(struct host_launch_gate *gate)
+{ fprintf(stderr, "host_stubs: probe called host_launch_gate_settle without defining it\n"); abort(); }
 __attribute__((weak)) void host_lifecycle_hold(void (*before_waiting)(void))
 { }
 __attribute__((weak)) int host_lifecycle_in_background(void)
@@ -1759,6 +1772,8 @@ __attribute__((weak)) int host_theater_frame_repeat(void)
 __attribute__((weak)) double host_theater_last_presentation_time(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_last_presentation_time without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_theater_launch_settled(void)
+{ }
 __attribute__((weak)) void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
 { }
 __attribute__((weak)) void host_theater_load_settings(void)

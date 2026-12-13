@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from probekit import cc
 
 ROOT = Path(__file__).resolve().parents[1]
-CEILING = 61
+CEILING = 48
 
 
 def placed_legend_glyphs():

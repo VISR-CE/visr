@@ -181,3 +181,29 @@ def test_disc_dialogs_ignore_names_and_embedding():
         "ui\\shell\\other\\dialog": {"handlers": [1], "children": []},
     }
     assert menu_back.disc_dialogs(layout) == ["ui\\shell\\error\\a", "ui\\shell\\error\\b"]
+
+
+def test_every_lobby_kind_screen_gets_the_touch_chevron_in_its_b_slot():
+    """K12 (game strip + roster panels): touch shows the BACK chevron in place of the bar's B pill (D8).
+
+    The chevron needs the screen's back to go through the menus (nothing in `backs.xml`), a B or back handler, and the
+    bar's B action scoped as back, so the pill it replaces (LEAVE in the lobby) is the one hidden on touch.
+    """
+    screens = generated_screens()
+    widgets = {widget.get("name"): widget for path in (MENUS / "xbox").glob("*.xml") for widget in
+               ET.parse(path).getroot().iter("widget")}
+    lobby_kind = sorted(name for name, spec in xbox_menus.SCREEN_LAYOUTS.items()
+                        if spec["kind"] == "K12" and name in screens)
+    assert lobby_kind, "no lobby-kind screen found"
+    backs = declared_backs()
+    for name in lobby_kind:
+        assert name not in backs, name
+        screen = widgets[name]
+        events = {on.get("event"): on for on in screen.findall("on")}
+        for event in ("b", "back"):
+            assert event in events and events[event].get("back") == "true", (name, event)
+        bar = {action.get("slot"): action for action in screen.find("bar").findall("action")}
+        assert bar["b"].get("scope") == "back", name
+        assert bar["b"].get("run") == events["b"].get("run"), name
+    lobby = widgets["xbox/main_menu/multiplayer_type_select/lobby/lobby_screen"]
+    assert {a.get("slot"): a.get("text") for a in lobby.find("bar").findall("action")}["b"] == "LEAVE"

@@ -138,14 +138,6 @@ boolean pc_menu_gametype_edit_begin(void)
 	return TRUE;
 }
 
-/* (the multiplayer mode: system link or not) */
-static boolean probe_lan;
-
-boolean pc_menu_multiplayer_lan(void)
-{
-	return probe_lan;
-}
-
 int host_sdl_display_max_fps(void)
 {
 	return 0;

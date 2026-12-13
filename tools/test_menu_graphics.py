@@ -4,8 +4,7 @@ their rows selectable, and the help of the mode shown."""
 from pathlib import Path
 import subprocess
 
-from probekit import cc
-from probekit import source as probe_source
+from probekit import cc, source as probe_source
 from test_menu_cancel import block
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -97,6 +97,9 @@ def test_every_widget_and_string_list_reference_resolves():
             for key in ('open', 'replace', 'focus', 'otherwise'):
                 if element.tag == 'action' and key == 'focus':
                     continue  # a bar action's focus="true": the focused widget takes the button
+                if element.tag == 'widget' and key == 'focus':
+                    assert element.get(key) in (None, 'entry'), (filename, element.get('name'), element.get(key))
+                    continue  # a list's focus="entry" names how its children draw focus, not a widget
                 name = element.get(key)
                 if name and '\\' not in name and name not in widgets:
                     dangling.append((filename, element.tag, key, name))

@@ -255,21 +255,25 @@ def test_a_bar_action_that_replaced_a_two_step_item_has_a_probe_for_every_step()
     """Bug class: a conversion that keeps fewer steps than the item it replaced. The Create Game item had two
     handlers on Y (`join controller to mp game`, then `mp type set mode` opening the map); its bar action `port
     browser create` ran the first and opened nothing, so CREATE's key and legend worked and the screen did not change.
-    The twin is still in `main_menu.multiplayer_type_select.join_game.xml`; this finds every such pair and requires a
-    probe that runs the action's real handler."""
+    The twin lived in the PC-style table of `main_menu.multiplayer_type_select.join_game.xml`, retired with it; this
+    finds every pair that remains in the menu files and requires a probe that runs the action's real handler."""
     paths = sorted((ROOT / "port/assets/menus").glob("*/*.xml"))
-    pairs = [(slot, action.get("run")) for path in paths for slot, action, steps in bar_actions_and_twins(path)
-             if len(steps) > 1 or any(run and open_ for run, open_ in steps)]
-    assert ("y", "port browser create") in pairs, "the twin of the browser's CREATE was not found"
     assert unfinished_conversions(paths) == []
+    assert COMPLETE_CONVERSIONS["port browser create"][1] in {
+        node.name for node in __import__("ast").parse((ROOT / "tools/test_browser_create.py").read_text()).body
+        if isinstance(node, __import__("ast").FunctionDef)}, "the CREATE probe was renamed or removed"
 
 
-def test_a_conversion_without_its_probe_is_found():
-    """Negative control: the same data with no probe registered for the action reports it."""
-    paths = sorted((ROOT / "port/assets/menus").glob("*/*.xml"))
-    assert [row[1:] for row in unfinished_conversions(paths, complete={})] == [("y", "port browser create")]
+def test_a_conversion_without_its_probe_is_found(tmp_path):
+    """Negative control: a bar action whose twin item had two handlers, with no probe registered, is reported; a
+    stale registration (the named test does not exist) is reported too."""
+    path = tmp_path / "screen.xml"
+    path.write_text("""<screen><widget name="item"><on event="y" run="first step"/><on event="y" open="second"/></widget>
+<bar><action slot="y" run="port browser create" text="CREATE"/></bar></screen>""")
+    assert [row[1:] for row in unfinished_conversions([path], complete={})] == [("y", "port browser create")]
     stale = {"port browser create": ("test_browser_create.py", "a_test_that_was_renamed")}
-    assert [row[1:] for row in unfinished_conversions(paths, complete=stale)] == [("y", "port browser create")]
+    assert [row[1:] for row in unfinished_conversions([path], complete=stale)] == [("y", "port browser create")]
+    assert unfinished_conversions([path]) == []
 
 
 def test_every_bar_action_a_legend_draws_has_something_to_do():

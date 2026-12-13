@@ -221,7 +221,7 @@ def test_multiplayer_files_preserve_pc_wiring_and_widget_names():
         for original in source.iter('widget'):
             name = 'xbox/' + original.get('name')
             if filename.endswith('.join_game'):
-                name = name.replace('/join_game/', '/join_game_legacy/')
+                continue  # (the disc's PC table is retired: layout C, tools/test_browser_layout_c.py, replaces it)
             # Quit's original text panel sits inside a new confirmation modal.
             if name == 'xbox/main_menu/quit_select/quit_screen':
                 name = 'xbox/main_menu/quit_select/quit_panel'
@@ -231,22 +231,16 @@ def test_multiplayer_files_preserve_pc_wiring_and_widget_names():
             # Its password row is gone (the PASSWORD screen asks after connecting).
             if filename.endswith('direct_ip') and (name.endswith('_button_bar') or 'server_password' in name):
                 continue
-            # The Direct Link and LAN table has no REFRESH or FILTERS action (test_legacy_table_has_no_widgets_...).
-            if filename.endswith('.join_game') and name.endswith((
-                    '/join_game_button_refresh', '/join_game_button_filters', '/header_sort_arrows',
-                    '/header_sort_up_arrow', '/header_sort_down_arrow')):
-                continue
             copied = widgets[name]
             for tag, key in (('on', 'run'), ('data', 'input')):
                 if original.get('setting') and filename.endswith(('server_settings', 'coop_options')) and tag == 'on':
                     assert copied.find('on[@event="created"][@run="port setting load"]') is not None
                     continue
-                # (the legacy table's column titles sort nothing, so their click and key actions are gone)
                 expected = [(e.get('event'), e.get(key)) for e in original.findall(tag)
                             if e.get(key) != 'gamespy select header']
                 actual = [(e.get('event'), e.get(key)) for e in copied.findall(tag)]
-                if '/lobby/lobby_button_' in name or name.endswith('/lobby/lobby_screen'):
-                    # The distinct shortcuts are checked by the lobby action test.
+                if name.endswith('/lobby/lobby_screen'):
+                    # The lobby's actions are its bar's, checked by the lobby action test.
                     if tag == 'on':
                         continue
                 assert all(item in actual for item in expected), (name, expected, actual)
@@ -378,15 +372,13 @@ def test_browser_gauge_text_fits_inside_ring():
     assert top >= ring_top + 3 and top + int(text.get('height')) <= ring_top + 42 - 3
 
 
-def test_browser_direct_link_keeps_the_legacy_table():
-    root, _ = browser_c_widgets()
-    prefix = 'xbox/main_menu/multiplayer_type_select/join_game_legacy/'
-    rows = root.find(f"widget[@name='{prefix}join_game_items_list']")
-    assert rows.get('visible_rows') == '9'
-    assert len([c for c in rows.findall('child') if c.get('widget').rsplit('/', 1)[-1].removeprefix('server_item_').isdigit()]) == 9
+def test_direct_link_opens_its_own_screen_not_a_table_of_games():
+    """Direct Link has no host to choose: its row opens the code screen, which connects and joins by itself."""
     patches = ET.parse(MENUS / 'xbox/patches.xml')
     direct = patches.find('.//row[@name="multiplayer_type_join_direct"]')
-    assert direct.get('open') == prefix + 'join_game_screen'
+    assert direct.get('open') == 'xbox/main_menu/multiplayer_type_select/join_game/code/code_screen'
+    widgets = {w.get('name') for path in (MENUS / 'xbox').glob('*.xml') for w in ET.parse(path).iter('widget')}
+    assert 'xbox/main_menu/multiplayer_type_select/join_game/code/code_status' in widgets
 
 
 def test_browser_retains_map_names_at_the_c_updaters_lookup_paths():
@@ -482,7 +474,7 @@ def test_multiplayer_definitions_are_unique_and_browser_colors_match_xbox():
     root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.join_game.xml')
     for w in root.iter('widget'):
         if w.get('name').rsplit('/', 1)[-1] in ('server_item_1', 'server_item_server_name'):
-            expected = '#FF0080FF' if '/join_game_legacy/' in w.get('name') else '#ffffff'
+            expected = '#ffffff'
             assert w.get('color').lower() == expected.lower()
 
 
@@ -1122,8 +1114,6 @@ def test_legend_touch_rectangles_fit_without_overlapping():
             if name.rsplit('/', 1)[-1] not in ('a_butn', 'b_butn', 'x_butn', 'y_butn', 'left_thumb_butn'):
                 continue
             art = widgets[name]
-            if name.endswith('join_game_legacy/x_butn'):
-                continue  # the legacy table's X glyph has no caption widget now (known-bugs.md, Nov 26)
             if (parent.find('on[@event="left_mouse"]') is not None
                     and int(parent.get('height', 0)) >= 53):
                 continue  # The explicit container target owns the glyph and caption.
@@ -1154,9 +1144,10 @@ def test_legend_touch_rectangles_fit_without_overlapping():
                     assert rect[0] >= previous[2] or previous[0] >= rect[2] or rect[1] >= previous[3] or previous[1] >= rect[3], (screen, name, rect, previous)
                 screen_rectangles.setdefault(screen, []).append(rect)
             count += 1
-    # (the placed legends left; declared bars are placed by the engine and checked by
-    # test_declared_bar_captions_fit_their_slots and the touch legend probe)
-    assert count >= 3
+    # every screen now declares its bar, which the engine places; declared bars are checked by
+    # test_declared_bar_captions_fit_their_slots and the touch legend probe, and
+    # test_menu_placed_legends keeps placed legends from coming back
+    assert count == 0
 
 
 def test_declared_bar_captions_fit_their_slots():
@@ -1242,21 +1233,254 @@ def test_every_legend_button_has_a_key_and_action():
     assert count > 40
 
 
-def test_lobby_actions_have_distinct_live_shortcuts_and_glyphs():
+def test_lobby_actions_are_the_standard_bar():
     root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
     widgets = {w.get('name').rsplit('/', 1)[-1]: w for w in root.iter('widget')}
-    expected = {'start': 'a', 'team': 'x', 'add': 'y', 'leave': 'b', 'share': 'left_thumb'}
     screen = widgets['lobby_screen']
-    for action, button in expected.items():
-        target = widgets['lobby_button_' + action]
-        assert target.get('type') != 'text', action
-        assert target.find(f'on[@event="{button}"]') is not None, action
-        assert any(c.get('widget').endswith('/' + button + '_butn') for c in target.findall('child'))
-        if action != 'start':  # A acts on the focused button only
-            assert screen.find(f'on[@event="{button}"]') is not None
-    assert len({screen.find(f'on[@event="{b}"]').get('run') for a, b in expected.items() if a != 'start'}) == 4
-    assert not any('/legend/' in c.get('widget') for c in screen.findall('child'))
+    bar = {a.get('slot'): a for a in screen.find('bar').findall('action')}
+    assert {slot: a.get('text') for slot, a in bar.items()} == {
+        'y': 'INVITE', 'b': 'LEAVE', 'a': 'START GAME'}
+    assert bar['b'].get('scope') == 'back'
+    assert len({a.get('run') for a in bar.values()}) == 3
+    # INVITE opens the Apple share sheet (lobby_share is HALO_IOS only): other builds must not draw a dead pill
+    assert bar['y'].get('platform') == 'apple'
+    assert all(a.get('platform') is None for slot, a in bar.items() if slot != 'y')
     assert screen.find('on[@event="start"][@run="port lobby join"]') is not None
+    assert {screen.find(f'on[@event="{e}"]').get('run') for e in ('left', 'right')} == {
+        'port lobby team left', 'port lobby team right'}
+
+
+def test_lobby_k12_roster_fits_its_panels():
+    """K12 (game strip + roster panels): every entry slot the code can place lies inside its panel."""
+    import re
+    import menu_geometry as g
+    k = {name[len('K12_'):]: value for name, value in vars(g).items() if name.startswith('K12_')}
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    widgets = {w.get('name').rsplit('/', 1)[-1]: w for w in root.iter('widget')}
+    placed = {c.get('widget').rsplit('/', 1)[-1]: c for c in widgets['lobby_list'].findall('child')}
+    entries = [n for n in widgets if re.fullmatch(r'lobby_entry_\d+_\d+', n)]
+    assert len(entries) == sum(pool for _, pool in g.k12_entry_pools())
+    for name in entries:
+        entry = widgets[name]
+        assert int(entry.get('height')) == k['ENTRY_HEIGHT']
+        assert {c.get('x') for c in entry.findall('child')} == {str(k['ENTRY_INSET'])}
+    for panel, x in (('lobby_red_panel', k['RED_X']), ('lobby_blue_panel', k['BLUE_X']),
+                     ('lobby_ffa_panel', k['LEFT'])):
+        child, widget = placed[panel], widgets[panel]
+        assert int(child.get('x')) == x, panel
+        bottom = int(child.get('y')) + int(widget.get('height'))
+        assert k['ENTRY_TOP'] + k['ENTRY_ROWS'] * k['ENTRY_PITCH'] <= bottom, panel
+        right = x + int(widget.get('width'))
+        assert right <= 640 - k['LEFT'], panel
+        if panel == 'lobby_ffa_panel':
+            used = k['FFA_COLUMNS'] * k['FFA_COLUMN_WIDTH'] + (k['FFA_COLUMNS'] - 1) * k['FFA_COLUMN_GAP']
+            assert x + used <= right
+        else:
+            assert x + k['TEAM_ENTRY_WIDTH'] <= right
+            assert 2 * k['TEAM_COLUMN_WIDTH'] + k['COLUMN_GAP'] == k['TEAM_ENTRY_WIDTH']
+    tags = [n for n in widgets if re.fullmatch(r'lobby_tag_\d+', n)]
+    assert tags and all(int(widgets[t].get('width')) == k['TAG_WIDTH'] for t in tags)
+    assert all(int(widgets[t].get('height')) == k['TAG_HEIGHT'] for t in tags)
+    for side in ('left', 'right'):
+        # one pointer per side, placed beside the first own entry at run time
+        assert int(widgets[f'lobby_pointer_{side}'].get('width')) == k['POINTER_WIDTH']
+        assert not [n for n in widgets if re.fullmatch(rf'lobby_pointer_{side}_\w+', n)]
+
+
+def test_lobby_entries_are_defined_at_their_drawn_width():
+    """Bug class: a pooled widget placed at a width other than its definition's draws its frame at the definition's
+    bounds (entry outlines overlapped when one pool, defined 276 wide, held the 134- and 186-wide entries).
+
+    Every roster entry is defined at its pool's width, its bitmap's frames are that width, and its text fits inside it.
+    """
+    import re
+    import menu_geometry as g
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    widgets = {w.get('name').rsplit('/', 1)[-1]: w for w in root.iter('widget')}
+    pools = dict(g.k12_entry_pools())
+    seen = {}
+    for name, widget in widgets.items():
+        match = re.fullmatch(r'lobby_entry_(\d+)_(\d+)', name)
+        if not match:
+            continue
+        width = int(match.group(1))
+        assert width in pools, name
+        assert int(widget.get('width')) == width, name
+        assert widget.get('bitmap') == f'xbox/lobby/entry_{width}', name
+        for leaf in ('name', 'mine'):
+            text = next(w for w in root.iter('widget') if w.get('name').endswith(f'/{name}/{leaf}'))
+            assert int(text.get('width')) + 2 * g.K12_ENTRY_INSET <= width, name
+        seen[width] = seen.get(width, 0) + 1
+    assert seen == pools
+    for width in pools:
+        bitmap = next(b for b in root.iter('bitmap') if b.get('name') == f'xbox/lobby/entry_{width}')
+        frames = bitmap.findall('frame')
+        assert frames and all(int(f.get('width')) == width for f in frames), width
+
+
+def test_lobby_own_entry_draws_no_outline():
+    """Bug class: an outline on an element that is not the focus reads as a focus.
+
+    The roster has no focus, so this device's players use the plain entry frame and only
+    their white name text marks them; the entry bitmap keeps just the plain and ghost frames.
+    """
+    import re
+    from probekit import source as probe_source
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    bitmaps = [b for b in root.iter('bitmap') if re.fullmatch(r'xbox/lobby/entry_\d+', b.get('name') or '')]
+    assert bitmaps
+    for bitmap in bitmaps:
+        assert len(bitmap.findall('frame')) == 2, bitmap.get('name')
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    body = probe_source.body_in(source, 'lobby_entry_place', 'menu_functions.c')
+    assert re.search(r'current_frame_index = frame;', body), body
+    # the retired own-row state (it drew an outline) stays gone: an entry is plain or ghost
+    assert '_lobby_entry_own' not in source
+    assert re.search(r'_lobby_entry_plain,\s*_lobby_entry_ghost,\s*NUMBER_OF_LOBBY_ENTRY_FRAMES', source)
+    import ast
+    art = (ROOT / 'tools/browser_assets.py').read_text()
+    entry = next(ast.get_source_segment(art, node) for node in ast.parse(art).body
+                 if isinstance(node, ast.FunctionDef) and node.name == 'lobby_entry')
+    assert 'FOCUS' not in entry, entry
+
+
+def test_lobby_tags_only_name_this_devices_players():
+    """Bug class: a roster tag that only one machine can compute is shown as if everyone saw it.
+
+    The host's own HOST tag told the host nothing, and clients cannot tell which machine hosts,
+    so the retired HOST tag stays gone: the tag pool holds only P1-P4 for this device's players.
+    """
+    import re
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    assert 'L"HOST"' not in source
+    assert 'host_tagged' not in source
+    # menu_geometry.py generates menu_geometry.h (its --check keeps the two equal)
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import menu_geometry
+    assert menu_geometry.K12_TAG_POOL == 4
+    # sized for the two-character P1-P4 (44 was HOST's width)
+    assert menu_geometry.K12_TAG_WIDTH == 34
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    tags = {w.get('name').rsplit('/', 1)[-1] for w in root.iter('widget')
+            if re.search(r'lobby_tag_\d+$', w.get('name') or '')}
+    assert tags == {f'lobby_tag_{index}' for index in range(4)}, tags
+
+
+def test_menu_messages_are_whole_and_written_once():
+    """Bug class: player-visible text assembled or copied in ways a string catalog cannot hold.
+
+    An English plural built by a suffix ("machine%s" with "s") cannot be translated; a message
+    copied into two places drifts ("Connected to the host. ..." vs "...: waiting ..."); a
+    message naming an input ("Press START") breaks on every other input (rule S10).
+    """
+    import re
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    assert not re.search(r'L""\s*:\s*L"s"|L"s"\s*:\s*L""', source)
+    for name in ('HOST_GAME_WAIT_TEXT', 'NETWORK_VERSION_INCOMPATIBLE_FORMAT'):
+        literal = re.search(r'#define %s (L"[^"]*")' % name, source).group(1)
+        assert source.count(literal) == 1, name
+        assert source.count(name) >= 3, name
+    assert 'Press START' not in source
+
+
+def test_menu_code_never_identifies_a_screen_by_its_name():
+    """Bug class: a screen recognized by matching its tag name as text.
+
+    `strstr(screen->name, "code_screen")` decided whether the invite already showed the code
+    screen, and `browser_initialize` compared the title widgets' names to pick one to show.
+    A renamed tag or a second screen with a similar name breaks both silently; the definition
+    tag (`tag_loaded('DeLa', ...)`) or a fixed list of widget names says the same thing exactly.
+    """
+    import re
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    assert not re.search(r'\b(?:strstr|strn?cmp|strcasecmp)\(\s*(?:screen|root|parent)->name\b', source)
+    from probekit import source as probe_source
+    assert probe_source.reach_contains(ROOT / 'port/linux/game/menu_functions.c', 'invite_jump', 'tag_loaded(')
+
+
+def test_lobby_offers_no_settings_until_its_screen_exists():
+    """Bug class: a bar action or tappable with no screen behind it.
+
+    The lobby bar drew SETTINGS in the X slot and the touch host had a chevron for it, but the
+    lobby settings screen does not exist, so the handler did nothing. Both are gone until that
+    screen is built; this keeps the dead action from coming back.
+    """
+    lobby = (ROOT / 'port/assets/menus/xbox/main_menu.multiplayer_type_select.lobby.xml').read_text()
+    screen = ET.fromstring(lobby)
+    slots = {action.get('slot') for action in screen.iter('action')}
+    assert 'x' not in slots
+    assert 'lobby_arrow' not in lobby
+    for path in ('port/linux/game/menu_functions.c', 'port/linux/game/menu_tags.c', 'tools/xbox_menus.py'):
+        text = (ROOT / path).read_text()
+        assert 'port lobby settings' not in text, path
+        assert 'lobby_arrow' not in text, path
+
+
+def test_lobby_status_addresses_the_readers_role():
+    """Bug class: a status line addressed to the wrong role.
+
+    The host saw "Waiting for the host", which is itself. The lobby status counts machines
+    for "Waiting for players", then tells the host it can start and clients to wait for it.
+    """
+    import re
+    from probekit import source as probe_source
+    body = probe_source.body_in((ROOT / 'port/linux/game/menu_functions.c').read_text(), 'lobby_update', 'menu_functions.c')
+    assert re.search(r'\bhost = global_network_game_server_get\(\) != NULL;', body)
+    assert re.search(r'game->machine_count < 2 \? L"Waiting for players" :\s*'
+                     r'host \? L"Ready to start" : L"Waiting for the host"', body)
+
+
+def test_lobby_code_filled_text_has_no_generated_text():
+    """Bug class: a generated text attribute fights the C text_set on code-filled lobby leaves.
+
+    Every text leaf the lobby code fills (strip, roster entries, tags, panel titles) carries
+    no text attribute, so the generated XML never supplies a competing string.
+    """
+    import re
+    root = ET.parse(MENUS / 'xbox/main_menu.multiplayer_type_select.lobby.xml')
+    filled = 0
+    for widget in root.iter('widget'):
+        path = widget.get('name')
+        leaf = path.rsplit('/', 1)[-1]
+        code_filled = (
+            leaf in {'lobby_name', 'lobby_mode', 'lobby_rules', 'lobby_status', 'lobby_code',
+                     'lobby_red_title', 'lobby_blue_title', 'lobby_ffa_title'}
+            or re.search(r'lobby_entry_\d+_\d+/(name|mine)$', path)
+            or re.search(r'lobby_tag_\d+/label$', path))
+        if widget.get('type') == 'text' and code_filled:
+            filled += 1
+            assert widget.get('text') is None and widget.get('text_id') is None, path
+    assert filled > 8
+
+
+def test_text_set_length_always_resizes_its_block():
+    """Bug class: code-filled text copied into a widget pool block smaller than its length.
+
+    The renderer resizes a text box's text to its string's exact length, so text_set_length
+    must resize the block to the length it copies on every call, never only when it is NULL;
+    copying into a smaller block wrote over the next block's header and halted the lobby.
+    """
+    import re
+    from probekit import source as probe_source
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    body = probe_source.body_in(source, 'text_set_length', 'menu_functions.c')
+    assert re.search(r'text_box->parameters\.text_box\.text = ui_widget_realloc\(\s*'
+                     r'text_box->parameters\.text_box\.text,\s*length \* sizeof\(wchar_t\)', body), body
+    assert not re.search(r'if \(!text_box->parameters\.text_box\.text\)', body), body
+    # every other writer of a widget's text goes through text_set_length
+    assert len(re.findall(r'parameters\.text_box\.text = ui_widget_realloc', source)) == 1
+
+
+def test_retired_lobby_roster_is_gone():
+    """The K12 roster replaced the eleven-row lobby list and its button column."""
+    names = {w.get('name').rsplit('/', 1)[-1] for path in (MENUS / 'xbox').glob('*.xml')
+             for w in ET.parse(path).iter('widget')}
+    assert not any(n.startswith(('lobby_button_', 'preview_button_', 'lobby_row_', 'lobby_item_'))
+                   for n in names)
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    for retired in ('LOBBY_ROWS', 'lobby_first', 'lobby_row_text', 'lobby_join_help', 'lobby_game_data'):
+        assert retired not in source, retired
+    assert 'lobby_button_' not in (ROOT / 'source/interface/ui_widget.c').read_text()
 
 
 def test_text_set_length_always_resizes_its_block():
@@ -1599,15 +1823,6 @@ def test_generated_errors_preserve_runtime_text_and_pane_bounds(name):
         assert widgets[f'xbox/error/{name}/accept'].get('text') == 'OK'
     for w in widgets.values():
         assert 'dashboard' not in w.get('text', '').lower()
-
-
-def test_browser_private_error_panel_keeps_its_direct_text_child():
-    widgets = {w.get('name'): w for path in (MENUS / 'xbox').glob('*.xml')
-               for w in ET.parse(path).iter('widget')}
-    screen = widgets['xbox/' + generator().MP + '/join_game_legacy/gamespy_error_fullscreen']
-    panel = widgets[screen.find('child').get('widget')]
-    assert panel.get('name') == 'xbox/error/browser_error_panel'
-    assert panel.find('child').get('widget') == 'xbox/error/error_text_box'
 
 
 def test_dialog_ok_has_a_rounded_touch_button_and_adaptive_legend():
@@ -2054,10 +2269,10 @@ def test_legends_share_y_and_spacing(density):
         for button, x, y in items:
             assert (x, y) == (expected[button], 414), f'{name}: {button} legend at {(x, y)}'
     lobby = widgets[f'xbox/{module.MP}/lobby/lobby_list']
-    placed = sorted(module.density_rows(lobby, widgets), key=lambda c: int(c.get('y')))
-    # The roster scrolls; only its visible window must clear the legend.
-    shown = placed[:int(lobby.get('visible_rows', len(placed)))]
-    assert max(int(c.get('y')) + int(widgets[c.get('widget')].get('height')) for c in shown) <= 414, 'lobby: roster overlaps bar'
+    # K12: the strip and roster panels are placed children; every one clears the bar.
+    placed = lobby.findall('child')
+    assert placed, 'lobby: no placed children'
+    assert max(int(c.get('y')) + int(widgets[c.get('widget')].get('height')) for c in placed) <= 414, 'lobby: roster overlaps bar'
 
 
 def test_send_log_keeps_send_action_and_adds_cancel():
@@ -2131,6 +2346,8 @@ def test_generated_legend_pills_do_not_overlap(density):
 @pytest.mark.parametrize('density', ('comfortable',))
 def test_legend_pills_clear_info_panels(density):
     """A list-field box ends at the bottom rule, not below it, where the touch pill sits (info panel, stats box)."""
+    import menu_geometry
+
     module = generator()
     widgets = layout_widgets(density)
     checked = 0
@@ -2139,11 +2356,15 @@ def test_legend_pills_clear_info_panels(density):
             continue
         screen = widgets[name]
         items = legend_items(screen, widgets)
-        if not items:
+        if items:
+            widths = legend_caption_widths(screen, widgets, items)
+            spans = pill_spans({b: x for b, x, _ in items}, widths)
+        else:
+            # a declared bar's pills fill their slots (menu_geometry.BAR_SLOT_BOUNDS)
+            spans = sorted(menu_geometry.BAR_SLOT_BOUNDS[action.get('slot')]
+                           for bar in screen.findall('bar') for action in bar.findall('action'))
+        if not spans:
             continue
-        widths = legend_caption_widths(screen, widgets, items)
-        pill_top = module.LEGEND_Y - 17
-        spans = pill_spans({b: x for b, x, _ in items}, widths)
         for w, x, y in screen_parts(screen, widgets):
             if 'list_field' not in w.get('bitmap', '') or not w.get('height'):
                 continue
@@ -2212,10 +2433,17 @@ def test_dialog_touch_buttons_sit_inside_their_dialog_box():
         for c in modal.findall('child'):
             if c.get('widget').endswith(('/a_butn', '/b_butn')):
                 assert px <= int(c.get('x')) and int(c.get('x')) + gen.DIALOG_SLOT_MIN <= px + pw
-    widgets = {w.get('name'): w for path in (MENUS / 'xbox').glob('*.xml') for w in ET.parse(path).iter('widget')}
-    screen = widgets['xbox/' + gen.MP + '/join_game_legacy/gamespy_error_fullscreen']
-    assert screen.get('bitmap') != 'xbox/bitmaps/black'
-    assert widgets['xbox/error/error_text_box'].get('bitmap') == 'xbox/bitmaps/alert_bkd'
+
+
+def test_shared_error_widgets_all_have_a_parent():
+    """Class: a retired dialog leaves its parts behind (the PC error panel's 280-wide text box outlived it).
+
+    Every non-screen widget under xbox/error/ in the shared document must be some widget's child."""
+    referenced = {c.get('widget') for path in (MENUS / 'xbox').glob('*.xml') for c in ET.parse(path).iter('child')}
+    shared = ET.parse(MENUS / 'xbox/multiplayer.shared.xml').getroot()
+    orphans = [w.get('name') for w in shared.iter('widget') if w.get('name', '').startswith('xbox/error/')
+               and not w.get('name').endswith('_fullscreen') and w.get('name') not in referenced]
+    assert not orphans, orphans
 
 
 def test_panel_frames_fit_their_panels():
@@ -2754,27 +2982,6 @@ def test_every_dialog_legend_label_fits_its_standard_slot_in_every_input_family(
     for label in labels:
         used = xbox_menus.DIALOG_GLYPH + xbox_menus.DIALOG_GLYPH_GAP + menu_text_metrics.text_width(menu_geometry.BAR_FONT, label)
         assert used <= slot, (label, used, slot)
-
-
-def test_legacy_table_has_no_widgets_for_actions_it_does_not_have():
-    """Bug class: widgets for a table that is never shown sorted, filtered or refreshed (a FILTERS button, REFRESH
-    caption and their strings) lived on in the generated menus and the catalog after the screen that used them went.
-    LAN and Direct Link keep the disc's table, which has none of them; their legend keeps the X, Y, B and A slots
-    that the four captions' widths (REFRESH among them) set, so the screens do not move."""
-    root, _ = browser_c_widgets()
-    prefix = 'xbox/main_menu/multiplayer_type_select/join_game_legacy/'
-    names = {w.get('name').removeprefix(prefix) for w in root.iter('widget') if w.get('name').startswith(prefix)}
-    assert not {'join_game_button_refresh', 'join_game_button_filters', 'browser_filters', 'browser_filters_label'} & names
-    placed = {c.get('widget') for e in root.iter() for c in e.findall('child')}
-    assert not {prefix + n for n in ('join_game_button_refresh', 'join_game_button_filters', 'browser_filters')} & placed
-    gen = generator()
-    widths = {b: gen.legend_caption_width(label) for b, label in
-              {'x': 'REFRESH', 'y': 'CREATE GAME', 'b': 'CANCEL', 'a': 'JOIN GAME'}.items()}
-    expected = gen.legend_positions(('x', 'y', 'b', 'a'), widths)
-    screen = root.find(f"widget[@name='{prefix}join_game_screen']")
-    at = {c.get('widget').removeprefix(prefix): int(c.get('x')) for c in screen.findall('child') if c.get('x')}
-    assert (at['x_butn'], at['y_butn'], at['legend/b_butn'], at['legend/a_butn']) == tuple(
-        expected[b] for b in 'xyba'), at
 
 
 def test_browser_is_told_apart_from_the_legacy_table_in_one_place():

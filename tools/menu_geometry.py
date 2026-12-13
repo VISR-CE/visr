@@ -103,8 +103,7 @@ BAR_SLOT_BOUNDS = bar_slots()
 
 # Row lists with a geometry of their own, each exempt from the standard pitch and row height by exact name, with its
 # (pitch, height) and the reason: the tests check these lists have exactly this geometry, so an exemption cannot
-# hide a drift. The server browser's rows are the approved mockup's (a list beside a detail panel); the legacy Direct
-# Link table keeps the disc's rows.
+# hide a drift. The server browser's rows are the approved mockup's (a list beside a detail panel).
 _MP = 'xbox/main_menu/multiplayer_type_select'
 # The title's rule. The title picture is 64 units high at TITLE_TOP; its capitals stand 22 units tall from 33 units
 # down (ui_widget.c menu_title_icon), so they end at TITLE_CAPS_BOTTOM. The disc's screens (measured on the Direct IP
@@ -266,6 +265,7 @@ GAUGE_TRACK, GAUGE_FILL = '#133e75', STANDARD_OUTLINE
 SCRIM_COLOR = '#030c1c'
 TEXT_WHITE = '#ffffff'
 TEXT_BLUE = '#ff2896ff'  # the HUD blue: an unselected chip's caption
+TEAM_RED, TEAM_BLUE = '#e23c32', '#3c78ff'  # the game lobby's team squares
 assert CHIP_ROW_CONTENT_TOP + (BROWSER_ROWS - 1) * BROWSER_ROW_PITCH + BROWSER_ROW_HEIGHT == CHIP_ROW_CONTENT_TOP + BROWSER_DETAIL_HEIGHT, \
     'the first and last rows reach the panel top and bottom: the joint merges their edges'
 assert BROWSER_LIST_X + BROWSER_TAB_WIDTH < BROWSER_PANEL_LEFT < BROWSER_LIST_X + BROWSER_TAB_REACH
@@ -305,10 +305,77 @@ assert BROWSER_NAME_Y + BROWSER_NAME_HEIGHT <= BROWSER_TYPE_Y + 1 and BROWSER_TY
     <= BROWSER_PREVIEW_Y + BROWSER_PREVIEW_HEIGHT, 'the name and the gametype line sit inside the scrim'
 assert BROWSER_PILL_Y + BROWSER_PILL_HEIGHT + BROWSER_PANEL_INSET <= CHIP_ROW_CONTENT_TOP + BROWSER_DETAIL_HEIGHT, \
     'the pills keep the panel inset above its bottom edge'
+# The game lobby (layout kind K12, approved Dec 6): a game strip across the top (the map's picture, the game's name, its
+# mode and map, its rules and player count; the status and the host's join code at the right), then the roster panels
+# (RED TEAM and BLUE TEAM side by side, or one PLAYERS panel for free-for-all) down to the bar. One set of numbers for
+# the art (tools/browser_assets.py), the widgets (tools/xbox_menus.py) and the run-time layout (menu_functions.c).
+K12_LEFT, K12_RIGHT = BROWSER_LIST_X, BROWSER_CHIP_RIGHT
+K12_WIDTH = K12_RIGHT - K12_LEFT
+K12_STRIP_Y, K12_STRIP_HEIGHT = TITLE_RULE_Y + 8, 66
+K12_PICTURE_X, K12_PICTURE_Y, K12_PICTURE_WIDTH, K12_PICTURE_HEIGHT = K12_LEFT + 7, K12_STRIP_Y + 7, 104, 52
+K12_TEXT_X = K12_PICTURE_X + K12_PICTURE_WIDTH + 10
+K12_NAME_Y, K12_NAME_HEIGHT = K12_STRIP_Y + 4, 22
+K12_MODE_Y, K12_RULES_Y, K12_LINE_HEIGHT = K12_STRIP_Y + 24, K12_STRIP_Y + 42, 18
+K12_STATUS_RIGHT = K12_RIGHT - 10
+K12_STATUS_WIDTH = 200
+K12_STATUS_Y, K12_CODE_Y = K12_STRIP_Y + 6, K12_STRIP_Y + 30
+K12_TEXT_WIDTH = K12_STATUS_RIGHT - K12_STATUS_WIDTH - K12_TEXT_X  # the left lines stop short of the status column
+K12_PANEL_TOP = K12_STRIP_Y + K12_STRIP_HEIGHT + 8
+K12_PANEL_BOTTOM = RULE_Y - 9
+K12_PANEL_HEIGHT = K12_PANEL_BOTTOM - K12_PANEL_TOP
+K12_PANEL_GAP = 8
+K12_TEAM_WIDTH = (K12_WIDTH - K12_PANEL_GAP) // 2
+K12_RED_X, K12_BLUE_X = K12_LEFT, K12_LEFT + K12_TEAM_WIDTH + K12_PANEL_GAP
+K12_HEADER_HEIGHT = 32
+K12_SQUARE = 12
+K12_SQUARE_INSET = 10  # the team square, in from the panel's left and top
+K12_TITLE_INSET = K12_SQUARE_INSET + K12_SQUARE + 6
+K12_ENTRY_INSET = 8
+K12_TITLE_HEIGHT = 22  # a panel's header title (one large_ui line), centered in the header
+K12_ENTRY_TEXT_Y, K12_ENTRY_TEXT_HEIGHT = 1, 22  # an entry's name line, within the entry
+K12_ENTRY_TOP = K12_PANEL_TOP + K12_HEADER_HEIGHT + 2
+K12_ENTRY_PITCH, K12_ENTRY_HEIGHT = 26, 24
+K12_ENTRY_ROWS = 8
+K12_TEAM_ENTRY_WIDTH = K12_TEAM_WIDTH - 2 * K12_ENTRY_INSET
+K12_COLUMN_GAP = 8
+K12_TEAM_COLUMN_WIDTH = (K12_TEAM_ENTRY_WIDTH - K12_COLUMN_GAP) // 2  # a team of more than K12_ENTRY_ROWS: two columns
+K12_FFA_COLUMNS = 3
+K12_FFA_COLUMN_GAP = 9
+K12_FFA_COLUMN_WIDTH = (K12_WIDTH - 2 * K12_ENTRY_INSET - (K12_FFA_COLUMNS - 1) * K12_FFA_COLUMN_GAP) // K12_FFA_COLUMNS
+K12_TAG_POOL = 4  # tag widgets made once: P1-P4
+K12_TAG_WIDTH = 34  # an own entry's tag (P1-P4), right-aligned in the entry
+K12_TAG_HEIGHT = 14
+K12_TAG_LABEL_Y = -2  # the tag's small_ui label, raised to center its caps in the tag
+K12_TAG_GAP = 6  # between an own entry's name and its tag, and between the tag and the arrow
+K12_POINTER_WIDTH, K12_POINTER_HEIGHT = 7, 10  # an own entry's team-switch arrow (controller and keyboard)
+K12_RULE_INSET = 8  # the rule under a panel's header, in from the panel's sides
+
+
+# entry widgets made once, one pool per entry width, each defined at its width (a widget's frame and text take the
+# definition's bounds, so an entry never borrows a wider one's): the most entries of that width one frame shows
+K12_TEAM_ENTRY_POOL = 2 * K12_ENTRY_ROWS  # both teams in one column each
+K12_TEAM_COLUMN_POOL = 2 * 2 * K12_ENTRY_ROWS  # both teams in two columns each
+K12_FFA_POOL = K12_FFA_COLUMNS * K12_ENTRY_ROWS
+
+
+def k12_entry_widths():
+    """The roster entry widths: a team column alone, a team's two columns, a free-for-all column."""
+    return (K12_TEAM_ENTRY_WIDTH, K12_TEAM_COLUMN_WIDTH, K12_FFA_COLUMN_WIDTH)
+
+
+def k12_entry_pools():
+    """Each roster entry width with its pool size, in k12_entry_widths() order."""
+    return tuple(zip(k12_entry_widths(), (K12_TEAM_ENTRY_POOL, K12_TEAM_COLUMN_POOL, K12_FFA_POOL)))
+
+
+assert K12_TEAM_WIDTH * 2 + K12_PANEL_GAP == K12_WIDTH, 'the two team panels fill the width exactly'
+assert K12_ENTRY_TOP + K12_ENTRY_ROWS * K12_ENTRY_PITCH <= K12_PANEL_BOTTOM, 'eight entries fit the panel'
+assert len(set(k12_entry_widths())) == 3, 'each entry width names one pool'
+assert K12_PANEL_BOTTOM < RULE_Y, 'the panels stay above the bar rule'
+assert K12_TEXT_WIDTH > 200, 'the strip lines keep room beside the status'
 OWN_GEOMETRY_ROW_LISTS = {
     f'{_MP}/join_game/join_game_items_list': (BROWSER_ROW_PITCH, BROWSER_ROW_HEIGHT,
                                               'server browser: the approved mockup C list'),
-    f'{_MP}/join_game_legacy/join_game_items_list': (24, 24, 'legacy Direct Link table: the disc table'),
 }
 
 
@@ -360,6 +427,13 @@ HEADER_VALUES = (
     ('MENU_BROWSER_PICTURE_WIDTH', BROWSER_PICTURE_TEXTURE[0], "the server browser's map picture, whole (2:1)"),
     ('MENU_BROWSER_PICTURE_HEIGHT', BROWSER_PICTURE_TEXTURE[1], "the server browser's map picture, whole (2:1)"),
     ('MENU_DISABLED_TEXT', '0x' + DISABLED_TEXT[1:].upper(), "a disabled chip's caption (RGB)"),
+    *((f'MENU_{name}', globals()[name], 'the game lobby (K12)') for name in (
+        'K12_LEFT', 'K12_RIGHT', 'K12_STRIP_Y', 'K12_STRIP_HEIGHT', 'K12_STATUS_RIGHT', 'K12_STATUS_WIDTH',
+        'K12_PANEL_TOP', 'K12_PANEL_BOTTOM', 'K12_TEAM_WIDTH', 'K12_RED_X', 'K12_BLUE_X', 'K12_HEADER_HEIGHT',
+        'K12_ENTRY_INSET', 'K12_ENTRY_TOP', 'K12_ENTRY_PITCH', 'K12_ENTRY_HEIGHT', 'K12_ENTRY_ROWS',
+        'K12_TEAM_ENTRY_WIDTH', 'K12_COLUMN_GAP', 'K12_TEAM_COLUMN_WIDTH', 'K12_FFA_COLUMNS', 'K12_FFA_COLUMN_GAP',
+        'K12_FFA_COLUMN_WIDTH', 'K12_TEAM_ENTRY_POOL', 'K12_TEAM_COLUMN_POOL', 'K12_FFA_POOL', 'K12_TAG_POOL', 'K12_TAG_WIDTH', 'K12_TAG_HEIGHT', 'K12_TAG_GAP',
+        'K12_POINTER_WIDTH', 'K12_POINTER_HEIGHT')),
 )
 
 

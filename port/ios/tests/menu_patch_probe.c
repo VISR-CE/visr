@@ -287,14 +287,6 @@ boolean pc_menu_gametype_edit_begin(void)
 	return TRUE;
 }
 
-/* (the multiplayer mode: system link or not) */
-static boolean probe_lan;
-
-boolean pc_menu_multiplayer_lan(void)
-{
-	return probe_lan;
-}
-
 int host_sdl_display_max_fps(void)
 {
 	return 0;
@@ -1283,35 +1275,22 @@ static void check_apple(boolean tvos)
 		check(!pc_menu_patch_list_index(ad_bitmap_list, NONE, &description) && child_count(ad_bitmap_list) == 1,
 			"a row with a picture there is none of is not made");
 	}
-	/* the screen the engine opens after a network game: the Xbox's, but for Internet games the Xbox look's lobby */
+	/* the screen the engine opens after a network game: the Xbox look's lobby for every game, system link too (the
+	disc's ENLISTED PLAYERS pregame is retired); the postgame map select stays the Xbox's */
 	{
 		char const *const pregame = "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen";
 		char const *const postgame = "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper";
+		char const *const lobby = "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen";
+		int pad;
 
-		probe_lan = FALSE;
-		check(!strcmp(pc_menus_screen(pregame), "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen"),
-			"an Internet game's pregame is the Xbox look's lobby (%s)", pc_menus_screen(pregame));
-		check(pc_menus_screen(postgame) == postgame, "the postgame map select stays the Xbox's");
-		probe_lan = TRUE;
-		check(pc_menus_screen(pregame) == pregame, "a system link game's pregame stays the Xbox's");
-		check(pc_menus_screen(postgame) == postgame, "the postgame map select stays the Xbox's for system link");
-		probe_lan = FALSE;
+		for (pad = 0; pad < 2; pad++)
 		{
-			char const *const lobby = "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen";
-			int pad;
-			for (pad = 0; pad < 2; pad++)
-			{
-				input_pad = pad;
-				probe_lan = FALSE;
-				check(!strcmp(pc_menus_screen(pregame), lobby) && pc_menus_screen(postgame) == postgame,
-					"an Internet or Direct Link pregame is the generated lobby whatever the input (pad %d)", pad);
-				probe_lan = TRUE;
-				check(pc_menus_screen(pregame) == pregame && pc_menus_screen(postgame) == postgame,
-					"system link keeps the game's pregame whatever the input (pad %d)", pad);
-			}
-			input_pad = 1;
-			probe_lan = FALSE;
+			input_pad = pad;
+			check(pc_menu_screen_open(NONE, pregame, TRUE) == tag_loaded(UI_WIDGET_DEFINITION_TAG, lobby) &&
+				pc_menus_screen(postgame) == postgame,
+				"every network game's pregame is the generated lobby whatever the input (pad %d)", pad);
 		}
+		input_pad = 1;
 	}
 	/* the tags: 2 for each row made or tried, the table trimmed to them, the tried ones empty */
 	/* Five widgets, two bitmaps, spinner strings, the two PC description lists and the language file's two widgets and list (5 tags) precede patch tags. */

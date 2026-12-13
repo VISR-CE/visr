@@ -6,7 +6,7 @@ list draws its focus (selected frame, white text) on every input, at any depth (
 list keeps its focused child. A carousel card is the exception: no focus outline while the last input is touch, and
 the list updaters ask the list for its kind (`ui_list_focus_item`), so they draw a carousel's cards as the carousel does.
 A list whose data declares its children entries (focus="entry", read through `pc_menu_meta`: a list that neither a
-help box nor a side panel follows) draws no focus on touch either, through the same rule.
+help box nor a side panel follows, such as the lobby roster) draws no focus on touch either, through the same rule.
 """
 
 from pathlib import Path
@@ -100,7 +100,7 @@ int main(void) {
         assert(row[1].animation.current_frame_index == (pointer_controls != 2));
         assert(row[0].animation.current_frame_index == 0);
         carousel = FALSE;
-        /* a list the data marks focus="entry": its entries as the rule says, rows elsewhere */
+        /* a list the data marks focus="entry" (the lobby roster): its entries as the rule says, rows elsewhere */
         list.definition_tag_index = 1;
         list.type = _ui_widget_type_column_list;
         column_list_update(&list, &definition);
@@ -122,8 +122,8 @@ int main(void) {
 
 
 def test_focus_entry_lists_are_declared_lists_without_help_or_panel():
-    """focus="entry" is data: a list declares it, the loader reads it and menu_tags.c accepts it only on a column list,
-    so a list's kind never comes from its name"""
+    """focus="entry" is data: the lobby roster declares it, the loader reads it and menu_tags.c accepts it only on a
+    column list, so a list's kind never comes from its name"""
     import xml.etree.ElementTree as ET
     menus = ROOT / "port/assets/menus/xbox"
     declared = []
@@ -132,6 +132,7 @@ def test_focus_entry_lists_are_declared_lists_without_help_or_panel():
             if widget.get("focus") is not None:
                 assert widget.get("focus") == "entry", (path.name, widget.get("name"))
                 assert widget.get("panel") is None, (path.name, widget.get("name"))
-                declared.append(widget.get("name"))  # none yet; the lobby roster is the first
+                declared.append(widget.get("name"))
+    assert any(name.endswith("/lobby/lobby_list") for name in declared), declared
     assert probe_source.reach_contains(ROOT / "port/linux/src/menu_files.c", "read_widget", '"focus"')
     assert probe_source.reach_contains(ROOT / "port/linux/game/menu_tags.c", "widget_build", "HALO_MENU_FOCUS_ENTRY")

@@ -132,6 +132,13 @@ void host_theater_open_failed(void);
 Enter VR ornament on the window, and with open (display.immersive) opens
 the space in display.stereo's mode */
 void host_theater_start(int open);
+/* the launch is settled: the first ready frame is presented
+(host_gpu_dispatch.c) or a render replay starts (host_render_replay.c).
+Until then opening the space and putting the game's window away wait,
+because a map's first load holds the main thread and visionOS kills an app
+whose only scene is the space for that. Does what waited once, on a later
+turn of the main queue (never inline); callable from any thread */
+void host_theater_launch_settled(void);
 /* the Metal pixel formats the app asks the Compositor's layer for (Theater.swift), which the presenters' pipelines
 are built for at launch: MTLPixelFormat raw values */
 void host_theater_layer_formats(uint32_t *color, uint32_t *depth);

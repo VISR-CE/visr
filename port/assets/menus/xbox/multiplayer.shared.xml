@@ -1004,19 +1004,6 @@
 	</widget>
 	<widget name="xbox/main_menu/gametype_select/locked_gametype_icon" controller="1" width="16" height="16" bitmap="xbox/bitmaps/locked_gametype">
 	</widget>
-	<strings name="xbox/main_menu/map_list">
-		<string text="The Pillar of \nAutumn" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_pillar_of_nautumn" />
-		<string text="Halo" id="xbox.multiplayer_shared.xbox_main_menu_map_list.halo" />
-		<string text="The Truth and \nReconciliation" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_truth_and_nreconciliation" />
-		<string text="The Silent \nCartographer" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_silent_ncartographer" />
-		<string text="Assault on the\nControl Room" id="xbox.multiplayer_shared.xbox_main_menu_map_list.assault_on_the_ncontrol_room" />
-		<string text="343 Guilty \nSpark" id="xbox.multiplayer_shared.xbox_main_menu_map_list.343_guilty_nspark" />
-		<string text="The Library" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_library" />
-		<string text="Two Betrayals" id="xbox.multiplayer_shared.xbox_main_menu_map_list.two_betrayals" />
-		<string text="Keyes" id="xbox.multiplayer_shared.xbox_main_menu_map_list.keyes" />
-		<string text="The Maw" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_maw" />
-		<string text="This Level\nUnavailable" id="xbox.multiplayer_shared.xbox_main_menu_map_list.this_level_nunavailable" />
-	</strings>
 	<strings name="xbox/main_menu/quit_select/header_quit_game_prompt">
 		<string text="Are you sure you wish to\nexit Halo?" id="xbox.multiplayer_shared.xbox_main_menu_quit_select_header_quit_game_prompt.are_you_sure_you_wish_to_nexit_halo" />
 		<string text="Quit?" id="xbox.multiplayer_shared.xbox_main_menu_quit_select_header_quit_game_prompt.quit" />
@@ -1046,6 +1033,10 @@
 		<string text="Unknown Level" id="xbox.multiplayer_shared.xbox_main_menu_mp_map_list.unknown_level" />
 		<string text=" " id="xbox.multiplayer_shared.xbox_main_menu_mp_map_list.x" />
 	</strings>
+	<widget name="xbox/main_menu/solo_level_select/replay_level_right_name" type="text" controller="1" left="323" top="115" width="254" height="22" string_list="xbox/main_menu/map_list" string_index="2" font="ui\large_ui" color="#FF2896FF">
+	</widget>
+	<widget name="xbox/main_menu/solo_level_select/replay_level_right_pic" controller="1" left="335" top="142" width="140" height="114" bitmap="xbox/map/ui/shell/bitmaps/sp_levels">
+	</widget>
 	<widget name="xbox/main_menu/solo_level_select/replay_level_right_data" type="text" controller="1" left="336" top="253" width="260" height="136" string_list="xbox/main_menu/solo_level_select/map_data" string_index="2" font="ui\small_ui" color="#FF2896FF">
 	</widget>
 	<strings name="xbox/main_menu/solo_level_select/map_data">
@@ -1061,6 +1052,19 @@
 		<string text="Destroy Halo before \nHalo destroys all life \nin the galaxy." id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.destroy_halo_before_nhalo_destro_4a25ef" />
 		<string text="You cannot play\nthis level... yet!" id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.you_cannot_play_nthis_level_yet" />
 		<string text="You have a game in\nprogress on this\nlevel. Select to\ncontinue your game." id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.you_have_a_game_in_nprogress_on__120622" />
+	</strings>
+	<strings name="xbox/main_menu/map_list">
+		<string text="The Pillar of \nAutumn" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_pillar_of_nautumn" />
+		<string text="Halo" id="xbox.multiplayer_shared.xbox_main_menu_map_list.halo" />
+		<string text="The Truth and \nReconciliation" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_truth_and_nreconciliation" />
+		<string text="The Silent \nCartographer" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_silent_ncartographer" />
+		<string text="Assault on the\nControl Room" id="xbox.multiplayer_shared.xbox_main_menu_map_list.assault_on_the_ncontrol_room" />
+		<string text="343 Guilty \nSpark" id="xbox.multiplayer_shared.xbox_main_menu_map_list.343_guilty_nspark" />
+		<string text="The Library" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_library" />
+		<string text="Two Betrayals" id="xbox.multiplayer_shared.xbox_main_menu_map_list.two_betrayals" />
+		<string text="Keyes" id="xbox.multiplayer_shared.xbox_main_menu_map_list.keyes" />
+		<string text="The Maw" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_maw" />
+		<string text="This Level\nUnavailable" id="xbox.multiplayer_shared.xbox_main_menu_map_list.this_level_nunavailable" />
 	</strings>
 	<strings name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_data">
 		<string text="Splash Splash\nBang Bang\n\n2-8 players" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_mp_map_select_map_data.splash_splash_nbang_bang_n_n2_8_players" />
@@ -1269,19 +1273,6 @@
 		<string text="FILTERS" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_join_game_join_game_buttons.filters" />
 		<string text="JOIN GAME" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_join_game_join_game_buttons.join_game" />
 	</strings>
-	<widget name="xbox/error/browser_error_panel" width="640" height="480" flags="pass_unhandled_to_focused_child">
-		<child widget="xbox/error/error_text_box" x="192" y="176" />
-		<child widget="xbox/error/header_error" x="201" y="180" />
-	</widget>
-	<widget name="xbox/error/error_modal_button_bar" type="column_list" width="256" height="20" flags="pass_unhandled_to_focused_child up_down_tabs_items left_right_tabs_items">
-		<child widget="xbox/error/error_modal_button_ok" x="64" />
-	</widget>
-	<widget name="xbox/error/error_modal_button_ok" type="text" width="128" height="24" string_list="xbox/strings/common_button_captions" string_index="1" font="ui\small_ui" color="#FF2896FF" align="center" text_y="2">
-		<on event="left_mouse" run="mouse emit accept event" />
-	</widget>
-	<widget name="xbox/error/error_text_box" type="text" controller="1" width="239" height="159" bitmap="xbox/bitmaps/alert_bkd" string_list="xbox/strings/displayed_error_messages" font="ui\large_ui" color="#FF2896FF" text_x="9" text_y="36">
-		<replace search="%controller" function="controller" />
-	</widget>
 	<widget name="xbox/error/header_error" type="text" controller="1" width="150" height="20" string_list="xbox/error/error_headers" font="ui\large_ui" color="#FF2896FF">
 	</widget>
 	<strings name="xbox/main_menu/multiplayer_type_select/join_game/join_game_mode">

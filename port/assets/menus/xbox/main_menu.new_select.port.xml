@@ -13,8 +13,4 @@
 		<string text="CUSTOM SINGLEPLAYER" id="xbox.main_menu_new_select_port.xbox_main_menu_new_select_var_map_kinds.custom_singleplayer" />
 		<string text="CUSTOM MULTIPLAYER" id="xbox.main_menu_new_select_port.xbox_main_menu_new_select_var_map_kinds.custom_multiplayer" />
 	</strings>
-	<widget name="xbox/main_menu/solo_level_select/replay_level_right_name" type="text" controller="1" left="323" top="115" width="254" height="22" string_list="xbox/main_menu/map_list" string_index="2" font="ui\large_ui" color="#FF2896FF">
-	</widget>
-	<widget name="xbox/main_menu/solo_level_select/replay_level_right_pic" controller="1" left="335" top="142" width="140" height="114" bitmap="xbox/map/ui/shell/bitmaps/sp_levels">
-	</widget>
 </menus>

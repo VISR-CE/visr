@@ -2049,12 +2049,23 @@ static const struct config_setting config_settings[] =
 		"BIG (12 of 16 players), to see the join warning without a real host; set\n"
 		"network.full_rate_players below 16, or network.player_capacity below\n"
 		"16 when full_rate_players is 0." },
+	{ "debug.lobby_fake_players", _config_integer, "0", "HALO_LOBBY_FAKE_PLAYERS", _environment_value,
+		_platform_all,
+		"Development builds only: the game lobby's roster lists this many made-up\n"
+		"players (BOT 1, BOT 2, ...; 0 to 128) instead of the game's, so the roster's\n"
+		"layout and scrolling look the same on every run. The roster only: no real\n"
+		"machines join. App Store packages ignore it; 0 is off." },
 	{ "debug.browser_fake_games", _config_boolean, "false", "HALO_BROWSER_FAKE_GAMES", _environment_value,
 		_platform_all,
 		"Development builds only: the server browser lists a fixed set of\n"
 		"fourteen made-up games instead of the live list, so its sort, filters\n"
 		"and empty result look the same on every run. App Store packages ignore\n"
 		"it." },
+	{ "debug.direct_link_state", _config_integer, "0", "HALO_DIRECT_LINK_STATE", _environment_value, _platform_all,
+		"Development builds only: Direct Link's code screen shows one state of\n"
+		"connecting without a host, for screenshots: 1 looking for the host's\n"
+		"game, 2 the host's game could not be found, 3 the host is on another\n"
+		"version; 0 (default) is the live state. App Store packages ignore it." },
 	{ "debug.menu_min_scale", _config_boolean, "true", "HALO_MENU_MIN_SCALE", _environment_value, _platform_all,
 		"Enlarge front-end and pause menu widgets toward one point per menu unit\n"
 		"by cropping only their backdrop margins. visionOS keeps its existing scale." },

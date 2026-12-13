@@ -27,6 +27,7 @@ visionOS has no OpenGL ES, and its build leaves the GL backend out.
 #include "host_main_sync_log.h"
 #include "host_low_power.h"
 #include "host_stereo.h"
+#include "host_theater.h"
 #include "low_power.h"
 #if HALO_RENDER_VALIDATION
 #include "gpu_validate.h"
@@ -80,6 +81,11 @@ static void data_updates_presented(void)
     if (ready_frame && !updates_healthy) {
         updates_healthy = 1;
         host_data_updates_healthy();
+#if TARGET_OS_VISION
+        /* the first ready frame is on screen: the launch is settled, so
+        the immersive space may open and the window may go away */
+        host_theater_launch_settled();
+#endif
     }
     ready_frame = 0;
 }

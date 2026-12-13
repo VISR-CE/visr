@@ -97,6 +97,9 @@ of the other menus: a texture of that shape (menu_geometry.h) */
 #define WIDE_PICTURE_TEXTURE_HEIGHT MENU_BROWSER_PICTURE_HEIGHT
 #define BROWSER_MAP_PICTURES_TAG_NAME "pc\\xbox\\browser\\preview_mp"
 #define BROWSER_LEVEL_PICTURES_TAG_NAME "pc\\xbox\\browser\\preview_sp"
+/* the lobby strip's aliases: the same whole 2:1 pictures, at the strip's size (tools/xbox_menus.py) */
+#define LOBBY_MAP_PICTURES_TAG_NAME "pc\\xbox\\lobby\\preview_mp"
+#define LOBBY_LEVEL_PICTURES_TAG_NAME "pc\\xbox\\lobby\\preview_sp"
 
 #define PICTURE_EXTENSION ".bmp"
 /* a 4K screenshot is 25 MB as a bmp file */
@@ -913,6 +916,14 @@ wchar_t *custom_edition_maps_description(
 	return map ? map->description : NULL;
 }
 
+/* the wide aliases of the map pictures (the browser's detail, the lobby strip);
+every build uses it, so it stays outside the HALO_IOS block */
+static boolean wide_map_pictures_tag(
+	char const *tag_name)
+{
+	return !csstrcasecmp(tag_name, BROWSER_MAP_PICTURES_TAG_NAME) || !csstrcasecmp(tag_name, LOBBY_MAP_PICTURES_TAG_NAME);
+}
+
 #ifdef HALO_IOS
 void platform_log(char const *format, ...);
 /* map_pictures_render.c: the stock map's persistent rendered picture, a BMP file */
@@ -971,6 +982,13 @@ static struct bitmap_data *rendered_picture_get(
 /* The rendered picture standing in for a stock frame of the level pictures
 (mp_map_grafix's maps, sp_levels' levels, or a co-op level's display index),
 or NULL to show the frame as it is. */
+/* the wide alias of the campaign levels' pictures (the browser's detail, the lobby strip) */
+static boolean wide_level_pictures_tag(
+	char const *tag_name)
+{
+	return !csstrcasecmp(tag_name, BROWSER_LEVEL_PICTURES_TAG_NAME) || !csstrcasecmp(tag_name, LOBBY_LEVEL_PICTURES_TAG_NAME);
+}
+
 static struct bitmap_data *rendered_picture_for_frame(
 	long bitmap_tag_index,
 	short frame_index)
@@ -984,10 +1002,10 @@ static struct bitmap_data *rendered_picture_for_frame(
 		return NULL;
 	}
 	tag_name = tag_get_name(bitmap_tag_index);
-	/* (the server browser's own aliases of the two: the same pictures, whole and 2:1) */
-	wide = !csstrcasecmp(tag_name, BROWSER_MAP_PICTURES_TAG_NAME) || !csstrcasecmp(tag_name, BROWSER_LEVEL_PICTURES_TAG_NAME);
-	map_pictures = wide ? !csstrcasecmp(tag_name, BROWSER_MAP_PICTURES_TAG_NAME) : !csstrcasecmp(tag_name, LEVEL_PICTURES_TAG_NAME);
-	level_pictures = wide ? !csstrcasecmp(tag_name, BROWSER_LEVEL_PICTURES_TAG_NAME) : !csstrcasecmp(tag_name, CAMPAIGN_LEVEL_PICTURES_TAG_NAME);
+	/* (the server browser's and the lobby's own aliases of the two: the same pictures, whole and 2:1) */
+	wide = wide_map_pictures_tag(tag_name) || wide_level_pictures_tag(tag_name);
+	map_pictures = wide ? wide_map_pictures_tag(tag_name) : !csstrcasecmp(tag_name, LEVEL_PICTURES_TAG_NAME);
+	level_pictures = wide ? wide_level_pictures_tag(tag_name) : !csstrcasecmp(tag_name, CAMPAIGN_LEVEL_PICTURES_TAG_NAME);
 	if (map_pictures && level != NONE)
 	{
 		return rendered_picture_get(tag_name_strip_path(main_get_solo_level_name(level)), wide);
@@ -1046,7 +1064,7 @@ struct bitmap_data *custom_edition_maps_picture(
 	short level = campaign_level_get(*frame_index);
 	/* Layout C aliases need the same installed custom-map pictures as the lobby. */
 	char const *name = bitmap_tag_index != NONE ? tag_get_name(bitmap_tag_index) : NULL;
-	boolean wide = name && !csstrcasecmp(name, BROWSER_MAP_PICTURES_TAG_NAME);
+	boolean wide = name && wide_map_pictures_tag(name);
 	boolean level_pictures = name && (!csstrcasecmp(name, LEVEL_PICTURES_TAG_NAME) || wide);
 
 #ifdef HALO_IOS

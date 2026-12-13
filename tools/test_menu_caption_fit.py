@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import menu_geometry
 import menu_text_metrics
 import pytest
+import test_menu_placed_legends
 from test_xbox_menus import layout_widgets, screen_parts
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +70,8 @@ def placed_captions():
 @pytest.mark.skipif(not menu_text_metrics.available(), reason='the disc font metrics are not available')
 def test_every_placed_caption_fits_its_touch_slot():
     found = placed_captions()
-    assert len({name for name, *_ in found}) >= 59
+    # every placed glyph's caption is found and checked; the count itself only falls (test_menu_placed_legends)
+    assert len({name for name, *_ in found}) == len(test_menu_placed_legends.placed_legend_glyphs())
     for name, button, font, caption in found:
         x0, x1 = menu_geometry.BAR_SLOT_BOUNDS[SLOT.get(button, 'b')]
         width = menu_text_metrics.text_width(font, caption)

@@ -69,10 +69,13 @@ static void error(int c, char const *f, ...) { (void)c; (void)f; }
 #define WIDE_PICTURE_TEXTURE_HEIGHT MENU_BROWSER_PICTURE_HEIGHT
 #define BROWSER_MAP_PICTURES_TAG_NAME "pc\\xbox\\browser\\preview_mp"
 #define BROWSER_LEVEL_PICTURES_TAG_NAME "pc\\xbox\\browser\\preview_sp"
+#define LOBBY_MAP_PICTURES_TAG_NAME "pc\\xbox\\lobby\\preview_mp"
+#define LOBBY_LEVEL_PICTURES_TAG_NAME "pc\\xbox\\lobby\\preview_sp"
 
 /* tags: the index is the alias' number */
 static char const *tag_names[] = { "ui\\shell\\bitmaps\\mp_map_grafix", "pc\\xbox\\browser\\preview_mp",
-	"ui\\shell\\bitmaps\\sp_levels", "pc\\xbox\\browser\\preview_sp" };
+	"ui\\shell\\bitmaps\\sp_levels", "pc\\xbox\\browser\\preview_sp", "pc\\xbox\\lobby\\preview_mp",
+	"pc\\xbox\\lobby\\preview_sp" };
 static char const *tag_get_name(long index) { return tag_names[index]; }
 static char const *tag_name_strip_path(char const *n) { return n; }
 static char const *main_get_solo_level_name(short level) { static char name[16]; snprintf(name, sizeof(name), "level%d", level); return name; }
@@ -129,6 +132,14 @@ int main(void)
 	frame = 2;
 	picture = custom_edition_maps_picture(3, &frame);
 	assert(picture && picture->width == 512 && picture->height == 256);
+	/* the lobby strip's aliases: whole and 2:1 too, the same cached textures as the browser's */
+	{
+		short a = 3, b = 3, c = 2;
+		struct bitmap_data *browser = custom_edition_maps_picture(1, &a);
+		assert(custom_edition_maps_picture(4, &b) == browser);
+		picture = custom_edition_maps_picture(5, &c);
+		assert(picture && picture->width == 512 && picture->height == 256);
+	}
 	/* a map without a cached picture yet (the import pass has not reached it): none, the stock frame shows */
 	cached_missing = 1;
 	frame = 5;
@@ -154,6 +165,8 @@ def test_the_browsers_picture_is_whole_and_2_to_1_and_the_other_menus_keep_their
     signatures = (
         'static struct bitmap_data *custom_edition_picture_new(\n',
         'static struct bitmap_data *rendered_picture_get(\n',
+        'static boolean wide_map_pictures_tag(\n',
+        'static boolean wide_level_pictures_tag(\n',
         'static struct bitmap_data *rendered_picture_for_frame(\n',
         'boolean custom_edition_maps_picture_rendered(\n',
         'struct bitmap_data *custom_edition_maps_picture(\n',
