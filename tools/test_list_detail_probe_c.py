@@ -48,7 +48,7 @@ struct widget_instance {
 };
 /* META ENUMS */
 static int ui_widget_port_draws_focus(enum halo_menu_focus_item kind, int focused) { (void)kind; return focused; } /* fake: a controller's */
-struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, chip_part; };
+struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, chip_part, panel; };
 /* the menus' data for the probe's tags: 1 to 7 a tab's parts (their chip_part), 10 the chip row (Down to 11, the list),
 20 and up the tabs, 30 its action */
 enum { TAG_CHIPS = 10, TAG_LIST = 11, TAG_TAB = 20, TAG_ACTION = 30 };
@@ -125,6 +125,7 @@ static void probe_row_fill(struct widget_instance *row, short index)
 static boolean probe_row_unavailable(short index) { asked_unavailable = index; return index % 2; }
 static void probe_detail(struct widget_instance *list, wchar_t const *status) { (void)list; (void)status; }
 static void probe_bar(struct widget_instance *list) { (void)list; }
+static void probe_status(wchar_t *status, short length) { (void)length; status[0] = 0; }
 static boolean probe_open(struct widget_instance *widget, short controller, short row, boolean *widget_deleted,
     boolean confirmed) { (void)widget; (void)controller; (void)widget_deleted; (void)confirmed; opened_row = row; return TRUE; }
 static struct list_detail_kind const kind;
@@ -138,7 +139,7 @@ static struct list_detail_kind const kind = {
     .chips = &chip_state, .chip_owner = &chip_owner, .tab_setting = "the tab", .tab_values = tab_values,
     .tab_count = TAB_COUNT, .state = &state, .read = probe_read,
     .joint_names = joint_names, .row_fill = probe_row_fill, .row_unavailable = probe_row_unavailable,
-    .detail = probe_detail, .bar = probe_bar, .open = probe_open,
+    .detail = probe_detail, .bar = probe_bar, .open = probe_open, .status = probe_status,
 };
 
 /* the screen: the chip row (the tabs, then its action; none of them found by a name), the list (its rows, then a widget
@@ -257,12 +258,16 @@ int main(void)
 
     assert(WINDOW == MENU_LIST_DETAIL_ROWS && NUMBEROF(joint_names) == WINDOW + 1 && TAB_COUNT >= 2);
 
-    /* a list longer than its window: the first entry takes the whole focus */
+    /* a list longer than its window, opened and driven by the component: only the list's rows take focus, and the
+    first entry found takes the whole focus once */
     screen_create();
     entries = (short)(WINDOW + 3); last = entries - 1;
     assert(list_detail_rows(&kind, the_list) == WINDOW);
-    update();
-    list_detail_first_focus(&kind, the_list);
+    list_detail_initialize(&kind, &screen);
+    assert(not_a_row.disabled && !rows[0].disabled && !rows[WINDOW - 1].disabled);
+    list_detail_update(&kind, the_list);
+    assert(state.shown && focused_row() == 0 && state.chosen == 0);
+    list_detail_update(&kind, the_list);
     update();
     assert(focused_row() == 0 && state.chosen == 0 && state.first == 0 && shown_rows() == WINDOW);
     assert(rows[0].animation.current_frame_index == 1 && rows[1].animation.current_frame_index == 0);
@@ -505,7 +510,8 @@ def test_the_component_serves_every_kind(tmp_path, kind):
                "LIST_NAME": f'"{menu_geometry.LIST_DETAIL_LISTS[kind][1]}"'}
     meta = ROOT / "port/linux/include/halo_menu_meta.h"
     enums = "\n".join(probe_source.enumeration(meta, member) for member in
-                      ("HALO_MENU_FOCUS_ROW", "HALO_MENU_CHIP_TAB", "HALO_MENU_CHIP_PART_VALUE"))
+                      ("HALO_MENU_FOCUS_ROW", "HALO_MENU_CHIP_TAB", "HALO_MENU_CHIP_PART_VALUE",
+                                     "HALO_MENU_PANEL_DETAIL"))
     program = (HARNESS.replace("/* META ENUMS */", enums).replace("/* HEADERS */", menu_geometry.header())
                .replace("/* PRODUCTION */", component()))
     program = "".join(f"#define {key} {value}\n" for key, value in defines.items()) + program
