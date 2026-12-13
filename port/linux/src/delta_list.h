@@ -7,8 +7,8 @@ public game to it. Plain C with no system calls, so that the probe can run
 it (tools/delta_check.c).
 
 Delta's list is a public service the project does not run. Browsing it is an
-anonymous GET; announcing a game sends the game's invite, name and map to it,
-and it sees this machine's address (network.delta_announce).
+anonymous GET; announcing a game sends the game's invite, name, map and its
+players' names and teams to it, and it sees this machine's address (network.delta_announce).
 */
 
 #ifndef DELTA_LIST_H
@@ -29,6 +29,21 @@ enum
 	DELTA_MAXIMUM_GAMES = 256,
 	/* the largest answer read; a larger one is a failure */
 	DELTA_MAXIMUM_ANSWER = 262144,
+	/* a player's name: the game's own limit (11 characters and a terminator) */
+	DELTA_ROSTER_NAME_SIZE = 11,
+	/* the most players of a game's roster kept (the game's own maximum);
+	more are read and dropped */
+	DELTA_MAXIMUM_ROSTER = 16,
+	/* the highest team index a roster entry may name (the game has 16) */
+	DELTA_MAXIMUM_ROSTER_TEAM = 15,
+};
+
+/* a player of a game's roster: its team (-1 in a game without teams) and its
+name, printable ASCII without "|" or ":" */
+struct delta_roster_player
+{
+	int team;
+	char name[DELTA_ROSTER_NAME_SIZE + 1];
 };
 
 /* a game of the list, as listed: text kept printable ASCII, cut to size */
@@ -47,6 +62,13 @@ struct delta_game
 	int open, in_progress, teams;
 	/* the host's network version (0: the list has not reached it) */
 	int version;
+	/* its players, if the list names them ("roster"): roster_known is 1
+	when the list sent a roster at all (an empty one included), and only
+	then are roster_count entries of roster valid. Entries without a name or
+	with a team out of range are dropped */
+	int roster_known;
+	int roster_count;
+	struct delta_roster_player roster[DELTA_MAXIMUM_ROSTER];
 };
 
 /* the games of /v1/games' answer (json, size bytes) that this build can
@@ -73,11 +95,16 @@ struct delta_announce
 	char arch[6];
 	char build[64];
 	unsigned int capabilities;
+	/* its players (roster_count entries), sent last as "team:name" pairs
+	joined by "|"; a name with "|", ":" or a character that is not
+	printable ASCII is left out */
+	int roster_count;
+	struct delta_roster_player roster[DELTA_MAXIMUM_ROSTER];
 };
 
 /* the body of POST /v1/announce (application/x-www-form-urlencoded) for it:
-the game fields plus delta, platform_key, arch, build and capabilities.
-Machines, roster, profile and stats are omitted. Returns its length, or 0
+the game fields plus delta, platform_key, arch, build and capabilities, and
+the roster last. Machines, profile and stats are omitted. Returns its length, or 0
 for invalid host fields or if it does not fit in size */
 int delta_announce_form(char *form, int size, const struct delta_announce *announce);
 /* the body of POST /v1/withdraw for an invite */

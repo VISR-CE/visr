@@ -1144,9 +1144,10 @@ def test_legend_touch_rectangles_fit_without_overlapping():
                     assert rect[0] >= previous[2] or previous[0] >= rect[2] or rect[1] >= previous[3] or previous[1] >= rect[3], (screen, name, rect, previous)
                 screen_rectangles.setdefault(screen, []).append(rect)
             count += 1
-    # (the placed legends left; declared bars are placed by the engine and checked by
-    # test_declared_bar_captions_fit_their_slots and the touch legend probe)
-    assert count >= 4  # (7 before the retired PC table's placed legends went)
+    # every screen now declares its bar, which the engine places; declared bars are checked by
+    # test_declared_bar_captions_fit_their_slots and the touch legend probe, and
+    # test_menu_placed_legends keeps placed legends from coming back
+    assert count == 0
 
 
 def test_declared_bar_captions_fit_their_slots():
@@ -2345,6 +2346,8 @@ def test_generated_legend_pills_do_not_overlap(density):
 @pytest.mark.parametrize('density', ('comfortable',))
 def test_legend_pills_clear_info_panels(density):
     """A list-field box ends at the bottom rule, not below it, where the touch pill sits (info panel, stats box)."""
+    import menu_geometry
+
     module = generator()
     widgets = layout_widgets(density)
     checked = 0
@@ -2353,11 +2356,15 @@ def test_legend_pills_clear_info_panels(density):
             continue
         screen = widgets[name]
         items = legend_items(screen, widgets)
-        if not items:
+        if items:
+            widths = legend_caption_widths(screen, widgets, items)
+            spans = pill_spans({b: x for b, x, _ in items}, widths)
+        else:
+            # a declared bar's pills fill their slots (menu_geometry.BAR_SLOT_BOUNDS)
+            spans = sorted(menu_geometry.BAR_SLOT_BOUNDS[action.get('slot')]
+                           for bar in screen.findall('bar') for action in bar.findall('action'))
+        if not spans:
             continue
-        widths = legend_caption_widths(screen, widgets, items)
-        pill_top = module.LEGEND_Y - 17
-        spans = pill_spans({b: x for b, x, _ in items}, widths)
         for w, x, y in screen_parts(screen, widgets):
             if 'list_field' not in w.get('bitmap', '') or not w.get('height'):
                 continue

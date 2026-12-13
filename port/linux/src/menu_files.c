@@ -995,7 +995,8 @@ static void read_input(struct reader *reader, const XML_Char **attributes, long 
 /* a screen's button bar (<bar>): its <action>s become the bar's widgets as they are read. Each action has a
 slot (x, y, b or a: its button, and its fixed place in the bar), a scope (global, select or back: where it shows on
 each input, ui_widget.c), a caption, and what it does: focus="true" sends the slot's button to the focused widget
-(select and back today), run= or open= is the screen's handler for that button. The reader places the glyph and
+(select and back today), run= or open= (or both: run, then open unless the function fails) is the screen's handler
+for that button. The reader places the glyph and
 the caption in the slot (menu_geometry.h) and notes the slot and scope on both widgets, which menu_tags.c keeps in
 the menus' meta records; nothing about an action is read off a widget's name. */
 static const struct
@@ -1128,10 +1129,11 @@ static void read_action(struct reader *reader, const XML_Char **attributes, long
 		reader_error(reader, "focus is \"true\", or not given");
 		return;
 	}
-	does = (focus != NULL) + (run != NULL) + (open != NULL);
+	/* (run= with open= is one handler that runs, then opens: the open is skipped when the function fails) */
+	does = (focus != NULL) + (run != NULL || open != NULL);
 	if (does != 1)
 	{
-		reader_error(reader, "an <action> has one of focus=\"true\", run= and open=");
+		reader_error(reader, "an <action> has focus=\"true\", or run= and open= (one or both)");
 		return;
 	}
 	/* the focused widget takes A as its select and B as its back (ui_widget.c) */
@@ -1190,7 +1192,8 @@ static void read_action(struct reader *reader, const XML_Char **attributes, long
 	}
 	if (!reader->failed && (run || open))
 	{
-		const XML_Char *handler[] = { "event", slot, run ? "run" : "open", run ? run : open, NULL };
+		const XML_Char *handler[] = { "event", slot, run ? "run" : "open", run ? run : open,
+			run && open ? "open" : NULL, open, NULL };
 
 		read_handler(reader, handler, screen);
 	}

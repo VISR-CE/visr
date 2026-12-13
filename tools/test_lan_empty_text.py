@@ -19,8 +19,8 @@ def test_lan_empty_text_has_caller():
     source.assert_reaches(PORT, 'ui_widget_port_lan_empty_text', 'HALO_LAN_TEXT_REFUSED', depth=0)
     source.assert_reaches(PORT, 'ui_widget_port_lan_empty_text', 'HALO_LAN_TEXT_APPLE_ONLY', depth=0)
 
-    # the text box renderer reaches the hook for the SYSTEM LINK PLAY empty-state list
-    source.assert_reaches(WIDGET, 'widget_instance_render_text_box', 'ui_widget_port_lan_empty_text(', depth=1)
+    # the text box renderer reaches the hook for the SYSTEM LINK PLAY empty-state list (through `ui_text_box_text_resolve`)
+    source.assert_reaches(WIDGET, 'widget_instance_render_text_box', 'ui_widget_port_lan_empty_text(', depth=2)
     source.assert_reaches(WIDGET, 'ui_lan_empty_text', 'server_list\\\\looking_for_servers_message', depth=0)
 
 

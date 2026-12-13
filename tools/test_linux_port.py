@@ -334,7 +334,9 @@ def test_menus_are_well_formed():
                 assert element.get("slot") in ("x", "y", "b", "a"), where
                 assert element.get("scope") in ("global", "select", "back"), where
                 assert element.get("focus") in (None, "true"), where
-                assert sum(element.get(key) is not None for key in ("focus", "run", "open")) == 1, where
+                # focus="true", or run= and open= (one or both: run, then open unless the function fails)
+                assert (element.get("focus") is not None) + (element.get("run") is not None or
+                                                             element.get("open") is not None) == 1, where
                 assert (element.get("text") is None) != (element.get("strings") is None), where
                 assert element.get("index") is None or (element.get("strings") and
                                                         int(element.get("index")) < len(element.get("strings").split("|"))), where

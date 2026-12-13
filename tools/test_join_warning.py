@@ -30,6 +30,7 @@ def test_join_warning(tmp_path):
         'static boolean browser_join_big_ask(',
         'static boolean browser_initialize(',
         'static void lobby_browser_end(void)\n{',
+        'static boolean prejoin_open_or_join(struct widget_instance *widget, short controller, struct advertised_game *game,',
         'static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row,\n\tboolean *widget_deleted, boolean confirmed)\n{',
         'static boolean browser_join_big_finish(',
         'static boolean browser_filters_open(',
@@ -67,8 +68,8 @@ enum { _multiplayer_mode_lan, _multiplayer_mode_server_browser, _multiplayer_mod
 struct event_record { int unused; };
 struct widget_instance { char const *name; short row; struct widget_instance *child, *next; boolean disabled, visible; };
 struct advertised_game { unsigned char key_id[8], xnaddr[12]; int player_count, maximum_player_count, open, live, valid; };
-static struct { short mode, game_count, game_chosen; struct advertised_game *games[4]; unsigned char preview_key_id[8], preview_xnaddr[12]; } multiplayer;
-static struct { short count, first, chosen, controller; boolean ready, joining; unsigned long begin_time; struct p2p_listing games[4], password_game; } lobby_browser;
+static struct { short mode, game_count, game_chosen; struct advertised_game *games[4]; unsigned char preview_key_id[8], preview_xnaddr[12]; short preview_roster_count; struct p2p_roster_player preview_roster[P2P_LISTING_MAXIMUM_ROSTER]; } multiplayer;
+static struct { short count, first, chosen, controller; boolean ready, joining; unsigned long begin_time; struct p2p_listing games[4], password_game; short roster_count; struct p2p_roster_player roster[P2P_LISTING_MAXIMUM_ROSTER]; } lobby_browser;
 static long capacity = 8, full_rate;
 static short const maximum_players[] = {2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128};
 static int joins, passwords, warnings, previews, failures, backs, controller_seen, begins, stops;
@@ -106,6 +107,10 @@ static int guard_allows = 1;
 static int network_game_client_can_initiate_join(void *c, void *g) { (void)c; (void)g; return guard_allows; }
 static int network_game_client_advertised_game_compatible(void *c, struct advertised_game *g, int tell) { (void)c; (void)tell; return g->valid; }
 static int advertised_in_progress(struct advertised_game *g) { return g->live; }
+static struct { boolean active; struct advertised_game game; } prejoin_fake; /* fake: development fixtures stay off here */
+static boolean prejoin_fake_game(struct advertised_game const *g) { return prejoin_fake.active && g == &prejoin_fake.game; }
+static boolean host_development_hooks(void) { return FALSE; }
+static boolean prejoin_fake_open(struct widget_instance *w, short c, struct p2p_listing const *g, boolean *d) { (void)w; (void)c; (void)g; (void)d; return FALSE; }
 static int multiplayer_player(short c) { controller_seen=c; return 1; }
 static int ui_widget_port_join(struct widget_instance *w, struct advertised_game *g, char const *name, boolean *deleted) { (void)w; (void)g; (void)name; (void)deleted; joins++; return 1; }
 static int ui_widget_port_open(struct widget_instance *w, char const *name, boolean *deleted) { (void)w; *deleted=1; if (!strcmp(name, JOIN_BIG_NAME)) { warnings++; lobby_browser_end(); } else if (!strcmp(name, PASSWORD_NAME)) passwords++; else if (!strcmp(name, PREVIEW_NAME)) previews++; else if (!strcmp(name, FILTERS_NAME)) { filter_opens++; lobby_browser_end(); } else assert(0); return 1; }
@@ -115,7 +120,11 @@ static struct widget_instance *named(struct widget_instance *w, char const *name
 static short browser_row_index(struct widget_instance *w) { return w->row; }
 int p2p_lobby_games(struct p2p_listing *out, int max) { assert(available_count<=max); memcpy(out, available, sizeof(available)); return available_count; }
 static short lobby_browser_games_read(struct p2p_listing *games) { return (short)p2p_lobby_games(games, LOBBY_BROWSER_GAMES); }
-static struct advertised_game *lobby_browser_joined_game(void) { return NULL; }
+static struct advertised_game ready_game, *ready_found;
+static struct advertised_game *lobby_browser_joined_game(void) { return ready_found; }
+static int join_resets;
+static boolean lobby_join_reset(void) { join_resets++; return 1; }
+#define PIN(x, lo, hi) ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
 static int lobby_browser_join(struct p2p_listing const *g, short c) { joined=*g; controller_seen=c; joins++; return 1; }
 __attribute__((unused)) static unsigned long system_milliseconds(void) { return 0; }
 #define SOUND_FORWARD 0
@@ -235,7 +244,47 @@ int main(void)
         lobby_browser_end();
         assert(stops==1);
     }
-    puts("join warning: row/Join, confirm once, cancel, capacity, password order, stale/reordered games, preview, Direct Link, Xbox screen without JOIN, FILTERS round trip passed");
+    /* The pre-join lobby is never shown without players to show: a game under way opens it only with a known roster
+    (copied whole for it to draw); one under way with none, or one not yet started, is joined at once. */
+    {
+        struct widget_instance screen={.name="browser", .row=NONE};
+        for (int known=0; known<2; known++)
+            for (int live=0; live<2; live++)
+            {
+                reset(_multiplayer_mode_server_browser);
+                ready_game=(struct advertised_game){.live=live, .open=1, .valid=1};
+                ready_found=&ready_game; lobby_browser.ready=1; join_resets=0;
+                if (known)
+                {
+                    lobby_browser.roster_count=2;
+                    lobby_browser.roster[0]=(struct p2p_roster_player){.team=0, .name="Alpha"};
+                    lobby_browser.roster[1]=(struct p2p_roster_player){.team=1, .name="Bravo"};
+                }
+                deleted=0;
+                assert(lobby_browser_select(&screen,1,NONE,&deleted,FALSE));
+                if (known && live)
+                {
+                    assert(previews==1 && !joins && join_resets==1 && multiplayer.preview_roster_count==2);
+                    assert(!strcmp(multiplayer.preview_roster[1].name,"Bravo") && multiplayer.preview_roster[1].team==1);
+                }
+                else
+                    assert(!previews && joins==1);
+            }
+        ready_found=NULL;
+        /* Direct Link names no players (no roster at all): a game under way is joined at once */
+        reset(_multiplayer_mode_direct_link);
+        ready_game=(struct advertised_game){.live=1, .open=1, .valid=1};
+        deleted=0;
+        assert(prejoin_open_or_join(&screen,0,&ready_game,NULL,0,&deleted));
+        assert(!previews && joins==1);
+        /* a roster that is known but holds no one: joined at once too */
+        reset(_multiplayer_mode_server_browser);
+        ready_game=(struct advertised_game){.live=1, .open=1, .valid=1};
+        deleted=0;
+        assert(prejoin_open_or_join(&screen,0,&ready_game,lobby_browser.roster,0,&deleted));
+        assert(!previews && joins==1);
+    }
+    puts("join warning: row/Join, confirm once, cancel, capacity, password order, stale/reordered games, pre-join only with players, Direct Link, Xbox screen without JOIN, FILTERS round trip passed");
 }
 '''
     program = harness.replace('/* STATE */', state).replace('/* PRODUCTION */', production)

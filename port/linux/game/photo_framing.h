@@ -87,8 +87,8 @@ int photo_volume_write(const char *path, const char *key, int bsp, const float b
 enum { PHOTO_FRAMING_NONE, PHOTO_FRAMING_FRAGMENT, PHOTO_FRAMING_BUNDLED, PHOTO_FRAMING_FEED };
 /* A map's saved framing: the data folder's fragment wins; a stock map then uses the framings bundled with
 the app (bundle_path, schema 2 with one entry per framed map) and never the feed; any other map asks the feed.
-A fragment that is present but damaged gives PHOTO_FRAMING_NONE: it is not replaced by another source behind the
-author's back. Returns the PHOTO_FRAMING_ source, or PHOTO_FRAMING_NONE when the map has no framing (automatic camera). */
+A fragment that is present but damaged is passed over (the file is left untouched) and the bundled or feed framing is
+used instead. Returns the PHOTO_FRAMING_ source, or PHOTO_FRAMING_NONE when the map has no framing (automatic camera). */
 int photo_framing_lookup(const char *fragment_path, const char *bundle_path, const char *key,
 	struct photo_shot *shot, int *revision);
 /* Whether a framing from source must pass the map's leaf test as well as its bounds: 0 for a hand-placed shot

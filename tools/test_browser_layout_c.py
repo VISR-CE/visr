@@ -984,7 +984,8 @@ def test_the_browser_asks_the_join_guard_before_it_starts_a_join():
     when it says no, and what is shown as busy follows the client's state, not only the browser's own flag."""
     source = (ROOT / "port/linux/game/menu_functions.c").read_text()
     select = function(source, "static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row,\n\tboolean *widget_deleted, boolean confirmed)\n{")
-    assert select.index("network_game_client_can_initiate_join(") < select.index("ui_widget_port_join(")
+    assert select.index("network_game_client_can_initiate_join(") < select.index("prejoin_open_or_join(")
     assert "browser_join_under_way()" in select
+    probe_source.assert_reaches("port/linux/game/menu_functions.c", "prejoin_open_or_join", "ui_widget_port_join(", depth=1)
     update = function(source, "static void lobby_browser_update(struct widget_instance *list)\n{")
     assert "!browser_client_join_under_way()" in update, "no failure dialog over a join the client has under way"

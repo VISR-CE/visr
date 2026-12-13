@@ -46,6 +46,8 @@ def test_bar_actions_show_by_scope():
               function(source, "static boolean ui_bar_has_value_row("),
               function(source, "static boolean ui_bar_focus_is_value_row("),
               function(source, "static boolean ui_bar_action_unavailable("),
+              probekit_source.enumeration(ROOT / "source/interface/ui_widget.c", "_ui_legend_action_drawn"),
+              function(source, "static short ui_legend_action_state("),
               function(source, "static boolean ui_legend_glyph_drawn("),
               function(source, "static boolean ui_legend_suppressed(struct widget_instance *widget)")]
     # the draw asks the decision (the glyph is drawn in the widget's render, nowhere else)
@@ -65,7 +67,7 @@ enum { _gamepad_analog_button_a, _gamepad_analog_button_b, _gamepad_analog_butto
 __META__
 enum { _ui_widget_type_container, _ui_widget_type_column_list, _ui_widget_type_spinner_list };
 struct widget_instance { struct widget_instance *parent; long definition_tag_index; short local_player_index;
-    struct widget_instance *child, *next, *focused_child; boolean visible; short type; };
+    struct widget_instance *child, *next, *focused_child; boolean visible; short type; boolean bar_hidden; };
 struct ui_widget_event_handler_reference { short event_type; long flags; };
 struct ui_widget_definition { struct { long count; void *address; } event_handlers; struct { long count; } child_widgets; };
 /* a widget's handlers by its tag: 1 takes A, 2 takes only B (event type 1), 3 has an A handler that does nothing */

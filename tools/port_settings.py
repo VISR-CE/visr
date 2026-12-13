@@ -22,6 +22,7 @@ from xml.sax.saxutils import quoteattr
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import about_data  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
+import menu_titles  # noqa: E402
 
 # The dispatcher steps a spinner before its direction handlers run. Xbox pages
 # add these handlers to save that value; PC pages keep their explicit OK flow.
@@ -903,43 +904,29 @@ BITMAP_FRAMES = {
     f"{PE}/profile_options": [(XBOX_CONTROLLER_PICTURES, 4 + preset, 279, 279, 0, 34) for preset in range(5)],
 }
 
-# the titles this port has that the PC version has not, set as its headers
-# are (port/assets/menus/port_svg): bitmap name, text
-TITLES = {
-    f"{PE}/about/header_about": "ABOUT",
-    f"{PE}/about/header_open_source_notices": "OPEN SOURCE NOTICES",
-    f"{PE}/graphics/header_graphics": "GRAPHICS",
-    f"{PE}/maps/header_maps": "MAPS",
-    f"{MT}/join_game/header_server_browser": "SERVER BROWSER",
-    f"{MT}/join_game/filters/header_sort_filter": "SORT & FILTER",
-    f"{MT}/join_game/header_direct_link": "DIRECT LINK",
-    f"{MT}/join_game/header_password": "PASSWORD",
-    f"{MT}/lobby/header_lobby": "GAME LOBBY",
-    f"{MT}/coop_options/header_coop_options": "CO-OP OPTIONS",
-    f"{MT}/game_options_edit/header_game_options": "GAME",
-    f"{MT}/respawn_options_edit/header_respawn_options": "RESPAWN OPTIONS",
-    f"{MT}/teams_hud_edit/header_teams_hud": "TEAMS & HUD",
-    f"{MT}/weapons_edit/header_weapons": "CHOOSE WEAPONS",
-    f"{MT}/vehicle_types_edit/header_vehicle_types": "VEHICLE TYPES",
-    f"{MT}/coop/header_player_2": "PLAYER 2 PROFILE",
-    f"{MT}/lobby/header_add_player": "ADD PLAYER",
-}
-
-
-def title_backdrop(width: float) -> str:
-    """a header's dark backdrop, as the PC headers' redraws have it, for text
-    width units wide (the text is set over it in OpenCE: ce_menus.py)"""
-    return "\n".join([
-        '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="64" viewBox="0 0 512 64">',
-        "  <defs>",
-        '    <filter id="soft" filterUnits="userSpaceOnUse" x="-60" y="-60" width="632" height="184">',
-        '      <feGaussianBlur stdDeviation="14.23 13.06"/>', "    </filter>",
-        '    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="64">',
-        '      <rect width="512" height="59" fill="#fff"/>', "    </mask>", "  </defs>",
-        '  <g mask="url(#cut)">',
-        f'    <rect x="29.08" y="28.05" width="{width + 28:.2f}" height="40.95" fill="#021931" fill-opacity="0.893" '
-        'filter="url(#soft)"/>',
-        "  </g>", "</svg>", ""])
+# the titles this port has that the PC version has not, set as its headers are (tools/title_plate.py draws them):
+# bitmap name -> text. The text is tools/menu_titles.py's, the one table of title texts; this names which of them
+# the PC menus' strings also carry
+PORT_TITLES = (
+    f"{PE}/about/header_about",
+    f"{PE}/about/header_open_source_notices",
+    f"{PE}/graphics/header_graphics",
+    f"{PE}/maps/header_maps",
+    f"{MT}/join_game/header_server_browser",
+    f"{MT}/join_game/filters/header_sort_filter",
+    f"{MT}/join_game/header_direct_link",
+    f"{MT}/join_game/header_password",
+    f"{MT}/lobby/header_lobby",
+    f"{MT}/coop_options/header_coop_options",
+    f"{MT}/game_options_edit/header_game_options",
+    f"{MT}/respawn_options_edit/header_respawn_options",
+    f"{MT}/teams_hud_edit/header_teams_hud",
+    f"{MT}/weapons_edit/header_weapons",
+    f"{MT}/vehicle_types_edit/header_vehicle_types",
+    f"{MT}/coop/header_player_2",
+    f"{MT}/lobby/header_add_player",
+)
+TITLES = {name: menu_titles.VISR["xbox/" + name] for name in PORT_TITLES}
 
 
 # the in-game pause menu's box, taller for the buttons this port adds
@@ -985,8 +972,9 @@ def pause_box_svg(piece: str, height: int) -> str:
     return "\n".join(lines)
 
 
-# where the PC headers' text is (units of their 512x64), and its colour
-TITLE_LEFT, TITLE_TOP, TITLE_CAP = 30.68, 33.5, 21.5
+# where the headers' capitals stand (units of their 512x64: top and height; tools/title_plate.py INK_LEFT places
+# them across), and their color
+TITLE_TOP, TITLE_CAP = 33.5, 21.5
 TITLE_COLOR = (0x29, 0x95, 0xFD, 255)
 
 
