@@ -3291,40 +3291,6 @@ static short map_grid_display_index(short entry)
 		map_kind_display_index(map_list.kind, entry);
 }
 
-/* a map's player counts ("2-8 players"), where it states them: never the rest of its description */
-static void map_grid_player_counts(short display, wchar_t *text)
-{
-	wchar_t const *description, *line;
-	short length;
-
-	text[0] = 0;
-	if (map_list.kind == MAP_KIND_MULTIPLAYER)
-	{
-		string_get("pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\player_counts", display, text);
-		return;
-	}
-	description = custom_edition_maps_description(display);
-	for (line = description; line && *line; )
-	{
-		wchar_t const *end = line;
-
-		while (*end && *end != '\r' && *end != '\n')
-			end++;
-		length = (short)MIN(end - line, ROW_TEXT_LENGTH - 1);
-		if (length >= 8 && line[0] >= '0' && line[0] <= '9')
-		{
-			ustrncpy(text, line, length);
-			text[length] = 0;
-			if (ustrstr(text, L" players"))
-				return;
-			text[0] = 0;
-		}
-		while (*end == '\r' || *end == '\n')
-			end++;
-		line = end;
-	}
-}
-
 /* probe-region: map words */
 /* A map's description for the line under the strip, from the words its own screen shows. The disc's descriptions are
 broken into short lines for a narrow card, some inside a word ("Cove-" over "nant"): here the first paragraph (up to
@@ -3333,6 +3299,22 @@ after a hyphen that split a word (a small letter follows) puts the word back tog
 compound ("Hydro-" over "Processing") keeps the hyphen. A line that only states player counts is left out: the facts
 line has them. */
 #define MAP_WORDS_LENGTH 192
+
+/* Whether a trimmed description line [begin, end) states a custom map's player counts: eight or more characters,
+a digit first, " players" inside ("2-8 players"). English only: a description in another language is not recognized,
+and its counts line then stays in the words. One place for both the facts line and the words line. */
+static boolean map_description_line_is_player_counts(wchar_t const *begin, wchar_t const *end)
+{
+	static wchar_t const players[] = L" players";
+	wchar_t const *at;
+
+	if (end - begin < 8 || begin[0] < '0' || begin[0] > '9')
+		return FALSE;
+	for (at = begin; at + 8 <= end; at++)
+		if (!ustrncmp(at, players, 8))
+			return TRUE;
+	return FALSE;
+}
 
 static void map_words_flow(wchar_t const *string, wchar_t *text, short capacity)
 {
@@ -3349,14 +3331,7 @@ static void map_words_flow(wchar_t const *string, wchar_t *text, short capacity)
 			;
 		while (string < last && *string == ' ')
 			string++;
-		if (last - string >= 8 && string[0] >= '0' && string[0] <= '9')
-		{
-			wchar_t const *at;
-
-			for (at = string; at + 8 <= last && !counts; at++)
-				counts = at[0] == ' ' && at[1] == 'p' && at[2] == 'l' && at[3] == 'a' && at[4] == 'y' && at[5] == 'e' &&
-					at[6] == 'r' && at[7] == 's';
-		}
+		counts = map_description_line_is_player_counts(string, last);
 		if (string == last && length)
 			break;
 		if (string < last && !counts)
@@ -3429,6 +3404,38 @@ static void map_words(int kind, short entry, short display, wchar_t *text, short
 	map_words_flow(string, text, capacity);
 }
 /* probe-region-end: map words */
+
+/* a map's player counts ("2-8 players"), where it states them: never the rest of its description */
+static void map_grid_player_counts(short display, wchar_t *text)
+{
+	wchar_t const *description, *line;
+	short length;
+
+	text[0] = 0;
+	if (map_list.kind == MAP_KIND_MULTIPLAYER)
+	{
+		string_get("pc\\xbox\\main_menu\\multiplayer_type_select\\mp_map_select\\player_counts", display, text);
+		return;
+	}
+	description = custom_edition_maps_description(display);
+	for (line = description; line && *line; )
+	{
+		wchar_t const *end = line;
+
+		while (*end && *end != '\r' && *end != '\n')
+			end++;
+		if (map_description_line_is_player_counts(line, end))
+		{
+			length = (short)MIN(end - line, ROW_TEXT_LENGTH - 1);
+			ustrncpy(text, line, length);
+			text[length] = 0;
+			return;
+		}
+		while (*end == '\r' || *end == '\n')
+			end++;
+		line = end;
+	}
+}
 
 /* under the strip: the name of the map chosen, then whether it is a stock or a custom map and its player counts,
 then its description (map_words) */

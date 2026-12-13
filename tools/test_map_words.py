@@ -53,6 +53,7 @@ typedef int boolean;
 #define FALSE 0
 #define NONE -1
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
+static long ustrncmp(wchar_t const *a, wchar_t const *b, unsigned long n) { return wcsncmp(a, b, n); } /* fake */
 struct string_list { struct { long count; } strings; };
 /* the disc's two lists, as the menus' sources have them, and whether the map in use has them (else ours stand in) */
 static wchar_t const *const campaign[] = { %(campaign)s };
@@ -83,6 +84,7 @@ static wchar_t *custom_edition_maps_own_description(short display)
     return display == 30 ? own : NULL;
 } /* fake */
 /* PRODUCTION */
+static boolean COUNTS(wchar_t const *line) { return map_description_line_is_player_counts(line, line + wcslen(line)); }
 static void expect(int kind, short entry, short display, wchar_t const *words)
 {
     wchar_t text[MAP_WORDS_LENGTH];
@@ -124,6 +126,13 @@ int main(void)
         assert(!wcscmp(text, L"weapon of Hydro-Processing - now"));
         map_words_flow(L"\n\n  Leading blank lines \n4-16 players\nSupports vehicles", text, MAP_WORDS_LENGTH);
         assert(!wcscmp(text, L"Leading blank lines Supports vehicles"));
+        /* the one player-counts check: digit first, " players" inside, eight characters at least */
+        assert(COUNTS(L"2-8 players"));
+        assert(COUNTS(L"16 players max"));
+        assert(!COUNTS(L"Up to 16 players"));
+        assert(!COUNTS(L"Two players here"));
+        assert(!COUNTS(L"4 or more of them"));
+        assert(!COUNTS(L"4 plays"));
         map_words_flow(NULL, text, MAP_WORDS_LENGTH);
         assert(!text[0]);
         /* never past the buffer */
@@ -271,3 +280,15 @@ def test_a_custom_maps_own_description_is_its_file_and_never_the_default_words(t
     probe.write_text(text)
     cc.build([probe], output=binary, extra_warnings=True, sanitize=True)
     subprocess.run([str(binary)], check=True)
+
+
+def test_one_helper_names_a_players_line_for_the_words_and_the_facts_line():
+    source = (ROOT / 'port/linux/game/menu_functions.c').read_text()
+    assert source.count('static boolean map_description_line_is_player_counts(') == 1
+    grid = source[source.index('static void map_grid_player_counts('):]
+    grid = grid[:grid.index('\n}\n')]
+    flow = source[source.index('static void map_words_flow('):]
+    flow = flow[:flow.index('\n}\n')]
+    for body in (grid, flow):
+        assert 'map_description_line_is_player_counts(' in body
+        assert '" players"' not in body and "'p' &&" not in body
