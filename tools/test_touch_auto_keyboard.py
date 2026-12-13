@@ -211,10 +211,10 @@ def test_host_retries_presentation_and_restarts_between_fields(tmp_path):
 /* host.h needs SDL; port_stubs.c defines host_logf (a no-op) from its declaration there */
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 typedef int SDL_Window;
-static int text_input_wanted, text_input_on, text_input_masked, text_input_touch;
+static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
-static int starts, stops, prompts, dismissals, ready, touch = 1;
+static int starts, stops, prompts, dismissals, ready;
 static SDL_Window window;
 /* fake: returns the probe's window; the default aborts */
 static SDL_Window *host_sdl_window(void) { return &window; }
@@ -224,7 +224,6 @@ static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w)
 static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
 /* fake: runs the main-thread hop inline, so the counts are set when it returns */
 static void host_main_sync_f(void *context, void (*fn)(void *)) { fn(context); }
-static int host_menu_touch(void) { return touch; }
 static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
     (void)title; (void)text; (void)masked;
     if (on) prompts++; else dismissals++;
@@ -232,7 +231,7 @@ static int host_menu_text_prompt(int on, const char *title, const char *text, in
 }
 ''' + update + r'''
 int main(void) {
-    text_input_wanted = 1; text_input_revision++;
+    text_input_touch_wanted = 1; text_input_wanted = 1; text_input_revision++;
     text_input_update(); assert(prompts == 1 && !text_input_on);
     ready = 1; text_input_update(); assert(prompts == 2 && text_input_on);
     text_input_update(); assert(prompts == 2);
@@ -241,7 +240,7 @@ int main(void) {
     assert(dismissals == 1 && prompts == 3 && text_input_on);
     text_input_wanted = 0; text_input_update();
     assert(dismissals == 2 && !text_input_on && !starts && !stops);
-    touch = 0; text_input_wanted = 1; text_input_revision++;
+    text_input_touch_wanted = 0; text_input_wanted = 1; text_input_revision++;
     text_input_update(); assert(starts == 1 && text_input_on);
     text_input_wanted = 0; text_input_update(); assert(stops == 1);
     return 0;
@@ -264,7 +263,7 @@ def test_host_starts_and_stops_text_input_only_on_the_main_thread(tmp_path):
 #define HOST_LOG_INFO 0
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 typedef int SDL_Window;
-static int text_input_wanted, text_input_on, text_input_masked, text_input_touch;
+static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
 static int on_main, starts, stops;
@@ -278,7 +277,6 @@ static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w)
 static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
 /* fake: the main-thread hop, marking the calls made inside it */
 static void host_main_sync_f(void *context, void (*fn)(void *)) { on_main = 1; fn(context); on_main = 0; }
-static int host_menu_touch(void) { return 0; }
 static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
     (void)on; (void)title; (void)text; (void)masked; return 1;
 }
@@ -294,6 +292,84 @@ int main(void) {
 }
 ''')
 
+
+HOST_TEXT_ENTRY = ("host_sdl_text_input", "text_input_update", "host_sdl_text_result")
+
+
+def test_no_text_entry_step_reads_the_attached_devices():
+    """Bug class: a text entry chosen from the attached devices instead of the menus' shown input. The guest picks the
+    entry (platform_text_* predicates) and hands its answer down; neither the guest's handoff (platform_text_field)
+    nor the host's text-entry path may work it out again from host_menu_keyboard or host_menu_touch, which disagree
+    with the input the player sees (a finger on an iPad with a keyboard attached)."""
+    steps = [("port/linux/src/xinput_sdl.c", "platform_text_field")]
+    steps += [("port/ios/host/host_sdl.c", name) for name in HOST_TEXT_ENTRY]
+    for path, name in steps:
+        body = probe_source.function(path, name)
+        assert "host_menu_keyboard" not in body and "host_menu_touch" not in body, name
+
+
+def test_name_grid_handoff_gets_a_result_for_a_finger_with_or_without_a_keyboard(tmp_path):
+    """The name grid hands off to the system's keyboard when the menus' input is a finger and then waits for
+    host_sdl_text_result. With a keyboard attached the host used to decide touch from the devices (no finger there by
+    its rule), started SDL's text input instead of its prompt and returned 0 forever: no grid, no prompt. The probe's
+    device reads say what an iPad with and without a keyboard would."""
+    source = "port/ios/host/host_sdl.c"
+    bodies = "".join(probe_source.function(source, name) for name in HOST_TEXT_ENTRY)
+    run_probe(tmp_path, r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#define TARGET_OS_TV 0
+#define TARGET_OS_VISION 0
+#define HALO_NATIVE_MAC 0
+#define HOST_LOG_INFO 0
+void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
+typedef int SDL_Window;
+static size_t fake_strlcpy(char *dst, const char *src, size_t size) {
+    size_t n = strlen(src); if (size) { size_t c = n < size - 1 ? n : size - 1; memcpy(dst, src, c); dst[c] = 0; }
+    return n;
+}
+#define SDL_strlcpy fake_strlcpy
+static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
+static unsigned int text_input_revision, text_input_applied;
+static char text_input_title[64], text_input_text[512];
+static int keyboard, starts, prompts;
+static SDL_Window window;
+static SDL_Window *host_sdl_window(void) { return &window; }
+static void SDL_StartTextInput(SDL_Window *w) { (void)w; starts++; }
+static void SDL_StopTextInput(SDL_Window *w) { (void)w; }
+static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w); }
+static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
+static void host_main_sync_f(void *context, void (*fn)(void *)) { fn(context); }
+/* fakes: the attached devices, as host_menu_pointer.h reads them (a keyboard attached hides the finger) */
+__attribute__((unused)) static int host_menu_keyboard(void) { return keyboard; }
+__attribute__((unused)) static int host_menu_touch(void) { return !keyboard; }
+static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
+    (void)title; (void)text; (void)masked; if (on) prompts++; return 1;
+}
+static int host_menu_text_result(char *buffer, uint32_t size) { fake_strlcpy(buffer, "chief", size); return 1; }
+''' + bodies + r'''
+int main(void) {
+    char name[32];
+    for (keyboard = 0; keyboard <= 1; keyboard++) {
+        int had_starts = starts, had_prompts = prompts;
+        /* the menus' input is a finger: the guest says touch, so the prompt, and its text comes back */
+        host_sdl_text_input(1, "NAME", "", 0, 1);
+        text_input_update();
+        assert(prompts == had_prompts + 1 && starts == had_starts && text_input_on);
+        assert(host_sdl_text_result(name, sizeof(name)) == 1 && !strcmp(name, "chief"));
+        host_sdl_text_input(0, NULL, NULL, 0, 0); text_input_update();
+        /* the menus' input is a keyboard: the guest says not touch, so SDL text input and no prompt */
+        host_sdl_text_input(1, "NAME", "", 0, 0);
+        text_input_update();
+        assert(prompts == had_prompts + 1 && starts == had_starts + 1 && text_input_on);
+        assert(host_sdl_text_result(name, sizeof(name)) == 0);
+        host_sdl_text_input(0, NULL, NULL, 0, 0); text_input_update();
+    }
+    return 0;
+}
+''')
 
 TEXT_INPUT_CALL = re.compile(r'\bSDL_(?:\w*TextInput\w*|ClearComposition)\s*\(')
 TEXT_INPUT_WRAPPERS = ('text_input_start_main', 'text_input_stop_main')
@@ -362,8 +438,9 @@ typedef int BOOL;
 typedef unsigned char BYTE;
 static int text_typing_field, text_typing_submit, text_typing_enter_armed;
 static int host_calls;
-static void halo_host_text_input(int on, const char *title, const char *text, int masked) {
-    (void)on; (void)title; (void)text; (void)masked; host_calls++;
+static int platform_text_touch(void) { return 0; }
+static void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch) {
+    (void)on; (void)title; (void)text; (void)masked; (void)touch; host_calls++;
 }
 static void text_typing_update(void) {}
 static BYTE analog(BOOL down) { return down ? 255 : 0; }

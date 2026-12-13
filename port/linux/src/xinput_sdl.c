@@ -639,8 +639,9 @@ static void text_typing_update(void)
 }
 
 #ifdef HALO_IOS
-/* (guest_sdl.c: the host's system keyboard) */
-void halo_host_text_input(int on, const char *title, const char *text, int masked);
+/* (guest_sdl.c: the host's system keyboard, and whether the menus' input is a finger) */
+void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch);
+int platform_text_touch(void);
 int halo_host_text_result(char *buffer, unsigned int size);
 #endif
 
@@ -664,9 +665,10 @@ void platform_text_field(int typing, const char *title, const char *text, int ma
 	/* (an Apple device's keyboard is the system's: on screen, up while the
 	field is edited, its keys typing into it as a hardware keyboard's do; an
 	Apple TV's, a dialog whose text platform_text_field_result gives;
-	host_sdl.c) */
+	host_sdl.c; the host asks with its own prompt when the menus' input is a
+	finger, and takes that answer from here instead of reading the devices) */
 	if ((typing != 0) != text_typing_field)
-		halo_host_text_input(typing != 0, title, text, masked);
+		halo_host_text_input(typing != 0, title, text, masked, typing && platform_text_touch());
 #else
 	(void)title;
 	(void)text;

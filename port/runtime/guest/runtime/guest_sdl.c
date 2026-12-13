@@ -100,9 +100,9 @@ int platform_text_touch(void)
 	return halo_menu_text_touch();
 }
 
-void halo_host_text_input(int on, const char *title, const char *text, int masked)
+void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch)
 {
-	host_sdl_text_input(on, title, text, masked);
+	host_sdl_text_input(on, title, text, masked, touch);
 }
 
 int halo_host_text_result(char *buffer, unsigned int size)
