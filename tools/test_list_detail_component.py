@@ -121,8 +121,10 @@ def test_every_kind_is_wired_through_the_generic_events(kind):
     assert {on.get("event"): on.get("run") for on in detail[0].findall("on")} == {
         event: f"{xbox_menus.LIST_DETAIL_EVENT}detail left" for event in ("left", "stick_left")}
     for leaf in menu_geometry.list_detail_row_names(kind):
-        events = {on.get("event") for on in widgets[f"{base}/{leaf}"].findall("on")}
-        assert {"a", "start"} <= events, (kind, leaf, events)
+        # A or START on a row is the generic row-select event too: the engine finds the kind by the screen's list
+        row_runs = {on.get("event"): on.get("run") for on in widgets[f"{base}/{leaf}"].findall("on")}
+        for event in ("a", "start"):
+            assert row_runs.get(event) == f"{xbox_menus.LIST_DETAIL_EVENT}rows select", (kind, leaf, event, row_runs)
     if kind in menu_geometry.LIST_DETAIL_SHIPPED:
         # (the engine finds the kind by its list: a shipped kind has a table in list_detail_kinds[])
         tables = probe_source.region(MENU, "list_detail_kinds")
@@ -132,7 +134,11 @@ def test_every_kind_is_wired_through_the_generic_events(kind):
 def test_the_generic_events_are_the_only_list_detail_events():
     # The engine registers and dispatches the generator's event names, and no kind keeps per-kind row or detail events.
     assert f'#define LIST_DETAIL_EVENT "{xbox_menus.LIST_DETAIL_EVENT}"' in SOURCE
-    for suffix in ("rows up", "rows down", "rows left", "rows right", "detail left"):
+    for suffix in ("rows up", "rows down", "rows left", "rows right", "rows select", "detail left"):
         assert f'"{xbox_menus.LIST_DETAIL_EVENT}{suffix}"' in TAGS, suffix
     for text in (SOURCE, TAGS):
         assert not re.search(r'"port (?!list detail )\w+ (?:rows|detail) ', text), "a kind's own row or detail event"
+    # A on a row opens through the kind the screen resolves to, so no kind's table is named by the dispatcher for it
+    assert "list_detail_open" in probe_source.called_names(probe_source.function_in(SOURCE, "list_detail_event", MENU))
+    kinds_region = probe_source.region(MENU, "list_detail_kinds")
+    assert "list_detail_kind_of" in probe_source.called_names(probe_source.function_in(kinds_region, "list_detail_event", MENU))

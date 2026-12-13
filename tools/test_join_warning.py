@@ -130,7 +130,7 @@ __attribute__((unused)) static unsigned long system_milliseconds(void) { return 
 #define SOUND_FORWARD 0
 __attribute__((unused)) static void ui_play_audio_feedback_sound(int s) { (void)s; }
 /* PRODUCTION */
-/* (the dispatcher's "gamespy select item": the row's game of the internet list) */
+/* (the dispatcher's "port list detail rows select": the row's game of the internet list) */
 static boolean browser_select(struct widget_instance *w, struct event_record *e, short c, boolean *d) { (void)e; return list_detail_open(&browser_kind, w, c, d, FALSE); }
 static void reset(int mode)
 {

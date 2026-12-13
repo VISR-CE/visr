@@ -222,8 +222,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_6" x="24" y="344" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_1" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -231,8 +231,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_2" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -240,8 +240,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_3" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -249,8 +249,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_4" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -258,8 +258,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_5" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />
@@ -267,8 +267,8 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_players" x="222" y="11" />
 	</widget>
 	<widget name="xbox/main_menu/multiplayer_type_select/join_game/server_item_6" width="282" height="43" bitmap="xbox/browser/c_row" color="#FFFFFF">
-		<on event="a" run="gamespy select item" />
-		<on event="start" run="gamespy select item" />
+		<on event="a" run="port list detail rows select" />
+		<on event="start" run="port list detail rows select" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_type" x="6" y="5" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_server_name" x="48" y="3" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/server_item_map" x="48" y="24" />

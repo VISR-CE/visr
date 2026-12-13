@@ -1851,8 +1851,8 @@ def list_detail_layout(root, base, originals, spec, drawn):
     ``screen``  the screen widget: ``leaf``, ``events`` (each a function's name, or the handler's attributes), the
                 ``header`` it places and the ``actions`` container's leaf
     ``art``     the screen's own art, ``(name, width, height, frames)``
-    ``list``    the rows: ``leaf``, ``data``, the ``select`` function and the ``cells`` of a row (up, down, left and right
-                are the kind's: the generic ``LIST_DETAIL_EVENT`` events)
+    ``list``    the rows: ``leaf``, ``data`` and the ``cells`` of a row (up, down, left, right and A or START, which opens
+                the row's entry, are the kind's: the generic ``LIST_DETAIL_EVENT`` events)
                 (the rows' names are the kind's, ``menu_geometry.list_detail_row_names``)
     ``chips``   the kind (``menu_geometry.LIST_DETAIL_CHIP_GROUPS``, ``LIST_DETAIL_ROW_STEMS``), the ``filter`` function of
                 its chip row's action
@@ -1923,8 +1923,8 @@ def list_detail_layout(root, base, originals, spec, drawn):
         child(rows, base + '/' + leaf, x=g.LIST_DETAIL_LIST_X, y=g.LIST_DETAIL_PANEL_TOP + index * g.LIST_DETAIL_ROW_PITCH)
         row = widget(root, base + '/' + leaf, width=g.LIST_DETAIL_TAB_REACH, height=g.LIST_DETAIL_ROW_HEIGHT,
                      bitmap=LIST_DETAIL_ART + 'c_row', color='#FFFFFF')
-        ET.SubElement(row, 'on', event='a', run=rows_spec['select'])
-        ET.SubElement(row, 'on', event='start', run=rows_spec['select'])
+        ET.SubElement(row, 'on', event='a', run=LIST_DETAIL_EVENT + 'rows select')
+        ET.SubElement(row, 'on', event='start', run=LIST_DETAIL_EVENT + 'rows select')
         for cell in rows_spec['cells']:
             child(row, row_name + '_' + cell['leaf'], x=cell['x'], y=cell['y'])
     # (a row's pictures are defined before its text)
@@ -2017,7 +2017,6 @@ def browser_layout(root, widgets, bitmaps, drawn):
              ('badge', g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, ['badge__0', 'badge__1']),
              ('lock', g.BROWSER_LOCK_WIDTH, g.BROWSER_LOCK_HEIGHT, ['lock'])),
         list=dict(leaf='join_game_items_list', data='gamespy screen update',
-                  select='gamespy select item',
                   cells=(dict(leaf='type', x=6, y=5, width=g.BROWSER_ICON_SIZE, height=g.BROWSER_ICON_SIZE,
                               art='gametype'),
                          dict(leaf='server_name', x=48, y=3, width=168, height=24, font='large', color=g.TEXT_WHITE),

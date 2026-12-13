@@ -275,7 +275,7 @@ def test_browser_c_has_six_large_rows_chips_and_detail_panel():
         row = widgets[f'server_item_{index}']
         assert (row.get('width'), row.get('height')) == (str(__import__('menu_geometry').LIST_DETAIL_TAB_REACH), '43')  # the tab (270) and its reach into the panel
         assert row.get('bitmap') == 'xbox/browser/c_row'
-        assert row.find('on[@event="a"][@run="gamespy select item"]') is not None
+        assert row.find('on[@event="a"][@run="port list detail rows select"]') is not None
         for frame in bitmaps[row.get('bitmap')]:
             assert (frame.get('width'), frame.get('height')) == (str(__import__('menu_geometry').LIST_DETAIL_TAB_REACH), '43')
     assert [c.get('widget').rsplit('/', 1)[-1] for c in widgets['browser_chips'].findall('child')] == [

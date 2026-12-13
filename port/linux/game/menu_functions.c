@@ -4914,10 +4914,11 @@ static struct list_detail_kind const *list_detail_kind_of(struct widget_instance
 }
 
 /* The events every list-detail screen's rows and detail panel send (the generator's list_detail_layout), for the kind of the
-screen they are on: "port list detail detail left", "port list detail rows up" (down, left, right) */
+screen they are on: "port list detail detail left", "port list detail rows up" (down, left, right) and "port list detail rows
+select" (A or START on a row: the kind opens that row's entry) */
 #define LIST_DETAIL_EVENT "port list detail "
 
-static boolean list_detail_event(struct widget_instance *widget, char const *event)
+static boolean list_detail_event(struct widget_instance *widget, char const *event, short controller, boolean *widget_deleted)
 {
 	struct list_detail_kind const *kind = list_detail_kind_of(widget);
 
@@ -4929,6 +4930,8 @@ static boolean list_detail_event(struct widget_instance *widget, char const *eve
 		return list_detail_rows_navigation(kind, widget, !strcmp(event, "rows down"));
 	if (!strcmp(event, "rows left") || !strcmp(event, "rows right"))
 		return list_detail_rows_tab_step(kind, widget, !strcmp(event, "rows right"));
+	if (!strcmp(event, "rows select"))
+		return list_detail_open(kind, widget, controller, widget_deleted, FALSE);
 	return FALSE;
 }
 /* probe-region-end: list_detail_kinds */
@@ -8594,7 +8597,7 @@ boolean pc_menu_event_function_invoke(
 			return TRUE;
 		}
 		else if (!strncmp(name, LIST_DETAIL_EVENT, sizeof(LIST_DETAIL_EVENT) - 1))
-			return list_detail_event(widget, name + sizeof(LIST_DETAIL_EVENT) - 1);
+			return list_detail_event(widget, name + sizeof(LIST_DETAIL_EVENT) - 1, controller, widget_deleted);
 		else if (!strcmp(name, "port browser filters reset"))
 			return browser_filters_reset(widget);
 		else if (!strcmp(name, "port browser filters open"))
@@ -8602,10 +8605,6 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port browser ip open"))
 		{
 			return ui_widget_port_open(widget, DIRECT_IP_NAME, widget_deleted) || campaign_fail();
-		}
-		else if (!strcmp(name, "gamespy select item") || !strcmp(name, "gamespy select button"))
-		{
-			return list_detail_open(&browser_kind, widget, controller, widget_deleted, FALSE);
 		}
 		else if (!strcmp(name, "port browser join big confirm"))
 		{
