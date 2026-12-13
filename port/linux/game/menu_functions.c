@@ -4913,6 +4913,19 @@ static struct list_detail_kind const *list_detail_kind_of(struct widget_instance
 	return NULL;
 }
 
+/* The kind whose list holds the widget as one of its declared rows, else NULL (cheap enough for every drawn widget: it
+reads only the widget's parent, not the screen). */
+static struct list_detail_kind const *list_detail_kind_row(struct widget_instance *widget)
+{
+	short index;
+
+	for (index = 0; widget && widget->parent && index < (short)NUMBEROF(list_detail_kinds); index++)
+		if (!strcmp(widget->parent->name, list_detail_kinds[index]->list_name) &&
+			list_detail_row_index(list_detail_kinds[index], widget) != NONE)
+			return list_detail_kinds[index];
+	return NULL;
+}
+
 /* The events every list-detail screen's rows and detail panel send (the generator's list_detail_layout), for the kind of the
 screen they are on: "port list detail detail left", "port list detail rows up" (down, left, right) and "port list detail rows
 select" (A or START on a row: the kind opens that row's entry) */
@@ -5241,17 +5254,23 @@ static boolean browser_row_blocked(short index)
 list-and-detail row keeps its reason (another version, a mode this device cannot play) in the detail panel. */
 boolean ui_widget_port_row_unavailable(struct widget_instance *widget)
 {
-	short index;
-
 	for (; widget; widget = widget->parent)
 	{
+		struct list_detail_kind const *kind = list_detail_kind_row(widget);
+
 		if (internet_item_off(widget) || split_item_off(widget))
 			return TRUE;
-		for (index = 0; widget->parent && index < (short)NUMBEROF(list_detail_kinds); index++)
-			if (!strcmp(widget->parent->name, list_detail_kinds[index]->list_name))
-				return list_detail_row_unavailable(list_detail_kinds[index], widget);
+		if (kind)
+			return list_detail_row_unavailable(kind, widget);
 	}
 	return FALSE;
+}
+
+/* Called by ui_widget.c for a tap or a click on a list row: whether it is a list-and-detail kind's row, which a first
+tap selects (the detail panel shows its entry) and a tap on the selected row opens. */
+boolean ui_widget_port_selection_row(struct widget_instance *widget)
+{
+	return list_detail_kind_row(widget) != NULL;
 }
 
 static void lobby_browser_begin(void)

@@ -1417,6 +1417,10 @@ boolean pc_menu_patch_list_index(
 (port/linux/game/menu_functions.c), and draw in gray. */
 boolean ui_widget_port_row_unavailable(
 	struct widget_instance *widget);
+/* port: a list-and-detail kind's row, which a first tap or click selects and a
+second opens (port/linux/game/menu_functions.c) */
+boolean ui_widget_port_selection_row(
+	struct widget_instance *widget);
 /* port: a chip row's member that a controller's or a keyboard's left and right pass over (a dead group's tab), and
 whether the focus ends on a tab already selected in its group, whose A does nothing (menu_functions.c, the rules
 halo_ui_chip_row.h's) */
@@ -9368,13 +9372,15 @@ static boolean ui_mouse_menus_active(
 
 /* the pointer's motion, clicks and wheel since the last frame, as the first
 player's controller events */
-/* port: a row of a list to choose from (the PC version's menus' lists of
-gametypes, maps, profiles, levels and games: port/assets/menus) */
+/* port: a row of a list to choose from, which a first tap or click selects
+and a second opens: a list-and-detail kind's row (menu_functions.c's kinds
+table), or a row of the PC version's lists of gametypes, maps, profiles and
+levels (port/assets/menus) */
 static boolean ui_mouse_selection_row(
 	struct widget_instance *widget)
 {
-	return widget && widget->parent && pc_menu_tag(widget->parent->definition_tag_index) &&
-		(!strncmp(widget->name, "list_item_", 10) || !strncmp(widget->name, "server_item_", 12));
+	return widget && widget->parent && (ui_widget_port_selection_row(widget) ||
+		(pc_menu_tag(widget->parent->definition_tag_index) && !strncmp(widget->name, "list_item_", 10)));
 }
 
 /* port: a press the menus post from their updates (menu_functions.c: the

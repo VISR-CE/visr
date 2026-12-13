@@ -142,3 +142,18 @@ def test_the_generic_events_are_the_only_list_detail_events():
     assert "list_detail_open" in probe_source.called_names(probe_source.function_in(SOURCE, "list_detail_event", MENU))
     kinds_region = probe_source.region(MENU, "list_detail_kinds")
     assert "list_detail_kind_of" in probe_source.called_names(probe_source.function_in(kinds_region, "list_detail_event", MENU))
+
+
+def test_the_two_step_tap_is_answered_by_the_kinds_table():
+    # Bug class: the shared component's first-tap-selects rule decided by one kind's row-name prefix in the renderer, so a
+    # second kind's rows would open on the first tap. The renderer asks the kinds table; no kind's row stem is spelled there.
+    renderer = (ROOT / "source/interface/ui_widget.c").read_text()
+    asked = probe_source.called_names(probe_source.function_in(renderer, "ui_mouse_selection_row", "source/interface/ui_widget.c"))
+    assert "ui_widget_port_selection_row" in asked, asked
+    kinds_region = probe_source.region(MENU, "list_detail_kinds")
+    assert "list_detail_kind_row" in probe_source.called_names(
+        probe_source.function_in(SOURCE, "ui_widget_port_selection_row", MENU))
+    assert "list_detail_kinds" in probe_source.function_in(kinds_region, "list_detail_kind_row", MENU)
+    code = probe_source.mask(renderer, strings=False)
+    spelled = sorted(stem for stem in menu_geometry.LIST_DETAIL_ROW_STEMS.values() if f'"{stem}' in code)
+    assert not spelled, f"row stems spelled in the renderer instead of read from the kinds table: {spelled}"

@@ -42,6 +42,10 @@ int main(void)
 	struct widget_instance outside = { .name = "profile_name" };
 	float red, green, blue;
 	assert(!ui_widget_port_row_unavailable(&outside));
+	/* a tap selects first only on a row the kind declares, never on a cell inside it or a widget elsewhere */
+	assert(ui_widget_port_selection_row(&row));
+	assert(!ui_widget_port_selection_row(&cell) && !ui_widget_port_selection_row(&outside) &&
+		!ui_widget_port_selection_row(&list));
 	render_tint(&cell, &red, &green, &blue);
 	assert(red == 0.1f && green == 0.3f && blue == 0.8f);
 	multiplayer.mode = _multiplayer_mode_server_browser;

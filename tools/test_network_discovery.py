@@ -82,7 +82,9 @@ def test_the_internet_browser_grays_rows_it_cannot_join(tmp_path):
     declarations += "static boolean menu_split_screen_needs_controller(void) { return FALSE; }\n"
     declarations += probe_source.function_in(source, "internet_item_off")
     declarations += "\n" + probe_source.function_in(source, "split_item_off")
+    declarations += "\n" + probe_source.function_in(source, "list_detail_kind_row")
     declarations += "\n" + probe_source.function_in(source, "ui_widget_port_row_unavailable")
+    declarations += "\n" + probe_source.function_in(source, "ui_widget_port_selection_row")
     renderer = (ROOT / "source/interface/ui_widget.c").read_text()
     start = renderer.index("\tif (ui_widget_port_row_unavailable(widget))")
     tint = renderer[start:renderer.index(";", start) + 1]
