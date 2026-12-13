@@ -6333,24 +6333,12 @@ static wchar_t const *ui_touch_disc_text(
 	return NULL;
 }
 
-static void widget_instance_render_text_box(
+/* port: fills a text box's text from its string list. Render calls it, and so does a legend caption the
+touch bar never draws, because the press-and-hold popup reads its label from that text */
+static void ui_text_box_text_resolve(
 	struct widget_instance *widget,
-	struct ui_widget_definition *definition,
-	rectangle2d *clip_rect,
-	point2d offset,
-	boolean focus)
+	struct ui_widget_definition *definition)
 {
-	wchar_t **text;
-	wchar_t *override_text = ui_text_box_render_override;
-	long search_index;
-	long font_index;
-	short justification;
-	real alpha_modifier;
-	real color_alpha;
-	real_argb_color color;
-	rectangle2d bounds;
-	rectangle2d clip;
-
 	if (definition->text_label_string_list.index != NONE)
 	{
 		short string_list_index;
@@ -6394,6 +6382,27 @@ static void widget_instance_render_text_box(
 			widget->parameters.text_box.text = L"<out of memory>";
 		}
 	}
+}
+
+static void widget_instance_render_text_box(
+	struct widget_instance *widget,
+	struct ui_widget_definition *definition,
+	rectangle2d *clip_rect,
+	point2d offset,
+	boolean focus)
+{
+	wchar_t **text;
+	wchar_t *override_text = ui_text_box_render_override;
+	long search_index;
+	long font_index;
+	short justification;
+	real alpha_modifier;
+	real color_alpha;
+	real_argb_color color;
+	rectangle2d bounds;
+	rectangle2d clip;
+
+	ui_text_box_text_resolve(widget, definition);
 	text = override_text ? &override_text : &widget->parameters.text_box.text;
 	if (!*text || !**text)
 		return;
@@ -10885,7 +10894,12 @@ static void widget_instance_render_recursive(
 	switch (widget->type)
 	{
 	case _ui_widget_type_text_box:
-		if (ui_legend_caption_suppressed(widget, offset)) break;
+		if (ui_legend_caption_suppressed(widget, offset))
+		{
+			/* not drawn, but its text still labels the secondary action's popup (ui_secondary_action_note) */
+			ui_text_box_text_resolve(widget, definition);
+			break;
+		}
 		{
 			/* port: on touch and mouse a commit page's A caption reads SAVE */
 			static wchar_t save_text[] = { 'S', 'A', 'V', 'E', 0 };
