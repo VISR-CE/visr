@@ -235,6 +235,55 @@ def test_header_picture_sets_the_text_over_a_drawn_plate_that_fades_out_inside_t
     assert heights[1] < heights[0]
 
 
+MID_BLUE = (20, 60, 120)
+
+
+def luminance_steps(image, scale, threshold=1.5, run_units=8):
+    """How many columns and rows of a header picture, composited over mid-blue, hold a luminance step: a jump of more
+    than `threshold` levels between neighboring pixels along `run_units` units or more, away from the lettering and
+    its glow (1.5 units around the blue-white ink). A smooth plate has none; the DXT3 terraces and a hard cut of the
+    plate (where the title rule sits) each show as one."""
+    np = need('numpy')
+    alpha = image[..., 3:4] / 255.0
+    luminance = (image[..., :3] * alpha + np.array(MID_BLUE, float) * (1 - alpha)).mean(axis=2)
+    ink = (image[..., 2] > 180) & (alpha[..., 0] > 0.6)
+    near = ink.copy()
+    for shift in range(1, round(1.5 * scale) + 1):
+        near[:, shift:] |= ink[:, :-shift]
+        near[:, :-shift] |= ink[:, shift:]
+        near[shift:, :] |= ink[:-shift, :]
+        near[:-shift, :] |= ink[shift:, :]
+    across = np.abs(np.diff(luminance, axis=1))
+    across[near[:, 1:] | near[:, :-1]] = 0
+    down = np.abs(np.diff(luminance, axis=0))
+    down[near[1:, :] | near[:-1, :]] = 0
+    run = run_units * scale
+    return int(((across > threshold).sum(axis=0) >= run).sum()), int(((down > threshold).sum(axis=1) >= run).sum())
+
+
+def shipped_header_pictures():
+    """(name, path) of every header picture the game ships: the disc titles titles.json lists and the generated ones"""
+    import title_plate
+    listed = json.loads((TITLES / 'titles.json').read_text())['assets']
+    titles = [TITLES / (entry['name'] + '.png') for entry in listed if '__header_' in entry['name']]
+    return [(path.name, path) for path in titles + title_plate.header_pictures()]
+
+
+def test_every_header_picture_has_no_luminance_step_over_the_backdrop():
+    """Bug class: a header picture whose plate shows a visible edge over the menu backdrop: the DXT3 alpha terraces,
+    or the plate cut off hard at its bottom where it meets the title rule. Composited over mid-blue, no column or
+    row outside the lettering may hold a step of more than 1.5 levels along 8 units or more."""
+    np = need('numpy')
+    Image = need('PIL.Image')
+    import title_plate
+    pictures = shipped_header_pictures()
+    assert len(pictures) >= 50
+    for name, path in pictures:
+        image = np.asarray(Image.open(path).convert('RGBA')).astype(float)
+        columns, rows = luminance_steps(image, title_plate.header_scale(image))
+        assert (columns, rows) == (0, 0), f'{name}: {columns} columns and {rows} rows hold a luminance step'
+
+
 def test_every_header_picture_is_8_bit_rgba_not_a_palette():
     """Bug class: a plate stored with fewer levels than its soft edge needs (a palette or a low bit depth) bands once
     the engine uploads it (hud_hires.c reads 8-bit RGBA and uploads BGRA8, with no compression)."""

@@ -128,7 +128,10 @@ def draw_plate(shape: tuple, scale: int, measured) -> np.ndarray:
     if clip[2]:
         alpha = alpha * (xs < edges[2])[None, :]
     if clip[3]:
-        alpha = alpha * (ys < edges[3])[:, None]
+        # the cut fades out over BOTTOM_FADE pixels ending at the plate's edge (where the title rule sits), so the
+        # picture has no luminance step there
+        ramp = np.clip((edges[3] - ys) * scale / BOTTOM_FADE, 0, 1)
+        alpha = alpha * (ramp * ramp * (3 - 2 * ramp))[:, None]
     out[..., :3] = color
     out[..., 3] = alpha * 255
     return out
@@ -151,6 +154,9 @@ SHRINK = 0.98
 # where the lettering's ink starts, in map texels: the disc titles' (the port's set titles used to start 1.75 later)
 INK_LEFT = 29.75
 EDGE_ALPHA = 4
+# the pixels over which a plate's square-cut bottom fades out: its steepest step over a mid-blue backdrop is then
+# about a level of luminance
+BOTTOM_FADE = 48
 # a header picture is 64 units high (512 wide, 1024 for the longest)
 HEADER_UNITS = 64
 
