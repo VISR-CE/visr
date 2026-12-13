@@ -31,6 +31,9 @@ def title_assets_module():
     return title_assets
 
 SCALE = 4
+# edge_slope_kink above this means the plate edge has steps: a Gaussian edge measures about 0.02, the DXT3 terraces
+# blurred and enlarged 0.08 or more
+KINK_THRESHOLD = 0.06
 
 
 def png_size(path):
@@ -147,7 +150,7 @@ def test_title_plates_are_smooth_not_stepped():
         plate = plate_only(image, (0, 25, 47)) & (image[..., 3] > 0)
         assert plate.sum() >= 1000, f'{name}: no plate behind it'
         checked += 1
-        assert edge_slope_kink(image, scale=scale) < 0.06, f'{name}: its plate edge has steps'
+        assert edge_slope_kink(image, scale=scale) < KINK_THRESHOLD, f'{name}: its plate edge has steps'
     assert checked >= 20
 
 
@@ -175,10 +178,10 @@ def test_a_measured_plate_is_redrawn_from_dxt3_steps_without_them():
     stepped_picture = np.zeros((256, 768, 4), np.uint8)
     stepped_picture[..., :3] = (0, 25, 47)
     stepped_picture[..., 3] = np.repeat(np.repeat(image[..., 3], 4, axis=0), 4, axis=1)
-    assert edge_slope_kink(stepped_picture, 140) > 0.06  # the check sees steps where there are some
+    assert edge_slope_kink(stepped_picture, 140) > KINK_THRESHOLD  # the check sees steps where there are some
     smooth_picture = stepped_picture.copy()
     smooth_picture[..., 3] = np.round(drawn[..., 3])
-    assert edge_slope_kink(smooth_picture, 140) < 0.06
+    assert edge_slope_kink(smooth_picture, 140) < KINK_THRESHOLD
 
 
 def test_every_header_picture_the_menus_draw_has_its_plate_drawn_by_draw_plate():
@@ -203,7 +206,7 @@ def test_every_header_picture_the_menus_draw_has_its_plate_drawn_by_draw_plate()
             continue
         image = np.asarray(Image.open(path).convert('RGBA'))
         scale = title_plate.header_scale(image)
-        assert edge_slope_kink(image, scale=scale) < 0.06, f'{path.name}: its plate edge has steps'
+        assert edge_slope_kink(image, scale=scale) < KINK_THRESHOLD, f'{path.name}: its plate edge has steps'
         edges = max(image[0, :, 3].max(), image[:, 0, 3].max(), image[:, -1, 3].max())
         assert edges <= 4, f'{path.name}: its plate does not fade out inside the picture ({edges}/255)'
         if path in texts:
@@ -226,7 +229,7 @@ def test_header_picture_sets_the_text_over_a_drawn_plate_that_fades_out_inside_t
     for picture in (short, long):
         assert picture.shape == (256, 2048, 4)
         assert max(picture[0, :, 3].max(), picture[:, 0, 3].max(), picture[:, -1, 3].max()) <= 4
-        assert edge_slope_kink(picture) < 0.06
+        assert edge_slope_kink(picture) < KINK_THRESHOLD
     # the long title is set smaller to fit (its capitals are shorter), the short one at the standard size
     heights = []
     for picture in (short, long):
@@ -319,3 +322,28 @@ def test_port_titles_take_their_text_from_menu_titles():
     assert len(set(port_settings.PORT_TITLES)) == len(port_settings.PORT_TITLES)
     for name, text in port_settings.TITLES.items():
         assert menu_titles.VISR['xbox/' + name] == text, name
+
+
+def test_generated_header_pictures_regenerate_byte_identical():
+    """Bug class: a generated header PNG that no longer matches what tools/title_plate.py draws (an edit to the
+    drawing, or a Pillow text layout that differs from machine to machine), so the next regeneration silently
+    changes shipped pictures. Every text-set header must come out of header_picture identical to the committed one."""
+    np = need('numpy')
+    Image = need('PIL.Image')
+    import title_plate
+    texts = {path: text for path, text in title_plate.header_texts().items() if text is not None}
+    assert len(texts) == 33
+    for path, text in texts.items():
+        committed = np.asarray(Image.open(path).convert('RGBA'))
+        drawn = title_plate.header_picture(text)
+        assert drawn.shape == committed.shape and np.array_equal(drawn, committed), f'{path.name}: differs from {text!r} redrawn'
+
+
+def test_every_header_asset_is_shipped_and_no_header_svg_is_left():
+    """Bug class: a header picture left behind when its screen changed: a disc-title PNG that titles.json no longer
+    lists (never embedded, so it rots unseen), or a header SVG under port_svg that nothing draws any more."""
+    listed = {entry['name'] for entry in json.loads((TITLES / 'titles.json').read_text())['assets']}
+    orphans = sorted(path.name for path in TITLES.glob('*__header_*.png') if path.stem not in listed)
+    assert orphans == [], f'header PNGs titles.json does not list: {orphans}'
+    svgs = sorted(str(path.relative_to(MENUS)) for path in (MENUS / 'port_svg').rglob('header_*.svg'))
+    assert svgs == [], f'header SVGs nothing draws: {svgs}'

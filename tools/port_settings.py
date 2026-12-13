@@ -972,8 +972,9 @@ def pause_box_svg(piece: str, height: int) -> str:
     return "\n".join(lines)
 
 
-# where the PC headers' text is (units of their 512x64), and its colour
-TITLE_LEFT, TITLE_TOP, TITLE_CAP = 30.68, 33.5, 21.5
+# where the headers' capitals stand (units of their 512x64: top and height; tools/title_plate.py INK_LEFT places
+# them across), and their color
+TITLE_TOP, TITLE_CAP = 33.5, 21.5
 TITLE_COLOR = (0x29, 0x95, 0xFD, 255)
 
 

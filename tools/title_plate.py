@@ -211,12 +211,14 @@ def header_picture(text: str, scale: int = 4) -> np.ndarray:
     from PIL import ImageFont
 
     face = ROOT / "port/assets/fonts/OpenCE-Regular.ttf"
-    probe = ImageFont.truetype(str(face), 1000)
+    # BASIC layout, not Raqm: the same letters on every machine, whichever text library Pillow was built with
+    probe = ImageFont.truetype(str(face), 1000, layout_engine=ImageFont.Layout.BASIC)
     _, h_top, _, h_bottom = probe.getbbox("H")
     shape = (HEADER_UNITS * scale, 512 * scale)
     cap = port_settings.TITLE_CAP
     while True:
-        font = ImageFont.truetype(str(face), round(cap * scale * 1000 / (h_bottom - h_top)))
+        font = ImageFont.truetype(str(face), round(cap * scale * 1000 / (h_bottom - h_top)),
+                                  layout_engine=ImageFont.Layout.BASIC)
         letters = set_lettering(text, font, scale, shape)
         coverage = letters[..., 3] / 255
         plate = draw_plate(shape, scale, plate_for_lettering(lettering_extent(coverage, scale), shape[1] / scale))
