@@ -1454,13 +1454,6 @@ boolean ui_widget_port_focus_passes_over(
 	struct widget_instance *widget);
 boolean ui_widget_port_focus_is_selected_tab(
 	struct widget_instance *widget);
-/* port: a chip row's member that a controller's or a keyboard's left and right pass over (a dead group's tab), and
-whether the focus ends on a tab already selected in its group, whose A does nothing (menu_functions.c, the rules
-halo_ui_chip_row.h's) */
-boolean ui_widget_port_focus_passes_over(
-	struct widget_instance *widget);
-boolean ui_widget_port_focus_is_selected_tab(
-	struct widget_instance *widget);
 /* port: a disabled row (grayed INTERNET or SPLIT SCREEN) refuses an activation (menu_functions.c) */
 boolean ui_widget_port_disabled_row_activation(
 	struct widget_instance const *widget,
