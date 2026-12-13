@@ -280,11 +280,10 @@ extern int platform_text_field_result(char *text, int size);
 static boolean virtual_keyboard_system;
 
 /* port: a menu text field (menu_functions.c, text_field_start) borrows the
-letter grid on controller and mouse: its title names the field in place of the
-backdrop's ENTER NAME, and DONE hands the text to the field instead of saving a
-profile name. These live outside virtual_keyboard_globals, whose layout is the
-Xbox's. */
-static wchar_t const *virtual_keyboard_field_title;
+letter grid on controller and mouse: it shows the field's own caption, and DONE
+hands the text to the field instead of saving a profile name. These live
+outside virtual_keyboard_globals, whose layout is the Xbox's. */
+static wchar_t const *virtual_keyboard_field_caption;
 static void (*virtual_keyboard_field_saved)(wchar_t const *text);
 static void (*virtual_keyboard_field_canceled)(void);
 
@@ -482,7 +481,7 @@ void virtual_keyboard_dispose(
 	{
 		void (*canceled)(void) = virtual_keyboard_field_saved ? virtual_keyboard_field_canceled : NULL;
 
-		virtual_keyboard_field_title = NULL;
+		virtual_keyboard_field_caption = NULL;
 		virtual_keyboard_field_saved = NULL;
 		virtual_keyboard_field_canceled = NULL;
 		if (canceled)
@@ -550,14 +549,13 @@ boolean virtual_keyboard_launch(
 	return result;
 }
 
-/* port: the letter grid for a menu text field: title names the field (the
-caller's catalog label; NULL keeps the backdrop's ENTER NAME);
+/* port: the letter grid for a menu text field: caption names the field;
 saved receives the text when DONE is chosen (none of the profile name checks
 apply), canceled runs when it is backed out of or closed. */
 boolean virtual_keyboard_launch_field(
 	wchar_t *text_buffer,
 	word buffer_size,
-	wchar_t const *title,
+	wchar_t const *caption,
 	void (*saved)(wchar_t const *text),
 	void (*canceled)(void))
 {
@@ -565,13 +563,13 @@ boolean virtual_keyboard_launch_field(
 
 	if (virtual_keyboard_globals.active || !saved)
 		return FALSE;
-	virtual_keyboard_field_title = title && title[0] ? title : NULL;
+	virtual_keyboard_field_caption = caption;
 	virtual_keyboard_field_saved = saved;
 	virtual_keyboard_field_canceled = canceled;
 	result = virtual_keyboard_launch(text_buffer, buffer_size, FIRST_VIRTUAL_KEYBOARD_CAPTION_STRING_INDEX);
 	if (!result)
 	{
-		virtual_keyboard_field_title = NULL;
+		virtual_keyboard_field_caption = NULL;
 		virtual_keyboard_field_saved = NULL;
 		virtual_keyboard_field_canceled = NULL;
 	}
@@ -690,7 +688,7 @@ static boolean virtual_keyboard_cancel(
 	{
 		void (*canceled)(void) = virtual_keyboard_field_canceled;
 
-		virtual_keyboard_field_title = NULL;
+		virtual_keyboard_field_caption = NULL;
 		virtual_keyboard_field_saved = NULL;
 		virtual_keyboard_field_canceled = NULL;
 		if (canceled)
@@ -754,18 +752,8 @@ static wchar_t virtual_keyboard_get_current_character(
 }
 
 #ifdef HALO_IOS
-/* where a field's title is drawn: the backdrop's ENTER NAME lettering box
-(cut away by virtual_keyboard_draw_background), to the plate's end */
-static rectangle2d const virtual_keyboard_title_bounds = {42,65,69,327};
-
-static void virtual_keyboard_draw_background(struct bitmap_data *bitmap, rectangle2d *bounds, char const *name,
-	boolean titled)
+static void virtual_keyboard_draw_background(struct bitmap_data *bitmap, rectangle2d *bounds, char const *name)
 {
-	/* the backdrop's baked ENTER NAME lettering, and an empty run of the plate
-	behind it (each plate row is one color across it) that fills the
-	lettering's box when a field's title replaces it */
-	static rectangle2d const title_lettering = {42,62,69,278};
-	static rectangle2d const title_plate = {42,282,69,290};
 	if (!name || strcmp(name, "ui\\bkd_virtual_keyboard"))
 	{
 		draw_bitmap_in_rect(bitmap, bounds, bounds, NULL, 0xffffffff, NULL, FALSE);
@@ -782,42 +770,16 @@ static void virtual_keyboard_draw_background(struct bitmap_data *bitmap, rectang
 		if (replaced[index] && controller_glyph_hidden(virtual_keyboard_glyph_player, button))
 			cells[index].x1 += 16;
 	}
-	if (replaced[0] || replaced[1] || titled)
+	if (replaced[0] || replaced[1])
 	{
-		/* the backdrop in strips around what is drawn over it: the replaced
-		legend cells and, under a field's title, the baked lettering */
-		rectangle2d strips[8];
-		int count = 0;
-		if (titled)
-		{
-			rectangle2d const *box = &title_lettering;
-			rectangle2d top[4] = {{0,0,0,640}, {0,0,0,0}, {0,0,0,640}, {0,0,0,640}};
-			top[0].y1 = box->y0;
-			top[1].y0 = top[2].y0 = box->y0;
-			top[1].y1 = top[2].y1 = box->y1;
-			top[1].x1 = box->x0;
-			top[2].x0 = box->x1;
-			top[3].y0 = box->y1;
-			top[3].y1 = 414;
-			for (index = 0; index < 4; index++)
-				strips[count++] = top[index];
-		}
-		else strips[count++] = (rectangle2d){0,0,414,640};
-		strips[count++] = (rectangle2d){440,0,480,640};
-		{
-			rectangle2d band[3] = {{414,0,440,371}, {414,392,440,472}, {414,493,440,640}};
-			band[1].x0 = cells[0].x1;
-			band[2].x0 = cells[1].x1;
-			if (!replaced[0]) band[0].x1 = cells[0].x1;
-			if (!replaced[1]) band[1].x1 = cells[1].x1;
-			for (index = 0; index < 3; index++)
-				strips[count++] = band[index];
-		}
-		for (index = 0; index < count; index++)
+		rectangle2d strips[5] = {{0,0,414,640}, {440,0,480,640},
+			{414,0,440,371}, {414,392,440,472}, {414,493,440,640}};
+		strips[3].x0 = cells[0].x1;
+		strips[4].x0 = cells[1].x1;
+		if (!replaced[0]) strips[2].x1 = cells[0].x1;
+		if (!replaced[1]) strips[3].x1 = cells[1].x1;
+		for (index = 0; index < 5; index++)
 			controller_glyph_blit(bitmap, bounds, bounds, &strips[index], 0xffffffff, _controller_glyph_blend_menu);
-		if (titled)
-			controller_glyph_blit(bitmap, &title_lettering, &title_plate, NULL,
-				0xffffffff, _controller_glyph_blend_menu);
 		for (index = 0; index < 2; index++)
 		{
 			if (!replaced[index]) continue;
@@ -880,39 +842,22 @@ static void virtual_keyboard_render_internal(
 		The 410..444 legend band is uniform translucent black; sample an
 		empty part to retain that opacity behind each replacement. */
 		virtual_keyboard_draw_background(bitmap, &bounds,
-			tag_get_name(virtual_keyboard_globals.keyboard->background_bitmap_tag.index),
-			virtual_keyboard_field_title != NULL);
+			tag_get_name(virtual_keyboard_globals.keyboard->background_bitmap_tag.index));
 #else
 		draw_bitmap_in_rect(bitmap, &bounds, &bounds, NULL, 0xffffffff, NULL, FALSE);
 #endif
 	}
 
-#ifdef HALO_IOS
-	/* port: a field's title, in the backdrop title's blue, where the baked
-	ENTER NAME was cut away (virtual_keyboard_draw_background); the caption
-	line under it would only repeat it, so it stays empty */
-	if (virtual_keyboard_field_title)
-	{
-		real_argb_color title_color;
-		rectangle2d bounds = virtual_keyboard_title_bounds;
-
-		title_color.alpha = 1.0f;
-		title_color.red = 41.0f / 255.0f;
-		title_color.green = 149.0f / 255.0f;
-		title_color.blue = 1.0f;
-		draw_string_set_draw_mode(virtual_keyboard_globals.keyboard->font_tag.index, NONE, 0, 0, &title_color);
-		rasterizer_draw_unicode_string(&bounds, &bounds, NULL, 0, virtual_keyboard_field_title);
-	}
-	else
-#endif
-	if (virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index != NONE)
+	draw_string_set_draw_mode(virtual_keyboard_globals.keyboard->font_tag.index, NONE, 0, 0, &caption_color);
+	if (virtual_keyboard_field_caption ||
+		virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index != NONE)
 	{
 		rectangle2d bounds;
-		wchar_t const *caption = unicode_string_list_get_string(
-			virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index,
-			virtual_keyboard_globals.caption_index);
+		wchar_t const *caption = virtual_keyboard_field_caption ? virtual_keyboard_field_caption :
+			unicode_string_list_get_string(
+				virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index,
+				virtual_keyboard_globals.caption_index);
 
-		draw_string_set_draw_mode(virtual_keyboard_globals.keyboard->font_tag.index, NONE, 0, 0, &caption_color);
 		bounds.y0 = 78;
 		bounds.x0 = 114;
 		bounds.y1 = 110;
@@ -1247,7 +1192,7 @@ static boolean virtual_keyboard_select(
 		{
 			void (*saved)(wchar_t const *text) = virtual_keyboard_field_saved;
 
-			virtual_keyboard_field_title = NULL;
+			virtual_keyboard_field_caption = NULL;
 			virtual_keyboard_field_saved = NULL;
 			virtual_keyboard_field_canceled = NULL;
 			virtual_keyboard_globals.last_exit_saved_text = TRUE;
