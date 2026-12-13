@@ -54,16 +54,16 @@ def test_one_decision_drives_the_menu_and_the_release():
         body)
     assert len(opens) == 1
     assert len(re.findall(r"ui_popup_open\s*=\s*TRUE", body[body.index(opens[0]):])) >= 1
-    release = re.search(r"ui_hold_outcome\s*\(\s*FALSE\s*,\s*ui_hold_grows\s*,\s*ui_hold_down_ms\s*\)\s*==\s*"
-        r"_ui_hold_release_nothing\s*\)\s*\{(.*?)\}", body, re.S)
-    assert release, "the release does not ask ui_hold_outcome"
-    assert re.search(r"pointer\.left_clicks\s*=\s*0", release.group(1))
-    assert re.search(r"ui_mouse_click_pending\s*=\s*FALSE", release.group(1))
+    assert re.search(r"ui_hold_outcome\s*\(\s*FALSE\s*,\s*ui_hold_grows\s*,\s*ui_hold_down_ms\s*\)\s*==\s*"
+        r"_ui_hold_release_nothing\s*\)", body), "the release does not ask ui_hold_outcome"
+    release = source.block_in(body, "_ui_hold_release_nothing", "ui_widgets_process_mouse")
+    assert re.search(r"pointer\.left_clicks\s*=\s*0", release)
+    assert re.search(r"ui_mouse_click_pending\s*=\s*FALSE", release)
     # the held time is kept while the finger is down, from the hold's start
     assert re.search(r"ui_hold_down_ms\s*=\s*elapsed\s*;", body)
     assert re.search(r"ui_hold_start_ms\s*=\s*now\s*;\s*ui_hold_down_ms\s*=\s*0\s*;", body)
     # the release check runs before the tap dispatch reads the pending click
-    assert body.index(release.group(0)) < body.rindex("ui_mouse_click_pending")
+    assert body.index(release) < body.rindex("ui_mouse_click_pending")
 
 
 def test_hold_outcome_for_every_press():
