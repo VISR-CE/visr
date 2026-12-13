@@ -259,7 +259,7 @@ def test_the_thread_browses_announces_and_withdraws(worker, server):
     def form(letter, players):
         return (f"invite={invite[letter]}&name=Checked%20game&map=bloodgulch&engine=2&players={players}"
                 "&maximum_players=16&open=1&version=29&teams=0&delta=0"
-                "&platform_key=0000000000000000&arch=&build=&capabilities=00000000")
+                "&platform_key=0000000000000000&arch=&build=&capabilities=00000000&roster=")
 
     # (the games are asked for again every 15 seconds, and when internet play comes back on)
     assert requests[0] == ("GET", "/v1/games", "")
