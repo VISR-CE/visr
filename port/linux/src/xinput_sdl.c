@@ -1878,6 +1878,12 @@ int halo_menu_text_system(void)
 	return halo_glyph_input_text_system(glyph_input_shown(NULL));
 }
 
+/* The name grid's hand-off to the system's keyboard, read off the same shown record: a finger only. */
+int halo_menu_text_touch(void)
+{
+	return halo_glyph_input_text_touch(glyph_input_shown(NULL));
+}
+
 /* Controller prompts share input's port assignment; keyboard actions retain
 semantic identity because reload and action have independent bindings. */
 int halo_controller_glyph_request(short player, short semantic, short physical, char *label, unsigned int size)

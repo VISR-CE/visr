@@ -93,7 +93,11 @@ int platform_text_system(void)
 
 int platform_text_touch(void)
 {
-	return host_menu_touch();
+	int halo_menu_text_touch(void);
+
+	/* the menus' current input decides, like platform_text_system: a finger gets the system's keyboard over the name
+	grid, a controller, a mouse or a keyboard keeps the grid (a keyboard types into it) */
+	return halo_menu_text_touch();
 }
 
 void halo_host_text_input(int on, const char *title, const char *text, int masked)

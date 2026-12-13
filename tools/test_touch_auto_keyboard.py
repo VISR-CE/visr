@@ -166,6 +166,39 @@ int main(void) {
 ''')
 
 
+TEXT_ENTRY_PREDICATES = ("platform_text_system", "platform_text_touch")
+
+
+def test_no_text_entry_predicate_reads_the_attached_devices():
+    """Every guest predicate that picks a text entry (the system's keyboard or the letter grid) reads the menus' shown
+    input, never whether a keyboard is attached or the pointer was last a finger (host_menu_keyboard,
+    host_menu_touch): those disagree with the legend the player sees."""
+    source = "port/runtime/guest/runtime/guest_sdl.c"
+    text = open(source).read()
+    found = set(re.findall(r"^int (platform_text_\w+)\(void\)", text, re.MULTILINE))
+    assert found >= set(TEXT_ENTRY_PREDICATES), found
+    for name in sorted(found):
+        body = probe_source.function(source, name)
+        assert "host_menu_keyboard" not in body and "host_menu_touch" not in body, name
+
+
+def test_name_grid_hands_off_to_a_finger_only(tmp_path):
+    """The profile and game type name grid opens the system's keyboard only when the menus' input is a finger; a
+    keyboard types into the grid, a controller or a mouse keeps it."""
+    body = probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_touch")
+    run_probe(tmp_path, r'''
+#include <assert.h>
+static int menu_touch;
+int halo_menu_text_touch(void) { return menu_touch; }
+''' + body + r'''
+int main(void) {
+    for (menu_touch = 0; menu_touch <= 1; menu_touch++)
+        assert(platform_text_touch() == menu_touch);
+    return 0;
+}
+''')
+
+
 def test_host_retries_presentation_and_restarts_between_fields(tmp_path):
     update = probe_source.function("port/ios/host/host_sdl.c", "text_input_update")
     run_probe(tmp_path, r'''
