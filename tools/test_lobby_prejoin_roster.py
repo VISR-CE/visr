@@ -129,3 +129,52 @@ def test_fake_prejoin_lobby_stays_a_development_fixture():
         assert 0 < players <= 16, (name, players)
         for player in table.split("\"")[1::2]:
             assert 0 < len(player) <= 11, (name, player)
+
+
+def test_one_opener_for_the_prejoin_lobby():
+    """Only `prejoin_open_or_join` opens the pre-join lobby, so the rule it keeps (players known, or a direct join)
+    holds for every way in: the browser, the fake games and Direct Link all go through it."""
+    text = probe_source.mask(probe_source.read(MENU_FUNCTIONS), strings=False)
+    users = [name for name, _, brace, end in probe_source.definitions(text, "menu_functions.c")
+             if "PREVIEW_NAME" in text[brace:end]]
+    assert users == ["prejoin_open_or_join"], users
+    # nothing else names the screen: no other C source, and no menu XML opens it
+    screen = "lobby\\\\preview_screen"
+    for path in (ROOT / "port").rglob("*.[chm]"):
+        source = probe_source.mask(path.read_text(errors="replace"), strings=False)
+        if path != MENU_FUNCTIONS:
+            assert screen not in source and "PREVIEW_NAME" not in source, path
+    assert text.count(screen) == 1  # the define
+    for path in (ROOT / "port/assets/menus").rglob("*.xml"):
+        assert "lobby/preview_screen\"" not in path.read_text().replace('name="xbox/main_menu/multiplayer_type_select'
+                                                                           '/lobby/preview_screen"', ""), path
+
+
+def test_prejoin_lobby_runs_only_its_own_commands():
+    """Every click target reachable from the pre-join lobby (its widgets, their children, and the lobby roster widgets
+    it shares) runs nothing of the joined lobby's: a game not yet joined has no team to switch, no invite and no
+    leave. The class: a widget shared between the two screens carrying a joined-lobby action."""
+    import xml.etree.ElementTree as ET
+
+    tree = ET.parse(ROOT / "port/assets/menus/xbox/main_menu.multiplayer_type_select.lobby.xml")
+    widgets = {element.get("name"): element for element in tree.iter("widget")}
+    preview = [name for name in widgets if name.endswith("/preview_screen")]
+    assert len(preview) == 1, preview
+    seen, pending, runs = set(), list(preview), []
+    while pending:
+        name = pending.pop()
+        if name in seen or name not in widgets:
+            continue
+        seen.add(name)
+        element = widgets[name]
+        # (the screen's own "created" reset, port lobby open, is shared on purpose: it is not a click target)
+        runs += [(name, on.get("run")) for on in element.iter("on") if on.get("run") and on.get("event") != "created"]
+        runs += [(name, item.get("run")) for item in element.iter() if item.tag != "on" and item.get("run")]
+        pending += [entry.get("widget") for entry in element.iter("child")]
+    assert len(seen) > 20, len(seen)  # the roster panels and entries are reached, not only the screen
+    joined = [(name, run) for name, run in runs
+              if run.startswith("port lobby") and not run.startswith("port lobby preview")]
+    assert not joined, joined
+    # the switch targets stay in the joined lobby
+    assert any(run == "port lobby team left" for _, run in
+               ((w, on.get("run")) for w in widgets.values() for on in w.iter("on")))

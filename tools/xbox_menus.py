@@ -2010,13 +2010,17 @@ def lobby_layout(root):
         roster.append((name, x, y))
         child(lobby_list, name, x=x, y=y)
 
-    # the panels: clicking the other team's panel switches team (mouse and touch)
+    # the panels, shared with the pre-join lobby; the team switch (clicking the other team's panel, mouse and touch) is
+    # a separate bitmapless target over each panel in the lobby alone, for a game not yet joined has no team to switch
     for team, x, square in (('red', g.K12_RED_X, 'square_red'), ('blue', g.K12_BLUE_X, 'square_blue')):
         panel = base + f'/lobby_{team}_panel'
         place(panel, x=x, y=g.K12_PANEL_TOP)
         element = widget(root, panel, width=g.K12_TEAM_WIDTH, height=g.K12_PANEL_HEIGHT,
                          bitmap='xbox/lobby/team_panel')
-        ET.SubElement(element, 'on', event='left_mouse', run='port lobby team ' + ('left' if team == 'red' else 'right'))
+        switch = base + f'/lobby_{team}_switch'
+        child(lobby_list, switch, x=x, y=g.K12_PANEL_TOP)
+        target = widget(root, switch, width=g.K12_TEAM_WIDTH, height=g.K12_PANEL_HEIGHT)
+        ET.SubElement(target, 'on', event='left_mouse', run='port lobby team ' + ('left' if team == 'red' else 'right'))
         square_top = (g.K12_HEADER_HEIGHT - g.K12_SQUARE) // 2
         child(element, base + f'/lobby_{team}_square', x=g.K12_SQUARE_INSET, y=square_top)
         widget(root, base + f'/lobby_{team}_square', width=g.K12_SQUARE, height=g.K12_SQUARE,

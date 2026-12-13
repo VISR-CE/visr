@@ -469,6 +469,9 @@ static void stop_listing(void)
 
 	lobby.listed = 0;
 	lobby.republish_wanted = 0;
+	/* (a game no longer listed keeps no names: listed again, it announces only the roster given after) */
+	lobby.roster_count = 0;
+	memset(lobby.roster, 0, sizeof(lobby.roster));
 	p2p_signal_lobby_publish(tombstone, size, 1);
 	p2p_signal_lobby_topics(0, lobby.browsing);
 	platform_log("Internet play: the game is no longer listed in the server browser");

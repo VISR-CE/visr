@@ -271,6 +271,18 @@ int main(void)
                     assert(!previews && joins==1);
             }
         ready_found=NULL;
+        /* Direct Link names no players (no roster at all): a game under way is joined at once */
+        reset(_multiplayer_mode_direct_link);
+        ready_game=(struct advertised_game){.live=1, .open=1, .valid=1};
+        deleted=0;
+        assert(prejoin_open_or_join(&screen,0,&ready_game,NULL,0,&deleted));
+        assert(!previews && joins==1);
+        /* a roster that is known but holds no one: joined at once too */
+        reset(_multiplayer_mode_server_browser);
+        ready_game=(struct advertised_game){.live=1, .open=1, .valid=1};
+        deleted=0;
+        assert(prejoin_open_or_join(&screen,0,&ready_game,lobby_browser.roster,0,&deleted));
+        assert(!previews && joins==1);
     }
     puts("join warning: row/Join, confirm once, cancel, capacity, password order, stale/reordered games, pre-join only with players, Direct Link, Xbox screen without JOIN, FILTERS round trip passed");
 }

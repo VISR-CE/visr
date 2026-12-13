@@ -5,6 +5,7 @@
 #include "halo_network_join.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define INVITE_A "567f7f1ccc06b6e1f15ba7477f947f9e71d231a69db193503a02d1684e47269a"
@@ -66,10 +67,18 @@ static void roster_checks(void)
 	assert(parse(text, games, 4) == 1);
 	assert(games[0].roster_count == DELTA_MAXIMUM_ROSTER && games[0].players == 40);
 	assert(!strcmp(games[0].roster[DELTA_MAXIMUM_ROSTER - 1].name, "p15"));
-	/* cut off anywhere, it is never read */
+	/* cut off anywhere, it is never read: each prefix sits in a buffer of exactly its length, so a read past the
+	end is caught by the address sanitizer */
 	length = (int)strlen(text);
 	for (index = 0; index < length; index++)
-		assert(delta_parse_games(text, index, games, 4) == -1);
+	{
+		char *prefix = malloc(index ? (size_t)index : 1);
+
+		assert(prefix);
+		memcpy(prefix, text, (size_t)index);
+		assert(delta_parse_games(prefix, index, games, 4) == -1);
+		free(prefix);
+	}
 	/* a roster that is not an array is skipped and the game kept, its roster unknown */
 	assert(parse("{\"games\":[{\"invite\":\"" INVITE_A "\",\"name\":\"g\",\"map\":\"m\",\"version\":29,"
 		"\"roster\":\"a:b\"}]}", games, 4) == 1 && !games[0].roster_known);

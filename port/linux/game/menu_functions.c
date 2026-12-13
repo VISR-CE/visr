@@ -7103,6 +7103,9 @@ static void lobby_roster_draw(struct widget_instance *list, struct lobby_roster_
 	lobby_scroll_cap = cap;
 	visible_set(named(list, "lobby_red_panel", 0), teams);
 	visible_set(named(list, "lobby_blue_panel", 0), teams);
+	/* (the team switch targets, the lobby's alone: the pre-join lobby has none) */
+	visible_set(named(list, "lobby_red_switch", 0), teams);
+	visible_set(named(list, "lobby_blue_switch", 0), teams);
 	visible_set(named(list, "lobby_ffa_panel", 0), !teams);
 	if (teams)
 	{
@@ -7208,7 +7211,8 @@ static void lobby_update(struct widget_instance *list)
 	char code[16];
 	short index;
 	static char const *const game_widgets[] = { "lobby_strip", "lobby_name", "lobby_mode", "lobby_rules",
-		"lobby_map_pic", "replay_level_right_pic", "lobby_red_panel", "lobby_blue_panel", "lobby_ffa_panel" };
+		"lobby_map_pic", "replay_level_right_pic", "lobby_red_panel", "lobby_blue_panel", "lobby_ffa_panel",
+		"lobby_red_switch", "lobby_blue_switch" };
 
 	lobby_player_count = 0;
 	for (index = 0; ready && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
