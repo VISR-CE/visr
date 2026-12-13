@@ -2,7 +2,9 @@
 with magenta first must come back holding the picture, for every path a frame can take with no turn and no move (the
 plain copy, a menu's picture with no re-aim, the per-pixel re-aim, the searched move and the grid mesh), and holding the
 picture's middle stretched over it with overscan. A final pass that draws nothing leaves the target cleared and nothing
-else, which is what put a solid color on screen. Skips itself where there is no Metal device. */
+else, which is what put a solid color on screen. Text and panels drawn after host_turn_warp_before_hud (in the finished
+picture and the full copy, not in the bare one) must come out where they were drawn, over the re-aimed scene, including
+on the top and bottom rows. Skips itself where there is no Metal device. */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <assert.h>
@@ -13,9 +15,21 @@ else, which is what put a solid color on screen. Skips itself where there is no 
 
 enum { WIDTH = 96, HEIGHT = 64 };
 
+/* what is drawn after host_turn_warp_before_hud: a strip of text on the top rows, one on the bottom rows and a line of
+letters across the middle */
+static int marked(int x, int y)
+{
+	return (y < 2 && x >= 10 && x < 40) || (y >= HEIGHT - 2 && x >= 50 && x < 80) ||
+		(y >= 30 && y < 34 && x >= 20 && x < 70 && x % 3 != 0);
+}
+
+enum under { PATTERN, BLACK, GRAY };
+enum mark { NO_MARKS, WHITE_MARKS, BLACK_MARKS };
+
 /* the picture: red rises left to right and green top to bottom, one step a pixel, so a linear sample at any place
-reads that place back; blue is a checker, which a stretched or garbled frame does not keep */
-static id<MTLTexture> make_picture(id<MTLDevice> device)
+reads that place back; blue is a checker, which a stretched or garbled frame does not keep. UNDER BLACK or GRAY is a
+plain color instead; MARKS draws white text or a black panel over it where marked() */
+static id<MTLTexture> make_image(id<MTLDevice> device, enum under under, enum mark marks)
 {
 	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
 		width:WIDTH height:HEIGHT mipmapped:NO];
@@ -34,6 +48,10 @@ static id<MTLTexture> make_picture(id<MTLDevice> device)
 			p[0] = (x + 0.5f) / WIDTH;
 			p[1] = (y + 0.5f) / HEIGHT;
 			p[2] = ((x / 8 + y / 8) & 1) ? 0.75f : 0.25f;
+			if (under != PATTERN)
+				p[0] = p[1] = p[2] = under == GRAY ? 0.5f : 0.0f;
+			if (marks != NO_MARKS && marked(x, y))
+				p[0] = p[1] = p[2] = marks == WHITE_MARKS ? 1.0f : 0.0f;
 			p[3] = 1.0f;
 		}
 	[picture replaceRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT) mipmapLevel:0 withBytes:pixels
@@ -109,7 +127,7 @@ static void expected(int x, int y, float overscan, float cw, float ch, float rgb
 	rgb[2] = ((cx / 8 + cy / 8) & 1) ? 0.75f : 0.25f;
 }
 
-static int check(const char *name, id<MTLTexture> target, float overscan, float cw, float ch)
+static int check(const char *name, id<MTLTexture> target, float overscan, float cw, float ch, enum mark marks)
 {
 	uint8_t *pixels = malloc(WIDTH * HEIGHT * 4);
 	int x, y, bad = 0, magenta = 0;
@@ -125,6 +143,22 @@ static int check(const char *name, id<MTLTexture> target, float overscan, float 
 
 			if (p[0] == 255 && p[1] == 0 && p[2] == 255)
 				magenta++;
+			/* (what was drawn after before_hud is shown where it was drawn, whatever the scene under it does) */
+			if (marks != NO_MARKS && marked(x, y))
+			{
+				float want_mark = marks == WHITE_MARKS ? 1.0f : 0.0f;
+
+				for (c = 0; c < 3; c++)
+				{
+					off = fabsf(got[c] - want_mark);
+					worst = fmaxf(worst, off);
+					if (off > 3.0f / 255.0f)
+						bad++;
+				}
+				if (p[3] != 255)
+					bad++;
+				continue;
+			}
 			expected(x, y, overscan, cw, ch, want);
 			for (c = 0; c < 2; c++)
 			{
@@ -146,8 +180,8 @@ static int check(const char *name, id<MTLTexture> target, float overscan, float 
 				bad++;
 		}
 	free(pixels);
-	printf("turn-warp-encode-probe: %-24s overscan %.2f: %d bad, %d magenta, worst %.4f\n", name, overscan, bad,
-		magenta, worst);
+	printf("turn-warp-encode-probe: %-24s %-12s overscan %.2f: %d bad, %d magenta, worst %.4f\n", name,
+		marks == WHITE_MARKS ? "white text" : marks == BLACK_MARKS ? "black panel" : "", overscan, bad, magenta, worst);
 	return bad == 0 && magenta == 0;
 }
 
@@ -163,6 +197,8 @@ int main(void)
 		NSError *error = nil;
 		struct turn_warp_gpu gpu = { 0 };
 		id<MTLTexture> picture, stencil, depth;
+		/* per kind of mark: the finished picture, the bare copy (before_hud) and the full copy (after the HUD) */
+		id<MTLTexture> finished[3], bare[3], full[3];
 		struct
 		{
 			const char *name;
@@ -216,35 +252,48 @@ int main(void)
 		gpu.mesh_cell = 8;
 		assert(gpu.pipeline && gpu.mesh_pipeline && gpu.mesh_nearest);
 
-		picture = make_picture(device);
+		picture = make_image(device, PATTERN, NO_MARKS);
+		finished[NO_MARKS] = bare[NO_MARKS] = full[NO_MARKS] = picture;
+		/* text adds light: the bare copy black, the full copy black with the text */
+		finished[WHITE_MARKS] = make_image(device, PATTERN, WHITE_MARKS);
+		bare[WHITE_MARKS] = make_image(device, BLACK, NO_MARKS);
+		full[WHITE_MARKS] = make_image(device, BLACK, WHITE_MARKS);
+		/* a panel darkens: the full copy darker than the bare one where it is drawn */
+		finished[BLACK_MARKS] = make_image(device, PATTERN, BLACK_MARKS);
+		bare[BLACK_MARKS] = make_image(device, GRAY, NO_MARKS);
+		full[BLACK_MARKS] = make_image(device, GRAY, BLACK_MARKS);
 		stencil = make_stencil(device);
 		/* stored 0.5 with p22 0, p32 1: every surface 2 units away */
 		depth = make_depth(device, queue, 0.5);
-		for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+		for (i = 0; i < 3 * sizeof(cases) / sizeof(cases[0]); i++)
 		{
+			enum mark marks = (enum mark)(i / (sizeof(cases) / sizeof(cases[0])));
+			size_t k = i % (sizeof(cases) / sizeof(cases[0]));
 			struct turn_warp_parameters parameters = { 0 };
 			id<MTLTexture> target = make_target(device);
 			id<MTLCommandBuffer> commands = [queue commandBuffer];
 
 			parameters.turn = matrix_identity_float3x3;
 			parameters.tangents = simd_make_float2(1.0f, 0.75f);
-			parameters.content = simd_make_float2(cases[i].content, cases[i].content);
+			parameters.content = simd_make_float2(cases[k].content, cases[k].content);
 			/* (as the presenter sets it: the drawn rows, as a part of the drawn height) */
-			parameters.drawn = simd_make_float2(0.998f, 0.998f * cases[i].tall / cases[i].overscan);
-			parameters.overscan = cases[i].overscan;
-			parameters.scene = cases[i].scene;
-			parameters.reaim = cases[i].reaim;
-			parameters.moved = cases[i].moved;
-			parameters.mesh = cases[i].mesh;
+			parameters.drawn = simd_make_float2(0.998f, 0.998f * cases[k].tall / cases[k].overscan);
+			parameters.overscan = cases[k].overscan;
+			parameters.scene = cases[k].scene;
+			parameters.reaim = cases[k].reaim;
+			parameters.moved = cases[k].moved;
+			parameters.mesh = cases[k].mesh;
 			parameters.p22 = 0.0f;
 			parameters.p32 = 1.0f;
 			/* the plain copy shows the whole picture; only the re-aim crops the overscan */
-			turn_warp_encode(&gpu, commands, target, parameters, picture, picture, stencil, picture, depth, picture);
+			turn_warp_encode(&gpu, commands, target, parameters, finished[marks], picture, stencil, bare[marks], depth,
+				full[marks]);
 			[commands commit];
 			[commands waitUntilCompleted];
 			assert(commands.status == MTLCommandBufferStatusCompleted);
-			ok &= cases[i].reaim ? check(cases[i].name, target, cases[i].overscan, cases[i].content, cases[i].content) :
-				check(cases[i].name, target, 1.0f, 1.0f, 1.0f);
+			ok &= cases[k].reaim ?
+				check(cases[k].name, target, cases[k].overscan, cases[k].content, cases[k].content, marks) :
+				check(cases[k].name, target, 1.0f, 1.0f, 1.0f, marks);
 		}
 		if (!ok)
 		{
