@@ -142,7 +142,7 @@ int main(void) {
 ''')
 
 
-def test_auto_open_keeps_tv_and_hardware_entry(tmp_path):
+def test_system_keyboard_keeps_tv_and_hardware_entry(tmp_path):
     source = "port/runtime/guest/runtime/guest_sdl.c"
     run_probe(tmp_path, r'''
 #include <assert.h>
@@ -153,12 +153,12 @@ static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NU
 #define getenv fake_env
 int host_menu_touch(void) { return touch; }
 int host_menu_keyboard(void) { return keyboard; }
-''' + probe_source.function(source, "platform_text_auto_open") + r'''
+''' + probe_source.function(source, "platform_text_system") + r'''
 int main(void) {
     for (tv = 0; tv <= 1; tv++)
         for (touch = 0; touch <= 1; touch++)
             for (keyboard = 0; keyboard <= 1; keyboard++)
-                assert(platform_text_auto_open() == (tv || touch || keyboard));
+                assert(platform_text_system() == (tv || touch || keyboard));
     return 0;
 }
 ''')
@@ -355,3 +355,134 @@ int main(void) {
     return 0;
 }
 ''')
+
+
+MENU = "port/linux/game/menu_functions.c"
+
+
+def _text_field_probe(menu_text):
+    """text_field_start and the letter grid's callbacks over the real platform_text_system, with the
+    grid, the system's keyboard and the field's finish recorded."""
+    state = probe_source.region(MENU, "text_field_state")
+    grid = probe_source.region(MENU, "text_field_grid_state")
+    names = ["text_field_grid_saved", "text_field_grid_canceled", "text_field_start", "text_field_begin",
+             "text_field_begin_masked", "text_field_end", "text_field_insert"]
+    return r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+typedef unsigned char boolean;
+typedef unsigned short word;
+#define TRUE 1
+#define FALSE 0
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define NUMBEROF(a) (sizeof(a) / sizeof((a)[0]))
+#define TEXT_FIELD_LENGTH 256
+struct widget_instance { const char *name; };
+struct key_stroke { int key; };
+static int touch, keyboard, tv;
+static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NULL; }
+#define getenv fake_env
+int host_menu_touch(void) { return touch; }
+int host_menu_keyboard(void) { return keyboard; }
+''' + probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_system") + r'''
+static int system_opened, grid_launches, grid_active, finished;
+static wchar_t *grid_buffer; static word grid_size; static wchar_t const *grid_caption;
+static void (*grid_saved)(wchar_t const *); static void (*grid_canceled)(void);
+static char done_text[TEXT_FIELD_LENGTH]; static int done_calls;
+static const wchar_t caption[] = L"PASSWORD";
+static void focus_chain(struct widget_instance *row) { (void)row; }
+static unsigned long system_milliseconds(void) { return 0; }
+static boolean input_get_key(struct key_stroke *key) { (void)key; return FALSE; }
+static void platform_text_field(int on, const char *title, const char *text, int masked)
+{ (void)title; (void)text; (void)masked; if (on) system_opened++; }
+static const char *text_field_title(struct widget_instance const *row) { (void)row; return "PASSWORD"; }
+static wchar_t const *text_field_caption(struct widget_instance const *row) { (void)row; return caption; }
+static boolean virtual_keyboard_active(void) { return grid_active; }
+static void virtual_keyboard_close(void) { void (*c)(void) = grid_canceled; grid_active = 0; grid_canceled = NULL; if (c) c(); }
+static boolean virtual_keyboard_launch_field(wchar_t *buffer, word size, wchar_t const *title,
+    void (*saved)(wchar_t const *), void (*canceled)(void))
+{ if (grid_active) return FALSE; grid_launches++; grid_active = 1; grid_buffer = buffer; grid_size = size;
+  grid_caption = title; grid_saved = saved; grid_canceled = canceled; return TRUE; }
+static void done(char const *text) { done_calls++; snprintf(done_text, sizeof(done_text), "%s", text); }
+''' + state + "\n" + grid + r'''
+static void text_field_finish(boolean advance);
+static void text_field_end(boolean keep);
+static void text_field_insert(char const *text);
+''' + "\n".join(probe_source.function_in(menu_text, name, MENU) for name in names) + r'''
+static void text_field_finish(boolean advance) { (void)advance; finished++; text_field_end(TRUE); }
+static void reset(void) { system_opened = grid_launches = grid_active = finished = done_calls = 0; done_text[0] = 0;
+  grid_saved = NULL; grid_canceled = NULL; }
+int main(void) {
+    struct widget_instance row = {"field"};
+    (void)text_field_caption_text;
+    /* controller and mouse: neither touch nor a keyboard nor an Apple TV */
+    for (int input = 0; input < 2; input++) {
+        for (int masked = 0; masked <= 1; masked++) {
+            reset(); touch = keyboard = tv = 0;
+            if (masked) text_field_begin_masked(&row, "abc", 8, done); else text_field_begin(&row, "abc", 8, done);
+            assert(grid_launches == 1 && system_opened == 0);
+            assert(grid_caption == caption);
+            assert(grid_size == 9 * sizeof(wchar_t));
+            assert(grid_buffer[0] == L'a' && grid_buffer[2] == L'c' && grid_buffer[3] == 0);
+            grid_active = 0; grid_saved(L"helloé");
+            assert(finished == 1 && done_calls == 1 && !strcmp(done_text, "hello?"));
+            assert(!text_field.row);
+            /* backing out keeps the field's text as it was and does not finish */
+            reset();
+            text_field_begin(&row, "abc", 8, done);
+            virtual_keyboard_close();
+            assert(!text_field.row && done_calls == 0 && !strcmp(text_field.text, "abc"));
+            /* a field longer than the grid's buffer is held to it */
+            reset();
+            text_field_begin(&row, "", 200, done);
+            assert(grid_size == 32 * sizeof(wchar_t));
+            text_field_end(FALSE);
+            assert(!grid_active);
+        }
+    }
+    /* touch, a keyboard and an Apple TV keep the system's own entry */
+    for (int which = 0; which < 3; which++) {
+        reset(); touch = which == 0; keyboard = which == 1; tv = which == 2;
+        text_field_begin(&row, "abc", 8, done);
+        assert(system_opened == 1 && grid_launches == 0);
+        text_field_end(FALSE);
+    }
+    return 0;
+}
+'''
+
+
+def test_every_text_field_route_opens_the_letter_grid_on_controller_and_mouse(tmp_path):
+    menu_text = probe_source.read(MENU)
+    starts = [name for name, *_ in probe_source.definitions(menu_text, MENU)
+              if "text_field_start" in probe_source.called_names(probe_source.function_in(menu_text, name, MENU))]
+    # every route reaches text_field_start (directly, or through the begin wrappers), so the probe of it covers them all
+    starts = set(starts) - {"text_field_start"}
+    assert {"text_field_begin", "text_field_begin_masked"} <= starts, starts
+    begins = [name for name, *_ in probe_source.definitions(menu_text, MENU)
+              if {"text_field_begin", "text_field_begin_masked"} & set(
+                  probe_source.called_names(probe_source.function_in(menu_text, name, MENU)))]
+    assert len(begins) >= 4, begins
+    run_probe(tmp_path, _text_field_probe(menu_text))
+
+
+def test_letter_grid_probe_fails_without_the_routing(tmp_path):
+    menu_text = probe_source.mutated(probe_source.read(MENU), "if (platform_text_system())", "if (1)")
+    with pytest.raises(subprocess.CalledProcessError):
+        run_probe(tmp_path, _text_field_probe(menu_text))
+
+
+def test_text_fields_open_on_every_input_and_take_captions_from_the_menu():
+    menu_text = probe_source.read(MENU)
+    assert "platform_text_auto_open" not in menu_text
+    for name in ["password_screen_initialize", "code_screen_initialize", "direct_ip_initialize"]:
+        body = probe_source.function_in(menu_text, name, MENU)
+        assert not re.search(r"host_menu_(touch|keyboard)|platform_text_(system|touch)", body), name
+    title = probe_source.function_in(menu_text, "text_field_title", MENU)
+    caption = probe_source.function_in(menu_text, "text_field_caption", MENU)
+    assert "strstr" not in title + caption and '"' not in caption
+    for path in ["port/runtime/guest/runtime/guest_sdl.c", "port/linux/src/xinput_sdl.c"]:
+        assert "platform_text_auto_open" not in probe_source.read(path)

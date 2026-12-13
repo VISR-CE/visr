@@ -654,7 +654,7 @@ Start once (typing_gamepad), as Enter does */
 static BOOL text_typing_submit;
 
 #ifndef HALO_IOS
-int platform_text_auto_open(void) { return 1; }
+int platform_text_system(void) { return 1; }
 int platform_text_touch(void) { return 0; }
 #endif
 

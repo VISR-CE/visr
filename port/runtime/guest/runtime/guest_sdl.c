@@ -81,7 +81,7 @@ char *SDL_GetClipboardText(void)
 
 /* ---------- the system's keyboard (a menu's text field, xinput_sdl.c) */
 
-int platform_text_auto_open(void)
+int platform_text_system(void)
 {
 	const char *tv = getenv("HALO_HOST_TVOS");
 	return (tv && !strcmp(tv, "1")) || host_menu_touch() || host_menu_keyboard();

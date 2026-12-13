@@ -29,6 +29,12 @@ boolean virtual_keyboard_launch(
 	wchar_t *text_buffer,
 	word buffer_size,
 	short caption_index);
+boolean virtual_keyboard_launch_field(
+	wchar_t *text_buffer,
+	word buffer_size,
+	wchar_t const *caption,
+	void (*saved)(wchar_t const *text),
+	void (*canceled)(void));
 boolean virtual_keyboard_active(
 	void);
 void virtual_keyboard_close(

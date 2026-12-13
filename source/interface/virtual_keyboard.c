@@ -279,6 +279,14 @@ extern void platform_text_field(int typing, const char *title, const char *text,
 extern int platform_text_field_result(char *text, int size);
 static boolean virtual_keyboard_system;
 
+/* port: a menu text field (menu_functions.c, text_field_start) borrows the
+letter grid on controller and mouse: it shows the field's own caption, and DONE
+hands the text to the field instead of saving a profile name. These live
+outside virtual_keyboard_globals, whose layout is the Xbox's. */
+static wchar_t const *virtual_keyboard_field_caption;
+static void (*virtual_keyboard_field_saved)(wchar_t const *text);
+static void (*virtual_keyboard_field_canceled)(void);
+
 #ifdef HALO_IOS
 /* port: where the screen reaches past the Xbox's 640 columns (a wide
 screen's margins, and more under the menu window's safe-area zoom:
@@ -529,6 +537,34 @@ boolean virtual_keyboard_launch(
 	return result;
 }
 
+/* port: the letter grid for a menu text field: caption names the field;
+saved receives the text when DONE is chosen (none of the profile name checks
+apply), canceled runs when it is backed out of or closed. */
+boolean virtual_keyboard_launch_field(
+	wchar_t *text_buffer,
+	word buffer_size,
+	wchar_t const *caption,
+	void (*saved)(wchar_t const *text),
+	void (*canceled)(void))
+{
+	boolean result;
+
+	if (virtual_keyboard_globals.active || !saved)
+		return FALSE;
+	virtual_keyboard_field_caption = caption;
+	virtual_keyboard_field_saved = saved;
+	virtual_keyboard_field_canceled = canceled;
+	result = virtual_keyboard_launch(text_buffer, buffer_size, FIRST_VIRTUAL_KEYBOARD_CAPTION_STRING_INDEX);
+	if (!result)
+	{
+		virtual_keyboard_field_caption = NULL;
+		virtual_keyboard_field_saved = NULL;
+		virtual_keyboard_field_canceled = NULL;
+	}
+
+	return result;
+}
+
 boolean virtual_keyboard_active(
 	void)
 {
@@ -637,6 +673,15 @@ static boolean virtual_keyboard_cancel(
 	virtual_keyboard_globals.saved_text[0] = L'\0';
 	virtual_keyboard_globals.last_exit_saved_text = FALSE;
 	ui_play_audio_feedback_sound(_ui_audio_feedback_back);
+	{
+		void (*canceled)(void) = virtual_keyboard_field_canceled;
+
+		virtual_keyboard_field_caption = NULL;
+		virtual_keyboard_field_saved = NULL;
+		virtual_keyboard_field_canceled = NULL;
+		if (canceled)
+			canceled();
+	}
 
 	return TRUE;
 }
@@ -792,12 +837,14 @@ static void virtual_keyboard_render_internal(
 	}
 
 	draw_string_set_draw_mode(virtual_keyboard_globals.keyboard->font_tag.index, NONE, 0, 0, &caption_color);
-	if (virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index != NONE)
+	if (virtual_keyboard_field_caption ||
+		virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index != NONE)
 	{
 		rectangle2d bounds;
-		wchar_t *caption = unicode_string_list_get_string(
-			virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index,
-			virtual_keyboard_globals.caption_index);
+		wchar_t const *caption = virtual_keyboard_field_caption ? virtual_keyboard_field_caption :
+			unicode_string_list_get_string(
+				virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index,
+				virtual_keyboard_globals.caption_index);
 
 		bounds.y0 = 78;
 		bounds.x0 = 114;
@@ -1127,6 +1174,22 @@ static boolean virtual_keyboard_select(
 	switch (keycode)
 	{
 	case _vkey_done:
+		/* port: a menu text field takes its text as typed: the profile
+		name rules below are not its rules */
+		if (virtual_keyboard_field_saved)
+		{
+			void (*saved)(wchar_t const *text) = virtual_keyboard_field_saved;
+
+			virtual_keyboard_field_caption = NULL;
+			virtual_keyboard_field_saved = NULL;
+			virtual_keyboard_field_canceled = NULL;
+			virtual_keyboard_globals.last_exit_saved_text = TRUE;
+			ui_play_audio_feedback_sound(_ui_audio_feedback_back);
+			virtual_keyboard_globals.active = FALSE;
+			event_manager_flush();
+			saved(virtual_keyboard_globals.text_buffer);
+			break;
+		}
 		/* port: a name kept to one the host's ban command can name: its
 		spaces before and after dropped, and one without a character it can
 		type (player_name_clean) empty, which is refused below */
