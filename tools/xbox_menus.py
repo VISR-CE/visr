@@ -1506,6 +1506,8 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
             handler = ET.SubElement(rows, 'on', event=event)
         handler.set('run', 'port map grid ' + event)
     rows.set('flags', 'pass_unhandled_to_focused_child')
+    # (a tile is a card: a finger does not outline it, by the list's kind of item, D5)
+    rows.set('focus', 'card')
     # (the carousel's large arrows, where more columns lie that way: the engine draws a strip's header and footer
     # bitmaps as them, and the list's code says when each shows and where)
     arrow_top, arrow_bottom = g.MAP_GRID_ARROW_Y, g.MAP_GRID_ARROW_Y + g.CAROUSEL_ARROW_HEIGHT

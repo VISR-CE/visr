@@ -3542,8 +3542,8 @@ static void map_grid_update(struct widget_instance *list, short count)
 			focus_child(grid, tile);
 		if (entry == map_list.chosen && !map_grid_row_focused(list))
 		{
-			/* (the one focus rule: a tile is a card, which a finger does not outline) */
-			if (outline && ui_widget_port_draws_focus(HALO_MENU_FOCUS_CARD, TRUE))
+			/* (the one focus rule, by the list's kind of item: a tile is a card, which a finger does not outline) */
+			if (outline && ui_widget_list_draws_focus(list, TRUE))
 			{
 				outline->horizontal_offset = tile->horizontal_offset;
 				outline->vertical_offset = tile->vertical_offset;
@@ -3589,6 +3589,8 @@ static boolean widget_within(struct widget_instance *root, struct widget_instanc
 	return FALSE;
 }
 
+static void join_press_post(struct widget_instance *row, short controller);
+
 /* (ui_widget.c, before the lists' and buttons' pointer rules) the Map screen's strip under a finger or a mouse:
 halo_ui_grid_pointer's rules, with the map it says to focus or to open (A, as the d-pad's) taken here. Nonzero
 when the strip took the pointer. */
@@ -3622,7 +3624,7 @@ int ui_widget_port_screen_pointer(struct widget_instance *root, struct halo_ui_p
 		map_grid_focus_list(list);
 	}
 	if (result.open != NONE)
-		ui_widget_port_post_button(0, BUTTON_A);
+		join_press_post(NULL, 0); /* (the one synthetic A: the strip's own row is already focused) */
 	if (result.open != NONE || result.focus != NONE || result.stepped)
 		halo_ui_pointer_feedback(result.open != NONE ? 2 : 1);
 	return 1;

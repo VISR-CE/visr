@@ -31,7 +31,7 @@
 		<on event="start" run="emit custom activation event" />
 		<on event="left_mouse" run="mouse emit accept event" />
 	</widget>
-	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2" type="column_list" width="640" height="414" flags="pass_unhandled_to_focused_child" description="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_extended_desc" visible_rows="7">
+	<widget name="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2" type="column_list" width="640" height="414" flags="pass_unhandled_to_focused_child" description="xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_extended_desc" focus="card" visible_rows="7">
 		<data input="mp map list update" />
 		<on event="created" run="mp level list initialize" />
 		<on event="deleted" run="mp level list dispose" />

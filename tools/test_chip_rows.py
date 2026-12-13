@@ -123,6 +123,20 @@ def test_the_chip_rows_rules(tmp_path=None):
 
 
 
+def test_the_map_screens_tabs_follow_each_entry(tmp_path=None):
+    """port/ios/tests/menu_map_tabs_probe.c: the Map screen's tabs from every entry, with 0, 1 and 9 custom maps"""
+    import subprocess
+    import tempfile
+
+    from probekit import cc
+
+    with tempfile.TemporaryDirectory() as scratch:
+        binary = Path(tmp_path or scratch) / 'menu-map-tabs-probe'
+        cc.build([ROOT / 'port/ios/tests/menu_map_tabs_probe.c'], output=binary,
+                 includes=[ROOT / 'port/runtime/include'], extra_warnings=True, sanitize=True, options=['-O2'])
+        subprocess.run([str(binary)], check=True)
+
+
 def test_the_menus_apply_the_chip_rules():
     """The menus' code answers the engine and the row's events through halo_ui_chip_row.h, not rules of its own."""
     from probekit import source
