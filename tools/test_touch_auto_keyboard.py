@@ -659,7 +659,7 @@ static struct { boolean active, shift_active, caps_active, symbols_active; void 
     short buffer_size; short last_event, last_key; short number_of_event_repeats; wchar_t *text_buffer, *cursor;
     unsigned long time_of_last_event; } virtual_keyboard_globals;
 static boolean virtual_keyboard_system;
-static wchar_t const *virtual_keyboard_field_caption;
+static wchar_t const *virtual_keyboard_field_title;
 static void (*virtual_keyboard_field_saved)(wchar_t const *text);
 static void (*virtual_keyboard_field_canceled)(void);
 static int flushed, canceled_calls, saved_calls;
@@ -670,12 +670,12 @@ static void saved(wchar_t const *text) { (void)text; saved_calls++; }
 static void canceled(void) { canceled_calls++; }
 ''' + dispose + r'''
 int main(void) {
-    virtual_keyboard_field_caption = L"PASSWORD";
+    virtual_keyboard_field_title = L"PASSWORD";
     virtual_keyboard_field_saved = saved;
     virtual_keyboard_field_canceled = canceled;
     virtual_keyboard_dispose();
     assert(canceled_calls == 1 && saved_calls == 0);
-    assert(!virtual_keyboard_field_caption && !virtual_keyboard_field_saved && !virtual_keyboard_field_canceled);
+    assert(!virtual_keyboard_field_title && !virtual_keyboard_field_saved && !virtual_keyboard_field_canceled);
     virtual_keyboard_dispose();
     assert(canceled_calls == 1);
     /* a profile name (no field) has nothing to tell */
@@ -798,3 +798,45 @@ def test_grid_capacity_check_finds_a_field_past_the_grid():
     _, _, over = _grid_capacity_findings(menu_text, probe_source.read(HEADER))
     assert ("multiplayer.game_password", "PASSWORD_LENGTH") in over, over
     assert ('""', "PASSWORD_LENGTH") in over, over
+
+
+def _grid_title_findings(menu_text):
+    """Every letter grid a text field opens is titled with that field's own catalog label: text_field_start hands
+    the grid text_field_caption(row), the caption comes from the menu's string catalog, and every caller passes the
+    field's row (a NULL row would leave the grid reading ENTER NAME, the profile and game type name prompt)."""
+    findings = []
+    start = probe_source.function_in(menu_text, "text_field_start", MENU)
+    parameters = _arguments(start, start.index("("))
+    if not parameters[0].endswith("*row"):
+        findings.append(("text_field_start takes no row", parameters[0]))
+    launch = re.search(r"\bvirtual_keyboard_launch_field\s*\(", start)
+    if not launch:
+        findings.append(("text_field_start opens no grid", None))
+    elif _arguments(start, launch.end() - 1)[2] != "text_field_caption(row)":
+        findings.append(("grid title", _arguments(start, launch.end() - 1)[2]))
+    caption = probe_source.function_in(menu_text, "text_field_caption", MENU)
+    if "pc_menu_widget_text(row->definition_tag_index)" not in caption:
+        findings.append(("caption is not catalog text", None))
+    for match in re.finditer(rf"\b({'|'.join(TEXT_FIELD_CALLS)})\s*\(", probe_source.mask(menu_text)):
+        line_start = menu_text.rfind("\n", 0, match.start()) + 1
+        if menu_text[line_start:match.start()].strip().startswith("static"):
+            continue  # a declaration or the definition
+        row = _arguments(menu_text, match.end() - 1)[0]
+        if row != "row":
+            findings.append(("caller passes no field row", menu_text[line_start:match.end()].strip() + row))
+    return findings
+
+
+def test_every_text_field_grid_is_titled_with_its_field():
+    assert _grid_title_findings(probe_source.read(MENU)) == []
+
+
+@pytest.mark.parametrize("before, after, finding", [
+    ("text_field_caption(row),\n\t\t\ttext_field_grid_saved", "NULL,\n\t\t\ttext_field_grid_saved", "grid title"),
+    ("text_field_begin_masked(row, multiplayer.game_password", "text_field_begin_masked(NULL, multiplayer.game_password",
+     "caller passes no field row"),
+    ("pc_menu_widget_text(row->definition_tag_index)", "L\"ENTER NAME\"", "caption is not catalog text"),
+])
+def test_grid_title_check_finds_an_untitled_field(before, after, finding):
+    menu_text = probe_source.mutated(probe_source.read(MENU), before, after)
+    assert finding in [kind for kind, _ in _grid_title_findings(menu_text)]
