@@ -90,12 +90,11 @@ struct widget_instance { struct widget_instance *parent; long definition_tag_ind
     struct { struct { unsigned short const *text; } text_box; } parameters;
     short horizontal_offset, vertical_offset; unsigned short const *string_list_text; };
 struct ui_widget_definition { struct { short x0, y0, x1, y1; } bounds; };
-/* the X buttons' tags: 0 a screen built before bars, 1 a bar's X for the focused item, 2 a bar's screen-wide X,
-3 the lobby's hand-placed SWITCH TEAM; 4 an ordinary screen, 5 the lobby's team button */
-enum { PRE_BAR, BAR_SELECT, BAR_GLOBAL, LOBBY, KINDS, SCREEN = KINDS, LOBBY_TEAM };
-static struct halo_menu_meta records[6];
-static char const *names[6] = { "ui\\screen\\x_butn", "ui\\screen\\bar_x", "ui\\screen\\bar_x",
-    "ui\\lobby\\lobby_button_team\\x_butn", "ui\\screen", "ui\\lobby\\lobby_button_team" };
+/* the X buttons' tags: 0 a screen built before bars, 1 a bar's X for the focused item, 2 a bar's screen-wide X;
+3 an ordinary screen */
+enum { PRE_BAR, BAR_SELECT, BAR_GLOBAL, KINDS, SCREEN = KINDS };
+static struct halo_menu_meta records[4];
+static char const *names[4] = { "ui\\screen\\x_butn", "ui\\screen\\bar_x", "ui\\screen\\bar_x", "ui\\screen" };
 struct halo_menu_meta const *pc_menu_meta(long tag_index) { return &records[tag_index]; }
 static char const *tag_get_name(long tag_index) { return names[tag_index]; }
 /* the definitions: tags 0-5 are buttons, CAPTION + kind the caption beside one, FAR a text box farther along the
@@ -155,7 +154,7 @@ int main(void) {
     static unsigned short const delete_text[] = { 'D', 'E', 'L', 'E', 'T', 'E', 0 };
     static unsigned short const defaults_text[] = { 'D', 'E', 'F', 'A', 'U', 'L', 'T', 'S', 0 };
     static unsigned short const team_text[] = { 'S', 'W', 'I', 'T', 'C', 'H', ' ', 'T', 'E', 'A', 'M', 0 };
-    static unsigned short const *const texts[KINDS] = { team_text, delete_text, defaults_text, team_text };
+    static unsigned short const *const texts[KINDS] = { team_text, delete_text, defaults_text };
     for (int tag = 0; tag < CAPTION; tag++) definitions[tag] = (struct ui_widget_definition){ { 0, 0, 20, 20 } };
     for (int kind = 0; kind < KINDS; kind++) definitions[CAPTION + kind] = (struct ui_widget_definition){ { 25, 0, 120, 20 } };
     definitions[FAR] = (struct ui_widget_definition){ { 160, 0, 260, 20 } };
@@ -168,7 +167,7 @@ int main(void) {
         /* the screen's focused row holds the X handler a press reaches: DELETE is destructive, the others are not */
         struct widget_instance row = { NULL, SCREEN, NULL, NULL, TRUE, _ui_widget_type_container, 0, NULL, NONE, NONE,
             0, TRUE, kind == BAR_SELECT, { { NULL } } };
-        struct widget_instance screen = { NULL, kind == LOBBY ? LOBBY_TEAM : SCREEN, NULL, NULL, TRUE,
+        struct widget_instance screen = { NULL, SCREEN, NULL, NULL, TRUE,
             _ui_widget_type_container, 0, &row, NONE, NONE, 0, FALSE, FALSE, { { NULL } } };
         struct widget_instance x = { &screen, kind, NULL, NULL, TRUE, _ui_widget_type_container, 0, NULL, NONE,
             _gamepad_analog_button_x, kind == BAR_GLOBAL, FALSE, FALSE, { { NULL } } };
@@ -182,7 +181,7 @@ int main(void) {
         for (i = 0; texts[kind][i]; i++) expected[i] = (char)texts[kind][i];
         expected[i] = 0; (void)caption_ascii;
         /* an unlocked item: the popup offers the legend's action under the legend's caption and style. Only the
-        screen-wide X is not an item's action; the bar's item X is a tap on touch, the lobby's is drawn everywhere */
+        screen-wide X is not an item's action; the bar's item X is a tap on touch */
         focus_locked = FALSE;
         assert(frame(&x) == (kind != BAR_GLOBAL));
         if (kind != BAR_GLOBAL) {
@@ -198,7 +197,7 @@ int main(void) {
         assert(frame(&x) == (kind != BAR_GLOBAL));
         /* a locked item, the bar's way: a select-scope action with nothing to act on offers nowhere */
         focus_locked = TRUE;
-        assert(frame(&x) == (kind == PRE_BAR || kind == LOBBY));
+        assert(frame(&x) == (kind == PRE_BAR));
     }
     /* a caption whose text comes from a string list and was never drawn (touch suppresses a bar's caption) still
     labels the popup, before the button or after it in the row; with no text at all there is nothing to offer */
@@ -246,14 +245,8 @@ int main(void) {
 # The X events in the menus' data that are not a bar action, each with why the popup's rule holds for it. A bar action
 # has a scope, and the bar's legend and the popup read it through the one decision; anything else must be listed.
 X_EVENTS_OUTSIDE_THE_BAR = {
-    "xbox/main_menu/multiplayer_type_select/lobby/lobby_screen":
-        "the lobby's SWITCH TEAM for the screen; its legend is the hand-placed lobby_button_team, drawn on every input",
-    "xbox/main_menu/multiplayer_type_select/lobby/lobby_button_team":
-        "the lobby's hand-placed SWITCH TEAM legend, drawn on every input (ui_legend_action_state's lobby_button_ rule)",
     "xbox/main_menu/multiplayer_type_select/server_settings/server_settings_screen":
         "copying the invite is a screen-wide action with its own legend button, not an item's secondary action",
-    "xbox/main_menu/multiplayer_type_select/join_game_legacy/button_refresh_create_inter":
-        "the legacy PC join table, retired under the DIRECT LINK decision and being deleted",
 }
 
 
