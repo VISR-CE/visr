@@ -300,6 +300,8 @@ __attribute__((weak)) void host_turn_warp_guard(float free_ticks, int cut, int c
 { }
 __attribute__((weak)) void host_turn_warp_held(int held)
 { }
+__attribute__((weak)) void host_turn_warp_label(char *text, size_t size)
+{ }
 __attribute__((weak)) void host_turn_warp_look(const float *values, int count)
 { }
 __attribute__((weak)) float host_turn_warp_middle(float x, float y, float z, int tick, float *added)
@@ -310,8 +312,6 @@ __attribute__((weak)) void host_turn_warp_mouse_fed(float x, float y)
 { }
 __attribute__((weak)) void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float unread_x, float unread_y)
 { }
-__attribute__((weak)) void host_turn_warp_label(char *text, size_t size)
-{ if (size) text[0] = 0; }
 __attribute__((weak)) int host_turn_warp_option(int which)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_option without defining it\n"); abort(); }
 #if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
