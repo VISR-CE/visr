@@ -305,3 +305,22 @@ def test_the_ad_hoc_difficulty_step_is_gone():
     for retired in ('MAP_STEP_DIFFICULTIES', 'MAP_STEP_MAPS', 'map_step_open', 'map_step_count', 'map_difficulty_text'):
         assert retired not in text, f'{retired} came back: the game has one SELECT DIFFICULTY screen'
     assert source.reach(menus, 'map_list_choose', 1).keys().isdisjoint({'campaign_start'})
+
+
+def test_the_load_level_card_slot_is_the_one_constant_not_a_literal():
+    """Bug class: the card slot written as 10 and 11 beside HALO_LOAD_LEVEL_LEVELS, so a change to the constant leaves
+    the level list's array, its availability mark and its open rule on the old slot. The sites name the constant."""
+    import re
+    source = ROOT / 'source/interface'
+    handler = (source / 'ui_widget_event_handler_functions.c').read_text()
+    data = (source / 'ui_widget_game_data_input_functions.c').read_text()
+    lines = [l for l in handler.splitlines() + data.splitlines()
+             if 'single_player_level_data' in l or 'generated_count >' in l or 'level_index !=' in l]
+    assert lines
+    for line in lines:
+        assert not re.search(r'(?<![\w.])1[01](?![\w.])', line.replace('0x58', '')), \
+            f'a literal card slot instead of HALO_LOAD_LEVEL_LEVELS: {line.strip()}'
+    assert 'HALO_LOAD_LEVEL_LEVELS + 1) * sizeof(struct single_player_level_entry)' in handler
+    assert 'single_player_level_data)[HALO_LOAD_LEVEL_LEVELS].available' in handler
+    assert 'level_index != HALO_LOAD_LEVEL_LEVELS' in handler
+    assert 'single_player_level_data[HALO_LOAD_LEVEL_LEVELS + 1]' in data

@@ -933,6 +933,7 @@ symbols in this file:
 #include "saved_game_persist.h" /* port: port/linux/game/saved_game_persist.c */
 #include "text/unicode.h"
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
+#include "../../port/runtime/include/halo_ui_map_tabs.h" /* port: HALO_LOAD_LEVEL_LEVELS */
 
 /* port: the native host presents a specific unsupported-content reason. */
 void platform_show_message(char const *title, char const *message);
@@ -1500,7 +1501,7 @@ byte single_player_level_data[0x58] = { 0 };
 fill loops write them through struct single_player_level_entry, so a build with
 8-byte ones would run past this array into persistant_game_data_info) */
 typedef char verify_single_player_level_data_size[
-	sizeof(single_player_level_data) >= 11 * sizeof(struct single_player_level_entry) ? 1 : -1];
+	sizeof(single_player_level_data) >= (HALO_LOAD_LEVEL_LEVELS + 1) * sizeof(struct single_player_level_entry) ? 1 : -1];
 
 /* port: LOAD LEVEL's CUSTOM CAMPAIGN card (port/linux/game/menu_functions.c) */
 short ui_widget_port_load_level_cards(void);
@@ -5887,8 +5888,8 @@ static boolean solo_level_initialize_list_single_player(
 	/* port: the levels, then LOAD LEVEL's CUSTOM CAMPAIGN card when custom campaign maps are installed (drawn and
 	opened by the port: solo_level_select_list_update_displayed_items, solo_level_set_next_map_name) */
 	widget->generated_count = ui_widget_port_load_level_cards();
-	if (widget->generated_count > 10)
-		((struct single_player_level_entry *)single_player_level_data)[10].available = TRUE;
+	if (widget->generated_count > HALO_LOAD_LEVEL_LEVELS)
+		((struct single_player_level_entry *)single_player_level_data)[HALO_LOAD_LEVEL_LEVELS].available = TRUE;
 	widget->data3C.selected_index = PIN(player_ui_get_last_single_player_level_played(0), 0, 9);
 
 	if (persistant_game_data_info.valid == TRUE)
@@ -5912,7 +5913,7 @@ static boolean solo_level_initialize_list_single_player(
 				break;
 			}
 		}
-		if (level_index != 10)
+		if (level_index != HALO_LOAD_LEVEL_LEVELS)
 			return TRUE;
 		persistant_game_data_info.valid = FALSE;
 		return TRUE;

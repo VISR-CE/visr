@@ -694,7 +694,7 @@ boolean menu_split_screen_needs_controller(void);
 static ui_widget_game_data_function game_data_input_function_list[41];
 
 extern struct persistent_game_data_info_view persistant_game_data_info;
-extern struct single_player_level_entry single_player_level_data[11];
+extern struct single_player_level_entry single_player_level_data[HALO_LOAD_LEVEL_LEVELS + 1];
 /* port: LOAD LEVEL's CUSTOM CAMPAIGN card (port/linux/game/menu_functions.c) */
 boolean ui_widget_port_load_level_card_is_custom(short card);
 extern struct cached_player_profile_entry cached_player_profile[3];
