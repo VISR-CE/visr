@@ -319,9 +319,11 @@ def test_lookup_order(tmp_path, native_probe):
     assert json.loads(fragment.read_text())['maps']['stock:example']['revision'] == 4
     assert lookup(native_probe, fragment, bundle, 'stock:example') == (1, 4)
     assert lookup(native_probe, None, BUNDLE, 'stock:a10')[0] == 2
-    # a damaged fragment is not replaced by the bundle behind the author's back
+    # Class: a fragment the game refuses (damaged here) never leaves a map without its bundled framing, and the file
+    # stays on disk untouched for the author
     fragment.write_text('{"schema": 2, "maps": ')
-    assert lookup(native_probe, fragment, bundle, 'stock:example') == (0, 0)
+    assert lookup(native_probe, fragment, bundle, 'stock:example') == (2, 3)
+    assert fragment.read_text() == '{"schema": 2, "maps": '
 
 
 def test_bundled_shots_are_hand_poses():
@@ -330,6 +332,19 @@ def test_bundled_shots_are_hand_poses():
     for key, entry in json.loads(BUNDLE.read_text())['maps'].items():
         for shot in entry['shots']:
             assert shot.get('source', 'hand') == 'hand', key
+
+
+def test_chiron_keeps_the_hand_pose():
+    """Class: a solver pose shipped in the bundle (bundled shots carry no source flag, so the hand-pose test above cannot
+    see it) and was exempt from the leaf test. Revision 2 shipped a solver pose for Chiron TL34 that drew no level
+    structure (a black map picture); revision 3 restored the hand pose. Pin it so a later bundle regeneration cannot
+    replace it unnoticed. Whether a bundled position sits inside its BSP needs the map files, so the map-pictures seed
+    run (renderer blank-picture floor, MAP_PICTURES_BLANK_MEAN) is the check for that."""
+    entry = json.loads(BUNDLE.read_text())['maps']['stock:putput']
+    assert entry['revision'] >= 3
+    shot = entry['shots'][0]
+    assert [round(v, 3) for v in shot['position']] == [13.483, -36.164, 1.41]
+    assert round(shot['fov'], 4) == 1.4835
 
 
 def test_bundled_hand_poses_skip_leaf_test(native_probe):
