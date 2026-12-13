@@ -7159,23 +7159,27 @@ static void lobby_update(struct widget_instance *list)
 }
 
 /* "port lobby scroll up" / "port lobby scroll down" (direction -1 / 1: up, the stick, the wheel, a finger's drag):
-the roster panel scrolls a column back or on. With teams, a pointer scrolls the panel it is over; a controller
-or the keyboard scrolls its own player's team's panel (red without a player) */
+the roster scrolls back or on. A pointer scrolls the panel it is over a column at a time. Without a pointer, a team
+game's two panels scroll together a page at a time, so a controller or the keyboard reaches every player on both
+teams; the free-for-all panel steps a column */
 static boolean lobby_scroll(short controller, short direction)
 {
-	short panel = 0;
+	short panel = 0, last_panel = 0, step = MENU_K12_ENTRY_ROWS;
 
+	(void)controller;
 	if (lobby_scroll_teams && halo_menu_pointer_controls() != 0)
-		panel = (short)(ui_widget_port_pointer_x() >= MENU_K12_BLUE_X);
+		panel = last_panel = (short)(ui_widget_port_pointer_x() >= MENU_K12_BLUE_X);
 	else if (lobby_scroll_teams)
 	{
-		struct network_player *player = lobby_local_player(controller);
-
-		panel = (short)(player && player->team_index == 1);
+		last_panel = 1;
+		step = lobby_scroll_cap;
 	}
-	lobby_scrolled[panel] = TRUE;
-	lobby_scroll_first[panel] = lobby_roster_first(lobby_scroll_total[panel], lobby_scroll_cap,
-		(short)(lobby_scroll_first[panel] + direction * MENU_K12_ENTRY_ROWS));
+	for (; panel <= last_panel; panel++)
+	{
+		lobby_scrolled[panel] = TRUE;
+		lobby_scroll_first[panel] = lobby_roster_first(lobby_scroll_total[panel], lobby_scroll_cap,
+			(short)(lobby_scroll_first[panel] + direction * step));
+	}
 	return TRUE;
 }
 
