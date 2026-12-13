@@ -916,6 +916,14 @@ wchar_t *custom_edition_maps_description(
 	return map ? map->description : NULL;
 }
 
+/* the wide aliases of the map pictures (the browser's detail, the lobby strip);
+every build uses it, so it stays outside the HALO_IOS block */
+static boolean wide_map_pictures_tag(
+	char const *tag_name)
+{
+	return !csstrcasecmp(tag_name, BROWSER_MAP_PICTURES_TAG_NAME) || !csstrcasecmp(tag_name, LOBBY_MAP_PICTURES_TAG_NAME);
+}
+
 #ifdef HALO_IOS
 void platform_log(char const *format, ...);
 /* map_pictures_render.c: the stock map's persistent rendered picture, a BMP file */
@@ -974,13 +982,7 @@ static struct bitmap_data *rendered_picture_get(
 /* The rendered picture standing in for a stock frame of the level pictures
 (mp_map_grafix's maps, sp_levels' levels, or a co-op level's display index),
 or NULL to show the frame as it is. */
-/* the wide aliases of the map pictures and of the campaign levels' (the browser's detail, the lobby strip) */
-static boolean wide_map_pictures_tag(
-	char const *tag_name)
-{
-	return !csstrcasecmp(tag_name, BROWSER_MAP_PICTURES_TAG_NAME) || !csstrcasecmp(tag_name, LOBBY_MAP_PICTURES_TAG_NAME);
-}
-
+/* the wide alias of the campaign levels' pictures (the browser's detail, the lobby strip) */
 static boolean wide_level_pictures_tag(
 	char const *tag_name)
 {
