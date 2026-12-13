@@ -62,6 +62,8 @@ def test_hidden_bar_action_hides_both_halves_and_its_button():
               function(source, "void ui_widget_port_bar_hide("),
               function(source, "static boolean ui_bar_button_hidden("),
               function(source, "static boolean ui_bar_action_hidden("),
+              probekit_source.macro(UI_WIDGET, "UI_FOCUSED_CHAIN_DEPTH"),
+              function(source, "static boolean ui_screen_x_destructive("),
               function(source, "static void ui_touch_screen_x_scan(")]
     if not cc.available():
         raise SkipTest("A C compiler is required for the bar hide probe")
@@ -87,7 +89,7 @@ static char const *tag_get_name(long tag_index) { (void)tag_index; abort(); }
 /* the handler scan: a widget with an X handler gives the X action its style */
 static boolean ui_touch_x_destructive;
 static boolean ui_screen_has_global_x_action(struct widget_instance *widget, long depth) { (void)widget; (void)depth; return FALSE; }
-static boolean ui_touch_widget_x_scan(struct widget_instance *widget) { if (!widget->x_handler) return FALSE; ui_touch_x_destructive = TRUE; return TRUE; }
+static boolean ui_widget_x_handler_style(struct widget_instance *widget, boolean *destructive) { if (!widget->x_handler) return FALSE; *destructive = TRUE; return TRUE; }
 __PIECES__
 int main(void) {
     static unsigned char const slots[] = { HALO_MENU_SLOT_X, HALO_MENU_SLOT_Y, HALO_MENU_SLOT_B, HALO_MENU_SLOT_A };

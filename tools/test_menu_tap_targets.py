@@ -109,7 +109,9 @@ def test_touch_legend_labels_have_minimum_tap_bounds(tmp_path):
     program = program.replace('#include "menu_geometry.h"',
                               (ROOT / "port/linux/include/menu_geometry.h").read_text())
     program = program.replace("/* SLOTS */", probe_source.span(WIDGET, "UI_TOUCH_LEGEND_SLOTS", "ui_touch_legend_slot_bounds"))
-    program = program.replace("/* GEOMETRY */", probe_source.function(WIDGET, "ui_mouse_legend_bounds"))
+    program = program.replace("/* GEOMETRY */", probe_source.macro(WIDGET, "UI_LEGEND_CAPTION_GAP") + "\n" +
+                              probe_source.function(WIDGET, "ui_legend_nearest_text") + "\n" +
+                              probe_source.function(WIDGET, "ui_mouse_legend_bounds"))
     program = program.replace("/* SLICE */", probe_source.function(WIDGET, "ui_widget_draw_touch_legend_slice"))
     program = program.replace("/* DRAW */", probe_source.function(WIDGET, "ui_widget_draw_touch_legend"))
     program = program.replace("/* NOTE */", probe_source.function(WIDGET, "ui_mouse_note_target"))

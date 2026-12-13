@@ -107,3 +107,100 @@ int main(void) {
         probe.write_text(program)
         cc.build([probe], output=binary, relaxed=["unused-function"], options=["-O1"])
         subprocess.run([str(binary)], check=True)
+
+
+def _statement_block(body: str, pattern: str, what: str) -> str:
+    """The first `if (...) { ... }` in the body whose head matches the pattern, through its closing brace."""
+    match = re.search(pattern, body)
+    assert match, f"{what} was not found in ui_widgets_process_mouse"
+    later = re.search(pattern, body[match.end():])
+    text = body[match.start():match.end() + later.start()] if later else body[match.start():]
+    return source.block_in(text, match.group(0), what)
+
+
+def test_no_click_is_dispatched_after_a_long_press():
+    """Frame by frame, as the platform reports a touch: the press, the frames it is held, then the lift, which is
+    the frame the click arrives in (the host counts a tap on lift). The real click-pending, release and dispatch
+    statements of ui_widgets_process_mouse run in their order; a press held past the threshold on an item without a
+    secondary action dispatches nothing, and a shorter one dispatches exactly one tap."""
+    if not cc.available():
+        raise SkipTest("no C compiler")
+    body = source.mask(source.body(UI_WIDGET, "ui_widgets_process_mouse"), strings=False)
+    pending = _statement_block(body, r"if\s*\(\s*pointer\.left_clicks\s*\)", "the click-pending block")
+    release = _statement_block(body, r"if\s*\(\s*ui_hold_active\s*&&\s*!pointer\.down\s*&&", "the release block")
+    dispatch = re.findall(r"if\s*\((\s*!ui_mouse_press_count\s*&&\s*ui_mouse_click_pending\s*)\)", body)
+    assert len(dispatch) == 1, dispatch
+    # the order the frame runs them in
+    assert body.index(pending) < body.index(release) < body.index(dispatch[0])
+    pieces = [
+        source.macro(UI_WIDGET, "UI_HOLD_OPEN_MS"),
+        source.enumeration(UI_WIDGET, "_ui_hold_waiting") + ";",
+        source.function(UI_WIDGET, "ui_hold_outcome"),
+    ]
+    harness = r'''
+#include <assert.h>
+typedef int boolean;
+#define TRUE 1
+#define FALSE 0
+__PIECES__
+struct pointer_state { boolean down; float radius; int left_clicks; float click_x, click_y; };
+static boolean ui_mouse_click_pending, ui_hold_active, ui_hold_grows;
+static float ui_mouse_click_x, ui_mouse_click_y;
+static unsigned long ui_hold_start_ms, ui_hold_down_ms;
+static int ui_mouse_press_count, dispatched;
+
+/* one frame; the hold branch keeps the held time as the code does (its statements are pinned by
+   test_one_decision_drives_the_menu_and_the_release), on an item without a secondary action */
+static void frame(struct pointer_state pointer, unsigned long now) {
+    __PENDING__
+    if (pointer.down && pointer.radius > 0) {
+        if (!ui_hold_active) {
+            ui_hold_active = TRUE;
+            ui_hold_grows = FALSE;
+            ui_hold_start_ms = now; ui_hold_down_ms = 0;
+        } else {
+            unsigned long elapsed = now - ui_hold_start_ms;
+            ui_hold_down_ms = elapsed;
+            assert(ui_hold_outcome(TRUE, ui_hold_grows, elapsed) != _ui_hold_open_menu);
+        }
+    } else {
+        __RELEASE__
+        ui_hold_active = FALSE;
+        ui_hold_grows = FALSE;
+    }
+    if (__DISPATCH__) {
+        ui_mouse_click_pending = FALSE;
+        dispatched++;
+    }
+}
+
+int main(void) {
+    static unsigned long const held[] = { 0, 16, 100, 149, 300, UI_HOLD_OPEN_MS - 1, UI_HOLD_OPEN_MS,
+        UI_HOLD_OPEN_MS + 1, 2000, 60000 };
+    for (unsigned i = 0; i < sizeof(held) / sizeof(held[0]); i++) {
+        struct pointer_state down = { TRUE, 22.0f, 0, 0, 0 }, lift = { FALSE, 22.0f, 1, 10, 10 };
+        dispatched = 0;
+        ui_mouse_click_pending = ui_hold_active = ui_hold_grows = FALSE;
+        unsigned long t = 1000;
+        frame(down, t);
+        for (unsigned long step = 0; step < held[i]; step += 16)
+            frame(down, t + step);
+        frame(down, t + held[i]);
+        frame(lift, t + held[i] + 8);
+        /* a few idle frames after the lift: nothing arrives late */
+        struct pointer_state idle = { FALSE, 22.0f, 0, 0, 0 };
+        frame(idle, t + held[i] + 24);
+        frame(idle, t + held[i] + 40);
+        assert(dispatched == (held[i] < UI_HOLD_OPEN_MS ? 1 : 0));
+    }
+    return 0;
+}
+'''
+    program = (harness.replace("__PIECES__", "\n".join(pieces)).replace("__PENDING__", pending)
+        .replace("__RELEASE__", release).replace("__DISPATCH__", dispatch[0]))
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "probe.c"
+        binary = Path(directory) / "probe"
+        probe.write_text(program)
+        cc.build([probe], output=binary, relaxed=["unused-function"], options=["-O1"])
+        subprocess.run([str(binary)], check=True)

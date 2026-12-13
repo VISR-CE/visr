@@ -7625,6 +7625,47 @@ static void ui_touch_legend_slot_bounds(
 	*x1 = slots[slot][1];
 }
 
+/* port: a legend caption starts within this many units of its button's right edge (the disc's
+legend rows put the caption 1-16 units past the glyph) */
+#define UI_LEGEND_CAPTION_GAP 17
+
+/* port: the text box beside a button: the sibling text box that overlaps the button vertically with
+the smallest gap from the button's right edge to the text's left edge (`*gap_out`). Only visible text
+counts unless `hidden_too`. Offsets are each widget's own, so the result is the same wherever the
+row is drawn. One search for the legend's pointer target and the secondary action's caption */
+static struct widget_instance *ui_legend_nearest_text(
+	struct widget_instance *button,
+	struct ui_widget_definition const *definition,
+	boolean hidden_too,
+	short *gap_out)
+{
+	struct widget_instance *sibling, *nearest = NULL;
+	short best = 0x7fff;
+
+	for (sibling = button->parent ? button->parent->child : NULL; sibling; sibling = sibling->next)
+	{
+		struct ui_widget_definition const *sibling_definition;
+		short gap;
+
+		if (sibling->type != _ui_widget_type_text_box || (!sibling->visible && !hidden_too))
+			continue;
+		sibling_definition = ui_widget_definition_get(sibling->definition_tag_index);
+		if (!sibling_definition ||
+			sibling_definition->bounds.y0 + sibling->vertical_offset >= definition->bounds.y1 + button->vertical_offset ||
+			sibling_definition->bounds.y1 + sibling->vertical_offset <= definition->bounds.y0 + button->vertical_offset)
+			continue;
+		gap = (short)ABS(sibling_definition->bounds.x0 + sibling->horizontal_offset -
+			definition->bounds.x1 - button->horizontal_offset);
+		if (gap < best)
+		{
+			best = gap;
+			nearest = sibling;
+		}
+	}
+	if (gap_out) *gap_out = best;
+	return nearest;
+}
+
 /* port: the touch legend's button. `drawn` is the visible button: 40 units tall, in
 its slot (see above) for a bottom bar's A, B, Y and X, otherwise centered on the
 caption's text as before; the caption is centered in it. `bounds` is the pointer
@@ -7644,45 +7685,33 @@ static boolean ui_mouse_legend_bounds(
 	short button = ui_mouse_key_button(widget);
 	short owner = widget->local_player_index == NONE ?
 		local_player_index_for_draw_string_and_hack_in_icons : widget->local_player_index;
-	struct widget_instance *sibling, *label = NULL;
+	struct widget_instance *label;
 	struct ui_widget_definition *label_definition = NULL;
 	rectangle2d label_bounds;
-	short best_distance = 17;
+	short gap;
 
 	*bounds = definition->bounds;
 	bounds->x0 += offset.x;
 	bounds->x1 += offset.x;
 	bounds->y0 += offset.y;
 	bounds->y1 += offset.y;
-	for (sibling = parent ? parent->child : NULL; sibling; sibling = sibling->next)
+	label = parent ? ui_legend_nearest_text(widget, definition, FALSE, &gap) : NULL;
+	if (label && gap >= UI_LEGEND_CAPTION_GAP)
+		label = NULL;
+	if (label)
 	{
-		struct ui_widget_definition *sibling_definition;
-		rectangle2d sibling_bounds;
-		short distance;
-
-		if (sibling->type != _ui_widget_type_text_box || !sibling->visible)
-			continue;
-		sibling_definition = ui_widget_definition_get(sibling->definition_tag_index);
-		sibling_bounds = sibling_definition->bounds;
-		sibling_bounds.x0 += offset.x - widget->horizontal_offset + sibling->horizontal_offset;
-		sibling_bounds.x1 += offset.x - widget->horizontal_offset + sibling->horizontal_offset;
-		sibling_bounds.y0 += offset.y - widget->vertical_offset + sibling->vertical_offset;
-		sibling_bounds.y1 += offset.y - widget->vertical_offset + sibling->vertical_offset;
-		distance = (short)ABS(sibling_bounds.x0 - bounds->x1);
-		if (distance < best_distance &&
-			sibling_bounds.y0 < bounds->y1 && sibling_bounds.y1 > bounds->y0)
-		{
-			best_distance = distance;
-			label_bounds = sibling_bounds;
-			label = sibling;
-			label_definition = sibling_definition;
-		}
+		label_definition = ui_widget_definition_get(label->definition_tag_index);
+		label_bounds = label_definition->bounds;
+		label_bounds.x0 += offset.x - widget->horizontal_offset + label->horizontal_offset;
+		label_bounds.x1 += offset.x - widget->horizontal_offset + label->horizontal_offset;
+		label_bounds.y0 += offset.y - widget->vertical_offset + label->vertical_offset;
+		label_bounds.y1 += offset.y - widget->vertical_offset + label->vertical_offset;
 	}
-	if (caption_out) *caption_out = best_distance < 17 ? label : NULL;
+	if (caption_out) *caption_out = label;
 
-	if (best_distance >= 17 || button == NONE || !controller_glyph_hidden(owner, button))
+	if (!label || button == NONE || !controller_glyph_hidden(owner, button))
 	{
-		if (best_distance < 17)
+		if (label)
 		{
 			bounds->x1 = MAX(bounds->x1, label_bounds.x1);
 			bounds->y0 = MIN(bounds->y0, label_bounds.y0);
@@ -8324,47 +8353,69 @@ static boolean ui_widget_x_handler_style(
 	return FALSE;
 }
 
-static boolean ui_touch_widget_x_scan(
-	struct widget_instance *widget)
+/* port: how far down the focused chain an X press is looked for: screen, list, item and a few nested
+groups; no menu nests deeper */
+#define UI_FOCUSED_CHAIN_DEPTH 8
+
+/* port: whether the X action a press reaches on this screen is destructive: the first X handler on the
+way from the screen down its focused chain (a list widget can carry the X handler for the item held,
+a bar action's handler is the screen's). The one answer for the X glyph's color and the popup row's */
+static boolean ui_screen_x_destructive(
+	struct widget_instance *screen)
 {
-	return ui_widget_x_handler_style(widget, &ui_touch_x_destructive);
+	boolean destructive = FALSE;
+	long depth;
+
+	for (depth = 0; screen && depth < UI_FOCUSED_CHAIN_DEPTH; depth++, screen = screen->focused_child)
+		if (ui_widget_x_handler_style(screen, &destructive))
+			break;
+	return destructive;
 }
 
-/* the screen's own handlers first, then those of the focused child chain: a list widget can
-carry the X handler for the item held, not the screen */
 static void ui_touch_screen_x_scan(
 	struct widget_instance *widget)
 {
-	long depth;
-
 	if (ui_screen_has_global_x_action(widget, 0) || ui_bar_button_hidden(widget, _gamepad_analog_button_x))
 		return;
-	for (depth = 0; widget && depth < 8; depth++, widget = widget->focused_child)
-		if (ui_touch_widget_x_scan(widget))
-			return;
+	ui_touch_x_destructive = ui_screen_x_destructive(widget);
+}
+
+/* port: the caption of a legend button, with its text resolved here: whether or when the caption is
+drawn (touch suppresses it, it may sit after the button in the row) does not change what it says. A
+caption is the nearest text box beside the button (ui_legend_nearest_text); a drawn button takes only
+drawn text, while a button touch hides is captioned by the text hidden with it. Touch slots move the
+drawn caption, so the gap is not capped here: the offer itself is decided by ui_secondary_action_offered */
+static struct widget_instance *ui_legend_button_caption(
+	struct widget_instance *button,
+	struct ui_widget_definition const *definition)
+{
+	struct widget_instance *caption = ui_legend_nearest_text(button, definition, !button->visible, NULL);
+	struct ui_widget_definition *caption_definition;
+
+	if (!caption)
+		return NULL;
+	caption_definition = ui_widget_definition_get(caption->definition_tag_index);
+	if (caption_definition)
+		ui_text_box_text_resolve(caption, caption_definition);
+	return caption->parameters.text_box.text && caption->parameters.text_box.text[0] ? caption : NULL;
 }
 
 /* port: notes the offered secondary action: its legend caption, which is the popup's label, and its style,
-read from the same legend button: the first X handler a press reaches from the top of that button's screen down
-the focused chain (a bar action's handler is its screen's). The offer is already decided, so nothing is gated here */
+read from the same legend button's screen. The offer is already decided, so nothing is gated here */
 static void ui_secondary_action_note(
 	struct widget_instance *button,
 	struct widget_instance *caption)
 {
-	struct widget_instance *widget = button;
-	boolean destructive = FALSE;
-	long length, depth;
+	struct widget_instance *screen = button;
+	long length;
 
 	ui_touch_x_seen = TRUE;
 	for (length = 0; length < 23 && caption->parameters.text_box.text[length]; length++)
 		ui_touch_x_caption[length] = (char)caption->parameters.text_box.text[length];
 	ui_touch_x_caption[length] = 0;
-	while (widget->parent)
-		widget = widget->parent;
-	for (depth = 0; widget && depth < 8; depth++, widget = widget->focused_child)
-		if (ui_widget_x_handler_style(widget, &destructive))
-			break;
-	ui_popup_x_destructive = destructive;
+	while (screen->parent)
+		screen = screen->parent;
+	ui_popup_x_destructive = ui_screen_x_destructive(screen);
 }
 
 /* port: the leftmost menu column a control at the left edge of a clip from
@@ -10605,23 +10656,10 @@ static void widget_instance_render_recursive(
 	{
 		/* touch draws no X legend, so there the secondary action (X) is known from the screen's own X
 		button even when it is not drawn: its caption widget labels the press-and-hold context menu */
-		if (ui_mouse_noting_targets && widget->parent && ui_secondary_action_offered(widget))
+		if (ui_mouse_noting_targets && ui_secondary_action_offered(widget))
 		{
-			struct widget_instance *sibling, *caption = NULL;
-			short best = 0x7fff;
-
-			for (sibling = widget->parent->child; sibling; sibling = sibling->next)
-			{
-				struct ui_widget_definition *sd;
-				short distance;
-				if (sibling->type != _ui_widget_type_text_box) continue;
-				sd = ui_widget_definition_get(sibling->definition_tag_index);
-				if (sd->bounds.y0 + sibling->vertical_offset >= definition->bounds.y1 + widget->vertical_offset ||
-					sd->bounds.y1 + sibling->vertical_offset <= definition->bounds.y0 + widget->vertical_offset) continue;
-				distance = (short)ABS(sd->bounds.x0 + sibling->horizontal_offset - definition->bounds.x1 - widget->horizontal_offset);
-				if (distance < best) { best = distance; caption = sibling; }
-			}
-			if (caption && best < 17 && caption->parameters.text_box.text && caption->parameters.text_box.text[0])
+			struct widget_instance *caption = ui_legend_button_caption(widget, definition);
+			if (caption)
 				ui_secondary_action_note(widget, caption);
 		}
 		return;
@@ -10634,28 +10672,8 @@ static void widget_instance_render_recursive(
 			ui_touch_back_seen = TRUE;
 		if (ui_mouse_noting_targets && ui_secondary_action_offered(widget))
 		{
-			struct widget_instance *caption = NULL;
-
-			ui_mouse_legend_bounds(widget, definition, offset, &legend_bounds, &legend_drawn, &caption);
-			if (!caption && widget->parent)
-			{
-				/* the touch legend's slots move the caption away from its button, so take the
-				row's nearest visible caption rather than none */
-				struct widget_instance *sibling;
-				short best = 0x7fff;
-				for (sibling = widget->parent->child; sibling; sibling = sibling->next)
-				{
-					struct ui_widget_definition *sd;
-					short distance;
-					if (sibling->type != _ui_widget_type_text_box || !sibling->visible) continue;
-					sd = ui_widget_definition_get(sibling->definition_tag_index);
-					if (sd->bounds.y0 + sibling->vertical_offset >= definition->bounds.y1 + widget->vertical_offset ||
-						sd->bounds.y1 + sibling->vertical_offset <= definition->bounds.y0 + widget->vertical_offset) continue;
-					distance = (short)ABS(sd->bounds.x0 + sibling->horizontal_offset - definition->bounds.x1 - widget->horizontal_offset);
-					if (distance < best) { best = distance; caption = sibling; }
-				}
-			}
-			if (caption && caption->parameters.text_box.text && caption->parameters.text_box.text[0])
+			struct widget_instance *caption = ui_legend_button_caption(widget, definition);
+			if (caption)
 				ui_secondary_action_note(widget, caption);
 		}
 		if (ui_mouse_key_button(widget) != NONE &&
@@ -10894,12 +10912,7 @@ static void widget_instance_render_recursive(
 	switch (widget->type)
 	{
 	case _ui_widget_type_text_box:
-		if (ui_legend_caption_suppressed(widget, offset))
-		{
-			/* not drawn, but its text still labels the secondary action's popup (ui_secondary_action_note) */
-			ui_text_box_text_resolve(widget, definition);
-			break;
-		}
+		if (ui_legend_caption_suppressed(widget, offset)) break;
 		{
 			/* port: on touch and mouse a commit page's A caption reads SAVE */
 			static wchar_t save_text[] = { 'S', 'A', 'V', 'E', 0 };
