@@ -174,8 +174,8 @@ def test_no_text_entry_predicate_reads_the_attached_devices():
     input, never whether a keyboard is attached or the pointer was last a finger (host_menu_keyboard,
     host_menu_touch): those disagree with the legend the player sees."""
     source = "port/runtime/guest/runtime/guest_sdl.c"
-    text = open(source).read()
-    found = set(re.findall(r"^int (platform_text_\w+)\(void\)", text, re.MULTILINE))
+    found = {name for name, *_ in probe_source.definitions(probe_source.read(source), source)
+             if name.startswith("platform_text_")}
     assert found >= set(TEXT_ENTRY_PREDICATES), found
     for name in sorted(found):
         body = probe_source.function(source, name)
@@ -336,11 +336,13 @@ static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
 static int keyboard, starts, prompts;
 static SDL_Window window;
+/* fake: returns the probe's window */
 static SDL_Window *host_sdl_window(void) { return &window; }
 static void SDL_StartTextInput(SDL_Window *w) { (void)w; starts++; }
 static void SDL_StopTextInput(SDL_Window *w) { (void)w; }
 static void text_input_start_main(void *w) { SDL_StartTextInput((SDL_Window *)w); }
 static void text_input_stop_main(void *w) { SDL_StopTextInput((SDL_Window *)w); }
+/* fake: runs the main-thread hop inline */
 static void host_main_sync_f(void *context, void (*fn)(void *)) { fn(context); }
 /* fakes: the attached devices, as host_menu_pointer.h reads them (a keyboard attached hides the finger) */
 __attribute__((unused)) static int host_menu_keyboard(void) { return keyboard; }
