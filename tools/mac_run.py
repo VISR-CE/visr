@@ -158,6 +158,7 @@ DEFAULTS = {
     "display.scene_precision": "8",
     "display.traced_shadows": "false",
     "display.traced_lights": "0",
+    "display.flashlight_shadows": "0",
     "display.hdr_capable": "false",
     "display.compressed_textures": "false",
     "debug.texture_astc": '"off"',
@@ -248,6 +249,7 @@ DEFAULTS = {
     "debug.render_capture_frames": '""',
     "debug.metal_state_cache": "true",
     "debug.metal_specialize": "true",
+    "display.shader_library": "false",
     "debug.metal_vertex_bgra": "true",
     "debug.metal_base_vertex": "true",
     "debug.metal_pipeline_archive": "false",
@@ -310,6 +312,7 @@ DEFAULTS = {
     "debug.fixed_timestep_paced": "false",
     "debug.frame_trace": "false",
     "debug.pose_snap_whole": "false",
+    "debug.camera_step_alone": "false",
     "debug.frame_counter": "false",
     "debug.test_extra_scene": "false",
     "debug.test_theater_reopen": "false",
@@ -1146,6 +1149,61 @@ def default_time_limit(args):
     return limit
 
 
+# A forced touch glyph family draws the touch legends, but the game counts the pointer as a finger only once one has
+# touched the window (`ui_pointer_is_finger`), and the BACK chevron, slider and dropdown paths wait for that. A run with
+# no finger (a simulator, the native app under a script) that forces the touch family therefore gets one tap at a spot no
+# screen kind uses, left of the lists and below the chevron, on menu frame EARLY_POINTER_FRAME: a sequence shot lands
+# on frame 30, so a later tap misses the shots before it. The menu capture sweep imports these constants for its own
+# pointer scripts. A run that sets its own HALO_MENU_POINTER_SCRIPT keeps it.
+MENU_EMPTY_SPOT = "0.060 0.700"
+EARLY_POINTER_FRAME = 8
+TOUCH_FAMILY_TAP = f"{EARLY_POINTER_FRAME} tap {MENU_EMPTY_SPOT}"
+POINTER_SCRIPT_VARIABLE = "HALO_MENU_POINTER_SCRIPT"
+SIMULATOR_POINTER_SCRIPT_VARIABLE = "SIMCTL_CHILD_" + POINTER_SCRIPT_VARIABLE
+SIMULATOR_RUNNER_VARIABLE = "SIMCTL_CHILD_HALO_RUNNER"
+
+
+def set_value(settings, key, default=None):
+    """the value a run's --set items leave in force for key, quotes stripped (default without one)"""
+    value = default
+    for assignment in settings:
+        name, _, text = str(assignment).partition("=")
+        if name.strip() == key:
+            value = text.strip()
+    return value.strip('"\'') if isinstance(value, str) else value
+
+
+def forces_touch_family(settings):
+    """True when the --set items force the touch glyph family"""
+    return set_value(settings, "debug.controller_glyph_family") == "touch"
+
+
+def pointer_script_environment(settings, environment, variable):
+    """environment, plus the touch-family tap under variable when the run forces the touch family and sets no pointer
+    script of its own"""
+    launch = dict(environment)
+    if forces_touch_family(settings) and variable not in launch:
+        launch[variable] = TOUCH_FAMILY_TAP
+    return launch
+
+
+def simulator_launch_environment(settings, environment):
+    """the environment `simctl launch` runs with (simctl passes SIMCTL_CHILD_ variables to the game): HALO_RUNNER
+    marks the launch as a scripted run, as `native_command` does for the Mac app"""
+    launch = pointer_script_environment(settings, environment, SIMULATOR_POINTER_SCRIPT_VARIABLE)
+    launch[SIMULATOR_RUNNER_VARIABLE] = "1"
+    return launch
+
+
+def native_launch_environment(settings, inherited, environment):
+    """the game variables `open` passes the native app: environment, the caller's own pointer script (an app open
+    starts does not inherit the caller's environment) and otherwise the touch-family tap"""
+    launch = dict(environment)
+    if POINTER_SCRIPT_VARIABLE in inherited:
+        launch.setdefault(POINTER_SCRIPT_VARIABLE, inherited[POINTER_SCRIPT_VARIABLE])
+    return pointer_script_environment(settings, launch, POINTER_SCRIPT_VARIABLE)
+
+
 def simulator_pattern(udid):
     """a pgrep -f pattern matching the game's executable in simulator udid"""
     # (a simulator in a custom device set, `simctl --set`, runs from that set's folder: .../<set>/<udid>/data/..., not CoreSimulator/Devices;
@@ -1178,7 +1236,8 @@ def run_simulator(args):
         documents.mkdir(parents=True, exist_ok=True)
         run_command("cp", "-c", "-R", args.maps, documents / "maps")
     prepare(args, documents)
-    run_command("xcrun", "simctl", "launch", udid, bundle_id, stdout=subprocess.DEVNULL)
+    run_command("xcrun", "simctl", "launch", udid, bundle_id, stdout=subprocess.DEVNULL,
+                env=simulator_launch_environment(args.set, os.environ))
     if not wait_for(lambda: simulator_running(udid), 60):
         collect(documents, args.out)
         sys.exit(f"the game did not start in simulator {udid} within 60 seconds; logs are in {args.out}")
@@ -1633,6 +1692,7 @@ def run_native(args):
     for assignment in getattr(args, "app_env", None) or []:
         name, _, value = assignment.partition("=")
         environment[name] = value
+    environment = native_launch_environment(args.set, os.environ, environment)
     if "MTL_DEBUG_LAYER_WARNING_MODE" in environment:
         # an open-launched app's NSLog lands in stderr.log, which check-metal greps for validation errors,
         # while the Xcode-launched iPad runner's goes to the unified log. Both runners get the same warnings
@@ -1658,12 +1718,7 @@ def run_native(args):
 
 def renderer_setting(settings):
     """the display.renderer a run's --set leaves in force (DEFAULTS' "gl" without one)"""
-    value = DEFAULTS["display.renderer"]
-    for assignment in settings:
-        key, _, text = assignment.partition("=")
-        if key.strip() == "display.renderer":
-            value = text.strip()
-    return value.strip('"\'').lower()
+    return set_value(settings, "display.renderer", DEFAULTS["display.renderer"]).lower()
 
 
 def run(args):

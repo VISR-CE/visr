@@ -4,7 +4,7 @@ their rows selectable, and the help of the mode shown."""
 from pathlib import Path
 import subprocess
 
-from probekit import cc
+from probekit import cc, source as probe_source
 from test_menu_cancel import block
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -518,8 +518,15 @@ def test_the_graphics_rows_follow_the_mode(tmp_path):
         'static void graphics_rows_show('))
     functions = block((ROOT / 'port/linux/src/menu_files.c').read_text(), 'long halo_menus_utf16(') + '\n' + functions
     # (menu_functions.c's declaration of the engine's focus rule, compiled below from ui_widget.c)
-    functions = ('enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP };\n'
-                 'int ui_widget_port_draws_focus(enum halo_menu_focus_item item, int focused);\n' + functions)
+    # (the focus kinds are the header's own; the settings lists are the data's plain kind, no focus=)
+    meta_header = ROOT / 'port/linux/include/halo_menu_meta.h'
+    functions = (probe_source.enumeration(meta_header, 'HALO_MENU_FOCUS_ENTRY') + '\n'
+                 + probe_source.structure(meta_header, 'halo_menu_meta') + '\n'
+                 'static struct halo_menu_meta const *pc_menu_meta(long tag) '
+                 '{ static struct halo_menu_meta const none; (void)tag; return &none; }\n'
+                 'int ui_widget_port_draws_focus(enum halo_menu_focus_item item, int focused);\n'
+                 'struct widget_instance;\n'
+                 'int ui_widget_list_draws_focus(struct widget_instance *list, int focused);\n' + functions)
     ui = (ROOT / 'source/interface/ui_widget.c').read_text()
     # (the lists draw their focus only for a controller or a mouse: 0, no pointer)
     functions += '\nstatic int halo_menu_pointer_controls(void) { return 0; }\n'
@@ -527,10 +534,10 @@ def test_the_graphics_rows_follow_the_mode(tmp_path):
     rule = ui[ui.index('#define UI_WIDGET_IS_LIST(node)'):]
     rule = rule[:rule.index('UI_WIDGET_IS_LIST)\n') + len('UI_WIDGET_IS_LIST)\n')]
     functions += '\n#include "' + str(ROOT / 'port/linux/include/halo_menu_focus.h') + '"\n' + rule
-    # (the lists' pressed-arrow frame count is the shared strip arrows' rule; no graphics row is a chip, so a step
-    # passes over none: menu_functions.c's answer for chip rows)
-    functions += ('\n#include "' + str(ROOT / 'port/runtime/include/halo_ui_strip_arrows.h') + '"\n'
-                  'static boolean ui_widget_port_focus_passes_over(struct widget_instance *widget)'
+    # the list arrows' pressed frame is the carousel header's shared constant
+    functions += '\n#include "' + str(ROOT / 'port/runtime/include/halo_ui_carousel.h') + '"\n'
+    # (no graphics row is a chip, so a step passes over none: menu_functions.c's answer for chip rows)
+    functions += ('\nstatic boolean ui_widget_port_focus_passes_over(struct widget_instance *widget)'
                   ' { (void)widget; return FALSE; }\n')
     functions += '\n' + '\n'.join(block(ui[ui.rindex(marker):], marker) for marker in (
         'static __inline boolean widget_instance_can_handle_events(',
@@ -548,6 +555,7 @@ def test_the_graphics_rows_follow_the_mode(tmp_path):
         'boolean widget_event_function_list_widget_goto_previous_item(',
         'int ui_widget_port_draws_focus(',
         'static enum halo_menu_focus_item ui_list_focus_item(',
+        'int ui_widget_list_draws_focus(',
         'static boolean ui_list_child_draws_focus(',
         'static void column_list_update(', 'static void widget_instance_port_focus_child(',
         'static void widget_instance_tab_to_next_valid_widget(',

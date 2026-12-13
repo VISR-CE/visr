@@ -46,7 +46,7 @@ def test_menus_have_unique_definitions_and_tiled_tap_bands():
     widgets = {w.get('name'): w for root in roots for w in root.iter('widget')}
     bitmaps = {b.get('name'): b for root in roots for b in root.iter('bitmap')}
     pitch = 39
-    seen = 0
+    seen = []
     for options in widgets.values():
         if options.get('type') != 'column_list' or options.get('name') in menu_geometry.OWN_GEOMETRY_ROW_LISTS:
             # the server browser and the Direct Link table keep their own geometry (asserted in test_menu_layout)
@@ -56,7 +56,7 @@ def test_menus_have_unique_definitions_and_tiled_tap_bands():
                                 c.get('widget').rsplit('/', 1)[-1])]
         if not rows:
             continue
-        seen += 1
+        seen.append(options.get('name'))
         slots = sorted({int(c.get('y', 0)) for c in rows})
         assert all(b - a == pitch for a, b in zip(slots, slots[1:])), options.get('name')
         for child in rows:
@@ -69,7 +69,14 @@ def test_menus_have_unique_definitions_and_tiled_tap_bands():
                 assert all(int(height) >= 36 for height in heights)
         visible = int(options.get('visible_rows', len(slots)))
         assert slots[0] + visible * pitch <= 414
-    assert seen >= 4
+    # Every list built from standard rows, by name, so a list cannot drop out of this check unnoticed. The
+    # lobby's eleven-row roster (lobby_list) left it when the approved K12 roster (decision S18) replaced it;
+    # the roster entries have their own geometry, checked in test_xbox_menus.test_lobby_k12_roster_fits_its_panels.
+    assert sorted(seen) == [
+        'xbox/main_menu/multiplayer_type_select/lobby/player_profile_list',
+        'xbox/main_menu/multiplayer_type_select/mp_map_select/mp_map_select_list_2',
+        'xbox/main_menu/settings_select/multiplayer_setup/playlist_select/playlist_select_list',
+    ]
 
 
 def test_fixed_settings_fit_and_use_comfortable_tap_bands():

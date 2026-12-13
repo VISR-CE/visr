@@ -273,6 +273,7 @@ enum element
 	_element_bar,
 	_element_action,
 	_element_title,
+	_element_back,
 };
 
 /* an attribute an element may have: its text (text) or number (number,
@@ -889,7 +890,9 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 		{ "visible_rows", NULL, &widget.visible_rows },
 		{ "strip", &widget.strip },
 		{ "chip_row", &widget.chip_row }, { "chip", &widget.chip }, { "panel", &widget.panel },
+		{ "chip_part", &widget.chip_part }, { "focus", &widget.focus },
 		{ "picture_width", NULL, &widget.picture_width }, { "picture_height", NULL, &widget.picture_height },
+		{ "edits_profile", &widget.edits_profile },
 		{ "row_top", NULL, &widget.row_top }, { "row_pitch", NULL, &widget.row_pitch },
 	};
 
@@ -998,7 +1001,8 @@ static void read_input(struct reader *reader, const XML_Char **attributes, long 
 /* a screen's button bar (<bar>): its <action>s become the bar's widgets as they are read. Each action has a
 slot (x, y, b or a: its button, and its fixed place in the bar), a scope (global, select or back: where it shows on
 each input, ui_widget.c), a caption, and what it does: focus="true" sends the slot's button to the focused widget
-(select and back today), run= or open= is the screen's handler for that button. The reader places the glyph and
+(select and back today), run= or open= (or both: run, then open unless the function fails) is the screen's handler
+for that button. The reader places the glyph and
 the caption in the slot (menu_geometry.h) and notes the slot and scope on both widgets, which menu_tags.c keeps in
 the menus' meta records; nothing about an action is read off a widget's name. */
 static const struct
@@ -1131,10 +1135,11 @@ static void read_action(struct reader *reader, const XML_Char **attributes, long
 		reader_error(reader, "focus is \"true\", or not given");
 		return;
 	}
-	does = (focus != NULL) + (run != NULL) + (open != NULL);
+	/* (run= with open= is one handler that runs, then opens: the open is skipped when the function fails) */
+	does = (focus != NULL) + (run != NULL || open != NULL);
 	if (does != 1)
 	{
-		reader_error(reader, "an <action> has one of focus=\"true\", run= and open=");
+		reader_error(reader, "an <action> has focus=\"true\", or run= and open= (one or both)");
 		return;
 	}
 	/* the focused widget takes A as its select and B as its back (ui_widget.c) */
@@ -1193,7 +1198,8 @@ static void read_action(struct reader *reader, const XML_Char **attributes, long
 	}
 	if (!reader->failed && (run || open))
 	{
-		const XML_Char *handler[] = { "event", slot, run ? "run" : "open", run ? run : open, NULL };
+		const XML_Char *handler[] = { "event", slot, run ? "run" : "open", run ? run : open,
+			run && open ? "open" : NULL, open, NULL };
 
 		read_handler(reader, handler, screen);
 	}
@@ -1281,6 +1287,26 @@ static void read_title(struct reader *reader, const XML_Char **attributes)
 		reader_error(reader, "a <title> needs a widget and its strings");
 	GROW(reader, menus->titles, menus->title_count);
 	menus->titles[menus->title_count++] = title;
+}
+
+static void read_back(struct reader *reader, const XML_Char **attributes)
+{
+	struct halo_menus *menus = &reader->menus;
+	struct halo_menu_back_screen back;
+	struct attribute table[] = { { "screen", &back.screen }, { "to", &back.to } };
+
+	memset(&back, 0, sizeof(back));
+	back.file = reader->file;
+	back.line = current_line(reader);
+	read_attributes(reader, "back", attributes, table, sizeof(table) / sizeof(*table));
+	if (!reader->failed && (!back.screen || !back.to))
+		reader_error(reader, "a <back> needs a screen and where its back action goes");
+	else if (!reader->failed && strcmp(back.to, "game") && strcmp(back.to, "none"))
+		reader_error(reader, "a <back>'s to is game or none");
+	else if (!reader->failed)
+		back.scope = !strcmp(back.to, "game") ? HALO_MENU_BACK_GAME : HALO_MENU_BACK_NONE;
+	GROW(reader, menus->backs, menus->back_count);
+	menus->backs[menus->back_count++] = back;
 }
 
 /* a picture: a frame of the description's own bitmap by its number, or
@@ -1436,6 +1462,11 @@ static void XMLCALL element_start(void *data, const XML_Char *name, const XML_Ch
 	{
 		element = _element_title;
 		read_title(reader, attributes);
+	}
+	else if (!strcmp(name, "back") && parent == _element_menus)
+	{
+		element = _element_back;
+		read_back(reader, attributes);
 	}
 	else if (!strcmp(name, "patch") && parent == _element_menus)
 	{

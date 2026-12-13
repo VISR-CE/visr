@@ -9,6 +9,7 @@ and a line is as full as it can be. test_text_wrap_words.py takes the code (unde
 (config.inc). Bug class: text measured in one box, drawn in another.
 */
 
+#include <limits.h>
 #include <wchar.h>
 #include "harness.h"
 
@@ -164,11 +165,11 @@ static short advance(wchar_t const *text, int start, int end)
 
 /* draws `text` in `box` (tall enough for every line) with the wrap flag, left justified, and checks the lines it made
 against the text and the glyph table; then centered and right justified, where the lines must be the same ones, each
-placed by its own width (a glyph of a line wider than its box is clipped at the box's edge, as the game clips it).
+placed by its own width but never with its ink left of the box (a glyph of a line wider than its box is clipped at the box's edge, as the game clips it).
 Returns the number of lines with ink, and leaves the left-justified glyphs in `drawn`. */
 static int check_text(wchar_t const *text, rectangle2d box)
 {
-	static short glyph_offset[1024], glyph_line_width[1024], glyph_y[1024];   /* a glyph in its line, left justified */
+	static short glyph_offset[1024], glyph_line_width[1024], glyph_line_ink_left[1024], glyph_y[1024];   /* a glyph in its line, left justified */
 	short const justification = _text_justification_left;
 	short other;
 	static int glyph_index[1024];   /* a drawn glyph's index in the text */
@@ -223,7 +224,7 @@ static int check_text(wchar_t const *text, rectangle2d box)
 		int last = first;   /* the line's glyphs: [first, last] */
 		int line_start, line_end, paragraph_end, next;
 		int forced;
-		short pen, line_width;
+		short pen, line_width, line_ink_left;
 
 		while (last + 1 < drawn_count && drawn[last + 1].y == drawn[first].y)
 			last++;
@@ -282,12 +283,19 @@ static int check_text(wchar_t const *text, rectangle2d box)
 			"width %d, justification %d: the line of '%c' starts at %d, not %d (%ls)", width, justification,
 			drawn[first].character, drawn[first].x, pen, text);
 
+		line_ink_left = SHRT_MAX;
 		for (index = first; index <= last; index++)
 		{
+			struct font_character *glyph = glyph_of(drawn[index].character);
+
 			glyph_offset[index] = advance(text, line_start, glyph_index[index]);
 			glyph_line_width[index] = line_width;
 			glyph_y[index] = drawn[index].y;
+			if (glyph->bitmap_width > 0 && glyph_offset[index] - glyph->bitmap_origin_x < line_ink_left)
+				line_ink_left = (short)(glyph_offset[index] - glyph->bitmap_origin_x);
 		}
+		for (index = first; index <= last; index++)
+			glyph_line_ink_left[index] = line_ink_left;
 
 		/* every glyph is whole and inside the box (but the first of a line no glyph fits) */
 		for (index = first; index <= last; index++)
@@ -333,10 +341,20 @@ static int check_text(wchar_t const *text, rectangle2d box)
 		for (index = 0; index < expected; index++)
 		{
 			struct font_character *glyph = glyph_of(text[glyph_index[index]]);
-			short x0 = (short)((other == _text_justification_center ? ((width - glyph_line_width[index]) >> 1) + box.x0 :
-				width + box.x0 - font->leading_width - glyph_line_width[index]) + glyph_offset[index] -
-				glyph->bitmap_origin_x);
-			short x1 = (short)(x0 + glyph->bitmap_width);
+			short pen = (short)(other == _text_justification_center ? ((width - glyph_line_width[index]) >> 1) + box.x0 :
+				width + box.x0 - font->leading_width - glyph_line_width[index]);
+			short x0, x1;
+
+			/* a line whose ink would start left of the box starts its ink at the edge, never right of where the
+			left-justified line starts */
+			if (pen + glyph_line_ink_left[index] < box.x0)
+			{
+				pen = (short)(box.x0 - glyph_line_ink_left[index]);
+				if (pen > box.x0 + font->leading_width)
+					pen = (short)(box.x0 + font->leading_width);
+			}
+			x0 = (short)(pen + glyph_offset[index] - glyph->bitmap_origin_x);
+			x1 = (short)(x0 + glyph->bitmap_width);
 
 			x0 = x0 < box.x0 ? box.x0 : x0;
 			x1 = x1 > box.x1 ? box.x1 : x1;
@@ -345,7 +363,7 @@ static int check_text(wchar_t const *text, rectangle2d box)
 			CHECK(recorded < drawn_count && drawn[recorded].character == (word)text[glyph_index[index]] &&
 				drawn[recorded].x == x0 && drawn[recorded].dx == x1 - x0 && drawn[recorded].y == glyph_y[index],
 				"width %d, justification %d: glyph %d '%c' at %d,%d %d wide, not at %d,%d %d wide: the lines are not the "
-				"left-justified ones, placed by their widths (%ls)", width, other, index, (char)text[glyph_index[index]],
+				"left-justified ones, placed by their widths with their ink in the box (%ls)", width, other, index, (char)text[glyph_index[index]],
 				recorded < drawn_count ? drawn[recorded].x : -1, recorded < drawn_count ? drawn[recorded].y : -1,
 				recorded < drawn_count ? drawn[recorded].dx : -1, x0, glyph_y[index], x1 - x0, text);
 			recorded++;

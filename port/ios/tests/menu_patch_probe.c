@@ -167,6 +167,9 @@ which replaces it) */
 /* (a picture's "files": the first byte is the texture the stand-in PNG decoder gives, 0 being one that cannot be
 drawn) */
 static const char shipped_png[] = "S";
+/* the declared back scopes: the disc's campaign pause screen returns to the game */
+static const char backs_xml[] =
+	"<menus>\n\t<back screen=\"ui\\shell\\solo_game\\pause_game\\pause_game\" to=\"game\" />\n</menus>\n";
 const struct menu_file_embedded menu_files_embedded[] =
 {
 	{ "xbox/patches.xml", (const unsigned int *)patches_xml, sizeof(patches_xml) - 1 },
@@ -174,8 +177,9 @@ const struct menu_file_embedded menu_files_embedded[] =
 	{ "sources/probe.xml", (const unsigned int *)pc_xml, sizeof(pc_xml) - 1 },
 	{ "xbox/art/shipped.png", (const unsigned int *)shipped_png, 1 },
 	{ "sources/language.xml", (const unsigned int *)language_xml, sizeof(language_xml) - 1 },
+	{ "xbox/backs.xml", (const unsigned int *)backs_xml, sizeof(backs_xml) - 1 },
 };
-const unsigned int menu_files_embedded_count = 5;
+const unsigned int menu_files_embedded_count = 6;
 
 /* ---------- what the game and the platform layer give */
 
@@ -269,6 +273,16 @@ boolean pc_menu_profile_edit_begin(boolean keep_picked)
 	return TRUE;
 }
 
+boolean pc_menu_profile_prompt_begin(char const *screen_name)
+{
+	(void)screen_name;
+	return TRUE;
+}
+
+void pc_menu_profile_prompt_end(void)
+{
+}
+
 boolean pc_menu_gametype_setup_active(void)
 {
 	return FALSE;
@@ -277,14 +291,6 @@ boolean pc_menu_gametype_setup_active(void)
 boolean pc_menu_gametype_edit_begin(void)
 {
 	return TRUE;
-}
-
-/* (the multiplayer mode: system link or not) */
-static boolean probe_lan;
-
-boolean pc_menu_multiplayer_lan(void)
-{
-	return probe_lan;
 }
 
 int host_sdl_display_max_fps(void)
@@ -569,6 +575,8 @@ static void map_build(void)
 		mp_screen = widget_add(MP "multiplayer_type_select_screen", _widget_type_container, 0, 0, 640, 480);
 		children_set(mp_screen, 4, children, screen_xs, screen_ys);
 	}
+	/* the disc's campaign pause screen, which a campaign map has (the menus declare it returns to the game) */
+	widget_add("ui\\shell\\solo_game\\pause_game\\pause_game", _widget_type_container, 0, 0, 640, 480);
 	/* the profile edit screen */
 	{
 		long rows[5], children[9];
@@ -1275,35 +1283,22 @@ static void check_apple(boolean tvos)
 		check(!pc_menu_patch_list_index(ad_bitmap_list, NONE, &description) && child_count(ad_bitmap_list) == 1,
 			"a row with a picture there is none of is not made");
 	}
-	/* the screen the engine opens after a network game: the Xbox's, but for Internet games the Xbox look's lobby */
+	/* the screen the engine opens after a network game: the Xbox look's lobby for every game, system link too (the
+	disc's ENLISTED PLAYERS pregame is retired); the postgame map select stays the Xbox's */
 	{
 		char const *const pregame = "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen";
 		char const *const postgame = "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper";
+		char const *const lobby = "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen";
+		int pad;
 
-		probe_lan = FALSE;
-		check(!strcmp(pc_menus_screen(pregame), "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen"),
-			"an Internet game's pregame is the Xbox look's lobby (%s)", pc_menus_screen(pregame));
-		check(pc_menus_screen(postgame) == postgame, "the postgame map select stays the Xbox's");
-		probe_lan = TRUE;
-		check(pc_menus_screen(pregame) == pregame, "a system link game's pregame stays the Xbox's");
-		check(pc_menus_screen(postgame) == postgame, "the postgame map select stays the Xbox's for system link");
-		probe_lan = FALSE;
+		for (pad = 0; pad < 2; pad++)
 		{
-			char const *const lobby = "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen";
-			int pad;
-			for (pad = 0; pad < 2; pad++)
-			{
-				input_pad = pad;
-				probe_lan = FALSE;
-				check(!strcmp(pc_menus_screen(pregame), lobby) && pc_menus_screen(postgame) == postgame,
-					"an Internet or Direct Link pregame is the generated lobby whatever the input (pad %d)", pad);
-				probe_lan = TRUE;
-				check(pc_menus_screen(pregame) == pregame && pc_menus_screen(postgame) == postgame,
-					"system link keeps the game's pregame whatever the input (pad %d)", pad);
-			}
-			input_pad = 1;
-			probe_lan = FALSE;
+			input_pad = pad;
+			check(pc_menu_screen_open(NONE, pregame, TRUE) == tag_loaded(UI_WIDGET_DEFINITION_TAG, lobby) &&
+				pc_menus_screen(postgame) == postgame,
+				"every network game's pregame is the generated lobby whatever the input (pad %d)", pad);
 		}
+		input_pad = 1;
 	}
 	/* the tags: 2 for each row made or tried, the table trimmed to them, the tried ones empty */
 	/* Eight widgets, four bitmaps (one declared the whole of a map's picture, one with a map's name that is not), spinner strings, the two PC description lists and the language file's two widgets and list (5 tags) precede patch tags. */
@@ -1735,6 +1730,29 @@ static void quads_probe(void)
 	}
 }
 
+/* every screen the menus declare a back scope for, which this map has, resolves to that scope at run time (the engine
+reads it through pc_menu_meta: a screen left at the default would draw the BACK chevron on the pause menu) */
+static long check_declared_backs(char const *where)
+{
+	struct halo_menus const *menus = halo_menus_load();
+	long index, resolved = 0;
+
+	check(menus != NULL && menus->back_count > 0, "%s: the menus declare back scopes", where);
+	for (index = 0; menus && index < menus->back_count; index++)
+	{
+		struct halo_menu_back_screen const *back = &menus->backs[index];
+		long tag = strchr(back->screen, '\\') ? tag_loaded(UI_WIDGET_DEFINITION_TAG, back->screen) : NONE;
+		int expected = back->scope;
+
+		if (tag == NONE)
+			continue;
+		resolved++;
+		check(pc_menu_meta(tag)->back == expected, "%s: %s runs at its declared back scope (%d, wanted %d)", where,
+			back->screen, pc_menu_meta(tag)->back, expected);
+	}
+	return resolved;
+}
+
 int main(int argc, char **argv)
 {
 	snprintf(mode, sizeof(mode), "%s", argc > 1 ? argv[1] : "apple");
@@ -1799,6 +1817,7 @@ int main(int argc, char **argv)
 	else
 	{
 		check(menu_tags.loaded, "the menus loaded");
+		check(check_declared_backs("built menus") > 0, "built menus: a declared screen is in the map");
 		{
 			long tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\xbox\\test_spinner");
 			struct ui_widget_definition *definition = tag_get(UI_WIDGET_DEFINITION_TAG, tag);
@@ -1897,6 +1916,12 @@ int main(int argc, char **argv)
 		check_art();
 		menu_tags_unloaded();
 		check(table == map_table && table_count == map_count, "the map's own table is back after unloading");
+		/* a campaign map has no multiplayer collection, so its menus are not built: the declared scopes still hold */
+		menu_tags_loaded("a10");
+		check(!menu_tags.loaded, "a campaign map's menus are not built");
+		check(check_declared_backs("campaign map") > 0, "campaign map: a declared screen is in the map");
+		menu_tags_unloaded();
+		check(menu_tags.meta_count == 0, "a campaign map's declared scopes are released with it");
 	}
 	printf("%s (%s)\n", failures ? "menu patch probe FAILED" : "menu patch probe passed", mode);
 	return failures != 0;

@@ -23,7 +23,7 @@ def test_row_stays_focusable_but_cannot_be_activated():
     assert "internet_item_off(widget)" in probe_source.function_in(MENU_FUNCTIONS, "multiplayer_host", "menu_functions.c")
     assert re.search(r'"mp type set mode".{0,400}internet_item_off', MENU_FUNCTIONS, re.S)
     # dimmed through the draw hook, never through `disabled` (which would drop focus)
-    assert "internet_item_off(widget)" in probe_source.function_in(MENU_FUNCTIONS, "ui_widget_port_browser_row_unavailable", "menu_functions.c")
+    assert "internet_item_off(widget)" in probe_source.function_in(MENU_FUNCTIONS, "ui_widget_port_row_unavailable", "menu_functions.c")
 
 
 def test_description_follows_the_online_setting_live():

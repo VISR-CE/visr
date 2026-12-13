@@ -161,6 +161,11 @@ gpu_texture gpu_texture_create(const struct gpu_texture_description *description
 /* one face (0 unless a cube) and level; a refresh uploads every face and
 level in order, starting from face 0, level 0 */
 void gpu_texture_upload(gpu_texture texture, uint32_t face, uint32_t level, const void *data, uint32_t size);
+/* gpu_texture_upload_rows: rows y up to y + rows of one level of a 2D texture,
+size bytes of whole rows, in place: the texels outside them keep what they
+hold, so a draw already made with the texture may see the new rows (callers
+only fill rows no earlier draw sampled, as the text atlas does, text_hires.c) */
+void gpu_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data, uint32_t size);
 /* level 0 of source into level of destination (mip composites) */
 void gpu_texture_copy_level(gpu_texture source, gpu_texture destination, uint32_t level);
 /* gpu_texture_copy_rects: a rectangle of level 0 of the source, in texels, into
@@ -230,6 +235,11 @@ uint32_t gpu_stream(uint32_t kind, const void *data, uint32_t size, gpu_buffer *
 /* ---------- shaders */
 
 enum { GPU_SHADER_VERTEX = 1, GPU_SHADER_PIXEL };
+/* flags or'd into gpu_shader_create's stage above GPU_SHADER_STAGE_MASK; layers
+that only need the stage mask them off. GPU_SHADER_READS_LIGHT_MAP: a pixel
+shader whose key asked for a flashlight shadow map (nv2a_pixel_shader_key
+light_visibility map), so the backend binds the map to its draws */
+enum { GPU_SHADER_STAGE_MASK = 0xffu, GPU_SHADER_READS_LIGHT_MAP = 0x100u };
 
 /* source is in the dialect gpu_capabilities.shader_language names; 0 if it
 doesn't compile */
@@ -265,8 +275,12 @@ struct gpu_uniforms
 {
 	GPU_UNIFORMS(GPU_UNIFORM_FIELD)
 	uint32_t serial;
-	uint32_t pad[3];
+	/* the layer of the frame the draw belongs to (draw_layers.h's HALO_DRAW_LAYER_*); 0, the scene, unless the
+	frame is tagged */
+	uint32_t layer;
+	uint32_t pad[2];
 };
+_Static_assert(sizeof(struct gpu_uniforms) % 16 == 0, "gpu_uniforms is uploaded in 16-byte rows");
 
 /* ---------- draw state (the spec's draw packet, filled in sub-step e) */
 
@@ -842,6 +856,8 @@ points call its own functions. */
 	F(gpu_texture, texture_create, (const struct gpu_texture_description *description), (description)) \
 	P(texture_upload, (gpu_texture texture, uint32_t face, uint32_t level, const void *data, uint32_t size), \
 		(texture, face, level, data, size)) \
+	P(texture_upload_rows, (gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data, uint32_t size), \
+		(texture, level, y, rows, data, size)) \
 	P(texture_copy_level, (gpu_texture source, gpu_texture destination, uint32_t level), (source, destination, level)) \
 	P(texture_copy_rects, (gpu_texture source, const struct gpu_texture_copy *copies, uint32_t count), \
 		(source, copies, count)) \

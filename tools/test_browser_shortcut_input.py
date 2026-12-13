@@ -101,48 +101,6 @@ int main(void) {
 ''')
 
 
-def test_browser_action_widget_routes_internet_create_after_name_truncation() -> None:
-    """The legacy table's action widget keeps its name-based create callback valid in 31 characters."""
-    root = ET.parse(ROOT / "port/assets/menus/xbox/main_menu.multiplayer_type_select.join_game.xml")
-    widgets = {widget.get("name"): widget for widget in root.iter("widget")}
-    screen = next(widget for name, widget in widgets.items() if name.endswith("/join_game_screen"))
-    actions = [widgets[child.get("widget")] for child in screen.findall("child")
-               if child.get("widget") in widgets and widgets[child.get("widget")].find('on[@event="x"]') is not None]
-    assert len(actions) == 1
-    action = actions[0]
-    assert [(handler.get("event"), handler.get("run")) for handler in action.findall("on")] == [
-        ("x", "gamespy select button"), ("y", "join controller to mp game"), ("y", "mp type set mode")]
-    target = action.find('on[@event="y"][@open]').get("open")
-    assert target == r"ui\shell\main_menu\multiplayer_type_select\connected\connected_map_select_wrapper"
-    source = (ROOT / "port/linux/game/menu_functions.c").read_text()
-    mode = "".join(probe_source.function_in(source, name, "menu_functions.c") for name in (
-        "multiplayer_mode_named", "multiplayer_mode_apply", "multiplayer_mode_set"))
-    leaf = action.get("name").rsplit("/", 1)[-1]
-    compile_and_run(r'''
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
-#define TRUE 1
-#define FALSE 0
-#define SOUND_FORWARD 7
-typedef int boolean;
-struct widget_instance { char name[32]; };
-enum { _multiplayer_mode_host_internet = 1, _multiplayer_mode_host_lan,
-       _multiplayer_mode_lan, _multiplayer_mode_direct_link, _multiplayer_mode_server_browser };
-static struct { int mode, invite_pending; } multiplayer;
-#define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "browser action line %d: %s\n", __LINE__, #condition); exit(1); } } while (0)
-''' + mode + r'''
-int main(void) {
-    struct widget_instance widget;
-    snprintf(widget.name, sizeof(widget.name), "%.31s", __NAME__);
-    multiplayer.invite_pending = TRUE;
-    multiplayer_mode_set(&widget);
-    CHECK(multiplayer.mode == _multiplayer_mode_host_internet && !multiplayer.invite_pending);
-    return 0;
-}
-'''.replace("__NAME__", json.dumps(leaf)))
-
-
 def test_the_server_browsers_handlers_match_no_widget_names_and_have_no_refresh() -> None:
     """Bug class: an action fired by a substring of a widget's name (the layout-C action container was named
     `button_refresh_create_inter`, which `strstr(widget->name, "button_refresh")` also matched). The server browser's

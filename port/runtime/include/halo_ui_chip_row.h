@@ -18,6 +18,8 @@ row behaves alike, whatever its screen.
 - A on a tab selects it within its group; on the tab already selected, or a disabled one, nothing happens.
 - Each group's selected tab is enabled and each group has an enabled tab (halo_ui_chip_row_valid); when a change
   disables a selected tab, halo_ui_chip_row_settle selects its group's first enabled tab.
+- A tab can carry a count, drawn in the value color in a box of its own beside the caption alone; while the count is
+  not known the tab shows its caption by itself. halo_ui_chip_count_parts says which of a chip's parts show.
 
 Pure state, shared by the menus and port/ios/tests/menu_chip_row_probe.c.
 */
@@ -27,6 +29,10 @@ Pure state, shared by the menus and port/ios/tests/menu_chip_row_probe.c.
 #define HALO_UI_CHIP_GROUPS 4
 #define HALO_UI_CHIP_TABS 8
 #define HALO_UI_CHIP_ACTIONS 4
+/* a row's members in order (every group's tabs, then the actions): what a caller's per-member array holds */
+#define HALO_UI_CHIP_MEMBERS (HALO_UI_CHIP_GROUPS * HALO_UI_CHIP_TABS + HALO_UI_CHIP_ACTIONS)
+/* the most a tab's count shows (menu_geometry.py sizes the chip and its count's box with it) */
+#define HALO_UI_CHIP_COUNT_MAX 999
 
 /* a chip's art frames (menu_geometry.py CHIP_FRAMES): rest 0, selected 1, focused + 2, disabled 4 */
 #define HALO_UI_CHIP_FRAME_DISABLED 4
@@ -138,6 +144,31 @@ static inline int halo_ui_chip_passes_over(struct halo_ui_chip_row const *row, i
 static inline int halo_ui_chip_frame(int selected, int focused, int enabled)
 {
 	return enabled ? (selected ? 1 : 0) + (focused ? 2 : 0) : HALO_UI_CHIP_FRAME_DISABLED;
+}
+
+/* a counted chip's parts (menu_geometry.py chip_parts; each widget names its part with chip_part=, enum
+halo_menu_chip_part): the caption centered in both colors, the caption alone (left of the count) in both colors, then
+the count's box holding the count in white (the value color) and in blue (the selected tab's count) */
+enum
+{
+	HALO_UI_CHIP_PART_CAPTION = 1 << 0,
+	HALO_UI_CHIP_PART_CAPTION_SELECTED = 1 << 1,
+	HALO_UI_CHIP_PART_ALONE = 1 << 2,
+	HALO_UI_CHIP_PART_ALONE_SELECTED = 1 << 3,
+	HALO_UI_CHIP_PART_VALUE = 1 << 4,
+	HALO_UI_CHIP_PART_VALUE_SELECTED = 1 << 5
+};
+#define HALO_UI_CHIP_PARTS_COUNT_BOX (HALO_UI_CHIP_PART_VALUE | HALO_UI_CHIP_PART_VALUE_SELECTED)
+
+/* the parts a chip draws: a chip with a count shows the caption alone and the count beside it in the other color
+(white beside a blue caption, blue beside the selected tab's white caption); a chip without one, or with no count
+yet, shows its caption, in the selected tab's color or not */
+static inline unsigned halo_ui_chip_count_parts(int counted, int selected)
+{
+	if (!counted)
+		return selected ? HALO_UI_CHIP_PART_CAPTION_SELECTED : HALO_UI_CHIP_PART_CAPTION;
+	return selected ? HALO_UI_CHIP_PART_ALONE_SELECTED | HALO_UI_CHIP_PART_VALUE_SELECTED :
+		HALO_UI_CHIP_PART_ALONE | HALO_UI_CHIP_PART_VALUE;
 }
 
 /* A on a tab: selects it in its group and returns 1; 0 (nothing happens) on the tab already selected or a disabled one */

@@ -19,8 +19,6 @@ DISC = {
     'ui\\shell\\main_menu\\gametype_select\\header_select_gametype': ['SELECT GAMETYPE'],
     'ui\\shell\\main_menu\\multiplayer_type_select\\connected\\4way_profile_select\\header_select_profile':
         ['SELECT PROFILE'],
-    'ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\header_select_teams':
-        ['SELECT TEAMS', 'ENLISTED PLAYERS'],
     'ui\\shell\\main_menu\\multiplayer_type_select\\connected\\server_list\\header_found_games': ['SYSTEM LINK GAMES'],
     'ui\\shell\\main_menu\\multiplayer_type_select\\coop\\header_select_profile_player_1': ['SELECT PROFILE: PLAYER 1'],
     'ui\\shell\\main_menu\\multiplayer_type_select\\coop\\header_select_profile_player_2': ['SELECT PROFILE: PLAYER 2'],
@@ -66,6 +64,7 @@ VISR = {
     f'{MT}/direct_ip/header_direct_ip': 'DIRECT IP',
     f'{MT}/game_options_edit/header_game_options': 'GAME',
     f'{MT}/join_game/filters/header_filters': 'FILTERS',
+    f'{MT}/join_game/filters/header_sort_filter': 'SORT & FILTER',
     f'{MT}/join_game/header_password': 'PASSWORD',
     f'{MT}/join_game/header_server_browser': 'SERVER BROWSER',
     f'{MT}/join_game/header_direct_link': 'DIRECT LINK',
@@ -73,6 +72,7 @@ VISR = {
     f'{MT}/join_game/header_lan': 'LAN LOBBY',
     f'{MT}/lobby/header_lobby': 'GAME LOBBY',
     f'{MT}/lobby/header_add_player': 'ADD PLAYER',
+    f'{MT}/coop/header_player_2': 'PLAYER 2 PROFILE',
     f'{MT}/mp_map_select/header_select_map': 'SELECT MAP',
     f'{MT}/respawn_options_edit/header_respawn_options': 'RESPAWN OPTIONS',
     f'{MT}/server_settings/header_server_settings': 'SERVER SETUP',

@@ -17,6 +17,7 @@ to read the eyes' poses and presents it full view. */
 #include <SDL3/SDL.h>
 #include "host_config.h"
 #include "host_theater.h"
+#include "host_launch_gate.h"
 #include "host_foveation_scale.h"
 #include "host_stereo.h"
 #include "host_stereo_entry.h"
@@ -333,6 +334,15 @@ static UIWindow *game_window(void)
 static BOOL ornament_shown;
 /* the space was asked to open and hasn't attached (or failed) yet */
 static BOOL space_opening;
+/* host_theater_launch_settled: the first level is ready. Until then the guest
+may hold the main thread for seconds (a map's first load), and with the space
+open and the window put away visionOS kills the app for an unresponsive
+scene; the space's opening and the window's parking wait for it in this gate
+(host_launch_gate.h), touched only on the main thread */
+static struct host_launch_gate launch_gate;
+/* a waiting opening came from Enter VR, which marks the stereo mode entered
+when the opening goes ahead */
+static BOOL launch_enter_waiting;
 static struct host_stereo_chord chord;
 
 /* SDL's UIWindow for the game, whatever scene holds it (none while parked) */
@@ -408,8 +418,29 @@ static void window_adopt(UIWindowScene *scene)
 	host_extra_scene_restore_watch();
 }
 
+/* the one gate for what must wait for host_theater_launch_settled: YES (the
+caller returns) and the action marked pending while the launch is unsettled */
+static BOOL launch_unsettled_defer(unsigned action, const char *what)
+{
+	__block BOOL deferred = NO;
+
+	host_main_sync(^{
+		BOOL waiting = host_launch_gate_pending(&launch_gate, action);
+
+		if (!host_launch_gate_defer(&launch_gate, action))
+			return;
+		if (!waiting)
+			host_logf(HOST_LOG_INFO, "theater: %s waits for the first level to be ready", what);
+		deferred = YES;
+	});
+	return deferred;
+}
+
 static void window_park(void)
 {
+	if (launch_unsettled_defer(HOST_LAUNCH_PARK, "putting the game's window away"))
+		return;
+	window_hidden(YES);
 	host_main_sync(^{
 		UIWindow *window = sdl_window();
 		UIWindowScene *scene = window.windowScene;
@@ -454,12 +485,23 @@ static void window_unpark(void)
 	});
 }
 
-static void space_open(void)
+/* entering: Enter VR, which marks the stereo mode entered once the opening
+goes ahead (a launch with display.immersive doesn't) */
+static void space_open(BOOL entering)
 {
-	if (space_opening || layer_renderer)
-		return;
-	space_opening = YES;
-	host_theater_open();
+	host_main_sync(^{
+		if (launch_unsettled_defer(HOST_LAUNCH_OPEN, "opening the immersive space"))
+		{
+			launch_enter_waiting |= entering;
+			return;
+		}
+		if (entering)
+			host_stereo_set_entered(1);
+		if (space_opening || layer_renderer)
+			return;
+		space_opening = YES;
+		host_theater_open();
+	});
 }
 
 void host_theater_enter(void)
@@ -467,8 +509,7 @@ void host_theater_enter(void)
 	if (layer_renderer)
 		return;
 	host_logf(HOST_LOG_INFO, "theater: entering VR from the window");
-	host_stereo_set_entered(1);
-	space_open();
+	space_open(YES);
 }
 
 void host_theater_open_failed(void)
@@ -505,7 +546,33 @@ static void scenes_close(BOOL (*which)(UIScene *), const char *what)
 void host_theater_close(void)
 {
 	host_logf(HOST_LOG_INFO, "theater: leaving VR");
+	/* an opening or parking still waiting for the launch to settle is dropped */
+	host_main_sync(^{
+		host_launch_gate_cancel(&launch_gate, HOST_LAUNCH_OPEN | HOST_LAUNCH_PARK);
+		launch_enter_waiting = NO;
+	});
 	scenes_close(scene_is_space, "the immersive space");
+}
+
+void host_theater_launch_settled(void)
+{
+	/* always a later turn of the main queue, never inline: called on the main
+	thread (the guest's, mid-frame) the waiting work must not run inside the
+	frame that settled the launch */
+	dispatch_async(dispatch_get_main_queue(), ^{
+		unsigned run = host_launch_gate_settle(&launch_gate);
+		BOOL entering = launch_enter_waiting;
+
+		launch_enter_waiting = NO;
+		if (!run)
+			return;
+		host_logf(HOST_LOG_INFO, "theater: the first level is ready; doing what waited for it");
+		if (run & HOST_LAUNCH_OPEN)
+			space_open(entering);
+		/* a park waits for the space it makes room for */
+		if ((run & HOST_LAUNCH_PARK) && layer_renderer)
+			window_park();
+	});
 }
 
 void host_theater_start(int open)
@@ -513,7 +580,7 @@ void host_theater_start(int open)
 	host_theater_load_settings();
 	enter_ornament_shown(YES);
 	if (open)
-		space_open();
+		space_open(NO);
 }
 
 void host_theater_chord(int held)
@@ -590,7 +657,7 @@ void host_theater_attach(void *renderer)
 	screen_placed = NO;
 	space_opening = NO;
 	enter_ornament_shown(NO);
-	window_hidden(YES);
+	/* (hides the window too, once it goes ahead) */
 	window_park();
 	host_stereo_hint_arm();
 	/* the once-only logs, theater's and stereo's, repeat for each opening */

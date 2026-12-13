@@ -16,9 +16,14 @@ RETIRED = {
     'custom_campaign': (),
     # The disc's GAME DEMOS row opened it; a patch removes the row.
     'xdemo_wait': (MM + 'xdemo\\xbox_demo_wait_screen',),
+    # The disc's ENLISTED PLAYERS pregame: every network game opens the generated lobby (tools/test_retired_enlisted_players.py).
+    'enlisted_players': (MM + 'multiplayer_type_select\\connected\\pregame\\connected_pregame_screen',),
     # TEAMS & HUD holds its three settings.
     'gt_indicator': (SETUP + 'indicator_options_edit\\indicator_options_screen',
                      SETUP + 'indicator_options_edit\\indicator_options_menu'),
+    # ENLISTED PLAYERS (SELECT TEAMS): four machines of four players. Every network game opens the lobby, which scrolls
+    # to 128; `menu_screen_always` maps the disc screen to it for every opener (the system link list's JOIN included).
+    'conn_pregame': (MM + 'multiplayer_type_select\\connected\\pregame\\connected_pregame_screen',),
 }
 
 

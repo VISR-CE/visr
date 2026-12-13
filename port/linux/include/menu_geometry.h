@@ -36,7 +36,9 @@
 #define MENU_BAR_GLYPH_RAISE          3 /* a bar action's glyph, up from the center of its box onto its caption's capitals */
 #define MENU_TITLE_RULE_Y             70 /* the rule under a screen's title */
 #define MENU_BAR_RULE_Y               409 /* the bar's top rule */
-#define MENU_BROWSER_ROWS             6 /* the server browser's visible rows, one joined panel outline for each */
+#define MENU_LIST_DETAIL_ROWS         6 /* a list-detail screen's visible rows, one joined panel outline for each */
+#define MENU_BROWSER_ROWS             "server_item_1", "server_item_2", "server_item_3", "server_item_4", "server_item_5", "server_item_6" /* the browser list-detail screen's rows: its list's row widgets, in window order */
+#define MENU_BROWSER_JOINTS           "browser_joint_0", "browser_joint_1", "browser_joint_2", "browser_joint_3", "browser_joint_4", "browser_joint_5", "browser_joint_none" /* the browser list-detail screen's joined outlines: one for each row of the window, in order, then the one for no row */
 #define MENU_BROWSER_PICTURE_WIDTH    512 /* the server browser's map picture, whole (2:1) */
 #define MENU_BROWSER_PICTURE_HEIGHT   256 /* the server browser's map picture, whole (2:1) */
 #define MENU_MAP_GRID_ROWS            2 /* the map tile strip's rows */
@@ -46,12 +48,44 @@
 #define MENU_MAP_GRID_TILE_HEIGHT     96 /* a map tile */
 #define MENU_MAP_GRID_GAP             8 /* between two map tiles, across and down */
 #define MENU_MAP_GRID_X               48 /* the map tile strip's first whole column */
-#define MENU_MAP_GRID_Y               116 /* the map tile strip's first row */
+#define MENU_MAP_GRID_Y               114 /* the map tile strip's first row */
 #define MENU_MAP_GRID_PEEK            65 /* how far a column beside the whole ones shows, fading out */
 #define MENU_MAP_GRID_SLOTS           12 /* the tiles the engine places: every column that can show in the frame */
 #define MENU_MAP_UNKNOWN_FRAME        13 /* a map with no picture: the map pictures' unknown-map frame */
 #define MENU_MAP_EMPTY_SLOT_FRAME     5 /* a slot with no map: the gametype pictures' unknown frame */
 #define MENU_CHIP_FRAME_DISABLED      4 /* a chip's disabled frame (rest 0, selected 1, focused + 2) */
 #define MENU_DISABLED_TEXT            0x7B8794 /* a disabled chip's caption (RGB) */
+#define MENU_K12_LEFT                 24 /* the game lobby (K12) */
+#define MENU_K12_RIGHT                616 /* the game lobby (K12) */
+#define MENU_K12_STRIP_Y              78 /* the game lobby (K12) */
+#define MENU_K12_STRIP_HEIGHT         66 /* the game lobby (K12) */
+#define MENU_K12_STATUS_RIGHT         606 /* the game lobby (K12) */
+#define MENU_K12_STATUS_WIDTH         200 /* the game lobby (K12) */
+#define MENU_K12_PANEL_TOP            152 /* the game lobby (K12) */
+#define MENU_K12_PANEL_BOTTOM         400 /* the game lobby (K12) */
+#define MENU_K12_TEAM_WIDTH           292 /* the game lobby (K12) */
+#define MENU_K12_RED_X                24 /* the game lobby (K12) */
+#define MENU_K12_BLUE_X               324 /* the game lobby (K12) */
+#define MENU_K12_HEADER_HEIGHT        32 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_INSET          8 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_TOP            186 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_PITCH          26 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_HEIGHT         24 /* the game lobby (K12) */
+#define MENU_K12_ENTRY_ROWS           8 /* the game lobby (K12) */
+#define MENU_K12_TEAM_ENTRY_WIDTH     276 /* the game lobby (K12) */
+#define MENU_K12_COLUMN_GAP           8 /* the game lobby (K12) */
+#define MENU_K12_TEAM_COLUMN_WIDTH    134 /* the game lobby (K12) */
+#define MENU_K12_FFA_COLUMNS          3 /* the game lobby (K12) */
+#define MENU_K12_FFA_COLUMN_GAP       9 /* the game lobby (K12) */
+#define MENU_K12_FFA_COLUMN_WIDTH     186 /* the game lobby (K12) */
+#define MENU_K12_TEAM_ENTRY_POOL      16 /* the game lobby (K12) */
+#define MENU_K12_TEAM_COLUMN_POOL     32 /* the game lobby (K12) */
+#define MENU_K12_FFA_POOL             24 /* the game lobby (K12) */
+#define MENU_K12_TAG_POOL             4 /* the game lobby (K12) */
+#define MENU_K12_TAG_WIDTH            34 /* the game lobby (K12) */
+#define MENU_K12_TAG_HEIGHT           14 /* the game lobby (K12) */
+#define MENU_K12_TAG_GAP              6 /* the game lobby (K12) */
+#define MENU_K12_POINTER_WIDTH        7 /* the game lobby (K12) */
+#define MENU_K12_POINTER_HEIGHT       10 /* the game lobby (K12) */
 
 #endif

@@ -24,7 +24,9 @@ void platform_log(const char *format, ...)
 	if (!getenv("MAP_PICTURES_TEST_LOG")) return;
 	va_start(arguments, format); vfprintf(stderr, format, arguments); fputc('\n', stderr); va_end(arguments);
 }
-int config_boolean(const char *name) { (void)name; return development; }
+static int scripted, scan_override;
+int config_boolean(const char *name) { return strcmp(name, "debug.map_pictures_scan") ? development : scan_override; }
+int config_scripted_run(void) { return scripted; }
 static const char *suite_name = "";
 const char *config_string(const char *name) { (void)name; return suite_name; }
 int host_photo_mode_available(void) { return available; }
@@ -115,6 +117,7 @@ void photo_mode_prepare_variant(const char *key) { (void)key; }
 void photo_mode_clear_variant(void) { }
 void dsound_set_capture_mute(int on) { muted = on; }
 void photo_mode_capture_begin(void) { }
+void photo_mode_capture_begin_automatic(void) { }
 static int refuse_framing;
 int photo_mode_capture_state(int *framed, int *revision) { *framed = !refuse_framing; *revision = stub_revision; return 1; }
 
@@ -280,6 +283,13 @@ static void launch_refresh(void)
 	seed_cache(8, 4243, NULL);
 	reset(0, 0, 0); refresh_ok = 1; stub_hash = 4244; suite_name = "a10"; run_maps(); suite_name = "";
 	assert(!identities && !refresh_calls);
+	/* any other scripted run never starts the tour, unless debug.map_pictures_scan asks for it */
+	seed_cache(8, 4243, NULL);
+	reset(0, 0, 0); refresh_ok = 1; stub_hash = 4244; scripted = 1; run_maps();
+	assert(!identities && !refresh_calls);
+	seed_cache(8, 4243, NULL);
+	reset(0, 0, 0); refresh_ok = 1; stub_hash = 4244; scripted = scan_override = 1; run_maps(); scripted = scan_override = 0;
+	assert(refresh_calls == 1);
 	/* a host without the stage (tvOS, visionOS) renders nothing and asks once */
 	seed_cache(8, 4243, NULL);
 	reset(0, 0, 0); stub_revision = 8; stub_hash = 4244; run_maps();

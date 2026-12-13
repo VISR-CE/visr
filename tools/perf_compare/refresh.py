@@ -357,6 +357,9 @@ def write_outputs(page_path, summary, check=False):
         status |= write_page(ROOT / 'docs/site/benchmarks/results.csv', snapshot.decode('utf-8'), check)
         if check:
             status |= static_chart_status(rows, specs, charts, site_page)
+            for problem in charts.label_problems(rows):
+                print(f'row labeling: {problem}', file=sys.stderr)
+                status = 1
     return status
 
 

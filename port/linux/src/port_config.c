@@ -281,6 +281,13 @@ static const struct config_setting config_settings[] =
 		"the game draws them, and none unless display.traced_shadows is on too. A device profile's choice,\n"
 		"with display.traced_shadows, for GPUs with ray tracing hardware (Apple GPU family 9 and later).\n"
 		"Enhanced graphics only: Classic and Hardcore turn it off (display.graphics)." },
+	{ "display.flashlight_shadows", _config_integer, "1", "HALO_FLASHLIGHT_SHADOWS", _environment_value, _platform_ios,
+		"How many flashlights carried by characters (0 to 4, nearest the camera first) draw a shadow map of\n"
+		"the characters and objects in their beam, and light the level only where nothing stands between; 0\n"
+		"none, as the game draws them. Walls do not block. A light display.traced_lights already traces keeps\n"
+		"its traced form. Metal only; off in player-versus-player games, where a shadow thrown around a\n"
+		"corner is information. A device profile may set it, in the variable context too. Enhanced graphics\n"
+		"only: Classic and Hardcore turn it off (display.graphics)." },
 	{ "display.shadow_props", _config_boolean, "true", "HALO_SHADOW_PROPS", _environment_value, _platform_all,
 		"Give the level's Covenant crates, shield and field emitters, and its devices (machines, controls and\n"
 		"light fixtures) a shadow of their own, which the original game never drew for scenery or devices.\n"
@@ -306,6 +313,13 @@ static const struct config_setting config_settings[] =
 		"With the Metal renderer, keep the game's DXT textures compressed on the GPU\n"
 		"where it supports them (BC1-3): a quarter to an eighth of the memory, and\n"
 		"faster loads. false decodes them, as OpenGL ES must." },
+	{ "display.shader_library", _config_boolean, "false", "HALO_SHADER_LIBRARY", _environment_value, _platform_ios,
+		"With the Metal renderer, make each unlisted pixel shader (one no shader\n"
+		"list warmed, so it is made while drawing) that the generic shader library\n"
+		"covers by specializing its prebuilt function instead of compiling\n"
+		"translated source: a few ms instead of tens. Listed shaders and the ones\n"
+		"it does not cover compile as before. Device profiles turn it on where it\n"
+		"costs no GPU time (A14 and newer, M-series). Read at start." },
 	{ "display.render_scale", _config_real, "1.0", "HALO_RENDER_SCALE", _environment_value, _platform_ios,
 		"Render at this fraction of the display's pixels each way (0.25 to 1.0;\n"
 		"0.67 draws under half the pixels), scaled back up by display.upscaler.\n"
@@ -712,7 +726,7 @@ static const struct config_setting config_settings[] =
 	{ "debug.map_pictures_render", _config_boolean, "false", "HALO_MAP_PICTURES_RENDER", _environment_value, _platform_all,
 		"At launch, render a picture of each stock map from its saved photo-mode framing (or an automatic camera) and use it in the map menus. Development AppKit Mac host only." },
 	{ "debug.map_pictures_scan", _config_boolean, "false", "HALO_MAP_PICTURES_SCAN", _environment_value, _platform_all,
-		"Run the launch check of the map pictures even in a runner's run (it is skipped there otherwise), so a stale or missing\n"
+		"Run the launch check of the map pictures even in a scripted run (a runner launch, test input, screenshots or a replay skip it otherwise), so a stale or missing\n"
 		"picture brings up the preparing maps stage from the main menu. For testing the refresh." },
 	{ "debug.orientation", _config_string, "\"\"", "HALO_ORIENTATION", _environment_value, _platform_ios,
 		"Request \"portrait\" or \"landscape\" once the first window scene is active;\n"
@@ -766,6 +780,25 @@ static const struct config_setting config_settings[] =
 		"Tuning input.aim_loss_grace live: from 0.0 up, the seconds of lost hand\n"
 		"tracking that hold the last aim, in place of the device profile's. Negative\n"
 		"uses the profile's." },
+	{ "debug.turn_warp_mesh", _config_integer, "0", "HALO_TURN_WARP_MESH_DEBUG", _environment_value, _platform_ios,
+		"With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many\n"
+		"pixels per cell instead of per pixel; 0 is per pixel." },
+	{ "debug.turn_warp_overscan", _config_real, "0.0", "HALO_TURN_WARP_OVERSCAN_DEBUG", _environment_value, _platform_ios,
+		"With display.turn_warp: the drawn view's size against the shown one's,\n"
+		"from 1.0 to 4.0, for the margin a turn reveals; 0.0 uses the built-in\n"
+		"size." },
+	{ "debug.turn_warp_overscan_tall", _config_real, "0.0", "HALO_TURN_WARP_OVERSCAN_TALL_DEBUG", _environment_value,
+		_platform_ios,
+		"With display.turn_warp: the same for the view's height, from 1.0 up and\n"
+		"never above the width's; 0.0 uses the built-in size." },
+	{ "debug.turn_warp_yaw_log", _config_boolean, "false", "HALO_TURN_WARP_YAW_LOG_DEBUG", _environment_value,
+		_platform_ios,
+		"With display.turn_warp: log each shown frame's turn against the game's." },
+	{ "debug.turn_warp_queue", _config_string, "\"own\"", "HALO_TURN_WARP_QUEUE_DEBUG", _environment_value,
+		_platform_ios,
+		"With display.turn_warp: the one Metal queue the re-aim's commands go\n"
+		"down. own (the default) is a queue of its own; game is the game's\n"
+		"queue. Only one is ever made per configuration.", _tier_derived, "own|game" },
 	{ "debug.texture_idle_seconds", _config_real, "-1.0", "HALO_TEXTURE_IDLE_SECONDS_DEBUG", _environment_value, _platform_all,
 		"Tuning display.texture_idle_seconds live: from 10 up, the seconds a\n"
 		"texture goes undrawn before the cache drops it, in place of the device\n"
@@ -864,6 +897,20 @@ static const struct config_setting config_settings[] =
 		"read it, a few milliseconds on the frames that run a game tick. Only the\n"
 		"picture moves; aim and shots are the game's as before. Off by default;\n"
 		"F9 switches it while playing. Player one's controller, on foot.", _tier_player },
+	{ "display.presentation_turn", _config_boolean, "false", "HALO_PRESENTATION_TURN", _environment_value, _platform_all,
+		"Carry a stick's turn on to when the frame is shown: the view turns on at\n"
+		"the rate the stick was turning it, from when the game read it to the\n"
+		"frame's presentation time, and gives the difference back when the game\n"
+		"catches up. Only the picture moves; aim and shots are the game's as\n"
+		"before. Off by default; a measurement switch until input-to-present is\n"
+		"measured with it on and off.", _tier_tuning },
+	{ "display.turn_warp", _config_boolean, "false", "HALO_TURN_WARP", _environment_value, _platform_ios,
+		"Show each frame at the display's refresh rate turned by the look input\n"
+		"read just before it is shown, on the first player's own view of one of\n"
+		"the game's maps with nothing over it (a zoomed view is shown as drawn).\n"
+		"Only the picture moves; aim and shots are the game's as before. Off by\n"
+		"default; a measurement switch until input-to-present is measured with\n"
+		"it on and off.", _tier_tuning },
 	{ "display.presentation_lead", _config_boolean, "true", "HALO_PRESENTATION_LEAD", _environment_value, _platform_all,
 		"Time the blend between game ticks by when each frame is shown, measured\n"
 		"from when the frame read the game clock, so moving things step evenly\n"
@@ -1286,10 +1333,12 @@ static const struct config_setting config_settings[] =
 		"has it can join), name, map, engine (game type number), players,\n"
 		"maximum_players, open, version (network version), teams, delta (the\n"
 		"major while its Delta socket is open, otherwise 0), platform_key, arch,\n"
-		"build and capabilities (platform only). With network.delta_peer on,\n"
-		"also open the Delta socket for LAN and internet games. No machines,\n"
-		"roster, profile or stats are sent to the list. The server sees this machine's\n"
-		"internet address. The game is withdrawn when it ends or goes private.", _tier_player },
+		"build, capabilities (platform only) and roster (the first 16 players'\n"
+		"names and teams, kept current as players join and leave). With\n"
+		"network.delta_peer on, also open the Delta socket for LAN and internet\n"
+		"games. No machines, profile or stats are sent to the list. The server\n"
+		"sees this machine's internet address. The game is withdrawn when it\n"
+		"ends or goes private.", _tier_player },
 	{ "network.delta_url", _config_string, "\"https://halo.milenko.org\"", "HALO_NET_DELTA_URL", _environment_value,
 		_platform_all,
 		"The address of Delta's public game list, whose /v1/games the server\n"
@@ -1685,16 +1734,23 @@ static const struct config_setting config_settings[] =
 		"\"bot:<seed>\" plays controller 1 with a scripted pattern (automated\n"
 		"network tests); \"look:<seed>\" stands still, only turning and looking\n"
 		"up and down; \"walklook:<seed>\" looks down, then walks;\n"
-		"\"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>]]\" stands still and\n"
-		"from poll <start> swaps weapons <swaps> times, zooms <clicks> times,\n"
-		"presses the flashlight <lights> times (night vision), then clicks the\n"
-		"zoom <unclicks> times more (out of it); \"aachord:<start>,<period>\"\n"
+		"\"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>[,<turn>]]]\" stands\n"
+		"still and from poll <start> swaps weapons <swaps> times, zooms <clicks>\n"
+		"times, presses the flashlight <lights> times (night vision), then clicks\n"
+		"the zoom <unclicks> times more (out of it); with <turn> 1 it then turns\n"
+		"left and right with the right stick, over and over; \"aachord:<start>,<period>\"\n"
 		"presses the live anti-aliasing chord (Back and R1) from poll <start> and\n"
 		"every <period> polls after; \"unarmed:<start>\" stands still and from poll\n"
 		"<start> presses melee and, between, the grenade, every 120 polls (a10's\n"
 		"opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\"\n"
 		"stands still and holds the fire trigger from poll <start> (for <hold>\n"
 		"polls of every <period>, when given); empty for none." },
+	{ "debug.test_keys", _config_string, "\"\"", "HALO_TEST_KEYS", _environment_value, _platform_all,
+		"Development builds only: \"<seconds>:<scancode>+<scancode>,...\" presses\n"
+		"those keys together as the window's own key events, <seconds> after the\n"
+		"first frame, each chord held 150 ms, then the next chord (SDL scancodes:\n"
+		"225+30 is Shift and 1), for testing keyboard paths with no one at the\n"
+		"keyboard; empty for none." },
 	{ "debug.side_by_side_screen", _config_boolean, "false", "HALO_SIDE_BY_SIDE_SCREEN", _environment_set_is_true,
 		_platform_ios,
 		"With display.stereo = \"side_by_side\": show the eyes SCREEN mode's\n"
@@ -1815,10 +1871,21 @@ static const struct config_setting config_settings[] =
 		"Smooth motion: judge each object as builds before the per-tick record did:\n"
 		"one whose node moved far in a tick is drawn whole at the latest tick, and\n"
 		"nothing else is a jump short of ten units. For comparing the two." },
+	{ "debug.camera_step_alone", _config_boolean, "false", "HALO_CAMERA_STEP_ALONE", _environment_set_is_true, _platform_all,
+		"Smooth motion: judge the camera's step by its length alone, as builds\n"
+		"before the flight rule did: any step past three units a tick is a cut,\n"
+		"whatever the step before it. For comparing the two." },
 	{ "debug.present_times", _config_boolean, "false", "HALO_PRESENT_TIMES", _environment_set_is_true, _platform_ios,
 		"Log when each frame reached the display and how long after its work began\n"
 		"(the frame pacer, with the Metal renderer; not a Vision Pro or a\n"
 		"simulator), to see how evenly and how late frames are shown." },
+	{ "debug.present_stall_ms", _config_integer, "2000", "HALO_PRESENT_STALL_MS", _environment_value, _platform_ios,
+		"Milliseconds without a presented frame before ios-runtime.log gets one\n"
+		"set of stack frames from the game thread and the main thread. Checked\n"
+		"only on iPhone and iPad (not Vision Pro, Apple TV, Mac Catalyst or the\n"
+		"native Mac app), and only while frames are presenting regularly:\n"
+		"gameplay, menus and pause count; map loads, movies and time in the\n"
+		"background do not (0 turns the check off)." },
 	{ "debug.frame_cpu_probe", _config_boolean, "false", "HALO_FRAME_CPU_PROBE", _environment_set_is_true, _platform_ios,
 		"Benchmark reports also carry, for every frame, the drawing thread's own\n"
 		"CPU time, the whole app's, and how long a fixed loop took (which falls\n"
@@ -1992,12 +2059,23 @@ static const struct config_setting config_settings[] =
 		"BIG (12 of 16 players), to see the join warning without a real host; set\n"
 		"network.full_rate_players below 16, or network.player_capacity below\n"
 		"16 when full_rate_players is 0." },
+	{ "debug.lobby_fake_players", _config_integer, "0", "HALO_LOBBY_FAKE_PLAYERS", _environment_value,
+		_platform_all,
+		"Development builds only: the game lobby's roster lists this many made-up\n"
+		"players (BOT 1, BOT 2, ...; 0 to 128) instead of the game's, so the roster's\n"
+		"layout and scrolling look the same on every run. The roster only: no real\n"
+		"machines join. App Store packages ignore it; 0 is off." },
 	{ "debug.browser_fake_games", _config_boolean, "false", "HALO_BROWSER_FAKE_GAMES", _environment_value,
 		_platform_all,
 		"Development builds only: the server browser lists a fixed set of\n"
 		"fourteen made-up games instead of the live list, so its sort, filters\n"
 		"and empty result look the same on every run. App Store packages ignore\n"
 		"it." },
+	{ "debug.direct_link_state", _config_integer, "0", "HALO_DIRECT_LINK_STATE", _environment_value, _platform_all,
+		"Development builds only: Direct Link's code screen shows one state of\n"
+		"connecting without a host, for screenshots: 1 looking for the host's\n"
+		"game, 2 the host's game could not be found, 3 the host is on another\n"
+		"version; 0 (default) is the live state. App Store packages ignore it." },
 	{ "debug.menu_min_scale", _config_boolean, "true", "HALO_MENU_MIN_SCALE", _environment_value, _platform_all,
 		"Enlarge front-end and pause menu widgets toward one point per menu unit\n"
 		"by cropping only their backdrop margins. visionOS keeps its existing scale." },
@@ -2191,6 +2269,14 @@ static const struct config_setting config_settings[] =
 	{ "debug.traced_shadows_world", _config_boolean, "true", "HALO_TRACED_SHADOWS_WORLD", _environment_value, _platform_ios,
 		"With display.traced_shadows: a shadow's ray also stops at the level's own surfaces, so a shadow does\n"
 		"not reach through a floor or a wall to a surface beyond it." },
+	{ "debug.flashlight_shadow_view", _config_integer, "0", "HALO_FLASHLIGHT_SHADOW_VIEW", _environment_value,
+		_platform_ios,
+		"With display.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the\n"
+		"map's orientation; 2 shows the map's stored depth in red and the lookup's reference in green; 0 off." },
+	{ "debug.flashlight_shadow_ab", _config_boolean, "false", "HALO_FLASHLIGHT_SHADOW_AB", _environment_set_is_true,
+		_platform_ios,
+		"For cost measurements: with display.flashlight_shadows, every second block of 300 frames draws no map and\n"
+		"no lookup, for an in-run A/B against HALO_RT_GPU_LOG's 300-frame GPU blocks." },
 	{ "debug.screenshot_frames", _config_string, "\"\"", "HALO_SCREENSHOT_FRAMES", _environment_value, _platform_all,
 		"With screenshot_every: save only frames in these ranges, \"900-1200;1800-2100\" (\",\" also separates them);\n"
 		"empty saves every one." },
@@ -2363,6 +2449,7 @@ static const char *const config_launch_only[] =
 	"display.hud_depth_relax",
 	"display.hud_depth_relax_delay",
 	"display.hud_resolution",
+	"display.shader_library",
 	"debug.telnet_console",
 	"debug.telnet_console_port",
 	"debug.texture_override_directory",

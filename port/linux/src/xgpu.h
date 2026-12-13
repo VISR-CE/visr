@@ -32,7 +32,12 @@ struct xgpu_text
 	unsigned long capacity;
 };
 
+/* shader text is code, never a format: a block with no arguments goes through
+xgpu_text_append_code, which copies it as is ('%' is an operator in GLSL and
+MSL); xgpu_text_append takes a literal format with at least one argument
+(tools/test_shader_text_append.py) */
 void xgpu_text_append(struct xgpu_text *text, const char *format, ...) __attribute__((format(printf, 2, 3)));
+void xgpu_text_append_code(struct xgpu_text *text, const char *code);
 
 /* ---------- shader dialects
 

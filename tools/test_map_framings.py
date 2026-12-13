@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 import subprocess
-from probekit import cc
+from probekit import cc, source
 import sys
 
 import pytest
@@ -319,6 +319,87 @@ def test_lookup_order(tmp_path, native_probe):
     assert json.loads(fragment.read_text())['maps']['stock:example']['revision'] == 4
     assert lookup(native_probe, fragment, bundle, 'stock:example') == (1, 4)
     assert lookup(native_probe, None, BUNDLE, 'stock:a10')[0] == 2
+    # Class: a fragment the game refuses (damaged here) never leaves a map without its bundled framing, and the file
+    # stays on disk untouched for the author
+    fragment.write_text('{"schema": 2, "maps": ')
+    assert lookup(native_probe, fragment, bundle, 'stock:example') == (2, 3)
+    assert fragment.read_text() == '{"schema": 2, "maps": '
+
+
+def test_bundled_shots_are_hand_poses():
+    """Class: every shot shipped with the app is a hand pose (no source, or source "hand"); a solver pose must not
+    ship, because bundled hand poses skip the leaf test."""
+    for key, entry in json.loads(BUNDLE.read_text())['maps'].items():
+        for shot in entry['shots']:
+            assert shot.get('source', 'hand') == 'hand', key
+
+
+def test_chiron_keeps_the_hand_pose():
+    """Regression pin for Chiron TL34 (an instance pin, not a class test): a solver pose shipped in the bundle (bundled
+    shots carry no source flag, so the hand-pose test above cannot see it) and was exempt from the leaf test. Revision 2 shipped a solver pose for Chiron TL34 that drew no level
+    structure (a black map picture); revision 3 restored the hand pose. Pin it so a later bundle regeneration cannot
+    replace it unnoticed. Whether a bundled position sits inside its BSP needs the map files, so the map-pictures seed
+    run (renderer blank-picture floor, MAP_PICTURES_BLANK_MEAN) is the check for that."""
+    entry = json.loads(BUNDLE.read_text())['maps']['stock:putput']
+    assert entry['revision'] >= 3
+    shot = entry['shots'][0]
+    assert [round(v, 3) for v in shot['position']] == [13.483, -36.164, 1.41]
+    assert round(shot['fov'], 4) == 1.4835
+
+
+def test_bundled_hand_poses_skip_leaf_test(native_probe):
+    """Class: no bundled hand pose can be refused by the leaf test (hand-placed cameras sometimes sit where the leaf
+    lookup misreads them, for example inside scenery); every bundled key resolves with the leaf test off."""
+    for key in json.loads(BUNDLE.read_text())['maps']:
+        out = subprocess.run([str(native_probe), '--leaf-test', str(BUNDLE), key],
+                             check=True, capture_output=True, text=True).stdout.split()
+        assert out == ['2', '0'], key
+
+
+def view_leaf(native_probe, position, forward, wall):
+    args = [str(native_probe), '--view-leaf', *map(str, position), *map(str, forward), str(wall)]
+    return int(subprocess.run(args, check=True, capture_output=True, text=True).stdout)
+
+
+@pytest.mark.parametrize('position,forward,wall,leaf', [
+    ((1, 0, 0), (1, 0, 0), 0.5, 7),      # in a leaf already: that leaf
+    ((0, 0, 0), (1, 0, 0), 0.5, 7),      # in no leaf, a leaf half a unit ahead: the leaf it looks into
+    ((0, 0, 0), (10, 0, 0), 0.9, 7),     # forward need not be normalized
+    ((0, 0, 0), (10, 0, 0), 1.5, -1),    # ...and is normalized: the reach stays one unit, not ten
+    ((0, 0, 0), (1, 0, 0), 1.2, -1),     # the nearest leaf is past the reach: refused
+    ((0, 0, 0), (-1, 0, 0), 0.5, -1),    # a leaf behind the camera does not count
+    ((0, 0, 0), (0, 0, 0), 0.5, -1),     # no view direction: refused
+])
+def test_view_leaf_seeds_open_sky_poses(native_probe, position, forward, wall, leaf):
+    """Class: a camera in no leaf renders from the first leaf along its view ray within one unit, or is refused;
+    it never falls back to whatever leaf the renderer used last (the Putput black picture)."""
+    assert view_leaf(native_probe, position, forward, wall) == leaf
+
+
+def test_leaf_rule_exempts_only_shipped_hand_poses(tmp_path, native_probe):
+    """Class: the leaf test is skipped only for a shipped hand pose; a shipped solver pose and every local fragment
+    keep it, and the bounds check applies to all of them."""
+    bundle = tmp_path / 'bundle.json'
+    bundle.write_text(fragment_at(-5.0, 'hand', 9))
+    # the leaf floor at 0 would refuse z=-5, but a bundled hand pose skips the leaf test
+    assert checked_lookup(native_probe, None, bundle, 0)[:3] == (2, 9, -5.0)
+    # the bounds check still refuses it
+    assert checked_lookup(native_probe, None, bundle, 0, bounds=-1)[:2] == (0, 0)
+    bundle.write_text(fragment_at(-5.0, None, 9))
+    assert checked_lookup(native_probe, None, bundle, 0)[:3] == (2, 9, -5.0)
+    # negative control: a shipped solver pose keeps the leaf test
+    bundle.write_text(fragment_at(-5.0, 'solver', 9))
+    assert checked_lookup(native_probe, None, bundle, 0)[:2] == (0, 0)
+    # a source this build does not know reads as solver, so it keeps the leaf test too
+    bundle.write_text(fragment_at(-5.0, 'future', 9))
+    assert checked_lookup(native_probe, None, bundle, 0)[:2] == (0, 0)
+    bundle.write_text(fragment_at(10.0, 'future', 9))
+    assert checked_lookup(native_probe, None, bundle, 0)[:3] == (2, 9, 10.0)
+    # a local hand fragment keeps the leaf test too
+    bundle.write_text(fragment_at(10.0, 'hand', 9))
+    fragment = tmp_path / 'stock:example.json'
+    fragment.write_text(fragment_at(-5.0, 'hand', 3))
+    assert checked_lookup(native_probe, fragment, bundle, 0)[:3] == (2, 9, 10.0)
 
 
 def test_candidate_never_resolves_until_chosen(tmp_path, native_probe):
@@ -372,3 +453,136 @@ def test_bundled_bloodgulch_keeps_moved_warthog():
     assert scene['variant'] == 'slayer'
     moved = scene['moved_vehicles']
     assert any(v['tag'].endswith('warthog') for v in moved)
+
+
+def fragment_at(z, source=None, revision=1):
+    data = good()
+    entry = data['maps']['stock:example']
+    entry['revision'] = revision
+    entry['shots'][0]['position'][2] = z
+    if source is None:
+        entry['shots'][0].pop('source', None)
+    else:
+        entry['shots'][0]['source'] = source
+    return json.dumps(data)
+
+
+def run_saves(native_probe, folder, steps, backup=True):
+    """Each step is (text, stamp): the photo-mode save of text over the active fragment, after its backup."""
+    active = folder / 'stock:example.json'
+    for text, stamp in steps:
+        if backup and active.exists():
+            subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', stamp], check=True)
+        active.write_text(text)
+
+
+def hand_poses_kept(folder, steps):
+    kept = {path.read_text() for path in folder.iterdir()}
+    return all(text in kept for text, _ in steps if json.loads(text)['maps']['stock:example']['shots'][0].get('source', 'hand') == 'hand')
+
+
+def test_save_never_loses_a_hand_pose(tmp_path, native_probe):
+    """Class: a photo-mode save over the active fragment never loses a hand pose, whatever mix of hand and solver
+    poses came before it (a missing source counts as hand)."""
+    steps = [(fragment_at(1.0, None, 1), '20261208-000001'), (fragment_at(2.0, 'solver', 2), '20261208-000002'),
+             (fragment_at(3.0, 'hand', 3), '20261208-000003'), (fragment_at(4.0, 'solver', 4), '20261208-000004'),
+             (fragment_at(5.0, 'hand', 5), '20261208-000005'), (fragment_at(6.0, 'hand', 6), '20261208-000006')]
+    saved = tmp_path / 'saved'
+    saved.mkdir()
+    run_saves(native_probe, saved, steps)
+    assert hand_poses_kept(saved, steps)
+    hand = json.loads((saved / 'stock:example.hand.json').read_text())
+    assert hand['maps']['stock:example']['shots'][0]['position'][2] == 5.0
+    # solver poses are kept too, under their stamp
+    assert (saved / 'stock:example.20261208-000003.json').exists()
+    # negative control: without the backup the same saves lose hand poses, and the check sees it
+    unsaved = tmp_path / 'unsaved'
+    unsaved.mkdir()
+    run_saves(native_probe, unsaved, steps, backup=False)
+    assert not hand_poses_kept(unsaved, steps)
+
+
+def test_backup_refuses_damaged_or_bad_stamp(tmp_path, native_probe):
+    active = tmp_path / 'stock:example.json'
+    assert subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', 'x']).returncode == 0
+    active.write_text('{"schema": 2')
+    assert subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', 'x']).returncode == 1
+    active.write_text(fragment_at(1.0, 'hand'))
+    assert subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', 'a/b']).returncode == 1
+    assert not (tmp_path / 'stock:example.hand.json').exists()
+
+
+def test_backup_never_overwrites_an_aside_file(tmp_path, native_probe):
+    """Class: two backups in the same second keep both poses; a backup never overwrites a file set aside earlier."""
+    active = tmp_path / 'stock:example.json'
+    first, second = fragment_at(1.0, 'solver', 1), fragment_at(2.0, 'solver', 2)
+    for text in (first, second):
+        active.write_text(text)
+        subprocess.run([str(native_probe), '--backup', str(active), 'stock:example', '20261209-000001'], check=True)
+    kept = {path.read_text() for path in tmp_path.iterdir() if path != active}
+    assert first in kept and second in kept
+
+
+def checked_lookup(native_probe, fragment, bundle, floor, bounds=None):
+    extra = [] if bounds is None else [str(bounds)]
+    result = subprocess.run([str(native_probe), '--lookup-refuse-below', str(fragment or ''), str(bundle or ''),
+                             'stock:example', str(floor)] + extra, capture_output=True, text=True, check=True)
+    source, revision, z = result.stdout.split()
+    return int(source), int(revision), float(z), result.stderr
+
+
+def test_refused_local_fragment_falls_back_to_bundle(tmp_path, native_probe):
+    """Class: a local fragment that is damaged or puts the camera outside the map never reaches the camera; the map
+    gets its bundled framing instead of the automatic camera, and the refusal is reported."""
+    bundle = tmp_path / 'bundle.json'
+    bundle.write_text(fragment_at(10.0, 'hand', 9))
+    fragment = tmp_path / 'stock:example.json'
+    fragment.write_text(fragment_at(-5.0, 'solver', 3))
+    # negative control: a fragment inside the map wins over the bundle, with nothing reported
+    assert checked_lookup(native_probe, fragment, bundle, -100)[:3] == (1, 3, -5.0)
+    assert checked_lookup(native_probe, fragment, bundle, -100)[3] == ''
+    source, revision, z, report = checked_lookup(native_probe, fragment, bundle, 0)
+    assert (source, revision, z) == (2, 9, 10.0)
+    assert 'outside the map' in report
+    fragment.write_text('{"schema": 2, "maps": ')
+    source, revision, z, report = checked_lookup(native_probe, fragment, bundle, 0)
+    assert (source, revision, z) == (2, 9, 10.0)
+    assert 'damaged' in report
+    # a refused bundled framing gives the automatic camera, never a pose outside the map
+    assert checked_lookup(native_probe, None, bundle, 20, bounds=20)[:2] == (0, 0)
+    # the author's file is left as it was
+    assert fragment.read_text() == '{"schema": 2, "maps": '
+
+
+def test_player_rendering_keeps_the_stale_leaf():
+    """Class: render.leaf_index carries the last leaf the camera was in, and a camera in no leaf reuses it. Play depends
+    on that (a10's opening camera sits in no leaf), so map load and bsp switches must not reset it."""
+    for path, name in (('source/render/render.c', 'render_initialize_for_new_map'),
+                       ('source/scenario/scenario.c', 'scenario_switch_structure_bsp')):
+        assert not source.reach_contains(path, name, 'leaf_index', depth=1), (path, name)
+
+
+def test_capture_path_seeds_the_camera_leaf():
+    """Class: a map-picture or photo-mode capture seeds the renderer's leaf from the camera's view, after placing the
+    camera and after switching back to the capture bsp, so an open-sky pose never reuses a stale leaf."""
+    path = 'port/linux/game/photo_mode.c'
+    source.assert_reaches(path, 'seed_capture_leaf', 'photo_framing_view_leaf', depth=0)
+    source.assert_reaches(path, 'seed_capture_leaf', 'leaf_index', depth=0)
+    for caller in ('photo_mode_update', 'clear_level_start_effects'):
+        assert 'seed_capture_leaf' in source.called_names(source.body(path, caller)), caller
+
+
+def test_refused_framings_record_the_attempt_once():
+    """Class: a refused render records its attempt so the next launch does not retry it; the record is written only by
+    the refuse paths, and a blank automatic render is refused (skipped) like a blank curated one."""
+    path = 'port/linux/src/map_pictures_render.c'
+    text = (ROOT / path).read_text()
+    callers = [line for line in text.splitlines() if 'attempt_write(' in line and 'static' not in line]
+    assert len(callers) == 2, callers
+    assert source.reach_contains(path, 'refuse_saved_framing', 'attempt_write(', depth=1)
+    assert source.reach_contains(path, 'skip_map', 'attempt_write(', depth=1)
+    assert 'the automatic camera drew a blank picture' in text
+
+
+def test_photo_mode_end_clears_the_notice():
+    assert source.reach_contains('port/linux/game/photo_mode.c', 'photo_mode_end', 'notice', depth=1)

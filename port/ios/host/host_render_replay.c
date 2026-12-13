@@ -52,6 +52,7 @@ reached the backend.
 #include "ios_host.h"
 #include "host.h"
 #include "renderer_build.h"
+#include "host_theater.h"
 
 #include <TargetConditionals.h>
 
@@ -461,6 +462,11 @@ void host_render_replay(void)
 #endif
 	platform_log("render replay: mode %s, %u pass%s", replay.mode == CAPTURE_REPLAY_STEP ? "step" : replay.mode == CAPTURE_REPLAY_SERIAL ? "serial" :
 		"paced", replay.passes, replay.passes == 1 ? "" : "es");
+#if TARGET_OS_VISION
+	/* a replay never presents a ready game frame, so it settles the
+	launch itself before it holds the main thread */
+	host_theater_launch_settled();
+#endif
 	started = mach_absolute_time();
 	status = gpu_replay_run(path, &entry_points, &host, &result);
 	gpu_flush();

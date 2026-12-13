@@ -5,7 +5,7 @@ shared probe build (tools/probekit/cc.py)."""
 from pathlib import Path
 import shutil
 
-from probekit import cc
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPAT = ROOT / "port/third_party/expat"
@@ -15,14 +15,21 @@ SHARED_SOURCES = ("port/linux/game/menu_tags.c", "port/linux/src/menu_files.c", 
                   "port/linux/include/halo_menu_meta.h", "port/linux/include/halo_menu_frame.h")
 
 
-def build_probe(directory: Path, probe: str, extra_sources: tuple = ()) -> Path:
+def build_probe(directory: Path, probe: str, extra_sources: tuple = (), mutate=None) -> Path:
     """`probe` is the path (from the repository root) of the probe's C file; extra_sources are C files already in
     directory (generated beside it). Returns the binary, named for the probe."""
     shutil.copytree(ROOT / "port/ios/tests/menu_patch", directory, dirs_exist_ok=True)
-    for source in (*SHARED_SOURCES, probe):
-        shutil.copy2(ROOT / source, directory)
+    # (through probekit's reader, so a negative control's `source.mutating` reaches the probe it builds)
+    for path in (*SHARED_SOURCES, probe):
+        (directory / Path(path).name).write_text(source.read(path), encoding="latin-1")
     name = Path(probe).stem
     binary = directory / name
+    for source_path, edit in (mutate or {}).items():  # a negative control: the probe built against a broken copy
+        copy = directory / Path(source_path).name
+        before = copy.read_text(encoding="latin-1")
+        after = edit(before)
+        assert after != before, f"the mutation of {source_path} changed nothing"
+        copy.write_text(after, encoding="latin-1")
     sources = [directory / f"{name}.c", directory / "menu_files.c", *extra_sources,
                *(EXPAT / part for part in ("xmlparse.c", "xmlrole.c", "xmltok.c"))]
     return cc.build(sources, output=binary, apple=True, port_stubs=True, flags=[

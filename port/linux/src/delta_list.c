@@ -308,6 +308,131 @@ static int valid_invite(char *invite)
 	return 1;
 }
 
+/* a roster player's name is kept only if it is printable ASCII without the
+characters the announce form uses to separate entries */
+static int roster_name_valid(const char *name)
+{
+	if (!name[0])
+		return 0;
+	for (; *name; name++)
+	{
+		if (*name < 0x20 || *name >= 0x7F || *name == '|' || *name == ':')
+			return 0;
+	}
+	return 1;
+}
+
+/* one roster entry ({"team": n, "name": "..."}) into player; 1 if it is one
+to keep, 0 if not (the value is read to its end either way), -1 if the text
+is malformed. Depth is the entry's own nesting depth */
+static int read_roster_player(struct parser *parser, struct delta_roster_player *player, int depth)
+{
+	int has_name = 0;
+	long team = -1;
+
+	memset(player, 0, sizeof(*player));
+	player->team = -1;
+	skip_space(parser);
+	if (parser->position >= parser->end)
+		return -1;
+	if (*parser->position != '{')
+		return skip_value(parser, depth) ? 0 : -1;
+	parser->position++;
+	skip_space(parser);
+	if (parser->position < parser->end && *parser->position == '}')
+	{
+		parser->position++;
+		return 0;
+	}
+	for (;;)
+	{
+		char key[KEY_SIZE + 1];
+		const char *start;
+		int known = 0;
+
+		skip_space(parser);
+		if (!read_string(parser, key, sizeof(key)))
+			return -1;
+		skip_space(parser);
+		if (parser->position >= parser->end || *parser->position++ != ':')
+			return -1;
+		skip_space(parser);
+		start = parser->position;
+		if (!strcmp(key, "name"))
+		{
+			known = read_string(parser, player->name, sizeof(player->name));
+			has_name = known;
+		}
+		else if (!strcmp(key, "team"))
+		{
+			known = read_integer(parser, &team);
+		}
+		if (!known)
+		{
+			parser->position = start;
+			if (!skip_value(parser, depth + 1))
+				return -1;
+		}
+		skip_space(parser);
+		if (parser->position >= parser->end)
+			return -1;
+		if (*parser->position == ',')
+		{
+			parser->position++;
+			continue;
+		}
+		if (*parser->position++ == '}')
+			break;
+		return -1;
+	}
+	trim(player->name);
+	if (!has_name || !roster_name_valid(player->name) || team < -1 || team > DELTA_MAXIMUM_ROSTER_TEAM)
+		return 0;
+	player->team = (int)team;
+	return 1;
+}
+
+/* a game's "roster" array into game (at most DELTA_MAXIMUM_ROSTER entries
+kept; the rest read and dropped); 1 if it was an array, 0 if the value is of
+another kind (not consumed), -1 if the text is malformed */
+static int read_roster(struct parser *parser, struct delta_game *game)
+{
+	skip_space(parser);
+	if (parser->position >= parser->end || *parser->position != '[')
+		return 0;
+	parser->position++;
+	game->roster_known = 1;
+	game->roster_count = 0;
+	skip_space(parser);
+	if (parser->position < parser->end && *parser->position == ']')
+	{
+		parser->position++;
+		return 1;
+	}
+	for (;;)
+	{
+		struct delta_roster_player player;
+		/* (the game is depth 1, its roster 2, an entry 3) */
+		int result = read_roster_player(parser, &player, 3);
+
+		if (result < 0)
+			return -1;
+		if (result > 0 && game->roster_count < DELTA_MAXIMUM_ROSTER)
+			game->roster[game->roster_count++] = player;
+		skip_space(parser);
+		if (parser->position >= parser->end)
+			return -1;
+		if (*parser->position == ',')
+		{
+			parser->position++;
+			continue;
+		}
+		if (*parser->position++ == ']')
+			return 1;
+		return -1;
+	}
+}
+
 /* one game object into game; 1 if it is a game to offer, 0 if not (the
 object is read to its end either way), -1 if the text is malformed */
 static int read_game(struct parser *parser, struct delta_game *game)
@@ -373,6 +498,14 @@ static int read_game(struct parser *parser, struct delta_game *game)
 		else if (!strcmp(key, "gametype"))
 		{
 			known = read_string(parser, game->gametype, sizeof(game->gametype));
+		}
+		else if (!strcmp(key, "roster"))
+		{
+			int result = read_roster(parser, game);
+
+			if (result < 0)
+				return -1;
+			known = result;
 		}
 		else if (!strcmp(key, "mode"))
 		{
@@ -601,8 +734,41 @@ static int printable_field(const char *text, unsigned size)
 	return 0;
 }
 
+/* the roster's "team:name" pairs joined by "|" into text (size bytes); an
+entry whose name the list could not tell apart from the separators, or whose
+team is out of range, is left out */
+static void roster_text(char *text, int size, const struct delta_announce *announce)
+{
+	int index, length = 0, count = announce->roster_count;
+
+	text[0] = 0;
+	if (count < 0)
+		count = 0;
+	if (count > DELTA_MAXIMUM_ROSTER)
+		count = DELTA_MAXIMUM_ROSTER;
+	for (index = 0; index < count; index++)
+	{
+		const struct delta_roster_player *player = &announce->roster[index];
+		int written;
+
+		if (!printable_field(player->name, sizeof(player->name)) || !roster_name_valid(player->name) ||
+			player->team < -1 || player->team > DELTA_MAXIMUM_ROSTER_TEAM)
+			continue;
+		written = snprintf(text + length, (size_t)(size - length), "%s%d:%s", length ? "|" : "", player->team,
+			player->name);
+		if (written < 0 || written >= size - length)
+		{
+			text[length] = 0;
+			return;
+		}
+		length += written;
+	}
+}
+
 int delta_announce_form(char *form, int size, const struct delta_announce *announce)
 {
+	/* (each entry: "|", a team of up to 2 digits and a sign, ":", a name) */
+	char roster[DELTA_MAXIMUM_ROSTER * (DELTA_ROSTER_NAME_SIZE + 6) + 1];
 	int length = 0, index;
 	char platform_key[17], capabilities[9];
 	static const char hex[] = "0123456789abcdef";
@@ -625,6 +791,7 @@ int delta_announce_form(char *form, int size, const struct delta_announce *annou
 	}
 	platform_key[16] = 0;
 	capabilities[8] = 0;
+	roster_text(roster, sizeof(roster), announce);
 	if (!put_field(form, size, &length, "invite", announce->invite) ||
 		!put_field(form, size, &length, "name", announce->name) ||
 		!put_field(form, size, &length, "map", announce->map) ||
@@ -638,7 +805,9 @@ int delta_announce_form(char *form, int size, const struct delta_announce *annou
 		!put_field(form, size, &length, "platform_key", platform_key) ||
 		!put_field(form, size, &length, "arch", announce->arch) ||
 		!put_field(form, size, &length, "build", announce->build) ||
-		!put_field(form, size, &length, "capabilities", capabilities))
+		!put_field(form, size, &length, "capabilities", capabilities) ||
+		/* (the list wants the roster last) */
+		!put_field(form, size, &length, "roster", roster))
 	{
 		return 0;
 	}
@@ -670,13 +839,29 @@ int delta_announce_answer(const char *text, int *seconds)
 
 /* ---------- when announcing goes on */
 
+static int roster_changed(const struct delta_announce *a, const struct delta_announce *b)
+{
+	int index;
+
+	if (a->roster_count != b->roster_count)
+		return 1;
+	for (index = 0; index < a->roster_count && index < DELTA_MAXIMUM_ROSTER; index++)
+	{
+		if (a->roster[index].team != b->roster[index].team ||
+			strncmp(a->roster[index].name, b->roster[index].name, sizeof(a->roster[index].name)))
+			return 1;
+	}
+	return 0;
+}
+
 static int announce_changed(const struct delta_announce *a, const struct delta_announce *b)
 {
 	return strcmp(a->name, b->name) || strcmp(a->map, b->map) || a->engine != b->engine ||
 		a->players != b->players || a->maximum_players != b->maximum_players || a->open != b->open ||
 		a->teams != b->teams || a->version != b->version || a->delta != b->delta ||
 		memcmp(a->platform_key, b->platform_key, sizeof(a->platform_key)) ||
-		strcmp(a->arch, b->arch) || strcmp(a->build, b->build) || a->capabilities != b->capabilities;
+		strcmp(a->arch, b->arch) || strcmp(a->build, b->build) || a->capabilities != b->capabilities ||
+		roster_changed(a, b);
 }
 
 static int waiting(const struct delta_announce_state *state, unsigned long now)

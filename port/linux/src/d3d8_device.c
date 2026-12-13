@@ -26,9 +26,11 @@ Conventions carried over from the Xbox:
 */
 
 #include "xgpu.h"
+#include "../../runtime/generic_key_mark.h"
 #include "hdr_light.h"
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
 #include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
+#include "../game/draw_layers.h" /* the draw layers the game tags, defined here */
 #include "quad_ranges.h"
 #include "vertical_blank_clock.h"
 #include "frame_hold.h"
@@ -1025,6 +1027,8 @@ struct vertex_shader_object
 	gpu_shader shader[4];
 	/* the packed-attribute mask each was translated with */
 	unsigned long shader_packed_mask[4];
+	/* each that failed to translate or compile: not tried again (its draws are skipped) */
+	BOOL shader_failed[4];
 	/* debug.gpu_dump_shaders, for each compiled at map load: its source,
 	dumped at its first draw (shader_dump_pending) */
 	char *dump_source[4];
@@ -3652,12 +3656,20 @@ void halo_traced_shadows_cover(float x0, float y0, float x1, float y1)
 	traced_shadows.cover[3] = fmaxf(traced_shadows.cover[3], r[1] + (y1 + 1.0f) * 0.5f * r[3]);
 }
 
+/* TRUE while a flashlight shadow map is bound for the draws (halo_light_map_key) */
+static BOOL light_map_bound(void);
+
 /* the draws that follow are a dynamic light's draws blocked by this source (light_visibility.h's paths; 0 none):
-traced_shadow_casters.c's traced_light_begin and _end */
+traced_shadow_casters.c's traced_light_begin and _end; the map path once halo_light_map_key has bound the light's
+map (rasterizer_xbox_environment.c's rasterizer_light_map_bind) */
 void halo_light_visibility_key(int path)
 {
-	traced_shadows.light = path == LIGHT_VISIBILITY_TRACED && traced_shadows_frame_on() ? LIGHT_VISIBILITY_TRACED :
-		LIGHT_VISIBILITY_NONE;
+	if (path == LIGHT_VISIBILITY_TRACED && traced_shadows_frame_on())
+		traced_shadows.light = LIGHT_VISIBILITY_TRACED;
+	else if (path == LIGHT_VISIBILITY_MAP && light_map_bound())
+		traced_shadows.light = LIGHT_VISIBILITY_MAP;
+	else
+		traced_shadows.light = LIGHT_VISIBILITY_NONE;
 }
 
 /* the view's rectangle in the render target's pixels (x, y, width, height), which a traced light's pass rebuilds
@@ -3951,6 +3963,132 @@ static uint32_t hdr_draw_flags(unsigned roles, const struct gpu_blend_state *ble
 	return hdr_role_flags(roles, blend, target_scene_role, hdr_lamps);
 }
 
+/* ---------- flashlight shadow maps (display.flashlight_shadows)
+
+The game draws the characters and objects in a flashlight's beam into a depth map from the light
+(source/objects/object_lights.c's lights_render_light_maps): halo_light_map_target_begin makes one of this file's
+own targets the current one, cleared, and saves the render states the caster draws change; _end puts the window's
+targets and those states back. Each map is its own depth target (a color target of the same size goes with it,
+which nothing writes). halo_light_map_key then hands a map and its values to the backend for that light's diffuse
+draws (rasterizer_xbox_environment.c), whose pixel key says to read it (nv2a_pixel_shader_key light_visibility).
+Metal only. */
+static struct
+{
+	D3DSurface color[LIGHT_VISIBILITY_MAPS], depth[LIGHT_VISIBILITY_MAPS];
+	unsigned long size[LIGHT_VISIBILITY_MAPS];
+	D3DSurface *saved_color, *saved_depth;
+	D3DVIEWPORT8 saved_viewport;
+	DWORD saved_states[8];
+	BOOL drawing;
+	BOOL key;
+} light_map;
+
+static const D3DRENDERSTATETYPE light_map_saved_state_names[8] =
+{
+	D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_ZFUNC, D3DRS_COLORWRITEENABLE, D3DRS_CULLMODE, D3DRS_ALPHATESTENABLE,
+	D3DRS_ALPHABLENDENABLE, D3DRS_STENCILENABLE
+};
+
+int halo_light_map_target_begin(int slot, unsigned long size)
+{
+	int index;
+
+	if (!shader_dialect.msl || slot < 0 || slot >= LIGHT_VISIBILITY_MAPS || light_map.drawing || size < 64 || size > 2048)
+		return 0;
+	IMMEDIATE_FLUSH();
+	/* (a new size is a new allocation: the old pair is freed first) */
+	if (light_map.size[slot] != size)
+	{
+		if (light_map.color[slot].Data)
+			platform_contiguous_free(PLATFORM_PHYSICAL_TO_VIRTUAL(light_map.color[slot].Data));
+		if (light_map.depth[slot].Data)
+			platform_contiguous_free(PLATFORM_PHYSICAL_TO_VIRTUAL(light_map.depth[slot].Data));
+		d3d8_surface_initialize(&light_map.color[slot], D3DFMT_LIN_R5G6B5, size, size);
+		d3d8_surface_initialize(&light_map.depth[slot], D3DFMT_LIN_D24S8, size, size);
+		if (!light_map.color[slot].Data || !light_map.depth[slot].Data)
+		{
+			light_map.size[slot] = 0;
+			return 0;
+		}
+		light_map.size[slot] = size;
+	}
+	light_map.saved_color = device.render_target;
+	light_map.saved_depth = device.depth_stencil;
+	light_map.saved_viewport = device.viewport;
+	for (index = 0; index < 8; index++)
+		light_map.saved_states[index] = D3D__RenderState[light_map_saved_state_names[index]];
+	light_map.drawing = TRUE;
+	D3DDevice_SetRenderTarget(&light_map.color[slot], &light_map.depth[slot]);
+	D3DDevice_Clear(0, NULL, D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
+	D3D__RenderState[D3DRS_ZENABLE] = D3DZB_TRUE;
+	D3D__RenderState[D3DRS_ZWRITEENABLE] = TRUE;
+	D3D__RenderState[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
+	D3D__RenderState[D3DRS_COLORWRITEENABLE] = 0;
+	D3D__RenderState[D3DRS_CULLMODE] = D3DCULL_NONE;
+	D3D__RenderState[D3DRS_ALPHABLENDENABLE] = FALSE;
+	D3D__RenderState[D3DRS_STENCILENABLE] = FALSE;
+	return 1;
+}
+
+void halo_light_map_target_end(void)
+{
+	int index;
+
+	if (!light_map.drawing)
+		return;
+	IMMEDIATE_FLUSH();
+	light_map.drawing = FALSE;
+	D3DDevice_SetRenderTarget(light_map.saved_color, light_map.saved_depth);
+	D3DDevice_SetViewport(&light_map.saved_viewport);
+	for (index = 0; index < 8; index++)
+		D3D__RenderState[light_map_saved_state_names[index]] = light_map.saved_states[index];
+}
+
+static BOOL light_map_bound(void)
+{
+	return light_map.key;
+}
+
+/* debug.flashlight_shadow_ab: TRUE in the frames whose 300-frame block draws no flashlight shadow map (odd blocks,
+as gpu_metal.m's HALO_RT_GPU_LOG blocks count them) */
+int halo_light_map_ab_skip(void)
+{
+	static int ab = -1;
+
+	if (ab < 0)
+		ab = config_boolean("debug.flashlight_shadow_ab") ? 1 : 0;
+	return ab && ((device.frame / 300) & 1);
+}
+
+/* the light draws that follow read map slot (values: nv2a_psh.c's light map block), or with slot -1 no longer do */
+void halo_light_map_key(int slot, const float *values, unsigned long count)
+{
+	struct render_target_entry *entry;
+
+	IMMEDIATE_FLUSH();
+	if (slot < 0 || slot >= LIGHT_VISIBILITY_MAPS || !light_map.size[slot] || !values || !count)
+	{
+		if (light_map.key)
+		{
+#ifdef HALO_ILP32
+			host_light_map_bind(0, NULL, 0);
+#endif
+			light_map.key = FALSE;
+		}
+		return;
+	}
+	entry = render_target_get(&light_map.depth[slot]);
+	if (!entry || !entry->target.texture)
+	{
+		halo_light_map_key(-1, NULL, 0);
+		return;
+	}
+#ifdef HALO_ILP32
+	host_light_map_bind(entry->target.texture, values, (uint32_t)count);
+	light_map.key = TRUE;
+#endif
+}
+
 /* debug.rate_map_test, on Metal outside a stereo frame */
 static int rate_map_test(void)
 {
@@ -4097,6 +4235,13 @@ Translates every recorded shader input in a folder into its replay folder,
 so the translators' output can be compared byte for byte across changes
 without playing to the scenes that first produced them. */
 
+/* the stage gpu_shader_create gets for a pixel key's shader: the key's own flags ride with it, so the backend
+need not read them back out of the translated source */
+static uint32_t pixel_shader_stage(const struct nv2a_pixel_shader_key *key)
+{
+	return GPU_SHADER_PIXEL | (key->light_visibility == LIGHT_VISIBILITY_MAP ? GPU_SHADER_READS_LIGHT_MAP : 0);
+}
+
 static char *read_whole_file(const char *path, unsigned long *size)
 {
 	FILE *file = fopen(path, "rb");
@@ -4151,6 +4296,7 @@ static void shader_replay(const char *directory)
 		size_t length = strlen(name);
 		BOOL vertex = length > 4 && !strcmp(name + length - 4, ".vsh");
 		BOOL pixel = length > 4 && !strcmp(name + length - 4, ".key");
+		uint32_t stage = vertex ? GPU_SHADER_VERTEX : GPU_SHADER_PIXEL;
 		unsigned long size = 0;
 		char *data, *source = NULL;
 		FILE *file;
@@ -4179,6 +4325,7 @@ static void shader_replay(const char *directory)
 			memset(&key, 0, sizeof(key));
 			memcpy(&key, data, size);
 			source = nv2a_pixel_shader_translate(&dialect, &key);
+			stage = pixel_shader_stage(&key);
 		}
 		free(data);
 		if (!source)
@@ -4193,7 +4340,7 @@ static void shader_replay(const char *directory)
 			fputs(source, file);
 			fclose(file);
 		}
-		if (compile && gpu_shader_create(vertex ? GPU_SHADER_VERTEX : GPU_SHADER_PIXEL, source))
+		if (compile && gpu_shader_create(stage, source))
 			compiled++;
 		free(source);
 		translated++;
@@ -4487,9 +4634,33 @@ int halo_touch_overlay_covered(void)
 	return bink_playback_in_progress() != 0 || progress_bar_is_active() != 0;
 }
 
+/* the last VISR_TOUCH_GAMEPLAY sent to the host; -1 before the first */
+static int touch_gameplay = -1;
+
+/* A map load is starting: gameplay ends before the game thread blocks in the load (no update runs
+then), so the host does not take the load for gameplay (its touch controls, its present-stall
+watchdog), and the next update sends gameplay again. */
+/* frames present steadily (gameplay, menus and pause alike) except during map loads and movies; the host's
+present-stall watchdog arms only then */
+static int present_steady = -1;
+
+void halo_ui_pointer_gameplay_end(void)
+{
+	if (touch_gameplay != 0)
+	{
+		touch_gameplay = 0;
+		host_sdl_set_hint("VISR_TOUCH_GAMEPLAY", "0");
+	}
+	if (present_steady != 0)
+	{
+		present_steady = 0;
+		host_sdl_set_hint("VISR_PRESENT_STEADY", "0");
+	}
+}
+
 int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 {
-	static int pause_menu = -1, menu_up = -1, touch_gameplay = -1;
+	static int pause_menu = -1, menu_up = -1;
 	int paused = menus_active && halo_scene_class() != CONFIG_SCENE_MENU;
 	struct host_ui_pointer host;
 
@@ -4515,6 +4686,15 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 		{
 			touch_gameplay = gameplay;
 			host_sdl_set_hint("VISR_TOUCH_GAMEPLAY", gameplay ? "1" : "0");
+		}
+	}
+	{
+		int steady = !halo_touch_overlay_covered();
+
+		if (steady != present_steady)
+		{
+			present_steady = steady;
+			host_sdl_set_hint("VISR_PRESENT_STEADY", steady ? "1" : "0");
 		}
 	}
 	ui_mouse_hold_update(menus_active);
@@ -4627,6 +4807,11 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 void halo_ui_pointer_feedback(int kind)
 {
 	(void)kind;
+}
+
+/* no host here to tell that gameplay ended */
+void halo_ui_pointer_gameplay_end(void)
+{
 }
 #endif
 
@@ -5648,13 +5833,20 @@ static char *shader_dump_pending(const char *source)
 packed_mask the first time */
 static gpu_shader vertex_shader_compile(struct vertex_shader_object *program, int variant, unsigned long packed_mask)
 {
-	if (!program->shader[variant])
+	if (!program->shader[variant] && !program->shader_failed[variant])
 	{
 		char *source = nv2a_vertex_shader_translate_lit(&shader_dialect, program->instructions,
 			program->instruction_count, packed_mask, variant >= 2);
 
 		program->shader[variant] = source ? gpu_shader_create(GPU_SHADER_VERTEX, source) : 0;
 		program->shader_packed_mask[variant] = packed_mask;
+		/* once per program and variant, like a pixel key (fragment_entry_get) */
+		if (!program->shader[variant])
+		{
+			program->shader_failed[variant] = TRUE;
+			platform_log("SHADER COMPILE FAILED: vertex program %lu variant %d (packed mask 0x%lx): %s", program->id,
+				variant, packed_mask, source ? "it does not compile" : "it does not translate");
+		}
 		program->dump_source[variant] = shader_dump_pending(source);
 		if (source && debug_settings.dump_shaders && !program->dump_source[variant])
 			vertex_shader_dump(program, variant, source);
@@ -5696,6 +5888,45 @@ typedef char pixel_shader_key_size_assert[sizeof(struct nv2a_pixel_shader_key) %
 typedef char observation_pixel_size_assert[sizeof(struct nv2a_pixel_shader_key) <= SHADER_OBSERVATION_PIXEL_MAX ? 1 : -1];
 #endif
 
+/* display.shader_library: an unlisted base key's source (no extended field set, so its size is the base size) goes
+to the Metal backend headed by a comment that carries the key's bytes (generic_key_mark.h), and the backend makes the
+shader from its generic library instead of compiling the source where the library covers the key (gpu_metal.m's
+generic_key_parse). The key travels in the source so that the backend interface keeps its shape. Unlisted means made
+while drawing: a shader the lists warm (halo_shader_list_warm, the launch's warm-up, the forms derived from their
+lines) compiles from its source, so the library takes only the draw-time compiles no list held, where a translated
+library's ~40 ms stalls a frame and a specialization's ~7 ms does not. This is the one place the choice is made. Not
+with the debug dialects, whose shaders differ from the key's.
+
+Under relaxed or fast math a specialization may differ from the source's shader by a float or two (tools/generic_compare
+holds fixture keys to bit for bit and other keys to at most one 8-bit level on at most 1% of pixels, depth unchanged); listed keys, the shipped maps' shaders, always compile from
+source, so their pixels do not change. A key the library made during one map can carry over into a later map's list
+while its pipeline stays cached, and that list key then keeps the library's version until the pipeline is made again:
+accepted, since the difference is not visible. */
+static int shader_library_wanted(const struct nv2a_pixel_shader_key *key)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = shader_dialect.msl && config_boolean("display.shader_library") && !shader_dialect.debug_texture0 &&
+			!shader_dialect.debug_flat && !(shader_dialect.debug_expression && *shader_dialect.debug_expression);
+	return wanted && !shader_list_warming && nv2a_pixel_shader_key_size(key) == SHADER_RECORD_KEY_BASE_SIZE;
+}
+
+/* a copy of the source headed by the key's mark (generic_key_mark.h), for the backend only (dumps keep the plain
+source); 0 if there is no memory for it, and the plain source compiles as ever */
+static char *shader_library_mark(const char *source, const struct nv2a_pixel_shader_key *key)
+{
+	size_t length = strlen(source) + 1;
+	char *marked = malloc(GENERIC_KEY_MARK_SIZE + length);
+
+	if (marked)
+	{
+		generic_key_mark_write(marked, (const unsigned char *)key);
+		memcpy(marked + GENERIC_KEY_MARK_SIZE, source, length);
+	}
+	return marked;
+}
+
 /* the pixel shader made for a key, or 0: nothing is made (fragment_shader_get makes one) */
 static gpu_shader fragment_shader_made(const struct nv2a_pixel_shader_key *key)
 {
@@ -5721,7 +5952,7 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	unsigned long hash, index;
 	struct fragment_entry **bucket;
 	struct fragment_entry *entry;
-	char *source;
+	char *source, *marked;
 
 	for (index = 0; index < RECENT_FRAGMENT_COUNT; index++)
 	{
@@ -5750,7 +5981,14 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	entry->hash = hash;
 	entry->key = *key;
 	source = nv2a_pixel_shader_translate(&shader_dialect, key);
-	entry->shader = source ? gpu_shader_create(GPU_SHADER_PIXEL, source) : 0;
+	marked = source && shader_library_wanted(key) ? shader_library_mark(source, key) : 0;
+	entry->shader = source ? gpu_shader_create(pixel_shader_stage(key), marked ? marked : source) : 0;
+	free(marked);
+	/* once per key (the entry keeps the failure): its draws are skipped from now on, so say which key */
+	if (!entry->shader)
+		platform_log("SHADER COMPILE FAILED: pixel key hash 0x%08lx (light_visibility %u, traced_shadow %u, "
+			"point lights %u): %s", hash, (unsigned)key->light_visibility, (unsigned)key->traced_shadow,
+			(unsigned)key->lighting_point_lights, source ? "it does not compile" : "it does not translate");
 	entry->dump_source = shader_dump_pending(source);
 	if (source && debug_settings.dump_shaders && !entry->dump_source)
 		fragment_shader_dump(entry, source);
@@ -7603,6 +7841,34 @@ counts the conversions */
 
 static DWORD draw_uniform_inputs[DRAW_UNIFORM_INPUT_COUNT];
 static struct gpu_uniforms draw_uniforms;
+
+/* the layer the following draws belong to (draw_layers.h): kept at the scene's in a frame that is not tagged, so such
+a frame draws exactly as it would without the tags. The batch so far is drawn in the layer it was made in */
+int halo_draw_layers_frame(void)
+{
+	return 0;
+}
+
+int halo_draw_layers_camouflage(void)
+{
+	return 0;
+}
+
+unsigned int halo_draw_layer_now(void)
+{
+	return draw_uniforms.layer;
+}
+
+void halo_draw_layer(unsigned int layer)
+{
+	if (!halo_draw_layers_frame())
+		layer = 0;
+	if (draw_uniforms.layer == layer)
+		return;
+	IMMEDIATE_FLUSH();
+	draw_uniforms.layer = layer;
+	draw_uniforms.serial++;
+}
 
 /* the pixel shader key of the render state as set: the part that does not
 depend on the bound textures (pixel_key_begin), then the part that follows

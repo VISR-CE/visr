@@ -254,6 +254,18 @@ static void hear(const unsigned char *payload, int size, int retained, const cha
 static int delta_peer_open_for_test;
 int delta_peer_host_open(void) { return delta_peer_open_for_test; }
 
+/* p2p_lobby_delta_wanted under the lock; announce may be NULL */
+static int delta_wanted(struct delta_announce *announce)
+{
+	struct delta_announce scratch;
+	int wanted;
+
+	pthread_mutex_lock(&p2p_lock);
+	wanted = p2p_lobby_delta_wanted(announce ? announce : &scratch);
+	pthread_mutex_unlock(&p2p_lock);
+	return wanted;
+}
+
 static void delta_checks(const char *own_invite)
 {
 	static const char *const other = "00112233445566778899aabbccddeeff00000000000000000000000000000001";
@@ -281,6 +293,50 @@ static void delta_checks(const char *own_invite)
 		"an open Delta socket announces its major and platform capability");
 	delta_peer_open_for_test = 0;
 
+	/* the hosted game's roster, announced: bounded, checked, and free of the list's separators */
+	check(wanted && announce.roster_count == 0, "a game with no roster given announces an empty one");
+	{
+		int teams[20];
+		char names[20][12];
+
+		memset(names, 0, sizeof(names));
+		for (index = 0; index < 20; index++)
+		{
+			teams[index] = index % 2;
+			snprintf(names[index], sizeof(names[index]), "Player%d", index);
+		}
+		teams[1] = 16;
+		teams[2] = -2;
+		names[3][0] = 0;
+		strcpy(names[4], "a|b:c");
+		memset(names[5], 'x', 11);
+		names[5][11] = 0;
+		p2p_set_game_roster(20, teams, names);
+		pthread_mutex_lock(&p2p_lock);
+		wanted = p2p_lobby_delta_wanted(&announce);
+		pthread_mutex_unlock(&p2p_lock);
+		check(wanted && announce.roster_count == 16, "the roster announced holds at most 16 players");
+		check(announce.roster_count > 2 && !strcmp(announce.roster[0].name, "Player0") &&
+			announce.roster[0].team == 0 && !strcmp(announce.roster[1].name, "a?b?c") &&
+			announce.roster[1].team == 0 && strlen(announce.roster[2].name) == 11,
+			"bad teams and empty names are skipped, separators replaced, names kept to 11 characters");
+		for (index = 0; index < announce.roster_count; index++)
+			check(announce.roster[index].team >= 0 && announce.roster[index].team <= 15 &&
+				announce.roster[index].name[0] && !strchr(announce.roster[index].name, '|') &&
+				!strchr(announce.roster[index].name, ':'), "every announced player is valid");
+		p2p_set_game_roster(2, teams, names);
+		pthread_mutex_lock(&p2p_lock);
+		wanted = p2p_lobby_delta_wanted(&announce);
+		pthread_mutex_unlock(&p2p_lock);
+		check(wanted && announce.roster_count == 1, "a player leaving leaves the roster announced");
+		p2p_set_game_roster(-5, teams, names);
+		p2p_set_game_roster(3, NULL, names);
+		pthread_mutex_lock(&p2p_lock);
+		wanted = p2p_lobby_delta_wanted(&announce);
+		pthread_mutex_unlock(&p2p_lock);
+		check(wanted && announce.roster_count == 0, "a bad roster call empties it, and reads nothing");
+	}
+
 	memset(list, 0, sizeof(list));
 	/* (the same host listed twice, with another token: shown once) */
 	strcpy(list[3].invite, other);
@@ -295,6 +351,15 @@ static void delta_checks(const char *own_invite)
 	list[0].maximum_players = 16;
 	list[0].open = 1;
 	list[0].version = HALO_PORT_NETWORK_VERSION;
+	list[0].teams = 0;
+	list[0].roster_known = 1;
+	list[0].roster_count = 3;
+	list[0].roster[0].team = 1;
+	strcpy(list[0].roster[0].name, "Chief");
+	list[0].roster[1].team = 40;
+	strcpy(list[0].roster[1].name, "BadTeam");
+	list[0].roster[2].team = 0;
+	strcpy(list[0].roster[2].name, "Cort\x01ana");
 	strcpy(list[1].invite, newer);
 	strcpy(list[1].name, "Newer");
 	list[1].players = 20;
@@ -319,6 +384,10 @@ static void delta_checks(const char *own_invite)
 		check(same && same->from_delta && same->network_version == HALO_PORT_NETWORK_VERSION && same->open,
 			"Delta's game of this version");
 		check(same && !strcmp(same->invite + 12, other), "Delta's game is joined by its invite");
+		check(same && same->roster_known && same->roster_count == 2 && !strcmp(same->roster[0].name, "Chief") &&
+			same->roster[0].team == -1 && same->roster[1].team == -1 && !strchr(same->roster[1].name, 1),
+			"Delta's roster is carried: bad teams skipped, no teams without teams, names sanitized");
+		check(newer && !newer->roster_known && newer->roster_count == 0, "a listing without a roster says so");
 		check(newer && newer->from_delta && newer->network_version == 42 && newer->player_count == 20 &&
 			!halo_network_joinable(newer->network_version), "a game of another version is shown, not joinable");
 	}
@@ -511,9 +580,17 @@ static void lobby_checks(void)
 	hear(published, published_size, 1, NULL);
 	check(games(NULL) == 1, "a retained listing of about now is taken");
 	/* the host stops: a tombstone, which removes the game */
+	{
+		int teams[2] = { 0, 1 };
+		char names[2][12] = { "Alpha", "Bravo" };
+
+		p2p_set_game_roster(2, teams, names);
+	}
 	p2p_set_hosting_public(0);
+	check(!delta_wanted(NULL), "a private game is not announced to Delta, so its roster is not either");
 	lobby_update(token, 3, 16);
 	check(published_closing && !p2p_lobby_listed(), "the host publishes a tombstone");
+	check(!delta_wanted(NULL), "an unlisted game is not announced to Delta");
 	hear(published, published_size, 0, NULL);
 	check(games(NULL) == 0, "a tombstone removes the game");
 	/* the listing before the tombstone does not bring it back */
@@ -525,10 +602,23 @@ static void lobby_checks(void)
 	lobby_update(token, 3, 16);
 	hear(published, published_size, 0, NULL);
 	check(games(NULL) == 1, "a listing newer than the tombstone is taken");
+	{
+		struct delta_announce announce;
+
+		check(delta_wanted(&announce) && announce.roster_count == 0,
+			"a game listed again does not announce the roster it had before it was unlisted");
+	}
 	/* a password: listed locked, its token sealed */
 	p2p_set_hosting_password("hunter2");
 	clock_now += 6000;
 	lobby_update(token, 3, 16);
+	{
+		int teams[1] = { 0 };
+		char names[1][12] = { "Alpha" };
+
+		p2p_set_game_roster(1, teams, names);
+		check(!delta_wanted(NULL), "a game with a password is not announced to Delta, so its roster is not either");
+	}
 	hear(published, published_size, 0, NULL);
 	check(games(&listing) == 1 && listing.locked && !listing.invite[0], "a game with a password is listed locked");
 	{

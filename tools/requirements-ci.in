@@ -5,3 +5,6 @@ cryptography>=50,<51
 markdown-it-py>=4,<5
 PyYAML>=6,<7
 ruff>=0.17,<0.18
+numpy>=2,<3
+scipy>=1.14,<2
+Pillow>=11,<13

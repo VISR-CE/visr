@@ -91,10 +91,14 @@ static void matrix4x3_inverse(real_matrix4x3 const *m, real_matrix4x3 *result)
 	matrix4x3_inverse_transform_point(m, &origin, &out.position);
 	*result = out;
 }
-static int whole_snap_setting;
+static int whole_snap_setting, camera_step_alone_setting;
 static unsigned long config_revision;
 unsigned long config_changes(void) { return config_revision; }  /* fake: the probe switches the setting */
-int config_boolean(const char *name) { return !strcmp(name, "debug.pose_snap_whole") && whole_snap_setting; }  /* fake: the probe switches the setting */
+int config_boolean(const char *name)  /* fake: the probe switches the settings */
+{
+	return (!strcmp(name, "debug.pose_snap_whole") && whole_snap_setting) ||
+		(!strcmp(name, "debug.camera_step_alone") && camera_step_alone_setting);
+}
 int halo_frame_trace_enabled(void) { return 0; }
 void platform_log(const char *format, ...);
 struct object_datum
@@ -499,6 +503,37 @@ static int crate_moved(real speed, real turn, real offset, int note, int *after)
 			*after = how != 0 ? drawn_how(CRATE) != (speed > MOTION_VERDICT_FIRST_STEP) : drawn_how(CRATE);
 		if (tick == 7)
 			check(isnan(offset) || drawn_how(CRATE) == 0, "crate", "motion two ticks after a move is not blended at speed", speed);
+	}
+	return how;
+}
+
+/* A ship already in flight: it moves SPEED a tick along a line, steady from the first tick; on tick 5 it is put OFFSET
+further on, with the game saying so (NOTE) or not. Returns how tick 5 is drawn (tick 4 is checked steady); *reason_then
+is the verdict's reason on tick 5 */
+static int reason_then;
+static int ship_flew(real speed, real offset, int note)
+{
+	real x = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 node;
+
+		tick_begin();
+		x += speed + (tick == 5 ? offset : 0.0f);
+		node = placed(x, 0.0f, 2.0f, 0.0f);
+		if (tick == 5 && note)
+			motion_verdict_note(CRATE, note);
+		object_tick(CRATE, &node, 1, NONE, NULL);
+		if (tick == 4)
+			check((drawn_how(CRATE) == 0) == (speed <= MOTION_CAMERA_FLIGHT_LIMIT), "flight", "a ship in steady flight is blended, or one past the limit is not, at speed", speed);
+		if (tick == 5)
+		{
+			how = drawn_how(CRATE);
+			reason_then = interpolated_objects[CRATE].verdict.reason;
+		}
 	}
 	return how;
 }
@@ -996,6 +1031,20 @@ static void record_cases(void)
 		}
 	}
 
+	/* a ship a flying camera follows, at 10 to 27 units a tick, flies on: the camera blends up to 50 units a tick, so the
+	subject it follows must too, or it is drawn at the latest tick against a blended camera. Only a flight goes on that
+	way: a leap, a stop that is no flight's, a step past the limit, or a noted move is still a jump */
+	for (speed = 12.0f; speed < 27.1f; speed += 7.5f)
+	{
+		check(ship_flew(speed, 0.0f, 0) == 0, "flight", "a ship flying on at speed is not blended", speed);
+		check(ship_flew(speed, 0.0f, 0) == 0 && reason_then == _motion_verdict_reason_none, "flight", "a ship flying on at speed is a jump by reason", reason_then);
+		check(ship_flew(speed, 30.0f, 0) == 1, "flight", "a leap of 30 units out of a flight is drawn between at speed", speed);
+		check(ship_flew(speed, 0.0f, _motion_verdict_event_reset) == 1, "flight", "a noted move in a flight is drawn between at speed", speed);
+	}
+	check(ship_flew(60.0f, 0.0f, 0) == 1, "flight", "a ship past the limit of a flight is drawn between", 60);
+	check(ship_flew(40.0f, 20.0f, 0) == 1, "flight", "a flight sped up past the limit is drawn between", 0);
+	check(ship_flew(20.0f, -30.0f, 0) == 1, "flight", "a flight put back 10 units is drawn between", 0);
+
 	/* a rider goes where its carrier went: judged in the carrier's frame, so a carrier that turns hard under it is no
 	jump of the rider's, and the carrier's jump is */
 	for (turn = 0.0f; turn < 0.9f; turn += 0.4f)
@@ -1076,7 +1125,7 @@ int main(void)
 	struct motion_verdict verdict;
 
 	/* (the section's parts this harness leaves alone) */
-	(void)interpolated_cameras, (void)interpolated_first_person, (void)loop_frame_ticked;
+	(void)interpolated_cameras, (void)interpolated_first_person, (void)loop_frame_ticked, (void)interpolation_tick_fraction;
 	(void)vector_nlerp;
 	/* the class: a pose that changes every tick on a root that flies steadily. The rider keeps its seat and the ship
 	moves by the same amount every frame, at any speed below a jump, on either side of every old threshold */
@@ -1161,7 +1210,7 @@ int main(void)
 
 	/* the camera: its two kept samples judged once, per tick of game time between them */
 	{
-		struct motion_camera_pair pair = { 1, 1, 0, 0, 0.0f, 1.0f, 0 };
+		struct motion_camera_pair pair = { 1, 1, 0, 0, 0.0f, 1.0f, 0, 0, 0.0f, 0.0f, 0, 0.0f, 0.0f, 0.0f, 0 };
 		struct motion_camera_step step;
 		long ticks;
 		int posing;
@@ -1261,6 +1310,128 @@ int main(void)
 			pair.event = _motion_camera_event_none;
 			pair.carrier_jumped = 1;
 		}
+		/* a step past the limit that goes on from the step before it is a flight, not a cut: at any speed up to the
+		flight limit, over any ticks, with the sampling's unevenness (half the longer step); a break in the step is
+		the cut, and so is any step past the flight limit */
+		pair.carrier_jumped = 0;
+		pair.event = 0;
+		pair.turn_cosine = 1.0f;
+		{
+			real speed, uneven;
+
+			for (ticks = 1; ticks <= MOTION_CAMERA_MAXIMUM_TICKS; ticks++)
+			for (speed = 3.5f; speed < 60.0f; speed += 3.25f)
+			{
+				pair.ticks = ticks;
+				pair.step_squared = speed * speed * (real)(ticks * ticks);
+				pair.has_step_before = 1;
+				pair.new_shot = 0;
+				/* the step before was the same step */
+				pair.step_before_squared = speed * speed;
+				pair.step_change_squared = 0.0f;
+				check((motion_camera_pair(&pair).draw == _motion_camera_draw_blend) == (speed <= MOTION_CAMERA_FLIGHT_LIMIT),
+					"camera flight", "a steady flight is cut, or one past the flight limit is not, at speed", speed * 10 + ticks);
+				/* ... or shorter or longer by a share of it */
+				for (uneven = 0.1f; uneven < 0.95f; uneven += 0.2f)
+				{
+					pair.step_before_squared = speed * (1.0f - uneven) * speed * (1.0f - uneven);
+					pair.step_change_squared = speed * uneven * speed * uneven;
+					check((motion_camera_pair(&pair).draw == _motion_camera_draw_blend) ==
+						(speed <= MOTION_CAMERA_FLIGHT_LIMIT && (uneven <= MOTION_CAMERA_STEP_CONTINUES || speed * uneven <= MOTION_CAMERA_CUT_DISTANCE)),
+						"camera flight", "an uneven flight is judged wrongly, at speed and share", speed * 10 + uneven);
+				}
+				/* a camera at rest that leaps is a cut, as before; so is a flight that turns back */
+				pair.step_before_squared = 0.0f;
+				pair.step_change_squared = speed * speed;
+				check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera flight", "a leap from rest is no cut, at speed", speed);
+				pair.step_before_squared = speed * speed;
+				pair.step_change_squared = 4.0f * speed * speed;
+				check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera flight", "a flight turned back is no cut, at speed", speed);
+				/* with no step before it: a cut, unless the pair before said it was the start of a shot */
+				pair.has_step_before = 0;
+				check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera flight", "a fast step with nothing before it is no cut, at speed", speed);
+				pair.new_shot = 1;
+				check((motion_camera_pair(&pair).draw == _motion_camera_draw_blend) == (speed <= MOTION_CAMERA_FLIGHT_LIMIT),
+					"camera flight", "a new shot's first step is judged wrongly, at speed", speed);
+				/* across a change of posing nothing goes on */
+				pair.has_step_before = 1;
+				pair.step_before_squared = speed * speed;
+				pair.step_change_squared = 0.0f;
+				pair.posing_changed = 1;
+				check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera flight", "a flight goes on across a change of posing, at speed", speed);
+				pair.posing_changed = 0;
+			}
+			/* steps that differ by more than the share as kept (30 and 10 units a tick: a camera kept half a tick
+			late and then on time) are one flight when they are the same step by the time between the keeping frames;
+			a broken step is a cut by either count, and with no such time the ticks alone decide */
+			pair.ticks = 1;
+			pair.has_step_before = 1;
+			pair.new_shot = 0;
+			pair.step_squared = 900.0f;
+			pair.step_before_squared = 100.0f;
+			pair.step_change_squared = 400.0f;
+			pair.has_timed_steps = 1;
+			pair.timed_step_squared = 400.0f;
+			pair.timed_step_before_squared = 400.0f;
+			pair.timed_step_change_squared = 0.0f;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_blend, "camera timed", "a flight kept unevenly is cut though its steps agree by the time between the frames", 0);
+			check(motion_camera_pair(&pair).flight == _motion_camera_flight_by_time, "camera timed", "the flight is not said to be one by the time alone", motion_camera_pair(&pair).flight);
+			/* a step over the flight limit as kept (60 units, by a frame half a tick late) and under it by the time
+			(40 units a tick) is a flight: how fast it flies is the timed speed */
+			pair.step_squared = 3600.0f;
+			pair.step_before_squared = 1600.0f;
+			pair.step_change_squared = 400.0f;
+			pair.timed_step_squared = 1600.0f;
+			pair.timed_step_before_squared = 1600.0f;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_blend, "camera timed", "a step past the flight limit only as kept is a cut", 0);
+			pair.timed_step_squared = 3600.0f;
+			pair.timed_step_before_squared = 3600.0f;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera timed", "a step past the flight limit by the time as well is a flight", 0);
+			pair.step_squared = 900.0f;
+			pair.step_before_squared = 100.0f;
+			pair.timed_step_squared = 400.0f;
+			pair.timed_step_before_squared = 400.0f;
+			{
+				/* which comparison held, for the trace */
+				struct motion_camera_pair said = pair;
+
+				said.step_before_squared = 900.0f;
+				said.step_change_squared = 0.0f;
+				check(motion_camera_pair(&said).flight == _motion_camera_flight_by_both, "camera timed", "a flight by both counts is not said to be", motion_camera_pair(&said).flight);
+				said.has_timed_steps = 0;
+				check(motion_camera_pair(&said).flight == _motion_camera_flight_by_tick, "camera timed", "a flight by the tick is not said to be", motion_camera_pair(&said).flight);
+				said.has_step_before = 0;
+				said.new_shot = 1;
+				check(motion_camera_pair(&said).flight == _motion_camera_flight_new_shot, "camera timed", "a new shot's first step is not said to be", motion_camera_pair(&said).flight);
+				said.step_squared = 1.0f;
+				check(motion_camera_pair(&said).flight == _motion_camera_flight_none, "camera timed", "a short step is said to be a flight", motion_camera_pair(&said).flight);
+			}
+			pair.has_timed_steps = 0;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera timed", "steps with no time between frames are compared by it", 0);
+			pair.has_timed_steps = 1;
+			pair.timed_step_change_squared = 400.0f;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera timed", "a step broken by either count is a flight", 0);
+			pair.timed_step_change_squared = (real)NAN;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera timed", "a timed change that is no number is a flight", 0);
+			pair.has_timed_steps = 0;
+			pair.timed_step_squared = pair.timed_step_before_squared = pair.timed_step_change_squared = 0.0f;
+			/* a change that is no number is no flight */
+			pair.ticks = 1;
+			pair.step_squared = 25.0f;
+			pair.step_before_squared = 25.0f;
+			pair.step_change_squared = (real)NAN;
+			pair.new_shot = 0;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera flight", "a change that is no number is a flight", 0);
+			pair.step_squared = (real)NAN;
+			pair.step_change_squared = 0.0f;
+			pair.new_shot = 1;
+			check(motion_camera_pair(&pair).draw == _motion_camera_draw_cut_distance, "camera flight", "a step that is no number is a flight", 0);
+			pair.has_step_before = 0;
+			pair.new_shot = 0;
+			pair.step_squared = 0.0f;
+			pair.step_before_squared = 0.0f;
+		}
+		pair.carrier_jumped = 1;
 		pair.ticks = 1;
 		pair.has_previous = 0;
 		check(motion_camera_pair(&pair).draw == _motion_camera_draw_first, "camera", "nothing kept before", 0);
@@ -1346,6 +1517,39 @@ MUTATIONS = {
     "a noted shot cuts the camera": (
         "header", "\tif (pair->event != _motion_camera_event_none)\n", "\tif (0)\n",
         "camera event: a noted shot does not cut a still camera"),
+    "a flight is a step that goes on from the one before": (
+        "header", "(pair->has_step_before ? goes_on : pair->new_shot);", "(pair->has_step_before ? goes_on || 1 : pair->new_shot);",
+        "camera flight: a flight turned back is no cut"),
+    "no camera flies past the flight limit": (
+        "header", "\t\t\tspeed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n",
+        "\t\t\t(speed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT || 1) &&\n",
+        "camera flight: a steady flight is cut, or one past the flight limit is not"),
+    "a ship in flight is a jump past the distance": (
+        "header", "\telse if (far_root && !(flies && root->event != _motion_verdict_event_follows_host))\n",
+        "\telse if (far_root)\n", "flight: a ship flying on at speed is not blended"),
+    "a ship's first step at flight speed is a distance jump": (
+        "header", "\telse if (far_root && !root->has_step_before && root->event != _motion_verdict_event_follows_host &&\n",
+        "\telse if (0 && far_root && !root->has_step_before && root->event != _motion_verdict_event_follows_host &&\n",
+        "flight: a ship in steady flight is blended"),
+    "a ship past the flight limit flies": (
+        "header", "\t\tflies = root->world_step_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n",
+        "\t\tflies = 1 &&\n", "flight: a flight sped up past the limit is drawn between"),
+    "a flight does not go on across a change of posing": (
+        "header", "\t\tflying = !pair->posing_changed &&\n", "\t\tflying =\n",
+        "camera flight: a flight goes on across a change of posing"),
+    "a fast step with nothing before it is a cut": (
+        "header", "(pair->has_step_before ? goes_on : pair->new_shot);", "(!pair->has_step_before || goes_on);",
+        "camera flight: a fast step with nothing before it is no cut"),
+    "a flight may go on by the time between the keeping frames": (
+        "header", "\t\tby_time = pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed;\n", "\t\tby_time = 0 && pair->timed_step_change_squared <= timed_allowed;\n",
+        "camera timed: a flight kept unevenly is cut"),
+    "a flight's speed is the timed one where that is the shorter": (
+        "header", "float speed_squared = pair->has_timed_steps && pair->timed_step_squared < per_tick_squared ?",
+        "float speed_squared = 0 && pair->timed_step_squared < per_tick_squared ?",
+        "camera timed: a step past the flight limit only as kept is a cut"),
+    "the timed comparison needs timed steps": (
+        "header", "\t\tby_time = pair->has_timed_steps && pair->timed_step_change_squared <= timed_allowed;\n",
+        "\t\tby_time = pair->timed_step_change_squared <= timed_allowed;\n", "camera timed: steps with no time between frames are compared by it"),
     "a camera kept long ago is no history": (
         "header", "if (pair->ticks > MOTION_CAMERA_MAXIMUM_TICKS)", "if (0)",
         "camera: a pair hundreds of ticks apart is no history"),

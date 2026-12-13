@@ -11,7 +11,7 @@ from tools import gpu_interface_hash, render_replay  # noqa: E402
 
 
 def capture_bytes(interface_hash=0x11, front_end_hash=0x22, shader_language=1, first=600, count=30, label=b"metal a10",
-                  text=b"validation=0\nrecords=end,texture_create,draw\nincomplete=unsupported-call,output-changed\n", format=3):
+                  text=b"validation=0\nrecords=end,texture_create,draw\nincomplete=unsupported-call,output-changed\n", format=4):
     capabilities = struct.pack("<8BH6BI4x", 1, 1, 0, 0, 0, 0, 1, 1, shader_language, 0, 0, 0, 0, 0, 0, 4096)
     return render_replay.pack_header(capabilities, text, format, interface_hash, front_end_hash, 0x1002, first, count, b"ab12",
                                      label)

@@ -24,7 +24,7 @@ def test_needs_controller_only_on_a_phone_without_pads():
 
 
 def test_row_is_grayed_but_focusable_and_cannot_start():
-    assert "split_item_off(widget)" in probe_source.body_in(MENU_FUNCTIONS, "ui_widget_port_browser_row_unavailable")
+    assert "split_item_off(widget)" in probe_source.body_in(MENU_FUNCTIONS, "ui_widget_port_row_unavailable")
     assert "menu_split_screen_needs_controller()" in probe_source.body_in(HANDLER, "split_screen_game_initialize")
 
 

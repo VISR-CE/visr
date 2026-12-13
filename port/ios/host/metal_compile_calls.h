@@ -1,12 +1,12 @@
 /*
 METAL_COMPILE_CALLS.H
 
-The only places the app asks Metal's compiler for anything: a library from source, a function specialized
-with constants, a render pipeline, a compute pipeline. Each call names its requester (a static string) and is
-entered in the compile ledger (metal_compile_ledger.h) with the phase the game was in, so the count of
-requests made during play is complete by construction. tools/test_metal_compile_calls.py fails on a
-newLibraryWithSource, newFunctionWithName:constantValues:, newRenderPipelineState or newComputePipelineState
-call anywhere else in port/ios.
+The only places the app asks Metal's compiler for anything: a library from source, a precompiled library loaded
+from a file, a function specialized with constants, a render pipeline, a compute pipeline. Each call names its
+requester (a static string) and is entered in the compile ledger (metal_compile_ledger.h) with the phase the game
+was in, so the count of requests made during play is complete by construction. tools/test_metal_compile_calls.py
+fails on a library load (from source, a file, data or the default library), a specialization, a pipeline or a
+binary archive call anywhere else in port/ios unless it is listed there with a reason.
 
 Getting a function out of a library by name alone ([library newFunctionWithName:]) compiles nothing and is
 called directly.
@@ -25,12 +25,27 @@ void metal_compile_note(int kind, const char *requester, CFTimeInterval started)
 is done): they are entered as the launch's even when they end after the first frame. Only presenter_prepare.h's
 launch build does. */
 void metal_compile_launch_work(int launch);
+/* gpu_metal.m: 1 while shaders and pipelines compile off the game thread (display.async_shaders), when the
+presenters (presenter_prepare.h) build theirs on a worker too */
+int gpu_metal_async_compiles(void);
 
 static inline id<MTLLibrary> metal_compile_library(id<MTLDevice> device, NSString *source, MTLCompileOptions *options,
 	const char *requester, NSError **error)
 {
 	CFTimeInterval started = CACurrentMediaTime();
 	id<MTLLibrary> library = [device newLibraryWithSource:source options:options error:error];
+
+	metal_compile_note(METAL_LEDGER_LIBRARY, requester, started);
+	return library;
+}
+
+/* A precompiled library (a .metallib in the app): nothing is compiled, but the first load reads the file and hands
+it to the driver, which costs time wherever it happens */
+static inline id<MTLLibrary> metal_compile_library_file(id<MTLDevice> device, NSURL *url, const char *requester,
+	NSError **error)
+{
+	CFTimeInterval started = CACurrentMediaTime();
+	id<MTLLibrary> library = [device newLibraryWithURL:url error:error];
 
 	metal_compile_note(METAL_LEDGER_LIBRARY, requester, started);
 	return library;

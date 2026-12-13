@@ -129,11 +129,14 @@ struct halo_menu_widget
 	char const *strip;
 	/* a chip row (chip_row=): the widget its Down leaves to, by name (its content, or the chip row under it); a
 	member of one (chip="tab N", the tabs of group N, from 0 at the left, or chip="action"); and the panel role
-	(panel="detail": the panel showing the chosen item) */
-	char const *chip_row, *chip, *panel;
+	(panel="detail": the panel showing the chosen item); a part of a counted chip (chip_part=, enum
+	halo_menu_chip_part's names in lowercase: caption, caption_selected, ...); what a column list's children draw
+	focus as (focus="entry": entries that neither a help box nor a side panel follows, no focus on touch) */
+	char const *chip_row, *chip, *panel, *chip_part, *focus;
 	/* a picture widget: the part of its frame that holds the picture, from the frame's corner (a disc frame is
 	padded to a power of two); the widget shows that part cropped evenly to its own shape (0: the frame as it is) */
 	long picture_width, picture_height;
+	char const *edits_profile;  /* edits_profile="true": this screen changes the active profile (SETTINGS asks for one first) */
 	/* a glyph or caption the reader made from a screen's <bar> <action>: the action's slot and scope (enum
 	halo_menu_slot and halo_menu_scope, halo_menu_meta.h; 0: not a bar's) */
 	long bar_slot, bar_scope;
@@ -202,6 +205,19 @@ struct halo_menu_title
 	long line;
 };
 
+/* <back screen="..." to="game|none"/>: where a screen's back action goes when that is not another menu screen: to the
+game in progress (the top of the pause menu), or nowhere in the menus (the title, a dialog, which answers its own OK
+and CANCEL). The screen is a widget (ours, or the map's by its path with backslashes); a screen with none goes back to
+another menu screen (halo_menu_meta.h's HALO_MENU_BACK_MENU). The touch BACK chevron is drawn for that case only. */
+struct halo_menu_back_screen
+{
+	char const *screen, *to;
+	/* `to` read once into its scope (HALO_MENU_BACK_GAME or HALO_MENU_BACK_NONE, halo_menu_meta.h); every user reads this */
+	int scope;
+	char const *file;
+	long line;
+};
+
 struct halo_menus
 {
 	struct halo_menu_bitmap *bitmaps;
@@ -230,6 +246,8 @@ struct halo_menus
 	long patch_row_count;
 	struct halo_menu_title *titles;
 	long title_count;
+	struct halo_menu_back_screen *backs;
+	long back_count;
 	/* the main menu: <menus root="..."> (the last given), else "main_menu" */
 	char const *root;
 };

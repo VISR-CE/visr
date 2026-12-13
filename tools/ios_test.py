@@ -72,12 +72,14 @@ def compile_step(sources, output=None, flags=(), product='object', **where):
 # never keeps its own copy of a host function only because production code started calling it; it overrides a
 # default by defining it. Every probe is recorded in the ledger, and unless run=False it runs at once, with `args`.
 # A probe whose run is a separate call (a driver script, run_uikit_app, a redirected output) passes run=False.
-def probe(name, sources, flags=(), args=(), run=True):
+def probe(name, sources, flags=None, args=(), run=True, **options):
     output = BUILD / name
-    sources, flags = [str(source) for source in sources], [str(flag) for flag in flags]
-    command = cc.command(sources, output=output, flags=flags, apple=True)
-    cc.runner_build('ios_test.py', sources, output=output, flags=flags, apple=True, host_stubs=links_probe(command),
-                    stub_directory=BUILD, cwd=ROOT)
+    sources = [str(source) for source in sources]
+    if flags is not None or not options:
+        options['flags'] = [str(flag) for flag in flags or ()]
+    command = cc.command(sources, output=output, apple=True, **options)
+    cc.runner_build('ios_test.py', sources, output=output, apple=True, host_stubs=links_probe(command),
+                    stub_directory=BUILD, cwd=ROOT, **options)
     probes.note_built(output, command)
     if run:
         execute([output, *args])
@@ -427,7 +429,9 @@ upscale_off = BUILD / 'profile-feed-probe-upscale-off'
 shutil.rmtree(upscale_off, ignore_errors=True)
 shutil.copytree(ROOT / 'profiles', upscale_off)
 apple_tv = upscale_off / 'apple-tv-4k-3rd.toml'
-apple_tv.write_text(apple_tv.read_text().replace('[display]\nupscaled_textures = true\n', '[display]\nupscaled_textures = false\n', 1))
+turned_off = re.sub(r'^upscaled_textures = true$', 'upscaled_textures = false', apple_tv.read_text(), count=1, flags=re.M)
+assert turned_off != apple_tv.read_text(), 'apple-tv-4k-3rd.toml no longer turns upscaled textures on in [display]'
+apple_tv.write_text(turned_off)
 run('python3', 'tools/profile_revision.py', '--bump', '--profiles', upscale_off)
 run('python3', 'tools/data_pack.py', '--kind', 'profiles', '--channel', 'tester', '--sequence', '2',
     '--compatibility', 'device-profiles-5:tvos/AppleTV14,1/_', '--input', upscale_off, '--signing-key', seed,
@@ -585,6 +589,30 @@ probe('natpmp-probe', ['port/ios/tests/natpmp_probe.c', 'port/ios/host/host_natp
 # internet play's away notice (p2p_away.h): the packet an app in the background sends its peers and when a wait is up
 probe('away-probe', ['port/ios/tests/away_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
+# the re-aim's one decision for a frame (turn_warp.h): nothing is left out of a frame a menu or the pause covers
+probe('turn-warp-frame-probe', ['port/ios/tests/turn_warp_frame_probe.c'],
+    includes=['port/linux/src', 'port/runtime'], sanitize=True, options=['-O2'])
+# the re-aim's look: the stick's integral in the game's own terms, no frame drawn ahead unless it is re-aimed (letting go of
+# the stick never turns the view back, zoomed or not), the mouse's look never re-aimed, a change of input stepping nothing
+probe('turn-warp-look-probe', ['port/ios/tests/turn_warp_look_probe.c'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
+# the presenter's pacing guard (turn_warp_pacing.h): presents stop within 12 refreshes when nothing is shown, drawables never
+# exceed the cap, places out for seconds without word are given back (a late word frees nothing newer), probes go out at
+# most once a second, and cadence returns after one
+probe('turn-warp-pacing-probe', ['port/ios/tests/turn_warp_pacing_probe.c'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
+# ...and the presenter composes every frame handed to it by one rule: nothing but turn_warp_present_composed
+# decides it (a second rule there once showed the mouse's frames unturned)
+_presenter = 'port/ios/host/host_turn_warp.m'
+def _setting_functions(path, pattern):
+    """The functions in path whose bodies match pattern (an assignment, a condition), in file order."""
+    text = probe_source.read(path)
+    return [name for name, _, brace, close in probe_source.definitions(text, path) if re.search(pattern, text[brace:close])]
+_reaim = re.findall(r'parameters\.reaim\s*=\s*([^;]*);', probe_source.body(_presenter, 'present'))
+assert _setting_functions(_presenter, r'parameters\.reaim\s*=') == ['present'] and len(_reaim) == 2 and \
+    sorted(bool(re.match(r'turn_warp_present_composed\(', r)) for r in _reaim) == [False, True] and \
+    any(re.fullmatch(r'parameters\.scene', r) for r in _reaim), \
+    'the presenter withholds the composition by another rule'
 # the alpha pin of the Xbox renderer's constants (alpha_pin.h): no value leaves 0 to 1
 probe('alpha-pin-probe', ['port/ios/tests/alpha_pin_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/game'])

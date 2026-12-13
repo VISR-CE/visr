@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from probekit import cc
+from probekit import cc, source as probe_source
 from unittest import SkipTest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +48,7 @@ enum { _gamepad_analog_button_a, _gamepad_analog_button_b, _gamepad_analog_butto
 enum { NUMBER_OF_GAMEPAD_BUTTONS = 8 };
 enum { _gamepad_stick_left, _gamepad_stick_right, NUMBER_OF_GAMEPAD_STICKS };
 enum { _event_type_null, _event_type_button, _event_type_left_stick, _event_type_right_stick };
-enum { HALO_MENU_TYPING_KEY, HALO_MENU_TYPING_POINTER };
+__TYPING_KINDS__
 typedef struct { short x, y; } point2d;
 struct event_record {
     short type;
@@ -110,7 +110,8 @@ def test_polled_button_events_are_keys():
     widgets = (ROOT / "source/interface/ui_widget.c").read_text()
     pieces = [function(manager, "void event_manager_update(\n"),
               function(widgets, "static boolean ui_bar_key_is_letter(\n")]
-    program = HARNESS.replace("__PIECES__", "\n".join(pieces))
+    typing_kinds = probe_source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", "HALO_MENU_TYPING_KEY")
+    program = HARNESS.replace("__PIECES__", "\n".join(pieces)).replace("__TYPING_KINDS__", typing_kinds)
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"

@@ -109,6 +109,7 @@ symbols in this file:
 #include "rasterizer_xbox.h"
 #include "rasterizer_xbox_pixel_shader.h"
 #include "draw_roles.h" /* port/linux/game: the passes' roles */
+#include "draw_layers.h" /* port/linux/game: the scope mask's layer */
 #include "hdr_api.h" /* port/linux/game: HDR light sources' caps */
 #include "effects/player_effects.h" /* port: HDR light sources' fade cap (player_effect_get_screen_fade) */
 
@@ -671,6 +672,9 @@ void _rasterizer_screen_effect(
 			_rasterizer_vertex_type_screen,
 			_rasterizer_vertex_shader_permutation_default);
 
+		/* port: a scope's mask is its own layer (draw_layers.h) */
+		if (parameters->convolution_mask)
+			halo_draw_layer(HALO_DRAW_LAYER_SCOPE);
 		for (pass = 0; pass < pass_count; pass++)
 		{
 			/* port: a HUD effect's first and last pass (draw_roles.h) */
@@ -1299,6 +1303,7 @@ void _rasterizer_screen_effect(
 		}
 
 		halo_hdr_screen_effect_pass(0, 0);
+		halo_draw_layer(HALO_DRAW_LAYER_SCENE);
 		success = rasterizer_screen_effect_video_borders(parameters->video_on, viewport_width, viewport_height) && success;
 		rasterizer_set_target(
 			global_window_parameters.rasterizer_target,

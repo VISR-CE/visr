@@ -256,11 +256,11 @@ static short ink_width(wchar_t const *text, int font)
 	return right;
 }
 
-static unsigned long seed = 12345;
+static unsigned int seed = 12345;
 static int roll(int count)
 {
-	seed = seed * 1103515245UL + 12345UL;
-	return (int)((seed >> 16) % (unsigned long)count);
+	seed = seed * 1103515245U + 12345U;
+	return (int)((seed >> 16) % (unsigned int)count);
 }
 
 int main(int argc, char **argv)

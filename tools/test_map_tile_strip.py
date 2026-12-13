@@ -60,11 +60,11 @@ def chip_band(all_widgets):
 
 def test_the_chip_row_is_in_the_first_rows_band_and_the_rows_start_under_it():
     all_widgets = widgets()
-    assert chip_band(all_widgets) == (g.MAP_CHIP_Y, g.FIRST_ROW + g.COMFORTABLE_PITCH)
+    assert chip_band(all_widgets) == (g.MAP_CHIP_Y, g.MAP_CHIP_Y + g.CHIP_HEIGHT)
     # (the list's first child is its first numbered row: nothing above the strip is the list's)
     first = all_widgets[LIST].findall('child')[0]
     assert first.get('widget') == BASE + '/list_item_1'
-    assert (int(first.get('x')), int(first.get('y'))) == (g.MAP_GRID_X, g.FIRST_ROW + g.COMFORTABLE_PITCH)
+    assert (int(first.get('x')), int(first.get('y'))) == (g.MAP_GRID_X, g.CHIP_ROW_CONTENT_TOP)
     tall = {w.get('height') for w in all_widgets.values() if w.get('row') == 'tall'}
     assert tall == {str(g.COMFORTABLE_PITCH)}, 'every tall row has the one tap band'
 

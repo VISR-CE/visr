@@ -122,7 +122,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "visionOS")
     set(HALO_RENDER_HEIGHT 0 CACHE STRING "Internal render height (display.render_height)")
     option(HALO_EXTENDED_VIRTUAL_ADDRESSING "Sign with the extended virtual addressing entitlement" OFF)
     set(HALO_PLATFORM_SOURCES Assets-visionOS.xcassets host/host_tv.m host/host_import.m host/host_upscale_tick.m host/host_orientation.m
-        host/host_theater.m host/Theater.swift host/host_texture_settings.m host/texture_refine.m
+        host/host_theater.m host/host_launch_gate.c host/Theater.swift host/host_texture_settings.m host/texture_refine.m
         host/host_spatial_input.m host/host_spatial_gamepad.c host/host_menu_pointer.m)
     set(HALO_INFO_PLIST Info-visionOS.plist)
     set(HALO_DEVICE_FAMILY 7)
@@ -173,8 +173,8 @@ add_executable(VISR MACOSX_BUNDLE
     ${HALO_PLATFORM_SOURCES} "${ROOT}/port/runtime/xiso.c"
     "${ROOT}/port/runtime/texture_policy.c" "${ROOT}/port/runtime/texture_cache.c"
     "${CMAKE_CURRENT_BINARY_DIR}/texture_policy_table.c" "${CMAKE_CURRENT_BINARY_DIR}/texture_title_replacements.c"
-    host/host_main.m host/host_crash.c host/host_memory.c host/host_loader.c host/host_syscall.c host/guest_call.S
-    host/host_thread.c host/host_controller_glyphs.m host/host_sdl.c host/host_audio_output.m host/host_audio_session.m host/host_gpu.c host/host_external.m host/host_hinge.m host/host_posture.m host/host_external_mode.c host/host_gpu_dispatch.c host/gpu_call_hash.c host/gpu_queue.c host/gpu_owner_check.c host/gpu_stream_ring.c host/host_thread_cpu.c host/host_low_power.m host/host_frame_pacer.c host/frame_waits.c host/host_main_sync_log.c host/host_window_stats.c host/gpu_metal.m host/metal_gate.m host/host_frame_counter.m host/host_main_thread.c host/host_game_thread.c host/host_controller_age.c host/host_startup.c host/host_startup_platform.m host/host_frame_counter_stats.c host/host_lifecycle.m
+    host/host_main.m host/host_crash.c host/host_present_stall.c host/host_memory.c host/host_loader.c host/host_syscall.c host/guest_call.S
+    host/host_thread.c host/host_controller_glyphs.m host/host_sdl.c host/host_audio_output.m host/host_audio_session.m host/host_gpu.c host/host_external.m host/host_hinge.m host/host_posture.m host/host_external_mode.c host/host_gpu_dispatch.c host/gpu_call_hash.c host/gpu_queue.c host/gpu_owner_check.c host/gpu_stream_ring.c host/host_thread_cpu.c host/host_low_power.m host/host_frame_pacer.c host/frame_waits.c host/host_main_sync_log.c host/host_window_stats.c host/gpu_metal.m host/metal_gate.m host/host_frame_counter.m host/host_main_thread.c host/host_game_thread.c host/host_controller_age.c host/host_startup.c host/host_startup_platform.m host/host_frame_counter_stats.c host/host_lifecycle.m host/host_turn_warp.m
     host/host_join_link.c host/host_config.c host/host_guest_environment.c host/host_bink.c host/host_bonjour.m host/host_https.m host/host_share.m host/host_qr.m host/host_invite_card.m host/host_lan.c host/host_profile.c host/host_profile_catalog.c host/host_profile_delivery.c host/host_device.m host/host_memory_pressure.m
     "${ROOT}/port/third_party/tomlc17/tomlc17.c"
     host/host_shader_pack.c host/host_data_pack.m host/host_data_updates.m host/host_recording_pack.c host/host_benchmark_snapshot.m host/host_benchmark_catalog.m
@@ -506,6 +506,43 @@ set_source_files_properties(${HALO_HARDWARE_CATALOG} PROPERTIES MACOSX_PACKAGE_L
 file(GLOB HALO_SHADER_LISTS CONFIGURE_DEPENDS "${ROOT}/port/shader-lists/*.txt")
 target_sources(VISR PRIVATE ${HALO_SHADER_LISTS})
 set_source_files_properties(${HALO_SHADER_LISTS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/shader-lists)
+# the generic shader library (port/ios/shaders; display.shader_library): built from repository files alone, one
+# metallib for each pixel math mode, for this target's Metal platform
+if(HALO_NATIVE_MAC)
+    set(HALO_METAL_SDK macosx)
+    set(HALO_METAL_TARGET "air64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET}")
+elseif(HALO_MAC)
+    set(HALO_METAL_SDK macosx)
+    set(HALO_METAL_TARGET "air64-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET}-macabi")
+else()
+    set(HALO_METAL_SDK "${CMAKE_OSX_SYSROOT}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "tvOS")
+        set(HALO_METAL_TARGET "air64-apple-tvos${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "visionOS")
+        set(HALO_METAL_TARGET "air64-apple-xros${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    else()
+        set(HALO_METAL_TARGET "air64-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    endif()
+    if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        string(APPEND HALO_METAL_TARGET "-simulator")
+    endif()
+endif()
+set(HALO_GENERIC_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/generic-shaders")
+set(HALO_GENERIC_SHADER_LIBRARIES "${HALO_GENERIC_SHADER_DIR}/generic-safe.metallib"
+    "${HALO_GENERIC_SHADER_DIR}/generic-relaxed.metallib" "${HALO_GENERIC_SHADER_DIR}/generic-fast.metallib")
+file(GLOB HALO_GENERIC_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*")
+add_custom_command(
+    OUTPUT ${HALO_GENERIC_SHADER_LIBRARIES}
+    COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/shaders/build_library.sh" "${HALO_METAL_SDK}" "${HALO_METAL_TARGET}"
+        "${HALO_GENERIC_SHADER_DIR}"
+    DEPENDS ${HALO_GENERIC_SHADER_INPUTS} "${ROOT}/port/linux/src/gpu_uniforms.h"
+    COMMENT "Compiling the generic shader library for ${HALO_METAL_TARGET}"
+    VERBATIM)
+add_custom_target(halo_generic_shaders DEPENDS ${HALO_GENERIC_SHADER_LIBRARIES})
+add_dependencies(VISR halo_generic_shaders)
+set_source_files_properties(${HALO_GENERIC_SHADER_LIBRARIES} PROPERTIES
+    GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources/generic-shaders)
+target_sources(VISR PRIVATE ${HALO_GENERIC_SHADER_LIBRARIES})
 if(NOT IS_ABSOLUTE "${HALO_INFO_PLIST}")
     set(HALO_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/${HALO_INFO_PLIST}")
 endif()

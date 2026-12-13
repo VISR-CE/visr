@@ -147,8 +147,8 @@ s3 = "10 MINUTES"
 s4 = "15 MINUTES"
 
 [xbox.main_menu_multiplayer_type_select_game_options_edit.xbox_main_menu_multiplayer_type_select_game_options_edit_koth_team_play_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.main_menu_multiplayer_type_select_game_options_edit.xbox_main_menu_multiplayer_type_select_game_options_edit_labels]
 score_to_win = "SCORE TO WIN:"
@@ -173,8 +173,8 @@ s3 = "10"
 s4 = "15"
 
 [xbox.main_menu_multiplayer_type_select_game_options_edit.xbox_main_menu_multiplayer_type_select_game_options_edit_team_play_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.main_menu_multiplayer_type_select_game_options_edit.xbox_main_menu_multiplayer_type_select_game_options_edit_time_limit_spinner]
 s0 = "NONE"
@@ -186,13 +186,31 @@ s5 = "30 MINUTES"
 s6 = "45 MINUTES"
 
 [xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_all]
-text = "ALL {count}"
+text = "ALL"
+
+[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_all_cap]
+text = "ALL"
+
+[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_all_capw]
+text = "ALL"
 
 [xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_coop]
-text = "CO-OP {count}"
+text = "CO-OP"
+
+[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_coop_cap]
+text = "CO-OP"
+
+[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_coop_capw]
+text = "CO-OP"
 
 [xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_multiplayer]
-text = "MULTIPLAYER {count}"
+text = "MULTIPLAYER"
+
+[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_multiplayer_cap]
+text = "MULTIPLAYER"
+
+[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_chip_multiplayer_capw]
+text = "MULTIPLAYER"
 
 [xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_browser_detail_password]
 text = "PASSWORD"
@@ -230,32 +248,11 @@ text = "IP ADDRESS"
 [xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_join_game_screen_bar_y]
 text = "CREATE"
 
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_create]
-text = "CREATE GAME"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_error_legend_a_butn_touch_caption]
-text = "OK"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_error_legend_accept]
-text = "OK"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_header_internet_title]
-internet_lobby = "INTERNET LOBBY"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_header_lan_title]
-lan_lobby = "LAN LOBBY"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_legend_accept]
-text = "SELECT"
-
-[xbox.main_menu_multiplayer_type_select_join_game.xbox_main_menu_multiplayer_type_select_join_game_legacy_legend_cancel]
-text = "BACK"
-
 [xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_filters_screen_bar_b]
 text = "BACK"
 
 [xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_filters_screen_bar_x]
-text = "RESET"
+text = "DEFAULTS"
 
 [xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_full_spinner]
 s0 = "ON"
@@ -357,47 +354,23 @@ add_player = "ADD PLAYER"
 [xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_header_lobby_title]
 game_lobby = "GAME LOBBY"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_add_caption]
-text = "ADD PLAYER"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_a]
+text = "START GAME"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_leave_caption]
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_b]
 text = "LEAVE"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_share_caption]
-text = "SHARE"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_start_caption]
-text = "START NOW"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_button_team_caption]
-text = "SWITCH TEAM"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_lobby_screen_bar_y]
+text = "INVITE"
 
 [xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_help]
 text = "The new player's profile."
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_screen_bar_a]
-text = "SELECT"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_player_profile_screen_bar_b]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_add]
-text = "ADD PLAYER"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_back]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_add_caption]
-text = "ADD PLAYER"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_back_caption]
-text = "BACK"
-
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_bar_preview_button_join_caption]
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_screen_bar_a]
 text = "JOIN GAME"
 
-[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_button_join]
-text = "JOIN GAME"
+[xbox.main_menu_multiplayer_type_select_lobby.xbox_main_menu_multiplayer_type_select_lobby_preview_screen_bar_b]
+text = "BACK"
 
 [xbox.main_menu_multiplayer_type_select_mp_map_select.xbox_main_menu_multiplayer_type_select_mp_map_select_header_select_map_title]
 select_map = "SELECT MAP"
@@ -491,8 +464,8 @@ odd_man_out = "ODD MAN OUT:"
 suicide_penalty = "SUICIDE PENALTY:"
 
 [xbox.main_menu_multiplayer_type_select_respawn_options_edit.xbox_main_menu_multiplayer_type_select_respawn_options_edit_odd_man_out_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.main_menu_multiplayer_type_select_respawn_options_edit.xbox_main_menu_multiplayer_type_select_respawn_options_edit_respawn_time_growth_spinner]
 s0 = "NONE"
@@ -610,8 +583,8 @@ text = "BACK"
 text = "INVITE"
 
 [xbox.main_menu_multiplayer_type_select_teams_hud_edit.xbox_main_menu_multiplayer_type_select_teams_hud_edit_autobalance_spinner]
-s0 = "NO"
-s1 = "YES"
+s0 = "OFF"
+s1 = "ON"
 
 [xbox.main_menu_multiplayer_type_select_teams_hud_edit.xbox_main_menu_multiplayer_type_select_teams_hud_edit_friendly_fire_penalty_spinner]
 s0 = "NONE"
@@ -649,8 +622,8 @@ green_triangles_will_appear_over_f13744 = "Green triangles will appear over the 
 your_teammates_will_only_be_deno_5c8d39 = "Your teammates will only be denoted by the color of\\ntheir armor."
 
 [xbox.main_menu_multiplayer_type_select_teams_hud_edit.xbox_main_menu_multiplayer_type_select_teams_hud_edit_indicator_options_friends_on_screen_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.main_menu_multiplayer_type_select_teams_hud_edit.xbox_main_menu_multiplayer_type_select_teams_hud_edit_indicator_options_players_on_radar_spinner]
 s0 = "ALL"
@@ -833,8 +806,8 @@ text = "MAP WEAPONS:"
 text = "STARTING EQUIPMENT:"
 
 [xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_map_weapons]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_spawn_weapons]
 custom = "CUSTOM"
@@ -883,20 +856,20 @@ text = "SAVE CHANGES"
 [xbox.main_menu_settings_select_multiplayer_setup_playlist_edit.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_vehicles]
 text = "VEHICLES"
 
-[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_header_select_gametype_to_edit_title]
-select_gametype_to_edit = "SELECT GAMETYPE TO EDIT"
-
-[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_legend_back]
-text = "BACK"
-
-[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_legend_select]
+[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_gametype_select_screen_bar_a]
 text = "SELECT"
 
-[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_playlist_button_delete]
+[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_gametype_select_screen_bar_b]
+text = "BACK"
+
+[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_gametype_select_screen_bar_x]
 text = "DELETE"
 
-[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_playlist_button_new]
+[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_gametype_select_screen_bar_y]
 text = "CREATE NEW"
+
+[xbox.main_menu_settings_select_multiplayer_setup_playlist_select.xbox_main_menu_settings_select_multiplayer_setup_playlist_select_header_select_gametype_to_edit_title]
+select_gametype_to_edit = "SELECT GAMETYPE TO EDIT"
 
 [xbox.multiplayer_shared.xbox_error_confirm_delete_gametype_legend_a_butn_touch_caption]
 text = "OK"
@@ -1105,8 +1078,8 @@ captures_to_win = "CAPTURES TO WIN:"
 time_limit = "TIME LIMIT:"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_captures_to_win]
 1 = "1"
@@ -1116,12 +1089,12 @@ no = "NO"
 15 = "15"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_single_flag]
 off = "OFF"
@@ -1158,8 +1131,8 @@ score_to_win = "SCORE TO WIN:"
 team_play = "TEAM PLAY:"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_cap_oddball]
 you_will_have_no_special_abiliti_4850df = "You will have no special abilities while carrying the\\nball."
@@ -1243,8 +1216,8 @@ reverse_tag = "REVERSE TAG"
 juggernaut = "JUGGERNAUT"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_speed_with_ball]
 normal = "NORMAL"
@@ -1346,12 +1319,12 @@ kills_to_win = "KILLS TO WIN:"
 team_play = "TEAM PLAY:"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order]
-yes = "YES"
-no = "NO"
+on = "ON"
+off = "OFF"
 
 [xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_vehicle_options_edit_cap_vehicle_options]
 vehicles_will_not_respawn = "Vehicles will not respawn."
@@ -1894,8 +1867,8 @@ press_a_key_a_mouse_button_or_tu_3e4db1 = "Press a key, a mouse button, or turn 
 text = "MOUSE SETUP"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_autocenter_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_autocenter_spinner_advanced]
 s0 = "ON"
@@ -1910,8 +1883,8 @@ s4 = "SWAP B, R STICK"
 s5 = "BUMPER JUMPER"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_flight_inversion_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_flight_inversion_spinner_advanced]
 s0 = "ON"
@@ -1948,8 +1921,8 @@ s0 = "ON"
 s1 = "OFF"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_invert_look_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.settings_gamepad_setup.xbox_settings_gamepad_setup_invert_look_spinner_advanced]
 s0 = "ON"
@@ -2090,8 +2063,8 @@ slow_and_drag_the_view_along_wit_ccedca = "Slow and drag the view along with a t
 in_first_person_turn_the_view_th_17a6eb = "In first person, turn the view the moment the\\nmouse moves, not up to two ticks later."
 
 [xbox.settings_mouse_settings.xbox_settings_mouse_settings_invert_mouse_spinner]
-s0 = "YES"
-s1 = "NO"
+s0 = "ON"
+s1 = "OFF"
 
 [xbox.settings_mouse_settings.xbox_settings_mouse_settings_labels]
 horizontal_sensitivity = "HORIZONTAL SENSITIVITY:"
@@ -2299,10 +2272,6 @@ select_gametype = "SELECT GAMETYPE"
 
 [xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_4way_profile_select_header_select_profile_title]
 select_profile = "SELECT PROFILE"
-
-[xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_pregame_header_select_teams_title]
-select_teams = "SELECT TEAMS"
-enlisted_players = "ENLISTED PLAYERS"
 
 [xbox.titles.ui_shell_main_menu_multiplayer_type_select_connected_server_list_header_found_games_title]
 system_link_games = "SYSTEM LINK GAMES"

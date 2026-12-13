@@ -39,21 +39,6 @@ def browser_art(output):
                        'stroke-linejoin="round"/></svg>\n')
         subprocess.run(['rsvg-convert', '--zoom', '4', '--output', str(output / f'{button}_butn.png'),
                         str(svg)], check=True)
-    for index in (0, 1):
-        svg = output / f'browser_row__{index}.svg'
-        shape = ('<rect x="2" y="1" width="540" height="22" rx="10" fill="#001125" '
-                 'fill-opacity=".8" stroke="#2896ff" stroke-width="2"/>') if index else ''
-        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="544" height="24" '
-                       f'viewBox="0 0 544 24">{shape}</svg>\n')
-        subprocess.run(['rsvg-convert', '--zoom', '4', '--output', str(output / f'browser_row__{index}.png'),
-                        str(svg)], check=True)
-    # the status box under the list: the same outline as the rows and the text fields
-    svg = output / 'browser_status__0.svg'
-    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="544" height="64" viewBox="0 0 544 64">'
-                   '<rect x="2" y="1" width="540" height="62" rx="10" fill="#001125" fill-opacity=".8" '
-                   'stroke="#2896ff" stroke-width="2"/></svg>\n')
-    subprocess.run(['rsvg-convert', '--zoom', '4', '--output', str(output / 'browser_status__0.png'),
-                    str(svg)], check=True)
 
 
 # the pictures of the profile editor and multiplayer rows that ship as our own art (xbox/art/<name>.svg, 512 by 256):
@@ -148,50 +133,6 @@ def slider_art(output):
         Image.open(png).convert('RGBA').save(png)
 
 
-# the titles of screens the Xbox look makes that the game has no title picture for at the standard size: picture
-# (in xbox/art), text
-TITLES = {
-    'header_edit_multiplayer_gametype': 'EDIT MULTIPLAYER GAMETYPE',
-}
-# a title's plate fades out before the picture's right edge: the most alpha (of 255) its last column may keep
-TITLE_EDGE_ALPHA = 4
-
-
-def title_art(output, titles=None):
-    """Each title set as the port's titles are (OpenCE at TITLE_CAP from TITLE_LEFT, over title_backdrop: see
-    tools/port_settings.py), 512 by 64 units at 4x. A title too long for its plate to fade out inside the picture is
-    set smaller, in steps of 2%, until it does."""
-    import sys
-
-    import numpy as np
-    from PIL import Image, ImageDraw, ImageFont
-
-    sys.path.insert(0, str(ROOT / 'tools'))
-    import port_settings
-
-    scale = 4
-    face = ROOT / 'port/assets/fonts/OpenCE-Regular.ttf'
-    probe = ImageFont.truetype(str(face), 1000)
-    _, h_top, _, h_bottom = probe.getbbox('H')
-    for name, text in (titles or TITLES).items():
-        cap = port_settings.TITLE_CAP
-        while True:
-            font = ImageFont.truetype(str(face), round(cap * scale * 1000 / (h_bottom - h_top)))
-            svg = output / f'{name}.svg'
-            svg.write_text(port_settings.title_backdrop(font.getlength(text) / scale))
-            png = output / f'{name}.png'
-            subprocess.run(['rsvg-convert', '--zoom', str(scale), '--output', str(png), str(svg)], check=True)
-            image = Image.open(png).convert('RGBA')
-            draw = ImageDraw.Draw(image)
-            draw.text((port_settings.TITLE_LEFT * scale, port_settings.TITLE_TOP * scale - font.getbbox('H')[1]), text,
-                      font=font, fill=port_settings.TITLE_COLOR)
-            if int(np.asarray(image)[:, -1, 3].max()) <= TITLE_EDGE_ALPHA or cap < port_settings.TITLE_CAP / 2:
-                break
-            cap *= 0.98
-        svg.unlink()
-        image.save(png, optimize=True)
-
-
 # the map tile's own darks: an unpictured tile's fill, and the shade a pictured tile's name is drawn over
 MAP_GRID_SHADE, MAP_GRID_SHADE_OPACITY = '#000000', 0.85
 MAP_GRID_GLOW = 8  # how far the focus outline's glow reaches outside the tile
@@ -214,7 +155,7 @@ def map_grid_shapes():
         'map_grid_no_art': (width, height,
                             f'<rect x="1" y="1" width="{width - 2}" height="{height - 2}" rx="2" '
                             f'fill="{g.STANDARD_PANEL_FILL}" stroke="{g.STANDARD_OUTLINE}" '
-                            f'stroke-width="{g.BROWSER_BORDER}"/>'),
+                            f'stroke-width="{g.LIST_DETAIL_BORDER}"/>'),
         'map_grid_shade': (width, g.MAP_GRID_LABEL_HEIGHT,
                            '<defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">'
                            f'<stop stop-color="{MAP_GRID_SHADE}" stop-opacity="0"/>'
@@ -234,8 +175,6 @@ def map_grid_art(output):
         subprocess.run(['rsvg-convert', '--zoom', '4', '--output', str(png), str(svg)], check=True)
         # rsvg-convert drops the alpha channel from fully opaque art; embed_assets.py needs RGBA.
         Image.open(png).convert('RGBA').save(png)
-
-
 def generate(menus=MENUS):
     menus = Path(menus)
     output = menus / 'xbox/art'
@@ -247,7 +186,11 @@ def generate(menus=MENUS):
     map_grid_art(output)
     redraw_art(output)
     title_icon(output)
-    title_art(output)
+    # the titles the game has no picture for at the standard size (xbox/art/header_*.png) are drawn with the others
+    import sys
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import title_plate
+    title_plate.draw_headers(menus)
 
 
 def main():

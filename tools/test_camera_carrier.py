@@ -24,7 +24,7 @@ SOURCE = GAME / "render_interpolation.c"
 DIRECTOR = ROOT / "source/camera/director.c"
 DIRECTOR_HEADER = ROOT / "source/camera/director.h"
 CAMERA_FUNCTIONS = ["render_interpolation_fraction", "trace_yaw", "trace_camera", "camera_carrier", "camera_carrier_roots",
-                    "vector_turn_about_up", "camera_facing_at", "motion_camera_note", "camera_judge", "camera_blends",
+                    "vector_turn_about_up", "camera_facing_at", "motion_camera_note", "camera_step_alone", "camera_judge", "camera_blends",
                     "camera_previous_one_tick_back", "render_interpolation_blended_camera"]
 
 # the game around the camera, which each driver sets
@@ -516,7 +516,7 @@ MUTATIONS = {
         "kinds: a camera of the director's has no case in camera_carrier"),
     "a pair one carrier has is judged by the camera's place from it": (
         "source", "camera->carried = camera->has_previous && carrier && camera->previous_carrier == camera->latest_carrier;",
-        "camera->carried = FALSE;", "ride: a carrier's speed cut the camera"),
+        "camera->carried = FALSE;", "correction: the camera left its corrected carrier"),
     "a carried pair is drawn from the carrier as the frame draws it": (
         "source", "\tif (camera->carried && carrier)\n", "\tif (0)\n", "missed tick: on a carrier gathering speed"),
     "a carried pair goes with a carrier drawn whole for its pose": (

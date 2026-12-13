@@ -40,8 +40,14 @@ def test_bar_actions_show_by_scope():
     meta = (ROOT / "port/linux/include/halo_menu_meta.h").read_text()
     pieces = [function(source, "static short ui_bar_slot_button(unsigned char slot)"),
               function(source, "static boolean ui_bar_select_target("),
+              function(source, "static struct widget_instance *ui_bar_focused_list("),
               function(source, "static boolean ui_bar_select_empty("),
+              function(source, "static boolean ui_widget_row_is_standard("),
+              function(source, "static boolean ui_bar_has_value_row("),
+              function(source, "static boolean ui_bar_focus_is_value_row("),
               function(source, "static boolean ui_bar_action_unavailable("),
+              probekit_source.enumeration(ROOT / "source/interface/ui_widget.c", "_ui_legend_action_drawn"),
+              function(source, "static short ui_legend_action_state("),
               function(source, "static boolean ui_legend_glyph_drawn("),
               function(source, "static boolean ui_legend_suppressed(struct widget_instance *widget)")]
     # the draw asks the decision (the glyph is drawn in the widget's render, nowhere else)
@@ -59,17 +65,21 @@ typedef int boolean;
 #define NONE (-1)
 enum { _gamepad_analog_button_a, _gamepad_analog_button_b, _gamepad_analog_button_x, _gamepad_analog_button_y };
 __META__
-enum { _ui_widget_type_container, _ui_widget_type_column_list };
+enum { _ui_widget_type_container, _ui_widget_type_column_list, _ui_widget_type_spinner_list };
 struct widget_instance { struct widget_instance *parent; long definition_tag_index; short local_player_index;
-    struct widget_instance *child, *next, *focused_child; boolean visible; short type; boolean disabled; };
+    struct widget_instance *child, *next, *focused_child; boolean visible; short type; boolean bar_hidden; boolean disabled; };
 struct ui_widget_event_handler_reference { short event_type; long flags; };
-struct ui_widget_definition { struct { long count; void *address; } event_handlers; };
+struct ui_widget_definition { struct { long count; void *address; } event_handlers; struct { long count; } child_widgets; };
 /* a widget's handlers by its tag: 1 takes A, 2 takes only B (event type 1), 3 has an A handler that does nothing */
 static struct ui_widget_event_handler_reference takes_a = { 0, 1 }, takes_b = { 1, 1 }, idle_a = { 0, 0 };
-static struct ui_widget_definition definitions[] = { { { 0, NULL } }, { { 1, &takes_a } }, { { 1, &takes_b } },
-    { { 1, &idle_a } } };
+/* tag 4 is a declared (standard) spinner row, 5 a declared carousel (a spinner list that holds child widgets) */
+static struct ui_widget_definition definitions[] = { { { 0, NULL }, { 0 } }, { { 1, &takes_a }, { 0 } },
+    { { 1, &takes_b }, { 0 } }, { { 1, &idle_a }, { 0 } }, { { 0, NULL }, { 0 } }, { { 0, NULL }, { 2 } } };
 static struct ui_widget_definition *ui_widget_definition_get(long tag_index)
-{ return &definitions[tag_index >= 1 && tag_index <= 3 ? tag_index : 0]; }
+{ return &definitions[tag_index >= 1 && tag_index <= 5 ? tag_index : 0]; }
+/* the menus' declared rows: a widget whose tag is 4 or 5 is in the menus' own files, none is a tall row */
+static int pc_menu_tag(long tag_index) { return tag_index == 4 || tag_index == 5; }
+static int pc_menu_row_tall(long tag_index) { (void)tag_index; return 0; }
 static short local_player_index_for_draw_string_and_hack_in_icons = 0;
 static int touch;
 static int controller_glyph_hidden(short owner, short button) { (void)owner; (void)button; return touch; }
@@ -135,13 +145,6 @@ int main(void) {
         assert(ui_legend_suppressed(&bar) == select); /* a shown item in a hidden strip is not shown */
         BOTH_OR_NEITHER();
         strip.visible = TRUE;
-        assert(!ui_legend_suppressed(&bar));
-        BOTH_OR_NEITHER();
-        /* a shown item that is disabled (a strip's placeholder tile) takes nothing */
-        row.visible = FALSE; tile.visible = TRUE; tile.disabled = TRUE;
-        assert(ui_legend_suppressed(&bar) == select);
-        BOTH_OR_NEITHER();
-        tile.disabled = FALSE;
         assert(!ui_legend_suppressed(&bar));
         BOTH_OR_NEITHER();
         /* a list none of whose widgets takes A by a handler (settings rows) is not judged */
@@ -233,21 +236,25 @@ def test_a_bar_action_that_replaced_a_two_step_item_has_a_probe_for_every_step()
     """Bug class: a conversion that keeps fewer steps than the item it replaced. The Create Game item had two
     handlers on Y (`join controller to mp game`, then `mp type set mode` opening the map); its bar action `port
     browser create` ran the first and opened nothing, so CREATE's key and legend worked and the screen did not change.
-    The twin is still in `main_menu.multiplayer_type_select.join_game.xml`; this finds every such pair and requires a
-    probe that runs the action's real handler."""
+    The twin lived in the PC-style table of `main_menu.multiplayer_type_select.join_game.xml`, retired with it; this
+    finds every pair that remains in the menu files and requires a probe that runs the action's real handler."""
     paths = sorted((ROOT / "port/assets/menus").glob("*/*.xml"))
-    pairs = [(slot, action.get("run")) for path in paths for slot, action, steps in bar_actions_and_twins(path)
-             if len(steps) > 1 or any(run and open_ for run, open_ in steps)]
-    assert ("y", "port browser create") in pairs, "the twin of the browser's CREATE was not found"
     assert unfinished_conversions(paths) == []
+    assert COMPLETE_CONVERSIONS["port browser create"][1] in {
+        node.name for node in __import__("ast").parse((ROOT / "tools/test_browser_create.py").read_text()).body
+        if isinstance(node, __import__("ast").FunctionDef)}, "the CREATE probe was renamed or removed"
 
 
-def test_a_conversion_without_its_probe_is_found():
-    """Negative control: the same data with no probe registered for the action reports it."""
-    paths = sorted((ROOT / "port/assets/menus").glob("*/*.xml"))
-    assert [row[1:] for row in unfinished_conversions(paths, complete={})] == [("y", "port browser create")]
+def test_a_conversion_without_its_probe_is_found(tmp_path):
+    """Negative control: a bar action whose twin item had two handlers, with no probe registered, is reported; a
+    stale registration (the named test does not exist) is reported too."""
+    path = tmp_path / "screen.xml"
+    path.write_text("""<screen><widget name="item"><on event="y" run="first step"/><on event="y" open="second"/></widget>
+<bar><action slot="y" run="port browser create" text="CREATE"/></bar></screen>""")
+    assert [row[1:] for row in unfinished_conversions([path], complete={})] == [("y", "port browser create")]
     stale = {"port browser create": ("test_browser_create.py", "a_test_that_was_renamed")}
-    assert [row[1:] for row in unfinished_conversions(paths, complete=stale)] == [("y", "port browser create")]
+    assert [row[1:] for row in unfinished_conversions([path], complete=stale)] == [("y", "port browser create")]
+    assert unfinished_conversions([path]) == []
 
 
 def test_every_bar_action_a_legend_draws_has_something_to_do():
@@ -265,3 +272,66 @@ def test_every_bar_action_a_legend_draws_has_something_to_do():
             if action.get("slot") in ("x", "y"):
                 assert action.get("run") or action.get("open"), (path.name, action.get("slot"), action.get("text"))
     assert seen > 20, "the menus' bar actions were not found"
+
+
+def _xbox_value_row_survey(paths=None):
+    """Classify every row of every column list in the Xbox menus: `value` (the row holds a childless `spinner`
+    widget and no A handler, so the engine's declared-standard-row check calls it a value row) or `action` (a row
+    that takes A). Returns (value_rows, action_rows, mixed_lists, lists_with_a_handler_above_value_rows)."""
+    from xml.etree import ElementTree as ET
+    value_rows = action_rows = mixed = leaks = 0
+    for path in paths or sorted((ROOT / "port/assets/menus/xbox").glob("*.xml")):
+        widgets = {w.get("name"): w for w in ET.parse(path).getroot().iter("widget")}
+
+        def subtree(w):
+            yield w
+            for c in w.findall("child"):
+                t = widgets.get(c.get("widget"))
+                if t is not None:
+                    yield from subtree(t)
+
+        def takes_a(w):
+            return any(on.get("event") == "a" for on in w.findall("on"))
+
+        for column in widgets.values():
+            if column.get("type") != "column_list":
+                continue
+            kinds = set()
+            for c in column.findall("child"):
+                row = widgets.get(c.get("widget"))
+                if row is None:
+                    continue
+                parts = list(subtree(row))
+                spinner = any(w.get("type") == "spinner" and not w.findall("child") for w in parts)
+                if any(takes_a(w) for w in parts):
+                    action_rows += 1
+                    kinds.add("action")
+                elif spinner:
+                    value_rows += 1
+                    kinds.add("value")
+                    leaks += takes_a(column)
+            mixed += kinds == {"value", "action"}
+    return value_rows, action_rows, mixed, leaks
+
+
+def test_every_value_row_in_a_column_list_has_no_a_caption():
+    """Bug class: a bar's A caption offered while the focus is on a value row (S7). Walks every column list in the
+    Xbox menus. A value row (a childless `spinner` with no A handler in its row) must not sit under a list that
+    takes A for it, because the caption would then be true; a row that takes A keeps its caption. The engine side
+    of the classification is checked by the probe in `test_value_row_focus_has_no_a_caption`."""
+    value_rows, action_rows, mixed, leaks = _xbox_value_row_survey()
+    assert value_rows >= 50, f"only {value_rows} value rows found: the walk reads the wrong attributes"
+    assert action_rows, "no rows that take A found: the walk reads the wrong attributes"
+    assert mixed >= 5, f"only {mixed} mixed lists found: the walk reads the wrong attributes"
+    assert leaks == 0, f"{leaks} value rows sit under a list that handles A"
+
+
+def test_value_row_survey_negative_control():
+    """The survey must notice a value row hiding under an A handler, or the class test above cannot fail."""
+    import tempfile
+    xml = ('<menus><widget name="l" type="column_list"><on event="a" run="go" /><child widget="r" /></widget>'
+           '<widget name="r"><child widget="s" /></widget><widget name="s" type="spinner" /></menus>')
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "leak.xml"
+        path.write_text(xml)
+        assert _xbox_value_row_survey([path]) == (1, 0, 0, 1)

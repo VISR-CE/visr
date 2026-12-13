@@ -362,6 +362,16 @@
             "apple"
           ]
         },
+        "flashlight_shadows": {
+          "type": "integer",
+          "default": 1,
+          "description": "How many flashlights carried by characters (0 to 4, nearest the camera first) draw a shadow map of the characters and objects in their beam, and light the level only where nothing stands between; 0 none, as the game draws them. Walls do not block. A light display.traced_lights already traces keeps its traced form. Metal only; off in player-versus-player games, where a shadow thrown around a corner is information. A device profile may set it, in the variable context too. Enhanced graphics only: Classic and Hardcore turn it off (display.graphics).",
+          "x-environment": "HALO_FLASHLIGHT_SHADOWS",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "shadow_props": {
           "type": "boolean",
           "default": true,
@@ -425,6 +435,17 @@
           "x-platforms": [
             "apple"
           ]
+        },
+        "shader_library": {
+          "type": "boolean",
+          "default": false,
+          "description": "With the Metal renderer, make each unlisted pixel shader (one no shader list warmed, so it is made while drawing) that the generic shader library covers by specializing its prebuilt function instead of compiling translated source: a few ms instead of tens. Listed shaders and the ones it does not cover compile as before. Device profiles turn it on where it costs no GPU time (A14 and newer, M-series). Read at start.",
+          "x-environment": "HALO_SHADER_LIBRARY",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "x-live": false
         },
         "render_scale": {
           "type": "number",
@@ -1097,6 +1118,29 @@
             "desktop"
           ],
           "x-tier": "player"
+        },
+        "presentation_turn": {
+          "type": "boolean",
+          "default": false,
+          "description": "Carry a stick's turn on to when the frame is shown: the view turns on at the rate the stick was turning it, from when the game read it to the frame's presentation time, and gives the difference back when the game catches up. Only the picture moves; aim and shots are the game's as before. Off by default; a measurement switch until input-to-present is measured with it on and off.",
+          "x-environment": "HALO_PRESENTATION_TURN",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ],
+          "x-tier": "tuning"
+        },
+        "turn_warp": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show each frame at the display's refresh rate turned by the look input read just before it is shown, on the first player's own view of one of the game's maps with nothing over it (a zoomed view is shown as drawn). Only the picture moves; aim and shots are the game's as before. Off by default; a measurement switch until input-to-present is measured with it on and off.",
+          "x-environment": "HALO_TURN_WARP",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "x-tier": "tuning"
         },
         "presentation_lead": {
           "type": "boolean",
@@ -1892,7 +1936,7 @@
         "map_pictures_scan": {
           "type": "boolean",
           "default": false,
-          "description": "Run the launch check of the map pictures even in a runner's run (it is skipped there otherwise), so a stale or missing picture brings up the preparing maps stage from the main menu. For testing the refresh.",
+          "description": "Run the launch check of the map pictures even in a scripted run (a runner launch, test input, screenshots or a replay skip it otherwise), so a stale or missing picture brings up the preparing maps stage from the main menu. For testing the refresh.",
           "x-environment": "HALO_MAP_PICTURES_SCAN",
           "x-environment-style": "value",
           "x-platforms": [
@@ -1992,6 +2036,60 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
+          ]
+        },
+        "turn_warp_mesh": {
+          "type": "integer",
+          "default": 0,
+          "description": "With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many pixels per cell instead of per pixel; 0 is per pixel.",
+          "x-environment": "HALO_TURN_WARP_MESH_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_overscan": {
+          "type": "number",
+          "default": 0.0,
+          "description": "With display.turn_warp: the drawn view's size against the shown one's, from 1.0 to 4.0, for the margin a turn reveals; 0.0 uses the built-in size.",
+          "x-environment": "HALO_TURN_WARP_OVERSCAN_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_overscan_tall": {
+          "type": "number",
+          "default": 0.0,
+          "description": "With display.turn_warp: the same for the view's height, from 1.0 up and never above the width's; 0.0 uses the built-in size.",
+          "x-environment": "HALO_TURN_WARP_OVERSCAN_TALL_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_yaw_log": {
+          "type": "boolean",
+          "default": false,
+          "description": "With display.turn_warp: log each shown frame's turn against the game's.",
+          "x-environment": "HALO_TURN_WARP_YAW_LOG_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "turn_warp_queue": {
+          "type": "string",
+          "default": "own",
+          "description": "With display.turn_warp: the one Metal queue the re-aim's commands go down. own (the default) is a queue of its own; game is the game's queue. Only one is ever made per configuration.",
+          "x-environment": "HALO_TURN_WARP_QUEUE_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "enum": [
+            "own",
+            "game"
           ]
         },
         "texture_idle_seconds": {
@@ -2761,8 +2859,19 @@
         "test_input": {
           "type": "string",
           "default": "",
-          "description": "\"bot:<seed>\" plays controller 1 with a scripted pattern (automated network tests); \"look:<seed>\" stands still, only turning and looking up and down; \"walklook:<seed>\" looks down, then walks; \"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>]]\" stands still and from poll <start> swaps weapons <swaps> times, zooms <clicks> times, presses the flashlight <lights> times (night vision), then clicks the zoom <unclicks> times more (out of it); \"aachord:<start>,<period>\" presses the live anti-aliasing chord (Back and R1) from poll <start> and every <period> polls after; \"unarmed:<start>\" stands still and from poll <start> presses melee and, between, the grenade, every 120 polls (a10's opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\" stands still and holds the fire trigger from poll <start> (for <hold> polls of every <period>, when given); empty for none.",
+          "description": "\"bot:<seed>\" plays controller 1 with a scripted pattern (automated network tests); \"look:<seed>\" stands still, only turning and looking up and down; \"walklook:<seed>\" looks down, then walks; \"zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>[,<turn>]]]\" stands still and from poll <start> swaps weapons <swaps> times, zooms <clicks> times, presses the flashlight <lights> times (night vision), then clicks the zoom <unclicks> times more (out of it); with <turn> 1 it then turns left and right with the right stick, over and over; \"aachord:<start>,<period>\" presses the live anti-aliasing chord (Back and R1) from poll <start> and every <period> polls after; \"unarmed:<start>\" stands still and from poll <start> presses melee and, between, the grenade, every 120 polls (a10's opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\" stands still and holds the fire trigger from poll <start> (for <hold> polls of every <period>, when given); empty for none.",
           "x-environment": "HALO_TEST_INPUT",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "test_keys": {
+          "type": "string",
+          "default": "",
+          "description": "Development builds only: \"<seconds>:<scancode>+<scancode>,...\" presses those keys together as the window's own key events, <seconds> after the first frame, each chord held 150 ms, then the next chord (SDL scancodes: 225+30 is Shift and 1), for testing keyboard paths with no one at the keyboard; empty for none.",
+          "x-environment": "HALO_TEST_KEYS",
           "x-environment-style": "value",
           "x-platforms": [
             "apple",
@@ -3068,12 +3177,33 @@
             "desktop"
           ]
         },
+        "camera_step_alone": {
+          "type": "boolean",
+          "default": false,
+          "description": "Smooth motion: judge the camera's step by its length alone, as builds before the flight rule did: any step past three units a tick is a cut, whatever the step before it. For comparing the two.",
+          "x-environment": "HALO_CAMERA_STEP_ALONE",
+          "x-environment-style": "set_is_true",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "present_times": {
           "type": "boolean",
           "default": false,
           "description": "Log when each frame reached the display and how long after its work began (the frame pacer, with the Metal renderer; not a Vision Pro or a simulator), to see how evenly and how late frames are shown.",
           "x-environment": "HALO_PRESENT_TIMES",
           "x-environment-style": "set_is_true",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "present_stall_ms": {
+          "type": "integer",
+          "default": 2000,
+          "description": "Milliseconds without a presented frame before ios-runtime.log gets one set of stack frames from the game thread and the main thread. Checked only on iPhone and iPad (not Vision Pro, Apple TV, Mac Catalyst or the native Mac app), and only while frames are presenting regularly: gameplay, menus and pause count; map loads, movies and time in the background do not (0 turns the check off).",
+          "x-environment": "HALO_PRESENT_STALL_MS",
+          "x-environment-style": "value",
           "x-platforms": [
             "apple"
           ]
@@ -3472,11 +3602,33 @@
             "desktop"
           ]
         },
+        "lobby_fake_players": {
+          "type": "integer",
+          "default": 0,
+          "description": "Development builds only: the game lobby's roster lists this many made-up players (BOT 1, BOT 2, ...; 0 to 128) instead of the game's, so the roster's layout and scrolling look the same on every run. The roster only: no real machines join. App Store packages ignore it; 0 is off.",
+          "x-environment": "HALO_LOBBY_FAKE_PLAYERS",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "browser_fake_games": {
           "type": "boolean",
           "default": false,
           "description": "Development builds only: the server browser lists a fixed set of fourteen made-up games instead of the live list, so its sort, filters and empty result look the same on every run. App Store packages ignore it.",
           "x-environment": "HALO_BROWSER_FAKE_GAMES",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "direct_link_state": {
+          "type": "integer",
+          "default": 0,
+          "description": "Development builds only: Direct Link's code screen shows one state of connecting without a host, for screenshots: 1 looking for the host's game, 2 the host's game could not be found, 3 the host is on another version; 0 (default) is the live state. App Store packages ignore it.",
+          "x-environment": "HALO_DIRECT_LINK_STATE",
           "x-environment-style": "value",
           "x-platforms": [
             "apple",
@@ -4120,6 +4272,26 @@
           "description": "With display.traced_shadows: a shadow's ray also stops at the level's own surfaces, so a shadow does not reach through a floor or a wall to a surface beyond it.",
           "x-environment": "HALO_TRACED_SHADOWS_WORLD",
           "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "flashlight_shadow_view": {
+          "type": "integer",
+          "default": 0,
+          "description": "With display.flashlight_shadows: 1 tints shadowed flashlight light red and lit light green, to check the map's orientation; 2 shows the map's stored depth in red and the lookup's reference in green; 0 off.",
+          "x-environment": "HALO_FLASHLIGHT_SHADOW_VIEW",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "flashlight_shadow_ab": {
+          "type": "boolean",
+          "default": false,
+          "description": "For cost measurements: with display.flashlight_shadows, every second block of 300 frames draws no map and no lookup, for an in-run A/B against HALO_RT_GPU_LOG's 300-frame GPU blocks.",
+          "x-environment": "HALO_FLASHLIGHT_SHADOW_AB",
+          "x-environment-style": "set_is_true",
           "x-platforms": [
             "apple"
           ]
@@ -5027,7 +5199,7 @@
         "delta_announce": {
           "type": "boolean",
           "default": true,
-          "description": "Publish the public internet game this machine hosts (Create Game > Internet, PUBLIC, no password) in Delta's public list (network.delta_url), so that players using it find it. On by default: it sends the list's server, run by others, the game's invite (anyone who has it can join), name, map, engine (game type number), players, maximum_players, open, version (network version), teams, delta (the major while its Delta socket is open, otherwise 0), platform_key, arch, build and capabilities (platform only). With network.delta_peer on, also open the Delta socket for LAN and internet games. No machines, roster, profile or stats are sent to the list. The server sees this machine's internet address. The game is withdrawn when it ends or goes private.",
+          "description": "Publish the public internet game this machine hosts (Create Game > Internet, PUBLIC, no password) in Delta's public list (network.delta_url), so that players using it find it. On by default: it sends the list's server, run by others, the game's invite (anyone who has it can join), name, map, engine (game type number), players, maximum_players, open, version (network version), teams, delta (the major while its Delta socket is open, otherwise 0), platform_key, arch, build, capabilities (platform only) and roster (the first 16 players' names and teams, kept current as players join and leave). With network.delta_peer on, also open the Delta socket for LAN and internet games. No machines, profile or stats are sent to the list. The server sees this machine's internet address. The game is withdrawn when it ends or goes private.",
           "x-environment": "HALO_NET_DELTA_ANNOUNCE",
           "x-environment-style": "value",
           "x-platforms": [

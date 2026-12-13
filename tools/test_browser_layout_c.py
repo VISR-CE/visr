@@ -1,10 +1,13 @@
 """Compile browser filtering, map lookup, and controller focus paths in isolation."""
 
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
-from probekit import cc, source as probe_source
+import menu_geometry
+from probekit import cc
+from probekit import source as probe_source
 from test_network_discovery import function
 
 
@@ -70,7 +73,8 @@ static int usnprintf(wchar_t *out, size_t size, wchar_t const *format, ...)
 }
 static wchar_t const *const engine_names[] = { L"", L"CTF", L"SLAYER", L"ODDBALL", L"KING OF THE HILL", L"RACE" };
 enum { _browser_sort_players, _browser_sort_name, _browser_sort_map, _browser_sort_game };
-static struct { short chip_counts[3]; } lobby_browser;
+struct list_detail_state { short count, first, chosen, hidden; short tab_counts[4]; };
+static struct list_detail_state browser_list;
 static int show_full=1, show_locked=1, show_unjoinable=0, online=1;
 static char const *game_type="all", *frame_rate="auto";
 static char const *base_rate="30";   /* the predictable/in-force value: must never be read for the target */
@@ -127,9 +131,9 @@ static void counts(char const *type, short shown, short all, short multiplayer, 
     assert(browser_filter_and_sort(games,7,&hidden)==shown);
     /* only the selected chip's games count as hidden: the other chips' games are not hidden by a filter */
     assert(hidden==(!strcmp(type,"all")?7:!strcmp(type,"coop")?3:4)-shown);
-    assert(lobby_browser.chip_counts[0]==all);
-    assert(lobby_browser.chip_counts[1]==multiplayer);
-    assert(lobby_browser.chip_counts[2]==coop);
+    assert(browser_list.tab_counts[0]==all);
+    assert(browser_list.tab_counts[1]==multiplayer);
+    assert(browser_list.tab_counts[2]==coop);
     for (int i=0;i<shown;i++) assert(browser_listing_shown(&games[i]));
     for (int i=1;i<shown;i++)
         assert(browser_listing_can_join(&games[i-1]) || !browser_listing_can_join(&games[i]));
@@ -238,7 +242,7 @@ int main(void)
     }
     struct p2p_listing empty[1]; short hidden=-1;
     assert(browser_filter_and_sort(empty,0,&hidden)==0 && hidden==0);
-    assert(!lobby_browser.chip_counts[0] && !lobby_browser.chip_counts[1] && !lobby_browser.chip_counts[2]);
+    assert(!browser_list.tab_counts[0] && !browser_list.tab_counts[1] && !browser_list.tab_counts[2]);
     /* The target is the profile's variable-workload rate, not the in-force (predictable) one. */
     frame_rate="60"; assert(browser_target_fps()==60);
     char const *rates[]={"30","60","90","120","240","1000"};
@@ -259,6 +263,10 @@ int main(void)
     puts("browser layout C: filters, type chips, incompatibility reasons, empty counts, gameplay target FPS passed");
 }
 '''
+    # (the FILTER rows' settings and values are the generated header's, menu_filters.h)
+    filters = (ROOT / "port/linux/include/menu_filters.h").read_text()
+    harness = harness.replace("typedef int boolean;\n", "typedef int boolean;\n" + filters +
+                              "static char const *const browser_tab_values[] = { MENU_BROWSER_FILTER_GAMES_VALUES };\n", 1)
     program = harness.replace("/* SORTING */", sorting).replace("/* PRODUCTION */", production)
     probe, binary = tmp_path / "browser_layout_c.c", tmp_path / "browser_layout_c"
     probe.write_text(program)
@@ -338,247 +346,11 @@ def _compile_probe(tmp_path, name, program):
     subprocess.run([str(binary)], check=True)
 
 
-def test_browser_controller_navigation(tmp_path):
-    """The browser on the shared chip row (LAYOUTS.md "chip row"): Up from the top game reaches the selected type tab,
-    Down from the chips the chosen game, A on a tab chooses its games once (A on the selected one does nothing and
-    the bar shows no SELECT), the counts are clamped to what the chip is measured for, and nothing is found by name:
-    the harness's chips and panels carry the menus' data (halo_menu_meta.h), not the names the generator gives them."""
-    text = (ROOT / "port/linux/game/menu_functions.c").read_text()
-    signatures = (
-        "static void focus_child(struct widget_instance *parent, struct widget_instance *child)\n{",
-        "static void focus_chain(struct widget_instance *widget)\n{",
-        "static short browser_row_index(",
-        "static void lobby_browser_focus_row(",
-        "static short lobby_browser_rows(",
-        "static boolean browser_row_chosen(short row_index)\n{",
-        "static void browser_focus(",
-        "static void browser_ready_post(",
-        "static void browser_first_game_focus(",
-        "static boolean browser_rows_navigation(",
-    )
-    path = ROOT / "port/linux/game/menu_functions.c"
-    chips, browser = probe_source.region(path, "chip rows"), probe_source.region(path, "browser panels")
-    tabs = probe_source.region(path, "browser tabs").replace(
-        "static void lobby_map_show(struct widget_instance *description, char const *map_name);", "")
-    tabs += "\n" + probe_source.function(path, "browser_chip_chosen") + "\n" + probe_source.function(path, "browser_chip_content_focus")
-    production = "\n".join([function(text, signature) for signature in signatures[:5]] + [chips, browser, tabs] +
-                           [function(text, signature) for signature in signatures[5:]])
-    harness = r"""
-#include <assert.h>
-#include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <wchar.h>
-#include "halo_ui_chip_row.h"
-typedef int boolean;
-#define TRUE 1
-#define FALSE 0
-enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD, HALO_MENU_FOCUS_CHIP };
-static int ui_widget_port_draws_focus(enum halo_menu_focus_item kind, int focused) { (void)kind; return focused; } /* fake: a controller's (the touch rule is tools/test_chip_rows.py's) */
-#define NONE -1
-#define MAX(a,b) ((a)>(b)?(a):(b))
-#define MIN(a,b) ((a)<(b)?(a):(b))
-#define PIN(x,a,b) MIN(MAX(x,a),b)
-#define NUMBEROF(a) ((int)(sizeof(a)/sizeof((a)[0])))
-#define BROWSER_ROWS 15
-#define ROW_TEXT_LENGTH 256
-#define BUTTON_A 7
-#define SOUND_FORWARD 2
-#define ustrncmp wcsncmp
-struct widget_instance {
-    char const *name;
-    long definition_tag_index;
-    struct widget_instance *parent,*child,*next,*focused_child;
-    struct { struct { short selected_index; } list; } parameters;
-    boolean visible,disabled;
-    int type;
-    short horizontal_offset;
-    struct { short current_frame_index; } animation;
-    wchar_t text[64];
-};
-enum halo_menu_chip { HALO_MENU_CHIP_NONE, HALO_MENU_CHIP_TAB, HALO_MENU_CHIP_ACTION };
-enum halo_menu_panel { HALO_MENU_PANEL_NONE, HALO_MENU_PANEL_DETAIL };
-struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, panel; };
-/* the menus' data for the harness's tags: 10 the chips (Down to 11, the list), 12 the detail panel, 20-22 the type
-tabs, 23 FILTER */
-static struct halo_menu_meta const *pc_menu_meta(long tag)
-{
-    static struct halo_menu_meta metas[32];
-    for (int i=0;i<32;i++) metas[i].chip_row=NONE;
-    metas[10].chip_row=11; metas[12].panel=HALO_MENU_PANEL_DETAIL;
-    for (int i=20;i<23;i++) metas[i].chip=HALO_MENU_CHIP_TAB;
-    metas[23].chip=HALO_MENU_CHIP_ACTION;
-    return &metas[tag>=0 && tag<32 ? tag : 0];
-}
-static wchar_t const *pc_menu_widget_text(long tag) { (void)tag; return L"CAP {count}"; } /* fake: one caption with a count */
-static void platform_log(char const *format, ...) { (void)format; assert(!"a chip row's invariants hold"); } /* fake: any log is a broken invariant */
-static struct { short count,chosen,first,controller,chip_counts[3]; void *games; } lobby_browser;
-static struct widget_instance *expected_post_row;
-static short expected_post_controller;
-static int posts, writes, sounds;
-static char config_value[32]="all";
-static struct widget_instance *screen_of(struct widget_instance *w)
-{
-    while (w->parent) w=w->parent;
-    return w;
-}
-static struct widget_instance *named(struct widget_instance *w, char const *name, int unused)
-{
-    (void)unused;
-    if (!w) return NULL;
-    if (!strcmp(w->name,name)) return w;
-    for (struct widget_instance *child=w->child;child;child=child->next)
-    {
-        struct widget_instance *result=named(child,name,0);
-        if (result) return result;
-    }
-    return NULL;
-}
-static void ui_widget_port_post_button(short controller, short button)
-{
-    struct widget_instance *row=expected_post_row, *parent=row->parent;
-    assert(controller==expected_post_controller && button==BUTTON_A);
-    for (struct widget_instance *w=row;w->parent;w=w->parent)
-        assert(w->parent->focused_child==w);
-    assert(parent->parameters.list.selected_index==atoi(row->name+12)-1);
-    posts++;
-}
-static char const *config_string(char const *key) { (void)key; return config_value; } /* fake: what config_write remembered */
-static int config_write(char const *key, char const *value) { /* fake: remembers the browser's games */ (void)key; snprintf(config_value,sizeof(config_value),"%s",value); writes++; return 1; }
-static short lobby_browser_games_read(void *games) { (void)games; return lobby_browser.count; } /* fake: the probe sets the count */
-static void ui_play_audio_feedback_sound(int sound) { (void)sound; sounds++; } /* fake: counts the sounds */
-static void text_set(struct widget_instance *widget, wchar_t const *text) { if (widget) wcsncpy(widget->text,text,63); }
-static void visible_set(struct widget_instance *widget, boolean visible) { if (widget) widget->visible=visible; }
-static void usnprintf(wchar_t *text, int size, wchar_t const *format, ...) {
-    va_list arguments; va_start(arguments,format); vswprintf(text,(size_t)size+1,format,arguments); va_end(arguments);
-}
-static void focus_off_hidden(struct widget_instance *widget) { (void)widget; }
-/* PRODUCTION */
-static void children(struct widget_instance *parent,struct widget_instance *items,int count)
-{
-    parent->child=items;
-    for (int i=0;i<count;i++)
-    {
-        items[i].parent=parent;
-        items[i].next=i+1<count ? &items[i+1] : NULL;
-    }
-}
-static struct widget_instance *leaf_of(struct widget_instance *w) { while (w->focused_child) w=w->focused_child; return w; }
-int main(void)
-{
-    struct widget_instance screen={.name="screen"};
-    /* (names the code must not use: none of them is the generator's) */
-    struct widget_instance sections[4]={{.name="a",.definition_tag_index=10},{.name="join_game_items_list",.definition_tag_index=11},
-        {.name="b",.definition_tag_index=12},{.name="browser_actions"}};
-    struct widget_instance chips[4]={{.name="c",.definition_tag_index=20},{.name="d",.definition_tag_index=21},
-        {.name="e",.definition_tag_index=22},{.name="f",.definition_tag_index=23}};
-    struct widget_instance captions[8];
-    struct widget_instance rows[6]={{.name="server_item_1"},{.name="server_item_2"},
-        {.name="server_item_3"},{.name="server_item_4"},{.name="server_item_5"},{.name="server_item_6"}};
-    struct widget_instance legend[3]={{.name="browser_ip_address",.visible=TRUE},{.name="browser_create_inter",.visible=TRUE},
-        {.name="browser_back",.visible=TRUE}};
-    memset(captions,0,sizeof(captions));
-    children(&screen,sections,4); children(&sections[0],chips,4); children(&sections[1],rows,6);
-    children(&sections[3],legend,3);
-    for (int i=0;i<4;i++) { captions[2*i].type=captions[2*i+1].type=1; captions[2*i].name=captions[2*i+1].name="g"; children(&chips[i],&captions[2*i],2); }
-    for (int i=0;i<6;i++) rows[i].visible=TRUE;
-    struct widget_instance *list=&sections[1];
-    assert(browser_chips(list)==&sections[0] && panel_of(&screen,HALO_MENU_PANEL_DETAIL)==&sections[2]);
-    assert(lobby_browser_rows(list)==6);
-    focus_chain(&rows[3]);
-    assert(list->focused_child==&rows[3] && list->parameters.list.selected_index==3);
-    assert(screen.focused_child==list && screen.parameters.list.selected_index==1);
-    lobby_browser.count=9; lobby_browser.first=0; lobby_browser.chosen=3;
-    browser_c_controls_update(list);   /* (binds the chips, as every frame does) */
-    browser_rows_navigation(&rows[3],TRUE);
-    assert(list->focused_child==&rows[4] && lobby_browser.chosen==4);
-    focus_chain(&rows[5]); lobby_browser.chosen=5;
-    for (int first=1;first<=3;first++)
-    {
-        browser_rows_navigation(&rows[5],TRUE);
-        assert(lobby_browser.first==first && lobby_browser.chosen==first+5);
-        assert(list->focused_child==&rows[5] && screen.focused_child==list);
-    }
-    browser_rows_navigation(&rows[5],TRUE);
-    assert(screen.focused_child==list && list->focused_child==&rows[5]);
-    assert(lobby_browser.first==3 && lobby_browser.chosen==8);
-    focus_chain(&rows[0]);
-    for (int first=2;first>=0;first--)
-    {
-        browser_rows_navigation(&rows[0],FALSE);
-        assert(lobby_browser.first==first && lobby_browser.chosen==first);
-        assert(screen.focused_child==list);
-    }
-    /* Up from the top game: the selected type tab */
-    browser_rows_navigation(&rows[0],FALSE);
-    assert(screen.focused_child==&sections[0] && leaf_of(&screen)==&chips[0]);
-    lobby_browser.chip_counts[0]=1234; lobby_browser.chip_counts[1]=7;
-    browser_c_controls_update(list);
-    assert(chips[0].animation.current_frame_index==3);
-    assert(chips[1].animation.current_frame_index==0 && chips[2].animation.current_frame_index==0);
-    assert(chips[3].animation.current_frame_index==0);
-    assert(!wcscmp(captions[0].text,L"CAP 999") && !wcscmp(captions[1].text,L"CAP 999") && !wcscmp(captions[2].text,L"CAP 7"));
-    assert(!captions[0].visible && captions[1].visible && captions[2].visible && !captions[3].visible);
-    assert(ui_widget_port_focus_is_selected_tab(&legend[0]));
-    for (int i=0;i<4;i++) assert(!ui_widget_port_focus_passes_over(&chips[i]));
-    browser_focus(list); /* Rendering must clear the old row's local focus. */
-    assert(list->focused_child==NULL);
-    for (int i=0;i<6;i++) assert(rows[i].animation.current_frame_index==(i+lobby_browser.first==lobby_browser.chosen && rows[i].visible));
-    /* Down from the chips: the chosen game */
-    lobby_browser.chosen=2; assert(chip_row_leave(&sections[0]));
-    assert(screen.focused_child==list && list->focused_child==&rows[2] && leaf_of(&screen)==&rows[2]);
-    browser_c_controls_update(list);
-    assert(chips[0].animation.current_frame_index==1);
-    assert(!ui_widget_port_focus_is_selected_tab(&legend[0]));
-    browser_focus(list); assert(rows[2].animation.current_frame_index==1);
-    /* Async completion and its retry must reach the selected row after focus moved away. */
-    expected_post_row=&rows[2]; expected_post_controller=lobby_browser.controller=3;
-    focus_chain(&chips[1]); browser_ready_post(list);
-    assert(posts==1 && screen.focused_child==list && list->focused_child==&rows[2]);
-    expected_post_controller=lobby_browser.controller=1;
-    focus_chain(&legend[2]); browser_ready_post(list);
-    assert(posts==2 && screen.focused_child==list && list->focused_child==&rows[2]);
-    list->focused_child=NULL; lobby_browser.chosen=0; expected_post_row=&rows[0];
-    focus_chain(&chips[2]); browser_ready_post(list);
-    assert(posts==3 && list->focused_child==&rows[0]);
-    list->focused_child=NULL; focus_chain(&sections[2]);
-    browser_first_game_focus(list);
-    assert(leaf_of(&screen)==&rows[0] && screen.focused_child==list);
-    browser_focus(list);
-    assert(list->focused_child==&rows[0]);
-    /* (a player who already moved to the chips keeps them) */
-    list->focused_child=NULL; focus_chain(&chips[1]);
-    browser_first_game_focus(list);
-    assert(screen.focused_child==&sections[0] && list->focused_child==&rows[0]);
-    /* A on a type tab chooses its games from the first, once; A on the selected one does nothing */
-    lobby_browser.first=2; lobby_browser.chosen=4;
-    assert(chip_select(&chips[1]) && writes==1 && sounds==1 && !strcmp(config_value,"multiplayer"));
-    assert(lobby_browser.first==0 && lobby_browser.chosen==0 && browser_chip_state.group[0].selected==1);
-    browser_c_controls_update(list);
-    assert(chips[1].animation.current_frame_index==3 && chips[0].animation.current_frame_index==0);   /* (the focus stays on the tab) */
-    assert(chip_select(&chips[1]) && writes==1 && sounds==1);
-    /* With no games the chips' Down stays on the chips. */
-    lobby_browser.count=0; focus_chain(&chips[0]);
-    assert(!chip_row_leave(&sections[0]));
-    assert(screen.focused_child==&sections[0] && sections[0].focused_child==&chips[0]);
-    (void)chip_row_hold; (void)chip_row_holding;   /* (the map pickers' and the row events') */
-    return 0;
-}
-"""
-    probe, binary = tmp_path / "browser_navigation.c", tmp_path / "browser_navigation"
-    probe.write_text(harness.replace("/* PRODUCTION */", production))
-    cc.build([probe], output=binary, std="c11", extra_warnings=True, port_stubs=True,
-             includes=[ROOT / "port/runtime/include"])
-    subprocess.run([str(binary)], check=True)
-
-
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="browser-layout-c-") as temporary:
         path = Path(temporary)
         test_browser_layout_c_filters_counts_and_target(path)
         test_browser_map_picture_lookup(path)
-        test_browser_controller_navigation(path)
 
 
 def _png_alpha_column(path, x):
@@ -636,9 +408,7 @@ def test_deferred_error_text_is_copied_not_borrowed():
     import tempfile
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
-    source = (root / "source/interface/ui_widget.c").read_text()
-    start = source.index("void display_error_text_deferred(")
-    function = source[start:source.index("\n}\n", start) + 3]
+    function = probe_source.function("source/interface/ui_widget.c", "display_error_text_deferred") + "\n"
     compiler = shutil.which("clang") or shutil.which("cc")
     if compiler is None:
         import pytest
@@ -679,7 +449,7 @@ int main(void)
 
 
 def test_detail_panel_pills_and_connect_line_follow_the_chosen_game(tmp_path):
-    """Behavior of `browser_c_detail_update` on a stub widget tree. Bug classes: the pills went missing after the
+    """Behavior of `browser_c_detail_update` and `browser_bar_update` on a stub widget tree. Bug classes: the pills went missing after the
     empty panel hid them (so every pill is set for every game, whatever came before), and another game's panel
     showed the joining game's connect line (it belongs to the joining game alone)."""
     source = (ROOT / "port/linux/game/menu_functions.c").read_text()
@@ -696,10 +466,21 @@ def test_detail_panel_pills_and_connect_line_follow_the_chosen_game(tmp_path):
         "static boolean browser_listing_cooperative(",
         "static void browser_listing_subtitle(",
         "static void browser_detail_gametype_set(",
-        "static void browser_joint_show(",
-        "static void browser_c_detail_update(",
+        "static void list_detail_joint_show(",
+        "static void browser_c_detail_update(struct widget_instance *list, wchar_t const *status)\n{",
+        "static void browser_bar_update(struct widget_instance *list)\n{",
     )
-    production = join_enum + "\n".join(function(source, signature) for signature in signatures)
+    header = (ROOT / "port/linux/include/menu_geometry.h").read_text()
+    phrases = "".join(line + "\n" for line in header.splitlines()
+                      if line.startswith("#define MENU_BROWSER_JOINTS "))
+    phrases += "static char const *const browser_joint_names[] = { MENU_BROWSER_JOINTS };\n"
+    production = join_enum + phrases + "\n".join(function(source, signature) for signature in signatures)
+    # The panel and the bar are updated together, in this order (`list_detail_panels_update`).
+    production += ("\nstatic void panel_update(struct widget_instance *list)\n"
+                   "{ list_detail_joint_show(&screen, browser_joint_names, MENU_LIST_DETAIL_ROWS,\n"
+                   "\tbrowser_list.chosen >= 0 && browser_list.chosen < browser_list.count\n"
+                   "\t? (short)(browser_list.chosen - browser_list.first) : NONE);\n"
+                   "  browser_c_detail_update(list, L\"\"); browser_bar_update(list); }\n")
     harness = r'''
 #define HALO_IOS 1
 #include <assert.h>
@@ -717,7 +498,7 @@ typedef int boolean;
 #define TRUE 1
 #define NONE (-1)
 #define ROW_TEXT_LENGTH 128
-#define MENU_BROWSER_ROWS 6
+#define MENU_LIST_DETAIL_ROWS 6
 #define NUMBEROF(a) ((short)(sizeof(a) / sizeof((a)[0])))
 #define PIN(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 static wchar_t const *const engine_names[] = { L"", L"CTF", L"SLAYER", L"ODDBALL", L"KING OF THE HILL", L"RACE" };
@@ -731,7 +512,9 @@ struct widget_instance
 	struct { short current_frame_index; } animation;
 	wchar_t text[ROW_TEXT_LENGTH * 2];
 };
-static struct { short count, chosen, first; boolean joining; unsigned char identifier[6]; char name[P2P_LISTING_NAME_SIZE + 1];
+struct list_detail_state { short count, first, chosen, hidden; short tab_counts[4]; };
+static struct list_detail_state browser_list;
+static struct { boolean joining; unsigned char identifier[6]; char name[P2P_LISTING_NAME_SIZE + 1];
 	struct p2p_listing games[4]; } lobby_browser;
 static struct widget_instance screen, detail, content, widgets[32];
 static short widget_count;
@@ -782,7 +565,7 @@ static struct widget_instance *named(struct widget_instance *w, char const *name
 }
 static struct widget_instance *screen_of(struct widget_instance *w) { while (w->parent) w = w->parent; return w; }
 /* (the screen's panel the menus' data marks panel="detail": the harness's detail) */
-enum halo_menu_panel { HALO_MENU_PANEL_NONE, HALO_MENU_PANEL_DETAIL };
+/* PANEL KINDS */
 static struct widget_instance *panel_of(struct widget_instance *w, enum halo_menu_panel role) { return w == &screen && role == HALO_MENU_PANEL_DETAIL ? &detail : NULL; }
 static void visible_set(struct widget_instance *w, int v) { if (w) w->visible = v; }
 static void text_set(struct widget_instance *w, wchar_t const *t) { if (w) { wcsncpy(w->text, t, ROW_TEXT_LENGTH * 2 - 1); } }
@@ -819,7 +602,7 @@ int main(void)
 	for (unsigned i = 1; i < NUMBEROF(leaves); i++) add(&content, leaves[i]);
 
 	for (int i = 0; i < 4; i++) { lobby_browser.games[i].network_version = HALO_PORT_NETWORK_VERSION; lobby_browser.games[i].open = 1; }
-	lobby_browser.count = 4;
+	browser_list.count = 4;
 	lobby_browser.games[0].engine_type = 2;
 	lobby_browser.games[1].locked = 1; lobby_browser.games[1].engine_type = 2;
 	lobby_browser.games[2].network_version = HALO_PORT_NETWORK_VERSION + 20;
@@ -827,22 +610,22 @@ int main(void)
 	for (int i = 0; i < 4; i++) lobby_browser.games[i].identifier[0] = (unsigned char)(i + 1);
 
 	/* no game chosen: everything hidden; then a game chosen must show its pills again */
-	lobby_browser.chosen = NONE;
-	browser_c_detail_update(list, L"");
+	browser_list.chosen = NONE;
+	panel_update(list);
 	assert(!detail.visible && !pill("browser_detail_password")->visible);
 	assert(!pill("browser_detail_scrim")->visible);
 	assert(named(&screen, "browser_joint_none", 0)->visible); /* no game: the panel's outline alone */
 	assert(!named(&screen, "browser_joint_0", 0)->visible && !named(&screen, "browser_joint_5", 0)->visible);
-	lobby_browser.chosen = 0;
+	browser_list.chosen = 0;
 	ellipsized[0] = 0;
-	browser_c_detail_update(list, L"");
+	panel_update(list);
 	/* the network version's pill shows for every game, a compatible one without a password too (blue), and grays for a
 	   game this build cannot join (the third: a newer network version) */
 	assert(pill("browser_detail_net")->visible && !pill("browser_detail_net_blocked")->visible);
 	assert(wcsstr(pill("browser_detail_net")->text, L"NET v") && pill("browser_detail_net")->animation.current_frame_index == 0);
 	assert(!pill("browser_detail_password")->visible);
-	lobby_browser.chosen = 2;
-	browser_c_detail_update(list, L"");
+	browser_list.chosen = 2;
+	panel_update(list);
 	assert(pill("browser_detail_net_blocked")->visible && pill("browser_detail_net")->animation.current_frame_index == 1);
 	assert(wcsstr(pill("browser_detail_net_blocked")->text, L"NET v"));
 	/* class: the panel's reason and header come from the listing's own facts, as its row does. A Gun Game on a
@@ -851,19 +634,19 @@ int main(void)
 	   ("Team Slayer") and whatever engine is under it. */
 	lobby_browser.games[3].kind = 3; 
 	snprintf(lobby_browser.games[3].gametype, sizeof(lobby_browser.games[3].gametype), "Team Slayer");
-	lobby_browser.chosen = 3;
-	browser_c_detail_update(list, L"");
+	browser_list.chosen = 3;
+	panel_update(list);
 	assert(!wcscmp(pill("browser_detail_type")->text, L"Gun Game \u00b7 "));
 	assert(pill("browser_join_reason")->visible && !wcscmp(pill("browser_join_reason")->text, L"Gun Game is not supported by VISR."));
 	lobby_browser.games[3].kind = 0; 
 	snprintf(lobby_browser.games[3].gametype, sizeof(lobby_browser.games[3].gametype), "Slayer");
-	browser_c_detail_update(list, L"");
+	panel_update(list);
 	assert(!wcscmp(pill("browser_detail_type")->text, L"Slayer \u00b7 ") && !pill("browser_join_reason")->visible);
-	lobby_browser.chosen = 2;
-	browser_c_detail_update(list, L"");
+	browser_list.chosen = 2;
+	panel_update(list);
 	assert(!wcscmp(pill("browser_join_reason")->text, L"Not compatible with this network version."));
-	lobby_browser.chosen = 0;
-	browser_c_detail_update(list, L"");
+	browser_list.chosen = 0;
+	panel_update(list);
 	/* the chosen game's tab and the panel are one outline: exactly the chosen visible row's joint shows, also when the list is scrolled */
 	{
 		static char const *const joints[] = { "browser_joint_0", "browser_joint_1", "browser_joint_2", "browser_joint_3",
@@ -872,13 +655,13 @@ int main(void)
 
 		for (int i = 0; i < 7; i++) if (named(&screen, joints[i], 0)->visible) { shown++; which = (short)i; }
 		assert(shown == 1 && which == 0);
-		lobby_browser.first = 0; lobby_browser.chosen = 3;
-		browser_c_detail_update(list, L"");
+		browser_list.first = 0; browser_list.chosen = 3;
+		panel_update(list);
 		shown = 0; which = -1;
 		for (int i = 0; i < 7; i++) if (named(&screen, joints[i], 0)->visible) { shown++; which = (short)i; }
 		assert(shown == 1 && which == 3);
-		lobby_browser.chosen = 0;
-		browser_c_detail_update(list, L"");
+		browser_list.chosen = 0;
+		panel_update(list);
 	}
 	/* the name and the gametype line are laid over the scrim, so both go through the ellipsizing setter (a long
 	   server name or a long map name is cut to the width of the band, not drawn past it) and the scrim shows */
@@ -887,43 +670,44 @@ int main(void)
 	assert(detail.visible && !pill("browser_detail_password")->visible && !pill("browser_detail_lock")->visible);
 	assert(!pill("browser_join_reason")->visible && !dimmed);
 	/* a password game: the pill and its lock */
-	lobby_browser.chosen = 1; browser_c_detail_update(list, L"");
+	browser_list.chosen = 1; panel_update(list);
 	assert(pill("browser_detail_password")->visible && pill("browser_detail_lock")->visible);
 	/* a game on a version this build cannot join: ONE explainer (the version's), the join action dimmed, and no
 	   password pill left behind */
-	lobby_browser.chosen = 2; browser_c_detail_update(list, L"");
+	browser_list.chosen = 2; panel_update(list);
 	assert(pill("browser_join_reason")->visible && !wcscmp(pill("browser_join_reason")->text, L"Not compatible with this network version."));
 	assert(!pill("browser_detail_password")->visible && dimmed);
 	/* an unsupported kind on a version it joins: the kind's explainer, whether or not the listing also reads unjoinable */
 	lobby_browser.games[2].kind = 1; lobby_browser.games[2].network_version = HALO_PORT_NETWORK_VERSION;
-	lobby_browser.chosen = 2; browser_c_detail_update(list, L"");
+	browser_list.chosen = 2; panel_update(list);
 	assert(!wcscmp(pill("browser_join_reason")->text, L"SWAT rules are not supported by VISR."));
 	lobby_browser.games[2].kind = 0; lobby_browser.games[2].network_version = HALO_PORT_NETWORK_VERSION + 20;
 	/* and back to a joinable one: nothing is left behind */
-	lobby_browser.chosen = 3; browser_c_detail_update(list, L"");
+	browser_list.chosen = 3; panel_update(list);
 	assert(!pill("browser_join_reason")->visible && !dimmed);
 
 	/* a join the client itself has under way (started by an invite, say): JOIN is as busy as for the browser's own */
 	client_state = _client_state_joining;
-	lobby_browser.chosen = 3; browser_c_detail_update(list, L"");
+	browser_list.chosen = 3; panel_update(list);
 	assert(dimmed);
 	client_state = _client_state_searching;
-	lobby_browser.chosen = 3; browser_c_detail_update(list, L"");
+	browser_list.chosen = 3; panel_update(list);
 	assert(!dimmed);
 
 	/* joining game 0: its panel carries the connect line; another chosen game's does not */
 	lobby_browser.joining = TRUE; lobby_browser.identifier[0] = 1; snprintf(lobby_browser.name, sizeof(lobby_browser.name), "ALPHA");
-	lobby_browser.chosen = 0; browser_c_detail_update(list, L"");
+	browser_list.chosen = 0; panel_update(list);
 	assert(pill("browser_connection_status")->visible && !wcscmp(pill("browser_connection_status")->text, L"Connecting to ALPHA..."));
 	assert(dimmed);
-	lobby_browser.chosen = 3; browser_c_detail_update(list, L"");
+	browser_list.chosen = 3; panel_update(list);
 	assert(!pill("browser_connection_status")->visible);
 	puts("browser detail pills and connect line passed");
 	return 0;
 }
 '''
     probe, binary = tmp_path / "detail.c", tmp_path / "detail"
-    probe.write_text(harness)
+    panel_kinds = probe_source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", "HALO_MENU_PANEL_DETAIL")
+    probe.write_text(harness.replace("/* PANEL KINDS */", panel_kinds))
     cc.build([probe], output=binary, std="c11", extra_warnings=True, relaxed=["unused-function"],
              options=["-iquote", ROOT / "port/linux/src", "-iquote", ROOT / "port/linux/include"], port_stubs=True)
     subprocess.run([str(binary)], check=True)
@@ -935,7 +719,8 @@ def test_the_browser_asks_the_join_guard_before_it_starts_a_join():
     when it says no, and what is shown as busy follows the client's state, not only the browser's own flag."""
     source = (ROOT / "port/linux/game/menu_functions.c").read_text()
     select = function(source, "static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row,\n\tboolean *widget_deleted, boolean confirmed)\n{")
-    assert select.index("network_game_client_can_initiate_join(") < select.index("ui_widget_port_join(")
+    assert select.index("network_game_client_can_initiate_join(") < select.index("prejoin_open_or_join(")
     assert "browser_join_under_way()" in select
-    update = function(source, "static void lobby_browser_update(struct widget_instance *list)\n{")
+    probe_source.assert_reaches("port/linux/game/menu_functions.c", "prejoin_open_or_join", "ui_widget_port_join(", depth=1)
+    update = function(source, "static void lobby_browser_tick(struct widget_instance *list)\n{")
     assert "!browser_client_join_under_way()" in update, "no failure dialog over a join the client has under way"

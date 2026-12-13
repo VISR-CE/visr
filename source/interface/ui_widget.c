@@ -1272,7 +1272,9 @@ struct widget_instance
 	boolean delete_recursion_lock;
 	boolean widget_is_error_dialog;
 	boolean close_if_local_player_controller_present;
-	byte pad17;
+	/* port (was padding): a bar action the screen left out (ui_widget_port_bar_hide), apart from `visible`, which a
+	touch legend also clears for actions it only does not draw */
+	boolean bar_hidden;
 	long creation_time;
 	unsigned long milliseconds_to_auto_close;
 	unsigned long auto_close_fade_time;
@@ -1437,9 +1439,20 @@ boolean pc_menu_patch_list_index(
 	long list_tag,
 	long row_tag,
 	short *description);
-/* port: unavailable browser rows stay focusable for their reason text
+/* port: unavailable list-and-detail rows stay focusable for their reason text
 (port/linux/game/menu_functions.c), and draw in gray. */
-boolean ui_widget_port_browser_row_unavailable(
+boolean ui_widget_port_row_unavailable(
+	struct widget_instance *widget);
+/* port: a list-and-detail kind's row, which a first tap or click selects and a
+second opens (port/linux/game/menu_functions.c) */
+boolean ui_widget_port_selection_row(
+	struct widget_instance *widget);
+/* port: a chip row's member that a controller's or a keyboard's left and right pass over (a dead group's tab), and
+whether the focus ends on a tab already selected in its group, whose A does nothing (menu_functions.c, the rules
+halo_ui_chip_row.h's) */
+boolean ui_widget_port_focus_passes_over(
+	struct widget_instance *widget);
+boolean ui_widget_port_focus_is_selected_tab(
 	struct widget_instance *widget);
 /* port: a chip row's member that a controller's or a keyboard's left and right pass over (a dead group's tab), and
 whether the focus ends on a tab already selected in its group, whose A does nothing (menu_functions.c, the rules
@@ -1455,11 +1468,18 @@ boolean ui_widget_port_disabled_row_activation(
 /* port: a graphics-mode override locks editing without disabling the row (menu_functions.c). */
 boolean ui_widget_port_graphics_locked(
 	struct widget_instance *widget);
+/* port: a widget is about to be deleted; a chip row drops its binding (menu_functions.c) */
+void ui_widget_port_widget_deleted(
+	struct widget_instance *widget);
 /* port: a text field is being typed in (menu_functions.c) */
 boolean ui_widget_port_text_editing(
 	void);
 /* port: whether the screen's bar action on the event's button waits while typing (its key is a letter then) */
 static boolean ui_bar_key_is_letter(
+	struct widget_instance *screen,
+	struct event_record const *event);
+/* port: whether the screen's bar action on the event's button is hidden (its button does nothing then) */
+static boolean ui_bar_action_hidden(
 	struct widget_instance *screen,
 	struct event_record const *event);
 /* port: where in its widget, and how large, the menus draw a frame of
@@ -2847,6 +2867,7 @@ void ui_widget_delete(
 	ui_widget_delete_children_recursive(widget);
 	if (widget->previous)
 		widget->previous->next = widget->next;
+	ui_widget_port_widget_deleted(widget); /* port */
 	if (widget->next)
 		widget->next->previous = widget->previous;
 	if (widget->parent && widget->parent->child == widget)
@@ -4006,6 +4027,9 @@ static void event_handler_dispatch(
 	/* port: a bar action declared while_typing="pointer" (the password's X): its key is a letter while a field is
 	being typed in, so only a tap or a click on the action runs it */
 	if (ui_bar_key_is_letter(widget, event))
+		return;
+	/* port: a bar action left out while it does not apply (the joined player's lobby has no START GAME) */
+	if (ui_bar_action_hidden(widget, event))
 		return;
 	if (TEST_FLAG(handler->flags, _event_handler_run_scenario_script_bit) &&
 		handler->script[0])
@@ -5873,8 +5897,9 @@ static __inline real widget_instance_get_cumulative_alpha_modifier(
 
 /* port: the one rule for drawing focus (a row's selected frame, white text, the plasma, a card's outline): whether a
 focused item of a kind (halo_menu_meta.h) draws as focused. A list's rows draw their focus on every input, touch
-too, so a touch player sees which row the panel describes. A carousel card draws no focus outline while the last
-input is touch: a finger does not move focus and a tap acts on the card it lands on. Every place that draws focus
+too, so a touch player sees which row the panel describes. A carousel card, and an entry of a list that neither a
+help box nor a side panel follows (focus="entry"), draws no focus while the last input is touch: a finger does not
+move focus and a tap acts on the item it lands on. Every place that draws focus
 asks this (ui_list_child_draws_focus for a list's child, the carousel's cards, and the port's own lists in
 menu_functions.c); tools/test_focus_draw_rule.py fails on one that does not. */
 int ui_widget_port_draws_focus(
@@ -5884,20 +5909,33 @@ int ui_widget_port_draws_focus(
 	return focused && (item == HALO_MENU_FOCUS_ROW || halo_menu_pointer_controls() != 2);
 }
 
-/* port: the kind of item a list's children are (halo_menu_meta.h): a carousel's are cards, any other list's rows.
-The list updaters and the carousel both ask this, so one widget never has two rules. */
+/* port: the kind of item a list's children are (halo_menu_meta.h): a carousel's are cards, a list the data marks
+(focus=) its kind, any other list's rows. The list updaters and the carousel both ask this, so one widget never has
+two rules. */
 static enum halo_menu_focus_item ui_list_focus_item(
 	struct widget_instance *list)
 {
-	return ui_widget_is_carousel(list) ? HALO_MENU_FOCUS_CARD : HALO_MENU_FOCUS_ROW;
+	if (ui_widget_is_carousel(list))
+		return HALO_MENU_FOCUS_CARD;
+	return pc_menu_meta(list->definition_tag_index)->focus == HALO_MENU_FOCUS_ENTRY ? HALO_MENU_FOCUS_ENTRY :
+		HALO_MENU_FOCUS_ROW;
 }
 
-/* port: whether a list draws its child as focused (ui_widget_port_draws_focus) */
+/* port: whether a list draws a focused item of its own as focused: the list's kind of item (ui_list_focus_item)
+under the one rule. A list never names its kind itself; tools/test_focus_draw_rule.py fails on one that does. */
+int ui_widget_list_draws_focus(
+	struct widget_instance *list,
+	int focused)
+{
+	return ui_widget_port_draws_focus(ui_list_focus_item(list), focused);
+}
+
+/* port: whether a list draws its child as focused (ui_widget_list_draws_focus) */
 static boolean ui_list_child_draws_focus(
 	struct widget_instance *list,
 	struct widget_instance *child)
 {
-	return ui_widget_port_draws_focus(ui_list_focus_item(list), child == list->focused_child);
+	return ui_widget_list_draws_focus(list, child == list->focused_child);
 }
 
 static boolean widget_instance_text_box_is_focused(
@@ -6068,6 +6106,13 @@ short ui_widget_port_font_text_width(long font_index, void const *text)
 font's metrics and glyph table so a cut name ends visibly in an ellipsis. */
 void ui_widget_port_text_ellipsize(struct widget_instance *widget, wchar_t *text, short capacity)
 {
+	ui_widget_port_text_ellipsize_within(widget, text, capacity, 0);
+}
+
+/* the same, for a widget placed in a narrower slot than its definition: the text fits within `limit` pixels when
+that is positive and smaller than the definition's width */
+void ui_widget_port_text_ellipsize_within(struct widget_instance *widget, wchar_t *text, short capacity, short limit)
+{
 	struct ui_widget_definition *definition;
 	wchar_t const *suffix;
 	long old_font;
@@ -6081,6 +6126,8 @@ void ui_widget_port_text_ellipsize(struct widget_instance *widget, wchar_t *text
 	/* draw_unicode_string requires a glyph to end strictly before x1, and the last dot of the suffix was clipped at
 	the edge (rows showed ".." for "..."), so keep a 3 pixel margin. */
 	width = definition->bounds.x1 - definition->bounds.x0 - definition->horizontal_offset - 1 - 3;
+	if (limit > 0 && limit - 1 - 3 < width)
+		width = limit - 1 - 3;
 	old_font = draw_string_get_font();
 	draw_string_set_font(definition->text_font.index);
 	draw_string_set_format(NONE, 0, 0);
@@ -6337,24 +6384,30 @@ static wchar_t const *ui_touch_disc_text(
 	return NULL;
 }
 
-static void widget_instance_render_text_box(
-	struct widget_instance *widget,
-	struct ui_widget_definition *definition,
-	rectangle2d *clip_rect,
-	point2d offset,
-	boolean focus)
-{
-	wchar_t **text;
-	wchar_t *override_text = ui_text_box_render_override;
-	long search_index;
-	long font_index;
-	short justification;
-	real alpha_modifier;
-	real color_alpha;
-	real_argb_color color;
-	rectangle2d bounds;
-	rectangle2d clip;
+/* port: why SYSTEM LINK PLAY's list can stay empty as the platform sees the LAN (Local Network
+access off, Apple devices only), from menu_functions.c; NULL keeps the disc's own "looking for
+games" message. tools/test_lan_empty_text.py checks that this caller exists. */
+wchar_t const *ui_widget_port_lan_empty_text(void);
 
+static wchar_t const *ui_lan_empty_text(
+	long string_list_tag_index)
+{
+	char const *name;
+
+	if (string_list_tag_index == NONE)
+		return NULL;
+	name = tag_get_name(string_list_tag_index);
+	if (!name || strcmp(name, "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\server_list\\looking_for_servers_message"))
+		return NULL;
+	return ui_widget_port_lan_empty_text();
+}
+
+/* port: fills a text box's text from its string list. Render calls it, and so does a legend caption the
+touch bar never draws, because the press-and-hold popup reads its label from that text */
+static void ui_text_box_text_resolve(
+	struct widget_instance *widget,
+	struct ui_widget_definition *definition)
+{
 	if (definition->text_label_string_list.index != NONE)
 	{
 		short string_list_index;
@@ -6383,6 +6436,13 @@ static void widget_instance_render_text_box(
 
 			string = (wchar_t *)(card ? card : L"");
 		}
+		/* port: on every input, why SYSTEM LINK PLAY's list stays empty */
+		{
+			wchar_t const *lan_text = ui_lan_empty_text(definition->text_label_string_list.index);
+
+			if (lan_text)
+				string = (wchar_t *)lan_text;
+		}
 		/* port: the description of a spinner's extra item */
 		if (string_list_index >= SPINNER_EXTRA_DESCRIPTION_BASE &&
 			string_list_index < SPINNER_EXTRA_DESCRIPTION_BASE + (short)NUMBEROF(kills_to_win_extra_descriptions))
@@ -6406,6 +6466,27 @@ static void widget_instance_render_text_box(
 			widget->parameters.text_box.text = L"<out of memory>";
 		}
 	}
+}
+
+static void widget_instance_render_text_box(
+	struct widget_instance *widget,
+	struct ui_widget_definition *definition,
+	rectangle2d *clip_rect,
+	point2d offset,
+	boolean focus)
+{
+	wchar_t **text;
+	wchar_t *override_text = ui_text_box_render_override;
+	long search_index;
+	long font_index;
+	short justification;
+	real alpha_modifier;
+	real color_alpha;
+	real_argb_color color;
+	rectangle2d bounds;
+	rectangle2d clip;
+
+	ui_text_box_text_resolve(widget, definition);
 	text = override_text ? &override_text : &widget->parameters.text_box.text;
 	if (!*text || !**text)
 		return;
@@ -6514,7 +6595,7 @@ static void widget_instance_render_text_box(
 		}
 	}
 	/* port: unsupported modes and incompatible versions in the browser. */
-	if (ui_widget_port_browser_row_unavailable(widget))
+	if (ui_widget_port_row_unavailable(widget))
 		color.red = color.green = color.blue = 0.5f;
 	/* port: a disabled chip's caption (a chip row's member, halo_menu_meta.h), in the disabled rows' gray */
 	if (widget->parent && widget->parent->disabled && pc_menu_meta(widget->parent->definition_tag_index)->chip)
@@ -7185,6 +7266,13 @@ static boolean ui_mouse_noting_targets = FALSE;
 whether the menu has drawn since the pointer came: a click before the first draw
 has no targets to find and would otherwise be the "nothing to pick" A */
 static short ui_mouse_radius = 0;
+
+/* the one per-event pointer-kind check: a finger reports a contact radius, a mouse does not. Every
+read of the radius as a kind goes through here (tools/test_focus_draw_rule.py guards it). */
+static boolean ui_pointer_is_finger(void)
+{
+	return ui_mouse_radius > 0;
+}
 static boolean ui_mouse_menu_drawn = FALSE;
 /* port: touch BACK. A screen whose legend has a B button (BACK, CANCEL, LEAVE) shows a chevron beside
 its title and answers a swipe in from the left edge with that B. The title's helmet picture places the
@@ -7194,6 +7282,9 @@ static boolean ui_touch_title_seen = FALSE;
 /* port: B does something on this screen whether or not a legend button says so (see
 ui_touch_screen_back_acts), so the chevron and swipe work on screens with no B legend widget */
 static boolean ui_touch_back_generic = FALSE;
+/* port: whether this screen's back action goes to another menu screen (ui_touch_screen_back_scope): the chevron and
+swipe exist for no other, whatever else says B does something */
+static boolean ui_touch_back_scope = FALSE;
 static rectangle2d ui_touch_title_icon;
 
 /* port: whether this widget is the legend button of a screen-wide (global) bar action in the X slot. X is the
@@ -7239,8 +7330,7 @@ A destructive row is drawn in the HUD's red-orange with a trash glyph. */
 #define UI_POPUP_RADIUS 10
 static boolean ui_touch_x_seen = FALSE;
 static boolean ui_touch_x_destructive = FALSE;
-/* the widget whose X handler deletes a gametype; its first child is the list of profile indices */
-static struct widget_instance *ui_touch_x_playlist_widget = NULL;
+static boolean ui_popup_x_destructive = FALSE;   /* the style of the action ui_touch_x_caption names */
 static char ui_touch_x_caption[24];
 static boolean ui_hold_active = FALSE;
 static boolean ui_hold_light_done = FALSE;
@@ -7255,12 +7345,36 @@ static real ui_hold_shrink_from = 0.0f;
 #define UI_HOLD_SHRINK_MS 100
 static boolean ui_hold_swallow = FALSE;
 static unsigned long ui_hold_start_ms = 0;
+/* how long the finger was last seen down on the held item */
+static unsigned long ui_hold_down_ms = 0;
 static rectangle2d ui_hold_bounds;
 /* the held item, and where its card art was last drawn (before growing) */
 static struct widget_instance *ui_hold_widget = NULL;
 static rectangle2d ui_hold_drawn;
 static boolean ui_hold_drawn_valid = FALSE;
 static boolean ui_popup_open = FALSE;
+
+/* port: what a touch press on an item (a row, a value row, a card, a tile or a chip) does at a moment of its
+hold. While the finger is down: nothing until the hold threshold, then an item with a secondary action opens
+its context menu. On release: a press shorter than the threshold is a tap that acts on the item; a longer one
+never acts, whether its menu opened or the item has no secondary action (a long press is not a tap, as on iOS) */
+enum
+{
+	_ui_hold_waiting,
+	_ui_hold_open_menu,
+	_ui_hold_release_tap,
+	_ui_hold_release_nothing
+};
+
+static short ui_hold_outcome(
+	boolean down,
+	boolean offers_secondary,
+	unsigned long held_ms)
+{
+	if (down)
+		return offers_secondary && held_ms >= UI_HOLD_OPEN_MS ? _ui_hold_open_menu : _ui_hold_waiting;
+	return held_ms >= UI_HOLD_OPEN_MS ? _ui_hold_release_nothing : _ui_hold_release_tap;
+}
 static rectangle2d ui_popup_anchor;
 static boolean ui_popup_anchor_is_item = FALSE;
 #define UI_POPUP_MAXIMUM_ROWS 4
@@ -7269,6 +7383,16 @@ static boolean ui_popup_anchor_is_item = FALSE;
 static rectangle2d ui_popup_rows[UI_POPUP_MAXIMUM_ROWS];
 static short ui_popup_row_count = 0;
 static short ui_popup_highlight = -1;
+
+/* port: the popup belongs to the offer: with none this frame (focus moved, the list changed) it closes */
+static void ui_popup_follow_offer(void)
+{
+	if (!ui_touch_x_seen)
+	{
+		ui_popup_open = FALSE;
+		ui_popup_highlight = -1;
+	}
+}
 static rectangle2d ui_popup_panel;
 static boolean ui_popup_panel_valid = FALSE;
 static boolean ui_popup_prev_down = FALSE;
@@ -7288,6 +7412,12 @@ static boolean ui_mouse_click_pending = FALSE;
 static short ui_mouse_hover_x, ui_mouse_hover_y;
 static boolean ui_mouse_hover_dragging;
 static short ui_mouse_click_x, ui_mouse_click_y;
+/* port: the pointer's last hover x in menu units, so a screen with two side-by-side lists (the lobby roster) can tell
+which one the wheel is over */
+short ui_widget_port_pointer_x(void)
+{
+	return ui_mouse_hover_x;
+}
 /* port: the touch legend button a tap just hit, drawn brighter for a few frames */
 static struct widget_instance *ui_touch_legend_pressed = NULL;
 static short ui_touch_legend_pressed_frames = 0;
@@ -7311,8 +7441,10 @@ static void ui_mouse_forget_targets(
 	ui_mouse_click_pending = FALSE;
 	ui_touch_back_seen = FALSE;
 	ui_touch_back_generic = FALSE;
+	ui_touch_back_scope = FALSE;
 	ui_touch_title_seen = FALSE;
 	ui_touch_x_seen = FALSE;
+	ui_popup_x_destructive = FALSE;
 	ui_hold_active = FALSE;
 	ui_hold_swallow = FALSE;
 	ui_popup_open = FALSE;
@@ -7479,11 +7611,11 @@ static void ui_mouse_note_carousel_peeks(
 	for (item = begin; item < end; item++)
 	{
 		rectangle2d bounds;
-		int side;
+		int direction;
 		struct ui_mouse_target *target;
 		if (!ui_carousel_card_rect(list, item, offset, &bounds))
 			return;
-		side = bounds.x0 >= state->frame.x0;
+		direction = bounds.x0 >= state->frame.x0 ? 1 : -1;
 		if (bounds.x0 >= state->frame.x0 && bounds.x1 <= state->frame.x1)
 			continue;
 		if (ui_mouse_target_count >= UI_MOUSE_MAXIMUM_TARGETS)
@@ -7498,7 +7630,7 @@ static void ui_mouse_note_carousel_peeks(
 		target->widget = list;
 		target->bounds = bounds;
 		target->kind = _ui_mouse_target_carousel_peek;
-		target->button_index = side ? 1 : -1;
+		target->button_index = direction;
 	}
 }
 
@@ -7636,6 +7768,47 @@ static void ui_touch_legend_slot_bounds(
 	*x1 = slots[slot][1];
 }
 
+/* port: a legend caption starts within this many units of its button's right edge (the disc's
+legend rows put the caption 1-16 units past the glyph) */
+#define UI_LEGEND_CAPTION_GAP 17
+
+/* port: the text box beside a button: the sibling text box that overlaps the button vertically with
+the smallest gap from the button's right edge to the text's left edge (`*gap_out`). Only visible text
+counts unless `hidden_too`. Offsets are each widget's own, so the result is the same wherever the
+row is drawn. One search for the legend's pointer target and the secondary action's caption */
+static struct widget_instance *ui_legend_nearest_text(
+	struct widget_instance *button,
+	struct ui_widget_definition const *definition,
+	boolean hidden_too,
+	short *gap_out)
+{
+	struct widget_instance *sibling, *nearest = NULL;
+	short best = 0x7fff;
+
+	for (sibling = button->parent ? button->parent->child : NULL; sibling; sibling = sibling->next)
+	{
+		struct ui_widget_definition const *sibling_definition;
+		short gap;
+
+		if (sibling->type != _ui_widget_type_text_box || (!sibling->visible && !hidden_too))
+			continue;
+		sibling_definition = ui_widget_definition_get(sibling->definition_tag_index);
+		if (!sibling_definition ||
+			sibling_definition->bounds.y0 + sibling->vertical_offset >= definition->bounds.y1 + button->vertical_offset ||
+			sibling_definition->bounds.y1 + sibling->vertical_offset <= definition->bounds.y0 + button->vertical_offset)
+			continue;
+		gap = (short)ABS(sibling_definition->bounds.x0 + sibling->horizontal_offset -
+			definition->bounds.x1 - button->horizontal_offset);
+		if (gap < best)
+		{
+			best = gap;
+			nearest = sibling;
+		}
+	}
+	if (gap_out) *gap_out = best;
+	return nearest;
+}
+
 /* port: the touch legend's button. `drawn` is the visible button: 40 units tall, in
 its slot (see above) for a bottom bar's A, B, Y and X, otherwise centered on the
 caption's text as before; the caption is centered in it. `bounds` is the pointer
@@ -7655,45 +7828,33 @@ static boolean ui_mouse_legend_bounds(
 	short button = ui_mouse_key_button(widget);
 	short owner = widget->local_player_index == NONE ?
 		local_player_index_for_draw_string_and_hack_in_icons : widget->local_player_index;
-	struct widget_instance *sibling, *label = NULL;
+	struct widget_instance *label;
 	struct ui_widget_definition *label_definition = NULL;
 	rectangle2d label_bounds;
-	short best_distance = 17;
+	short gap;
 
 	*bounds = definition->bounds;
 	bounds->x0 += offset.x;
 	bounds->x1 += offset.x;
 	bounds->y0 += offset.y;
 	bounds->y1 += offset.y;
-	for (sibling = parent ? parent->child : NULL; sibling; sibling = sibling->next)
+	label = parent ? ui_legend_nearest_text(widget, definition, FALSE, &gap) : NULL;
+	if (label && gap >= UI_LEGEND_CAPTION_GAP)
+		label = NULL;
+	if (label)
 	{
-		struct ui_widget_definition *sibling_definition;
-		rectangle2d sibling_bounds;
-		short distance;
-
-		if (sibling->type != _ui_widget_type_text_box || !sibling->visible)
-			continue;
-		sibling_definition = ui_widget_definition_get(sibling->definition_tag_index);
-		sibling_bounds = sibling_definition->bounds;
-		sibling_bounds.x0 += offset.x - widget->horizontal_offset + sibling->horizontal_offset;
-		sibling_bounds.x1 += offset.x - widget->horizontal_offset + sibling->horizontal_offset;
-		sibling_bounds.y0 += offset.y - widget->vertical_offset + sibling->vertical_offset;
-		sibling_bounds.y1 += offset.y - widget->vertical_offset + sibling->vertical_offset;
-		distance = (short)ABS(sibling_bounds.x0 - bounds->x1);
-		if (distance < best_distance &&
-			sibling_bounds.y0 < bounds->y1 && sibling_bounds.y1 > bounds->y0)
-		{
-			best_distance = distance;
-			label_bounds = sibling_bounds;
-			label = sibling;
-			label_definition = sibling_definition;
-		}
+		label_definition = ui_widget_definition_get(label->definition_tag_index);
+		label_bounds = label_definition->bounds;
+		label_bounds.x0 += offset.x - widget->horizontal_offset + label->horizontal_offset;
+		label_bounds.x1 += offset.x - widget->horizontal_offset + label->horizontal_offset;
+		label_bounds.y0 += offset.y - widget->vertical_offset + label->vertical_offset;
+		label_bounds.y1 += offset.y - widget->vertical_offset + label->vertical_offset;
 	}
-	if (caption_out) *caption_out = best_distance < 17 ? label : NULL;
+	if (caption_out) *caption_out = label;
 
-	if (best_distance >= 17 || button == NONE || !controller_glyph_hidden(owner, button))
+	if (!label || button == NONE || !controller_glyph_hidden(owner, button))
 	{
-		if (best_distance < 17)
+		if (label)
 		{
 			bounds->x1 = MAX(bounds->x1, label_bounds.x1);
 			bounds->y0 = MIN(bounds->y0, label_bounds.y0);
@@ -7849,24 +8010,79 @@ void ui_widget_port_bar_caption(
 		caption->parameters.text_box.string_list_index = index;
 }
 
+/* port: a screen's bar action, both its widgets (glyph and caption; either may be missing), by the action's button */
+static void ui_bar_action_widgets(
+	struct widget_instance *screen,
+	short button,
+	struct widget_instance *widgets[2])
+{
+	widgets[0] = ui_bar_action_widget(screen, button, FALSE);
+	widgets[1] = ui_bar_action_widget(screen, button, TRUE);
+}
+
 /* port: an action of a screen's bar shown dimmed while it cannot be used (its glyph and caption), by the action's button */
 void ui_widget_port_bar_dim(
 	struct widget_instance *screen,
 	short button,
 	boolean dim)
 {
-	struct widget_instance *caption = ui_bar_action_widget(screen, button, TRUE);
-	struct widget_instance *glyph = ui_bar_action_widget(screen, button, FALSE);
+	struct widget_instance *widgets[2];
+	long i;
 
-	if (caption)
-		caption->alpha_modifier = dim ? 0.45f : 1.0f;
-	if (glyph)
-		glyph->alpha_modifier = dim ? 0.45f : 1.0f;
+	ui_bar_action_widgets(screen, button, widgets);
+	for (i = 0; i < 2; i++)
+		if (widgets[i])
+			widgets[i]->alpha_modifier = dim ? 0.45f : 1.0f;
+}
+
+/* port: an action of a screen's bar left out while it does not apply, on every input: its glyph and caption are not
+drawn, a tap or a click finds nothing, touch's press-and-hold does not offer it and its button does nothing
+(ui_bar_button_hidden), by the action's button */
+void ui_widget_port_bar_hide(
+	struct widget_instance *screen,
+	short button,
+	boolean hide)
+{
+	struct widget_instance *widgets[2];
+	long i;
+
+	ui_bar_action_widgets(screen, button, widgets);
+	for (i = 0; i < 2; i++)
+		if (widgets[i])
+		{
+			widgets[i]->visible = !hide;
+			widgets[i]->bar_hidden = hide;
+		}
+}
+
+/* port: the button's bar action is left out (ui_widget_port_bar_hide): the bar that owns it is the nearest widget,
+from the one whose handler matched up through its parents, with an action on that button, so a handler on a list or
+a row inside the screen is refused like the screen's own */
+static boolean ui_bar_button_hidden(
+	struct widget_instance *widget,
+	short button)
+{
+	for (; widget; widget = widget->parent)
+	{
+		struct widget_instance *action = ui_bar_action_widget(widget, button, FALSE);
+
+		/* a screen not shown has no bar to judge */
+		if (action)
+			return action->bar_hidden && widget->visible;
+	}
+	return FALSE;
+}
+
+/* port: the event is a button whose bar action is left out (ui_bar_button_hidden) */
+static boolean ui_bar_action_hidden(
+	struct widget_instance *widget,
+	struct event_record const *event)
+{
+	return event && event->type == _event_type_button && ui_bar_button_hidden(widget, event->data.button.index);
 }
 
 /* port: whether a widget, or one inside it, has a handler that does something for the A button (event type 0, the
-menus' "a"); with `shown`, only widgets that are shown and not disabled count (a shown widget inside a hidden one
-is not shown; a disabled one, as a strip's placeholder tile, takes nothing) */
+menus' "a"); with `shown`, only widgets that are shown count (a shown widget inside a hidden one is not shown) */
 static boolean ui_bar_select_target(
 	struct widget_instance *widget,
 	boolean shown)
@@ -7876,7 +8092,7 @@ static boolean ui_bar_select_target(
 	struct widget_instance *child;
 	long index;
 
-	if (shown && (!widget->visible || widget->disabled))
+	if (shown && !widget->visible)
 		return FALSE;
 	for (index = 0; index < definition->event_handlers.count; index++)
 		if (handlers[index].event_type == 0 && handlers[index].flags)
@@ -7887,11 +8103,8 @@ static boolean ui_bar_select_target(
 	return FALSE;
 }
 
-/* port: a legend never offers an action that cannot happen. A bar's select action sends A to the focused widget;
-when the focus is in a list whose items take A and none of them is shown (a list with no items: a map kind with no
-maps, a browser with no games), there is nothing to select, and the action is not drawn on any input. A list none
-of whose widgets takes A by a handler (a list of settings rows) is not judged here, nor a focus outside any list. */
-static boolean ui_bar_select_empty(
+/* port: the innermost column list on the focus chain from the screen's root: the list the select action's A goes to */
+static struct widget_instance *ui_bar_focused_list(
 	struct widget_instance *action)
 {
 	struct widget_instance *widget = action, *list = NULL;
@@ -7901,7 +8114,46 @@ static boolean ui_bar_select_empty(
 	for (; widget; widget = widget->focused_child)
 		if (widget->type == _ui_widget_type_column_list)
 			list = widget;
+	return list;
+}
+
+/* port: a legend never offers an action that cannot happen. A bar's select action sends A to the focused widget;
+when the focus is in a list whose items take A and none of them is shown (a list with no items: a map kind with no
+maps, a browser with no games), there is nothing to select, and the action is not drawn on any input. A list none
+of whose widgets takes A by a handler (a list of settings rows) is not judged here, nor a focus outside any list. */
+static boolean ui_bar_select_empty(
+	struct widget_instance *action)
+{
+	struct widget_instance *list = ui_bar_focused_list(action);
+
 	return list && ui_bar_select_target(list, FALSE) && !ui_bar_select_target(list, TRUE);
+}
+
+/* port: whether a widget, or one inside it, is a standard value row's spinner: a declared row (the menus' own
+files, or a tall row; ui_widget_row_is_standard) drawn as a switch, a dropdown or a slider, which changes with left
+and right or a tap. A carousel (a spinner list that holds its items as child widgets) is not one. */
+static boolean ui_bar_has_value_row(
+	struct widget_instance *widget)
+{
+	struct widget_instance *child;
+
+	if (widget->type == _ui_widget_type_spinner_list && ui_widget_row_is_standard(widget) &&
+		!ui_widget_definition_get(widget->definition_tag_index)->child_widgets.count)
+		return TRUE;
+	for (child = widget->child; child; child = child->next)
+		if (ui_bar_has_value_row(child))
+			return TRUE;
+	return FALSE;
+}
+
+/* port: a focused value row with no A handler has nothing for A to select, so the select action is not offered on
+any input (S7). A row that also takes A (one that opens a screen in a mixed list) keeps it. */
+static boolean ui_bar_focus_is_value_row(
+	struct widget_instance *action)
+{
+	struct widget_instance *list = ui_bar_focused_list(action), *row = list ? list->focused_child : NULL;
+
+	return row && ui_bar_has_value_row(row) && !ui_bar_select_target(row, TRUE);
 }
 
 /* port: a bar action that cannot happen now, on any input: its glyph and its caption are both left out (the one
@@ -7912,7 +8164,71 @@ static boolean ui_bar_action_unavailable(
 	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
 
 	return meta->role == HALO_MENU_ROLE_BAR_ACTION && meta->scope == HALO_MENU_SCOPE_SELECT &&
-		(ui_bar_select_empty(widget) || ui_widget_port_focus_is_selected_tab(widget));
+		(ui_bar_select_empty(widget) || ui_bar_focus_is_value_row(widget) ||
+			ui_widget_port_focus_is_selected_tab(widget));
+}
+
+/* port: what a legend button's action is right now. The ONE decision the legend's drawing and the secondary
+action's inputs (right-click, press-and-hold, their popup) both read, so they cannot disagree: none = the action
+is not there for the focused item (the screen left it out, or it cannot happen); by_input = it is there, and the
+input in use does it without a legend button (a tap on the item, the title's chevron, a press-and-hold); drawn =
+the legend shows it */
+enum
+{
+	_ui_legend_action_none,
+	_ui_legend_action_by_input,
+	_ui_legend_action_drawn
+};
+
+static short ui_legend_action_state(struct widget_instance *widget)
+{
+	short button = ui_mouse_key_button(widget);
+	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
+	char const *name;
+	char const *leaf;
+	short owner;
+
+	if (widget->bar_hidden || ui_bar_action_unavailable(widget))
+		return _ui_legend_action_none;
+	owner = widget->local_player_index == NONE ?
+		local_player_index_for_draw_string_and_hack_in_icons : widget->local_player_index;
+	/* a bar's action (the menus' data says its slot and scope): on touch, select is a tap on the item and back is
+	the title's chevron, so neither is drawn; a screen-wide action is */
+	if (meta->role == HALO_MENU_ROLE_BAR_ACTION)
+	{
+		return (meta->scope == HALO_MENU_SCOPE_SELECT || meta->scope == HALO_MENU_SCOPE_BACK) &&
+			controller_glyph_hidden(owner, ui_bar_slot_button(meta->slot)) != 0 ?
+			_ui_legend_action_by_input : _ui_legend_action_drawn;
+	}
+	if (button != _gamepad_analog_button_a && button != _gamepad_analog_button_b &&
+		button != _gamepad_analog_button_x) return _ui_legend_action_drawn;
+	name = tag_get_name(widget->definition_tag_index);
+	leaf = name ? strrchr(name, '\\') : NULL;
+	leaf = leaf ? leaf + 1 : name;
+	if (!leaf || strstr(leaf, "_sm")) return _ui_legend_action_drawn;
+	if (button == _gamepad_analog_button_a && ui_legend_save_caption(widget)) return _ui_legend_action_drawn;
+	return controller_glyph_hidden(owner, button) != 0 ? _ui_legend_action_by_input : _ui_legend_action_drawn;
+}
+
+/* port: whether a legend button (its pill, its caption) is left out: an action that cannot happen, on every input;
+and on touch, what a tap or the title's chevron does instead */
+static boolean ui_legend_suppressed(struct widget_instance *widget)
+{
+	return ui_legend_action_state(widget) != _ui_legend_action_drawn;
+}
+
+/* port: whether this legend button is the secondary action (X) the screen offers for the focused item, which is
+what right-click, press-and-hold and their popup offer: exactly what the legend says, never a guess of their own.
+Not a screen-wide X (that is a bar button, not an item's action) and not an action that is not there; a legend
+button that is not shown counts only where the input in use is what hides it (a finger draws no X legend) */
+static boolean ui_secondary_action_offered(struct widget_instance *widget)
+{
+	short state;
+
+	if (ui_mouse_key_button(widget) != _gamepad_analog_button_x || ui_widget_is_global_x_action(widget))
+		return FALSE;
+	state = ui_legend_action_state(widget);
+	return state != _ui_legend_action_none && (widget->visible || state == _ui_legend_action_by_input);
 }
 
 /* port: whether a legend button's glyph is drawn for the input in use: not a bar action's that cannot happen
@@ -7922,45 +8238,6 @@ static boolean ui_legend_glyph_drawn(
 	struct widget_instance *widget)
 {
 	return ui_mouse_key_button(widget) != NONE && !ui_bar_action_unavailable(widget);
-}
-
-/* port: whether a legend button (its pill, its caption) is left out: an action that cannot happen, on every input;
-and on touch, what a tap or the title's chevron does instead */
-static boolean ui_legend_suppressed(struct widget_instance *widget)
-{
-	short button = ui_mouse_key_button(widget);
-	struct halo_menu_meta const *meta = pc_menu_meta(widget->definition_tag_index);
-	char const *name;
-	char const *leaf;
-	short owner;
-
-	owner = widget->local_player_index == NONE ?
-		local_player_index_for_draw_string_and_hack_in_icons : widget->local_player_index;
-	/* a bar's action (the menus' data says its slot and scope): on touch, select is a tap on the item and back is
-	the title's chevron, so neither is drawn; a screen-wide action is */
-	if (meta->role == HALO_MENU_ROLE_BAR_ACTION)
-	{
-		if (ui_bar_action_unavailable(widget))
-			return TRUE;
-		return (meta->scope == HALO_MENU_SCOPE_SELECT || meta->scope == HALO_MENU_SCOPE_BACK) &&
-			controller_glyph_hidden(owner, ui_bar_slot_button(meta->slot)) != 0;
-	}
-	if (button != _gamepad_analog_button_a && button != _gamepad_analog_button_b &&
-		button != _gamepad_analog_button_x) return FALSE;
-	name = tag_get_name(widget->definition_tag_index);
-	leaf = name ? strrchr(name, '\\') : NULL;
-	leaf = leaf ? leaf + 1 : name;
-	if (!leaf || strstr(leaf, "_sm")) return FALSE;
-	/* the lobby and the lobby preview keep their action buttons (global actions);
-	LEAVE and BACK stay on the chevron */
-	if (button != _gamepad_analog_button_b && widget->parent)
-	{
-		char const *parent_name = tag_get_name(widget->parent->definition_tag_index);
-		if (parent_name && (strstr(parent_name, "lobby_button_") || strstr(parent_name, "preview_button_")))
-			return FALSE;
-	}
-	if (button == _gamepad_analog_button_a && ui_legend_save_caption(widget)) return FALSE;
-	return controller_glyph_hidden(owner, button) != 0;
 }
 
 /* whether a suppressed touch legend button owns this caption text box */
@@ -8140,22 +8417,26 @@ boolean ui_widget_port_postgame_pressed(
 	return TRUE;
 }
 
+/* port: whether this screen's back action goes to another menu screen, the only case the touch BACK chevron (and the
+edge swipe) is for. The menus' data says where a screen's back goes when it is not another screen (halo_menu_meta.h's
+back, the <back> element): the game in progress (the top of the pause menu), or nowhere (the title, a dialog, which
+answers its own OK and CANCEL). Never read off the screen's name. */
+static boolean ui_touch_screen_back_scope(
+	struct widget_instance *widget)
+{
+	return pc_menu_meta(widget->definition_tag_index)->back == HALO_MENU_BACK_MENU;
+}
+
 /* port: whether B does something on this screen: its tag has a B or back handler, or has none and the
-default go-back has a previous screen to return to (the root screens have neither, so they get no
-chevron). Dialogs answer their own B and never take the chevron. */
+default go-back has a previous screen to return to */
 static boolean ui_touch_screen_back_acts(
 	struct widget_instance *widget)
 {
 	struct ui_widget_definition *definition = ui_widget_definition_get(widget->definition_tag_index);
 	short widget_stack = (widget->local_player_index == NONE) ? 0 : widget->local_player_index;
-	char const *name = tag_get_name(widget->definition_tag_index);
 	long handler_index;
 
 	if (!definition)
-		return FALSE;
-	if (name && (strstr(name, "dialog") || strstr(name, "error")))
-		return FALSE;
-	if (name && strstr(name, "main_menu\\main_menu") && !strstr(name, "main_menu\\main_menu\\"))
 		return FALSE;
 	for (handler_index = 0; handler_index < definition->event_handlers.count; handler_index++)
 	{
@@ -8170,14 +8451,17 @@ static boolean ui_touch_screen_back_acts(
 	return widget_globals.widget_stack[widget_stack] != NULL;
 }
 
-/* port: the screen's own secondary (X) action, read from its event handlers so touch (which draws no legends) knows
-whether press-and-hold has a popup to open; a handler whose function name says delete is the destructive kind */
+/* port: the style of the screen's own secondary (X) action, read from its event handlers: a handler in the
+destructive table draws the X glyph and the popup in the destructive color. Whether the action is offered and what
+it is called are the legend's answer (ui_secondary_action_offered), never this scan's */
 extern char const *ui_widget_event_handler_function_name(long function_index);
 extern char const *pc_menu_function_name(long function_index);
 extern boolean ui_widget_event_handler_function_is_destructive(char const *function_name);
 
-static boolean ui_touch_widget_x_scan(
-	struct widget_instance *widget)
+/* whether the widget has an X handler of its own, and whether that handler is in the destructive table */
+static boolean ui_widget_x_handler_style(
+	struct widget_instance *widget,
+	boolean *destructive)
 {
 	struct ui_widget_definition *definition = ui_widget_definition_get(widget->definition_tag_index);
 	long handler_index;
@@ -8198,40 +8482,75 @@ static boolean ui_touch_widget_x_scan(
 		function_name = function_index >= PC_MENU_FUNCTION_BASE && function_index < 0x8000 ?
 			pc_menu_function_name(function_index - PC_MENU_FUNCTION_BASE) :
 			ui_widget_event_handler_function_name(function_index);
-		ui_touch_x_seen = TRUE;
-		ui_touch_x_destructive = ui_widget_event_handler_function_is_destructive(function_name);
-		ui_touch_x_playlist_widget = function_name && strstr(function_name, "del playlist profile") ?
-			widget : NULL;
-		strcpy(ui_touch_x_caption, ui_touch_x_destructive ? "DELETE" : "OPTIONS");
+		*destructive = ui_widget_event_handler_function_is_destructive(function_name);
 		return TRUE;
 	}
 	return FALSE;
 }
 
-/* FALSE when the focused gametype is a built-in (locked): it can not be deleted, so the hold has nothing to offer */
-static boolean ui_touch_x_row_deletable(void)
-{
-	struct widget_instance *list;
+/* port: how far down the focused chain an X press is looked for: screen, list, item and a few nested
+groups; no menu nests deeper */
+#define UI_FOCUSED_CHAIN_DEPTH 8
 
-	if (!ui_touch_x_playlist_widget || !(list = ui_touch_x_playlist_widget->child) ||
-		!list->parameters.list.list_items ||
-		(unsigned short)list->parameters.list.selected_index >= list->parameters.list.number_of_items)
-		return TRUE;
-	return !(((long *)list->parameters.list.list_items)[list->parameters.list.selected_index] & 0x40000000);
+/* port: whether the X action a press reaches on this screen is destructive: the first X handler on the
+way from the screen down its focused chain (a list widget can carry the X handler for the item held,
+a bar action's handler is the screen's). The one answer for the X glyph's color and the popup row's */
+static boolean ui_screen_x_destructive(
+	struct widget_instance *screen)
+{
+	boolean destructive = FALSE;
+	long depth;
+
+	for (depth = 0; screen && depth < UI_FOCUSED_CHAIN_DEPTH; depth++, screen = screen->focused_child)
+		if (ui_widget_x_handler_style(screen, &destructive))
+			break;
+	return destructive;
 }
 
-/* the screen's own handlers first, then those of the focused child chain: a list widget (LOAD GAME's saves)
-carries the X handler for the item held, not the screen */
 static void ui_touch_screen_x_scan(
 	struct widget_instance *widget)
 {
-	long depth;
-
-	if (ui_screen_has_global_x_action(widget, 0))
+	if (ui_screen_has_global_x_action(widget, 0) || ui_bar_button_hidden(widget, _gamepad_analog_button_x))
 		return;
-	for (depth = 0; widget && depth < 8; depth++, widget = widget->focused_child)
-		if (ui_touch_widget_x_scan(widget))
-			return;
+	ui_touch_x_destructive = ui_screen_x_destructive(widget);
+}
+
+/* port: the caption of a legend button, with its text resolved here: whether or when the caption is
+drawn (touch suppresses it, it may sit after the button in the row) does not change what it says. A
+caption is the nearest text box beside the button (ui_legend_nearest_text); a drawn button takes only
+drawn text, while a button touch hides is captioned by the text hidden with it. Touch slots move the
+drawn caption, so the gap is not capped here: the offer itself is decided by ui_secondary_action_offered */
+static struct widget_instance *ui_legend_button_caption(
+	struct widget_instance *button,
+	struct ui_widget_definition const *definition)
+{
+	struct widget_instance *caption = ui_legend_nearest_text(button, definition, !button->visible, NULL);
+	struct ui_widget_definition *caption_definition;
+
+	if (!caption)
+		return NULL;
+	caption_definition = ui_widget_definition_get(caption->definition_tag_index);
+	if (caption_definition)
+		ui_text_box_text_resolve(caption, caption_definition);
+	return caption->parameters.text_box.text && caption->parameters.text_box.text[0] ? caption : NULL;
+}
+
+/* port: notes the offered secondary action: its legend caption, which is the popup's label, and its style,
+read from the same legend button's screen. The offer is already decided, so nothing is gated here */
+static void ui_secondary_action_note(
+	struct widget_instance *button,
+	struct widget_instance *caption)
+{
+	struct widget_instance *screen = button;
+	long length;
+
+	ui_touch_x_seen = TRUE;
+	for (length = 0; length < 23 && caption->parameters.text_box.text[length]; length++)
+		ui_touch_x_caption[length] = (char)caption->parameters.text_box.text[length];
+	ui_touch_x_caption[length] = 0;
+	while (screen->parent)
+		screen = screen->parent;
+	ui_popup_x_destructive = ui_screen_x_destructive(screen);
 }
 
 /* port: the leftmost menu column a control at the left edge of a clip from
@@ -8257,7 +8576,7 @@ static void ui_touch_back_chevron_draw(
 	long safe_left = ui_widget_safe_left(clip->x0);
 	rectangle2d hit;
 
-	if (!(ui_touch_back_seen || ui_touch_back_generic) || ui_mouse_radius <= 0 ||
+	if (!ui_touch_back_scope || !(ui_touch_back_seen || ui_touch_back_generic) || !ui_pointer_is_finger() ||
 		ui_mouse_target_count >= UI_MOUSE_MAXIMUM_TARGETS)
 		return;
 	/* drawn in the menu window, like its tap target, the title's helmet it sits beside and the
@@ -8781,7 +9100,7 @@ static void ui_hold_popup_draw(
 	ui_popup_row_count = 1;
 	for (row_index = 0; row_index < ui_popup_row_count; row_index++)
 	{
-		unsigned long label_color = ui_touch_x_destructive ? destructive_color : hud_blue;
+		unsigned long label_color = ui_popup_x_destructive ? destructive_color : hud_blue;
 
 		row.x0 = (short)(panel.x0 + 2);
 		row.x1 = (short)(panel.x1 - 2);
@@ -8795,8 +9114,8 @@ static void ui_hold_popup_draw(
 			part.x1 = (short)(row.x1 - 4);
 			part.y0 = (short)(row.y0 + 6);
 			part.y1 = (short)(row.y1 - 6);
-			ui_popup_rounded_fill(&part, 8, ui_touch_x_destructive ? 0x40ff5a1e : 0x402996ff);
-			ui_popup_rounded_outline(&part, 8, ui_touch_x_destructive ? 0xa0ff5a1e : 0xa02996ff);
+			ui_popup_rounded_fill(&part, 8, ui_popup_x_destructive ? 0x40ff5a1e : 0x402996ff);
+			ui_popup_rounded_outline(&part, 8, ui_popup_x_destructive ? 0xa0ff5a1e : 0xa02996ff);
 		}
 		color.red = (real)((label_color >> 16) & 0xff) / 255.0f;
 		color.green = (real)((label_color >> 8) & 0xff) / 255.0f;
@@ -8806,7 +9125,7 @@ static void ui_hold_popup_draw(
 		part.x0 = (short)(row.x0 + 14);
 		part.y0 = (short)(row.y0 + (UI_POPUP_ROW_HEIGHT - 22) / 2);
 		rasterizer_draw_string(&part, clip, NULL, 0, ui_touch_x_caption);
-		if (ui_touch_x_destructive)
+		if (ui_popup_x_destructive)
 			ui_popup_trash_glyph((short)(row.x1 - 36), (short)(row.y0 + (UI_POPUP_ROW_HEIGHT - 24) / 2), 3, label_color);
 	}
 
@@ -8940,7 +9259,7 @@ static struct ui_mouse_target *ui_mouse_target_at(
 
 		if (x >= bounds->x0 && x < bounds->x1 && y >= bounds->y0 && y < bounds->y1)
 			return &ui_mouse_targets[index];
-		if (ui_mouse_radius > 0)
+		if (ui_pointer_is_finger())
 		{
 			long distance = ui_mouse_distance_squared(x, y, bounds);
 
@@ -9085,7 +9404,7 @@ static boolean ui_mouse_focus_slot_target(
 
 		/* only the card's drawn rectangle focuses it: a touch zone that reaches into the gaps or out to the
 		frame's edge (a picker's, a strip's step zones) is for fingers, so a mouse over it changes nothing */
-		if (ui_mouse_radius == 0 &&
+		if (!ui_pointer_is_finger() &&
 			(!ui_carousel_card_rect(list, item, (point2d){0, 0}, &card) || x < card.x0 || x >= card.x1))
 			return FALSE;
 		/* a strip on its way somewhere keeps its window: a card outside it is drawn, but taking focus would
@@ -9096,13 +9415,6 @@ static boolean ui_mouse_focus_slot_target(
 		ui_mouse_give_focus(list);
 		if (item < 0 || item >= count)
 			return TRUE;
-		if (halo_ui_carousel_focus_in_window(item, first, count) != item)
-		{
-			first = halo_ui_carousel_clamp_first(item < first ? item : item - 2, count);
-			state->first = state->binding_first = first;
-			halo_ui_drag_glide(&state->drag, first * HALO_UI_CAROUSEL_PITCH);
-			ui_carousel_rebind(list);
-		}
 		ui_carousel_focus(list, item, first);
 		return TRUE;
 	}
@@ -9168,13 +9480,15 @@ static boolean ui_mouse_menus_active(
 
 /* the pointer's motion, clicks and wheel since the last frame, as the first
 player's controller events */
-/* port: a row of a list to choose from (the PC version's menus' lists of
-gametypes, maps, profiles, levels and games: port/assets/menus) */
+/* port: a row of a list to choose from, which a first tap or click selects
+and a second opens: a list-and-detail kind's row (menu_functions.c's kinds
+table), or a row of the PC version's lists of gametypes, maps, profiles and
+levels (port/assets/menus) */
 static boolean ui_mouse_selection_row(
 	struct widget_instance *widget)
 {
-	return widget && widget->parent && pc_menu_tag(widget->parent->definition_tag_index) &&
-		(!strncmp(widget->name, "list_item_", 10) || !strncmp(widget->name, "server_item_", 12));
+	return widget && widget->parent && (ui_widget_port_selection_row(widget) ||
+		(pc_menu_tag(widget->parent->definition_tag_index) && !strncmp(widget->name, "list_item_", 10)));
 }
 
 /* port: a press the menus post from their updates (menu_functions.c: the
@@ -9764,6 +10078,7 @@ static void ui_widgets_process_mouse(
 					ui_hold_grows = FALSE;
 					ui_hold_shrinking = FALSE;
 					ui_hold_start_ms = now;
+					ui_hold_down_ms = 0;
 					ui_hold_bounds = target->bounds;
 					ui_hold_widget = target->widget;
 					ui_hold_drawn_valid = FALSE;
@@ -9773,6 +10088,7 @@ static void ui_widgets_process_mouse(
 			{
 				unsigned long elapsed = now - ui_hold_start_ms;
 
+				ui_hold_down_ms = elapsed;
 				/* whether the item has a secondary action is its own: the screen's X legend follows
 				the focused item, so the held item takes focus at 0.15 s and grows only when the
 				legend stays up; an item without one neither grows nor opens a menu */
@@ -9787,14 +10103,14 @@ static void ui_widgets_process_mouse(
 				}
 				else if (ui_hold_focused && !ui_hold_grows && ++ui_hold_focus_frames >= 2)
 				{
-					ui_hold_grows = ui_touch_x_seen && ui_touch_x_row_deletable();
+					ui_hold_grows = ui_touch_x_seen;
 				}
 				if (ui_hold_grows && !ui_hold_light_done)
 				{
 					ui_hold_light_done = TRUE;
 					halo_ui_pointer_feedback(3);
 				}
-				if (ui_hold_grows && elapsed >= UI_HOLD_OPEN_MS)
+				if (ui_hold_outcome(TRUE, ui_hold_grows, elapsed) == _ui_hold_open_menu)
 				{
 					target = ui_mouse_target_at(pointer.x, pointer.y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
@@ -9821,6 +10137,14 @@ static void ui_widgets_process_mouse(
 			{
 				ui_hold_shrinking = TRUE;
 				ui_hold_shrink_ms = system_milliseconds();
+			}
+			/* a long press released on an item without a secondary action (its menu would have opened
+			otherwise) is not also a tap */
+			if (ui_hold_active && !pointer.down &&
+				ui_hold_outcome(FALSE, ui_hold_grows, ui_hold_down_ms) == _ui_hold_release_nothing)
+			{
+				pointer.left_clicks = 0;
+				ui_mouse_click_pending = FALSE;
 			}
 			ui_hold_active = FALSE;
 			ui_hold_grows = FALSE;
@@ -9860,7 +10184,7 @@ static void ui_widgets_process_mouse(
 		}
 		if (ui_popup_pending > 0 && !ui_popup_open)
 		{
-			if (--ui_popup_pending <= 1 && ui_touch_x_seen && ui_touch_x_row_deletable())
+			if (--ui_popup_pending <= 1 && ui_touch_x_seen)
 			{
 				ui_popup_anchor.x0 = ui_popup_anchor.x1 = ui_popup_pending_x;
 				ui_popup_anchor.y0 = ui_popup_anchor.y1 = ui_popup_pending_y;
@@ -9871,7 +10195,7 @@ static void ui_widgets_process_mouse(
 				ui_popup_pending = 0;
 			}
 		}
-		if (pointer.back_swipes && (ui_touch_back_seen || ui_touch_back_generic) && ui_mouse_menu_drawn)
+		if (pointer.back_swipes && ui_touch_back_scope && (ui_touch_back_seen || ui_touch_back_generic) && ui_mouse_menu_drawn)
 		{
 			ui_mouse_log_dispatch("back swipe", NULL);
 			halo_ui_pointer_feedback(2);
@@ -9891,7 +10215,12 @@ static void ui_widgets_process_mouse(
 			{
 				struct ui_mouse_target *under = ui_mouse_target_at(pointer.x, pointer.y);
 
-				over_row = under && (under->kind == _ui_mouse_target_item || under->kind == _ui_mouse_target_value);
+				/* a list that focuses no child (the lobby roster) has no highlight for hover to own, so a drag over its
+				entries still scrolls it */
+				over_row = under && (under->kind == _ui_mouse_target_item || under->kind == _ui_mouse_target_value) &&
+					!(under->widget && under->widget->parent &&
+						TEST_FLAG(ui_widget_definition_get(under->widget->parent->definition_tag_index)->flags,
+							_widget_dont_focus_a_specific_child_bit));
 			}
 			else
 				finger = FALSE; /* a horizontal list keeps the wheel's direction */
@@ -10238,7 +10567,7 @@ static short menu_title_touch_shift(
 {
 	long reach, safe_left, scale_x = 1, helmet_left, needed;
 
-	if (ui_mouse_radius <= 0 || !clip || !menu_title_icon(widget, picture))
+	if (!ui_pointer_is_finger() || !clip || !menu_title_icon(widget, picture))
 		return 0;
 	reach = MAX(ui_redraw_touch_target_units(), 32);
 	safe_left = ui_widget_safe_left(clip->x0);
@@ -10362,7 +10691,7 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 		struct ui_widget_definition *card_definition;
 		point2d card_offset = offset;
 		rectangle2d card_rect;
-		int slot;
+		int slot, focus;
 		/* At most two windows cover the visible strip, even between items.
 		Rebind once per window, rather than once per card and its cache load. */
 		state->binding_first = halo_ui_carousel_clamp_first(begin + (item - begin) / 3 * 3, count);
@@ -10385,10 +10714,9 @@ static void ui_carousel_render(struct widget_instance *list, point2d offset)
 		if (!ui_carousel_card_rect(list, item, offset, &card_rect))
 			continue;
 		card_offset.x = card_rect.x0 - card_definition->bounds.x0 - card->horizontal_offset;
+		focus = ui_widget_list_draws_focus(list, item == saved_selected);
 		ui_mouse_noting_targets = FALSE;
-		widget_instance_render_recursive(card, &frame, card_offset,
-			ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected),
-			ui_widget_port_draws_focus(ui_list_focus_item(list), item == saved_selected));
+		widget_instance_render_recursive(card, &frame, card_offset, focus, focus);
 		ui_mouse_noting_targets = noting;
 		if (noting && card->visible && !card->disabled && !list->disabled &&
 			widget_instance_can_receive_events(list) &&
@@ -10550,34 +10878,13 @@ static void widget_instance_render_recursive(
 
 	if (!widget->visible)
 	{
-		/* touch draws no X legend, so the secondary action (X) is known from the screen's own X button
-		even when it is hidden: its caption widget labels the press-and-hold context menu */
-		if (ui_mouse_noting_targets && widget->parent &&
-			ui_mouse_key_button(widget) == _gamepad_analog_button_x && !ui_widget_is_global_x_action(widget))
+		/* touch draws no X legend, so there the secondary action (X) is known from the screen's own X
+		button even when it is not drawn: its caption widget labels the press-and-hold context menu */
+		if (ui_mouse_noting_targets && ui_secondary_action_offered(widget))
 		{
-			struct widget_instance *sibling, *caption = NULL;
-			short best = 0x7fff;
-
-			for (sibling = widget->parent->child; sibling; sibling = sibling->next)
-			{
-				struct ui_widget_definition *sd;
-				short distance;
-				if (sibling->type != _ui_widget_type_text_box) continue;
-				sd = ui_widget_definition_get(sibling->definition_tag_index);
-				if (sd->bounds.y0 + sibling->vertical_offset >= definition->bounds.y1 + widget->vertical_offset ||
-					sd->bounds.y1 + sibling->vertical_offset <= definition->bounds.y0 + widget->vertical_offset) continue;
-				distance = (short)ABS(sd->bounds.x0 + sibling->horizontal_offset - definition->bounds.x1 - widget->horizontal_offset);
-				if (distance < best) { best = distance; caption = sibling; }
-			}
-			if (caption && best < 17 && caption->parameters.text_box.text && caption->parameters.text_box.text[0])
-			{
-				long length;
-
-				ui_touch_x_seen = TRUE;
-				for (length = 0; length < 23 && caption->parameters.text_box.text[length]; length++)
-					ui_touch_x_caption[length] = (char)caption->parameters.text_box.text[length];
-				ui_touch_x_caption[length] = 0;
-			}
+			struct widget_instance *caption = ui_legend_button_caption(widget, definition);
+			if (caption)
+				ui_secondary_action_note(widget, caption);
 		}
 		return;
 	}
@@ -10587,39 +10894,11 @@ static void widget_instance_render_recursive(
 		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_b &&
 			ui_legend_suppressed(widget))
 			ui_touch_back_seen = TRUE;
-		if (ui_mouse_noting_targets && ui_mouse_key_button(widget) == _gamepad_analog_button_x &&
-			!ui_widget_is_global_x_action(widget))
+		if (ui_mouse_noting_targets && ui_secondary_action_offered(widget))
 		{
-			struct widget_instance *caption = NULL;
-
-			ui_mouse_legend_bounds(widget, definition, offset, &legend_bounds, &legend_drawn, &caption);
-			if (!caption && widget->parent)
-			{
-				/* the touch legend's slots move the caption away from its button, so take the
-				row's nearest visible caption rather than none */
-				struct widget_instance *sibling;
-				short best = 0x7fff;
-				for (sibling = widget->parent->child; sibling; sibling = sibling->next)
-				{
-					struct ui_widget_definition *sd;
-					short distance;
-					if (sibling->type != _ui_widget_type_text_box || !sibling->visible) continue;
-					sd = ui_widget_definition_get(sibling->definition_tag_index);
-					if (sd->bounds.y0 + sibling->vertical_offset >= definition->bounds.y1 + widget->vertical_offset ||
-						sd->bounds.y1 + sibling->vertical_offset <= definition->bounds.y0 + widget->vertical_offset) continue;
-					distance = (short)ABS(sd->bounds.x0 + sibling->horizontal_offset - definition->bounds.x1 - widget->horizontal_offset);
-					if (distance < best) { best = distance; caption = sibling; }
-				}
-			}
-			if (caption && caption->parameters.text_box.text && caption->parameters.text_box.text[0])
-			{
-				long length;
-
-				ui_touch_x_seen = TRUE;
-				for (length = 0; length < 23 && caption->parameters.text_box.text[length]; length++)
-					ui_touch_x_caption[length] = (char)caption->parameters.text_box.text[length];
-				ui_touch_x_caption[length] = 0;
-			}
+			struct widget_instance *caption = ui_legend_button_caption(widget, definition);
+			if (caption)
+				ui_secondary_action_note(widget, caption);
 		}
 		if (ui_mouse_key_button(widget) != NONE &&
 			ui_mouse_legend_bounds(widget, definition, offset, &legend_bounds, &legend_drawn, NULL) &&
@@ -11136,9 +11415,11 @@ void render_ui_widgets(
 					ui_touch_back_seen = FALSE;
 					ui_touch_title_seen = FALSE;
 					ui_touch_x_seen = FALSE;
-					ui_touch_x_playlist_widget = NULL;
+					ui_touch_x_caption[0] = 0;   /* the legend drawn this frame names the action, or nothing does */
 					ui_touch_x_destructive = FALSE;   /* a screen with no destructive X must not keep the last screen's */
+					ui_popup_x_destructive = FALSE;
 					ui_touch_back_generic = ui_touch_screen_back_acts(widget);
+					ui_touch_back_scope = ui_touch_screen_back_scope(widget);
 					ui_touch_screen_x_scan(widget);
 					/* the one place the screen's destructive X is published, before it draws (its legend and Backspace read it) */
 					halo_controller_glyph_x_destructive(ui_touch_x_destructive);
@@ -11159,6 +11440,7 @@ void render_ui_widgets(
 				if (ui_mouse_noting_targets)
 				{
 					halo_screen_menu_window(1);
+					ui_popup_follow_offer();
 					ui_hold_popup_draw(&bounds);
 					halo_screen_menu_window(0);
 				}
@@ -11319,7 +11601,7 @@ static void widget_instance_render_column_list(
 				clip_rect,
 				offset,
 				focus,
-				ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, item_index == widget->parameters.list.selected_index));
+				ui_widget_list_draws_focus(widget, item_index == widget->parameters.list.selected_index));
 			item_index++;
 		}
 	}

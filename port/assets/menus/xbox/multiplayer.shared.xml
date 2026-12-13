@@ -522,8 +522,8 @@
 		<on event="left_mouse" run="mouse emit back event" />
 	</widget>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/var_kill_in_order">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_kill_in_order.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/slayer_labels">
 		<string text="DEATH BONUS:" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_slayer_labels.death_bonus" />
@@ -533,8 +533,8 @@
 		<string text="TEAM PLAY:" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_slayer_labels.team_play" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/var_death_bonus">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_slayer_edit_var_death_bonus.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/race_edit/var_team_scoring">
 		<string text="MINIMUM" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_race_edit_var_team_scoring.minimum" />
@@ -611,8 +611,8 @@
 		<string text="FAST" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_speed_with_ball.fast" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/oddball_edit/var_random_start">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_random_start.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/oddball_edit/cap_oddball">
 		<string text="You will have no special abilities while carrying the\nball." id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_cap_oddball.you_will_have_no_special_abiliti_4850df" />
@@ -686,8 +686,8 @@
 		<string text="16" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_oddball_edit_var_ball_spawn_count.16" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/koth_edit/var_moving_hill">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_var_moving_hill.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/koth_edit/koth_labels">
 		<string text="MOVING HILL:" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_koth_edit_koth_labels.moving_hill" />
@@ -729,12 +729,12 @@
 		<string text="TIME LIMIT:" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_ctf_labels.time_limit" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/ctf_edit/var_flag_must_reset">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_must_reset.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/ctf_edit/var_flag_at_home">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_flag_at_home.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/ctf_edit/cap_ctf">
 		<string text="You must carry your own flag into the opposing\nteam's base to score." id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_cap_ctf.you_must_carry_your_own_flag_int_0202d5" />
@@ -770,8 +770,8 @@
 		<string text="15" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_captures_to_win.15" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/playlist_edit/ctf_edit/var_assault">
-		<string text="YES" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault.yes" />
-		<string text="NO" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault.no" />
+		<string text="ON" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault.on" />
+		<string text="OFF" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_playlist_edit_ctf_edit_var_assault.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/vehicle_options_edit/var_vehicles_respawn">
 		<string text="NEVER" id="xbox.multiplayer_shared.xbox_main_menu_settings_select_multiplayer_setup_vehicle_options_edit_var_vehicles_respawn.never" />
@@ -1033,6 +1033,10 @@
 		<string text="Unknown Level" id="xbox.multiplayer_shared.xbox_main_menu_mp_map_list.unknown_level" />
 		<string text=" " id="xbox.multiplayer_shared.xbox_main_menu_mp_map_list.x" />
 	</strings>
+	<widget name="xbox/main_menu/solo_level_select/replay_level_right_name" type="text" controller="1" left="323" top="115" width="254" height="22" string_list="xbox/main_menu/map_list" string_index="2" font="ui\large_ui" color="#FF2896FF">
+	</widget>
+	<widget name="xbox/main_menu/solo_level_select/replay_level_right_pic" controller="1" left="335" top="142" width="140" height="114" bitmap="xbox/map/ui/shell/bitmaps/sp_levels">
+	</widget>
 	<widget name="xbox/main_menu/solo_level_select/replay_level_right_data" type="text" controller="1" left="336" top="253" width="260" height="136" string_list="xbox/main_menu/solo_level_select/map_data" string_index="2" font="ui\small_ui" color="#FF2896FF">
 	</widget>
 	<strings name="xbox/main_menu/solo_level_select/map_data">
@@ -1048,6 +1052,19 @@
 		<string text="Destroy Halo before \nHalo destroys all life \nin the galaxy." id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.destroy_halo_before_nhalo_destro_4a25ef" />
 		<string text="You cannot play\nthis level... yet!" id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.you_cannot_play_nthis_level_yet" />
 		<string text="You have a game in\nprogress on this\nlevel. Select to\ncontinue your game." id="xbox.multiplayer_shared.xbox_main_menu_solo_level_select_map_data.you_have_a_game_in_nprogress_on__120622" />
+	</strings>
+	<strings name="xbox/main_menu/map_list">
+		<string text="The Pillar of \nAutumn" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_pillar_of_nautumn" />
+		<string text="Halo" id="xbox.multiplayer_shared.xbox_main_menu_map_list.halo" />
+		<string text="The Truth and \nReconciliation" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_truth_and_nreconciliation" />
+		<string text="The Silent \nCartographer" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_silent_ncartographer" />
+		<string text="Assault on the\nControl Room" id="xbox.multiplayer_shared.xbox_main_menu_map_list.assault_on_the_ncontrol_room" />
+		<string text="343 Guilty \nSpark" id="xbox.multiplayer_shared.xbox_main_menu_map_list.343_guilty_nspark" />
+		<string text="The Library" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_library" />
+		<string text="Two Betrayals" id="xbox.multiplayer_shared.xbox_main_menu_map_list.two_betrayals" />
+		<string text="Keyes" id="xbox.multiplayer_shared.xbox_main_menu_map_list.keyes" />
+		<string text="The Maw" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_maw" />
+		<string text="This Level\nUnavailable" id="xbox.multiplayer_shared.xbox_main_menu_map_list.this_level_nunavailable" />
 	</strings>
 	<strings name="xbox/main_menu/multiplayer_type_select/mp_map_select/map_data">
 		<string text="Splash Splash\nBang Bang\n\n2-8 players" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_mp_map_select_map_data.splash_splash_nbang_bang_n_n2_8_players" />
@@ -1072,24 +1089,6 @@
 		<string text="UNKNOWN LEVEL\n\n\n" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_mp_map_select_map_data.unknown_level_n_n_n" />
 	</strings>
 	<widget name="xbox/main_menu/current_profile_name" type="text" controller="1" left="10" top="446" width="340" height="34" font="ui\large_ui" color="#FF2896FF">
-	</widget>
-	<strings name="xbox/main_menu/map_list">
-		<string text="The Pillar of \nAutumn" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_pillar_of_nautumn" />
-		<string text="Halo" id="xbox.multiplayer_shared.xbox_main_menu_map_list.halo" />
-		<string text="The Truth and \nReconciliation" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_truth_and_nreconciliation" />
-		<string text="The Silent \nCartographer" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_silent_ncartographer" />
-		<string text="Assault on the\nControl Room" id="xbox.multiplayer_shared.xbox_main_menu_map_list.assault_on_the_ncontrol_room" />
-		<string text="343 Guilty \nSpark" id="xbox.multiplayer_shared.xbox_main_menu_map_list.343_guilty_nspark" />
-		<string text="The Library" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_library" />
-		<string text="Two Betrayals" id="xbox.multiplayer_shared.xbox_main_menu_map_list.two_betrayals" />
-		<string text="Keyes" id="xbox.multiplayer_shared.xbox_main_menu_map_list.keyes" />
-		<string text="The Maw" id="xbox.multiplayer_shared.xbox_main_menu_map_list.the_maw" />
-		<string text="This Level\nUnavailable" id="xbox.multiplayer_shared.xbox_main_menu_map_list.this_level_nunavailable" />
-	</strings>
-	<widget name="xbox/main_menu/profile_manager/profile_manager_button_ok" type="text" width="128" height="24" string_list="xbox/strings/common_button_captions" string_index="1" font="ui\small_ui" color="#FF2896FF" align="center" text_y="2">
-		<on event="a" run="emit custom activation event" />
-		<on event="start" run="emit custom activation event" />
-		<on event="left_mouse" run="mouse emit accept event" />
 	</widget>
 	<widget name="xbox/main_menu/profile_manager/player_profile_extended_desc" width="640" height="480">
 		<child widget="xbox/main_menu/current_profile_name" />
@@ -1187,19 +1186,6 @@
 		<string text="FILTERS" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_join_game_join_game_buttons.filters" />
 		<string text="JOIN GAME" id="xbox.multiplayer_shared.xbox_main_menu_multiplayer_type_select_join_game_join_game_buttons.join_game" />
 	</strings>
-	<widget name="xbox/error/browser_error_panel" width="640" height="480" flags="pass_unhandled_to_focused_child">
-		<child widget="xbox/error/error_text_box" x="192" y="176" />
-		<child widget="xbox/error/header_error" x="201" y="180" />
-	</widget>
-	<widget name="xbox/error/error_modal_button_bar" type="column_list" width="256" height="20" flags="pass_unhandled_to_focused_child up_down_tabs_items left_right_tabs_items">
-		<child widget="xbox/error/error_modal_button_ok" x="64" />
-	</widget>
-	<widget name="xbox/error/error_modal_button_ok" type="text" width="128" height="24" string_list="xbox/strings/common_button_captions" string_index="1" font="ui\small_ui" color="#FF2896FF" align="center" text_y="2">
-		<on event="left_mouse" run="mouse emit accept event" />
-	</widget>
-	<widget name="xbox/error/error_text_box" type="text" controller="1" width="239" height="159" bitmap="xbox/bitmaps/alert_bkd" string_list="xbox/strings/displayed_error_messages" font="ui\large_ui" color="#FF2896FF" text_x="9" text_y="36">
-		<replace search="%controller" function="controller" />
-	</widget>
 	<widget name="xbox/error/header_error" type="text" controller="1" width="150" height="20" string_list="xbox/error/error_headers" font="ui\large_ui" color="#FF2896FF">
 	</widget>
 	<strings name="xbox/main_menu/multiplayer_type_select/join_game/join_game_mode">

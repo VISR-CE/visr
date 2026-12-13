@@ -27,6 +27,8 @@
 #include "host_report_delivery.h"
 #include "metal_compile_calls.h"
 
+__attribute__((weak)) int gpu_metal_async_compiles(void)
+{ fprintf(stderr, "host_stubs: probe called gpu_metal_async_compiles without defining it\n"); abort(); }
 __attribute__((weak)) BOOL host_benchmark_archive_interrupted(NSString *folder, NSError **error)
 { fprintf(stderr, "host_stubs: probe called host_benchmark_archive_interrupted without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_benchmark_catalog_file_sha256(NSString *folder)
@@ -124,6 +126,7 @@ __attribute__((weak)) void metal_compile_note(int kind, const char *requester, C
 #include "host_main_thread.h"
 #include "host_quit_signals.h"
 #include "host_spatial_input.h"
+#include "host_turn_warp.h"
 
 #if (HALO_FRAME_PACING)
 __attribute__((weak)) void frame_pacer_encode_mode_changed(void)
@@ -277,6 +280,84 @@ __attribute__((weak)) void host_spatial_rumble_play(const struct host_spatial_ru
 __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 { }
 #endif
+__attribute__((weak)) int host_turn_warp_active(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_active without defining it\n"); abort(); }
+__attribute__((weak)) float host_turn_warp_age(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_age without defining it\n"); abort(); }
+__attribute__((weak)) void host_turn_warp_bars(float fraction)
+{ }
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) void host_turn_warp_before_hud(id<MTLCommandBuffer> commands, id<MTLTexture> picture)
+{ }
+#endif
+__attribute__((weak)) void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float tangent_y)
+{ }
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) void host_turn_warp_game_queue(id<MTLCommandQueue> queue)
+{ }
+#endif
+__attribute__((weak)) void host_turn_warp_guard(float free_ticks, int cut, int carried)
+{ }
+__attribute__((weak)) void host_turn_warp_held(int held)
+{ }
+__attribute__((weak)) void host_turn_warp_look(const float *values, int count)
+{ }
+__attribute__((weak)) float host_turn_warp_middle(float x, float y, float z, int tick, float *added)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_middle without defining it\n"); abort(); }
+__attribute__((weak)) void host_turn_warp_mouse_drained(float x, float y)
+{ }
+__attribute__((weak)) void host_turn_warp_mouse_fed(float x, float y)
+{ }
+__attribute__((weak)) void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float unread_x, float unread_y)
+{ }
+__attribute__((weak)) int host_turn_warp_option(int which)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_option without defining it\n"); abort(); }
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) float host_turn_warp_overscan(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_overscan without defining it\n"); abort(); }
+#endif
+__attribute__((weak)) float host_turn_warp_overscan_drawn(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_overscan_drawn without defining it\n"); abort(); }
+__attribute__((weak)) void host_turn_warp_pause(void)
+{ }
+__attribute__((weak)) void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32)
+{ }
+__attribute__((weak)) float host_turn_warp_rate(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_rate without defining it\n"); abort(); }
+__attribute__((weak)) float host_turn_warp_rate_pitch(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_rate_pitch without defining it\n"); abort(); }
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) int host_turn_warp_reaims(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_reaims without defining it\n"); abort(); }
+#endif
+__attribute__((weak)) void host_turn_warp_resume(void)
+{ }
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) float host_turn_warp_rows(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_rows without defining it\n"); abort(); }
+#endif
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) void host_turn_warp_scene(id<MTLTexture> scene, id<MTLTexture> depth, float content_x, float content_y)
+{ }
+#endif
+__attribute__((weak)) float host_turn_warp_shown_in(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_shown_in without defining it\n"); abort(); }
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) void host_turn_warp_submit(id<MTLCommandBuffer> commands, BOOL whole, id<MTLTexture> finished)
+{ }
+#endif
+__attribute__((weak)) float host_turn_warp_take(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_take without defining it\n"); abort(); }
+__attribute__((weak)) float host_turn_warp_take_pitch(float scale)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_take_pitch without defining it\n"); abort(); }
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) id<MTLTexture> host_turn_warp_target(CAMetalLayer *layer)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_target without defining it\n"); abort(); }
+#endif
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) void host_turn_warp_wait(void)
+{ }
+#endif
 #endif  /* __APPLE__ */
 
 /* portable headers */
@@ -307,6 +388,7 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 #include "host_hinge.h"
 #include "host_join_link.h"
 #include "host_lan.h"
+#include "host_launch_gate.h"
 #include "host_log_file.h"
 #include "host_log_send.h"
 #include "host_low_power.h"
@@ -318,6 +400,7 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 #include "host_perf_reports.h"
 #include "host_posture.h"
 #include "host_posture_layout.h"
+#include "host_present_stall.h"
 #include "host_profile.h"
 #include "host_recording_pack.h"
 #include "host_save_writer.h"
@@ -375,10 +458,6 @@ __attribute__((weak)) void gpu_capture_hold(uint32_t blanks)
 { }
 __attribute__((weak)) void gpu_capture_install(struct gpu_backend *table, const struct gpu_capture_host *host)
 { }
-#if defined(__OBJC__)
-__attribute__((weak)) int gpu_metal_async_compiles(void)
-{ fprintf(stderr, "host_stubs: probe called gpu_metal_async_compiles without defining it\n"); abort(); }
-#endif
 #if defined(__OBJC__)
 __attribute__((weak)) void gpu_metal_count_gpu_time(id<MTLCommandBuffer> commands)
 { }
@@ -636,6 +715,8 @@ __attribute__((weak)) void host_controller_sample(void)
 __attribute__((weak)) void host_crash(const char *format, ...)
 { abort(); }
 __attribute__((weak)) void host_crash_install(int descriptor)
+{ }
+__attribute__((weak)) void host_crash_log_thread(const char *label, const void *context)
 { }
 __attribute__((weak)) int host_crash_thread_install(void)
 { fprintf(stderr, "host_stubs: probe called host_crash_thread_install without defining it\n"); abort(); }
@@ -963,6 +1044,14 @@ __attribute__((weak)) int host_lan_txt_build(unsigned char *txt, int size, unsig
 { fprintf(stderr, "host_stubs: probe called host_lan_txt_build without defining it\n"); abort(); }
 __attribute__((weak)) int host_lan_txt_matches(const unsigned char *txt, int length, unsigned version, uint32_t fork)
 { fprintf(stderr, "host_stubs: probe called host_lan_txt_matches without defining it\n"); abort(); }
+__attribute__((weak)) void host_launch_gate_cancel(struct host_launch_gate *gate, unsigned actions)
+{ }
+__attribute__((weak)) int host_launch_gate_defer(struct host_launch_gate *gate, unsigned action)
+{ fprintf(stderr, "host_stubs: probe called host_launch_gate_defer without defining it\n"); abort(); }
+__attribute__((weak)) int host_launch_gate_pending(const struct host_launch_gate *gate, unsigned action)
+{ fprintf(stderr, "host_stubs: probe called host_launch_gate_pending without defining it\n"); abort(); }
+__attribute__((weak)) unsigned host_launch_gate_settle(struct host_launch_gate *gate)
+{ fprintf(stderr, "host_stubs: probe called host_launch_gate_settle without defining it\n"); abort(); }
 __attribute__((weak)) void host_lifecycle_hold(void (*before_waiting)(void))
 { }
 __attribute__((weak)) int host_lifecycle_in_background(void)
@@ -1171,6 +1260,12 @@ __attribute__((weak)) void host_present_dither_set(int on)
 __attribute__((weak)) void host_present_input_update(void)
 { }
 #endif
+__attribute__((weak)) void host_present_stall_install(void)
+{ }
+__attribute__((weak)) void host_present_stall_note(void)
+{ }
+__attribute__((weak)) void host_present_stall_steady(int steady)
+{ }
 #if (defined(__OBJC__) && !HALO_NATIVE_MAC)
 __attribute__((weak)) UIWindow * host_present_window(void)
 { fprintf(stderr, "host_stubs: probe called host_present_window without defining it\n"); abort(); }
@@ -1677,6 +1772,8 @@ __attribute__((weak)) int host_theater_frame_repeat(void)
 __attribute__((weak)) double host_theater_last_presentation_time(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_last_presentation_time without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_theater_launch_settled(void)
+{ }
 __attribute__((weak)) void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
 { }
 __attribute__((weak)) void host_theater_load_settings(void)

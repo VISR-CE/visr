@@ -153,34 +153,48 @@ static long player_ui_get_active_player_profile_index(short local_player) { retu
 static boolean campaign_profile(short controller, struct player_profile *profile) { return (boolean)have_profile; }
 /* fake: counts the refusals logged */
 void platform_log(const char *format, ...) { logs++; }
+/* fakes: whether the screen edits the profile (menu_tags.c's walk of its widgets), and the name keyboard, which
+records the screen it was asked for */
+static int edits_profile, prompts;
+static char prompted[128];
+static boolean pc_menu_screen_edits_profile(long tag_index) { return (boolean)edits_profile; }
+static boolean pc_menu_profile_prompt_begin(char const *name) { prompts++; snprintf(prompted, sizeof(prompted), "%s", name); return TRUE; }
 /* FUNCTIONS */
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 int main(void)
 {
-    menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
+    menu_settings_screen_opened(0, "pc\\xbox\\settings\\settings_screen");
     CHECK(edit_index == player_one && begins == 1);
-    menu_settings_screen_opened("ui\\shell\\main_menu\\main_menu");
+    menu_settings_screen_opened(0, "ui\\shell\\main_menu\\main_menu");
     CHECK(begins == 1);
     /* the PROFILES picker's choice stays, read again from its file: a level finished since wrote progress there */
     edit_index = 5; disk_progress[5] = 1; edit_copy.progress = 0;
-    menu_settings_screen_opened("pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen");
+    menu_settings_screen_opened(0, "pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen");
     CHECK(edit_index == 5 && edit_copy.progress == 1 && begins == 2);
     /* a copy with changes not yet saved is kept as it is */
     dirty = 1; disk_progress[5] = 2;
-    menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
+    menu_settings_screen_opened(0, "pc\\xbox\\settings\\settings_screen");
     CHECK(edit_index == 5 && edit_copy.progress == 1 && begins == 2);
     /* the pause menu's and the debug screens': player 1's, whatever was being edited */
     dirty = 0;
     CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one && begins == 3);
     /* the kept profile's file cannot be read again: player 1's, not settings with nothing to edit */
     edit_index = 5; unreadable = 5; logs = 0;
-    menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
+    menu_settings_screen_opened(0, "pc\\xbox\\settings\\settings_screen");
     CHECK(edit_index == player_one && begins == 5 && logs == 1);
     unreadable = -1;
-    /* no profile: refused and logged */
+    /* no profile: a screen whose rows are the device's opens, logged */
     edit_index = NONE; have_profile = 0; logs = 0;
-    menu_settings_screen_opened("pc\\xbox\\settings\\settings_screen");
-    CHECK(edit_index == NONE && logs == 1);
+    CHECK(menu_settings_screen_opened(0, "pc\\xbox\\settings\\settings_screen"));
+    CHECK(edit_index == NONE && logs == 1 && prompts == 0);
+    /* no profile: a screen that edits the profile does not open; the name of a new one is asked for it */
+    edits_profile = 1;
+    CHECK(!menu_settings_screen_opened(0, "pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen"));
+    CHECK(prompts == 1 && !strcmp(prompted, "pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen"));
+    /* with a profile, it opens on it and asks nothing */
+    have_profile = 1;
+    CHECK(menu_settings_screen_opened(0, "pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen"));
+    CHECK(prompts == 1 && edit_index == player_one);
     return 0;
 }
 """
@@ -216,8 +230,17 @@ def test_settings_screen_negative_controls_fail(tmp_path):
         with source.mutating(MENU, before, after):
             result = run_opened(tmp_path, 'mutant')
         assert result.returncode == 1 and 'FAIL' in result.stdout, (before, result.stdout + result.stderr)
-    with source.mutating(TAGS, 'menu_settings_screen_opened(target);', ''):
-        with source.mutating(TAGS, 'menu_settings_screen_opened(name);', ''):
+    # a screen that edits the profile opened with none: asked nothing, or opened anyway
+    for before, after in (('if (pc_menu_screen_edits_profile(tag_index))', 'if (0)'),
+                          ('\t\t\tplatform_log("menus: %s edits the profile and the name of a new one could not be asked", name);\n\t\treturn FALSE;',
+                           '\t\t\tplatform_log("menus: %s edits the profile and the name of a new one could not be asked", name);\n\t\treturn TRUE;')):
+        with source.mutating(TAGS, before, after):
+            result = run_opened(tmp_path, 'mutant')
+        assert result.returncode == 1 and 'FAIL' in result.stdout, (before, result.stdout + result.stderr)
+    with source.mutating(TAGS, 'return menu_settings_screen_opened(replacement, target) ? replacement : NONE;',
+                         'return replacement;'):
+        with source.mutating(TAGS, 'return menu_settings_screen_opened(tag_index, name) ? tag_index : NONE;',
+                             'return tag_index;'):
             with pytest.raises(AssertionError):
                 source.assert_reaches(TAGS, 'pc_menu_screen_open', 'menu_settings_screen_opened')
 

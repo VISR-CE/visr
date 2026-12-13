@@ -148,6 +148,18 @@ static void hashed_texture_upload(gpu_texture texture, uint32_t face, uint32_t l
 	h->next->texture_upload(texture, face, level, data, size);
 }
 
+static void hashed_texture_upload_rows(gpu_texture texture, uint32_t level, uint32_t y, uint32_t rows, const void *data,
+	uint32_t size)
+{
+	struct hasher *h = current;
+	command(h, GPU_OPERATION_texture_upload_rows);
+	mix64(h, texture);
+	mix64(h, ((uint64_t)level << 32) | y);
+	mix64(h, rows);
+	mix_bytes(h, data, size);
+	h->next->texture_upload_rows(texture, level, y, rows, data, size);
+}
+
 static void hashed_texture_copy_level(gpu_texture source, gpu_texture destination, uint32_t level)
 {
 	struct hasher *h = current;
@@ -429,6 +441,16 @@ static void hashed_traced_shadows_resolve(gpu_texture color, gpu_texture depth, 
 	mix64(h, ((uint64_t)term << 32) | count);
 	mix_bytes(h, values, values ? (uint64_t)count * sizeof(*values) : 0);
 	h->next->traced_shadows_resolve(color, depth, term, values, count);
+}
+
+static void hashed_light_map_bind(gpu_texture map, const float *values, uint32_t count)
+{
+	struct hasher *h = current;
+	command(h, GPU_OPERATION_light_map_bind);
+	mix64(h, map);
+	mix64(h, count);
+	mix_bytes(h, values, values ? (uint64_t)count * sizeof(*values) : 0);
+	h->next->light_map_bind(map, values, count);
 }
 
 /* the switches (gpu_backend.h's GPU_HOST_SWITCH_OPERATIONS) */

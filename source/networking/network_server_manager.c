@@ -507,6 +507,9 @@ server browser's listing of a public game (p2p_lobby.c) */
 void p2p_set_game_player_counts(int count, int maximum);
 void p2p_set_game_listing(const char *name, const char *map, const char *gametype, int engine_type, int open,
 	int in_progress, int has_teams);
+/* (its players by name and team for Delta's list: p2p.h; a name's 11
+characters and its terminator) */
+void p2p_set_game_roster(int count, const int *teams, const char names[][12]);
 
 /* ---------- constants */
 
@@ -1474,6 +1477,24 @@ static void network_game_server_list(
 	/* (the scenario's name, not its path: the listing has 32 characters) */
 	p2p_set_game_listing(name, tag_name_strip_path(game->map.name), gametype, game->variant.game_engine_index, open,
 		in_progress, game->variant.universal_variant.teams);
+	/* the players by name, for Delta's list (the first 16 it shows) */
+	{
+		int teams[16];
+		char names[16][12];
+		int index, count = 0;
+
+		for (index = 0; index < game->player_count && index < NUMBEROF(game->players) && count < 16; index++)
+		{
+			struct network_player *player = &game->players[index];
+
+			if (!network_player_is_valid(player))
+				continue;
+			teams[count] = game->variant.universal_variant.teams ? player->team_index : -1;
+			listing_text(names[count], sizeof(names[count]), player->name, NUMBEROF(player->name));
+			count++;
+		}
+		p2p_set_game_roster(count, teams, names);
+	}
 }
 
 boolean network_game_server_idle(

@@ -73,6 +73,7 @@ their handlers open opens.
 #include "../../runtime/include/halo_ui_drag.h"
 #include "../include/halo_ui_pointer.h"
 #include "menu_edit_begin.h"
+#include "../../runtime/include/halo_ui_chip_row.h"
 #include "halo_network_version.h"
 #include "halo_network_join.h"
 #include "halo_network_content.h"
@@ -87,6 +88,8 @@ their handlers open opens.
 #include "../src/halo_internet.h"
 #include "../src/halo_direct_ip.h"
 #include "../include/menu_gametype.h"
+#include "../include/halo_development_hooks.h"
+#include "../src/halo_direct_link.h"
 #ifdef HALO_IOS
 #include "../src/halo_lan_targets.h"
 #include "../src/posix.h"
@@ -109,6 +112,7 @@ void host_sdl_send_log_status(char *buffer, unsigned int size);
 #include <string.h>
 #include <xtl.h>
 #include "menu_geometry.h"
+#include "menu_filters.h"
 
 /* the platform layer's (port/linux/src) */
 void platform_log(char const *format, ...);
@@ -155,9 +159,11 @@ boolean ui_widget_port_dispatch_event(struct widget_instance *widget, short even
 	boolean *deleted);
 void ui_widget_port_go_back(struct widget_instance *widget);
 short ui_widget_port_list_index(struct widget_instance *list_widget);
+short ui_widget_port_pointer_x(void);
 /* which of its captions the screen's bar action on the button shows (its strings=) */
 void ui_widget_port_bar_caption(struct widget_instance *screen, short button, short index);
 void ui_widget_port_bar_dim(struct widget_instance *screen, short button, boolean dim);
+void ui_widget_port_bar_hide(struct widget_instance *screen, short button, boolean hide);
 boolean ui_widget_port_saved_game(char const **map_name, short *level, short *difficulty);
 char const *ui_widget_event_handler_function_name(long function_index);
 short main_get_solo_level_from_name(char const *name);
@@ -823,17 +829,16 @@ int menu_test_focus_text(char *text, int size)
 }
 
 /* the text box's own text (as the server list sets its items'), in a
-buffer of length characters (made the first time: a text box is always
-given the same length) */
+buffer of length characters; the block is resized on every call, because
+the renderer resizes a text box's text to its string's exact length, so a
+block made earlier may be smaller than length (copying into it would write
+over the next block's header) */
 static void text_set_length(struct widget_instance *text_box, wchar_t const *text, short length)
 {
 	if (!text_box)
 		return;
-	if (!text_box->parameters.text_box.text)
-	{
-		text_box->parameters.text_box.text = ui_widget_realloc(NULL, length * sizeof(wchar_t),
-			__FILE__, __LINE__);
-	}
+	text_box->parameters.text_box.text = ui_widget_realloc(text_box->parameters.text_box.text,
+		length * sizeof(wchar_t), __FILE__, __LINE__);
 	if (text_box->parameters.text_box.text)
 	{
 		ustrncpy(text_box->parameters.text_box.text, text, length - 1);
@@ -1278,12 +1283,84 @@ boolean pc_menu_profile_save_on_back(void)
 	return !pc_menu_profile_auto_save_enabled() || !player_ui_get_edit_player_profile() || profile_save_now();
 }
 
+boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
+struct widget_instance *ui_widget_port_active_screen(short local_player_index);
+
+/* the screen a new profile's name was asked for (pc_menu_profile_prompt_begin; empty for none), and the name the
+keyboard edits: a buffer of its own, so a confirmed name is known to answer this question and no other
+(pc_menu_profile_name_saved) */
+/* probe-region: profile_prompt_state */
+static struct
+{
+	char screen[256];
+	wchar_t name[12];
+} profile_prompt;
+/* probe-region-end: profile_prompt_state */
+
+boolean pc_menu_profile_prompt_begin(char const *screen_name)
+{
+	wchar_t name[128];
+
+	pc_menu_profile_prompt_end();
+	if (virtual_keyboard_active() || strlen(screen_name) >= sizeof(profile_prompt.screen))
+		return FALSE;
+	/* (the name offered is the first unused "New###", as the main menu's items offer: "new campaign chosen") */
+	saved_game_file_get_useable_untitled_profile_name(name);
+	ustrncpy(profile_prompt.name, name, NUMBEROF(profile_prompt.name) - 1);
+	profile_prompt.name[NUMBEROF(profile_prompt.name) - 1] = L'\0';
+	if (!virtual_keyboard_launch(profile_prompt.name, sizeof(profile_prompt.name), 8))
+		return FALSE;
+	strcpy(profile_prompt.screen, screen_name);
+	platform_log("menus: %s edits the profile and there is none: asking for a new one's name", screen_name);
+	return TRUE;
+}
+
+void pc_menu_profile_prompt_end(void)
+{
+	profile_prompt.screen[0] = '\0';
+}
+
+/* a confirmed name (pc_menu_profile_name_saved) that answers the question: the profile is made, it is player 1's (as
+the main menu's new profile is: "new campaign decision"), and the screen opens on it, in place of the one below,
+which BACK returns to. FALSE for a name typed for anything else. */
+boolean pc_menu_profile_prompt_answer(wchar_t const *name)
+{
+	char screen[sizeof(profile_prompt.screen)];
+	struct player_profile profile;
+	struct widget_instance *focus;
+	boolean deleted = FALSE;
+	long index;
+
+	if (!profile_prompt.screen[0] || name != profile_prompt.name)
+		return FALSE;
+	strcpy(screen, profile_prompt.screen);
+	pc_menu_profile_prompt_end();
+	index = player_profile_new(0, profile_prompt.name);
+	if (index == NONE || !player_profile_get(index, &profile))
+	{
+		platform_log("menus: the new profile could not be made");
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return TRUE;
+	}
+	player_ui_set_active_player_profile(0, index, &profile);
+	if (!pc_menu_profile_edit_begin(FALSE) || !(focus = ui_widget_port_active_screen(0)))
+		return TRUE;
+	/* (from the row chosen, so BACK comes back to it) */
+	while (focus->focused_child)
+		focus = focus->focused_child;
+	if (!ui_widget_port_open(focus, screen, &deleted))
+		platform_log("menus: %s could not open on the new profile", screen);
+	return TRUE;
+}
+
 /* virtual_keyboard.c calls this only after a name passes confirmation.
 The buffer identity excludes gametype names and other keyboard dialogs. */
 void pc_menu_profile_name_saved(wchar_t const *name)
 {
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 
+	if (pc_menu_profile_prompt_answer(name))
+		return;
 	if (pc_menu_profile_auto_save_enabled() && profile && name == profile->player_name && !profile_save_now())
 		platform_log("menus: could not save the profile's name");
 }
@@ -1605,7 +1682,7 @@ static void graphics_rows_show(struct widget_instance *list)
 		/* column_list_update runs before event navigation. Match the outline to the focus used for help
 		during this draw, including when hiding the CRT row moves focus back to GRAPHICS. */
 		if (row->animation.number_of_sprite_frames == 2)
-			row->animation.current_frame_index = ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, row == list->focused_child) ? 1 : 0;
+			row->animation.current_frame_index = ui_widget_list_draws_focus(list, row == list->focused_child) ? 1 : 0;
 		for (part = row->child; part; part = part->next)
 		{
 			if (strstr(part->name, "_replaced"))
@@ -2190,8 +2267,8 @@ Xbox's networking, run by the engine's port entry points
 #define MAXIMUM_ADVERTISED_GAMES 9
 #define GAMETYPE_ROWS 10
 #define MAXIMUM_GAMETYPES 100
-#define BROWSER_ROWS 15
-#define LOBBY_ROWS 11
+#define LIST_DETAIL_MAXIMUM_ROWS 15
+_Static_assert(MENU_LIST_DETAIL_ROWS <= LIST_DETAIL_MAXIMUM_ROWS, "a list-detail window shows more rows than a list holds");
 #define TEXT_FIELD_LENGTH 128
 #define PLAYLIST_READ_ONLY_BIT 0x40000000UL
 /* (a key stroke's modifier, as input_xbox.c has them: shift, control) */
@@ -2213,6 +2290,11 @@ longest password */
 /* the lobby's panel's lines (the gametype, the players, the countdown, the
 invite) */
 #define LOBBY_TEXT_LENGTH (ROW_TEXT_LENGTH * 4)
+/* Player-visible messages shown from more than one place: one copy each so they cannot drift apart. */
+#define HOST_GAME_WAIT_TEXT L"Connected to the host. Waiting for its game..."
+#define NETWORK_VERSION_INCOMPATIBLE_FORMAT L"Network version %u is not compatible with this build"
+/* The other-version state `debug.direct_link_state` 3 shows without a host (screenshots only). */
+#define DIRECT_LINK_STATE_PREVIEW_VERSION 40u
 
 enum
 {
@@ -2295,6 +2377,8 @@ struct network_game *network_game_server_get_game(void *server);
 short network_game_client_get_local_machine_index(void);
 short network_game_client_get_seconds_to_game_start(void *client);
 boolean network_player_is_valid(struct network_player *player);
+boolean network_game_client_update_local_player_data(void *client, struct network_player *player);
+int halo_menu_pointer_controls(void);
 boolean playlist_profile_get(long index, struct game_variant *variant);
 boolean playlist_profile_get_display_name(long index, wchar_t *name);
 boolean input_get_key(struct key_stroke *key);
@@ -2359,15 +2443,14 @@ static struct
 	starts with COOPERATIVE_DEFAULT_PLAYERS players at most) */
 	short cooperative_maximum_players_index;
 	boolean cooperative_maximum_players_set;
-	/* the browser's games */
-	struct advertised_game *games[MAXIMUM_ADVERTISED_GAMES];
-	short game_count, game_chosen;
 	/* the lobby's */
-	short lobby_first;
 	/* the game under way whose lobby is shown before joining it: its key
 	(the client's slot it is in may come to hold another game) */
 	byte preview_key_id[8];
 	byte preview_xnaddr[12];
+	/* its players, as the listing named them (the pre-join lobby is shown only with some) */
+	short preview_roster_count;
+	struct p2p_roster_player preview_roster[P2P_LISTING_MAXIMUM_ROSTER];
 	/* Server Setup's PUBLIC GAME: OFF (each new game starts with
 	network.host_public's choice: ON unless set otherwise) */
 	boolean game_private;
@@ -2695,13 +2778,6 @@ void pc_menu_version_text(char *text, long size)
 }
 #endif
 
-/* whether the multiplayer mode chosen is system link (menu_tags.c's pc_menus_screen: the Xbox pregame for it, the
-Xbox look's lobby for any other) */
-boolean pc_menu_multiplayer_lan(void)
-{
-	return multiplayer.mode == _multiplayer_mode_lan || multiplayer.mode == _multiplayer_mode_host_lan;
-}
-
 /* player 1's profile for the controller's player in a network game */
 static boolean multiplayer_player(short controller)
 {
@@ -2846,6 +2922,23 @@ static boolean host_profile_continue(struct widget_instance *widget, struct even
 	if (!multiplayer_host_start(widget, event, widget_deleted))
 		return host_failed();
 	return host_map_open(widget, widget_deleted);
+}
+
+/* (from ui_widget.c's text-box render) SYSTEM LINK PLAY's empty-list message when the
+platform knows why no game can appear: Local Network access off, or discovery that reaches
+only other Apple devices. NULL keeps the disc's "looking for games" message. */
+wchar_t const *ui_widget_port_lan_empty_text(void)
+{
+#ifdef HALO_IOS
+	switch (halo_lan_empty_text(posix_lan_status()))
+	{
+	case HALO_LAN_TEXT_REFUSED:
+		return L"Local network access is off for VISR in\r\nSettings > Privacy & Security > Local Network.";
+	case HALO_LAN_TEXT_APPLE_ONLY:
+		return L"Looking for games from other iPhones, iPads, and Vision Pros on your Wi-Fi network.\r\nFor other systems, use an invite link.";
+	}
+#endif
+	return NULL;
 }
 
 /* (from the profile list's update) once the profile screen's New Player
@@ -4323,7 +4416,7 @@ static void direct_link_status(wchar_t *text, short size, int stage, int seconds
 		usnprintf(text, size - 1, L"Found the host. Connecting directly... (%d s)", seconds);
 		break;
 	case P2P_JOIN_CONNECTED:
-		usnprintf(text, size - 1, L"Connected to the host. Waiting for its game...");
+		usnprintf(text, size - 1, L"%s", HOST_GAME_WAIT_TEXT);
 		break;
 	case P2P_JOIN_NO_SERVER:
 		usnprintf(text, size - 1, L"Couldn't reach the matchmaking servers. Check your connection.");
@@ -4369,125 +4462,27 @@ static boolean game_from_peer(struct advertised_game const *game)
 	return p2p_peer_address(game->xnaddr + 2, &address) != 0;
 }
 
+/* a fake game's pre-join lobby (debug.browser_fake_games, development builds only: prejoin_fake_open): the
+advertisement made from a fake listing with a roster, so the pre-join lobby can be screenshot without a host. It is
+no client's game, so it is under way, of the plain kind, and never joined (preview_join) */
+static struct
+{
+	boolean active;
+	struct advertised_game game;
+} prejoin_fake;
+
+static boolean prejoin_fake_game(struct advertised_game const *game)
+{
+	return prejoin_fake.active && game == &prejoin_fake.game;
+}
+
 static boolean advertised_in_progress(struct advertised_game *game)
 {
+	if (prejoin_fake_game(game))
+		return TRUE;
 	return network_game_client_advertised_game_in_progress(global_network_game_client_get(), game);
 }
 
-/* Keep each group's existing open/in-progress order. */
-static boolean advertised_dedicated(struct advertised_game *game)
-{
-	return network_game_client_advertised_game_dedicated(global_network_game_client_get(), game);
-}
-
-/* The kind icon's frame (join_game/dedicated_icon: 0 dedicated, 1 player-hosted,
-2 Delta-listed, 3 LAN); a kind nothing identifies has none. */
-static int server_kind_frame(enum p2p_server_kind kind)
-{
-	return kind == P2P_SERVER_PLAYER ? 1 : kind == P2P_SERVER_DELTA ? 2 : kind == P2P_SERVER_LAN ? 3 : 0;
-}
-
-static void server_kind_icon_set(struct widget_instance *row, enum p2p_server_kind kind)
-{
-	struct widget_instance *icon = named(row, "server_item_dedicated", 0);
-
-	visible_set(icon, kind != P2P_SERVER_UNKNOWN);
-	if (icon)
-		icon->animation.current_frame_index = (short)server_kind_frame(kind);
-}
-
-static void browser_dedicated_first(void)
-{
-	short index, first = 0;
-
-	for (index = 0; index < multiplayer.game_count; index++)
-	{
-		struct advertised_game *game = multiplayer.games[index];
-		short move;
-
-		if (!advertised_dedicated(game))
-			continue;
-		for (move = index; move > first; move--)
-			multiplayer.games[move] = multiplayer.games[move - 1];
-		multiplayer.games[first++] = game;
-	}
-}
-
-static void browser_game_count_text(wchar_t *text, wchar_t const *label, int games, int dedicated)
-{
-	if (dedicated > 0)
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s %d (%d dedicated)", label, games, dedicated);
-	else
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s %d", label, games);
-}
-
-static void browser_games_read(void)
-{
-	void *client = global_network_game_client_get();
-	struct advertised_game *games = client ? network_game_client_get_available_games(client) : NULL;
-	short pass, index;
-
-	multiplayer.game_count = 0;
-	if (!games || multiplayer.mode == _multiplayer_mode_server_browser)
-		return;
-	/* (the open games, then those under way) */
-	for (pass = 0; pass < 2; pass++)
-	{
-		for (index = 0; index < MAXIMUM_ADVERTISED_GAMES; index++)
-		{
-			struct advertised_game *game = &games[index];
-
-			if (network_game_client_advertised_game_is_valid(game) && !advertised_in_progress(game) == (pass == 0) &&
-				game_from_peer(game) == (multiplayer.mode == _multiplayer_mode_direct_link))
-			{
-				multiplayer.games[multiplayer.game_count++] = game;
-			}
-		}
-	}
-	browser_dedicated_first();
-	if (multiplayer.game_count && multiplayer.mode == _multiplayer_mode_direct_link)
-		multiplayer.invite_pending = FALSE;
-	if (multiplayer.game_chosen >= multiplayer.game_count)
-		multiplayer.game_chosen = (short)MAX(0, multiplayer.game_count - 1);
-	/* (Direct Link's games, and the LAN's the client also found, logged as
-	they change: what shows whether a host's answers reach the game) */
-	if (multiplayer.mode == _multiplayer_mode_direct_link)
-	{
-		static short logged_peer_games = -1, logged_other_games = -1;
-		short other_games = 0;
-
-		for (index = 0; index < MAXIMUM_ADVERTISED_GAMES; index++)
-			other_games += network_game_client_advertised_game_is_valid(&games[index]) && !game_from_peer(&games[index]);
-		if (multiplayer.game_count != logged_peer_games || other_games != logged_other_games)
-		{
-			logged_peer_games = multiplayer.game_count;
-			logged_other_games = other_games;
-			platform_log("menus: Direct Link lists %d games from internet play (and the LAN has %d)",
-				multiplayer.game_count, other_games);
-		}
-	}
-}
-
-static short browser_row_index(struct widget_instance *row)
-{
-	return row && !strncmp(row->name, "server_item_", 12) ? (short)(atoi(row->name + 12) - 1) : NONE;
-}
-
-/* a bar of buttons' focus, off one hidden: on its first one shown */
-static void focus_off_hidden(struct widget_instance *bar)
-{
-	struct widget_instance *button;
-
-	for (button = bar && bar->focused_child && !bar->focused_child->visible ? bar->child : NULL; button;
-		button = button->next)
-	{
-		if (button->visible)
-		{
-			focus_child(bar, button);
-			break;
-		}
-	}
-}
 
 /* ---------- chip rows (LAYOUTS.md "chip row"; the rules are halo_ui_chip_row.h's)
 
@@ -4505,17 +4500,31 @@ struct chip_owner
 	boolean (*content_focus)(struct widget_instance *row, struct widget_instance *content);
 };
 
+/* one binding per live chip row; a row's binding is dropped when the engine deletes it (ui_widget_port_widget_deleted),
+so two rows on one screen never evict each other */
+#define CHIP_BINDING_COUNT 8
 static struct chip_binding
 {
 	struct widget_instance *row;
 	long tag;
 	struct halo_ui_chip_row *state;
 	struct chip_owner const *owner;
-} chip_bindings[4];
+} chip_bindings[CHIP_BINDING_COUNT];
 
 static struct halo_menu_meta const *meta_of(struct widget_instance const *widget)
 {
 	return pc_menu_meta(widget ? widget->definition_tag_index : NONE);
+}
+
+/* the child of a chip (or of its count's box) that plays a part (enum halo_menu_chip_part), NULL if none does */
+static struct widget_instance *chip_part_of(struct widget_instance *parent, int part)
+{
+	struct widget_instance *child;
+
+	for (child = parent ? parent->child : NULL; child; child = child->next)
+		if (meta_of(child)->chip_part == part)
+			return child;
+	return NULL;
 }
 
 static boolean chip_row_is(struct widget_instance const *widget)
@@ -4533,6 +4542,17 @@ static struct chip_binding *chip_binding_of(struct widget_instance const *row)
 			return &chip_bindings[index];
 	}
 	return NULL;
+}
+
+void ui_widget_port_widget_deleted(struct widget_instance *widget)
+{
+	short index;
+
+	for (index = 0; widget && index < NUMBEROF(chip_bindings); index++)
+	{
+		if (chip_bindings[index].row == widget)
+			memset(&chip_bindings[index], 0, sizeof(chip_bindings[index]));
+	}
 }
 
 /* a member's group (-1 for an action) and its place in it, counted over the row's members before it */
@@ -4602,53 +4622,15 @@ static struct widget_instance *chip_row_above(struct widget_instance *screen, st
 	return NULL;
 }
 
-/* the screen's first chip row (the top one), else NULL */
-static struct widget_instance *chip_row_of(struct widget_instance *widget)
-{
-	struct widget_instance *child, *found;
-
-	for (child = widget ? widget->child : NULL; child; child = child->next)
-	{
-		if (chip_row_is(child))
-			return child;
-		found = chip_row_of(child);
-		if (found)
-			return found;
-	}
-	return NULL;
-}
-
 static boolean chip_row_enter(struct widget_instance *row);
 static boolean chip_row_leave(struct widget_instance *row);
 
-/* a caption with its count: "{count}" in the menu file's text replaced */
-static void chip_caption(wchar_t *text, short length, wchar_t const *caption, int count)
-{
-	wchar_t const placeholder[] = L"{count}";
-	short written = 0;
-
-	for (; caption && *caption && written < length - 1; caption++)
-	{
-		if (count != NONE && !ustrncmp(caption, placeholder, NUMBEROF(placeholder) - 1))
-		{
-			wchar_t number[16];
-			short digit;
-
-			usnprintf(number, NUMBEROF(number) - 1, L"%d", count);
-			for (digit = 0; number[digit] && written < length - 1; digit++)
-				text[written++] = number[digit];
-			caption += NUMBEROF(placeholder) - 2;
-		}
-		else
-			text[written++] = *caption;
-	}
-	text[written] = 0;
-}
-
 /* The row bound to its owner's state, each frame, and drawn from it: each member's frame (disabled, selected,
-focused), its disabled flag, and its caption (the member's own text in its menu file, a count filled in from
-`counts`, one for each member in order or NULL), set in its blue text and in the white text shown while the tab is
-selected (neither has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
+focused), its disabled flag, and its caption (the member's own text in its menu file, never changed by its count),
+set in its blue text and in the white text shown while the tab is
+selected; a tab with a count in `counts` (one for each member in order, or NULL; NONE while not known) shows its
+caption alone with the count beside it in a box of its own, else the caption by itself (halo_ui_chip_count_parts;
+neither caption has text of its own: the engine draws a text widget's own text over what code sets). A rescan that disabled a selected tab has
 already been settled by the owner; the invariants are checked (and logged) here. A focused member that became
 disabled hands the focus to the row's entry, or to the content when the row is dead. */
 static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row *state, struct chip_owner const *owner,
@@ -4664,9 +4646,13 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 		return;
 	if (!binding)
 	{
-		/* (a slot whose row is gone, or the oldest) */
-		for (slot = 0; slot < NUMBEROF(chip_bindings) - 1 && chip_bindings[slot].row; slot++)
+		for (slot = 0; slot < NUMBEROF(chip_bindings) && chip_bindings[slot].row; slot++)
 			;
+		if (slot == NUMBEROF(chip_bindings))
+		{
+			platform_log("menus: more live chip rows than bindings");
+			return;
+		}
 		binding = &chip_bindings[slot];
 	}
 	binding->row = row;
@@ -4683,8 +4669,10 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 		int group, index;
 		boolean enabled, selected, shown, focused = row->focused_child == member && row->parent &&
 			row->parent->focused_child == row;
-		wchar_t text[ROW_TEXT_LENGTH];
-		struct widget_instance *label = member->child, *white = label ? label->next : NULL;
+		wchar_t text[16];
+		wchar_t const *caption;
+		struct widget_instance *label = chip_part_of(member, HALO_MENU_CHIP_PART_CAPTION);
+		struct widget_instance *white = chip_part_of(member, HALO_MENU_CHIP_PART_CAPTION_SELECTED);
 
 		if (!chip_member_place(member, &group, &index))
 			continue;
@@ -4700,14 +4688,39 @@ static void chip_row_update(struct widget_instance *row, struct halo_ui_chip_row
 			ui_widget_port_draws_focus(HALO_MENU_FOCUS_CHIP, focused), enabled);
 		if (label && label->type == 1)
 		{
-			chip_caption(text, NUMBEROF(text), pc_menu_widget_text(member->definition_tag_index),
-				counts ? counts[place] : NONE);
-			text_set(label, text);
-			visible_set(label, !selected);
+			/* (a member with a count also has the caption alone in both colors and the count's box:
+			   menu_geometry.chip_parts) */
+			struct widget_instance *alone = chip_part_of(member, HALO_MENU_CHIP_PART_ALONE);
+			struct widget_instance *alone_white = chip_part_of(member, HALO_MENU_CHIP_PART_ALONE_SELECTED);
+			struct widget_instance *box = chip_part_of(member, HALO_MENU_CHIP_PART_COUNT_BOX);
+			int count = counts && place < HALO_UI_CHIP_MEMBERS ? counts[place] : NONE;
+			unsigned parts = halo_ui_chip_count_parts(box && count != NONE, selected);
+
+			caption = pc_menu_widget_text(member->definition_tag_index);
+			text_set(label, caption);
+			visible_set(label, (parts & HALO_UI_CHIP_PART_CAPTION) != 0);
 			if (white && white->type == 1)
 			{
-				text_set(white, text);
-				visible_set(white, selected);
+				text_set(white, caption);
+				visible_set(white, (parts & HALO_UI_CHIP_PART_CAPTION_SELECTED) != 0);
+			}
+			visible_set(alone, (parts & HALO_UI_CHIP_PART_ALONE) != 0);
+			visible_set(alone_white, (parts & HALO_UI_CHIP_PART_ALONE_SELECTED) != 0);
+			visible_set(box, (parts & HALO_UI_CHIP_PARTS_COUNT_BOX) != 0);
+			if (box)
+			{
+				struct widget_instance *value = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE);
+				struct widget_instance *value_selected = chip_part_of(box, HALO_MENU_CHIP_PART_VALUE_SELECTED);
+
+				/* (the box takes no focus and no pointer, so the count keeps its color on a focused chip) */
+				box->disabled = TRUE;
+				text[0] = 0;
+				if (count != NONE)
+					usnprintf(text, NUMBEROF(text) - 1, L"%d", count);
+				text_set(value, text);
+				visible_set(value, (parts & HALO_UI_CHIP_PART_VALUE) != 0);
+				text_set(value_selected, text);
+				visible_set(value_selected, (parts & HALO_UI_CHIP_PART_VALUE_SELECTED) != 0);
 			}
 		}
 	}
@@ -4734,18 +4747,6 @@ static boolean chip_row_enter(struct widget_instance *row)
 		return FALSE;
 	focus_chain(member);
 	return TRUE;
-}
-
-/* The focus held on the first shown group's selected tab, dead row or not: when neither the row nor its content can take
-the focus (no disc and no custom maps), it has to be somewhere. */
-static void chip_row_hold(struct widget_instance *row)
-{
-	struct chip_binding *binding = chip_binding_of(row);
-	int group = binding ? halo_ui_chip_hold_group(binding->state) : -1;
-	struct widget_instance *member = group >= 0 ? chip_member_at(row, group, binding->state->group[group].selected) : NULL;
-
-	if (member)
-		focus_chain(member);
 }
 
 /* Down from the row: its content takes the focus on its current item (the owner's answer); a chip row under it is
@@ -4838,13 +4839,570 @@ boolean ui_widget_port_focus_is_selected_tab(struct widget_instance *widget)
 		binding->state->group[group].selected == index;
 }
 
-/* the layout C server browser's chip row on this widget's screen; NULL on every other screen (the legacy table
-that LAN and Direct Link use has none), so it is the one test for which of the two screens this is */
+/* The focus held on the first shown group's selected tab, dead row or not: when neither the row nor its content can take
+the focus (no disc and no custom maps), it has to be somewhere. */
+static void chip_row_hold(struct widget_instance *row)
+{
+	struct chip_binding *binding = chip_binding_of(row);
+	int group = binding ? halo_ui_chip_hold_group(binding->state) : -1;
+	struct widget_instance *member = group >= 0 ? chip_member_at(row, group, binding->state->group[group].selected) : NULL;
+
+	if (member)
+		focus_chain(member);
+}
+
+
 /* probe-region-end: chip rows */
 
-/* ---- the Map screen's chip row (spec 2026-12-05 chip tabs, layout 1; halo_ui_map_tabs.h's rules): CAMPAIGN or
-MULTIPLAYER, then ORIGINAL or CUSTOM, the two choosing the kind the strip lists. The row is the one whose Down leaves
-to the Map screen's list (chip_row=), found by the menus' data. */
+/* probe-region: list_detail_component */
+#define LIST_DETAIL_MAXIMUM_TABS 4
+
+/* a list-detail screen's list: the items found, the first on the rows, the one last focused (the detail
+panel's); those its filters hid; and how many each tab would show */
+struct list_detail_state
+{
+	short count, first, chosen, hidden;
+	short tab_counts[LIST_DETAIL_MAXIMUM_TABS];
+	boolean shown; /* whether an entry has been found (the first took the focus) */
+};
+
+/* One list-and-detail screen (layout kind K6): a row of tabs over a windowed list, beside a detail panel. The list_detail_*
+functions below take the kind, so a screen of the kind supplies this table and what reads its entries, not its own copies. */
+struct list_detail_kind
+{
+	char const *list_name; /* the list's widget */
+	char const *const *row_names; /* the list's rows, in window order, as the generator declares them (menu_geometry.h) */
+	short row_count;
+	/* the outlines that join the detail panel to a row: one for each row, then the panel's alone (menu_geometry.h) */
+	char const *const *joint_names;
+	/* the tabs: the one group of the screen's chip row (its state and what answers it), left to right */
+	struct halo_ui_chip_row *chips;
+	struct chip_owner const *chip_owner;
+	char const *tab_setting; /* the setting that holds the chosen tab's value */
+	char const *const *tab_values;
+	short tab_count;
+	struct list_detail_state *state;
+	/* filters and sorts the entries again, counting what each tab would show into the state's tab_counts; returns the
+	count */
+	short (*read)(void);
+	void (*row_fill)(struct widget_instance *row, short index); /* a shown row's cells, from the entry at this index */
+	boolean (*row_unavailable)(short index); /* whether the entry's row is drawn dimmed */
+	/* the detail panel from the chosen entry; with none chosen, the status line shown in the list's place */
+	void (*detail)(struct widget_instance *list, wchar_t const *status);
+	void (*bar)(struct widget_instance *list); /* the button bar's state for the chosen entry */
+	/* the kind's own work each frame, once the rows are filled and before the panels (NULL: none) */
+	void (*tick)(struct widget_instance *list);
+	/* the line shown in the list's place while it has no entries (empty text: none) */
+	void (*status)(wchar_t *text, short size);
+	/* A on a row (its place in the window, NONE off the rows), or a dialog's confirm of the chosen entry */
+	boolean (*open)(struct widget_instance *widget, short controller, short row, boolean *widget_deleted,
+		boolean confirmed);
+};
+
+/* Which of the kind's declared rows the widget is (its place in the window), else NONE: a row is a widget the generator
+named as one, never a number read out of a name. */
+static short list_detail_row_index(struct list_detail_kind const *kind, struct widget_instance *row)
+{
+	short index;
+
+	for (index = 0; row && index < kind->row_count; index++)
+		if (!strcmp(row->name, kind->row_names[index]))
+			return index;
+	return NONE;
+}
+
+static struct widget_instance *list_detail_list(struct list_detail_kind const *kind, struct widget_instance *widget)
+{
+	return named(screen_of(widget), kind->list_name, 0);
+}
+
+/* the kind's tabs: the chip row over its list (the row whose Down leaves to the list), not whichever row the screen
+holds first */
+static struct widget_instance *list_detail_tabs(struct list_detail_kind const *kind, struct widget_instance *widget)
+{
+	return chip_row_above(screen_of(widget), list_detail_list(kind, widget));
+}
+
+/* the rows the list has, which it scrolls a window of */
+static short list_detail_rows(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	struct widget_instance *row;
+	short rows = 0;
+
+	for (row = list->child; row; row = row->next)
+		rows += list_detail_row_index(kind, row) != NONE;
+	return (short)PIN(rows, 1, LIST_DETAIL_MAXIMUM_ROWS);
+}
+
+/* the list's focus on a row (0 to LIST_DETAIL_MAXIMUM_ROWS - 1) */
+static void list_detail_focus_row(struct list_detail_kind const *kind, struct widget_instance *list, short row)
+{
+	struct widget_instance *child;
+
+	for (child = list->child; child; child = child->next)
+	{
+		if (list_detail_row_index(kind, child) == row)
+		{
+			focus_child(list, child);
+			return;
+		}
+	}
+}
+
+static boolean list_detail_row_chosen(struct list_detail_kind const *kind, short row_index)
+{
+	return row_index + kind->state->first == kind->state->chosen;
+}
+
+/* The list's focus and its rows' frames. The rows are tabs: the entry chosen stays joined to the detail panel, whoever has
+the focus, and the choice stays in the kind's state while the focus is on another panel. */
+static void list_detail_focus(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	boolean held = list->parent->focused_child == list;
+	struct widget_instance *focused = held ? list->focused_child : NULL;
+	struct widget_instance *row;
+
+	if (!held)
+		list->focused_child = NULL;
+	for (row = list->child; row; row = row->next)
+	{
+		short row_index = list_detail_row_index(kind, row);
+
+		if (row_index != NONE)
+			row->animation.current_frame_index = row->visible && list_detail_row_chosen(kind, row_index) ? 1 : 0;
+	}
+	if (!held || (focused && focused->visible && !focused->disabled))
+		return;
+	for (row = list->child; row; row = row->next)
+	{
+		if (list_detail_row_index(kind, row) == 0 && row->visible)
+		{
+			list_detail_focus_row(kind, list, 0);
+			return;
+		}
+	}
+}
+
+/* the tab the kind's setting names, else the first */
+static short list_detail_tab(struct list_detail_kind const *kind)
+{
+	char const *value = config_string(kind->tab_setting);
+	short tab;
+
+	for (tab = 0; value && tab < kind->tab_count; tab++)
+		if (!strcmp(value, kind->tab_values[tab]))
+			return tab;
+	return 0;
+}
+
+/* The tabs drawn: the chip row bound to the kind's state, the setting's tab selected, each tab with its count. */
+static void list_detail_tabs_update(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	struct widget_instance *chips = list_detail_tabs(kind, list);
+	int counts[HALO_UI_CHIP_TABS + HALO_UI_CHIP_ACTIONS];
+	short index;
+
+	if (!chips)
+		return;
+	kind->chips->group[0].selected = list_detail_tab(kind);
+	/* (the generator left the caption room for a count no larger than this, whatever the kind can hold) */
+	for (index = 0; index < NUMBEROF(counts); index++)
+		counts[index] = index < kind->tab_count ? MIN(kind->state->tab_counts[index], HALO_UI_CHIP_COUNT_MAX) : NONE;
+	chip_row_update(chips, kind->chips, kind->chip_owner, counts);
+}
+
+/* the whole focus (through the list's parents) on the chosen entry's row */
+static void list_detail_chosen_focus(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	list_detail_focus_row(kind, list,
+		(short)PIN(kind->state->chosen - kind->state->first, 0, list_detail_rows(kind, list) - 1));
+	focus_chain(list->focused_child);
+}
+
+/* Before a button posted to the list: a row must have the focus even if the player moved to the tabs or the legend meanwhile. */
+static void list_detail_ready_focus(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	if (list->focused_child)
+		focus_chain(list->focused_child);
+	else
+		list_detail_chosen_focus(kind, list);
+}
+
+/* A tab chosen (the kind's chip row says so already): its value is written, and the list starts again from its first
+entry. */
+static void list_detail_tab_chosen(struct list_detail_kind const *kind, struct widget_instance *row, int tab)
+{
+	struct widget_instance *list = list_detail_list(kind, row);
+
+	config_write(kind->tab_setting, kind->tab_values[PIN(tab, 0, kind->tab_count - 1)]);
+	kind->state->first = kind->state->chosen = 0;
+	kind->state->count = kind->read();
+	if (list)
+	{
+		/* (the kind's read may have kept its chosen entry: its row then, else the first) */
+		list_detail_focus_row(kind, list,
+			(short)PIN(kind->state->chosen - kind->state->first, 0, MAX(0, list_detail_rows(kind, list) - 1)));
+		list_detail_tabs_update(kind, list);
+	}
+}
+
+/* Down from the tabs: the chosen entry's row; with no entries the list cannot hold the focus. */
+static boolean list_detail_content_focus(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	if (!list || !kind->state->count)
+		return FALSE;
+	list_detail_chosen_focus(kind, list);
+	return TRUE;
+}
+
+/* Left from the detail panel: the chosen entry's row, else (an empty list) the tabs. */
+static boolean list_detail_detail_left(struct list_detail_kind const *kind, struct widget_instance *widget)
+{
+	struct widget_instance *chips = list_detail_tabs(kind, widget);
+
+	if (!list_detail_content_focus(kind, list_detail_list(kind, widget)) && chips)
+		chip_row_enter(chips);
+	return TRUE;
+}
+
+/* Up and down in the list: the focus moves between rows, the window scrolls at its ends, and up from the first entry
+reaches the first tab. */
+static boolean list_detail_rows_navigation(struct list_detail_kind const *kind, struct widget_instance *widget, boolean down)
+{
+	struct list_detail_state *state = kind->state;
+	struct widget_instance *list = list_detail_list(kind, widget);
+	short row = list ? list_detail_row_index(kind, list->focused_child) : NONE;
+	short rows = list ? list_detail_rows(kind, list) : 0;
+
+	if (!list)
+		return TRUE;
+	if (!down && (row <= 0 || !state->count))
+	{
+		if (state->first > 0)
+			state->first--;
+		else
+			chip_row_up(list);
+	}
+	else if (down && (row == rows - 1 || row + state->first + 1 >= state->count))
+	{
+		if (state->first + rows < state->count)
+			state->first++;
+	}
+	else
+		list_detail_focus_row(kind, list, (short)PIN(row + (down ? 1 : -1), 0, rows - 1));
+	state->chosen = (short)(state->first + MAX(0, list_detail_row_index(kind, list->focused_child)));
+	return TRUE;
+}
+
+/* Left and right in the list (a row has no left or right of its own): the tab before or after the selected one is
+selected as A on it would (halo_ui_chip_select), around the ends as the chip row's own focus goes, and the focus stays
+in the list on the row it was on. The entry chosen is the one at the same place in the new tab's list, or its last where
+the list is shorter; a tab with nothing leaves the focus on that tab, as an empty list does everywhere. */
+static boolean list_detail_rows_tab_step(struct list_detail_kind const *kind, struct widget_instance *widget, boolean next)
+{
+	struct list_detail_state *state = kind->state;
+	struct widget_instance *list = list_detail_list(kind, widget);
+	struct widget_instance *chips = list_detail_tabs(kind, widget);
+	short first = state->first, chosen = state->chosen;
+	short tab, rows;
+
+	if (!list || kind->tab_count < 2)
+		return TRUE;
+	kind->chips->group[0].selected = list_detail_tab(kind);
+	tab = (short)((kind->chips->group[0].selected + (next ? 1 : kind->tab_count - 1)) % kind->tab_count);
+	if (!halo_ui_chip_select(kind->chips, 0, tab))
+		return TRUE;
+	config_write(kind->tab_setting, kind->tab_values[tab]);
+	rows = list_detail_rows(kind, list);
+	state->count = kind->read();
+	/* (the kind's read may have chosen an entry of its own: the place in the list is what is kept here) */
+	state->chosen = (short)PIN(chosen, 0, MAX(0, state->count - 1));
+	state->first = (short)PIN(first, MAX(0, state->chosen - (rows - 1)), MIN(state->chosen, MAX(0, state->count - rows)));
+	list_detail_tabs_update(kind, list);
+	if (state->count)
+		list_detail_focus_row(kind, list, (short)(state->chosen - state->first));
+	else if (chips)
+		chip_row_enter(chips);
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+	return TRUE;
+}
+
+/* The first entry found takes the focus. The row takes it through its parents too, unless the player already moved to the
+tabs: setting only the list's child leaves the panel the screen starts on (the detail) the real focus, which no Down leaves,
+and list_detail_focus clears the row again. */
+static void list_detail_first_focus(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	list_detail_focus_row(kind, list, 0);
+	if (list->parent->focused_child != list_detail_tabs(kind, list))
+		focus_chain(list->focused_child);
+}
+
+/* The window's rows: one shown for each entry it reaches, its cells filled by the kind. */
+static void list_detail_rows_fill(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	struct widget_instance *row;
+
+	for (row = list->child; row; row = row->next)
+	{
+		short index = list_detail_row_index(kind, row);
+
+		if (index == NONE)
+			continue;
+		index = (short)(index + kind->state->first);
+		row->visible = index < kind->state->count;
+		if (row->visible)
+			kind->row_fill(row, index);
+	}
+}
+
+/* The list read again, with its window and its chosen entry kept inside it (the focused row's entry is the chosen one), and
+the rows filled. */
+static void list_detail_window_update(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	struct list_detail_state *state = kind->state;
+	short focused = list_detail_row_index(kind, list->focused_child);
+	short rows = list_detail_rows(kind, list);
+
+	state->count = kind->read();
+	state->first = (short)PIN(state->first, 0, MAX(0, state->count - rows));
+	if (focused != NONE)
+		state->chosen = (short)(state->first + focused);
+	state->chosen = (short)PIN(state->chosen, 0, MAX(0, state->count - 1));
+	list_detail_rows_fill(kind, list);
+}
+
+/* The one outline of the panel joined to a row of the window. `names` are the screen's outlines as the generator declares
+them (menu_geometry.h): one for each of the window's `rows`, then the panel's alone, which shows for any other row (NONE). */
+static void list_detail_joint_show(struct widget_instance *screen, char const *const *names, short rows, short row)
+{
+	short index;
+
+	if (row < 0 || row >= rows)
+		row = rows;
+	for (index = 0; index <= rows; index++)
+		visible_set(named(screen, names[index], 0), index == row);
+}
+
+/* Everything beside the rows, once they are filled: the detail panel and its joint to the chosen row, the bar, the tabs,
+and the list's focus. */
+static void list_detail_panels_update(struct list_detail_kind const *kind, struct widget_instance *list,
+	wchar_t const *status)
+{
+	struct list_detail_state const *state = kind->state;
+
+	list_detail_joint_show(screen_of(list), kind->joint_names, kind->row_count,
+		state->chosen >= 0 && state->chosen < state->count ? (short)(state->chosen - state->first) : NONE);
+	kind->detail(list, status);
+	kind->bar(list);
+	list_detail_tabs_update(kind, list);
+	list_detail_focus(kind, list);
+}
+
+/* A new browsing session: nothing found, the window at the top, nothing chosen or hidden, no tab counted. */
+static void list_detail_reset(struct list_detail_kind const *kind)
+{
+	memset(kind->state, 0, sizeof(*kind->state));
+}
+
+/* Whether the kind draws this row of its list dimmed: the entry the row shows decides. */
+static boolean list_detail_row_unavailable(struct list_detail_kind const *kind, struct widget_instance *row)
+{
+	short index = list_detail_row_index(kind, row);
+
+	if (index == NONE)
+		return FALSE;
+	index = (short)(index + kind->state->first);
+	return index >= 0 && index < kind->state->count && kind->row_unavailable(index);
+}
+
+/* A on the widget, or a dialog's confirm: the kind opens the entry on the widget's row, else the chosen one. */
+static boolean list_detail_open(struct list_detail_kind const *kind, struct widget_instance *widget, short controller,
+	boolean *widget_deleted, boolean confirmed)
+{
+	return kind->open(widget, controller, list_detail_row_index(kind, widget), widget_deleted, confirmed);
+}
+
+/* Whether a child of the kind's list can take focus (once visible): its rows, its tabs and its detail panel, never a title
+or a status line. */
+static boolean list_detail_item_usable(struct list_detail_kind const *kind, struct widget_instance *child)
+{
+	return list_detail_row_index(kind, child) != NONE || chip_row_is(child) || meta_of(child)->panel == HALO_MENU_PANEL_DETAIL;
+}
+
+/* The screen opened: only the list's usable children take focus, and the focus goes where the kind's state says. */
+static void list_detail_initialize(struct list_detail_kind const *kind, struct widget_instance *screen)
+{
+	struct widget_instance *list = named(screen, kind->list_name, 0);
+	struct widget_instance *child;
+
+	if (!list)
+		return;
+	for (child = list->child; child; child = child->next)
+		child->disabled = !list_detail_item_usable(kind, child);
+	list_detail_focus(kind, list);
+}
+
+/* Each frame: the list read again and its rows filled, the first entry found given the focus, the kind's own work, then
+the panels with the kind's status line. */
+static void list_detail_update(struct list_detail_kind const *kind, struct widget_instance *list)
+{
+	wchar_t status[ROW_TEXT_LENGTH * 2];
+	struct list_detail_state *state = kind->state;
+
+	list_detail_window_update(kind, list);
+	/* (the first entry found takes the focus from the buttons, which had it while there were none) */
+	if (state->count && !state->shown)
+	{
+		state->shown = TRUE;
+		if (named(list, kind->row_names[0], 0))
+		{
+			list_detail_first_focus(kind, list);
+			state->chosen = state->first;
+		}
+	}
+	if (kind->tick)
+		kind->tick(list);
+	status[0] = 0;
+	kind->status(status, NUMBEROF(status));
+	status[NUMBEROF(status) - 1] = 0;
+	list_detail_panels_update(kind, list, status);
+}
+/* probe-region-end: list_detail_component */
+
+static struct list_detail_state browser_list;
+
+static short browser_games_reread(void);
+static void browser_row_fill(struct widget_instance *row, short index);
+static boolean browser_row_blocked(short index);
+static void browser_c_detail_update(struct widget_instance *list, wchar_t const *status);
+static void browser_bar_update(struct widget_instance *list);
+static void lobby_browser_tick(struct widget_instance *list);
+static void lobby_browser_status(wchar_t *text, short size);
+static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row,
+	boolean *widget_deleted, boolean confirmed);
+
+static char const *const browser_row_names[] = { MENU_BROWSER_ROWS };
+static char const *const browser_joint_names[] = { MENU_BROWSER_JOINTS };
+/* probe-region: browser_tabs */
+static char const *const browser_tab_values[] = { MENU_BROWSER_FILTER_GAMES_VALUES };
+/* probe-region-end: browser_tabs */
+
+/* probe-region: list_detail_kinds */
+static struct list_detail_kind const *list_detail_kind_of(struct widget_instance *widget);
+
+/* A kind's tabs answer through the kind on their screen. */
+static void list_detail_chip_chosen(struct widget_instance *row, int group, int tab)
+{
+	struct list_detail_kind const *kind = list_detail_kind_of(row);
+
+	(void)group;
+	if (kind)
+		list_detail_tab_chosen(kind, row, tab);
+}
+
+static boolean list_detail_chip_content_focus(struct widget_instance *row, struct widget_instance *list)
+{
+	struct list_detail_kind const *kind = list_detail_kind_of(row);
+
+	return kind && list_detail_content_focus(kind, list);
+}
+
+static struct chip_owner const list_detail_chip_owner = { list_detail_chip_chosen, list_detail_chip_content_focus };
+
+/* (one group of the type tabs, all enabled, and FILTER) */
+_Static_assert(NUMBEROF(browser_tab_values) <= LIST_DETAIL_MAXIMUM_TABS, "the browser has more tabs than a list holds");
+static struct halo_ui_chip_row browser_chip_state =
+	{ 1, { { NUMBEROF(browser_tab_values), 0, (1u << NUMBEROF(browser_tab_values)) - 1 } }, 1, 1u, -1, 0u };
+
+/* the server browser (layout C) */
+static struct list_detail_kind const browser_kind =
+{
+	.list_name = "join_game_items_list",
+	.row_names = browser_row_names,
+	.row_count = NUMBEROF(browser_row_names),
+	.joint_names = browser_joint_names,
+	.chips = &browser_chip_state,
+	.chip_owner = &list_detail_chip_owner,
+	.tab_setting = MENU_BROWSER_FILTER_GAMES_SETTING,
+	.tab_values = browser_tab_values,
+	.tab_count = NUMBEROF(browser_tab_values),
+	.state = &browser_list,
+	.read = browser_games_reread,
+	.row_fill = browser_row_fill,
+	.row_unavailable = browser_row_blocked,
+	.detail = browser_c_detail_update,
+	.bar = browser_bar_update,
+	.tick = lobby_browser_tick,
+	.status = lobby_browser_status,
+	.open = lobby_browser_select,
+};
+
+/* every list-and-detail screen */
+static struct list_detail_kind const *const list_detail_kinds[] = { &browser_kind };
+
+/* The kind whose list is on the widget's screen, else NULL: a screen holds at most one. */
+static struct list_detail_kind const *list_detail_kind_of(struct widget_instance *widget)
+{
+	struct widget_instance *screen = widget ? screen_of(widget) : NULL;
+	short index;
+
+	for (index = 0; screen && index < (short)NUMBEROF(list_detail_kinds); index++)
+		if (named(screen, list_detail_kinds[index]->list_name, 0))
+			return list_detail_kinds[index];
+	return NULL;
+}
+
+/* The kind whose list holds the widget as one of its declared rows, else NULL (cheap enough for every drawn widget: it
+reads only the widget's parent, not the screen). */
+static struct list_detail_kind const *list_detail_kind_row(struct widget_instance *widget)
+{
+	short index;
+
+	for (index = 0; widget && widget->parent && index < (short)NUMBEROF(list_detail_kinds); index++)
+		if (!strcmp(widget->parent->name, list_detail_kinds[index]->list_name) &&
+			list_detail_row_index(list_detail_kinds[index], widget) != NONE)
+			return list_detail_kinds[index];
+	return NULL;
+}
+
+/* The events every list-detail screen's rows and detail panel send (the generator's list_detail_layout), for the kind of the
+screen they are on: "port list detail detail left", "port list detail rows up" (down, left, right) and "port list detail rows
+select" (A or START on a row: the kind opens that row's entry) */
+#define LIST_DETAIL_EVENT "port list detail "
+
+static boolean list_detail_event(struct widget_instance *widget, char const *event, short controller, boolean *widget_deleted)
+{
+	struct list_detail_kind const *kind = list_detail_kind_of(widget);
+
+	if (!kind)
+		return FALSE;
+	if (!strcmp(event, "detail left"))
+		return list_detail_detail_left(kind, widget);
+	if (!strcmp(event, "rows up") || !strcmp(event, "rows down"))
+		return list_detail_rows_navigation(kind, widget, !strcmp(event, "rows down"));
+	if (!strcmp(event, "rows left") || !strcmp(event, "rows right"))
+		return list_detail_rows_tab_step(kind, widget, !strcmp(event, "rows right"));
+	if (!strcmp(event, "rows select"))
+		return list_detail_open(kind, widget, controller, widget_deleted, FALSE);
+	return FALSE;
+}
+/* probe-region-end: list_detail_kinds */
+
+/* a bar of buttons' focus, off one hidden: on its first one shown */
+static void focus_off_hidden(struct widget_instance *bar)
+{
+	struct widget_instance *button;
+
+	for (button = bar && bar->focused_child && !bar->focused_child->visible ? bar->child : NULL; button;
+		button = button->next)
+	{
+		if (button->visible)
+		{
+			focus_child(bar, button);
+			break;
+		}
+	}
+}
 
 /* probe-region: map tabs */
 static struct halo_ui_chip_row map_tabs;
@@ -5044,11 +5602,6 @@ static void map_tabs_map_chosen(short kind, short entry)
 }
 /* probe-region-end: map tabs */
 /* probe-region: browser panels */
-static struct widget_instance *browser_chips(struct widget_instance *widget)
-{
-	return chip_row_of(screen_of(widget));
-}
-
 /* the screen's panel of a role (halo_menu_meta.h's panel=), else NULL */
 static struct widget_instance *panel_of(struct widget_instance *widget, enum halo_menu_panel role)
 {
@@ -5066,66 +5619,6 @@ static struct widget_instance *panel_of(struct widget_instance *widget, enum hal
 }
 
 /* probe-region-end: browser panels */
-
-/* whether the browser's list's child can take focus (once visible) */
-static boolean browser_item_usable(struct widget_instance *child)
-{
-	return browser_row_index(child) != NONE || !strcmp(child->name, "join_game_button_bar") ||
-		chip_row_is(child) || meta_of(child)->panel == HALO_MENU_PANEL_DETAIL;
-}
-
-/* whether the row at this index of the window is the game chosen (defined with the browser's state, below) */
-static boolean browser_row_chosen(short row_index);
-
-/* the browser's focus, off what cannot have it (at the start, or a row whose
-game went): the first game, else the buttons (off those hidden) */
-static void browser_focus(struct widget_instance *list)
-{
-	char const *const choices[] = { "server_item_1", "join_game_button_bar" };
-	struct widget_instance *focused = list->focused_child;
-	struct widget_instance *row;
-	short index;
-
-	/* Layout C keeps selection in lobby_browser.chosen while focus is on another panel. */
-	if (browser_chips(list) && list->parent->focused_child != list)
-		list->focused_child = focused = NULL;
-
-	/* (the rows' backgrounds: the focused one's outlined frame. The engine
-	shows a list item's focus only on a bitmap of two frames, and theirs has
-	three: normal, focused, selected) */
-	for (row = list->child; row; row = row->next)
-	{
-		short row_index = browser_row_index(row);
-
-		if (row_index == NONE)
-			continue;
-		/* (layout C's rows are tabs: the game chosen stays joined to the detail panel, whoever has the focus) */
-		if (browser_chips(list))
-			row->animation.current_frame_index =
-				row->visible && browser_row_chosen(row_index) ? 1 : 0;
-		else
-			row->animation.current_frame_index = ui_widget_port_draws_focus(HALO_MENU_FOCUS_ROW, row == focused) ? 1 : 0;
-	}
-	if (browser_chips(list) && list->parent->focused_child != list)
-		return;
-
-	focus_off_hidden(named(list, "join_game_button_bar", 0));
-	if (focused && focused->visible && !focused->disabled)
-		return;
-	for (index = 0; index < NUMBEROF(choices); index++)
-	{
-		struct widget_instance *child;
-
-		for (child = list->child; child; child = child->next)
-		{
-			if (!strcmp(child->name, choices[index]) && child->visible)
-			{
-				focus_child(list, child);
-				return;
-			}
-		}
-	}
-}
 
 /* ui_widget_port_open replaces the browser. Keep its selection and browsing
 session until the warning returns through the normal widget history. */
@@ -5164,15 +5657,16 @@ static boolean browser_join_big_ask(struct widget_instance *widget, short contro
 /* the server browser's sorts (network.browser_sort) */
 enum
 {
-	_browser_sort_players,
-	_browser_sort_name,
-	_browser_sort_map,
-	_browser_sort_game,
+	_browser_sort_players = MENU_BROWSER_FILTER_SORT_PLAYERS,
+	_browser_sort_name = MENU_BROWSER_FILTER_SORT_NAME,
+	_browser_sort_map = MENU_BROWSER_FILTER_SORT_MAP,
+	_browser_sort_game = MENU_BROWSER_FILTER_SORT_GAME,
 	NUMBER_OF_BROWSER_SORTS
 };
 
-/* (each sort's setting value) */
-static char const *const browser_sort_values[NUMBER_OF_BROWSER_SORTS] = { "players", "name", "map", "game" };
+/* (each sort's setting value: menu_filters.h) */
+static char const *const browser_sort_values[] = { MENU_BROWSER_FILTER_SORT_VALUES };
+_Static_assert(NUMBEROF(browser_sort_values) == NUMBER_OF_BROWSER_SORTS, "a sort for every value of the SORT BY row");
 
 /* FILTERS was opened from the server browser, which keeps browsing until it comes back (its list is not
 cleared: lobby_browser_end) */
@@ -5182,72 +5676,43 @@ static boolean browser_filters_returning;
 /* the chips' focus (back from the filters screen) */
 static void browser_filters_focus(struct widget_instance *list)
 {
-	if (list && browser_chips(list))
-		focus_chain(browser_chips(list));
+	if (list && list_detail_tabs(&browser_kind, list))
+		focus_chain(list_detail_tabs(&browser_kind, list));
 }
 
 /* (the server browser's: below) */
 static void lobby_browser_begin(void);
-static void lobby_browser_update(struct widget_instance *list);
-static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row,
-	boolean *widget_deleted, boolean confirmed);
 
 /* "gamespy screen init": the mode's title and parts; the games' client */
 static boolean browser_initialize(struct widget_instance *screen, struct event_record *event,
 	boolean *widget_deleted)
 {
-	char const *title = multiplayer.mode == _multiplayer_mode_lan ? "header_lan" :
-		multiplayer.mode == _multiplayer_mode_direct_link ? "header_direct_link" : "header_server_browser";
-	char const *const titles[] = { "header_internet", "header_lan", "header_direct_link", "header_server_browser" };
+	/* (the disc's mode titles this screen no longer shows: it is only the server browser) */
+	char const *const retired_titles[] = { "header_internet", "header_lan", "header_direct_link" };
 	char const *const unused[] = { "op_browser_mode", "join_game_button_update" };
 	short index;
 
-	/* System invites can open the shared browser path from any screen. Only internet listings use layout C. */
-	if (multiplayer.mode != _multiplayer_mode_server_browser && browser_chips(screen))
-		return ui_widget_port_open(screen,
-			"pc\\xbox\\main_menu\\multiplayer_type_select\\join_game_legacy\\join_game_screen", widget_deleted);
 	server_browser_initialize(screen);
-	for (index = 0; index < NUMBEROF(titles); index++)
-		visible_set(named(screen, titles[index], 0), !strcmp(titles[index], title));
+	for (index = 0; index < NUMBEROF(retired_titles); index++)
+		visible_set(named(screen, retired_titles[index], 0), FALSE);
+	visible_set(named(screen, "header_server_browser", 0), TRUE);
 	for (index = 0; index < NUMBEROF(unused); index++)
 		visible_set(named(screen, unused[index], 0), FALSE);
-	visible_set(named(screen, "button_clipboard", 0), multiplayer.mode == _multiplayer_mode_direct_link);
-	{
-		struct widget_instance *list = named(screen, "join_game_items_list", 0);
-		struct widget_instance *child;
-
-		/* (only the games' rows and the buttons take focus: not the titles, nor the ticker) */
-		for (child = list ? list->child : NULL; child; child = child->next)
-			child->disabled = !browser_item_usable(child);
-		/* (the legacy table's column titles sort nothing: none of them takes focus or a click) */
-		{
-			struct widget_instance *headers = named(screen, "join_game_header", 0);
-
-			for (child = headers ? headers->child : NULL; child; child = child->next)
-				child->disabled = TRUE;
-		}
-		if (list)
-			browser_focus(list);
-	}
-	visible_set(named(screen, "scroll_up_button", 0), FALSE);
-	visible_set(named(screen, "scroll_down_button", 0), FALSE);
+	list_detail_initialize(&browser_kind, screen);
 	if (named(screen, "button_refresh_create_inter", 0))
 		focus_chain(named(screen, "button_refresh_create_inter", 0));
 	/* (back from FILTERS: the same browsing session, its list kept, and the focus on FILTERS again) */
 	if (browser_filters_returning)
 	{
 		browser_filters_returning = FALSE;
-		browser_filters_focus(named(screen, "join_game_items_list", 0));
+		browser_filters_focus(named(screen, browser_kind.list_name, 0));
 		return ui_widget_port_browse(screen, event, widget_deleted);
 	}
 	if (!browser_join_big.returning)
-	{
 		browser_join_big.active = FALSE;
-		multiplayer.game_chosen = 0;
-	}
 	/* (the server browser's games are internet play's listings; joining
 	one reaches its host, whose game the client then finds as Direct Link's) */
-	if (multiplayer.mode == _multiplayer_mode_server_browser && !browser_join_big.returning)
+	if (!browser_join_big.returning)
 		lobby_browser_begin();
 	return ui_widget_port_browse(screen, event, widget_deleted);
 }
@@ -5261,6 +5726,8 @@ static wchar_t const *game_type_name(long engine_type)
 
 static unsigned advertised_kind(struct advertised_game *game)
 {
+	if (prejoin_fake_game(game))
+		return 0;
 	return network_game_client_advertised_game_kind(global_network_game_client_get(), game);
 }
 
@@ -5329,11 +5796,6 @@ static void map_display_name(char const *map_name, wchar_t *text)
 	text[index] = 0;
 }
 
-static void game_map_name(struct advertised_game const *game, wchar_t *text)
-{
-	map_display_name(game->map_name, text);
-}
-
 /* ---- Join Game > Server Browser: internet play's public games (their
 hosts' listings, p2p_lobby.c). Joining one joins its invite (as Direct
 Link's PASTE LINK); once its host is reached its game is among the client's,
@@ -5350,11 +5812,6 @@ join that failed */
 static struct
 {
 	struct p2p_listing games[LOBBY_BROWSER_GAMES];
-	/* the games found, the first on the rows, the one last focused (Join's); and those FILTERS hid */
-	short count, first, chosen, hidden;
-	short chip_counts[3];
-	/* whether it has shown a game (the first has the focus) */
-	boolean shown;
 	unsigned long begin_time;
 	/* a game being joined: its host, its name, since when, the controller
 	that asked; ready: its game reached (the A press posted) */
@@ -5364,6 +5821,9 @@ static struct
 	boolean from_delta;
 	unsigned char identifier[6];
 	char name[P2P_LISTING_NAME_SIZE + 1];
+	/* its players, as Delta's list names them (roster_count 0: none known) */
+	short roster_count;
+	struct p2p_roster_player roster[P2P_LISTING_MAXIMUM_ROSTER];
 	unsigned long join_time;
 	short controller;
 	/* when the press was posted (again if it was lost) */
@@ -5378,46 +5838,39 @@ static struct
 	boolean password_joined;
 } lobby_browser;
 
-static boolean browser_row_chosen(short row_index)
-{
-	return row_index + lobby_browser.first == lobby_browser.chosen;
-}
-
 static boolean browser_listing_blocked(struct p2p_listing const *game);
 
-/* Called by ui_widget.c for a row's text. Keep unavailable rows focusable
-so their version or unsupported-mode reason remains visible in the ticker. */
-boolean ui_widget_port_browser_row_unavailable(struct widget_instance *widget)
+static boolean browser_row_blocked(short index)
 {
-	short index;
+	return browser_listing_blocked(&lobby_browser.games[index]);
+}
 
+/* Called by ui_widget.c for a row's text: whether the row is drawn dimmed. Unavailable rows stay focusable, so a
+list-and-detail row keeps its reason (another version, a mode this device cannot play) in the detail panel. */
+boolean ui_widget_port_row_unavailable(struct widget_instance *widget)
+{
 	for (; widget; widget = widget->parent)
 	{
+		struct list_detail_kind const *kind = list_detail_kind_row(widget);
+
 		if (internet_item_off(widget) || split_item_off(widget))
 			return TRUE;
-		if (!widget->parent || strcmp(widget->parent->name, "join_game_items_list"))
-			continue;
-		index = browser_row_index(widget);
-		if (index == NONE)
-			return FALSE;
-		if (multiplayer.mode == _multiplayer_mode_server_browser)
-		{
-			index = (short)(index + lobby_browser.first);
-			return index >= 0 && index < lobby_browser.count && browser_listing_blocked(&lobby_browser.games[index]);
-		}
-		return index >= 0 && index < multiplayer.game_count &&
-			!network_game_client_advertised_game_compatible(global_network_game_client_get(),
-				multiplayer.games[index], FALSE);
+		if (kind)
+			return list_detail_row_unavailable(kind, widget);
 	}
 	return FALSE;
 }
 
+/* Called by ui_widget.c for a tap or a click on a list row: whether it is a list-and-detail kind's row, which a first
+tap selects (the detail panel shows its entry) and a tap on the selected row opens. */
+boolean ui_widget_port_selection_row(struct widget_instance *widget)
+{
+	return list_detail_kind_row(widget) != NULL;
+}
+
 static void lobby_browser_begin(void)
 {
-	lobby_browser.count = 0;
-	lobby_browser.first = 0;
-	lobby_browser.chosen = 0;
-	lobby_browser.shown = FALSE;
+	list_detail_reset(&browser_kind);
 	/* (going on with the join the password screen began) */
 	lobby_browser.joining = lobby_browser.password_joined;
 	lobby_browser.ready = FALSE;
@@ -5489,7 +5942,7 @@ static short lobby_browser_valid_games(struct p2p_listing *games, short count)
 
 static short browser_sort(void)
 {
-	char const *value = config_string("network.browser_sort");
+	char const *value = config_string(MENU_BROWSER_FILTER_SORT_SETTING);
 	short index;
 
 	for (index = 0; value && index < NUMBER_OF_BROWSER_SORTS; index++)
@@ -5607,12 +6060,12 @@ static boolean browser_listing_can_join(struct p2p_listing const *game)
 
 static boolean browser_listing_other_filters(struct p2p_listing const *game)
 {
-	if (!config_boolean("network.browser_show_full") &&
+	if (!config_boolean(MENU_BROWSER_FILTER_FULL_SETTING) &&
 		(!game->open || (game->maximum_player_count && game->player_count >= game->maximum_player_count)))
 		return FALSE;
-	if (!config_boolean("network.browser_show_locked") && game->locked)
+	if (!config_boolean(MENU_BROWSER_FILTER_LOCKED_SETTING) && game->locked)
 		return FALSE;
-	if (!config_boolean("network.browser_show_unjoinable") && !browser_listing_can_join(game))
+	if (!config_boolean(MENU_BROWSER_FILTER_UNJOINABLE_SETTING) && !browser_listing_can_join(game))
 		return FALSE;
 	return TRUE;
 }
@@ -5620,10 +6073,11 @@ static boolean browser_listing_other_filters(struct p2p_listing const *game)
 /* whether the selected type chip (All, Multiplayer, Co-op) includes the game */
 static boolean browser_listing_in_chip(struct p2p_listing const *game)
 {
-	char const *games = config_string("network.browser_games");
+	char const *games = config_string(MENU_BROWSER_FILTER_GAMES_SETTING);
 
-	return (!games || strcmp(games, "coop") || browser_listing_cooperative(game)) &&
-		(!games || strcmp(games, "multiplayer") || !browser_listing_cooperative(game));
+	return (!games || strcmp(games, browser_tab_values[MENU_BROWSER_FILTER_GAMES_COOP]) || browser_listing_cooperative(game)) &&
+		(!games || strcmp(games, browser_tab_values[MENU_BROWSER_FILTER_GAMES_MULTIPLAYER]) ||
+			!browser_listing_cooperative(game));
 }
 
 static boolean browser_listing_shown(struct p2p_listing const *game)
@@ -5676,13 +6130,14 @@ static short browser_filter_and_sort(struct p2p_listing *games, short count, sho
 {
 	short read, written = 0, in_chip = 0;
 
-	memset(lobby_browser.chip_counts, 0, sizeof(lobby_browser.chip_counts));
+	memset(browser_list.tab_counts, 0, sizeof(browser_list.tab_counts));
 	for (read = 0; read < count; read++)
 	{
 		if (browser_listing_other_filters(&games[read]))
 		{
-			lobby_browser.chip_counts[0]++;
-			lobby_browser.chip_counts[browser_listing_cooperative(&games[read]) ? 2 : 1]++;
+			browser_list.tab_counts[MENU_BROWSER_FILTER_GAMES_ALL]++;
+			browser_list.tab_counts[browser_listing_cooperative(&games[read]) ? MENU_BROWSER_FILTER_GAMES_COOP
+				: MENU_BROWSER_FILTER_GAMES_MULTIPLAYER]++;
 		}
 		if (browser_listing_in_chip(&games[read]))
 			in_chip++;
@@ -5720,18 +6175,14 @@ static short browser_filter_and_sort(struct p2p_listing *games, short count, sho
 	return written;
 }
 
-/* whether development-only switches apply: the host's build says so (HALO_DEVELOPMENT_HOOKS, off in App Store
-packages; the guest is not compiled with it) */
-#ifdef HALO_ILP32
-extern int host_development_hooks(void);
-#else
-static int host_development_hooks(void)
-{
-	char const *value = getenv("HALO_DEVELOPMENT_HOOKS");
-
-	return value && !strcmp(value, "1");
-}
-#endif
+/* the Delta List rosters two fake games carry, so the pre-join lobby can be screenshot with known players */
+static struct p2p_roster_player const browser_fake_free_for_all[] = {
+	{ -1, "Toasted" }, { -1, "Kestrel" }, { -1, "Mongoose" }, { -1, "Halcyon" }, { -1, "Brightwing" },
+	{ -1, "Sgt Johnson" }, { -1, "Noble Six" }, { -1, "Wraithbane" }, { -1, "Foehammer" },
+};
+static struct p2p_roster_player const browser_fake_teams[] = {
+	{ 0, "Beaver" }, { 1, "Creekside" }, { 0, "Kingpin" },
+};
 
 /* debug.browser_fake_games: a fixed list in place of the live one, so the browser's sort, filters and empty
 result can be screenshot the same each time. Development builds only (host_development_hooks). */
@@ -5745,6 +6196,9 @@ static short browser_fake_games(struct p2p_listing *games)
 		unsigned char kind;
 		/* (a map by name in place of the stock one its place gives) */
 		char const *map;
+		/* (the Delta List's roster, when the game has one) */
+		struct p2p_roster_player const *roster;
+		unsigned char roster_count;
 	} const fakes[] = {
 		{ "Spartan Wars", "Ranked TS", "na-east", 13, 128, 2, 1, 0, 1, 1, 0 },
 		{ "24/7 Campaign", "Co-op", "", 16, 16, 0, 1, 1, 0, 0, 0 },
@@ -5753,12 +6207,14 @@ static short browser_fake_games(struct p2p_listing *games)
 		{ "MLG TS 2v2 US1", "MLG 2v2", "na-east", 0, 4, 2, 1, 0, 1, 1, 0 },
 		{ "OpenCE CTF", "CTF", "eu", 6, 127, 1, 1, 0, 1, 1, 0 },
 		{ "OpenCE Mix", "Oddball", "eu", 2, 127, 3, 1, 0, 1, 1, 0 },
-		{ "Friday Night Halo", "Slayer", "", 7, 16, 2, 1, 1, 0, 0, 0 },
-		{ "Toasted's Curse", "Slayer", "na-west", 9, 12, 2, 1, 0, 0, 0, 0 },
+		{ "Friday Nights", "Slayer", "", 7, 16, 2, 1, 1, 0, 0, 0 },
+		{ "Toasted's Curse", "Slayer", "na-west", 9, 12, 2, 1, 0, 0, 0, 0, 0, NULL,
+			browser_fake_free_for_all, NUMBEROF(browser_fake_free_for_all) },
 		{ "Urdatorn Hejlaa", "Slayer", "", 1, 16, 2, 1, 1, 0, 0, 0 },
-		{ "Beaver Creek Kings", "King", "", 3, 8, 4, 1, 0, 0, 0, 0 },
-		{ "Halo Night (v42)", "Slayer", "", 5, 16, 2, 1, 0, 0, 0, 42 },
-		{ "Pillar of Autumn", "Co-op", "", 4, 4, 0, 1, 0, 0, 0, 0 },
+		{ "Beaver Kings", "King", "", 3, 8, 4, 1, 0, 0, 0, 0, 0, NULL,
+			browser_fake_teams, NUMBEROF(browser_fake_teams) },
+		{ "Halo Night v42", "Slayer", "", 5, 16, 2, 1, 0, 0, 0, 42 },
+		{ "Autumn Co-op", "Co-op", "", 4, 4, 0, 1, 0, 0, 0, 0 },
 		{ "Race Day", "Race", "eu", 0, 16, 5, 1, 0, 1, 1, 0 },
 		/* (last, so the others keep their stock maps: a kind this build does not play, on a version it joins) */
 		{ "!! [AU] GUN GAM", "Team Slayer", "au", 6, 16, 2, 1, 0, 0, 0, 0, 3 },
@@ -5793,6 +6249,10 @@ static short browser_fake_games(struct p2p_listing *games)
 		fake->network_version = fakes[index].version ? fakes[index].version : HALO_PORT_NETWORK_VERSION;
 		fake->kind = fakes[index].kind;
 		fake->ping = -1;
+		fake->roster_count = (unsigned char)MIN(fakes[index].roster_count, P2P_LISTING_MAXIMUM_ROSTER);
+		if (fake->roster_count)
+			memcpy(fake->roster, fakes[index].roster, fake->roster_count * sizeof(fake->roster[0]));
+		fake->roster_known = fake->roster_count > 0;
 	}
 	return index;
 }
@@ -5824,7 +6284,12 @@ static short lobby_browser_games_read(struct p2p_listing *games)
 		fake->open = TRUE;
 		fake->ping = 40;
 	}
-	return browser_filter_and_sort(games, count, &lobby_browser.hidden);
+	return browser_filter_and_sort(games, count, &browser_list.hidden);
+}
+
+static short browser_games_reread(void)
+{
+	return lobby_browser_games_read(lobby_browser.games);
 }
 
 /* the game being joined, once its host is reached (the client's game from
@@ -5846,74 +6311,13 @@ static struct advertised_game *lobby_browser_joined_game(void)
 	return NULL;
 }
 
-/* the focus on a game's row (0 to BROWSER_ROWS - 1) */
-static void lobby_browser_focus_row(struct widget_instance *list, short row)
-{
-	struct widget_instance *child;
-	char name[16];
-
-	sprintf(name, "server_item_%d", row + 1);
-	for (child = list->child; child; child = child->next)
-	{
-		if (!strcmp(child->name, name))
-		{
-			focus_child(list, child);
-			return;
-		}
-	}
-}
-
-/* the games' rows the browser has (the PC version's 15, the Xbox look's 9),
-which it scrolls a window of */
-static short lobby_browser_rows(struct widget_instance *list)
-{
-	struct widget_instance *row;
-	short rows = 0;
-
-	for (row = list->child; row; row = row->next)
-		rows += browser_row_index(row) != NONE;
-	return (short)PIN(rows, 1, BROWSER_ROWS);
-}
-
 static void browser_name_set(struct widget_instance *cell, wchar_t *text)
 {
 	ui_widget_port_text_ellipsize(cell, text, ROW_TEXT_LENGTH);
 	text_set(cell, text);
 }
 
-/* Layout C uses the same listing and joining paths as the PC table. The chip row's type tabs, left to right, and
-the setting each chooses. */
-/* probe-region: browser tabs */
-static char const *const browser_chip_values[] = { "all", "multiplayer", "coop" };
-#define BROWSER_CHIP_MAX_COUNT 999   /* the most a type tab's count shows (menu_geometry.py measures its width with it) */
-
 static void lobby_map_show(struct widget_instance *description, char const *map_name);
-static boolean browser_chip_content_focus(struct widget_instance *row, struct widget_instance *list);
-static void browser_chip_chosen(struct widget_instance *row, int group, int tab);
-
-static struct chip_owner const browser_chip_owner = { browser_chip_chosen, browser_chip_content_focus };
-/* (one group of the three type tabs, all enabled, and FILTER) */
-static struct halo_ui_chip_row browser_chip_state = { 1, { { 3, 0, 7u } }, 1, 1u, -1, 0u };
-
-static void browser_c_controls_update(struct widget_instance *list)
-{
-	struct widget_instance *chips = browser_chips(list);
-	char const *games = config_string("network.browser_games");
-	int counts[4];
-	short index;
-
-	if (!chips)
-		return;
-	for (index = 0; index < NUMBEROF(browser_chip_values); index++)
-	{
-		if (games && !strcmp(games, browser_chip_values[index]))
-			browser_chip_state.group[0].selected = index;
-		counts[index] = MIN(lobby_browser.chip_counts[index], BROWSER_CHIP_MAX_COUNT);
-	}
-	counts[3] = NONE;
-	chip_row_update(chips, &browser_chip_state, &browser_chip_owner, counts);
-}
-/* probe-region-end: browser tabs */
 
 /* The frame rate the device's profile targets in a variable workload, which is what multiplayer and online
 co-op run in, with the player's own display.frame_rate winning as it would in that game. "display" means one
@@ -5949,25 +6353,6 @@ static void browser_detail_gametype_set(struct widget_instance *detail, short fr
 		picture->animation.current_frame_index = frame;
 }
 
-/* The chosen game's tab and the detail panel are one outline: one of the "joint" widgets (a visible row's, or the
-panel alone) is shown and the others hidden. */
-static void browser_joint_show(struct widget_instance *screen, short row)
-{
-	short index;
-	char name[32];
-
-	if (row < 0 || row >= MENU_BROWSER_ROWS)
-		row = MENU_BROWSER_ROWS;
-	for (index = 0; index <= MENU_BROWSER_ROWS; index++)
-	{
-		if (index == MENU_BROWSER_ROWS)
-			snprintf(name, sizeof(name), "browser_joint_none");
-		else
-			snprintf(name, sizeof(name), "browser_joint_%d", index);
-		visible_set(named(screen, name, 0), index == row);
-	}
-}
-
 /* a listing's second line, in its row and in its detail panel alike: its type, then its map */
 static void browser_listing_subtitle(struct p2p_listing const *game, wchar_t *text, short size)
 {
@@ -5985,11 +6370,10 @@ static void browser_c_detail_update(struct widget_instance *list, wchar_t const 
 	struct p2p_listing const *game;
 	wchar_t text[ROW_TEXT_LENGTH * 2], region[32];
 	wchar_t const *host = L"";
-	boolean present = lobby_browser.chosen >= 0 && lobby_browser.chosen < lobby_browser.count;
+	boolean present = browser_list.chosen >= 0 && browser_list.chosen < browser_list.count;
 
 	if (!detail)
 		return;
-	browser_joint_show(screen, present ? lobby_browser.chosen - lobby_browser.first : NONE);
 	/* This color-preserving wrapper is display-only, not a column-list pointer target. */
 	child = named(detail, "browser_detail_content", 0);
 	if (child)
@@ -6005,7 +6389,7 @@ static void browser_c_detail_update(struct widget_instance *list, wchar_t const 
 	/* (the connect line is the joining game's alone: another game chosen meanwhile shows its own details) */
 	{
 		boolean joining_chosen = present && lobby_browser.joining &&
-			!memcmp(lobby_browser.games[lobby_browser.chosen].identifier, lobby_browser.identifier,
+			!memcmp(lobby_browser.games[browser_list.chosen].identifier, lobby_browser.identifier,
 				sizeof(lobby_browser.identifier));
 		wchar_t name[P2P_LISTING_NAME_SIZE + 1];
 
@@ -6033,10 +6417,9 @@ static void browser_c_detail_update(struct widget_instance *list, wchar_t const 
 		visible_set(named(detail, "browser_detail_equipment", 0), FALSE);
 		visible_set(named(detail, "browser_host_label", 0), TRUE);
 		visible_set(named(detail, "browser_detail_host", 0), TRUE);
-		ui_widget_port_bar_dim(screen, _gamepad_analog_button_a, TRUE);
 		return;
 	}
-	game = &lobby_browser.games[lobby_browser.chosen];
+	game = &lobby_browser.games[browser_list.chosen];
 	lobby_map_show(detail, game->map);
 	/* (the name and the gametype line are drawn over the scrim along the picture's foot: it goes with them) */
 	visible_set(named(detail, "browser_detail_scrim", 0), TRUE);
@@ -6095,95 +6478,39 @@ static void browser_c_detail_update(struct widget_instance *list, wchar_t const 
 		short block = browser_join_block(game);
 		boolean usable = block == _browser_join_ok && !browser_join_under_way();
 
-		/* (JOIN GAME is the screen's bar action on A: dimmed when unusable, and A on a row says why instead) */
+		/* (why JOIN GAME is unusable shows in the detail box: browser_bar_update dims it, and A on a row says why) */
 		browser_join_block_text(game, block, text, NUMBEROF(text));
-		/* the action always reads JOIN GAME (CONNECTING while joining, dimmed when unusable); why it is
-		   unusable shows in the detail box */
-		ui_widget_port_bar_dim(screen, _gamepad_analog_button_a, !usable);
 		visible_set(named(detail, "browser_join_reason", 0), !usable && text[0] != 0);
 		browser_name_set(named(detail, "browser_join_reason", 0), text);
 	}
 }
 
-/* a type tab chosen: its games, from the first */
-static void browser_chip_chosen(struct widget_instance *row, int group, int tab)
+/* JOIN GAME is the screen's bar action on A. It always reads JOIN GAME (CONNECTING while joining), and is dimmed while
+the chosen game cannot be joined, or no game is chosen. */
+static void browser_bar_update(struct widget_instance *list)
 {
-	struct widget_instance *list = widget_with_tag(screen_of(row), meta_of(row)->chip_row);
+	struct widget_instance *screen = screen_of(list);
+	boolean present = browser_list.chosen >= 0 && browser_list.chosen < browser_list.count;
 
-	(void)group;
-	config_write("network.browser_games", browser_chip_values[PIN(tab, 0, NUMBEROF(browser_chip_values) - 1)]);
-	lobby_browser.first = lobby_browser.chosen = 0;
-	lobby_browser.count = lobby_browser_games_read(lobby_browser.games);
-	if (list)
-	{
-		lobby_browser_focus_row(list, 0);
-		browser_c_controls_update(list);
-	}
+	ui_widget_port_bar_dim(screen, _gamepad_analog_button_a, !present ||
+		browser_join_block(&lobby_browser.games[browser_list.chosen]) != _browser_join_ok || browser_join_under_way());
 }
 
+
+/* A join that is ready presses its JOIN row: joining replaces widgets only in event dispatch, so the row takes the
+focus and a synthetic A goes to the controller that asked to join (one a local player holds; else player one's) */
+static void join_press_post(struct widget_instance *row, short controller)
+{
+	if (row)
+		focus_chain(row);
+	ui_widget_port_post_button(controller >= 0 && controller < 4 ? controller : 0, BUTTON_A);
+}
 
 /* A posted join completion must reach a row even if the player moved to chips or the legend meanwhile. */
 static void browser_ready_post(struct widget_instance *list)
 {
-	if (browser_chips(list))
-	{
-		if (!list->focused_child)
-			lobby_browser_focus_row(list, (short)PIN(lobby_browser.chosen - lobby_browser.first, 0, lobby_browser_rows(list) - 1));
-		focus_chain(list->focused_child);
-	}
-	ui_widget_port_post_button(lobby_browser.controller, BUTTON_A);
-}
-
-/* Down from the chips: the chosen game's row; with no games the focus stays on the chips */
-static boolean browser_chip_content_focus(struct widget_instance *row, struct widget_instance *list)
-{
-	short visible;
-
-	(void)row;
-	if (!list || !lobby_browser.count)
-		return FALSE;
-	visible = (short)PIN(lobby_browser.chosen - lobby_browser.first, 0, lobby_browser_rows(list) - 1);
-	lobby_browser_focus_row(list, visible);
-	focus_chain(list->focused_child);
-	return TRUE;
-}
-
-/* Left from the detail panel: the chosen game, else (no games) the chips */
-static boolean browser_detail_left(struct widget_instance *widget)
-{
-	struct widget_instance *chips = browser_chips(widget);
-	struct widget_instance *list = chips ? widget_with_tag(screen_of(chips), meta_of(chips)->chip_row) : NULL;
-
-	if (chips && !browser_chip_content_focus(chips, list))
-		chip_row_enter(chips);
-	return TRUE;
-}
-
-static boolean browser_rows_navigation(struct widget_instance *widget, boolean down)
-{
-	struct widget_instance *screen = screen_of(widget);
-	struct widget_instance *list = named(screen, "join_game_items_list", 0);
-	short row = list ? browser_row_index(list->focused_child) : NONE;
-	short rows = list ? lobby_browser_rows(list) : 0;
-
-	if (!list)
-		return TRUE;
-	if (!down && (row <= 0 || !lobby_browser.count))
-	{
-		if (lobby_browser.first > 0)
-			lobby_browser.first--;
-		else
-			chip_row_up(list);
-	}
-	else if (down && (row == rows - 1 || row + lobby_browser.first + 1 >= lobby_browser.count))
-	{
-		if (lobby_browser.first + rows < lobby_browser.count)
-			lobby_browser.first++;
-	}
-	else
-		lobby_browser_focus_row(list, (short)PIN(row + (down ? 1 : -1), 0, rows - 1));
-	lobby_browser.chosen = (short)(lobby_browser.first + MAX(0, browser_row_index(list->focused_child)));
-	return TRUE;
+	list_detail_ready_focus(&browser_kind, list);
+	join_press_post(list->focused_child, lobby_browser.controller);
 }
 
 
@@ -6192,9 +6519,8 @@ static void browser_filters_update(struct widget_instance *widget)
 	wchar_t text[ROW_TEXT_LENGTH];
 
 	settings_each(screen_of(widget), setting_changed_save);
-	lobby_browser.count = lobby_browser_games_read(lobby_browser.games);
-	usnprintf(text, NUMBEROF(text) - 1, L"SHOWING %d OF %d", lobby_browser.count,
-		lobby_browser.count + lobby_browser.hidden);
+	browser_list.count = lobby_browser_games_read(lobby_browser.games);
+	usnprintf(text, NUMBEROF(text) - 1, L"SHOWING %d OF %d", browser_list.count, browser_list.count + browser_list.hidden);
 	text_set(named(screen_of(widget), "browser_filter_status", 0), text);
 }
 
@@ -6216,91 +6542,35 @@ static boolean browser_filters_reset(struct widget_instance *widget)
 	return TRUE;
 }
 
-/* The first game found takes the focus. The row takes it through its parents too, unless the player already moved to the chips:
-setting only the list's child leaves the panel the screen starts on (the detail) the real focus, which no Down leaves, and
-browser_focus clears the row again. */
-static void browser_first_game_focus(struct widget_instance *list)
+/* a game's row: its name, its type and map (or that it is being joined), its type's icon, and its players */
+static void browser_row_fill(struct widget_instance *row, short index)
 {
-	lobby_browser_focus_row(list, 0);
-	if (list->parent->focused_child != browser_chips(list))
-		focus_chain(list->focused_child);
+	struct p2p_listing const *game = &lobby_browser.games[index];
+	struct widget_instance *icon = named(row, "server_item_type", 0);
+	struct widget_instance *gauge = named(row, "server_item_gauge", 0);
+	wchar_t text[ROW_TEXT_LENGTH * 2];
+
+	text_to_wide(game->name, text, ROW_TEXT_LENGTH);
+	browser_name_set(named(row, "server_item_server_name", 0), text);
+	browser_listing_subtitle(game, text, NUMBEROF(text));
+	/* (the game being joined says so on its own row) */
+	if (lobby_browser.joining && !memcmp(game->identifier, lobby_browser.identifier, sizeof(game->identifier)))
+		usnprintf(text, NUMBEROF(text) - 1, L"Connecting...");
+	browser_name_set(named(row, "server_item_map", 0), text);
+	if (icon)
+		icon->animation.current_frame_index = (short)PIN(game->engine_type, 0, 5);
+	gauge->animation.current_frame_index = game->maximum_player_count ?
+		(short)PIN((game->player_count * 32 + game->maximum_player_count / 2) / game->maximum_player_count, 0, 32) : 0;
+	usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d", game->player_count);
+	text_set(named(row, "server_item_players", 0), text);
 }
 
-/* "gamespy screen update" for the server browser: the rows, the line shown in their place when there are none,
-and the detail panel and controls. Only layout C has this list; no other screen's list reaches it. */
-static void lobby_browser_update(struct widget_instance *list)
+/* The server browser's own work each frame (list_detail_update): a game being joined, reached or given up. */
+static void lobby_browser_tick(struct widget_instance *list)
 {
-	struct widget_instance *row;
-	short focused = browser_row_index(list->focused_child);
-	wchar_t text[ROW_TEXT_LENGTH * 2];
 	unsigned long now = system_milliseconds();
-	short chosen;
-	short rows = lobby_browser_rows(list);
+	short rows = list_detail_rows(&browser_kind, list);
 
-	if (!browser_chips(list))
-		return;
-	lobby_browser.count = lobby_browser_games_read(lobby_browser.games);
-	lobby_browser.first = (short)PIN(lobby_browser.first, 0, MAX(0, lobby_browser.count - rows));
-	/* (the first game found takes the focus from the buttons, which had it
-	while there were none) */
-	if (lobby_browser.count && !lobby_browser.shown)
-	{
-		struct widget_instance *first_row = named(list, "server_item_1", 0);
-
-		lobby_browser.shown = TRUE;
-		if (first_row)
-		{
-			first_row->visible = TRUE;
-			browser_first_game_focus(list);
-			focused = 0;
-		}
-	}
-	if (focused != NONE)
-		lobby_browser.chosen = (short)(lobby_browser.first + focused);
-	lobby_browser.chosen = (short)PIN(lobby_browser.chosen, 0, MAX(0, lobby_browser.count - 1));
-	chosen = lobby_browser.chosen;
-	for (row = list->child; row; row = row->next)
-	{
-		short index = browser_row_index(row);
-		struct p2p_listing const *game;
-
-		if (index == NONE)
-			continue;
-		index = (short)(index + lobby_browser.first);
-		row->visible = index < lobby_browser.count;
-		if (index >= lobby_browser.count)
-			continue;
-		game = &lobby_browser.games[index];
-		text_to_wide(game->name, text, ROW_TEXT_LENGTH);
-		browser_name_set(named(row, "server_item_server_name", 0), text);
-		{
-			struct widget_instance *icon = named(row, "server_item_type", 0);
-			struct widget_instance *gauge = named(row, "server_item_gauge", 0);
-
-			browser_listing_subtitle(game, text, NUMBEROF(text));
-			/* (the game being joined says so on its own row) */
-			if (lobby_browser.joining && !memcmp(game->identifier, lobby_browser.identifier, sizeof(game->identifier)))
-				usnprintf(text, NUMBEROF(text) - 1, L"Connecting...");
-			browser_name_set(named(row, "server_item_map", 0), text);
-			if (icon)
-				icon->animation.current_frame_index = (short)PIN(game->engine_type, 0, 5);
-			gauge->animation.current_frame_index = game->maximum_player_count ?
-				(short)PIN((game->player_count * 32 + game->maximum_player_count / 2) / game->maximum_player_count, 0, 32) : 0;
-			usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d", game->player_count);
-			text_set(named(row, "server_item_players", 0), text);
-		}
-		/* (the lock: a game with a password. Its bitmap's first frame is
-		empty, the PC version's for no lock; the next is the lock, in the
-		menus' blue) */
-		{
-			struct widget_instance *lock = named(row, "server_item_locked", 0);
-
-			visible_set(lock, game->locked);
-			if (lock)
-				lock->animation.current_frame_index = 1;
-		}
-		server_kind_icon_set(row, p2p_listing_server_kind(game));
-	}
 	/* joining: once the host is reached, its game joined (by an A press, on
 	its row); given up after a while */
 	if (lobby_browser.ready && now - lobby_browser.ready_time > 3000 &&
@@ -6322,12 +6592,12 @@ static void lobby_browser_update(struct widget_instance *list)
 			short index;
 
 			lobby_browser.ready = TRUE;
-			for (index = 0; index < lobby_browser.count; index++)
+			for (index = 0; index < browser_list.count; index++)
 			{
 				if (!memcmp(lobby_browser.games[index].identifier, lobby_browser.identifier, 6) &&
-					index >= lobby_browser.first && index < lobby_browser.first + rows)
+					index >= browser_list.first && index < browser_list.first + rows)
 				{
-					lobby_browser_focus_row(list, (short)(index - lobby_browser.first));
+					list_detail_focus_row(&browser_kind, list, (short)(index - browser_list.first));
 				}
 			}
 			lobby_browser.ready_time = now;
@@ -6353,55 +6623,55 @@ static void lobby_browser_update(struct widget_instance *list)
 			}
 		}
 	}
-	/* the line below the rows */
-	{
-		if (!config_boolean("network.public_lobby"))
-			usnprintf(text, NUMBEROF(text) - 1, L"The public game list is turned off.");
-		else if (!lobby_browser.count && lobby_browser.hidden)
-		{
-			usnprintf(text, NUMBEROF(text) - 1, L"No games match your filters. %d are hidden.",
-				lobby_browser.hidden);
-		}
-		else if (!lobby_browser.count)
-		{
-			int newer, older;
+}
 
-			p2p_lobby_other_versions(&newer, &older);
-			switch (halo_internet_browser_empty(p2p_servers_status(),
-				now - lobby_browser.begin_time < LOBBY_BROWSER_LOOK_TIME, newer, older))
-			{
-			case HALO_INTERNET_BROWSER_LOOKING:
-				usnprintf(text, NUMBEROF(text) - 1, L"Looking for public games...");
-				break;
-			case HALO_INTERNET_BROWSER_NO_SERVERS:
-				usnprintf(text, NUMBEROF(text) - 1, L"Couldn't reach the matchmaking servers. Check your internet connection.");
-				break;
-			/* (the list shows only this build's network version) */
-			case HALO_INTERNET_BROWSER_NEWER_ONLY:
-				usnprintf(text, NUMBEROF(text) - 1, L"No games on version %d. %d are on a newer version, so update the game to join them.",
-					HALO_PORT_NETWORK_VERSION, newer);
-				break;
-			case HALO_INTERNET_BROWSER_OLDER_ONLY:
-				usnprintf(text, NUMBEROF(text) - 1, L"No games on version %d. %d are on an older version.",
-					HALO_PORT_NETWORK_VERSION, older);
-				break;
-			default:
-				usnprintf(text, NUMBEROF(text) - 1, L"No public games right now.");
-				break;
-			}
-		}
-		else
-			text[0] = 0;
-		/* (shown in the list's place only while no game is chosen; a chosen game's reason is the detail panel's) */
-		text[NUMBEROF(text) - 1] = 0;
-		browser_c_detail_update(list, text);
+/* The server browser's line below the rows: shown in the list's place only while no game is chosen (a chosen game's reason
+is the detail panel's). */
+static void lobby_browser_status(wchar_t *text, short size)
+{
+	unsigned long now = system_milliseconds();
+
+	if (!config_boolean("network.public_lobby"))
+		usnprintf(text, size - 1, L"The public game list is turned off.");
+	else if (!browser_list.count && browser_list.hidden)
+	{
+		usnprintf(text, size - 1, L"No games match your filters. %d are hidden.",
+			browser_list.hidden);
 	}
-	browser_c_controls_update(list);
-	browser_focus(list);
+	else if (!browser_list.count)
+	{
+		int newer, older;
+
+		p2p_lobby_other_versions(&newer, &older);
+		switch (halo_internet_browser_empty(p2p_servers_status(),
+			now - lobby_browser.begin_time < LOBBY_BROWSER_LOOK_TIME, newer, older))
+		{
+		case HALO_INTERNET_BROWSER_LOOKING:
+			usnprintf(text, size - 1, L"Looking for public games...");
+			break;
+		case HALO_INTERNET_BROWSER_NO_SERVERS:
+			usnprintf(text, size - 1, L"Couldn't reach the matchmaking servers. Check your internet connection.");
+			break;
+		/* (the list shows only this build's network version) */
+		case HALO_INTERNET_BROWSER_NEWER_ONLY:
+			usnprintf(text, size - 1, L"No games on version %d. %d are on a newer version, so update the game to join them.",
+				HALO_PORT_NETWORK_VERSION, newer);
+			break;
+		case HALO_INTERNET_BROWSER_OLDER_ONLY:
+			usnprintf(text, size - 1, L"No games on version %d. %d are on an older version.",
+				HALO_PORT_NETWORK_VERSION, older);
+			break;
+		default:
+			usnprintf(text, size - 1, L"No public games right now.");
+			break;
+		}
+	}
+	else
+		text[0] = 0;
 }
 
 /* the game's host reached by its invite (joined, once it is reached:
-lobby_browser_update) */
+lobby_browser_tick) */
 static boolean lobby_browser_join(struct p2p_listing const *game, short controller)
 {
 	if (!p2p_join_invite(game->invite))
@@ -6409,12 +6679,74 @@ static boolean lobby_browser_join(struct p2p_listing const *game, short controll
 	csmemcpy(lobby_browser.identifier, game->identifier, sizeof(lobby_browser.identifier));
 	csmemcpy(lobby_browser.name, game->name, sizeof(lobby_browser.name));
 	lobby_browser.from_delta = game->from_delta != 0;
+	lobby_browser.roster_count = game->roster_known ? (short)PIN(game->roster_count, 0, P2P_LISTING_MAXIMUM_ROSTER) : 0;
+	csmemcpy(lobby_browser.roster, game->roster, sizeof(lobby_browser.roster));
 	lobby_browser.joining = TRUE;
 	lobby_browser.ready = FALSE;
 	lobby_browser.join_time = system_milliseconds();
 	lobby_browser.controller = controller;
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	return TRUE;
+}
+
+/* a game reached, joined: one under way whose players are known (roster_count of roster) shows its pre-join lobby
+first (PREVIEW_NAME), its players there with this machine's joining them; any other is joined at once, for a lobby
+with no one to show tells nothing the browser's row did not */
+static boolean lobby_join_reset(void);
+static boolean prejoin_open_or_join(struct widget_instance *widget, short controller, struct advertised_game *game,
+	struct p2p_roster_player const *roster, short roster_count, boolean *widget_deleted)
+{
+	/* (a real game ends a fake's pre-join lobby: prejoin_fake_open) */
+	if (!prejoin_fake_game(game))
+		prejoin_fake.active = FALSE;
+	if (advertised_in_progress(game) && roster && roster_count > 0)
+	{
+		/* (player 1 joining it: others join them there) */
+		if (!multiplayer_player(controller))
+			return FALSE;
+		csmemcpy(multiplayer.preview_key_id, game->key_id, sizeof(multiplayer.preview_key_id));
+		csmemcpy(multiplayer.preview_xnaddr, game->xnaddr, sizeof(multiplayer.preview_xnaddr));
+		multiplayer.preview_roster_count = (short)PIN(roster_count, 0, P2P_LISTING_MAXIMUM_ROSTER);
+		csmemcpy(multiplayer.preview_roster, roster,
+			sizeof(multiplayer.preview_roster[0]) * multiplayer.preview_roster_count);
+		/* (its roster panels start at their top, as the lobby's do) */
+		lobby_join_reset();
+		return ui_widget_port_open(widget, PREVIEW_NAME, widget_deleted);
+	}
+	if (!game->open)
+		return campaign_fail();
+	if (!multiplayer_player(controller))
+		return FALSE;
+	return ui_widget_port_join(widget, game, LOBBY_NAME, widget_deleted);
+}
+
+/* a fake listing's pre-join lobby (lobby_browser_select, debug.browser_fake_games): its advertisement made up from the
+listing, with no host behind it (prejoin_fake) */
+static boolean prejoin_fake_open(struct widget_instance *widget, short controller, struct p2p_listing const *game,
+	boolean *widget_deleted)
+{
+	struct advertised_game *fake = &prejoin_fake.game;
+	short index;
+
+	memset(fake, 0, sizeof(*fake));
+	csmemcpy(fake->key_id, game->identifier, MIN(sizeof(fake->key_id), sizeof(game->identifier)));
+	csmemcpy(fake->xnaddr + 2, game->identifier, MIN(sizeof(fake->xnaddr) - 2, sizeof(game->identifier)));
+	for (index = 0; index < (short)NUMBEROF(fake->game_name) - 1 && game->name[index]; index++)
+		fake->game_name[index] = (unsigned char)game->name[index];
+	snprintf(fake->map_name, sizeof(fake->map_name), "%s", game->map);
+	fake->engine_type = game->engine_type;
+	fake->player_count = (word)game->player_count;
+	fake->machine_count = (word)game->player_count;
+	fake->maximum_player_count = game->maximum_player_count;
+	fake->open = TRUE;
+	fake->valid = TRUE;
+	for (index = 0; index < game->roster_count && index < P2P_LISTING_MAXIMUM_ROSTER; index++)
+	{
+		if (game->roster[index].team >= 0)
+			fake->has_teams = TRUE;
+	}
+	prejoin_fake.active = TRUE;
+	return prejoin_open_or_join(widget, controller, fake, game->roster, game->roster_count, widget_deleted);
 }
 
 /* the server browser's rows: a row (or the confirm of the big-game dialog) joins its game's invite, a game with a password once its
@@ -6437,20 +6769,8 @@ static boolean lobby_browser_select(struct widget_instance *widget, short contro
 		/* (a join under way, or a client that is not idle: the request is ignored, the join goes on) */
 		if (!network_game_client_can_initiate_join(global_network_game_client_get(), found))
 			return TRUE;
-		if (advertised_in_progress(found))
-		{
-			/* (player 1 joining it: others join them there) */
-			if (!multiplayer_player(controller))
-				return FALSE;
-			csmemcpy(multiplayer.preview_key_id, found->key_id, sizeof(multiplayer.preview_key_id));
-			csmemcpy(multiplayer.preview_xnaddr, found->xnaddr, sizeof(multiplayer.preview_xnaddr));
-			return ui_widget_port_open(widget, PREVIEW_NAME, widget_deleted);
-		}
-		if (!found->open)
-			return campaign_fail();
-		if (!multiplayer_player(controller))
-			return FALSE;
-		return ui_widget_port_join(widget, found, LOBBY_NAME, widget_deleted);
+		return prejoin_open_or_join(widget, controller, found, lobby_browser.roster, lobby_browser.roster_count,
+			widget_deleted);
 	}
 	/* (what is left is a row's A or Start, or the big-game dialog's confirm: the browser's buttons have their own
 	events, "port browser filters open", "port browser ip open" and "port browser create", and its lists refresh
@@ -6459,8 +6779,8 @@ static boolean lobby_browser_select(struct widget_instance *widget, short contro
 		return TRUE;
 	if (browser_join_under_way())
 		return TRUE;
-	index = row != NONE ? (short)(lobby_browser.first + row) : lobby_browser.chosen;
-	if (index < 0 || index >= lobby_browser.count)
+	index = row != NONE ? (short)(browser_list.first + row) : browser_list.chosen;
+	if (index < 0 || index >= browser_list.count)
 		return campaign_fail();
 	game = confirmed ? &browser_join_big.game : &lobby_browser.games[index];
 	if (browser_join_block(game) != _browser_join_ok)
@@ -6481,6 +6801,10 @@ static boolean lobby_browser_select(struct widget_instance *widget, short contro
 		lobby_browser.controller = controller;
 		return ui_widget_port_open(widget, PASSWORD_NAME, widget_deleted);
 	}
+	/* (a fake game with a roster, development builds only: its pre-join lobby, as a Delta game's would show) */
+	if (game->identifier[0] == 0xFA && game->roster_known && config_boolean("debug.browser_fake_games") &&
+		host_development_hooks())
+		return prejoin_fake_open(widget, controller, game, widget_deleted);
 	return lobby_browser_join(game, controller) || campaign_fail();
 }
 
@@ -6642,146 +6966,18 @@ static boolean password_screen_togglehide(void)
 	return TRUE;
 }
 
-/* "gamespy screen update": the games' rows (name, map, gametype, players),
-the one chosen's line, the counts over the titles (the PC version's: its
-players, page, servers) */
+/* "gamespy screen update": the internet games' rows, the one chosen's panel and the chips' counts */
 static void browser_update(struct widget_instance *list)
 {
-	struct widget_instance *row;
-	struct widget_instance *stats = list->parameters.list.extended_description;
-	short focused = browser_row_index(list->focused_child);
-
 	/* (back on the list of games: a host that left the profile picker without a profile is not waiting any more) */
 	host_profile.controller = NONE;
-
-	if (multiplayer.mode == _multiplayer_mode_server_browser)
-	{
-		lobby_browser_update(list);
-		return;
-	}
-	browser_games_read();
-	if (focused != NONE && focused < multiplayer.game_count)
-		multiplayer.game_chosen = focused;
-	for (row = list->child; row; row = row->next)
-	{
-		short index = browser_row_index(row);
-		struct advertised_game *game;
-		wchar_t text[ROW_TEXT_LENGTH];
-
-		if (index == NONE)
-			continue;
-		row->visible = index < multiplayer.game_count;
-		if (index >= multiplayer.game_count)
-			continue;
-		game = multiplayer.games[index];
-		ustrncpy(text, game->game_name, NUMBEROF(game->game_name) - 1);
-		text[NUMBEROF(game->game_name) - 1] = 0;
-		browser_name_set(named(row, "server_item_server_name", 0), text);
-		game_map_name(game, text);
-		browser_name_set(named(row, "server_item_map", 0), text);
-		advertised_game_type_text(game, text, ROW_TEXT_LENGTH);
-		browser_name_set(named(row, "server_item_type", 0), text);
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d/%d", game->player_count, game->maximum_player_count);
-		text_set(named(row, "server_item_players", 0), text);
-		text_set(named(row, "server_item_ping", 0), multiplayer.mode == _multiplayer_mode_lan ? L"LAN" : L"-");
-		visible_set(named(row, "server_item_locked", 0), FALSE);
-		server_kind_icon_set(row, multiplayer.mode == _multiplayer_mode_lan ?
-			(advertised_dedicated(game) ? P2P_SERVER_DEDICATED : P2P_SERVER_LAN) :
-			advertised_dedicated(game) ? P2P_SERVER_DEDICATED : P2P_SERVER_UNKNOWN);
-		visible_set(named(row, "server_item_classic", 0), FALSE);
-	}
-	{
-		wchar_t text[ROW_TEXT_LENGTH * 2];
-		int seconds = 0, over = 0, version = 0;
-		int stage = multiplayer.mode == _multiplayer_mode_direct_link ? p2p_join_status(&seconds, &over, &version) :
-			P2P_JOIN_NONE;
-
-		if (multiplayer.mode == _multiplayer_mode_server_browser)
-			text[0] = 0;
-		/* the invite being joined: how it goes, or what went wrong (a game in
-		the list is shown instead, unless the invite's host is known to have
-		another version) */
-		else if (stage != P2P_JOIN_NONE && (!multiplayer.game_count || stage == P2P_JOIN_VERSION))
-			direct_link_status(text, NUMBEROF(text), stage, seconds, version);
-		else if (!multiplayer.game_count)
-		{
-			int code_status = p2p_join_code_status();
-			wchar_t const *empty = multiplayer.mode != _multiplayer_mode_direct_link ?
-				L"Looking for games on your LAN..." :
-				multiplayer.invite_pending ? L"Connecting to the host..." :
-				code_status == P2P_CODE_LOOKING ? L"Looking up the join code..." :
-				code_status == P2P_CODE_FOUND ? L"Found the game: connecting to its host..." :
-				code_status == P2P_CODE_REACHED ? L"Reached the host: waiting for its game..." :
-				code_status == P2P_CODE_NOT_FOUND ? L"No game has that join code. ENTER CODE to try again" :
-				L"ENTER CODE: a friend's join code or invite link";
-
-#ifdef HALO_IOS
-			/* Apple devices find each other by Bonjour; without the multicast
-			entitlement, nothing else */
-			if (multiplayer.mode != _multiplayer_mode_direct_link)
-			{
-				switch (halo_lan_empty_text(posix_lan_status()))
-				{
-				case HALO_LAN_TEXT_REFUSED:
-					empty = L"Local network access is off for VISR in\r\nSettings > Privacy & Security > Local Network.";
-					break;
-				case HALO_LAN_TEXT_APPLE_ONLY:
-					empty = L"Looking for games from other iPhones, iPads and Vision Pros on your Wi-Fi network.\r\n"
-						L"For other systems, use an invite link.";
-					break;
-				}
-			}
-#endif
-			usnprintf(text, NUMBEROF(text) - 1, L"%s", empty);
-		}
-		else
-		{
-			struct advertised_game *game = multiplayer.games[multiplayer.game_chosen];
-
-			char const *reason = halo_network_kind_reason(advertised_kind(game));
-
-			if (reason)
-				usnprintf(text, NUMBEROF(text) - 1, L"%hs", reason);
-			else if (!network_game_client_advertised_game_compatible(global_network_game_client_get(), game, FALSE))
-				usnprintf(text, NUMBEROF(text) - 1, L"Network version %u is not compatible with this build",
-					network_game_client_advertised_game_version(global_network_game_client_get(), game));
-			else
-				usnprintf(text, NUMBEROF(text) - 1, L"%d players of %d, on %d machine%s%s", game->player_count,
-					game->maximum_player_count, game->machine_count, game->machine_count == 1 ? L"" : L"s", advertised_in_progress(game) ? L": under way" : L"");
-		}
-		text[NUMBEROF(text) - 1] = 0;
-		text_set(named(list, "ticker_player_info", 0), text);
-		text_set(named(list, "ticker_rules_info", 0), L"");
-	}
-	if (stats)
-	{
-		wchar_t label[ROW_TEXT_LENGTH], text[ROW_TEXT_LENGTH];
-		long players = 0;
-		int dedicated = 0;
-		short index;
-
-		for (index = 0; index < multiplayer.game_count; index++)
-		{
-			players += multiplayer.games[index]->player_count;
-			dedicated += advertised_dedicated(multiplayer.games[index]) != 0;
-		}
-		string_get(JOIN_GAME_LABELS, _join_game_label_players, label);
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s %ld", label, players);
-		text_set(named(stats, "player_count_label", 0), text);
-		/* (one page: the list holds every game found) */
-		string_get(JOIN_GAME_LABELS, _join_game_label_page, label);
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s 1/1", label);
-		text_set(named(stats, "page_count_label", 0), text);
-		string_get(JOIN_GAME_LABELS, _join_game_label_servers, label);
-		browser_game_count_text(text, label, multiplayer.game_count, dedicated);
-		text_set(named(stats, "server_count_label", 0), text);
-	}
-	browser_focus(list);
+	list_detail_update(&browser_kind, list);
 }
 
-/* Direct Link's ENTER CODE screen: a join code (p2p_code.h) or an invite
-link typed or pasted; JOIN GAME looks it up and goes back to Direct Link,
-whose list has the game once its host is reached */
+/* Direct Link: a friend's join code (p2p_code.h) or an invite link typed or pasted, then JOIN GAME. The screen then
+says how connecting goes and joins the host's game by itself when it comes (halo_direct_link.h decides the step), so
+there is no list of games to pick from: Direct Link has no host to choose. An invite taken from a link opens the same
+screen already connecting. */
 enum
 {
 	_code_help_ask = 1,
@@ -6792,16 +6988,110 @@ static struct
 {
 	char text[TEXT_FIELD_LENGTH];
 	short help;
+	/* a code or link was accepted here (or an invite was taken): the status line replaces the help */
+	boolean sent;
+	short controller;
+	boolean ready;
+	unsigned long posted_time;
 } code_screen;
+
+unsigned long platform_real_milliseconds(void);
 
 static void code_screen_done(char const *text)
 {
 	snprintf(code_screen.text, sizeof(code_screen.text), "%s", text);
 }
 
-/* "port code init": typing begins at once, with an invite link already on
+/* the host's game among the client's: the one a peer's (a code's or an invite's) answers advertise */
+static struct advertised_game *direct_link_game(void)
+{
+	void *client = global_network_game_client_get();
+	struct advertised_game *games = client ? network_game_client_get_available_games(client) : NULL;
+	short index;
+
+	for (index = 0; games && index < MAXIMUM_ADVERTISED_GAMES; index++)
+	{
+		if (network_game_client_advertised_game_is_valid(&games[index]) && game_from_peer(&games[index]))
+			return &games[index];
+	}
+	return NULL;
+}
+
+/* the step and the line that says it (the line is empty before a code is sent) */
+static enum halo_direct_link_step direct_link_step(wchar_t *text, short size, struct advertised_game **game_out)
+{
+	int seconds = 0, over = 0, version = 0;
+	int stage = p2p_join_status(&seconds, &over, &version);
+	struct advertised_game *game = direct_link_game();
+	boolean compatible = !game || network_game_client_advertised_game_compatible(global_network_game_client_get(), game, FALSE);
+	enum halo_direct_link_step step;
+
+	if (multiplayer.invite_pending)
+		code_screen.sent = TRUE;
+	/* (an earlier join's stage is nothing until this screen sent one) */
+	step = halo_direct_link_step(code_screen.sent, code_screen.sent ? stage : P2P_JOIN_NONE, code_screen.sent && over,
+		game != NULL, compatible, game && advertised_in_progress(game));
+	if (game_out)
+		*game_out = game;
+	text[0] = 0;
+	/* (screenshots: a state shown without a host, in development builds only) */
+	if (host_development_hooks() && config_integer("debug.direct_link_state") >= 1)
+	{
+		long forced = config_integer("debug.direct_link_state");
+
+		if (forced == 1)
+			direct_link_status(text, size, P2P_JOIN_ASKING, 7, 0);
+		else if (forced == 2)
+			direct_link_status(text, size, P2P_JOIN_NOT_FOUND, 0, 0);
+		else
+			usnprintf(text, size - 1, NETWORK_VERSION_INCOMPATIBLE_FORMAT, DIRECT_LINK_STATE_PREVIEW_VERSION);
+		text[size - 1] = 0;
+		return forced == 1 ? HALO_DIRECT_LINK_WAIT : forced == 2 ? HALO_DIRECT_LINK_FAILED : HALO_DIRECT_LINK_BLOCKED;
+	}
+	switch (step)
+	{
+	case HALO_DIRECT_LINK_ASK:
+		break;
+	case HALO_DIRECT_LINK_WAIT:
+	case HALO_DIRECT_LINK_FAILED:
+		if (stage != P2P_JOIN_NONE)
+			direct_link_status(text, size, stage, seconds, version);
+		else
+		{
+			int code_status = p2p_join_code_status();
+
+			usnprintf(text, size - 1, L"%s",
+				multiplayer.invite_pending ? L"Connecting to the host..." :
+				code_status == P2P_CODE_LOOKING ? L"Looking up the join code..." :
+				code_status == P2P_CODE_FOUND ? L"Found the game: connecting to its host..." :
+				code_status == P2P_CODE_REACHED ? L"Reached the host: waiting for its game..." :
+				code_status == P2P_CODE_NOT_FOUND ? L"No game has that join code. Check it and try again." :
+				L"Connecting to the host...");
+		}
+		break;
+	case HALO_DIRECT_LINK_BLOCKED:
+		{
+			char const *reason = halo_network_kind_reason(advertised_kind(game));
+
+			if (reason)
+				usnprintf(text, size - 1, L"%hs", reason);
+			else
+				usnprintf(text, size - 1, NETWORK_VERSION_INCOMPATIBLE_FORMAT,
+					network_game_client_advertised_game_version(global_network_game_client_get(), game));
+		}
+		break;
+	case HALO_DIRECT_LINK_JOIN:
+	case HALO_DIRECT_LINK_UNDER_WAY:
+		usnprintf(text, size - 1, L"Joining %s...", game->game_name);
+		break;
+	}
+	text[size - 1] = 0;
+	return step;
+}
+
+/* "port code init": the games' client begins searching, and typing begins at once, with an invite link already on
 the clipboard (where there is one) in the field */
-static boolean code_screen_initialize(struct widget_instance *list)
+static boolean code_screen_initialize(struct widget_instance *list, struct event_record *event, boolean *widget_deleted)
 {
 	struct widget_instance *row = named(list, "op_code", 0);
 	char clipboard[TEXT_FIELD_LENGTH];
@@ -6810,7 +7100,13 @@ static boolean code_screen_initialize(struct widget_instance *list)
 	if (platform_clipboard_get(clipboard, sizeof(clipboard)) && strstr(clipboard, "halo://join/"))
 		snprintf(code_screen.text, sizeof(code_screen.text), "%s", clipboard);
 	code_screen.help = _code_help_ask;
-	if (row && (platform_text_auto_open() || config_string("debug.menu_text_seed")[0]))
+	/* (an invite taken before this screen opened: already connecting, and the game it joins is pressed for the
+	screen's player; JOIN GAME pressed later names its own controller) */
+	code_screen.sent = multiplayer.invite_pending;
+	code_screen.controller = event_controller(list, event);
+	code_screen.ready = FALSE;
+	ui_widget_port_browse(list, event, widget_deleted);
+	if (row && !code_screen.sent && (platform_text_auto_open() || config_string("debug.menu_text_seed")[0]))
 	{
 		text_field_begin(row, code_screen.text, TEXT_FIELD_LENGTH - 1, code_screen_done);
 		if (config_string("debug.menu_text_seed")[0])
@@ -6822,45 +7118,82 @@ static boolean code_screen_initialize(struct widget_instance *list)
 	return TRUE;
 }
 
-/* "port code update" */
+/* "port code update": the help before a code is sent, the status line after; and once the host's game is here, A is
+posted to the JOIN GAME row (joining replaces widgets only in event dispatch) */
 static void code_screen_update(struct widget_instance *list)
 {
 	struct widget_instance *help = list->parameters.list.extended_description;
+	struct widget_instance *status = named(screen_of(list), "code_status", 0);
+	struct widget_instance *join = named(list, "button_ok", 0);
+	wchar_t text[ROW_TEXT_LENGTH * 2];
+	enum halo_direct_link_step step = direct_link_step(text, NUMBEROF(text), NULL);
+	unsigned long now = platform_real_milliseconds();
 
 	text_field_show(named(list, "code_value", 0), code_screen.text, text_field_editing(named(list, "op_code", 0)));
 	if (help)
 		help->parameters.text_box.string_list_index = code_screen.help;
+	visible_set(help, step == HALO_DIRECT_LINK_ASK);
+	visible_set(status, step != HALO_DIRECT_LINK_ASK);
+	text_set_length(status, text, NUMBEROF(text));
 	legend_accept_caption(list, join_row_focused(list));
+	if ((step == HALO_DIRECT_LINK_JOIN || step == HALO_DIRECT_LINK_UNDER_WAY) && join &&
+		(!code_screen.ready || now - code_screen.posted_time > 1000))
+	{
+		code_screen.ready = TRUE;
+		code_screen.posted_time = now;
+		join_press_post(join, code_screen.controller);
+	}
 }
 
-/* "port code join" (JOIN GAME, and Enter: code_screen_edit) */
-static boolean code_screen_join(struct widget_instance *widget, boolean *widget_deleted)
+/* "port code join" (JOIN GAME, and Enter: code_screen_edit): the game once it is here, else the code or link typed */
+static boolean code_screen_join(struct widget_instance *widget, short controller, boolean *widget_deleted)
 {
 	struct widget_instance *row = named(screen_of(widget), "op_code", 0);
+	struct advertised_game *game = NULL;
+	wchar_t text[ROW_TEXT_LENGTH * 2];
+	enum halo_direct_link_step step = direct_link_step(text, NUMBEROF(text), &game);
 
+	code_screen.controller = controller;
 	if (text_field_editing(NULL))
 		text_field_end(TRUE);
+	if (step == HALO_DIRECT_LINK_BLOCKED)
+		return campaign_fail();
+	if (step == HALO_DIRECT_LINK_JOIN || step == HALO_DIRECT_LINK_UNDER_WAY)
+	{
+		code_screen.sent = code_screen.ready = FALSE;
+		if (!multiplayer_player(controller))
+			return FALSE;
+		/* (Direct Link names no players: a game under way is joined at once) */
+		if (step == HALO_DIRECT_LINK_UNDER_WAY)
+			return prejoin_open_or_join(widget, controller, game, NULL, 0, widget_deleted);
+		return ui_widget_port_join(widget, game, LOBBY_NAME, widget_deleted);
+	}
+	/* (connecting with nothing new typed: nothing to do but wait) */
+	if (step == HALO_DIRECT_LINK_WAIT && !code_screen.text[0])
+		return TRUE;
 	if (!p2p_join_code(code_screen.text))
 	{
 		platform_log("menus: that is neither a join code nor an invite link (%d characters)",
 			(int)strlen(code_screen.text));
 		code_screen.help = _code_help_not_one;
+		code_screen.sent = FALSE;
 		if (row)
 			text_field_begin(row, code_screen.text, TEXT_FIELD_LENGTH - 1, code_screen_done);
 		return campaign_fail();
 	}
-	code_screen.text[0] = 0;
-	ui_widget_port_go_back(widget);
-	*widget_deleted = TRUE;
+	/* (the code stays in the field: JOIN GAME again sends it again) */
+	code_screen.sent = TRUE;
+	code_screen.ready = FALSE;
 	return TRUE;
 }
 
-/* "port code back" (B, Escape): back to Direct Link at once */
+/* "port code back" (B, Escape): back at once */
 static boolean code_screen_back(struct widget_instance *widget, boolean *widget_deleted)
 {
 	if (text_field_editing(NULL))
 		text_field_end(FALSE);
 	code_screen.text[0] = 0;
+	code_screen.sent = FALSE;
 	ui_widget_port_go_back(widget);
 	*widget_deleted = TRUE;
 	return TRUE;
@@ -6970,10 +7303,9 @@ static void direct_ip_update(struct widget_instance *list)
 			for (row = list->child; row; row = row->next)
 				if (!strcmp(row->name, "direct_ip_button_join"))
 				{
-					focus_chain(row);
 					direct_join.ready = TRUE;
 					direct_join.posted_time = now;
-					ui_widget_port_post_button(direct_join.controller, BUTTON_A);
+					join_press_post(row, direct_join.controller);
 					break;
 				}
 		}
@@ -7036,63 +7368,6 @@ static boolean direct_ip_connect(struct widget_instance *widget, struct event_re
 	return TRUE;
 }
 
-/* joining the game chosen: player 1 in, then the lobby */
-static boolean browser_join(struct widget_instance *widget, short controller, boolean *widget_deleted)
-{
-	if (multiplayer.game_chosen >= multiplayer.game_count)
-		return campaign_fail();
-	if (!multiplayer_player(controller))
-		return FALSE;
-	return ui_widget_port_join(widget, multiplayer.games[multiplayer.game_chosen], LOBBY_NAME, widget_deleted);
-}
-
-/* "gamespy select item" (a row: joins its game) and "gamespy select button"
-(Join) */
-static boolean browser_pick(struct widget_instance *widget, short controller,
-	boolean *widget_deleted, boolean confirmed)
-{
-	short row = browser_row_index(widget);
-
-	if (multiplayer.mode == _multiplayer_mode_server_browser)
-		return lobby_browser_select(widget, controller, row, widget_deleted, confirmed);
-	if (row != NONE)
-		multiplayer.game_chosen = row;
-	if (row != NONE || confirmed || strstr(widget->name, "button_join"))
-	{
-		if (multiplayer.game_chosen < multiplayer.game_count &&
-			!network_game_client_advertised_game_compatible(global_network_game_client_get(),
-				multiplayer.games[multiplayer.game_chosen], TRUE))
-			return campaign_fail();
-		if (!confirmed && multiplayer.mode == _multiplayer_mode_lan &&
-			multiplayer.game_chosen >= 0 && multiplayer.game_chosen < multiplayer.game_count &&
-			player_capacity_marked(multiplayer.games[multiplayer.game_chosen]->player_count,
-				multiplayer.games[multiplayer.game_chosen]->maximum_player_count))
-			return browser_join_big_ask(widget, controller, NULL, multiplayer.games[multiplayer.game_chosen], widget_deleted);
-		/* (a game under way: its lobby first, then JOIN GAME) */
-		if (multiplayer.game_chosen < multiplayer.game_count &&
-			advertised_in_progress(multiplayer.games[multiplayer.game_chosen]))
-		{
-			/* (player 1 joining it: others join them there) */
-			if (!multiplayer_player(controller))
-				return FALSE;
-			csmemcpy(multiplayer.preview_key_id, multiplayer.games[multiplayer.game_chosen]->key_id,
-				sizeof(multiplayer.preview_key_id));
-			csmemcpy(multiplayer.preview_xnaddr, multiplayer.games[multiplayer.game_chosen]->xnaddr,
-				sizeof(multiplayer.preview_xnaddr));
-			return ui_widget_port_open(widget, PREVIEW_NAME, widget_deleted);
-		}
-		return browser_join(widget, controller, widget_deleted);
-	}
-	return TRUE;
-}
-
-static boolean browser_select(struct widget_instance *widget, struct event_record *event, short controller,
-	boolean *widget_deleted)
-{
-	(void)event;
-	return browser_pick(widget, controller, widget_deleted, FALSE);
-}
-
 /* OK and Back both restore the browser first. Re-find the game's identity:
 rows and advertised-game slots can change while the warning is open. */
 static boolean browser_join_big_finish(struct widget_instance *widget, boolean *widget_deleted, boolean confirmed)
@@ -7117,36 +7392,18 @@ static boolean browser_join_big_finish(struct widget_instance *widget, boolean *
 	join = screen;
 	if (!join)
 		return campaign_fail();
-	if (multiplayer.mode == _multiplayer_mode_server_browser)
+	browser_list.count = lobby_browser_games_read(lobby_browser.games);
+	for (index = 0; index < browser_list.count; index++)
 	{
-		lobby_browser.count = lobby_browser_games_read(lobby_browser.games);
-		for (index = 0; index < lobby_browser.count; index++)
-		{
-			if (!memcmp(lobby_browser.games[index].identifier, browser_join_big.game.identifier,
-				sizeof(browser_join_big.game.identifier)))
-				break;
-		}
-		if (index == lobby_browser.count || browser_join_block(&lobby_browser.games[index]) != _browser_join_ok)
-			return campaign_fail();
-		lobby_browser.chosen = index;
+		if (!memcmp(lobby_browser.games[index].identifier, browser_join_big.game.identifier,
+			sizeof(browser_join_big.game.identifier)))
+			break;
 	}
-	else
-	{
-		browser_games_read();
-		for (index = 0; index < multiplayer.game_count; index++)
-		{
-			struct advertised_game const *game = multiplayer.games[index];
-
-			if (!memcmp(game->key_id, browser_join_big.key_id, sizeof(browser_join_big.key_id)) &&
-				!memcmp(game->xnaddr, browser_join_big.xnaddr, sizeof(browser_join_big.xnaddr)))
-				break;
-		}
-		if (index == multiplayer.game_count)
-			return campaign_fail();
-		multiplayer.game_chosen = index;
-	}
+	if (index == browser_list.count || browser_join_block(&lobby_browser.games[index]) != _browser_join_ok)
+		return campaign_fail();
+	browser_list.chosen = index;
 	/* The flag belongs only to this replay; the next pick must ask again. */
-	return browser_pick(join, controller, widget_deleted, TRUE);
+	return list_detail_open(&browser_kind, join, controller, widget_deleted, TRUE);
 }
 
 /* "player profile save changes" (Settings' OK, the profile being edited):
@@ -7187,20 +7444,41 @@ gametype, the countdown */
 static struct network_player *lobby_players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static short lobby_player_count;
 
+/* debug.lobby_fake_players: made-up players for the roster, so its layout and scrolling can be screenshot the same each
+time at any size. The roster only: no machine joins. Development builds only (host_development_hooks). */
+static struct network_player lobby_fake_players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+static short lobby_fake_players_fill(short start)
+{
+	short count, index;
+
+	if (!host_development_hooks())
+		return start;
+	count = (short)PIN(config_integer("debug.lobby_fake_players"), 0, HALO_PORT_MAXIMUM_NETWORK_PLAYERS - start);
+	for (index = 0; index < count; index++)
+	{
+		struct network_player *player = &lobby_fake_players[index];
+
+		memset(player, 0, sizeof(*player));
+		usnprintf(player->name, NUMBEROF(player->name) - 1, L"BOT %d", index + 1);
+		/* (alternate teams; no machine, so never drawn as this machine's) */
+		player->team_index = (char)(index % 2);
+		player->machine_index = (char)NONE;
+		lobby_players[start + index] = player;
+	}
+	return (short)(start + count);
+}
+
 /* split screen: up to 4 players on this machine. In the lobby, a controller
 not playing presses START to join ("port lobby join"), then chooses a
-profile (its screen, "port lobby player choose"); ADD PLAYER ("port lobby
-add player") gives one gamepad its own controller first (as it shares
-player 1's: pc_menu_split_players). A player's B leaves the game alone ("port
-lobby leave"; the machine's last leaves it). In game, a player's pause menu's
-QUIT is theirs (the Xbox's "mp game player quit") */
+profile (its screen, "port lobby player choose"). A player's B leaves the
+game alone ("port lobby leave"; the machine's last leaves it). In game, a
+player's pause menu's QUIT is theirs (the Xbox's "mp game player quit") */
 static struct
 {
-	/* ADD PLAYER chosen: one gamepad is the new player's */
-	boolean adding;
 	/* the controller choosing its profile, NONE if none */
 	short controller;
-} lobby_join = { FALSE, NONE };
+} lobby_join = { NONE };
 
 /* the client's player of the controller on this machine, NULL if none */
 static struct network_player *lobby_local_player(short controller)
@@ -7247,53 +7525,41 @@ screen until the game ends). Then one gamepad is its own controller, not
 sharing player 1's with the keyboard */
 unsigned char pc_menu_split_players(void)
 {
-	return player_spawn_count >= 2 || lobby_join.adding || lobby_join.controller != NONE ||
+	return player_spawn_count >= 2 || lobby_join.controller != NONE ||
 		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
 }
 
-/* the lobby's widget that has the focus (the one a press goes to) */
-static struct widget_instance *focused_leaf(struct widget_instance *widget)
-{
-	while (widget->parent)
-		widget = widget->parent;
-	while (widget->focused_child)
-		widget = widget->focused_child;
-	return widget;
-}
+/* the roster's scrolling, per panel (red or the free-for-all list 0, blue 1): the first entry it shows, whether a
+player has scrolled it (until then it shows the column holding this machine's first player), and what the last
+roster showed, so scrolling stops at the ends: whether the game has teams, each panel's entries (the ghost
+included) and how many a panel shows at once */
+static short lobby_scroll_first[2];
+static boolean lobby_scrolled[2];
+static boolean lobby_scroll_teams;
+static short lobby_scroll_total[2];
+static short lobby_scroll_cap = 1;
 
 /* "port lobby open" (the lobby made, or come back to): no player being added */
 static boolean lobby_join_reset(void)
 {
-	lobby_join.adding = FALSE;
 	lobby_join.controller = NONE;
-	return TRUE;
-}
-
-/* "port lobby add player" (ADD PLAYER): the next START of another controller
-joins (one gamepad leaves the keyboard's controller for its own) */
-static boolean lobby_add_player(void)
-{
-	if (lobby_local_player_count() >= MAXIMUM_LOCAL_PLAYERS)
-		return campaign_fail();
-	lobby_join.adding = TRUE;
+	lobby_scrolled[0] = lobby_scrolled[1] = FALSE;
+	lobby_scroll_first[0] = lobby_scroll_first[1] = 0;
 	return TRUE;
 }
 
 /* "port lobby join" (START): a controller not playing joins, choosing its
-profile next (FALSE: no profile screen); a player's START is the focused
-button's */
-static boolean lobby_join_start(struct widget_instance *widget, short controller, boolean *widget_deleted)
+profile next (FALSE: no profile screen); a player's START does nothing */
+static boolean lobby_join_start(short controller)
 {
 	void *client = global_network_game_client_get();
 	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
 	short state_data;
 
 	if (lobby_controller_playing(controller))
-	{
-		ui_widget_port_dispatch_event(focused_leaf(widget), BUTTON_START, controller, widget_deleted);
 		return FALSE;
-	}
-	if (!game || network_game_client_get_state(client, &state_data) != _client_state_pregame)
+	if (!game || network_game_client_get_state(client, &state_data) != _client_state_pregame ||
+		lobby_local_player_count() >= MAXIMUM_LOCAL_PLAYERS)
 		return campaign_fail();
 	if (lobby_player_count >= game->maximum_players)
 	{
@@ -7306,7 +7572,7 @@ static boolean lobby_join_start(struct widget_instance *widget, short controller
 
 /* "port lobby leave" (B): a player leaves the game, the machine's last
 leaving it (TRUE: back from the lobby); a controller not playing cancels
-ADD PLAYER */
+its join */
 static boolean lobby_leave(struct widget_instance *widget, struct event_record *event, short controller,
 	boolean *widget_deleted)
 {
@@ -7364,50 +7630,6 @@ static boolean lobby_player_choose(void)
 	return TRUE;
 }
 
-/* the lobby's line under its players: how another player joins */
-static void lobby_join_help(struct widget_instance *list)
-{
-	struct widget_instance *help = named(screen_of(list), "lobby_join_help", 0);
-	wchar_t const *text = L"";
-	short controller;
-
-	if (lobby_join.adding)
-	{
-		text = L"New player: press START.";
-	}
-	else if (lobby_local_player_count() < MAXIMUM_LOCAL_PLAYERS)
-	{
-		for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS; controller++)
-		{
-			if (input_has_gamepad(controller) && !lobby_controller_playing(controller))
-				text = L"Another controller: START joins.";
-		}
-	}
-	text_set(help, text);
-}
-
-static void lobby_row_text(short row, wchar_t *text)
-{
-	struct network_player *player = lobby_players[multiplayer.lobby_first + row];
-	struct network_game *game = network_game_client_get_game(global_network_game_client_get());
-	wchar_t name[NUMBEROF(player->name) + 1];
-
-	ustrncpy(name, player->name, NUMBEROF(player->name));
-	name[NUMBEROF(player->name)] = 0;
-	if (game && game->variant.universal_variant.teams)
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s  (%s)", name, player->team_index ? L"BLUE" : L"RED");
-	else
-		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%s", name);
-	/* (this machine's players, when it has more than one: their controllers) */
-	if (lobby_local_player_count() >= 2 && (short)player->machine_index == network_game_client_get_local_machine_index())
-	{
-		size_t length = ustrlen(text);
-
-		usnprintf(text + length, ROW_TEXT_LENGTH - 1 - length, L"  [P%d]", player->controller_index + 1);
-	}
-	text[ROW_TEXT_LENGTH - 1] = 0;
-}
-
 /* the lobby's panel's map: its picture and name */
 static void lobby_map_show(struct widget_instance *description, char const *map_name)
 {
@@ -7430,7 +7652,6 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 	/* (a network co-op game's level: its picture and name, sp_levels' and
 	map_list's, in the place of the map's) */
 	visible_set(named(description, "lobby_map_pic", 0), level == NONE);
-	visible_set(named(description, "lobby_map_name", 0), level == NONE);
 	visible_set(named(description, "replay_level_right_pic", 0), level != NONE);
 	visible_set(named(description, "replay_level_right_name", 0), level != NONE);
 	{
@@ -7450,8 +7671,6 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 	/* (the map's own picture, else the unknown-map picture: one rule with the tile strip, halo_ui_map_art.h) */
 	if ((widget = named(description, "lobby_map_pic", 0)) != NULL)
 		ui_widget_port_map_picture_set(widget, map);
-	if ((widget = named(description, "lobby_map_name", 0)) != NULL)
-		widget->parameters.text_box.string_list_index = map;
 	if (level == NONE)
 		return;
 	if ((widget = named(description, "replay_level_right_pic", 0)) != NULL)
@@ -7460,83 +7679,459 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 		widget->parameters.text_box.string_list_index = level;
 }
 
+/* "port lobby update": the K12 lobby. A game strip (the game's name, its gametype and map, its rules, the map's
+picture; the status and join code at its right) over the roster: a red and a blue panel in a team game, one panel
+of three columns in a free-for-all. A panel's players fill one wide column of 8 entries, then two narrow ones (16 a
+team); this machine's players are drawn as theirs (white text in a plain entry, P1-P4 tags when it has several),
+and a controller that could join gets a ghost entry. Every place comes
+from menu_geometry.h's K12 block */
+enum
+{
+	/* the entry bitmap's frames */
+	_lobby_entry_plain,
+	_lobby_entry_ghost,
+	NUMBER_OF_LOBBY_ENTRY_FRAMES
+};
+
+/* the entry pools, one per entry width (xbox_menus.py defines each at its width, so an entry's frame and text take
+it): the widths in k12_entry_widths()'s order (team, team column, free-for-all column) and each pool's size */
+static short const lobby_entry_widths[] = { MENU_K12_TEAM_ENTRY_WIDTH, MENU_K12_TEAM_COLUMN_WIDTH, MENU_K12_FFA_COLUMN_WIDTH };
+static short const lobby_entry_pools[] = { MENU_K12_TEAM_ENTRY_POOL, MENU_K12_TEAM_COLUMN_POOL, MENU_K12_FFA_POOL };
+
+/* the pool of an entry width, or NONE */
+static short lobby_entry_pool_index(short width)
+{
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(lobby_entry_widths); index++)
+	{
+		if (lobby_entry_widths[index] == width)
+			return index;
+	}
+	return NONE;
+}
+
+/* the pool's nth entry widget */
+static struct widget_instance *lobby_entry_named(struct widget_instance *list, short pool, short nth)
+{
+	char entry_name[32];
+
+	snprintf(entry_name, sizeof(entry_name), "lobby_entry_%d_%d", (int)lobby_entry_widths[pool], (int)nth);
+	return named(list, entry_name, 0);
+}
+
+/* hides every pool's entries from its used count on (used: one count per pool, or NULL to hide them all) */
+static void lobby_entries_hide(struct widget_instance *list, short const *used)
+{
+	short pool, nth;
+
+	for (pool = 0; pool < (short)NUMBEROF(lobby_entry_pools); pool++)
+	{
+		for (nth = used ? used[pool] : 0; nth < lobby_entry_pools[pool]; nth++)
+			visible_set(lobby_entry_named(list, pool, nth), FALSE);
+	}
+}
+
+/* puts the width's pool's next entry (used counts each pool's placed entries) at x, y (the screen's 640x480), in the
+frame, with the text (cut to fit); own: this machine's player, whose name is white (in the plain frame: an outline
+would read as a focus moving between players). A text widget's color is its definition's, so the white name is the
+entry's second text child, like a chip's selected caption */
+static void lobby_entry_place(struct widget_instance *list, short *used, short x, short y, short width, short frame,
+	boolean own, wchar_t const *text)
+{
+	wchar_t shown[ROW_TEXT_LENGTH];
+	struct widget_instance *entry, *name, *mine;
+	short pool = lobby_entry_pool_index(width);
+
+	if (pool == NONE || used[pool] >= lobby_entry_pools[pool])
+		return;
+	if ((entry = lobby_entry_named(list, pool, used[pool]++)) == NULL)
+		return;
+	entry->horizontal_offset = x;
+	entry->vertical_offset = y;
+	entry->animation.current_frame_index = frame;
+	visible_set(entry, TRUE);
+	name = named(entry, "name", 0);
+	mine = named(entry, "mine", 0);
+	ustrncpy(shown, text, NUMBEROF(shown) - 1);
+	shown[NUMBEROF(shown) - 1] = 0;
+	if (name)
+		ui_widget_port_text_ellipsize_within(name, shown, (short)NUMBEROF(shown),
+			(short)(width - 2 * MENU_K12_ENTRY_INSET));
+	text_set(name, own ? L"" : shown);
+	text_set(mine, own ? shown : L"");
+	visible_set(name, !own);
+	visible_set(mine, own);
+}
+
+/* a panel's nth entry's place and width: one wide column up to 8 entries, then two narrow ones, filled down first
+(a team panel at panel_x); the free-for-all panel's three columns */
+static void lobby_entry_cell(boolean teams, short panel_x, short count, short nth, short *x, short *y, short *width)
+{
+	short row = (short)(nth % MENU_K12_ENTRY_ROWS), column = (short)(nth / MENU_K12_ENTRY_ROWS);
+
+	*y = (short)(MENU_K12_ENTRY_TOP + row * MENU_K12_ENTRY_PITCH);
+	if (!teams)
+	{
+		*width = MENU_K12_FFA_COLUMN_WIDTH;
+		*x = (short)(MENU_K12_LEFT + MENU_K12_ENTRY_INSET + column * (MENU_K12_FFA_COLUMN_WIDTH + MENU_K12_FFA_COLUMN_GAP));
+	}
+	else if (count <= MENU_K12_ENTRY_ROWS)
+	{
+		*width = MENU_K12_TEAM_ENTRY_WIDTH;
+		*x = (short)(panel_x + MENU_K12_ENTRY_INSET);
+	}
+	else
+	{
+		*width = MENU_K12_TEAM_COLUMN_WIDTH;
+		*x = (short)(panel_x + MENU_K12_ENTRY_INSET + column * (MENU_K12_TEAM_COLUMN_WIDTH + MENU_K12_COLUMN_GAP));
+	}
+}
+
+/* shows the tag in the slot at the right end of an entry, with the label */
+static void lobby_tag_place(struct widget_instance *list, short slot, short x, short y, short width,
+	wchar_t const *label)
+{
+	char tag_name[16];
+	struct widget_instance *tag;
+
+	snprintf(tag_name, sizeof(tag_name), "lobby_tag_%d", slot);
+	if ((tag = named(list, tag_name, 0)) == NULL)
+		return;
+	tag->horizontal_offset = (short)(x + width - MENU_K12_TAG_GAP - MENU_K12_TAG_WIDTH);
+	tag->vertical_offset = (short)(y + (MENU_K12_ENTRY_HEIGHT - MENU_K12_TAG_HEIGHT) / 2);
+	text_set(named(tag, "label", 0), label);
+	visible_set(tag, TRUE);
+}
+
+/* shows a pointer beside an own entry in a team game, toward the other team (the team it moves to) */
+static void lobby_pointer_place(struct widget_instance *list, boolean right, short x, short y, short width)
+{
+	struct widget_instance *pointer = named(list, right ? "lobby_pointer_right" : "lobby_pointer_left", 0);
+
+	if (!pointer)
+		return;
+	pointer->horizontal_offset = (short)(right ? x + width + 1 : x - MENU_K12_POINTER_WIDTH - 1);
+	pointer->vertical_offset = (short)(y + (MENU_K12_ENTRY_HEIGHT - MENU_K12_POINTER_HEIGHT) / 2);
+	visible_set(pointer, TRUE);
+}
+
+/* the first entry a roster panel shows: a panel scrolls a column (MENU_K12_ENTRY_ROWS entries) at a time, so the
+offset is clamped to a column boundary from 0 to the last column whose window still reaches the panel's last
+entry (total: the panel's entries; cap: how many it shows at once) */
+static short lobby_roster_first(short total, short cap, short offset)
+{
+	short last = 0;
+
+	if (total > cap)
+		last = (short)((total - cap + MENU_K12_ENTRY_ROWS - 1) / MENU_K12_ENTRY_ROWS * MENU_K12_ENTRY_ROWS);
+	if (offset > last)
+		offset = last;
+	if (offset < 0)
+		offset = 0;
+	return (short)(offset / MENU_K12_ENTRY_ROWS * MENU_K12_ENTRY_ROWS);
+}
+
+/* one roster entry, wherever its player comes from: a network game's player in the lobby, or, before joining a game
+under way, a player the Delta List names or a split screen player joining from this machine */
+struct lobby_roster_entry
+{
+	/* the panel: 0 red (or the free-for-all list), 1 blue */
+	short team;
+	/* this machine's (white text; a P1-P4 tag when it has several; the team pointer) */
+	boolean own;
+	/* an own entry's controller, for its tag */
+	short controller;
+	wchar_t name[16];
+};
+
+/* sets an entry's name from a name buffer that may be full without a terminator */
+static void lobby_roster_name_set(struct lobby_roster_entry *entry, wchar_t const *name, size_t name_count)
+{
+	size_t count = name_count < NUMBEROF(entry->name) - 1 ? name_count : NUMBEROF(entry->name) - 1;
+
+	ustrncpy(entry->name, name, count);
+	entry->name[count] = 0;
+}
+
+/* draws a roster: its panels, titles, entries, tags, pointers and the ghost entry (teams: the red and blue panels,
+else the free-for-all one; local_count: this machine's players; pointers: own entries get the team pointer) */
+static void lobby_roster_draw(struct widget_instance *list, struct lobby_roster_entry const *entries, short count,
+	boolean teams, short local_count, boolean pointers)
+{
+	short team_count[2] = { 0, 0 }, seen[2] = { 0, 0 }, own_slot[2] = { NONE, NONE }, first[2], total[2];
+	short used[NUMBEROF(lobby_entry_pools)] = { 0 }, tags = 0, index, controller, panel;
+	boolean ghost = FALSE, left_pointer = FALSE, right_pointer = FALSE;
+	wchar_t title[ROW_TEXT_LENGTH];
+	short cap = teams ? 2 * MENU_K12_ENTRY_ROWS : MENU_K12_FFA_COLUMNS * MENU_K12_ENTRY_ROWS;
+
+	pointers = pointers && teams && halo_menu_pointer_controls() == 0;
+	for (index = 0; index < count; index++)
+	{
+		short team = (short)(teams && entries[index].team == 1);
+
+		if (own_slot[team] == NONE && entries[index].own)
+			own_slot[team] = team_count[team];
+		team_count[team]++;
+	}
+	if (local_count < MAXIMUM_LOCAL_PLAYERS)
+	{
+		for (controller = 0; !ghost && controller < MAXIMUM_LOCAL_PLAYERS; controller++)
+			ghost = input_has_gamepad(controller) && !lobby_controller_playing(controller);
+	}
+	/* (the ghost entry is red's last, or the free-for-all list's) */
+	total[0] = (short)(team_count[0] + (ghost ? 1 : 0));
+	total[1] = team_count[1];
+	for (panel = 0; panel < 2; panel++)
+	{
+		short offset = lobby_scrolled[panel] ? lobby_scroll_first[panel] :
+			own_slot[panel] == NONE ? 0 : (short)(own_slot[panel] / MENU_K12_ENTRY_ROWS * MENU_K12_ENTRY_ROWS);
+
+		first[panel] = lobby_roster_first(total[panel], cap, offset);
+		lobby_scroll_first[panel] = first[panel];
+		lobby_scroll_total[panel] = total[panel];
+	}
+	lobby_scroll_teams = teams;
+	lobby_scroll_cap = cap;
+	visible_set(named(list, "lobby_red_panel", 0), teams);
+	visible_set(named(list, "lobby_blue_panel", 0), teams);
+	/* (the team switch targets, the lobby's alone: the pre-join lobby has none) */
+	visible_set(named(list, "lobby_red_switch", 0), teams);
+	visible_set(named(list, "lobby_blue_switch", 0), teams);
+	visible_set(named(list, "lobby_ffa_panel", 0), !teams);
+	if (teams)
+	{
+		usnprintf(title, NUMBEROF(title) - 1, L"RED TEAM  %d", team_count[0]);
+		title[NUMBEROF(title) - 1] = 0;
+		text_set(named(list, "lobby_red_title", 0), title);
+		usnprintf(title, NUMBEROF(title) - 1, L"BLUE TEAM  %d", team_count[1]);
+		title[NUMBEROF(title) - 1] = 0;
+		text_set(named(list, "lobby_blue_title", 0), title);
+	}
+	else
+	{
+		usnprintf(title, NUMBEROF(title) - 1, L"PLAYERS  %d", team_count[0]);
+		title[NUMBEROF(title) - 1] = 0;
+		text_set(named(list, "lobby_ffa_title", 0), title);
+	}
+	for (index = 0; index < count; index++)
+	{
+		struct lobby_roster_entry const *entry = &entries[index];
+		short team = (short)(teams && entry->team == 1);
+		short panel_x = team ? MENU_K12_BLUE_X : MENU_K12_RED_X;
+		short slot = seen[team]++;
+		short x, y, width;
+
+		/* (entries scrolled out of the panel's window are not shown) */
+		if (slot < first[team] || slot >= first[team] + cap)
+			continue;
+		lobby_entry_cell(teams, panel_x, total[team], (short)(slot - first[team]), &x, &y, &width);
+		lobby_entry_place(list, used, x, y, width, _lobby_entry_plain, entry->own, entry->name);
+		if (!entry->own)
+			continue;
+		if (local_count >= 2 && tags < MENU_K12_TAG_POOL)
+		{
+			wchar_t label[4];
+
+			usnprintf(label, NUMBEROF(label) - 1, L"P%d", (int)entry->controller + 1);
+			label[NUMBEROF(label) - 1] = 0;
+			lobby_tag_place(list, tags++, x, y, width, label);
+		}
+		if (pointers && !team && !right_pointer)
+		{
+			lobby_pointer_place(list, TRUE, x, y, width);
+			right_pointer = TRUE;
+		}
+		else if (pointers && team && !left_pointer)
+		{
+			lobby_pointer_place(list, FALSE, x, y, width);
+			left_pointer = TRUE;
+		}
+	}
+	if (ghost && team_count[0] >= first[0] && team_count[0] < first[0] + cap)
+	{
+		short x, y, width;
+
+		lobby_entry_cell(teams, MENU_K12_RED_X, total[0], (short)(team_count[0] - first[0]), &x, &y, &width);
+		lobby_entry_place(list, used, x, y, width, _lobby_entry_ghost, FALSE, L"Another player can join here");
+	}
+	lobby_entries_hide(list, used);
+	for (; tags < MENU_K12_TAG_POOL; tags++)
+	{
+		char tag_name[16];
+
+		snprintf(tag_name, sizeof(tag_name), "lobby_tag_%d", tags);
+		visible_set(named(list, tag_name, 0), FALSE);
+	}
+	if (!right_pointer)
+		visible_set(named(list, "lobby_pointer_right", 0), FALSE);
+	if (!left_pointer)
+		visible_set(named(list, "lobby_pointer_left", 0), FALSE);
+}
+
+/* the lobby's roster: the network game's players (lobby_players), this machine's drawn as its own */
+static void lobby_roster_show(struct widget_instance *list, struct network_game *game)
+{
+	static struct lobby_roster_entry entries[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	boolean teams = game->variant.universal_variant.teams != 0;
+	short machine_index = network_game_client_get_local_machine_index();
+	short index;
+
+	for (index = 0; index < lobby_player_count && index < (short)NUMBEROF(entries); index++)
+	{
+		struct network_player const *player = lobby_players[index];
+		struct lobby_roster_entry *entry = &entries[index];
+
+		entry->team = (short)(player->team_index == 1);
+		entry->own = machine_index != NONE && (short)player->machine_index == machine_index;
+		entry->controller = (short)player->controller_index;
+		lobby_roster_name_set(entry, player->name, NUMBEROF(player->name));
+	}
+	lobby_roster_draw(list, entries, index, teams, lobby_local_player_count(), TRUE);
+}
+
 /* "port lobby update" */
 static void lobby_update(struct widget_instance *list)
 {
-	struct widget_instance *description = list->parameters.list.extended_description;
+	struct widget_instance *screen = screen_of(list);
 	void *client = global_network_game_client_get();
 	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
 	short state_data, state = client ? network_game_client_get_state(client, &state_data) : NONE;
+	boolean ready = game != NULL && state >= _client_state_pregame;
+	boolean host = global_network_game_server_get() != NULL;
 	wchar_t text[LOBBY_TEXT_LENGTH];
+	char code[16];
 	short index;
+	static char const *const game_widgets[] = { "lobby_strip", "lobby_name", "lobby_mode", "lobby_rules",
+		"lobby_map_pic", "replay_level_right_pic", "lobby_red_panel", "lobby_blue_panel", "lobby_ffa_panel",
+		"lobby_red_switch", "lobby_blue_switch" };
 
 	lobby_player_count = 0;
-	for (index = 0; game && state >= _client_state_pregame && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	for (index = 0; ready && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 	{
 		if (network_player_is_valid(&game->players[index]))
 			lobby_players[lobby_player_count++] = &game->players[index];
 	}
-	list_scroll(list, &multiplayer.lobby_first, lobby_player_count, LOBBY_ROWS);
-	if (multiplayer.lobby_first > MAX(0, lobby_player_count - LOBBY_ROWS))
-		multiplayer.lobby_first = (short)MAX(0, lobby_player_count - LOBBY_ROWS);
-	rows_update(list, (short)MIN(lobby_player_count, LOBBY_ROWS), lobby_row_text);
-	lobby_join_help(list);
-	visible_set(named(list, "lobby_button_team", 0), game && game->variant.universal_variant.teams);
-	/* (the buttons' focus, off Switch Team when it is hidden) */
-	focus_off_hidden(named(list, "lobby_button_bar", 0));
-	visible_set(named(description, "lobby_right_item", 0), game != NULL && state >= _client_state_pregame);
-	if (!game || state < _client_state_pregame)
+	lobby_player_count = lobby_fake_players_fill(lobby_player_count);
+	/* (a client neither invites nor starts) */
+	ui_widget_port_bar_hide(screen, _gamepad_analog_button_y, !host);
+	ui_widget_port_bar_hide(screen, _gamepad_analog_button_a, !host);
+	if (!ready)
 	{
-		profile_name_show(description);
+		for (index = 0; index < (short)NUMBEROF(game_widgets); index++)
+			visible_set(named(list, game_widgets[index], 0), FALSE);
+		lobby_entries_hide(list, NULL);
+		for (index = 0; index < MENU_K12_TAG_POOL; index++)
+		{
+			char tag_name[16];
+
+			snprintf(tag_name, sizeof(tag_name), "lobby_tag_%d", index);
+			visible_set(named(list, tag_name, 0), FALSE);
+		}
+		visible_set(named(list, "lobby_pointer_left", 0), FALSE);
+		visible_set(named(list, "lobby_pointer_right", 0), FALSE);
+		visible_set(named(list, "lobby_code", 0), FALSE);
+		text_set(named(list, "lobby_status", 0), HOST_GAME_WAIT_TEXT);
 		return;
 	}
-	lobby_map_show(description, game->map.name);
+	for (index = 0; index < 4; index++)
+		visible_set(named(list, game_widgets[index], 0), TRUE);
+	lobby_map_show(list, game->map.name);
 	{
-		short seconds = network_game_client_get_seconds_to_game_start(client);
-		char code[16];
 		wchar_t gametype[NUMBEROF(game->variant.human_readable_game_description) + 1];
+		wchar_t map[ROW_TEXT_LENGTH];
 
 		ustrncpy(gametype, game->variant.human_readable_game_description, NUMBEROF(gametype) - 1);
 		gametype[NUMBEROF(gametype) - 1] = 0;
-		usnprintf(text, NUMBEROF(text) - 1, L"%s\r\n%s\r\n%d of %d players\r\n\r\n%s", gametype,
-			engine_names[PIN(game->variant.game_engine_index, 0, 5)], lobby_player_count, game->maximum_players,
-			seconds > 0 ? L"Starting in:" : game->machine_count < 2 ? L"Waiting for players" : L"");
+		text_set(named(list, "lobby_name", 0), gametype);
+		map[0] = 0;
+		map_display_name(game->map.name, map);
+		usnprintf(text, NUMBEROF(text) - 1, L"%s \x00B7 %s", engine_names[PIN(game->variant.game_engine_index, 0, 5)],
+			map);
 		text[NUMBEROF(text) - 1] = 0;
-		if (seconds > 0)
-		{
-			size_t length = ustrlen(text);
-
-			usnprintf(text + length, NUMBEROF(text) - 1 - length, L" %d", seconds);
-		}
-		/* (the join code, which friends type under Join Game > Direct Link,
-		on a line of its own: after "Join code: " the panel cuts its last
-		character off, and it has room for two lines after the countdown's.
-		The invite link is still on the clipboard where there is one, but an
-		Apple TV has none to paste from. An invite reaches no one without a
-		broker: said in the same two lines, until one is reached) */
-		if (global_network_game_server_get() && p2p_host_code(code, sizeof(code)) &&
-			p2p_servers_status() == HALO_INTERNET_SERVERS_UNREACHABLE)
-		{
-			size_t length = ustrlen(text);
-
-			usnprintf(text + length, NUMBEROF(text) - 1 - length, L"\r\nNo matchmaking servers:\r\ninvites won't work");
-		}
-		else if (global_network_game_server_get() && p2p_host_code(code, sizeof(code)))
-		{
-			size_t length = ustrlen(text);
-
-			usnprintf(text + length, NUMBEROF(text) - 1 - length, L"\r\nJoin code:\r\n%hs", code);
-		}
-		text_set_length(named(description, "lobby_game_data", 0), text, LOBBY_TEXT_LENGTH);
+		text_set_length(named(list, "lobby_mode", 0), text, LOBBY_TEXT_LENGTH);
+		usnprintf(text, NUMBEROF(text) - 1, L"%s \x00B7 %d of %d players",
+			game->variant.universal_variant.teams ? L"Teams" : L"Free for all", lobby_player_count,
+			game->maximum_players);
+		text[NUMBEROF(text) - 1] = 0;
+		text_set_length(named(list, "lobby_rules", 0), text, LOBBY_TEXT_LENGTH);
 	}
-	profile_name_show(description);
+	{
+		short seconds = network_game_client_get_seconds_to_game_start(client);
+
+		if (seconds > 0)
+			usnprintf(text, NUMBEROF(text) - 1, L"Starting in %d", seconds);
+		else
+			usnprintf(text, NUMBEROF(text) - 1, L"%s", game->machine_count < 2 ? L"Waiting for players" :
+				host ? L"Ready to start" : L"Waiting for the host");
+		text[NUMBEROF(text) - 1] = 0;
+		text_set_length(named(list, "lobby_status", 0), text, LOBBY_TEXT_LENGTH);
+	}
+	/* (the join code, which friends type under Join Game > Direct Link; an invite reaches no one without a broker,
+	said in its place until one is reached) */
+	if (host && p2p_host_code(code, sizeof(code)))
+	{
+		if (p2p_servers_status() == HALO_INTERNET_SERVERS_UNREACHABLE)
+			usnprintf(text, NUMBEROF(text) - 1, L"No matchmaking servers: invites won't work");
+		else
+			usnprintf(text, NUMBEROF(text) - 1, L"JOIN CODE %hs", code);
+		text[NUMBEROF(text) - 1] = 0;
+		text_set_length(named(list, "lobby_code", 0), text, LOBBY_TEXT_LENGTH);
+		visible_set(named(list, "lobby_code", 0), TRUE);
+	}
+	else
+		visible_set(named(list, "lobby_code", 0), FALSE);
+	lobby_roster_show(list, game);
 }
 
-/* ---- an in-progress game's lobby, before joining it (Direct Link and
-LAN's rows of games under way): what its advertisement tells (no players'
-names: they come with joining), JOIN GAME. Split screen players join here
-as in the lobby (lobby_join), for the game starts at once for a machine
-that joins it: player 1 as it opens, the others with START */
+/* "port lobby scroll up" / "port lobby scroll down" (direction -1 / 1: up, the stick, the wheel, a finger's drag):
+the roster scrolls back or on. A pointer scrolls the panel it is over a column at a time. Without a pointer, a team
+game's two panels scroll together a page at a time, so a controller or the keyboard reaches every player on both
+teams; the free-for-all panel steps a column */
+static boolean lobby_scroll(short controller, short direction)
+{
+	short panel = 0, last_panel = 0, step = MENU_K12_ENTRY_ROWS;
+
+	(void)controller;
+	if (lobby_scroll_teams && halo_menu_pointer_controls() != 0)
+		panel = last_panel = (short)(ui_widget_port_pointer_x() >= MENU_K12_BLUE_X);
+	else if (lobby_scroll_teams)
+	{
+		last_panel = 1;
+		step = lobby_scroll_cap;
+	}
+	for (; panel <= last_panel; panel++)
+	{
+		lobby_scrolled[panel] = TRUE;
+		lobby_scroll_first[panel] = lobby_roster_first(lobby_scroll_total[panel], lobby_scroll_cap,
+			(short)(lobby_scroll_first[panel] + direction * step));
+	}
+	return TRUE;
+}
+
+/* "port lobby team left" / "port lobby team right": the controller's player moves to the red (0) or blue (1) team */
+static boolean lobby_team_set(short controller, short team)
+{
+	struct network_player *player = lobby_local_player(controller);
+	struct network_player copy;
+
+	if (!player)
+		return FALSE;
+	copy = *player;
+	copy.team_index = (char)team;
+	if (!network_game_client_update_local_player_data(global_network_game_client_get(), &copy))
+		platform_log("menus: lobby: failed to update controller %d's team", controller);
+	return TRUE;
+}
+
+/* ---- an in-progress game's lobby, before joining it (the browser's rows of
+games under way whose listing names their players: Delta's roster): what its
+advertisement tells, its players in the lobby's roster panels with this
+machine's joining them, JOIN GAME. Shown only with players to show
+(prejoin_open_or_join): a game under way with none known is joined at once.
+Split screen players join here as in the lobby (lobby_join), for the game
+starts at once for a machine that joins it: player 1 as it opens, the others
+with START */
 
 /* the previewed game, found again among the client's (NULL: gone) */
 static struct advertised_game *preview_game(void)
@@ -7544,6 +8139,13 @@ static struct advertised_game *preview_game(void)
 	void *client = global_network_game_client_get();
 	struct advertised_game *games = client ? network_game_client_get_available_games(client) : NULL;
 	short index;
+
+	if (prejoin_fake.active &&
+		!csmemcmp(prejoin_fake.game.key_id, multiplayer.preview_key_id, sizeof(multiplayer.preview_key_id)) &&
+		!csmemcmp(prejoin_fake.game.xnaddr, multiplayer.preview_xnaddr, sizeof(multiplayer.preview_xnaddr)))
+	{
+		return &prejoin_fake.game;
+	}
 
 	for (index = 0; games && index < MAXIMUM_ADVERTISED_GAMES; index++)
 	{
@@ -7557,85 +8159,106 @@ static struct advertised_game *preview_game(void)
 	return NULL;
 }
 
-/* the preview's status's end: the players joining from here, when there
-are more than one (split screen) */
-static void preview_players_text(wchar_t *text, short size)
+/* the pre-join roster: the listing's players (multiplayer.preview_roster)
+then this machine's joining them, each on the smaller team in a team game;
+returns the count. Teams show when a listed player has one (Delta's -1: none) */
+static short preview_roster_entries(struct lobby_roster_entry *entries, short size, boolean *teams)
 {
-	short controller;
-	size_t length;
+	short count = 0, team_counts[2] = {0, 0};
+	short index, controller;
 
-	if (lobby_local_player_count() < 2)
-		return;
-	length = ustrlen(text);
-	usnprintf(text + length, size - 1 - length, L"\r\n\r\nJoining from here:");
-	for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS; controller++)
+	*teams = FALSE;
+	for (index = 0; index < multiplayer.preview_roster_count && index < P2P_LISTING_MAXIMUM_ROSTER; index++)
+		*teams = *teams || multiplayer.preview_roster[index].team >= 0;
+	for (index = 0; index < multiplayer.preview_roster_count && index < P2P_LISTING_MAXIMUM_ROSTER && count < size; index++)
 	{
-		struct player_profile profile;
-		wchar_t name[NUMBEROF(profile.player_name) + 1];
+		struct p2p_roster_player const *listed = &multiplayer.preview_roster[index];
+		struct lobby_roster_entry *entry = &entries[count++];
+		wchar_t name[NUMBEROF(listed->name)];
+		short letter;
 
-		if (!player_ui_local_player_wants_to_play_multiplayer(controller))
-			continue;
-		player_ui_get_active_player_profile(controller, &profile);
-		ustrncpy(name, profile.player_name, NUMBEROF(profile.player_name));
-		name[NUMBEROF(profile.player_name)] = 0;
-		text[size - 1] = 0;
-		length = ustrlen(text);
-		usnprintf(text + length, size - 1 - length, L"\r\n%s  [P%d]", name, controller + 1);
+		/* (listed names are validated ASCII, terminated: delta_list.c) */
+		for (letter = 0; letter < (short)NUMBEROF(name) - 1 && listed->name[letter]; letter++)
+			name[letter] = (wchar_t)(unsigned char)listed->name[letter];
+		name[letter] = 0;
+		entry->team = (short)(*teams && (listed->team & 1));
+		entry->own = FALSE;
+		entry->controller = NONE;
+		lobby_roster_name_set(entry, name, NUMBEROF(name));
+		team_counts[entry->team]++;
 	}
-	text[size - 1] = 0;
+	for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS && count < size; controller++)
+	{
+		struct lobby_roster_entry *entry;
+		struct player_profile profile;
+
+		if (!lobby_controller_playing(controller))
+			continue;
+		entry = &entries[count++];
+		player_ui_get_active_player_profile(controller, &profile);
+		entry->team = (short)(*teams && team_counts[1] < team_counts[0]);
+		entry->own = TRUE;
+		entry->controller = controller;
+		lobby_roster_name_set(entry, profile.player_name, NUMBEROF(profile.player_name));
+		team_counts[entry->team]++;
+	}
+	return count;
 }
 
-/* "port lobby preview update" */
+/* "port lobby preview update": the strip, and the roster panels with the
+game's listed players and this machine's joining them */
 static void preview_update(struct widget_instance *list)
 {
-	struct widget_instance *description = list->parameters.list.extended_description;
+	static struct lobby_roster_entry entries[P2P_LISTING_MAXIMUM_ROSTER + MAXIMUM_LOCAL_PLAYERS];
+	boolean teams;
+	short count = preview_roster_entries(entries, (short)NUMBEROF(entries), &teams);
 	struct advertised_game *game = preview_game();
-	boolean valid = game != NULL;
-	wchar_t text[LOBBY_TEXT_LENGTH], name[NUMBEROF(game->game_name) + 1];
+	wchar_t text[LOBBY_TEXT_LENGTH];
 
-	visible_set(named(description, "lobby_right_item", 0), valid);
-	if (valid)
+	lobby_roster_draw(list, entries, count, teams, lobby_local_player_count(), FALSE);
+
+	if (game)
 	{
-		wchar_t type[ROW_TEXT_LENGTH];
+		wchar_t type[ROW_TEXT_LENGTH], map[ROW_TEXT_LENGTH];
 
-		lobby_map_show(description, game->map_name);
-
+		lobby_map_show(list, game->map_name);
+		ustrncpy(text, game->game_name, NUMBEROF(game->game_name));
+		text[NUMBEROF(game->game_name)] = 0;
+		text_set_length(named(list, "preview_name", 0), text, LOBBY_TEXT_LENGTH);
 		advertised_game_type_text(game, type, NUMBEROF(type));
-		usnprintf(text, NUMBEROF(text) - 1, L"%s\r\n%d of %d players\r\non %d machine%s", type,
+		map_display_name(game->map_name, map);
+		usnprintf(text, NUMBEROF(text) - 1, L"%s · %s", type, map);
+		text[NUMBEROF(text) - 1] = 0;
+		text_set_length(named(list, "preview_mode", 0), text, LOBBY_TEXT_LENGTH);
+		usnprintf(text, NUMBEROF(text) - 1, L"%d of %d players, on %d %s",
 			game->player_count, game->maximum_player_count, game->machine_count,
-			game->machine_count == 1 ? L"" : L"s");
+			game->machine_count == 1 ? L"machine" : L"machines");
 		text[NUMBEROF(text) - 1] = 0;
-		text_set_length(named(description, "lobby_game_data", 0), text, LOBBY_TEXT_LENGTH);
-		ustrncpy(name, game->game_name, NUMBEROF(game->game_name));
-		name[NUMBEROF(game->game_name)] = 0;
-		/* (the text box does not wrap: lines of up to 28 characters) */
-		usnprintf(text, NUMBEROF(text) - 1, L"%s\r\n\r\nThis game has already\r\nstarted.\r\n\r\n%s", name,
-			game->open ? L"Select JOIN GAME\r\nto jump in." :
-			L"It cannot be joined now:\r\nit is loading, over or full.");
-		text[NUMBEROF(text) - 1] = 0;
-		preview_players_text(text, NUMBEROF(text));
+		text_set_length(named(list, "preview_rules", 0), text, LOBBY_TEXT_LENGTH);
+		usnprintf(text, NUMBEROF(text) - 1, L"%s",
+			game->open ? L"Ready to join" : L"Can't join: it is loading, over or full");
 	}
 	else
+	{
+		text_set_length(named(list, "preview_name", 0), L"", LOBBY_TEXT_LENGTH);
+		text_set_length(named(list, "preview_mode", 0), L"", LOBBY_TEXT_LENGTH);
+		text_set_length(named(list, "preview_rules", 0), L"", LOBBY_TEXT_LENGTH);
 		usnprintf(text, NUMBEROF(text) - 1, L"The game is gone.");
+	}
 	text[NUMBEROF(text) - 1] = 0;
 	text_set_length(named(list, "preview_status", 0), text, LOBBY_TEXT_LENGTH);
-	lobby_join_help(list);
-	profile_name_show(description);
+	ui_widget_port_bar_dim(screen_of(list), _gamepad_analog_button_a, !game || !game->open);
 }
 
 /* "port lobby preview add" (START): as the lobby's ("port lobby join"), a
-controller not joining chooses its profile, to join with the others; a
-joining player's START is the focused button's */
-static boolean preview_add(struct widget_instance *widget, short controller, boolean *widget_deleted)
+controller not joining chooses its profile, to join with the others */
+static boolean preview_add(short controller)
 {
 	struct advertised_game *game = preview_game();
 	short count = lobby_local_player_count();
 
 	if (lobby_controller_playing(controller))
-	{
-		ui_widget_port_dispatch_event(focused_leaf(widget), BUTTON_START, controller, widget_deleted);
 		return FALSE;
-	}
 	if (!game || !game->open || count >= MAXIMUM_LOCAL_PLAYERS)
 		return campaign_fail();
 	if (game->player_count + count >= game->maximum_player_count)
@@ -7648,15 +8271,16 @@ static boolean preview_add(struct widget_instance *widget, short controller, boo
 }
 
 /* "port lobby preview leave" (B): a joining player stays out, the last of
-them backing out (TRUE); a controller not joining cancels ADD PLAYER, else
-backs out for them all (the game is not joined yet: none is kept here) */
+them backing out (TRUE); a controller not joining cancels a profile pick
+under way, else backs out for them all (the game is not joined yet: none
+is kept here) */
 static boolean preview_leave(short controller)
 {
 	short index;
 
 	if (!lobby_controller_playing(controller))
 	{
-		if (lobby_join.adding)
+		if (lobby_join.controller != NONE)
 		{
 			lobby_join_reset();
 			return FALSE;
@@ -7677,7 +8301,8 @@ static boolean preview_join(struct widget_instance *widget, short controller, bo
 {
 	struct advertised_game *game = preview_game();
 
-	if (!game || !game->open)
+	/* (a fake game has no host to join: prejoin_fake) */
+	if (!game || !game->open || prejoin_fake_game(game))
 		return campaign_fail();
 	if (!lobby_local_player_count() && !multiplayer_player(controller))
 		return FALSE;
@@ -8403,6 +9028,11 @@ static void gametype_edit_list_update(struct widget_instance *list)
 	if ((widget = named(list, "first_row_seam", 0)) != NULL)
 		widget->visible = focused_row(list) == 0;
 	visible_set(named(description, "gametype_right_item", 0), gametype_edit.count > 0);
+	/* (DELETE is a custom game type's alone: the bar drops it for a built-in one and for an empty list, and the
+	   right-click and press-and-hold popup follows the bar) */
+	ui_widget_port_bar_hide(screen_of(list), _gamepad_analog_button_x,
+		gametype_edit.chosen >= gametype_edit.count ||
+			((unsigned long)gametype_edit.gametypes[gametype_edit.chosen] & PLAYLIST_READ_ONLY_BIT) != 0);
 	if (gametype_edit.chosen < gametype_edit.count)
 	{
 		long profile_index = gametype_edit.gametypes[gametype_edit.chosen];
@@ -8757,12 +9387,8 @@ boolean pc_menu_event_function_invoke(
 				*widget_deleted = TRUE;
 			return TRUE;
 		}
-		else if (!strcmp(name, "port browser detail left"))
-			return browser_detail_left(widget);
-		else if (!strcmp(name, "port browser rows up"))
-			return browser_rows_navigation(widget, FALSE);
-		else if (!strcmp(name, "port browser rows down"))
-			return browser_rows_navigation(widget, TRUE);
+		else if (!strncmp(name, LIST_DETAIL_EVENT, sizeof(LIST_DETAIL_EVENT) - 1))
+			return list_detail_event(widget, name + sizeof(LIST_DETAIL_EVENT) - 1, controller, widget_deleted);
 		else if (!strcmp(name, "port browser filters reset"))
 			return browser_filters_reset(widget);
 		else if (!strcmp(name, "port browser filters open"))
@@ -8770,10 +9396,6 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port browser ip open"))
 		{
 			return ui_widget_port_open(widget, DIRECT_IP_NAME, widget_deleted) || campaign_fail();
-		}
-		else if (!strcmp(name, "gamespy select item") || !strcmp(name, "gamespy select button"))
-		{
-			return browser_select(widget, event, controller, widget_deleted);
 		}
 		else if (!strcmp(name, "port browser join big confirm"))
 		{
@@ -8936,7 +9558,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "port code init"))
 		{
-			return code_screen_initialize(widget);
+			return code_screen_initialize(widget, event, widget_deleted);
 		}
 		else if (!strcmp(name, "port code edit"))
 		{
@@ -8944,7 +9566,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "port code join"))
 		{
-			return code_screen_join(widget, widget_deleted);
+			return code_screen_join(widget, controller, widget_deleted);
 		}
 		else if (!strcmp(name, "port code back"))
 		{
@@ -9008,13 +9630,25 @@ boolean pc_menu_event_function_invoke(
 		{
 			return lobby_join_reset();
 		}
-		else if (!strcmp(name, "port lobby add player"))
-		{
-			return lobby_add_player();
-		}
 		else if (!strcmp(name, "port lobby join"))
 		{
-			return lobby_join_start(widget, controller, widget_deleted);
+			return lobby_join_start(controller);
+		}
+		else if (!strcmp(name, "port lobby scroll up"))
+		{
+			return lobby_scroll(controller, -1);
+		}
+		else if (!strcmp(name, "port lobby scroll down"))
+		{
+			return lobby_scroll(controller, 1);
+		}
+		else if (!strcmp(name, "port lobby team left"))
+		{
+			return lobby_team_set(controller, 0);
+		}
+		else if (!strcmp(name, "port lobby team right"))
+		{
+			return lobby_team_set(controller, 1);
 		}
 		else if (!strcmp(name, "port lobby leave"))
 		{
@@ -9030,7 +9664,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "port lobby preview add"))
 		{
-			return preview_add(widget, controller, widget_deleted);
+			return preview_add(controller);
 		}
 		else if (!strcmp(name, "port lobby preview leave"))
 		{
@@ -9162,7 +9796,6 @@ void pc_menu_game_data_function_invoke(
 }
 
 #ifdef HALO_IOS
-#define JOIN_GAME_SCREEN "pc\\xbox\\main_menu\\multiplayer_type_select\\join_game\\join_game_screen"
 
 boolean main_port_main_menu_loaded(void);
 boolean game_map_loaded(void);
@@ -9188,11 +9821,10 @@ static boolean invite_waits(void)
 	return !main_port_main_menu_loaded() || menu_in_network_game();
 }
 
-/* Join Game > Direct Link from the menus' current screen */
+/* Direct Link's screen from the menus' current screen */
 static void invite_jump(struct widget_instance *screen)
 {
 	boolean deleted = FALSE;
-	boolean layout_c = browser_chips(screen) != NULL;
 
 	multiplayer.invite_jump = FALSE;
 	/* (from Join Game's Server Browser, whose browsing "gamespy screen
@@ -9200,20 +9832,13 @@ static void invite_jump(struct widget_instance *screen)
 	if (multiplayer.mode == _multiplayer_mode_server_browser)
 		lobby_browser_end();
 	multiplayer.mode = _multiplayer_mode_direct_link;
-	multiplayer.game_chosen = 0;
 	/* (as Multiplayer's "mp type menu initialize", which this skips: one
 	player, as co-op's setup may have left two) */
 	player_spawn_count = 1;
 	player_ui_reset_single_player_local_player_controllers();
-	if (layout_c || !strstr(screen->name, "join_game_screen"))
-		ui_widget_port_open(screen, layout_c ?
-			"pc\\xbox\\main_menu\\multiplayer_type_select\\join_game_legacy\\join_game_screen" :
-			JOIN_GAME_SCREEN, &deleted);
-	else
-	{
-		/* (Join Game already, maybe LAN's: Direct Link's title and parts) */
-		browser_initialize(screen, NULL, &deleted);
-	}
+	/* (already there: the screen's update takes the invite) */
+	if (screen->definition_tag_index != tag_loaded('DeLa', CODE_NAME))
+		ui_widget_port_open(screen, CODE_NAME, &deleted);
 }
 
 /* (Apple builds; sdl_platform.c, on the main thread) an invite was just

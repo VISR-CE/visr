@@ -64,6 +64,8 @@ static void host_cloud_saves_leaving(int seconds) { assert(host_on_main_thread()
 static void host_shader_upload_suspend(void) { assert(host_on_main_thread()); }
 static void host_perf_reports_finish(int failed) { assert(host_on_main_thread() && failed == (quit_mode != 2)); }
 static void host_crash(const char *message) { (void)message; abort(); }
+/* fake: the stall check starts from the game thread, before the guest runs */
+static void host_present_stall_install(void) { assert(!host_on_main_thread()); }
 /* host_thread.c holds the real one; the probe asserts the class it sets. */
 static int host_thread_interactive(void) { return pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); }
 static void host_exit(int code);

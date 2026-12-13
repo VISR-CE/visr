@@ -59,6 +59,7 @@ extern unsigned short player_input_profile_binding(short local_player_index, sho
 #include "halo_spatial.h"
 #include "knob_cycle.h"
 #include "test_focus_walk.h"
+#include "test_input_zoom.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -554,6 +555,20 @@ int halo_linux_mouse_look(short gamepad_index, float *yaw, float *pitch)
 	return TRUE;
 }
 
+#ifdef HALO_ILP32
+/* port: the mouse's yaw and pitch per pixel for display.turn_warp, the same mapping
+halo_linux_mouse_look applies to the motion it takes */
+void halo_linux_mouse_scale(float *yaw_per_pixel, float *pitch_per_pixel)
+{
+	const float scale = 0.0022f;
+	struct mouse_values mouse;
+
+	mouse_values_read(&mouse);
+	*yaw_per_pixel = -scale * mouse.sensitivity;
+	*pitch_per_pixel = (mouse.invert ? scale : -scale) * mouse.vertical_sensitivity;
+}
+#endif
+
 /* whether the player on the gamepad aims with the mouse (it moved after the
 right stick last did) and the profile's mouse aim assist is off: then the view's
 magnetism leaves them be (player_control.c); the bullets' autoaim stays */
@@ -1007,13 +1022,15 @@ whether they stand); "walklook:<seed>" holds the right stick fully down
 throughout (head-tracked stereo's first-person body, looking at the feet),
 standing still for its first WALKLOOK_STAND_POLLS polls and then walking,
 strafing, firing and jumping as "bot:" with the same seed, without its turn
-or grenades; "zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>]]" stands
-still and, from poll <start> on, presses Y <swaps> times (the next weapon),
-then clicks the right stick <clicks> times (each a zoom level), then presses
-the flashlight (White) <lights> times (zoomed: the sniper's night vision),
-then clicks the right stick <unclicks> times more (past the last level: out
-of the zoom), and holds still after: the zoom's checks on the Mac and in the
-simulator */
+or grenades; "zoom:<start>,<swaps>,<clicks>[,<lights>[,<unclicks>[,<turn>]]]"
+stands still and, from poll <start> on, presses Y <swaps> times (the next
+weapon), then clicks the right stick <clicks> times (each a zoom level), then
+presses the flashlight (White) <lights> times (zoomed: the sniper's night
+vision), then clicks the right stick <unclicks> times more (past the last
+level: out of the zoom), and holds still after, or with a nonzero <turn>
+swings the right stick left and right with rests between, over and over (the
+scope's ring held still while the view turns): the zoom's checks on the Mac
+and in the simulator (the script is test_input_zoom.h) */
 static int test_input_holding_action;
 static Uint64 test_input_holding_action_since;
 
@@ -1031,13 +1048,6 @@ void test_input_hold_action(int hold)
 before it walks */
 #define WALKLOOK_STAND_POLLS 150
 
-/* "zoom:": a press lasts this many polls, and the next waits this many
-after it; a weapon swap's animation is given ZOOM_SWAP_POLLS before the
-next press */
-#define ZOOM_PRESS_POLLS 4
-#define ZOOM_GAP_POLLS 20
-#define ZOOM_SWAP_POLLS 90
-
 /* "press:BUTTON@POLL BUTTON@POLL ...": prefix a button with k for keyboard
 input (ka, kb, kdown); an unprefixed button is controller input. "none"
 changes only the input class. "focus:LABEL@POLL[:DEADLINE]" (spaces in LABEL written as _) holds Down from POLL until the focused
@@ -1049,7 +1059,7 @@ d-pad repeat cannot fire inside it; see test_focus_walk.h), and nothing
 else is pressed (a menu walked by script). Presses at the same POLL are held
 together: "back@100 down@100" is debug.knob_cycle's chord */
 #define TEST_PRESS_POLLS 4
-#define TEST_PRESS_MAX 64
+#define TEST_PRESS_MAX 192   /* long press scripts; a 128-player roster pages to its end in about 16 presses */
 
 static struct
 {
@@ -1249,7 +1259,7 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 	static int walklooking;
 	static unsigned long walklook_polls;
 	static int zooming;
-	static long zoom_start, zoom_swaps, zoom_clicks, zoom_lights, zoom_unclicks;
+	static struct test_input_zoom zoom_script;
 	static unsigned long zoom_polls;
 	static int chording;
 	static long chord_start, chord_period;
@@ -1305,15 +1315,7 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 		else if (!strncmp(setting, "zoom:", 5))
 		{
 			zooming = 1;
-			int fields = sscanf(setting + 5, "%ld,%ld,%ld,%ld,%ld", &zoom_start, &zoom_swaps, &zoom_clicks,
-				&zoom_lights, &zoom_unclicks);
-
-			if (fields < 3)
-				zoom_start = zoom_swaps = zoom_clicks = 0;
-			if (fields < 4)
-				zoom_lights = 0;
-			if (fields < 5)
-				zoom_unclicks = 0;
+			test_input_zoom_parse(&zoom_script, setting + 5);
 		}
 	}
 	if (pressing)
@@ -1367,36 +1369,25 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 	}
 	if (zooming)
 	{
-		/* counted by polls, as "walklook:"; the swaps' presses, then the
-		clicks', then the lights', then the unclicks', each ZOOM_PRESS_POLLS
-		long */
-		long since = (long)zoom_polls++ - zoom_start;
-		long swaps_end = zoom_swaps * ZOOM_SWAP_POLLS;
-		long clicks_end = swaps_end + zoom_clicks * (ZOOM_PRESS_POLLS + ZOOM_GAP_POLLS);
-		long lights_end = clicks_end + zoom_lights * (ZOOM_PRESS_POLLS + ZOOM_GAP_POLLS);
+		/* counted by polls, as "walklook:" */
+		short stick_x;
 
-		if (since < 0)
-			return;
-		if (since < swaps_end)
+		switch (test_input_zoom_poll(&zoom_script, zoom_polls++, &stick_x))
 		{
-			if (since % ZOOM_SWAP_POLLS < ZOOM_PRESS_POLLS)
-				pad->bAnalogButtons[XINPUT_GAMEPAD_Y] = 255;
+		case TEST_ZOOM_SWAP:
+			pad->bAnalogButtons[XINPUT_GAMEPAD_Y] = 255;
+			break;
+		case TEST_ZOOM_CLICK:
+			pad->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
+			break;
+		case TEST_ZOOM_LIGHT:
+			pad->bAnalogButtons[XINPUT_GAMEPAD_WHITE] = 255;
+			break;
+		case TEST_ZOOM_NONE:
+			break;
 		}
-		else if (since - swaps_end < zoom_clicks * (ZOOM_PRESS_POLLS + ZOOM_GAP_POLLS))
-		{
-			if ((since - swaps_end) % (ZOOM_PRESS_POLLS + ZOOM_GAP_POLLS) < ZOOM_PRESS_POLLS)
-				pad->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
-		}
-		else if (since - clicks_end < zoom_lights * (ZOOM_PRESS_POLLS + ZOOM_GAP_POLLS))
-		{
-			if ((since - clicks_end) % (ZOOM_PRESS_POLLS + ZOOM_GAP_POLLS) < ZOOM_PRESS_POLLS)
-				pad->bAnalogButtons[XINPUT_GAMEPAD_WHITE] = 255;
-		}
-		else if (since - lights_end < zoom_unclicks * (ZOOM_PRESS_POLLS + ZOOM_GAP_POLLS))
-		{
-			if ((since - lights_end) % (ZOOM_PRESS_POLLS + ZOOM_GAP_POLLS) < ZOOM_PRESS_POLLS)
-				pad->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
-		}
+		if (stick_x)
+			pad->sThumbRX = stick_x;
 		return;
 	}
 	if (seed < 0)
@@ -2222,8 +2213,16 @@ static struct
 {
 	double read_ms;              /* halo_frame_trace_milliseconds' clock; 0 before the first read */
 	float x, y;
-	int valid;
+	int live;                    /* the input is a player's: not a test's or a replay's */
+	int valid;                   /* live, with a controller to read again */
 } look_read;
+
+/* nonzero when the look the game last read was a player's, not a test's or a replay's, which must play the same every
+time (display.presentation_turn) */
+int halo_look_live(void)
+{
+	return look_read.live;
+}
 
 /* how long ago the game last read player one's controller, in seconds (0
 before it has): what a re-read just before the camera could gain, whether or
@@ -2334,9 +2333,9 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 
 		/* (display.late_look: what the stick was when the game read it; not
 		a test's or a replay's input) */
-		look_read.valid = port_gamepad(gamepads, count, 0) != NULL && !platform_fixed_timestep() &&
-			probe_policy == mp_benchmark_probe_ordinary_input &&
+		look_read.live = !platform_fixed_timestep() && probe_policy == mp_benchmark_probe_ordinary_input &&
 			!config_string("debug.test_input")[0] && !config_string("debug.input_replay")[0];
+		look_read.valid = look_read.live && port_gamepad(gamepads, count, 0) != NULL;
 		look_read.x = (float)state->Gamepad.sThumbRX / 32767.0f;
 		look_read.y = (float)state->Gamepad.sThumbRY / 32767.0f;
 		look_read.read_ms = halo_frame_trace_milliseconds();

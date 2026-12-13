@@ -196,7 +196,7 @@ MENU_ATTRIBUTES = {
                "footer_bitmap", "header_bounds", "footer_bounds", "child_controller", "x", "y", "left", "top",
                "width", "height", "text_x", "text_y", "auto_close", "auto_close_fade", "string_index", "platform", "visible_rows",
                "row_top", "row_pitch", "row", "id", "text_id", "description_id", "strings_ids", "help_ids", "strip",
-               "picture_width", "picture_height", "chip_row", "chip", "panel"},
+               "picture_width", "picture_height", "chip_row", "chip", "panel", "chip_part", "edits_profile", "focus"},
     "child": {"widget", "controller", "x", "y", "platform"},
     "on": {"event", "run", "script", "open", "replace", "close", "widget", "focus", "reload", "sound", "otherwise",
            "label", "back", "branch", "platform"},
@@ -213,6 +213,7 @@ MENU_ATTRIBUTES = {
     # (a screen's button bar, port/assets/menus/README.md)
     "bar": {"kind"},
     "title": {"widget", "strings"},
+    "back": {"screen", "to"},
     "action": {"slot", "scope", "size", "text", "text_id", "strings", "strings_ids", "index", "while_typing", "run", "open",
                "focus", "platform"},
 }
@@ -334,7 +335,9 @@ def test_menus_are_well_formed():
                 assert element.get("slot") in ("x", "y", "b", "a"), where
                 assert element.get("scope") in ("global", "select", "back"), where
                 assert element.get("focus") in (None, "true"), where
-                assert sum(element.get(key) is not None for key in ("focus", "run", "open")) == 1, where
+                # focus="true", or run= and open= (one or both: run, then open unless the function fails)
+                assert (element.get("focus") is not None) + (element.get("run") is not None or
+                                                             element.get("open") is not None) == 1, where
                 assert (element.get("text") is None) != (element.get("strings") is None), where
                 assert element.get("index") is None or (element.get("strings") and
                                                         int(element.get("index")) < len(element.get("strings").split("|"))), where

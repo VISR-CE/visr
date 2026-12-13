@@ -121,7 +121,7 @@ static void operand(struct xgpu_text *text, const DWORD *instruction, char which
 	case _mux_temporary:
 		/* r12 reads back the position output */
 		if (index == 12)
-			xgpu_text_append(text, "oPos");
+			xgpu_text_append_code(text, "oPos");
 		else
 			xgpu_text_append(text, "r%lu", index);
 		break;
@@ -135,7 +135,7 @@ static void operand(struct xgpu_text *text, const DWORD *instruction, char which
 			xgpu_text_append(text, "c[%lu]", field(instruction, 1, 13, 8));
 		break;
 	default:
-		xgpu_text_append(text, "vec4(0.0)");
+		xgpu_text_append_code(text, "vec4(0.0)");
 		break;
 	}
 	xgpu_text_append(text, ".%c%c%c%c",
@@ -154,7 +154,7 @@ void nv2a_uniform_declarations(struct xgpu_text *text, const struct nv2a_dialect
 		if ((count) > 1) \
 			xgpu_text_append(text, "uniform " #glsl_type " " #name "[%d];\n", (int)(count)); \
 		else \
-			xgpu_text_append(text, "uniform " #glsl_type " " #name ";\n"); \
+			xgpu_text_append_code(text, "uniform " #glsl_type " " #name ";\n"); \
 	}
 	GPU_UNIFORMS(DECLARE_UNIFORM)
 #undef DECLARE_UNIFORM
@@ -232,14 +232,24 @@ static void depth_rows_track(struct xgpu_text *text, const DWORD *instruction, u
 	{
 		*z_op = (dot & 2) && !(other & 2) ? mac : 0;
 		if (*z_op)
-			xgpu_text_append(text, "\tdepth_za = A;\n\tdepth_zb = B;\n");
+			xgpu_text_append_code(text, "\tdepth_za = A;\n\tdepth_zb = B;\n");
 	}
 	if ((dot | other) & 1)
 	{
 		*w_op = (dot & 1) && !(other & 1) ? mac : 0;
 		if (*w_op)
-			xgpu_text_append(text, "\tdepth_wa = A;\n\tdepth_wb = B;\n");
+			xgpu_text_append_code(text, "\tdepth_wa = A;\n\tdepth_wb = B;\n");
 	}
+}
+
+/* the dot product of a and b as the op computes it: dp4 over four elements,
+dp3 and dph's difference over three */
+static void dot_operands(struct xgpu_text *text, unsigned long op, const char *a, const char *b)
+{
+	if (op == _mac_dp4)
+		xgpu_text_append(text, "dot(%s, %s)", a, b);
+	else
+		xgpu_text_append(text, "dot((%s).xyz, (%s).xyz)", a, b);
 }
 
 /* at the clip position's capture: clip.w - clip.z made without the
@@ -251,24 +261,21 @@ result is a value near the clip position's w - z with the rounding of a
 small dot product, not of two large ones. Returns whether it wrote one. */
 static int reversed_depth_operands(struct xgpu_text *text, unsigned long z_op, unsigned long w_op)
 {
-	const char *form;
-
 	if (!z_op || z_op != w_op)
 	{
-		xgpu_text_append(text, "\tclip_reversed_kept = false;\n");
+		xgpu_text_append_code(text, "\tclip_reversed_kept = false;\n");
 		return 0;
 	}
 	/* dph(a, b) is dot(a.xyz, b.xyz) + b.w: with a in common its rows'
 	difference keeps the w, with b in common the b.w cancels */
-	form = z_op == _mac_dp4 ? "dot(%s, %s)" : "dot((%s).xyz, (%s).xyz)";
-	xgpu_text_append(text, "\tclip_reversed_kept = true;\n\tif (all(depth_za == depth_wa))\n\t\tclip_reversed = ");
+	xgpu_text_append_code(text, "\tclip_reversed_kept = true;\n\tif (all(depth_za == depth_wa))\n\t\tclip_reversed = ");
 	if (z_op == _mac_dph)
-		xgpu_text_append(text, "dot(depth_wa.xyz, (depth_wb - depth_zb).xyz) + (depth_wb.w - depth_zb.w)");
+		xgpu_text_append_code(text, "dot(depth_wa.xyz, (depth_wb - depth_zb).xyz) + (depth_wb.w - depth_zb.w)");
 	else
-		xgpu_text_append(text, form, "depth_wa", "depth_wb - depth_zb");
-	xgpu_text_append(text, ";\n\telse if (all(depth_zb == depth_wb))\n\t\tclip_reversed = ");
-	xgpu_text_append(text, form, "depth_wa - depth_za", "depth_wb");
-	xgpu_text_append(text, ";\n\telse\n\t\tclip_reversed_kept = false;\n");
+		dot_operands(text, z_op, "depth_wa", "depth_wb - depth_zb");
+	xgpu_text_append_code(text, ";\n\telse if (all(depth_zb == depth_wb))\n\t\tclip_reversed = ");
+	dot_operands(text, z_op, "depth_wa - depth_za", "depth_wb");
+	xgpu_text_append_code(text, ";\n\telse\n\t\tclip_reversed_kept = false;\n");
 	return 1;
 }
 
@@ -281,39 +288,39 @@ static void instruction_compute(struct xgpu_text *text, const DWORD *instruction
 	int relative = (int)field(instruction, 3, 1, 1);
 
 	xgpu_text_append(text, "\t/* %lu */\n", index);
-	xgpu_text_append(text, "\tA = "); operand(text, instruction, 'A', relative); xgpu_text_append(text, ";\n");
-	xgpu_text_append(text, "\tB = "); operand(text, instruction, 'B', relative); xgpu_text_append(text, ";\n");
-	xgpu_text_append(text, "\tC = "); operand(text, instruction, 'C', relative); xgpu_text_append(text, ";\n");
+	xgpu_text_append_code(text, "\tA = "); operand(text, instruction, 'A', relative); xgpu_text_append_code(text, ";\n");
+	xgpu_text_append_code(text, "\tB = "); operand(text, instruction, 'B', relative); xgpu_text_append_code(text, ";\n");
+	xgpu_text_append_code(text, "\tC = "); operand(text, instruction, 'C', relative); xgpu_text_append_code(text, ";\n");
 
 	switch (mac)
 	{
 	case _mac_nop: break;
-	case _mac_mov: xgpu_text_append(text, "\tmac = A;\n"); break;
-	case _mac_mul: xgpu_text_append(text, "\tmac = A * B;\n"); break;
-	case _mac_add: xgpu_text_append(text, "\tmac = A + C;\n"); break;
-	case _mac_mad: xgpu_text_append(text, "\tmac = A * B + C;\n"); break;
-	case _mac_dp3: xgpu_text_append(text, "\tmac = vec4(dot(A.xyz, B.xyz));\n"); break;
-	case _mac_dph: xgpu_text_append(text, "\tmac = vec4(dot(A.xyz, B.xyz) + B.w);\n"); break;
-	case _mac_dp4: xgpu_text_append(text, "\tmac = vec4(dot(A, B));\n"); break;
-	case _mac_dst: xgpu_text_append(text, "\tmac = vec4(1.0, A.y * B.y, A.z, B.w);\n"); break;
-	case _mac_min: xgpu_text_append(text, "\tmac = min(A, B);\n"); break;
-	case _mac_max: xgpu_text_append(text, "\tmac = max(A, B);\n"); break;
-	case _mac_slt: xgpu_text_append(text, "\tmac = vec4(lessThan(A, B));\n"); break;
-	case _mac_sge: xgpu_text_append(text, "\tmac = vec4(greaterThanEqual(A, B));\n"); break;
-	case _mac_arl: xgpu_text_append(text, "\tmac = A;\n"); break;
-	default: xgpu_text_append(text, "\tmac = vec4(0.0);\n"); break;
+	case _mac_mov: xgpu_text_append_code(text, "\tmac = A;\n"); break;
+	case _mac_mul: xgpu_text_append_code(text, "\tmac = A * B;\n"); break;
+	case _mac_add: xgpu_text_append_code(text, "\tmac = A + C;\n"); break;
+	case _mac_mad: xgpu_text_append_code(text, "\tmac = A * B + C;\n"); break;
+	case _mac_dp3: xgpu_text_append_code(text, "\tmac = vec4(dot(A.xyz, B.xyz));\n"); break;
+	case _mac_dph: xgpu_text_append_code(text, "\tmac = vec4(dot(A.xyz, B.xyz) + B.w);\n"); break;
+	case _mac_dp4: xgpu_text_append_code(text, "\tmac = vec4(dot(A, B));\n"); break;
+	case _mac_dst: xgpu_text_append_code(text, "\tmac = vec4(1.0, A.y * B.y, A.z, B.w);\n"); break;
+	case _mac_min: xgpu_text_append_code(text, "\tmac = min(A, B);\n"); break;
+	case _mac_max: xgpu_text_append_code(text, "\tmac = max(A, B);\n"); break;
+	case _mac_slt: xgpu_text_append_code(text, "\tmac = vec4(lessThan(A, B));\n"); break;
+	case _mac_sge: xgpu_text_append_code(text, "\tmac = vec4(greaterThanEqual(A, B));\n"); break;
+	case _mac_arl: xgpu_text_append_code(text, "\tmac = A;\n"); break;
+	default: xgpu_text_append_code(text, "\tmac = vec4(0.0);\n"); break;
 	}
 	switch (ilu)
 	{
 	case _ilu_nop: break;
-	case _ilu_mov: xgpu_text_append(text, "\tilu = C;\n"); break;
-	case _ilu_rcp: xgpu_text_append(text, "\tilu = vec4(1.0 / C.x);\n"); break;
-	case _ilu_rcc: xgpu_text_append(text, "\tilu = nv2a_rcc(C.x);\n"); break;
-	case _ilu_rsq: xgpu_text_append(text, "\tilu = vec4(inversesqrt(abs(C.x)));\n"); break;
-	case _ilu_exp: xgpu_text_append(text, "\tilu = nv2a_exp(C.x);\n"); break;
-	case _ilu_log: xgpu_text_append(text, "\tilu = nv2a_log(C.x);\n"); break;
-	case _ilu_lit: xgpu_text_append(text, "\tilu = nv2a_lit(C);\n"); break;
-	default: xgpu_text_append(text, "\tilu = vec4(0.0);\n"); break;
+	case _ilu_mov: xgpu_text_append_code(text, "\tilu = C;\n"); break;
+	case _ilu_rcp: xgpu_text_append_code(text, "\tilu = vec4(1.0 / C.x);\n"); break;
+	case _ilu_rcc: xgpu_text_append_code(text, "\tilu = nv2a_rcc(C.x);\n"); break;
+	case _ilu_rsq: xgpu_text_append_code(text, "\tilu = vec4(inversesqrt(abs(C.x)));\n"); break;
+	case _ilu_exp: xgpu_text_append_code(text, "\tilu = nv2a_exp(C.x);\n"); break;
+	case _ilu_log: xgpu_text_append_code(text, "\tilu = nv2a_log(C.x);\n"); break;
+	case _ilu_lit: xgpu_text_append_code(text, "\tilu = nv2a_lit(C);\n"); break;
+	default: xgpu_text_append_code(text, "\tilu = vec4(0.0);\n"); break;
 	}
 }
 
@@ -337,7 +344,7 @@ static void instruction_writes(struct xgpu_text *text, const DWORD *instruction,
 	/* results are written only after both units have read their inputs */
 	if (mac == _mac_arl)
 	{
-		xgpu_text_append(text, "\ta0 = int(floor(mac.x + 0.001));\n");
+		xgpu_text_append_code(text, "\ta0 = int(floor(mac.x + 0.001));\n");
 	}
 	else if (mac != _mac_nop && mac_mask)
 	{
@@ -718,7 +725,7 @@ static void lighting_register_name(struct xgpu_text *text, int reg)
 	if (reg < 12)
 		xgpu_text_append(text, "r%d", reg);
 	else if (reg == 12)
-		xgpu_text_append(text, "oPos");
+		xgpu_text_append_code(text, "oPos");
 	else
 		xgpu_text_append(text, "v%d", reg - 16);
 }
@@ -728,12 +735,12 @@ static void lighting_capture(struct xgpu_text *text, const struct nv2a_lighting_
 {
 	unsigned long index;
 
-	xgpu_text_append(text, "\t/* per-pixel lighting: what the pixel shader's lighting reads */\n");
+	xgpu_text_append_code(text, "\t/* per-pixel lighting: what the pixel shader's lighting reads */\n");
 	for (index = 0; index < slice->live_count; index++)
 	{
 		xgpu_text_append(text, "\txL%lu = ", index);
 		lighting_register_name(text, slice->live[index]);
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 	}
 	if (slice->normal >= 0)
 		xgpu_text_append(text, "\txLn = length(xL%d.xyz);\n", slice->normal);
@@ -779,7 +786,7 @@ static void lighting_highlight(struct xgpu_text *text, const struct nv2a_lightin
 			base, base, base + 1, base + 1, base + 2, highlight_presets[preset - 1][1], base + 2,
 			highlight_presets[preset - 1][0]);
 	}
-	xgpu_text_append(text, "\t}\n");
+	xgpu_text_append_code(text, "\t}\n");
 }
 
 /* the longer point light list's lights past the game's two (vertex
@@ -798,7 +805,7 @@ static void lighting_more_point_lights(struct xgpu_text *text, const struct nv2a
 	if (slice->normal_scale >= 0)
 		xgpu_text_append(text, " * c[%d].%c;\n", slice->normal_scale / 4, components[slice->normal_scale % 4]);
 	else
-		xgpu_text_append(text, ";\n");
+		xgpu_text_append_code(text, ";\n");
 	xgpu_text_append(text,
 		"\tvec3 ev = normalize(c[4].xyz - ep), eh = normalize(en);\n"
 		"\tint count = min(int(c[39].x + 0.5), %d);\n"
@@ -817,7 +824,7 @@ static void lighting_more_point_lights(struct xgpu_text *text, const struct nv2a
 			"\t\tfloat lobe = pow(clamp(dot(eh, normalize(ln + ev)), 0.0, 1.0), %.1f);\n"
 			"\t\tppl_highlight += c[b + 2].xyz * (min(falloff, 1.0) * cone * (dot(eh, ln) > 0.0 ? lobe : 0.0) * %.3f);\n",
 			highlight_presets[highlight - 1][1], highlight_presets[highlight - 1][0]);
-	xgpu_text_append(text, "\t}\n\t}\n");
+	xgpu_text_append_code(text, "\t}\n\t}\n");
 }
 
 void nv2a_lighting_pixel_block(struct xgpu_text *text, const DWORD *instructions, unsigned long instruction_count,
@@ -825,10 +832,10 @@ void nv2a_lighting_pixel_block(struct xgpu_text *text, const DWORD *instructions
 {
 	unsigned long index, length = lighting_length(instructions, instruction_count);
 
-	xgpu_text_append(text, "\tvec3 ppl_highlight = vec3(0.0);\n");
+	xgpu_text_append_code(text, "\tvec3 ppl_highlight = vec3(0.0);\n");
 	if (highlight > 0 && highlight <= NV2A_HIGHLIGHT_PRESETS && slice->position >= 0 && slice->normal >= 0)
 		lighting_highlight(text, slice, highlight);
-	xgpu_text_append(text,
+	xgpu_text_append_code(text,
 		"\t/* per-pixel lighting: the vertex program's lighting again, for this pixel */\n"
 		"\t{\n"
 		"\tvec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0), r3 = vec4(0.0);\n"
@@ -843,7 +850,7 @@ void nv2a_lighting_pixel_block(struct xgpu_text *text, const DWORD *instructions
 		"\tvec4 A, B, C, mac, ilu;\n");
 	for (index = 0; index < slice->live_count; index++)
 	{
-		xgpu_text_append(text, "\t");
+		xgpu_text_append_code(text, "\t");
 		lighting_register_name(text, slice->live[index]);
 		xgpu_text_append(text, " = in.xL%lu;\n", index);
 	}
@@ -851,13 +858,13 @@ void nv2a_lighting_pixel_block(struct xgpu_text *text, const DWORD *instructions
 	vertices' normals again, in its own direction */
 	if (slice->normal >= 0)
 	{
-		xgpu_text_append(text, "\tif (length(");
+		xgpu_text_append_code(text, "\tif (length(");
 		lighting_register_name(text, slice->live[slice->normal]);
-		xgpu_text_append(text, ".xyz) > 0.0)\n\t\t");
+		xgpu_text_append_code(text, ".xyz) > 0.0)\n\t\t");
 		lighting_register_name(text, slice->live[slice->normal]);
-		xgpu_text_append(text, ".xyz *= in.xLn / length(");
+		xgpu_text_append_code(text, ".xyz *= in.xLn / length(");
 		lighting_register_name(text, slice->live[slice->normal]);
-		xgpu_text_append(text, ".xyz);\n");
+		xgpu_text_append_code(text, ".xyz);\n");
 	}
 	for (index = slice->cut; index < length; index++)
 	{
@@ -870,12 +877,12 @@ void nv2a_lighting_pixel_block(struct xgpu_text *text, const DWORD *instructions
 		lighting_more_point_lights(text, slice, point_lights, highlight);
 	/* as the vertex shader hands them over */
 	if (slice->outputs & 1)
-		xgpu_text_append(text, "\txD0 = clamp(oD0, 0.0, 1.0);\n");
+		xgpu_text_append_code(text, "\txD0 = clamp(oD0, 0.0, 1.0);\n");
 	if (slice->outputs & 2)
-		xgpu_text_append(text, "\txD1 = clamp(oD1, 0.0, 1.0);\n");
+		xgpu_text_append_code(text, "\txD1 = clamp(oD1, 0.0, 1.0);\n");
 	if (slice->outputs & 4)
-		xgpu_text_append(text, "\txT3 = oT3;\n");
-	xgpu_text_append(text, "\t}\n");
+		xgpu_text_append_code(text, "\txT3 = oT3;\n");
+	xgpu_text_append_code(text, "\t}\n");
 }
 
 /* the lit programs, by program hash (nv2a_lighting_register) */
@@ -978,7 +985,7 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 				xgpu_text_append(&text, "layout(location = %lu) in vec4 v%lu_in;\n", index, index);
 		}
 
-		xgpu_text_append(&text, "void main()\n{\n");
+		xgpu_text_append_code(&text, "void main()\n{\n");
 	}
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 	{
@@ -987,7 +994,7 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 		else
 			xgpu_text_append(&text, "\tvec4 v%lu = v%lu_in;\n", index, index);
 	}
-	xgpu_text_append(&text,
+	xgpu_text_append_code(&text,
 		"\tvec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0), r3 = vec4(0.0);\n"
 		"\tvec4 r4 = vec4(0.0), r5 = vec4(0.0), r6 = vec4(0.0), r7 = vec4(0.0);\n"
 		"\tvec4 r8 = vec4(0.0), r9 = vec4(0.0), r10 = vec4(0.0), r11 = vec4(0.0);\n"
@@ -1000,9 +1007,9 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 		"\tint a0 = 0;\n"
 		"\tvec4 A, B, C, mac, ilu;\n");
 	if (dialect->clip_capture)
-		xgpu_text_append(&text, "\tvec4 clip_position = vec4(0.0);\n\tbool clip_captured = false;\n");
+		xgpu_text_append_code(&text, "\tvec4 clip_position = vec4(0.0);\n\tbool clip_captured = false;\n");
 	if (dialect->msl)
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"\tvec4 depth_za = vec4(0.0), depth_zb = vec4(0.0), depth_wa = vec4(0.0), depth_wb = vec4(0.0);\n"
 			"\tfloat clip_reversed = 0.0;\n\tbool clip_reversed_kept = false;\n");
 
@@ -1020,7 +1027,7 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 		if (dialect->clip_capture && ilu == _ilu_rcc && field(instruction, 3, 28, 2) == _mux_temporary &&
 			((field(instruction, 2, 0, 2) << 2) | field(instruction, 3, 30, 2)) == 12)
 		{
-			xgpu_text_append(&text, "\tclip_position = oPos;\n\tclip_captured = true;\n");
+			xgpu_text_append_code(&text, "\tclip_position = oPos;\n\tclip_captured = true;\n");
 			if (dialect->msl)
 				reversed_kept = reversed_depth_operands(&text, depth_z_op, depth_w_op);
 		}
@@ -1032,7 +1039,7 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 			break;
 	}
 
-	xgpu_text_append(&text,
+	xgpu_text_append_code(&text,
 		"\t/* undo the screen-space conversion done with c[-38] and c[-37] */\n"
 		"\tvec3 scale = vec3(viewport_scale.x != 0.0 ? viewport_scale.x : 1.0,\n"
 		"\t\tviewport_scale.y != 0.0 ? viewport_scale.y : 1.0,\n"
@@ -1057,14 +1064,14 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 	}
 	else
 	{
-		xgpu_text_append(&text,
+		xgpu_text_append_code(&text,
 			"\tvec3 ndc = (vec3(oPos.xy + vec2(0.5 + screen_offset, 0.5), oPos.z) - viewport_offset.xyz) / scale;\n"
 			"\tvec4 position = vec4(ndc * oPos.w, oPos.w);\n");
 	}
 	/* Keep the existing conversion untouched at scale 1, including stereo's
 	clip-capture path. Portrait scales in screen coordinates after that conversion,
 	before the backend's clip-axis changes. Depth and w are unchanged. */
-	xgpu_text_append(&text,
+	xgpu_text_append_code(&text,
 		"\tif (screen_ui_transform.x != 1.0)\n"
 		"\t\tposition.xy = position.xy * screen_ui_transform.x + ((screen_ui_transform.x - 1.0) * viewport_offset.xy\n"
 		"\t\t\t+ vec2(0.0, screen_ui_transform.y)) * position.w / scale.xy;\n");
@@ -1077,16 +1084,16 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 	camera and so reaches the camera plane. The divide on the Xbox sends such
 	a vertex to infinity and the clipper takes the triangle; put it behind the
 	camera instead, which the clipper also takes (upstream's 3d2c04d6). */
-	xgpu_text_append(&text,
+	xgpu_text_append_code(&text,
 		"\tif (!(abs(position.w) > 0.0))\n"
 		"\t\tposition = vec4(0.0, 0.0, 0.0, -1.0);\n"
 		"\tgl_Position = position;\n");
 	/* what glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE) does on desktop GL:
 	rows from the top, depth 0..1 */
 	if (dialect->clip_y_flip)
-		xgpu_text_append(&text, "\tgl_Position.y = -gl_Position.y;\n");
+		xgpu_text_append_code(&text, "\tgl_Position.y = -gl_Position.y;\n");
 	if (dialect->clip_z_remap)
-		xgpu_text_append(&text, "\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n");
+		xgpu_text_append_code(&text, "\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n");
 	/* Metal draws reversed-Z (gpu_metal.m): depth 1 at the near plane, 0 at
 	the far, so a float depth buffer keeps its precision at a distance. w - z
 	of the finished position does not: at a distance z is within a few
@@ -1107,8 +1114,8 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 			"\telse\n\t",
 			XGPU_VERTEX_CONSTANT_BIAS - 38, XGPU_VERTEX_CONSTANT_BIAS - 38, XGPU_VERTEX_CONSTANT_BIAS - 37);
 	if (dialect->msl)
-		xgpu_text_append(&text, "\tgl_Position.z = gl_Position.w - gl_Position.z;\n");
-	xgpu_text_append(&text,
+		xgpu_text_append_code(&text, "\tgl_Position.z = gl_Position.w - gl_Position.z;\n");
+	xgpu_text_append_code(&text,
 		"\tgl_PointSize = oPts.x;\n"
 		"\txD0 = clamp(oD0, 0.0, 1.0);\n"
 		"\txD1 = clamp(oD1, 0.0, 1.0);\n"
@@ -1121,7 +1128,7 @@ char *nv2a_vertex_shader_translate_lit(const struct nv2a_dialect *dialect, const
 		"\txFog = oFog.x;\n");
 	if (dialect->msl)
 		nv2a_msl_vertex_return(&text, lighting);
-	xgpu_text_append(&text, "}\n");
+	xgpu_text_append_code(&text, "}\n");
 	return text.buffer;
 }
 

@@ -26,6 +26,7 @@ struct ui_mouse_target { struct widget_instance *widget; rectangle2d bounds; sho
 static struct ui_mouse_target ui_mouse_targets[UI_MOUSE_MAXIMUM_TARGETS];
 static long ui_mouse_target_count = 0;
 static short ui_mouse_radius = 0;
+static boolean ui_pointer_is_finger(void) { return ui_mouse_radius > 0; }
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define ABS(a) ((a) < 0 ? -(a) : (a))
 enum { _ui_mouse_target_item, _ui_mouse_target_value, _ui_mouse_target_list_slot, _ui_mouse_target_button,
@@ -96,7 +97,7 @@ def test_carousel_peeks_are_targets():
     # Peek targets follow the drawn card geometry and scroll without activating a card.
     probe_source.assert_reaches(WIDGET, "ui_mouse_note_carousel_peeks", "halo_ui_carousel_item_x")
     probe_source.assert_reaches(WIDGET, "ui_mouse_note_carousel_peeks", "_ui_mouse_target_carousel_peek")
-    probe_source.assert_reaches(WIDGET, "ui_mouse_note_carousel_peeks", "target->button_index = side ? 1 : -1;")
+    probe_source.assert_reaches(WIDGET, "ui_mouse_note_carousel_peeks", "target->button_index = direction;")
     assert "UI_MOUSE_CAROUSEL_ARROW_WIDTH" not in source
     note = probe_source.function(WIDGET, "ui_mouse_note_target")
     assert "ui_mouse_note_carousel_peeks(widget, offset)" in note
@@ -108,7 +109,9 @@ def test_touch_legend_labels_have_minimum_tap_bounds(tmp_path):
     program = program.replace('#include "menu_geometry.h"',
                               (ROOT / "port/linux/include/menu_geometry.h").read_text())
     program = program.replace("/* SLOTS */", probe_source.span(WIDGET, "UI_TOUCH_LEGEND_SLOTS", "ui_touch_legend_slot_bounds"))
-    program = program.replace("/* GEOMETRY */", probe_source.function(WIDGET, "ui_mouse_legend_bounds"))
+    program = program.replace("/* GEOMETRY */", probe_source.macro(WIDGET, "UI_LEGEND_CAPTION_GAP") + "\n" +
+                              probe_source.function(WIDGET, "ui_legend_nearest_text") + "\n" +
+                              probe_source.function(WIDGET, "ui_mouse_legend_bounds"))
     program = program.replace("/* SLICE */", probe_source.function(WIDGET, "ui_widget_draw_touch_legend_slice"))
     program = program.replace("/* DRAW */", probe_source.function(WIDGET, "ui_widget_draw_touch_legend"))
     program = program.replace("/* NOTE */", probe_source.function(WIDGET, "ui_mouse_note_target"))

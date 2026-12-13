@@ -20,10 +20,11 @@ import menu_geometry  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "port/assets/menus/xbox/art/browser"
 CHIP_ART = ROOT / "port/assets/menus/xbox/art/chips"  # a chip row's art, one set of frames for each width
+LOBBY_ART = ROOT / "port/assets/menus/xbox/art/lobby"  # the game lobby (K12): strip, roster panels, entries
 SCALE = 4
-ROW_HEIGHT, ROW_TAB_WIDTH, ROW_ART_WIDTH = (menu_geometry.BROWSER_ROW_HEIGHT, menu_geometry.BROWSER_TAB_WIDTH,
-                                            menu_geometry.BROWSER_TAB_REACH)
-PANEL_FILL = menu_geometry.BROWSER_PANEL_FILL
+ROW_HEIGHT, ROW_TAB_WIDTH, ROW_ART_WIDTH = (menu_geometry.LIST_DETAIL_ROW_HEIGHT, menu_geometry.LIST_DETAIL_TAB_WIDTH,
+                                            menu_geometry.LIST_DETAIL_TAB_REACH)
+PANEL_FILL = menu_geometry.LIST_DETAIL_PANEL_FILL
 GAMETYPES = ("coop", "ctf", "slayer", "oddball", "king", "race")
 SVG_NS = "http://www.w3.org/2000/svg"
 
@@ -33,7 +34,7 @@ def svg(width, height, content):
             f'viewBox="0 0 {width} {height}">{content}</svg>')
 
 
-def rounded(width, height, fill, stroke="none", radius=menu_geometry.BROWSER_TAB_RADIUS, top=0, stroke_width=1.5, opacity=1):
+def rounded(width, height, fill, stroke="none", radius=menu_geometry.LIST_DETAIL_TAB_RADIUS, top=0, stroke_width=1.5, opacity=1):
     # Inset the outline so it is not clipped by the widget or its PNG frame.
     return svg(width, height,
                f'<rect x="{stroke_width / 2}" y="{top + stroke_width / 2}" width="{width - stroke_width}" '
@@ -50,28 +51,28 @@ def render(output, name, width, height, document, scale=SCALE):
 def joined_outline_path(chosen):
     """The panel and the chosen game's tab as ONE outline (a path, in menu units from the tab's left and the panel's top).
 
-    chosen is the visible row (0 to BROWSER_ROWS - 1) or None for the panel alone. The tab reaches from the left edge
+    chosen is the visible row (0 to LIST_DETAIL_ROWS - 1) or None for the panel alone. The tab reaches from the left edge
     into the panel's left side; the first and last rows share the panel's top and bottom, so there the edge runs
     straight across with no panel corner left behind. Every other row meets the panel's left side at a square inside
     corner. The stroke is inset by half its width so it is not clipped."""
-    g, h = menu_geometry, menu_geometry.BROWSER_BORDER / 2
-    right = g.BROWSER_JOINT_WIDTH - h
-    bottom = g.BROWSER_DETAIL_HEIGHT - h
-    big, small = g.BROWSER_PANEL_RADIUS, g.BROWSER_TAB_RADIUS
-    left_x = g.BROWSER_PANEL_LEFT - g.BROWSER_LIST_X + h  # the panel's left line
+    g, h = menu_geometry, menu_geometry.LIST_DETAIL_BORDER / 2
+    right = g.LIST_DETAIL_JOINT_WIDTH - h
+    bottom = g.LIST_DETAIL_PANEL_HEIGHT - h
+    big, small = g.LIST_DETAIL_PANEL_RADIUS, g.LIST_DETAIL_TAB_RADIUS
+    left_x = g.LIST_DETAIL_PANEL_LEFT - g.LIST_DETAIL_LIST_X + h  # the panel's left line
     if chosen is None:
         return (f'M{left_x + big} {h} H{right - big} a{big} {big} 0 0 1 {big} {big} V{bottom - big} '
                 f'a{big} {big} 0 0 1 {-big} {big} H{left_x + big} a{big} {big} 0 0 1 {-big} {-big} '
                 f'V{h + big} a{big} {big} 0 0 1 {big} {-big} Z')
-    top = chosen * g.BROWSER_ROW_PITCH + h
-    low = top - h + g.BROWSER_ROW_HEIGHT - h
+    top = chosen * g.LIST_DETAIL_ROW_PITCH + h
+    low = top - h + g.LIST_DETAIL_ROW_HEIGHT - h
     d = f'M{h} {top + small} a{small} {small} 0 0 1 {small} {-small}'
     if chosen == 0:
         d += f' H{right - big}'
     else:
         d += f' H{left_x} V{h + big} a{big} {big} 0 0 1 {big} {-big} H{right - big}'
     d += f' a{big} {big} 0 0 1 {big} {big} V{bottom - big} a{big} {big} 0 0 1 {-big} {big}'
-    if chosen == g.BROWSER_ROWS - 1:
+    if chosen == g.LIST_DETAIL_ROWS - 1:
         d += f' H{h + small}'
     else:
         d += f' H{left_x + big} a{big} {big} 0 0 1 {-big} {-big} V{low} H{h + small}'
@@ -80,17 +81,17 @@ def joined_outline_path(chosen):
 
 def joint_svg(chosen):
     g = menu_geometry
-    return svg(g.BROWSER_JOINT_WIDTH, g.BROWSER_DETAIL_HEIGHT,
+    return svg(g.LIST_DETAIL_JOINT_WIDTH, g.LIST_DETAIL_PANEL_HEIGHT,
                f'<path d="{joined_outline_path(chosen)}" fill="{PANEL_FILL}" '
-               f'fill-opacity="{g.BROWSER_PANEL_FILL_OPACITY}" stroke="{g.BROWSER_PANEL_BORDER}" '
-               f'stroke-width="{g.BROWSER_BORDER}" stroke-linejoin="round"/>')
+               f'fill-opacity="{g.LIST_DETAIL_PANEL_FILL_OPACITY}" stroke="{g.LIST_DETAIL_PANEL_BORDER}" '
+               f'stroke-width="{g.LIST_DETAIL_BORDER}" stroke-linejoin="round"/>')
 
 
 def chip_segment(width, position, top, inset):
     """The path of a chip's part of its group's shape, `inset` units in from its edges: rounded on the group's outer
     ends only (a solo chip on both, a left one on its left, a right one on its right; a mid one on neither)."""
     g = menu_geometry
-    r = g.BROWSER_TAB_RADIUS
+    r = g.LIST_DETAIL_TAB_RADIUS
     left_round, right_round = position in ('solo', 'left'), position in ('solo', 'right')
     x0, x1, y0, y1 = inset, width - inset, top + inset, g.CHIP_HEIGHT - inset
     parts = [f'M {x0 + (r if left_round else 0)} {y0}', f'L {x1 - (r if right_round else 0)} {y0}']
@@ -110,7 +111,7 @@ def chip_group_outline(width, position, top):
     if position == 'solo':
         return f'<path d="{chip_segment(width, position, top, h)}" fill="none" stroke="{g.STANDARD_OUTLINE}" ' \
                f'stroke-width="{g.CHIP_GROUP_OUTLINE}"/>'
-    r = g.BROWSER_TAB_RADIUS
+    r = g.LIST_DETAIL_TAB_RADIUS
     y0, y1 = top + h, g.CHIP_HEIGHT - h
     lines = []
     if position == 'left':
@@ -157,6 +158,63 @@ def generate_chips(output=CHIP_ART):
             render(output, f"chip_{width}_{position}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
 
 
+def lobby_panel(width, height, header):
+    # A roster panel (or, with no header, the game strip): the browser's panel, with a rule under its header.
+    g = menu_geometry
+    stroke, half = g.BROWSER_BORDER, g.BROWSER_BORDER / 2
+    rule = ''
+    if header:
+        rule = (f'<line x1="{g.K12_RULE_INSET}" y1="{header}" x2="{width - g.K12_RULE_INSET}" y2="{header}" '
+                f'stroke="{g.STANDARD_OUTLINE}" stroke-width="1"/>')
+    return svg(width, height,
+               f'<rect x="{half}" y="{half}" width="{width - stroke}" height="{height - stroke}" '
+               f'rx="{g.BROWSER_PANEL_RADIUS}" fill="{g.BROWSER_PANEL_FILL}" stroke="{g.STANDARD_OUTLINE}" '
+               f'stroke-width="{stroke}"/>{rule}')
+
+
+def lobby_entry(width, kind):
+    # One roster entry: 0 a player (nothing drawn: the name alone; this device's players differ only by white text,
+    # since an outline reads as a focus that moves between players), 1 the ghost entry ("Another player can join here", the
+    # disabled outline).
+    g = menu_geometry
+    height = g.K12_ENTRY_HEIGHT
+    if kind == 0:
+        return svg(width, height, '')
+    return rounded(width, height, "none", g.DISABLED_OUTLINE)
+
+
+def lobby_pointer(direction):
+    # An own entry's team-switch arrow, pointing at the other team's panel.
+    g = menu_geometry
+    w, h = g.K12_POINTER_WIDTH, g.K12_POINTER_HEIGHT
+    points = f"0,0 {w},{h / 2} 0,{h}" if direction == "right" else f"{w},0 0,{h / 2} {w},{h}"
+    return svg(w, h, f'<polygon points="{points}" fill="{g.TEXT_WHITE}"/>')
+
+
+def generate_lobby(output=LOBBY_ART):
+    g = menu_geometry
+    output.mkdir(parents=True, exist_ok=True)
+    for stale in output.glob("*.png"):
+        stale.unlink()
+    render(output, "strip", g.K12_WIDTH, g.K12_STRIP_HEIGHT, lobby_panel(g.K12_WIDTH, g.K12_STRIP_HEIGHT, 0))
+    height = g.K12_PANEL_HEIGHT
+    render(output, "team_panel", g.K12_TEAM_WIDTH, height, lobby_panel(g.K12_TEAM_WIDTH, height, g.K12_HEADER_HEIGHT))
+    render(output, "ffa_panel", g.K12_WIDTH, height, lobby_panel(g.K12_WIDTH, height, g.K12_HEADER_HEIGHT))
+    square = g.K12_SQUARE
+    for name, color in (("red", g.TEAM_RED), ("blue", g.TEAM_BLUE)):
+        render(output, f"square_{name}", square, square, svg(square, square, f'<rect width="{square}" height="{square}" '
+                                                                     f'rx="2" fill="{color}"/>'))
+    for width in g.k12_entry_widths():
+        for kind in range(2):
+            render(output, f"entry_{width}__{kind}", width, g.K12_ENTRY_HEIGHT, lobby_entry(width, kind),
+                   scale=1 if kind == 0 else SCALE)
+    render(output, "tag", g.K12_TAG_WIDTH, g.K12_TAG_HEIGHT,
+           rounded(g.K12_TAG_WIDTH, g.K12_TAG_HEIGHT, "none", g.STANDARD_OUTLINE, radius=g.K12_TAG_HEIGHT / 2,
+                   stroke_width=1))
+    for direction in ("left", "right"):
+        render(output, f"pointer_{direction}", g.K12_POINTER_WIDTH, g.K12_POINTER_HEIGHT, lobby_pointer(direction))
+
+
 def generate(output, icons):
     output.mkdir(parents=True, exist_ok=True)
 
@@ -167,7 +225,7 @@ def generate(output, icons):
     # edge and filled as the detail panel is, reaching into the panel (drawn over its left border) so tab and panel
     # are one shape. The art is ROW_ART_WIDTH wide, the tab itself ROW_TAB_WIDTH of it.
     g = menu_geometry
-    height, radius, stroke = ROW_HEIGHT, menu_geometry.BROWSER_TAB_RADIUS, menu_geometry.BROWSER_BORDER
+    height, radius, stroke = ROW_HEIGHT, menu_geometry.LIST_DETAIL_TAB_RADIUS, menu_geometry.LIST_DETAIL_BORDER
     half = stroke / 2
     draw("row__0", ROW_ART_WIDTH, height, svg(ROW_ART_WIDTH, height,
          f'<rect x="{half}" y="{half}" width="{ROW_TAB_WIDTH - stroke}" height="{height - stroke}" rx="{radius}" '
@@ -177,11 +235,11 @@ def generate(output, icons):
 
     # (transparent, so 1x: thirty preview frames fall back to it, and at 4x they cost the Apple TV HD about 90 MB)
     draw("preview_none", 310, 155, svg(310, 155, ""), scale=1)
-    for chosen in (*range(menu_geometry.BROWSER_ROWS), None):
-        draw(f"joint__{'none' if chosen is None else chosen}", menu_geometry.BROWSER_JOINT_WIDTH,
-             menu_geometry.BROWSER_DETAIL_HEIGHT, joint_svg(chosen))
-    draw("big", g.BROWSER_PREVIEW_WIDTH, g.BROWSER_BIG_HEIGHT,
-         rounded(g.BROWSER_PREVIEW_WIDTH, g.BROWSER_BIG_HEIGHT, g.NOTICE_FILL, radius=3))
+    for chosen in (*range(menu_geometry.LIST_DETAIL_ROWS), None):
+        draw(f"joint__{'none' if chosen is None else chosen}", menu_geometry.LIST_DETAIL_JOINT_WIDTH,
+             menu_geometry.LIST_DETAIL_PANEL_HEIGHT, joint_svg(chosen))
+    draw("big", g.LIST_DETAIL_PICTURE_WIDTH, g.BROWSER_BIG_HEIGHT,
+         rounded(g.LIST_DETAIL_PICTURE_WIDTH, g.BROWSER_BIG_HEIGHT, g.NOTICE_FILL, radius=3))
     # The detail panel's info pills: normal (HUD blue) and blocked (grayed as the disabled rows are, never red).
     for index, border in enumerate((menu_geometry.STANDARD_OUTLINE, menu_geometry.DISABLED_OUTLINE)):
         draw(f"badge__{index}", menu_geometry.BROWSER_PILL_WIDTH, menu_geometry.BROWSER_PILL_HEIGHT,
@@ -208,7 +266,7 @@ def generate(output, icons):
 
     # The scrim along the map picture's foot, under the server name and the gametype line: a dark band, a little
     # lighter at its top so it reads as shading of the picture, not a box.
-    scrim_width, scrim_height = menu_geometry.BROWSER_PREVIEW_WIDTH, menu_geometry.BROWSER_SCRIM_HEIGHT
+    scrim_width, scrim_height = menu_geometry.LIST_DETAIL_PICTURE_WIDTH, menu_geometry.BROWSER_SCRIM_HEIGHT
     draw("scrim", scrim_width, scrim_height, svg(scrim_width, scrim_height,
          '<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1">'
          f'<stop offset="0" stop-color="{g.SCRIM_COLOR}" stop-opacity="0.45"/>'
@@ -242,6 +300,7 @@ def main():
     args = parser.parse_args()
     generate(args.output, args.icons)
     generate_chips()
+    generate_lobby()
 
 
 if __name__ == "__main__":

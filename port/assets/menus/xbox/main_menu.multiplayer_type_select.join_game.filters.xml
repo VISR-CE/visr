@@ -7,7 +7,7 @@
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/filters/header_filters" />
 		<child widget="xbox/main_menu/multiplayer_type_select/join_game/filters/options_menu" />
 		<bar>
-			<action slot="x" scope="global" text="RESET" text_id="xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_filters_screen_bar_x.text" run="port browser filters reset" />
+			<action slot="x" scope="global" text="DEFAULTS" text_id="xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_filters_screen_bar_x.text" run="port browser filters reset" />
 			<action slot="b" scope="back" text="BACK" text_id="xbox.main_menu_multiplayer_type_select_join_game_filters.xbox_main_menu_multiplayer_type_select_join_game_filters_filters_screen_bar_b.text" focus="true" />
 		</bar>
 		<data input="port browser filters update" />

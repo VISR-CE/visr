@@ -1612,3 +1612,90 @@ def test_default_time_limit_covers_a_slow_host_for_scripted_input():
     assert mac_run.default_time_limit(short) == 150.0
     other = argparse.Namespace(exit_after=200.0, set=["debug.test_input='bot:x'"])
     assert mac_run.default_time_limit(other) == 320.0
+
+
+def test_touch_family_runs_get_a_finger_unless_they_script_one():
+    """the class: a run forcing the touch glyph family must reach the game with a finger, or every touch-only element
+    gated on `ui_pointer_is_finger` (BACK chevron, sliders, dropdowns) is missing from its shots"""
+    touch = ['debug.controller_glyph_family="touch"']
+    launch = mac_run.simulator_launch_environment(touch, {"PATH": "/bin"})
+    assert launch[mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_TAP
+    assert launch["PATH"] == "/bin"
+    own = {mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE: "90 drag 0.5 0.7 0.5 0.3"}
+    assert mac_run.simulator_launch_environment(touch, own) == {**own, mac_run.SIMULATOR_RUNNER_VARIABLE: "1"}
+    assert mac_run.simulator_launch_environment(["debug.controller_glyph_family = 'touch'"], {})
+    for family in ("xbox", "keyboard", "mouse+keyboard"):
+        settings = [f'debug.controller_glyph_family="{family}"']
+        assert mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE not in mac_run.simulator_launch_environment(settings, {})
+
+
+def test_runner_launches_mark_the_game_as_a_scripted_run(tmp_path):
+    """the class: every runner launch, simulator or Mac app, sets HALO_RUNNER, so the game's scripted-run decisions
+    (`config_scripted_run`: no map-picture tour, no first-launch prompts) hold for both"""
+    for settings in ([], ['debug.controller_glyph_family="touch"']):
+        assert mac_run.simulator_launch_environment(settings, {})[mac_run.SIMULATOR_RUNNER_VARIABLE] == "1"
+    assert mac_run.SIMULATOR_RUNNER_VARIABLE == "SIMCTL_CHILD_HALO_RUNNER"
+    command = mac_run.native_command(Path("/b/VISR.app"), tmp_path / "data", tmp_path / "out", {})
+    assert "HALO_RUNNER=1" in command
+
+
+def test_touch_family_tap_lands_before_the_first_sequence_shot():
+    """a sequence shot lands on menu frame 30: the tap must come earlier, at the spot the capture sweep uses"""
+    frame, kind, spot = mac_run.TOUCH_FAMILY_TAP.split(" ", 2)
+    assert (int(frame), kind, spot) == (mac_run.EARLY_POINTER_FRAME, "tap", mac_run.MENU_EMPTY_SPOT)
+    assert int(frame) < 30
+
+
+def test_set_value_takes_the_last_assignment_and_strips_quotes():
+    settings = ['display.renderer="gl"', "debug.controller_glyph_family='xbox'", "display.renderer = 'metal'"]
+    assert mac_run.set_value(settings, "display.renderer") == "metal"
+    assert mac_run.set_value(settings, "debug.controller_glyph_family") == "xbox"
+    assert mac_run.set_value(settings, "game.loading_screen", "on") == "on"
+    assert mac_run.renderer_setting([]) == "gl"
+
+
+def test_simulator_run_launches_a_touch_family_game_with_the_tap(tmp_path, monkeypatch):
+    """the wiring: run_simulator hands simctl launch the tap, not only the helper that builds it"""
+    app = tmp_path / "VISR.app"
+    app.mkdir()
+    (app / "VISR").write_text("")
+    with (app / "Info.plist").open("wb") as file:
+        plistlib.dump({"CFBundleIdentifier": "org.example.sim"}, file)
+    launches = []
+
+    def run_command(*command, **kwargs):
+        if command[:3] == ("xcrun", "simctl", "launch"):
+            launches.append(kwargs.get("env"))
+    monkeypatch.setattr(mac_run, "run_command", run_command)
+    monkeypatch.setattr(mac_run.subprocess, "run", lambda *a, **k: argparse.Namespace(stdout=str(tmp_path), returncode=0))
+    monkeypatch.setattr(mac_run, "prepare", lambda *a, **k: None)
+    monkeypatch.setattr(mac_run, "collect", lambda *a, **k: None)
+    monkeypatch.setattr(mac_run, "wait_for", lambda *a, **k: True)
+    monkeypatch.setattr(mac_run, "benchmark_suite_check", lambda args: None)
+    monkeypatch.delenv(mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE, raising=False)
+    args = argparse.Namespace(simulator="3BA81FB2-1A04-49EF-BF13-5B2598B8FBF9", app=app, maps=None, out=tmp_path / "out",
+                              set=['debug.controller_glyph_family="touch"'], exit_after=40.0, time_limit=60.0)
+    mac_run.run_simulator(args)
+    assert len(launches) == 1
+    assert launches[0][mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_TAP
+
+
+def test_native_run_launches_a_touch_family_game_with_the_tap(tmp_path, monkeypatch, native):
+    """the wiring: run_native passes the tap through open --env, and keeps a pointer script the caller exported"""
+    launches = []
+    monkeypatch.setattr(mac_run, "launch_native", fake_launches(launches))
+    monkeypatch.delenv(mac_run.POINTER_SCRIPT_VARIABLE, raising=False)
+    touch = ['debug.controller_glyph_family="touch"']
+    mac_run.run_native(native_args(tmp_path, native, set=touch))
+    environment = launches[-1]["environment"]
+    assert environment[mac_run.POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_TAP
+    command = mac_run.native_command(native, tmp_path / "data", tmp_path / "out", environment)
+    assert f"{mac_run.POINTER_SCRIPT_VARIABLE}={mac_run.TOUCH_FAMILY_TAP}" in command
+    monkeypatch.setenv(mac_run.POINTER_SCRIPT_VARIABLE, "8 click 0.5 0.5")
+    mac_run.run_native(native_args(tmp_path, native, set=touch))
+    assert launches[-1]["environment"][mac_run.POINTER_SCRIPT_VARIABLE] == "8 click 0.5 0.5"
+    mac_run.run_native(native_args(tmp_path, native, set=['debug.controller_glyph_family="xbox"']))
+    assert launches[-1]["environment"][mac_run.POINTER_SCRIPT_VARIABLE] == "8 click 0.5 0.5"
+    monkeypatch.delenv(mac_run.POINTER_SCRIPT_VARIABLE)
+    mac_run.run_native(native_args(tmp_path, native, set=['debug.controller_glyph_family="xbox"']))
+    assert mac_run.POINTER_SCRIPT_VARIABLE not in launches[-1]["environment"]

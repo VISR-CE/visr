@@ -62,32 +62,34 @@ def test_lan_kind_is_retained_and_older_reserved_bytes_are_ignored(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_browser_names_the_advertised_mode_before_join(tmp_path):
+def test_the_internet_browser_grays_rows_it_cannot_join(tmp_path):
     source = (ROOT / "port/linux/game/menu_functions.c").read_text()
-    declarations = probe_source.function_in(source, "game_type_name")
-    declarations += "\n" + probe_source.function_in(source, "game_kind_type_text")
-    if probe_source.defined_in(source, "advertised_game_type_text"):
-        declarations += "\n" + probe_source.function_in(source, "advertised_game_type_text")
-    browser = probe_source.function_in(source, "browser_update")
-    start = browser.index("\t\tgame = multiplayer.games[index];")
-    end = browser.index('\t\tvisible_set(named(row, "server_item_classic", 0), FALSE);', start)
-    rows = browser[start:end]
-    declarations += "\n" + probe_source.function_in(source, "server_kind_frame")
-    declarations += "\n" + probe_source.function_in(source, "server_kind_icon_set")
-    declarations += "\n" + probe_source.function_in(source, "browser_row_index")
+    declarations = probe_source.structure_in(source, "list_detail_kind") + "\n"
+    declarations += probe_source.function_in(source, "list_detail_row_index")
+    # The probe reads only the row names; the browser's real kind needs the whole screen.
+    declarations += ('\nstatic char const *const browser_row_names[] = { "server_item_1", "server_item_2" };\n'
+                     'static boolean browser_row_blocked(short index);\n'
+                     'static struct list_detail_kind const browser_kind = { .list_name = "join_game_items_list", '
+                     '.row_names = browser_row_names, .row_count = 2, .state = &browser_list, '
+                     '.row_unavailable = browser_row_blocked };\n'
+                     'static struct list_detail_kind const *const list_detail_kinds[] = { &browser_kind };\n')
     join_enum = source[source.index("enum\n{\n\t_browser_join_ok"):]
     declarations += "\n" + join_enum[:join_enum.index("};") + 3]
     declarations += "\n" + probe_source.function_in(source, "browser_join_block")
     declarations += "\n" + probe_source.function_in(source, "browser_listing_blocked")
+    declarations += "\n" + probe_source.function_in(source, "browser_row_blocked")
+    declarations += "\n" + probe_source.function_in(source, "list_detail_row_unavailable")
     declarations += "static boolean menu_split_screen_needs_controller(void) { return FALSE; }\n"
     declarations += probe_source.function_in(source, "internet_item_off")
     declarations += "\n" + probe_source.function_in(source, "split_item_off")
-    declarations += "\n" + probe_source.function_in(source, "ui_widget_port_browser_row_unavailable")
+    declarations += "\n" + probe_source.function_in(source, "list_detail_kind_row")
+    declarations += "\n" + probe_source.function_in(source, "ui_widget_port_row_unavailable")
+    declarations += "\n" + probe_source.function_in(source, "ui_widget_port_selection_row")
     renderer = (ROOT / "source/interface/ui_widget.c").read_text()
-    start = renderer.index("\tif (ui_widget_port_browser_row_unavailable(widget))")
+    start = renderer.index("\tif (ui_widget_port_row_unavailable(widget))")
     tint = renderer[start:renderer.index(";", start) + 1]
     fixture = (ROOT / "port/ios/tests/network_browser_probe.c").read_text()
-    program = fixture.replace("/* DECLARATIONS */", declarations).replace("/* ROW */", rows)
+    program = fixture.replace("/* DECLARATIONS */", declarations)
     program = program.replace("/* TINT */", tint)
     program = program.replace('"halo_network_content.h"',
                               '"' + str(ROOT / "port/linux/include/halo_network_content.h") + '"')

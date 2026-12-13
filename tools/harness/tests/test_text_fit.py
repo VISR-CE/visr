@@ -7,7 +7,6 @@ box and every caption the menus draw goes through the one rule; a tile's name ho
 import json
 import re
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -15,7 +14,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness import CHECK_FAILED, ROOT, build, enum_with, function, mutated, read, run, structure  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
-import menu_geometry  # noqa: E402
 
 CASES = ["select-map-tile-captions", "any-text-any-box", "a-line-that-only-just-fits", "a-line-below-the-box"]
 
@@ -26,6 +24,8 @@ DRAW = ("draw_string_set_indents", "parse_string_new", "draw_string_port_reports
 WIDGET = ("ui_widget_port_text_overflows", "ui_widget_port_text_fit", "ui_widget_port_text_bottom_shift")
 
 # the stock maps' names as the disc gives them: the campaign's levels, then the multiplayer maps
+# a caption box 120 units wide and two lines of the small font tall, the shape of a picture tile's name
+TILE_NAME_BOX = (120, 40)
 STOCK_MAP_NAMES = ("The Pillar of Autumn", "Halo", "The Truth and Reconciliation", "The Silent Cartographer",
                    "Assault on the Control Room", "343 Guilty Spark", "The Library", "Two Betrayals", "Keyes", "The Maw",
                    "Battle Creek", "Blood Gulch", "Boarding Action", "Chill Out", "Chiron TL-34", "Damnation",
@@ -40,6 +40,8 @@ NEGATIVE_CONTROLS = {
                                    "cursor.x + unwrapped_pen >= line_bounds.x1"), "a-line-that-only-just-fits"),
     "a-line-cut-at-the-left-not-reported": (("draw_unicode_string", "cursor.x + unwrapped_ink_left < line_bounds.x0 || ",
                                              ""), "any-text-any-box"),
+    "a-wrapped-line-left-of-the-box": (("draw_unicode_string", "cursor.x + wrapped_ink_left < line_bounds.x0", "FALSE"),
+                                        "any-text-any-box"),
     "a-cut-line-fits": (("ui_widget_port_text_overflows", " || draw_string_port_line_cut()", ""), "any-text-any-box"),
     "a-line-left-out-fits": (("ui_widget_port_text_overflows", " || draw_string_port_line_not_drawn()", ""),
                              "select-map-tile-captions"),
@@ -82,8 +84,7 @@ def generated(fault=None):
     for name in ("UI_DRAW_TEXT_WRAP_HORIZONTALLY", "UI_TEXT_FIT_CAPACITY", "UI_TEXT_FIT_SPACE"):
         config += probe_source.macro_in(widget, name) + "\n"
     config += f"#define FONT_LINES {lines}\n#define FONT_GLYPHS {glyphs}\n"
-    config += f"#define TILE_NAME_WIDTH {menu_geometry.MAP_GRID_TILE_WIDTH - 10}\n"
-    config += f"#define TILE_NAME_HEIGHT {menu_geometry.MAP_GRID_NAME_HEIGHT}\n"
+    config += f"#define TILE_NAME_WIDTH {TILE_NAME_BOX[0]}\n#define TILE_NAME_HEIGHT {TILE_NAME_BOX[1]}\n"
     config += "#define STOCK_MAP_NAMES " + ", ".join('L"%s"' % name for name in STOCK_MAP_NAMES) + "\n"
     code = ""
     for source, names in ((draw, DRAW), (widget, WIDGET)):
@@ -134,22 +135,8 @@ def test_every_menu_text_is_drawn_by_the_fit_rule():
         assert len(re.findall(DRAW, probe_source.mask(function(widget, name), strings=False))) == count, name
 
 
-def test_the_tile_name_holds_two_lines_at_the_tiles_foot():
-    """SELECT MAP's tile name is two lines of its font, flagged "bottom", inside its tile and over the tile's shade."""
-    fonts = json.loads((ROOT / "tools/menu_font_metrics.json").read_text())
-    line = {name: font["ascending_height"] + font["descending_height"] + font["leading_height"]
-            for name, font in fonts.items()}
-    g = menu_geometry
-    root = ET.parse(ROOT / "port/assets/menus/xbox/main_menu.multiplayer_type_select.mp_map_select.xml").getroot()
-    widgets = {element.get("name").rsplit("/", 1)[-1]: element for element in root.iter("widget")}
-    name = widgets["map_grid_name"]
-    assert name.get("font") == "ui\\small_ui" and "bottom" in name.get("text_flags").split()
-    assert int(name.get("height")) == g.MAP_GRID_NAME_LINES * line["ui\\small_ui"] == g.MAP_GRID_NAME_HEIGHT
-    places = {child.get("widget").rsplit("/", 1)[-1]: child for child in widgets["map_grid_tile_0"].iter("child")}
-    x, y = int(places["map_grid_name"].get("x")), int(places["map_grid_name"].get("y"))
-    assert 0 <= x and x + int(name.get("width")) <= g.MAP_GRID_TILE_WIDTH
-    assert int(places["map_grid_shade"].get("y")) <= y and y + int(name.get("height")) <= g.MAP_GRID_TILE_HEIGHT
-    # the flag is the menus' own, past the map's four text flags, where ui_widget.c reads it
+def test_the_bottom_flag_is_the_fifth_text_flag():
+    """The "bottom" text flag is the menus' own, past the map's four text flags, where ui_widget.c reads it."""
     names = re.findall(r'"(\w+)"', probe_source.block_in(read("port/linux/game/menu_tags.c"), "text_flag_names[] ="))
     assert names.index("bottom") == 4
     assert re.search(r"\b_text_box_port_bottom_bit = (\d+)", read("source/interface/ui_widget.c")).group(1) == "4"

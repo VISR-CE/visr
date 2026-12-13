@@ -72,6 +72,7 @@ static void ui_mouse_press(int button) {assert(button==_gamepad_analog_button_a)
 static void ui_mouse_give_focus(struct widget_instance *w) {(void)w;}
 static int step_to_slot_calls;
 static short ui_mouse_radius;
+static boolean ui_pointer_is_finger(void) { return ui_mouse_radius > 0; }
 static void ui_mouse_step_list_to_slot(struct widget_instance *slot) {(void)slot;step_to_slot_calls++;}
 static int drawn[64],drawn_count;
 static void ui_carousel_rebind(struct widget_instance *w) { int slot=0; for(struct widget_instance*c=w->child;c;c=c->next) c->bound=ui_widget_port_carousel_first(w)+slot++; }
@@ -291,9 +292,13 @@ def test_carousel_production_integration():
         PREAMBLE,
         source[start:end],
         STUBS,
-        "enum halo_menu_focus_item { HALO_MENU_FOCUS_ROW, HALO_MENU_FOCUS_CARD };",
+        # the focus kinds are the header's own; every list here is the data's plain kind (no focus=)
+        probe_source.enumeration(ROOT / "port/linux/include/halo_menu_meta.h", "HALO_MENU_FOCUS_ENTRY"),
+        "struct halo_menu_meta { unsigned char focus; };",
+        "static struct halo_menu_meta const *pc_menu_meta(long tag) { static struct halo_menu_meta const none; (void)tag; return &none; }",
         probe_source.function_in(source, "ui_widget_port_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_focus_item", "ui_widget.c"),
+        probe_source.function_in(source, "ui_widget_list_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_list_child_draws_focus", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_pointer", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_card_rect", "ui_widget.c"),

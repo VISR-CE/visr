@@ -54,6 +54,10 @@ def test_every_game_data_input_the_xml_names_is_one_the_tag_builder_knows():
 def test_every_port_function_the_xml_runs_is_dispatched():
     """A `port ...` function listed for the tag builder but never compared by name in menu_functions.c runs nothing."""
     dispatched = set(re.findall(r'!strcmp\(name, "((?:[^"\\]|\\.)*)"\)', FUNCTIONS))
+    # (the list-detail kinds' events all pass through one prefix, then list_detail_event splits them)
+    list_detail = 'port list detail '
+    assert f'#define LIST_DETAIL_EVENT "{list_detail}"' in FUNCTIONS
+    assert 'LIST_DETAIL_EVENT' in re.findall(r'!strncmp\(name, (\w+), sizeof\(\1\) - 1\)', FUNCTIONS)
     used = set()
     for root in xml_roots().values():
         for element in root.iter():
@@ -62,7 +66,8 @@ def test_every_port_function_the_xml_runs_is_dispatched():
                 used.add(element.get('input'))
     # (spinner settings load, save and change through the settings table, not the name chain)
     missing = sorted(name for name in used if name.startswith('port ') and name not in dispatched
-                     and not name.startswith('port setting '))
+                     and not name.startswith('port setting ')
+                     and not name.startswith(list_detail))
     assert missing == []
 
 
@@ -97,6 +102,9 @@ def test_every_widget_and_string_list_reference_resolves():
             for key in ('open', 'replace', 'focus', 'otherwise'):
                 if element.tag == 'action' and key == 'focus':
                     continue  # a bar action's focus="true": the focused widget takes the button
+                if element.tag == 'widget' and key == 'focus':
+                    assert element.get(key) in (None, 'entry'), (filename, element.get('name'), element.get(key))
+                    continue  # a list's focus="entry" names how its children draw focus, not a widget
                 name = element.get(key)
                 if name and '\\' not in name and name not in widgets:
                     dangling.append((filename, element.tag, key, name))

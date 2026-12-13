@@ -40,6 +40,7 @@ no screen pauses the game (a network game's clock runs on).
 #include "menu_equivalence.h"
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
+#include "../../runtime/include/halo_ui_chip_row.h"
 #include "menu_edit_begin.h"
 #include "../../runtime/menu_picture_upscaled.h"
 
@@ -74,8 +75,6 @@ char const *pc_menu_function_name(long function_index);
 char const *pc_menu_game_data_input_name(long function_index);
 boolean pc_menu_tag(long tag_index);
 boolean pc_menu_row_tall(long tag_index);
-/* whether the multiplayer mode chosen is system link (menu_functions.c) */
-boolean pc_menu_multiplayer_lan(void);
 short pc_menu_list_window(long tag_index);
 boolean pc_menu_patch_list_index(long list_tag, long row_tag, short *description);
 boolean pc_menu_patch_row_help(long list_tag, long row_tag, short *help, short *length);
@@ -430,12 +429,14 @@ static char const *const port_function_names[] =
 	"mp level select", "mp profiles list initialize", "mp profiles list dispose", "mp profile set for game",
 	"port lobby preview join",
 	"port browser join big confirm", "port browser join big back",
-	"port browser rows up", "port browser rows down", "port browser detail left",
+	"port list detail rows up", "port list detail rows down", "port list detail detail left",
+	"port list detail rows left", "port list detail rows right", "port list detail rows select",
 	"port browser filters reset", "port browser filters open", "port browser ip open", "port browser create",
 	"port setup edit",
 	"port map list back",
 	"port pause end game",
 	"port lobby open", "port lobby add player", "port lobby join", "port lobby leave",
+	"port lobby team left", "port lobby team right", "port lobby scroll up", "port lobby scroll down",
 	"port lobby player list initialize", "port lobby player choose",
 	"port lobby preview add", "port lobby preview leave",
 	/* (the gametype editor's: the Xbox's walk their rows by place, which the
@@ -527,7 +528,7 @@ static struct
 	struct menu_patch_index *patch_indices;
 	long patch_index_count;
 	/* what the menus' data says of a widget, by tag (halo_menu_meta.h): a standard tall row (row="tall", and the
-	map's rows a patch made tall), a list's window of rows (visible_rows=) */
+	map's rows a patch made tall), a list's window of rows (visible_rows=), what a list's children draw focus as (focus=) */
 	struct halo_menu_meta *meta;
 	long meta_count;
 	boolean loaded;
@@ -1373,6 +1374,43 @@ static void titles_note(void)
 	}
 }
 
+/* the menus' <back>s: each screen noted as one whose back action does not go to another menu screen (a screen of
+the map's that this map does not have is left alone, as the titles' are) */
+static void backs_note(struct halo_menus const *menus, boolean own_screens)
+{
+	long index;
+
+	for (index = 0; index < menus->back_count; index++)
+	{
+		struct halo_menu_back_screen const *back = &menus->backs[index];
+		boolean disc = strchr(back->screen, '\\') != NULL;
+		long screen;
+		struct halo_menu_meta *meta;
+
+		/* (a screen of ours exists only in a map whose menus were built) */
+		if (!disc && !own_screens)
+			continue;
+		screen = disc ? tag_loaded(UI_WIDGET_DEFINITION_TAG, back->screen) :
+			tag_named(UI_WIDGET_DEFINITION_TAG, back->screen, back->file, back->line);
+		if (screen == NONE)
+			continue;
+		meta = meta_note(screen);
+		if (meta)
+			meta->back = back->scope;
+	}
+}
+
+/* a map whose menus are not built (a campaign map: no multiplayer collection, so no pause patch) still has the
+screens the menus' files declare a back for, and the disc's own pause menu is one: its scope is declared data, so it is
+noted whether or not the menus were built (menu_tags_loaded), never left at the default */
+static void backs_note_only(void)
+{
+	struct halo_menus const *menus = halo_menus_load();
+
+	if (menus)
+		backs_note(menus, FALSE);
+}
+
 /* a widget noted as a standard tall row */
 static void row_tall_note(long tag_index)
 {
@@ -1598,7 +1636,7 @@ static void *widget_build(long widget_index)
 	}
 	if (source->chip)
 	{
-		int group = !strncmp(source->chip, "tab ", 4) && source->chip[4] >= '0' && source->chip[4] <= '7' &&
+		int group = !strncmp(source->chip, "tab ", 4) && source->chip[4] >= '0' && source->chip[4] < '0' + HALO_UI_CHIP_GROUPS &&
 			!source->chip[5] ? source->chip[4] - '0' : -1;
 
 		if (group >= 0 || !strcmp(source->chip, "action"))
@@ -1612,7 +1650,27 @@ static void *widget_build(long widget_index)
 			}
 		}
 		else
-			problem(source->file, source->line, "chip is \"tab N\" (N 0 to 7) or \"action\":", source->name);
+			problem(source->file, source->line, "chip is \"tab N\" (N below HALO_UI_CHIP_GROUPS) or \"action\":", source->name);
+	}
+	if (source->chip_part)
+	{
+		static char const *const parts[] = { NULL, "caption", "caption_selected", "alone", "alone_selected", "count_box",
+			"value", "value_selected" };
+		int part;
+
+		for (part = HALO_MENU_CHIP_PART_VALUE_SELECTED; part > HALO_MENU_CHIP_PART_NONE; part--)
+			if (!strcmp(source->chip_part, parts[part]))
+				break;
+		if (part == HALO_MENU_CHIP_PART_NONE)
+			problem(source->file, source->line, "chip_part is a part of a counted chip (caption, ..., value_selected):",
+				source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->chip_part = (unsigned char)part;
+		}
 	}
 	if (source->panel)
 	{
@@ -1624,6 +1682,30 @@ static void *widget_build(long widget_index)
 
 			if (meta)
 				meta->panel = HALO_MENU_PANEL_DETAIL;
+		}
+	}
+	if (source->edits_profile)
+	{
+		if (strcmp(source->edits_profile, "true"))
+			problem(source->file, source->line, "edits_profile is true, or not given:", source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->edits_profile = TRUE;
+		}
+	}
+	if (source->focus)
+	{
+		if (definition->type != _widget_type_column_list || strcmp(source->focus, "entry"))
+			problem(source->file, source->line, "focus is entry, for a column list, or not given:", source->name);
+		else
+		{
+			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
+
+			if (meta)
+				meta->focus = HALO_MENU_FOCUS_ENTRY;
 		}
 	}
 	if (source->picture_width || source->picture_height)
@@ -3458,6 +3540,43 @@ boolean pc_menu_definition_is_setting(long definition_index)
 	return setting_for_definition(definition_index) != NULL;
 }
 
+/* the deepest a screen's widgets nest (a screen, its list, a row, a spinner, its arrows: well under this) */
+#define MENU_TREE_DEPTH 12
+
+/* whether the widget or one under it edits the profile being edited: a row bound to one of the profile's settings
+("profile.*", setting_add), or a widget its XML declares edits_profile="true" (the keyboard's bindings screen, whose
+rows are not settings) */
+static boolean menu_definition_edits_profile(long definition_index, int depth)
+{
+	struct ui_widget_definition const *definition;
+	struct ui_widget_child_reference const *children;
+	struct pc_menu_setting const *setting;
+	long index;
+
+	if (definition_index == NONE || depth > MENU_TREE_DEPTH)
+		return FALSE;
+	setting = setting_for_definition(definition_index);
+	if (setting && !strncmp(setting->setting, "profile.", 8))
+		return TRUE;
+	if (pc_menu_meta(definition_index)->edits_profile)
+		return TRUE;
+	definition = tag_get(UI_WIDGET_DEFINITION_TAG, definition_index);
+	if (!definition)
+		return FALSE;
+	children = definition->child_widgets.address;
+	for (index = 0; index < definition->child_widgets.count; index++)
+	{
+		if (menu_definition_edits_profile(children[index].widget_tag.index, depth + 1))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+boolean pc_menu_screen_edits_profile(long tag_index)
+{
+	return menu_definition_edits_profile(tag_index, 0);
+}
+
 /* a settings list's value column (each row's spinner) as wide as the
 widest value of any of its rows, measured in its font, and the same for
 every row; the column keeps its right edge, so the spinners and their
@@ -3578,7 +3697,10 @@ void menu_tags_loaded(
 
 	/* (ui.map, and a multiplayer map: its pause menu's SETTINGS) */
 	if (game_map && tag_loaded('Soul', MULTIPLAYER_COLLECTION) == NONE)
+	{
+		backs_note_only();
 		return;
+	}
 	menus = halo_menus_load();
 	if (!menus)
 		return;
@@ -3678,6 +3800,7 @@ void menu_tags_loaded(
 	for (index = 0; index < widget_count && !build.failed; index++)
 		instances[DATUM_INDEX_TO_ABSOLUTE_INDEX(build.widget_tags[index])].base_address = widget_build(index);
 	titles_note();
+	backs_note(menus, TRUE);
 	if (build.failed)
 		goto failed;
 	for (index = 0; index < widget_count; index++)
@@ -3715,6 +3838,7 @@ void menu_tags_loaded(
 failed:
 	platform_log("menus: not added; using the game's own menus");
 	menu_tags_release();
+	backs_note_only();
 
 done:
 	free(build.widget_tags);
@@ -3728,7 +3852,7 @@ done:
 void menu_tags_unloaded(
 	void)
 {
-	if (menu_tags.loaded || menu_tags.block_count)
+	if (menu_tags.loaded || menu_tags.block_count || menu_tags.meta_count)
 		menu_tags_release();
 }
 
@@ -3915,11 +4039,21 @@ static boolean menu_screen_in_hub_flow(char const *name)
 }
 
 /* a settings screen is shown with a profile being edited, read fresh from its file: its profile rows read and save
-that profile (menu_functions.c's pc_menu_profile_edit_begin) */
-static void menu_settings_screen_opened(char const *name)
+that profile (menu_functions.c's pc_menu_profile_edit_begin). With no profile, a screen that edits one asks for a
+new profile's name and opens once it is given, FALSE here (menu_edit_begin.h); the others open, their rows being
+the device's */
+static boolean menu_settings_screen_opened(long tag_index, char const *name)
 {
-	if (menu_screen_is_settings(name) && !pc_menu_profile_edit_begin(TRUE))
-		platform_log("menus: settings opened with no profile to edit");
+	if (!menu_screen_is_settings(name) || pc_menu_profile_edit_begin(TRUE))
+		return TRUE;
+	if (pc_menu_screen_edits_profile(tag_index))
+	{
+		if (!pc_menu_profile_prompt_begin(name))
+			platform_log("menus: %s edits the profile and the name of a new one could not be asked", name);
+		return FALSE;
+	}
+	platform_log("menus: settings opened with no profile to edit");
+	return TRUE;
 }
 
 long pc_menu_screen_open(long tag_index, char const *requested_name, boolean root)
@@ -3939,7 +4073,13 @@ long pc_menu_screen_open(long tag_index, char const *requested_name, boolean roo
 	if (root && (strstr(name, "\\confirm_delete_profile_modal_fullscreen") ||
 		strstr(name, "\\confirm_delete_gametype_modal_fullscreen")))
 		menu_delete_from_select = !strcmp(name, "ui\\shell\\error\\confirm_delete_profile_modal_fullscreen");
-	if (root) menu_profile_description(platform_menu_keyboard());
+	if (root)
+	{
+		menu_profile_description(platform_menu_keyboard());
+		/* (a name asked for a screen that edits the profile is answered before any other screen opens: one that
+		does opens on its own) */
+		pc_menu_profile_prompt_end();
+	}
 	/* The hub's PROFILES row opens the profile picker, and choosing a profile there opens the edit screen: both are always-redirects to the hub from the main menu, so while the hub flow is up (the hub, the picker and the edit screen opened from it, and back through them) they open as themselves. Any other root screen ends the flow. */
 	from_hub = menu_hub_open;
 	menu_hub_open = FALSE;
@@ -3962,15 +4102,11 @@ long pc_menu_screen_open(long tag_index, char const *requested_name, boolean roo
 	if (from_hub && menu_screen_in_hub_flow(name))
 		menu_hub_open = TRUE;
 	if (!target)
-	{
-		menu_settings_screen_opened(name);
-		return tag_index;
-	}
+		return menu_settings_screen_opened(tag_index, name) ? tag_index : NONE;
 	replacement = tag_loaded(UI_WIDGET_DEFINITION_TAG, target);
 	if (replacement == NONE) return tag_index;
 	platform_log("menus: screen %s -> %s", name, target);
-	menu_settings_screen_opened(target);
-	return replacement;
+	return menu_settings_screen_opened(replacement, target) ? replacement : NONE;
 }
 
 /* debug.menu_error is a runtime switch like debug.menu_open: the game code is one guest build for every package, so it cannot be compiled out. */
@@ -4171,7 +4307,7 @@ boolean pc_menu_tag(
 struct halo_menu_meta const *pc_menu_meta(
 	long tag_index)
 {
-	static struct halo_menu_meta const nothing = { NONE, 0, 0, 0, 0, 0, 0, 0, 0, 0, NONE, NONE, 0, 0, 0 };
+	static struct halo_menu_meta const nothing = { .tag_index = NONE, .title_strings = NONE, .chip_row = NONE };
 	long index;
 
 	/* (read while the tags are built too: a patch asks whether a row it shares is tall already) */
@@ -4240,7 +4376,7 @@ short pc_menu_string_index(
 }
 
 /* a widget's own text as its menu file gives it (a chip's caption, which its screen's code sets in the chip's text
-widgets with "{count}" filled in); NULL for a widget with none */
+widgets); NULL for a widget with none */
 wchar_t const *pc_menu_widget_text(
 	long definition_index)
 {
@@ -4258,20 +4394,12 @@ wchar_t const *pc_menu_widget_text(
 }
 
 /* Named network transitions use the current input just like pc_menu_screen_open;
-these map-select and pregame screens are not in the equivalence table. */
+these map-select and pregame screens are not in the equivalence table. The disc's own pregame, ENLISTED PLAYERS, is
+retired: pc_menu_screen_open's always-table (menu_equivalence.h) turns it into the lobby for every opener, so this
+maps nothing. */
 char const *pc_menus_screen(
 	char const *name)
 {
-	static char const pregame[] =
-		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen";
-	/* (the generated lobby, for games that are not system link) */
-	static char const lobby[] = "pc\\xbox\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen";
-
-	/* (the game's own screens, but the pregame of an Internet or Direct Link game: the lobby, which has the
-	invites, the password and the players to add; system link keeps the game's) */
-	if (menu_tags.loaded && !strcmp(name, pregame) && !pc_menu_multiplayer_lan() &&
-		tag_loaded(UI_WIDGET_DEFINITION_TAG, lobby) != NONE)
-		return lobby;
 	return name;
 }
 

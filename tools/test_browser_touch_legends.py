@@ -4,6 +4,8 @@ contextual action, is not drawn on touch because tapping the item does it."""
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from probekit import source as probekit_source
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'port/linux/game/menu_functions.c'
 MENUS = ROOT / 'port/assets/menus/xbox'
@@ -28,7 +30,7 @@ def test_browser_actions_are_a_declared_bar():
 
 def test_filters_actions_are_a_declared_bar():
     actions = bar_actions(FILTERS_XML)
-    assert actions['x'] == ('global', 'RESET', 'port browser filters reset')
+    assert actions['x'] == ('global', 'DEFAULTS', 'port browser filters reset')
     assert actions['b'][:2] == ('back', 'BACK')
 
 
@@ -60,7 +62,9 @@ def test_a_global_x_action_is_never_the_items_secondary_action():
     scan = source[source.index('static void ui_touch_screen_x_scan('):]
     scan = scan[:scan.index('\n}\n')]
     assert 'ui_screen_has_global_x_action(' in scan
-    assert source.count('!ui_widget_is_global_x_action(widget)') == 2, 'both draw-time X notes skip a global X'
+    # the one secondary-action answer skips a global X, and both draw-time X notes ask it (test_menu_popup_follows_legend)
+    probekit_source.assert_reaches(ROOT / 'source/interface/ui_widget.c', 'ui_secondary_action_offered',
+                                   'ui_widget_is_global_x_action(', depth=0)
     assert 'halo_controller_glyph_x_global(ui_widget_is_global_x_action(widget))' in source
     # and a new screen starts without it, next to the destructive X's publication, so it cannot outlive Direct IP
     start = source.index('halo_controller_glyph_x_destructive(ui_touch_x_destructive);')

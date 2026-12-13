@@ -101,6 +101,7 @@ symbols in this file:
 #include <xtl.h>
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "main/main.h"
+#include "draw_layers.h" /* port/linux/game */
 
 /* ---------- constants */
 
@@ -1269,6 +1270,11 @@ static void lens_flares_draw_for_window(
 									{
 										rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_NONE);
 									}
+									/* port: a flare on the first-person weapon is the gun's layer; the widget draws each
+									sprite as it comes, so the tag holds for this one */
+									halo_draw_layer(halo_draw_layer_lens_flare(
+										(lens_flare_parameters->compressed_window_index &
+											_lens_flare_first_person_weapon_flag) != 0));
 									rasterizer_widget_draw_sprite3d(
 										&point,
 										radius,
@@ -1285,6 +1291,7 @@ static void lens_flares_draw_for_window(
 
 		rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_NONE);
 		rasterizer_widget_end();
+		halo_draw_layer(HALO_DRAW_LAYER_SCENE); /* port */
 
 		if (rasterizer_debug_options.lens_flare_sun_glow_enabled)
 		{

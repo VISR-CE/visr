@@ -34,8 +34,8 @@
 	<widget name="xbox/main_menu/settings_select/multiplayer_setup/item_options_edit/choose_weapons_label" type="text" controller="1" width="480" height="22" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="4" text="CHOOSE WEAPONS" text_id="xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_choose_weapons_label.text">
 	</widget>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/item_options_edit/var_map_weapons">
-		<string text="YES" id="xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_map_weapons.yes" />
-		<string text="NO" id="xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_map_weapons.no" />
+		<string text="ON" id="xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_map_weapons.on" />
+		<string text="OFF" id="xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_map_weapons.off" />
 	</strings>
 	<strings name="xbox/main_menu/settings_select/multiplayer_setup/item_options_edit/var_spawn_weapons">
 		<string text="CUSTOM" id="xbox.main_menu_settings_select_multiplayer_setup_item_options_edit_port.xbox_main_menu_settings_select_multiplayer_setup_item_options_edit_var_spawn_weapons.custom" />

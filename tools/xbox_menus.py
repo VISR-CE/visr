@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import argparse
 import about_data
+import menu_back
 import menu_titles
 from copy import deepcopy
 import json
@@ -32,7 +33,7 @@ import xbox_menu_art
 from port_settings import apply_now_spinner_handlers
 # Shared geometry (rows, legend, value columns, dropdown) lives in menu_geometry.py, which also writes the
 # engine's menu_geometry.h.
-from menu_geometry import (COMFORTABLE_PITCH, DROPDOWN_PITCH, FIRST_ROW, LEGEND_Y,
+from menu_geometry import (TEXT_WHITE, COMFORTABLE_PITCH, DROPDOWN_PITCH, FIRST_ROW, LEGEND_Y,
                            ROW_HEIGHT, RULE_Y)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,12 +68,35 @@ ARROW_X = 574
 PAGES = ('video_settings', 'audio_settings', 'network_setup', 'controls_setup',
          'mouse_settings', 'gamepad_setup', 'about', 'graphics', 'maps')
 BLUE = '#FF2896FF'
-# the PC solo list's widgets the Xbox lobby shows beside its map
-LOBBY_MAP_WIDGETS = ('main_menu/solo_level_select/replay_level_right_pic',
-                     'main_menu/solo_level_select/replay_level_right_name')
 MP = 'main_menu/multiplayer_type_select'
+# Every list-and-detail screen's FILTER screen, by its kind (its folder is filter_page's, where
+# port_settings.FILTER_SCREENS has the rows' source): the rows it keeps, each with the captions that replace the source's (None: the source's own), the functions
+# its list's kind resets and updates it with, the widget that tells how many items show, and the title picture that
+# replaces the source's (None: the source's own). filters_layout lays every one out; nothing else tells them apart.
+FILTER_SCREENS = {
+    'browser': dict(
+        rows=(('sort', 'MOST PLAYERS|NAME|MAP|GAME'), ('full', None), ('locked', None), ('unjoinable', None)),
+        reset='port browser filters reset', reset_caption='DEFAULTS', update='port browser filters update', status='browser_filter_status',
+        title='xbox/browser/header_sort_filter'),
+}
+
+
+def filter_page(kind):
+    """A list-and-detail kind's FILTER screen's folder under MP: the `filters` folder of the kind's own."""
+    return menu_geometry.LIST_DETAIL_LISTS[kind][0] + '/filters'
+
+
+assert {MP + '/' + filter_page(kind) for kind in FILTER_SCREENS} == set(port_settings.FILTER_SCREENS)
+FILTER_PAGES = tuple(filter_page(kind).replace('/', '.') for kind in FILTER_SCREENS)
+
+
+def in_filter_screen(name):
+    """Whether a widget is a FILTER screen's own."""
+    return any(f'/{filter_page(kind)}/' in name for kind in FILTER_SCREENS)
+
+
 MP_PAGES = tuple('main_menu.multiplayer_type_select.' + name for name in (
-    'join_game', 'join_game.filters', 'join_game.port', 'direct_ip', 'server_settings', 'coop_options', 'lobby',
+    'join_game', *FILTER_PAGES, 'join_game.port', 'direct_ip', 'server_settings', 'coop_options', 'lobby',
     'mp_map_select', 'game_options_edit', 'respawn_options_edit', 'teams_hud_edit', 'weapons_edit', 'vehicle_types_edit')) + (
     'main_menu.quit_select',
     'main_menu.settings_select.multiplayer_setup.playlist_select')
@@ -151,8 +175,7 @@ def panel(spec):
 # Caption boxes for known legend labels, in small_ui units. The touch pill
 # runs from the glyph to the caption box's right edge plus 8 units each side,
 # so these widths decide how tightly a bar packs.
-LEGEND_CAPTION_WIDTHS = {'START NOW': 90, 'SWITCH TEAM': 100, 'ADD PLAYER': 108,
-                         'LEAVE': 50, 'SHARE': 55}
+LEGEND_CAPTION_WIDTHS = {'ADD PLAYER': 108, 'LEAVE': 50, 'SHARE': 55}
 LEGEND_RIGHT = 608
 LEGEND_PILL_PAD, LEGEND_GAP = 8, 4
 # Touch pills run from y 397 (60 units centered on the glyph); boxes above
@@ -249,8 +272,9 @@ def bar(screen, actions):
 
     actions: (slot, scope, caption, what) with slot x, y, b or a; scope global, select or back; caption a string,
     or a list of captions the port picks from at run time (ui_widget_port_bar_caption; what's 'index' is the first
-    shown); what is {'focus': 'true'} (the focused widget takes the button) or {'run': ...} / {'open': ...}, plus
-    'while_typing': 'pointer' for an action whose key is a letter while a field is being typed in.
+    shown); what is {'focus': 'true'} (the focused widget takes the button) or {'run': ...} and/or {'open': ...}, plus
+    'while_typing': 'pointer' for an action whose key is a letter while a field is being typed in, and 'platform'
+    for an action only some builds have (the reader skips it elsewhere, like any element; menu_files.c).
     """
     element = ET.SubElement(screen, 'bar')
     for slot, scope, caption, what in actions:
@@ -260,6 +284,15 @@ def bar(screen, actions):
         fit = {} if font == 'large' else {'size': font}
         ET.SubElement(element, 'action', {'slot': slot, 'scope': scope, **text, **fit, **what})
     return element
+
+
+def drop_profile_list_bar(root):
+    """Remove every placement of the profile list's shared OK / BACK bar (player_2_button_bar) from a document
+    whose screens draw their own bar or legend, so the two never stack."""
+    for parent in root.iter('widget'):
+        for c in list(parent.findall('child')):
+            if c.get('widget', '').endswith('/player_2_button_bar'):
+                parent.remove(c)
 
 
 def legend(root, screen, base, accept='SELECT', cancel='CANCEL', accept_platform=None, buttons=None,
@@ -399,7 +432,7 @@ def spinner_longest_values(documents):
 
 def standardize_spinners(documents):
     for spinner, longest in spinner_longest_values(documents):
-        if '/join_game/filters/' in spinner.get('name', ''):
+        if in_filter_screen(spinner.get('name', '')):
             continue
         width = spinner_width_class(longest)[1]
         width = max(width, SPINNER_WIDTH_FLOOR.get(spinner.get('name').rsplit('/', 1)[-1], 0))
@@ -517,6 +550,10 @@ def settings_page(assets, folder, bitmaps):
         for on in root.iter('on'):
             if on.get('run') == 'controls screen init':
                 on.set('run', 'port controls init')
+        for element in root.iter('widget'):
+            if element.get('name') == f'{base}/options_menu':
+                # The bindings screen's rows are not profile settings; it declares that it edits the profile.
+                element.set('edits_profile', 'true')
     if folder == 'video_settings':
         ET.SubElement(root[0], 'on', event='deleted', run='port settings close')
     footer(root, base,
@@ -943,7 +980,7 @@ def bitmap_document(assets, names):
                       png='pictures/shell/bitmaps/game_type_grafix__5.png', width='256', height='128')
     for name in sorted(names | {f'pause/pausebox_{side}' for side in ('left', 'center', 'right')} | {'pause/pause_row'}):
         if name == 'browser/header_sort_filter':
-            browser_title_assets(root)
+            generator_title_assets(root)
             continue
         if '\\' in name:
             bitmap = ET.SubElement(root, 'bitmap', name='xbox/map/' + name.replace('\\', '/'))
@@ -1030,12 +1067,6 @@ def multiplayer_documents(assets, bitmaps):
         root = source(filename + '.xml')
         documents[filename + '.xml'] = root
         owned.update((e.tag, e.get('name')) for e in root)
-    # The lobby borrows the PC campaign panel's map picture and name widgets.
-    lobby = documents['main_menu.multiplayer_type_select.lobby.xml']
-    for e in source('main_menu.solo_level_select.xml'):
-        if e.get('name') in LOBBY_MAP_WIDGETS:
-            lobby.append(deepcopy(e))
-            owned.add((e.tag, e.get('name')))
     # The Map screen (hosting an Internet, Direct Link or system link game, or a co-op one): the PC list under the
     # screen's chip row (map_screen_layout), in the Xbox list's look, inside the wrapper the browser's CREATE GAME
     # opens (the game's own list has no chip row, so no campaign level could be hosted)
@@ -1161,7 +1192,8 @@ def multiplayer_documents(assets, bitmaps):
             if 'button_bar' in leaf:
                 c.set('y', '449')
 
-    browser_layout(documents['main_menu.multiplayer_type_select.join_game.xml'], widgets, bitmaps)
+    drawn = set()
+    browser_layout(documents['main_menu.multiplayer_type_select.join_game.xml'], widgets, bitmaps, drawn)
     quit_layout(documents['main_menu.quit_select.xml'], widgets)
     # The PC roster needs eleven slots. Use the advanced-controls row pitch
     # with the server-list column, and the connected pregame's right column.
@@ -1170,18 +1202,16 @@ def multiplayer_documents(assets, bitmaps):
     map_screen_layout(documents['main_menu.multiplayer_type_select.mp_map_select.xml'], widgets,
                       documents['multiplayer.shared.xml'], bitmaps)
     gametype_select_layout(documents['main_menu.settings_select.multiplayer_setup.playlist_select.xml'], widgets, bitmaps)
-    for filename in ('main_menu.multiplayer_type_select.lobby.xml',
-                     'main_menu.multiplayer_type_select.mp_map_select.xml'):
+    for filename in ('main_menu.multiplayer_type_select.mp_map_select.xml',):
         root = documents[filename]
         for w in list(root.findall('widget')):
             if w.get('name', '').endswith('_screen'):
                 legend(root, w, w.get('name') + '/legend', cancel='BACK')
         # The legend already carries SELECT / BACK, so the shared OK / BACK bar
         # that the profile list places under it would draw a second row.
-        for parent in root.iter('widget'):
-            for c in list(parent.findall('child')):
-                if c.get('widget', '').endswith('/profile_button_bar'):
-                    parent.remove(c)
+        drop_profile_list_bar(root)
+    # The lobby's profile pick draws the standard bar, so it drops the shared OK / BACK bar too.
+    drop_profile_list_bar(documents['main_menu.multiplayer_type_select.lobby.xml'])
     for page in ('server_settings', 'coop_options'):
         root = documents['main_menu.multiplayer_type_select.' + page + '.xml']
         apply_now_spinners(root)
@@ -1199,7 +1229,7 @@ def multiplayer_documents(assets, bitmaps):
                 for c in list(w.findall('child')):
                     if c.get('widget') in (base + '/button_bar', base + '/op_games'):
                         w.remove(c)
-    for filename in ('join_game.filters', 'join_game.port', 'direct_ip', 'server_settings', 'coop_options'):
+    for filename in (*FILTER_PAGES, 'join_game.port', 'direct_ip', 'server_settings', 'coop_options'):
         root = documents['main_menu.multiplayer_type_select.' + filename + '.xml']
         for w in list(root.findall('widget')):
             name = w.get('name', '')
@@ -1235,6 +1265,10 @@ def multiplayer_documents(assets, bitmaps):
                 child(options, dir_ + '/button_ok', x=54, y=FIELD_Y + 39)
                 help_ = next(t for t in root.iter('widget') if t.get('name') == dir_ + '/help')
                 help_.set('top', str(FIELD_Y + 39 + 36))
+                # (the status line a code's join shows in the help's place)
+                status = next((t for t in root.iter('widget') if t.get('name') == dir_ + '/code_status'), None)
+                if status is not None:
+                    status.set('top', help_.get('top'))
                 for parent in root.iter('widget'):
                     for c in list(parent.findall('child')):
                         if c.get('widget', '').endswith('/button_bar') and \
@@ -1251,15 +1285,23 @@ def multiplayer_documents(assets, bitmaps):
                 legend(root, w, name + '/legend',
                        accept=None if filename == 'coop_options' else 'SELECT',
                        cancel='BACK' if filename in ('server_settings', 'coop_options') else 'CANCEL',
-                       declared=filename != 'join_game.filters')
-    lobby_action_layout(documents['main_menu.multiplayer_type_select.lobby.xml'])
-    filters_layout(documents['main_menu.multiplayer_type_select.join_game.filters.xml'], widgets)
+                       declared=filename not in FILTER_PAGES)
+    lobby_layout(documents['main_menu.multiplayer_type_select.lobby.xml'])
+    for kind, spec in FILTER_SCREENS.items():
+        page = filter_page(kind)
+        filters_layout(documents['main_menu.multiplayer_type_select.' + page.replace('/', '.') + '.xml'],
+                       'xbox/' + MP + '/' + page, **spec)
     return documents
 
 
-def filters_layout(root, widgets):
-    """Keep the PC spinners, with four larger Xbox rows and immediate changes."""
-    base = 'xbox/' + MP + '/join_game/filters'
+def filters_layout(root, base, rows, *, reset, reset_caption, update, status, title=None):
+    """A list-and-detail screen's FILTER screen: the source's spinners, as the standard option rows, changing at once.
+
+    ``base`` is the screen's folder; ``rows`` are the rows it keeps, in the source's order: ``(key, captions)``, the
+    captions replacing the source's when given. ``reset`` and ``update`` are the functions of the list's kind, ``reset_caption`` the caption of the first, ``status``
+    the leaf of the line that tells how many items show, ``title`` the title picture that replaces the source's.
+    """
+    widgets = {w.get('name'): w for w in root.iter('widget')}
     screen = widgets[base + '/filters_screen']
     screen.set('type', 'column_list')
     screen.set('bitmap', 'xbox/bitmaps/gradient')  # the disc's own backdrop, as every other screen
@@ -1269,28 +1311,28 @@ def filters_layout(root, widgets):
     for w in list(root.iter('widget')):  # the dropped legend's widgets would be orphans
         if w.get('name', '').startswith(base + '/filters_screen/legend'):
             root.remove(w)
-    # RESET is a screen-wide action, BACK the way back (the engine places the bar)
-    bar(screen, [('x', 'global', 'RESET', {'run': 'port browser filters reset'}),
+    # the reset is a screen-wide action, BACK the way back (the engine places the bar)
+    bar(screen, [('x', 'global', reset_caption, {'run': reset}),
                  ('b', 'back', 'BACK', {'focus': 'true'})])
-    ET.SubElement(screen, 'data', input='port browser filters update')
-    # The title takes the same place as the server browser's (26 units above its original spot);
-    # the count sits inside the panel, between the band and the first row.
-    title = screen.find(f"child[@widget='{base}/header_filters']")
-    if title is not None:
-        pass  # the standard title position
-    child(screen, base + '/browser_filter_status', x=310, y=48 + menu_geometry.BROWSER_CONTENT_SHIFT)
-    widget(root, base + '/browser_filter_status', type='text', width=276, height=22,
+    ET.SubElement(screen, 'data', input=update)
+    # The title takes the standard title position; the count sits inside the panel, between the band and the first row.
+    child(screen, base + '/' + status, x=310, y=48 + menu_geometry.LIST_DETAIL_CONTENT_SHIFT)
+    widget(root, base + '/' + status, type='text', width=276, height=22,
            font=r'ui\small_ui', color=BLUE, align='right')
     menu = widgets[base + '/options_menu']
+    kept = {f'{base}/op_{key}' for key, _ in rows}
     for c in list(menu.findall('child')):
-        if c.get('widget') in (base + '/button_bar', base + '/op_games'):
+        if c.get('widget') not in kept:
             menu.remove(c)
     # The rows are the standard option rows of every settings list (hosting_layout, then the density pass makes them
-    # tall): no row art, pitch or text placement of the browser's own.
-    hosting_layout(root, widgets, 'join_game/filters')
-    widgets[base + '/sort_spinner'].set('strings', 'MOST PLAYERS|NAME|MAP|GAME')
-    # The title is generated without map data by browser_title_assets().
-    widgets[base + '/header_filters'].attrib.update(bitmap='xbox/browser/header_sort_filter', width='512', height='64')
+    # tall): no row art, pitch or text placement of the screen's own.
+    hosting_layout(root, widgets, base.removeprefix('xbox/' + MP + '/'))
+    for key, captions in rows:
+        if captions:
+            widgets[f'{base}/{key}_spinner'].set('strings', captions)
+    if title:
+        # (a title picture generated without map data: generator_title_assets())
+        widgets[base + '/header_filters'].attrib.update(bitmap=title, width='512', height='64')
 
 
 def direct_ip_layout(root, dir_):
@@ -1413,7 +1455,7 @@ def map_screen_layout(root, widgets, shared, bitmaps):
             c.set('widget', row.get('name'))
             # (the difficulty step's rows start a row below the chip row's band, as the strip does; apply_density
             # spaces the rest on the pitch from the first)
-            c.set('y', str(FIRST_ROW + COMFORTABLE_PITCH + (int(leaf[10:]) - 1) * 30))
+            c.set('y', str(menu_geometry.CHIP_ROW_CONTENT_TOP + (int(leaf[10:]) - 1) * 30))
     # (the campaign names carry a line break for the PC panel's narrow column: one line here)
     names = next(e for e in shared if e.tag == 'strings' and e.get('name') == 'xbox/main_menu/map_list')
     one_line = deepcopy(names)
@@ -1444,7 +1486,7 @@ def map_screen_layout(root, widgets, shared, bitmaps):
     # to the strip, and B is the list's (back out of the screen, or from the difficulties to the maps)
     chip_row(root, widgets[base + '/mp_map_select_screen'], base, 'map_chips', rows.get('name'),
              (menu_geometry.MAP_FAMILY_CHIPS, menu_geometry.MAP_SOURCE_CHIPS), menu_geometry.MAP_GRID_X,
-             menu_geometry.MAP_CHIP_Y, right=menu_geometry.MAP_GRID_X + menu_geometry.MAP_GRID_WIDTH,
+             y=menu_geometry.MAP_CHIP_Y, right=menu_geometry.MAP_GRID_X + menu_geometry.MAP_GRID_WIDTH,
              back_to_content=True)
 
 
@@ -1537,74 +1579,6 @@ def map_tile_strip(root, widgets, rows, base, copy, bitmaps):
     empty = ET.SubElement(root, 'strings', name=base + '/map_grid_empty')
     for text in ('No maps installed.', 'No custom maps installed.'):
         ET.SubElement(empty, 'string', text=text)
-
-
-def lobby_action_layout(root):
-    """Keep the live lobby shortcuts and touch controls on one bottom row."""
-    base = 'xbox/main_menu/multiplayer_type_select/lobby'
-    widgets = {w.get('name'): w for w in root.findall('widget')}
-    screen = widgets[base + '/lobby_screen']
-    bar = widgets[base + '/lobby_button_bar']
-    for c in list(screen.findall('child')):
-        if '/legend/' in c.get('widget'):
-            screen.remove(c)
-    for declared in screen.findall('bar'):
-        screen.remove(declared)
-    for w in list(root.findall('widget')):
-        if w.get('name').startswith(base + '/lobby_screen/legend/'):
-            root.remove(w)
-    # The roster's bands end at 408, above the shared legend.
-    rows = widgets[base + '/lobby_list']
-    rows.find(f"child[@widget='{bar.get('name')}']").set('y', str(LEGEND_Y))
-    bar.set('height', '53')
-    for c in list(bar):
-        bar.remove(c)
-    for e in list(screen.findall('on')):
-        if e.get('event') in ('x', 'y', 'white', 'black', 'left_thumb'):
-            screen.remove(e)
-    # Button roles: A the main action, B back, Y create, X miscellaneous, and
-    # the left stick click the fifth action. Never Black or White.
-    actions = (
-        ('start', 'a', 'START NOW', 'net game speed start'),
-        ('team', 'x', 'SWITCH TEAM', 'swap player team'),
-        ('add', 'y', 'ADD PLAYER', 'port lobby add player'),
-        ('leave', 'b', 'LEAVE', 'port lobby leave'),
-        ('share', 'left_thumb', 'SHARE', 'port lobby share'),
-    )
-    widths = {button: legend_caption_width(caption) for _, button, caption, _ in actions}
-    positions = legend_positions(('x', 'y', 'left_thumb', 'b', 'a'), widths)
-    # Touch draws SHARE in B's standard slot (`ui_touch_legend_slot_for_button`: B's LEAVE is the title's chevron
-    # there), wherever the controller legend packs it.
-    for action, button, caption, run in actions:
-        x, width = positions[button], widths[button]
-        name = base + '/lobby_button_' + action
-        target = widgets.get(name)
-        if target is None:
-            target = widget(root, name)
-        target.attrib.clear()
-        target.attrib.update(name=name, type='container', width=str(CAPTION_OFFSET + width), height='53')
-        for c in list(target):
-            target.remove(c)
-        child(bar, name, x=x)
-        icon = name + '/' + button + '_butn'
-        child(target, icon)
-        child(target, name + '/caption', x=CAPTION_OFFSET)
-        widget(root, icon, width=21, height=26, bitmap=f'xbox/browser/{button}_butn')
-        text_widget(root, name + '/caption', caption, width=width, height=26).set('font', r'ui\small_ui')
-        attrs = {'run': run}
-        if action == 'leave':
-            attrs['back'] = 'true'
-        if action == 'share':
-            attrs['platform'] = 'apple'
-        for event in dict.fromkeys(('a', button, 'start') if action != 'share' else ('a', button)):
-            ET.SubElement(target, 'on', event=event, **attrs)
-        ET.SubElement(target, 'on', event='left_mouse', run='mouse emit accept event')
-        if button not in ('a', 'b'):  # A acts on the focused button; B already leaves.
-            ET.SubElement(screen, 'on', event=button, **attrs)
-    # Runtime controller symbols supply the left stick click, including maps
-    # without Xbox art. No SF Symbol images are packaged with the menus.
-    bitmap = ET.SubElement(root, 'bitmap', name='xbox/browser/left_thumb_butn')
-    ET.SubElement(bitmap, 'frame', png=NONE_PNG, width='512', height='256')
 
 
 def action_bar_legends(documents):
@@ -1749,9 +1723,7 @@ def selection_layout(widgets, bitmaps):
                     w.get('type') == 'column_list'):
                 c.set('x', '48')
                 w.set('height', '406')
-                if '/lobby/' in w.get('name'):
-                    c.set('y', str(78 + int(leaf[10:]) * 30))
-            if leaf in ('lobby_right_item', 'replay_level_right_item'):
+            if leaf == 'replay_level_right_item':
                 c.set('x', '0')
                 c.set('y', '0')
         leaf = w.get('name').rsplit('/', 1)[-1]
@@ -1763,24 +1735,20 @@ def selection_layout(widgets, bitmaps):
             w.set('width', '230')
         elif leaf == 'list_item_arrows':
             w.set('width', '256')
-        elif leaf in ('lobby_right_item', 'replay_level_right_item'):
+        elif leaf == 'replay_level_right_item':
             w.attrib.update({k: str(v) for k, v in panel(PANEL_B).items()},
                             bitmap=PANEL_BITMAPS['b'])
         elif leaf == 'sel_list_desc_bkd':
             w.attrib.update({k: str(v) for k, v in panel(PANEL_B).items()},
                             bitmap=PANEL_BITMAPS['b'])
-        elif leaf in ('lobby_map_pic', 'replay_level_right_pic', 'mp_map_right_pic'):
+        elif leaf in ('replay_level_right_pic', 'mp_map_right_pic'):
             # connected_pregame remote column + xbox_graphic offset (12,27).
             w.attrib.update(left='335', top='142')
-        elif leaf in ('lobby_map_name', 'replay_level_right_name', 'mp_map_right_name'):
+        elif leaf in ('replay_level_right_name', 'mp_map_right_name'):
             w.attrib.update(left='323', top='115', width='254', height='22')
-        elif leaf in ('lobby_game_data', 'replay_level_right_data', 'mp_map_right_data'):
+        elif leaf in ('replay_level_right_data', 'mp_map_right_data'):
             # The pregame local-player offset (13,138); server info bounds.
             w.attrib.update(left='336', top='253', width='260', height='136')
-        elif leaf == 'lobby_join_help':
-            # The original bottom-right help shares the action bar's line.
-            # The Xbox pregame message field is above the roster instead.
-            w.attrib.update(left='323', top='78', width='254', height='31')
 
 GT = 'xbox/main_menu/settings_select/multiplayer_setup/playlist_select'
 # rows that fit between the header and the action bar, at the profile list's 33-unit pitch
@@ -1833,10 +1801,6 @@ def gametype_select_layout(root, widgets, bitmaps):
     child(rows, GT + '/first_row_seam', x=GT_PANEL[0] + 1, y=GT_LIST_Y)
     rows.set('height', '400')
     rows.set('description', GT + '/gametype_extended_desc')
-    # Create New and Delete are the Y and X buttons, as in the game's own
-    # screen; the PC buttons' events are reused on the list and their captions
-    ET.SubElement(rows, 'on', event='y', run='create&edit playlist profile',
-                  open=r'ui\shell\main_menu\settings_select\multiplayer_setup\create_and_edit_new_gametype_screen')
     for event in ('b', 'back'):
         ET.SubElement(screen, 'on', event=event, back='true')
     # the panel: the gametype's picture, lock, name and what it plays like
@@ -1864,69 +1828,53 @@ def gametype_select_layout(root, widgets, bitmaps):
     data = widgets['xbox/main_menu/gametype_select/gametype_right_data']
     data.attrib.update(left=str(left + 19), top=str(top + 158), width=str(width - 38), height='150',
                        font=r'ui\large_ui', color=BLUE)
-    # the action bar, as the server browser's: X, Y, B and A with their captions
-    items = (('y_butn', 'CREATE NEW', 132, 'playlist_button_new'),
-             ('x_butn', 'DELETE', 80, 'playlist_button_delete'),
-             ('b_butn', 'BACK', 52, None),
-             ('a_butn', 'SELECT', 70, None))
-    widths = {icon[0]: legend_caption_width(caption) for icon, caption, _, _ in items}
-    positions = legend_positions(('y', 'x', 'b', 'a'), widths)
-    for icon, caption, caption_width, button in items:
-        x, caption_width = positions[icon[0]], widths[icon[0]]
-        art = f'{GT}/legend/{icon}'
-        child(screen, art, x=x, y=414)
-        widget(root, art, type='container', width=21, height=26, bitmap=f'xbox/browser/{icon}')
-        label = f'{GT}/legend/{caption.lower().replace(" ", "_")}'
-        if button:
-            source = widgets[f'{GT}/{button}']
-            source.attrib.pop('string_list', None)
-            source.attrib.pop('string_index', None)
-            source.attrib.update(text=caption, width=str(caption_width), height='22', font=r'ui\small_ui',
-                                 align='left', text_y='0', color=BLUE)
-            source.attrib.pop('bitmap', None)
-            if button == 'playlist_button_new':
-                # (a click on the caption creates, as Y does; the PC button's click posted A)
-                for event in source.findall("on[@event='left_mouse']"):
-                    event.attrib.pop('run')
-                    event.set('run', 'create&edit playlist profile')
-                    event.set('open', r'ui\shell\main_menu\settings_select\multiplayer_setup\create_and_edit_new_gametype_screen')
-            child(screen, source.get('name'), x=x + CAPTION_OFFSET, y=LEGEND_Y)
-        else:
-            text = text_widget(root, label, caption, width=caption_width, height=22)
-            text.set('font', r'ui\small_ui')
-            ET.SubElement(text, 'on', event='left_mouse',
-                          run='mouse emit back event' if icon == 'b_butn' else 'mouse emit accept event')
-            child(screen, label, x=x + CAPTION_OFFSET, y=LEGEND_Y)
-        # The slot width is shared with every other multi-button legend.
-    # (the PC bar's OK and BACK are not used: this bar has its own)
+    # The standard bar (the engine places it). X is the focused game type's own action, so the port can take it away
+    # for a built-in one (gametype_edit_list_update, ui_widget_port_bar_hide): the legend and the popup then agree.
+    delete = {'run': 'request del playlist profile', 'open': 'xbox/error/confirm_delete_gametype_modal_fullscreen'}
+    create = {'run': 'create&edit playlist profile',
+              'open': r'ui\shell\main_menu\settings_select\multiplayer_setup\create_and_edit_new_gametype_screen'}
+    # (the bar's handlers are the screen's, which a button reaches before the list: the list's own would never run)
+    for on in [on for on in rows.findall('on') if on.get('event') in ('x', 'y')]:
+        rows.remove(on)
+    bar(screen, [('x', 'select', 'DELETE', delete),
+                 ('y', 'global', 'CREATE NEW', create),
+                 ('b', 'back', 'BACK', {'focus': 'true'}),
+                 ('a', 'select', 'SELECT', {'focus': 'true'})])
+    # (the PC bar's OK, NEW and DELETE buttons are not used: the bar above replaces them)
+    retired = {GT + '/' + leaf for leaf in ('playlist_button_ok', 'playlist_button_new', 'playlist_button_delete')}
+    for holder in root.iter('widget'):
+        for c in list(holder.findall('child')):
+            if c.get('widget') in retired:
+                holder.remove(c)
     for existing in list(root):
-        if existing.get('name') in (GT + '/playlist_button_ok',):
+        if existing.get('name') in retired:
             root.remove(existing)
 
 
-JOINTS = tuple(str(row) for row in range(menu_geometry.BROWSER_ROWS)) + ('none',)
+JOINTS = tuple(str(row) for row in range(menu_geometry.LIST_DETAIL_ROWS)) + ('none',)
 
 
-def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=None, back_to_content=False):
+def chip_row(root, parent, base, leaf, content, groups, x, actions=(), right=None, y=None, back_to_content=False):
     """A chip row (LAYOUTS.md "chip row", menu_geometry.chip_places) as `parent`'s child: a column list whose left and
     right step across its chips, the groups' tabs, then the actions (`(leaf, caption, max_count, run)`, at `right` when
     given). `content` is the widget Down leaves to (chip_row=, the screen's content or the chip row under it). Each
     tab says its group (chip="tab N") and A on it runs "port chip select", which the screen's code answers by the
     group and the tab's place in it; an action (chip="action") runs its own. A chip's art is the shared chip art of
-    its width; its caption is the blue text (a count caption's "{count}" filled in by code), copied to the white text
-    shown while it is selected. With `back_to_content`, B on the row is the content's B (a screen whose B is its
-    content's, as the Map screen's list's). Returns the members' places."""
+    its width; its caption is the blue text, copied by code to the white text shown while it is selected. The row places itself: its chips' top is CHIP_ROW_Y on every screen, and the
+    screen's content starts at CHIP_ROW_CONTENT_TOP. Returns the members' places."""
     g = menu_geometry
+    y = g.CHIP_ROW_Y if y is None else y
     child(parent, base + '/' + leaf)
     row = widget(root, base + '/' + leaf, type='column_list', width=640, height=y + g.CHIP_HEIGHT,
                  flags='pass_unhandled_to_focused_child left_right_tabs_items', chip_row=content)
     for event in ('down', 'stick_down'):
         ET.SubElement(row, 'on', event=event, run='port chip row leave')
+    # (with `back_to_content`, B on the row is the content's B: the Map screen's list's)
     for event in ('b', 'back') if back_to_content else ():
         ET.SubElement(row, 'on', event=event, run='port chip row back')
     runs = {action[0]: action[3] for action in actions}
     places = g.chip_places(x, groups, [action[:3] for action in actions], right)
-    for member, caption, _, member_x, width, group, position in places:
+    for member, caption, max_count, member_x, width, group, position in places:
         child(row, base + '/' + member, x=member_x, y=y)
         # (the caption is the chip's own text, which nothing draws: a text widget's own text is drawn again every
         # frame over what code sets, so the two captions are code's, copied from this one)
@@ -1936,221 +1884,478 @@ def chip_row(root, parent, base, leaf, content, groups, x, y, actions=(), right=
         ET.SubElement(chip, 'on', event='a', run=runs.get(member, 'port chip select'))
         child(chip, base + '/' + member + '_label', y=g.CHIP_LABEL_Y)
         widget(root, base + '/' + member + '_label', type='text', width=width,
-               height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT, color=BLUE, align='center')
+               height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT, color=BLUE, align='center', chip_part='caption')
         child(chip, base + '/' + member + '_white', y=g.CHIP_LABEL_Y)
         widget(root, base + '/' + member + '_white', type='text', width=width, height=g.CHIP_LABEL_HEIGHT,
-               font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center')
+               font=g.CHIP_FONT, color=menu_geometry.TEXT_WHITE, align='center', chip_part='caption_selected')
+        if max_count is None:
+            continue
+        # A chip with a count also has the caption alone and the count in a box of its own, in this order after them
+        # (code shows them in place of the captions above once the count is known). The box takes no focus, so a
+        # focused chip's count keeps its color. (Their names are short: a widget's last name holds 31 letters.) Each
+        # part names its role (chip_part=), which code finds it by.
+        caption_x, caption_width, count_x, count_width = g.chip_parts(caption, max_count, width)
+        line = dict(type='text', height=g.CHIP_LABEL_HEIGHT, font=g.CHIP_FONT)
+        for suffix, color, part in (('_cap', BLUE, 'alone'), ('_capw', g.TEXT_WHITE, 'alone_selected')):
+            child(chip, base + '/' + member + suffix, x=caption_x, y=g.CHIP_LABEL_Y)
+            widget(root, base + '/' + member + suffix, width=caption_width, color=color, chip_part=part,
+                   text=caption, **line)
+        child(chip, base + '/' + member + '_cnt')
+        count = widget(root, base + '/' + member + '_cnt', width=width, height=g.CHIP_HEIGHT, flags='no_focused_child',
+                       chip_part='count_box')
+        for suffix, color, more in (('_val', g.TEXT_WHITE, dict(chip_part='value')),
+                                    ('_valsel', BLUE, dict(chip_part='value_selected'))):
+            child(count, base + '/' + member + suffix, x=count_x, y=g.CHIP_LABEL_Y)
+            widget(root, base + '/' + member + suffix, width=count_width, color=color, align='center', **line, **more)
     return places
 
 
+# The folder of the list-and-detail screens' bitmaps (their art is under xbox/art/browser/): every list-and-detail
+# kind's rows, joints and panel art are named under it.
+LIST_DETAIL_ART = 'xbox/browser/'
+
+# The events every list-and-detail screen's rows and detail panel send; the port finds the screen's kind
+# (menu_functions.c's list_detail_event), so no event names a kind.
+LIST_DETAIL_EVENT = 'port list detail '
+
+
 def browser_bitmap(root, name, width, height, frames):
-    bitmap = ET.SubElement(root, 'bitmap', name='xbox/browser/' + name)
+    bitmap = ET.SubElement(root, 'bitmap', name=LIST_DETAIL_ART + name)
     for filename in frames:
         ET.SubElement(bitmap, 'frame', png='xbox/art/browser/' + filename + '.png',
                       width=str(width), height=str(height))
 
 
-def browser_title_assets(root):
-    bitmap = ET.SubElement(root, 'bitmap', name='xbox/browser/header_sort_filter')
-    ET.SubElement(bitmap, 'frame',
-                  png='pictures/port/' + MP + '/join_game/filters/header_sort_filter.png', width='512', height='64')
+# The titles the generator's own screens draw, as port_settings.TITLES names them (the text set there): their pictures are
+# pictures/port/<name>.png, drawn by redraw_titles.
+GENERATOR_TITLES = (
+    MP + '/join_game/filters/header_sort_filter',
+)
 
 
-def redraw_browser_title():
-    """Optional art regeneration uses the same OpenCE font and plate as PC titles."""
-    from ce_menus import Art
+def map_picture(root, content, name, bitmap_name, source, count, last, x, y, width, height):
+    """Add one 2:1 map picture widget ``name`` at x, y in content, its bitmap ``bitmap_name`` an alias that
+    custom_edition_maps.c draws whole and 2:1; each stock frame (only drawn when the map has no rendered picture)
+    carries geometry for this size, and frames past ``last`` repeat it (the source's unknown-map picture)."""
+    child(content, name, x=x, y=y)
+    widget(root, name, width=width, height=height, bitmap=bitmap_name)
+    bitmap = ET.SubElement(root, 'bitmap', name=bitmap_name)
+    # The Xbox's map pictures are 140x114 in the corner of a 256x128 texture: the texture drawn at the
+    # widget's width over 140 texels, slid up by the top of the 2:1 middle band.
+    scale = width / 140
+    band_top = (114 - 140 * height / width) / 2
+    geometry = dict(x='0', y=str(-round(band_top * scale)), width=str(round(256 * scale)),
+                    height=str(round(128 * scale)))
+    for index in range(count):
+        ET.SubElement(bitmap, 'frame', map=source, index=str(min(index, last)),
+                      png='xbox/art/browser/preview_none.png', **geometry)
+
+
+def wide_map_pictures(root, content, base, prefix, x, y, width, height):
+    """Add the 2:1 map and campaign-level pictures (lobby_map_pic, replay_level_right_pic) at x, y in content."""
+    # Xbox has thirteen map pictures, then its unknown-map picture.
+    for leaf, art, source, count, last in (
+            ('lobby_map_pic', 'preview_mp', r'ui\shell\bitmaps\mp_map_grafix', 20, 13),
+            ('replay_level_right_pic', 'preview_sp', r'ui\shell\bitmaps\sp_levels', 10, 9)):
+        map_picture(root, content, base + '/' + leaf, prefix + art, source, count, last, x, y, width, height)
+
+
+def title_bitmap(root, bitmap, name):
+    """Declare a title's bitmap as the shipped picture of one of GENERATOR_TITLES."""
+    assert name in GENERATOR_TITLES, name
+    picture = ET.SubElement(root, 'bitmap', name=bitmap)
+    ET.SubElement(picture, 'frame', png='pictures/port/' + name + '.png', width=str(TITLE[2]), height=str(TITLE[3]))
+
+
+def generator_title_assets(root):
+    """The bitmaps of the generator's own titles, in the shared bitmaps' document."""
+    title_bitmap(root, 'xbox/browser/header_sort_filter', MP + '/join_game/filters/header_sort_filter')
+
+
+def redraw_titles():
+    """Optional art regeneration: each of GENERATOR_TITLES set as the port's titles are (xbox_menu_art.title_art: OpenCE
+    over the titles' plate, set smaller where the plate would not fade out inside the picture)."""
+    import xbox_menu_art
     from port_settings import TITLES
-    name = MP + '/join_game/filters/header_sort_filter'
-    # Art.title only needs its PNG bookkeeping and the shipped font/backdrop.
-    art = object.__new__(Art)
-    art.pngs = []
-    art.title(name, TITLES[name])
+    for name in GENERATOR_TITLES:
+        png = MENUS / 'pictures/port' / (name + '.png')
+        png.parent.mkdir(parents=True, exist_ok=True)
+        xbox_menu_art.title_art(png.parent, {png.stem: TITLES[name]})
 
 
-# the browser's status box: its drawing's size (xbox/art/browser_status__0.png), which the box takes too
-BROWSER_STATUS = (544, 64)
+def list_detail_lines(detail):
+    """A detail panel's lines with each ``attribute`` line spelled out as its label and value text lines.
+
+    The attribute column is the kind's (``LIST_DETAIL_LABEL_COLUMN``, ``LIST_DETAIL_LINE``), so every list-and-detail
+    screen lines its labels and values up the same way.
+    """
+    g = menu_geometry
+    left, value_x = g.LIST_DETAIL_CONTENT_X, g.LIST_DETAIL_CONTENT_X + g.LIST_DETAIL_LABEL_COLUMN
+    for line in detail:
+        if line['kind'] != 'attribute':
+            yield line
+            continue
+        yield dict(kind='text', leaf=line['label'], x=left, y=line['y'], width=g.LIST_DETAIL_LABEL_COLUMN,
+                   height=g.LIST_DETAIL_LINE, font='small', color=BLUE, text=line['caption'])
+        yield dict(kind='text', leaf=line['value'], x=value_x, y=line['y'],
+                   width=g.LIST_DETAIL_CONTENT_WIDTH - g.LIST_DETAIL_LABEL_COLUMN, height=g.LIST_DETAIL_LINE,
+                   font='small', color='#FFFFFFFF', text='')
 
 
-def browser_layout(root, widgets, bitmaps):
-    """Layout C for Internet, retaining the old table for Direct Link."""
-    legacy_browser_layout(root, widgets, bitmaps)
-    base = 'xbox/' + MP + '/join_game'
-    legacy = 'xbox/' + MP + '/join_game_legacy'
-    originals = [e for e in root if e.tag == 'widget' and e.get('name', '').startswith(base + '/')]
-    names = {e.get('name') for e in originals}
-    for original in originals:
-        copied = deepcopy(original)
-        for e in copied.iter():
-            for key in ('name', 'widget', 'description'):
-                if e.get(key) in names:
-                    e.set(key, legacy + e.get(key)[len(base):])
-        root.append(copied)
-        root.remove(original)
-    for name, width, height, frames in (
-            ('c_row', menu_geometry.BROWSER_TAB_REACH, menu_geometry.BROWSER_ROW_HEIGHT, ['row__0', 'row__1']),
-            ('gametype', menu_geometry.BROWSER_ICON_SIZE, menu_geometry.BROWSER_ICON_SIZE,
-             [f'gametype__{i}' for i in range(6)]),
-            ('gametype_large', menu_geometry.BROWSER_BADGE_WIDTH, menu_geometry.BROWSER_BADGE_HEIGHT,
-             [f'gametype_large__{i}' for i in range(7)]),
-            ('scrim', menu_geometry.BROWSER_PREVIEW_WIDTH, menu_geometry.BROWSER_SCRIM_HEIGHT, ['scrim']),
-            ('gauge', menu_geometry.BROWSER_GAUGE_SIZE, menu_geometry.BROWSER_GAUGE_SIZE,
-             [f'gauge__{i:02}' for i in range(33)]),
-            ('big', menu_geometry.BROWSER_PREVIEW_WIDTH, menu_geometry.BROWSER_BIG_HEIGHT, ['big']),
-            ('badge', menu_geometry.BROWSER_PILL_WIDTH, menu_geometry.BROWSER_PILL_HEIGHT, ['badge__0', 'badge__1']),
-            ('lock', menu_geometry.BROWSER_LOCK_WIDTH, menu_geometry.BROWSER_LOCK_HEIGHT, ['lock']),
-            ):
-        browser_bitmap(root, name, width, height, frames)
-    bitmaps.add('browser/header_sort_filter')
-    screen = widget(root, base + '/join_game_screen', type='column_list', width=640, height=480,
+def list_detail_layout(root, base, originals, spec, drawn):
+    """Build one list-and-detail screen (layout kind K6): chips over a list of rows, the chosen row's detail panel beside it.
+
+    The frame, the geometry and the widget order are the kind's; ``spec`` supplies only the screen's content:
+
+    ``prefix``  the leaf prefix of the kind's own widgets (``<prefix>_chips``, ``<prefix>_detail``, ...)
+    ``screen``  the screen widget: ``leaf``, ``events`` (each a function's name, or the handler's attributes), the
+                ``header`` it places and the ``actions`` container's leaf
+    ``art``     the screen's own art, ``(name, width, height, frames)``
+    ``list``    the rows: ``leaf``, ``data`` and the ``cells`` of a row (up, down, left, right and A or START, which opens
+                the row's entry, are the kind's: the generic ``LIST_DETAIL_EVENT`` events)
+                (the rows' names are the kind's, ``menu_geometry.list_detail_row_names``)
+    ``chips``   the kind (``menu_geometry.LIST_DETAIL_CHIP_GROUPS``, ``LIST_DETAIL_ROW_STEMS``), the ``filter`` function of
+                its chip row's action
+    ``empty``   the empty list's ``hint`` and, when the reason is always the same, its ``status`` (otherwise the port
+                writes the reason above the hint)
+    ``detail``  the panel's lines, in drawing order: ``picture``, ``image``, ``text`` or ``attribute`` (one attribute
+                per line, Dec 8: a blue ``label`` with its ``caption``, then its ``value`` in white, at ``y``)
+    ``bar``     the legend's entries
+
+    ``originals`` are the widgets the screen replaces; its title widgets are reused. ``drawn`` holds the art the
+    list-and-detail screens laid out so far have defined (a bitmap is defined once, in the first screen's file that
+    needs it): the kind's own, and any a screen shares with another.
+    """
+    g = menu_geometry
+    prefix, rows_spec, chips_spec = base + '/' + spec['prefix'], spec['list'], spec['chips']
+    row_name = base + '/' + g.LIST_DETAIL_ROW_STEMS[chips_spec['kind']]
+    art = [('c_row', g.LIST_DETAIL_TAB_REACH, g.LIST_DETAIL_ROW_HEIGHT, ['row__0', 'row__1'])] + list(spec['art'])
+
+    def draw(name, width, height, frames):
+        if name not in drawn:
+            drawn.add(name)
+            browser_bitmap(root, name, width, height, frames)
+
+    for name, width, height, frames in art:
+        draw(name, width, height, frames)
+    screen = widget(root, base + '/' + spec['screen']['leaf'], type='column_list', width=640, height=480,
                     flags='pass_unhandled_to_focused_child', bitmap='xbox/bitmaps/gradient')
-    for event, run in (('created', 'gamespy screen init'), ('deleted', 'gamespy screen dispose'),
-                       ('back', 'gamespy back handler')):
-        ET.SubElement(screen, 'on', event=event, run=run)
-    child(screen, base + '/header_join_game')
+    for event, run in spec['screen']['events']:
+        ET.SubElement(screen, 'on', event=event, **(run if isinstance(run, dict) else {'run': run}))
+    child(screen, base + '/' + spec['screen']['header'])
     # Reuse title widgets verbatim, including the updater's mode-specific names.
     for original in originals:
         if original.get('name').rsplit('/', 1)[-1].startswith('header_'):
             root.append(deepcopy(original))
-    child(screen, base + '/button_refresh_create_inter')
-    actions = widget(root, base + '/button_refresh_create_inter', width=640, height=480,
+    child(screen, base + '/' + spec['screen']['actions'])
+    actions = widget(root, base + '/' + spec['screen']['actions'], width=640, height=480,
                      flags='pass_unhandled_to_focused_child')
-    # (the panel and the chosen game's tab are one outline, drawn first: one joint widget shows at a time, the one
-    # for the chosen visible row, or for none, "port browser" updating it with the details)
+    # (the panel and the chosen row's tab are one outline, drawn first: one joint widget shows at a time, the one
+    # for the chosen visible row, or for none, the port updating it with the details)
+    assert tuple(prefix + '_joint_' + name for name in JOINTS) == g.list_detail_joint_names(prefix)
     for name in JOINTS:
-        child(actions, base + '/browser_joint_' + name)
-    child(actions, base + '/browser_detail')
-    # (the chips: the type tabs ALL, MULTIPLAYER and CO-OP with their counts, and FILTER at the right end, which opens
-    # the filters screen; Down goes to the games)
-    chip_row(root, actions, base, 'browser_chips', base + '/join_game_items_list', menu_geometry.BROWSER_CHIP_GROUPS,
-             menu_geometry.BROWSER_LIST_X, menu_geometry.BROWSER_CHIP_Y,
-             actions=[(*action, 'port browser filters open') for action in menu_geometry.BROWSER_CHIP_ACTIONS],
-             right=menu_geometry.BROWSER_CHIP_RIGHT)
-    child(actions, base + '/join_game_items_list')
-    # With no games the list area says why, as the Xbox's own empty list does.
-    # Row-sized text, inset 36 units from both edges of the 294-wide list column, wrapping to a few lines.
-    child(screen, base + '/browser_list_status', x=36, y=menu_geometry.BROWSER_PANEL_TOP + 2)
-    widget(root, base + '/browser_list_status', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE)
-    child(screen, base + '/browser_list_hint', x=36, y=menu_geometry.BROWSER_PANEL_TOP + 76)
-    widget(root, base + '/browser_list_hint', type='text', width=222, height=66, font=r'ui\large_ui', color=BLUE,
-           text='Select CREATE to start your own game.')
-    rows = widget(root, base + '/join_game_items_list', type='column_list', width=294, height=421,
-                  visible_rows=menu_geometry.BROWSER_ROWS, flags='pass_unhandled_to_focused_child')
-    ET.SubElement(rows, 'data', input='gamespy screen update')
-    for event, run in (('up', 'port browser rows up'), ('stick_up', 'port browser rows up'),
-                       ('down', 'port browser rows down'), ('stick_down', 'port browser rows down')):
+        child(actions, prefix + '_joint_' + name)
+    child(actions, prefix + '_detail')
+    # (the chips: the kind's tabs with their counts, and FILTER at the right end, which opens the filters screen; Down
+    # goes to the rows)
+    chip_row(root, actions, base, spec['prefix'] + '_chips', base + '/' + rows_spec['leaf'],
+             g.LIST_DETAIL_CHIP_GROUPS[chips_spec['kind']], g.LIST_DETAIL_LIST_X,
+             actions=[(*action, chips_spec['filter']) for action in g.LIST_DETAIL_CHIP_ACTIONS[chips_spec['kind']]],
+             right=g.LIST_DETAIL_CHIP_RIGHT)
+    child(actions, base + '/' + rows_spec['leaf'])
+    # With no rows the list area says why, as the Xbox's own empty list does.
+    # Row-sized text, inset from both edges of the list column, wrapping to a few lines.
+    child(screen, prefix + '_list_status', x=g.LIST_DETAIL_EMPTY_X, y=g.LIST_DETAIL_PANEL_TOP + g.LIST_DETAIL_EMPTY_STATUS_TOP)
+    status = widget(root, prefix + '_list_status', type='text', width=g.LIST_DETAIL_EMPTY_WIDTH,
+                    height=g.LIST_DETAIL_EMPTY_HEIGHT, font=r'ui\large_ui', color=BLUE)
+    if spec['empty'].get('status'):
+        status.set('text', spec['empty']['status'])
+    child(screen, prefix + '_list_hint', x=g.LIST_DETAIL_EMPTY_X, y=g.LIST_DETAIL_PANEL_TOP + g.LIST_DETAIL_EMPTY_HINT_TOP)
+    widget(root, prefix + '_list_hint', type='text', width=g.LIST_DETAIL_EMPTY_WIDTH, height=g.LIST_DETAIL_EMPTY_HEIGHT,
+           font=r'ui\large_ui', color=BLUE, text=spec['empty']['hint'])
+    rows = widget(root, base + '/' + rows_spec['leaf'], type='column_list', width=g.LIST_DETAIL_COLUMN_WIDTH,
+                  height=g.LIST_DETAIL_COLUMN_HEIGHT,
+                  visible_rows=g.LIST_DETAIL_ROWS, flags='pass_unhandled_to_focused_child')
+    ET.SubElement(rows, 'data', input=rows_spec['data'])
+    # (a row has no left or right of its own, so in the list they choose the tab before or after: the kind's own step)
+    for event, run in ((event, LIST_DETAIL_EVENT + 'rows ' + direction)
+                       for direction in ('up', 'down', 'left', 'right')
+                       for event in (direction, 'stick_' + direction)):
         ET.SubElement(rows, 'on', event=event, run=run)
-    for index in range(menu_geometry.BROWSER_ROWS):
-        child(rows, base + f'/server_item_{index + 1}', x=menu_geometry.BROWSER_LIST_X, y=menu_geometry.BROWSER_PANEL_TOP + index * menu_geometry.BROWSER_ROW_PITCH)
-        row = widget(root, base + f'/server_item_{index + 1}', width=menu_geometry.BROWSER_TAB_REACH, height=menu_geometry.BROWSER_ROW_HEIGHT,
-                     bitmap='xbox/browser/c_row', color='#FFFFFF')
-        ET.SubElement(row, 'on', event='a', run='gamespy select item')
-        ET.SubElement(row, 'on', event='start', run='gamespy select item')
-        for leaf, x, y in (('type', 6, 5), ('server_name', 48, 3), ('map', 48, 24),
-                           ('gauge', 222, 1), ('players', 222, 11)):
-            child(row, base + '/server_item_' + leaf, x=x, y=y)
-    for leaf, width, height, font, color, bitmap in (
-            ('type', menu_geometry.BROWSER_ICON_SIZE, menu_geometry.BROWSER_ICON_SIZE, None, None, 'gametype'),
-            ('gauge', menu_geometry.BROWSER_GAUGE_SIZE, menu_geometry.BROWSER_GAUGE_SIZE, None, None, 'gauge'),
-            ('server_name', 168, 24, 'large', menu_geometry.TEXT_WHITE, None),
-            ('map', 168, 18, 'small', BLUE, None),
-            ('players', menu_geometry.BROWSER_GAUGE_SIZE, 18, 'small', menu_geometry.TEXT_WHITE, None)):
-        attributes = dict(width=width, height=height)
-        if font:
-            attributes.update(type='text', font='ui\\' + font + '_ui', color=color)
-            if leaf == 'players':
-                attributes['align'] = 'center'
-        if bitmap:
-            attributes['bitmap'] = 'xbox/browser/' + bitmap
-        widget(root, base + '/server_item_' + leaf, **attributes)
+    for index, leaf in enumerate(g.list_detail_row_names(chips_spec['kind'])):
+        child(rows, base + '/' + leaf, x=g.LIST_DETAIL_LIST_X, y=g.LIST_DETAIL_PANEL_TOP + index * g.LIST_DETAIL_ROW_PITCH)
+        row = widget(root, base + '/' + leaf, width=g.LIST_DETAIL_TAB_REACH, height=g.LIST_DETAIL_ROW_HEIGHT,
+                     bitmap=LIST_DETAIL_ART + 'c_row', color='#FFFFFF')
+        ET.SubElement(row, 'on', event='a', run=LIST_DETAIL_EVENT + 'rows select')
+        ET.SubElement(row, 'on', event='start', run=LIST_DETAIL_EVENT + 'rows select')
+        for cell in rows_spec['cells']:
+            child(row, row_name + '_' + cell['leaf'], x=cell['x'], y=cell['y'])
+    # (a row's pictures are defined before its text)
+    for cell in sorted(rows_spec['cells'], key=lambda cell: 'font' in cell):
+        attributes = dict(width=cell['width'], height=cell['height'])
+        if 'font' in cell:
+            attributes.update(type='text', font='ui\\' + cell['font'] + '_ui', color=cell['color'])
+            if 'align' in cell:
+                attributes['align'] = cell['align']
+        if 'art' in cell:
+            attributes['bitmap'] = LIST_DETAIL_ART + cell['art']
+        widget(root, row_name + '_' + cell['leaf'], **attributes)
     for name in JOINTS:
-        widget(root, base + '/browser_joint_' + name, left=menu_geometry.BROWSER_LIST_X, top=menu_geometry.BROWSER_PANEL_TOP,
-               width=menu_geometry.BROWSER_JOINT_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT, bitmap='xbox/browser/joint_' + name)
-        browser_bitmap(root, 'joint_' + name, menu_geometry.BROWSER_JOINT_WIDTH, menu_geometry.BROWSER_DETAIL_HEIGHT, ['joint__' + name])
-    detail = widget(root, base + '/browser_detail', type='column_list', left=menu_geometry.BROWSER_PANEL_LEFT, top=menu_geometry.BROWSER_PANEL_TOP,
-                    width=menu_geometry.BROWSER_PANEL_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT,
+        widget(root, prefix + '_joint_' + name, left=g.LIST_DETAIL_LIST_X, top=g.LIST_DETAIL_PANEL_TOP,
+               width=g.LIST_DETAIL_JOINT_WIDTH, height=g.LIST_DETAIL_PANEL_HEIGHT, bitmap=LIST_DETAIL_ART + 'joint_' + name)
+        draw('joint_' + name, g.LIST_DETAIL_JOINT_WIDTH, g.LIST_DETAIL_PANEL_HEIGHT, ['joint__' + name])
+    detail = widget(root, prefix + '_detail', type='column_list', left=g.LIST_DETAIL_PANEL_LEFT, top=g.LIST_DETAIL_PANEL_TOP,
+                    width=g.LIST_DETAIL_PANEL_WIDTH, height=g.LIST_DETAIL_PANEL_HEIGHT,
                     flags='pass_unhandled_to_focused_child', panel='detail')
     for event in ('left', 'stick_left'):
-        ET.SubElement(detail, 'on', event=event, run='port browser detail left')
+        ET.SubElement(detail, 'on', event=event, run=LIST_DETAIL_EVENT + 'detail left')
     # A content container breaks focus inheritance so descriptive colors stay blue.
-    content = widget(root, base + '/browser_detail_content', left=menu_geometry.BROWSER_PANEL_LEFT, top=menu_geometry.BROWSER_PANEL_TOP,
-                     width=menu_geometry.BROWSER_PANEL_WIDTH, height=menu_geometry.BROWSER_DETAIL_HEIGHT,
+    content = widget(root, prefix + '_detail_content', left=g.LIST_DETAIL_PANEL_LEFT, top=g.LIST_DETAIL_PANEL_TOP,
+                     width=g.LIST_DETAIL_PANEL_WIDTH, height=g.LIST_DETAIL_PANEL_HEIGHT,
                      flags='no_focused_child')
     # Child coordinates are absolute menu coordinates: bounds do not offset children.
-    for leaf, art, source, count in (
-            ('lobby_map_pic', 'preview_mp', r'ui\shell\bitmaps\mp_map_grafix', 20),
-            ('replay_level_right_pic', 'preview_sp', r'ui\shell\bitmaps\sp_levels', 10)):
-        child(content, base + '/' + leaf, x=menu_geometry.BROWSER_PREVIEW_X, y=menu_geometry.BROWSER_PREVIEW_Y)
-        widget(root, base + '/' + leaf, width=menu_geometry.BROWSER_PREVIEW_WIDTH, height=menu_geometry.BROWSER_PREVIEW_HEIGHT,
-               bitmap='xbox/browser/' + art)
-        bitmap = ET.SubElement(root, 'bitmap', name='xbox/browser/' + art)
-        for index in range(count):
-            # The Xbox's map pictures are 140x114 in the corner of a 256x128 texture.
-            # Xbox has thirteen map pictures, then its unknown-map picture (menu_geometry MAP_UNKNOWN_PICTURE: a map
-            # with no picture of its own)
-            frame = min(index, menu_geometry.MAP_UNKNOWN_PICTURE[1]) if art == 'preview_mp' else index
-            # The widget shows the 2:1 picture whole. A stock frame (only drawn when the map has no rendered picture)
-            # shows the middle band, 2:1, of the 140x114 corner of its 256x128 texture: the texture drawn
-            # at the widget's width over 140 texels, slid up by the band's top.
-            scale = menu_geometry.BROWSER_PREVIEW_WIDTH / 140
-            band_top = (114 - 140 * menu_geometry.BROWSER_PREVIEW_HEIGHT / menu_geometry.BROWSER_PREVIEW_WIDTH) / 2
-            geometry = dict(x='0', y=str(-round(band_top * scale)), width=str(round(256 * scale)),
-                            height=str(round(128 * scale)))
-            ET.SubElement(bitmap, 'frame', map=source, index=str(frame), png='xbox/art/browser/preview_none.png',
-                          **geometry)
-    # the scrim (a darkened band over the picture's foot, under the name and the gametype line), then the
-    # gametype's silhouette over the picture's top right
-    child(content, base + '/browser_detail_scrim', x=menu_geometry.BROWSER_PREVIEW_X, y=menu_geometry.BROWSER_SCRIM_TOP)
-    widget(root, base + '/browser_detail_scrim', width=menu_geometry.BROWSER_PREVIEW_WIDTH,
-           height=menu_geometry.BROWSER_SCRIM_HEIGHT, bitmap='xbox/browser/scrim')
-    child(content, base + '/browser_detail_gametype',
-          x=menu_geometry.BROWSER_PREVIEW_X + menu_geometry.BROWSER_PREVIEW_WIDTH - menu_geometry.BROWSER_BADGE_WIDTH
-          - menu_geometry.BROWSER_BADGE_INSET,
-          y=menu_geometry.BROWSER_PREVIEW_Y + menu_geometry.BROWSER_BADGE_INSET)
-    widget(root, base + '/browser_detail_gametype', width=menu_geometry.BROWSER_BADGE_WIDTH,
-           height=menu_geometry.BROWSER_BADGE_HEIGHT, bitmap='xbox/browser/gametype_large')
-    g = menu_geometry
-    for leaf, x, y, width, height, font, color, text in (
-            ('browser_detail_name', g.BROWSER_PREVIEW_X, g.BROWSER_NAME_Y, g.BROWSER_PREVIEW_WIDTH, g.BROWSER_NAME_HEIGHT, 'large', g.TEXT_WHITE, ''),
-            ('browser_detail_type', g.BROWSER_PREVIEW_X, g.BROWSER_TYPE_Y, g.BROWSER_PREVIEW_WIDTH, g.BROWSER_TYPE_HEIGHT, 'small', BLUE, ''),
-            ('browser_rules_label', g.BROWSER_PREVIEW_X, g.BROWSER_RULES_Y, g.BROWSER_LABEL_COLUMN, g.BROWSER_DETAIL_LINE, 'small', BLUE, 'RULES'),
-            ('browser_detail_rules', g.BROWSER_PREVIEW_X + g.BROWSER_LABEL_COLUMN, g.BROWSER_RULES_Y, g.BROWSER_PREVIEW_WIDTH - g.BROWSER_LABEL_COLUMN, g.BROWSER_DETAIL_LINE, 'small', '#FFFFFFFF', ''),
-            ('browser_equipment_label', g.BROWSER_PREVIEW_X, g.BROWSER_HOST_Y, g.BROWSER_LABEL_COLUMN, g.BROWSER_DETAIL_LINE, 'small', BLUE, 'EQUIPMENT'),
-            ('browser_detail_equipment', g.BROWSER_PREVIEW_X + g.BROWSER_LABEL_COLUMN, g.BROWSER_HOST_Y, g.BROWSER_PREVIEW_WIDTH - g.BROWSER_LABEL_COLUMN, g.BROWSER_DETAIL_LINE, 'small', '#FFFFFFFF', ''),
-            ('browser_host_label', g.BROWSER_PREVIEW_X, g.BROWSER_HOST_Y, g.BROWSER_LABEL_COLUMN, g.BROWSER_DETAIL_LINE, 'small', BLUE, 'HOST'),
-            ('browser_detail_host', g.BROWSER_PREVIEW_X + g.BROWSER_LABEL_COLUMN, g.BROWSER_HOST_Y, g.BROWSER_PREVIEW_WIDTH - g.BROWSER_LABEL_COLUMN, g.BROWSER_DETAIL_LINE, 'small', '#FFFFFFFF', ''),
-            ('browser_connection_status', g.BROWSER_PREVIEW_X, g.BROWSER_STATUS_Y, g.BROWSER_PREVIEW_WIDTH, g.BROWSER_DETAIL_LINE, 'small', BLUE, ''),
-            ('browser_detail_big', g.BROWSER_PREVIEW_X, g.BROWSER_NOTICE_Y, g.BROWSER_PREVIEW_WIDTH, g.BROWSER_BIG_HEIGHT, 'small', g.NOTICE_TEXT, ''),
-            ('browser_join_reason', g.BROWSER_PREVIEW_X, g.BROWSER_NOTICE_Y, g.BROWSER_PREVIEW_WIDTH, g.BROWSER_NOTICE_HEIGHT, 'small', '#FFFFFFFF', ''),
-            ('browser_detail_net', g.BROWSER_NET_PILL_X, g.BROWSER_PILL_Y, g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, 'small', '#FFFFFFFF', ''),
-            ('browser_detail_net_blocked', g.BROWSER_NET_PILL_X, g.BROWSER_PILL_Y, g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, 'small', g.DISABLED_TEXT, ''),
-            ('browser_detail_password', g.BROWSER_PASSWORD_PILL_X, g.BROWSER_PILL_Y, g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, 'small', '#FFFFFFFF', 'PASSWORD'),
-            ('browser_detail_lock', g.BROWSER_PASSWORD_PILL_X + 7, g.BROWSER_LOCK_Y, g.BROWSER_LOCK_WIDTH, g.BROWSER_LOCK_HEIGHT, None, None, ''),
-            ('browser_detail_status', g.BROWSER_PREVIEW_X + 4, g.BROWSER_PANEL_TOP + 103, g.BROWSER_PREVIEW_WIDTH - 8, 160, 'small', '#FFFFFFFF', '')):
-        child(detail if leaf == 'browser_detail_status' else content, base + '/' + leaf, x=x, y=y)
-        if leaf == 'browser_detail_lock':
-            widget(root, base + '/' + leaf, width=width, height=height, bitmap='xbox/browser/lock')
+    for line in list_detail_lines(spec['detail']):
+        name = base + '/' + line['leaf']
+        if line['kind'] == 'picture':
+            # the preview: the 2:1 picture whole, its stock frames from the disc's own map pictures
+            map_picture(root, content, name, LIST_DETAIL_ART + line['art'], line['source'], line['count'],
+                        line.get('last', line['count'] - 1), g.LIST_DETAIL_PICTURE_X, g.LIST_DETAIL_PICTURE_Y,
+                        g.LIST_DETAIL_PICTURE_WIDTH, g.LIST_DETAIL_PICTURE_HEIGHT)
             continue
-        item = widget(root, base + '/' + leaf, type='text', width=width, height=height,
-                      font='ui\\' + font + '_ui', color=color)
-        if text:
-            item.set('text', text)
-        if leaf == 'browser_detail_big':
-            item.attrib.update(bitmap='xbox/browser/big', text_x='5', text_y='2')
-        elif leaf in ('browser_detail_net', 'browser_detail_password'):
-            # (the pill: one style, its frames normal and blocked; the password pill's text leaves room for the lock)
-            item.attrib.update(bitmap='xbox/browser/badge', align='center', text_y='1')
-            if leaf == 'browser_detail_password':
-                item.set('text_x', '8')
-        elif leaf == 'browser_detail_net_blocked':
-            item.attrib.update(align='center', text_y='1')
+        # (a line outside the content container can take focus: the panel's scrolling text)
+        child(detail if line.get('outside') else content, name, x=line['x'], y=line['y'])
+        if line['kind'] == 'image':
+            widget(root, name, width=line['width'], height=line['height'], bitmap=LIST_DETAIL_ART + line['art'])
+            continue
+        item = widget(root, name, type='text', width=line['width'], height=line['height'],
+                      font='ui\\' + line['font'] + '_ui', color=line['color'])
+        if line.get('text'):
+            item.set('text', line['text'])
+        item.attrib.update(line.get('style', {}))
     # the content never takes focus
-    detail.insert(0, ET.Element('child', widget=base + '/browser_detail_content'))
-    # IP ADDRESS and CREATE are screen-wide actions, BACK the way back (the engine places the bar)
-    # (A is the focused row's own, JOIN GAME: the port dims it while joining or unusable, ui_widget_port_bar_dim)
-    bar(screen, [('x', 'global', 'IP ADDRESS', {'run': 'port browser ip open'}),
-                 ('y', 'global', 'CREATE', {'run': 'port browser create'}),
-                 ('b', 'back', 'BACK', {'run': 'gamespy back handler'}),
-                 ('a', 'select', 'JOIN GAME', {'focus': 'true'})])
+    detail.insert(0, ET.Element('child', widget=prefix + '_detail_content'))
+    bar(screen, spec['bar'])
+
+
+def browser_layout(root, widgets, bitmaps, drawn):
+    """Layout C for the server browser: the disc's PC table is replaced, its title widgets reused."""
+    base = 'xbox/' + MP + '/join_game'
+    originals = [e for e in root if e.tag == 'widget' and e.get('name', '').startswith(base + '/')]
+    for original in originals:
+        root.remove(original)
+    # the buttons' glyphs every Xbox-look legend draws (ui.map's 32x32 button textures include transparent padding;
+    # the _sm ones are the delete confirmations' legend, at their size)
+    for button in ('a', 'b', 'x', 'y', 'a_sm', 'b_sm'):
+        art = button[0] + '_butn' + ('_sm' if button.endswith('_sm') else '')
+        size = dict(width='21', height='26') if button.endswith('_sm') else dict(width='32', height='32')
+        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/browser/{art}')
+        ET.SubElement(bitmap, 'frame', map='ui\\shell\\bitmaps\\' + art, index='0',
+                      png=f'xbox/art/{button[0]}_butn.png', **size)
+    bitmaps.add('browser/header_sort_filter')
+    g = menu_geometry
+    left, wide = g.LIST_DETAIL_PICTURE_X, g.LIST_DETAIL_PICTURE_WIDTH
+
+    def text(leaf, x, y, width, height, color, caption='', font='small', **more):
+        return dict(kind='text', leaf=leaf, x=x, y=y, width=width, height=height, font=font, color=color,
+                    text=caption, **more)
+
+    def attribute(label, caption, value, y):
+        return dict(kind='attribute', label=label, caption=caption, value=value, y=y)
+
+    # (the pill: one style, its frames normal and blocked; the password pill's text leaves room for the lock)
+    pill = dict(bitmap='xbox/browser/badge', align='center', text_y='1')
+    list_detail_layout(root, base, originals, dict(
+        prefix='browser',
+        screen=dict(leaf='join_game_screen', header='header_join_game', actions='button_refresh_create_inter',
+                    events=(('created', 'gamespy screen init'), ('deleted', 'gamespy screen dispose'),
+                            ('back', 'gamespy back handler'))),
+        art=(('gametype', g.BROWSER_ICON_SIZE, g.BROWSER_ICON_SIZE, [f'gametype__{i}' for i in range(6)]),
+             ('gametype_large', g.BROWSER_BADGE_WIDTH, g.BROWSER_BADGE_HEIGHT,
+              [f'gametype_large__{i}' for i in range(7)]),
+             ('scrim', g.LIST_DETAIL_PICTURE_WIDTH, g.BROWSER_SCRIM_HEIGHT, ['scrim']),
+             ('gauge', g.BROWSER_GAUGE_SIZE, g.BROWSER_GAUGE_SIZE, [f'gauge__{i:02}' for i in range(33)]),
+             ('big', g.LIST_DETAIL_PICTURE_WIDTH, g.BROWSER_BIG_HEIGHT, ['big']),
+             ('badge', g.BROWSER_PILL_WIDTH, g.BROWSER_PILL_HEIGHT, ['badge__0', 'badge__1']),
+             ('lock', g.BROWSER_LOCK_WIDTH, g.BROWSER_LOCK_HEIGHT, ['lock'])),
+        list=dict(leaf='join_game_items_list', data='gamespy screen update',
+                  cells=(dict(leaf='type', x=6, y=5, width=g.BROWSER_ICON_SIZE, height=g.BROWSER_ICON_SIZE,
+                              art='gametype'),
+                         dict(leaf='server_name', x=48, y=3, width=168, height=24, font='large', color=g.TEXT_WHITE),
+                         dict(leaf='map', x=48, y=24, width=168, height=18, font='small', color=BLUE),
+                         dict(leaf='gauge', x=222, y=1, width=g.BROWSER_GAUGE_SIZE, height=g.BROWSER_GAUGE_SIZE,
+                              art='gauge'),
+                         dict(leaf='players', x=222, y=11, width=g.BROWSER_GAUGE_SIZE, height=18, font='small',
+                              color=g.TEXT_WHITE, align='center'))),
+        chips=dict(kind='browser', filter='port browser filters open'),
+        empty=dict(hint='Select CREATE to start your own game.'),
+        detail=[
+            # The Xbox has thirteen map pictures, then its unknown-map picture.
+            dict(kind='picture', leaf='lobby_map_pic', art='preview_mp', source=r'ui\shell\bitmaps\mp_map_grafix',
+                 count=20, last=13),
+            dict(kind='picture', leaf='replay_level_right_pic', art='preview_sp',
+                 source=r'ui\shell\bitmaps\sp_levels', count=10),
+            # the scrim (a darkened band over the picture's foot, under the name and the gametype line), then the
+            # gametype's silhouette over the picture's top right
+            dict(kind='image', leaf='browser_detail_scrim', art='scrim', x=left, y=g.BROWSER_SCRIM_TOP, width=wide,
+                 height=g.BROWSER_SCRIM_HEIGHT),
+            dict(kind='image', leaf='browser_detail_gametype', art='gametype_large',
+                 x=left + wide - g.BROWSER_BADGE_WIDTH - g.BROWSER_BADGE_INSET, y=g.LIST_DETAIL_PICTURE_Y + g.BROWSER_BADGE_INSET,
+                 width=g.BROWSER_BADGE_WIDTH, height=g.BROWSER_BADGE_HEIGHT),
+            text('browser_detail_name', left, g.BROWSER_NAME_Y, wide, g.BROWSER_NAME_HEIGHT, g.TEXT_WHITE, font='large'),
+            text('browser_detail_type', left, g.BROWSER_TYPE_Y, wide, g.BROWSER_TYPE_HEIGHT, BLUE),
+            attribute('browser_rules_label', 'RULES', 'browser_detail_rules', g.BROWSER_RULES_Y),
+            attribute('browser_equipment_label', 'EQUIPMENT', 'browser_detail_equipment', g.BROWSER_HOST_Y),
+            attribute('browser_host_label', 'HOST', 'browser_detail_host', g.BROWSER_HOST_Y),
+            text('browser_connection_status', left, g.BROWSER_STATUS_Y, wide, g.LIST_DETAIL_LINE, BLUE),
+            text('browser_detail_big', left, g.BROWSER_NOTICE_Y, wide, g.BROWSER_BIG_HEIGHT, g.NOTICE_TEXT,
+                 style=dict(bitmap='xbox/browser/big', text_x='5', text_y='2')),
+            text('browser_join_reason', left, g.BROWSER_NOTICE_Y, wide, g.BROWSER_NOTICE_HEIGHT, '#FFFFFFFF'),
+            text('browser_detail_net', g.BROWSER_NET_PILL_X, g.BROWSER_PILL_Y, g.BROWSER_PILL_WIDTH,
+                 g.BROWSER_PILL_HEIGHT, '#FFFFFFFF', style=pill),
+            text('browser_detail_net_blocked', g.BROWSER_NET_PILL_X, g.BROWSER_PILL_Y, g.BROWSER_PILL_WIDTH,
+                 g.BROWSER_PILL_HEIGHT, g.DISABLED_TEXT, style=dict(align='center', text_y='1')),
+            text('browser_detail_password', g.BROWSER_PASSWORD_PILL_X, g.BROWSER_PILL_Y, g.BROWSER_PILL_WIDTH,
+                 g.BROWSER_PILL_HEIGHT, '#FFFFFFFF', 'PASSWORD', style=dict(pill, text_x='8')),
+            dict(kind='image', leaf='browser_detail_lock', art='lock', x=g.BROWSER_PASSWORD_PILL_X + 7,
+                 y=g.BROWSER_LOCK_Y, width=g.BROWSER_LOCK_WIDTH, height=g.BROWSER_LOCK_HEIGHT),
+            text('browser_detail_status', left + 4, g.LIST_DETAIL_PANEL_TOP + 103, wide - 8, 160, '#FFFFFFFF',
+                 outside=True),
+        ],
+        # IP ADDRESS and CREATE are screen-wide actions, BACK the way back (the engine places the bar)
+        # (A is the focused row's own, JOIN GAME: the port dims it while joining or unusable, ui_widget_port_bar_dim)
+        bar=[('x', 'global', 'IP ADDRESS', {'run': 'port browser ip open'}),
+             ('y', 'global', 'CREATE', {'run': 'port browser create'}),
+             ('b', 'back', 'BACK', {'run': 'gamespy back handler'}),
+             ('a', 'select', 'JOIN GAME', {'focus': 'true'})]), drawn)
+
+
+def lobby_bitmap(root, name, width, height, frames):
+    bitmap = ET.SubElement(root, 'bitmap', name='xbox/lobby/' + name)
+    for filename, frame_width in frames:
+        ET.SubElement(bitmap, 'frame', png='xbox/art/lobby/' + filename + '.png',
+                      width=str(frame_width or width), height=str(height))
+
+
+def lobby_strip(root, content, base, prefix, host):
+    """The K12 game strip: map picture, the game's name, its two blue lines, the status and (host only) code."""
+    g = menu_geometry
+    small = r'ui\small_ui'
+    child(content, base + '/' + prefix + 'strip', x=g.K12_LEFT, y=g.K12_STRIP_Y)
+    widget(root, base + '/' + prefix + 'strip', width=g.K12_WIDTH, height=g.K12_STRIP_HEIGHT,
+           bitmap='xbox/lobby/strip')
+    lines = (('name', g.K12_NAME_Y, g.K12_NAME_HEIGHT, r'ui\large_ui', TEXT_WHITE),
+             ('mode', g.K12_MODE_Y, g.K12_LINE_HEIGHT, small, BLUE),
+             ('rules', g.K12_RULES_Y, g.K12_LINE_HEIGHT, small, BLUE))
+    for leaf, y, height, font, color in lines:
+        child(content, base + '/' + prefix + leaf, x=g.K12_TEXT_X, y=y)
+        widget(root, base + '/' + prefix + leaf, type='text', font=font, color=color,
+               width=g.K12_TEXT_WIDTH, height=height)
+    status_x = g.K12_STATUS_RIGHT - g.K12_STATUS_WIDTH
+    leaves = (('status', g.K12_STATUS_Y, TEXT_WHITE),) + ((('code', g.K12_CODE_Y, BLUE),) if host else ())
+    for leaf, y, color in leaves:
+        child(content, base + '/' + prefix + leaf, x=status_x, y=y)
+        widget(root, base + '/' + prefix + leaf, type='text', font=small, color=color, align='right',
+               width=g.K12_STATUS_WIDTH, height=g.K12_LINE_HEIGHT)
+
+
+def lobby_layout(root):
+    """K12 GAME LOBBY: the game strip over team panels (or one PLAYERS panel), no focus, the standard bar."""
+    g = menu_geometry
+    base = 'xbox/' + MP + '/lobby'
+    small = r'ui\small_ui'
+    screens = {w.get('name'): w for w in root.findall('widget')}
+    lobby_screen, lobby_list = screens[base + '/lobby_screen'], screens[base + '/lobby_list']
+    # The roster's entries: no help box or side panel follows them, so they draw no focus on touch (focus=, D5).
+    lobby_list.set('focus', 'entry')
+    preview_screen, preview_list = screens[base + '/preview_screen'], screens[base + '/preview_list']
+    preview_list.set('focus', 'entry')
+    lobby_bitmap(root, 'strip', g.K12_WIDTH, g.K12_STRIP_HEIGHT, (('strip', 0),))
+    lobby_bitmap(root, 'team_panel', g.K12_TEAM_WIDTH, g.K12_PANEL_HEIGHT, (('team_panel', 0),))
+    lobby_bitmap(root, 'ffa_panel', g.K12_WIDTH, g.K12_PANEL_HEIGHT, (('ffa_panel', 0),))
+    for name in ('square_red', 'square_blue'):
+        lobby_bitmap(root, name, g.K12_SQUARE, g.K12_SQUARE, ((name, 0),))
+    lobby_bitmap(root, 'tag', g.K12_TAG_WIDTH, g.K12_TAG_HEIGHT, (('tag', 0),))
+    for name in ('pointer_left', 'pointer_right'):
+        lobby_bitmap(root, name, g.K12_POINTER_WIDTH, g.K12_POINTER_HEIGHT, ((name, 0),))
+    # one entry bitmap per width (team, team column, free-for-all column), its frames plain and ghost (this device's
+    # players use the plain frame: only their white text marks them)
+    for w in g.k12_entry_widths():
+        lobby_bitmap(root, f'entry_{w}', w, g.K12_ENTRY_HEIGHT, [(f'entry_{w}__{state}', 0) for state in range(2)])
+
+    lobby_strip(root, lobby_list, base, 'lobby_', host=True)
+    wide_map_pictures(root, lobby_list, base, 'xbox/lobby/', g.K12_PICTURE_X, g.K12_PICTURE_Y,
+                      g.K12_PICTURE_WIDTH, g.K12_PICTURE_HEIGHT)
+    # the roster: panels, entry pools, tags and pointers, placed in the lobby and again in the pre-join lobby
+    # (preview_list), which lobby_roster_draw fills the same way
+    roster = []
+
+    def place(name, x=0, y=0):
+        roster.append((name, x, y))
+        child(lobby_list, name, x=x, y=y)
+
+    # the panels, shared with the pre-join lobby; the team switch (clicking the other team's panel, mouse and touch) is
+    # a separate bitmapless target over each panel in the lobby alone, for a game not yet joined has no team to switch
+    for team, x, square in (('red', g.K12_RED_X, 'square_red'), ('blue', g.K12_BLUE_X, 'square_blue')):
+        panel = base + f'/lobby_{team}_panel'
+        place(panel, x=x, y=g.K12_PANEL_TOP)
+        element = widget(root, panel, width=g.K12_TEAM_WIDTH, height=g.K12_PANEL_HEIGHT,
+                         bitmap='xbox/lobby/team_panel')
+        switch = base + f'/lobby_{team}_switch'
+        child(lobby_list, switch, x=x, y=g.K12_PANEL_TOP)
+        target = widget(root, switch, width=g.K12_TEAM_WIDTH, height=g.K12_PANEL_HEIGHT)
+        ET.SubElement(target, 'on', event='left_mouse', run='port lobby team ' + ('left' if team == 'red' else 'right'))
+        square_top = (g.K12_HEADER_HEIGHT - g.K12_SQUARE) // 2
+        child(element, base + f'/lobby_{team}_square', x=g.K12_SQUARE_INSET, y=square_top)
+        widget(root, base + f'/lobby_{team}_square', width=g.K12_SQUARE, height=g.K12_SQUARE,
+               bitmap='xbox/lobby/' + square)
+        child(element, base + f'/lobby_{team}_title', x=g.K12_TITLE_INSET, y=(g.K12_HEADER_HEIGHT - g.K12_TITLE_HEIGHT) // 2)
+        widget(root, base + f'/lobby_{team}_title', type='text', font=r'ui\large_ui',
+               color=TEXT_WHITE, width=g.K12_TEAM_WIDTH - g.K12_TITLE_INSET - g.K12_RULE_INSET, height=g.K12_TITLE_HEIGHT)
+    panel = base + '/lobby_ffa_panel'
+    place(panel, x=g.K12_LEFT, y=g.K12_PANEL_TOP)
+    element = widget(root, panel, width=g.K12_WIDTH, height=g.K12_PANEL_HEIGHT, bitmap='xbox/lobby/ffa_panel')
+    child(element, base + '/lobby_ffa_title', x=g.K12_SQUARE_INSET, y=(g.K12_HEADER_HEIGHT - g.K12_TITLE_HEIGHT) // 2)
+    widget(root, base + '/lobby_ffa_title', type='text', font=r'ui\large_ui', color=TEXT_WHITE,
+           width=g.K12_WIDTH - 2 * g.K12_SQUARE_INSET, height=g.K12_TITLE_HEIGHT)
+    # the entry pools, one per width and each defined at it: C places each entry (horizontal/vertical offset) and
+    # picks its state's frame; an entry's name is blue for other devices' players and white for this device's (one
+    # of the two is empty)
+    for entry_width, pool in g.k12_entry_pools():
+        for index in range(pool):
+            entry = base + f'/lobby_entry_{entry_width}_{index}'
+            place(entry)
+            element = widget(root, entry, width=entry_width, height=g.K12_ENTRY_HEIGHT,
+                             bitmap=f'xbox/lobby/entry_{entry_width}')
+            for leaf, color in (('name', BLUE), ('mine', TEXT_WHITE)):
+                child(element, entry + '/' + leaf, x=g.K12_ENTRY_INSET, y=g.K12_ENTRY_TEXT_Y)
+                widget(root, entry + '/' + leaf, type='text', font=r'ui\large_ui', color=color,
+                       width=entry_width - 2 * g.K12_ENTRY_INSET, height=g.K12_ENTRY_TEXT_HEIGHT)
+    # tags: P1-P4 (this device's players, when it has several); pointers: one per side, beside the first own entry
+    for index in range(g.K12_TAG_POOL):
+        tag = base + f'/lobby_tag_{index}'
+        place(tag)
+        element = widget(root, tag, width=g.K12_TAG_WIDTH, height=g.K12_TAG_HEIGHT, bitmap='xbox/lobby/tag')
+        child(element, tag + '/label', x=0, y=g.K12_TAG_LABEL_Y)
+        widget(root, tag + '/label', type='text', font=small, color=TEXT_WHITE, align='center',
+               width=g.K12_TAG_WIDTH, height=g.K12_LINE_HEIGHT)
+    for side in ('left', 'right'):
+        pointer = base + f'/lobby_pointer_{side}'
+        place(pointer)
+        widget(root, pointer, width=g.K12_POINTER_WIDTH, height=g.K12_POINTER_HEIGHT,
+               bitmap='xbox/lobby/pointer_' + side)
+    # the invite sheet exists only on Apple builds (lobby_share), so other builds draw no INVITE pill
+    bar(lobby_screen, [('y', 'global', 'INVITE', {'run': 'port lobby share', 'platform': 'apple'}),
+                       ('b', 'back', 'LEAVE', {'run': 'port lobby leave'}),
+                       ('a', 'global', 'START GAME', {'run': 'net game speed start'})])
+
+    # preview_screen (the pre-join lobby): the strip, read only, over the lobby's own roster
+    lobby_strip(root, preview_list, base, 'preview_', host=False)
+    for leaf in ('lobby_map_pic', 'replay_level_right_pic'):
+        child(preview_list, base + '/' + leaf, x=g.K12_PICTURE_X, y=g.K12_PICTURE_Y)
+    for name, x, y in roster:
+        child(preview_list, name, x=x, y=y)
+    bar(preview_screen, [('b', 'back', 'BACK', {'run': 'port lobby preview leave'}),
+                         ('a', 'global', 'JOIN GAME', {'run': 'port lobby preview join'})])
 
 
 def drop_widget(root, name):
@@ -2162,179 +2367,6 @@ def drop_widget(root, name):
     for element in root.findall('widget'):
         if element.get('name') == name:
             root.remove(element)
-
-
-def legacy_browser_layout(root, widgets, bitmaps):
-    base = 'xbox/' + MP + '/join_game'
-    get = lambda leaf: widgets[base + '/' + leaf]
-    screen = get('join_game_screen')
-    rows = get('join_game_items_list')
-    rows.attrib.pop('bitmap', None)
-    rows.attrib.update(height='402', visible_rows='9')
-    # These textures include transparent padding: the panel's outline is
-    # about 315x322 of 512x512. Scale that visible artwork to the description
-    # bounds, leaving its transparent padding clipped.
-    for art, width, height, frames in (('list_field', 884, 102, 1),):
-        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/browser/{art}')
-        for index in range(frames):
-            ET.SubElement(bitmap, 'frame', map='ui\\shell\\bitmaps\\' + art, index=str(index),
-                          png=f'pictures/shell/bitmaps/{art}__{index}.png',
-                          width=str(width), height=str(height))
-
-    # The Xbox's nine-row list needs a wider column for the PC browser's
-    # five live fields. Keep the updater's row names and all its children.
-    # Region ends 36 pixels before the cap, matching the Server Name inset.
-    # Players is wide enough for its title and the sort arrow at its edge
-    # (Map, whose long names are cut short anyway, gives up the room).
-    columns = {'locked': (0, 16), 'dedicated': (16, 16),
-               'server_name': (36, 138), 'map': (178, 124),
-               'classic': (302, 10), 'type': (314, 62),
-               'players': (378, 68), 'ping': (450, 58)}
-    for c in list(rows.findall('child')):
-        leaf = c.get('widget').rsplit('/', 1)[-1]
-        if leaf.startswith('server_item_') and leaf[12:].isdigit():
-            index = int(leaf[12:]) - 1
-            if index >= 9:
-                rows.remove(c)
-                continue
-            c.attrib.update(x='48', y=str(108 + FIELD_GAP + 24 * index))
-        elif leaf in ('scroll_up_button', 'scroll_down_button', 'join_game_button_bar'):
-            rows.remove(c)
-        elif leaf == 'join_game_header':
-            c.attrib.update(x='48', y=str(86 + FIELD_GAP))
-        elif leaf.startswith('item_ticker_') or leaf == 'op_browser_mode':
-            # Nested lists are excluded from the viewport's row detection.
-            # Keep these descendants where gamespy screen update finds them.
-            get(leaf).set('type', 'column_list')
-            if leaf.startswith('item_ticker_'):
-                c.attrib.update(x='61', y='338' if leaf.endswith('player_info') else '362')
-    # FILTERS is its own screen here, not the PC browser's hidden panel.
-    for c in list(screen.findall('child')):
-        if c.get('widget') == base + '/filters/filters_screen':
-            screen.remove(c)
-    # Retain even the unused row definitions and their handlers so the PC
-    # browser's named-widget contract stays intact.
-    for index in range(1, 16):
-        row = get(f'server_item_{index}')
-        row.attrib.update(width='544', height='24', color=SERVER_BLUE,
-                          bitmap='xbox/browser/row')
-        for c in row.findall('child'):
-            field = c.get('widget').rsplit('/', 1)[-1].removeprefix('server_item_')
-            c.set('x', str(columns[field][0]))
-    for field, (_, width) in columns.items():
-        get('server_item_' + field).set('width', str(width))
-    get('server_item_server_name').set('color', SERVER_BLUE)
-    headers = get('join_game_header')
-    headers.attrib.update(width='544', height='20')
-    for c in headers.findall('child'):
-        field = c.get('widget').rsplit('/', 1)[-1].removeprefix('op_sort_header_')
-        x, width = columns[field]
-        c.attrib.update(x=str(x), y='0')
-        header = widgets[c.get('widget')]
-        header.set('width', str(width))
-        header.attrib.pop('bitmap', None)
-        # (the text titles start where their column's values do)
-        get('sort_header_' + field).set('width', str(width))
-        if field not in ('locked', 'dedicated', 'classic'):
-            get('sort_header_' + field).attrib.update(align='left', text_x='0')
-    # The table is Direct Link's and LAN's, which sort nothing: its column titles are text only, with no sort arrows
-    # and no click or key action (the port answered "gamespy select header" with nothing).
-    for leaf in ('header_sort_arrows', 'header_sort_up_arrow', 'header_sort_down_arrow'):
-        drop_widget(root, base + '/' + leaf)
-    for element in root.findall('widget'):
-        for action in element.findall('on'):
-            if action.get('run') == 'gamespy select header':
-                element.remove(action)
-    for leaf in ('item_ticker_player_info', 'item_ticker_rules_info'):
-        item = get(leaf)
-        item.attrib.update(width='518', height='24')
-        item.attrib.pop('bitmap', None)
-        for c in item.findall('child'):
-            c.attrib.update(x='0', y='0')
-    for leaf in ('ticker_player_info_label', 'ticker_rules_info_label'):
-        for item in (get('item_ticker_player_info'), get('item_ticker_rules_info')):
-            for c in list(item.findall('child')):
-                if c.get('widget') == base + '/' + leaf:
-                    item.remove(c)
-    for leaf in ('ticker_player_info', 'ticker_rules_info'):
-        get(leaf).attrib.update(width='518', height='24', color='#FFFFFFFF')
-    panel = get('screen_stats_container')
-    # (the box is as large as its drawing: a widget cuts its picture to its own size, and a shorter box lost the
-    # drawing's bottom border)
-    panel.attrib.update(left='48', top='328', width=str(BROWSER_STATUS[0]), height=str(BROWSER_STATUS[1]),
-                        bitmap='xbox/browser/browser_status')
-    # Bounds do not translate children: stats stay over the column headers,
-    # while the description background sits below the ninth server row.
-    for c, x, width in zip(panel.findall('child'), (326, 48, 226), (266, 176, 98)):
-        c.attrib.update(x=str(x), y=str(68 + FIELD_GAP))
-        widgets[c.get('widget')].attrib.update(width=str(width), height='22')
-    # The PC actions inspect the invoking widget's leaf name. This adapter
-    # gives X the select-button action and Y the Internet hosting action while
-    # sending A and navigation only to the focused server row.
-    actions = widget(root, base + '/button_refresh_create_inter', width=640, height=402,
-                     flags='pass_unhandled_to_focused_child')
-    ET.SubElement(actions, 'on', event='x', run='gamespy select button')
-    ET.SubElement(actions, 'on', event='y', run='join controller to mp game')
-    ET.SubElement(actions, 'on', event='y', run='mp type set mode',
-                  open=r'ui\shell\main_menu\multiplayer_type_select\connected\connected_map_select_wrapper')
-    child(actions, rows.get('name'))
-    for c in screen.findall('child'):
-        if c.get('widget') == rows.get('name'):
-            c.set('widget', actions.get('name'))
-    # the title sits at the header's own position, like every other Xbox-look screen
-    for c in screen.findall('child'):
-        if c.get('widget', '').endswith('/header_join_game'):
-            c.attrib.pop('y', None)
-    # a four-button bar whose X is the list's own refresh widget: converts with the dense bars
-    legend(root, screen, base + '/legend', cancel='BACK', declared=False)
-    # ui.map's 32x32 button textures include transparent padding; button_key
-    # draws them at native size and advances 21 pixels to each caption.
-    # The PNG redraws are needed only in maps without these Xbox bitmaps.
-    # (the _sm buttons are the delete confirmations' legend, at their size)
-    for button in ('a', 'b', 'x', 'y', 'a_sm', 'b_sm'):
-        art = button[0] + '_butn' + ('_sm' if button.endswith('_sm') else '')
-        size = dict(width='21', height='26') if button.endswith('_sm') else dict(width='32', height='32')
-        bitmap = ET.SubElement(root, 'bitmap', name=f'xbox/browser/{art}')
-        ET.SubElement(bitmap, 'frame', map='ui\\shell\\bitmaps\\' + art, index='0',
-                      png=f'xbox/art/{button[0]}_butn.png', **size)
-    bitmap = ET.SubElement(root, 'bitmap', name='xbox/browser/browser_status')
-    ET.SubElement(bitmap, 'frame', png='xbox/art/browser_status__0.png', width=str(BROWSER_STATUS[0]),
-                  height=str(BROWSER_STATUS[1]))
-    # A shared, inset redraw keeps the cap and right edge inside every row.
-    bitmap = ET.SubElement(root, 'bitmap', name='xbox/browser/row')
-    for index in (0, 1):
-        ET.SubElement(bitmap, 'frame', png=f'xbox/art/browser_row__{index}.png', width='544', height='24')
-    child(screen, base + '/y_butn', x=180, y=414)
-    child(screen, base + '/create', x=202, y=414)
-    widget(root, base + '/y_butn', width=21, height=26, bitmap='xbox/browser/y_butn')
-    text_widget(root, base + '/create', 'CREATE GAME', width=144, height=22)
-    child(screen, base + '/x_butn', x=48, y=414)
-    widget(root, base + '/x_butn', width=21, height=26, bitmap='xbox/browser/x_butn')
-    # (the PC browser's REFRESH caption and FILTERS button have no use on this table, which LAN and Direct Link
-    # keep: it refreshes itself and filters nothing. The legend still sets the X slot's width by REFRESH, so
-    # Y, B and A stay where they were.)
-    for leaf in ('join_game_button_refresh', 'join_game_button_filters'):
-        drop_widget(root, base + '/' + leaf)
-    # button_key advances 21 pixels from icon to caption. Leave the same
-    # 27-pixel gap after each caption, including the longer CREATE GAME.
-    items = (('x_butn', None, 104),
-             ('y_butn', 'create', 132),
-             ('legend/b_butn', 'legend/cancel', 52),
-             ('legend/a_butn', 'legend/accept', 70))
-    # A reads JOIN GAME once a game is selected, so its box fits that caption.
-    labels = {'x': 'REFRESH', 'y': 'CREATE GAME', 'b': 'CANCEL', 'a': 'JOIN GAME'}
-    widths = {b: legend_caption_width(label) for b, label in labels.items()}
-    positions = legend_positions(('x', 'y', 'b', 'a'), widths)
-    for icon, caption, _ in items:
-        button = icon.rsplit('/', 1)[-1][0]
-        x = positions[button]
-        for leaf, offset in ((icon, 0), (caption, CAPTION_OFFSET)):
-            if leaf:
-                screen.find(f"child[@widget='{base}/{leaf}']").set('x', str(x + offset))
-        if caption is None:
-            continue
-        label = root.find(f"widget[@name='{base}/{caption}']")
-        label.attrib.update(width=str(widths[button]), font=r'ui\small_ui')
 
 
 ERROR_DIALOGS = tuple(f'error_{mode}_{size}screen' for mode in ('modal', 'nonmodal')
@@ -2355,6 +2387,7 @@ LAYOUT_KINDS = {
     'K2-A': {'legend_y': LEGEND_Y, 'row_pitch': ROW_PITCH, 'panel': PANEL_A},
     'K2-B': {'legend_y': LEGEND_Y, 'row_pitch': ROW_PITCH, 'panel': PANEL_B},
     'K6': {'legend_y': LEGEND_Y, 'row_pitch': ROW_PITCH},
+    'K12': {'legend_y': LEGEND_Y},
     'K8': {'panel': DIALOG_PANEL, 'header': DIALOG_HEADER, 'button': DIALOG_BUTTON,
            # Targets fit the panel's width; their lower 12 units extend below it so the message keeps its room.
            'target_overhang_below': 12},
@@ -2394,18 +2427,17 @@ SCREEN_LAYOUTS = {
        {'kind': 'K1', 'legacy': True} for kind in ('ctf', 'koth', 'oddball', 'race', 'slayer')},
     # DIRECT IP and filters stay unchanged until their owning branches land.
     f'xbox/{MP}/direct_ip/direct_ip_screen': {'kind': 'K1', 'legacy': True},
-    f'xbox/{MP}/join_game/filters/filters_screen': {'kind': 'K1', 'legacy': True},
+    **{f'xbox/{MP}/{filter_page(kind)}/filters_screen': {'kind': 'K1', 'legacy': True}
+       for kind in menu_geometry.LIST_DETAIL_SHIPPED},
     # Entry fields and the password's Y EDIT affordance belong to the join-form branch.
     **{f'xbox/{MP}/join_game/{page}/{page}_screen': {'kind': 'K1', 'entry_legend': True}
        for page in ('password', 'code')},
     # The browser's header, filter fields, and 338-unit list limit belong to its redesign.
-    f'xbox/{MP}/join_game/join_game_screen': {'kind': 'K6', 'list_limit': 328},
-    # The PC-style table behind the server browser: kept for its named widgets and its error screen, never opened
-    # as a list.
-    f'xbox/{MP}/join_game_legacy/join_game_screen': {'kind': 'K6', 'legacy': True},
-    f'xbox/{MP}/join_game_legacy/gamespy_error_fullscreen': {'kind': 'K8'},
-    f'xbox/{MP}/lobby/lobby_screen': {'kind': 'K2-B', 'options': f'xbox/{MP}/lobby/lobby_list'},
-    f'xbox/{MP}/lobby/preview_screen': {'kind': 'K2-B'},
+    # (every list-and-detail screen: its folder's own `_screen`)
+    **{f'xbox/{MP}/{folder}/{folder}_screen': {'kind': 'K6', 'list_limit': 328}
+       for folder in (menu_geometry.LIST_DETAIL_LISTS[kind][0] for kind in menu_geometry.LIST_DETAIL_SHIPPED)},
+    f'xbox/{MP}/lobby/lobby_screen': {'kind': 'K12'},
+    f'xbox/{MP}/lobby/preview_screen': {'kind': 'K12'},
     # This page's short player-profile help is beside its native profile panel.
     f'xbox/{MP}/lobby/player_profile_screen': {'kind': 'K2-B', 'profile_help': (20, 416, 350, 24)},
     f'xbox/{MP}/mp_map_select/mp_map_select_screen': {'kind': 'K2-B'},
@@ -2437,7 +2469,7 @@ NATIVE_SCREEN_LAYOUTS = {
                                          'settings_profiles', 'profile_color')},
     # (split screen's map pick and both picks between rounds open the generated Map screen, MAP_PICKER_SCREENS: K2-B)
     **{name: {'kind': 'K2-B', 'native': True} for name in ('split_map', 'split_postgame_map', 'conn_postgame_map')},
-    **{name: {'kind': 'K4'} for name in ('split_pregame', 'split_profiles', 'conn_profiles', 'conn_pregame')},
+    **{name: {'kind': 'K4'} for name in ('split_pregame', 'split_profiles', 'conn_profiles')},
     **{name: {'kind': 'K9'} for name in ('main', 'pause_sp_top', 'pause_sp_hub', 'pause_mp_top',
                                          'pause_mp_hub', 'pause_mp_scores')},
     **{name: {'kind': 'K10'} for name in ('profile_name', 'gametype_name')},
@@ -2484,30 +2516,22 @@ def layout_geometry(documents):
                     c.set('y', str(LEGEND_Y))
 
 
-def browser_error_layout(documents):
-    root = documents['main_menu.multiplayer_type_select.join_game.xml']
-    shared = documents['multiplayer.shared.xml']
-    widgets = {w.get('name'): w for r in (root, shared) for w in r.findall('widget')}
-    # (the server browser's legacy table, which owns the error screen, lives under join_game_legacy)
-    base = next(b for b in (f'xbox/{MP}/join_game_legacy', f'xbox/{MP}/join_game')
-                if b + '/gamespy_error_fullscreen' in widgets)
-    screen = widgets[base + '/gamespy_error_fullscreen']
-    # gamespy screen update needs the panel's first child to remain its text box.
-    pane = widgets['xbox/error/browser_error_panel']
-    pane.attrib.update(width='640', height='480')
-    text = widgets['xbox/error/error_text_box']
-    text.attrib.update(width=str(DIALOG_PANEL[2]), height=str(DIALOG_PANEL[3]), text_x='9', text_y='36',
-                       bitmap='xbox/bitmaps/alert_bkd')
-    screen.set('bitmap', 'xbox/bitmaps/semi_transparent_grey')
-    for c in pane.findall('child'):
-        position = DIALOG_HEADER_POSITION if c.get('widget').endswith('/header_error') else DIALOG_PANEL[:2]
-        c.attrib.update(x=str(position[0]), y=str(position[1]))
-    for c in list(screen.findall('child')):
-        if 'button_bar' in c.get('widget'):
-            screen.remove(c)
-        elif c.get('widget') == pane.get('name'):
-            c.attrib.update(x='0', y='0')
-    dialog_legend_targets(root, screen, base + '/error_legend')
+def switch_words(documents):
+    """Every two-value YES/NO list in the menus (a spinner's `strings`, a `<strings>` list some row reads through
+    `string_list`) is a switch, and a switch reads ON or OFF (decision S1): the words come from
+    `port_settings.SWITCH_WORDS`, the one place they are written. The disc's lists are converted here; the catalog
+    entries are renumbered from the new text when the file is written, so their ids follow the words."""
+    words = dict(zip(('YES', 'NO'), port_settings.SWITCH_WORDS))
+    for root in documents.values():
+        for spinner in root.iter('widget'):
+            strings = spinner.get('strings')
+            if strings in ('YES|NO', 'NO|YES'):
+                spinner.set('strings', '|'.join(words[w] for w in strings.split('|')))
+        for strings in root.iter('strings'):
+            entries = strings.findall('string')
+            if sorted(e.get('text') for e in entries) == ['NO', 'YES']:
+                for entry in entries:
+                    entry.set('text', words[entry.get('text')])
 
 
 def dialog_slots():
@@ -2703,9 +2727,6 @@ def add_advanced_clones(documents):
         row.set('name', f'xbox/settings/gamepad_setup/op_{key}_advanced')
         spinner = deepcopy(next(w for w in gamepad if w.get('name') == f'xbox/settings/gamepad_setup/{key}_spinner'))
         spinner.set('name', f'xbox/settings/gamepad_setup/{key}_spinner_advanced')
-        # a switch's state word is ON or OFF, as on the Xbox's advanced rows; the words live here, in the catalog
-        if spinner.get('strings') == 'YES|NO':
-            spinner.set('strings', 'ON|OFF')
         for part in row.findall('child'):
             if part.get('widget', '').endswith(f'{key}_spinner'):
                 part.set('widget', f'xbox/settings/gamepad_setup/{key}_spinner_advanced')
@@ -2733,7 +2754,7 @@ def patch_document(names):
               description='Internet play is off.\\nTurn it on in Network Settings.')
     patch_row(mp, 'remove', child='multiplayer_type_internet_off')
     patch_row(mp, after='multiplayer_type_internet', name='multiplayer_type_join_direct', text='DIRECT LINK',
-              run='mp type set mode', open=browser.replace('/join_game/', '/join_game_legacy/'), picture=f'png:{ART}/internet.png',
+              run='mp type set mode', open='xbox/' + MP + '/join_game/code/code_screen', picture=f'png:{ART}/internet.png',
               description="Join a friend's game with\\nits join code or invite link.")
     # The panel for SPLIT SCREEN on an iPhone with no game controller: added last, so its number follows
     # DIRECT LINK's, then removed; ui_widget_game_data_input_functions.c shows it for the split row
@@ -2928,6 +2949,9 @@ MAP_PICKER_SCREENS = tuple('ui/shell/' + MP + '/' + name for name in (
     'split_screen/splitscreen_map_select_wrapper', 'split_screen/splitscreen_map_select_postgame_wrapper'))
 SCREEN_ALWAYS = tuple((name, 'pc/xbox/' + MP + '/connected/connected_map_select_wrapper')
                       for name in MAP_PICKER_SCREENS) + (
+    # (the disc's ENLISTED PLAYERS pregame, retired: every route that still names it, the disc's own system link
+    # list's JOIN included, gets the lobby)
+    ('ui/shell/' + MP + '/connected/pregame/connected_pregame_screen', 'pc/xbox/' + MP + '/lobby/lobby_screen'),
                 ('ui/shell/' + PE + '/player_profile_edit_screen', 'pc/xbox/settings/settings_screen'),
                 ('ui/shell/main_menu/settings_select/player_setup/player_profile_select_screen',
                  'pc/xbox/settings/settings_screen')) + tuple(
@@ -2949,6 +2973,26 @@ SCREEN_ALWAYS = tuple((name, 'pc/xbox/' + MP + '/connected/connected_map_select_
     (f'ui/shell/error/{name}', f'pc/xbox/error/{name}')
     for name in ERROR_DIALOGS + ABORT_DIALOGS + WAIT_DIALOGS + ('confirm_delete_profile_modal_fullscreen',
                                                       'confirm_delete_gametype_modal_fullscreen'))
+
+
+FILTERS_HEADER_PATH = ROOT / 'port/linux/include/menu_filters.h'
+
+
+def filters_header():
+    """The engine's copy of every FILTER screen's rows (port_settings.FILTER_SCREENS): for each kind's row its setting,
+    the values the setting takes in the order the row shows them, and a name for each value's place, so the engine
+    spells no value of its own."""
+    lines = ['/* Generated by tools/xbox_menus.py from tools/port_settings.py; edit that file. Every FILTER screen\'s rows:',
+             '   a row\'s setting, the values it takes in the row\'s order, and each value\'s place. */',
+             '#ifndef MENU_FILTERS_H', '#define MENU_FILTERS_H', '']
+    for kind in FILTER_SCREENS:
+        for key, _, _, setting, values, _ in port_settings.FILTER_SCREENS[MP + '/' + filter_page(kind)]:
+            stem = f'MENU_{kind.upper()}_FILTER_{key.upper()}'
+            lines += [f'#define {stem}_SETTING {json.dumps(setting)}',
+                      f'#define {stem}_VALUES ' + ', '.join(json.dumps(value) for value in values),
+                      'enum { ' + ', '.join(f'{stem}_{value.upper()}' for value in values) + ' };']
+    lines += ['', '#endif', '']
+    return '\n'.join(lines)
 
 
 def equivalence_header():
@@ -3008,8 +3052,8 @@ def is_option_list(options, widgets):
 
 def density_rows(options, widgets):
     option_list = is_option_list(options, widgets)
-    # The server browser (list + detail) and its legacy table have their own fixed geometry; its filters are a standard list.
-    if '/multiplayer_type_select/join_game' in options.get('name', '') and '/join_game/filters/' not in options.get('name', ''):
+    # The server browser (list + detail) has its own fixed geometry; its filters are a standard list.
+    if '/multiplayer_type_select/join_game' in options.get('name', '') and not in_filter_screen(options.get('name', '')):
         return []
     return [c for c in options.findall('child')
             if c.get('y') is not None and c.get('widget') in widgets
@@ -3212,7 +3256,32 @@ def lead_kept_rows(document):
                 row.set('y', str(slots[0] + index * (slots[1] - slots[0])))
 
 
+def pending_files():
+    """The files of the list-and-detail kinds the engine cannot run yet (menu_geometry.LIST_DETAIL_PENDING): each
+    kind's screen and its FILTER screen. They are built, and not written."""
+    folders = [menu_geometry.LIST_DETAIL_LISTS[kind][0] for kind in menu_geometry.LIST_DETAIL_PENDING]
+    return {f'main_menu.multiplayer_type_select.{folder}{part}.xml' for folder in folders for part in ('', '.filters')}
+
+
 def generate(assets=MENUS):
+    assets = Path(assets)
+    documents = build(assets)
+    output = assets / 'xbox'
+    output.mkdir(parents=True, exist_ok=True)
+    for filename, root in documents.items():
+        if filename in pending_files():
+            continue
+        (output / filename).write_text(menu_catalog.add_ids(serialize(root), Path(filename).stem, 'xbox'), encoding='utf-8')
+    manifest_path = assets / 'menus.json'
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    manifest['comment'] = "The menus' files the game embeds (tools/xbox_menus.py, tools/embed_assets.py)."
+    manifest['files'] = manifest_files(assets)
+    manifest_path.write_text(json.dumps(manifest, indent=1) + '\n', encoding='utf-8')
+
+
+def build(assets=MENUS):
+    """Every generated document, by file name, laid out and validated: what generate writes, and the pending
+    list-and-detail kinds' files with them."""
     assets = Path(assets)
     names = set()
     documents = {f'settings.{page}.xml': settings_page(assets, page, names) for page in PAGES}
@@ -3251,20 +3320,16 @@ def generate(assets=MENUS):
                 stale = shared.find(f"widget[@name='xbox/error/confirm_delete_gametype/{leaf}']")
                 if stale is not None:
                     shared.remove(stale)
-    # The browser's private error panel predates the engine error screens.
-    # Keep its child topology when error_modal becomes a standalone screen.
-    shared.find("widget[@name='xbox/error/error_modal']").set('name', 'xbox/error/browser_error_panel')
-    for document in documents.values():
-        for part in document.iter('child'):
-            if part.get('widget') == 'xbox/error/error_modal':
-                part.set('widget', 'xbox/error/browser_error_panel')
+    # The PC's error panel was the retired table's own dialog; the engine's error screens above replace it.
+    # Its text box, button bar and OK button had no other parent, so they go with it.
+    for name in ('error_modal', 'error_text_box', 'error_modal_button_bar', 'error_modal_button_ok'):
+        shared.remove(shared.find(f"widget[@name='xbox/error/{name}']"))
     documents['main_menu.settings_select.multiplayer_setup.item_options_edit.port.xml'] = item_options_document(
         assets, names)
     documents['main_menu.settings_select.multiplayer_setup.player_options_edit.port.xml'] = item_options_document(
         assets, names, PO, PO_ROWS)
     documents['patches.xml'] = patch_document(names)
     documents['bitmaps.xml'] = bitmap_document(assets, names)
-    browser_error_layout(documents)
     action_bar_legends(documents)
     layout_geometry(documents)
     standardize_spinners(documents)
@@ -3297,6 +3362,7 @@ def generate(assets=MENUS):
                 adjusted.add(id(row))
                 make_row_tall(row, bitmaps, documents, selected)
     add_advanced_clones(documents)
+    switch_words(documents)
     tall_disc_rows(documents)
     tall_patch_widgets(documents, bitmaps)
     native_header_sizes(documents, assets)
@@ -3304,30 +3370,26 @@ def generate(assets=MENUS):
     # in a file of their own
     documents['titles.xml'] = ET.Element('menus')
     menu_titles.declare(documents, documents['titles.xml'])
+    # where a screen's back goes when it is not another menu screen (tools/menu_back.py)
+    documents['backs.xml'] = ET.Element('menus')
+    menu_back.declare(documents, SCREEN_LAYOUTS, documents['backs.xml'])
     for root in documents.values():
         validate(root, assets)
-    output = assets / 'xbox'
-    output.mkdir(parents=True, exist_ok=True)
-    for filename, root in documents.items():
-        (output / filename).write_text(menu_catalog.add_ids(serialize(root), Path(filename).stem, 'xbox'), encoding='utf-8')
-    manifest_path = assets / 'menus.json'
-    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-    manifest['comment'] = "The menus' files the game embeds (tools/xbox_menus.py, tools/embed_assets.py)."
-    manifest['files'] = manifest_files(assets)
-    manifest_path.write_text(json.dumps(manifest, indent=1) + '\n', encoding='utf-8')
+    return documents
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--menus', type=Path, default=MENUS, help='menu assets folder')
-    parser.add_argument('--redraw-browser-title', action='store_true',
-                        help='redraw SORT & FILTER using OpenCE (requires the title art dependencies)')
+    parser.add_argument('--redraw-titles', action='store_true',
+                        help="redraw the generator's own titles using OpenCE (requires the title art dependencies)")
     args = parser.parse_args()
-    if args.redraw_browser_title:
-        redraw_browser_title()
+    if args.redraw_titles:
+        redraw_titles()
     generate(args.menus)
     (ROOT / 'port/linux/include/menu_equivalence.h').write_text(equivalence_header(), encoding='utf-8')
     menu_geometry.HEADER.write_text(menu_geometry.header(), encoding='utf-8')
+    FILTERS_HEADER_PATH.write_text(filters_header(), encoding='utf-8')
 
 
 if __name__ == '__main__':
