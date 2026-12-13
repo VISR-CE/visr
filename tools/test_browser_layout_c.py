@@ -986,7 +986,6 @@ def test_the_browser_asks_the_join_guard_before_it_starts_a_join():
     select = function(source, "static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row,\n\tboolean *widget_deleted, boolean confirmed)\n{")
     assert select.index("network_game_client_can_initiate_join(") < select.index("prejoin_open_or_join(")
     assert "browser_join_under_way()" in select
-    opener = function(source, "static boolean prejoin_open_or_join(")
-    assert "ui_widget_port_join(" in opener, "the browser's join goes through the single pre-join opener"
+    probe_source.assert_reaches("port/linux/game/menu_functions.c", "prejoin_open_or_join", "ui_widget_port_join(", depth=1)
     update = function(source, "static void lobby_browser_update(struct widget_instance *list)\n{")
     assert "!browser_client_join_under_way()" in update, "no failure dialog over a join the client has under way"
