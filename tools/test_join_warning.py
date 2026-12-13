@@ -107,6 +107,10 @@ static int guard_allows = 1;
 static int network_game_client_can_initiate_join(void *c, void *g) { (void)c; (void)g; return guard_allows; }
 static int network_game_client_advertised_game_compatible(void *c, struct advertised_game *g, int tell) { (void)c; (void)tell; return g->valid; }
 static int advertised_in_progress(struct advertised_game *g) { return g->live; }
+static struct { boolean active; struct advertised_game game; } prejoin_fake; /* fake: development fixtures stay off here */
+static boolean prejoin_fake_game(struct advertised_game const *g) { return prejoin_fake.active && g == &prejoin_fake.game; }
+static boolean host_development_hooks(void) { return FALSE; }
+static boolean prejoin_fake_open(struct widget_instance *w, short c, struct p2p_listing const *g, boolean *d) { (void)w; (void)c; (void)g; (void)d; return FALSE; }
 static int multiplayer_player(short c) { controller_seen=c; return 1; }
 static int ui_widget_port_join(struct widget_instance *w, struct advertised_game *g, char const *name, boolean *deleted) { (void)w; (void)g; (void)name; (void)deleted; joins++; return 1; }
 static int ui_widget_port_open(struct widget_instance *w, char const *name, boolean *deleted) { (void)w; *deleted=1; if (!strcmp(name, JOIN_BIG_NAME)) { warnings++; lobby_browser_end(); } else if (!strcmp(name, PASSWORD_NAME)) passwords++; else if (!strcmp(name, PREVIEW_NAME)) previews++; else if (!strcmp(name, FILTERS_NAME)) { filter_opens++; lobby_browser_end(); } else assert(0); return 1; }

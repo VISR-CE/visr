@@ -4109,8 +4109,24 @@ static boolean game_from_peer(struct advertised_game const *game)
 	return p2p_peer_address(game->xnaddr + 2, &address) != 0;
 }
 
+/* a fake game's pre-join lobby (debug.browser_fake_games, development builds only: prejoin_fake_open): the
+advertisement made from a fake listing with a roster, so the pre-join lobby can be screenshot without a host. It is
+no client's game, so it is under way, of the plain kind, and never joined (preview_join) */
+static struct
+{
+	boolean active;
+	struct advertised_game game;
+} prejoin_fake;
+
+static boolean prejoin_fake_game(struct advertised_game const *game)
+{
+	return prejoin_fake.active && game == &prejoin_fake.game;
+}
+
 static boolean advertised_in_progress(struct advertised_game *game)
 {
+	if (prejoin_fake_game(game))
+		return TRUE;
 	return network_game_client_advertised_game_in_progress(global_network_game_client_get(), game);
 }
 
@@ -4726,6 +4742,8 @@ static wchar_t const *game_type_name(long engine_type)
 
 static unsigned advertised_kind(struct advertised_game *game)
 {
+	if (prejoin_fake_game(game))
+		return 0;
 	return network_game_client_advertised_game_kind(global_network_game_client_get(), game);
 }
 
@@ -5177,6 +5195,15 @@ static short browser_filter_and_sort(struct p2p_listing *games, short count, sho
 	return written;
 }
 
+/* the Delta List rosters two fake games carry, so the pre-join lobby can be screenshot with known players */
+static struct p2p_roster_player const browser_fake_free_for_all[] = {
+	{ -1, "Toasted" }, { -1, "Kestrel" }, { -1, "Mongoose" }, { -1, "Halcyon" }, { -1, "Brightwing" },
+	{ -1, "Sgt Johnson" }, { -1, "Noble Six" }, { -1, "Wraithbane" }, { -1, "Foehammer" },
+};
+static struct p2p_roster_player const browser_fake_teams[] = {
+	{ 0, "Beaver" }, { 1, "Creekside" }, { 0, "Kingpin" },
+};
+
 /* debug.browser_fake_games: a fixed list in place of the live one, so the browser's sort, filters and empty
 result can be screenshot the same each time. Development builds only (host_development_hooks). */
 static short browser_fake_games(struct p2p_listing *games)
@@ -5189,6 +5216,9 @@ static short browser_fake_games(struct p2p_listing *games)
 		unsigned char kind;
 		/* (a map by name in place of the stock one its place gives) */
 		char const *map;
+		/* (the Delta List's roster, when the game has one) */
+		struct p2p_roster_player const *roster;
+		unsigned char roster_count;
 	} const fakes[] = {
 		{ "Spartan Wars", "Ranked TS", "na-east", 13, 128, 2, 1, 0, 1, 1, 0 },
 		{ "24/7 Campaign", "Co-op", "", 16, 16, 0, 1, 1, 0, 0, 0 },
@@ -5198,9 +5228,11 @@ static short browser_fake_games(struct p2p_listing *games)
 		{ "OpenCE CTF", "CTF", "eu", 6, 127, 1, 1, 0, 1, 1, 0 },
 		{ "OpenCE Mix", "Oddball", "eu", 2, 127, 3, 1, 0, 1, 1, 0 },
 		{ "Friday Night Halo", "Slayer", "", 7, 16, 2, 1, 1, 0, 0, 0 },
-		{ "Toasted's Curse", "Slayer", "na-west", 9, 12, 2, 1, 0, 0, 0, 0 },
+		{ "Toasted's Curse", "Slayer", "na-west", 9, 12, 2, 1, 0, 0, 0, 0, 0, NULL,
+			browser_fake_free_for_all, NUMBEROF(browser_fake_free_for_all) },
 		{ "Urdatorn Hejlaa", "Slayer", "", 1, 16, 2, 1, 1, 0, 0, 0 },
-		{ "Beaver Creek Kings", "King", "", 3, 8, 4, 1, 0, 0, 0, 0 },
+		{ "Beaver Creek Kings", "King", "", 3, 8, 4, 1, 0, 0, 0, 0, 0, NULL,
+			browser_fake_teams, NUMBEROF(browser_fake_teams) },
 		{ "Halo Night (v42)", "Slayer", "", 5, 16, 2, 1, 0, 0, 0, 42 },
 		{ "Pillar of Autumn", "Co-op", "", 4, 4, 0, 1, 0, 0, 0, 0 },
 		{ "Race Day", "Race", "eu", 0, 16, 5, 1, 0, 1, 1, 0 },
@@ -5237,6 +5269,10 @@ static short browser_fake_games(struct p2p_listing *games)
 		fake->network_version = fakes[index].version ? fakes[index].version : HALO_PORT_NETWORK_VERSION;
 		fake->kind = fakes[index].kind;
 		fake->ping = -1;
+		fake->roster_count = (unsigned char)MIN(fakes[index].roster_count, P2P_LISTING_MAXIMUM_ROSTER);
+		if (fake->roster_count)
+			memcpy(fake->roster, fakes[index].roster, fake->roster_count * sizeof(fake->roster[0]));
+		fake->roster_known = fake->roster_count > 0;
 	}
 	return index;
 }
@@ -5869,6 +5905,9 @@ static boolean lobby_join_reset(void);
 static boolean prejoin_open_or_join(struct widget_instance *widget, short controller, struct advertised_game *game,
 	struct p2p_roster_player const *roster, short roster_count, boolean *widget_deleted)
 {
+	/* (a real game ends a fake's pre-join lobby: prejoin_fake_open) */
+	if (!prejoin_fake_game(game))
+		prejoin_fake.active = FALSE;
 	if (advertised_in_progress(game) && roster && roster_count > 0)
 	{
 		/* (player 1 joining it: others join them there) */
@@ -5888,6 +5927,35 @@ static boolean prejoin_open_or_join(struct widget_instance *widget, short contro
 	if (!multiplayer_player(controller))
 		return FALSE;
 	return ui_widget_port_join(widget, game, LOBBY_NAME, widget_deleted);
+}
+
+/* a fake listing's pre-join lobby (lobby_browser_select, debug.browser_fake_games): its advertisement made up from the
+listing, with no host behind it (prejoin_fake) */
+static boolean prejoin_fake_open(struct widget_instance *widget, short controller, struct p2p_listing const *game,
+	boolean *widget_deleted)
+{
+	struct advertised_game *fake = &prejoin_fake.game;
+	short index;
+
+	memset(fake, 0, sizeof(*fake));
+	csmemcpy(fake->key_id, game->identifier, MIN(sizeof(fake->key_id), sizeof(game->identifier)));
+	csmemcpy(fake->xnaddr + 2, game->identifier, MIN(sizeof(fake->xnaddr) - 2, sizeof(game->identifier)));
+	for (index = 0; index < (short)NUMBEROF(fake->game_name) - 1 && game->name[index]; index++)
+		fake->game_name[index] = (unsigned char)game->name[index];
+	snprintf(fake->map_name, sizeof(fake->map_name), "%s", game->map);
+	fake->engine_type = game->engine_type;
+	fake->player_count = (word)game->player_count;
+	fake->machine_count = (word)game->player_count;
+	fake->maximum_player_count = game->maximum_player_count;
+	fake->open = TRUE;
+	fake->valid = TRUE;
+	for (index = 0; index < game->roster_count && index < P2P_LISTING_MAXIMUM_ROSTER; index++)
+	{
+		if (game->roster[index].team >= 0)
+			fake->has_teams = TRUE;
+	}
+	prejoin_fake.active = TRUE;
+	return prejoin_open_or_join(widget, controller, fake, game->roster, game->roster_count, widget_deleted);
 }
 
 /* the server browser's rows: a row (or the confirm of the big-game dialog) joins its game's invite, a game with a password once its
@@ -5942,6 +6010,10 @@ static boolean lobby_browser_select(struct widget_instance *widget, short contro
 		lobby_browser.controller = controller;
 		return ui_widget_port_open(widget, PASSWORD_NAME, widget_deleted);
 	}
+	/* (a fake game with a roster, development builds only: its pre-join lobby, as a Delta game's would show) */
+	if (game->identifier[0] == 0xFA && game->roster_known && config_boolean("debug.browser_fake_games") &&
+		host_development_hooks())
+		return prejoin_fake_open(widget, controller, game, widget_deleted);
 	return lobby_browser_join(game, controller) || campaign_fail();
 }
 
@@ -7272,6 +7344,13 @@ static struct advertised_game *preview_game(void)
 	struct advertised_game *games = client ? network_game_client_get_available_games(client) : NULL;
 	short index;
 
+	if (prejoin_fake.active &&
+		!csmemcmp(prejoin_fake.game.key_id, multiplayer.preview_key_id, sizeof(multiplayer.preview_key_id)) &&
+		!csmemcmp(prejoin_fake.game.xnaddr, multiplayer.preview_xnaddr, sizeof(multiplayer.preview_xnaddr)))
+	{
+		return &prejoin_fake.game;
+	}
+
 	for (index = 0; games && index < MAXIMUM_ADVERTISED_GAMES; index++)
 	{
 		if (network_game_client_advertised_game_is_valid(&games[index]) &&
@@ -7426,7 +7505,8 @@ static boolean preview_join(struct widget_instance *widget, short controller, bo
 {
 	struct advertised_game *game = preview_game();
 
-	if (!game || !game->open)
+	/* (a fake game has no host to join: prejoin_fake) */
+	if (!game || !game->open || prejoin_fake_game(game))
 		return campaign_fail();
 	if (!lobby_local_player_count() && !multiplayer_player(controller))
 		return FALSE;

@@ -109,3 +109,23 @@ def test_every_lobby_draws_through_the_one_roster():
     probe_source.assert_reaches(MENU_FUNCTIONS, "preview_update", "preview_roster_entries(", depth=1)
     probe_source.assert_reaches(MENU_FUNCTIONS, "preview_update", "lobby_roster_draw(", depth=1)
     probe_source.assert_reaches(MENU_FUNCTIONS, "lobby_roster_show", "lobby_roster_draw(", depth=1)
+
+
+def test_fake_prejoin_lobby_stays_a_development_fixture():
+    """The fake games' pre-join lobby (for screenshots) opens only in development builds with the fake list on, and
+    a fake never joins: it has no host behind it."""
+    select = probe_source.body(MENU_FUNCTIONS, "lobby_browser_select")
+    assert probe_source.calls_in_order(select, "config_boolean(\"debug.browser_fake_games\")",
+                                       "host_development_hooks()", "prejoin_fake_open("), select
+    # preview_join refuses the fake game, and the preview finds it
+    probe_source.assert_reaches(MENU_FUNCTIONS, "preview_join", "prejoin_fake_game(", depth=1)
+    probe_source.assert_reaches(MENU_FUNCTIONS, "preview_game", "prejoin_fake.game", depth=1)
+    # a real game ends the fake's lobby (it clears the fake unless the game is the fake)
+    probe_source.assert_reaches(MENU_FUNCTIONS, "prejoin_open_or_join", "prejoin_fake_game(", depth=1)
+    # the fake rosters fit a listing
+    for name in ("browser_fake_free_for_all", "browser_fake_teams"):
+        table = probe_source.block(MENU_FUNCTIONS, f"{name}[] =")
+        players = table.count("{ ")
+        assert 0 < players <= 16, (name, players)
+        for player in table.split("\"")[1::2]:
+            assert 0 < len(player) <= 11, (name, player)
