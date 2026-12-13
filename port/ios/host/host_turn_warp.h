@@ -45,6 +45,11 @@ void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float 
 /* ...and where it is: the world's position, the yaw it looks along, how far up the drawn view was pitched past the
 facing, the game's tick and the depth row (depth_decode.h) */
 void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32);
+/* around every change to the window's layer (its size, format, color space, display sync): pause stops the presenter
+asking for drawables and waits up to about 100 ms for its presents in flight to resolve, so the layer never changes
+under a present; resume lets it go on. Calls nest; any thread but the presenter's */
+void host_turn_warp_pause(void);
+void host_turn_warp_resume(void);
 
 #if defined(__OBJC__) && HALO_TURN_WARP_HOST
 #import <Metal/Metal.h>
