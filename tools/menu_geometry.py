@@ -103,7 +103,7 @@ BAR_SLOT_BOUNDS = bar_slots()
 
 # Row lists with a geometry of their own, each exempt from the standard pitch and row height by exact name, with its
 # (pitch, height) and the reason: the tests check these lists have exactly this geometry, so an exemption cannot
-# hide a drift. The server browser's rows are the approved mockup's (a list beside a detail panel).
+# hide a drift. A list-and-detail screen's rows are the approved mockup's (a list beside a detail panel).
 _MP = 'xbox/main_menu/multiplayer_type_select'
 # The title's rule. The title picture is 64 units high at TITLE_TOP; its capitals stand 22 units tall from 33 units
 # down (ui_widget.c menu_title_icon), so they end at TITLE_CAPS_BOTTOM. The disc's screens (measured on the Direct IP
@@ -125,8 +125,8 @@ CHIP_ROW_MARGIN = 6
 CHIP_ROW_Y = TITLE_RULE_Y + CHIP_ROW_MARGIN - CHIP_ART_TOP
 CHIP_ROW_CONTENT_TOP = CHIP_ROW_Y + CHIP_HEIGHT + CHIP_ROW_MARGIN
 LIST_DETAIL_ROW_PITCH, LIST_DETAIL_ROW_HEIGHT = 46, 43
-# The server browser's rows are tabs, as the gametype editor's: the tab (LIST_DETAIL_TAB_WIDTH wide) is outlined all around
-# and the chosen game's reaches LIST_DETAIL_TAB_REACH, over the detail panel's left border, in the panel's own fill, so
+# A list-and-detail screen's rows are tabs, as the gametype editor's: the tab (LIST_DETAIL_TAB_WIDTH wide) is outlined all around
+# and the chosen entry's reaches LIST_DETAIL_TAB_REACH, over the detail panel's left border, in the panel's own fill, so
 # tab and panel are one shape. The panel is drawn first so the tab lies over it.
 LIST_DETAIL_LIST_X, LIST_DETAIL_PANEL_LEFT = 24, 304
 LIST_DETAIL_BORDER = 2  # the joined outline's stroke: the disc's own panel outline (sel_list_desc_bkd)

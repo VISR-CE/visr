@@ -2534,6 +2534,7 @@ Xbox's networking, run by the engine's port entry points
 #define GAMETYPE_ROWS 10
 #define MAXIMUM_GAMETYPES 100
 #define LIST_DETAIL_MAXIMUM_ROWS 15
+_Static_assert(MENU_LIST_DETAIL_ROWS <= LIST_DETAIL_MAXIMUM_ROWS, "a list-detail window shows more rows than a list holds");
 #define TEXT_FIELD_LENGTH 128
 #define PLAYLIST_READ_ONLY_BIT 0x40000000UL
 /* (a key stroke's modifier, as input_xbox.c has them: shift, control) */
