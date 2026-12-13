@@ -130,7 +130,7 @@ def test_focus_entry_lists_are_declared_lists_without_help_or_panel():
     for path in sorted(menus.glob("*.xml")):
         for widget in ET.parse(path).getroot().iter("widget"):
             if widget.get("focus") is not None:
-                assert widget.get("focus") == "entry", (path.name, widget.get("name"))
+                assert widget.get("focus") in ("entry", "card"), (path.name, widget.get("name"))
                 assert widget.get("panel") is None, (path.name, widget.get("name"))
                 declared.append(widget.get("name"))
     assert any(name.endswith("/lobby/lobby_list") for name in declared), declared

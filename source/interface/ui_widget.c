@@ -5917,8 +5917,12 @@ static enum halo_menu_focus_item ui_list_focus_item(
 {
 	if (ui_widget_is_carousel(list))
 		return HALO_MENU_FOCUS_CARD;
-	return pc_menu_meta(list->definition_tag_index)->focus == HALO_MENU_FOCUS_ENTRY ? HALO_MENU_FOCUS_ENTRY :
-		HALO_MENU_FOCUS_ROW;
+	switch (pc_menu_meta(list->definition_tag_index)->focus)
+	{
+	case HALO_MENU_FOCUS_ENTRY: return HALO_MENU_FOCUS_ENTRY;
+	case HALO_MENU_FOCUS_CARD: return HALO_MENU_FOCUS_CARD;
+	default: return HALO_MENU_FOCUS_ROW;
+	}
 }
 
 /* port: whether a list draws a focused item of its own as focused: the list's kind of item (ui_list_focus_item)

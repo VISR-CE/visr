@@ -3589,7 +3589,15 @@ static boolean widget_within(struct widget_instance *root, struct widget_instanc
 	return FALSE;
 }
 
-static void join_press_post(struct widget_instance *row, short controller);
+/* A join that is ready presses its JOIN row: joining replaces widgets only in event dispatch, so the row takes the
+focus and a synthetic A goes to the controller that asked to join (one a local player holds; else player one's) */
+static void join_press_post(struct widget_instance *row, short controller)
+{
+	if (row)
+		focus_chain(row);
+	ui_widget_port_post_button(controller >= 0 && controller < 4 ? controller : 0, BUTTON_A);
+}
+
 
 /* (ui_widget.c, before the lists' and buttons' pointer rules) the Map screen's strip under a finger or a mouse:
 halo_ui_grid_pointer's rules, with the map it says to focus or to open (A, as the d-pad's) taken here. Nonzero
@@ -6613,15 +6621,6 @@ static void browser_bar_update(struct widget_instance *list)
 		browser_join_block(&lobby_browser.games[browser_list.chosen]) != _browser_join_ok || browser_join_under_way());
 }
 
-
-/* A join that is ready presses its JOIN row: joining replaces widgets only in event dispatch, so the row takes the
-focus and a synthetic A goes to the controller that asked to join (one a local player holds; else player one's) */
-static void join_press_post(struct widget_instance *row, short controller)
-{
-	if (row)
-		focus_chain(row);
-	ui_widget_port_post_button(controller >= 0 && controller < 4 ? controller : 0, BUTTON_A);
-}
 
 /* A posted join completion must reach a row even if the player moved to chips or the legend meanwhile. */
 static void browser_ready_post(struct widget_instance *list)

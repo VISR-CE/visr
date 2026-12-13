@@ -1698,14 +1698,14 @@ static void *widget_build(long widget_index)
 	}
 	if (source->focus)
 	{
-		if (definition->type != _widget_type_column_list || strcmp(source->focus, "entry"))
-			problem(source->file, source->line, "focus is entry, for a column list, or not given:", source->name);
+		if (definition->type != _widget_type_column_list || (strcmp(source->focus, "entry") && strcmp(source->focus, "card")))
+			problem(source->file, source->line, "focus is entry or card, for a column list, or not given:", source->name);
 		else
 		{
 			struct halo_menu_meta *meta = meta_note(build.widget_tags[widget_index]);
 
 			if (meta)
-				meta->focus = HALO_MENU_FOCUS_ENTRY;
+				meta->focus = strcmp(source->focus, "card") ? HALO_MENU_FOCUS_ENTRY : HALO_MENU_FOCUS_CARD;
 		}
 	}
 	if (source->picture_width || source->picture_height)
