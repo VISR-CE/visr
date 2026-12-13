@@ -358,6 +358,8 @@ int main(void) {
 
 
 MENU = "port/linux/game/menu_functions.c"
+KEYBOARD = "source/interface/virtual_keyboard.c"
+HEADER = "source/interface/virtual_keyboard.h"
 
 
 def _text_field_probe(menu_text):
@@ -380,6 +382,7 @@ typedef unsigned short word;
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define NUMBEROF(a) (sizeof(a) / sizeof((a)[0]))
 #define TEXT_FIELD_LENGTH 256
+''' + probe_source.macro_in(probe_source.read(HEADER), "VIRTUAL_KEYBOARD_FIELD_LENGTH", HEADER) + r'''
 struct widget_instance { const char *name; };
 struct key_stroke { int key; };
 static int touch, keyboard, tv;
@@ -388,7 +391,7 @@ static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NU
 int host_menu_touch(void) { return touch; }
 int host_menu_keyboard(void) { return keyboard; }
 ''' + probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_system") + r'''
-static int system_opened, grid_launches, grid_active, finished;
+static int system_opened, grid_launches, grid_active, grid_gone, finished;
 static wchar_t *grid_buffer; static word grid_size; static wchar_t const *grid_caption;
 static void (*grid_saved)(wchar_t const *); static void (*grid_canceled)(void);
 static char done_text[TEXT_FIELD_LENGTH]; static int done_calls;
@@ -404,7 +407,7 @@ static boolean virtual_keyboard_active(void) { return grid_active; }
 static void virtual_keyboard_close(void) { void (*c)(void) = grid_canceled; grid_active = 0; grid_canceled = NULL; if (c) c(); }
 static boolean virtual_keyboard_launch_field(wchar_t *buffer, word size, wchar_t const *title,
     void (*saved)(wchar_t const *), void (*canceled)(void))
-{ if (grid_active) return FALSE; grid_launches++; grid_active = 1; grid_buffer = buffer; grid_size = size;
+{ if (grid_active || grid_gone) return FALSE; grid_launches++; grid_active = 1; grid_buffer = buffer; grid_size = size;
   grid_caption = title; grid_saved = saved; grid_canceled = canceled; return TRUE; }
 static void done(char const *text) { done_calls++; snprintf(done_text, sizeof(done_text), "%s", text); }
 ''' + state + "\n" + grid + r'''
@@ -413,7 +416,7 @@ static void text_field_end(boolean keep);
 static void text_field_insert(char const *text);
 ''' + "\n".join(probe_source.function_in(menu_text, name, MENU) for name in names) + r'''
 static void text_field_finish(boolean advance) { (void)advance; finished++; text_field_end(TRUE); }
-static void reset(void) { system_opened = grid_launches = grid_active = finished = done_calls = 0; done_text[0] = 0;
+static void reset(void) { system_opened = grid_launches = grid_active = grid_gone = finished = done_calls = 0; done_text[0] = 0;
   grid_saved = NULL; grid_canceled = NULL; }
 int main(void) {
     struct widget_instance row = {"field"};
@@ -441,6 +444,39 @@ int main(void) {
             assert(grid_size == 32 * sizeof(wchar_t));
             text_field_end(FALSE);
             assert(!grid_active);
+            /* no grid to edit with (one already up, or the keyboard disposed and its
+            tag gone): the field closes as it was instead of waiting on nothing */
+            for (int why = 0; why < 2; why++) {
+                reset(); grid_active = why == 0; grid_gone = why == 1;
+                text_field_begin(&row, "abc", 8, done);
+                assert(grid_launches == 0 && !text_field.row && !text_field_grid);
+                assert(done_calls == 0 && !strcmp(text_field.text, "abc"));
+            }
+            /* the grid disposed under an open field cancels it */
+            reset();
+            text_field_begin(&row, "abc", 8, done);
+            { void (*canceled)(void) = grid_canceled; grid_active = 0; grid_saved = NULL; grid_canceled = NULL;
+              grid_gone = 1; canceled(); }
+            assert(!text_field.row && !text_field_grid && done_calls == 0 && !strcmp(text_field.text, "abc"));
+            /* a value longer than the grid: DONE on the unedited copy keeps it whole,
+            an edit replaces it */
+            {
+                static const char whole[] = "0123456789012345678901234567890123456789";
+                reset();
+                text_field_begin(&row, whole, 127, done);
+                assert(grid_size == 32 * sizeof(wchar_t) && grid_buffer[30] == L'0' && grid_buffer[31] == 0);
+                grid_active = 0; grid_saved(grid_buffer);
+                assert(done_calls == 1 && !strcmp(done_text, whole));
+                reset();
+                text_field_begin(&row, whole, 127, done);
+                grid_buffer[30] = L'X';
+                grid_active = 0; grid_saved(grid_buffer);
+                assert(done_calls == 1 && strlen(done_text) == 31 && done_text[30] == 'X');
+                reset();
+                text_field_begin(&row, whole, 127, done);
+                grid_active = 0; grid_saved(L"xyz");
+                assert(done_calls == 1 && !strcmp(done_text, "xyz"));
+            }
         }
     }
     /* touch, a keyboard and an Apple TV keep the system's own entry */
@@ -469,8 +505,13 @@ def test_every_text_field_route_opens_the_letter_grid_on_controller_and_mouse(tm
     run_probe(tmp_path, _text_field_probe(menu_text))
 
 
-def test_letter_grid_probe_fails_without_the_routing(tmp_path):
-    menu_text = probe_source.mutated(probe_source.read(MENU), "if (platform_text_system())", "if (1)")
+@pytest.mark.parametrize("before, after", [
+    ("if (platform_text_system())", "if (1)"),
+    ("\t\t\ttext_field_grid = FALSE;\n\t\t\ttext_field_end(FALSE);\n", "\t\t\ttext_field_grid = FALSE;\n"),
+    ("text_field_grid_cut = text_field.text[length] ? length : 0;", "text_field_grid_cut = 0;"),
+], ids=["routing", "launch-failure-end", "cut-copy-kept"])
+def test_letter_grid_probe_fails_without_the_routing(tmp_path, before, after):
+    menu_text = probe_source.mutated(probe_source.read(MENU), before, after)
     with pytest.raises(subprocess.CalledProcessError):
         run_probe(tmp_path, _text_field_probe(menu_text))
 
@@ -486,3 +527,160 @@ def test_text_fields_open_on_every_input_and_take_captions_from_the_menu():
     assert "strstr" not in title + caption and '"' not in caption
     for path in ["port/runtime/guest/runtime/guest_sdl.c", "port/linux/src/xinput_sdl.c"]:
         assert "platform_text_auto_open" not in probe_source.read(path)
+
+
+
+def _dispose_probe(dispose):
+    """virtual_keyboard_dispose over stand-ins for the grid's globals: a field the grid was editing is told it
+    closed, once, and none of its callbacks outlive the grid."""
+    return r'''
+#include <assert.h>
+#include <stddef.h>
+#include <wchar.h>
+typedef unsigned char boolean;
+#define TRUE 1
+#define FALSE 0
+#define NONE -1
+static struct { boolean active, shift_active, caps_active, symbols_active; void *keyboard; short row, column;
+    short buffer_size; short last_event, last_key; short number_of_event_repeats; wchar_t *text_buffer, *cursor;
+    unsigned long time_of_last_event; } virtual_keyboard_globals;
+static boolean virtual_keyboard_system;
+static wchar_t const *virtual_keyboard_field_caption;
+static void (*virtual_keyboard_field_saved)(wchar_t const *text);
+static void (*virtual_keyboard_field_canceled)(void);
+static int flushed, canceled_calls, saved_calls;
+static void event_manager_flush(void) { flushed++; }
+static void platform_text_field(int on, const char *title, const char *text, int masked)
+{ (void)on; (void)title; (void)text; (void)masked; }
+static void saved(wchar_t const *text) { (void)text; saved_calls++; }
+static void canceled(void) { canceled_calls++; }
+''' + dispose + r'''
+int main(void) {
+    virtual_keyboard_field_caption = L"PASSWORD";
+    virtual_keyboard_field_saved = saved;
+    virtual_keyboard_field_canceled = canceled;
+    virtual_keyboard_dispose();
+    assert(canceled_calls == 1 && saved_calls == 0);
+    assert(!virtual_keyboard_field_caption && !virtual_keyboard_field_saved && !virtual_keyboard_field_canceled);
+    virtual_keyboard_dispose();
+    assert(canceled_calls == 1);
+    /* a profile name (no field) has nothing to tell */
+    virtual_keyboard_field_canceled = canceled;
+    virtual_keyboard_dispose();
+    assert(canceled_calls == 1 && !virtual_keyboard_field_canceled);
+    return 0;
+}
+'''
+
+
+def test_disposing_the_letter_grid_ends_the_field_it_was_editing(tmp_path):
+    run_probe(tmp_path, _dispose_probe(probe_source.function(KEYBOARD, "virtual_keyboard_dispose")))
+
+
+def test_dispose_probe_fails_when_the_callbacks_outlive_the_grid(tmp_path):
+    dispose = probe_source.mutated(probe_source.function(KEYBOARD, "virtual_keyboard_dispose"),
+                                         "\t\tvirtual_keyboard_field_saved = NULL;\n\t\tvirtual_keyboard_field_canceled = NULL;\n"
+                                         "\t\tif (canceled)", "\t\tif (canceled)")
+    with pytest.raises(subprocess.CalledProcessError):
+        run_probe(tmp_path, _dispose_probe(dispose))
+
+
+# Fields whose maximum may exceed the letter grid's capacity (VIRTUAL_KEYBOARD_FIELD_LENGTH): the grid shows
+# and edits the first part, and DONE on an unedited copy keeps the whole value.
+GRID_CAPACITY_ALLOWLIST = {
+    "code_screen.text": "DIRECT LINK: join codes are short; a full invite link comes from the clipboard",
+    "direct_address": "DIRECT IP: addresses are short; a long host name comes from the clipboard or a keyboard",
+}
+TEXT_FIELD_CALLS = ("text_field_start", "text_field_begin", "text_field_begin_masked")
+
+
+def _arguments(text, opening):
+    """The top-level arguments of the call whose '(' is at opening."""
+    depth, start, arguments = 0, opening + 1, []
+    for index in range(opening, len(text)):
+        if text[index] in "([{":
+            depth += 1
+        elif text[index] in ")]}":
+            depth -= 1
+            if depth == 0:
+                arguments.append(text[start:index].strip())
+                return arguments
+        elif text[index] == "," and depth == 1:
+            arguments.append(text[start:index].strip())
+            start = index + 1
+    raise AssertionError("unclosed call")
+
+
+def _branches(expression):
+    """The two results of a top-level 'a ? b : c', or the expression itself."""
+    match = re.fullmatch(r"\s*[\w.]+\s*\?\s*(.+?)\s*:\s*(.+?)\s*", expression, re.S)
+    return [match.group(1), match.group(2)] if match else [expression.strip()]
+
+
+def _value(expression, menu_text, header_text):
+    def array_length(name, kind):
+        field = name.split(".")[-1]
+        sizes = set()
+        for found in re.finditer(rf"\b{field}\[(\w+)\]", menu_text):
+            statement = menu_text[max(menu_text.rfind(c, 0, found.start()) for c in ";{}") + 1:found.start()]
+            words = statement.replace("*", " ").split()
+            element = next((word for word in ("wchar_t", "char") if word in words), None)
+            if element and "=" not in statement and "(" not in statement:
+                sizes.add((element, found.group(1)))
+        assert sizes, f"no array named {field}"
+        assert len({size for _, size in sizes}) == 1, sizes
+        element, size = sizes.pop()
+        assert kind == "NUMBEROF" or element == "char", f"sizeof on a {element} array {field}"
+        return f"({size})"
+
+    text = re.sub(r"\b(NUMBEROF|sizeof)\s*\(\s*([\w.]+)\s*\)", lambda m: array_length(m.group(2), m.group(1)), expression)
+    for _ in range(8):
+        def macro(match):
+            name = match.group(0)
+            for source in (menu_text, header_text):
+                try:
+                    line = probe_source.macro_in(source, name, "the source")
+                except LookupError:
+                    continue
+                return f"({line.split(name, 1)[1].strip()})"
+            return name
+        text = re.sub(r"\b[A-Z_][A-Z0-9_]+\b", macro, text)
+    assert re.fullmatch(r"[\d\s()+\-*/]+", text), f"cannot resolve {expression!r}: {text!r}"
+    return eval(text)  # digits and arithmetic only, checked above
+
+
+def _grid_capacity_findings(menu_text, header_text):
+    capacity = _value("VIRTUAL_KEYBOARD_FIELD_LENGTH", menu_text, header_text)
+    wrappers = {name: probe_source.function_in(menu_text, name, MENU) for name in TEXT_FIELD_CALLS}
+    callers, over = [], []
+    for match in re.finditer(rf"\b({'|'.join(TEXT_FIELD_CALLS)})\s*\(", probe_source.mask(menu_text)):
+        line_start = menu_text.rfind("\n", 0, match.start()) + 1
+        if menu_text[line_start:match.start()].strip().startswith("static"):
+            continue  # a declaration or the definition
+        if any(match.start() > menu_text.find(body) and match.start() < menu_text.find(body) + len(body)
+               for body in wrappers.values()):
+            continue  # the wrappers pass their own maximum on
+        arguments = _arguments(menu_text, match.end() - 1)
+        for field, maximum in zip(*(_branches(argument) for argument in arguments[1:3])):
+            if len(_branches(arguments[1])) != len(_branches(arguments[2])):
+                raise AssertionError(f"unpaired field and maximum: {arguments[1:3]}")
+            callers.append(field)
+            if _value(maximum, menu_text, header_text) > capacity and field not in GRID_CAPACITY_ALLOWLIST:
+                over.append((field, maximum))
+    return capacity, callers, over
+
+
+def test_every_text_field_fits_the_letter_grid_or_is_allowlisted():
+    capacity, callers, over = _grid_capacity_findings(probe_source.read(MENU), probe_source.read(HEADER))
+    assert capacity == 31
+    assert len(callers) >= 10, callers
+    assert not over, over
+    assert set(GRID_CAPACITY_ALLOWLIST) <= set(callers), "stale allowlist entries"
+
+
+def test_grid_capacity_check_finds_a_field_past_the_grid():
+    menu_text = probe_source.mutated(probe_source.read(MENU), "#define PASSWORD_LENGTH VIRTUAL_KEYBOARD_FIELD_LENGTH",
+                                     "#define PASSWORD_LENGTH 32")
+    _, _, over = _grid_capacity_findings(menu_text, probe_source.read(HEADER))
+    assert ("multiplayer.game_password", "PASSWORD_LENGTH") in over, over
+    assert ('""', "PASSWORD_LENGTH") in over, over

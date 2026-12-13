@@ -107,7 +107,7 @@ enum
 	VIRTUAL_KEYBOARD_COLUMN_COUNT = 11,
 	FIRST_VIRTUAL_KEYBOARD_CAPTION_STRING_INDEX = 8,
 	NUMBER_OF_VIRTUAL_KEYBOARD_STRINGS = 11,
-	MAXIMUM_VIRTUAL_KEYBOARD_BUFFER_SIZE = 0x40,
+	MAXIMUM_VIRTUAL_KEYBOARD_BUFFER_SIZE = (VIRTUAL_KEYBOARD_FIELD_LENGTH + 1) * 2, /* port: 0x40, named in virtual_keyboard.h */
 	MAXIMUM_VIRTUAL_KEYBOARD_SAVED_TEXT_LENGTH = 0x20,
 	VIRTUAL_KEYBOARD_TAB_REPEAT_MILLISECONDS = 250,
 	FIRST_VIRTUAL_KEYBOARD_FORTUNE_STRING_INDEX = 11,
@@ -475,6 +475,18 @@ void virtual_keyboard_dispose(
 	virtual_keyboard_globals.time_of_last_event = 0;
 
 	event_manager_flush();
+
+	/* port: a menu text field the grid was editing is told it closed, so it
+	does not wait on a grid that is gone */
+	{
+		void (*canceled)(void) = virtual_keyboard_field_saved ? virtual_keyboard_field_canceled : NULL;
+
+		virtual_keyboard_field_caption = NULL;
+		virtual_keyboard_field_saved = NULL;
+		virtual_keyboard_field_canceled = NULL;
+		if (canceled)
+			canceled();
+	}
 
 	return;
 }

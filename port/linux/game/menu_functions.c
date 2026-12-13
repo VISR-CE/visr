@@ -2550,7 +2550,9 @@ longest password */
 #define FILTERS_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\join_game\\filters\\filters_screen"
 /* join by address: the DIRECT IP screen, opened from the server browser's X */
 #define DIRECT_IP_NAME "pc\\xbox\\main_menu\\multiplayer_type_select\\direct_ip\\direct_ip_screen"
-#define PASSWORD_LENGTH 32
+/* (the letter grid's longest text, so a password typed on a touch screen or a
+keyboard can be typed on a controller too) */
+#define PASSWORD_LENGTH VIRTUAL_KEYBOARD_FIELD_LENGTH
 /* the lobby's panel's lines (the gametype, the players, the countdown, the
 invite) */
 #define LOBBY_TEXT_LENGTH (ROW_TEXT_LENGTH * 4)
@@ -2758,7 +2760,10 @@ boolean ui_widget_port_text_editing(void)
 /* the letter grid's text while it edits the field (controller and mouse: text_field_start), and the field's caption */
 /* probe-region: text_field_grid_state */
 static boolean text_field_grid;
-static wchar_t text_field_wide[32];
+static wchar_t text_field_wide[VIRTUAL_KEYBOARD_FIELD_LENGTH + 1];
+/* (when the field's text was longer than the grid holds: the length the grid
+was given, so DONE on that text unedited keeps the whole of it) */
+static size_t text_field_grid_cut;
 static wchar_t text_field_caption_text[64];
 /* probe-region-end: text_field_grid_state */
 
@@ -2821,8 +2826,12 @@ static void text_field_grid_saved(wchar_t const *text)
 	for (length = 0; text[length] && length < sizeof(narrow) - 1; length++)
 		narrow[length] = text[length] >= L' ' && text[length] <= L'~' ? (char)text[length] : '?';
 	narrow[length] = 0;
-	text_field.text[0] = 0;
-	text_field_insert(narrow);
+	/* (a cut copy left as it was never replaces the whole text) */
+	if (!(text_field_grid_cut && length == text_field_grid_cut && !memcmp(narrow, text_field.text, length)))
+	{
+		text_field.text[0] = 0;
+		text_field_insert(narrow);
+	}
 	text_field_finish(TRUE);
 }
 
@@ -2870,10 +2879,16 @@ static void text_field_start(struct widget_instance *row, char const *text, shor
 		for (length = 0; text_field.text[length] && length < count - 1; length++)
 			text_field_wide[length] = (wchar_t)(unsigned char)text_field.text[length];
 		text_field_wide[length] = 0;
+		text_field_grid_cut = text_field.text[length] ? length : 0;
 		text_field_grid = TRUE;
+		/* (no grid to edit with: the field closes as it was, not left open
+		with nothing to type into it) */
 		if (!virtual_keyboard_launch_field(text_field_wide, (word)(count * sizeof(wchar_t)), text_field_caption(row),
 			text_field_grid_saved, text_field_grid_canceled))
+		{
 			text_field_grid = FALSE;
+			text_field_end(FALSE);
+		}
 	}
 }
 
