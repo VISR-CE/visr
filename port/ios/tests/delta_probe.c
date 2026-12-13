@@ -5,6 +5,7 @@
 #include "halo_network_join.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define INVITE_A "567f7f1ccc06b6e1f15ba7477f947f9e71d231a69db193503a02d1684e47269a"
@@ -34,6 +35,90 @@ static const char answer[] =
 static int parse(const char *text, struct delta_game *games, int maximum)
 {
 	return delta_parse_games(text, (int)strlen(text), games, maximum);
+}
+
+/* the roster is untrusted: entries out of range, nameless, or with names the list could not tell apart are left
+out, the count is bounded, and nothing malformed is read */
+static void roster_checks(void)
+{
+	static struct delta_game games[4];
+	char text[4096];
+	int length, index;
+
+	assert(parse("{\"games\":[{\"invite\":\"" INVITE_A "\",\"name\":\"g\",\"map\":\"m\",\"version\":29,"
+		"\"roster\":[{\"team\":-1,\"name\":\"  Chief  \"},{\"team\":16,\"name\":\"far\"},{\"team\":-2,\"name\":\"low\"},"
+		"{\"name\":\"no team\"},{\"team\":3},{\"team\":2,\"name\":\"\"},{\"team\":2,\"name\":\"a|b\"},"
+		"{\"team\":2,\"name\":\"a:b\"},{\"team\":15,\"name\":\"Caf\\u00e9\"},7,\"x\",[1],"
+		"{\"team\":1,\"name\":\"twelve chars+\",\"extra\":{\"y\":[]}}]}]}", games, 4) == 1);
+	assert(games[0].roster_known && games[0].roster_count == 4);
+	assert(games[0].roster[0].team == -1 && !strcmp(games[0].roster[0].name, "Chief"));
+	/* an entry with no team reads as no team (-1) */
+	assert(games[0].roster[1].team == -1 && !strcmp(games[0].roster[1].name, "no team"));
+	assert(games[0].roster[2].team == 15 && !strcmp(games[0].roster[2].name, "Caf?"));
+	assert(games[0].roster[3].team == 1 && strlen(games[0].roster[3].name) == DELTA_ROSTER_NAME_SIZE);
+
+	/* more than a game holds: the first DELTA_MAXIMUM_ROSTER are kept, the rest read and dropped */
+	length = snprintf(text, sizeof(text), "{\"games\":[{\"invite\":\"" INVITE_A "\",\"name\":\"g\",\"map\":\"m\","
+		"\"version\":29,\"roster\":[");
+	for (index = 0; index < 40; index++)
+		length += snprintf(text + length, sizeof(text) - (size_t)length, "%s{\"team\":%d,\"name\":\"p%d\"}",
+			index ? "," : "", index % 2, index);
+	snprintf(text + length, sizeof(text) - (size_t)length, "],\"players\":40}]}");
+	assert(parse(text, games, 4) == 1);
+	assert(games[0].roster_count == DELTA_MAXIMUM_ROSTER && games[0].players == 40);
+	assert(!strcmp(games[0].roster[DELTA_MAXIMUM_ROSTER - 1].name, "p15"));
+	/* cut off anywhere, it is never read: each prefix sits in a buffer of exactly its length, so a read past the
+	end is caught by the address sanitizer */
+	length = (int)strlen(text);
+	for (index = 0; index < length; index++)
+	{
+		char *prefix = malloc(index ? (size_t)index : 1);
+
+		assert(prefix);
+		memcpy(prefix, text, (size_t)index);
+		assert(delta_parse_games(prefix, index, games, 4) == -1);
+		free(prefix);
+	}
+	/* a roster that is not an array is skipped and the game kept, its roster unknown */
+	assert(parse("{\"games\":[{\"invite\":\"" INVITE_A "\",\"name\":\"g\",\"map\":\"m\",\"version\":29,"
+		"\"roster\":\"a:b\"}]}", games, 4) == 1 && !games[0].roster_known);
+	/* malformed inside it: the whole answer is refused */
+	assert(parse("{\"games\":[{\"roster\":[{\"name\":\"a\",}]}]}", games, 4) == -1);
+	assert(parse("{\"games\":[{\"roster\":[{\"name\":1 2}]}]}", games, 4) == -1);
+	assert(parse("{\"games\":[{\"roster\":[{]}]}", games, 4) == -1);
+	assert(parse("{\"games\":[{\"roster\":[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]}]}", games, 4) == -1);
+
+	/* fuzz: every byte of a roster answer replaced by each troublesome byte reads or is refused, never more */
+	{
+		static const char base[] = "{\"games\":[{\"invite\":\"" INVITE_A "\",\"name\":\"g\",\"map\":\"m\","
+			"\"version\":29,\"roster\":[{\"team\":1,\"name\":\"ab\"},{\"team\":-1,\"name\":\"\\u0041\"}]}]}";
+		static const char bytes[] = "[]{}\",:\\-0 \x01\x7f\xff";
+		char fuzzed[sizeof(base)];
+		unsigned at, which;
+
+		for (at = 0; at < sizeof(base) - 1; at++)
+			for (which = 0; which < sizeof(bytes) - 1; which++)
+			{
+				int count, player;
+
+				memcpy(fuzzed, base, sizeof(base));
+				fuzzed[at] = bytes[which];
+				count = delta_parse_games(fuzzed, (int)strlen(fuzzed), games, 4);
+				assert(count >= -1 && count <= 1);
+				if (count == 1)
+				{
+					assert(games[0].roster_count >= 0 && games[0].roster_count <= DELTA_MAXIMUM_ROSTER);
+					for (player = 0; player < games[0].roster_count; player++)
+					{
+						const char *name = games[0].roster[player].name;
+
+						assert(name[0] && strlen(name) <= DELTA_ROSTER_NAME_SIZE && !strpbrk(name, "|:"));
+						assert(games[0].roster[player].team >= -1 &&
+							games[0].roster[player].team <= DELTA_MAXIMUM_ROSTER_TEAM);
+					}
+				}
+			}
+	}
 }
 
 static void platform_and_tag_checks(void)
@@ -138,6 +223,13 @@ int main(void)
 	/* the map's family: the list's, else its map's @family suffix's, else none */
 	assert(!strcmp(games[0].family, "xbox") && !strcmp(games[1].family, "ce") && games[2].family[0] == 0);
 	assert(!strcmp(games[3].map, "wizard") && !strcmp(games[3].family, "pack"));
+	/* the roster: an empty one known (a broker game), a full one read, none at all unknown */
+	assert(games[0].roster_known && games[0].roster_count == 0);
+	assert(games[1].roster_known && games[1].roster_count == 2);
+	assert(games[1].roster[0].team == 0 && !strcmp(games[1].roster[0].name, "a"));
+	assert(games[1].roster[1].team == 1 && !strcmp(games[1].roster[1].name, "b"));
+	assert(!games[2].roster_known && !games[3].roster_known && games[3].roster_count == 0);
+	roster_checks();
 
 	/* no more than asked for */
 	assert(parse(answer, games, 2) == 2);
@@ -197,7 +289,7 @@ int main(void)
 	assert(delta_announce_form(form, sizeof(form), &announce) > 0);
 	assert(!strcmp(form, "invite=" INVITE_A "&name=Fun%20%26%20games%20%3D%20100%25&map=bloodgulch&engine=2&players=3"
 		"&maximum_players=16&open=1&version=38&teams=0&delta=0"
-		"&platform_key=1401008080800b00&arch=arm64&build=0.6.14%20%26%20test%3D1&capabilities=00000000"));
+		"&platform_key=1401008080800b00&arch=arm64&build=0.6.14%20%26%20test%3D1&capabilities=00000000&roster="));
 	{
 		struct delta_announce bad = announce;
 		int length = (int)strlen(form), size;
@@ -205,7 +297,36 @@ int main(void)
 		for (size = 0; size <= length; size++)
 			assert(delta_announce_form(form, size, &announce) == 0);
 		assert(delta_announce_form(form, length + 1, &announce) == length);
-		assert(!strstr(form, "machines=") && !strstr(form, "roster=") && !strstr(form, "profile=") && !strstr(form, "stats="));
+		/* the players' names and teams are sent, last; machines, profile and stats are not */
+		assert(!strstr(form, "machines=") && !strstr(form, "profile=") && !strstr(form, "stats="));
+		bad = announce;
+		bad.roster_count = 5;
+		bad.roster[0].team = 0; strcpy(bad.roster[0].name, "Chief");
+		bad.roster[1].team = -1; strcpy(bad.roster[1].name, "a & b");
+		bad.roster[2].team = 1; strcpy(bad.roster[2].name, "x|y");
+		bad.roster[3].team = 16; strcpy(bad.roster[3].name, "far");
+		bad.roster[4].team = 15; strcpy(bad.roster[4].name, "Cortana");
+		assert(delta_announce_form(form, sizeof(form), &bad) > 0);
+		assert(strstr(form, "&capabilities=00000000&roster=0%3AChief%7C-1%3Aa%20%26%20b%7C15%3ACortana") &&
+			strstr(form, "Cortana") + strlen("Cortana") == form + strlen(form));
+		bad.roster_count = 1000;
+		assert(delta_announce_form(form, sizeof(form), &bad) > 0);
+		bad.roster_count = -3;
+		assert(delta_announce_form(form, sizeof(form), &bad) > 0 && strstr(form, "&roster=") + 8 == form + strlen(form));
+		{
+			char big[2048];
+			struct delta_announce full = announce;
+
+			full.roster_count = DELTA_MAXIMUM_ROSTER;
+			for (index = 0; index < DELTA_MAXIMUM_ROSTER; index++)
+			{
+				full.roster[index].team = 15;
+				memset(full.roster[index].name, 'W', DELTA_ROSTER_NAME_SIZE);
+				full.roster[index].name[DELTA_ROSTER_NAME_SIZE] = 0;
+			}
+			assert(delta_announce_form(big, sizeof(big), &full) > 0);
+			assert(strstr(big, "15%3AWWWWWWWWWWW") && !strstr(strstr(big, "&roster="), "%7C%7C"));
+		}
 		assert(!delta_announce_form(NULL, sizeof(form), &announce));
 		assert(!delta_announce_form(form, sizeof(form), NULL));
 		memset(bad.build, 'A', sizeof(bad.build));

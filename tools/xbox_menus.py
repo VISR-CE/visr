@@ -2127,6 +2127,7 @@ def lobby_layout(root):
     # The roster's entries: no help box or side panel follows them, so they draw no focus on touch (focus=, D5).
     lobby_list.set('focus', 'entry')
     preview_screen, preview_list = screens[base + '/preview_screen'], screens[base + '/preview_list']
+    preview_list.set('focus', 'entry')
     lobby_bitmap(root, 'strip', g.K12_WIDTH, g.K12_STRIP_HEIGHT, (('strip', 0),))
     lobby_bitmap(root, 'team_panel', g.K12_TEAM_WIDTH, g.K12_PANEL_HEIGHT, (('team_panel', 0),))
     lobby_bitmap(root, 'ffa_panel', g.K12_WIDTH, g.K12_PANEL_HEIGHT, (('ffa_panel', 0),))
@@ -2143,13 +2144,25 @@ def lobby_layout(root):
     lobby_strip(root, lobby_list, base, 'lobby_', host=True)
     wide_map_pictures(root, lobby_list, base, 'xbox/lobby/', g.K12_PICTURE_X, g.K12_PICTURE_Y,
                       g.K12_PICTURE_WIDTH, g.K12_PICTURE_HEIGHT)
-    # the panels: clicking the other team's panel switches team (mouse and touch)
+    # the roster: panels, entry pools, tags and pointers, placed in the lobby and again in the pre-join lobby
+    # (preview_list), which lobby_roster_draw fills the same way
+    roster = []
+
+    def place(name, x=0, y=0):
+        roster.append((name, x, y))
+        child(lobby_list, name, x=x, y=y)
+
+    # the panels, shared with the pre-join lobby; the team switch (clicking the other team's panel, mouse and touch) is
+    # a separate bitmapless target over each panel in the lobby alone, for a game not yet joined has no team to switch
     for team, x, square in (('red', g.K12_RED_X, 'square_red'), ('blue', g.K12_BLUE_X, 'square_blue')):
         panel = base + f'/lobby_{team}_panel'
-        child(lobby_list, panel, x=x, y=g.K12_PANEL_TOP)
+        place(panel, x=x, y=g.K12_PANEL_TOP)
         element = widget(root, panel, width=g.K12_TEAM_WIDTH, height=g.K12_PANEL_HEIGHT,
                          bitmap='xbox/lobby/team_panel')
-        ET.SubElement(element, 'on', event='left_mouse', run='port lobby team ' + ('left' if team == 'red' else 'right'))
+        switch = base + f'/lobby_{team}_switch'
+        child(lobby_list, switch, x=x, y=g.K12_PANEL_TOP)
+        target = widget(root, switch, width=g.K12_TEAM_WIDTH, height=g.K12_PANEL_HEIGHT)
+        ET.SubElement(target, 'on', event='left_mouse', run='port lobby team ' + ('left' if team == 'red' else 'right'))
         square_top = (g.K12_HEADER_HEIGHT - g.K12_SQUARE) // 2
         child(element, base + f'/lobby_{team}_square', x=g.K12_SQUARE_INSET, y=square_top)
         widget(root, base + f'/lobby_{team}_square', width=g.K12_SQUARE, height=g.K12_SQUARE,
@@ -2158,7 +2171,7 @@ def lobby_layout(root):
         widget(root, base + f'/lobby_{team}_title', type='text', font=r'ui\large_ui',
                color=TEXT_WHITE, width=g.K12_TEAM_WIDTH - g.K12_TITLE_INSET - g.K12_RULE_INSET, height=g.K12_TITLE_HEIGHT)
     panel = base + '/lobby_ffa_panel'
-    child(lobby_list, panel, x=g.K12_LEFT, y=g.K12_PANEL_TOP)
+    place(panel, x=g.K12_LEFT, y=g.K12_PANEL_TOP)
     element = widget(root, panel, width=g.K12_WIDTH, height=g.K12_PANEL_HEIGHT, bitmap='xbox/lobby/ffa_panel')
     child(element, base + '/lobby_ffa_title', x=g.K12_SQUARE_INSET, y=(g.K12_HEADER_HEIGHT - g.K12_TITLE_HEIGHT) // 2)
     widget(root, base + '/lobby_ffa_title', type='text', font=r'ui\large_ui', color=TEXT_WHITE,
@@ -2169,7 +2182,7 @@ def lobby_layout(root):
     for entry_width, pool in g.k12_entry_pools():
         for index in range(pool):
             entry = base + f'/lobby_entry_{entry_width}_{index}'
-            child(lobby_list, entry, x=0, y=0)
+            place(entry)
             element = widget(root, entry, width=entry_width, height=g.K12_ENTRY_HEIGHT,
                              bitmap=f'xbox/lobby/entry_{entry_width}')
             for leaf, color in (('name', BLUE), ('mine', TEXT_WHITE)):
@@ -2179,14 +2192,14 @@ def lobby_layout(root):
     # tags: P1-P4 (this device's players, when it has several); pointers: one per side, beside the first own entry
     for index in range(g.K12_TAG_POOL):
         tag = base + f'/lobby_tag_{index}'
-        child(lobby_list, tag, x=0, y=0)
+        place(tag)
         element = widget(root, tag, width=g.K12_TAG_WIDTH, height=g.K12_TAG_HEIGHT, bitmap='xbox/lobby/tag')
         child(element, tag + '/label', x=0, y=g.K12_TAG_LABEL_Y)
         widget(root, tag + '/label', type='text', font=small, color=TEXT_WHITE, align='center',
                width=g.K12_TAG_WIDTH, height=g.K12_LINE_HEIGHT)
     for side in ('left', 'right'):
         pointer = base + f'/lobby_pointer_{side}'
-        child(lobby_list, pointer, x=0, y=0)
+        place(pointer)
         widget(root, pointer, width=g.K12_POINTER_WIDTH, height=g.K12_POINTER_HEIGHT,
                bitmap='xbox/lobby/pointer_' + side)
     # the invite sheet exists only on Apple builds (lobby_share), so other builds draw no INVITE pill
@@ -2194,10 +2207,12 @@ def lobby_layout(root):
                        ('b', 'back', 'LEAVE', {'run': 'port lobby leave'}),
                        ('a', 'global', 'START GAME', {'run': 'net game speed start'})])
 
-    # preview_screen: the strip alone, read only
+    # preview_screen (the pre-join lobby): the strip, read only, over the lobby's own roster
     lobby_strip(root, preview_list, base, 'preview_', host=False)
     for leaf in ('lobby_map_pic', 'replay_level_right_pic'):
         child(preview_list, base + '/' + leaf, x=g.K12_PICTURE_X, y=g.K12_PICTURE_Y)
+    for name, x, y in roster:
+        child(preview_list, name, x=x, y=y)
     bar(preview_screen, [('b', 'back', 'BACK', {'run': 'port lobby preview leave'}),
                          ('a', 'global', 'JOIN GAME', {'run': 'port lobby preview join'})])
 

@@ -206,6 +206,11 @@ one as it was): the game's server calls it as they change (calling it with
 the same again costs little) */
 void p2p_set_game_listing(const char *name, const char *map, const char *gametype, int engine_type, int open,
 	int in_progress, int has_teams);
+/* the hosted game's players by name and team (-1 without teams), for
+Delta's list's roster: the game's server calls it as players join and leave
+(the same again costs little); names are ASCII, at most
+P2P_LISTING_MAXIMUM_ROSTER are kept */
+void p2p_set_game_roster(int count, const int *teams, const char names[][12]);
 /* the server browser: while on, the public games are gathered (asked for
 when turned on; the lists then refresh themselves: the master's and the Delta list on their own periods, LAN games as
 they are heard) */
@@ -223,6 +228,17 @@ enum
 	P2P_LISTING_SIGNING_KEY_SIZE = 32,
 	P2P_LISTING_KEY_HASH_SIZE = 16,
 	P2P_LISTING_SEALED_TOKEN_SIZE = 56,
+	/* a game's players by name (Halo's names are 11 characters), at most a
+	game's 16 */
+	P2P_LISTING_ROSTER_NAME_SIZE = 11,
+	P2P_LISTING_MAXIMUM_ROSTER = 16,
+};
+
+struct p2p_roster_player
+{
+	/* -1 without teams */
+	signed char team;
+	char name[P2P_LISTING_ROSTER_NAME_SIZE + 1];
 };
 
 struct p2p_listing
@@ -257,6 +273,11 @@ struct p2p_listing
 	unsigned char key_hash[P2P_LISTING_KEY_HASH_SIZE];
 	unsigned char signing_key[P2P_LISTING_SIGNING_KEY_SIZE];
 	unsigned char sealed_token[P2P_LISTING_SEALED_TOKEN_SIZE];
+	/* who is playing, when the listing says: roster_known is 0 when it does
+	not (a broker listing, an older host), and 1 with roster_count players
+	(0 is an empty game) */
+	unsigned char roster_known, roster_count;
+	struct p2p_roster_player roster[P2P_LISTING_MAXIMUM_ROSTER];
 };
 /* The kind of host a listing came from, as far as its fields say. Unknown
 is a listing nothing reliably identifies; the browser leaves its row as it
