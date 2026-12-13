@@ -112,8 +112,8 @@ def test_every_lobby_draws_through_the_one_roster():
 
 
 def test_fake_prejoin_lobby_stays_a_development_fixture():
-    """The fake games' pre-join lobby (for screenshots) opens only in development builds with the fake list on, and
-    a fake never joins: it has no host behind it."""
+    """The fake games' pre-join lobby (for screenshots) opens only in development builds with the fake list on, a
+    fake never joins (it has no host behind it), and its names and rosters fit what a real listing can carry."""
     select = probe_source.body(MENU_FUNCTIONS, "lobby_browser_select")
     assert probe_source.calls_in_order(select, "config_boolean(\"debug.browser_fake_games\")",
                                        "host_development_hooks()", "prejoin_fake_open("), select
@@ -129,6 +129,12 @@ def test_fake_prejoin_lobby_stays_a_development_fixture():
         assert 0 < players <= 16, (name, players)
         for player in table.split("\"")[1::2]:
             assert 0 < len(player) <= 11, (name, player)
+    # the fake games' names fit Halo's 15-character server name, so screenshots never show a cut name
+    games = probe_source.block(MENU_FUNCTIONS, "fakes[] =")
+    names = [row.split("\"")[1] for row in games.splitlines() if row.strip().startswith("{ \"")]
+    assert len(names) > 10, names
+    for game in names:
+        assert 0 < len(game) <= 15, game
 
 
 def test_one_opener_for_the_prejoin_lobby():
