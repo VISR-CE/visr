@@ -281,6 +281,10 @@ static unsigned long file_get_eof(const struct file_reference *file)
 /* ---- the desktop builds' writer (posix_replace_file, the real one): the test renames its calls to these, so
 each call that changes the disk is a step as well */
 
+/* the writer's own temporary file, beside its target: every target is under the folder pytest made for the run
+   (tmp_path, removed by pytest), so this makes no folder or file of the test's own (test_harness_tmp_clean.py) */
+static int (*const writer_mkstemp)(char *) = mkstemp;
+
 static int fault_mkstemp(char *template)
 {
 	if (step(0) == STEP_FAIL)
@@ -288,7 +292,7 @@ static int fault_mkstemp(char *template)
 		errno = EACCES;
 		return -1;
 	}
-	return mkstemp(template);
+	return writer_mkstemp(template);
 }
 
 static ssize_t fault_write(int descriptor, const void *buffer, size_t count)
