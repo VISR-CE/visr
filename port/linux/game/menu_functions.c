@@ -4011,6 +4011,18 @@ static short lobby_browser_valid_games(struct p2p_listing *games, short count)
 	return written;
 }
 
+/* (ui_widget_event_handler_functions.c's main menu) whether an internet join
+the player asked for still waits on its host's game (an invite, a join code,
+a browser JOIN GAME): the host it joins keeps its tunnel when the other games
+the player left close theirs */
+boolean menu_internet_join_waiting(void)
+{
+	int code_status = p2p_join_code_status();
+
+	return multiplayer.invite_pending || multiplayer.invite_jump || lobby_browser.joining ||
+		code_status == P2P_CODE_LOOKING || code_status == P2P_CODE_FOUND || code_status == P2P_CODE_REACHED;
+}
+
 /* A development build lists one extra marked game when debug.browser_fake_big is set, so the join warning can be
 screenshot without a real host (set HALO_NET_PLAYER_CAPACITY below 16 as well). Compiled out of App Store packages. */
 static short lobby_browser_games_read(struct p2p_listing *games)
