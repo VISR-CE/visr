@@ -411,7 +411,7 @@ boolean game_state_save_to_persistent_storage(
 	if (player_spawn_count==1)
 	{
 		/* port: reject unusable storage before changing the live game. */
-		void *storage = game_state_open_persistent_storage(NULL);
+		void *storage = game_state_open_persistent_storage_for_save();
 		if (storage == INVALID_HANDLE_VALUE)
 			return FALSE;
 

@@ -132,6 +132,10 @@ boolean game_state_read_header_from_persistent_storage(
 closed by game_state_write_to_persistent_storage, including on write failure. */
 void *game_state_open_persistent_storage(
 	const char *directory);
+/* port: as above, for Save and Quit: a saved game of another size is moved
+aside as "savegame.bin.old" and a new one created in its place. */
+void *game_state_open_persistent_storage_for_save(
+	void);
 boolean game_state_write_to_persistent_storage(
 	void *storage,
 	void *buffer,

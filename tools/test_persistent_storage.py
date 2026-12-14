@@ -21,8 +21,12 @@ def probe(tmp_path_factory):
     state = (source_root / "source/saved games/game_state.c").read_text()
     ui = (source_root / "source/interface/ui_widget_event_handler_functions.c").read_text()
     persist = (source_root / "port/linux/game/saved_game_persist.c").read_text()
+    # (Save and Quit's opener, which moves a saved game of another size aside, where the source has one)
+    openers = ["move_persistent_storage_aside", "open_persistent_storage",
+               "game_state_open_persistent_storage", "game_state_open_persistent_storage_for_save"]
     functions = "\n".join([
-        probe_source.function_in(storage, "game_state_open_persistent_storage"),
+        *(probe_source.function_in(storage, name) for name in openers
+          if probe_source.defined_in(storage, name)),
         probe_source.function_in(persist, "saved_game_persist_allowed"),
         probe_source.function_in(state, "game_state_save_to_persistent_storage"),
         probe_source.function_in(ui, "pause_game_quit_to_main_menu"),
@@ -103,7 +107,7 @@ def test_new_file_initialization_failure_closes_without_deletion(probe, tmp_path
     assert message
 
 
-@pytest.mark.parametrize("fault", ["none", "size", "denied"])
+@pytest.mark.parametrize("fault", ["size", "denied", "move"])
 def test_save_quit_preflight_failure_keeps_session(probe, tmp_path, fault):
     path = tmp_path / "savegame.bin"
     original = b"old incompatible save"
@@ -114,6 +118,23 @@ def test_save_quit_preflight_failure_keeps_session(probe, tmp_path, fault):
     assert result["dialogs"] == result["paused"] == "1"
     assert result["live"] == "0"
     assert path.read_bytes() == original
+    assert not (tmp_path / "savegame.bin.old").exists()
+
+
+@pytest.mark.parametrize("earlier", [None, b"an earlier set-aside save"])
+@pytest.mark.parametrize("size", [0, 31, SIZE - 1, SIZE + 1])
+def test_save_quit_moves_a_save_of_another_size_aside(probe, tmp_path, size, earlier):
+    """Save and Quit keeps a saved game of another layout as savegame.bin.old (one per slot) and saves."""
+    path = tmp_path / "savegame.bin"
+    original = bytes((i % 251) + 1 for i in range(size))
+    path.write_bytes(original)
+    if earlier is not None:
+        (tmp_path / "savegame.bin.old").write_bytes(earlier)
+    result, _ = run(probe, tmp_path, mode="quit")
+    assert result["ok"] == result["notes"] == result["reverts"] == result["menus"] == result["host_writes"] == "1"
+    assert result["dialogs"] == result["live"] == "0"
+    assert path.read_bytes() == b"c" * SIZE
+    assert (tmp_path / "savegame.bin.old").read_bytes() == original
 
 
 @pytest.mark.parametrize("exists", [False, True])
