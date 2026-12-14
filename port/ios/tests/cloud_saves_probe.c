@@ -70,7 +70,7 @@ static struct
 	int lose_reply;                    /* the next save is done but answers "retry" */
 	int full;                          /* no room for a new record or for files; a mark on a record still goes */
 	const char *unreadable;            /* records whose name begins so cannot be fetched now */
-	int saves, fetches;
+	int saves, fetches, lists;
 	void (*before_save)(void);         /* run once, before the next save is looked at */
 	/* every file the cloud was ever given: name and hash */
 	char seen[1024][CLOUD_NAME_SIZE + CLOUD_HASH_SIZE];
@@ -167,6 +167,7 @@ static enum cloud_status fake_list(void *context, struct cloud_record **records,
 	int i;
 
 	(void)context;
+	cloud.lists++;
 	if (cloud_fails(OP_LIST, &status))
 		return status;
 	if (cloud.zone_deleted)
@@ -1393,6 +1394,42 @@ static void test_no_network_and_no_account(void)
 	CHECK(launch(&b) == CLOUD_STATE_PENDING && file_variation(&b, SLOT, "blam.sav") == 1);
 	CHECK(launch(&b) == CLOUD_STATE_IDLE && file_variation(&b, SLOT, "blam.sav") == 3);
 	device_end(&a); device_end(&b);
+}
+
+/* Cloud saves start on, so a device that has never synced, and whose player is not signed in to iCloud, runs
+   the launch pass: it stops at the account check, before asking iCloud for anything, and leaves no trace that
+   would turn the first real sync into anything but a first sync. */
+static void test_fresh_device_without_account(void)
+{
+	struct device cloud_device, fresh;
+	struct cloud_notice notice;
+	char line[1024];
+	FILE *state;
+
+	cloud_reset();
+	device_make(&cloud_device, "iPhone");
+	put_profile(&cloud_device, SLOT, "Chief", 5, 1, 50);
+	CHECK(launch(&cloud_device) == CLOUD_STATE_IDLE);
+	device_make(&fresh, "Apple TV");
+	put_profile(&fresh, SLOT, "Chief", 3, 2, 10);
+	cloud.account[0] = 0;
+	cloud.saves = cloud.fetches = cloud.lists = 0;
+	CHECK(launch(&fresh) == CLOUD_STATE_NO_ACCOUNT && running(&fresh) == CLOUD_STATE_NO_ACCOUNT);
+	CHECK(launch(&fresh) == CLOUD_STATE_NO_ACCOUNT);
+	CHECK(cloud.lists == 0 && cloud.saves == 0 && cloud.fetches == 0);
+	CHECK(file_variation(&fresh, SLOT, "blam.sav") == 2 && !notices(&fresh, NULL));
+	CHECK(cloud_engine_synced_slots(fresh.engine) == 0);
+	state = fopen(fresh.state_path, "r");
+	CHECK(state != NULL);
+	while (fgets(line, sizeof(line), state))
+		CHECK(strncmp(line, "base\t", 5) != 0);
+	fclose(state);
+	/* signed in: the first sync, with saves on both sides and no base, keeps the further one and the other as a copy */
+	strcpy(cloud.account, "person-one");
+	CHECK(launch(&fresh) == CLOUD_STATE_IDLE && cloud.lists > 0);
+	CHECK(same_file(&fresh, &cloud_device, SLOT, "blam.sav") && cloud_copies("slot-" SLOT) == 1);
+	CHECK(notices(&fresh, &notice) == 1 && notice.kind == CLOUD_NOTICE_CONFLICT && !notice.kept_local);
+	device_end(&cloud_device); device_end(&fresh);
 }
 
 static void test_storage_full(void)
@@ -2825,6 +2862,7 @@ int main(int argc, char **argv)
 		{ "conflict, the cloud further along", test_conflict_cloud_wins },
 		{ "conflict found while the game runs", test_conflict_found_while_running },
 		{ "the same name on two devices", test_same_name_on_two_devices },
+		{ "a fresh device without an iCloud account", test_fresh_device_without_account },
 		{ "first opt-in, this device further along", test_first_opt_in_local_wins },
 		{ "first opt-in, the cloud further along", test_first_opt_in_cloud_wins },
 		{ "identical without a base", test_identical_without_base },
