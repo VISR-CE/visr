@@ -53,7 +53,7 @@ Dispatch with `mode=validate`, the exact reviewed `source_sha`, and the selected
 
 Download the `release-provenance` artifact. It contains `release-probe.json` and `ios/halo_guest.elf` for independent guest load-segment audits, and `ios/embedded/guest-symbols.txt`, which names the guest frames of the release's crash reports (`tools/guest_symbolicate.py`; the app carries the same table). These validation files are not attached to releases or uploaded to TestFlight. Its JSON records the source SHA, timestamp, workflow run and attempt, exact Xcode/SDKs, actual guest compiler version, profile hashes, compile-command hash, and embedded guest identity for each platform. Checks inspect the generated guest compile command, full LTO stage, resolved host compiler flags, tester/routes definitions, and actual app guest segments. Host PGO fallback is an error. Both platforms must embed the same guest.
 
-Configure `RELEASE_BUILD_POLICY` as a JSON object with the required fields below. For new policies, you may add the optional `benchmark_upload`, `shader_upload` and `cloud_saves` fields. Older policies that omit them keep those features off.
+Configure `RELEASE_BUILD_POLICY` as a JSON object with the required fields below. For new policies, you may add the optional `benchmark_upload`, `shader_upload` and `cloud_saves` fields. Older policies that omit `benchmark_upload` or `shader_upload` keep those features off; an omitted `cloud_saves` means `on`, so every release includes iCloud saves unless the policy sets it to `off`.
 
 | Field | Reviewed value |
 | --- | --- |
@@ -70,7 +70,7 @@ Configure `RELEASE_BUILD_POLICY` as a JSON object with the required fields below
 | `recording_feed_sha256` | SHA-256 of the exact envelope reviewed for this release |
 | `benchmark_upload` | Optional string, either `on` or `off`; omitted means `off` |
 | `shader_upload` | Optional string, either `on` or `off`; omitted means `off` |
-| `cloud_saves` | Optional string, either `on` or `off`; omitted means `off` |
+| `cloud_saves` | Optional string, either `on` or `off`; omitted means `on` |
 | `recording_feed_required` | Optional string, either `on` or `off`; omitted means `on`. With `off`, omit `recording_feed_sha256`: release validation skips the recording feed's envelope pin and guest compatibility check, and the summary receives no catalog facts. `recording_feed_url` stays required and is still built into the app, so recordings published later reach installed builds |
 
 New releases also require `guest_source_date_epoch`. The immutable manifest records this separately from the actual source commit timestamp and build number. Only Apple guest compile/LTO commands receive the pinned reproducibility epoch, so Ninja detects an epoch change and rebuilds stale bitcode. Host builds retain the actual source epoch. A data-only main commit can therefore preserve an already qualified guest, but the successor validation must still prove its actual ELF, compiler and profile hashes. The optional workflow `guest_source_date_epoch` input is accepted only in unsigned `validate` mode to test a candidate without changing production policy. Release preflight requires report and policy epochs to agree. Old immutable manifests lacking both the guest field and policy pin use their own recorded source epoch; ambient time never replaces it.

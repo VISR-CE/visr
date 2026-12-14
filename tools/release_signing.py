@@ -177,7 +177,8 @@ def install(folder: Path) -> None:
                       or validation.shader_upload_enabled(policy))
     saves_enabled = validation.cloud_saves_enabled(policy)
     cloud = cloud_definitions(
-        os.environ["APPLE_BUNDLE_ID"], saves_enabled, None, upload_enabled
+        os.environ["APPLE_BUNDLE_ID"], saves_enabled,
+        validation.CLOUD_CONTAINER if saves_enabled else None, upload_enabled
     )
     container_identifier = next(
         (

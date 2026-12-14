@@ -159,7 +159,7 @@ def test_mac_probe_build_is_ad_hoc_native_without_feeds() -> None:
 def test_mac_evidence_has_no_benchmark_upload_whatever_the_policy() -> None:
     policy = {"guest_sha256": "a", "guest_compiler_version": "b", "guest_profile_sha256": "c",
               "host_profile_sha256": "d", "benchmark_upload": "on"}
-    evidence = {name: policy[name] for name in list(policy)[:4]}
+    evidence = {**{name: policy[name] for name in list(policy)[:4]}, "cloud_saves": "on"}
     validation.compare_evidence({**evidence, "benchmark_upload": "off"}, policy, platform="macos")
     with pytest.raises(ValueError, match="benchmark-upload"):
         validation.compare_evidence({**evidence, "benchmark_upload": "off"}, policy, platform="ios")

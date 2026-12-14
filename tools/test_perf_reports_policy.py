@@ -62,6 +62,7 @@ def test_native_perf_build_supports_signed_shipping_and_unsigned_validation():
 
 def test_perf_evidence_cannot_silently_differ_from_policy():
     pins = {name: "value" for name in ("guest_sha256", "guest_compiler_version", "guest_profile_sha256", "host_profile_sha256")}
+    pins["cloud_saves"] = "on"
     with pytest.raises(ValueError, match="perf-reports"):
         validation.compare_evidence(pins, {**pins, "perf_reports": "on"})
     validation.compare_evidence({**pins, "perf_reports": "on"}, {**pins, "perf_reports": "on"})
@@ -90,10 +91,22 @@ def test_shipping_commands_include_independent_perf_policy(target, monkeypatch, 
     assert "--benchmark-upload" not in enabled
 
 
+@pytest.mark.parametrize("target", ["ios", "tvos", "visionos", "macos"])
+def test_every_platform_builds_cloud_saves_from_the_one_policy(target, monkeypatch, tmp_path):
+    monkeypatch.setenv("APPLE_TEAM_ID", "TEAM")
+    monkeypatch.setenv("APPLE_BUNDLE_ID", "org.example.visr")
+    manifest = {"version": "1.0", "build_number": "1"}
+    default = release.platform_build_command(target, manifest, policy(), "profile", tmp_path)
+    opted_out = release.platform_build_command(target, manifest, {**policy(), "cloud_saves": "off"}, "profile", tmp_path)
+    assert "cloud_saves" not in policy()
+    assert "--cloud-saves" in default
+    assert "--cloud-saves" not in opted_out
+
+
 def test_cloud_saves_summary_pins_how_to_turn_it_on():
     summary = "- Try AirPlay."
-    assert release.cloud_saves_summary(summary, {}) == summary
     assert release.cloud_saves_summary(summary, {"cloud_saves": "off"}) == summary
+    assert release.cloud_saves_summary(summary, {}).endswith(release.CLOUD_SAVES_NOTE)
     enabled = release.cloud_saves_summary(summary, {"cloud_saves": "on"})
     assert enabled.startswith(summary) and enabled.endswith(release.CLOUD_SAVES_NOTE)
     assert release.cloud_saves_summary(enabled, {"cloud_saves": "on"}) == enabled

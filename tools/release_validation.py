@@ -222,9 +222,16 @@ def load_policy(value: str) -> dict[str, Any]:
     return policy
 
 
+# iCloud saves are on by default on every platform, so a release policy that omits
+# `cloud_saves` builds them in; only an explicit "off" leaves them out.
+CLOUD_SAVES_POLICY_DEFAULT = "on"
+# the project's CloudKit container, which every release build with iCloud saves uses
+CLOUD_CONTAINER = "iCloud.org.steverice.visr"
+
+
 def cloud_saves_enabled(policy: dict[str, str]) -> bool:
-    """Legacy release policies keep cloud saves disabled."""
-    return policy.get("cloud_saves", "off") == "on"
+    """The one reading of a release policy's `cloud_saves` field, for every platform."""
+    return policy.get("cloud_saves", CLOUD_SAVES_POLICY_DEFAULT) == "on"
 
 
 def benchmark_upload_enabled(policy: dict[str, str]) -> bool:
@@ -298,7 +305,7 @@ def build_command(
             # a CloudKit build cannot be signed ad hoc, and the probe is never signed
             *(["--shader-upload"] if shader_upload else []),
             *(["--perf-reports"] if perf_reports else []),
-            *(["--cloud-saves", "--cloud-container", "iCloud.org.steverice.visr"] if cloud_saves else []),
+            *(["--cloud-saves", "--cloud-container", CLOUD_CONTAINER] if cloud_saves else []),
             *(["--unsigned"] if shader_upload or perf_reports or cloud_saves else []),
             "--jobs",
             "3",
@@ -326,7 +333,7 @@ def build_command(
         *(["--benchmark-upload"] if benchmark_upload else []),
         *(["--shader-upload"] if shader_upload else []),
         *(["--perf-reports"] if perf_reports else []),
-        *(["--cloud-saves", "--cloud-container", "iCloud.org.steverice.visr"] if cloud_saves else []),
+        *(["--cloud-saves", "--cloud-container", CLOUD_CONTAINER] if cloud_saves else []),
         "--jobs",
         "3",
         *([f"--{target}"] if target != "ios" else []),
@@ -462,7 +469,7 @@ def inspect_build(
         raise ValueError("Release perf-reports build differs from the reviewed policy")
     if (benchmark_upload or shader_upload or perf_reports or cloud_saves) and signed_app:
         verify_benchmark_upload_entitlements(
-            signed_app_entitlements(app), "iCloud.org.steverice.visr", archive=True, push=not mac
+            signed_app_entitlements(app), CLOUD_CONTAINER, archive=True, push=not mac
         )
     return {
         **({FIELD: next(iter(epochs))} if epochs else {}),
@@ -531,7 +538,7 @@ def verify_benchmark_upload_entitlements(
 
 
 def verify_exported_ipa(
-    package: Path, container_identifier: str = "iCloud.org.steverice.visr"
+    package: Path, container_identifier: str = CLOUD_CONTAINER
 ) -> None:
     archives = sorted(package.glob("*.ipa"))
     if len(archives) != 1:
@@ -564,7 +571,7 @@ def verify_exported_ipa(
 
 
 def verify_exported_pkg(
-    package: Path, cloudkit: bool = False, container_identifier: str = "iCloud.org.steverice.visr"
+    package: Path, cloudkit: bool = False, container_identifier: str = CLOUD_CONTAINER
 ) -> None:
     """A Mac App Store export is one installer package, signed by the installer certificate. With a CloudKit
     feature in the build, the packaged app must also select the container's Production environment."""
@@ -633,7 +640,7 @@ def compare_evidence(
     ):
         if evidence[name] != policy[name]:
             raise ValueError(f"Actual build differs from reviewed policy: {name}")
-    if evidence.get("cloud_saves", "off") != policy.get("cloud_saves", "off"):
+    if evidence.get("cloud_saves", "off") != ("on" if cloud_saves_enabled(policy) else "off"):
         raise ValueError("Actual cloud-saves build differs from reviewed policy")
     # The native Mac app has no benchmark upload yet; its evidence must say so whatever the policy asks of iOS.
     expected_upload = "off" if platform == "macos" else policy.get("benchmark_upload", "off")

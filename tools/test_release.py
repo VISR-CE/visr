@@ -1101,16 +1101,18 @@ def test_prepare_bootstrap_generates_one_version_and_pushes_only_the_tag(
     assert manifest["source_sha"] == source
     assert manifest["bootstrap_since"] == baseline
     assert manifest["notes_sha256"] == hashlib.sha256(notes.encode()).hexdigest()
-    assert manifest["testflight_summary"] == summary
+    # a policy that leaves `cloud_saves` out builds iCloud saves in, so the summary says how to turn them off
+    shipped_summary = summary + "\n\n" + release.CLOUD_SAVES_NOTE
+    assert manifest["testflight_summary"] == shipped_summary
     assert (
         manifest["testflight_summary_sha256"]
-        == hashlib.sha256(summary.encode()).hexdigest()
+        == hashlib.sha256(shipped_summary.encode()).hexdigest()
     )
     assert manifest["testflight_summary_model"] == "claude-sonnet-5-5"
     assert summary_requests == [
         ("0.1.3", generated_notes, False, recording_summary_context())
     ]
-    assert release.testflight_summary_for_release(notes, manifest) == summary
+    assert release.testflight_summary_for_release(notes, manifest) == shipped_summary
     pushes = [call for call in calls if call[:2] == ("git", "push")]
     assert pushes == [("git", "push", "origin", "refs/tags/visr-v0.1.3")]
     assert manifest["source_branch"] == "main"
@@ -1869,6 +1871,8 @@ def test_signing_installs_only_selected_existing_material_and_cleans_it(
     for key, value in {
         "APPLE_TEAM_ID": "TESTTEAM",
         "APPLE_BUNDLE_ID": "example.app",
+        # this fixture's profile has no CloudKit, so the policy opts out of the default-on iCloud saves
+        "RELEASE_BUILD_POLICY": json.dumps({**policy(), "cloud_saves": "off"}),
         "APPLE_DISTRIBUTION_P12_BASE64": base64.b64encode(b"fixture-p12").decode(),
         "APPLE_DISTRIBUTION_P12_PASSWORD": "fixture-password",
         "RELEASE_PLATFORMS": "ios",
@@ -2094,11 +2098,11 @@ def test_benchmark_upload_release_argument_defaults_off_and_is_policy_pinned():
 
 
 def test_cloud_saves_release_arguments_are_policy_pinned():
-    assert release.cloud_saves_arguments(policy()) == []
+    enabled = ["--cloud-saves", "--cloud-container", "iCloud.org.steverice.visr"]
+    # iCloud saves are on by default, so a policy without the key builds them in.
+    assert release.cloud_saves_arguments(policy()) == enabled
     assert release.cloud_saves_arguments({**policy(), "cloud_saves": "off"}) == []
-    assert release.cloud_saves_arguments({**policy(), "cloud_saves": "on"}) == [
-        "--cloud-saves", "--cloud-container", "iCloud.org.steverice.visr"
-    ]
+    assert release.cloud_saves_arguments({**policy(), "cloud_saves": "on"}) == enabled
 
 
 def test_releases_before_one_are_prereleases_and_never_latest() -> None:

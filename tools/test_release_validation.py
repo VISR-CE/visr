@@ -1169,8 +1169,12 @@ def test_release_workflow_selects_xcode_by_build_in_every_xcode_job() -> None:
     )
 
 
-def test_cloud_saves_policy_is_explicit_and_defaults_off():
-    assert not validation.cloud_saves_enabled(policy())
+def test_cloud_saves_policy_defaults_on_and_off_opts_out():
+    assert validation.cloud_saves_enabled(policy())
+    assert not validation.cloud_saves_enabled({**policy(), "cloud_saves": "off"})
+    validation.compare_evidence({**policy(), "cloud_saves": "on"}, policy())
+    with pytest.raises(ValueError, match="cloud-saves"):
+        validation.compare_evidence({**policy(), "cloud_saves": "off"}, policy())
     enabled = {**policy(), "cloud_saves": "on"}
     assert validation.load_policy(json.dumps(enabled)) == enabled
     assert validation.cloud_saves_enabled(enabled)
@@ -1182,7 +1186,7 @@ def test_cloud_saves_policy_is_explicit_and_defaults_off():
     assert "--cloud-saves" in command
     assert command[command.index("--cloud-container") + 1] == "iCloud.org.steverice.visr"
     with pytest.raises(ValueError, match="cloud-saves"):
-        validation.compare_evidence({**policy(), "cloud_saves": "on"}, policy())
+        validation.compare_evidence({**policy(), "cloud_saves": "on"}, {**policy(), "cloud_saves": "off"})
 
 
 def test_source_guard_accepts_main_history_and_release_branches(tmp_path: Path) -> None:

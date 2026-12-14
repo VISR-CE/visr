@@ -108,7 +108,7 @@ def cloud_saves_arguments(policy: dict[str, str]) -> list[str]:
         from . import release_validation as validation
     else:
         import release_validation as validation
-    return (["--cloud-saves", "--cloud-container", "iCloud.org.steverice.visr"]
+    return (["--cloud-saves", "--cloud-container", validation.CLOUD_CONTAINER]
             if validation.cloud_saves_enabled(policy) else [])
 
 
@@ -567,7 +567,11 @@ def shader_upload_summary(summary: str, policy: dict[str, str]) -> str:
 
 def cloud_saves_summary(summary: str, policy: dict[str, str]) -> str:
     """Pin the iCloud Saves note into the reviewed What to Test text."""
-    if policy.get("cloud_saves", "off") == "on" and CLOUD_SAVES_NOTE not in summary:
+    if __package__:
+        from . import release_validation as validation
+    else:
+        import release_validation as validation
+    if validation.cloud_saves_enabled(policy) and CLOUD_SAVES_NOTE not in summary:
         summary = summary.rstrip() + "\n\n" + CLOUD_SAVES_NOTE
     return validate_testflight_summary(summary)
 

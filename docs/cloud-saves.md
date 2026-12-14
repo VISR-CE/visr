@@ -64,7 +64,7 @@ python3 tools/ios_build.py --team YOUR_TEAM_ID --bundle-id com.yourname.visr \
 - Development-signed builds use the container's Development environment, where CloudKit creates the record type the first time a save is uploaded. An App Store distribution build uses Production, which needs the schema deployed once from the CloudKit Console.
 - CloudKit may answer "Invalid bundle ID for container" for a while after the capability is first enabled.
 
-Release builds include support only when the reviewed `RELEASE_BUILD_POLICY` sets `cloud_saves` to `on`; an absent key means `off`. The player setting is then on unless the player turns it off. Release signing checks that the existing profile allows CloudKit and `iCloud.org.steverice.visr`; mobile profiles also need production push entitlements. See [Releasing](releasing.md).
+Release builds include support unless the reviewed `RELEASE_BUILD_POLICY` sets `cloud_saves` to `off`; an absent key means `on`. The player setting is then on unless the player turns it off. Release signing checks that the existing profile allows CloudKit and `iCloud.org.steverice.visr`; mobile profiles also need production push entitlements. See [Releasing](releasing.md).
 
 The native AppKit target accepts `--cloud-saves`; `--unsigned` can compile it without account access, but that output cannot sync without a valid signature and embedded profile. Its App Store packaging is handled separately from the mobile release commands.
 
