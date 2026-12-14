@@ -68,6 +68,11 @@ network version 42 and later; local games and replays keep the original
 simulation */
 boolean network_game_shared_sim_fixes(
 	void);
+/* port: whether the game advertises network version 45 with the join-features
+flag (Enemy Vehicle Entry), which this build cannot join */
+boolean network_game_client_advertised_game_needs_enemy_vehicle_entry(
+	struct network_game_client *client,
+	struct network_advertised_game const *game);
 /* port: whether its version, netcode, and game kind can be joined; tell
 displays the refusal reason. */
 boolean network_game_client_advertised_game_compatible(

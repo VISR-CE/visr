@@ -78,7 +78,9 @@ static struct network_message *create_network_game_message(int type, struct mess
 }
 static void network_game_server_send_message_to_client_machine(void *s, void *m, struct network_message *p) { assert(p==&packet); sent++; }
 static void network_game_server_drop_client_machine(void *s, void *m) { dropped++; }
-static char const *halo_network_rejection_message(word code) { return NULL; }
+static int network_game_client_join_advertised = 1;
+static unsigned char network_game_client_join_flags = 0;
+static char const *halo_network_join_refusal_message(word code, int advertised, unsigned flags) { (void)advertised; (void)flags; return NULL; }
 static void platform_show_message(char const *title, char const *message) { assert(0); }
 static void display_error_text_when_main_menu_loaded(wchar_t const *text) { wcscpy(dialog,text); }
 static void display_error_when_main_menu_loaded(int code) { standard_error=code; }

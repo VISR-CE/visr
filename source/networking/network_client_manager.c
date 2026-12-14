@@ -834,6 +834,11 @@ static struct
 when it hosts, or has joined nothing): what the host sends and takes
 (halo_network_version.h) */
 static unsigned int network_game_client_host_version = HALO_PORT_NETWORK_VERSION;
+/* port: what the joined game advertised, for naming a host's refusal
+(halo_network_join_refusal_message): whether there was an advertisement to read
+(the host's local join counts as one), and its flags byte */
+static boolean network_game_client_join_advertised = TRUE;
+static byte network_game_client_join_flags = 0;
 
 unsigned int network_game_host_version(
 	void)
@@ -2212,6 +2217,8 @@ boolean network_game_client_initiate_join_game(
 		network_game_client_host_version = halo_network_version_of_joined_game(advertised,
 			advertised ? network_game_client_advertised_versions[game_index].version : 0,
 			global_network_game_server_get() != NULL, network_game_client_host_version);
+		network_game_client_join_advertised = advertised || global_network_game_server_get() != NULL;
+		network_game_client_join_flags = advertised ? network_game_client_advertised_versions[game_index].flags : 0;
 		/* port: Delta starts only after this legacy join supplies a machine index. */
 		delta_peer_game_join(address->address.long_words[0], address->port,
 			advertised && network_game_client_advertised_versions[game_index].delta_major != 0);
@@ -2465,7 +2472,8 @@ void network_game_client_rejected_by_game(
 	word rejection_code)
 {
 	const char *reason = "<unknown>";
-	char const *message = halo_network_rejection_message(rejection_code);
+	char const *message = halo_network_join_refusal_message(rejection_code,
+		network_game_client_join_advertised, network_game_client_join_flags);
 
 	match_assert(
 		"c:\\halo\\SOURCE\\networking\\network_client_manager.c",
@@ -3369,6 +3377,17 @@ boolean network_game_client_advertised_game_compatible(
 	theirs = network_game_client_advertised_versions[game_index].version;
 	distributed = (network_game_client_advertised_versions[game_index].flags &
 		HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG) != 0;
+	/* port: a capability named by the join features flag, checked before the
+	number so no signed row can make the game joinable */
+	if (halo_network_needs_enemy_vehicle_entry(theirs, network_game_client_advertised_versions[game_index].flags))
+	{
+		if (tell)
+		{
+			network_event("not joining a host of network version %u: it needs Enemy Vehicle Entry", theirs);
+			platform_show_message("VISR: cannot join this game", HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE);
+		}
+		return FALSE;
+	}
 	if (halo_network_version_joinable(ours, theirs) && distributed)
 	{
 		char const *reason = halo_network_kind_reason(network_game_client_advertised_versions[game_index].kind);
@@ -3458,6 +3477,19 @@ boolean network_game_client_advertised_game_in_progress(
 
 	return game_index >= 0 && game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES &&
 		(network_game_client_advertised_versions[game_index].flags & HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG) != 0;
+}
+
+/* port: whether the advertised game needs Enemy Vehicle Entry
+(halo_network_needs_enemy_vehicle_entry), which this build does not join */
+boolean network_game_client_advertised_game_needs_enemy_vehicle_entry(
+	struct network_game_client *client,
+	struct network_advertised_game const *game)
+{
+	long game_index = client ? game - client->available_games : NONE;
+
+	return game_index >= 0 && game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES &&
+		halo_network_needs_enemy_vehicle_entry(network_game_client_advertised_versions[game_index].version,
+			network_game_client_advertised_versions[game_index].flags);
 }
 
 static boolean network_game_client_join_available_game(

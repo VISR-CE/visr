@@ -50,6 +50,22 @@ int main(void)
 		assert(!strcmp(halo_network_rejection_message(code), "The server refused your join request."));
 	assert(!strcmp(halo_network_rejection_message(13), "Too many players from your address are in this game."));
 	assert(halo_network_rejection_message(14) == NULL);
+	/* class: a host capability carried by an advertisement flag is not a version number. Refusal 0 ("version too
+	old") from a host advertising join features (0x08), or from one never seen advertising (Direct IP, invites),
+	names Enemy Vehicle Entry; from a plain advertised host it keeps the generic error; other codes are unchanged */
+	assert(HALO_NETWORK_REJECTION_VERSION_TOO_OLD == 0);
+	assert(!strcmp(halo_network_join_refusal_message(0, 1, HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG),
+		"This game uses Enemy Vehicle Entry, which VISR does not support yet."));
+	assert(!strcmp(halo_network_join_refusal_message(0, 1, 0x0f), HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE));
+	assert(!strcmp(halo_network_join_refusal_message(0, 0, 0), HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE));
+	assert(halo_network_join_refusal_message(0, 1, 0) == NULL);
+	assert(halo_network_join_refusal_message(0, 1, 0x07) == NULL);
+	for (code = 1; code <= 14; code++)
+	{
+		assert(halo_network_join_refusal_message(code, 0, 0) == halo_network_rejection_message(code));
+		assert(halo_network_join_refusal_message(code, 1, 0x08) == halo_network_rejection_message(code));
+		assert(halo_network_join_refusal_message(code, 1, 0) == halo_network_rejection_message(code));
+	}
 	assert(halo_network_rejection_message(UINT32_MAX) == NULL);
 	assert(refusal[0] == 1 && refusal[3] == 5);
 	code = ((unsigned)refusal[1] << 8) | refusal[2];

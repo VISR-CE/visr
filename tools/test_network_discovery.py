@@ -29,7 +29,7 @@ def test_advertised_unsupported_kind_is_refused_before_join(tmp_path):
     production = probe_source.function("source/networking/network_client_manager.c", "network_game_client_advertised_game_compatible")
     fixture = (ROOT / "port/ios/tests/network_discovery_probe.c").read_text()
     program = fixture.replace("/* PRODUCTION */", production)
-    for name in ("halo_network_version.h", "halo_network_content.h"):
+    for name in ("halo_network_version.h", "halo_network_content.h", "halo_network_join_wire.h"):
         program = program.replace('"' + name + '"',
                                   '"' + str(ROOT / "port/linux/include" / name) + '"')
     probe, binary = tmp_path / "discovery.c", tmp_path / "discovery"

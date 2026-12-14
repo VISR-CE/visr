@@ -32,6 +32,17 @@ int main(void)
 	assert(halo_network_version_joinable(38, 44) && !halo_network_version_joinable(32, 44) && !halo_network_version_joinable(41, 44));
 	assert(halo_network_version_is_shared_release(43) && halo_network_version_is_shared_release(44) &&
 		!halo_network_version_is_shared_release(42) && !halo_network_version_is_shared_release(45));
+	/* class: a host capability carried by an advertisement flag is not a version number. The join-features flag
+	(0x08) and the version vary independently: only 45 with 0x08 is an Enemy Vehicle Entry game; 43 and 44 with
+	0x08 stay joinable as plain 43 and 44 hosts; 45 without 0x08 keeps the too-new verdict */
+	assert(HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG == 0x08 && HALO_NETWORK_VERSION_ENEMY_VEHICLE_ENTRY == 45);
+	for (version = 0; version < 0x100; version++)
+		for (unsigned flags = 0; flags < 0x100; flags++)
+			assert(halo_network_needs_enemy_vehicle_entry(version, flags) == (version == 45 && (flags & 0x08) != 0));
+	assert(halo_network_version_joinable(38, 43) && halo_network_version_joinable(38, 44));
+	assert(!halo_network_needs_enemy_vehicle_entry(43, 0x08) && !halo_network_needs_enemy_vehicle_entry(44, 0x08) &&
+		!halo_network_needs_enemy_vehicle_entry(44, 0x0f));
+	assert(!halo_network_version_joinable(38, 45) && !halo_network_needs_enemy_vehicle_entry(45, 0x07));
 	/* a build of 29 (a VISR before the range) joins only its own */
 	assert(halo_network_version_joinable(29, 29) && !halo_network_version_joinable(29, 30));
 	for (version = 0; version < 0x10000; version++)

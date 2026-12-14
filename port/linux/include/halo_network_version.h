@@ -58,6 +58,10 @@ first. */
 table (serial 12) lists layout 44 as identical. MCC maps carry nonzero settings
 digests, which this build refuses with a clear message. */
 #define HALO_NETWORK_VERSION_MCC 44
+/* optional join features (Enemy Vehicle Entry) on 44's layout. This build
+neither declares nor joins it: a host advertising it with the join features
+flag is refused by name, and without the flag it stays a newer version. */
+#define HALO_NETWORK_VERSION_ENEMY_VEHICLE_ENTRY 45
 
 /* whether the version is an OpenCE release on the shared contract that this
 build joins by its own rule rather than through a signed row */
@@ -241,6 +245,15 @@ static inline int halo_network_version_has_delta_peer(unsigned version)
 static inline int halo_network_version_has_riding(unsigned version)
 {
 	return version >= HALO_NETWORK_VERSION_RIDING;
+}
+
+/* whether an advertised game needs Enemy Vehicle Entry: version 45 together
+with the join features flag. The flag and the number are independent: the flag
+beside 43 or 44 changes nothing, and 45 without it is only a newer version. */
+static inline int halo_network_needs_enemy_vehicle_entry(unsigned version, unsigned flags)
+{
+	return version == HALO_NETWORK_VERSION_ENEMY_VEHICLE_ENTRY &&
+		(flags & HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG) != 0;
 }
 
 /* how far a datagram's tick may be from the latest the sender's others

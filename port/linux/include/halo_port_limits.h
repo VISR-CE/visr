@@ -77,6 +77,11 @@ netcode was removed; hosts of version 4 built before then may not) */
 /* ... the game is under way (loading, playing or over), not in its lobby:
 the menus show it before joining it (hosts built before then never set it) */
 #define HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG 0x02
+/* ... the host reads optional feature bits in a join request (network 45). It
+may appear beside 43 or 44, which still join by their number; beside 45 it
+marks an Enemy Vehicle Entry game, which this build does not join. This build
+never sets it. */
+#define HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG 0x08
 
 /* a message header's 12-bit length allows messages of up to 0xFFF bytes,
 header included; the per-tick update of 128 players is 3,857 */
