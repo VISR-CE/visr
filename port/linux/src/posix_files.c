@@ -6,7 +6,10 @@ the host ABI and _FILE_OFFSET_BITS=64.
 */
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -117,6 +120,90 @@ int posix_set_read_only(const char *path, int read_only)
 int posix_make_directory(const char *path)
 {
 	return mkdir(path, 0755);
+}
+
+static void sync_parent_directory(const char *path)
+{
+	char directory[1024];
+	const char *slash = strrchr(path, '/');
+	size_t length;
+	int descriptor;
+
+	if (!slash)
+	{
+		directory[0] = '.';
+		length = 1;
+	}
+	else
+	{
+		length = slash == path ? 1 : (size_t)(slash - path);
+		if (length >= sizeof(directory))
+			return;
+		memcpy(directory, path, length);
+	}
+	directory[length] = '\0';
+	descriptor = open(directory, O_RDONLY);
+	if (descriptor >= 0)
+	{
+		fsync(descriptor);
+		close(descriptor);
+	}
+}
+
+int posix_replace_file(const char *path, const void *data, posix_ulong size)
+{
+	char temporary[1024];
+	const unsigned char *bytes = (const unsigned char *)data;
+	posix_ulong written = 0;
+	int descriptor;
+	int saved;
+
+	const char *slash = strrchr(path, '/');
+	int folder = slash ? (int)(slash - path + 1) : 0;
+
+	/* a hidden name beside the file: one an app ended mid-write leaves is not taken for a saved game's file */
+	if (snprintf(temporary, sizeof(temporary), "%.*s.%s.XXXXXX", folder, path, path + folder) >= (int)sizeof(temporary))
+	{
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	descriptor = mkstemp(temporary);
+	if (descriptor < 0)
+		return -1;
+	while (written < size)
+	{
+		ssize_t count = write(descriptor, bytes + written, size - written);
+
+		if (count < 0 && errno == EINTR)
+			continue;
+		if (count <= 0)
+		{
+			if (count == 0)
+				errno = EIO;
+			goto failed;
+		}
+		written += (posix_ulong)count;
+	}
+	if (fchmod(descriptor, 0644) != 0 || fsync(descriptor) != 0)
+		goto failed;
+	if (close(descriptor) != 0)
+	{
+		descriptor = -1;
+		goto failed;
+	}
+	descriptor = -1;
+	if (rename(temporary, path) != 0)
+		goto failed;
+	sync_parent_directory(path);
+	return 0;
+
+failed:
+	saved = errno;
+	if (descriptor >= 0)
+		close(descriptor);
+	unlink(temporary);
+	errno = saved;
+	return -1;
 }
 
 #ifdef __LP64__

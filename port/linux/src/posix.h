@@ -68,6 +68,11 @@ int posix_disk_space(const char *path,
 int posix_set_read_only(const char *path, int read_only);
 int posix_make_directory(const char *path);
 
+/* writes size bytes to path through a temporary file in the same folder,
+flushed to disk and renamed over path, so path holds either its old contents
+or all of the new ones; returns 0, or -1 with errno set and path untouched */
+int posix_replace_file(const char *path, const void *data, posix_ulong size);
+
 /* directory enumeration; the handle is opaque */
 void *posix_directory_open(const char *path);
 /* copies the next entry name (excluding . and ..); returns 0 at the end */

@@ -277,26 +277,40 @@ int main(void) {
     subprocess.run([str(binary)], check=True)
 
 
-def test_a_build_without_a_host_links_and_keeps_nothing(tmp_path):
+def test_a_build_without_a_host_links_and_writes_through_the_atomic_replace(tmp_path):
     """The desktop builds compile the same unit and have no host imports: the class of bug is a guest call to a
-    host function that only the Apple builds provide, which fails only at the desktop link."""
+    host function that only the Apple builds provide, which fails only at the desktop link. They keep no
+    checkpoint, and Save and Quit writes the profile's saved game through posix_replace_file (temp file, flush,
+    rename), never in place."""
     source = (ROOT / "port/linux/game/saved_game_persist.c").read_text()
     functions = "\n".join(probe_source.function_in(source, name) for name in (
-        "saved_game_persist_allowed", "saved_game_persist_checkpoint_store",
-        "saved_game_persist_checkpoint_load", "saved_game_persist_write_now"))
+        "saved_game_persist_allowed", "persist_paths", "persist_replace_host_file",
+        "saved_game_persist_checkpoint_store", "saved_game_persist_checkpoint_load", "saved_game_persist_write_now"))
     stubs = STUBS.replace("#define HALO_IOS 1\n", "")
     for name in ("host_save_checkpoint_store", "host_save_checkpoint_load", "host_save_write_now"):
         assert f"static int {name}(" in stubs
     # (no host function is defined here at all: a call to one would not link)
     start = stubs.index("static int stores, loads, writes, host_keeps = 1;")
-    stubs = stubs[:start] + "static int writes;\n"
-    binary = compile_probe(tmp_path, stubs + "__attribute__((unused)) static void *unused_stubs[] = { platform_translate_path, "
-        "player_ui_get_path_to_local_player_profile_directory };\n" + functions + r'''
+    stubs = stubs[:start] + r'''
+typedef unsigned long posix_ulong;
+static int writes, replaced, replace_fails; static char replaced_path[1024]; static const void *replaced_data;
+static posix_ulong replaced_size;
+static int posix_replace_file(const char *path, const void *data, posix_ulong size) {
+    replaced++; strcpy(replaced_path, path); replaced_data = data; replaced_size = size;
+    return replace_fails ? -1 : 0;
+}
+'''
+    binary = compile_probe(tmp_path, stubs + functions + r'''
 int main(void) {
     assert(saved_game_persist_checkpoint_store(&writes, 4096) == FALSE);
     assert(saved_game_persist_checkpoint_load(&writes, 4096) == FALSE);
+    assert(replaced == 0);
     assert(saved_game_persist_allowed());
-    assert(saved_game_persist_write_now(&writes, 77) == FALSE);
+    assert(saved_game_persist_write_now(&writes, 77) == TRUE);
+    assert(replaced == 1 && replaced_data == &writes && replaced_size == 77);
+    assert(!strcmp(replaced_path, "host<u:\\UDATA\\C7201D882DAE\\savegame.bin>"));
+    replace_fails = 1;
+    assert(saved_game_persist_write_now(&writes, 77) == FALSE && replaced == 2);
     return 0;
 }
 ''')

@@ -1,4 +1,5 @@
 /* port: see saved_game_persist.h */
+#include <stdlib.h>
 #include "cseries.h"
 #include "saved_game_persist.h"
 #include "math/real_math.h"
@@ -7,24 +8,22 @@
 #include "network_coop.h"
 #include "../src/input_replay.h"
 #include "../src/port_config.h"
-#include "tag_files/files.h"
-#ifndef HALO_IOS
-#include <xtl.h> /* CopyFileA, for the builds without a host */
-#endif
+#include "../src/posix.h"
 
-/* The Apple builds have the host's writer; the desktop builds have no host, so there a checkpoint is not
-kept and Save and Quit writes the file as the game always did (game_state.c). */
-#ifdef HALO_IOS
-/* platform.h's, and the host's (port/runtime/guest/runtime/guest_host.h) */
+/* Every save file goes through here. The Apple builds have the host's writer (port/runtime/save_writer.c);
+the desktop builds have no host, so there a checkpoint is not kept and a file is written whole through
+posix_replace_file. Either way a file on the disk holds its old contents or all of the new ones. */
+/* platform.h's */
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+enum { PERSIST_PATH_SIZE = 1024 };
+#ifdef HALO_IOS
+/* the host's (port/runtime/guest/runtime/guest_host.h) */
 int host_save_checkpoint_store(const void *image, unsigned int size, const char *session_path, const char *target_path);
 int host_save_checkpoint_load(void *image, unsigned int size);
 int host_save_write_now(const char *session_path, const char *target_path, const void *image, unsigned int size);
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
 int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
 void host_save_file_pending(int change);
-
-enum { PERSIST_PATH_SIZE = 1024 };
 #endif
 
 boolean saved_game_persist_allowed(
@@ -38,7 +37,6 @@ boolean saved_game_persist_allowed(
 		(config_boolean("debug.scripted_run_saves") || (!input_replay_playing() && !config_scripted_run()));
 }
 
-#ifdef HALO_IOS
 /* A path in the session folder (where the writer's temporary file goes; no file has this name on these builds)
    and the active profile's saved game's host path. A translation walks folders on the disk, and this runs on
    the game's thread at every checkpoint, so both are kept: the session's for the run, the saved game's until
@@ -69,6 +67,14 @@ static boolean persist_paths(
 	return target_path[0] && session_path[0];
 }
 
+#ifndef HALO_IOS
+static boolean persist_replace_host_file(
+	const char *host_path,
+	const void *data,
+	long size)
+{
+	return host_path[0] && size >= 0 && posix_replace_file(host_path, data, (posix_ulong)size) == 0;
+}
 #endif
 
 boolean saved_game_persist_checkpoint_store(
@@ -107,16 +113,15 @@ boolean saved_game_persist_write_now(
 	const void *image,
 	long size)
 {
-#ifdef HALO_IOS
 	char session_path[PERSIST_PATH_SIZE];
 	char target_path[PERSIST_PATH_SIZE];
 
+#ifdef HALO_IOS
 	return persist_paths(session_path, target_path) &&
 		host_save_write_now(session_path, target_path, image, (unsigned int)size) != 0;
 #else
-	(void)image;
-	(void)size;
-	return FALSE;
+	return persist_paths(session_path, target_path) &&
+		persist_replace_host_file(target_path, image, size);
 #endif
 }
 
@@ -135,17 +140,10 @@ boolean saved_game_persist_replace_file(
 	return session_path[0] && target_path[0] &&
 		host_save_replace_file(session_path, target_path, data, (unsigned int)size) != 0;
 #else
-	struct file_reference file;
-	boolean written = FALSE;
+	char target_path[PERSIST_PATH_SIZE] = "";
 
-	if (file_reference_create_from_path(&file, path, FALSE) &&
-		(file_exists(&file) || file_create(&file)) &&
-		file_open(&file, FLAG(_permission_write_bit)))
-	{
-		written = file_set_position(&file, 0) && file_write(&file, (unsigned long)size, data);
-		written = file_close(&file) && written;
-	}
-	return written;
+	platform_translate_path(path, target_path, PERSIST_PATH_SIZE);
+	return persist_replace_host_file(target_path, data, size);
 #endif
 }
 
@@ -164,7 +162,25 @@ boolean saved_game_persist_copy_file(
 	return session_path[0] && host_from_path[0] && host_to_path[0] &&
 		host_save_copy_file(session_path, host_from_path, host_to_path) != 0;
 #else
-	return CopyFileA(from_path, to_path, TRUE) != 0;
+	/* (saved games are a few megabytes at most: the copy is read whole, then written like any other file) */
+	struct file_reference file;
+	char host_to_path[PERSIST_PATH_SIZE] = "";
+	void *data = NULL;
+	unsigned long size = 0;
+	boolean copied = FALSE;
+
+	if (file_reference_create_from_path(&file, from_path, FALSE) &&
+		file_open(&file, FLAG(_permission_read_bit)))
+	{
+		size = file_get_eof(&file);
+		data = malloc(size ? size : 1);
+		copied = data && file_read(&file, size, data);
+		file_close(&file);
+	}
+	platform_translate_path(to_path, host_to_path, PERSIST_PATH_SIZE);
+	copied = copied && persist_replace_host_file(host_to_path, data, (long)size);
+	free(data);
+	return copied;
 #endif
 }
 

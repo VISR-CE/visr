@@ -428,8 +428,9 @@ boolean game_state_save_to_persistent_storage(
 			/* the whole of the native builds' larger game state */
 			GAME_STATE_SIZE);
 #else
-		/* port: the desktop builds have no host writer: in place, as the
-		game always wrote it. The writer closes this same handle. */
+		/* port: the desktop builds also store the header checksum, then
+		write through the same save writer (game_state_xbox.c), which closes
+		this handle first. */
 		game_state_note_event("save and quit");
 		game_state_revert();
 		return game_state_write_to_persistent_storage(

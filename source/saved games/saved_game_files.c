@@ -1046,7 +1046,8 @@ boolean saved_game_file_open(
 
 /* port: whether a saved game folder holds nothing but the metadata file XCreateSaveGame writes into a new one
 (the folder's name). Such a folder is what an app ended while it made or renamed a profile leaves. A folder with
-anything else in it (a campaign's saved game above all) is never this. */
+anything else in it (a campaign's saved game above all) is never this; a hidden file (a desktop build's temporary
+file left by a write the app ended, or the system's own) is not a saved game's file. */
 static boolean saved_game_folder_holds_only_metadata(
 	const char *directory)
 {
@@ -1068,8 +1069,7 @@ static boolean saved_game_folder_holds_only_metadata(
 	}
 	do
 	{
-		if (csstrcmp(data.cFileName, ".") && csstrcmp(data.cFileName, "..") &&
-			_stricmp(data.cFileName, "SaveMeta.xbx"))
+		if (data.cFileName[0] != '.' && _stricmp(data.cFileName, "SaveMeta.xbx"))
 		{
 			only_metadata = FALSE;
 		}

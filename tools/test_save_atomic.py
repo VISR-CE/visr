@@ -13,6 +13,7 @@ new one. No step is listed by hand: a write added to these functions is a step t
 
 SAVE_ATOMIC_SOURCE_ROOT points the same probe at another checkout (the build before this one, to see it fail)."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -55,8 +56,8 @@ PRODUCTION = (
     (f"{SAVED_GAMES}/playlist_profile.c", ("playlist_profile_new", "playlist_profile_write_thread_proc",
                                            "playlist_profile_write")),
 )
-# The functions under source/saved games that may write a file themselves, and why. Everything else there goes
-# through the one writer (test_no_other_function_writes_a_file_itself).
+# The functions under source/saved games (and the desktop's persist file) that may write a file themselves, and why.
+# Everything else there goes through the one writer (test_no_other_function_writes_a_file_itself).
 WRITES_IN_PLACE = {
     ("playlist_profile.c", "playlist_profile_create_default_profiles_on_disk"):
         "the built-in game types: deleted and made again at every launch, they hold nothing of the player's",
@@ -71,8 +72,19 @@ WRITES_IN_PLACE = {
     ("saved_game_files.c", "set_nth_entry_in_mapfile"): "the mapfile",
     ("saved_game_files.c", "append_entry_to_mapfile"): "the mapfile",
     ("saved_game_files.c", "remove_nth_entry_in_mapfile"): "the mapfile",
+    ("game_state_xbox.c", "move_persistent_storage_aside"):
+        "moves a saved game of another size aside as .old; it writes no bytes",
+    ("game_state_xbox.c", "open_persistent_storage"): "zero-fills a file it has just created, before anything is kept in it",
+    ("game_state_xbox.c", "game_state_write_to_file"):
+        "the session's checkpoint file outside the Apple build; there the host's writer keeps the checkpoint",
+    ("game_state_xbox.c", "game_state_write_core"): "a debug core dump",
+    ("game_state.c", "game_state_allocation_record"): "a debug text dump",
+    ("saved_game_persist.c", "persist_replace_host_file"): "the desktop's one writer: temp file, fsync, rename",
 }
-FILE_WRITERS = {"file_write", "file_write_to_position", "file_create", "CopyFileA", "MoveFileA"}
+FILE_WRITERS = {"file_write", "file_write_to_position", "file_create", "CopyFileA", "MoveFileA", "MoveFileExA",
+                "WriteFile", "fopen", "fwrite", "rename", "posix_replace_file"}
+# the desktop build's save writers live outside source/saved games
+DESKTOP_PERSIST = "port/linux/game/saved_game_persist.c"
 
 
 def production_functions(source_root=SOURCE_ROOT):
@@ -327,12 +339,73 @@ def test_the_next_launch_removes_what_an_ended_write_left(probe, tmp_path):
             raise AssertionError(f"{name}: no fault left a temporary file, so none ended a write before its rename")
 
 
+# The desktop builds' writer (port/linux/src/posix_files.c): its calls that change the disk are renamed to the
+# harness's, so each is a step the probe can end or fail.
+DESKTOP_WRITER = "port/linux/src/posix_files.c"
+DESKTOP_STEPS = {"mkstemp": "fault_mkstemp", "write": "fault_write", "fsync": "fault_fsync", "rename": "fault_rename"}
+# a desktop writer that opens the file and writes at offset 0, as every build did before: the negative control
+IN_PLACE_WRITER = """
+static boolean persist_replace_host_file(const char *host_path, const void *data, long size)
+{
+	int descriptor, action;
+
+	if (step(0) == STEP_FAIL)
+		return FALSE;
+	descriptor = open(host_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (descriptor < 0)
+		return FALSE;
+	action = step(1);
+	if (action == STEP_FAIL)
+	{
+		close(descriptor);
+		return FALSE;
+	}
+	if (action == STEP_TEAR)
+	{
+		(void)!write(descriptor, data, size / TORN_PART);
+		_exit(9);
+	}
+	(void)!write(descriptor, data, size);
+	close(descriptor);
+	return TRUE;
+}
+"""
+
+
+def desktop_writer(root=ROOT):
+    """`posix_replace_file` and `persist_replace_host_file` as the checkout has them, with each disk call a step."""
+
+    text = (root / DESKTOP_WRITER).read_text(encoding="latin-1")
+    writer = "\n".join(probe_source.function_in(text, name, DESKTOP_WRITER)
+                       for name in ("sync_parent_directory", "posix_replace_file"))
+    writer = re.sub(r"\b(" + "|".join(DESKTOP_STEPS) + r")\s*\(", lambda found: DESKTOP_STEPS[found[1]] + "(", writer)
+    persist = (root / "port/linux/game/saved_game_persist.c").read_text(encoding="latin-1")
+    return "typedef unsigned long posix_ulong;\n" + writer + "\n" + probe_source.function_in(
+        persist, "persist_replace_host_file", "saved_game_persist.c")
+
+
+@pytest.fixture(scope="module")
+def desktop_probe(tmp_path_factory):
+    """The same functions without the host's writer: the desktop builds' path, through `posix_replace_file`."""
+    return build_probe(tmp_path_factory.mktemp("save-desktop-probe"), desktop_writer() + production_functions(ROOT),
+                       host_writer=False, source_root=ROOT)
+
+
 @pytest.fixture(scope="module")
 def in_place_probe(tmp_path_factory):
-    """The same functions without the host's writer: the desktop builds' path, which opens the file and writes at
-    offset 0, as every build did before."""
-    return build_probe(tmp_path_factory.mktemp("save-in-place-probe"), production_functions(ROOT), host_writer=False,
-                       source_root=ROOT)
+    """The desktop path with a writer that changes the file in place: what the probe must catch."""
+    return build_probe(tmp_path_factory.mktemp("save-in-place-probe"), IN_PLACE_WRITER + production_functions(ROOT),
+                       host_writer=False, source_root=ROOT)
+
+
+@pytest.mark.parametrize("name", RUNS)
+def test_the_desktop_file_is_the_old_one_or_the_new_one_wherever_the_app_ends(desktop_probe, tmp_path, name):
+    assert violations(desktop_probe, tmp_path, name) == []
+
+
+@pytest.mark.parametrize("name", RENAMES)
+def test_a_desktop_rename_leaves_a_whole_file_under_one_name_wherever_the_app_ends(desktop_probe, tmp_path, name):
+    assert rename_violations(desktop_probe, tmp_path, name) == []
 
 
 @pytest.mark.parametrize("name", RUNS)
@@ -345,11 +418,13 @@ def test_the_probe_catches_a_rename_written_in_place(in_place_probe, tmp_path, n
     assert rename_violations(in_place_probe, tmp_path, name)
 
 
-def direct_writers(root=ROOT):
-    """{(file, function): the file-writing calls it makes} over every function under source/saved games."""
+def direct_writers(root=ROOT, texts=None):
+    """{(file, function): the file-writing calls it makes} over every function under source/saved games and the
+    desktop's persist file. texts maps a file name to text that stands in for the file's own."""
     found = {}
-    for path in sorted((root / SAVED_GAMES).glob("*.c")):
-        text = path.read_text(encoding="latin-1")
+    texts = texts or {}
+    for path in sorted((root / SAVED_GAMES).glob("*.c")) + [root / DESKTOP_PERSIST]:
+        text = texts.get(path.name) or path.read_text(encoding="latin-1")
         for name in {definition[0] for definition in probe_source.definitions(text, str(path))}:
             calls = FILE_WRITERS & set(probe_source.called_names(probe_source.function_in(text, name, str(path))))
             if calls:
@@ -357,9 +432,19 @@ def direct_writers(root=ROOT):
     return found
 
 
+@pytest.mark.parametrize("file, call", [("player_profile.c", "fwrite(buffer, 1, size, stream);"),
+                                        ("saved_game_files.c", "file_write(&file, size, buffer);"),
+                                        ("saved_game_persist.c", "rename(temporary, path);")])
+def test_the_scan_catches_a_new_writer(file, call):
+    """A function that writes a save itself, added to a scanned file, is found."""
+    path = next(p for p in sorted((ROOT / SAVED_GAMES).glob("*.c")) + [ROOT / DESKTOP_PERSIST] if p.name == file)
+    text = path.read_text(encoding="latin-1") + f"\nvoid scan_probe_writer(void)\n{{\n\t{call}\n}}\n"
+    assert (file, "scan_probe_writer") in direct_writers(texts={file: text})
+
+
 def test_no_other_function_writes_a_file_itself():
-    """Every function under source/saved games that creates, writes or copies a file itself is named in
-    WRITES_IN_PLACE with its reason; a new one, or one that no longer does, fails here."""
+    """Every function under source/saved games (and the desktop's persist file) that creates, writes, copies or
+    renames a file itself is named in WRITES_IN_PLACE with its reason; a new one, or one that no longer does, fails here."""
     found = direct_writers()
     assert {key: calls for key, calls in found.items() if key not in WRITES_IN_PLACE} == {}
     assert sorted(set(WRITES_IN_PLACE) - set(found)) == [], "these no longer write a file: drop them from WRITES_IN_PLACE"

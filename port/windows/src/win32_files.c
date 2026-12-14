@@ -204,6 +204,56 @@ int posix_make_directory(const char *path)
 	return CreateDirectoryA(path, NULL) ? 0 : fail();
 }
 
+int posix_replace_file(const char *path, const void *data, posix_ulong size)
+{
+	char temporary[MAX_PATH + 8];
+	const unsigned char *bytes = (const unsigned char *)data;
+	posix_ulong written = 0;
+	HANDLE file;
+	DWORD error;
+
+	const char *slash = strrchr(path, '\\');
+	const char *forward = strrchr(path, '/');
+	int folder;
+
+	if (forward && (!slash || forward > slash))
+		slash = forward;
+	folder = slash ? (int)(slash - path + 1) : 0;
+	/* a hidden name beside the file: one an app ended mid-write leaves is not taken for a saved game's file */
+	if (strlen(path) + 5 >= sizeof(temporary) ||
+		_snprintf(temporary, sizeof(temporary), "%.*s.%s.tmp", folder, path, path + folder) < 0)
+	{
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	file = CreateFileA(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return fail();
+	while (written < size)
+	{
+		DWORD count = 0;
+
+		if (!WriteFile(file, bytes + written, size - written, &count, NULL) || count == 0)
+			goto failed;
+		written += count;
+	}
+	if (!FlushFileBuffers(file))
+		goto failed;
+	CloseHandle(file);
+	file = INVALID_HANDLE_VALUE;
+	if (!MoveFileExA(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+		goto failed;
+	return 0;
+
+failed:
+	error = GetLastError();
+	if (file != INVALID_HANDLE_VALUE)
+		CloseHandle(file);
+	DeleteFileA(temporary);
+	SetLastError(error ? error : ERROR_WRITE_FAULT);
+	return fail();
+}
+
 /* ---------- directories */
 
 struct directory
