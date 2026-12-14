@@ -22,6 +22,7 @@ config:
   xyChart:
     width: 520
     height: 484
+    plotReservedSpacePercent: 30
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
@@ -52,6 +53,7 @@ config:
   xyChart:
     width: 520
     height: 328
+    plotReservedSpacePercent: 30
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
@@ -81,6 +83,9 @@ config:
   xyChart:
     width: 520
     height: 373
+    plotReservedSpacePercent: 30
+    xAxis:
+      labelFontSize: 11
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
@@ -111,6 +116,9 @@ config:
   xyChart:
     width: 520
     height: 380
+    plotReservedSpacePercent: 30
+    xAxis:
+      labelFontSize: 11
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
@@ -141,6 +149,7 @@ config:
   xyChart:
     width: 520
     height: 260
+    plotReservedSpacePercent: 30
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
@@ -171,6 +180,7 @@ config:
   xyChart:
     width: 520
     height: 260
+    plotReservedSpacePercent: 30
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
@@ -201,6 +211,7 @@ config:
   xyChart:
     width: 520
     height: 200
+    plotReservedSpacePercent: 30
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
@@ -231,6 +242,7 @@ config:
   xyChart:
     width: 520
     height: 276
+    plotReservedSpacePercent: 30
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"

@@ -389,10 +389,56 @@ function listStatus(built, selected) {
   return status;
 }
 
-function headerText(chart, palette, rows = 0) {
+// Mermaid xychart reserves `plotReservedSpacePercent` (default 50, min 30) of chart width for the plot area; when
+// a horizontal chart's left axis (title, ticks, padding, and widest label) exceeds the remaining share, Mermaid drops
+// every label on that axis. Mirrors PLOT_RESERVED_SPACE_PERCENT / left_axis_fit in charts.py.
+const PLOT_RESERVED_SPACE_PERCENT = 30;
+const LEFT_AXIS_MAX_SHARE = 0.62; // stays below (100 - PLOT_RESERVED_SPACE_PERCENT)% with margin for wide glyphs
+const MIN_X_LABEL_FONT = 9;
+
+function leftAxisFit(canvasWidth, labels, hasTitle, maxFont = 14) {
+  if (!labels.length) return { width: canvasWidth, labelFontSize: maxFont };
+  const overhead = hasTitle ? 44 : 20;
+  const longest = Math.max(...labels.map((label) => label.length));
+  if (!longest) return { width: canvasWidth, labelFontSize: maxFont };
+  const perChar = longest * 0.58;
+  const font = Math.min(maxFont, Math.floor((canvasWidth * LEFT_AXIS_MAX_SHARE - overhead) / perChar));
+  if (font >= MIN_X_LABEL_FONT) return { width: canvasWidth, labelFontSize: font };
+  const width = Math.max(canvasWidth, Math.ceil((overhead + perChar * MIN_X_LABEL_FONT) / LEFT_AXIS_MAX_SHARE));
+  return { width, labelFontSize: MIN_X_LABEL_FONT };
+}
+
+function applyXyConfig(text, { width = null, height = null, titleFontSize = null, plotReservedSpacePercent = null, xLabelFont = null, yLabelFont = null } = {}) {
+  let out = text
+    .replace(/\n    plotReservedSpacePercent: \d+/g, "")
+    .replace(/\n    titleFontSize: \d+/g, "")
+    .replace(/\n    [xy]Axis:\n      labelFontSize: \d+/g, "");
+  if (width !== null) out = out.replace(/(width: )(\d+)/, (_, key) => key + width);
+  if (height !== null) out = out.replace(/(height: )(\d+)/, (_, key) => key + height);
+  const extra = [];
+  if (titleFontSize !== null) extra.push(`titleFontSize: ${titleFontSize}`);
+  if (plotReservedSpacePercent !== null) extra.push(`plotReservedSpacePercent: ${plotReservedSpacePercent}`);
+  if (xLabelFont !== null && xLabelFont < 14) extra.push(`xAxis:\n      labelFontSize: ${xLabelFont}`);
+  if (yLabelFont !== null && yLabelFont < 14) extra.push(`yAxis:\n      labelFontSize: ${yLabelFont}`);
+  if (!extra.length) return out;
+  return out.replace(/(height: \d+)/, (_, line) => line + extra.map((item) => "\n    " + item).join(""));
+}
+
+function headerText(chart, palette, rows = 0, labels = [], hasTitle = true) {
   const colors = [...(palette || chart.palette || [])];
-  const text = chart.header.trim().replace("__PALETTE__", colors.join(", "));
-  return text.replace(/(height: )(\d+)/, (_, key, value) => key + Math.max(Number(value), 26 * rows + 120));
+  let text = chart.header.trim().replace("__PALETTE__", colors.join(", "));
+  text = text.replace(/(height: )(\d+)/, (_, key, value) => key + Math.max(Number(value), 26 * rows + 120));
+  if (chart.horizontal && labels.length) {
+    const match = /width: (\d+)/.exec(text);
+    const baseWidth = match ? Number(match[1]) : 520;
+    const { width, labelFontSize } = leftAxisFit(baseWidth, labels, hasTitle);
+    text = applyXyConfig(text, {
+      width: width !== baseWidth ? width : null,
+      plotReservedSpacePercent: PLOT_RESERVED_SPACE_PERCENT,
+      xLabelFont: labelFontSize,
+    });
+  }
+  return text;
 }
 
 // `rows`, for a chart that shares its plot geometry with its platform's other charts, replaces the drawn builds: every
@@ -420,7 +466,7 @@ function chartSource(spec, built, suite, selected, palette, rows = null) {
   const title = `${SUITE_NAMES[suite]}: ${unit}, ${built.name || built.box || spec.box || ""}`.replaceAll('"', "'");
   // Both series share one band per build; `groupBars` splits each band between the two bars. Mirrors `source` in charts.py.
   const lows = shown.map((e) => (e.value.low === null ? 0 : lower ? e.value.low : Math.min(e.value.low, e.value.avg)));
-  return [headerText(chart, palette, shown.length * (withLows || rows ? 2 : 1)), head, `    title "${title}"`,
+  return [headerText(chart, palette, shown.length * (withLows || rows ? 2 : 1), chart.horizontal ? labels : [], Boolean(chart.x_label)), head, `    title "${title}"`,
     `    x-axis "${chart.x_label || ""}" [${labels.map((l) => `"${l}"`).join(", ")}]`,
     `    y-axis "${chart.y_label || ""}" ${number(chart.y_min ?? 0)} --> ${number(yMax)}`,
     `    bar [${averages.map(number).join(", ")}]`,
@@ -524,7 +570,7 @@ function plainReason(reason, reasons) {
   return reason;
 }
 
-if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, plainReason, noGpuSentence, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, defaultBuilds, NOT_IN_OVERALL, SUITES };
+if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, leftAxisFit, fitCanvas, plainReason, noGpuSentence, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, defaultBuilds, NOT_IN_OVERALL, SUITES };
 
 // ---- Page ----
 function readHash() {
@@ -740,8 +786,22 @@ function fitCanvas(text, container) {
   const width = container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const height = container.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
   if (!(width > 0 && height > 0)) return text;
-  const view = Math.min(620, Math.max(460, width));
-  const canvas = Math.round(view - 84);
+  let view = Math.min(620, Math.max(460, width));
+  let canvas = Math.round(view - 84);
+  const horizontal = /^\s*xychart-beta\s+horizontal\b/m.test(text);
+  const xAxisMatch = /^\s*x-axis\s+"([^"]*)"\s+\[([^\]]*)\]/m.exec(text);
+  const hasTitle = Boolean(xAxisMatch && xAxisMatch[1]);
+  const labels = xAxisMatch ? [...xAxisMatch[2].matchAll(/"([^"]*)"/g)].map((m) => m[1]) : [];
+  let xFont = canvas < 440 ? 10 : 14;
+  if (horizontal && labels.length) {
+    const fit = leftAxisFit(canvas, labels, hasTitle, xFont);
+    if (fit.width > canvas) {
+      canvas = fit.width;
+      view = canvas + 84;
+    }
+    xFont = fit.labelFontSize;
+  }
+  const yFont = canvas < 440 ? 10 : 14;
   // Each bar needs about 24 units, so a short, wide screen (Vision Pro) with several builds keeps the bars apart and
   // letterboxes the sides a little instead of overlapping the value labels.
   const bars = /^\s*bar \[([^\]]*)\]/m.exec(text), pair = /^\s*bar \[[^\]]*\]\s*[\r\n]+\s*bar \[/m.test(text);
@@ -749,8 +809,14 @@ function fitCanvas(text, container) {
   const tall = Math.max(needed, Math.round(height * view / width - 44));
   const title = /^\s*title "([^"]*)"/m.exec(text);
   const titleSize = title ? Math.max(11, Math.min(16, Math.floor(canvas / (title[1].length * 0.56)))) : 16;
-  return text.replace(/width: \d+/, "width: " + canvas).replace(/height: \d+/, "height: " + tall + "\n    titleFontSize: " + titleSize
-    + (canvas < 440 ? "\n    xAxis:\n      labelFontSize: 10\n    yAxis:\n      labelFontSize: 10" : ""));
+  return applyXyConfig(text, {
+    width: canvas,
+    height: tall,
+    titleFontSize: titleSize,
+    plotReservedSpacePercent: horizontal ? PLOT_RESERVED_SPACE_PERCENT : null,
+    xLabelFont: xFont,
+    yLabelFont: yFont,
+  });
 }
 
 let renderCount = 0;

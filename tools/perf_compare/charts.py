@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import csv
 from decimal import ROUND_HALF_UP, Context, Decimal
+import html
 import itertools
 import math
 import re
@@ -607,12 +608,47 @@ def chart_title(spec: dict, built: dict, suite: str) -> str:
     return f"{SUITE_NAMES[suite]}: {unit}, {box}".replace('"', "'")
 
 
-def header_text(chart: dict, rows: int = 0) -> str:
+# Mermaid xychart reserves `plotReservedSpacePercent` (default 50, min 30) of chart width for the plot area; when
+# a horizontal chart's left axis (title, ticks, padding, and widest label) exceeds the remaining share, Mermaid drops
+# every label on that axis. Mirrors PLOT_RESERVED_SPACE_PERCENT / leftAxisFit in benchmarks.js.
+PLOT_RESERVED_SPACE_PERCENT = 30
+LEFT_AXIS_MAX_SHARE = 0.62  # stays below (100 - PLOT_RESERVED_SPACE_PERCENT)% with margin for wide glyphs
+MIN_X_LABEL_FONT = 9
+
+
+def left_axis_fit(canvas_width: int, labels: list[str] | tuple[str, ...], has_title: bool, max_font: int = 14) -> tuple[int, int]:
+    """Canvas width and x-axis label font size so Mermaid's left axis stays inside its space budget."""
+    if not labels:
+        return canvas_width, max_font
+    overhead = 44 if has_title else 20
+    longest = max(len(label) for label in labels)
+    if not longest:
+        return canvas_width, max_font
+    per_char = longest * 0.58
+    font = min(max_font, math.floor((canvas_width * LEFT_AXIS_MAX_SHARE - overhead) / per_char))
+    if font >= MIN_X_LABEL_FONT:
+        return canvas_width, font
+    width = max(canvas_width, math.ceil((overhead + per_char * MIN_X_LABEL_FONT) / LEFT_AXIS_MAX_SHARE))
+    return width, MIN_X_LABEL_FONT
+
+
+def header_text(chart: dict, rows: int = 0, labels: list[str] | tuple[str, ...] = (), has_title: bool = True) -> str:
     """The hand-written Mermaid frontmatter with the light-mode bar colors filled in. The canvas grows with the number of
-    bar rows (`rows`), so each row keeps a readable thickness."""
+    bar rows (`rows`), so each row keeps a readable thickness; horizontal charts reserve room for their longest axis label."""
     palette = chart.get("palette", [])
     text = chart.get("header", "").strip().replace("__PALETTE__", ", ".join(palette))
-    return re.sub(r"(height: )(\d+)", lambda m: m.group(1) + str(max(int(m.group(2)), 26 * rows + 120)), text, count=1)
+    text = re.sub(r"(height: )(\d+)", lambda m: m.group(1) + str(max(int(m.group(2)), 26 * rows + 120)), text, count=1)
+    if chart.get("horizontal") and labels:
+        match = re.search(r"width: (\d+)", text)
+        base_width = int(match[1]) if match else 520
+        width, font = left_axis_fit(base_width, labels, has_title)
+        if width != base_width:
+            text = re.sub(r"(width: )(\d+)", lambda m: m.group(1) + str(width), text, count=1)
+        extra = [f"plotReservedSpacePercent: {PLOT_RESERVED_SPACE_PERCENT}"]
+        if font < 14:
+            extra.append(f"xAxis:\n      labelFontSize: {font}")
+        text = re.sub(r"(height: \d+)", lambda m: m.group(1) + "".join("\n    " + line for line in extra), text, count=1)
+    return text
 
 
 def source(spec: dict, built: dict, suite: str, selected: set[str] | None = None) -> str | None:
@@ -642,7 +678,8 @@ def source(spec: dict, built: dict, suite: str, selected: set[str] | None = None
     labels_text = ", ".join('"' + label + '"' for label in labels)
     # Both series share one band per build; the page splits each band between the two bars (`groupBars` in benchmarks.js).
     lows = [(e["value"]["low"] if lower else min(e["value"]["low"], e["value"]["avg"])) if e["value"]["low"] is not None else 0 for e in drawn]
-    lines = [header_text(chart, len(labels) * (2 if with_lows else 1)), head, f'    title "{chart_title(spec, built, suite)}"',
+    lines = [header_text(chart, len(labels) * (2 if with_lows else 1), labels if chart.get("horizontal") else (), bool(chart.get("x_label"))),
+             head, f'    title "{chart_title(spec, built, suite)}"',
              f'    x-axis "{chart.get("x_label", "")}" [{labels_text}]',
              f'    y-axis "{chart.get("y_label", "")}" {_number(chart.get("y_min", 0))} --> {_number(y_max)}',
              f"    bar [{', '.join(_number(v) for v in averages)}]",
@@ -907,4 +944,12 @@ def static_svg_problems(source_text: str | None, svg: str | None) -> list[str]:
         return ["no SVG for a chart that is drawn"]
     if f'{STATIC_STAMP}="{static_source_stamp(source_text)}"' not in svg:
         return ["rendered from a different chart source (rerun tools/perf_compare/static_charts.py)"]
+    axis = re.search(r'^\s*x-axis\s+"[^"]*"\s+\[([^\]]*)\]', source_text, re.MULTILINE)
+    if axis:
+        expected = re.findall(r'"([^"]*)"', axis.group(1))
+        rendered = re.findall(r'<g class="label">(.*?)</g>', svg)
+        texts = {html.unescape(text) for group in rendered for text in re.findall(r'<text[^>]*>([^<]*)</text>', group)}
+        missing = [label for label in expected if label not in texts]
+        if missing:
+            return [f"missing axis labels in rendered SVG: {', '.join(missing)}"]
     return []

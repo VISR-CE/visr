@@ -1963,3 +1963,79 @@ def test_a_recorded_no_gpu_code_becomes_the_tag_on_a_blank_ok_row_and_passes_the
     assert with_gpu["gpu_p50_ms"] and "[no-gpu:" not in with_gpu["notes"]
     [blank] = sheet_export.rows(summary(record()))
     assert violations([blank], reasons)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_horizontal_charts_fit_their_left_axis_labels_across_devices_suites_and_widths():
+    rows, texts = snapshot(), charts.load_device_text()
+    specs = [{**s, "slug": site_page.slug(s)} for s in charts.load_specs(ROOT / "docs/benchmarks/charts", rows)]
+    # Synthetic 49- and 68-character port labels verify the class-level fix without matching any port name.
+    def long_record(port, port_name, version):
+        rec = record(port=port, version=version, mode="uncapped", build="7", machine="Mac mini (M6, 24 GB)",
+                     quality_preset="matched-stock", scenarios=["c10", "b30"])
+        rec["runs"] = [run(n, scenario, value, 5.0, "Mac mini (M6, 24 GB)")
+                       for n in (1, 2, 3) for scenario, value in (("c10", 500.0), ("b30", 600.0))]
+        return rec, port_name
+
+    long_a, name_a = long_record("long-port-a", "Very Long Example Port Name", "v1.2.3 (pre-release)")
+    long_b, name_b = long_record("long-port-b", "Extremely Long Hypothetical Benchmarked Port", "v9.8.7-alpha.1+build.42")
+    names = {"long-port-a": name_a, "long-port-b": name_b}
+    synthetic_rows = [
+        {**row, "port_name": names[row["port"]], "label": f"{names[row['port']]} {row['version']}", "drawable": "2560×1920"}
+        for row in csv_rows(sheet_export.rows(summary(long_a, long_b)))
+    ]
+    script = """
+const fs = require('fs');
+const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+global.getComputedStyle = () => ({ paddingLeft: '0', paddingRight: '0', paddingTop: '0', paddingBottom: '0' });
+const containers = [654, 524, 340].map((w) => ({ clientWidth: w, clientHeight: Math.round(w * 0.75) }));
+const out = [];
+for (const spec of input.specs) {
+  const platformRows = m.visibleRows(input.rows.filter((r) => r.platform === spec.query.platform), input.deviceText);
+  for (const device of m.devices(platformRows, '', input.deviceText)) {
+    for (const suite of m.SUITES.concat(['overall'])) {
+      const built = m.model(input.rows, spec.query, suite, device.label, input.deviceText);
+      const source = m.chartSource(spec, built, suite);
+      if (!source) continue;
+      out.push({ tag: [spec.slug, device.label, suite, 'static'].join('/'), text: source });
+      for (const box of containers) {
+        out.push({ tag: [spec.slug, device.label, suite, String(box.clientWidth)].join('/'), text: m.fitCanvas(source, box) });
+      }
+    }
+  }
+}
+const synthSpec = input.specs.find((s) => s.slug === 'mac-fps');
+const synthBuilt = m.model(input.syntheticRows, { ...synthSpec.query, port_order: [] }, 'campaign', null, input.deviceText);
+const synthSource = m.chartSource(synthSpec, synthBuilt, 'campaign');
+out.push({ tag: 'synthetic/static', text: synthSource });
+for (const box of containers) out.push({ tag: 'synthetic/' + box.clientWidth, text: m.fitCanvas(synthSource, box) });
+console.log(JSON.stringify(out));
+"""
+    done = subprocess.run(
+        ["node", "-e", script, str(ROOT)],
+        input=json.dumps({"specs": specs, "rows": rows, "syntheticRows": synthetic_rows, "deviceText": texts}),
+        capture_output=True, text=True, check=True,
+    )
+    rendered = json.loads(done.stdout)
+    assert rendered
+    synth_spec = next(s for s in specs if s["slug"] == "mac-fps")
+    synth_built = charts.model(synthetic_rows, {**synth_spec["query"], "port_order": []}, "campaign", None, texts)
+    assert rendered[-4]["text"] == charts.source(synth_spec, synth_built, "campaign")
+    for item in rendered:
+        text = item["text"]
+        assert "xychart-beta horizontal" in text, item["tag"]
+        width = int(re.search(r"^\s*width:\s*(\d+)", text, re.M).group(1))
+        reserved = int(re.search(r"^\s*plotReservedSpacePercent:\s*(\d+)", text, re.M).group(1))
+        assert reserved <= 40, item["tag"]
+        for key in ("width", "height", "plotReservedSpacePercent", "titleFontSize", "xAxis", "yAxis"):
+            assert len(re.findall(rf"^\s*{key}:", text, re.M)) <= 1, (item["tag"], key)
+        axis = re.search(r'^\s*x-axis\s+"([^"]*)"\s+\[([^\]]*)\]', text, re.M)
+        labels = re.findall(r'"([^"]*)"', axis.group(2))
+        assert labels and all(labels), item["tag"]
+        x_font_match = re.search(r"^\s*xAxis:\s*\n\s*labelFontSize:\s*(\d+)", text, re.M)
+        x_font = int(x_font_match.group(1)) if x_font_match else 14
+        overhead = 44 if axis.group(1) else 20
+        needed = overhead + max(len(label) for label in labels) * 0.58 * x_font
+        budget = width * (100 - reserved) / 100
+        assert needed <= budget, (item["tag"], needed, budget, width, x_font)

@@ -37,6 +37,14 @@ def test_missing_unstamped_and_orphan_svgs_are_reported():
     assert charts.static_svg_problems(None, None) == []
 
 
+def test_svg_missing_axis_labels_is_reported():
+    labeled = 'xychart-beta horizontal\n    x-axis "Port and version" ["VISR 0.6.25", "OtherPort v1.0"]\n    bar [1, 2]\n'
+    stamp = f'{charts.STATIC_STAMP}="{charts.static_source_stamp(labeled)}"'
+    assert charts.static_svg_problems(labeled, f'<svg {stamp}><g class="left-axis"><g class="ticks"/></g></svg>')
+    assert charts.static_svg_problems(labeled, f'<svg {stamp}><g class="left-axis"><g class="label"><text>VISR 0.6.25</text></g></g></svg>')
+    assert charts.static_svg_problems(labeled, f'<svg {stamp}><g class="left-axis"><g class="label"><text>VISR 0.6.25</text><text>OtherPort v1.0</text></g></g></svg>') == []
+
+
 def test_render_check_status_covers_every_checked_in_chart_and_orphan(tmp_path, monkeypatch, capsys):
     rows = charts.load_snapshot(charts.SNAPSHOT)
     specs = charts.load_specs(charts.SPECS, rows)
