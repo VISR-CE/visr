@@ -4,10 +4,11 @@ PROFILE_SAVE_RECORD.C (test)
 The real save of an edited player profile (source/interface/player_ui.c
 player_ui_save_profile, player_ui_update_active_player_profile_record) and
 the real write of a level reached (source/saved games/player_profile.c
-player_profile_save_last_level_played), against a fake disk of profile
-records. A setting saved from the menus must reach the record of each local
+player_profile_save_last_level_played, player_profile_save_level_completed),
+against a fake disk of profile records. A setting saved from the menus must reach the record of each local
 player on that profile, so that the next write of that record (a level
-reached or finished) keeps it. test_profile_save_record.py takes the code
+reached or finished) keeps it, and a level reached or finished while the
+profile is open in the menus must survive that save. test_profile_save_record.py takes the code
 (under_test.inc).
 */
 
@@ -19,6 +20,7 @@ typedef unsigned short word;
 
 #define MAXIMUM_NUMBER_OF_LOCAL_PLAYERS 4
 #define NUMBER_OF_SINGLE_PLAYER_LEVELS 10
+#define NUMBER_OF_GAME_DIFFICULTY_LEVELS 4
 #define NUMBEROF(array) (sizeof(array) / sizeof((array)[0]))
 #define SET_FLAG(flags, bit, value) ((value) ? ((flags) |= FLAG(bit)) : ((flags) &= ~FLAG(bit)))
 #define match_vassert(file, line, condition, ...) ((void)0)
@@ -34,6 +36,7 @@ struct player_profile
 {
 	wchar_t player_name[12];
 	struct { byte look_sensitivity, invert_look, vibration_disabled; } controller_settings;
+	byte single_player_map_flags[NUMBER_OF_SINGLE_PLAYER_LEVELS];
 	short last_single_player_map_played;
 	word flags;
 };
@@ -62,6 +65,7 @@ static struct { struct game_variant_options original, current; } player_ui_edit_
 static struct player_input_profile local_input[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 static int controls_set[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 static short current_level = 0;
+static short current_difficulty = 0;
 
 static long saved_game_file_get_type(long index) { return index >= 0 && index < PROFILE_COUNT ? _saved_game_file_type_player_profile : 0; }
 static boolean player_ui_edit_profile_is_dirty(void) { return TRUE; }
@@ -82,7 +86,10 @@ static void player_profile_save_with_input(long index, struct player_profile con
 	record_writes++;
 }
 static void player_profile_save(long index, struct player_profile const *profile) { disk[index] = *profile; record_writes++; }
+static void player_profile_write(long index, struct player_profile const *profile, struct player_input_profile const *input)
+{ (void)input; disk[index] = *profile; record_writes++; }
 static short main_get_current_solo_level(void) { return current_level; }
+static short game_difficulty_level_get(void) { return current_difficulty; }
 static long player_ui_get_active_player_profile_index(short local) { return player_ui_globals.local_players[local].active_profile_index; }
 static void player_ui_get_active_player_profile(short local, void *profile)
 { memcpy(profile, &player_ui_globals.local_players[local].profile, sizeof(struct player_profile)); }
@@ -162,6 +169,53 @@ int main(int argc, char **argv)
 		CHECK(player_ui_globals.local_players[1].profile.controller_settings.look_sensitivity == 5,
 			"player 2's record changed to %d", player_ui_globals.local_players[1].profile.controller_settings.look_sensitivity);
 		CHECK(controls_set[1] == 0, "player 2's controls were set");
+		return 0;
+	}
+	if (!strcmp(name, "progress-during-settings"))
+	{
+		/* the menus open on profile 1 while an unpaused game runs on; it reaches level 3, finishes level 2 on
+		heroic, then the profile is saved with a changed setting: the file keeps the setting and the progress */
+		activate_and_edit(0, 1);
+		disk[1].single_player_map_flags[0] = FLAG(1);
+		player_ui_globals.local_players[0].profile.single_player_map_flags[0] = FLAG(1);
+		player_ui_globals.edit_profile.original.player.single_player_map_flags[0] = FLAG(1);
+		player_ui_globals.edit_profile.current.player.single_player_map_flags[0] = FLAG(1);
+		current_level = 3;
+		player_profile_save_last_level_played(0);
+		current_level = 2;
+		current_difficulty = 3;
+		player_profile_save_level_completed(0);
+		player_ui_globals.edit_profile.current.player.controller_settings.look_sensitivity = 6;
+		CHECK(player_ui_save_profile(), "the save failed");
+		CHECK(disk[1].controller_settings.look_sensitivity == 6, "the setting was not saved (%d)",
+			disk[1].controller_settings.look_sensitivity);
+		CHECK(disk[1].last_single_player_map_played == 3, "the level reached was lost (the file has %d)",
+			disk[1].last_single_player_map_played);
+		CHECK(disk[1].single_player_map_flags[2] == FLAG(3), "the level finished was lost (flags %#x)",
+			disk[1].single_player_map_flags[2]);
+		CHECK(disk[1].single_player_map_flags[0] == FLAG(1), "earlier progress changed (flags %#x)",
+			disk[1].single_player_map_flags[0]);
+		CHECK(player_ui_globals.local_players[0].profile.last_single_player_map_played == 3 &&
+			player_ui_globals.local_players[0].profile.single_player_map_flags[2] == FLAG(3),
+			"player 1's record lost the progress");
+		return 0;
+	}
+	if (!strcmp(name, "progress-of-other-profile-untouched"))
+	{
+		/* player 2 plays profile 2 and reaches a level while profile 1 is edited: profile 1's file gets none of it */
+		activate_and_edit(1, 2);
+		activate_and_edit(0, 1);
+		player_ui_globals.local_players[0].active_profile_index = NONE;
+		current_level = 4;
+		player_profile_save_last_level_played(1);
+		current_difficulty = 2;
+		player_profile_save_level_completed(1);
+		CHECK(player_ui_save_profile(), "the save failed");
+		CHECK(disk[1].last_single_player_map_played == 0, "profile 1 took player 2's level (%d)",
+			disk[1].last_single_player_map_played);
+		CHECK(disk[1].single_player_map_flags[4] == 0, "profile 1 took player 2's finished level");
+		CHECK(disk[2].last_single_player_map_played == 4 && disk[2].single_player_map_flags[4] == FLAG(2),
+			"profile 2 lost its progress");
 		return 0;
 	}
 	fprintf(stderr, "no case %s\n", name);

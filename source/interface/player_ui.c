@@ -918,6 +918,36 @@ void player_ui_begin_editing_profile(
 	return;
 }
 
+/* port: the copy being edited was read when the editor opened, and a game left running behind the menus (co-op or
+multiplayer, which do not pause) can reach or finish a level meanwhile. Those writes go to the file and to the record of
+each local player on the profile (player_profile_save_last_level_played, player_profile_save_level_completed,
+player_ui_activate_all_solo_levels); the editor never changes the progress fields, so they come from those records here,
+or the save would put the older progress back on disk. */
+static void player_ui_merge_profile_progress(
+	void)
+{
+	struct player_profile *edited = &player_ui_globals.edit_profile.current.player;
+	struct player_profile const *opened = &player_ui_globals.edit_profile.original.player;
+	short local_player_index;
+	long level_index;
+
+	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+	{
+		struct player_profile const *live = &player_ui_globals.local_players[local_player_index].profile;
+
+		if (player_ui_globals.local_players[local_player_index].active_profile_index !=
+			player_ui_globals.edit_profile_index)
+		{
+			continue;
+		}
+		for (level_index = 0; level_index < NUMBER_OF_SINGLE_PLAYER_LEVELS; level_index++)
+			edited->single_player_map_flags[level_index] |= live->single_player_map_flags[level_index];
+		if (live->last_single_player_map_played != opened->last_single_player_map_played)
+			edited->last_single_player_map_played = live->last_single_player_map_played;
+	}
+	return;
+}
+
 boolean player_ui_save_profile(
 	void)
 {
@@ -939,6 +969,7 @@ boolean player_ui_save_profile(
 				error(_error_silent, "### WARNING: saving player profile even though it hasn't been changed");
 			}
 
+			player_ui_merge_profile_progress();
 			player_profile_save_with_input(
 				player_ui_globals.edit_profile_index,
 				&player_ui_globals.edit_profile.current.player,
