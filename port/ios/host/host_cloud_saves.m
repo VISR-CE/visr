@@ -28,7 +28,11 @@
 #include "host_player_text.h"
 
 #define CLOUD_SCAN_SECONDS 15
-#define CLOUD_WAIT_SECONDS 8           /* at launch, on a device that has saves */
+/* At launch the game waits for the launch pass (one account check and one record list, usually well under a
+ * second and started early in launch, so mostly overlapped) only this long on a device that has saves. The pass
+ * keeps running after that: it can still upload, but once the game starts it can no longer replace a local save
+ * (cloud_write_begin), so a newer save from another device is taken at the next launch and nothing is lost. */
+#define CLOUD_WAIT_SECONDS 3           /* at launch, on a device that has saves */
 #define CLOUD_WAIT_EMPTY_SECONDS 20    /* on one that has none: a new device, or a purged Apple TV */
 #define CLOUD_ANSWER_SECONDS 20        /* for what a notice's button asks for */
 #define CLOUD_REQUEST_SECONDS (24 * 60 * 60)   /* a Settings request that cannot run: outlasts a short sign-out, and the player still remembers asking */
