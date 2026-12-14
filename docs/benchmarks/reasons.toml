@@ -37,6 +37,8 @@
 "no window on tvOS 4K (v0.9.2b)" = "The Apple TV app, built from the project's source with the steps in its README (version 0.3.0), starts and shows its launcher screen, and the game loads a map, but it cannot make a window: its log says \"SDL_CreateWindow failed: OpenGL support is either not configured in SDL or not available in current SDL video driver (uikit) or platform\" and \"renderer=none\", so the game is never drawn. Tested on December 1, 2026 on the Apple TV 4K with tvOS 27.2.1."
 "no window on tvOS 4K (v0.9.2c)" = "The Apple TV app, built from the project's source with the steps in its README (version 0.9.2c, build 12), starts and shows its launcher screen, and the game loads a map, but it cannot make a window: its log says \"SDL_CreateWindow failed: OpenGL support is either not configured in SDL or not available in current SDL video driver (uikit) or platform\" and \"renderer=none\", so the game is never drawn. Tested on December 7, 2026 on the Apple TV 4K with tvOS 27.2.1."
 "117's iPad build requires iOS 18 (GCEventInteraction)" = "The iPad build of 117 uses an iPadOS 18 game-controller interface (GCEventInteraction) in its own source, so it does not build for the iPad Pro 12.9-inch (2nd generation), which stops at iPadOS 17.7."
+"players-missing: one local player only" = "The co-op window had one local player at its start and its end (skipped after two identical failures: players-missing)."
+"scenario-not-ready" = "The hosted match loaded the map, but the test console did not report the scenario ready in any of the three rounds (scenario-not-ready)."
 
 [patterns]
 # {suite} and {suites} are filled from the code.
