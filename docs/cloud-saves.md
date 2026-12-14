@@ -1,6 +1,6 @@
 # iCloud saves
 
-A build made with `--cloud-saves` copies your profiles and campaign saves to the private part of your own iCloud account, so they follow you between iPhone, iPad, Apple Vision Pro, Apple TV and the Mac, and come back on an Apple TV after tvOS has emptied the app's storage. The setting starts off on every device. Until you turn it on, VISR makes no CloudKit calls, waits for nothing from iCloud, and shows no iCloud notices. The one exception is **Delete saves from iCloud**, which works with the setting off. Builds without the option do not contain the sync engine.
+A build made with `--cloud-saves` copies your profiles and campaign saves to the private part of your own iCloud account, so they follow you between iPhone, iPad, Apple Vision Pro, Apple TV and the Mac, and come back on an Apple TV after tvOS has emptied the app's storage. The setting is on by default on every device. A device that is not signed in to iCloud, or has iCloud Drive turned off, keeps using its local saves and shows no iCloud notices. While the setting is off, VISR makes no CloudKit calls, waits for nothing from iCloud, and shows no iCloud notices. The one exception is **Delete saves from iCloud**, which works with the setting off. Builds without the option do not contain the sync engine.
 
 ## What is copied
 
@@ -32,14 +32,14 @@ On iPhone, iPad and Apple Vision Pro, VISR's page in the Settings app exposes th
 
 | Row | |
 | --- | --- |
-| iCloud saves | Off by default. Turning it on takes effect at the next launch; turning it off stops further sync operations. An operation already sent to iCloud may finish |
+| iCloud saves | On by default. A device keeps the setting off once you turn it off. Turning it on takes effect at the next launch; turning it off stops further sync operations. An operation already sent to iCloud may finish |
 | Status | For example "Up to date · 3 saves · 2:14 PM", "Waiting for iCloud", "Not signed in to iCloud", "iCloud storage is full" |
 | Restore the last set-aside save | Acts at the next launch: the most recent set-aside or deleted save becomes the current one, and the current one is set aside |
 | Delete saves from iCloud | Acts at the next launch, with iCloud saves on or off: removes VISR's saves from iCloud, leaves the saves on this device, and turns iCloud saves off here. Your other devices then ask whether to upload theirs again |
 
 Apple TV and the Mac use the in-game row. On the Mac, recovery actions can also be requested with `defaults write <bundle id> cloud_saves_restore -bool YES` or `defaults write <bundle id> cloud_saves_delete -bool YES`; they run at the next launch. A restore acts only while iCloud saves are on: one found at a launch with iCloud saves off is dropped and its switch goes back off, so that it cannot run on a later day against saves made since. A delete also runs with iCloud saves off. That launch uploads and downloads nothing, and iCloud saves stay off. A build that cannot use iCloud drops both. A request made while iCloud cannot be reached or no account is signed in stands, and the next launch tries again; turn its switch off to take it back. It stands for one day, and only for the iCloud account it was made for: after that, or once a different account is signed in, it is dropped, its switch goes back off and the log says why. The Settings app does not record when a switch was turned on, so the day starts at the first launch that sees the request, and the account is the one signed in then or, if none is, the last one this device knew. A device that has never known one holds the request to the first account it sees. If the clock was moved back, the day starts again at the next launch. A switch turned off and on again between two launches still counts as the first request. Turning the setting off leaves both the saves on this device and the copies already in iCloud in place. Turning it back on during the same run still waits for the next launch.
 
-The first time you turn it on, existing saves on this device are compared with iCloud using the same conflict rules as later launches. If both have different progress, VISR keeps the winner and sets the other aside before replacing anything on this device. The launch notice offers **Use the other one**. Nothing local is deleted just because iCloud is empty or cannot be reached.
+At the first launch with the setting on, including the first launch after an update that turns it on by default, existing saves on this device are compared with iCloud using the same conflict rules as later launches. If both have different progress, VISR keeps the winner and sets the other aside before replacing anything on this device. The launch notice offers **Use the other one**. Nothing local is deleted just because iCloud is empty or cannot be reached.
 
 `HALO_CLOUD_SAVES=0` in the environment turns the feature off for one run. A run started by `tools/mac_run.py` never uses it.
 
@@ -64,7 +64,7 @@ python3 tools/ios_build.py --team YOUR_TEAM_ID --bundle-id com.yourname.visr \
 - Development-signed builds use the container's Development environment, where CloudKit creates the record type the first time a save is uploaded. An App Store distribution build uses Production, which needs the schema deployed once from the CloudKit Console.
 - CloudKit may answer "Invalid bundle ID for container" for a while after the capability is first enabled.
 
-Release builds include support only when the reviewed `RELEASE_BUILD_POLICY` sets `cloud_saves` to `on`; an absent key means `off`. The player still has to opt in. Release signing checks that the existing profile allows CloudKit and `iCloud.org.steverice.visr`; mobile profiles also need production push entitlements. See [Releasing](releasing.md).
+Release builds include support only when the reviewed `RELEASE_BUILD_POLICY` sets `cloud_saves` to `on`; an absent key means `off`. The player setting is then on unless the player turns it off. Release signing checks that the existing profile allows CloudKit and `iCloud.org.steverice.visr`; mobile profiles also need production push entitlements. See [Releasing](releasing.md).
 
 The native AppKit target accepts `--cloud-saves`; `--unsigned` can compile it without account access, but that output cannot sync without a valid signature and embedded profile. Its App Store packaging is handled separately from the mobile release commands.
 
