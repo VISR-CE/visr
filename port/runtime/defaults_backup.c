@@ -1,0 +1,378 @@
+/* defaults_backup.h: the archive of the player's small files and putting them back. */
+#include "defaults_backup.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#define ARCHIVE_MAGIC "VISRBAK1"
+#define ARCHIVE_MAGIC_SIZE 8
+#define ENTRY_FIXED_SIZE (2 + 8 + 4 + 4)
+#define PATH_SIZE 1024
+#define UNIT_FILES 2
+#define UDATA "save/u/UDATA"
+#define PROFILE_FILE "blam.sav"
+#define VARIANT_FILE "blam.lst"
+#define META_FILE "SaveMeta.xbx"
+#if defined(__APPLE__)
+#define MODIFIED(st) ((st).st_mtimespec)
+#else
+#define MODIFIED(st) ((st).st_mtim)
+#endif
+
+/* settings first, then profiles, then game types */
+enum unit_kind { UNIT_SETTINGS, UNIT_PROFILE, UNIT_GAME_TYPE, UNIT_KINDS };
+static const char *const SETTINGS_FILES[] = {"config.toml", "save/z/lastprof.txt", "save/z/lastmpvr.txt"};
+static const char *const KIND_NAMES[UNIT_KINDS] = {"setting", "profile", "game type"};
+
+typedef struct unit {
+	enum unit_kind kind;
+	long long modified;
+	char paths[UNIT_FILES][PATH_SIZE]; /* relative to the data folder */
+	int count;
+} unit;
+
+typedef struct buffer {
+	unsigned char *data;
+	size_t size, capacity;
+	int failed;
+} buffer;
+
+static void logf_store(const defaults_backup_store *store, const char *format, ...) {
+	char message[512];
+	va_list arguments;
+	if (!store->log)
+		return;
+	va_start(arguments, format);
+	vsnprintf(message, sizeof(message), format, arguments);
+	va_end(arguments);
+	store->log(store->context, message);
+}
+
+static void put(buffer *out, const void *data, size_t size) {
+	if (out->failed)
+		return;
+	if (out->size + size > out->capacity) {
+		size_t capacity = out->capacity ? out->capacity : 4096;
+		while (capacity < out->size + size)
+			capacity *= 2;
+		unsigned char *grown = realloc(out->data, capacity);
+		if (!grown) {
+			out->failed = 1;
+			return;
+		}
+		out->data = grown;
+		out->capacity = capacity;
+	}
+	memcpy(out->data + out->size, data, size);
+	out->size += size;
+}
+
+static void put_number(buffer *out, uint64_t value, int bytes) {
+	unsigned char little[8];
+	for (int i = 0; i < bytes; i++)
+		little[i] = (unsigned char)(value >> (8 * i));
+	put(out, little, (size_t)bytes);
+}
+
+static uint64_t get_number(const unsigned char *data, int bytes) {
+	uint64_t value = 0;
+	for (int i = 0; i < bytes; i++)
+		value |= (uint64_t)data[i] << (8 * i);
+	return value;
+}
+
+static int full_path(char *out, size_t size, const char *root, const char *relative) {
+	int written = snprintf(out, size, "%s/%s", root, relative);
+	return written > 0 && (size_t)written < size;
+}
+
+static int unit_add(unit *u, const char *root, const char *relative, int required) {
+	char path[PATH_SIZE];
+	struct stat st;
+	if (!full_path(path, sizeof(path), root, relative) || stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+		return required ? -1 : 0;
+	if (u->count >= UNIT_FILES || strlen(relative) >= PATH_SIZE)
+		return -1;
+	snprintf(u->paths[u->count++], PATH_SIZE, "%s", relative);
+	if ((long long)st.st_mtime > u->modified)
+		u->modified = (long long)st.st_mtime;
+	return 1;
+}
+
+static int unit_order(const void *a, const void *b) {
+	const unit *x = a, *y = b;
+	if (x->kind != y->kind)
+		return x->kind < y->kind ? -1 : 1;
+	if (x->kind == UNIT_SETTINGS)
+		return 0; /* qsort is not stable, so settings keep their order through the index below */
+	if (x->modified != y->modified)
+		return x->modified > y->modified ? -1 : 1;
+	return strcmp(x->paths[0], y->paths[0]);
+}
+
+/* every unit present under the data folder, in priority order */
+static unit *collect_units(const char *root, int *count) {
+	int capacity = 16, n = 0;
+	unit *units = calloc((size_t)capacity, sizeof(*units));
+	char folder[PATH_SIZE];
+	if (!units)
+		return NULL;
+	for (size_t i = 0; i < sizeof(SETTINGS_FILES) / sizeof(*SETTINGS_FILES); i++) {
+		unit *u = &units[n];
+		memset(u, 0, sizeof(*u));
+		u->kind = UNIT_SETTINGS;
+		if (unit_add(u, root, SETTINGS_FILES[i], 1) > 0) {
+			u->modified = -(long long)i; /* keeps config.toml first among the settings */
+			n++;
+		}
+	}
+	DIR *directory = full_path(folder, sizeof(folder), root, UDATA) ? opendir(folder) : NULL;
+	struct dirent *entry;
+	while (directory && (entry = readdir(directory))) {
+		char relative[PATH_SIZE];
+		if (entry->d_name[0] == '.')
+			continue;
+		if (n == capacity) {
+			unit *grown = realloc(units, (size_t)capacity * 2 * sizeof(*units));
+			if (!grown)
+				break;
+			units = grown;
+			capacity *= 2;
+		}
+		unit *u = &units[n];
+		memset(u, 0, sizeof(*u));
+		u->kind = UNIT_PROFILE;
+		snprintf(relative, sizeof(relative), "%s/%s/%s", UDATA, entry->d_name, PROFILE_FILE);
+		if (unit_add(u, root, relative, 1) <= 0) {
+			u->kind = UNIT_GAME_TYPE;
+			snprintf(relative, sizeof(relative), "%s/%s/%s", UDATA, entry->d_name, VARIANT_FILE);
+			if (unit_add(u, root, relative, 1) <= 0)
+				continue; /* a campaign saved game's folder, or something else */
+		}
+		snprintf(relative, sizeof(relative), "%s/%s/%s", UDATA, entry->d_name, META_FILE);
+		unit_add(u, root, relative, 0);
+		n++;
+	}
+	if (directory)
+		closedir(directory);
+	/* the settings, kept apart from the sort so their order is fixed */
+	int settings = 0;
+	while (settings < n && units[settings].kind == UNIT_SETTINGS)
+		settings++;
+	qsort(units + settings, (size_t)(n - settings), sizeof(*units), unit_order);
+	*count = n;
+	return units;
+}
+
+static unsigned char *read_file(const char *path, size_t limit, size_t *size, struct stat *st) {
+	FILE *file = fopen(path, "rb");
+	unsigned char *data = NULL;
+	if (!file)
+		return NULL;
+	if (fstat(fileno(file), st) == 0 && S_ISREG(st->st_mode) && (size_t)st->st_size <= limit) {
+		data = malloc(st->st_size ? (size_t)st->st_size : 1);
+		if (data && fread(data, 1, (size_t)st->st_size, file) != (size_t)st->st_size) {
+			free(data);
+			data = NULL;
+		}
+		*size = (size_t)st->st_size;
+	}
+	fclose(file);
+	return data;
+}
+
+/* appends the unit's entries if they fit in `limit`; 1 when added, 0 when left out */
+static int append_unit(buffer *out, const unit *u, const char *root, size_t limit) {
+	unsigned char *data[UNIT_FILES] = {0};
+	size_t sizes[UNIT_FILES] = {0};
+	struct stat stats[UNIT_FILES];
+	size_t needed = 0;
+	int ok = 1;
+	for (int i = 0; i < u->count && ok; i++) {
+		char path[PATH_SIZE];
+		ok = full_path(path, sizeof(path), root, u->paths[i]) &&
+		     (data[i] = read_file(path, limit, &sizes[i], &stats[i])) != NULL;
+		needed += ENTRY_FIXED_SIZE + strlen(u->paths[i]) + sizes[i];
+	}
+	ok = ok && out->size + needed <= limit;
+	for (int i = 0; i < u->count && ok; i++) {
+		put_number(out, strlen(u->paths[i]), 2);
+		put(out, u->paths[i], strlen(u->paths[i]));
+		put_number(out, (uint64_t)(int64_t)MODIFIED(stats[i]).tv_sec, 8);
+		put_number(out, (uint64_t)MODIFIED(stats[i]).tv_nsec, 4);
+		put_number(out, sizes[i], 4);
+		put(out, data[i], sizes[i]);
+	}
+	for (int i = 0; i < UNIT_FILES; i++)
+		free(data[i]);
+	return ok;
+}
+
+int defaults_backup_save(const char *data_root, const defaults_backup_store *store, size_t limit,
+                         defaults_backup_summary *summary) {
+	defaults_backup_summary result = {0};
+	buffer out = {0};
+	int count = 0, status = 0;
+	unit *units = collect_units(data_root, &count);
+	size_t count_at;
+	if (!units)
+		return -1;
+	put(&out, ARCHIVE_MAGIC, ARCHIVE_MAGIC_SIZE);
+	count_at = out.size;
+	put_number(&out, 0, 4);
+	for (int i = 0; i < count; i++) {
+		if (append_unit(&out, &units[i], data_root, limit)) {
+			result.files += units[i].count;
+			continue;
+		}
+		result.units_left_out++;
+		logf_store(store, "backup: %s %s left out, over the %zu-byte budget or unreadable", KIND_NAMES[units[i].kind],
+		           units[i].paths[0], limit);
+	}
+	free(units);
+	if (out.failed) {
+		free(out.data);
+		return -1;
+	}
+	for (int i = 0; i < 4; i++)
+		out.data[count_at + i] = (unsigned char)((uint32_t)result.files >> (8 * i));
+	result.bytes = out.size;
+	unsigned char *stored = NULL;
+	size_t stored_size = 0;
+	int has = store->get(store->context, &stored, &stored_size);
+	if (!has || stored_size != out.size || memcmp(stored, out.data, out.size)) {
+		status = store->set(store->context, out.data, out.size) == 0 ? 0 : -1;
+		result.stored = status == 0;
+		if (status)
+			logf_store(store, "backup: the store refused %zu bytes", out.size);
+	}
+	free(stored);
+	free(out.data);
+	if (summary)
+		*summary = result;
+	return status;
+}
+
+/* a relative path inside the data folder: no leading slash, no empty, "." or ".." part */
+static int safe_path(const char *path) {
+	const char *part = path;
+	if (!*path || *path == '/')
+		return 0;
+	while (*part) {
+		const char *end = strchr(part, '/');
+		size_t length = end ? (size_t)(end - part) : strlen(part);
+		if (length == 0 || (length == 1 && part[0] == '.') || (length == 2 && part[0] == '.' && part[1] == '.'))
+			return 0;
+		if (!end)
+			break;
+		part = end + 1;
+	}
+	return 1;
+}
+
+static int make_parents(char *path) {
+	for (char *slash = strchr(path + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+		*slash = 0;
+		int made = mkdir(path, 0755) == 0 || errno == EEXIST;
+		*slash = '/';
+		if (!made)
+			return -1;
+	}
+	return 0;
+}
+
+/* writes a missing file beside itself and links it into place, which fails rather than replace a file */
+static int restore_file(const char *path, const unsigned char *data, size_t size, long long seconds, long nanoseconds) {
+	char temporary[PATH_SIZE + 16], parents[PATH_SIZE];
+	snprintf(parents, sizeof(parents), "%s", path);
+	if (make_parents(parents) != 0)
+		return -1;
+	snprintf(temporary, sizeof(temporary), "%s.restoring", path);
+	int fd = open(temporary, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return -1;
+	size_t done = 0;
+	while (done < size) {
+		ssize_t wrote = write(fd, data + done, size - done);
+		if (wrote <= 0) {
+			close(fd);
+			unlink(temporary);
+			return -1;
+		}
+		done += (size_t)wrote;
+	}
+	struct timespec times[2] = {{(time_t)seconds, nanoseconds}, {(time_t)seconds, nanoseconds}};
+	int ok = fsync(fd) == 0 && futimens(fd, times) == 0;
+	ok = close(fd) == 0 && ok;
+	ok = ok && (link(temporary, path) == 0 || errno == EEXIST);
+	unlink(temporary);
+	return ok ? 0 : -1;
+}
+
+int defaults_backup_restore(const char *data_root, const defaults_backup_store *store,
+                            defaults_backup_summary *summary) {
+	defaults_backup_summary result = {0};
+	unsigned char *data = NULL;
+	size_t size = 0, at;
+	int status = 0;
+	if (!store->get(store->context, &data, &size)) {
+		if (summary)
+			*summary = result;
+		return 0;
+	}
+	if (size < ARCHIVE_MAGIC_SIZE + 4 || memcmp(data, ARCHIVE_MAGIC, ARCHIVE_MAGIC_SIZE)) {
+		logf_store(store, "backup: the stored archive is not one this build reads (%zu bytes)", size);
+		free(data);
+		return -1;
+	}
+	uint32_t count = (uint32_t)get_number(data + ARCHIVE_MAGIC_SIZE, 4);
+	at = ARCHIVE_MAGIC_SIZE + 4;
+	for (uint32_t i = 0; i < count; i++) {
+		char relative[PATH_SIZE], path[PATH_SIZE];
+		struct stat st;
+		if (size - at < 2)
+			break;
+		size_t length = (size_t)get_number(data + at, 2);
+		if (length >= PATH_SIZE || size - at < ENTRY_FIXED_SIZE + length)
+			break;
+		memcpy(relative, data + at + 2, length);
+		relative[length] = 0;
+		at += 2 + length;
+		long long seconds = (long long)(int64_t)get_number(data + at, 8);
+		long nanoseconds = (long)get_number(data + at + 8, 4);
+		size_t file_size = (size_t)get_number(data + at + 12, 4);
+		at += 16;
+		if (size - at < file_size || memchr(relative, 0, length) || !safe_path(relative) ||
+		    !full_path(path, sizeof(path), data_root, relative)) {
+			at = size + 1; /* damaged */
+			break;
+		}
+		if (lstat(path, &st) != 0 && errno == ENOENT) {
+			if (restore_file(path, data + at, file_size, seconds, nanoseconds) == 0) {
+				result.files++;
+				logf_store(store, "backup: put back %s (%zu bytes)", relative, file_size);
+			} else {
+				status = -1;
+				logf_store(store, "backup: cannot put back %s: %s", relative, strerror(errno));
+			}
+		}
+		at += file_size;
+	}
+	if (at != size) {
+		logf_store(store, "backup: the stored archive is damaged");
+		status = -1;
+	}
+	free(data);
+	if (summary)
+		*summary = result;
+	return status;
+}
