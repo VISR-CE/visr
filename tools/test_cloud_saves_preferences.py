@@ -1,5 +1,6 @@
 """Run the host's preference and launch gate functions without an iCloud account."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -440,3 +441,40 @@ int main(void) { @autoreleasepool {
     assert(!on(@"cloud_saves_delete") && !on(@"cloud_saves_restore"));
 } return 0; }
 ''')
+
+
+def _c_bool(expression, **names):
+    """evaluate a small C boolean expression (||, &&, !, identifiers, calls without arguments)"""
+    python = expression.replace("||", " or ").replace("&&", " and ")
+    python = re.sub(r"!(?!=)", " not ", python)
+    python = re.sub(r"\b(\w+)\(\)", r"\1", python)
+    return bool(eval(python, {"__builtins__": {}}, names))  # noqa: S307 - our own source, names given
+
+
+def test_every_place_that_states_the_cloud_saves_default_agrees():
+    """the setting's default lives in four literals: the host's fallback for an unset preference, the
+    registered default, the Settings.bundle switch and the menu's DEFAULTS reset; all of them say on"""
+    from tools import settings_bundle
+
+    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    fallback = re.search(r'objectForKey:@"cloud_saves"\];\s*return value \? \[value boolValue\] : (\d+);', host)
+    registered = re.search(r'registerDefaults:@\{[^}]*@"cloud_saves": @(YES|NO)', host)
+    assert fallback and registered, "host_cloud_saves.m no longer states the default where this test looks"
+
+    switch = next(row for row in settings_bundle.CLOUD_ROWS if row.get("Key") == "cloud_saves")
+
+    menu = (ROOT / "port/linux/game/menu_functions.c").read_text()
+    reset = re.search(r'"host\.cloud_saves"\)\)\s*\{\s*snprintf\(text, size, "%s", (.+?) \? "true" : "false"\);', menu)
+    assert reset, "menu_functions.c no longer states the default where this test looks"
+    # DEFAULTS asks with default_value set; the answer must not depend on the player's current setting
+    menu_default = {_c_bool(reset.group(1), default_value=True, host_sdl_cloud_saves_enabled=current)
+                    for current in (False, True)}
+    assert len(menu_default) == 1
+
+    defaults = {
+        "host fallback": bool(int(fallback.group(1))),
+        "registered default": registered.group(1) == "YES",
+        "Settings.bundle": switch["DefaultValue"] is True,
+        "menu DEFAULTS": menu_default.pop(),
+    }
+    assert set(defaults.values()) == {True}, defaults
