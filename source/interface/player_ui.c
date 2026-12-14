@@ -931,6 +931,7 @@ static void player_ui_merge_profile_progress(
 	short local_player_index;
 	long level_index;
 
+	player_ui_apply_pending_saved_game_file_deletions();
 	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
 	{
 		struct player_profile const *live = &player_ui_globals.local_players[local_player_index].profile;
