@@ -1,6 +1,6 @@
 # iCloud saves
 
-A build made with `--cloud-saves` copies your profiles and campaign saves to the private part of your own iCloud account, so they follow you between iPhone, iPad, Apple Vision Pro, Apple TV and the Mac, and come back on an Apple TV after tvOS has emptied the app's storage. The setting is on by default on every device. A device that is not signed in to iCloud, or has iCloud Drive turned off, keeps using its local saves and shows no iCloud notices. While the setting is off, VISR makes no CloudKit calls, waits for nothing from iCloud, and shows no iCloud notices. The one exception is **Delete saves from iCloud**, which works with the setting off. Builds without the option do not contain the sync engine.
+Release builds copy your profiles and campaign saves to the private part of your own iCloud account, so they follow you between iPhone, iPad, Apple Vision Pro, Apple TV, and the Mac, and come back on an Apple TV after tvOS has emptied the app's storage. The setting is on by default on every device. A device that is not signed in to iCloud, or has iCloud Drive turned off, keeps using its local saves and shows no iCloud notices. While the setting is off, VISR makes no CloudKit calls and waits for nothing from iCloud. The one exception is **Delete saves from iCloud**, which works with the setting off. A build made without `--cloud-saves` does not contain the sync engine.
 
 ## What is copied
 

@@ -90,3 +90,8 @@ def test_cmake_settings_selection_resets_after_shader_upload_turns_off(tmp_path,
         keys = {row.get("Key") for row in rows}
         assert ("cloud_saves" in keys) == cloud
         assert "share_shader_improvements" not in keys
+
+
+def test_the_footer_says_cloud_saves_start_on():
+    group = next(row for row in settings_bundle.CLOUD_ROWS if row["Type"] == "PSGroupSpecifier")
+    assert "on by default" in group["FooterText"]
