@@ -56,12 +56,19 @@ typedef int boolean;
 #define PIN(x,a,b) ((x)<(a)?(a):(x)>(b)?(b):(x))
 #define NUMBER_OF_GAME_DIFFICULTY_LEVELS 4
 #define SOUND_FORWARD 2
+#define SOUND_ERROR 3
 #define SERVER_SETUP_NAME "server setup"
 struct widget_instance { int unused; };
 struct player_profile { int unused; };
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
-enum { DIFFICULTY_NEXT_START, DIFFICULTY_NEXT_SERVER_SETUP };
-static struct { short next; char map_name[256]; } difficulty_next;
+static short player_spawn_count = 1;
+static void player_ui_set_single_player_local_player_controller(short player, short controller) { (void)player; (void)controller; }
+/* fake: the game's map change. Naming a map queues an immediate change (the level starts under whatever menu is up)
+until the deferral the disc pairs with it clears the queue */
+static int map_change_pending;
+static char const *map_named;
+void main_set_map_name(char const *name) { map_named = name; map_change_pending = 1; }
+void main_defer_map_map_change(void) { map_change_pending = 0; }
 static struct { short kind; short map_count, first, chosen; enum halo_map_tabs_entry entry; } map_list;
 static short map_entry_count(void) { return 3; }
 static void map_open(struct widget_instance *list, short entry)
@@ -69,14 +76,11 @@ static void map_open(struct widget_instance *list, short entry)
 /* what the step after a map did: the screen opened, the map chosen for a game, the co-op set up, the level started */
 static char const *opened;
 static int map_chosen = -1, coop = -1, started = -1;
-static boolean campaign_fail(void) { return FALSE; }
 static struct widget_instance *map_tabs_row(struct widget_instance *list) { (void)list; return NULL; } /* fake: no row */
 static void map_tabs_map_chosen(short kind, short entry) { (void)kind; (void)entry; }
 static char const *main_get_solo_level_name(short level) { (void)level; return "levels\\a10\\a10"; }
 static char const *custom_map_level_name(short kind, short entry) { (void)kind; (void)entry; return "custom_maps\\immure"; }
 static boolean campaign_profile(short controller, struct player_profile *profile) { (void)controller; (void)profile; return TRUE; } /* fake: a profile */
-static void campaign_select_map(char const *map_name, short controller)
-{ (void)controller; started = map_name != NULL; } /* fake: the map the game's own difficulty screen starts */
 static boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty)
 { (void)map_name; coop = difficulty; return TRUE; } /* fake: the co-op game set up */
 static boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *deleted)
@@ -85,13 +89,15 @@ static boolean ui_widget_port_multiplayer_map_choose(short index) { map_chosen =
 static short xbox_multiplayer_map_count(short count) { return count; }
 static void ui_play_audio_feedback_sound(int sound) { (void)sound; }
 static short main_get_difficulty(void) { return 2; }
+static boolean campaign_fail(void) { return FALSE; }
+/* PRODUCTION SET */
 /* PRODUCTION */
 static struct widget_instance list;
 static boolean choose(int entry, int kind, short chosen)
 {
     boolean deleted = FALSE;
 
-    opened = NULL; map_chosen = coop = started = -1;
+    opened = NULL; map_named = NULL; map_change_pending = 0; map_chosen = coop = started = -1;
     map_list.entry = (enum halo_map_tabs_entry)entry; map_list.kind = (short)kind;
     map_list.chosen = chosen; map_list.map_count = 13;
     return map_list_choose(&list, 0, &deleted);
@@ -119,6 +125,8 @@ int main(void)
         for (kind = MAP_KIND_SINGLEPLAYER; kind <= MAP_KIND_CUSTOM_SINGLEPLAYER; kind += 2)
         {
             assert(choose(entry, kind, 1) && coop == -1 && started == -1);
+            /* the difficulty screen is up over nothing queued: no map change runs under it */
+            assert(!map_change_pending && !map_named);
             assert(opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME) && difficulty_next.next == DIFFICULTY_NEXT_SERVER_SETUP);
             /* the screen's start: co-op set up at its difficulty, Server Setup opened, the step consumed */
             assert(ui_widget_port_difficulty_next(&list, &deleted) && coop == 2 && !strcmp(opened, SERVER_SETUP_NAME));
@@ -128,11 +136,23 @@ int main(void)
     /* the custom campaign entry's: its map is the game's, then the game's own SELECT DIFFICULTY screen (which starts it
     alone) opens; no difficulty list of ours, no co-op */
     assert(choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, 0));
-    assert(started == 1 && coop == -1 && opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME));
+    assert(coop == -1 && opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME));
+    /* the map is named for the difficulty screen's start, and no change is queued while that screen is up */
+    assert(map_named && !strcmp(map_named, "custom_maps\\immure") && !map_change_pending);
+    /* the custom map survives start_new_game: the start plays it, not the disc's level */
+    assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "custom_maps\\immure"));
     {
         boolean deleted = FALSE;
 
         assert(difficulty_next.next == DIFFICULTY_NEXT_START && !ui_widget_port_difficulty_next(&list, &deleted) && coop == -1);
+    }
+    /* a co-op start consumes the name: a later disc level is its own */
+    assert(choose(HALO_MAP_TABS_HOST, MAP_KIND_CUSTOM_SINGLEPLAYER, 1));
+    {
+        boolean deleted = FALSE;
+
+        assert(!strcmp(ui_widget_port_start_map_name("x"), "custom_maps\\immure") && ui_widget_port_difficulty_next(&list, &deleted));
+        assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "levels\\a10\\a10"));
     }
     printf("map entries: ok\n");
     return 0;
@@ -144,10 +164,11 @@ def test_the_step_after_a_map_is_the_entrys(tmp_path=None):
     from probekit import cc, source
 
     production = source.region(ROOT / 'port/linux/game/menu_functions.c', 'map choose')
+    setter = source.region(ROOT / 'port/linux/game/menu_functions.c', 'map set')
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(tmp_path or scratch)
         probe, binary = directory / 'map_entries.c', directory / 'map_entries'
-        probe.write_text(HARNESS.replace('/* PRODUCTION */', production))
+        probe.write_text(HARNESS.replace('/* PRODUCTION SET */', setter).replace('/* PRODUCTION */', production))
         cc.build([probe], output=binary, includes=[ROOT / 'port/runtime/include'], extra_warnings=True,
                  sanitize=True, relaxed=['unused-function'])
         subprocess.run([str(binary)], check=True)
@@ -322,3 +343,17 @@ def test_the_load_level_card_slot_is_the_one_constant_not_a_literal():
             f'a literal card slot instead of HALO_LOAD_LEVEL_LEVELS: {line.strip()}'
     named = [l for l in lines if 'HALO_LOAD_LEVEL_LEVELS' in l]
     assert len(named) >= 4, 'the array size, availability mark, open rule and extern all name the constant'
+
+
+def test_menu_code_names_the_solo_map_only_through_the_deferring_helper():
+    """main_set_map_name queues an immediate map change once a ui map is loaded, so a menu that only names the map for a
+    later step (the difficulty screen) must defer it: one helper does both, and no menu code calls the setter itself."""
+    import re
+
+    allowed = ROOT / 'port/linux/game/menu_functions.c'
+    helper = re.search(r'void ui_widget_port_set_solo_map\(.*?\n}\n', allowed.read_text(), re.S).group(0)
+    assert 'main_set_map_name(' in helper and 'main_defer_map_map_change()' in helper
+    for path in [allowed, ROOT / 'source/interface/ui_widget_event_handler_functions.c',
+                 ROOT / 'source/interface/ui_widget_game_data_input_functions.c']:
+        text = path.read_text().replace(helper, '')
+        assert 'main_set_map_name(' not in text, path

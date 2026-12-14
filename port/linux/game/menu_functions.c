@@ -959,14 +959,55 @@ static boolean campaign_profile(short controller, struct player_profile *profile
 	return TRUE;
 }
 
+/* probe-region: map set */
+/* what the game's SELECT DIFFICULTY screen does with the difficulty chosen: set by the flow that opens it (never
+read off the screen's name), and back to START wherever a flow begins or leaves */
+enum
+{
+	DIFFICULTY_NEXT_START,
+	DIFFICULTY_NEXT_SERVER_SETUP,
+};
+static struct
+{
+	short next;
+	char map_name[256];
+} difficulty_next;
+
+/* back to START wherever a flow begins or leaves, with no map left over for a later disc level to start */
+static void difficulty_next_reset(void)
+{
+	difficulty_next.next = DIFFICULTY_NEXT_START;
+	difficulty_next.map_name[0] = 0;
+}
+
+/* the next solo map, set without starting it: main_set_map_name queues an immediate map change once a ui map is
+loaded, so a menu that only names the map for a later step defers it (as the disc's handlers do). The one place menu
+code sets the map; `start` is for the step that really starts the game. */
+void ui_widget_port_set_solo_map(char const *map_name, boolean defer)
+{
+	main_set_map_name(map_name);
+	if (defer)
+		main_defer_map_map_change();
+}
+
+/* the map SELECT DIFFICULTY's start plays: the custom map the picker chose, else the disc's own level */
+char const *ui_widget_port_start_map_name(char const *disc_map_name)
+{
+	return difficulty_next.map_name[0] ? difficulty_next.map_name : disc_map_name;
+}
+
 /* the map a solo game is played in, for the game's SELECT DIFFICULTY screen to start */
 static void campaign_select_map(char const *map_name, short controller)
 {
 	if (player_spawn_count < 2)
 		player_ui_set_single_player_local_player_controller(0, controller);
-	main_set_map_name(map_name);
+	ui_widget_port_set_solo_map(map_name, TRUE);
+	strncpy(difficulty_next.map_name, map_name, sizeof(difficulty_next.map_name) - 1);
+	difficulty_next.map_name[sizeof(difficulty_next.map_name) - 1] = 0;
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 }
+
+/* probe-region-end: map set */
 
 static boolean campaign_fail(void)
 {
@@ -3084,18 +3125,6 @@ screen); a level or Custom Edition campaign map goes on to the game's own SELECT
 declared next step (difficulty_next) is Server Setup for a hosted network co-op game, or starting the campaign
 alone (LOAD LEVEL's level cards and CUSTOM CAMPAIGN card). */
 
-/* what the game's SELECT DIFFICULTY screen does with the difficulty chosen: set by the flow that opens it (never
-read off the screen's name), and back to START wherever a flow begins or leaves */
-enum
-{
-	DIFFICULTY_NEXT_START,
-	DIFFICULTY_NEXT_SERVER_SETUP,
-};
-static struct
-{
-	short next;
-	char map_name[256];
-} difficulty_next;
 
 static struct
 {
@@ -3172,7 +3201,7 @@ int ui_widget_port_load_level_card_choose(struct widget_instance *list, short *c
 {
 	int selected = *card;
 
-	difficulty_next.next = DIFFICULTY_NEXT_START;
+	difficulty_next_reset();
 	if (*card < HALO_LOAD_LEVEL_LEVELS)
 		return NONE;
 	custom_edition_maps_look_again();
@@ -3715,7 +3744,7 @@ static boolean map_list_initialize(struct widget_instance *list)
 	char const *const *names;
 	short last_used = 0;
 
-	difficulty_next.next = DIFFICULTY_NEXT_START;
+	difficulty_next_reset();
 	/* (the entry, once a visit: the one its open passed, else split screen's or a host's CREATE) */
 	map_list.entry = map_list_entry_now();
 	map_list.hosted_campaign = hosting_cooperative();
@@ -3826,8 +3855,8 @@ static boolean map_list_choose(struct widget_instance *list, short controller, b
 
 		if (!map_name || !campaign_profile(controller, &profile))
 			return campaign_fail();
+		difficulty_next_reset();
 		campaign_select_map(map_name, controller);
-		difficulty_next.next = DIFFICULTY_NEXT_START;
 		return ui_widget_port_open(list, DIFFICULTY_SCREEN_NAME, widget_deleted);
 	}
 	/* a hosted co-op game: the game's own SELECT DIFFICULTY screen, which then sets the game up and goes on to
@@ -3852,12 +3881,13 @@ boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *
 {
 	if (difficulty_next.next != DIFFICULTY_NEXT_SERVER_SETUP)
 		return FALSE;
-	difficulty_next.next = DIFFICULTY_NEXT_START;
 	if (!ui_widget_port_cooperative_level_choose(difficulty_next.map_name, main_get_difficulty()))
 	{
+		difficulty_next_reset();
 		campaign_fail();
 		return TRUE;
 	}
+	difficulty_next_reset();
 	ui_widget_port_open(widget, SERVER_SETUP_NAME, widget_deleted);
 	return TRUE;
 }
@@ -3867,7 +3897,7 @@ boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *
 static boolean map_list_back(struct widget_instance *list, boolean *widget_deleted)
 {
 	ui_play_audio_feedback_sound(SOUND_BACK);
-	difficulty_next.next = DIFFICULTY_NEXT_START;
+	difficulty_next_reset();
 	ui_widget_port_go_back(list);
 	*widget_deleted = TRUE;
 	return TRUE;
@@ -10167,8 +10197,22 @@ static void menu_screen_up_log(void)
 {
 	static struct widget_instance *last_screen;
 	static long last_tag = NONE, last_created;
+	static boolean pending_logged;
 	struct widget_instance *screen = ui_widget_port_active_screen(0);
 
+	/* the difficulty list drawn over a queued map change is a level about to start under it (the capture harness fails on this line) */
+	if (screen && main_port_map_change_pending())
+	{
+		char const *up_name = tag_get_name(screen->definition_tag_index);
+
+		if (!pending_logged && up_name && strstr(up_name, "difficulty_select"))
+		{
+			pending_logged = TRUE;
+			platform_log("menus: map change pending under %s at frame %lu", up_name, platform_clock_frames());
+		}
+	}
+	else
+		pending_logged = FALSE;
 	if (screen == last_screen && (!screen ||
 		(screen->definition_tag_index == last_tag && screen->creation_time == last_created)))
 		return;

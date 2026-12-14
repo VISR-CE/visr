@@ -1510,6 +1510,8 @@ int ui_widget_port_load_level_card_choose(struct widget_instance *list, short *c
 	boolean *widget_deleted);
 /* port: a declared next step for SELECT DIFFICULTY (menu_functions.c) */
 boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *widget_deleted);
+void ui_widget_port_set_solo_map(char const *map_name, boolean defer);
+char const *ui_widget_port_start_map_name(char const *disc_map_name);
 struct persistent_game_difficulty
 {
 	short value;
@@ -1840,8 +1842,7 @@ static boolean new_campaign_decision(
 					error(2, "failed to create new player profile");
 				if (result)
 				{
-					main_set_map_name(event_handler_functions.map_name);
-					main_defer_map_map_change();
+					ui_widget_port_set_solo_map(event_handler_functions.map_name, TRUE);
 				}
 
 				if (!result)
@@ -2315,7 +2316,7 @@ static boolean start_new_game(
 	}
 
 	main_set_difficulty(1);
-	main_set_map_name(event_handler_functions.map_name);
+	ui_widget_port_set_solo_map(ui_widget_port_start_map_name(event_handler_functions.map_name), FALSE);
 	game_connection_set(0);
 	main_menu_switch_to_single_player();
 	player_ui_remember_player1_profile(0);
@@ -4428,8 +4429,7 @@ static boolean solo_level_set_next_map_name(
 	}
 	if (result == TRUE)
 	{
-		main_set_map_name((&event_handler_functions.map_name)[list_widget->data3C.selected_index]);
-		main_defer_map_map_change();
+		ui_widget_port_set_solo_map((&event_handler_functions.map_name)[list_widget->data3C.selected_index], TRUE);
 	}
 	else
 	{
