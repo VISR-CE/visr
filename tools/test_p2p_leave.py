@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from harness import CHECK_FAILED, constant, function, mutated, read  # noqa: E402
 from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
-from probekit import cc  # noqa: E402
+from probekit import cc, source  # noqa: E402
 
 FIXTURE = ROOT / "tools/harness/tests/p2p_leave.c"
 P2P = "port/linux/src/p2p.c"
@@ -97,18 +97,18 @@ def test_negative_control(control, tmp_path):
 def test_client_dispose_leaves_the_host():
     """the client's game going (leaving the game, a lobby LEAVE, a lost connection) leaves its tunnel host, before
     the connection, whose address it reads, is deleted"""
-    code = function(read("source/networking/network_client_manager.c"), "network_game_client_dispose")
-    leave = code.find("p2p_leave_host(__builtin_bswap32(address.address.long_words[0]))")
-    assert leave != -1, "network_game_client_dispose does not leave the tunnel host"
-    assert code.find("network_connection_get_address(client->connection, &address") < leave
-    assert leave < code.find("network_connection_delete(client->connection)")
+    code = source.body("source/networking/network_client_manager.c", "network_game_client_dispose")
+    assert source.calls_in_order(code, "network_connection_get_address(", "p2p_leave_host(",
+                                 "network_connection_delete("), \
+        "network_game_client_dispose does not leave the tunnel host between reading the address and deleting the connection"
 
 
 def test_main_menu_leaves_every_game():
     """back at the main menu every joined game's host goes, except a join the menus still show"""
-    code = function(read("source/interface/ui_widget_event_handler_functions.c"), "main_menu_initialize")
-    assert "p2p_leave_games(menu_internet_join_waiting());" in code
-    waiting = function(read("port/linux/game/menu_functions.c"), "menu_internet_join_waiting")
+    menu = source.body("source/interface/ui_widget_event_handler_functions.c", "main_menu_initialize")
+    assert source.calls_in_order(menu, "p2p_leave_games(", "menu_internet_join_waiting("), \
+        "main_menu_initialize does not leave the joined games, keeping a join the menus still show"
+    waiting = source.body("port/linux/game/menu_functions.c", "menu_internet_join_waiting")
     for under_way in ("multiplayer.invite_pending", "multiplayer.invite_jump", "lobby_browser.joining",
                       "P2P_CODE_LOOKING", "P2P_CODE_FOUND", "P2P_CODE_REACHED"):
-        assert under_way in waiting, f"menu_internet_join_waiting does not count {under_way}"
+        assert source.calls_in_order(waiting, under_way), f"menu_internet_join_waiting does not count {under_way}"
