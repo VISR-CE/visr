@@ -19,7 +19,13 @@ SOURCE = "port/linux/game/menu_functions.c"
 HARNESS = r'''
 #include <stdio.h>
 #include <stdarg.h>
+#include <string.h>
 #define NONE (-1)
+#define TRUE 1
+#define FALSE 0
+typedef int boolean;
+static int map_change_pending;
+int main_port_map_change_pending(void) { return map_change_pending; }
 struct widget_instance { long definition_tag_index; long creation_time; };
 static struct widget_instance a = {1, 100}, b = {2, 200}, a2 = {1, 300}, pause = {3, 400}, item = {4, 500}, *active;
 static unsigned long frames;

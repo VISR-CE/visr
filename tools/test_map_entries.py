@@ -15,9 +15,12 @@ offers (halo_ui_map_tabs.h, probed in tools/test_chip_rows.py) and the step afte
   opens as itself."""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+from probekit import source as probe_source  # noqa: E402
 MP = 'ui\\shell\\main_menu\\multiplayer_type_select\\'
 PICKERS = [MP + 'connected\\connected_map_select_wrapper', MP + 'connected\\connected_map_select_postgame_wrapper',
            MP + 'split_screen\\splitscreen_map_select_wrapper',
@@ -348,12 +351,16 @@ def test_the_load_level_card_slot_is_the_one_constant_not_a_literal():
 def test_menu_code_names_the_solo_map_only_through_the_deferring_helper():
     """main_set_map_name queues an immediate map change once a ui map is loaded, so a menu that only names the map for a
     later step (the difficulty screen) must defer it: one helper does both, and no menu code calls the setter itself."""
-    import re
-
-    allowed = ROOT / 'port/linux/game/menu_functions.c'
-    helper = re.search(r'void ui_widget_port_set_solo_map\(.*?\n}\n', allowed.read_text(), re.S).group(0)
-    assert 'main_set_map_name(' in helper and 'main_defer_map_map_change()' in helper
-    for path in [allowed, ROOT / 'source/interface/ui_widget_event_handler_functions.c',
-                 ROOT / 'source/interface/ui_widget_game_data_input_functions.c']:
-        text = path.read_text().replace(helper, '')
-        assert 'main_set_map_name(' not in text, path
+    menus = 'port/linux/game/menu_functions.c'
+    helper = 'ui_widget_port_set_solo_map'
+    probe_source.assert_reaches(menus, helper, 'main_set_map_name(', depth=1)
+    probe_source.assert_reaches(menus, helper, 'main_defer_map_map_change', depth=1)
+    # ui_set_next_level starts the level after a won map, so its immediate change is the intent
+    allowed = {('source/interface/ui_widget.c', 'ui_set_next_level')}
+    callers = set()
+    for path in sorted((ROOT / 'source/interface').glob('*.c')) + [ROOT / menus]:
+        rel, text = str(path.relative_to(ROOT)), probe_source.read(path)
+        for name, *_ in probe_source.definitions(text, rel):
+            if probe_source.reach_contains(path, name, 'main_set_map_name(', depth=0):
+                callers.add((rel, name))
+    assert callers - allowed == {(menus, helper)}, callers
