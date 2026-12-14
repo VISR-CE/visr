@@ -130,6 +130,9 @@ enum
 	MAXIMUM_AWAY_NOTICES = 8,
 	PUNCH_TIMEOUT = 30000,
 	JOIN_TIMEOUT = 90000,
+	/* how long leaving a game lost while away keeps its host for the
+	rejoin (network_away.c's REJOIN_SECONDS, and a margin) */
+	REJOIN_KEEP_MILLISECONDS = 70000,
 	/* how long a join code is looked for at the brokers before the player
 	is told no game has it (a retained record comes when subscribed) */
 	CODE_TIMEOUT = 20000,
@@ -487,6 +490,12 @@ static struct
 	joined again: p2p_rejoin_invite) */
 	unsigned long back_time;
 	unsigned long host_away_time;
+	/* p2p_rejoin_invite gave the link of the game joined last, so leaving
+	that game keeps its host's peer for the rejoin (network_away.c tries for
+	REJOIN_SECONDS, and says nothing here when it gives up: the keep lapses
+	after REJOIN_KEEP_MILLISECONDS) */
+	int rejoin_kept;
+	unsigned long rejoin_kept_time;
 } p2p = { 0, 0, -1, 0, -1, .hosting_socket = -1 };
 
 /* the proxy (its index + 1) with each local port (all of theirs are on
@@ -2738,6 +2747,9 @@ static int join_invite(const char *text)
 			"cannot join");
 	if (parsed <= 0)
 		return parsed;
+	/* (the rejoin, if this is it, is under way: join_requested or the
+	connected host keeps the peer from here) */
+	p2p.rejoin_kept = 0;
 	p2p_identifier_from_hash(hash, host);
 	if (!memcmp(host, identifier, P2P_IDENTIFIER_SIZE))
 		return 1;
@@ -3101,6 +3113,8 @@ int p2p_rejoin_invite(char *text, int size)
 		p2p_hex(bytes, sizeof(bytes), hex);
 		snprintf(text, (size_t)size, "halo://join/%s", hex);
 		p2p.back_time = p2p.host_away_time = 0;
+		p2p.rejoin_kept = 1;
+		p2p.rejoin_kept_time = p2p_now();
 	}
 	pthread_mutex_unlock(&p2p_lock);
 	return rejoin;
@@ -3118,6 +3132,76 @@ int p2p_peer_away(unsigned long address)
 	away = peer && peer->away;
 	pthread_mutex_unlock(&p2p_lock);
 	return away;
+}
+
+/* under p2p_lock: whether the peer is the host of an internet join still
+under way (requested, reaching, or about to be joined again), which leaving
+a game does not drop */
+static int join_in_progress(const struct peer *peer)
+{
+	if (memcmp(peer->identifier, p2p.join_host, P2P_IDENTIFIER_SIZE))
+		return 0;
+	if (p2p.rejoin_kept && elapsed(p2p.rejoin_kept_time, REJOIN_KEEP_MILLISECONDS))
+		p2p.rejoin_kept = 0;
+	return p2p.join_requested || p2p.joining || p2p.rejoin_kept;
+}
+
+/* under p2p_lock: drops a host peer this machine joined (says bye), and
+forgets the token of the game joined, if that was its host (a game lost
+later is not that game: p2p_rejoin_invite) */
+static void leave_peer(struct peer *peer)
+{
+	if (!memcmp(peer->identifier, p2p.join_host, P2P_IDENTIFIER_SIZE))
+		memset(p2p.join_token, 0, sizeof(p2p.join_token));
+	drop_peer(peer, "left the game");
+}
+
+int p2p_leave_host(unsigned long address)
+{
+	struct peer *peer;
+	int index, left = 0;
+
+	if (!p2p.running || !is_virtual_address(address))
+		return 0;
+	pthread_mutex_lock(&p2p_lock);
+	peer = find_peer_by_address(address);
+	if (peer && peer->used && peer->is_host && !join_in_progress(peer))
+	{
+		leave_peer(peer);
+		left = 1;
+		/* the game's other players reached for map sharing go with it
+		(their sessions came from the game's host: joined_host) */
+		for (index = 0; index < P2P_MAXIMUM_PEERS; index++)
+		{
+			peer = &p2p.peers[index];
+			if (peer->used && peer->is_host && peer->is_player && !join_in_progress(peer))
+				leave_peer(peer);
+		}
+	}
+	pthread_mutex_unlock(&p2p_lock);
+	return left;
+}
+
+int p2p_leave_games(int keep_join_host)
+{
+	int index, left = 0;
+
+	if (!p2p.running)
+		return 0;
+	pthread_mutex_lock(&p2p_lock);
+	for (index = 0; index < P2P_MAXIMUM_PEERS; index++)
+	{
+		struct peer *peer = &p2p.peers[index];
+
+		if (!peer->used || !peer->is_host || join_in_progress(peer))
+			continue;
+		if (keep_join_host && !memcmp(peer->identifier, p2p.join_host, P2P_IDENTIFIER_SIZE))
+			continue;
+		leave_peer(peer);
+		left++;
+	}
+	pthread_mutex_unlock(&p2p_lock);
+	return left;
 }
 
 /* whether the brokers can be reached, for the menus, and in the log each

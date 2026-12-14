@@ -179,6 +179,16 @@ int p2p_peer_away(unsigned long address);
 this app or that game's host was away (in the background) lately: 1 and the
 link, which joins it again (port/linux/game/network_away.c); else 0 */
 int p2p_rejoin_invite(char *text, int size);
+/* leaving an internet game closes the connection to its host: says bye to
+the host peer at the virtual address (network order) and drops it, with the
+game's other players reached for map sharing, so SYSTEM LINK stops listing
+the game; 1 if any was dropped. A host whose join is still under way (asked
+for, reaching, or a game lost while away being joined again) is kept, and
+so are this machine's own joiners (it hosts them). p2p_leave_games does the
+same for every host peer, for the main menu (keep_join_host: an internet
+join the menus are still showing); it returns how many it dropped */
+int p2p_leave_host(unsigned long address);
+int p2p_leave_games(int keep_join_host);
 
 /* the hosted game's players and the most it takes, which Discord shows
 (0, 0: not hosting; until the game says, the machines the tunnel reaches

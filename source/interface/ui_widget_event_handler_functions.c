@@ -2395,6 +2395,14 @@ static boolean main_menu_initialize(
 	player_ui_clear_multiplayer_variant();
 	dispose_global_network_game_client();
 	dispose_global_network_game_server();
+	/* port: back at the main menu, no internet game the player joined stays
+	connected (p2p.c; the host of a join still under way kept) */
+	{
+		extern int p2p_leave_games(int keep_join_host);
+		extern boolean menu_internet_join_waiting(void);
+
+		p2p_leave_games(menu_internet_join_waiting());
+	}
 	network_game_accept_remote_connections(FALSE);
 	player_spawn_count = 1;
 	/* port: as multiplayer_type_menu_initialize */

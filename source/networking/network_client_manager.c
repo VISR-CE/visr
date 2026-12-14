@@ -960,6 +960,11 @@ static boolean check_networking_and_generate_error(
 	return connected;
 }
 
+/* port: leaving an internet game closes the connection to its host
+(p2p.c; a virtual address in network byte order, a host whose join is still
+under way kept) */
+int p2p_leave_host(unsigned long address);
+
 void network_game_client_dispose(
 	struct network_game_client *client)
 {
@@ -970,7 +975,17 @@ void network_game_client_dispose(
 	if (client)
 	{
 		if (client->connection)
+		{
+			struct transport_address address;
+
+			/* port: the tunnel peer goes with the game, so SYSTEM LINK
+			stops listing it (a transport address's IPv4 is in host byte
+			order; internet play's are in network byte order) */
+			csmemset(&address, 0, sizeof(address));
+			network_connection_get_address(client->connection, &address, NULL);
+			p2p_leave_host(__builtin_bswap32(address.address.long_words[0]));
 			network_connection_delete(client->connection);
+		}
 
 		match_assert(
 			"c:\\halo\\SOURCE\\networking\\network_client_manager.c",
