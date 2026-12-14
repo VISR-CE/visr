@@ -76,10 +76,12 @@ void save_writer_file_pending(int change);
 
 /* Replaces target_path with the image, whose checksum field is computed here (the image is not changed).
    current, when given, is asked before the rename: 0 abandons the write. Returns SAVE_WRITER_REPLACED,
-   SAVE_WRITER_ABANDONED, SAVE_WRITER_FAILED (an I/O error) or SAVE_WRITER_REFUSED (a saved game of another
-   size is another build's and is left alone, as the game's own check of a profile leaves it). Nothing but the
-   temporary file is touched unless the saved game was replaced. */
-enum { SAVE_WRITER_REFUSED = -2, SAVE_WRITER_FAILED = -1, SAVE_WRITER_ABANDONED = 0, SAVE_WRITER_REPLACED = 1 };
+   SAVE_WRITER_ABANDONED or SAVE_WRITER_FAILED (an I/O error). A saved game of another size there (another
+   build's, or a torn one) is moved to target_path SAVE_WRITER_ASIDE_SUFFIX (replacing an earlier one) just
+   before the new one takes its place, so it never stops the saves after it. Nothing but the temporary file is
+   touched unless the saved game was replaced. */
+enum { SAVE_WRITER_FAILED = -1, SAVE_WRITER_ABANDONED = 0, SAVE_WRITER_REPLACED = 1 };
+#define SAVE_WRITER_ASIDE_SUFFIX ".old"
 int save_writer_replace_with_image(const struct save_writer_io *io, const char *temporary_path, const char *target_path,
 	const uint8_t *image, size_t size, int (*current)(void *context), void *context);
 /* The same from a source read a piece at a time, in order, each piece once (the worker's: the kept checkpoint).

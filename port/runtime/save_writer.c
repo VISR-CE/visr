@@ -197,22 +197,30 @@ static void put_u32(uint8_t *bytes, uint32_t value)
 	bytes[0] = (uint8_t)value; bytes[1] = (uint8_t)(value >> 8); bytes[2] = (uint8_t)(value >> 16); bytes[3] = (uint8_t)(value >> 24);
 }
 
-/* whether a saved game of this size may take target_path's place: SAVE_WRITER_REPLACED when it may */
+/* What a saved game of this size does to what is at target_path: SAVE_WRITER_REPLACED when it takes its place,
+   TAKES_ASIDE when what is there is another size (another build's saved game, or a torn one) and is to be moved
+   to target_path SAVE_WRITER_ASIDE_SUFFIX first, SAVE_WRITER_FAILED when its size cannot be read. */
+enum { TAKES_ASIDE = 2 };
+
 static int target_takes(const struct save_writer_io *io, const char *target_path, size_t size)
 {
 	long long existing = io->size(io->context, target_path);
 
 	if (existing == -1 || existing == (long long)size)
 		return SAVE_WRITER_REPLACED;
-	return existing < 0 ? SAVE_WRITER_FAILED : SAVE_WRITER_REFUSED;
+	return existing < 0 ? SAVE_WRITER_FAILED : TAKES_ASIDE;
 }
+
+static void writer_log(int warning, const char *format, const char *path);
+/* (a saved game of another size is noted once a run, not at every checkpoint) */
+static atomic_int writer_aside_logged;
 
 /* the temporary file is written: to the disk, into place, and the slot's folder after it */
 static int finish(const struct save_writer_io *io, int file, const char *temporary_path, const char *target_path,
-	int (*current)(void *context), void *context)
+	int aside, int (*current)(void *context), void *context)
 {
 	size_t folder_length;
-	char folder_path[PATH_SIZE];
+	char folder_path[PATH_SIZE], aside_path[PATH_SIZE];
 	int synced = io->full_sync(io->context, file) == 0;
 	int closed = io->close(io->context, file) == 0;
 	int folder;
@@ -227,9 +235,26 @@ static int finish(const struct save_writer_io *io, int file, const char *tempora
 		io->remove(io->context, temporary_path);
 		return SAVE_WRITER_ABANDONED;
 	}
+	/* The file there is another size: it goes to "<target>.old", one per slot (a later one replaces it), so a
+	   saved game no build can load never stops the saves after it. A crash between the two renames leaves the
+	   slot with its .old file and no saved game, which the game reads as an empty slot; a failure there puts it back. */
+	if (aside)
+	{
+		if (snprintf(aside_path, sizeof(aside_path), "%s%s", target_path, SAVE_WRITER_ASIDE_SUFFIX) >= (int)sizeof(aside_path) ||
+			io->rename(io->context, target_path, aside_path) != 0)
+		{
+			io->remove(io->context, temporary_path);
+			return SAVE_WRITER_FAILED;
+		}
+		if (!atomic_exchange(&writer_aside_logged, 1))
+			writer_log(1, "saved game: %s was of another size (another build's) and was moved aside", aside_path);
+	}
 	if (io->rename(io->context, temporary_path, target_path) != 0)
 	{
 		io->remove(io->context, temporary_path);
+		/* (the other-size file goes back where it was, if it can) */
+		if (aside)
+			io->rename(io->context, aside_path, target_path);
 		return SAVE_WRITER_FAILED;
 	}
 	/* the saved game is the new one from here on; the folder's sync only makes that outlast a power cut */
@@ -261,7 +286,7 @@ int save_writer_replace_with_data(const struct save_writer_io *io, const char *t
 		io->remove(io->context, temporary_path);
 		return SAVE_WRITER_FAILED;
 	}
-	return finish(io, file, temporary_path, target_path, NULL, NULL);
+	return finish(io, file, temporary_path, target_path, 0, NULL, NULL);
 }
 
 int save_writer_replace_with_image(const struct save_writer_io *io, const char *temporary_path, const char *target_path,
@@ -273,7 +298,7 @@ int save_writer_replace_with_image(const struct save_writer_io *io, const char *
 	if (size < SAVED_GAME_HEADER_SIZE)
 		return SAVE_WRITER_FAILED;
 	takes = target_takes(io, target_path, size);
-	if (takes != SAVE_WRITER_REPLACED)
+	if (takes == SAVE_WRITER_FAILED)
 		return takes;
 	file = io->open(io->context, temporary_path, 1);
 	if (file < 0)
@@ -288,7 +313,7 @@ int save_writer_replace_with_image(const struct save_writer_io *io, const char *
 		io->remove(io->context, temporary_path);
 		return SAVE_WRITER_FAILED;
 	}
-	return finish(io, file, temporary_path, target_path, current, context);
+	return finish(io, file, temporary_path, target_path, takes == TAKES_ASIDE, current, context);
 }
 
 int save_writer_replace_with_pieces(const struct save_writer_io *io, save_writer_piece_reader *read_piece, void *read_context,
@@ -298,14 +323,13 @@ int save_writer_replace_with_pieces(const struct save_writer_io *io, save_writer
 	uint8_t *piece;
 	uint32_t crc = SAVED_GAME_CRC_START;
 	size_t offset = 0;
-	int file, result = SAVE_WRITER_FAILED;
+	int file, takes, result = SAVE_WRITER_FAILED;
 
 	if (size < SAVED_GAME_HEADER_SIZE)
 		return SAVE_WRITER_FAILED;
-	result = target_takes(io, target_path, size);
-	if (result != SAVE_WRITER_REPLACED)
-		return result;
-	result = SAVE_WRITER_FAILED;
+	takes = target_takes(io, target_path, size);
+	if (takes == SAVE_WRITER_FAILED)
+		return takes;
 	piece = malloc(COPY_PIECE);
 	if (!piece)
 		return SAVE_WRITER_FAILED;
@@ -348,7 +372,7 @@ int save_writer_replace_with_pieces(const struct save_writer_io *io, save_writer
 		{
 			put_u32(checksum, crc);
 			if (io->write_at(io->context, file, checksum, 4, SAVED_GAME_HEADER_CHECKSUM) == 0)
-				return finish(io, file, temporary_path, target_path, current, context);
+				return finish(io, file, temporary_path, target_path, takes == TAKES_ASIDE, current, context);
 		}
 	}
 	io->close(io->context, file);
@@ -383,7 +407,6 @@ static struct
 static pthread_mutex_t file_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* (the log is never called with the lock held: the game's thread takes the lock at every checkpoint) */
-static atomic_int writer_refusal_logged;
 
 /* counts the checkpoints kept: a write is of the checkpoint its request names, or of none */
 static atomic_uint writer_generation;
@@ -421,10 +444,6 @@ static void writer_log_result(int result, const char *target)
 		writer_log(0, "saved game: %s replaced", target);
 	else if (result == SAVE_WRITER_FAILED)
 		writer_log(1, "saved game: %s could not be replaced; the one before it stays", target);
-	else if (result == SAVE_WRITER_REFUSED && !atomic_exchange(&writer_refusal_logged, 1))
-	{
-		writer_log(1, "saved game: %s is of another size (another build's) and is left alone", target);
-	}
 }
 
 static int worker_current(void *context)
@@ -609,7 +628,7 @@ static int copy_into_place(const struct save_writer_io *io, int source, long lon
 		io->remove(io->context, temporary_path);
 		return SAVE_WRITER_FAILED;
 	}
-	return finish(io, file, temporary_path, target_path, NULL, NULL);
+	return finish(io, file, temporary_path, target_path, 0, NULL, NULL);
 }
 
 /* One file replaced whole, from data or (data NULL) from the file at from_path: counted as pending while it runs,
