@@ -2318,6 +2318,7 @@ boolean network_game_client_advertised_game_dedicated(void *client, struct adver
 unsigned int network_game_client_advertised_game_version(void *client, struct advertised_game *game);
 unsigned int network_game_client_advertised_game_kind(void *client, struct advertised_game *game);
 boolean network_game_client_advertised_game_compatible(void *client, struct advertised_game *game, boolean tell);
+boolean network_game_client_advertised_game_needs_enemy_vehicle_entry(void *client, struct advertised_game *game);
 boolean ui_widget_port_join(struct widget_instance *widget, void *advertised_game, char const *lobby_name,
 	boolean *widget_deleted);
 boolean ui_widget_port_multiplayer_player(short controller_index, long profile_index);
@@ -4612,7 +4613,9 @@ static void browser_update(struct widget_instance *list)
 
 			char const *reason = halo_network_kind_reason(advertised_kind(game));
 
-			if (reason)
+			if (network_game_client_advertised_game_needs_enemy_vehicle_entry(global_network_game_client_get(), game))
+				usnprintf(text, NUMBEROF(text) - 1, L"%s", L"Needs Enemy Vehicle Entry");
+			else if (reason)
 				usnprintf(text, NUMBEROF(text) - 1, L"%hs", reason);
 			else if (!network_game_client_advertised_game_compatible(global_network_game_client_get(), game, FALSE))
 				usnprintf(text, NUMBEROF(text) - 1, L"Network version %u is not compatible with this build",

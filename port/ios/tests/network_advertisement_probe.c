@@ -81,6 +81,16 @@ int main(void)
 		assert(network_game_client_advertised_versions[0].dedicated == (i == 2));
 		assert(games[0].player_count == (i == 2 ? 0 : 1));
 	}
+	/* The join features flag (0x08) is kept beside the other flags, so a 45
+	   host that sets it reads as needing Enemy Vehicle Entry. */
+	memset(advertisement.__unknown5A, 0, sizeof(advertisement.__unknown5A));
+	advertisement.__unknown5A[0] = 45;
+	advertisement.__unknown5A[2] = HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG | HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG;
+	assert(add_advertised_game(games, &advertisement));
+	assert(network_game_client_advertised_versions[0].version == 45);
+	assert(network_game_client_advertised_versions[0].flags & HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG);
+	assert(halo_network_needs_enemy_vehicle_entry(network_game_client_advertised_versions[0].version,
+		network_game_client_advertised_versions[0].flags));
 	/* Captured Delta reserved fields: cap-20261026-095112/chupa-p800-c289.
 	   A Delta signature must suppress OpenCE kind and dedicated bits,
 	   including hosts using a newer network version. */

@@ -6,6 +6,7 @@
 #include <string.h>
 #include "halo_network_version.h"
 #include "halo_network_content.h"
+#include "halo_network_join_wire.h"
 /* Exercise the new browser contract independently of the version bump. */
 #undef HALO_PORT_NETWORK_VERSION
 #define HALO_PORT_NETWORK_VERSION 38
@@ -51,6 +52,31 @@ int main(void)
 	network_game_client_advertised_versions[0].flags = 0;
 	assert(!network_game_client_advertised_game_compatible(&client, game, TRUE));
 	assert(told == 1 && strstr(last_message, "lockstep"));
+	/* Bug class: a host capability carried by an advertisement flag treated as a
+	   version number. 45 with the join features flag is an Enemy Vehicle Entry game
+	   and says so; the same flag beside 44 changes nothing; 45 without the flag
+	   keeps the newer-version verdict. */
+	told = 0;
+	network_game_client_advertised_versions[0].kind = 0;
+	network_game_client_advertised_versions[0].version = HALO_NETWORK_VERSION_ENEMY_VEHICLE_ENTRY;
+	network_game_client_advertised_versions[0].flags =
+		HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG | HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG;
+	assert(!network_game_client_advertised_game_compatible(&client, game, FALSE));
+	assert(told == 0);
+	assert(!network_game_client_advertised_game_compatible(&client, game, TRUE));
+	assert(told == 1 && strcmp(last_message, HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE) == 0);
+	told = 0;
+	network_game_client_advertised_versions[0].version = 44;
+	assert(network_game_client_advertised_game_compatible(&client, game, TRUE));
+	assert(told == 0);
+	network_game_client_advertised_versions[0].version = 43;
+	assert(network_game_client_advertised_game_compatible(&client, game, TRUE));
+	assert(told == 0);
+	network_game_client_advertised_versions[0].version = HALO_NETWORK_VERSION_ENEMY_VEHICLE_ENTRY;
+	network_game_client_advertised_versions[0].flags = HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG;
+	assert(!network_game_client_advertised_game_compatible(&client, game, TRUE));
+	assert(told == 1 && !strstr(last_message, "Enemy Vehicle Entry"));
+	told = 0;
 	puts("PASS: LAN game kind refusal and visible reason");
 	return 0;
 }
