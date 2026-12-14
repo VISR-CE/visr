@@ -990,10 +990,23 @@ void ui_widget_port_set_solo_map(char const *map_name, boolean defer)
 		main_defer_map_map_change();
 }
 
-/* the map SELECT DIFFICULTY's start plays: the custom map the picker chose, else the disc's own level */
+/* the map SELECT DIFFICULTY's start plays: the custom map the picker chose, else the disc's own level. The name is
+consumed here, at the point of use, so a later disc start (a new campaign) never replays a stale custom map. */
 char const *ui_widget_port_start_map_name(char const *disc_map_name)
 {
-	return difficulty_next.map_name[0] ? difficulty_next.map_name : disc_map_name;
+	static char taken[sizeof(difficulty_next.map_name)];
+
+	if (!difficulty_next.map_name[0])
+		return disc_map_name;
+	memcpy(taken, difficulty_next.map_name, sizeof(taken));
+	difficulty_next.map_name[0] = 0;
+	return taken;
+}
+
+/* a flow that names a disc map itself (a new campaign) drops any custom map left from an earlier solo start */
+void ui_widget_port_forget_solo_map(void)
+{
+	difficulty_next.map_name[0] = 0;
 }
 
 /* the map a solo game is played in, for the game's SELECT DIFFICULTY screen to start */

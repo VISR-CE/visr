@@ -1512,6 +1512,7 @@ int ui_widget_port_load_level_card_choose(struct widget_instance *list, short *c
 boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *widget_deleted);
 void ui_widget_port_set_solo_map(char const *map_name, boolean defer);
 char const *ui_widget_port_start_map_name(char const *disc_map_name);
+void ui_widget_port_forget_solo_map(void);
 struct persistent_game_difficulty
 {
 	short value;
@@ -1842,6 +1843,7 @@ static boolean new_campaign_decision(
 					error(2, "failed to create new player profile");
 				if (result)
 				{
+					ui_widget_port_forget_solo_map();
 					ui_widget_port_set_solo_map(event_handler_functions.map_name, TRUE);
 				}
 

@@ -144,6 +144,13 @@ int main(void)
     assert(map_named && !strcmp(map_named, "custom_maps\\immure") && !map_change_pending);
     /* the custom map survives start_new_game: the start plays it, not the disc's level */
     assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "custom_maps\\immure"));
+    /* the start consumed it: a later disc start gets the disc's level */
+    assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "levels\\a10\\a10"));
+    /* a solo custom start, then a new campaign: the new-campaign path forgets the name before naming the disc map */
+    assert(choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, 0));
+    ui_widget_port_forget_solo_map();
+    assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "levels\\a10\\a10"));
+    assert(choose(HALO_MAP_TABS_CUSTOM_CAMPAIGN, MAP_KIND_CUSTOM_SINGLEPLAYER, 0));
     {
         boolean deleted = FALSE;
 
@@ -154,7 +161,7 @@ int main(void)
     {
         boolean deleted = FALSE;
 
-        assert(!strcmp(ui_widget_port_start_map_name("x"), "custom_maps\\immure") && ui_widget_port_difficulty_next(&list, &deleted));
+        assert(ui_widget_port_difficulty_next(&list, &deleted));
         assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "levels\\a10\\a10"));
     }
     printf("map entries: ok\n");
@@ -356,11 +363,22 @@ def test_menu_code_names_the_solo_map_only_through_the_deferring_helper():
     probe_source.assert_reaches(menus, helper, 'main_set_map_name(', depth=1)
     probe_source.assert_reaches(menus, helper, 'main_defer_map_map_change', depth=1)
     # ui_set_next_level starts the level after a won map, so its immediate change is the intent
-    allowed = {('source/interface/ui_widget.c', 'ui_set_next_level')}
+    # benchmark_scenario_load is a headless benchmark loader, not a menu: it loads its recorded map at once
+    allowed = {('source/interface/ui_widget.c', 'ui_set_next_level'),
+               ('port/linux/game/benchmark_scenario.c', 'benchmark_scenario_load')}
     callers = set()
-    for path in sorted((ROOT / 'source/interface').glob('*.c')) + [ROOT / menus]:
+    # vendored libraries are not our menu code (and do not all parse)
+    ours = [p for p in sorted((ROOT / 'port').rglob('*.c')) if 'third_party' not in p.parts]
+    for path in sorted((ROOT / 'source/interface').glob('*.c')) + ours:
         rel, text = str(path.relative_to(ROOT)), probe_source.read(path)
         for name, *_ in probe_source.definitions(text, rel):
             if probe_source.reach_contains(path, name, 'main_set_map_name(', depth=0):
                 callers.add((rel, name))
     assert callers - allowed == {(menus, helper)}, callers
+
+
+def test_a_new_campaign_forgets_the_custom_map_before_naming_the_disc_map():
+    """difficulty_next.map_name outlives a solo custom start; the new-campaign path must clear it before it names the
+    disc map, or start_new_game would load the stale custom map instead of the first level."""
+    probe_source.assert_reaches('source/interface/ui_widget_event_handler_functions.c', 'new_campaign_decision',
+                                'ui_widget_port_forget_solo_map', depth=0)
