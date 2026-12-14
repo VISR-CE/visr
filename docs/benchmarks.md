@@ -52,7 +52,7 @@ Measured on a Mac mini M6 with the frame cap and vsync off, the matched-stock se
 config:
   xyChart:
     width: 520
-    height: 328
+    height: 456
     plotReservedSpacePercent: 30
   themeVariables:
     xyChart:
@@ -84,8 +84,6 @@ config:
     width: 520
     height: 373
     plotReservedSpacePercent: 30
-    xAxis:
-      labelFontSize: 11
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"
@@ -115,10 +113,8 @@ Measured on an iPad Pro (M1) from runs presented at the display rate. Frame rate
 config:
   xyChart:
     width: 520
-    height: 380
+    height: 415
     plotReservedSpacePercent: 30
-    xAxis:
-      labelFontSize: 11
   themeVariables:
     xyChart:
       plotColorPalette: "#1fa9d4, #ffc24d"

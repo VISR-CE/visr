@@ -45,6 +45,27 @@ def test_svg_missing_axis_labels_is_reported():
     assert charts.static_svg_problems(labeled, f'<svg {stamp}><g class="left-axis"><g class="label"><text>VISR 0.6.25</text><text>OtherPort v1.0</text></g></g></svg>') == []
 
 
+def test_svg_wrapped_tspan_labels_brackets_and_axis_scoping():
+    long_label = 'Chupathingy (iOS/tvOS) v0.4.1 (pre-release)'
+    bracketed = 'Port [beta] 1.0'
+    src = f'xychart-beta horizontal\n    x-axis "Port and version" ["{long_label}", "{bracketed}"]\n    bar [1, 2]\n'
+    stamp = f'{charts.STATIC_STAMP}="{charts.static_source_stamp(src)}"'
+    # Top-axis tick labels must not satisfy left-axis category labels.
+    wrong_axis = (f'<svg {stamp}><g class="top-axis"><g class="label"><text>{long_label}</text>'
+                  f'<text>{bracketed}</text></g></g></svg>')
+    assert charts.static_svg_problems(src, wrong_axis)
+    wrapped_svg = (f'<svg {stamp}>\n<g class="left-axis">\n<g class="label">\n'
+                   f'<text><tspan x="0" y="-16.1">Chupathingy</tspan><tspan x="0" y="0">(iOS/tvOS)</tspan>'
+                   f'<tspan x="0" y="16.1">v0.4.1 (pre-release)</tspan></text>\n'
+                   f'<text>{bracketed}</text>\n</g>\n</g>\n</svg>')
+    assert charts.static_svg_problems(src, wrapped_svg) == []
+    missing_line = wrapped_svg.replace('<tspan x="0" y="0">(iOS/tvOS)</tspan>', '')
+    assert charts.static_svg_problems(src, missing_line)
+    vertical = f'xychart-beta\n    x-axis "Port" ["{bracketed}"]\n    bar [1]\n'
+    v_stamp = f'{charts.STATIC_STAMP}="{charts.static_source_stamp(vertical)}"'
+    assert charts.static_svg_problems(vertical, f'<svg {v_stamp}><g class="bottom-axis"><g class="label"><text>{bracketed}</text></g></g></svg>') == []
+
+
 def test_render_check_status_covers_every_checked_in_chart_and_orphan(tmp_path, monkeypatch, capsys):
     rows = charts.load_snapshot(charts.SNAPSHOT)
     specs = charts.load_specs(charts.SPECS, rows)

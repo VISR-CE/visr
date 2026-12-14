@@ -391,54 +391,164 @@ function listStatus(built, selected) {
 
 // Mermaid xychart reserves `plotReservedSpacePercent` (default 50, min 30) of chart width for the plot area; when
 // a horizontal chart's left axis (title, ticks, padding, and widest label) exceeds the remaining share, Mermaid drops
-// every label on that axis. Mirrors PLOT_RESERVED_SPACE_PERCENT / left_axis_fit in charts.py.
+// every label on that axis. Mirrors the matching constants and helpers in charts.py.
 const PLOT_RESERVED_SPACE_PERCENT = 30;
 const LEFT_AXIS_MAX_SHARE = 0.62; // stays below (100 - PLOT_RESERVED_SPACE_PERCENT)% with margin for wide glyphs
+const DEFAULT_CANVAS_WIDTH = 520;
+const DEFAULT_X_LABEL_FONT = 14;
 const MIN_X_LABEL_FONT = 9;
+const LEFT_AXIS_TITLE_OVERHEAD = 48;
+const LEFT_AXIS_PLAIN_OVERHEAD = 20;
+const GLYPH_EXTRA_WIDE_CENTS = 85;
+const GLYPH_WIDE_CENTS = 75;
+const GLYPH_NORMAL_CENTS = 58;
+const WRAP_MAX_EM = 13.5;
+const WRAP_LINE_HEIGHT_FACTOR = 1.15;
+const WRAP_LINE_PAD = 8;
+const ROW_BAND_HEIGHT = 26;
+const BASE_CHART_HEIGHT = 120;
 
-function leftAxisFit(canvasWidth, labels, hasTitle, maxFont = 14) {
+const X_AXIS_RE = /^\s*x-axis\s+"([^"]*)"\s+\[((?:"[^"]*"(?:,\s*)?)*)\][ \t]*$/m;
+const VERSION_TOKEN_RE = /^(?:v\d.*|[a-z]+-v?\d.*|\d+(?:\.\d+)+.*|\d+|b(?=.*\d)[0-9a-f]{6,}|(?=.*\d)[0-9a-f]{7,})$/;
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/;
+const TIER_COST = { 1: 1, 2: 10, 3: 100, 4: 1000 };
+
+function glyphCents(text) {
+  let total = 0;
+  for (const ch of text) {
+    if ("MWmw@%&+=".includes(ch)) total += GLYPH_EXTRA_WIDE_CENTS;
+    else if (ch >= "A" && ch <= "Z") total += GLYPH_WIDE_CENTS;
+    else total += GLYPH_NORMAL_CENTS;
+  }
+  return total;
+}
+
+const glyphEm = (text) => glyphCents(text) / 100;
+const isVersionToken = (token) => VERSION_TOKEN_RE.test(token);
+
+function wrapLabel(label, maxEm = WRAP_MAX_EM) {
+  const tokens = label.trim() ? label.trim().split(/\s+/) : [];
+  if (tokens.length <= 1) return [label];
+  const maxCents = Math.round(maxEm * 100);
+  if (glyphCents(tokens.join(" ")) <= maxCents) return [label];
+  const tiers = [0];
+  let parenDepth = 0;
+  for (let i = 1; i < tokens.length; i++) {
+    const prev = tokens[i - 1];
+    parenDepth = Math.max(0, parenDepth + (prev.match(/\(/g) || []).length - (prev.match(/\)/g) || []).length);
+    const cur = tokens[i];
+    if (isVersionToken(cur) && !isVersionToken(prev)) tiers.push(1);
+    else if (cur.startsWith("(")) tiers.push(2);
+    else if (parenDepth > 0) tiers.push(4);
+    else tiers.push(3);
+  }
+  const n = tokens.length;
+  const dp = [[0, 0, 0, -1], ...Array.from({ length: n }, () => [1e9, 1e9, 1e9, -1])];
+  const better = (a, b) => a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2];
+  for (let end = 1; end <= n; end++) {
+    for (let start = 0; start < end; start++) {
+      const cents = glyphCents(tokens.slice(start, end).join(" "));
+      if (cents > maxCents && end - start > 1) continue;
+      const cost = start > 0 ? TIER_COST[tiers[start]] : 0;
+      const cand = [dp[start][0] + 1, dp[start][1] + cost, Math.max(dp[start][2], cents)];
+      if (better(cand, dp[end])) dp[end] = [...cand, start];
+    }
+  }
+  const lines = [];
+  for (let idx = n; idx > 0; idx = dp[idx][3]) lines.push(tokens.slice(dp[idx][3], idx).join(" "));
+  return lines.reverse();
+}
+
+function leftAxisFit(canvasWidth, labels, hasTitle, maxFont = DEFAULT_X_LABEL_FONT) {
   if (!labels.length) return { width: canvasWidth, labelFontSize: maxFont };
-  const overhead = hasTitle ? 44 : 20;
-  const longest = Math.max(...labels.map((label) => label.length));
-  if (!longest) return { width: canvasWidth, labelFontSize: maxFont };
-  const perChar = longest * 0.58;
-  const font = Math.min(maxFont, Math.floor((canvasWidth * LEFT_AXIS_MAX_SHARE - overhead) / perChar));
+  const overhead = hasTitle ? LEFT_AXIS_TITLE_OVERHEAD : LEFT_AXIS_PLAIN_OVERHEAD;
+  const widest = Math.max(0, ...labels.flatMap((label) => wrapLabel(label)).map(glyphEm));
+  if (!widest) return { width: canvasWidth, labelFontSize: maxFont };
+  const font = Math.min(maxFont, Math.floor((canvasWidth * LEFT_AXIS_MAX_SHARE - overhead) / widest));
   if (font >= MIN_X_LABEL_FONT) return { width: canvasWidth, labelFontSize: font };
-  const width = Math.max(canvasWidth, Math.ceil((overhead + perChar * MIN_X_LABEL_FONT) / LEFT_AXIS_MAX_SHARE));
+  const width = Math.max(canvasWidth, Math.ceil((overhead + widest * MIN_X_LABEL_FONT) / LEFT_AXIS_MAX_SHARE));
   return { width, labelFontSize: MIN_X_LABEL_FONT };
 }
 
-function applyXyConfig(text, { width = null, height = null, titleFontSize = null, plotReservedSpacePercent = null, xLabelFont = null, yLabelFont = null } = {}) {
-  let out = text
-    .replace(/\n    plotReservedSpacePercent: \d+/g, "")
-    .replace(/\n    titleFontSize: \d+/g, "")
-    .replace(/\n    [xy]Axis:\n      labelFontSize: \d+/g, "");
-  if (width !== null) out = out.replace(/(width: )(\d+)/, (_, key) => key + width);
-  if (height !== null) out = out.replace(/(height: )(\d+)/, (_, key) => key + height);
-  const extra = [];
-  if (titleFontSize !== null) extra.push(`titleFontSize: ${titleFontSize}`);
-  if (plotReservedSpacePercent !== null) extra.push(`plotReservedSpacePercent: ${plotReservedSpacePercent}`);
-  if (xLabelFont !== null && xLabelFont < 14) extra.push(`xAxis:\n      labelFontSize: ${xLabelFont}`);
-  if (yLabelFont !== null && yLabelFont < 14) extra.push(`yAxis:\n      labelFontSize: ${yLabelFont}`);
-  if (!extra.length) return out;
-  return out.replace(/(height: \d+)/, (_, line) => line + extra.map((item) => "\n    " + item).join(""));
+function parseYamlMapping(block) {
+  const root = {};
+  const stack = [[-1, root]];
+  for (const raw of block.split(/\r?\n/)) {
+    if (!raw.trim() || raw.trimStart().startsWith("#")) continue;
+    const indent = raw.length - raw.replace(/^ +/, "").length;
+    const stripped = raw.trim();
+    const colon = stripped.indexOf(":");
+    if (colon < 0) continue;
+    while (stack.length > 1 && stack[stack.length - 1][0] >= indent) stack.pop();
+    const key = stripped.slice(0, colon).trim();
+    const rest = stripped.slice(colon + 1).trim();
+    const target = stack[stack.length - 1][1];
+    if (rest === "{}") target[key] = {};
+    else if (rest === "") { const child = {}; target[key] = child; stack.push([indent, child]); }
+    else target[key] = rest;
+  }
+  return root;
+}
+
+function dumpYamlMapping(mapping, indent = 0) {
+  const lines = [];
+  const pad = " ".repeat(indent);
+  for (const [key, value] of Object.entries(mapping)) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      if (!Object.keys(value).length) lines.push(`${pad}${key}: {}`);
+      else { lines.push(`${pad}${key}:`); lines.push(...dumpYamlMapping(value, indent + 2)); }
+    } else lines.push(`${pad}${key}: ${value}`);
+  }
+  return lines;
+}
+
+function applyXyConfig(text, { width, height, titleFontSize, plotReservedSpacePercent, xLabelFont, yLabelFont } = {}) {
+  const match = FRONTMATTER_RE.exec(text);
+  const data = match ? parseYamlMapping(match[1]) : {};
+  const tail = match ? match[2] + text.slice(match[0].length) : (text ? "\n" + text : "");
+  if (!data.config || typeof data.config !== "object") data.config = {};
+  if (!data.config.xyChart || typeof data.config.xyChart !== "object") data.config.xyChart = {};
+  const xy = data.config.xyChart;
+  for (const [key, val] of [["width", width], ["height", height], ["titleFontSize", titleFontSize], ["plotReservedSpacePercent", plotReservedSpacePercent]]) {
+    if (val === undefined) continue;
+    if (val === null) delete xy[key];
+    else xy[key] = String(val);
+  }
+  for (const [axisKey, font] of [["xAxis", xLabelFont], ["yAxis", yLabelFont]]) {
+    if (font === undefined) continue;
+    if (font !== null && font < DEFAULT_X_LABEL_FONT) {
+      if (!xy[axisKey] || typeof xy[axisKey] !== "object") xy[axisKey] = {};
+      xy[axisKey].labelFontSize = String(font);
+    } else if (xy[axisKey] && typeof xy[axisKey] === "object") {
+      delete xy[axisKey].labelFontSize;
+      if (!Object.keys(xy[axisKey]).length) delete xy[axisKey];
+    }
+  }
+  if (!Object.keys(xy).length) delete data.config.xyChart;
+  return `---\n${dumpYamlMapping(data).join("\n")}\n---${tail}`;
 }
 
 function headerText(chart, palette, rows = 0, labels = [], hasTitle = true) {
   const colors = [...(palette || chart.palette || [])];
-  let text = chart.header.trim().replace("__PALETTE__", colors.join(", "));
-  text = text.replace(/(height: )(\d+)/, (_, key, value) => key + Math.max(Number(value), 26 * rows + 120));
+  const text = chart.header.trim().replace("__PALETTE__", colors.join(", "));
+  const match = FRONTMATTER_RE.exec(text);
+  const xy = (match ? parseYamlMapping(match[1]).config?.xyChart : null) || {};
+  const baseWidth = /^\d+$/.test(String(xy.width ?? "")) ? Number(xy.width) : DEFAULT_CANVAS_WIDTH;
+  const baseHeight = /^\d+$/.test(String(xy.height ?? "")) ? Number(xy.height) : BASE_CHART_HEIGHT;
   if (chart.horizontal && labels.length) {
-    const match = /width: (\d+)/.exec(text);
-    const baseWidth = match ? Number(match[1]) : 520;
     const { width, labelFontSize } = leftAxisFit(baseWidth, labels, hasTitle);
-    text = applyXyConfig(text, {
-      width: width !== baseWidth ? width : null,
+    const maxLines = Math.max(1, ...labels.map((label) => wrapLabel(label).length));
+    const bandHeight = maxLines > 1 ? maxLines * Math.ceil(labelFontSize * WRAP_LINE_HEIGHT_FACTOR) + WRAP_LINE_PAD : ROW_BAND_HEIGHT;
+    const height = Math.max(baseHeight, ROW_BAND_HEIGHT * rows + BASE_CHART_HEIGHT, labels.length * bandHeight + BASE_CHART_HEIGHT);
+    return applyXyConfig(text, {
+      width,
+      height,
       plotReservedSpacePercent: PLOT_RESERVED_SPACE_PERCENT,
       xLabelFont: labelFontSize,
     });
   }
-  return text;
+  const height = Math.max(baseHeight, ROW_BAND_HEIGHT * rows + BASE_CHART_HEIGHT);
+  return rows > 0 || Object.hasOwn(xy, "height") ? applyXyConfig(text, { height }) : text;
 }
 
 // `rows`, for a chart that shares its plot geometry with its platform's other charts, replaces the drawn builds: every
@@ -570,7 +680,7 @@ function plainReason(reason, reasons) {
   return reason;
 }
 
-if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, leftAxisFit, fitCanvas, plainReason, noGpuSentence, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, defaultBuilds, NOT_IN_OVERALL, SUITES };
+if (typeof module !== "undefined") module.exports = { mean, geometricMean, number, summarize, readHash, writeHash, requestedBuilds, drawList, visibleRows, unionTable, sharedRows, groupByPlatform, devices, pickDevice, deviceId, fillDeviceText, sectionParagraph, captionParts, headerText, leftAxisFit, wrapLabel, glyphEm, applyXyConfig, prepareMermaidSource, wrapAxisLabels, finishChart, fitCanvas, plainReason, noGpuSentence, parseCsv, model, chartSource, legendText, captionText, captionTable, entryKey, buildGroups, listStatus, overallSplit, defaultBuilds, NOT_IN_OVERALL, SUITES };
 
 // ---- Page ----
 function readHash() {
@@ -674,10 +784,66 @@ function labelBars(main, source) {
   });
 }
 
+// Replace each horizontal chart's x-axis category label with a one-line placeholder matching its widest wrapped
+// line (kept unique so band scales never collide), then restore the wrapped `<tspan>` lines in `wrapAxisLabels`.
+function prepareMermaidSource(source) {
+  if (!/^\s*xychart-beta\s+horizontal\b/m.test(source)) return source;
+  const match = X_AXIS_RE.exec(source);
+  if (!match) return source;
+  const labels = [...match[2].matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  const seen = new Set();
+  const placeholders = labels.map((label, idx) => {
+    const lines = wrapLabel(label);
+    let p = lines.reduce((best, line) => (glyphEm(line) > glyphEm(best) ? line : best), lines[0]);
+    if (seen.has(p)) {
+      let n = idx + 1;
+      let candidate;
+      do {
+        const tag = String(n++);
+        candidate = p.length > tag.length ? p.slice(0, -tag.length) + tag : p + tag;
+      } while (seen.has(candidate));
+      p = candidate;
+    }
+    seen.add(p);
+    return p;
+  });
+  return source.replace(X_AXIS_RE, (_, title) => `    x-axis "${title}" [${placeholders.map((p) => `"${p}"`).join(", ")}]`);
+}
+
+function wrapAxisLabels(svg, source) {
+  if (!/^\s*xychart-beta\s+horizontal\b/m.test(source)) return;
+  const match = X_AXIS_RE.exec(source);
+  if (!match) return;
+  const labels = [...match[2].matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  const nodes = [...svg.querySelectorAll("g.left-axis g.label text")];
+  if (nodes.length !== labels.length) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const doc = svg.ownerDocument || document;
+  nodes.forEach((node, i) => {
+    const label = labels[i];
+    const lines = wrapLabel(label);
+    if (lines.length <= 1) {
+      node.textContent = label;
+      return;
+    }
+    const fontSize = parseFloat(node.getAttribute("font-size")) || DEFAULT_X_LABEL_FONT;
+    const lineHeight = fontSize * WRAP_LINE_HEIGHT_FACTOR;
+    node.textContent = "";
+    lines.forEach((line, k) => {
+      const tspan = doc.createElementNS(ns, "tspan");
+      tspan.setAttribute("x", "0");
+      tspan.setAttribute("y", String(Math.round((k - (lines.length - 1) / 2) * lineHeight * 100) / 100));
+      tspan.setAttribute("dominant-baseline", "middle");
+      tspan.textContent = line;
+      node.appendChild(tspan);
+    });
+  });
+}
+
 function finishChart(svg, source, pad = 22, shared = false) {
   const main = svg.querySelector("g.main");
   if (!main) return svg;
-  if (source) { groupBars(main, source); labelBars(main, source); }
+  if (source) { wrapAxisLabels(svg, source); groupBars(main, source); labelBars(main, source); }
   const background = main.querySelector("rect.background");
   if (shared) {
     // Charts that share a frame keep the canvas Mermaid drew (the same size for each), so the axes do not move between them;
@@ -788,11 +954,12 @@ function fitCanvas(text, container) {
   if (!(width > 0 && height > 0)) return text;
   let view = Math.min(620, Math.max(460, width));
   let canvas = Math.round(view - 84);
+  const initialCanvas = canvas;
   const horizontal = /^\s*xychart-beta\s+horizontal\b/m.test(text);
-  const xAxisMatch = /^\s*x-axis\s+"([^"]*)"\s+\[([^\]]*)\]/m.exec(text);
+  const xAxisMatch = X_AXIS_RE.exec(text);
   const hasTitle = Boolean(xAxisMatch && xAxisMatch[1]);
   const labels = xAxisMatch ? [...xAxisMatch[2].matchAll(/"([^"]*)"/g)].map((m) => m[1]) : [];
-  let xFont = canvas < 440 ? 10 : 14;
+  let xFont = DEFAULT_X_LABEL_FONT;
   if (horizontal && labels.length) {
     const fit = leftAxisFit(canvas, labels, hasTitle, xFont);
     if (fit.width > canvas) {
@@ -801,11 +968,12 @@ function fitCanvas(text, container) {
     }
     xFont = fit.labelFontSize;
   }
-  const yFont = canvas < 440 ? 10 : 14;
-  // Each bar needs about 24 units, so a short, wide screen (Vision Pro) with several builds keeps the bars apart and
-  // letterboxes the sides a little instead of overlapping the value labels.
+  const yFont = initialCanvas < 440 ? 11 : DEFAULT_X_LABEL_FONT;
+  // Each bar needs about 24 units, and multi-line wrapped labels need vertical room per band so adjacent ticks do not touch.
   const bars = /^\s*bar \[([^\]]*)\]/m.exec(text), pair = /^\s*bar \[[^\]]*\]\s*[\r\n]+\s*bar \[/m.test(text);
-  const needed = bars ? 24 * bars[1].split(",").length * (pair ? 2 : 1) + 110 : 120;
+  const maxLines = horizontal && labels.length ? Math.max(1, ...labels.map((label) => wrapLabel(label).length)) : 1;
+  const perBand = Math.max(24 * (pair ? 2 : 1), maxLines > 1 ? maxLines * Math.ceil(xFont * WRAP_LINE_HEIGHT_FACTOR) + WRAP_LINE_PAD : 0);
+  const needed = bars ? perBand * bars[1].split(",").length + 110 : 120;
   const tall = Math.max(needed, Math.round(height * view / width - 44));
   const title = /^\s*title "([^"]*)"/m.exec(text);
   const titleSize = title ? Math.max(11, Math.min(16, Math.floor(canvas / (title[1].length * 0.56)))) : 16;
@@ -837,7 +1005,7 @@ async function drawChart(container, spec, built, suite, selected, rows = null) {
     const stage = el("div", { style: "position:absolute;left:-10000px;top:0;width:900px;visibility:hidden" });
     document.body.append(stage);
     let svg;
-    try { ({ svg } = await mermaid.render("bench-chart-" + ++renderCount, text, stage)); } finally { stage.remove(); }
+    try { ({ svg } = await mermaid.render("bench-chart-" + ++renderCount, prepareMermaidSource(text), stage)); } finally { stage.remove(); }
     container.innerHTML = svg;
     const chart = container.querySelector("svg");
     finishChart(chart, text, 22, Boolean(rows));

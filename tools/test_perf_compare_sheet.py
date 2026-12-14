@@ -346,7 +346,9 @@ def test_chart_source_draws_average_then_low_for_the_ticked_builds():
     built = charts.model(snapshot_rows(), QUERY, "campaign")
     text = charts.source(spec(), built, "campaign")
     lines = text.splitlines()
-    assert lines[:4] == ["---", "config: {}", "---", "xychart-beta horizontal"]
+    end_fm = lines.index("---", 1)
+    assert lines[0] == "---" and lines[end_fm + 1] == "xychart-beta horizontal"
+    assert "width: 520" in text and "plotReservedSpacePercent: 30" in text
     assert 'title "Campaign: uncapped fps, Mac mini M6"' in text
     assert 'x-axis "X" ["VISR 0.5.1", "OpenCE v1.0.2"]' in text
     assert "    bar [547.7, 547.7]" in text and "    bar [200, 200]" in text
@@ -1965,11 +1967,139 @@ def test_a_recorded_no_gpu_code_becomes_the_tag_on_a_blank_ok_row_and_passes_the
     assert violations([blank], reasons)
 
 
+def test_label_wrapping_follows_natural_boundaries():
+    assert charts.wrap_label("VISR 0.6.25") == ["VISR 0.6.25"]
+    assert charts.wrap_label("OpenCE-macOS v1.0.2") == ["OpenCE-macOS v1.0.2"]
+    assert charts.wrap_label("Halo Content Evolved 154") == ["Halo Content Evolved", "154"]
+    assert charts.wrap_label("OpenCE for Mac (bitmoda) 0.3.1") == ["OpenCE for Mac", "(bitmoda) 0.3.1"]
+    assert charts.wrap_label("Chupathingy (iOS/tvOS) v0.9.2c") == ["Chupathingy", "(iOS/tvOS) v0.9.2c"]
+    assert charts.wrap_label("Chupathingy (iOS/tvOS) v0.4.1 (pre-release)") == [
+        "Chupathingy", "(iOS/tvOS)", "v0.4.1 (pre-release)",
+    ]
+    assert charts.wrap_label("Chupathingy (iOS/tvOS) release-0.9.0 d9068ec6f") == [
+        "Chupathingy", "(iOS/tvOS)", "release-0.9.0 d9068ec6f",
+    ]
+    # A single long version or token is never split mid-token.
+    unbreakable = "Extremely Long Hypothetical Benchmarked Port v9.8.7-alpha.1+build.42"
+    wrapped = charts.wrap_label(unbreakable)
+    assert wrapped[-1] == "v9.8.7-alpha.1+build.42" and " ".join(wrapped) == unbreakable
+    assert charts.wrap_label("") == [""]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_python_and_js_wrap_fit_and_header_parity():
+    labels_cases = [
+        [],
+        [""],
+        ["VISR 0.6.25"],
+        ["OpenCE for Mac (bitmoda) 0.3.1", "VISR 0.6.24"],
+        ["Chupathingy (iOS/tvOS) v0.4.1 (pre-release)", "117-vision b25332ef9"],
+        ["Chupathingy (iOS/tvOS) release-0.9.0 d9068ec6f"],
+        ["Port [beta] 1.0", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"],
+        ["Very Long Example Port Name v1.2.3 (pre-release)"],
+        ["Extremely Long Hypothetical Benchmarked Port v9.8.7-alpha.1+build.42"],
+    ]
+    fit_cases = [
+        (w, labels, has_title, max_font)
+        for w in (376, 520, 536)
+        for labels in labels_cases
+        for has_title in (True, False)
+        for max_font in (10, 14)
+    ]
+    headers = [
+        "---\nconfig: {}\n---",
+        "---\nconfig:\n  xyChart:\n    width: 520\n    height: 297\n  themeVariables:\n    xyChart:\n      plotColorPalette: \"__PALETTE__\"\n---",
+        "---\nconfig:\n  xyChart:\n    width: 520\n    height: 300\n    plotReservedSpacePercent: 30\n    titleFontSize: 13\n    xAxis:\n      showLabel: true\n      labelFontSize: 11\n    yAxis:\n      labelFontSize: 11\n---",
+    ]
+    header_cases = [
+        {"header": h, "palette": ["#1fa9d4", "#ffc24d"], "horizontal": horiz, "rows": rows, "labels": labels, "has_title": has_title}
+        for h in headers
+        for horiz in (True, False)
+        for rows in (0, 6)
+        for labels in ([], ["VISR 0.6.25", "Chupathingy (iOS/tvOS) v0.4.1 (pre-release)"])
+        for has_title in (True, False)
+    ]
+    script = """
+const fs = require('fs');
+const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+console.log(JSON.stringify({
+  wraps: input.wrapCases.map((s) => m.wrapLabel(s)),
+  fits: input.fitCases.map(([w, labels, hasTitle, maxFont]) => {
+    const r = m.leftAxisFit(w, labels, hasTitle, maxFont);
+    return [r.width, r.labelFontSize];
+  }),
+  headers: input.headerCases.map((c) => m.headerText({ header: c.header, palette: c.palette, horizontal: c.horizontal }, c.palette, c.rows, c.labels, c.has_title)),
+}));
+"""
+    wrap_cases = [s for group in labels_cases for s in group]
+    done = subprocess.run(
+        ["node", "-e", script, str(ROOT)],
+        input=json.dumps({"wrapCases": wrap_cases, "fitCases": fit_cases, "headerCases": header_cases}),
+        capture_output=True, text=True, check=True,
+    )
+    js = json.loads(done.stdout)
+    assert js["wraps"] == [charts.wrap_label(s) for s in wrap_cases]
+    assert js["fits"] == [list(charts.left_axis_fit(w, labels, ht, mf)) for w, labels, ht, mf in fit_cases]
+    for case, js_header in zip(header_cases, js["headers"]):
+        chart = {"header": case["header"], "palette": case["palette"], "horizontal": case["horizontal"]}
+        assert js_header == charts.header_text(chart, case["rows"], case["labels"], case["has_title"]), case
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_prepare_mermaid_source_and_wrap_axis_labels_round_trip():
+    script = """
+const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
+const labels = [
+  'Chupathingy (iOS/tvOS) v0.4.1 (pre-release)',
+  'Chupathingy (iOS/tvOS) v0.4.1 (pre-release)',
+  'Port [beta] 1.0',
+  'VISR 0.6.25',
+];
+const source = `xychart-beta horizontal\\n    x-axis "Port and version" [${labels.map((l) => `"${l}"`).join(', ')}]\\n    bar [1, 2, 3, 4]`;
+const prepared = m.prepareMermaidSource(source);
+const pLabels = [...prepared.match(/x-axis "[^"]*" \\[(.*)\\]$/m)[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]);
+function makeText(initial) {
+  const attrs = { 'font-size': '14' };
+  const children = [];
+  return {
+    getAttribute: (k) => attrs[k] ?? null,
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+    get textContent() { return children.length ? children.map((c) => c.textContent).join('') : this._text; },
+    set textContent(v) { this._text = v; children.length = 0; },
+    appendChild: (c) => children.push(c),
+    children,
+    _text: initial,
+  };
+}
+const textNodes = pLabels.map(makeText);
+const svg = {
+  ownerDocument: { createElementNS: () => makeText('') },
+  querySelectorAll: (sel) => (sel === 'g.left-axis g.label text' ? textNodes : []),
+};
+m.wrapAxisLabels(svg, source);
+console.log(JSON.stringify({
+  pLabels,
+  unique: new Set(pLabels).size === pLabels.length,
+  rendered: textNodes.map((n) => n.children.length ? n.children.map((c) => ({ y: c.getAttribute('y'), text: c.textContent })) : n.textContent),
+}));
+"""
+    out = json.loads(subprocess.run(["node", "-e", script, str(ROOT)], capture_output=True, text=True, check=True).stdout)
+    assert out["unique"]
+    assert out["rendered"][0] == [
+        {"y": "-16.1", "text": "Chupathingy"},
+        {"y": "0", "text": "(iOS/tvOS)"},
+        {"y": "16.1", "text": "v0.4.1 (pre-release)"},
+    ]
+    assert out["rendered"][2] == "Port [beta] 1.0"
+    assert out["rendered"][3] == "VISR 0.6.25"
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_horizontal_charts_fit_their_left_axis_labels_across_devices_suites_and_widths():
     rows, texts = snapshot(), charts.load_device_text()
     specs = [{**s, "slug": site_page.slug(s)} for s in charts.load_specs(ROOT / "docs/benchmarks/charts", rows)]
-    # Synthetic 49- and 68-character port labels verify the class-level fix without matching any port name.
+    # Synthetic 47-, 68-, bracketed, and wide-glyph port labels verify the class-level fix without matching any port name.
     def long_record(port, port_name, version):
         rec = record(port=port, version=version, mode="uncapped", build="7", machine="Mac mini (M6, 24 GB)",
                      quality_preset="matched-stock", scenarios=["c10", "b30"])
@@ -1979,10 +2109,12 @@ def test_horizontal_charts_fit_their_left_axis_labels_across_devices_suites_and_
 
     long_a, name_a = long_record("long-port-a", "Very Long Example Port Name", "v1.2.3 (pre-release)")
     long_b, name_b = long_record("long-port-b", "Extremely Long Hypothetical Benchmarked Port", "v9.8.7-alpha.1+build.42")
-    names = {"long-port-a": name_a, "long-port-b": name_b}
+    wide_c, name_c = long_record("wide-port-c", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "1.0")
+    bracket_d, name_d = long_record("bracket-port-d", "Port [beta]", "1.0")
+    names = {"long-port-a": name_a, "long-port-b": name_b, "wide-port-c": name_c, "bracket-port-d": name_d}
     synthetic_rows = [
         {**row, "port_name": names[row["port"]], "label": f"{names[row['port']]} {row['version']}", "drawable": "2560×1920"}
-        for row in csv_rows(sheet_export.rows(summary(long_a, long_b)))
+        for row in csv_rows(sheet_export.rows(summary(long_a, long_b, wide_c, bracket_d)))
     ]
     script = """
 const fs = require('fs');
@@ -1990,17 +2122,26 @@ const m = require(process.argv[1] + '/docs/site/benchmarks/benchmarks.js');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 global.getComputedStyle = () => ({ paddingLeft: '0', paddingRight: '0', paddingTop: '0', paddingBottom: '0' });
 const containers = [654, 524, 340].map((w) => ({ clientWidth: w, clientHeight: Math.round(w * 0.75) }));
+const groups = m.groupByPlatform(input.specs);
 const out = [];
-for (const spec of input.specs) {
-  const platformRows = m.visibleRows(input.rows.filter((r) => r.platform === spec.query.platform), input.deviceText);
+for (const group of groups) {
+  const platform = group[0].query.platform;
+  const platformRows = m.visibleRows(input.rows.filter((r) => r.platform === platform), input.deviceText);
   for (const device of m.devices(platformRows, '', input.deviceText)) {
     for (const suite of m.SUITES.concat(['overall'])) {
-      const built = m.model(input.rows, spec.query, suite, device.label, input.deviceText);
-      const source = m.chartSource(spec, built, suite);
-      if (!source) continue;
-      out.push({ tag: [spec.slug, device.label, suite, 'static'].join('/'), text: source });
-      for (const box of containers) {
-        out.push({ tag: [spec.slug, device.label, suite, String(box.clientWidth)].join('/'), text: m.fitCanvas(source, box) });
+      const builtBySlug = Object.fromEntries(group.map((spec) => [spec.slug, m.model(input.rows, spec.query, suite, device.label, input.deviceText)]));
+      const allKeys = new Set(group.flatMap((spec) => builtBySlug[spec.slug].entries.map(m.entryKey)));
+      for (const [mode, selectedBySlug] of [['default', null], ['all', allKeys]]) {
+        const state = { models: builtBySlug, selected: { [platform]: selectedBySlug || new Set(group.flatMap((s) => builtBySlug[s.slug].entries.filter((e) => e.default).map(m.entryKey))) } };
+        const shared = group.length > 1 ? m.sharedRows(group, state) : null;
+        for (const spec of group) {
+          const rows = shared ? shared[spec.slug] : null;
+          const source = m.chartSource(spec, builtBySlug[spec.slug], suite, state.selected[platform], null, rows && rows.length ? rows : null);
+          if (!source) continue;
+          const push = (tag, text) => out.push({ tag, text, prepared: m.prepareMermaidSource(text), horizontal: true });
+          push([spec.slug, device.label, suite, mode, 'static'].join('/'), source);
+          for (const box of containers) push([spec.slug, device.label, suite, mode, String(box.clientWidth)].join('/'), m.fitCanvas(source, box));
+        }
       }
     }
   }
@@ -2008,8 +2149,15 @@ for (const spec of input.specs) {
 const synthSpec = input.specs.find((s) => s.slug === 'mac-fps');
 const synthBuilt = m.model(input.syntheticRows, { ...synthSpec.query, port_order: [] }, 'campaign', null, input.deviceText);
 const synthSource = m.chartSource(synthSpec, synthBuilt, 'campaign');
-out.push({ tag: 'synthetic/static', text: synthSource });
-for (const box of containers) out.push({ tag: 'synthetic/' + box.clientWidth, text: m.fitCanvas(synthSource, box) });
+out.push({ tag: 'synthetic/static', text: synthSource, prepared: m.prepareMermaidSource(synthSource), horizontal: true });
+for (const box of containers) {
+  const fitted = m.fitCanvas(synthSource, box);
+  out.push({ tag: 'synthetic/' + box.clientWidth, text: fitted, prepared: m.prepareMermaidSource(fitted), horizontal: true });
+}
+const verticalSpec = { ...synthSpec, slug: 'vertical-test', chart: { ...synthSpec.chart, horizontal: false } };
+const verticalSource = m.chartSource(verticalSpec, synthBuilt, 'campaign');
+out.push({ tag: 'vertical/static', text: verticalSource, prepared: m.prepareMermaidSource(verticalSource), horizontal: false });
+out.push({ tag: 'vertical/340', text: m.fitCanvas(verticalSource, containers[2]), prepared: m.prepareMermaidSource(m.fitCanvas(verticalSource, containers[2])), horizontal: false });
 console.log(JSON.stringify(out));
 """
     done = subprocess.run(
@@ -2021,21 +2169,71 @@ console.log(JSON.stringify(out));
     assert rendered
     synth_spec = next(s for s in specs if s["slug"] == "mac-fps")
     synth_built = charts.model(synthetic_rows, {**synth_spec["query"], "port_order": []}, "campaign", None, texts)
-    assert rendered[-4]["text"] == charts.source(synth_spec, synth_built, "campaign")
+    assert rendered[-6]["text"] == charts.source(synth_spec, synth_built, "campaign")
+
+    def worst_case_em(s):
+        return sum(0.85 if ch in "MWmw@%&+=" else 0.75 if "A" <= ch <= "Z" else 0.60 for ch in s)
+
     for item in rendered:
         text = item["text"]
-        assert "xychart-beta horizontal" in text, item["tag"]
         width = int(re.search(r"^\s*width:\s*(\d+)", text, re.M).group(1))
-        reserved = int(re.search(r"^\s*plotReservedSpacePercent:\s*(\d+)", text, re.M).group(1))
-        assert reserved <= 40, item["tag"]
         for key in ("width", "height", "plotReservedSpacePercent", "titleFontSize", "xAxis", "yAxis"):
             assert len(re.findall(rf"^\s*{key}:", text, re.M)) <= 1, (item["tag"], key)
-        axis = re.search(r'^\s*x-axis\s+"([^"]*)"\s+\[([^\]]*)\]', text, re.M)
-        labels = re.findall(r'"([^"]*)"', axis.group(2))
-        assert labels and all(labels), item["tag"]
+        if not item["horizontal"]:
+            assert "xychart-beta horizontal" not in text and "plotReservedSpacePercent" not in text, item["tag"]
+            continue
+        assert "xychart-beta horizontal" in text, item["tag"]
+        reserved = int(re.search(r"^\s*plotReservedSpacePercent:\s*(\d+)", text, re.M).group(1))
+        assert reserved <= 40, item["tag"]
+        axis = charts.X_AXIS_RE.search(item["prepared"])
+        assert axis, item["tag"]
+        placeholders = re.findall(r'"([^"]*)"', axis.group(2))
+        assert placeholders and all(placeholders) and len(set(placeholders)) == len(placeholders), item["tag"]
         x_font_match = re.search(r"^\s*xAxis:\s*\n\s*labelFontSize:\s*(\d+)", text, re.M)
         x_font = int(x_font_match.group(1)) if x_font_match else 14
-        overhead = 44 if axis.group(1) else 20
-        needed = overhead + max(len(label) for label in labels) * 0.58 * x_font
-        budget = width * (100 - reserved) / 100
-        assert needed <= budget, (item["tag"], needed, budget, width, x_font)
+        overhead = 48 if axis.group(1) else 20
+        needed = overhead + max(worst_case_em(label) for label in placeholders) * x_font
+        # Independent budget: must stay strictly under Mermaid's actual 100 - plotReservedSpacePercent cutoff.
+        cutoff = width * (100 - reserved) / 100
+        assert needed < cutoff, (item["tag"], needed, cutoff, width, x_font)
+
+
+def test_rendered_mermaid_svgs_preserve_wrapped_axis_labels():
+    playwright = pytest.importorskip("playwright.sync_api")
+    script = (ROOT / "docs/site/benchmarks/benchmarks.js").read_text(encoding="utf-8")
+    specs = charts.load_specs(ROOT / "docs/benchmarks/charts", snapshot())
+    base = next(s for s in specs if site_page.slug(s) == "mac-fps")
+    labels = [
+        "VISR 0.6.25",
+        "Chupathingy (iOS/tvOS) v0.4.1 (pre-release)",
+        "OpenCE for Mac (bitmoda) 0.3.1",
+        "Port [beta] 1.0",
+        "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+    ]
+    header = charts.header_text(base["chart"], len(labels), labels, True)
+    source = "\n".join([
+        header,
+        "xychart-beta horizontal",
+        '    title "Synthetic label wrapping check"',
+        '    x-axis "Port and version" [' + ", ".join(f'"{l}"' for l in labels) + "]",
+        '    y-axis "Frames per second" 0 --> 200',
+        "    bar [120, 110, 100, 90, 80]",
+    ])
+    try:
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.set_content("<!doctype html><body></body>")
+            page.add_script_tag(url=site_page.MERMAID)
+            page.add_script_tag(content=script)
+            page.evaluate("mermaid.initialize(mermaidConfig(true))")
+            svg = page.evaluate(
+                "async (s) => finishChartSvg((await mermaid.render('test', prepareMermaidSource(s))).svg, s)",
+                source,
+            )
+            browser.close()
+    except Exception as exc:
+        pytest.skip(f"Playwright Mermaid render unavailable in this environment: {exc}")
+    stamped = svg.replace("<svg ", f'<svg {charts.STATIC_STAMP}="{charts.static_source_stamp(source)}" ', 1)
+    assert charts.static_svg_problems(source, stamped) == []
+    assert "<tspan" in svg

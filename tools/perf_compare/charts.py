@@ -17,6 +17,7 @@ from pathlib import Path
 import sys
 import tomllib
 from typing import NamedTuple
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = ROOT / "docs/benchmarks/results.csv"
@@ -610,45 +611,219 @@ def chart_title(spec: dict, built: dict, suite: str) -> str:
 
 # Mermaid xychart reserves `plotReservedSpacePercent` (default 50, min 30) of chart width for the plot area; when
 # a horizontal chart's left axis (title, ticks, padding, and widest label) exceeds the remaining share, Mermaid drops
-# every label on that axis. Mirrors PLOT_RESERVED_SPACE_PERCENT / leftAxisFit in benchmarks.js.
+# every label on that axis. Mirrors the matching constants and helpers in benchmarks.js.
 PLOT_RESERVED_SPACE_PERCENT = 30
 LEFT_AXIS_MAX_SHARE = 0.62  # stays below (100 - PLOT_RESERVED_SPACE_PERCENT)% with margin for wide glyphs
+DEFAULT_CANVAS_WIDTH = 520
+DEFAULT_X_LABEL_FONT = 14
 MIN_X_LABEL_FONT = 9
+LEFT_AXIS_TITLE_OVERHEAD = 48
+LEFT_AXIS_PLAIN_OVERHEAD = 20
+GLYPH_EXTRA_WIDE_CENTS = 85
+GLYPH_WIDE_CENTS = 75
+GLYPH_NORMAL_CENTS = 58
+WRAP_MAX_EM = 13.5
+WRAP_LINE_HEIGHT_FACTOR = 1.15
+WRAP_LINE_PAD = 8
+ROW_BAND_HEIGHT = 26
+BASE_CHART_HEIGHT = 120
+
+X_AXIS_RE = re.compile(r'^\s*x-axis\s+"([^"]*)"\s+\[((?:"[^"]*"(?:,\s*)?)*)\][ \t]*$', re.MULTILINE)
+VERSION_TOKEN_RE = re.compile(r"(?:v\d.*|[a-z]+-v?\d.*|\d+(?:\.\d+)+.*|\d+|b(?=.*\d)[0-9a-f]{6,}|(?=.*\d)[0-9a-f]{7,})")
+FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(\r?\n|\Z)", re.DOTALL)
+_TIER_COST = {1: 1, 2: 10, 3: 100, 4: 1000}
+_UNSET = object()
 
 
-def left_axis_fit(canvas_width: int, labels: list[str] | tuple[str, ...], has_title: bool, max_font: int = 14) -> tuple[int, int]:
+def _glyph_cents(text: str) -> int:
+    total = 0
+    for ch in text:
+        if ch in "MWmw@%&+=":
+            total += GLYPH_EXTRA_WIDE_CENTS
+        elif "A" <= ch <= "Z":
+            total += GLYPH_WIDE_CENTS
+        else:
+            total += GLYPH_NORMAL_CENTS
+    return total
+
+
+def _glyph_em(text: str) -> float:
+    return _glyph_cents(text) / 100
+
+
+def _is_version_token(token: str) -> bool:
+    return VERSION_TOKEN_RE.fullmatch(token) is not None
+
+
+def wrap_label(label: str, max_em: float = WRAP_MAX_EM) -> list[str]:
+    """Break a long axis label across natural boundaries (before version, before parenthetical, then spaces)."""
+    tokens = label.split()
+    if len(tokens) <= 1:
+        return [label]
+    max_cents = round(max_em * 100)
+    if _glyph_cents(" ".join(tokens)) <= max_cents:
+        return [label]
+    tiers = [0]
+    paren_depth = 0
+    for i in range(1, len(tokens)):
+        prev = tokens[i - 1]
+        paren_depth = max(0, paren_depth + prev.count("(") - prev.count(")"))
+        cur = tokens[i]
+        if _is_version_token(cur) and not _is_version_token(prev):
+            tiers.append(1)
+        elif cur.startswith("("):
+            tiers.append(2)
+        elif paren_depth > 0:
+            tiers.append(4)
+        else:
+            tiers.append(3)
+    n = len(tokens)
+    dp: list[tuple[int, int, int, int]] = [(0, 0, 0, -1)] + [(10**9, 10**9, 10**9, -1)] * n
+    for end in range(1, n + 1):
+        for start in range(end):
+            line = " ".join(tokens[start:end])
+            cents = _glyph_cents(line)
+            if cents > max_cents and end - start > 1:
+                continue
+            cost = _TIER_COST[tiers[start]] if start > 0 else 0
+            cand = (dp[start][0] + 1, dp[start][1] + cost, max(dp[start][2], cents))
+            if cand < dp[end][:3]:
+                dp[end] = (*cand, start)
+    lines: list[str] = []
+    idx = n
+    while idx > 0:
+        start = dp[idx][3]
+        lines.append(" ".join(tokens[start:idx]))
+        idx = start
+    lines.reverse()
+    return lines
+
+
+def left_axis_fit(canvas_width: int, labels: list[str] | tuple[str, ...], has_title: bool,
+                  max_font: int = DEFAULT_X_LABEL_FONT) -> tuple[int, int]:
     """Canvas width and x-axis label font size so Mermaid's left axis stays inside its space budget."""
     if not labels:
         return canvas_width, max_font
-    overhead = 44 if has_title else 20
-    longest = max(len(label) for label in labels)
-    if not longest:
+    overhead = LEFT_AXIS_TITLE_OVERHEAD if has_title else LEFT_AXIS_PLAIN_OVERHEAD
+    widest = max((_glyph_em(line) for label in labels for line in wrap_label(label)), default=0.0)
+    if widest <= 0:
         return canvas_width, max_font
-    per_char = longest * 0.58
-    font = min(max_font, math.floor((canvas_width * LEFT_AXIS_MAX_SHARE - overhead) / per_char))
+    font = min(max_font, math.floor((canvas_width * LEFT_AXIS_MAX_SHARE - overhead) / widest))
     if font >= MIN_X_LABEL_FONT:
         return canvas_width, font
-    width = max(canvas_width, math.ceil((overhead + per_char * MIN_X_LABEL_FONT) / LEFT_AXIS_MAX_SHARE))
+    width = max(canvas_width, math.ceil((overhead + widest * MIN_X_LABEL_FONT) / LEFT_AXIS_MAX_SHARE))
     return width, MIN_X_LABEL_FONT
+
+
+def _parse_yaml_mapping(block: str) -> dict:
+    root: dict = {}
+    stack: list[tuple[int, dict]] = [(-1, root)]
+    for raw in block.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        stripped = raw.strip()
+        if ":" not in stripped:
+            continue
+        while len(stack) > 1 and stack[-1][0] >= indent:
+            stack.pop()
+        key, _, rest = stripped.partition(":")
+        key = key.strip()
+        rest = rest.strip()
+        if rest == "{}":
+            stack[-1][1][key] = {}
+        elif rest == "":
+            child: dict = {}
+            stack[-1][1][key] = child
+            stack.append((indent, child))
+        else:
+            stack[-1][1][key] = rest
+    return root
+
+
+def _dump_yaml_mapping(mapping: dict, indent: int = 0) -> list[str]:
+    lines: list[str] = []
+    pad = " " * indent
+    for key, value in mapping.items():
+        if isinstance(value, dict):
+            if not value:
+                lines.append(f"{pad}{key}: {{}}")
+            else:
+                lines.append(f"{pad}{key}:")
+                lines.extend(_dump_yaml_mapping(value, indent + 2))
+        else:
+            lines.append(f"{pad}{key}: {value}")
+    return lines
+
+
+def update_xy_config(text: str, *, width=_UNSET, height=_UNSET, title_font_size=_UNSET,
+                     plot_reserved_space_percent=_UNSET, x_label_font=_UNSET, y_label_font=_UNSET) -> str:
+    """Update `config.xyChart` fields inside the `--- ... ---` frontmatter block without disturbing other keys."""
+    match = FRONTMATTER_RE.match(text)
+    if match:
+        data = _parse_yaml_mapping(match.group(1))
+        tail = match.group(2) + text[match.end():]
+    else:
+        data = {}
+        tail = ("\n" + text) if text else ""
+    config = data.get("config")
+    if not isinstance(config, dict):
+        config = {}
+        data["config"] = config
+    xy = config.get("xyChart")
+    if not isinstance(xy, dict):
+        xy = {}
+        config["xyChart"] = xy
+
+    for key, val in (("width", width), ("height", height), ("titleFontSize", title_font_size),
+                     ("plotReservedSpacePercent", plot_reserved_space_percent)):
+        if val is not _UNSET:
+            if val is None:
+                xy.pop(key, None)
+            else:
+                xy[key] = str(val)
+
+    for axis_key, font in (("xAxis", x_label_font), ("yAxis", y_label_font)):
+        if font is _UNSET:
+            continue
+        axis = xy.get(axis_key)
+        if font is not None and font < DEFAULT_X_LABEL_FONT:
+            if not isinstance(axis, dict):
+                axis = {}
+                xy[axis_key] = axis
+            axis["labelFontSize"] = str(font)
+        elif isinstance(axis, dict):
+            axis.pop("labelFontSize", None)
+            if not axis:
+                xy.pop(axis_key, None)
+
+    if not xy:
+        config.pop("xyChart", None)
+    front = "---\n" + "\n".join(_dump_yaml_mapping(data)) + "\n---"
+    return front + tail
 
 
 def header_text(chart: dict, rows: int = 0, labels: list[str] | tuple[str, ...] = (), has_title: bool = True) -> str:
     """The hand-written Mermaid frontmatter with the light-mode bar colors filled in. The canvas grows with the number of
-    bar rows (`rows`), so each row keeps a readable thickness; horizontal charts reserve room for their longest axis label."""
+    bar rows (`rows`) and wrapped label lines, so each row keeps readable thickness; horizontal charts reserve room for
+    their longest wrapped axis line."""
     palette = chart.get("palette", [])
     text = chart.get("header", "").strip().replace("__PALETTE__", ", ".join(palette))
-    text = re.sub(r"(height: )(\d+)", lambda m: m.group(1) + str(max(int(m.group(2)), 26 * rows + 120)), text, count=1)
+    match = FRONTMATTER_RE.match(text)
+    xy = _parse_yaml_mapping(match.group(1)).get("config", {}).get("xyChart", {}) if match else {}
+    if not isinstance(xy, dict):
+        xy = {}
+    base_width = int(xy["width"]) if str(xy.get("width", "")).isdigit() else DEFAULT_CANVAS_WIDTH
+    base_height = int(xy["height"]) if str(xy.get("height", "")).isdigit() else BASE_CHART_HEIGHT
     if chart.get("horizontal") and labels:
-        match = re.search(r"width: (\d+)", text)
-        base_width = int(match[1]) if match else 520
         width, font = left_axis_fit(base_width, labels, has_title)
-        if width != base_width:
-            text = re.sub(r"(width: )(\d+)", lambda m: m.group(1) + str(width), text, count=1)
-        extra = [f"plotReservedSpacePercent: {PLOT_RESERVED_SPACE_PERCENT}"]
-        if font < 14:
-            extra.append(f"xAxis:\n      labelFontSize: {font}")
-        text = re.sub(r"(height: \d+)", lambda m: m.group(1) + "".join("\n    " + line for line in extra), text, count=1)
-    return text
+        max_lines = max((len(wrap_label(label)) for label in labels), default=1)
+        band_height = max_lines * math.ceil(font * WRAP_LINE_HEIGHT_FACTOR) + WRAP_LINE_PAD if max_lines > 1 else ROW_BAND_HEIGHT
+        height = max(base_height, ROW_BAND_HEIGHT * rows + BASE_CHART_HEIGHT, len(labels) * band_height + BASE_CHART_HEIGHT)
+        return update_xy_config(text, width=width, height=height,
+                                plot_reserved_space_percent=PLOT_RESERVED_SPACE_PERCENT, x_label_font=font)
+    height = max(base_height, ROW_BAND_HEIGHT * rows + BASE_CHART_HEIGHT)
+    return update_xy_config(text, height=height) if rows > 0 or "height" in xy else text
 
 
 def source(spec: dict, built: dict, suite: str, selected: set[str] | None = None) -> str | None:
@@ -944,11 +1119,30 @@ def static_svg_problems(source_text: str | None, svg: str | None) -> list[str]:
         return ["no SVG for a chart that is drawn"]
     if f'{STATIC_STAMP}="{static_source_stamp(source_text)}"' not in svg:
         return ["rendered from a different chart source (rerun tools/perf_compare/static_charts.py)"]
-    axis = re.search(r'^\s*x-axis\s+"[^"]*"\s+\[([^\]]*)\]', source_text, re.MULTILINE)
+    axis = X_AXIS_RE.search(source_text)
     if axis:
-        expected = re.findall(r'"([^"]*)"', axis.group(1))
-        rendered = re.findall(r'<g class="label">(.*?)</g>', svg)
-        texts = {html.unescape(text) for group in rendered for text in re.findall(r'<text[^>]*>([^<]*)</text>', group)}
+        expected = re.findall(r'"([^"]*)"', axis.group(2))
+        horizontal = bool(re.search(r"^\s*xychart-beta\s+horizontal\b", source_text, re.MULTILINE))
+        axis_class = "left-axis" if horizontal else "bottom-axis"
+        texts: set[str] = set()
+        try:
+            root = ET.fromstring(svg)
+        except ET.ParseError:
+            return ["invalid SVG markup"]
+        for elem in root.iter():
+            if not elem.tag.endswith("g") or axis_class not in elem.attrib.get("class", "").split():
+                continue
+            for child in elem.iter():
+                if not child.tag.endswith("g") or "label" not in child.attrib.get("class", "").split():
+                    continue
+                for text_el in child:
+                    if not text_el.tag.endswith("text"):
+                        continue
+                    tspans = [ts for ts in text_el if ts.tag.endswith("tspan")]
+                    if tspans:
+                        texts.add(" ".join("".join(ts.itertext()) for ts in tspans))
+                    else:
+                        texts.add("".join(text_el.itertext()))
         missing = [label for label in expected if label not in texts]
         if missing:
             return [f"missing axis labels in rendered SVG: {', '.join(missing)}"]

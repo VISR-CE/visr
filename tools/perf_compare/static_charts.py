@@ -31,8 +31,11 @@ def main() -> int:
             if text is None:
                 target.unlink(missing_ok=True)
                 continue
-            # benchmarks.js adds the gridlines and the even margin (finishChartSvg), as the live page does.
-            svg = page.evaluate("async (s) => finishChartSvg((await mermaid.render('static', s)).svg, s)", text)
+            # benchmarks.js wraps long labels into `<tspan>` lines, adds value labels, and fits an even margin.
+            svg = page.evaluate(
+                "async (s) => finishChartSvg((await mermaid.render('static', prepareMermaidSource(s))).svg, s)",
+                text,
+            )
             # The value labels use `currentColor`, which an `<img>` resolves to black: set the dark theme's ink on the root.
             svg = svg.replace("<svg ", f'<svg color="#e8f6fa" {charts.STATIC_STAMP}="{charts.static_source_stamp(text)}" ', 1)
             target.write_text(svg + "\n", encoding="utf-8")
