@@ -20,6 +20,11 @@ to the focus, with the drag's own physics (halo_ui_drag.h).
 
 #include <math.h>
 
+/* The game unit is built -std=gnu89 -D__STRICT_ANSI__ (tools/linux_build.py GAME_FLAGS), where glibc's <math.h> does not
+ * define the C99 isfinite macro: the call became an implicit function, an undefined symbol at link time. The compiler
+ * builtin needs no declaration and is the same on every target. (The float functions below are declared there.) */
+#define HALO_UI_FINITE(v) __builtin_isfinite(v)
+
 #include "../../linux/include/menu_geometry.h"
 #include "halo_ui_drag.h"
 #include "halo_ui_strip_arrows.h"
@@ -205,7 +210,7 @@ static inline int halo_ui_grid_first_for(struct halo_ui_grid const *grid, int in
 /* The first whole column of a strip at rest at this scroll. */
 static inline int halo_ui_grid_settled_first(struct halo_ui_grid const *grid, float scroll, int count)
 {
-	int first = halo_ui_grid_valid(grid) && isfinite(scroll) ? (int)roundf(scroll / halo_ui_grid_pitch_x(grid)) : 0;
+	int first = halo_ui_grid_valid(grid) && HALO_UI_FINITE(scroll) ? (int)roundf(scroll / halo_ui_grid_pitch_x(grid)) : 0;
 	int maximum = halo_ui_grid_max_first(grid, count);
 	return first < 0 ? 0 : first > maximum ? maximum : first;
 }
@@ -250,7 +255,7 @@ static inline void halo_ui_grid_visible_columns(struct halo_ui_grid const *grid,
 	int columns = halo_ui_grid_column_count(grid, count), low, high;
 	float pitch;
 	*begin = *end = 0;
-	if (!halo_ui_grid_valid(grid) || !isfinite(scroll) || columns <= 0)
+	if (!halo_ui_grid_valid(grid) || !HALO_UI_FINITE(scroll) || columns <= 0)
 		return;
 	pitch = halo_ui_grid_pitch_x(grid);
 	/* (a column's right edge is past the frame's left, and its left edge before the frame's right) */
@@ -265,7 +270,7 @@ large arrows show only then (halo_ui_strip_can_step, as the carousel's). Only re
 make a strip scroll. */
 static inline int halo_ui_grid_can_step(struct halo_ui_grid const *grid, int side, float scroll, int count)
 {
-	return halo_ui_grid_valid(grid) && isfinite(scroll) &&
+	return halo_ui_grid_valid(grid) && HALO_UI_FINITE(scroll) &&
 		halo_ui_strip_can_step(side, scroll / halo_ui_grid_pitch_x(grid), (float)halo_ui_grid_max_first(grid, count));
 }
 
@@ -301,7 +306,7 @@ static inline int halo_ui_grid_hit_test(struct halo_ui_grid const *grid, float x
 	float local_x, local_y, pitch_x, pitch_y;
 	double column_position, row_position;
 	int index;
-	if (count <= 0 || !halo_ui_grid_valid(grid) || !isfinite(x) || !isfinite(y) || !isfinite(scroll))
+	if (count <= 0 || !halo_ui_grid_valid(grid) || !HALO_UI_FINITE(x) || !HALO_UI_FINITE(y) || !HALO_UI_FINITE(scroll))
 		return -1;
 	frame = halo_ui_grid_frame(grid);
 	if (x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height)
@@ -310,7 +315,7 @@ static inline int halo_ui_grid_hit_test(struct halo_ui_grid const *grid, float x
 	pitch_y = halo_ui_grid_pitch_y(grid);
 	local_x = x - grid->x + scroll;
 	local_y = y - grid->y;
-	if (local_x < 0.0f || local_y < 0.0f || !isfinite(local_x))
+	if (local_x < 0.0f || local_y < 0.0f || !HALO_UI_FINITE(local_x))
 		return -1;
 	column_position = floor((double)local_x / pitch_x);
 	row_position = floor((double)local_y / pitch_y);

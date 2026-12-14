@@ -268,6 +268,39 @@ def test_the_strips_arithmetic_and_pointer_rules(tmp_path=None):
         subprocess.run([str(binary)], check=True)
 
 
+def test_the_grid_header_links_in_the_game_unit_with_no_libm_symbol_it_cannot_declare(tmp_path=None):
+    """Bug class: a shared header calls a C99 libm name that the Linux game unit (gnu89, `__STRICT_ANSI__`) cannot see.
+    glibc leaves out the isfinite macro there, so the call is an undefined symbol (the Linux release link failed on it). The header is built the
+    game's way, implicit declarations are errors, and the object may not ask for isfinite."""
+    with tempfile.TemporaryDirectory() as scratch:
+        unit = Path(tmp_path or scratch) / 'grid_game_unit.c'
+        unit.write_text('#include "halo_ui_grid.h"\n'
+                        'int grid_game_unit(const struct halo_ui_grid *grid, float x, float y, float scroll, int count)\n'
+                        '{ int begin = 0, end = 0; halo_ui_grid_visible_columns(grid, scroll, count, &begin, &end);\n'
+                        '  return halo_ui_grid_settled_first(grid, scroll, count) + halo_ui_grid_can_step(grid, 1, scroll, count)\n'
+                        '       + halo_ui_grid_hit_test(grid, x, y, count, scroll) + begin + end; }\n')
+        obj = Path(tmp_path or scratch) / 'grid_game_unit.o'
+        cc.build([unit], output=obj, product='object', game_unit=True, includes=[ROOT / 'port/runtime/include'],
+                 warnings=['error=implicit-function-declaration'])
+        symbols = subprocess.run(['nm', str(obj)], capture_output=True, text=True, check=True).stdout
+        undefined = [line.split()[-1] for line in symbols.splitlines() if line.strip().startswith('U ')]
+        assert not [name for name in undefined if name in ('isfinite',)], undefined
+
+
+def test_no_game_unit_header_names_a_libm_function_the_game_unit_cannot_declare():
+    """The compile test above only fails where glibc is the libc (the Linux release build); this scan holds on every host:
+    the halo_ui_*.h headers the game unit includes call the compiler builtins, never the C99 classification macros (isfinite, isnan, ...), which glibc leaves out there"""
+    import re
+    names = re.compile(r'(?<![\w])(isfinite|isnan|isinf|isnormal|signbit|fpclassify)\s*\(')
+    found = []
+    for header in sorted((ROOT / 'port/runtime/include').glob('halo_ui_*.h')):
+        for number, line in enumerate(header.read_text().splitlines(), 1):
+            code = line.split('//')[0]
+            if not code.lstrip().startswith(('*', '/*', '#define')) and names.search(code):
+                found.append(f'{header.name}:{number}: {line.strip()}')
+    assert not found, found
+
+
 STRIP_ARROWS_PREAMBLE = r'''
 #include <assert.h>
 #include <math.h>
