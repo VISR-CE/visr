@@ -135,6 +135,7 @@ static void slot_holds_only_the_saved_game(void)
 	CHECK(folder);
 	while ((entry = readdir(folder)) != NULL)
 		CHECK(!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") || !strcmp(entry->d_name, "savegame.bin") ||
+			!strcmp(entry->d_name, "savegame.bin" SAVE_WRITER_ASIDE_SUFFIX) ||
 			!strcmp(entry->d_name, "SaveMeta.xbx") || !strcmp(entry->d_name, "blam.sav"));
 	closedir(folder);
 	slot_checked++;
@@ -405,17 +406,63 @@ static void test_short_source_and_other_sizes(void)
 	CHECK(replace(1, new) == SAVE_WRITER_ABANDONED);
 	CHECK(!memcmp(old, get(target_path, &(size_t){ 0 }), IMAGE_SIZE) && !exists(temporary_path) && !strstr(calls, "rename "));
 
-	/* another build's saved game (another size) is left alone, as the game's own check of a profile leaves it */
-	begin("a saved game of another size", old);
-	put(target_path, old, IMAGE_SIZE - 1);
-	CHECK(replace(0, new) == SAVE_WRITER_REFUSED && replace(1, new) == SAVE_WRITER_REFUSED);
-	CHECK(!strstr(calls, "create ") && !exists(temporary_path));
+	/* another build's saved game (another size) is moved aside as savegame.bin.old, one per slot, and the new
+	   one written in its place; at a failure or a death at any call the other-size bytes are still in the slot */
 	{
-		size_t size;
-		uint8_t *data = get(target_path, &size);
+		char aside_path[720];
+		int from_pieces, index, count;
 
-		CHECK(data && size == IMAGE_SIZE - 1 && !memcmp(data, old, size));
-		free(data);
+		snprintf(aside_path, sizeof(aside_path), "%s%s", target_path, SAVE_WRITER_ASIDE_SUFFIX);
+		for (from_pieces = 0; from_pieces < 2; from_pieces++)
+		{
+			begin("a saved game of another size", old);
+			put(target_path, old, IMAGE_SIZE - 1);
+			put(aside_path, new, 7); /* an earlier build's .old is replaced */
+			CHECK(replace(from_pieces, new) == SAVE_WRITER_REPLACED && file_is_image(target_path, new));
+			CHECK(!exists(temporary_path));
+			{
+				size_t size;
+				uint8_t *data = get(aside_path, &size);
+
+				CHECK(data && size == IMAGE_SIZE - 1 && !memcmp(data, old, size));
+				free(data);
+			}
+			count = call_count;
+			for (index = 0; index < count; index++)
+			{
+				int mode;
+
+				for (mode = 0; mode < 2; mode++)
+				{
+					size_t target_size = 0, aside_size = 0;
+					uint8_t *target_data, *aside_data;
+					int result;
+
+					begin(mode ? "a saved game of another size, a death at every call" : "a saved game of another size, a failure at every call", old);
+					put(target_path, old, IMAGE_SIZE - 1);
+					unlink(aside_path);
+					if (mode)
+						dead_at = index;
+					else
+						fail_at = index;
+					result = replace(from_pieces, new);
+					target_data = exists(target_path) ? get(target_path, &target_size) : NULL;
+					aside_data = exists(aside_path) ? get(aside_path, &aside_size) : NULL;
+					/* the other-size bytes are whole in the slot or beside it */
+					CHECK((target_data && target_size == IMAGE_SIZE - 1 && !memcmp(target_data, old, target_size)) ||
+						(aside_data && aside_size == IMAGE_SIZE - 1 && !memcmp(aside_data, old, aside_size)));
+					/* and what the slot holds is either those bytes, nothing, or the whole new saved game */
+					CHECK(!target_data || target_size == IMAGE_SIZE - 1 || file_is_image(target_path, new));
+					if (result == SAVE_WRITER_REPLACED)
+						CHECK(file_is_image(target_path, new));
+					if (!mode)
+						CHECK(!exists(temporary_path));
+					free(target_data);
+					free(aside_data);
+				}
+			}
+		}
+		unlink(aside_path);
 	}
 
 	/* a slot with no saved game file yet gets one; a slot that is gone gets nothing */
