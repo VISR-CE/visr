@@ -1,0 +1,196 @@
+"""An Apple TV purge of Caches leaves the player's settings, profiles and game types to come back from the backup.
+
+The class of bug: tvOS keeps no Documents folder, so everything VISR writes lives in Library/Caches, which the
+system empties when it wants the space. config.toml, the last-profile pointers, every profile and every game type
+went with it. port/runtime/defaults_backup.c keeps a copy of them in the app's user defaults (the store tvOS keeps)
+and puts back what is missing at launch.
+
+The probe (tools/harness/tests/defaults_backup.c) runs that module against real files and a store kept in a file:
+a purge deletes the whole folder, and a restore must bring every file back byte for byte with its time, never
+replace a file that is there, and keep the archive under the budget in the order settings, profiles, game types.
+DEFAULTS_BACKUP_SOURCE_ROOT points the probe at another checkout."""
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from probekit import cc  # noqa: E402
+from probekit import source as probe_source  # noqa: E402
+
+SOURCE_ROOT = Path(os.environ.get("DEFAULTS_BACKUP_SOURCE_ROOT", ROOT))
+MODULE = "port/runtime/defaults_backup.c"
+HOST = "port/ios/host/host_defaults_backup.m"
+# Apple's tvOS guide gives 500 KB for an app's user defaults; the budget leaves room under it
+DOCUMENTED_LIMIT = 500 * 1024
+SETTINGS = {"config.toml": b"[display]\nmenus = \"xbox\"\n", "save/z/lastprof.txt": b"u/UDATA/0001\n",
+            "save/z/lastmpvr.txt": b"u/UDATA/0003\n"}
+UDATA = "save/u/UDATA"
+
+
+def build_probe(folder, module_text, relaxed=()):
+    module = folder / "defaults_backup.c"
+    module.write_text(module_text)
+    assert cc.available(), "clang is required for the defaults backup regression"
+    return cc.build([ROOT / "tools/harness/tests/defaults_backup.c", module], output=folder / "probe", std="gnu11",
+                    includes=[SOURCE_ROOT / "port/runtime"], relaxed=["unused-parameter", "sign-compare", *relaxed])
+
+
+@pytest.fixture(scope="module")
+def probe(tmp_path_factory):
+    return build_probe(tmp_path_factory.mktemp("defaults-backup-probe"), (SOURCE_ROOT / MODULE).read_text())
+
+
+@pytest.fixture(scope="module")
+def no_restore_probe(tmp_path_factory):
+    """The same module with the restore taken out: the purge test must fail against it."""
+    text = (SOURCE_ROOT / MODULE).read_text()
+    function = probe_source.function_in(text, "defaults_backup_restore", MODULE)
+    stub = function[:function.index("{")] + "{\n\t(void)data_root; (void)store; if (summary) summary->files = 0;\n\treturn 0;\n}"
+    return build_probe(tmp_path_factory.mktemp("defaults-backup-mutant"), text.replace(function, stub),
+                       relaxed=["unused-function"])
+
+
+def run(probe, root, *arguments):
+    result = subprocess.run([str(probe), str(root), *map(str, arguments)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    fields = {key: int(value) for key, value in (item.split("=") for item in result.stdout.split())}
+    return fields, result.stderr
+
+
+def write(root, relative, data, mtime):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    os.utime(path, ns=(mtime, mtime))
+
+
+def player_files(root, profile_size=4096, game_type_size=1024):
+    """Settings, two profiles, two game types and a campaign checkpoint, each with its own time."""
+    files, mtime = {}, 1_765_000_000_123_456_789
+    for relative, data in SETTINGS.items():
+        files[relative] = data
+    for number, folder in enumerate(("0001", "0002")):
+        files[f"{UDATA}/{folder}/blam.sav"] = bytes([number + 1]) * profile_size
+        files[f"{UDATA}/{folder}/SaveMeta.xbx"] = f"profile {folder}".encode("utf-16-le")
+    for number, folder in enumerate(("0003", "0004")):
+        files[f"{UDATA}/{folder}/blam.lst"] = bytes([number + 0x40]) * game_type_size
+        files[f"{UDATA}/{folder}/SaveMeta.xbx"] = f"game type {folder}".encode("utf-16-le")
+    for index, (relative, data) in enumerate(files.items()):
+        write(root, relative, data, mtime + index * 1_000_000_007)
+    write(root, f"{UDATA}/0005/savegame.bin", b"\0" * 65536, mtime)
+    write(root, f"{UDATA}/0005/SaveMeta.xbx", b"checkpoint", mtime)
+    return files
+
+
+def snapshot(root, files):
+    return {relative: ((root / relative).read_bytes(), (root / relative).stat().st_mtime_ns) for relative in files}
+
+
+def purge_and_restore(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    files = player_files(root)
+    before = snapshot(root, files)
+    saved, _ = run(probe, root, "save", store, 393216)
+    assert saved["status"] == 0 and saved["stored"] == 1 and saved["files"] == len(files), saved
+    shutil.rmtree(root)
+    restored, _ = run(probe, root, "restore", store)
+    return root, files, before, restored
+
+
+def test_a_purge_brings_every_file_back_byte_for_byte_with_its_time(probe, tmp_path):
+    root, files, before, restored = purge_and_restore(probe, tmp_path)
+    assert restored == {"files": len(files), "status": 0}
+    assert snapshot(root, files) == before
+    # the checkpoint is not backed up, nor a folder that holds only it
+    assert not (root / UDATA / "0005").exists()
+    assert not [path for path in root.rglob("*.restoring")]
+
+
+def test_the_restore_check_fails_without_the_restore(no_restore_probe, tmp_path):
+    root, files, before, restored = purge_and_restore(no_restore_probe, tmp_path)
+    assert restored["files"] == 0
+    assert not (root / "config.toml").exists()
+
+
+def test_a_restore_never_replaces_a_file_that_is_there(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root)
+    run(probe, root, "save", store, 393216)
+    newer = b"[display]\nmenus = \"newer\"\n"
+    write(root, "config.toml", newer, 1_900_000_000_000_000_000)
+    (root / UDATA / "0002" / "blam.sav").unlink()
+    restored, _ = run(probe, root, "restore", store)
+    assert restored == {"files": 1, "status": 0}
+    assert (root / "config.toml").read_bytes() == newer
+    assert (root / UDATA / "0002" / "blam.sav").exists()
+
+
+def test_the_archive_stays_under_the_budget_in_priority_order(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    files = player_files(root, profile_size=6000, game_type_size=6000)
+    settings_size = sum(18 + len(name) + len(data) for name, data in SETTINGS.items()) + 12
+    unit = lambda folder, main: 2 * 18 + len(f"{UDATA}/{folder}/{main}") + len(f"{UDATA}/{folder}/SaveMeta.xbx") \
+        + len(files[f"{UDATA}/{folder}/{main}"]) + len(files[f"{UDATA}/{folder}/SaveMeta.xbx"])
+    # room for the settings, both profiles and one game type
+    limit = settings_size + unit("0001", "blam.sav") + unit("0002", "blam.sav") + unit("0003", "blam.lst") + 100
+    saved, log = run(probe, root, "save", store, limit)
+    assert saved["status"] == 0 and saved["left_out"] == 1, saved
+    assert saved["bytes"] <= limit and store.stat().st_size == saved["bytes"]
+    assert re.search(r"game type save/u/UDATA/000[34]/blam\.lst left out", log), log
+    shutil.rmtree(root)
+    run(probe, root, "restore", store)
+    for relative in [*SETTINGS, f"{UDATA}/0001/blam.sav", f"{UDATA}/0002/blam.sav"]:
+        assert (root / relative).read_bytes() == files[relative]
+    kept = [folder for folder in ("0003", "0004") if (root / UDATA / folder / "blam.lst").exists()]
+    # the newest game type is the one kept, whole
+    assert kept == ["0004"] and (root / UDATA / "0004" / "SaveMeta.xbx").exists()
+
+
+def test_a_tight_budget_keeps_settings_before_profiles(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root, profile_size=6000)
+    saved, log = run(probe, root, "save", store, 1024)
+    assert saved["files"] == len(SETTINGS) and saved["left_out"] == 4 and saved["bytes"] <= 1024, saved
+    assert log.count("profile ") == 2 and log.count("game type ") == 2
+
+
+def test_an_unchanged_backup_is_not_stored_again(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root)
+    assert run(probe, root, "save", store, 393216)[0]["stored"] == 1
+    assert run(probe, root, "save", store, 393216)[0]["stored"] == 0
+    write(root, "config.toml", b"changed\n", 1_900_000_000_000_000_000)
+    assert run(probe, root, "save", store, 393216)[0]["stored"] == 1
+
+
+@pytest.mark.parametrize("name", ["../outside", "/absolute", "save/../../outside", "save//z"])
+def test_a_damaged_archive_writes_nothing_outside_the_folder(probe, tmp_path, name):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    root.mkdir()
+    encoded = name.encode()
+    store.write_bytes(b"VISRBAK1" + struct.pack("<IH", 1, len(encoded)) + encoded
+                      + struct.pack("<qII", 0, 0, 3) + b"bad")
+    restored, log = run(probe, root, "restore", store)
+    assert restored == {"files": 0, "status": -1} and "damaged" in log
+    assert not (tmp_path / "outside").exists() and not Path("/absolute").exists()
+
+
+def test_a_missing_backup_restores_nothing(probe, tmp_path):
+    assert run(probe, tmp_path / "Halo", "restore", tmp_path / "none.bin")[0] == {"files": 0, "status": 0}
+
+
+def test_the_budget_sits_under_the_tvos_limit_and_the_host_uses_it(probe, tmp_path):
+    assert 0 < run(probe, tmp_path, "limit")[0]["limit"] <= DOCUMENTED_LIMIT * 4 // 5
+    probe_source.assert_reaches(SOURCE_ROOT / HOST, "backup_pass", "DEFAULTS_BACKUP_LIMIT", depth=0)
+    probe_source.assert_reaches(SOURCE_ROOT / HOST, "host_defaults_backup_restore", "defaults_backup_restore(",
+                                depth=0)
+    # the restore runs before anything reads config.toml
+    main = probe_source.body(SOURCE_ROOT / "port/ios/host/host_main.m", "main")
+    assert probe_source.calls_in_order(main, "host_defaults_backup_restore(", "host_config_string(")

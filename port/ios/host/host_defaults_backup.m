@@ -1,0 +1,114 @@
+/* tvOS: the player's settings, profiles and game types kept in NSUserDefaults (defaults_backup.h), because the data
+   folder is in Caches and the system empties it when it needs room. At launch the files it removed come back; while
+   the app runs, the archive is brought up to date every minute and whenever the app leaves the screen. */
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+#include "host.h"
+#include "defaults_backup.h"
+
+static NSString *const backup_key = @"visr.backup";
+static const int backup_seconds = 60;
+
+static char backup_root[1024];
+static atomic_int backup_enabled;
+static atomic_int backup_write_failed;
+static dispatch_queue_t backup_queue;
+static dispatch_source_t backup_timer;
+
+static int backup_get(void *context, unsigned char **data, size_t *size) {
+    (void)context;
+    NSData *stored = [NSUserDefaults.standardUserDefaults dataForKey:backup_key];
+    if (!stored.length) return 0;
+    unsigned char *copy = malloc(stored.length);
+    if (!copy) return 0;
+    memcpy(copy, stored.bytes, stored.length);
+    *data = copy;
+    *size = stored.length;
+    return 1;
+}
+
+static int backup_set(void *context, const unsigned char *data, size_t size) {
+    (void)context;
+    [NSUserDefaults.standardUserDefaults setObject:[NSData dataWithBytes:data length:size] forKey:backup_key];
+    return 0;
+}
+
+static void backup_log(void *context, const char *message) {
+    (void)context;
+    if (strstr(message, "cannot put back")) atomic_store(&backup_write_failed, 1);
+    host_logf(HOST_LOG_INFO, "%s", message);
+}
+
+static const defaults_backup_store backup_store = {NULL, backup_get, backup_set, backup_log};
+
+static int backup_skipped(void) {
+    /* a benchmark suite's saves and profile are scratch (host_main.m), never the player's */
+    const char *suite = getenv("HALO_BENCHMARK_SUITE");
+    return suite && *suite;
+}
+
+void host_defaults_backup_restore(const char *data_root) {
+    if (backup_skipped() || !data_root || strlen(data_root) >= sizeof(backup_root)) return;
+    strcpy(backup_root, data_root);
+    defaults_backup_summary summary = {0};
+    int status = defaults_backup_restore(backup_root, &backup_store, &summary);
+    if (summary.files)
+        host_logf(HOST_LOG_INFO, "backup: put back %d files the system removed", summary.files);
+    /* A file that could not be put back stays missing, and an archive made now would drop it for good, so the
+       archive is left as it is until the next launch. A damaged archive is replaced by a good one. */
+    if (status != 0 && atomic_load(&backup_write_failed)) {
+        host_logf(HOST_LOG_WARN, "backup: not updated this run, so the next launch can try again");
+        return;
+    }
+    atomic_store(&backup_enabled, 1);
+}
+
+static void backup_pass(void) {
+    if (!atomic_load(&backup_enabled)) return;
+    defaults_backup_summary summary = {0};
+    if (defaults_backup_save(backup_root, &backup_store, DEFAULTS_BACKUP_LIMIT, &summary) != 0)
+        host_logf(HOST_LOG_WARN, "backup: the archive could not be stored");
+    else if (summary.stored)
+        host_logf(HOST_LOG_INFO, "backup: stored %d files, %zu bytes%s", summary.files, summary.bytes,
+            summary.units_left_out ? " (some left out, over the budget)" : "");
+}
+
+void host_defaults_backup_start(void) {
+    if (!atomic_load(&backup_enabled)) return;
+    backup_queue = dispatch_queue_create("visr.defaults-backup", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(backup_queue, ^{ backup_pass(); });
+    backup_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, backup_queue);
+    dispatch_source_set_timer(backup_timer, dispatch_time(DISPATCH_TIME_NOW, backup_seconds * NSEC_PER_SEC),
+        backup_seconds * NSEC_PER_SEC, NSEC_PER_SEC);
+    dispatch_source_set_event_handler(backup_timer, ^{ backup_pass(); });
+    dispatch_resume(backup_timer);
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) { (void)note; dispatch_async(backup_queue, ^{ backup_pass(); }); }];
+    [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) {
+            (void)note;
+            __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+            void (^end)(void) = ^{
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (task != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:task];
+                    task = UIBackgroundTaskInvalid;
+                });
+            };
+            task = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"VISRDefaultsBackup" expirationHandler:end];
+            dispatch_async(backup_queue, ^{ backup_pass(); end(); });
+        }];
+    [center addObserverForName:NSUserDefaultsSizeLimitExceededNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) {
+            (void)note;
+            host_logf(HOST_LOG_WARN, "backup: the system says the app's defaults are over its size limit");
+        }];
+}
+
+void host_defaults_backup_leaving(void) {
+    if (!atomic_load(&backup_enabled) || !backup_queue) return;
+    dispatch_sync(backup_queue, ^{ backup_pass(); });
+}

@@ -39,6 +39,12 @@
 #include "host_texture_upscale.h"
 #include "host_data_updates.h"
 #include "host_quit_signals.h"
+#if TARGET_OS_TV
+/* host_defaults_backup.m: settings, profiles and game types kept in NSUserDefaults, since Caches can be emptied */
+void host_defaults_backup_restore(const char *data_root);
+void host_defaults_backup_start(void);
+void host_defaults_backup_leaving(void);
+#endif
 /* The Mac Catalyst build is a test host (tools/mac_run.py, check-metal's GL records), never a
    player's app: the Mac app is the AppKit host (HALO_NATIVE_MAC). Only port/ios/CMakeLists.txt's HALO_MAC
    configuration, which refuses tester builds and archives, defines HALO_MAC_TEST_HOST. */
@@ -145,6 +151,9 @@ void host_exit(int code) {
     host_spatial_rumble_hold(1);
     /* a checkpoint being written to the saved game finishes first: the game has stopped, so this wait holds nothing up */
     host_save_writer_wait(2);
+#if TARGET_OS_TV
+    host_defaults_backup_leaving();
+#endif
     /* a save made just before the app is left still goes up (nothing without HALO_CLOUD_SAVES) */
     host_cloud_saves_leaving(3);
     host_shader_upload_suspend();
@@ -499,6 +508,10 @@ int main(int argc,char **argv) {
         /* fatal errors as native crashes (host_crash.h): before the benchmark's crash marker and the memory
            watch install theirs, so each of those passes on to it what is not its own */
         host_crash_install(log_file?fileno(log_file):-1);
+#if TARGET_OS_TV
+        /* the files the system removed with Caches come back before anything reads or writes them */
+        host_defaults_backup_restore(data_root);
+#endif
         /* internet play's MQTT brokers (network.brokers_file, p2p_signal.c): the app's
            list, written beside config.toml at each start, as upstream's Android app does */
         {
@@ -569,6 +582,9 @@ int main(int argc,char **argv) {
         /* the saved game's writer, before either the game or the sync of saves can look at a slot */
         host_save_writer_start(save_root);
         host_cloud_saves_start(data_root,save_root);
+#if TARGET_OS_TV
+        host_defaults_backup_start();
+#endif
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
         /* a runner's run (tools/mac_run.py sets HALO_RUNNER) must not slow down when its window is covered
            or minimized: App Nap would throttle its timers and drawable presentation */
