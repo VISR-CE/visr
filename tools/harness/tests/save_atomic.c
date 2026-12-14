@@ -271,6 +271,63 @@ static boolean file_write(const struct file_reference *file, unsigned long count
 	return write(file->descriptor, buffer, count) == (ssize_t)count;
 }
 
+static unsigned long file_get_eof(const struct file_reference *file)
+{
+	struct stat status;
+
+	return fstat(file->descriptor, &status) == 0 ? (unsigned long)status.st_size : 0;
+}
+
+/* ---- the desktop builds' writer (posix_replace_file, the real one): the test renames its calls to these, so
+each call that changes the disk is a step as well */
+
+static int fault_mkstemp(char *template)
+{
+	if (step(0) == STEP_FAIL)
+	{
+		errno = EACCES;
+		return -1;
+	}
+	return mkstemp(template);
+}
+
+static ssize_t fault_write(int descriptor, const void *buffer, size_t count)
+{
+	int action = step(1);
+
+	if (action == STEP_FAIL)
+	{
+		errno = EIO;
+		return -1;
+	}
+	if (action == STEP_TEAR)
+	{
+		(void)!write(descriptor, buffer, count / TORN_PART);
+		_exit(9);
+	}
+	return write(descriptor, buffer, count);
+}
+
+static int fault_fsync(int descriptor)
+{
+	if (step(0) == STEP_FAIL)
+	{
+		errno = EIO;
+		return -1;
+	}
+	return fsync(descriptor);
+}
+
+static int fault_rename(const char *from, const char *to)
+{
+	if (step(0) == STEP_FAIL)
+	{
+		errno = EIO;
+		return -1;
+	}
+	return rename(from, to);
+}
+
 /* ---- the host's writer (port/runtime/save_writer.c, the real one), with the same steps in its I/O */
 
 #ifdef SAVE_ATOMIC_HOST_WRITER

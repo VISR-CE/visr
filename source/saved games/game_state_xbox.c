@@ -102,13 +102,11 @@ symbols in this file:
 #include "saved games/game_state.h"
 #include "sound/sound_manager.h"
 #include <xtl.h>
-#ifdef HALO_IOS
 /* port: on the Apple builds the session's checkpoint is a copy the host keeps in memory, not the file
 z:\savegame.bin: the game's thread wrote 21 MB to the disk at every checkpoint (about 180 ms on an Apple TV HD).
 The four file functions below keep their names and their flags; the desktop builds, which have no host, keep
-the file. */
+the file. Save and Quit goes through the one save writer on every build. */
 #include "saved_game_persist.h"
-#endif
 
 /* ---------- constants */
 
@@ -709,12 +707,11 @@ boolean game_state_write_to_persistent_storage(
 	long header_size,
 	long buffer_size)
 {
-	byte saved_header[2048];
 	HANDLE file = storage;
 	boolean success = FALSE;
 	unsigned long checksum;
-	unsigned long bytes_written;
 
+	(void)header_size;
 	if (file != INVALID_HANDLE_VALUE)
 	{
 		*header_checksum = 0;
@@ -723,30 +720,18 @@ boolean game_state_write_to_persistent_storage(
 		crc_checksum_buffer(&checksum, buffer, GAME_STATE_SIZE);
 		*header_checksum = checksum;
 
-		match_assert(
-			"c:\\halo\\SOURCE\\saved games\\game_state_xbox.c",
-			333,
-			header_size<sizeof(saved_header));
-
-		memcpy(saved_header, buffer, header_size);
-		memset(buffer, 0, header_size);
-
-		if (SetFilePointer(file, 0, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
-			!WriteFile(file, buffer, buffer_size, &bytes_written, NULL) ||
-			bytes_written != buffer_size ||
-			SetFilePointer(file, 0, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
-			!WriteFile(file, saved_header, header_size, &bytes_written, NULL) ||
-			bytes_written != header_size)
-		{
-			error(_error_silent, "failed to write to persistent storage (#%lu)", GetLastError());
-		}
-		else
-		{
-			success = TRUE;
-		}
-
-		memcpy(buffer, saved_header, header_size);
+		/* port: the game wrote the body over the open file with a zeroed
+		header, then the header, so a write cut short left a saved game that
+		was neither the old one nor the new one. The handle only proved the
+		storage usable (it is opened unshared, so it closes first); the bytes
+		go through the one save writer, which replaces the file whole
+		(saved_game_persist.h). The file ends up holding the same bytes. */
 		CloseHandle(file);
+		success = saved_game_persist_write_now(buffer, buffer_size);
+		if (!success)
+		{
+			error(_error_silent, "failed to write to persistent storage");
+		}
 	}
 
 	return success;
