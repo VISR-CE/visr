@@ -488,10 +488,38 @@ static void delete_persistent_storage(
 	return;
 }
 
+/* port: Save and Quit's answer to a saved game of another size (another
+build's layout): keep it as "<path>.old", one per slot, so the new save can
+take the path. Refusing it would fail every Save and Quit until the file was
+deleted by hand. */
+static boolean move_persistent_storage_aside(
+	const char *path)
+{
+	char old_path[256 + sizeof(".old")];
+
+	strcpy(old_path, path);
+	strcat(old_path, ".old");
+	/* MoveFileA does not replace: the slot keeps only the newest set-aside save */
+	DeleteFileA(old_path);
+	if (!MoveFileA(path, old_path))
+	{
+		error(_error_silent, "couldn't move persistent storage \"%s\" aside (#%lu)",
+			path, GetLastError());
+		return FALSE;
+	}
+	error(_error_silent, "persistent storage \"%s\" moved aside as \"%s\"",
+		path, old_path);
+
+	return TRUE;
+}
+
 /* port: an existing save can belong to a different game-state layout. Only
-initialize a file this call created; checking a profile must not erase it. */
-void *game_state_open_persistent_storage(
-	const char *directory)
+initialize a file this call created; checking a profile must not erase it.
+Only Save and Quit, which is about to replace the file whole, moves a file of
+another size aside (move_aside); every other caller leaves it unchanged. */
+static void *open_persistent_storage(
+	const char *directory,
+	boolean move_aside)
 {
 	char path[256];
 	byte zeroes[16*1024];
@@ -530,15 +558,30 @@ void *game_state_open_persistent_storage(
 		}
 		else if (size_high || size != GAME_STATE_FILE_SIZE)
 		{
-			error(_error_silent, "persistent storage \"%s\" has size 0x%08lx%08lx (expected 0x%08lx); leaving it unchanged",
-				path, size_high, size, (unsigned long)GAME_STATE_FILE_SIZE);
+			error(_error_silent, "persistent storage \"%s\" has size 0x%08lx%08lx (expected 0x%08lx)%s",
+				path, size_high, size, (unsigned long)GAME_STATE_FILE_SIZE,
+				move_aside ? "" : "; leaving it unchanged");
+			CloseHandle(file);
+			if (!move_aside || !move_persistent_storage_aside(path))
+				return INVALID_HANDLE_VALUE;
+			file = CreateFileA(path, GENERIC_READ|GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+			if (file == INVALID_HANDLE_VALUE)
+			{
+				error(_error_silent, "couldn't create persistent storage \"%s\" (#%lu)",
+					path, GetLastError());
+				return INVALID_HANDLE_VALUE;
+			}
+			created = TRUE;
 		}
 		else
 		{
 			return file;
 		}
-		CloseHandle(file);
-		return INVALID_HANDLE_VALUE;
+		if (!created)
+		{
+			CloseHandle(file);
+			return INVALID_HANDLE_VALUE;
+		}
 	}
 
 	memset(zeroes, 0, sizeof(zeroes));
@@ -554,6 +597,18 @@ void *game_state_open_persistent_storage(
 		return INVALID_HANDLE_VALUE;
 	}
 	return file;
+}
+
+void *game_state_open_persistent_storage(
+	const char *directory)
+{
+	return open_persistent_storage(directory, FALSE);
+}
+
+void *game_state_open_persistent_storage_for_save(
+	void)
+{
+	return open_persistent_storage(NULL, TRUE);
 }
 
 /* port: the strings of a header read from a file end in it (the file is

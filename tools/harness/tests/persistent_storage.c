@@ -97,6 +97,13 @@ static boolean SetEndOfFile(HANDLE h) {
     if (!strcmp(fault,"truncate")) { last_error=5; return FALSE; }
     return ftruncate(fd(h),lseek(fd(h),0,SEEK_CUR))==0;
 }
+/* the shims' meaning: DeleteFileA removes a file; MoveFileA renames and never replaces an existing target */
+static boolean DeleteFileA(const char *path) { return unlink(path)==0; }
+static boolean MoveFileA(const char *from, const char *to) {
+    if (!strcmp(fault,"move")) { last_error=ERROR_ACCESS_DENIED; return FALSE; }
+    FILE *existing=fopen(to,"rb"); if (existing) { fclose(existing); last_error=183; return FALSE; }
+    return rename(from,to)==0;
+}
 static void delete_persistent_storage(void) { deletes++; }
 static void crc_new(unsigned long *checksum) { *checksum=0; }
 static void crc_checksum_buffer(unsigned long *checksum, void *data, long size) { *checksum=123; }
