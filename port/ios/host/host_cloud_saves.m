@@ -99,7 +99,9 @@ static void cloud_stop(void) {
 }
 
 int host_cloud_saves_enabled(void) {
-    return [NSUserDefaults.standardUserDefaults boolForKey:@"cloud_saves"];
+    /* On unless the player turned it off: a stored NO is the only way to be off. */
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:@"cloud_saves"];
+    return value ? [value boolValue] : 1;
 }
 
 int host_cloud_saves_sync_allowed(void) {
@@ -314,7 +316,7 @@ static void cloud_launch(void) {
 void host_cloud_saves_start(const char *data_root, const char *save_root) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSDictionary<NSString *, NSString *> *environment = NSProcessInfo.processInfo.environment;
-    [defaults registerDefaults:@{ @"cloud_saves": @NO, @"cloud_saves_restore": @NO, @"cloud_saves_delete": @NO,
+    [defaults registerDefaults:@{ @"cloud_saves": @YES, @"cloud_saves_restore": @NO, @"cloud_saves_delete": @NO,
         @"cloud_saves_status": host_player_text(_text_cloud_saves_off) }];
     /* a test run (tools/mac_run.py) plays with a data folder of its own and must not reach an account */
     if (environment[@"HALO_RUNNER"] || [environment[@"HALO_BENCHMARK_SUITE"] length] || [environment[@"HALO_CLOUD_SAVES"] isEqualToString:@"0"]) {
@@ -574,7 +576,7 @@ void host_cloud_saves_before_game(void) {
     [center addObserverForName:foreground object:nil queue:nil
         usingBlock:^(NSNotification *note) {
             (void)note;
-            if (atomic_load(&cloud_active) && ![NSUserDefaults.standardUserDefaults boolForKey:@"cloud_saves"]) {
+            if (atomic_load(&cloud_active) && !host_cloud_saves_enabled()) {
                 host_logf(HOST_LOG_INFO, "cloud saves: turned off in Settings");
                 cloud_publish(host_player_text(_text_cloud_saves_off));
                 atomic_store(&cloud_active, 0);

@@ -380,7 +380,7 @@ static boolean setting_text(char const *name, char *text, unsigned int size, boo
 #ifdef HALO_IOS
 	if (!strcmp(name, "host.cloud_saves"))
 	{
-		snprintf(text, size, "%s", !default_value && host_sdl_cloud_saves_enabled() ? "true" : "false");
+		snprintf(text, size, "%s", default_value || host_sdl_cloud_saves_enabled() ? "true" : "false");
 		return TRUE;
 	}
 #endif

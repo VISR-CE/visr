@@ -8,8 +8,8 @@
 #include "../../linux/include/halo_player_text.h"
 
 #if HALO_CLOUD_SAVES
-/* The Settings app and guest menu share this device-local opt-in preference.
-   Enabling waits for the next launch; disabling stops subsequent sync passes. */
+/* The Settings app and guest menu share this device-local preference. It is on unless the player
+   turned it off; enabling waits for the next launch; disabling stops subsequent sync passes. */
 int host_cloud_saves_enabled(void);
 void host_cloud_saves_set_enabled(int enabled);
 const char *host_cloud_saves_status(void);

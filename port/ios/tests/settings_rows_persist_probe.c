@@ -234,6 +234,22 @@ int main(void)
 			}
 		}
 	}
+	/* iCloud saves are on by default: DEFAULTS shows on even while the player has them off */
+	{
+	char text[64] = "";
+
+	cloud = FALSE;
+	if (!setting_text("host.cloud_saves", text, sizeof(text), TRUE) || strcmp(text, "true"))
+	{
+		printf("FAIL host.cloud_saves: the default reads %s, not on\n", text);
+		failures++;
+	}
+	if (!setting_text("host.cloud_saves", text, sizeof(text), FALSE) || strcmp(text, "false"))
+	{
+		printf("FAIL host.cloud_saves: turned off, it reads %s\n", text);
+		failures++;
+	}
+	}
 	printf("%d rows, %d of them the profile's: %d failed\n", (int)NUMBEROF(rows), profile_rows, failures);
 	return failures ? 1 : 0;
 }

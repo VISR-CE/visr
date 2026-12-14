@@ -57,9 +57,9 @@ PERF_REPORTS_DISCLOSURE = (
     "Sharing this data is part of testing; leaving the beta stops it."
 )
 CLOUD_SAVES_NOTE = (
-    "iCloud Saves starts off. To use it, sign in to iCloud on each device, then turn on iCloud Saves "
-    "under Network Setup in the game's profile settings (on iPhone, iPad and Apple Vision Pro also on VISR's page "
-    "in the Settings app). It takes effect at the next launch."
+    "iCloud Saves is on by default on every device signed in to iCloud. To turn it off, use iCloud Saves "
+    "under Network Setup in the game's profile settings (on iPhone, iPad, and Apple Vision Pro also on VISR's page "
+    "in the Settings app). Saves already on a device are kept and compared with iCloud at the first launch."
 )
 SUMMARY_HEADING = "### Summary"
 CHANGELOG_DETAILS_HEADING = "### Full changelog"
@@ -566,7 +566,7 @@ def shader_upload_summary(summary: str, policy: dict[str, str]) -> str:
 
 
 def cloud_saves_summary(summary: str, policy: dict[str, str]) -> str:
-    """Pin how testers turn on iCloud Saves into the reviewed What to Test text."""
+    """Pin the iCloud Saves note into the reviewed What to Test text."""
     if policy.get("cloud_saves", "off") == "on" and CLOUD_SAVES_NOTE not in summary:
         summary = summary.rstrip() + "\n\n" + CLOUD_SAVES_NOTE
     return validate_testflight_summary(summary)

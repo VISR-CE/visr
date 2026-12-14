@@ -10,7 +10,7 @@ CLOUD_ROWS = [
                    'private iCloud storage and follow you to your other devices. Game data, textures and settings stay '
                    'on this device. Turning iCloud Saves on takes effect at the next launch. Turning it off stops further sync operations. '
                    'Recovery actions take effect at the next launch. Restoring needs iCloud Saves on. Deleting also works with it off.'},
-    {'Type': 'PSToggleSwitchSpecifier', 'Title': 'iCloud Saves', 'Key': 'cloud_saves', 'DefaultValue': False},
+    {'Type': 'PSToggleSwitchSpecifier', 'Title': 'iCloud Saves', 'Key': 'cloud_saves', 'DefaultValue': True},
     {'Type': 'PSTitleValueSpecifier', 'Title': 'Status', 'Key': 'cloud_saves_status', 'DefaultValue': 'Off'},
     {'Type': 'PSToggleSwitchSpecifier', 'Title': 'Restore the last set-aside save', 'Key': 'cloud_saves_restore',
      'DefaultValue': False},

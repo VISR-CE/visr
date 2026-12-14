@@ -32,6 +32,7 @@ int host_cloud_saves_enabled(void);
 @interface ProbeDefaults : NSObject
 @property(class, readonly) ProbeDefaults *standardUserDefaults;
 - (void)registerDefaults:(NSDictionary *)values;
+- (id)objectForKey:(NSString *)key;
 - (BOOL)boolForKey:(NSString *)key;
 - (NSString *)stringForKey:(NSString *)key;
 - (void)setBool:(BOOL)value forKey:(NSString *)key;
@@ -49,6 +50,7 @@ int host_cloud_saves_enabled(void);
     return value;
 }
 - (void)registerDefaults:(NSDictionary *)values { [registered addEntriesFromDictionary:values]; }
+- (id)objectForKey:(NSString *)key { return stored[key] ?: registered[key]; }
 - (BOOL)boolForKey:(NSString *)key { return [(stored[key] ?: registered[key]) boolValue]; }
 - (NSString *)stringForKey:(NSString *)key { return stored[key] ?: registered[key]; }
 - (void)setBool:(BOOL)value forKey:(NSString *)key { stored[key] = @(value); }
@@ -60,10 +62,10 @@ int host_cloud_saves_enabled(void);
 
 
 @needs_foundation
-def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
+def test_host_defaults_on_keeps_explicit_off_and_stays_quiet_without_account(tmp_path):
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
-        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled",
+        "cloud_publish", "cloud_publish_waiting", "cloud_publish_state", "cloud_stop", "host_cloud_saves_enabled",
         "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_request_dropped",
         "cloud_requests_dropped", "host_cloud_saves_sync_allowed",
         "host_cloud_saves_set_enabled", "host_cloud_saves_status",
@@ -78,7 +80,15 @@ def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
         "\n    started_syncing = atomic_exchange(&cloud_active, 0);\n}"
     source = PREAMBLE + r'''
 #define HALO_CLOUD_CONTAINER "unused"
-struct cloud_store { int unused; };
+#include "port/runtime/cloud_saves.h"
+#include "port/ios/host/host_fixed_date.h"
+/* every dialog the host can show goes through cloud_ask: a call from the probed code is counted */
+static int questions;
+__attribute__((unused)) static int cloud_ask(NSString *message, const char *first, const char *second) {
+    (void)message; (void)first; (void)second; questions++; return 0;
+}
+static struct cloud_engine *cloud_engine;
+int cloud_engine_synced_slots(const struct cloud_engine *engine) { (void)engine; return 0; }
 static int startup_calls, container_in_profile = 1, store_opens = 1;
 static int cloud_delete_only, started_syncing;
 static int cloud_profile_has_container(NSString *container) { (void)container; return container_in_profile; }
@@ -95,11 +105,24 @@ static void requests_make(void) {
     source += (functions + "\n" + start).replace("NSUserDefaults", "ProbeDefaults")
     source += r'''
 int main(void) { @autoreleasepool {
-    assert(!host_cloud_saves_enabled());
+    ProbeDefaults *defaults = ProbeDefaults.standardUserDefaults;
+    int suppressed = getenv("PROBE_SUPPRESS") != NULL;
+    /* a fresh install: on before anything is registered, and startup goes ahead and syncs */
+    assert(host_cloud_saves_enabled());
+    host_cloud_saves_start("unused", "unused");
+    assert(host_cloud_saves_enabled() && startup_calls == !suppressed && started_syncing == !suppressed && !cloud_delete_only);
+    assert(![defaults objectForKey:@"cloud_saves"] || [[defaults objectForKey:@"cloud_saves"] boolValue]);
+    /* no iCloud account: a status line, never a question */
+    atomic_store(&cloud_active, 1);
+    cloud_publish_state(CLOUD_STATE_NO_ACCOUNT);
+    assert(!strcmp(host_cloud_saves_status(), "Not signed in to iCloud") && !questions);
+    /* the player turns it off: kept off by every later launch */
+    host_cloud_saves_set_enabled(0);
+    assert(!host_cloud_saves_enabled() && !strcmp(host_cloud_saves_status(), "Off"));
     /* iCloud saves off, by which requests stand: only a delete goes on to iCloud, and that run does not sync. A restore
        is not kept for the day they are turned on, and with nothing to delete the run has no business with iCloud */
     for (int asked = 0; asked < 4; asked++) {
-        int suppressed = getenv("PROBE_SUPPRESS") != NULL, deletes = !suppressed && (asked & 1);
+        int deletes = !suppressed && (asked & 1);
         startup_calls = started_syncing = 0;
         [ProbeDefaults.standardUserDefaults setBool:(asked & 1) != 0 forKey:@"cloud_saves_delete"];
         [ProbeDefaults.standardUserDefaults setBool:(asked & 2) != 0 forKey:@"cloud_saves_restore"];
@@ -126,14 +149,18 @@ int main(void) { @autoreleasepool {
     assert(!host_cloud_saves_enabled() && !atomic_load(&cloud_active));
     cloud_publish(@"Up to date");
     assert(!strcmp(host_cloud_saves_status(), "Off"));
-    host_cloud_saves_start("unused", "unused");
-    assert(startup_calls == (getenv("PROBE_SUPPRESS") ? 0 : 1));
+    startup_calls = 0;
+    /* turned back on: waits for the next launch, which starts it */
     host_cloud_saves_set_enabled(1);
-    assert(!atomic_load(&cloud_active) && !host_cloud_saves_sync_allowed());
+    assert(host_cloud_saves_enabled() && !atomic_load(&cloud_active) && !host_cloud_saves_sync_allowed());
+    assert(!strcmp(host_cloud_saves_status(), "Starts next launch"));
+    host_cloud_saves_start("unused", "unused");
+    assert(startup_calls == !suppressed);
+    /* the sync latch stays closed once the player turned it off during a session */
     atomic_store(&cloud_active, 1);
-    [ProbeDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves"];
+    [defaults setBool:NO forKey:@"cloud_saves"];
     assert(!host_cloud_saves_sync_allowed());
-    [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves"];
+    [defaults setBool:YES forKey:@"cloud_saves"];
     assert(!host_cloud_saves_sync_allowed());
 
     /* a request that outlives the launch it was made for: a build that cannot use iCloud drops one, and does not leave
@@ -146,21 +173,22 @@ int main(void) { @autoreleasepool {
         [ProbeDefaults.standardUserDefaults setBool:saves_on forKey:@"cloud_saves"];
         requests_make();
         host_cloud_saves_start("unused", "unused");
-        int suppressed = getenv("PROBE_SUPPRESS") != NULL, goes_on = i % 4 == 3;
+        int goes_on = i % 4 == 3;
         assert(request_stands(@"cloud_saves_delete") == (suppressed || goes_on));
         assert(request_stands(@"cloud_saves_restore") == (suppressed || (goes_on && saves_on)));
         assert(startup_calls == (!suppressed && goes_on) && host_cloud_saves_enabled() == saves_on);
         assert(cloud_delete_only == (!suppressed && goes_on && !saves_on));
         assert(started_syncing == (!suppressed && goes_on && saves_on));
     }
+    assert(!questions);
 } return 0; }
 '''
     path = tmp_path / "preferences.m"
     path.write_text(source)
     binary = tmp_path / "preferences"
-    cc.build([path], output=binary, apple=True, includes=["."],
+    cc.build([path], output=binary, apple=True, includes=[str(ROOT), str(ROOT / "port/runtime")],
              options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
-    # Even this environment value must not opt the player in.
+    # Test runs stay off whatever the preference says; the simulator's opt-in value changes nothing here.
     environment = {key: value for key, value in os.environ.items()
                    if key not in {"HALO_RUNNER", "HALO_BENCHMARK_SUITE", "HALO_CLOUD_SAVES", "PROBE_SUPPRESS"}}
     for overrides in [{"HALO_CLOUD_SAVES": "1"},

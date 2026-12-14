@@ -37,10 +37,10 @@ def test_a_bundle_that_has_the_rows_is_refused():
         settings_bundle.with_cloud_rows(root)
 
 
-def test_cloud_saves_require_player_opt_in():
+def test_cloud_saves_default_on():
     rows = settings_bundle.with_cloud_rows({"PreferenceSpecifiers": []})["PreferenceSpecifiers"]
     switch = next(row for row in rows if row.get("Key") == "cloud_saves")
-    assert switch["DefaultValue"] is False
+    assert switch["DefaultValue"] is True
 
 
 def test_the_footer_says_which_recovery_action_needs_cloud_saves_on():
