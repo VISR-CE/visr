@@ -309,17 +309,23 @@ def reached_headers(source):
     return reached
 
 
+FILES_H_TAGS = ("datastore_entry", "datastore", "file_reference_info", "file_reference", "file_last_modification_date")
+FILES_H_ENUM_MEMBERS = ("FILE_REFERENCE_SIZE", "_permission_read_bit", "_file_reference_application_relative",
+                        "FILE_REFERENCE_SIGNATURE", "has_filename_bit", "_find_files_recursive_bit",
+                        "NUMBER_OF_DATASTORE_ENTRIES", "_name_directory_bit")
+
 def header_names(header):
-    """the struct tags, enumerators and functions a header declares, each as the pattern a use of it takes: `struct
-    tag`, a bare enumerator, or a call that is not a member access"""
+    """the struct tags, enumerators and functions files.h declares, found through probekit.source: the tags and one
+    member of each enum are named here and looked up, so a reshaped header fails loudly instead of shrinking the
+    guard"""
     text = blank_comments(header.read_text(errors="replace"))
-    tags = set(re.findall(r"\bstruct\s+(\w+)\s*\{", text))
+    tags = {tag for tag in FILES_H_TAGS if probe_source.structure_in(text, tag, str(header))}
     enumerators = set()
-    for body in re.findall(r"\benum\b[^{;]*\{([^}]*)\}", text):
-        enumerators |= set(re.findall(r"^\s*(\w+)\s*(?:=[^,]*)?,?\s*$", body, re.MULTILINE))
+    for member in FILES_H_ENUM_MEMBERS:
+        enumeration = probe_source.enumeration_in(text, member, str(header))
+        enumerators |= set(re.findall(r"^\s*([A-Za-z_]\w*)\s*(?:=[^,\n]*)?,?\s*$", enumeration, re.MULTILINE)) - {"enum"}
     functions = {name for _, statement, _ in statements(text) if (name := declared_name(statement))} - tags
     return tags, enumerators, functions
-
 
 def test_game_units_include_the_file_header_they_use():
     """a name source/tag_files/files.h declares (`struct file_reference`, `_permission_read_bit`, a call to
@@ -331,7 +337,7 @@ def test_game_units_include_the_file_header_they_use():
     assert {"file_reference"} <= tags and "_permission_read_bit" in enumerators and "file_open" in functions, \
         "files.h moved or changed shape"
     alternatives = lambda names: "|".join(sorted(names, key=len, reverse=True))
-    use = re.compile(rf"\bstruct\s+({alternatives(tags)})\b|\b({alternatives(enumerators)})\b"
+    use = re.compile(rf"\b({alternatives(enumerators)})\b|\bstruct\s+({alternatives(tags)})\b"
                      rf"|(?<![.>\w])\s*({alternatives(functions)})\s*\(")
     bad = []
     for source in linux_sources():
@@ -339,7 +345,7 @@ def test_game_units_include_the_file_header_they_use():
             continue
         text = source.read_text(errors="replace")
         own = {name for _, statement, _ in statements(text) if (name := declared_name(statement))}
-        own |= set(re.findall(r"^[A-Za-z_][\w \t*]*?[ \t*](\w+)\s*\(", blank_comments(text), re.MULTILINE))
+        own |= {name for name, *_ in probe_source.definitions(text, str(source))}
         for number, line, apple_only in classified_lines(text):
             if apple_only or line.lstrip().startswith("#"):
                 continue
