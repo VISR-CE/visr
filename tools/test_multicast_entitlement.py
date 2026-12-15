@@ -1,10 +1,11 @@
-"""The multicast entitlement is a capability Apple grants to the project's team only. `tools/ios_build.py` therefore
-claims it only for builds that team signs (`multicast_enabled`), CMake adds the key to a generated copy of the entitlements
-the target signs with, and the checked-in entitlements files never carry it: a build by another team, which cannot
-obtain the capability, must still sign."""
+"""The multicast entitlement is a capability Apple grants to the project's team only. The release passes
+`tools/ios_build.py --multicast` for the platforms whose profiles carry it (`release.MULTICAST_PLATFORMS`), CMake adds the
+key to a generated copy of the entitlements the target signs with, and the checked-in entitlements files never carry it:
+a build by another team, which cannot obtain the capability, must still sign."""
 
 import argparse
 import plistlib
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,29 +15,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ios_build  # noqa: E402
 import release_signing  # noqa: E402
 
-IOS_DIR = Path(__file__).resolve().parent.parent / "port" / "ios"
+ROOT = Path(__file__).resolve().parent.parent
+IOS_DIR = ROOT / "port" / "ios"
 KEY = release_signing.MULTICAST_ENTITLEMENT
 
 
 def args(**fields) -> argparse.Namespace:
-    base = dict(team=None, app_store_package=None, bundle_id=ios_build.SHIPPING_BUNDLE_ID, multicast=False,
-                tvos=False, mac=False, native_mac=False)
+    base = dict(multicast=False, tvos=False, mac=False, native_mac=False)
     return argparse.Namespace(**{**base, **fields})
 
 
 @pytest.mark.parametrize("fields,expected", [
-    (dict(team="TEAM"), True),
-    (dict(app_store_package="x.ipa", team="TEAM"), True),
-    (dict(), False),                                           # unsigned or simulator: nothing to claim
-    (dict(team="TEAM", bundle_id="com.example.visr"), False),  # another team's bundle ID
-    (dict(team="TEAM", bundle_id="com.example.visr", multicast=True), True),
     (dict(multicast=True), True),
-    (dict(team="TEAM", tvos=True), False),
-    (dict(team="TEAM", multicast=True, tvos=True), False),
-    (dict(team="TEAM", mac=True), False),
-    (dict(team="TEAM", native_mac=True, multicast=True), False),
+    (dict(), False),
+    (dict(multicast=True, tvos=True), False),
+    (dict(multicast=True, mac=True), False),
+    (dict(multicast=True, native_mac=True), False),
 ])
-def test_multicast_is_claimed_only_for_builds_the_project_team_signs(fields: dict, expected: bool) -> None:
+def test_multicast_is_claimed_only_on_request_and_never_for_tvos_or_the_mac(fields: dict, expected: bool) -> None:
     assert ios_build.multicast_enabled(args(**fields)) is expected
 
 
@@ -46,10 +42,29 @@ def test_checked_in_entitlements_do_not_claim_multicast(path: Path) -> None:
     assert KEY not in plistlib.loads(path.read_bytes())
 
 
-def test_cmake_adds_the_key_to_a_generated_copy_and_defines_the_broadcast_switch() -> None:
-    cmake = (IOS_DIR / "CMakeLists.txt").read_text()
-    assert "HALO_MULTICAST" in cmake and "VISR-multicast.entitlements" in cmake
-    assert "HALO_MULTICAST_ENTITLED=1" in cmake and "NOT HALO_TVOS" in cmake
+def multicast_plist(tmp_path: Path, base: dict | None) -> dict:
+    """The entitlements CMake generates for a multicast build, from `port/ios/Entitlements.cmake` itself."""
+    base_file = ""
+    if base is not None:
+        base_path = tmp_path / "base.entitlements"
+        base_path.write_bytes(plistlib.dumps(base))
+        base_file = base_path.as_posix()
+    output = tmp_path / "VISR-multicast.entitlements"
+    script = tmp_path / "generate.cmake"
+    script.write_text(f'include("{(IOS_DIR / "Entitlements.cmake").as_posix()}")\n'
+                      f'halo_multicast_entitlements("{output.as_posix()}" "{base_file}")\n')
+    subprocess.run(["cmake", "-P", str(script)], check=True)
+    return plistlib.loads(output.read_bytes())
+
+
+def test_cmake_adds_the_key_to_a_copy_of_the_signing_entitlements(tmp_path: Path) -> None:
+    base = {"com.apple.developer.kernel.extended-virtual-addressing": True,
+            "com.apple.developer.icloud-container-identifiers": ["iCloud.example"]}
+    assert multicast_plist(tmp_path, base) == {**base, KEY: True}
+
+
+def test_cmake_writes_the_key_alone_when_the_target_has_no_entitlements(tmp_path: Path) -> None:
+    assert multicast_plist(tmp_path, None) == {KEY: True}
 
 
 @pytest.mark.parametrize("platform", ["ios", "visionos"])
@@ -68,23 +83,18 @@ def test_tvos_release_profile_does_not_need_multicast() -> None:
 
 
 def release_build_args(platform: str, monkeypatch: pytest.MonkeyPatch) -> argparse.Namespace:
-    """The switches `multicast_enabled` reads, taken from the command the release path runs for one platform."""
+    """The command the release path runs for one platform, parsed by `tools/ios_build.py`'s own parser. The bundle ID
+    is not the shipping one, so a claim keyed on it instead of on the platform would fail here."""
     from tools import release
     from tools.test_release_assets import asset_policy
 
     monkeypatch.setenv("APPLE_TEAM_ID", "TEAM")
-    monkeypatch.setenv("APPLE_BUNDLE_ID", ios_build.SHIPPING_BUNDLE_ID)
+    monkeypatch.setenv("APPLE_BUNDLE_ID", "com.example.other")
     policy = asset_policy()
     manifest = {"version": "0.6.0", "build_number": "20261215.1", "build_policy": policy}
     command = [str(part) for part in release.platform_build_command(platform, manifest, policy, "UUID", Path("pkg"))]
-
-    def value(flag: str) -> str | None:
-        return command[command.index(flag) + 1] if flag in command else None
-
-    return argparse.Namespace(
-        team=value("--team"), bundle_id=value("--bundle-id"), app_store_package=value("--app-store-package"),
-        multicast="--multicast" in command, tvos="--tvos" in command, mac="--mac" in command,
-        native_mac="--native-mac" in command)
+    script = next(index for index, part in enumerate(command) if part.endswith("ios_build.py"))
+    return ios_build.build_parser().parse_args(command[script + 1:])
 
 
 @pytest.mark.parametrize("platform,expected", [("ios", True), ("visionos", True), ("tvos", False), ("macos", False)])

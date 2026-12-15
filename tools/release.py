@@ -41,6 +41,9 @@ PLATFORMS = {
     # the native AppKit app (port/macos), on the iOS app's record (universal purchase)
     "macos": ("MAC_OS", "macosx"),
 }
+# Platforms whose App Store builds sign with the multicast entitlement (broadcast LAN discovery): the release passes
+# --multicast to tools/ios_build.py for these, and release_signing requires their distribution profiles to allow it
+MULTICAST_PLATFORMS = ("ios", "visionos")
 MARKER = "\n\n<!-- visr-release-state "
 SHADER_UPLOAD_DISCLOSURE = (
     "VISR automatically sends missing shader descriptions and device model information to improve loading. "
@@ -1510,6 +1513,7 @@ def platform_build_command(
         "off",
         *benchmark_upload_arguments(policy),
         "--extended-virtual-addressing",
+        *(["--multicast"] if platform in MULTICAST_PLATFORMS else []),
         *tail,
         *([f"--{platform}"] if platform != "ios" else []),
     ]

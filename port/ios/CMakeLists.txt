@@ -613,28 +613,24 @@ endif()
 # This replaces the generated VISR-cloud.entitlements on the Mac, which therefore signs CloudKit without push.
 if(HALO_NATIVE_MAC AND HALO_DEVELOPMENT_TEAM)
     file(READ "${HALO_NATIVE_DIR}/VISR-macOS.entitlements" HALO_NATIVE_ENTITLEMENTS)
-    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VISR-cloud.entitlements" HALO_NATIVE_CLOUD)
-    string(REGEX REPLACE "^.*<dict>(.*)</dict>.*$" "\\1" HALO_NATIVE_CLOUD_KEYS "${HALO_NATIVE_CLOUD}")
+    include("${CMAKE_CURRENT_LIST_DIR}/Entitlements.cmake")
+    halo_entitlement_keys(HALO_NATIVE_CLOUD_KEYS "${CMAKE_CURRENT_SOURCE_DIR}/VISR-cloud.entitlements")
     string(REPLACE "$(HALO_CLOUD_CONTAINER)" "${HALO_CLOUD_CONTAINER}" HALO_NATIVE_CLOUD_KEYS "${HALO_NATIVE_CLOUD_KEYS}")
     string(REPLACE "</dict>" "${HALO_NATIVE_CLOUD_KEYS}</dict>" HALO_NATIVE_ENTITLEMENTS "${HALO_NATIVE_ENTITLEMENTS}")
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/VISR-macOS.entitlements" "${HALO_NATIVE_ENTITLEMENTS}")
     set_target_properties(VISR PROPERTIES
         XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_BINARY_DIR}/VISR-macOS.entitlements")
 endif()
-# The multicast entitlement (spec section 2), opt in with tools/ios_build.py --multicast (on for App Store packages):
-# iOS and visionOS may then broadcast, and network.lan_broadcast = "auto" does (host/host_bonjour.m). The key goes
-# into a generated copy of the entitlements the target already signs with, so a development build whose profile
-# lacks the capability (Xcode refuses to sign it) leaves it out. tvOS and the Mac do not take it.
+# The multicast entitlement (spec section 2), opt in with tools/ios_build.py --multicast, which the release passes for
+# iOS and visionOS (tools/release.py MULTICAST_PLATFORMS): broadcasts then go out, as network.lan_broadcast = "auto"
+# does (host/host_bonjour.m). The key goes into a generated copy of the entitlements the target already signs with,
+# after the iCloud block above, so a build without the switch, whose profile may lack the capability, signs as before.
+# tvOS and the Mac do not take it.
 option(HALO_MULTICAST "Sign iOS and visionOS builds with the multicast entitlement" OFF)
 if(HALO_MULTICAST AND NOT HALO_TVOS AND NOT HALO_NATIVE_MAC AND NOT HALO_MAC)
+    include("${CMAKE_CURRENT_LIST_DIR}/Entitlements.cmake")
     get_target_property(HALO_MULTICAST_BASE_FILE VISR XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
-    if(HALO_MULTICAST_BASE_FILE)
-        file(READ "${HALO_MULTICAST_BASE_FILE}" HALO_MULTICAST_TEXT)
-    else()
-        set(HALO_MULTICAST_TEXT "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n</dict>\n</plist>\n")
-    endif()
-    string(REPLACE "</dict>" "\t<key>com.apple.developer.networking.multicast</key>\n\t<true/>\n</dict>" HALO_MULTICAST_TEXT "${HALO_MULTICAST_TEXT}")
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/VISR-multicast.entitlements" "${HALO_MULTICAST_TEXT}")
+    halo_multicast_entitlements("${CMAKE_CURRENT_BINARY_DIR}/VISR-multicast.entitlements" "${HALO_MULTICAST_BASE_FILE}")
     set_target_properties(VISR PROPERTIES
         XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_BINARY_DIR}/VISR-multicast.entitlements")
     target_compile_definitions(VISR PRIVATE HALO_MULTICAST_ENTITLED=1)

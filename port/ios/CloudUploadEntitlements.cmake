@@ -1,9 +1,10 @@
+include("${CMAKE_CURRENT_LIST_DIR}/Entitlements.cmake")
+
 # Shared generation lets policy probes inspect the exact plist the app signs with.
 function(halo_cloud_upload_entitlements output base_file)
     file(READ "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/VISR-cloud.entitlements" cloud_entitlements)
     if(base_file)
-        file(READ "${base_file}" base_entitlements)
-        string(REGEX REPLACE "^.*<dict>(.*)</dict>.*$" "\\1" base_keys "${base_entitlements}")
+        halo_entitlement_keys(base_keys "${base_file}")
         string(REPLACE "<dict>" "<dict>${base_keys}" cloud_entitlements "${cloud_entitlements}")
     endif()
     # App Store Connect requires a push environment for CloudKit on tvOS, including saves-only builds; a Catalyst

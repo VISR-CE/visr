@@ -86,7 +86,8 @@ def entry_points_check(build, configuration):
     gpu_metal_entry_points.check_build(build, configuration)
 
 
-def main():
+def build_parser():
+    """The command line, shared with tests that parse the command the release runs"""
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--simulator', action='store_true', help='build for an ARM64 simulator')
@@ -110,8 +111,8 @@ def main():
                              'teams), in case the device refuses the 4 GB guest arena (not for --mac)')
     parser.add_argument('--multicast', action='store_true',
                         help='sign an iOS or visionOS build with the multicast entitlement (broadcast LAN discovery); the '
-                             'signing profile must carry it. Default: on for team-signed builds of org.steverice.visr; '
-                             'never for tvOS or the Mac')
+                             'signing profile must carry it (Apple grants it per team). The release passes it for iOS and '
+                             'visionOS; ignored for tvOS and the Mac')
     parser.add_argument('--frame-pacing', choices=('on','off'),
                         help="compile in the Metal renderer's presentation pacing (HALO_FRAME_PACING; "
                              'default on, off for --visionos, whose frames the Compositor paces)')
@@ -219,6 +220,11 @@ def main():
     parser.add_argument('--lld', default=host_toolchain.find_lld(),
                         help='ELF linker for the guest (default: found under the Homebrew prefix)')
     parser.add_argument('--jobs', type=int, default=min(12,os.cpu_count() or 4))
+    return parser
+
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
     if args.mac:
         try:
@@ -306,6 +312,7 @@ def main():
             args.signing_profile,
             'macos' if args.native_mac else platform_name,
             cloud_container,
+            multicast=multicast_enabled(args),
         )
     except ValueError as error:
         parser.error(str(error))
@@ -574,6 +581,7 @@ def benchmark_upload_aps_environment(
     signing_profile: str | None,
     platform_name: str,
     container_identifier: str,
+    multicast: bool = False,
 ) -> str:
     if not enabled:
         return "development"
@@ -589,6 +597,7 @@ def benchmark_upload_aps_environment(
         platform_name,
         benchmark_upload=True,
         container_identifier=container_identifier,
+        multicast=multicast,
     )
     if platform_name == 'macos':
         # the native Mac app signs CloudKit without a push entitlement (port/ios/CMakeLists.txt)
@@ -597,16 +606,13 @@ def benchmark_upload_aps_environment(
 
 
 def multicast_enabled(args):
-    """Whether this build signs with the multicast entitlement (broadcast LAN discovery). Apple grants the capability to
-    the project's team only, so it goes on for what that team signs (the shipping bundle ID, with a team or as an App
-    Store package) and for --multicast, which names a bundle ID and profile that carry it. Another team's build, an
-    unsigned or simulator build, tvOS and the Mac never take it."""
+    """Whether this build signs with the multicast entitlement (broadcast LAN discovery). Apple grants the capability per
+    team, so it goes on only for --multicast, which the release passes for iOS and visionOS
+    (release.MULTICAST_PLATFORMS) and which a developer passes with a bundle ID and profile that carry it. tvOS and the
+    Mac never take it."""
     if getattr(args, 'tvos', False) or getattr(args, 'mac', False) or getattr(args, 'native_mac', False):
         return False
-    if getattr(args, 'multicast', False):
-        return True
-    signed = bool(getattr(args, 'team', None) or getattr(args, 'app_store_package', None))
-    return signed and getattr(args, 'bundle_id', None) == SHIPPING_BUNDLE_ID
+    return bool(getattr(args, 'multicast', False))
 
 
 def development_hooks(args):

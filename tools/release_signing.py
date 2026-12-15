@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from .release import platforms, require_ci
+    from .release import MULTICAST_PLATFORMS, platforms, require_ci
 else:
-    from release import platforms, require_ci
+    from release import MULTICAST_PLATFORMS, platforms, require_ci
 
 
 def security(*args: str, capture: bool = False) -> str:
@@ -82,9 +82,9 @@ def validate_profile_entitlements(
     for name, value in required.items():
         if value is True and entitlements.get(name) is not True:
             raise ValueError(f"{platform} distribution profile must allow {name}")
-    # App Store packages sign iOS and visionOS with the multicast entitlement (port/ios/CMakeLists.txt, HALO_MULTICAST)
+    # the release signs these platforms with the multicast entitlement (release.platform_build_command passes --multicast)
     if multicast is None:
-        multicast = platform in ("ios", "visionos")
+        multicast = platform in MULTICAST_PLATFORMS
     if multicast and entitlements.get(MULTICAST_ENTITLEMENT) is not True:
         raise ValueError(
             f"{platform} distribution profile must allow {MULTICAST_ENTITLEMENT} "
