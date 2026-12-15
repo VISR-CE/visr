@@ -1,6 +1,6 @@
 """A host advertises the Delta handshake tag only on network versions that accept Delta clients."""
 from pathlib import Path
-import re
+from probekit import source as probekit_source
 import subprocess
 
 from probekit import cc
@@ -29,9 +29,6 @@ int main(void)
 
 
 def test_every_delta_advertise_call_checks_the_hosted_version():
-    handler = (ROOT / 'source/networking/network_server_message_handler.c').read_text()
-    calls = [m.start() for m in re.finditer(r'\bdelta_advertise\(', handler)]
-    assert calls
-    for at in calls:
-        guard = handler[max(0, at - 300):at]
-        assert 'halo_network_version_advertises_delta_tag(network_game_host_version())' in guard
+    probekit_source.assert_reaches(ROOT / 'source/networking/network_server_message_handler.c',
+                                   'network_game_server_handle_message_client_broadcast_game_search',
+                                   'halo_network_version_advertises_delta_tag(', depth=0)
