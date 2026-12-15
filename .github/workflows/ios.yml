@@ -3,7 +3,11 @@ name: iOS
 # The Apple builds run on pushes to main and release branches and on pull
 # requests into main, not on plain pushes to other branches. Changes that cannot
 # reach an Apple build (documentation, benchmark data and the published site, the
-# Pages tooling, and the other workflows) skip the workflow. No status check from
+# site builder, the feeds publishing config, the Mac-only shader comparison tool,
+# and the other workflows) skip the workflow. tools/pages_* is not skipped, because
+# ios_test.py imports it through feeds_host_check.py and feeds_store.py;
+# tools/test_ios_paths_ignore.py keeps every file the Apple build and test path
+# reads off this list. No status check from
 # this workflow is required by a ruleset or branch protection; if one becomes
 # required, replace paths-ignore with a job that exits early so the check still reports.
 # A push whose SHA already passed this workflow (a landing branch checked before
@@ -29,6 +33,11 @@ on:
       - 'tools/build_site.py'
       - 'tools/test_build_site.py'
       - 'tools/site_*'
+      - 'tools/site-*'
+      - 'tools/generic_compare/**'
+      - 'tools/visr_feeds/**'
+      - '.cz.toml'
+      - '.editorconfig'
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -48,6 +57,11 @@ on:
       - 'tools/build_site.py'
       - 'tools/test_build_site.py'
       - 'tools/site_*'
+      - 'tools/site-*'
+      - 'tools/generic_compare/**'
+      - 'tools/visr_feeds/**'
+      - '.cz.toml'
+      - '.editorconfig'
   workflow_dispatch:
 
 # The hosted image publishes all three Apple SDK families for Xcode 26.6.
