@@ -437,6 +437,18 @@ int main(void)
 			assert(s.backoff_refresh < 0 && s.pacing.cap == cap);
 			start = s.refresh;
 			s.hold = cap;
+			if (cap >= 2) {
+				/* the held pair stops counting against the cap at its show time, so the next present goes as
+				   usual and displaces it: no backoff, no gap of more than one refresh */
+				s.normal_presents = 0;
+				run(&s, 4.0);
+				assert(s.backoff_refresh < 0 && s.probes == 0);
+				assert(s.normal_presents >= (int)(4.0 * s.hz) - 4);
+				assert(s.pacing.expired == 0 && s.max_in_flight <= cap + 1);
+				printf("cap %d, %d held: displaced by the next present, %d presents in 4 s, no backoff\n", cap, cap,
+					s.normal_presents);
+				continue;
+			}
 			run(&s, 4.0);
 			assert(s.backoff_refresh >= start);
 			assert((s.backoff_refresh - start) * period <= TURN_WARP_PACING_SILENCE + 2.0 * period);
@@ -510,14 +522,16 @@ int main(void)
 		}
 	}
 
-	/* the presents a second follow the delay before word: with word handled L + 1 refreshes after a present, at most
-	   cap presents go per L + 1 refreshes, so refresh x cap / (L + 1). The Dec 12 trial measured about 40 a second at
-	   120 Hz with TURN_WARP_PACING_CAP_FAST, which is L = 2 */
+	/* the presents a second follow the delay before word: with word handled L + 1 refreshes after a present, cap 1
+	   sends one present per L + 1 refreshes, so refresh / (L + 1). The Dec 12 trial measured about 40 a second at
+	   120 Hz with TURN_WARP_PACING_CAP_FAST, which is L = 2. A cap of 2 counts a present only until its show time and
+	   allows cap + 1 out, so late word costs nothing until L + 1 passes cap + 1: at 60 Hz with word two refreshes late
+	   (the iPad Air 4 on Dec 13, 40 a second before this rule) every refresh still gets its present */
 	{
 		const double rates[2] = { FAST_HZ, SLOW_HZ };
 
 		for (int i = 0; i < 2; i++)
-			for (int delay = 1; delay <= 2; delay++) {
+			for (int delay = 1; delay <= 3; delay++) {
 				int cap, expect;
 
 				stub_init(&s, HEALTHY, rates[i]);
@@ -528,10 +542,14 @@ int main(void)
 				s.normal_presents = 0;
 				s.max_in_flight = 0;
 				run(&s, 10.0);
-				expect = (int)(10.0 * rates[i] * cap / (delay + 1) + 0.5);
+				if (cap >= 2)
+					expect = (int)(10.0 * rates[i] * (cap + 1 < delay + 1 ? (double)(cap + 1) / (delay + 1) : 1.0) + 0.5);
+				else
+					expect = (int)(10.0 * rates[i] / (delay + 1) + 0.5);
 				assert(s.backoff_refresh < 0);
 				assert(s.normal_presents >= expect - 2 && s.normal_presents <= expect + 2);
-				assert(s.max_in_flight <= cap);
+				assert(s.probes == 0);
+				assert(s.max_in_flight <= (cap >= 2 ? cap + 1 : cap));
 				printf("%.0f Hz, cap %d, word after %d refreshes: %.1f presents a second\n", rates[i], cap, delay + 1,
 					s.normal_presents / 10.0);
 			}

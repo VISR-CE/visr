@@ -18,6 +18,11 @@ make it stop when that word is missing or says no, instead of presenting into a 
   without word are given back all at once, with the presenter already in backoff, so a compositor that loses a pair of
   presents still gets its probes; each place carries the epoch it was taken in, and a word that comes after its place
   was given back changes nothing in flight.
+- at a cap of 2 or more, the cap that stops ordinary presents counts only the presents still due: those whose refresh
+  to show, cap refreshes after they went, is still ahead. The compositor's word on a shown present comes after the
+  refresh that shows it (about two refreshes after the present at 60 Hz), so counting a present until its word would
+  leave every third refresh empty. In flight still bounds them (cap + 1 out at most) and still drives the silence,
+  stuck and probe rules. At the fast cap of 1, in flight decides, as before.
 - TURN_WARP_PACING_UNSHOWN presents in a row reported not shown, a drawable that took longer than
   TURN_WARP_PACING_DRAWABLE_WAIT to arrive, no drawable at all, or one out longer than TURN_WARP_PACING_SILENCE without
   word, put the presenter in backoff: it presents one probe each TURN_WARP_PACING_PROBE seconds and nothing else. A
@@ -44,6 +49,7 @@ caller holds its own lock around each of them. */
 #define TURN_WARP_PACING_PROBE 1.0    /* seconds between probes in backoff */
 #define TURN_WARP_PACING_INPUT 0.25   /* seconds: look input this recent still changes the picture */
 #define TURN_WARP_PACING_NEVER (-1.0e9) /* a time long past: the next probe may go at once */
+#define TURN_WARP_PACING_DUE_MAX 4      /* presents tracked as due; the in-flight bound keeps the count below it */
 
 /* a pacing with nothing out, no backoff and no probe yet; turn_warp_pacing_init sets the same */
 #define TURN_WARP_PACING_INITIAL { .cap = TURN_WARP_PACING_CAP, .last_probe = TURN_WARP_PACING_NEVER }
@@ -74,6 +80,9 @@ struct turn_warp_pacing {
 	double backoff_ended;   /* seconds of backoff that ended since then, not yet taken */
 	double last_probe;      /* when the last probe went out */
 	double oldest_out;      /* when the oldest unresolved drawable was asked for, 0 with none out */
+	double period;          /* seconds per refresh from turn_warp_pacing_set_rate, 0 until then (1/60 assumed) */
+	double due_at[TURN_WARP_PACING_DUE_MAX]; /* when each present still due should show, oldest first */
+	int due;                /* presents still due; at a cap of 2 or more the cap counts these */
 	unsigned long epoch;    /* bumped when stuck places are given back; each place keeps the one it was taken in */
 	unsigned long presents, probes, unshown, shown, expired;
 };
@@ -103,6 +112,8 @@ static inline int turn_warp_pacing_set_rate(struct turn_warp_pacing *p, double h
 {
 	int cap = turn_warp_pacing_cap_for_rate(hz, p->cap);
 
+	if (hz > 0.0)
+		p->period = 1.0 / hz;
 	if (cap == p->cap)
 		return 0;
 	if (cap < p->cap && p->in_flight > cap && p->cap > p->cap_out)
@@ -129,6 +140,8 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_
 static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_warp_pacing *p, double now, int fresh,
 	int input, int moving, enum turn_warp_pacing_event *event)
 {
+	double period = p->period > 0.0 ? p->period : 1.0 / 60.0;
+
 	*event = TURN_WARP_PACING_SAME;
 	if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_STUCK) {
 		turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
@@ -136,14 +149,21 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 		p->oldest_out = 0.0;
 		p->epoch++;
 		p->expired++;
+		p->due = 0;
 		*event = TURN_WARP_PACING_EXPIRED;
 	} else if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_SILENCE)
 		*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
 	if (p->in_flight <= p->cap)
 		p->cap_out = 0;
+	/* half a refresh early, so a display link that fires a little ahead of the show time still counts it shown */
+	while (p->due > 0 && now >= p->due_at[0] - 0.5 * period) {
+		for (int i = 1; i < p->due; i++)
+			p->due_at[i - 1] = p->due_at[i];
+		p->due--;
+	}
 	/* at the cap only a backoff probe may go: it is how a present held without word gets reported */
 	if (p->paused > 0 || p->in_flight > (p->cap_out > p->cap ? p->cap_out : p->cap) ||
-		(!p->backoff && p->in_flight >= p->cap))
+		(!p->backoff && (p->cap >= 2 ? p->due : p->in_flight) >= p->cap))
 		return TURN_WARP_SKIP;
 	if (p->backoff) {
 		if (now - p->last_probe < TURN_WARP_PACING_PROBE)
@@ -155,6 +175,8 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 	if (p->in_flight++ == 0)
 		p->oldest_out = now;
 	p->presents++;
+	if (!p->backoff && p->cap >= 2 && p->due < TURN_WARP_PACING_DUE_MAX)
+		p->due_at[p->due++] = now + p->cap * period;
 	return p->backoff ? TURN_WARP_PROBE : TURN_WARP_PRESENT;
 }
 
