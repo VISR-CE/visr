@@ -8459,7 +8459,7 @@ static void gpu_metal_frame_context(uint32_t scene_class, uint32_t frame_rate, c
 at 60 Hz, 3 at 90; 1 without a rate or when the display is no faster */
 static long frame_context_refreshes(CFTimeInterval period)
 {
-	return frame_pacer_scene_refreshes(period, (double)frame_context.rate);
+	return frame_pacer_scene_refreshes(period, host_frame_rate_overridden() ? 0.0 : (double)frame_context.rate);
 }
 
 /* Holding a frame up for the scene class's refreshes (presentDrawable:afterMinimumDuration:) does
