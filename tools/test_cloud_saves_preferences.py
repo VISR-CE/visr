@@ -501,14 +501,11 @@ def test_a_first_launch_never_waits_long_on_icloud():
 def test_a_dismissed_two_button_question_never_turns_saves_off():
     host = ROOT / "port/ios/host/host_cloud_saves.m"
     text = host.read_text()
-    flags = probe_source.function_in(text, "cloud_default_flags", "host_cloud_saves.m")
     # two buttons: neither key defaults to the off button; a lone OK still dismisses with either key
-    assert "has_second ? 0 :" in flags
+    assert probe_source.reach_contains(host, "cloud_default_flags", "has_second ? 0 :")
+    assert probe_source.reach_contains(host, "cloud_ask", "cloud_default_flags(second != NULL)")
     ask = probe_source.function_in(text, "cloud_ask", "host_cloud_saves.m")
-    assert "cloud_default_flags(second != NULL)" in ask
     assert "RETURNKEY_DEFAULT" not in ask and "ESCAPEKEY_DEFAULT" not in ask
-    assert "cloud_answer_from_button(pressed)" in ask
+    assert probe_source.reach_contains(host, "cloud_ask", "cloud_answer_from_button(pressed)")
     # both dialogs that can turn saves off store nothing without an answer
-    notices = probe_source.function_in(text, "cloud_show_notices", "host_cloud_saves.m") \
-        if "cloud_show_notices" in text else text
-    assert "carry_on == CLOUD_NO_ANSWER" in notices
+    assert probe_source.reach_contains(host, "cloud_show_notices", "carry_on == CLOUD_NO_ANSWER")
