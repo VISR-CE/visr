@@ -24,7 +24,7 @@ int main(void)
     src = tmp_path / 'probe.c'
     src.write_text(harness)
     binary = tmp_path / 'probe'
-    cc.build([src], output=binary, std='gnu99', includes=[include], port_stubs=True)
+    cc.build([src], output=binary, std='gnu99', includes=[include], relaxed=['nonportable-include-path'], port_stubs=True)
     subprocess.run([str(binary)], check=True)
 
 
