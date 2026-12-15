@@ -212,6 +212,10 @@ void cloud_local_signature(const char *save_root, const char *state_path, char h
    and hashes every saved game that changed. The host keeps one of these, asks cloud_pacing_due before a
    CLOUD_PASS_RUNNING pass and calls cloud_pacing_passed after every pass of any kind. Passes at launch and
    on leaving are always made. */
+/* the player's setting before they have chosen: the one source for the host's fallback and the registered default */
+#define CLOUD_SAVES_DEFAULT_ON 1
+/* what a question returns when no one answered it (the box could not be shown): not a choice, so nothing is stored */
+#define CLOUD_NO_ANSWER (-1)
 #define CLOUD_RETRY_SECONDS 60         /* between tries while something waits and no save has changed */
 #define CLOUD_CHECKPOINT_SECONDS 300   /* between uploads while only saved games (checkpoints) change */
 struct cloud_pacing

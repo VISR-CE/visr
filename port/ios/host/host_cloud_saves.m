@@ -31,9 +31,11 @@
 /* At launch the game waits for the launch pass (one account check and one record list, usually well under a
  * second and started early in launch, so mostly overlapped) only this long on a device that has saves. The pass
  * keeps running after that: it can still upload, but once the game starts it can no longer replace a local save
- * (cloud_write_begin), so a newer save from another device is taken at the next launch and nothing is lost. */
+ * (cloud_write_begin), so a newer save from another device is taken at the next launch and nothing is lost.
+ * A first launch never waits long on iCloud: a new device starts with local saves, and what iCloud holds is taken
+ * at the next launch. The empty-device wait is the same short bound the notices use (cloud_wait(5, ...)). */
 #define CLOUD_WAIT_SECONDS 3           /* at launch, on a device that has saves */
-#define CLOUD_WAIT_EMPTY_SECONDS 20    /* on one that has none: a new device, or a purged Apple TV */
+#define CLOUD_WAIT_EMPTY_SECONDS 5     /* on one that has none: a new device, or a purged Apple TV */
 #define CLOUD_ANSWER_SECONDS 20        /* for what a notice's button asks for */
 #define CLOUD_REQUEST_SECONDS (24 * 60 * 60)   /* a Settings request that cannot run: outlasts a short sign-out, and the player still remembers asking */
 
@@ -105,7 +107,7 @@ static void cloud_stop(void) {
 int host_cloud_saves_enabled(void) {
     /* On unless the player turned it off: a stored NO is the only way to be off. */
     id value = [NSUserDefaults.standardUserDefaults objectForKey:@"cloud_saves"];
-    return value ? [value boolValue] : 1;
+    return value ? [value boolValue] : CLOUD_SAVES_DEFAULT_ON;
 }
 
 int host_cloud_saves_sync_allowed(void) {
@@ -320,8 +322,8 @@ static void cloud_launch(void) {
 void host_cloud_saves_start(const char *data_root, const char *save_root) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSDictionary<NSString *, NSString *> *environment = NSProcessInfo.processInfo.environment;
-    [defaults registerDefaults:@{ @"cloud_saves": @YES, @"cloud_saves_restore": @NO, @"cloud_saves_delete": @NO,
-        @"cloud_saves_status": host_player_text(_text_cloud_saves_off) }];
+    [defaults registerDefaults:@{ @"cloud_saves": @(CLOUD_SAVES_DEFAULT_ON), @"cloud_saves_restore": @NO, @"cloud_saves_delete": @NO,
+        @"cloud_saves_status": host_player_text(_text_cloud_saves_next_launch) }];
     /* a test run (tools/mac_run.py) plays with a data folder of its own and must not reach an account */
     if (environment[@"HALO_RUNNER"] || [environment[@"HALO_BENCHMARK_SUITE"] length] || [environment[@"HALO_CLOUD_SAVES"] isEqualToString:@"0"]) {
         host_logf(HOST_LOG_INFO, "cloud saves: off for this run");
@@ -420,6 +422,11 @@ static BOOL cloud_wait(double seconds, void (^block)(void)) {
 void gpu_metal_frame_deadline_leave(void);
 
 /* a message with one or two buttons; returns the button's index */
+/* an unanswered question is not a choice: only a pressed button 0 turns saves off */
+static int cloud_answer_turns_off(int answer) {
+    return answer == 0;
+}
+
 static int cloud_ask(NSString *message, const char *first, const char *second) {
     SDL_MessageBoxButtonData buttons[2] = {
         { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, first },
@@ -432,7 +439,7 @@ static int cloud_ask(NSString *message, const char *first, const char *second) {
     gpu_metal_frame_deadline_leave();
     if (!SDL_ShowMessageBox(&box, &pressed)) {
         host_logf(HOST_LOG_WARN, "cloud saves: could not show a message: %s", SDL_GetError());
-        return 0;
+        return CLOUD_NO_ANSWER;
     }
     return pressed;
 }
@@ -497,9 +504,11 @@ static void cloud_show_notices(void) {
                     player_text(_text_cloud_saves_account_keep_here), player_text(_text_cloud_saves_account_add)) :
                 cloud_ask(host_player_text(_text_cloud_saves_cloud_deleted),
                     player_text(_text_cloud_saves_turn_off), player_text(_text_cloud_saves_upload_again));
+            if (carry_on == CLOUD_NO_ANSWER)
+                break;  /* no answer is not a choice: store nothing, just dismiss the notice below */
             cloud_wait(CLOUD_ANSWER_SECONDS, ^{
                 cloud_engine_answer(cloud_engine, carry_on);
-                if (carry_on)
+                if (!cloud_answer_turns_off(carry_on))
                     cloud_pass(CLOUD_PASS_LAUNCH);
                 else {
                     [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves"];
