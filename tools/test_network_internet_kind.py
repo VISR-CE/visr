@@ -133,3 +133,17 @@ int main(void)
                     str(probe), "--output=" + str(binary)], check=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_enemy_vehicle_entry_label_and_join_state_have_one_source():
+    """Bug class: text and state a join depends on copied beside their owner. The listed-game label comes from the
+    shared table (no literal in the menu), and the refusal statics reset when a join starts and when the client is
+    disposed, so a refusal never reads the previous host's flags."""
+    source = (ROOT / "port/linux/game/menu_functions.c").read_text()
+    assert 'L"Needs Enemy Vehicle Entry"' not in source and '"Needs Enemy Vehicle Entry"' not in source
+    assert "HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL" in source
+    client = (ROOT / "source/networking/network_client_manager.c").read_text()
+    assert "static boolean network_game_client_join_advertised = FALSE;" in client
+    assert client.count("network_game_join_features_reset();") == 2
+    initiate = function(client, "boolean network_game_client_initiate_join_game(")
+    assert initiate.index("network_game_join_features_reset();") < initiate.index("network_game_client_join_advertised = advertised;")
