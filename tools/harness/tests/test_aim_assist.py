@@ -5,11 +5,14 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 from harness import build,read,function,mutated,run,CHECK_FAILED
 
+def strip_includes(text): return re.sub(r'^#include "[^"\n]+"\n','',text,flags=re.M)
+
 def generated(fault=None):
-    policy=re.sub(r'^#include "[^"\n]+"\n','',read('port/linux/game/network_aim_assist.c'),flags=re.M)
+    policy=strip_includes(read('port/linux/game/network_aim_assist.c'))
     input_source=read('port/linux/src/xinput_sdl.c')
     inp=function(input_source,'halo_linux_mouse_aiming')
-    version=re.sub(r'^#include "[^"\n]+"\n','',read('port/linux/include/halo_network_version.h'),flags=re.M)
+    version=strip_includes(read('port/linux/include/halo_network_version.h'))
+    version=strip_includes(read('port/linux/include/halo_port_limits.h'))+version  # the stripped include's macros stay declared as the header grows new uses
     if fault=='authority': policy=mutated(policy,'machine_index != NONE ||','FALSE ||')
     if fault=='override': inp=mutated(inp,'mouse.aim_assist && !network_aim_assist_block_mouse()','mouse.aim_assist')
     if fault=='version': version=mutated(version,'return version >= HALO_NETWORK_VERSION_AIM_POLICY;','return 1;')
