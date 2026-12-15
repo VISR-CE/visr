@@ -8,6 +8,7 @@ posix_socket_recvfrom, which reads with recvmsg: a host dropped every joiner 15 
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 /* an IPv4 address as the game's headers have it on every platform */
 struct game_address
@@ -88,6 +89,31 @@ int main(void)
 	length = sizeof(from);
 	assert(posix_socket_getpeername(client, &from, &length) == 0);
 	assert(from.family == GAME_AF_INET && from.port == receiver_address.port);
+
+	/* a connect that is refused is reported as refused to a write wait alone (Darwin gives it POLLHUP only,
+	which a write mask without POLLHUP read as a connect still under way until the caller's timeout): the
+	descriptor is not reported writeable and the last error is WSAECONNREFUSED, not WSAEWOULDBLOCK */
+	{
+		struct game_address refused;
+		struct timespec start, end;
+		int write_list[1], write_count = 1;
+		int refused_socket = posix_socket(GAME_AF_INET, GAME_SOCK_STREAM, 0);
+		int closed_listener = posix_socket(GAME_AF_INET, GAME_SOCK_STREAM, 0);
+
+		assert(refused_socket >= 0 && closed_listener >= 0);
+		bind_loopback(closed_listener, &refused);
+		posix_socket_close(closed_listener);
+		assert(posix_socket_set_nonblocking(refused_socket, 1) == 0);
+		(void)posix_socket_connect(refused_socket, &refused, sizeof(refused));
+		write_list[0] = refused_socket;
+		clock_gettime(CLOCK_MONOTONIC, &start);
+		assert(posix_socket_select(NULL, NULL, write_list, &write_count, NULL, NULL, 5, 0, 0) >= 0);
+		clock_gettime(CLOCK_MONOTONIC, &end);
+		assert(end.tv_sec - start.tv_sec < 2);
+		assert(write_count == 0);
+		assert(posix_socket_last_error() == 10061);
+		posix_socket_close(refused_socket);
+	}
 
 	posix_socket_close(accepted);
 	posix_socket_close(client);
