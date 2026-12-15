@@ -22,6 +22,7 @@ anisotropic_filtering = 16
 shadow_map_size = 128
 model_lod = "max"
 dynamic_resolution = true
+turn_warp_mesh = 16
 
 [variable.display]
 scene_precision = 8
@@ -94,3 +95,8 @@ source = "VISR scene precision pairs, main 3220916d5 (build 20261124.085457), a1
 basis = "measured"
 why = "Measured on this model: b30-fight GPU mean with the library on against off: A10X +5.7% (fails the 1% bar), iPad Pro M1 +0.4% and iPad Air 4 (A14) -0.1% (both pass)."
 source = "VISR generic shader library at commit 5cc8a380f (then `debug.shader_library`), b30-fight GPU mean, library off versus on, presented, 2026-12-08"
+
+[evidence."display.turn_warp_mesh"]
+basis = "measured"
+why = "Turn warp soak on a Game Mode turn warp branch build (thermal state nominal at start, bot on bloodgulch, 120 s of gameplay windows): grid mesh 16 warp GPU mean 6.40 ms (worst window 6.81 ms), presents 59.4 a second, last five over first five windows 0.96; mesh 8 6.26 ms, 58.5 a second, 0.96; per pixel 11.40 ms (worst 13.52 ms), over the 8.34 ms half-refresh budget in every window. Mesh 16 passes both soak gates (warp GPU under half the refresh period in every window, last five over first five at most 1.25x) with the least growth."
+source = "VISR turn warp soak, branch fix/turn-warp-draw at 42bf5be27, presented, per-window warp GPU from the turn warp timing hook, 2026-12-15"
