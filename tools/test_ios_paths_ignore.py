@@ -171,7 +171,10 @@ def test_closure_reaches_known_build_tools():
         assert path in closure
     # ios_test.py runs these by path; a closure that misses them is broken.
     assert "tools/route_check.py" in closure
-    assert "tools/ci_test.py" in closure or "tools/ios_build.py" in closure
+    # Nothing names guest_epoch.py by path: only the relative import in ios_guest_build.py reaches it, so this
+    # fails if the closure stops following imports. The closure does not expand globs: a file the build reaches
+    # only through a pattern has to be covered by PROTECTED_TOOLS or PROTECTED_PREFIXES.
+    assert "tools/guest_epoch.py" in closure
 
 
 def test_skip_list_leaves_the_apple_build_path_alone():
