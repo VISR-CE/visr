@@ -199,14 +199,16 @@ static void put_u32(uint8_t *bytes, uint32_t value)
 
 /* What a saved game of this size does to what is at target_path: SAVE_WRITER_REPLACED when it takes its place,
    TAKES_ASIDE when what is there is another size (another build's saved game, or a torn one) and is to be moved
-   to target_path SAVE_WRITER_ASIDE_SUFFIX first, SAVE_WRITER_FAILED when its size cannot be read. */
+   to target_path SAVE_WRITER_ASIDE_SUFFIX first, SAVE_WRITER_FAILED when its size cannot be read. An empty file
+   holds nothing to keep, so it is replaced: moving it aside would put an empty file over the save already kept
+   there. */
 enum { TAKES_ASIDE = 2 };
 
 static int target_takes(const struct save_writer_io *io, const char *target_path, size_t size)
 {
 	long long existing = io->size(io->context, target_path);
 
-	if (existing == -1 || existing == (long long)size)
+	if (existing == -1 || existing == 0 || existing == (long long)size)
 		return SAVE_WRITER_REPLACED;
 	return existing < 0 ? SAVE_WRITER_FAILED : TAKES_ASIDE;
 }

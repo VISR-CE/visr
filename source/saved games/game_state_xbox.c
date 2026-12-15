@@ -516,7 +516,11 @@ static boolean move_persistent_storage_aside(
 /* port: an existing save can belong to a different game-state layout. Only
 initialize a file this call created; checking a profile must not erase it.
 Only Save and Quit, which is about to replace the file whole, moves a file of
-another size aside (move_aside); every other caller leaves it unchanged. */
+another size aside (move_aside); every other caller leaves it unchanged.
+Save and Quit never fills a file in: a full-size file of zeros left by a crash
+before the replacement would pass the size check as a saved game. It creates
+an empty file, and an empty file found there (left by such a crash) is
+replaced without being moved aside, so the save kept aside stays. */
 static void *open_persistent_storage(
 	const char *directory,
 	boolean move_aside)
@@ -556,6 +560,10 @@ static void *open_persistent_storage(
 			error(_error_silent, "couldn't read persistent storage size \"%s\" (#%lu)",
 				path, GetLastError());
 		}
+		else if (move_aside && !size_high && size == 0)
+		{
+			return file;
+		}
 		else if (size_high || size != GAME_STATE_FILE_SIZE)
 		{
 			error(_error_silent, "persistent storage \"%s\" has size 0x%08lx%08lx (expected 0x%08lx)%s",
@@ -583,6 +591,9 @@ static void *open_persistent_storage(
 			return INVALID_HANDLE_VALUE;
 		}
 	}
+
+	if (move_aside)
+		return file;
 
 	memset(zeroes, 0, sizeof(zeroes));
 	if (!WriteFile(file, zeroes, sizeof(zeroes), &bytes_written, NULL) ||
