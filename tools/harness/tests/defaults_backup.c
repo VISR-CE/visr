@@ -53,13 +53,13 @@ int main(int argc, char **argv) {
 	defaults_backup_store store = {argv[3], store_get, store_set, store_log};
 	if (!strcmp(argv[2], "save") && argc == 5) {
 		int status = defaults_backup_save(argv[1], &store, strtoul(argv[4], NULL, 10), &summary);
-		printf("files=%d left_out=%d bytes=%zu stored=%d status=%d\n", summary.files, summary.units_left_out,
-		       summary.bytes, summary.stored, status);
+		printf("files=%d left_out=%d bytes=%zu stored=%d kept=%d status=%d\n", summary.files,
+		       summary.units_left_out, summary.bytes, summary.stored, summary.kept_previous, status);
 		return 0;
 	}
 	if (!strcmp(argv[2], "restore")) {
 		int status = defaults_backup_restore(argv[1], &store, &summary);
-		printf("files=%d status=%d\n", summary.files, status);
+		printf("files=%d failed=%d status=%d\n", summary.files, summary.failed, status);
 		return 0;
 	}
 	return 2;

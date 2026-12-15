@@ -217,6 +217,30 @@ static int append_unit(buffer *out, const unit *u, const char *root, size_t limi
 	return ok;
 }
 
+/* The number of files in a stored archive and whether config.toml is one of them; 0 files for anything else. A tvOS
+   purge of Caches removes config.toml and every unit with it, while a player deleting a profile leaves config.toml. */
+static int archive_inventory(const unsigned char *data, size_t size, int *has_settings) {
+	size_t at = ARCHIVE_MAGIC_SIZE + 4;
+	*has_settings = 0;
+	if (size < at || memcmp(data, ARCHIVE_MAGIC, ARCHIVE_MAGIC_SIZE))
+		return 0;
+	uint32_t count = (uint32_t)get_number(data + ARCHIVE_MAGIC_SIZE, 4);
+	for (uint32_t i = 0; i < count; i++) {
+		if (size - at < 2)
+			return 0;
+		size_t length = (size_t)get_number(data + at, 2);
+		if (size - at < ENTRY_FIXED_SIZE + length)
+			return 0;
+		if (length == strlen(SETTINGS_FILES[0]) && !memcmp(data + at + 2, SETTINGS_FILES[0], length))
+			*has_settings = 1;
+		at += ENTRY_FIXED_SIZE + length;
+		if (size - at < (size_t)get_number(data + at - 4, 4))
+			return 0;
+		at += (size_t)get_number(data + at - 4, 4);
+	}
+	return (int)count;
+}
+
 int defaults_backup_save(const char *data_root, const defaults_backup_store *store, size_t limit,
                          defaults_backup_summary *summary) {
 	defaults_backup_summary result = {0};
@@ -249,7 +273,16 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 	unsigned char *stored = NULL;
 	size_t stored_size = 0;
 	int has = store->get(store->context, &stored, &stored_size);
-	if (!has || stored_size != out.size || memcmp(stored, out.data, out.size)) {
+	int stored_has_settings = 0, new_has_settings = 0;
+	int stored_files = has ? archive_inventory(stored, stored_size, &stored_has_settings) : 0;
+	archive_inventory(out.data, out.size, &new_has_settings);
+	if (has && stored_files > 0 && !new_has_settings) {
+		/* config.toml is gone: the system purged the folder while the app was suspended, not the player. Keep the
+		   archive that can bring the files back. */
+		result.kept_previous = 1;
+		logf_store(store, "backup: the data folder lost its settings (%d files now, %d stored), keeping the stored archive",
+		           result.files, stored_files);
+	} else if (!has || stored_size != out.size || memcmp(stored, out.data, out.size)) {
 		status = store->set(store->context, out.data, out.size) == 0 ? 0 : -1;
 		result.stored = status == 0;
 		if (status)
@@ -314,7 +347,9 @@ static int restore_file(const char *path, const unsigned char *data, size_t size
 	int ok = fsync(fd) == 0 && futimens(fd, times) == 0;
 	ok = close(fd) == 0 && ok;
 	ok = ok && (link(temporary, path) == 0 || errno == EEXIST);
+	int saved_errno = errno;
 	unlink(temporary);
+	errno = saved_errno;
 	return ok ? 0 : -1;
 }
 
@@ -362,6 +397,7 @@ int defaults_backup_restore(const char *data_root, const defaults_backup_store *
 				logf_store(store, "backup: put back %s (%zu bytes)", relative, file_size);
 			} else {
 				status = -1;
+				result.failed++;
 				logf_store(store, "backup: cannot put back %s: %s", relative, strerror(errno));
 			}
 		}

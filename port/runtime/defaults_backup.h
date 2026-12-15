@@ -36,10 +36,13 @@ typedef struct defaults_backup_summary {
 	int units_left_out; /* save: units past the budget */
 	size_t bytes;       /* save: the archive's size */
 	int stored;         /* save: 1 when the archive differed from the stored one and was written */
+	int kept_previous;  /* save: 1 when the folder had lost config.toml (a purge) and the stored archive was kept */
+	int failed;         /* restore: files that could not be written back */
 } defaults_backup_summary;
 
 /* Builds the archive of `data_root` (config.toml beside save/) within `limit` bytes and stores it when it differs
-   from the one stored. Returns 0, or -1 when the store refused it. */
+   from the one stored. A folder without config.toml (a purge, not a player's deletion) never replaces a stored
+   archive that holds files: that archive is what the next launch restores from. Returns 0, or -1 when the store refused it. */
 int defaults_backup_save(const char *data_root, const defaults_backup_store *store, size_t limit,
                          defaults_backup_summary *summary);
 

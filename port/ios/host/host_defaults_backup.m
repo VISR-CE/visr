@@ -14,7 +14,6 @@ static const int backup_seconds = 60;
 
 static char backup_root[1024];
 static atomic_int backup_enabled;
-static atomic_int backup_write_failed;
 static dispatch_queue_t backup_queue;
 static dispatch_source_t backup_timer;
 
@@ -38,7 +37,6 @@ static int backup_set(void *context, const unsigned char *data, size_t size) {
 
 static void backup_log(void *context, const char *message) {
     (void)context;
-    if (strstr(message, "cannot put back")) atomic_store(&backup_write_failed, 1);
     host_logf(HOST_LOG_INFO, "%s", message);
 }
 
@@ -59,7 +57,7 @@ void host_defaults_backup_restore(const char *data_root) {
         host_logf(HOST_LOG_INFO, "backup: put back %d files the system removed", summary.files);
     /* A file that could not be put back stays missing, and an archive made now would drop it for good, so the
        archive is left as it is until the next launch. A damaged archive is replaced by a good one. */
-    if (status != 0 && atomic_load(&backup_write_failed)) {
+    if (status != 0 && summary.failed > 0) {
         host_logf(HOST_LOG_WARN, "backup: not updated this run, so the next launch can try again");
         return;
     }
