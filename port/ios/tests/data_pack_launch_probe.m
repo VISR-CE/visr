@@ -109,14 +109,13 @@ static void explicit_frame_rate_wins(void) {
     assert(!host_frame_rate_overridden() && host_frame_rate_target() == 60);
     host_frame_rate_scene(0);
     assert(host_frame_rate_target() == 0);
-    fake_display = 60.0; fake_limited = 1;
-    low_power_update(1);
 }
 /* The dispatch's own frame rate under Low Power Mode notices: halved between frames, menus at the display's pace,
    restored when it turns off. */
 static void low_power_frame_rate(void) {
     metal_backend = 1;
     low_power_install();
+    explicit_frame_rate_wins();
     /* a ProMotion iPhone with a profile's "display": 120, then 60 in Low Power Mode, back to 120 */
     fake_display = 120.0; fake_limited = 1;
     host_frame_rate_profile(0);
@@ -147,7 +146,6 @@ static void low_power_frame_rate(void) {
     assert(host_frame_rate_target() == 30);
     host_frame_rate_override(0);
     assert(host_frame_rate_target() == 60);
-    explicit_frame_rate_wins();
     fake_display = 120.0;
     notice(0);
     low_power_frame();
