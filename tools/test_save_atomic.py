@@ -454,3 +454,42 @@ def test_no_other_function_writes_a_file_itself():
         assert "saved_game_persist_replace_file" in probe_source.called_names(probe_source.function_in(files, name))
     assert "saved_game_persist_copy_file" in probe_source.called_names(
         probe_source.function_in(files, "synchronize_metadata_display_name_with_profile_name"))
+
+
+ASIDE_NAME = "port/runtime/include/halo_saved_game_names.h"
+# save code that may move a file aside; the updater's own ".old" is its binary swap, not a save
+ASIDE_SCAN = (SAVED_GAMES, "port/runtime", "port/linux/game", "port/linux/src/posix_files.c")
+
+
+def aside_literals(texts=None):
+    """Files outside the shared header that spell the aside suffix as a string literal (comments ignored)."""
+    texts = texts or {}
+    paths = []
+    for entry in ASIDE_SCAN:
+        root = ROOT / entry
+        paths += [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.suffix in (".c", ".h", ".m"))
+    found = []
+    for path in paths:
+        relative = path.relative_to(ROOT).as_posix()
+        if relative == ASIDE_NAME:
+            continue
+        text = texts.get(relative) or path.read_text(encoding="latin-1")
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.DOTALL)
+        if re.search(r'"[^"\n]*\.old"', code):
+            found.append(relative)
+    return found
+
+
+def test_one_name_for_a_save_moved_aside():
+    """Bug class: two writers spelling the moved-aside name themselves can drift apart, so one would miss or
+    clobber the other's copy. Only the shared header spells it; the host writer and the game's opener use it."""
+    assert '#define SAVED_GAME_ASIDE_SUFFIX ".old"' in (ROOT / ASIDE_NAME).read_text()
+    assert aside_literals() == []
+    assert "SAVED_GAME_ASIDE_SUFFIX" in (ROOT / SAVED_GAMES / "game_state_xbox.c").read_text(encoding="latin-1")
+    assert "SAVED_GAME_ASIDE_SUFFIX" in (ROOT / "port/runtime/save_writer.h").read_text()
+
+
+def test_the_aside_scan_catches_a_literal():
+    path = f"{SAVED_GAMES}/game_state_xbox.c"
+    text = (ROOT / path).read_text(encoding="latin-1") + '\nstatic const char *probe_suffix = ".old";\n'
+    assert path in aside_literals(texts={path: text})
