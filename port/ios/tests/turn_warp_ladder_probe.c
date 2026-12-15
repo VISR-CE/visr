@@ -1,6 +1,6 @@
 /* the re-aim presenter's fallback ladder (turn_warp_ladder.h): windows over budget step it down one rung after
    TURN_WARP_LADDER_OVER in a row, a window within budget resets the count, windows with too few presents change
-   nothing, it never steps up, and it stops at half rate. A profile's starting rung is kept, an out-of-range one falls
+   nothing, it never steps up within a map, a new map returns to the starting rung, and it stops at half rate. A profile's starting rung is kept, an out-of-range one falls
    back to the full re-aim */
 #include "turn_warp_ladder.h"
 #include <assert.h>
@@ -76,6 +76,33 @@ int main(void)
 			steps += window(&ladder, 9.0, PRESENTS, PERIOD_120);
 		assert(steps == 2 && ladder.rung == TURN_WARP_LADDER_HALF_RATE);
 	}
+
+	/* a new map goes back to the starting rung, not to the full re-aim, and carries no count over */
+	ladder = turn_warp_ladder_start(TURN_WARP_LADDER_ROTATION);
+	assert(!window(&ladder, 9.0, PRESENTS, PERIOD_120));
+	assert(window(&ladder, 9.0, PRESENTS, PERIOD_120));
+	assert(ladder.rung == TURN_WARP_LADDER_HALF_RATE);
+	assert(turn_warp_ladder_new_map(&ladder, TURN_WARP_LADDER_ROTATION));
+	assert(ladder.rung == TURN_WARP_LADDER_ROTATION && ladder.over == 0);
+	assert(!window(&ladder, 9.0, PRESENTS, PERIOD_120));
+	assert(ladder.over == 1);
+	assert(!turn_warp_ladder_new_map(&ladder, TURN_WARP_LADDER_ROTATION));
+	assert(ladder.over == 0);
+	/* within the new map it still never steps up */
+	for (windows = 0; windows < 20; windows++)
+		assert(!window(&ladder, 0.5, PRESENTS, PERIOD_120));
+	assert(ladder.rung == TURN_WARP_LADDER_ROTATION);
+	/* a profile starting at the bottom stays there; an out-of-range start is the full re-aim */
+	assert(!turn_warp_ladder_new_map(&ladder, TURN_WARP_LADDER_ROTATION));
+	assert(turn_warp_ladder_new_map(&ladder, 7) && ladder.rung == TURN_WARP_LADDER_FULL);
+
+	/* half rate presents every other refresh, so its budget is a full refresh period: the A10X's 4.47 ms at half
+	   rate on a 120 Hz display fits (8.33 ms period, 4.17 ms budget) */
+	assert(turn_warp_ladder_period(TURN_WARP_LADDER_HALF_RATE, PERIOD_120) == 2.0 * PERIOD_120);
+	assert(turn_warp_ladder_period(TURN_WARP_LADDER_ROTATION, PERIOD_120) == PERIOD_120);
+	ladder = turn_warp_ladder_start(TURN_WARP_LADDER_HALF_RATE);
+	assert(!window(&ladder, 4.47, PRESENTS, turn_warp_ladder_period(ladder.rung, PERIOD_120)));
+	assert(ladder.over == 0);
 
 	assert(!strcmp(turn_warp_ladder_name(TURN_WARP_LADDER_FULL), "full"));
 	assert(strcmp(turn_warp_ladder_name(TURN_WARP_LADDER_ROTATION), turn_warp_ladder_name(TURN_WARP_LADDER_HALF_RATE)));

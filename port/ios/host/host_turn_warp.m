@@ -30,6 +30,7 @@ void host_turn_warp_position(float x, float y, float z, float yaw, float added_p
 }
 void host_turn_warp_pause(void) {}
 void host_turn_warp_resume(void) {}
+void host_turn_warp_map_will_load(void) {}
 float host_turn_warp_age(void) { return 0.0f; }
 float host_turn_warp_shown_in(void) { return 0.0f; }
 float host_turn_warp_middle(float x, float y, float z, int tick, float *added)
@@ -131,6 +132,9 @@ static float link_rate;
 /* the fallback ladder (turn_warp_ladder.h): the display-link thread's after the start; the rung is read by the re-aim */
 static struct turn_warp_ladder ladder;
 static _Atomic int ladder_rung;
+/* the rung each map starts at (the profile's display.turn_warp_rung, or debug.turn_warp_rung), and a map about to load */
+static int ladder_start;
+static _Atomic int ladder_new_map;
 
 /* the draw thread's, until the submit */
 static id<MTLTexture> scene_source, depth_source;
@@ -189,8 +193,11 @@ int host_turn_warp_active(void)
 			if (cell < 0) cell = (int)host_config_real("display.turn_warp_mesh", 0.0);
 
 			mesh_cell = cell == 8 || cell == 16 ? (unsigned)cell : 0;
-			/* debug.turn_warp_rung: where the fallback ladder starts */
-			ladder = turn_warp_ladder_start((int)host_config_real("debug.turn_warp_rung", 0.0));
+			/* where the fallback ladder starts: the profile's rung for the GPU; the debug setting overrides it when not
+			   negative */
+			ladder_start = (int)host_config_real("debug.turn_warp_rung", -1.0);
+			if (ladder_start < 0) ladder_start = (int)host_config_real("display.turn_warp_rung", 0.0);
+			ladder = turn_warp_ladder_start(ladder_start);
 			atomic_store(&ladder_rung, (int)ladder.rung);
 			if (ladder.rung != TURN_WARP_LADDER_FULL)
 				host_logf(HOST_LOG_INFO, "turn warp: the fallback ladder starts at %s", turn_warp_ladder_name(ladder.rung));
@@ -716,6 +723,11 @@ static void encode_warp(id<MTLCommandBuffer> commands, id<MTLTexture> target, st
 	turn_warp_encode(&gpu, commands, target, parameters, picture, scene, stencil, bare, depth, full);
 	mesh_map = gpu.mesh_map;
 	mesh_depth = gpu.mesh_depth;
+}
+
+void host_turn_warp_map_will_load(void)
+{
+	atomic_store(&ladder_new_map, 1);
 }
 
 /* a change in the pacing, logged outside the lock */
@@ -1279,13 +1291,26 @@ static float rate_for_rung(float screen)
 				taken.game_gpu_frames ? taken.game_gpu_time / taken.game_gpu_frames * 1000.0 : 0.0, taken.game_gpu_frames,
 				taken.stick_held, taken.mouse_pixels, taken.game_stick_turn * 57.29578, taken.game_mouse_turn * 57.29578,
 				unshown, backoff_seconds);
-		/* the fallback ladder: a run of windows whose re-aim GPU is over half a refresh steps down one rung, never back */
-		if (log && turn_warp_ladder_window(&ladder, taken.gpu, taken.presents, refresh_period))
+		/* a new map starts the ladder again from its starting rung */
+		if (atomic_exchange(&ladder_new_map, 0) && turn_warp_ladder_new_map(&ladder, ladder_start))
 		{
 			atomic_store(&ladder_rung, (int)ladder.rung);
-			host_logf(HOST_LOG_INFO, "turn warp: the re-aim's GPU took %.2f ms a present against a %.2f ms refresh; "
-				"falling back to %s", taken.gpu / taken.presents * 1000.0, refresh_period * 1000.0,
+			host_logf(HOST_LOG_INFO, "turn warp: a new map; the fallback ladder restarts at %s",
 				turn_warp_ladder_name(ladder.rung));
+		}
+		/* the fallback ladder: a run of windows whose re-aim GPU is over half the period it presents at steps down one
+		   rung, never back within a map */
+		if (log)
+		{
+			double ladder_period = turn_warp_ladder_period(ladder.rung, refresh_period);
+
+			if (turn_warp_ladder_window(&ladder, taken.gpu, taken.presents, ladder_period))
+			{
+				atomic_store(&ladder_rung, (int)ladder.rung);
+				host_logf(HOST_LOG_INFO, "turn warp: the re-aim's GPU took %.2f ms a present against a %.2f ms period; "
+					"falling back to %s", taken.gpu / taken.presents * 1000.0, ladder_period * 1000.0,
+					turn_warp_ladder_name(ladder.rung));
+			}
 		}
 		present(link, now);
 	}

@@ -15,10 +15,13 @@ the ladder answers which rung to draw at:
 A window is over budget when its average is more than TURN_WARP_LADDER_BUDGET of the refresh period. The ladder steps
 down one rung after TURN_WARP_LADDER_OVER windows over budget in a row, so a single slow window (a map load, a hitch)
 does not cost the re-aim. A window that is not over budget resets the count. A window with fewer than
-TURN_WARP_LADDER_PRESENTS presents (a pause, a menu, backoff) says nothing about the warp and changes nothing. The
-ladder never steps up: a rung that did not fit once is likely not to fit again on the same map, and stepping back up and
-down would show as the re-aim changing every few seconds. HALF_RATE is the bottom; there is nothing below it. A device
-profile may start the ladder lower (display.turn_warp_rung) where the full re-aim is known not to fit. */
+TURN_WARP_LADDER_PRESENTS presents (a pause, a menu, backoff) says nothing about the warp and changes nothing. Within
+a map the ladder never steps up: a rung that did not fit once is likely not to fit again on the same map, and stepping
+back up and down would show as the re-aim changing every few seconds. A new map starts again from the starting rung
+(turn_warp_ladder_new_map), since its cost can differ. HALF_RATE is the bottom; there is nothing below it. A device
+profile may start the ladder lower (display.turn_warp_rung) where the full re-aim is known not to fit, so the device
+does not spend the first windows of every map re-learning it. The budget is a share of the period the re-aim actually
+presents at: twice the refresh period at HALF_RATE (turn_warp_ladder_period). */
 
 #define TURN_WARP_LADDER_BUDGET 0.5
 #define TURN_WARP_LADDER_OVER 2
@@ -47,8 +50,23 @@ static inline struct turn_warp_ladder turn_warp_ladder_start(int rung)
 	return ladder;
 }
 
-/* one window: GPU is the window's total warp GPU time in seconds over PRESENTS presents, PERIOD the refresh period in
-seconds. Returns 1 when the rung changed */
+/* a new map: back to the starting rung, with no count carried over. Returns 1 when the rung changed */
+static inline int turn_warp_ladder_new_map(struct turn_warp_ladder *ladder, int start)
+{
+	enum turn_warp_rung before = ladder->rung;
+
+	*ladder = turn_warp_ladder_start(start);
+	return ladder->rung != before;
+}
+
+/* the period the re-aim presents at on RUNG, given the display's refresh PERIOD */
+static inline double turn_warp_ladder_period(enum turn_warp_rung rung, double period)
+{
+	return rung == TURN_WARP_LADDER_HALF_RATE ? 2.0 * period : period;
+}
+
+/* one window: GPU is the window's total warp GPU time in seconds over PRESENTS presents, PERIOD the period the re-aim
+presents at in seconds (turn_warp_ladder_period). Returns 1 when the rung changed */
 static inline int turn_warp_ladder_window(struct turn_warp_ladder *ladder, double gpu, unsigned long presents, double period)
 {
 	if (presents < TURN_WARP_LADDER_PRESENTS || !(period > 0.0))

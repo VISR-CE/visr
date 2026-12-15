@@ -10,6 +10,7 @@
 #endif
 #import "host_astc_store.h"
 #import "host_map_identity.h"
+#include "host_turn_warp.h"
 #include "host_config.h"
 #include "ios_host.h"
 #include "astc_store.h"
@@ -532,7 +533,7 @@ void host_astc_store_prepare_import(const char *root,host_astc_progress progress
 }
 
 void host_astc_map_arrived(const char *path) { host_texture_upscale_scan();astc_store_map_arrived(path); }
-void host_astc_map_will_load(const char *name) { astc_store_map_will_load(name); }
+void host_astc_map_will_load(const char *name) { host_turn_warp_map_will_load();astc_store_map_will_load(name); }
 /* Called by game_initialize_for_new_map: a level's game begins, or the menus open. */
 void host_astc_game_started(void) {
     atomic_store(&playing,atomic_load(&game_map));

@@ -53,6 +53,8 @@ asking for drawables and waits up to about 100 ms for its presents in flight to 
 under a present; resume lets it go on. Calls nest; any thread but the presenter's */
 void host_turn_warp_pause(void);
 void host_turn_warp_resume(void);
+/* a map is about to load: the fallback ladder starts again from its starting rung (any thread) */
+void host_turn_warp_map_will_load(void);
 
 #if defined(__OBJC__) && HALO_TURN_WARP_HOST
 #import <Metal/Metal.h>

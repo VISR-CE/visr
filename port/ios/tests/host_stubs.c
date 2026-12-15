@@ -304,6 +304,8 @@ __attribute__((weak)) void host_turn_warp_label(char *text, size_t size)
 { }
 __attribute__((weak)) void host_turn_warp_look(const float *values, int count)
 { }
+__attribute__((weak)) void host_turn_warp_map_will_load(void)
+{ }
 __attribute__((weak)) float host_turn_warp_middle(float x, float y, float z, int tick, float *added)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_middle without defining it\n"); abort(); }
 __attribute__((weak)) void host_turn_warp_mouse_drained(float x, float y)
