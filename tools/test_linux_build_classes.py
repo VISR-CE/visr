@@ -1,7 +1,7 @@
 """Class tests for the native Linux build: shared code must not need what only the Apple builds provide.
 
 The Linux release compile (`ninja linux`, .github/workflows/linux-compile.yml) is not run by push CI, so shared
-files came to include headers, call host functions and use libc names that exist for the Apple builds only. Four
+files came to include headers, call host functions and use libc names that exist for the Apple builds only. Five
 classes, each read from the sources the Linux build compiles (tools/linux_build.py names them and their include
 directories, so nothing here restates the build):
 
@@ -9,7 +9,9 @@ directories, so nothing here restates the build):
 - a call to a function only the Apple link defines (`host_development_hooks`, `map_pictures_render_active`);
 - a C99 math macro in the game's strict-ANSI units, where glibc does not define it (`isfinite`);
 - a POSIX call in a header the game shares with the host (`stat`, `umask`, `fchmod` in port_config_text.h), where the
-  game's own sys/stat.h stands in for glibc's and declares none of them.
+  game's own sys/stat.h stands in for glibc's and declares none of them;
+- a game unit that uses names from tag_files/files.h (`struct file_reference`, `_permission_read_bit`) without
+  including it, where the Apple builds' prefix headers bring it in and the Linux game prefix does not.
 
 The real check is the Linux build itself; these fail early and name the line.
 """
@@ -283,6 +285,69 @@ def test_game_units_use_no_c99_math_macros():
            for number, line in enumerate(blank_comments(path.read_text(errors="replace")).splitlines(), 1) if macro.search(line)]
     assert not bad, "bare C99 math macros in game-compiled files:\n" + "\n".join(bad)
 
+
+def reached_headers(source):
+    """every header the Linux compile of this unit reads outside Apple-only branches: its quoted includes, followed
+    through the directories it searches, from the game's forced prefix header as well as the unit"""
+    dirs = unit_dirs(source)
+    pending = [source]
+    if unit_kind(source) == "game":
+        pending.append(ROOT / "port/linux/include/halo_linux_prefix.h")
+    reached = set()
+    while pending:
+        path = pending.pop()
+        if path in reached:
+            continue
+        reached.add(path)
+        for _, statement, apple_only in statements(path.read_text(errors="replace")):
+            match = re.match(r'#\s*include\s*"([^"]+)"', statement)
+            if apple_only or not match:
+                continue
+            found = next((base / match.group(1) for base in [path.parent, *dirs] if (base / match.group(1)).is_file()), None)
+            if found is not None and found.suffix == ".h" and "third_party" not in found.parts:
+                pending.append(found.resolve())
+    return reached
+
+
+def header_names(header):
+    """the struct tags, enumerators and functions a header declares, each as the pattern a use of it takes: `struct
+    tag`, a bare enumerator, or a call that is not a member access"""
+    text = blank_comments(header.read_text(errors="replace"))
+    tags = set(re.findall(r"\bstruct\s+(\w+)\s*\{", text))
+    enumerators = set()
+    for body in re.findall(r"\benum\b[^{;]*\{([^}]*)\}", text):
+        enumerators |= set(re.findall(r"^\s*(\w+)\s*(?:=[^,]*)?,?\s*$", body, re.MULTILINE))
+    functions = {name for _, statement, _ in statements(text) if (name := declared_name(statement))} - tags
+    return tags, enumerators, functions
+
+
+def test_game_units_include_the_file_header_they_use():
+    """a name source/tag_files/files.h declares (`struct file_reference`, `_permission_read_bit`, a call to
+    `file_open`), used outside an Apple-only branch by a game unit that reaches files.h only through Apple-only
+    includes or not at all: the Apple builds see it through their prefix headers, the Linux game compile does not
+    (saved_game_persist.c)"""
+    header = (ROOT / "source/tag_files/files.h").resolve()
+    tags, enumerators, functions = header_names(header)
+    assert {"file_reference"} <= tags and "_permission_read_bit" in enumerators and "file_open" in functions, \
+        "files.h moved or changed shape"
+    alternatives = lambda names: "|".join(sorted(names, key=len, reverse=True))
+    use = re.compile(rf"\bstruct\s+({alternatives(tags)})\b|\b({alternatives(enumerators)})\b"
+                     rf"|(?<![.>\w])\s*({alternatives(functions)})\s*\(")
+    bad = []
+    for source in linux_sources():
+        if unit_kind(source) != "game" or header in reached_headers(source):
+            continue
+        text = source.read_text(errors="replace")
+        own = {name for _, statement, _ in statements(text) if (name := declared_name(statement))}
+        own |= set(re.findall(r"^[A-Za-z_][\w \t*]*?[ \t*](\w+)\s*\(", blank_comments(text), re.MULTILINE))
+        for number, line, apple_only in classified_lines(text):
+            if apple_only or line.lstrip().startswith("#"):
+                continue
+            for match in use.finditer(line):
+                name = next(group for group in match.groups() if group)
+                if name not in own:
+                    bad.append(f"{source.relative_to(ROOT)}:{number}: {name}")
+    assert not bad, "game units using files.h names without including tag_files/files.h:\n" + "\n".join(bad)
 
 def test_shared_headers_compile_against_the_games_sys_stat_h(tmp_path):
     """port/linux/include/sys/stat.h replaces glibc's for the game (glibc's struct stat has another layout under

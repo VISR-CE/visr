@@ -1,6 +1,7 @@
 /* port: see saved_game_persist.h */
 #include <stdlib.h>
 #include "cseries.h"
+#include "tag_files/files.h"
 #include "saved_game_persist.h"
 #include "math/real_math.h"
 #include "main/main.h"
