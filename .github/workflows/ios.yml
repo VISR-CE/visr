@@ -7,7 +7,9 @@ name: iOS
 # this workflow is required by a ruleset or branch protection; if one becomes
 # required, replace paths-ignore with a job that exits early so the check still reports.
 # A push whose SHA already passed this workflow (a landing branch checked before
-# main was fast-forwarded to it) skips the macOS jobs through the dedupe job.
+# main was fast-forwarded to it) skips the Apple build job through the dedupe job.
+# Every Apple platform builds in the one `apple` job, so the workflow takes one
+# hosted macOS runner per run instead of four.
 on:
   push:
     branches: [main, 'release/**']
@@ -113,13 +115,17 @@ jobs:
           echo "$msg"
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
-  build:
+  apple:
     needs: dedupe
     if: >-
       needs.dedupe.outputs.skip != 'true' &&
       (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-26
-    timeout-minutes: 90
+    # One runner builds every Apple platform in turn: hosted macOS runners are the
+    # scarce resource, and one queued job waits once instead of four times. The
+    # separate jobs took about 50 (iOS), 15 (macOS), 30 (tvOS) and 25 (visionOS)
+    # minutes, so 180 leaves room without letting a hung build hold the runner.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -138,9 +144,10 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-path
           xcrun --sdk macosx --show-sdk-path
           xcrun --sdk xros --show-sdk-path
+          xcrun --sdk xrsimulator --show-sdk-path
           /opt/homebrew/opt/llvm/bin/clang --version
           /opt/homebrew/opt/lld/bin/ld.lld --version
-      - name: Validate Catalyst OpenGLES stub
+      - name: iOS - Validate Catalyst OpenGLES stub
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -150,33 +157,34 @@ jobs:
               opengles_framework(Path(folder))
           print("Catalyst OpenGLES stub validated")
           PY
-      - name: Metal compiler for native stereo probes
+      - name: iOS - Metal compiler for native stereo probes
         run: |
           if ! xcrun --sdk xros metal --version; then
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --sdk xros metal --version
-      - name: ABI, memory, audio, and XISO regressions
+      - name: iOS - ABI, memory, audio, and XISO regressions
         run: python3 tools/ios_test.py
-      - name: Build unsigned device IPA
+      - name: iOS - Build unsigned device IPA
         run: python3 tools/ios_build.py --unsigned --jobs 3 --ipa dist/VISR-iOS-unsigned.ipa
       # The game's sources compile with warnings off, so a call to an undeclared function (which passes a float
       # as a double and reads the result as an int) builds silently. This compiles each for syntax with that
       # warning on and fails on a call that is not in tools/implicit_declarations_ledger.txt.
-      - name: Check the guest for undeclared calls
+      - name: iOS - Check the guest for undeclared calls
         run: python3 tools/implicit_declarations.py --check --jobs 3
-      - name: Build Mac Catalyst test host (runner and GL reference only; never shipped)
+      - name: iOS - Build Mac Catalyst test host (runner and GL reference only; never shipped)
         run: python3 tools/ios_build.py --mac --jobs 3
-      - name: Build ARM64 simulator app
+      - name: iOS - Build ARM64 simulator app
         run: python3 tools/ios_build.py --simulator --jobs 3
-      - name: Archive simulator app
+      - name: iOS - Archive simulator app
         run: ditto -c -k --keepParent build/ios/app-simulator/Release-iphonesimulator/VISR.app dist/VISR-simulator.zip
-      - name: Verify packaged artifacts
+      - name: iOS - Verify packaged artifacts
         working-directory: dist
         run: |
           shasum --algorithm 256 --check VISR-iOS-unsigned.ipa.sha256
           test -s VISR-simulator.zip
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - name: iOS - upload visr-ios-unsigned
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: visr-ios-unsigned
           path: |
@@ -184,40 +192,18 @@ jobs:
             dist/VISR-iOS-unsigned.ipa.sha256
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - name: iOS - upload visr-ios-simulator
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: visr-ios-simulator
           path: dist/VISR-simulator.zip
           if-no-files-found: error
           retention-days: 14
-
-  macos:
-    needs: dedupe
-    if: >-
-      needs.dedupe.outputs.skip != 'true' &&
-      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: build/third_party
-          key: apple-sources-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ios_guest_build.py') }}
-      - name: Toolchain
-        run: |
-          test "$(uname -m)" = arm64
-          brew install cmake ninja llvm lld sdl3 pkgconf
-          test -d "$DEVELOPER_DIR"
-          xcodebuild -version
-          xcrun --sdk macosx --show-sdk-path
-      - name: AppKit import, services, and window regressions
+      - name: macOS - AppKit import, services, and window regressions
         run: python3 tools/macos_test.py
-      - name: Build native AppKit app in the App Sandbox
+      - name: macOS - Build native AppKit app in the App Sandbox
         run: python3 tools/ios_build.py --native-mac --renderer metal --sandbox on --jobs 3
-      - name: Check the sandbox signature, icon and signed feeds
+      - name: macOS - Check the sandbox signature, icon and signed feeds
         run: |
           app=build/macos/app-native/host/Release/VISR.app
           codesign --display --entitlements - --xml "$app" > build/macos/entitlements.plist
@@ -226,29 +212,7 @@ jobs:
           plutil -extract CFBundleIconName raw "$app/Contents/Info.plist" | grep --quiet --line-regexp AppIcon
           test -f "$app/Contents/Resources/Assets.car"
           plutil -extract HaloShaderFeedURL raw "$app/Contents/Info.plist" | grep --quiet '^https://'
-
-  tvos:
-    needs: dedupe
-    if: >-
-      needs.dedupe.outputs.skip != 'true' &&
-      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: build/third_party
-          key: apple-sources-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ios_guest_build.py') }}
-      - name: Toolchain
-        run: |
-          test "$(uname -m)" = arm64
-          brew install cmake ninja llvm lld sdl3 pkgconf
-          test -d "$DEVELOPER_DIR"
-          xcodebuild -version
-      - name: Verify Apple TV SDKs
+      - name: tvOS - Verify Apple TV SDKs
         run: |
           xcrun --sdk appletvos --show-sdk-path
           xcrun --sdk appletvsimulator --show-sdk-path
@@ -256,24 +220,25 @@ jobs:
       # check that each guest import is defined by a compiled object, so a platform-only `#if` block that
       # does not compile, or an import defined only under one, fails here and not in a later build. The
       # Apple TV build below regenerates everything this step stubs.
-      - name: Compile every host source on every platform
+      - name: tvOS - Compile every host source on every platform
         run: |
           python3 tools/test_host_syntax_check.py
           python3 tools/host_syntax_check.py --prepare
       # Like iOS, the app ships no game data: it imports the player's XISO
       # over the local network (port/ios/host/host_tv_import.m).
-      - name: Build unsigned Apple TV IPA
+      - name: tvOS - Build unsigned Apple TV IPA
         run: python3 tools/ios_build.py --tvos --unsigned --jobs 3 --ipa dist/VISR-tvOS-unsigned.ipa
-      - name: Build ARM64 Apple TV simulator app
+      - name: tvOS - Build ARM64 Apple TV simulator app
         run: python3 tools/ios_build.py --tvos --simulator --jobs 3
-      - name: Archive simulator app
+      - name: tvOS - Archive simulator app
         run: ditto -c -k --keepParent build/tvos/app-simulator/Release-appletvsimulator/VISR.app dist/VISR-tvOS-simulator.zip
-      - name: Verify packaged artifacts
+      - name: tvOS - Verify packaged artifacts
         working-directory: dist
         run: |
           shasum --algorithm 256 --check VISR-tvOS-unsigned.ipa.sha256
           test -s VISR-tvOS-simulator.zip
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - name: tvOS - upload visr-tvos-unsigned
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: visr-tvos-unsigned
           path: |
@@ -281,51 +246,33 @@ jobs:
             dist/VISR-tvOS-unsigned.ipa.sha256
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - name: tvOS - upload visr-tvos-simulator
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: visr-tvos-simulator
           path: dist/VISR-tvOS-simulator.zip
           if-no-files-found: error
           retention-days: 14
-  visionos:
-    needs: dedupe
-    if: >-
-      needs.dedupe.outputs.skip != 'true' &&
-      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    runs-on: macos-26
-    timeout-minutes: 60
-    # Existing advisory job; promote after its first verified hosted run (docs/ci.md).
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: build/third_party
-          key: apple-sources-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ios_guest_build.py') }}
-      - name: Toolchain
-        run: |
-          test "$(uname -m)" = arm64
-          brew install cmake ninja llvm lld sdl3 pkgconf
-          test -d "$DEVELOPER_DIR"
-          xcodebuild -version
-          xcrun --sdk xros --show-sdk-path
-          xcrun --sdk xrsimulator --show-sdk-path
-      # Metal only; the XISO comes in through Files or the Documents folder
-      # (port/ios/host/host_import.m).
-      - name: Build unsigned Apple Vision Pro IPA
+      # visionOS stays advisory, as its own job was, until a hosted run is reviewed and
+      # the policy changes (docs/ci.md): a failure here is reported but does not fail the job.
+      - name: visionOS - Build unsigned Apple Vision Pro IPA
+        continue-on-error: true
         run: python3 tools/ios_build.py --visionos --unsigned --jobs 3 --ipa dist/VISR-visionOS-unsigned.ipa
-      - name: Build ARM64 Apple Vision Pro simulator app
+      - name: visionOS - Build ARM64 Apple Vision Pro simulator app
+        continue-on-error: true
         run: python3 tools/ios_build.py --visionos --simulator --jobs 3
-      - name: Archive simulator app
+      - name: visionOS - Archive simulator app
+        continue-on-error: true
         run: ditto -c -k --keepParent build/visionos/app-simulator/Release-xrsimulator/VISR.app dist/VISR-visionOS-simulator.zip
-      - name: Verify packaged artifacts
+      - name: visionOS - Verify packaged artifacts
+        continue-on-error: true
         working-directory: dist
         run: |
           shasum --algorithm 256 --check VISR-visionOS-unsigned.ipa.sha256
           test -s VISR-visionOS-simulator.zip
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - name: visionOS - upload visr-visionos-unsigned
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        continue-on-error: true
         with:
           name: visr-visionos-unsigned
           path: |
@@ -333,7 +280,9 @@ jobs:
             dist/VISR-visionOS-unsigned.ipa.sha256
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - name: visionOS - upload visr-visionos-simulator
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        continue-on-error: true
         with:
           name: visr-visionos-simulator
           path: dist/VISR-visionOS-simulator.zip
