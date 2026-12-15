@@ -367,7 +367,7 @@ def test_publish_reads_archive_after_xcode_consumes_normal_product(
                         "buildSettings": {
                             "OTHER_CFLAGS": "-fprofile-instr-use="
                             + str(application / "pgo/visr_host.profdata"),
-                            "GCC_PREPROCESSOR_DEFINITIONS": "HALO_TESTER_BUILD=1 HALO_BENCHMARK_NO_ROUTES=1"
+                            "GCC_PREPROCESSOR_DEFINITIONS": "HALO_TESTER_BUILD=1 HALO_BENCHMARK_NO_ROUTES=1 HALO_CLOUD_SAVES=1"
                             + (" HALO_BENCHMARK_UPLOAD=1" if benchmark_upload else ""),
                         },
                     }
