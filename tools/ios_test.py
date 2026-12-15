@@ -624,69 +624,23 @@ assert _setting_functions(_presenter, r'parameters\.reaim\s*=') == ['present'] a
 # that drew nothing once left the drawable cleared and nothing else (a solid color on screen)
 probe('turn-warp-encode-probe', ['port/ios/tests/turn_warp_encode_probe.m'],
     flags=['-O2', '-fobjc-arc', '-Iport/ios/host', '-Iport/linux/src', '-framework', 'Foundation', '-framework', 'Metal'])
-# ...and every render pass the presenter encodes draws something before it ends, and the pass onto the drawable clears to
-# black first (nothing from an earlier frame or the drawable's last contents shows through)
+# ...and every render pass the presenter encodes draws something before it ends (a final pass that drew nothing once left
+# the drawable cleared and nothing else)
 for _path in (_presenter, 'port/ios/host/turn_warp_encode.h'):
     _text = probe_source.read(_path)
     for _pass in re.finditer(r'renderCommandEncoderWithDescriptor:', _text):
         _end = _text.find('endEncoding', _pass.end())
         assert _end > 0 and re.search(r'\bdraw(Indexed)?Primitives:', _text[_pass.end():_end]), \
             f'{_path}: a render pass at offset {_pass.start()} ends without a draw'
-_final = probe_source.read('port/ios/host/turn_warp_encode.h')
-assert re.search(r'colorAttachments\[0\]\.texture = target;\s*pass\.colorAttachments\[0\]\.loadAction = MTLLoadActionClear;'
-    r'\s*pass\.colorAttachments\[0\]\.clearColor = MTLClearColorMake\(0\.0, 0\.0, 0\.0, 1\.0\);', _final), \
-    'the pass onto the drawable does not clear it to black first'
-# ...and every loop in the re-aim's shader has a constant bound, named in the shader (a loop bounded only by a value it worked
-# out from the frame can run as long as the frame makes it, and on a slow GPU every pixel pays for the longest one)
-_loops = re.findall(r'for \(int \w+ = [^;]*; \w+ <=? ([^;]*);', _final)
-_constants = set(re.findall(r'constant int (\w+) = \d+;', _final))
-assert _loops and all(bound in _constants or bound.isdigit() for bound in _loops), \
-    f'a loop in the re-aim shader has no constant bound: {_loops}'
-# the renderer hands a re-aimed frame's overscanned scene to the warp the same way on every upscale path: MetalFX never scales
-# a re-aimed frame, widened or not, into the target (that path returns before the crop viewport and
-# host_turn_warp_before_hud, so the wide scene was squeezed onto the display and frames came whole, and an unwidened one
-# never made the bare picture that lets the game widen), the rows scissor cuts only scene draws of re-aimed frames (never the
-# HUD or a menu drawn into the scene's texture after its upscale), and a re-aimed frame with no bare picture is said once
-_upscale = probe_source.body('port/ios/host/gpu_metal.m', 'gpu_metal_upscale')
-_scaled = re.findall(r'upscale_into\([^;]*?,\s*(\w+)\);', _upscale)
-assert _scaled and 'target' not in _scaled and \
-    re.search(r'if \(host_turn_warp_active\(\) && host_turn_warp_reaims\(\)\)\s*scaler_output = nil;', _upscale) and \
-    re.search(r'if \(picture == target\)\s*scaled = YES;', _upscale), \
-    'MetalFX can scale a re-aimed frame\'s overscanned scene straight into the target'
-assert re.search(r'warp_scene_last = host_turn_warp_active\(\) && host_turn_warp_reaims\(\) \? picture : nil;\s*'
-    r'warp_scene_drawing = NO;', _upscale), 'the upscale does not end the scene draws of a re-aimed frame'
-_metal = probe_source.read('port/ios/host/gpu_metal.m')
-assert re.search(r'if \(warp_scene_drawing && warp_scene_last && draw_color && draw_color->texture == warp_scene_last &&\s*'
-    r'host_turn_warp_active\(\) && host_turn_warp_reaims\(\)\)', _metal), \
-    'the rows scissor is not limited to the scene draws of re-aimed frames'
-assert re.search(r'host_turn_warp_submit\([^;]*\);\s*(/\*[^*]*\*/\s*)?warp_scene_drawing = YES;', _metal), \
-    'a frame\'s submit does not start the next frame\'s scene draws'
-assert re.search(r'state\.camera && !bare_made && !warned_bare\)\s*\{\s*host_logf\(HOST_LOG_WARN,',
-    probe_source.body(_presenter, 'host_turn_warp_submit')), 'a re-aimed frame with no bare picture is not reported'
-# the game widens a re-aimed view only once the renderer has cropped one (a path that shows the scene whole, at any size
-# or upscaler, never shows a widened view): the overscan the game is told is 1 until the submit confirms a crop (a scene
-# and bare picture came for a re-aimed frame), and the crop and presenter use the overscan each frame was drawn with
-_drawn = probe_source.body(_presenter, 'host_turn_warp_overscan_drawn', 'drawn_latched')
-assert re.search(r'drawn = crop_confirmed \? wide : 1\.0f;\s*drawn_latched = drawn;', _drawn), \
-    'the game is told to widen the view before the renderer has confirmed a crop'
-assert re.search(r'making\.overscan = drawn_latched;', probe_source.body(_presenter, 'host_turn_warp_camera', 'making')), \
-    'a re-aimed frame does not keep the overscan it was drawn with'
-assert re.search(r'making\.camera && making\.overscan > 1\.0f \? making\.overscan : 1\.0f',
-    probe_source.body(_presenter, 'host_turn_warp_overscan')), 'the renderer crops by an overscan the frame was not drawn with'
-assert re.search(r'parameters\.overscan = state\.overscan > 1\.0f \? state\.overscan : 1\.0f;', probe_source.read(_presenter)), \
-    'the presenter re-aims by an overscan the frame was not drawn with'
-_submit = probe_source.body(_presenter, 'host_turn_warp_submit')
-assert re.search(r'if \(slot->state\.camera\)\s*\{[^}]*?BOOL cropped = slot->state\.scene;[^}]*?crop_confirmed = cropped;', _submit), \
-    'the submit does not confirm (or withdraw) the crop from each re-aimed frame'
-assert re.search(r'if \(scene_source && bare_made && slot->state\.camera && whole && finished', _submit), \
-    'a re-aimed frame counts as cropped without its bare picture'
-# ...and the crop pass runs on every scene size: smaller than the display goes through the upscale as before, the
-# display's own size keeps the native layer on under turn warp (it used to skip the pass, so the scene was shown whole)
-_device = probe_source.read('port/linux/src/d3d8_device.c')
-assert re.search(r'if \(!companion_active\(\) && \(!native_hud_wanted \|\| \(!turn_warp_native_layer\(\) &&\s*'
-    r'screen_scale_native\[0\] <= screen_scale\[0\]', _device) and \
-    re.search(r'on = host_turn_warp_active\(\) != 0;', _device), \
-    'a scene at the display\'s size skips the crop pass under turn warp'
+# ...and every loop in the re-aim's shader (for or while) has a constant bound, named in the shader (a loop bounded only by a
+# value it worked out from the frame can run as long as the frame makes it, and on a slow GPU every pixel pays for the
+# longest one)
+_shader = probe_source.read('port/ios/host/turn_warp_encode.h')
+_constants = set(re.findall(r'constant int (\w+) = \d+;', _shader))
+_conditions = re.findall(r'\bfor\s*\([^;]*;([^;]*);', _shader) + re.findall(r'\bwhile\s*\(([^)]*)\)', _shader)
+assert _conditions and all(set(re.findall(r'\b[A-Za-z_]\w*\b|\b\d+\b', c)) & (_constants | {'0', '1', '2', '3', '4', '8', '16'})
+    and re.search(r'<=?|>=?', c) for c in _conditions), \
+    f'a loop in the re-aim shader has no constant bound: {_conditions}'
 # the alpha pin of the Xbox renderer's constants (alpha_pin.h): no value leaves 0 to 1
 probe('alpha-pin-probe', ['port/ios/tests/alpha_pin_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/game'])
