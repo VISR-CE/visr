@@ -1923,7 +1923,11 @@ static void client_apply_hud_state(
 	hud_messaging_port_timer_set(&timer);
 }
 
-/* the players in the game */
+static boolean coop_player_present(
+	long player_index);
+
+/* the players in the game: those still present, not the ones who quit
+(their player entries stay until the delayed unit death) */
 static short coop_player_count(
 	void)
 {
@@ -1932,7 +1936,10 @@ static short coop_player_count(
 
 	data_iterator_new(&iterator, player_data);
 	while (data_iterator_next(&iterator))
-		count++;
+	{
+		if (coop_player_present(iterator.datum_index))
+			count++;
+	}
 
 	return count;
 }
