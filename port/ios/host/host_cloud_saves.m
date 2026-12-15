@@ -427,13 +427,23 @@ static int cloud_answer_turns_off(int answer) {
     return answer == 0;
 }
 
+/* a lone OK dismisses with Return or Escape; with two buttons neither key defaults to one, so a dismissal reports no
+   button (SDL gives -1) and only a pressed button counts as an answer */
+static int cloud_default_flags(int has_second) {
+    return has_second ? 0 : (SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT);
+}
+
+static int cloud_answer_from_button(int pressed) {
+    return pressed < 0 ? CLOUD_NO_ANSWER : pressed;
+}
+
 static int cloud_ask(NSString *message, const char *first, const char *second) {
     SDL_MessageBoxButtonData buttons[2] = {
-        { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, first },
+        { cloud_default_flags(second != NULL), 0, first },
         { 0, 1, second } };
     SDL_MessageBoxData box = { SDL_MESSAGEBOX_INFORMATION, NULL, player_text(_text_cloud_saves_title), message.UTF8String, second ? 2 : 1,
         buttons, NULL };
-    int pressed = 0;
+    int pressed = -1;
     /* SDL's box runs UIKit's loop on the drawing thread, and UIKit raises from its own interval when an animation
        begins on a thread in the frame workgroup (the benchmark menu's ask(), #51) */
     gpu_metal_frame_deadline_leave();
@@ -441,7 +451,7 @@ static int cloud_ask(NSString *message, const char *first, const char *second) {
         host_logf(HOST_LOG_WARN, "cloud saves: could not show a message: %s", SDL_GetError());
         return CLOUD_NO_ANSWER;
     }
-    return pressed;
+    return cloud_answer_from_button(pressed);
 }
 
 static NSString *cloud_describe(const struct cloud_summary *summary, BOOL this_device, BOOL saved_game) {

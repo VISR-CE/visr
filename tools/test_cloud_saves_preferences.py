@@ -70,6 +70,7 @@ def test_host_defaults_on_keeps_explicit_off_and_stays_quiet_without_account(tmp
         "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_request_dropped",
         "cloud_requests_dropped", "host_cloud_saves_sync_allowed",
         "host_cloud_saves_set_enabled", "host_cloud_saves_status", "cloud_answer_turns_off",
+        "cloud_answer_from_button",
     ])
     # End where the bookkeeping begins. Reaching it represents cloud startup;
     # the rest of startup needs an account and is covered by the Apple builds.
@@ -118,6 +119,9 @@ int main(void) { @autoreleasepool {
     assert(!suppressed || !strcmp([[defaults objectForKey:@"cloud_saves_status"] UTF8String], "Starts next launch"));
     /* a question nobody answered turns nothing off; a pressed first button does */
     assert(!cloud_answer_turns_off(CLOUD_NO_ANSWER) && !cloud_answer_turns_off(1) && cloud_answer_turns_off(0));
+    /* Escape, Return or closing either dialog reports no button (SDL gives -1): never an answer, so saves stay on */
+    assert(cloud_answer_from_button(-1) == CLOUD_NO_ANSWER && !cloud_answer_turns_off(cloud_answer_from_button(-1)));
+    assert(cloud_answer_from_button(0) == 0 && cloud_answer_from_button(1) == 1);
     /* no iCloud account: a status line, never a question */
     atomic_store(&cloud_active, 1);
     cloud_publish_state(CLOUD_STATE_NO_ACCOUNT);
@@ -492,3 +496,19 @@ def test_a_first_launch_never_waits_long_on_icloud():
     is no longer than the notices' own short bound"""
     host_file = ROOT / "port/ios/host/host_cloud_saves.m"
     assert int(probe_source.constant(host_file, "CLOUD_WAIT_EMPTY_SECONDS")) <= 5
+
+
+def test_a_dismissed_two_button_question_never_turns_saves_off():
+    host = ROOT / "port/ios/host/host_cloud_saves.m"
+    text = host.read_text()
+    flags = probe_source.function_in(text, "cloud_default_flags", "host_cloud_saves.m")
+    # two buttons: neither key defaults to the off button; a lone OK still dismisses with either key
+    assert "has_second ? 0 :" in flags
+    ask = probe_source.function_in(text, "cloud_ask", "host_cloud_saves.m")
+    assert "cloud_default_flags(second != NULL)" in ask
+    assert "RETURNKEY_DEFAULT" not in ask and "ESCAPEKEY_DEFAULT" not in ask
+    assert "cloud_answer_from_button(pressed)" in ask
+    # both dialogs that can turn saves off store nothing without an answer
+    notices = probe_source.function_in(text, "cloud_show_notices", "host_cloud_saves.m") \
+        if "cloud_show_notices" in text else text
+    assert "carry_on == CLOUD_NO_ANSWER" in notices
