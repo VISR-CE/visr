@@ -462,6 +462,19 @@ static void test_short_source_and_other_sizes(void)
 				}
 			}
 		}
+		/* an empty file (a Save and Quit cut short) holds nothing to keep: it is replaced without a move
+		   aside, so the saved game already kept as .old stays */
+		begin("an empty saved game file", old);
+		put(target_path, old, 0);
+		put(aside_path, new, 7);
+		CHECK(replace(1, new) == SAVE_WRITER_REPLACED && file_is_image(target_path, new));
+		{
+			size_t size;
+			uint8_t *data = get(aside_path, &size);
+
+			CHECK(data && size == 7 && !memcmp(data, new, size));
+			free(data);
+		}
 		unlink(aside_path);
 	}
 

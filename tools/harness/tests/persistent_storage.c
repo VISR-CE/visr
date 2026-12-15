@@ -129,6 +129,8 @@ static boolean saved_game_persist_write_now(const void *image, long size) {
     char path[300]; FILE *file;
     host_writes++;
     if (!strcmp(fault,"write") || !strcmp(fault,"short") || !strcmp(fault,"seek") || !strcmp(fault,"header_write")) return FALSE;
+    /* (the app ends before the writer's rename: the file is as the preflight left it) */
+    if (!strcmp(fault,"crash")) return FALSE;
     snprintf(path,sizeof(path),"%ssavegame.bin",profile_directory);
     file=fopen(path,"wb"); assert(file); assert(fwrite(image,1,(size_t)size,file)==(size_t)size); fclose(file);
     return TRUE;

@@ -125,7 +125,7 @@ def test_save_quit_preflight_failure_keeps_session(probe, tmp_path, fault):
 
 
 @pytest.mark.parametrize("earlier", [None, b"an earlier set-aside save"])
-@pytest.mark.parametrize("size", [0, 31, SIZE - 1, SIZE + 1])
+@pytest.mark.parametrize("size", [31, SIZE - 1, SIZE + 1])
 def test_save_quit_moves_a_save_of_another_size_aside(probe, tmp_path, size, earlier):
     """Save and Quit keeps a saved game of another layout as savegame.bin.old (one per slot) and saves."""
     path = tmp_path / "savegame.bin"
@@ -140,6 +140,36 @@ def test_save_quit_moves_a_save_of_another_size_aside(probe, tmp_path, size, ear
     assert (tmp_path / "savegame.bin.old").read_bytes() == original
 
 
+# Bug class: a Save and Quit cut short leaves a file that passes for a saved game. Its preflight
+# once created savegame.bin as a full-size file of zeros, which the size check then took as a save;
+# an empty one left there was moved aside over the save already kept as savegame.bin.old.
+@pytest.mark.parametrize("before", [None, b"", b"old incompatible save"])
+def test_save_quit_cut_short_leaves_nothing_that_passes_for_a_save(probe, tmp_path, before):
+    path = tmp_path / "savegame.bin"
+    aside = tmp_path / "savegame.bin.old"
+    kept = b"an earlier set-aside save"
+    if before is not None:
+        path.write_bytes(before)
+    if before != b"old incompatible save":
+        aside.write_bytes(kept)
+    result, _ = run(probe, tmp_path, mode="quit", fault="crash")
+    assert result["ok"] == "0" and result["host_writes"] == "1"
+    assert result["writes"] == "0"
+    assert path.read_bytes() == b""
+    expected_aside = before if before == b"old incompatible save" else kept
+    assert aside.read_bytes() == expected_aside
+    # the next Save and Quit replaces the empty file and keeps what was moved aside
+    result, _ = run(probe, tmp_path, mode="quit")
+    assert result["ok"] == result["host_writes"] == "1"
+    assert path.read_bytes() == b"c" * SIZE
+    assert aside.read_bytes() == expected_aside
+    # and an ordinary open never takes the empty file for a saved game
+    path.write_bytes(b"")
+    result, _ = run(probe, tmp_path)
+    assert result["ok"] == "0"
+    assert path.read_bytes() == b""
+
+
 @pytest.mark.parametrize("exists", [False, True])
 def test_successful_save_quit(probe, tmp_path, exists):
     path = tmp_path / "savegame.bin"
@@ -149,7 +179,7 @@ def test_successful_save_quit(probe, tmp_path, exists):
     assert result["ok"] == result["notes"] == result["reverts"] == result["menus"] == result["host_writes"] == "1"
     assert result["dialogs"] == result["live"] == "0"
     # the game itself writes nothing into the saved game: the host's writer replaces it whole
-    assert result["writes"] == ("0" if exists else "1")
+    assert result["writes"] == "0"
     assert path.read_bytes() == b"c" * SIZE
 
 
