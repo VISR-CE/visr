@@ -69,7 +69,7 @@ def test_host_defaults_on_keeps_explicit_off_and_stays_quiet_without_account(tmp
         "cloud_publish", "cloud_publish_waiting", "cloud_publish_state", "cloud_stop", "host_cloud_saves_enabled",
         "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_request_dropped",
         "cloud_requests_dropped", "host_cloud_saves_sync_allowed",
-        "host_cloud_saves_set_enabled", "host_cloud_saves_status",
+        "host_cloud_saves_set_enabled", "host_cloud_saves_status", "cloud_answer_turns_off",
     ])
     # End where the bookkeeping begins. Reaching it represents cloud startup;
     # the rest of startup needs an account and is covered by the Apple builds.
@@ -113,6 +113,11 @@ int main(void) { @autoreleasepool {
     host_cloud_saves_start("unused", "unused");
     assert(host_cloud_saves_enabled() && startup_calls == !suppressed && started_syncing == !suppressed && !cloud_delete_only);
     assert(![defaults objectForKey:@"cloud_saves"] || [[defaults objectForKey:@"cloud_saves"] boolValue]);
+    /* the registered defaults: the switch and the status line agree (a run that syncs has already published its own status) */
+    assert([[defaults objectForKey:@"cloud_saves"] boolValue] == CLOUD_SAVES_DEFAULT_ON);
+    assert(!suppressed || !strcmp([[defaults objectForKey:@"cloud_saves_status"] UTF8String], "Starts next launch"));
+    /* a question nobody answered turns nothing off; a pressed first button does */
+    assert(!cloud_answer_turns_off(CLOUD_NO_ANSWER) && !cloud_answer_turns_off(1) && cloud_answer_turns_off(0));
     /* no iCloud account: a status line, never a question */
     atomic_store(&cloud_active, 1);
     cloud_publish_state(CLOUD_STATE_NO_ACCOUNT);
@@ -456,12 +461,13 @@ def test_every_place_that_states_the_cloud_saves_default_agrees():
     registered default, the Settings.bundle switch and the menu's DEFAULTS reset; all of them say on"""
     from tools import settings_bundle
 
+    header = ROOT / "port/runtime/cloud_saves.h"
+    registered_default = probe_source.constant(header, "CLOUD_SAVES_DEFAULT_ON")
     host_file = ROOT / "port/ios/host/host_cloud_saves.m"
-    host = (probe_source.function(host_file, "host_cloud_saves_enabled")
-            + probe_source.function(host_file, "host_cloud_saves_start"))
-    fallback = re.search(r'objectForKey:@"cloud_saves"\];\s*return value \? \[value boolValue\] : (\d+);', host)
-    registered = re.search(r'registerDefaults:@.*?@"cloud_saves": @(YES|NO)', host, re.DOTALL)
-    assert fallback and registered, "host_cloud_saves.m no longer states the default where this test looks"
+    # the host states the default only through the shared constant
+    fallback = probe_source.function(host_file, "host_cloud_saves_enabled")
+    registered = probe_source.function(host_file, "host_cloud_saves_start")
+    assert "CLOUD_SAVES_DEFAULT_ON" in fallback and "CLOUD_SAVES_DEFAULT_ON" in registered
 
     switch = next(row for row in settings_bundle.CLOUD_ROWS if row.get("Key") == "cloud_saves")
 
@@ -474,9 +480,15 @@ def test_every_place_that_states_the_cloud_saves_default_agrees():
     assert len(menu_default) == 1
 
     defaults = {
-        "host fallback": bool(int(fallback.group(1))),
-        "registered default": registered.group(1) == "YES",
+        "host fallback and registered default": bool(int(registered_default)),
         "Settings.bundle": switch["DefaultValue"] is True,
         "menu DEFAULTS": menu_default.pop(),
     }
     assert set(defaults.values()) == {True}, defaults
+
+
+def test_a_first_launch_never_waits_long_on_icloud():
+    """a device with no local saves starts with local saves and takes iCloud's at a later launch: the wait
+    is no longer than the notices' own short bound"""
+    host_file = ROOT / "port/ios/host/host_cloud_saves.m"
+    assert int(probe_source.constant(host_file, "CLOUD_WAIT_EMPTY_SECONDS")) <= 5
