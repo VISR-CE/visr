@@ -88,6 +88,30 @@ static void profile_frame_rate(void) {
     assert(!host_frame_rate_unlimited());
     host_frame_rate_scene(0);
 }
+/* Class: an explicit per-run frame rate (a benchmark case's cap) wins over every rate the profile or workload derives
+   (scene class, workload). Without the override the lower scene rate would hold the run under its cap. */
+static void explicit_frame_rate_wins(void) {
+    fake_display = 120.0; fake_limited = 0;
+    low_power_update(0);
+    host_frame_rate_override(0);
+    host_frame_rate_scene(30);
+    assert(host_frame_rate_target() == 30 && !host_frame_rate_overridden());
+    host_frame_rate_override(60);
+    assert(host_frame_rate_overridden() && host_frame_rate_target() == 60);
+    /* a cap at the display's own rate is the display's pace, not the scene's 30 */
+    host_frame_rate_override(120);
+    assert(host_frame_rate_overridden() && host_frame_rate_target() == 0);
+    host_frame_rate_scene(60);
+    host_frame_rate_override(30);
+    assert(host_frame_rate_target() == 30);
+    /* clearing the override returns to the scene rate */
+    host_frame_rate_override(0);
+    assert(!host_frame_rate_overridden() && host_frame_rate_target() == 60);
+    host_frame_rate_scene(0);
+    assert(host_frame_rate_target() == 0);
+    fake_display = 60.0; fake_limited = 1;
+    low_power_update(1);
+}
 /* The dispatch's own frame rate under Low Power Mode notices: halved between frames, menus at the display's pace,
    restored when it turns off. */
 static void low_power_frame_rate(void) {
@@ -123,6 +147,7 @@ static void low_power_frame_rate(void) {
     assert(host_frame_rate_target() == 30);
     host_frame_rate_override(0);
     assert(host_frame_rate_target() == 60);
+    explicit_frame_rate_wins();
     fake_display = 120.0;
     notice(0);
     low_power_frame();

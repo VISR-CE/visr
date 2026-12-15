@@ -882,6 +882,8 @@ __attribute__((weak)) double host_frame_rate_limit(void)
 { fprintf(stderr, "host_stubs: probe called host_frame_rate_limit without defining it\n"); abort(); }
 __attribute__((weak)) int host_frame_rate_low_power(void)
 { fprintf(stderr, "host_stubs: probe called host_frame_rate_low_power without defining it\n"); abort(); }
+__attribute__((weak)) int host_frame_rate_overridden(void)
+{ fprintf(stderr, "host_stubs: probe called host_frame_rate_overridden without defining it\n"); abort(); }
 __attribute__((weak)) void host_frame_rate_override(double rate)
 { }
 __attribute__((weak)) void host_frame_rate_profile(int rate)
