@@ -1195,6 +1195,12 @@ static float rate_for_rung(float screen)
 	return screen;
 }
 
+/* Pins the display link to one rate (min = max = preferred). */
+static void pin_link_rate(CADisplayLink *link, float rate)
+{
+	link.preferredFrameRateRange = CAFrameRateRangeMake(rate, rate, rate);
+}
+
 @implementation TurnWarpClock
 - (void)refresh:(CADisplayLink *)link
 {
@@ -1220,7 +1226,7 @@ static float rate_for_rung(float screen)
 		if (screen_rate > 0.0f && rate_for_rung(screen_rate) != link_rate)
 		{
 			link_rate = rate_for_rung(screen_rate);
-			link.preferredFrameRateRange = CAFrameRateRangeMake(link_rate, link_rate, link_rate);
+			pin_link_rate(link, link_rate);
 		}
 		os_unfair_lock_lock(&lock);
 		stick_sample(now, sticks);
@@ -1350,7 +1356,7 @@ static void start(CAMetalLayer *layer)
 		host_logf(HOST_LOG_INFO, "turn warp: the display refreshes at up to %.0f Hz", screen_rate);
 		thread = [[NSThread alloc] initWithBlock:^{
 			link_rate = rate_for_rung(screen_rate);
-			link.preferredFrameRateRange = CAFrameRateRangeMake(link_rate, link_rate, link_rate);
+			pin_link_rate(link, link_rate);
 			[link addToRunLoop:NSRunLoop.currentRunLoop forMode:NSRunLoopCommonModes];
 			while (true)
 				@autoreleasepool { [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.distantFuture]; }
