@@ -55,5 +55,5 @@ def test_coop_player_count_counts_only_present_players(tmp_path):
     production = function(source, 'coop_player_present') + function(source, 'coop_player_count')
     src, binary = tmp_path / 'count.c', tmp_path / 'count'
     src.write_text(HARNESS + production + CHECKS)
-    cc.build([src], output=binary, std='gnu99', relaxed=['unused-but-set-variable'], port_stubs=True)
+    cc.build([src], output=binary, std='gnu99', relaxed=['unused-but-set-variable', 'unused-function'], port_stubs=True)
     subprocess.run([str(binary)], check=True)
