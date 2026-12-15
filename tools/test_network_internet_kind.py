@@ -5,7 +5,7 @@ records follow the permitted format description, independent of listing_make.
 """
 from pathlib import Path
 import subprocess
-from probekit import cc
+from probekit import cc, source
 from test_network_discovery import function
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,11 +46,15 @@ def test_enemy_vehicle_entry_label_and_join_state_have_one_source():
     """Bug class: text and state a join depends on copied beside their owner. The listed-game label comes from the
     shared table (no literal in the menu), and the refusal statics reset when a join starts and when the client is
     disposed, so a refusal never reads the previous host's flags."""
-    source = (ROOT / "port/linux/game/menu_functions.c").read_text()
-    assert 'L"Needs Enemy Vehicle Entry"' not in source and '"Needs Enemy Vehicle Entry"' not in source
-    assert "HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL" in source
-    client = (ROOT / "source/networking/network_client_manager.c").read_text()
-    assert "static boolean network_game_client_join_advertised = FALSE;" in client
-    assert client.count("network_game_join_features_reset();") == 2
+    menu = ROOT / "port/linux/game/menu_functions.c"
+    source.assert_reaches(menu, "direct_link_step", "HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL")
+    assert not source.reach_contains(menu, "direct_link_step", "Needs Enemy Vehicle Entry")
+    client_path = ROOT / "source/networking/network_client_manager.c"
+    client = client_path.read_text()
     initiate = function(client, "boolean network_game_client_initiate_join_game(")
-    assert initiate.index("network_game_join_features_reset();") < initiate.index("network_game_client_join_advertised = advertised;")
+    assert source.calls_in_order(initiate, "network_game_join_features_reset();",
+                                 "network_game_client_join_advertised = advertised;")
+    for name in ("network_game_client_dispose", "network_game_client_initiate_join_game"):
+        source.assert_reaches(client_path, name, "network_game_join_features_reset(", depth=1)
+    reset = function(client, "static void network_game_join_features_reset(")
+    assert source.calls_in_order(reset, "network_game_client_join_advertised = FALSE;", "network_game_client_join_flags = 0;")
