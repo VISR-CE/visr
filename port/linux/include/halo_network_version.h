@@ -193,6 +193,14 @@ static inline int halo_network_version_has_join_version_field(unsigned version)
 	return version >= HALO_NETWORK_VERSION_SHARED_CONTRACT;
 }
 
+/* whether a host of the version may carry the Delta handshake tag in its
+advertisement: 42 and later hosts refuse a Delta client's join, so tagging
+them would invite a connection that is then refused */
+static inline int halo_network_version_advertises_delta_tag(unsigned version)
+{
+	return version < HALO_NETWORK_VERSION_SHARED_CONTRACT;
+}
+
 /* whether the settings record carries the two 32-byte map digests */
 static inline int halo_network_version_has_settings_digests(unsigned version)
 {

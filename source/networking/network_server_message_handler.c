@@ -1771,8 +1771,10 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			/* port: VISR hosts only ordinary modes; version 37 carries
 			the kind at payload offset 93 (wire offset 96). */
 			advertisement.reserved[HALO_PORT_ADVERTISED_KIND_OFFSET] = 0;
-			/* port: an unavailable side port must not advertise a handshake. */
-			if (delta_peer_host_open())
+			/* port: an unavailable side port must not advertise a handshake, and
+			a host on network 42 or later refuses Delta clients (no Delta tag). */
+			if (delta_peer_host_open() &&
+				halo_network_version_advertises_delta_tag(network_game_host_version()))
 				delta_advertise(advertisement.reserved);
 			advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] =
 				HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG;
