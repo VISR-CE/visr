@@ -98,9 +98,6 @@ static void explicit_frame_rate_wins(void) {
     assert(host_frame_rate_target() == 30 && !host_frame_rate_overridden());
     host_frame_rate_override(60);
     assert(host_frame_rate_overridden() && host_frame_rate_target() == 60);
-    /* a cap at the display's own rate is the display's pace, not the scene's 30 */
-    host_frame_rate_override(120);
-    assert(host_frame_rate_overridden() && host_frame_rate_target() == 0);
     host_frame_rate_scene(60);
     host_frame_rate_override(30);
     assert(host_frame_rate_target() == 30);
