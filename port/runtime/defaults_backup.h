@@ -7,8 +7,8 @@ back any of them the system removed. An existing file is never replaced: the arc
 
 The archive has a byte budget. Files are taken in priority order (settings, then profiles, then game types; the
 newest first within each kind), whole units at a time: a profile's or a game type's folder goes in complete or not at
-all. A unit past the budget is left out and logged. Campaign saved games (savegame.bin, tens of megabytes) and the
-built-in profiles are never taken. */
+all. A unit past the budget is left out and logged. Campaign saved games (savegame.bin, tens of megabytes) are never taken.
+Built-in profiles are not special-cased: any profile folder in the data folder is a unit like the rest. */
 #ifndef DEFAULTS_BACKUP_H
 #define DEFAULTS_BACKUP_H
 
