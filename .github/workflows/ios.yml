@@ -113,13 +113,28 @@ jobs:
           fi
           if ! prior=$(gh api --method GET "repos/$REPO/actions/runs" \
               --field head_sha="$SHA" --field status=success --field per_page=100 \
-              --jq ".workflow_runs[] | select(.workflow_id == $workflow_id and .id != $RUN_ID and .conclusion == \"success\") | .html_url" ); then
+              --jq ".workflow_runs[] | select(.workflow_id == $workflow_id and .id != $RUN_ID and .conclusion == \"success\") | \"\\(.id) \\(.html_url)\"" ); then
             echo "::warning::Could not list earlier runs; building."
             exit 0
           fi
-          url=$(printf '%s\n' "$prior" | sed -n 1p)
+          # A successful run proves nothing on its own: a draft pull request's run
+          # skips `apple` and still concludes success. Only a run whose `apple` job
+          # itself succeeded counts.
+          url=
+          while read -r id run_url; do
+            [ -n "$id" ] || continue
+            if ! apple=$(gh api "repos/$REPO/actions/runs/$id/jobs" --field per_page=100 --method GET \
+                --jq '.jobs[] | select(.name == "apple") | .conclusion'); then
+              echo "::warning::Could not read the jobs of run $id; building."
+              exit 0
+            fi
+            if [ "$apple" = "success" ]; then
+              url=$run_url
+              break
+            fi
+          done <<< "$prior"
           if [ -z "$url" ]; then
-            echo "No earlier successful iOS run of $SHA; building."
+            echo "No earlier run of $SHA whose apple job succeeded; building."
             exit 0
           fi
           echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -129,7 +144,9 @@ jobs:
 
   apple:
     needs: dedupe
+    # !cancelled(): if `dedupe` itself fails, build rather than skip.
     if: >-
+      !cancelled() &&
       needs.dedupe.outputs.skip != 'true' &&
       (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-26
