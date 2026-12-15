@@ -87,6 +87,8 @@ def test_shader_summary_pins_exact_disclosure_and_legacy_text():
 
 def test_shader_evidence_cannot_silently_differ_from_policy():
     pins = {name: "value" for name in ("guest_sha256", "guest_compiler_version", "guest_profile_sha256", "host_profile_sha256")}
+    # iCloud saves default to on in a policy, so the evidence states them to isolate the shader-upload check
+    pins["cloud_saves"] = "on"
     with pytest.raises(ValueError, match="shader-upload"):
         validation.compare_evidence(pins, {**pins, "shader_upload": "on"})
     validation.compare_evidence({**pins, "shader_upload": "on"}, {**pins, "shader_upload": "on"})
