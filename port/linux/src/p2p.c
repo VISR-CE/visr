@@ -132,7 +132,10 @@ enum
 	JOIN_TIMEOUT = 90000,
 	/* how long leaving a game lost while away keeps its host for the
 	rejoin (network_away.c's REJOIN_SECONDS, and a margin) */
-	REJOIN_KEEP_MILLISECONDS = 70000,
+	REJOIN_KEEP_MILLISECONDS = P2P_REJOIN_KEEP_MILLISECONDS,
+	/* how long after a join code found its game the host stays reached for
+	the menus to take the join over (they poll p2p_join_code_status) */
+	CODE_REACHED_KEEP_MILLISECONDS = 15000,
 	/* how long a join code is looked for at the brokers before the player
 	is told no game has it (a retained record comes when subscribed) */
 	CODE_TIMEOUT = 20000,
@@ -405,6 +408,8 @@ static struct
 	unsigned char code_join_key[P2P_PASSWORD_KEY_SIZE];
 	unsigned long code_join_time;
 	int code_join_status;
+	/* when the code found its game (the REACHED window) */
+	unsigned long code_found_time;
 	/* the game's players and its most (p2p_set_game_player_counts; 0: not
 	said, and the machines the tunnel reaches are shown), and what Discord
 	was told */
@@ -3134,16 +3139,43 @@ int p2p_peer_away(unsigned long address)
 	return away;
 }
 
+/* under p2p_lock: the rejoin's hold on its host lapses (each tick, so that
+asking whether a join is under way changes nothing) */
+static void update_rejoin_kept(void)
+{
+	if (p2p.rejoin_kept && elapsed(p2p.rejoin_kept_time, REJOIN_KEEP_MILLISECONDS))
+		p2p.rejoin_kept = 0;
+}
+
+/* under p2p_lock: whether an internet join is under way: its code looked up,
+the join asked for or reaching its host, a lost game about to be joined
+again, or (the window between the code finding its game and the menus
+taking the join over) the code's game found a moment ago. The one answer for
+leaving a game (join_in_progress) and for the menus (p2p_join_under_way) */
+static int join_under_way(void)
+{
+	int found = p2p.code_join_status == P2P_CODE_FOUND && !elapsed(p2p.code_found_time, CODE_REACHED_KEEP_MILLISECONDS);
+
+	return p2p.code_looking || p2p.join_requested || p2p.joining || p2p.rejoin_kept || found;
+}
+
 /* under p2p_lock: whether the peer is the host of an internet join still
-under way (requested, reaching, or about to be joined again), which leaving
-a game does not drop */
+under way, which leaving a game does not drop */
 static int join_in_progress(const struct peer *peer)
 {
 	if (memcmp(peer->identifier, p2p.join_host, P2P_IDENTIFIER_SIZE))
 		return 0;
-	if (p2p.rejoin_kept && elapsed(p2p.rejoin_kept_time, REJOIN_KEEP_MILLISECONDS))
-		p2p.rejoin_kept = 0;
-	return p2p.join_requested || p2p.joining || p2p.rejoin_kept;
+	return join_under_way();
+}
+
+int p2p_join_under_way(void)
+{
+	int under_way;
+
+	pthread_mutex_lock(&p2p_lock);
+	under_way = join_under_way();
+	pthread_mutex_unlock(&p2p_lock);
+	return under_way;
 }
 
 /* under p2p_lock: drops a host peer this machine joined (says bye), and
@@ -3156,6 +3188,8 @@ static void leave_peer(struct peer *peer)
 	drop_peer(peer, "left the game");
 }
 
+/* (every is_host && is_player peer goes with the game left: fine while one
+game runs at a time) */
 int p2p_leave_host(unsigned long address)
 {
 	struct peer *peer;
@@ -3298,6 +3332,7 @@ void p2p_code_heard(const unsigned char *payload, int size)
 		return;
 	p2p.code_looking = 0;
 	p2p.code_join_status = P2P_CODE_FOUND;
+	p2p.code_found_time = p2p_now();
 	p2p_signal_code_join(NULL);
 	p2p_hex(bytes, P2P_KEY_HASH_SIZE + P2P_TOKEN_SIZE, text);
 	snprintf(link, sizeof(link), "halo://join/%s", text);
@@ -4237,6 +4272,7 @@ static void *p2p_thread(void *unused)
 		}
 		update_joining();
 		update_code_joining();
+		update_rejoin_kept();
 		update_answering();
 		update_reaching();
 		update_servers();

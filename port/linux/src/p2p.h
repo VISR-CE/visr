@@ -188,6 +188,10 @@ so are this machine's own joiners (it hosts them). p2p_leave_games does the
 same for every host peer, for the main menu (keep_join_host: an internet
 join the menus are still showing); it returns how many it dropped */
 int p2p_leave_host(unsigned long address);
+/* whether an internet join is under way (a code looked up or just found, the
+join asked for or reaching its host, a lost game about to be joined again):
+the menus show it, and leaving a game keeps its host */
+int p2p_join_under_way(void);
 int p2p_leave_games(int keep_join_host);
 
 /* the hosted game's players and the most it takes, which Discord shows

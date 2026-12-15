@@ -6169,10 +6169,7 @@ a browser JOIN GAME): the host it joins keeps its tunnel when the other games
 the player left close theirs */
 boolean menu_internet_join_waiting(void)
 {
-	int code_status = p2p_join_code_status();
-
-	return multiplayer.invite_pending || multiplayer.invite_jump || lobby_browser.joining ||
-		code_status == P2P_CODE_LOOKING || code_status == P2P_CODE_FOUND || code_status == P2P_CODE_REACHED;
+	return multiplayer.invite_pending || multiplayer.invite_jump || lobby_browser.joining || p2p_join_under_way();
 }
 
 /* Why a listing cannot be joined (the one answer the JOIN GAME action, the detail panel's line, the dialog a

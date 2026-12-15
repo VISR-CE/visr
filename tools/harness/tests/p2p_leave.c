@@ -36,7 +36,18 @@ static struct
 	unsigned char join_token[P2P_TOKEN_SIZE];
 	int rejoin_kept;
 	unsigned long rejoin_kept_time;
+	int code_looking;
+	int code_join_status;
+	unsigned long code_found_time;
 } p2p;
+
+enum
+{
+	P2P_CODE_LOOKING = 1,
+	P2P_CODE_FOUND,
+	P2P_CODE_NOT_FOUND,
+	P2P_CODE_REACHED
+};
 
 typedef int fake_mutex;
 static fake_mutex p2p_lock;
@@ -237,8 +248,29 @@ static void case_join_kept(void)
 	fake_clock += REJOIN_KEEP_MILLISECONDS - 1;
 	CHECK(p2p_leave_host(tunnel_address(1)) == 0 && peer_at(1), "the host of a rejoin was dropped");
 	fake_clock += 1;
+	update_rejoin_kept(); /* the tick expires the hold */
 	CHECK(p2p_leave_host(tunnel_address(1)) == 1 && !peer_at(1), "a lapsed rejoin kept its host");
 	CHECK(!listed(HOST), "SYSTEM LINK lists the game after the rejoin lapsed");
+}
+
+static void case_code_reached(void)
+{
+	/* the window after a join code found its game, before the menus have asked for the join (join_requested is
+	still clear): leaving the game (the dispose path) or the main menu keeps the host */
+	world();
+	p2p.code_join_status = P2P_CODE_FOUND;
+	p2p.code_found_time = fake_clock;
+	fake_clock += CODE_REACHED_KEEP_MILLISECONDS - 1;
+	CHECK(p2p_leave_host(tunnel_address(1)) == 0 && peer_at(1), "the host of a reached code was dropped");
+	CHECK(p2p_leave_games(FALSE) == 2 && peer_at(1), "the main menu dropped the host of a reached code");
+	/* the window ends: a code join no menu took over closes with the game left */
+	fake_clock += 1;
+	CHECK(p2p_leave_host(tunnel_address(1)) == 1 && !peer_at(1), "a lapsed code window kept its host");
+	CHECK(!listed(HOST), "SYSTEM LINK lists the game after the code window lapsed");
+	/* a code still being looked up keeps it too */
+	world();
+	p2p.code_looking = TRUE;
+	CHECK(p2p_leave_host(tunnel_address(1)) == 0 && peer_at(1), "the host of a code being looked up was dropped");
 }
 
 int main(int count, char **arguments)
@@ -251,6 +283,8 @@ int main(int count, char **arguments)
 		case_leave_games();
 	else CASE("join-kept")
 		case_join_kept();
+	else CASE("code-reached")
+		case_code_reached();
 	else
 	{
 		fprintf(stderr, "unknown case %s\n", case_name);

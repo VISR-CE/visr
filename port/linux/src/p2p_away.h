@@ -15,6 +15,12 @@ checks it without the tunnel.
 #define P2P_AWAY_PACKET_SIZE 3
 #define P2P_AWAY_MAXIMUM_SECONDS 65535
 
+/* how long a rejoin looks for a game lost while away (network_away.c), and
+how long leaving a game keeps the host for that rejoin (the seconds, and a
+margin) */
+#define P2P_REJOIN_SECONDS 60
+#define P2P_REJOIN_KEEP_MILLISECONDS ((P2P_REJOIN_SECONDS + 10) * 1000)
+
 /* the seconds asked for, as the packet carries them: at least 1 and at most
 what two bytes hold */
 static inline long p2p_away_clamp_grace(long grace)
