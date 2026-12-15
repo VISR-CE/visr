@@ -106,7 +106,7 @@ def purge_and_restore(probe, tmp_path):
 
 def test_a_purge_brings_every_file_back_byte_for_byte_with_its_time(probe, tmp_path):
     root, files, before, restored = purge_and_restore(probe, tmp_path)
-    assert restored == {"files": len(files), "status": 0}
+    assert restored == {"files": len(files), "failed": 0, "status": 0}
     assert snapshot(root, files) == before
     # the checkpoint is not backed up, nor a folder that holds only it
     assert not (root / UDATA / "0005").exists()
@@ -127,7 +127,7 @@ def test_a_restore_never_replaces_a_file_that_is_there(probe, tmp_path):
     write(root, "config.toml", newer, 1_900_000_000_000_000_000)
     (root / UDATA / "0002" / "blam.sav").unlink()
     restored, _ = run(probe, root, "restore", store)
-    assert restored == {"files": 1, "status": 0}
+    assert restored == {"files": 1, "failed": 0, "status": 0}
     assert (root / "config.toml").read_bytes() == newer
     assert (root / UDATA / "0002" / "blam.sav").exists()
 
@@ -178,12 +178,12 @@ def test_a_damaged_archive_writes_nothing_outside_the_folder(probe, tmp_path, na
     store.write_bytes(b"VISRBAK1" + struct.pack("<IH", 1, len(encoded)) + encoded
                       + struct.pack("<qII", 0, 0, 3) + b"bad")
     restored, log = run(probe, root, "restore", store)
-    assert restored == {"files": 0, "status": -1} and "damaged" in log
+    assert restored == {"files": 0, "failed": 0, "status": -1} and "damaged" in log
     assert not (tmp_path / "outside").exists() and not Path("/absolute").exists()
 
 
 def test_a_missing_backup_restores_nothing(probe, tmp_path):
-    assert run(probe, tmp_path / "Halo", "restore", tmp_path / "none.bin")[0] == {"files": 0, "status": 0}
+    assert run(probe, tmp_path / "Halo", "restore", tmp_path / "none.bin")[0] == {"files": 0, "failed": 0, "status": 0}
 
 
 def test_the_budget_sits_under_the_tvos_limit_and_the_host_uses_it(probe, tmp_path):
@@ -194,3 +194,47 @@ def test_the_budget_sits_under_the_tvos_limit_and_the_host_uses_it(probe, tmp_pa
     # the restore runs before anything reads config.toml
     main = probe_source.body(SOURCE_ROOT / "port/ios/host/host_main.m", "main")
     assert probe_source.calls_in_order(main, "host_defaults_backup_restore(", "host_config_string(")
+
+
+def test_a_purge_while_suspended_never_replaces_the_stored_archive(probe, tmp_path):
+    """Bug class: a backup pass after the system purged the folder overwrites the only copy with an empty one."""
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    files = player_files(root)
+    assert run(probe, root, "save", store, 393216)[0]["stored"] == 1
+    good = store.read_bytes()
+    shutil.rmtree(root)
+    saved, _ = run(probe, root, "save", store, 393216)
+    assert saved["status"] == 0 and saved["stored"] == 0 and saved["kept"] == 1
+    assert store.read_bytes() == good
+    # a few stray files with no config.toml are still a purge
+    write(root, "save/z/lastprof.txt", b"x", 1_765_000_000_000_000_000)
+    saved, _ = run(probe, root, "save", store, 393216)
+    assert saved["stored"] == 0 and saved["kept"] == 1 and store.read_bytes() == good
+    restored, _ = run(probe, root, "restore", store)
+    assert restored["status"] == 0 and (root / "config.toml").read_bytes() == files["config.toml"]
+
+
+def test_a_player_deleting_a_profile_still_updates_the_archive(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root)
+    run(probe, root, "save", store, 393216)
+    before = store.read_bytes()
+    shutil.rmtree(root / UDATA / "0001")
+    saved, _ = run(probe, root, "save", store, 393216)
+    assert saved["stored"] == 1 and saved["kept"] == 0 and store.read_bytes() != before
+
+
+def test_a_failed_put_back_is_a_status_not_a_log_phrase(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    files = player_files(root)
+    run(probe, root, "save", store, 393216)
+    shutil.rmtree(root)
+    (root / "save").mkdir(parents=True)
+    (root / "save").chmod(0o500)  # the folder every save file goes under cannot be written
+    try:
+        restored, _ = run(probe, root, "restore", store)
+    finally:
+        (root / "save").chmod(0o700)
+    assert restored["status"] == -1 and restored["failed"] >= 1 and restored["files"] < len(files)
+    host = (SOURCE_ROOT / HOST).read_text()
+    assert "strstr" not in host and "backup_write_failed" not in host and "summary.failed" in host
