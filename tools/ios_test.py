@@ -601,6 +601,9 @@ probe('turn-warp-look-probe', ['port/ios/tests/turn_warp_look_probe.c'],
 # most once a second, and cadence returns after one
 probe('turn-warp-pacing-probe', ['port/ios/tests/turn_warp_pacing_probe.c'],
     includes=['port/linux/src'], sanitize=True, options=['-O2'])
+# ...its fallback ladder steps down one rung per run of over-budget windows, never back up, and stops at half rate
+probe('turn-warp-ladder-probe', ['port/ios/tests/turn_warp_ladder_probe.c'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # ...and the presenter composes every frame handed to it by one rule: nothing but turn_warp_present_composed
 # decides it (a second rule there once showed the mouse's frames unturned)
 _presenter = 'port/ios/host/host_turn_warp.m'

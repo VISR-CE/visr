@@ -783,6 +783,11 @@ static const struct config_setting config_settings[] =
 	{ "debug.turn_warp_mesh", _config_integer, "-1", "HALO_TURN_WARP_MESH_DEBUG", _environment_value, _platform_ios,
 		"With display.turn_warp: 0, 8 or 16 in place of the device profile's\n"
 		"display.turn_warp_mesh. Negative uses the profile's." },
+	{ "debug.turn_warp_rung", _config_integer, "0", "HALO_TURN_WARP_RUNG_DEBUG", _environment_value, _platform_ios,
+		"With display.turn_warp: the fallback ladder's starting rung: 0 (default)\n"
+		"the full re-aim, 1 rotation only, 2 rotation only at half the display's\n"
+		"rate. The ladder steps down from it when the re-aim's GPU time stays over\n"
+		"half a refresh, and never back up." },
 	{ "debug.turn_warp_overscan", _config_real, "0.0", "HALO_TURN_WARP_OVERSCAN_DEBUG", _environment_value, _platform_ios,
 		"With display.turn_warp: the drawn view's size against the shown one's,\n"
 		"from 1.0 to 4.0, for the margin a turn reveals; 0.0 uses the built-in\n"

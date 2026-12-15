@@ -2058,6 +2058,16 @@
             "apple"
           ]
         },
+        "turn_warp_rung": {
+          "type": "integer",
+          "default": 0,
+          "description": "With display.turn_warp: the fallback ladder's starting rung: 0 (default) the full re-aim, 1 rotation only, 2 rotation only at half the display's rate. The ladder steps down from it when the re-aim's GPU time stays over half a refresh, and never back up.",
+          "x-environment": "HALO_TURN_WARP_RUNG_DEBUG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "turn_warp_overscan": {
           "type": "number",
           "default": 0.0,

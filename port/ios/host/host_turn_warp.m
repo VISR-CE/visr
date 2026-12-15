@@ -59,6 +59,7 @@ void host_turn_warp_label(char *text, size_t size) { if (size) text[0] = 0; }
 #include "turn_warp_encode.h"
 #include "turn_warp.h"
 #include "turn_warp_pacing.h"
+#include "turn_warp_ladder.h"
 #include "host_config.h"
 #include "metal_compile_calls.h"
 #include "presenter_prepare.h"
@@ -125,6 +126,11 @@ static struct turn_warp_pacing pacing = TURN_WARP_PACING_INITIAL;
 
 /* the display-link thread's: set at the start before that thread starts, then only by its refreshes */
 static float screen_rate;
+/* the rate asked of the link: the display's, or half of it on the ladder's last rung */
+static float link_rate;
+/* the fallback ladder (turn_warp_ladder.h): the display-link thread's after the start; the rung is read by the re-aim */
+static struct turn_warp_ladder ladder;
+static _Atomic int ladder_rung;
 
 /* the draw thread's, until the submit */
 static id<MTLTexture> scene_source, depth_source;
@@ -183,6 +189,11 @@ int host_turn_warp_active(void)
 			if (cell < 0) cell = (int)host_config_real("display.turn_warp_mesh", 0.0);
 
 			mesh_cell = cell == 8 || cell == 16 ? (unsigned)cell : 0;
+			/* debug.turn_warp_rung: where the fallback ladder starts */
+			ladder = turn_warp_ladder_start((int)host_config_real("debug.turn_warp_rung", 0.0));
+			atomic_store(&ladder_rung, (int)ladder.rung);
+			if (ladder.rung != TURN_WARP_LADDER_FULL)
+				host_logf(HOST_LOG_INFO, "turn warp: the fallback ladder starts at %s", turn_warp_ladder_name(ladder.rung));
 			if (mesh_cell)
 				host_logf(HOST_LOG_INFO, "turn warp: on, a mesh of %u px cells", mesh_cell);
 			else
@@ -1021,7 +1032,9 @@ static void present(CADisplayLink *link, double sampled)
 			reaims = jumps = 0;
 		}
 	}
-	parameters.moved = parameters.reaim && moved > 1e-5 && moved < 0.75;
+	/* below the ladder's top rung the re-aim turns the picture only (no mesh, no move) */
+	parameters.moved = parameters.reaim && moved > 1e-5 && moved < 0.75 &&
+		atomic_load(&ladder_rung) == TURN_WARP_LADDER_FULL;
 	/* debug.turn_warp_yaw_log: every refresh's shown facing beside the game's, for a release, a zoom, a change of input:
 	seconds, the frame, the game's yaw and pitch for it, what it was drawn ahead by, the re-aim's turn, the yaw shown, the
 	stick's rate, the tangents (the zoom), which input looks, and the place moved (all degrees) */
@@ -1162,6 +1175,14 @@ static CADisplayLink *display_link(id target, SEL selector)
 - (void)refresh:(CADisplayLink *)link;
 @end
 
+/* the rate to ask of the link for the ladder's rung: the display's, or half of it (not under the game's 30) */
+static float rate_for_rung(float screen)
+{
+	if (atomic_load(&ladder_rung) == TURN_WARP_LADDER_HALF_RATE)
+		return fmaxf(screen * 0.5f, 30.0f);
+	return screen;
+}
+
 @implementation TurnWarpClock
 - (void)refresh:(CADisplayLink *)link
 {
@@ -1182,8 +1203,12 @@ static CADisplayLink *display_link(id target, SEL selector)
 		if (screen > 0.0f && screen != screen_rate)
 		{
 			screen_rate = screen;
-			link.preferredFrameRateRange = CAFrameRateRangeMake(screen, screen, screen);
 			host_logf(HOST_LOG_INFO, "turn warp: the display refreshes at up to %.0f Hz", screen);
+		}
+		if (screen_rate > 0.0f && rate_for_rung(screen_rate) != link_rate)
+		{
+			link_rate = rate_for_rung(screen_rate);
+			link.preferredFrameRateRange = CAFrameRateRangeMake(link_rate, link_rate, link_rate);
 		}
 		os_unfair_lock_lock(&lock);
 		stick_sample(now, sticks);
@@ -1254,6 +1279,14 @@ static CADisplayLink *display_link(id target, SEL selector)
 				taken.game_gpu_frames ? taken.game_gpu_time / taken.game_gpu_frames * 1000.0 : 0.0, taken.game_gpu_frames,
 				taken.stick_held, taken.mouse_pixels, taken.game_stick_turn * 57.29578, taken.game_mouse_turn * 57.29578,
 				unshown, backoff_seconds);
+		/* the fallback ladder: a run of windows whose re-aim GPU is over half a refresh steps down one rung, never back */
+		if (log && turn_warp_ladder_window(&ladder, taken.gpu, taken.presents, refresh_period))
+		{
+			atomic_store(&ladder_rung, (int)ladder.rung);
+			host_logf(HOST_LOG_INFO, "turn warp: the re-aim's GPU took %.2f ms a present against a %.2f ms refresh; "
+				"falling back to %s", taken.gpu / taken.presents * 1000.0, refresh_period * 1000.0,
+				turn_warp_ladder_name(ladder.rung));
+		}
 		present(link, now);
 	}
 }
@@ -1291,7 +1324,8 @@ static void start(CAMetalLayer *layer)
 		if (screen_rate < 60.0f) screen_rate = 60.0f;
 		host_logf(HOST_LOG_INFO, "turn warp: the display refreshes at up to %.0f Hz", screen_rate);
 		thread = [[NSThread alloc] initWithBlock:^{
-			link.preferredFrameRateRange = CAFrameRateRangeMake(screen_rate, screen_rate, screen_rate);
+			link_rate = rate_for_rung(screen_rate);
+			link.preferredFrameRateRange = CAFrameRateRangeMake(link_rate, link_rate, link_rate);
 			[link addToRunLoop:NSRunLoop.currentRunLoop forMode:NSRunLoopCommonModes];
 			while (true)
 				@autoreleasepool { [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.distantFuture]; }

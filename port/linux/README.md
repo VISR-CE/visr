@@ -320,6 +320,7 @@ Apple Vision Pro's file.
 | `debug.aim_trace` | boolean | `false` | apple | `HALO_AIM_TRACE` | Controller aim: log a line every drawn frame while a hand aims, with the sightline's and the first-person gun's yaw and pitch, the reticle's distance, the action's blend and gate and the magnification. |
 | `debug.aim_loss_grace` | number | `-1.0` | apple | `HALO_AIM_LOSS_GRACE_DEBUG` | Tuning input.aim_loss_grace live: from 0.0 up, the seconds of lost hand tracking that hold the last aim, in place of the device profile's. |
 | `debug.turn_warp_mesh` | integer | `-1` | apple | `HALO_TURN_WARP_MESH_DEBUG` | With display.turn_warp: 0, 8 or 16 in place of the device profile's display.turn_warp_mesh. |
+| `debug.turn_warp_rung` | integer | `0` | apple | `HALO_TURN_WARP_RUNG_DEBUG` | With display.turn_warp: the fallback ladder's starting rung: 0 (default) the full re-aim, 1 rotation only, 2 rotation only at half the display's rate. |
 | `debug.turn_warp_overscan` | number | `0.0` | apple | `HALO_TURN_WARP_OVERSCAN_DEBUG` | With display.turn_warp: the drawn view's size against the shown one's, from 1.0 to 4.0, for the margin a turn reveals; 0.0 uses the built-in size. |
 | `debug.turn_warp_overscan_tall` | number | `0.0` | apple | `HALO_TURN_WARP_OVERSCAN_TALL_DEBUG` | With display.turn_warp: the same for the view's height, from 1.0 up and never above the width's; 0.0 uses the built-in size. |
 | `debug.turn_warp_yaw_log` | boolean | `false` | apple | `HALO_TURN_WARP_YAW_LOG_DEBUG` | With display.turn_warp: log each shown frame's turn against the game's. |
