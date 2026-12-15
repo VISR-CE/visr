@@ -17,6 +17,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "include/halo_saved_game_names.h"
+
 /* a profile's saved game, in its slot's folder */
 #define SAVED_GAME_FILE "savegame.bin"
 
@@ -81,7 +83,7 @@ void save_writer_file_pending(int change);
    before the new one takes its place, so it never stops the saves after it. Nothing but the temporary file is
    touched unless the saved game was replaced. */
 enum { SAVE_WRITER_FAILED = -1, SAVE_WRITER_ABANDONED = 0, SAVE_WRITER_REPLACED = 1 };
-#define SAVE_WRITER_ASIDE_SUFFIX ".old"
+#define SAVE_WRITER_ASIDE_SUFFIX SAVED_GAME_ASIDE_SUFFIX
 int save_writer_replace_with_image(const struct save_writer_io *io, const char *temporary_path, const char *target_path,
 	const uint8_t *image, size_t size, int (*current)(void *context), void *context);
 /* The same from a source read a piece at a time, in order, each piece once (the worker's: the kept checkpoint).

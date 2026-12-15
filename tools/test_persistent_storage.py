@@ -43,7 +43,10 @@ def probe(tmp_path_factory):
     harness = (ROOT / "tools/harness/tests/persistent_storage.c").read_text()
     source = folder / "probe.c"
     # (the Apple path: the host writes the file; the desktop builds keep the in-place write)
-    source.write_text(harness.replace("/* PRODUCTION FUNCTIONS */", "#define HALO_IOS 1\n" + functions))
+    # (the opener's relative include of the shared aside name, inlined where the source has the header)
+    names = source_root / "port/runtime/include/halo_saved_game_names.h"
+    shared = names.read_text() if names.exists() else ""
+    source.write_text(harness.replace("/* PRODUCTION FUNCTIONS */", "#define HALO_IOS 1\n" + shared + functions))
     binary = folder / ("probe.exe" if os.name == "nt" else "probe")
     compiler = shutil.which(os.environ.get("CC", "clang"))
     assert compiler, "clang is required for the persistent-storage regression"

@@ -107,6 +107,7 @@ z:\savegame.bin: the game's thread wrote 21 MB to the disk at every checkpoint (
 The four file functions below keep their names and their flags; the desktop builds, which have no host, keep
 the file. Save and Quit goes through the one save writer on every build. */
 #include "saved_game_persist.h"
+#include "../../port/runtime/include/halo_saved_game_names.h" /* shared with the host's writer */
 
 /* ---------- constants */
 
@@ -487,16 +488,17 @@ static void delete_persistent_storage(
 }
 
 /* port: Save and Quit's answer to a saved game of another size (another
-build's layout): keep it as "<path>.old", one per slot, so the new save can
+build's layout): keep it as "<path>" SAVED_GAME_ASIDE_SUFFIX, one per slot, the
+name the host's writer uses too, so the new save can
 take the path. Refusing it would fail every Save and Quit until the file was
 deleted by hand. */
 static boolean move_persistent_storage_aside(
 	const char *path)
 {
-	char old_path[256 + sizeof(".old")];
+	char old_path[256 + sizeof(SAVED_GAME_ASIDE_SUFFIX)];
 
 	strcpy(old_path, path);
-	strcat(old_path, ".old");
+	strcat(old_path, SAVED_GAME_ASIDE_SUFFIX);
 	/* MoveFileA does not replace: the slot keeps only the newest set-aside save */
 	DeleteFileA(old_path);
 	if (!MoveFileA(path, old_path))
