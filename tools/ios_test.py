@@ -630,6 +630,12 @@ _final = probe_source.read('port/ios/host/turn_warp_encode.h')
 assert re.search(r'colorAttachments\[0\]\.texture = target;\s*pass\.colorAttachments\[0\]\.loadAction = MTLLoadActionClear;'
     r'\s*pass\.colorAttachments\[0\]\.clearColor = MTLClearColorMake\(0\.0, 0\.0, 0\.0, 1\.0\);', _final), \
     'the pass onto the drawable does not clear it to black first'
+# ...and every loop in the re-aim's shader has a constant bound, named in the shader (a loop bounded only by a value it worked
+# out from the frame can run as long as the frame makes it, and on a slow GPU every pixel pays for the longest one)
+_loops = re.findall(r'for \(int \w+ = [^;]*; \w+ <=? ([^;]*);', _final)
+_constants = set(re.findall(r'constant int (\w+) = \d+;', _final))
+assert _loops and all(bound in _constants or bound.isdigit() for bound in _loops), \
+    f'a loop in the re-aim shader has no constant bound: {_loops}'
 # the renderer hands a re-aimed frame's overscanned scene to the warp the same way on every upscale path: MetalFX never scales
 # a re-aimed frame, widened or not, into the target (that path returns before the crop viewport and
 # host_turn_warp_before_hud, so the wide scene was squeezed onto the display and frames came whole, and an unwidened one

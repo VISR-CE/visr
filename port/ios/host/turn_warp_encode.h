@@ -21,6 +21,9 @@ static NSString *const turn_warp_shader_source = @
 "  return (stencil.read(uint2(clamp(uv, 0.0, 0.9999) * size)).r & 1u) != 0u; }\n"
 DEPTH_VIEW_DISTANCE_MSL
 "constant float NEAREST = 0.2;\n"
+/* the shader's loops run at most these many steps, whatever the frame: the moved-view search and the gun-hole fill */
+"constant int MOVED_STEPS_MAX = 28;\n"
+"constant int GUN_FILL_STEPS = 80;\n"
 /* where the shown ray meets the drawn frame's surfaces. The ray starts at the shown camera, OFFSET from the drawn one; its
 points are OFFSET * w + ray (w one over the distance), which the drawn frame projects without dividing by w; w = 0 is the
 direction alone. A pixel along that line answers if its own surface's w puts it where it is: how far off, in pixels, is
@@ -42,10 +45,10 @@ drawn frame never saw) the least far off of what is behind the nearest surface m
 "  float2 size = float2(depth.get_width(), depth.get_height());\n"
 "  float2 far_uv = uv_at(0.0);\n"
 "  float pixels = length((uv_at(most) - far_uv) * size);\n"
-"  int steps = clamp(int(pixels / 3.0), 4, 28);\n"
+"  int steps = clamp(int(pixels / 3.0), 4, MOVED_STEPS_MAX);\n"
 "  float per_w = pixels / most, nearest_seen = 0.0, off_behind = 1e9, off_any = 1e9;\n"
 "  float2 any = far_uv, behind = far_uv; bool have_behind = false;\n"
-"  for (int i = 0; i <= steps; i++) {\n"
+"  for (int i = 0; i <= MOVED_STEPS_MAX; i++) { if (i > steps) break;\n"
 "    float t = 1.0 - float(i) / float(steps), w = t * t * most, t2 = t + 1.0 / float(steps);\n"
 "    float2 uv = uv_at(w);\n"
 "    if (gun_at(stencil, uv, p.stencil)) continue;\n"
@@ -109,7 +112,7 @@ adds; where it darkens (an opaque part, a menu) the finished picture is shown as
 "      else if (p.moved) uv = moved_uv(ray, p, stencil, depth);\n"
 /* a hole the gun covered in the frame: the nearest world beside it, across */
 "      if (gun_at(stencil, uv, p.stencil)) { float step = 4.0 / float(stencil.get_width()); float2 best = uv;\n"
-"        for (int i = 1; i <= 80; i++) { float2 a = uv + float2(step * i, 0), b = uv - float2(step * i, 0);\n"
+"        for (int i = 1; i <= GUN_FILL_STEPS; i++) { float2 a = uv + float2(step * i, 0), b = uv - float2(step * i, 0);\n"
 "          if (a.x < p.content.x && !gun_at(stencil, a, 1)) { best = a; break; }\n"
 "          if (b.x > 0.0 && !gun_at(stencil, b, 1)) { best = b; break; } } uv = best; }\n"
 "      color = scene_at(uv); } }\n"
