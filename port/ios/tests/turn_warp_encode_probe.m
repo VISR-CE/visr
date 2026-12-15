@@ -185,6 +185,48 @@ static int check(const char *name, id<MTLTexture> target, float overscan, float 
 	return bad == 0 && magenta == 0;
 }
 
+/* the grid mesh's map and depth are kept between frames: the same format and size reuse the texture, a new size or
+format makes a new one */
+static int texture_reuse(id<MTLDevice> device)
+{
+	static const MTLPixelFormat formats[] = { MTLPixelFormatRG32Float, MTLPixelFormatDepth32Float };
+	int ok = 1;
+
+	for (unsigned f = 0; f < sizeof(formats) / sizeof(formats[0]); f++)
+	{
+		MTLTextureUsage usage = formats[f] == MTLPixelFormatDepth32Float ? MTLTextureUsageRenderTarget :
+			MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+		id<MTLTexture> first = turn_warp_texture_like(nil, device, formats[f], 64, 32, usage);
+		id<MTLTexture> again = turn_warp_texture_like(first, device, formats[f], 64, 32, usage);
+		id<MTLTexture> resized = turn_warp_texture_like(again, device, formats[f], 80, 32, usage);
+		id<MTLTexture> other = turn_warp_texture_like(resized, device, MTLPixelFormatRGBA8Unorm, 80, 32,
+			MTLTextureUsageShaderRead);
+
+		if (!first || first.width != 64 || first.height != 32 || first.pixelFormat != formats[f] ||
+			first.storageMode != MTLStorageModePrivate)
+		{
+			fprintf(stderr, "turn-warp-encode-probe: texture reuse %u: the first texture is wrong\n", f);
+			ok = 0;
+		}
+		if (again != first)
+		{
+			fprintf(stderr, "turn-warp-encode-probe: texture reuse %u: the same size made a new texture\n", f);
+			ok = 0;
+		}
+		if (resized == first || resized.width != 80 || resized.height != 32)
+		{
+			fprintf(stderr, "turn-warp-encode-probe: texture reuse %u: a new size kept the old texture\n", f);
+			ok = 0;
+		}
+		if (other == resized || other.pixelFormat != MTLPixelFormatRGBA8Unorm)
+		{
+			fprintf(stderr, "turn-warp-encode-probe: texture reuse %u: a new format kept the old texture\n", f);
+			ok = 0;
+		}
+	}
+	return ok;
+}
+
 int main(void)
 {
 	@autoreleasepool
@@ -295,6 +337,7 @@ int main(void)
 				check(cases[k].name, target, cases[k].overscan, cases[k].content, cases[k].content, marks) :
 				check(cases[k].name, target, 1.0f, 1.0f, 1.0f, marks);
 		}
+		ok &= texture_reuse(device);
 		if (!ok)
 		{
 			fprintf(stderr, "turn-warp-encode-probe: FAILED\n");
