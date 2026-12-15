@@ -837,8 +837,17 @@ static unsigned int network_game_client_host_version = HALO_PORT_NETWORK_VERSION
 /* port: what the joined game advertised, for naming a host's refusal
 (halo_network_join_refusal_message): whether there was an advertisement to read
 (the host's local join counts as one), and its flags byte */
-static boolean network_game_client_join_advertised = TRUE;
+static boolean network_game_client_join_advertised = FALSE;
 static byte network_game_client_join_flags = 0;
+
+/* what a refusal is named from belongs to one join: reset when a join starts and when the client is disposed, so a
+later refusal never reads the previous host's flags. No advertisement is the neutral state. */
+static void network_game_join_features_reset(
+	void)
+{
+	network_game_client_join_advertised = FALSE;
+	network_game_client_join_flags = 0;
+}
 
 unsigned int network_game_host_version(
 	void)
@@ -956,6 +965,7 @@ void network_game_client_dispose(
 {
 	/* port: say BYE before the game releases its connection. */
 	delta_peer_game_client_stop();
+	network_game_join_features_reset();
 
 	if (client)
 	{
@@ -2203,6 +2213,8 @@ boolean network_game_client_initiate_join_game(
 			halo_network_join_refusal_name(refusal));
 	}
 
+	/* port: a join starts with nothing known of its host; the block below sets what this host advertised */
+	network_game_join_features_reset();
 	client->join_in_progress = TRUE;
 	client->connect_process = 0;
 	client->connection_attempt_time = system_milliseconds();
@@ -2217,7 +2229,7 @@ boolean network_game_client_initiate_join_game(
 		network_game_client_host_version = halo_network_version_of_joined_game(advertised,
 			advertised ? network_game_client_advertised_versions[game_index].version : 0,
 			global_network_game_server_get() != NULL, network_game_client_host_version);
-		network_game_client_join_advertised = advertised || global_network_game_server_get() != NULL;
+		network_game_client_join_advertised = advertised;
 		network_game_client_join_flags = advertised ? network_game_client_advertised_versions[game_index].flags : 0;
 		/* port: Delta starts only after this legacy join supplies a machine index. */
 		delta_peer_game_join(address->address.long_words[0], address->port,

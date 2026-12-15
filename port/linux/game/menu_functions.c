@@ -7241,7 +7241,7 @@ static enum halo_direct_link_step direct_link_step(wchar_t *text, short size, st
 			char const *reason = halo_network_kind_reason(advertised_kind(game));
 
 			if (network_game_client_advertised_game_needs_enemy_vehicle_entry(global_network_game_client_get(), game))
-				usnprintf(text, size - 1, L"%s", L"Needs Enemy Vehicle Entry");
+				usnprintf(text, size - 1, L"%hs", HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL);
 			else if (reason)
 				usnprintf(text, size - 1, L"%hs", reason);
 			else

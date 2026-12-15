@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "halo_network_content.h"
 #include "halo_network_version.h"
 
 #define HALO_NETWORK_JOIN_PASS_FIELD_SIZE 234
@@ -116,19 +117,22 @@ static inline char const *halo_network_rejection_message(unsigned code)
 	}
 }
 
-#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE "This game uses Enemy Vehicle Entry, which VISR does not support yet."
-
 /* the message for a host's refusal of this client's join. A host that reads
 join feature bits answers a join without Enemy Vehicle Entry with code 0
-("version too old"), so code 0 names the feature when the host advertised the
-join features flag, and on a join with no advertisement to read (Direct IP or
-an invite), where the refusal is the only signal. Code 0 from an advertised
-host without the flag keeps today's generic failure. */
+("version too old"), so code 0 from a host that advertised the join features
+flag names the feature as fact. With no advertisement to read (Direct IP or an
+invite) the refusal cannot say why, so it names the feature only as a
+possibility. Code 0 from an advertised host without the flag keeps today's
+generic failure. */
 static inline char const *halo_network_join_refusal_message(unsigned code, int advertised, unsigned host_flags)
 {
-	if (code == HALO_NETWORK_REJECTION_VERSION_TOO_OLD &&
-		(!advertised || (host_flags & HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG) != 0))
-		return HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE;
+	if (code == HALO_NETWORK_REJECTION_VERSION_TOO_OLD)
+	{
+		if (!advertised)
+			return HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MAYBE_MESSAGE;
+		if ((host_flags & HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG) != 0)
+			return HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE;
+	}
 	return halo_network_rejection_message(code);
 }
 

@@ -57,7 +57,13 @@ int main(void)
 	assert(!strcmp(halo_network_join_refusal_message(0, 1, HALO_PORT_ADVERTISED_JOIN_FEATURES_FLAG),
 		"This game uses Enemy Vehicle Entry, which VISR does not support yet."));
 	assert(!strcmp(halo_network_join_refusal_message(0, 1, 0x0f), HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE));
-	assert(!strcmp(halo_network_join_refusal_message(0, 0, 0), HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE));
+	/* no advertisement to read: the refusal names the feature only as a possibility, whatever flags are carried */
+	assert(!strcmp(halo_network_join_refusal_message(0, 0, 0), HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MAYBE_MESSAGE));
+	assert(!strcmp(halo_network_join_refusal_message(0, 0, 0x08), HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MAYBE_MESSAGE));
+	assert(!strcmp(HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MAYBE_MESSAGE,
+		"This game may need Enemy Vehicle Entry or a newer version."));
+	assert(strcmp(HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MAYBE_MESSAGE, HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE) != 0);
+	assert(!strcmp(HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL, "Needs Enemy Vehicle Entry"));
 	assert(halo_network_join_refusal_message(0, 1, 0) == NULL);
 	assert(halo_network_join_refusal_message(0, 1, 0x07) == NULL);
 	for (code = 1; code <= 14; code++)

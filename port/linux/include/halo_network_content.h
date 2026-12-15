@@ -45,6 +45,13 @@ static inline void halo_network_options_defaults(unsigned char *extension)
 	for (i = 0; i < HALO_NETWORK_MODE_OPTIONS_SIZE; i++) extension[i] = defaults[i];
 }
 
+/* Why this build cannot join a game that needs Enemy Vehicle Entry, in the three places it shows: the short label for a
+listed game, the refusal of a host that advertised the join features flag, and the refusal of a host that did not (a
+code 0 "version too old" with no advertisement to read names the cause only as a possibility). */
+#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL "Needs Enemy Vehicle Entry"
+#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE "This game uses Enemy Vehicle Entry, which VISR does not support yet."
+#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MAYBE_MESSAGE "This game may need Enemy Vehicle Entry or a newer version."
+
 static inline char const *halo_network_options_reason(unsigned char const *extension)
 {
 	unsigned i;
