@@ -141,7 +141,7 @@ static id<MTLCommandQueue> game_queue;
 static id<MTLLibrary> library;
 static id<MTLRenderPipelineState> pipeline;
 static MTLPixelFormat pipeline_format;
-/* the grid mesh (debug.turn_warp_mesh): its pipeline, the shown size's map of the drawn frame's places and the depth it
+/* the grid mesh (display.turn_warp_mesh): its pipeline, the shown size's map of the drawn frame's places and the depth it
 sorts by, and the cell size in pixels (0: the per-pixel re-aim) */
 static id<MTLRenderPipelineState> mesh_pipeline;
 static id<MTLDepthStencilState> mesh_nearest;
@@ -178,7 +178,9 @@ int host_turn_warp_active(void)
 		on = host_config_boolean("display.turn_warp", 0);
 		if (on)
 		{
-			int cell = (int)host_config_real("debug.turn_warp_mesh", 0.0);
+			/* the device profile picks the cell for its GPU; the debug setting overrides it when not negative */
+			int cell = (int)host_config_real("debug.turn_warp_mesh", -1.0);
+			if (cell < 0) cell = (int)host_config_real("display.turn_warp_mesh", 0.0);
 
 			mesh_cell = cell == 8 || cell == 16 ? (unsigned)cell : 0;
 			if (mesh_cell)

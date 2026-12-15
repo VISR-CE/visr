@@ -780,9 +780,9 @@ static const struct config_setting config_settings[] =
 		"Tuning input.aim_loss_grace live: from 0.0 up, the seconds of lost hand\n"
 		"tracking that hold the last aim, in place of the device profile's. Negative\n"
 		"uses the profile's." },
-	{ "debug.turn_warp_mesh", _config_integer, "0", "HALO_TURN_WARP_MESH_DEBUG", _environment_value, _platform_ios,
-		"With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many\n"
-		"pixels per cell instead of per pixel; 0 is per pixel." },
+	{ "debug.turn_warp_mesh", _config_integer, "-1", "HALO_TURN_WARP_MESH_DEBUG", _environment_value, _platform_ios,
+		"With display.turn_warp: 0, 8 or 16 in place of the device profile's\n"
+		"display.turn_warp_mesh. Negative uses the profile's." },
 	{ "debug.turn_warp_overscan", _config_real, "0.0", "HALO_TURN_WARP_OVERSCAN_DEBUG", _environment_value, _platform_ios,
 		"With display.turn_warp: the drawn view's size against the shown one's,\n"
 		"from 1.0 to 4.0, for the margin a turn reveals; 0.0 uses the built-in\n"
@@ -904,6 +904,11 @@ static const struct config_setting config_settings[] =
 		"catches up. Only the picture moves; aim and shots are the game's as\n"
 		"before. Off by default; a measurement switch until input-to-present is\n"
 		"measured with it on and off.", _tier_tuning },
+	{ "display.turn_warp_mesh", _config_integer, "0", "HALO_TURN_WARP_MESH", _environment_value, _platform_ios,
+		"With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many\n"
+		"pixels per cell, which costs the GPU far less than re-aiming each pixel;\n"
+		"0 (default) re-aims each pixel, and other values count as 0. A device\n"
+		"profile sets it for the device's speed; it is not a player choice." },
 	{ "display.turn_warp", _config_boolean, "false", "HALO_TURN_WARP", _environment_value, _platform_ios,
 		"Show each frame at the display's refresh rate turned by the look input\n"
 		"read just before it is shown, on the first player's own view of one of\n"

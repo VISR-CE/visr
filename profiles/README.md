@@ -267,6 +267,7 @@ Evidence names include the context: `[evidence."external.display.render_height"]
 | --- | --- | --- | --- | --- |
 | `display.texture_idle_seconds` | real, 10 to 600 | `60.0` | gameplay | Seconds a texture goes undrawn before the cache drops it, 10 to 600. |
 | `display.clutter_distance` | real, 0 to 200 | `0.0` | gameplay | Beyond this many world units from the camera, dead bodies, weapons and equipment on the ground and garbage objects are not drawn; 0 (default) draws them all, 0 to 200. |
+| `display.turn_warp_mesh` | integer, 0 to 16 | `0` | gameplay | With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many pixels per cell, which costs the GPU far less than re-aiming each pixel; 0 (default) re-aims each pixel, and other values count as 0. |
 ### network
 
 | Setting | Type and accepted values | Default (Apple) | Contexts | Description |

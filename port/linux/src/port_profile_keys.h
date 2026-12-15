@@ -136,6 +136,7 @@ PROFILE_INTEGER("display.dynamic_resolution_floor", 240, 2160)
 PROFILE_REAL("input.aim_loss_grace", 0.0, 5.0)
 PROFILE_REAL("display.texture_idle_seconds", 10.0, 600.0)
 PROFILE_REAL("display.clutter_distance", 0.0, 200.0)
+PROFILE_INTEGER("display.turn_warp_mesh", 0, 16)
 PROFILE_INTEGER("network.player_capacity", 2, 128)
 PROFILE_INTEGER("network.full_rate_players", 0, 128)
 

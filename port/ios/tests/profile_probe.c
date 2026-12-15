@@ -335,6 +335,16 @@ static void check_refusals(void)
 	profile = resolve(folder, device("visionos", "Grace1,1", "", 8), missing, "");
 	assert(profile.count == 0 && strstr(logged, "display.clutter_distance has a value"));
 
+	/* the turn warp mesh cell is within 0 to 16 pixels */
+	write_file("grace.toml", "schema = 1\nname = \"Grace\"\nkind = \"model\"\n[match]\nplatform = \"visionos\"\n"
+		"models = [\"Grace1,1\"]\n[display]\nturn_warp_mesh = 16\n");
+	profile = resolve(folder, device("visionos", "Grace1,1", "", 8), missing, "");
+	assert(profile.count == 1 && has(&profile, "display.turn_warp_mesh", "16"));
+	write_file("grace.toml", "schema = 1\nname = \"Grace\"\nkind = \"model\"\n[match]\nplatform = \"visionos\"\n"
+		"models = [\"Grace1,1\"]\n[display]\nturn_warp_mesh = 32\n");
+	profile = resolve(folder, device("visionos", "Grace1,1", "", 8), missing, "");
+	assert(profile.count == 0 && strstr(logged, "display.turn_warp_mesh has a value"));
+
 	/* files that are no profile: not parsed, another schema, no heading, too large. The launch goes on */
 	write_file("broken.toml", "schema = 1\nname = \"Broken\nkind = [[[\n");
 	write_file("future.toml", "schema = 2\nname = \"Future\"\nkind = \"model\"\n[match]\nplatform = \"visionos\"\n"

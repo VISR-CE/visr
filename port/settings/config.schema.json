@@ -1131,6 +1131,16 @@
           ],
           "x-tier": "tuning"
         },
+        "turn_warp_mesh": {
+          "type": "integer",
+          "default": 0,
+          "description": "With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many pixels per cell, which costs the GPU far less than re-aiming each pixel; 0 (default) re-aims each pixel, and other values count as 0. A device profile sets it for the device's speed; it is not a player choice.",
+          "x-environment": "HALO_TURN_WARP_MESH",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "turn_warp": {
           "type": "boolean",
           "default": false,
@@ -2040,8 +2050,8 @@
         },
         "turn_warp_mesh": {
           "type": "integer",
-          "default": 0,
-          "description": "With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many pixels per cell instead of per pixel; 0 is per pixel.",
+          "default": -1,
+          "description": "With display.turn_warp: 0, 8 or 16 in place of the device profile's display.turn_warp_mesh. Negative uses the profile's.",
           "x-environment": "HALO_TURN_WARP_MESH_DEBUG",
           "x-environment-style": "value",
           "x-platforms": [
