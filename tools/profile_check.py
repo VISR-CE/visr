@@ -121,6 +121,8 @@ def value_problem(name, value, key):
             return "must be a number"
     if name == "network.full_rate_players" and value == 1:
         return "must be 0 or from 2 to 128"
+    if name == "display.turn_warp_mesh" and value not in (0, 8, 16):
+        return "must be 0, 8 or 16"
     if kind in ("integer", "real"):
         return None if minimum <= value <= maximum else f"must be from {minimum:g} to {maximum:g}"
     if not isinstance(value, str):

@@ -181,6 +181,8 @@ def profile_value(name, key, settings):
         item.update(minimum=minimum, maximum=maximum)
     if name == 'network.full_rate_players':
         item['not'] = {'const': 1}
+    if name == 'display.turn_warp_mesh':
+        item['enum'] = [0, 8, 16]
     if choices:
         named = [choice for choice in choices if choice != '#']
         if '#' in choices:

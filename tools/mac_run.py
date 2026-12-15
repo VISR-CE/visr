@@ -251,6 +251,7 @@ DEFAULTS = {
     "debug.metal_specialize": "true",
     "display.shader_library": "false",
     "display.turn_warp_mesh": "0",
+    "display.turn_warp_rung": "0",
     "debug.metal_vertex_bgra": "true",
     "debug.metal_base_vertex": "true",
     "debug.metal_pipeline_archive": "false",

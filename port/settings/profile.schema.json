@@ -296,8 +296,20 @@
           "type": "integer",
           "minimum": 0.0,
           "maximum": 16.0,
+          "enum": [
+            0,
+            8,
+            16
+          ],
           "default": 0,
           "description": "With display.turn_warp: 8 or 16 re-aims through a grid mesh of that many pixels per cell, which costs the GPU far less than re-aiming each pixel; 0 (default) re-aims each pixel, and other values count as 0. A device profile sets it for the device's speed; it is not a player choice. Profile values outside the accepted set are refused, not clamped."
+        },
+        "turn_warp_rung": {
+          "type": "integer",
+          "minimum": 0.0,
+          "maximum": 2.0,
+          "default": 0,
+          "description": "With display.turn_warp: the fallback ladder's starting rung: 0 (default) the full re-aim, 1 rotation only, 2 rotation only at half the display's rate. The ladder steps down from it when the re-aim's GPU time stays over half a refresh, never back up within a map, and starts from it again at each map. A device profile sets it for the device's speed; it is not a player choice. Profile values outside the accepted set are refused, not clamped."
         }
       },
       "additionalProperties": false
@@ -3923,6 +3935,50 @@
           ]
         },
         "display.turn_warp_mesh": {
+          "type": "object",
+          "properties": {
+            "basis": {
+              "enum": [
+                "measured",
+                "assumed",
+                "inherited"
+              ]
+            },
+            "why": {
+              "type": "string",
+              "minLength": 20
+            },
+            "source": {
+              "type": "string",
+              "minLength": 10
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "basis",
+            "why"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "basis": {
+                    "const": "measured"
+                  }
+                },
+                "required": [
+                  "basis"
+                ]
+              },
+              "then": {
+                "required": [
+                  "source"
+                ]
+              }
+            }
+          ]
+        },
+        "display.turn_warp_rung": {
           "type": "object",
           "properties": {
             "basis": {

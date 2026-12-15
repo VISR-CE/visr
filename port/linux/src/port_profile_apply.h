@@ -11,6 +11,7 @@ static inline int port_profile_apply_class(const char *name)
 		{"display.encode_thread", PORT_PROFILE_HOT}, /* the game hands the value in force to the host when the context or scene changes; the host rewraps the GPU backend at the next frame boundary */
 		{"display.allow_portrait", PORT_PROFILE_SESSION}, /* host orientation policy is read at launch */
 		{"display.turn_warp_mesh", PORT_PROFILE_SESSION}, /* read once when turn warp first starts (host_turn_warp_active) */
+		{"display.turn_warp_rung", PORT_PROFILE_SESSION}, /* read once when turn warp first starts; the ladder restarts from it at each map */
 		{"display.dynamic_resolution", PORT_PROFILE_SESSION}, /* read once with the shadow switch */
 		{"display.dynamic_resolution_floor", PORT_PROFILE_SESSION},
 		{"display.renderer", PORT_PROFILE_SESSION}, /* GPU backend/window selected before guest launch */

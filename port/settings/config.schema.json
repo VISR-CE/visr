@@ -1141,6 +1141,16 @@
             "apple"
           ]
         },
+        "turn_warp_rung": {
+          "type": "integer",
+          "default": 0,
+          "description": "With display.turn_warp: the fallback ladder's starting rung: 0 (default) the full re-aim, 1 rotation only, 2 rotation only at half the display's rate. The ladder steps down from it when the re-aim's GPU time stays over half a refresh, never back up within a map, and starts from it again at each map. A device profile sets it for the device's speed; it is not a player choice.",
+          "x-environment": "HALO_TURN_WARP_RUNG",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "turn_warp": {
           "type": "boolean",
           "default": false,
@@ -2060,8 +2070,8 @@
         },
         "turn_warp_rung": {
           "type": "integer",
-          "default": 0,
-          "description": "With display.turn_warp: the fallback ladder's starting rung: 0 (default) the full re-aim, 1 rotation only, 2 rotation only at half the display's rate. The ladder steps down from it when the re-aim's GPU time stays over half a refresh, and never back up.",
+          "default": -1,
+          "description": "With display.turn_warp: 0, 1 or 2 in place of the device profile's display.turn_warp_rung. Negative uses the profile's.",
           "x-environment": "HALO_TURN_WARP_RUNG_DEBUG",
           "x-environment-style": "value",
           "x-platforms": [

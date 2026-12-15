@@ -344,6 +344,21 @@ static void check_refusals(void)
 		"models = [\"Grace1,1\"]\n[display]\nturn_warp_mesh = 32\n");
 	profile = resolve(folder, device("visionos", "Grace1,1", "", 8), missing, "");
 	assert(profile.count == 0 && strstr(logged, "display.turn_warp_mesh has a value"));
+	/* only 0, 8 and 16 are meshes: a cell between them is refused */
+	write_file("grace.toml", "schema = 1\nname = \"Grace\"\nkind = \"model\"\n[match]\nplatform = \"visionos\"\n"
+		"models = [\"Grace1,1\"]\n[display]\nturn_warp_mesh = 12\n");
+	profile = resolve(folder, device("visionos", "Grace1,1", "", 8), missing, "");
+	assert(profile.count == 0 && strstr(logged, "display.turn_warp_mesh has a value"));
+
+	/* the turn warp starting rung is 0, 1 or 2 */
+	write_file("grace.toml", "schema = 1\nname = \"Grace\"\nkind = \"model\"\n[match]\nplatform = \"visionos\"\n"
+		"models = [\"Grace1,1\"]\n[display]\nturn_warp_rung = 2\n");
+	profile = resolve(folder, device("visionos", "Grace1,1", "", 8), missing, "");
+	assert(profile.count == 1 && has(&profile, "display.turn_warp_rung", "2"));
+	write_file("grace.toml", "schema = 1\nname = \"Grace\"\nkind = \"model\"\n[match]\nplatform = \"visionos\"\n"
+		"models = [\"Grace1,1\"]\n[display]\nturn_warp_rung = 3\n");
+	profile = resolve(folder, device("visionos", "Grace1,1", "", 8), missing, "");
+	assert(profile.count == 0 && strstr(logged, "display.turn_warp_rung has a value"));
 
 	/* files that are no profile: not parsed, another schema, no heading, too large. The launch goes on */
 	write_file("broken.toml", "schema = 1\nname = \"Broken\nkind = [[[\n");
