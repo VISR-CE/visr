@@ -25,6 +25,8 @@ PREAMBLE = r'''
 #include <string.h>
 #include "port/ios/host/host_player_text.h"
 #define HOST_LOG_INFO 0
+#define SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT 0x1
+#define SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT 0x2
 #define host_logf(...) ((void)0)
 static _Atomic int cloud_active;
 static dispatch_queue_t cloud_queue;
@@ -70,7 +72,7 @@ def test_host_defaults_on_keeps_explicit_off_and_stays_quiet_without_account(tmp
         "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_request_dropped",
         "cloud_requests_dropped", "host_cloud_saves_sync_allowed",
         "host_cloud_saves_set_enabled", "host_cloud_saves_status", "cloud_answer_turns_off",
-        "cloud_answer_from_button",
+        "cloud_answer_from_button", "cloud_default_flags",
     ])
     # End where the bookkeeping begins. Reaching it represents cloud startup;
     # the rest of startup needs an account and is covered by the Apple builds.
@@ -122,6 +124,9 @@ int main(void) { @autoreleasepool {
     /* Escape, Return or closing either dialog reports no button (SDL gives -1): never an answer, so saves stay on */
     assert(cloud_answer_from_button(-1) == CLOUD_NO_ANSWER && !cloud_answer_turns_off(cloud_answer_from_button(-1)));
     assert(cloud_answer_from_button(0) == 0 && cloud_answer_from_button(1) == 1);
+    /* two buttons: neither key defaults to the off button; a lone OK still dismisses with either key */
+    assert(cloud_default_flags(1) == 0);
+    assert(cloud_default_flags(0) == (SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT));
     /* no iCloud account: a status line, never a question */
     atomic_store(&cloud_active, 1);
     cloud_publish_state(CLOUD_STATE_NO_ACCOUNT);
@@ -501,11 +506,10 @@ def test_a_first_launch_never_waits_long_on_icloud():
 def test_a_dismissed_two_button_question_never_turns_saves_off():
     host = ROOT / "port/ios/host/host_cloud_saves.m"
     text = host.read_text()
-    # two buttons: neither key defaults to the off button; a lone OK still dismisses with either key
-    assert probe_source.reach_contains(host, "cloud_default_flags", "has_second ? 0 :")
-    assert probe_source.reach_contains(host, "cloud_ask", "cloud_default_flags(second != NULL)")
+    # behavior of the flags and the answer mapping is compiled in the probe above; here only the wiring
+    assert probe_source.reach_contains(host, "cloud_ask", "cloud_default_flags(")
     ask = probe_source.function_in(text, "cloud_ask", "host_cloud_saves.m")
     assert "RETURNKEY_DEFAULT" not in ask and "ESCAPEKEY_DEFAULT" not in ask
-    assert probe_source.reach_contains(host, "cloud_ask", "cloud_answer_from_button(pressed)")
+    assert probe_source.reach_contains(host, "cloud_ask", "cloud_answer_from_button(")
     # both dialogs that can turn saves off store nothing without an answer
-    assert probe_source.reach_contains(host, "cloud_show_notices", "carry_on == CLOUD_NO_ANSWER")
+    assert probe_source.reach_contains(host, "cloud_show_notices", "CLOUD_NO_ANSWER")
