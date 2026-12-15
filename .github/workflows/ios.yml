@@ -6,6 +6,8 @@ name: iOS
 # Pages tooling, and the other workflows) skip the workflow. No status check from
 # this workflow is required by a ruleset or branch protection; if one becomes
 # required, replace paths-ignore with a job that exits early so the check still reports.
+# A push whose SHA already passed this workflow (a landing branch checked before
+# main was fast-forwarded to it) skips the macOS jobs through the dedupe job.
 on:
   push:
     branches: [main, 'release/**']
@@ -61,8 +63,61 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
+  # A commit reaches main or a release branch by fast-forward after the same
+  # SHA already passed this workflow on a landing branch. This Linux job finds
+  # such a run and makes the macOS jobs skip, so the push does not spend
+  # macOS runner time building the identical tree twice. A skipped job reports
+  # as passing, so status checks keep reporting. Any API error falls back to
+  # running the full build.
+  dedupe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Find an earlier successful run of this SHA
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          case "$EVENT:$REF" in
+            push:refs/heads/main|push:refs/heads/release/*) ;;
+            *) echo "Not a push to main or a release branch; building."; exit 0 ;;
+          esac
+          if ! workflow_id=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id); then
+            echo "::warning::Could not read this run's workflow; building."
+            exit 0
+          fi
+          if ! prior=$(gh api --method GET "repos/$REPO/actions/runs" \
+              --field head_sha="$SHA" --field status=success --field per_page=100 \
+              --jq ".workflow_runs[] | select(.workflow_id == $workflow_id and .id != $RUN_ID and .conclusion == \"success\") | .html_url" ); then
+            echo "::warning::Could not list earlier runs; building."
+            exit 0
+          fi
+          url=$(printf '%s\n' "$prior" | sed -n 1p)
+          if [ -z "$url" ]; then
+            echo "No earlier successful iOS run of $SHA; building."
+            exit 0
+          fi
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          msg="Skipping the Apple builds: $SHA already passed this workflow in $url"
+          echo "$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+
   build:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: dedupe
+    if: >-
+      needs.dedupe.outputs.skip != 'true' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -137,7 +192,10 @@ jobs:
           retention-days: 14
 
   macos:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: dedupe
+    if: >-
+      needs.dedupe.outputs.skip != 'true' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -170,7 +228,10 @@ jobs:
           plutil -extract HaloShaderFeedURL raw "$app/Contents/Info.plist" | grep --quiet '^https://'
 
   tvos:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: dedupe
+    if: >-
+      needs.dedupe.outputs.skip != 'true' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -227,7 +288,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   visionos:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: dedupe
+    if: >-
+      needs.dedupe.outputs.skip != 'true' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-26
     timeout-minutes: 60
     # Existing advisory job; promote after its first verified hosted run (docs/ci.md).
