@@ -26,6 +26,7 @@ local player's screen (hud_print_message). A joiner sees its host's.
 #include "networking/network_client_manager.h"
 #include "network_away.h"
 #include "../src/p2p.h" /* port: port/linux/src/p2p.c */
+#include "../src/p2p_away.h"
 
 #include <string.h>
 
@@ -42,7 +43,7 @@ enum
 {
 	/* how long a rejoin looks for the game before it gives up (the host is
 	reached again first) */
-	REJOIN_SECONDS = 60,
+	REJOIN_SECONDS = P2P_REJOIN_SECONDS,
 };
 
 /* ---------- globals */

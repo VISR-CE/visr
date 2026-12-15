@@ -20,9 +20,10 @@ from probekit import cc, source  # noqa: E402
 
 FIXTURE = ROOT / "tools/harness/tests/p2p_leave.c"
 P2P = "port/linux/src/p2p.c"
-FUNCTIONS = ("elapsed", "network_long", "is_virtual_address", "find_peer_by_address", "join_in_progress",
+FUNCTIONS = ("elapsed", "network_long", "is_virtual_address", "find_peer_by_address", "update_rejoin_kept",
+             "join_under_way", "join_in_progress",
              "leave_peer", "p2p_leave_host", "p2p_leave_games", "p2p_broadcast_targets")
-CASES = ("leave-host", "leave-games", "join-kept")
+CASES = ("leave-host", "leave-games", "join-kept", "code-reached")
 
 # a fault in p2p.c each case must see: (old, new), function, case
 NEGATIVE_CONTROLS = {
@@ -30,9 +31,13 @@ NEGATIVE_CONTROLS = {
     "games-not-left": (("\t\tleave_peer(peer);\n\t\tleft++;", "\t\tleft++;"), "p2p_leave_games", "leave-games"),
     "joiners-left": (("if (!peer->used || !peer->is_host || join_in_progress(peer))",
                       "if (!peer->used || join_in_progress(peer))"), "p2p_leave_games", "leave-games"),
-    "join-not-kept": (("return p2p.join_requested || p2p.joining || p2p.rejoin_kept;", "return 0;"),
-                      "join_in_progress", "join-kept"),
-    "rejoin-never-lapses": (("\t\tp2p.rejoin_kept = 0;", "\t\t;"), "join_in_progress", "join-kept"),
+    "join-not-kept": (("return p2p.code_looking || p2p.join_requested || p2p.joining || p2p.rejoin_kept || found;",
+                       "return 0;"), "join_under_way", "join-kept"),
+    "rejoin-never-lapses": (("\t\tp2p.rejoin_kept = 0;", "\t\t;"), "update_rejoin_kept", "join-kept"),
+    "reached-window-not-kept": (("p2p.code_join_status == P2P_CODE_FOUND && !elapsed(p2p.code_found_time, CODE_REACHED_KEEP_MILLISECONDS)",
+                                 "0"), "join_under_way", "code-reached"),
+    "reached-window-never-ends": (("!elapsed(p2p.code_found_time, CODE_REACHED_KEEP_MILLISECONDS)", "1"),
+                                  "join_under_way", "code-reached"),
 }
 
 
@@ -41,7 +46,10 @@ def generated(fault=None, faulty_function=None):
     source = read(P2P)
     config = "".join(f"#define {name} {constant(internal, name)}\n"
                      for name in ("P2P_IDENTIFIER_SIZE", "P2P_TOKEN_SIZE", "P2P_MAXIMUM_PEERS"))
-    config += f"#define REJOIN_KEEP_MILLISECONDS {constant(source, 'REJOIN_KEEP_MILLISECONDS')}\n"
+    # the rejoin's hold comes from the one constant network_away.c's wait also comes from
+    config += f'#include "{ROOT / "port/linux/src/p2p_away.h"}"\n'
+    config += "#define REJOIN_KEEP_MILLISECONDS P2P_REJOIN_KEEP_MILLISECONDS\n"
+    config += f"#define CODE_REACHED_KEEP_MILLISECONDS {constant(source, 'CODE_REACHED_KEEP_MILLISECONDS')}\n"
     # (any port: the fake proxies answer only this one)
     config += "#define GAME_PORT 2302\n"
     text = ""
@@ -110,5 +118,17 @@ def test_main_menu_leaves_every_game():
         "main_menu_initialize does not leave the joined games, keeping a join the menus still show"
     waiting = source.body("port/linux/game/menu_functions.c", "menu_internet_join_waiting")
     for under_way in ("multiplayer.invite_pending", "multiplayer.invite_jump", "lobby_browser.joining",
-                      "P2P_CODE_LOOKING", "P2P_CODE_FOUND", "P2P_CODE_REACHED"):
+                      "p2p_join_under_way"):
         assert source.calls_in_order(waiting, under_way), f"menu_internet_join_waiting does not count {under_way}"
+
+
+def test_one_predicate_and_one_constant():
+    """the class: one 'join under way' answer and one rejoin constant, not copies that drift. The tunnel's leave
+    path and the menus ask join_under_way; the rejoin's hold and network_away.c's wait both come from p2p_away.h"""
+    p2p = read(P2P)
+    menus = source.body("port/linux/game/menu_functions.c", "menu_internet_join_waiting")
+    assert source.calls_in_order(function(p2p, "join_in_progress"), "join_under_way(")
+    assert source.calls_in_order(menus, "p2p_join_under_way(")
+    assert not source.calls_in_order(menus, "p2p_join_code_status(")
+    assert source.calls_in_order(p2p, "REJOIN_KEEP_MILLISECONDS = P2P_REJOIN_KEEP_MILLISECONDS")
+    assert source.calls_in_order(read("port/linux/game/network_away.c"), "P2P_REJOIN_SECONDS")
