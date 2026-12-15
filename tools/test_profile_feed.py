@@ -24,12 +24,12 @@ KEYS = ROOT / "port/linux/src/port_profile_keys.h"
 # new table here.
 # Generation 2 had not shipped when PROFILE_VARIABLE was added (no release read it, no shard was signed), so its table
 # was re-recorded rather than a generation 3 opened, and again for display.shadow_minimum_size (still unreleased).
-# Generation 5 likewise: no release reads it, so its table was re-recorded for display.effect_limits, and again when display.interpolation went (smooth motion is automatic), when display.encode_thread became a variable-workload setting, when display.scene_precision became a profile key, and again for display.traced_shadows, for display.traced_lights, for display.flashlight_shadows, for display.late_start with display.late_start_rate, for display.hdr_capable, and for display.shader_library. 0.6.22, cut from
+# Generation 5 likewise: no release reads it, so its table was re-recorded for display.effect_limits, and again when display.interpolation went (smooth motion is automatic), when display.encode_thread became a variable-workload setting, when display.scene_precision became a profile key, and again for display.traced_shadows, for display.traced_lights, for display.flashlight_shadows, for display.late_start with display.late_start_rate, for display.hdr_capable, and for display.shader_library, and for display.turn_warp_mesh. 0.6.22, cut from
 # the 0.6 line, reads device-profiles-6 (generation 4's keys and that one; tools/profile_pr.py, GENERATIONS).
 GENERATION_KEYS = {2: "6a4fb7669346d05409e78d6bf38c08123257bb66555ea9dfa340a7970f655888",
                    3: "6a4fb7669346d05409e78d6bf38c08123257bb66555ea9dfa340a7970f655888",
                    4: "09e815dbfcff208ed1d075d7986ed75755b7a48e270d164048d0f932a82ac4d3",
-                   5: "8b93c7daeded3614a0c9c5ea03ebd9461447bc18ddfca297dbe74c5f43ac99cd"}
+                   5: "408f7673942f8ad3c95438ed7972885b1d84e505889cbcb3cda8bbce42d083e6"}
 
 
 def key_table_sha256(text):
@@ -321,7 +321,7 @@ def test_every_profile_key_has_its_generations_recorded():
     # 0.6.22's generation carries every key this branch adds except the portrait one
     assert profile_pr.GENERATIONS["device-profiles-6"] == ("display.allow_portrait", "display.frames_in_flight_at_30", "display.encode_thread",
                                                              "display.scene_precision", "display.hdr_capable", "display.traced_shadows", "display.traced_lights", "display.flashlight_shadows",
-                                                             "display.late_start", "display.late_start_rate", "display.shader_library")
+                                                             "display.late_start", "display.late_start_rate", "display.shader_library", "display.turn_warp_mesh")
     assert profile_pr.GENERATIONS[profile_pr.PROFILE_DOMAIN] == ()
 
 
