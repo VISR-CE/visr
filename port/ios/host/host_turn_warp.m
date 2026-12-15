@@ -1190,9 +1190,7 @@ static CADisplayLink *display_link(id target, SEL selector)
 /* the rate to ask of the link for the ladder's rung: the display's, or half of it (not under the game's 30) */
 static float rate_for_rung(float screen)
 {
-	if (atomic_load(&ladder_rung) == TURN_WARP_LADDER_HALF_RATE)
-		return fmaxf(screen * 0.5f, 30.0f);
-	return screen;
+	return turn_warp_ladder_link_rate((enum turn_warp_rung)atomic_load(&ladder_rung), screen);
 }
 
 /* Pins the display link to one rate (min = max = preferred). */
@@ -1308,7 +1306,8 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 		   rung, never back within a map */
 		if (log)
 		{
-			double ladder_period = turn_warp_ladder_period(ladder.rung, refresh_period);
+			/* the link's own period: at half rate the link already runs at half the display's rate */
+			double ladder_period = refresh_period;
 
 			if (turn_warp_ladder_window(&ladder, taken.gpu, taken.presents, ladder_period))
 			{

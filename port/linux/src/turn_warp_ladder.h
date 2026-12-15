@@ -21,7 +21,8 @@ back up and down would show as the re-aim changing every few seconds. A new map 
 (turn_warp_ladder_new_map), since its cost can differ. HALF_RATE is the bottom; there is nothing below it. A device
 profile may start the ladder lower (display.turn_warp_rung) where the full re-aim is known not to fit, so the device
 does not spend the first windows of every map re-learning it. The budget is a share of the period the re-aim actually
-presents at: twice the refresh period at HALF_RATE (turn_warp_ladder_period). */
+presents at, which is the display link's own period: at HALF_RATE the link itself runs at half the display's rate
+(turn_warp_ladder_link_rate), so its measured period is already the longer one and must not be doubled again. */
 
 #define TURN_WARP_LADDER_BUDGET 0.5
 #define TURN_WARP_LADDER_OVER 2
@@ -59,14 +60,17 @@ static inline int turn_warp_ladder_new_map(struct turn_warp_ladder *ladder, int 
 	return ladder->rung != before;
 }
 
-/* the period the re-aim presents at on RUNG, given the display's refresh PERIOD */
-static inline double turn_warp_ladder_period(enum turn_warp_rung rung, double period)
+/* the rate the display link is pinned to for RUNG on a display refreshing at up to SCREEN Hz: the display's, or half of
+it at HALF_RATE, never under the game's 30 */
+static inline float turn_warp_ladder_link_rate(enum turn_warp_rung rung, float screen)
 {
-	return rung == TURN_WARP_LADDER_HALF_RATE ? 2.0 * period : period;
+	if (rung == TURN_WARP_LADDER_HALF_RATE)
+		return screen * 0.5f > 30.0f ? screen * 0.5f : 30.0f;
+	return screen;
 }
 
-/* one window: GPU is the window's total warp GPU time in seconds over PRESENTS presents, PERIOD the period the re-aim
-presents at in seconds (turn_warp_ladder_period). Returns 1 when the rung changed */
+/* one window: GPU is the window's total warp GPU time in seconds over PRESENTS presents, PERIOD the display link's
+measured period in seconds, which already follows the rung (turn_warp_ladder_link_rate). Returns 1 when the rung changed */
 static inline int turn_warp_ladder_window(struct turn_warp_ladder *ladder, double gpu, unsigned long presents, double period)
 {
 	if (presents < TURN_WARP_LADDER_PRESENTS || !(period > 0.0))

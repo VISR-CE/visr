@@ -96,12 +96,25 @@ int main(void)
 	assert(!turn_warp_ladder_new_map(&ladder, TURN_WARP_LADDER_ROTATION));
 	assert(turn_warp_ladder_new_map(&ladder, 7) && ladder.rung == TURN_WARP_LADDER_FULL);
 
-	/* half rate presents every other refresh, so its budget is a full refresh period: the A10X's 4.47 ms at half
-	   rate on a 120 Hz display fits (8.33 ms period, 4.17 ms budget) */
-	assert(turn_warp_ladder_period(TURN_WARP_LADDER_HALF_RATE, PERIOD_120) == 2.0 * PERIOD_120);
-	assert(turn_warp_ladder_period(TURN_WARP_LADDER_ROTATION, PERIOD_120) == PERIOD_120);
+	/* at half rate the link itself runs at half the display's rate, so the period the ladder is given (the link's
+	   measured one) is already the longer one: the A10X's 4.47 ms at half rate on a 120 Hz display fits a 16.67 ms
+	   period (8.33 ms budget). Doubling it again would let a warp of up to a whole display period through */
+	assert(turn_warp_ladder_link_rate(TURN_WARP_LADDER_HALF_RATE, 120.0f) == 60.0f);
+	assert(turn_warp_ladder_link_rate(TURN_WARP_LADDER_HALF_RATE, 60.0f) == 30.0f);
+	assert(turn_warp_ladder_link_rate(TURN_WARP_LADDER_HALF_RATE, 48.0f) == 30.0f);
+	assert(turn_warp_ladder_link_rate(TURN_WARP_LADDER_ROTATION, 120.0f) == 120.0f);
+	assert(turn_warp_ladder_link_rate(TURN_WARP_LADDER_FULL, 120.0f) == 120.0f);
 	ladder = turn_warp_ladder_start(TURN_WARP_LADDER_HALF_RATE);
-	assert(!window(&ladder, 4.47, PRESENTS, turn_warp_ladder_period(ladder.rung, PERIOD_120)));
+	{
+		double half_period = 1.0 / turn_warp_ladder_link_rate(ladder.rung, 120.0f);
+
+		assert(!window(&ladder, 4.47, PRESENTS, half_period));
+		assert(ladder.over == 0);
+		/* 9 ms a present at half rate is over half of 16.67 ms and counts */
+		assert(!window(&ladder, 9.0, PRESENTS, half_period));
+		assert(ladder.over == 1);
+		ladder.over = 0;
+	}
 	assert(ladder.over == 0);
 
 	assert(!strcmp(turn_warp_ladder_name(TURN_WARP_LADDER_FULL), "full"));
