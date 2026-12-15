@@ -48,6 +48,7 @@ static void stub_init(struct stub *s, enum fault fault, double hz)
 
 	*s = zero;
 	turn_warp_pacing_init(&s->pacing);
+	s->pacing.count_due = 1; /* the iOS path; the Mac path case sets 0 */
 	s->fault = fault;
 	s->hz = hz;
 	s->last_probe = TURN_WARP_PACING_NEVER;
@@ -295,6 +296,7 @@ int main(void)
 		enum turn_warp_pacing_event event;
 
 		turn_warp_pacing_init(&p);
+		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
 		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1, p.epoch);
 		assert(p.in_flight == 1);
@@ -323,6 +325,7 @@ int main(void)
 		double seconds;
 
 		turn_warp_pacing_init(&p);
+		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		assert(turn_warp_pacing_take_backoff(&p, 1.0) == 0.0);
 		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
 		assert(turn_warp_pacing_drawable(&p, 1.0, 0.0, 0, p.epoch) == TURN_WARP_PACING_BACKOFF_NONE);
@@ -344,6 +347,7 @@ int main(void)
 		unsigned long old;
 
 		turn_warp_pacing_init(&p);
+		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		assert(turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event) == TURN_WARP_PRESENT);
 		old = p.epoch;
 		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1, old);
@@ -376,6 +380,7 @@ int main(void)
 			assert(turn_warp_pacing_cap_for_rate(120.0, caps[i]) == TURN_WARP_PACING_CAP_FAST);
 		}
 		turn_warp_pacing_init(&p);
+		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		assert(p.cap == TURN_WARP_PACING_CAP);
 		assert(turn_warp_pacing_set_rate(&p, 60.0) == 0);
 		assert(turn_warp_pacing_set_rate(&p, 120.0) == 1 && p.cap == TURN_WARP_PACING_CAP_FAST);
@@ -398,6 +403,7 @@ int main(void)
 			int cap = turn_warp_pacing_cap_for_rate(hz, TURN_WARP_PACING_CAP), i;
 
 			turn_warp_pacing_init(&p);
+			p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 			turn_warp_pacing_set_rate(&p, hz);
 			t = 10.0;
 			for (i = 0; i < cap; i++, t += 0.01) {
@@ -554,6 +560,52 @@ int main(void)
 					s.normal_presents / 10.0);
 			}
 	}
+
+	/* the Mac path (count_due 0, the HALO_NATIVE_MAC default): in flight decides at every cap, so outside a backoff
+	   probe no more than the cap is ever out, healthy or with word late, and the fault runs still back off */
+	{
+		const double rates[2] = { FAST_HZ, SLOW_HZ };
+
+		for (int i = 0; i < 2; i++)
+			for (int delay = 0; delay <= 3; delay++) {
+				int cap;
+
+				stub_init(&s, HEALTHY, rates[i]);
+				s.pacing.count_due = 0;
+				s.word_delay = delay;
+				run(&s, 11.0);
+				cap = s.pacing.cap;
+				assert(s.backoff_refresh < 0 && s.probes == 0);
+				assert(s.max_in_flight <= cap);
+				assert(s.pacing.due == 0);
+				assert(s.normal_presents >= (int)(11.0 * rates[i] * (delay + 1 <= cap ? 1.0 : (double)cap / (delay + 1))) - 4);
+				printf("Mac path: %.0f Hz, cap %d, word after %d refreshes: at most %d out, %.1f presents a second\n",
+					rates[i], cap, delay + 1, s.max_in_flight, s.normal_presents / 11.0);
+			}
+		for (int f = 0; f < 2; f++) {
+			stub_init(&s, f == 0 ? UNSHOWN : CRASH, SLOW_HZ);
+			s.pacing.count_due = 0;
+			run(&s, 40.0);
+			assert(s.backoff_refresh >= 0);
+			assert(s.max_in_flight <= s.pacing.cap + 1); /* the one backoff probe, as on every path */
+			assert(s.normal_presents <= TURN_WARP_PACING_UNSHOWN + s.pacing.cap);
+		}
+	}
+#ifdef HALO_NATIVE_MAC
+	{
+		struct turn_warp_pacing p;
+
+		turn_warp_pacing_init(&p);
+		assert(p.count_due == 0);
+	}
+#else
+	{
+		struct turn_warp_pacing p;
+
+		turn_warp_pacing_init(&p);
+		assert(p.count_due == 1);
+	}
+#endif
 	printf("turn_warp_pacing_probe: ok\n");
 	return 0;
 }

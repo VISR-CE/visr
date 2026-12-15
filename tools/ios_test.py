@@ -601,6 +601,9 @@ probe('turn-warp-look-probe', ['port/ios/tests/turn_warp_look_probe.c'],
 # most once a second, and cadence returns after one
 probe('turn-warp-pacing-probe', ['port/ios/tests/turn_warp_pacing_probe.c'],
     includes=['port/linux/src'], sanitize=True, options=['-O2'])
+# ...and built as the Mac build, where in flight decides at every cap, so no more than the cap is ever out
+probe('turn-warp-pacing-probe-mac', ['port/ios/tests/turn_warp_pacing_probe.c'], defines=['HALO_NATIVE_MAC'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # ...its fallback ladder steps down one rung per run of over-budget windows, never back up, and stops at half rate
 probe('turn-warp-ladder-probe', ['port/ios/tests/turn_warp_ladder_probe.c'],
     includes=['port/linux/src'], sanitize=True, options=['-O2'])
