@@ -113,7 +113,7 @@ static inline int halo_ui_grid_row(struct halo_ui_grid const *grid, int index)
 	return index >= 0 && grid->rows > 0 ? index % grid->rows : -1;
 }
 
-/* A strip never looks short: it draws at least one full page of tiles (its whole columns by its rows). The tiles
+/* A strip never looks short: it draws at least one full page of tiles (its whole columns by its rows), and never fewer than HALO_UI_GRID_MIN_TILES. The tiles
 past the last real item are placeholders: `halo_ui_grid_tiles` of them are drawn in all, and only an index below
 `count` is a real item. A placeholder is not an item: nothing here focuses it, moves the focus to it, hovers it or
 takes a tap for it (every rule below is given `count`, the real items, never the tiles drawn), and since a page
@@ -123,11 +123,17 @@ static inline int halo_ui_grid_page(struct halo_ui_grid const *grid)
 	return grid->columns > 0 && grid->rows > 0 ? grid->columns * grid->rows : 0;
 }
 
+/* The fewest thumbnails a strip draws, whatever its tile shape (Steve, Dec 13): a shape whose page is smaller (the
+wide one's four) pads past its page, and the extra placeholders show in the peek of the next column. */
+#define HALO_UI_GRID_MIN_TILES 8
+
 static inline int halo_ui_grid_tiles(struct halo_ui_grid const *grid, int count)
 {
-	int page = halo_ui_grid_page(grid);
+	int tiles = halo_ui_grid_page(grid);
 
-	return count > page ? count : page;
+	if (tiles < HALO_UI_GRID_MIN_TILES)
+		tiles = HALO_UI_GRID_MIN_TILES;
+	return count > tiles ? count : tiles;
 }
 
 static inline int halo_ui_grid_placeholder(int index, int count)

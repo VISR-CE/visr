@@ -418,17 +418,21 @@ static void check_placeholders(struct halo_ui_grid const *grid, int is_map)
 	for (index = 0; index < 5; index++)
 	{
 		int count = counts[index], tiles = halo_ui_grid_tiles(grid, count);
+		int minimum = page > HALO_UI_GRID_MIN_TILES ? page : HALO_UI_GRID_MIN_TILES;
 		struct halo_ui_grid_strip strip;
 
 		if (count < 0)
 			continue;
 		/* a full page at least, never fewer than the items, and exactly the items once they fill a page */
-		assert(tiles == (count > page ? count : page) && tiles >= page && tiles >= count);
+		assert(tiles == (count > minimum ? count : minimum) && tiles >= page && tiles >= count);
+		assert(tiles >= HALO_UI_GRID_MIN_TILES);
 		for (tile = 0; tile < tiles; tile++)
 			assert(halo_ui_grid_placeholder(tile, count) == (tile >= count));
 		/* drawing them needs no scrolling the items did not: a page fits the whole columns */
 		if (count <= page)
-			assert(halo_ui_grid_scroll_range(grid, count) == 0.0f && halo_ui_grid_scroll_range(grid, tiles) == 0.0f);
+			assert(halo_ui_grid_scroll_range(grid, count) == 0.0f);
+		if (count <= page && tiles <= page)
+			assert(halo_ui_grid_scroll_range(grid, tiles) == 0.0f);
 		/* an empty strip keeps the focus on the item above it, placeholders or not */
 		assert(halo_ui_grid_holds_focus(count) == (count > 0));
 		/* no direction from any item reaches a placeholder */
@@ -513,7 +517,9 @@ static void check_arrows(struct halo_ui_grid const *grid)
 				shown_left = shown_left < frame.x ? frame.x : shown_left;
 				shown_right = shown_right > frame.x + frame.width ? frame.x + frame.width : shown_right;
 				assert(left + width + gap == shown_left && right - gap == shown_right);
-				assert((first > 0) == (shown_left < whole.x) && (first < last) == (shown_right > whole.x + whole.width));
+				/* (padding past the real maps, up to HALO_UI_GRID_MIN_TILES, may peek in at the end: its arrow is never drawn, as nothing scrolls to it) */
+				if (tiles == count)
+					assert((first > 0) == (shown_left < whole.x) && (first < last) == (shown_right > whole.x + whole.width));
 			}
 			/* the limits win */
 			assert(halo_ui_grid_arrow_x(grid, -1, scroll, tiles, width, gap, left + 5.0f, 1000.0f) == left + 5.0f);
