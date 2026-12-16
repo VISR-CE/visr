@@ -2108,6 +2108,16 @@
             "apple"
           ]
         },
+        "turn_warp_fill_marker": {
+          "type": "boolean",
+          "default": false,
+          "description": "With display.turn_warp: paint the pixels filled where the weapon was drawn flat magenta, and those whose search found no scene flat cyan.",
+          "x-environment": "HALO_TURN_WARP_FILL_MARKER",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "turn_warp_queue": {
           "type": "string",
           "default": "own",

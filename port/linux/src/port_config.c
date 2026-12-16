@@ -797,6 +797,10 @@ static const struct config_setting config_settings[] =
 	{ "debug.turn_warp_yaw_log", _config_boolean, "false", "HALO_TURN_WARP_YAW_LOG_DEBUG", _environment_value,
 		_platform_ios,
 		"With display.turn_warp: log each shown frame's turn against the game's." },
+	{ "debug.turn_warp_fill_marker", _config_boolean, "false", "HALO_TURN_WARP_FILL_MARKER", _environment_value,
+		_platform_ios,
+		"With display.turn_warp: paint the pixels filled where the weapon was\n"
+		"drawn flat magenta, and those whose search found no scene flat cyan." },
 	{ "debug.turn_warp_queue", _config_string, "\"own\"", "HALO_TURN_WARP_QUEUE_DEBUG", _environment_value,
 		_platform_ios,
 		"With display.turn_warp: the one Metal queue the re-aim's commands go\n"

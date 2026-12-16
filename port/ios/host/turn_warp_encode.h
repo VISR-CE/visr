@@ -11,7 +11,7 @@ Apache-2.0. */
 static NSString *const turn_warp_shader_source = @
 "#include <metal_stdlib>\n"
 "using namespace metal;\n"
-"struct Parameters { float3x3 turn; float2 tangents; float2 content; float overscan; int scene; int reaim; int stencil; int moved; float4 offset; float p22; float p32; int mesh; float bars; float2 drawn; };\n"
+"struct Parameters { float3x3 turn; float2 tangents; float2 content; float overscan; int scene; int reaim; int stencil; int moved; float4 offset; float p22; float p32; int mesh; float bars; float2 drawn; int fill_marker; };\n"
 "struct Corner { float4 position [[position]]; float2 ndc; };\n"
 "vertex Corner warp_vertex(uint id [[vertex_id]]) {\n"
 "  float2 p = float2(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0); Corner c; c.position = float4(p, 0, 1); c.ndc = p; return c; }\n"
@@ -111,15 +111,18 @@ adds; where it darkens (an opaque part, a menu) the finished picture is shown as
 "        float2 m = mesh.sample(nearest, uv_of(in.ndc, 1.0)).rg; if (m.x >= 0.0) uv = m; }\n"
 "      else if (p.moved) uv = moved_uv(ray, p, stencil, depth);\n"
 /* a hole the gun covered in the frame: the nearest world beside it, across */
-"      if (gun_at(stencil, uv, p.stencil)) { float step = 4.0 / float(stencil.get_width()); float2 best = uv;\n"
+"      int filled = 0;\n"
+"      if (gun_at(stencil, uv, p.stencil)) { float step = 4.0 / float(stencil.get_width()); float2 best = uv; filled = 2;\n"
 "        for (int i = 1; i <= GUN_FILL_STEPS; i++) { float2 a = uv + float2(step * i, 0), b = uv - float2(step * i, 0);\n"
-"          if (a.x < p.content.x && !gun_at(stencil, a, 1)) { best = a; break; }\n"
-"          if (b.x > 0.0 && !gun_at(stencil, b, 1)) { best = b; break; } } uv = best; }\n"
-"      color = scene_at(uv); } }\n"
+"          if (a.x < p.content.x && !gun_at(stencil, a, 1)) { best = a; filled = 1; break; }\n"
+"          if (b.x > 0.0 && !gun_at(stencil, b, 1)) { best = b; filled = 1; break; } } uv = best; }\n"
+"      color = scene_at(uv);\n"
+"      /* (debug.turn_warp_fill_marker: a filled pixel is flat magenta, one whose search ran out flat cyan) */\n"
+"      if (p.fill_marker && filled) color = filled == 1 ? float3(1.0, 0.0, 1.0) : float3(0.0, 1.0, 1.0); } }\n"
 "  return float4(saturate(mix(color + hud, shown.rgb, darkened)), 1.0); }\n"
 "#undef scene_at\n";
 
-struct turn_warp_parameters { simd_float3x3 turn; simd_float2 tangents, content; float overscan; int scene, reaim, stencil, moved; simd_float4 offset; float p22, p32; int mesh; float bars; simd_float2 drawn; };
+struct turn_warp_parameters { simd_float3x3 turn; simd_float2 tangents, content; float overscan; int scene, reaim, stencil, moved; simd_float4 offset; float p22, p32; int mesh; float bars; simd_float2 drawn; int fill_marker; };
 
 /* the pipelines the passes draw with, and the grid mesh's own targets, which turn_warp_encode sizes to the target */
 struct turn_warp_gpu

@@ -157,6 +157,8 @@ static id<MTLRenderPipelineState> mesh_pipeline;
 static id<MTLDepthStencilState> mesh_nearest;
 static id<MTLTexture> mesh_map, mesh_depth;
 static unsigned mesh_cell;
+/* debug.turn_warp_fill_marker: paint the gun-hole fill in flat marker colors */
+static int fill_marker;
 static id<MTLDepthStencilState> unused_depth;
 
 static struct
@@ -203,6 +205,7 @@ int host_turn_warp_active(void)
 			if (cell < 0) cell = (int)host_config_real("display.turn_warp_mesh", 0.0);
 
 			mesh_cell = cell == 8 || cell == 16 ? (unsigned)cell : 0;
+			fill_marker = host_config_boolean("debug.turn_warp_fill_marker", 0);
 			/* where the fallback ladder starts: the profile's rung for the GPU; the debug setting overrides it when not
 			   negative */
 			ladder_start = (int)host_config_real("debug.turn_warp_rung", -1.0);
@@ -1100,6 +1103,7 @@ static void present(CADisplayLink *link, double sampled)
 	parameters.drawn = (simd_float2){ 0.998f, 0.998f * (state.overscan > 1.0f ? state.tall : 1.0f) / parameters.overscan };
 	parameters.stencil = stencil != nil;
 	parameters.mesh = mesh_cell > 0;
+	parameters.fill_marker = fill_marker;
 	commands = [warp_queue commandBuffer];
 	commands.label = @"turn warp";
 	encode_warp(commands, drawable.texture, parameters, picture, scene, stencil, bare, depth, full);
