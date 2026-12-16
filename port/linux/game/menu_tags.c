@@ -298,6 +298,8 @@ typedef char verify_ui_widget_game_data_input_reference_size[
 	sizeof(struct ui_widget_game_data_input_reference) == 0x24 ? 1 : -1];
 typedef char verify_ui_widget_definition_text_color_offset[
 	offsetof(struct ui_widget_definition, text_color) == 0x10C ? 1 : -1];
+typedef char verify_ui_widget_definition_text_scale_percent_offset[
+	offsetof(struct ui_widget_definition, text_scale_percent) == 0x120 ? 1 : -1];
 typedef char verify_ui_widget_definition_list_flags_offset[
 	offsetof(struct ui_widget_definition, list_flags) == 0x150 ? 1 : -1];
 typedef char verify_ui_widget_definition_conditional_widgets_offset[
@@ -1556,7 +1558,7 @@ static void *widget_build(long widget_index)
 		source->file, source->line);
 	definition->horizontal_offset = (short)source->text_x;
 	definition->vertical_offset = (short)source->text_y;
-	if (source->text_scale < 0 || source->text_scale > 100)
+	if (source->text_scale != -1 && (source->text_scale < 1 || source->text_scale > 100))
 		problem(source->file, source->line, "text_scale is a percent from 1 to 100:", "out of range");
 	definition->text_scale_percent = (short)(source->text_scale == 100 || source->text_scale < 0 || source->text_scale > 100 ? 0 : source->text_scale);
 	/* the list */

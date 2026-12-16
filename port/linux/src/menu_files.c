@@ -898,6 +898,7 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 	};
 
 	memset(&widget, 0, sizeof(widget));
+	widget.text_scale = -1; /* unset; an explicit text_scale is a percent from 1 to 100 */
 	widget.parent = parent;
 	widget.first_child = widget.first_handler = widget.first_input = HALO_MENU_NONE;
 	widget.first_conditional = widget.first_replace = HALO_MENU_NONE;

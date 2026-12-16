@@ -477,9 +477,10 @@ MAP_GRID_NAME_INSET = 5  # the name's margin from the tile's left and right edge
 MAP_GRID_WIDE_NAME_INSET = 3
 
 
-def map_grid_name_inset(tile_width):
-    """The name's margin from a tile's edges, by the tile's shape."""
-    return MAP_GRID_WIDE_NAME_INSET if tile_width == MAP_GRID_WIDE_TILE_WIDTH else MAP_GRID_NAME_INSET
+def map_grid_name_inset(shape):
+    """The name's margin from a tile's edges, by the tile's shape ('wide' or 'narrow')."""
+    assert shape in ('wide', 'narrow'), shape
+    return MAP_GRID_WIDE_NAME_INSET if shape == 'wide' else MAP_GRID_NAME_INSET
 MAP_GRID_NAME_FOOT = 4  # the name's last line sits this far above the tile's bottom edge
 # a map with no picture: its name, centered in the tile, in a box of up to two lines with a wider margin
 MAP_GRID_NO_ART_NAME_INSET = 6

@@ -6628,7 +6628,8 @@ static void widget_instance_render_text_box(
 	}
 	/* port: a text box's own scale (text_scale in the menu XML, percent): the text is laid out (wrapped, fitted, bottom
 	aligned) in the box enlarged by 1/scale about its top-left corner and drawn scaled back about that corner, so the
-	box the screen sees is the one the XML names and the line height and wrapping follow the scaled font */
+	box the screen sees is the one the XML names and the line height and wrapping follow the scaled font; the clip
+	is not enlarged (rasterizer_text maps it into the scaled space itself) */
 	real text_scale = definition->text_scale_percent > 0 && definition->text_scale_percent < 100 ?
 		(real)definition->text_scale_percent / 100.0f : 1.0f;
 	real text_scale_origin_x = (real)bounds.x0;
@@ -6637,8 +6638,6 @@ static void widget_instance_render_text_box(
 	{
 		bounds.x1 = (short)(bounds.x0 + (short)((real)(bounds.x1 - bounds.x0) / text_scale + 0.5f));
 		bounds.y1 = (short)(bounds.y0 + (short)((real)(bounds.y1 - bounds.y0) / text_scale + 0.5f));
-		clip.x1 = (short)(clip.x0 + (short)((real)(clip.x1 - clip.x0) / text_scale + 0.5f));
-		clip.y1 = (short)(clip.y0 + (short)((real)(clip.y1 - clip.y0) / text_scale + 0.5f));
 	}
 	/* port: a text box with room for two lines wraps a line too wide for it at a space, so no
 	description or panel text ever loses its end; draw_string would otherwise stop drawing a line at

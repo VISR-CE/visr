@@ -1506,7 +1506,7 @@ def map_grid_tiles(root, grid, base, prefix, shape, width, slots, art, picture):
                    bitmap=f'xbox/art/{prefix}_shade')
     # (the name: whole, on one line or wrapped at words onto two, the last at the tile's foot (text_flags "bottom");
     # a name longer than two lines ends in an ellipsis after its last word that fits: ui_widget.c's fit rule)
-    label = widget(root, base + '/map_grid_name', type='text', width=width - 2 * g.map_grid_name_inset(width), height=g.MAP_GRID_NAME_HEIGHT,
+    label = widget(root, base + '/map_grid_name', type='text', width=width - 2 * g.map_grid_name_inset(shape), height=g.MAP_GRID_NAME_HEIGHT,
                    font=small, color=menu_geometry.TEXT_WHITE.upper().replace('#', '#FF'),
                    text_flags='no_focus_test bottom', text_scale=g.MAP_GRID_NAME_TEXT_SCALE_PERCENT)
     # (a slot with no map, padding the page: menu_geometry MAP_EMPTY_SLOT_PICTURE, cropped as the map pictures are;
@@ -1527,7 +1527,7 @@ def map_grid_tiles(root, grid, base, prefix, shape, width, slots, art, picture):
         child(grid, tile.get('name'))
         child(tile, art.get('name'))
         child(tile, shade.get('name'), y=height - g.MAP_GRID_LABEL_HEIGHT)
-        child(tile, label.get('name'), x=g.map_grid_name_inset(width), y=height - g.MAP_GRID_NAME_HEIGHT - g.MAP_GRID_NAME_FOOT)
+        child(tile, label.get('name'), x=g.map_grid_name_inset(shape), y=height - g.MAP_GRID_NAME_HEIGHT - g.MAP_GRID_NAME_FOOT)
         child(tile, bare.get('name'))
         child(tile, empty.get('name'))
     glow = xbox_menu_art.MAP_GRID_GLOW

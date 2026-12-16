@@ -513,7 +513,7 @@ def test_every_built_in_map_name_fits_one_line_on_the_wide_tile_at_the_named_sca
     import re
     import menu_text_metrics as tm
     scale = g.MAP_GRID_NAME_TEXT_SCALE_PERCENT / 100.0
-    box_width = g.MAP_GRID_WIDE_TILE_WIDTH - 2 * g.map_grid_name_inset(g.MAP_GRID_WIDE_TILE_WIDTH)
+    box_width = g.MAP_GRID_WIDE_TILE_WIDTH - 2 * g.map_grid_name_inset('wide')
     layout_width = int(box_width / scale + 0.5)
     layout_height = int(g.MAP_GRID_NAME_HEIGHT / scale + 0.5)
     assert layout_height >= 2 * tm.line_height('ui\\small_ui'), 'wrapping stays on'
@@ -524,7 +524,7 @@ def test_every_built_in_map_name_fits_one_line_on_the_wide_tile_at_the_named_sca
         lines, complete = tm.layout('ui\\small_ui', name, layout_width, True)
         assert len(lines) == 1 and complete, (name, lines, layout_width)
     # the standard tile keeps the two-line wrap for long names
-    assert g.map_grid_name_inset(g.MAP_GRID_TILE_WIDTH) == g.MAP_GRID_NAME_INSET
+    assert g.map_grid_name_inset('narrow') == g.MAP_GRID_NAME_INSET
     assert g.MAP_GRID_NAME_LINES == 2
 
 

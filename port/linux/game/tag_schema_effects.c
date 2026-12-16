@@ -589,6 +589,8 @@ typedef char verify_ui_widget_conditional_reference_size[sizeof(struct ui_widget
 typedef char verify_ui_widget_game_data_input_reference_size[sizeof(struct ui_widget_game_data_input_reference) == 0x24 ? 1 : -1];
 typedef char verify_ui_widget_search_and_replace_reference_size[sizeof(struct ui_widget_search_and_replace_reference) == 0x22 ? 1 : -1];
 typedef char verify_ui_widget_definition_size[sizeof(struct ui_widget_definition) == 0x3EC ? 1 : -1];
+typedef char verify_ui_widget_definition_text_scale_percent_offset[
+	offsetof(struct ui_widget_definition, text_scale_percent) == 0x120 ? 1 : -1];
 
 /* (a ui widget collection: the engine has no structure of it; menu_tags.c
 reads it as a block of tag references) */
