@@ -97,6 +97,12 @@ struct turn_warp_pacing {
 	int count_due;          /* 1: the due count decides at a cap of 2 or more; 0: in flight always decides */
 	unsigned long epoch;    /* bumped when stuck places are given back; each place keeps the one it was taken in */
 	unsigned long presents, probes, unshown, shown, expired;
+	/* why refreshes went without a present, counted at the point that decided it */
+	unsigned long skip_paused;      /* the layer had changes pending */
+	unsigned long skip_in_flight;   /* the cap's places were all taken (or still due) */
+	unsigned long skip_same;        /* nothing changed: no new frame, no input, no camera motion */
+	unsigned long skip_wait;        /* backing off and the next probe was not due yet */
+	unsigned long no_drawable;      /* the layer gave no drawable */
 };
 
 static inline void turn_warp_pacing_init(struct turn_warp_pacing *p)
@@ -174,16 +180,26 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 		p->due--;
 	}
 	/* at the cap only a backoff probe may go: it is how a present held without word gets reported */
-	if (p->paused > 0 || p->in_flight > (p->cap_out > p->cap ? p->cap_out : p->cap) ||
-		(!p->backoff && (by_due ? p->due : p->in_flight) >= p->cap))
+	if (p->paused > 0) {
+		p->skip_paused++;
 		return TURN_WARP_SKIP;
+	}
+	if (p->in_flight > (p->cap_out > p->cap ? p->cap_out : p->cap) ||
+		(!p->backoff && (by_due ? p->due : p->in_flight) >= p->cap)) {
+		p->skip_in_flight++;
+		return TURN_WARP_SKIP;
+	}
 	if (p->backoff) {
-		if (now - p->last_probe < TURN_WARP_PACING_PROBE)
+		if (now - p->last_probe < TURN_WARP_PACING_PROBE) {
+			p->skip_wait++;
 			return TURN_WARP_SKIP;
+		}
 		p->last_probe = now;
 		p->probes++;
-	} else if (!fresh && !input && !moving)
+	} else if (!fresh && !input && !moving) {
+		p->skip_same++;
 		return TURN_WARP_SKIP;
+	}
 	if (p->in_flight++ == 0)
 		p->oldest_out = now;
 	p->presents++;
@@ -237,6 +253,7 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_drawable(struct turn_
 	double waited, int got, unsigned long epoch)
 {
 	if (!got) {
+		p->no_drawable++;
 		turn_warp_pacing_release(p, now, epoch);
 		return turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_NONE);
 	}

@@ -163,6 +163,8 @@ static struct
 {
 	unsigned long refreshes, presents, frames, shown, fresh;
 	unsigned long late, skipped, missed; /* missed: refreshes the display showed no new picture at, from the presented times */
+	unsigned long shown_reaimed; /* of the shown, those re-aimed by the turn (the status line's RE-AIMED rate) */
+	unsigned long not_ready;     /* refreshes passed because the presenter had no picture, layer or pipelines yet */
 	double since, sample_to_shown, take_to_shown, worst_yaw, yaw, worst_pitch, worst_moved, gpu, gpu_worst;
 	/* (what turned the view: seconds the stick was held, the mouse's pixels, and the turn the game's takes
 	applied from the stick and from the mouse, in radians) */
@@ -170,6 +172,14 @@ static struct
 	double game_gpu_time; unsigned long game_gpu_frames; /* the game's frames' GPU time, summed */
 } counts;
 static BOOL stick_from_pad; /* (the last stick(): whether the pad was off center) */
+/* the last log window's figures, published under lock by the run loop's log and read by the debug status line, so the
+two always say the same thing: presents shown re-aimed per second, and why refreshes went without a present (the
+pacing's skip counts plus the presenter's not ready) */
+static struct
+{
+	double reaimed_per_second, shown_per_second;
+	unsigned long in_flight, paused, same, wait, no_drawable, not_ready;
+} published;
 #define LATENCIES 1024
 static float latencies[LATENCIES]; /* of the re-aim's, its commit to its GPU work's end, since the last log */
 static unsigned long latency_count;
@@ -545,7 +555,9 @@ which took a frame drawn with no margin for one shown as drawn */
 int host_turn_warp_reaims(void) { return making_camera(); }
 
 /* the presenter's half of the debug status line (d3d8_device.c, development builds only): what the last present
-showed, the display link's rate and the game's frame rate, counted from its finished frames over half a second or more.
+showed, the display link's rate, the presents shown re-aimed per second (the run loop's last log window, the same
+figure its log prints), BACKOFF while the pacing backs off, and the game's frame rate, counted from its finished frames
+over half a second or more.
 The game thread's only */
 void host_turn_warp_label(char *text, size_t size)
 {
@@ -553,15 +565,17 @@ void host_turn_warp_label(char *text, size_t size)
 	static unsigned long counted_serial;
 	static double counted_at;
 	static float game_fps;
-	double now = CACurrentMediaTime(), period;
+	double now = CACurrentMediaTime(), period, reaimed;
 	unsigned long finished;
-	int mode = atomic_load_explicit(&shown_mode, memory_order_relaxed);
+	int mode = atomic_load_explicit(&shown_mode, memory_order_relaxed), backoff;
 
 	if (!size)
 		return;
 	os_unfair_lock_lock(&lock);
 	finished = serial;
 	period = refresh_period;
+	reaimed = published.reaimed_per_second;
+	backoff = pacing.backoff;
 	os_unfair_lock_unlock(&lock);
 	if (counted_at <= 0.0 || now - counted_at > 5.0 || finished < counted_serial)
 		counted_at = now, counted_serial = finished, game_fps = 0.0f;
@@ -570,8 +584,8 @@ void host_turn_warp_label(char *text, size_t size)
 		game_fps = (float)((finished - counted_serial) / (now - counted_at));
 		counted_at = now, counted_serial = finished;
 	}
-	snprintf(text, size, "%s | SCREEN %.0f HZ | GAME %.0f FPS", shown[mode >= 0 && mode < 3 ? mode : 0],
-		period > 0.0 ? 1.0 / period : (double)0.0f, game_fps);
+	snprintf(text, size, "%s | SCREEN %.0f HZ | RE-AIMED %.0f/S | GAME %.0f FPS%s", shown[mode >= 0 && mode < 3 ? mode : 0],
+		period > 0.0 ? 1.0 / period : (double)0.0f, reaimed, game_fps, backoff ? " | BACKOFF" : "");
 }
 
 /* the next of the game's 30 frames a second, on the display's own refreshes: an uneven sleep would put a judder into
@@ -800,12 +814,14 @@ static void present(CADisplayLink *link, double sampled)
 	unsigned long epoch;
 	BOOL input;
 	__block BOOL resolved = NO;
+	BOOL reaimed = NO; /* (whether this present was turned: counted as re-aimed once the compositor shows it) */
 
 	os_unfair_lock_lock(&lock);
 	index = newest;
 	fresh = index >= 0 && slots[index].serial != shown_serial;
 	if (index < 0 || !window_layer)
 	{
+		counts.not_ready++;
 		os_unfair_lock_unlock(&lock);
 		return;
 	}
@@ -891,7 +907,10 @@ static void present(CADisplayLink *link, double sampled)
 		slots[index].users--;
 		/* (with no drawable its place was given back already) */
 		if (drawable)
+		{
+			counts.not_ready++;
 			turn_warp_pacing_release(&pacing, CACurrentMediaTime(), epoch);
+		}
 		os_unfair_lock_unlock(&lock);
 		return;
 	}
@@ -996,6 +1015,7 @@ static void present(CADisplayLink *link, double sampled)
 		parameters.reaim = turn_warp_present_composed(parameters.scene, sampled - state.taken >= 0.25, plain_for_mouse,
 			yaw, pitch, &turned);
 		atomic_store_explicit(&shown_mode, turned ? 1 : plain_for_mouse ? 2 : 0, memory_order_relaxed);
+		reaimed = turned != 0;
 		/* (a frame composed without its turn: shown where it was drawn, with its gun and its HUD) */
 		if (!turned)
 		{
@@ -1109,6 +1129,8 @@ static void present(CADisplayLink *link, double sampled)
 				last_shown = done.presentedTime;
 			}
 			counts.shown++;
+			if (reaimed)
+				counts.shown_reaimed++;
 			counts.sample_to_shown += done.presentedTime - sampled;
 			if (taken > 0.0) { counts.take_to_shown += done.presentedTime - taken; counts.frames++; }
 			os_unfair_lock_unlock(&lock);
@@ -1210,6 +1232,7 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 		BOOL log;
 		typeof(counts) taken;
 		static unsigned long unshown_before;
+		static struct turn_warp_pacing skips_before; /* (the pacing's skip counts at the last log) */
 		unsigned long unshown = 0;
 		double backoff_seconds = 0.0;
 		float p50 = 0.0f, p95 = 0.0f, worst = 0.0f;
@@ -1272,6 +1295,15 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 			counts.since = now;
 			unshown = pacing.unshown - unshown_before;
 			unshown_before = pacing.unshown;
+			published.reaimed_per_second = taken.shown_reaimed / (now - taken.since);
+			published.shown_per_second = taken.shown / (now - taken.since);
+			published.in_flight = pacing.skip_in_flight - skips_before.skip_in_flight;
+			published.paused = pacing.skip_paused - skips_before.skip_paused;
+			published.same = pacing.skip_same - skips_before.skip_same;
+			published.wait = pacing.skip_wait - skips_before.skip_wait;
+			published.no_drawable = pacing.no_drawable - skips_before.no_drawable;
+			published.not_ready = taken.not_ready;
+			skips_before = pacing;
 			backoff_seconds = turn_warp_pacing_take_backoff(&pacing, now);
 		}
 		os_unfair_lock_unlock(&lock);
@@ -1283,7 +1315,8 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 				"%.1f new frames a second; re-aimed by %.2f degrees on average, %.2f at most, pitch %.2f at most, moved %.3f at most; GPU %.2f ms, %.2f at most; commit to GPU end p50 %.2f p95 %.2f worst %.2f ms; "
 				"of %lu refreshes %lu re-aims ended after the target, %lu not presented, %lu skipped by the link, %lu missed on the screen; game GPU %.2f ms on average (%lu frames); "
 				"input: stick %.1f s, mouse %.0f pixels; the game turned %.1f degrees by the stick, %.1f by the mouse; "
-				"%lu presents not shown, %.1f s in backoff",
+				"%lu presents not shown, %.1f s in backoff; shown %.1f a second, %.1f re-aimed; "
+				"refreshes skipped: %lu in flight, %lu paused, %lu nothing changed, %lu backoff wait, %lu no drawable, %lu not ready",
 				taken.refreshes / (now - taken.since), refresh_period * 1000.0,
 				taken.presents / (now - taken.since), taken.frames / (now - taken.since),
 				taken.shown ? taken.sample_to_shown / taken.shown * 1000.0 : 0.0,
@@ -1294,7 +1327,9 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 				taken.refreshes > taken.presents ? taken.refreshes - taken.presents : 0, taken.skipped, taken.missed,
 				taken.game_gpu_frames ? taken.game_gpu_time / taken.game_gpu_frames * 1000.0 : 0.0, taken.game_gpu_frames,
 				taken.stick_held, taken.mouse_pixels, taken.game_stick_turn * 57.29578, taken.game_mouse_turn * 57.29578,
-				unshown, backoff_seconds);
+				unshown, backoff_seconds, published.shown_per_second, published.reaimed_per_second,
+				published.in_flight, published.paused, published.same, published.wait, published.no_drawable,
+				published.not_ready);
 		/* a new map starts the ladder again from its starting rung */
 		if (atomic_exchange(&ladder_new_map, 0) && turn_warp_ladder_new_map(&ladder, ladder_start))
 		{
