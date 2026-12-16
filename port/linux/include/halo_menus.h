@@ -120,7 +120,7 @@ struct halo_menu_widget
 	/* what the widget is, for the engine: row="tall" is a standard tall row (36 units of row art in its 39-unit
 	tap band) */
 	char const *row;
-	long x, y, left, top, width, height, text_x, text_y, auto_close, auto_close_fade, string_index;
+	long x, y, left, top, width, height, text_x, text_y, text_scale, auto_close, auto_close_fade, string_index;
 	long has_width, has_height;
 	/* a column list's rows shown at once (0: all) */
 	long visible_rows;

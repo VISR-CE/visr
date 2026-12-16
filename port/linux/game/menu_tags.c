@@ -265,7 +265,9 @@ struct ui_widget_definition
 	real_argb_color text_color;
 	short justification;
 	word text_box_flags;
-	byte unknown120[0x12E - 0x120];
+	/* port: the text's scale in percent (0 = 100); the disc's tags leave these bytes zero */
+	short text_scale_percent;
+	byte unknown122[0x12E - 0x122];
 	short string_list_index;
 	short horizontal_offset;
 	short vertical_offset;
@@ -1554,6 +1556,9 @@ static void *widget_build(long widget_index)
 		source->file, source->line);
 	definition->horizontal_offset = (short)source->text_x;
 	definition->vertical_offset = (short)source->text_y;
+	if (source->text_scale < 0 || source->text_scale > 100)
+		problem(source->file, source->line, "text_scale is a percent from 1 to 100:", "out of range");
+	definition->text_scale_percent = (short)(source->text_scale == 100 || source->text_scale < 0 || source->text_scale > 100 ? 0 : source->text_scale);
 	/* the list */
 	definition->list_flags |= flags_parse(source->list_flags, list_flag_names, NUMBEROF(list_flag_names),
 		source->file, source->line);

@@ -101,6 +101,7 @@ be a child of many).
 | `font` | `large`, `small`, `terminal`, or a font tag of the map |
 | `color` | The text's colour, `#RRGGBB` or `#AARRGGBB`. Focused text is white. |
 | `align`, `text_x`, `text_y` | `left`, `right` or `center`, and where the text starts in it |
+| `text_scale` | The text's size in percent of its font (1 to 100, default 100): laid out in the box enlarged to match and drawn scaled back, so wrapping and line height follow the smaller text |
 | `text_flags` | `editable`, `password`, `flashing`, `no_focus_test` |
 | `list_flags` | `items_in_code`, `items_from_strings` (a spinner showing its strings), `one_tooltip`, `single_preview` |
 | `strings`, `setting`, `values` | A spinner's values as shown, separated by `\|`; its `config.toml` setting and the values written for each (`port setting load` and `port setting save`) |

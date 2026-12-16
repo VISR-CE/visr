@@ -1063,7 +1063,9 @@ struct ui_widget_definition
 	real_argb_color text_color;
 	short justification;
 	word text_box_flags;
-	byte unknown120[0x12E - 0x120];
+	/* port: the text's scale in percent (0 = 100); the disc's tags leave these bytes zero */
+	short text_scale_percent;
+	byte unknown122[0x12E - 0x122];
 	short string_list_index;
 	short horizontal_offset;
 	short vertical_offset;
@@ -1105,6 +1107,8 @@ typedef char verify_ui_widget_definition_text_color_offset[
 	offsetof(struct ui_widget_definition, text_color) == 0x10C ? 1 : -1];
 typedef char verify_ui_widget_definition_justification_offset[
 	offsetof(struct ui_widget_definition, justification) == 0x11C ? 1 : -1];
+typedef char verify_ui_widget_definition_text_scale_percent_offset[
+	offsetof(struct ui_widget_definition, text_scale_percent) == 0x120 ? 1 : -1];
 typedef char verify_ui_widget_definition_text_box_flags_offset[
 	offsetof(struct ui_widget_definition, text_box_flags) == 0x11E ? 1 : -1];
 typedef char verify_ui_widget_definition_string_list_index_offset[
@@ -6622,6 +6626,20 @@ static void widget_instance_render_text_box(
 		color.alpha *= halo_ui_carousel_fade((visible_x0 + visible_x1) * 0.5f,
 			(real)ui_carousel_clip->x0, (real)ui_carousel_clip->x1);
 	}
+	/* port: a text box's own scale (text_scale in the menu XML, percent): the text is laid out (wrapped, fitted, bottom
+	aligned) in the box enlarged by 1/scale about its top-left corner and drawn scaled back about that corner, so the
+	box the screen sees is the one the XML names and the line height and wrapping follow the scaled font */
+	real text_scale = definition->text_scale_percent > 0 && definition->text_scale_percent < 100 ?
+		(real)definition->text_scale_percent / 100.0f : 1.0f;
+	real text_scale_origin_x = (real)bounds.x0;
+	real text_scale_origin_y = (real)bounds.y0;
+	if (text_scale < 1.0f)
+	{
+		bounds.x1 = (short)(bounds.x0 + (short)((real)(bounds.x1 - bounds.x0) / text_scale + 0.5f));
+		bounds.y1 = (short)(bounds.y0 + (short)((real)(bounds.y1 - bounds.y0) / text_scale + 0.5f));
+		clip.x1 = (short)(clip.x0 + (short)((real)(clip.x1 - clip.x0) / text_scale + 0.5f));
+		clip.y1 = (short)(clip.y0 + (short)((real)(clip.y1 - clip.y0) / text_scale + 0.5f));
+	}
 	/* port: a text box with room for two lines wraps a line too wide for it at a space, so no
 	description or panel text ever loses its end; draw_string would otherwise stop drawing a line at
 	the first letter past the box (MULTIPLAYER's panel showed "needs a g"). A box one line tall keeps
@@ -6677,6 +6695,8 @@ static void widget_instance_render_text_box(
 		}
 	}
 	draw_string_port_reports_clear();
+	if (text_scale < 1.0f)
+		rasterizer_text_set_scale(text_scale, text_scale_origin_x, text_scale_origin_y);
 	if (string_has_icons_to_draw(display_text))
 	{
 		short saved_player = local_player_index_for_draw_string_and_hack_in_icons;
@@ -6687,6 +6707,8 @@ static void widget_instance_render_text_box(
 	}
 	else
 		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, display_text);
+	if (text_scale < 1.0f)
+		rasterizer_text_set_scale(1.0f, 0.0f, 0.0f);
 	/* port: a line the box had no room for is left out by draw_unicode_string without a word (a line broken at a
 	word can need one more than the box holds): said once for a widget, so the every-screen sweep fails on it */
 	if (draw_string_port_line_not_drawn() ||

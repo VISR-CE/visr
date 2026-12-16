@@ -563,7 +563,9 @@ struct ui_widget_definition
 	real_argb_color text_color;
 	short justification;
 	word text_box_flags;
-	byte unknown120[0x12E - 0x120];
+	/* port: the text's scale in percent (0 = 100); the disc's tags leave these bytes zero */
+	short text_scale_percent;
+	byte unknown122[0x12E - 0x122];
 	short string_list_index;
 	short horizontal_offset;
 	short vertical_offset;

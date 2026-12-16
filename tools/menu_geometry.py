@@ -467,9 +467,19 @@ MAP_GRID_WIDE_SLOTS = math.ceil((MAP_GRID_WIDE_WIDTH + MAP_GRID_PEEK + MAP_GRID_
 assert MAP_GRID_WIDE_PEEK_FAR >= MAP_GRID_PEEK, "the wide shape's far peek shows at least a narrow peek"
 # a tile's name: at most MAP_GRID_NAME_LINES lines of the small font (20 units a line), the last at the tile's foot
 MAP_GRID_NAME_LINES = 2
+# the one scale (percent of the small font) of every map name on a tile, either shape: the longest built-in name fits one
+# line on the wide tile (tools/test_map_tile_strip.py); the one text below the 32 px minimum that Steve approved
+MAP_GRID_NAME_TEXT_SCALE_PERCENT = 95
 MAP_GRID_NAME_HEIGHT = MAP_GRID_NAME_LINES * 20
 MAP_GRID_LABEL_HEIGHT = MAP_GRID_NAME_HEIGHT + 8  # the darkened foot of a tile, which its name is drawn over
 MAP_GRID_NAME_INSET = 5  # the name's margin from the tile's left and right edges
+# the wide tile's own, smaller margin: with the name scale it lets the longest built-in name stay on one line
+MAP_GRID_WIDE_NAME_INSET = 3
+
+
+def map_grid_name_inset(tile_width):
+    """The name's margin from a tile's edges, by the tile's shape."""
+    return MAP_GRID_WIDE_NAME_INSET if tile_width == MAP_GRID_WIDE_TILE_WIDTH else MAP_GRID_NAME_INSET
 MAP_GRID_NAME_FOOT = 4  # the name's last line sits this far above the tile's bottom edge
 # a map with no picture: its name, centered in the tile, in a box of up to two lines with a wider margin
 MAP_GRID_NO_ART_NAME_INSET = 6

@@ -506,6 +506,35 @@ def test_the_strips_arrows_are_drawn_after_its_tiles_and_step_it():
                           'halo_ui_grid_strip_step_toward(', depth=0)
 
 
+def test_every_built_in_map_name_fits_one_line_on_the_wide_tile_at_the_named_scale():
+    """Steve Dec 15: tile names use one size (g.MAP_GRID_NAME_TEXT_SCALE_PERCENT of small_ui), chosen so that every
+    built-in name is one line on the wide tile. Measured with the engine's own rule (menu_text_metrics.layout, the
+    strict wrap rule): a scaled widget lays out in a box enlarged by 1/scale, rounded, as ui_widget.c does."""
+    import re
+    import menu_text_metrics as tm
+    scale = g.MAP_GRID_NAME_TEXT_SCALE_PERCENT / 100.0
+    box_width = g.MAP_GRID_WIDE_TILE_WIDTH - 2 * g.map_grid_name_inset(g.MAP_GRID_WIDE_TILE_WIDTH)
+    layout_width = int(box_width / scale + 0.5)
+    layout_height = int(g.MAP_GRID_NAME_HEIGHT / scale + 0.5)
+    assert layout_height >= 2 * tm.line_height('ui\\small_ui'), 'wrapping stays on'
+    names = re.findall(r'\{ "\w+", "([^"]+)", STOCK_MAP_(?!INTERFACE)',
+                       (ROOT / 'port/runtime/stock_maps.h').read_text())
+    assert len(names) >= 25, names
+    for name in names:
+        lines, complete = tm.layout('ui\\small_ui', name, layout_width, True)
+        assert len(lines) == 1 and complete, (name, lines, layout_width)
+    # the standard tile keeps the two-line wrap for long names
+    assert g.map_grid_name_inset(g.MAP_GRID_TILE_WIDTH) == g.MAP_GRID_NAME_INSET
+    assert g.MAP_GRID_NAME_LINES == 2
+
+
+def test_no_text_is_scaled_except_the_named_tile_name_scale():
+    scaled = {path: w.get('text_scale') for path, w in widgets().items() if w.get('text_scale')}
+    assert scaled, 'the tile names carry the scale'
+    assert set(scaled.values()) == {str(g.MAP_GRID_NAME_TEXT_SCALE_PERCENT)}, scaled
+    assert all(path.rsplit('/', 1)[-1] in ('map_grid_name', 'map_grid_no_art_name') for path in scaled), scaled
+
+
 if __name__ == '__main__':
     for name, test in sorted(globals().items()):
         if name.startswith('test_'):
