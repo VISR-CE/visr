@@ -507,7 +507,7 @@ def test_the_strips_arrows_are_drawn_after_its_tiles_and_step_it():
 
 
 def test_every_built_in_map_name_fits_one_line_on_the_wide_tile_at_the_named_scale():
-    """Steve Dec 15: tile names use one size (g.MAP_GRID_NAME_TEXT_SCALE_PERCENT of small_ui), chosen so that every
+    """Decided Dec 15: tile names use one size (g.MAP_GRID_NAME_TEXT_SCALE_PERCENT of small_ui), chosen so that every
     built-in name is one line on the wide tile. Measured with the engine's own rule (menu_text_metrics.layout, the
     strict wrap rule): a scaled widget lays out in a box enlarged by 1/scale, rounded, as ui_widget.c does."""
     import re

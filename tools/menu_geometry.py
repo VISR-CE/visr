@@ -468,7 +468,7 @@ assert MAP_GRID_WIDE_PEEK_FAR >= MAP_GRID_PEEK, "the wide shape's far peek shows
 # a tile's name: at most MAP_GRID_NAME_LINES lines of the small font (20 units a line), the last at the tile's foot
 MAP_GRID_NAME_LINES = 2
 # the one scale (percent of the small font) of every map name on a tile, either shape: the longest built-in name fits one
-# line on the wide tile (tools/test_map_tile_strip.py); the one text below the 32 px minimum that Steve approved
+# line on the wide tile (tools/test_map_tile_strip.py); the one text below the 32 px minimum that was approved
 MAP_GRID_NAME_TEXT_SCALE_PERCENT = 95
 MAP_GRID_NAME_HEIGHT = MAP_GRID_NAME_LINES * 20
 MAP_GRID_LABEL_HEIGHT = MAP_GRID_NAME_HEIGHT + 8  # the darkened foot of a tile, which its name is drawn over

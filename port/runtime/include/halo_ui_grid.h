@@ -123,7 +123,7 @@ static inline int halo_ui_grid_page(struct halo_ui_grid const *grid)
 	return grid->columns > 0 && grid->rows > 0 ? grid->columns * grid->rows : 0;
 }
 
-/* The fewest thumbnails a strip draws, whatever its tile shape (Steve, Dec 13): a shape whose page is smaller (the
+/* The fewest thumbnails a strip draws, whatever its tile shape (decided Dec 13): a shape whose page is smaller (the
 wide one's four) pads past its page, and the extra placeholders show in the peek of the next column. */
 #define HALO_UI_GRID_MIN_TILES 8
 
