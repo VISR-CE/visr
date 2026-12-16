@@ -4,7 +4,9 @@ plain copy, a menu's picture with no re-aim, the per-pixel re-aim, the searched 
 picture's middle stretched over it with overscan. A final pass that draws nothing leaves the target cleared and nothing
 else, which is what put a solid color on screen. Text and panels drawn after host_turn_warp_before_hud (in the finished
 picture and the full copy, not in the bare one) must come out where they were drawn, over the re-aimed scene, including
-on the top and bottom rows. Skips itself where there is no Metal device. */
+on the top and bottom rows. Where a turn uncovers the gun's hole, the fill shows the world beside the gun (never the
+gun or its unmasked glow) and reads from about the same place on neighboring rows. Skips itself where there is no Metal
+device. */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <assert.h>
@@ -185,6 +187,201 @@ static int check(const char *name, id<MTLTexture> target, float overscan, float 
 	return bad == 0 && magenta == 0;
 }
 
+/* the gun-hole fill's class test: a gun drawn as a slanted band of foreground blue with a two-texel unmasked glow on each
+side (the soft rim the stencil does not cover), re-aimed by small turns either way, on a frame that fills its picture and
+on one with overscan and a part-height picture, through every path a moving frame can take (the per-pixel re-aim, the
+searched move and the grid mesh). Where the turn brings the gun's hole into view, the fill must show the world beside the
+gun, never the gun or its glow, and neighboring rows must read from about the same place (rows that each pick their own
+side or their own edge show as a comb). Pixels whose source sits beside the band, where a filtered read rightly blends the
+glow, are not judged. */
+static int gun_left(int y) { return 40 + y / 8; }
+static int gun_right(int y) { return 54 + y / 8; }
+
+static int on_gun(int x, int y)
+{
+	return y >= 0 && y < HEIGHT && x >= gun_left(y) && x < gun_right(y);
+}
+
+static id<MTLTexture> make_gun_picture(id<MTLDevice> device)
+{
+	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
+		width:WIDTH height:HEIGHT mipmapped:NO];
+	float *pixels = calloc(WIDTH * HEIGHT * 4, sizeof(float));
+	id<MTLTexture> picture;
+	int x, y;
+
+	descriptor.usage = MTLTextureUsageShaderRead;
+	descriptor.storageMode = MTLStorageModeShared;
+	picture = [device newTextureWithDescriptor:descriptor];
+	for (y = 0; y < HEIGHT; y++)
+		for (x = 0; x < WIDTH; x++)
+		{
+			float *p = pixels + (y * WIDTH + x) * 4;
+
+			p[0] = (x + 0.5f) / WIDTH;
+			p[1] = (y + 0.5f) / HEIGHT;
+			p[2] = ((x / 8 + y / 8) & 1) ? 0.75f : 0.25f;
+			if (x >= gun_left(y) - 2 && x < gun_right(y) + 2)
+				p[2] = 1.0f; /* the glow: the world's place, the gun's color */
+			if (on_gun(x, y))
+				p[0] = p[1] = 0.0f;
+			p[3] = 1.0f;
+		}
+	[picture replaceRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT) mipmapLevel:0 withBytes:pixels
+		bytesPerRow:WIDTH * 4 * sizeof(float)];
+	free(pixels);
+	return picture;
+}
+
+static id<MTLTexture> make_gun_stencil(id<MTLDevice> device)
+{
+	id<MTLTexture> stencil = make_stencil(device);
+	uint8_t *mask = calloc(WIDTH * HEIGHT, 1);
+	int x, y;
+
+	for (y = 0; y < HEIGHT; y++)
+		for (x = 0; x < WIDTH; x++)
+			mask[y * WIDTH + x] = on_gun(x, y) ? 1 : 0;
+	[stencil replaceRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT) mipmapLevel:0 withBytes:mask bytesPerRow:WIDTH];
+	free(mask);
+	return stencil;
+}
+
+/* where the re-aim reads shown pixel (X, Y), in source texels, as the shader works it out without a move */
+static void gun_source(int x, int y, float yaw, float overscan, float content, float tall, float *sx, float *sy, float *fx,
+	float *fy)
+{
+	float nx = ((x + 0.5f) / WIDTH * 2.0f - 1.0f) / overscan, ny = (1.0f - (y + 0.5f) / HEIGHT * 2.0f) / overscan;
+	float vx = nx * 1.0f, vy = ny * 0.75f, vz = -1.0f;
+	float rx = cosf(yaw) * vx + sinf(yaw) * vz, ry = vy, rz = -sinf(yaw) * vx + cosf(yaw) * vz;
+	float dx = -rx / rz / 1.0f, dy = -ry / rz / 0.75f, limit_y = 0.998f * tall / overscan;
+
+	*fx = (nx * 0.5f + 0.5f) * content * WIDTH;
+	*fy = (0.5f - ny * 0.5f) * content * HEIGHT;
+	dx = fminf(fmaxf(dx, -0.998f), 0.998f);
+	dy = fminf(fmaxf(dy, -limit_y), limit_y);
+	*sx = (dx * 0.5f + 0.5f) * content * WIDTH;
+	*sy = (0.5f - dy * 0.5f) * content * HEIGHT;
+}
+
+/* the source texel holds the gun however the read rounds */
+static int surely_on_gun(float sx, float sy)
+{
+	return on_gun((int)floorf(sx - 0.05f), (int)floorf(sy - 0.05f)) && on_gun((int)floorf(sx + 0.05f),
+		(int)floorf(sy - 0.05f)) && on_gun((int)floorf(sx - 0.05f), (int)floorf(sy + 0.05f)) &&
+		on_gun((int)floorf(sx + 0.05f), (int)floorf(sy + 0.05f));
+}
+
+static int gun_fill(id<MTLDevice> device, id<MTLCommandQueue> queue, struct turn_warp_gpu *gpu, id<MTLTexture> depth)
+{
+	static const float yaws[] = { -0.15f, -0.05f, 0.05f, 0.15f };
+	static const struct { const char *name; float content, overscan, tall; } frames[] = {
+		{ "full frame", 1.0f, 1.0f, 1.0f },
+		{ "overscan", 0.75f, 1.5f, 1.15f },
+	};
+	static const struct { const char *name; int moved, mesh; } paths[] = {
+		{ "re-aim", 0, 0 },
+		{ "moved", 1, 0 },
+		{ "mesh", 1, 1 },
+	};
+	id<MTLTexture> picture = make_gun_picture(device), stencil = make_gun_stencil(device);
+	uint8_t *pixels = malloc(WIDTH * HEIGHT * 4);
+	float *source = malloc(WIDTH * HEIGHT * sizeof(float));
+	int *hole = malloc(WIDTH * HEIGHT * sizeof(int));
+	int ok = 1;
+	size_t a, f, w;
+
+	for (a = 0; a < sizeof(yaws) / sizeof(yaws[0]); a++)
+		for (f = 0; f < sizeof(frames) / sizeof(frames[0]); f++)
+			for (w = 0; w < sizeof(paths) / sizeof(paths[0]); w++)
+			{
+				struct turn_warp_parameters parameters = { 0 };
+				id<MTLTexture> target = make_target(device);
+				id<MTLCommandBuffer> commands = [queue commandBuffer];
+				float c = sinf(yaws[a]), k = cosf(yaws[a]);
+				int x, y, holes = 0, foreground = 0, jumps = 0;
+
+				parameters.turn = simd_matrix(simd_make_float3(k, 0.0f, -c), simd_make_float3(0.0f, 1.0f, 0.0f),
+					simd_make_float3(c, 0.0f, k));
+				parameters.tangents = simd_make_float2(1.0f, 0.75f);
+				parameters.content = simd_make_float2(frames[f].content, frames[f].content);
+				parameters.drawn = simd_make_float2(0.998f, 0.998f * frames[f].tall / frames[f].overscan);
+				parameters.overscan = frames[f].overscan;
+				parameters.scene = 1;
+				parameters.reaim = 1;
+				parameters.stencil = 1;
+				parameters.moved = paths[w].moved;
+				parameters.mesh = paths[w].mesh;
+				parameters.p22 = 0.0f;
+				parameters.p32 = 1.0f;
+				/* (one picture as the finished frame, the scene and both HUD copies: no HUD, so what shows is the re-aim) */
+				turn_warp_encode(gpu, commands, target, parameters, picture, picture, stencil, picture, depth, picture);
+				[commands commit];
+				[commands waitUntilCompleted];
+				assert(commands.status == MTLCommandBufferStatusCompleted);
+				[target getBytes:pixels bytesPerRow:WIDTH * 4 fromRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT)
+					mipmapLevel:0];
+				for (y = 0; y < HEIGHT; y++)
+					for (x = 0; x < WIDTH; x++)
+					{
+						const uint8_t *p = pixels + (y * WIDTH + x) * 4; /* b, g, r, a */
+						float sx, sy, fx, fy;
+						int near, i = y * WIDTH + x;
+
+						hole[i] = 0;
+						source[i] = (p[2] + 0.5f) / 255.0f * WIDTH;
+						gun_source(x, y, yaws[a], frames[f].overscan, frames[f].content, frames[f].tall, &sx, &sy, &fx,
+							&fy);
+						/* the gun itself, drawn where it was, or a pixel at the gun's edge in the unturned frame */
+						if (on_gun((int)floorf(fx), (int)floorf(fy)) || on_gun((int)floorf(fx) - 1, (int)floorf(fy)) ||
+							on_gun((int)floorf(fx) + 1, (int)floorf(fy)))
+							continue;
+						near = sx >= gun_left((int)sy) - 6.0f && sx < gun_right((int)sy) + 6.0f;
+						if (surely_on_gun(sx, sy))
+						{
+							hole[i] = 1;
+							holes++;
+						}
+						else if (near)
+							continue;
+						if (p[0] > 217)
+						{
+							if (foreground < 4)
+								fprintf(stderr, "turn-warp-encode-probe: gun fill %s %s yaw %.2f: (%d, %d) %s shows the "
+									"gun's color (b %d, source %.1f, %.1f)\n", frames[f].name, paths[w].name, yaws[a], x,
+									y, hole[i] ? "in the hole" : "beside it", p[0], sx, sy);
+							foreground++;
+						}
+					}
+				/* filled rows one above the other read from about the same place */
+				for (y = 1; y < HEIGHT; y++)
+					for (x = 0; x < WIDTH; x++)
+						if (hole[y * WIDTH + x] && hole[(y - 1) * WIDTH + x] &&
+							fabsf(source[y * WIDTH + x] - source[(y - 1) * WIDTH + x]) > 3.0f)
+						{
+							if (jumps < 4)
+								fprintf(stderr, "turn-warp-encode-probe: gun fill %s %s yaw %.2f: rows %d and %d at "
+									"column %d read %.1f and %.1f\n", frames[f].name, paths[w].name, yaws[a], y - 1, y,
+									x, source[(y - 1) * WIDTH + x], source[y * WIDTH + x]);
+							jumps++;
+						}
+				if (holes == 0)
+				{
+					fprintf(stderr, "turn-warp-encode-probe: gun fill %s %s yaw %.2f: the turn shows no hole\n",
+						frames[f].name, paths[w].name, yaws[a]);
+					ok = 0;
+				}
+				if (foreground || jumps)
+					ok = 0;
+				printf("turn-warp-encode-probe: gun fill %s %s yaw %+.2f: %d hole pixels, %d gun-colored, %d row jumps\n",
+					frames[f].name, paths[w].name, yaws[a], holes, foreground, jumps);
+			}
+	free(pixels);
+	free(source);
+	free(hole);
+	return ok;
+}
+
 /* the grid mesh's map and depth are kept between frames: the same format and size reuse the texture, a new size or
 format makes a new one */
 static int texture_reuse(id<MTLDevice> device)
@@ -337,7 +534,8 @@ int main(void)
 				check(cases[k].name, target, cases[k].overscan, cases[k].content, cases[k].content, marks) :
 				check(cases[k].name, target, 1.0f, 1.0f, 1.0f, marks);
 		}
-		ok &= texture_reuse(device);
+		ok &= gun_fill(device, queue, &gpu, depth);
+	ok &= texture_reuse(device);
 		if (!ok)
 		{
 			fprintf(stderr, "turn-warp-encode-probe: FAILED\n");

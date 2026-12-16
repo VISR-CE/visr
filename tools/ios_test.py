@@ -621,7 +621,8 @@ assert _setting_functions(_presenter, r'parameters\.reaim\s*=') == ['present'] a
     'the presenter withholds the composition by another rule'
 # the re-aim's passes run offscreen on the Mac's GPU: a magenta target comes back holding the picture on every path (plain
 # copy, no re-aim, per-pixel re-aim, the searched move, the grid mesh) and the picture's middle with overscan; a final pass
-# that drew nothing once left the drawable cleared and nothing else (a solid color on screen)
+# that drew nothing once left the drawable cleared and nothing else (a solid color on screen); where a turn uncovers the
+# gun's hole, the fill shows the world beside the gun, never its soft edge or glow, and no row-to-row jumps (the comb)
 probe('turn-warp-encode-probe', ['port/ios/tests/turn_warp_encode_probe.m'],
     flags=['-O2', '-fobjc-arc', '-Iport/ios/host', '-Iport/linux/src', '-framework', 'Foundation', '-framework', 'Metal'])
 # ...and every render pass the presenter encodes draws something before it ends (a final pass that drew nothing once left
