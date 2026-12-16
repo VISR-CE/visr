@@ -235,13 +235,11 @@ MENU_INTEGER_ATTRIBUTES = {"auto_close", "auto_close_fade", "height", "index", "
 def test_widget_attribute_table_is_allowed():
     """every attribute menu_files.c reads on a widget is allowed by the well-formedness check
     (its table is the source, so a new attribute cannot be left out here)"""
-    text = (Path(__file__).resolve().parent.parent / "port/linux/src/menu_files.c").read_text(encoding="latin-1")
-    start = text.index('{ "name", &widget.name }')
-    table = text[start:text.index("};", start)]
-    read = set(re.findall(r'\{ "(\w+)", [^{}]*&widget\.', table))
+    table = probe_source.region("port/linux/src/menu_files.c", "widget-attribute-table")
+    read = set(re.findall(r'"(\w+)", (?:NULL, )?&widget\.', table))
     assert read, "the widget attribute table was not found"
     assert read <= MENU_ATTRIBUTES["widget"], sorted(read - MENU_ATTRIBUTES["widget"])
-    whole = set(re.findall(r'\{ "(\w+)", NULL, &widget\.', table))
+    whole = set(re.findall(r'"(\w+)", NULL, &widget\.', table))
     assert whole <= MENU_INTEGER_ATTRIBUTES, sorted(whole - MENU_INTEGER_ATTRIBUTES)
 
 

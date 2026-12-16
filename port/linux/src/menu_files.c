@@ -872,6 +872,7 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 	const char *child_controller = NULL, *text_id = NULL, *strings_ids = NULL;
 	struct attribute table[] =
 	{
+		/* probe-region: widget-attribute-table */
 		{ "text_id", &text_id }, { "strings_ids", &strings_ids },
 		{ "name", &widget.name }, { "type", &widget.type }, { "controller", &widget.controller },
 		{ "flags", &widget.flags }, { "bitmap", &widget.bitmap }, { "text", &widget.text },
@@ -895,6 +896,7 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 		{ "edits_profile", &widget.edits_profile },
 		{ "map_tile", &widget.map_tile },
 		{ "row_top", NULL, &widget.row_top }, { "row_pitch", NULL, &widget.row_pitch },
+		/* probe-region-end: widget-attribute-table */
 	};
 
 	memset(&widget, 0, sizeof(widget));
