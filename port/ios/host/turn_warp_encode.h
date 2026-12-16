@@ -24,6 +24,15 @@ DEPTH_VIEW_DISTANCE_MSL
 /* the shader's loops run at most these many steps, whatever the frame: the moved-view search and the gun-hole fill */
 "constant int MOVED_STEPS_MAX = 28;\n"
 "constant int GUN_FILL_STEPS = 80;\n"
+/* the gun-hole fill: how far across the frame it looks (a share of the drawn width, so the steps grow with the frame),
+the halvings that bring a coarse step's find back to the gun's edge, and the texels past that edge it reads from, clear
+of the soft, glowing rim the stencil does not cover */
+"constant float GUN_FILL_SPAN = 0.6;\n"
+"constant int GUN_FILL_REFINE = 4;\n"
+"constant float GUN_FILL_MARGIN = 4.0;\n"
+/* the gun or a texel above or below it, the rows a filtered read blends */
+"static bool gun_near(texture2d<uint> stencil, float2 uv) { float ty = 1.0 / float(stencil.get_height());\n"
+"  return gun_at(stencil, uv, 1) || gun_at(stencil, uv + float2(0, ty), 1) || gun_at(stencil, uv - float2(0, ty), 1); }\n"
 /* where the shown ray meets the drawn frame's surfaces. The ray starts at the shown camera, OFFSET from the drawn one; its
 points are OFFSET * w + ray (w one over the distance), which the drawn frame projects without dividing by w; w = 0 is the
 direction alone. A pixel along that line answers if its own surface's w puts it where it is: how far off, in pixels, is
@@ -110,12 +119,23 @@ adds; where it darkens (an opaque part, a menu) the finished picture is shown as
 "      if (p.moved && p.mesh) { constexpr sampler nearest(filter::nearest, address::clamp_to_edge);\n"
 "        float2 m = mesh.sample(nearest, uv_of(in.ndc, 1.0)).rg; if (m.x >= 0.0) uv = m; }\n"
 "      else if (p.moved) uv = moved_uv(ray, p, stencil, depth);\n"
-/* a hole the gun covered in the frame: the nearest world beside it, across */
+/* a hole the gun covered in the frame: the world beside it, read past the gun's soft rim, looked for first on the side the
+turn comes from and the same side on every row (rows that each pick their own side comb); with none, the pixel unturned,
+never the gun */
 "      int filled = 0;\n"
-"      if (gun_at(stencil, uv, p.stencil)) { float step = 4.0 / float(stencil.get_width()); float2 best = uv; filled = 2;\n"
-"        for (int i = 1; i <= GUN_FILL_STEPS; i++) { float2 a = uv + float2(step * i, 0), b = uv - float2(step * i, 0);\n"
-"          if (a.x < p.content.x && !gun_at(stencil, a, 1)) { best = a; filled = 1; break; }\n"
-"          if (b.x > 0.0 && !gun_at(stencil, b, 1)) { best = b; filled = 1; break; } } uv = best; }\n"
+"      if (gun_at(stencil, uv, p.stencil)) { float texel = 1.0 / float(stencil.get_width());\n"
+"        float step = max(texel, GUN_FILL_SPAN * p.content.x / float(GUN_FILL_STEPS)), side = p.turn[2].x <= 0.0 ? 1.0 : -1.0;\n"
+"        float2 best = fixed_uv; filled = 2;\n"
+"        for (int t = 0; t < 2; t++) { if (filled == 1) break; float s = t == 0 ? side : -side;\n"
+"          for (int i = 1; i <= GUN_FILL_STEPS; i++) { float2 a = uv + float2(s * step * i, 0);\n"
+"            if (a.x <= 0.0 || a.x >= p.content.x) break;\n"
+"            if (gun_near(stencil, a)) continue;\n"
+"            float lo = step * (i - 1), hi = step * i;\n"
+"            for (int k = 0; k < GUN_FILL_REFINE; k++) { float mid = 0.5 * (lo + hi);\n"
+"              if (gun_near(stencil, uv + float2(s * mid, 0))) lo = mid; else hi = mid; }\n"
+"            float2 c = uv + float2(s * (hi + GUN_FILL_MARGIN * texel), 0);\n"
+"            if (c.x > 0.0 && c.x < p.content.x && !gun_near(stencil, c)) { best = c; filled = 1; break; } } }\n"
+"        uv = best; }\n"
 "      color = scene_at(uv);\n"
 "      /* (debug.turn_warp_fill_marker: a filled pixel is flat magenta, one whose search ran out flat cyan) */\n"
 "      if (p.fill_marker && filled) color = filled == 1 ? float3(1.0, 0.0, 1.0) : float3(0.0, 1.0, 1.0); } }\n"
