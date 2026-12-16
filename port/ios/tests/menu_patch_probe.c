@@ -283,6 +283,12 @@ void pc_menu_profile_prompt_end(void)
 {
 }
 
+/* pc_menu_screen_open declares a map picker wrapper's entry to menu_functions.c, which this probe does not link */
+void ui_widget_port_map_list_declare(int entry)
+{
+	(void)entry;
+}
+
 boolean pc_menu_gametype_setup_active(void)
 {
 	return FALSE;

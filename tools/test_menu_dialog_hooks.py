@@ -39,6 +39,7 @@ static struct { void *menus; } build = {0};
 boolean pc_menu_profile_edit_begin(boolean keep_picked) { return 1; }
 boolean pc_menu_profile_prompt_begin(char const *screen_name) { return 1; }
 void pc_menu_profile_prompt_end(void) {}
+void ui_widget_port_map_list_declare(int entry) { (void)entry; }
 boolean pc_menu_screen_edits_profile(long tag_index) { return 0; }
 boolean pc_menu_gametype_edit_begin(void) { return 1; }
 char const *pc_menu_debug_error_variant(char const *name, boolean modal);
