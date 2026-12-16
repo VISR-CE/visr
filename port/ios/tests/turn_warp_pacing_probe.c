@@ -591,6 +591,31 @@ int main(void)
 			assert(s.normal_presents <= TURN_WARP_PACING_UNSHOWN + s.pacing.cap);
 		}
 	}
+
+	/* the Mac at 120 Hz as it ran before due counting: cap 1 held from decide until the presented handler, a game
+	   frame every 4 refreshes, the stick held. With the handler 3 refreshes late the place frees about once per game
+	   frame and the fresh frame takes it, so the view re-aims about 30 times a second instead of 120 */
+	for (int delay = 1; delay <= 3; delay++) {
+		double rate;
+
+		stub_init(&s, HEALTHY, FAST_HZ);
+		s.pacing.count_due = 0;
+		s.word_delay = delay;
+		s.ticking = 1;
+		s.input = 1;
+		s.path.known = 1;
+		s.path.most = 2.0;
+		s.path.position[0] = 0.1;
+		run(&s, 1.0);
+		s.presents = 0;
+		s.max_in_flight = 0;
+		run(&s, 10.0);
+		rate = s.presents / 10.0;
+		assert(s.pacing.cap == 1 && s.max_in_flight <= 1);
+		assert(rate >= FAST_HZ / (delay + 1) - 3.0 && rate <= FAST_HZ / (delay + 1) + 3.0);
+		printf("Mac 120 Hz, cap 1, no due counting, handler %d refreshes late: %.1f presents a second, at most %d out\n",
+			delay, rate, s.max_in_flight);
+	}
 #ifdef HALO_NATIVE_MAC
 	{
 		struct turn_warp_pacing p;
