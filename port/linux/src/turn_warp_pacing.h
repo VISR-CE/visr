@@ -22,9 +22,10 @@ make it stop when that word is missing or says no, instead of presenting into a 
   to show, cap refreshes after they went, is still ahead. The compositor's word on a shown present comes after the
   refresh that shows it (about two refreshes after the present at 60 Hz), so counting a present until its word would
   leave every third refresh empty. In flight still bounds them (cap + 1 out at most) and still drives the silence,
-  stuck and probe rules. At the fast cap of 1, in flight decides, as before. On the Mac (HALO_NATIVE_MAC) in flight
-  decides at every cap (TURN_WARP_PACING_COUNT_DUE is 0), so no more than the cap is ever out outside a probe, until
-  a Mac soak shows the due count holds there.
+  stuck and probe rules. At the fast cap of 1, in flight decides, as before. On the Mac (HALO_NATIVE_MAC) the fast
+  cap is 2 as well: the presented handler there comes about three refreshes after a present, so a cap of 1 counted
+  until that word left the view re-aimed about 30 times a second at 120 Hz. With the due count at cap 2 every refresh
+  gets its present and no more than 3 drawables are ever out; every timeout and the backoff still apply.
 - TURN_WARP_PACING_UNSHOWN presents in a row reported not shown, a drawable that took longer than
   TURN_WARP_PACING_DRAWABLE_WAIT to arrive, no drawable at all, or one out longer than TURN_WARP_PACING_SILENCE without
   word, put the presenter in backoff: it presents one probe each TURN_WARP_PACING_PROBE seconds and nothing else. A
@@ -40,7 +41,12 @@ caller holds its own lock around each of them. */
 
 #define TURN_WARP_PACING_CAP 2        /* drawables out at once at 60 Hz or below: the one on the screen's way and the
                                          one after it */
+#ifdef HALO_NATIVE_MAC
+#define TURN_WARP_PACING_CAP_FAST 2   /* Mac: the due count decides above TURN_WARP_PACING_CAP_RATE_FAST too, so a
+                                         presented handler several refreshes late does not cut the present rate */
+#else
 #define TURN_WARP_PACING_CAP_FAST 1   /* drawables out at once above TURN_WARP_PACING_CAP_RATE_FAST */
+#endif
 #define TURN_WARP_PACING_CAP_RATE_FAST 70.0 /* Hz: above this the fast cap applies. Clear of 60 Hz links, which measure
                                                a little either side and at the fast cap would present at half rate */
 #define TURN_WARP_PACING_CAP_RATE_SLOW 65.0 /* Hz: at or below this TURN_WARP_PACING_CAP applies again */
@@ -55,15 +61,19 @@ caller holds its own lock around each of them. */
 #define TURN_WARP_PACING_PERIOD_DEFAULT (1.0 / 60.0) /* seconds per refresh assumed until the link's rate is known */
 #define TURN_WARP_PACING_DUE_EARLY 0.5 /* refreshes: a due present counts as shown this much before its show time, so a
                                           display link that fires a little ahead of it still counts it */
-#ifdef HALO_NATIVE_MAC
-#define TURN_WARP_PACING_COUNT_DUE 0    /* Mac: in flight decides at every cap (not yet soaked with the due count) */
-#else
 #define TURN_WARP_PACING_COUNT_DUE 1    /* at a cap of 2 or more the presents still due decide */
+#ifdef HALO_NATIVE_MAC
+#define TURN_WARP_PACING_FREE_AT_SCHEDULE 1 /* Mac: a place is free once its command buffer is scheduled, so presented
+                                               handlers several refreshes late do not cut the present rate */
+#else
+#define TURN_WARP_PACING_FREE_AT_SCHEDULE 0 /* a place is free once its present resolves (or comes due) */
 #endif
+#define TURN_WARP_PACING_UNRESOLVED_MAX 6 /* with places freed at schedule: presents out without word at most, a
+                                             ceiling well above the 4 or 5 a presented handler 3 refreshes late leaves */
 
 /* a pacing with nothing out, no backoff and no probe yet; turn_warp_pacing_init sets the same */
 #define TURN_WARP_PACING_INITIAL { .cap = TURN_WARP_PACING_CAP, .last_probe = TURN_WARP_PACING_NEVER, \
-	.count_due = TURN_WARP_PACING_COUNT_DUE }
+	.count_due = TURN_WARP_PACING_COUNT_DUE, .free_at_schedule = TURN_WARP_PACING_FREE_AT_SCHEDULE }
 
 enum turn_warp_pacing_choice { TURN_WARP_SKIP, TURN_WARP_PRESENT, TURN_WARP_PROBE };
 
@@ -95,6 +105,8 @@ struct turn_warp_pacing {
 	double due_at[TURN_WARP_PACING_DUE_MAX]; /* when each present still due should show, oldest first */
 	int due;                /* presents still due; at a cap of 2 or more the cap counts these when count_due */
 	int count_due;          /* 1: the due count decides at a cap of 2 or more; 0: in flight always decides */
+	int queued;             /* places taken and not yet scheduled; the cap counts these when free_at_schedule */
+	int free_at_schedule;   /* 1: a place is free once its command buffer is scheduled (turn_warp_pacing_scheduled) */
 	unsigned long epoch;    /* bumped when stuck places are given back; each place keeps the one it was taken in */
 	unsigned long presents, probes, unshown, shown, expired;
 	/* why refreshes went without a present, counted at the point that decided it */
@@ -159,12 +171,15 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 	int input, int moving, enum turn_warp_pacing_event *event)
 {
 	double period = p->period > 0.0 ? p->period : TURN_WARP_PACING_PERIOD_DEFAULT;
-	int by_due = p->count_due && p->cap >= 2;
+	int by_queue = p->free_at_schedule;
+	int by_due = !by_queue && p->count_due && p->cap >= 2;
+	int out;
 
 	*event = TURN_WARP_PACING_SAME;
 	if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_STUCK) {
 		turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
 		p->in_flight = 0;
+		p->queued = 0;
 		p->oldest_out = 0.0;
 		p->epoch++;
 		p->expired++;
@@ -172,7 +187,8 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 		*event = TURN_WARP_PACING_EXPIRED;
 	} else if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_SILENCE)
 		*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
-	if (p->in_flight <= p->cap)
+	out = by_queue ? p->queued : p->in_flight;
+	if (out <= p->cap)
 		p->cap_out = 0;
 	while (p->due > 0 && now >= p->due_at[0] - TURN_WARP_PACING_DUE_EARLY * period) {
 		for (int i = 1; i < p->due; i++)
@@ -184,8 +200,9 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 		p->skip_paused++;
 		return TURN_WARP_SKIP;
 	}
-	if (p->in_flight > (p->cap_out > p->cap ? p->cap_out : p->cap) ||
-		(!p->backoff && (by_due ? p->due : p->in_flight) >= p->cap)) {
+	if (out > (p->cap_out > p->cap ? p->cap_out : p->cap) ||
+		(by_queue && p->in_flight >= TURN_WARP_PACING_UNRESOLVED_MAX) ||
+		(!p->backoff && (by_due ? p->due : out) >= p->cap)) {
 		p->skip_in_flight++;
 		return TURN_WARP_SKIP;
 	}
@@ -202,6 +219,8 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 	}
 	if (p->in_flight++ == 0)
 		p->oldest_out = now;
+	if (by_queue)
+		p->queued++;
 	p->presents++;
 	/* a present shows cap refreshes after it goes: the one on the screen's way and the ones queued ahead of it */
 	if (!p->backoff && by_due && p->due < TURN_WARP_PACING_DUE_MAX)
@@ -248,12 +267,22 @@ static inline void turn_warp_pacing_release(struct turn_warp_pacing *p, double n
 		p->oldest_out = now; /* the order of the others is not known; restart the silence clock at the newest word */
 }
 
+/* a place's command buffer was scheduled, or the place was given back before it could be: with free_at_schedule the
+   place is free for the next present, though the present stays in flight until it resolves. Called once per place;
+   the caller makes sure of that. A place from an earlier epoch was given back already. */
+static inline void turn_warp_pacing_scheduled(struct turn_warp_pacing *p, unsigned long epoch)
+{
+	if (epoch == p->epoch && p->queued > 0)
+		p->queued--;
+}
+
 /* once nextDrawable returns: how long it waited and whether a drawable came. With none, the place is given back. */
 static inline enum turn_warp_pacing_event turn_warp_pacing_drawable(struct turn_warp_pacing *p, double now,
 	double waited, int got, unsigned long epoch)
 {
 	if (!got) {
 		p->no_drawable++;
+		turn_warp_pacing_scheduled(p, epoch);
 		turn_warp_pacing_release(p, now, epoch);
 		return turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_NONE);
 	}

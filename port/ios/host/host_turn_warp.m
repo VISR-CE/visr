@@ -814,6 +814,7 @@ static void present(CADisplayLink *link, double sampled)
 	unsigned long epoch;
 	BOOL input;
 	__block BOOL resolved = NO;
+	__block BOOL scheduled = NO; /* (its place freed for the next present: turn_warp_pacing_scheduled, once) */
 	BOOL reaimed = NO; /* (whether this present was turned: counted as re-aimed once the compositor shows it) */
 
 	os_unfair_lock_lock(&lock);
@@ -909,6 +910,7 @@ static void present(CADisplayLink *link, double sampled)
 		if (drawable)
 		{
 			counts.not_ready++;
+			turn_warp_pacing_scheduled(&pacing, epoch);
 			turn_warp_pacing_release(&pacing, CACurrentMediaTime(), epoch);
 		}
 		os_unfair_lock_unlock(&lock);
@@ -1152,6 +1154,12 @@ static void present(CADisplayLink *link, double sampled)
 		counts.gpu += gpu;
 		counts.gpu_worst = fmax(counts.gpu_worst, gpu);
 		slots[index].users--;
+		/* (a buffer is scheduled before it completes; this only covers one whose scheduled handler never came) */
+		if (!scheduled)
+		{
+			scheduled = YES;
+			turn_warp_pacing_scheduled(&pacing, epoch);
+		}
 		/* a command buffer that failed never reaches the screen, and its presented handler may never be called */
 		if (completed.error && !resolved)
 		{
@@ -1172,6 +1180,18 @@ static void present(CADisplayLink *link, double sampled)
 				(game_started_before - completed.GPUStartTime) * 1000.0, (game_ended_before - completed.GPUStartTime) * 1000.0,
 				(long)NSProcessInfo.processInfo.thermalState);
 		}
+	}];
+	/* with free_at_schedule the next present may go once this one's command buffer is scheduled: the place is free
+	   then, while the present stays counted in flight until the compositor's word (turn_warp_pacing_scheduled) */
+	[commands addScheduledHandler:^(id<MTLCommandBuffer> ready) {
+		(void)ready;
+		os_unfair_lock_lock(&lock);
+		if (!scheduled)
+		{
+			scheduled = YES;
+			turn_warp_pacing_scheduled(&pacing, epoch);
+		}
+		os_unfair_lock_unlock(&lock);
 	}];
 	[commands presentDrawable:drawable];
 	committed_at = CACurrentMediaTime();

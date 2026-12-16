@@ -28,6 +28,9 @@ struct stub {
 	unsigned long answer_epoch[64]; /* the epoch each answered place was taken in */
 	int answer_held[64]; /* held without word: answered not shown once a later present is made */
 	int answers;
+	double sched_at[64]; /* free_at_schedule: when each present's command buffer is scheduled, in order */
+	unsigned long sched_epoch[64];
+	int scheds, max_queued;
 	int presents, normal_presents, probes, max_in_flight, slow_waits;
 	int last_in_flight, in_flight_drops; /* drops other than the stuck give-back */
 	int last_expired;
@@ -36,6 +39,7 @@ struct stub {
 	int fresh, input;
 	struct turn_warp_path path; /* the player's predicted motion (host_turn_warp.m's path) */
 	int ticking; /* the game ticks every TURN_WARP_TICK: a new frame then, and the path restarts from it */
+	int fixed_cap; /* above 0: this cap is kept at every refresh in place of the one for the link's rate */
 	int (*shown_rule)(struct stub *);
 };
 
@@ -48,7 +52,7 @@ static void stub_init(struct stub *s, enum fault fault, double hz)
 
 	*s = zero;
 	turn_warp_pacing_init(&s->pacing);
-	s->pacing.count_due = 1; /* the iOS path; the Mac path case sets 0 */
+	s->pacing.count_due = 1; /* every platform; the case for the Mac as it ran before sets 0 */
 	s->fault = fault;
 	s->hz = hz;
 	s->last_probe = TURN_WARP_PACING_NEVER;
@@ -77,6 +81,16 @@ static void refresh(struct stub *s)
 	double waited = 0.0, word = (s->word_delay + 0.5) / s->hz; /* due mid-refresh: handled at the next start */
 	unsigned long epoch;
 
+	/* the command buffers scheduled by now: half a refresh after their present (never, for SILENT: the
+	   handlers stopped) */
+	while (s->scheds > 0 && s->sched_at[0] <= s->now) {
+		turn_warp_pacing_scheduled(&s->pacing, s->sched_epoch[0]);
+		for (i = 1; i < s->scheds; i++) {
+			s->sched_at[i - 1] = s->sched_at[i];
+			s->sched_epoch[i - 1] = s->sched_epoch[i];
+		}
+		s->scheds--;
+	}
 	/* the compositor's answers due by now (never, for SILENT) */
 	while (s->answers > 0 && s->answer_at[0] <= s->now) {
 		note(s, turn_warp_pacing_resolved(&s->pacing, s->now, !s->answer_held[0] && s->shown_rule(s),
@@ -95,6 +109,8 @@ static void refresh(struct stub *s)
 			s->path.time = s->now;
 	}
 	turn_warp_pacing_set_rate(&s->pacing, s->hz);
+	if (s->fixed_cap > 0)
+		s->pacing.cap = s->fixed_cap;
 	choice = turn_warp_pacing_decide(&s->pacing, s->now, s->fresh, s->input, turn_warp_path_moving(&s->path, s->now),
 		&event);
 	epoch = s->pacing.epoch; /* the place's epoch, as host_turn_warp.m keeps it */
@@ -121,6 +137,10 @@ static void refresh(struct stub *s)
 				if (s->resumed_refresh >= 0 && s->first_normal_after_resume < 0)
 					s->first_normal_after_resume = s->refresh;
 			}
+			if (s->fault != SILENT && s->pacing.free_at_schedule) {
+				s->sched_epoch[s->scheds] = epoch;
+				s->sched_at[s->scheds++] = s->now + 0.5 / s->hz;
+			}
 			if (s->fault != SILENT) {
 				int held = s->fault == HELD && s->hold > 0;
 
@@ -138,13 +158,19 @@ static void refresh(struct stub *s)
 	}
 	if (s->pacing.in_flight > s->max_in_flight)
 		s->max_in_flight = s->pacing.in_flight;
+	if (s->pacing.queued > s->max_queued)
+		s->max_queued = s->pacing.queued;
 	/* exact count: it falls only by answers, given-back drawables and the stuck give-back */
 	if (s->pacing.in_flight < s->last_in_flight && s->fault == SILENT && s->pacing.expired == (unsigned)s->last_expired)
 		s->in_flight_drops++;
 	s->last_in_flight = s->pacing.in_flight;
 	s->last_expired = (int)s->pacing.expired;
 	/* at most one probe over the cap, or over the higher cap the drawables still out were taken under */
-	assert(s->answers <= (s->pacing.cap_out > s->pacing.cap ? s->pacing.cap_out : s->pacing.cap) + 1);
+	assert(s->pacing.queued <= (s->pacing.cap_out > s->pacing.cap ? s->pacing.cap_out : s->pacing.cap) + 1);
+	if (s->pacing.free_at_schedule) /* places free at schedule: the drawables out are bounded on their own */
+		assert(s->answers <= TURN_WARP_PACING_UNRESOLVED_MAX);
+	else
+		assert(s->answers <= (s->pacing.cap_out > s->pacing.cap ? s->pacing.cap_out : s->pacing.cap) + 1);
 	s->refresh++;
 	s->now += 1.0 / s->hz;
 }
@@ -297,6 +323,7 @@ int main(void)
 
 		turn_warp_pacing_init(&p);
 		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
+		p.free_at_schedule = 0;
 		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
 		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1, p.epoch);
 		assert(p.in_flight == 1);
@@ -326,6 +353,7 @@ int main(void)
 
 		turn_warp_pacing_init(&p);
 		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
+		p.free_at_schedule = 0;
 		assert(turn_warp_pacing_take_backoff(&p, 1.0) == 0.0);
 		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
 		assert(turn_warp_pacing_drawable(&p, 1.0, 0.0, 0, p.epoch) == TURN_WARP_PACING_BACKOFF_NONE);
@@ -348,6 +376,7 @@ int main(void)
 
 		turn_warp_pacing_init(&p);
 		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
+		p.free_at_schedule = 0;
 		assert(turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event) == TURN_WARP_PRESENT);
 		old = p.epoch;
 		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1, old);
@@ -381,12 +410,15 @@ int main(void)
 		}
 		turn_warp_pacing_init(&p);
 		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
+		p.free_at_schedule = 0;
 		assert(p.cap == TURN_WARP_PACING_CAP);
 		assert(turn_warp_pacing_set_rate(&p, 60.0) == 0);
-		assert(turn_warp_pacing_set_rate(&p, 120.0) == 1 && p.cap == TURN_WARP_PACING_CAP_FAST);
+		assert(turn_warp_pacing_set_rate(&p, 120.0) == (TURN_WARP_PACING_CAP_FAST != TURN_WARP_PACING_CAP) &&
+			p.cap == TURN_WARP_PACING_CAP_FAST);
 		assert(turn_warp_pacing_set_rate(&p, 119.88) == 0 && p.cap == TURN_WARP_PACING_CAP_FAST);
 		assert(turn_warp_pacing_set_rate(&p, 68.0) == 0 && p.cap == TURN_WARP_PACING_CAP_FAST);
-		assert(turn_warp_pacing_set_rate(&p, 60.0) == 1 && p.cap == TURN_WARP_PACING_CAP);
+		assert(turn_warp_pacing_set_rate(&p, 60.0) == (TURN_WARP_PACING_CAP_FAST != TURN_WARP_PACING_CAP) &&
+			p.cap == TURN_WARP_PACING_CAP);
 		assert(turn_warp_pacing_set_rate(&p, 68.0) == 0 && p.cap == TURN_WARP_PACING_CAP);
 		printf("cap: %d at 60 Hz, %d at 120 Hz, kept between %.0f and %.0f Hz\n", TURN_WARP_PACING_CAP,
 			TURN_WARP_PACING_CAP_FAST, TURN_WARP_PACING_CAP_RATE_SLOW, TURN_WARP_PACING_CAP_RATE_FAST);
@@ -404,9 +436,11 @@ int main(void)
 
 			turn_warp_pacing_init(&p);
 			p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
+		p.free_at_schedule = 0;
 			turn_warp_pacing_set_rate(&p, hz);
 			t = 10.0;
-			for (i = 0; i < cap; i++, t += 0.01) {
+			/* the cap's presents go within a refresh, so none is due to show yet when the next decision comes */
+			for (i = 0; i < cap; i++, t += 0.001) {
 				assert(turn_warp_pacing_decide(&p, t, 1, 0, 0, &event) == TURN_WARP_PRESENT);
 				turn_warp_pacing_drawable(&p, t, 0.0, 1, p.epoch);
 			}
@@ -470,8 +504,8 @@ int main(void)
 
 	/* the cap falls from TURN_WARP_PACING_CAP to TURN_WARP_PACING_CAP_FAST (the link goes from 60 to 120 Hz) with
 	   two presents held: more are out than the new cap allows, and without the old cap's probe they would wait for the
-	   stuck give-back */
-	{
+	   stuck give-back (on the Mac both caps are 2, so the case does not arise) */
+	if (TURN_WARP_PACING_CAP_FAST < TURN_WARP_PACING_CAP) {
 		int start;
 
 		stub_init(&s, HELD, SLOW_HZ);
@@ -511,10 +545,14 @@ int main(void)
 			s.hz = FAST_HZ;
 			s.fault = faults[f];
 			s.shown_rule = never_shown;
+			s.max_queued = 0;
 			run(&s, 40.0);
 			assert(s.pacing.cap == TURN_WARP_PACING_CAP_FAST);
 			assert(s.pacing.backoff);
-			assert(s.max_in_flight <= TURN_WARP_PACING_CAP + 1);
+			/* freed at schedule, the held places stay unresolved beside the unscheduled ones: the queue keeps the
+			   cap bound and the unresolved guard bounds the rest */
+			assert(s.pacing.free_at_schedule ? s.max_queued <= TURN_WARP_PACING_CAP + 1 &&
+				s.max_in_flight <= TURN_WARP_PACING_UNRESOLVED_MAX : s.max_in_flight <= TURN_WARP_PACING_CAP + 1);
 			assert(s.min_probe_gap >= TURN_WARP_PACING_PROBE - 1e-9);
 			assert(s.probes <= 41);
 			if (faults[f] == SILENT) {
@@ -547,44 +585,49 @@ int main(void)
 				assert(cap == turn_warp_pacing_cap_for_rate(rates[i], TURN_WARP_PACING_CAP));
 				s.normal_presents = 0;
 				s.max_in_flight = 0;
+				s.max_queued = 0;
 				run(&s, 10.0);
-				if (cap >= 2)
+				if (s.pacing.free_at_schedule) /* a place frees at schedule, so late word costs nothing */
+					expect = (int)(10.0 * rates[i] + 0.5);
+				else if (cap >= 2)
 					expect = (int)(10.0 * rates[i] * (cap + 1 < delay + 1 ? (double)(cap + 1) / (delay + 1) : 1.0) + 0.5);
 				else
 					expect = (int)(10.0 * rates[i] / (delay + 1) + 0.5);
 				assert(s.backoff_refresh < 0);
 				assert(s.normal_presents >= expect - 2 && s.normal_presents <= expect + 2);
 				assert(s.probes == 0);
-				assert(s.max_in_flight <= (cap >= 2 ? cap + 1 : cap));
+				assert(s.pacing.free_at_schedule ? s.max_queued <= cap + 1 &&
+					s.max_in_flight <= TURN_WARP_PACING_UNRESOLVED_MAX : s.max_in_flight <= (cap >= 2 ? cap + 1 : cap));
 				printf("%.0f Hz, cap %d, word after %d refreshes: %.1f presents a second\n", rates[i], cap, delay + 1,
 					s.normal_presents / 10.0);
 			}
 	}
 
-	/* the Mac path (count_due 0, the HALO_NATIVE_MAC default): in flight decides at every cap, so outside a backoff
-	   probe no more than the cap is ever out, healthy or with word late, and the fault runs still back off */
+	/* the Mac path (HALO_NATIVE_MAC: cap 2 at every rate, places freed at schedule; elsewhere due counting): outside a
+	   backoff probe no more than cap + 1 = 3 drawables are ever out unscheduled (out, without the schedule rule), every
+	   refresh gets its present with the schedule rule however late word comes, and the fault runs still back off */
 	{
 		const double rates[2] = { FAST_HZ, SLOW_HZ };
 
 		for (int i = 0; i < 2; i++)
 			for (int delay = 0; delay <= 3; delay++) {
-				int cap;
+				const int cap = 2;
 
 				stub_init(&s, HEALTHY, rates[i]);
-				s.pacing.count_due = 0;
+				s.fixed_cap = cap;
 				s.word_delay = delay;
 				run(&s, 11.0);
-				cap = s.pacing.cap;
 				assert(s.backoff_refresh < 0 && s.probes == 0);
-				assert(s.max_in_flight <= cap);
-				assert(s.pacing.due == 0);
-				assert(s.normal_presents >= (int)(11.0 * rates[i] * (delay + 1 <= cap ? 1.0 : (double)cap / (delay + 1))) - 4);
+				assert(s.pacing.free_at_schedule ? s.max_queued <= cap + 1 &&
+					s.max_in_flight <= TURN_WARP_PACING_UNRESOLVED_MAX : s.max_in_flight <= cap + 1);
+				assert(s.normal_presents >= (int)(11.0 * rates[i] * (s.pacing.free_at_schedule ||
+					delay + 1 <= cap + 1 ? 1.0 : (double)(cap + 1) / (delay + 1))) - 4);
 				printf("Mac path: %.0f Hz, cap %d, word after %d refreshes: at most %d out, %.1f presents a second\n",
 					rates[i], cap, delay + 1, s.max_in_flight, s.normal_presents / 11.0);
 			}
 		for (int f = 0; f < 2; f++) {
-			stub_init(&s, f == 0 ? UNSHOWN : CRASH, SLOW_HZ);
-			s.pacing.count_due = 0;
+			stub_init(&s, f == 0 ? UNSHOWN : CRASH, FAST_HZ);
+			s.fixed_cap = 2;
 			run(&s, 40.0);
 			assert(s.backoff_refresh >= 0);
 			assert(s.max_in_flight <= s.pacing.cap + 1); /* the one backoff probe, as on every path */
@@ -600,6 +643,8 @@ int main(void)
 
 		stub_init(&s, HEALTHY, FAST_HZ);
 		s.pacing.count_due = 0;
+		s.pacing.free_at_schedule = 0;
+		s.fixed_cap = 1;
 		s.word_delay = delay;
 		s.ticking = 1;
 		s.input = 1;
@@ -616,19 +661,55 @@ int main(void)
 		printf("Mac 120 Hz, cap 1, no due counting, handler %d refreshes late: %.1f presents a second, at most %d out\n",
 			delay, rate, s.max_in_flight);
 	}
+
+	/* the same Mac at 120 Hz at cap 2, two ways of freeing a place. By due time (by_schedule 0) a place frees at its
+	   show time, which keeps every refresh only while the handler is at most 2 refreshes late: 3 late gives 90 a
+	   second. At schedule (by_schedule 1, the Mac's design) a place frees once its command buffer is scheduled, so
+	   every refresh gets a present up to 3 refreshes late, with at most 3 places taken and unscheduled and at most
+	   TURN_WARP_PACING_UNRESOLVED_MAX drawables out */
+	for (int by_schedule = 0; by_schedule <= 1; by_schedule++)
+	for (int delay = 1; delay <= 3; delay++) {
+		double rate;
+
+		stub_init(&s, HEALTHY, FAST_HZ);
+		s.pacing.count_due = 1;
+		s.pacing.free_at_schedule = by_schedule;
+		s.fixed_cap = 2;
+		s.word_delay = delay;
+		s.ticking = 1;
+		s.input = 1;
+		s.path.known = 1;
+		s.path.most = 2.0;
+		s.path.position[0] = 0.1;
+		run(&s, 1.0);
+		s.presents = 0;
+		s.max_in_flight = 0;
+		s.max_queued = 0;
+		run(&s, 10.0);
+		rate = s.presents / 10.0;
+		assert(s.pacing.cap == 2);
+		assert(by_schedule ? s.max_queued <= 3 && s.max_in_flight <= TURN_WARP_PACING_UNRESOLVED_MAX
+			: s.max_in_flight <= 3);
+		assert(s.backoff_refresh < 0 && s.probes == 0);
+		assert(rate >= (by_schedule || delay < 3 ? 100.0 : 85.0));
+		printf("Mac 120 Hz, cap 2, freed %s, handler %d refreshes late: %.1f presents a second, at most %d out, "
+			"%d unscheduled\n", by_schedule ? "at schedule" : "by due time", delay, rate, s.max_in_flight,
+			s.max_queued);
+	}
 #ifdef HALO_NATIVE_MAC
 	{
 		struct turn_warp_pacing p;
 
 		turn_warp_pacing_init(&p);
-		assert(p.count_due == 0);
+		assert(p.count_due == 1 && p.free_at_schedule == 1);
+		assert(TURN_WARP_PACING_CAP_FAST == 2);
 	}
 #else
 	{
 		struct turn_warp_pacing p;
 
 		turn_warp_pacing_init(&p);
-		assert(p.count_due == 1);
+		assert(p.count_due == 1 && p.free_at_schedule == 0);
 	}
 #endif
 	printf("turn_warp_pacing_probe: ok\n");
