@@ -2946,9 +2946,15 @@ SCREEN_REPLACED = (('ui/shell/main_menu/settings_select/multiplayer_setup/playli
 # (the game's map pickers, every one: the host's CREATE and its pick between rounds, and split screen's and its pick
 # between rounds, all open the one SELECT MAP screen, whose entry decides its tabs and next step (menu_functions.c's map
 # list; spec 2026-12-06 select map everywhere))
-MAP_PICKER_SCREENS = tuple('ui/shell/' + MP + '/' + name for name in (
-    'connected/connected_map_select_wrapper', 'connected/connected_map_select_postgame_wrapper',
-    'split_screen/splitscreen_map_select_wrapper', 'split_screen/splitscreen_map_select_postgame_wrapper'))
+# Each picker names its entry (halo_ui_map_tabs.h's enum halo_map_tabs_entry, in its order), so the flow that
+# opens SELECT MAP decides its continuation, never ambient state such as whether a split-screen game is set up yet.
+MAP_ENTRIES = ('HOST', 'HOST_BETWEEN_ROUNDS', 'SPLIT_SCREEN', 'CUSTOM_CAMPAIGN')
+MAP_PICKER_ENTRIES = tuple(('ui/shell/' + MP + '/' + name, entry) for name, entry in (
+    ('connected/connected_map_select_wrapper', 'HOST'),
+    ('connected/connected_map_select_postgame_wrapper', 'HOST_BETWEEN_ROUNDS'),
+    ('split_screen/splitscreen_map_select_wrapper', 'SPLIT_SCREEN'),
+    ('split_screen/splitscreen_map_select_postgame_wrapper', 'SPLIT_SCREEN')))
+MAP_PICKER_SCREENS = tuple(name for name, _ in MAP_PICKER_ENTRIES)
 SCREEN_ALWAYS = tuple((name, 'pc/xbox/' + MP + '/connected/connected_map_select_wrapper')
                       for name in MAP_PICKER_SCREENS) + (
     # (the disc's ENLISTED PLAYERS pregame, retired: every route that still names it, the disc's own system link
@@ -3017,7 +3023,18 @@ def equivalence_header():
               '\tchar const *tv = getenv("HALO_HOST_TVOS");',
               '\tfor (index = 0; !(tv && !strcmp(tv, "1")) && index < sizeof(menu_screen_replaced) / sizeof(menu_screen_replaced[0]); index++)',
               '\t\tif (!strcmp(name, menu_screen_replaced[index][0]))',
-              '\t\t\treturn menu_screen_replaced[index][1];', '\treturn NULL;', '}', '#endif', '']
+              '\t\t\treturn menu_screen_replaced[index][1];', '\treturn NULL;', '}',
+              # (the entry each of the game's map pickers opens SELECT MAP with: values of halo_ui_map_tabs.h's
+              # enum halo_map_tabs_entry, which this header cannot include)
+              'static struct { char const *name; int entry; } const menu_screen_map_entries[] = {']
+    for name, entry in MAP_PICKER_ENTRIES:
+        lines.append('\t{' + json.dumps(name.replace('/', '\\')) + ', ' + str(MAP_ENTRIES.index(entry))
+                     + '}, /* HALO_MAP_TABS_' + entry + ' */')
+    lines += ['};', '/* The entry a map picker opens SELECT MAP with, or -1 when the name is not a map picker. */',
+              'static int menu_screen_map_entry(char const *name)', '{', '\tunsigned int index;',
+              '\tfor (index = 0; index < sizeof(menu_screen_map_entries) / sizeof(menu_screen_map_entries[0]); index++)',
+              '\t\tif (!strcmp(name, menu_screen_map_entries[index].name))',
+              '\t\t\treturn menu_screen_map_entries[index].entry;', '\treturn -1;', '}', '#endif', '']
     return '\n'.join(lines)
 
 

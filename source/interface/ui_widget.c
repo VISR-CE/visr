@@ -4675,6 +4675,10 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 	struct ui_widget_definition *definition;
 	struct widget_instance *widget = NULL;
 	short widget_stack = (local_player_index == NONE) ? 0 : local_player_index;
+	/* port: the Map screen's entry a wrapper declares lasts for this load only (menu_functions.c). */
+	extern int ui_widget_port_map_list_entry_save(void);
+	extern void ui_widget_port_map_list_entry_restore(int entry);
+	int map_entry_before_load = ui_widget_port_map_list_entry_save();
 
 	match_assert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget.c",
@@ -4780,6 +4784,7 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 		error(_error_silent, "ui_widget_definition tag '%s'/%d not loaded", name, NONE);
 	}
 
+	ui_widget_port_map_list_entry_restore(map_entry_before_load);
 	return widget;
 }
 

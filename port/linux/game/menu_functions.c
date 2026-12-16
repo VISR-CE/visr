@@ -3176,13 +3176,33 @@ boolean ui_widget_port_map_list_open(int entry, char const *name, struct widget_
 	return opened;
 }
 
-/* the entry of a visit starting now: the one its open passes, else (the game's own buttons open a host's CREATE and
-split screen's) split screen's while a split screen game is set up, else a host's CREATE */
+/* The game's own buttons open the Map screen through its disc wrappers (a host's CREATE, split screen's pregame and
+postgame); menu_equivalence.h names each wrapper's entry and pc_menu_screen_open (menu_tags.c) declares it here as the
+wrapper loads. An open of ours that already passed an entry keeps it. ui_widget_load_by_name_or_tag saves the entry
+before a load and restores it after, so a declared entry lasts for its own load only. */
+void ui_widget_port_map_list_declare(int entry)
+{
+	if (map_list_opening == NONE)
+		map_list_opening = PIN(entry, HALO_MAP_TABS_HOST, HALO_MAP_TABS_CUSTOM_CAMPAIGN);
+}
+
+int ui_widget_port_map_list_entry_save(void)
+{
+	return map_list_opening;
+}
+
+void ui_widget_port_map_list_entry_restore(int entry)
+{
+	map_list_opening = entry;
+}
+
+/* the entry of a visit starting now: the one its opener passed or declared. Never read from ambient state (whether a
+split screen game is set up): the flow that opened the screen names it. An undeclared open is a host's CREATE. */
 static enum halo_map_tabs_entry map_list_entry_now(void)
 {
 	if (map_list_opening != NONE)
 		return (enum halo_map_tabs_entry)map_list_opening;
-	return network_game_is_splitscreen_local() ? HALO_MAP_TABS_SPLIT_SCREEN : HALO_MAP_TABS_HOST;
+	return HALO_MAP_TABS_HOST;
 }
 /* probe-region-end: map entry */
 
@@ -3759,7 +3779,7 @@ static boolean map_list_initialize(struct widget_instance *list)
 	short last_used = 0;
 
 	difficulty_next_reset();
-	/* (the entry, once a visit: the one its open passed, else split screen's or a host's CREATE) */
+	/* (the entry, once a visit: the one its open passed or its disc wrapper declared, else a host's CREATE) */
 	map_list.entry = map_list_entry_now();
 	map_list.hosted_campaign = hosting_cooperative();
 	/* (the maps folders looked for again as the list opens) */

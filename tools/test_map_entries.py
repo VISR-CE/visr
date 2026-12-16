@@ -217,7 +217,7 @@ typedef int boolean;
 #define PIN(x,a,b) ((x)<(a)?(a):(x)>(b)?(b):(x))
 struct widget_instance { int unused; };
 static enum halo_map_tabs_entry seen = (enum halo_map_tabs_entry)NONE;
-static boolean loads, split;
+static boolean loads;
 static enum halo_map_tabs_entry map_list_entry_now(void);
 /* the screen's load: the list's created handler reads the entry inside it, as widget_instance_initialize runs it */
 static struct widget_instance screen;
@@ -226,7 +226,6 @@ static struct widget_instance *ui_widget_load_by_name_or_tag(char const *name, l
 { (void)name; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; if (!loads) return NULL; seen = map_list_entry_now(); return &screen; } /* fake: the load, failing when the probe says */
 static boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *deleted)
 { (void)widget; if (!ui_widget_load_by_name_or_tag(name, NONE, NULL, NONE, NONE, NONE, NONE)) return FALSE; *deleted = TRUE; return TRUE; } /* fake: as the real one, a load */
-static boolean network_game_is_splitscreen_local(void) { return split; } /* fake: the probe's game */
 /* PRODUCTION */
 int main(void)
 {
@@ -239,9 +238,24 @@ int main(void)
     assert(seen == HALO_MAP_TABS_CUSTOM_CAMPAIGN);
     assert(ui_widget_port_map_list_open(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS, "map", NULL, NULL));
     assert(seen == HALO_MAP_TABS_HOST_BETWEEN_ROUNDS);
-    /* after it, a visit the game's own buttons open is a host's CREATE, or split screen's in a split screen game */
+    /* after it, a visit nothing declares is a host's CREATE */
     assert(map_list_entry_now() == HALO_MAP_TABS_HOST);
-    split = TRUE; assert(map_list_entry_now() == HALO_MAP_TABS_SPLIT_SCREEN); split = FALSE;
+    /* a disc wrapper's load declares its entry (split screen's here) for the length of that load only */
+    {
+        int before = ui_widget_port_map_list_entry_save();
+        ui_widget_port_map_list_declare(HALO_MAP_TABS_SPLIT_SCREEN);
+        assert(map_list_entry_now() == HALO_MAP_TABS_SPLIT_SCREEN);
+        ui_widget_port_map_list_entry_restore(before);
+        assert(map_list_entry_now() == HALO_MAP_TABS_HOST);
+    }
+    /* an explicit open wins over the declaration of the wrapper it loads */
+    {
+        int before = ui_widget_port_map_list_entry_save();
+        ui_widget_port_map_list_declare(HALO_MAP_TABS_SPLIT_SCREEN);
+        ui_widget_port_map_list_entry_restore(before);
+        assert(ui_widget_port_map_list_open(HALO_MAP_TABS_HOST_BETWEEN_ROUNDS, "map", NULL, NULL));
+        assert(seen == HALO_MAP_TABS_HOST_BETWEEN_ROUNDS);
+    }
     /* an open that fails leaves no mark: the next visit, a host's CREATE, opens as itself */
     loads = FALSE;
     assert(!ui_widget_port_map_list_open(HALO_MAP_TABS_CUSTOM_CAMPAIGN, "map", &card, &deleted));
@@ -273,6 +287,34 @@ def test_an_entry_goes_with_its_open_only(tmp_path=None):
         cc.build([probe], output=binary, includes=[ROOT / 'port/runtime/include'], extra_warnings=True,
                  sanitize=True, relaxed=['unused-function'])
         subprocess.run([str(binary)], check=True)
+
+
+def test_a_shared_screen_takes_its_entry_from_the_flow_that_opened_it():
+    """Bug class: a shared screen picks its continuation from ambient state instead of from the flow that opened it.
+    Split screen's map pick is a disc wrapper the table redirects to the one Map screen, and the screen guessed split
+    screen from network_game_is_splitscreen_local(), which is still false while the players pick: a split screen
+    game's map went on to a network host's lobby. Each wrapper now declares its entry (the generated table in
+    menu_equivalence.h) when its load is redirected, for the length of that load; nothing guesses from the game."""
+    import re
+    import xbox_menus
+
+    # every disc wrapper the table sends to the Map screen declares an entry, and the entries are the enum's own
+    target = 'pc/xbox/' + xbox_menus.MP + '/connected/connected_map_select_wrapper'
+    redirected = {name for name, ours in xbox_menus.SCREEN_ALWAYS if ours == target}
+    declared = dict(xbox_menus.MAP_PICKER_ENTRIES)
+    assert redirected == set(declared), 'every wrapper redirected to the Map screen declares its entry'
+    enum = probe_source.enumeration(ROOT / 'port/runtime/include/halo_ui_map_tabs.h', 'HALO_MAP_TABS_HOST')
+    assert re.findall(r'HALO_MAP_TABS_(\w+)', enum) == list(xbox_menus.MAP_ENTRIES), \
+        'the generated entry numbers follow enum halo_map_tabs_entry'
+    assert declared['ui/shell/' + xbox_menus.MP + '/split_screen/splitscreen_map_select_wrapper'] == 'SPLIT_SCREEN'
+    # the declaration is made where a redirected load is opened, and lasts for that load only
+    assert 'menu_screen_map_entry(' in probe_source.body(ROOT / 'port/linux/game/menu_tags.c', 'pc_menu_screen_open')
+    load = probe_source.body(ROOT / 'source/interface/ui_widget.c', 'ui_widget_load_by_name_or_tag')
+    assert probe_source.calls_in_order(load, 'ui_widget_port_map_list_entry_save', 'pc_menu_screen_open',
+                                       'ui_widget_port_map_list_entry_restore')
+    # and the Map screen no longer reads the game to guess its entry
+    region = probe_source.region(ROOT / 'port/linux/game/menu_functions.c', 'map entry')
+    assert 'network_game_is_splitscreen_local' not in probe_source.mask(region)
 
 
 # the reserved ranges in order, each with its first index as halo_ui_display_indices.h defines it

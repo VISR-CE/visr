@@ -4084,6 +4084,14 @@ long pc_menu_screen_open(long tag_index, char const *requested_name, boolean roo
 	from_hub = menu_hub_open;
 	menu_hub_open = FALSE;
 	target = menu_screen_equivalent(name);
+	/* A map picker wrapper opens the shared Map screen: the entry (which screen follows SELECT MAP) is the wrapper's
+	own, from menu_equivalence.h, never guessed from game state on the Map screen. */
+	{
+		extern void ui_widget_port_map_list_declare(int entry);
+		int map_entry = menu_screen_map_entry(name);
+		if (map_entry >= 0)
+			ui_widget_port_map_list_declare(map_entry);
+	}
 	if (target && !strcmp(target, "pc\\xbox\\settings\\settings_screen"))
 	{
 		if (from_hub && strcmp(name, target))

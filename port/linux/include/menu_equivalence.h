@@ -49,4 +49,19 @@ static char const *menu_screen_equivalent(char const *name)
 			return menu_screen_replaced[index][1];
 	return NULL;
 }
+static struct { char const *name; int entry; } const menu_screen_map_entries[] = {
+	{"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper", 0}, /* HALO_MAP_TABS_HOST */
+	{"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper", 1}, /* HALO_MAP_TABS_HOST_BETWEEN_ROUNDS */
+	{"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_wrapper", 2}, /* HALO_MAP_TABS_SPLIT_SCREEN */
+	{"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_postgame_wrapper", 2}, /* HALO_MAP_TABS_SPLIT_SCREEN */
+};
+/* The entry a map picker opens SELECT MAP with, or -1 when the name is not a map picker. */
+static int menu_screen_map_entry(char const *name)
+{
+	unsigned int index;
+	for (index = 0; index < sizeof(menu_screen_map_entries) / sizeof(menu_screen_map_entries[0]); index++)
+		if (!strcmp(name, menu_screen_map_entries[index].name))
+			return menu_screen_map_entries[index].entry;
+	return -1;
+}
 #endif
