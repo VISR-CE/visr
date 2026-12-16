@@ -52,6 +52,7 @@ HARNESS = r"""
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 #include "halo_ui_map_tabs.h"
 typedef int boolean;
 #define TRUE 1
@@ -61,7 +62,9 @@ typedef int boolean;
 #define SOUND_FORWARD 2
 #define SOUND_ERROR 3
 #define SERVER_SETUP_NAME "server setup"
+#define NONE (-1)
 struct widget_instance { int unused; };
+struct event_record { int unused; };
 struct player_profile { int unused; };
 enum { MAP_KIND_SINGLEPLAYER, MAP_KIND_MULTIPLAYER, MAP_KIND_CUSTOM_SINGLEPLAYER, MAP_KIND_CUSTOM_MULTIPLAYER };
 static short player_spawn_count = 1;
@@ -78,14 +81,16 @@ static void map_open(struct widget_instance *list, short entry)
 { (void)list; map_list.chosen = entry; }
 /* what the step after a map did: the screen opened, the map chosen for a game, the co-op set up, the level started */
 static char const *opened;
-static int map_chosen = -1, coop = -1, started = -1;
+static int map_chosen = -1, coop = -1, started = -1, connection = -1;
+/* whether the co-op game sets up, and what a failed one did: the failure dialogs shown, the screens gone back from */
+static int coop_ok = 1, dialogs, went_back;
 static struct widget_instance *map_tabs_row(struct widget_instance *list) { (void)list; return NULL; } /* fake: no row */
 static void map_tabs_map_chosen(short kind, short entry) { (void)kind; (void)entry; }
 static char const *main_get_solo_level_name(short level) { (void)level; return "levels\\a10\\a10"; }
 static char const *custom_map_level_name(short kind, short entry) { (void)kind; (void)entry; return "custom_maps\\immure"; }
 static boolean campaign_profile(short controller, struct player_profile *profile) { (void)controller; (void)profile; return TRUE; } /* fake: a profile */
 static boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty)
-{ (void)map_name; coop = difficulty; return TRUE; } /* fake: the co-op game set up */
+{ (void)map_name; if (!coop_ok) return FALSE; coop = difficulty; return TRUE; } /* fake: the co-op game set up, or not */
 static boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *deleted)
 { (void)widget; opened = name; *deleted = TRUE; return TRUE; } /* fake: records the screen opened */
 static boolean ui_widget_port_multiplayer_map_choose(short index) { map_chosen = index; return TRUE; } /* fake: chosen */
@@ -93,14 +98,28 @@ static short xbox_multiplayer_map_count(short count) { return count; }
 static void ui_play_audio_feedback_sound(int sound) { (void)sound; }
 static short main_get_difficulty(void) { return 2; }
 static boolean campaign_fail(void) { return FALSE; }
+static void display_error_text_deferred(wchar_t const *text, short local_player_index)
+{ (void)text; (void)local_player_index; dialogs++; } /* fake: counts the failure dialogs */
+void ui_widget_port_go_back(struct widget_instance *widget) { (void)widget; went_back++; } /* fake: counts */
 /* PRODUCTION SET */
 /* PRODUCTION */
+/* the game's start (START on the difficulty screen): the disc's map, the connection and the solo switch */
+static struct { char *map_name; } event_handler_functions = { "levels\\a10\\a10" };
+static void main_set_difficulty(short difficulty) { (void)difficulty; }
+static void game_connection_set(short value) { connection = value; }
+static void main_menu_switch_to_single_player(void) { started = 1; }
+static void player_ui_remember_player1_profile(boolean save) { (void)save; }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-parameter" /* the game's handler signature */
+/* START NEW GAME */
+#pragma clang diagnostic pop
 static struct widget_instance list;
 static boolean choose(int entry, int kind, short chosen)
 {
     boolean deleted = FALSE;
 
-    opened = NULL; map_named = NULL; map_change_pending = 0; map_chosen = coop = started = -1;
+    opened = NULL; map_named = NULL; map_change_pending = 0; map_chosen = coop = started = connection = -1;
+    dialogs = went_back = 0;
     map_list.entry = (enum halo_map_tabs_entry)entry; map_list.kind = (short)kind;
     map_list.chosen = chosen; map_list.map_count = 13;
     return map_list_choose(&list, 0, &deleted);
@@ -164,6 +183,60 @@ int main(void)
         assert(ui_widget_port_difficulty_next(&list, &deleted));
         assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "levels\\a10\\a10"));
     }
+    /* every entry x every family and source it offers: choose, then the difficulty screen's START through the game's
+    own start_new_game, starts exactly the chosen map with the chosen connection; a failed co-op setup starts nothing */
+    for (entry = HALO_MAP_TABS_HOST; entry <= HALO_MAP_TABS_CUSTOM_CAMPAIGN; entry++)
+    {
+        int hosted_campaign;
+
+        for (hosted_campaign = 0; hosted_campaign <= 1; hosted_campaign++)
+        {
+            struct halo_map_tabs_context context = halo_map_tabs_entry_context((enum halo_map_tabs_entry)entry, 1, 1,
+                hosted_campaign);
+            int family, origin;
+
+            for (family = HALO_MAP_TABS_CAMPAIGN; family <= HALO_MAP_TABS_MULTIPLAYER; family++)
+            for (origin = HALO_MAP_TABS_ORIGINAL; origin <= HALO_MAP_TABS_CUSTOM; origin++)
+            {
+                boolean campaign = family == HALO_MAP_TABS_CAMPAIGN, custom = origin == HALO_MAP_TABS_CUSTOM;
+                int kind = campaign ? (custom ? MAP_KIND_CUSTOM_SINGLEPLAYER : MAP_KIND_SINGLEPLAYER) :
+                    (custom ? MAP_KIND_CUSTOM_MULTIPLAYER : MAP_KIND_MULTIPLAYER);
+                boolean deleted = FALSE;
+
+                if (!(context.families & 1u << family) || !(context.sources & 1u << origin))
+                    continue;
+                assert(choose(entry, kind, 1));
+                if (!campaign)
+                {
+                    /* a multiplayer map goes to game types: never the difficulty screen, never a solo start */
+                    assert(!opened || strcmp(opened, DIFFICULTY_SCREEN_NAME));
+                    assert(!map_named && started == -1 && connection == -1);
+                    continue;
+                }
+                assert(opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME));
+                assert(start_new_game(&list, NULL, &deleted));
+                if (entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN)
+                {
+                    /* the solo flow: its custom map, started alone and offline */
+                    assert(started == 1 && connection == 0 && coop == -1);
+                    assert(map_named && !strcmp(map_named, "custom_maps\\immure"));
+                    continue;
+                }
+                /* a host's flow: the co-op game set up, Server Setup next, nothing started alone */
+                assert(coop == 2 && !strcmp(opened, SERVER_SETUP_NAME) && started == -1 && connection == -1 && !map_named);
+                /* the same pick with a co-op setup that fails: one failure dialog, back to SELECT MAP, nothing started,
+                and the next START is not a solo start of some other map */
+                assert(choose(entry, kind, 1));
+                coop_ok = 0;
+                deleted = FALSE;
+                assert(start_new_game(&list, NULL, &deleted) && deleted);
+                coop_ok = 1;
+                assert(dialogs == 1 && went_back == 1 && coop == -1);
+                assert(started == -1 && connection == -1 && !map_named && !map_change_pending);
+                assert(difficulty_next.next == DIFFICULTY_NEXT_START);
+            }
+        }
+    }
     printf("map entries: ok\n");
     return 0;
 }
@@ -178,7 +251,9 @@ def test_the_step_after_a_map_is_the_entrys(tmp_path=None):
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(tmp_path or scratch)
         probe, binary = directory / 'map_entries.c', directory / 'map_entries'
-        probe.write_text(HARNESS.replace('/* PRODUCTION SET */', setter).replace('/* PRODUCTION */', production))
+        starter = probe_source.function(ROOT / 'source/interface/ui_widget_event_handler_functions.c', 'start_new_game')
+        probe.write_text(HARNESS.replace('/* PRODUCTION SET */', setter).replace('/* PRODUCTION */', production)
+                         .replace('/* START NEW GAME */', starter))
         cc.build([probe], output=binary, includes=[ROOT / 'port/runtime/include'], extra_warnings=True,
                  sanitize=True, relaxed=['unused-function'])
         subprocess.run([str(binary)], check=True)
@@ -308,7 +383,7 @@ def test_a_shared_screen_takes_its_entry_from_the_flow_that_opened_it():
         'the generated entry numbers follow enum halo_map_tabs_entry'
     assert declared['ui/shell/' + xbox_menus.MP + '/split_screen/splitscreen_map_select_wrapper'] == 'SPLIT_SCREEN'
     # the declaration is made where a redirected load is opened, and lasts for that load only
-    assert 'menu_screen_map_entry(' in probe_source.body(ROOT / 'port/linux/game/menu_tags.c', 'pc_menu_screen_open')
+    probe_source.assert_reaches(ROOT / 'port/linux/game/menu_tags.c', 'pc_menu_screen_open', 'menu_screen_map_entry(')
     load = probe_source.body(ROOT / 'source/interface/ui_widget.c', 'ui_widget_load_by_name_or_tag')
     assert probe_source.calls_in_order(load, 'ui_widget_port_map_list_entry_save', 'pc_menu_screen_open',
                                        'ui_widget_port_map_list_entry_restore')

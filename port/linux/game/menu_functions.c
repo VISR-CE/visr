@@ -3910,7 +3910,9 @@ static boolean map_list_choose(struct widget_instance *list, short controller, b
 
 /* the game's SELECT DIFFICULTY screen's start (its list's OK, with the difficulty chosen): the declared next step
 when it is Server Setup, the co-op game set up and Server Setup opened (TRUE); FALSE leaves it to start the
-campaign alone */
+campaign alone, which only a flow that declared nothing (a solo one) reaches. A co-op game that cannot be set up
+starts nothing: the standard dialog says so and the screen goes back to the map list, so no later press on it
+can fall through to the solo start with the solo level */
 boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *widget_deleted)
 {
 	if (difficulty_next.next != DIFFICULTY_NEXT_SERVER_SETUP)
@@ -3919,6 +3921,9 @@ boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *
 	{
 		difficulty_next_reset();
 		campaign_fail();
+		display_error_text_deferred(L"The co-op game could not be set up.", NONE);
+		ui_widget_port_go_back(widget);
+		*widget_deleted = TRUE;
 		return TRUE;
 	}
 	difficulty_next_reset();
