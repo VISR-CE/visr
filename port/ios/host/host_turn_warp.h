@@ -65,8 +65,9 @@ void host_turn_warp_map_will_load(void);
 #import <QuartzCore/QuartzCore.h>
 /* the game's queue, once, as the renderer makes it: the re-aim's when debug.turn_warp_queue is "game" */
 void host_turn_warp_game_queue(id<MTLCommandQueue> queue);
-/* the thread that draws, as each frame is presented: takes the answer the next frame gets, and returns 1 the one
-   time that answer goes from yes to no, so the renderer can set up what it left to the presenter */
+/* the thread that draws, as each frame is presented: takes the answer the next frame gets. Returns 1 once after that
+   answer has gone from yes to no and the presents already out have resolved (or a short wait for them has run
+   out), so the renderer can set up what it left to the presenter */
 int host_turn_warp_frame_end(void);
 /* for gpu_metal.m, on the thread that draws */
 void host_turn_warp_scene(id<MTLTexture> scene, id<MTLTexture> depth, float content_x, float content_y);
