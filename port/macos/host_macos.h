@@ -13,6 +13,9 @@ void host_macos_photo_overlay(const struct photo_overlay_state *state);
 #endif
 #ifdef __OBJC__
 @class CADisplayLink;
+@class NSWindow;
 /* Create on the main thread; caller schedules and invalidates on its pacing thread. */
 CADisplayLink *host_macos_display_link(id target, SEL selector);
+/* the window the game draws in, or nil. Main thread only */
+NSWindow *host_macos_game_window(void);
 #endif

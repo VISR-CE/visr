@@ -1465,6 +1465,62 @@ int host_turn_warp_frame_end(void)
 	return atomic_exchange(&presenting_frame, now) == 1 && !now;
 }
 
+#ifdef HALO_NATIVE_MAC
+/* what the pacing is told about the window, from the main thread. A hidden, minimized or covered window is asked for
+   nothing, and nothing it holds back ends the presenter */
+static void window_seen(NSWindow *window)
+{
+	int visible = !NSApp.hidden && !window.miniaturized && (window.occlusionState & NSWindowOcclusionStateVisible) != 0;
+
+	os_unfair_lock_lock(&lock);
+	turn_warp_pacing_set_visible(&pacing, visible, CACurrentMediaTime());
+	os_unfair_lock_unlock(&lock);
+}
+
+/* full screen, a resize and a change of display each hold presents back for a moment */
+static void window_disturbed(void)
+{
+	os_unfair_lock_lock(&lock);
+	turn_warp_pacing_disturbed(&pacing, CACurrentMediaTime());
+	os_unfair_lock_unlock(&lock);
+}
+
+static void watch_window(void)
+{
+	/* not waited for: the main thread may be waiting on this one */
+	dispatch_async(dispatch_get_main_queue(), ^{
+		NSWindow *window = host_macos_game_window();
+		NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+		NSOperationQueue *main_queue = NSOperationQueue.mainQueue;
+
+		if (!window) {
+			host_logf(HOST_LOG_WARN, "turn warp: no window to watch");
+			return;
+		}
+		for (NSNotificationName name in @[NSWindowDidChangeOcclusionStateNotification,
+				NSWindowDidMiniaturizeNotification, NSWindowDidDeminiaturizeNotification])
+			[center addObserverForName:name object:window queue:main_queue usingBlock:^(NSNotification *note) {
+				window_seen(window);
+			}];
+		for (NSNotificationName name in @[NSApplicationDidHideNotification, NSApplicationDidUnhideNotification])
+			[center addObserverForName:name object:nil queue:main_queue usingBlock:^(NSNotification *note) {
+				window_seen(window);
+			}];
+		for (NSNotificationName name in @[NSWindowWillEnterFullScreenNotification, NSWindowDidEnterFullScreenNotification,
+				NSWindowWillExitFullScreenNotification, NSWindowDidExitFullScreenNotification,
+				NSWindowDidResizeNotification, NSWindowDidChangeScreenNotification])
+			[center addObserverForName:name object:window queue:main_queue usingBlock:^(NSNotification *note) {
+				window_disturbed();
+			}];
+		[center addObserverForName:NSApplicationDidChangeScreenParametersNotification object:nil queue:main_queue
+				usingBlock:^(NSNotification *note) {
+			window_disturbed();
+		}];
+		window_seen(window);
+	});
+}
+#endif
+
 static void start(CAMetalLayer *layer)
 {
 	static dispatch_once_t once;
@@ -1480,6 +1536,7 @@ static void start(CAMetalLayer *layer)
 		host_turn_warp_pause();
 		window_layer.maximumDrawableCount = TURN_WARP_PACING_POOL;
 		host_turn_warp_resume();
+		watch_window();
 #endif
 		presenter_prepare_warm(&presenter, layer.device, layer.pixelFormat, MTLPixelFormatInvalid, PRESENTER_BUILD_FOR_LAUNCH);
 		frame_turn = dispatch_semaphore_create(0);

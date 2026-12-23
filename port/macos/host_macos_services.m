@@ -33,6 +33,11 @@ static NSWindow *game_window(void) {
     return window ? (__bridge NSWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
         SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, NULL) : nil;
 }
+
+NSWindow *host_macos_game_window(void)
+{
+	return game_window();
+}
 const char *host_macos_data_root(void) {
     static char root[4096];
     NSString *path = NSProcessInfo.processInfo.environment[@"HALO_DATA_ROOT"];
