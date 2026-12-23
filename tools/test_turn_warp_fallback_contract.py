@@ -117,5 +117,15 @@ class TurnWarpFallbackContract(unittest.TestCase):
         self.assertIn('host_turn_warp_active() && !atomic_load(&fallen)', body)
 
 
+    def test_a_drawable_taken_across_the_fall_is_dropped(self):
+        after = HOST[HOST.index('[window_layer nextDrawable]'):]
+        guard = after[:after.index('prepare_ready(')]
+        self.assertRegex(guard, r'if \(atomic_load\(&fallen\)\)\s*\{[\s\S]*?slots\[index\]\.users--;[\s\S]*?return;')
+
+    def test_the_system_link_starts_once_the_presents_have_drained(self):
+        body = probe_source.body_in(HOST, 'host_turn_warp_frame_end')
+        self.assertIn('turn_warp_pacing_drained(', body)
+        self.assertRegex(PACING, r'#define TURN_WARP_PACING_DRAIN_WAIT 0\.25\b')
+
 if __name__ == '__main__':
     unittest.main()

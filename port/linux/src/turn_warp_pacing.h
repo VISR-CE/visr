@@ -369,6 +369,15 @@ static inline void turn_warp_pacing_scheduled(struct turn_warp_pacing *p, unsign
 		p->queued--;
 }
 
+/* after the fall, the system's link takes the layer once the presents still in flight are done, or
+   after this long when one never is */
+#define TURN_WARP_PACING_DRAIN_WAIT 0.25
+
+static inline int turn_warp_pacing_drained(const struct turn_warp_pacing *p, double fell_at, double now)
+{
+	return !p->in_flight || now - fell_at >= TURN_WARP_PACING_DRAIN_WAIT;
+}
+
 /* once nextDrawable returns: how long it waited and whether a drawable came. With none, the place is given back. */
 static inline enum turn_warp_pacing_event turn_warp_pacing_drawable(struct turn_warp_pacing *p, double now,
 	double waited, int got, unsigned long epoch)

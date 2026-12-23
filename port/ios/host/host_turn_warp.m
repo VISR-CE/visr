@@ -913,6 +913,20 @@ static void present(CADisplayLink *link, double sampled)
 	drawable_waited = waited;
 	event = turn_warp_pacing_drawable(&pacing, sampled, waited, drawable != nil, epoch);
 	fell_locked(event);
+	/* nothing goes out after the fall, whoever latched it and however long the drawable took: the
+	   layer is the system link's now */
+	if (atomic_load(&fallen))
+	{
+		slots[index].users--;
+		if (drawable)
+		{
+			turn_warp_pacing_scheduled(&pacing, epoch);
+			turn_warp_pacing_release(&pacing, CACurrentMediaTime(), epoch);
+		}
+		os_unfair_lock_unlock(&lock);
+		pacing_log(event);
+		return;
+	}
 	os_unfair_lock_unlock(&lock);
 	pacing_log(event);
 	{
@@ -1474,9 +1488,24 @@ int host_turn_warp_presenting(void)
 
 int host_turn_warp_frame_end(void)
 {
+	/* the game thread's own: the fall it has seen and not yet answered */
+	static int draining;
+	static double fell_at;
 	int now = host_turn_warp_active() && !atomic_load(&fallen);
+	int drained;
 
-	return atomic_exchange(&presenting_frame, now) == 1 && !now;
+	if (atomic_exchange(&presenting_frame, now) == 1 && !now)
+	{
+		draining = 1;
+		fell_at = CACurrentMediaTime();
+	}
+	if (!draining || now)
+		return 0;
+	os_unfair_lock_lock(&lock);
+	drained = turn_warp_pacing_drained(&pacing, fell_at, CACurrentMediaTime());
+	os_unfair_lock_unlock(&lock);
+	draining = !drained;
+	return drained;
 }
 
 #ifdef HALO_NATIVE_MAC

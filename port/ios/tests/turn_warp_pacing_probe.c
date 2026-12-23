@@ -653,6 +653,14 @@ int main(void)
 	assert(turn_warp_pacing_late_refreshes(2.0 / 60.0, 0.0) == 1);
 	struct stub s;
 
+	/* the system link waits for the presents in flight, and not forever */
+	struct turn_warp_pacing draining;
+	turn_warp_pacing_init(&draining);
+	assert(turn_warp_pacing_drained(&draining, 1.0, 1.0));
+	draining.in_flight = 1;
+	assert(!turn_warp_pacing_drained(&draining, 1.0, 1.0 + 0.9 * TURN_WARP_PACING_DRAIN_WAIT));
+	assert(turn_warp_pacing_drained(&draining, 1.0, 1.0 + TURN_WARP_PACING_DRAIN_WAIT));
+
 	/* only the Mac build ends the presenter */
 	struct turn_warp_pacing initial;
 	turn_warp_pacing_init(&initial);
