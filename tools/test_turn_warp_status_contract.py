@@ -32,15 +32,15 @@ def _functions(path):
     return {name: text[brace + 1:end] for name, start, brace, end in probe_source.definitions(text, str(path))}
 
 
-def _log_call(body):
-    """The host_logf call in body that prints the window summary."""
+def _log_call(body, marker='presents not shown'):
+    """The host_logf call in body whose text has marker (by default, the window summary)."""
     for m in re.finditer(r'host_logf\s*\(', body):
         depth, i = 1, m.end()
         while depth:
             depth += {'(': 1, ')': -1}.get(body[i], 0)
             i += 1
         call = body[m.start():i]
-        if 'presents not shown' in call:
+        if marker in call:
             return call
     raise AssertionError('no summary host_logf in refresh')
 
@@ -63,9 +63,13 @@ def test_label_reads_under_the_lock():
 def test_log_prints_the_published_figures():
     body = _functions(PRESENTER)['refresh']
     call = _log_call(body)
-    for field in ('reaimed_per_second', 'shown_per_second', 'in_flight', 'paused', 'same', 'wait', 'no_drawable',
-                  'not_ready'):
+    for field in ('reaimed_per_second', 'shown_per_second'):
         assert 'published.%s' % field in call, field
+    skipped = _log_call(body, 'refreshes skipped')
+    for field in ('in_flight', 'paused', 'same', 'wait', 'no_drawable', 'not_ready'):
+        assert 'published.%s' % field in skipped, field
+    # the detailed counters stay out of ordinary players' logs
+    assert re.search(r'if\s*\(log && host_development_hooks\(\)\)\s*\{?\s*%s' % re.escape(skipped), body)
     for field in ('reaimed_per_second', 'in_flight', 'not_ready'):
         assert re.search(r'published\.%s\s*=' % field, body), field
     for skip in SKIPS:

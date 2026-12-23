@@ -49,7 +49,7 @@ def calls(text, name):
     """calls of name, not counting its declarations and definition"""
     return [line for line in text.splitlines()
             if re.search(rf'\b{name}\s*\(', line)
-            and not re.match(rf'\s*(extern\s+|static\s+)*(int|bool|BOOL)\s+{name}\s*\(', line)]
+            and line.split()[0] not in ('extern', 'static', 'int', 'bool', 'BOOL')]
 
 
 class TurnWarpFallbackContract(unittest.TestCase):
@@ -119,7 +119,8 @@ class TurnWarpFallbackContract(unittest.TestCase):
         mac, other = match.groups()
         self.assertIn('#define TURN_WARP_PACING_FALLS 1', mac)
         self.assertIn('#define TURN_WARP_PACING_FALLS 0', other)
-        self.assertEqual(len(re.findall(r'#define TURN_WARP_PACING_FALLS\b', PACING)), 2)
+        defines = [line for line in PACING.splitlines() if line.split()[:2] == ['#define', 'TURN_WARP_PACING_FALLS']]
+        self.assertEqual(len(defines), 2)
         self.assertRegex(PACING, r'\.falls\s*=\s*TURN_WARP_PACING_FALLS\b')
         # where it cannot fall, presenting is the setting: the latch is the only difference
         body = probe_source.body_in(HOST, 'host_turn_warp_frame_end')
