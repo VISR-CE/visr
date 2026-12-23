@@ -13,8 +13,8 @@ The class: about 170 test files each built their probes with their own compiler 
   Each listed file's count of commands is recorded too, and may only fall.
 - Rule 2: calls that pass `flags=` (a caller's own options in place of build()'s defaults) are counted per file in
   `BASELINE.json`, and a count may only fall; new code uses build()'s structured parameters.
-- Rule H: every `tools/harness/tests/test_*.py` is named in `.github/workflows/ci.yml` or `cinematic-harness.yml`, or
-  is on `tools/probekit/legacy/harness_not_run.txt`.
+- Rule H: every `tools/harness/tests/test_*.py` is collected by the `pytest tools/harness/tests` command in
+  `.github/workflows/ci.yml`, or is in `EXCLUDED` in `tools/harness/tests/conftest.py` with its reason.
 - Rule 3a: tests find production C and Objective-C source through `tools/probekit/source.py`: a private extractor
   (a function that matches braces itself) or a search whose literal pattern starts with a C declaration
   (`text.index("static void f(")`, `re.search(r"^enum kind")`), as `tools/probekit/source_lint.py` describes, may
@@ -159,15 +159,66 @@ def test_rule_2_raw_flags_only_shrink():
 
 
 def harness_tests():
-    return sorted(f'tools/harness/tests/{path.name}' for path in (TOOLS / 'harness/tests').glob('test_*.py'))
+    return sorted(path.name for path in (TOOLS / 'harness/tests').glob('test_*.py'))
+
+
+def harness_exclusions():
+    """`EXCLUDED` as written in the harness conftest: file name -> reason."""
+    tree = ast.parse((TOOLS / 'harness/tests/conftest.py').read_text())
+    return next(ast.literal_eval(node.value) for node in tree.body
+                if isinstance(node, ast.Assign) and node.targets[0].id == 'EXCLUDED')
+
+
+def harness_folder_run_problems(workflow):
+    """What keeps `workflow` from running the whole harness folder: no command names it, or one narrows it."""
+    commands = [line.split() for line in workflow.replace('\\\n', ' ').splitlines()]
+    runs = [words[words.index('pytest') + 1:] for words in commands
+            if 'pytest' in words and 'tools/harness/tests' in words]
+    if not runs:
+        return ['no command runs `pytest tools/harness/tests`']
+    narrowing = ('-k', '-m', '--ignore', '--deselect', '--collect-only', '--last-failed', '--lf')
+    return [f'the harness run is narrowed by {word}' for words in runs for word in words if word.startswith(narrowing)]
+
+
+def harness_coverage_problems(tests, collected, excluded, workflows):
+    """What is wrong with the harness coverage: `tests` are the files there, `collected` those pytest collects from the
+    folder, `excluded` the conftest's record and `workflows` each workflow's text by name."""
+    problems = [f'{test} is neither run by the folder run nor in EXCLUDED'
+                for test in sorted(set(tests) - set(collected) - set(excluded))]
+    for test, reason in sorted(excluded.items()):
+        if test not in tests:
+            problems.append(f'EXCLUDED names {test}, which does not exist')
+        if not reason.strip():
+            problems.append(f'EXCLUDED gives no reason for {test}')
+        problems += [f'EXCLUDED says {name} runs {test}, and it does not'
+                     for name in re.findall(r'[\w-]+\.yml', reason)
+                     if f'tools/harness/tests/{test}' not in workflows.get(name, '')]
+    return problems
 
 
 def test_rule_h_every_harness_test_is_run_by_a_workflow():
-    workflows = ''.join((ROOT / '.github/workflows' / name).read_text() for name in ('ci.yml', 'cinematic-harness.yml'))
-    unrun = {test for test in harness_tests() if test not in workflows and Path(test).name not in workflows}
-    check_shrink_only('harness_not_run.txt', unrun)
-    new = sorted(unrun - set(listed('harness_not_run.txt')))
-    assert not new, f'no workflow runs these harness tests; name them in ci.yml or cinematic-harness.yml: {new}'
+    workflows = {path.name: path.read_text() for path in (ROOT / '.github/workflows').glob('*.yml')}
+    listing = subprocess.run([sys.executable, '-m', 'pytest', '--collect-only', '-q', '-p', 'no:cacheprovider',
+                              'tools/harness/tests'], cwd=ROOT, capture_output=True, text=True)
+    assert listing.returncode == 0, listing.stdout + listing.stderr
+    collected = {Path(line.split('::')[0]).name for line in listing.stdout.splitlines() if '::' in line}
+    problems = harness_folder_run_problems(workflows['ci.yml'])
+    problems += harness_coverage_problems(harness_tests(), collected, harness_exclusions(), workflows)
+    assert not problems, problems
+
+
+def test_rule_h_reports_a_test_that_nothing_runs():
+    tests = ['test_a.py', 'test_b.py']
+    workflows = {'other.yml': 'pytest tools/harness/tests/test_b.py'}
+    excluded = {'test_b.py': 'runs in other.yml'}
+    assert harness_coverage_problems(tests, {'test_a.py'}, excluded, workflows) == []
+    assert len(harness_coverage_problems(tests, set(), excluded, workflows)) == 1
+    assert len(harness_coverage_problems(tests, {'test_a.py'}, excluded, {})) == 1
+    assert len(harness_coverage_problems(tests, {'test_a.py'}, {'test_b.py': ' ', 'test_c.py': 'gone'}, {})) == 2
+    folder = 'run: |\n  python -m pytest --quiet \\\n    tools/harness/tests\n'
+    assert harness_folder_run_problems(folder) == []
+    assert harness_folder_run_problems(folder.replace('--quiet', '--quiet -k text'))
+    assert harness_folder_run_problems(folder.replace('tools/harness/tests', 'tools/harness/tests/test_a.py'))
 
 
 # the one implementation rules 3a and 3b point everyone at
@@ -595,9 +646,6 @@ def test_a_shrink_only_list_refuses_growth_stale_entries_and_more_commands():
     assert len(removed) == 1 and 'take them out of BASELINE.json' in removed[0]
     more = shrink_only_problems('compile.txt', {'test_a.py', 'test_b.py'}, recorded, {'test_a.py': 3, 'test_b.py': 1})
     assert len(more) == 1 and '2 -> 3' in more[0]
-    harness = shrink_only_problems('harness_not_run.txt', {'tools/harness/tests/test_x.py'},
-                                   ['tools/harness/tests/test_x.py'], {'tools/harness/tests/test_x.py'})
-    assert harness == []
 
 
 def test_rule_s_probes_take_the_shared_stubs_or_mark_their_fakes():

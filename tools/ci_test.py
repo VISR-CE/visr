@@ -2,8 +2,8 @@
 """Run the asset-free Python/tooling checks used by GitHub Actions.
 
 Native Apple probes run separately through ios_test.py. The extracted-source
-harness has known baseline compile failures; see docs/ci.md before broadening
-this target to recursively collect tools/.
+harness (tools/harness) needs a 32-bit C runtime and runs as its own step in
+ci.yml; see docs/ci.md.
 """
 from __future__ import annotations
 

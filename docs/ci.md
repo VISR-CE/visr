@@ -24,7 +24,7 @@ settings; adding these files does not configure them.
 | `test_bmp_files.py`, `test_cache_file_formats.py` | Ubuntu, clang | PR gate; compiles the real parsers and tests generated malformed/valid inputs. Retail map cases keep their existing missing-asset skips. |
 | `test_data_pack.py`, `test_profile_newer.py` | Ubuntu, C compiler | PR gate; compiles shared validators and tests Ed25519 with temporary test keys. No production signing keys. |
 | `test_linux_port.py` | Ubuntu, clang, 32-bit libc headers, `nm` | PR gate for tooling and header/link probes. Tests requiring a configured complete build or maps retain their explicit existing skips. |
-| `test_cinematic_titles.py` | Ubuntu, clang, 32-bit C runtime, pinned pytest | Targeted PR and `main` push gate for the extracted `cinematic_render` function. The cinematic harness validation branch also runs it on push. Its stereo film-bar and prompt HUD checks include negative controls; the other extracted-source modules remain outside this gate. |
+| `test_cinematic_titles.py` | Ubuntu, clang, 32-bit C runtime, pinned pytest | Targeted PR and `main` push gate for the extracted `cinematic_render` function. The cinematic harness validation branch also runs it on push. Its stereo film-bar and prompt HUD checks include negative controls. |
 | `test_death_timing.py`, `test_light_storage.py` | Ubuntu, clang, lld, x86 32-bit ELF execution | PR gate as standalone programs, including ordinary/full-LTO storage links. These programs are not pytest test functions. |
 | `ci_build.py linux release` | Ubuntu 24.04, Arch container with clang/lld, 32-bit glibc and SDL3 | PR and `main` push gate for changes to shared source, port, build tools or its workflow. Compiles and links the complete native Linux game, verifies an ELF32 x86 executable, and runs the recorded network format, signed lobby, Unicode line-break, orphaned-sound, co-op queue-reset and Monitor-scaling probes. No game data or game launch. |
 | `settings_schema.py --check`, `profile_check.py`, `profile_catalog_check.py` | Ubuntu, Python 3.11+ | PR gate for generated schema/reference drift and shipped profile/catalog policy. `test_profile_check.py` and `test_route_check.py` also execute their assertions during pytest collection. |
@@ -35,7 +35,7 @@ settings; adding these files does not configure them.
 | `ios_build.py --mac` | ARM64 macOS, Xcode Mac Catalyst SDK | The Mac Catalyst test host (the Mac runner and OpenGL ES reference runs; never shipped). Part of the `iOS` steps; reuses its guest build and tools. Build only, no game launch. |
 | `tools/macos_test.py` | ARM64 macOS, Xcode, SDL3, pkgconf | AppKit import publication and rollback, service thread guards and event preservation, and native/mobile window flags. Runs from `ios_test.py` and the `macOS` steps of `iOS / apple`; synthetic inputs, no app launch. |
 | `ios_build.py --native-mac --renderer metal` | ARM64 macOS, Xcode macOS SDK | The `macOS` steps of `iOS / apple` build the AppKit host with the shared Apple source cache. Build only, no game launch. |
-| `ci_build.py linux debug/release`, `test_linux_port.py`, `tools/harness`, `test_light_storage.py` | Arch container on Ubuntu, multilib clang/lld/SDL3 | Existing manual `Upstream desktop` workflow. Its debug build and full extracted-source harness remain separate from the release compile gate; see baseline failures below. |
+| `ci_build.py linux debug/release`, `test_linux_port.py`, `tools/harness`, `test_light_storage.py` | Arch container on Ubuntu, multilib clang/lld/SDL3 | Existing manual `Upstream desktop` workflow. Its debug build and hand-picked harness modules remain separate from the release compile gate. |
 | `ci_build.py windows debug/release`, `test_light_storage.py` | Windows 2025, LLVM, Visual Studio x86 libraries/SDK, ninja, ccache | Existing manual `Upstream desktop` workflow. Full build is currently affected by known port compile failures; it is not represented as a passing PR gate. |
 | Shader translator golden comparisons, `mac_run.py`, `replay_check.py`, renderer frame comparisons, multiplayer sessions | Controlled Apple hardware, GPU-specific baselines, legally held game assets, recordings and display session | Physical/private validation. Keep outside public Actions. Tests of their parsers and orchestration are in the portable/native suites; rendered output and real synchronization are not. |
 | Device benchmarks, cloud-save integration, controller/head tracking, external displays, audio output, thermal/performance measurements | Exact physical device and suitable accounts/peripherals | Attended device validation. Hosted compile/probe success does not replace these checks. |
@@ -43,7 +43,8 @@ settings; adding these files does not configure them.
 The portable target collects only the top level of `tools/`, adding new unit
 test modules automatically. It explicitly excludes the four Apple probe
 modules and the two standalone programs named above. It does not recursively
-collect `tools/harness`.
+collect `tools/harness`: a separate step of the same job runs `pytest tools/harness/tests`, which compiles the 32-bit
+probes. It leaves out only the tests listed, with their reasons, in `tools/harness/tests/conftest.py`.
 
 ## Run the same checks locally
 
@@ -90,17 +91,7 @@ the downloader definitions. Build products, game assets and signing state
 are not cached. The upstream desktop workflow retains its manual trigger
 and compiler caches. There is no new scheduled build or private runner.
 
-## Known gaps and first hosted run
-
-A full recursive `pytest tools` run has a recorded baseline of 205 failures
-across 14 extracted-source harness modules. The cinematic title fixture's
-missing stereo/HUD declarations were repaired and its eight focused cases
-passed with a native ABI on macOS. The required 32-bit Linux run remains
-unverified until this workflow runs. The other 13 modules still need individual
-diagnosis. Their failures are not skipped, marked expected failures or accepted
-by the new PR job. Repair those harness dependencies before making recursive
-collection a required PR check. The manual upstream workflow continues to run
-the full harness and can still report those failures.
+## First hosted run
 
 The first published run must verify both Ubuntu Python versions, the
 standalone ELF probes, the Arch container's 32-bit headers and SDL3, the
