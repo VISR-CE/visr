@@ -166,6 +166,8 @@ static struct
 	unsigned long refreshes, presents, frames, shown, fresh;
 	unsigned long late, skipped, missed; /* missed: refreshes the display showed no new picture at, from the presented times */
 	unsigned long shown_reaimed; /* of the shown, those re-aimed by the turn (the status line's RE-AIMED rate) */
+	unsigned long handler_late[4]; /* handlers 1, 2, 3, and 4 or more refreshes late */
+	int most_out; /* the most presents out without word */
 	unsigned long not_ready;     /* refreshes passed because the presenter had no picture, layer or pipelines yet */
 	double since, sample_to_shown, take_to_shown, worst_yaw, yaw, worst_pitch, worst_moved, gpu, gpu_worst;
 	/* (what turned the view: seconds the stick was held, the mouse's pixels, and the turn the game's takes
@@ -844,6 +846,8 @@ static void present(CADisplayLink *link, double sampled)
 		pacing_log(event);
 		return;
 	}
+	if (pacing.in_flight > counts.most_out)
+		counts.most_out = pacing.in_flight;
 	/* the place just taken belongs to this epoch: its word changes nothing once stuck places were given back */
 	epoch = pacing.epoch;
 	slots[index].users++;
@@ -1118,7 +1122,11 @@ static void present(CADisplayLink *link, double sampled)
 			if (!resolved)
 			{
 				resolved = YES;
-				word = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), done.presentedTime > 0.0, epoch);
+				double now = CACurrentMediaTime();
+				int late_by = turn_warp_pacing_late_refreshes(now - asked, pacing.period);
+				if (late_by > 0)
+					counts.handler_late[(late_by < 4 ? late_by : 4) - 1]++;
+				word = turn_warp_pacing_resolved(&pacing, now, done.presentedTime > 0.0, epoch);
 			}
 			if (done.presentedTime <= 0.0)
 			{
@@ -1340,7 +1348,8 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 				"of %lu refreshes %lu re-aims ended after the target, %lu not presented, %lu skipped by the link, %lu missed on the screen; game GPU %.2f ms on average (%lu frames); "
 				"input: stick %.1f s, mouse %.0f pixels; the game turned %.1f degrees by the stick, %.1f by the mouse; "
 				"%lu presents not shown, %.1f s in backoff; shown %.1f a second, %.1f re-aimed; "
-				"refreshes skipped: %lu in flight, %lu paused, %lu nothing changed, %lu backoff wait, %lu no drawable, %lu not ready",
+				"refreshes skipped: %lu in flight, %lu paused, %lu nothing changed, %lu backoff wait, %lu no drawable, %lu not ready; "
+				"handlers late by 1, 2, 3, 4 or more refreshes: %lu, %lu, %lu, %lu; %d out at most",
 				taken.refreshes / (now - taken.since), refresh_period * 1000.0,
 				taken.presents / (now - taken.since), taken.frames / (now - taken.since),
 				taken.shown ? taken.sample_to_shown / taken.shown * 1000.0 : 0.0,
@@ -1353,7 +1362,8 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 				taken.stick_held, taken.mouse_pixels, taken.game_stick_turn * 57.29578, taken.game_mouse_turn * 57.29578,
 				unshown, backoff_seconds, published.shown_per_second, published.reaimed_per_second,
 				published.in_flight, published.paused, published.same, published.wait, published.no_drawable,
-				published.not_ready);
+				published.not_ready, taken.handler_late[0], taken.handler_late[1], taken.handler_late[2], taken.handler_late[3],
+				taken.most_out);
 		/* a new map starts the ladder again from its starting rung */
 		if (atomic_exchange(&ladder_new_map, 0) && turn_warp_ladder_new_map(&ladder, ladder_start))
 		{

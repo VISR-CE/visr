@@ -321,6 +321,17 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_resolved(struct turn_
 	return TURN_WARP_PACING_SAME;
 }
 
+/* How many refreshes late the word on a present came: `waited` is the time from asking for its drawable to the
+   handler, and one refresh of that is on time. */
+static inline int turn_warp_pacing_late_refreshes(double waited, double period)
+{
+	int late;
+	if (period <= 0.0)
+		period = TURN_WARP_PACING_PERIOD_DEFAULT;
+	late = (int)(waited / period + 0.5) - 1;
+	return late > 0 ? late : 0;
+}
+
 /* seconds spent in backoff since the last call, for the window's log line */
 static inline double turn_warp_pacing_take_backoff(struct turn_warp_pacing *p, double now)
 {

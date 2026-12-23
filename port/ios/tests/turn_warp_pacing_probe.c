@@ -252,6 +252,12 @@ static void fault_runs(double hz)
 
 int main(void)
 {
+	/* handler lateness: one refresh after asking is on time, give or take half a refresh */
+	assert(turn_warp_pacing_late_refreshes(0.4 / 120.0, 1.0 / 120.0) == 0);
+	assert(turn_warp_pacing_late_refreshes(1.0 / 120.0, 1.0 / 120.0) == 0);
+	assert(turn_warp_pacing_late_refreshes(2.0 / 120.0, 1.0 / 120.0) == 1);
+	assert(turn_warp_pacing_late_refreshes(5.2 / 120.0, 1.0 / 120.0) == 4);
+	assert(turn_warp_pacing_late_refreshes(2.0 / 60.0, 0.0) == 1);
 	struct stub s;
 
 	/* healthy: a present at every refresh with a new frame, never more than the cap out */
