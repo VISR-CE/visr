@@ -143,7 +143,8 @@ static void ride(long elevator_index, real rise, long round_trip)
 {
 	struct distributed_on_foot_bound bound;
 	real floor = 10.0f;
-	real client_x = 0.0f;
+	/* volatile: the 32-bit x87 build would otherwise keep the running sum wider than the object's float */
+	volatile real client_x = 0.0f;
 	long tick;
 
 	memset(&bound, 0, sizeof(bound));
