@@ -241,6 +241,7 @@ host_config_file_unlock
 
 # the turn-warp presenter, display.turn_warp (host_turn_warp.m)
 host_turn_warp_active
+host_turn_warp_presenting
 host_turn_warp_middle
 host_turn_warp_guard
 host_turn_warp_bars

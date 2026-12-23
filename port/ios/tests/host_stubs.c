@@ -282,6 +282,8 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 #endif
 __attribute__((weak)) int host_turn_warp_active(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_active without defining it\n"); abort(); }
+__attribute__((weak)) int host_turn_warp_presenting(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_presenting without defining it\n"); abort(); }
 __attribute__((weak)) float host_turn_warp_age(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_age without defining it\n"); abort(); }
 __attribute__((weak)) void host_turn_warp_bars(float fraction)

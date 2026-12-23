@@ -1326,11 +1326,7 @@ static void graphics_settings_read(void)
 static BOOL turn_warp_native_layer(void)
 {
 #ifdef HALO_ILP32
-	static int on = -1;
-
-	if (on < 0)
-		on = host_turn_warp_active() != 0;
-	return on != 0;
+	return host_turn_warp_presenting() != 0;
 #else
 	return FALSE;
 #endif

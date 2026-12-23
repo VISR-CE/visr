@@ -99,6 +99,11 @@ static struct slot
 	unsigned long serial;
 } slots[SLOTS];
 
+/* the game thread's copy of pacing.fallen, set once and never cleared; host_turn_warp_presenting reads it without the lock */
+static _Atomic int fallen;
+/* host_turn_warp_presenting's answer for the frame in hand: -1 until first asked */
+static _Atomic int presenting_frame = -1;
+
 /* the lock guards the statics from here to the next blank line, and every other static marked "under the lock": a
 function that touches one takes the lock or says it is called with it held (tools/test_turn_warp_lock_contract.py) */
 static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
@@ -125,8 +130,6 @@ static _Atomic int shown_mode;
 /* when drawables may be asked for (turn_warp_pacing.h): in flight, backoff, pauses */
 /* (file scope cannot call turn_warp_pacing_init; this is the same starting value it sets) */
 static struct turn_warp_pacing pacing = TURN_WARP_PACING_INITIAL;
-/* the game thread's copy of pacing.fallen, set once and never cleared; host_turn_warp_presenting reads it without the lock */
-static _Atomic int fallen;
 /* what the log line about the fall reports; drawable_waited is the last drawable wait */
 static double drawable_waited;
 static struct
@@ -761,8 +764,7 @@ void host_turn_warp_map_will_load(void)
 	atomic_store(&ladder_new_map, 1);
 }
 
-/* a change in the pacing, logged outside the lock */
-/* under lock, after any call that may latch the fall: publishes it before the lock is let go */
+/* with the lock held, after any call that may latch the fall: publishes it before the lock is let go */
 static void fell_locked(enum turn_warp_pacing_event event)
 {
 	if (event != TURN_WARP_PACING_FELL)
@@ -1446,7 +1448,21 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 
 int host_turn_warp_presenting(void)
 {
-	return host_turn_warp_active() && !atomic_load(&fallen);
+	int answer = atomic_load(&presenting_frame);
+
+	if (answer < 0)
+	{
+		host_turn_warp_frame_end();
+		answer = atomic_load(&presenting_frame);
+	}
+	return answer;
+}
+
+int host_turn_warp_frame_end(void)
+{
+	int now = host_turn_warp_active() && !atomic_load(&fallen);
+
+	return atomic_exchange(&presenting_frame, now) == 1 && !now;
 }
 
 static void start(CAMetalLayer *layer)

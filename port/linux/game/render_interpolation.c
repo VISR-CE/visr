@@ -1999,7 +1999,7 @@ static struct observer_result const *render_interpolation_direct_camera(
 #ifdef HALO_ILP32
 	/* display.turn_warp: every first-person camera the player aims is re-aimed, a seat's and a cutscene's (the
 	Pelican at the start of b30) too */
-	int any_seat = local_player_index == 0 && host_turn_warp_active();
+	int any_seat = local_player_index == 0 && host_turn_warp_presenting();
 #else
 	const int any_seat = 0;
 #endif
@@ -2218,7 +2218,7 @@ static void late_look(struct observer_result *camera)
 	/* display.turn_warp: the camera turned all the way to its first showing, which the re-aim then starts from. A frame
 	shown as drawn (zoomed, under a menu or the pause) is drawn where the game has it, with none of the turn or the
 	place a re-aim would have taken back */
-	if (host_turn_warp_active())
+	if (host_turn_warp_presenting())
 	{
 		float age_ms = host_turn_warp_age(), lead_ms = host_turn_warp_shown_in();
 		float extra[PRESENTATION_TURN_AXES] = { 0.0f, 0.0f };

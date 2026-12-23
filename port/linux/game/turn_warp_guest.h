@@ -5,6 +5,7 @@ first-person view re-aimed to the newest look input at the display's refresh rat
 
 /* the host presenter */
 int host_turn_warp_active(void);
+int host_turn_warp_presenting(void);
 float host_turn_warp_rate(void);
 float host_turn_warp_rate_pitch(void);
 float host_turn_warp_age(void);

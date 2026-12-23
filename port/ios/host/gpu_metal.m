@@ -1013,7 +1013,7 @@ static void pass_finish_open(BOOL frame_end)
 	pass_samples = 1;
 	if (encoder && pass_depth_texture)
 	{
-		MTLStoreAction store = frame_end && !host_turn_warp_active() ? MTLStoreActionDontCare : MTLStoreActionStore;
+		MTLStoreAction store = frame_end && !host_turn_warp_presenting() ? MTLStoreActionDontCare : MTLStoreActionStore;
 
 		if (pass_multisample_depth)
 		{
@@ -7329,7 +7329,7 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 		/* display.turn_warp: a re-aimed frame's scene is drawn wider than it is shown each way, and a tilt needs
 		less of that than a turn: the rows past the tilt's margin are left out of every draw into the scene */
 		if (warp_scene_drawing && warp_scene_last && draw_color && draw_color->texture == warp_scene_last &&
-			host_turn_warp_active() && host_turn_warp_reaims())
+			host_turn_warp_presenting() && host_turn_warp_reaims())
 		{
 			float rows = host_turn_warp_rows();
 
@@ -9280,7 +9280,7 @@ static void system_frames_start(void)
 		return;
 #if HALO_TURN_WARP_HOST
 	/* display.turn_warp: the re-aim's own display link takes the layer's drawables */
-	if (host_turn_warp_active())
+	if (host_turn_warp_presenting())
 		return;
 #endif
 	if (@available(iOS 17.0, tvOS 17.0, macCatalyst 17.0, macOS 14.0, *))
@@ -11754,14 +11754,14 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 		/* (only the scene's own pass: another target's depth is its own affair) */
 #if HALO_TURN_WARP_HOST
 		/* display.turn_warp: the scene and its depth, for the re-aim */
-		float warp_overscan = host_turn_warp_active() && whole ? host_turn_warp_overscan() : 1.0f;
+		float warp_overscan = host_turn_warp_presenting() && whole ? host_turn_warp_overscan() : 1.0f;
 		/* (the scene is drawn: what follows into it is not a scene draw) */
 		if (whole)
 		{
-			warp_scene_last = host_turn_warp_active() && host_turn_warp_reaims() ? picture : nil;
+			warp_scene_last = host_turn_warp_presenting() && host_turn_warp_reaims() ? picture : nil;
 			warp_scene_drawing = NO;
 		}
-		if (host_turn_warp_active() && whole)
+		if (host_turn_warp_presenting() && whole)
 			host_turn_warp_scene(picture, encoder && pass_color == source ? pass_depth_texture :
 				warp_depth_color == source ? warp_depth_texture : nil,
 				(float)content_width / (float)picture.width, (float)content_height / (float)picture.height);
@@ -11799,7 +11799,7 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 			id<MTLTexture> scaler_output = target;
 #if HALO_TURN_WARP_HOST
 			/* (every re-aimed frame, widened or not: its bare picture is what confirms the crop to the game) */
-			if (host_turn_warp_active() && host_turn_warp_reaims())
+			if (host_turn_warp_presenting() && host_turn_warp_reaims())
 				scaler_output = nil;
 #endif
 			picture = upscale_into(picture, content_width, content_height, (long)target.width, (long)target.height,
@@ -11898,7 +11898,7 @@ static void gpu_metal_upscale(gpu_texture source, gpu_texture destination, const
 #if HALO_TURN_WARP_HOST
 		/* display.turn_warp: the picture before the HUD, at the display's size, so the HUD is exactly what the
 		finished picture adds to it */
-		if (host_turn_warp_active() && whole && host_turn_warp_reaims())
+		if (host_turn_warp_presenting() && whole && host_turn_warp_reaims())
 		{
 			pass_end();
 			host_turn_warp_before_hud(commands, target);
@@ -12031,7 +12031,7 @@ static uint32_t present_frame(gpu_texture back_buffer)
 		int virtual_texture = -1;
 #if HALO_TURN_WARP_HOST
 		/* display.turn_warp: the frame goes into a texture that the display link's thread shows */
-		BOOL warp_frame = host_turn_warp_active() && !offscreen && !virtual_frame;
+		BOOL warp_frame = host_turn_warp_presenting() && !offscreen && !virtual_frame;
 #else
 		const BOOL warp_frame = NO;
 #endif
@@ -12465,6 +12465,17 @@ static uint32_t present_frame(gpu_texture back_buffer)
 #endif
 		pacing.work_started = CACurrentMediaTime();
 		perf_gpu_waited = 0.0;
+#if HALO_TURN_WARP_HOST
+		/* everything above was this frame's; the next one learns here whether the presenter gave up */
+		if (host_turn_warp_frame_end())
+		{
+#if HALO_FRAME_PACING && !TARGET_OS_SIMULATOR
+			/* skipped at startup, when the presenter's own display link paced the layer */
+			if (!system_frames.active)
+				system_frames_start();
+#endif
+		}
+#endif
 		return next_frame_due;
 	}
 }

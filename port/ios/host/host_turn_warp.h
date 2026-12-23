@@ -14,6 +14,10 @@
 
 /* for the guest (port/runtime/host_imports.list): 0 and no effect wherever display.turn_warp is off */
 int host_turn_warp_active(void);
+/* host_turn_warp_active() until the presenter gives up (turn_warp_pacing.h), false for the rest of the run after
+   that; everything that draws, aims or paces for the presenter asks this. The answer changes only between frames
+   (host_turn_warp_frame_end), so every site in one frame agrees */
+int host_turn_warp_presenting(void);
 /* the ticks the prediction may carry on, and whether this tick is a jump to show as it is (turn_warp.h) */
 void host_turn_warp_guard(float free_ticks, int cut, int carried);
 void host_turn_warp_bars(float fraction);
@@ -61,9 +65,9 @@ void host_turn_warp_map_will_load(void);
 #import <QuartzCore/QuartzCore.h>
 /* the game's queue, once, as the renderer makes it: the re-aim's when debug.turn_warp_queue is "game" */
 void host_turn_warp_game_queue(id<MTLCommandQueue> queue);
-/* host_turn_warp_active() until the presenter gives up (turn_warp_pacing.h), false for the rest of the run after
-   that; everything that draws, aims or paces for the presenter asks this, once a frame, on the game thread */
-int host_turn_warp_presenting(void);
+/* the thread that draws, as each frame is presented: takes the answer the next frame gets, and returns 1 the one
+   time that answer goes from yes to no, so the renderer can set up what it left to the presenter */
+int host_turn_warp_frame_end(void);
 /* for gpu_metal.m, on the thread that draws */
 void host_turn_warp_scene(id<MTLTexture> scene, id<MTLTexture> depth, float content_x, float content_y);
 void host_turn_warp_before_hud(id<MTLCommandBuffer> commands, id<MTLTexture> picture);
