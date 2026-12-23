@@ -282,8 +282,6 @@ __attribute__((weak)) void host_spatial_rumble_quiet(int quiet)
 #endif
 __attribute__((weak)) int host_turn_warp_active(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_active without defining it\n"); abort(); }
-__attribute__((weak)) int host_turn_warp_presenting(void)
-{ fprintf(stderr, "host_stubs: probe called host_turn_warp_presenting without defining it\n"); abort(); }
 __attribute__((weak)) float host_turn_warp_age(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_age without defining it\n"); abort(); }
 __attribute__((weak)) void host_turn_warp_bars(float fraction)
@@ -294,6 +292,10 @@ __attribute__((weak)) void host_turn_warp_before_hud(id<MTLCommandBuffer> comman
 #endif
 __attribute__((weak)) void host_turn_warp_camera(float pitch, float added_yaw, float tangent_x, float tangent_y)
 { }
+#if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
+__attribute__((weak)) int host_turn_warp_frame_end(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_frame_end without defining it\n"); abort(); }
+#endif
 #if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
 __attribute__((weak)) void host_turn_warp_game_queue(id<MTLCommandQueue> queue)
 { }
@@ -328,6 +330,8 @@ __attribute__((weak)) void host_turn_warp_pause(void)
 { }
 __attribute__((weak)) void host_turn_warp_position(float x, float y, float z, float yaw, float added_pitch, int tick, float p22, float p32)
 { }
+__attribute__((weak)) int host_turn_warp_presenting(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_presenting without defining it\n"); abort(); }
 __attribute__((weak)) float host_turn_warp_rate(void)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_rate without defining it\n"); abort(); }
 __attribute__((weak)) float host_turn_warp_rate_pitch(void)
