@@ -1638,7 +1638,9 @@ static void start(CAMetalLayer *layer)
 			pin_link_rate(link, link_rate);
 			[link addToRunLoop:NSRunLoop.currentRunLoop forMode:NSRunLoopCommonModes];
 			clock_link = link;
-			atomic_store(&clock_run_loop, CFRunLoopGetCurrent());
+			/* held for the life of the process and never cleared: stop_clock may still use it from the game thread
+			after this thread has ended, and clearing it here would race that load */
+			atomic_store(&clock_run_loop, (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent()));
 			/* (ends with the presenter: a run loop with no source left returns at once and would spin) */
 			while (!atomic_load(&fallen))
 				@autoreleasepool { [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.distantFuture]; }

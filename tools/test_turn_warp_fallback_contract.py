@@ -136,6 +136,9 @@ class TurnWarpFallbackContract(unittest.TestCase):
         stop = probe_source.body_in(HOST, 'stop_clock')
         self.assertRegex(stop, r'CFRunLoopPerformBlock\([\s\S]*?\[clock_link invalidate\];[\s\S]*?CFRunLoopStop')
         self.assertIn('CFRunLoopWakeUp(loop)', stop)
+        # the published run loop outlives its thread: retained, stored once and never cleared
+        self.assertEqual(HOST.count('atomic_store(&clock_run_loop, '), 1)
+        self.assertIn('atomic_store(&clock_run_loop, (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent()))', HOST)
     def test_the_debug_fall_takes_the_real_fall_path(self):
         wait = probe_source.body_in(HOST, 'host_turn_warp_wait')
         self.assertRegex(wait, r'word = turn_warp_pacing_force\(&pacing, now\);\s*\}\s*fell_locked\(word\);')
