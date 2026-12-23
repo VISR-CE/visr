@@ -1,6 +1,8 @@
 /* Handing the mixer between the SDL device and the silent clock: never two drivers, never none. */
 #include "harness.h"
 #include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <time.h>
 /* The 32-bit harness build rejects __atomic_* on ints (-Watomic-alignment), so a mutex stands in for them. */
@@ -32,7 +34,13 @@ static void make_device_key(void) { pthread_key_create(&device_key, NULL); }
 static const char *SDL_GetError(void) { return "fake"; }
 static void platform_log(const char *format, ...) { (void)format; }
 static void SDL_SetHint(const char *name, const char *value) { (void)name; (void)value; }
-static int config_boolean(const char *name) { (void)name; return 1; }
+/* only the settings the code reads; a new one must be answered here on purpose */
+static int config_boolean(const char *name)
+{
+	if (!strcmp(name, "audio.music_enabled")) return 1;
+	fprintf(stderr, "unknown setting %s\n", name);
+	abort();
+}
 static void SDL_PutAudioStreamData(SDL_AudioStream *s, const void *b, int n) { (void)s; (void)b; (void)n; }
 static int clock_seen;
 static int clock_run; /* defined again by the code under test */

@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef unsigned long long Uint64;
 typedef unsigned int GLuint;
@@ -31,7 +32,19 @@ static int host_memory_available_megabytes(void) { return 500; }
 static void xgpu_gl_state_invalidate(void) { }
 /* display.texture_idle_seconds and debug.texture_idle_seconds */
 static double idle_setting = 30.0, debug_setting = -1.0;
-static double config_real(const char *name) { return name[0] == 'd' && name[1] == 'e' ? debug_setting : idle_setting; }
+/* only the settings the code reads; a new one must be answered here on purpose */
+static void unknown_setting(const char *name)
+{
+	fprintf(stderr, "unknown setting %s\n", name);
+	abort();
+}
+static double config_real(const char *name)
+{
+	if (!strcmp(name, "debug.texture_idle_seconds")) return debug_setting;
+	if (!strcmp(name, "display.texture_idle_seconds")) return idle_setting;
+	unknown_setting(name);
+	return 0.0;
+}
 /* the high-res HUD's settings never change here */
 static unsigned long hud_hires_settings_changed(void) { return 0; }
 static int hud_hires_bitmap_affected(unsigned long address, long width, long height, unsigned long changed)
@@ -46,8 +59,16 @@ static uint64_t texture_override_cache_memory_warning(void) { return 0; }
 static double replacement_megabytes(uint64_t bytes) { return (double)bytes / 1048576.0; }
 static void texture_replacements_log(const char *when) { (void)when; }
 static void halo_texture_upscale_toggle(void) { }
-static int config_boolean(const char *name) { (void)name; return 0; }
-static long config_integer(const char *name) { (void)name; return 0; }
+static int config_boolean(const char *name)
+{
+	if (strcmp(name, "debug.texture_replacement_stats") && strcmp(name, "debug.upscaled_textures_toggle")) unknown_setting(name);
+	return 0;
+}
+static long config_integer(const char *name)
+{
+	if (strcmp(name, "debug.upscaled_textures_toggle_every")) unknown_setting(name);
+	return 0;
+}
 static void xgpu_texture_cache_settings_read(void) { }
 static void texture_astc_swap_ready(void) { }
 static unsigned long level_dimension(unsigned long size, unsigned long level) { size >>= level; return size ? size : 1; }

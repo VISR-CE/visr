@@ -9,8 +9,10 @@ from harness import CHECK_FAILED, build, function, mutated, read, run
 from harness.audio import stream_types
 
 CASES = ["mixed-head", "unfinished", "all-finished", "paused", "repeat", "ordinary",
-         "wrapped", "no-callback", "empty"]
+         "wrapped", "no-callback", "empty", "contended"]
 NEGATIVE_CONTROLS = {
+    "never-waits": (("stream->completion_skips++;", ";"), "contended"),
+    "mixes-a-held-voice": (("continue;", ";"), "contended"),
     "successful-cancellation": (("stream_complete_head(stream, XMEDIAPACKET_STATUS_FLUSHED,",
         "stream_complete_head(stream, head->finished ? XMEDIAPACKET_STATUS_SUCCESS : XMEDIAPACKET_STATUS_FLUSHED,"), "mixed-head"),
     "does-not-unlock-cache": (("sound_cache_sound_hardware_unlock(packet_context);", ""), "mixed-head"),

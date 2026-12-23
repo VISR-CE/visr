@@ -8,7 +8,9 @@ static int refills,unlocks,events,resets,lock_depth;
 static unsigned long status[8],completed[8];
 #define mixer_lock 0
 #define pthread_mutex_lock(...) ((void)lock_depth++)
-#define pthread_mutex_trylock(...) (lock_depth++, 0)
+/* set while the mixer holds the voice */
+static int contended;
+#define pthread_mutex_trylock(...) (contended ? 1 : (lock_depth++, 0))
 #define pthread_mutex_unlock(...) ((void)lock_depth--)
 #define channel_get(i) (&dsound_globals.channels[i])
 #define sound_cache_sound_hardware_unlock(...) ((void)unlocks++)
@@ -56,6 +58,16 @@ int main(int argc,char **argv) {
   streams_complete_finished();
   CHECK(status[0]==XMEDIAPACKET_STATUS_SUCCESS && completed[0]==512,"ordinary completion succeeds");
   CHECK(refills==1 && unlocks==1 && stream.packet_count==3,"ordinary completion refills");
+  stream_flush(&stream.object); return 0;
+ }
+ CASE("contended") {
+  contended=1;
+  for(int pass=1;pass<=MAXIMUM_COMPLETION_SKIPS;pass++) {
+   streams_complete_finished();
+   CHECK(status[0]==XMEDIAPACKET_STATUS_PENDING && stream.completion_skips==pass && !lock_depth,"a held voice is left for the next pass");
+  }
+  streams_complete_finished();
+  CHECK(status[0]==XMEDIAPACKET_STATUS_SUCCESS && !stream.completion_skips && !lock_depth,"a voice held every pass is waited for");
   stream_flush(&stream.object); return 0;
  }
  CASE("paused") { dsound_globals.paused=TRUE; }
