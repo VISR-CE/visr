@@ -1409,12 +1409,12 @@ static void get_local_player_input_blob(
 #ifdef HALO_ILP32
 					/* port: display.turn_warp, the stick's turn, integrated at the display's refreshes */
 					{
-						extern int host_turn_warp_active(void);
+						extern int host_turn_warp_presenting(void);
 						extern float host_turn_warp_take(void);
 						extern float host_turn_warp_take_pitch(float scale);
 						extern int halo_turn_warp_inverted(short controller_index);
 
-						if (gamepad_index == 0 && host_turn_warp_active())
+						if (gamepad_index == 0 && host_turn_warp_presenting())
 						{
 							real pitch_scale = look_yaw_rate > 0.f ? look_pitch_rate / look_yaw_rate : 0.5f;
 							real turned_pitch;
@@ -1499,13 +1499,13 @@ static void get_local_player_input_blob(
 						/* port: display.turn_warp, the mouse's mapping and what this take holds, so the display's refreshes
 						re-aim by the motion since, as the next tick will turn */
 						{
-							extern int host_turn_warp_active(void);
+							extern int host_turn_warp_presenting(void);
 							extern void host_turn_warp_mouse_take(float yaw_per_pixel, float pitch_per_pixel, float unread_x,
 								float unread_y);
 							extern void halo_linux_mouse_scale(float *yaw_per_pixel, float *pitch_per_pixel);
 							extern void platform_mouse_unread(float *x, float *y);
 
-							if (gamepad_index == 0 && host_turn_warp_active())
+							if (gamepad_index == 0 && host_turn_warp_presenting())
 							{
 								float yaw_per_pixel = 0.f, pitch_per_pixel = 0.f, unread_x, unread_y;
 

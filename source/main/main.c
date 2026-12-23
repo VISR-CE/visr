@@ -3746,7 +3746,7 @@ static void main_game_render(
 			/* (one decision for the frame, port/linux/src/turn_warp.h: a re-aimed frame is re-aimed whole, its
 			first-person weapon included) */
 			if (render_interpolation_turn_warp_frame(
-				player_window_count == 1 && host_turn_warp_active() && render_interpolation_turn_warp(&added_yaw, &added_pitch),
+				player_window_count == 1 && host_turn_warp_presenting() && render_interpolation_turn_warp(&added_yaw, &added_pitch),
 				window->local_player_index == 0, player_control_get_zoom_level(0) != NONE))
 			{
 				rectangle2d const *view = &window->rasterizer_camera.viewport_bounds;
