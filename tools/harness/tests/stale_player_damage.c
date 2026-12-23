@@ -42,6 +42,8 @@ static struct unit_datum *unit_try_and_get(long index)
 {
 	return index >= 0 && index < 12 && TEST_FLAG(_object_mask_unit, objects[index].object.type) ? &objects[index] : NULL;
 }
+/* any object, whatever its type, as the game's object_try_and_get */
+static void *object_try_and_get(long index) { return index >= 0 && index < 12 ? &objects[index] : NULL; }
 static void object_iterator_new(struct object_iterator *iterator, unsigned long mask, byte flags)
 {
 	CHECK(!flags, "retirement must include inactive objects"); iterator->absolute_index = 0; iterator->mask = mask;
