@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Static contract for the end of SMOOTH VIEW after silent presents:
-one per-frame answer decides how the game draws, and the latch only falls."""
+one per-frame answer decides how the game draws, and the latch, which only falls, can fall on the Mac alone."""
 
 import re
 import sys
@@ -100,6 +100,18 @@ class TurnWarpFallbackContract(unittest.TestCase):
         before = HOST[:HOST.index('[window_layer nextDrawable]')]
         decide = before.rindex('turn_warp_pacing_decide(')
         self.assertRegex(before[decide:], r'if \(choice == TURN_WARP_SKIP\)\s*\{[^}]*return;')
+
+    def test_only_the_mac_build_falls(self):
+        match = re.search(r'#ifdef HALO_NATIVE_MAC\n(#define TURN_WARP_PACING_FALLS.*?)\n#else\n(.*?)\n#endif', PACING, re.S)
+        self.assertIsNotNone(match)
+        mac, other = match.groups()
+        self.assertIn('#define TURN_WARP_PACING_FALLS 1', mac)
+        self.assertIn('#define TURN_WARP_PACING_FALLS 0', other)
+        self.assertEqual(len(re.findall(r'#define TURN_WARP_PACING_FALLS\b', PACING)), 2)
+        self.assertRegex(PACING, r'\.falls\s*=\s*TURN_WARP_PACING_FALLS\b')
+        # where it cannot fall, presenting is the setting: the latch is the only difference
+        body = probe_source.body_in(HOST, 'host_turn_warp_frame_end')
+        self.assertIn('host_turn_warp_active() && !atomic_load(&fallen)', body)
 
 
 if __name__ == '__main__':

@@ -47,12 +47,19 @@ struct stub {
 static int never_shown(struct stub *s) { (void)s; return 0; }
 static int always_shown(struct stub *s) { (void)s; return 1; }
 
+/* a model that backs off and recovers, as iOS, tvOS and visionOS run it; the latch's cases are falls_init's */
+static void backoff_init(struct turn_warp_pacing *p)
+{
+	turn_warp_pacing_init(p);
+	p->falls = 0;
+}
+
 static void stub_init(struct stub *s, enum fault fault, double hz)
 {
 	struct stub zero = { 0 };
 
 	*s = zero;
-	turn_warp_pacing_init(&s->pacing);
+	backoff_init(&s->pacing);
 	s->pacing.count_due = 1; /* every platform; the case for the Mac as it ran before sets 0 */
 	s->fault = fault;
 	s->hz = hz;
@@ -283,16 +290,14 @@ static void no_latch_cases(void)
 	enum turn_warp_pacing_event event;
 	int i;
 
-	turn_warp_pacing_init(&p);
-	p.falls = 0;
+	backoff_init(&p);
 	assert(turn_warp_pacing_drawable(&p, 1.0, 0.3, 1, 0) == TURN_WARP_PACING_BACKOFF_WAIT);
 	for (i = 0; i < 3 * TURN_WARP_PACING_UNSHOWN; i++)
 		turn_warp_pacing_resolved(&p, 1.0, 0, 0);
 	assert(turn_warp_pacing_layer_lost(&p, 1.0) != TURN_WARP_PACING_FELL);
 	assert(!p.fallen);
 
-	turn_warp_pacing_init(&p);
-	p.falls = 0;
+	backoff_init(&p);
 	present_one(&p, 1.0);
 	turn_warp_pacing_decide(&p, 1.3, 1, 1, 1, &event);
 	assert(event == TURN_WARP_PACING_BACKOFF_SILENT && !p.fallen);
@@ -566,6 +571,15 @@ int main(void)
 	assert(turn_warp_pacing_late_refreshes(2.0 / 60.0, 0.0) == 1);
 	struct stub s;
 
+	/* only the Mac build ends the presenter */
+	struct turn_warp_pacing initial;
+	turn_warp_pacing_init(&initial);
+#ifdef HALO_NATIVE_MAC
+	assert(initial.falls == 1);
+#else
+	assert(initial.falls == 0);
+#endif
+
 	/* healthy: a present at every refresh with a new frame, never more than the cap out */
 	stub_init(&s, HEALTHY, SLOW_HZ);
 	run(&s, 10.0);
@@ -642,7 +656,7 @@ int main(void)
 		struct turn_warp_pacing p;
 		enum turn_warp_pacing_event event;
 
-		turn_warp_pacing_init(&p);
+		backoff_init(&p);
 		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		p.free_at_schedule = 0;
 		turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event);
@@ -672,7 +686,7 @@ int main(void)
 		enum turn_warp_pacing_event event;
 		double seconds;
 
-		turn_warp_pacing_init(&p);
+		backoff_init(&p);
 		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		p.free_at_schedule = 0;
 		assert(turn_warp_pacing_take_backoff(&p, 1.0) == 0.0);
@@ -695,7 +709,7 @@ int main(void)
 		enum turn_warp_pacing_event event;
 		unsigned long old;
 
-		turn_warp_pacing_init(&p);
+		backoff_init(&p);
 		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		p.free_at_schedule = 0;
 		assert(turn_warp_pacing_decide(&p, 1.0, 1, 0, 0, &event) == TURN_WARP_PRESENT);
@@ -729,7 +743,7 @@ int main(void)
 			assert(turn_warp_pacing_cap_for_rate(90.0, caps[i]) == TURN_WARP_PACING_CAP_FAST);
 			assert(turn_warp_pacing_cap_for_rate(120.0, caps[i]) == TURN_WARP_PACING_CAP_FAST);
 		}
-		turn_warp_pacing_init(&p);
+		backoff_init(&p);
 		p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		p.free_at_schedule = 0;
 		assert(p.cap == TURN_WARP_PACING_CAP);
@@ -755,7 +769,7 @@ int main(void)
 		for (int hz = 60; hz <= 120; hz += 60) {
 			int cap = turn_warp_pacing_cap_for_rate(hz, TURN_WARP_PACING_CAP), i;
 
-			turn_warp_pacing_init(&p);
+			backoff_init(&p);
 			p.count_due = 1; /* the iOS path: the cases below that are not the Mac path model it */
 		p.free_at_schedule = 0;
 			turn_warp_pacing_set_rate(&p, hz);
@@ -1034,7 +1048,7 @@ int main(void)
 	{
 		struct turn_warp_pacing p;
 
-		turn_warp_pacing_init(&p);
+		backoff_init(&p);
 		assert(p.count_due == 1 && p.free_at_schedule == 1);
 		assert(TURN_WARP_PACING_CAP_FAST == 2);
 	}
@@ -1042,7 +1056,7 @@ int main(void)
 	{
 		struct turn_warp_pacing p;
 
-		turn_warp_pacing_init(&p);
+		backoff_init(&p);
 		assert(p.count_due == 1 && p.free_at_schedule == 0);
 	}
 #endif

@@ -66,14 +66,15 @@ caller holds its own lock around each of them. */
                                           display link that fires a little ahead of it still counts it */
 #define TURN_WARP_PACING_COUNT_DUE 1    /* at a cap of 2 or more the presents still due decide; no effect where places
                                            are freed at schedule (the Mac) */
-/* 1: silent or withheld presents end the presenter for the run (struct turn_warp_pacing's falls). 0 everywhere until
-   the Mac host reads the latch: a fall the host does not follow would leave the picture still. iOS, tvOS and visionOS
-   stay at 0; they back off, probe and recover */
-#define TURN_WARP_PACING_FALLS 0
+/* TURN_WARP_PACING_FALLS 1: silent or withheld presents end the presenter for the run (struct turn_warp_pacing's
+   falls), and the game presents through its ordinary path from the next frame. The Mac only: iOS, tvOS and visionOS
+   back off, probe and recover */
 #ifdef HALO_NATIVE_MAC
+#define TURN_WARP_PACING_FALLS 1
 #define TURN_WARP_PACING_FREE_AT_SCHEDULE 1 /* Mac: a place is free once its command buffer is scheduled, so presented
                                                handlers several refreshes late do not cut the present rate */
 #else
+#define TURN_WARP_PACING_FALLS 0
 #define TURN_WARP_PACING_FREE_AT_SCHEDULE 0 /* a place is free once its present resolves (or comes due) */
 #endif
 #define TURN_WARP_PACING_POOL 3 /* the drawables in the Mac window layer's pool, set on the layer where the presenter
