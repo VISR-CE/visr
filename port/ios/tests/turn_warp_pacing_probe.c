@@ -14,7 +14,7 @@
 #define FAST_HZ 120.0
 #define SLOW_HZ 60.0
 
-enum fault { HEALTHY, UNSHOWN, SILENT, SLOW_NONE, CRASH, HELD };
+enum fault { HEALTHY, UNSHOWN, SILENT, SLOW_NONE, CRASH, HELD, SCHEDULED_ONLY };
 
 struct stub {
 	struct turn_warp_pacing pacing;
@@ -152,7 +152,7 @@ static void refresh(struct stub *s)
 							s->answer_at[i] = s->now + word;
 				s->answer_epoch[s->answers] = epoch;
 				s->answer_held[s->answers] = held;
-				s->answer_at[s->answers++] = held ? 1.0e9 : s->now + word;
+				s->answer_at[s->answers++] = held || s->fault == SCHEDULED_ONLY ? 1.0e9 : s->now + word;
 			}
 		}
 	}
@@ -167,8 +167,9 @@ static void refresh(struct stub *s)
 	s->last_expired = (int)s->pacing.expired;
 	/* at most one probe over the cap, or over the higher cap the drawables still out were taken under */
 	assert(s->pacing.queued <= (s->pacing.cap_out > s->pacing.cap ? s->pacing.cap_out : s->pacing.cap) + 1);
-	if (s->pacing.free_at_schedule) /* places free at schedule: the drawables out are bounded on their own */
-		assert(s->answers <= TURN_WARP_PACING_UNRESOLVED_MAX);
+	if (s->pacing.free_at_schedule) /* places free at schedule: the drawables out are bounded on their own, except
+		that the stuck give-back returns places whose drawables may still be out */
+		assert(s->answers <= TURN_WARP_PACING_UNRESOLVED_MAX + (int)s->pacing.expired);
 	else
 		assert(s->answers <= (s->pacing.cap_out > s->pacing.cap ? s->pacing.cap_out : s->pacing.cap) + 1);
 	s->refresh++;
@@ -208,11 +209,19 @@ static void fault_runs(double hz)
 	assert(s.first_normal_after_resume >= 0 && s.first_normal_after_resume - s.resumed_refresh <= 2);
 	assert(!s.pacing.backoff);
 
+	/* scheduled handlers fire and presented ones never do: the presenter stops asking while the layer's pool (at
+	   most 3 drawables) still has one to give, so nextDrawable never waits; checked before the stuck give-back */
+	stub_init(&s, SCHEDULED_ONLY, hz);
+	run(&s, 2.0);
+	printf("%.0f Hz, cap %d: scheduled, never presented: %d drawables out\n", hz, cap, s.answers);
+	fflush(stdout);
+	assert(!s.pacing.free_at_schedule || s.answers <= TURN_WARP_PACING_UNRESOLVED_MAX);
+
 	/* handlers never fire: the cap holds, backoff within the silence, the places come back after
 	   TURN_WARP_PACING_STUCK and probes go on at most once a second (without the give-back they stopped for good) */
 	stub_init(&s, SILENT, hz);
 	run(&s, 40.0);
-	assert(s.max_in_flight == cap + 1);
+	assert(s.max_in_flight == (s.pacing.free_at_schedule ? TURN_WARP_PACING_UNRESOLVED_MAX : cap + 1));
 	assert(s.in_flight_drops == 0);
 	assert(s.pacing.backoff);
 	assert(s.backoff_refresh >= 0 && s.backoff_refresh <= (int)(TURN_WARP_PACING_SILENCE * hz) + 2);
@@ -477,7 +486,8 @@ int main(void)
 			assert(s.backoff_refresh < 0 && s.pacing.cap == cap);
 			start = s.refresh;
 			s.hold = cap;
-			if (cap >= 2) {
+			if (cap >= 2 && !s.pacing.free_at_schedule) { /* freed at schedule, a held pair is at the bound and
+				backs off like a held single */
 				/* the held pair stops counting against the cap at its show time, so the next present goes as
 				   usual and displaces it: no backoff, no gap of more than one refresh */
 				s.normal_presents = 0;
@@ -493,12 +503,21 @@ int main(void)
 			assert(s.backoff_refresh >= start);
 			assert((s.backoff_refresh - start) * period <= TURN_WARP_PACING_SILENCE + 2.0 * period);
 			assert(s.resumed_refresh > s.backoff_refresh);
-			assert((s.resumed_refresh - start) * period <= TURN_WARP_PACING_SILENCE + 4.0 * period);
-			assert(s.pacing.expired == 0);
+			/* on the Mac a held pair is the whole bound, so no present can displace it: only the age give-back resumes */
+			int stuck = s.pacing.free_at_schedule && cap >= TURN_WARP_PACING_UNRESOLVED_MAX;
+			if (stuck) {
+				assert((s.resumed_refresh - start) * period >= TURN_WARP_PACING_STUCK);
+				assert((s.resumed_refresh - start) * period <= TURN_WARP_PACING_STUCK + 4.0 * period);
+				assert(s.pacing.expired == 1);
+			} else {
+				assert((s.resumed_refresh - start) * period <= TURN_WARP_PACING_SILENCE + 4.0 * period);
+				assert(s.pacing.expired == 0);
+			}
 			assert(s.max_in_flight <= cap + 1);
 			assert(!s.pacing.backoff);
-			printf("cap %d, %d held: backoff after %.3f s, resumed after %.3f s, no give-back\n", cap, cap,
-				(s.backoff_refresh - start) * period, (s.resumed_refresh - start) * period);
+			printf("cap %d, %d held: backoff after %.3f s, resumed after %.3f s, %s\n", cap, cap,
+				(s.backoff_refresh - start) * period, (s.resumed_refresh - start) * period,
+				stuck ? "by give-back" : "no give-back");
 		}
 	}
 
@@ -587,8 +606,9 @@ int main(void)
 				s.max_in_flight = 0;
 				s.max_queued = 0;
 				run(&s, 10.0);
-				if (s.pacing.free_at_schedule) /* a place frees at schedule, so late word costs nothing */
-					expect = (int)(10.0 * rates[i] + 0.5);
+				if (s.pacing.free_at_schedule) /* a place frees at schedule: only the bound on unresolved presents costs any */
+					expect = (int)(10.0 * rates[i] * (TURN_WARP_PACING_UNRESOLVED_MAX < delay + 1 ?
+						(double)TURN_WARP_PACING_UNRESOLVED_MAX / (delay + 1) : 1.0) + 0.5);
 				else if (cap >= 2)
 					expect = (int)(10.0 * rates[i] * (cap + 1 < delay + 1 ? (double)(cap + 1) / (delay + 1) : 1.0) + 0.5);
 				else
@@ -620,8 +640,9 @@ int main(void)
 				assert(s.backoff_refresh < 0 && s.probes == 0);
 				assert(s.pacing.free_at_schedule ? s.max_queued <= cap + 1 &&
 					s.max_in_flight <= TURN_WARP_PACING_UNRESOLVED_MAX : s.max_in_flight <= cap + 1);
-				assert(s.normal_presents >= (int)(11.0 * rates[i] * (s.pacing.free_at_schedule ||
-					delay + 1 <= cap + 1 ? 1.0 : (double)(cap + 1) / (delay + 1))) - 4);
+				int bound = s.pacing.free_at_schedule ? TURN_WARP_PACING_UNRESOLVED_MAX : cap + 1;
+				assert(s.normal_presents >= (int)(11.0 * rates[i] *
+					(delay + 1 <= bound ? 1.0 : (double)bound / (delay + 1))) - 4);
 				printf("Mac path: %.0f Hz, cap %d, word after %d refreshes: at most %d out, %.1f presents a second\n",
 					rates[i], cap, delay + 1, s.max_in_flight, s.normal_presents / 11.0);
 			}
@@ -691,7 +712,8 @@ int main(void)
 		assert(by_schedule ? s.max_queued <= 3 && s.max_in_flight <= TURN_WARP_PACING_UNRESOLVED_MAX
 			: s.max_in_flight <= 3);
 		assert(s.backoff_refresh < 0 && s.probes == 0);
-		assert(rate >= (by_schedule || delay < 3 ? 100.0 : 85.0));
+		/* freed at schedule, the two unresolved presents allowed cover handlers 1 refresh late, not 2 or 3 */
+		assert(rate >= (by_schedule ? (delay < 2 ? 100.0 : delay == 2 ? 75.0 : 55.0) : delay < 3 ? 100.0 : 85.0));
 		printf("Mac 120 Hz, cap 2, freed %s, handler %d refreshes late: %.1f presents a second, at most %d out, "
 			"%d unscheduled\n", by_schedule ? "at schedule" : "by due time", delay, rate, s.max_in_flight,
 			s.max_queued);

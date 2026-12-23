@@ -1390,6 +1390,13 @@ static void start(CAMetalLayer *layer)
 		NSThread *thread;
 
 		window_layer = layer;
+#ifdef HALO_NATIVE_MAC
+		/* the pacing keeps one of this pool's drawables free. 3 is also the layer's default, so the ordinary presenter,
+		   which shares the layer, sees no change */
+		host_turn_warp_pause();
+		window_layer.maximumDrawableCount = TURN_WARP_PACING_POOL;
+		host_turn_warp_resume();
+#endif
 		presenter_prepare_warm(&presenter, layer.device, layer.pixelFormat, MTLPixelFormatInvalid, PRESENTER_BUILD_FOR_LAUNCH);
 		frame_turn = dispatch_semaphore_create(0);
 		/* debug.turn_warp_queue picks the one queue the re-aim's commands go down: "own" (the default) a queue of its own,
