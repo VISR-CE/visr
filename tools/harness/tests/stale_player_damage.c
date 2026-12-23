@@ -23,6 +23,7 @@ struct distributed_hit_report
 };
 static struct data_array *player_data;
 static struct unit_datum objects[12];
+static long deleted_object;
 static long old_player, other_player;
 static int ai_calls, ai_unit, connection, damage_report_count, material_calls;
 static boolean damage_dealing_report;
@@ -43,7 +44,7 @@ static struct unit_datum *unit_try_and_get(long index)
 	return index >= 0 && index < 12 && TEST_FLAG(_object_mask_unit, objects[index].object.type) ? &objects[index] : NULL;
 }
 /* any object, whatever its type, as the game's object_try_and_get */
-static void *object_try_and_get(long index) { return index >= 0 && index < 12 ? &objects[index] : NULL; }
+static void *object_try_and_get(long index) { return index >= 0 && index < 12 && index != deleted_object ? &objects[index] : NULL; }
 static void object_iterator_new(struct object_iterator *iterator, unsigned long mask, byte flags)
 {
 	CHECK(!flags, "retirement must include inactive objects"); iterator->absolute_index = 0; iterator->mask = mask;
@@ -109,7 +110,7 @@ static void setup(int players)
 			objects[i].unit.attackers[j].game_time_stamp = NONE;
 		}
 	}
-	ai_calls = damage_report_count = material_calls = 0; ai_unit = NONE;
+	ai_calls = damage_report_count = material_calls = 0; ai_unit = NONE; deleted_object = NONE;
 	connection = _game_connection_local; damage_dealing_report = FALSE;
 }
 static void release_world(void) { free(player_data->data); free(player_data); }
@@ -182,6 +183,11 @@ int main(int argc, char **argv)
 			CHECK(!memcmp(&damage, &expected, sizeof(damage)), "valid identity changed");
 			damage = payload(NONE); expected = damage; damage_data_validate_owner(&damage);
 			CHECK(!memcmp(&damage, &expected, sizeof(damage)), "unowned damage changed");
+			/* A thrower deleted in flight loses the object handle and nothing else. */
+			deleted_object = 1;
+			damage = payload(other_player); expected = damage; expected.owner_object_index = NONE;
+			damage_data_validate_owner(&damage);
+			CHECK(!memcmp(&damage, &expected, sizeof(damage)), "deleted owner object kept or damage changed");
 			release_world(); continue;
 		}
 		CASE("authority")
