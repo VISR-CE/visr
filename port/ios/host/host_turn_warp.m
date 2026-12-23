@@ -65,6 +65,7 @@ void host_turn_warp_label(char *text, size_t size) { if (size) text[0] = 0; }
 #include "host_config.h"
 #include "metal_compile_calls.h"
 #include "presenter_prepare.h"
+int host_development_hooks(void); /* host_benchmark.m */
 
 #define SLOTS 5
 #define MOST_HZ 120.0f /* a 240 Hz display gave drawables at 120 */
@@ -583,7 +584,7 @@ int host_turn_warp_reaims(void) { return making_camera(); }
 
 /* the presenter's half of the debug status line (d3d8_device.c, development builds only): what the last present
 showed, the display link's rate, the presents shown re-aimed per second (the run loop's last log window, the same
-figure its log prints), BACKOFF while the pacing backs off, and the game's frame rate, counted from its finished frames
+figure its log prints, so an average over that 5 s window), BACKOFF while the pacing backs off, and the game's frame rate, counted from its finished frames
 over half a second or more.
 The game thread's only */
 void host_turn_warp_label(char *text, size_t size)
@@ -1460,9 +1461,7 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 				"%.1f new frames a second; re-aimed by %.2f degrees on average, %.2f at most, pitch %.2f at most, moved %.3f at most; GPU %.2f ms, %.2f at most; commit to GPU end p50 %.2f p95 %.2f worst %.2f ms; "
 				"of %lu refreshes %lu re-aims ended after the target, %lu not presented, %lu skipped by the link, %lu missed on the screen; game GPU %.2f ms on average (%lu frames); "
 				"input: stick %.1f s, mouse %.0f pixels; the game turned %.1f degrees by the stick, %.1f by the mouse; "
-				"%lu presents not shown, %.1f s in backoff; shown %.1f a second, %.1f re-aimed; "
-				"refreshes skipped: %lu in flight, %lu paused, %lu nothing changed, %lu backoff wait, %lu no drawable, %lu not ready; "
-				"handlers late by 1, 2, 3, 4 or more refreshes: %lu, %lu, %lu, %lu; %d out at most",
+				"%lu presents not shown, %.1f s in backoff; shown %.1f a second, %.1f re-aimed",
 				taken.refreshes / (now - taken.since), refresh_period * 1000.0,
 				taken.presents / (now - taken.since), taken.frames / (now - taken.since),
 				taken.shown ? taken.sample_to_shown / taken.shown * 1000.0 : 0.0,
@@ -1473,10 +1472,14 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 				taken.refreshes > taken.presents ? taken.refreshes - taken.presents : 0, taken.skipped, taken.missed,
 				taken.game_gpu_frames ? taken.game_gpu_time / taken.game_gpu_frames * 1000.0 : 0.0, taken.game_gpu_frames,
 				taken.stick_held, taken.mouse_pixels, taken.game_stick_turn * 57.29578, taken.game_mouse_turn * 57.29578,
-				unshown, backoff_seconds, published.shown_per_second, published.reaimed_per_second,
-				published.in_flight, published.paused, published.same, published.wait, published.no_drawable,
-				published.not_ready, taken.handler_late[0], taken.handler_late[1], taken.handler_late[2], taken.handler_late[3],
-				taken.most_out);
+				unshown, backoff_seconds, published.shown_per_second, published.reaimed_per_second);
+		/* why refreshes were skipped and how late the handlers ran: for development builds only */
+		if (log && host_development_hooks())
+			host_logf(HOST_LOG_INFO, "turn warp: refreshes skipped: %lu in flight, %lu paused, %lu nothing changed, "
+				"%lu backoff wait, %lu no drawable, %lu not ready; handlers late by 1, 2, 3, 4 or more refreshes: "
+				"%lu, %lu, %lu, %lu; %d out at most", published.in_flight, published.paused, published.same, published.wait,
+				published.no_drawable, published.not_ready, taken.handler_late[0], taken.handler_late[1],
+				taken.handler_late[2], taken.handler_late[3], taken.most_out);
 		/* a new map starts the ladder again from its starting rung */
 		if (atomic_exchange(&ladder_new_map, 0) && turn_warp_ladder_new_map(&ladder, ladder_start))
 		{
