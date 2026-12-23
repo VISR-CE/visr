@@ -39,6 +39,9 @@ make it stop when that word is missing or says no, instead of presenting into a 
 - while a change to the layer is pending (paused) nothing is asked for; the code changing the layer waits for in flight
   to reach 0 (host_turn_warp_pause), except on the main thread, where the presents' handlers may be waiting to run: there
   it does not wait and the presenter backs off instead (turn_warp_pacing_pause).
+- where the presenter falls (the Mac), any TURN_WARP_PACING_BLANK (2 s) of the game drawing frames with nothing
+  confirmed shown ends SMOOTH VIEW for the rest of the run. A long full-screen or display change or a long pause counts
+  too if the game keeps drawing through it: hidden, paused and disturbed do not excuse it.
 
 The functions are pure and take the time they are told, so a probe can replay any fault (turn_warp_pacing_probe.c). The
 caller holds its own lock around each of them. */
