@@ -78,7 +78,10 @@ class TurnWarpFallbackContract(unittest.TestCase):
     def test_latch_only_falls_and_in_one_place(self):
         assignments = re.findall(r'(?:->|\.)fallen\s*=(?!=)\s*([^;,}]+)', PACING)
         self.assertEqual([a.strip() for a in assignments], ['1'])
-        self.assertIn('p->fallen = 1', probe_source.body_in(PACING, 'turn_warp_pacing_back_off'))
+        self.assertIn('p->fallen = 1', probe_source.body_in(PACING, 'turn_warp_pacing_fall'))
+        for caller in ('turn_warp_pacing_back_off', 'turn_warp_pacing_game_frame'):
+            self.assertIn('turn_warp_pacing_fall(p, ', probe_source.body_in(PACING, caller))
+        self.assertIn('turn_warp_pacing_game_frame(&pacing, ', probe_source.body_in(HOST, 'host_turn_warp_wait'))
         self.assertEqual(re.findall(r'atomic_store\(&fallen,\s*([^)]+)\)', HOST), ['1'])
         self.assertIn('atomic_store(&fallen, 1)', probe_source.body_in(HOST, 'fell_locked'))
         self.assertIsNone(re.search(r'(?<![\w.>])fallen\s*=(?!=)\s*0', HOST.replace(

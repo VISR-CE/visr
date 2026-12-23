@@ -93,6 +93,12 @@ for this long */
 
 enum turn_warp_pacing_choice { TURN_WARP_SKIP, TURN_WARP_PRESENT, TURN_WARP_PROBE };
 
+/* the fallback's backstop, counted on the game's frames and independent of the presenter: this long without a warp
+drawable and the picture is frozen, whatever the cause. A gap between game frames longer than the second (paused by
+the system, suspended, a long load) starts the clock afresh */
+#define TURN_WARP_PACING_BLANK 2.0
+#define TURN_WARP_PACING_BLANK_GAP 0.5
+
 /* what changed, for the caller's log line (it logs each one outside its lock) */
 enum turn_warp_pacing_event {
 	TURN_WARP_PACING_SAME,
@@ -104,7 +110,9 @@ enum turn_warp_pacing_event {
 	TURN_WARP_PACING_BACKOFF_LAYER,   /* the layer changed, or was swapped, with presents still out */
 	TURN_WARP_PACING_RESUMED,         /* a present was shown again */
 	TURN_WARP_PACING_FELL,            /* the presenter has ended for the rest of the run */
-	TURN_WARP_PACING_EXPIRED          /* places out too long without word were given back */
+	TURN_WARP_PACING_EXPIRED,         /* places out too long without word were given back */
+	/* (a fall cause only: frames for TURN_WARP_PACING_BLANK and no warp drawable out) */
+	TURN_WARP_PACING_BLANKED
 };
 
 struct turn_warp_pacing {
@@ -127,6 +135,9 @@ struct turn_warp_pacing {
 	int free_at_schedule;   /* 1: a place is free once its command buffer is scheduled (turn_warp_pacing_scheduled) */
 	/* the one-way latch (falls): set by turn_warp_pacing_back_off alone and never cleared */
 	int falls, fallen;
+	/* the game-side watchdog: its last frame, and since when it has drawn with no warp drawable going out */
+	int drawing;
+	double frame_at, blank_since;
 	enum turn_warp_pacing_event fall_cause;
 	int hidden;                     /* the window is not visible: nothing is asked for and nothing ends it */
 	double disarm_until;            /* see TURN_WARP_PACING_DISTURBED */
@@ -176,6 +187,15 @@ static inline int turn_warp_pacing_set_rate(struct turn_warp_pacing *p, double h
 	return 1;
 }
 
+/* the one place SMOOTH VIEW ends for the run */
+static inline void turn_warp_pacing_fall(struct turn_warp_pacing *p, enum turn_warp_pacing_event why, double now)
+{
+	p->fallen = 1;
+	p->fall_cause = why;
+	p->backoff = 1;
+	p->backoff_since = now;
+}
+
 static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_warp_pacing *p, double now,
 	enum turn_warp_pacing_event why)
 {
@@ -185,10 +205,7 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_
 	if (p->fallen)
 		return TURN_WARP_PACING_SAME;
 	if (p->falls && fatal && !p->hidden && now >= p->disarm_until) {
-		p->fallen = 1;
-		p->fall_cause = why;
-		p->backoff = 1;
-		p->backoff_since = now;
+		turn_warp_pacing_fall(p, why, now);
 		return TURN_WARP_PACING_FELL;
 	}
 	/* a layer change is only logged where nothing falls */
@@ -430,6 +447,28 @@ static inline double turn_warp_pacing_take_backoff(struct turn_warp_pacing *p, d
 	return seconds > 0.0 ? seconds : 0.0;
 }
 
+/* a warp drawable was scheduled or shown */
+static inline void turn_warp_pacing_sent(struct turn_warp_pacing *p, double now)
+{
+	p->blank_since = now;
+}
+
+/* once for each frame the game hands to the warp. TURN_WARP_PACING_FELL when none has gone out for too long: hidden,
+paused and disturbed do not excuse it, for the picture is frozen all the same */
+static inline enum turn_warp_pacing_event turn_warp_pacing_game_frame(struct turn_warp_pacing *p, double now)
+{
+	if (!p->falls || p->fallen)
+		return TURN_WARP_PACING_SAME;
+	if (!p->drawing || now - p->frame_at > TURN_WARP_PACING_BLANK_GAP)
+		p->blank_since = now;
+	p->drawing = 1;
+	p->frame_at = now;
+	if (now - p->blank_since < TURN_WARP_PACING_BLANK)
+		return TURN_WARP_PACING_SAME;
+	turn_warp_pacing_fall(p, TURN_WARP_PACING_BLANKED, now);
+	return TURN_WARP_PACING_FELL;
+}
+
 static inline const char *turn_warp_pacing_event_name(enum turn_warp_pacing_event event)
 {
 	switch (event) {
@@ -441,6 +480,8 @@ static inline const char *turn_warp_pacing_event_name(enum turn_warp_pacing_even
 	case TURN_WARP_PACING_BACKOFF_LAYER: return "the layer changed with presents still out";
 	case TURN_WARP_PACING_FELL: return "fell back to the game's own presents until VISR restarts";
 	case TURN_WARP_PACING_RESUMED: return "resumed: a probe was shown";
+	case TURN_WARP_PACING_BLANKED:
+		return "no picture for seconds while the game kept drawing";
 	case TURN_WARP_PACING_EXPIRED: return "giving back places: presents went seconds without word";
 	default: return "";
 	}

@@ -281,6 +281,80 @@ static enum turn_warp_pacing_choice decide_at(struct turn_warp_pacing *p, double
 	return turn_warp_pacing_decide(p, now, 1, 1, 1, &event);
 }
 
+/* game frames at `hz` from `from` to `to` with nothing sent to the display: when SMOOTH VIEW ended, or `to` */
+static double frames_until_fall(struct turn_warp_pacing *p, double from, double to, double hz)
+{
+	double now;
+
+	for (now = from; now < to; now += 1.0 / hz)
+		if (turn_warp_pacing_game_frame(p, now) == TURN_WARP_PACING_FELL)
+			return now;
+	return to;
+}
+
+/* the class: the game keeps drawing and no picture is sent, whatever the reason */
+static void blank_cases(double hz)
+{
+	struct turn_warp_pacing p;
+	int mix, i;
+	double now, fell;
+
+	for (mix = 0; mix < 16; mix++)
+	{
+		falls_init(&p);
+		if (mix & 1)
+			turn_warp_pacing_set_visible(&p, 0, 1.0);
+		if (mix & 2)
+		{
+			enum turn_warp_pacing_event event;
+
+			turn_warp_pacing_pause(&p, 1.0, 1, &event);
+		}
+		if (mix & 4)
+			turn_warp_pacing_disturbed(&p, 1.0);
+		for (now = 1.0, fell = 0.0; now < 9.0 && !p.fallen; now += 1.0 / hz)
+		{
+			/* a disturbance that keeps coming, and a layer that hands out no drawable */
+			if (mix & 4)
+				turn_warp_pacing_disturbed(&p, now);
+			if ((mix & 8) && turn_warp_pacing_decide(&p, now, 1, 1, 1, &(enum turn_warp_pacing_event){0})
+				== TURN_WARP_PRESENT)
+				turn_warp_pacing_drawable(&p, now, 1.0, 0, p.epoch);
+			if (turn_warp_pacing_game_frame(&p, now) == TURN_WARP_PACING_FELL)
+				fell = now;
+		}
+		assert(p.fallen);
+		/* fatal drawable waits may end it sooner; nothing ends it later */
+		assert(!fell || fell - 1.0 < TURN_WARP_PACING_BLANK + 2.0 / hz);
+	}
+
+	/* normal play: pictures keep going out */
+	falls_init(&p);
+	for (i = 0, now = 1.0; i < (int)(60.0 * hz); i++, now += 1.0 / hz)
+	{
+		assert(turn_warp_pacing_game_frame(&p, now) == TURN_WARP_PACING_SAME);
+		turn_warp_pacing_sent(&p, now);
+	}
+
+	/* a brief stall under the bound, again and again */
+	for (i = 0; i < 5; i++)
+	{
+		assert(frames_until_fall(&p, now, now + TURN_WARP_PACING_BLANK - 0.1, hz) == now + TURN_WARP_PACING_BLANK - 0.1);
+		now += TURN_WARP_PACING_BLANK - 0.1;
+		turn_warp_pacing_sent(&p, now);
+	}
+
+	/* a 5 s load without frames starts the clock afresh */
+	assert(frames_until_fall(&p, now, now + 1.5, hz) == now + 1.5);
+	now += 1.5 + 5.0;
+	assert(frames_until_fall(&p, now, now + 1.5, hz) == now + 1.5);
+	assert(!p.fallen);
+
+	/* slow frames are still frames: 4 fps with nothing shown falls */
+	falls_init(&p);
+	assert(frames_until_fall(&p, 1.0, 9.0, 4.0) <= 1.0 + TURN_WARP_PACING_BLANK + 0.25);
+}
+
 /* without the latch (iOS, tvOS, visionOS) none of the triggers ends the presenter */
 #endif
 
@@ -316,7 +390,8 @@ static void guard_cases(void)
 	int i;
 	enum turn_warp_pacing_event event;
 
-	/* hidden: no trigger ends SMOOTH VIEW, and none of them even backs off */
+	/* hidden: none of the presenter's triggers ends SMOOTH VIEW (the game-side watchdog does), and none of them
+	even backs off */
 	falls_init(&p);
 	present_one(&p, 1.0);
 	turn_warp_pacing_set_visible(&p, 0, 1.0);
@@ -462,18 +537,25 @@ static void falls_cases(double hz)
 	/* 9: once ended, a pause returns at once with presents still out */
 	assert(p.in_flight > 0 && turn_warp_pacing_pause(&p, 3.0, 0, &event) == 0);
 
-	/* 10: 30 s hidden with a present out, then visible again */
+	/* 10: hidden with a present out while the game keeps drawing: the game-side watchdog ends it. A game that stops
+	drawing too keeps SMOOTH VIEW, however long it is away */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	turn_warp_pacing_sent(&p, 1.0);
+	turn_warp_pacing_set_visible(&p, 0, 1.0);
+	assert(frames_until_fall(&p, 1.0, 11.0, hz) - 1.0 < TURN_WARP_PACING_BLANK + 2.0 / hz);
+	assert(p.fallen && p.fall_cause == TURN_WARP_PACING_BLANKED);
+
 	falls_init(&p);
 	present_one(&p, 1.0);
 	turn_warp_pacing_set_visible(&p, 0, 1.0);
-	assert(decide_at(&p, 11.0) == TURN_WARP_SKIP && !p.fallen);
+	assert(turn_warp_pacing_game_frame(&p, 1.0) == TURN_WARP_PACING_SAME);
 	turn_warp_pacing_set_visible(&p, 1, 31.0);
-	decide_at(&p, 31.1);
-	assert(!p.fallen);
-	turn_warp_pacing_resolved(&p, 31.1, 1, p.epoch);
+	assert(turn_warp_pacing_game_frame(&p, 31.0) == TURN_WARP_PACING_SAME);
 	turn_warp_pacing_resolved(&p, 31.1, 1, p.epoch);
 	decide_at(&p, 34.0);
 	assert(!p.fallen);
+	blank_cases(hz);
 	stub_init(&s, HEALTHY, hz);
 	s.pacing.falls = 1;
 	run(&s, 1.0);

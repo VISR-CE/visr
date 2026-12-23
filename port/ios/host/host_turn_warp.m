@@ -608,10 +608,21 @@ void host_turn_warp_label(char *text, size_t size)
 		period > 0.0 ? 1.0 / period : (double)0.0f, reaimed, game_fps, backoff ? " | BACKOFF" : "");
 }
 
+static void fell_locked(enum turn_warp_pacing_event event);
+static void pacing_log(enum turn_warp_pacing_event event);
+
 /* the next of the game's 30 frames a second, on the display's own refreshes: an uneven sleep would put a judder into
 plain 30 that the display's schedule does not have */
 void host_turn_warp_wait(void)
 {
+	/* (every frame handed to the warp comes through here: the watchdog needs nothing from the presenter) */
+	enum turn_warp_pacing_event word;
+
+	os_unfair_lock_lock(&lock);
+	word = turn_warp_pacing_game_frame(&pacing, CACurrentMediaTime());
+	fell_locked(word);
+	os_unfair_lock_unlock(&lock);
+	pacing_log(word);
 	if (!frame_turn)
 		return;
 	while (dispatch_semaphore_wait(frame_turn, DISPATCH_TIME_NOW) == 0)
@@ -1169,6 +1180,8 @@ static void present(CADisplayLink *link, double sampled)
 				int late_by = turn_warp_pacing_late_refreshes(now - asked, pacing.period);
 				if (late_by > 0)
 					counts.handler_late[(late_by < 4 ? late_by : 4) - 1]++;
+				if (done.presentedTime > 0.0)
+					turn_warp_pacing_sent(&pacing, now);
 				word = turn_warp_pacing_resolved(&pacing, now, done.presentedTime > 0.0, epoch);
 				fell_locked(word);
 								/* (the summary line stops with the presenter: a late word is said once, here) */
@@ -1251,6 +1264,7 @@ static void present(CADisplayLink *link, double sampled)
 			scheduled = YES;
 			turn_warp_pacing_scheduled(&pacing, epoch);
 		}
+		turn_warp_pacing_sent(&pacing, CACurrentMediaTime());
 		os_unfair_lock_unlock(&lock);
 	}];
 	[commands presentDrawable:drawable];
