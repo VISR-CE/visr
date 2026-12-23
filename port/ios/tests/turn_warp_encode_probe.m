@@ -62,20 +62,23 @@ static id<MTLTexture> make_image(id<MTLDevice> device, enum under under, enum ma
 	return picture;
 }
 
+/* the size of the frames make_target, make_stencil and the gun fill case use, and the width of the gun's glow in it */
+static int frame_w = WIDTH, frame_h = HEIGHT, gun_glow = 2;
+
 static id<MTLTexture> make_target(id<MTLDevice> device)
 {
 	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-		width:WIDTH height:HEIGHT mipmapped:NO];
+		width:frame_w height:frame_h mipmapped:NO];
 	id<MTLTexture> target;
-	uint32_t *pixels = malloc(WIDTH * HEIGHT * 4);
+	uint32_t *pixels = malloc(frame_w * frame_h * 4);
 	int i;
 
 	descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
 	descriptor.storageMode = MTLStorageModeShared;
 	target = [device newTextureWithDescriptor:descriptor];
-	for (i = 0; i < WIDTH * HEIGHT; i++)
+	for (i = 0; i < frame_w * frame_h; i++)
 		pixels[i] = 0xffff00ffu; /* magenta, BGRA */
-	[target replaceRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT) mipmapLevel:0 withBytes:pixels bytesPerRow:WIDTH * 4];
+	[target replaceRegion:MTLRegionMake2D(0, 0, frame_w, frame_h) mipmapLevel:0 withBytes:pixels bytesPerRow:frame_w * 4];
 	free(pixels);
 	return target;
 }
@@ -84,7 +87,7 @@ static id<MTLTexture> make_target(id<MTLDevice> device)
 static id<MTLTexture> make_depth(id<MTLDevice> device, id<MTLCommandQueue> queue, double stored)
 {
 	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
-		width:WIDTH height:HEIGHT mipmapped:NO];
+		width:frame_w height:frame_h mipmapped:NO];
 	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
 	id<MTLCommandBuffer> commands = [queue commandBuffer];
 	id<MTLTexture> depth;
@@ -105,14 +108,14 @@ static id<MTLTexture> make_depth(id<MTLDevice> device, id<MTLCommandQueue> queue
 static id<MTLTexture> make_stencil(id<MTLDevice> device)
 {
 	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Uint
-		width:WIDTH height:HEIGHT mipmapped:NO];
+		width:frame_w height:frame_h mipmapped:NO];
 	id<MTLTexture> stencil;
-	uint8_t *zero = calloc(WIDTH * HEIGHT, 1);
+	uint8_t *zero = calloc(frame_w * frame_h, 1);
 
 	descriptor.usage = MTLTextureUsageShaderRead;
 	descriptor.storageMode = MTLStorageModeShared;
 	stencil = [device newTextureWithDescriptor:descriptor];
-	[stencil replaceRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT) mipmapLevel:0 withBytes:zero bytesPerRow:WIDTH];
+	[stencil replaceRegion:MTLRegionMake2D(0, 0, frame_w, frame_h) mipmapLevel:0 withBytes:zero bytesPerRow:frame_w];
 	free(zero);
 	return stencil;
 }
@@ -194,41 +197,41 @@ searched move and the grid mesh). Where the turn brings the gun's hole into view
 gun, never the gun or its glow, and neighboring rows must read from about the same place (rows that each pick their own
 side or their own edge show as a comb). Pixels whose source sits beside the band, where a filtered read rightly blends the
 glow, are not judged. */
-static int gun_left(int y) { return 40 + y / 8; }
-static int gun_right(int y) { return 54 + y / 8; }
+static int gun_left(int y) { return 40 * (frame_w / WIDTH) + y * (frame_w / WIDTH) / (8 * (frame_h / HEIGHT)); }
+static int gun_right(int y) { return 54 * (frame_w / WIDTH) + y * (frame_w / WIDTH) / (8 * (frame_h / HEIGHT)); }
 
 static int on_gun(int x, int y)
 {
-	return y >= 0 && y < HEIGHT && x >= gun_left(y) && x < gun_right(y);
+	return y >= 0 && y < frame_h && x >= gun_left(y) && x < gun_right(y);
 }
 
 static id<MTLTexture> make_gun_picture(id<MTLDevice> device)
 {
 	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
-		width:WIDTH height:HEIGHT mipmapped:NO];
-	float *pixels = calloc(WIDTH * HEIGHT * 4, sizeof(float));
+		width:frame_w height:frame_h mipmapped:NO];
+	float *pixels = calloc(frame_w * frame_h * 4, sizeof(float));
 	id<MTLTexture> picture;
 	int x, y;
 
 	descriptor.usage = MTLTextureUsageShaderRead;
 	descriptor.storageMode = MTLStorageModeShared;
 	picture = [device newTextureWithDescriptor:descriptor];
-	for (y = 0; y < HEIGHT; y++)
-		for (x = 0; x < WIDTH; x++)
+	for (y = 0; y < frame_h; y++)
+		for (x = 0; x < frame_w; x++)
 		{
-			float *p = pixels + (y * WIDTH + x) * 4;
+			float *p = pixels + (y * frame_w + x) * 4;
 
-			p[0] = (x + 0.5f) / WIDTH;
-			p[1] = (y + 0.5f) / HEIGHT;
+			p[0] = (x + 0.5f) / frame_w;
+			p[1] = (y + 0.5f) / frame_h;
 			p[2] = ((x / 8 + y / 8) & 1) ? 0.75f : 0.25f;
-			if (x >= gun_left(y) - 2 && x < gun_right(y) + 2)
+			if (x >= gun_left(y) - gun_glow && x < gun_right(y) + gun_glow)
 				p[2] = 1.0f; /* the glow: the world's place, the gun's color */
 			if (on_gun(x, y))
 				p[0] = p[1] = 0.0f;
 			p[3] = 1.0f;
 		}
-	[picture replaceRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT) mipmapLevel:0 withBytes:pixels
-		bytesPerRow:WIDTH * 4 * sizeof(float)];
+	[picture replaceRegion:MTLRegionMake2D(0, 0, frame_w, frame_h) mipmapLevel:0 withBytes:pixels
+		bytesPerRow:frame_w * 4 * sizeof(float)];
 	free(pixels);
 	return picture;
 }
@@ -236,13 +239,13 @@ static id<MTLTexture> make_gun_picture(id<MTLDevice> device)
 static id<MTLTexture> make_gun_stencil(id<MTLDevice> device)
 {
 	id<MTLTexture> stencil = make_stencil(device);
-	uint8_t *mask = calloc(WIDTH * HEIGHT, 1);
+	uint8_t *mask = calloc(frame_w * frame_h, 1);
 	int x, y;
 
-	for (y = 0; y < HEIGHT; y++)
-		for (x = 0; x < WIDTH; x++)
-			mask[y * WIDTH + x] = on_gun(x, y) ? 1 : 0;
-	[stencil replaceRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT) mipmapLevel:0 withBytes:mask bytesPerRow:WIDTH];
+	for (y = 0; y < frame_h; y++)
+		for (x = 0; x < frame_w; x++)
+			mask[y * frame_w + x] = on_gun(x, y) ? 1 : 0;
+	[stencil replaceRegion:MTLRegionMake2D(0, 0, frame_w, frame_h) mipmapLevel:0 withBytes:mask bytesPerRow:frame_w];
 	free(mask);
 	return stencil;
 }
@@ -251,17 +254,17 @@ static id<MTLTexture> make_gun_stencil(id<MTLDevice> device)
 static void gun_source(int x, int y, float yaw, float overscan, float content, float tall, float *sx, float *sy, float *fx,
 	float *fy)
 {
-	float nx = ((x + 0.5f) / WIDTH * 2.0f - 1.0f) / overscan, ny = (1.0f - (y + 0.5f) / HEIGHT * 2.0f) / overscan;
+	float nx = ((x + 0.5f) / frame_w * 2.0f - 1.0f) / overscan, ny = (1.0f - (y + 0.5f) / frame_h * 2.0f) / overscan;
 	float vx = nx * 1.0f, vy = ny * 0.75f, vz = -1.0f;
 	float rx = cosf(yaw) * vx + sinf(yaw) * vz, ry = vy, rz = -sinf(yaw) * vx + cosf(yaw) * vz;
 	float dx = -rx / rz / 1.0f, dy = -ry / rz / 0.75f, limit_y = 0.998f * tall / overscan;
 
-	*fx = (nx * 0.5f + 0.5f) * content * WIDTH;
-	*fy = (0.5f - ny * 0.5f) * content * HEIGHT;
+	*fx = (nx * 0.5f + 0.5f) * content * frame_w;
+	*fy = (0.5f - ny * 0.5f) * content * frame_h;
 	dx = fminf(fmaxf(dx, -0.998f), 0.998f);
 	dy = fminf(fmaxf(dy, -limit_y), limit_y);
-	*sx = (dx * 0.5f + 0.5f) * content * WIDTH;
-	*sy = (0.5f - dy * 0.5f) * content * HEIGHT;
+	*sx = (dx * 0.5f + 0.5f) * content * frame_w;
+	*sy = (0.5f - dy * 0.5f) * content * frame_h;
 }
 
 /* the source texel holds the gun however the read rounds */
@@ -285,9 +288,9 @@ static int gun_fill(id<MTLDevice> device, id<MTLCommandQueue> queue, struct turn
 		{ "mesh", 1, 1 },
 	};
 	id<MTLTexture> picture = make_gun_picture(device), stencil = make_gun_stencil(device);
-	uint8_t *pixels = malloc(WIDTH * HEIGHT * 4);
-	float *source = malloc(WIDTH * HEIGHT * sizeof(float));
-	int *hole = malloc(WIDTH * HEIGHT * sizeof(int));
+	uint8_t *pixels = malloc(frame_w * frame_h * 4);
+	float *source = malloc(frame_w * frame_h * sizeof(float));
+	int *hole = malloc(frame_w * frame_h * sizeof(int));
 	int ok = 1;
 	size_t a, f, w;
 
@@ -319,24 +322,24 @@ static int gun_fill(id<MTLDevice> device, id<MTLCommandQueue> queue, struct turn
 				[commands commit];
 				[commands waitUntilCompleted];
 				assert(commands.status == MTLCommandBufferStatusCompleted);
-				[target getBytes:pixels bytesPerRow:WIDTH * 4 fromRegion:MTLRegionMake2D(0, 0, WIDTH, HEIGHT)
+				[target getBytes:pixels bytesPerRow:frame_w * 4 fromRegion:MTLRegionMake2D(0, 0, frame_w, frame_h)
 					mipmapLevel:0];
-				for (y = 0; y < HEIGHT; y++)
-					for (x = 0; x < WIDTH; x++)
+				for (y = 0; y < frame_h; y++)
+					for (x = 0; x < frame_w; x++)
 					{
-						const uint8_t *p = pixels + (y * WIDTH + x) * 4; /* b, g, r, a */
+						const uint8_t *p = pixels + (y * frame_w + x) * 4; /* b, g, r, a */
 						float sx, sy, fx, fy;
-						int near, i = y * WIDTH + x;
+						int near, i = y * frame_w + x;
 
 						hole[i] = 0;
-						source[i] = (p[2] + 0.5f) / 255.0f * WIDTH;
+						source[i] = (p[2] + 0.5f) / 255.0f * frame_w;
 						gun_source(x, y, yaws[a], frames[f].overscan, frames[f].content, frames[f].tall, &sx, &sy, &fx,
 							&fy);
 						/* the gun itself, drawn where it was, or a pixel at the gun's edge in the unturned frame */
 						if (on_gun((int)floorf(fx), (int)floorf(fy)) || on_gun((int)floorf(fx) - 1, (int)floorf(fy)) ||
 							on_gun((int)floorf(fx) + 1, (int)floorf(fy)))
 							continue;
-						near = sx >= gun_left((int)sy) - 6.0f && sx < gun_right((int)sy) + 6.0f;
+						near = sx >= gun_left((int)sy) - 3.0f * gun_glow && sx < gun_right((int)sy) + 3.0f * gun_glow;
 						if (surely_on_gun(sx, sy))
 						{
 							hole[i] = 1;
@@ -354,15 +357,15 @@ static int gun_fill(id<MTLDevice> device, id<MTLCommandQueue> queue, struct turn
 						}
 					}
 				/* filled rows one above the other read from about the same place */
-				for (y = 1; y < HEIGHT; y++)
-					for (x = 0; x < WIDTH; x++)
-						if (hole[y * WIDTH + x] && hole[(y - 1) * WIDTH + x] &&
-							fabsf(source[y * WIDTH + x] - source[(y - 1) * WIDTH + x]) > 3.0f)
+				for (y = 1; y < frame_h; y++)
+					for (x = 0; x < frame_w; x++)
+						if (hole[y * frame_w + x] && hole[(y - 1) * frame_w + x] &&
+							fabsf(source[y * frame_w + x] - source[(y - 1) * frame_w + x]) > 3.0f)
 						{
 							if (jumps < 4)
 								fprintf(stderr, "turn-warp-encode-probe: gun fill %s %s yaw %.2f: rows %d and %d at "
 									"column %d read %.1f and %.1f\n", frames[f].name, paths[w].name, yaws[a], y - 1, y,
-									x, source[(y - 1) * WIDTH + x], source[y * WIDTH + x]);
+									x, source[(y - 1) * frame_w + x], source[y * frame_w + x]);
 							jumps++;
 						}
 				if (holes == 0)
@@ -535,6 +538,10 @@ int main(void)
 				check(cases[k].name, target, 1.0f, 1.0f, 1.0f, marks);
 		}
 		ok &= gun_fill(device, queue, &gpu, depth);
+		/* again past the rows the shader's margin grows from, with the glow the wider for it */
+		frame_w = 4 * WIDTH, frame_h = 34 * HEIGHT, gun_glow = 5;
+		ok &= gun_fill(device, queue, &gpu, depth);
+		frame_w = WIDTH, frame_h = HEIGHT, gun_glow = 2;
 	ok &= texture_reuse(device);
 		if (!ok)
 		{

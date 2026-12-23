@@ -26,11 +26,13 @@ DEPTH_VIEW_DISTANCE_MSL
 "constant int GUN_FILL_STEPS = 80;\n"
 /* the gun-hole fill: how far across the frame it looks (a share of the drawn width, so the steps grow with the frame),
 the halvings that bring a coarse step's find back to the gun's edge, and the texels past that edge it reads from, clear
-of the soft, glowing rim the stencil does not cover */
+of the soft, glowing rim the stencil does not cover. The rim is drawn in proportion to the frame, so past GUN_FILL_ROWS
+drawn rows the margin grows with them; below that it stays whole, since the edge's own blend does not shrink */
 "constant float GUN_FILL_SPAN = 0.6;\n"
 "constant int GUN_FILL_REFINE = 4;\n"
 "constant float GUN_FILL_MARGIN = 4.0;\n"
-/* the gun or a texel above or below it, the rows a filtered read blends */
+"constant float GUN_FILL_ROWS = 1080.0;\n"
+/* the gun or a texel above or below it, the rows a filtered read blends (one texel at any size, so this does not scale) */
 "static bool gun_near(texture2d<uint> stencil, float2 uv) { float ty = 1.0 / float(stencil.get_height());\n"
 "  return gun_at(stencil, uv, 1) || gun_at(stencil, uv + float2(0, ty), 1) || gun_at(stencil, uv - float2(0, ty), 1); }\n"
 /* where the shown ray meets the drawn frame's surfaces. The ray starts at the shown camera, OFFSET from the drawn one; its
@@ -124,6 +126,7 @@ turn comes from and the same side on every row (rows that each pick their own si
 never the gun */
 "      int filled = 0;\n"
 "      if (gun_at(stencil, uv, p.stencil)) { float texel = 1.0 / float(stencil.get_width());\n"
+"        float margin = GUN_FILL_MARGIN * texel * max(1.0, float(stencil.get_height()) * p.content.y / GUN_FILL_ROWS);\n"
 "        float step = max(texel, GUN_FILL_SPAN * p.content.x / float(GUN_FILL_STEPS)), side = p.turn[2].x <= 0.0 ? 1.0 : -1.0;\n"
 "        float2 best = fixed_uv; filled = 2;\n"
 "        for (int t = 0; t < 2; t++) { if (filled == 1) break; float s = t == 0 ? side : -side;\n"
@@ -133,7 +136,7 @@ never the gun */
 "            float lo = step * (i - 1), hi = step * i;\n"
 "            for (int k = 0; k < GUN_FILL_REFINE; k++) { float mid = 0.5 * (lo + hi);\n"
 "              if (gun_near(stencil, uv + float2(s * mid, 0))) lo = mid; else hi = mid; }\n"
-"            float2 c = uv + float2(s * (hi + GUN_FILL_MARGIN * texel), 0);\n"
+"            float2 c = uv + float2(s * (hi + margin), 0);\n"
 "            if (c.x > 0.0 && c.x < p.content.x && !gun_near(stencil, c)) { best = c; filled = 1; break; } } }\n"
 "        uv = best; }\n"
 "      color = scene_at(uv);\n"
