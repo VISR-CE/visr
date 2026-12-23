@@ -127,5 +127,12 @@ class TurnWarpFallbackContract(unittest.TestCase):
         self.assertIn('turn_warp_pacing_drained(', body)
         self.assertRegex(PACING, r'#define TURN_WARP_PACING_DRAIN_WAIT 0\.25\b')
 
+    def test_the_fall_ends_the_display_link_on_its_own_thread(self):
+        fell = probe_source.body_in(HOST, 'fell_locked')
+        self.assertRegex(fell, r'atomic_store\(&fallen, 1\);\s*stop_clock\(\);')
+        stop = probe_source.body_in(HOST, 'stop_clock')
+        self.assertRegex(stop, r'CFRunLoopPerformBlock\([\s\S]*?\[clock_link invalidate\];[\s\S]*?CFRunLoopStop')
+        self.assertIn('CFRunLoopWakeUp(loop)', stop)
+
 if __name__ == '__main__':
     unittest.main()

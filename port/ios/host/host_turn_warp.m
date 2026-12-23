@@ -103,6 +103,10 @@ static struct slot
 static _Atomic int fallen;
 /* host_turn_warp_presenting's answer for the frame in hand: -1 until first asked */
 static _Atomic int presenting_frame = -1;
+/* the presenter's display link and the run loop that owns it, for the fall to end them from whichever
+   thread latched it: a link that has stopped firing never ends itself */
+static CADisplayLink *clock_link;
+static _Atomic(CFRunLoopRef) clock_run_loop;
 
 /* the lock guards the statics from here to the next blank line, and every other static marked "under the lock": a
 function that touches one takes the lock or says it is called with it held (tools/test_turn_warp_lock_contract.py) */
@@ -775,6 +779,21 @@ void host_turn_warp_map_will_load(void)
 	atomic_store(&ladder_new_map, 1);
 }
 
+/* invalidate the link on the thread whose run loop holds it, and let that thread end; before the
+   thread has published its run loop, its own look at `fallen` does both */
+static void stop_clock(void)
+{
+	CFRunLoopRef loop = atomic_load(&clock_run_loop);
+
+	if (!loop)
+		return;
+	CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
+		[clock_link invalidate];
+		CFRunLoopStop(CFRunLoopGetCurrent());
+	});
+	CFRunLoopWakeUp(loop);
+}
+
 /* with the lock held, after any call that may latch the fall: publishes it before the lock is let go */
 static void fell_locked(enum turn_warp_pacing_event event)
 {
@@ -786,6 +805,7 @@ static void fell_locked(enum turn_warp_pacing_event event)
 	fall.waited = drawable_waited;
 	fall.period = pacing.period;
 	atomic_store(&fallen, 1);
+	stop_clock();
 }
 
 static void pacing_log(enum turn_warp_pacing_event event)
@@ -1607,6 +1627,8 @@ static void start(CAMetalLayer *layer)
 			link_rate = rate_for_rung(screen_rate);
 			pin_link_rate(link, link_rate);
 			[link addToRunLoop:NSRunLoop.currentRunLoop forMode:NSRunLoopCommonModes];
+			clock_link = link;
+			atomic_store(&clock_run_loop, CFRunLoopGetCurrent());
 			/* (ends with the presenter: a run loop with no source left returns at once and would spin) */
 			while (!atomic_load(&fallen))
 				@autoreleasepool { [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.distantFuture]; }
