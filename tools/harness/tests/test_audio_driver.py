@@ -24,7 +24,7 @@ def generated(fault=None):
     end = source.index("static void SDLCALL audio_callback")
     code = source[start:end]
     code += "\n".join(function(source, name) for name in ["audio_callback", "silent_clock_thread",
-        "audio_clock_start", "audio_clock_stop", "audio_open_device", "audio_close_device"])
+        "audio_clock_start", "audio_clock_stop", "audio_apply_category", "audio_open_device", "audio_close_device"])
     code += "\nstatic struct audio_backend audio_backend = { audio_open_device, audio_close_device };\n"
     code += function(source, "audio_set_device")
     if fault:

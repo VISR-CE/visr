@@ -32,6 +32,7 @@ static void make_device_key(void) { pthread_key_create(&device_key, NULL); }
 static const char *SDL_GetError(void) { return "fake"; }
 static void platform_log(const char *format, ...) { (void)format; }
 static void SDL_SetHint(const char *name, const char *value) { (void)name; (void)value; }
+static int config_boolean(const char *name) { (void)name; return 1; }
 static void SDL_PutAudioStreamData(SDL_AudioStream *s, const void *b, int n) { (void)s; (void)b; (void)n; }
 static int clock_seen;
 static int clock_run; /* defined again by the code under test */

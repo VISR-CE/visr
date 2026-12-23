@@ -39,7 +39,7 @@ def generated(fault=None):
         config += structure(source, name) + "\n"
     config += "static struct font_drawing_globals font_drawing_globals;\n"
     config += "static struct { rectangle2d bounds; struct font_header *last_font_header; } text_bounds_globals;\n"
-    config += "static boolean draw_string_port_word_cut, draw_string_port_line_skipped;\n"
+    config += "static boolean draw_string_port_word_cut, draw_string_port_line_skipped, draw_string_port_line_clipped;\n"
     code = ""
     for name in FUNCTIONS:
         text = function(source, name)

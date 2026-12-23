@@ -1,10 +1,12 @@
 #include "harness.h"
 
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 typedef unsigned long long Uint64;
 typedef unsigned int GLuint;
+enum { GPU_FORMAT_RGBA8, GPU_FORMAT_ASTC4X4, GPU_FORMAT_BC1, GPU_FORMAT_BC2, GPU_FORMAT_BC3 };
 struct texture_entry
 {
 	struct texture_entry *next;
@@ -12,6 +14,7 @@ struct texture_entry
 	struct { unsigned long width, height, depth, levels; int cube_map; } description;
 	unsigned long address, generation, last_used_frame;
 	GLuint hud_upscale;
+	int gpu_format;
 };
 #include "config.inc"
 static struct texture_entry *texture_buckets[TEXTURE_BUCKET_COUNT];
@@ -35,6 +38,19 @@ static int hud_hires_bitmap_affected(unsigned long address, long width, long hei
 {
 	return 0;
 }
+/* the texture replacements (no cache here), the cache settings and the ASTC swap, none under test */
+struct override_cache { uint64_t budget; };
+static struct override_cache *texture_override_cache(void) { return NULL; }
+static unsigned long texture_override_cache_begin_frame(uint64_t *freed) { *freed = 0; return 0; }
+static uint64_t texture_override_cache_memory_warning(void) { return 0; }
+static double replacement_megabytes(uint64_t bytes) { return (double)bytes / 1048576.0; }
+static void texture_replacements_log(const char *when) { (void)when; }
+static void halo_texture_upscale_toggle(void) { }
+static int config_boolean(const char *name) { (void)name; return 0; }
+static long config_integer(const char *name) { (void)name; return 0; }
+static void xgpu_texture_cache_settings_read(void) { }
+static void texture_astc_swap_ready(void) { }
+static unsigned long level_dimension(unsigned long size, unsigned long level) { size >>= level; return size ? size : 1; }
 #include "under_test.inc"
 
 /* the texture drawn every frame, and the one drawn until a time */

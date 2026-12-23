@@ -29,6 +29,20 @@ enum { OBJECTS = 600, CROWD = 450 };
 static struct object_datum objects[OBJECTS];
 #define OBJECT_INDEX(i) ((long)((((i) * 7 + 1) & 0x7FFF) << 16) | (i)) /* a datum index, salt and all */
 #define object_get(object_index) (&objects[DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index)])
+/* the object header the type filter reads, and the port's switch for it (on, as shipped) */
+struct object_header_datum { short type; struct object_datum *datum; };
+static struct object_header_datum *object_header_get(long object_index)
+{
+	static struct object_header_datum headers[OBJECTS];
+	struct object_header_datum *header = &headers[DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index)];
+
+	header->datum = object_get(object_index);
+	header->type = header->datum->object.type;
+	return header;
+}
+#define SIM_UNINITIALIZED /* halo_sim_uninitialized.h: only an optimization hint */
+#define SIM_EXPERIMENT_COLLISION_TYPE_FILTER 0
+static int sim_experiment_enabled(short experiment) { (void)experiment; return 1; }
 
 /* the world: a 4x4 grid of 10-unit clusters, each its own BSP leaf; an object is in every cluster its sphere touches */
 enum { GRID = 4, CLUSTERS = GRID * GRID };

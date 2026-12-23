@@ -63,8 +63,9 @@ typedef void (*LPFNXMEDIAOBJECTCALLBACK)(void *, void *, unsigned long);
                  "XMEDIAPACKET_STATUS_FAILURE", "XMEDIAPACKET_STATUS_PENDING"]:
         # These SDK status expressions include casts, unlike integer capacities.
         text += next(line for line in statuses.splitlines() if line.startswith("#define " + name + " ")) + "\n"
-    for name in ["MAXIMUM_STREAM_PACKETS", "RESAMPLER_HISTORY"]:
-        text += f"#define {name} {constant(backend, name)}\n"
+    text += f"#define MAXIMUM_STREAM_PACKETS {constant(backend, 'MAXIMUM_STREAM_PACKETS')}\n"
+    text += f"#define MAXIMUM_COMPLETION_SKIPS {constant(backend, 'MAXIMUM_COMPLETION_SKIPS')}\n"
+    text += f"#define RESAMPLER_HISTORY {constant(read('port/linux/src/audio_filter.h'), 'RESAMPLER_HISTORY')}\n"
     for name in ["MAXIMUM_SOUND_CHANNELS", "NUMBER_OF_SOUND_CHANNEL_TYPES"]:
         text += f"#define {name} {constant(game, name)}\n"
     text += enum_with(game, "_sound_channel_idle") + "\n"
@@ -78,6 +79,7 @@ typedef struct _DSCAPS DSCAPS;
     text += structure(read("source/sound/sound_environment_definitions.h"), "sound_environment_definition") + "\n"
     for name in ["sound_virtual_channel", "sound_channel", "dsound_globals"]:
         text += structure(game, name) + "\n"
+    text += structure(read("port/linux/src/audio_bus.h"), "audio_voice") + "\n"
     for name in ["voice_packet", "sdl_stream"]:
         text += structure(backend, name) + "\n"
     return text
