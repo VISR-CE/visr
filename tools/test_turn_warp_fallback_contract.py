@@ -82,6 +82,9 @@ class TurnWarpFallbackContract(unittest.TestCase):
         for caller in ('turn_warp_pacing_back_off', 'turn_warp_pacing_game_frame'):
             self.assertIn('turn_warp_pacing_fall(p, ', probe_source.body_in(PACING, caller))
         self.assertIn('turn_warp_pacing_game_frame(&pacing, ', probe_source.body_in(HOST, 'host_turn_warp_wait'))
+        # (only a shown present feeds the watchdog: one that is scheduled and never shown leaves the picture frozen)
+        self.assertEqual(HOST.count('turn_warp_pacing_shown('), 1)
+        self.assertIsNotNone(re.search(r'if \(done\.presentedTime > 0\.0\)\s*turn_warp_pacing_shown\(&pacing, ', HOST))
         self.assertEqual(re.findall(r'atomic_store\(&fallen,\s*([^)]+)\)', HOST), ['1'])
         self.assertIn('atomic_store(&fallen, 1)', probe_source.body_in(HOST, 'fell_locked'))
         self.assertIsNone(re.search(r'(?<![\w.>])fallen\s*=(?!=)\s*0', HOST.replace(

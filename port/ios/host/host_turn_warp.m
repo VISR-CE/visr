@@ -1226,7 +1226,7 @@ static void present(CADisplayLink *link, double sampled)
 				if (late_by > 0)
 					counts.handler_late[(late_by < 4 ? late_by : 4) - 1]++;
 				if (done.presentedTime > 0.0)
-					turn_warp_pacing_sent(&pacing, now);
+					turn_warp_pacing_shown(&pacing, now);
 				word = turn_warp_pacing_resolved(&pacing, now, done.presentedTime > 0.0, epoch);
 				fell_locked(word);
 								/* (the summary line stops with the presenter: a late word is said once, here) */
@@ -1309,7 +1309,6 @@ static void present(CADisplayLink *link, double sampled)
 			scheduled = YES;
 			turn_warp_pacing_scheduled(&pacing, epoch);
 		}
-		turn_warp_pacing_sent(&pacing, CACurrentMediaTime());
 		os_unfair_lock_unlock(&lock);
 	}];
 	[commands presentDrawable:drawable];

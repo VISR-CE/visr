@@ -94,7 +94,7 @@ for this long */
 enum turn_warp_pacing_choice { TURN_WARP_SKIP, TURN_WARP_PRESENT, TURN_WARP_PROBE };
 
 /* the fallback's backstop, counted on the game's frames and independent of the presenter: this long without a warp
-drawable and the picture is frozen, whatever the cause. A gap between game frames longer than the second (paused by
+drawable confirmed shown and the picture is frozen, whatever the cause. A gap between game frames longer than the second (paused by
 the system, suspended, a long load) starts the clock afresh */
 #define TURN_WARP_PACING_BLANK 2.0
 #define TURN_WARP_PACING_BLANK_GAP 0.5
@@ -111,7 +111,7 @@ enum turn_warp_pacing_event {
 	TURN_WARP_PACING_RESUMED,         /* a present was shown again */
 	TURN_WARP_PACING_FELL,            /* the presenter has ended for the rest of the run */
 	TURN_WARP_PACING_EXPIRED,         /* places out too long without word were given back */
-	/* (a fall cause only: frames for TURN_WARP_PACING_BLANK and no warp drawable out) */
+	/* (a fall cause only: frames for TURN_WARP_PACING_BLANK and no warp drawable shown) */
 	TURN_WARP_PACING_BLANKED,
 	TURN_WARP_PACING_FORCED           /* (a fall cause only: debug.turn_warp_force_fall) */
 };
@@ -136,7 +136,7 @@ struct turn_warp_pacing {
 	int free_at_schedule;   /* 1: a place is free once its command buffer is scheduled (turn_warp_pacing_scheduled) */
 	/* the one-way latch (falls): set by turn_warp_pacing_back_off alone and never cleared */
 	int falls, fallen;
-	/* the game-side watchdog: its last frame, and since when it has drawn with no warp drawable going out */
+	/* the game-side watchdog: its last frame, and since when it has drawn with no warp drawable shown */
 	int drawing;
 	double frame_at, blank_since;
 	enum turn_warp_pacing_event fall_cause;
@@ -457,8 +457,10 @@ static inline double turn_warp_pacing_take_backoff(struct turn_warp_pacing *p, d
 	return seconds > 0.0 ? seconds : 0.0;
 }
 
-/* a warp drawable was scheduled or shown */
-static inline void turn_warp_pacing_sent(struct turn_warp_pacing *p, double now)
+/* a warp drawable was confirmed shown (its presented time above 0). Scheduling one is not enough: a present that is
+scheduled and never reaches the screen leaves the picture frozen. A handler a few refreshes late only moves the
+confirmation by that much, far short of TURN_WARP_PACING_BLANK */
+static inline void turn_warp_pacing_shown(struct turn_warp_pacing *p, double now)
 {
 	p->blank_since = now;
 }
@@ -473,7 +475,7 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_force(struct turn_war
 	return TURN_WARP_PACING_FELL;
 }
 
-/* once for each frame the game hands to the warp. TURN_WARP_PACING_FELL when none has gone out for too long: hidden,
+/* once for each frame the game hands to the warp. TURN_WARP_PACING_FELL when none has been shown for too long: hidden,
 paused and disturbed do not excuse it, for the picture is frozen all the same */
 static inline enum turn_warp_pacing_event turn_warp_pacing_game_frame(struct turn_warp_pacing *p, double now)
 {

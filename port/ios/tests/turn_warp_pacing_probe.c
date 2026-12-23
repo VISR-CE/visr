@@ -296,7 +296,7 @@ static double frames_until_fall(struct turn_warp_pacing *p, double from, double 
 static void blank_cases(double hz)
 {
 	struct turn_warp_pacing p;
-	int mix, i;
+	int mix, i, unshown;
 	double now, fell;
 
 	for (mix = 0; mix < 16; mix++)
@@ -328,12 +328,32 @@ static void blank_cases(double hz)
 		assert(!fell || fell - 1.0 < TURN_WARP_PACING_BLANK + 2.0 / hz);
 	}
 
-	/* normal play: pictures keep going out */
+	/* a disturbance that keeps coming, and presents that are scheduled and never shown: the presenter's own triggers
+	stay suspended, and the watchdog is not fed by scheduling */
+	falls_init(&p);
+	for (now = 1.0, fell = 0.0, unshown = 0; now < 9.0 && !p.fallen; now += 1.0 / hz)
+	{
+		turn_warp_pacing_disturbed(&p, now);
+		if (turn_warp_pacing_decide(&p, now, 1, 1, 1, &(enum turn_warp_pacing_event){0}) == TURN_WARP_PRESENT)
+		{
+			turn_warp_pacing_drawable(&p, now, 0.0, 1, p.epoch);
+			turn_warp_pacing_scheduled(&p, p.epoch);
+			turn_warp_pacing_resolved(&p, now, 0, p.epoch);
+			unshown++;
+		}
+		if (turn_warp_pacing_game_frame(&p, now) == TURN_WARP_PACING_FELL)
+			fell = now;
+	}
+	assert(unshown > 0 && p.fallen && fell);
+	assert(fell - 1.0 < TURN_WARP_PACING_BLANK + 2.0 / hz);
+
+	/* normal play: pictures keep being shown, each confirmed by a handler three refreshes late */
 	falls_init(&p);
 	for (i = 0, now = 1.0; i < (int)(60.0 * hz); i++, now += 1.0 / hz)
 	{
 		assert(turn_warp_pacing_game_frame(&p, now) == TURN_WARP_PACING_SAME);
-		turn_warp_pacing_sent(&p, now);
+		if (i >= 3)
+			turn_warp_pacing_shown(&p, now);
 	}
 
 	/* a brief stall under the bound, again and again */
@@ -341,7 +361,7 @@ static void blank_cases(double hz)
 	{
 		assert(frames_until_fall(&p, now, now + TURN_WARP_PACING_BLANK - 0.1, hz) == now + TURN_WARP_PACING_BLANK - 0.1);
 		now += TURN_WARP_PACING_BLANK - 0.1;
-		turn_warp_pacing_sent(&p, now);
+		turn_warp_pacing_shown(&p, now);
 	}
 
 	/* a 5 s load without frames starts the clock afresh */
@@ -550,7 +570,7 @@ static void falls_cases(double hz)
 	drawing too keeps SMOOTH VIEW, however long it is away */
 	falls_init(&p);
 	present_one(&p, 1.0);
-	turn_warp_pacing_sent(&p, 1.0);
+	turn_warp_pacing_shown(&p, 1.0);
 	turn_warp_pacing_set_visible(&p, 0, 1.0);
 	assert(frames_until_fall(&p, 1.0, 11.0, hz) - 1.0 < TURN_WARP_PACING_BLANK + 2.0 / hz);
 	assert(p.fallen && p.fall_cause == TURN_WARP_PACING_BLANKED);
