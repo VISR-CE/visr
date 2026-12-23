@@ -22,10 +22,13 @@ make it stop when that word is missing or says no, instead of presenting into a 
   to show, cap refreshes after they went, is still ahead. The compositor's word on a shown present comes after the
   refresh that shows it (about two refreshes after the present at 60 Hz), so counting a present until its word would
   leave every third refresh empty. In flight still bounds them (cap + 1 out at most) and still drives the silence,
-  stuck and probe rules. At the fast cap of 1, in flight decides, as before. On the Mac (HALO_NATIVE_MAC) the fast
-  cap is 2 as well: the presented handler there comes about three refreshes after a present, so a cap of 1 counted
-  until that word left the view re-aimed about 30 times a second at 120 Hz. With the due count at cap 2 every refresh
-  gets its present and no more than 3 drawables are ever out; every timeout and the backoff still apply.
+  stuck and probe rules. At the fast cap of 1, in flight decides, as before.
+- on the Mac (HALO_NATIVE_MAC) places are free at schedule instead (TURN_WARP_PACING_FREE_AT_SCHEDULE), and the due
+  count plays no part. The fast cap is 2 there: the presented handler comes about three refreshes after a present, so
+  a cap of 1 counted until that word left the view re-aimed about 30 times a second at 120 Hz. The cap counts the
+  places whose command buffer is not scheduled yet, and in flight, which still counts until the word, is bounded by
+  TURN_WARP_PACING_UNRESOLVED_MAX. That bound is above the three drawables a CAMetalLayer pool can hold, so it does
+  not by itself keep nextDrawable from waiting; TURN_WARP_PACING_DRAWABLE_WAIT and the silence rule still apply.
 - TURN_WARP_PACING_UNSHOWN presents in a row reported not shown, a drawable that took longer than
   TURN_WARP_PACING_DRAWABLE_WAIT to arrive, no drawable at all, or one out longer than TURN_WARP_PACING_SILENCE without
   word, put the presenter in backoff: it presents one probe each TURN_WARP_PACING_PROBE seconds and nothing else. A
@@ -42,8 +45,7 @@ caller holds its own lock around each of them. */
 #define TURN_WARP_PACING_CAP 2        /* drawables out at once at 60 Hz or below: the one on the screen's way and the
                                          one after it */
 #ifdef HALO_NATIVE_MAC
-#define TURN_WARP_PACING_CAP_FAST 2   /* Mac: the due count decides above TURN_WARP_PACING_CAP_RATE_FAST too, so a
-                                         presented handler several refreshes late does not cut the present rate */
+#define TURN_WARP_PACING_CAP_FAST 2   /* Mac: places not yet scheduled at once above TURN_WARP_PACING_CAP_RATE_FAST */
 #else
 #define TURN_WARP_PACING_CAP_FAST 1   /* drawables out at once above TURN_WARP_PACING_CAP_RATE_FAST */
 #endif
@@ -61,15 +63,17 @@ caller holds its own lock around each of them. */
 #define TURN_WARP_PACING_PERIOD_DEFAULT (1.0 / 60.0) /* seconds per refresh assumed until the link's rate is known */
 #define TURN_WARP_PACING_DUE_EARLY 0.5 /* refreshes: a due present counts as shown this much before its show time, so a
                                           display link that fires a little ahead of it still counts it */
-#define TURN_WARP_PACING_COUNT_DUE 1    /* at a cap of 2 or more the presents still due decide */
+#define TURN_WARP_PACING_COUNT_DUE 1    /* at a cap of 2 or more the presents still due decide; no effect where places
+                                           are freed at schedule (the Mac) */
 #ifdef HALO_NATIVE_MAC
 #define TURN_WARP_PACING_FREE_AT_SCHEDULE 1 /* Mac: a place is free once its command buffer is scheduled, so presented
                                                handlers several refreshes late do not cut the present rate */
 #else
 #define TURN_WARP_PACING_FREE_AT_SCHEDULE 0 /* a place is free once its present resolves (or comes due) */
 #endif
-#define TURN_WARP_PACING_UNRESOLVED_MAX 6 /* with places freed at schedule: presents out without word at most, a
-                                             ceiling well above the 4 or 5 a presented handler 3 refreshes late leaves */
+#define TURN_WARP_PACING_UNRESOLVED_MAX 6 /* with places freed at schedule: presents out without word at most. The
+                                             probe's handler 3 refreshes late leaves 4 out, more than a layer's pool of
+                                             at most 3 drawables */
 
 /* a pacing with nothing out, no backoff and no probe yet; turn_warp_pacing_init sets the same */
 #define TURN_WARP_PACING_INITIAL { .cap = TURN_WARP_PACING_CAP, .last_probe = TURN_WARP_PACING_NEVER, \
