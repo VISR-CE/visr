@@ -14,7 +14,8 @@ The class: about 170 test files each built their probes with their own compiler 
 - Rule 2: calls that pass `flags=` (a caller's own options in place of build()'s defaults) are counted per file in
   `BASELINE.json`, and a count may only fall; new code uses build()'s structured parameters.
 - Rule H: every `tools/harness/tests/test_*.py` is collected by the `pytest tools/harness/tests` command in
-  `.github/workflows/ci.yml`, or is in `EXCLUDED` in `tools/harness/tests/conftest.py` with its reason.
+  `.github/workflows/ci.yml`, by a step that nothing narrows, skips or lets fail, or is in `EXCLUDED` in
+  `tools/harness/tests/conftest.py` with a reason naming the workflow that runs it.
 - Rule 3a: tests find production C and Objective-C source through `tools/probekit/source.py`: a private extractor
   (a function that matches braces itself) or a search whose literal pattern starts with a C declaration
   (`text.index("static void f(")`, `re.search(r"^enum kind")`), as `tools/probekit/source_lint.py` describes, may
@@ -49,6 +50,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from probekit.commands import written_commands_in
@@ -158,8 +162,9 @@ def test_rule_2_raw_flags_only_shrink():
                       f'structured parameters (std, includes, defines, sanitize, ...): {more}')
 
 
-def harness_tests():
-    return sorted(path.name for path in (TOOLS / 'harness/tests').glob('test_*.py'))
+def harness_tests(folder=None):
+    folder = folder or TOOLS / 'harness/tests'
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob('test_*.py'))
 
 
 def harness_exclusions():
@@ -169,30 +174,51 @@ def harness_exclusions():
                 if isinstance(node, ast.Assign) and node.targets[0].id == 'EXCLUDED')
 
 
+def shell_lines(text):
+    """`text`'s lines with continuations joined and comment lines dropped."""
+    return [line for line in text.replace('\\\n', ' ').splitlines() if not line.lstrip().startswith('#')]
+
+
 def harness_folder_run_problems(workflow):
-    """What keeps `workflow` from running the whole harness folder: no command names it, or one narrows it."""
-    commands = [line.split() for line in workflow.replace('\\\n', ' ').splitlines()]
-    runs = [words[words.index('pytest') + 1:] for words in commands
-            if 'pytest' in words and 'tools/harness/tests' in words]
-    if not runs:
-        return ['no command runs `pytest tools/harness/tests`']
-    narrowing = ('-k', '-m', '--ignore', '--deselect', '--collect-only', '--last-failed', '--lf')
-    return [f'the harness run is narrowed by {word}' for words in runs for word in words if word.startswith(narrowing)]
+    """What keeps `workflow` from running the whole harness folder and failing with it: no step's command names it, or
+    something narrows it, skips it or swallows its result. Shell control flow around the command is not followed."""
+    document = yaml.safe_load(workflow)
+    problems = ['PYTEST_ADDOPTS can narrow the harness run'] if 'PYTEST_ADDOPTS' in json.dumps(document, default=str) else []
+    found = False
+    for job in document['jobs'].values():
+        for step in job.get('steps', []):
+            for line in shell_lines(step.get('run', '')):
+                words = line.split()
+                if 'pytest' not in words or 'tools/harness/tests' not in words:
+                    continue
+                found = True
+                problems += [f'the harness run has `{key}` on its {name}' for name, scope in (('job', job), ('step', step))
+                             for key in ('if', 'continue-on-error') if key in scope]
+                if re.search(r'[|;&]', line):
+                    problems.append(f'the harness run\'s exit status can be lost: {line.strip()}')
+                narrowing = ('-k', '-m', '--ignore', '--deselect', '--collect-only', '--collectonly', '--last-failed',
+                             '--lf', '--noconftest')
+                problems += [f'the harness run is narrowed by {word}' for word in words[words.index('pytest') + 1:]
+                             if word == '--co' or word.startswith(narrowing)]
+    if not found:
+        problems.append('no command runs `pytest tools/harness/tests`')
+    return problems
 
 
 def harness_coverage_problems(tests, collected, excluded, workflows):
     """What is wrong with the harness coverage: `tests` are the files there, `collected` those pytest collects from the
-    folder, `excluded` the conftest's record and `workflows` each workflow's text by name."""
+    folder, `excluded` the conftest's record and `workflows` each workflow's text by name. Files are paths relative to
+    the harness tests folder."""
     problems = [f'{test} is neither run by the folder run nor in EXCLUDED'
                 for test in sorted(set(tests) - set(collected) - set(excluded))]
     for test, reason in sorted(excluded.items()):
         if test not in tests:
             problems.append(f'EXCLUDED names {test}, which does not exist')
-        if not reason.strip():
-            problems.append(f'EXCLUDED gives no reason for {test}')
-        problems += [f'EXCLUDED says {name} runs {test}, and it does not'
-                     for name in re.findall(r'[\w-]+\.yml', reason)
-                     if f'tools/harness/tests/{test}' not in workflows.get(name, '')]
+        names = re.findall(r'[\w-]+\.yml', reason)
+        if not names:
+            problems.append(f'EXCLUDED names no workflow that runs {test}')
+        problems += [f'EXCLUDED says {name} runs {test}, and it does not' for name in names
+                     if f'tools/harness/tests/{test}' not in '\n'.join(shell_lines(workflows.get(name, '')))]
     return problems
 
 
@@ -201,7 +227,8 @@ def test_rule_h_every_harness_test_is_run_by_a_workflow():
     listing = subprocess.run([sys.executable, '-m', 'pytest', '--collect-only', '-q', '-p', 'no:cacheprovider',
                               'tools/harness/tests'], cwd=ROOT, capture_output=True, text=True)
     assert listing.returncode == 0, listing.stdout + listing.stderr
-    collected = {Path(line.split('::')[0]).name for line in listing.stdout.splitlines() if '::' in line}
+    collected = {line.split('::')[0].split('tools/harness/tests/')[-1]
+                 for line in listing.stdout.splitlines() if '::' in line}
     problems = harness_folder_run_problems(workflows['ci.yml'])
     problems += harness_coverage_problems(harness_tests(), collected, harness_exclusions(), workflows)
     assert not problems, problems
@@ -214,11 +241,49 @@ def test_rule_h_reports_a_test_that_nothing_runs():
     assert harness_coverage_problems(tests, {'test_a.py'}, excluded, workflows) == []
     assert len(harness_coverage_problems(tests, set(), excluded, workflows)) == 1
     assert len(harness_coverage_problems(tests, {'test_a.py'}, excluded, {})) == 1
-    assert len(harness_coverage_problems(tests, {'test_a.py'}, {'test_b.py': ' ', 'test_c.py': 'gone'}, {})) == 2
-    folder = 'run: |\n  python -m pytest --quiet \\\n    tools/harness/tests\n'
-    assert harness_folder_run_problems(folder) == []
-    assert harness_folder_run_problems(folder.replace('--quiet', '--quiet -k text'))
-    assert harness_folder_run_problems(folder.replace('tools/harness/tests', 'tools/harness/tests/test_a.py'))
+    commented = {'other.yml': '# pytest tools/harness/tests/test_b.py'}
+    assert len(harness_coverage_problems(tests, {'test_a.py'}, excluded, commented)) == 1
+    assert len(harness_coverage_problems(tests, {'test_a.py'}, {'test_b.py': 'slow'}, workflows)) == 1
+
+
+def test_rule_h_tells_a_subfolder_test_from_a_top_level_one(tmp_path):
+    (tmp_path / 'sub').mkdir()
+    for name in ('test_a.py', 'sub/test_a.py'):
+        (tmp_path / name).write_text('')
+    assert harness_tests(tmp_path) == ['sub/test_a.py', 'test_a.py']
+    assert len(harness_coverage_problems(harness_tests(tmp_path), {'sub/test_a.py'}, {}, {})) == 1
+
+
+HARNESS_STEP = """jobs:
+  portable:
+    steps:
+      - name: probes
+        run: |
+          python -m pytest --quiet \\
+            tools/harness/tests
+"""
+
+
+def test_rule_h_accepts_the_folder_run():
+    assert harness_folder_run_problems(HARNESS_STEP) == []
+
+
+@pytest.mark.parametrize('old,new', [
+    ('python -m', '# python -m'),
+    ('--quiet', '--quiet -k text'),
+    ('--quiet', '--co'),
+    ('--quiet', '--noconftest'),
+    ('tools/harness/tests', 'tools/harness/tests/test_a.py'),
+    ('tools/harness/tests', 'tools/harness/tests || true'),
+    ('tools/harness/tests', 'tools/harness/tests | tee log'),
+    ('        run:', '        if: false\n        run:'),
+    ('        run:', '        continue-on-error: true\n        run:'),
+    ('    steps:', '    if: false\n    steps:'),
+    ('        run:', '        env: {PYTEST_ADDOPTS: -k text}\n        run:'),
+])
+def test_rule_h_rejects_a_bypass_of_the_folder_run(old, new):
+    assert old in HARNESS_STEP
+    assert harness_folder_run_problems(HARNESS_STEP.replace(old, new, 1))
 
 
 # the one implementation rules 3a and 3b point everyone at
