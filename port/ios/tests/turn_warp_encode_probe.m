@@ -197,12 +197,13 @@ searched move and the grid mesh). Where the turn brings the gun's hole into view
 gun, never the gun or its glow, and neighboring rows must read from about the same place (rows that each pick their own
 side or their own edge show as a comb). Pixels whose source sits beside the band, where a filtered read rightly blends the
 glow, are not judged. */
-static int gun_left(int y) { return 40 * (frame_w / WIDTH) + y * (frame_w / WIDTH) / (8 * (frame_h / HEIGHT)); }
-static int gun_right(int y) { return 54 * (frame_w / WIDTH) + y * (frame_w / WIDTH) / (8 * (frame_h / HEIGHT)); }
+static int box_left, box_right, box_top; /* an upright box in place of the slanted band, when BOX_RIGHT is set */
+static int gun_left(int y) { return box_right ? box_left : 40 * (frame_w / WIDTH) + y * (frame_w / WIDTH) / (8 * (frame_h / HEIGHT)); }
+static int gun_right(int y) { return box_right ? box_right : 54 * (frame_w / WIDTH) + y * (frame_w / WIDTH) / (8 * (frame_h / HEIGHT)); }
 
 static int on_gun(int x, int y)
 {
-	return y >= 0 && y < frame_h && x >= gun_left(y) && x < gun_right(y);
+	return y >= box_top && y < frame_h && x >= gun_left(y) && x < gun_right(y);
 }
 
 static id<MTLTexture> make_gun_picture(id<MTLDevice> device)
@@ -224,7 +225,7 @@ static id<MTLTexture> make_gun_picture(id<MTLDevice> device)
 			p[0] = (x + 0.5f) / frame_w;
 			p[1] = (y + 0.5f) / frame_h;
 			p[2] = ((x / 8 + y / 8) & 1) ? 0.75f : 0.25f;
-			if (x >= gun_left(y) - gun_glow && x < gun_right(y) + gun_glow)
+			if (y >= box_top && x >= gun_left(y) - gun_glow && x < gun_right(y) + gun_glow)
 				p[2] = 1.0f; /* the glow: the world's place, the gun's color */
 			if (on_gun(x, y))
 				p[0] = p[1] = 0.0f;
@@ -385,6 +386,189 @@ static int gun_fill(id<MTLDevice> device, id<MTLCommandQueue> queue, struct turn
 	return ok;
 }
 
+/* One upright gun box, re-aimed by yaw or by pitch at the drawn size, and what the shader makes of each pixel: split screen
+(no scene camera, so no re-aim: the frame goes through untouched), no stencil, a gun against either frame edge, a search
+that runs out of steps, pitch alone, and a turn each way. A hole is a pixel the turned view reads from the gun but where
+the gun was not drawn. */
+static int gun_edges(id<MTLDevice> device, id<MTLCommandQueue> queue, struct turn_warp_gpu *gpu, id<MTLTexture> depth)
+{
+	enum { SPLIT, NO_STENCIL, FILLED, EXHAUSTED };
+	static const struct
+	{
+		const char *name;
+		int kind, left, right, top; /* the box, in 96ths of the width and 64ths of the height */
+		float yaw, pitch;
+		int from; /* which side of the box the fill comes from: -1 left, 1 right, 0 either */
+	} cases[] = {
+		{ "split screen", SPLIT, 40, 56, 0, 0.15f, 0.0f, 0 },
+		{ "no stencil", NO_STENCIL, 40, 56, 0, 0.15f, 0.0f, 0 },
+		{ "right edge, turning one way", FILLED, 76, 96, 0, 0.15f, 0.0f, -1 },
+		{ "right edge, turning back", FILLED, 76, 96, 0, -0.15f, 0.0f, -1 },
+		{ "left edge, turning one way", FILLED, 0, 20, 0, 0.15f, 0.0f, 1 },
+		{ "left edge, turning back", FILLED, 0, 20, 0, -0.15f, 0.0f, 1 },
+		{ "middle, turning one way", FILLED, 40, 56, 0, 0.15f, 0.0f, 0 },
+		{ "middle, turning back", FILLED, 40, 56, 0, -0.15f, 0.0f, 0 },
+		{ "pitch up", FILLED, 40, 56, 32, 0.0f, 0.15f, 0 },
+		{ "pitch down", FILLED, 40, 56, 32, 0.0f, -0.15f, 0 },
+		{ "search runs out", EXHAUSTED, 18, 96, 0, -1.2f, 0.0f, 0 },
+		{ "search runs out, turning back", EXHAUSTED, 18, 96, 0, 1.2f, 0.0f, 0 },
+	};
+	int w = frame_w, h = frame_h, glow = gun_glow, ok = 1, exhausted_total = 0, middle_side = 0;
+	uint8_t *pixels;
+	size_t n;
+
+	frame_w = 4 * WIDTH;
+	frame_h = 4 * HEIGHT;
+	gun_glow = 0;
+	pixels = malloc(frame_w * frame_h * 4);
+	for (n = 0; n < sizeof(cases) / sizeof(cases[0]); n++)
+	{
+		struct turn_warp_parameters parameters = { 0 };
+		id<MTLTexture> target, picture, stencil;
+		id<MTLCommandBuffer> commands = [queue commandBuffer];
+		float cy = cosf(cases[n].yaw), sy_ = sinf(cases[n].yaw), cp = cosf(cases[n].pitch), sp = sinf(cases[n].pitch);
+		int kind = cases[n].kind, x, y, holes = 0, wrong = 0, exhausted = 0, from_left = 0, from_right = 0;
+
+		box_left = cases[n].left * frame_w / WIDTH;
+		box_right = cases[n].right * frame_w / WIDTH;
+		box_top = cases[n].top * frame_h / HEIGHT;
+		picture = make_gun_picture(device);
+		stencil = make_gun_stencil(device);
+		target = make_target(device);
+		parameters.turn = cases[n].pitch != 0.0f ?
+			simd_matrix(simd_make_float3(1.0f, 0.0f, 0.0f), simd_make_float3(0.0f, cp, sp), simd_make_float3(0.0f, -sp, cp)) :
+			simd_matrix(simd_make_float3(cy, 0.0f, -sy_), simd_make_float3(0.0f, 1.0f, 0.0f), simd_make_float3(sy_, 0.0f, cy));
+		parameters.tangents = simd_make_float2(1.0f, 0.75f);
+		parameters.content = simd_make_float2(1.0f, 1.0f);
+		parameters.drawn = simd_make_float2(0.998f, 0.998f);
+		parameters.overscan = 1.0f;
+		/* (split screen has no one camera to re-aim from, and the presenter leaves both of these off) */
+		parameters.scene = parameters.reaim = kind != SPLIT;
+		parameters.stencil = kind != NO_STENCIL;
+		parameters.fill_marker = 1;
+		parameters.p22 = 0.0f;
+		parameters.p32 = 1.0f;
+		turn_warp_encode(gpu, commands, target, parameters, picture, picture, stencil, picture, depth, picture);
+		[commands commit];
+		[commands waitUntilCompleted];
+		assert(commands.status == MTLCommandBufferStatusCompleted);
+		[target getBytes:pixels bytesPerRow:frame_w * 4 fromRegion:MTLRegionMake2D(0, 0, frame_w, frame_h) mipmapLevel:0];
+		for (y = 0; y < frame_h; y++)
+			for (x = 0; x < frame_w; x++)
+			{
+				const uint8_t *p = pixels + (y * frame_w + x) * 4; /* b, g, r, a */
+				float nx = (x + 0.5f) / frame_w * 2.0f - 1.0f, ny = 1.0f - (y + 0.5f) / frame_h * 2.0f;
+				float vx = nx, vy = ny * 0.75f, vz = -1.0f, rx, ry, rz, dx, dy, sx, sy;
+				int magenta = p[2] > 250 && p[1] < 5 && p[0] > 250, cyan = p[2] < 5 && p[1] > 250 && p[0] > 250;
+				int own = fabsf(p[2] - (x + 0.5f) / frame_w * 255.0f) <= 1.5f &&
+					fabsf(p[1] - (y + 0.5f) / frame_h * 255.0f) <= 1.5f;
+
+				if (kind == SPLIT)
+				{
+					/* the finished frame, every pixel in its own place (the gun's own pixels carry no place) */
+					if (on_gun(x, y) ? p[2] > 1 || p[1] > 1 : !own)
+						wrong++;
+					continue;
+				}
+				rx = cases[n].pitch != 0.0f ? vx : cy * vx + sy_ * vz;
+				ry = cases[n].pitch != 0.0f ? cp * vy - sp * vz : vy;
+				rz = cases[n].pitch != 0.0f ? sp * vy + cp * vz : -sy_ * vx + cy * vz;
+				dx = fminf(fmaxf(-rx / rz, -0.998f), 0.998f);
+				dy = fminf(fmaxf(-ry / rz / 0.75f, -0.998f), 0.998f);
+				sx = (dx * 0.5f + 0.5f) * frame_w;
+				sy = (0.5f - dy * 0.5f) * frame_h;
+				/* only holes well inside the gun, with the gun not drawn here or in the next pixel */
+				if (on_gun(x - 1, y) || on_gun(x, y) || on_gun(x + 1, y) || !surely_on_gun(sx, sy))
+					continue;
+				holes++;
+				if (kind == NO_STENCIL)
+				{
+					/* nothing to find the gun by: the plain re-aim, gun and all, and no fill */
+					/* (a pixel and a half in from the box's sides, where the picture is not filtered into its surroundings) */
+					if (magenta || cyan || (sx > box_left + 1.5f && sx < box_right - 1.5f && (p[2] > 1 || p[1] > 1)))
+						wrong++;
+				}
+				else if (kind == EXHAUSTED && sx - box_left > 0.65f * frame_w)
+				{
+					/* farther from the gun's open side than the search reaches, and the other side is the frame's edge */
+					exhausted++;
+					if (!cyan)
+						wrong++;
+				}
+				else if (kind == EXHAUSTED && sx - box_left > 0.55f * frame_w)
+					continue; /* (about as far as the search reaches) */
+				else if (!magenta)
+					wrong++;
+			}
+		if (kind == FILLED)
+		{
+			/* again without the marker: what a filled pixel shows, and from which side of the gun */
+			id<MTLCommandBuffer> again = [queue commandBuffer];
+
+			parameters.fill_marker = 0;
+			turn_warp_encode(gpu, again, target, parameters, picture, picture, stencil, picture, depth, picture);
+			[again commit];
+			[again waitUntilCompleted];
+			assert(again.status == MTLCommandBufferStatusCompleted);
+			[target getBytes:pixels bytesPerRow:frame_w * 4 fromRegion:MTLRegionMake2D(0, 0, frame_w, frame_h)
+				mipmapLevel:0];
+			for (y = 0; y < frame_h; y++)
+			{
+				for (x = 0; x < frame_w; x++)
+				{
+					const uint8_t *p = pixels + (y * frame_w + x) * 4;
+					float nx = (x + 0.5f) / frame_w * 2.0f - 1.0f, ny = 1.0f - (y + 0.5f) / frame_h * 2.0f;
+					float vx = nx, vy = ny * 0.75f, vz = -1.0f;
+					float rx = cases[n].pitch != 0.0f ? vx : cy * vx + sy_ * vz;
+					float ry = cases[n].pitch != 0.0f ? cp * vy - sp * vz : vy;
+					float rz = cases[n].pitch != 0.0f ? sp * vy + cp * vz : -sy_ * vx + cy * vz;
+					float sx = (fminf(fmaxf(-rx / rz, -0.998f), 0.998f) * 0.5f + 0.5f) * frame_w;
+					float sy = (0.5f - fminf(fmaxf(-ry / rz / 0.75f, -0.998f), 0.998f) * 0.5f) * frame_h;
+					float source = p[2] / 255.0f * frame_w;
+
+					if (on_gun(x - 1, y) || on_gun(x, y) || on_gun(x + 1, y) || !surely_on_gun(sx, sy))
+						continue;
+					if (p[2] <= 1 && p[1] <= 1)
+						wrong++; /* the hole still shows the gun */
+					if (y < box_top)
+						continue; /* (above the box there is nothing to step past) */
+					from_left += source < box_left;
+					from_right += source >= box_right - 1;
+				}
+			}
+			if ((cases[n].from < 0 && from_right) || (cases[n].from > 0 && from_left))
+				wrong++;
+			if (cases[n].from == 0 && cases[n].pitch == 0.0f)
+			{
+				/* a gun with room on both sides: the turn picks the side, so the two ways pick opposite ones */
+				int side = from_left > from_right ? -1 : 1;
+
+				if ((from_left && from_right) || side == middle_side)
+					wrong++;
+				middle_side = side;
+			}
+		}
+		/* A turn that samples away from the gun's side of the frame opens no hole. */
+		int none = cases[n].from != 0 && (cases[n].from < 0 ? cases[n].yaw > 0.0f : cases[n].yaw < 0.0f);
+
+		if (kind != SPLIT && (holes == 0) != none)
+			wrong++;
+		exhausted_total += kind == EXHAUSTED ? exhausted : 0;
+		if (kind == EXHAUSTED && exhausted == 0)
+			wrong++;
+		printf("turn-warp-encode-probe: gun edge %s: %d hole pixels, %d past the search, %d from the left, %d from the right, "
+			"%d wrong\n", cases[n].name, holes, exhausted, from_left, from_right, wrong);
+		if (wrong)
+			ok = 0;
+	}
+	free(pixels);
+	box_left = box_right = box_top = 0;
+	frame_w = w;
+	frame_h = h;
+	gun_glow = glow;
+	return ok;
+}
+
 /* the grid mesh's map and depth are kept between frames: the same format and size reuse the texture, a new size or
 format makes a new one */
 static int texture_reuse(id<MTLDevice> device)
@@ -542,6 +726,7 @@ int main(void)
 		frame_w = 4 * WIDTH, frame_h = 34 * HEIGHT, gun_glow = 5;
 		ok &= gun_fill(device, queue, &gpu, depth);
 		frame_w = WIDTH, frame_h = HEIGHT, gun_glow = 2;
+		ok &= gun_edges(device, queue, &gpu, depth);
 	ok &= texture_reuse(device);
 		if (!ok)
 		{

@@ -58,6 +58,12 @@ class TurnWarpFallbackContract(unittest.TestCase):
         self.assertEqual(sorted(a.split('&&')[0].strip() for a in assignments),
                          ['NO', 'host_turn_warp_presenting()'])
 
+    def test_split_screen_is_never_re_aimed(self):
+        # the gun-hole search reads the whole frame, so it may only run when one player owns the frame
+        call = re.search(r'render_interpolation_turn_warp_frame\(([^;]+?)\)\)\s*\{', read('source/main/main.c'), re.S)
+        self.assertIsNotNone(call)
+        self.assertIn('player_window_count == 1 &&', call.group(1))
+
     def test_drawing_sites_ask_presenting(self):
         for name in PRESENTING_SITES:
             with self.subTest(name=name):
