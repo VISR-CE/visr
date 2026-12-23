@@ -390,6 +390,15 @@ static void guard_cases(void)
 	int i;
 	enum turn_warp_pacing_event event;
 
+	/* debug.turn_warp_force_fall: the same one-way fall, once, and nothing where nothing falls */
+	falls_init(&p);
+	assert(turn_warp_pacing_force(&p, 1.0) == TURN_WARP_PACING_FELL && p.fallen);
+	assert(turn_warp_pacing_force(&p, 2.0) == TURN_WARP_PACING_SAME);
+	assert(decide_at(&p, 3.0) == TURN_WARP_SKIP);
+	turn_warp_pacing_init(&p);
+	p.falls = 0;
+	assert(turn_warp_pacing_force(&p, 1.0) == TURN_WARP_PACING_SAME && !p.fallen);
+
 	/* hidden: none of the presenter's triggers ends SMOOTH VIEW (the game-side watchdog does), and none of them
 	even backs off */
 	falls_init(&p);

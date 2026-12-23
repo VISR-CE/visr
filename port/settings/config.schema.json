@@ -2108,6 +2108,16 @@
             "apple"
           ]
         },
+        "turn_warp_force_fall": {
+          "type": "number",
+          "default": 0.0,
+          "description": "With display.turn_warp on a Mac: end SMOOTH VIEW this many seconds into the game's frames, as a real fall would, for a supervised test. 0 never does.",
+          "x-environment": "HALO_TURN_WARP_FORCE_FALL",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
         "turn_warp_fill_marker": {
           "type": "boolean",
           "default": false,

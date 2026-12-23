@@ -112,7 +112,8 @@ enum turn_warp_pacing_event {
 	TURN_WARP_PACING_FELL,            /* the presenter has ended for the rest of the run */
 	TURN_WARP_PACING_EXPIRED,         /* places out too long without word were given back */
 	/* (a fall cause only: frames for TURN_WARP_PACING_BLANK and no warp drawable out) */
-	TURN_WARP_PACING_BLANKED
+	TURN_WARP_PACING_BLANKED,
+	TURN_WARP_PACING_FORCED           /* (a fall cause only: debug.turn_warp_force_fall) */
 };
 
 struct turn_warp_pacing {
@@ -462,6 +463,16 @@ static inline void turn_warp_pacing_sent(struct turn_warp_pacing *p, double now)
 	p->blank_since = now;
 }
 
+/* the supervised test's fall (debug.turn_warp_force_fall): the same latch by the same door as a real one. Only a
+build that can fall takes it */
+static inline enum turn_warp_pacing_event turn_warp_pacing_force(struct turn_warp_pacing *p, double now)
+{
+	if (!p->falls || p->fallen)
+		return TURN_WARP_PACING_SAME;
+	turn_warp_pacing_fall(p, TURN_WARP_PACING_FORCED, now);
+	return TURN_WARP_PACING_FELL;
+}
+
 /* once for each frame the game hands to the warp. TURN_WARP_PACING_FELL when none has gone out for too long: hidden,
 paused and disturbed do not excuse it, for the picture is frozen all the same */
 static inline enum turn_warp_pacing_event turn_warp_pacing_game_frame(struct turn_warp_pacing *p, double now)
@@ -491,6 +502,7 @@ static inline const char *turn_warp_pacing_event_name(enum turn_warp_pacing_even
 	case TURN_WARP_PACING_RESUMED: return "resumed: a probe was shown";
 	case TURN_WARP_PACING_BLANKED:
 		return "no picture for seconds while the game kept drawing";
+	case TURN_WARP_PACING_FORCED: return "forced by debug.turn_warp_force_fall";
 	case TURN_WARP_PACING_EXPIRED: return "giving back places: presents went seconds without word";
 	default: return "";
 	}

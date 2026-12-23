@@ -153,6 +153,8 @@ static struct turn_warp_ladder ladder;
 static _Atomic int ladder_rung;
 /* the rung each map starts at (the profile's display.turn_warp_rung, or debug.turn_warp_rung), and a map about to load */
 static int ladder_start;
+/* debug.turn_warp_force_fall: seconds of the game's frames after which the run falls, 0 never */
+static double force_fall_after, force_fall_at;
 static _Atomic int ladder_new_map;
 
 /* the draw thread's, until the submit */
@@ -227,6 +229,7 @@ int host_turn_warp_active(void)
 
 			mesh_cell = cell == 8 || cell == 16 ? (unsigned)cell : 0;
 			fill_marker = host_config_boolean("debug.turn_warp_fill_marker", 0);
+			force_fall_after = host_config_real("debug.turn_warp_force_fall", 0.0);
 			/* where the fallback ladder starts: the profile's rung for the GPU; the debug setting overrides it when not
 			   negative */
 			ladder_start = (int)host_config_real("debug.turn_warp_rung", -1.0);
@@ -621,9 +624,17 @@ void host_turn_warp_wait(void)
 {
 	/* (every frame handed to the warp comes through here: the watchdog needs nothing from the presenter) */
 	enum turn_warp_pacing_event word;
+	double now = CACurrentMediaTime();
 
 	os_unfair_lock_lock(&lock);
-	word = turn_warp_pacing_game_frame(&pacing, CACurrentMediaTime());
+	word = turn_warp_pacing_game_frame(&pacing, now);
+	if (force_fall_after > 0.0)
+	{
+		if (force_fall_at == 0.0)
+			force_fall_at = now + force_fall_after;
+		else if (now >= force_fall_at && word != TURN_WARP_PACING_FELL)
+			word = turn_warp_pacing_force(&pacing, now);
+	}
 	fell_locked(word);
 	os_unfair_lock_unlock(&lock);
 	pacing_log(word);
