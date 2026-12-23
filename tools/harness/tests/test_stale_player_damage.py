@@ -15,6 +15,7 @@ CONTROLS = [
     ('unit->unit.attackers[attacker_index].player_index = NONE;', ';', 'retire'),
     ('if (!attacker_player)', 'if (FALSE)', 'nonlethal'),
     ('damage->owner_player_index = NONE;', ';', 'payload'),
+    ('damage->owner_object_index = NONE;', ';', 'payload'),
 ]
 
 
