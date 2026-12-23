@@ -46,7 +46,9 @@ checks for honest authors, not a security boundary: a compiler name hidden behin
 import ast
 import functools
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -284,6 +286,18 @@ def test_rule_h_accepts_the_folder_run():
 def test_rule_h_rejects_a_bypass_of_the_folder_run(old, new):
     assert old in HARNESS_STEP
     assert harness_folder_run_problems(HARNESS_STEP.replace(old, new, 1))
+
+
+@pytest.mark.parametrize('name,github,fails', [('test_new', 'true', True), ('test_new', '', False),
+                                               ('test_dot_zw_depth_generation_for_gl_and_metal', 'true', False)])
+def test_rule_h_fails_an_unlisted_harness_skip_on_github(tmp_path, name, github, fails):
+    folder = tmp_path / 'tools/harness/tests'
+    folder.mkdir(parents=True)
+    shutil.copy(TOOLS / 'harness/tests/conftest.py', folder)
+    (folder / 'test_zsprite_depth.py').write_text(f'import pytest\ndef {name}():\n    pytest.skip("no")\n')
+    run = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tools/harness/tests'],
+                         cwd=tmp_path, env={**os.environ, 'GITHUB_ACTIONS': github}, capture_output=True, text=True)
+    assert run.returncode == int(fails), run.stdout + run.stderr
 
 
 # the one implementation rules 3a and 3b point everyone at

@@ -44,7 +44,8 @@ The portable target collects only the top level of `tools/`, adding new unit
 test modules automatically. It explicitly excludes the four Apple probe
 modules and the two standalone programs named above. It does not recursively
 collect `tools/harness`: a separate step of the same job runs `pytest tools/harness/tests`, which compiles the 32-bit
-probes. It leaves out only the tests listed, with their reasons, in `tools/harness/tests/conftest.py`.
+probes. It leaves out only the tests listed, with their reasons, in `tools/harness/tests/conftest.py`. A test skipped there fails the step unless the same file
+lists it in `ALLOWED_SKIPS`.
 
 ## Run the same checks locally
 

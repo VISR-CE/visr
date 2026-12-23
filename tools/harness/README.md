@@ -8,7 +8,8 @@ graphics, so a fix can carry a test that CI runs.
 They need `clang` (or `CC`) and a 32-bit C runtime (`lib32-glibc`, `gcc-multilib`), as the Linux build does. pytest
 finds every `tests/test_*.py`, so a new test needs no change to CI. To leave one out of that run, add it with its
 reason to `EXCLUDED` in `tests/conftest.py`, naming the workflow that does run it; `tools/test_probe_conventions.py`
-fails on any other test that is not run.
+fails on any other test that is not run. On GitHub a skipped test fails the run unless `ALLOWED_SKIPS`, in the same
+file, lists it with a reason.
 
 ## A test
 
