@@ -61,6 +61,9 @@ void host_turn_warp_map_will_load(void);
 #import <QuartzCore/QuartzCore.h>
 /* the game's queue, once, as the renderer makes it: the re-aim's when debug.turn_warp_queue is "game" */
 void host_turn_warp_game_queue(id<MTLCommandQueue> queue);
+/* host_turn_warp_active() until the presenter gives up (turn_warp_pacing.h), false for the rest of the run after
+   that; everything that draws, aims or paces for the presenter asks this, once a frame, on the game thread */
+int host_turn_warp_presenting(void);
 /* for gpu_metal.m, on the thread that draws */
 void host_turn_warp_scene(id<MTLTexture> scene, id<MTLTexture> depth, float content_x, float content_y);
 void host_turn_warp_before_hud(id<MTLCommandBuffer> commands, id<MTLTexture> picture);

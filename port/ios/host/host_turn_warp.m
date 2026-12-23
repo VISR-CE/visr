@@ -6,6 +6,7 @@
 
 #if !HALO_TURN_WARP_HOST
 int host_turn_warp_active(void) { return 0; }
+int host_turn_warp_presenting(void) { return 0; }
 void host_turn_warp_guard(float free_ticks, int cut, int carried) { (void)free_ticks, (void)cut, (void)carried; }
 void host_turn_warp_bars(float fraction) { (void)fraction; }
 float host_turn_warp_take(void) { return 0.0f; }
@@ -124,6 +125,17 @@ static _Atomic int shown_mode;
 /* when drawables may be asked for (turn_warp_pacing.h): in flight, backoff, pauses */
 /* (file scope cannot call turn_warp_pacing_init; this is the same starting value it sets) */
 static struct turn_warp_pacing pacing = TURN_WARP_PACING_INITIAL;
+/* the game thread's copy of pacing.fallen, set once and never cleared; host_turn_warp_presenting reads it without the lock */
+static _Atomic int fallen;
+/* what the log line about the fall reports; drawable_waited is the last drawable wait */
+static double drawable_waited;
+static struct
+{
+	enum turn_warp_pacing_event cause;
+	int in_flight;
+	unsigned long due;
+	double waited, period;
+} fall;
 
 /* the display-link thread's: set at the start before that thread starts, then only by its refreshes */
 static float screen_rate;
@@ -750,9 +762,26 @@ void host_turn_warp_map_will_load(void)
 }
 
 /* a change in the pacing, logged outside the lock */
+/* under lock, after any call that may latch the fall: publishes it before the lock is let go */
+static void fell_locked(enum turn_warp_pacing_event event)
+{
+	if (event != TURN_WARP_PACING_FELL)
+		return;
+	fall.cause = pacing.fall_cause;
+	fall.in_flight = pacing.in_flight;
+	fall.due = (unsigned long)pacing.due;
+	fall.waited = drawable_waited;
+	fall.period = pacing.period;
+	atomic_store(&fallen, 1);
+}
+
 static void pacing_log(enum turn_warp_pacing_event event)
 {
-	if (event != TURN_WARP_PACING_SAME)
+	if (event == TURN_WARP_PACING_FELL)
+		host_logf(HOST_LOG_WARN, "turn warp: off until VISR restarts: %s; %d presents out, %lu due, the last drawable wait "
+			"%.1f ms, %.0f Hz", turn_warp_pacing_event_name(fall.cause), fall.in_flight, fall.due, fall.waited * 1000.0,
+			fall.period > 0.0 ? 1.0 / fall.period : 0.0);
+	else if (event != TURN_WARP_PACING_SAME)
 		host_logf(HOST_LOG_INFO, "turn warp: %s", turn_warp_pacing_event_name(event));
 }
 
@@ -767,6 +796,8 @@ void host_turn_warp_pause(void)
 	enum turn_warp_pacing_event event;
 	int out, wait;
 
+	if (atomic_load(&fallen))
+		return;
 	/* never wait on the main thread: the presents' handlers may be delivered there (turn_warp_pacing_pause) */
 	os_unfair_lock_lock(&lock);
 	wait = turn_warp_pacing_pause(&pacing, began, [NSThread isMainThread], &event);
@@ -783,8 +814,15 @@ void host_turn_warp_pause(void)
 		os_unfair_lock_unlock(&lock);
 	}
 	if (wait && out > 0)
+	{
 		host_logf(HOST_LOG_INFO, "turn warp: the layer changes with %d presents still out after %.0f ms", out,
 			waited * 1000.0);
+		os_unfair_lock_lock(&lock);
+		event = turn_warp_pacing_layer_lost(&pacing, CACurrentMediaTime());
+		fell_locked(event);
+		os_unfair_lock_unlock(&lock);
+		pacing_log(event);
+	}
 }
 
 void host_turn_warp_resume(void)
@@ -840,6 +878,7 @@ static void present(CADisplayLink *link, double sampled)
 		(place_weight > 0.0 && place_weight < 1.0);
 	/* walking: the predicted position moves the picture between the game's ticks, so those refreshes present too */
 	choice = turn_warp_pacing_decide(&pacing, asked, fresh, input, turn_warp_path_moving(&path, asked), &event);
+	fell_locked(event);
 	if (choice == TURN_WARP_SKIP)
 	{
 		os_unfair_lock_unlock(&lock);
@@ -858,7 +897,9 @@ static void present(CADisplayLink *link, double sampled)
 	sampled = CACurrentMediaTime();
 	waited = sampled - asked;
 	os_unfair_lock_lock(&lock);
+	drawable_waited = waited;
 	event = turn_warp_pacing_drawable(&pacing, sampled, waited, drawable != nil, epoch);
+	fell_locked(event);
 	os_unfair_lock_unlock(&lock);
 	pacing_log(event);
 	{
@@ -1127,6 +1168,10 @@ static void present(CADisplayLink *link, double sampled)
 				if (late_by > 0)
 					counts.handler_late[(late_by < 4 ? late_by : 4) - 1]++;
 				word = turn_warp_pacing_resolved(&pacing, now, done.presentedTime > 0.0, epoch);
+				fell_locked(word);
+								/* (the summary line stops with the presenter: a late word is said once, here) */
+				if (pacing.resolved_after == 1 && atomic_load(&fallen))
+					host_logf(HOST_LOG_INFO, "turn warp: a present resolved after fallback");
 			}
 			if (done.presentedTime <= 0.0)
 			{
@@ -1177,6 +1222,7 @@ static void present(CADisplayLink *link, double sampled)
 		{
 			resolved = YES;
 			failed = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), 0, epoch);
+			fell_locked(failed);
 		}
 		os_unfair_lock_unlock(&lock);
 		pacing_log(failed);
@@ -1258,6 +1304,13 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 {
 	@autoreleasepool
 	{
+		/* the latch has fallen (host_turn_warp_presenting): the link stops on its own thread, at the first refresh
+		   that sees it */
+		if (atomic_load(&fallen))
+		{
+			[link invalidate];
+			return;
+		}
 		double now = CACurrentMediaTime();
 		simd_float2 sticks = stick();
 		float screen = fminf((float)display_rate(), MOST_HZ);
@@ -1391,6 +1444,11 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 }
 @end
 
+int host_turn_warp_presenting(void)
+{
+	return host_turn_warp_active() && !atomic_load(&fallen);
+}
+
 static void start(CAMetalLayer *layer)
 {
 	static dispatch_once_t once;
@@ -1433,8 +1491,10 @@ static void start(CAMetalLayer *layer)
 			link_rate = rate_for_rung(screen_rate);
 			pin_link_rate(link, link_rate);
 			[link addToRunLoop:NSRunLoop.currentRunLoop forMode:NSRunLoopCommonModes];
-			while (true)
+			/* (ends with the presenter: a run loop with no source left returns at once and would spin) */
+			while (!atomic_load(&fallen))
 				@autoreleasepool { [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.distantFuture]; }
+			[link invalidate];
 		}];
 		thread.name = @"turn warp";
 		thread.qualityOfService = NSQualityOfServiceUserInteractive;
@@ -1450,6 +1510,19 @@ id<MTLTexture> host_turn_warp_target(CAMetalLayer *layer)
 	start(layer);
 	if (size.width < 1 || size.height < 1)
 		return nil;
+#ifdef HALO_NATIVE_MAC
+	/* the presenter keeps the first layer: a different one can never be presented to */
+	if (layer != window_layer)
+	{
+		enum turn_warp_pacing_event event;
+		os_unfair_lock_lock(&lock);
+		event = turn_warp_pacing_layer_lost(&pacing, CACurrentMediaTime());
+		fell_locked(event);
+		os_unfair_lock_unlock(&lock);
+		pacing_log(event);
+		return nil;
+	}
+#endif
 	os_unfair_lock_lock(&lock);
 	for (index = 0; index < SLOTS; index++)
 	{
