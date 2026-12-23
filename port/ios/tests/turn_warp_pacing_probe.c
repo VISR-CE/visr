@@ -9,6 +9,7 @@
 #include "turn_warp.h"
 #include "turn_warp_pacing.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 
 #define FAST_HZ 120.0
@@ -250,6 +251,311 @@ static void fault_runs(double hz)
 	printf("%.0f Hz, cap %d: crash replay: %d presents in 40 s\n", hz, cap, s.presents);
 }
 
+/* one present out on a presenter that can fall, asked for at `now` */
+static void present_one(struct turn_warp_pacing *p, double now)
+{
+	enum turn_warp_pacing_event event;
+
+	assert(turn_warp_pacing_decide(p, now, 1, 1, 1, &event) == TURN_WARP_PRESENT);
+	assert(turn_warp_pacing_drawable(p, now, 0.0, 1, p->epoch) == TURN_WARP_PACING_SAME);
+}
+
+#ifdef HALO_NATIVE_MAC
+static void falls_init(struct turn_warp_pacing *p)
+{
+	turn_warp_pacing_init(p);
+	p->falls = 1;
+}
+
+static enum turn_warp_pacing_choice decide_at(struct turn_warp_pacing *p, double now)
+{
+	enum turn_warp_pacing_event event;
+
+	return turn_warp_pacing_decide(p, now, 1, 1, 1, &event);
+}
+
+/* without the latch (iOS, tvOS, visionOS) none of the triggers ends the presenter */
+#endif
+
+static void no_latch_cases(void)
+{
+	struct turn_warp_pacing p;
+	enum turn_warp_pacing_event event;
+	int i;
+
+	turn_warp_pacing_init(&p);
+	p.falls = 0;
+	assert(turn_warp_pacing_drawable(&p, 1.0, 0.3, 1, 0) == TURN_WARP_PACING_BACKOFF_WAIT);
+	for (i = 0; i < 3 * TURN_WARP_PACING_UNSHOWN; i++)
+		turn_warp_pacing_resolved(&p, 1.0, 0, 0);
+	assert(turn_warp_pacing_layer_lost(&p, 1.0) != TURN_WARP_PACING_FELL);
+	assert(!p.fallen);
+
+	turn_warp_pacing_init(&p);
+	p.falls = 0;
+	present_one(&p, 1.0);
+	turn_warp_pacing_decide(&p, 1.3, 1, 1, 1, &event);
+	assert(event == TURN_WARP_PACING_BACKOFF_SILENT && !p.fallen);
+	assert(turn_warp_pacing_pause(&p, 1.3, 0, &event) == 1);
+	turn_warp_pacing_resume(&p, 1.3);
+	turn_warp_pacing_decide(&p, 1.3 + TURN_WARP_PACING_STUCK, 1, 1, 1, &event);
+	/* the stuck place comes back and the same call takes a new one, as today */
+	assert(event == TURN_WARP_PACING_EXPIRED && p.in_flight == 1 && !p.fallen);
+}
+
+#ifdef HALO_NATIVE_MAC
+/* the presenter's one-way fall back to the game's own drawing */
+static void guard_cases(void)
+{
+	struct turn_warp_pacing p;
+	int i;
+	enum turn_warp_pacing_event event;
+
+	/* hidden: no trigger ends SMOOTH VIEW, and none of them even backs off */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	turn_warp_pacing_set_visible(&p, 0, 1.0);
+	assert(turn_warp_pacing_decide(&p, 5.0, 1, 0, 0, &event) == TURN_WARP_SKIP);
+	assert(event == TURN_WARP_PACING_SAME);
+	turn_warp_pacing_layer_lost(&p, 5.0);
+	assert(!p.fallen);
+	turn_warp_pacing_drawable(&p, 6.0, 1.0, 0, p.epoch);
+	assert(!p.fallen);
+
+	/* a covered window shows nothing: no streak and no backoff */
+	falls_init(&p);
+	turn_warp_pacing_set_visible(&p, 0, 1.0);
+	for (i = 0; i < 2 * TURN_WARP_PACING_UNSHOWN; i++)
+		assert(turn_warp_pacing_resolved(&p, 1.0 + i * 0.01, 0, p.epoch) == TURN_WARP_PACING_SAME);
+
+	/* a disturbed window (fullscreen, display change) is not judged */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	turn_warp_pacing_disturbed(&p, 1.0);
+	turn_warp_pacing_layer_lost(&p, 1.5);
+	assert(!p.fallen);
+
+	/* a run of unshown presents does not carry over a time hidden */
+	falls_init(&p);
+	for (i = 0; i < TURN_WARP_PACING_UNSHOWN - 1; i++)
+		turn_warp_pacing_resolved(&p, 1.0 + i * 0.01, 0, p.epoch);
+	turn_warp_pacing_set_visible(&p, 0, 2.0);
+	turn_warp_pacing_set_visible(&p, 1, 3.0);
+	turn_warp_pacing_resolved(&p, 10.0, 0, p.epoch);
+	assert(!p.fallen);
+
+	/* word that arrives after the fall is only counted */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	assert(decide_at(&p, 2.0) == TURN_WARP_SKIP && p.fallen);
+	assert(turn_warp_pacing_resolved(&p, 2.1, 0, p.epoch) == TURN_WARP_PACING_SAME);
+	assert(p.resolved_after == 1);
+}
+
+static void falls_cases(double hz)
+{
+	struct turn_warp_pacing p;
+	struct stub s;
+	enum turn_warp_pacing_event event;
+	unsigned long asked, epoch, seed = 1;
+	int i, d;
+
+	/* 1, 2: silence ends it; then no drawable is asked for again, probes included, and nothing is given back by age */
+	stub_init(&s, SILENT, hz);
+	s.pacing.falls = 1;
+	run(&s, 1.0);
+	assert(s.pacing.fallen && s.pacing.in_flight > 0);
+	asked = s.presents + s.probes;
+	epoch = s.pacing.epoch;
+	i = s.pacing.in_flight;
+	run(&s, 10.0);
+	assert(s.presents + s.probes == (int)asked && asked <= (int)TURN_WARP_PACING_UNRESOLVED_MAX);
+	run(&s, 60.0);
+	assert(s.pacing.in_flight == i && s.pacing.epoch == epoch && s.pacing.expired == 0);
+
+	/* 3: late words give each place back once, and do not bring the presenter back */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	turn_warp_pacing_scheduled(&p, p.epoch);
+	present_one(&p, 1.01);
+	turn_warp_pacing_decide(&p, 1.4, 1, 1, 1, &event);
+	assert(event == TURN_WARP_PACING_FELL && p.in_flight == 2);
+	turn_warp_pacing_resolved(&p, 2.0, 1, p.epoch);
+	assert(p.in_flight == 1 && p.fallen);
+	turn_warp_pacing_resolved(&p, 2.0, 1, p.epoch);
+	turn_warp_pacing_resolved(&p, 2.0, 1, p.epoch);
+	assert(p.in_flight == 0 && p.fallen && decide_at(&p, 3.0) == TURN_WARP_SKIP);
+
+	/* 4: the drawable wait */
+	falls_init(&p);
+	assert(turn_warp_pacing_drawable(&p, 1.0, 0.2, 1, 0) == TURN_WARP_PACING_SAME && !p.fallen);
+	assert(turn_warp_pacing_drawable(&p, 1.0, 0.3, 1, 0) == TURN_WARP_PACING_FELL && p.fallen);
+
+	/* 5: a run of unshown presents, only while the window can be seen */
+	falls_init(&p);
+	turn_warp_pacing_set_visible(&p, 0, 1.0);
+	for (i = 0; i < 3 * TURN_WARP_PACING_UNSHOWN; i++)
+		turn_warp_pacing_resolved(&p, 1.0, 0, 0);
+	assert(!p.fallen);
+	turn_warp_pacing_set_visible(&p, 1, 1.0);
+	for (i = 0; i < TURN_WARP_PACING_UNSHOWN - 1; i++)
+		turn_warp_pacing_resolved(&p, 4.0, 0, 0);
+	assert(!p.fallen);
+	assert(turn_warp_pacing_resolved(&p, 4.0, 0, 0) == TURN_WARP_PACING_FELL && p.fallen);
+	stub_init(&s, UNSHOWN, hz);
+	s.pacing.falls = 1;
+	run(&s, 2.0);
+	assert(s.pacing.fallen);
+
+	/* 6: a nil drawable backs off and recovers */
+	falls_init(&p);
+	assert(decide_at(&p, 1.0) == TURN_WARP_PRESENT);
+	assert(turn_warp_pacing_drawable(&p, 1.0, 0.0, 0, p.epoch) == TURN_WARP_PACING_BACKOFF_NONE);
+	assert(!p.fallen && p.in_flight == 0);
+	assert(decide_at(&p, 3.0) == TURN_WARP_PROBE);
+	assert(turn_warp_pacing_drawable(&p, 3.0, 0.0, 1, p.epoch) == TURN_WARP_PACING_SAME);
+	assert(turn_warp_pacing_resolved(&p, 3.01, 1, p.epoch) == TURN_WARP_PACING_RESUMED && !p.fallen);
+
+	/* 7: paused time does not count, and the silence clock restarts at the resume */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	assert(turn_warp_pacing_pause(&p, 1.0, 0, &event) == 1);
+	assert(decide_at(&p, 3.0) == TURN_WARP_SKIP && !p.fallen);
+	turn_warp_pacing_resume(&p, 3.0);
+	decide_at(&p, 3.2);
+	assert(!p.fallen);
+	/* the decide at 3.2 took a second place; both get their word */
+	turn_warp_pacing_resolved(&p, 3.2, 1, p.epoch);
+	turn_warp_pacing_resolved(&p, 3.2, 1, p.epoch);
+	decide_at(&p, 4.0);
+	assert(!p.fallen);
+	falls_init(&p);
+	present_one(&p, 1.0);
+	turn_warp_pacing_pause(&p, 1.0, 0, &event);
+	turn_warp_pacing_resume(&p, 3.0);
+	decide_at(&p, 3.2);
+	assert(!p.fallen);
+	decide_at(&p, 3.3);
+	assert(p.fallen);
+
+	/* 8: an off-main pause that waited in vain ends it; a main-thread pause backs off and ends it only if the
+	silence goes on */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	turn_warp_pacing_pause(&p, 1.0, 0, &event);
+	assert(turn_warp_pacing_layer_lost(&p, 1.1) == TURN_WARP_PACING_FELL && p.fallen);
+	falls_init(&p);
+	present_one(&p, 1.0);
+	assert(turn_warp_pacing_pause(&p, 1.0, 1, &event) == 0);
+	assert(event == TURN_WARP_PACING_BACKOFF_MAIN && !p.fallen);
+	turn_warp_pacing_resume(&p, 2.0);
+	decide_at(&p, 2.2);
+	assert(!p.fallen);
+	decide_at(&p, 2.3);
+	assert(p.fallen);
+
+	/* 9: once ended, a pause returns at once with presents still out */
+	assert(p.in_flight > 0 && turn_warp_pacing_pause(&p, 3.0, 0, &event) == 0);
+
+	/* 10: 30 s hidden with a present out, then visible again */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	turn_warp_pacing_set_visible(&p, 0, 1.0);
+	assert(decide_at(&p, 11.0) == TURN_WARP_SKIP && !p.fallen);
+	turn_warp_pacing_set_visible(&p, 1, 31.0);
+	decide_at(&p, 31.1);
+	assert(!p.fallen);
+	turn_warp_pacing_resolved(&p, 31.1, 1, p.epoch);
+	turn_warp_pacing_resolved(&p, 31.1, 1, p.epoch);
+	decide_at(&p, 34.0);
+	assert(!p.fallen);
+	stub_init(&s, HEALTHY, hz);
+	s.pacing.falls = 1;
+	run(&s, 1.0);
+	turn_warp_pacing_set_visible(&s.pacing, 0, s.now);
+	asked = s.presents + s.probes;
+	run(&s, 30.0);
+	assert(s.presents + s.probes == (int)asked && !s.pacing.fallen);
+	turn_warp_pacing_set_visible(&s.pacing, 1, s.now);
+	run(&s, 1.0);
+	assert(s.presents + s.probes > (int)asked && !s.pacing.fallen);
+
+	/* a window being moved or resized: neither silence nor unshown presents count until it has settled */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	turn_warp_pacing_disturbed(&p, 1.0);
+	decide_at(&p, 1.0 + TURN_WARP_PACING_DISTURBED + 0.2);
+	assert(!p.fallen);
+	decide_at(&p, 1.0 + TURN_WARP_PACING_DISTURBED + 0.3);
+	assert(p.fallen);
+	falls_init(&p);
+	turn_warp_pacing_disturbed(&p, 1.0);
+	for (i = 0; i < 3 * TURN_WARP_PACING_UNSHOWN; i++)
+		turn_warp_pacing_resolved(&p, 1.5, 0, 0);
+	assert(!p.fallen);
+	for (i = 0; i < TURN_WARP_PACING_UNSHOWN - 1; i++)
+		turn_warp_pacing_resolved(&p, 4.0, 0, 0);
+	assert(!p.fallen);
+
+	/* 11: the display period changes under it */
+	stub_init(&s, HEALTHY, 120.0);
+	s.pacing.falls = 1;
+	run(&s, 2.0);
+	s.hz = 60.0;
+	run(&s, 2.0);
+	s.hz = 120.0;
+	run(&s, 2.0);
+	assert(!s.pacing.fallen && s.pacing.cap == TURN_WARP_PACING_CAP_FAST);
+
+	/* 12: words d refreshes late: two places give the full rate, two thirds, half */
+	for (d = 1; d <= 3; d++) {
+		double want = hz * 2.0 / (d + 1), got;
+
+		stub_init(&s, HEALTHY, hz);
+		s.pacing.falls = 1;
+		s.word_delay = d;
+		run(&s, 2.0);
+		asked = s.presents;
+		run(&s, 10.0);
+		got = (s.presents - asked) / 10.0;
+		printf("  falls, %3.0f Hz, word %d late: %.1f/s\n", hz, d, got);
+		assert(!s.pacing.fallen && fabs(got - want) < 0.03 * want);
+		assert(s.max_in_flight <= TURN_WARP_PACING_UNRESOLVED_MAX);
+	}
+
+	/* 13: never answered, and scheduled but never presented */
+	for (d = 0; d < 2; d++) {
+		stub_init(&s, d ? SCHEDULED_ONLY : SILENT, hz);
+		s.pacing.falls = 1;
+		run(&s, 10.0);
+		assert(s.pacing.fallen && s.presents + s.probes <= TURN_WARP_PACING_UNRESOLVED_MAX);
+	}
+
+	/* 15: whatever happens afterwards, no drawable is asked for again */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	decide_at(&p, 2.0);
+	assert(p.fallen);
+	for (i = 0; i < 20000; i++) {
+		double now = 2.0 + i * 0.01;
+
+		seed = seed * 1103515245UL + 12345UL;
+		switch ((seed >> 16) % 9) {
+		case 0: turn_warp_pacing_resolved(&p, now, (seed >> 24) & 1, p.epoch); break;
+		case 1: turn_warp_pacing_pause(&p, now, (seed >> 24) & 1, &event); break;
+		case 2: turn_warp_pacing_resume(&p, now); break;
+		case 3: turn_warp_pacing_set_visible(&p, (seed >> 24) & 1, now); break;
+		case 4: turn_warp_pacing_disturbed(&p, now); break;
+		case 5: turn_warp_pacing_set_rate(&p, (seed >> 24) & 1 ? 60.0 : 120.0); break;
+		case 6: turn_warp_pacing_release(&p, now, p.epoch); break;
+		case 7: turn_warp_pacing_layer_lost(&p, now); break;
+		default: turn_warp_pacing_scheduled(&p, p.epoch); break;
+		}
+		assert(p.fallen && decide_at(&p, now) == TURN_WARP_SKIP);
+	}
+}
+#endif
+
 int main(void)
 {
 	/* handler lateness: one refresh after asking is on time, give or take half a refresh */
@@ -326,7 +632,7 @@ int main(void)
 	assert(s.pacing.in_flight == 0);
 	run(&s, 1.0);
 	assert(s.presents == 0);
-	turn_warp_pacing_resume(&s.pacing);
+	turn_warp_pacing_resume(&s.pacing, s.now);
 	run(&s, 2.0 / SLOW_HZ);
 	assert(s.presents > 0);
 
@@ -343,11 +649,11 @@ int main(void)
 		turn_warp_pacing_drawable(&p, 1.0, 0.0, 1, p.epoch);
 		assert(p.in_flight == 1);
 		assert(turn_warp_pacing_pause(&p, 1.0, 0, &event) == 1 && event == TURN_WARP_PACING_SAME && !p.backoff);
-		turn_warp_pacing_resume(&p);
+		turn_warp_pacing_resume(&p, 1.0);
 		p.last_probe = 0.9; /* a probe went out recently */
 		assert(turn_warp_pacing_pause(&p, 1.0, 1, &event) == 0);
 		assert(event == TURN_WARP_PACING_BACKOFF_MAIN && p.backoff && p.paused == 1);
-		turn_warp_pacing_resume(&p);
+		turn_warp_pacing_resume(&p, 1.0);
 		assert(p.paused == 0);
 		/* the backoff costs a refresh, not a second: the next refresh probes and a shown probe ends it */
 		assert(turn_warp_pacing_decide(&p, 1.0 + 1.0 / SLOW_HZ, 0, 0, 0, &event) == TURN_WARP_PROBE);
@@ -356,7 +662,7 @@ int main(void)
 		assert(turn_warp_pacing_resolved(&p, 1.1, 1, p.epoch) == TURN_WARP_PACING_RESUMED && !p.backoff);
 		assert(p.in_flight == 0);
 		assert(turn_warp_pacing_pause(&p, 1.2, 1, &event) == 0 && event == TURN_WARP_PACING_SAME);
-		turn_warp_pacing_resume(&p);
+		turn_warp_pacing_resume(&p, 1.2);
 		printf("main-thread pause: no wait, backoff with presents out\n");
 	}
 
@@ -739,6 +1045,12 @@ int main(void)
 		turn_warp_pacing_init(&p);
 		assert(p.count_due == 1 && p.free_at_schedule == 0);
 	}
+#endif
+	no_latch_cases();
+#ifdef HALO_NATIVE_MAC
+	guard_cases();
+	falls_cases(60.0);
+	falls_cases(120.0);
 #endif
 	printf("turn_warp_pacing_probe: ok\n");
 	return 0;

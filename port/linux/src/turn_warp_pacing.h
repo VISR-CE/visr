@@ -66,6 +66,10 @@ caller holds its own lock around each of them. */
                                           display link that fires a little ahead of it still counts it */
 #define TURN_WARP_PACING_COUNT_DUE 1    /* at a cap of 2 or more the presents still due decide; no effect where places
                                            are freed at schedule (the Mac) */
+/* 1: silent or withheld presents end the presenter for the run (struct turn_warp_pacing's falls). 0 everywhere until
+   the Mac host reads the latch: a fall the host does not follow would leave the picture still. iOS, tvOS and visionOS
+   stay at 0; they back off, probe and recover */
+#define TURN_WARP_PACING_FALLS 0
 #ifdef HALO_NATIVE_MAC
 #define TURN_WARP_PACING_FREE_AT_SCHEDULE 1 /* Mac: a place is free once its command buffer is scheduled, so presented
                                                handlers several refreshes late do not cut the present rate */
@@ -74,11 +78,17 @@ caller holds its own lock around each of them. */
 #endif
 #define TURN_WARP_PACING_POOL 3 /* the drawables in the Mac window layer's pool, set on the layer where the presenter
                                    starts */
-#define TURN_WARP_PACING_UNRESOLVED_MAX (TURN_WARP_PACING_POOL - 1) /* with places freed at schedule: presents out
-                                   without word at most, so one drawable is always free. Handlers 2 or 3 refreshes late
-                                   then give up presents (the probe: 80 and 60 a second at 120 Hz) */
+/* with places freed at schedule: presents out without word at most, at every refresh rate. It stays below the pool
+on purpose: if the words stop with all of them held, the game's ordinary path has no drawable left and stalls on its
+own thread, which defeats the fallback. Handlers 2 or 3 refreshes late then give up presents (the probe: 80 and 60 a
+second at 120 Hz, 40 and 30 at 60 Hz); that stays until the delay counts from a real run say it matters */
+#define TURN_WARP_PACING_UNRESOLVED_MAX (TURN_WARP_PACING_POOL - 1)
+/* after a change of window, screen or visibility the system may hold presents back: no trigger ends the presenter
+for this long */
+#define TURN_WARP_PACING_DISTURBED 2.0
 #define TURN_WARP_PACING_INITIAL { .cap = TURN_WARP_PACING_CAP, .last_probe = TURN_WARP_PACING_NEVER, \
-	.count_due = TURN_WARP_PACING_COUNT_DUE, .free_at_schedule = TURN_WARP_PACING_FREE_AT_SCHEDULE }
+	.count_due = TURN_WARP_PACING_COUNT_DUE, .free_at_schedule = TURN_WARP_PACING_FREE_AT_SCHEDULE, \
+	.falls = TURN_WARP_PACING_FALLS }
 
 enum turn_warp_pacing_choice { TURN_WARP_SKIP, TURN_WARP_PRESENT, TURN_WARP_PROBE };
 
@@ -90,7 +100,9 @@ enum turn_warp_pacing_event {
 	TURN_WARP_PACING_BACKOFF_NONE,    /* no drawable came */
 	TURN_WARP_PACING_BACKOFF_SILENT,  /* a present went too long without word */
 	TURN_WARP_PACING_BACKOFF_MAIN,    /* the layer changed on the main thread with presents out */
+	TURN_WARP_PACING_BACKOFF_LAYER,   /* the layer changed, or was swapped, with presents still out */
 	TURN_WARP_PACING_RESUMED,         /* a present was shown again */
+	TURN_WARP_PACING_FELL,            /* the presenter has ended for the rest of the run */
 	TURN_WARP_PACING_EXPIRED          /* places out too long without word were given back */
 };
 
@@ -112,6 +124,12 @@ struct turn_warp_pacing {
 	int count_due;          /* 1: the due count decides at a cap of 2 or more; 0: in flight always decides */
 	int queued;             /* places taken and not yet scheduled; the cap counts these when free_at_schedule */
 	int free_at_schedule;   /* 1: a place is free once its command buffer is scheduled (turn_warp_pacing_scheduled) */
+	/* the one-way latch (falls): set by turn_warp_pacing_back_off alone and never cleared */
+	int falls, fallen;
+	enum turn_warp_pacing_event fall_cause;
+	int hidden;                     /* the window is not visible: nothing is asked for and nothing ends it */
+	double disarm_until;            /* see TURN_WARP_PACING_DISTURBED */
+	unsigned long resolved_after;   /* presents whose word came after the fall */
 	unsigned long epoch;    /* bumped when stuck places are given back; each place keeps the one it was taken in */
 	unsigned long presents, probes, unshown, shown, expired;
 	/* why refreshes went without a present, counted at the point that decided it */
@@ -160,6 +178,21 @@ static inline int turn_warp_pacing_set_rate(struct turn_warp_pacing *p, double h
 static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_warp_pacing *p, double now,
 	enum turn_warp_pacing_event why)
 {
+	int fatal = why == TURN_WARP_PACING_BACKOFF_SILENT || why == TURN_WARP_PACING_BACKOFF_WAIT ||
+		why == TURN_WARP_PACING_BACKOFF_UNSHOWN || why == TURN_WARP_PACING_BACKOFF_LAYER;
+
+	if (p->fallen)
+		return TURN_WARP_PACING_SAME;
+	if (p->falls && fatal && !p->hidden && now >= p->disarm_until) {
+		p->fallen = 1;
+		p->fall_cause = why;
+		p->backoff = 1;
+		p->backoff_since = now;
+		return TURN_WARP_PACING_FELL;
+	}
+	/* a layer change is only logged where nothing falls */
+	if (why == TURN_WARP_PACING_BACKOFF_LAYER)
+		return TURN_WARP_PACING_SAME;
 	if (p->backoff)
 		return TURN_WARP_PACING_SAME;
 	p->backoff = 1;
@@ -171,7 +204,7 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_back_off(struct turn_
    checks in flight under the same lock cannot miss it. fresh: a game frame not yet shown; input: look input within
    TURN_WARP_PACING_INPUT (or an ease still running); moving: the predicted position still changes
    (turn_warp_path_moving). *event says if backoff began because a drawable went silent, or stuck places were given
-   back. A place taken here belongs to p->epoch as it is on return: the caller keeps it for that place's word. */
+   back (never where the presenter falls), or that it fell. A place taken here belongs to p->epoch as it is on return: the caller keeps it for that place's word. */
 static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_warp_pacing *p, double now, int fresh,
 	int input, int moving, enum turn_warp_pacing_event *event)
 {
@@ -181,7 +214,15 @@ static inline enum turn_warp_pacing_choice turn_warp_pacing_decide(struct turn_w
 	int out;
 
 	*event = TURN_WARP_PACING_SAME;
-	if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_STUCK) {
+	if (p->falls) {
+		/* nothing is given back by age: a present without word keeps its place for good. Paused and hidden time
+		does not count, nor time the window was being moved or resized */
+		double since = p->oldest_out > p->disarm_until ? p->oldest_out : p->disarm_until;
+		if (p->paused == 0 && !p->hidden && p->in_flight > 0 && now - since > TURN_WARP_PACING_SILENCE)
+			*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
+		if (p->fallen || p->hidden)
+			return TURN_WARP_SKIP;
+	} else if (p->in_flight > 0 && now - p->oldest_out > TURN_WARP_PACING_STUCK) {
 		turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_SILENT);
 		p->in_flight = 0;
 		p->queued = 0;
@@ -243,8 +284,8 @@ static inline int turn_warp_pacing_pause(struct turn_warp_pacing *p, double now,
 {
 	*event = TURN_WARP_PACING_SAME;
 	p->paused++;
-	if (p->in_flight == 0)
-		return 0;
+	if (p->fallen || p->in_flight == 0)
+		return 0; /* a fallen presenter has no present worth waiting for */
 	if (on_main) {
 		*event = turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_MAIN);
 		if (*event == TURN_WARP_PACING_BACKOFF_MAIN)
@@ -254,10 +295,39 @@ static inline int turn_warp_pacing_pause(struct turn_warp_pacing *p, double now,
 	return 1;
 }
 
-static inline void turn_warp_pacing_resume(struct turn_warp_pacing *p)
+static inline void turn_warp_pacing_resume(struct turn_warp_pacing *p, double now)
 {
 	if (p->paused > 0)
 		p->paused--;
+	/* the wait for word starts over: the time paused does not count */
+	if (p->falls && p->paused == 0 && p->in_flight > 0)
+		p->oldest_out = now;
+}
+
+/* the layer changes with presents still out after the wait, or a different layer arrived with them out */
+static inline enum turn_warp_pacing_event turn_warp_pacing_layer_lost(struct turn_warp_pacing *p, double now)
+{
+	return turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_LAYER);
+}
+
+/* the window moved, resized to or from fullscreen or changed screen */
+static inline void turn_warp_pacing_disturbed(struct turn_warp_pacing *p, double now)
+{
+	p->disarm_until = now + TURN_WARP_PACING_DISTURBED;
+}
+
+/* hidden, minimized or covered, and back. Presents out stay counted; on return the timers start over */
+static inline void turn_warp_pacing_set_visible(struct turn_warp_pacing *p, int visible, double now)
+{
+	if (p->hidden == !visible)
+		return;
+	p->hidden = !visible;
+	if (!visible)
+		return;
+	p->unshown_run = 0;
+	if (p->in_flight > 0)
+		p->oldest_out = now;
+	turn_warp_pacing_disturbed(p, now);
 }
 
 /* a drawable asked for gave back its place without a present (it never came, or the frame could not be drawn). A place
@@ -305,6 +375,16 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_resolved(struct turn_
 	unsigned long epoch)
 {
 	turn_warp_pacing_release(p, now, epoch);
+	if (p->fallen) {
+		p->resolved_after++;
+		return TURN_WARP_PACING_SAME;
+	}
+	if (p->hidden && !shown) {
+		/* a covered window is not shown anything: no streak */
+		p->unshown++;
+		p->unshown_run = 0;
+		return TURN_WARP_PACING_SAME;
+	}
 	if (shown) {
 		p->shown++;
 		p->unshown_run = 0;
@@ -316,6 +396,11 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_resolved(struct turn_
 		return TURN_WARP_PACING_RESUMED;
 	}
 	p->unshown++;
+	/* presents dropped while the window moves or resizes do not add to the run that ends the presenter */
+	if (p->falls && now < p->disarm_until) {
+		p->unshown_run = 0;
+		return TURN_WARP_PACING_SAME;
+	}
 	if (++p->unshown_run >= TURN_WARP_PACING_UNSHOWN)
 		return turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_UNSHOWN);
 	return TURN_WARP_PACING_SAME;
@@ -352,6 +437,8 @@ static inline const char *turn_warp_pacing_event_name(enum turn_warp_pacing_even
 	case TURN_WARP_PACING_BACKOFF_NONE: return "backing off: no drawable came";
 	case TURN_WARP_PACING_BACKOFF_SILENT: return "backing off: a present went without word";
 	case TURN_WARP_PACING_BACKOFF_MAIN: return "backing off: the layer changed on the main thread with presents out";
+	case TURN_WARP_PACING_BACKOFF_LAYER: return "the layer changed with presents still out";
+	case TURN_WARP_PACING_FELL: return "fell back to the game's own presents until VISR restarts";
 	case TURN_WARP_PACING_RESUMED: return "resumed: a probe was shown";
 	case TURN_WARP_PACING_EXPIRED: return "giving back places: presents went seconds without word";
 	default: return "";

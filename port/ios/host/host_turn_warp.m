@@ -790,7 +790,7 @@ void host_turn_warp_pause(void)
 void host_turn_warp_resume(void)
 {
 	os_unfair_lock_lock(&lock);
-	turn_warp_pacing_resume(&pacing);
+	turn_warp_pacing_resume(&pacing, CACurrentMediaTime());
 	os_unfair_lock_unlock(&lock);
 }
 
