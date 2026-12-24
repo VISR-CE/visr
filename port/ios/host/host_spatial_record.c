@@ -1,6 +1,7 @@
 /* The pose stream's recorder and replayer (host_spatial_record.h). */
 #include "host_spatial_record.h"
 #include "host.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,13 +31,21 @@ static double seconds_now(void)
 	return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
 }
 
+/* NAME.poses, or 0 (and a warning) when the name is longer than a path can be */
+static int pose_path(const char *name, char *path, size_t size)
+{
+	if (snprintf(path, size, "%s.poses", name) < (int)size)
+		return 1;
+	host_logf(HOST_LOG_WARN, "spatial: a pose recording's name is longer than %zu characters; it is not used", size - 7);
+	return 0;
+}
+
 void host_spatial_record_start(const char *name)
 {
-	char path[256];
+	char path[PATH_MAX];
 
-	if (!name[0])
+	if (!name[0] || !pose_path(name, path, sizeof(path)))
 		return;
-	snprintf(path, sizeof(path), "%s.poses", name);
 	record_file = fopen(path, "wb");
 	if (!record_file)
 	{
@@ -71,14 +80,13 @@ void host_spatial_record_write(int kind, const struct halo_spatial_sample *sampl
 
 int host_spatial_replay_start(const char *name)
 {
-	char path[256], line[64];
+	char path[PATH_MAX], line[64];
 	FILE *file;
 	struct record record;
 	long count;
 
-	if (!name[0])
+	if (!name[0] || !pose_path(name, path, sizeof(path)))
 		return 0;
-	snprintf(path, sizeof(path), "%s.poses", name);
 	file = fopen(path, "rb");
 	if (!file)
 	{

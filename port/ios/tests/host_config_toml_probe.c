@@ -5,6 +5,7 @@ port/linux/src/port_config_text.h), checked against the table here and against t
 escapes, multi-line literals, quoted keys, spaced headers, top-level dotted keys, quoted numbers, comments,
 inline tables, repeated tables and keys, and files that do not parse. */
 #include <assert.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,6 +96,20 @@ static char reference(const char *file, const char *name, char *text, size_t siz
 	toml_free(result);
 	free(folded);
 	return kind;
+}
+
+static int cut_warnings;
+static char cut_warning[512];
+/* fake: counts and keeps the reader's warnings */
+void host_logf(int priority, const char *format, ...)
+{
+	va_list arguments;
+
+	(void)priority;
+	va_start(arguments, format);
+	vsnprintf(cut_warning, sizeof(cut_warning), format, arguments);
+	va_end(arguments);
+	cut_warnings++;
 }
 
 static void write_file(const char *text)
@@ -339,6 +354,33 @@ int main(void)
 		/* (a key in quotes is an ordinary key, and a line that goes on is a file TOML rejects whole) */
 		write_file("[test]\nwhole = 8\n\"\xc3\xbc" "berschrift\" = 3\n");
 		assert(host_config_integer("test.whole", -1) == 8);
+		unlink("config.toml");
+	}
+	/* bug class: a value cut short without a word. The caller's buffer is the only limit, from the file and from the
+	launch alike, and a value that does not fit is warned of once */
+	{
+		char path[601], file[700], whole[1024], small[64];
+
+		memset(path, 'p', sizeof(path) - 1);
+		path[0] = '/';
+		path[sizeof(path) - 1] = 0;
+		snprintf(file, sizeof(file), "[test]\nlong_path = \"%s\"\n", path);
+		write_file(file);
+		cut_warnings = 0;
+		host_config_string("test.long_path", "", whole, sizeof(whole));
+		assert(!strcmp(whole, path) && !cut_warnings);
+		host_config_string("test.long_path", "", small, sizeof(small));
+		assert(strlen(small) == sizeof(small) - 1 && !strncmp(small, path, sizeof(small) - 1));
+		assert(cut_warnings == 1 && strstr(cut_warning, "test.long_path"));
+		host_config_string("test.long_path", "", small, sizeof(small));
+		assert(cut_warnings == 1);
+		snprintf(file, sizeof(file), "\"%s\"", path);
+		setenv("HALO_LAUNCH_PATH", file, 1);
+		host_config_string("test.launch_path", "", whole, sizeof(whole));
+		assert(!strcmp(whole, path) && cut_warnings == 1);
+		host_config_string("test.launch_path", "", small, sizeof(small));
+		assert(!strncmp(small, path, sizeof(small) - 1) && cut_warnings == 2 && strstr(cut_warning, "test.launch_path"));
+		unsetenv("HALO_LAUNCH_PATH");
 		unlink("config.toml");
 	}
 	printf("host config toml probe ok\n");

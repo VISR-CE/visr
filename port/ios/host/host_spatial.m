@@ -40,6 +40,7 @@ controller aim owns them. */
 #include "host_config.h"
 #include "host.h"
 #include <TargetConditionals.h>
+#include <limits.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -168,7 +169,7 @@ static double rumble_logged;
 
 static void read_settings(void)
 {
-	char value[64];
+	char value[64], recording[PATH_MAX];
 
 	settings_read = 1;
 	host_config_string("input.aim", "auto", value, sizeof(value));
@@ -187,10 +188,10 @@ static void read_settings(void)
 			host_logf(HOST_LOG_WARN, "spatial: debug.test_controller \"%s\" isn't \"fixed:<yaw>,<pitch>\", \"sweep\" "
 				"or \"loss:<seconds>\" (up to 5); no synthetic controller", synthetic_value);
 	}
-	host_config_string("debug.controller_record", "", value, sizeof(value));
-	host_spatial_record_start(value);
-	host_config_string("debug.controller_replay", "", value, sizeof(value));
-	replay_on = host_spatial_replay_start(value);
+	host_config_string("debug.controller_record", "", recording, sizeof(recording));
+	host_spatial_record_start(recording);
+	host_config_string("debug.controller_replay", "", recording, sizeof(recording));
+	replay_on = host_spatial_replay_start(recording);
 	host_config_string("debug.controller_aim_axes", "", value, sizeof(value));
 	if (value[0])
 	{

@@ -1008,7 +1008,7 @@ static BOOL text_true(const char *text) { return !strcmp(text,"true")||!strcmp(t
 static atomic_bool suite_chosen_at_launch;
 const char *host_texture_measured_run(void) {
     if(atomic_load(&suite_chosen_at_launch))return "benchmark suite chosen at launch";
-    char suite[32]="",replay[256]="",bench[16]="",fixed[16]="",shots[16]="";const char *e=getenv("HALO_BENCHMARK_SUITE");
+    char suite[1024]="",replay[1024]="",bench[16]="",fixed[16]="",shots[16]="";const char *e=getenv("HALO_BENCHMARK_SUITE");
     if(e)snprintf(suite,sizeof(suite),"%s",e);else host_config_string("debug.benchmark_suite","",suite,sizeof(suite));
     e=getenv("HALO_INPUT_REPLAY");if(e)snprintf(replay,sizeof(replay),"%s",e);else host_config_string("debug.input_replay","",replay,sizeof(replay));
     e=getenv("HALO_BENCHMARK");if(e)snprintf(bench,sizeof(bench),"%s",e);else host_config_string("debug.benchmark","false",bench,sizeof(bench));
