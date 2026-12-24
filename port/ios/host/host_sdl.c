@@ -706,6 +706,8 @@ static int next_event(SDL_Event *event)
 	return SDL_PeepEvents(event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1;
 }
 
+static void __attribute__((unused)) gaze_events_drain(void);
+
 int host_sdl_poll_event(void *event)
 {
 #if TARGET_OS_IOS || TARGET_OS_TV || TARGET_OS_VISION
@@ -716,6 +718,12 @@ int host_sdl_poll_event(void *event)
 	static int test_extra_scene = -1;
 	static unsigned long polls;
 
+#if TARGET_OS_VISION
+	/* the game thread's own latch points, before anything reads what they bring: a renderer the main thread left
+	waiting (nothing with a frame open) and the pinches it queued. Both are empty with the game on main */
+	host_theater_adopt_pending();
+	gaze_events_drain();
+#endif
 	menu_pointer_sync();
 	host_extra_scene_poll();
     host_external_poll();
@@ -1844,8 +1852,9 @@ static void menu_pointer_event(const SDL_Event *event, int real_motion)
 /* ---------- look and pinch on the Vision Pro's menus (host_menu_gaze.h)
 
 The presenters note where they drew the menus' surface (host_stereo.m, host_theater.m); Theater.swift hands each
-spatial event of the immersive space to host_menu_gaze_spatial_event. Both run on the main thread, as the game
-does. */
+spatial event of the immersive space to host_menu_gaze_spatial_event, on the main thread. With the game on main
+the event is applied there at once; with the game thread it is queued for the game's poll (below), since the menu
+pointer and the gaze state are the game thread's. */
 
 static struct host_menu_gaze_surface gaze_surface;
 /* the scripted pinch's id (HALO_MENU_POINTER_SCRIPT) */
@@ -1868,7 +1877,71 @@ static const struct host_menu_gaze_surface *gaze_surface_drawn(void)
 	return host_menu_gaze_surface_fresh(&gaze_surface, gaze_now()) ? &gaze_surface : NULL;
 }
 
+/* A pinch arrives on the main thread (the CompositorLayer's spatial events). With the game thread the menu pointer
+and the gaze state are the game thread's, so the event is queued under a lock and the game's poll applies it
+(gaze_events_drain); with the game on main, or called by the game itself (the scripted pinch), it is applied at
+once. */
+#define GAZE_QUEUE_SIZE 64
+struct gaze_queued
+{
+	intptr_t id;
+	int phase, has_ray, has_hand;
+	float ray[6], hand[3];
+};
+static struct gaze_queued gaze_queue[GAZE_QUEUE_SIZE];
+static int gaze_queue_count;
+static pthread_mutex_t gaze_queue_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void gaze_spatial_event_apply(intptr_t id, int phase, int has_ray, const float *ray, int has_hand,
+	const float *hand);
+
 void host_menu_gaze_spatial_event(intptr_t id, int phase, int has_ray, const float *ray, int has_hand,
+	const float *hand)
+{
+	struct gaze_queued event = { id, phase, has_ray != 0, has_hand != 0, { 0 }, { 0 } };
+
+	if (!host_game_thread_enabled() || !host_on_main_thread())
+	{
+		gaze_spatial_event_apply(id, phase, has_ray, ray, has_hand, hand);
+		return;
+	}
+	if (has_ray && ray)
+		memcpy(event.ray, ray, sizeof(event.ray));
+	else
+		event.has_ray = 0;
+	if (has_hand && hand)
+		memcpy(event.hand, hand, sizeof(event.hand));
+	else
+		event.has_hand = 0;
+	pthread_mutex_lock(&gaze_queue_lock);
+	/* a full queue drops its oldest event: only a stalled game thread gets here, and the newest events matter */
+	if (gaze_queue_count == GAZE_QUEUE_SIZE)
+	{
+		memmove(gaze_queue, gaze_queue + 1, (GAZE_QUEUE_SIZE - 1) * sizeof(*gaze_queue));
+		gaze_queue_count--;
+	}
+	gaze_queue[gaze_queue_count++] = event;
+	pthread_mutex_unlock(&gaze_queue_lock);
+}
+
+/* the game thread's poll: applies what the main thread queued, in order */
+static void __attribute__((unused)) gaze_events_drain(void)
+{
+	struct gaze_queued events[GAZE_QUEUE_SIZE];
+	int count;
+
+	pthread_mutex_lock(&gaze_queue_lock);
+	count = gaze_queue_count;
+	memcpy(events, gaze_queue, count * sizeof(*events));
+	gaze_queue_count = 0;
+	pthread_mutex_unlock(&gaze_queue_lock);
+	for (int index = 0; index < count; index++)
+		gaze_spatial_event_apply(events[index].id, events[index].phase, events[index].has_ray,
+			events[index].has_ray ? events[index].ray : NULL, events[index].has_hand,
+			events[index].has_hand ? events[index].hand : NULL);
+}
+
+static void gaze_spatial_event_apply(intptr_t id, int phase, int has_ray, const float *ray, int has_hand,
 	const float *hand)
 {
 	static int frames_logged;
