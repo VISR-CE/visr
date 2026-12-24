@@ -16,6 +16,9 @@ HALO_APP_*, the display and profile values, the data folders; and the developmen
 on itself): a launch never passes it on, so it cannot claim, say, that an iPhone app can quit. Settings variables and
 HALO_TEST_ hooks are passed on. */
 int host_guest_environment_host_owned(const char *entry);
+/* NAME=VALUE in memory of its own (the caller's to free), however long the value is; a NULL value is empty. Ends
+the app when there is no memory. Text the host passes on goes through here: a fixed buffer cuts a long value short. */
+char *host_guest_environment_entry(const char *name, const char *value);
 /* Appends to env (count entries already, room for capacity) every HALO_ entry of launch (NULL-ended) whose name is not
 in env already and not host-owned. Returns the new count; result (may be NULL) gets the counts. Keeps room for nothing
 else: the caller passes the capacity it can give. note (may be NULL) is called for each entry passed (1) or refused (0). */

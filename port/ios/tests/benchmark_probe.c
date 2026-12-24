@@ -280,6 +280,8 @@ static void test_catalog_scene_selection(void) {
     CHECK(count == 1 && !strcmp(selected[0].id, "cutscene-case"));
     count = benchmark_scenes_select(BENCHMARK_FULL, catalog, 5, filtered_ids, 2, selected, BENCHMARK_SCENES_MAXIMUM);
     CHECK(count == 2 && selected[1].kind == BENCHMARK_SCENE_MULTIPLAYER);
+    /* an id cut short names no case, so the suite can say so */
+    CHECK(benchmark_scene_named(catalog, 5, "cutscene-case") && !benchmark_scene_named(catalog, 5, "cutscene-cas"));
 }
 
 /* ---------- a made-up device, to walk the plan with */

@@ -117,6 +117,12 @@ static int scene_selected(const struct benchmark_scene *scene, const char *const
     return 0;
 }
 
+int benchmark_scene_named(const struct benchmark_scene *catalog, int catalog_count, const char *id) {
+    for (int index = 0; index < catalog_count; index++)
+        if (!strcmp(catalog[index].id, id)) return 1;
+    return 0;
+}
+
 int benchmark_scenes_select(enum benchmark_mode mode, const struct benchmark_scene *catalog, int catalog_count,
     const char *const *only, int only_count, struct benchmark_scene *output, int capacity) {
     int count = 0, index;

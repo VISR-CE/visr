@@ -772,30 +772,27 @@ int main(int argc,char **argv) {
 #endif
         /* what the guest is told, under either runner (tools/mac_run.py compare-inputs) */
         host_logf(HOST_LOG_INFO,"guest display: width %d, pixels %dx%d",width,pixel_width,pixel_height);
-        char env_data[1200],env_save[1200],env_width[64],env_pixel_width[64],env_pixel_height[64];
-        snprintf(env_data,sizeof(env_data),"HALO_DATA_ROOT=%s",data_root);
-        snprintf(env_save,sizeof(env_save),"HALO_SAVE_ROOT=%s",save_root);
+        char env_width[64],env_pixel_width[64],env_pixel_height[64];
         snprintf(env_width,sizeof(env_width),"HALO_DISPLAY_WIDTH=%d",width);
         snprintf(env_pixel_width,sizeof(env_pixel_width),"HALO_DISPLAY_PIXEL_WIDTH=%d",pixel_width);
         snprintf(env_pixel_height,sizeof(env_pixel_height),"HALO_DISPLAY_PIXEL_HEIGHT=%d",pixel_height);
         const char *env[256];size_t env_count=0;
-        env[env_count++]=env_data;env[env_count++]=env_save;env[env_count++]=env_width;
+        /* (host_guest_environment_entry: text goes to the game whole, whatever its length) */
+        env[env_count++]=host_guest_environment_entry("HALO_DATA_ROOT",data_root);
+        env[env_count++]=host_guest_environment_entry("HALO_SAVE_ROOT",save_root);env[env_count++]=env_width;
         env[env_count++]=env_pixel_width;env[env_count++]=env_pixel_height;
         /* This device's profile (profiles/, host_profile.h): its values go to the game as one variable, which
            port_config.c lays under config.toml. Not as the settings' own HALO_ variables, which win over the
            file: a profile never outranks what the player chose. */
-        static char env_profile[sizeof("HALO_DEVICE_PROFILE_VALUES=")+HOST_PROFILE_MAXIMUM_VALUES*216];
-        snprintf(env_profile,sizeof(env_profile),"HALO_DEVICE_PROFILE_VALUES=%s",profile_values?profile_values:host_device_profile_install(data_root));
-        env[env_count++]=env_profile;
+        env[env_count++]=host_guest_environment_entry("HALO_DEVICE_PROFILE_VALUES",
+            profile_values?profile_values:host_device_profile_install(data_root));
 #if !TARGET_OS_TV && !HALO_NATIVE_MAC
         host_ios_orientation_configure();
 #endif
         /* the build, for what the game writes beside a recording (input_replay.c), and the folder its automatic
            takes go to */
-        static char env_build[96];
-        snprintf(env_build,sizeof(env_build),"HALO_APP_BUILD=%s",
-            [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] description].UTF8String?:"");
-        env[env_count++]=env_build;
+        env[env_count++]=host_guest_environment_entry("HALO_APP_BUILD",
+            [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] description].UTF8String);
 #if HALO_PERF_REPORTS
         /* The menus' SEND LOG row (platform="send_log"): the same CloudKit container as the reports */
         env[env_count++]="HALO_HOST_SEND_LOG=1";
@@ -866,17 +863,15 @@ int main(int argc,char **argv) {
 #endif
         /* Choose the guest renderer before its environment snapshot and window creation. Import uses Metal's private
            offscreen target even in a both-backend development build; the saved renderer setting stays unchanged. */
-        static char env_renderer[32];
         const char *launch_renderer=getenv("HALO_RENDERER");
         const char *guest_renderer=host_map_pictures_import_stage()?"metal":
             host_renderer_guest_value(TARGET_OS_VISION,TARGET_OS_TV,launch_renderer);
         if(guest_renderer){
-            snprintf(env_renderer,sizeof(env_renderer),"HALO_RENDERER=%s",guest_renderer);
-            env[env_count++]=env_renderer;
+            env[env_count++]=host_guest_environment_entry("HALO_RENDERER",guest_renderer);
 #if HALO_METAL_ONLY
             host_logf(HOST_LOG_INFO,"renderer: Metal-only build forces Metal for the game window and GPU backend");
 #elif TARGET_OS_TV
-            host_logf(HOST_LOG_INFO,"tvOS: %s from the launch's environment",env_renderer);
+            host_logf(HOST_LOG_INFO,"tvOS: HALO_RENDERER=%s from the launch's environment",guest_renderer);
 #endif
         }
 #if TARGET_OS_TV || TARGET_OS_VISION
@@ -891,26 +886,15 @@ int main(int argc,char **argv) {
 #endif
         if(render_height>0){snprintf(env_render,sizeof(env_render),"HALO_RENDER_HEIGHT=%d",render_height);env[env_count++]=env_render;}
 #endif
-        char env_benchmark[320];
-        if(benchmark_suite&&*benchmark_suite){
-            snprintf(env_benchmark,sizeof(env_benchmark),"HALO_BENCHMARK_SUITE=%s",benchmark_suite);
-            env[env_count++]=env_benchmark;
-        }
+        if(benchmark_suite&&*benchmark_suite)
+            env[env_count++]=host_guest_environment_entry("HALO_BENCHMARK_SUITE",benchmark_suite);
 #if HALO_NATIVE_MAC && defined(HALO_DEVELOPMENT_HOOKS)
         /* photo mode (development builds): the guest gets only named variables, so HALO_PHOTO_MODE from the launch must be passed on */
-        static char env_photo[sizeof("HALO_PHOTO_MODE=")+16];
         const char *photo_mode=getenv("HALO_PHOTO_MODE");
-        if(photo_mode&&*photo_mode){
-            snprintf(env_photo,sizeof(env_photo),"HALO_PHOTO_MODE=%s",photo_mode);
-            env[env_count++]=env_photo;
-        }
+        if(photo_mode&&*photo_mode)env[env_count++]=host_guest_environment_entry("HALO_PHOTO_MODE",photo_mode);
         /* debug.map_pictures_render likewise: HALO_MAP_PICTURES_RENDER from the launch is passed on */
-        static char env_map_pictures[sizeof("HALO_MAP_PICTURES_RENDER=")+16];
         const char *map_pictures=getenv("HALO_MAP_PICTURES_RENDER");
-        if(map_pictures&&*map_pictures){
-            snprintf(env_map_pictures,sizeof(env_map_pictures),"HALO_MAP_PICTURES_RENDER=%s",map_pictures);
-            env[env_count++]=env_map_pictures;
-        }
+        if(map_pictures&&*map_pictures)env[env_count++]=host_guest_environment_entry("HALO_MAP_PICTURES_RENDER",map_pictures);
 #endif
         /* Every other HALO_ variable of the launch's environment (devicectl's --environment-variables, Xcode's scheme)
            is passed on: a setting's variable wins over config.toml for that launch, as on the Mac runner, and a

@@ -525,7 +525,7 @@ int host_benchmark_offscreen_request(int setting, int suite_named) {
 #ifdef HALO_TESTER_BUILD
     /* the tester's benchmark measures offscreen, time-compressed, wherever the device allows it */
     if (suite_named) {
-        char suite[64];
+        char suite[1024];
         const char *named = getenv("HALO_BENCHMARK_SUITE");
 
         if (!named) { host_config_string("debug.benchmark_suite", "", suite, sizeof(suite)); named = suite; }
@@ -1386,6 +1386,10 @@ static void install_scenes(NSArray<NSString *> *only) {
         host_logf(HOST_LOG_INFO, "benchmark: %s", catalog_note.UTF8String);
         count = 0;
     }
+    /* (a mistyped or cut-off id would otherwise just be missing from the report) */
+    for (int index = 0; index < filter_count; index++)
+        if (!benchmark_scene_named(catalog.scenes, catalog.count, filters[index]))
+            host_logf(HOST_LOG_WARN, "benchmark: the catalog has no case \"%s\"; it is not run", filters[index]);
     plan.scenes = selected;
     plan.scene_count = count;
     /* the display variants: decided once a suite, for the full-unified pass on the built-in output only */

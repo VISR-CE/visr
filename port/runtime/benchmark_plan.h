@@ -145,6 +145,8 @@ struct benchmark_route {
     char id[48], map[32], difficulty[16], recording[64], anchor[48];
 };
 int benchmark_scene_from_route(const char *text, const char *recording, struct benchmark_route *route);
+/* Whether the catalog has a case of this id */
+int benchmark_scene_named(const struct benchmark_scene *catalog, int catalog_count, const char *id);
 /* Select an ordered subset of a validated signed catalog. No scenes are supplied by the engine. */
 int benchmark_scenes_select(enum benchmark_mode mode, const struct benchmark_scene *catalog, int catalog_count,
     const char *const *only, int only_count, struct benchmark_scene *output, int capacity);

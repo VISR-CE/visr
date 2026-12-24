@@ -1,5 +1,7 @@
 /* See host_guest_environment.h. */
 #include "host_guest_environment.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static size_t name_length(const char *entry)
@@ -29,6 +31,15 @@ int host_guest_environment_host_owned(const char *entry)
 		if (name_is(entry, length, names[i]))
 			return 1;
 	return 0;
+}
+
+char *host_guest_environment_entry(const char *name, const char *value)
+{
+	char *entry = NULL;
+
+	if (asprintf(&entry, "%s=%s", name, value ? value : "") < 0)
+		abort();
+	return entry;
 }
 
 size_t host_guest_environment_pass_on(const char **env, size_t count, size_t capacity, char *const *launch,

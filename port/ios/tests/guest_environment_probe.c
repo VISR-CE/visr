@@ -2,6 +2,7 @@
 reaches the game, or one that overrides what the host decides) */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "host_guest_environment.h"
 
@@ -52,6 +53,20 @@ int main(void)
 		size_t n = host_guest_environment_pass_on(small, 1, 3, launch, &result, NULL);
 
 		assert(n == 3 && result.passed == 2 && result.dropped == 3);
+	}
+	/* bug class: a launch value cut short on its way to the game. A suite naming many cases arrives whole */
+	{
+		char suite[2000];
+		char *entry;
+
+		memset(suite, 'c', sizeof(suite) - 1);
+		suite[sizeof(suite) - 1] = 0;
+		entry = host_guest_environment_entry("HALO_BENCHMARK_SUITE", suite);
+		assert(!strncmp(entry, "HALO_BENCHMARK_SUITE=c", 22) && !strcmp(entry + 21, suite));
+		free(entry);
+		entry = host_guest_environment_entry("HALO_APP_BUILD", NULL);
+		assert(!strcmp(entry, "HALO_APP_BUILD="));
+		free(entry);
 	}
 	puts("guest_environment_probe: ok");
 	return 0;
