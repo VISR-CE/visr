@@ -1415,10 +1415,14 @@ short main_get_solo_level_from_name(
 	return level;
 }
 
+/* port: the level that is loaded, which is what a profile records and a saved
+game is of. It was the last solo map chosen on this device, which a network
+game never sets, and which names the next level from the moment this one is
+won. NONE with no map loaded. */
 short main_get_current_solo_level(
 	void)
 {
-	return main_get_solo_level_from_name(main_globals.soloplayer_map_name);
+	return main_get_solo_level_from_name(game_loaded_map_name());
 }
 
 char const *main_get_solo_level_name(
@@ -2680,10 +2684,8 @@ static void main_won_map_private(
 	repeats. */
 	if (game_connection() == _game_connection_network_server && network_coop_active())
 	{
-		struct network_game *game = network_game_get_game();
-
 		main_globals.won_map = FALSE;
-		level = game ? main_get_solo_level_from_name(game->map.name) : NONE;
+		level = main_get_current_solo_level();
 		player_profile_save_level_completed(0);
 		network_game_server_port_cooperative_won(level != NONE ?
 			main_get_solo_level_name((level + 1) % NUMBER_OF_SINGLE_PLAYER_LEVELS) : NULL);
@@ -2691,7 +2693,7 @@ static void main_won_map_private(
 	}
 	main_globals.want_to_be_at_main_menu = TRUE;
 	main_globals.won_map = FALSE;
-	level = main_get_solo_level_from_name(main_globals.soloplayer_map_name);
+	level = main_get_current_solo_level();
 	/* port: a level not in the campaign (a Custom Edition map's) has no next
 	one, rather than the first */
 	level = level == NONE ? NONE : level + 1;
