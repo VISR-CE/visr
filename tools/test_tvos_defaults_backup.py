@@ -21,8 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import cc  # noqa: E402
-from probekit import source as probe_source  # noqa: E402
+import save_test_source as probe_source  # noqa: E402
 
 SOURCE_ROOT = Path(os.environ.get("DEFAULTS_BACKUP_SOURCE_ROOT", ROOT))
 MODULE = "port/runtime/defaults_backup.c"
@@ -37,9 +36,10 @@ UDATA = "save/u/UDATA"
 def build_probe(folder, module_text, relaxed=()):
     module = folder / "defaults_backup.c"
     module.write_text(module_text)
-    assert cc.available(), "clang is required for the defaults backup regression"
-    return cc.build([ROOT / "tools/harness/tests/defaults_backup.c", module], output=folder / "probe", std="gnu11",
-                    includes=[SOURCE_ROOT / "port/runtime"], relaxed=["unused-parameter", "sign-compare", *relaxed])
+    assert probe_source.available(), "clang is required for the defaults backup regression"
+    probe_source.build([ROOT / "tools/harness/tests/defaults_backup.c", module], folder / "probe",
+                       includes=[SOURCE_ROOT / "port/runtime"], relaxed=["unused-parameter", "sign-compare", *relaxed])
+    return folder / "probe"
 
 
 @pytest.fixture(scope="module")
@@ -188,12 +188,12 @@ def test_a_missing_backup_restores_nothing(probe, tmp_path):
 
 def test_the_budget_sits_under_the_tvos_limit_and_the_host_uses_it(probe, tmp_path):
     assert 0 < run(probe, tmp_path, "limit")[0]["limit"] <= DOCUMENTED_LIMIT * 4 // 5
-    probe_source.assert_reaches(SOURCE_ROOT / HOST, "backup_pass", "DEFAULTS_BACKUP_LIMIT", depth=0)
-    probe_source.assert_reaches(SOURCE_ROOT / HOST, "host_defaults_backup_restore", "defaults_backup_restore(",
-                                depth=0)
+    host = (SOURCE_ROOT / HOST).read_text()
+    assert "DEFAULTS_BACKUP_LIMIT" in probe_source.function_in(host, "backup_pass", HOST)
+    assert "defaults_backup_restore(" in probe_source.function_in(host, "host_defaults_backup_restore", HOST)
     # the restore runs before anything reads config.toml
-    main = probe_source.body(SOURCE_ROOT / "port/ios/host/host_main.m", "main")
-    assert probe_source.calls_in_order(main, "host_defaults_backup_restore(", "host_config_string(")
+    main = probe_source.function_in((SOURCE_ROOT / "port/ios/host/host_main.m").read_text(), "main", "host_main.m")
+    assert main.index("host_defaults_backup_restore(") < main.index("host_config_string(")
 
 
 def test_a_purge_while_suspended_never_replaces_the_stored_archive(probe, tmp_path):
