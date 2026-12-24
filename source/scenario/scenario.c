@@ -1438,7 +1438,8 @@ void scenario_get_atmospheric_fog(
 	struct sky *sky;
 	struct atmospheric_fog_state *fog_state;
 	struct tag_reference *reference;
-	struct atmospheric_fog_state local_fog_state;
+	/* port: no fog, for a view of no player on a map with no sky, which nothing below fills */
+	struct atmospheric_fog_state local_fog_state = {0};
 	struct sky_atmospheric_fog *fog;
 	real_vector3d camera_delta;
 	real indoor_fog_scale;

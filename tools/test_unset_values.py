@@ -19,6 +19,7 @@ from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 HS_RUNTIME = ROOT / "source/hs/hs_runtime.c"
+SCENARIO = ROOT / "source/scenario/scenario.c"
 
 COMMON = r"""
 #include <math.h>
@@ -127,3 +128,47 @@ def test_script_results_carry_no_stack_bytes():
             "hs_evaluate_equality", "hs_evaluate_inequality", "hs_evaluate_logical")),
     ])
     run(SCRIPT_RESULTS.replace("PRODUCTION", production))
+
+
+FOG = r"""
+typedef struct { real x, y, z; } real_point3d;
+typedef struct { real i, j, k; } real_vector3d;
+typedef struct { real red, green, blue; } real_rgb_color;
+struct sky_atmospheric_fog { real_rgb_color color; real maximum_density, start_distance, opaque_distance; };
+struct sky { struct sky_atmospheric_fog outdoor_fog, indoor_fog; struct { long index; } indoor_fog_screen; };
+struct tag_reference { long index; };
+struct render_fog { real_rgb_color atmospheric_color; real atmospheric_maximum_density, atmospheric_minimum_distance,
+	atmospheric_maximum_distance, screen_external_intensity; };
+static struct { struct { long count; } sky_references; } scenario, *global_scenario = &scenario;
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((type *)NULL)
+#define _ReadWriteBarrier()
+static struct sky *sky_definition_get(long index) { (void)index; return NULL; }
+static struct sky *scenario_get_sky(short index) { (void)index; return NULL; } /* a map with no sky */
+static void vector_from_points3d(real_point3d const *a, real_point3d const *b, real_vector3d *result)
+{ result->i = b->x - a->x; result->j = b->y - a->y; result->k = b->z - a->z; }
+static real square_root(real value) { return sqrtf(value); }
+static void interpolate_scalar(real *value, real target, real step) { (void)step; *value = target; }
+static void interpolate_real_rgb_color(real_rgb_color *value, real_rgb_color const *target, real step)
+{ (void)step; *value = *target; }
+static struct { STATE atmospheric_fog[4]; } globals, *scenario_globals = &globals;
+FUNCTION
+int main(void)
+{
+	static struct render_fog const none;
+	real_point3d camera = { 1.0f, 2.0f, 3.0f };
+	int sky_index;
+	for (sky_index = NONE; sky_index <= 0; sky_index++)
+	{
+		struct render_fog fog;
+		memset(&fog, 0x55, sizeof(fog));
+		scenario_get_atmospheric_fog(NONE, (short)sky_index, &camera, &fog);
+		CHECK(!memcmp(&fog, &none, sizeof(fog)));
+	}
+	return failures != 0;
+}
+"""
+
+
+def test_a_view_of_no_player_on_a_map_with_no_sky_has_no_fog():
+    program = FOG.replace("STATE", probe_source.block(ROOT / "source/scenario/scenario.h", "struct atmospheric_fog_state"))
+    run(program.replace("FUNCTION", probe_source.function(SCENARIO, "scenario_get_atmospheric_fog")))
