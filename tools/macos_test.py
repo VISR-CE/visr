@@ -51,6 +51,7 @@ def main():
     (BUILD / 'extra_scene.inc').write_text('\n'.join([
         declaration('extra_scene_pending'),
         declaration('extra_scene_watch'),
+        declaration('extra_scene_hop_queued'),
         definition(source, 'void host_extra_scene_restore_watch(void)'),
         definition(source, 'void host_extra_scene_poll(void)'),
         'static int scene_start(void) {\n' + source[entered:entered_end] + '\nreturn 0;\n}',

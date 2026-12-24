@@ -37,6 +37,8 @@ void host_main_sync_take(struct host_main_sync_waits *waits);
 /* Marks the calling thread as holding a Compositor frame open; a blocking hop to main then logs (aborts
    with HALO_ABORT_ON_FRAME_HOP set). */
 void host_main_frame_open(int open);
+/* Blocking hops to main made while the calling thread's frame was open (a count for the probes and logs). */
+unsigned host_main_frame_hops(void);
 
 /* Hops the event poll makes. On visionOS the poll runs inside the Compositor's open frame (head-tracked stereo
    opens it at the game's frame begin), so nothing there waits for main: the hop is queued, or runs at once when the

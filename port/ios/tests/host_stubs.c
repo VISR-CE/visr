@@ -251,6 +251,10 @@ __attribute__((weak)) void host_main_async_f(void *context, void (*fn)(void *))
 { }
 __attribute__((weak)) unsigned long host_main_forbidden_waits(void)
 { fprintf(stderr, "host_stubs: probe called host_main_forbidden_waits without defining it\n"); abort(); }
+__attribute__((weak)) unsigned host_main_frame_hops(void)
+{ fprintf(stderr, "host_stubs: probe called host_main_frame_hops without defining it\n"); abort(); }
+__attribute__((weak)) void host_main_frame_open(int open)
+{ }
 #if defined(__BLOCKS__)
 __attribute__((weak)) void host_main_sync(dispatch_block_t block)
 { }
@@ -1753,6 +1757,8 @@ __attribute__((weak)) void host_texture_upscale_status(char *text, size_t size)
 { }
 __attribute__((weak)) int host_theater_active(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_active without defining it\n"); abort(); }
+__attribute__((weak)) void host_theater_adopt_pending(void)
+{ }
 __attribute__((weak)) void host_theater_attach(void *renderer)
 { }
 __attribute__((weak)) void host_theater_chord(int held)
@@ -1797,6 +1803,8 @@ __attribute__((weak)) void host_theater_frame_end(void)
 __attribute__((weak)) void host_theater_frame_end_empty(id<MTLCommandQueue> queue, size_t first)
 { }
 #endif
+__attribute__((weak)) void host_theater_frame_end_if_owner(void)
+{ }
 #if (defined(__OBJC__) && !defined(__swift__))
 __attribute__((weak)) int host_theater_frame_ready(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_frame_ready without defining it\n"); abort(); }

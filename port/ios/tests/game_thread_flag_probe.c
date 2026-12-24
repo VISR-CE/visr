@@ -23,8 +23,15 @@ void host_controller_refresh_for_read(void) { read_refreshes++; }
 
 /* fake: answers the one setting the probe sets, and checks the name and fallback asked for */
 int host_config_boolean(const char *name, int fallback) {
+#ifdef EXPECT_VISION_SETTING
+    /* the Apple Vision Pro: a setting of its own, off unless set (never debug.game_thread, which every device's
+       config.toml holds at true) */
+    assert(strcmp(name, "debug.visionos_game_thread") == 0);
+    assert(fallback == 0);
+#else
     assert(strcmp(name, "debug.game_thread") == 0);
     assert(fallback == 1);
+#endif
     config_reads++;
     return configured ? strcmp(configured, "true") == 0 : fallback;
 }
@@ -69,7 +76,11 @@ static void pad_read_end(void) { assert(pad_reads_open > 0); pad_reads_open--; }
 int main(int argc, char **argv) {
     assert(argc == 1 || argc == 2);
     configured = argc == 2 ? argv[1] : NULL;
+#ifdef EXPECT_VISION_SETTING
+    int expected = strcmp(configured ? configured : "false", "true") == 0;
+#else
     int expected = strcmp(configured ? configured : "true", "true") == 0;
+#endif
     assert(host_game_thread_enabled() == expected);
     assert(config_reads == 1);
     configured = expected ? "false" : "true";

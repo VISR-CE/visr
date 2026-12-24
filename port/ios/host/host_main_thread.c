@@ -41,9 +41,14 @@ static _Thread_local int frame_open;
 void host_main_frame_open(int open) {
     frame_open = open;
 }
+static _Atomic unsigned frame_hops;
+unsigned host_main_frame_hops(void) {
+    return atomic_load(&frame_hops);
+}
 static void frame_hop_check(void) {
     static atomic_flag reported = ATOMIC_FLAG_INIT;
     if (!frame_open || host_on_main_thread()) return;
+    atomic_fetch_add(&frame_hops, 1);
     if (!atomic_flag_test_and_set(&reported))
         fprintf(stderr, "halo-ios: host_main_sync inside an open frame (adds latency); set HALO_ABORT_ON_FRAME_HOP to abort\n");
     if (getenv("HALO_ABORT_ON_FRAME_HOP")) abort();
