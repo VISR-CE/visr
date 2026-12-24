@@ -8,6 +8,7 @@ theater mode hides the game's window for the immersive space
 #import <UIKit/UIKit.h>
 #include <TargetConditionals.h>
 #include <SDL3/SDL.h>
+#import "host_text.h"
 #include "ios_host.h"
 #include "host_modal_wait.h"
 #include "host_alert_wait.h"
@@ -183,13 +184,13 @@ int host_alert(const char *title, const char *message, const char *first, const 
 		if (!window)
 			return;
 		host_logf(HOST_LOG_INFO, "alert: \"%s\" up", title ? title : "");
-		alert = [HostAlert alertControllerWithTitle:@(title ? title : "") message:@(message ? message : "")
+		alert = [HostAlert alertControllerWithTitle:host_text(title) message:host_text(message)
 			preferredStyle:UIAlertControllerStyleAlert];
 		UIAlertAction *preferred = [UIAlertAction actionWithTitle:@(first ? first : "OK") style:UIAlertActionStyleDefault
 			handler:^(UIAlertAction *action) { (void)action; answer = 0; }];
 		[alert addAction:preferred];
 		if (second)
-			[alert addAction:[UIAlertAction actionWithTitle:@(second) style:UIAlertActionStyleCancel
+			[alert addAction:[UIAlertAction actionWithTitle:host_text(second) style:UIAlertActionStyleCancel
 				handler:^(UIAlertAction *action) { (void)action; answer = 1; }]];
 		/* (the first button answers Return, as SDL's box made it) */
 		alert.preferredAction = preferred;

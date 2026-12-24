@@ -7,6 +7,7 @@
    (host_tv_upload.m). */
 #import <UIKit/UIKit.h>
 #import <CoreImage/CoreImage.h>
+#import "host_text.h"
 #import "host_tv_upload.h"
 #include "ios_host.h"
 #include "host_modal_wait.h"
@@ -35,7 +36,7 @@ static const char *_Atomic upscale_detail;
 
 static int extract_progress(void *context,const char *file,uint64_t done,uint64_t total) {
     (void)context;
-    host_tv_status_set(import_extracting,done,total,[NSString stringWithFormat:@"Importing %s",file]);
+    host_tv_status_importing(file,done,total);
     return 1;
 }
 
@@ -72,7 +73,7 @@ static void import_image(void) {
         BOOL imported=xiso_extract_maps_consuming(upload_path.fileSystemRepresentation,staging.fileSystemRepresentation,
             extract_progress,NULL,error,sizeof(error));
         [files removeItemAtPath:upload_path error:nil];
-        NSString *failure=imported?nil:[NSString stringWithUTF8String:error];
+        NSString *failure=imported?nil:host_text(error);
         if(imported) {
             /* Only reached without complete maps, so anything here is a
                partial or purged copy and safe to replace. */

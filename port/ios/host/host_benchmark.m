@@ -1,3 +1,4 @@
+#import "host_text.h"
 #include "host_app_version.h"
 #include "host_perf_hooks.h"
 /* The device benchmark's host side (host_benchmark.h).
@@ -1920,7 +1921,7 @@ int host_benchmark_next(char *text, unsigned int size) {
 
             host_benchmark_send(REPORT, summary.UTF8String, message, sizeof(message));
             host_logf(HOST_LOG_INFO, "benchmark: %s", message);
-            summary = [NSString stringWithFormat:@"%s\n%@", message, summary];
+            summary = [NSString stringWithFormat:@"%@\n%@", host_text(message), summary];
 #ifdef HALO_TESTER_BUILD
             host_benchmark_menu_status(message);
 #endif

@@ -1,3 +1,4 @@
+#import "host_text.h"
 #include "host_app_version.h"
 /* Apache-2.0. All disk, JSON and compression work stays on the utility worker. */
 #import "host_perf_reports.h"
@@ -519,7 +520,7 @@ void host_perf_reports_activate(const char *name,int suppressed) {
 #endif
     if(host_benchmark_running())suppressed=1;
     atomic_store(&runtime_suppressed,suppressed!=0);
-    NSString *map=name?@(name):@"";BOOL ui=[[[map stringByReplacingOccurrencesOfString:@"\\" withString:@"/"] lastPathComponent].stringByDeletingPathExtension isEqual:@"ui"];
+    NSString *map=host_text(name);BOOL ui=[[[map stringByReplacingOccurrencesOfString:@"\\" withString:@"/"] lastPathComponent].stringByDeletingPathExtension isEqual:@"ui"];
     atomic_store(&menu,ui);atomic_store(&collecting,false);
     /* The game thread only publishes the boundary. Ending, finishing (compression can
        take seconds after a long game) and the next segment's setup run on the serial

@@ -2,6 +2,7 @@
 3): the device profile is asked first; at import the work runs behind a progress bar with Skip, then in menus, while
 a level loads and in pauses, never while a level is played; the level being loaded goes first and its loading screen
 waits for it unless the player skips. One texture at a time; the manifest is the durable progress record. */
+#import "host_text.h"
 #include "host_startup.h"
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -250,7 +251,7 @@ static void export_table(void) {@synchronized(state_token){
     [table writeToFile:[folder stringByAppendingPathComponent:@"policy.tsv"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 }
-static int collect_map(void *context,const char *path) { (void)context;[map_paths addObject:@(path)];return 1; }
+static int collect_map(void *context,const char *path) { (void)context;[map_paths addObject:host_text(path)];return 1; }
 static NSString *map_base(NSString *path) { return path.lastPathComponent.stringByDeletingPathExtension.lowercaseString; }
 /* The order after the level being loaded (spec "Order"): the main menu's map, the campaign in order, then the
    multiplayer maps, then community maps by name (texture_upscale_schedule.h). */
@@ -467,7 +468,7 @@ static void log_texture_error(const struct texture_policy_decision *d,const char
     texture_log[key(d->hash,d->width,d->height)]=@{@"hash":[NSString stringWithFormat:@"%016llx",(unsigned long long)d->hash],
         @"width":@(d->width),@"height":@(d->height),@"kind":@(texture_policy_kind_name(d->kind)),
         @"treatment":@(treatment_name(d->treatment)),@"result":@(texture_policy_result_name(d->result)),@"scale":@(d->scale),
-        @"result_status":@"error",@"failed_stage":@(stage),@"error":@(message),@"stage_seconds":@{@"total":@(elapsed)},
+        @"result_status":@"error",@"failed_stage":@(stage),@"error":host_text(message),@"stage_seconds":@{@"total":@(elapsed)},
         @"damage_share":@(-1),@"structure_loss":@(-1)};
     save_log();export_table();
 }
@@ -1133,13 +1134,13 @@ void host_texture_upscale_init(const char *root) {
 }
 int host_texture_upscale_enabled(void) { return upscale_enabled; }
 static void set_priority(const char *name) {
-    NSString *normalized=[@(name) stringByReplacingOccurrencesOfString:@"\\" withString:@"/"];
+    NSString *normalized=[host_text(name) stringByReplacingOccurrencesOfString:@"\\" withString:@"/"];
     @synchronized(activity_token){priority_name=map_base(normalized);}
     atomic_fetch_add(&priority_serial,1);
 }
 void host_texture_upscale_map_will_load(const char *name) {
     host_texture_repair_map_will_load(name);
-    if(name){NSString *n=map_base([@(name) stringByReplacingOccurrencesOfString:@"\\" withString:@"/"]);snprintf(loading_name,sizeof(loading_name),"%s",n.UTF8String);}
+    if(name){NSString *n=map_base([host_text(name) stringByReplacingOccurrencesOfString:@"\\" withString:@"/"]);snprintf(loading_name,sizeof(loading_name),"%s",n.UTF8String);}
     atomic_store(&stage_map_loaded,false);
     if(!upscale_enabled)return;
     /* (the stage loads every map in turn: following each would restart the walk at every load) */
@@ -1449,7 +1450,7 @@ static BOOL level_files_present(NSData *keys) {
 }
 /* the no-mix rule: 1 when every texture the level's policy upscales has a current entry, else the level plays
    original (and a skipped wait always does); 1 when the generator is off, which leaves the reader as it was */
-static int map_path_collect(void *context,const char *path) { [(__bridge NSMutableArray *)context addObject:@(path)];return 1; }
+static int map_path_collect(void *context,const char *path) { [(__bridge NSMutableArray *)context addObject:host_text(path)];return 1; }
 /* The no-mix rule with the generator off (a player who turned it off after a partial run, a measured run): the
    decisions the generator saved, the manifest on disk and the level's own keys. No cache: 1, the reader draws none.
    A cache without its decisions: 0, the level plays original. */
@@ -1463,7 +1464,7 @@ static int level_ready_without_generator(void) {
     struct texture_policy_decision *saved=NULL;size_t saved_count=0;
     if(texture_cache_decisions_load(directory.fileSystemRepresentation,&saved,&saved_count)){
         free(records);host_logf(HOST_LOG_INFO,"Upscale level %s: original textures (no decisions beside the cache)",loading_name);return 0;}
-    NSMutableArray *paths=[NSMutableArray new];NSString *path=nil,*name=@(loading_name);
+    NSMutableArray *paths=[NSMutableArray new];NSString *path=nil,*name=host_text(loading_name);
     host_texture_source_scan(any_root.fileSystemRepresentation,map_path_collect,(__bridge void *)paths);
     for(NSString *candidate in paths)if([map_base(candidate) isEqual:name]){path=candidate;break;}
     NSData *keys=path?classify_map_keys(path,name,NULL):nil;

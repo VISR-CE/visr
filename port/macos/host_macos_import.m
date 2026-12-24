@@ -1,6 +1,7 @@
 /* Import only explicitly selected disc data into this app's own local folder. */
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import "host_text.h"
 #include "ios_host.h"
 #include "host_modal_wait.h"
 #include "xiso.h"
@@ -152,7 +153,7 @@ static void upscale_phase(NSString *root) {
             bar.fraction = shown; bar.tick = atomic_load(&phase->tick); bar.ready = !menu; bar.needsDisplay = YES;
             /* (rounded down: 100% only when every texture is made) */
             const char *message = atomic_load(&phase->message);
-            status.stringValue = message ? @(message) : [NSString stringWithFormat:@"Upscaling textures · %d%%", (int)floor(shown * 100)];
+            status.stringValue = message ? host_text(message) : [NSString stringWithFormat:@"Upscaling textures · %d%%", (int)floor(shown * 100)];
             status.textColor = message ? NSColor.labelColor : NSColor.secondaryLabelColor;
             const char *more = atomic_load(&phase->detail);
             NSString *detailText=more?@(more):@"";
@@ -163,7 +164,7 @@ static void upscale_phase(NSString *root) {
                 NSString *needText=[NSByteCountFormatter stringFromByteCount:(int64_t)needed countStyle:NSByteCountFormatterCountStyleFile];
                 char line[512];
                 texture_upscale_import_storage_line(line,sizeof(line),freeText.UTF8String,needText.UTF8String,note!=NULL);
-                detailText=[NSString stringWithFormat:@"%s\n%s",line,TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL];
+                detailText=[host_text(line) stringByAppendingString:@"\n" TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL];
             }
             bar.alphaValue=message?0:1;detail.alphaValue=message?1:0;detail.hidden=NO;detail.stringValue=detailText;
             start.frame=NSMakeRect(message?341:275,22,130,24);
@@ -403,7 +404,7 @@ static BOOL import_disc(NSURL *url, NSString *root, BOOL save_bookmark, NSString
                 char message[1024] = {0};
                 imported = xiso_extract_maps(url.fileSystemRepresentation, staging.fileSystemRepresentation,
                     progress, (__bridge void *)operation, message, sizeof(message));
-                if (!imported) message_text = @(message);
+                if (!imported) message_text = host_text(message);
                 if (atomic_load(&operation->canceled)) { imported = NO; message_text = @"Import canceled."; }
                 atomic_store(&operation->completed, 1);
                 if (completed) dispatch_semaphore_signal(completed);

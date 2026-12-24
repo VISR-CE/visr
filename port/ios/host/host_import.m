@@ -1,6 +1,7 @@
 /* Native Files picker and transactional XISO import before the game starts. */
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import "host_text.h"
 #include "ios_host.h"
 #include "host_modal_wait.h"
 #include "xiso.h"
@@ -80,7 +81,7 @@ static int import_progress(void *context, const char *file, uint64_t done, uint6
     double now=NSProcessInfo.processInfo.systemUptime;
     if (done!=total && done && now-controller.lastProgressTime<0.1) return 1;
     controller.lastProgressTime=now;
-    NSString *name=[NSString stringWithUTF8String:file];
+    NSString *name=host_text(file);
     float fraction=total?(float)((double)done/total):0;
     dispatch_async(dispatch_get_main_queue(), ^{
         controller.progress.hidden=NO;
@@ -132,7 +133,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
         NSString *needed=[NSByteCountFormatter stringFromByteCount:(int64_t)status->needed_bytes countStyle:NSByteCountFormatterCountStyleFile];
         char line[512];
         texture_upscale_import_storage_line(line,sizeof(line),found.UTF8String,needed.UTF8String,status->retry_note!=NULL);
-        detail=[NSString stringWithFormat:@"%s\n%s",line,TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL];
+        detail=[host_text(line) stringByAppendingString:@"\n" TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL];
     }
 #endif
     BOOL can_retry=status->can_retry;
@@ -406,7 +407,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
                     char error[1024]={0};
                     if (self.cancelled) {failure=@"Import cancelled.";return;}
                     imported=xiso_extract_maps(readable.fileSystemRepresentation,staging.fileSystemRepresentation,import_progress,(__bridge void *)self,error,sizeof(error));
-                    if (!imported) failure=[NSString stringWithUTF8String:error];
+                    if (!imported) failure=host_text(error);
                 }];
                 if (coordinationError) {imported=NO;failure=self.cancelled?@"Import cancelled.":@"Could not access the disc image. Download it in Files, then choose it again.";}
                 self.coordinator=nil;

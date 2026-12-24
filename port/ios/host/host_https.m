@@ -4,6 +4,7 @@
 // answer in memory up to the caller's size. A redirect is not followed. The guest calls it from a thread of its own
 // (p2p_delta.c), never from the game's.
 #import <Foundation/Foundation.h>
+#import "host_text.h"
 #include "posix.h"
 #include <string.h>
 
@@ -75,7 +76,7 @@ static int host_https_request(const char *url, const char *form, int form_size, 
     @autoreleasepool {
         NSURL *address = [NSURL URLWithString:@(url)];
         if (!address || ![address.scheme.lowercaseString isEqualToString:@"https"] || !address.host.length) {
-            host_https_error(error, error_size, [NSString stringWithFormat:@"not an https:// address: %s", url]);
+            host_https_error(error, error_size, [@"not an https:// address: " stringByAppendingString:host_text(url)]);
             return 0;
         }
         NSTimeInterval timeout = (timeout_milliseconds > 0 ? timeout_milliseconds : 20000) / 1000.0;

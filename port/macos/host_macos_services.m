@@ -1,4 +1,5 @@
 /* AppKit adapters for the native host. SDL retains its Cocoa delegate and window. */
+#import "host_text.h"
 #include "host_startup.h"
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -178,9 +179,9 @@ int host_alert(const char *title, const char *message, const char *first, const 
         return answer;
     }
     NSAlert *alert = [NSAlert new];
-    alert.messageText = @(title ?: "VISR"); alert.informativeText = @(message ?: "");
-    [alert addButtonWithTitle:@(first ?: "OK")];
-    if (second) [alert addButtonWithTitle:@(second)];
+    alert.messageText = host_text(title ?: "VISR"); alert.informativeText = host_text(message);
+    [alert addButtonWithTitle:host_text(first ?: "OK")];
+    if (second) [alert addButtonWithTitle:host_text(second)];
     modal_depth++;
     NSModalResponse result = [alert runModal];
     modal_depth--;
@@ -286,8 +287,8 @@ static void benchmark_progress_refresh(void) {
     if (benchmark_progress_view.hidden) return;
     char detail[512];
     host_benchmark_progress_detail(&progress, detail, sizeof(detail));
-    benchmark_progress_label.stringValue = [NSString stringWithFormat:@"%s\n\n%s\n\nBenchmark running — please don’t close the app",
-        progress.title[0] ? progress.title : "Getting ready", detail];
+    benchmark_progress_label.stringValue = [NSString stringWithFormat:@"%@\n\n%@\n\nBenchmark running — please don’t close the app",
+        host_text(progress.title[0] ? progress.title : "Getting ready"), host_text(detail)];
 }
 void host_benchmark_overlay_presented(int presented) {
     void (^update)(void) = ^{ benchmark_progress_view.hidden = presented != 0; benchmark_progress_refresh(); };

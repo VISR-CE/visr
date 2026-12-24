@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The Apple TV import's upload page (port/ios/host/host_tv_upload.m), served on this Mac and driven over real sockets."""
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -111,6 +112,46 @@ def test_unknown_requests(server):
     assert server.request("GET /upload.iso")[0] == 404
     assert server.upload(server.ask("code"), size=1000)[0] == 413
     assert server.upload(None)[0] == 403
+
+
+@pytest.mark.parametrize("name", [
+    "\u5730" * 83 + ".map",          # 253 bytes, a legal file name
+    "\U0001f600" * 62 + "x.map",
+    "Caf\u00e9 \u201cquoted\u201d.map",
+], ids=["three bytes", "four bytes", "accents"])
+def test_the_status_names_any_file(server, name):
+    """a file name from the disc image reaches the page whole, in its own characters"""
+    server.ask("import " + name)
+    status, body = server.request("GET /status")
+    assert status == 200
+    assert json.loads(body) == {"state": "extracting", "done": 1, "total": 2, "message": "Importing " + name}
+
+
+def test_a_long_message_is_whole(server):
+    """an error longer than any fixed buffer, in characters of three bytes: the page's status stays valid"""
+    message = "x" + "\u5730" * 400
+    server.ask("say " + message)
+    assert json.loads(server.request("GET /status")[1])["message"] == message
+
+
+def test_host_text(tmp_path):
+    """bytes that are not UTF-8, or stop inside a character, still give a string"""
+    if sys.platform != "darwin" or not cc.available(apple=True):
+        pytest.skip("needs Foundation (macOS)")
+    cc.build(["port/ios/tests/host_text_probe.m"], output=tmp_path / "probe", apple=True, includes=["port/ios/host"],
+             options=["-g", "-fobjc-arc", "-fsanitize=address,undefined", "-framework", "Foundation"], cwd=ROOT)
+    subprocess.run([str(tmp_path / "probe")], check=True, timeout=PROBE_RUN_SECONDS)
+
+
+@pytest.mark.parametrize("path", ["port/ios/host/host_tv_import.m", "port/ios/host/host_tv_upload.m",
+                                  "port/ios/host/host_import.m", "port/macos/host_macos_import.m"])
+def test_importers_read_outside_text_as_utf8(path):
+    """the importers show names and errors made from a disc image: none goes through a %s in an NSString format, or
+    through @(text), which is nil for bytes that are not UTF-8 (host_text.h)"""
+    source = re.sub(r"/\*.*?\*/", "", (ROOT / path).read_text(), flags=re.S)
+    formats = re.findall(r'(?:string|append|init)WithFormat:(@"(?:[^"\\]|\\.)*")', source)
+    assert [text for text in formats if "%s" in text] == []
+    assert not re.findall(r"@\((?:error|message|file|line|status\.message)\)|stringWithUTF8String:(?:error|file|message)", source)
 
 
 if __name__ == "__main__":

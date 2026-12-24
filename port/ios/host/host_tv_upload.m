@@ -4,6 +4,7 @@
    only from private or link-local addresses. Foundation and Network only, so port/ios/tests/tv_upload_probe.m runs it
    on a Mac. */
 #include <Network/Network.h>
+#import "host_text.h"
 #include "ios_host.h"
 #include "xiso.h"
 #include <arpa/inet.h>
@@ -35,9 +36,9 @@ static pthread_mutex_t status_lock=PTHREAD_MUTEX_INITIALIZER;
 static struct {
     enum import_state state;
     uint64_t done,total;
-    char message[512];
+    NSString *message;
     unsigned serial;
-} status;
+} status={.message=@""};
 
 static NSString *upload_path;
 static void (^received)(void);
@@ -49,15 +50,19 @@ static uint16_t server_port;
 void host_tv_status_set(enum import_state state,uint64_t done,uint64_t total,NSString *message) {
     pthread_mutex_lock(&status_lock);
     status.state=state;status.done=done;status.total=total;
-    if(message)snprintf(status.message,sizeof(status.message),"%s",message.UTF8String);
+    if(message)status.message=[message copy];
     status.serial++;
     pthread_mutex_unlock(&status_lock);
+}
+
+void host_tv_status_importing(const char *file,uint64_t done,uint64_t total) {
+    host_tv_status_set(import_extracting,done,total,[@"Importing " stringByAppendingString:host_text(file)]);
 }
 
 NSString *host_tv_status(struct host_tv_status *out) {
     pthread_mutex_lock(&status_lock);
     *out=(struct host_tv_status){status.state,status.done,status.total,status.serial};
-    NSString *message=@(status.message);
+    NSString *message=status.message;
     pthread_mutex_unlock(&status_lock);
     return message;
 }
@@ -107,10 +112,10 @@ static NSString *const page=@"<!doctype html><html><head><meta charset=utf-8>"
 @end
 
 static void respond(nw_connection_t connection,int code,NSString *type,NSString *body) {
-    const char *reason=code==200?"OK":code==100?"Continue":code==400?"Bad Request":code==403?"Forbidden":
-        code==404?"Not Found":code==409?"Conflict":code==413?"Payload Too Large":code==507?"Insufficient Storage":"Error";
+    NSString *reason=code==200?@"OK":code==400?@"Bad Request":code==403?@"Forbidden":
+        code==404?@"Not Found":code==409?@"Conflict":code==413?@"Payload Too Large":code==507?@"Insufficient Storage":@"Error";
     NSData *bytes=[body dataUsingEncoding:NSUTF8StringEncoding];
-    NSString *head=[NSString stringWithFormat:@"HTTP/1.1 %d %s\r\nContent-Type: %@\r\nContent-Length: %lu\r\n"
+    NSString *head=[NSString stringWithFormat:@"HTTP/1.1 %d %@\r\nContent-Type: %@\r\nContent-Length: %lu\r\n"
         "Cache-Control: no-store\r\nConnection: close\r\n\r\n",code,reason,type,(unsigned long)bytes.length];
     NSMutableData *all=[[head dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];[all appendData:bytes];
     dispatch_data_t data=dispatch_data_create(all.bytes,all.length,server_queue,DISPATCH_DATA_DESTRUCTOR_DEFAULT);
@@ -126,7 +131,7 @@ static NSString *status_json(void) {
     static const char *names[]={"waiting","receiving","extracting","done","failed"};
     pthread_mutex_lock(&status_lock);
     NSDictionary *json=@{@"state":@(names[status.state]),@"done":@(status.done),@"total":@(status.total),
-        @"message":@(status.message)};
+        @"message":status.message};
     pthread_mutex_unlock(&status_lock);
     return [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:json options:0 error:nil] encoding:NSUTF8StringEncoding];
 }

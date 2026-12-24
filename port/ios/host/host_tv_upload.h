@@ -13,6 +13,8 @@ struct host_tv_status {
 };
 /* Any thread. A nil message keeps the one before. */
 void host_tv_status_set(enum import_state state,uint64_t done,uint64_t total,NSString *message);
+/* An import copying this file of the image, a name that may be any bytes. */
+void host_tv_status_importing(const char *file,uint64_t done,uint64_t total);
 /* The status now; returns its message. */
 NSString *host_tv_status(struct host_tv_status *out);
 

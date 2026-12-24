@@ -2,6 +2,7 @@
    the system ending the app), the question whether to carry on. Buttons a Siri
    Remote's focus, a controller or a touch can press. Ordinary builds do not
    compile this in: there the benchmark is debug.benchmark_suite's alone. */
+#import "host_text.h"
 #include "host_startup.h"
 #import <UIKit/UIKit.h>
 #import <CoreText/CoreText.h>
@@ -45,7 +46,7 @@ static NSString *delivery_status;
 /* The background sender and the benchmark can both publish a delivery result. The
    controller samples this string only on the main thread. */
 void host_benchmark_menu_status(const char *message) {
-    NSString *status = message ? @(message) : nil;
+    NSString *status = message ? host_text(message) : nil;
     host_main_async(^{ delivery_status = status; });
 }
 

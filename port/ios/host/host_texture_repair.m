@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 #include <sys/stat.h>
 #include <pthread/qos.h>
+#import "host_text.h"
 #import "host_texture_repair.h"
 #import "host_texture_upscale.h"
 #import "host_astc_store.h"
@@ -173,7 +174,7 @@ static void process_map(NSString *path, double budget) {
 }
 
 /* ---------- scheduling */
-static int collect(void *context, const char *path) { [(__bridge NSMutableArray *)context addObject:@(path)]; return 1; }
+static int collect(void *context, const char *path) { [(__bridge NSMutableArray *)context addObject:host_text(path)]; return 1; }
 
 static void background_pass(void) {
     @autoreleasepool {
@@ -255,7 +256,7 @@ void host_texture_repair_map_will_load(const char *name) {
     /* (a measured run's load does no repair, and does not wait on the worker) */
     if (!enabled_now && host_texture_measured_run()) return;
     unsigned serial = atomic_fetch_add(&load_serial, 1) + 1;
-    NSString *requested = @(name);
+    NSString *requested = host_text(name);
     atomic_store(&playing, false);
     /* The level's own map first, held to the budget: the loading screen is already up, and nothing new may wait on it.
        A background pass in the way stops at its next texture; it goes on when the menus open or the game pauses. */

@@ -1,7 +1,7 @@
 /* Serves the Apple TV import's upload page (host/host_tv_upload.m) on this machine for tools/test_tv_upload.py:
    tv_upload_probe FOLDER. Prints the port, then answers one line for each line read: "code" the code on the TV,
-   "status" the status as "STATE MESSAGE", "import NAME" sets the status an import of that file does, "fail" ends the
-   import as a failed one does. */
+   "status" the status as "STATE MESSAGE", "import NAME" sets the status an import of that file does, "say TEXT"
+   ends the import with that message, "fail" as a failed one does. */
 #import "../host/host_tv_upload.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -26,7 +26,8 @@ int main(int argc,char **argv) { @autoreleasepool {
     while(fgets(line,sizeof(line),stdin)) {
         struct host_tv_status status;
         line[strcspn(line,"\n")]=0;
-        if(!strncmp(line,"import ",7))host_tv_status_set(import_extracting,1,2,[NSString stringWithFormat:@"Importing %s",line+7]);
+        if(!strncmp(line,"import ",7))host_tv_status_importing(line+7,1,2);
+        else if(!strncmp(line,"say ",4))host_tv_status_set(import_failed,0,0,@(line+4));
         else if(!strcmp(line,"fail"))host_tv_status_set(import_failed,0,0,@"Failed.");
         if(!strcmp(line,"code"))printf("%s\n",host_tv_upload_code().UTF8String);
         else {NSString *message=host_tv_status(&status);printf("%d %s\n",status.state,message.UTF8String);}

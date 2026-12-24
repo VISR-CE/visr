@@ -1,4 +1,5 @@
 /* Apache-2.0. Hashing stays on utility workers and outside frame hooks. */
+#import "host_text.h"
 #import "host_map_identity.h"
 #import <CommonCrypto/CommonDigest.h>
 #include <stdatomic.h>
@@ -92,7 +93,7 @@ void host_map_identity_init(void) {
 }
 NSDictionary *host_map_identity_lookup(const char *name) {
     if(!name || !*name || !atomic_load_explicit(&ready,memory_order_acquire))return nil;
-    NSString *path=map_path(@(name));if(![path.pathExtension isEqual:@"map"])return nil;
+    NSString *path=map_path(host_text(name));if(![path.pathExtension isEqual:@"map"])return nil;
     NSString *stamp=signature(path);
     [cache_lock lock];NSDictionary *identity=map_cache[path];
     if(!stamp || ![identity[@"signature"] isEqual:stamp])identity=nil;
@@ -103,7 +104,7 @@ NSDictionary *host_map_identity_lookup(const char *name) {
 }
 NSDictionary *host_map_identity_resolve(const char *name) {
     if(!name || !*name || !atomic_load_explicit(&ready,memory_order_acquire))return nil;
-    NSString *path=map_path(@(name));if(![path.pathExtension isEqual:@"map"])return nil;
+    NSString *path=map_path(host_text(name));if(![path.pathExtension isEqual:@"map"])return nil;
     if(dispatch_get_specific(&priority_key))hash_map(path);
     else dispatch_sync(priority_worker,^{@autoreleasepool{hash_map(path);}});
     return host_map_identity_lookup(name);
