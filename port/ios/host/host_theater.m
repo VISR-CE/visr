@@ -25,6 +25,7 @@ to read the eyes' poses and presents it full view. */
 #include "host.h"
 #include "ios_host.h"
 #include "host_main_thread.h"
+#include "host_game_thread.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,12 +89,22 @@ static void frame_repeat_apply(void);
 not the predicted optimal input time, so a frame opened late shows in the lead */
 static CFTimeInterval open_input;
 
-/* forgets the open frame without ending it: the space closed under it */
-static void frame_drop(void)
+/* forgets the open frame, ending its submission first when asked */
+static void frame_forget(int end)
 {
+	if (open_frame && end)
+		cp_frame_end_submission(open_frame);
 	open_frame = NULL;
 	open_count = 0;
 	host_main_frame_open(0);
+}
+
+/* The space closed under the open frame. With the game thread the frame's submission is ended (a submission that
+was started gets its end); with the game on main the frame is forgotten without one, as it always was, until a
+headset run with debug.game_thread off has shown the end is safe there too. */
+static void frame_drop(void)
+{
+	frame_forget(host_game_thread_enabled());
 }
 
 /* the layer's nearest allowed near plane (Theater.swift), 0 until it says */
@@ -1093,9 +1104,7 @@ int host_theater_frame_repeat(void)
 
 void host_theater_frame_end(void)
 {
-	if (open_frame)
-		cp_frame_end_submission(open_frame);
-	frame_drop();
+	frame_forget(1);
 }
 
 void host_theater_frame_end_empty(id<MTLCommandQueue> queue, size_t first)
