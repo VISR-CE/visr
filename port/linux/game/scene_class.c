@@ -74,15 +74,25 @@ void host_stereo_cadence_workload(int variable);
 /* half a second of game time */
 #define SCENE_CUTSCENE_HOLD_TICKS 15
 
+/* the loaded level's map name as it was loaded ("levels\\a10\\a10"), "" before a map and in the main menu's.
+main_get_map_name is the last solo map chosen on this device, which a network game's load of a campaign level (co-op,
+network_test) never sets: it only stands in while a map is still loading */
+const char *halo_level_name(void)
+{
+	const char *name;
+
+	if (!global_scenario || global_scenario->type == _scenario_type_main_menu)
+		return "";
+	name = game_loaded_map_name();
+	if (!*name)
+		name = global_scenario->type == _scenario_type_multiplayer ? main_get_multiplayer_map_name() : main_get_map_name();
+	return name ? name : "";
+}
+
 /* the map's name without its folders ("levels\\a10\\a10": "a10"), "" before a map */
 static void scene_level(char *level, size_t size)
 {
-	/* (the menu's own map: main_get_map_name still names the level before it) */
-	/* (the loaded map's own name: main_get_map_name is the last queued solo map, stale in a launch that
-	loads its map another way, such as a benchmark) */
-	const char *loaded = game_loaded_map_name();
-	const char *name = !global_scenario ? NULL : global_scenario->type == _scenario_type_main_menu ? "ui" :
-		*loaded ? loaded : global_scenario->type == _scenario_type_multiplayer ? main_get_multiplayer_map_name() : main_get_map_name();
+	const char *name = global_scenario && global_scenario->type == _scenario_type_main_menu ? "ui" : halo_level_name();
 	const char *cursor;
 
 	for (cursor = name; cursor && *cursor; cursor++)

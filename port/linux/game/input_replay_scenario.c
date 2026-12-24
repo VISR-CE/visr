@@ -25,6 +25,7 @@ recording skipped it.
 #include "objects/objects.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
+#include "../src/halo_stereo.h"
 
 void platform_log(const char *format, ...);
 
@@ -40,7 +41,7 @@ name without its folders, the difficulty (0 easy to 3 impossible), how many play
 game's random seed */
 void input_replay_level(char *map, unsigned int size, long *difficulty, long *players, unsigned long *seed)
 {
-	const char *name = main_get_map_name();
+	const char *name = halo_level_name();
 	const char *cursor;
 	unsigned int index = 0;
 

@@ -613,6 +613,8 @@ int halo_level_start_campaign(void);
 /* changes each time a different level begins: the main menu, a game, the
 next campaign level; not a checkpoint's revert (cinematic_screen.c) */
 unsigned long halo_level_serial(void);
+/* the loaded level's map name, however it was loaded; "" before a map and in the main menu (scene_class.c) */
+const char *halo_level_name(void);
 /* The film's and the 3D TV's one mapping (stereo.c has the math): from
 the depth share (infinity's parallax as a share of the viewer's eye
 separation), the convergence (meters ahead of the camera on the screen's

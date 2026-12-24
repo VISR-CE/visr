@@ -244,12 +244,8 @@ unsigned long halo_level_serial(void)
 	static char last_name[64];
 	static unsigned long serial;
 	int type = global_scenario ? global_scenario->type : -1;
-	/* (the menu's own map: main_get_map_name still names the level before it) */
-	const char *name = !global_scenario || type == _scenario_type_main_menu ? "" :
-		type == _scenario_type_multiplayer ? main_get_multiplayer_map_name() : main_get_map_name();
+	const char *name = halo_level_name();
 
-	if (!name)
-		name = "";
 	if (type != last_type || strncmp(name, last_name, sizeof(last_name) - 1)) {
 		serial++;
 		last_type = type;
