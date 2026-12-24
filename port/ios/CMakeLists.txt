@@ -108,7 +108,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "tvOS")
     # tools/ios_build.py --render-height N overrides every profile (0 = the profile's).
     set(HALO_RENDER_HEIGHT 0 CACHE STRING "Internal render height (display.render_height); 0 leaves it to the device profile")
     # Brand assets (layered icon, top shelf) made from the iOS AppIcon artwork.
-    set(HALO_PLATFORM_SOURCES Assets-tvOS.xcassets host/host_tv.m host/host_tv_import.m host/host_upscale_tick.m
+    set(HALO_PLATFORM_SOURCES Assets-tvOS.xcassets host/host_tv.m host/host_tv_import.m host/host_tv_upload.m host/host_upscale_tick.m
         host/host_defaults_backup.m "${ROOT}/port/runtime/defaults_backup.c")
     set(HALO_INFO_PLIST Info-tvOS.plist)
     set(HALO_DEVICE_FAMILY 3)
