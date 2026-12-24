@@ -7365,7 +7365,7 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 				if (!full)
 				{
 					platform_log("Metal: the visibility ring is full of tests still on the GPU; a test's pass is not counted");
-					GPU_VALIDATION_REPORT(GPU_VALIDATION_VISIBILITY_LAPPED, 0, "Metal: the visibility ring is full of tests "
+					GPU_VALIDATION_REPORT(GPU_VALIDATION_VISIBILITY_FULL, 0, "Metal: the visibility ring is full of tests "
 						"still on the GPU");
 					full = 1;
 				}
