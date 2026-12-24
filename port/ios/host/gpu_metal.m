@@ -8393,6 +8393,8 @@ static void frame_log_start(void)
 	{
 		NSDateFormatter *format = [[NSDateFormatter alloc] init];
 
+		/* (the player's region would write its own calendar and digits) */
+		format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
 		format.dateFormat = @"yyyy-MM-dd'T'HH:mm:ssZ";
 		fprintf(frame_log.file, "session start=%s build=%s version=%s\n",
 			[format stringFromDate:NSDate.date].UTF8String,
