@@ -16,6 +16,7 @@ reported as inserted, so the game runs with no input devices.
 
 #include "platform.h"
 #include "port_config.h"
+#include "halo_save_folder.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,16 +102,79 @@ static BOOL save_read_name(const char *directory, WCHAR *name, unsigned long nam
 	return success;
 }
 
+static void delete_tree(const char *xbox_directory);
+
+/* the file's every byte read, and zero */
+static BOOL save_file_is_blank(const char *path)
+{
+	unsigned char bytes[16 * 1024];
+	HANDLE file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+	DWORD read = 0, index;
+	BOOL blank;
+
+	if (file == INVALID_HANDLE_VALUE)
+		return FALSE;
+	while ((blank = ReadFile(file, bytes, sizeof(bytes), &read, NULL)) && read)
+	{
+		for (index = 0; index < read && !bytes[index]; index++)
+			;
+		if (index < read)
+		{
+			blank = FALSE;
+			break;
+		}
+	}
+	CloseHandle(file);
+	return blank;
+}
+
+int halo_save_folder_holds_nothing(const char *directory)
+{
+	char path[MAX_PATH * 2];
+	WIN32_FIND_DATAA data;
+	HANDLE find;
+	BOOL nothing = TRUE;
+
+	if (snprintf(path, sizeof(path), "%s*", directory) >= (int)sizeof(path))
+		return FALSE;
+	find = FindFirstFileA(path, &data);
+	/* (opened, with no file at all in it) */
+	if (find == INVALID_HANDLE_VALUE)
+		return GetLastError() == ERROR_FILE_NOT_FOUND;
+	do
+	{
+		if (data.cFileName[0] == '.' || !_stricmp(data.cFileName, SAVE_META_FILE))
+			continue;
+		nothing = !_stricmp(data.cFileName, "savegame.bin") &&
+			snprintf(path, sizeof(path), "%s%s", directory, data.cFileName) < (int)sizeof(path) &&
+			save_file_is_blank(path);
+	} while (nothing && FindNextFileA(find, &data));
+	CloseHandle(find);
+	return nothing;
+}
+
+static BOOL save_write_name(const char *directory, LPCWSTR name)
+{
+	char meta_path[MAX_PATH + 32];
+	DWORD size = (DWORD)(wcslen(name) * sizeof(WCHAR)), written = 0;
+	HANDLE file;
+	BOOL success;
+
+	snprintf(meta_path, sizeof(meta_path), "%s" SAVE_META_FILE, directory);
+	file = CreateFileA(meta_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return FALSE;
+	success = WriteFile(file, name, size, &written, NULL) && written == size;
+	return CloseHandle(file) && success;
+}
+
 DWORD WINAPI XCreateSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name, DWORD creation_disposition,
 	DWORD create_flags, LPSTR path_buffer, UINT buffer_size)
 {
 	char directory[MAX_PATH];
 	char data_directory[MAX_PATH];
-	char meta_path[MAX_PATH + 32];
 	unsigned long root_length = (unsigned long)strlen(root_path_name);
 	DWORD attributes;
-	HANDLE file;
-	DWORD written;
 
 	(void)create_flags;
 	save_directory_for(root_path_name, save_game_name, directory, sizeof(directory));
@@ -118,7 +182,14 @@ DWORD WINAPI XCreateSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name, DWOR
 	if (attributes != (DWORD)-1)
 	{
 		if (creation_disposition == CREATE_NEW)
-			return ERROR_ALREADY_EXISTS;
+		{
+			/* a folder that holds nothing (its name may be missing too, so that no listing shows it) does not keep
+			the player from the name */
+			if (!halo_save_folder_holds_nothing(directory))
+				return ERROR_ALREADY_EXISTS;
+			if (!save_write_name(directory, save_game_name))
+				return ERROR_DISK_FULL;
+		}
 	}
 	else
 	{
@@ -130,12 +201,12 @@ DWORD WINAPI XCreateSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name, DWOR
 		CreateDirectoryA(data_directory, NULL);
 		if (!CreateDirectoryA(directory, NULL))
 			return GetLastError();
-		snprintf(meta_path, sizeof(meta_path), "%s" SAVE_META_FILE, directory);
-		file = CreateFileA(meta_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
-		if (file == INVALID_HANDLE_VALUE)
-			return GetLastError();
-		WriteFile(file, save_game_name, (DWORD)(wcslen(save_game_name) * sizeof(WCHAR)), &written, NULL);
-		CloseHandle(file);
+		/* (a folder without its name is never listed: not left behind) */
+		if (!save_write_name(directory, save_game_name))
+		{
+			delete_tree(directory);
+			return ERROR_DISK_FULL;
+		}
 	}
 	if (path_buffer && buffer_size)
 	{
@@ -146,21 +217,38 @@ DWORD WINAPI XCreateSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name, DWOR
 	return ERROR_SUCCESS;
 }
 
+/* when a file of a saved game's folder goes: the profile's or the game type's own after the rest, and the folder's
+name last. An app that ends in between leaves a profile that is still listed, to delete again, or a folder that holds
+nothing (halo_save_folder_holds_nothing), and not one that is in no list and holds a saved game. */
+enum { SAVE_DELETE_PASSES = 3 };
+
+static int save_delete_pass(const char *name)
+{
+	if (!_stricmp(name, SAVE_META_FILE))
+		return 2;
+	return !_stricmp(name, "blam.sav") || !_stricmp(name, "blam.lst");
+}
+
 static void delete_tree(const char *xbox_directory)
 {
 	char pattern[MAX_PATH + 4];
 	WIN32_FIND_DATAA data;
 	HANDLE find;
+	int pass;
 
 	snprintf(pattern, sizeof(pattern), "%s*", xbox_directory);
-	find = FindFirstFileA(pattern, &data);
-	if (find != INVALID_HANDLE_VALUE)
+	for (pass = 0; pass < SAVE_DELETE_PASSES; pass++)
 	{
+		find = FindFirstFileA(pattern, &data);
+		if (find == INVALID_HANDLE_VALUE)
+			break;
 		do
 		{
 			char child[MAX_PATH * 2];
 			int directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 
+			if (save_delete_pass(data.cFileName) != pass)
+				continue;
 			/* (a path that does not fit is left) */
 			if (snprintf(child, sizeof(child), "%s%s%s", xbox_directory, data.cFileName, directory ? "\\" : "") >=
 				(int)sizeof(child))

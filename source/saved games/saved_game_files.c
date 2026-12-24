@@ -323,6 +323,7 @@ symbols in this file:
 #include "saved games/playlist_profile.h"
 #include "text/text_group.h"
 #include "tag_files/tag_groups.h"
+#include "halo_save_folder.h" /* port */
 #include "saved_game_persist.h" /* port: the one writer of a profile's or a game type's file */
 /* the saved game file checksum is an XDK content signature, and enumerated
    saved game metadata is created/deleted through the XDK save game API. */
@@ -436,8 +437,6 @@ typedef char verify_saved_game_files_globals_size[
 /* ---------- prototypes */
 
 /* port */
-static boolean saved_game_folder_holds_only_metadata(
-	const char *directory);
 static long create_enumerated_saved_game_file_locked(
 	word saved_game_file_type,
 	short local_player_index,
@@ -1042,42 +1041,6 @@ boolean saved_game_file_open(
 		file_open(saved_game_file, FLAG(_permission_read_bit)|FLAG(_permission_write_bit));
 
 	return success;
-}
-
-/* port: whether a saved game folder holds nothing but the metadata file XCreateSaveGame writes into a new one
-(the folder's name). Such a folder is what an app ended while it made or renamed a profile leaves. A folder with
-anything else in it (a campaign's saved game above all) is never this; a hidden file (a desktop build's temporary
-file left by a write the app ended, or the system's own) is not a saved game's file. */
-static boolean saved_game_folder_holds_only_metadata(
-	const char *directory)
-{
-	char pattern[MAXIMUM_FILENAME_LENGTH+1];
-	WIN32_FIND_DATAA data;
-	HANDLE find;
-	boolean only_metadata = TRUE;
-
-	if (_snprintf(pattern, MAXIMUM_FILENAME_LENGTH, "%s*", directory) <= 0)
-	{
-		return FALSE;
-	}
-	pattern[MAXIMUM_FILENAME_LENGTH] = 0;
-	find = FindFirstFileA(pattern, &data);
-	if (find == INVALID_HANDLE_VALUE)
-	{
-		/* (a folder that cannot be listed is left alone) */
-		return FALSE;
-	}
-	do
-	{
-		if (data.cFileName[0] != '.' && _stricmp(data.cFileName, "SaveMeta.xbx"))
-		{
-			only_metadata = FALSE;
-		}
-	}
-	while (only_metadata && FindNextFileA(find, &data));
-	CloseHandle(find); /* (a find handle is closed as any other, as XDeleteSaveGame closes its own) */
-
-	return only_metadata;
 }
 
 /* port: see saved_game_files.h. The game wrote the block into the open file at offset 0, which an app ended
@@ -1996,14 +1959,13 @@ static void enumerate_memory_units(
 										_error_silent,
 										wide_to_ascii(message, (char *)message, sizeof(message)));
 									file.type = NONE;
-									/* port: a folder that holds nothing at all but its metadata file is what an app
-									ended while it made or renamed a profile leaves (the folder and its name, before
-									the first file arrives whole): it is never listed, and its name stays taken. It is
-									removed once the search is over. A folder with any other file in it, a campaign's
-									saved game above all, is left as it is. Nothing makes a folder here while this
+									/* port: a folder that holds nothing of the player's (halo_save_folder.h) is what an
+									app ended while it made, renamed or deleted a profile leaves: it is never listed,
+									and its name stays taken. It is removed once the search is over. A folder with
+									any other file in it, a campaign's saved game above all, is left as it is. Nothing makes a folder here while this
 									runs: a rename on a write thread and a new profile both hold this mutex. */
 									if (number_of_empty_saves < MAXIMUM_EMPTY_SAVES_RECLAIMED &&
-										saved_game_folder_holds_only_metadata(find_data.szSaveGameDirectory))
+										halo_save_folder_holds_nothing(find_data.szSaveGameDirectory))
 									{
 										ustrncpy(empty_save_names[number_of_empty_saves], find_data.szSaveGameName, MAX_GAMENAME-1);
 										empty_save_names[number_of_empty_saves][MAX_GAMENAME-1] = 0;

@@ -53,6 +53,13 @@ typedef unsigned short word;
 #define ustrcmp wcscmp
 #define ustrlen wcslen
 typedef void *HANDLE;
+typedef boolean BOOL;
+typedef unsigned int DWORD;
+#define MAX_PATH 260
+#define GENERIC_READ 1
+#define OPEN_EXISTING 3
+#define ERROR_FILE_NOT_FOUND 2
+#define SAVE_META_FILE "SaveMeta.xbx"
 enum
 {
 	SAVED_GAME_FILE_BLOCK_SIZE = 512,
@@ -680,8 +687,37 @@ static HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *data)
 	return &file_search;
 }
 
+/* (a folder that is there lists "." at least, so a search that fails here is an error) */
+static DWORD GetLastError(void)
+{
+	return 5;
+}
+
+/* (a file opened to be read, by the look into a folder: its descriptor and one) */
+static HANDLE CreateFileA(const char *xbox_path, int access, int share, void *security, int disposition, int flags, void *template_file)
+{
+	char path[1024];
+	int file;
+
+	(void)access; (void)share; (void)security; (void)disposition; (void)flags; (void)template_file;
+	host_path_of(xbox_path, path, sizeof(path));
+	file = open(path, O_RDONLY);
+	return file < 0 ? INVALID_HANDLE_VALUE : (HANDLE)(intptr_t)(file + 1);
+}
+
+static BOOL ReadFile(HANDLE handle, void *data, DWORD size, DWORD *size_read, void *overlapped)
+{
+	ssize_t count = read((int)(intptr_t)handle - 1, data, size);
+
+	(void)overlapped;
+	*size_read = count < 0 ? 0 : (DWORD)count;
+	return count >= 0;
+}
+
 static boolean CloseHandle(HANDLE handle)
 {
+	if (handle != (HANDLE)&file_search)
+		return close((int)(intptr_t)handle - 1) == 0;
 	return closedir(((struct save_search *)handle)->folder) == 0;
 }
 
@@ -757,7 +793,7 @@ long create_enumerated_saved_game_file_with_block(word saved_game_file_type, sho
 	const void *first_block);
 boolean synchronize_metadata_display_name_with_profile_name(long profile_index, wchar_t *game_display_name);
 boolean saved_game_persist_copy_file(const char *from_path, const char *to_path);
-static boolean saved_game_folder_holds_only_metadata(const char *directory);
+int halo_save_folder_holds_nothing(const char *directory);
 static long create_enumerated_saved_game_file_locked(word saved_game_file_type, short local_player_index, wchar_t *display_name,
 	const void *first_block);
 static void enumerate_memory_units(void);

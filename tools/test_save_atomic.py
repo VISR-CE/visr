@@ -48,8 +48,9 @@ RENAMES = {
 }
 PRODUCTION = (
     ("port/linux/game/saved_game_persist.c", ("saved_game_persist_replace_file", "saved_game_persist_copy_file")),
+    ("port/linux/src/xbox_xapi.c", ("save_file_is_blank", "halo_save_folder_holds_nothing")),
     (f"{SAVED_GAMES}/saved_game_files.c", (
-        "saved_game_folder_holds_only_metadata", "saved_game_file_write_block",
+        "saved_game_file_write_block",
         "synchronize_metadata_display_name_with_profile_name", "create_enumerated_saved_game_file",
         "create_enumerated_saved_game_file_with_block", "create_enumerated_saved_game_file_locked", "enumerate_memory_units")),
     (f"{SAVED_GAMES}/player_profile.c", ("player_profile_new", "player_profile_write_thread_proc",
@@ -309,6 +310,32 @@ def test_a_listing_removes_a_saved_game_folder_that_holds_only_its_name(probe, t
     assert [state(probe, folder, *RUNS[name][::2]) for name in ("profile", "gametype")] == before
     # the name is free again
     assert fields(run(probe, folder, "new_profile"))["result"] != "-1"
+
+
+@pytest.mark.parametrize("size", [0, 5, 16 * 1024, 16 * 1024 * 3 + 7])
+def test_a_listing_removes_a_new_profiles_folder_that_got_no_further_than_its_blank_saved_game(probe, tmp_path, size):
+    """A new profile's folder gets its saved game file, of zeros, before the profile's own: an app ended between the
+    two leaves both, and nothing of the player's."""
+    folder = fresh(probe, tmp_path / "blank")
+    half = folder / "u/UDATA/another"
+    half.mkdir()
+    (half / "SaveMeta.xbx").write_bytes(b"another")
+    (half / "savegame.bin").write_bytes(bytes(size))
+    assert fields(run(probe, folder, "list"))["result"] == "2" and not half.exists()
+    assert fields(run(probe, folder, "new_profile"))["result"] != "-1"
+
+
+@pytest.mark.parametrize("at", [0, 16 * 1024, 16 * 1024 * 3 + 6])
+def test_one_byte_of_a_saved_game_keeps_its_folder(probe, tmp_path, at):
+    folder = fresh(probe, tmp_path / "one-byte")
+    half = folder / "u/UDATA/half"
+    half.mkdir()
+    (half / "SaveMeta.xbx").write_bytes(b"half")
+    saved_game = bytearray(16 * 1024 * 3 + 7)
+    saved_game[at] = 1
+    (half / "savegame.bin").write_bytes(saved_game)
+    assert fields(run(probe, folder, "list"))["deletes"] == "0"
+    assert (half / "savegame.bin").read_bytes() == saved_game and (half / "SaveMeta.xbx").exists()
 
 
 @pytest.mark.parametrize("left", ["savegame.bin", "notes.txt", "SAVEGAME.BIN"])

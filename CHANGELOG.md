@@ -44,6 +44,7 @@
 
 ### fix
 
+- **saves**: free the name of a profile or game type whose making, renaming or deleting was cut short — a folder that certainly holds nothing of the player's (its name, hidden files, a blank `savegame.bin`) is removed at the next listing or taken over by the new one, and a delete takes the profile's own file after its saved game, so what is left can still be deleted
 - **ai**: keep the game going when a script or a full level asks a swarm for something only a single character can do — infection forms share one actor that has no unit of its own, and seven places (command lists, charging, entering a vehicle, following, spawning from a unit, joining a swarm when the swarm components are used up, and a gunner's burst at a point) halted on it; each now leaves the swarm as it was, and a swarm ignores `ai_allow_charge` off
 - **devices**: load a map with more ungrouped devices than the device groups hold — every machine, control and light fixture without a scenario power or position group takes a group of its own from a table of 1,024, and the device after the last free one halted the game with "no more free device groups"; such a device now has no group and keeps the power and position its placement starts it with
 - **damage**: let a shot hit a vehicle that is attached as deep as the damaged-object list is long — `object_cause_damage` asserted in its loop over the vehicle's riders that the list had room, though the loop adds nothing to it, so a full list (the vehicle and 15 parents) halted the game
