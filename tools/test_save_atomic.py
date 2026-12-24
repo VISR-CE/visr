@@ -15,6 +15,7 @@ SAVE_ATOMIC_SOURCE_ROOT points the same probe at another checkout (the build bef
 import os
 import re
 from pathlib import Path
+import struct
 import subprocess
 import sys
 
@@ -54,7 +55,8 @@ PRODUCTION = (
     (f"{SAVED_GAMES}/player_profile.c", ("player_profile_new", "player_profile_write_thread_proc",
                                          "player_profile_create_default_profiles_on_disk", "player_profile_write")),
     (f"{SAVED_GAMES}/playlist_profile.c", ("playlist_profile_new", "playlist_profile_write_thread_proc",
-                                           "playlist_profile_write")),
+                                           "playlist_profile_write", "playlist_profile_options_to_block",
+                                           "playlist_profile_options_keep_newer")),
 )
 # The functions under source/saved games (and the desktop's persist file) that may write a file themselves, and why.
 # Everything else there goes through the one writer (test_no_other_function_writes_a_file_itself).
@@ -96,6 +98,13 @@ def production_functions(source_root=SOURCE_ROOT):
     return "\n".join(found)
 
 
+def options_layout(source_root=SOURCE_ROOT):
+    """Where a game type's options are in its file, and the version this build writes."""
+    text = (source_root / SAVED_GAMES / "playlist_profile.c").read_text(encoding="latin-1")
+    return {f"OPTIONS_{name}": int(re.search(rf"PLAYLIST_PROFILE_OPTIONS_{name} = (\w+)", text).group(1), 0)
+            for name in ("OFFSET", "MAGIC", "VERSION")}
+
+
 def build_probe(folder, functions, host_writer=True, source_root=SOURCE_ROOT):
     """`host_writer` False is a build without the host (the desktop builds), where the file is written in place."""
     writer = source_root / "port/runtime/save_writer.c"
@@ -106,7 +115,8 @@ def build_probe(folder, functions, host_writer=True, source_root=SOURCE_ROOT):
     assert cc.available(), "clang is required for the save-file regression"
     return cc.build([source, *([writer] if host_writer else [])], output=folder / "probe", std="gnu11",
                     includes=[source_root / "port/runtime"],
-                    defines=["HALO_IOS=1", "SAVE_ATOMIC_HOST_WRITER=1"] if host_writer else [],
+                    defines=[*(["HALO_IOS=1", "SAVE_ATOMIC_HOST_WRITER=1"] if host_writer else []),
+                             *(f"{name}={value:#x}" for name, value in options_layout(source_root).items())],
                     # (format: the game's long is 32 bits, and it prints one with %d and a message as a format;
                     # undefined-internal: a function an older checkout does not have)
                     relaxed=["format", "format-security", "undefined-internal", "unused-function", "unused-parameter",
@@ -493,3 +503,26 @@ def test_the_aside_scan_catches_a_literal():
     path = f"{SAVED_GAMES}/game_state_xbox.c"
     text = (ROOT / path).read_text(encoding="latin-1") + '\nstatic const char *probe_suffix = ".old";\n'
     assert path in aside_literals(texts={path: text})
+
+
+@pytest.mark.parametrize("newer", [True, False])
+@pytest.mark.parametrize("name, after", [("gametype", GAME_TYPE), ("rename_gametype", RENAMES["rename_gametype"][1])])
+def test_a_save_keeps_a_newer_builds_options(probe, tmp_path, name, after, newer):
+    """Bug class: an older build rewrites a newer build's data. A game type whose options are of a later version keeps
+    them byte for byte, whatever that version put there, while the game type itself is saved; options this build
+    understands are written as ever."""
+    run(probe, tmp_path, "setup")
+    layout = options_layout()
+    offset, version = layout["OPTIONS_OFFSET"], layout["OPTIONS_VERSION"] + newer
+    path = tmp_path / GAME_TYPE
+    block = bytearray(path.read_bytes())
+    region = struct.pack("<IHH", layout["OPTIONS_MAGIC"], version, 60)
+    region += bytes((7 * index) % 251 for index in range(len(block) - offset - len(region)))
+    block[offset:] = region
+    path.write_bytes(block)
+    run(probe, tmp_path, name)
+    saved = (tmp_path / after).read_bytes()
+    assert saved[:offset] != bytes(block[:offset]) and len(saved) == len(block)
+    assert (saved[offset:] == region) == newer
+    if not newer:
+        assert struct.unpack_from("<IHH", saved, offset)[:2] == (layout["OPTIONS_MAGIC"], version)

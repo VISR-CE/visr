@@ -184,6 +184,9 @@ static boolean playlist_profile_read_block(
 static boolean playlist_profile_options_from_block(
 	byte const *block,
 	struct game_variant_options *options);
+static boolean playlist_profile_options_keep_newer(
+	byte *block,
+	byte const *old_block);
 static void playlist_profile_options_to_block(
 	byte *block,
 	struct game_variant_options const *options);
@@ -722,6 +725,8 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 {
 	struct playlist_profile_write_request *request = input;
 	byte block[SAVED_GAME_FILE_BLOCK_SIZE];
+	byte old_block[SAVED_GAME_FILE_BLOCK_SIZE];
+	struct file_reference file;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\saved games\\playlist_profile.c",
@@ -753,6 +758,16 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 				sizeof(struct game_variant),
 				(struct _XCALCSIG_SIGNATURE *)(block + sizeof(struct game_variant)));
 			playlist_profile_options_to_block(block, &playlist_profile_write_options);
+			/* port: a newer build's options stay in the file as they are */
+			if (saved_game_file_open(&file, playlist_profile_index))
+			{
+				if (file_read(&file, SAVED_GAME_FILE_BLOCK_SIZE, old_block) &&
+					playlist_profile_options_keep_newer(block, old_block))
+				{
+					error(_error_silent, "this game type's options are a newer build's: kept as they are, not saved from here");
+				}
+				saved_game_file_close(&file, playlist_profile_index);
+			}
 
 			if (!saved_game_file_write_block(playlist_profile_index, block))
 			{
@@ -916,6 +931,23 @@ static void playlist_profile_options_to_block(
 	csmemcpy(data, &header, sizeof(header));
 	csmemcpy(data + sizeof(header), options, sizeof(*options));
 	saved_game_file_generate_checksum(data, size, (XCALCSIG_SIGNATURE *)(data + size));
+}
+
+/* Options of a later version than this build writes: it reads them as the defaults, so writing what it has would
+reset them on every device the game type reaches. The old block's options region is kept byte for byte instead, as
+the profile's input settings are (player_input_block_merge), whatever that version signs or adds. TRUE when it was. */
+static boolean playlist_profile_options_keep_newer(
+	byte *block,
+	byte const *old_block)
+{
+	struct playlist_profile_options_header header;
+
+	csmemcpy(&header, old_block + PLAYLIST_PROFILE_OPTIONS_OFFSET, sizeof(header));
+	if (header.magic != PLAYLIST_PROFILE_OPTIONS_MAGIC || header.version <= PLAYLIST_PROFILE_OPTIONS_VERSION)
+		return FALSE;
+	csmemcpy(block + PLAYLIST_PROFILE_OPTIONS_OFFSET, old_block + PLAYLIST_PROFILE_OPTIONS_OFFSET,
+		SAVED_GAME_FILE_BLOCK_SIZE - PLAYLIST_PROFILE_OPTIONS_OFFSET);
+	return TRUE;
 }
 
 typedef char verify_playlist_profile_options_fit[

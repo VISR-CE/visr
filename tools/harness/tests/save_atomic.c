@@ -119,7 +119,13 @@ struct game_variant
 	byte rules[22];
 };
 #define PLAYLIST_PROFILE_CHECKSUM_DATA_SIZE ((word)sizeof(struct game_variant))
+/* (the options' fields are not read here: only where they go in the block, and what stays there) */
 struct game_variant_options { int unused; };
+struct playlist_profile_options_header { uint32_t magic; word version, size; };
+enum { PLAYLIST_PROFILE_OPTIONS_OFFSET = OPTIONS_OFFSET, PLAYLIST_PROFILE_OPTIONS_MAGIC = OPTIONS_MAGIC,
+	PLAYLIST_PROFILE_OPTIONS_VERSION = OPTIONS_VERSION };
+static void playlist_profile_options_to_block(byte *block, const struct game_variant_options *options);
+static boolean playlist_profile_options_keep_newer(byte *block, const byte *old_block);
 struct playlist_profile_write_request { long playlist_profile_index; struct game_variant variant; };
 static struct game_variant_options playlist_profile_write_options;
 
@@ -411,7 +417,6 @@ static void display_error_deferred(short code, short controller, boolean a, bool
 static void game_state_create_persistent_storage(const char *directory) { (void)directory; }
 static const char *game_state_get_persistent_storage_filename(void) { return "savegame.bin"; }
 static void game_engine_variant_cleanup(struct game_variant *variant) { (void)variant; }
-static void playlist_profile_options_to_block(byte *block, const struct game_variant_options *options) { (void)block; (void)options; }
 static void saved_game_persist_write_pending(boolean began) { pending += began ? 1 : -1; }
 static long count_enumerated_profiles_in_mapfile(word memory_unit) { (void)memory_unit; return entry_count; }
 static short enumerate_default_profiles(void) { return 0; }
