@@ -3,7 +3,8 @@
 Each probe compiles the game's own functions with assertions that end the program:
 
 - a sound a script plays on a dead unit, which does not speak it;
-- a glow whose markers are in one place, and a particle's time at the end of its glow.
+- a glow whose markers are in one place, and a particle's time at the end of its glow;
+- a swarm that became active with the swarm components used up, so some of its units have none.
 """
 from __future__ import annotations
 
@@ -228,3 +229,110 @@ def test_a_glow_particle_always_has_a_place():
     run_probe(GLOW_PROBE.replace("PRODUCTION", functions(
         GLOW, "nonuniform_cubic_spline", "nonuniform_cubic_spline_vector3d", "glow_particle_marker_pair",
         "get_particle_world_position", "glow_time_wrap_up")))
+
+
+ACTORS = "source/ai/actors.c"
+PERCEPTION = "source/ai/actor_perception.c"
+
+SWARM = r"""
+#define FLT_MAX 3.402823466e+38F
+enum { UNITS = 6, MAXIMUM_NUMBER_OF_UNITS_PER_SWARM = 16, MAXIMUM_NUMBER_OF_ACTIVE_SWARMS = 32,
+	_error_silent = 0, _swarm_component_attached_to_unit_bit = 1 };
+struct unit_datum { struct { long swarm_actor_index, swarm_next_unit_index, swarm_prev_unit_index; } unit; };
+struct actor_position_data { real_point3d body_position; long unit; };
+struct actor_datum { struct { boolean swarm; long swarm_cache_index, swarm_unit_index; short swarm_unit_count; boolean erase_next_tick; } meta;
+	struct { struct actor_position_data position; } input; };
+struct swarm_datum { long actor_index; short unit_count; long unit_indices[16], component_indices[16]; };
+struct swarm_component_datum { unsigned flags; real_point3d position; };
+static struct unit_datum units[UNITS];
+static struct actor_datum actor_;
+static struct swarm_datum swarm_;
+static struct swarm_component_datum components[UNITS];
+static int swarm_data, swarm_component_data, free_components, next_component;
+static int MAXIMUM_SWARM_COMPONENTS;
+static struct unit_datum *unit_get(long i) { check(i >= 0 && i < UNITS, "a unit", (int)i); return &units[i]; }
+static struct actor_datum *actor_get(long i) { (void)i; return &actor_; }
+static struct swarm_datum *swarm_get(long i) { check(i == 0, "a swarm", (int)i); return &swarm_; }
+static struct swarm_component_datum *swarm_component_get(long i) { return &components[i]; }
+static long datum_new_(int *data)
+{ if (data == &swarm_data) return 0; return free_components > 0 ? (free_components--, next_component++) : NONE; }
+#define datum_new(data) datum_new_(&data)
+static void datum_delete_(int *data, long i) { (void)data; (void)i; }
+#define datum_delete(data, i) datum_delete_(&data, i)
+static void error(int p, char const *f, ...) { (void)p; (void)f; }
+static void object_set_automatic_deactivation(long i, boolean b) { (void)i; (void)b; }
+static void unit_set_actively_controlled(long i, boolean b) { (void)i; (void)b; }
+static void object_mark_function(long i) { (void)i; }
+static void object_get_origin(long i, real_point3d *p) { p->x = (real)i; p->y = p->z = 0.f; }
+static real distance_squared3d(real_point3d const *a, real_point3d const *b)
+{ return (a->x-b->x)*(a->x-b->x) + (a->y-b->y)*(a->y-b->y) + (a->z-b->z)*(a->z-b->z); }
+static void actor_input_sample_position(long a, long u, struct actor_position_data *p)
+{ (void)a; (void)unit_get(u); p->unit = u; }
+static void actor_swarm_component_setup(long s, long unit_index, long component_index)
+{
+	(void)s;
+	object_get_origin(unit_index, &components[component_index].position);
+	swarm_.unit_indices[swarm_.unit_count] = unit_index;
+	swarm_.component_indices[swarm_.unit_count++] = component_index;
+}
+PRODUCTION
+static void make(int components_left)
+{
+	long i;
+	memset(&swarm_, 0, sizeof(swarm_));
+	for (i = 0; i < UNITS; i++)
+	{
+		units[i].unit.swarm_actor_index = 0;
+		units[i].unit.swarm_next_unit_index = i + 1 < UNITS ? i + 1 : NONE;
+		units[i].unit.swarm_prev_unit_index = i - 1;
+	}
+	actor_.meta.swarm = TRUE;
+	actor_.meta.swarm_cache_index = NONE;
+	actor_.meta.swarm_unit_index = 0;
+	actor_.meta.swarm_unit_count = UNITS;
+	actor_.meta.erase_next_tick = FALSE;
+	next_component = 0;
+	free_components = components_left;
+	actor_swarm_cache_new(0);
+	EXPECT(swarm_.unit_count == (components_left < UNITS ? components_left : UNITS));
+}
+int main(void)
+{
+	int left, first;
+	for (left = 0; left <= UNITS; left++) for (first = 0; first < UNITS; first++)
+	{
+		int i;
+		make(left);
+		/* becoming active without a component never halted (the swarm may sleep again and get some
+		the next time), so it does not mark the swarm */
+		EXPECT(!actor_.meta.erase_next_tick && actor_.meta.swarm_cache_index == 0);
+		for (i = 0; i < UNITS; i++)
+		{
+			long dying = (first + i) % UNITS, seen;
+			real_point3d point = {5.f, 0.f, 0.f};
+			struct actor_position_data position = {{0}};
+			actor_perception_find_sense_position(0, &point, 0, &position);
+			/* where the game halted, one with units but no component is marked for erasing */
+			EXPECT(actor_.meta.erase_next_tick == (swarm_.unit_count == 0));
+			EXPECT(units[position.unit].unit.swarm_actor_index == 0);
+			seen = actor_perception_unit_from_swarm(0, 0, dying, TRUE, &position);
+			EXPECT(units[seen].unit.swarm_actor_index == 0);
+			actor_swarm_detach_from_unit(0, dying);
+			EXPECT(units[dying].unit.swarm_actor_index == NONE && actor_.meta.swarm_unit_count == UNITS - 1 - i);
+			EXPECT(swarm_.unit_count <= actor_.meta.swarm_unit_count);
+			/* a swarm with a component for every unit dies out as it did */
+			if (left == UNITS) EXPECT(!actor_.meta.erase_next_tick);
+		}
+		EXPECT(actor_.meta.swarm_unit_index == NONE && swarm_.unit_count == 0);
+	}
+	puts("ok");
+	return 0;
+}
+"""
+
+
+def test_a_swarm_with_too_few_components_senses_and_dies():
+    run_probe(SWARM.replace("PRODUCTION", functions(ACTORS, "actor_swarm_detach_from_unit", "actor_swarm_cache_new")
+                            + "\n" + functions(PERCEPTION, "actor_perception_swarm_first_unit",
+                                               "actor_perception_find_sense_position",
+                                               "actor_perception_unit_from_swarm")))

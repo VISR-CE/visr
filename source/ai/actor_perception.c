@@ -4496,6 +4496,24 @@ boolean actor_expected_acknowledgement(
 	return result;
 }
 
+/* port: the unit that stands for a swarm none of whose components can be chosen
+(actor_swarm_cache_new ran out of them, or the units that had one died): its
+first. The game halted here. A swarm left without a component cannot be
+steered, so it goes the way of one that could not become active
+(actor_set_active), on the next tick; not when it becomes active, as it may
+sleep again without having halted */
+static long actor_perception_swarm_first_unit(
+	struct actor_datum *swarm_actor,
+	struct swarm_datum const *swarm)
+{
+	if (swarm && swarm->unit_count == 0)
+	{
+		swarm_actor->meta.erase_next_tick = TRUE;
+	}
+
+	return swarm_actor->meta.swarm_unit_index;
+}
+
 void actor_perception_find_sense_position(
 	long actor_index,
 	real_point3d const *position,
@@ -4534,6 +4552,11 @@ void actor_perception_find_sense_position(
 				best_distance_squared = distance_squared;
 				best_unit_index = swarm->unit_indices[unit_index];
 			}
+		}
+
+		if (best_unit_index == NONE)
+		{
+			best_unit_index = actor_perception_swarm_first_unit(actor, swarm);
 		}
 
 #line 1651 "c:\\halo\\SOURCE\\ai\\actor_perception.c"
@@ -4640,6 +4663,15 @@ static long actor_perception_unit_from_swarm(
 
 			unit_index = unit->unit.swarm_next_unit_index;
 		}
+	}
+
+	if (existing_unit_index != NONE && best_unit_index == NONE)
+	{
+		best_unit_index = actor_perception_swarm_first_unit(
+			swarm_actor,
+			swarm_actor->meta.swarm_cache_index != NONE ?
+				swarm_get(swarm_actor->meta.swarm_cache_index) :
+				NULL);
 	}
 
 #line 1749 "c:\\halo\\SOURCE\\ai\\actor_perception.c"

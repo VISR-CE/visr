@@ -805,7 +805,9 @@ void actor_swarm_detach_from_unit(
 			short unit_slot;
 
 			match_assert("c:\\halo\\SOURCE\\ai\\actors.c", 1413, swarm->actor_index == actor_index);
-			match_assert("c:\\halo\\SOURCE\\ai\\actors.c", 1414, swarm->unit_count == actor->meta.swarm_unit_count);
+			/* port: was ==. A swarm that became active with the components used up
+			(actor_swarm_cache_new) holds fewer of its units than it has */
+			match_assert("c:\\halo\\SOURCE\\ai\\actors.c", 1414, swarm->unit_count <= actor->meta.swarm_unit_count);
 
 			for (unit_slot = 0; unit_slot < swarm->unit_count; unit_slot++)
 			{
@@ -826,7 +828,14 @@ void actor_swarm_detach_from_unit(
 				}
 			}
 
-			match_assert("c:\\halo\\SOURCE\\ai\\actors.c", 1436, found);
+			/* port: or it is one of the units without a component */
+			match_assert("c:\\halo\\SOURCE\\ai\\actors.c", 1436, found || swarm->unit_count < actor->meta.swarm_unit_count);
+			/* port: the units left have no component: erased as in
+			actor_perception_swarm_first_unit */
+			if (swarm->unit_count == 0 && actor->meta.swarm_unit_count > 1)
+			{
+				actor->meta.erase_next_tick = TRUE;
+			}
 		}
 
 		if (unit->unit.swarm_prev_unit_index != NONE)
