@@ -309,6 +309,13 @@ probe('gamepad-handle-probe', ['port/ios/tests/gamepad_handle_probe.c'], include
     (ROOT / 'port/ios/host/host_texture_settings.m').read_text().replace('#import <UIKit/UIKit.h>\n', '', 1))
 probe('texture-settings-probe', ['port/ios/tests/texture_settings_probe.m'], includes=['port/ios/host', 'port/runtime', BUILD],
     sanitize=True, options=['-fobjc-arc', '-framework', 'Foundation'])
+# a message box whose window goes away: the real host_alert and its callers, with UIKit's classes stood in for
+(BUILD / 'alert_wait.inc').write_text('\n'.join([probe_source.inline('port/ios/host/host_share.m', 'host_alert')] + [
+    probe_source.inline('port/ios/host/host_sdl.c', name)
+    for name in ('host_sdl_show_simple_message_box', 'host_sdl_show_message_box')]) + '\n')
+probe('alert-wait-probe', ['port/ios/tests/alert_wait_probe.m', 'port/ios/host/host_main_thread.c'],
+    includes=['port/ios/host', 'port/runtime/include', BUILD, *sdl['includes']], sanitize=True,
+    options=['-fblocks', '-fobjc-arc', '-framework', 'Foundation', '-framework', 'QuartzCore'])
 
 probe('display-probe', ['port/ios/tests/display_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '-Iport/linux/src'])

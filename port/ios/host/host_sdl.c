@@ -43,6 +43,7 @@ so the audio callback is handed to a thread that has one.
 #include <stdatomic.h>
 #include <string.h>
 #include "ios_host.h"
+#include "host_alert_wait.h"
 #if HALO_NATIVE_MAC
 #include "host_macos_event.h"
 #include "host_macos_shortcuts.h"
@@ -2457,7 +2458,8 @@ int host_sdl_show_toast(const char *message, int duration, int gravity, int x, i
 
 int host_sdl_show_simple_message_box(unsigned int flags, const char *title, const char *message)
 {
-	if (host_alert(title, message, "OK", NULL) >= 0)
+	/* (one that went away unanswered was shown: nothing waits on an OK, so it is not shown again) */
+	if (host_alert(title, message, "OK", NULL) != -1)
 		return 1;
 	return SDL_ShowSimpleMessageBox((SDL_MessageBoxFlags)flags, title, message, host_sdl_window());
 }
@@ -2474,6 +2476,10 @@ int host_sdl_show_message_box(unsigned int flags, const char *title, const char 
 		buttons, NULL };
 	int answer = -1;
 
+	/* unanswered: no button, as when no box could be shown. Every question the game asks takes that for its no
+	(platform_ask: a link is not joined, internet play stays off) */
+	if (shown == HOST_ALERT_UNANSWERED)
+		return -1;
 	if (shown >= 0)
 		return shown;
 	return SDL_ShowMessageBox(&data, &answer) ? answer : -1;

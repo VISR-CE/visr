@@ -4,11 +4,13 @@ own on the game's window scene, at the alert level, so it shows while
 theater mode hides the game's window for the immersive space
 (host_theater.m). */
 #include <stdatomic.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #include <TargetConditionals.h>
 #include <SDL3/SDL.h>
 #include "ios_host.h"
 #include "host_modal_wait.h"
+#include "host_alert_wait.h"
 #include "host_game_thread.h"
 #include "posix.h"
 #if !TARGET_OS_TV
@@ -155,10 +157,19 @@ void host_dismiss_window(UIWindow *window)
 int host_alert(const char *title, const char *message, const char *first, const char *second)
 {
 	BOOL on_main = host_on_main_thread();
-	dispatch_semaphore_t answered = on_main ? nil : dispatch_semaphore_create(0);
 	__block int answer = -1;
 	__block UIWindow *window;
 	__block UIAlertController *alert;
+	__block struct host_alert_watch watch = { 0 };
+	/* (on main) a button was pressed, or the alert went away with its window's scene and none can be */
+	bool (^finished)(void) = ^bool {
+		UIWindowScene *scene = window.windowScene;
+
+		return answer >= 0 || host_alert_gone(&watch, CACurrentMediaTime(),
+			scene && scene.activationState != UISceneActivationStateUnattached,
+			scene.activationState == UISceneActivationStateForegroundActive,
+			alert.presentingViewController || alert.beingPresented || alert.beingDismissed);
+	};
 
 	/* (off main without the game thread, decline as before: SDL's box, which the caller falls back on, takes it) */
 	if (!on_main && !host_game_thread_enabled())
@@ -175,25 +186,25 @@ int host_alert(const char *title, const char *message, const char *first, const 
 		alert = [HostAlert alertControllerWithTitle:@(title ? title : "") message:@(message ? message : "")
 			preferredStyle:UIAlertControllerStyleAlert];
 		UIAlertAction *preferred = [UIAlertAction actionWithTitle:@(first ? first : "OK") style:UIAlertActionStyleDefault
-			handler:^(UIAlertAction *action) { (void)action; answer = 0; if (answered) dispatch_semaphore_signal(answered); }];
+			handler:^(UIAlertAction *action) { (void)action; answer = 0; }];
 		[alert addAction:preferred];
 		if (second)
 			[alert addAction:[UIAlertAction actionWithTitle:@(second) style:UIAlertActionStyleCancel
-				handler:^(UIAlertAction *action) { (void)action; answer = 1; if (answered) dispatch_semaphore_signal(answered); }]];
+				handler:^(UIAlertAction *action) { (void)action; answer = 1; }]];
 		/* (the first button answers Return, as SDL's box made it) */
 		alert.preferredAction = preferred;
 		[window.rootViewController presentViewController:alert animated:YES completion:nil];
 	});
 	if (!window) return -1;
 	if (!host_on_main_thread()) {
-		dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
+		host_modal_wait(0.05, finished);
 		__block int ticks = 0;
 		host_modal_wait(0.05, ^bool {
 			return ticks++ >= 20 || !(alert.presentingViewController || alert.beingDismissed);
 		});
 	} else {
 		/* (the caller waits, as SDL's message box does) */
-		while (answer < 0)
+		while (!finished())
 		{
 			@autoreleasepool
 			{
@@ -209,9 +220,14 @@ int host_alert(const char *title, const char *message, const char *first, const 
 			}
 		}
 	}
-	host_main_sync(^{ host_dismiss_window(window); });
-	host_logf(HOST_LOG_INFO, "alert: \"%s\" answered with button %d", title ? title : "", answer);
-	return answer;
+	/* (read on main, where a late button would still write it) */
+	__block int result;
+	host_main_sync(^{ host_dismiss_window(window); result = answer >= 0 ? answer : HOST_ALERT_UNANSWERED; });
+	if (result < 0)
+		host_logf(HOST_LOG_WARN, "alert: \"%s\" went away with its window, unanswered", title ? title : "");
+	else
+		host_logf(HOST_LOG_INFO, "alert: \"%s\" answered with button %d", title ? title : "", result);
+	return result;
 }
 
 int host_window_up(void)
