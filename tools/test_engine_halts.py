@@ -2,7 +2,8 @@
 
 Each probe compiles the game's own functions with assertions that end the program:
 
-- a sound a script plays on a dead unit, which does not speak it.
+- a sound a script plays on a dead unit, which does not speak it;
+- a glow whose markers are in one place, and a particle's time at the end of its glow.
 """
 from __future__ import annotations
 
@@ -112,3 +113,118 @@ def test_a_script_may_play_a_sound_on_a_dead_unit():
     flags = probe_source.enumeration("source/objects/objects.h", "_object_dead_bit")
     run_probe(SPEECH.replace("SPEECH_PRIORITIES", priorities).replace("OBJECT_DAMAGE_FLAGS", flags).replace(
         "PRODUCTION", functions(DIALOGUE, "unit_speak", "unit_notify_impulse_sound")))
+
+
+GLOW = "source/objects/widgets/glow.c"
+
+GLOW_PROBE = r"""
+struct matrix { real_vector3d forward, left, up; real_point3d position; };
+struct object_marker { struct matrix matrix; };
+enum { MAXIMUM_GLOW_MARKERS = 5 };
+struct glow_particle { short parent_marker_index; real initial_angle, distance_to_object, t; real_point3d position; };
+struct glow_datum { short number_of_markers; struct object_marker markers[MAXIMUM_GLOW_MARKERS];
+	short marker_order[MAXIMUM_GLOW_MARKERS]; real total_time; real marker_time_index[MAXIMUM_GLOW_MARKERS]; };
+static void cross_product3d(real_vector3d const *a, real_vector3d const *b, real_vector3d *r)
+{ real_vector3d o = {a->j*b->k - a->k*b->j, a->k*b->i - a->i*b->k, a->i*b->j - a->j*b->i}; *r = o; }
+PRODUCTION
+static struct glow_datum glow;
+static void make(short count, real const *x)
+{
+	short i;
+	memset(&glow, 0, sizeof(glow));
+	glow.number_of_markers = count;
+	for (i = 0; i < count; i++)
+	{
+		glow.markers[i].matrix.forward.i = 1.f;
+		glow.markers[i].matrix.up.k = 1.f;
+		glow.markers[i].matrix.position.x = x[i];
+		glow.marker_order[i] = i;
+		glow.marker_time_index[i] = x[i] - x[0];
+	}
+	glow.total_time = x[count - 1] - x[0];
+}
+/* the game's spline through the points the engine picks for a time, for markers apart */
+static real spline(real t)
+{
+	real const *x = glow.marker_time_index;
+	short count = glow.number_of_markers, pair = 0, first;
+	real k[4], v[4];
+	short i;
+	while (pair < count - 2 && x[pair + 1] <= t && !(count > 3 && x[pair + 1] == t)) pair++;
+	if (count == 2)
+	{
+		k[0] = x[0]; k[3] = x[1];
+		k[1] = (k[3] - k[0]) * 0.25f + k[0]; k[2] = (k[3] - k[0]) * 0.75f + k[0];
+		v[0] = glow.markers[0].matrix.position.x; v[3] = glow.markers[1].matrix.position.x;
+		v[1] = (v[3] - v[0]) * 0.25f + v[0]; v[2] = (v[3] - v[0]) * 0.75f + v[0];
+	}
+	else if (count == 3)
+	{
+		short middle = pair ? 2 : 1, between = pair ? 1 : 2;
+		k[0] = x[0]; k[3] = x[2]; k[middle] = x[1];
+		v[0] = glow.markers[0].matrix.position.x; v[3] = glow.markers[2].matrix.position.x;
+		v[middle] = glow.markers[1].matrix.position.x;
+		k[between] = (k[between + 1] - k[between - 1]) * 0.5f + k[between - 1];
+		v[between] = (v[between + 1] - v[between - 1]) * 0.5f + v[between - 1];
+	}
+	else
+	{
+		first = count == 4 || pair < 2 ? 0 : 1;
+		for (i = 0; i < 4; i++) { k[i] = x[first + i]; v[i] = glow.markers[first + i].matrix.position.x; }
+	}
+	return nonuniform_cubic_spline(v[0], v[1], v[2], v[3], k[0], k[1], k[2], k[3], t);
+}
+static real place(real t)
+{
+	struct glow_particle particle = {0};
+	particle.t = t;
+	get_particle_world_position(&glow, &particle, 0.f);
+	EXPECT(isfinite(particle.position.x) && isfinite(particle.position.y) && isfinite(particle.position.z));
+	EXPECT(particle.parent_marker_index >= 0 && particle.parent_marker_index < glow.number_of_markers);
+	return particle.position.x;
+}
+int main(void)
+{
+	static real const apart[5] = {10.f, 11.f, 13.f, 14.f, 16.f};
+	static real const together[5] = {10.f, 10.f, 10.f, 10.f, 10.f};
+	static real const touching[5] = {10.f, 11.f, 11.f, 14.f, 16.f};
+	short count;
+	for (count = 2; count <= 5; count++)
+	{
+		int step;
+		make(count, apart);
+		EXPECT(fabs(place(0.f) - 10.f) < 1e-3f);
+		/* the middle is still the spline's */
+		for (step = 0; step < 4096; step++)
+		{
+			real t = glow.total_time * step / 4096.f;
+			EXPECT(place(t) == spline(t));
+		}
+		/* the whole length, where glow_time_wrap_up leaves a time a rounding below 0 */
+		EXPECT(glow_time_wrap_up(-1e-9f, glow.total_time) == glow.total_time);
+		EXPECT(fabs(place(glow_time_wrap_up(-1e-9f, glow.total_time)) - apart[count - 1]) < 1e-3f);
+		/* a trailing particle's upper bound past the end */
+		EXPECT(fabs(place(glow.total_time * 1.5f) - apart[count - 1]) < 1e-3f);
+		make(count, together);
+		EXPECT(place(0.f) == 10.f);
+		make(count, touching);
+		for (step = 0; step <= 64; step++) place(glow.total_time * step / 64.f);
+	}
+	/* fewer than two markers: no pair, and nothing read before the table */
+	for (count = 0; count < 2; count++)
+	{
+		struct glow_particle particle = {0};
+		glow.number_of_markers = count;
+		particle.t = 0.25f;
+		EXPECT(glow_particle_marker_pair(&glow, &particle) == 0 && particle.t == 0.25f);
+	}
+	puts("ok");
+	return 0;
+}
+"""
+
+
+def test_a_glow_particle_always_has_a_place():
+    run_probe(GLOW_PROBE.replace("PRODUCTION", functions(
+        GLOW, "nonuniform_cubic_spline", "nonuniform_cubic_spline_vector3d", "glow_particle_marker_pair",
+        "get_particle_world_position", "glow_time_wrap_up")))

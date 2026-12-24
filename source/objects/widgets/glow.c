@@ -807,6 +807,41 @@ static struct glow_particle *glow_normal_particle_new(
 	return particle;
 }
 
+/* port: the pair of markers a particle is between (the first one's number),
+with its time kept within the glow's length. The game asserted that a pair
+holds the time, which its own data can break: a time that rounds to the whole
+length (glow_time_wrap_up, a bounce, a trailing particle's upper bound), and a
+glow whose markers are all in one place, which has no length */
+static short glow_particle_marker_pair(
+	struct glow_datum *glow,
+	struct glow_particle *particle)
+{
+	short last_pair = glow->number_of_markers - 2;
+	real length;
+	short marker_index;
+
+	/* fewer than two markers make no pair; the caller's assertion says so */
+	if (last_pair < 0)
+		return 0;
+
+	length = glow->marker_time_index[last_pair + 1];
+	if (!(particle->t > 0.0f))
+		particle->t = 0.0f;
+	if (particle->t > length)
+		particle->t = length;
+
+	for (marker_index = 0; marker_index < last_pair; marker_index++)
+	{
+		if (glow->marker_time_index[marker_index] <= particle->t &&
+			glow->marker_time_index[marker_index + 1] > particle->t)
+		{
+			break;
+		}
+	}
+
+	return marker_index;
+}
+
 static void get_particle_world_position(
 	struct glow_datum *glow,
 	struct glow_particle *particle,
@@ -826,14 +861,7 @@ static void get_particle_world_position(
 	short last_marker_index;
 	short index;
 
-	for (marker_index = 0; marker_index < glow->number_of_markers - 1; marker_index++)
-	{
-		if (glow->marker_time_index[marker_index] <= particle->t &&
-			glow->marker_time_index[marker_index + 1] > particle->t)
-		{
-			break;
-		}
-	}
+	marker_index = glow_particle_marker_pair(glow, particle);
 	match_vassert("c:\\halo\\SOURCE\\objects\\widgets\\glow.c", 1079, marker_index < glow->number_of_markers - 1, "marker_index<glow->number_of_markers-1");
 	particle->parent_marker_index = PIN(marker_index, 0, glow->number_of_markers - 1);
 
@@ -992,39 +1020,56 @@ static void get_particle_world_position(
 		position_vectors[index].k = traversal_points[index].z;
 	}
 
-	nonuniform_cubic_spline_vector3d(
-		&position,
-		&position_vectors[0],
-		&position_vectors[1],
-		&position_vectors[2],
-		&position_vectors[3],
-		traversal_time_indices[0],
-		traversal_time_indices[1],
-		traversal_time_indices[2],
-		traversal_time_indices[3],
-		particle->t);
-	nonuniform_cubic_spline_vector3d(
-		&up,
-		&ups[0],
-		&ups[1],
-		&ups[2],
-		&ups[3],
-		traversal_time_indices[0],
-		traversal_time_indices[1],
-		traversal_time_indices[2],
-		traversal_time_indices[3],
-		particle->t);
-	nonuniform_cubic_spline_vector3d(
-		&side,
-		&sides[0],
-		&sides[1],
-		&sides[2],
-		&sides[3],
-		traversal_time_indices[0],
-		traversal_time_indices[1],
-		traversal_time_indices[2],
-		traversal_time_indices[3],
-		particle->t);
+	/* port: markers in one place leave no time between them, which the spline
+	divides by (0/0, so the particle had no position). The particle sits on
+	the last of the four points it has reached, and jumps from one to the next
+	even where only two of them are together */
+	if (!(traversal_time_indices[0] < traversal_time_indices[1] &&
+		traversal_time_indices[1] < traversal_time_indices[2] &&
+		traversal_time_indices[2] < traversal_time_indices[3]))
+	{
+		for (index = 3; index > 0 && traversal_time_indices[index] > particle->t; index--)
+			;
+		position = position_vectors[index];
+		up = ups[index];
+		side = sides[index];
+	}
+	else
+	{
+		nonuniform_cubic_spline_vector3d(
+			&position,
+			&position_vectors[0],
+			&position_vectors[1],
+			&position_vectors[2],
+			&position_vectors[3],
+			traversal_time_indices[0],
+			traversal_time_indices[1],
+			traversal_time_indices[2],
+			traversal_time_indices[3],
+			particle->t);
+		nonuniform_cubic_spline_vector3d(
+			&up,
+			&ups[0],
+			&ups[1],
+			&ups[2],
+			&ups[3],
+			traversal_time_indices[0],
+			traversal_time_indices[1],
+			traversal_time_indices[2],
+			traversal_time_indices[3],
+			particle->t);
+		nonuniform_cubic_spline_vector3d(
+			&side,
+			&sides[0],
+			&sides[1],
+			&sides[2],
+			&sides[3],
+			traversal_time_indices[0],
+			traversal_time_indices[1],
+			traversal_time_indices[2],
+			traversal_time_indices[3],
+			particle->t);
+	}
 
 	particle->position.x = position.i;
 	particle->position.y = position.j;
