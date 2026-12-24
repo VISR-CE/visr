@@ -104,4 +104,16 @@ platform layer includes the XDK headers itself, via platform.h. */
 #include "../../runtime/include/halo_guest_native.h"
 #endif
 
+/* ---------- the determinism check's other layout (configure.py --guest-layout-pad)
+
+A function in every unit that nothing calls and the optimizer has to keep, so
+the code after it moves. */
+
+#ifdef HALO_GUEST_LAYOUT_PAD
+static __attribute__((used, noinline)) long halo_guest_layout_pad(volatile long *pad)
+{
+	return pad[0] + 3 * pad[1] + 5 * pad[2];
+}
+#endif
+
 #endif /* __HALO_LINUX_PREFIX_H */

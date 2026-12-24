@@ -176,6 +176,18 @@ def stable_converter_interpreter(executable: str) -> Path:
     return Path(executable).resolve()
 
 
+def layout_pad_flags(sln: Any) -> List[str]:
+    """configure.py --guest-layout-pad: the same source laid out differently, for
+    the determinism check (tools/sim_determinism_check.py). Every C unit gains a
+    function that link-time optimization has to keep
+    (port/linux/include/halo_linux_prefix.h), which moves the functions after it,
+    and locals whose lifetimes do not overlap no longer share a stack slot, which
+    changes the frames that had such locals. What the code does is unchanged."""
+    if not getattr(sln, "port_layout_pad", False):
+        return []
+    return ["-DHALO_GUEST_LAYOUT_PAD", "-mllvm", "-no-stack-coloring"]
+
+
 def generate_ios_guest_build(n: Writer, sln: Any) -> None:
     if not getattr(sln, "ios", False):
         return
@@ -313,7 +325,8 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
     # build is the code it always was.
     branch_ranges = ["-mllvm", "-aarch64-tbz-offset-bits=12", "-mllvm", "-aarch64-cbz-offset-bits=17",
                      "-mllvm", "-aarch64-bcc-offset-bits=17"] if lto or profile else []
-    guest_abi = " ".join(GUEST_ABI_FLAGS + ["-DHALO_IOS=1", "-DHALO_IMMEDIATE_BATCH=1", "-ffixed-x15", "-ffixed-x27", "-mllvm", "-aarch64-enable-compress-jump-tables=false"] + branch_ranges + configuration_defines(sln) + (["-DHALO_RENDER_VALIDATION=1"] if validation else []))
+    layout_pad = layout_pad_flags(sln)
+    guest_abi = " ".join(GUEST_ABI_FLAGS + layout_pad + ["-DHALO_IOS=1", "-DHALO_IMMEDIATE_BATCH=1", "-ffixed-x15", "-ffixed-x27", "-mllvm", "-aarch64-enable-compress-jump-tables=false"] + branch_ranges + configuration_defines(sln) + (["-DHALO_RENDER_VALIDATION=1"] if validation else []))
     guest_code = " ".join(GUEST_CODE_FLAGS)
     tool_implicit = [Path(converter), Path("tools/guest_asm_convert.py"), *generated_headers]
     bitcode_implicit = [*generated_headers]

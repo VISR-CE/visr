@@ -83,6 +83,12 @@ parser.add_argument(
     "(-ftrivial-auto-var-init): off (the default), zero, or pattern (the determinism check; SIM_UNINITIALIZED "
     "locals are filled too). Linux trains the profile the iOS guest uses, so both take it",
 )
+parser.add_argument(
+    "--guest-layout-pad",
+    action="store_true",
+    help="iOS guest: lay the same code out differently (a function added to every unit, no shared stack slots), for "
+    "the determinism check (tools/sim_determinism_check.py); never for a release",
+)
 parser.add_argument("--ios", action="store_true", help="build the native iOS, tvOS and visionOS guest (`ninja ios_guest`)")
 parser.add_argument("--ios-llvm", default=host_toolchain.find_llvm(), help="LLVM installation with arm64_32 clang (default: found under the Homebrew prefix)")
 parser.add_argument("--ios-lld", default=host_toolchain.find_lld(), help="ELF linker for the iOS guest (default: found under the Homebrew prefix)")
@@ -93,6 +99,8 @@ parser.add_argument(
     "(tools/ios_build.py --render-validation; port/linux/src/gpu_validate.h)",
 )
 args = parser.parse_args()
+if args.guest_layout_pad and not args.ios:
+    parser.error("--guest-layout-pad changes the iOS guest alone: use it with --ios")
 try:
     check_profile_options(args.profile, args.pgo)
 except ValueError as error:
@@ -111,6 +119,7 @@ sln = SimpleNamespace(
     port_pgo=args.pgo,
     port_pgo_profile=args.pgo_profile,
     port_auto_init=args.guest_auto_init,
+    port_layout_pad=args.guest_layout_pad,
     ios=args.ios,
     ios_llvm=args.ios_llvm,
     ios_lld=args.ios_lld,

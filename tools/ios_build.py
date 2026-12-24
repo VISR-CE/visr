@@ -206,6 +206,9 @@ def build_parser():
                         help='automatic initialization of the game\'s stack locals (configure.py --guest-auto-init): '
                              'off (the default) leaves them as the stack holds them, zero clears them, pattern fills '
                              'them with a pattern (the determinism check)')
+    parser.add_argument('--guest-layout-pad', action='store_true',
+                        help='lay the same game code out differently (configure.py --guest-layout-pad), for '
+                             'tools/sim_determinism_check.py; never for a release')
     parser.add_argument('--lto', choices=('full', 'off'), default='full',
                         help='link-time optimization of the game code: full (the default) optimizes the game, the '
                              'platform layer and the bundled libraries as one module, off compiles each file alone')
@@ -326,6 +329,8 @@ def main():
               f'{cloud[1].split("=", 1)[1]} on the App ID {args.bundle_id} and make a new profile', flush=True)
     if not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', args.bundle_id):
         parser.error('--bundle-id must be a reverse-DNS identifier (e.g. com.example.halo)')
+    if args.guest_layout_pad and args.app_store_package:
+        parser.error('--guest-layout-pad is for the determinism check, not for an App Store package')
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     if renderer == 'BOTH':
@@ -333,6 +338,7 @@ def main():
     validation = args.render_validation == 'on'
     run(sys.executable,'configure.py','--ios',f'--pgo={args.pgo}',f'--lto={args.lto}',f'--guest-auto-init={args.guest_auto_init}','--ios-llvm',args.llvm,'--ios-lld',args.lld,
         *(['--render-validation'] if validation else []),*(['--collision-log'] if args.collision_log else []),
+        *(['--guest-layout-pad'] if args.guest_layout_pad else []),
         *(['--profile'] if args.profile else []))
     run('ninja','ios_guest','-j',args.jobs)
     run(sys.executable,'tools/ios_bridges.py',*(['--render-validation'] if validation else []))
