@@ -4,7 +4,8 @@ Each probe compiles the game's own functions with assertions that end the progra
 
 - a sound a script plays on a dead unit, which does not speak it;
 - a glow whose markers are in one place, and a particle's time at the end of its glow;
-- a swarm that became active with the swarm components used up, so some of its units have none.
+- a swarm that became active with the swarm components used up, so some of its units have none;
+- a look set outside the look's limits (a script's flag may face straight up).
 """
 from __future__ import annotations
 
@@ -50,12 +51,15 @@ typedef struct { real yaw, pitch; } real_euler_angles2d;
 """
 
 
-def run_probe(code: str) -> None:
+def run_probe(code: str, *arguments: str, halts: bool = False) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         src, exe = Path(tmp) / "probe.c", Path(tmp) / "probe"
         src.write_text(COMMON + code, encoding="latin-1")
         cc.build([src], output=exe, port_stubs=True, relaxed=["unused-function", "unused-variable"])
-        out = subprocess.run([str(exe)], capture_output=True, text=True)
+        out = subprocess.run([str(exe), *arguments], capture_output=True, text=True)
+    if halts:
+        assert out.returncode == 3 and "HALT" in out.stdout, out.stdout + out.stderr
+        return
     assert out.returncode == 0 and "ok" in out.stdout, out.stdout + out.stderr
 
 
@@ -336,3 +340,136 @@ def test_a_swarm_with_too_few_components_senses_and_dies():
                             + "\n" + functions(PERCEPTION, "actor_perception_swarm_first_unit",
                                                "actor_perception_find_sense_position",
                                                "actor_perception_unit_from_swarm")))
+
+
+CONTROL = "source/game/player_control.c"
+
+LOOK = r"""
+#define MAXIMUM_NUMBER_OF_LOCAL_PLAYERS 4
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((type *)(block) + (index))
+struct player_control
+{
+	long unit_index;
+	real_euler_angles2d desired_angles;
+	short desired_weapon_index, desired_grenade_index, zoom_level;
+	boolean use_autolevel;
+	long target_object_index;
+	real pitch_minimum, pitch_maximum;
+	unsigned long inhibited_button_bit_vector, reset_button_when_released_bit_vector;
+};
+struct unit_datum
+{
+	struct { real_vector3d up, translational_velocity; } object;
+	struct { real_vector3d desired_facing_vector;
+		short desired_weapon_index, desired_grenade_index, desired_zoom_level; } unit;
+};
+struct game_globals_player_control { real look_autolevel_scale; };
+struct game_globals { struct game_globals_player_control player_control; };
+struct unit_camera { real pitch_minimum, pitch_maximum, pitch_autolevel; };
+struct player_control_unit_camera_info { long unit_index; short seat_index; struct unit_camera *camera; };
+static struct player_control controls[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+static struct unit_datum the_unit = {{{0.f, 0.f, 1.f}, {0.f, 0.f, 0.f}}, {{0.f, 0.f, 0.f}, 0, 0, 0}};
+static struct game_globals globals = {{0.5f}};
+static struct unit_camera camera;
+static real player_control_angle_step_ticks = 1.f;
+static struct player_control *player_control_get(short i) { return &controls[i]; }
+static struct unit_datum *unit_get(long i) { (void)i; return &the_unit; }
+static struct game_globals *scenario_get_game_globals(void) { return &globals; }
+static void player_control_get_unit_camera_info(short i, struct player_control_unit_camera_info *info)
+{ (void)i; info->unit_index = 1; info->seat_index = NONE; info->camera = &camera; }
+/* on foot: no seat holds the look */
+static boolean player_control_seat_yaw_arc(short i, real *marker, real *minimum, real *maximum)
+{ (void)i; *marker = *minimum = *maximum = 0.f; return FALSE; }
+static boolean halo_stereo_seat_yaw_clamp(short i, real *yaw, real before, real delta, real marker, real minimum, real maximum)
+{ (void)i; (void)yaw; (void)before; (void)delta; (void)marker; (void)minimum; (void)maximum; return FALSE; }
+static real player_control_yaw_in_seat_arc(real yaw, real marker, real minimum, real maximum)
+{ (void)marker; (void)minimum; (void)maximum; return yaw; }
+static void vector3d_from_euler_angles2d(real_vector3d *v, real_euler_angles2d const *angles)
+{ (void)v; (void)angles; EXPECT(!"a seat's tilt"); }
+static real angle_between_vectors3d(real_vector3d const *a, real_vector3d const *b) { (void)a; (void)b; return 0.f; }
+static real magnitude3d(real_vector3d const *v) { return (real)sqrt(v->i * v->i + v->j * v->j + v->k * v->k); }
+static void interpolate_scalar(real *value, real target, real step)
+{ if (*value < target) *value = CEILING(*value + step, target); else *value = MAX(*value - step, target); }
+#define arctangent(y, x) ((real)atan2(y, x))
+#define square_root(n) ((real)sqrt(n))
+PRODUCTION
+#define STEEPEST DEGREES_TO_RADIANS(85.5f)
+static void open_limits(short i) { controls[i].pitch_minimum = -STEEPEST; controls[i].pitch_maximum = STEEPEST; }
+/* the look as set, asked for by drawing code, then turned by the player */
+static void use(short i)
+{
+	real_euler_angles2d const set = controls[i].desired_angles;
+	boolean inside = valid_euler_angles2d(&set);
+	real_euler_angles2d const *asked = player_control_get_facing_angles(i);
+	real_euler_angles2d const seen = *asked;
+	EXPECT(valid_euler_angles2d(&seen));
+	/* asking does not change the look, and one inside the limits is the look itself */
+	EXPECT(!memcmp(&set, &controls[i].desired_angles, sizeof(set)));
+	EXPECT(inside == (asked == &controls[i].desired_angles));
+	EXPECT(fabs(sin(seen.yaw) - sin(set.yaw)) < 1e-4 && fabs(cos(seen.yaw) - cos(set.yaw)) < 1e-4);
+	EXPECT(seen.pitch == PIN(set.pitch, -STEEPEST, STEEPEST));
+	open_limits(i);
+	player_control_modify_desired_angles(i, 0.f, 0.f);
+	/* the turn starts from the look that was seen: with no turn, it is the same */
+	EXPECT(!memcmp(&seen, &controls[i].desired_angles, sizeof(seen)));
+	player_control_modify_desired_angles(i, 0.25f, -0.125f);
+	EXPECT(valid_euler_angles2d(&controls[i].desired_angles));
+	EXPECT(controls[i].desired_angles.pitch == PIN(seen.pitch + -0.125f, -STEEPEST, STEEPEST));
+}
+static void both(real yaw, real pitch)
+{
+	real_vector3d v = {(real)cos(yaw) * (real)cos(pitch), (real)sin(yaw) * (real)cos(pitch), (real)sin(pitch)};
+	player_control_set_facing(0, &v);
+	use(0);
+	the_unit.unit.desired_facing_vector = v;
+	player_control_new_unit(0, 1);
+	use(0);
+}
+int main(int argc, char **argv)
+{
+	int step;
+	if (argc > 1)
+	{
+		/* a look that is not a number still halts, in both places */
+		controls[0].desired_angles.pitch = argv[1][0] == 'p' ? (real)NAN : 0.f;
+		controls[0].desired_angles.yaw = argv[1][0] == 'y' ? (real)NAN : 0.f;
+		if (argv[1][1] == 'g') (void)player_control_get_facing_angles(0);
+		else player_control_modify_desired_angles(0, 0.f, 0.f);
+		puts("not halted");
+		return 0;
+	}
+	/* straight up and straight down, as a flag may face */
+	both(-1.570796251296997f, 1.570796251296997f);
+	both(3.141592502593994f, -1.570796251296997f);
+	for (step = -720; step <= 720; step++)
+	{
+		real yaw = step * _pi / 720.f;
+		both(yaw, 0.f);
+		both(yaw, step * _pi / 1440.f);
+		/* the player's own steepest look, turned into a vector and back */
+		both(yaw, STEEPEST);
+		both(yaw, -STEEPEST);
+		/* a recording's look is stored as it is */
+		controls[1].desired_angles.yaw = step * 0.1f;
+		controls[1].desired_angles.pitch = step * 0.01f;
+		use(1);
+	}
+	/* two players' looks do not share the pinned copy */
+	controls[2].desired_angles.pitch = 2.f; controls[3].desired_angles.pitch = -2.f;
+	EXPECT(player_control_get_facing_angles(2)->pitch == STEEPEST && player_control_get_facing_angles(3)->pitch == -STEEPEST &&
+		player_control_get_facing_angles(2) != player_control_get_facing_angles(3));
+	puts("ok");
+	return 0;
+}
+"""
+
+
+def test_a_look_outside_the_limits_is_pinned_where_it_is_used():
+    macros = "\n".join(probe_source.macro(CONTROL, name) for name in ("MAXIMUM_LOOK_PITCH", "valid_euler_angles2d"))
+    body = "\n".join([macros, probe_source.function("source/math/real_math.c", "euler_angles2d_from_vector3d"),
+                      functions(CONTROL, "player_control_pin_look", "player_control_set_facing", "player_control_new_unit",
+                                "player_control_get_facing_angles", "player_control_modify_desired_angles")])
+    code = LOOK.replace("PRODUCTION", body)
+    run_probe(code)
+    for bad in ("pg", "pm", "yg", "ym"):
+        run_probe(code, bad, halts=True)

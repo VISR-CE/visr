@@ -282,10 +282,13 @@ enum
 
 /* ---------- macros */
 
+/* port: the steepest look, which valid_euler_angles2d and player_control_pin_look share */
+#define MAXIMUM_LOOK_PITCH DEGREES_TO_RADIANS(85.5f)
+
 #define valid_euler_angles2d(angles) ( \
 	valid_real((angles)->pitch) && \
-	(angles)->pitch <= DEGREES_TO_RADIANS(85.5f) && \
-	(angles)->pitch >= -DEGREES_TO_RADIANS(85.5f) && \
+	(angles)->pitch <= MAXIMUM_LOOK_PITCH && \
+	(angles)->pitch >= -MAXIMUM_LOOK_PITCH && \
 	valid_real((angles)->yaw) && \
 	(angles)->yaw <= _pi * 2.f && \
 	(angles)->yaw >= 0.f)
@@ -1005,16 +1008,48 @@ void player_control_unzoom(
 	return;
 }
 
+/* port: a look can be set from outside the limits (a script may teleport a
+player to a flag that faces straight up), where the game halted. One that is
+not a number still does */
+static void player_control_pin_look(
+	real_euler_angles2d *angles)
+{
+	if (valid_real(angles->pitch) && valid_real(angles->yaw))
+	{
+		angles->pitch = PIN(angles->pitch, -MAXIMUM_LOOK_PITCH, MAXIMUM_LOOK_PITCH);
+		if (angles->yaw < 0.f || angles->yaw > _pi * 2.f)
+		{
+			angles->yaw = (real)fmod(angles->yaw, _pi * 2.f);
+			if (angles->yaw < 0.f)
+			{
+				angles->yaw += _pi * 2.f;
+			}
+		}
+	}
+
+	return;
+}
+
 real_euler_angles2d const *player_control_get_facing_angles(
 	short local_player_index)
 {
+	/* port: drawing code asks too, so the look itself is only pinned in
+	player_control_modify_desired_angles */
+	static real_euler_angles2d pinned[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 	struct player_control *player = player_control_get(local_player_index);
+	real_euler_angles2d const *angles = &player->desired_angles;
 
+	if (!valid_euler_angles2d(angles))
+	{
+		pinned[local_player_index] = *angles;
+		player_control_pin_look(&pinned[local_player_index]);
+		angles = &pinned[local_player_index];
+	}
 	match_assert(
 		"c:\\halo\\SOURCE\\game\\player_control.c",
 		0x3C0,
-		valid_euler_angles2d(&player->desired_angles));
-	return &player->desired_angles;
+		valid_euler_angles2d(angles));
+	return angles;
 }
 
 real_vector3d *player_control_get_facing_direction(
@@ -2414,6 +2449,7 @@ static void player_control_modify_desired_angles(
 	real seat_yaw_minimum;
 	real seat_yaw_maximum;
 
+	player_control_pin_look(&player->desired_angles);
 	match_assert(
 		"c:\\halo\\SOURCE\\game\\player_control.c",
 		0x494,
