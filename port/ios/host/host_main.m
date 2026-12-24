@@ -562,6 +562,7 @@ int main(int argc,char **argv) {
         host_logf(HOST_LOG_INFO,"Halo iOS native guest starting");
         /* names the exact game image a result folder came from (tools/mac_run.py compare-inputs) */
         host_logf(HOST_LOG_INFO,"guest image sha256 %s",HALO_GUEST_SHA256);
+        host_logf(HOST_LOG_INFO,"guest build %s",HALO_GUEST_BUILD);
 #if TARGET_OS_TV
         memory_log_start();
 #else

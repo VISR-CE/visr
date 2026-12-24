@@ -107,6 +107,12 @@ int main(
 	fuck_code_in_the_eye();
 	rasterizer_preinitialize__fill_you_up_with_the_devils_cock();
 	physical_memory_allocate();
+	/* port: how the build treats stack locals left unwritten (port/linux/src/guest_build.c) */
+	{
+		extern void guest_build_log(void);
+
+		guest_build_log();
+	}
 
 	__try
 	{

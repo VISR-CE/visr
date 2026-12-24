@@ -196,11 +196,12 @@ def auto_init_flags(sln: Any) -> List[str]:
     """configure.py --guest-auto-init: the flags that initialize the stack locals of
     the game's and the platform layer's units (this build, which trains the PGO
     profile, and the iOS guest). A pattern build also empties SIM_UNINITIALIZED
-    (port/linux/include/halo_sim_uninitialized.h), so the check fills every local."""
+    (port/linux/include/halo_sim_uninitialized.h), so the check fills every local.
+    The define tells the build which it is (port/linux/src/guest_build.c)."""
     mode = getattr(sln, "port_auto_init", "off")
     if mode == "off":
         return []
-    return [f"-ftrivial-auto-var-init={mode}", *(["-DHALO_AUTO_INIT_PATTERN"] if mode == "pattern" else [])]
+    return [f"-ftrivial-auto-var-init={mode}", f"-DHALO_AUTO_INIT_{mode.upper()}"]
 
 
 def check_profile_options(profile: bool, pgo: str) -> None:

@@ -162,7 +162,7 @@ class GuestImageHeader(unittest.TestCase):
         used = set()
         for path in (host_syntax_check.ROOT / 'port/ios/host').iterdir():
             if path.suffix in ('.c', '.m', '.h'):
-                used.update(re.findall(r'\b(?:IOS_GUEST_[A-Z_]+|HALO_GUEST_SHA256|halo_guest_(?:code|data|symbols))\b', path.read_text()))
+                used.update(re.findall(r'\b(?:IOS_GUEST_[A-Z_]+|HALO_GUEST_SHA256|HALO_GUEST_BUILD|halo_guest_(?:code|data|symbols))\b', path.read_text()))
         self.assertTrue(used)
         for name in sorted(used):
             self.assertIn(name, header)

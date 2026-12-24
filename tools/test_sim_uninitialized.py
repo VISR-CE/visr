@@ -99,7 +99,7 @@ def test_each_opt_out_names_its_measurement():
 
 @pytest.mark.parametrize("mode, flags", [
     ("off", []),
-    ("zero", ["-ftrivial-auto-var-init=zero"]),
+    ("zero", ["-ftrivial-auto-var-init=zero", "-DHALO_AUTO_INIT_ZERO"]),
     ("pattern", ["-ftrivial-auto-var-init=pattern", "-DHALO_AUTO_INIT_PATTERN"]),
 ])
 def test_auto_init_flags(mode, flags):

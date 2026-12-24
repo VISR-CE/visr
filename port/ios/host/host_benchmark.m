@@ -886,7 +886,7 @@ static NSString *report_header(void) {
         "\"device\":{\"model\":%@,\"chip\":%@,\"platform\":\"%@\",\"host\":\"%@\",\"os\":\"%ld.%ld.%ld\",\"os_build\":%@,"
         "\"gpu\":%@,\"gpu_family\":%d,\"bc_textures\":%s,\"memory_mb\":%llu,"
         "\"screen\":{\"width\":%.0f,\"height\":%.0f,\"maximum_frames_a_second\":%ld,\"frame_rate_cap\":%ld,\"panel\":%@}},"
-        "\"external_modes_complete\":%s,\"output\":%@,\"output_reports\":%@,\"requested_output\":%@,\"app\":{\"version\":%@,\"build\":%@,\"image\":\"%s\"},"
+        "\"external_modes_complete\":%s,\"output\":%@,\"output_reports\":%@,\"requested_output\":%@,\"app\":{\"version\":%@,\"build\":%@,\"image\":\"%s\",\"guest_build\":\"%s\"},"
         "\"profile\":{\"selection\":%@,\"source_hardware\":%@,\"target_hardware\":%@,\"source_tier\":%d,\"target_tier\":%d,\"catalog_version\":%@,\"class\":%@,\"model\":%@,\"drop_in\":%s,\"drawable_lines\":%ld,\"render_lines\":%ld,\"anisotropic_filtering\":%ld,\"shadow_map_size\":%ld,"
         "\"model_lod\":\"%s\"},\"data_updates\":%@,\"recording_snapshot\":%@,\"profile_sha256\":%@,"
         "\"benchmark_catalog\":{\"status\":%@,\"sha256\":%@,\"note\":%@},\"catalog_signed\":%s,\"flags\":%@",
@@ -905,7 +905,7 @@ static NSString *report_header(void) {
         json_object(suite_output ?: output_now()), json_object(output_reports ?: @[]),
         json_string(external_modes.count ? external_modes[external_mode_index] : @""),
         json_string(host_app_version_description()),
-        json_string([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]), HALO_GUEST_SHA256,
+        json_string([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]), HALO_GUEST_SHA256, HALO_GUEST_BUILD,
         json_string(profile.inherited ? @"inherited" : profile.model_file[0] ? @"exact" : @"class"),
         json_string(@(profile.source_hardware)), json_string(@(profile.target_hardware)),
         profile.source_tier, profile.target_tier, json_string(@(profile.catalog_version)),

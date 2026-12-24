@@ -3,6 +3,8 @@
 import hashlib
 import struct
 
+import pytest
+
 from tools import ios_embed_guest
 
 
@@ -34,3 +36,18 @@ def test_two_guests_get_two_hashes(tmp_path):
         (tmp_path / f"{name}.elf").write_bytes(guest_elf(code))
         ios_embed_guest.embed(tmp_path / f"{name}.elf", tmp_path / name)
     assert (tmp_path / "a/guest_image.h").read_text() != (tmp_path / "b/guest_image.h").read_text()
+
+
+def test_the_header_names_how_the_guest_was_built(tmp_path):
+    line = b"halo-guest-build auto-init=zero layout-pad=off\0"
+    for name, code, expected in (("said", line, "auto-init=zero layout-pad=off"), ("silent", b"\0" * 16, "unknown")):
+        (tmp_path / f"{name}.elf").write_bytes(guest_elf(code))
+        ios_embed_guest.embed(tmp_path / f"{name}.elf", tmp_path / name)
+        assert f'#define HALO_GUEST_BUILD "{expected}"' in (tmp_path / name / "guest_image.h").read_text()
+
+
+def test_a_guest_built_two_ways_is_refused(tmp_path):
+    both = b"halo-guest-build auto-init=zero layout-pad=off\0halo-guest-build auto-init=off layout-pad=off\0"
+    (tmp_path / "guest.elf").write_bytes(guest_elf(both))
+    with pytest.raises(ValueError, match="more than one way"):
+        ios_embed_guest.embed(tmp_path / "guest.elf", tmp_path / "out")

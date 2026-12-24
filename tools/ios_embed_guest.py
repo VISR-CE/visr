@@ -6,6 +6,7 @@ the host's crash report (port/ios/host/host_crash.c); guest-symbols.txt is the s
 which tools/guest_symbolicate.py reads to name the guest frames of an Apple crash report."""
 import argparse
 import hashlib
+import re
 import struct
 from pathlib import Path
 
@@ -59,10 +60,19 @@ def symbol_table(symbols,start,end,digest):
     return table+names
 
 
-def image_header(digest,code_size,data_address,data_size,data_memory_size):
+def build_description(data):
+    """how the guest was built, as it says itself at startup (port/linux/src/guest_build.c): the words after
+    halo-guest-build in its one copy of that line; "unknown" for an image without it"""
+    found={match.decode() for match in re.findall(rb'halo-guest-build ([a-z0-9=\- ]+)\0',data)}
+    if len(found)>1:raise ValueError(f'The guest describes its build in more than one way: {sorted(found)}')
+    return found.pop() if found else 'unknown'
+
+
+def image_header(digest,code_size,data_address,data_size,data_memory_size,build='unknown'):
     """the text of guest_image.h: the one source of its layout, shared with tools/host_syntax_check.py"""
     return ('/* Generated guest image layout. */\n#pragma once\n'
             f'#define HALO_GUEST_SHA256 "{digest}"\n'
+            f'#define HALO_GUEST_BUILD "{build}"\n'
             f'#define IOS_GUEST_CODE_SIZE {code_size}u\n'
             f'#define IOS_GUEST_DATA_ADDRESS 0x{data_address:x}u\n'
             f'#define IOS_GUEST_DATA_SIZE {data_size}u\n'
@@ -100,7 +110,7 @@ def embed(source, destination):
         f'# VISR guest symbols: guest image sha256 {digest}\n# address name (guest addresses; code from 0x{start:x} to 0x{end:x})\n'
         +''.join(f'{address:08x} {name}\n' for address,name in symbols))
     (destination/'guest-data.bin').write_bytes(writable[4])
-    (destination/'guest_image.h').write_text(image_header(digest,len(code_bytes),writable[1],writable[2],writable[3]))
+    (destination/'guest_image.h').write_text(image_header(digest,len(code_bytes),writable[1],writable[2],writable[3],build_description(data)))
     (destination/'guest_image.S').write_text(
         '/* Guest code is covered by the enclosing app code signature. */\n'
         '.section __TEXT,__halocode,regular,pure_instructions\n.p2align 14\n'
