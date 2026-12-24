@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness import CHECK_FAILED, build, constant, enum_with, function, mutated, read, run, structure  # noqa: E402
 
 CASES = ["restart-forgets", "have-of-another-size", "choose-within", "refuse-within", "finish-playable",
-         "finish-unplayable", "finish-refused"]
+         "finish-unplayable", "finish-refused", "finish-disk-full"]
 
 # a fault in map_share.c, the function it is in, and the case that must catch it
 NEGATIVE_CONTROLS = {
@@ -31,6 +31,8 @@ NEGATIVE_CONTROLS = {
     "unplayable-left": (("\t\tdownload_unfinish(download->file_count);\n", ""), "download_finish",
                         "finish-unplayable"),
     "put-there-left": (("\t\t\tdownload_unfinish(index);\n", ""), "download_finish", "finish-refused"),
+    "close-not-checked": (("stream && fclose(stream) != 0", "stream && fclose(stream) != 0 && FALSE"),
+                          "download_finish", "finish-disk-full"),
     "deleted-what-was-there": (("index < count", "index <= count"), "download_unfinish", "finish-refused"),
 }
 

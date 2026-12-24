@@ -2062,8 +2062,8 @@ static void download_unfinish(
 	custom_edition_maps_look_again();
 }
 
-/* the download's files, all had: renamed, the map checked (each deleted
-again if it cannot be played) */
+/* the download's files, all had: closed, renamed, the map checked (each
+deleted again if it cannot be played) */
 static void download_finish(
 	void)
 {
@@ -2071,15 +2071,26 @@ static void download_finish(
 	char message[256];
 	short index;
 
+	/* (a write is known good once the file has closed: the last of its bytes
+	may be written only then. No file is renamed before they all have; the
+	part files stay, their pieces checked when the map is asked for again) */
+	for (index = 0; index < download->file_count; index++)
+	{
+		struct download_file *file = &download->files[index];
+		FILE *stream = file->stream;
+
+		file->stream = NULL;
+		if (stream && fclose(stream) != 0)
+		{
+			file->state = _file_transferring;
+			download_fail("The map could not be written (is the disk full?).");
+			return;
+		}
+	}
 	for (index = 0; index < download->file_count; index++)
 	{
 		struct download_file *file = &download->files[index];
 
-		if (file->stream)
-		{
-			fclose(file->stream);
-			file->stream = NULL;
-		}
 		if (!MoveFileA(file->part_path, file->final_path))
 		{
 			download_unfinish(index);
