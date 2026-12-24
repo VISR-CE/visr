@@ -420,6 +420,9 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 /* A profile is about to be deleted (XDeleteSaveGame), before its folder's files are listed: a checkpoint
    still being written to its saved game is withdrawn and waited for, so the folder can be emptied and go. */
 void host_save_withdraw_folder(const char *folder_path);
+/* That folder is gone (a delete, or a rename's old name): the Apple TV's backup of the small files is brought up to
+   date at once, on a host thread, so the next launch does not put the folder back. Nothing on the other platforms. */
+void host_save_folder_removed(void);
 /* A profile's or a game type's file, by the same writer: data is the whole file at target_path before this
    returns 1 (through a temporary file in the session folder, synced, renamed into place); 0, and the file is
    whatever it was. copy_file is the same for a file already on the disk (from_path's bytes become to_path,

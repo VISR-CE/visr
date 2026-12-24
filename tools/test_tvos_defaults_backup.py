@@ -238,3 +238,31 @@ def test_a_failed_put_back_is_a_status_not_a_log_phrase(probe, tmp_path):
     assert restored["status"] == -1 and restored["failed"] >= 1 and restored["files"] < len(files)
     host = (SOURCE_ROOT / HOST).read_text()
     assert "strstr" not in host and "backup_write_failed" not in host and "summary.failed" in host
+
+
+@pytest.mark.parametrize("rename", [False, True])
+def test_a_deleted_or_renamed_profile_stays_gone_after_the_app_ends(probe, tmp_path, rename):
+    """Bug class: a restore brings back what the player removed. Every launch restores whatever the archive has and
+    the folder lacks, purged or not, so the archive has to forget a removed folder before the app can end."""
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root)
+    run(probe, root, "save", store, 393216)
+    if rename:  # the game makes the new folder first, then deletes the old one
+        shutil.copytree(root / UDATA / "0002", root / UDATA / "0009")
+    shutil.rmtree(root / UDATA / "0002")
+    # the pass host_save_folder_removed asks for; without it this is the bug
+    assert run(probe, root, "save", store, 393216)[0]["stored"] == 1
+    assert run(probe, root, "restore", store)[0]["files"] == 0
+    assert not (root / UDATA / "0002").exists()
+    assert (root / UDATA / "0009" / "blam.sav").exists() == rename
+
+
+def test_removing_a_folder_brings_the_backup_up_to_date_at_once():
+    """XDeleteSaveGame is the one place a profile's or game type's folder goes (a rename ends there too):
+    tools/test_saved_game_persist.py runs it. From there the host's pass is asked for, on its own queue."""
+    probe_source.assert_reaches(SOURCE_ROOT / "port/linux/src/xbox_xapi.c", "XDeleteSaveGame",
+                                "host_save_folder_removed(", depth=0)
+    probe_source.assert_reaches(SOURCE_ROOT / "port/ios/host/host_save_writer.c", "host_save_folder_removed",
+                                "host_defaults_backup_soon(", depth=0)
+    soon = probe_source.body(SOURCE_ROOT / HOST, "host_defaults_backup_soon")
+    assert probe_source.calls_in_order(soon, "dispatch_async(", "backup_pass(")

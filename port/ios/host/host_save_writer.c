@@ -8,6 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if TARGET_OS_TV
+void host_defaults_backup_soon(void); /* host_defaults_backup.m */
+#endif
 
 static void writer_log(int warning, const char *line)
 {
@@ -35,6 +41,13 @@ void host_save_withdraw_folder(const char *folder_path)
 {
 	if (folder_path)
 		save_writer_withdraw_folder(folder_path);
+}
+
+void host_save_folder_removed(void)
+{
+#if TARGET_OS_TV
+	host_defaults_backup_soon();
+#endif
 }
 
 void host_save_writer_wait(double seconds)

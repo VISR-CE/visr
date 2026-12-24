@@ -336,6 +336,7 @@ static void platform_translate_path(const char *xbox_path, char *host_path, unsi
     snprintf(host_path, size, "host<%s>", xbox_path);
 }
 void host_save_withdraw_folder(const char *folder_path) { strcat(order, "w"); strcpy(withdrawn, folder_path); }
+void host_save_folder_removed(void) { assert(!present || deletes_that_leave_the_folder); strcat(order, "r"); }
 static void delete_tree(const char *directory) {
     (void)directory; strcat(order, "d");
     if (deletes_that_leave_the_folder > 0) deletes_that_leave_the_folder--; else present = 0;
@@ -348,17 +349,18 @@ def test_a_profile_being_deleted_withdraws_its_checkpoint_first(tmp_path):
     """XDeleteSaveGame tells the host's writer before it lists the profile's folder. The class of bug: the
     writer's thread putting a file into a folder the game is emptying, which then cannot be removed. The profile
     write thread deletes profiles while the game plays, so a checkpoint posted between the withdrawal and the
-    listing gets a second withdrawal and listing, and no more than that."""
+    listing gets a second withdrawal and listing, and no more than that. Once the folder is gone the host is told
+    (r), so the Apple TV's backup drops it before the next launch could put it back."""
     source = (ROOT / "port/linux/src/xbox_xapi.c").read_text()
     binary = compile_probe(tmp_path, "#define HALO_IOS 1\n" + DELETE_SAVE_GAME_PROBE
                            + probe_source.function_in(source, "XDeleteSaveGame") + r"""
 int main(void) {
     assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS);
-    assert(!strcmp(order, "wd") && !strcmp(withdrawn, "host<u:\\UDATA\\C7201D882DAE\\>"));
+    assert(!strcmp(order, "wdr") && !strcmp(withdrawn, "host<u:\\UDATA\\C7201D882DAE\\>"));
     again(1);
-    assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "wdwd"));
+    assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "wdwdr"));
     again(5);
-    assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "wdwd"));
+    assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "wdwdr"));
     order[0] = 0; present = 0;
     assert(XDeleteSaveGame("u:\\", 0) == ERROR_PATH_NOT_FOUND && !order[0]);
     return 0;
@@ -371,7 +373,7 @@ def test_a_build_without_a_host_deletes_a_profile_without_asking_one(tmp_path):
     """The desktop builds compile the same file and have no host: XDeleteSaveGame must not name a host function
     there (the probe's is left out, so naming it would not link), and deletes once."""
     source = (ROOT / "port/linux/src/xbox_xapi.c").read_text()
-    stubs = "\n".join(line for line in DELETE_SAVE_GAME_PROBE.split("\n") if "host_save_withdraw_folder" not in line)
+    stubs = "\n".join(line for line in DELETE_SAVE_GAME_PROBE.split("\n") if "void host_save_" not in line)
     binary = compile_probe(tmp_path, stubs + probe_source.function_in(source, "XDeleteSaveGame") + r"""
 int main(void) {
     (void)withdrawn; (void)platform_translate_path;

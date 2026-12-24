@@ -196,6 +196,7 @@ DWORD WINAPI XDeleteSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name)
 	afterwards gets one more withdrawal and listing. */
 	{
 		extern void host_save_withdraw_folder(const char *folder_path);
+		extern void host_save_folder_removed(void);
 		char host_directory[1024];
 		int attempt;
 
@@ -207,6 +208,9 @@ DWORD WINAPI XDeleteSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name)
 			if (GetFileAttributesA(directory) == (DWORD)-1)
 				break;
 		}
+		/* A delete, and a rename's last step: the Apple TV's copy of these files forgets the old folder now,
+		not a minute from now, or an app that ended in between would bring it back. */
+		host_save_folder_removed();
 	}
 #else
 	delete_tree(directory);
