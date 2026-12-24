@@ -716,6 +716,11 @@ void unit_notify_impulse_sound(
 	ai_communication_packet_new(&speech_item.ai);
 	unit_speak(unit_index, play_type, &speech_item);
 
+	/* port: unit_speak keeps a dead unit from saying anything but its death
+	sound, and a script may play a sound on one: the sound is only the mixer's */
+	if (unit->unit.speech.current.sound_definition_index != sound_definition_index)
+		return;
+
 	match_assert(
 		"c:\\halo\\SOURCE\\units\\unit_dialogue.c",
 		406,
