@@ -1123,7 +1123,7 @@ static boolean distributed_action_valid(
 }
 
 /* the buttons of the ticks after last up to tick (control_flags newest
-first), added to pending; FALSE for a tick already had */
+first, count of them), added to pending; FALSE for a tick already had */
 static boolean distributed_add_new_ticks(
 	boolean *valid,
 	long *last,
@@ -1132,14 +1132,21 @@ static boolean distributed_add_new_ticks(
 	short count,
 	unsigned long *pending)
 {
+	/* (how many words control_flags has) */
+	short available = count;
 	short index;
 
 	if (*valid && tick <= *last)
 		return FALSE;
 	/* (the first: its own tick only) */
-	if (!*valid || tick - *last < count)
-		count = (short)(*valid ? tick - *last : 1);
-	for (index = 0; index < count; index++)
+	if (!*valid)
+		count = 1;
+	/* (tick is past *last: unsigned, their difference is right however far
+	apart they are) */
+	else if ((unsigned long)tick - (unsigned long)*last < (unsigned long)count)
+		count = (short)(tick - *last);
+	/* (the ticks since the last, never more than the words that came) */
+	for (index = 0; index < count && index < available; index++)
 		*pending |= control_flags[index];
 	*valid = TRUE;
 	*last = tick;
