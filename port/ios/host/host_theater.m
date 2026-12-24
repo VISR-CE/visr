@@ -26,11 +26,13 @@ to read the eyes' poses and presents it full view. */
 #include "ios_host.h"
 #include "host_main_thread.h"
 #include "host_game_thread.h"
+#include "host_renderer_latch.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
 #include <string.h>
+#include <pthread.h>
 #include "metal_compile_calls.h"
 #include "presenter_prepare.h"
 
@@ -51,6 +53,14 @@ static cp_layer_renderer_t layer_renderer;
 /* whether a layer renderer is set: the thread that runs the Compositor loop writes it with layer_renderer, and the
 main thread's work (the ornament button, the launch gate) and the chord read it instead of the pointer */
 static _Atomic int renderer_open;
+/* the thread that runs the Compositor loop (set at its first frame begin): the game thread, or the main thread
+with debug.game_thread off. Frames are ended on it only */
+static pthread_t loop_thread;
+static _Atomic int loop_thread_known;
+static int on_loop_thread(void)
+{
+	return atomic_load(&loop_thread_known) && pthread_equal(loop_thread, pthread_self());
+}
 static ar_session_t session;
 static ar_world_tracking_provider_t world_tracking;
 static BOOL screen_placed;
@@ -111,17 +121,20 @@ static void frame_drop(void)
 }
 
 /* the layer's nearest allowed near plane (Theater.swift), 0 until it says */
-static float minimum_near;
+/* (the main thread writes it, the loop thread reads it) */
+static _Atomic float minimum_near;
 
 void host_theater_set_minimum_near(float meters)
 {
-	minimum_near = meters;
+	atomic_store(&minimum_near, meters);
 	host_logf(HOST_LOG_INFO, "theater: the nearest near plane the layer allows is %.3f m", meters);
 }
 
 float host_theater_minimum_near(void)
 {
-	return minimum_near > 0.0f ? minimum_near : 0.1f;
+	float near = atomic_load(&minimum_near);
+
+	return near > 0.0f ? near : 0.1f;
 }
 
 void host_theater_log_c(const char *message)
@@ -132,9 +145,13 @@ void host_theater_log_c(const char *message)
 /* Foveation (display.foveation, HEAD mode): what Theater.swift's
 makeConfiguration chose for the layer, and the quality the layer renderer
 is set to when it attaches */
-static int foveation_enabled;
-static float foveation_quality, foveation_default;
+static _Atomic int foveation_enabled;
+static _Atomic float foveation_quality, foveation_default;
+/* the loop thread's copies, which the getter hands out; the main thread writes the _new ones under the lock and the
+renderer's adoption copies them, so a reopening never changes what a running renderer's frames read */
 static char foveation_layout[16], foveation_offered[64];
+static char foveation_layout_new[16], foveation_offered_new[64];
+static pthread_mutex_t foveation_lock = PTHREAD_MUTEX_INITIALIZER;
 /* the layer's state as last logged with foveation on: a layer that never
 reaches running is the sign the configuration was rejected */
 static int logged_state = -1;
@@ -190,18 +207,20 @@ void host_theater_set_foveation(int enabled, int supported, int layout, float qu
 	foveation_enabled = enabled;
 	foveation_quality = quality;
 	foveation_default = default_quality;
-	snprintf(foveation_layout, sizeof(foveation_layout), "%s", layout_name(layout));
-	snprintf(foveation_offered, sizeof(foveation_offered), "%s", offered ? offered : "");
+	pthread_mutex_lock(&foveation_lock);
+	snprintf(foveation_layout_new, sizeof(foveation_layout_new), "%s", layout_name(layout));
+	snprintf(foveation_offered_new, sizeof(foveation_offered_new), "%s", offered ? offered : "");
+	pthread_mutex_unlock(&foveation_lock);
 	if (enabled)
 		host_logf(HOST_LOG_INFO, "theater: foveation on at a maximum render quality of %.2f (the device's default "
-			"%.2f), layout %s (offered with foveation: %s)", quality, default_quality, foveation_layout,
-			foveation_offered);
+			"%.2f), layout %s (offered with foveation: %s)", quality, default_quality, layout_name(layout),
+			offered ? offered : "");
 	else if (!supported)
 		host_logf(HOST_LOG_INFO, "theater: display.foveation is on, but the layer doesn't support foveation; "
 			"it stays off");
 	else
 		host_logf(HOST_LOG_INFO, "theater: display.foveation is on, but foveation offers neither the dedicated "
-			"nor the layered layout (offered: %s); it stays off", foveation_offered);
+			"nor the layered layout (offered: %s); it stays off", offered ? offered : "");
 }
 
 int host_theater_foveation_state(float *quality, float *runtime, float *default_quality, const char **layout,
@@ -642,7 +661,41 @@ void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
 	*depth = (uint32_t)PRESENTER_DEPTH_FORMAT;
 }
 
+/* The CompositorLayer's content closure runs on the main thread. With the game thread it only publishes the
+renderer, retained, and the loop thread takes it up at a frame boundary (host_theater_adopt_pending, from the event
+poll and the game's own frame begin; host_theater_active when the old renderer is already invalid): the renderer,
+the open frame, the presenters' pipelines, ARKit and the window's parking are the loop thread's. With the game on
+main the renderer is taken up here, at once, as it always was. */
+static host_renderer_latch pending_renderer;
+
+static void host_theater_adopt(void *renderer);
+
 void host_theater_attach(void *renderer)
+{
+	void *old;
+
+	if (!host_game_thread_enabled() || !renderer)
+	{
+		host_theater_adopt(renderer);
+		return;
+	}
+	old = host_renderer_latch_publish(&pending_renderer, (void *)CFRetain(renderer));
+	if (old)
+		CFRelease(old);
+}
+
+/* the loop thread's, between frames (never while a frame is open) */
+void host_theater_adopt_pending(void)
+{
+	void *kept;
+
+	if (!(kept = host_renderer_latch_take(&pending_renderer, open_frame != NULL)))
+		return;
+	host_theater_adopt(kept);
+	CFRelease(kept);
+}
+
+static void host_theater_adopt(void *renderer)
 {
 #if TARGET_OS_VISION
 	/* (before the layer renderer is set: no frame presents without it, so none reads the pipelines as a worker
@@ -664,6 +717,10 @@ void host_theater_attach(void *renderer)
 	}
 #endif
 	layer_renderer = (__bridge cp_layer_renderer_t)renderer;
+	pthread_mutex_lock(&foveation_lock);
+	memcpy(foveation_layout, foveation_layout_new, sizeof(foveation_layout));
+	memcpy(foveation_offered, foveation_offered_new, sizeof(foveation_offered));
+	pthread_mutex_unlock(&foveation_lock);
 	atomic_store(&renderer_open, renderer != NULL);
 	runtime_quality = -1.0f;
 	screen_placed = NO;
@@ -751,6 +808,19 @@ int host_theater_active(void)
 		return 0;
 	if (cp_layer_renderer_get_state(layer_renderer) == cp_layer_renderer_state_invalidated)
 	{
+		/* a newer renderer is already waiting (the space was closed and opened again before this thread saw the
+		close): the old one's close path would put the game back in its window and undo the new opening, so the
+		new renderer is taken up in its place. No present is in flight here, which the presenters' build needs
+		(below). Never with the game on main, where nothing is ever left waiting */
+		void *kept = host_renderer_latch_take(&pending_renderer, 0);
+
+		if (kept)
+		{
+			frame_drop();
+			host_theater_adopt(kept);
+			CFRelease(kept);
+			return 1;
+		}
 		host_logf(HOST_LOG_INFO, "theater: the immersive space closed; back to the window");
 		frame_drop();
 		/* Ordering the presenters depend on: with no layer here, no present is in flight when the space opens
@@ -967,7 +1037,15 @@ int host_theater_frame_begin(int fresh)
 				host_logf(HOST_LOG_INFO, "theater: a frame began and never presented; it's ended unpresented");
 			host_theater_frame_end();
 		}
+		/* only the game's own frame begin takes a waiting renderer up; the present's (fresh 0) is mid game frame */
+		if (fresh)
+			host_theater_adopt_pending();
 		foveation_state_logged();
+		if (!atomic_load(&loop_thread_known))
+		{
+			loop_thread = pthread_self();
+			atomic_store(&loop_thread_known, 1);
+		}
 		if (!host_theater_active() || cp_layer_renderer_get_state(layer_renderer) != cp_layer_renderer_state_running)
 			return 0;
 		/* waits for the Compositor's next frame, which paces the game to it */
@@ -1038,7 +1116,8 @@ int host_theater_frame_ready(void)
 		frame_drop();
 		return 0;
 	}
-	return 1;
+	/* (host_theater_active may have changed renderers, which drops the frame) */
+	return open_frame != NULL;
 }
 
 size_t host_theater_drawable_count(void)
@@ -1114,6 +1193,13 @@ int host_theater_frame_repeat(void)
 void host_theater_frame_end(void)
 {
 	frame_forget(1);
+}
+
+/* host_exit and host_fatal: the open frame is ended only from the thread that owns it */
+void host_theater_frame_end_if_owner(void)
+{
+	if (on_loop_thread())
+		frame_forget(1);
 }
 
 void host_theater_frame_end_empty(id<MTLCommandQueue> queue, size_t first)

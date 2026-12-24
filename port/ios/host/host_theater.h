@@ -167,6 +167,11 @@ void host_theater_test_toggle(void);
 int host_theater_active(void);
 /* for Theater.swift: the space's layer renderer, unretained */
 void host_theater_attach(void *renderer);
+/* the thread that runs the Compositor loop takes up a renderer host_theater_attach left waiting (with the game
+thread; nothing with a frame open, or with the game on main, where nothing is ever left waiting) */
+void host_theater_adopt_pending(void);
+/* ends the open frame when the caller is the thread that runs the Compositor loop; nothing on any other thread */
+void host_theater_frame_end_if_owner(void);
 /* display.foveation with display.stereo = "head": whether Theater.swift's
 makeConfiguration asks for foveation (it also needs the layer's support) */
 int host_theater_foveation(void);
