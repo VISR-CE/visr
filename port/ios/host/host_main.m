@@ -14,6 +14,9 @@
 #include "host_main_thread.h"
 #include "host_present_stall.h"
 #include "host_game_thread.h"
+#if TARGET_OS_VISION
+#include "host_theater.h"
+#endif
 #if HALO_NATIVE_MAC || TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION)
 #include <pthread.h>
 #endif
@@ -134,13 +137,26 @@ void host_fatal(const char *format,...) {
     if(!getenv("HALO_RUNNER")) {
         const char *message=text;
         /* The message box is UIKit or AppKit UI, so a fatal on the game thread hops to main. */
-        if(host_game_thread_enabled() && !host_on_main_thread())
+        if(host_game_thread_enabled() && !host_on_main_thread()) {
+#if TARGET_OS_VISION
+            /* (no further frame follows: the open Compositor frame is ended before the wait for the message box) */
+            host_theater_frame_end_if_owner();
+#endif
             host_main_sync(^{ SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"VISR",message,NULL); });
+        }
         else SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"VISR",message,NULL);
     }
     exit(1);
 }
 /* host_abort, the guest runtime's own fatal errors, is host_crash.c's */
+#if TARGET_OS_VISION
+/* With the game thread, the scene-disconnect observer (main) must not tear the app down under a Compositor frame
+   the game thread holds open: it sets quit_requested, the game's poll (host_sdl_poll_event) ends its frame and
+   leaves through host_exit, and a timer on main exits anyway when the game has not answered in a second (held in
+   the background, or stuck). exit_begun keeps that timer from starting a second exit. */
+static _Atomic int quit_requested,exit_begun;
+_Atomic int *host_quit_requested_flag(void) { return &quit_requested; }
+#endif
 void host_exit(int code) {
 #if HALO_NATIVE_MAC || TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION)
     if (!host_on_main_thread() && host_game_thread_enabled()) {
@@ -148,6 +164,9 @@ void host_exit(int code) {
         /* Leave guest state parked while main finishes shutdown callbacks. */
         for (;;) pause();
     }
+#endif
+#if TARGET_OS_VISION
+    atomic_store(&exit_begun,1);
 #endif
     host_logf(HOST_LOG_INFO,"game exit %d",code);
     host_spatial_rumble_hold(1);
@@ -599,6 +618,12 @@ int main(int argc,char **argv) {
                 }
                 if(!scene_is_the_games(notification.object)){
                     host_logf(HOST_LOG_INFO,"a scene that isn't the game's window disconnected");
+                    return;
+                }
+                if(host_game_thread_enabled()){
+                    if(!atomic_exchange(&quit_requested,1))
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),
+                            ^{ if(!atomic_load(&exit_begun))host_exit(0); });
                     return;
                 }
                 host_exit(0);}];
