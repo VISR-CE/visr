@@ -1079,6 +1079,16 @@ int host_sdl_audio_stalled(Uint64 now)
     return stalled || audio_retry;
 }
 
+/* 1 once a sound stream was opened, and while its reopening keeps failing (the slot stays bound with no stream).
+   With sound off nothing is ever open and the audio session belongs to other apps, so nothing may make it active
+   (host_external.m's audio_hold_poll asks first). */
+int host_sdl_audio_any_open(void)
+{
+    for(size_t i=0;i<SDL_arraysize(audio_bindings);i++)
+        if(audio_bindings[i])return 1;
+    return 0;
+}
+
 /* every stream's stall clock starts now (a system interruption has ended: host_sdl_audio_stalled) */
 void host_sdl_audio_touch(void)
 {

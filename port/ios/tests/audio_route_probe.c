@@ -65,4 +65,51 @@ int main(void) {
     host_audio_interruption(1,1,&interrupted,&recover);
     assert(interrupted && !recover);
     puts("PASS: interruptions hold the stall check until their end; route disconnects reopen without holding it");
+
+    /* An interruption that began and whose end never comes (the class: a flag only a notice clears needs a second
+       way out). The game polls 4 times a second, as host_external.m does. The first look comes 5 s after the app
+       is active, then 5, 10, 20 and every 30 s after each refusal. */
+    struct host_audio_hold hold={0};
+    uint64_t now=1000*S,asked[8];
+    int asks=0;
+    interrupted=recover=0;
+    assert(!host_audio_hold_ask(&hold,now,0,1,0));
+    host_audio_interruption(1,0,&interrupted,&recover);
+    assert(interrupted);
+    uint64_t began=now;
+    for(;asks<6;now+=S/4)
+        if(host_audio_hold_ask(&hold,now,1,1,0))asked[asks++]=now;
+    assert(asked[0]-began==5*S && asked[1]-asked[0]==5*S && asked[2]-asked[1]==10*S && asked[3]-asked[2]==20*S);
+    assert(asked[4]-asked[3]==30*S && asked[5]-asked[4]==30*S);
+    /* let go: the stall check reopens a device that is still stopped */
+    struct host_audio_stall after={0};
+    assert(!host_audio_stall_due(&after,now,1,1) && host_audio_stall_due(&after,now,0,1));
+
+    /* in and out of Control Center, or a moment in the game during a call: never 5 s in one go, so no look */
+    hold=(struct host_audio_hold){0};
+    for(uint64_t t=0;t<600*S;t+=S/4)assert(!host_audio_hold_ask(&hold,now+t,2,(t/S)%6<4,0));
+    now+=600*S;
+    /* suspended for an hour with no poll seeing it: the 5 s start on the return */
+    now+=3600*S;began=now;
+    while(!host_audio_hold_ask(&hold,now,2,1,0))now+=S/4;
+    assert(now-began==5*S);
+
+    /* a call, or the player's own music, asks for quiet: no look for 5 active minutes, then one all the same,
+       though Control Center came and went every minute */
+    hold=(struct host_audio_hold){0};
+    began=now;
+    uint64_t active=0;
+    for(;!host_audio_hold_ask(&hold,now,3,(now-began)/S%60<55,1);now+=S/4) {
+        if((now-began)/S%60<55)active+=S/4;
+        assert(now-began<400*S);
+    }
+    assert(active>=300*S && active<310*S);
+    /* it stops asking for quiet: a look at once */
+    hold=(struct host_audio_hold){0};
+    for(uint64_t t=0;t<60*S;t+=S/4,now+=S/4)assert(!host_audio_hold_ask(&hold,now,4,1,1));
+    assert(host_audio_hold_ask(&hold,now,4,1,0));
+    /* the next call starts over */
+    assert(!host_audio_hold_ask(&hold,now+=S/4,5,1,0));
+    assert(!host_audio_hold_ask(&hold,now+=S/4,5,1,0));
+    puts("PASS: an interruption with no end is looked at after 5 active seconds, or 5 minutes under another app's sound");
 }
