@@ -196,6 +196,7 @@ symbols in this file:
 #include "input/input.h"
 #include "input/input_abstraction.h"
 #include "interface/player_ui.h"
+#include "interface/ui_widget.h" /* port: a screen holds the look */
 #include "items/weapons.h"
 #include "main/main.h"
 #include "objects/objects.h"
@@ -1125,6 +1126,20 @@ void player_control_new_unit(
 	return;
 }
 
+/* port: whether the player's look is held this frame: a screen holds their input (a network game runs on behind its
+menu) or the game is paused, now or on the frame before, whose motion was gathered under the screen. The pad's state is
+cleared under a screen (input_abstraction_update); the mouse and the turn warp's stick do not come through it. */
+static boolean player_look_held(
+	short gamepad_index)
+{
+	static boolean held_before[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+	boolean held_now = ui_widgets_hold_player_input(gamepad_index) || game_time_get_paused();
+	boolean result = held_now || held_before[gamepad_index];
+
+	held_before[gamepad_index] = held_now;
+	return result;
+}
+
 static void get_local_player_input_blob(
 	short local_player_index,
 	real time_delta_sec,
@@ -1156,6 +1171,7 @@ static void get_local_player_input_blob(
 			struct game_input_state *input_state = input_abstraction_get_input_state(gamepad_index);
 			real look_yaw_rate = 0.f;
 			real look_pitch_rate = 0.f;
+			boolean look_held = player_look_held(gamepad_index); /* port: read every frame, the paused ones too */
 
 			if (player->unit_index != NONE)
 			{
@@ -1527,11 +1543,18 @@ static void get_local_player_input_blob(
 								{
 									extern void host_turn_warp_held(int held);
 
-									host_turn_warp_held(player_control_camera_control_disabled());
+									host_turn_warp_held(player_control_camera_control_disabled() || look_held);
 								}
 							}
 						}
 #endif
+					}
+					/* port: every look source but the head has been taken by here, so what a screen holds is dropped,
+					not kept for later. The head's turn, below, always moves the view */
+					if (look_held)
+					{
+						input->facing_delta.yaw = 0.f;
+						input->facing_delta.pitch = 0.f;
 					}
 					/* port: seat gameplay keeps this ordinary stick delta. The
 					following HMD addition changes only the local camera's look. */
