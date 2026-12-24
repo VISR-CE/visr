@@ -23,7 +23,7 @@ NSString *host_tv_status(struct host_tv_status *out);
 /* Serves the page, and stores an upload at `path`; `received` is called on the server's queue with each complete one. */
 void host_tv_upload_start(NSString *path,const char *port,void (^received)(void));
 void host_tv_upload_stop(void);
-/* The code to show on the TV, and the page's address (nil while there is no network). */
+/* The code to show on the TV, which too many wrong ones change, and the page's address (nil while there is no network). */
 NSString *host_tv_upload_code(void);
 NSString *host_tv_upload_url(void);
 #endif

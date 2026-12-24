@@ -1,7 +1,9 @@
 #import "host_tv_upload.h"
 /* The Apple TV import's web page and upload (host_tv_import.m has the import and the setup screen): the player opens the
    page on a phone or computer and sends their own XISO. Uploads need the pairing code shown on the TV and are accepted
-   only from private or link-local addresses. Foundation and Network only, so port/ios/tests/tv_upload_probe.m runs it
+   only from private or link-local addresses. Other devices on the network are not trusted: a code can be guessed only
+   WRONG_CODES times before it changes, a request has to name the TV's own address, and an upload that stops sending is
+   dropped. Foundation and Network only, so port/ios/tests/tv_upload_probe.m runs it
    on a Mac. */
 #include <Network/Network.h>
 #import "host_text.h"
@@ -12,6 +14,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 
 #if !__has_feature(objc_arc)
@@ -30,6 +33,16 @@
 #define IMPORT_FREE (3ull<<30)
 /* how much more of the image arrives between looks for its directories */
 #define PLAN_INTERVAL (32ull<<20)
+/* wrong codes, in all, that one code takes before it is replaced; then no code is looked at for a moment. At six digits
+   a guess is right once in a million, and guessing on goes at two a second */
+#define WRONG_CODES 10
+#ifndef HOST_TV_UPLOAD_WAIT_SECONDS
+#define HOST_TV_UPLOAD_WAIT_SECONDS 5
+#endif
+/* an upload that sends nothing for this long has stopped */
+#ifndef HOST_TV_UPLOAD_STALL_SECONDS
+#define HOST_TV_UPLOAD_STALL_SECONDS 30
+#endif
 
 /* Shared by the server queue, the extraction thread and the setup screen. */
 static pthread_mutex_t status_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -42,10 +55,14 @@ static struct {
 
 static NSString *upload_path;
 static void (^received)(void);
-static char pairing_code[8];
+static char pairing_code[7];   /* under status_lock: the server changes it, the setup screen shows it */
+static unsigned wrong_codes;    /* since the code was made (server queue) */
+static double codes_after;      /* no code is looked at before this time (server queue) */
 static nw_listener_t listener;
 static dispatch_queue_t server_queue;
 static uint16_t server_port;
+
+static double uptime(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW)/1e9; }
 
 void host_tv_status_set(enum import_state state,uint64_t done,uint64_t total,NSString *message) {
     pthread_mutex_lock(&status_lock);
@@ -107,13 +124,14 @@ static NSString *const page=@"<!doctype html><html><head><meta charset=utf-8>"
 @property(nonatomic,strong) NSMutableData *header;
 @property(nonatomic) int fd;
 @property(nonatomic) uint64_t length,received;
+@property(nonatomic) double heard;   /* when the last of the body arrived */
 @end
 @implementation HaloUploadRequest
 @end
 
 static void respond(nw_connection_t connection,int code,NSString *type,NSString *body) {
     NSString *reason=code==200?@"OK":code==400?@"Bad Request":code==403?@"Forbidden":
-        code==404?@"Not Found":code==409?@"Conflict":code==413?@"Payload Too Large":code==507?@"Insufficient Storage":@"Error";
+        code==404?@"Not Found":code==409?@"Conflict":code==413?@"Payload Too Large":code==429?@"Too Many Requests":code==507?@"Insufficient Storage":@"Error";
     NSData *bytes=[body dataUsingEncoding:NSUTF8StringEncoding];
     NSString *head=[NSString stringWithFormat:@"HTTP/1.1 %d %@\r\nContent-Type: %@\r\nContent-Length: %lu\r\n"
         "Cache-Control: no-store\r\nConnection: close\r\n\r\n",code,reason,type,(unsigned long)bytes.length];
@@ -217,7 +235,7 @@ static BOOL upload_append(HaloUploadRequest *request,const void *bytes,size_t si
         respond_text(request.connection,507,@"The Apple TV ran out of storage.");
         return NO;
     }
-    request.received+=size;
+    request.received+=size;request.heard=uptime();
     image_plan(request.fd,request.received,request.length);
     host_tv_status_set(import_receiving,request.received,request.length,@"Receiving the disc image…");
     return YES;
@@ -231,9 +249,22 @@ static void upload_finish(HaloUploadRequest *request) {
     received();
 }
 
+/* Drops the upload once nothing has arrived for the stall time, so the player can send it again: a phone that left the
+   network does not close its connection. An upload that ended has no file open. */
+static void watch_upload(HaloUploadRequest *request) {
+    if(request.fd<0)return;
+    double left=request.heard+HOST_TV_UPLOAD_STALL_SECONDS-uptime();
+    if(left<=0) {
+        upload_failed(request,@"The upload stopped before the whole disc image arrived. Try again.");
+        nw_connection_cancel(request.connection);return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(left*NSEC_PER_SEC)+NSEC_PER_MSEC),server_queue,^{watch_upload(request);});
+}
+
 static void receive_body(HaloUploadRequest *request) {
     nw_connection_receive(request.connection,1,1u<<20,^(dispatch_data_t content,nw_content_context_t context,bool complete,nw_error_t error) {
         (void)context;
+        if(request.fd<0)return;   /* watch_upload dropped it */
         __block BOOL ok=YES;
         if(content) dispatch_data_apply(content,^bool(dispatch_data_t region,size_t offset,const void *buffer,size_t size) {
             (void)region;(void)offset;ok=upload_append(request,buffer,size);return ok;
@@ -257,6 +288,30 @@ static NSString *header_value(NSArray<NSString *> *lines,NSString *name) {
     return nil;
 }
 
+/* A code other than the one before. */
+static void new_code(void) {
+    char next[sizeof(pairing_code)];
+    do snprintf(next,sizeof(next),"%06u",arc4random_uniform(1000000));while(!strcmp(next,pairing_code));
+    pthread_mutex_lock(&status_lock);memcpy(pairing_code,next,sizeof(next));pthread_mutex_unlock(&status_lock);
+    wrong_codes=0;
+}
+
+/* Whether the request may upload; answers it if not. Every wrong code counts, whoever sent it: a device can take any
+   number of addresses. The comparison takes the same time however much of the code is right. */
+static BOOL code_accepted(nw_connection_t connection,NSString *code) {
+    char given[sizeof(pairing_code)]={0};
+    const char *text=code.UTF8String;
+    if(!text || !*text) {respond_text(connection,403,@"That code doesn't match the one on the TV.");return NO;}
+    if(uptime()<codes_after) {respond_text(connection,429,@"Too many wrong codes. Wait a few seconds, then enter the code the TV shows now.");return NO;}
+    BOOL whole=strlcpy(given,text,sizeof(given))==sizeof(given)-1;
+    if(!timingsafe_bcmp(given,pairing_code,sizeof(given)) && whole)return YES;
+    if(++wrong_codes<WRONG_CODES) {respond_text(connection,403,@"That code doesn't match the one on the TV.");return NO;}
+    new_code();codes_after=uptime()+HOST_TV_UPLOAD_WAIT_SECONDS;
+    host_logf(HOST_LOG_WARN,"upload: %d wrong codes; the TV shows a new one",WRONG_CODES);
+    respond_text(connection,403,@"That code doesn't match the one on the TV. The TV shows a new code now.");
+    return NO;
+}
+
 static void start_upload(HaloUploadRequest *request,NSArray<NSString *> *lines,NSData *rest) {
     nw_connection_t connection=request.connection;
     NSString *code=header_value(lines,@"X-Halo-Code");
@@ -266,8 +321,9 @@ static void start_upload(HaloUploadRequest *request,NSArray<NSString *> *lines,N
     pthread_mutex_lock(&status_lock);enum import_state state=status.state;pthread_mutex_unlock(&status_lock);
     NSNumber *available=nil;
     [[NSURL fileURLWithPath:upload_path.stringByDeletingLastPathComponent] getResourceValue:&available forKey:NSURLVolumeAvailableCapacityKey error:nil];
-    if(!code || strcmp(code.UTF8String,pairing_code)) {respond_text(connection,403,@"That code doesn't match the one on the TV.");return;}
+    /* (before the code, so that nobody guesses, or changes the code on the TV, while the player's image arrives) */
     if(state!=import_waiting && state!=import_failed) {respond_text(connection,409,@"The Apple TV is already importing a disc image.");return;}
+    if(!code_accepted(connection,code))return;
     if(size<IMAGE_MINIMUM || size>IMAGE_MAXIMUM) {respond_text(connection,413,@"That file isn't the size of an Xbox disc image.");return;}
     if(available && available.unsignedLongLongValue<IMPORT_FREE) {
         host_logf(HOST_LOG_ERROR,"upload refused: %llu MB free, %llu needed",available.unsignedLongLongValue>>20,IMPORT_FREE>>20);
@@ -282,7 +338,7 @@ static void start_upload(HaloUploadRequest *request,NSArray<NSString *> *lines,N
     }
     plan_count=0;plan_tried=0;
     host_logf(HOST_LOG_INFO,"upload: %llu MB free on the Apple TV",available.unsignedLongLongValue>>20);
-    request.length=size;request.received=0;
+    request.length=size;request.received=0;request.heard=uptime();
     host_logf(HOST_LOG_INFO,"upload started: %llu bytes",size);
     host_tv_status_set(import_receiving,0,size,@"Receiving the disc image…");
     if(expect && [expect caseInsensitiveCompare:@"100-continue"]==NSOrderedSame) {
@@ -291,7 +347,54 @@ static void start_upload(HaloUploadRequest *request,NSArray<NSString *> *lines,N
     }
     if(rest.length && !upload_append(request,rest.bytes,rest.length))return;
     if(request.received==request.length){upload_finish(request);return;}
+    watch_upload(request);
     receive_body(request);
+}
+
+/* Whether the bytes (4 or 16) are an address of one of this device's interfaces. */
+static BOOL own_address(int family,const void *bytes) {
+    struct ifaddrs *list=NULL;BOOL found=NO;
+    if(getifaddrs(&list))return NO;
+    for(struct ifaddrs *entry=list;entry && !found;entry=entry->ifa_next) {
+        const struct sockaddr *address=entry->ifa_addr;
+        if(!address || address->sa_family!=family)continue;
+        if(family==AF_INET)found=!memcmp(&((const struct sockaddr_in *)address)->sin_addr,bytes,sizeof(struct in_addr));
+        else {
+            /* (the system keeps a link-local address's interface in its second word) */
+            struct in6_addr own=((const struct sockaddr_in6 *)address)->sin6_addr;
+            if(IN6_IS_ADDR_LINKLOCAL(&own))own.s6_addr[2]=own.s6_addr[3]=0;
+            found=!memcmp(&own,bytes,sizeof(own));
+        }
+    }
+    freeifaddrs(list);
+    return found;
+}
+
+/* Whether a Host header names this server: one of the device's addresses, or its name, with the server's port or none. A
+   page from elsewhere can point its own name at this address (DNS rebinding), and the browser then lets it send
+   requests here, but they carry that name. */
+static BOOL own_host(NSString *host) {
+    NSString *name=host,*port=nil;
+    NSRange end=[host hasPrefix:@"["]?[host rangeOfString:@"]"]:[host rangeOfString:@":"];
+    BOOL bracketed=[host hasPrefix:@"["];
+    if(bracketed) {
+        if(end.location==NSNotFound)return NO;
+        name=[host substringWithRange:NSMakeRange(1,end.location-1)];
+        NSString *rest=[host substringFromIndex:end.location+1];
+        if(rest.length && ![rest hasPrefix:@":"])return NO;
+        if(rest.length)port=[rest substringFromIndex:1];
+        name=[name componentsSeparatedByString:@"%"].firstObject;   /* (the interface of a link-local address) */
+    } else if(end.location!=NSNotFound) {
+        name=[host substringToIndex:end.location];port=[host substringFromIndex:end.location+1];
+    }
+    if(!name.length || (port && ![port isEqualToString:[NSString stringWithFormat:@"%u",server_port]]))return NO;
+    struct in6_addr address;
+    if(bracketed)return inet_pton(AF_INET6,name.UTF8String,&address)==1 && own_address(AF_INET6,&address);
+    if(inet_pton(AF_INET,name.UTF8String,&address)==1)return own_address(AF_INET,&address);
+    char own[256]={0};
+    if(gethostname(own,sizeof(own)-1) || !own[0])return NO;
+    NSString *mine=host_text(own),*local=[[mine componentsSeparatedByString:@"."].firstObject stringByAppendingString:@".local"];
+    return [name caseInsensitiveCompare:mine]==NSOrderedSame || [name caseInsensitiveCompare:local]==NSOrderedSame;
 }
 
 static void handle_request(HaloUploadRequest *request,NSString *head,NSData *rest) {
@@ -300,7 +403,9 @@ static void handle_request(HaloUploadRequest *request,NSString *head,NSData *res
     NSArray<NSString *> *words=[lines.firstObject componentsSeparatedByString:@" "];
     NSString *method=words.count>1?words[0]:@"",*path=words.count>1?words[1]:@"";
     path=[path componentsSeparatedByString:@"?"].firstObject;
-    if([method isEqualToString:@"GET"] && [path isEqualToString:@"/"])
+    if(!own_host(header_value(lines,@"Host")))
+        respond_text(connection,403,@"Open the address shown on the TV.");
+    else if([method isEqualToString:@"GET"] && [path isEqualToString:@"/"])
         respond(connection,200,@"text/html; charset=utf-8",page);
     else if([method isEqualToString:@"GET"] && [path isEqualToString:@"/status"])
         respond(connection,200,@"application/json",status_json());
@@ -367,12 +472,16 @@ static void start_listener(const char *port) {
 
 void host_tv_upload_start(NSString *path,const char *port,void (^whenReceived)(void)) {
     upload_path=[path copy];received=[whenReceived copy];
-    snprintf(pairing_code,sizeof(pairing_code),"%06u",arc4random_uniform(1000000));
+    new_code();
     server_queue=dispatch_queue_create("halo.import",DISPATCH_QUEUE_SERIAL);
     start_listener(port);
 }
 void host_tv_upload_stop(void) { dispatch_sync(server_queue,^{nw_listener_cancel(listener);listener=nil;}); }
-NSString *host_tv_upload_code(void) { return @(pairing_code); }
+NSString *host_tv_upload_code(void) {
+    char code[sizeof(pairing_code)];
+    pthread_mutex_lock(&status_lock);memcpy(code,pairing_code,sizeof(code));pthread_mutex_unlock(&status_lock);
+    return @(code);
+}
 
 static NSString *local_address(void) {
     struct ifaddrs *list=NULL,*entry;NSString *found=nil,*fallback=nil;

@@ -120,7 +120,7 @@ static void import_image(void) {
 @property(nonatomic,strong) UIButton *skipTexturesButton,*retryTexturesButton;
 @property(nonatomic,strong) NSLayoutConstraint *actionsCentered,*startCentered;
 @property(nonatomic) BOOL shownRefusal;
-@property(nonatomic,copy) NSString *shownURL;
+@property(nonatomic,copy) NSString *shownURL,*shownCode;
 @property(nonatomic) unsigned shownSerial;
 @end
 
@@ -145,7 +145,7 @@ static void import_image(void) {
     [stack addArrangedSubview:self.qr];
     self.addressLabel=[self label:UIFontTextStyleHeadline color:UIColor.labelColor];[stack addArrangedSubview:self.addressLabel];
     self.codeLabel=[self label:UIFontTextStyleTitle2 color:[UIColor colorWithRed:0.45 green:0.78 blue:0.38 alpha:1]];
-    self.codeLabel.text=[NSString stringWithFormat:@"Code %@",host_tv_upload_code()];[stack addArrangedSubview:self.codeLabel];
+    [stack addArrangedSubview:self.codeLabel];
     self.progress=[[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];self.progress.hidden=YES;
     [self.progress.widthAnchor constraintEqualToConstant:900].active=YES;[stack addArrangedSubview:self.progress];
     /* (room under the bar for the upscaling phase's "ready to start") */
@@ -207,11 +207,14 @@ static void import_image(void) {
 }
 /* Called from the wait loop; returns YES once the import is done. */
 - (BOOL)refresh {
-    NSString *url=host_tv_upload_url();
-    if(url && ![url isEqualToString:self.shownURL]) {
+    NSString *url=host_tv_upload_url(),*code=host_tv_upload_code();
+    /* (too many wrong codes change it: the label and the QR code follow) */
+    BOOL changed=![code isEqualToString:self.shownCode];
+    if(changed) {self.shownCode=code;self.codeLabel.text=[@"Code " stringByAppendingString:code];}
+    if(url && (changed || ![url isEqualToString:self.shownURL])) {
         self.shownURL=url;
         self.addressLabel.text=[NSString stringWithFormat:@"Scan the code, or open %@",url];
-        self.qr.image=host_qr_image([NSString stringWithFormat:@"%@/?code=%@",url,host_tv_upload_code()], 12, 1);
+        self.qr.image=host_qr_image([NSString stringWithFormat:@"%@/?code=%@",url,code], 12, 1);
     } else if(!url && !self.shownURL) {
         self.addressLabel.text=@"Connect the Apple TV to your network to continue.";
     }

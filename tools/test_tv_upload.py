@@ -5,6 +5,7 @@ import re
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,8 @@ from probekit import cc  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 WAITING, RECEIVING, EXTRACTING, DONE, FAILED = range(5)
 IMAGE = 64 << 20   # the smallest upload that is taken for a disc image
+WAIT, STALL = 4, 5   # seconds; the app's are 5 and 30
+WRONG = "That code doesn't match the one on the TV."
 
 
 @pytest.fixture(scope="module")
@@ -25,6 +28,7 @@ def probe(tmp_path_factory):
     output = tmp_path_factory.mktemp("tv-upload") / "probe"
     cc.build(["port/ios/tests/tv_upload_probe.m", "port/ios/host/host_tv_upload.m", "port/runtime/xiso.c"], output=output,
              apple=True, includes=["port/ios/host", "port/runtime", "port/runtime/include"],
+             defines=[f"HOST_TV_UPLOAD_WAIT_SECONDS={WAIT}", f"HOST_TV_UPLOAD_STALL_SECONDS={STALL}"],
              options=["-g", "-fobjc-arc", "-fblocks", "-fsanitize=address,undefined", "-framework", "Foundation",
                       "-framework", "Network"], cwd=ROOT)
     return output
@@ -94,9 +98,9 @@ def test_the_page_and_an_upload(server):
         assert status == 200 and "Code shown on the TV" in page
     assert json.loads(server.request("GET /status")[1])["state"] == "waiting"
     code = server.ask("code")
-    wrong = f"{(int(code) + 1) % 1000000:06d}"
+    wrong = other_code(code)
     for _ in range(2):
-        assert server.upload(wrong) == (403, "That code doesn't match the one on the TV.")
+        assert server.upload(wrong) == (403, WRONG)
     assert server.ask("code") == code
     image = bytes(range(256)) * (IMAGE // 256)
     assert server.upload(code, body=image) == (200, "Received.")
@@ -112,6 +116,92 @@ def test_unknown_requests(server):
     assert server.request("GET /upload.iso")[0] == 404
     assert server.upload(server.ask("code"), size=1000)[0] == 413
     assert server.upload(None)[0] == 403
+
+
+def other_code(code, step=1):
+    return f"{(int(code) + step) % 1000000:06d}"
+
+
+def test_wrong_codes_change_the_code(server):
+    """guessing: ten wrong codes in all, from any number of devices, and the TV shows another code; the old one is
+    refused, and so is any code for a moment, the right one too"""
+    code = server.ask("code")
+    for step in range(1, 10):
+        assert server.upload(other_code(code, step)) == (403, WRONG)
+    assert server.ask("code") == code
+    status, text = server.upload("")
+    assert (status, text, server.ask("code")) == (403, WRONG, code), "no code at all is not a guess"
+    status, text = server.upload(other_code(code, 10))
+    assert status == 403 and "new code" in text
+    changed = server.ask("code")
+    assert changed != code and len(changed) == 6 and changed.isdigit()
+    assert server.upload(changed)[0] == 429
+    assert server.request("GET /")[0] == 200 and server.request("GET /status")[0] == 200
+    time.sleep(WAIT + 0.2)
+    assert server.upload(code) == (403, WRONG)
+    assert server.upload(changed, body=bytes(IMAGE))[0] == 200
+
+
+def test_codes_are_not_answered_while_an_upload_runs(server):
+    """a second device cannot guess, or change the code on the TV, while the player's image arrives"""
+    code = server.ask("code")
+    with server.connect() as sending:
+        server.send_head(sending, "PUT /upload", X_Halo_Code=code, Content_Length=IMAGE)
+        sending.sendall(bytes(1 << 20))
+        wait_for(lambda: server.state() == RECEIVING)
+        for step in range(12):
+            assert server.upload(other_code(code, step))[0] == 409
+        assert server.ask("code") == code
+        sending.sendall(bytes(IMAGE - (1 << 20)))
+        assert server.answer(sending)[0] == 200
+
+
+@pytest.mark.parametrize("code", ["", "0", "1234567", "abcdef", "\u0661\u0662\u0663\u0664\u0665\u0666", " "])
+def test_codes_of_other_shapes_are_wrong(server, code):
+    assert server.upload(code)[0] == 403
+    assert server.upload(server.ask("code") + "0")[0] == 403
+
+
+def test_only_our_own_address_is_answered(server):
+    """a web page elsewhere that points its own name at the TV (DNS rebinding) sends that name as Host"""
+    code = server.ask("code")
+    for host in ("example.com", f"example.com:{server.port}", f"{server.address}.example.com:{server.port}", "192.0.2.1",
+                 f"{server.address}:1", f"[2001:db8::1]:{server.port}", "", "[", "[::1", f"localhost.example.com:{server.port}",
+                 f"{server.address}:{server.port}:1", None):
+        for line in ("GET /", "GET /status", "PUT /upload"):
+            status, text = server.request(line, Host=host, X_Halo_Code=code, Content_Length=IMAGE)
+            assert status == 403 and "address shown on the TV" in text, host
+    assert server.state() == WAITING
+    name = socket.gethostname().split(".")[0]
+    for host in (server.host, server.address, f"127.0.0.1:{server.port}", f"[::1]:{server.port}", f"{name}.local:{server.port}",
+                 f"{name.upper()}.LOCAL:{server.port}"):
+        assert server.request("GET /status", Host=host)[0] == 200, host
+
+
+def wait_for(ready, seconds=60):
+    end = time.monotonic() + seconds
+    while not ready():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+
+
+def test_an_upload_that_stops_can_be_sent_again(server):
+    """the player's phone goes away in the middle: after a while without a byte the page takes the image again"""
+    code = server.ask("code")
+    with server.connect() as stalled:
+        server.send_head(stalled, "PUT /upload", X_Halo_Code=code, Content_Length=IMAGE)
+        # slow is not stopped: a little at a time, for longer than the limit
+        end = time.monotonic() + STALL * 1.5
+        while time.monotonic() < end:
+            stalled.sendall(bytes(1000))
+            time.sleep(STALL / 10)
+        assert server.state() == RECEIVING and server.upload(code)[0] == 409
+        wait_for(lambda: server.state() == FAILED)
+        assert "Try again" in json.loads(server.request("GET /status")[1])["message"]
+        assert server.upload(code, body=bytes(IMAGE))[0] == 200
+    # the first connection's end does not touch the second upload
+    time.sleep(0.3)
+    assert server.state() == EXTRACTING and (server.folder / "upload.iso").stat().st_size == IMAGE
 
 
 @pytest.mark.parametrize("name", [
