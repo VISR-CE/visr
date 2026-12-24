@@ -154,7 +154,13 @@ extern	void TIFFUnmapFileContents();
 #define	lseek	mpw_lseek
 extern long mpw_lseek(int, long, int);
 #else
-extern	long lseek();
+/* port: the platform's own declaration. The library's was "extern long lseek();", and where off_t is 64 bits
+(musl) a negative offset passed without a prototype arrives as a large positive one. */
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 #endif
 
 /*

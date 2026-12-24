@@ -886,7 +886,7 @@ static int TIFFLinkDirectory(
 		if (tif->tif_flags & TIFF_SWAB)
 			TIFFSwabLong((u_long *)&nextdir);
 	} while (nextdir != 0);
-	(void) lseek(tif->tif_fd, -sizeof (nextdir), L_INCR);
+	(void) lseek(tif->tif_fd, -(long) sizeof (nextdir), L_INCR);
 	if (!WriteOK(tif->tif_fd, &tif->tif_diroff, sizeof (tif->tif_diroff))) {
 		TIFFError(module, "Error writing directory link");
 		return (0);
