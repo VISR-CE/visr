@@ -301,6 +301,9 @@ sdl = cc.package('sdl3')
 # the stream table shared by the game thread and main (host_sdl.c, audio_life_lock), under the thread sanitizer
 probe('audio-life-probe', ['port/ios/tests/audio_life_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
     defines=['HALO_IOS=1'], libs=sdl['libs'], options=['-O1', '-g', '-fsanitize=thread', '-Wl,-dead_strip', *sdl['options']])
+# controller handles through hundreds of reconnects, with real SDL virtual pads and the host's event loop
+probe('gamepad-handle-probe', ['port/ios/tests/gamepad_handle_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
+    defines=['HALO_IOS=1'], libs=sdl['libs'], sanitize=True, options=['-O1', '-g', '-Wl,-dead_strip', *sdl['options']])
 
 probe('display-probe', ['port/ios/tests/display_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '-Iport/linux/src'])
