@@ -13,6 +13,7 @@ import unittest
 import host_stubs
 from c_probe import ROOT
 from probekit import cc, source
+from probe_timeouts import PROBE_RUN_SECONDS
 
 MAIN = ROOT / "port/ios/host/host_main.m"
 PROBE = ROOT / "port/ios/tests/lifecycle_scene_probe.m"
@@ -35,7 +36,7 @@ class LifecycleSceneTests(unittest.TestCase):
             for thread in ([], ["main"]):
                 for launch in ([], ["launch-background"], ["launch-missing"], ["launch-unattached"]):
                     with self.subTest(arguments=[*thread, *launch]):
-                        subprocess.run([str(executable), *thread, *launch], check=True, timeout=90)
+                        subprocess.run([str(executable), *thread, *launch], check=True, timeout=PROBE_RUN_SECONDS)
 
 
 if __name__ == "__main__":

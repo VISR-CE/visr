@@ -5,6 +5,7 @@ thread here really waits in host_lifecycle_hold. The opposite error is checked t
 Arguments: "main" for a game on the main thread (Vision Pro's only way: the hold pumps the run loop, and all that can end
 it must run in there), then "launch-background", "launch-missing" or "launch-unattached" for what install finds; one run
 of the program each, since install happens once. */
+#include "test_wait.h"
 #import <UIKit/UIKit.h>
 #include "host_config.h"
 #include "host_game_thread.h"
@@ -241,7 +242,7 @@ static void launch_unknown(UIWindowScene *game_scene, UIWindowScene *second, int
 
 int main(int count, char **arguments) {
     @autoreleasepool {
-        alarm(60);
+        alarm(TEST_WAIT_WATCHDOG_SECONDS);
         setbuf(stdout, NULL);
         const char *launch = count > 1 ? arguments[count - 1] : "";
         threaded = !(count > 1 && !strcmp(arguments[1], "main"));
