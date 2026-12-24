@@ -245,11 +245,9 @@ static struct host_external_refresh accessory_refresh;
 static struct host_audio_route audio_route;
 static _Atomic int audio_recover;
 /* a system interruption (a call, Siri, an alarm) is under way: the system has stopped the sound on purpose, so the
-   stall check and debug.audio_reopen_test leave it alone until it ends. Only the interruption's end clears it:
-   becoming active again does not, since that also happens during a call (Control Center, the app switcher, back
-   from the Phone app) and would bring game sound back over it. A flag left set because no end came (the app was
-   suspended through it) only turns the stall check off: SDL still restarts its queue when the app becomes active,
-   and a route change to or from an external display still reopens, since that path does not read this flag. */
+   stall check and debug.audio_reopen_test leave it alone until it ends. 0 for none, else that interruption's own
+   number, so letting one go never lets go of another that began meanwhile. Its end clears it; when no end comes,
+   audio_hold_poll does (host_audio_hold_ask has the rule, and why becoming active alone does not). */
 static _Atomic int audio_interrupted;
 static UILabel *playing_label;
 static IMP original_configuration[2];
@@ -526,8 +524,11 @@ void host_external_install(void) {
                     AVAudioSessionInterruptionReasonRouteDisconnected;
 #pragma clang diagnostic pop
             }
+            static _Atomic int interruptions;
             int interrupted=atomic_load(&audio_interrupted),recover=0;
             host_audio_interruption(type==AVAudioSessionInterruptionTypeBegan,disconnected,&interrupted,&recover);
+            /* (a disconnect during a call leaves the call's own hold; any other beginning is a new one) */
+            if(interrupted && !disconnected)interrupted=atomic_fetch_add(&interruptions,1)+1;
             atomic_store(&audio_interrupted,interrupted);
             if(recover){atomic_store(&audio_recover,1);atomic_store(&audio_changed,1);}
         }];
@@ -824,6 +825,33 @@ static void audio_reopen(const char *why) {
     host_logf(HOST_LOG_INFO,"audio route: reopening the sound device (%s), output %s",why,audio_route_text().UTF8String);
     host_sdl_audio_route_changed();
 }
+/* An interruption whose end never came: let go of its hold once the sound runs again or the system gives the audio
+   session back. The session keeps its category and options (with the game's music off it mixes with the player's
+   own), so asking never stops another app's sound; a refusal is the call still going on. */
+static void audio_hold_poll(unsigned long long now) {
+    static struct host_audio_hold hold;
+    static unsigned long long polled;
+    int token=atomic_load(&audio_interrupted);
+    if(token && now-polled<250*SDL_NS_PER_MS)return;
+    polled=now;
+    AVAudioSession *session=AVAudioSession.sharedInstance;
+    if(!host_audio_hold_ask(&hold,now,token,
+        token && UIApplication.sharedApplication.applicationState==UIApplicationStateActive,
+        token && session.secondaryAudioShouldBeSilencedHint))return;
+    /* (sound off: the session belongs to other apps) */
+    if(!host_sdl_audio_any_open())return;
+    int silent=host_sdl_audio_stalled(now);
+    NSError *error=nil;
+    if(silent && ![session setActive:YES error:&error]) {
+        host_logf(HOST_LOG_INFO,"audio route: no end of the interruption yet, and the system keeps the sound: %s",
+            error.localizedDescription.UTF8String);
+        return;
+    }
+    if(!atomic_compare_exchange_strong(&audio_interrupted,&token,0))return;
+    host_logf(HOST_LOG_INFO,"audio route: the interruption is over though the system never said so (%s)",
+        silent?"it gives the sound back":"the sound is running");
+    if(silent)audio_reopen("an interruption ended without notice");
+}
 #endif
 /* The built-in display's safe-area insets as fractions of the window (left, right, top, bottom), for the HUD's frame:
    the camera hole and status pill of the iPhone Duo's outer display, the Dynamic Island, the home indicator. Refreshed on
@@ -1033,7 +1061,7 @@ static void host_external_poll_main(void) {
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST
     /* A stream that should be playing (not paused by the game or the background) whose device has stopped asking
        for sound: no callback for 1.5 s, whatever the game's sound was. A silent game still gets its callbacks, so
-       quiet moments never count, and a system interruption never does (host_audio_stall.h has the schedule). */
+       quiet moments never count, and a system interruption never does while it holds (host_audio_stall.h). */
     {
         static unsigned long long stall_checked, test_reopened;
         static struct host_audio_stall stall;
@@ -1042,6 +1070,7 @@ static void host_external_poll_main(void) {
         static int cycle_log=-1;
         static unsigned long long cycle_logged=0;
         unsigned long long now=SDL_GetTicksNS();
+        audio_hold_poll(now);
         int interrupted=atomic_load(&audio_interrupted);
         /* (an interruption over: the 1.5 s starts now, not inside it) */
         if(was_interrupted && !interrupted)host_sdl_audio_touch();
