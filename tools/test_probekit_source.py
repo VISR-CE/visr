@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """tools/probekit/source.py: finding production source by name, on fixture C and Objective-C text."""
+import re
 import sys
 from pathlib import Path
 
@@ -300,6 +301,27 @@ def test_enumeration_finds_the_enum_holding_a_member_through_its_semicolon():
         source.enumeration_in(ENUMS, '_in_a_comment')
     with pytest.raises(LookupError, match=r'is in 2 enums \(lines 2, 18\)'):
         source.enumeration_in(ENUMS + 'enum other { _kind_second };\n', '_kind_second')
+
+
+def test_static_variables_and_structures_are_found_with_their_types():
+    text = """/* static long commented[4]; */
+struct plain
+{
+	long unit_index;
+};
+static struct tagged { struct plain inner; } table[4];
+static struct { long time; } unnamed;
+static struct plain rows[2][3] = { 0 };
+static long counts[8];
+static long function(void) { static long inside; return inside; }
+"""
+    assert {name: re.sub(r"\s+", " ", body) for name, body in source.structures_in(text).items()} == {
+        "plain": "{ long unit_index; }", "tagged": "{ struct plain inner; }"}
+    assert source.static_variables_in(text) == [
+        ("table", "[4]", "tagged", "{ struct plain inner; }"), ("unnamed", "", "", "{ long time; }"),
+        ("rows", "[2][3] ", "plain", ""), ("counts", "[8]", "", ""), ("inside", "", "", "")]
+    assert source.members_in("{ long a_index, b_indices[4]; short c; struct { long d; } e; }", "long") == [
+        "a_index", "b_indices", "d"]
 
 
 def test_block_takes_the_one_brace_block_after_a_marker():

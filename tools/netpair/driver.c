@@ -28,6 +28,7 @@ struct peer
 	void (*deliver)(int reliable, void const *bytes, int size);
 	void (*tick)(void);
 	int (*op)(char const *name, int a, int b, int c);
+	char const *(*table_name)(int index);
 };
 
 struct link_settings
@@ -68,7 +69,7 @@ static struct { char const *name; int fixed_on, state; } const bugs[] =
 {
 	/* a client's tables keep what they hold of an object after it is deleted, and take it for the next object with
 	the same ID */
-	{ "object-lifetime", CLIENT, OPEN },
+	{ "object-lifetime", CLIENT, FIXED },
 	/* the host takes a restored unit's children for told, though the client deleted them with the unit */
 	{ "lost-child", HOST, OPEN },
 	/* a checkpoint older than the roster puts its own players back */
@@ -238,7 +239,7 @@ static void report(char const *scenario, char const *detail, int bug, int applie
 	cases++;
 	unexpected += !as_expected;
 	reproduced += failed && expect_failure;
-	printf("%-10s %-12s %-46s %s%s%s%s\n", result, scenario, detail, failed ? "fails: " : "passes", failed ? why : "",
+	printf("%-10s %-15s %-46s %s%s%s%s\n", result, scenario, detail, failed ? "fails: " : "passes", failed ? why : "",
 		expect_failure ? " | bug: " : "", expect_failure ? bugs[bug].name : "");
 	fflush(stdout);
 	failed = 0;
@@ -436,6 +437,40 @@ static void scenario_stale_death(int version)
 		second_wait, first_wait);
 	snprintf(detail, sizeof(detail), "v%d second death after a revert", version);
 	report("stale-death", detail, OBJECT_LIFETIME, version < 42);
+}
+
+/* object-lifetime, the class: every client table that holds an object's ID forgets it when the object is deleted, on the
+host's word, by the engine, or as a child of what is deleted */
+static void scenario_object_lifetime(int version)
+{
+	static char const *const how[] = { "deleted on the host's word", "deleted by the engine", "deleted with its parent" };
+	int index;
+
+	for (index = 0; index < 3; index++)
+	{
+		char detail[64];
+		char const *name;
+		int unit, child, held, table;
+
+		begin(version, 1, clean_link);
+		unit = H("new_biped", 1, 0, 0);
+		child = H("new_biped", 1, 1, 0);
+		check(join(), "the client never synchronized");
+		step(5);
+		C("attach", child, unit, 0);
+		held = index == 2 ? child : unit;
+		C("tables_hold", held, 0, 0);
+		for (table = 0; (name = peers[CLIENT].table_name(table)) != NULL; table++)
+			check(C("table_holds", held, table, 0) > 0, "setup: client_tables_hold gives %s no object", name);
+		/* (the host's own delete is refused to the engine while the client has the object, so it has it no longer) */
+		if (index == 1)
+			C("client_forget", held, 0, 0);
+		check(C("client_delete", unit, index != 1, 0), "setup: the client did not delete the object");
+		for (table = 0; (name = peers[CLIENT].table_name(table)) != NULL; table++)
+			check(C("table_holds", held, table, 0) == 0, "%s still holds the deleted object", name);
+		snprintf(detail, sizeof(detail), "v%d %s", version, how[index]);
+		report("object-lifetime", detail, OBJECT_LIFETIME, 1);
+	}
 }
 
 /* lost-child: a unit with a child object the host made (no seat) dies and is restored */
@@ -657,6 +692,7 @@ int main(int count, char **arguments)
 		peers[index].deliver = dlsym(library, "peer_deliver");
 		peers[index].tick = dlsym(library, "peer_tick");
 		peers[index].op = dlsym(library, "peer_op");
+		peers[index].table_name = dlsym(library, "peer_table_name");
 	}
 	if (peers[HOST].op == peers[CLIENT].op)
 	{
@@ -683,6 +719,7 @@ int main(int count, char **arguments)
 		if (wanted(name_count, names, "baseline")) scenario_baseline(version);
 		if (wanted(name_count, names, "npc-revert")) scenario_npc_revert(version);
 		if (wanted(name_count, names, "stale-death")) scenario_stale_death(version);
+		if (wanted(name_count, names, "object-lifetime")) scenario_object_lifetime(version);
 		if (wanted(name_count, names, "lost-child")) scenario_child(version);
 		if (wanted(name_count, names, "loose-ammo")) { scenario_loose_ammo(version, 0); scenario_loose_ammo(version, 1); }
 		if (wanted(name_count, names, "roster")) scenario_roster(version);

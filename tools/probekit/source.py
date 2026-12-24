@@ -452,6 +452,38 @@ def structure(path, name: str, kind: str = "struct") -> str:
     return structure_in(read(path), name, str(path), kind=kind)
 
 
+def structures_in(text: str) -> dict[str, str]:
+    """name -> braces and members of every named struct a text defines at the start of a line, alone or with a static
+    variable (`static struct name { ... } table[4];`), comments and strings blanked."""
+    masked = mask(text)
+    return {match[1]: masked[match.end() - 1:_closing(masked, match.end() - 1)]
+            for match in re.finditer(r"^(?:static\s+)?struct\s+(\w+)\s*\{", masked, re.M)}
+
+
+def members_in(body: str, kind: str) -> list[str]:
+    """The names of a struct body's members of one plain type (`long`), those of structs nested in it included."""
+    declared = re.findall(r"\b" + re.escape(kind) + r"\s+([^;{}()]*);", mask(body))
+    return [re.sub(r"\[[^\]]*\]", "", name).strip(" \t\n*") for names in declared for name in names.split(",")]
+
+
+_STATIC_VARIABLE = re.compile(r"\bstatic\s+(?:const\s+)?(?:struct\s*(?P<tag>\w+)?\s*(?P<body>\{)?|(?P<plain>long)\s)")
+
+
+def static_variables_in(text: str) -> list[tuple[str, str, str, str]]:
+    """(name, dimensions, struct tag, struct body) of every `static` variable of type long or of a struct, at file scope
+    or in a function. The tag is empty for a long or an unnamed struct, the body unless the struct is defined there."""
+    masked, found = mask(text), []
+    for match in _STATIC_VARIABLE.finditer(masked):
+        end, body = match.end(), ""
+        if match["body"]:
+            end = _closing(masked, match.end() - 1)
+            body = masked[match.end() - 1:end]
+        declared = re.match(r"\s*(\w+)\s*((?:\[[^\]]*\]\s*)*)[;=]", masked[end:])
+        if declared:   # (else a function's definition or prototype)
+            found.append((declared[1], declared[2], match["tag"] or "", body))
+    return found
+
+
 _ENUM = re.compile(r"\benum\b(?:\s+\w+)?\s*\{")
 
 

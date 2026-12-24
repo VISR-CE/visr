@@ -846,6 +846,22 @@ void network_actors_handle_states(
 		actor_state_apply(&states[index], now);
 }
 
+/* Client: a unit is deleted. Its row would otherwise be taken for the next
+unit made with the same ID (a revert's restored one) and, already driven,
+never put that one under control. The drive drops the emptied row: it may be
+what is deleting, so none moves here. */
+void network_actors_client_object_deleted(
+	long object_index)
+{
+	short index;
+
+	for (index = 0; index < client_actor_count; index++)
+	{
+		if (client_actors[index].unit_index == object_index)
+			client_actors[index].unit_index = NONE;
+	}
+}
+
 /* Client: called at the point in the tick where the host runs the AI.
 Drives each AI unit with the last control the host sent. */
 void network_actors_drive(

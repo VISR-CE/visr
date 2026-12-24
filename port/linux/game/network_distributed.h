@@ -318,6 +318,9 @@ real distributed_angle_unpack(short value, boolean signed_angle);
 word distributed_vitality_pack(real value);
 real distributed_vitality_unpack(word value);
 
+/* (a client) an object is deleted: its own players' noted positions forget it */
+void network_distributed_client_object_deleted(long object_index);
+
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
 void network_actors_new_game(void);
@@ -330,6 +333,8 @@ word network_actors_entry_size(void);
 /* (a client, in its tick where the host runs its actors) each actor's unit
 given the control the host last sent for it */
 void network_actors_drive(void);
+/* (a client) an object is deleted: forget what is held for its ID */
+void network_actors_client_object_deleted(long object_index);
 
 /* ---------- prototypes/NETWORK_COOP.C */
 
@@ -378,6 +383,9 @@ void network_objects_coop_reverted(void);
 word network_objects_damage_animation_entry_size(void);
 void network_objects_handle_damage_animations(void const *entries, short count);
 void network_objects_client_tick(void);
+/* the one place a client's netcode tables forget an object, called for every
+object deleted, children included (object_deleted_procs.c) */
+void network_client_object_deleted(long object_index);
 /* (the host) a client has loaded the game and asks for the host's objects:
 again, having failed to make one of them */
 void network_objects_client_asked(long machine_index, boolean again);

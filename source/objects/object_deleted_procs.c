@@ -23,13 +23,16 @@ symbols in this file:
 
 /* ---------- prototypes */
 
+void network_client_object_deleted(long object_index); /* port: port/linux/game/network_objects.c */
+
 /* ---------- globals */
 
-object_deleted_proc object_deleted_procs[3] =
+object_deleted_proc object_deleted_procs[4] =
 {
 	objects_fix_for_deleted_object,
 	ai_handle_deleted_object,
-	players_handle_deleted_object
+	players_handle_deleted_object,
+	network_client_object_deleted /* port: port/linux/game/network_objects.c */
 };
 
 /* ---------- public code */

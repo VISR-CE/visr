@@ -2241,6 +2241,67 @@ static void distributed_client_release_item(
 	}
 }
 
+/* Nothing a client's netcode holds for an object outlives it: the host makes
+another under the same ID (a revert brings a dead unit back), and what was
+held would be taken for that one's. Called for every object deleted here,
+whoever deletes it, and for its children (object_deleted_procs.c). A client
+table that holds an object's ID is cleared here, or tools/test_netpair.py
+fails. */
+void network_client_object_deleted(
+	long object_index)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	short local_player_index;
+	short index;
+
+	if (object_index == NONE || !network_game_distributed_client())
+		return;
+	if (absolute_index < MAXIMUM_TRACKED_OBJECTS)
+	{
+		if (objects_client_has[absolute_index] == object_index)
+			objects_client_has[absolute_index] = NONE;
+		if (objects_client_dead[absolute_index].object_index == object_index)
+			objects_client_dead[absolute_index].object_index = NONE;
+		if (objects_client_unsteered_path[absolute_index].object_index == object_index)
+		{
+			objects_client_unsteered_path[absolute_index].object_index = NONE;
+			objects_client_unsteered_path[absolute_index].time = NONE;
+			objects_client_unsteered_path[absolute_index].coast_ticks = 0;
+		}
+		if (client_damage_animations[absolute_index].unit_index == object_index)
+			client_damage_animations[absolute_index].unit_index = NONE;
+	}
+	for (index = 0; index < objects_client_new_object_count; index++)
+	{
+		if (objects_client_new_objects[index] == object_index)
+			objects_client_new_objects[index] = NONE;
+	}
+	for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+	{
+		struct distributed_own_inventory *own = &objects_client_own_inventories[local_player_index];
+
+		if (own->unit_index == object_index)
+			own->unit_index = NONE;
+		for (index = 0; index < MAXIMUM_WEAPONS_PER_UNIT; index++)
+		{
+			if (own->weapon_indices[index] == object_index)
+				own->weapon_indices[index] = NONE;
+		}
+		if (objects_client_picked_up_weapons[local_player_index].unit_index == object_index)
+		{
+			objects_client_picked_up_weapons[local_player_index].unit_index = NONE;
+			objects_client_picked_up_weapons[local_player_index].definition_index = NONE;
+		}
+		for (index = 0; index < OWN_VEHICLE_POSITION_TICKS; index++)
+		{
+			if (objects_client_own_vehicles[local_player_index][index].vehicle_index == object_index)
+				objects_client_own_vehicles[local_player_index][index].vehicle_index = NONE;
+		}
+	}
+	network_actors_client_object_deleted(object_index);
+	network_distributed_client_object_deleted(object_index);
+}
+
 /* deletes an object (the host's, on its word, or one the host has not
 told of), undoing what refers to it first */
 static void distributed_client_delete(

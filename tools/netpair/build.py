@@ -44,9 +44,11 @@ PLAYERS_C = "source/game/players.c"
 VERSION_H = "port/linux/include/halo_network_version.h"
 MESSAGE_H = "source/bungie_net/common/message_header.h"
 MESSAGE_C = "source/bungie_net/common/message_header.c"
+DELETED_PROCS_C = "source/objects/object_deleted_procs.c"
 
 FUNCTIONS = [
     (MESSAGE_C, ["build_message_header"]),
+    (DELETED_PROCS_C, ["object_deleted_procs_call"]),
     (DISTRIBUTED_C, [
         "network_distributed_wire_epoch_size", "network_distributed_wire_copy",
         "distributed_real_valid", "distributed_point_valid", "distributed_object_index_valid",
@@ -60,7 +62,7 @@ FUNCTIONS = [
         "distributed_reset_checkpoint_state", "distributed_checkpoint_to_machine", "distributed_checkpoint_ready",
         "network_distributed_tick", "distributed_message_stale", "distributed_message_epoch_valid",
         "distributed_strip_epoch", "network_distributed_handle_message", "distributed_handle_message_in_epoch",
-        "network_distributed_handle_stream_message",
+        "network_distributed_handle_stream_message", "network_distributed_client_object_deleted",
     ]),
     (OBJECTS_C, [
         "network_objects_new_object_index", "network_objects_may_delete", "distributed_object_networked",
@@ -73,7 +75,7 @@ FUNCTIONS = [
         "distributed_host_placed_object", "distributed_host_rest_state_due", "distributed_host_send_states",
         "distributed_inventory_from_unit", "distributed_checksum", "distributed_host_send_inventories",
         "network_objects_host_tick",
-        "distributed_client_release_item", "distributed_client_delete", "distributed_client_create_failed",
+        "network_client_object_deleted", "distributed_client_release_item", "distributed_client_delete", "distributed_client_create_failed",
         "distributed_client_change_valid", "distributed_client_apply_change", "distributed_client_create",
         "network_objects_handle_changes", "network_objects_handle_synchronized",
         "distributed_client_dead_biped", "distributed_client_dead_vehicle", "network_objects_handle_states",
@@ -87,7 +89,7 @@ FUNCTIONS = [
         "angles_pack", "angles_unpack", "host_actor_for", "client_actor_for", "actor_unit_valid",
         "actor_state_from_unit", "actor_state_apply", "network_actors_new_game", "network_actors_note_control",
         "network_actors_host_tick", "network_actors_entry_size", "network_actors_handle_states",
-        "network_actors_drive",
+        "network_actors_client_object_deleted", "network_actors_drive",
     ]),
     (COOP_C, [
         "coop_player_present", "coop_player_count", "coop_player_has_living_unit", "network_coop_checkpoint_saved",
@@ -161,9 +163,21 @@ REGIONS = [
     (COOP_C, "checkpoint roster"),
 ]
 
+# A client's tables that hold an object's ID, which network_client_object_deleted clears. tools/test_netpair.py checks
+# that the list is complete, and the object-lifetime scenario that each is empty of an object once it is deleted.
+CLIENT_OBJECT_TABLES = [
+    "objects_client_has", "objects_client_dead", "objects_client_unsteered_path", "objects_client_new_objects",
+    "objects_client_own_vehicles", "objects_client_own_inventories", "objects_client_picked_up_weapons",
+    "client_damage_animations", "client_actors", "distributed_own_positions",
+]
+
 # The fixes, taken out again: what a machine running a build from before them does. Each is applied to the extracted
 # text (never to the tree), and fails if the text it replaces is not there exactly once.
-RELEASED = {}
+RELEASED = {
+    "network_client_object_deleted": [
+        ("if (object_index == NONE || !network_game_distributed_client())", "if (TRUE)"),
+    ],
+}
 
 
 def generate(directory, released=False):
@@ -188,6 +202,8 @@ def generate(directory, released=False):
     for path, names in INLINES:
         types += [source.inline_in(text(path), name, path) for name in names]
     globals_ = [f"/* {path} */\n" + source.region_in(text(path), name, path) for path, name in REGIONS]
+    globals_.append(source.block_in(text(DELETED_PROCS_C), "object_deleted_proc object_deleted_procs[", DELETED_PROCS_C) + ";")
+    globals_.append("#define CLIENT_OBJECT_TABLES(X) " + " ".join(f"X({name})" for name in CLIENT_OBJECT_TABLES))
     for path, names in FUNCTIONS:
         for name in names:
             code = source.function_in(text(path), name, path, which=WHICH.get((path, name)))

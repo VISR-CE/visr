@@ -507,7 +507,12 @@ static void fake_attach(long object_index, long parent_index)
 	object->object.next_object_index = parent->object.first_child_object_index;
 	parent->object.first_child_object_index = object_index;
 }
-/* (objects.c: object_delete_recursive deletes the object's children with it) */
+/* the engine's own three deleted-object procs: nothing here refers to objects as they do */
+typedef void (*object_deleted_proc)(long object_index);
+static void objects_fix_for_deleted_object(long object_index) { }
+static void ai_handle_deleted_object(long object_index) { }
+static void players_handle_deleted_object(long object_index) { }
+/* (objects.c: object_delete_recursive deletes the object's children with it, calling the procs for each) */
 static void fake_delete_recursive(long object_index)
 {
 	struct fake_datum *object = object_get(object_index);
@@ -520,6 +525,7 @@ static void fake_delete_recursive(long object_index)
 		fake_detach(child_index);
 		fake_delete_recursive(child_index);
 	}
+	object_deleted_procs_call(object_index);
 	fake_detach(object_index);
 	world.headers[absolute_index].identifier = 0;
 	world.headers[absolute_index].datum = NULL;
@@ -1026,6 +1032,51 @@ static long fake_player_new(short machine_index, short slot)
 	return machine_to_player_table[machine_index][local_player_index];
 }
 
+/* a client's tables that hold an object's ID (build.py, CLIENT_OBJECT_TABLES), and how many of a table's words are
+that ID */
+static struct { char const *name; void const *data; size_t size; } const client_object_tables[] =
+{
+#define TABLE(table) { #table, table, sizeof(table) },
+	CLIENT_OBJECT_TABLES(TABLE)
+#undef TABLE
+};
+
+EXPORT char const *peer_table_name(int index)
+{
+	return index >= 0 && index < NUMBEROF(client_object_tables) ? client_object_tables[index].name : NULL;
+}
+
+static long table_holds(long table_index, long object_index)
+{
+	long const *words = client_object_tables[table_index].data;
+	size_t index;
+	long count = 0;
+
+	for (index = 0; index < client_object_tables[table_index].size / sizeof(long); index++)
+		count += words[index] == object_index;
+	return count;
+}
+
+/* every one of those tables given the object, wherever it may hold one (a new table is given it here too, or the
+object-lifetime scenario says it was never tested) */
+static void client_tables_hold(long object_index)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+
+	objects_client_has[absolute_index] = object_index;
+	objects_client_dead[absolute_index].object_index = object_index;
+	objects_client_unsteered_path[absolute_index].object_index = object_index;
+	client_damage_animations[absolute_index].unit_index = object_index;
+	objects_client_new_objects[objects_client_new_object_count++] = object_index;
+	objects_client_own_vehicles[1][3].vehicle_index = object_index;
+	objects_client_own_inventories[1].unit_index = object_index;
+	objects_client_own_inventories[2].weapon_indices[1] = object_index;
+	objects_client_picked_up_weapons[1].unit_index = object_index;
+	client_actor_for(object_index)->driven = TRUE;
+	distributed_own_positions[1][5].unit_index = object_index;
+	distributed_own_positions[2][6].elevator_index = object_index;
+}
+
 /* what a scenario does to a machine, and asks of it: an operation by name */
 EXPORT long peer_op(char const *name, long a, long b, long c)
 {
@@ -1102,6 +1153,27 @@ EXPORT long peer_op(char const *name, long a, long b, long c)
 			fake_delete_recursive(a);
 		return object != NULL;
 	}
+	/* (a client deletes an object: on the host's word, or as the engine deletes one) */
+	if (!strcmp(name, "client_delete"))
+	{
+		if (b)
+			distributed_client_delete(a, TRUE);
+		else
+			object_delete_immediately(a);
+		return object_try_and_get(a) == NULL;
+	}
+	if (!strcmp(name, "tables_hold"))
+	{
+		client_tables_hold(a);
+		return 1;
+	}
+	if (!strcmp(name, "client_forget"))
+	{
+		objects_client_has[DATUM_INDEX_TO_ABSOLUTE_INDEX(a)] = NONE;
+		return 1;
+	}
+	if (!strcmp(name, "table_holds"))
+		return table_holds(b, a);
 	if (!strcmp(name, "player_new"))
 		return fake_player_new((short)a, (short)b);
 	/* (network_game_spawn_player: a new player takes the slot of one who quit, under the next identifier) */

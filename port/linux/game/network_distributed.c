@@ -1975,6 +1975,28 @@ static void distributed_note_own_positions(
 	}
 }
 
+/* (a client) an object is deleted: no tick's note is of the next object with
+its ID */
+void network_distributed_client_object_deleted(
+	long object_index)
+{
+	short local_player_index;
+	short index;
+
+	for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+	{
+		for (index = 0; index < OWN_POSITION_TICKS; index++)
+		{
+			struct distributed_own_position *own = &distributed_own_positions[local_player_index][index];
+
+			if (own->unit_index == object_index)
+				own->unit_index = NONE;
+			if (own->elevator_index == object_index)
+				own->elevator_index = NONE;
+		}
+	}
+}
+
 /* (a client) its own player's unit where the host has it, if that is
 further than a tolerance from where this machine had it at the tick the
 host has it at (its own prediction come back): moved by the difference,
