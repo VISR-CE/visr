@@ -1042,7 +1042,7 @@ static void away_notice(struct peer const *peer, int seconds)
 	notice->is_host = peer->is_host && !peer->is_player;
 	notice->seconds = seconds;
 	if (notice->is_host && seconds)
-		p2p.host_away_time = p2p_now() | 1;
+		p2p.host_away_time = p2p_stamp();
 }
 
 static void peer_ping(struct peer *peer, const struct p2p_candidate *to)
@@ -1227,7 +1227,7 @@ int p2p_peer_turned_away(const unsigned char *peer_identifier, int is_host)
 	if (!logged_time || elapsed(logged_time, 10000))
 	{
 		platform_log("Internet play: %s; one more was turned away (it asks again)", reason);
-		logged_time = p2p_now() | 1;
+		logged_time = p2p_stamp();
 	}
 	return 1;
 }
@@ -2951,7 +2951,7 @@ static void update_joining(void)
 	}
 	if (p2p.joining && !p2p.join_broker_time && p2p_signal_connected())
 	{
-		p2p.join_broker_time = p2p_now() | 1;
+		p2p.join_broker_time = p2p_stamp();
 		platform_log("Internet play: joining: a signalling broker is reached, %.1f s after the invite came",
 			(double)(unsigned int)(p2p_now() - p2p.join_begin_time) / 1000);
 	}
@@ -3061,7 +3061,7 @@ static void update_away(void)
 			"(they wait up to %ld s)" : "Internet play: the app is back; its peers are told", grace);
 	}
 	if (p2p.away && !away)
-		p2p.back_time = p2p_now() | 1;
+		p2p.back_time = p2p_stamp();
 	p2p.away = away;
 	p2p.away_sent_time = p2p_now();
 	grace = p2p_away_clamp_grace(grace);
