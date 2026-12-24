@@ -759,6 +759,10 @@ run_uikit_app('python3', 'tools/test_benchmark_menu.py')
 # visibility answers by fixed latency (visibility_history.h): from the expected frames, whatever the GPU's timing
 probe('visibility-history-probe', ['port/ios/tests/visibility_history_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
+# the Metal backend's ring of visibility entries (visibility_ring.h): no entry handed out again before the handler
+# that reads it has run, whatever order the handlers run in, and a full ring refuses instead of lapping
+probe('visibility-ring-probe', ['port/ios/tests/visibility_ring_probe.c'],
+    includes=['port/ios/host'], extra_warnings=True, sanitize=True, options=['-O2'])
 # Low Power Mode's frame rate: the power-state notice posted as the system posts it, and the rate across transitions
 probe('low-power-probe', ['port/ios/tests/low_power_probe.m', 'port/ios/host/host_low_power.m'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fobjc-arc', '-fblocks', '-fsanitize=address,undefined',

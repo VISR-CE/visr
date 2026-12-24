@@ -294,6 +294,7 @@ for visionOS and keeps only its stubs) */
 #include "frame_pacer.h"
 #include "frame_deadline.h"
 #include "visibility_history.h"
+#include "visibility_ring.h"
 #include "host_stereo.h"
 #if TARGET_OS_VISION
 #include "host_theater.h"
@@ -609,10 +610,9 @@ mode, one entry for each render pass its draws reach: a pass writes its
 entries when it ends, over what they held. When a test ends, its slot and
 entries join the open command buffer's list, and that buffer's completion
 handler ORs each test's entries into the slot's answer, so an answer read
-frames later doesn't depend on a ring entry that has since been reused. */
-
-/* Metal's largest visibility offset on iOS is 65,528 bytes */
-#define VISIBILITY_ENTRIES 8191
+frames later doesn't depend on a ring entry that has since been reused. An
+entry is not handed out again until that handler has read it
+(visibility_ring.h, with the ring's size). */
 
 /* what a command buffer's completion handler resolves */
 struct visibility_pending
@@ -631,12 +631,10 @@ static id<MTLBuffer> visibility_buffer;
 handlers before they store completed_serial. Metal doesn't promise handlers
 run in commit order, so a handler keeps the answer from the latest serial */
 static _Atomic uint64_t visibility_answers[GPU_VISIBILITY_SLOTS];
-/* the serial of the command buffer each ring entry was last handed to */
-static uint64_t visibility_entry_serials[VISIBILITY_ENTRIES];
+static struct visibility_ring visibility_ring;
 static struct
 {
 	int active;
-	unsigned long next;                /* the ring's next entry */
 	unsigned long first, count;        /* the active test's entries */
 	int entry_open;                    /* the open pass counts into entry first + count - 1 */
 	NSMutableData *pending;            /* the open command buffer's struct visibility_pending list */
@@ -1074,7 +1072,10 @@ static void commit(BOOL frame_end)
 
 	NSData *pending = visibility.pending;
 	id<MTLBuffer> results = visibility_buffer;
+	/* the ring entries this buffer's handler frees: those of the tests in pending (visibility_ring.h) */
+	unsigned long ring_first, ring_count;
 
+	visibility_ring_hand(&visibility_ring, visibility.active ? visibility.count : 0, &ring_first, &ring_count);
 	pass_end();
 	committed = command_buffer();
 	visibility.pending = [NSMutableData data];
@@ -1141,6 +1142,7 @@ static void commit(BOOL frame_end)
 				}
 			}
 		}
+		visibility_ring_release(&visibility_ring, ring_first, ring_count);
 		{
 			uint64_t seen = atomic_load(&completed_serial);
 
@@ -7351,28 +7353,34 @@ static uint32_t gpu_metal_draw(const struct gpu_draw *draw, const struct gpu_con
 #endif
 		if (visibility.active && !visibility.entry_open)
 		{
-			unsigned long entry = visibility.next;
-			static int lapped;
+			long entry = visibility_ring_take(&visibility_ring);
 
 			/* 8,191 entries in flight at once: three frames of lens flares
-			are far fewer */
-			if (busy(visibility_entry_serials[entry]) && !lapped)
+			are far fewer. With no room the pass is not counted for the test
+			(the encoder's mode is off), so no other test's entry is written over */
+			if (entry == VISIBILITY_RING_FULL)
 			{
-				platform_log("Metal: the visibility ring lapped a test still on the GPU; answers may be wrong");
-				GPU_VALIDATION_REPORT(GPU_VALIDATION_VISIBILITY_LAPPED, 0, "Metal: the visibility ring lapped a test still on "
-					"the GPU");
-				lapped = 1;
+				static int full;
+
+				if (!full)
+				{
+					platform_log("Metal: the visibility ring is full of tests still on the GPU; a test's pass is not counted");
+					GPU_VALIDATION_REPORT(GPU_VALIDATION_VISIBILITY_LAPPED, 0, "Metal: the visibility ring is full of tests "
+						"still on the GPU");
+					full = 1;
+				}
 			}
-			visibility_entry_serials[entry] = current_serial;
-			if (!visibility.count)
-				visibility.first = entry;
-			visibility.next = (entry + 1) % VISIBILITY_ENTRIES;
-			visibility.count++;
-			visibility.entry_open = 1;
-			((uint64_t *)visibility_buffer.contents)[entry] = 0;
-			[encoder setVisibilityResultMode:visibility_counts ? MTLVisibilityResultModeCounting : MTLVisibilityResultModeBoolean
-				offset:entry * sizeof(uint64_t)];
-			metal_state_always(&state_cache);
+			else
+			{
+				if (!visibility.count)
+					visibility.first = (unsigned long)entry;
+				visibility.count++;
+				visibility.entry_open = 1;
+				((uint64_t *)visibility_buffer.contents)[entry] = 0;
+				[encoder setVisibilityResultMode:visibility_counts ? MTLVisibilityResultModeCounting : MTLVisibilityResultModeBoolean
+					offset:(NSUInteger)entry * sizeof(uint64_t)];
+				metal_state_always(&state_cache);
+			}
 		}
 		if (metal_state_object(&state_cache, METAL_STATE_PIPELINE, (__bridge void *)pipeline, 0))
 		{
