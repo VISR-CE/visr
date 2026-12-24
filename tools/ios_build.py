@@ -91,6 +91,7 @@ def build_parser():
     mode.add_argument('--simulator', action='store_true', help='build for an ARM64 simulator')
     mode.add_argument('--unsigned', action='store_true', help='build a device app for signing later')
     parser.add_argument('--team', help='Apple development team ID for device signing')
+    parser.add_argument('--thread-sanitizer', action='store_true', help='build the host with Xcode\'s Thread Sanitizer (simulator builds; the guest image is not instrumented)')
     parser.add_argument('--bundle-id', help='bundle identifier covered by your signing profile (default org.steverice.visr for iOS, tvOS, visionOS and a team-signed --native-mac, so one App Store Connect record covers them all; org.steverice.visr.mac for --mac; org.steverice.visr.native for an ad hoc --native-mac)')
     target = parser.add_mutually_exclusive_group()
     target.add_argument('--tvos', action='store_true', help='build for Apple TV instead of iPhone/iPad')
@@ -418,6 +419,10 @@ def main():
     if args.frame_pacing:
         command.append(f'-DHALO_FRAME_PACING={args.frame_pacing.upper()}')
     command.append(f'-DHALO_TESTER_BUILD={"ON" if args.tester else "OFF"}')
+    if args.thread_sanitizer:
+        if not args.simulator:
+            raise SystemExit('--thread-sanitizer needs --simulator')
+        command.append('-DCMAKE_XCODE_ATTRIBUTE_ENABLE_THREAD_SANITIZER=YES')
     command.append(development_hooks(args))
     routes = args.benchmark_routes or ('off' if args.tester else 'on')
     command.append(f'-DHALO_BENCHMARK_ROUTES={routes.upper()}')
