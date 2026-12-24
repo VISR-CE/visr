@@ -310,5 +310,11 @@ static long player_get_next_player_with_a_unit(
 	next_player_index = first_player_index == NONE
 		? old_player_index
 		: first_player_index;
+	/* port: with nobody else to watch the camera stays on the player it had,
+	who may have left the game and whose slot may be another player's since
+	(network_game_spawn_player): his handle is no player's any more, and the
+	caller's player_get of it halted. Nobody, then, as when none has a unit. */
+	if (next_player_index != NONE && !player_try_and_get(next_player_index))
+		next_player_index = NONE;
 	return next_player_index;
 }
