@@ -33,6 +33,7 @@
 #include "physics/collisions.h"
 #include "physics/bsp3d.h"
 #include "../src/port_config.h"
+#include "../src/halo_stereo.h" /* halo_level_name */
 #include "../src/photo_overlay.h"
 #include "halo_keyboard.h"
 #include <math.h>
@@ -158,8 +159,7 @@ void photo_mode_end(void)
 
 static int map_key(char *key, size_t size)
 {
-	/* a scripted capture loads every map, multiplayer ones too, by the solo map name (map_pictures_render.c) */
-	const char *name = global_scenario->type == _scenario_type_multiplayer && !scripted ? main_get_multiplayer_map_name() : main_get_map_name();
+	const char *name = halo_level_name();
 	byte hash[32]; char path[256], stock_key[256];
 	int custom = custom_edition_level_name(name);
 	if (!custom && photo_stock_scenario(name)) return photo_map_key(name,0,NULL,key,size);
@@ -872,7 +872,7 @@ static int auto_camera(struct flying_camera *camera)
 	struct auto_candidate candidates[AUTO_MAX_CANDIDATES];
 	struct photo_shot shot;
 	struct player_starting_location *first = NULL;
-	const char *map = main_get_map_name();
+	const char *map = halo_level_name();
 	if (!scenario || scenario->players.count <= 0) return 0;
 	for (i = 0; i < scenario->players.count; i++)
 		if (TAG_BLOCK_GET_ELEMENT(&scenario->players, i, struct player_starting_location)->structure_bsp_reference_index == bsp) any_in_bsp = 1;
