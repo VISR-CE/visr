@@ -496,6 +496,7 @@ struct distributed_packer
 
 /* ---------- globals */
 
+/* probe-region: distributed tables */
 static long distributed_last_sent_time = NONE;
 
 /* the tick's steps, timed in the profiling build */
@@ -730,6 +731,7 @@ it for VISR.) */
 static unsigned int distributed_checkpoint_epoch;
 static unsigned int distributed_host_epoch;
 static boolean distributed_checkpoint_synchronized;
+/* probe-region-end: distributed tables */
 
 unsigned long network_distributed_wire_epoch_size(
 	void)

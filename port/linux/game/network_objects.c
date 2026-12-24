@@ -330,6 +330,7 @@ struct distributed_inventory_message
 
 /* ---------- globals */
 
+/* probe-region: network object tables */
 /* the host: the objects it has told its clients of, by absolute index
 (the object's datum index), NONE for none */
 static long objects_host_told[MAXIMUM_TRACKED_OBJECTS];
@@ -514,6 +515,7 @@ static struct
 	long create_failures;
 	long own_objects_removed;
 } objects_statistics;
+/* probe-region-end: network object tables */
 
 void network_distributed_item_statistics(
 	long *creates,
@@ -973,6 +975,7 @@ struct distributed_damage_animations_message
 };
 
 /* host: the picks still to be sent */
+/* probe-region: damage animation tables */
 static struct
 {
 	struct distributed_damage_animation animation;
@@ -990,6 +993,7 @@ static struct
 	byte number[NUMBER_OF_UNIT_DAMAGE_ANIMATIONS];
 	long time[NUMBER_OF_UNIT_DAMAGE_ANIMATIONS];
 } client_damage_animations[MAXIMUM_TRACKED_OBJECTS];
+/* probe-region-end: damage animation tables */
 
 /* whether the animation is one of the unit's graph */
 static boolean distributed_unit_has_animation(

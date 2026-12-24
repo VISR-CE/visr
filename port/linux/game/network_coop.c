@@ -581,7 +581,9 @@ struct coop_checkpoint_players
 	boolean valid;
 };
 
+/* probe-region: checkpoint roster */
 static struct coop_checkpoint_players checkpoint_players;
+/* probe-region-end: checkpoint roster */
 
 /* ---------- prototypes */
 

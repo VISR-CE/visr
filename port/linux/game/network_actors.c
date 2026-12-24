@@ -228,6 +228,7 @@ struct client_actor
 
 /* ---------- globals */
 
+/* probe-region: network actor tables */
 static struct host_actor host_actors[MAXIMUM_NETWORK_ACTORS];
 static short host_actor_count;
 /* host: the numbers of every unit's impulses, speech and animations, from
@@ -237,6 +238,7 @@ static byte host_event_number;
 
 static struct client_actor client_actors[MAXIMUM_NETWORK_ACTORS];
 static short client_actor_count;
+/* probe-region-end: network actor tables */
 
 /* ---------- private code */
 
