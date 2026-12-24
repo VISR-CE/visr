@@ -605,9 +605,12 @@ static boolean address_private(
 
 /* whether a client connects to an address the host named (host byte
 order) for a machine of a LAN game: one of the host's own kind, a private
-network's if the host's is, this machine's (loopback) only if the host's is,
-and never 0.0.0.0/8, multicast or reserved; so that a host on a LAN cannot
-have its players connect anywhere on the internet */
+network's if the host's is and only then, this machine's (loopback) only if
+the host's is, and never 0.0.0.0/8, multicast or reserved; so that a host on
+a LAN cannot have its players connect anywhere on the internet, nor a host
+elsewhere have them connect to machines of their own network. (Internet
+play's players, a relay's or IPv6's included, are not named by address:
+_source_internet_bit) */
 static boolean source_address_allowed(
 	unsigned long address,
 	unsigned long host_address)
@@ -617,7 +620,7 @@ static boolean source_address_allowed(
 	{
 		return FALSE;
 	}
-	return !address_private(host_address) || address_private(address);
+	return address_private(host_address) == address_private(address);
 }
 
 /* ---------- this machine's network game */

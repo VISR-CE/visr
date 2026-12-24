@@ -10,15 +10,21 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness import CHECK_FAILED, build, constant, enum_with, function, mutated, read, run, structure  # noqa: E402
 
-CASES = ["source-addresses", "hashes-sources", "hashes-frames", "progress-advances", "progress-asked-again",
+CASES = ["source-addresses", "sources-named", "hashes-sources", "hashes-frames", "progress-advances", "progress-asked-again",
          "progress-other-level-between", "offer-of-the-version", "requests-apart", "requests-apart-after-another-level"]
 
 # a fault in map_share.c, the function it is in, and the case that must catch it
 NEGATIVE_CONTROLS = {
     "any-version-offered": (("(!game || map_share_hash_version(file->hash) != (unsigned long)game->map.version)", "0"),
                             "host_update", "offer-of-the-version"),
-    "lan-host-sends-anywhere": (("return !address_private(host_address) || address_private(address);", "return TRUE;"),
+    "lan-host-sends-anywhere": (("return address_private(host_address) == address_private(address);",
+                                 "return TRUE;"),
                                 "source_address_allowed", "source-addresses"),
+    "public-host-names-any": (("return address_private(host_address) == address_private(address);",
+                               "return !address_private(host_address) || address_private(address);"),
+                              "source_address_allowed", "sources-named"),
+    "internet-play-by-address": (("!TEST_FLAG(entry->flags, _source_internet_bit) &&", ""), "download_sources",
+                                 "sources-named"),
     "loopback-from-a-lan": ((" ||\n\t\t((address >> 24) == 127) != ((host_address >> 24) == 127)", ""),
                             "source_address_allowed", "source-addresses"),
     "any-player-first": (("download->sources[connection->source].host", "TRUE"), "hashes_source", "hashes-sources"),
@@ -49,7 +55,8 @@ NEGATIVE_CONTROLS = {
                                    "requests-apart-after-another-level"),
 }
 
-FUNCTIONS = ("get_long", "elapsed", "address_internet", "address_private", "source_address_allowed", "hashes_source",
+FUNCTIONS = ("get_long", "elapsed", "address_internet", "address_private", "source_address_allowed",
+             "download_sources", "hashes_source",
              "frame_hashes", "host_machine_valid", "host_machine_downloading", "map_share_machine_downloading",
              "map_share_machine_needs_map", "level_name_copy", "host_offer", "host_files_failed", "host_request", "host_asked",
              "host_update", "host_progress")
@@ -66,10 +73,10 @@ def generated(fault=None, faulty_function=None):
     config += enum_with(header, "MAP_SHARE_HASH_BYTES") + "\n"
     config += structure(header, "map_share_file") + "\n"
     for member in ("OFFER_TIMEOUT", "_offer_ok", "_offer_in_progress_bit", "_progress_downloading",
-                   "_file_awaiting_hashes"):
+                   "_file_awaiting_hashes", "_source_internet_bit", "_download_none"):
         config += enum_with(source, member) + "\n"
     for name in ("distributed_map_share_request", "distributed_map_share_offer", "distributed_map_share_offer_file",
-                 "distributed_map_share_progress", "download_file", "source", "download", "request", "serving",
+                 "distributed_map_share_sources", "distributed_map_share_source", "distributed_map_share_progress", "download_file", "source", "download", "request", "serving",
                  "connection", "host_machine", "map_share_globals"):
         config += structure(source, name) + "\n"
     text = ""
