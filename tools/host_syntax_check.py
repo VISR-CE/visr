@@ -33,7 +33,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -105,12 +104,7 @@ def run(*args, **kwargs):
 
 def prepare():
     """the generated files the host sources include, made without building or linking the guest"""
-    for name, (registry, revision, source) in ios_build.HEADERS.items():
-        target = ROOT / 'build/ios/gl_include' / name
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            url = f'https://raw.githubusercontent.com/KhronosGroup/{registry}/{revision}/{source}'
-            target.write_bytes(urllib.request.urlopen(url, timeout=30).read())
+    ios_build.fetch_gl_headers()
     # No guest link: the host sources include only the generated bridge and import-table sources, the
     # syscall numbers, the render-validation interface hash and the embedded image's layout header. The
     # last one is a stub with this layout's constants, since the host sources only declare the blobs.

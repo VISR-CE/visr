@@ -1,0 +1,74 @@
+{
+  "musl-1.2.5.tar.gz": {
+    "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
+    "urls": [
+      "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
+      "https://sources.buildroot.net/musl/musl-1.2.5.tar.gz",
+      "https://deb.debian.org/debian/pool/main/m/musl/musl_1.2.5.orig.tar.gz"
+    ]
+  },
+  "SDL3-release-3.4.16.git": {
+    "commit": "fa2c02bb6e21974a89ea9824bc53c9932abe5f9c",
+    "tag": "release-3.4.16",
+    "git": [
+      "https://github.com/libsdl-org/SDL.git"
+    ],
+    "one_source": "SDL's release tarball, which libsdl.org also has, holds a different SDL_REVISION string than a clone builds, so it would change the compiled library. GitHub serves the clone, and no GitHub build runs without GitHub."
+  },
+  "SDL3-devel-3.4.16-VC.zip": {
+    "sha256": "1a784cb2a5c64d56fe7a62090fe9d242d9865f235e4ea9678f1a6ba4e693e7de",
+    "urls": [
+      "https://github.com/libsdl-org/SDL/releases/download/release-3.4.16/SDL3-devel-3.4.16-VC.zip",
+      "https://www.libsdl.org/release/SDL3-devel-3.4.16-VC.zip"
+    ]
+  },
+  "khronos/GLES3/gl32.h": {
+    "sha256": "f203257863a7de3fce851efa61490907171db82082381d05f86f5d9bd39e8e17",
+    "urls": [
+      "https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/1cdd228e34966dd6b95bd203e9f84faba0f371a1/api/GLES3/gl32.h",
+      "https://cdn.jsdelivr.net/gh/KhronosGroup/OpenGL-Registry@1cdd228e34966dd6b95bd203e9f84faba0f371a1/api/GLES3/gl32.h"
+    ]
+  },
+  "khronos/GLES3/gl3platform.h": {
+    "sha256": "a9e060dae5a2b11c5a889b679692b7089a10a7e03ebfbb6cf28217f6e322fb08",
+    "urls": [
+      "https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/1cdd228e34966dd6b95bd203e9f84faba0f371a1/api/GLES3/gl3platform.h",
+      "https://cdn.jsdelivr.net/gh/KhronosGroup/OpenGL-Registry@1cdd228e34966dd6b95bd203e9f84faba0f371a1/api/GLES3/gl3platform.h"
+    ]
+  },
+  "khronos/GLES2/gl2platform.h": {
+    "sha256": "f5da0747540a50be5f44aad264aae45bdf157a192c40f17487dd9a2f99c71b6c",
+    "urls": [
+      "https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/1cdd228e34966dd6b95bd203e9f84faba0f371a1/api/GLES2/gl2platform.h",
+      "https://cdn.jsdelivr.net/gh/KhronosGroup/OpenGL-Registry@1cdd228e34966dd6b95bd203e9f84faba0f371a1/api/GLES2/gl2platform.h"
+    ]
+  },
+  "khronos/GLES2/gl2ext.h": {
+    "sha256": "9afc725e9dda7c8b476e7337e75b22fa660ed462c169e203ec28c10e62f91f4c",
+    "urls": [
+      "https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/1cdd228e34966dd6b95bd203e9f84faba0f371a1/api/GLES2/gl2ext.h",
+      "https://cdn.jsdelivr.net/gh/KhronosGroup/OpenGL-Registry@1cdd228e34966dd6b95bd203e9f84faba0f371a1/api/GLES2/gl2ext.h"
+    ]
+  },
+  "khronos/KHR/khrplatform.h": {
+    "sha256": "7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83",
+    "urls": [
+      "https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/db3425b8246136faccb5e2782b5694960bd6edf1/api/KHR/khrplatform.h",
+      "https://cdn.jsdelivr.net/gh/KhronosGroup/EGL-Registry@db3425b8246136faccb5e2782b5694960bd6edf1/api/KHR/khrplatform.h"
+    ]
+  },
+  "ninja-1.12.1-win.zip": {
+    "sha256": "f550fec705b6d6ff58f2db3c374c2277a37691678d6aba463adcbb129108467a",
+    "urls": [
+      "https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip"
+    ],
+    "one_source": "Published only as a GitHub release, and no GitHub build runs without GitHub."
+  },
+  "ccache-4.10.2-windows-x86_64.zip": {
+    "sha256": "6252f081876a9a9f700fae13a5aec5d0d486b28261d7f1f72ac11c7ad9df4da9",
+    "urls": [
+      "https://github.com/ccache/ccache/releases/download/v4.10.2/ccache-4.10.2-windows-x86_64.zip"
+    ],
+    "one_source": "Published only as a GitHub release, and no GitHub build runs without GitHub."
+  }
+}

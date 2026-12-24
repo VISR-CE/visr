@@ -10,14 +10,12 @@ configure.py runs on Windows. See port/windows/README.md for the design.
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
-import urllib.request
-import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import fetch
 from .linux_build import (LINUX_PROFILE, MBEDTLS_DIR, MINIUPNPC_DIR, OPTIMISATION, STB_VORBIS_SOURCE, WINDOWS_PROFILE, XDK_INCLUDE, lto_mode,
                           march_flag, miniupnpc_sources, pgo_mode, compile_launcher, configuration_defines,
                           game_defines_and_includes, game_sources, musl_math_cflags, musl_math_sources, pgo_profile,
@@ -31,10 +29,7 @@ PORT_CONFIG = PORT_DIR / "port.json"
 BUILD = Path("build/windows")
 
 SDL_VERSION = "3.4.16"
-SDL_URL = (
-    f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL_VERSION}/"
-    f"SDL3-devel-{SDL_VERSION}-VC.zip"
-)
+SDL_ARCHIVE = f"SDL3-devel-{SDL_VERSION}-VC.zip"
 THIRD_PARTY = BUILD / "third_party"
 SDL_DIR = THIRD_PARTY / f"SDL3-{SDL_VERSION}"
 
@@ -145,7 +140,8 @@ def _load_config() -> Dict[str, Any]:
 
 def windows_configure_inputs() -> List[Path]:
     """Files whose change must re-run configure.py."""
-    return [Path(__file__), PORT_CONFIG, PORT_DIR / "src", LINUX_DIR / "src", LINUX_DIR / "game", *hud_configure_inputs()]
+    return [Path(__file__), Path("tools/fetch.py"), Path("tools/downloads.json"), PORT_CONFIG,
+            PORT_DIR / "src", LINUX_DIR / "src", LINUX_DIR / "game", *hud_configure_inputs()]
 
 
 def _quote(path: Any) -> str:
@@ -158,14 +154,7 @@ def fetch_sdl() -> None:
     library and DLL) once."""
     if (SDL_DIR / "lib" / "x86" / "SDL3.lib").is_file():
         return
-    THIRD_PARTY.mkdir(parents=True, exist_ok=True)
-    archive = THIRD_PARTY / f"SDL3-devel-{SDL_VERSION}-VC.zip"
-    print(f"Downloading {SDL_URL}")
-    with urllib.request.urlopen(SDL_URL) as response, open(archive, "wb") as f:
-        shutil.copyfileobj(response, f)
-    with zipfile.ZipFile(archive) as z:
-        z.extractall(THIRD_PARTY)
-    archive.unlink()
+    fetch.extract(SDL_ARCHIVE, THIRD_PARTY)
 
 
 # The runtime of instrumented builds (-fprofile-generate), which LLVM for
@@ -200,15 +189,8 @@ def fetch_profile_runtime(release: str) -> Path:
     root = THIRD_PARTY / f"compiler-rt-profile-{release}"
     files = [f"lib/profile/{name}" for name in PROFILE_RUNTIME_SOURCES] + PROFILE_RUNTIME_HEADERS
     for name in files:
-        target = root / name
-        if target.is_file():
-            continue
-        url = f"https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-{release}/compiler-rt/{name}"
-        print(f"Downloading {url}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(url) as response:
-            data = response.read()
-        target.write_bytes(data)
+        fetch.unpinned(f"https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-{release}/compiler-rt/{name}",
+                       root / name)
     return root
 
 

@@ -240,13 +240,12 @@ def test_metal_renderer_selection_skips_gl_headers_and_catalyst_framework(monkey
     commands = []
     framework_calls = []
     monkeypatch.setattr(ios_build, 'ROOT', tmp_path)
-    monkeypatch.setattr(ios_build, 'HEADERS', {'GLES3/gl32.h': ('registry', 'revision', 'source')})
+    monkeypatch.setattr(ios_build, 'fetch_gl_headers', lambda: pytest.fail('unexpected GLES header download'))
     monkeypatch.setattr(ios_build.platform, 'system', lambda: 'Darwin')
     monkeypatch.setattr(ios_build.platform, 'machine', lambda: 'arm64')
     monkeypatch.setattr(ios_build, 'run', lambda *command: commands.append([str(part) for part in command]))
     monkeypatch.setattr(ios_build.shutil, 'copyfile', lambda *args: None)
     monkeypatch.setattr(ios_build, 'opengles_framework', lambda *args: framework_calls.append(args))
-    monkeypatch.setattr(ios_build.urllib.request, 'urlopen', lambda *args, **kwargs: pytest.fail('unexpected GLES header download'))
     monkeypatch.setattr(sys, 'argv', ['ios_build.py', '--mac', '--renderer', 'metal', '--host-pgo=off'])
 
     ios_build.main()
@@ -314,7 +313,7 @@ def test_data_pack_cli_settings_reach_the_cmake_configuration(monkeypatch, tmp_p
     import sys
     commands = []
     monkeypatch.setattr(ios_build, 'ROOT', tmp_path)
-    monkeypatch.setattr(ios_build, 'HEADERS', {})
+    monkeypatch.setattr(ios_build, 'HEADERS', ())
     monkeypatch.setattr(ios_build.platform, 'system', lambda: 'Darwin')
     monkeypatch.setattr(ios_build.platform, 'machine', lambda: 'arm64')
     monkeypatch.setattr(ios_build, 'run', lambda *command: commands.append([str(part) for part in command]))
@@ -347,7 +346,7 @@ def configure_with(monkeypatch, tmp_path, *arguments):
     import sys
     commands = []
     monkeypatch.setattr(ios_build, 'ROOT', tmp_path)
-    monkeypatch.setattr(ios_build, 'HEADERS', {})
+    monkeypatch.setattr(ios_build, 'HEADERS', ())
     monkeypatch.setattr(ios_build.platform, 'system', lambda: 'Darwin')
     monkeypatch.setattr(ios_build.platform, 'machine', lambda: 'arm64')
     monkeypatch.setattr(ios_build, 'run', lambda *command: commands.append([str(part) for part in command]))

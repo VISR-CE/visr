@@ -11,23 +11,16 @@ import shutil
 import subprocess
 import sys
 import urllib.parse
-import urllib.request
 
 if __package__:
-    from . import host_toolchain, release_signing
+    from . import fetch, host_toolchain, release_signing
 else:
-    import host_toolchain, release_signing
+    import fetch, host_toolchain, release_signing
 
 ROOT = Path(__file__).resolve().parents[1]
-GL_REVISION = '1cdd228e34966dd6b95bd203e9f84faba0f371a1'
-EGL_REVISION = 'db3425b8246136faccb5e2782b5694960bd6edf1'
-HEADERS = {
-    'GLES3/gl32.h': ('OpenGL-Registry', GL_REVISION, 'api/GLES3/gl32.h'),
-    'GLES3/gl3platform.h': ('OpenGL-Registry', GL_REVISION, 'api/GLES3/gl3platform.h'),
-    'GLES2/gl2platform.h': ('OpenGL-Registry', GL_REVISION, 'api/GLES2/gl2platform.h'),
-    'GLES2/gl2ext.h': ('OpenGL-Registry', GL_REVISION, 'api/GLES2/gl2ext.h'),
-    'KHR/khrplatform.h': ('EGL-Registry', EGL_REVISION, 'api/KHR/khrplatform.h'),
-}
+# the OpenGL ES headers the GL renderer includes, as named in build/ios/gl_include and, under khronos/, in
+# tools/downloads.json
+HEADERS = ('GLES3/gl32.h', 'GLES3/gl3platform.h', 'GLES2/gl2platform.h', 'GLES2/gl2ext.h', 'KHR/khrplatform.h')
 
 # signed profile and recording updates (docs/data-packs.md): the key the publisher's seed pairs with, and the
 # feeds' host, one folder per channel. From 0.6.12 builds read the R2 bucket behind feeds.visr.gg; GitHub Pages keeps
@@ -40,6 +33,11 @@ PROFILE_FEED_DIRECTORY = 'device-profiles-5'
 
 HOST_PROFILE = ROOT / 'pgo/visr_host.profdata'
 HOST_PROFILE_RAW = ROOT / 'build/host-pgo/raw'
+
+
+def fetch_gl_headers():
+    for name in HEADERS:
+        fetch.place(f'khronos/{name}', ROOT / 'build/ios/gl_include' / name)
 
 
 def host_pgo_flags(mode):
@@ -331,12 +329,7 @@ def main():
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     if renderer == 'BOTH':
-        include=ROOT/'build/ios/gl_include'
-        for name,(registry,revision,source) in HEADERS.items():
-            target=include/name;target.parent.mkdir(parents=True,exist_ok=True)
-            if target.exists():continue  # pinned revision: a header already fetched never changes
-            url=f'https://raw.githubusercontent.com/KhronosGroup/{registry}/{revision}/{source}'
-            target.write_bytes(urllib.request.urlopen(url,timeout=30).read())
+        fetch_gl_headers()
     validation = args.render_validation == 'on'
     run(sys.executable,'configure.py','--ios',f'--pgo={args.pgo}',f'--lto={args.lto}',f'--guest-auto-init={args.guest_auto_init}','--ios-llvm',args.llvm,'--ios-lld',args.lld,
         *(['--render-validation'] if validation else []),*(['--collision-log'] if args.collision_log else []),

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
+from . import fetch
 from .embed_assets import hud_assets_build
 from .linux_build import (LINUX_PROFILE, auto_init_flags, MUSL_MATH_DIR, STB_VORBIS_SOURCE, XDK_INCLUDE, compile_launcher,
                           configuration_defines,
@@ -40,10 +41,9 @@ ZLIB_SOURCES = ("adler32.c", "crc32.c", "inffast.c", "inflate.c", "inftrees.c", 
 ZLIB_DEFINES = ("-DZ_PREFIX", "-Dz_errmsg=z_port_errmsg")
 MUSL_VERSION = "1.2.5"
 MUSL_DIR = THIRD_PARTY / f"musl-{MUSL_VERSION}"
-MUSL_URL = f"https://musl.libc.org/releases/musl-{MUSL_VERSION}.tar.gz"
-SDL_TAG = "release-3.4.16"
+MUSL_ARCHIVE = f"musl-{MUSL_VERSION}.tar.gz"
 SDL_DIR = THIRD_PARTY / "SDL3"
-SDL_URL = "https://github.com/libsdl-org/SDL.git"
+SDL_REPOSITORY = "SDL3-release-3.4.16.git"
 
 # The guest ABI: AArch64 code with 32-bit pointers (clang's only such target
 # is Apple's arm64_32, whose Mach-O output is converted afterwards). The
@@ -140,18 +140,10 @@ def _quote(path: Any) -> str:
 
 
 def fetch_third_party() -> None:
-    """Download musl and SDL3 (configure time, once)."""
-    THIRD_PARTY.mkdir(parents=True, exist_ok=True)
+    """musl's and SDL3's sources (configure time, once), at the versions tools/downloads.json pins."""
     if not MUSL_DIR.is_dir():
-        print(f"Downloading {MUSL_URL}")
-        archive = THIRD_PARTY / f"musl-{MUSL_VERSION}.tar.gz"
-        subprocess.run(["curl", "-sSfL", "-o", str(archive), MUSL_URL], check=True)
-        subprocess.run(["tar", "xzf", archive.name], cwd=THIRD_PARTY, check=True)
-        archive.unlink()
-    if not SDL_DIR.is_dir():
-        print(f"Cloning SDL3 {SDL_TAG}")
-        subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", SDL_TAG, SDL_URL, str(SDL_DIR)],
-                       check=True)
+        fetch.extract(MUSL_ARCHIVE, THIRD_PARTY)
+    fetch.checkout(SDL_REPOSITORY, SDL_DIR)
 
 
 def _musl_sources() -> List[Path]:
@@ -175,7 +167,8 @@ def _musl_sources() -> List[Path]:
 
 
 def ios_guest_configure_inputs() -> List[Path]:
-    return [Path(__file__), PORT_DIR / "guest" / "runtime", Path("port/ios/host"), LINUX_DIR / "src"]
+    return [Path(__file__), Path("tools/fetch.py"), Path("tools/downloads.json"), PORT_DIR / "guest" / "runtime",
+            Path("port/ios/host"), LINUX_DIR / "src"]
 
 
 def stable_converter_interpreter(executable: str) -> Path:
