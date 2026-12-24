@@ -16,6 +16,7 @@
 #include "host_modal_wait.h"
 #include "host_alert_wait.h"
 #include "host_game_thread.h"
+#include "host_text.h"
 
 #define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #condition); exit(1); } } while (0)
 
