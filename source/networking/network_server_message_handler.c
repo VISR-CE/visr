@@ -920,7 +920,8 @@ boolean network_distributed_server_send_to_machine(
 	their game updates to) to the client's, at the address its
 	connection comes from (the write swaps the header in place) */
 	network_connection_get_address(connection, &address, NULL);
-	address.port = NETWORK_GAME_CLIENT_PORT;
+	if (!network_game_server_client_machine_datagram_address(server, machine_index, &address))
+		return FALSE;
 	csmemcpy(buffer, message, size);
 	return network_game_server_write(network_game_server_get_connection(server), buffer, size, &address, 0);
 }
@@ -1570,9 +1571,7 @@ boolean network_game_server_handle_datagram(
 						if (network_game_server_get_state(server, NULL) == _network_game_server_state_ingame)
 						{
 							struct network_game_server_client_machine *client_machine =
-								network_game_server_get_client_machine_at_address(
-									server,
-									source_address->address.long_words[0]);
+								network_game_server_get_client_machine_at_address(server, source_address);
 
 							if (client_machine)
 							{
@@ -1614,15 +1613,14 @@ boolean network_game_server_handle_datagram(
 
 			case _message_type_data:
 				/* the distributed netcode's messages (port/linux/NETCODE.md) */
-				/* (from a machine in the game, which the lookup finds only among
-				those that joined, and only in game: else dropped) */
+				/* (from a machine in the game that has loaded it, and only in
+				game: else dropped) */
 				if (network_game_server_get_state(server, NULL) == _network_game_server_state_ingame)
 				{
 					struct network_game_server_client_machine *client_machine =
-						network_game_server_get_client_machine_at_address(server, source_address->address.long_words[0]);
+						network_game_server_get_datagram_machine(server, source_address, message, datagram_size);
 
-					/* (and has loaded it, as for its reliable messages) */
-					if (client_machine && network_game_server_client_machine_is_loaded(server, client_machine))
+					if (client_machine)
 					{
 						long machine_index;
 
@@ -1981,11 +1979,11 @@ static boolean network_game_server_handle_message_client_join_game_request(
 
 				csmemcpy(hardware_id, join_game_request.hardware_id, sizeof(join_game_request.hardware_id));
 				hardware_id[sizeof(join_game_request.hardware_id)] = 0;
-				network_game_server_set_machine_hardware_id(server_client_machine, hardware_id);
+				/* (the name comes from the wire, and need not end, nor be text
+				that draws: kept to what does; then in ASCII, for the log) */
+				network_game_server_clean_name(join_game_request.machine_name, MAXIMUM_MACHINE_NAME_LENGTH, L"Machine");
+				network_game_server_set_machine_identity(server_client_machine, hardware_id, join_game_request.machine_name);
 			}
-			/* (the name comes from the wire, and need not end, nor be text
-			that draws: kept to what does; then in ASCII, for the log) */
-			network_game_server_clean_name(join_game_request.machine_name, MAXIMUM_MACHINE_NAME_LENGTH, L"Machine");
 			csmemcpy(machine_name, join_game_request.machine_name, sizeof(machine_name));
 			wide_to_ascii(
 				join_game_request.machine_name,

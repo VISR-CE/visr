@@ -4572,6 +4572,113 @@ void network_distributed_handle_message(
 	distributed_handle_message_in_epoch(machine_index, message, size, epoch);
 }
 
+/* the next message of a batch (its own epoch taken out), as if it came alone:
+FALSE at the batch's end, or where it is cut or malformed. The offset starts
+after the batch's header. (A message in it: its length, then it without its
+message header, which is the batch's.) */
+static boolean distributed_batch_next(
+	word const *batch,
+	word size,
+	word *offset,
+	word *message,
+	word *message_size,
+	unsigned int *epoch)
+{
+	word buffer[(sizeof(message_header) + DATAGRAM_MAXIMUM_SIZE + 1) / sizeof(word)];
+	word epoch_size = network_distributed_wire_epoch_size();
+	word length;
+
+	if (*offset + sizeof(word) > size)
+		return FALSE;
+	csmemcpy(&length, (byte const *)batch + *offset, sizeof(word));
+	*offset += sizeof(word);
+	if (length > size - *offset ||
+		length < sizeof(struct distributed_message_header) - sizeof(message_header) + epoch_size ||
+		sizeof(message_header) + length > sizeof(buffer))
+	{
+		return FALSE;
+	}
+	csmemcpy(buffer, batch, sizeof(message_header));
+	csmemcpy((byte *)buffer + sizeof(message_header), (byte const *)batch + *offset, length);
+	*offset += length;
+	*epoch = 0;
+	if (epoch_size)
+		return distributed_strip_epoch(buffer, (word)(sizeof(message_header) + length), message, message_size, epoch);
+	*message_size = (word)(sizeof(message_header) + length);
+	csmemcpy(message, buffer, *message_size);
+	return TRUE;
+}
+
+/* the player a message's first input names, NONE when it has none or is of
+another world than the host's (distributed_message_epoch_valid) */
+static short distributed_message_input_player(
+	word const *message,
+	word size,
+	unsigned int epoch,
+	long *game_time)
+{
+	struct distributed_message_header header;
+
+	if (size < sizeof(header) + sizeof(struct distributed_player_input))
+		return NONE;
+	csmemcpy(&header, message, sizeof(header));
+	if (header.type != _distributed_message_player_inputs || !header.count ||
+		(network_distributed_wire_epoch_size() && !distributed_message_epoch_valid(NONE, &header, epoch, size)))
+	{
+		return NONE;
+	}
+	*game_time = header.game_time;
+	return ((struct distributed_player_input const *)((byte const *)message + sizeof(header)))->player_index;
+}
+
+/* the first player whose input a client's datagram has, alone or in a batch
+(a machine sends its own players' alone), and the tick it is stamped, NONE if
+it has none of this world: which machine it is from, when several have one
+address (network_game_server_note_datagram_player) */
+short network_distributed_input_player(
+	word const *message,
+	word size,
+	long *game_time)
+{
+	word stripped[(MAXIMUM_MESSAGE_SIZE + sizeof(word)) / sizeof(word)];
+	word member[(MAXIMUM_MESSAGE_SIZE + sizeof(word)) / sizeof(word)];
+	word member_size;
+	word offset = sizeof(struct distributed_message_header);
+	unsigned int epoch = 0;
+
+	if (size < sizeof(struct distributed_message_header))
+		return NONE;
+	if (network_distributed_wire_epoch_size())
+	{
+		if (!distributed_strip_epoch(message, size, stripped, &size, &epoch))
+			return NONE;
+		message = stripped;
+	}
+	if (((struct distributed_message_header const *)message)->type != _distributed_message_batch)
+		return distributed_message_input_player(message, size, epoch, game_time);
+	while (distributed_batch_next(message, size, &offset, member, &member_size, &epoch))
+	{
+		short player_index = distributed_message_input_player(member, member_size, epoch, game_time);
+
+		if (player_index != NONE)
+			return player_index;
+	}
+	return NONE;
+}
+
+/* whether the host takes a client machine's message stamped this tick: one
+over its stream always, a datagram within a stamp window of the latest tick
+taken of the machine (any, until one is) */
+boolean network_distributed_machine_takes_stamp(
+	long machine_index,
+	long game_time,
+	boolean stream)
+{
+	struct distributed_client_clock const *clock = &distributed_client_clocks[machine_index];
+
+	return halo_network_stamp_accepts(clock->window_tick == NONE ? NONE : clock->latest_tick, game_time, stream) != 0;
+}
+
 static void distributed_handle_message_in_epoch(
 	long machine_index,
 	word const *message,
@@ -4601,46 +4708,19 @@ static void distributed_handle_message_in_epoch(
 	routed below as well.) */
 	if (header.type == _distributed_message_batch)
 	{
+		word member[(MAXIMUM_MESSAGE_SIZE + sizeof(word)) / sizeof(word)];
+		word member_size;
 		word offset = sizeof(header);
+		unsigned int member_epoch;
 
-		while (offset + sizeof(word) <= size)
+		while (distributed_batch_next(message, size, &offset, member, &member_size, &member_epoch))
 		{
-			word buffer[(sizeof(message_header) + DATAGRAM_MAXIMUM_SIZE + 1) / sizeof(word)];
-			word length;
-
-			csmemcpy(&length, (byte const *)message + offset, sizeof(word));
-			offset += sizeof(word);
-			if (length > size - offset || length < sizeof(header) - sizeof(message_header) + epoch_size ||
-				sizeof(message_header) + length > sizeof(buffer))
-			{
-				break;
-			}
-			csmemcpy(buffer, message, sizeof(message_header));
-			csmemcpy((byte *)buffer + sizeof(message_header), (byte const *)message + offset, length);
-			offset += length;
 			/* (no batch in a batch) */
-			if (((struct distributed_message_header const *)buffer)->type != _distributed_message_batch)
-			{
-				word sub_size = (word)(sizeof(message_header) + length);
-				unsigned int sub_epoch = 0;
-
-				/* (each message in it carries its own epoch, after its header) */
-				if (epoch_size)
-				{
-					word sub[(MAXIMUM_MESSAGE_SIZE + sizeof(word)) / sizeof(word)];
-					word sub_stripped;
-
-					if (!distributed_strip_epoch(buffer, sub_size, sub, &sub_stripped, &sub_epoch))
-						continue;
-					distributed_handling_batch = TRUE;
-					distributed_handle_message_in_epoch(machine_index, sub, sub_stripped, sub_epoch);
-					distributed_handling_batch = FALSE;
-					continue;
-				}
-				distributed_handling_batch = TRUE;
-				distributed_handle_message_in_epoch(machine_index, buffer, sub_size, 0);
-				distributed_handling_batch = FALSE;
-			}
+			if (((struct distributed_message_header const *)member)->type == _distributed_message_batch)
+				continue;
+			distributed_handling_batch = TRUE;
+			distributed_handle_message_in_epoch(machine_index, member, member_size, member_epoch);
+			distributed_handling_batch = FALSE;
 		}
 		return;
 	}
@@ -4737,9 +4817,7 @@ static void distributed_handle_message_in_epoch(
 		/* port: ... and a datagram stamped more than a stamp window from the
 		latest tick taken of the machine is dropped; over its stream any is
 		taken */
-		if (!halo_network_stamp_accepts(distributed_client_clocks[machine_index].window_tick == NONE ? NONE :
-				distributed_client_clocks[machine_index].latest_tick, header.game_time,
-				distributed_handling_stream_message))
+		if (!network_distributed_machine_takes_stamp(machine_index, header.game_time, distributed_handling_stream_message))
 		{
 			return;
 		}

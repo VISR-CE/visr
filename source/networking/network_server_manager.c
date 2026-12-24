@@ -835,6 +835,17 @@ static struct network_player network_game_server_start_players[MAXIMUM_NETWORK_P
 a datagram is matched to without asking every connection for its address
 (network_game_server_get_client_machine_at_address) */
 static unsigned long network_game_server_client_machine_addresses[MAXIMUM_NETWORK_MACHINE_COUNT];
+/* port: and the port its datagrams come from (0: not known yet), which tells
+machines behind one router apart: a player's input names the player, and so
+the machine (network_game_server_note_datagram_player); when one last did.
+And whether another machine of its address has been in the game with it: only
+then is the port used (network_game_server_client_machine_datagram_address) */
+static struct
+{
+	word port;
+	boolean shared_address;
+	unsigned long named_time;
+} network_game_server_client_machine_ports[MAXIMUM_NETWORK_MACHINE_COUNT];
 
 /* port: the update number up to which a machine that has loaded (at the
 start, or joining the game in progress) gets the host's game update every
@@ -853,8 +864,15 @@ void network_distributed_kick(char const *names);
 enum
 {
 	P2P_HARDWARE_ID_SIZE = 33,
+	P2P_IDENTIFIER_SIZE = 6,
+	P2P_PLAYER_KEY_HASH_SIZE = 16,
 };
 void p2p_hardware_id_sanitize(char *destination, int size, const char *source);
+int p2p_peer_key_hash(unsigned long virtual_address, unsigned char *identifier, unsigned char *key_hash);
+/* port/linux/game/network_distributed.c's */
+boolean distributed_machine_has_player(long machine_index, short player_index);
+boolean network_distributed_machine_takes_stamp(long machine_index, long game_time, boolean stream);
+short network_distributed_input_player(word const *message, word size, long *game_time);
 /* console.c's */
 void console_warning(const char *format, ...);
 
@@ -877,6 +895,8 @@ static byte network_game_server_kick_pending[MAXIMUM_NETWORK_MACHINE_COUNT];
 /* port: each client machine's hardware id as it told it joining, hex only
 (p2p_hardware_id_sanitize), by slot */
 static char network_game_server_hardware_ids[MAXIMUM_NETWORK_MACHINE_COUNT][P2P_HARDWARE_ID_SIZE];
+/* port: ... and the name it joined by */
+static wchar_t network_game_server_join_names[MAXIMUM_NETWORK_MACHINE_COUNT][MAXIMUM_MACHINE_NAME_LENGTH];
 static unsigned long network_game_server_kicked_addresses[MAXIMUM_KICKED_ADDRESSES];
 static long network_game_server_kicked_address_next;
 
@@ -898,11 +918,24 @@ enum
 	/* the connections of one address that have not joined yet a server
 	takes (network_game_server_add_new_client) */
 	MAXIMUM_WAITING_CONNECTIONS_PER_ADDRESS = 2,
+	/* the machines of one address in a game (players behind one router), so
+	that one address does not fill it. Known limits, all of an address that
+	players share: they share its MAXIMUM_INGAME_ADDITIONS_PER_ADDRESS too;
+	an address kept out keeps out every machine of it that joins later; a
+	machine that joins again by another name, telling no hardware id, is
+	another machine until its old connection is found dead; and two that tell
+	none and have one name are taken for one. */
+	MAXIMUM_MACHINES_PER_ADDRESS = 4,
+	/* a machine whose datagrams' port has named none of its players this
+	long may have another port, and its port may be another machine's (a
+	router gives them anew). A client sends its input every tick, so this is
+	some sixty lost in a row, not a bad moment of its connection; and short,
+	as until then the machine gets the host's datagrams at its old port. */
+	NETWORK_GAME_SERVER_DATAGRAM_PORT_TIMEOUT = 2 * MILLISECONDS_PER_SECOND,
 };
 
 /* port: the players added to the game in progress from each client
-machine's address (a machine joins from one address, and joining again
-drops the old: network_game_server_accept_client_machine_into_game), no
+machine's address (which machines behind one router share), no
 more than MAXIMUM_INGAME_ADDITIONS_PER_ADDRESS a game, so that players
 added and removed, or a machine joining again and again, do not take
 every player of the game (a player gone stays for its scores) */
@@ -1130,14 +1163,19 @@ boolean network_game_server_kick_player(
 	return TRUE;
 }
 
-/* port: a client machine's hardware id as it told it joining (its join
-request: network_server_message_handler.c), kept as hex only */
-void network_game_server_set_machine_hardware_id(
+/* port: a client machine's hardware id, kept as hex only, and its name, as
+it told them joining (its join request: network_server_message_handler.c) */
+void network_game_server_set_machine_identity(
 	struct network_game_server_client_machine *machine,
-	char const *hardware_id)
+	char const *hardware_id,
+	wchar_t const *name)
 {
 	if (machine && VALID_INDEX(machine->machine_index, MAXIMUM_NETWORK_MACHINE_COUNT))
 	{
+		wchar_t *join_name = network_game_server_join_names[machine->machine_index];
+
+		ustrncpy(join_name, name, MAXIMUM_MACHINE_NAME_LENGTH - 1);
+		join_name[MAXIMUM_MACHINE_NAME_LENGTH - 1] = 0;
 		p2p_hardware_id_sanitize(network_game_server_hardware_ids[machine->machine_index],
 			P2P_HARDWARE_ID_SIZE, hardware_id);
 	}
@@ -1257,6 +1295,7 @@ struct network_game_server *network_game_server_create(
 				server->client_machines[i].machine_index = NONE;
 				server->client_machines[i].flags = 0;
 				network_game_server_client_machine_addresses[i] = 0;
+				network_game_server_client_machine_ports[i].port = 0;
 				network_game_invalidate_machine(&server->game, i);
 			}
 
@@ -2081,6 +2120,68 @@ short network_game_server_last_refusal_code(
 	return network_game_server_refusal_code;
 }
 
+/* port: whether the machine at a slot, in the game at an address, is the one
+now joining from that address: joining again before its old connection is
+found dead, not another machine behind the same router. An internet play peer
+has its address to itself; else by the hardware ids they told or, when
+neither told one (Apple builds do not), by the names they joined by (a
+machine with one player joins by the player's name) */
+static boolean network_game_server_machine_joins_again(
+	unsigned long address,
+	long machine_index,
+	long joining_machine_index)
+{
+	char const *hardware_id = network_game_server_hardware_ids[machine_index];
+	char const *joining_hardware_id = network_game_server_hardware_ids[joining_machine_index];
+	unsigned char peer_identifier[P2P_IDENTIFIER_SIZE];
+	unsigned char peer_key_hash[P2P_PLAYER_KEY_HASH_SIZE];
+
+	/* (a transport address's IPv4 is in host byte order) */
+	if (p2p_peer_key_hash(__builtin_bswap32(address), peer_identifier, peer_key_hash))
+		return TRUE;
+	if (hardware_id[0] || joining_hardware_id[0])
+		return !csstrcmp(hardware_id, joining_hardware_id);
+	return !ustrcmp(network_game_server_join_names[machine_index],
+		network_game_server_join_names[joining_machine_index]);
+}
+
+/* port: whether a slot has a joined client machine of this address, but the
+host's own */
+static boolean network_game_server_client_machine_joined_from(
+	struct network_game_server *server,
+	long machine_index,
+	unsigned long address)
+{
+	struct network_game_server_client_machine *machine = &server->client_machines[machine_index];
+
+	return network_game_server_client_machine_addresses[machine_index] == address &&
+		network_game_server_client_machine_is_joined_to_game(server, machine) &&
+		!network_game_server_client_machine_is_local(server, machine);
+}
+
+/* port: whether the game has as many machines of an address as it takes,
+but the one now joining again (this machine's own, on the loopback, are not
+counted) */
+static boolean network_game_server_address_is_full(
+	struct network_game_server *server,
+	unsigned long address,
+	long joining_machine_index)
+{
+	long count = 0;
+	long index;
+
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		if (index != joining_machine_index &&
+			network_game_server_client_machine_joined_from(server, index, address) &&
+			!network_game_server_machine_joins_again(address, index, joining_machine_index))
+		{
+			count++;
+		}
+	}
+	return address != IPV4_LOOPBACK_ADDRESS && count >= MAXIMUM_MACHINES_PER_ADDRESS;
+}
+
 boolean network_game_server_accept_client_machine_into_game(
 	struct network_game_server *server,
 	struct network_game_server_client_machine *machine)
@@ -2125,6 +2226,14 @@ boolean network_game_server_accept_client_machine_into_game(
 			network_game_server_refusal_code = _rejection_code_blacklisted_machine;
 			return FALSE;
 		}
+		if (VALID_INDEX(machine_index, MAXIMUM_NETWORK_MACHINE_COUNT) && address.address.long_words[0] &&
+			network_game_server_address_is_full(server, address.address.long_words[0], machine_index))
+		{
+			network_event("refusing a machine @ %s: the game has %d of its address",
+				transport_address_to_string(&address), MAXIMUM_MACHINES_PER_ADDRESS);
+			network_game_server_refusal_code = _rejection_code_game_is_full;
+			return FALSE;
+		}
 	}
 	/* (a kick asked for the slot's machine before is not this one's) */
 	if (VALID_INDEX(machine_index, MAXIMUM_NETWORK_MACHINE_COUNT))
@@ -2163,31 +2272,41 @@ boolean network_game_server_accept_client_machine_into_game(
 					TRUE);
 				machine->machine_index = (short)machine_index;
 
-				/* port: a machine that joins again from its address before
-				its old connection is found dead: the old one goes (the
-				datagrams from the address are the new one's, and were taken
-				for the old slot's). Two machines of one address are not in a
-				game: the client's port is fixed, and internet play gives each
-				machine its own address. */
+				/* port: a machine that joins again before its old connection
+				is found dead: the old one goes (its datagrams are the new
+				one's, and were taken for the old slot's) */
 				{
 					long other_index;
 
 					for (other_index = 0; other_index < MAXIMUM_NETWORK_MACHINE_COUNT; other_index++)
 					{
-						struct network_game_server_client_machine *other = &server->client_machines[other_index];
-
-						if (other != machine &&
-							network_game_server_client_machine_is_joined_to_game(server, other) &&
-							network_game_server_client_machine_addresses[other_index] == address.address.long_words[0] &&
-							!network_game_server_client_machine_is_local(server, other))
+						if (other_index != machine_index &&
+							network_game_server_client_machine_joined_from(server, other_index, address.address.long_words[0]) &&
+							network_game_server_machine_joins_again(address.address.long_words[0], other_index, machine_index))
 						{
-							network_event("machine #%ld joined from the address of machine #%ld, which is dropped",
+							network_event("machine #%ld is machine #%ld joining again, which is dropped",
 								machine_index, other_index);
-							network_game_server_drop_client_machine(server, other);
+							network_game_server_drop_client_machine(server, &server->client_machines[other_index]);
+						}
+					}
+				}
+				network_game_server_client_machine_ports[machine_index].shared_address = FALSE;
+				{
+					long other_index;
+
+					for (other_index = 0; other_index < MAXIMUM_NETWORK_MACHINE_COUNT; other_index++)
+					{
+						if (other_index != machine_index &&
+							network_game_server_client_machine_addresses[other_index] == address.address.long_words[0] &&
+							network_game_server_client_machine_is_joined_to_game(server, &server->client_machines[other_index]))
+						{
+							network_game_server_client_machine_ports[other_index].shared_address = TRUE;
+							network_game_server_client_machine_ports[machine_index].shared_address = TRUE;
 						}
 					}
 				}
 				network_game_server_client_machine_addresses[machine_index] = address.address.long_words[0];
+				network_game_server_client_machine_ports[machine_index].port = 0;
 				network_game_server_client_machine_join_times[machine_index] = system_milliseconds();
 			}
 			else
@@ -3517,34 +3636,165 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 	return &server->client_machines[index];
 }
 
+/* port: the port a joined client machine's datagrams come from, 0 if not
+known yet (the host's own client, which sends no input, has the port every
+client binds) */
+static word network_game_server_client_machine_datagram_port(
+	struct network_game_server *server,
+	long machine_index)
+{
+	return network_game_server_client_machine_is_local(server, &server->client_machines[machine_index]) ?
+		NETWORK_GAME_CLIENT_PORT : network_game_server_client_machine_ports[machine_index].port;
+}
+
+/* port: the client machine in the game that a datagram from this address is
+from, by the addresses the machines joined from (every datagram asked each
+machine's connection for its address): the address's one machine, whatever
+the port, or of the machines behind one router the one whose port it is
+(none until its player's input has told whose). NULL: a datagram from a
+machine not in the game, which is dropped without a line in the log for
+each. */
 struct network_game_server_client_machine *network_game_server_get_client_machine_at_address(
 	struct network_game_server *server,
-	unsigned long ip_address)
+	struct transport_address const *address)
 {
-	struct network_game_server_client_machine *client_machine = NULL;
+	struct network_game_server_client_machine *only_machine = NULL;
+	long count = 0;
 	long i;
 
-	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x74D, server && ip_address);
+	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x74D, server && address);
 
-	/* port: from the addresses the machines joined from (every datagram
-	asked each machine's connection for its address) */
-	for (i = 0; i < MAXIMUM_NETWORK_MACHINE_COUNT; i++)
+	for (i = 0; address->address.long_words[0] && i < MAXIMUM_NETWORK_MACHINE_COUNT; i++)
 	{
-		/* (a machine in the game: not a connection that has not joined) */
-		if (network_game_server_client_machine_addresses[i] == ip_address &&
-			network_game_server_client_machine_is_joined_to_game(server, &server->client_machines[i]))
-		{
-			match_assert(NETWORK_SERVER_MANAGER_FILE, 0x755,
-				server->client_machines[i].connection);
+		struct network_game_server_client_machine *client_machine = &server->client_machines[i];
 
-			client_machine = &server->client_machines[i];
-			break;
+		/* (a machine in the game: not a connection that has not joined) */
+		if (network_game_server_client_machine_addresses[i] == address->address.long_words[0] &&
+			network_game_server_client_machine_is_joined_to_game(server, client_machine))
+		{
+			match_assert(NETWORK_SERVER_MANAGER_FILE, 0x755, client_machine->connection);
+
+			if (network_game_server_client_machine_datagram_port(server, i) == address->port)
+				return client_machine;
+			only_machine = client_machine;
+			count++;
 		}
 	}
 
-	/* (none: a datagram from a machine not in the game, which is dropped
-	without a line in the log for each) */
-	return client_machine;
+	return count == 1 ? only_machine : NULL;
+}
+
+/* port: where the host's datagrams to a joined client machine go. To the port
+every client binds, unless another machine of its address is in the game or
+was with it: then to the port its own come from (which it keeps when the
+other leaves: the router's fixed port may still be the other's). FALSE when
+that is not known and another machine of the address is in the game: the
+datagram could be taken for that machine's. */
+boolean network_game_server_client_machine_datagram_address(
+	struct network_game_server *server,
+	long machine_index,
+	struct transport_address *address)
+{
+	long index;
+
+	address->port = NETWORK_GAME_CLIENT_PORT;
+	if (!network_game_server_client_machine_ports[machine_index].shared_address ||
+		network_game_server_client_machine_is_local(server, &server->client_machines[machine_index]))
+	{
+		return TRUE;
+	}
+	if (network_game_server_client_machine_ports[machine_index].port)
+	{
+		address->port = network_game_server_client_machine_ports[machine_index].port;
+		return TRUE;
+	}
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		if (index != machine_index &&
+			network_game_server_client_machine_addresses[index] == network_game_server_client_machine_addresses[machine_index] &&
+			network_game_server_client_machine_is_joined_to_game(server, &server->client_machines[index]))
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/* port: a datagram from this address has a player's input: its port is the
+player's machine's, if that machine joined from the address and the host
+would take the input for its own (the machine has loaded, and the input's
+tick is within its stamp window; network_distributed_input_player has checked
+its world). Neither a machine's port nor a port's machine changes while its
+own players' input still comes.
+	A datagram's source is not verified, here as for every datagram: the first
+port a machine is given is the first that names one of its players. It holds
+as long as input keeps coming from it. What goes over a machine's connection
+(its joining, its game updates) never depends on the port. */
+static void network_game_server_note_datagram_player(
+	struct network_game_server *server,
+	struct transport_address const *address,
+	short player_index,
+	long game_time)
+{
+	unsigned long now = system_milliseconds();
+	long port_machine_index = NONE;
+	long player_machine_index = NONE;
+	long index;
+
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		if (!network_game_server_client_machine_joined_from(server, index, address->address.long_words[0]))
+			continue;
+		if (network_game_server_client_machine_ports[index].port == address->port)
+			port_machine_index = index;
+		if (distributed_machine_has_player(index, player_index))
+			player_machine_index = index;
+	}
+	if (player_machine_index == NONE || !address->port ||
+		!network_game_server_client_machine_is_loaded(server, &server->client_machines[player_machine_index]) ||
+		!network_distributed_machine_takes_stamp(player_machine_index, game_time, FALSE))
+	{
+		return;
+	}
+	if (player_machine_index != port_machine_index)
+	{
+		if ((network_game_server_client_machine_ports[player_machine_index].port &&
+				now - network_game_server_client_machine_ports[player_machine_index].named_time <
+					NETWORK_GAME_SERVER_DATAGRAM_PORT_TIMEOUT) ||
+			(port_machine_index != NONE &&
+				now - network_game_server_client_machine_ports[port_machine_index].named_time <
+					NETWORK_GAME_SERVER_DATAGRAM_PORT_TIMEOUT))
+		{
+			return;
+		}
+		if (port_machine_index != NONE)
+			network_game_server_client_machine_ports[port_machine_index].port = 0;
+		/* (a machine's port moves once in the timeout at most: no flood of lines) */
+		network_event("machine #%ld's datagrams come from port %d (%s)", player_machine_index, address->port,
+			network_game_server_client_machine_ports[player_machine_index].port ? "moved" : "learned");
+		network_game_server_client_machine_ports[player_machine_index].port = address->port;
+	}
+	network_game_server_client_machine_ports[player_machine_index].named_time = now;
+}
+
+/* port: the client machine a datagram of the distributed netcode is from,
+NULL when it is dropped: from no machine in the game, or from one that has
+not loaded it (as for its reliable messages) */
+struct network_game_server_client_machine *network_game_server_get_datagram_machine(
+	struct network_game_server *server,
+	struct transport_address const *address,
+	word const *message,
+	word size)
+{
+	struct network_game_server_client_machine *client_machine;
+	long game_time = 0;
+	short player_index = network_distributed_input_player(message, size, &game_time);
+
+	/* (first: the datagram that tells a machine's port is its own) */
+	if (player_index != NONE)
+		network_game_server_note_datagram_player(server, address, player_index, game_time);
+	client_machine = network_game_server_get_client_machine_at_address(server, address);
+	return client_machine && network_game_server_client_machine_is_loaded(server, client_machine) ? client_machine : NULL;
 }
 
 boolean network_game_server_game_can_start(
@@ -3718,6 +3968,7 @@ boolean network_game_server_remove_client_machine_from_game(
 			server->client_machines[i].machine_index = NONE;
 			server->client_machines[i].flags = 0;
 			network_game_server_client_machine_addresses[i] = 0;
+			network_game_server_client_machine_ports[i].port = 0;
 			success = TRUE;
 			break;
 		}

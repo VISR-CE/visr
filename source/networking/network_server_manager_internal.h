@@ -103,9 +103,10 @@ void network_game_server_handle_client_update_packet(
 boolean network_game_server_switch_machine_from_postgame_to_pregame(
 	struct network_game_server *server,
 	struct network_game_server_client_machine *client_machine);
-void network_game_server_set_machine_hardware_id(
+void network_game_server_set_machine_identity(
 	struct network_game_server_client_machine *machine,
-	char const *hardware_id);
+	char const *hardware_id,
+	wchar_t const *name);
 void network_game_server_queue_player_for_addition(
 	struct network_game_server *server,
 	struct network_player *player);
@@ -125,7 +126,16 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 	long index);
 struct network_game_server_client_machine *network_game_server_get_client_machine_at_address(
 	struct network_game_server *server,
-	unsigned long address);
+	struct transport_address const *address);
+boolean network_game_server_client_machine_datagram_address(
+	struct network_game_server *server,
+	long machine_index,
+	struct transport_address *address);
+struct network_game_server_client_machine *network_game_server_get_datagram_machine(
+	struct network_game_server *server,
+	struct transport_address const *address,
+	word const *message,
+	word size);
 struct network_game *network_game_server_get_game(
 	struct network_game_server *server);
 boolean network_game_server_remove_machine_from_game(
