@@ -1,0 +1,83 @@
+# The game state's allocations (tools/saved_game_layout.py): size, source file, name, in the order the game makes them.
+# `run`: only the running game works the size out (a name or a count made there).
+332	run	header
+16	source/rasterizer/rasterizer.c	rasterizer model ambient reflection tint
+120	source/rasterizer/rasterizer_cinematics.c	screen effect filth
+276	source/game/game.c	game globals
+32	source/game/game_time.c	game time globals
+180	source/game/game_allegiance.c	game allegiance globals
+4	source/interface/hud.c	hud scripted globals
+4520	source/interface/hud_messaging.c	hud messaging
+356	source/interface/hud_unit.c	hud unit interface
+484	source/interface/hud_weapon.c	hud weapon interface
+192	source/interface/hud_nav_points.c	hud nav points
+5544	source/interface/motion_sensor.c	motion sensor (radar)
+31360	source/interface/first_person_weapons.c	first person weapons
+256	source/scenario/scenario.c	scenario globals
+4	source/camera/director.c	director scripting
+262200	source/render/render_objects.c	cached object render states
+24632	source/objects/widgets/widgets.c	widget
+11696	source/objects/widgets/flags.c	flag
+8456	source/objects/widgets/antenna.c	antenna
+4888	source/objects/widgets/glow.c	glow
+51256	source/objects/widgets/glow.c	glow particles
+16440	source/objects/widgets/light_volumes.c	light volumes
+2104	source/objects/widgets/lightning.c	lightnings
+8	source/units/units.c	unit globals
+8248	source/devices/devices.c	device groups
+507960	source/objects/object_lights.c	lights
+4	source/objects/object_lights.c	lights globals
+2048	source/structures/cluster_partitions.c	light
+98360	run	cluster light reference
+98360	run	light cluster reference
+98360	source/objects/objects.c	object
+8388664	run	objects
+152	source/objects/objects.c	object globals
+2048	source/objects/objects.c	object name list
+2048	source/structures/cluster_partitions.c	collideable object
+98360	run	cluster collideable object reference
+98360	run	collideable object cluster reference
+2048	source/structures/cluster_partitions.c	noncollideable object
+98360	run	cluster noncollideable object reference
+98360	run	noncollideable object cluster reference
+42032	source/structures/structure_detail_objects.c	structure detail objects
+4	source/structures/structure_runtime_decals.c	structure decals
+16900	source/physics/breakable_surfaces.c	breakable surface globals
+114744	source/effects/decals.c	decals
+10252	source/effects/decals.c	decal globals
+163840	source/rasterizer/xbox/rasterizer_xbox_decals.c	decal vertices
+57468	run	decal vertex cache
+27192	source/game/players.c	players
+1080	source/game/players.c	teams
+176	source/game/players.c	players globals
+272	source/game/player_control.c	player control globals
+69688	source/effects/contrails.c	contrail
+458808	source/effects/contrails.c	contrail point
+917560	source/effects/particles.c	particle
+516152	source/effects/effects.c	effect
+245816	source/effects/effects.c	effect location
+88120	source/effects/particle_systems.c	particle systems
+524344	source/effects/particle_systems.c	particle system particles
+612	source/sound/sound_classes.c	sound classes
+213048	source/sound/game_sound.c	object looping sounds
+8	source/sound/game_sound.c	game sound globals
+2092	source/game/player_rumble.c	rumble
+1004	source/effects/player_effects.c	player effects
+2268	source/ai/ai.c	ai globals
+1871928	source/ai/actors.c	actor
+19512	source/ai/actors.c	swarm
+65592	source/ai/actors.c	swarm component
+2555960	source/ai/props.c	prop
+13880	source/ai/encounters.c	encounter
+32768	source/ai/encounters.c	squad
+4096	source/ai/encounters.c	platoon
+10296	source/ai/encounters.c	ai pursuit
+1664	run	ai communication dialogue
+720	run	ai communication replies
+856	source/ai/ai_communication.c	ai conversation
+12344	source/hs/object_lists.c	object list header
+98360	run	list object reference
+137272	source/hs/hs_runtime.c	hs thread
+8248	source/hs/hs_runtime.c	hs globals
+6456	source/cutscene/recorded_animations.c	recorded animations
+28	source/cutscene/cinematics.c	cinematic globals

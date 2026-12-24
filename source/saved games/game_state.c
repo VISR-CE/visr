@@ -301,6 +301,12 @@ void game_state_initialize_for_new_map(
 	object_bounds_cache_invalidate();
 	game_state_note_event("map start");
 	game_state_data_arrays_new_map();
+#ifdef HALO_IOS
+	/* port: players' saved games are of this layout (tools/saved_game_layout.py) */
+	if (game_state_globals.allocation_size_checksum != HALO_PORT_SAVED_GAME_LAYOUT)
+		error(_error_silent, "the game state's layout is %08lx, not the %08lx of saved games: none of them will load",
+			(unsigned long)game_state_globals.allocation_size_checksum, (unsigned long)HALO_PORT_SAVED_GAME_LAYOUT);
+#endif
 
 	game_state_globals.locked = TRUE;
 	game_state_globals.saved_game_valid = FALSE;

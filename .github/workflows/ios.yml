@@ -203,6 +203,10 @@ jobs:
       # warning on and fails on a call that is not in tools/implicit_declarations_ledger.txt.
       - name: iOS - Check the guest for undeclared calls
         run: python3 tools/implicit_declarations.py --check --jobs 3
+      # A changed size in the game state makes every player's saved game unusable. This compares the sizes the
+      # compiler gives with tools/saved_game_layout.txt.
+      - name: iOS - Check the layout of saved games
+        run: python3 tools/saved_game_layout.py --check --jobs 3
       - name: iOS - Build Mac Catalyst test host (runner and GL reference only; never shipped)
         run: python3 tools/ios_build.py --mac --jobs 3
       - name: iOS - Build ARM64 simulator app

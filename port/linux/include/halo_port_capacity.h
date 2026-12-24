@@ -35,6 +35,11 @@ layout: saved games of builds before it no longer load. */
 #define HALO_PORT_GAME_STATE_GPU_SIZE 0x40000 /* (0x40000) */
 #define HALO_PORT_GAME_STATE_SIZE (HALO_PORT_GAME_STATE_CPU_SIZE+HALO_PORT_GAME_STATE_GPU_SIZE)
 
+/* The layout's checksum (a CRC of each allocation's size, in order), which every saved game carries: a
+build with another one loads none of them. The sizes are in tools/saved_game_layout.txt, and
+tools/saved_game_layout.py says how to change them on purpose. */
+#define HALO_PORT_SAVED_GAME_LAYOUT 0x67EC7664
+
 /* What a saved game's contents mean, beyond what the game checks before loading one (the map,
 the allocation sizes, the map file's checksum, each allocation's place and shape). RAISE THIS when a
 change gives a structure in the game state another meaning without changing a size: a field
