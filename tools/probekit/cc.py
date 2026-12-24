@@ -96,7 +96,7 @@ def llvm_compiler() -> list[str]:
 # What `options` may hold: optimization, debug information, code generation and feature switches (`-f...`), threads,
 # and the search paths, rpaths and frameworks no structured parameter covers, each with its value. Everything else either has a
 # parameter (`-std=`, `-D`, `-I`, `-l`, `-x`, `-m32`, `-Wno-` as `relaxed`) or would undo a default or not link a probe.
-OPTION_SHAPES = re.compile(r"-O[0-3sz]?|-g\w*|-pthread|-L\S+|-Wl,-rpath,\S+|-f(?!syntax-only$)[a-z][\w=,+.-]*")
+OPTION_SHAPES = re.compile(r"-O[0-3sz]?|-g\w*|-pthread|-L\S+|-Wl,-rpath,\S+|-Wl,-dead_strip|-f(?!syntax-only$)[a-z][\w=,+.-]*")
 OPTIONS_WITH_VALUES = {"-iquote", "-idirafter", "-include", "-framework", "-iframework"}
 
 

@@ -45,7 +45,7 @@ static void store_log(void *context, const char *message) {
 int main(int argc, char **argv) {
 	defaults_backup_summary summary = {0};
 	if (argc == 3 && !strcmp(argv[2], "limit")) {
-		printf("limit=%u\n", (unsigned)DEFAULTS_BACKUP_LIMIT);
+		printf("limit=%u system_limit=%u\n", (unsigned)DEFAULTS_BACKUP_LIMIT, (unsigned)DEFAULTS_BACKUP_SYSTEM_LIMIT);
 		return 0;
 	}
 	if (argc < 4)
