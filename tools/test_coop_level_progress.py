@@ -6,11 +6,11 @@ and a finished custom campaign map gave it a campaign level nobody had played.
 
 The real lobby choice, network and solo loads, win and profile write run here against a fake disk of profiles."""
 from contextlib import nullcontext
-import re
 import subprocess
 
 import pytest
 
+from probe_timeouts import PROBE_RUN_SECONDS
 from probekit import source as probe_source
 from test_profile_game_hooks import compile_probe
 
@@ -108,7 +108,7 @@ static void game_unload(void);
 /* loading: only the names, the difficulty and what is loaded matter */
 static boolean scenario_load(char const *name) { return name[0] != 0; }
 static void random_seed_debug_log(boolean on) { (void)on; }
-static void config_profile_game_safe_point(int point) { (void)point; }
+void config_profile_game_safe_point(int point);
 static void halo_workload_decide(void) {}
 static void halo_loading_screen_begin_network(char const *name) { (void)name; }
 static void halo_loading_screen_finish(void) {}
@@ -274,7 +274,7 @@ def program():
              probe_source.structure(GAME, "game_options"),
              probe_source.structure(GAME, "game_runtime_globals_prefix"),
              "static struct game_runtime_globals_prefix *game_globals;",
-             re.search(r"static char const \*scenario_paths\[10\] =\n\{.*?\n\};", probe_source.read(MAIN), re.S).group(),
+             "static char const *" + probe_source.block(MAIN, "scenario_paths[10] =") + ";",
              '#define CUSTOM_EDITION_LEVEL_NAME_PREFIX "custom_maps\\\\"']
     parts += [probe_source.function(path, name) for path, name in (
         ("port/linux/game/custom_edition_cache.c", "custom_edition_level_name"),
@@ -305,7 +305,7 @@ def probe(request, tmp_path_factory):
 @pytest.mark.parametrize("case", CASES)
 def test_profile_records_the_level_finished(probe, case):
     old, binary = probe
-    result = subprocess.run([str(binary), case], capture_output=True, text=True, timeout=20)
+    result = subprocess.run([str(binary), case], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
     if old and CASES[case]:
         assert result.returncode == 1 and "profile 0 has" in result.stderr, result.stderr
     else:
