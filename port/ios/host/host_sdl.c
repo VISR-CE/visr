@@ -1212,7 +1212,14 @@ static int audio_retry;
    the system had stopped (an interruption, or a route change such as an HDMI
    display connecting mid-game) stayed silent through every later reopen. Only
    a physical device closed and opened again gets a new queue on the current
-   route at its current rate and channel count. */
+   route at its current rate and channel count.
+
+   audio_life_lock guards audio_streams, audio_bindings and audio_retry, and keeps the streams and bindings in
+   them alive: the game thread opens and closes them, main pauses, resumes, checks and reopens them. The order is
+   audio_life_lock, then SDL's own device and stream locks, then a binding's lock, then the guest mixer's;
+   handle_lock is taken alone or inside audio_life_lock and holds nothing else. So nothing the audio callback or
+   its worker runs may take audio_life_lock: whoever holds it may be waiting for that callback to finish. Nor may
+   its holder wait for the main thread. The callback itself never waits for it. */
 static pthread_mutex_t audio_life_lock=PTHREAD_MUTEX_INITIALIZER;
 
 static void audio_route_changed_locked(void)
@@ -1314,6 +1321,7 @@ int host_thread_count(void)
 int host_sdl_audio_stalled(Uint64 now)
 {
     int stalled=0;
+    pthread_mutex_lock(&audio_life_lock);
     for(size_t i=0;i<SDL_arraysize(audio_streams);i++) {
         struct audio_binding *binding=audio_bindings[i];
         if(!binding || !binding->callback || !atomic_load(&binding->audio_open))continue;
@@ -1323,7 +1331,9 @@ int host_sdl_audio_stalled(Uint64 now)
         Uint64 last=atomic_load(&binding->last_callback_ns);
         if(last && now>last && now-last>1500*SDL_NS_PER_MS)stalled=1;
     }
-    return stalled || audio_retry;
+    stalled|=audio_retry;
+    pthread_mutex_unlock(&audio_life_lock);
+    return stalled;
 }
 
 /* every stream's stall clock starts now (a system interruption has ended: host_sdl_audio_stalled) */
@@ -1331,15 +1341,18 @@ void host_sdl_audio_touch(void)
 {
 	size_t index;
 
+	pthread_mutex_lock(&audio_life_lock);
 	for (index = 0; index < SDL_arraysize(audio_bindings); index++)
 		if (audio_bindings[index])
 			atomic_store(&audio_bindings[index]->last_callback_ns, SDL_GetTicksNS());
+	pthread_mutex_unlock(&audio_life_lock);
 }
 
 void host_sdl_audio_pause(int paused)
 {
 	size_t index;
 
+	pthread_mutex_lock(&audio_life_lock);
 	for (index = 0; index < SDL_arraysize(audio_streams); index++)
 		if (audio_streams[index])
 		{
@@ -1352,6 +1365,7 @@ void host_sdl_audio_pause(int paused)
 				SDL_ResumeAudioStreamDevice(audio_streams[index]);
 			}
 		}
+	pthread_mutex_unlock(&audio_life_lock);
 }
 
 uint32_t host_sdl_open_audio_stream(uint32_t device, const void *spec, uint32_t callback, uint32_t userdata)
@@ -1451,14 +1465,19 @@ int host_sdl_put_audio_stream_data(uint32_t stream, const void *data, int length
 
 int host_sdl_resume_audio_stream_device(uint32_t stream)
 {
-	SDL_AudioStream *object = handle_get(stream, _handle_audio);
+	SDL_AudioStream *object;
 	size_t index;
+	int resumed;
 
+	pthread_mutex_lock(&audio_life_lock);
+	object = handle_get(stream, _handle_audio);
 	/* (a stream paused for a while is not stalled the moment it resumes: host_sdl_audio_stalled) */
 	for (index = 0; index < SDL_arraysize(audio_bindings); index++)
 		if (audio_bindings[index] && audio_bindings[index]->handle == stream)
 			atomic_store(&audio_bindings[index]->last_callback_ns, SDL_GetTicksNS());
-	return object ? SDL_ResumeAudioStreamDevice(object) : 0;
+	resumed = object ? SDL_ResumeAudioStreamDevice(object) : 0;
+	pthread_mutex_unlock(&audio_life_lock);
+	return resumed;
 }
 
 /* Closes a stream for good: the device (a physical device with no stream left is closed by SDL), the worker thread,
