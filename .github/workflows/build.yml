@@ -90,17 +90,6 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Install the toolchain
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -OutFile ninja.zip https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip
-          Expand-Archive ninja.zip -DestinationPath "$env:RUNNER_TEMP\tools"
-          Invoke-WebRequest -OutFile ccache.zip https://github.com/ccache/ccache/releases/download/v4.10.2/ccache-4.10.2-windows-x86_64.zip
-          Expand-Archive ccache.zip -DestinationPath $env:RUNNER_TEMP
-          Copy-Item "$env:RUNNER_TEMP\ccache-4.10.2-windows-x86_64\ccache.exe" "$env:RUNNER_TEMP\tools"
-          Remove-Item ninja.zip, ccache.zip
-          "$env:RUNNER_TEMP\tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
@@ -111,11 +100,19 @@ jobs:
           key: ccache-windows-${{ github.sha }}
           restore-keys: ccache-windows-
 
-      # SDL's development package, which configure.py fetches
+      # what tools/fetch.py downloads (tools/downloads.json): Ninja, ccache and SDL's development package
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: build/windows/third_party
-          key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
+          path: build/downloads
+          key: downloads-windows-${{ hashFiles('tools/downloads.json') }}
+          restore-keys: downloads-windows-
+
+      - name: Install the toolchain
+        run: |
+          python tools/fetch.py ninja-1.12.1-win.zip --extract "$RUNNER_TEMP/tools"
+          python tools/fetch.py ccache-4.10.2-windows-x86_64.zip --extract "$RUNNER_TEMP"
+          cp "$RUNNER_TEMP/ccache-4.10.2-windows-x86_64/ccache.exe" "$RUNNER_TEMP/tools/"
+          cygpath --windows "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
 
       - name: Debug
         run: python tools/ci_build.py windows debug

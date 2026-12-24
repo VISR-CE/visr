@@ -161,8 +161,10 @@ jobs:
           persist-credentials: false
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: build/third_party
-          key: apple-sources-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ios_guest_build.py') }}
+          # what tools/fetch.py downloads; it checks every file again before using it
+          path: build/downloads
+          key: downloads-apple-${{ hashFiles('tools/downloads.json') }}
+          restore-keys: downloads-apple-
       - name: Toolchain
         run: |
           test "$(uname -m)" = arm64

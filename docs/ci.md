@@ -104,10 +104,32 @@ All Apple platforms build in one `apple` job on one runner, in named steps
 (`iOS - ...`, `macOS - ...`, `tvOS - ...`, `visionOS - ...`), so checkout, the
 source cache and toolchain setup run once. Hosted macOS runners are scarce, and
 one job waits in line once instead of four times.
-Only downloaded third-party sources are cached, keyed by architecture and
-the downloader definitions. Build products, game assets and signing state
-are not cached. The upstream desktop workflow retains its manual trigger
+Only downloaded third-party sources are cached (see [Downloads](#downloads)).
+Build products, game assets and signing state are not cached. The upstream desktop workflow retains its manual trigger
 and compiler caches. There is no new scheduled build or private runner.
+
+## Downloads
+
+Build scripts and workflows download through `tools/fetch.py`.
+`tools/downloads.json` pins each file's version and SHA-256 and lists its
+sources: a second one only where it serves the identical file, otherwise
+`one_source` says why there is none. Every source is tried once, for up to
+three rounds, so one website being down does not fail a build.
+
+Verified files are kept in `build/downloads`, which the Apple and Windows
+builds cache between runs under a key made from `tools/downloads.json`. A
+file is hashed again each time it is used, so a damaged cache entry is
+fetched again. SDL's source is a git repository at a pinned commit, because
+its release tarball builds a different version string. With `build/downloads`
+filled, a local build works offline. The release workflow downloads the same
+pinned files without the cache.
+
+To change a version, edit `tools/downloads.json` and the name that uses it;
+get the checksum from a file you have checked against the project's own
+release. `tools/test_fetch.py` fails when a build script or workflow downloads
+any other way, and lists the exceptions with their reasons: package managers
+(apt, pacman, Homebrew, uv, Go), Apple's Metal toolchain, the pinned feeds
+tree and tools that read live data.
 
 ## First hosted run
 
