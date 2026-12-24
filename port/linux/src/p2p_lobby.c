@@ -598,7 +598,7 @@ static void watched_slot_heard(const unsigned char *payload, int size, int retai
 	}
 	memcpy(lobby.watch_payload, payload, (size_t)size);
 	lobby.watch_payload_size = size;
-	lobby.watch_checked_time = p2p_now() | 1;
+	lobby.watch_checked_time = p2p_stamp();
 	if (!listing_read(payload, size, &listing) || !signing_key_hash(listing.key, key_hash) ||
 		memcmp(key_hash, lobby.watch_hash, P2P_KEY_HASH_SIZE) ||
 		(lobby.watched && listing.sequence <= lobby.watched_sequence))
@@ -845,7 +845,7 @@ static void listing_take(const struct queued *queued, const struct listing *list
 			memcpy(tombstone->key_hash, queued->key_hash, P2P_KEY_HASH_SIZE);
 		}
 		tombstone->sequence = listing->sequence;
-		tombstone->time = p2p_now() ? p2p_now() : 1;
+		tombstone->time = p2p_stamp();
 		if (game)
 			game->used = 0;
 		return;
@@ -1315,7 +1315,7 @@ void p2p_lobby_delta_games(const struct delta_game *games, int count)
 		}
 		lobby.delta_count++;
 	}
-	lobby.delta_time = p2p_now() ? p2p_now() : 1;
+	lobby.delta_time = p2p_stamp();
 }
 
 #ifdef HALO_IOS

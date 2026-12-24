@@ -358,7 +358,7 @@ static void path_checked(struct connection *connection, unsigned long address, u
 	}
 	oldest->address = address;
 	oldest->port = port;
-	oldest->checked_time = p2p_now() | 1;
+	oldest->checked_time = p2p_stamp();
 	if (nominated || !connection->has_destination)
 	{
 		connection->destination = *oldest;
