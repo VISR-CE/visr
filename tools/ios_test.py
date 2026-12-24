@@ -841,6 +841,10 @@ run(BUILD/'texture-upscale-priority-probe')
 run('xcrun', 'clang', '-O2', '-fsanitize=address,undefined', '-Iport/ios/host', 'port/ios/tests/host_config_write_probe.c',
     'port/ios/host/host_config.c', '-o', BUILD/'host-config-write-probe')
 run(BUILD/'host-config-write-probe')
+# config.toml saved whole or not at all, and under one lock by the game and the host (port/linux/src/port_config_save.h)
+run('xcrun', 'clang', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
+    'port/ios/tests/config_save_probe.c', 'port/ios/host/host_config.c', '-o', BUILD/'config-save-probe')
+run(BUILD/'config-save-probe')
 # cloud saves: the sync rules against a fake cloud shared by several simulated devices (port/runtime/cloud_saves.c)
 run('xcrun', 'clang', '-O1', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined',
     '-Iport/runtime', 'port/ios/tests/cloud_saves_probe.c', 'port/runtime/cloud_saves.c', 'port/runtime/save_writer.c', '-lz', '-o', BUILD/'cloud-saves-probe')

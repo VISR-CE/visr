@@ -67,6 +67,7 @@ int host_device_profile_pending(char *values, unsigned long capacity, char *vers
 void host_device_profile_applied(int point, int networked, int changed, int metalfx, int frame_rate) {
     (void)point; (void)networked; (void)changed; (void)metalfx; (void)frame_rate;
 }
+#include "port/ios/tests/config_save_fake.h"
 #include "port_config.c"
 #include "tomlc17.c"
 int main(int argc, char **argv) {
@@ -127,7 +128,7 @@ int main(int argc, char **argv) {
 ''')
     binary = tmp_path / "capture"
     subprocess.run(["cc", "-O1", "-DHALO_ILP32=1", "-DHALO_IOS=1", "-I", str(ROOT / "port/linux/src"),
-        "-I", str(ROOT / "port/third_party/tomlc17"), "-I", str(tmp_path), str(source), "-lm", "-o", str(binary)], check=True)
+        "-I", str(ROOT / "port/third_party/tomlc17"), "-I", str(ROOT), "-I", str(tmp_path), str(source), "-lm", "-o", str(binary)], check=True)
     cases = [("profile", None, 0.5), ("external", None, 0.4),
              ("chosen", '[display]\nrender_scale=0.8\n', 0.8),
              ("environment", '[display]\nrender_scale=0.8\n', 0.9)]

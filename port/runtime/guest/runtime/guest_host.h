@@ -315,6 +315,10 @@ void host_save_withdraw_folder(const char *folder_path);
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
 int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
 void host_save_file_pending(int change);
+/* config.toml's read-modify-write lock (the game and the host's Settings switch both change the file): a descriptor
+   to give back to host_config_file_unlock, or -1 when there is no lock to take (the write goes ahead) */
+int host_config_file_lock(const char *path);
+void host_config_file_unlock(int descriptor);
 void host_sdl_app_version(char *buffer, unsigned int size);
 
 int host_astc_texture_key(const void *source, unsigned int format, unsigned int width, unsigned int height, unsigned int levels, unsigned int faces, unsigned int source_face_bytes, void *key);

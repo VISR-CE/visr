@@ -24,6 +24,7 @@ void host_device_profile_applied(int point, int networked, int changed, int meta
 	last_cap = frame_rate;
 	applies++;
 }
+#include "config_save_fake.h"
 #include "port_config.c"
 #include "tomlc17.c"
 int main(void)

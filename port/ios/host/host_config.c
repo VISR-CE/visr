@@ -5,6 +5,7 @@ owns the file: it writes every setting with its default and its description
 "key = value" lines of one section, and writes only the one boolean the
 Settings app's switch sets (host_texture_settings.m), keeping every other line. */
 #include "host_config.h"
+#include "../../linux/src/port_config_save.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -150,11 +151,26 @@ void host_config_string(const char *name, const char *fallback, char *out, size_
 		snprintf(out, size, "%s", value);
 }
 
+/* the guest's config.toml read-modify-write takes the same lock as this host's writes (port_config_save.h): the guest's
+libc has no flock, so it asks for it here */
+int host_config_file_lock(const char *path)
+{
+	return config_file_lock(path);
+}
+
+void host_config_file_unlock(int descriptor)
+{
+	config_file_unlock(descriptor);
+}
+
 int host_config_write_boolean(const char *name, int value)
 {
 	const char *dot = strchr(name, '.');
 	char section[64], key[64], header[80], setting[96], line[512];
 	FILE *in, *out;
+	char *changed = NULL;
+	size_t changed_size = 0;
+	int lock, saved;
 	int in_section = 0, done = 0, seen_section = 0, ends_line = 1;
 	size_t key_length;
 
@@ -168,8 +184,11 @@ int host_config_write_boolean(const char *name, int value)
 	snprintf(header, sizeof(header), "[%s]", section);
 	snprintf(setting, sizeof(setting), "%s = %s\n", key, value ? "true" : "false");
 	key_length = strlen(key);
-	if (!(out = fopen("config.toml.tmp", "w")))
+	/* (the game's read-modify-write takes the same lock, so neither's change is lost; the text is made in memory and
+	saved whole) */
+	if (!(out = open_memstream(&changed, &changed_size)))
 		return 0;
+	lock = config_file_lock("config.toml");
 	if ((in = fopen("config.toml", "r")))
 	{
 		while (fgets(line, sizeof(line), in))
@@ -204,10 +223,8 @@ int host_config_write_boolean(const char *name, int value)
 		fputs(setting, out);
 	else if (!done)
 		fprintf(out, "\n%s\n%s", header, setting);
-	if (fclose(out) || rename("config.toml.tmp", "config.toml"))
-	{
-		remove("config.toml.tmp");
-		return 0;
-	}
-	return 1;
+	saved = !fclose(out) && config_save_atomic("config.toml", changed);
+	config_file_unlock(lock);
+	free(changed);
+	return saved;
 }

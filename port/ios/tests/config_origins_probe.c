@@ -8,6 +8,7 @@ tools/ios_test.py with HALO_ILP32, the Apple builds' settings. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /* platform.h reads the Xbox SDK's headers; port_config.c needs only its log */
@@ -34,6 +35,7 @@ int host_external_active(void) { return external_active; }
 
 int host_device_profile_pending(char *values, unsigned long capacity, char *version, unsigned long size) { (void)values; (void)capacity; (void)version; (void)size; return 0; }
 void host_device_profile_applied(int point, int networked, int changed, int metalfx, int frame_rate) { (void)point; (void)networked; (void)changed; (void)metalfx; (void)frame_rate; }
+#include "config_save_fake.h"
 #include "port_config.c"
 #include "tomlc17.c"
 
@@ -768,6 +770,46 @@ static void check_effect_resolution_migration(void)
 	assert(!strcmp(config_string("display.effect_resolution"), "half") && !file_has(path, "mirror_resolution"));
 }
 
+/* a save that cannot be made changes nothing: not the file, not the value in memory, not config.origins */
+static void check_failed_saves(void)
+{
+	char wanted[16], *file_before, *origins_before;
+	long value;
+	int round;
+
+	fresh();
+	launch("");
+	value = config_integer("display.anisotropic_filtering");
+	snprintf(wanted, sizeof(wanted), "%ld", value == 2 ? 4L : 2L);
+	file_before = read_text(path);
+	origins_before = read_text(origins);
+	assert(!chmod(directory, 0555));
+	assert(!config_write("display.anisotropic_filtering", wanted));
+	assert(!chmod(directory, 0755));
+	assert(config_integer("display.anisotropic_filtering") == value);
+	assert(file_has(path, file_before) && file_has(origins, origins_before));
+	assert(config_write("display.anisotropic_filtering", wanted));
+	assert(config_integer("display.anisotropic_filtering") == atol(wanted));
+	free(file_before);
+	free(origins_before);
+
+	/* a launch that moves a default to the device's new value but cannot save the file keeps config.origins too: with
+	the new default recorded, the file's old value would read as the player's choice at the next launch */
+	fresh();
+	launch("");
+	for (round = 0; round < 3; round++)
+	{
+		assert(!chmod(directory, round < 2 ? 0555 : 0755));
+		launch(TV_MODEL);
+		assert(!chmod(directory, 0755));
+		assert(config_real("display.render_scale") == 0.5);
+		/* (another setting saved later in the run writes config.origins) */
+		assert(config_write("display.anisotropic_filtering", round % 2 ? "2" : "4"));
+		assert(file_has(origins, round < 2 ? "display.render_scale\tdefault\t1.0\n" :
+			"display.render_scale\tdefault\t0.5\n"));
+	}
+}
+
 int main(void)
 {
 	snprintf(directory, sizeof(directory), "/tmp/config-origins-probe-XXXXXX");
@@ -794,6 +836,7 @@ int main(void)
 	check_workload();
 	check_workload_frame_rate();
 	check_effect_resolution_migration();
+	check_failed_saves();
 	fresh();
 	rmdir(directory);
 	puts("PASS: settings layers: default, device profile, a chosen value, the environment; config.origins; scene classes; workload contexts");

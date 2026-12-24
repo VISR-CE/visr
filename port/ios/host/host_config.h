@@ -12,6 +12,9 @@ void host_config_set_profile(int (*value)(const char *name, char *text, size_t s
 int host_config_profile_installed(void);
 /* section.key as a string, unquoted, or fallback */
 void host_config_string(const char *name, const char *fallback, char *out, size_t size);
+/* the guest's config.toml lock (port_config_save.h's config_file_lock, which the host's own writes take too) */
+int host_config_file_lock(const char *path);
+void host_config_file_unlock(int descriptor);
 /* section.key set to true or false in config.toml, every other line kept (the section added when missing);
    1 on success */
 int host_config_write_boolean(const char *name, int value);
