@@ -53,7 +53,7 @@ EXCEPTIONS = {
     ("tools/release_validation.py", "python"): (5, "checks the live feeds and their archives before a release, by signature and signed size"),
     ("tools/visr_feeds_tree.py", "git"): (1, "test data: one pinned commit of a repository on GitHub, with its own cache"),
     ("tools/latest_release.py", "python"): (2, "reads the current release from GitHub's API; live data has no checksum"),
-    ("tools/release.py", "python"): (13, "calls GitHub's API and the release-note model's API while releasing; live data"),
+    ("tools/release.py", "python"): (13, "calls the APIs of GitHub, App Store Connect and the release-note model while releasing"),
     ("tools/profile_pr.py", "git"): (2, "pushes pictures to this repository's own assets branch"),
     ("tools/probekit/strict/refresh_lists.py", "command"): (1, "run by hand to remake a committed list; pins its own checksums"),
     ("tools/perf_compare/adapters.py", "python"): (3, "benchmark tool, run by hand; reads live release data"),
