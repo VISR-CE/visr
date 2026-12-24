@@ -162,6 +162,28 @@ int main(int argc, char **argv) { @autoreleasepool {
         store=Store(root,compatibility); [store beginLaunch];
         CHECK([[store metadata][@"sequence"] integerValue]==4, "malformed archive contents cannot activate");
     }
+    /* Bug class: a refused download fetched again at every menu retry. An archive whose bytes are not the signed ones is
+     * asked for twice in a run at most, however often the feed is checked; another archive, and the next launch, ask. */
+    NSData *other=Archive(@{@"a.input":Bytes(@"other\n")}), *otherXZ=XZ(other);
+    NSData *damagedIndex=Index(30,other,otherXZ,0);
+    NSMutableData *damaged=[otherXZ mutableCopy]; ((unsigned char *)damaged.mutableBytes)[damaged.length/2]^=0x40;
+    NSString *otherPath=[[@"/packs/recording-blobs/" stringByAppendingString:SHA(otherXZ)] stringByAppendingString:@".xz"];
+    responses[otherPath]=damaged;
+    [counts removeAllObjects];
+    for (int retry=0;retry<6;retry++) Update(store,damagedIndex);
+    CHECK(BlobRequests()==2, "a damaged archive is downloaded twice in a run, not at every retry");
+    [counts removeAllObjects]; responses[otherPath]=[otherXZ mutableCopy];
+    [(NSMutableData *)responses[otherPath] appendData:Bytes(@"more")];
+    HostDataPackStore *longer=Store(root,compatibility); [longer beginLaunch];
+    for (int retry=0;retry<6;retry++) Update(longer,damagedIndex);
+    CHECK(BlobRequests()<=2, "an archive longer than signed is not downloaded at every retry either");
+    responses[otherPath]=otherXZ;
+    Update(store,Index(31,fresh,freshXZ,0)); responses[[[@"/packs/recording-blobs/" stringByAppendingString:SHA(freshXZ)] stringByAppendingString:@".xz"]]=freshXZ;
+    CHECK([[store menuSnapshot][@"metadata"][@"sequence"] integerValue]==31, "another archive still downloads in the same run");
+    [counts removeAllObjects];
+    store=Store([root stringByAppendingString:@"-next"],compatibility); [store beginLaunch]; Update(store,damagedIndex);
+    CHECK(BlobRequests()==1 && [[store menuSnapshot][@"metadata"][@"sequence"] integerValue]==30, "a store without the refusal takes the repaired archive");
+    [NSFileManager.defaultManager removeItemAtPath:[root stringByAppendingString:@"-next"] error:NULL];
     /* A catalog-1 store ignores catalog-2 envelopes: the compatibility string is part of what is signed and compared. */
     HostDataPackStore *old=Store([root stringByAppendingString:@"-old"],[@"benchmark-catalog-1:" stringByAppendingString:Guest]); [old beginLaunch];
     Update(old,Index(40,raw,xz,0));

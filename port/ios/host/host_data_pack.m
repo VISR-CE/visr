@@ -239,6 +239,7 @@ static NSDictionary *PackArchiveExpand(NSData *compressed, NSArray *descriptor) 
 @property(nonatomic) NSMutableDictionary *mapFiles;
 @property(nonatomic, copy) NSString *mapName;
 @property(nonatomic) NSUInteger transferBytes;
+@property(nonatomic) NSCountedSet<NSString *> *damagedAssets;
 @property(atomic, readwrite) NSInteger lastFeedStatus;
 @property(atomic, readwrite) uint64_t downloadReceived, downloadExpected;
 @property(atomic, readwrite) NSTimeInterval resourceTimeout;
@@ -852,10 +853,23 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     [task cancel];
 }
 - (NSUInteger)downloadLimit { return _mapName ? [_indexPack[@"assets"][_mapName][3] unsignedIntegerValue] : self.envelopeLimit; }
+/* An asset is named by the hash of its bytes, so one that arrived damaged is most likely damaged where it is served, and
+   the launch menu checks the feed every minute: after two damaged downloads it is not fetched again in this run. */
+- (void)assetDamaged:(NSString *)name {
+    if (!_damagedAssets) _damagedAssets = [NSCountedSet set];
+    [_damagedAssets addObject:_indexPack[@"assets"][name][2]];
+}
+/* Drops the update when an asset it still needs has been given up on. */
+- (BOOL)assetGivenUp:(NSString *)name {
+    if ([_damagedAssets countForObject:_indexPack[@"assets"][name][2]] < 2) return NO;
+    _indexPack = nil; _mapName = nil;
+    return YES;
+}
 - (BOOL)nextRecordingArchive {
     NSArray *descriptor = _indexPack[@"assets"][PackArchiveName];
     NSDictionary *cached = [self cachedRecordingFiles:descriptor];
     if (cached) { [_mapFiles setDictionary:cached]; _mapName = nil; return NO; }
+    if ([self assetGivenUp:PackArchiveName]) return NO;
     _mapName = PackArchiveName; _download = [NSMutableData data]; _responseAccepted = NO;
     NSURL *url = [[[_feedURL URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"recording-blobs"]
         URLByAppendingPathComponent:[descriptor[2] stringByAppendingString:@".xz"]];
@@ -871,6 +885,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
         NSArray *descriptor = _indexPack[@"assets"][map];
         NSData *cached = [self cachedShaderMap:map descriptor:descriptor];
         if (cached) { _mapFiles[map] = cached; continue; }
+        if ([self assetGivenUp:map]) return NO;
         _mapName = map; _download = [NSMutableData data]; _responseAccepted = NO;
         NSURL *url = [[[_feedURL URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"shader-maps"]
             URLByAppendingPathComponent:[descriptor[2] stringByAppendingString:@".zlib"]];
@@ -899,7 +914,10 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
 } }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data { @synchronized(self) {
     NSUInteger totalLimit = self.recordingIndex ? HOST_SHADER_PACK_MAX_INDEX_BYTES + PackArchiveMaxCompressed : self.shaderIndex ? HOST_SHADER_PACK_MAX_INDEX_BYTES + HOST_SHADER_PACK_MAX_COMPRESSED_TOTAL_BYTES : self.envelopeLimit;
-    if (!_responseAccepted || data.length > self.downloadLimit - _download.length || data.length > totalLimit - _transferBytes) { _responseAccepted = NO; [_download setLength:0]; [task cancel]; return; }
+    if (!_responseAccepted || data.length > self.downloadLimit - _download.length || data.length > totalLimit - _transferBytes) {
+        if (_responseAccepted && _mapName && _indexPack) [self assetDamaged:_mapName];
+        _responseAccepted = NO; [_download setLength:0]; [task cancel]; return;
+    }
     _transferBytes += data.length; [_download appendData:data];
     if (!_mapName || self.recordingIndex) {
         int64_t expected = task.countOfBytesExpectedToReceive, received = task.countOfBytesReceived;
@@ -926,15 +944,16 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
             } else if (self.recordingIndex) {
                 NSDictionary *expanded = PackArchiveExpand(_download, _indexPack[@"assets"][_mapName]);
                 if (expanded) { [_mapFiles setDictionary:expanded]; archiveDone = YES; _mapName = nil; }
-                else { _indexPack = nil; PackError(&stageError, @"Recording archive stream, hash, size or contents are invalid"); }
+                else { [self assetDamaged:_mapName]; _indexPack = nil; PackError(&stageError, @"Recording archive stream, hash, size or contents are invalid"); }
             } else {
                 NSData *raw = PackShaderInflate(_download, _indexPack[@"assets"][_mapName]);
                 if (raw) _mapFiles[_mapName] = raw;
-                else { _indexPack = nil; PackError(&stageError, @"Shader download stream, hash or size is invalid"); }
+                else { [self assetDamaged:_mapName]; _indexPack = nil; PackError(&stageError, @"Shader download stream, hash or size is invalid"); }
             }
             if (_indexPack) {
                 if (!archiveDone && [self nextShaderMap]) return;
-                staged = [self stageVerifiedEnvelope:_indexEnvelope pack:_indexPack files:_mapFiles error:&stageError];
+                if (_indexPack) staged = [self stageVerifiedEnvelope:_indexEnvelope pack:_indexPack files:_mapFiles error:&stageError];
+                else PackError(&stageError, @"A file it needs arrived damaged twice and is not downloaded again in this run");
             }
         } else staged = [self stageEnvelope:_download error:&stageError];
         if (staged) {
