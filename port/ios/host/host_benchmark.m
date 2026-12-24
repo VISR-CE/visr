@@ -39,6 +39,7 @@
 #include "host_topology_model.h"
 #include "host_external_session.h"
 #include "host_low_power.h"
+#include "host_fixed_date.h"
 #include "benchmark_metrics.h"
 #include "benchmark_plan.h"
 #include "../../runtime/graphics_capture.h"
@@ -872,13 +873,10 @@ static NSString *report_header(void) {
     struct host_device_screen device = device_screen();
     screen_width = device.width;
     screen_height = device.height;
-    NSDateFormatter *minutes = [NSDateFormatter new];
+    NSDateFormatter *minutes = host_fixed_date_formatter(@"yyyy-MM-dd'T'HH:mm'Z'", [NSTimeZone timeZoneForSecondsFromGMT:0]);
     char chip[128] = "";
     size_t chip_size = sizeof(chip);
 
-    minutes.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    minutes.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-    minutes.dateFormat = @"yyyy-MM-dd'T'HH:mm'Z'";
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
     sysctlbyname("machdep.cpu.brand_string", chip, &chip_size, NULL, 0);
 #else

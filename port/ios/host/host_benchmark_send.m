@@ -4,6 +4,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #include "ios_host.h"
 #include "host_benchmark.h"
+#include "host_fixed_date.h"
 #import "host_benchmark_outbox.h"
 #import "host_benchmark_snapshot.h"
 #include <zlib.h>
@@ -137,7 +138,7 @@ static int upload(NSData *report, NSString *record_name, double seconds, NSStrin
     CKContainer *container = [CKContainer containerWithIdentifier:@HALO_BENCHMARK_CLOUD];
     NSURL *file = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:
         [NSString stringWithFormat:@"visr-benchmark-%@.json.gz", record_name]];
-    NSDateFormatter *minutes = [NSDateFormatter new];
+    NSDateFormatter *minutes = host_fixed_date_formatter(@"yyyy-MM-dd'T'HH:mm'Z'", [NSTimeZone timeZoneForSecondsFromGMT:0]);
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block CKAccountStatus account = CKAccountStatusCouldNotDetermine;
     __block NSError *failure = nil;
@@ -159,9 +160,6 @@ static int upload(NSData *report, NSString *record_name, double seconds, NSStrin
         host_logf(HOST_LOG_INFO, "benchmark: not sent: iCloud account status %ld", (long)account);
         return 0;
     }
-    minutes.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    minutes.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-    minutes.dateFormat = @"yyyy-MM-dd'T'HH:mm'Z'";
     record = [[CKRecord alloc] initWithRecordType:RECORD_TYPE recordID:
         [[CKRecordID alloc] initWithRecordName:record_name]];
     record[@"code"] = whole[@"code"];

@@ -20,9 +20,15 @@ from probekit import source
 ROOT = Path(__file__).resolve().parents[1]
 SUFFIXES = {'.c', '.cc', '.cpp', '.h', '.inc', '.m', '.mm', '.swift'}
 NOT_SHIPPED = ('port/ios/tests/', 'port/tools/', 'source/memory/zlib/contrib/')
-CHANGES_LOCALE = re.compile(r'\b(?:setlocale|uselocale|newlocale)\s*\(|\bstd::locale::global\b|\.imbue\s*\(')
-FOLLOWS_REGION = re.compile(r'\blocalizedStringWithFormat\b|\binitWithFormat:[^;]*\blocale:')
-FIXED_FORMAT = re.compile(r'\b(\w+)\.dateFormat\s*=')
+FIXED_DATE = 'port/ios/host/host_fixed_date.h'
+# (`setlocale(LC_ALL, NULL)` only asks)
+CHANGES_LOCALE = re.compile(r'\bsetlocale\s*\((?!\s*\w+\s*,\s*(?:NULL|0|nullptr)\s*\))|\b(?:uselocale|newlocale)\s*\(|'
+                            r'\bstd::locale::global\b|\.imbue\s*\(')
+FOLLOWS_REGION = re.compile(r'\blocalizedStringWithFormat\b|\binitWithFormat:[^;]*\blocale:|\blocalizedScannerWithString\b')
+# A formatter follows the region until told otherwise. `localizedStringFromDate:` and `NSByteCountFormatter` are for
+# text the player reads, and stay.
+FORMATTERS = re.compile(r'\bNSDateFormatter\s+(?:new|alloc)\b|\bNSNumberFormatter\b|\bsetDateFormat:|\.dateFormat\s*=(?!=)')
+SWIFT_FORMATTERS = re.compile(r'\b(?:Date|Number)Formatter\s*\(|\.formatted\s*\(|\.dateFormat\s*=(?!=)')
 
 
 def shipped_sources():
@@ -32,22 +38,19 @@ def shipped_sources():
             yield name, (ROOT / name).read_bytes().decode('utf-8', 'replace')
 
 
-def locale_changes(text):
-    if not CHANGES_LOCALE.search(text) and not FOLLOWS_REGION.search(text):
+def matches(patterns, text):
+    if not any(pattern.search(text) for pattern in patterns):
         return []
     masked = source.mask(text)
-    return [found.group(0) for pattern in (CHANGES_LOCALE, FOLLOWS_REGION) for found in pattern.finditer(masked)]
+    return [found.group(0) for pattern in patterns for found in pattern.finditer(masked)]
 
 
-def region_dates(text):
-    """The formatters given a fixed `dateFormat` with no `en_US_POSIX` locale since they were made."""
-    found = []
-    for match in FIXED_FORMAT.finditer(text):
-        name = match.group(1)
-        made = max(text.rfind(f'NSDateFormatter *{name}', 0, match.start()), 0)
-        if not re.search(rf'\b{name}\.locale\s*=[^;]*en_US_POSIX', text[made:match.start()]):
-            found.append(name)
-    return found
+def locale_changes(text):
+    return matches((CHANGES_LOCALE, FOLLOWS_REGION), text)
+
+
+def region_formatters(name, text):
+    return matches((SWIFT_FORMATTERS if name.endswith('.swift') else FORMATTERS,), text)
 
 
 def test_no_shipped_source_leaves_the_c_locale():
@@ -55,18 +58,23 @@ def test_no_shipped_source_leaves_the_c_locale():
     assert not found, 'number parsing and printing would follow the region from here on'
 
 
-def test_a_fixed_date_format_names_the_posix_locale():
-    found = {name: names for name, text in shipped_sources() if 'dateFormat' in text and (names := region_dates(text))}
-    assert not found, 'set .locale to en_US_POSIX before .dateFormat'
+def test_one_helper_makes_every_fixed_date_formatter():
+    found = {name: made for name, text in shipped_sources() if name != FIXED_DATE and (made := region_formatters(name, text))}
+    assert not found, f'use host_fixed_date_formatter ({FIXED_DATE}): any other formatter follows the region'
+    assert region_formatters(FIXED_DATE, (ROOT / FIXED_DATE).read_text())
 
 
 def test_the_rules_see_what_they_forbid():
     assert locale_changes('void f(void) { setlocale(LC_ALL, ""); }')
     assert locale_changes('x = [NSString localizedStringWithFormat:@"%.1f", y];')
-    assert not locale_changes('/* setlocale(LC_ALL, "") */ const char *point = localeconv()->decimal_point;')
-    bad = 'NSDateFormatter *day = [NSDateFormatter new];\nday.dateFormat = @"yyyy";'
-    good = bad.replace('\n', '\nday.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];\n')
-    assert region_dates(bad) == ['day'] and not region_dates(good) and region_dates(good + bad) == ['day']
+    assert not locale_changes('/* setlocale(LC_ALL, "") */ const char *now = setlocale(LC_ALL, NULL);')
+    for made in ('NSDateFormatter *f = [NSDateFormatter new];', 'NSDateFormatter* f = [[NSDateFormatter alloc] init];',
+                 '[f setDateFormat:@"yyyy"];', 'f.dateFormat = @"yyyy";', '[NSNumberFormatter new];'):
+        assert region_formatters('a.m', made), made
+    for made in ('DateFormatter()', 'NumberFormatter()', 'date.formatted()', 'f.dateFormat = "yyyy"'):
+        assert region_formatters('a.swift', made), made
+    assert not region_formatters('a.m', '/* f.dateFormat = @"yyyy"; */ [f setLocale:l];'
+                                 '[NSDateFormatter localizedStringFromDate:d dateStyle:s timeStyle:t];')
 
 
 @pytest.mark.skipif(not cc.available(apple=True), reason='needs an Apple toolchain')

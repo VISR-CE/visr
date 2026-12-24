@@ -143,8 +143,6 @@ static NSString *upload(NSString *code) {
         [NSFileManager.defaultManager removeItemAtURL:file error:nil];
         return @"NOT SENT. SIGN IN TO ICLOUD";
     }
-    NSDateFormatter *stamp = [NSDateFormatter new];
-    stamp.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     CKRecord *record = [[CKRecord alloc] initWithRecordType:LOG_RECORD_TYPE recordID:
         [[CKRecordID alloc] initWithRecordName:[@"log-" stringByAppendingString:code]]];
     record[@"code"] = code;

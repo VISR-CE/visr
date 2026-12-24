@@ -283,6 +283,7 @@ static float reversed_depth(float depth);
 static BOOL foveation_sizes(MetalTexture *record, MTLSize *screen, MTLSize *physical);
 static id<MTLTexture> foveation_resolve(MetalTexture *record, NSUInteger width, NSUInteger height);
 #include "host_config.h"
+#include "host_fixed_date.h"
 #include "crt_shader.h"
 #include "../../linux/src/port_graphics_modes.h"
 #include "../../linux/include/halo_level_stencil.h"
@@ -8391,11 +8392,8 @@ static void frame_log_start(void)
 	}
 	@autoreleasepool
 	{
-		NSDateFormatter *format = [[NSDateFormatter alloc] init];
+		NSDateFormatter *format = host_fixed_date_formatter(@"yyyy-MM-dd'T'HH:mm:ssZ", nil);
 
-		/* (the player's region would write its own calendar and digits) */
-		format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-		format.dateFormat = @"yyyy-MM-dd'T'HH:mm:ssZ";
 		fprintf(frame_log.file, "session start=%s build=%s version=%s\n",
 			[format stringFromDate:NSDate.date].UTF8String,
 			[[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] description].UTF8String ?: "?",
