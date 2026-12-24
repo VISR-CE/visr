@@ -178,7 +178,7 @@ def test_only_our_own_address_is_answered(server):
         assert server.request("GET /status", Host=host)[0] == 200, host
 
 
-def wait_for(ready, seconds=60):
+def wait_for(ready, seconds=PROBE_RUN_SECONDS):
     end = time.monotonic() + seconds
     while not ready():
         assert time.monotonic() < end
