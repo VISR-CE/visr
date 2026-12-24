@@ -178,6 +178,23 @@ int main(void) { @autoreleasepool {
     CHECK([[store metadata][@"sequence"] integerValue]==20,"complete trial activates");
     store=Store(root); [store beginLaunch];
     CHECK([[store metadata][@"sequence"] integerValue]==4,"unhealthy trial rolls back");
+    /* Bug class: a refused download fetched again at every check. A map served damaged is asked for twice in a run, and once
+     * it is given up on, the maps sorted before it are not downloaded again for an update that cannot be staged. */
+    NSData *early=[@"# early a10\nvs 0000000000000004 1 0\n" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *late=[@"# late b30\nvs 0000000000000005 1 0\n" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *lateDamaged=Index(7,@{@"a10.txt":early,@"b30.txt":late});
+    NSString *earlyPath=[@"/packs/shader-maps/" stringByAppendingString:[SHA(Compressed(early)) stringByAppendingString:@".zlib"]];
+    NSString *latePath=[@"/packs/shader-maps/" stringByAppendingString:[SHA(Compressed(late)) stringByAppendingString:@".zlib"]];
+    responses[latePath]=[@"bad" dataUsingEncoding:NSUTF8StringEncoding];
+    NSString *lateRoot=[root stringByAppendingString:@"-late"];
+    store=Store(lateRoot); [store beginLaunch];
+    [counts removeAllObjects];
+    for (int check=0;check<6;check++) Update(store,lateDamaged);
+    CHECK([counts[latePath] integerValue]==2,"a damaged map is downloaded twice in a run, not at every check");
+    CHECK([counts[earlyPath] integerValue]==2,"the maps before a given-up map are not downloaded at every check");
+    [counts removeAllObjects]; Update(store,Index(8,@{@"a10.txt":early,@"b30.txt":b}));
+    CHECK([counts[earlyPath] integerValue]==1 && [[store menuSnapshot][@"metadata"][@"sequence"] integerValue]==8,"an index without the damaged map is still taken in the same run");
+    [NSFileManager.defaultManager removeItemAtPath:lateRoot error:NULL];
     [NSFileManager.defaultManager removeItemAtPath:root error:NULL];
     method_setImplementation(method,original);
     if (!failures) puts("shader downloads: cache identity, atomicity, stale index and rollback pass");

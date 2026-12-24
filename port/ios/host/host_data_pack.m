@@ -859,17 +859,12 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     if (!_damagedAssets) _damagedAssets = [NSCountedSet set];
     [_damagedAssets addObject:_indexPack[@"assets"][name][2]];
 }
-/* Drops the update when an asset it still needs has been given up on. */
-- (BOOL)assetGivenUp:(NSString *)name {
-    if ([_damagedAssets countForObject:_indexPack[@"assets"][name][2]] < 2) return NO;
-    _indexPack = nil; _mapName = nil;
-    return YES;
-}
+- (BOOL)assetGivenUp:(NSString *)name { return [_damagedAssets countForObject:_indexPack[@"assets"][name][2]] >= 2; }
 - (BOOL)nextRecordingArchive {
     NSArray *descriptor = _indexPack[@"assets"][PackArchiveName];
     NSDictionary *cached = [self cachedRecordingFiles:descriptor];
     if (cached) { [_mapFiles setDictionary:cached]; _mapName = nil; return NO; }
-    if ([self assetGivenUp:PackArchiveName]) return NO;
+    if ([self assetGivenUp:PackArchiveName]) { _indexPack = nil; return NO; }
     _mapName = PackArchiveName; _download = [NSMutableData data]; _responseAccepted = NO;
     NSURL *url = [[[_feedURL URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"recording-blobs"]
         URLByAppendingPathComponent:[descriptor[2] stringByAppendingString:@".xz"]];
@@ -880,12 +875,14 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
 }
 - (BOOL)nextShaderMap {
     if (self.recordingIndex) return [self nextRecordingArchive];
+    // An update that still needs a given-up map cannot be staged: it is dropped before any of its maps is requested.
+    for (NSString *map in _indexPack[@"assets"])
+        if (!_mapFiles[map] && [self assetGivenUp:map] && ![self cachedShaderMap:map descriptor:_indexPack[@"assets"][map]]) { _indexPack = nil; return NO; }
     for (NSString *map in [[_indexPack[@"assets"] allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
         if (_mapFiles[map]) continue;
         NSArray *descriptor = _indexPack[@"assets"][map];
         NSData *cached = [self cachedShaderMap:map descriptor:descriptor];
         if (cached) { _mapFiles[map] = cached; continue; }
-        if ([self assetGivenUp:map]) return NO;
         _mapName = map; _download = [NSMutableData data]; _responseAccepted = NO;
         NSURL *url = [[[_feedURL URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"shader-maps"]
             URLByAppendingPathComponent:[descriptor[2] stringByAppendingString:@".zlib"]];
