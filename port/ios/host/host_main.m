@@ -17,7 +17,7 @@
 #if TARGET_OS_VISION
 #include "host_theater.h"
 #endif
-#if HALO_NATIVE_MAC || TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION)
+#if HALO_NATIVE_MAC || TARGET_OS_TV || TARGET_OS_VISION || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST)
 #include <pthread.h>
 #endif
 #include "guest_image.h"
@@ -158,8 +158,11 @@ static _Atomic int quit_requested,exit_begun;
 _Atomic int *host_quit_requested_flag(void) { return &quit_requested; }
 #endif
 void host_exit(int code) {
-#if HALO_NATIVE_MAC || TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION)
+#if HALO_NATIVE_MAC || TARGET_OS_TV || TARGET_OS_VISION || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST)
     if (!host_on_main_thread() && host_game_thread_enabled()) {
+#if TARGET_OS_VISION
+        host_theater_frame_end_if_owner();  /* an open Compositor frame is ended before the game parks */
+#endif
         host_main_async(^{ host_exit(code); });
         /* Leave guest state parked while main finishes shutdown callbacks. */
         for (;;) pause();
@@ -427,7 +430,7 @@ static void quit_signal(int number) {
 }
 #endif
 
-#if HALO_NATIVE_MAC || TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION)
+#if HALO_NATIVE_MAC || TARGET_OS_TV || TARGET_OS_VISION || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST)
 struct game_thread_start {
     uintptr_t entry;
     uint32_t boot;
@@ -443,6 +446,10 @@ static void *game_thread_main(void *context) {
             host_thread_interactive())
             host_crash("could not configure game thread");
         if (host_crash_thread_install()) host_crash("could not install game crash stack");
+#if TARGET_OS_VISION
+        /* (the one line a headset or simulator run reads to know which way it ran) */
+        host_logf(HOST_LOG_INFO,"game thread: the game loop runs on its own thread");
+#endif
         host_present_stall_install();
         host_guest_on_stack(start.entry, start.boot, start.arena, start.stack);
         host_exit(0);
@@ -951,7 +958,7 @@ int main(int argc,char **argv) {
         host_cloud_saves_before_game();
         host_logf(HOST_LOG_INFO,"entering guest at %08x, data %s",host_image.header->start,data_root);
         host_shader_upload_prepare();
-#if HALO_NATIVE_MAC || TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION)
+#if HALO_NATIVE_MAC || TARGET_OS_TV || TARGET_OS_VISION || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST)
         if (host_game_thread_enabled()) {
             game_thread_run((uintptr_t)host_pointer(host_image.header->start),guest_pointer(boot),host_arena,(char *)stack+stack_size+0x4000);
             /* SDLUIKitDelegate/SDLUIKitSceneDelegate support setup-only main:

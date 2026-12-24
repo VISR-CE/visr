@@ -1534,7 +1534,12 @@ static const struct config_setting config_settings[] =
 	{ "debug.game_thread", _config_boolean, "true", "HALO_GAME_THREAD", _environment_value, _platform_ios,
 		"Run the game loop on its own thread instead of the main thread (iOS, tvOS, and the\n"
 		"native Mac app; read by the host at launch, restart to change). Off keeps the game\n"
-		"loop on the main thread. The game thread is on by default." },
+		"loop on the main thread. The game thread is on by default. The Apple Vision Pro\n"
+		"does not read this setting: debug.visionos_game_thread is its own." },
+	{ "debug.visionos_game_thread", _config_boolean, "false", "HALO_VISIONOS_GAME_THREAD", _environment_value, _platform_visionos,
+		"Apple Vision Pro: run the game loop, and with it the Compositor's frames, on its own\n"
+		"thread instead of the main thread (read by the host at launch, restart to change).\n"
+		"Off, the default, keeps the game loop on the main thread." },
 	{ "debug.controller_age_log", _config_boolean, "false", "HALO_CONTROLLER_AGE_LOG", _environment_value, _platform_ios,
 		"Every 5 seconds log how old the controller state was when the game read it, before the\n"
 		"read's own refresh, as reads, mean, p50, p99 and max in milliseconds (the time since SDL\n"

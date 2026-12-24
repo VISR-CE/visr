@@ -11,16 +11,30 @@
 #include <TargetConditionals.h>
 #endif
 
+/* The Apple Vision Pro has a setting of its own, off until headset runs show the thread adds no latency (the
+   visionOS game thread design). It cannot share debug.game_thread: every device's config.toml holds that one at its
+   default, true, so a headset would start the thread without anyone asking. A probe overrides the two macros to
+   walk the headset's setting on the build host. */
+#ifndef HOST_GAME_THREAD_SETTING
+#if TARGET_OS_VISION
+#define HOST_GAME_THREAD_SETTING "debug.visionos_game_thread"
+#define HOST_GAME_THREAD_DEFAULT 0
+#else
+#define HOST_GAME_THREAD_SETTING "debug.game_thread"
+#define HOST_GAME_THREAD_DEFAULT 1
+#endif
+#endif
+
 int host_game_thread_enabled(void) {
-#if TARGET_OS_VISION || TARGET_OS_MACCATALYST
-    /* host_main only starts the game thread on iOS, tvOS and the native Mac. */
+#if TARGET_OS_MACCATALYST
+    /* host_main does not start the game thread on the Catalyst test host. */
     return 0;
 #else
     /* (-1 until read; controller reads ask it on any thread, host_sdl_update_joysticks) */
     static atomic_int cached = -1;
     int enabled = atomic_load(&cached);
     if (enabled < 0) {
-        enabled = host_config_boolean("debug.game_thread", 1);
+        enabled = host_config_boolean(HOST_GAME_THREAD_SETTING, HOST_GAME_THREAD_DEFAULT);
         atomic_store(&cached, enabled);
     }
     return enabled;
