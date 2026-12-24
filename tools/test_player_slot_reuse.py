@@ -16,7 +16,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from probekit import cc, source as probe_source  # noqa: E402
+import harness  # noqa: E402
+import save_test_source as probe_source  # noqa: E402
 
 PLAYERS = "source/game/players.c"
 NETWORK = "source/networking/network_game_manager.c"
@@ -32,30 +33,40 @@ CONTROLS = [
 ]
 
 
+def function(path, name):
+    return probe_source.function_in(harness.read(path), name, path)
+
+
+def without_comments(text):
+    """The C text with its comments blanked, so a function named in one is not taken for a call."""
+    return re.sub(r"/\*.*?\*/|//[^\n]*", lambda match: re.sub(r"[^\n]", " ", match.group(0)), text, flags=re.S)
+
+
 def production(fault=None):
-    pieces = [probe_source.function(NETWORK, "network_game_player_slot_reusable"),
-              probe_source.function(PLAYERS, "local_player_get_player_index"),
-              probe_source.function(PLAYERS, "local_player_set_player_index"),
-              probe_source.function(PLAYERS, "local_player_count"),
-              probe_source.function(PLAYERS, "local_player_get_next"),
-              probe_source.function(PLAYERS, "machine_add_player"),
-              probe_source.function(PLAYERS, "machine_remove_player"),
-              probe_source.function(PLAYERS, "player_delete"),
-              probe_source.function(PLAYERS, "player_new"),
-              probe_source.function(NETWORK, "network_game_spawn_player")]
+    pieces = [function(NETWORK, "network_game_player_slot_reusable"),
+              function(PLAYERS, "local_player_get_player_index"),
+              function(PLAYERS, "local_player_set_player_index"),
+              function(PLAYERS, "local_player_count"),
+              function(PLAYERS, "local_player_get_next"),
+              function(PLAYERS, "machine_add_player"),
+              function(PLAYERS, "machine_remove_player"),
+              function(PLAYERS, "player_delete"),
+              function(PLAYERS, "player_new"),
+              function(NETWORK, "network_game_spawn_player")]
     body = "\n".join(pieces)
     if fault:
-        body = probe_source.mutated(body, *fault)
+        body = harness.mutated(body, *fault)
     return body
 
 
 def build(directory, fault=None):
     template = (ROOT / "port/ios/tests/player_slot_reuse_probe.c").read_text()
-    template = template.replace("/* MAXIMUM_LOCAL_PLAYERS */", probe_source.constant("source/game/players.h", "MAXIMUM_LOCAL_PLAYERS"))
+    template = template.replace("/* MAXIMUM_LOCAL_PLAYERS */", 
+                                str(harness.constant(harness.read("source/game/players.h"), "MAXIMUM_LOCAL_PLAYERS")))
     source = Path(directory) / "probe.c"
     source.write_text(template.replace("/* PRODUCTION_FUNCTIONS */", production(fault)))
     executable = Path(directory) / "probe"
-    cc.build([source], output=executable, std="gnu11", relaxed=["unused-function"])
+    probe_source.build([source], executable, relaxed=["unused-function"], compiler="clang")
     return executable
 
 
@@ -82,11 +93,11 @@ def test_only_player_delete_deletes_a_player():
     """Every deletion of a player's datum goes through `player_delete`, the one place that retires its handles."""
     offenders = []
     for path in sorted([*ROOT.glob("source/**/*.c"), *ROOT.glob("port/linux/**/*.c")]):
-        text = probe_source.mask(probe_source.read(path))
+        text = without_comments(harness.read(path))
         for match in re.finditer(r"\b(?:datum_delete|data_delete_all)\(\s*player_data\b", text):
             if path.name != "players.c" or match.group(0).startswith("data_delete_all"):
                 offenders.append(f"{path.relative_to(ROOT)}:{text.count(chr(10), 0, match.start()) + 1}")
     assert not offenders, offenders
-    players = probe_source.mask(probe_source.read(PLAYERS))
+    players = without_comments(harness.read(PLAYERS))
     assert len(re.findall(r"\bdatum_delete\(\s*player_data\b", players)) == 1
-    assert re.search(r"\bdatum_delete\(\s*player_data\b", probe_source.function(PLAYERS, "player_delete"))
+    assert re.search(r"\bdatum_delete\(\s*player_data\b", function(PLAYERS, "player_delete"))
