@@ -218,7 +218,9 @@ static int append_unit(buffer *out, const unit *u, const char *root, size_t limi
 }
 
 /* The number of files in a stored archive and whether config.toml is one of them; 0 files for anything else. A tvOS
-   purge of Caches removes config.toml and every unit with it, while a player deleting a profile leaves config.toml. */
+   purge of Caches removes config.toml and every unit with it, while a player deleting a profile leaves config.toml.
+   A config.toml that is in the folder and not in the archive (over the budget, or unreadable) is no purge: the
+   archive goes on without it, so the profiles stay up to date. */
 static int archive_inventory(const unsigned char *data, size_t size, int *has_settings) {
 	size_t at = ARCHIVE_MAGIC_SIZE + 4;
 	*has_settings = 0;
@@ -276,7 +278,12 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 	int stored_has_settings = 0, new_has_settings = 0;
 	int stored_files = has ? archive_inventory(stored, stored_size, &stored_has_settings) : 0;
 	archive_inventory(out.data, out.size, &new_has_settings);
-	if (has && stored_files > 0 && !new_has_settings) {
+	/* (asked after the files were read, so a purge that ran meanwhile counts as one) */
+	struct stat settings;
+	char settings_path[PATH_SIZE];
+	int purged = !new_has_settings && !(full_path(settings_path, sizeof(settings_path), data_root, SETTINGS_FILES[0]) &&
+	                                    stat(settings_path, &settings) == 0);
+	if (has && stored_files > 0 && purged) {
 		/* config.toml is gone: the system purged the folder while the app was suspended, not the player. Keep the
 		   archive that can bring the files back. */
 		result.kept_previous = 1;

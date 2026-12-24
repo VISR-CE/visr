@@ -266,3 +266,37 @@ def test_removing_a_folder_brings_the_backup_up_to_date_at_once():
                                 "host_defaults_backup_soon(", depth=0)
     soon = probe_source.body(SOURCE_ROOT / HOST, "host_defaults_backup_soon")
     assert probe_source.calls_in_order(soon, "dispatch_async(", "backup_pass(")
+
+
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_a_config_file_over_the_budget_never_freezes_the_archive(probe, tmp_path, unreadable):
+    """Bug class: one oversized file stops the backup of all the others. The archive is kept as it was only when
+    config.toml is gone from the folder (a purge), not when it is there and did not go in."""
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    files = player_files(root)
+    run(probe, root, "save", store, 393216)
+    if unreadable:
+        (root / "config.toml").chmod(0)
+    else:
+        write(root, "config.toml", b"#" * 393217, 1_900_000_000_000_000_000)
+    made = f"{UDATA}/0006/blam.sav"
+    write(root, made, b"made later", 1_900_000_000_000_000_000)
+    saved, log = run(probe, root, "save", store, 393216)
+    assert saved["stored"] == 1 and saved["kept"] == 0 and saved["left_out"] == 1, saved
+    assert "setting config.toml left out" in log
+    shutil.rmtree(root)
+    # the folder is purged now: this archive, though it has no config.toml, is the one to keep
+    assert run(probe, root, "save", store, 393216)[0]["kept"] == 1
+    run(probe, root, "restore", store)
+    assert (root / made).read_bytes() == b"made later"
+    assert (root / UDATA / "0001" / "blam.sav").read_bytes() == files[f"{UDATA}/0001/blam.sav"]
+
+
+def test_the_default_config_file_leaves_half_the_budget_to_the_profiles(probe, tmp_path):
+    """config.toml goes in first and grows with every setting. All the text of the settings table is more than the
+    file the game writes; past half the budget, shorten comments or change how the archive stores the file."""
+    text = (SOURCE_ROOT / "port/linux/src/port_config.c").read_text()
+    table = text[text.index("config_settings[] ="):]
+    table = table[:table.index("\n};")]
+    written = sum(len(literal) - 2 for literal in re.findall(r'"(?:[^"\\]|\\.)*"', table))
+    assert 50_000 < written <= run(probe, tmp_path, "limit")[0]["limit"] // 2
