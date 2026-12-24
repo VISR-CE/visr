@@ -9,6 +9,7 @@
 #endif
 #import <Metal/Metal.h>
 #include "ios_host.h"
+#include "host_lifecycle_state.h"
 #include "host_main_thread.h"
 #include "host_present_stall.h"
 #include "host_game_thread.h"
@@ -258,6 +259,30 @@ static BOOL scene_is_the_games(UIScene *scene) {
 
 int host_scene_is_games(void *scene) {
     return scene_is_the_games((__bridge UIScene *)scene);
+}
+
+/* the state now of the scene the game is seen in: its window's; before the
+window has one, the best of the scenes that could be it; and with the window
+put away for VR, the immersive space's. No other scene of the app counts
+(host_lifecycle_state.h). Main thread */
+int host_game_scene_state(void) {
+    enum host_lifecycle_scene best=HOST_LIFECYCLE_SCENE_UNKNOWN;
+#if TARGET_OS_VISION
+    extern int host_theater_window_parked(void);
+    BOOL parked=host_theater_window_parked();
+#else
+    BOOL parked=NO;
+#endif
+    for(UIScene *scene in UIApplication.sharedApplication.connectedScenes){
+        if(parked?![scene.session.role hasSuffix:@"ImmersiveSpaceApplication"]:!scene_is_the_games(scene))continue;
+        enum host_lifecycle_scene state=
+            scene.activationState==UISceneActivationStateForegroundActive?HOST_LIFECYCLE_SCENE_ACTIVE:
+            scene.activationState==UISceneActivationStateForegroundInactive?HOST_LIFECYCLE_SCENE_INACTIVE:
+            scene.activationState==UISceneActivationStateBackground?HOST_LIFECYCLE_SCENE_BACKGROUND:
+            HOST_LIFECYCLE_SCENE_UNKNOWN;
+        if(state>best)best=state;
+    }
+    return best;
 }
 
 /* closes SDL's window scenes other than the one holding the game's window

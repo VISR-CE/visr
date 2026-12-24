@@ -118,6 +118,9 @@ so the frame's records reach the GPU before the wait and not during it) */
 void host_lifecycle_hold(void (*before_waiting)(void));
 /* 1 while the app is in the background (host_lifecycle_hold would hold) */
 int host_lifecycle_in_background(void);
+/* 1 while the game holds as if in the background though the app has been active for a while: a freeze, which the
+present stall watchdog reports; any thread */
+int host_lifecycle_held_on_screen(void);
 /* gpu_metal.m (display.frame_deadline): the frame's work has ended; nothing on a Vision Pro */
 void gpu_metal_frame_deadline_end(void);
 /* the calling thread is about to run UIKit's own loop: leave the frame workgroup, join again at the next frame */

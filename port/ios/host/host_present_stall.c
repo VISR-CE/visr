@@ -76,7 +76,9 @@ static void check(void *context)
     (void)context;
     int armed = present_stall_armed(atomic_load(&steady),
                                     atomic_load_explicit(&present_count, memory_order_relaxed));
-    int quiet = !armed || host_lifecycle_in_background() || host_benchmark_offscreen_active();
+    /* (a background hold is quiet only while it is a real one) */
+    int quiet = !armed || (host_lifecycle_in_background() && !host_lifecycle_held_on_screen())
+        || host_benchmark_offscreen_active();
     uint64_t last = atomic_load_explicit(&last_present, memory_order_relaxed);
     uint64_t stalled = present_stall_check(&state, now_ns(), last, quiet, limit_ns);
     if (!stalled) return;

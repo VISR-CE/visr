@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -14,6 +15,7 @@ static int observed_wait(pthread_cond_t *condition, pthread_mutex_t *mutex, cons
     return pthread_cond_timedwait(condition, mutex, deadline);
 }
 #define pthread_cond_timedwait observed_wait
+#include "host_lifecycle_state.h"
 #include "host_lifecycle_wait.h"
 #undef pthread_cond_timedwait
 
@@ -67,9 +69,82 @@ static void *hold(void *unused)
     atomic_fetch_add(&returned, 1);
     return NULL;
 }
+
+/* The decision (host_lifecycle_state.h). Bug class: "in the background" kept as a pair of one-time notifications, so a
+   lost or misdirected one leaves the game held on screen, or drawing in the background. Each step is an event with
+   what UIKit says then, and what must come of it. */
+enum { RECHECK = HOST_LIFECYCLE_RECHECK, BACK = HOST_LIFECYCLE_GAME_BACKGROUND, FORE = HOST_LIFECYCLE_GAME_FOREGROUND };
+enum { NONE = HOST_LIFECYCLE_SCENE_UNKNOWN, BG = HOST_LIFECYCLE_SCENE_BACKGROUND, INACTIVE = HOST_LIFECYCLE_SCENE_INACTIVE,
+       ACTIVE = HOST_LIFECYCLE_SCENE_ACTIVE };
+enum { STAY = HOST_LIFECYCLE_STAY, HOLD = HOST_LIFECYCLE_HOLD, WAKE = HOST_LIFECYCLE_WAKE };
+struct step { unsigned long long at; int event, scene, parked, app_active, want, held, suspect; };
+static const struct sequence { const char *name; struct step steps[9]; } sequences[] = {
+    {"both notifications", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {1500, RECHECK, BG, 0, 0, STAY, 1, 0},
+        {9000, FORE, BG, 0, 0, WAKE, 0, 0}, {9010, RECHECK, BG, 0, 0, STAY, 0, 0}, {9100, RECHECK, ACTIVE, 0, 1, STAY, 0, 0},
+        {9600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}}},
+    {"the foreground names another scene", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {9000, RECHECK, INACTIVE, 0, 0, WAKE, 0, 0},
+        {9100, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}}},
+    {"no foreground notification", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {8500, RECHECK, BG, 0, 0, STAY, 1, 0},
+        {9000, RECHECK, ACTIVE, 0, 1, WAKE, 0, 0}}},
+    {"no scene at the foreground, a new one later", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {9000, RECHECK, NONE, 0, 1, STAY, 1, 0},
+        {9500, RECHECK, NONE, 0, 1, STAY, 1, 0}, {10000, RECHECK, ACTIVE, 0, 1, WAKE, 0, 0}}},
+    {"no scene yet", {{1000, RECHECK, NONE, 0, 0, STAY, 0, 0}, {1100, RECHECK, NONE, 0, 1, STAY, 0, 0},
+        {1200, RECHECK, INACTIVE, 0, 0, STAY, 0, 0}}},
+    {"another scene is active, the game's is not", {{1000, BACK, BG, 0, 1, HOLD, 1, 0}, {1500, RECHECK, BG, 0, 1, STAY, 1, 0},
+        {3400, RECHECK, BG, 0, 1, STAY, 1, 0}, {3500, RECHECK, BG, 0, 1, STAY, 1, 1}, {4000, RECHECK, BG, 0, 0, STAY, 1, 0},
+        {4500, RECHECK, BG, 0, 1, STAY, 1, 0}, {6500, RECHECK, NONE, 0, 1, STAY, 1, 1}, {7000, BACK, BG, 0, 1, HOLD, 1, 0}}},
+    {"another scene goes to the background", {{1000, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}, {1500, RECHECK, INACTIVE, 0, 0, STAY, 0, 0}}},
+    {"a background no notification told of", {{1000, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}, {2000, RECHECK, BG, 0, 0, HOLD, 1, 0},
+        {2010, RECHECK, INACTIVE, 0, 0, WAKE, 0, 0}}},
+    {"quick there, back and there again", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {1050, FORE, BG, 0, 0, WAKE, 0, 0},
+        {1100, BACK, BG, 0, 0, HOLD, 1, 0}, {1150, RECHECK, BG, 0, 0, STAY, 1, 0}, {1650, RECHECK, BG, 0, 0, STAY, 1, 0},
+        {2000, FORE, BG, 0, 0, WAKE, 0, 0}, {2600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}}},
+    {"quick, the second background unannounced", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {1050, FORE, BG, 0, 0, WAKE, 0, 0},
+        {1100, RECHECK, BG, 0, 0, STAY, 0, 0}, {1600, RECHECK, BG, 0, 0, HOLD, 1, 0}}},
+    {"a state that lags the background notification", {{1000, BACK, INACTIVE, 0, 0, HOLD, 1, 0},
+        {1010, RECHECK, INACTIVE, 0, 0, STAY, 1, 0}, {1500, RECHECK, BG, 0, 0, STAY, 1, 0}}},
+    {"the window put away for VR", {{1000, BACK, ACTIVE, 1, 1, STAY, 0, 0}, {1500, RECHECK, ACTIVE, 1, 1, STAY, 0, 0},
+        {2000, RECHECK, BG, 1, 0, STAY, 0, 0}, {3000, FORE, NONE, 0, 1, STAY, 0, 0}, {3600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}}},
+    {"put away while held", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {2000, RECHECK, BG, 1, 0, STAY, 1, 0},
+        {2500, RECHECK, NONE, 1, 1, STAY, 1, 0}, {3000, RECHECK, ACTIVE, 1, 1, WAKE, 0, 0}}},
+};
+static void decisions(void)
+{
+    for (unsigned i = 0; i < sizeof(sequences) / sizeof(sequences[0]); i++) {
+        struct host_lifecycle_state state = {0};
+        for (const struct step *step = sequences[i].steps; step < sequences[i].steps + 9 && step->at; step++) {
+            struct host_lifecycle_view view = {(enum host_lifecycle_scene)step->scene, step->parked, step->app_active, step->at};
+            int got = (int)host_lifecycle_decide(&state, (enum host_lifecycle_event)step->event, &view);
+            int suspect = host_lifecycle_hold_suspect(&state, step->at);
+            if (got == step->want && state.held == step->held && suspect == step->suspect) continue;
+            fprintf(stderr, "%s, at %llu: step %d held %d suspect %d, wanted %d %d %d\n", sequences[i].name, step->at,
+                got, state.held, suspect, step->want, step->held, step->suspect);
+            exit(1);
+        }
+    }
+    /* From any state: the game's scene staying in the foreground ends a hold, and staying in the background starts
+       one, within one settling time, whatever came before; an unknown state changes nothing. */
+    for (int first = RECHECK; first <= FORE; first++)
+        for (int second = RECHECK; second <= FORE; second++)
+            for (int before = NONE; before <= ACTIVE; before++)
+                for (int after = NONE; after <= ACTIVE; after++) {
+                    struct host_lifecycle_state state = {0};
+                    struct host_lifecycle_view view = {(enum host_lifecycle_scene)before, 0, 0, 1000};
+                    host_lifecycle_decide(&state, (enum host_lifecycle_event)first, &view);
+                    view.now += 20;
+                    host_lifecycle_decide(&state, (enum host_lifecycle_event)second, &view);
+                    int held = state.held;
+                    view.scene = (enum host_lifecycle_scene)after;
+                    view.now += HOST_LIFECYCLE_SETTLE_MS;
+                    host_lifecycle_decide(&state, HOST_LIFECYCLE_RECHECK, &view);
+                    assert(state.held == (after == NONE ? held : after == BG));
+                }
+}
+
 int main(void)
 {
     alarm(TEST_WAIT_WATCHDOG_SECONDS);
+    decisions();
     /* Clear before entry must return immediately, including off main. */
     host_lifecycle_hold(NULL);
     assert(!spins && !atomic_load(&waits));
@@ -156,6 +231,6 @@ int main(void)
     assert(!atomic_load(&before_had_lock));
     assert(!pthread_mutex_trylock(&foreground_wait.mutex));
     pthread_mutex_unlock(&foreground_wait.mutex);
-    puts("PASS: lifecycle routing, foreground wakes, spurious wakes, repeated holds, timed fallback, work before the wait");
+    puts("PASS: hold decisions, lifecycle routing, foreground wakes, spurious wakes, repeated holds, timed fallback, work before the wait");
     return 0;
 }
