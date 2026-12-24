@@ -73,6 +73,7 @@ what it says it has grows.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* (the C library's allocator, not the game's tracked one (cseries.h): the
 hashing thread allocates what the game's thread frees) */
@@ -161,6 +162,13 @@ enum
 	MAXIMUM_RESOURCE_MAP_BYTES = 0x20000000,
 	/* port: what must stay free beside a download (download_offered) */
 	DOWNLOAD_FREE_SPACE_MARGIN = 0x10000000,
+	/* the part files of downloads stopped in earlier runs: kept this many
+	seconds since they were last written, and all of them no larger than
+	this together (more than the largest one, so the last is always kept);
+	one written this lately may be another copy of the game's, at work */
+	PART_FILE_KEPT_SECONDS = 14 * 24 * 60 * 60,
+	PART_FILES_MAXIMUM_BYTES = 0x40000000,
+	PART_FILE_IN_USE_SECONDS = 60 * 60,
 
 	/* the kilobytes a second a machine sends, at least and at most */
 	MINIMUM_UPLOAD_KILOBYTES = 16,
@@ -530,6 +538,8 @@ struct map_share_globals
 	/* the part file of a map a download stopped in, kept to be taken up
 	again (one alone: the one before is deleted) */
 	char kept_part[MAP_SHARE_PATH_SIZE];
+	/* the part files of earlier runs looked over (part_files_clean) */
+	boolean part_files_cleaned;
 };
 
 /* ---------- globals */
@@ -1405,6 +1415,83 @@ static void download_file_close(
 		DeleteFileA(globals->kept_part);
 	}
 	csstrncpy(globals->kept_part, file->part_path, sizeof(globals->kept_part) - 1);
+}
+
+/* the part file of custom_maps last written longest ago, of those not
+written lately, with its age in seconds, and the size of all of them
+together; FALSE if there is none. A part file is one a download makes
+(download_offered: <a map's name>.map.part); no other file is looked at. */
+static boolean part_file_oldest(
+	char *path,
+	long long *oldest_age,
+	unsigned long long *total_bytes)
+{
+	static char const extension[] = ".map.part";
+	WIN32_FIND_DATAA data;
+	HANDLE find;
+	boolean found = FALSE;
+
+	*total_bytes = 0;
+	find = FindFirstFileA(CUSTOM_EDITION_MAP_DIRECTORY "*.part", &data);
+	if (find == INVALID_HANDLE_VALUE)
+		return FALSE;
+	do
+	{
+		char name[sizeof(data.cFileName) + 1];
+		long length;
+		long long age;
+
+		csmemcpy(name, data.cFileName, sizeof(data.cFileName));
+		name[sizeof(data.cFileName)] = 0;
+		length = (long)csstrlen(name) - (long)(sizeof(extension) - 1);
+		if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || length <= 0 || csstrcmp(name + length, extension) ||
+			csstrlen(CUSTOM_EDITION_MAP_DIRECTORY) + csstrlen(name) >= MAP_SHARE_PATH_SIZE)
+		{
+			continue;
+		}
+		name[length] = 0;
+		if (!map_share_name_safe(name))
+			continue;
+		*total_bytes += (unsigned long long)data.nFileSizeHigh << 32 | data.nFileSizeLow;
+		/* (a file time counts 100 ns from 1601, the clock seconds from 1970;
+		one of a time to come is not old) */
+		age = (long long)time(NULL) - (long long)(((unsigned long long)data.ftLastWriteTime.dwHighDateTime << 32 |
+			data.ftLastWriteTime.dwLowDateTime) / 10000000) + 11644473600LL;
+		if (age < PART_FILE_IN_USE_SECONDS || (found && age <= *oldest_age))
+			continue;
+		found = TRUE;
+		*oldest_age = age;
+		csprintf(path, "%s%s%s", CUSTOM_EDITION_MAP_DIRECTORY, name, extension);
+	} while (FindNextFileA(find, &data));
+	CloseHandle(find);
+	return found;
+}
+
+/* the part files earlier runs left: the oldest deleted while it is too old
+to be of use, or they are too large together. Once a run, before any
+download of its own: none of them is this run's then. */
+static void part_files_clean(
+	void)
+{
+	struct map_share_globals *globals = &map_share_globals;
+	char path[MAP_SHARE_PATH_SIZE];
+	long long age;
+	unsigned long long total_bytes;
+
+	if (globals->part_files_cleaned || globals->download.state != _download_none)
+		return;
+	globals->part_files_cleaned = TRUE;
+	while (part_file_oldest(path, &age, &total_bytes) &&
+		(age >= PART_FILE_KEPT_SECONDS || total_bytes > PART_FILES_MAXIMUM_BYTES))
+	{
+		if (!DeleteFileA(path))
+		{
+			error(_error_silent, "map sharing: could not delete %s", path);
+			return;
+		}
+		error(_error_silent, "map sharing: deleted %s (a download stopped %ld days ago)", path,
+			(long)(age / (24 * 60 * 60)));
+	}
 }
 
 /* the download over: its files closed (download_file_close), and the
@@ -3518,6 +3605,8 @@ void map_share_update(
 	unsigned long host_address = map_share_host_address();
 	short index;
 
+	/* (before the first download can begin: the first frame's) */
+	part_files_clean();
 	map_share_files_update();
 	/* (internet play: a player that shares answers the others, who reach it
 	by its key hash) */
