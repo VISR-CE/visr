@@ -25,6 +25,7 @@
 #include "host_perf_validation.h"
 #include "host_qr.h"
 #include "host_report_delivery.h"
+#include "host_tv_upload.h"
 #include "metal_compile_calls.h"
 
 __attribute__((weak)) int gpu_metal_async_compiles(void)
@@ -109,6 +110,20 @@ __attribute__((weak)) void host_report_delivery_submit(NSString *path, NSString 
 { }
 __attribute__((weak)) void host_report_delivery_submit_shader(NSString *path, NSString *asset, NSDictionary *metadata, NSString *hash, dispatch_queue_t callback_queue, void (^completion)(BOOL, NSError *))
 { }
+__attribute__((weak)) NSString * host_tv_status(struct host_tv_status *out)
+{ fprintf(stderr, "host_stubs: probe called host_tv_status without defining it\n"); abort(); }
+__attribute__((weak)) void host_tv_status_importing(const char *file, uint64_t done, uint64_t total)
+{ }
+__attribute__((weak)) void host_tv_status_set(enum import_state state, uint64_t done, uint64_t total, NSString *message)
+{ }
+__attribute__((weak)) NSString * host_tv_upload_code(void)
+{ fprintf(stderr, "host_stubs: probe called host_tv_upload_code without defining it\n"); abort(); }
+__attribute__((weak)) void host_tv_upload_start(NSString *path, const char *port, void (^received)(void))
+{ }
+__attribute__((weak)) void host_tv_upload_stop(void)
+{ }
+__attribute__((weak)) NSString * host_tv_upload_url(void)
+{ fprintf(stderr, "host_stubs: probe called host_tv_upload_url without defining it\n"); abort(); }
 __attribute__((weak)) NSArray<NSString *> * host_typed_outbox_pending(NSString *folder, NSString *prefix)
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_pending without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_typed_outbox_store(NSString *folder, NSData *payload, NSString *prefix, HostOutboxValidator validate, NSError **error)

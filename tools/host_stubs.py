@@ -48,7 +48,7 @@ SKIP_HEADERS = {'host_orientation.h', 'host_scene_role.h', 'host_upscale_tick.h'
 OBJC_HEADERS = {
     'host_benchmark_catalog.h', 'host_benchmark_outbox.h', 'host_benchmark_presentation.h',
     'host_benchmark_snapshot.h', 'host_map_identity.h', 'host_perf_validation.h', 'host_qr.h',
-    'host_report_delivery.h', 'metal_compile_calls.h',
+    'host_report_delivery.h', 'metal_compile_calls.h', 'host_tv_upload.h',
 }
 APPLE_C_HEADERS = {
     'host_frame_pacer.h', 'host_main_thread.h', 'host_quit_signals.h', 'host_spatial_input.h',
