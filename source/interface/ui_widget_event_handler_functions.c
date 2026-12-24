@@ -1052,6 +1052,14 @@ boolean network_game_client_initiate_join_game(
 	void *server,
 	struct network_game_join_descriptor *join_descriptor,
 	struct transport_address *address);
+/* port: network_client_manager.c's too. A boolean is a byte, so a call without
+its declaration would read the rest of an int's register with it */
+boolean network_game_client_can_initiate_join(
+	void *client,
+	void *game);
+void network_game_client_reset(
+	void *client,
+	boolean teardown_connection);
 /* network_client_manager.c's: whether the host's network version is this
 machine's (else the player is told, and it is not joined) */
 boolean network_game_client_advertised_game_compatible(
@@ -2628,7 +2636,7 @@ static boolean netgame_unjoin_player(
 		{
 			/* port: backing out while the join is still under way ends it, keeping the browser
 			(and a server): else the client stays "joining" under the browser and every JOIN after
-			it is refused (network_game_client_can_initiate_join) */
+			it is refused (network_game_client_can_initiate_join). */
 			network_game_client_reset(client, TRUE);
 			if (!global_network_game_server_get())
 				game_connection_set(0);
