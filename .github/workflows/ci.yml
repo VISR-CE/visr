@@ -32,6 +32,8 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.11', '3.14']
+        # tools/ci_test.py splits the test files into these parts, balanced by tools/ci_test_weights.json.
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -52,16 +54,51 @@ jobs:
           path: build/visr-feeds
           key: visr-feeds-${{ hashFiles('tools/visr-feeds.pin') }}
       - name: Python tooling, schema, catalog, and Linux probes
-        run: uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --linux --junit reports/tooling.xml
-      - name: Game-code probes (compiled 32-bit, no game build)
-        run: |
-          uv run --no-project --with-requirements tools/requirements-ci.txt python -m pytest --quiet \
-            tools/harness/tests
+        run: uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --linux --shard ${{ matrix.shard }}/4 --junit reports/tooling.xml
       - name: Test report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: tooling-python-${{ matrix.python }}
+          name: tooling-python-${{ matrix.python }}-shard-${{ matrix.shard }}
           path: reports/tooling.xml
           if-no-files-found: error
           retention-days: 7
+
+  harness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install C probe dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang lld libc6-dev-i386 gcc-multilib ninja-build openssl
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: '0.11.8'
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+          cache-dependency-glob: tools/requirements-ci.txt
+      - name: Game-code probes (compiled 32-bit, no game build)
+        run: |
+          uv run --no-project --with-requirements tools/requirements-ci.txt python -m pytest --quiet \
+            tools/harness/tests
+
+  # One result for the whole workflow: it fails when any job above fails, is canceled or is skipped.
+  tooling:
+    if: always()
+    needs: [workflows, portable, harness]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every Tooling job to have succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -c 'import json, os, sys; bad = {name: job["result"] for name, job in json.loads(os.environ["NEEDS"]).items() if job["result"] != "success"}; sys.exit(f"not successful: {bad}" if bad else 0)'

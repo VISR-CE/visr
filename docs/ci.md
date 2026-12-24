@@ -43,9 +43,24 @@ settings; adding these files does not configure them.
 The portable target collects only the top level of `tools/`, adding new unit
 test modules automatically. It explicitly excludes the four Apple probe
 modules and the two standalone programs named above. It does not recursively
-collect `tools/harness`: a separate step of the same job runs `pytest tools/harness/tests`, which compiles the 32-bit
-probes. It leaves out only the tests listed, with their reasons, in `tools/harness/tests/conftest.py`. A test skipped there fails the step unless the same file
+collect `tools/harness`: the `Tooling / harness` job runs `pytest tools/harness/tests` on both Python versions,
+which compiles the 32-bit probes. It leaves out only the tests listed, with their reasons, in
+`tools/harness/tests/conftest.py`. A test skipped there fails the job unless the same file
 lists it in `ALLOWED_SKIPS`.
+
+## Parallel parts
+
+`Tooling / portable` runs as four parts for each Python version, each with
+`ci_test.py --linux --shard N/4`. Test files are never split. They are assigned
+by the measured seconds in `tools/ci_test_weights.json`; a file not listed there
+(any new one) is assigned automatically with a small default weight, so the file
+needs an edit only when the parts drift out of balance. The first part also runs
+ruff and the checks that are not pytest tests. `tools/test_ci_shards.py` checks
+that the parts of the count in `ci.yml` together hold every file exactly once.
+
+The `Tooling / tooling` job depends on `workflows`, every `portable` part and
+`harness`. It fails when any of them fails, is canceled or is skipped, so it is
+the one name to require for the whole workflow.
 
 ## Run the same checks locally
 
@@ -53,6 +68,8 @@ lists it in `ALLOWED_SKIPS`.
 uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py
 # On Linux, also exercise the standalone native linker/death probes:
 uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --linux
+# One of the parts CI runs; without --shard, everything runs:
+uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --linux --shard 1/4
 python3 tools/ios_test.py
 ```
 
@@ -64,8 +81,8 @@ uv pip compile --python-version 3.11 --no-header --output-file tools/requirement
 ```
 
 The workflow validator runs pinned `actionlint` over every workflow. The
-portable jobs upload JUnit reports, including their skip reasons, for seven
-days. Apple builds retain their existing unsigned IPA/checksum and simulator
+portable jobs upload one JUnit report for each part, including its skip
+reasons, for seven days. Apple builds retain their existing unsigned IPA/checksum and simulator
 ZIP artifacts for fourteen days. Manual upstream artifacts expire after
 three days. Missing expected artifacts fail their upload steps.
 
