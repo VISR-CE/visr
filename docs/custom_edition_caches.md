@@ -563,7 +563,12 @@ every layout used was then checked against the sample maps.
 - **Ogg Vorbis sounds** are decoded when the map loads (stb_vorbis, with
   added bounds checks: `port/third_party/stb_vorbis`) and encoded again as
   Xbox ADPCM in memory (`port/linux/game/custom_edition_sounds.c`); one that
-  cannot be decoded is silenced, and still logs when played.
+  cannot be decoded is silenced, and still logs when played. A map gets
+  255 MB of them; once one does not fit, the rest are silenced undecoded.
+- **A map whose tags share most of their data** is refused: the walks before
+  the validator, which allows no sharing, visit at most 67 million block
+  elements and vertices (`CUSTOM_EDITION_MAXIMUM_WORK`). A map that shares
+  none cannot reach that; the largest measured visits 1.24 million.
 - **Models of 44 nodes or more** are drawn a part's nodes at a time, given
   local nodes when they have none; one whose part's vertices name more
   nodes than a part holds is refused.

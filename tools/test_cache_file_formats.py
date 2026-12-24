@@ -24,6 +24,7 @@ import zlib
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 from probekit import cc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,7 +113,8 @@ def test_module_compiles_as_game_code_without_warnings(tmp_path):
 
 
 def run_report(tool, *arguments):
-    result = subprocess.run([str(tool), *map(str, arguments)], capture_output=True, text=True)
+    # (no map takes seconds: one still loading at the limit is a walk without end)
+    result = subprocess.run([str(tool), *map(str, arguments)], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
     # 0: everything loaded, 1: something did not; anything else is a crash
     # or an undefined-behaviour trap
     assert result.returncode in (0, 1), (result.returncode, result.stdout, result.stderr)
@@ -414,7 +416,7 @@ class Map:
                  font_style_reference=NONE, pitch_ranges=1, bsp_sizes=(0x1000,), sound_compression=1,
                  model=None, bsp_material=None, shaders=(), animation_overlay=None,
                  weapon_hud=None, hud_bitmap_flags=None, in_map_bitmap=None, strings_name="test\\strings",
-                 strings=("hello", "world!"), name=b"test", tags_checksum=0):
+                 strings=("hello", "world!"), name=b"test", tags_checksum=0, add_blocks=None):
         self.bsp_sizes = bsp_sizes
         # the header's name and the tag data's checksum, by which Chimera's
         # map list knows a map
@@ -432,6 +434,8 @@ class Map:
         self.in_map_bitmap = in_map_bitmap
         self.strings_name = strings_name
         self.strings = strings
+        # called with the tag data's Blob and the addresses of its tags by name, to give a tag further blocks
+        self.add_blocks = add_blocks
         self.addresses = {}
         # OpenSauce's header (its signature, version 1 and these flags) where a
         # Custom Edition cache has padding, when not None
@@ -577,6 +581,8 @@ class Map:
                 tag_data.u16(address_of["test\\in map bitmap"] + 6, self.hud_bitmap_flags)
                 hud_bitmap_index = [name for _, name, _ in tags].index("test\\in map bitmap")
             address_of["test\\weapon hud"] = add_weapon_hud(tag_data, self.weapon_hud, hud_bitmap_index)
+        if self.add_blocks is not None:
+            self.add_blocks(tag_data, address_of)
         for tag_index, (group_name, name, external) in enumerate(tags):
             if name in address_of:
                 tag_data.u32(instances + tag_index * 0x20 + 0x14, address_of[name])
@@ -1420,6 +1426,99 @@ def test_missing_sound_entry_is_named(report_tool, tmp_path):
     (tmp_path / "sounds.map").write_bytes(data)
     _, report = report_one(report_tool, path)
     assert report["load"] == "a tag's entry is missing from its resource map"
+
+
+# Work done on a map before the tag validator, which refuses blocks that name the same elements: each block of these
+# maps lies within the tags, but many name one block, so that the walks would visit thousands of millions of elements.
+
+TOO_MUCH_WORK = "the tags share so much of their data that checking it all would take too long"
+MAXIMUM_WORK = 0x4000000
+
+
+def shared_model_blocks(count):
+    """`count` regions that all name the same `count` permutations, which all name the same `count` markers."""
+    def add(blob, address_of):
+        markers = blob.reserve(count * 0x50)
+        permutations = blob.reserve(count * 0x58)
+        regions = blob.reserve(count * 0x4C)
+        for index in range(count):
+            blob.block(permutations + index * 0x58 + 0x4C, count, markers)
+            blob.block(regions + index * 0x4C + 0x40, count, permutations)
+        blob.block(address_of["test\\model"] + 0xC4, count, regions)
+    return add
+
+
+def shared_crosshair_items(count):
+    """`count` weapon HUD crosshairs that all name the same `count` items, and draw a bitmap that halves their scale."""
+    def add(blob, address_of):
+        items = blob.reserve(count * 0x6C)
+        crosshairs = blob.reserve(count * 0x68)
+        bitmap_index = 2   # test\in map bitmap
+        for index in range(count):
+            blob.u32(crosshairs + index * 0x68 + 0x24 + 0x0C, bitmap_index)
+            blob.block(crosshairs + index * 0x68 + 0x34, count, items)
+        blob.block(address_of["test\\weapon hud"] + 0x84, count, crosshairs)
+    return add
+
+
+def shared_structure_bsp_materials(lightmap_count, material_count, vertex_count):
+    """A structure BSP (and its size) whose lightmaps all name the same materials, which all name the same vertices."""
+    materials = 0x2A0 + lightmap_count * 0x20
+    vertices = materials + material_count * 0x100
+    size = vertices + vertex_count * (56 + 20)
+    address = BASE + TAG_CACHE_BYTES - size
+    bsp = bytearray(structure_bsp_bytes(size, address))
+    lightmap = bytearray(0x20)
+    struct.pack_into("<iII", lightmap, 0x14, material_count, address + materials, 0)
+    material = bytearray(0x100)
+    struct.pack_into("<i", material, 0xB4, vertex_count)
+    struct.pack_into("<i", material, 0xC8, vertex_count)
+    struct.pack_into("<iIIII", material, 0xD8, vertex_count * (56 + 20), 0, 0, address + vertices, 0)
+    struct.pack_into("<iII", bsp, 0x18 + 0x104, lightmap_count, address + 0x2A0, 0)
+    bsp[0x2A0:materials] = bytes(lightmap) * lightmap_count
+    bsp[materials:vertices] = bytes(material) * material_count
+    return bytes(bsp)
+
+
+def test_model_blocks_that_share_their_elements_are_refused_in_bounded_time(report_tool, tmp_path):
+    path = Map(model={}, add_blocks=shared_model_blocks(3000)).write(tmp_path)
+    assert path.stat().st_size < 0x100000
+    _, report = report_one(report_tool, path)
+    assert report["load"] == TOO_MUCH_WORK
+
+
+def test_structure_bsp_lightmaps_that_share_their_materials_are_refused_in_bounded_time(report_tool, tmp_path):
+    bsp = shared_structure_bsp_materials(1000, 1000, 10000)
+    cache = Map(bsp_sizes=(len(bsp),))
+    path = cache.write(tmp_path)
+    data = bytearray(path.read_bytes())
+    data[cache.where["bsp"]:cache.where["bsp"] + len(bsp)] = bsp
+    path.write_bytes(data)
+    _, report = report_one(report_tool, path)
+    assert report["load"] == TOO_MUCH_WORK
+
+
+def test_hud_blocks_that_share_their_elements_are_refused_in_bounded_time(report_tool, tmp_path):
+    """The HUD's blocks are first walked by the conversion."""
+    placements = [((1.0, 1.0), 0)] * 3
+    cache = Map(weapon_hud=placements, hud_bitmap_flags=0x10, add_blocks=shared_crosshair_items(60000))
+    _, report = report_one(report_tool, cache.write(tmp_path))
+    assert report["load"] == "ok"
+    assert report["convert"] == TOO_MUCH_WORK
+
+
+def test_large_tags_that_share_nothing_load(report_tool, tmp_path):
+    """The limit is on shared data: tags that fill the tag cache with small elements of their own are far under it."""
+    count = 0x900000 // 0x20
+
+    def add(blob, address_of):
+        marker = blob.reserve(0x40)
+        blob.block(address_of["test\\model"] + 0xAC, 1, marker)
+        blob.block(marker + 0x34, count, blob.reserve(count * 0x20))
+
+    _, report = report_one(report_tool, Map(model={}, add_blocks=add).write(tmp_path))
+    assert report["load"] == "ok"
+    assert count < int(report["load_work"]) < MAXIMUM_WORK / 10
 
 
 def test_seeded_corruption_never_crashes_the_loader(report_tool, tmp_path):

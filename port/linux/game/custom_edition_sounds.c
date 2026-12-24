@@ -71,6 +71,17 @@ uncompressed samples they hold, and no stream has more than two channels). */
 /* the highest rate a stream is taken to be at (its own rate is read from
 it, and the resampler scales by it) */
 #define MAXIMUM_SAMPLE_RATE 192000
+/* The most decoding done for one map, in samples decoded and bytes read:
+permutations may name the same samples, any number of times. A map's sounds
+normally end at the room for them (decoded_reserve) well before this: the most
+measured, a campaign level converted for Custom Edition with 5,009
+permutations to decode, is 294 million in half that room, and the multiplayer
+maps take 4 million. */
+#define MAXIMUM_DECODE_WORK 0xC0000000UL
+/* what opening a stream counts as, and how many times over a permutation that
+comes to nothing counts: it takes none of the room, so only this ends those */
+#define PERMUTATION_DECODE_WORK 1024
+#define FAILED_DECODE_WORK_SCALE 8
 
 /* ---------- globals */
 
@@ -94,6 +105,10 @@ static struct
 	unsigned long decoded_capacity;
 	/* the most the region of the combined offset space for them holds */
 	unsigned long decoded_limit;
+	/* the decoding done (of MAXIMUM_DECODE_WORK), and whether a permutation
+	did not fit in the buffer: after either no more are decoded */
+	unsigned long decode_work;
+	boolean decoded_full;
 } custom_edition_sounds_globals;
 
 /* ---------- private code */
@@ -481,6 +496,7 @@ static long decoded_reserve(
 	/* (two caps: the region of the combined offset space they decode into, and the allocator's) */
 	if (needed < bytes || needed > custom_edition_sounds_globals.decoded_limit || needed > DECODED_MAXIMUM_BYTES)
 	{
+		custom_edition_sounds_globals.decoded_full = TRUE;
 		return NONE;
 	}
 	if (needed > custom_edition_sounds_globals.decoded_capacity)
@@ -518,6 +534,24 @@ static boolean permutation_needs_conversion(
 		(sound->encoding == 0 && sound->sample_rate != 0);
 }
 
+/* whether the map's sounds may take more decoding */
+static boolean decode_work_left(
+	void)
+{
+	return !custom_edition_sounds_globals.decoded_full &&
+		custom_edition_sounds_globals.decode_work < MAXIMUM_DECODE_WORK;
+}
+
+static void decode_work_charge(
+	unsigned long amount)
+{
+	unsigned long left = MAXIMUM_DECODE_WORK - custom_edition_sounds_globals.decode_work;
+
+	custom_edition_sounds_globals.decode_work += MIN(amount, left);
+
+	return;
+}
+
 /* Makes the permutation `permutation` of `sound` an Xbox ADPCM one in the
 format this build plays it, whose samples are in the decoded buffer; FALSE
 when it cannot be. */
@@ -531,9 +565,14 @@ static boolean permutation_convert(
 	struct frames frames = { 0 };
 	boolean decoded = FALSE;
 	unsigned long encoded_bytes;
+	unsigned long work;
 	byte *data;
 	long offset = NONE;
 
+	if (!decode_work_left())
+	{
+		return FALSE;
+	}
 	/* (the loader checked the samples lie in the file; none at all is no sound) */
 	if (permutation->samples.size <= 0 || permutation->samples.size > MAXIMUM_SAMPLES_BYTES ||
 		!(data = malloc(permutation->samples.size)))
@@ -544,6 +583,9 @@ static boolean permutation_convert(
 	decoded = samples_decode(data, permutation->samples.size, permutation->compression, FALSE,
 		channels, rate, &frames);
 	free(data);
+	/* (the frames count when the stream failed after them too) */
+	work = PERMUTATION_DECODE_WORK + (unsigned long)permutation->samples.size +
+		(unsigned long)frames.count * (unsigned long)frames.channels;
 
 	if (decoded && frames_conform(&frames, channels, playable_rate(sound)))
 	{
@@ -560,6 +602,7 @@ static boolean permutation_convert(
 		}
 	}
 	frames_free(&frames);
+	decode_work_charge(offset != NONE ? work : work * FAILED_DECODE_WORK_SCALE);
 
 	return offset != NONE;
 }
@@ -624,6 +667,10 @@ boolean custom_edition_sounds_decode(
 			sound->pitch_ranges.count = 0;
 			failed_count++;
 		}
+	}
+	if (!decode_work_left())
+	{
+		error(_error_silent, "custom edition: the map's sounds take more decoding than any map is given; the rest do not play");
 	}
 	if (converted_count || failed_count)
 	{

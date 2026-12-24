@@ -488,6 +488,10 @@ struct load_state
 	uint32_t model_index_data_offset;
 	uint32_t model_data_size;
 	int32_t tag_index;
+	/* the tag block elements and structure BSP vertices visited so far
+	(load_work_charge), and whether there were too many */
+	uint32_t work;
+	int work_exceeded;
 };
 
 /* ---------- prototypes */
@@ -810,6 +814,7 @@ static char const *const cache_file_status_descriptions[NUMBER_OF_CACHE_FILE_STA
 	"a tag held by a resource map does not have the documented layout",
 	"bitmap pixels or sound samples lie outside their file",
 	"the tag data and the tags held by resource maps do not fit below the structure BSP",
+	"the tags share so much of their data that checking it all would take too long",
 };
 
 static char const *const cache_file_format_descriptions[NUMBER_OF_CACHE_FILE_FORMATS] =
@@ -1145,6 +1150,27 @@ static enum cache_file_status load_fail(
 	return status;
 }
 
+/* Counts `amount` more tag block elements or vertices about to be visited:
+nonzero while the total is within CUSTOM_EDITION_MAXIMUM_WORK. Each block is
+known to lie within the tags before it is walked, but any number of blocks
+may name the same elements until the validator refuses that
+(tag_validate.c), so the walks that come before it are bounded in total
+here. A walk calls this before each block it goes through. */
+static int load_work_charge(
+	struct load_state *state,
+	uint32_t amount)
+{
+	if (amount > CUSTOM_EDITION_MAXIMUM_WORK - state->work)
+	{
+		state->work = CUSTOM_EDITION_MAXIMUM_WORK;
+		state->work_exceeded = 1;
+		return 0;
+	}
+	state->work += amount;
+
+	return 1;
+}
+
 /* the offset in the tag cache of the runtime address `address`, when
 `size` bytes there lie within the bytes in use */
 static int tag_cache_offset(
@@ -1371,6 +1397,10 @@ static enum cache_file_status element_verify(
 		{
 			return load_fail(state, _cache_file_status_bad_tag_layout, element_offset);
 		}
+		if (!load_work_charge(state, (uint32_t)count))
+		{
+			return load_fail(state, _cache_file_status_too_much_work, element_offset);
+		}
 		for (element_index = 0; element_index < count && status == _cache_file_status_ok; element_index++)
 		{
 			status = element_verify(
@@ -1443,6 +1473,10 @@ static enum cache_file_status element_relocate(
 			!range_fits(address, (uint32_t)count * block->element_bytes, item_bytes))
 		{
 			return load_fail(state, _cache_file_status_bad_resource_layout, element_offset);
+		}
+		if (!load_work_charge(state, (uint32_t)count))
+		{
+			return load_fail(state, _cache_file_status_too_much_work, element_offset);
 		}
 		write_u32(field + TAG_BLOCK_ADDRESS_OFFSET, item_address + address);
 		state->report->relocated_pointer_count++;
@@ -1734,6 +1768,20 @@ static int loaded_block_get(
 		!(*offset & 3));
 }
 
+/* The same for a block of the loaded tags that is about to be walked, whose
+elements count toward the work done: zero also when that comes to too much,
+which the caller of the walk finds in the state's work_exceeded. */
+static int tag_block_get(
+	struct load_state *state,
+	uint8_t const *block,
+	uint32_t element_bytes,
+	int32_t *count,
+	uint32_t *offset)
+{
+	return loaded_block_get(block, CUSTOM_EDITION_TAG_CACHE_ADDRESS, state->used_bytes, element_bytes, count, offset) &&
+		load_work_charge(state, (uint32_t)*count);
+}
+
 /* nonzero when the `vector_count` vectors at `vectors_offset` of each of
 the `vertex_count` vertices of `vertex_bytes` at `vertices` are unit-range */
 static int unit_vectors_valid(
@@ -1810,6 +1858,10 @@ static enum cache_file_status structure_bsp_geometry_verify(
 		{
 			return load_fail(state, _cache_file_status_bad_structure_bsp_geometry, address + lightmaps_offset);
 		}
+		if (!load_work_charge(state, (uint32_t)material_count))
+		{
+			return load_fail(state, _cache_file_status_too_much_work, address + lightmaps_offset);
+		}
 		for (material_index = 0; material_index < material_count; material_index++)
 		{
 			uint32_t material_offset = materials_offset + (uint32_t)material_index * STRUCTURE_BSP_MATERIAL_BYTES;
@@ -1833,6 +1885,10 @@ static enum cache_file_status structure_bsp_geometry_verify(
 				(vertices_address & 3))))
 			{
 				return load_fail(state, _cache_file_status_bad_structure_bsp_geometry, address + material_offset);
+			}
+			if (!load_work_charge(state, (uint32_t)vertex_count + (uint32_t)lightmap_vertex_count))
+			{
+				return load_fail(state, _cache_file_status_too_much_work, address + material_offset);
 			}
 			if (vertices_size &&
 				(!unit_vectors_valid(
@@ -2559,6 +2615,7 @@ enum cache_file_status custom_edition_cache_load(
 		report->trailing_bytes = identity->file_size - data_end;
 		report->warnings |= 1UL << _custom_edition_warning_trailing_data_bit;
 	}
+	report->work = state.work;
 	report->status = _cache_file_status_ok;
 
 	return _cache_file_status_ok;
@@ -2876,7 +2933,7 @@ state the game expects of a bitmap it has not drawn yet: its tag is its own
 has no texture cache block, hardware texture or pixels. One of a size only
 Halo PC draws is made linear (bitmap_npot_make_linear). */
 static void bitmaps_prepare(
-	struct load_state const *state,
+	struct load_state *state,
 	uint32_t group_offset,
 	uint32_t handle,
 	struct custom_edition_conversion_report *report)
@@ -2886,10 +2943,9 @@ static void bitmaps_prepare(
 	int32_t bitmap_index;
 
 	write_u32(state->tag_cache + group_offset + BITMAP_GROUP_PIXEL_DATA_OFFSET + TAG_DATA_FILE_OFFSET_OFFSET, 0);
-	if (!loaded_block_get(
+	if (!tag_block_get(
+		state,
 		state->tag_cache + group_offset + BITMAP_GROUP_BITMAPS_OFFSET,
-		CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-		state->used_bytes,
 		BITMAP_DATA_BYTES,
 		&bitmap_count,
 		&bitmaps_offset))
@@ -2920,7 +2976,7 @@ sounds), and Custom Edition also has Ogg Vorbis, which would be decoded as
 ADPCM noise. With no pitch ranges the game neither plays nor loads it
 (sound_manager.c, sound_definition_is_playable). */
 static void sound_prepare(
-	struct load_state const *state,
+	struct load_state *state,
 	uint32_t sound_offset,
 	uint32_t handle,
 	struct custom_edition_conversion_report *report)
@@ -2932,10 +2988,9 @@ static void sound_prepare(
 	uint32_t pitch_ranges_offset;
 	int32_t pitch_range_index;
 
-	if (!loaded_block_get(
+	if (!tag_block_get(
+		state,
 		sound + SOUND_PITCH_RANGES_OFFSET,
-		CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-		state->used_bytes,
 		SOUND_PITCH_RANGE_BYTES,
 		&pitch_range_count,
 		&pitch_ranges_offset))
@@ -2949,10 +3004,9 @@ static void sound_prepare(
 		uint32_t permutations_offset;
 		int32_t permutation_index;
 
-		if (!loaded_block_get(
+		if (!tag_block_get(
+			state,
 			pitch_range + SOUND_PITCH_RANGE_PERMUTATIONS_OFFSET,
-			CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-			state->used_bytes,
 			SOUND_PERMUTATION_BYTES,
 			&permutation_count,
 			&permutations_offset))
@@ -3021,7 +3075,7 @@ skips (objects.c, object_compute_node_matrices). Maps built with the editing
 kit can have them; Custom Edition reads past the graph's animations there,
 and this build asserts. */
 static void animation_graph_overlays_repair(
-	struct load_state const *state,
+	struct load_state *state,
 	uint32_t graph_offset,
 	struct custom_edition_conversion_report *report)
 {
@@ -3031,10 +3085,9 @@ static void animation_graph_overlays_repair(
 	uint32_t overlays_offset;
 	int32_t overlay_index;
 
-	if (!loaded_block_get(
+	if (!tag_block_get(
+		state,
 		graph + ANIMATION_GRAPH_OBJECT_OVERLAYS_OFFSET,
-		CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-		state->used_bytes,
 		ANIMATION_GRAPH_OBJECT_OVERLAY_BYTES,
 		&overlay_count,
 		&overlays_offset))
@@ -3063,7 +3116,7 @@ array. Some Custom Edition maps have both (a sibling link back to the pelvis,
 parents off by 256). Links past the nodes and links to a node already reached
 are cut; a parent past the nodes becomes the parent found in the walk. */
 static void node_links_repair(
-	struct load_state const *state,
+	struct load_state *state,
 	uint8_t const *block,
 	uint32_t node_bytes,
 	struct custom_edition_conversion_report *report)
@@ -3075,8 +3128,7 @@ static void node_links_repair(
 	int16_t queue[MAXIMUM_REPAIRED_NODES];
 	int32_t read_index = 0, write_index = 0, index;
 
-	if (!loaded_block_get(block, CUSTOM_EDITION_TAG_CACHE_ADDRESS, state->used_bytes, node_bytes,
-			&node_count, &nodes_offset) ||
+	if (!tag_block_get(state, block, node_bytes, &node_count, &nodes_offset) ||
 		node_count <= 0 || node_count > MAXIMUM_REPAIRED_NODES)
 	{
 		return;
@@ -3158,7 +3210,7 @@ static void hud_meter_overlays_clear(
 
 /* every meter element of the HUD definition of group_tag at offset */
 static void hud_meters_convert(
-	struct load_state const *state,
+	struct load_state *state,
 	uint32_t group_tag,
 	uint32_t offset,
 	struct custom_edition_conversion_report *report)
@@ -3173,8 +3225,8 @@ static void hud_meters_convert(
 	case UNIT_HUD_INTERFACE_GROUP_TAG:
 		hud_meter_overlays_clear(definition + UNIT_HUD_INTERFACE_SHIELD_METER_OFFSET, report);
 		hud_meter_overlays_clear(definition + UNIT_HUD_INTERFACE_HEALTH_METER_OFFSET, report);
-		if (loaded_block_get(definition + UNIT_HUD_INTERFACE_AUXILIARY_METERS_OFFSET, CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-			state->used_bytes, UNIT_HUD_INTERFACE_AUXILIARY_METER_BYTES, &count, &elements_offset))
+		if (tag_block_get(state, definition + UNIT_HUD_INTERFACE_AUXILIARY_METERS_OFFSET,
+			UNIT_HUD_INTERFACE_AUXILIARY_METER_BYTES, &count, &elements_offset))
 		{
 			for (index = 0; index < count; index++)
 			{
@@ -3185,8 +3237,8 @@ static void hud_meters_convert(
 		}
 		break;
 	case WEAPON_HUD_INTERFACE_GROUP_TAG:
-		if (loaded_block_get(definition + WEAPON_HUD_INTERFACE_METERS_OFFSET, CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-			state->used_bytes, WEAPON_HUD_STATIC_OR_METER_BYTES, &count, &elements_offset))
+		if (tag_block_get(state, definition + WEAPON_HUD_INTERFACE_METERS_OFFSET,
+			WEAPON_HUD_STATIC_OR_METER_BYTES, &count, &elements_offset))
 		{
 			for (index = 0; index < count; index++)
 			{
@@ -3284,7 +3336,7 @@ static void hud_element_convert(
 `bitmap_offset` bytes after its placement (NO_HUD_BITMAP: none of its own),
 or the items of a bitmap that halves their scale */
 static void hud_placement_block_convert(
-	struct load_state const *state,
+	struct load_state *state,
 	uint8_t const *block,
 	uint32_t element_bytes,
 	uint32_t placement_offset,
@@ -3296,7 +3348,7 @@ static void hud_placement_block_convert(
 	uint32_t elements_offset;
 	int32_t element_index;
 
-	if (!loaded_block_get(block, CUSTOM_EDITION_TAG_CACHE_ADDRESS, state->used_bytes, element_bytes, &element_count, &elements_offset))
+	if (!tag_block_get(state, block, element_bytes, &element_count, &elements_offset))
 	{
 		return;
 	}
@@ -3316,7 +3368,7 @@ static void hud_placement_block_convert(
 /* the placements of the items of each weapon HUD crosshair or overlay in
 the block at `block` whose bitmap halves their scale */
 static void weapon_hud_items_convert(
-	struct load_state const *state,
+	struct load_state *state,
 	uint8_t const *block,
 	uint32_t item_bytes,
 	struct custom_edition_conversion_report *report)
@@ -3325,10 +3377,9 @@ static void weapon_hud_items_convert(
 	uint32_t elements_offset;
 	int32_t element_index;
 
-	if (!loaded_block_get(
+	if (!tag_block_get(
+		state,
 		block,
-		CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-		state->used_bytes,
 		WEAPON_HUD_CROSSHAIRS_OR_OVERLAYS_BYTES,
 		&element_count,
 		&elements_offset))
@@ -3369,7 +3420,7 @@ static uint32_t hud_definition_bytes(
 
 /* every placement of the HUD definition of group `group_tag` at `offset` */
 static void hud_placements_convert(
-	struct load_state const *state,
+	struct load_state *state,
 	uint32_t group_tag,
 	uint32_t offset,
 	struct custom_edition_conversion_report *report)
@@ -3423,7 +3474,7 @@ reads for the score takes the place of the placeholder and its quotes: BACK,
 which the native builds read from F1 and the controller's Back button
 (port/linux/src/xinput_sdl.c). */
 static void multiplayer_score_hint_convert(
-	struct load_state const *state,
+	struct load_state *state,
 	uint32_t string_list_offset,
 	struct custom_edition_conversion_report *report)
 {
@@ -3434,10 +3485,9 @@ static void multiplayer_score_hint_convert(
 	uint32_t text_offset;
 	uint32_t character_index;
 
-	if (!loaded_block_get(
+	if (!tag_block_get(
+			state,
 			state->tag_cache + string_list_offset + UNICODE_STRING_LIST_STRINGS_OFFSET,
-			CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-			state->used_bytes,
 			TAG_DATA_BYTES,
 			&string_count,
 			&strings_offset) ||
@@ -3448,7 +3498,8 @@ static void multiplayer_score_hint_convert(
 	string = state->tag_cache + strings_offset + MULTIPLAYER_GAME_TEXT_SCORE_HINT_INDEX * TAG_DATA_BYTES;
 	string_bytes = read_s32(string + TAG_DATA_SIZE_OFFSET);
 	if (string_bytes <= 0 ||
-		!tag_cache_offset(state, read_u32(string + TAG_DATA_ADDRESS_OFFSET), (uint32_t)string_bytes, &text_offset))
+		!tag_cache_offset(state, read_u32(string + TAG_DATA_ADDRESS_OFFSET), (uint32_t)string_bytes, &text_offset) ||
+		!load_work_charge(state, (uint32_t)string_bytes / sizeof(uint16_t)))
 	{
 		return;
 	}
@@ -3483,7 +3534,7 @@ them: this build has none of those (its menus' own are other numbers, from
 PC_MENU_FUNCTION_BASE), and a handler running one would only log an invalid
 function. Those handlers run none. */
 static void widget_pc_functions_clear(
-	struct load_state const *state,
+	struct load_state *state,
 	uint32_t widget_offset,
 	struct custom_edition_conversion_report *report)
 {
@@ -3491,10 +3542,9 @@ static void widget_pc_functions_clear(
 	uint32_t handlers_offset;
 	int32_t handler_index;
 
-	if (!loaded_block_get(
+	if (!tag_block_get(
+			state,
 			state->tag_cache + widget_offset + UI_WIDGET_EVENT_HANDLERS_OFFSET,
-			CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-			state->used_bytes,
 			UI_WIDGET_EVENT_HANDLER_BYTES,
 			&handler_count,
 			&handlers_offset))
@@ -3532,7 +3582,7 @@ between the Xbox's resume and quit, and they open screens of Halo PC's
 functions (none here, widget_pc_functions_clear). The list keeps the Xbox's
 two, moved to the middle of its box of rows. */
 static void multiplayer_pause_list_convert(
-	struct load_state const *state,
+	struct load_state *state,
 	uint32_t widget_offset,
 	struct custom_edition_conversion_report *report)
 {
@@ -3544,10 +3594,9 @@ static void multiplayer_pause_list_convert(
 	int32_t child_index;
 	int32_t kept = 0;
 
-	if (!loaded_block_get(
+	if (!tag_block_get(
+			state,
 			block,
-			CUSTOM_EDITION_TAG_CACHE_ADDRESS,
-			state->used_bytes,
 			UI_WIDGET_CHILD_BYTES,
 			&child_count,
 			&children_offset) ||
@@ -3750,6 +3799,12 @@ enum cache_file_status custom_edition_cache_convert(
 		struct shader_group_type const *shader_type = shader_group_type_get(group_tag);
 		uint32_t offset;
 
+		/* (the walks below stop once there is too much for them to do) */
+		if (state.work_exceeded)
+		{
+			report->problem_tag_index = tag_index - 1;
+			return _cache_file_status_too_much_work;
+		}
 		if (group_tag == SHADER_MODEL_GROUP_TAG &&
 			flag_is_set(report->behaviours, _custom_edition_behaviour_invert_detail_after_reflection) &&
 			tag_cache_offset(&state, read_u32(instance + TAG_INSTANCE_ADDRESS_OFFSET), SHADER_MODEL_FLAGS_OFFSET + 2, &offset))
@@ -3833,6 +3888,12 @@ enum cache_file_status custom_edition_cache_convert(
 			transparent_chicago_extended_convert(tag_cache + offset);
 		}
 	}
+	if (state.work_exceeded)
+	{
+		report->problem_tag_index = tag_count - 1;
+		return _cache_file_status_too_much_work;
+	}
+	report->work = state.work;
 	report->chicago_extended_shaders = custom_edition_cache_tags_regroup(
 		tag_cache,
 		loaded_bytes,

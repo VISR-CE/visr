@@ -217,8 +217,9 @@ Vorbis, uncompressed, or mono at 44 kHz. Each is encoded again in memory as
 Xbox ADPCM in a format this build plays, its samples at decoded_offset and
 on in the combined offset space, where custom_edition_sounds_read serves
 them, up to decoded_limit bytes of them. A sound that cannot be converted,
-or would go past the limit, is silenced. custom_edition_sounds_dispose lets
-the samples go. */
+or would go past the limit, is silenced, and after the first that would, or
+more decoding than any map needs, so are the rest that need it.
+custom_edition_sounds_dispose lets the samples go. */
 boolean custom_edition_sounds_decode(
 	byte *tag_cache,
 	unsigned long loaded_bytes,

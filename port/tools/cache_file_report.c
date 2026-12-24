@@ -258,6 +258,7 @@ static int report_custom_edition_cache(
 		printf("sound_sample_ranges_checked: %" PRId32 "\n", report.sound_sample_ranges_checked);
 		printf("relocated_pointers: %" PRId32 "\n", report.relocated_pointer_count);
 		printf("scenario_regrouped: %" PRId32 "\n", report.scenario_regrouped);
+		printf("load_work: %" PRIu32 "\n", report.work);
 		printf("computed_checksum: 0x%08" PRIx32 "\n", report.computed_checksum);
 		printf("trailing_bytes: 0x%" PRIx32 "\n", report.trailing_bytes);
 		print_flags("warnings", report.warnings, warning_names, NUMBER_OF_CUSTOM_EDITION_WARNINGS);
@@ -285,6 +286,7 @@ static int report_custom_edition_cache(
 			printf("score_hint_converted: %" PRId32 "\n", conversion.score_hint_converted);
 			printf("widget_functions_cleared: %" PRId32 "\n", conversion.widget_functions_cleared);
 			printf("pause_menu_trimmed: %" PRId32 "\n", conversion.pause_menu_trimmed);
+			printf("convert_work: %" PRIu32 "\n", conversion.work);
 			printf("halo_pc_behaviours:");
 			for (behaviour = 0; behaviour < NUMBER_OF_CUSTOM_EDITION_BEHAVIOURS; behaviour++)
 			{

@@ -47,6 +47,15 @@ that Chimera runs. This build reads a map by its offsets, so the map need
 only fit before the sounds it decodes in the combined offset space
 (custom_edition_cache.c) */
 #define CUSTOM_EDITION_CACHE_FILE_MAXIMUM_BYTES 0x30000000UL
+/* The most tag block elements and structure BSP vertices the walks before the
+tag validator (tag_validate.c) visit in loading a map, and again in converting
+it. Tags that share no elements, as the validator requires, cannot reach it:
+23 MB of the smallest elements (2 bytes) is 12 million of them, visited twice
+when a resource map holds them, and the most structure BSPs, each 23 MB of
+vertices (76 bytes for two), 20 million more. The largest map measured, a
+campaign level converted for Custom Edition, visits 1.24 million; the stock
+maps visit up to 87,000. */
+#define CUSTOM_EDITION_MAXIMUM_WORK 0x4000000UL
 
 enum cache_file_format
 {
@@ -140,6 +149,7 @@ enum cache_file_status
 	_cache_file_status_bad_resource_layout,
 	_cache_file_status_bad_resource_data_range,
 	_cache_file_status_tag_cache_overflow,
+	_cache_file_status_too_much_work,
 
 	NUMBER_OF_CACHE_FILE_STATUSES
 };
@@ -248,6 +258,9 @@ struct custom_edition_load_report
 	/* 1 when the scenario tag had another group (map protection renames it)
 	and was given the scenario's */
 	int32_t scenario_regrouped;
+	/* the tag block elements and structure BSP vertices visited, of
+	CUSTOM_EDITION_MAXIMUM_WORK */
+	uint32_t work;
 };
 
 /* Where Halo PC keeps what a texture holds in other channels than this
@@ -342,6 +355,8 @@ struct custom_edition_conversion_report
 	/* the Halo PC behaviours the map relies on (enum
 	custom_edition_behaviour, flags) */
 	uint32_t behaviours;
+	/* the tag block elements visited, of CUSTOM_EDITION_MAXIMUM_WORK */
+	uint32_t work;
 	/* the tag of the problem, when there was one, else NONE (-1) */
 	int32_t problem_tag_index;
 };
