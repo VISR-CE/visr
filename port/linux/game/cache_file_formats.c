@@ -1189,6 +1189,24 @@ static int tag_cache_offset(
 	return 1;
 }
 
+/* whether the name at `name_offset` of the `size` bytes of `tags` ends within
+them and is no longer than a tag's name may be. Only that much is searched:
+any number of tags may name one long run of characters. */
+static int tag_name_terminated(
+	uint8_t const *tags,
+	uint32_t size,
+	uint32_t name_offset)
+{
+	uint32_t search_bytes = name_offset < size ? size - name_offset : 0;
+
+	if (search_bytes > TAG_NAME_MAXIMUM_LENGTH + 1)
+	{
+		search_bytes = TAG_NAME_MAXIMUM_LENGTH + 1;
+	}
+
+	return search_bytes && memchr(tags + name_offset, 0, search_bytes) != NULL;
+}
+
 /* the name of a tag instance, terminated within the tag data (checked at
 every use, since loading writes into the tag data) */
 static char const *tag_name_get(
@@ -1197,20 +1215,9 @@ static char const *tag_name_get(
 {
 	uint32_t name_address = read_u32(instance + TAG_INSTANCE_NAME_OFFSET);
 	uint32_t name_offset;
-	uint32_t search_bytes;
 
-	if (!tag_cache_offset(state, name_address, 1, &name_offset) ||
-		name_offset >= state->report->tag_data_bytes)
-	{
-		return NULL;
-	}
-	search_bytes = state->report->tag_data_bytes - name_offset;
-	if (search_bytes > TAG_NAME_MAXIMUM_LENGTH + 1)
-	{
-		search_bytes = TAG_NAME_MAXIMUM_LENGTH + 1;
-	}
-
-	return memchr(state->tag_cache + name_offset, 0, search_bytes) ?
+	return tag_cache_offset(state, name_address, 1, &name_offset) &&
+		tag_name_terminated(state->tag_cache, state->report->tag_data_bytes, name_offset) ?
 		(char const *)state->tag_cache + name_offset :
 		NULL;
 }
@@ -2317,8 +2324,8 @@ enum cache_file_status cache_file_tag_names(
 		uint32_t name_offset = name_address - CUSTOM_EDITION_TAG_CACHE_ADDRESS;
 
 		/* (a name inside the tag data, ended there) */
-		if (name_address < CUSTOM_EDITION_TAG_CACHE_ADDRESS || name_offset >= identity.tag_data_size ||
-			!memchr(tag_data + name_offset, 0, identity.tag_data_size - name_offset))
+		if (name_address < CUSTOM_EDITION_TAG_CACHE_ADDRESS ||
+			!tag_name_terminated(tag_data, identity.tag_data_size, name_offset))
 		{
 			status = _cache_file_status_bad_tag_name;
 			break;
@@ -2799,7 +2806,7 @@ char const *custom_edition_cache_tag_name(
 			read_u32(instances + (uint32_t)tag_index * TAG_INSTANCE_BYTES + TAG_INSTANCE_NAME_OFFSET),
 			1,
 			&name_offset) ||
-		!memchr(tag_cache + name_offset, 0, loaded_bytes - name_offset))
+		!tag_name_terminated(tag_cache, loaded_bytes, name_offset))
 	{
 		return "<no name>";
 	}

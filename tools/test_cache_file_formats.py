@@ -1428,6 +1428,63 @@ def test_missing_sound_entry_is_named(report_tool, tmp_path):
     assert report["load"] == "a tag's entry is missing from its resource map"
 
 
+TAG_NAMES_PROBE = r"""
+#include "cache_file_formats.h"
+#include <stdio.h>
+#include <string.h>
+
+static int file_read(void *context, uint32_t offset, uint32_t size, void *buffer)
+{
+	return !fseek(context, (long)offset, SEEK_SET) && fread(buffer, 1, size, context) == size;
+}
+
+static int name_count(void *context, uint32_t group, char const *name, int is_scenario)
+{
+	(void)group;
+	(void)is_scenario;
+	if (strlen(name) > 255)
+		return 0;
+	++*(int *)context;
+	return 1;
+}
+
+int main(int argc, char **argv)
+{
+	struct cache_file_source source;
+	FILE *file = argc > 1 ? fopen(argv[1], "rb") : NULL;
+	int count = 0;
+
+	if (!file || fseek(file, 0, SEEK_END))
+		return 2;
+	source.context = file;
+	source.read = file_read;
+	source.size = (uint32_t)ftell(file);
+	printf("%s\n", cache_file_status_describe(cache_file_tag_names(&source, name_count, &count)));
+	printf("%d\n", count);
+	fclose(file);
+	return 0;
+}
+"""
+
+
+def test_tag_names_are_searched_no_further_than_a_name_may_reach(report_tool, tmp_path):
+    """cache_file_tag_names reads a map that is still downloading, and any number of its tags may name one long run of
+    characters: a name past the longest is refused, as loading the map refuses it, not looked for to the end."""
+    source, probe = tmp_path / "tag_names.c", tmp_path / "tag_names"
+    source.write_text(TAG_NAMES_PROBE)
+    cc.build([source, MODULE], output=probe, includes=[MODULE.parent], std="c99", sanitize=True)
+    bad_name = "a tag name lies outside the tag data or is not terminated"
+    for length, names in ((255, "ok"), (256, bad_name), (0x100000, bad_name)):
+        cache = Map(extra_tags=[("tagc", "a" * length, False)])
+        path = cache.write(tmp_path)
+        result = subprocess.run([str(probe), str(path)], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
+        assert result.returncode == 0, result.stderr
+        # every name up to that tag's is still given
+        count = cache.where["tag_count"] - (names != "ok")
+        assert result.stdout.splitlines() == [names, str(count)], length
+        assert report_one(report_tool, path)[1]["load"] == names, length
+
+
 # Work done on a map before the tag validator, which refuses blocks that name the same elements: each block of these
 # maps lies within the tags, but many name one block, so that the walks would visit thousands of millions of elements.
 
