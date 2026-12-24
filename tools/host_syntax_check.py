@@ -37,8 +37,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if __package__:
-    from . import host_toolchain, ios_build, ios_embed_guest
+    from . import game_flags, host_toolchain, ios_build, ios_embed_guest
 else:
+    import game_flags
     import host_toolchain
     import ios_build
     import ios_embed_guest
@@ -48,7 +49,7 @@ BUILD = ROOT / 'build/host-syntax'
 # Sources under these folders are the host files this check covers.
 HOST_DIRS = (ROOT / 'port/ios/host', ROOT / 'port/macos')
 # What the compile of each source must not be allowed to get away with.
-STRICT_FLAGS = ('-Werror=implicit-function-declaration', '-Werror=implicit-int')
+STRICT_FLAGS = tuple(f'-Werror={kind}' for kind in game_flags.HOST_WARNING_ERRORS)
 SYNTAX_SUFFIXES = ('.c', '.m', '.mm', '.cpp')
 
 # name -> (CMake source folder, CMAKE_SYSTEM_NAME, SDK, deployment target, extra definitions)

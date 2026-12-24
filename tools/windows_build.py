@@ -21,6 +21,7 @@ from .linux_build import (LINUX_PROFILE, MBEDTLS_DIR, MINIUPNPC_DIR, OPTIMISATIO
                           game_defines_and_includes, game_sources, musl_math_cflags, musl_math_sources, pgo_profile,
                           profile_use_flags, xdk_headers)
 from .embed_assets import hud_assets_build, hud_configure_inputs
+from .game_flags import game_flags
 from .ninja_syntax import Writer
 
 LINUX_DIR = Path("port/linux")
@@ -92,16 +93,7 @@ WINDOWS_ABI_FLAGS = [
     "-D_CRT_NON_CONFORMING_WCSTOK",
 ]
 
-GAME_FLAGS = [
-    "-std=gnu89",
-    "-w",
-    "-Wno-error=incompatible-pointer-types",
-    "-Wno-error=incompatible-function-pointer-types",
-    "-Wno-error=int-conversion",
-    "-Wno-error=implicit-function-declaration",
-    "-Wno-error=implicit-int",
-    "-Wno-error=return-type",
-]
+GAME_FLAGS = game_flags(iso_headers=False)
 
 # platform units that include SDL_opengl.h, and so the Windows SDK headers
 WINDOWS_HEADER_UNITS = {"gpu_gl.c", "gl_functions.c"}

@@ -26,10 +26,11 @@ ENTRY_POINTS = (
     "tools/ios_guest_build.py",
     "tools/macos_test.py",
     "tools/host_syntax_check.py",
-    "tools/implicit_declarations.py",
+    "tools/guest_signatures.py",
+    "tools/game_flags.py",
 )
 PROTECTED_PREFIXES = ("port/", "source/", "profiles/", "pgo/", "cost-model/", "tools/route_checks/")
-PROTECTED_TOOLS = re.compile(r"tools/(release[^/]*|implicit_declarations[^/]*|ios_[^/]*|macos_[^/]*)$")
+PROTECTED_TOOLS = re.compile(r"tools/(release[^/]*|guest_signatures[^/]*|game_flags[^/]*|ios_[^/]*|macos_[^/]*)$")
 # Files outside tools/ whose text can name a tools/ file on the build path.
 BUILD_INPUT_SUFFIXES = ("CMakeLists.txt", ".cmake", ".sh", ".py", ".xcconfig", ".pbxproj", "Makefile")
 NAME_REFERENCE = re.compile(

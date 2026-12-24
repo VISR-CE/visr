@@ -1,0 +1,174 @@
+"""Bug class: a guest source calls a function through a declaration that is not the function's. The game's sources
+compile one by one with their warnings off, so an undeclared call (`int name()`, a float sent as a double) and a wrong
+hand-written prototype both build and link silently. The glass shader's camouflage fade passed 1.0 and its callee read
+0.0; libtiff's `extern long lseek();` sent a negative 32-bit offset where musl reads a 64-bit one."""
+from collections import Counter
+import functools
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import pytest
+
+import game_flags
+import guest_signatures
+from probekit import cc
+
+sys.path.insert(0, str(guest_signatures.ROOT))
+from tools import ios_guest_build  # noqa: E402
+
+TARGET = "arm64_32-apple-watchos"
+OPTIONS = ("-ffreestanding", "-O2")
+
+
+def guest_like_command(source: str) -> list[str]:
+    """a compile as the guest's are: gnu89, optimized, and quiet about everything"""
+    return cc.command([source], output="x.o", std="gnu89", quiet=True, target=TARGET, product="object",
+                      options=OPTIONS)
+
+
+@functools.cache
+def compiles_for_the_guest() -> bool:
+    if not cc.available():
+        return False
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / "x.c").write_text("void f(void) {}")
+        return not guest_signatures.compile_unit("x.c", guest_like_command("x.c"), Path(folder)).error
+
+
+needs_guest_compiler = pytest.mark.skipif(not compiles_for_the_guest(), reason="needs a clang with the arm64_32 target")
+
+
+def findings(tmp_path: Path, **sources: str) -> guest_signatures.Findings:
+    units = []
+    for name, text in sources.items():
+        (tmp_path / f"{name}.c").write_text(text)
+        units.append(guest_signatures.compile_unit(f"{name}.c", guest_like_command(f"{name}.c"), tmp_path))
+        assert not units[-1].error, units[-1].error
+    return guest_signatures.compare(units, guest_like_command("x.c")[0])
+
+
+def compile_strictly(tmp_path: Path, text: str, source: str = "source/game/x.c") -> str:
+    """the compiler's messages for a game unit under the guest's flags, empty when it compiles"""
+    path = tmp_path / source
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    command = [*guest_signatures.syntax_command(guest_like_command(source)), *game_flags.game_flags(ios_guest_build.GAME_WARNING_FLAGS),
+               *game_flags.source_flags(source)]
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert bool(result.returncode) == bool(result.stderr), result.stderr
+    return result.stderr
+
+
+@needs_guest_compiler
+@pytest.mark.parametrize("text, message", [
+    ("unsigned f(float alpha) { return pin(alpha); }", "implicit declaration of function 'pin'"),
+    ("int g(void); char *f(void) { char *p = g(); return p; }", "incompatible integer to pointer conversion"),
+    ("f(void) { return 1; }", "type specifier missing"),
+    ("int f(void) { }", "non-void function does not return a value"),
+])
+def test_the_guest_compile_refuses_each_kind_the_tree_has_none_of(tmp_path, text, message):
+    assert f": error: {message}" in compile_strictly(tmp_path, text + "\n")
+
+
+@needs_guest_compiler
+def test_the_guest_compile_takes_the_same_code_declared_and_libtiffs_own_style(tmp_path):
+    """the negative controls; other warnings stay silent"""
+    declared = "unsigned pin(float alpha); unsigned f(float alpha) { int unused; return pin(alpha); }\n"
+    assert compile_strictly(tmp_path, declared) == ""
+    knr = "f(tif) char *tif; { }\n"
+    assert compile_strictly(tmp_path, knr, "source/bitmaps/libtiff/tif_x.c") == ""
+    assert compile_strictly(tmp_path, knr) != ""
+
+
+def test_every_build_takes_its_game_flags_from_the_one_list():
+    """a build with a list of its own would keep permitting what the others refuse"""
+    for name in ("ios_guest_build.py", "linux_build.py", "windows_build.py"):
+        text = (guest_signatures.ROOT / "tools" / name).read_text()
+        assert "game_flags(" in text and "-std=gnu89" not in text, name
+    assert "game_flags(GAME_WARNING_FLAGS)" in (guest_signatures.ROOT / "tools" / "ios_guest_build.py").read_text()
+
+
+@needs_guest_compiler
+@pytest.mark.parametrize("definition, prototype", [
+    ("void f(float a) { (void)a; }", "void f(long a);"),
+    ("void f(float a) { (void)a; }", "void f(double a);"),
+    ("void f(unsigned long color) { (void)color; }", "void f(unsigned char color);"),
+    ("void f(long a, long b) { (void)a; (void)b; }", "void f(long a);"),
+    ("long long f(void) { return 0; }", "long f(void);"),
+    ("int f(void) { return 256; }", "unsigned char f(void);"),
+])
+def test_a_prototype_that_differs_in_the_registers_fails(tmp_path, definition, prototype):
+    arguments = {"void f(long a, long b)": "1"}.get(definition.split(" {")[0], "" if "(void) {" in definition else "1")
+    wrong = findings(tmp_path, defines=definition + "\n", calls=f"{prototype}\nvoid g(void) {{ f({arguments}); }}\n")
+    assert len(wrong.failures) == 1 and "calls.c declares f" in wrong.failures[0]
+    right = findings(tmp_path, defines=definition + "\n",
+                     calls=f"{definition.split(' {')[0]};\nvoid *g(void) {{ return (void *)f; }}\n")
+    assert right.failures == [] and not right.counts and right.checked == 1
+
+
+@needs_guest_compiler
+def test_a_prototype_that_differs_behind_a_pointer_is_counted(tmp_path):
+    found = findings(tmp_path, defines="struct a { int x; }; void f(struct a *p) { (void)p; }\n",
+                     calls="struct b { int x; }; void f(struct b *p);\nvoid g(struct b *p) { f(p); }\n")
+    assert found.failures == []
+    assert found.counts == Counter({(guest_signatures.PROTOTYPE, "calls.c", "f"): 1})
+
+
+@needs_guest_compiler
+@pytest.mark.parametrize("definition, call, wrong", [
+    ("long long seek(int fd, long long offset, int from) { return offset; }", "seek(1, -4, 1)", True),
+    ("void fade(float alpha) { (void)alpha; }", "fade(1.0f)", True),
+    ("int format(char *s, ...) { return 0; }", "format(0, 1)", True),
+    ("int plain(int a, char *b, short c) { return a; }", "plain(1, 0, 2)", False),
+])
+def test_a_call_through_a_declaration_without_parameters_is_held_to_the_definition(tmp_path, definition, call, wrong):
+    name = call.split("(")[0]
+    found = findings(tmp_path, defines=definition + "\n",
+                     calls=f"extern long {name}();\nvoid g(void) {{ {call.replace('(0', '((char *)0').replace(', 0', ', (char *)0')}; }}\n")
+    assert bool(found.failures) == wrong, found.failures
+
+
+@needs_guest_compiler
+def test_a_function_the_guest_does_not_define_is_held_to_its_other_declarations(tmp_path):
+    """lseek's own case: musl's public name is an alias the IR does not show, and only the declarations have its type"""
+    found = findings(tmp_path, libc="long long lseek(int, long long, int);\nvoid r(void) { lseek(1, 0, 0); }\n",
+                     tif="extern long lseek();\nvoid s(void) { lseek(1, -4, 1); }\n")
+    assert len(found.failures) == 1 and "tif.c calls lseek(i32, i32, i32)" in found.failures[0]
+
+
+def test_the_ledger_only_shrinks():
+    ledger = Counter({("prototype", "a.c", "f"): 1, ("incompatible-pointer-types", "b.c", "-"): 3})
+    assert guest_signatures.compare_ledger(ledger, ledger) == ([], [])
+    grown, shrunk = guest_signatures.compare_ledger(
+        Counter({("prototype", "a.c", "f"): 1, ("prototype", "a.c", "new"): 1, ("incompatible-pointer-types", "b.c", "-"): 2}), ledger)
+    assert len(grown) == 1 and "a.c: new" in grown[0]
+    assert len(shrunk) == 1 and "b.c" in shrunk[0]
+
+
+def test_the_ledger_round_trips_a_name_with_spaces(tmp_path):
+    counts = Counter({("prototype", "source/saved games/x.c", "f"): 2})
+    path = tmp_path / "ledger.txt"
+    path.write_text("# header\n")
+    guest_signatures.write_ledger(counts, path)
+    assert path.read_text().startswith("# header\n") and guest_signatures.read_ledger(path) == counts
+
+
+@pytest.mark.skipif(not (guest_signatures.ROOT / "build.ninja").exists() or not shutil.which("ninja"),
+                    reason="needs a configured guest build (the iOS workflow runs tools/guest_signatures.py --check)")
+def test_the_configured_guest_declares_every_function_as_it_is_defined():
+    """About a minute: every guest source, compiled to IR"""
+    try:
+        commands = guest_signatures.guest_commands(guest_signatures.ROOT)
+    except (Exception, SystemExit) as error:  # a build.ninja of another configuration, or one that no longer loads
+        pytest.skip(f"no guest compile commands: {error}")
+    if not Path(commands[0][1][0]).exists() and not shutil.which(commands[0][1][0]):
+        pytest.skip("the guest's compiler is not installed")
+    found, failed = guest_signatures.sweep(guest_signatures.ROOT, 2)
+    grown, shrunk = guest_signatures.compare_ledger(found.counts, guest_signatures.read_ledger())
+    assert not found.failures and not grown, [*found.failures, *grown]
+    # (a generated source not yet built does not compile here and counts nothing: only a full build's check can call
+    # the ledger too high)
+    assert not shrunk or failed, shrunk

@@ -17,7 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import implicit_declarations, ios_guest_build  # noqa: E402
+from tools import game_flags, guest_signatures, ios_guest_build  # noqa: E402
 from tools.probekit import cc  # noqa: E402
 
 # code `-w` never let through in the platform layer (C of 2011): each line must stay refused
@@ -148,6 +148,10 @@ def test_the_flags_refuse_what_w_refused_and_nothing_more(name, tmp_path):
             if diagnostic not in before and group != "array-bounds"}
     if name == "platform":
         more = {diagnostic: group for diagnostic, group in more.items() if diagnostic not in OLD_DIALECT_ONLY}
+    if name == "game":  # what the game's flags refuse beyond the compiler's defaults, on purpose
+        # (`return-type-c-linkage` is C++'s, inside `return-type`)
+        meant = {*game_flags.GAME_WARNING_ERRORS, "return-type-c-linkage"}
+        more = {diagnostic: group for diagnostic, group in more.items() if group not in meant}
     assert not more, f"quiet under -w, on under the flags: {more}"
     shown = {diagnostic: group for diagnostic, (level, group) in now.items() if level == "W"}
     assert not shown, f"warnings the flags show: {shown}"
@@ -173,7 +177,7 @@ def test_the_guest_build_silences_no_unit_of_its_own_with_w():
 def test_every_configured_guest_compile_of_our_own_refuses_it():
     """the flags as ninja runs them: each of the game's, the platform layer's and the runtime's sources"""
     try:
-        commands = implicit_declarations.guest_commands(ROOT)
+        commands = guest_signatures.guest_commands(ROOT)
     except (Exception, SystemExit) as error:  # a build.ninja of another configuration, or one that no longer loads
         pytest.skip(f"no guest compile commands: {error}")
     # (the C library, musl and its math, is built as its authors wrote it)

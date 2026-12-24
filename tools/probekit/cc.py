@@ -36,6 +36,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+
+import game_flags  # noqa: E402
+
 STRICT_CLANG = ROOT / "tools/probekit/strict/clang"
 OUTPUT_LINES = 40
 
@@ -152,12 +157,12 @@ def available(apple: bool = False, cxx: bool = False) -> bool:
     return shutil.which("clang") is not None
 
 
-# How tools/linux_build.py compiles the game's own units (`GAME_FLAGS`): gnu89 with glibc limited to ISO C. glibc
+# How tools/linux_build.py compiles the game's own units (tools/game_flags.py): gnu89 with glibc limited to ISO C. glibc
 # then hides the C99 functions (`fabsf`, `hypotf`, `vsnprintf`, ...), and the game calls them implicitly declared, as
 # clang's library builtins; `game_unit=True` compiles a probe the same way, warning on everything else.
-GAME_UNIT_STD = "gnu89"
-GAME_UNIT_DEFINES = ("__STRICT_ANSI__",)
-GAME_UNIT_RELAXED = ("implicit-function-declaration",)
+GAME_UNIT_STD = game_flags.GAME_STANDARD[0].removeprefix("-std=")
+GAME_UNIT_DEFINES = game_flags.GAME_ISO_DEFINES
+GAME_UNIT_RELAXED = (game_flags.UNDECLARED_CALL,)
 
 
 def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(), language=None, extra_warnings=False,

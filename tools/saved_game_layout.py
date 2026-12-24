@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from implicit_declarations import guest_commands, syntax_command  # noqa: E402
+from guest_signatures import guest_commands, syntax_command  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / "tools" / "saved_game_layout.txt"

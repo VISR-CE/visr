@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 
 from . import fetch
 from .embed_assets import hud_assets_build
+from .game_flags import GAME_TOLERATED, GAME_WARNING_ERRORS, game_flags, source_flags
 from .linux_build import (LINUX_PROFILE, auto_init_flags, MUSL_MATH_DIR, STB_VORBIS_SOURCE, XDK_INCLUDE, compile_launcher,
                           configuration_defines,
                           game_defines_and_includes,
@@ -39,24 +40,20 @@ DEFAULT_ERROR_SUBGROUPS = {
     "incompatible-pointer-types": ("incompatible-pointer-types-discards-qualifiers",
                                    "incompatible-pointer-types-discards-overflow-behavior"),
 }
-# what the game's sources, C of 1989 as the decompilation left it, may do (`return-type` holds `return-mismatch`)
-GAME_TOLERATED = (
-    "incompatible-pointer-types", "incompatible-function-pointer-types", "int-conversion",
-    "implicit-function-declaration", "implicit-int", "return-type",
-)
 
 
 def own_warning_flags(tolerated=()):
     """warnings off, an index past an array an error, and the compiler's default errors kept, but for `tolerated`"""
-    kept = [group for group in DEFAULT_ERRORS
-            if group not in tolerated and not (group == "return-mismatch" and "return-type" in tolerated)]
+    kept = [group for group in DEFAULT_ERRORS if group not in tolerated]
     quiet = [subgroup for group in kept for subgroup in DEFAULT_ERROR_SUBGROUPS.get(group, ())]
     return ("-Wno-everything", OUT_OF_BOUNDS_ERROR, *(f"-Werror={group}" for group in kept),
             *(f"-Wno-{subgroup}" for subgroup in quiet))
 
 
 OWN_WARNING_FLAGS = own_warning_flags()
-GAME_WARNING_FLAGS = (*own_warning_flags(GAME_TOLERATED), *(f"-Wno-error={group}" for group in GAME_TOLERATED))
+# (`return-type` is a plain warning by default: a function that ends without its value)
+GAME_WARNING_FLAGS = (*own_warning_flags(GAME_TOLERATED), *(f"-Wno-error={group}" for group in GAME_TOLERATED),
+                      *(f"-Werror={kind}" for kind in GAME_WARNING_ERRORS if kind not in DEFAULT_ERRORS))
 
 PORT_DIR = Path("port/runtime")
 LINUX_DIR = Path("port/linux")
@@ -407,11 +404,8 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
 
     # the game
     objects: List[Path] = []
-    game_flags = [
-        "-std=gnu89", "-D__STRICT_ANSI__", *GAME_WARNING_FLAGS,
-    ]
     game_cflags = " ".join([
-        guest_abi, guest_code, " ".join(game_flags), profile_flags, *auto_init_flags(sln),
+        guest_abi, guest_code, " ".join(game_flags(GAME_WARNING_FLAGS)), profile_flags, *auto_init_flags(sln),
         f"-include {prefix_header}", f"-include {semantics_header}",
         f"-I{LINUX_DIR}/include",
         # the headers of the port's own game units (port/linux/game), for the
@@ -420,7 +414,7 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
         game_defines_and_includes(config), *libc_includes, f"-idirafter {XDK_INCLUDE}",
     ])
     for source in game_sources(config):
-        cflags = game_cflags
+        cflags = " ".join([game_cflags, *source_flags(source)])
         if source.as_posix() in VARIADIC_PROTOTYPE_FILES:
             cflags += f" -include {PORT_DIR}/include/halo_guest_variadic_prototypes.h"
         objects.append(guest_object(source, cflags, whole=True))

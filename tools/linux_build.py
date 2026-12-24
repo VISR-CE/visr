@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .embed_assets import hud_assets_build, hud_configure_inputs
+from .game_flags import game_flags
 from .ninja_syntax import Writer
 
 PORT_DIR = Path("port/linux")
@@ -122,19 +123,7 @@ LINUX_ABI_FLAGS = [
     )),
 ]
 
-# The game is compiled with glibc restricted to ISO C so that POSIX names
-# (random, strnlen, ...) cannot collide with the game's own declarations.
-GAME_FLAGS = [
-    "-std=gnu89",
-    "-D__STRICT_ANSI__",
-    "-w",
-    "-Wno-error=incompatible-pointer-types",
-    "-Wno-error=incompatible-function-pointer-types",
-    "-Wno-error=int-conversion",
-    "-Wno-error=implicit-function-declaration",
-    "-Wno-error=implicit-int",
-    "-Wno-error=return-type",
-]
+GAME_FLAGS = game_flags()
 
 # the TOML parser the platform layer reads config.toml with (port_config.c)
 TOML_DIR = Path("port/third_party/tomlc17")

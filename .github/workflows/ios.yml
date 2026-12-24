@@ -198,11 +198,11 @@ jobs:
         run: python3 tools/ios_test.py
       - name: iOS - Build unsigned device IPA
         run: python3 tools/ios_build.py --unsigned --jobs 3 --ipa dist/VISR-iOS-unsigned.ipa
-      # The game's sources compile with warnings off, so a call to an undeclared function (which passes a float
-      # as a double and reads the result as an int) builds silently. This compiles each for syntax with that
-      # warning on and fails on a call that is not in tools/implicit_declarations_ledger.txt.
-      - name: iOS - Check the guest for undeclared calls
-        run: python3 tools/implicit_declarations.py --check --jobs 3
+      # The game's sources each compile alone, so a prototype that is not the function's (which passes a float
+      # where an integer is read) builds and links silently. This compares every declaration with its definition
+      # and fails on a difference that is not in tools/guest_signatures_ledger.txt.
+      - name: iOS - Check the guest's declarations against its definitions
+        run: python3 tools/guest_signatures.py --check --jobs 3
       # A changed size in the game state makes every player's saved game unusable. This compares the sizes the
       # compiler gives with tools/saved_game_layout.txt.
       - name: iOS - Check the layout of saved games
