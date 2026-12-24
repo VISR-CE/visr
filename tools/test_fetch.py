@@ -1,4 +1,9 @@
-"""tools/fetch.py, and the rule that build scripts and workflows download only through it."""
+"""tools/fetch.py, and the rule that build scripts and workflows download only through it.
+
+The guard reads scripts line by line for the usual ways to download. It does not see a program named only by a variable,
+`gh api`, `docker pull`, .NET's WebClient, what a `uses:` action fetches, Makefiles, or scripts without a known suffix.
+An exception counts lines, so swapping one download for another in a listed file is left to review.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -20,8 +25,11 @@ from tools import fetch, ios_build, ios_guest_build, windows_build  # noqa: E402
 
 GIT = r"\bgit\b.{0,80}?"
 DIRECT = {
-    "python": r"\b(?:urlopen|urlretrieve|http\.client|HTTPSConnection|httpx)\b|\brequests\.(?:get|request|Session)\b",
-    "command": r"(?:^|[\s;&|(`'\"])(?:curl|wget|aria2c)(?=['\"]|\s+-|\s+https?:)",
+    # any use of urllib.request, an import included: an opener downloads without `urlopen`
+    "python": (r"\burllib\.request\b|\bfrom\s+urllib\s+import\b.*\brequest\b|\b(?:urlopen|urlretrieve|HTTPSConnection)\b"
+               r"|\bhttp\.client\b|^\s*(?:import|from)\s+(?:requests|urllib3|httpx|aiohttp)\b"),
+    # as a command word, whatever follows it
+    "command": r"(?:^|[\s;&|(`'\"/])(?:curl|wget|aria2c)(?=['\"\s]|$)",
     "powershell": r"\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|Start-BitsTransfer)\b",
     "git": GIT + r"(?:(?<=['\"\s])(?:clone|submodule)(?=['\"\s])|\bremote\W+add\b)|" + GIT + r"\bfetch\b.{0,40}https?://",
     "github": r"\bgh\W+release\W+download\b",
@@ -39,16 +47,20 @@ PACKAGES = {
 FORBIDDEN_PACKAGES = r"\b(?:pip3? install|npm (?:ci|install)|npx|cargo install|gem install|choco install|winget install)\b"
 # (file, kind) -> how many lines may, and why
 EXCEPTIONS = {
+    ("tools/feeds_store.py", "python"): (4, "compares with what the feed host serves now, and uploads to it"),
+    ("tools/pages_asset_overlay.py", "python"): (2, "reads the feeds and receipt now published, so new ones cannot roll them back"),
+    ("tools/pages_recording_overlay.py", "python"): (2, "reads the recording feed now published, so a new one cannot roll it back"),
+    ("tools/release_validation.py", "python"): (5, "checks the live feeds and their archives before a release, by signature and signed size"),
     ("tools/visr_feeds_tree.py", "git"): (1, "test data: one pinned commit of a repository on GitHub, with its own cache"),
-    ("tools/latest_release.py", "python"): (1, "reads the current release from GitHub's API; live data has no checksum"),
-    ("tools/release.py", "python"): (2, "talks to App Store Connect and GitHub while releasing; live data"),
+    ("tools/latest_release.py", "python"): (2, "reads the current release from GitHub's API; live data has no checksum"),
+    ("tools/release.py", "python"): (13, "calls GitHub's API and the release-note model's API while releasing; live data"),
     ("tools/profile_pr.py", "git"): (2, "pushes pictures to this repository's own assets branch"),
     ("tools/probekit/strict/refresh_lists.py", "command"): (1, "run by hand to remake a committed list; pins its own checksums"),
-    ("tools/perf_compare/adapters.py", "python"): (1, "benchmark tool, run by hand; reads live release data"),
-    ("tools/perf_compare/refresh.py", "python"): (2, "benchmark tool, run by hand; reads live release data"),
+    ("tools/perf_compare/adapters.py", "python"): (3, "benchmark tool, run by hand; reads live release data"),
+    ("tools/perf_compare/refresh.py", "python"): (4, "benchmark tool, run by hand; reads live release data"),
     ("tools/perf_compare/refresh.py", "git"): (1, "benchmark tool, run by hand; fetches this repository"),
     ("tools/perf_compare/refresh.py", "github"): (1, "benchmark tool, run by hand; the newest release is the point"),
-    ("tools/perf_compare/sheet_fetch.py", "python"): (1, "benchmark tool, run by hand; reads a live sheet"),
+    ("tools/perf_compare/sheet_fetch.py", "python"): (2, "benchmark tool, run by hand; reads a live sheet"),
     ("tools/feeds_store.py", "package"): (2, "uploads feeds by hand with Cloudflare's own tool at a pinned version"),
     ("tools/site_og_image.py", "package"): (1, "its docstring names the package it needs; it installs nothing"),
     (".github/workflows/release.yml", "git"): (3, "Homebrew's formulas at a pinned commit, from GitHub"),
@@ -99,7 +111,19 @@ def test_every_allowed_package_manager_is_still_used():
     ("tools/x.py", "data = urllib.request.urlopen(url).read()"),
     ("tools/x.py", 'subprocess.run(["git", "clone", "-q", url])'),
     ("tools/x.py", 'subprocess.run(["brew", "install"]) or os.system("brew install cmake")'),
+    ("tools/x.py", "import urllib.request"),
+    ("tools/x.py", "from urllib import parse, request"),
+    ("tools/x.py", "data = urllib.request.build_opener(NoRedirect()).open(url).read()"),
+    ("tools/x.py", "opener = urllib.request.build_opener()"),
+    ("tools/x.py", "import requests"),
     ("tools/x.sh", "wget https://example.org/a.zip"),
+    ("tools/x.sh", 'wget "$URL"'),
+    ("tools/x.sh", "curl $URL > a.zip"),
+    ("tools/x.sh", 'curl "$URL" --output a.zip'),
+    ("tools/x.sh", "curl \\"),
+    ("tools/x.sh", '/usr/bin/curl "${URL}"'),
+    (".github/workflows/x.yml", '        run: curl "$URL" | tar xz'),
+    (".github/workflows/x.yml", "        run: curl ${{ env.URL }} | tar xz"),
     ("tools/x.sh", "data=$(curl --fail https://example.org/a.zip)"),
     (".github/workflows/x.yml", "        run: curl --location https://example.org/a.zip"),
     (".github/workflows/x.yml", "          Invoke-WebRequest -OutFile a.zip https://example.org/a.zip"),
