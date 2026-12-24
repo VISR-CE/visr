@@ -113,6 +113,21 @@ int main(void)
 		assert(write_count == 0);
 		assert(posix_socket_last_error() == 10061);
 		posix_socket_close(refused_socket);
+
+		/* and to a wait on the write and error sets (map sharing's, map_share.c's connection_connected): in the
+		error set, as Winsock has it, and not writeable */
+		{
+			int error_list[1], error_count = 1;
+
+			refused_socket = posix_socket(GAME_AF_INET, GAME_SOCK_STREAM, 0);
+			assert(refused_socket >= 0 && posix_socket_set_nonblocking(refused_socket, 1) == 0);
+			(void)posix_socket_connect(refused_socket, &refused, sizeof(refused));
+			write_list[0] = error_list[0] = refused_socket;
+			write_count = 1;
+			assert(posix_socket_select(NULL, NULL, write_list, &write_count, error_list, &error_count, 5, 0, 0) == 1);
+			assert(write_count == 0 && error_count == 1);
+			posix_socket_close(refused_socket);
+		}
 	}
 
 	posix_socket_close(accepted);
