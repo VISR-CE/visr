@@ -400,10 +400,10 @@ static struct
 	void (*log)(int warning, const char *line);
 	int thread_started, busy;
 	struct request queued, active;
-	unsigned long replaced;
+	unsigned long replaced, failed;
 	/* files (save_writer_replace_file) asked for and not yet over */
 	int files_pending;
-} writer = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, &save_writer_posix_io, NULL, 0, 0, { 0 }, { 0 }, 0, 0 };
+} writer = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, &save_writer_posix_io, NULL, 0, 0, { 0 }, { 0 }, 0, 0, 0 };
 
 /* one file is replaced at a time: two writes of one file then never share its temporary file */
 static pthread_mutex_t file_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -496,6 +496,7 @@ static void *worker(void *unused)
 		pthread_mutex_lock(&writer.lock);
 		writer.busy = 0;
 		writer.replaced += result == SAVE_WRITER_REPLACED;
+		writer.failed += result == SAVE_WRITER_FAILED;
 		pthread_cond_broadcast(&writer.changed);
 	}
 	return NULL;
@@ -590,7 +591,10 @@ int save_writer_checkpoint_store(const uint8_t *image, size_t size, const char *
 				writer.thread_started = 1;
 			}
 			else
+			{
 				writer.queued.valid = 0;
+				writer.failed++;
+			}
 		}
 		pthread_cond_broadcast(&writer.changed);
 	}
@@ -803,6 +807,16 @@ unsigned long save_writer_replaced_count(void)
 
 	pthread_mutex_lock(&writer.lock);
 	count = writer.replaced;
+	pthread_mutex_unlock(&writer.lock);
+	return count;
+}
+
+unsigned long save_writer_failed_count(void)
+{
+	unsigned long count;
+
+	pthread_mutex_lock(&writer.lock);
+	count = writer.failed;
 	pthread_mutex_unlock(&writer.lock);
 	return count;
 }

@@ -423,6 +423,8 @@ void host_save_withdraw_folder(const char *folder_path);
 /* That folder is gone (a delete, or a rename's old name): the Apple TV's backup of the small files is brought up to
    date at once, on a host thread, so the next launch does not put the folder back. Nothing on the other platforms. */
 void host_save_folder_removed(void);
+/* 1 once a checkpoint of this run could not be made the profile's saved game (a full disk). */
+int host_save_checkpoint_failed(void);
 /* A profile's or a game type's file, by the same writer: data is the whole file at target_path before this
    returns 1 (through a temporary file in the session folder, synced, renamed into place); 0, and the file is
    whatever it was. copy_file is the same for a file already on the disk (from_path's bytes become to_path,

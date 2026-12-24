@@ -127,5 +127,8 @@ void save_writer_withdraw_folder(const char *folder_path);
 int save_writer_wait(double seconds);
 /* saved games replaced by the worker since the start (for tests and the log) */
 unsigned long save_writer_replaced_count(void);
+/* The checkpoints the worker could not make the saved game (a full disk): one withdrawn, or given up for a newer
+   one, is not among them. */
+unsigned long save_writer_failed_count(void);
 
 #endif

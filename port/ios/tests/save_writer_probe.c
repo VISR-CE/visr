@@ -675,6 +675,16 @@ static void test_worker(void)
 	/* (the session's checkpoint is still the one before: Save and Quit writes the game's buffer) */
 	CHECK(checkpoint_is(first));
 
+	/* a checkpoint the disk has no room for is counted, so the player can be told; none of those above, given up
+	   for a newer one or saved, was */
+	CHECK(save_writer_failed_count() == 0);
+	begin("a checkpoint with no room on the disk", old);
+	fail_at = 2;
+	checkpoint(third, 1);
+	CHECK(wait_idle());
+	CHECK(!memcmp(old, get(target_path, &(size_t){ 0 }), IMAGE_SIZE) && !exists(temporary_path));
+	CHECK(save_writer_failed_count() == 1);
+
 	/* a profile deleted while its checkpoint is being written: nothing is written into it afterward */
 	begin("a deleted profile's saved game", old);
 	close_gate();

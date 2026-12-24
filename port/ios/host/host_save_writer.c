@@ -50,6 +50,11 @@ void host_save_folder_removed(void)
 #endif
 }
 
+int host_save_checkpoint_failed(void)
+{
+	return save_writer_failed_count() != 0;
+}
+
 void host_save_writer_wait(double seconds)
 {
 	if (!save_writer_wait(seconds))

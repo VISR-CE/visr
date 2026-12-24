@@ -404,6 +404,7 @@ symbols in this file:
 #include "text/font_group.h"
 #include "tag_files/files.h"
 #include "custom_edition_cache.h" /* port: custom_edition_level_name */
+#include "saved_game_persist.h" /* port */
 
 #ifdef HALO_IOS
 /* port: a signed data pack stays in trial until a rendered menu or world frame
@@ -4072,6 +4073,8 @@ void main_loop(
 			map_share_update();
 			/* port: players whose app went to the background (port/linux/game/network_away.c) */
 			network_away_update(main_globals.main_menu_scenario_loaded);
+			/* port: a save that failed, told to the player (port/linux/game/saved_game_persist.c) */
+			saved_game_persist_update(main_globals.main_menu_scenario_loaded);
 			/* port: apply and replicate the host's mouse aim-assist policy. */
 			network_aim_assist_update();
 			/* port: local players follow a deleted profile's index (player_ui.c) */

@@ -5,7 +5,12 @@
 #include "saved_game_persist.h"
 #include "math/real_math.h"
 #include "main/main.h"
+#include "cutscene/cinematics.h"
+#include "game/game.h"
+#include "game/players.h"
+#include "interface/hud_messaging.h"
 #include "interface/player_ui.h"
+#include "interface/ui_widget.h"
 #include "network_coop.h"
 #include "../src/input_replay.h"
 #include "../src/port_config.h"
@@ -25,7 +30,12 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
 int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
 void host_save_file_pending(int change);
+int host_save_checkpoint_failed(void);
 #endif
+
+/* a save of the player's failed (any thread), and the player knows (the game's thread) */
+static volatile boolean save_failed;
+static boolean save_failure_told;
 
 boolean saved_game_persist_allowed(
 	void)
@@ -117,13 +127,19 @@ boolean saved_game_persist_write_now(
 	char session_path[PERSIST_PATH_SIZE];
 	char target_path[PERSIST_PATH_SIZE];
 
+	boolean written;
+
 #ifdef HALO_IOS
-	return persist_paths(session_path, target_path) &&
+	written = persist_paths(session_path, target_path) &&
 		host_save_write_now(session_path, target_path, image, (unsigned int)size) != 0;
 #else
-	return persist_paths(session_path, target_path) &&
+	written = persist_paths(session_path, target_path) &&
 		persist_replace_host_file(target_path, image, size);
 #endif
+	/* (Save and Quit has its own dialog, pause_game_quit_to_main_menu) */
+	if (!written)
+		save_failure_told = TRUE;
+	return written;
 }
 
 boolean saved_game_persist_replace_file(
@@ -135,17 +151,22 @@ boolean saved_game_persist_replace_file(
 	/* (translated at each write, which is rare and may be on any thread: nothing is kept between them) */
 	char session_path[PERSIST_PATH_SIZE] = "";
 	char target_path[PERSIST_PATH_SIZE] = "";
+	boolean replaced;
 
 	platform_translate_path("z:\\savegame.bin", session_path, PERSIST_PATH_SIZE);
 	platform_translate_path(path, target_path, PERSIST_PATH_SIZE);
-	return session_path[0] && target_path[0] &&
+	replaced = session_path[0] && target_path[0] &&
 		host_save_replace_file(session_path, target_path, data, (unsigned int)size) != 0;
 #else
 	char target_path[PERSIST_PATH_SIZE] = "";
+	boolean replaced;
 
 	platform_translate_path(path, target_path, PERSIST_PATH_SIZE);
-	return persist_replace_host_file(target_path, data, size);
+	replaced = persist_replace_host_file(target_path, data, size);
 #endif
+	if (!replaced)
+		save_failed = TRUE;
+	return replaced;
 }
 
 boolean saved_game_persist_copy_file(
@@ -193,4 +214,45 @@ void saved_game_persist_write_pending(
 #else
 	(void)pending;
 #endif
+}
+
+void saved_game_persist_note_failure(
+	void)
+{
+	save_failed = TRUE;
+}
+
+void saved_game_persist_update(
+	boolean main_menu_loaded)
+{
+	short local_index;
+
+	if (save_failure_told)
+		return;
+#ifdef HALO_IOS
+	if (!save_failed && !host_save_checkpoint_failed())
+		return;
+#else
+	if (!save_failed)
+		return;
+#endif
+	if (game_in_progress())
+	{
+		/* (a cutscene has no HUD, and a paused game's is behind the menu) */
+		if (cinematic_in_progress() || game_time_get_paused())
+			return;
+		for (local_index = 0; local_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_index++)
+		{
+			if (local_player_get_player_index(local_index) != NONE)
+			{
+				hud_print_message(local_index, L"Unable to save. Check available storage.");
+				save_failure_told = TRUE;
+			}
+		}
+	}
+	else if (main_menu_loaded)
+	{
+		display_error_text_deferred(L"Unable to save. Check the\r\nsaved game file and\r\navailable storage.", NONE);
+		save_failure_told = TRUE;
+	}
 }

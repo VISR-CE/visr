@@ -1455,13 +1455,15 @@ static long create_enumerated_saved_game_file_locked(
 			char root_path[MEMORY_UNIT_ROOT_PATH_SIZE] = {0};
 			char save_game_directory[MAXIMUM_FILENAME_LENGTH+1] = {0};
 
-			if (!XCreateSaveGame(
+			unsigned long create_error = XCreateSaveGame(
 					wide_to_ascii(memory_unit_root_path[_memory_unit_hard_drive], root_path, sizeof(root_path)),
 					display_name,
 					CREATE_NEW,
 					0,
 					save_game_directory,
-					sizeof(save_game_directory)))
+					sizeof(save_game_directory));
+
+			if (!create_error)
 			{
 				struct enumerated_saved_game_file file = {0};
 				long profile_index;
@@ -1546,6 +1548,9 @@ static long create_enumerated_saved_game_file_locked(
 			else
 			{
 				error(_error_silent, "XCreateSaveGame() failed to create meta data for a new saved game file");
+				/* port: told to the player (a name in use is not a failure to save) */
+				if (create_error != ERROR_ALREADY_EXISTS)
+					saved_game_persist_note_failure();
 			}
 		}
 		else

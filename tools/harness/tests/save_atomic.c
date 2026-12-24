@@ -58,6 +58,7 @@ typedef unsigned int DWORD;
 #define MAX_PATH 260
 #define GENERIC_READ 1
 #define OPEN_EXISTING 3
+#define ERROR_ALREADY_EXISTS 183
 #define ERROR_FILE_NOT_FOUND 2
 #define SAVE_META_FILE "SaveMeta.xbx"
 enum
@@ -800,6 +801,9 @@ static void enumerate_memory_units(void);
 static void player_profile_write(long player_profile_index, struct player_profile *profile, struct player_input_profile *input);
 static void playlist_profile_write(long playlist_profile_index, struct game_variant *variant);
 
+/* (told to the player: test_saved_game_persist.py) */
+static boolean save_failed;
+static void saved_game_persist_note_failure(void) { save_failed = TRUE; }
 /* PRODUCTION FUNCTIONS */
 
 /* ---- the run */

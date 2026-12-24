@@ -40,4 +40,11 @@ for it, FALSE when its thread is done or was never made. The host waits for what
 goes to the background or exits. */
 void saved_game_persist_write_pending(boolean pending);
 
+/* A profile, a game type or a checkpoint that could not be saved (a full disk) is told to the player, once a run:
+one line on each local player's screen in a game, when no cutscene plays and the game is not paused, or the dialog Save
+and Quit has at the main menu. note_failure: a file of the player's could not be made (replace_file says so itself).
+Any thread. update: once a frame, from the game loop. */
+void saved_game_persist_note_failure(void);
+void saved_game_persist_update(boolean main_menu_loaded);
+
 #endif

@@ -233,6 +233,7 @@ host_save_checkpoint_store
 host_save_checkpoint_load
 host_save_write_now
 host_save_folder_removed
+host_save_checkpoint_failed
 host_save_withdraw_folder
 host_save_replace_file
 host_save_copy_file

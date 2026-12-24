@@ -6,6 +6,8 @@ all pass checkpoints; none may make one the profile's saved game. Every combinat
 from pathlib import Path
 import subprocess
 
+import pytest
+
 from probekit import source as probe_source
 from test_profile_game_hooks import compile_probe
 
@@ -40,6 +42,7 @@ static void platform_translate_path(const char *xbox_path, char *host_path, unsi
     translations++;
     snprintf(host_path, size, "host<%s>", xbox_path);
 }
+static boolean save_failure_told;
 static int stores, loads, writes, host_keeps = 1;
 static char last_checkpoint[1024], last_target[1024];
 static int last_has_target; static unsigned last_size; static const void *last_image;
@@ -293,6 +296,7 @@ def test_a_build_without_a_host_links_and_writes_through_the_atomic_replace(tmp_
     start = stubs.index("static int stores, loads, writes, host_keeps = 1;")
     stubs = stubs[:start] + r'''
 typedef unsigned long posix_ulong;
+static boolean save_failure_told;
 static int writes, replaced, replace_fails; static char replaced_path[1024]; static const void *replaced_data;
 static posix_ulong replaced_size;
 static int posix_replace_file(const char *path, const void *data, posix_ulong size) {
@@ -384,3 +388,83 @@ int main(void) {
 }
 """)
     subprocess.run([str(binary)], check=True)
+
+
+FAILURE_STUBS = r"""
+#include <assert.h>
+#include <string.h>
+#include <wchar.h>
+typedef int boolean;
+#define NONE (-1)
+#define FALSE 0
+#define TRUE 1
+#define MAXIMUM_NUMBER_OF_LOCAL_PLAYERS 4
+static volatile boolean save_failed;
+static boolean save_failure_told;
+static int checkpoint_failed, in_game, cinematic, paused, players = 1, lines, dialogs;
+static int host_save_checkpoint_failed(void) { return checkpoint_failed; }
+static boolean game_in_progress(void) { return in_game; }
+static boolean cinematic_in_progress(void) { return cinematic; }
+static boolean game_time_get_paused(void) { return paused; }
+static long local_player_get_player_index(short local) { return local < players ? local : NONE; }
+static void hud_print_message(short local, const wchar_t *text) {
+    assert(local < players && !wcscmp(text, L"Unable to save. Check available storage.")); lines++;
+}
+static void display_error_text_deferred(const wchar_t *text, short controller) {
+    assert(controller == NONE && wcsstr(text, L"available storage.")); dialogs++;
+}
+"""
+
+
+def failure_probe(folder, host, main):
+    source = (ROOT / "port/linux/game/saved_game_persist.c").read_text()
+    functions = "\n".join(probe_source.function_in(source, name) for name in (
+        "saved_game_persist_note_failure", "saved_game_persist_update"))
+    stubs = ("#define HALO_IOS 1\n" if host else "") + FAILURE_STUBS
+    if not host:  # (no host function is defined here: naming one would not link)
+        stubs = stubs.replace("static int host_save_checkpoint_failed(void) { return checkpoint_failed; }\n", "")
+    binary = compile_probe(folder, stubs + functions + "\nint main(void) {\n    (void)checkpoint_failed;\n" + main
+                           + "\n    return 0;\n}\n")
+    subprocess.run([str(binary)], check=True)
+
+
+def test_a_save_that_failed_is_told_once(tmp_path):
+    """The class of bug: a save that fails (a full disk) says so in the log alone, and the player finds out when the
+    campaign is gone. One line in the game, when there is a HUD to read it on, or one dialog at the main menu; once a
+    run, however many checkpoints fail after it."""
+    failure_probe(tmp_path, True, r"""
+    int frame;
+    in_game = 1;
+    saved_game_persist_update(FALSE);
+    assert(!lines && !dialogs);
+    checkpoint_failed = 1; cinematic = 1;
+    saved_game_persist_update(FALSE);
+    cinematic = 0; paused = 1;
+    saved_game_persist_update(FALSE);
+    paused = 0; players = 0; /* (not in the level yet) */
+    saved_game_persist_update(FALSE);
+    assert(!lines && !dialogs);
+    players = 2;
+    for (frame = 0; frame < 5; frame++) { saved_game_persist_update(FALSE); saved_game_persist_note_failure(); }
+    assert(lines == 2 && !dialogs);
+    in_game = 0;
+    saved_game_persist_update(TRUE);
+    assert(lines == 2 && !dialogs);""")
+
+
+@pytest.mark.parametrize("host", [True, False])
+def test_a_profile_that_could_not_be_saved_is_told_at_the_main_menu(tmp_path, host):
+    failure_probe(tmp_path, host, r"""
+    int frame;
+    saved_game_persist_note_failure();
+    saved_game_persist_update(FALSE); /* (between a game and the menu) */
+    assert(!dialogs);
+    for (frame = 0; frame < 5; frame++) saved_game_persist_update(TRUE);
+    assert(dialogs == 1 && !lines);""")
+
+
+def test_save_and_quits_own_dialog_is_the_one_time():
+    """Its failure is told there and then (pause_game_quit_to_main_menu); a file's is for the update to tell."""
+    source = (ROOT / "port/linux/game/saved_game_persist.c").read_text()
+    assert "save_failure_told = TRUE" in probe_source.function_in(source, "saved_game_persist_write_now")
+    assert "save_failed = TRUE" in probe_source.function_in(source, "saved_game_persist_replace_file")
