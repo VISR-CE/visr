@@ -61,7 +61,8 @@ FUNCTIONS = [
         "distributed_advance_checkpoint", "distributed_restore_checkpoint", "network_distributed_reverted",
         "distributed_reset_checkpoint_state", "distributed_checkpoint_to_machine", "distributed_checkpoint_ready",
         "network_distributed_tick", "distributed_message_stale", "distributed_message_epoch_valid",
-        "distributed_strip_epoch", "network_distributed_handle_message", "distributed_handle_message_in_epoch",
+        "distributed_strip_epoch", "distributed_batch_next", "network_distributed_machine_takes_stamp",
+        "network_distributed_handle_message", "distributed_handle_message_in_epoch",
         "network_distributed_handle_stream_message", "network_distributed_client_object_deleted",
     ]),
     (OBJECTS_C, [

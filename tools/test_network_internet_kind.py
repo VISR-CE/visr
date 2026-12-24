@@ -15,7 +15,8 @@ def test_internet_kind_and_malformed_listings(tmp_path):
     source = (ROOT / "port/linux/src/p2p_lobby.c").read_text()
     declarations = "\n".join(function(source, "struct " + name + "\n") + ";"
                              for name in ("listing", "game", "tombstone", "queued"))
-    production = "\n".join(function(source, signature) for signature in (
+    stamp = function((ROOT / "port/linux/src/p2p_internal.h").read_text(), "static inline unsigned long p2p_stamp(")
+    production = stamp + "\n" + "\n".join(function(source, signature) for signature in (
         "static unsigned long get_long(", "static int get_text(",
         "static int listing_read(", "static void listing_show(", "static void listing_take("))
     fixture = (ROOT / "port/ios/tests/network_internet_kind_probe.c").read_text()
