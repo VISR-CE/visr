@@ -38,7 +38,8 @@ def build_probe(folder, module_text, relaxed=()):
     module.write_text(module_text)
     assert probe_source.available(), "clang is required for the defaults backup regression"
     probe_source.build([ROOT / "tools/harness/tests/defaults_backup.c", module], folder / "probe",
-                       includes=[SOURCE_ROOT / "port/runtime"], relaxed=["unused-parameter", "sign-compare", *relaxed])
+                       includes=[SOURCE_ROOT / "port/runtime"], relaxed=["unused-parameter", "sign-compare", *relaxed],
+                       compiler="clang")
     return folder / "probe"
 
 

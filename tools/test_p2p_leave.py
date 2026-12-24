@@ -71,7 +71,7 @@ def build(work, fault=None, faulty_function=None):
     executable = work / "p2p_leave"
     try:
         probe_source.build([FIXTURE], executable, includes=[ROOT / "tools/harness/include", work],
-                           relaxed=["unused-function", "unused-variable"])
+                           relaxed=["unused-function", "unused-variable"], compiler="clang")
     except RuntimeError as error:
         pytest.fail(f"p2p_leave.c does not compile:\n{error}")
     return executable
