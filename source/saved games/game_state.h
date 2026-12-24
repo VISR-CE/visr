@@ -81,6 +81,18 @@ struct lruv_cache *game_state_lruv_cache_new(
 	long maximum_block_count,
 	void (*delete_block_proc)(long),
 	boolean (*locked_block_proc)(long));
+/* port: what the game state's arrays, pools and caches are, in the order they
+were made (game_state.c; debug.sim_digest) */
+enum
+{
+	_game_state_allocation_data,
+	_game_state_allocation_memory_pool,
+	_game_state_allocation_lruv_cache,
+};
+short game_state_port_allocation(
+	long index,
+	void **address,
+	char const **name);
 /* port: reports a data array gone wrong since its last tick in order
 (game_state.c), each game tick */
 void game_state_check_data_arrays(

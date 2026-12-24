@@ -856,6 +856,10 @@ static const struct config_setting config_settings[] =
 		"Checks every vertex and color a batched decal draw uploads\n"
 		"(display.decal_dense_upload) against the game's own and logs how many\n"
 		"draws it checked and how many corners differ. Slow; for testing." },
+	{ "debug.sim_digest", _config_boolean, "false", "HALO_SIM_DIGEST", _environment_value, _platform_all,
+		"Write a hash of each part of the simulation to sim-digest.txt at the\n"
+		"end of every game tick, to compare two runs or two builds\n"
+		"(tools/sim_determinism_check.py). Read once, at the first tick." },
 	{ "debug.verify_once_a_tick", _config_boolean, "true", "HALO_VERIFY_ONCE_A_TICK", _environment_value, _platform_all,
 		"Walks each block cache's and memory pool's block list once at the end of\n"
 		"a game tick or game frame, where it walked the whole list at every\n"

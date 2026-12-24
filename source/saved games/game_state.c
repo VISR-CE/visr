@@ -662,18 +662,17 @@ at startup (the same in every run of this build: the header's allocation
 checksum says so), and the procedures are put back. An image that fails is
 not taken. */
 
+/* (the kinds are in game_state.h) */
 enum
 {
-	_game_state_allocation_data,
-	_game_state_allocation_memory_pool,
-	_game_state_allocation_lruv_cache,
-
 	MAXIMUM_GAME_STATE_ALLOCATIONS = 256,
 };
 
 struct game_state_allocation
 {
 	short kind;
+	/* its own copy of the name it was made with */
+	char const *name;
 	short maximum_count;
 	short element_size;
 	void *address;
@@ -693,6 +692,7 @@ static long game_state_allocation_count;
 
 static struct game_state_allocation *game_state_allocation_new(
 	short kind,
+	char const *name,
 	void *address)
 {
 	struct game_state_allocation *allocation;
@@ -703,9 +703,25 @@ static struct game_state_allocation *game_state_allocation_new(
 	allocation = &game_state_allocations[game_state_allocation_count++];
 	csmemset(allocation, 0, sizeof(*allocation));
 	allocation->kind = kind;
+	allocation->name = name;
 	allocation->address = address;
 
 	return allocation;
+}
+
+/* what debug.sim_digest (port/linux/game/sim_digest.c) hashes: the kind of
+the index'th allocation, NONE past the last */
+short game_state_port_allocation(
+	long index,
+	void **address,
+	char const **name)
+{
+	if (index < 0 || index >= game_state_allocation_count)
+		return NONE;
+	*address = game_state_allocations[index].address;
+	*name = game_state_allocations[index].name;
+
+	return game_state_allocations[index].kind;
 }
 
 /* whether [address, address+size) lies in the game state */
@@ -928,7 +944,7 @@ struct data_array *game_state_data_new(
 
 	data = game_state_malloc(name, "data array", data_allocation_size(maximum_count, size));
 	data_initialize(data, name, maximum_count, size);
-	allocation = game_state_allocation_new(_game_state_allocation_data, data);
+	allocation = game_state_allocation_new(_game_state_allocation_data, data->name, data);
 	if (allocation)
 	{
 		allocation->maximum_count = maximum_count;
@@ -1011,7 +1027,7 @@ struct memory_pool *game_state_memory_pool_new(
 	pool = game_state_malloc(name, "memory pool", memory_pool_allocation_size(size));
 	memory_pool_initialize(pool, name, size);
 	{
-		struct game_state_allocation *allocation = game_state_allocation_new(_game_state_allocation_memory_pool, pool);
+		struct game_state_allocation *allocation = game_state_allocation_new(_game_state_allocation_memory_pool, pool->name, pool);
 
 		if (allocation)
 			allocation->size = size;
@@ -1033,7 +1049,7 @@ struct lruv_cache *game_state_lruv_cache_new(
 	cache = game_state_malloc(name, "lruv cache", lruv_allocation_size(maximum_block_count));
 	lruv_initialize(cache, name, page_count, page_size_bits, maximum_block_count, delete_block_proc, locked_block_proc);
 	{
-		struct game_state_allocation *allocation = game_state_allocation_new(_game_state_allocation_lruv_cache, cache);
+		struct game_state_allocation *allocation = game_state_allocation_new(_game_state_allocation_lruv_cache, cache->name, cache);
 
 		if (allocation)
 		{

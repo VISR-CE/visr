@@ -283,6 +283,7 @@ symbols in this file:
 #include "cseries/errors.h"
 #include "main/console.h"
 #include "game/game.h"
+#include "sim_digest.h" /* port: what debug.sim_digest leaves out of a thread */
 
 /* ---------- constants */
 
@@ -431,6 +432,16 @@ struct hs_thread_datum
 
 typedef char hs_thread_datum_size_assert[
 	sizeof(struct hs_thread_datum) == 0x218 ? 1 : -1];
+
+/* port: what debug.sim_digest leaves out of a script thread (port/linux/game/sim_digest.h) */
+const struct sim_digest_exclusion hs_thread_sim_digest_exclusions[] =
+{
+	{ "hs thread", 0, SIM_DIGEST_FIELD(struct hs_thread_datum, stack), _sim_digest_address,
+		"points at the thread's top frame" },
+	{ "hs thread", 0, SIM_DIGEST_FIELD(struct hs_thread_datum, stack_data), _sim_digest_address,
+		"its frames point at each other and at values, and what is past the top frame is left from calls that ended" },
+	{ NULL }
+};
 
 /* ---------- prototypes */
 

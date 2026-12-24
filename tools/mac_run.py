@@ -258,6 +258,7 @@ DEFAULTS = {
     "debug.shader_list_warm": "true",
     "debug.shader_list_record": '"shader-lists-missed"',
     "debug.fixed_timestep": "false",
+    "debug.sim_digest": "false",
     "debug.side_by_side_screen": "false",
     "debug.screen_lean": "0.0",
     "debug.side_by_side_tangents": '""',
@@ -1097,7 +1098,7 @@ def prepare(args, documents, rewrite=False):
         init.write_text("\n".join(args.init) + "\n")
     elif init.exists():
         init.unlink()
-    for name in ("stderr.log", "debug.txt", "ios-runtime.log"):
+    for name in ("stderr.log", "debug.txt", "ios-runtime.log", "sim-digest.txt"):
         (documents / name).unlink(missing_ok=True)
     (documents / "stderr.log").touch()
 
@@ -1108,7 +1109,7 @@ SUITE_LIMIT = 5400
 
 def collect(documents, out):
     out.mkdir(parents=True, exist_ok=True)
-    for name in ("ios-runtime.log", "stderr.log", "debug.txt", "config.toml", "config.origins"):
+    for name in ("ios-runtime.log", "stderr.log", "debug.txt", "config.toml", "config.origins", "sim-digest.txt"):
         if (documents / name).is_file():
             shutil.copy2(documents / name, out / name)
     if (documents / "runner").is_dir():

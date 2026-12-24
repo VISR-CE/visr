@@ -2252,6 +2252,17 @@
             "desktop"
           ]
         },
+        "sim_digest": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write a hash of each part of the simulation to sim-digest.txt at the end of every game tick, to compare two runs or two builds (tools/sim_determinism_check.py). Read once, at the first tick.",
+          "x-environment": "HALO_SIM_DIGEST",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "verify_once_a_tick": {
           "type": "boolean",
           "default": true,

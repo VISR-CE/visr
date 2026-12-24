@@ -460,6 +460,12 @@ void game_tick(
 	game_state_check_data_arrays();
 	lights_port_recover();
 
+	/* port: debug.sim_digest, a hash of what the tick left (port/linux/game/sim_digest.c) */
+	{
+		extern void sim_digest_tick(void);
+
+		sim_digest_tick();
+	}
 	{
 		extern void input_replay_tick_end(void);
 
