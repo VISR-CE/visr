@@ -40,11 +40,6 @@ class PresentStallTests(unittest.TestCase):
         self.assertTrue(source.reach_contains(STALL, "host_present_stall_install", "SA_ONSTACK"))
         self.assertFalse(source.reach_contains(STALL, "stall_frames", "backtrace"))
 
-    def test_hold_on_screen_is_not_quiet(self):
-        """A background hold that goes on while the app is active is a freeze, not time in the background."""
-        self.assertTrue(source.reach_contains(
-            STALL, "check", "(host_lifecycle_in_background() && !host_lifecycle_held_on_screen())"))
-
 
 if __name__ == "__main__":
     unittest.main()

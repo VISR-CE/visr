@@ -30,8 +30,15 @@ static inline int present_stall_armed(int steady, uint32_t count)
     return steady && count >= PRESENT_STALL_ARM_PRESENTS;
 }
 
+/* whether time passes without presents for a good reason: disarmed, rendering offscreen, or in the background,
+unless that hold goes on while the app is on screen (host_lifecycle_held_on_screen), which is a freeze */
+static inline int present_stall_quiet(int armed, int in_background, int held_on_screen, int offscreen)
+{
+    return !armed || (in_background && !held_on_screen) || offscreen;
+}
+
 /* now and last_present are monotonic nanoseconds (0 = never presented); quiet is nonzero while the
-watchdog is disarmed (present_stall_armed false, backgrounded, or rendering offscreen). Returns how
+watchdog is disarmed (present_stall_quiet). Returns how
 long the stall has lasted when it should be reported now, else 0. */
 static inline uint64_t present_stall_check(struct present_stall *s, uint64_t now, uint64_t last_present,
                                            int quiet, uint64_t limit)

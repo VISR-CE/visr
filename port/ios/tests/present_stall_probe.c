@@ -160,6 +160,18 @@ int main(void)
 		CHECK(sim_check(&sim, 12000) == 0);
 	}
 
+	/* a background hold is quiet, but not once the app is on screen again: then it is a freeze, reported once */
+	{
+		struct present_stall state = {0};
+		int reports = 0;
+
+		CHECK(present_stall_quiet(1, 1, 0, 0) && !present_stall_quiet(1, 1, 1, 0) && !present_stall_quiet(1, 0, 0, 0));
+		CHECK(present_stall_quiet(0, 1, 1, 0) && present_stall_quiet(1, 1, 1, 1) && present_stall_quiet(1, 0, 0, 1));
+		for (uint64_t c = 1000; c <= 20000; c += 500)
+			reports += present_stall_check(&state, c, 500, present_stall_quiet(1, 1, c >= 10000, 0), 2000) != 0;
+		CHECK(reports == 1 && state.reported_for == 500);
+	}
+
 	if (failures)
 		return 1;
 	printf("present_stall_probe: ok\n");
