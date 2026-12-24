@@ -270,7 +270,7 @@ short structure_visibility_find_objects(
 
 /* port: display.clutter_distance (port/linux/game/clutter_distance.c) */
 double config_real(const char *name);
-boolean config_boolean(const char *name);
+int config_boolean(const char *name);
 /* port: what a cost run of the device benchmark sets in place of the settings (port/linux/src/benchmark_suite.c);
    negative when none */
 double halo_benchmark_clutter_distance(void);
@@ -413,7 +413,7 @@ static struct deferred_shadow_apply deferred_shadow_applies[MAXIMUM_DEFERRED_SHA
 static short deferred_shadow_apply_count;
 static boolean render_shadows_deferring = FALSE;
 
-boolean config_boolean(const char *name);
+int config_boolean(const char *name);
 boolean rasterizer_environment_shadows_defer_begin(void);
 void rasterizer_environment_shadows_defer_end(void);
 boolean rasterizer_environment_shadow_reused(void);

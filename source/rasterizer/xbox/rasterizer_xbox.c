@@ -1223,7 +1223,7 @@ enum
 	PORT_EXTRA_POINT_LIGHTS = LIGHTS_PORT_MAXIMUM_POINT_LIGHTS - MAXIMUM_RENDERED_POINT_LIGHTS,
 };
 
-boolean config_boolean(const char *name);
+int config_boolean(const char *name);
 long config_integer(const char *name);
 
 static void rasterizer_port_extra_point_lights(

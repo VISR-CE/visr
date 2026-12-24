@@ -314,7 +314,7 @@ static short decal_batch_count = 0;
 
 void halo_draw_quad_ranges(const UINT *first_vertex, const UINT *quad_count, const BYTE (*colors)[4], UINT count,
 	INT color_reg);
-boolean config_boolean(const char *name);
+int config_boolean(const char *name);
 
 static boolean decal_batching_enabled(
 	void)

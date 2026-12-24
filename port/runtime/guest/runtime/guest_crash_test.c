@@ -28,7 +28,7 @@ a report's guest frames can be checked against known names.
 #define CRASH_TEST_FRAME 150
 
 /* source/cseries/cseries.h */
-void display_assert(char *information, char *file, long line, int fatal);
+void display_assert(char *information, char *file, long line, unsigned char fatal);
 void system_exit(long code);
 
 __attribute__((noinline)) static void guest_crash_test_fail(const char *mode)

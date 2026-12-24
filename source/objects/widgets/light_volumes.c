@@ -228,7 +228,7 @@ static real pow1(
 sprites, which share their texture and state, are one draw instead of a draw
 each (rasterizer_widget_sprite3d_batch_begin); false draws each on its own, to
 compare */
-boolean config_boolean(const char *name);
+int config_boolean(const char *name);
 
 static boolean light_volume_batching_enabled(
 	void)

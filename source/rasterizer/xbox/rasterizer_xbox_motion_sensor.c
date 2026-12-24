@@ -64,25 +64,25 @@ struct bitmap_data *bitmap_group_try_and_get_bitmap(
 	short bitmap_index);
 
 void rasterizer_set_target(
-	word target,
-	boolean use_depth_buffer,
-	boolean clear_color,
-	boolean clear_depth,
-	boolean clear_stencil);
+	short target,
+	short mipmap_index,
+	pixel32 background_color,
+	boolean clear,
+	boolean use_zbuffer);
 
 void rasterizer_set_target_as_texture(
 	short stage,
-	long target,
-	boolean filtered);
+	short target,
+	short maximum_mipmap_level);
 
-void rasterizer_set_texture_bitmap_data(
+boolean rasterizer_set_texture_bitmap_data(
 	short stage,
 	struct bitmap_data const *bitmap);
 
 void rasterizer_set_vertex_shader_permutation(
+	short vertex_shader_index,
 	short vertex_type,
-	short permutation,
-	boolean one_node);
+	short permutation_index);
 
 void rasterizer_set_pixel_shader(
 	struct pixel_shader_definition const *definition);
