@@ -304,6 +304,11 @@ probe('audio-life-probe', ['port/ios/tests/audio_life_probe.c'], includes=['port
 # controller handles through hundreds of reconnects, with real SDL virtual pads and the host's event loop
 probe('gamepad-handle-probe', ['port/ios/tests/gamepad_handle_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
     defines=['HALO_IOS=1'], libs=sdl['libs'], sanitize=True, options=['-O1', '-g', '-Wl,-dead_strip', *sdl['options']])
+# the texture cache's size for the Settings app, counted off the main thread; the probe stands in for UIKit
+(BUILD / 'host_texture_settings.inc').write_text(
+    (ROOT / 'port/ios/host/host_texture_settings.m').read_text().replace('#import <UIKit/UIKit.h>\n', '', 1))
+probe('texture-settings-probe', ['port/ios/tests/texture_settings_probe.m'], includes=['port/ios/host', 'port/runtime', BUILD],
+    sanitize=True, options=['-fobjc-arc', '-framework', 'Foundation'])
 
 probe('display-probe', ['port/ios/tests/display_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '-Iport/linux/src'])

@@ -14,27 +14,54 @@ static NSString *cache_directory(const char *data_root)
 	return @(path);
 }
 
-/* publishes the cache's size for the Settings app to show */
+static NSString *size_text(uint64_t size)
+{
+	return size ? [NSByteCountFormatter stringFromByteCount:(long long)size
+		countStyle:NSByteCountFormatterCountStyleFile] : @"None";
+}
+
 /* the data root, where the prepared original textures (astc-cache) are */
 static NSString *prepared_root;
 
+/* publishes the cache's size for the Settings app to show. Counting looks at every file of two folders, which can
+   be thousands, so it is done off the main thread, one count at a time so that the newest is written last; the main
+   thread goes on into the background or back into the game. Only on main are the settings written, since their
+   observers run where they are written. The count holds a background task of its own, or the app could be suspended
+   before the size is there; if the system's time runs out first the count finishes when the app is back. */
 static void publish_size(NSString *directory)
 {
-	NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-	uint64_t size = texture_cache_size(directory.fileSystemRepresentation);
+	static dispatch_queue_t counting;
 	/* (the prepared original textures stay under the data root) */
 	NSString *prepared = [prepared_root stringByAppendingPathComponent:@"astc-cache"];
-	uint64_t prepared_size = texture_cache_size(prepared.fileSystemRepresentation);
-
-	[defaults setObject:size ? [NSByteCountFormatter stringFromByteCount:(long long)size
-		countStyle:NSByteCountFormatterCountStyleFile] : @"None" forKey:@"upscaled_textures_size"];
-	[defaults setObject:prepared_size ? [NSByteCountFormatter stringFromByteCount:(long long)prepared_size
-		countStyle:NSByteCountFormatterCountStyleFile] : @"None" forKey:@"prepared_textures_size"];
 	/* how far the on-device upscaler has got, or that this device's profile does not upscale */
-	char status[64];
-	host_texture_upscale_status(status, sizeof(status));
-	[defaults setObject:status[0] ? @(status) : @"Off" forKey:@"upscaled_textures_status"];
-	NSLog(@"texture cache: %llu bytes in %@", (unsigned long long)size, directory);
+	char text[64];
+	__block UIBackgroundTaskIdentifier task;
+	void (^end)(void) = ^{
+		if (task != UIBackgroundTaskInvalid)
+			[UIApplication.sharedApplication endBackgroundTask:task];
+		task = UIBackgroundTaskInvalid;
+	};
+
+	if (!counting)
+		counting = dispatch_queue_create("texture cache size",
+			dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+	host_texture_upscale_status(text, sizeof(text));
+	NSString *status = text[0] ? @(text) : @"Off";
+	task = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"texture cache size" expirationHandler:end];
+	dispatch_async(counting, ^{
+		uint64_t size = texture_cache_size(directory.fileSystemRepresentation);
+		uint64_t prepared_size = texture_cache_size(prepared.fileSystemRepresentation);
+
+		dispatch_async(dispatch_get_main_queue(), ^{
+			NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+
+			[defaults setObject:size_text(size) forKey:@"upscaled_textures_size"];
+			[defaults setObject:size_text(prepared_size) forKey:@"prepared_textures_size"];
+			[defaults setObject:status forKey:@"upscaled_textures_status"];
+			NSLog(@"texture cache: %llu bytes in %@", (unsigned long long)size, directory);
+			end();
+		});
+	});
 }
 
 /* writes the switch into config.toml (the data folder is the working directory), where the game reads it at the
