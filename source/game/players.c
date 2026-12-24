@@ -702,9 +702,39 @@ long find_unused_local_player_index(
 	return result;
 }
 
+/* port: the player's datum goes, and with it every handle to it in the
+players' own tables: a local player who left the game in progress while the
+others on his machine stayed kept his entry in local_players, and once
+another player took his slot (network_game_spawn_player) the next lookup
+through it halted in datum_get ("players index is unused or changed": each
+window, the HUD, the director and the input ask it every frame, and
+local_player_set_player_index asks it of the player it replaces). An entry
+is NONE or a player who exists, and local_player_count is the number of
+entries that are not NONE at once, not at the next tick: the motion sensor
+and the windows walk local_player_get_next that many times. */
 void player_delete(
 	long player_index)
 {
+	short local_player_index;
+	short local_player_count = 0;
+	boolean local_player_removed = FALSE;
+
+	for (local_player_index = 0;
+		local_player_index < MAXIMUM_LOCAL_PLAYERS;
+		local_player_index++)
+	{
+		if (players_globals->local_players[local_player_index] == player_index)
+		{
+			players_globals->local_players[local_player_index] = NONE;
+			local_player_removed = TRUE;
+		}
+		if (players_globals->local_players[local_player_index] != NONE)
+			local_player_count++;
+	}
+	if (local_player_removed)
+		players_globals->local_player_count = local_player_count;
+	machine_remove_player(player_index);
+
 	datum_delete(
 		player_data,
 		player_index);
