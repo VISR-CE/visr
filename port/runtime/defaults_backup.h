@@ -21,6 +21,9 @@ extern "C" {
 /* Under tvOS's documented 500 KB of NSUserDefaults (the system warns at 512 KB and ends the app near 1 MB),
    leaving room for the app's other keys. */
 #define DEFAULTS_BACKUP_LIMIT (384u * 1024u)
+/* All of the app's defaults together with the archive: measured on an Apple TV HD, 1,024,000 bytes were stored and
+   1,109,264 ended the app, so this stays under what was stored. */
+#define DEFAULTS_BACKUP_SYSTEM_LIMIT (1000u * 1000u)
 
 typedef struct defaults_backup_store {
 	void *context;

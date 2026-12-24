@@ -30,8 +30,26 @@ static int backup_get(void *context, unsigned char **data, size_t *size) {
     return 1;
 }
 
+/* the bytes of the app's other defaults, which count toward the same limit */
+static size_t other_defaults_size(void) {
+    NSString *name = NSBundle.mainBundle.bundleIdentifier;
+    if (!name) return 0;
+    NSMutableDictionary *others = [[NSUserDefaults.standardUserDefaults persistentDomainForName:name] mutableCopy];
+    if (!others) return 0;
+    [others removeObjectForKey:backup_key];
+    return [NSPropertyListSerialization dataWithPropertyList:others format:NSPropertyListBinaryFormat_v1_0 options:0
+                                                      error:NULL].length;
+}
+
+/* tvOS ends an app whose defaults pass its limit, inside setObject:forKey: itself: such an archive is refused */
 static int backup_set(void *context, const unsigned char *data, size_t size) {
     (void)context;
+    size_t others = other_defaults_size();
+    if (others + size > DEFAULTS_BACKUP_SYSTEM_LIMIT) {
+        host_logf(HOST_LOG_WARN, "backup: not stored, the app's other defaults take %zu bytes and the system ends the app past its limit",
+            others);
+        return -1;
+    }
     [NSUserDefaults.standardUserDefaults setObject:[NSData dataWithBytes:data length:size] forKey:backup_key];
     return 0;
 }

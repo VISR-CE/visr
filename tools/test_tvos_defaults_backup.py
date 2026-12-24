@@ -196,6 +196,18 @@ def test_the_budget_sits_under_the_tvos_limit_and_the_host_uses_it(probe, tmp_pa
     assert probe_source.calls_in_order(main, "host_defaults_backup_restore(", "host_config_string(")
 
 
+def test_the_host_refuses_an_archive_the_system_would_end_the_app_for():
+    """Bug class: a budget for the archive alone. tvOS counts all of the app's defaults and calls abort() inside
+    setObject:forKey: past its limit, so other keys that grew made every launch crash."""
+    refuse = probe_source.body(SOURCE_ROOT / HOST, "backup_set")
+    assert probe_source.calls_in_order(refuse, "other_defaults_size(", "DEFAULTS_BACKUP_SYSTEM_LIMIT", "return -1;",
+                                       "setObject:")
+    header = (SOURCE_ROOT / "port/runtime/defaults_backup.h").read_text()
+    limit = re.search(r"#define DEFAULTS_BACKUP_SYSTEM_LIMIT \((\d+)u \* (\d+)u\)", header)
+    # measured on an Apple TV HD: 1,024,000 bytes were stored, 1,109,264 ended the app
+    assert limit and DOCUMENTED_LIMIT < int(limit[1]) * int(limit[2]) <= 1_024_000
+
+
 def test_a_purge_while_suspended_never_replaces_the_stored_archive(probe, tmp_path):
     """Bug class: a backup pass after the system purged the folder overwrites the only copy with an empty one."""
     root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
