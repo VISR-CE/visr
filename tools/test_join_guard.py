@@ -26,14 +26,14 @@ def test_the_assertion_names_the_failing_clause():
 
 
 def test_every_ui_call_site_asks_the_guard_first():
-    # the browser's list handler and ui_widget_port_join_at_port ask before starting a join;
+    # the browser's list handler and ui_widget_port_join ask before starting a join;
     # network_game_client_join_available_game has the same clauses in its own precheck
     calls = list(re.finditer(r"(?<!boolean )network_game_client_initiate_join_game\(", UI))
     assert len(calls) == 2
     for call in calls:
         assert "network_game_client_can_initiate_join(" in UI[max(0, call.start() - 2500):call.start()]
     # a refused request is ignored: it must not abort the join under way
-    refused = UI.index("network_game_client_can_initiate_join(", UI.index("ui_widget_port_join_at_port("))
+    refused = UI.index("network_game_client_can_initiate_join(", UI.index("boolean ui_widget_port_join("))
     assert UI.index("return FALSE;", refused) < UI.index("network_game_abort();", refused)
 
 
@@ -163,3 +163,11 @@ def test_reset_tears_down_a_join_under_way():
     assert "client->state == _network_game_client_state_joining" in body
     state_set = body.index("client->state = _network_game_client_state_searching;")
     assert body.index("join_under_way") < state_set < body.index("network_connection_disconnect(")
+
+
+def test_the_menus_declare_what_they_call_of_the_client():
+    # a boolean is a byte: an undeclared call takes the whole int register for its result
+    for name, result in (("network_game_client_can_initiate_join", "boolean"), ("network_game_client_reset", "void")):
+        declared = re.search(rf"(?m)^{result} {name}\([^)]*\);", UI)
+        used = re.search(rf"(?m)^\t.*\b{name}\([a-z]", UI)
+        assert declared and used and declared.start() < used.start(), name
