@@ -157,6 +157,16 @@ int main(int argc,const char **argv) {@autoreleasepool {
         assert(host_astc_texture_key(bytes,format,4,4,1,1,span.size,&key));assert(!memcmp(&key,&expected,sizeof(key)));
     }
     assert(prepare(fixture(@"custom_maps/bitmaps.map"),NULL,NULL));
+    {   /* A file named bitmaps.map that is not Custom Edition's (a map's header, or nothing) is passed over for the install's. */
+        NSString *local=fixture(@"custom_maps/bitmaps.map"),*kept_install=install_root;NSData *own=[NSData dataWithContentsOfFile:local];
+        install_root=fixture(@"install");NSString *installed=[install_root stringByAppendingPathComponent:@"maps/bitmaps.map"];
+        assert([NSFileManager.defaultManager createDirectoryAtPath:installed.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil]);
+        assert([own writeToFile:installed atomically:YES]);assert([shared_path() isEqual:local]);
+        assert([[NSData dataWithContentsOfFile:fixture(@"pc.map")] writeToFile:local atomically:YES]);assert([shared_path() isEqual:installed]);
+        assert([NSData.data writeToFile:local atomically:YES]);assert([shared_path() isEqual:installed]);
+        assert([own writeToFile:local atomically:YES]);assert([shared_path() isEqual:local]);
+        assert([NSFileManager.defaultManager removeItemAtPath:install_root error:nil]);install_root=kept_install;
+    }
     assert(!prepare(fixture(@"bad-pointer.map"),NULL,NULL));assert(!prepare(fixture(@"bad-pixels.map"),NULL,NULL));
     NSString *resume=fixture(@"resume.map");assert(!prepare(resume,cancel_after_one,NULL));
     assert(!astc_store_map_complete(identity(resume).UTF8String));

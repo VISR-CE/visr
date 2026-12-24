@@ -1716,6 +1716,18 @@ static void download_offered(
 		{
 			snprintf(file->final_path, sizeof(file->final_path), "%s%s.map", CUSTOM_EDITION_MAP_DIRECTORY,
 				resource_map_type_describe((enum resource_map_type)file->kind));
+			/* (this machine has none, so a file there is something else: not
+			replaced, and said before the download rather than after it) */
+			if (GetFileAttributesA(file->final_path) != (unsigned long)-1)
+			{
+				static char reason[160];
+
+				snprintf(reason, sizeof(reason), "The %s.map in custom_maps is not Custom Edition's.",
+					resource_map_type_describe((enum resource_map_type)file->kind));
+				download->file_count = index;
+				download_fail(reason);
+				return;
+			}
 		}
 		snprintf(file->part_path, sizeof(file->part_path), "%s.part", file->final_path);
 		file->have = calloc((unsigned long)(file->piece_count + 7) / 8, 1);

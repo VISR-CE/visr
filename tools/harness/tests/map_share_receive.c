@@ -233,6 +233,31 @@ int main(int argc, char **argv)
 		}
 		return 0;
 	}
+	/* a resource map's name taken by a file that is not one (the lookup passes it over, so it is asked for): said at
+	the offer, the file left as it is */
+	CASE("offered-resource-map")
+	{
+		struct distributed_map_share_offer offer;
+		struct distributed_map_share_offer_file file;
+
+		memset(&offer, 0, sizeof(offer));
+		memset(&file, 0, sizeof(file));
+		CHECK(begins("hugeass", FLAG(_map_share_file_bitmaps)), "a map's resource maps were not asked for");
+		strcpy(offer.level_name, map_share_globals.download.level_name);
+		offer.result = _offer_ok;
+		offer.file_count = 1;
+		file.kind = _map_share_file_bitmaps;
+		file.size = 1000;
+		file_make("./bitmaps.map");
+		download_offered(&offer, &file);
+		CHECK(fake_failed && !access("./bitmaps.map", F_OK), "a download began that could not be put in place");
+		unlink("./bitmaps.map");
+		CHECK(begins("hugeass", FLAG(_map_share_file_bitmaps)), "a map's resource maps were not asked for");
+		download_offered(&offer, &file);
+		CHECK(!fake_failed && !strcmp(map_share_globals.download.files[0].final_path, "./bitmaps.map"),
+			"a resource map this machine lacks was refused");
+		return 0;
+	}
 	CASE("named-back")
 	{
 		static char const *const kept[] = { "bitmaps", "Sounds", "loc", "bloodgulch", "A30", "bitmaps ", "loc." };

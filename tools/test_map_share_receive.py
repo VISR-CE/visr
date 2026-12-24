@@ -18,7 +18,7 @@ from probekit import cc  # noqa: E402
 
 GAME = ROOT / "port/linux/game"
 FIXTURE = ROOT / "tools/harness/tests/map_share_receive.c"
-CASES = ["names", "begin", "offered", "named-back"]
+CASES = ["names", "begin", "offered", "offered-resource-map", "named-back"]
 FILES_FUNCTIONS = ("hex_digit", "map_share_name_hashed", "name_device", "map_share_name_safe",
                    "map_share_name_base_length", "map_share_name_receivable", "map_share_name_free",
                    "map_share_hash_digits", "map_share_piece_count", "map_share_hash_version", "naming_key",
@@ -29,6 +29,9 @@ SHARE_FUNCTIONS = ("level_name_copy", "map_share_download_begin", "download_offe
 NEGATIVE_CONTROLS = {
     "begins-with-any-name": ((" || !map_share_name_receivable(name))", ")"), "map_share_download_begin", "begin"),
     "stock-name-alone": (("!map_share_name_free(name) || ", ""), "download_offered", "offered"),
+    "resource-map-over-another": (("if (GetFileAttributesA(file->final_path) != (unsigned long)-1)\n\t\t\t{\n\t\t\t\tstatic",
+                                   "if (0)\n\t\t\t{\n\t\t\t\tstatic"), "download_offered",
+                                  "offered-resource-map"),
     "any-name-back": (("\tif (!map_share_name_free(base))\n\t\treturn;\n", ""), "naming_finish", "named-back"),
     "one-hash-taken-off": (("\t\tif (!map_share_name_hashed(base))\n\t\t\treturn TRUE;\n"
                             "\t\tbase[map_share_name_base_length(base)] = 0;\n",

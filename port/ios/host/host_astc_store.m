@@ -55,9 +55,16 @@ static NSString *stamp(NSString *path) {
     struct stat s;if(stat(path.fileSystemRepresentation,&s)||!S_ISREG(s.st_mode))return nil;
     return [NSString stringWithFormat:@"%llu:%llu:%llu:%lld:%ld:%lld:%ld",(unsigned long long)s.st_dev,(unsigned long long)s.st_ino,(unsigned long long)s.st_size,(long long)s.st_mtimespec.tv_sec,s.st_mtimespec.tv_nsec,(long long)s.st_ctimespec.tv_sec,s.st_ctimespec.tv_nsec];
 }
+/* Whether a file is Custom Edition's bitmaps.map, by its header (its first word, the resource map's type, 1), as the
+ * game's lookup asks (custom_edition_resource_map_file_path): another file of that name is passed over. */
+static BOOL bitmaps_resource(NSString *path) {
+    if(!stamp(path))return NO;
+    FILE *f=fopen(path.fileSystemRepresentation,"rb");uint8_t type[4];
+    BOOL is=f&&fread(type,1,sizeof(type),f)==sizeof(type)&&u32(type)==1;if(f)fclose(f);return is;
+}
 static NSString *shared_path(void) {
     NSString *local=[data_root stringByAppendingPathComponent:@"custom_maps/bitmaps.map"];
-    if(stamp(local))return local;
+    if(bitmaps_resource(local))return local;
     return install_root.length?[install_root stringByAppendingPathComponent:@"maps/bitmaps.map"]:local;
 }
 static NSString *normalize(const char *path) {
@@ -358,7 +365,7 @@ static BOOL walk_map(NSString *path,NSString *fingerprint,host_astc_progress pro
     struct astc_alpha_policy *policies=!source&&version==5?astc_material_collect(map,size,(uint64_t)instances,count,translation):NULL;
     NSString *shared=nil;
     NSString *resource_path=source?[path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"bitmaps.map"]:shared_path();
-    if(source&&!stamp(resource_path))resource_path=shared_path();
+    if(source&&!bitmaps_resource(resource_path))resource_path=shared_path();
     FILE *resource=resource_open(resource_path);uint64_t resource_size=0;uint8_t resource_header[16]={0};
     if(resource){struct stat st;if(fstat(fileno(resource),&st)||!read_at(resource,0,resource_header,16)){fclose(resource);resource=NULL;}else resource_size=st.st_size;}
     if(resource&&!source)shared=host_map_identity_resolve(resource_path.fileSystemRepresentation)[@"fingerprint"];

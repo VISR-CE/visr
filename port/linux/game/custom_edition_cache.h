@@ -113,7 +113,8 @@ boolean custom_edition_map_find_version(
 	char *path);
 /* The resource map of `type` (enum resource_map_type: bitmaps.map,
 sounds.map, loc.map) in the first maps folder that has it, into `path` (256
-characters); FALSE if none has it. */
+characters); FALSE if none has it. A file of that name whose header does not
+say it is that resource map is passed over. */
 boolean custom_edition_resource_map_file_path(
 	short type,
 	char *path);

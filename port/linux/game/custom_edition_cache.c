@@ -358,25 +358,22 @@ static boolean custom_edition_map_path(
 	return custom_edition_map_named(map_name, path);
 }
 
-/* A cache's resource map of `type`, bitmaps.map and so on, in the first maps
-folder that has it; the game's when none does, for the message. */
-static boolean custom_edition_resource_map_path(
-	enum resource_map_type type,
-	char *path)
+/* whether the file is Custom Edition's resource map of `type`, by its
+header: another file of that name (a map called bitmaps, say) is not one */
+static boolean custom_edition_resource_map_is(
+	char const *path,
+	short type)
 {
-	char const *name = resource_map_type_describe(type);
-	short folder;
+	struct custom_edition_file file;
+	struct cache_file_identity identity;
 
-	for (folder = 0; folder < NUMBER_OF_MAPS_FOLDERS; folder++)
-	{
-		if (maps_folder_has(maps_folder(folder), name, MAP_FILE_EXTENSION, path))
-		{
-			return TRUE;
-		}
-	}
-	sprintf(path, "%s%s%s", maps_folder(0), name, MAP_FILE_EXTENSION);
-
-	return TRUE;
+	if (!custom_edition_file_open(&file, path))
+		return FALSE;
+	/* (one cut short is still taken for one: resource_map_open, which reads
+	its index, says what is wrong with it) */
+	cache_file_identify(&file.source, &identity);
+	custom_edition_file_close(&file);
+	return identity.format == _cache_file_format_resource_map && (short)identity.resource_map_type == type;
 }
 
 static void custom_edition_cache_files_close(
@@ -790,7 +787,7 @@ boolean custom_edition_resource_map_file_path(
 	for (folder = 0; folder < NUMBER_OF_MAPS_FOLDERS; folder++)
 	{
 		if (maps_folder_has(maps_folder(folder), resource_map_type_describe((enum resource_map_type)type),
-			MAP_FILE_EXTENSION, path))
+			MAP_FILE_EXTENSION, path) && custom_edition_resource_map_is(path, type))
 		{
 			return TRUE;
 		}
@@ -854,7 +851,6 @@ boolean custom_edition_cache_present(
 	struct cache_file_identity identity;
 	enum cache_file_status status = _cache_file_status_read_failed;
 	uint32_t needed = 0;
-	short folder;
 	short type;
 
 	/* (another version's tags are not the host's: the objects the host sends
@@ -909,12 +905,7 @@ boolean custom_edition_cache_present(
 
 		if (!(needed & (1u << type)))
 			continue;
-		for (folder = 0; folder < NUMBER_OF_MAPS_FOLDERS; folder++)
-		{
-			if (maps_folder_has(maps_folder(folder), resource_name, MAP_FILE_EXTENSION, resource_path))
-				break;
-		}
-		if (folder == NUMBER_OF_MAPS_FOLDERS)
+		if (!custom_edition_resource_map_file_path(type, resource_path))
 		{
 			error(_error_silent, "custom edition: the map '%s' needs %s.map, which no maps folder has", level_name,
 				resource_name);
@@ -1001,10 +992,11 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 	{
 		char resource_path[MAP_PATH_SIZE];
 
-		if (!custom_edition_resource_map_path((enum resource_map_type)type, resource_path) ||
+		if (!custom_edition_resource_map_file_path(type, resource_path) ||
 			!custom_edition_file_open(&globals->resource_files[type], resource_path))
 		{
-			error(_error_silent, "custom edition: no resource map '%s'", resource_path);
+			error(_error_silent, "custom edition: no maps folder has Custom Edition's %s.map",
+				resource_map_type_describe((enum resource_map_type)type));
 			continue;
 		}
 		status = resource_map_open(
