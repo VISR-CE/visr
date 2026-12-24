@@ -105,10 +105,12 @@ def test_negative_control(control, tmp_path):
 def test_client_dispose_leaves_the_host():
     """the client's game going (leaving the game, a lobby LEAVE, a lost connection) leaves its tunnel host, before
     the connection, whose address it reads, is deleted"""
+    leave = source.body("source/networking/network_client_manager.c", "network_game_client_leave_tunnel_host")
+    assert source.calls_in_order(leave, "network_connection_get_address(", "p2p_leave_host("), \
+        "network_game_client_leave_tunnel_host does not leave the host the connection names"
     code = source.body("source/networking/network_client_manager.c", "network_game_client_dispose")
-    assert source.calls_in_order(code, "network_connection_get_address(", "p2p_leave_host(",
-                                 "network_connection_delete("), \
-        "network_game_client_dispose does not leave the tunnel host between reading the address and deleting the connection"
+    assert source.calls_in_order(code, "network_game_client_leave_tunnel_host(", "network_connection_delete("), \
+        "network_game_client_dispose does not leave the tunnel host before deleting the connection"
 
 
 def test_main_menu_leaves_every_game():

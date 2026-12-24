@@ -110,6 +110,8 @@ static int have_server;
 static void *global_network_game_server_get(void) { return have_server ? &client_object : NULL; }
 static short network_game_client_get_state(void *c, short *data) { (void)c; *data = (short)state_data; return (short)client_state; }
 static void network_game_client_reset(void *c, boolean teardown) { (void)c; resets++; reset_teardown = teardown; }
+static int left_first;
+static void network_game_client_leave_tunnel_host(void *c) { (void)c; left_first = !resets; }
 static void game_connection_set(int v) { if (v == 0) connections_set++; }
 static void dispose_global_network_game_client(void) { disposes++; }
 static void dispose_global_network_game_server(void) { disposes++; }
@@ -136,7 +138,7 @@ int main(void)
 		resets = connections_set = disposes = removals = errors = 0;
 		client_state = 1; state_data = data;
 		netgame_unjoin_player(&widget, &event, &deleted);
-		if (resets != 1 || !reset_teardown || connections_set != 1 || disposes || removals) return 1;
+		if (resets != 1 || !left_first || !reset_teardown || connections_set != 1 || disposes || removals) return 1;
 	}
 	/* a hosting machine's own client keeps the connection mark */
 	resets = connections_set = disposes = removals = 0; client_state = 1; state_data = 1; have_server = 1;
@@ -167,7 +169,8 @@ def test_reset_tears_down_a_join_under_way():
 
 def test_the_menus_declare_what_they_call_of_the_client():
     # a boolean is a byte: an undeclared call takes the whole int register for its result
-    for name, result in (("network_game_client_can_initiate_join", "boolean"), ("network_game_client_reset", "void")):
+    for name, result in (("network_game_client_can_initiate_join", "boolean"), ("network_game_client_reset", "void"),
+                         ("network_game_client_leave_tunnel_host", "void")):
         declared = re.search(rf"(?m)^{result} {name}\([^)]*\);", UI)
         used = re.search(rf"(?m)^\t.*\b{name}\([a-z]", UI)
         assert declared and used and declared.start() < used.start(), name

@@ -1057,6 +1057,8 @@ its declaration would read the rest of an int's register with it */
 boolean network_game_client_can_initiate_join(
 	void *client,
 	void *game);
+void network_game_client_leave_tunnel_host(
+	void *client);
 void network_game_client_reset(
 	void *client,
 	boolean teardown_connection);
@@ -2636,7 +2638,10 @@ static boolean netgame_unjoin_player(
 		{
 			/* port: backing out while the join is still under way ends it, keeping the browser
 			(and a server): else the client stays "joining" under the browser and every JOIN after
-			it is refused (network_game_client_can_initiate_join). */
+			it is refused (network_game_client_can_initiate_join). An internet game's host is left
+			first: once the connection is torn down nothing names it, and SYSTEM LINK would go on
+			listing its game */
+			network_game_client_leave_tunnel_host(client);
 			network_game_client_reset(client, TRUE);
 			if (!global_network_game_server_get())
 				game_connection_set(0);

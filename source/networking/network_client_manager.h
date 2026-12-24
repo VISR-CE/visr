@@ -168,6 +168,9 @@ void network_game_client_switch_to_postgame(
 	struct network_game_client *client);
 boolean network_game_client_switch_to_pregame(
 	struct network_game_client *client);
+/* port: closes internet play's tunnel to the host the client's connection names (before it is torn down) */
+void network_game_client_leave_tunnel_host(
+	struct network_game_client *client);
 void network_game_client_reset(
 	struct network_game_client *client,
 	boolean teardown_connection);
