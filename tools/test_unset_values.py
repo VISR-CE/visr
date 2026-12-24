@@ -20,6 +20,7 @@ from probekit import source as probe_source
 ROOT = Path(__file__).resolve().parents[1]
 HS_RUNTIME = ROOT / "source/hs/hs_runtime.c"
 SCENARIO = ROOT / "source/scenario/scenario.c"
+VEHICLES = ROOT / "source/units/vehicles.c"
 
 COMMON = r"""
 #include <math.h>
@@ -172,3 +173,48 @@ int main(void)
 def test_a_view_of_no_player_on_a_map_with_no_sky_has_no_fog():
     program = FOG.replace("STATE", probe_source.block(ROOT / "source/scenario/scenario.h", "struct atmospheric_fog_state"))
     run(program.replace("FUNCTION", probe_source.function(SCENARIO, "scenario_get_atmospheric_fog")))
+
+
+VEHICLE = r"""
+VEHICLE_TYPES
+typedef struct { real x, y, z; } real_point3d;
+struct mass_point_datum { unsigned int flags; real_point3d position; };
+struct powered_mass_point_datum { real antigrav_fraction; };
+struct vehicle_definition { short vehicle_type; };
+/* every type the game knows fills its mass points (flags 0 and the position, as physics_update does) */
+#define FILL { (void)vehicle_index; memset(mass_points, 0, 32 * sizeof(*mass_points)); (void)state; }
+static void update_human_tank_physics(long vehicle_index, struct mass_point_datum *mass_points, struct powered_mass_point_datum *state) FILL
+static void update_human_jeep_physics(long vehicle_index, struct mass_point_datum *mass_points, struct powered_mass_point_datum *state) FILL
+static void update_human_boat_physics(long vehicle_index, struct mass_point_datum *mass_points, struct powered_mass_point_datum *state) FILL
+static void update_human_plane_physics(long vehicle_index, struct powered_mass_point_datum *state, struct mass_point_datum *mass_points) FILL
+static void update_alien_scout_physics(long vehicle_index, real steering, struct powered_mass_point_datum *state, struct mass_point_datum *mass_points) { (void)steering; FILL }
+static void update_alien_fighter_physics(long vehicle_index, struct powered_mass_point_datum *state, struct mass_point_datum *mass_points) FILL
+static void update_turret_physics(long vehicle_index, struct mass_point_datum *mass_points) { void *state = NULL; FILL }
+static void update(short type)
+{
+	struct mass_point_datum mass_points[32];
+	struct powered_mass_point_datum powered_mass_points[32];
+	struct vehicle_definition vehicle = { type }, *definition = &vehicle;
+	long vehicle_index = 0;
+	real steering_angle = 0.0f;
+	int index;
+
+	SWITCH
+	for (index = 0; index < 32; index++)
+		CHECK(mass_points[index].flags == 0);
+}
+int main(void)
+{
+	int type;
+	for (type = -1; type <= NUMBER_OF_VEHICLE_TYPES; type++)
+		update((short)type);
+	return failures != 0;
+}
+"""
+
+
+def test_a_vehicle_of_no_known_type_has_no_mass_point_flags():
+    """compute_airborne_ticks and the slipping and crashing effects read the flags of every vehicle that has physics"""
+    program = VEHICLE.replace("VEHICLE_TYPES", probe_source.enumeration(VEHICLES, "NUMBER_OF_VEHICLE_TYPES"), 1)
+    run(program.replace("SWITCH", probe_source.block(
+        VEHICLES, "switch (definition->vehicle_type)\n\t\t{\n\t\tcase _vehicle_type_human_tank:\n\t\t\tupdate_human_tank_physics(")))

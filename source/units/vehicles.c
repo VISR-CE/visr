@@ -2674,6 +2674,11 @@ boolean vehicle_update(
 		case _vehicle_type_turret:
 			update_turret_physics(vehicle_index, mass_points);
 			break;
+		default:
+			/* port: a type the game does not know touches nothing: what follows reads every mass point's flags (no
+			map brings one: tag_validate.c makes a type past the last the first) */
+			csmemset(mass_points, 0, sizeof(mass_points));
+			break;
 		}
 
 		create_slipping_effects(vehicle_index, powered_mass_points, mass_points);
