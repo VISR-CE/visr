@@ -48,6 +48,9 @@ static float screen_distance = 4.0f, screen_width = 4.6f;
 static int environment_dark;
 
 static cp_layer_renderer_t layer_renderer;
+/* whether a layer renderer is set: the thread that runs the Compositor loop writes it with layer_renderer, and the
+main thread's work (the ornament button, the launch gate) and the chord read it instead of the pointer */
+static _Atomic int renderer_open;
 static ar_session_t session;
 static ar_world_tracking_provider_t world_tracking;
 static BOOL screen_placed;
@@ -264,7 +267,7 @@ it back (host_dismiss_window), and without a key window a keyboard's keys
 go nowhere */
 static void window_hidden(BOOL hidden)
 {
-	host_main_sync(^{
+	host_main_async(^{
 		BOOL present_up = NO;
 		UIWindow *game = (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(host_sdl_window()),
 			SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL);
@@ -345,8 +348,9 @@ static UIWindow *game_window(void)
 }
 
 static BOOL ornament_shown;
-/* the space was asked to open and hasn't attached (or failed) yet */
-static BOOL space_opening;
+/* the space was asked to open and hasn't attached (or failed) yet: set on the main thread, cleared where the
+renderer is taken up */
+static _Atomic int space_opening;
 /* host_theater_launch_settled: the first level is ready. Until then the guest
 may hold the main thread for seconds (a map's first load), and with the space
 open and the window put away visionOS kills the app for an unresponsive
@@ -370,7 +374,7 @@ static UIWindow *sdl_window(void)
 /* the window's Enter VR ornament, shown while the game is in its window */
 static void enter_ornament_shown(BOOL shown)
 {
-	host_main_sync(^{
+	host_main_async(^{
 		if (@available(visionOS 26.0, *))
 		{
 			UIViewController *controller = sdl_window().rootViewController;
@@ -432,29 +436,28 @@ static void window_adopt(UIWindowScene *scene)
 }
 
 /* the one gate for what must wait for host_theater_launch_settled: YES (the
-caller returns) and the action marked pending while the launch is unsettled */
+caller returns) and the action marked pending while the launch is unsettled.
+Main thread only, as the gate is */
 static BOOL launch_unsettled_defer(unsigned action, const char *what)
 {
-	__block BOOL deferred = NO;
+	BOOL waiting = host_launch_gate_pending(&launch_gate, action);
 
-	host_main_sync(^{
-		BOOL waiting = host_launch_gate_pending(&launch_gate, action);
-
-		if (!host_launch_gate_defer(&launch_gate, action))
-			return;
-		if (!waiting)
-			host_logf(HOST_LOG_INFO, "theater: %s waits for the first level to be ready", what);
-		deferred = YES;
-	});
-	return deferred;
+	if (!host_launch_gate_defer(&launch_gate, action))
+		return NO;
+	if (!waiting)
+		host_logf(HOST_LOG_INFO, "theater: %s waits for the first level to be ready", what);
+	return YES;
 }
 
+/* The theater's UIKit work below runs on the main thread and nothing waits for it: host_main_async runs it at once
+when the caller is the main thread (the game on main, as it always ran), and queues it when the caller is the game
+thread, which may hold a Compositor frame open and must not wait for UIKit inside one. */
 static void window_park(void)
 {
-	if (launch_unsettled_defer(HOST_LAUNCH_PARK, "putting the game's window away"))
-		return;
-	window_hidden(YES);
-	host_main_sync(^{
+	host_main_async(^{
+		if (launch_unsettled_defer(HOST_LAUNCH_PARK, "putting the game's window away"))
+			return;
+		window_hidden(YES);
 		UIWindow *window = sdl_window();
 		UIWindowScene *scene = window.windowScene;
 
@@ -473,7 +476,7 @@ static void window_park(void)
 
 static void window_unpark(void)
 {
-	host_main_sync(^{
+	host_main_async(^{
 		if (!parked_window || window_restoring)
 			return;
 		window_restoring = YES;
@@ -502,7 +505,9 @@ static void window_unpark(void)
 goes ahead (a launch with display.immersive doesn't) */
 static void space_open(BOOL entering)
 {
-	host_main_sync(^{
+	/* (Enter VR comes from the ornament button on the main thread and from the game's chord; UIKit's activation is
+	the main thread's alone) */
+	host_main_async(^{
 		if (launch_unsettled_defer(HOST_LAUNCH_OPEN, "opening the immersive space"))
 		{
 			launch_enter_waiting |= entering;
@@ -510,16 +515,16 @@ static void space_open(BOOL entering)
 		}
 		if (entering)
 			host_stereo_set_entered(1);
-		if (space_opening || layer_renderer)
+		if (atomic_load(&space_opening) || atomic_load(&renderer_open))
 			return;
-		space_opening = YES;
+		atomic_store(&space_opening, 1);
 		host_theater_open();
 	});
 }
 
 void host_theater_enter(void)
 {
-	if (layer_renderer)
+	if (atomic_load(&renderer_open))
 		return;
 	host_logf(HOST_LOG_INFO, "theater: entering VR from the window");
 	space_open(YES);
@@ -527,14 +532,14 @@ void host_theater_enter(void)
 
 void host_theater_open_failed(void)
 {
-	space_opening = NO;
+	atomic_store(&space_opening, 0);
 	host_stereo_set_entered(0);
 	enter_ornament_shown(YES);
 }
 
 static void scenes_close(BOOL (*which)(UIScene *), const char *what)
 {
-	host_main_sync(^{
+	host_main_async(^{
 		for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
 		{
 			if (!which(scene))
@@ -551,7 +556,7 @@ void host_theater_close(void)
 {
 	host_logf(HOST_LOG_INFO, "theater: leaving VR");
 	/* an opening or parking still waiting for the launch to settle is dropped */
-	host_main_sync(^{
+	host_main_async(^{
 		host_launch_gate_cancel(&launch_gate, HOST_LAUNCH_OPEN | HOST_LAUNCH_PARK);
 		launch_enter_waiting = NO;
 	});
@@ -574,7 +579,7 @@ void host_theater_launch_settled(void)
 		if (run & HOST_LAUNCH_OPEN)
 			space_open(entering);
 		/* a park waits for the space it makes room for */
-		if ((run & HOST_LAUNCH_PARK) && layer_renderer)
+		if ((run & HOST_LAUNCH_PARK) && atomic_load(&renderer_open))
 			window_park();
 	});
 }
@@ -591,8 +596,10 @@ void host_theater_chord(int held)
 {
 	if (!host_stereo_chord_step(&chord, held, CACurrentMediaTime()))
 		return;
-	host_logf(HOST_LOG_INFO, "theater: Back and Start held: %s", layer_renderer ? "leaving VR" : "entering VR");
-	if (layer_renderer)
+	int open = atomic_load(&renderer_open);
+
+	host_logf(HOST_LOG_INFO, "theater: Back and Start held: %s", open ? "leaving VR" : "entering VR");
+	if (open)
 		host_theater_close();
 	else
 		host_theater_enter();
@@ -601,7 +608,7 @@ void host_theater_chord(int held)
 /* debug.test_theater_reopen (host_sdl.c) */
 void host_theater_test_toggle(void)
 {
-	if (layer_renderer)
+	if (atomic_load(&renderer_open))
 	{
 		host_logf(HOST_LOG_INFO, "debug.test_theater_reopen: leaving VR as the Digital Crown would");
 		host_theater_close();
@@ -657,9 +664,10 @@ void host_theater_attach(void *renderer)
 	}
 #endif
 	layer_renderer = (__bridge cp_layer_renderer_t)renderer;
+	atomic_store(&renderer_open, renderer != NULL);
 	runtime_quality = -1.0f;
 	screen_placed = NO;
-	space_opening = NO;
+	atomic_store(&space_opening, 0);
 	enter_ornament_shown(NO);
 	/* (hides the window too, once it goes ahead) */
 	window_park();
@@ -751,6 +759,7 @@ int host_theater_active(void)
 		(presenter_prepare.h), which is safe only while that holds. So the layer goes here, before any reattach,
 		and must stay ordered before that worker can run. */
 		layer_renderer = nil;
+		atomic_store(&renderer_open, 0);
 		window_hidden(NO);
 		/* nothing tracks the room in the window: stop ARKit until the space
 		opens again (host_theater_attach starts it) */
