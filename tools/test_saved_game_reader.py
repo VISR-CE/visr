@@ -43,10 +43,9 @@ typedef void *HANDLE;
 #define csprintf(buffer, ...) (snprintf(buffer, sizeof(buffer), __VA_ARGS__), buffer)
 #define _error_silent 2
 static char temporary[256], saved_game_path[1024];
-static int deletes;
+
 static void error(int priority, const char *format, ...) { (void)priority; (void)format; }
 static void sound_idle(void) { }
-static void delete_persistent_storage(void) { deletes++; }
 static unsigned GetLastError(void) { return 0; }
 /* the profile's saved game, as the game opens it to resume */
 static HANDLE game_state_open_persistent_storage(char *path)
@@ -128,7 +127,7 @@ int main(int argc, char **argv)
 	/* and the reader does tell a damaged file: one byte changed far from the header */
 	file = fopen(saved_game_path, "r+b");
 	assert(file && fseek(file, IMAGE_SIZE / 2, SEEK_SET) == 0 && fputc(first[IMAGE_SIZE / 2] ^ 1, file) != EOF && fclose(file) == 0);
-	assert(!reads("a30", &corrupted) && corrupted && !deletes);
+	assert(!reads("a30", &corrupted) && corrupted);
 	free(first); free(second);
 	puts("the game reads what the writer wrote");
 	return 0;

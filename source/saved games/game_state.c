@@ -1046,13 +1046,15 @@ void game_state_try_and_load_from_persistent_storage(
 	void)
 {
 	struct game_state_header header;
+	boolean corrupted;
+	boolean read = game_state_read_header_from_persistent_storage(
+		&header,
+		&header.checksum,
+		sizeof(header),
+		GAME_STATE_SIZE,
+		&corrupted);
 
-	if (game_state_read_header_from_persistent_storage(
-			&header,
-			&header.checksum,
-			sizeof(header),
-			GAME_STATE_SIZE,
-			NULL)
+	if (read
 		&& game_state_header_valid(&header, FALSE)
 		&& (main_get_difficulty() == header.difficulty ||
 			(error(_error_silent, "the saved game is not taken: it is of difficulty %d, this game of %d",
@@ -1067,6 +1069,11 @@ void game_state_try_and_load_from_persistent_storage(
 		game_state_call_after_load_procs();
 		game_state_save();
 	}
+	/* port: one no game of this build can load (another build's, or damaged)
+	is not lost to the first checkpoint. One this build could load, of another
+	level, difficulty or number of players, is the player's to replace. */
+	else if (corrupted || (read && header.allocation_size_checksum != game_state_globals.allocation_size_checksum))
+		game_state_set_persistent_storage_aside(corrupted);
 
 	return;
 }
