@@ -18,6 +18,7 @@ Xbox memory window uses. Also the process start-up the Windows build needs.
 #include "pthread.h"
 #include "sched.h"
 #include "sys/mman.h"
+#include "sys/resource.h"
 #include "time.h"
 #include "unistd.h"
 
@@ -105,32 +106,104 @@ static DWORD WINAPI thread_main(LPVOID parameter)
 	return 0;
 }
 
+/* the handles of the threads that can still be joined or detached: an
+identifier stays its thread's while the handle is open */
+struct joinable_thread
+{
+	struct joinable_thread *next;
+	HANDLE handle;
+	DWORD identifier;
+};
+
+static SRWLOCK joinable_lock = SRWLOCK_INIT;
+static struct joinable_thread *joinable_threads;
+
+/* removes a thread from the list and returns its handle, or NULL */
+static HANDLE joinable_take(pthread_t thread)
+{
+	struct joinable_thread **link;
+	HANDLE handle = NULL;
+
+	AcquireSRWLockExclusive(&joinable_lock);
+	for (link = &joinable_threads; *link; link = &(*link)->next)
+	{
+		if ((*link)->identifier == thread)
+		{
+			struct joinable_thread *found = *link;
+
+			handle = found->handle;
+			*link = found->next;
+			free(found);
+			break;
+		}
+	}
+	ReleaseSRWLockExclusive(&joinable_lock);
+	return handle;
+}
+
 int pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*start)(void *), void *argument)
 {
 	struct thread_start *parameter = malloc(sizeof(*parameter));
+	struct joinable_thread *joinable = malloc(sizeof(*joinable));
 	DWORD identifier;
 	HANDLE handle;
 
-	if (!parameter)
+	if (!parameter || !joinable)
+	{
+		free(parameter);
+		free(joinable);
 		return EAGAIN;
+	}
 	parameter->start = start;
 	parameter->argument = argument;
+	/* suspended until it is listed, so that it can detach itself */
 	handle = CreateThread(NULL, attributes ? attributes->stack_size : 0, thread_main, parameter,
-		STACK_SIZE_PARAM_IS_A_RESERVATION, &identifier);
+		STACK_SIZE_PARAM_IS_A_RESERVATION | CREATE_SUSPENDED, &identifier);
 	if (!handle)
 	{
 		free(parameter);
+		free(joinable);
 		return EAGAIN;
 	}
-	/* nothing joins threads: the handle is not needed */
-	CloseHandle(handle);
 	*thread = identifier;
+	if (attributes && attributes->detached == PTHREAD_CREATE_DETACHED)
+	{
+		free(joinable);
+		ResumeThread(handle);
+		CloseHandle(handle);
+		return 0;
+	}
+	joinable->handle = handle;
+	joinable->identifier = identifier;
+	AcquireSRWLockExclusive(&joinable_lock);
+	joinable->next = joinable_threads;
+	joinable_threads = joinable;
+	ReleaseSRWLockExclusive(&joinable_lock);
+	ResumeThread(handle);
 	return 0;
 }
 
 int pthread_detach(pthread_t thread)
 {
-	(void)thread;
+	HANDLE handle = joinable_take(thread);
+
+	if (!handle)
+		return ESRCH;
+	CloseHandle(handle);
+	return 0;
+}
+
+int pthread_join(pthread_t thread, void **result)
+{
+	HANDLE handle;
+
+	if (result)
+		return EINVAL;
+	handle = joinable_take(thread);
+	if (!handle)
+		return ESRCH;
+	WaitForSingleObject(handle, INFINITE);
+	CloseHandle(handle);
 	return 0;
 }
 
@@ -369,6 +442,21 @@ int clock_nanosleep(clockid_t clock, int flags, const struct timespec *time, str
 		else
 			SwitchToThread();
 	}
+}
+
+int setpriority(int which, int who, int priority)
+{
+	if (which != PRIO_PROCESS || who != 0)
+	{
+		errno = EINVAL;
+		return -1;
+	}
+	if (!SetThreadPriority(GetCurrentThread(), priority > 0 ? THREAD_PRIORITY_BELOW_NORMAL : THREAD_PRIORITY_NORMAL))
+	{
+		errno = EPERM;
+		return -1;
+	}
+	return 0;
 }
 
 int sched_yield(void)
