@@ -253,6 +253,31 @@ short map_share_name_base_length(
 	return map_share_name_hashed(name) ? (short)(length - MAP_SHARE_NAME_DIGITS - 1) : length;
 }
 
+boolean map_share_name_receivable(
+	char const *name)
+{
+	char base[MAP_SHARE_PATH_SIZE];
+
+	if (csstrlen(name) >= sizeof(base) || !map_share_name_safe(name))
+		return FALSE;
+	csstrcpy(base, name);
+	/* (and as it would be without its hash, or hashes: naming_finish) */
+	while (map_share_policy_name_of(base, (uint32_t)csstrlen(base)) != _map_share_policy_name_resource_map)
+	{
+		if (!map_share_name_hashed(base))
+			return TRUE;
+		base[map_share_name_base_length(base)] = 0;
+	}
+	return FALSE;
+}
+
+boolean map_share_name_free(
+	char const *name)
+{
+	return map_share_name_safe(name) &&
+		map_share_policy_name_of(name, (uint32_t)csstrlen(name)) == _map_share_policy_name_free;
+}
+
 void map_share_hash_digits(
 	byte const *hash,
 	char *digits)
@@ -1153,6 +1178,9 @@ static void naming_finish(
 		return;
 	csmemcpy(base, naming->name, base_length);
 	base[base_length] = 0;
+	/* (the game's own names stay the game's: it is found by the name it has) */
+	if (!map_share_name_free(base))
+		return;
 	if (!rename_beside(naming->folder, naming->name, base, ".map"))
 	{
 		error(_error_silent, "map sharing: '%s' was not renamed %s.map (that file exists, or this one is in use)",

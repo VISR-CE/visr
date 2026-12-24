@@ -1560,8 +1560,11 @@ boolean map_share_download_begin(
 	/* (the map of the host's version, which the offer's hash is checked
 	against, a file of custom_maps alone, whatever the host's level name
 	holds; a map this machine has of another version is not replaced) */
-	if (!wanted || !map_share_name_safe(name) || (TEST_FLAG(wanted, _map_share_file_map) && !version))
+	if (!wanted || !map_share_name_safe(name) ||
+		(TEST_FLAG(wanted, _map_share_file_map) && (!version || !map_share_name_receivable(name))))
+	{
 		return FALSE;
+	}
 	{
 		static long serial;
 
@@ -1697,12 +1700,13 @@ static void download_offered(
 			return;
 		}
 		offered |= (byte)FLAG(file->kind);
-		/* (the map by its own name, or beside another version of it, by the
-		name and its hash's first digits) */
+		/* (the map by its own name, or beside another version of it, or if
+		that name is one of the game's own maps', by the name and its hash's
+		first digits) */
 		if (file->kind == _map_share_file_map)
 		{
 			snprintf(file->final_path, sizeof(file->final_path), "%s%s.map", CUSTOM_EDITION_MAP_DIRECTORY, name);
-			if (GetFileAttributesA(file->final_path) != (unsigned long)-1)
+			if (!map_share_name_free(name) || GetFileAttributesA(file->final_path) != (unsigned long)-1)
 			{
 				snprintf(file->final_path, sizeof(file->final_path), "%s%s_%s.map", CUSTOM_EDITION_MAP_DIRECTORY, name,
 					digits);

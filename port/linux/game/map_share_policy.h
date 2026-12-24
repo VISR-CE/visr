@@ -63,7 +63,26 @@ enum map_share_policy_verdict
 	NUMBER_OF_MAP_SHARE_POLICY_VERDICTS
 };
 
+/* what a map file of a name would be to the loader */
+enum map_share_policy_name
+{
+	/* a map of its own */
+	_map_share_policy_name_free,
+	/* one of the game's own maps (port/runtime/stock_maps.h) */
+	_map_share_policy_name_stock_map,
+	/* one of Custom Edition's resource maps */
+	_map_share_policy_name_resource_map,
+};
+
 /* ---------- prototypes */
+
+/* What `length` characters of a file name without its extension are the name
+of, in any case, dots and spaces at its end aside (a file system may drop
+them): the one rule for which names are the game's own, not a received
+map's. */
+enum map_share_policy_name map_share_policy_name_of(
+	char const *name,
+	uint32_t length);
 
 /* What a file is, for sending it: `kind` is 0 for a map, else the resource
 map type it is sent as (enum resource_map_type, as map_share.h numbers
