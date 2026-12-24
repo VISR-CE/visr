@@ -49,6 +49,7 @@ Called from the main loop every frame (main.c).
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_server_manager.h"
+#include "networking/network_server_manager_internal.h"
 #include "networking/network_server_message_handler.h"
 #include "networking/network_game_manager.h"
 #include "game/game.h"

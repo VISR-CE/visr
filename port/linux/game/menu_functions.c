@@ -47,6 +47,7 @@ their handlers open opens.
 */
 
 #include "cseries.h"
+#include "cseries_windows.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/player_ui.h"
@@ -83,6 +84,7 @@ their handlers open opens.
 #include "text_filter.h"
 /* (internet play's server browser: the platform layer's) */
 #include "../src/p2p.h"
+#include "../src/port_config.h"
 #include "../src/port_graphics_modes.h"
 #include "../src/halo_host_flags.h"
 #include "../src/halo_internet.h"
@@ -111,6 +113,9 @@ void host_sdl_send_log_status(char *buffer, unsigned int size);
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* (string.h hides it from ISO C, as the game is compiled) */
+char *strtok_r(char *string, char const *delimiters, char **rest);
 #include <xtl.h>
 #include "menu_geometry.h"
 #include "menu_filters.h"
@@ -169,7 +174,6 @@ boolean ui_widget_port_saved_game(char const **map_name, short *level, short *di
 char const *ui_widget_event_handler_function_name(long function_index);
 short main_get_solo_level_from_name(char const *name);
 boolean player_name_clean(wchar_t *name, long count);
-short players_port_local_player_count(void);
 
 boolean pc_menu_event_function_invoke(struct widget_instance *widget, struct event_record *event,
 	long function_index, boolean *widget_deleted);

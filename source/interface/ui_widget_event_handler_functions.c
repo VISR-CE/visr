@@ -913,6 +913,7 @@ symbols in this file:
 #include "bungie_net/network/transport_endpoint_winsock.h"
 #include "cseries/errors.h"
 #include "game/game_engine.h"
+#include "game/game_engine_playlist.h"
 #include "game/players.h"
 #include "interface/marketing_and_strategic_business_development.h"
 #include "interface/player_ui.h"
@@ -920,6 +921,8 @@ symbols in this file:
 #include "tag_files/tag_files.h" /* port: option_list_row_spinner */
 #include "main/console.h"
 #include "main/main.h"
+#include "interface/virtual_keyboard.h"
+#include "networking/network_client_manager.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_messages.h"
@@ -927,6 +930,7 @@ symbols in this file:
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "saved games/game_state.h"
 #include "saved games/player_profile.h"
+#include "saved games/playlist_profile.h"
 #include "interface/ui_widget_definitions.h"
 #include "custom_edition_maps.h" /* port: port/linux/game/custom_edition_maps.c */
 #include "saved games/saved_game_files.h"
@@ -994,11 +998,6 @@ struct network_game_join_descriptor
 	byte token[0x12];
 };
 
-struct game_variant_data
-{
-	byte data[0x68];
-};
-
 #pragma pack(push, 2)
 struct event_handler_globals
 {
@@ -1030,62 +1029,11 @@ void game_engine_playlist_next(
 	long,
 	long,
 	long);
-void playlist_profile_delete(
-	long profile_index);
-void virtual_keyboard_set_controller_context(short controller_index);
-boolean virtual_keyboard_launch(
-	void *text,
-	long maximum_length,
-	long keyboard_type);
-void *network_game_client_get_game(
-	void *client);
-short network_game_client_get_machine_index(
-	void *client);
-boolean network_game_client_request_start_time_change(
-	void *client,
-	boolean start);
-boolean network_game_client_request_remove_player(
-	void *client,
-	void *player);
-boolean network_game_client_initiate_join_game(
-	void *client,
-	void *server,
-	struct network_game_join_descriptor *join_descriptor,
-	struct transport_address *address);
-/* port: network_client_manager.c's too. A boolean is a byte, so a call without
-its declaration would read the rest of an int's register with it */
-boolean network_game_client_can_initiate_join(
-	void *client,
-	void *game);
-void network_game_client_leave_tunnel_host(
-	void *client);
-void network_game_client_reset(
-	void *client,
-	boolean teardown_connection);
-/* network_client_manager.c's: whether the host's network version is this
-machine's (else the player is told, and it is not joined) */
-boolean network_game_client_advertised_game_compatible(
-	void *client,
-	void const *game,
-	boolean tell);
-boolean network_game_client_update_local_player_data(
-	void *client,
-	struct network_player *player);
-boolean network_game_client_add_player(
-	void *client,
-	short controller_index);
-void playlist_profiles_enumerate_available_to_local_player_index(
-	short local_player_index,
-	long *profile_count,
-	long *profile_indices);
 extern byte cached_variant_profile[0x144];
 static boolean new_campaign_chosen(
 	struct widget_instance *widget,
 	struct event_record *event,
 	boolean *widget_deleted);
-short network_game_client_get_state(
-	void *client,
-	short *state);
 static boolean network_game_start_new_server(
 	struct widget_instance *widget,
 	struct event_record *event,
@@ -1093,11 +1041,6 @@ static boolean network_game_start_new_server(
 
 extern byte cached_player_profile[0x9C];
 
-long playlist_profile_new(
-	short local_player_index,
-	wchar_t *name);
-struct game_variant_data *build_game_variant_slayer(
-	struct game_variant_data *variant);
 
 typedef boolean (*ui_widget_event_handler_function)(
 	struct widget_instance *,
@@ -1883,8 +1826,8 @@ static boolean create_and_begin_editing_new_gametype_profile(
 	boolean result;
 	long profile_index;
 	wchar_t name[128];
-	struct game_variant_data source_variant;
-	struct game_variant_data variant;
+	struct game_variant source_variant;
+	struct game_variant variant;
 	char directory_path[256];
 	byte *profile;
 
@@ -1907,7 +1850,7 @@ static boolean create_and_begin_editing_new_gametype_profile(
 				*(short *)(profile + 0x64) = 0;
 				ustrncpy((wchar_t *)profile, name, 11);
 				*(short *)(profile + 0x16) = 0;
-				result = virtual_keyboard_launch(profile, 24, 9);
+				result = virtual_keyboard_launch((wchar_t *)profile, 24, 9);
 			}
 			else
 			{
@@ -1966,7 +1909,7 @@ static boolean network_game_join_game_from_server_list(
 
 						/* (a host of another network version: the player is told
 						which is the newer, and stays in the list) */
-						if (!network_game_client_advertised_game_compatible(global_network_game_client_get(), server, TRUE))
+						if (!network_game_client_advertised_game_compatible(global_network_game_client_get(), (struct network_advertised_game *)server, TRUE))
 							return FALSE;
 						/* port: a second press while a join is under way is ignored */
 						if (!network_game_client_can_initiate_join(global_network_game_client_get(), server))
@@ -1976,7 +1919,8 @@ static boolean network_game_join_game_from_server_list(
 						{
 							join_descriptor.unknown02 = (short)zero;
 							network_game_generate_join_game_token(join_descriptor.token);
-							if (network_game_client_initiate_join_game(global_network_game_client_get(), server, &join_descriptor, &address))
+							if (network_game_client_initiate_join_game(global_network_game_client_get(),
+									(struct network_advertised_game *)server, (struct network_join_parameters *)&join_descriptor, &address))
 							{
 								topmost_parent = widget_instance_get_topmost_parent(widget);
 								if (widget->parent)
@@ -2463,7 +2407,7 @@ static boolean playlist_profile_change_name(
 
 	if (profile)
 	{
-		if (!virtual_keyboard_launch(profile, 24, 9))
+		if (!virtual_keyboard_launch((wchar_t *)profile, 24, 9))
 			error(2, "failed to invoke virtual keyboard on profile name");
 	}
 	else
@@ -3440,7 +3384,7 @@ static boolean multiplayer_profiles_list_initialize(
 		long profile_count;
 
 		profile_count = 100;
-		playlist_profiles_enumerate_available_to_local_player_index(0, &profile_count, profile_indices);
+		playlist_profiles_enumerate_available_to_local_player_index(0, (word *)&profile_count, profile_indices);
 		if ((word)profile_count < 3)
 		{
 			long *profile_index_pointer;
@@ -6164,7 +6108,7 @@ static boolean ui_widget_port_join_at_port(
 		return FALSE;
 	}
 	if (*(short *)(server + 0xDE) != 0 ||
-		!network_game_client_advertised_game_compatible(global_network_game_client_get(), server, TRUE))
+		!network_game_client_advertised_game_compatible(global_network_game_client_get(), (struct network_advertised_game *)server, TRUE))
 	{
 		return FALSE;
 	}
@@ -6184,7 +6128,8 @@ static boolean ui_widget_port_join_at_port(
 	}
 	join_descriptor.unknown02 = 0;
 	network_game_generate_join_game_token(join_descriptor.token);
-	if (!network_game_client_initiate_join_game(global_network_game_client_get(), server, &join_descriptor, &address))
+	if (!network_game_client_initiate_join_game(global_network_game_client_get(),
+			(struct network_advertised_game *)server, (struct network_join_parameters *)&join_descriptor, &address))
 	{
 		network_game_abort();
 		error(2, "failed to initiate join game procedures");

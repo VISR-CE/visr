@@ -14,7 +14,6 @@
 
 int config_boolean(char const *name);
 char const *config_string(char const *name);
-short players_port_local_player_count(void);
 int input_replay_suite_suspended(void);
 int network_test_suite_network_players(void);
 int network_test_suite_map_matches(const char *map);

@@ -65,6 +65,7 @@ symbols in this file:
 #include "math/real_math.h"
 #include "main/main.h"
 #include "scenario/scenario.h"
+#include <ctype.h>
 
 /* ---------- constants */
 

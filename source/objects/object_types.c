@@ -131,6 +131,7 @@ symbols in this file:
 #include "devices/device_light_fixtures.h"
 #include "devices/devices.h"
 #include "editor/editor_stubs.h"
+#include "game/game_engine.h"
 #include "items/garbage.h"
 #include "items/items.h"
 #include "items/projectiles.h"

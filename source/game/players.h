@@ -345,6 +345,14 @@ void player_control_permanent_impulse(
 
 /* ---------- prototypes/PLAYERS.C */
 
+void player_delete(
+	long player_index);
+short players_port_local_player_count(
+	void);
+boolean player_handle_powerup(
+	long player_index,
+	short powerup_type,
+	short duration);
 void players_initialize(
 	void);
 void players_initialize_for_new_map(

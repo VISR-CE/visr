@@ -294,6 +294,20 @@ struct tiff {
 
 #include "tiffio.h"
 
+/* port: the game's and the platform's functions the library calls; its files called them undeclared, or each
+declared them for itself. They are declared here because cseries.h has a type `tag`, the name of the library's
+parameters, and the port's io.h renames _close and _write */
+extern	void *csmemcpy(void *destination, const void *source, unsigned long size);
+extern	void *csmemset(void *buffer, long c, unsigned long size);
+extern	char *csstrcpy(char *destination, const char *source);
+extern	unsigned long csstrlen(const char *s1);
+extern	void *debug_malloc(unsigned int size, unsigned char clear, const char *file, long line);
+extern	void debug_free(void *pointer, const char *file, long line);
+extern	void *debug_realloc(void *pointer, unsigned int size, const char *file, long line);
+extern	int _close(int handle);
+extern	int _write(int handle, const void *buffer, unsigned int count);
+extern	void bcopy(const void *source, void *destination, size_t size);
+
 /* NB: the u_int casts are to silence certain ANSI-C compilers */
 #ifdef howmany
 #undef howmany
@@ -317,6 +331,12 @@ extern	int TIFFNoTileEncode(TIFF*, u_char*, int, u_int);
 extern	int TIFFNoRowDecode(TIFF*, u_char*, int, u_int);
 extern	int TIFFNoStripDecode(TIFF*, u_char*, int, u_int);
 extern	int TIFFNoTileDecode(TIFF*, u_char*, int, u_int);
+/* port: the library's own functions that its files called undeclared, or each declared for themselves */
+extern	int TIFFDefaultDirectory(TIFF*);
+extern	int TIFFFlushData1(TIFF*);
+extern	int TIFFFreeDirectory(TIFF*);
+extern	int TIFFInitCCITTFax3(TIFF*);
+extern	int TIFFSetCompressionScheme(TIFF*, int);
 #if defined(__cplusplus)
 }
 #endif

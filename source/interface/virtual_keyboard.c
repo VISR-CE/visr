@@ -92,6 +92,7 @@ symbols in this file:
 #include "rasterizer/rasterizer.h"
 #include "saved games/saved_game_files.h"
 #include "tag_files/tag_groups.h"
+#include "tag_files/tag_files.h"
 #include "text/draw_string.h"
 #include "text/font_group.h"
 #include "text/text_group.h"

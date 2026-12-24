@@ -39,11 +39,9 @@ static char data_002b7f88[] = "$Header: /usr/people/sam/tiff/libtiff/RCS/tif_dir
  */
 #pragma warning(disable: 4047)
 #pragma warning(disable: 4716)
-#line 40
+#line 42
 #include "tiffioP.h"
 #include "prototypes.h"
-
-void debug_free(void *pointer, const char *file, long line);
 
 #undef SeekOK
 #define SeekOK(fd, off) (lseek(fd, (long)off, L_SET) == (long)off)

@@ -34,13 +34,6 @@ static char data_002dae60[] = "$Header: /usr/people/sam/tiff/libtiff/RCS/tif_ope
 
 #define write _write
 
-#if USE_PROTOTYPES
-extern int TIFFDefaultDirectory(
-	TIFF *tif);
-#else
-extern int TIFFDefaultDirectory();
-#endif
-
 static long typemask[13] = {
 	0,		/* TIFF_NOTYPE */
 	0x000000ff,	/* TIFF_BYTE */

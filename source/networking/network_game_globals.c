@@ -99,6 +99,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "cseries/cseries.h"
+#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "bungie_net/common/message_header.h"
 #include "bungie_net/network/transport.h"

@@ -58,6 +58,7 @@ machine (their datum identifiers need not be).
 #include "devices/devices.h"
 #include "models/model_animation_definitions.h"
 #include "game/game.h"
+#include "interface/ui_widget.h"
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "game/game_engine.h"

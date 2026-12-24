@@ -48,6 +48,7 @@ symbols in this file:
 #include "bungie_net/network/transport_endpoint.h"
 #include "hs/hs.h"
 #include "networking/telnet_console.h"
+#include <ctype.h>
 #include "console_config.h" /* port: the console's visr_* commands, development builds only */
 
 /* ---------- constants */

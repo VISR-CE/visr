@@ -60,6 +60,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "cseries.h"
+#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "render.h"
 #include "render_cameras_internal.h"

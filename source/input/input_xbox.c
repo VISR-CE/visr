@@ -101,6 +101,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "cseries/cseries.h"
+#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
 #ifndef _X86_

@@ -33,8 +33,6 @@ static char rcsid[] = "$Header: /usr/people/sam/tiff/libtiff/RCS/tif_next.c,v 1.
  */
 #include "tiffioP.h"
 
-extern void *csmemcpy(void *destination, const void *source, unsigned long size);
-
 #if USE_PROTOTYPES
 static	int NeXTDecode(TIFF *, u_char *, int, u_int);
 #else

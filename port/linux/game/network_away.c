@@ -15,6 +15,7 @@ local player's screen (hud_print_message). A joiner sees its host's.
 /* ---------- headers */
 
 #include "cseries.h"
+#include "cseries_windows.h"
 #include "main/main.h"
 #include "game/game.h"
 #include "game/players.h"

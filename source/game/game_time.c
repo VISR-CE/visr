@@ -71,6 +71,7 @@ symbols in this file:
 #include "real_math.h"
 #include "game.h"
 #include "player_queues_new.h"
+#include "interface/ui_widget.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_server_manager.h"
