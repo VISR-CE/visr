@@ -6,6 +6,7 @@
 #include "host_macos.h"
 #else
 #import <UIKit/UIKit.h>
+#include "host_scene_role.h"
 #endif
 #import <Metal/Metal.h>
 #include "ios_host.h"
@@ -274,7 +275,7 @@ int host_game_scene_state(void) {
     BOOL parked=NO;
 #endif
     for(UIScene *scene in UIApplication.sharedApplication.connectedScenes){
-        if(parked?![scene.session.role hasSuffix:@"ImmersiveSpaceApplication"]:!scene_is_the_games(scene))continue;
+        if(parked?!scene_is_space(scene):!scene_is_the_games(scene))continue;
         enum host_lifecycle_scene state=
             scene.activationState==UISceneActivationStateForegroundActive?HOST_LIFECYCLE_SCENE_ACTIVE:
             scene.activationState==UISceneActivationStateForegroundInactive?HOST_LIFECYCLE_SCENE_INACTIVE:
@@ -588,8 +589,7 @@ int main(int argc,char **argv) {
                 /* an extra window scene closing (close_extra_window_scenes), or
                 theater mode's space, isn't the game's window closing */
                 /* nor is the game's window put away while VR is open (host_theater.m) */
-                if(host_theater_window_parked() && ![((UIScene *)notification.object).session.role
-                    hasSuffix:@"ImmersiveSpaceApplication"]){
+                if(host_theater_window_parked() && !scene_is_space(notification.object)){
                     host_logf(HOST_LOG_INFO,"the game's window scene closed while VR is open; the window is kept");
                     return;
                 }

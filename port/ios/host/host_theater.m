@@ -17,6 +17,7 @@ to read the eyes' poses and presents it full view. */
 #include <SDL3/SDL.h>
 #include "host_config.h"
 #include "host_theater.h"
+#include "host_scene_role.h"
 #include "host_launch_gate.h"
 #include "host_foveation_scale.h"
 #include "host_stereo.h"
@@ -470,7 +471,7 @@ static void window_unpark(void)
 					UIScene *scene = notification.object;
 
 					if (window_restoring && [scene isKindOfClass:UIWindowScene.class] &&
-						![scene.session.role hasSuffix:@"ImmersiveSpaceApplication"])
+						!scene_is_space(scene))
 						window_adopt((UIWindowScene *)scene);
 				}];
 		host_logf(HOST_LOG_INFO, "theater: asking for a window scene for the game's window");
@@ -517,15 +518,6 @@ void host_theater_open_failed(void)
 	space_opening = NO;
 	host_stereo_set_entered(0);
 	enter_ornament_shown(YES);
-}
-
-/* the immersive space's scene: its session's role is the Compositor's
-immersive space role (CPSceneSessionRoleImmersiveSpaceApplication on
-visionOS 26; UIKit's on others). Every hosted scene's delegate is SwiftUI's
-own, so the role is what tells them apart */
-static BOOL scene_is_space(UIScene *scene)
-{
-	return [scene.session.role hasSuffix:@"ImmersiveSpaceApplication"];
 }
 
 static void scenes_close(BOOL (*which)(UIScene *), const char *what)

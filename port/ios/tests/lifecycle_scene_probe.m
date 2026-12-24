@@ -78,6 +78,7 @@ void host_logf(int level, const char *format, ...) {
 
 static UIWindowScene *window_scene;   /* the scene of the game's window now */
 static UIWindowScene *game_window_scene(void) { return window_scene; }
+#include "host_scene_role.h"
 #include "lifecycle_scene_extract.inc"
 #include "host_lifecycle.m"
 

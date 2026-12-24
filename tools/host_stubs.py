@@ -38,7 +38,7 @@ OUTPUT = ROOT / 'port/ios/tests/host_stubs.c'
 # Headers that need UIKit (not present for the macOS probes) are not covered, nor gpu_side_imports.h, which
 # holds the guest imports' definitions for host_gpu_dispatch.c and a probe to include, not declarations, nor
 # host_gamepad_merge.h, which declares no host function (only static inline helpers over SDL's gamepads).
-SKIP_HEADERS = {'host_orientation.h', 'host_upscale_tick.h', 'gpu_side_imports.h', 'host_gamepad_merge.h'}
+SKIP_HEADERS = {'host_orientation.h', 'host_scene_role.h', 'host_upscale_tick.h', 'gpu_side_imports.h', 'host_gamepad_merge.h'}
 
 # host_stubs.c in three parts, by what the header needs (measured by compiling each alone): Objective-C headers
 # inside #ifdef __OBJC__, Apple C headers inside #ifdef __APPLE__, portable headers unguarded, so the file compiled
