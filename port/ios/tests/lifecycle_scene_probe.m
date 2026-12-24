@@ -1,7 +1,10 @@
 /* host_lifecycle.m itself, with host_main.m's scene lookup, driven by scenes and notifications as UIKit posts them.
 Bug class: the hold followed a pair of notifications filtered by scene identity, so one naming another scene object, or
 arriving while the game's window had no scene, left the game held on screen for good with its audio paused. The game
-thread here really waits in host_lifecycle_hold. The opposite error is checked too: no other scene wakes the game. */
+thread here really waits in host_lifecycle_hold. The opposite error is checked too: no other scene wakes the game.
+Arguments: "main" for a game on the main thread (Vision Pro's only way: the hold pumps the run loop, and all that can end
+it must run in there), then "launch-background", "launch-missing" or "launch-unattached" for what install finds; one run
+of the program each, since install happens once. */
 #import <UIKit/UIKit.h>
 #include "host_config.h"
 #include "host_game_thread.h"
@@ -13,6 +16,7 @@ thread here really waits in host_lifecycle_hold. The opposite error is checked t
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdatomic.h>
+#include <string.h>
 
 @implementation UISceneSession
 @end
@@ -52,15 +56,16 @@ static int tasks_open;
 @implementation SDLUIKitSceneDelegate
 @end
 
-static int audio_paused, rumble_held, revived, warnings;
+static int audio_paused, rumble_held, revived, warnings, logged;
 /* fake: the state a hold leaves the game's audio in, for the checks */
 void host_sdl_audio_pause(int paused) { audio_paused = paused; }
 /* fake: the same for rumble */
 void host_spatial_rumble_hold(int hold) { rumble_held = hold; }
 /* fake: counts the looks for sockets taken back */
 int host_socket_revive(int force) { (void)force; revived++; return 0; }
-/* fake: the game has its own thread */
-int host_game_thread_enabled(void) { return 1; }
+static int threaded = 1;
+/* fake: whether the game has its own thread, per run */
+int host_game_thread_enabled(void) { return threaded; }
 /* fake: the real answer */
 int host_on_main_thread(void) { return pthread_main_np(); }
 /* fake: every setting reads its fallback */
@@ -68,6 +73,7 @@ int host_config_boolean(const char *key, int fallback) { (void)key; return fallb
 /* fake: prints the log and counts the warnings for the checks */
 void host_logf(int level, const char *format, ...) {
     va_list arguments;
+    logged++;
     if (level == HOST_LOG_WARN) warnings++;
     va_start(arguments, format);
     printf("    ");
@@ -133,16 +139,130 @@ static void background(UIWindowScene *scene) {
     post(UISceneDidEnterBackgroundNotification, scene);
 }
 
-int main(void) {
+static void after(double seconds, void (^act)(void)) {
+    [NSRunLoop.mainRunLoop addTimer:[NSTimer timerWithTimeInterval:seconds repeats:NO
+        block:^(NSTimer *timer) { (void)timer; act(); }] forMode:NSRunLoopCommonModes];
+}
+/* The next frame's hold on the main thread, which must end between the two times. Whatever changes meanwhile was set up
+with after(), and runs in the hold's own pump. Returns 0 (and frees the game) when the hold is still on at the later. */
+static int main_hold_ends(double earliest, double latest) {
+    __block int gave_up = 0;
+    NSDate *began = [NSDate date];
+    NSTimer *limit = [NSTimer timerWithTimeInterval:latest repeats:NO block:^(NSTimer *timer) {
+        (void)timer;
+        gave_up = 1;
+        atomic_store(&backgrounded, 0);
+    }];
+    CHECK(audio_paused && rumble_held && tasks_open == 1 && host_lifecycle_in_background());
+    [NSRunLoop.mainRunLoop addTimer:limit forMode:NSRunLoopCommonModes];
+    host_lifecycle_hold(NULL);
+    [limit invalidate];
+    double held = -began.timeIntervalSinceNow;
+    printf("    held %.2f s%s\n", held, gave_up ? ", STILL HELD" : "");
+    return !gave_up && held >= earliest && !audio_paused && !rumble_held && !tasks_open;
+}
+
+/* The game on the main thread. In each case the last thing that happens is a change of state no notification tells of,
+so only the recheck timer, firing inside the hold's pump, can end the hold. */
+static void main_thread_cases(UIWindowScene *game_scene, UIWindowScene *second, id sdl) {
+    printf("main thread: the foreground notification names another scene\n");
+    background(game_scene);
+    after(0.7, ^{
+        post(UISceneWillEnterForegroundNotification, second);
+        post(UISceneDidActivateNotification, second);
+    });
+    after(0.8, ^{ game_scene.activationState = UISceneActivationStateForegroundActive; });
+    CHECK(main_hold_ends(0.8, 3));
+
+    printf("main thread: the window has no scene at the foreground, and a new one later\n");
+    background(game_scene);
+    after(0.6, ^{
+        window_scene = nil;
+        UIApplication.sharedApplication.connectedScenes = [NSSet setWithObject:second];
+        post(UISceneWillEnterForegroundNotification, second);
+        post(UIApplicationDidBecomeActiveNotification, nil);
+    });
+    after(1.3, ^{
+        UIWindowScene *made = scene_make(@"UIWindowSceneSessionRoleApplication", sdl);
+        UIApplication.sharedApplication.connectedScenes = [NSSet setWithObjects:made, second, nil];
+        window_scene = made;
+    });
+    CHECK(main_hold_ends(1.3, 4));
+}
+
+/* The game's scene is in the background before anything listens: held from the first frame, until its state alone says
+it is back. */
+static void launch_background(UIWindowScene *game_scene) {
+    printf("launch: the game's scene is in the background\n");
+    game_scene.activationState = UISceneActivationStateBackground;
+    host_lifecycle_install();
+    if (!threaded) {
+        after(0.8, ^{ game_scene.activationState = UISceneActivationStateForegroundActive; });
+        CHECK(main_hold_ends(0.8, 3));
+        return;
+    }
+    pthread_t thread;
+    pthread_create(&thread, NULL, game, NULL);
+    check_held();
+    run_for(0.7);
+    check_held();
+    game_scene.activationState = UISceneActivationStateForegroundActive;
+    run_for(0.7);
+    check_playing();
+    atomic_store(&stopping, 1);
+    atomic_store(&backgrounded, 0);   /* (so a failure ends too) */
+    pthread_join(thread, NULL);
+}
+
+/* No scene, or one not attached yet, is evidence of nothing: install and what follows do nothing, up to and including
+the scene's normal arrival. */
+static void launch_unknown(UIWindowScene *game_scene, UIWindowScene *second, int missing) {
+    printf("launch: the game's scene is %s\n", missing ? "missing" : "not attached");
+    game_scene.activationState = UISceneActivationStateUnattached;
+    if (missing) {
+        window_scene = nil;
+        UIApplication.sharedApplication.connectedScenes = [NSSet setWithObject:second];
+    }
+    host_lifecycle_install();
+    post(UISceneDidActivateNotification, second);
+    post(UIApplicationDidBecomeActiveNotification, nil);
+    run_for(0.7);
+    CHECK(!host_lifecycle_in_background());
+    window_scene = game_scene;
+    UIApplication.sharedApplication.connectedScenes = [NSSet setWithObjects:game_scene, second, nil];
+    post(UISceneDidActivateNotification, second);
+    game_scene.activationState = UISceneActivationStateForegroundActive;
+    post(UISceneDidActivateNotification, game_scene);
+    run_for(0.7);
+    CHECK(!host_lifecycle_in_background() && !audio_paused && !rumble_held && !tasks_open);
+    CHECK(!logged && !revived && !host_lifecycle_background_milliseconds());
+    host_lifecycle_hold(NULL);   /* (returns at once) */
+}
+
+int main(int count, char **arguments) {
     @autoreleasepool {
         alarm(60);
         setbuf(stdout, NULL);
+        const char *launch = count > 1 ? arguments[count - 1] : "";
+        threaded = !(count > 1 && !strcmp(arguments[1], "main"));
         id sdl = [SDLUIKitSceneDelegate new];
         UIWindowScene *game_scene = scene_make(@"UIWindowSceneSessionRoleApplication", sdl);
         UIWindowScene *second = scene_make(@"UIWindowSceneSessionRoleExternalDisplayNonInteractive", [NSObject new]);
         UIApplication.sharedApplication.connectedScenes = [NSSet setWithObjects:game_scene, second, nil];
         window_scene = game_scene;
-        host_lifecycle_install();
+        if (!strncmp(launch, "launch-", 7)) {
+            if (!strcmp(launch, "launch-background")) launch_background(game_scene);
+            else launch_unknown(game_scene, second, !strcmp(launch, "launch-missing"));
+        } else {
+            host_lifecycle_install();
+            host_lifecycle_install();   /* (a second one adds nothing: one look for sockets a return, below) */
+            if (!threaded) main_thread_cases(game_scene, second, sdl);
+        }
+        if (!threaded || *launch) {
+            if (failures) return 1;
+            printf("lifecycle_scene_probe: ok\n");
+            return 0;
+        }
         pthread_t thread;
         pthread_create(&thread, NULL, game, NULL);
         check_playing();

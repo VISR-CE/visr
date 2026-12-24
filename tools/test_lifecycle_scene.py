@@ -1,7 +1,9 @@
 """The background hold follows the state of the game's scene: `host_lifecycle.m` and `host_main.m`'s scene lookup run
 against a small stand-in for UIKit (`port/ios/tests/lifecycle_scene_uikit.h`), with a real game thread in the hold. A
 foreground notification that names another scene, or none at all, must not leave the game frozen on screen, and
-no other scene may wake it. `game_thread_lifecycle_probe.c` (tools/ios_test.py) covers the decision itself."""
+no other scene may wake it. The same with the game on the main thread, where the hold pumps the run loop itself, and
+with the scene in the background, missing or unattached at launch. `game_thread_lifecycle_probe.c`
+(tools/ios_test.py) covers the decision itself."""
 import pathlib
 import subprocess
 import sys
@@ -30,7 +32,10 @@ class LifecycleSceneTests(unittest.TestCase):
             cc.build([PROBE], output=executable, apple=True, host_stubs=True, extra_warnings=True, sanitize=True,
                      includes=[folder, ROOT / "port/ios/tests", *(ROOT / include[2:] for include in host_stubs.INCLUDES)],
                      options=["-O1", "-fobjc-arc", "-fblocks", "-framework", "Foundation"])
-            subprocess.run([str(executable)], check=True, timeout=90)
+            for thread in ([], ["main"]):
+                for launch in ([], ["launch-background"], ["launch-missing"], ["launch-unattached"]):
+                    with self.subTest(arguments=[*thread, *launch]):
+                        subprocess.run([str(executable), *thread, *launch], check=True, timeout=90)
 
 
 if __name__ == "__main__":

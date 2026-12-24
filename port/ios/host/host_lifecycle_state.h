@@ -8,7 +8,10 @@
    drawing while the game's scene is in the background (the system ends the
    app for GPU work there). So a hold ends only on positive evidence that the
    game's own scene is in the foreground, never on an unknown state, and that
-   evidence is looked for again as long as the hold lasts.
+   evidence is looked for again as long as the hold lasts. Without a hold
+   nothing looks again on its own: a background that no notification about the
+   game's scene told of starts a hold only if another event comes while the
+   scene's state already says background.
 
    Main thread only. No UIKit here: port/ios/tests/game_thread_lifecycle_probe.c
    runs every sequence. */
@@ -42,6 +45,8 @@ struct host_lifecycle_view {
 /* A notification can come before the scene's own state says the same: for
    this long after one, a state that contradicts it is not believed. */
 #define HOST_LIFECYCLE_SETTLE_MS 500ULL
+/* how much later than that the one look after a foreground notification comes, so that it is believed */
+#define HOST_LIFECYCLE_SETTLE_MARGIN_MS 50ULL
 /* how often a hold looks again */
 #define HOST_LIFECYCLE_RECHECK_MS 500ULL
 /* a hold with the app active for this long is reported */

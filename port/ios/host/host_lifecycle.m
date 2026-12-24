@@ -162,10 +162,11 @@ static void lifecycle_event(enum host_lifecycle_event event) {
        Also without a hold: the app can be suspended while VR plays on) */
     if(step==HOST_LIFECYCLE_WAKE || event==HOST_LIFECYCLE_GAME_FOREGROUND)
         host_socket_revive(host_config_boolean("debug.test_reclaim_sockets",0) ? 2 : 0);
-    /* (a state that contradicts the notification isn't believed until it settles; a hold's timer looks then, and
-       without a hold this does, so a background no notification told of isn't missed) */
+    /* (a state that contradicts the notification isn't believed until it settles, so look once more then: a scene
+       that went back to the background meanwhile, unannounced, holds. Only this once: later than that, a background
+       is seen when a notification comes) */
     if(event==HOST_LIFECYCLE_GAME_FOREGROUND)
-        [NSRunLoop.mainRunLoop addTimer:[NSTimer timerWithTimeInterval:(HOST_LIFECYCLE_SETTLE_MS+50)/1000.0 repeats:NO
+        [NSRunLoop.mainRunLoop addTimer:[NSTimer timerWithTimeInterval:(HOST_LIFECYCLE_SETTLE_MS+HOST_LIFECYCLE_SETTLE_MARGIN_MS)/1000.0 repeats:NO
             block:^(NSTimer *timer){(void)timer;lifecycle_event(HOST_LIFECYCLE_RECHECK);}] forMode:NSRunLoopCommonModes];
     int suspect=host_lifecycle_hold_suspect(&lifecycle,view.now);
     if(suspect && !atomic_load(&hold_suspect))
@@ -183,6 +184,9 @@ void host_lifecycle_install(void) {
     /* an iPad app on a Mac (tools/mac_run.py) may draw in the background, and
        a test run must not stop because its window went behind another */
     if(NSProcessInfo.processInfo.isiOSAppOnMac || NSProcessInfo.processInfo.isMacCatalystApp)return;
+    static BOOL installed;
+    if(installed)return;
+    installed=YES;
     NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
     /* (a notification about a scene that isn't the game's proves nothing about the game's: it only says to look) */
     [center addObserverForName:UISceneDidEnterBackgroundNotification object:nil queue:nil
