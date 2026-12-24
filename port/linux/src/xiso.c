@@ -22,13 +22,17 @@ directory's own table.
 
 Nothing here trusts the image: every offset and length is checked against
 the image's size, a directory's tree is walked with each node visited once,
-and names that could leave the destination folder are refused.
+names that could leave the destination folder are refused, and what the
+files of one image may add up to is bounded (../../runtime/import_limits.h)
+and checked against the free space before anything is written.
 
 port/runtime/xiso.c does the same for the Apple builds, with their checks of
 the maps and their movies.
 */
 
 #include "xiso.h"
+#include "posix.h"
+#include "../../runtime/import_limits.h"
 
 #include <stdlib.h>
 #include <SDL3/SDL.h>
@@ -368,6 +372,16 @@ static int copy_file(struct image *image, const struct entry *entry, const char 
 	return 1;
 }
 
+/* whether the destination's disk has room for this many bytes; yes when it cannot be asked */
+static int has_room(const char *folder, unsigned long long bytes)
+{
+	posix_ulong free_low, free_high, total_low, total_high;
+
+	if (posix_disk_space(folder, &free_low, &free_high, &total_low, &total_high) != 0)
+		return 1;
+	return bytes <= ((unsigned long long)free_high << 32 | free_low);
+}
+
 int xiso_extract_maps(const char *image_path, const char *destination, xiso_progress_proc progress, void *context,
 	char *error, int error_size)
 {
@@ -376,7 +390,9 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	const struct entry *maps_entry = NULL;
 	unsigned char descriptor[SECTOR], *buffer = NULL;
 	char maps_path[4096], partial_path[4096];
-	unsigned long long done = 0, total = 0;
+	unsigned long long done = 0;
+	uint64_t total = 0;
+	struct import_limits_file *limits = NULL;
 	SDL_PathInfo info;
 	size_t i, files = 0;
 	int ok = 0;
@@ -420,6 +436,12 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	}
 	if (!directory_load(&image, maps_entry->sector, maps_entry->size, &maps) || !names_usable(&image, &maps))
 		goto done;
+	limits = malloc((maps.count + 1) * sizeof(*limits));
+	if (!limits)
+	{
+		fail(&image, "Not enough memory to import the disc image.");
+		goto done;
+	}
 	for (i = 0; i < maps.count; i++)
 	{
 		if (maps.entries[i].attributes & DIRECTORY_BIT)
@@ -429,12 +451,24 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 			fail(&image, "The disc image is truncated. Download it again, then choose it.");
 			goto done;
 		}
-		total += maps.entries[i].size;
+		limits[files].start = extent(&image, maps.entries[i].sector, maps.entries[i].size);
+		limits[files].size = maps.entries[i].size;
+		limits[files].game_file = import_limits_game_file((const char *)maps.entries[i].name, maps.entries[i].length);
 		files++;
 	}
 	if (!files)
 	{
 		fail(&image, "This disc image has no maps.");
+		goto done;
+	}
+	if (files > IMPORT_LIMITS_FILES)
+	{
+		fail(&image, "The disc image has too many files.");
+		goto done;
+	}
+	if (!import_limits_allow(limits, files, &total))
+	{
+		fail(&image, "The disc image has a damaged directory tree.");
 		goto done;
 	}
 	buffer = malloc(COPY_BUFFER);
@@ -444,6 +478,11 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 		goto done;
 	}
 	remove_folder(partial_path);
+	if (!has_room(destination, total))
+	{
+		fail(&image, "Could not create the maps folder. Check available storage.");
+		goto done;
+	}
 	if (!SDL_CreateDirectory(partial_path))
 	{
 		fail(&image, "Could not create the maps folder (%s). Check available storage.", SDL_GetError());
@@ -461,6 +500,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	ok = 1;
 done:
 	free(buffer);
+	free(limits);
 	directory_free(&root);
 	directory_free(&maps);
 	SDL_CloseIO(image.stream);

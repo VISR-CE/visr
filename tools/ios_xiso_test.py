@@ -16,13 +16,18 @@ BUILD=ROOT/'build/ios/xiso-tests'
 BUILD.mkdir(parents=True,exist_ok=True)
 PROBE=BUILD/'probe'
 subprocess.run(['xcrun','clang','-std=c11','-Wall','-Wextra','-Werror','-g',
-    '-fsanitize=address,undefined','-Iport/runtime','port/runtime/xiso.c',
+    '-fsanitize=address,undefined','-Iport/runtime','-framework','CoreFoundation','port/runtime/xiso.c',
     'port/ios/tests/xiso_probe.c','-o',str(PROBE)],cwd=ROOT,check=True)
 # the same importer as the builds that play the game's movies compile it
 MOVIE_PROBE=BUILD/'probe-movies'
 subprocess.run(['xcrun','clang','-std=c11','-Wall','-Wextra','-Werror','-g','-DHALO_BINK=1',
-    '-fsanitize=address,undefined','-Iport/runtime','port/runtime/xiso.c',
+    '-fsanitize=address,undefined','-Iport/runtime','-framework','CoreFoundation','port/runtime/xiso.c',
     'port/ios/tests/xiso_probe.c','-o',str(MOVIE_PROBE)],cwd=ROOT,check=True)
+# the reader of the desktop builds, over the C library in place of SDL
+LINUX_PROBE=BUILD/'probe-linux'
+subprocess.run(['xcrun','clang','-std=gnu11','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined',
+    '-Dst_atim=st_atimespec','-Dst_mtim=st_mtimespec','-Dst_ctim=st_ctimespec','-Iport/ios/tests/sdl_files','port/linux/src/xiso.c','port/linux/src/posix_files.c','port/ios/tests/linux_xiso_probe.c',
+    '-o',str(LINUX_PROBE)],cwd=ROOT,check=True)
 NAMES=['ui.map','a10.map','a30.map','a50.map','b30.map','b40.map','c10.map','c20.map','c40.map','d20.map','d40.map']
 MAGIC=b'MICROSOFT*XBOX*MEDIA'
 
@@ -260,5 +265,106 @@ class MovieImportTests(ImportTests):
     def test_cancelled_movies_publish_nothing(self):
         fixture(self.image,movies=self.MOVIES);self.extract('cancelled',cancel=3072*len(NAMES)+1)
         self.assertFalse((self.dest/'bink').exists())
+
+
+class LimitTests(unittest.TestCase):
+    """what an image can make an import write, for both readers of one (port/runtime/import_limits.h)"""
+    def setUp(self):
+        ImportTests.setUp(self);self.addCleanup(self.temp.cleanup)
+    patch=ImportTests.patch;share=ImportTests.share;invoke=ImportTests.invoke;probe=PROBE
+    COMMANDS={'apple':(PROBE,'extract'),'apple consuming':(PROBE,'consume'),'apple with movies':(MOVIE_PROBE,'extract'),
+              'desktop':(LINUX_PROBE,)}
+    def each_reader(self, check, folder=None):
+        """runs `check` for each reader, with a destination of its own and run_import set"""
+        for name,(probe,*command) in self.COMMANDS.items():
+            with self.subTest(reader=name):
+                self.dest=(folder or self.root)/name.replace(' ','-');self.dest.mkdir();self.probe=probe
+                self.run_import=lambda:self.invoke(*command,self.image,self.dest)
+                check()
+    def written(self):
+        return sum(path.stat().st_size for path in self.dest.rglob('*') if path.is_file())
+    def refused(self, expect):
+        result=self.run_import()
+        self.assertEqual(result.returncode,1,result.stdout);self.assertIn(expect,result.stdout)
+        self.assertEqual(list(self.dest.iterdir()),[],'something was written before the image was refused')
+    def add_maps(self, names, sector, size, step=0):
+        """adds maps to the fixture's folder, each of `size` bytes, the first at `sector` and the next `step` sectors on"""
+        with self.image.open('rb') as f:f.seek(41*2048);table=bytearray(f.read(len(NAMES)*64))
+        struct.pack_into('<H',table,(len(NAMES)-1)*64+2,len(table)//4)
+        for i,name in enumerate(names):
+            entry=bytearray(-(-(14+len(name))//4)*4)
+            struct.pack_into('<HHIIBB',entry,0,0,(len(table)+len(entry))//4 if i+1<len(names) else 0,sector+i*step,size,0,len(name))
+            entry[14:14+len(name)]=name.encode();table+=entry
+        self.patch(4000*2048,table)
+        self.patch(40*2048+4,struct.pack('<II',4000,len(table)))
+    def test_many_names_on_the_same_bytes(self):
+        """a small image whose maps are all the same megabyte does not write a hundred"""
+        def check():
+            fixture(self.image);self.share([],1<<20)
+            self.add_maps([f'x{i}.map' for i in range(100)],300,1<<20)
+            self.refused('damaged directory tree')
+        self.each_reader(check)
+    def test_too_many_files(self):
+        def check():
+            fixture(self.image);self.add_maps([f'{i}.map' for i in range(1100)],0,0)
+            self.refused('too many files')
+        self.each_reader(check)
+    def test_overlapping_bytes_count_once(self):
+        """bytes shared in part are bounded as those shared whole: each name starts a sector after the last"""
+        def check():
+            fixture(self.image);self.share([],1<<20)
+            self.add_maps([f'x{i}.map' for i in range(100)],300,1<<19,step=1)
+            self.refused('damaged directory tree')
+        self.each_reader(check)
+    def test_images_that_store_identical_files_once(self):
+        """the game's own maps may all share their bytes, and so may a copy under another name"""
+        def check():
+            fixture(self.image);same=self.share(NAMES,1<<20)
+            self.add_maps(['bloodgulch.map','wizard.map','mine.map'],300,1<<20)
+            result=self.run_import()
+            self.assertEqual(result.returncode,0,result.stdout)
+            maps=sorted(path.name for path in (self.dest/'maps').iterdir())
+            self.assertEqual(maps,sorted([*NAMES,'bloodgulch.map','wizard.map','mine.map']))
+            for path in (self.dest/'maps').iterdir():self.assertEqual(path.read_bytes(),same,path.name)
+        self.each_reader(check)
+    def test_movies_that_ask_too_much_are_left_out(self):
+        movies=[f'intro{i}.bik' for i in range(30)];fixture(self.image,movies=movies);self.patch(300*2048,bytes(1<<20))
+        for i in range(30):self.patch(42*2048+i*64+4,struct.pack('<II',300,1<<20))
+        self.probe=MOVIE_PROBE
+        result=self.invoke('extract',self.image,self.dest)
+        self.assertEqual(result.returncode,0,result.stdout);self.assertFalse((self.dest/'bink').exists())
+    def test_mutated_directories_stay_within_the_bound(self):
+        fixture(self.image);self.share(['b40.map'],1<<20);original=self.image.read_bytes();rng=random.Random(41)
+        for n in range(30):
+            data=bytearray(original)
+            for _ in range(3):
+                data[41*2048+rng.randrange(len(NAMES))*64+4+rng.randrange(8)]=rng.randrange(256)
+            self.image.write_bytes(data)
+            for name,(probe,*command) in self.COMMANDS.items():
+                if command==['consume']:continue
+                self.dest=self.root/f'{n}-{name}';self.dest.mkdir();self.probe=probe
+                self.invoke(*command,self.image,self.dest)
+                self.assertLessEqual(self.written(),len(NAMES)*len(data))
+    def volume(self, megabytes):
+        """a small disk of its own, unmounted when the test ends"""
+        disk=self.root/'disk.dmg';mount=self.root/'disk'
+        subprocess.run(['hdiutil','create','-quiet','-size',f'{megabytes}m','-fs','APFS','-volname','xiso-test',str(disk)],check=True)
+        subprocess.run(['hdiutil','attach','-quiet','-nobrowse','-mountpoint',str(mount),str(disk)],check=True)
+        self.addCleanup(subprocess.run,['hdiutil','detach','-quiet','-force',str(mount)],check=False)
+        return mount
+    def test_no_room(self):
+        """an import that cannot fit is refused before it writes anything"""
+        fixture(self.image);self.share(['b40.map'],24<<20);mount=self.volume(16)
+        self.each_reader(lambda:self.refused('Check available storage'),mount)
+    def test_consuming_needs_room_for_one_map(self):
+        """an image on a disk that cannot hold its maps a second time still imports when it is used up on the way"""
+        mount=self.volume(64);self.image=mount/'halo.xiso'
+        fixture(self.image);maps=['a10.map','a30.map','b30.map','b40.map']
+        for i,name in enumerate(maps):self.share([name],10<<20,sector=300+i*(10<<20)//2048)
+        self.dest=mount/'out';self.dest.mkdir()
+        self.assertEqual(self.invoke('extract',self.image,self.dest).returncode,1)
+        result=self.invoke('consume',self.image,self.dest)
+        self.assertEqual(result.returncode,0,result.stdout)
+        for name in maps:self.assertEqual((self.dest/'maps'/name).stat().st_size,10<<20)
 
 if __name__=='__main__':unittest.main()

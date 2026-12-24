@@ -22,7 +22,9 @@ directory's own table.
 
 Nothing here trusts the image: every offset and length is checked against
 the image's size, a directory's tree is walked with each node visited once,
-and names that could leave the destination folder are refused.
+names that could leave the destination folder are refused, and what the
+files of one image may add up to is bounded (import_limits.h) and checked
+against the free space before anything is written.
 */
 
 #include <ctype.h>
@@ -36,7 +38,11 @@ and names that could leave the destination folder are refused.
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 
+#include "import_limits.h"
 #include "loading_picture.h"
 #include "stock_maps.h"
 #include "xiso.h"
@@ -617,6 +623,62 @@ static void picture_from_executable(struct run *run, const struct entry *executa
     if (run->consume) xiso_free_range(run->image.fd, at, at + executable->size);
 }
 
+/* the bytes that can be written to the folder's disk, or UINT64_MAX when that is not known. Where the system clears
+   purgeable files to make room, they count */
+static uint64_t free_bytes(const char *folder) {
+    struct statfs info;
+    uint64_t available;
+    if (statfs(folder, &info)) return UINT64_MAX;
+    available = (uint64_t)info.f_bavail * info.f_bsize;
+#if defined(__APPLE__) && !TARGET_OS_TV
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)folder, (CFIndex)strlen(folder), true);
+    CFNumberRef number = NULL;
+    int64_t important = 0;
+    if (url && CFURLCopyResourcePropertyForKey(url, kCFURLVolumeAvailableCapacityForImportantUsageKey, &number, NULL) && number) {
+        if (CFNumberGetValue(number, kCFNumberSInt64Type, &important) && important > 0 && (uint64_t)important > available)
+            available = (uint64_t)important;
+        CFRelease(number);
+    }
+    if (url) CFRelease(url);
+#endif
+    return available;
+}
+
+/* the most room copying these files (in the order they lie in the image) takes at any time: all of them; or, when the
+   import uses the image up, less what copy_file has given back by then */
+static uint64_t room_needed(const struct run *run, const struct entry **files, size_t count) {
+    uint64_t taken = 0, most = 0, read_to = 0, freed_to = 0;
+    size_t i;
+    for (i = 0; i < count; i++) {
+        uint64_t start = (uint64_t)files[i]->sector * SECTOR, end = start + files[i]->size;
+        uint64_t next = i + 1 < count ? (uint64_t)files[i + 1]->sector * SECTOR : UINT64_MAX;
+        taken += files[i]->size;
+        if (taken > most) most = taken;
+        if (!run->consume) continue;
+        if (start > freed_to) freed_to = start;
+        if (end > read_to) read_to = end;
+        if (read_to < next) next = read_to;
+        if (next > freed_to) {taken -= next - freed_to; freed_to = next;}
+    }
+    return most;
+}
+
+/* whether the image may have these files written (import_limits.h) */
+static int files_allowed(const struct run *run, const struct entry **maps, size_t map_count, const struct entry **movies, size_t movie_count) {
+    size_t count = map_count + movie_count, i;
+    struct import_limits_file *files = malloc((count + 1) * sizeof(*files));
+    int allowed;
+    if (!files) return 0;
+    for (i = 0; i < count; i++) {
+        const struct entry *entry = i < map_count ? maps[i] : movies[i - map_count];
+        files[i] = (struct import_limits_file){extent(&run->image, entry->sector, entry->size), entry->size,
+            import_limits_game_file((const char *)entry->name, entry->length)};
+    }
+    allowed = import_limits_allow(files, count, NULL);
+    free(files);
+    return allowed;
+}
+
 static int extract(const char *image_path, const char *destination, xiso_progress_proc progress, void *context,
     char *error, size_t error_size, int consume) {
     struct run run;
@@ -625,6 +687,7 @@ static int extract(const char *image_path, const char *destination, xiso_progres
     struct stat info;
     const struct entry **copies = NULL, **kept_movies = NULL;
     size_t i, copy_count = 0, movie_count = 0;
+    uint64_t available;
     int result = 0, analyzed = 0, picture_on_disc;
 
     memset(&run, 0, sizeof(run));
@@ -646,14 +709,26 @@ static int extract(const char *image_path, const char *destination, xiso_progres
     picture_on_disc = disc_picture_usable(&run, analysis.picture);
     for (i = 0; i < analysis.maps.count; i++) {
         const struct entry *entry = &analysis.maps.entries[i];
-        if (wanted_map(entry) || (picture_on_disc && entry == analysis.picture)) {copies[copy_count++] = entry; run.total += entry->size;}
+        if (wanted_map(entry) || (picture_on_disc && entry == analysis.picture)) copies[copy_count++] = entry;
     }
     for (i = 0; analysis.has_movies && i < analysis.movies.count; i++) {
         const struct entry *entry = &analysis.movies.entries[i];
-        if (wanted_movie(entry) && extent(&run.image, entry->sector, entry->size) != UINT64_MAX) {kept_movies[movie_count++] = entry; run.total += entry->size;}
+        if (wanted_movie(entry) && extent(&run.image, entry->sector, entry->size) != UINT64_MAX) kept_movies[movie_count++] = entry;
     }
     qsort(copies, copy_count, sizeof(*copies), compare_places);
     qsort(kept_movies, movie_count, sizeof(*kept_movies), compare_places);
+    if (copy_count > IMPORT_LIMITS_FILES) {fail(error, error_size, "The disc image has too many files."); goto done;}
+    if (!files_allowed(&run, copies, copy_count, NULL, 0)) {directory_failure(DIR_DAMAGED, error, error_size); goto done;}
+    available = free_bytes(destination);
+    if (room_needed(&run, copies, copy_count) > available) {
+        fail(error, error_size, "Could not create the import folder. Check available storage.");
+        goto done;
+    }
+    for (i = 0; i < copy_count; i++) run.total += copies[i]->size;
+    /* (the movies are a bonus: an image that asks too much of them, or a disk with no room for them, leaves them out) */
+    if (movie_count > IMPORT_LIMITS_FILES || !files_allowed(&run, copies, copy_count, kept_movies, movie_count) ||
+        (consume ? 0 : run.total) + room_needed(&run, kept_movies, movie_count) > available) movie_count = 0;
+    for (i = 0; i < movie_count; i++) run.total += kept_movies[i]->size;
 
     if (mkdir(maps_partial, 0755)) {fail(error, error_size, "Could not create the import folder. Check available storage."); goto done;}
     if (!tick(&run, "")) goto done;
