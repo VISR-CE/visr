@@ -66,6 +66,7 @@ def read(path) -> str:
     return resolved.read_text(encoding="latin-1")
 
 
+@functools.lru_cache(maxsize=128)
 def mask(text: str, strings: bool = True) -> str:
     """The text with every comment, and unless `strings` is false every string or character literal, blanked (same
     length, newlines kept), so braces and names inside them do not count."""

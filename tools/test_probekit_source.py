@@ -373,3 +373,17 @@ def test_a_probe_program_that_lacks_a_callee_fails_by_name():
     source.assert_extraction_closed(C, whole, ["present_frame"])
     # a callee outside the file (a system call) is not the probe's to define
     assert source.unextracted_callees("int f(void) { return printf(\"x\"); }\n", "", ["f"]) == {}
+
+
+def test_scanning_every_function_of_a_file_masks_the_whole_file_once(tmp_path):
+    """`reach` masks the whole file for each function it is asked about; without a cache a scan of every function is quadratic in the file size."""
+    count = 20
+    path = tmp_path / "scan.c"
+    path.write_text("".join(f"static void f{index}(void)\n{{\n\tg{index}();\n}}\n\n" for index in range(count)))
+    names = [name for name, *_ in source.definitions(source.read(path), "scan.c")]
+    assert len(names) == count
+    source.mask.cache_clear()
+    for name in names:
+        source.reach_contains(path, name, "nothing", depth=0)
+    # One miss per function body plus the whole file (at most twice: with and without strings).
+    assert source.mask.cache_info().misses <= count + 2
