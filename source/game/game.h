@@ -157,6 +157,9 @@ void game_set_game_variant_options(struct game_variant_options const *options);
 struct game_variant_options const *game_variant_options_get(void);
 /* port: the loaded map's name (the options it was loaded with), "" when none is loaded */
 char const *game_loaded_map_name(void);
+/* port: the name of the map last given to game_load, from before its scenario
+is read: while a map loads there is a scenario and no loaded map yet */
+char const *game_options_map_name(void);
 void game_set_game_engine_index(short index);
 boolean game_all_quiet(
 	void);

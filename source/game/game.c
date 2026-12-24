@@ -581,6 +581,12 @@ char const *game_loaded_map_name(
 	return game_globals && game_globals->map_loaded ? game_globals->options.map_name : "";
 }
 
+char const *game_options_map_name(
+	void)
+{
+	return game_globals ? game_globals->options.map_name : "";
+}
+
 void game_set_game_engine_index(
 	short index)
 {

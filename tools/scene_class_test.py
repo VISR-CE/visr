@@ -36,6 +36,9 @@ def main() -> None:
     level_name = probe_source.function_in(scene_source, "halo_level_name", "scene_class.c")
     scene_level = probe_source.function_in(scene_source, "scene_level", "scene_class.c")
     level_serial = probe_source.function("port/linux/game/cinematic_screen.c", "halo_level_serial")
+    map_name = probe_source.function("source/game/game.c", "game_options_map_name")
+    game_globals = "\n".join(probe_source.structure("source/game/game.c", name)
+                             for name in ("game_options", "game_runtime_globals_prefix"))
     replay_level = probe_source.function("port/linux/game/input_replay_scenario.c", "input_replay_level")
     scenario_solo = enum_value(definitions, "_scenario_type_solo")
     scenario_multiplayer = enum_value(definitions, "_scenario_type_multiplayer")
@@ -53,16 +56,18 @@ enum {{ _scenario_type_solo = {scenario_solo},
        _scenario_type_main_menu = {scenario_menu} }};
 struct scenario {{ int type; }};
 struct scenario *global_scenario;
-static const char *solo_map;
-static const char *multiplayer_map;
-char *main_get_map_name(void) {{ return (char *)solo_map; }}
-static const char *loaded_map = "";
-const char *game_loaded_map_name(void) {{ return loaded_map; }}
+typedef int boolean;
+typedef float real;
+{game_globals}
+static struct game_runtime_globals_prefix runtime;
+static struct game_runtime_globals_prefix *game_globals = &runtime;
 static struct {{ int local_player_count; }} *players_globals;
 static unsigned long random_seed;
 static long game_difficulty_level_get(void) {{ return 1; }}
 static unsigned long *get_global_random_seed_address(void) {{ return &random_seed; }}
-char *main_get_multiplayer_map_name(void) {{ return (char *)multiplayer_map; }}
+{map_name}
+
+static void load(const char *name) {{ strcpy(runtime.options.map_name, name); }}
 
 {level_name}
 {scene_level}
@@ -102,40 +107,40 @@ int main(void)
 
     scenario.type = _scenario_type_multiplayer;
     global_scenario = &scenario;
-    solo_map = "levels\\\\c10\\\\c10";
-    multiplayer_map = "levels\\\\test\\\\chillout\\\\chillout";
+    load("levels\\\\test\\\\chillout\\\\chillout");
     expect_level("chillout");
 
     scenario.type = _scenario_type_main_menu;
-    multiplayer_map = "levels\\\\test\\\\chillout\\\\chillout";
     expect_level("ui");
 
     scenario.type = _scenario_type_solo;
-    solo_map = "levels\\\\b30\\\\b30";
+    load("levels\\\\b30\\\\b30");
     expect_level("b30");
-    solo_map = "levels/archive/a50";
+    load("levels/archive/a50");
     expect_level("a50");
 
-    /* a campaign level loaded by a network game: the solo name is the last one played here */
+    /* one level after another, as a co-op game loads them; the name holds from before the map has loaded, so a
+       level counts as new once */
     {{
         unsigned long serial;
 
-        solo_map = "levels\\\\b30\\\\b30";
-        multiplayer_map = "levels\\\\a30\\\\a30";
-        loaded_map = "levels\\\\a30\\\\a30";
+        load("levels\\\\a30\\\\a30");
         expect_level("a30");
         expect_replay_level("a30");
         serial = halo_level_serial();
+        runtime.map_loaded = 1;
         assert(halo_level_serial() == serial);
-        loaded_map = "levels\\\\a50\\\\a50";
+        runtime.map_loaded = 0;
+        load("levels\\\\a50\\\\a50");
         expect_level("a50");
         expect_replay_level("a50");
+        assert(halo_level_serial() == serial + 1);
+        runtime.map_loaded = 1;
         assert(halo_level_serial() == serial + 1);
         /* the main menu is its own map, whatever was loaded */
         scenario.type = _scenario_type_main_menu;
         expect_level("ui");
         assert(halo_level_serial() == serial + 2);
-        loaded_map = "";
     }}
 
     global_scenario = NULL;
@@ -143,7 +148,7 @@ int main(void)
 
     scenario.type = _scenario_type_multiplayer;
     global_scenario = &scenario;
-    multiplayer_map = "levels\\\\custom\\\\abcdefghijklmnopqrstuv";
+    load("levels\\\\custom\\\\abcdefghijklmnopqrstuv");
     memset(tiny, 0xA5, sizeof(tiny));
     scene_level(tiny, sizeof(tiny));
     assert(strcmp(tiny, "abcd") == 0);

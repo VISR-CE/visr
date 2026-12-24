@@ -75,18 +75,14 @@ void host_stereo_cadence_workload(int variable);
 #define SCENE_CUTSCENE_HOLD_TICKS 15
 
 /* the loaded level's map name as it was loaded ("levels\\a10\\a10"), "" before a map and in the main menu's.
-main_get_map_name is the last solo map chosen on this device, which a network game's load of a campaign level (co-op,
-network_test) never sets: it only stands in while a map is still loading */
+A map still loading has a scenario before game_loaded_map_name has its name, so this asks for the name game_load was
+given. Never main_get_map_name: that is the last solo map chosen on this device, which a network game's load of a
+campaign level (co-op, network_test) does not set (tools/test_level_name_source.py) */
 const char *halo_level_name(void)
 {
-	const char *name;
-
 	if (!global_scenario || global_scenario->type == _scenario_type_main_menu)
 		return "";
-	name = game_loaded_map_name();
-	if (!*name)
-		name = global_scenario->type == _scenario_type_multiplayer ? main_get_multiplayer_map_name() : main_get_map_name();
-	return name ? name : "";
+	return game_options_map_name();
 }
 
 /* the map's name without its folders ("levels\\a10\\a10": "a10"), "" before a map */
