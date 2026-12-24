@@ -1746,7 +1746,7 @@ static void menu_pointer_sync(void)
 	int menus = atomic_exchange(&menu_pointer_hinted, -1);
 
 	if (gameplay >= 0)
-		host_main_sync_f((void *)(intptr_t)gameplay, touch_gameplay_main);
+		host_main_poll_hop_f((void *)(intptr_t)gameplay, touch_gameplay_main);
 	if (menus < 0)
 		return;
 	host_menu_pointer_set_menus(&menu_pointer, menus);

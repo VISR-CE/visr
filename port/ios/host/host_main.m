@@ -315,6 +315,8 @@ the game thread: after a later main call, recover the working directory and
 close the extra scene once the game's window exists */
 /* polls left to watch the game's window after an extra scene closed */
 static _Atomic int extra_scene_watch;
+/* at most one watch block is queued for main: the game thread polls far faster than main runs it */
+static _Atomic int extra_scene_hop_queued;
 
 /* theater mode (host_theater.m): the game's window was put away or came
 back in a new scene, and SDL's delegate for the old scene told the app it
@@ -328,7 +330,8 @@ void host_extra_scene_poll(void) {
        background (SDL_uikitappdelegate.m: SDL_OnApplicationDidEnterBackground),
        which minimizes the game's window though its own scene stays active, and
        no restore follows: restore it */
-    if(extra_scene_watch>0)host_main_sync(^{
+    if(extra_scene_watch>0&&!atomic_exchange(&extra_scene_hop_queued,1))host_main_poll_hop(^{
+        atomic_store(&extra_scene_hop_queued,0);
         SDL_Window *window=host_sdl_window();
         extra_scene_watch--;
         if(window&&(SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED)){
