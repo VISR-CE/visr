@@ -560,8 +560,10 @@ uint32_t gpu_draw(const struct gpu_draw *draw, const struct gpu_constant_store *
 
 /* ---------- visibility (occlusion) tests */
 
-/* slots a test's result is kept in; slot 0 is the backend's */
-enum { GPU_VISIBILITY_SLOTS = 4096 };
+/* slots a test's result is kept in; slot 0 is the backend's. The front end gives each of the game's test numbers
+(0 to 4,095, the Xbox's) the slot after it, 1 to 4,096 (visibility_slot, d3d8_device.c); the count is even for
+stereo's two halves */
+enum { GPU_VISIBILITY_SLOTS = 4098 };
 
 /* the draws until gpu_visibility_end count their samples */
 void gpu_visibility_begin(void);

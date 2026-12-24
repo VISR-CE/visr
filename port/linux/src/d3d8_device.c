@@ -5226,21 +5226,22 @@ static BOOL stereo_flare_counting(void)
 	return setting != 0;
 }
 
-/* the slot a visibility test's number names: the number itself, or in an
-eye's pass with display.stereo_flare_counting, the eye's half of the slots */
+/* the slot a visibility test's number names: the one after it, since the game numbers its tests from 0 (a frame's
+lens flares, 0 to 1,023, rasterizer_lights.c; the transparent pixel counter's, 0xfff,
+rasterizer_xbox_transparent_geometry.c) and the backends' slots start at 1. Every number up to 4,095 has a slot of its
+own (GPU_VISIBILITY_SLOTS, gpu.h), so that no two of the game's tests share an answer. In an eye's pass with
+display.stereo_flare_counting the number is folded into the eye's half of the slots, where the lens flares' numbers
+and 0xfff still stay apart */
 static DWORD visibility_slot(DWORD index)
 {
 	if (halo_stereo_frame()->eye_count == 2 && stereo_flare_counting())
 	{
 		int layer = halo_stereo_current_layer();
 
-		index %= GPU_VISIBILITY_SLOTS / 2;
-		if (!index)
-			index = 1;
+		index = index % (GPU_VISIBILITY_SLOTS / 2 - 1) + 1;
 		return layer == 1 ? index + GPU_VISIBILITY_SLOTS / 2 : index;
 	}
-	index %= GPU_VISIBILITY_SLOTS;
-	return index ? index : 1;
+	return index % (GPU_VISIBILITY_SLOTS - 1) + 1;
 }
 
 void WINAPI D3DDevice_BeginVisibilityTest(void)
