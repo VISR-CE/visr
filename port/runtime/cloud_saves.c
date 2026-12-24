@@ -593,6 +593,20 @@ static int payload_pack(const struct unit_files *files, uint8_t **payload, size_
 	return 1;
 }
 
+/* drops the save writer's own files and hashes what is left: what this build would call the same unit */
+static void files_drop_writers_own(struct unit_files *files, char hash[CLOUD_HASH_SIZE])
+{
+	int i, kept = 0;
+
+	for (i = 0; i < files->count; i++)
+		if (save_writer_owns_file(files->files[i].name))
+			free(files->files[i].data);
+		else
+			files->files[kept++] = files->files[i];
+	files->count = kept;
+	files_hash(files, hash);
+}
+
 /* a payload from the cloud is checked as untrusted: sizes, names, and the unit's hash */
 static int payload_unpack(const uint8_t *payload, size_t payload_size, const char *expected_hash, struct unit_files *files)
 {
@@ -690,6 +704,7 @@ struct local_slot
 	enum local_status status;
 	struct unit_files profile;         /* every file but the saved game */
 	char profile_hash[CLOUD_HASH_SIZE];
+	int writers_files;                 /* the save writer has files of its own beside them (save_writer_owns_file) */
 	struct cloud_summary profile_summary;
 	int saved_game;                    /* 1 valid, 0 none (absent or all zeros), -1 neither or busy */
 	char saved_game_hash[CLOUD_HASH_SIZE], saved_game_key[CLOUD_KEY_SIZE];
@@ -715,6 +730,14 @@ struct cloud_engine
 	int delete_count;
 	struct { char slot[CLOUD_SLOT_ID_SIZE], key[CLOUD_KEY_SIZE]; } keys[CLOUD_MAX_SLOTS];
 	int key_count;
+	/* What a profile's record holds without the save writer's own files (save_writer_owns_file), which earlier
+	   builds uploaded with it: the newest record looked into of each unit, by the record's hash. A fact about
+	   those bytes, so it is true in any account and never has to be forgotten. */
+	struct { char unit[CLOUD_RECORD_NAME_SIZE], record[CLOUD_HASH_SIZE], content[CLOUD_HASH_SIZE]; } contents[CLOUD_MAX_SLOTS];
+	int content_count;
+	/* The state file is an earlier build's, whose bases count the save writer's own files: until every slot was read
+	   once, a base is also compared with the hash that build would give the slot now. */
+	int older_bases, slots_unread;
 	struct cloud_notice notices[MAX_NOTICES];
 	int notice_count;
 	int dirty;
@@ -897,6 +920,11 @@ static void local_read(struct cloud_engine *engine, const char *id, int settle, 
 				unlink(path);
 			continue;
 		}
+		if (save_writer_owns_file(entry->d_name))
+		{
+			local->writers_files = 1;
+			continue;
+		}
 		if (lstat(path, &st) != 0)
 		{
 			local->status = LOCAL_BUSY;
@@ -1031,6 +1059,43 @@ static void local_read(struct cloud_engine *engine, const char *id, int settle, 
 	copy_text(local->saved_game_summary.player, sizeof(local->saved_game_summary.player), local->profile_summary.player);
 }
 
+/* the profile's hash as builds before save_writer_owns_file made it: over the writer's files too */
+static int local_older_hash(struct cloud_engine *engine, const struct local_slot *local, char hash[CLOUD_HASH_SIZE])
+{
+	char directory[1100], path[1200];
+	struct unit_files files = local->profile;
+	struct dirent *entry;
+	int i, whole = 1;
+	DIR *dir;
+
+	slot_directory(engine->save_root, local->id, directory, sizeof(directory));
+	dir = opendir(directory);
+	while (dir && (entry = readdir(dir)) != NULL)
+	{
+		struct unit_file *file = &files.files[files.count];
+		struct stat st;
+
+		if (!save_writer_owns_file(entry->d_name) || !cloud_file_name_valid(entry->d_name))
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name);
+		if (files.count == CLOUD_MAX_FILES || !(file->data = read_whole(path, &file->size, &st)))
+		{
+			whole = 0;
+			break;
+		}
+		copy_text(file->name, sizeof(file->name), entry->d_name);
+		files.count++;
+	}
+	if (dir)
+		closedir(dir);
+	files_hash(&files, hash);
+	/* (hashing put the list in order; the profile's own files are the caller's) */
+	for (i = 0; i < files.count; i++)
+		if (save_writer_owns_file(files.files[i].name))
+			free(files.files[i].data);
+	return dir && whole;
+}
+
 static int slot_order(const void *a, const void *b) { return strcmp(a, b); }
 
 /* the ids of the directories under UDATA that are named as slots */
@@ -1097,7 +1162,7 @@ void cloud_local_signatures(const char *save_root, const char *state_path, struc
 		while ((entry = readdir(dir)) != NULL)
 		{
 			snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name);
-			if (entry->d_name[0] == '.' || stat(path, &st) != 0)
+			if (entry->d_name[0] == '.' || save_writer_owns_file(entry->d_name) || stat(path, &st) != 0)
 				continue;
 			/* (the directory's order is not sorted, and need not be: it is the same until something changes) */
 			/* (the file's number too: a replaced file of the same size and whole-second time is still another file) */
@@ -1250,7 +1315,8 @@ static int graft_local_extension(const char *directory, const struct unit_file *
 }
 
 /* Makes the slot's profile files those given: each written whole, SaveMeta.xbx (which makes the
-   directory a save the game lists) last, and the profile files that are not among them removed. */
+   directory a save the game lists) last, and the profile files that are not among them removed. The saved game
+   and the save writer's own files are not profile files: local_read leaves out exactly what this loop does. */
 static int local_write_profile(struct cloud_engine *engine, const char *id, const struct unit_files *files)
 {
 	char directory[1100], path[1300];
@@ -1274,7 +1340,7 @@ static int local_write_profile(struct cloud_engine *engine, const char *id, cons
 	dir = opendir(directory);
 	while (dir && (entry = readdir(dir)) != NULL)
 	{
-		if (entry->d_name[0] == '.' || !strcmp(entry->d_name, CHECKPOINT_FILE))
+		if (entry->d_name[0] == '.' || !strcmp(entry->d_name, CHECKPOINT_FILE) || save_writer_owns_file(entry->d_name))
 			continue;
 		for (i = 0; i < files->count; i++)
 			if (!strcmp(files->files[i].name, entry->d_name))
@@ -1381,6 +1447,11 @@ static void state_save(struct cloud_engine *engine)
 		fprintf(file, "deleted\t%s\t%s\n", engine->deletes[i].slot, engine->deletes[i].hash[0] ? engine->deletes[i].hash : "-");
 	for (i = 0; i < engine->key_count; i++)
 		fprintf(file, "key\t%s\t%s\n", engine->keys[i].slot, engine->keys[i].key);
+	/* (an earlier build leaves this line out when it writes the file) */
+	if (!engine->older_bases)
+		fprintf(file, "rules\t2\n");
+	for (i = 0; i < engine->content_count; i++)
+		fprintf(file, "content\t%s\t%s\t%s\n", engine->contents[i].unit, engine->contents[i].record, engine->contents[i].content);
 	for (i = 0; i < engine->notice_count; i++)
 	{
 		const struct cloud_notice *notice = &engine->notices[i];
@@ -1424,6 +1495,7 @@ static void state_load(struct cloud_engine *engine)
 	char *fields[8];
 	int first = 1;
 
+	engine->older_bases = file != NULL;
 	while (file && fgets(line, sizeof(line), file))
 	{
 		int count;
@@ -1449,6 +1521,8 @@ static void state_load(struct cloud_engine *engine)
 			if (engine->paused != CLOUD_STATE_ACCOUNT_CHANGED && engine->paused != CLOUD_STATE_CLOUD_DELETED)
 				engine->paused = 0;
 		}
+		else if (!strcmp(fields[0], "rules") && count == 2)
+			engine->older_bases = 0;
 		else if (!strcmp(fields[0], "quota"))
 			engine->quota_noticed = 1;
 		else if (!strcmp(fields[0], "newer"))
@@ -1479,6 +1553,13 @@ static void state_load(struct cloud_engine *engine)
 		{
 			copy_text(engine->keys[engine->key_count].slot, CLOUD_SLOT_ID_SIZE, fields[1]);
 			copy_text(engine->keys[engine->key_count++].key, CLOUD_KEY_SIZE, fields[2]);
+		}
+		else if (!strcmp(fields[0], "content") && count == 4 && engine->content_count < CLOUD_MAX_SLOTS &&
+			strlen(fields[1]) < CLOUD_RECORD_NAME_SIZE && strlen(fields[2]) == 64 && strlen(fields[3]) == 64)
+		{
+			copy_text(engine->contents[engine->content_count].unit, CLOUD_RECORD_NAME_SIZE, fields[1]);
+			copy_text(engine->contents[engine->content_count].record, CLOUD_HASH_SIZE, fields[2]);
+			copy_text(engine->contents[engine->content_count++].content, CLOUD_HASH_SIZE, fields[3]);
 		}
 		else if (!strcmp(fields[0], "notice") && count == 6 && engine->notice_count < MAX_NOTICES)
 		{
@@ -1644,6 +1725,49 @@ static void key_set(struct cloud_engine *engine, const char *slot, const char *k
 	engine->dirty = 1;
 }
 
+static const char *content_known(const struct cloud_engine *engine, const struct cloud_record *record)
+{
+	int i;
+
+	for (i = 0; i < engine->content_count; i++)
+		if (!strcmp(engine->contents[i].unit, record->unit) && !strcmp(engine->contents[i].record, record->hash))
+			return engine->contents[i].content;
+	return NULL;
+}
+
+/* what a record holds as this build counts a unit's files; the record's own hash when nothing else is known */
+static const char *content_of(const struct cloud_engine *engine, const struct cloud_record *record)
+{
+	const char *known = content_known(engine, record);
+
+	return known ? known : record->hash;
+}
+
+static void content_set(struct cloud_engine *engine, const struct cloud_record *record, const char *content)
+{
+	int i;
+
+	if (strncmp(record->unit, "slot-", 5))
+		return;
+	for (i = 0; i < engine->content_count; i++)
+		if (!strcmp(engine->contents[i].unit, record->unit))
+			break;
+	if (i == CLOUD_MAX_SLOTS)
+	{
+		/* full: the one learned first makes room */
+		memmove(engine->contents, engine->contents + 1, sizeof(engine->contents[0]) * (CLOUD_MAX_SLOTS - 1));
+		i = --engine->content_count;
+	}
+	if (i == engine->content_count)
+		engine->content_count++;
+	else if (!strcmp(engine->contents[i].record, record->hash) && !strcmp(engine->contents[i].content, content))
+		return;
+	copy_text(engine->contents[i].unit, CLOUD_RECORD_NAME_SIZE, record->unit);
+	copy_text(engine->contents[i].record, CLOUD_HASH_SIZE, record->hash);
+	copy_text(engine->contents[i].content, CLOUD_HASH_SIZE, content);
+	engine->dirty = 1;
+}
+
 static void notice_add(struct cloud_engine *engine, const struct cloud_notice *notice)
 {
 	int i;
@@ -1798,6 +1922,8 @@ static void record_fill(struct cloud_engine *engine, struct cloud_record *record
 	meta_add(record->meta, "platform", engine->platform);
 	meta_add(record->meta, "app", engine->app);
 	meta_add(record->meta, "image", engine->image);
+	/* (what tells a profile's record from an earlier build's, which may hold the save writer's files) */
+	meta_add(record->meta, "writersFiles", "0");
 	meta_add_number(record->meta, "net", engine->config.network_version);
 	meta_add_number(record->meta, "savedGameVersion", engine->config.saved_game_version);
 }
@@ -1877,6 +2003,7 @@ static enum cloud_status unit_upload(struct cloud_engine *engine, const struct u
 
 	if (status == CLOUD_OK)
 	{
+		content_set(engine, record_find(engine, unit->name), unit->hash);
 		base_set(engine, unit->name, unit->hash, record_find(engine, unit->name)->tag);
 		engine->uploaded = 1;
 	}
@@ -1942,6 +2069,42 @@ static enum cloud_status unit_copy_cloud(struct cloud_engine *engine, const stru
 	return status;
 }
 
+/* Learns what a profile's record holds without the save writer's own files, when it is not the version hash
+   (what this device has or had) and was not looked into before. A payload that cannot be read is what its
+   record says it is. */
+static enum cloud_status record_look_into(struct cloud_engine *engine, const struct cloud_record *record, const char *hash)
+{
+	const struct cloud_record held = *record;
+	struct cloud_record fetched;
+	struct unit_files files;
+	uint8_t *payload = NULL;
+	size_t size = 0;
+	char content[CLOUD_HASH_SIZE], writers[8];
+	enum cloud_status status;
+
+	if (strncmp(held.unit, "slot-", 5) || !strcmp(held.hash, hash) || content_known(engine, &held) ||
+		(cloud_meta_get(held.meta, "writersFiles", writers, sizeof(writers)) && !strcmp(writers, "0")))
+		return CLOUD_OK;
+	status = engine->store.fetch(engine->store.context, held.name, &fetched, &payload, &size);
+	if (status != CLOUD_OK)
+		return status;
+	if (strcmp(fetched.hash, held.hash) || strcmp(fetched.tag, held.tag))
+	{
+		free(payload);
+		record_put(engine, &fetched);
+		return CLOUD_CHANGED;
+	}
+	copy_text(content, sizeof(content), held.hash);
+	if (payload_unpack(payload, size, held.hash, &files))
+	{
+		files_drop_writers_own(&files, content);
+		files_free(&files);
+	}
+	free(payload);
+	content_set(engine, &held, content);
+	return CLOUD_OK;
+}
+
 /* Fetches a record and makes its payload the unit's local files. The local files change only
    between local_write_begin and _end, and only when the payload is whole. */
 static enum cloud_status unit_download(struct cloud_engine *engine, const char *slot, int saved_game,
@@ -1952,7 +2115,7 @@ static enum cloud_status unit_download(struct cloud_engine *engine, const char *
 	uint8_t *payload = NULL;
 	size_t size = 0;
 	enum cloud_status status = engine->store.fetch(engine->store.context, record->name, &fetched, &payload, &size);
-	char directory[1100];
+	char directory[1100], content[CLOUD_HASH_SIZE];
 	int written = 0;
 
 	if (status != CLOUD_OK)
@@ -1970,6 +2133,7 @@ static enum cloud_status unit_download(struct cloud_engine *engine, const char *
 		return CLOUD_NOT_FOUND;
 	}
 	free(payload);
+	files_drop_writers_own(&files, content);
 	{
 		/* the payload must be what the record's name says: one valid saved game of this build's size,
 		   or a profile's files with its name file and without a saved game */
@@ -2016,7 +2180,8 @@ static enum cloud_status unit_download(struct cloud_engine *engine, const char *
 		engine_log(engine, "could not write %s to this device (errno %d)", record->name, errno);
 		return CLOUD_RETRY;
 	}
-	base_set(engine, record->unit, record->hash, record->tag);
+	content_set(engine, record, content);
+	base_set(engine, record->unit, content, record->tag);
 	engine_log(engine, "downloaded %s to this device", record->name);
 	return CLOUD_OK;
 }
@@ -2050,6 +2215,7 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 	{
 		struct cloud_record *found = record_find(engine, unit->name), cloud;
 		const char *base;
+		char held[CLOUD_HASH_SIZE];       /* what the cloud's record holds, without the save writer's own files */
 		struct cloud_summary cloud_summary;
 		enum cloud_status status;
 		int deleted, verdict;
@@ -2109,14 +2275,29 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 			store_ok(engine, status, "restoring", unit->name);
 			return;
 		}
-		if (!deleted && !strcmp(unit->hash, cloud.hash))
+		status = record_look_into(engine, &cloud, unit->hash);
+		if (status == CLOUD_CHANGED)
+			continue;
+		/* (one that cannot be fetched at all is what its record says; nothing of that is remembered) */
+		if (status != CLOUD_OK && status != CLOUD_FAILED && status != CLOUD_NOT_FOUND)
 		{
-			base_set(engine, unit->name, cloud.hash, cloud.tag);
+			store_ok(engine, status, "looking into", unit->name);
+			return;
+		}
+		copy_text(held, sizeof(held), content_of(engine, &cloud));
+		/* a base that is the record's own hash is in step with what the record holds */
+		if (!strcmp(base, cloud.hash))
+			base = held;
+		if (!deleted && !strcmp(unit->hash, held))
+		{
+			if (status == CLOUD_OK)
+				content_set(engine, &cloud, held);
+			base_set(engine, unit->name, held, cloud.tag);
 			return;
 		}
 		if (deleted)
 		{
-			if (removable && (!strcmp(unit->hash, base) || !strcmp(unit->hash, cloud.hash)))
+			if (removable && (!strcmp(unit->hash, base) || !strcmp(unit->hash, held)))
 			{
 				/* deleted elsewhere, and not played here since */
 				if (!engine->launch || !engine->config.local_write_begin(engine->config.context))
@@ -2169,9 +2350,10 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 			store_ok(engine, status, "downloading", unit->name);
 			return;
 		}
-		if (base[0] && !strcmp(cloud.hash, base))
+		if (base[0] && !strcmp(held, base))
 		{
-			/* this device moved on and the cloud did not */
+			/* This device moved on and the cloud did not. (A save writer's file in the cloud's record goes with it: it
+			   is on the device that made it, and nothing reads it back.) */
 			status = unit_upload(engine, unit, cloud.tag);
 			if (status == CLOUD_CHANGED)
 			{
@@ -2185,7 +2367,7 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 		summary_from_meta(cloud.meta, &cloud_summary);
 		verdict = cloud_summary_compare(unit->summary, &cloud_summary);
 		if (!verdict)
-			verdict = strcmp(unit->hash, cloud.hash) > 0 ? 1 : -1;
+			verdict = strcmp(unit->hash, held) > 0 ? 1 : -1;
 		if (verdict > 0)
 		{
 			status = unit_copy_cloud(engine, &cloud, "conflict");
@@ -2280,7 +2462,21 @@ static void slot_apply_delete(struct cloud_engine *engine, const char *slot)
 		return;
 	snprintf(unit, sizeof(unit), "slot-%s", slot);
 	record = record_find(engine, unit);
-	if (record && record_usable(record) && !record_deleted(record) && !strcmp(record->hash, engine->deletes[index].hash))
+	if (record && record_usable(record) && !record_deleted(record))
+	{
+		status = engine->deletes[index].hash[0] ? record_look_into(engine, record, engine->deletes[index].hash) : CLOUD_OK;
+		if (status == CLOUD_CHANGED)
+			status = record_look_into(engine, record_find(engine, unit), engine->deletes[index].hash);
+		if (status != CLOUD_OK)
+		{
+			/* what it holds is not known, so neither is whether another device changed it: tried again at the next pass */
+			store_ok(engine, status, "looking into", unit);
+			return;
+		}
+		record = record_find(engine, unit);
+	}
+	if (record && record_usable(record) && !record_deleted(record) && (!strcmp(record->hash, engine->deletes[index].hash) ||
+		!strcmp(content_of(engine, record), engine->deletes[index].hash)))
 	{
 		struct cloud_record current = *record;
 
@@ -2347,7 +2543,7 @@ static void slot_sync(struct cloud_engine *engine, const char *id)
 	if (local.status == LOCAL_BUSY || local.status == LOCAL_FOREIGN)
 	{
 		if (local.status == LOCAL_BUSY)
-			engine->pending = 1;
+			engine->pending = engine->slots_unread = 1;
 		else
 			engine_log(engine, "%s holds files these rules do not cover; it is left alone", id);
 		local_free(&local);
@@ -2363,6 +2559,19 @@ static void slot_sync(struct cloud_engine *engine, const char *id)
 
 	memset(&profile, 0, sizeof(profile));
 	snprintf(profile.name, sizeof(profile.name), "slot-%s", id);
+	if (engine->older_bases && local.status == LOCAL_OK && local.writers_files)
+	{
+		char older[CLOUD_HASH_SIZE];
+		int base = base_index(engine, profile.name);
+
+		/* not changed here since an earlier build was in step: in step as this build counts the files */
+		if (base >= 0 && strcmp(engine->bases[base].hash, local.profile_hash) && local_older_hash(engine, &local, older) &&
+			!strcmp(engine->bases[base].hash, older))
+		{
+			copy_text(engine->bases[base].hash, CLOUD_HASH_SIZE, local.profile_hash);
+			engine->dirty = 1;
+		}
+	}
 	profile.slot = &local;
 	profile.local = local.status == LOCAL_OK;
 	profile.hash = local.profile_hash;
@@ -2460,7 +2669,7 @@ static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 	char identifier[256] = "", hash[CLOUD_HASH_SIZE];
 	enum cloud_status status;
 
-	engine->pending = engine->quota = engine->newer = engine->failed = engine->uploaded = 0;
+	engine->pending = engine->quota = engine->newer = engine->failed = engine->uploaded = engine->slots_unread = 0;
 	deletes_take(engine);
 	if (engine->paused)
 	{
@@ -2595,6 +2804,11 @@ enum cloud_state cloud_engine_sync(struct cloud_engine *engine, enum cloud_pass 
 	for (i = 0; i < count; i++)
 		slot_sync(engine, ids[i]);
 	copies_prune(engine);
+	if (engine->older_bases && !engine->slots_unread)
+	{
+		engine->older_bases = 0;
+		engine->dirty = 1;
+	}
 	return pass_end(engine, pass_state(engine));
 }
 
@@ -2786,7 +3000,7 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 		unit.hash = saved_game ? local.saved_game_hash : local.profile_hash;
 		unit.summary = saved_game ? &local.saved_game_summary : &local.profile_summary;
 		current = record_find(engine, current_name);
-		if (local.status != LOCAL_OK || strcmp(unit.hash, chosen.hash))
+		if (local.status != LOCAL_OK || strcmp(unit.hash, content_of(engine, &chosen)))
 			status = CLOUD_FAILED;
 		else if (chosen.copy)
 		{
@@ -2800,7 +3014,7 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 			status = record_mark(engine, &chosen, "live");
 			if (status == CLOUD_OK)
 			{
-				base_set(engine, chosen.unit, chosen.hash, record_find(engine, chosen.unit)->tag);
+				base_set(engine, chosen.unit, content_of(engine, &chosen), record_find(engine, chosen.unit)->tag);
 				saved_games_mark(engine, slot, "live");
 			}
 		}

@@ -425,7 +425,7 @@ static void device_random(void *context, uint8_t *bytes, size_t size)
 		bytes[i] = (uint8_t)(device->label[0] + device->random++ * 7);
 }
 
-static void device_start(struct device *device)
+static struct cloud_config device_config(struct device *device)
 {
 	struct cloud_config config = { 0 };
 
@@ -444,6 +444,13 @@ static void device_start(struct device *device)
 	config.local_write_begin = device_write_begin;
 	config.local_write_end = device_write_end;
 	config.random = device_random;
+	return config;
+}
+
+static void device_start(struct device *device)
+{
+	struct cloud_config config = device_config(device);
+
 	device->engine = cloud_engine_create(&config, &fake_store);
 	device->game_started = 0;
 }
@@ -726,6 +733,36 @@ static enum cloud_state launch(struct device *device)
 	state = cloud_engine_sync(device->engine, CLOUD_PASS_LAUNCH);
 	device->game_started = 1;
 	clock_now += 10;                   /* what the launch wrote is no longer fresh */
+	return state;
+}
+
+/* a launch of the visr-v0.6.25 release on the device, whose state file the two builds share; its notices are
+   added to *told */
+struct cloud_engine *released_cloud_engine_create(const struct cloud_config *config, const struct cloud_store *store);
+void released_cloud_engine_destroy(struct cloud_engine *engine);
+enum cloud_state released_cloud_engine_sync(struct cloud_engine *engine, enum cloud_pass pass);
+int released_cloud_engine_notice(const struct cloud_engine *engine, struct cloud_notice *notice);
+void released_cloud_engine_notice_done(struct cloud_engine *engine);
+void released_cloud_saves_set_save_io(const struct save_writer_io *io);
+
+static enum cloud_state released_launch(struct device *device, int *told)
+{
+	struct cloud_notice notice;
+	enum cloud_state state;
+
+	cloud_engine_destroy(device->engine);
+	device->engine = NULL;
+	device->game_started = 0;
+	{
+		struct cloud_config config = device_config(device);
+		struct cloud_engine *engine = released_cloud_engine_create(&config, &fake_store);
+
+		state = released_cloud_engine_sync(engine, CLOUD_PASS_LAUNCH);
+		for (; released_cloud_engine_notice(engine, &notice); released_cloud_engine_notice_done(engine))
+			++*told;
+		released_cloud_engine_destroy(engine);
+	}
+	clock_now += 10;
 	return state;
 }
 
@@ -1654,6 +1691,161 @@ static void test_foreign_files_are_left_alone(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The class of bug: a file the save writer makes for itself (a saved game of another size it moved aside, 21 MB)
+   taken for part of the profile beside it: read, hashed and uploaded with it, or cleared with it. */
+#define ASIDE "savegame.bin.old"
+
+static int cloud_was_given(const char *name)
+{
+	size_t length = strlen(name);
+	int i;
+
+	for (i = 0; i < cloud.seen_count; i++)
+		if (!strncmp(cloud.seen[i], name, length) && cloud.seen[i][length] == ' ')
+			return 1;
+	return 0;
+}
+
+static void test_the_writers_own_files_stay_home(void)
+{
+	static const uint8_t aside[700] = { 7, 7, 7 };
+	struct device a, b;
+
+	two_in_step(&a, &b);
+	/* the writer moves a saved game aside: nothing changed for the cloud, and nothing goes up */
+	put_file(&a, SLOT, ASIDE, aside, sizeof(aside), 50);
+	put_file(&a, SLOT, "persist-" SLOT "-blam.sav.new", aside, sizeof(aside), 50);
+	cloud.saves = 0;
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud.saves == 0);
+	/* played on here, and then on the other device: neither upload has it, and the download leaves it alone */
+	put_profile(&a, SLOT, "Chief", 3, 2, 40);
+	CHECK(running(&a) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE);
+	put_profile(&b, SLOT, "Chief", 4, 3, 30);
+	CHECK(running(&b) == CLOUD_STATE_IDLE && launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(file_variation(&a, SLOT, "blam.sav") == 3 && has_file(&a, SLOT, ASIDE) && !has_file(&b, SLOT, ASIDE));
+	CHECK(!cloud_was_given(ASIDE) && !cloud_copies("slot-" SLOT) && !notices(&a, NULL) && !notices(&b, NULL));
+	device_end(&a); device_end(&b);
+}
+
+static void test_an_older_build_uploads_the_writers_files(void)
+{
+	static const uint8_t aside[700] = { 7, 7, 7 };
+	struct device old, new;
+	int told = 0;
+
+	cloud_reset();
+	device_make(&old, "iPhone");
+	device_make(&new, "Vision Pro");
+	put_profile(&old, SLOT, "Chief", 2, 1, 100);
+	put_file(&old, SLOT, ASIDE, aside, sizeof(aside), 100);
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE && cloud_was_given(ASIDE));
+	/* this build takes the profile without the file, and is then in step: nothing goes back up, now or later */
+	cloud.saves = 0;
+	CHECK(launch(&new) == CLOUD_STATE_IDLE && same_file(&old, &new, SLOT, "blam.sav") && !has_file(&new, SLOT, ASIDE));
+	CHECK(launch(&new) == CLOUD_STATE_IDLE && launch(&new) == CLOUD_STATE_IDLE && cloud.saves == 0);
+	/* played on this one: its version goes up without the file, and the older build takes it as any other */
+	put_profile(&new, SLOT, "Chief", 3, 2, 50);
+	CHECK(running(&new) == CLOUD_STATE_IDLE && !cloud_copies("slot-" SLOT));
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE && file_variation(&old, SLOT, "blam.sav") == 2);
+	/* the older build's record changes by the file alone while this one is played: no conflict */
+	put_file(&old, SLOT, ASIDE, aside, sizeof(aside) - 1, 40);
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE);
+	put_profile(&new, SLOT, "Chief", 4, 3, 30);
+	CHECK(launch(&new) == CLOUD_STATE_IDLE && file_variation(&new, SLOT, "blam.sav") == 3);
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE && file_variation(&old, SLOT, "blam.sav") == 3);
+	CHECK(!cloud_copies("slot-" SLOT));
+	/* that device is updated while the file is in its record: still in step, and the file stays where it is */
+	put_file(&old, SLOT, ASIDE, aside, sizeof(aside) - 2, 20);
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE);
+	device_start(&old);
+	cloud.saves = 0;
+	CHECK(launch(&old) == CLOUD_STATE_IDLE && launch(&new) == CLOUD_STATE_IDLE && cloud.saves == 0 && has_file(&old, SLOT, ASIDE));
+	/* a deletion of the profile reaches a record with the file in it */
+	game_deletes(&new, SLOT);
+	CHECK(running(&new) == CLOUD_STATE_IDLE && cloud_is_deleted("slot-" SLOT));
+	CHECK(launch(&old) == CLOUD_STATE_IDLE && !has_file(&old, SLOT, "blam.sav"));
+	CHECK(!told && !notices(&old, NULL) && !notices(&new, NULL));
+	device_end(&old); device_end(&new);
+}
+
+/* The class of bug: what an earlier build remembered, read by the rules of this one. A device with the writer's file is
+   updated; its base counts the file, and an ordinary change on another device must still be no conflict. */
+static void test_updated_with_the_writers_files_there(void)
+{
+	static const uint8_t aside[700] = { 7, 7, 7 };
+	enum { SETTING, CHECKPOINT, DELETION, PLAYED_HERE, DELETED_HERE, FETCH_FAILS, CASES };
+	int change;
+
+	for (change = SETTING; change < CASES; change++)
+	{
+		struct device updated, other;
+		int told = 0;
+
+		cloud_reset();
+		device_make(&updated, "iPhone");
+		device_make(&other, "Vision Pro");
+		put_profile(&updated, SLOT, "Chief", 2, 1, 100);
+		put_saved_game(&updated, SLOT, "a30", 1, 100);
+		put_file(&updated, SLOT, ASIDE, aside, sizeof(aside), 100);
+		CHECK(released_launch(&updated, &told) == CLOUD_STATE_IDLE && launch(&other) == CLOUD_STATE_IDLE);
+		clock_now += 1000;
+		if (change == SETTING)
+			put_profile(&other, SLOT, "Chief", 2, 7, 50);
+		if (change == CHECKPOINT)
+			put_saved_game(&other, SLOT, "c10", 9, 50);
+		if (change == DELETION)
+			game_deletes(&other, SLOT);
+		CHECK(running(&other) == CLOUD_STATE_IDLE);
+		device_start(&updated);
+		if (change == PLAYED_HERE || change == FETCH_FAILS)
+			put_profile(&updated, SLOT, "Chief", 3, 8, 20);
+		if (change == DELETED_HERE)
+			game_deletes(&updated, SLOT);
+		if (change == FETCH_FAILS)
+			fail_next(OP_FETCH, CLOUD_FAILED, 1);
+		CHECK(launch(&updated) == CLOUD_STATE_IDLE && launch(&other) == CLOUD_STATE_IDLE);
+		CHECK(!told && !notices(&updated, NULL) && !notices(&other, NULL) && !cloud_copies("slot-" SLOT) &&
+			!cloud_copies(saved_game_unit(SLOT)));
+		if (change == DELETION || change == DELETED_HERE)
+			CHECK(cloud_is_deleted("slot-" SLOT) && !has_file(&updated, SLOT, "blam.sav") && !has_file(&other, SLOT, "blam.sav"));
+		else
+		{
+			CHECK(same_file(&updated, &other, SLOT, "blam.sav") && same_file(&updated, &other, SLOT, "savegame.bin"));
+			CHECK(file_variation(&updated, SLOT, "blam.sav") == (change == SETTING ? 7 : change == CHECKPOINT ? 1 : 8));
+			CHECK(file_variation(&updated, SLOT, "savegame.bin") == (change == CHECKPOINT ? 9 : 1) && has_file(&updated, SLOT, ASIDE));
+		}
+		device_end(&updated); device_end(&other);
+	}
+}
+
+/* a deletion waits while what it deletes cannot be looked into, whatever the reason */
+static void test_a_deletion_waits_for_a_failed_fetch(void)
+{
+	static const uint8_t aside[700] = { 7, 7, 7 };
+	static const enum cloud_status failures[] = { CLOUD_RETRY, CLOUD_FAILED, CLOUD_NOT_FOUND };
+	size_t i;
+
+	for (i = 0; i < sizeof(failures) / sizeof(failures[0]); i++)
+	{
+		struct device old, new;
+		int told = 0;
+
+		cloud_reset();
+		device_make(&old, "iPhone");
+		device_make(&new, "Vision Pro");
+		put_profile(&old, SLOT, "Chief", 2, 1, 100);
+		CHECK(launch(&new) == CLOUD_STATE_IDLE && released_launch(&old, &told) == CLOUD_STATE_IDLE && launch(&new) == CLOUD_STATE_IDLE);
+		/* the older build's record changes by the file alone, which this device has not looked into when its player deletes */
+		put_file(&old, SLOT, ASIDE, aside, sizeof(aside), 50);
+		CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE);
+		game_deletes(&new, SLOT);
+		fail_next(OP_FETCH, failures[i], 1);
+		CHECK(running(&new) != CLOUD_STATE_IDLE && !cloud_is_deleted("slot-" SLOT));
+		CHECK(launch(&new) == CLOUD_STATE_IDLE && cloud_is_deleted("slot-" SLOT) && !has_file(&new, SLOT, "blam.sav"));
+		device_end(&old); device_end(&new);
+	}
+}
+
 static void test_files_must_be_still(void)
 {
 	struct device a;
@@ -2033,6 +2225,10 @@ int main(int argc, char **argv)
 		{ "use the other one", test_use_the_other_one },
 		{ "unfinished slots stay home", test_unfinished_slots_stay_home },
 		{ "foreign files are left alone", test_foreign_files_are_left_alone },
+		{ "the writer's own files stay home", test_the_writers_own_files_stay_home },
+		{ "an older build uploads the writer's files", test_an_older_build_uploads_the_writers_files },
+		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
+		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
 		{ "files must be still", test_files_must_be_still },
 		{ "checkpoints are paced", test_checkpoints_are_paced },
 		{ "a saved game that is not one", test_saved_game_that_is_not_one },
@@ -2053,6 +2249,7 @@ int main(int argc, char **argv)
 		io = save_writer_posix_io;
 		io.rename = ledger_rename;
 		cloud_saves_set_save_io(&io);
+		released_cloud_saves_set_save_io(&io);
 	}
 	for (i = 0; i < sizeof(tests) / sizeof(tests[0]); i++)
 	{

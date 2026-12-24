@@ -1070,8 +1070,13 @@ probe('host-config-toml-probe', ['port/ios/tests/host_config_toml_probe.c', 'por
     flags=['-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-Iport/ios/host', '-Iport/runtime/include',
     '-Iport/third_party/tomlc17'])
 # cloud saves: the sync rules against a fake cloud shared by several simulated devices (port/runtime/cloud_saves.c)
+# and against the engine the visr-v0.6.25 release has, which keeps syncing with the same data
+RELEASED_CLOUD_SAVES = 'port/ios/tests/released_cloud_saves'
+compile_step([f'{RELEASED_CLOUD_SAVES}/cloud_saves.c'], BUILD/'released-cloud-saves.o', apple=True,
+    flags=['-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-include',
+    f'{RELEASED_CLOUD_SAVES}/names.h', '-Iport/runtime'])
 probe('cloud-saves-probe', ['port/ios/tests/cloud_saves_probe.c', 'port/runtime/cloud_saves.c',
-    'port/runtime/save_writer.c'],
+    'port/runtime/save_writer.c', BUILD/'released-cloud-saves.o'],
     flags=['-O1', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined',
     '-Iport/runtime', '-lz'])
 # the saved game's one writer: the order of its calls, a failure and a death at every call, the worker (port/runtime/save_writer.c)
