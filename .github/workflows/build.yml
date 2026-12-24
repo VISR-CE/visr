@@ -8,8 +8,8 @@ name: Upstream desktop (manual)
 # - one job per platform builds both configurations, so its set-up (tools,
 #   downloads, caches) is paid once;
 # - compiles go through ccache, whose cache carries over from run to run, so
-#   a commit only recompiles what it changed; downloads (SDL, musl)
-#   are cached too;
+#   a commit only recompiles what it changed; the Windows job's downloads
+#   (tools/fetch.py) are cached too;
 # - a newer push to the same branch cancels a run still going;
 # - Windows, whose minutes cost twice Linux's, builds only Windows;
 # - artifacts are kept for three days.

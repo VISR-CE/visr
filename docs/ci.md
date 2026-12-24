@@ -126,7 +126,9 @@ pinned files without the cache.
 
 To change a version, edit `tools/downloads.json` and the name that uses it;
 get the checksum from a file you have checked against the project's own
-release. `tools/test_fetch.py` fails when a build script or workflow downloads
+release. A new SDL pin stops every build folder that still holds the older
+SDL tree, with a message to delete it: delete `build/third_party/SDL3` there
+and build again. `tools/test_fetch.py` fails when a build script or workflow downloads
 any other way, and lists the exceptions with their reasons: package managers
 (apt, pacman, Homebrew, uv, Go), Apple's Metal toolchain, the pinned feeds
 tree and tools that read live data.
