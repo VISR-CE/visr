@@ -497,6 +497,7 @@ struct run {
     uint64_t done, total;
     unsigned char *buffer;
     int consume;
+    uint64_t read_to, freed_to;   /* consuming: how far into the image the files copied so far reach, and are freed */
     char *error;
     size_t error_size;
     int cancelled;
@@ -526,8 +527,27 @@ static void remove_folder_files(const char *path) {
     rmdir(path);
 }
 
-/* copies one file of the image into `folder` under its name in lower case; the file is new */
-static int copy_file(struct run *run, const struct entry *entry, const char *folder) {
+static int compare_places(const void *a, const void *b) {
+    const struct entry *x = *(const struct entry *const *)a, *y = *(const struct entry *const *)b;
+    if (x->sector != y->sector) return x->sector < y->sector ? -1 : 1;
+    return x->size < y->size ? -1 : x->size > y->size;
+}
+
+/* gives back the image's bytes that a copied file read and no later one will. The files are copied in the order they
+   lie in the image, so what a later file still needs starts at `next`: two names may share their bytes (an image
+   rebuilt to store identical files once) */
+static void consume_file(struct run *run, uint64_t start, uint64_t end, uint64_t next) {
+    uint64_t from = start > run->freed_to ? start : run->freed_to, to;
+    if (end > run->read_to) run->read_to = end;
+    to = run->read_to < next ? run->read_to : next;
+    if (to <= from) return;
+    xiso_free_range(run->image.fd, from, to);
+    run->freed_to = to;
+}
+
+/* copies one file of the image into `folder` under its name in lower case; the file is new. `next` is the file copied
+   after it, or NULL */
+static int copy_file(struct run *run, const struct entry *entry, const struct entry *next, const char *folder) {
     char path[4096], name[256];
     uint64_t start = extent(&run->image, entry->sector, entry->size), at = start, left = entry->size;
     int fd;
@@ -558,7 +578,8 @@ static int copy_file(struct run *run, const struct entry *entry, const char *fol
         if (!tick(run, name)) {close(fd); return 0;}
     }
     if (fsync(fd) || close(fd)) return fail(run->error, run->error_size, "Could not write %s. Check available storage.", name);
-    if (run->consume) xiso_free_range(run->image.fd, start, start + entry->size);
+    if (run->consume)
+        consume_file(run, start, start + entry->size, next ? run->image.base + (uint64_t)next->sector * SECTOR : UINT64_MAX);
     return 1;
 }
 
@@ -631,17 +652,20 @@ static int extract(const char *image_path, const char *destination, xiso_progres
         const struct entry *entry = &analysis.movies.entries[i];
         if (wanted_movie(entry) && extent(&run.image, entry->sector, entry->size) != UINT64_MAX) {kept_movies[movie_count++] = entry; run.total += entry->size;}
     }
+    qsort(copies, copy_count, sizeof(*copies), compare_places);
+    qsort(kept_movies, movie_count, sizeof(*kept_movies), compare_places);
 
     if (mkdir(maps_partial, 0755)) {fail(error, error_size, "Could not create the import folder. Check available storage."); goto done;}
     if (!tick(&run, "")) goto done;
-    for (i = 0; i < copy_count; i++) if (!copy_file(&run, copies[i], maps_partial)) goto done;
+    for (i = 0; i < copy_count; i++) if (!copy_file(&run, copies[i], i + 1 < copy_count ? copies[i + 1] : NULL, maps_partial)) goto done;
     if (!picture_on_disc) picture_from_executable(&run, analysis.executable, maps_partial);
     if (!xiso_maps_ready(maps_partial, error, error_size)) goto done;
 
     /* the movies are a bonus: a failure to copy them leaves them out, but a cancel stops the import */
     if (movie_count && lstat(movies, &info) && !mkdir(movies_partial, 0755)) {
+        run.read_to = run.freed_to = 0;
         for (i = 0; i < movie_count; i++) {
-            if (!copy_file(&run, kept_movies[i], movies_partial)) {
+            if (!copy_file(&run, kept_movies[i], i + 1 < movie_count ? kept_movies[i + 1] : NULL, movies_partial)) {
                 if (run.cancelled) goto done;
                 remove_folder_files(movies_partial);
                 movie_count = 0;

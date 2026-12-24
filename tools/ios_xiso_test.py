@@ -124,6 +124,28 @@ class ImportTests(unittest.TestCase):
                 self.assertEqual(result.returncode,0,result.stdout)
                 for name,data in payloads.items():self.assertEqual(data,(self.dest/'maps'/name).read_bytes())
                 self.assertEqual(self.image.stat().st_size,len(whole))
+    def share(self, names, size, sector=300, build=b'01.10.12.2276'):
+        """points every named map at one valid map of `size` bytes, as an image rebuilt to store identical files once
+        does; returns that map"""
+        data=bytearray(size);data[:4]=b'daeh';data[2044:2048]=b'toof'
+        struct.pack_into('<I',data,4,5);data[64:64+len(build)]=build
+        data[2048:]=(bytes(range(1,252))*(size//251+1))[:size-2048]
+        self.patch(sector*2048,data)
+        for index,name in enumerate(NAMES):
+            if name in names:self.patch(41*2048+index*64+4,struct.pack('<II',sector,size))
+        return bytes(data)
+    def test_shared_bytes_import_whole(self):
+        """two names on the same bytes both get them, also when the import uses the image up as it goes"""
+        for command in ('extract','consume'):
+            with self.subTest(command=command):
+                self.dest=self.root/command;self.dest.mkdir()
+                payloads=fixture(self.image)
+                same=self.share(['ui.map','c10.map','d40.map'],256<<10)
+                payloads.update({'ui.map':same,'c10.map':same,'d40.map':same})
+                result=self.invoke(command,self.image,self.dest)
+                self.assertEqual(result.returncode,0,result.stdout)
+                for name,data in payloads.items():self.assertEqual(data,(self.dest/'maps'/name).read_bytes(),name)
+        self.assertLessEqual(self.image.stat().st_blocks*512,self.image.stat().st_size-(256<<10),'the shared bytes were not given back')
     def test_plan_refuses_what_is_no_disc_image(self):
         self.image.write_bytes(os.urandom(1<<20))
         self.assertEqual(self.plan(1<<20),[])
