@@ -61,6 +61,13 @@ _directory = tempfile.TemporaryDirectory(prefix="halo-harness-")
 CHECK_FAILED = 1  # a case's exit status when a CHECK fails (harness.h)
 
 
+# A probe's fake world declares what the code under test reads or writes, so a name the probe itself never reads is not a
+# mistake. Newer clang extends that to globals; older clang has no such warning and, without -Wno-unknown-warning-option
+# before it, would stop at the flag.
+WARNING_FLAGS = ("-Wall", "-Werror", "-Wno-unused-function", "-Wno-unused-variable",
+                 "-Wno-unknown-warning-option", "-Wno-unused-but-set-global")
+
+
 @functools.lru_cache(maxsize=None)
 def build(test, generated):
     """tests/<test>.c compiled with the generated includes ((name, text), ...) for the game's 32-bit ABI."""
@@ -69,8 +76,8 @@ def build(test, generated):
     for name, text in generated:
         (work / name).write_text(text)
     executable = work / test
-    command = [os.environ.get("CC", "clang"), "-m32", "-std=gnu99", "-O2", "-Wall", "-Werror", "-Wno-unused-function",
-               "-Wno-unused-variable", "-I", str(HARNESS / "include"), "-I", str(work),
+    command = [os.environ.get("CC", "clang"), "-m32", *WARNING_FLAGS, "-std=gnu99", "-O2",
+               "-I", str(HARNESS / "include"), "-I", str(work),
                str(HARNESS / "tests" / f"{test}.c"), "-o", str(executable), "-lm"]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode:
