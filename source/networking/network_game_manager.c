@@ -90,6 +90,7 @@ symbols in this file:
 #include "network_game_manager.h"
 #include "network_game_ui.h"
 #include "networking/network_server_manager.h"
+#include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "objects/objects.h"
 #include "units/units.h"
 #include "text/unicode.h"
@@ -129,7 +130,13 @@ static boolean network_game_player_slot_held(
 	struct network_game_server *server = global_network_game_server_get();
 	struct player_datum *player;
 
-	if (!game_in_progress() || !game_engine_running() ||
+	/* port: in network co-op too, which has no game engine: a player who
+	left keeps his datum, and his unit until his quit time, as in a game
+	type. A player given his slot before then took the datum's place early:
+	another machine's left the unit standing with no player to be killed
+	for, and the same controller's found the datum in the way and was not
+	made at all (the roster had him, the game did not). */
+	if (!game_in_progress() || (!game_engine_running() && !network_coop_active()) ||
 		!player_data || !player_data->valid || slot >= player_data->maximum_count ||
 		(server && !network_game_server_playing(server)))
 	{

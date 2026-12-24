@@ -101,6 +101,14 @@ struct p2p_candidate
 
 /* the milliseconds of a monotonic clock */
 unsigned long p2p_now(void);
+/* now, to keep as when something happened, where 0 stands for never: never a
+time still to come, which a time since it would read as one of long ago */
+static inline unsigned long p2p_stamp(void)
+{
+	unsigned long now = p2p_now();
+
+	return now ? now : (unsigned int)-1;
+}
 /* looks up a host name (posix_resolve_ipv4), letting go of the p2p lock
 while it waits; the p2p thread's */
 unsigned long p2p_resolve(const char *host);
