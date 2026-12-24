@@ -295,8 +295,6 @@ def test_a_config_file_over_the_budget_never_freezes_the_archive(probe, tmp_path
 def test_the_default_config_file_leaves_half_the_budget_to_the_profiles(probe, tmp_path):
     """config.toml goes in first and grows with every setting. All the text of the settings table is more than the
     file the game writes; past half the budget, shorten comments or change how the archive stores the file."""
-    text = (SOURCE_ROOT / "port/linux/src/port_config.c").read_text()
-    table = text[text.index("config_settings[] ="):]
-    table = table[:table.index("\n};")]
+    table = probe_source.block("port/linux/src/port_config.c", "config_settings[] =")
     written = sum(len(literal) - 2 for literal in re.findall(r'"(?:[^"\\]|\\.)*"', table))
     assert 50_000 < written <= run(probe, tmp_path, "limit")[0]["limit"] // 2

@@ -336,6 +336,7 @@ static void platform_translate_path(const char *xbox_path, char *host_path, unsi
     snprintf(host_path, size, "host<%s>", xbox_path);
 }
 void host_save_withdraw_folder(const char *folder_path) { strcat(order, "w"); strcpy(withdrawn, folder_path); }
+/* fake: records the call, after the folder is gone */
 void host_save_folder_removed(void) { assert(!present || deletes_that_leave_the_folder); strcat(order, "r"); }
 static void delete_tree(const char *directory) {
     (void)directory; strcat(order, "d");

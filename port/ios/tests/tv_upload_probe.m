@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/* fake: the log goes to stderr, since stdout answers the test */
 void host_logf(int priority,const char *format,...) {
     va_list arguments;(void)priority;
     va_start(arguments,format);vfprintf(stderr,format,arguments);va_end(arguments);fputc('\n',stderr);
