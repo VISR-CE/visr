@@ -496,7 +496,8 @@ int main(void) { @autoreleasepool {
     [@"corrupted" writeToFile:[invalidCandidate[@"folder"] stringByAppendingPathComponent:@"test.toml"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     assert([[[invalidMenu menuSnapshot] objectForKey:@"folder"] isEqual:@"/bundled"]);
     NSDictionary *invalidState = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:[invalidRoot stringByAppendingPathComponent:@"state.json"]] options:0 error:NULL];
-    assert([invalidState[@"quarantined"] intValue] == 1 && ![invalidState[@"pending"] length]);
+    assert([invalidState[@"quarantined"] intValue] == 0 && ![invalidState[@"pending"] length]);   // damaged on disk: taken again
+    assert([Store(invalidRoot, key) stageEnvelope:envelope error:NULL]);
     [NSFileManager.defaultManager removeItemAtPath:invalidRoot error:NULL];
     for (int mode = 0; mode < 7; mode++) {
         /* Menu, direct gameplay, opening cutscene/stereo, loading-only,

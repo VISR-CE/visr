@@ -399,23 +399,16 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     NSString *folder = [self generationPath:name];
     return PackNode([folder stringByAppendingPathComponent:@"envelope.json"], NO) && PackNode([folder stringByAppendingPathComponent:@"files"], YES);
 }
-/* Drops a generation whose files are gone or damaged, without quarantining it: the sequence is not bad, only lost. When it
-   was the newest one seen, "highest" falls back to the newest that remains, and the saved ETag goes, so the feed's same
-   sequence downloads again. Only the state dictionary changes; the caller saves it. */
+/* Drops a generation whose files are gone or damaged, without quarantining it: the sequence is not bad, only lost. The
+   saved ETag goes, so the feed's same sequence downloads again. Everything older counts as used up, so an old signed
+   envelope is still refused. Only the state dictionary changes; the caller saves it. */
 - (void)forgetGeneration:(NSString *)name state:(NSMutableDictionary *)state reason:(const char *)reason {
     uint64_t sequence = [[[name componentsSeparatedByString:@"-"] firstObject] longLongValue];
     host_logf(HOST_LOG_INFO, "data-packs: %s snapshot %llu dropped (%s); it will be downloaded again", _kind.UTF8String, sequence, reason);
     for (NSString *field in @[@"active", @"healthy", @"pending"]) if ([state[field] isEqual:name]) state[field] = @"";
     // A trial whose candidate is gone ends; the last healthy snapshot (if it remains) is the active one again.
     if ([state[@"trial"] boolValue] && ![state[@"active"] length]) { state[@"active"] = state[@"healthy"]; state[@"trial"] = @NO; }
-    if ([state[@"highest"] unsignedLongLongValue] == sequence) {
-        uint64_t highest = [state[@"quarantined"] unsignedLongLongValue];
-        for (NSString *field in @[@"active", @"healthy", @"pending"]) {
-            NSString *other = state[field];
-            if (other.length) highest = MAX(highest, (uint64_t)[[[other componentsSeparatedByString:@"-"] firstObject] longLongValue]);
-        }
-        state[@"highest"] = @(highest);
-    }
+    if (sequence) state[@"quarantined"] = @(MAX(sequence - 1, [state[@"quarantined"] unsignedLongLongValue]));
     [NSFileManager.defaultManager removeItemAtPath:[self generationPath:name] error:NULL];
     [NSFileManager.defaultManager removeItemAtPath:self.validatorPath error:NULL];
 }
@@ -484,13 +477,18 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     }
     return @{@"manifest": manifest, @"files": [files copy]};
 }
-- (NSDictionary *)generation:(NSString *)name {
+- (NSDictionary *)generation:(NSString *)name { return [self generation:name refused:NULL]; }
+/* `refused` is set when the files are just what the signed envelope says and this app does not take them: downloading them
+   again would change nothing. Any other nil is a generation missing or damaged on disk. */
+- (NSDictionary *)generation:(NSString *)name refused:(BOOL *)refused {
     if (![self generationName:name] || !name.length || !PackNode(_root, YES)) return nil;
     NSString *folder = [self generationPath:name];
     NSString *filesPath = [folder stringByAppendingPathComponent:@"files"];
     if (!PackNode(folder, YES) || !PackNode(filesPath, YES)) return nil;
-    NSDictionary *pack = [self verifyEnvelope:PackRead([folder stringByAppendingPathComponent:@"envelope.json"], self.envelopeLimit) authenticated:NULL error:NULL];
-    NSDictionary *manifest = pack[@"manifest"];
+    NSDictionary *manifest = nil;
+    NSDictionary *pack = [self verifyEnvelope:PackRead([folder stringByAppendingPathComponent:@"envelope.json"], self.envelopeLimit) authenticated:&manifest error:NULL];
+    if (!manifest || ![[NSString stringWithFormat:@"%@-%@", manifest[@"sequence"], manifest[@"sha256"]] isEqual:name]) return nil;
+    if (!pack) { if (refused) *refused = YES; return nil; }
     NSMutableDictionary *files = [pack[@"files"] mutableCopy];
     if (pack[@"assets"] && self.recordingIndex) {
         // The signed hash covers the canonical archive of the files on disk, so any added, missing or altered file fails.
@@ -505,7 +503,6 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
             files[map] = bytes;
         }
     }
-    if (!pack || ![[NSString stringWithFormat:@"%@-%@", manifest[@"sequence"], manifest[@"sha256"]] isEqual:name]) return nil;
     NSMutableSet *expected = [NSMutableSet setWithArray:files.allKeys];
     if (files[@"hardware/catalog.toml"] || files[@"hardware/revision.toml"]) [expected addObject:@"hardware"];
     NSDirectoryEnumerator *enumerator = [NSFileManager.defaultManager enumeratorAtPath:filesPath];
@@ -517,7 +514,8 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
         if (files[relative] && ![PackRead(path, [files[relative] length]) isEqual:files[relative]]) return nil;
     }
     NSError *validationError = nil;
-    if (![actual isEqualToSet:expected] || !_validator(filesPath, &validationError)) return nil;
+    if (![actual isEqualToSet:expected]) return nil;
+    if (!_validator(filesPath, &validationError)) { if (refused) *refused = YES; return nil; }
     return pack;
 }
 - (void)selectBundled { _launchFolder = _bundled; _identity = [self bundledIdentity]; }
@@ -529,6 +527,14 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
 - (void)quarantine:(NSString *)name state:(NSMutableDictionary *)state {
     uint64_t sequence = [[[name componentsSeparatedByString:@"-"] firstObject] longLongValue];
     state[@"quarantined"] = @(MAX(sequence, [state[@"quarantined"] unsignedLongLongValue]));
+}
+/* Gives up a generation that generation: does not return: content this app refuses is quarantined; lost or damaged files
+   are forgotten, so the next check downloads the sequence again. Only the state dictionary changes; the caller saves it. */
+- (void)dropGeneration:(NSString *)name state:(NSMutableDictionary *)state {
+    BOOL refused = NO;
+    if ([self generation:name refused:&refused]) return;
+    if (refused) [self quarantine:name state:state];
+    else [self forgetGeneration:name state:state reason:[self generationIntact:name] ? "its files are damaged" : "its files are missing"];
 }
 - (void)prune {
     NSMutableSet *keep = [NSMutableSet setWithObjects:_state[@"active"], _state[@"healthy"], _state[@"pending"], @"state.json", @"feed-validator.txt", @"refused.txt", nil];
@@ -552,12 +558,11 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     NSString *active = next[@"active"];
     NSDictionary *activePack = active.length ? [self generation:active] : nil;
     if (active.length && !activePack) {
-        // Files lost to a purge are forgotten (so the sequence downloads again); damaged content stays quarantined.
-        if (![self generationIntact:active]) [self forgetGeneration:active state:next reason:"its files are missing"]; else [self quarantine:active state:next];
+        [self dropGeneration:active state:next];
         active = next[@"healthy"];
         activePack = active.length ? [self generation:active] : nil;
         if (!activePack) {
-            if (active.length && ![self generationIntact:active]) [self forgetGeneration:active state:next reason:"its files are missing"];
+            if (active.length) [self dropGeneration:active state:next];
             active = @""; next[@"healthy"] = @"";
         }
         next[@"active"] = active;
@@ -568,8 +573,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
         if (candidate && [candidate[@"manifest"][@"sequence"] unsignedLongLongValue] > [next[@"quarantined"] unsignedLongLongValue]) {
             active = pending; activePack = candidate;
             next[@"active"] = pending; next[@"trial"] = @YES; PackNoteTrial(_root);
-        } else if (!candidate && ![self generationIntact:pending]) [self forgetGeneration:pending state:next reason:"its files are missing"];
-        else [self quarantine:pending state:next];
+        } else if (!candidate) [self dropGeneration:pending state:next];
         next[@"pending"] = @"";
     }
     if (![self writeState:next error:NULL]) { [self selectBundled]; return [_launchFolder copy]; }
@@ -587,7 +591,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
         }
         NSString *active = next[@"active"];
         if (active.length && ![self generation:active]) {
-            if (![self generationIntact:active]) [self forgetGeneration:active state:next reason:"its files are missing"]; else [self quarantine:active state:next];
+            [self dropGeneration:active state:next];
             next[@"active"] = @""; next[@"healthy"] = @"";
         }
         if (![self writeState:next error:NULL]) return @{@"folder": _bundled, @"metadata": [self bundledIdentity]};
@@ -598,7 +602,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     if (!pack || [pack[@"manifest"][@"sequence"] unsignedLongLongValue] <= [_state[@"quarantined"] unsignedLongLongValue]) {
         if (_stateValid && name.length) {
             NSMutableDictionary *next = [_state mutableCopy];
-            if (!pack && ![self generationIntact:name]) [self forgetGeneration:name state:next reason:"its files are missing"]; else [self quarantine:name state:next];
+            if (!pack) [self dropGeneration:name state:next];
             next[@"pending"] = @"";
             [self writeState:next error:NULL];
         }

@@ -253,6 +253,46 @@ int main(int argc, const char **argv) { @autoreleasepool {
     CHECK(mkfifo(fifoEnvelope.fileSystemRepresentation, 0600) == 0, "envelope FIFO fixture created");
     CHECK(FailsClosedPromptly(root), "envelope FIFO fails closed without blocking");
     [[NSFileManager defaultManager] removeItemAtPath:root error:NULL];
+    // A snapshot damaged on disk (a flipped byte, a cut or foreign envelope) is not a bad one: the feed's same sequence is
+    // taken again, and an older signed envelope is still refused. One whose signed content is refused stays refused.
+    @autoreleasepool {
+        NSFileManager *manager = NSFileManager.defaultManager;
+        NSData *other = Envelope(1, nil, @{@"test.toml": @"eQ=="});
+        for (int damage = 0; damage < 4; damage++) for (int place = 0; place < 3; place++) {
+            root = NewRoot(); store = Store(root);
+            CHECK([store stageEnvelope:Envelope(4, nil, nil) error:NULL], "damage: the healthy pack stages");
+            store = Store(root); NSString *folder = [store beginLaunch]; [store markHealthy];
+            if (place) {   // the damaged one is the pending candidate, found at launch or by the menu
+                CHECK([store stageEnvelope:Envelope(5, nil, nil) error:NULL], "damage: a newer pack stages");
+                for (NSString *name in [manager contentsOfDirectoryAtPath:root error:NULL])
+                    if ([name hasPrefix:@"5-"]) folder = [[root stringByAppendingPathComponent:name] stringByAppendingPathComponent:@"files"];
+            }
+            int sequence = place ? 5 : 4;
+            NSString *envelope = [folder.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"envelope.json"];
+            NSData *whole = [NSData dataWithContentsOfFile:envelope];
+            BOOL written = damage == 0 ? [@"damaged" writeToFile:[folder stringByAppendingPathComponent:@"test.toml"] atomically:YES encoding:NSUTF8StringEncoding error:NULL] :
+                damage == 1 ? [[whole subdataWithRange:NSMakeRange(0, whole.length / 2)] writeToFile:envelope atomically:YES] :
+                damage == 2 ? [other writeToFile:envelope atomically:YES] :
+                [@"x" writeToFile:[folder stringByAppendingPathComponent:@"extra.toml"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+            CHECK(written, "damage: the snapshot is damaged");
+            store = Store(root);
+            NSString *used = place == 2 ? [store menuSnapshot][@"folder"] : [store beginLaunch];
+            CHECK(![used isEqual:folder] && [used isEqual:@"/bundled"] == !place, "damage: a damaged pack is not used, the healthy one is");
+            CHECK(![store stageEnvelope:Envelope(3, nil, nil) error:NULL], "damage: an older signed pack is still refused");
+            CHECK([store stageEnvelope:Envelope(sequence, nil, nil) error:NULL], "damage: the same sequence is taken again");
+            store = Store(root);
+            CHECK([[store beginLaunch] hasPrefix:root] && [[store metadata][@"sequence"] intValue] == sequence, "damage: the pack fetched again is used");
+            [manager removeItemAtPath:root error:NULL];
+        }
+        // An app that refuses the content (its validator changed): fetching it again would give the same.
+        root = NewRoot(); store = Store(root);
+        CHECK([store stageEnvelope:Envelope(4, nil, nil) error:NULL], "refused: the pack stages");
+        store = [[HostDataPackStore alloc] initWithRoot:root bundled:@"/bundled" kind:@"profiles" channel:@"stable" publicKey:[NSData dataWithBytes:publicKey length:32] compatibility:@"profiles-1" validator:^BOOL(NSString *folder, NSError **error) { (void)folder; (void)error; return NO; }];
+        CHECK([[store beginLaunch] isEqual:@"/bundled"], "refused: the content is not used");
+        CHECK(![Store(root) stageEnvelope:Envelope(4, nil, nil) error:NULL], "refused: the same sequence is not taken again");
+        CHECK([Store(root) stageEnvelope:Envelope(5, nil, nil) error:NULL], "refused: a newer one is");
+        [manager removeItemAtPath:root error:NULL];
+    }
     // tvOS keeps the store in Caches, which the system purges file by file between launches. Every partial purge must
     // leave a store that downloads the feed's current sequence again instead of refusing it as "already seen".
     @autoreleasepool {
