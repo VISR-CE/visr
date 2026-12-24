@@ -965,6 +965,23 @@ static boolean check_networking_and_generate_error(
 under way kept) */
 int p2p_leave_host(unsigned long address);
 
+/* port: the tunnel peer goes with the game left, so SYSTEM LINK stops
+listing it. The connection names its host only until it is torn down, so this
+comes before network_connection_delete and a back-out's
+network_game_client_reset (a transport address's IPv4 is in host byte order;
+internet play's are in network byte order) */
+void network_game_client_leave_tunnel_host(
+	struct network_game_client *client)
+{
+	struct transport_address address;
+
+	if (!client || !client->connection)
+		return;
+	csmemset(&address, 0, sizeof(address));
+	network_connection_get_address(client->connection, &address, NULL);
+	p2p_leave_host(__builtin_bswap32(address.address.long_words[0]));
+}
+
 void network_game_client_dispose(
 	struct network_game_client *client)
 {
@@ -976,14 +993,7 @@ void network_game_client_dispose(
 	{
 		if (client->connection)
 		{
-			struct transport_address address;
-
-			/* port: the tunnel peer goes with the game, so SYSTEM LINK
-			stops listing it (a transport address's IPv4 is in host byte
-			order; internet play's are in network byte order) */
-			csmemset(&address, 0, sizeof(address));
-			network_connection_get_address(client->connection, &address, NULL);
-			p2p_leave_host(__builtin_bswap32(address.address.long_words[0]));
+			network_game_client_leave_tunnel_host(client);
 			network_connection_delete(client->connection);
 		}
 
