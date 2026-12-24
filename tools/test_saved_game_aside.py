@@ -25,7 +25,6 @@ LAYOUT = 0x67EC7664
 HEADER_SIZE, CHECKSUM_AT = 0x14C, 0x148
 
 STUBS = r"""
-#include <unistd.h>
 #undef match_vassert
 #define match_vassert(file, line, condition, message) ((void)(condition), (void)(message))
 #define csstrcmp strcmp
@@ -75,7 +74,8 @@ def probe(tmp_path_factory):
     text = {path: (ROOT / path).read_text(encoding="latin-1") for path in (STATE, STATE_HEADER, XBOX)}
     crc = (ROOT / "source/memory/crc.c").read_text(encoding="latin-1")
     names = (ROOT / "port/runtime/include/halo_saved_game_names.h").read_text()
-    parts = [PREAMBLE, STUBS, names,
+    # (unistd.h before the preamble, whose `#define long int` breaks glibc's `long int` declarations)
+    parts = ["#include <unistd.h>", PREAMBLE, STUBS, names,
              probe_source.structure_in(text[STATE_HEADER], "game_state_header") + ";",
              probe_source.structure_in(crc, "crc_globals") + ";", "static struct crc_globals crc_globals;"]
     parts += [probe_source.function_in(crc, name) for name in ("crc_new", "build_crc_table", "crc_checksum_buffer")]

@@ -159,6 +159,9 @@ int main(int argc, char **argv) {
     on_main = 0; app_on_mac = 0; dispatches = 0;
     assert(host_sdl_set_relative_mouse(1, 1) == 1 && !dispatches);
 #endif
+    /* a handle given back names nothing any more */
+    handle_free(_handle_window, test_window);
+    assert(!handle_get(1, _handle_window));
     puts("PASS: main-thread window creation and mouse mode; live main reads and cached worker reads");
     return 0;
 }
