@@ -85,9 +85,12 @@ needs_llvm = pytest.mark.skipif(not cc.available(), reason="needs a C compiler")
 
 def llvm_or_skip():
     try:
-        return Path(cc.llvm_compiler()[0])
+        clang = Path(cc.llvm_compiler()[0])
     except (Exception, SystemExit) as error:
         pytest.skip(f"no LLVM clang: {error}")
+    if not clang.exists():  # (the name Homebrew gives it on a Mac, wherever this runs)
+        pytest.skip(f"no LLVM clang at {clang}")
+    return clang
 
 
 @needs_llvm
