@@ -25,6 +25,14 @@ class MetalAllocationTests(unittest.TestCase):
                                               "waitUntilCompleted"),
                         "a write that cannot rename waits for the commands that read the buffer")
 
+    def test_a_transient_chunk_is_filed_only_with_its_buffer(self):
+        """A chunk record filed with a nil buffer was skipped on every later frame, and enough of them ended in a
+        crash that blamed the frame's size."""
+        room = source.body(BACKEND, "transient_room")
+        self.assertTrue(source.calls_in_order(room, "metal_chunk_length(", "shared_buffer(", "if (!made)", "host_crash(",
+                                              "[MetalBuffer new]", "[buffers add:record]"),
+                        "the chunk's buffer is made, and checked, before its record is filed")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -723,9 +723,17 @@ static MetalBuffer *transient_room(struct transient *memory, uint32_t size, uint
 		}
 		if (memory->chunk_count == sizeof(memory->chunks) / sizeof(memory->chunks[0]))
 			host_crash("Metal: a frame streamed more than %lu chunks", memory->chunk_count);
-		record = [MetalBuffer new];
-		record->buffer = [device newBufferWithLength:size > memory->chunk_size ? size : memory->chunk_size
-			options:MTLResourceStorageModeShared];
+		{
+			/* (made before its record is filed: a record with no buffer would hold nothing, and take one of the
+			set's chunks for the rest of the launch) */
+			unsigned long length = metal_chunk_length(size, memory->chunk_size);
+			id<MTLBuffer> made = shared_buffer(length, "a chunk of a frame's constants or indices");
+
+			if (!made)
+				host_crash("Metal: no memory for a %lu-byte chunk of a frame's constants or indices", length);
+			record = [MetalBuffer new];
+			record->buffer = made;
+		}
 		record->transient = YES;
 		memory->chunks[memory->chunk_count++] = [buffers add:record];
 	}
