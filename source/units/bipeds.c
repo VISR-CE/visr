@@ -1126,6 +1126,10 @@ boolean biped_fix_position(
 		real pill_height;
 		real pill_width;
 		struct collision_model_instance line_of_sight_instance;
+		/* port: FALSE for an object with no collision model (a cinematic's
+		vehicle, a custom map's): the instance is then not filled in, and no
+		model stands in the pill's way */
+		boolean line_of_sight_model = FALSE;
 		short maximum_fudge_vector_count;
 
 		if (line_of_sight_object_index != NONE)
@@ -1190,7 +1194,7 @@ boolean biped_fix_position(
 			(fix_below_new_position ? 0 : 9);
 		if (line_of_sight_object_index != NONE)
 		{
-			collision_model_instance_new(
+			line_of_sight_model = collision_model_instance_new(
 				&line_of_sight_instance,
 				line_of_sight_object_index);
 		}
@@ -1269,12 +1273,13 @@ boolean biped_fix_position(
 						biped_index,
 						&pill_collision) &&
 					(line_of_sight_object_index == NONE ||
-						(!collision_model_test_pill(
-							&line_of_sight_instance,
-							&fixed_position,
-							&pill_vector,
-							pill_width,
-							&model_pill_collision) &&
+						((!line_of_sight_model ||
+							!collision_model_test_pill(
+								&line_of_sight_instance,
+								&fixed_position,
+								&pill_vector,
+								pill_width,
+								&model_pill_collision)) &&
 						(!collision_test_line(
 							collision_flags,
 							&fixed_position,
