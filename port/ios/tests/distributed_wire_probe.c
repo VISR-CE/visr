@@ -83,7 +83,7 @@ struct player_datum { short identifier; short local_player_index; long unit_inde
 /* ---------- the stand-ins' state, set by the driver */
 
 /* the faults that are on (PROBE_FAULT_ bits, distributed_wire_config.inc) */
-static unsigned probe_faults;
+static unsigned probe_faults __attribute__((unused)); /* read by the switched build only */
 
 static long fake_connection = _game_connection_network_client;
 static unsigned fake_host_version = HALO_PORT_NETWORK_VERSION;
