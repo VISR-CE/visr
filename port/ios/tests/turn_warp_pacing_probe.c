@@ -680,7 +680,7 @@ static void budget_cases(double hz)
 {
 	struct turn_warp_pacing p;
 	struct stub s;
-	enum turn_warp_pacing_event event;
+	enum turn_warp_pacing_event event = TURN_WARP_PACING_SAME;
 	unsigned long seed;
 	int i, state, walk;
 	double now;
