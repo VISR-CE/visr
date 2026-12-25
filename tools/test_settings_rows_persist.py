@@ -160,10 +160,17 @@ static struct { short controller; } lobby_join = { NONE };
 static short lobby_local_player_count(void) { return lobby_players; }
 static short players_port_local_player_count(void) { return port_players; }
 unsigned char pc_menu_split_players(void);
+/* fakes: the controller the one player here plays on, and the one the profile was last put on */
+static short single_controller = NONE, profile_controller = NONE;
+static short player_ui_get_single_player_local_player_controller(short local_player) { return single_controller; }
 static int at_main_menu;
 static boolean main_menu_is_active(void) { return (boolean)at_main_menu; }
 static long player_ui_get_active_player_profile_index(short local_player) { return player_profiles[local_player]; }
-static boolean campaign_profile(short controller, struct player_profile *profile) { return (boolean)have_profile; }
+static boolean campaign_profile(short controller, struct player_profile *profile)
+{
+    profile_controller = controller;
+    return (boolean)have_profile;
+}
 /* fake: counts the refusals logged */
 void platform_log(const char *format, ...) { logs++; }
 /* fakes: whether the screen edits the profile (menu_tags.c's walk of its widgets), and the name keyboard, which
@@ -212,6 +219,11 @@ int main(void)
     {
         short player;
 
+        /* a campaign begun on the second controller keeps it when its SETTINGS opens; none set yet: controller 0 */
+        CHECK(profile_controller == 0);
+        single_controller = 1;
+        CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one && profile_controller == 1);
+        single_controller = NONE;
         /* a split-screen network game: one spawned, the players are the port's */
         port_players = 4;
         for (player = 1; player < MAXIMUM_LOCAL_PLAYERS; player++)
@@ -289,6 +301,8 @@ def test_settings_screen_negative_controls_fail(tmp_path):
                           # several players here counted by co-op's spawn count alone (a split-screen network game has 1)
                           ('main_menu_is_active() ||\n\t\t!pc_menu_split_players())',
                            'main_menu_is_active() ||\n\t\tplayer_spawn_count < 2)'),
+                          # the profile put on controller 0 whatever the one player here plays on
+                          ('controller == NONE ? 0 : controller, &profile)', 'controller == NONE ? 0 : 0, &profile)'),
                           ('if (player_ui_get_edit_profile_index() == players)\n\t\t\treturn TRUE;', 'return TRUE;')):
         with source.mutating(MENU, before, after):
             result = run_opened(tmp_path, 'mutant')
