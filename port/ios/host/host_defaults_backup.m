@@ -1,6 +1,7 @@
 /* tvOS: the player's settings, profiles and game types kept in NSUserDefaults (defaults_backup.h), because the data
    folder is in Caches and the system empties it when it needs room. At launch the files it removed come back; while
-   the app runs, the archive is brought up to date every minute and whenever the app leaves the screen. */
+   the app runs, the archive is brought up to date every minute, whenever the app leaves the screen, and as soon as a
+   profile or a game type is deleted or renamed. */
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #include <stdatomic.h>
@@ -104,6 +105,13 @@ void host_defaults_backup_start(void) {
             (void)note;
             host_logf(HOST_LOG_WARN, "backup: the system says the app's defaults are over its size limit");
         }];
+}
+
+/* A profile or a game type was deleted or renamed (host_save_folder_removed): the restore at the next launch puts back
+   whatever the archive has and the folder lacks, so the archive drops the old folder now rather than at the timer. */
+void host_defaults_backup_soon(void) {
+    if (!atomic_load(&backup_enabled) || !backup_queue) return;
+    dispatch_async(backup_queue, ^{ backup_pass(); });
 }
 
 void host_defaults_backup_leaving(void) {

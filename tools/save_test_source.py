@@ -47,6 +47,32 @@ def defined_in(text, name):
     return any(found == name for found, _, _ in definitions(text))
 
 
+def _uncommented(text):
+    return re.sub(r'"(?:[^"\\\n]|\\.)*"|/\*.*?\*/|//[^\n]*', lambda m: m[0] if m[0][0] == '"' else " ", text, flags=re.S)
+
+
+def body(path, name):
+    """A function's text from its opening brace on"""
+    text = function_in(Path(path).read_text(), name, str(path))
+    return text[text.index("{"):]
+
+
+def assert_reaches(path, name, needle, depth=0):
+    """The function itself, comments aside, has the needle in it (no search of the functions it calls here)."""
+    assert depth == 0
+    assert needle in _uncommented(body(path, name)), f"{needle!r} is not in {name} in {path}"
+
+
+def calls_in_order(text, *calls):
+    text, position = _uncommented(text), 0
+    for call in calls:
+        found = text.find(call, position)
+        if found == -1:
+            return False
+        position = found + len(call)
+    return True
+
+
 def called_names(text):
     return re.findall(r"\b(" + _NAME + r")\s*\(", text)
 
