@@ -7,7 +7,8 @@ data, and runs them again with the fix taken out (the negative control), where t
 - a game type on a map without its flags: King with no hill 0 or no hill, Oddball with no ball spawn, a Rally race
   with fewer than two track flags;
 - a loose item (a weapon on the ground) whose scale is outside 0.5 to 3;
-- globals whose look function has one point, or whose look acceleration time is zero.
+- globals whose look function has one point, or whose look acceleration time is zero;
+- a race game type whose team scoring is none of the three.
 """
 from __future__ import annotations
 
@@ -114,7 +115,7 @@ KING = "source/game/game_engine_king.c"
 KING_PROBE = r"""
 enum { MAXIMUM_HILL_POINTS = 12, MAXIMUM_HILLS = 64, HILL_MOVE_TIME = TICKS_PER_MINUTE };
 enum { king_hill_uncontrolled };
-KING_GLOBALS
+@KING_GLOBALS@
 static struct king_globals king_globals;
 static short king_engine_num_hills;
 static short king_engine_hills[MAXIMUM_HILLS];
@@ -136,7 +137,7 @@ static short convex_hull2d(short count, real_point2d const *points, short *indic
 	return count;
 }
 static void find_hill(void);
-PRODUCTION
+@PRODUCTION@
 static boolean inside(real x, real y, real z)
 {
 	the_unit.object.bounding_sphere_center.x = x; the_unit.object.bounding_sphere_center.y = y;
@@ -181,8 +182,8 @@ KING_BEFORE = "\tmatch_assert(\"\", 0x154, king_globals.hill_point_count != 0);\
 
 
 def king_probe() -> str:
-    return KING_PROBE.replace("KING_GLOBALS", probe_source.structure("source/game/game_engine_king.h", "king_globals")).replace(
-        "PRODUCTION", functions(ENGINE, "find_netgame_flags") + "\n" + functions(GEOMETRY, "convex_hull2d_test_point")
+    return KING_PROBE.replace("@KING_GLOBALS@", probe_source.structure("source/game/game_engine_king.h", "king_globals")).replace(
+        "@PRODUCTION@", functions(ENGINE, "find_netgame_flags") + "\n" + functions(GEOMETRY, "convex_hull2d_test_point")
         + "\n" + functions(KING, "point3d_to_point2d", "find_hill", "player_inside_hill", "king_engine_initialize_for_new_map"))
 
 
@@ -211,7 +212,7 @@ static unsigned long the_seed;
 static unsigned long *get_global_random_seed_address(void) { return &the_seed; }
 static short seed_random_range(unsigned long *seed, short lower, short upper)
 { (void)seed; (void)upper; randoms++; return lower; }
-PRODUCTION
+@PRODUCTION@
 int main(int argc, char **argv)
 {
 	char const *map = argc > 1 ? argv[1] : "";
@@ -245,7 +246,7 @@ ODDBALL_BEFORE = ODDBALL_FIX + '\t\t\tmatch_assert("", 0xAD, 0 && "this map was 
 
 
 def oddball_probe() -> str:
-    return ODDBALL_PROBE.replace("PRODUCTION", functions(ENGINE, "find_netgame_flags", "find_netgame_flag") + "\n"
+    return ODDBALL_PROBE.replace("@PRODUCTION@", functions(ENGINE, "find_netgame_flags", "find_netgame_flag") + "\n"
                                  + functions(ODDBALL, "find_position_for_ball"))
 
 
@@ -266,8 +267,8 @@ RACE = "source/game/game_engine_race.c"
 
 RACE_PROBE = r"""
 enum { MAXIMUM_RACE_FLAGS = 32, MULTIPLAYER_MAXIMUM_PLAYERS = 128, LONG_BITS = 32 };
-RACE_TYPES
-RACE_GLOBALS
+@RACE_TYPES@
+@RACE_GLOBALS@
 static struct race_globals race_globals;
 struct game_variant { struct { long score_to_win; } universal_variant;
 	struct { struct { long race_type; } race; } game_engine_variant; };
@@ -280,7 +281,7 @@ static struct { long touches[MULTIPLAYER_MAXIMUM_PLAYERS]; } race_events;
 enum { _multiplayer_sound_countdown_timer };
 static void game_engine_play_multiplayer_sound(long sound) { (void)sound; }
 static void race_complete_lap(long player_index) { (void)player_index; the_player.statistics.multiplayer_statistics.race_statistics.laps++; }
-PRODUCTION
+@PRODUCTION@
 /* what race_engine_initialize_for_new_map does with the track flags, then the rally's first flag */
 static void start(void)
 {
@@ -341,9 +342,9 @@ RACE_BEFORE = '\tmatch_assert("", 0x2A8, count > 0);\n\tif (FALSE)\n\t{\n'
 
 
 def race_probe() -> str:
-    return RACE_PROBE.replace("RACE_TYPES", probe_source.enumeration(RACE, "_race_type_flag_rally")).replace(
-        "RACE_GLOBALS", probe_source.structure(RACE, "race_globals")).replace(
-        "PRODUCTION", functions(RACE, "count_bits_32", "can_touch_team", "new_rally_flag", "race_touch_flag"))
+    return RACE_PROBE.replace("@RACE_TYPES@", probe_source.enumeration("source/game/game_engine.h", "_race_type_flag_rally")).replace(
+        "@RACE_GLOBALS@", probe_source.structure(RACE, "race_globals")).replace(
+        "@PRODUCTION@", functions(RACE, "count_bits_32", "can_touch_team", "new_rally_flag", "race_touch_flag"))
 
 
 def test_a_rally_runs_on_a_map_with_fewer_than_two_track_flags():
@@ -379,7 +380,7 @@ static struct item_definition *item_definition_get(long index) { (void)index; re
 static struct weapon_datum *weapon_try_and_get(long index) { (void)index; return NULL; }
 static boolean weapon_is_flag(long index) { (void)index; return FALSE; }
 static void update_weapon_inventory(long index) { (void)index; }
-PRODUCTION
+@PRODUCTION@
 int main(int argc, char **argv)
 {
 	real scale = (real)atof(argc > 1 ? argv[1] : "0");
@@ -398,7 +399,7 @@ ITEM_BEFORE = ITEM_FIX + '\t\t\tmatch_assert("", 0x83E, (item->object.scale >= 0
 
 
 def item_probe() -> str:
-    return ITEM_PROBE.replace("PRODUCTION", functions(ENGINE, "game_engine_update_weapons"))
+    return ITEM_PROBE.replace("@PRODUCTION@", functions(ENGINE, "game_engine_update_weapons"))
 
 
 def test_a_loose_item_may_have_any_scale():
@@ -420,7 +421,7 @@ CONTROL = "source/game/player_control.c"
 
 LOOK_PROBE = r"""
 struct game_globals_player_control { real look_acceleration_time; struct tag_block look_function; };
-PRODUCTION
+@PRODUCTION@
 /* the stick look as get_local_player_input_blob computed it before, with its two assertions */
 static real look_before(struct game_globals_player_control const *constants, real input)
 {
@@ -462,7 +463,7 @@ int main(int argc, char **argv)
 def look_probe(before: bool = False) -> str:
     used = ("look_before", "acceleration_before") if before else ("player_look_function", "player_look_acceleration")
     return LOOK_PROBE.replace("USED_FUNCTION", used[0]).replace("USED_ACCELERATION", used[1]).replace(
-        "PRODUCTION", functions(CONTROL, "evaluate_piecewise_linear_function", "player_look_function", "player_look_acceleration"))
+        "@PRODUCTION@", functions(CONTROL, "evaluate_piecewise_linear_function", "player_look_function", "player_look_acceleration"))
 
 
 def test_a_look_function_of_one_point_and_no_acceleration_time_are_played():
@@ -481,3 +482,89 @@ def test_the_stick_look_takes_both_through_the_helpers():
     assert probe_source.calls_in_order(body, "player_look_function", "player_look_function", "player_look_acceleration")
     assert "look_function.count>1" not in body and "look_acceleration_time>0" not in body
     assert "/ constants->look_acceleration_time" not in body.replace("\n", " ")
+
+
+# ---------- a race game type's team scoring
+
+ENGINE_HEADER = "source/game/game_engine.h"
+
+VARIANT_PROBE = r"""
+#include <wchar.h>
+typedef unsigned short word;
+#define FLOOR(n,floor) ((n)<(floor)?(floor):(n))
+#define VALID_INDEX(index, count) (index>=0 && index<count)
+#define csmemcmp memcmp
+#define csmemcpy memcpy
+enum { NUMBER_OF_GAME_ENGINE_WEAPON_SETS = 16, NUMBER_OF_GAME_ENGINE_VEHICLE_SETS = 16 };
+@ENGINE_TYPES@
+@VARIANT_STRUCTURES@
+static struct game_variant the_variant;
+static struct game_variant *game_engine_get_variant(void) { return &the_variant; }
+@PRODUCTION@
+/* a team's score as race_complete_lap adds a player's laps to it */
+static long team_score_with(long team_score, long laps)
+{
+	@SCORING@
+	return team_score;
+}
+int main(int argc, char **argv)
+{
+	long team_scoring = atol(argv[1]), race_type;
+	(void)argc;
+	for (race_type = -1; race_type < 5; race_type++)
+	{
+		struct game_variant given;
+		memset(&the_variant, 0, sizeof(the_variant));
+		the_variant.game_engine_index = game_engine_race;
+		the_variant.universal_variant.health = 1.f;
+		the_variant.game_engine_variant.race.race_type = race_type;
+		the_variant.game_engine_variant.race.team_scoring = team_scoring;
+		given = the_variant;
+		game_engine_variant_cleanup(&the_variant);
+		team_score_with(3, 2);
+		if (team_scoring >= 0 && team_scoring < 3)
+			EXPECT(!memcmp(&given, &the_variant, sizeof(given)));
+		else
+		{
+			/* only the team scoring changes: the slowest player's laps */
+			EXPECT(the_variant.game_engine_variant.race.team_scoring == _race_team_scoring_minimum);
+			given.game_engine_variant.race.team_scoring = _race_team_scoring_minimum;
+			EXPECT(!memcmp(&given, &the_variant, sizeof(given)));
+			EXPECT(team_score_with(3, 2) == 2);
+		}
+	}
+	/* another game type's bytes in the same place are not a race's */
+	memset(&the_variant, 0, sizeof(the_variant));
+	the_variant.game_engine_index = game_engine_king;
+	the_variant.universal_variant.health = 1.f;
+	the_variant.game_engine_variant.race.team_scoring = 9;
+	game_engine_variant_cleanup(&the_variant);
+	EXPECT(the_variant.game_engine_variant.race.team_scoring == 9);
+	puts("ok");
+	return 0;
+}
+"""
+
+VARIANT_FIX = "if (!VALID_INDEX(variant->game_engine_variant.race.team_scoring, NUMBER_OF_RACE_TEAM_SCORING_TYPES))"
+
+
+def variant_probe() -> str:
+    header = probe_source.read(ENGINE_HEADER)
+    structures = header[header.index("struct universal_variant"):header.index("typedef char verify_game_variant_size")]
+    return VARIANT_PROBE.replace("@ENGINE_TYPES@", probe_source.enumeration(ENGINE_HEADER, "game_engine_race")).replace(
+        "@VARIANT_STRUCTURES@", structures).replace(
+        "@PRODUCTION@", functions(ENGINE, "game_engine_variant_cleanup")).replace(
+        "@SCORING@", probe_source.block(RACE, "switch (game_engine_get_variant()->game_engine_variant.race.team_scoring)"))
+
+
+def test_a_race_game_type_with_another_team_scoring_is_played_as_the_first():
+    for team_scoring in ("0", "1", "2", "3", "-1", "70000"):
+        run_probe(variant_probe(), team_scoring)
+
+
+def test_that_game_type_halted_at_the_first_lap_before():
+    with probe_source.mutating(ENGINE, VARIANT_FIX, "if (FALSE)"):
+        for team_scoring in ("0", "1", "2"):
+            run_probe(variant_probe(), team_scoring)
+        for team_scoring in ("3", "-1", "70000"):
+            run_probe(variant_probe(), team_scoring, halts=True)

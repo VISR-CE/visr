@@ -6892,6 +6892,15 @@ void game_engine_variant_cleanup(
 		variant->game_engine_variant.oddball.ball_spawn_count =
 			PIN(variant->game_engine_variant.oddball.ball_spawn_count, 0, MAXIMUM_ODDBALLS);
 		break;
+
+	case game_engine_race:
+		/* port: a team's score is its slowest player's, its fastest's or the
+		sum; race_complete_lap asserted on any other number, which a game type
+		file or a host may hold. The first, as a new race game type has (a
+		race_type outside its three never halted and stays as it is) */
+		if (!VALID_INDEX(variant->game_engine_variant.race.team_scoring, NUMBER_OF_RACE_TEAM_SCORING_TYPES))
+			variant->game_engine_variant.race.team_scoring = _race_team_scoring_minimum;
+		break;
 	}
 
 	if (csmemcmp(&original, variant, sizeof(original)) != 0)
