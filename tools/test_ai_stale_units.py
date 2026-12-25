@@ -8,7 +8,8 @@ Each probe compiles the game's own functions with getters that end the program o
 A map's data is covered too, where a path reads it:
 
 - a collision edge with no surface on one side (an open edge), whose surface index names no pathfinding surface;
-- a bsp with fewer pathfinding surfaces than surfaces, where a line starts outside its surface.
+- a bsp with fewer pathfinding surfaces than surfaces, where a line starts outside its surface;
+- an edge whose next edge around a vertex does not touch that vertex.
 """
 from __future__ import annotations
 
@@ -340,3 +341,41 @@ LINE2D_PROBE = r"""
 def test_a_line_on_a_surface_with_no_pathfinding_surface_is_blocked():
     production = LINE2D + functions(STRUCTURE, "path_pathfinding_surface", "structure_test_line2d")
     run_probe(BSP.replace("PRODUCTION", production).replace("PROBE", LINE2D_PROBE))
+
+
+TURNING = r"""
+static boolean warned_about_collision_edge;
+static void set_real_vector2d(real_vector2d *v, real i, real j) { v->i = i; v->j = j; }
+static real normalize2d(real_vector2d *v)
+{ real m = sqrtf(v->i * v->i + v->j * v->j); if (m > 0.f) { v->i /= m; v->j /= m; } return m; }
+"""
+
+TURNING_PROBE = r"""
+	static real const at[] = {-0.5f, 0.3f, 1.2f};
+	static struct collision_edge const good[EDGES] = {
+		{{0, 1}, {1, 3}, {0, 1}}, {{1, 2}, {2, 0}, {0, NONE}}, {{2, 0}, {0, 0}, {0, NONE}},
+		{{1, 3}, {4, 0}, {1, NONE}}, {{3, 0}, {0, 0}, {1, NONE}}};
+	long a, b, edge, side, other, first, clockwise, found = 0, none = 0;
+	real_point2d const places[VERTICES] = {{0.f, 0.f}, {1.f, 0.f}, {0.f, 1.f}, {0.5f, -1.f}};
+	for (a = 0; a < VERTICES; a++) { vertices[a].point.x = places[a].x; vertices[a].point.y = places[a].y; }
+	/* every way one edge's link to its next edge can be wrong, and the map as it should be (other == its own) */
+	for (edge = 0; edge < EDGES; edge++) for (side = 0; side < 2; side++) for (other = 0; other < EDGES; other++)
+	{
+		memcpy(edges, good, sizeof(edges));
+		edges[edge].edge_indices[side] = other;
+		for (first = 0; first < EDGES; first++) for (clockwise = 0; clockwise < 2; clockwise++)
+		for (a = 0; a < 3; a++) for (b = 0; b < 3; b++)
+		{
+			real_point2d point = {at[a], at[b]}, result;
+			/* there is a turning point or there is none: the game goes on */
+			if (find_turning_point(&structure_, &point, 0.2f, first, (boolean)clockwise, TRUE, &result)) found++; else none++;
+		}
+	}
+	EXPECT(found > 0 && none > 0);
+"""
+
+
+def test_an_edge_whose_next_edge_misses_the_vertex_has_no_turning_point():
+    production = "#include <math.h>\n" + LINE2D + TURNING + functions(
+        SMOOTHING, "path_smoothing_edge_valid", "surface_is_walkable", "find_turning_point")
+    run_probe(BSP.replace("PRODUCTION", production).replace("PROBE", TURNING_PROBE))
