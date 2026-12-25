@@ -2082,6 +2082,57 @@ static void test_no_download_without_the_state_file(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The writer's file cannot be read in the first pass after the update, which is offline as well: the earlier build's
+   base is still recognized in the second. And a record whose contents iCloud never gives out is not replaced: another
+   device may hold the last copy of them, and would take this one's version for news. */
+static void test_what_cannot_be_read_waits(void)
+{
+	static const uint8_t aside[700] = { 7, 7, 7 };
+	struct device updated, other;
+	char path[512];
+	int told = 0, pass;
+
+	cloud_reset();
+	device_make(&updated, "iPhone");
+	device_make(&other, "Vision Pro");
+	put_profile(&updated, SLOT, "Chief", 2, 1, 100);
+	put_file(&updated, SLOT, ASIDE, aside, sizeof(aside), 100);
+	CHECK(released_launch(&updated, &told) == CLOUD_STATE_IDLE && launch(&other) == CLOUD_STATE_IDLE);
+	device_start(&updated);
+	slot_path(&updated, SLOT, ASIDE, path, sizeof(path));
+	CHECK(chmod(path, 0) == 0);
+	fail_next(OP_FETCH, CLOUD_RETRY, 1);
+	CHECK(running(&updated) == CLOUD_STATE_PENDING && chmod(path, 0644) == 0);
+	put_profile(&other, SLOT, "Chief", 2, 7, 50);
+	CHECK(running(&other) == CLOUD_STATE_IDLE);
+	CHECK(launch(&updated) == CLOUD_STATE_IDLE && file_variation(&updated, SLOT, "blam.sav") == 7);
+	CHECK(!notices(&updated, NULL) && !cloud_copies("slot-" SLOT) && has_file(&updated, SLOT, ASIDE));
+	device_end(&updated); device_end(&other);
+
+	cloud_reset();
+	device_make(&updated, "iPhone");
+	device_make(&other, "Vision Pro");
+	put_profile(&updated, SLOT, "Chief", 2, 1, 100);
+	CHECK(released_launch(&updated, &told) == CLOUD_STATE_IDLE && launch(&other) == CLOUD_STATE_IDLE);
+	put_profile(&updated, SLOT, "Chief", 3, 2, 50);
+	put_file(&updated, SLOT, ASIDE, aside, sizeof(aside), 50);
+	CHECK(released_launch(&updated, &told) == CLOUD_STATE_IDLE);
+	put_profile(&other, SLOT, "Chief", 4, 3, 30);
+	for (pass = 0; pass < 3; pass++)
+	{
+		char hash[CLOUD_HASH_SIZE];
+
+		snprintf(hash, sizeof(hash), "%s", cloud_hash("slot-" SLOT));
+		fail_next(OP_FETCH, CLOUD_FAILED, 10);
+		CHECK(launch(&other) == CLOUD_STATE_FAILED && !strcmp(cloud_hash("slot-" SLOT), hash) &&
+			file_variation(&other, SLOT, "blam.sav") == 3);
+	}
+	fail_next(OP_FETCH, CLOUD_OK, 0);
+	CHECK(launch(&other) == CLOUD_STATE_IDLE && file_variation(&other, SLOT, "blam.sav") == 3 && cloud_copies("slot-" SLOT) == 1);
+	CHECK(notices(&other, NULL) == 1);
+	device_end(&updated); device_end(&other);
+}
+
 static void test_files_must_be_still(void)
 {
 	struct device a;
@@ -2466,6 +2517,7 @@ int main(int argc, char **argv)
 		{ "an older build uploads the writer's files", test_an_older_build_uploads_the_writers_files },
 		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
+		{ "what cannot be read waits", test_what_cannot_be_read_waits },
 		{ "the app ends in a download", test_the_app_ends_in_a_download },
 		{ "no download without the state file", test_no_download_without_the_state_file },
 		{ "a deletion spares a saved game it did not know", test_a_deletion_spares_a_saved_game_it_did_not_know },

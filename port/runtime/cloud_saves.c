@@ -2035,10 +2035,11 @@ static void record_fill(struct cloud_engine *engine, struct cloud_record *record
 	meta_add(record->meta, "platform", engine->platform);
 	meta_add(record->meta, "app", engine->app);
 	meta_add(record->meta, "image", engine->image);
-	/* (what tells a profile's record from an earlier build's, which may hold the save writer's files) */
-	meta_add(record->meta, "writersFiles", "0");
 	meta_add_number(record->meta, "net", engine->config.network_version);
 	meta_add_number(record->meta, "savedGameVersion", engine->config.saved_game_version);
+	/* What tells a profile's record from an earlier build's, which may hold the save writer's files. Last, so that where
+	   there is no room it is this that is left out: the record is then looked into, and nothing else is missing. */
+	meta_add(record->meta, "writersFiles", "0");
 }
 
 static void copy_name(const char *unit, const char *hash, char *name, size_t size)
@@ -2819,11 +2820,16 @@ static void slot_sync(struct cloud_engine *engine, const char *id)
 		int base = base_index(engine, profile.name);
 
 		/* not changed here since an earlier build was in step: in step as this build counts the files */
-		if (base >= 0 && strcmp(engine->bases[base].hash, local.profile_hash) && local_older_hash(engine, &local, older) &&
-			!strcmp(engine->bases[base].hash, older))
+		if (base >= 0 && strcmp(engine->bases[base].hash, local.profile_hash))
 		{
-			copy_text(engine->bases[base].hash, CLOUD_HASH_SIZE, local.profile_hash);
-			engine->dirty = 1;
+			/* (a file that cannot be read now may be read at a later pass, if the base is still the earlier build's then) */
+			if (!local_older_hash(engine, &local, older))
+				engine->slots_unread = 1;
+			else if (!strcmp(engine->bases[base].hash, older))
+			{
+				copy_text(engine->bases[base].hash, CLOUD_HASH_SIZE, local.profile_hash);
+				engine->dirty = 1;
+			}
 		}
 	}
 	profile.slot = &local;
