@@ -27,6 +27,13 @@ enum { _error_silent, _error_log };
 static int lines, walks;
 static void error(int priority, char const *format, ...) { (void)priority; (void)format; lines++; }
 static void stack_walk(int levels) { (void)levels; walks++; }
+static int halts;
+static char const *failed_check_expression;
+static void failed_check(char const *file, long line, char const *expression, char const *message)
+{
+	(void)file; (void)line; (void)expression; (void)message;
+	halts++;
+}
 PRODUCTION
 int main(void)
 {
@@ -40,10 +47,12 @@ int main(void)
 	display_assert("warned", there, 5, FALSE);
 	display_assert("warned", here, 6, FALSE);
 	if (lines != 6) { puts("a new place was not noted"); return 1; }
+	/* the journal of failed checks is for halts */
+	if (halts) { puts("a warning reached the journal"); return 1; }
 	/* a halt is noted every time, with its stack */
 	lines = 0;
 	for (count = 0; count < 3; count++) display_assert("halted", here, 5, TRUE);
-	if (lines != 3 || walks != 3) { puts("a halt was not noted"); return 1; }
+	if (lines != 3 || walks != 3 || halts != 3) { puts("a halt was not noted"); return 1; }
 	puts("ok");
 	return 0;
 }
