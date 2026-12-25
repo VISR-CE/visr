@@ -25,10 +25,8 @@ class AsleepClockTests(unittest.TestCase):
     def test_no_host_answers_with_a_constant(self):
         for host in HOSTS:
             text = (ROOT / host).read_text()
-            bodies = [probe_source.mask(text)[brace:end] for name, _, brace, end in probe_source.definitions(text)
-                      if name == "host_lifecycle_background_milliseconds"]
-            self.assertEqual(len(bodies), 1, host)
-            self.assertIsNone(re.fullmatch(r"\{\s*return\s+\d+\s*;\s*\}", bodies[0]),
+            body = probe_source.mask(probe_source.body_in(text, "host_lifecycle_background_milliseconds", host))
+            self.assertIsNone(re.fullmatch(r"return\s+\d+\s*;", body.strip()),
                               f"{host}: the game's clock would count the time this host could not run")
 
 

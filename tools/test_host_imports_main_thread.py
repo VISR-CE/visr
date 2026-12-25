@@ -59,7 +59,7 @@ def guest_boxes():
                 continue
             masked = probe_source.mask(text)
             calls = [match for match in re.finditer(r"\bplatform_show_message\s*\(", masked)
-                     if not re.search(r"\bvoid\s+$", masked[max(0, match.start() - 8):match.start()])]
+                     if not masked[:match.start()].rstrip().endswith("void")]
             if calls:
                 counts[str(path.relative_to(ROOT))] = len(calls)
     return counts
