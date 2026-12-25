@@ -13,6 +13,7 @@ theater mode hides the game's window for the immersive space
 #include "host_modal_wait.h"
 #include "host_alert_wait.h"
 #include "host_game_thread.h"
+#include "host_main_thread.h"
 #include "posix.h"
 #if !TARGET_OS_TV
 #import "host_orientation.h"
@@ -282,9 +283,19 @@ int posix_share_link(const char *link)
 	UIWindow *window;
 	UIActivityViewController *sheet;
 
-	/* This asynchronous sheet still keeps its state on main. */
-	if (!url || !NSThread.isMainThread)
+	if (!url)
 		return 0;
+	/* This asynchronous sheet keeps its state on main: the menus' request from the game thread runs there while the
+	caller waits. With the game on main, another thread's request is declined as before. */
+	if (!host_on_main_thread())
+	{
+		__block int offered = 0;
+
+		if (!host_game_thread_enabled())
+			return 0;
+		host_main_sync(^{ offered = posix_share_link(link); });
+		return offered;
+	}
 	/* (one sheet at a time) */
 	if (sheet_window)
 	{

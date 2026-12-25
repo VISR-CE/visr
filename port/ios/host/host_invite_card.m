@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ios_host.h"
+#include "host_main_thread.h"
+#include "host_game_thread.h"
 #include "posix.h"
 #import "host_qr.h"
 #if !TARGET_OS_TV
@@ -213,7 +215,16 @@ static atomic_int invite_up;
 int host_invite_card_up(void) { return atomic_load(&invite_up); }
 
 int posix_show_invite(const char *link, const char *code) {
-    if (!NSThread.isMainThread || !link || !*link) return 0;
+    if (!link || !*link) return 0;
+    /* The menus ask on the game thread when it is on; the card is UIKit's, so the request runs on main while the
+       caller waits (its strings stay valid for that long). With the game on main, another thread's request is
+       declined as before: main may be inside the game and could not answer. */
+    if (!host_on_main_thread()) {
+        __block int shown = 0;
+        if (!host_game_thread_enabled()) return 0;
+        host_main_sync(^{ shown = posix_show_invite(link, code); });
+        return shown;
+    }
     if (invite_window) {
         HaloInviteCardController *card = (HaloInviteCardController *)invite_window.rootViewController;
         card.link = @(link);
@@ -257,6 +268,11 @@ void posix_update_invite(const char *link, const char *code) {
 void posix_invite_menu_ready(void) {
 #ifdef HALO_DEVELOPMENT_HOOKS
     static BOOL shown;
+    /* (the card's window is main's: the game thread's call runs there) */
+    if (!host_on_main_thread()) {
+        if (host_game_thread_enabled()) host_main_sync(^{ posix_invite_menu_ready(); });
+        return;
+    }
     const char *setting = getenv("HALO_SHOW_INVITE_CARD");
     if (shown || !setting || strcmp(setting, "1")) return;
     if (posix_show_invite("halo://join/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "ABCD-EFGH")) {
