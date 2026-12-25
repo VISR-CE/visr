@@ -832,6 +832,20 @@ int menu_test_screen_ready(void)
 	return test_script_ready(&engine);
 }
 
+boolean main_port_main_menu_loaded(void);   /* (main.c) */
+#ifdef HALO_IOS
+int map_pictures_render_active(void);       /* (map_pictures_render.c, an Apple-build unit) */
+#endif
+/* a game, not the main menu's level or one a map picture is taken in, is running (debug.test_input_from = "game"; game thread only) */
+int menu_test_game_ready(void)
+{
+#ifdef HALO_IOS
+	if (map_pictures_render_active())
+		return FALSE;
+#endif
+	return menu_test_game_time_exists() && menu_test_game_in_progress() && !main_port_main_menu_loaded();
+}
+
 /* (game thread only: it reads the text boxes the thread that renders them resizes) */
 int menu_test_focus_text(char *text, int size)
 {

@@ -2983,6 +2983,33 @@
             "desktop"
           ]
         },
+        "test_input_port": {
+          "type": "integer",
+          "default": -1,
+          "description": "The controller (0-3) a \"press:\" script of debug.test_input plays, the others being still; -1 every controller the script plays. A press with a number (\"2start@100\", controller 2) goes to that controller alone; a script with numbers counts controller 1's polls.",
+          "x-environment": "HALO_TEST_INPUT_PORT",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
+        "test_input_from": {
+          "type": "string",
+          "default": "screen",
+          "description": "When a \"press:\" script's polls begin: \"screen\", the first menu screen or game; \"game\", the first game, for scripts timed from the spawn however long the level loads: their polls count frames.",
+          "x-environment": "HALO_TEST_INPUT_FROM",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ],
+          "enum": [
+            "",
+            "screen",
+            "game"
+          ]
+        },
         "test_keys": {
           "type": "string",
           "default": "",

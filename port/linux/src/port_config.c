@@ -1806,6 +1806,14 @@ static const struct config_setting config_settings[] =
 		"opening, before the first weapon); \"fire:<start>[,<hold>,<period>]\"\n"
 		"stands still and holds the fire trigger from poll <start> (for <hold>\n"
 		"polls of every <period>, when given); empty for none." },
+	{ "debug.test_input_port", _config_integer, "-1", "HALO_TEST_INPUT_PORT", _environment_value, _platform_all,
+		"The controller (0-3) a \"press:\" script of debug.test_input plays, the others\n"
+		"being still; -1 every controller the script plays. A press with a number (\"2start@100\", controller 2) goes to that\n"
+		"controller alone; a script with numbers counts controller 1's polls." },
+	{ "debug.test_input_from", _config_string, "\"screen\"", "HALO_TEST_INPUT_FROM", _environment_value, _platform_all,
+		"When a \"press:\" script's polls begin: \"screen\", the first menu screen or game; \"game\", the first game, for\n"
+		"scripts timed from the spawn however long the level loads: their polls\n"
+		"count frames.", _tier_derived, "|screen|game" },
 	{ "debug.test_keys", _config_string, "\"\"", "HALO_TEST_KEYS", _environment_value, _platform_all,
 		"Development builds only: \"<seconds>:<scancode>+<scancode>,...\" presses\n"
 		"those keys together as the window's own key events, <seconds> after the\n"

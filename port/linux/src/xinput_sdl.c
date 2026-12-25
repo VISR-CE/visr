@@ -1079,7 +1079,8 @@ before it walks */
 #define WALKLOOK_STAND_POLLS 150
 
 /* "press:BUTTON@POLL BUTTON@POLL ...": prefix a button with k for keyboard
-input (ka, kb, kdown); an unprefixed button is controller input. "none"
+input (ka, kb, kdown); an unprefixed button is controller input. A number
+before the button (2start) is that controller alone. "none"
 changes only the input class. "focus:LABEL@POLL[:DEADLINE]" (spaces in LABEL written as _) holds Down from POLL until the focused
 menu row's text is LABEL, instead of counting rows; it fails the run ("WALK FAIL" in the log, exit status
 TEST_FOCUS_EXIT_STATUS) when the list has no such row. A press after a walk waits until the walk has landed (and the presses
@@ -1094,9 +1095,11 @@ together: "back@100 down@100" is debug.knob_cycle's chord */
 static struct
 {
 	char button[8];
+	short port;   /* the controller a number before the button names, else NONE: every one the script plays */
 	unsigned long poll;
 } test_presses[TEST_PRESS_MAX];
 static int test_press_count;
+static int test_presses_name_ports;
 #define TEST_FOCUS_MAX 8
 static struct test_focus_walk test_focus_walks[TEST_FOCUS_MAX];
 static int test_focus_count;
@@ -1114,6 +1117,8 @@ static void test_input_presses_parse(const char *text)
 	while (test_press_count < TEST_PRESS_MAX)
 	{
 		char label[TEST_FOCUS_LABEL_MAX];
+		const char *press = text + strspn(text, " ");
+		short port = *press >= '1' && *press < '1' + PORT_COUNT ? (short)(*press++ - '1') : -1;
 
 		/* "focus:LABEL@POLL", the walk to a row by its text */
 		if (test_focus_count < TEST_FOCUS_MAX && sscanf(text, " focus:%47[^@ ]@%lu%n", label, &poll, &used) == 2)
@@ -1134,12 +1139,14 @@ static void test_input_presses_parse(const char *text)
 				text += used;
 			}
 		}
-		else if (sscanf(text, " %7[a-z]@%lu%n", button, &poll, &used) == 2)
+		else if (sscanf(press, "%7[a-z]@%lu%n", button, &poll, &used) == 2)
 		{
+			test_presses[test_press_count].port = port;
+			test_presses_name_ports |= port >= 0;
 			strcpy(test_presses[test_press_count].button, button);
 			test_chain[test_chain_count++] = (struct test_chain_step){ .index = test_press_count, .poll = poll };
 			test_presses[test_press_count++].poll = poll;
-			text += used;
+			text = press + used;
 		}
 		else
 			break;
@@ -1223,7 +1230,7 @@ static void test_input_focus_walks(XINPUT_GAMEPAD *pad, unsigned long real_poll)
 	}
 }
 
-static void test_input_presses(XINPUT_GAMEPAD *pad, unsigned long poll)
+static void test_input_presses(XINPUT_GAMEPAD *pad, short port, unsigned long poll)
 {
 	test_input_chain(poll);
 	for (int step = 0; step < test_chain_count; step++)
@@ -1236,6 +1243,8 @@ static void test_input_presses(XINPUT_GAMEPAD *pad, unsigned long poll)
 			continue;
 		if (!item->released)
 			break;   /* nothing after a waiting step can fire yet */
+		if (test_presses[item->index].port >= 0 && test_presses[item->index].port != port)
+			continue;
 		button = test_presses[item->index].button;
 		if (button[0] == 'k') button++;
 		hold = (!strcmp(button, "up") || !strcmp(button, "down") || !strcmp(button, "left") || !strcmp(button, "right")) ?
@@ -1274,14 +1283,14 @@ where the player holds no weapon yet */
 
 /* "fire:<start>[,<hold>,<period>]": stands still and holds the right trigger from poll <start>, for <hold> polls
 of every <period> when those are given: a held charge (the plasma pistol's) or bursts, for captures */
-static void test_input_gamepad(XINPUT_GAMEPAD *pad)
+static void test_input_gamepad(XINPUT_GAMEPAD *pad, short port)
 {
 	static long fire_start = -1, fire_hold, fire_period;
 	static unsigned long fire_polls;
 	static long unarmed_start = -1;
 	static unsigned long unarmed_polls;
 	static int checked;
-	static int pressing;
+	static int pressing, from_game;
 	static unsigned long press_polls;
 	static struct test_script_clock script_clock;
 	static int seed = -1;
@@ -1305,6 +1314,7 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 		if (halo_test_input_has_script_clock(setting))
 		{
 			pressing = 1;
+			from_game = !strcmp(config_string("debug.test_input_from"), "game");
 			test_input_presses_parse(setting + 6);
 		}
 		else if (!strncmp(setting, "unarmed:", 8))
@@ -1351,8 +1361,20 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 	if (pressing)
 	{
 		unsigned long script_poll;
+		int script_port = config_integer("debug.test_input_port");
 
-		if (!test_script_clock_tick(&script_clock, menu_test_screen_ready(), platform_clock_frames(), &script_poll))
+		if (script_port >= 0 && script_port != port)
+			return;   /* (and the script's clock counts its own controller's polls) */
+
+		if (test_presses_name_ports && port > 0)
+		{
+			/* (controller 1's polls are the clock: the others follow it) */
+			if (script_clock.polls)
+				test_input_presses(pad, port, press_polls);
+			return;
+		}
+		if (!test_script_clock_tick(&script_clock, from_game ? menu_test_game_ready() : menu_test_screen_ready(),
+			platform_clock_frames(), &script_poll))
 			return;   /* no screen is up and no game runs: the script has not begun, for any input */
 		if (script_clock.polls == 1)
 		{
@@ -1362,9 +1384,12 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 			platform_log("test input: script clock began after %lu frames (the first screen is up)", script_clock.began_frame);
 			platform_exit_after_script_began(script_clock.began_frame);   /* debug.exit_after counts the script's time, not the build's */
 		}
+		/* (in frames, however often a frame polls: the frames a level's first one catches up on are none) */
+		if (from_game)
+			script_poll = platform_clock_frames() - script_clock.began_frame;
 		press_polls = script_poll;
 		test_input_focus_walks(pad, press_polls);   /* (walks first: a press after a walk that lands this poll is held its full length) */
-		test_input_presses(pad, press_polls);
+		test_input_presses(pad, port, press_polls);
 		return;
 	}
 	if (fire_start >= 0)
@@ -1520,7 +1545,7 @@ static enum mp_benchmark_probe_input_policy mp_benchmark_probe_or_test_gamepad(X
 	else if (policy == mp_benchmark_probe_neutral_input)
 		memset(pad, 0, sizeof(*pad));
 	else
-		test_input_gamepad(pad);
+		test_input_gamepad(pad, port);
 	return policy;
 }
 

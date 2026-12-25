@@ -43,6 +43,7 @@ enum { XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y };
 enum { XINPUT_GAMEPAD_START = 1, XINPUT_GAMEPAD_DPAD_UP = 2, XINPUT_GAMEPAD_DPAD_DOWN = 4,
        XINPUT_GAMEPAD_DPAD_LEFT = 8, XINPUT_GAMEPAD_DPAD_RIGHT = 16, XINPUT_GAMEPAD_BACK = 32 };
 typedef struct { unsigned short wButtons; unsigned char bAnalogButtons[8]; } XINPUT_GAMEPAD;
+#define PORT_COUNT 4
 #define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "shortcut line %d: %s\n", __LINE__, #condition); exit(1); } } while (0)
 '''.replace("FOCUS_HEADER", str(ROOT / "port/linux/include/test_focus_walk.h")) + production + r'''
 int main(void) {
@@ -51,7 +52,7 @@ int main(void) {
     CHECK(test_press_count == 9);
     for (unsigned long poll = 0; poll < 80; poll++) {
         XINPUT_GAMEPAD pad = {0};
-        test_input_presses(&pad, poll);
+        test_input_presses(&pad, 0, poll);
         CHECK(pad.bAnalogButtons[XINPUT_GAMEPAD_X] == (poll >= 8 && poll < 12 ? 255 : 0));
         CHECK(pad.bAnalogButtons[XINPUT_GAMEPAD_Y] == (poll >= 16 && poll < 20 ? 255 : 0));
         CHECK(pad.bAnalogButtons[XINPUT_GAMEPAD_A] == (poll >= 24 && poll < 28 ? 255 : 0));
@@ -75,26 +76,26 @@ int main(void) {
     test_press_count = 0;
     test_input_presses_parse("x@0 y@0");
     XINPUT_GAMEPAD pad = {0};
-    test_input_presses(&pad, 0);
+    test_input_presses(&pad, 0, 0);
     CHECK(pad.bAnalogButtons[XINPUT_GAMEPAD_X] == 255 && pad.bAnalogButtons[XINPUT_GAMEPAD_Y] == 255);
     test_press_count = 0;
     test_input_presses_parse("back@0 down@0");
     pad = (XINPUT_GAMEPAD){0};
-    test_input_presses(&pad, 0);
+    test_input_presses(&pad, 0, 0);
     CHECK(pad.wButtons == (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_DPAD_DOWN));   /* the chord's first poll holds both */
     pad = (XINPUT_GAMEPAD){0};
-    test_input_presses(&pad, 3);
+    test_input_presses(&pad, 0, 3);
     CHECK(pad.wButtons == XINPUT_GAMEPAD_BACK);   /* the d-pad is one poll (no engine repeat), the back button keeps its four */
     pad = (XINPUT_GAMEPAD){0};
-    test_input_presses(&pad, 4);
+    test_input_presses(&pad, 0, 4);
     CHECK(!pad.wButtons);
     test_press_count = 0;
     test_input_presses_parse("ka@0 none@8 knone@16");
     pad = (XINPUT_GAMEPAD){0};
-    test_input_presses(&pad, 0);
+    test_input_presses(&pad, 0, 0);
     CHECK(pad.bAnalogButtons[XINPUT_GAMEPAD_A] == 255);
     pad = (XINPUT_GAMEPAD){0};
-    test_input_presses(&pad, 8);
+    test_input_presses(&pad, 0, 8);
     CHECK(!pad.wButtons && !pad.bAnalogButtons[XINPUT_GAMEPAD_A]);
     return 0;
 }

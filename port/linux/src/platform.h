@@ -214,6 +214,7 @@ int platform_ready_screenshot_taken(void);
 int menu_test_focus_text(char *text, int size);
 /* a screen is up for local player 0 or a game runs (the scripted input's clock begins then: test_focus_walk.h) */
 int menu_test_screen_ready(void);
+int menu_test_game_ready(void);
 int menu_test_network_ready(void);
 /* the scripted input's clock began at `began_frame` (test_focus_walk.h): debug.exit_after then lasts at least 30 frames a second from there,
 whatever the host's speed, and both its deadlines move out by what the script waited */

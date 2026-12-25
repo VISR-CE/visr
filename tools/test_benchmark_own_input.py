@@ -27,7 +27,7 @@ static int own_input, paused;
 static enum mp_benchmark_probe_input_policy mp_benchmark_probe_current_policy(void) { return policy; }
 static int mp_benchmark_probe_own_input(void) { return own_input; }
 static void mp_benchmark_probe_gamepad(XINPUT_GAMEPAD *pad, short port) { memset(pad, 0, sizeof(*pad)); pad->sThumbLX = 1234 + port; }
-static void test_input_gamepad(XINPUT_GAMEPAD *pad) { (void)pad; }
+static void test_input_gamepad(XINPUT_GAMEPAD *pad, short port) { (void)pad; (void)port; }
 /* input_replay.c's state, as a suite game with no recording has it */
 static struct { int configured, suite, replay_finished, record_ended; char record_path[8], replay_path[8]; } replay = { 1, 1 };
 static struct { int automatic; } take;
