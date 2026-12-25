@@ -49,7 +49,8 @@ RENAMES = {
 FOLDER_LOOKS = ("save_file_is_blank", "save_files_are_same", "save_folder_is_spare", "halo_save_folder_holds_nothing",
                 "halo_save_folder_is_copied")
 PRODUCTION = (
-    ("port/linux/game/saved_game_persist.c", ("saved_game_persist_replace_file", "saved_game_persist_copy_file")),
+    ("port/linux/game/saved_game_persist.c", ("saved_game_persist_replace_file", "saved_game_persist_copy_file",
+                                                   "saved_game_persist_writes_pending")),
     ("port/linux/src/xbox_xapi.c", FOLDER_LOOKS),
     (f"{SAVED_GAMES}/saved_game_files.c", (
         "saved_game_file_write_block", "copy_saved_game_if_any", "finish_rename_cut_short",
@@ -117,7 +118,7 @@ def build_probe(folder, functions, host_writer=True, source_root=SOURCE_ROOT, de
     source.write_text(harness.replace("/* PRODUCTION FUNCTIONS */", functions))
     assert cc.available(), "clang is required for the save-file regression"
     return cc.build([source, *([writer] if host_writer else []), *objects], output=folder / "probe", std="gnu11",
-                    includes=[source_root / "port/runtime", source_root / "port/runtime/include",
+                    includes=[source_root / "port/runtime", source_root / "port/runtime/include", ROOT / "port/ios/tests",
                               *includes],
                     defines=[*defines, *(["HALO_IOS=1", "SAVE_ATOMIC_HOST_WRITER=1"] if host_writer else []),
                              *(f"{name}={value:#x}" for name, value in options_layout(source_root).items())],

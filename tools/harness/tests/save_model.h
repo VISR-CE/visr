@@ -147,7 +147,12 @@ int model_close(int file)
 
 int model_rename(const char *from, const char *to) { return model_refused(0) ? -1 : rename(from, to); }
 int model_link(const char *from, const char *to) { return model_refused(0) ? -1 : link(from, to); }
-int model_unlink(const char *path) { return access(path, F_OK) == 0 && model_refused(0) ? -1 : unlink(path); }
+/* every delete fails, with nothing else at fault (queued_checkpoint) */
+static int deletes_refused;
+int model_unlink(const char *path)
+{
+	return access(path, F_OK) == 0 && (deletes_refused || model_refused(0)) ? -1 : unlink(path);
+}
 int model_mkdir(const char *path, mode_t mode) { return access(path, F_OK) != 0 && model_refused(0) ? -1 : mkdir(path, mode); }
 
 /* (the desktop writer's own temporary file, beside its target) */
@@ -377,8 +382,20 @@ static void backup_pass(void)
 /* fake: the host asks for the pass on its own queue; here it runs at once */
 void host_save_folder_removed(void) { backup_pass(); }
 #ifdef SAVE_ATOMIC_HOST_WRITER
+/* a write the worker is held in, until a delete asks for its folder or the run lets it go (queued_checkpoint) */
+static atomic_int worker_held;
+static int held_io_open(void *context, const char *path, int create)
+{
+	assert(TEST_WAIT_UNTIL(!atomic_load(&worker_held)));
+	return model_io_open(context, path, create);
+}
+
 /* fake: the host's import is the real writer */
-void host_save_withdraw_folder(const char *folder_path) { save_writer_withdraw_folder(folder_path); }
+void host_save_withdraw_folder(const char *folder_path)
+{
+	atomic_store(&worker_held, 0);
+	save_writer_withdraw_folder(folder_path);
+}
 #endif
 
 /* ---- the game's saved game */

@@ -30,6 +30,7 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
 int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
 void host_save_file_pending(int change);
+int host_save_writes_pending(void);
 int host_save_checkpoint_failed(void);
 #endif
 
@@ -216,6 +217,16 @@ void saved_game_persist_write_pending(
 	host_save_file_pending(pending ? 1 : -1);
 #else
 	(void)pending;
+#endif
+}
+
+boolean saved_game_persist_writes_pending(
+	void)
+{
+#ifdef HALO_IOS
+	return host_save_writes_pending() != 0;
+#else
+	return FALSE;
 #endif
 }
 

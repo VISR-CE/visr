@@ -44,7 +44,7 @@
 
 ### fix
 
-- **saves**: finish a rename that was cut short — an app ended between the copy and the delete left two profiles or game types, and the rename could not be done again; the listing now removes the folder whose files are all in the other one, byte for byte, and leaves two folders that differ
+- **saves**: finish a rename that was cut short — an app ended between the copy and the delete left two profiles or game types, and the rename could not be done again; the listing now removes the folder whose files are all in the other one, byte for byte, leaves two folders that differ, and waits for a later listing while a save is still being written
 - **saves**: rename a profile with everything it has — the saved game set aside as `savegame.bin.old` was deleted with the old folder, and a profile with no saved game could not be renamed at all
 - **saves**: tell the player when a rename could not be saved, as any other save
 - **saves**: write a new profile's name to the disk before its files — a power cut left a profile no list shows, with its name taken

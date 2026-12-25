@@ -26,5 +26,6 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
 int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
 void host_save_file_pending(int change);
+int host_save_writes_pending(void);
 
 #endif

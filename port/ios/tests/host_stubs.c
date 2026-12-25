@@ -1385,6 +1385,8 @@ __attribute__((weak)) void host_save_writer_wait(double seconds)
 { }
 __attribute__((weak)) void host_save_writer_wait_in_background(double seconds)
 { }
+__attribute__((weak)) int host_save_writes_pending(void)
+{ fprintf(stderr, "host_stubs: probe called host_save_writes_pending without defining it\n"); abort(); }
 __attribute__((weak)) int host_sdl_audio_any_open(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_any_open without defining it\n"); abort(); }
 __attribute__((weak)) int host_sdl_audio_open_count(void)

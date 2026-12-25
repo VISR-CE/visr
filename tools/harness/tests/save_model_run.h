@@ -126,6 +126,59 @@ static int run_settings(void)
 }
 #endif
 
+#ifdef SAVE_ATOMIC_HOST_WRITER
+/* A rename whose old folder could not be deleted left both, and a checkpoint for the folder named is still with the
+   writer when the saved games are listed. Prints whether that checkpoint is then the folder's saved game, and how many
+   profiles are listed once it is written. */
+static int queued_checkpoint(const char *folder, const char *into)
+{
+	static byte image[SAVED_GAME_SIZE], saved[SAVED_GAME_SIZE];
+	char session_path[1024], old_path[1024], new_path[1024], path[300];
+	const char *target_path;
+	FILE *file;
+	int kept, with_both;
+
+	snprintf(case_folder, sizeof(case_folder), "%s", folder);
+	assert((size_t)snprintf(root, sizeof(root), "%s/save", folder) < sizeof(root));
+	assert(mkdir(case_folder, 0755) == 0 && mkdir(root, 0755) == 0);
+	make_folders("z:\\");
+	make_folders("u:\\UDATA");
+	assert(player_profile_new(0, L"old") != NONE);
+	saved_game_paths(session_path, old_path);
+	assert(save_game(SAVED_GAME_SIZE));
+	enumerate_memory_units();
+	/* the rename, but for its last step */
+	deletes_refused = 1;
+	(void)save_profile_as(L"renamed");
+	deletes_refused = 0;
+	save_directory_for("u:\\", L"renamed", path, sizeof(path));
+	strcat(path, "savegame.bin");
+	host_path_of(path, new_path, sizeof(new_path));
+	assert(access(old_path, F_OK) == 0 && access(new_path, F_OK) == 0);
+	/* (the new folder is the spare one when the old one has more) */
+	target_path = !strcmp(into, "new") ? new_path : old_path;
+	if (target_path == new_path)
+		assert(remove(new_path) == 0);
+
+	fault_io.open = held_io_open;
+	save_writer_start(&fault_io, writer_log);
+	atomic_store(&worker_held, 1);
+	memset(image, 'q', sizeof(image));
+	assert(save_writer_checkpoint_store(image, sizeof(image), session_path, target_path));
+	enumerate_memory_units();
+	with_both = entry_count;
+	atomic_store(&worker_held, 0);
+	assert(save_writer_wait(TEST_WAIT_CAP_SECONDS));
+	file = fopen(target_path, "rb");
+	kept = file && fread(saved, 1, sizeof(saved), file) == sizeof(saved) && saved[sizeof(saved) - 1] == 'q';
+	if (file)
+		fclose(file);
+	enumerate_memory_units();
+	printf("kept=%d listed=%d then=%ld\n", kept, with_both, (long)entry_count);
+	return 0;
+}
+#endif
+
 static void launch(void);
 static int run_launch(void) { launch(); return 1; }
 

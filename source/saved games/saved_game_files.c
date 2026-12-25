@@ -1077,7 +1077,11 @@ and deletes the old one. An app ended in between left two profiles, and the rena
 was taken. The name in the file, which is not its folder's, tells. The old folder goes when the new one has all of its
 files, which finishes the rename; else the new one goes when it has nothing the old one does not, and the next save
 renames again. Two folders that differ are two profiles (the name was taken when the player chose it): both stay.
-Nothing that is in one folder alone is ever deleted. TRUE when a folder went, so the listing is out of date. */
+Nothing that is in one folder alone is ever deleted. TRUE when a folder went, so the listing is out of date.
+Not while a write is pending or running: what it is about to put in a folder is not there to compare, and a delete
+withdraws it. A later listing finishes the rename. None can start between that check and the delete: a checkpoint is
+saved only by the game's thread in a campaign level, where a listing is on that thread too or on a write thread whose
+own write is pending, and a profile's or a game type's file is written under the files' mutex, which the listing holds. */
 static boolean finish_rename_cut_short(
 	const char *root_path,
 	const wchar_t *old_name,
@@ -1087,6 +1091,10 @@ static boolean finish_rename_cut_short(
 	char new_directory[MAXIMUM_FILENAME_LENGTH+1];
 	const wchar_t *spare = NULL;
 
+	if (saved_game_persist_writes_pending())
+	{
+		return FALSE;
+	}
 	if (XCreateSaveGame(root_path, old_name, OPEN_EXISTING, 0, old_directory, sizeof(old_directory)) ||
 		XCreateSaveGame(root_path, new_name, OPEN_EXISTING, 0, new_directory, sizeof(new_directory)) ||
 		!csstrcmp(old_directory, new_directory))

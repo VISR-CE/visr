@@ -39,6 +39,8 @@ boolean saved_game_persist_copy_file(const char *from_path, const char *to_path)
 for it, FALSE when its thread is done or was never made. The host waits for what is pending when the app
 goes to the background or exits. */
 void saved_game_persist_write_pending(boolean pending);
+/* TRUE while a checkpoint or such a file is still to be written, or is being written. It does not wait. Any thread. */
+boolean saved_game_persist_writes_pending(void);
 
 /* A profile, a game type or a checkpoint that could not be saved (a full disk) is told to the player, once a run:
 one line on each local player's screen in a game, when no cutscene plays and the game is not paused, or the dialog Save

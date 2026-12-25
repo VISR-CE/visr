@@ -238,6 +238,7 @@ host_save_withdraw_folder
 host_save_replace_file
 host_save_copy_file
 host_save_file_pending
+host_save_writes_pending
 host_config_file_lock
 host_config_file_unlock
 

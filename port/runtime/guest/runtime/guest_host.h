@@ -433,6 +433,8 @@ int host_save_checkpoint_failed(void);
 int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size);
 int host_save_copy_file(const char *session_path, const char *from_path, const char *to_path);
 void host_save_file_pending(int change);
+/* 1 while a saved game or such a file is queued, being written or pending; it does not wait. */
+int host_save_writes_pending(void);
 /* config.toml's read-modify-write lock (the game and the host's Settings switch both change the file): a descriptor
    to give back to host_config_file_unlock, or -1 when there is no lock to take (the write goes ahead) */
 int host_config_file_lock(const char *path);

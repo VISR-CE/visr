@@ -7,12 +7,14 @@
    the call fails ("fail"). What the files then hold is the test's to judge (tools/test_save_atomic.py). */
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE 1
+#include "test_wait.h"
 #include "halo_saved_game_names.h"
 #include <assert.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -438,6 +440,9 @@ int host_save_copy_file(const char *session_path, const char *from_path, const c
 {
 	return save_writer_copy_file(session_path, from_path, to_path);
 }
+
+/* fake: the host's import is the real writer */
+int host_save_writes_pending(void) { return !save_writer_wait(0); }
 #endif
 
 /* fake: the game's paths are under the run's folder */
@@ -1005,6 +1010,10 @@ int main(int argc, char **argv)
 	fault_io.rename = model_io_rename;
 	fault_io.remove = model_io_remove;
 	save_writer_start(&fault_io, writer_log);
+#endif
+#ifdef SAVE_ATOMIC_HOST_WRITER
+	if (argc == 4 && !strcmp(argv[2], "queued-checkpoint"))
+		return queued_checkpoint(argv[1], argv[3]);
 #endif
 	return model(argv[1], argc > 2 ? argv[2] : NULL);
 #endif

@@ -78,3 +78,13 @@ def test_the_player_keeps_what_the_model_says(tmp_path, host_writer):
     found, runs = findings(build_model(tmp_path, host_writer), tmp_path)
     assert found == []
     assert runs > 400, "every operation has a dozen steps or more, each tried in several ways"
+
+
+@pytest.mark.parametrize("into", ["old", "new"])
+def test_a_rename_is_not_finished_while_a_checkpoint_for_either_folder_is_with_the_writer(tmp_path, into):
+    """Both folders of a rename that was cut short, and the one a listing would remove has a checkpoint coming that is
+    not in it yet. The delete would withdraw the checkpoint: the folder stays until it is written, and then differs."""
+    result = subprocess.run([str(build_model(tmp_path)), str(tmp_path / "case"), "queued-checkpoint", into],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.split() == ["kept=1", "listed=2", "then=2"]
