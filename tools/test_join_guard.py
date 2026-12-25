@@ -132,13 +132,14 @@ int main(void)
 	boolean deleted = FALSE;
 	short data;
 
-	/* joining (state 1): reset once with the connection torn down, whatever the timeout percent */
+	/* joining (state 1): reset once with the connection torn down, whatever the timeout percent; the connection
+	mark stays a network client's, which is what has the main loop run the client kept (tools/test_join_back_out.py) */
 	for (data = 0; data <= 100; data += (data < 2 ? 1 : 49))
 	{
 		resets = connections_set = disposes = removals = errors = 0;
 		client_state = 1; state_data = data;
 		netgame_unjoin_player(&widget, &event, &deleted);
-		if (resets != 1 || !left_first || !reset_teardown || connections_set != 1 || disposes || removals) return 1;
+		if (resets != 1 || !left_first || !reset_teardown || connections_set || disposes || removals) return 1;
 	}
 	/* a hosting machine's own client keeps the connection mark */
 	resets = connections_set = disposes = removals = 0; client_state = 1; state_data = 1; have_server = 1;

@@ -2640,11 +2640,12 @@ static boolean netgame_unjoin_player(
 			(and a server): else the client stays "joining" under the browser and every JOIN after
 			it is refused (network_game_client_can_initiate_join). An internet game's host is left
 			first: once the connection is torn down nothing names it, and SYSTEM LINK would go on
-			listing its game */
+			listing its game. The game's connection stays as it is: the client is the browser's
+			again, searching as when the browser made it, and only a network client's or a server's
+			frame runs it (main.c); with a local game's the list of found games stops, and an
+			internet JOIN, which waits for the client to find its host's game, times out */
 			network_game_client_leave_tunnel_host(client);
 			network_game_client_reset(client, TRUE);
-			if (!global_network_game_server_get())
-				game_connection_set(0);
 		}
 		else
 			error(2, "can't request player removal from netgame_unjoin_player() unless we are in pregame");

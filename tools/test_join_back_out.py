@@ -20,6 +20,8 @@ from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 FIXTURE = ROOT / "tools/harness/tests/join_back_out.c"
 P2P = "port/linux/src/p2p.c"
 MANAGER = "source/networking/network_client_manager.c"
+GLOBALS = "source/networking/network_game_globals.c"
+MAIN = "source/main/main.c"
 MENUS = "source/interface/ui_widget_event_handler_functions.c"
 CONNECTION = "source/networking/network_connection.c"
 HALT = 2
@@ -30,9 +32,13 @@ UNDER_TEST = (
     (MANAGER, ("network_game_client_leave_tunnel_host", "network_game_client_dispose", "network_game_client_join_refusal",
                "network_game_client_can_initiate_join", "network_game_client_initiate_join_game",
                "network_game_client_reset")),
-    (MENUS, ("netgame_unjoin_player", "ui_widget_port_join_at_port", "ui_widget_port_join")),
+    (MENUS, ("netgame_unjoin_player", "network_game_server_list_initialize", "ui_widget_port_browse",
+            "ui_widget_port_join_at_port", "ui_widget_port_join")),
+    (GLOBALS, ("network_game_client_start_frame",)),
 )
-CASES = ("second-join", "back-out", "join-again", "join-another", "invite-under-way")
+CASES = ("second-join", "back-out", "join-again", "join-another", "browse-again", "invite-under-way")
+# the main loop's network step for a client, which alone runs the client (network_game_client_start_frame)
+MAIN_FRAME = "if (connection==_game_connection_network_client)"
 # a fault: (function, old, new), the case that must see it, its exit status
 NEGATIVE_CONTROLS = {
     "host-not-left": (("netgame_unjoin_player", "network_game_client_leave_tunnel_host(client);", ""),
@@ -43,6 +49,11 @@ NEGATIVE_CONTROLS = {
     "no-reset": (("netgame_unjoin_player", "network_game_client_reset(client, TRUE);", ""), "join-again", CHECK_FAILED),
     "no-guard": (("ui_widget_port_join_at_port", "if (!network_game_client_can_initiate_join(global_network_game_client_get(), server))",
                   "if (0)"), "second-join", HALT),
+    # (J1: a client kept with the mark of a local game is one the main loop no longer runs)
+    "mark-cleared": (("netgame_unjoin_player", "network_game_client_reset(client, TRUE);",
+                      "network_game_client_reset(client, TRUE); game_connection_set(0);"), "browse-again", CHECK_FAILED),
+    "client-not-run": (("network_game_client_start_frame", "result = network_game_client_idle(global_network_game_client);",
+                        "result = TRUE;"), "browse-again", CHECK_FAILED),
     "connection-kept": (("network_game_client_reset", "|| join_under_way ||", "||"), "join-again", CHECK_FAILED),
 }
 
@@ -64,6 +75,7 @@ def build(work, fault=None):
                 code = probe_source.mutated(code, *fault[1:])
             text += code + "\n"
     (work / "under_test.inc").write_text(text, encoding="latin-1")
+    (work / "main_frame.inc").write_text(probe_source.block(ROOT / MAIN, MAIN_FRAME), encoding="latin-1")
     executable = work / "join_back_out"
     cc.build([FIXTURE], output=executable,
              includes=[ROOT / "tools/harness/include", work],

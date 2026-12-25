@@ -1,7 +1,9 @@
 /* Joining an internet game, backing out while it connects, and joining again: the menus' JOIN
 (ui_widget_port_join) and back-out (netgame_unjoin_player), the network client's guard, join, reset and dispose, and
 the tunnel's leave functions, all the game's own code (tools/test_join_back_out.py takes it from the sources), over a
-fake connection that knows its host's address only until it is torn down, as network_connection.c's does. */
+fake connection that knows its host's address only until it is torn down, as network_connection.c's does. The browser's
+screen (ui_widget_port_browse) and a frame of the main loop (main.c's own lines, and network_game_client_start_frame)
+follow a back-out, to see that the client kept is one the game still runs. */
 
 #include "harness.h"
 
@@ -106,7 +108,9 @@ static void network_connection_delete(struct network_connection *c) { c->deletes
 
 /* ---------- the network client */
 
-enum { _network_game_client_state_searching, _network_game_client_state_joining, _network_game_client_state_pregame };
+enum { _network_game_client_state_searching, _network_game_client_state_joining, _network_game_client_state_pregame,
+	_network_game_client_state_ingame, _network_game_client_state_postgame };
+enum { _game_connection_local, _game_connection_network_client, _game_connection_network_server };
 enum { _network_game_client_connection_established_bit, _network_game_client_join_request_sent_bit };
 enum { _network_game_client_error_none, _network_game_client_error_unknown };
 enum { MAXIMUM_NETWORK_ADVERTISED_GAMES = 4 };
@@ -137,7 +141,7 @@ static boolean network_game_client_join_advertised, network_game_client_late_joi
 static boolean network_game_client_start_pending, network_game_client_incompatibility_told;
 static long network_game_client_late_join_time;
 static boolean network_game_client_add_player_requested[4];
-static int aborts, connected_mark, tones, lobbies;
+static int aborts, connected_mark, tones, lobbies, idles, clients_made;
 
 static void network_event(char const *format, ...) { (void)format; }
 static void error(int level, char const *format, ...) { (void)level; (void)format; }
@@ -196,6 +200,27 @@ static void *ui_widget_load_by_name_or_tag(char const *name, long tag, void *par
 }
 static void dispose_global_network_game_client(void);
 static void dispose_global_network_game_server(void) { }
+static boolean create_global_network_game_client(void);
+static void player_ui_clear_multiplayer_variant(void) { }
+
+/* ---------- a frame (network_game_globals.c, main.c) */
+
+#define global_network_game_client client_global
+static void *global_network_game_server;
+static struct { boolean client_started, quickstart_local; } bss_004566dc;
+static struct { short previous_client_state; } player_action_collection_definition;
+#define MAIN_CPU_PHASE(phase, detail)
+/* what the game does for a client each frame: its search, and every answer it reads */
+static boolean network_game_client_idle(struct network_game_client *c) { (void)c; idles++; return TRUE; }
+static short network_game_client_get_error(struct network_game_client *c) { return c->error; }
+static struct network_game *network_game_server_get_game(void *server) { (void)server; return NULL; }
+static void network_game_end_and_load_ui(struct network_game *game) { (void)game; }
+static void network_game_server_dispose(void *server) { (void)server; }
+static void main_goto_main_menu(void) { }
+static void main_menu_ensure_player_queues_exist(void) { }
+static void network_away_game_lost(void) { }
+static void display_assert(char const *text, char const *file, int line, boolean halt) { (void)text; (void)file; (void)line; (void)halt; }
+static void system_exit(int code) { exit(2 - code - code); }
 
 #include "under_test.inc"
 
@@ -204,6 +229,14 @@ static void dispose_global_network_game_client(void)
 	if (client_global)
 		network_game_client_dispose(client_global);
 	client_global = NULL;
+}
+
+/* the main loop's network step for a machine that hosts nothing: main_frame.inc is its own lines */
+static void frame(void)
+{
+	short connection = (short)connected_mark;
+
+#include "main_frame.inc"
 }
 
 enum { FIRST = 1, SECOND = 2 };
@@ -226,6 +259,7 @@ static void reach(int host)
 
 static void searching(void)
 {
+	clients_made++;
 	memset(&the_client, 0, sizeof(the_client));
 	memset(&connection, 0, sizeof(connection));
 	connection.reliable_endpoint = &connection;
@@ -234,6 +268,20 @@ static void searching(void)
 	the_client.machine_index = NONE;
 	client_global = &the_client;
 	network_game_client_dont_use_directly_in_use = TRUE;
+}
+
+static boolean create_global_network_game_client(void)
+{
+	searching();
+	return TRUE;
+}
+
+/* the browser's screen opens, as it does again when the lobby over it closes */
+static void browse(void)
+{
+	boolean deleted = FALSE;
+
+	CHECK(ui_widget_port_browse(&screen, &press, &deleted), "the browser did not open");
 }
 
 static boolean join(int host)
@@ -255,7 +303,9 @@ int main(int count, char **arguments)
 	char const *name = count > 1 ? arguments[1] : "";
 
 	p2p.running = TRUE;
-	searching();
+	browse();
+	frame();
+	CHECK(clients_made == 1 && idles == 1, "the browser's client is not run");
 	reach(FIRST);
 	CHECK(join(FIRST) && the_client.state == _network_game_client_state_joining && lobbies == 1, "JOIN did not begin a join");
 	if (!strcmp(name, "second-join"))
@@ -272,7 +322,8 @@ int main(int count, char **arguments)
 	{
 		back_out();
 		CHECK(the_client.state == _network_game_client_state_searching && !the_client.join_in_progress, "the join goes on");
-		CHECK(connection.disconnects == 1 && !connected_mark && !aborts, "the back-out did not only reset the client");
+		CHECK(connection.disconnects == 1 && !aborts, "the back-out did not only reset the client");
+		CHECK(connected_mark == _game_connection_network_client, "the client kept is no longer a network game's");
 		CHECK(!p2p.peers[FIRST].used, "SYSTEM LINK still lists the game backed out of");
 		/* the screens after it dispose the client, and find nothing more to leave */
 		dispose_global_network_game_client();
@@ -291,6 +342,22 @@ int main(int count, char **arguments)
 		/* and leaving that one closes its tunnel */
 		dispose_global_network_game_client();
 		CHECK(!p2p.peers[next].used, "leaving the second game kept its tunnel");
+	}
+	else if (!strcmp(name, "browse-again"))
+	{
+		/* back on the browser, the client goes on searching: found games come and go, and an internet JOIN,
+		which waits for the client to find its host's game, is answered */
+		back_out();
+		browse();
+		idles = 0;
+		frame();
+		frame();
+		CHECK(client_global == &the_client && clients_made == 1, "the browser did not keep its client");
+		CHECK(idles == 2, "the client kept by a back-out is not run: %d of 2 frames", idles);
+		reach(SECOND);
+		CHECK(join(SECOND), "JOIN after a back-out is refused");
+		frame();
+		CHECK(idles == 3, "the client joining after a back-out is not run");
 	}
 	else if (!strcmp(name, "invite-under-way"))
 	{
