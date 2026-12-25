@@ -29,9 +29,7 @@ OPTIONS = {"includes": ["port/runtime"], "sanitize": True}
 FASTER = ["-O1", "-g"]
 
 # Scenarios that fail today, with the promise each breaks. A fix takes its line out.
-OPEN: dict[str, str] = {
-    "cut-download": "LOST",
-}
+OPEN: dict[str, str] = {}
 
 # Schedules the engine passes and a copy of it with one rule broken does not.
 # name: (what is broken, [(text of the engine, what takes its place)...], the simulator's arguments that catch it)

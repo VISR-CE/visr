@@ -311,6 +311,7 @@ struct device
 	int saved_game_version;
 	struct cloud_engine *engine;
 	int game_started, random;
+	int end_after_write;               /* 1: the app ends as soon as the next local change is made (device_ends_there) */
 	struct snapshot_file before[64];
 	int before_count;
 };
@@ -398,6 +399,19 @@ static void device_write_end(void *context)
 	static struct snapshot_file after[64];
 	int after_count, i, j;
 
+	if (device->end_after_write)
+	{
+		size_t size;
+		uint8_t *state = file_bytes(device->state_path, &size);
+		char path[400];
+		FILE *file;
+
+		snprintf(path, sizeof(path), "%s.then", device->state_path);
+		file = fopen(path, "wb");
+		assert(state && file && fwrite(state, 1, size, file) == size && fclose(file) == 0);
+		free(state);
+		device->end_after_write = 0;
+	}
 	snapshot(device, after, &after_count);
 	for (i = 0; i < device->before_count; i++)
 	{
@@ -2006,6 +2020,68 @@ static void test_a_deletion_spares_a_saved_game_it_did_not_know(void)
 	}
 }
 
+/* The class of bug: a file changed before the note that explains it is on disk. The app ends when a download's files are
+   written and its base is not: the next launch must know them for iCloud's, not for progress made here. */
+static void test_the_app_ends_in_a_download(void)
+{
+	static const char extension[4] = { 'V', 'I', 'N', 'P' };
+	struct device a, b;
+	int own_controls;
+
+	for (own_controls = 0; own_controls < 2; own_controls++)
+	{
+		char then[400];
+
+		two_in_step(&a, &b);
+		if (own_controls)
+		{
+			/* this device's profile has the input extension, which the download then keeps: its bytes are not the record's */
+			size_t size;
+			char path[512];
+			uint8_t *profile;
+
+			slot_path(&b, SLOT, "blam.sav", path, sizeof(path));
+			profile = file_bytes(path, &size);
+			memcpy(profile + 0x44, extension, sizeof(extension));
+			put_file(&b, SLOT, "blam.sav", profile, size, 90);
+			free(profile);
+			CHECK(launch(&b) == CLOUD_STATE_IDLE && launch(&a) == CLOUD_STATE_IDLE);
+		}
+		put_profile(&a, SLOT, "Chief", 3, 2, 50);
+		CHECK(running(&a) == CLOUD_STATE_IDLE);
+		b.end_after_write = 1;
+		launch(&b);
+		snprintf(then, sizeof(then), "%s.then", b.state_path);
+		cloud_engine_destroy(b.engine);
+		CHECK(!b.end_after_write && rename(then, b.state_path) == 0 && file_variation(&b, SLOT, "blam.sav") == 2);
+		device_start(&b);
+		/* played on elsewhere before that next launch: an ordinary change, and no conflict */
+		if (!own_controls)
+			put_profile(&a, SLOT, "Chief", 3, 3, 40);
+		CHECK(launch(&a) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE && launch(&a) == CLOUD_STATE_IDLE);
+		CHECK(file_variation(&b, SLOT, "blam.sav") == (own_controls ? 2 : 3) && same_file(&a, &b, SLOT, "blam.sav"));
+		CHECK(!notices(&b, NULL) && !notices(&a, NULL) && !cloud_copies("slot-" SLOT));
+		device_end(&a); device_end(&b);
+	}
+}
+
+/* no bookkeeping, no download: the files would change with nothing on disk that explains them */
+static void test_no_download_without_the_state_file(void)
+{
+	struct device a, b;
+	char blocked[400];
+
+	two_in_step(&a, &b);
+	put_profile(&a, SLOT, "Chief", 3, 2, 50);
+	CHECK(running(&a) == CLOUD_STATE_IDLE);
+	device_restart(&b);
+	snprintf(blocked, sizeof(blocked), "%s.tmp", b.state_path);
+	CHECK(mkdir(blocked, 0755) == 0);
+	CHECK(cloud_engine_sync(b.engine, CLOUD_PASS_LAUNCH) == CLOUD_STATE_PENDING && file_variation(&b, SLOT, "blam.sav") == 1);
+	CHECK(rmdir(blocked) == 0 && launch(&b) == CLOUD_STATE_IDLE && file_variation(&b, SLOT, "blam.sav") == 2);
+	device_end(&a); device_end(&b);
+}
+
 static void test_files_must_be_still(void)
 {
 	struct device a;
@@ -2390,6 +2466,8 @@ int main(int argc, char **argv)
 		{ "an older build uploads the writer's files", test_an_older_build_uploads_the_writers_files },
 		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
+		{ "the app ends in a download", test_the_app_ends_in_a_download },
+		{ "no download without the state file", test_no_download_without_the_state_file },
 		{ "a deletion spares a saved game it did not know", test_a_deletion_spares_a_saved_game_it_did_not_know },
 		{ "saves uploaded again by a device behind", test_saves_uploaded_again_by_a_device_behind },
 		{ "an older build stays out of a zone begun again", test_an_older_build_stays_out_of_a_zone_begun_again },

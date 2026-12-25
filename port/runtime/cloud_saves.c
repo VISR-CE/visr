@@ -739,6 +739,11 @@ struct cloud_engine
 	/* The state file is an earlier build's, whose bases count the save writer's own files: until every slot was read
 	   once, a base is also compared with the hash that build would give the slot now. */
 	int older_bases, slots_unread;
+	/* Downloads begun whose base may not be in the state file yet. written: what the unit hashes to once its files are
+	   the download's; content: the base it then has. Saved before the files change, so an app that ends in between
+	   finds at the next launch that the files are iCloud's, not progress made here. */
+	struct { char unit[CLOUD_RECORD_NAME_SIZE], written[CLOUD_HASH_SIZE], content[CLOUD_HASH_SIZE]; } receiving[MAX_BASES];
+	int receiving_count;
 	/* the saved games iCloud held at the end of the last pass, by record and version: what a deletion of their profile
 	   on this device can have meant to delete, of those this device cannot load and so never had itself */
 	struct seen_record { char name[CLOUD_RECORD_NAME_SIZE], hash[CLOUD_HASH_SIZE]; } seen[MAX_BASES];
@@ -1298,8 +1303,8 @@ static int has_extension(const uint8_t *block)
 		block[PROFILE_EXTENSION_OFFSET + 2] == 'N' && block[PROFILE_EXTENSION_OFFSET + 3] == 'P';
 }
 
-/* fills grafted (a profile block) with the incoming one and this device's extension; 1 when it did */
-static int graft_local_extension(const char *directory, const struct unit_file *incoming, uint8_t *grafted)
+/* gives a profile arriving without the extension the one of the file in the directory, when that has one */
+static void graft_local_extension(const char *directory, struct unit_file *incoming)
 {
 	char path[1300];
 	uint8_t local[PROFILE_BLOCK_SIZE];
@@ -1307,18 +1312,16 @@ static int graft_local_extension(const char *directory, const struct unit_file *
 	size_t count;
 
 	if (strcmp(incoming->name, PROFILE_FILE) || incoming->size != PROFILE_BLOCK_SIZE || has_extension(incoming->data))
-		return 0;
+		return;
 	snprintf(path, sizeof(path), "%s/%s", directory, PROFILE_FILE);
 	file = fopen(path, "rb");
 	if (!file)
-		return 0;
+		return;
 	count = fread(local, 1, sizeof(local), file);
 	fclose(file);
-	if (count != PROFILE_BLOCK_SIZE || !has_extension(local))
-		return 0;
-	memcpy(grafted, incoming->data, PROFILE_BLOCK_SIZE);
-	memcpy(grafted + PROFILE_EXTENSION_OFFSET, local + PROFILE_EXTENSION_OFFSET, PROFILE_BLOCK_SIZE - PROFILE_EXTENSION_OFFSET);
-	return 1;
+	if (count == PROFILE_BLOCK_SIZE && has_extension(local))
+		memcpy(incoming->data + PROFILE_EXTENSION_OFFSET, local + PROFILE_EXTENSION_OFFSET,
+			PROFILE_BLOCK_SIZE - PROFILE_EXTENSION_OFFSET);
 }
 
 /* Makes the slot's profile files those given: each written whole, SaveMeta.xbx (which makes the
@@ -1335,15 +1338,9 @@ static int local_write_profile(struct cloud_engine *engine, const char *id, cons
 		return 0;
 	for (pass = 0; pass < 2; pass++)
 		for (i = 0; i < files->count; i++)
-			if ((strcmp(files->files[i].name, META_FILE) == 0) == pass)
-			{
-				uint8_t grafted[PROFILE_BLOCK_SIZE];
-				int graft = graft_local_extension(directory, &files->files[i], grafted);
-
-				if (!write_file(directory, files->files[i].name, graft ? grafted : files->files[i].data,
-					files->files[i].size))
-					return 0;
-			}
+			if ((strcmp(files->files[i].name, META_FILE) == 0) == pass &&
+				!write_file(directory, files->files[i].name, files->files[i].data, files->files[i].size))
+				return 0;
 	dir = opendir(directory);
 	while (dir && (entry = readdir(dir)) != NULL)
 	{
@@ -1461,6 +1458,8 @@ static void state_save(struct cloud_engine *engine)
 		fprintf(file, "rules\t2\n");
 	for (i = 0; i < engine->content_count; i++)
 		fprintf(file, "content\t%s\t%s\t%s\n", engine->contents[i].unit, engine->contents[i].record, engine->contents[i].content);
+	for (i = 0; i < engine->receiving_count; i++)
+		fprintf(file, "receiving\t%s\t%s\t%s\n", engine->receiving[i].unit, engine->receiving[i].written, engine->receiving[i].content);
 	for (i = 0; i < engine->seen_count; i++)
 		fprintf(file, "seen\t%s\t%s\n", engine->seen[i].name, engine->seen[i].hash);
 	for (i = 0; i < engine->notice_count; i++)
@@ -1573,6 +1572,13 @@ static void state_load(struct cloud_engine *engine)
 			copy_text(engine->contents[engine->content_count].unit, CLOUD_RECORD_NAME_SIZE, fields[1]);
 			copy_text(engine->contents[engine->content_count].record, CLOUD_HASH_SIZE, fields[2]);
 			copy_text(engine->contents[engine->content_count++].content, CLOUD_HASH_SIZE, fields[3]);
+		}
+		else if (!strcmp(fields[0], "receiving") && count == 4 && engine->receiving_count < MAX_BASES &&
+			strlen(fields[1]) < CLOUD_RECORD_NAME_SIZE && strlen(fields[2]) == 64 && strlen(fields[3]) == 64)
+		{
+			copy_text(engine->receiving[engine->receiving_count].unit, CLOUD_RECORD_NAME_SIZE, fields[1]);
+			copy_text(engine->receiving[engine->receiving_count].written, CLOUD_HASH_SIZE, fields[2]);
+			copy_text(engine->receiving[engine->receiving_count++].content, CLOUD_HASH_SIZE, fields[3]);
 		}
 		else if (!strcmp(fields[0], "seen") && count == 3 && engine->seen_count < MAX_BASES &&
 			strlen(fields[1]) < CLOUD_RECORD_NAME_SIZE && strlen(fields[2]) == 64)
@@ -1690,12 +1696,58 @@ static void base_drop(struct cloud_engine *engine, const char *unit)
 /* forgets what this device had in common with the cloud, and which zone that was in */
 static void bases_forget(struct cloud_engine *engine)
 {
-	if (engine->base_count || engine->delete_count || engine->seen_count || engine->epoch[0])
+	if (engine->base_count || engine->delete_count || engine->seen_count || engine->receiving_count || engine->epoch[0])
 		engine->dirty = 1;
 	engine->epoch[0] = 0;
 	engine->base_count = 0;
 	engine->delete_count = 0;
 	engine->seen_count = 0;
+	engine->receiving_count = 0;
+}
+
+static void receiving_drop(struct cloud_engine *engine, const char *unit)
+{
+	int i;
+
+	for (i = 0; i < engine->receiving_count; i++)
+		if (!strcmp(engine->receiving[i].unit, unit))
+		{
+			engine->receiving[i] = engine->receiving[--engine->receiving_count];
+			engine->dirty = 1;
+			return;
+		}
+}
+
+/* 1 when the state file has it: without that the files must not change */
+static int receiving_begin(struct cloud_engine *engine, const char *unit, const char *written, const char *content)
+{
+	int i;
+
+	receiving_drop(engine, unit);
+	if (engine->receiving_count == MAX_BASES)
+		return 0;
+	i = engine->receiving_count++;
+	copy_text(engine->receiving[i].unit, CLOUD_RECORD_NAME_SIZE, unit);
+	copy_text(engine->receiving[i].written, CLOUD_HASH_SIZE, written);
+	copy_text(engine->receiving[i].content, CLOUD_HASH_SIZE, content);
+	engine->dirty = 1;
+	state_save(engine);
+	return !engine->dirty;
+}
+
+/* a download that an earlier run began: the unit's files are what it wrote, and so in step, or they are not */
+static void receiving_settle(struct cloud_engine *engine, const char *unit, const char *hash)
+{
+	int i;
+
+	for (i = 0; i < engine->receiving_count; i++)
+		if (!strcmp(engine->receiving[i].unit, unit))
+		{
+			if (!strcmp(engine->receiving[i].written, hash))
+				base_set(engine, unit, engine->receiving[i].content, "");
+			receiving_drop(engine, unit);
+			return;
+		}
 }
 
 static int delete_index(const struct cloud_engine *engine, const char *slot)
@@ -2177,8 +2229,8 @@ static enum cloud_status unit_download(struct cloud_engine *engine, const char *
 	uint8_t *payload = NULL;
 	size_t size = 0;
 	enum cloud_status status = engine->store.fetch(engine->store.context, record->name, &fetched, &payload, &size);
-	char directory[1100], content[CLOUD_HASH_SIZE];
-	int written = 0;
+	char directory[1100], content[CLOUD_HASH_SIZE], hash[CLOUD_HASH_SIZE];
+	int i, written = 0;
 
 	if (status != CLOUD_OK)
 		return status;
@@ -2199,7 +2251,7 @@ static enum cloud_status unit_download(struct cloud_engine *engine, const char *
 	{
 		/* the payload must be what the record's name says: one valid saved game of this build's size,
 		   or a profile's files with its name file and without a saved game */
-		int i, good, has_meta = 0;
+		int good, has_meta = 0;
 
 		if (saved_game)
 			good = files.count == 1 && !strcmp(files.files[0].name, CHECKPOINT_FILE) &&
@@ -2222,14 +2274,24 @@ static enum cloud_status unit_download(struct cloud_engine *engine, const char *
 			return CLOUD_NOT_FOUND;
 		}
 	}
+	slot_directory(engine->save_root, slot, directory, sizeof(directory));
+	for (i = 0; !saved_game && i < files.count; i++)
+		graft_local_extension(directory, &files.files[i]);
+	files_hash(&files, hash);
+	if (!receiving_begin(engine, record->unit, hash, content))
+	{
+		files_free(&files);
+		engine_log(engine, "the bookkeeping cannot be written, so %s is not downloaded now", record->name);
+		return CLOUD_RETRY;
+	}
 	if (!engine->config.local_write_begin(engine->config.context))
 	{
 		files_free(&files);
+		receiving_drop(engine, record->unit);
 		return CLOUD_RETRY;
 	}
 	if (saved_game)
 	{
-		slot_directory(engine->save_root, slot, directory, sizeof(directory));
 		written = write_file(directory, CHECKPOINT_FILE, files.files[0].data, files.files[0].size);
 		cache_forget(engine, slot);
 	}
@@ -2244,6 +2306,7 @@ static enum cloud_status unit_download(struct cloud_engine *engine, const char *
 	}
 	content_set(engine, record, content);
 	base_set(engine, record->unit, content, record->tag);
+	receiving_drop(engine, record->unit);
 	engine_log(engine, "downloaded %s to this device", record->name);
 	return CLOUD_OK;
 }
@@ -2276,6 +2339,7 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 	int attempt;
 
 	unit_parse(unit->name, slot, key);
+	receiving_settle(engine, unit->name, unit->local ? unit->hash : "");
 	for (attempt = 0; attempt < 3; attempt++)
 	{
 		struct cloud_record *found = record_find(engine, unit->name), cloud;
