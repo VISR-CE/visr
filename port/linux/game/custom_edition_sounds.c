@@ -56,6 +56,11 @@ DEBUG_MEMORY_MAXIMUM_ALLOCATION_BYTES or more: a need within the last step would
 /* an Ogg Vorbis stream is decoded into a buffer that grows by this many
 frames; no packet decodes to more than 4096 frames */
 #define VORBIS_GROWTH_FRAMES 4096
+/* All the memory the decoder has for one stream, given to it as one buffer
+and freed with it (the frames it decodes to are not in it). A stream that
+needs more is not converted. The stock Custom Edition maps' 106 need 191 KB
+at most. */
+#define VORBIS_DECODER_BYTES 0x200000
 /* The most frames a permutation has at any stage (decoded, or brought to
 the rate this build plays): over six minutes at 44 kHz, and 64 MB of
 stereo samples. Every buffer of frames is sized from a count within it
@@ -255,20 +260,35 @@ static short *frames_allocate(
 /* the Ogg Vorbis stream `data`, at its own channel count and rate; FALSE
 when it cannot be decoded. It is decoded a packet at a time, so a stream
 of more channels than a sound has, or one longer than any sound, is
-refused as soon as that shows, before it has used the memory. */
+refused as soon as that shows, before it has used the memory. The decoder's
+own memory is one buffer of VORBIS_DECODER_BYTES, freed on every way out. */
 static boolean vorbis_decode(
 	byte const *data,
 	long data_bytes,
 	struct frames *frames)
 {
-	int error = 0;
-	stb_vorbis *vorbis = stb_vorbis_open_memory(data, (int)data_bytes, &error, NULL);
+	int status = 0;
+	stb_vorbis_alloc memory;
+	stb_vorbis *vorbis;
 	stb_vorbis_info info;
 	long capacity;
 	boolean decoded = FALSE;
 
+	memory.alloc_buffer = malloc(VORBIS_DECODER_BYTES);
+	memory.alloc_buffer_length_in_bytes = VORBIS_DECODER_BYTES;
+	if (!memory.alloc_buffer)
+	{
+		return FALSE;
+	}
+	vorbis = stb_vorbis_open_memory(data, (int)data_bytes, &status, &memory);
 	if (!vorbis)
 	{
+		if (status == VORBIS_outofmem)
+		{
+			error(_error_silent, "custom edition: skipped an Ogg Vorbis sound that needs more than %d KB to decode",
+				VORBIS_DECODER_BYTES / 1024);
+		}
+		free(memory.alloc_buffer);
 		return FALSE;
 	}
 	info = stb_vorbis_get_info(vorbis);
@@ -313,6 +333,7 @@ static boolean vorbis_decode(
 		frames->count += count;
 	}
 	stb_vorbis_close(vorbis);
+	free(memory.alloc_buffer);
 	if (!decoded)
 	{
 		frames_free(frames);

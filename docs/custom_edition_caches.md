@@ -561,7 +561,8 @@ every layout used was then checked against the sample maps.
   validator corrects (an index past its block, an enum past its values) is
   what the game then runs; Halo PC read past such data unchecked.
 - **Ogg Vorbis sounds** are decoded when the map loads (stb_vorbis, with
-  added bounds checks: `port/third_party/stb_vorbis`) and encoded again as
+  added bounds checks, in at most 2 MB of memory for each sound:
+  `port/third_party/stb_vorbis`) and encoded again as
   Xbox ADPCM in memory (`port/linux/game/custom_edition_sounds.c`); one that
   cannot be decoded is silenced, and still logs when played. A map gets
   255 MB of them; once one does not fit, the rest are silenced undecoded.

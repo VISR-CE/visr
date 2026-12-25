@@ -955,7 +955,7 @@ static void *setup_malloc(vorb *f, int sz)
    f->setup_memory_required += sz;
    if (f->alloc.alloc_buffer) {
       void *p = (char *) f->alloc.alloc_buffer + f->setup_offset;
-      if (f->setup_offset + sz > f->temp_offset) return NULL;
+      if (sz > f->temp_offset - f->setup_offset) return NULL; // port: compared without a sum that could overflow
       f->setup_offset += sz;
       return p;
    }
@@ -973,7 +973,7 @@ static void *setup_temp_malloc(vorb *f, int sz)
    if (sz < 0 || sz > 0x7fffffff - 7) return NULL; // port: no size that overflows the rounding
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    if (f->alloc.alloc_buffer) {
-      if (f->temp_offset - sz < f->setup_offset) return NULL;
+      if (sz > f->temp_offset - f->setup_offset) return NULL; // port: as setup_malloc
       f->temp_offset -= sz;
       return (char *) f->alloc.alloc_buffer + f->temp_offset;
    }
@@ -1899,7 +1899,8 @@ static int codebook_decode_deinterleave_repeat(vorb *f, Codebook *c, float **out
       // buffer (len*ch), our current offset within it (p_inter*ch)+(c_inter),
       // and the length we'll be using (effective)
       if (c_inter + p_inter*ch + effective > len * ch) {
-         effective = len*ch - (p_inter*ch - c_inter);
+         // port: the c_inter values already used are taken off too
+         effective = len*ch - p_inter*ch - c_inter;
       }
 
    #ifdef STB_VORBIS_DIVIDES_IN_CODEBOOK
@@ -3760,7 +3761,8 @@ static int start_decoder(vorb *f)
       ordered = get_bits(f,1);
       c->sparse = ordered ? 0 : get_bits(f,1);
 
-      if (c->dimensions == 0 && c->entries != 0)    return error(f, VORBIS_invalid_setup);
+      // port: no code book without entries, or without dimensions
+      if (c->dimensions == 0 || c->entries == 0)    return error(f, VORBIS_invalid_setup);
       // port: entries times dimensions (the lookup values and
       // multiplicands, in ints) no more than an int's sizes hold
       if ((unsigned long long) c->entries * c->dimensions > (1u << 24)) return error(f, VORBIS_invalid_setup);
