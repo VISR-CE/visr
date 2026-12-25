@@ -1443,6 +1443,16 @@ boolean pc_menu_patch_list_index(
 	long list_tag,
 	long row_tag,
 	short *description);
+/* port: a list's rows that wait on a device or a setting (port/linux/include/menu_live_rows.h): a row its
+shown_when hides (the list's descriptions are numbered counting it), every column list's rows shown by theirs each
+frame, and the description a row shows while its disabled_when holds (port/linux/game/menu_functions.c) */
+boolean ui_widget_port_row_shown_when_hidden(
+	struct widget_instance const *row);
+void ui_widget_port_live_rows(
+	struct widget_instance *list);
+short menu_row_disabled_description(
+	struct widget_instance *list,
+	short own);
 /* port: unavailable list-and-detail rows stay focusable for their reason text
 (port/linux/game/menu_functions.c), and draw in gray. */
 boolean ui_widget_port_row_unavailable(
@@ -4612,7 +4622,7 @@ in the PC version's lists (port/assets/menus) among those that take events,
 past their labels, as its game counts them; in a list of the map's that the
 patch table changed, the number its description is shown by (the row's
 place before the patch, or a patch row's own), NONE for a row without one */
-short ui_widget_port_list_index(
+static short ui_widget_port_list_index_own(
 	struct widget_instance *list_widget)
 {
 	boolean skip_labels = pc_menu_tag(list_widget->definition_tag_index);
@@ -4634,10 +4644,59 @@ short ui_widget_port_list_index(
 
 	for (child = list_widget->child; child && child != list_widget->focused_child; child = child->next)
 	{
-		if (!skip_labels || !widget_instance_port_is_label(child))
+		/* (a row its shown_when hides is still one of the rows the descriptions are numbered by, so the numbers do
+		not move as a device comes and goes) */
+		if (!skip_labels || ui_widget_port_row_shown_when_hidden(child) || !widget_instance_port_is_label(child))
 			index++;
 	}
 	return index;
+}
+
+/* port: whether a list's description (its container: a text box and a picture, in either order) has a string at this
+number. A disabled row's alternate is shown only if it does, so a list with no alternates keeps the row's own panel
+and never reads past the strings. */
+static boolean ui_widget_port_description_in_range(
+	struct widget_instance *description,
+	short index)
+{
+	struct widget_instance *part;
+
+	if (index < 0)
+		return FALSE;
+	for (part = description ? description->child : NULL; part; part = part->next)
+	{
+		struct ui_widget_definition *definition = ui_widget_definition_get(part->definition_tag_index);
+		struct string_list *strings;
+
+		if (definition->text_label_string_list.index == NONE)
+			continue;
+		strings = unicode_string_list_definition_get(definition->text_label_string_list.index);
+		return strings && index < strings->strings.count;
+	}
+	return FALSE;
+}
+
+/* port: the description number a list's chosen row is shown by, given its own: a row its condition disables
+(disabled_when, menu_live_rows.h) shows its alternate. The one place every description updater takes it from. */
+short ui_widget_port_row_description(
+	struct widget_instance *list_widget,
+	short own)
+{
+	short alternate;
+
+	if (own == NONE || !list_widget->focused_child)
+		return own;
+	alternate = menu_row_disabled_description(list_widget, own);
+	if (alternate != own &&
+		!ui_widget_port_description_in_range(list_widget->parameters.list.extended_description, alternate))
+		return own;
+	return alternate;
+}
+
+short ui_widget_port_list_index(
+	struct widget_instance *list_widget)
+{
+	return ui_widget_port_row_description(list_widget, ui_widget_port_list_index_own(list_widget));
 }
 
 /* port: back to the screen before, for the menus' functions */
@@ -10454,6 +10513,98 @@ static short *column_list_window_first(
 	return &column_list_window_states[index].first;
 }
 
+/* the child reference the next instance of a column list is made from: the definition's references that name a
+widget, in order, are the instances in order (reference_index is where the walk stands). NULL past the last one. */
+static struct ui_widget_child_reference const *column_list_next_reference(
+	struct ui_widget_definition const *definition,
+	long *reference_index)
+{
+	while (*reference_index < definition->child_widgets.count)
+	{
+		struct ui_widget_child_reference const *reference =
+			(struct ui_widget_child_reference const *)definition->child_widgets.address + (*reference_index)++;
+
+		if (reference->widget_tag.index != NONE)
+			return reference;
+	}
+	return NULL;
+}
+
+/* (port/linux/include/menu_live_rows.h's MENU_SHOWN_MASK | MENU_DISABLED_MASK, and its MENU_DISABLED_UNKNOWN: this
+file is the game's and does not include the port's headers; tools/test_menu_row_conditions.py holds them equal) */
+#define UI_WIDGET_PORT_ROW_CONDITION_MASK 0x00FF0000UL
+#define UI_WIDGET_PORT_ROW_DISABLED_UNKNOWN 0x00800000UL
+
+/* port: the conditions (menu_live_rows.h's flags) of each row of a column list, in one walk: flags[i] for the i-th
+instance, at most maximum. Returns how many were written: 0 for a widget that is no column list, and for a list none
+of whose references declares a condition (so no other list is walked or held to anything). A list that declares one
+and whose instances are not in step with its references cannot tell which row a flag is for: a development build
+stops there, and a release answers that every row is disabled, never that none is, so a row a condition disables
+cannot be chosen. */
+short ui_widget_port_list_row_flags(
+	struct widget_instance const *list,
+	unsigned long *flags,
+	short maximum)
+{
+	struct ui_widget_definition *definition;
+	struct widget_instance const *child;
+	long reference_index;
+	short count = 0;
+
+	if (!list || list->type != _ui_widget_type_column_list)
+		return 0;
+	definition = ui_widget_definition_get(list->definition_tag_index);
+	for (reference_index = 0; reference_index < definition->child_widgets.count; reference_index++)
+	{
+		struct ui_widget_child_reference const *reference =
+			(struct ui_widget_child_reference const *)definition->child_widgets.address + reference_index;
+
+		if ((unsigned long)reference->flags & UI_WIDGET_PORT_ROW_CONDITION_MASK)
+			break;
+	}
+	if (reference_index >= definition->child_widgets.count)
+		return 0;
+	reference_index = 0;
+	for (child = list->child; child && count < maximum; child = child->next)
+	{
+		struct ui_widget_child_reference const *reference = column_list_next_reference(definition, &reference_index);
+
+		if (!reference || reference->widget_tag.index != child->definition_tag_index)
+		{
+			extern int host_development_hooks(void);
+			extern void platform_log(char const *format, ...);
+
+			platform_log("menus: the rows of a list with a shown_when or disabled_when row are not in step with its references");
+			if (host_development_hooks())
+				match_vhalt("ui_widget.c", __LINE__, "a column list's rows are not in step with its child references");
+			count = 0;
+			for (child = list->child; child && count < maximum; child = child->next)
+				flags[count++] = UI_WIDGET_PORT_ROW_DISABLED_UNKNOWN;
+			return count;
+		}
+		flags[count++] = (unsigned long)reference->flags & UI_WIDGET_PORT_ROW_CONDITION_MASK;
+	}
+	return count;
+}
+
+/* port: the conditions of one row (0 for a row of no such list), by the same walk */
+unsigned long ui_widget_port_row_flags(
+	struct widget_instance const *row)
+{
+	struct widget_instance const *list = row ? row->parent : NULL;
+	unsigned long flags[WINDOW_MAXIMUM_ROWS];
+	struct widget_instance const *child;
+	short count, index = 0;
+
+	count = ui_widget_port_list_row_flags(list, flags, WINDOW_MAXIMUM_ROWS);
+	for (child = count ? list->child : NULL; child && index < count; child = child->next, index++)
+	{
+		if (child == row)
+			return flags[index];
+	}
+	return 0;
+}
+
 /* hides the rows past the window and lays the rest out; saved gets each
 child's visible as it was (count of them returned, 0: nothing changed) */
 static short column_list_window_begin(
@@ -10474,17 +10625,11 @@ static short column_list_window_begin(
 		return 0;
 	for (child = widget->child; child; child = child->next)
 	{
-		struct ui_widget_child_reference *reference = NULL;
+		struct ui_widget_child_reference const *reference;
 
 		if (child_count >= WINDOW_MAXIMUM_ROWS)
 			return 0;
-		while (reference_index < definition->child_widgets.count)
-		{
-			reference = (struct ui_widget_child_reference *)definition->child_widgets.address + reference_index++;
-			if (reference->widget_tag.index != NONE)
-				break;
-			reference = NULL;
-		}
+		reference = column_list_next_reference(definition, &reference_index);
 		if (!reference || reference->widget_tag.index != child->definition_tag_index)
 			return 0;
 		children[child_count] = child;
@@ -10886,6 +11031,9 @@ static void widget_instance_render_recursive(
 
 		ui_widget_game_data_function_invoke(widget, input->function);
 	}
+	/* port: a list's rows that wait on a device show and hide as it comes and goes (menu_live_rows.h) */
+	if (widget->type == _ui_widget_type_column_list)
+		ui_widget_port_live_rows(widget);
 	if (ui_widget_is_carousel(widget))
 	{
 		struct ui_carousel_state *state = ui_carousel_state(widget);

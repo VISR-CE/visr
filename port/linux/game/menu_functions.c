@@ -88,6 +88,7 @@ their handlers open opens.
 #include "../src/halo_internet.h"
 #include "../src/halo_direct_ip.h"
 #include "../include/menu_gametype.h"
+#include "../include/menu_live_rows.h"
 #include "../include/halo_development_hooks.h"
 #include "../src/halo_direct_link.h"
 #ifdef HALO_IOS
@@ -2883,20 +2884,6 @@ void menu_internet_screen_opened(void)
 }
 #endif
 
-/* The multiplayer type screen's INTERNET row (and the Create item that hosts on the Internet) while internet play
-is off in Settings: drawn gray, still focusable so its panel says why, and doing nothing when chosen.
-(an instance's name is cut to 31 characters) */
-static boolean internet_item_off(struct widget_instance const *widget)
-{
-	char const *name = widget ? widget->name : NULL;
-
-	if (!name || config_boolean("network.online"))
-		return FALSE;
-	if (strstr(name, "create_lan") || strstr(name, "join_lan") || strstr(name, "join_direct"))
-		return FALSE;
-	return strstr(name, "multiplayer_type_internet") || strstr(name, "multiplayer_type_create_inter");
-}
-
 /* The multiplayer type screen's SPLIT SCREEN row on an iPhone with no game controller connected for the second
 player: drawn gray, still focusable so its panel says why, and doing nothing when chosen. Every other device (an
 iPad has touch split screen) and every phone with a controller connected plays as before. */
@@ -2914,11 +2901,131 @@ boolean menu_split_screen_needs_controller(void)
 #endif
 }
 
-static boolean split_item_off(struct widget_instance const *widget)
-{
-	char const *name = widget ? widget->name : NULL;
+/* ---------- rows that wait on a device or a setting (menu_live_rows.h; <child shown_when= disabled_when=>, a patch
+<row disabled_when=> and <disable>) */
 
-	return name && strstr(name, "multiplayer_type_split") && menu_split_screen_needs_controller();
+/* the conditions on the child reference a row is made from, and those of every row of a list (ui_widget.c: the
+references are its own) */
+unsigned long ui_widget_port_row_flags(struct widget_instance const *row);
+short ui_widget_port_list_row_flags(struct widget_instance const *list, unsigned long *flags, short maximum);
+short pc_menu_patch_row_alternate_description(long list_tag, long row_tag);
+boolean pc_menu_patch_list_index(long list_tag, long row_tag, short *description);
+#define LIVE_ROWS_MAXIMUM 64
+
+/* whether a game controller is connected: GameController's real pads on an Apple device (not a keyboard or the touch
+overlay), always on the other ports, where no row waits on one */
+boolean menu_controller_connected(void)
+{
+#ifdef HALO_IOS
+	return host_gamepad_physical_count() > 0;
+#else
+	return TRUE;
+#endif
+}
+
+/* whether the kind of device a row is shown for (its shown_when flag) is there now: a touch screen (an iPhone or an
+iPad), a keyboard, or no game controller. Asked every frame, so the row follows a device that comes or goes. */
+static boolean live_shown(unsigned long flags)
+{
+	extern int platform_menu_keyboard(void);
+
+	if ((flags & MENU_SHOWN_NO_CONTROLLER) && menu_controller_connected())
+		return FALSE;
+	if ((flags & MENU_SHOWN_KEYBOARD) && !platform_menu_keyboard())
+		return FALSE;
+	if (flags & MENU_SHOWN_TOUCH)
+	{
+#if defined(HALO_IOS)
+		if (halo_host_flag("HALO_HOST_TVOS") || halo_host_visionos() || halo_host_flag("HALO_HOST_MAC"))
+			return FALSE;
+#elif !defined(HALO_ANDROID)
+		return FALSE;
+#endif
+	}
+	return TRUE;
+}
+
+/* whether a row is one its shown_when hides now (ui_widget.c counts it among the rows the list's descriptions are
+numbered by, so the numbers do not move with the devices) */
+boolean ui_widget_port_row_shown_when_hidden(struct widget_instance const *row)
+{
+	unsigned long flags = ui_widget_port_row_flags(row);
+
+	return (flags & MENU_SHOWN_MASK) && !live_shown(flags);
+}
+
+/* every column list, every frame (ui_widget.c): each row with a shown_when is shown by it, and the focus leaves a row
+that went (to the shown row before it, else the first shown). A list with no such row is left as it is. */
+void ui_widget_port_live_rows(struct widget_instance *list)
+{
+	struct widget_instance *row, *target;
+	unsigned long flags[LIVE_ROWS_MAXIMUM];
+	short index = 0, count = ui_widget_port_list_row_flags(list, flags, LIVE_ROWS_MAXIMUM);
+	boolean any = FALSE;
+
+	for (row = list->child; row && index < count; row = row->next, index++)
+	{
+		if (flags[index] & MENU_SHOWN_MASK)
+		{
+			row->visible = live_shown(flags[index]);
+			any = TRUE;
+		}
+	}
+	if (!any || !list->focused_child || list->focused_child->visible)
+		return;
+	for (target = list->focused_child->previous; target && !target->visible; target = target->previous)
+		;
+	for (row = list->child; !target && row; row = row->next)
+	{
+		if (row->visible)
+			target = row;
+	}
+	/* (within the list alone: the screen's focus may be on another of its lists) */
+	if (target)
+		focus_child(list, target);
+}
+
+/* a row that is gray, still focusable so its panel says why, and does nothing when chosen, while the condition its
+child reference names holds (disabled_when): INTERNET with internet play off in Settings, SPLIT SCREEN on an iPhone
+with no controller for a second player. The conditions are the flags' alone: no row is found by its name. */
+static boolean menu_row_disabled(struct widget_instance const *widget)
+{
+	unsigned long flags = ui_widget_port_row_flags(widget);
+
+	if (!(flags & MENU_DISABLED_MASK))
+		return FALSE;
+	return (flags & MENU_DISABLED_UNKNOWN) ||
+		((flags & MENU_DISABLED_NO_CONTROLLER) && !menu_controller_connected()) ||
+		((flags & MENU_DISABLED_INTERNET_OFF) && !config_boolean("network.online")) ||
+		((flags & MENU_DISABLED_SPLIT_NEEDS_PAD) && menu_split_screen_needs_controller());
+}
+
+/* the number of the description (panel text and picture) a list's chosen row is shown by, given its own: a row its
+condition disables shows its alternate. One rule for every list: a list a patch changed names the alternate row
+(alternate=, whose number the patch keeps when that row is removed again), and a list the generator writes holds the
+alternates after the rows' own, one for each disabled_when row in the rows' order. A row with no alternate keeps its
+own (ui_widget.c also checks the number against the description's strings). */
+short menu_row_disabled_description(struct widget_instance *list, short own)
+{
+	struct widget_instance *row;
+	unsigned long flags[LIVE_ROWS_MAXIMUM];
+	short rows, index = 0, ordinal = 0, alternate, unused;
+
+	if (!list->focused_child || !menu_row_disabled(list->focused_child))
+		return own;
+	alternate = pc_menu_patch_row_alternate_description(list->definition_tag_index,
+		list->focused_child->definition_tag_index);
+	if (alternate != NONE)
+		return alternate;
+	if (pc_menu_patch_list_index(list->definition_tag_index, NONE, &unused))
+		return own;
+	rows = ui_widget_port_list_row_flags(list, flags, LIVE_ROWS_MAXIMUM);
+	for (row = list->child; row && row != list->focused_child && index < rows; row = row->next, index++)
+	{
+		if (flags[index] & MENU_DISABLED_MASK)
+			ordinal++;
+	}
+	return (short)(rows + ordinal);
 }
 
 /* Whether an activation (A, which mouse clicks and taps arrive as, or the custom activation) lands on a disabled
@@ -2931,7 +3038,7 @@ boolean ui_widget_port_disabled_row_activation(struct widget_instance const *wid
 		return FALSE;
 	for (; widget; widget = widget->focused_child)
 	{
-		if (internet_item_off(widget) || split_item_off(widget))
+		if (menu_row_disabled(widget))
 			return TRUE;
 	}
 	return FALSE;
@@ -3081,7 +3188,7 @@ static boolean multiplayer_host(struct widget_instance *widget, struct event_rec
 	enum host_outcome outcome;
 
 	return multiplayer_host_mode(widget, event, controller, widget_deleted, multiplayer_mode_named(widget->name),
-		internet_item_off(widget), &outcome);
+		menu_row_disabled(widget), &outcome);
 }
 
 /* hosting goes on to the map: the server is made and player 1 is in */
@@ -6126,7 +6233,7 @@ boolean ui_widget_port_row_unavailable(struct widget_instance *widget)
 	{
 		struct list_detail_kind const *kind = list_detail_kind_row(widget);
 
-		if (internet_item_off(widget) || split_item_off(widget))
+		if (menu_row_disabled(widget))
 			return TRUE;
 		if (kind)
 			return list_detail_row_unavailable(kind, widget);
@@ -9619,7 +9726,7 @@ boolean pc_menu_event_function_invoke(
 			return map_grid_direction(widget, 0, 1);
 		else if (!strcmp(name, "mp type set mode"))
 		{
-			if (internet_item_off(widget))
+			if (menu_row_disabled(widget))
 				return campaign_fail();
 			lan_mode = strstr(widget->name, "_lan_") != NULL;
 			multiplayer_mode_set(widget);

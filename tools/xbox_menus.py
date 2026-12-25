@@ -213,7 +213,25 @@ def widget(root, name, **attributes):
     return ET.SubElement(root, 'widget', {'name': name, **{k: str(v) for k, v in attributes.items()}})
 
 
+# The conditions a row may wait on, as port/linux/include/menu_live_rows.h has them (test_menu_row_conditions.py
+# compares the two): shown_when on a list's <child>, disabled_when on a <child> or a patch <row>, and when on a patch
+# <disable> (a row the map already has). No row's state is decided by its name.
+ROW_CONDITIONS = {
+    'shown_when': ('touch', 'keyboard', 'no_controller'),
+    'disabled_when': ('no_controller', 'internet_off', 'split_needs_controller'),
+}
+
+
+def row_conditions(attributes, disabled='disabled_when'):
+    """The attributes, after checking every condition word they carry against ROW_CONDITIONS."""
+    for attribute, key in (('shown_when', 'shown_when'), (disabled, 'disabled_when')):
+        word = attributes.get(attribute)
+        assert word is None or word in ROW_CONDITIONS[key], f'{attribute}="{word}" is not one of {ROW_CONDITIONS[key]}'
+    return attributes
+
+
 def child(parent, name, **attributes):
+    row_conditions(attributes)
     return ET.SubElement(parent, 'child', {'widget': name, **{k: str(v) for k, v in attributes.items()}})
 
 
@@ -2739,6 +2757,7 @@ ADVANCED_ROWS = (
 
 
 def patch_row(parent, tag='row', **attributes):
+    row_conditions(attributes, 'when' if tag == 'disable' else 'disabled_when')
     return ET.SubElement(parent, tag, {k: str(v) for k, v in attributes.items()})
 
 
@@ -2771,9 +2790,10 @@ def patch_document(names):
     browser = 'xbox/main_menu/multiplayer_type_select/join_game/join_game_screen'
     patch_row(mp, after=MPT + 'multiplayer_type_conn_item', name='multiplayer_type_internet', text='INTERNET',
               run='mp type set mode', open=browser, picture=f'png:{ART}/internet.png',
-              description='Browse games on the Internet,\\njoin one, or host your own.')
-    # The panel for INTERNET while internet play is off: a row added only for its description and picture (the
-    # entry right after INTERNET's), then removed; ui_widget_game_data_input_functions.c shows it for INTERNET
+              description='Browse games on the Internet,\\njoin one, or host your own.',
+              disabled_when='internet_off', alternate='multiplayer_type_internet_off')
+    # The panel for INTERNET while internet play is off: a row added only for its description and picture, then
+    # removed; INTERNET names it as its alternate, the panel it shows while its condition holds
     patch_row(mp, after='multiplayer_type_internet', name='multiplayer_type_internet_off', text='INTERNET',
               run='mp type set mode', open=browser, picture=f'png:{ART}/internet_off.png',
               description='Internet play is off.\\nTurn it on in Network Settings.')
@@ -2781,12 +2801,14 @@ def patch_document(names):
     patch_row(mp, after='multiplayer_type_internet', name='multiplayer_type_join_direct', text='DIRECT LINK',
               run='mp type set mode', open='xbox/' + MP + '/join_game/code/code_screen', picture=f'png:{ART}/internet.png',
               description="Join a friend's game with\\nits join code or invite link.")
-    # The panel for SPLIT SCREEN on an iPhone with no game controller: added last, so its number follows
-    # DIRECT LINK's, then removed; ui_widget_game_data_input_functions.c shows it for the split row
+    # The panel for SPLIT SCREEN on an iPhone with no game controller: added, then removed; the map's own row is
+    # disabled by the condition and names it as its alternate
     patch_row(mp, after=MPT + 'multiplayer_type_split_item', name='multiplayer_type_split_need_pad', text='SPLIT SCREEN',
               run='mp type set mode', open=browser, picture=1,
               description='Split screen on iPhone needs\\ncontrollers for extra players.')
     patch_row(mp, 'remove', child='multiplayer_type_split_need_pad')
+    patch_row(mp, 'disable', child=MPT + 'multiplayer_type_split_item', when='split_needs_controller',
+              alternate='multiplayer_type_split_need_pad')
     # GAME DEMOS: the disc's last main-menu row opens the Xbox demo-wait screen; the game hides it at run time, and the
     # patch removes it so no screen the game can show is a demo (retired_menu_pieces.py)
     main = patch(root, MM + 'main_menu_select_list', MM + 'main_menu')

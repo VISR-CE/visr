@@ -680,14 +680,9 @@ boolean pc_menu_patch_list_index(
 	long list_tag,
 	long row_tag,
 	short *description);
-short pc_menu_patch_list_last_description(
-	long list_tag,
-	long const *row_tags,
-	long row_count);
-void platform_log(char const *format, ...);
-
-/* port: menu_functions.c's */
-boolean menu_split_screen_needs_controller(void);
+short ui_widget_port_row_description(
+	struct widget_instance *list_widget,
+	short own);
 
 /* ---------- globals */
 
@@ -879,7 +874,6 @@ static void playlist_gametype_select_menu_update_extended_description(
 static void multiplayer_type_menu_update_extended_description(
 	struct widget_instance *list_widget)
 {
-	struct widget_instance *child;
 	short index;
 
 	match_vassert(
@@ -892,37 +886,10 @@ static void multiplayer_type_menu_update_extended_description(
 		"invalid widget trying to update its extended list description");
 
 	/* port: in the PC version's lists (port/assets/menus), the item's number
-	among those that take events, as its game counts them (past its labels) */
+	among those that take events, as its game counts them (past its labels); a row a condition disables (INTERNET
+	with internet play off, SPLIT SCREEN on an iPhone with no controller) by its alternate panel, which the same
+	function answers for every list (menu_live_rows.h) */
 	index = ui_widget_port_list_index(list_widget);
-
-	/* port: the INTERNET row, while internet play is off in Settings, shows the next panel in the list (the
-	"Internet play is off" picture and text the menu patches add behind it) */
-	if (index != NONE && !strncmp(list_widget->focused_child->name, "multiplayer_type_internet", 25) &&
-		!config_boolean("network.online"))
-		index += 1;
-
-	/* port: the split-screen row on an iPhone with no controller shows the panel added last (after DIRECT LINK's):
-	the number after the highest one a surviving row has */
-	if (list_widget->focused_child && !strncmp(list_widget->focused_child->name, "multiplayer_type_split", 22) &&
-		menu_split_screen_needs_controller())
-	{
-		long row_tags[64];
-		long row_count = 0;
-		short last;
-		static boolean logged = FALSE;
-
-		for (child = list_widget->child; child && row_count < 64; child = child->next)
-			row_tags[row_count++] = child->definition_tag_index;
-		last = pc_menu_patch_list_last_description(list_widget->definition_tag_index, row_tags, row_count);
-		if (last != NONE)
-			index = last;
-		if (!logged)
-		{
-			logged = TRUE;
-			platform_log("split-screen panel: needs controller, rows %ld, last description %d, index %d",
-				row_count, (int)last, (int)index);
-		}
-	}
 
 	if (index != NONE)
 	{
@@ -2363,6 +2330,9 @@ static void player_profile_edit_select_menu_update_extended_description(
 
 		if (pc_menu_patch_list_index(list_widget->definition_tag_index, NONE, &patched_index))
 			index = ui_widget_port_list_index(list_widget);
+		/* port: a list the menus' files make shows a row a condition disables by its alternate panel too */
+		else if (pc_menu_tag(list_widget->definition_tag_index))
+			index = ui_widget_port_row_description(list_widget, index);
 	}
 
 	if (index != NONE)

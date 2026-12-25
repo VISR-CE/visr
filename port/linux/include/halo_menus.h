@@ -90,6 +90,8 @@ struct halo_menu_child
 	char const *widget;
 	long x, y;
 	char const *controller;
+	/* <child shown_when= disabled_when=>: the conditions a row waits on (menu_live_rows.h) */
+	char const *shown_when, *disabled_when;
 	long next;
 	char const *file;
 	long line;
@@ -176,6 +178,8 @@ enum
 	HALO_MENU_PATCH_ROW,
 	HALO_MENU_PATCH_REMOVE,
 	HALO_MENU_PATCH_REPLACE,
+	/* <disable child= when=>: a row the map has is disabled while a condition holds (menu_live_rows.h) */
+	HALO_MENU_PATCH_DISABLE,
 };
 
 /* a <row> (added after or before a row), <remove> (child) or <replace>
@@ -185,6 +189,12 @@ struct halo_menu_patch_row
 {
 	long kind;
 	char const *after, *before, *child, *model;
+	/* disabled_when= of a <row> (when= of a <disable>): the row is gray, and does nothing when chosen, while the
+	condition holds (menu_live_rows.h) */
+	char const *disabled_when;
+	/* alternate= (with disabled_when or a <disable>): the <row> of this patch, removed again, whose panel text and
+	picture the row shows while it is disabled */
+	char const *alternate;
 	char const *name, *text, *run, *open, *created, *description, *picture;
 	/* a <row> that is one of our widgets as it is (widget=) rather than a copy */
 	char const *widget;

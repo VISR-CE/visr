@@ -48,7 +48,6 @@ test_graphics_modes.py
 test_graphics_settings_capture.py
 test_host_no_profile.py
 test_hud_decode.py
-test_internet_off_row.py
 test_interpolation_lead.py
 test_join_guard.py
 test_join_warning.py

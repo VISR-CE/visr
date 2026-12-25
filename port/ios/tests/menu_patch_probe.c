@@ -31,7 +31,8 @@ static char const patches_xml[] =
 	"           open=\"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\4way_start2join_screen\"/>\n"
 	"  <row after=\"ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_type_conn_item\"\n"
 	"       name=\"multiplayer_type_internet\" text=\"INTERNET\" run=\"mp type set mode\" open=\"xbox/test_screen\"\n"
-	"       description=\"Browse and host games on the Internet.\" picture=\"3\"/>\n"
+	"       description=\"Browse and host games on the Internet.\" picture=\"3\"\n"
+	"       disabled_when=\"internet_off\" alternate=\"multiplayer_type_internet_off\"/>\n"
 	"  <row after=\"multiplayer_type_internet\" name=\"multiplayer_type_internet_off\" text=\"INTERNET\"\n"
 	"       run=\"mp type set mode\" description=\"Internet play is off.\" picture=\"3\"/>\n"
 	"  <remove child=\"multiplayer_type_internet_off\"/>\n"
@@ -42,6 +43,8 @@ static char const patches_xml[] =
 	"       name=\"multiplayer_type_split_need_pad\" text=\"SPLIT\" run=\"mp type set mode\"\n"
 	"       description=\"Split screen on iPhone needs\\ncontrollers for extra players.\" picture=\"1\"/>\n"
 	"  <remove child=\"multiplayer_type_split_need_pad\"/>\n"
+	"  <disable child=\"ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_type_split_item\"\n"
+	"           when=\"split_needs_controller\" alternate=\"multiplayer_type_split_need_pad\"/>\n"
 	"</patch>\n"
 	/* Insert settings and the Apple TV delete row before removing SAVE CHANGES. */
 	"<patch list=\"ui\\shell\\main_menu\\settings_select\\player_setup\\player_profile_edit\\profile_edit_select_list\"\n"
@@ -1052,13 +1055,37 @@ static void check_apple(boolean tvos)
 			"DIRECT LINK's picture is a PNG of ours at the first frame's size");
 		check(frames[7].pixels_offset == frames[1].pixels_offset && frames[7].width == frames[1].width,
 			"the need-controller picture is a copy of frame 1");
+		/* each row's condition is a flag on its own reference and nowhere else, and a disabled row's alternate is
+		the description of the row the patch added for it and removed again (menu_live_rows.h) */
 		{
-			long row_tags[8];
-			long n, row_count = child_count(mp_list);
+			long n, row_count = child_count(mp_list), internet = 0, split = 0;
+
 			for (n = 0; n < row_count; n++)
-				row_tags[n] = children_of(mp_list)[n].widget_tag.index;
-			check(pc_menu_patch_list_last_description(mp_list, row_tags, row_count) == 7,
-				"the need-controller description is the one after the highest surviving row");
+			{
+				struct ui_widget_child_reference const *reference = &children_of(mp_list)[n];
+				unsigned long conditions = (unsigned long)reference->flags & (MENU_SHOWN_MASK | MENU_DISABLED_MASK);
+				short alternate = pc_menu_patch_row_alternate_description(mp_list, reference->widget_tag.index);
+
+				if (conditions == MENU_DISABLED_INTERNET_OFF)
+				{
+					internet++;
+					check(!strcmp(reference->name, "multiplayer_type_internet") && alternate == 5,
+						"INTERNET is disabled by internet_off and shows description 5 (%s, %d)", reference->name, alternate);
+				}
+				else if (conditions == MENU_DISABLED_SPLIT_NEEDS_PAD)
+				{
+					split++;
+					check(strstr(reference->name, "split") && alternate == 7,
+						"the map's split row is disabled by split_needs_controller and shows description 7 (%s, %d)",
+						reference->name, alternate);
+				}
+				else
+					check(!conditions && alternate == NONE, "%s has no condition and no alternate (%lx, %d)",
+						reference->name, conditions, alternate);
+			}
+			check(internet == 1 && split == 1, "one INTERNET row and one split row carry a condition (%ld, %ld)",
+				internet, split);
+			check(pc_menu_patch_row_alternate_description(mp_list, NONE) == NONE, "no row, no alternate");
 		}
 		check(frames[0].cache_block_index == NONE && frames[3].pixels_offset == 4000,
 			"the map's frames are kept, to be loaded from their new place");

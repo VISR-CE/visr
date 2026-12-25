@@ -38,6 +38,7 @@ no screen pauses the game (a network game's clock runs on).
 
 #include "halo_menus.h"
 #include "menu_equivalence.h"
+#include "menu_live_rows.h"
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
 #include "../../runtime/include/halo_ui_chip_row.h"
@@ -323,6 +324,8 @@ struct menu_patch_index
 	long list_tag;
 	long row_tag;
 	short description;
+	/* the description the row shows while it is disabled (alternate=), or NONE */
+	short alternate;
 	/* the row's first line in the list's description text, or NONE, and its number of lines (one a
 	value, or one for the whole row) */
 	short help, help_length;
@@ -1805,6 +1808,11 @@ static void *widget_build(long widget_index)
 				SET_FLAG(children[count].flags, _child_widget_use_custom_controller_index_bit, TRUE);
 				children[count].custom_controller_index = (short)(entry->controller[0] - '1');
 			}
+			/* (the conditions the row waits on: the reader took only the words menu_live_rows.h has) */
+			if (entry->shown_when)
+				children[count].flags |= (long)menu_shown_when_flag(entry->shown_when);
+			if (entry->disabled_when)
+				children[count].flags |= (long)menu_disabled_when_flag(entry->disabled_when);
 			count++;
 		}
 		if (children && source->row_pitch)
@@ -2408,6 +2416,13 @@ struct patch_work
 	/* each row's tag in the map (a replaced row's too), NONE for one added */
 	long map_tags[PATCH_MAXIMUM_ROWS];
 	short descriptions[PATCH_MAXIMUM_ROWS];
+	/* the name of the row of this patch (removed again) whose description a row shows while it is disabled
+	(alternate=), NULL for a row with none */
+	char const *alternate_names[PATCH_MAXIMUM_ROWS];
+	/* the rows this patch removed, with the descriptions they had: what alternate= names */
+	char const *removed_names[PATCH_MAXIMUM_ROWS];
+	short removed_descriptions[PATCH_MAXIMUM_ROWS];
+	long removed_count;
 	/* each row's first help line in the description text: a map row's where the map put it (its
 	spinner's own strings follow those of the rows before it in the map's order), an added row's
 	after the map's own lines, NONE for a row with none */
@@ -2752,6 +2767,22 @@ static long patch_help_pieces(struct patch_work const *work)
 	return pieces;
 }
 
+/* the description a row shows while it is disabled (alternate=): the one the removed row of that name had; NONE for
+a row that names none, and for a name this patch did not remove (which fails the patch: patch_apply) */
+static short patch_alternate_description(struct patch_work const *work, long row)
+{
+	long removed;
+
+	if (!work->alternate_names[row])
+		return NONE;
+	for (removed = 0; removed < work->removed_count; removed++)
+	{
+		if (work->removed_names[removed] && !strcmp(work->removed_names[removed], work->alternate_names[row]))
+			return work->removed_descriptions[removed];
+	}
+	return NONE;
+}
+
 static boolean patch_row_add(struct patch_work *work, struct halo_menu_patch_row const *source)
 {
 	char const *anchor_name = source->after ? source->after : source->before;
@@ -2835,6 +2866,10 @@ static boolean patch_row_add(struct patch_work *work, struct halo_menu_patch_row
 	}
 	/* (as the row it is put by, at its place) */
 	reference = work->rows[anchor >= 0 ? anchor : at];
+	/* (the conditions of the row it is put by, menu_live_rows.h, are not this row's) */
+	reference.flags &= ~(long)(MENU_SHOWN_MASK | MENU_DISABLED_MASK);
+	if (source->disabled_when)
+		reference.flags |= (long)menu_disabled_when_flag(source->disabled_when);
 	if (source->widget)
 		reference_set(&reference.widget_tag, UI_WIDGET_DEFINITION_TAG, widget_tag);
 	else
@@ -2853,6 +2888,7 @@ static boolean patch_row_add(struct patch_work *work, struct halo_menu_patch_row
 		work->names[row] = work->names[row - 1];
 		work->map_tags[row] = work->map_tags[row - 1];
 		work->descriptions[row] = work->descriptions[row - 1];
+		work->alternate_names[row] = work->alternate_names[row - 1];
 		work->help_lines[row] = work->help_lines[row - 1];
 		work->help_lengths[row] = work->help_lengths[row - 1];
 	}
@@ -2863,6 +2899,7 @@ static boolean patch_row_add(struct patch_work *work, struct halo_menu_patch_row
 	work->names[at] = source->name;
 	work->map_tags[at] = NONE;
 	work->descriptions[at] = description;
+	work->alternate_names[at] = source->alternate;
 	work->count++;
 	return TRUE;
 }
@@ -2910,6 +2947,11 @@ static boolean patch_row_remove(struct patch_work *work, struct halo_menu_patch_
 	if (pitch <= 0)
 		return patch_fail(work, source->file, source->line, "the rows are not one below another at", source->child);
 	y = patch_row_y(work, removed);
+	if (work->removed_count < PATCH_MAXIMUM_ROWS)
+	{
+		work->removed_names[work->removed_count] = work->names[removed];
+		work->removed_descriptions[work->removed_count++] = work->descriptions[removed];
+	}
 	for (row = removed; row + 1 < work->count; row++)
 	{
 		work->rows[row] = work->rows[row + 1];
@@ -2917,12 +2959,25 @@ static boolean patch_row_remove(struct patch_work *work, struct halo_menu_patch_
 		work->names[row] = work->names[row + 1];
 		work->map_tags[row] = work->map_tags[row + 1];
 		work->descriptions[row] = work->descriptions[row + 1];
+		work->alternate_names[row] = work->alternate_names[row + 1];
 		work->help_lines[row] = work->help_lines[row + 1];
 		work->help_lengths[row] = work->help_lengths[row + 1];
 		work->rows[row].vertical_offset = (short)(work->rows[row].vertical_offset - pitch);
 	}
 	work->count--;
 	patch_screen_move(work, y, FALSE, (short)-pitch);
+	return TRUE;
+}
+
+/* a row the map has is disabled while a condition holds (<disable child= when= alternate=>) */
+static boolean patch_row_disable(struct patch_work *work, struct halo_menu_patch_row const *source)
+{
+	long row = patch_row_find(work, source->child);
+
+	if (row == NONE)
+		return patch_fail(work, source->file, source->line, "the list has no row", source->child);
+	work->rows[row].flags |= (long)menu_disabled_when_flag(source->disabled_when);
+	work->alternate_names[row] = source->alternate;
 	return TRUE;
 }
 
@@ -3437,6 +3492,7 @@ static void patch_apply(struct cache_file_tag_instance *instances, struct halo_m
 		struct halo_menu_patch_row const *source = &menus->patch_rows[row];
 		boolean done = source->kind == HALO_MENU_PATCH_ROW ? patch_row_add(work, source) :
 			source->kind == HALO_MENU_PATCH_REMOVE ? patch_row_remove(work, source) :
+			source->kind == HALO_MENU_PATCH_DISABLE ? patch_row_disable(work, source) :
 			patch_row_replace(work, source);
 
 		if (!done)
@@ -3464,6 +3520,18 @@ static void patch_apply(struct cache_file_tag_instance *instances, struct halo_m
 		if (host_development_hooks())
 			match_vhalt("menu_tags.c", __LINE__, patch->list);
 		goto done;
+	}
+	/* (a row that names an alternate this patch never removed would show another row's panel) */
+	for (row = 0; row < work->count; row++)
+	{
+		if (work->alternate_names[row] && patch_alternate_description(work, row) == NONE)
+		{
+			patch_fail(work, patch->file, patch->line, "alternate names a row this patch did not remove:",
+				work->alternate_names[row]);
+			if (host_development_hooks())
+				match_vhalt("menu_tags.c", __LINE__, patch->list);
+			goto done;
+		}
 	}
 	/* written: the rows' tags first, which the list names */
 	if ((work->added_count && !patch_panel_write(work)) || (work->help_count && !patch_help_write(work)))
@@ -3517,6 +3585,7 @@ static void patch_apply(struct cache_file_tag_instance *instances, struct halo_m
 		index->list_tag = work->list_tag;
 		index->row_tag = work->rows[row].widget_tag.index;
 		index->description = work->descriptions[row];
+		index->alternate = patch_alternate_description(work, row);
 		index->help = work->help_lines[row];
 		index->help_length = work->help_lengths[row];
 	}
@@ -3536,7 +3605,8 @@ static long patch_tag_count(struct halo_menus const *menus)
 	long row, count = 0;
 
 	for (row = 0; row < menus->patch_row_count; row++)
-		count += menus->patch_rows[row].kind == HALO_MENU_PATCH_REMOVE || menus->patch_rows[row].widget ? 0 : 2;
+		count += menus->patch_rows[row].kind == HALO_MENU_PATCH_REMOVE ||
+			menus->patch_rows[row].kind == HALO_MENU_PATCH_DISABLE || menus->patch_rows[row].widget ? 0 : 2;
 	return count;
 }
 
@@ -4311,25 +4381,20 @@ boolean pc_menu_patch_row_help(
 	return patched;
 }
 
-/* the number after the highest description number a row of the list has (the
-panel the patches add last, after the rows that survive); NONE when no row has one */
-short pc_menu_patch_list_last_description(
+/* the description a row of a list a patch changed shows while it is disabled (alternate=), NONE: it has none, and
+keeps its own */
+short pc_menu_patch_row_alternate_description(
 	long list_tag,
-	long const *row_tags,
-	long row_count)
+	long row_tag)
 {
-	short highest = NONE;
 	long index;
 
-	for (index = 0; index < row_count; index++)
+	for (index = 0; menu_tags.loaded && list_tag != NONE && row_tag != NONE && index < menu_tags.patch_index_count; index++)
 	{
-		short description = NONE;
-
-		if (pc_menu_patch_list_index(list_tag, row_tags[index], &description) &&
-			description != NONE && description > highest)
-			highest = description;
+		if (menu_tags.patch_indices[index].list_tag == list_tag && menu_tags.patch_indices[index].row_tag == row_tag)
+			return menu_tags.patch_indices[index].alternate;
 	}
-	return highest == NONE ? NONE : highest + 1;
+	return NONE;
 }
 
 boolean pc_menu_tag(

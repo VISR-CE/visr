@@ -23,6 +23,7 @@ high-res HUD's are (hud_hires.c).
 #include "hud_hires.h"
 #include "menu_files.h"
 #include "menu_platform.h"
+#include "menu_live_rows.h"
 #include "platform.h"
 #include "port_config.h"
 #include "xgpu.h"
@@ -844,7 +845,7 @@ static void read_string(struct reader *reader, const XML_Char **attributes, long
 }
 
 static void child_add(struct reader *reader, long parent, long nested, const char *widget, long x, long y,
-	const char *controller)
+	const char *controller, const char *shown_when, const char *disabled_when)
 {
 	struct halo_menus *menus = &reader->menus;
 	struct halo_menu_child child;
@@ -856,6 +857,8 @@ static void child_add(struct reader *reader, long parent, long nested, const cha
 	child.x = x;
 	child.y = y;
 	child.controller = controller;
+	child.shown_when = shown_when;
+	child.disabled_when = disabled_when;
 	child.next = HALO_MENU_NONE;
 	child.file = reader->file;
 	child.line = current_line(reader);
@@ -931,22 +934,28 @@ static void read_widget(struct reader *reader, const XML_Char **attributes, long
 	if (!grow_last(reader, &reader->last_replace, index))
 		return;
 	if (parent != HALO_MENU_NONE)
-		child_add(reader, parent, index, NULL, widget.x, widget.y, child_controller);
+		child_add(reader, parent, index, NULL, widget.x, widget.y, child_controller, NULL, NULL);
 }
 
 static void read_child(struct reader *reader, const XML_Char **attributes, long owner)
 {
-	const char *widget = NULL, *controller = NULL;
+	const char *widget = NULL, *controller = NULL, *shown_when = NULL, *disabled_when = NULL;
 	long x = 0, y = 0;
 	struct attribute table[] =
 	{
 		{ "widget", &widget }, { "controller", &controller }, { "x", NULL, &x }, { "y", NULL, &y },
+		{ "shown_when", &shown_when }, { "disabled_when", &disabled_when },
 	};
 
 	read_attributes(reader, "child", attributes, table, sizeof(table) / sizeof(*table));
 	if (!reader->failed && !widget)
 		reader_error(reader, "a <child> needs a widget");
-	child_add(reader, owner, HALO_MENU_NONE, widget, x, y, controller);
+	/* (a word that is none of the table's fails the reading: a typo would leave the row always shown, or never gray) */
+	if (!reader->failed && shown_when && !menu_shown_when_flag(shown_when))
+		reader_error(reader, "shown_when=\"%s\" is not " MENU_SHOWN_WORDS, shown_when);
+	if (!reader->failed && disabled_when && !menu_disabled_when_flag(disabled_when))
+		reader_error(reader, "disabled_when=\"%s\" is not " MENU_DISABLED_WORDS, disabled_when);
+	child_add(reader, owner, HALO_MENU_NONE, widget, x, y, controller, shown_when, disabled_when);
 }
 
 static void read_handler(struct reader *reader, const XML_Char **attributes, long owner)
@@ -1338,6 +1347,7 @@ static void read_patch_row(struct reader *reader, const char *element, const XML
 		{ "name", &row.name }, { "text", &row.text }, { "run", &row.run }, { "open", &row.open },
 		{ "created", &row.created }, { "description", &row.description }, { "picture", &row.picture },
 		{ "pitch", NULL, &row.pitch, &row.has_pitch }, { "widget", &row.widget }, { "help", &row.help }, { "bitmap", &row.bitmap },
+		{ "disabled_when", &row.disabled_when }, { "when", &row.disabled_when }, { "alternate", &row.alternate },
 	};
 
 	memset(&row, 0, sizeof(row));
@@ -1355,7 +1365,26 @@ static void read_patch_row(struct reader *reader, const char *element, const XML
 	row.text = localize(text_id, row.text);
 	row.description = localize(description_id, row.description);
 	row.help = localize_list(help_ids, row.help);
-	if (kind == HALO_MENU_PATCH_ROW && (!row.after == !row.before || row.child))
+	if (kind == HALO_MENU_PATCH_DISABLE)
+	{
+		if (!row.child || !row.disabled_when || row.after || row.before || row.model || row.name || row.text || row.run ||
+			row.open || row.created || row.description || row.picture || row.widget || row.bitmap || row.help ||
+			row.has_pitch)
+			reader_error(reader, "a <disable> has only child, when and alternate");
+		else if (!menu_disabled_when_flag(row.disabled_when))
+			reader_error(reader, "when=\"%s\" is not " MENU_DISABLED_WORDS, row.disabled_when);
+		GROW(reader, menus->patch_rows, menus->patch_row_count);
+		menus->patch_rows[menus->patch_row_count++] = row;
+		menus->patches[owner].row_count++;
+		return;
+	}
+	if (row.alternate && !row.disabled_when)
+		reader_error(reader, "alternate goes with disabled_when (or a <disable>'s when)");
+	else if (row.disabled_when && (kind != HALO_MENU_PATCH_ROW || row.widget))
+		reader_error(reader, "disabled_when is for a <row> that is a copy (a row the map has takes a <disable>)");
+	else if (row.disabled_when && !menu_disabled_when_flag(row.disabled_when))
+		reader_error(reader, "disabled_when=\"%s\" is not " MENU_DISABLED_WORDS, row.disabled_when);
+	else if (kind == HALO_MENU_PATCH_ROW && (!row.after == !row.before || row.child))
 		reader_error(reader, "a <row> is put after or before a row (one of them), and has no child");
 	else if (kind != HALO_MENU_PATCH_ROW && (!row.child || row.after || row.before))
 		reader_error(reader, "a <%s> names its row as child (and no after or before)", element);
@@ -1480,10 +1509,11 @@ static void XMLCALL element_start(void *data, const XML_Char *name, const XML_Ch
 	}
 	else if (parent == _element_patch)
 	{
-		static const char *const kinds[] = { "row", "remove", "replace" };
+		/* (in the order of halo_menus.h's HALO_MENU_PATCH_ kinds) */
+		static const char *const kinds[] = { "row", "remove", "replace", "disable" };
 		long kind;
 
-		for (kind = 0; kind < 3; kind++)
+		for (kind = 0; kind < 4; kind++)
 		{
 			if (!strcmp(name, kinds[kind]))
 			{

@@ -1,8 +1,7 @@
 """The split-screen row on an iPhone with no game controller connected."""
 from pathlib import Path
-import subprocess
+import re
 
-from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,20 +23,26 @@ def test_needs_controller_only_on_a_phone_without_pads():
 
 
 def test_row_is_grayed_but_focusable_and_cannot_start():
-    assert "split_item_off(widget)" in probe_source.body_in(MENU_FUNCTIONS, "ui_widget_port_row_unavailable")
+    assert "menu_row_disabled(widget)" in probe_source.body_in(MENU_FUNCTIONS, "ui_widget_port_row_unavailable")
+    assert re.search(r"MENU_DISABLED_SPLIT_NEEDS_PAD\) && menu_split_screen_needs_controller\(\)",
+                     probe_source.body_in(MENU_FUNCTIONS, "menu_row_disabled"))
     assert "menu_split_screen_needs_controller()" in probe_source.body_in(HANDLER, "split_screen_game_initialize")
 
 
 def test_panel_explains_and_follows_controller_state_live():
     assert "Split screen on iPhone needs" in PATCHES and "controllers for extra players." in PATCHES
+    # (the map's row declares its condition and its panel; the updater asks for the panel again on every update)
+    disable = re.search(r"<disable [^>]*>", PATCHES).group(0)
+    assert 'multiplayer_type_split_item"' in disable and 'when="split_needs_controller"' in disable
+    assert 'alternate="multiplayer_type_split_need_pad"' in disable
     update = probe_source.body_in(DESCRIPTION, "multiplayer_type_menu_update_extended_description")
-    assert "multiplayer_type_split" in update and "menu_split_screen_needs_controller()" in update
+    assert "ui_widget_port_list_index(list_widget)" in update
 
 
 def test_grayed_split_row_ignores_activation_on_every_input():
     gate = probe_source.body_in(MENU_FUNCTIONS, "ui_widget_port_disabled_row_activation")
     assert "BUTTON_A" in gate and "EVENT_CUSTOM_ACTIVATION" in gate
-    assert "focused_child" in gate and "split_item_off(widget)" in gate
+    assert "focused_child" in gate and "menu_row_disabled(widget)" in gate
     ui_widget = (ROOT / "source/interface/ui_widget.c").read_text()
     dispatch = probe_source.body_in(ui_widget, "event_handler_dispatch")
     assert dispatch.index("ui_widget_port_disabled_row_activation(widget, handler->event_type)") < dispatch.index("_event_handler_run_function_bit")
@@ -53,7 +58,7 @@ def test_every_disabled_row_refuses_every_input_with_the_disc_failure_sound():
     the refusal plays the disc's flag_failure sound, the one a locked graphics row plays, from ui_widget.c."""
     ui_widget = (ROOT / "source/interface/ui_widget.c").read_text()
     gate = probe_source.body_in(MENU_FUNCTIONS, "ui_widget_port_disabled_row_activation")
-    assert "internet_item_off(widget)" in gate and "split_item_off(widget)" in gate
+    assert "menu_row_disabled(widget)" in gate
     refuse = probe_source.body_in(ui_widget, "widget_instance_port_refuse_graphics_edit")
     assert "ui_widget_port_disabled_row_activation(widget, _gamepad_analog_button_a)" in refuse
     assert "_ui_audio_feedback_flag_failure" in refuse
@@ -77,57 +82,3 @@ def test_panel_lines_fit_the_panel_without_clipping():
                 "multiplayer_type_split_need_pad"):
         for line in strings[key].split("\\\\n"):
             assert len(line) <= 31, (key, line)
-
-
-def test_disabled_row_predicate_behavior(tmp_path):
-    """The real predicate, with the setting and the controller count stubbed: the screen as the start widget with the
-    grayed row down the focus chain, the row itself, the rows that stay enabled, and the inputs that are not presses."""
-    functions = "\n".join(probe_source.function_in(MENU_FUNCTIONS, name) for name in (
-        "internet_item_off", "split_item_off", "ui_widget_port_disabled_row_activation"))
-    program = r"""
-#include <assert.h>
-#include <string.h>
-typedef int boolean;
-#define TRUE 1
-#define FALSE 0
-#define BUTTON_A 0
-#define EVENT_CUSTOM_ACTIVATION 32
-struct widget_instance { char const *name; struct widget_instance *focused_child; };
-static int online, needs_pad;
-/* fake: the probe switches the online setting per case */
-static int config_boolean(char const *key) { (void)key; return online; }
-boolean menu_split_screen_needs_controller(void) { return needs_pad; }
-""" + functions + r"""
-static struct widget_instance row(char const *name) { struct widget_instance r = { name, 0 }; return r; }
-int main(void)
-{
-    struct widget_instance screen = { "screen", 0 }, split = row("multiplayer_type_split_item"),
-        internet = row("multiplayer_type_internet"), create = row("multiplayer_type_create_interne"),
-        lan = row("multiplayer_type_join_lan"), direct = row("multiplayer_type_join_direct");
-
-    needs_pad = 1; online = 1;
-    screen.focused_child = &split;
-    assert(ui_widget_port_disabled_row_activation(&screen, BUTTON_A));
-    assert(ui_widget_port_disabled_row_activation(&screen, EVENT_CUSTOM_ACTIVATION));
-    assert(ui_widget_port_disabled_row_activation(&split, BUTTON_A));
-    assert(!ui_widget_port_disabled_row_activation(&screen, 2) && !ui_widget_port_disabled_row_activation(&screen, 12));
-    needs_pad = 0;
-    assert(!ui_widget_port_disabled_row_activation(&screen, BUTTON_A));
-    screen.focused_child = &internet;
-    assert(!ui_widget_port_disabled_row_activation(&screen, BUTTON_A));
-    online = 0;
-    assert(ui_widget_port_disabled_row_activation(&screen, BUTTON_A));
-    screen.focused_child = &create;
-    assert(ui_widget_port_disabled_row_activation(&screen, BUTTON_A));
-    screen.focused_child = &lan;
-    assert(!ui_widget_port_disabled_row_activation(&screen, BUTTON_A));
-    screen.focused_child = &direct;
-    assert(!ui_widget_port_disabled_row_activation(&screen, BUTTON_A));
-    assert(!ui_widget_port_disabled_row_activation(NULL, BUTTON_A));
-    return 0;
-}
-"""
-    source, binary = tmp_path / "predicate.c", tmp_path / "predicate"
-    source.write_text(program)
-    cc.build([source], output=binary, sanitize=True)
-    subprocess.run([str(binary)], check=True)

@@ -18,17 +18,25 @@ def test_off_state_has_its_own_panel_and_picture():
 
 
 def test_row_stays_focusable_but_cannot_be_activated():
-    helper = probe_source.function_in(MENU_FUNCTIONS, "internet_item_off", "menu_functions.c")
-    assert 'config_boolean("network.online")' in helper
-    assert "internet_item_off(widget)" in probe_source.function_in(MENU_FUNCTIONS, "multiplayer_host", "menu_functions.c")
-    assert re.search(r'"mp type set mode".{0,400}internet_item_off', MENU_FUNCTIONS, re.S)
+    """The row declares its condition (tools/test_menu_row_conditions.py runs the code over it): no function names it."""
+    row = re.search(r'<row [^>]*name="multiplayer_type_internet"[^>]*>', PATCHES).group(0)
+    assert 'disabled_when="internet_off"' in row and 'alternate="multiplayer_type_internet_off"' in row
+    disabled = probe_source.function_in(MENU_FUNCTIONS, "menu_row_disabled", "menu_functions.c")
+    assert re.search(r'MENU_DISABLED_INTERNET_OFF\) && !config_boolean\("network.online"\)', disabled)
+    assert "menu_row_disabled(widget)" in probe_source.function_in(MENU_FUNCTIONS, "multiplayer_host", "menu_functions.c")
+    assert re.search(r'"mp type set mode".{0,400}menu_row_disabled', MENU_FUNCTIONS, re.S)
     # dimmed through the draw hook, never through `disabled` (which would drop focus)
-    assert "internet_item_off(widget)" in probe_source.function_in(MENU_FUNCTIONS, "ui_widget_port_row_unavailable", "menu_functions.c")
+    assert "menu_row_disabled(widget)" in probe_source.function_in(MENU_FUNCTIONS, "ui_widget_port_row_unavailable", "menu_functions.c")
 
 
 def test_description_follows_the_online_setting_live():
-    update = DESCRIPTION[DESCRIPTION.index("static void multiplayer_type_menu_update_extended_description(\n", DESCRIPTION.index("multiplayer_type_menu_update_extended_description(") + 100):][:1500]
-    assert 'config_boolean("network.online")' in update and "index += 1" in update
+    """The panel is asked for again on every update, through the one function that knows a disabled row's alternate."""
+    update = probe_source.function_in(DESCRIPTION, "multiplayer_type_menu_update_extended_description",
+                                      "ui_widget_game_data_input_functions.c")
+    assert "ui_widget_port_list_index(list_widget)" in update
+    ui_widget = (ROOT / "source/interface/ui_widget.c").read_text()
+    assert "menu_row_disabled_description(" in probe_source.function_in(ui_widget, "ui_widget_port_row_description", "ui_widget.c")
+    assert "ui_widget_port_row_description(" in probe_source.function_in(ui_widget, "ui_widget_port_list_index", "ui_widget.c")
 
 
 def test_server_browser_no_longer_toasts_internet_off():
