@@ -28,12 +28,14 @@ check's kind (failed_check_policy.h), which changes nothing yet.
 
 /* ---------- constants */
 
+/* in the data folder, which is d:\ to the game's file calls (port/linux/include/stdio.h): a path that names the folder
+itself would have it put before it once more, and lead nowhere */
 #define FAILED_CHECK_FILE_NAME "failed_checks.jsonl"
-#define FAILED_CHECK_OLD_FILE_NAME "failed_checks.old.jsonl"
+#define FAILED_CHECK_PATH "d:\\" FAILED_CHECK_FILE_NAME
+#define FAILED_CHECK_OLD_PATH "d:\\failed_checks.old.jsonl"
 
 /* ---------- prototypes */
 
-const char *platform_data_root(void);
 #ifdef HALO_IOS
 void host_sdl_app_version(char *buffer, unsigned int size);
 void host_sdl_app_build(char *buffer, unsigned int size);
@@ -80,19 +82,16 @@ static char const *failed_check_role(void)
 large; the file is closed again before this returns, so the line is with the system when the process ends */
 static boolean failed_check_write(char const *text, int length)
 {
-	char path[512], old_path[512];
 	boolean written = FALSE;
 	FILE *file;
 
-	snprintf(path, sizeof(path), "%s/%s", platform_data_root(), FAILED_CHECK_FILE_NAME);
-	file = fopen(path, "ab");
+	file = fopen(FAILED_CHECK_PATH, "ab");
 	if (file && !fseek(file, 0, SEEK_END) && ftell(file) > FAILED_CHECK_MAXIMUM_FILE_BYTES)
 	{
 		fclose(file);
-		snprintf(old_path, sizeof(old_path), "%s/%s", platform_data_root(), FAILED_CHECK_OLD_FILE_NAME);
-		remove(old_path);
-		rename(path, old_path);
-		file = fopen(path, "ab");
+		remove(FAILED_CHECK_OLD_PATH);
+		rename(FAILED_CHECK_PATH, FAILED_CHECK_OLD_PATH);
+		file = fopen(FAILED_CHECK_PATH, "ab");
 	}
 
 	if (file)

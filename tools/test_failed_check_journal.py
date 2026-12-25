@@ -5,13 +5,14 @@ run 64, and a run with more places than the table holds still counts them.
 The real code, built as it is, against a game the probe fakes (a map, a tick, a data folder).
 """
 import json
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from probe_timeouts import PROBE_RUN_SECONDS
-from probekit import cc
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "port/linux/game"
@@ -51,7 +52,39 @@ static char last_error[512];
 
 boolean failed_check(char const *file, long line, char const *expression, char const *check);
 
-const char *platform_data_root(void) { return folder; } /* fake: the probe's own folder */
+/* fake: the game's file calls take an Xbox path and put the data folder before it, whatever it is
+(platform_translate_path in port/linux/src/xbox_files.c) */
+static const char *translated(const char *path, char *host_path, size_t size)
+{
+	char *cursor;
+
+	if (path[0] && path[1] == ':')
+		path += 2;
+	snprintf(host_path, size, "%s/%s", folder, path + strspn(path, "\\/"));
+	for (cursor = host_path; *cursor; cursor++)
+		if (*cursor == '\\')
+			*cursor = '/';
+	return host_path;
+}
+static FILE *halo_linux_fopen(const char *path, const char *mode)
+{
+	char host_path[1024];
+
+	return fopen(translated(path, host_path, sizeof(host_path)), mode);
+}
+static int halo_linux_remove(const char *path)
+{
+	char host_path[1024];
+
+	return remove(translated(path, host_path, sizeof(host_path)));
+}
+static int halo_linux_rename(const char *old_path, const char *new_path)
+{
+	char old_host_path[1024], new_host_path[1024];
+
+	return rename(translated(old_path, old_host_path, sizeof(old_host_path)),
+		translated(new_path, new_host_path, sizeof(new_host_path)));
+}
 void error(int priority, char const *format, ...) /* fake: keeps the last line for the probe to read */
 {
 	va_list arguments;
@@ -94,6 +127,10 @@ static long file_size(const char *name)
 	return size;
 }
 '''
+
+# port/linux/include/stdio.h renames the file calls of the game's code; the probe's own stay the system's
+GAME_FILE_CALLS = "".join("#define %s halo_linux_%s\n" % (name, name) for name in ("fopen", "remove", "rename"))
+OWN_FILE_CALLS = "#undef fopen\n#undef remove\n#undef rename\n"
 
 CASES = {
     # the record is whole in the file when failed_check returns, which is before the game stops
@@ -211,10 +248,10 @@ def build(work, case):
     for name, text in HEADERS.items():
         (include / name).parent.mkdir(parents=True, exist_ok=True)
         (include / name).write_text(text)
-    source = work / ("journal_%s.c" % case)
-    source.write_text('#include "cseries.h"\n%s\n#include "%s"\nint main(int argc, char **argv)\n{\n\tassert(argc == 2);'
-                      '\n\tfolder = argv[1];\n\t(void)file_size;\n\t{%s\t}\n\treturn 0;\n}\n' % (FAKES, GAME / "failed_check.c", CASES[case]))
-    return cc.build([source], output=work / ("journal_%s" % case), includes=[include, GAME], sanitize=True)
+    probe = work / ("journal_%s.c" % case)
+    probe.write_text('#include "cseries.h"\n%s\n%s\n#include "%s"\n%s\nint main(int argc, char **argv)\n{\n\tassert(argc == 2);'
+                      '\n\tfolder = argv[1];\n\t(void)file_size;\n\t{%s\t}\n\treturn 0;\n}\n' % (FAKES, GAME_FILE_CALLS, GAME / "failed_check.c", OWN_FILE_CALLS, CASES[case]))
+    return cc.build([probe], output=work / ("journal_%s" % case), includes=[include, GAME], sanitize=True)
 
 
 def run(tmp_path, case):
@@ -281,3 +318,14 @@ def test_the_longest_record_is_one_whole_line(tmp_path):
     assert text.count("\n") == 1
     record = json.loads(text)
     assert record["check"] == record["expression"] == "\x01" * 300 and len(record["calls"]) == 16 and record["tick"] == -2147483647
+
+
+def test_no_game_code_gives_its_file_calls_the_data_folder():
+    """the class of fault: a path built from platform_data_root() and handed to a file call that puts that folder before
+    it again. The game's own code names its files d:\\name; no file of it needs both"""
+    call = re.compile(r"\b(?:fopen|freopen|remove|rename|CreateFileA)\s*\(")
+    both = [path.relative_to(ROOT).as_posix() for folder in ("port/linux/game", "source")
+            for path in sorted((ROOT / folder).rglob("*.c"))
+            for code in [source.mask(path.read_text(errors="replace"))]
+            if re.search(r"\bplatform_data_root\s*\(\s*\)", code) and call.search(code)]
+    assert both == []
