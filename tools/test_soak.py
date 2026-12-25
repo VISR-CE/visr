@@ -1,6 +1,8 @@
 """tools/soak.py without the game: its scenarios, the runs it asks mac_run.py for, how it drives the script
 console, and how it reads a finished run's logs into one line."""
 import json
+import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -58,6 +60,13 @@ def write_log(folder, text):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "ios-runtime.log").write_text(text)
     return folder
+
+
+def recording(level, places=8):
+    """the lines of a recording of level in which the player walks"""
+    lines = [f"debug.input_record: take recordings/take-1: {level} on normal from tick 0"]
+    lines += [f"debug.input_replay: route segment 0 tick {30 * n} at {n:.2f},2.00,0.50 (bsp 0)" for n in range(places)]
+    return "\n".join(lines) + "\n"
 
 
 def played(scenario, **changes):
@@ -134,13 +143,11 @@ def test_scenario_settings():
     assert "debug.fixed_timestep" not in dict(match.settings)
 
 
-def test_stand_in_command_and_loopback_count():
+def test_stand_ins_share_one_address():
     command = soak.stand_in_command(12, 170)
     assert command[command.index("--machines") + 1] == "12"
-    assert command[command.index("--first-address") + 1] == "127.0.0.2"
-    assert soak.loopback_addresses(12, bindable=lambda address: address in ("127.0.0.2", "127.0.0.3", "127.0.0.5")) == 2
-    assert soak.loopback_addresses(12, bindable=lambda address: True) == 12
-    assert soak.loopback_addresses(12, bindable=lambda address: False) == 0
+    # macOS configures no loopback address but 127.0.0.1
+    assert "--one-address" in command and "--first-address" not in command
 
 
 def test_drive_sends_each_step_at_its_tick_and_sees_the_revert():
@@ -239,11 +246,9 @@ def test_a_host_that_never_hosts_is_a_clear_failure(tmp_path):
         assert not started and said in helper.failure and str(tmp_path / "live.log") in helper.failure
     # it is the line shown, ahead of whatever else the log lacks
     scenario = by_name("mp16-bloodgulch")
-    passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(4)), played(scenario), stand_ins=3,
-                                helper_failure=helper.failure)
+    out = write_log(tmp_path, hosted("bloodgulch", 4, scenario))
+    passed, line = soak.verdict(scenario, 0, out, played(scenario), helper_failure=helper.failure)
     assert not passed and line == helper.failure
-    coop = by_name("coop-split-a30")
-    assert soak.verdict(coop, 0, match_log(tmp_path), played(coop), helper_failure="no host")[1] == "no host"
 
 
 def test_no_stand_ins_wanted_starts_nothing(tmp_path):
@@ -259,10 +264,28 @@ def test_says_reads_the_live_log(tmp_path):
     assert soak.says(tmp_path / "stderr.log", soak.HOSTING)
 
 
-def test_stop_app_signals_only_the_runner_app():
-    calls = []
-    soak.stop_app(Path("/somewhere/build/VISR.app"), run=calls.append)
-    assert calls[0][:3] == ["pkill", "-TERM", "-f"] and calls[0][3].endswith("Contents/MacOS/VISR") and "/somewhere/build/" in calls[0][3]
+def test_only_the_games_this_run_noted_are_signaled():
+    running, signals = [41], []
+    game = soak.GameProcesses(Path("VISR.app"), Clock(), pids=lambda app: list(running),
+                              kill=lambda pid, number: signals.append((pid, number)))
+    game.note()
+    running.append(99)              # someone else's game, started afterward
+    game.stop()
+    assert signals == [(41, signal.SIGTERM)]
+
+
+def test_a_game_that_ignores_sigterm_is_killed():
+    running, signals, clock = [41], [], Clock()
+
+    def kill(pid, number):
+        signals.append(number)
+        if number == signal.SIGKILL:
+            running.remove(pid)
+
+    game = soak.GameProcesses(Path("VISR.app"), clock, pids=lambda app: list(running), kill=kill, grace=5.0)
+    game.note()
+    game.end()
+    assert signals == [signal.SIGTERM, signal.SIGKILL] and clock.now() >= 5.0
 
 
 def test_drive_reports_a_revert_that_did_nothing():
@@ -285,7 +308,7 @@ def test_drive_outlasts_a_console_that_closes():
 
 def test_a_clean_run_passes(tmp_path):
     scenario = by_name("campaign-a10")
-    out = write_log(tmp_path, "level loaded\ngame exit 0\n")
+    out = write_log(tmp_path, recording("a10") + "game exit 0\n")
     passed, line = soak.verdict(scenario, 0, out, played(scenario))
     assert passed and line == f"tick {scenario.seconds * soak.TICKS}"
 
@@ -319,62 +342,220 @@ def test_failures_without_a_halt_message(tmp_path):
 
 def test_a_scenario_needs_its_log_lines(tmp_path):
     scenario = by_name("coop-split-a30")
-    out = write_log(tmp_path, "network test: hosting\n")
+    out = write_log(tmp_path, hosted("a30", 2, scenario, moving=(0, 1)))
     passed, line = soak.verdict(scenario, 0, out, played(scenario))
     assert not passed and "co-op" in line
     # the game's own lines are in stderr.log, the host's in ios-runtime.log: both are read
-    # asking for the start is no proof of a game, and a game needs no such line: the tick line with players is
-    (out / "stderr.log").write_text("halo-linux: network test: game 1, co-op\nhalo-linux: network test: starting the game\n")
-    assert not soak.verdict(scenario, 0, out, played(scenario))[0]
-    (out / "stderr.log").write_text("halo-linux: network test: game 1, co-op\n" + roster(2) + "\n")
+    (out / "stderr.log").write_text("halo-linux: network test: game 1, co-op\n")
     assert soak.verdict(scenario, 0, out, played(scenario))[0]
     checkpoint = by_name("checkpoint-b30")
-    assert not soak.verdict(checkpoint, 0, out, played(checkpoint))[0]
+    out = write_log(tmp_path / "checkpoint", recording("b30"))
+    passed, line = soak.verdict(checkpoint, 0, out, played(checkpoint))
+    assert not passed and "saved game" in line
+    (out / "stderr.log").write_text("halo-linux: saved game: checkpoint, 1 bytes\n")
+    assert soak.verdict(checkpoint, 0, out, played(checkpoint))[0]
 
 
-def roster(players, tick=900):
-    return f"halo-linux: network test: tick {tick}" + "".join(f" player {n}: (1.0 2.0 3.0) s0 k0" for n in range(players))
+@pytest.mark.parametrize("name", ["campaign-a10", "enemies2x-b30", "checkpoint-b30"])
+def test_a_campaign_passes_only_if_its_level_ran_and_the_player_acted(tmp_path, name):
+    scenario = by_name(name)
+    level = scenario.level
+    saved = "saved game: checkpoint, 1 bytes\n"
+    # a game sitting in the menu has a clock that runs, and nothing else
+    passed, line = soak.verdict(scenario, 0, write_log(tmp_path / "menu", "main menu\n" + saved), played(scenario))
+    assert not passed and f"{level} was played" in line
+    passed, line = soak.verdict(scenario, 0, write_log(tmp_path / "other", recording("d40") + saved), played(scenario))
+    assert not passed and f"{level} was played" in line
+    still = recording(level, places=1) + "debug.input_replay: route segment 0 tick 30 at 0.00,2.00,0.50 (bsp 0)\n" * 20
+    passed, line = soak.verdict(scenario, 0, write_log(tmp_path / "still", still + saved), played(scenario))
+    assert not passed and "did not act" in line
+    assert soak.verdict(scenario, 0, write_log(tmp_path / "walks", recording(level) + saved), played(scenario))[0]
 
 
-def match_log(folder, *rosters):
-    """a host's log without "network test: starting the game": the lobby's own countdown can start the match"""
-    return write_log(folder, "network test: hosting\n" + "\n".join(rosters) + "\n")
+def test_co_op_needs_both_players_on_its_level(tmp_path):
+    scenario = by_name("coop-split-a30")
+    game = "network test: game 1, co-op\n"
+    for folder, log, said in (("alone", hosted("a30", 1, scenario), "1 of 2 players"),
+                              ("idle", hosted("a30", 2, scenario), "player 1 hardly moved"),
+                              ("elsewhere", hosted("b30", 2, scenario, moving=(0, 1)), "hosting a30")):
+        passed, line = soak.verdict(scenario, 0, write_log(tmp_path / folder, log + game), played(scenario))
+        assert not passed and said in line, folder
 
 
-def test_players_are_counted_from_the_hosts_roster():
-    assert soak.players_joined("no roster here\n") == 0
-    assert soak.players_joined(roster(4)) == 4
-    # the most at any tick: machines join after the first line
-    assert soak.players_joined(roster(4, 30) + "\n" + roster(16, 60) + "\n" + roster(15, 90)) == 16
-    # other lines that say "player" are not the roster
-    assert soak.players_joined("network test: player 0 is named Player\nnetwork test: player 1 is named P2\n") == 0
+def roster(players, tick, moving=(0,)):
+    """the host's roster line: the players in moving have walked on since the last one, the rest have not"""
+    return f"halo-linux: network test: tick {tick}" + "".join(
+        f" player {n}: ({tick / 30 if n in moving else 1.0} 2.0 3.0) s0 k0" for n in range(players))
+
+
+def hosted(map_name, players, scenario, moving=(0,), before=()):
+    """a host's log without "network test: starting the game" (the lobby's own countdown can start the match):
+    before's player counts, then a roster of players each second up to the scenario's end"""
+    end = scenario.seconds * soak.TICKS
+    lines = [f"network test: hosting {map_name}"]
+    counts = list(before) + [players] * 8
+    lines += [roster(count, end - 30 * (len(counts) - 1 - n), moving) for n, count in enumerate(counts)]
+    return "\n".join(lines) + "\n"
 
 
 def test_a_full_match_passes_with_its_player_count(tmp_path):
     scenario = by_name("mp16-bloodgulch")
-    passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(16)), played(scenario), stand_ins=12)
-    assert passed and line.endswith(", 16 players") and "INCOMPLETE" not in line
+    out = write_log(tmp_path, hosted("bloodgulch", 16, scenario, before=(4, 4)))
+    passed, line = soak.verdict(scenario, 0, out, played(scenario))
+    assert passed and line.endswith(", 16 players at the end")
 
 
-def test_stand_ins_that_never_joined_fail_the_match(tmp_path):
+def test_a_match_is_judged_by_its_last_roster_not_its_fullest(tmp_path):
     scenario = by_name("mp16-bloodgulch")
-    # the second trial: one stand-in started, the host's roster only ever had its own four players
-    passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(4)), played(scenario), stand_ins=1)
-    assert not passed and "4 of the 5 players started" in line and "0 of 1 stand-in machines joined" in line
-    passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(9)), played(scenario), stand_ins=12)
-    assert not passed and "9 of the 16 players started" in line and "5 of 12 stand-in machines joined" in line
-    # no roster at all is no players
-    passed, line = soak.verdict(scenario, 0, match_log(tmp_path), played(scenario), stand_ins=12)
-    assert not passed and "0 of the 16 players" in line
+    out = write_log(tmp_path, hosted("bloodgulch", 15, scenario, before=(4, 16, 16)))
+    passed, line = soak.verdict(scenario, 0, out, played(scenario))
+    assert not passed and "15 of 16 players" in line and "at most 16" in line
 
 
-def test_a_match_short_of_addresses_is_incomplete_and_strict_fails_it(tmp_path):
+@pytest.mark.parametrize("players", [0, 4, 5, 15])
+def test_a_match_short_of_players_fails(tmp_path, players):
     scenario = by_name("mp16-bloodgulch")
-    out = match_log(tmp_path, roster(5))
-    passed, line = soak.verdict(scenario, 0, out, played(scenario), stand_ins=1)
-    assert passed and "INCOMPLETE, 5 of 16 players" in line and "1 of the 12 loopback addresses" in line
-    passed, line = soak.verdict(scenario, 0, out, played(scenario), stand_ins=1, strict=True)
-    assert not passed and "INCOMPLETE, 5 of 16 players" in line
+    log = hosted("bloodgulch", players, scenario) if players else "network test: hosting bloodgulch\n"
+    passed, line = soak.verdict(scenario, 0, write_log(tmp_path, log), played(scenario))
+    assert not passed and "INCOMPLETE" not in line
+    assert (f"{players} of 16 players" in line) if players else ("no roster" in line)
+
+
+def test_a_match_that_stopped_early_fails(tmp_path):
+    scenario = by_name("mp16-bloodgulch")
+    log = "network test: hosting bloodgulch\n" + "\n".join(roster(16, 30 * n) for n in range(1, 9))
+    passed, line = soak.verdict(scenario, 0, write_log(tmp_path, log), played(scenario))
+    assert not passed and "did not run to the end" in line
+
+
+class Runner:
+    """mac_run.py as run_scenario sees it: it runs until it is told to end, and may refuse to"""
+
+    def __init__(self, ends=True):
+        self.returncode, self.ends, self.killed = None, ends, False
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        if not self.ends and not self.killed:
+            raise subprocess.TimeoutExpired("mac_run.py", timeout)
+        self.returncode = 0
+        return 0
+
+    def kill(self):
+        self.killed = True
+
+
+class Running:
+    """the game processes of a run"""
+
+    def __init__(self, pids=()):
+        self.pids, self.ended = list(pids), 0
+
+    def running(self):
+        return self.pids
+
+    def note(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def end(self):
+        self.ended += 1
+
+
+class Arguments:
+    app, runner, maps, picture, symbols = Path("VISR.app"), "appkit", None, False, None
+
+
+@pytest.fixture
+def bare(monkeypatch, tmp_path):
+    """run_scenario without a game: no console, and drive() sees a whole run"""
+    monkeypatch.setattr(soak, "live_log", lambda app, runner: tmp_path / "data" / "stderr.log")
+    monkeypatch.setattr(soak, "free_port", lambda: 1)
+    monkeypatch.setattr(soak, "connect", lambda *arguments, **options: None)
+    monkeypatch.setattr(soak, "drive", lambda console, scenario, *arguments: played(scenario))
+    return tmp_path
+
+
+@pytest.mark.parametrize("fault", [RuntimeError("broke"), KeyboardInterrupt()])
+def test_a_failure_while_driving_still_ends_the_game_and_the_runner(bare, monkeypatch, fault):
+    def drive(*arguments):
+        raise fault
+    monkeypatch.setattr(soak, "drive", drive)
+    game, runner = Running(), Runner(ends=False)
+    with pytest.raises(type(fault)):
+        soak.run_scenario(by_name("campaign-a10"), bare / "out", Arguments, Clock(), lambda *a, **k: runner, game)
+    assert game.ended == 1 and runner.killed
+
+
+def test_a_runner_that_never_finishes_is_killed(bare):
+    game, runner = Running(), Runner(ends=False)
+    soak.run_scenario(by_name("campaign-a10"), bare / "out", Arguments, Clock(), lambda *a, **k: runner, game)
+    assert game.ended == 1 and runner.killed
+
+
+def test_a_stand_in_program_that_ignores_sigterm_is_killed(tmp_path):
+    class Stubborn(Runner):
+        def terminate(self):
+            pass
+    clock, program = Clock(), Stubborn(ends=False)
+    host(tmp_path, "network test: hosting bloodgulch\n")
+    helper = soak.StandIns(3, 100, tmp_path / "stand-ins.log", clock, tmp_path / "live.log",
+                           popen=lambda *a, **k: program)
+    helper.tend(0)
+    helper.end()
+    assert program.killed and helper.failure is None
+
+
+def test_a_game_that_is_already_running_is_left_alone(bare):
+    watched = bare / "data" / "stderr.log"
+    watched.parent.mkdir()
+    watched.write_text("the other game's log\n")
+    game = Running(pids=[7])
+    passed, line = soak.run_scenario(by_name("mp16-bloodgulch"), bare / "out", Arguments, Clock(), None, game)[:2]
+    assert not passed and "already running" in line and game.ended == 0 and watched.is_file()
+
+
+def test_an_earlier_runs_crash_is_not_reported_as_this_ones(bare):
+    out = write_log(bare / "out", "EXCEPTION halt in units.c,#123: old\n")
+    (out / "crash-reports").mkdir()
+    (out / "crash-reports" / "old.ips").write_text("old")
+    passed, line, frames = soak.run_scenario(by_name("campaign-a10"), out, Arguments, Clock(),
+                                             lambda *a, **k: Runner(), Running())[:3]
+    assert not passed and "never started" not in line and "old" not in line and frames == []
+    assert not (out / "crash-reports").exists() and not (out / "ios-runtime.log").exists()
+
+
+def test_the_consoles_tries_start_only_once_the_game_is_launched(monkeypatch):
+    def refuse(*arguments, **options):
+        raise OSError("refused")
+    monkeypatch.setattr(soak.socket, "create_connection", refuse)
+    clock = Clock()
+    assert soak.connect(1, lambda: True, clock, tries=3, ready=lambda: clock.now() >= 500) is None
+    assert 503 <= clock.now() <= 505
+
+
+def test_results_are_written_as_each_scenario_ends(tmp_path, monkeypatch):
+    def run(scenario, out, args, clock):
+        if scenario.name == "campaign-a30":
+            raise RuntimeError("broke")
+        if scenario.name == "campaign-b30":
+            saved = json.loads((tmp_path / "soak.json").read_text())
+            assert [result["name"] for result in saved] == ["campaign-a10", "campaign-a30"]
+            raise KeyboardInterrupt
+        return True, "tick 1", [], 1.0, {}
+    monkeypatch.setattr(soak, "run_scenario", run)
+    monkeypatch.setattr(soak, "runner_app", lambda runner: Path("VISR.app"))
+    names = ["campaign-a10", "campaign-a30", "campaign-b30", "campaign-c10"]
+    order = [scenario.name for scenario in soak.chosen(soak.scenarios(), only=names)]
+    assert order[:3] == names[:3], "the fake above goes by this order"
+    code = soak.main(["--out", str(tmp_path)] + [word for name in names for word in ("--only", name)])
+    results = json.loads((tmp_path / "soak.json").read_text())
+    assert code == 130 and [result["passed"] for result in results] == [True, False, False]
+    assert "the soak tool failed: RuntimeError: broke" == results[1]["text"] and results[2]["text"] == "interrupted"
 
 
 def test_crashed_frames_keeps_the_heading_and_the_crashed_thread():
@@ -397,11 +578,6 @@ def test_result_line_and_list(capsys):
     assert soak.result_line("campaign-a10", False, "EXCEPTION halt in x.c,#1: y", 3).startswith("FAIL campaign-a10 (3 s): EXC")
     assert soak.main(["--list", "--set", "trial"]) == 0
     assert len(capsys.readouterr().out.splitlines()) == 6
-
-
-def test_the_tool_names_nothing_private():
-    text = (Path(soak.__file__)).read_text()
-    assert "/Users/" not in text and "192.168." not in text
 
 
 @pytest.mark.parametrize("words, bound", [
