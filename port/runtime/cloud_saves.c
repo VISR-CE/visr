@@ -2124,20 +2124,41 @@ static enum cloud_status unit_upload(struct cloud_engine *engine, const struct u
 	return status;
 }
 
-/* The unit's local version as a set-aside copy; done already when a copy of those bytes exists. */
+/* A copy that is there already is set aside once more: it is the newest again, for "Use the other one" and for how many
+   are kept. That is all that is lost when it cannot be said now. */
+static enum cloud_status copy_again(struct cloud_engine *engine, const char *name)
+{
+	const struct cloud_record *held;
+	struct cloud_record copy;
+	char text[32];
+
+	record_refresh(engine, name);
+	held = record_find(engine, name);
+	if (!held)
+		return CLOUD_RETRY;
+	copy = *held;
+	snprintf(text, sizeof(text), "%lld", engine->config.now(engine->config.context));
+	meta_set(copy.meta, "copied", text);
+	if (engine->store.save(engine->store.context, &copy, NULL, 0, held->tag, copy.tag, sizeof(copy.tag)) == CLOUD_OK)
+		record_put(engine, &copy);
+	return CLOUD_OK;
+}
+
+/* The unit's local version as a set-aside copy. Whether a copy of those bytes exists is for the store to say when the
+   local files are replaced next: another device may have restored the one in this pass's list, and removed it. */
 static enum cloud_status unit_copy_local(struct cloud_engine *engine, const struct unit *unit, const char *reason)
 {
 	char name[CLOUD_RECORD_NAME_SIZE];
 	enum cloud_status status;
 
 	copy_name(unit->name, unit->hash, name, sizeof(name));
-	if (record_find(engine, name))
+	if (!engine->launch && record_find(engine, name))
 		return CLOUD_OK;
 	status = unit_save(engine, unit, name, "", reason);
-	return status == CLOUD_CHANGED ? CLOUD_OK : status;
+	return status == CLOUD_CHANGED ? copy_again(engine, name) : status;
 }
 
-/* The cloud's current record as a set-aside copy. */
+/* The cloud's current record as a set-aside copy, whatever this pass's list says of one (as above). */
 static enum cloud_status unit_copy_cloud(struct cloud_engine *engine, const struct cloud_record *record, const char *reason)
 {
 	/* (the list the record may be in moves when a record is added to it) */
@@ -2147,9 +2168,6 @@ static enum cloud_status unit_copy_cloud(struct cloud_engine *engine, const stru
 	size_t size = 0;
 	enum cloud_status status;
 
-	copy_name(current->unit, current->hash, copy.name, sizeof(copy.name));
-	if (record_find(engine, copy.name))
-		return CLOUD_OK;
 	status = engine->store.fetch(engine->store.context, current->name, &fetched, &payload, &size);
 	if (status != CLOUD_OK)
 		return status;
@@ -2175,7 +2193,7 @@ static enum cloud_status unit_copy_cloud(struct cloud_engine *engine, const stru
 	status = engine->store.save(engine->store.context, &copy, payload, size, "", copy.tag, sizeof(copy.tag));
 	free(payload);
 	if (status == CLOUD_CHANGED)
-		status = CLOUD_OK;
+		return copy_again(engine, copy.name);
 	if (status == CLOUD_OK)
 	{
 		record_put(engine, &copy);
@@ -3310,6 +3328,11 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 		if (!record_usable(record) || (!record->copy && !(record_deleted(record) && !strncmp(record->name, "slot-", 5))) ||
 			(unit_name && strcmp(record->unit, unit_name)))
 			continue;
+		/* a copy of what the unit holds now is not the other one: it was restored before, and stays, because another
+		   device may count on it at this moment */
+		current = record_find(engine, record->unit);
+		if (record->copy && current && !record_deleted(current) && !strcmp(current->hash, record->hash))
+			continue;
 		if (when > best || !found)
 		{
 			best = when;
@@ -3376,9 +3399,17 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 			status = CLOUD_FAILED;
 		else if (chosen.copy)
 		{
-			status = unit_upload(engine, &unit, current ? current->tag : "");
-			if (status == CLOUD_OK && engine->store.remove(engine->store.context, chosen.name) == CLOUD_OK)
-				record_forget(engine, chosen.name);
+			char tag[CLOUD_TAG_SIZE] = "";
+
+			/* until the bytes are up they are this device's own change on what the cloud holds, and the next pass sends
+			   them if this one cannot */
+			base_drop(engine, unit.name);
+			if (current)
+			{
+				copy_text(tag, sizeof(tag), current->tag);
+				base_set(engine, unit.name, content_of(engine, current), tag);
+			}
+			status = unit_upload(engine, &unit, tag);
 		}
 		else
 		{

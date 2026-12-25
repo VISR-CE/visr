@@ -1659,21 +1659,28 @@ static void test_use_the_other_one(void)
 	put_profile(&b, SLOT, "Chief", 3, 2, 10);
 	put_saved_game(&b, SLOT, "a50", 2, 10);
 	CHECK(launch(&b) == CLOUD_STATE_IDLE && file_variation(&b, SLOT, "blam.sav") == 1);
-	/* the notice's second button, for the profile: this device's own version is current again */
+	/* The notice's second button, for the profile: this device's own version is current again. Its copy stays, beside
+	   the one of the version it replaced, for a device that counts on it at this moment. */
 	device_restart(&b);
 	CHECK_RESTORE(b.engine, "slot-" SLOT, CLOUD_OK);
-	CHECK(file_variation(&b, SLOT, "blam.sav") == 2 && cloud_copies("slot-" SLOT) == 1);
+	CHECK(file_variation(&b, SLOT, "blam.sav") == 2 && cloud_copies("slot-" SLOT) == 2);
 	CHECK(cloud_engine_sync(b.engine, CLOUD_PASS_LAUNCH) == CLOUD_STATE_IDLE);
 	CHECK(launch(&a) == CLOUD_STATE_IDLE && file_variation(&a, SLOT, "blam.sav") == 2);
 	/* and for the saved game */
 	device_restart(&b);
 	CHECK_RESTORE(b.engine, saved_game_unit(SLOT), CLOUD_OK);
-	CHECK(file_variation(&b, SLOT, "savegame.bin") == 2 && cloud_copies(saved_game_unit(SLOT)) == 1);
+	CHECK(file_variation(&b, SLOT, "savegame.bin") == 2 && cloud_copies(saved_game_unit(SLOT)) == 2);
 	CHECK(launch(&a) == CLOUD_STATE_IDLE && file_variation(&a, SLOT, "savegame.bin") == 2);
 	/* pressed again: back to the other, nothing lost on the way */
 	device_restart(&a);
 	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK && file_variation(&a, SLOT, "blam.sav") == 1);
-	CHECK(cloud_copies("slot-" SLOT) == 1);
+	CHECK(cloud_copies("slot-" SLOT) == 2);
+	/* and again: the one just left, not the copy of what is current */
+	device_restart(&a);
+	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK && file_variation(&a, SLOT, "blam.sav") == 2);
+	device_restart(&a);
+	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK && file_variation(&a, SLOT, "blam.sav") == 1);
+	CHECK(cloud_copies("slot-" SLOT) == 2);
 	/* a restore that cannot reach the cloud changes nothing */
 	device_restart(&a);
 	fail_next(OP_FETCH, CLOUD_RETRY, 5);
@@ -2133,6 +2140,38 @@ static void test_what_cannot_be_read_waits(void)
 	device_end(&updated); device_end(&other);
 }
 
+static struct device *chooses_meanwhile;
+
+static void uses_the_other_one(void)
+{
+	device_restart(chooses_meanwhile);
+	CHECK(cloud_engine_restore_copy(chooses_meanwhile->engine, NULL) == CLOUD_OK);
+}
+
+/* The class of bug: a set-aside copy counted on because this pass's list has it. "Use the other one" on another device
+   makes that copy the current save and removes it, after the list was read; the save then replaced needs a copy again. */
+static void test_a_copy_that_goes_meanwhile(void)
+{
+	struct device a, b;
+	int before;
+
+	two_in_step(&a, &b);
+	put_profile(&a, SLOT, "Chief", 4, 2, 60);
+	put_profile(&b, SLOT, "Chief", 3, 3, 60);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE);
+	before = cloud_copies("slot-" SLOT);
+	CHECK(before == 1 && notices(&b, NULL) == 1);
+	put_profile(&a, SLOT, "Chief", 6, 4, 30);
+	device_restart(&a);
+	chooses_meanwhile = &b;
+	cloud.before_save = uses_the_other_one;
+	CHECK(cloud_engine_sync(a.engine, CLOUD_PASS_LAUNCH) == CLOUD_STATE_IDLE);
+	/* the save b chose is replaced by a's, which is further along: it is a copy again, beside the one b set aside */
+	CHECK(file_variation(&b, SLOT, "blam.sav") == 3 && file_variation(&a, SLOT, "blam.sav") == 4);
+	CHECK(cloud_copies("slot-" SLOT) == before + 1);
+	device_end(&a); device_end(&b);
+}
+
 static void test_files_must_be_still(void)
 {
 	struct device a;
@@ -2517,6 +2556,7 @@ int main(int argc, char **argv)
 		{ "an older build uploads the writer's files", test_an_older_build_uploads_the_writers_files },
 		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
+		{ "a copy that goes meanwhile", test_a_copy_that_goes_meanwhile },
 		{ "what cannot be read waits", test_what_cannot_be_read_waits },
 		{ "the app ends in a download", test_the_app_ends_in_a_download },
 		{ "no download without the state file", test_no_download_without_the_state_file },
