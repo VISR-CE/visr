@@ -497,8 +497,8 @@ def test_every_script_unit_function_is_called():
     """A function a script reaches with a unit or a vehicle is in the table (or named as left out): the names come
     from the script library's own table of evaluators."""
     library = probe_source.read("source/hs/hs.c")
-    reached = set(re.findall(r"^HS_EVALUATE_\w+\(\w+_evaluate,[^\n]*?\b((?:units?|vehicle)_\w+)\(?", library, re.MULTILINE))
-    reached = {name for name in reached if not name.endswith("_evaluate")}
+    rows = [line for line in library.splitlines() if line.startswith("HS_EVALUATE_") and "_evaluate," in line]
+    reached = {name for line in rows for name in re.findall(r"\b(?:units?|vehicle)_\w+", line.partition(",")[2])}
     assert len(reached) > 30, sorted(reached)
     called = {name for _, name, _ in SCRIPT_CALLS} | set(NOT_CALLED)
     assert not reached - called, sorted(reached - called)
@@ -511,8 +511,7 @@ def test_a_leaping_unit_does_not_read_a_deleted_target():
     reads = [m.start() for m in re.finditer(r"\bobject_get\(\s*biped->biped\.impact_target_object_index\)", text)]
     guard = re.search(r"object_try_and_get\(\s*biped->biped\.impact_target_object_index\)", text)
     assert reads and guard and guard.start() < reads[0], "the target is read without object_try_and_get first"
-    between = text[guard.start():reads[0]]
-    assert between.count("{") == 1 and "}" not in between, "the test does not guard the read"
+    assert ";" not in text[guard.start():reads[0]], "the test does not guard the read: a statement lies between"
 
 
 def test_a_place_outside_the_level_is_not_taken():
