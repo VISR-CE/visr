@@ -152,7 +152,14 @@ static void player_ui_begin_editing_profile(long index)
 /* fakes: the players here and their profiles (NONE: none chosen), who opened SETTINGS, and where the game is */
 #define MAXIMUM_LOCAL_PLAYERS 4
 static long player_profiles[MAXIMUM_LOCAL_PLAYERS] = { 2, NONE, NONE, NONE };
-static short settings_player, player_spawn_count = 1;
+static short settings_player;
+/* fakes: what pc_menu_split_players counts. Co-op here spawns two (player_spawn_count); a split-screen network game
+spawns one and has its players in the port's count; a player being added in the lobby is lobby_join's */
+static short player_spawn_count = 1, lobby_players, port_players = 1;
+static struct { short controller; } lobby_join = { NONE };
+static short lobby_local_player_count(void) { return lobby_players; }
+static short players_port_local_player_count(void) { return port_players; }
+unsigned char pc_menu_split_players(void);
 static int at_main_menu;
 static boolean main_menu_is_active(void) { return (boolean)at_main_menu; }
 static long player_ui_get_active_player_profile_index(short local_player) { return player_profiles[local_player]; }
@@ -205,7 +212,8 @@ int main(void)
     {
         short player;
 
-        player_spawn_count = 4;
+        /* a split-screen network game: one spawned, the players are the port's */
+        port_players = 4;
         for (player = 1; player < MAXIMUM_LOCAL_PLAYERS; player++)
         {
             player_profiles[player] = 3 + player; settings_player = player;
@@ -224,9 +232,14 @@ int main(void)
         /* a player with no profile, one player here, and the main menu: player 1's, as before */
         player_profiles[2] = NONE;
         CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one);
-        player_profiles[2] = 5; player_spawn_count = 1;
+        player_profiles[2] = 5; port_players = 1;
         CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one);
-        player_spawn_count = 4; at_main_menu = 1;
+        /* each way a game has several players here: co-op, the lobby's players, one being added */
+        player_spawn_count = 2;
+        CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == 5);
+        player_spawn_count = 1; lobby_players = 2;
+        CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == 5);
+        lobby_players = 0; port_players = 2; at_main_menu = 1;
         CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one);
         at_main_menu = 0;
         /* the opening player's file cannot be read: player 1's, logged */
@@ -241,7 +254,8 @@ int main(void)
 def opened_probe(tmp_path, name='opened'):
     if not cc.available():
         pytest.skip('A C compiler is required for the settings screen probe')
-    functions = '\n'.join((source.function(MENU, 'settings_player_profile'),
+    functions = '\n'.join((source.function(MENU, 'pc_menu_split_players'),
+                           source.function(MENU, 'settings_player_profile'),
                            source.function(MENU, 'pc_menu_profile_edit_begin'),
                            *(source.function(TAGS, f) for f in ('menu_screen_is_settings', 'menu_settings_screen_opened'))))
     probe, binary = tmp_path / f'{name}.c', tmp_path / name
@@ -271,7 +285,10 @@ def test_settings_screen_negative_controls_fail(tmp_path):
                           ('return player_ui_get_active_player_profile_index(settings_player);',
                            'return player_ui_get_active_player_profile_index(0);'),
                           (' && (players == NONE || players == index))', ')'),
-                          ('main_menu_is_active() ||\n\t\tplayer_spawn_count < 2)', 'main_menu_is_active())'),
+                          ('main_menu_is_active() ||\n\t\t!pc_menu_split_players())', 'main_menu_is_active())'),
+                          # several players here counted by co-op's spawn count alone (a split-screen network game has 1)
+                          ('main_menu_is_active() ||\n\t\t!pc_menu_split_players())',
+                           'main_menu_is_active() ||\n\t\tplayer_spawn_count < 2)'),
                           ('if (player_ui_get_edit_profile_index() == players)\n\t\t\treturn TRUE;', 'return TRUE;')):
         with source.mutating(MENU, before, after):
             result = run_opened(tmp_path, 'mutant')

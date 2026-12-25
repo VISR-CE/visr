@@ -628,14 +628,17 @@ static void server_browser_initialize(struct widget_instance *screen)
 the player who paused, ui_widget.c loads it for that player). Player 1 at the main menu and wherever nothing says. */
 static short settings_player;
 
+unsigned char pc_menu_split_players(void);
+
 /* the profile the settings edit when it is not player 1's: in a game with several players on this device (split
-screen, the two displays of a folding phone), the active profile of the player who opened SETTINGS. NONE at the main
-menu, in a game of one player here, for player 1 and for a player with no profile: those take player 1's, as the
-campaign has it. */
+screen, the two displays of a folding phone), the active profile of the player who opened SETTINGS. Several players
+are counted as pc_menu_split_players counts them: player_spawn_count alone is 2 only in co-op here, and 1 in a
+split-screen network game. NONE at the main menu, in a game of one player here, for player 1 and for a player with
+no profile: those take player 1's, as the campaign has it. */
 static long settings_player_profile(void)
 {
 	if (settings_player <= 0 || settings_player >= MAXIMUM_LOCAL_PLAYERS || main_menu_is_active() ||
-		player_spawn_count < 2)
+		!pc_menu_split_players())
 		return NONE;
 	return player_ui_get_active_player_profile_index(settings_player);
 }
