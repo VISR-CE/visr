@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Simulated devices that share one iCloud, against the iCloud saves engine (port/ios/tests/cloud_saves_sim.c).
+
+    tools/cloud_saves_sim.py                         what tools/ios_test.py runs: every written scenario, a seeded run
+                                                     and a kill sweep of about 20 s each, and the mutants
+    tools/cloud_saves_sim.py sim run 1 1000          the simulator itself, with its own arguments (see its usage)
+    tools/cloud_saves_sim.py mutants [NAME...]       copies of the engine with one rule broken each: every one must be caught
+    tools/cloud_saves_sim.py sim --break NAME[,NAME] scenario all   the simulator on such a copy
+
+A failing schedule is shrunk, printed in the player's terms and saved under build/ios/cloud-saves-sim, where
+`sim replay FILE` runs it again.
+"""
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from probekit import cc
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build/ios/cloud-saves-sim"
+ENGINE = "port/runtime/cloud_saves.c"
+TESTS = "port/ios/tests"
+RELEASED = f"{TESTS}/released_cloud_saves"
+OPTIONS = {"includes": ["port/runtime"], "sanitize": True}
+FASTER = ["-O1", "-g"]
+
+# Scenarios that fail today, with the promise each breaks. A fix takes its line out.
+OPEN: dict[str, str] = {
+    "reseed": "LOST",
+    "older-reseed": "LOST",
+    "checkpoint-delete": "DELETE",
+    "older-delete": "DELETE",
+    "stuck-dismiss": "STUCK",
+    "stuck-off-on": "STUCK",
+    "cut-download": "LOST",
+}
+
+# Schedules the engine passes and a copy of it with one rule broken does not.
+# name: (what is broken, [(text of the engine, what takes its place)...], the simulator's arguments that catch it)
+RANDOM = ["run", "1", "400"]
+MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
+    "no-copy-before-cloud-wins": (
+        "a conflict the cloud wins replaces this device's version without setting it aside",
+        [('\t\tstatus = unit_copy_local(engine, unit, "conflict");', "\t\tstatus = CLOUD_OK;")], RANDOM),
+    "no-copy-before-local-wins": (
+        "a conflict this device wins replaces the cloud's version without setting it aside",
+        [('\t\t\tstatus = unit_copy_cloud(engine, &cloud, "conflict");', "\t\t\tstatus = CLOUD_OK;")], RANDOM),
+    "delete-ignores-local-changes": (
+        "a deletion elsewhere removes the local save even when it was played since",
+        [("\t\t\tif (removable && (!strcmp(unit->hash, base) || !strcmp(unit->hash, held)))", "\t\t\tif (removable)")], RANDOM),
+    "delete-ignores-cloud-changes": (
+        "a local deletion marks the cloud's record deleted even when another device changed it",
+        [("\t\t!strcmp(content_of(engine, record), engine->deletes[index].hash))", "\t\t1)")], RANDOM),
+    "download-over-local-changes": (
+        "a download replaces a local save that changed since the last sync",
+        [("\t\tif (base[0] && !strcmp(unit->hash, base))\n\t\t{\n\t\t\t/* the cloud moved on",
+          "\t\tif (base[0])\n\t\t{\n\t\t\t/* the cloud moved on")], RANDOM),
+    "one-copy-kept": (
+        "only one set-aside copy of a unit is kept",
+        [("\t\tif (newer >= CLOUD_MAX_COPIES)", "\t\tif (newer >= 1)")], RANDOM),
+    "swap-drops-current": (
+        "\"Use the other one\" replaces the cloud's current version without setting it aside",
+        [('\t\tstatus = unit_copy_cloud(engine, current, "swap");', "\t\tstatus = CLOUD_OK;")], RANDOM),
+    "writes-after-game-start": (
+        "a download is written even when the game has started",
+        [("\tif (!engine->config.local_write_begin(engine->config.context))\n\t{\n\t\tfiles_free(&files);\n\t\treturn CLOUD_RETRY;\n\t}",
+          "\t(void)engine->config.local_write_begin(engine->config.context);")], RANDOM),
+    "upload-without-the-tag": (
+        "an upload reads the record's version again first, so it replaces whatever another device saved meanwhile",
+        [("status = unit_upload(engine, unit, cloud.tag);\n\t\t\tif (status == CLOUD_CHANGED)\n"
+          "\t\t\t{\n\t\t\t\trecord_refresh(engine, unit->name);\n\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tstore_ok(engine, status, \"uploading\", unit->name);\n"
+          "\t\t\treturn;\n\t\t}\n\t\t/* both changed",
+          "record_refresh(engine, unit->name);\n\t\t\tif (record_find(engine, unit->name))\n"
+          "\t\t\t\tcloud = *record_find(engine, unit->name);\n\t\t\tstatus = unit_upload(engine, unit, cloud.tag);\n"
+          "\t\t\tstore_ok(engine, status, \"uploading\", unit->name);\n\t\t\treturn;\n\t\t}\n\t\t/* both changed")], RANDOM),
+    "writers-files-uploaded": (
+        "the save writer's moved-aside saved game is taken for part of the profile",
+        [("\t\tif (save_writer_owns_file(entry->d_name))\n\t\t\tcontinue;\n\t\tif (lstat", "\t\tif (lstat")], RANDOM),
+}
+
+
+def broken(names: list[str]) -> str:
+    """The engine's text with the named rules broken."""
+    text = (ROOT / ENGINE).read_text()
+    for name in names:
+        for old, new in MUTANTS[name][1]:
+            if text.count(old) != 1:
+                raise SystemExit(f"cloud_saves_sim.py: the mutant {name} no longer fits {ENGINE}: {old.strip()[:80]!r}")
+            text = text.replace(old, new)
+    return text
+
+
+def build(names: list[str] | tuple = ()) -> Path:
+    BUILD.mkdir(parents=True, exist_ok=True)
+    shim = [*FASTER, "-include", f"{TESTS}/cloud_saves_sim_shim.h"]
+    released, stem = BUILD / "released.o", "-".join(names) or "engine"
+    engine, program, source = BUILD / f"{stem}.o", BUILD / f"sim-{stem}", ENGINE
+    if names:
+        source = BUILD / f"{stem}.c"
+        source.write_text(broken(list(names)))
+    if not names or not released.exists():
+        cc.build([f"{RELEASED}/cloud_saves.c"], output=released, product="object", quiet=True,
+                 options=[*shim, "-include", f"{RELEASED}/names.h"], **OPTIONS)
+    cc.build([source], output=engine, product="object", options=shim, **OPTIONS,
+             **({"quiet": True} if names else {"extra_warnings": True}))
+    cc.build([f"{TESTS}/cloud_saves_sim.c", "port/runtime/save_writer.c", engine, released], output=program,
+             options=FASTER, extra_warnings=True, libs=["z"], **OPTIONS)
+    return program
+
+
+def simulate(program: Path, arguments: list[str], quiet=False) -> subprocess.CompletedProcess:
+    with tempfile.TemporaryDirectory() as folder:
+        return subprocess.run([program, *arguments, "--tmp", folder, "--out", BUILD], cwd=ROOT, text=True,
+                              stdout=subprocess.PIPE if quiet else None, stderr=subprocess.STDOUT if quiet else None)
+
+
+def mutants(names: list[str]) -> int:
+    missed = 0
+    for name in names or MUTANTS:
+        result = simulate(build([name]), MUTANTS[name][2], quiet=True)
+        found = [line for line in result.stdout.splitlines() if line.startswith("=>") and "every promise held" not in line]
+        caught = result.returncode == 1 and found
+        missed += not caught
+        print(f"mutant {name}: {found[0][3:140] if caught else 'NOT CAUGHT (exit %d)' % result.returncode}", flush=True)
+    return missed
+
+
+def test(seconds: int) -> int:
+    program, failures = build(), 0
+    result = simulate(program, ["scenario", "all"], quiet=True)
+    for line in result.stdout.splitlines():
+        if line.startswith("=> "):
+            name, _, said = line[3:].partition(": ")
+            wrong = not said.startswith(OPEN[name] + ":") if name in OPEN else said != "every promise held"
+            failures += wrong
+            print(f"scenario {name}: {said[:160]}{' (known)' if name in OPEN and not wrong else ''}{' <- WRONG' if wrong else ''}")
+    if result.returncode not in (0, 1) or "=> " not in result.stdout:
+        print(result.stdout)
+        failures += 1
+    allow = ["--allow", ",".join(sorted(set(OPEN.values())))] if OPEN else []
+    failures += simulate(program, ["run", "1", "100000", "--seconds", str(seconds), *allow]).returncode != 0
+    failures += simulate(program, ["sweep", "1", "100000", "--seconds", str(seconds), *allow]).returncode != 0
+    if OPEN:
+        print("mutants: not run, since the engine itself does not pass their schedules yet")
+    else:
+        failures += mutants([])
+    print(f"cloud_saves_sim.py: {'ok' if not failures else f'{failures} failures'}")
+    return failures
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command")
+    one = commands.add_parser("test", help="the scenarios, a seeded run, a kill sweep and the mutants (the default)")
+    one.add_argument("--seconds", type=int, default=20, help="for the seeded run, and again for the sweep")
+    commands.add_parser("mutants", help="every mutant must be caught").add_argument("names", nargs="*", metavar="NAME")
+    sim = commands.add_parser("sim", help="the simulator with its own arguments")
+    sim.add_argument("--break", dest="names", default="", metavar="NAME[,NAME]", help="rules to break first")
+    sim.add_argument("arguments", nargs=argparse.REMAINDER)
+    options = parser.parse_args()
+    if options.command == "mutants":
+        return 1 if mutants(options.names) else 0
+    if options.command == "sim":
+        return simulate(build([name for name in options.names.split(",") if name]), options.arguments).returncode
+    return 1 if test(getattr(options, "seconds", 20)) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
