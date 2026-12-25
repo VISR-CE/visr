@@ -234,7 +234,9 @@ int cloud_engine_notice(const struct cloud_engine *engine, struct cloud_notice *
 void cloud_engine_notice_done(struct cloud_engine *engine);
 
 /* ACCOUNT_CHANGED or CLOUD_DELETED: 1 to carry on with this device's saves (adding them to the
-   new account, or uploading them again), 0 to stay out (the host turns the setting off) */
+   new account, or uploading them again), 0 to stay out (the host turns the setting off). Until it is
+   called with 1 the engine stays paused, and every engine made with that state has the notice again;
+   only the first account signed in again ends ACCOUNT_CHANGED by itself. */
 void cloud_engine_answer(struct cloud_engine *engine, int carry_on);
 
 /* Before the game starts: makes a unit's newest set-aside copy (or a profile's deleted version)

@@ -30,8 +30,6 @@ FASTER = ["-O1", "-g"]
 
 # Scenarios that fail today, with the promise each breaks. A fix takes its line out.
 OPEN: dict[str, str] = {
-    "stuck-dismiss": "STUCK",
-    "stuck-off-on": "STUCK",
     "cut-download": "LOST",
 }
 

@@ -1819,6 +1819,35 @@ static void notice_simple(struct cloud_engine *engine, enum cloud_notice_kind ki
 	notice_add(engine, &notice);
 }
 
+/* A paused engine waits for an answer, so the question must be there to be answered: it is asked again at every launch,
+   however the last one ended (dismissed, answered with "off" and then turned on again, or the app ended under it). */
+static void question_ask(struct cloud_engine *engine)
+{
+	enum cloud_notice_kind kind = engine->paused == CLOUD_STATE_ACCOUNT_CHANGED ? CLOUD_NOTICE_ACCOUNT_CHANGED :
+		CLOUD_NOTICE_CLOUD_DELETED;
+	int i;
+
+	for (i = 0; i < engine->notice_count; i++)
+		if (engine->notices[i].kind == kind)
+			return;
+	if (engine->paused)
+		notice_simple(engine, kind);
+}
+
+static void question_drop(struct cloud_engine *engine)
+{
+	int i;
+
+	for (i = 0; i < engine->notice_count; i++)
+		if (engine->notices[i].kind == CLOUD_NOTICE_ACCOUNT_CHANGED || engine->notices[i].kind == CLOUD_NOTICE_CLOUD_DELETED)
+		{
+			memmove(engine->notices + i, engine->notices + i + 1, sizeof(engine->notices[0]) * (size_t)(engine->notice_count - i - 1));
+			engine->notice_count--;
+			engine->dirty = 1;
+			i--;
+		}
+}
+
 int cloud_engine_notice(const struct cloud_engine *engine, struct cloud_notice *notice)
 {
 	if (!engine->notice_count)
@@ -2926,12 +2955,17 @@ static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 
 	engine->pending = engine->quota = engine->newer = engine->failed = engine->uploaded = engine->slots_unread = 0;
 	deletes_take(engine);
-	if (engine->paused)
+	if (engine->paused == CLOUD_STATE_CLOUD_DELETED)
+	{
+		*state = CLOUD_STATE_CLOUD_DELETED;
+		return 0;
+	}
+	status = engine->store.account(engine->store.context, identifier, sizeof(identifier));
+	if (engine->paused && (status != CLOUD_OK || !identifier[0]))
 	{
 		*state = (enum cloud_state)engine->paused;
 		return 0;
 	}
-	status = engine->store.account(engine->store.context, identifier, sizeof(identifier));
 	if (status != CLOUD_OK || !identifier[0])
 	{
 		*state = status == CLOUD_NO_ACCOUNT ? CLOUD_STATE_NO_ACCOUNT : status == CLOUD_RETRY ? CLOUD_STATE_PENDING :
@@ -2947,13 +2981,25 @@ static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 	else if (strcmp(engine->account, hash))
 	{
 		/* another person's cloud: nothing moves either way until the player says so */
-		engine->paused = CLOUD_STATE_ACCOUNT_CHANGED;
-		copy_text(engine->pending_account, sizeof(engine->pending_account), hash);
-		engine->dirty = 1;
-		notice_simple(engine, CLOUD_NOTICE_ACCOUNT_CHANGED);
-		engine_log(engine, "the iCloud account is not the one these saves were synced with; waiting for the player");
+		if (!engine->paused || strcmp(engine->pending_account, hash))
+		{
+			engine->paused = CLOUD_STATE_ACCOUNT_CHANGED;
+			copy_text(engine->pending_account, sizeof(engine->pending_account), hash);
+			engine->dirty = 1;
+			question_ask(engine);
+			engine_log(engine, "the iCloud account is not the one these saves were synced with; waiting for the player");
+		}
 		*state = CLOUD_STATE_ACCOUNT_CHANGED;
 		return 0;
+	}
+	else if (engine->paused)
+	{
+		/* the account these saves belong to is signed in again: nothing is left to ask */
+		engine->paused = 0;
+		engine->pending_account[0] = 0;
+		engine->dirty = 1;
+		question_drop(engine);
+		engine_log(engine, "the iCloud account these saves were synced with is back");
 	}
 	status = engine->store.list(engine->store.context, &engine->records, &engine->record_count);
 	/* a zone that is gone although this device synced with it was deleted, by the player in the
@@ -2969,7 +3015,7 @@ static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 		}
 		engine->paused = CLOUD_STATE_CLOUD_DELETED;
 		engine->dirty = 1;
-		notice_simple(engine, CLOUD_NOTICE_CLOUD_DELETED);
+		question_ask(engine);
 		engine_log(engine, "the saves were deleted from iCloud; waiting for the player");
 		*state = CLOUD_STATE_CLOUD_DELETED;
 		return 0;
@@ -3148,17 +3194,9 @@ void cloud_engine_local_delete(struct cloud_engine *engine, const char *slot)
 
 void cloud_engine_answer(struct cloud_engine *engine, int carry_on)
 {
-	int i;
-
 	if (!engine->paused)
 		return;
-	for (i = 0; i < engine->notice_count; i++)
-		if (engine->notices[i].kind == CLOUD_NOTICE_ACCOUNT_CHANGED || engine->notices[i].kind == CLOUD_NOTICE_CLOUD_DELETED)
-		{
-			memmove(engine->notices + i, engine->notices + i + 1, sizeof(engine->notices[0]) * (size_t)(engine->notice_count - i - 1));
-			engine->notice_count--;
-			i--;
-		}
+	question_drop(engine);
 	if (carry_on)
 	{
 		bases_forget(engine);
@@ -3329,6 +3367,8 @@ struct cloud_engine *cloud_engine_create(const struct cloud_config *config, cons
 	engine->app = copy_string(config->app);
 	engine->image = copy_string(config->image);
 	state_load(engine);
+	if (engine->paused)
+		question_ask(engine);
 	engine->state = engine->paused ? (enum cloud_state)engine->paused : CLOUD_STATE_PENDING;
 	state_save(engine);
 	return engine;

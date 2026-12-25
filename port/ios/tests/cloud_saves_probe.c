@@ -1449,6 +1449,49 @@ static void test_cloud_data_deleted(void)
 	device_end(&a); device_end(&b); device_end(&c);
 }
 
+/* The class of bug: a wait for an answer to a question that is asked only once. However it went unanswered, it is asked
+   again at the next launch, and a question that settled itself is withdrawn. */
+static void test_questions_are_asked_until_answered(void)
+{
+	struct device a, b;
+	struct cloud_notice notice;
+	int deleted;
+
+	for (deleted = 0; deleted < 2; deleted++)
+	{
+		enum cloud_state state = deleted ? CLOUD_STATE_CLOUD_DELETED : CLOUD_STATE_ACCOUNT_CHANGED;
+		int kind = deleted ? CLOUD_NOTICE_CLOUD_DELETED : CLOUD_NOTICE_ACCOUNT_CHANGED;
+
+		two_in_step(&a, &b);
+		if (deleted)
+			fake_delete_zone(NULL);
+		else
+			strcpy(cloud.account, "person-two");
+		cloud.saves = 0;
+		/* dismissed; then the app ends under it; then "off", and the setting turned on again; once each time */
+		CHECK(launch(&a) == state && notices(&a, &notice) == 1 && (int)notice.kind == kind);
+		CHECK(launch(&a) == state && launch(&a) == state && notices(&a, &notice) == 1 && (int)notice.kind == kind);
+		CHECK(launch(&a) == state);
+		cloud_engine_answer(a.engine, 0);
+		CHECK(!notices(&a, NULL) && launch(&a) == state && notices(&a, &notice) == 1 && (int)notice.kind == kind && cloud.saves == 0);
+		CHECK(launch(&a) == state);
+		if (deleted)
+		{
+			cloud_engine_answer(a.engine, 1);
+			CHECK(launch(&a) == CLOUD_STATE_IDLE && !notices(&a, NULL) && cloud_saves_held() == 2);
+		}
+		else
+		{
+			/* a third account: still one question. The first one again: none, and in step as before */
+			strcpy(cloud.account, "person-three");
+			CHECK(launch(&a) == state && launch(&a) == state);
+			strcpy(cloud.account, "person-one");
+			CHECK(launch(&a) == CLOUD_STATE_IDLE && !notices(&a, NULL) && cloud.saves == 0);
+		}
+		device_end(&a); device_end(&b);
+	}
+}
+
 static void test_newer_format(void)
 {
 	struct device a, b;
@@ -2332,6 +2375,7 @@ int main(int argc, char **argv)
 		{ "storage full", test_storage_full },
 		{ "account switched", test_account_switched },
 		{ "cloud data deleted", test_cloud_data_deleted },
+		{ "questions are asked until answered", test_questions_are_asked_until_answered },
 		{ "a newer format", test_newer_format },
 		{ "a delete reaches the others", test_delete_reaches_the_others },
 		{ "a delete noted before a crash", test_delete_noted_before_a_crash },
