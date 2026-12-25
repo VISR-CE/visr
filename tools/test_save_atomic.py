@@ -468,11 +468,13 @@ def test_no_other_function_writes_a_file_itself():
 
 ASIDE_NAME = "port/runtime/include/halo_saved_game_names.h"
 # save code that may move a file aside; the updater's own ".old" is its binary swap, not a save
+# (moves a player's map file aside, not a save, and never looks for it again)
+MAP_ASIDE = "port/linux/game/map_share.c"
 ASIDE_SCAN = (SAVED_GAMES, "port/runtime", "port/linux/game", "port/linux/src/posix_files.c")
 
 
 def aside_literals(texts=None):
-    """Files outside the shared header that spell the aside suffix as a string literal (comments ignored)."""
+    """Files outside the shared header that spell a save's aside suffix as a string literal (comments ignored)."""
     texts = texts or {}
     paths = []
     for entry in ASIDE_SCAN:
@@ -481,7 +483,7 @@ def aside_literals(texts=None):
     found = []
     for path in paths:
         relative = path.relative_to(ROOT).as_posix()
-        if relative == ASIDE_NAME:
+        if relative in (ASIDE_NAME, MAP_ASIDE):
             continue
         text = texts.get(relative) or path.read_text(encoding="latin-1")
         code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.DOTALL)

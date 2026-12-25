@@ -57,6 +57,7 @@ def test_the_padded_unit_keeps_the_pad_and_grows_a_frame(tmp_path):
 def test_an_app_store_package_cannot_be_padded(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(sys, "argv", ["ios_build.py", "--guest-layout-pad", "--team", "TEAM", "--app-store-package",
                                       str(tmp_path / "package")])
+    monkeypatch.setattr(ios_build.host_toolchain, "check_build_host", lambda: None)  # the refusal comes on any host
     with pytest.raises(SystemExit):
         ios_build.main()
     assert "not for an App Store package" in capsys.readouterr().err
