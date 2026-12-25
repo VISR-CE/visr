@@ -844,6 +844,10 @@ static struct
 {
 	word port;
 	boolean shared_address;
+	/* (another machine of its address and name joined while it was heard
+	from, at this time: network_game_server_machine_was_replaced) */
+	boolean namesake_joined;
+	unsigned long namesake_time;
 	unsigned long named_time;
 } network_game_server_client_machine_ports[MAXIMUM_NETWORK_MACHINE_COUNT];
 
@@ -935,7 +939,9 @@ enum
 	NETWORK_GAME_SERVER_DATAGRAM_PORT_TIMEOUT = 2 * MILLISECONDS_PER_SECOND,
 	/* a machine playing the game that was heard from within this is there (it
 	sends its game update ten times a second and its input every tick): one of
-	its name joining is another. One that crashed takes longer to come back. */
+	its name joining is another. One that crashed takes longer to come back;
+	one that lost its connection may not, and is told by its silence from
+	then on (network_game_server_machine_was_replaced). */
 	NETWORK_GAME_SERVER_MACHINE_QUIET_TIME = 2 * MILLISECONDS_PER_SECOND,
 };
 
@@ -2125,6 +2131,35 @@ short network_game_server_last_refusal_code(
 	return network_game_server_refusal_code;
 }
 
+/* port: whether two machines tell no hardware id and joined by one name */
+static boolean network_game_server_machines_have_one_name(
+	long machine_index,
+	long other_index)
+{
+	return !network_game_server_hardware_ids[machine_index][0] && !network_game_server_hardware_ids[other_index][0] &&
+		!ustrcmp(network_game_server_join_names[machine_index], network_game_server_join_names[other_index]);
+}
+
+/* port: whether a machine that was heard from when another of its name joined
+from its address was that one's old connection after all: not heard from in
+the second half of the quiet time since. (The first half is for what was on
+its way. By its end the new one may send from the old one's port.) */
+static boolean network_game_server_machine_was_replaced(
+	struct network_game_server *server,
+	long machine_index)
+{
+	unsigned long joined_time = network_game_server_client_machine_ports[machine_index].namesake_time;
+
+	if (!network_game_server_client_machine_ports[machine_index].namesake_joined ||
+		system_milliseconds() - joined_time < NETWORK_GAME_SERVER_MACHINE_QUIET_TIME)
+	{
+		return FALSE;
+	}
+	network_game_server_client_machine_ports[machine_index].namesake_joined = FALSE;
+	return (long)(server->client_machines[machine_index].last_heard_time - joined_time) <
+		NETWORK_GAME_SERVER_MACHINE_QUIET_TIME / 2;
+}
+
 /* port: whether the machine at a slot, in the game at an address, is the one
 now joining from that address: joining again before its old connection is
 found dead, not another machine behind the same router. An internet play peer
@@ -2155,8 +2190,7 @@ static boolean network_game_server_machine_joins_again(
 	{
 		return FALSE;
 	}
-	return !ustrcmp(network_game_server_join_names[machine_index],
-		network_game_server_join_names[joining_machine_index]);
+	return network_game_server_machines_have_one_name(machine_index, joining_machine_index);
 }
 
 /* port: whether a slot has a joined client machine of this address, but the
@@ -2294,16 +2328,25 @@ boolean network_game_server_accept_client_machine_into_game(
 
 					for (other_index = 0; other_index < MAXIMUM_NETWORK_MACHINE_COUNT; other_index++)
 					{
-						if (other_index != machine_index &&
-							network_game_server_client_machine_joined_from(server, other_index, address.address.long_words[0]) &&
-							network_game_server_machine_joins_again(server, address.address.long_words[0], other_index, machine_index))
+						if (other_index == machine_index ||
+							!network_game_server_client_machine_joined_from(server, other_index, address.address.long_words[0]))
+						{
+							continue;
+						}
+						if (network_game_server_machine_joins_again(server, address.address.long_words[0], other_index, machine_index))
 						{
 							network_event("machine #%ld is machine #%ld joining again, which is dropped",
 								machine_index, other_index);
 							network_game_server_drop_client_machine(server, &server->client_machines[other_index]);
 						}
+						else if (network_game_server_machines_have_one_name(other_index, machine_index))
+						{
+							network_game_server_client_machine_ports[other_index].namesake_joined = TRUE;
+							network_game_server_client_machine_ports[other_index].namesake_time = system_milliseconds();
+						}
 					}
 				}
+				network_game_server_client_machine_ports[machine_index].namesake_joined = FALSE;
 				network_game_server_client_machine_ports[machine_index].shared_address = FALSE;
 				{
 					long other_index;
@@ -4140,7 +4183,10 @@ static boolean network_game_server_client_machine_timed_out(
 	if (network_game_server_client_machine_away(machine))
 		return FALSE;
 	if (TEST_FLAG(machine->flags, _network_client_machine_level_loaded_bit))
-		return silence > NETWORK_GAME_SERVER_CLIENT_TIMEOUT;
+	{
+		return silence > NETWORK_GAME_SERVER_CLIENT_TIMEOUT ||
+			network_game_server_machine_was_replaced(server, machine - server->client_machines);
+	}
 	/* (port: downloading the map, which it says every few seconds, before
 	its players join: port/linux/game/map_share.c) */
 	if (map_share_machine_downloading(machine->machine_index))

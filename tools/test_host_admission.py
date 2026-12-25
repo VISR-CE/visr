@@ -19,8 +19,8 @@ from probekit import cc, source as probe_source  # noqa: E402
 SERVER = "source/networking/network_server_manager.c"
 HANDLER = "source/networking/network_server_message_handler.c"
 DISTRIBUTED = "port/linux/game/network_distributed.c"
-CASES = ["two-behind-a-router", "one-each", "joins-again", "one-sided-hardware-id", "one-name", "unknown-port",
-         "port-changes", "inputs-not-taken", "foreign-first-claim", "limit", "kept-out", "input-player"]
+CASES = ["two-behind-a-router", "one-each", "joins-again", "one-sided-hardware-id", "one-name", "back-at-once",
+         "unknown-port", "port-changes", "inputs-not-taken", "foreign-first-claim", "limit", "kept-out", "input-player"]
 FUNCTIONS = [
     (DISTRIBUTED, "distributed_strip_epoch"),
     (DISTRIBUTED, "distributed_batch_next"),
@@ -29,6 +29,8 @@ FUNCTIONS = [
     (DISTRIBUTED, "network_distributed_machine_takes_stamp"),
     (SERVER, "network_game_server_set_machine_identity"),
     (SERVER, "network_game_server_client_machine_is_loaded"),
+    (SERVER, "network_game_server_machines_have_one_name"),
+    (SERVER, "network_game_server_machine_was_replaced"),
     (SERVER, "network_game_server_machine_joins_again"),
     (SERVER, "network_game_server_client_machine_joined_from"),
     (SERVER, "network_game_server_address_is_full"),
@@ -42,10 +44,12 @@ FUNCTIONS = [
 ]
 # (the line, what it is without the fix, a case that then fails)
 CONTROLS = [
+    ("ports[other_index].namesake_joined = TRUE;", "ports[other_index].namesake_joined = FALSE;", "back-at-once"),
+    ("last_heard_time - joined_time) <", "last_heard_time - joined_time) + 9999 >", "back-at-once"),
     ("			!network_game_server_client_machine_ports[index].port)", "			index < 0)", "unknown-port"),
     ("if (server->state == _network_game_server_state_ingame &&", "if (server->state == NONE &&", "one-name"),
     ("last_heard_time <\n", "last_heard_time >=\n", "one-name"),
-    ("return !ustrcmp(", "return TRUE || !ustrcmp(", "two-behind-a-router"),
+    ("		!ustrcmp(", "		99999 != ustrcmp(", "two-behind-a-router"),
     ("return !csstrcmp(hardware_id, joining_hardware_id);", "return FALSE;", "joins-again"),
     ("return count == 1 ? only_machine : NULL;", "return count >= 1 ? only_machine : NULL;", "two-behind-a-router"),
     ("ports[machine_index].port;\n}", "ports[machine_index].port * 0;\n}", "two-behind-a-router"),
@@ -63,8 +67,8 @@ CONTROLS = [
      "!distributed_message_epoch_valid(NONE, &header, epoch, size) && !epoch", "inputs-not-taken"),
     ("!network_game_server_client_machine_is_loaded(server, &server->client_machines[player_machine_index]) ||", "",
      "inputs-not-taken"),
-    ("if (hardware_id[0] || joining_hardware_id[0])", "if (hardware_id[0] && joining_hardware_id[0])",
-     "one-sided-hardware-id"),
+    ("!network_game_server_hardware_ids[machine_index][0] && !network_game_server_hardware_ids[other_index][0] &&",
+     "", "back-at-once"),
 ]
 
 
@@ -108,6 +112,8 @@ def test_no_datagram_goes_by_address_alone():
     send = "network_distributed_server_send_to_machine"
     assert probe_source.reach_contains(HANDLER, send, "network_game_server_client_machine_datagram_address(")
     assert not probe_source.reach_contains(HANDLER, send, "NETWORK_GAME_CLIENT_PORT")
+    assert probe_source.reach_contains(SERVER, "network_game_server_client_machine_timed_out",
+                                       "network_game_server_machine_was_replaced(")
     assert probe_source.reach_contains(HANDLER, "network_game_server_handle_datagram",
                                        "network_game_server_unmatched_update_heard(")
     handler = probe_source.mask(probe_source.read(HANDLER))

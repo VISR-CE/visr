@@ -405,7 +405,9 @@ the wire. A machine joining from an address the game has is one of them
 joining again, whose old connection is dropped, if it tells the same
 hardware id, or, neither telling one (Apple builds do not), joins by the
 same name when the one in the game has not been heard from for two seconds
-(two players may have one name); an internet play peer has its address to
+(two players may have one name). One that was still heard from, and is not
+in the second second after the other joined, was its old connection too, and
+goes then. An internet play peer has its address to
 itself. A router gives
 each machine's datagrams a port of their own: the port is learned from the
 players its inputs name (`network_game_server_get_datagram_machine`), from
