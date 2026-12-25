@@ -31,10 +31,11 @@ static int gamepad_type, keyboard_type;
 #define XDEVICE_PORT0_MASK 1UL
 static DWORD reported_gamepads;
 static BOOL reported_keyboard;
-static int probe_requested, physical_count;
+static int probe_requested, physical_count, test_players = 1;
 static SDL_Gamepad pads[PORT_COUNT];
+/* fake: answers the scripted player count the test sets */
+static long config_integer(const char *key) { (void)key; return test_players; }
 int mp_benchmark_probe_requested(void) { return probe_requested; }
-unsigned long mp_benchmark_probe_device_mask(unsigned long connected, int requested);
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 {
     for (int port = 0; port < PORT_COUNT; port++)
@@ -67,6 +68,13 @@ int main(void)
     physical_count = 0;
     CHECK(XGetDeviceChanges(XDEVICE_TYPE_GAMEPAD, &insertions, &removals));
     CHECK(insertions == 0 && removals == 2);
+    /* a port the script plays is plugged in, or the game never reads it */
+    test_players = 2;
+    CHECK(XGetDeviceChanges(XDEVICE_TYPE_GAMEPAD, &insertions, &removals));
+    CHECK(insertions == 2 && removals == 0);
+    test_players = 1;
+    CHECK(XGetDeviceChanges(XDEVICE_TYPE_GAMEPAD, &insertions, &removals));
+    CHECK(insertions == 0 && removals == 2);
     return failures ? 1 : 0;
 }
 '''
@@ -76,6 +84,7 @@ def test_virtual_device_report() -> None:
     if not cc.available():
         raise SkipTest("A C compiler is required for the device-mask probe")
     functions = "\n\n".join((
+        probe_source.function(SOURCE, "port_is_scripted"),
         probe_source.function(SOURCE, "connected_gamepads"),
         probe_source.function(SOURCE, "XGetDeviceChanges"),
     ))
@@ -83,7 +92,7 @@ def test_virtual_device_report() -> None:
         source = Path(temporary) / "device_mask.c"
         executable = Path(temporary) / "device_mask"
         source.write_text(HARNESS.replace("__CONNECTION_FUNCTIONS__", functions))
-        cc.build([source, ROOT / "port/linux/src/mp_benchmark_probe.c"], output=executable, extra_warnings=True,
+        cc.build([source], output=executable, extra_warnings=True,
                  options=["-O2", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
         subprocess.run([str(executable)], check=True)
 

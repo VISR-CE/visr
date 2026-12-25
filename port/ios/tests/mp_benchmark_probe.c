@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <string.h>
 
-unsigned long mp_benchmark_probe_device_mask(unsigned long connected, int requested);
 
 static int failures;
 #define CHECK(condition) do { if (!(condition)) { \
@@ -111,20 +110,11 @@ static void test_skipped_discrete_pulses(void)
 	CHECK(!pad.fire && latch.fire_requests == 1);
 }
 
-static void test_virtual_controller_connection(void)
-{
-	CHECK(mp_benchmark_probe_device_mask(1UL, 0) == 1UL);
-	CHECK(mp_benchmark_probe_device_mask(3UL, 0) == 3UL);
-	CHECK(mp_benchmark_probe_device_mask(1UL, 1) == 15UL);
-	CHECK(mp_benchmark_probe_device_mask(3UL, 1) == 15UL);
-}
-
 int main(void)
 {
 	test_view_count();
 	test_distinct_tick_input();
 	test_skipped_discrete_pulses();
-	test_virtual_controller_connection();
 	if (failures) fprintf(stderr, "mp_benchmark_probe: %d failures\n", failures);
 	return failures ? 1 : 0;
 }

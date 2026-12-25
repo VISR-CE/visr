@@ -2167,6 +2167,16 @@ VOID WINAPI XInitDevices(DWORD preallocation_type_count, PXDEVICE_PREALLOC_TYPE 
 	platform_sdl_initialize();
 }
 
+/* Whether the scripted player of debug.test_input plays this port, ahead of any gamepad: the first
+debug.network_test_players ports (split screen without a second gamepad), or all four of the private
+multiplayer probe. Such a port is reported as plugged in and read alike: the game never reads a port that
+is not plugged in. */
+static BOOL port_is_scripted(int port)
+{
+	return port < config_integer("debug.network_test_players") ||
+		(port > 0 && port < PORT_COUNT && mp_benchmark_probe_requested());
+}
+
 static DWORD connected_gamepads(void)
 {
 	SDL_Gamepad *gamepads[PORT_COUNT];
@@ -2177,11 +2187,10 @@ static DWORD connected_gamepads(void)
 	/* the first pad shares port 0 with the keyboard (port_gamepad) */
 	for (port = 1; port < PORT_COUNT; port++)
 	{
-		if (port_gamepad(gamepads, count, port))
+		if (port_is_scripted(port) || port_gamepad(gamepads, count, port))
 			mask |= 1UL << port;
 	}
-	/* The private four-player probe needs handles before the match starts. */
-	return mp_benchmark_probe_device_mask(mask, mp_benchmark_probe_requested());
+	return mask;
 }
 
 BOOL WINAPI XGetDeviceChanges(PXPP_DEVICE_TYPE device_type, PDWORD insertions, PDWORD removals)
@@ -2388,8 +2397,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		if (probe_policy == mp_benchmark_probe_ordinary_input)
 			input_replay_filter(&state->Gamepad);
 	}
-	else if (port < config_integer("debug.network_test_players") ||
-		(port > 0 && port < PORT_COUNT && mp_benchmark_probe_requested()))
+	else if (port_is_scripted(port))
 	{
 		/* (split screen without a second gamepad: the scripted player of
 		debug.test_input plays this controller too, ahead of any gamepad,

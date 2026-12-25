@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from unittest import SkipTest
 
-from probekit import cc
+from probekit import cc, source as probe_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +17,7 @@ def secondary_branch() -> str:
     start = SOURCE.index("DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)")
     end = SOURCE.index("DWORD WINAPI XInputSetState(", start)
     function = SOURCE[start:end]
-    branch = function.index('else if (port < config_integer("debug.network_test_players")')
+    branch = function.index("else if (port_is_scripted(port))")
     finish = function.index("\n\tif (memcmp(&state->Gamepad", branch)
     return function[branch:finish]
 
@@ -38,6 +38,8 @@ static int __attribute__((unused)) mp_benchmark_probe_requested(void) { return r
 static int mp_benchmark_probe_or_test_gamepad(XINPUT_GAMEPAD *pad, short port) {
     virtual_calls++; pad->value = 100 + port; return 1;
 }
+typedef int BOOL;
+__PORT_IS_SCRIPTED__
 static SDL_Gamepad *port_gamepad(SDL_Gamepad *gamepads[PORT_COUNT], int count, int port) {
     return port < count ? gamepads[port] : NULL;
 }
@@ -86,7 +88,9 @@ def test_secondary_virtual_ports_and_physical_fallback() -> None:
     with tempfile.TemporaryDirectory(prefix="mp-xinput-ports-") as temporary:
         source = Path(temporary) / "secondary_ports.c"
         executable = Path(temporary) / "secondary_ports"
-        source.write_text(HARNESS.replace("__SECONDARY_BRANCH__", secondary_branch()))
+        source.write_text(HARNESS.replace("__SECONDARY_BRANCH__", secondary_branch())
+                          .replace("__PORT_IS_SCRIPTED__", probe_source.function(
+                              "port/linux/src/xinput_sdl.c", "port_is_scripted")))
         cc.build([source], output=executable, extra_warnings=True, options=["-O2"], port_stubs=True)
         subprocess.run([str(executable)], check=True)
 
