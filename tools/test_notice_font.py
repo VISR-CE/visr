@@ -1,5 +1,6 @@
 """Catch a notice for the player drawn in the console's monospaced font: the console's notices (the refused-camera line,
-an invite, a failed connection) draw in `ui_notice_font`, the menus' own font; the console's other output keeps the terminal's font, as does a notice in a
+an invite, a failed connection) and the map download's progress line draw in `ui_notice_font`, the menus' own font; the
+console's other output keeps the terminal's font, as does a notice in a
 map without the menus' font."""
 import subprocess
 
@@ -77,3 +78,61 @@ def test_notices_draw_in_the_menus_font(tmp_path):
     cc.build([source], output=binary, relaxed=["unused-variable", "unused-function"])
     subprocess.run([str(binary)], check=True)
 
+
+MAP_SHARE = r'''
+#include <stdio.h>
+#include <string.h>
+typedef int boolean;
+typedef float real;
+#define NONE -1
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAXIMUM_CONNECTIONS 2
+enum { TERMINAL_FONT = 7, NOTICE_FONT = 9, _interface_font_terminal = 1, _map_share_text_centered = 2 };
+enum { _download_idle, _download_asking, _download_transferring };
+enum { _connection_closed, _connection_open };
+typedef union { struct { short y0, x0, y1, x1; }; short v[4]; } rectangle2d;
+typedef struct { real alpha, red, green, blue; } real_argb_color;
+struct download { int state; char const *level_name; unsigned long last_window_time, last_window_bytes, total_bytes, done_bytes; };
+struct connection { boolean used, hello_heard; int state; };
+static struct { struct download download; struct connection connections[MAXIMUM_CONNECTIONS]; } map_share_globals;
+struct font_header { short ascending_height, descending_height, leading_height; };
+static struct font_header terminal = {10, 3, 1}, notice = {20, 5, 2};
+/* fake: each font's height */
+#define font_definition_get(index) ((index) == NOTICE_FONT ? &notice : &terminal)
+static struct { struct { rectangle2d window_bounds, viewport_bounds; } camera; } render;
+static long notice_font = NOTICE_FONT;
+/* fake: the menus' font, or none in this map */
+static long ui_notice_font(void) { return notice_font; }
+static long interface_get_tag_index(short which) { (void)which; return TERMINAL_FONT; }
+static char const *tag_name_strip_path(char const *name) { return name; }
+static short map_share_name_base_length(char const *name) { return (short)strlen(name); }
+static void offset_rectangle2d(rectangle2d *r, short x, short y) { (void)r; (void)x; (void)y; }
+static long drawn_font; static short drawn_rows;
+/* fake: the font drawn in */
+static void draw_string_set_draw_mode(long font_index, short style, short justification, unsigned flags, real_argb_color const *color)
+{ (void)style; (void)justification; (void)flags; (void)color; drawn_font = font_index; }
+static void rasterizer_draw_string(rectangle2d const *bounds, void *a, void *b, long c, char const *text)
+{ (void)a; (void)b; (void)c; (void)text; drawn_rows = bounds->y1 - bounds->y0; }
+/* RENDER */
+int main(void) {
+    render.camera.window_bounds = (rectangle2d){.x0 = 0, .y0 = 0, .x1 = 640, .y1 = 480};
+    map_share_globals.download = (struct download){_download_transferring, "levels\\test\\bloodgulch", 1000, 5 << 20, 12 << 20, 6 << 20};
+    for (int case_ = 0; case_ < 2; case_++) {
+        /* 0: the menus' font, its line tall; 1: no menus' font in the map: the terminal's */
+        notice_font = case_ ? NONE : NOTICE_FONT;
+        drawn_font = NONE;
+        map_share_render();
+        if (drawn_font != (case_ ? TERMINAL_FONT : NOTICE_FONT)) return 1 + case_;
+        if (drawn_rows != (case_ ? 14 : 27)) return 3 + case_;
+    }
+    return 0;
+}
+'''
+
+
+def test_the_map_download_line_uses_the_same_font(tmp_path):
+    source = tmp_path / "map_share.c"
+    binary = tmp_path / "map_share"
+    source.write_text(MAP_SHARE.replace("/* RENDER */", probe_source.function("port/linux/game/map_share.c", "map_share_render")))
+    cc.build([source], output=binary, relaxed=["unused-variable", "unused-function"])
+    subprocess.run([str(binary)], check=True)

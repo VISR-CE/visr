@@ -3758,7 +3758,11 @@ void map_share_render(
 
 	if (download->state != _download_asking && download->state != _download_transferring)
 		return;
-	font_tag_index = interface_get_tag_index(_interface_font_terminal);
+	/* (what is told to the player outside the menus has the menus' font, ui_notice_font; the terminal's where the map
+	has none) */
+	font_tag_index = ui_notice_font();
+	if (font_tag_index == NONE)
+		font_tag_index = interface_get_tag_index(_interface_font_terminal);
 	if (font_tag_index == NONE)
 		return;
 	name = tag_name_strip_path(download->level_name);
@@ -3790,7 +3794,11 @@ void map_share_render(
 	bounds = render.camera.window_bounds;
 	offset_rectangle2d(&bounds, -render.camera.viewport_bounds.x0, -render.camera.viewport_bounds.y0);
 	bounds.y0 = 4;
-	bounds.y1 = 22;
+	{
+		struct font_header const *font = font_definition_get(font_tag_index);
+
+		bounds.y1 = (short)(bounds.y0 + font->ascending_height + font->descending_height + font->leading_height);
+	}
 	draw_string_set_draw_mode(font_tag_index, NONE, _map_share_text_centered, 0, &color);
 	rasterizer_draw_string(&bounds, NULL, NULL, 0, text);
 }
