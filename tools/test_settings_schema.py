@@ -177,11 +177,8 @@ def test_host_read_keys_are_in_the_schema():
 
 
 # How a setting's help says a change waits: until the app starts again, or until a level loads. One pattern for every
-# test of that wording. START is the wording config_launch_only is checked against today; the rest of LAUNCH joins that
-# check once the settings that say "read at launch" without being in the list are settled (a known bug, recorded
-# Dec 5, 2026: "17 settings say read at launch / restart in their help but are not in config_launch_only").
-DEFERRED_START = r'read at start'
-DEFERRED_LAUNCH = DEFERRED_START + r'|relaunch|restart to change|read (once )?at launch'
+# test of that wording.
+DEFERRED_LAUNCH = r'read at start|relaunch|restart to change|read (once )?at launch|read when the game starts'
 DEFERRED_LEVEL = r'next (level|map) load|at the next map'
 DEFERRED = f'{DEFERRED_LAUNCH}|{DEFERRED_LEVEL}'
 
@@ -192,21 +189,34 @@ def deferred_wording(item, pattern=DEFERRED):
     return found.group(0) if found else None
 
 
-def test_read_at_start_settings_are_not_live():
-    """every setting whose comment says it is read at start is in config_launch_only (x-live false), so visr_set
-    refuses it instead of reporting a change the game never reads"""
+def test_the_launch_wording_and_config_launch_only_name_the_same_settings():
+    """The class: a setting whose help says it is read at launch while visr_set reports a change the game never reads,
+    or one visr_set refuses with nothing in its help to say why. The help's wording and config_launch_only (x-live
+    false) name the same settings, both ways: a setting settled as launch-only is put in the list and says so, and one
+    the game reads while it runs is in neither."""
     settings = schema.config_settings()
-    read_at_start = {name for name, item in settings.items() if deferred_wording(item, DEFERRED_START)}
+    worded = {name for name, item in settings.items() if deferred_wording(item, DEFERRED_LAUNCH)}
     launch_only = {name for name, item in settings.items() if item.get('x-live') is False}
-    assert read_at_start
-    assert read_at_start <= launch_only, sorted(read_at_start - launch_only)
-    assert {'debug.texture_override_directory', 'debug.telnet_console'} <= launch_only
+    assert worded and launch_only
+    assert worded == launch_only, {'says so, not in the list': sorted(worded - launch_only),
+                                   'in the list, does not say so': sorted(launch_only - worded)}
 
 
-# HOT in port_profile_apply.h, in config_launch_only, and "Read at start" in its help: one of the three is wrong. The
-# contradiction is older than this test and is a known bug (recorded Dec 5, 2026 with the launch wording one above),
-# not decided here.
-LIVE_CONTRADICTED = {'display.lod_scale'}
+def profile_policy(policy):
+    """the settings port_profile_apply.h gives this policy"""
+    names = set(re.findall(r'"([a-z_]+\.[a-z_0-9]+)", ' + policy + r'\b',
+                           source.body('port/linux/src/port_profile_apply.h', 'port_profile_apply_class')))
+    assert names, policy
+    return names
+
+
+def test_a_setting_a_profile_changes_while_the_game_runs_is_not_launch_only():
+    """a device profile that arrives while the game runs changes these at once or at the next level: the game reads
+    them again, so visr_set does not refuse them"""
+    settings = schema.config_settings()
+    applied = profile_policy('PORT_PROFILE_HOT') | profile_policy('PORT_PROFILE_LEVEL')
+    refused = sorted(name for name in applied if settings[name].get('x-live') is False)
+    assert not refused, refused
 
 
 def test_live_settings_do_not_claim_a_deferred_effect():
@@ -220,15 +230,12 @@ def test_live_settings_do_not_claim_a_deferred_effect():
     table = source.region('port/linux/src/knob_cycle.h', 'knob-table')
     cycled = set(re.findall(r'"([a-z_]+\.[a-z_0-9]+)", KNOB_', table))
     assert len(cycled) == len(re.findall(r', KNOB_[A-Z]+,', table)) > 0, 'a knob row this test does not read'
-    hot = set(re.findall(r'"([a-z_]+\.[a-z_0-9]+)", PORT_PROFILE_HOT\b',
-                         source.body('port/linux/src/port_profile_apply.h', 'port_profile_apply_class')))
+    hot = profile_policy('PORT_PROFILE_HOT')
     assert 'display.render_scale' in hot
     textures = set(re.findall(r'config_boolean\("([a-z_]+\.[a-z_0-9]+)"\)',
                               source.region('port/linux/src/xbox_textures.c', 'texture-live-settings')))
     assert textures == {'display.upscaled_textures'}
-    live = (cycled | hot | textures) - LIVE_CONTRADICTED
-    assert LIVE_CONTRADICTED <= hot, 'the contradiction is settled: take the exclusion out'
-    for name in sorted(live):
+    for name in sorted(cycled | hot | textures):
         assert name in settings, name
         assert settings[name].get('x-live') is not False, name
         assert not deferred_wording(settings[name]), (name, deferred_wording(settings[name]))

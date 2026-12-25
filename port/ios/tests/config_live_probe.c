@@ -134,6 +134,7 @@ static void check_refusals(void)
 	assert(!live("display.no_such_setting", "1", note, sizeof(note)) && !strcmp(note, "no setting display.no_such_setting"));
 	assert(!live("display.hud_scale", "1.5", note, sizeof(note)) && strstr(note, "read at start"));
 	assert(!config_setting_is_live("display.hud_scale") && config_setting_is_live("display.shadow_map_size"));
+	assert(!live("debug.split_hud_margin", "0.1", note, sizeof(note)) && strstr(note, "relaunch to change it"));
 	assert(!live("display.shadow_map_size", "-7", note, sizeof(note)) && strstr(note, "outside 128 to 1024"));
 	assert(!live("display.shadow_map_size", "4096", note, sizeof(note)) && strstr(note, "outside"));
 	assert(!live("display.render_quality", "9", note, sizeof(note)) && strstr(note, "outside"));

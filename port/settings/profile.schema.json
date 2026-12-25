@@ -135,7 +135,7 @@
           "minimum": 0.5,
           "maximum": 4.0,
           "default": 1.0,
-          "description": "HEAD mode and the side-by-side view: a multiplier on the pixel size the game picks model detail and particle distance by; 1.0 is the Xbox's (0.5 to 4). Higher keeps model detail and particles farther out, for the headset's denser pixels, at some frame time. Sprites keep their size. Read at start. Profile values outside the accepted set are refused, not clamped."
+          "description": "HEAD mode and the side-by-side view: a multiplier on the pixel size the game picks model detail and particle distance by; 1.0 is the Xbox's (0.5 to 4). Higher keeps model detail and particles farther out, for the headset's denser pixels, at some frame time. Sprites keep their size. Profile values outside the accepted set are refused, not clamped."
         },
         "compressed_textures": {
           "type": "boolean",
@@ -196,7 +196,7 @@
           "minimum": 0.5,
           "maximum": 1.0,
           "default": 1.0,
-          "description": "HEAD mode and the side-by-side view: the pixels the HUD, the crosshair and the menus are drawn with, as a fraction of the view's along each axis, 0.5 to 1. Less takes less memory (0.5: a quarter) and looks softer. Read at start. Profile values outside the accepted set are refused, not clamped."
+          "description": "HEAD mode and the side-by-side view: the pixels the HUD, the crosshair and the menus are drawn with, as a fraction of the view's along each axis, 0.5 to 1. Less takes less memory (0.5: a quarter) and looks softer. Profile values outside the accepted set are refused, not clamped."
         },
         "frame_pacing": {
           "type": "string",
@@ -269,14 +269,14 @@
         "dynamic_resolution": {
           "type": "boolean",
           "default": false,
-          "description": "Metal renderer, in gameplay: lower the 3D view's resolution while the GPU cannot keep up and raise it again when it can, between frames, from display.render_height (the ceiling) down to display.dynamic_resolution_floor. The HUD and menus stay at the display's resolution. Read at launch. Profile values outside the accepted set are refused, not clamped."
+          "description": "Metal renderer, in gameplay: lower the 3D view's resolution while the GPU cannot keep up and raise it again when it can, between frames, from display.render_height (the ceiling) down to display.dynamic_resolution_floor. The HUD and menus stay at the display's resolution. Profile values outside the accepted set are refused, not clamped."
         },
         "dynamic_resolution_floor": {
           "type": "integer",
           "minimum": 240.0,
           "maximum": 2160.0,
           "default": 540,
-          "description": "The fewest lines display.dynamic_resolution draws the 3D view at; never fewer than half the ceiling's. Read at launch. Profile values outside the accepted set are refused, not clamped."
+          "description": "The fewest lines display.dynamic_resolution draws the 3D view at; never fewer than half the ceiling's. Profile values outside the accepted set are refused, not clamped."
         },
         "texture_idle_seconds": {
           "type": "number",
@@ -760,14 +760,14 @@
             "dynamic_resolution": {
               "type": "boolean",
               "default": false,
-              "description": "Metal renderer, in gameplay: lower the 3D view's resolution while the GPU cannot keep up and raise it again when it can, between frames, from display.render_height (the ceiling) down to display.dynamic_resolution_floor. The HUD and menus stay at the display's resolution. Read at launch. Profile values outside the accepted set are refused, not clamped."
+              "description": "Metal renderer, in gameplay: lower the 3D view's resolution while the GPU cannot keep up and raise it again when it can, between frames, from display.render_height (the ceiling) down to display.dynamic_resolution_floor. The HUD and menus stay at the display's resolution. Profile values outside the accepted set are refused, not clamped."
             },
             "dynamic_resolution_floor": {
               "type": "integer",
               "minimum": 240.0,
               "maximum": 2160.0,
               "default": 540,
-              "description": "The fewest lines display.dynamic_resolution draws the 3D view at; never fewer than half the ceiling's. Read at launch. Profile values outside the accepted set are refused, not clamped."
+              "description": "The fewest lines display.dynamic_resolution draws the 3D view at; never fewer than half the ceiling's. Profile values outside the accepted set are refused, not clamped."
             }
           },
           "additionalProperties": false

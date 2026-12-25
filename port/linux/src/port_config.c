@@ -308,7 +308,7 @@ static const struct config_setting config_settings[] =
 		"HEAD mode and the side-by-side view: a multiplier on the pixel size the game\n"
 		"picks model detail and particle distance by; 1.0 is the Xbox's (0.5 to 4).\n"
 		"Higher keeps model detail and particles farther out, for the headset's\n"
-		"denser pixels, at some frame time. Sprites keep their size. Read at start." },
+		"denser pixels, at some frame time. Sprites keep their size." },
 	{ "display.compressed_textures", _config_boolean, "true", "HALO_COMPRESSED_TEXTURES", _environment_value, _platform_ios,
 		"With the Metal renderer, keep the game's DXT textures compressed on the GPU\n"
 		"where it supports them (BC1-3): a quarter to an eighth of the memory, and\n"
@@ -334,7 +334,7 @@ static const struct config_setting config_settings[] =
 		"Metal renderer, in gameplay: lower the 3D view's resolution while the GPU\n"
 		"cannot keep up and raise it again when it can, between frames, from\n"
 		"display.render_height (the ceiling) down to display.dynamic_resolution_floor.\n"
-		"The HUD and menus stay at the display's resolution. Read at launch." },
+		"The HUD and menus stay at the display's resolution." },
 	{ "display.allow_portrait", _config_boolean, "false", "HALO_ALLOW_PORTRAIT", _environment_value, _platform_ios,
 		"When true, gameplay and menus follow the device into portrait on any of\n"
 		"its screens at least 640 points wide in portrait, where a menu unit is at\n"
@@ -343,7 +343,7 @@ static const struct config_setting config_settings[] =
 		"set it in config.toml for testing. Read at launch." },
 	{ "display.dynamic_resolution_floor", _config_integer, "540", "HALO_DYNAMIC_RESOLUTION_FLOOR", _environment_value, _platform_ios,
 		"The fewest lines display.dynamic_resolution draws the 3D view at; never\n"
-		"fewer than half the ceiling's. Read at launch." },
+		"fewer than half the ceiling's." },
 	{ "display.anti_aliasing", _config_string, "\"off\"", "HALO_ANTI_ALIASING", _environment_value, _platform_all,
 		"Smoothing of jagged edges, which the Xbox did not have: \"off\", or\n"
 		"\"fxaa\" or \"smaa\", a pass over the 3D view once it is drawn, at the size\n"
@@ -537,8 +537,7 @@ static const struct config_setting config_settings[] =
 	{ "display.hud_resolution", _config_real, "1.0", "HALO_HUD_RESOLUTION", _environment_value, _platform_visionos,
 		"HEAD mode and the side-by-side view: the pixels the HUD, the crosshair and\n"
 		"the menus are drawn with, as a fraction of the view's along each axis, 0.5\n"
-		"to 1. Less takes less memory (0.5: a quarter) and looks softer. Read at\n"
-		"start." },
+		"to 1. Less takes less memory (0.5: a quarter) and looks softer." },
 	{ "display.texture_idle_seconds", _config_real, "60.0", "HALO_TEXTURE_IDLE_SECONDS", _environment_value, _platform_all,
 		"Seconds a texture goes undrawn before the cache drops it, 10 to 600. The\n"
 		"cache sweeps every 10 seconds, so a texture goes 0 to 10 seconds after\n"
@@ -1577,7 +1576,7 @@ static const struct config_setting config_settings[] =
 	{ "debug.split_screen_hud", _config_boolean, "false", "HALO_SPLIT_SCREEN_HUD", _environment_value, _platform_all,
 		"Split screen draws the Xbox's split screen HUD (its smaller elements, packed\n"
 		"against the screen's title-safe edges) instead of each player's full HUD laid\n"
-		"out in their own view as in a one-player game. Read at launch." },
+		"out in their own view as in a one-player game." },
 	{ "debug.split_hud_margin", _config_real, "-1", "HALO_SPLIT_HUD_MARGIN", _environment_value, _platform_all,
 		"In split screen, the margin between each player's HUD and the edges of their\n"
 		"view, as a fraction of the view's height, 0.0 to 0.2. Below 0 (the default),\n"
@@ -1733,11 +1732,11 @@ static const struct config_setting config_settings[] =
 		"none. Development builds also take \"visr_set SECTION.KEY VALUE\" there,\n"
 		"which sets a setting for this run only (nothing is written), and\n"
 		"\"visr_cinematic [skip]\", which says whether a cinematic runs and can be\n"
-		"skipped, and asks to skip it as the skip button does." },
+		"skipped, and asks to skip it as the skip button does. Read at start." },
 	{ "debug.telnet_console_port", _config_integer, "2323", "HALO_TELNET_CONSOLE_PORT", _environment_value,
 		_platform_all,
 		"The port of the script console (telnet_console); the Xbox's was 23, which\n"
-		"only the administrator can listen on." },
+		"only the administrator can listen on. Read at start." },
 	{ "debug.coop_census", _config_real, "0.0", "HALO_COOP_CENSUS", _environment_value, _platform_all,
 		"Every this many seconds of a network game, each machine logs every player\n"
 		"record, networked object and device it has (coop census: lines), for\n"
@@ -2383,7 +2382,8 @@ static const struct config_setting config_settings[] =
 		"A folder to write every texture to as it is uploaded; empty none." },
 	{ "debug.texture_override_directory", _config_string, "\"\"", "HALO_TEXTURE_OVERRIDE", _environment_value, _platform_all,
 		"A folder of replacement textures, <hash>.rgba,\n"
-		"each drawn in place of the texture whose first mip level hashes to <hash>; empty none." },
+		"each drawn in place of the texture whose first mip level hashes to <hash>; empty none. Changes apply on\n"
+		"relaunch." },
 	{ "debug.texture_compare_directory", _config_string, "\"\"", "HALO_TEXTURE_COMPARE", _environment_value, _platform_all,
 		"A second folder of replacement textures to compare texture_override_directory's\n"
 		"with. With upscaled_textures_toggle, Back + D-pad up switches between the two sets\n"
@@ -2444,12 +2444,12 @@ static const struct config_setting config_settings[] =
 #define NUMBER_OF_CONFIG_SETTINGS (sizeof(config_settings) / sizeof(config_settings[0]))
 
 /* the settings a running game does not read again: config_set_live refuses them (relaunch to change one), and
-tools/settings_schema.py exports them as "x-live": false. Every setting whose comment says "Read at start." is
-here (tools/test_settings_schema.py checks it), and these others: the script console's own two, and the texture
-override folder, applied as each texture uploads. Any other setting is taken to be read while the game runs. */
+tools/settings_schema.py exports them as "x-live": false. Each one's comment says so ("Read at start.", "Changes
+apply on relaunch."), and a setting whose comment does is here: tools/test_settings_schema.py checks both. The
+texture override folder is one for being applied as each texture uploads, so a change would reach some of them. Any
+other setting is taken to be read while the game runs. */
 static const char *const config_launch_only[] =
 {
-	"display.lod_scale",
 	"display.first_person_body_offset",
 	"display.weapon_offset_down",
 	"display.weapon_offset_back",
@@ -2479,8 +2479,22 @@ static const char *const config_launch_only[] =
 	"display.hud_depth_pull_in",
 	"display.hud_depth_relax",
 	"display.hud_depth_relax_delay",
-	"display.hud_resolution",
 	"display.shader_library",
+	"display.allow_portrait",
+	"display.renderer",
+	"display.stereo_flare_counting",
+	"display.async_shaders",
+	"audio.worker_priority",
+	"debug.orientation",
+	"debug.output_height",
+	"debug.game_thread",
+	"debug.split_hud_margin",
+	"debug.split_hud_scale",
+	"debug.split_tracker_scale",
+	"debug.language",
+	"debug.dynamic_resolution_lines",
+	"debug.dynamic_resolution_validate",
+	"debug.dynamic_resolution_sweep",
 	"debug.telnet_console",
 	"debug.telnet_console_port",
 	"debug.texture_override_directory",

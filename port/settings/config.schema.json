@@ -418,13 +418,12 @@
         "lod_scale": {
           "type": "number",
           "default": 1.0,
-          "description": "HEAD mode and the side-by-side view: a multiplier on the pixel size the game picks model detail and particle distance by; 1.0 is the Xbox's (0.5 to 4). Higher keeps model detail and particles farther out, for the headset's denser pixels, at some frame time. Sprites keep their size. Read at start.",
+          "description": "HEAD mode and the side-by-side view: a multiplier on the pixel size the game picks model detail and particle distance by; 1.0 is the Xbox's (0.5 to 4). Higher keeps model detail and particles farther out, for the headset's denser pixels, at some frame time. Sprites keep their size.",
           "x-environment": "HALO_LOD_SCALE",
           "x-environment-style": "value",
           "x-platforms": [
             "visionos"
-          ],
-          "x-live": false
+          ]
         },
         "compressed_textures": {
           "type": "boolean",
@@ -471,7 +470,7 @@
         "dynamic_resolution": {
           "type": "boolean",
           "default": false,
-          "description": "Metal renderer, in gameplay: lower the 3D view's resolution while the GPU cannot keep up and raise it again when it can, between frames, from display.render_height (the ceiling) down to display.dynamic_resolution_floor. The HUD and menus stay at the display's resolution. Read at launch.",
+          "description": "Metal renderer, in gameplay: lower the 3D view's resolution while the GPU cannot keep up and raise it again when it can, between frames, from display.render_height (the ceiling) down to display.dynamic_resolution_floor. The HUD and menus stay at the display's resolution.",
           "x-environment": "HALO_DYNAMIC_RESOLUTION",
           "x-environment-style": "value",
           "x-platforms": [
@@ -486,12 +485,13 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
-          ]
+          ],
+          "x-live": false
         },
         "dynamic_resolution_floor": {
           "type": "integer",
           "default": 540,
-          "description": "The fewest lines display.dynamic_resolution draws the 3D view at; never fewer than half the ceiling's. Read at launch.",
+          "description": "The fewest lines display.dynamic_resolution draws the 3D view at; never fewer than half the ceiling's.",
           "x-environment": "HALO_DYNAMIC_RESOLUTION_FLOOR",
           "x-environment-style": "value",
           "x-platforms": [
@@ -989,13 +989,12 @@
         "hud_resolution": {
           "type": "number",
           "default": 1.0,
-          "description": "HEAD mode and the side-by-side view: the pixels the HUD, the crosshair and the menus are drawn with, as a fraction of the view's along each axis, 0.5 to 1. Less takes less memory (0.5: a quarter) and looks softer. Read at start.",
+          "description": "HEAD mode and the side-by-side view: the pixels the HUD, the crosshair and the menus are drawn with, as a fraction of the view's along each axis, 0.5 to 1. Less takes less memory (0.5: a quarter) and looks softer.",
           "x-environment": "HALO_HUD_RESOLUTION",
           "x-environment-style": "value",
           "x-platforms": [
             "visionos"
-          ],
-          "x-live": false
+          ]
         },
         "texture_idle_seconds": {
           "type": "number",
@@ -1065,6 +1064,7 @@
           "x-platforms": [
             "apple"
           ],
+          "x-live": false,
           "enum": [
             "gl",
             "metal"
@@ -1105,7 +1105,8 @@
           "x-platforms": [
             "visionos"
           ],
-          "x-tier": "tuning"
+          "x-tier": "tuning",
+          "x-live": false
         },
         "late_look": {
           "type": "boolean",
@@ -1304,6 +1305,7 @@
           "x-platforms": [
             "apple"
           ],
+          "x-live": false,
           "enum": [
             "auto",
             "on",
@@ -1972,7 +1974,8 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
-          ]
+          ],
+          "x-live": false
         },
         "test_controller": {
           "type": "string",
@@ -2324,7 +2327,8 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
-          ]
+          ],
+          "x-live": false
         },
         "render_scale_dpad": {
           "type": "boolean",
@@ -2354,7 +2358,8 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
-          ]
+          ],
+          "x-live": false
         },
         "controller_age_log": {
           "type": "boolean",
@@ -2431,7 +2436,7 @@
         "split_screen_hud": {
           "type": "boolean",
           "default": false,
-          "description": "Split screen draws the Xbox's split screen HUD (its smaller elements, packed against the screen's title-safe edges) instead of each player's full HUD laid out in their own view as in a one-player game. Read at launch.",
+          "description": "Split screen draws the Xbox's split screen HUD (its smaller elements, packed against the screen's title-safe edges) instead of each player's full HUD laid out in their own view as in a one-player game.",
           "x-environment": "HALO_SPLIT_SCREEN_HUD",
           "x-environment-style": "value",
           "x-platforms": [
@@ -2448,7 +2453,8 @@
           "x-platforms": [
             "apple",
             "desktop"
-          ]
+          ],
+          "x-live": false
         },
         "split_hud_scale": {
           "type": "number",
@@ -2459,7 +2465,8 @@
           "x-platforms": [
             "apple",
             "desktop"
-          ]
+          ],
+          "x-live": false
         },
         "split_tracker_scale": {
           "type": "number",
@@ -2470,7 +2477,8 @@
           "x-platforms": [
             "apple",
             "desktop"
-          ]
+          ],
+          "x-live": false
         },
         "halt_screen": {
           "type": "boolean",
@@ -2551,7 +2559,8 @@
           "x-platforms": [
             "apple",
             "desktop"
-          ]
+          ],
+          "x-live": false
         },
         "input_replay": {
           "type": "string",
@@ -2831,7 +2840,7 @@
         "telnet_console": {
           "type": "boolean",
           "default": false,
-          "description": "Listen on 127.0.0.1 (port telnet_console_port) for a script console that runs what it is sent as the game's console does, with no password; false none. Development builds also take \"visr_set SECTION.KEY VALUE\" there, which sets a setting for this run only (nothing is written), and \"visr_cinematic [skip]\", which says whether a cinematic runs and can be skipped, and asks to skip it as the skip button does.",
+          "description": "Listen on 127.0.0.1 (port telnet_console_port) for a script console that runs what it is sent as the game's console does, with no password; false none. Development builds also take \"visr_set SECTION.KEY VALUE\" there, which sets a setting for this run only (nothing is written), and \"visr_cinematic [skip]\", which says whether a cinematic runs and can be skipped, and asks to skip it as the skip button does. Read at start.",
           "x-environment": "HALO_TELNET_CONSOLE",
           "x-environment-style": "set_is_true",
           "x-platforms": [
@@ -2843,7 +2852,7 @@
         "telnet_console_port": {
           "type": "integer",
           "default": 2323,
-          "description": "The port of the script console (telnet_console); the Xbox's was 23, which only the administrator can listen on.",
+          "description": "The port of the script console (telnet_console); the Xbox's was 23, which only the administrator can listen on. Read at start.",
           "x-environment": "HALO_TELNET_CONSOLE_PORT",
           "x-environment-style": "value",
           "x-platforms": [
@@ -3832,7 +3841,8 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
-          ]
+          ],
+          "x-live": false
         },
         "dynamic_resolution_validate": {
           "type": "boolean",
@@ -3842,7 +3852,8 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
-          ]
+          ],
+          "x-live": false
         },
         "dynamic_resolution_sweep": {
           "type": "boolean",
@@ -3852,7 +3863,8 @@
           "x-environment-style": "value",
           "x-platforms": [
             "apple"
-          ]
+          ],
+          "x-live": false
         },
         "gpu_stats": {
           "type": "boolean",
@@ -4663,7 +4675,7 @@
         "texture_override_directory": {
           "type": "string",
           "default": "",
-          "description": "A folder of replacement textures, <hash>.rgba, each drawn in place of the texture whose first mip level hashes to <hash>; empty none.",
+          "description": "A folder of replacement textures, <hash>.rgba, each drawn in place of the texture whose first mip level hashes to <hash>; empty none. Changes apply on relaunch.",
           "x-environment": "HALO_TEXTURE_OVERRIDE",
           "x-environment-style": "value",
           "x-platforms": [
@@ -4995,6 +5007,7 @@
             "apple"
           ],
           "x-tier": "tuning",
+          "x-live": false,
           "enum": [
             "interactive",
             "realtime",
