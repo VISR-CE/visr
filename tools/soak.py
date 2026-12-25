@@ -311,6 +311,8 @@ def backtrace(out, symbols):
 
 ROSTER_LINE = re.compile(r"network test: tick (\d+) (player \d+:[^|\n]*)")
 ROSTER_PLAYER = re.compile(r"\bplayer (\d+): (?:\((-?[\d.]+) (-?[\d.]+) -?[\d.]+\)|dead)?")
+# the roster keeps a player who left, marked with the tick he quit at (network_test.c); quit0/-1 is one who has not
+ROSTER_QUIT = re.compile(r"\bplayer (\d+): (?:(?!\bplayer \d+:).)*?\bquit[01]/(\d+)")
 HOSTING = "network test: hosting"
 HOSTED_MAP = re.compile(HOSTING + r" (\S+)")
 TAKE_LINE = re.compile(r"debug\.input_record: take \S+: (\S+) on ")
@@ -341,11 +343,15 @@ def route_moves(log, level):
     return moves if seen else None
 
 
-def rosters(log):
-    """the host's once-a-second roster lines (network_test.c) as (tick, {player number: (x, y) or None})"""
-    return [(int(tick), {int(number): (float(x), float(y)) if x else None
-                         for number, x, y in ROSTER_PLAYER.findall(players)})
-            for tick, players in ROSTER_LINE.findall(log)]
+def rosters(log, least_ticks):
+    """the host's once-a-second roster lines (network_test.c) as (tick, {player number: (x, y) or None}), without
+    the players who quit before least_ticks; one who quit later stayed for as long as the scenario asks"""
+    found = []
+    for tick, players in ROSTER_LINE.findall(log):
+        gone = {int(number) for number, quit_tick in ROSTER_QUIT.findall(players) if int(quit_tick) < least_ticks}
+        found.append((int(tick), {int(number): (float(x), float(y)) if x else None
+                                  for number, x, y in ROSTER_PLAYER.findall(players) if int(number) not in gone}))
+    return found
 
 
 def roster_moves(lines, number):
@@ -376,7 +382,7 @@ def unproven_hosted(logs, scenario):
     hosted = next((name for name in map(hosted_map, logs) if name), None)
     if hosted != scenario.hosts:
         return f"the host did not say it was hosting {scenario.hosts} (it said {hosted or 'nothing'})"
-    lines = max((rosters(log) for log in logs), key=lambda found: found[-1][0] if found else -1, default=[])
+    lines = max((rosters(log, scenario.least_ticks) for log in logs), key=lambda found: found[-1][0] if found else -1, default=[])
     if not lines:
         return "the host's log has no roster: no game started"
     tick, players = lines[-1]

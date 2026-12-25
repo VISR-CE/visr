@@ -1,6 +1,7 @@
 """tools/soak.py without the game: its scenarios, the runs it asks mac_run.py for, how it drives the script
 console, and how it reads a finished run's logs into one line."""
 import json
+import re
 import signal
 import subprocess
 import sys
@@ -419,6 +420,19 @@ def test_a_match_short_of_players_fails(tmp_path, players):
     passed, line = soak.verdict(scenario, 0, write_log(tmp_path, log), played(scenario))
     assert not passed and "INCOMPLETE" not in line
     assert (f"{players} of 16 players" in line) if players else ("no roster" in line)
+
+
+@pytest.mark.parametrize("late, passes", [(False, False), (True, True)])
+def test_a_player_who_quit_before_the_end_is_not_counted(tmp_path, late, passes):
+    """the host's roster goes on listing a player who left, as quit1 with his tick"""
+    scenario = by_name("mp16-bloodgulch")
+    quit_tick = scenario.least_ticks if late else 1000
+    log = hosted("bloodgulch", 16, scenario)
+    lines = [re.sub(r"(player (\d+): [^p]*? k0)", lambda found: found[1] + (
+        " quit0/-1" if int(found[2]) < 13 else f" quit1/{quit_tick}"), line) for line in log.splitlines()]
+    assert "quit1/" in lines[-1] and "quit0/-1" in lines[-1]
+    passed, line = soak.verdict(scenario, 0, write_log(tmp_path, "\n".join(lines) + "\n"), played(scenario))
+    assert passed == passes and ("16 players at the end" if passes else "13 of 16 players") in line
 
 
 def test_a_match_that_stopped_early_fails(tmp_path):
