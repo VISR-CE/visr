@@ -127,8 +127,6 @@ static const struct failed_check_exception failed_check_exceptions[] =
 	active profile or an entry of the profile cache, in a file */
 	{ "ui_widget_event_handler_functions.c", 0, _failed_check_stop },
 	{ "ui_widget_game_data_input_functions.c", 0, _failed_check_stop },
-	/* a swarm whose count of units differs from its actor's: the swarm's arrays are then indexed past their count */
-	{ "actors.c", 1414, _failed_check_stop },
 };
 
 #define FAILED_CHECK_NUMBER_OF_FOLDERS ((int)(sizeof(failed_check_folders) / sizeof(failed_check_folders[0])))
