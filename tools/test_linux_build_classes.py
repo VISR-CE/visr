@@ -277,7 +277,7 @@ def test_linux_build_defines_every_apple_link_function_it_calls():
 def hand_declared(text, inline_names):
     """(line, name) of each declaration, outside an Apple-only conditional, of a function a header defines inline"""
     return [(number, name) for number, line, apple_only in classified_lines(text) if not apple_only
-            for name in re.findall(r"\bextern\b[^;(]*?\b(\w+)\s*\(", line) if name in inline_names]
+            if line.split()[:1] == ["extern"] for name in CALL.findall(line) if name in inline_names]
 
 
 def test_a_function_a_header_defines_for_linux_is_not_declared_by_hand():
