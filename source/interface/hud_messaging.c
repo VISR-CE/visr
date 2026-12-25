@@ -1750,14 +1750,11 @@ void hud_messaging_update(
 								{
 									short custom_index = element->data - _icon_custom_1;
 
-									match_vassert(
-										"c:\\halo\\SOURCE\\interface\\hud_messaging.c",
-										0x457,
-										custom_index < NUMBER_OF_HUD_CUSTOM_ICONS,
-										"custom_index<NUMBER_OF_HUD_CUSTOM_ICONS");
 									/* port: the icon is the map's (a message element's
 									data, retail up to custom 2) and indexes the message's
-									8 custom icons: one past them is not drawn, said once */
+									8 custom icons: one past them is not drawn, said once
+									(the game's assertion of it stood here, before this
+									test, and halted a build that keeps its assertions) */
 									if (custom_index >= NUMBER_OF_HUD_CUSTOM_ICONS)
 									{
 										static boolean bad_custom_icon_reported = FALSE;
