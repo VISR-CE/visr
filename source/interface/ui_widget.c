@@ -700,6 +700,7 @@ long ui_redraw_touch_target_units(void);
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
 #include "halo_menus.h"
+#include "../../port/linux/include/halo_development_hooks.h"
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
 #include "../../port/runtime/include/halo_ui_map_art.h"
 #include "../../port/runtime/include/halo_ui_map_tabs.h"
@@ -10571,7 +10572,6 @@ short ui_widget_port_list_row_flags(
 
 		if (!reference || reference->widget_tag.index != child->definition_tag_index)
 		{
-			extern int host_development_hooks(void);
 			extern void platform_log(char const *format, ...);
 
 			platform_log("menus: the rows of a list with a shown_when or disabled_when row are not in step with its references");
