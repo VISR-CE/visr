@@ -34,6 +34,7 @@ OPEN: dict[str, str] = {}
 # Schedules the engine passes and a copy of it with one rule broken does not.
 # name: (what is broken, [(text of the engine, what takes its place)...], the simulator's arguments that catch it)
 RANDOM = ["run", "1", "400"]
+SCENARIOS = ["scenario", "all"]
 MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
     "no-copy-before-cloud-wins": (
         "a conflict the cloud wins replaces this device's version without setting it aside",
@@ -46,7 +47,8 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
         [("\t\t\tif (removable && (!strcmp(unit->hash, base) || !strcmp(unit->hash, held)))", "\t\t\tif (removable)")], RANDOM),
     "delete-ignores-cloud-changes": (
         "a local deletion marks the cloud's record deleted even when another device changed it",
-        [("\t\t!strcmp(content_of(engine, record), engine->deletes[index].hash))", "\t\t1)")], RANDOM),
+        [("\t\t(!strcmp(record->hash, engine->deletes[index].hash) || !strcmp(content_of(engine, record), engine->deletes[index].hash)))",
+          "\t\t1)")], RANDOM),
     "download-over-local-changes": (
         "a download replaces a local save that changed since the last sync",
         [("\t\tif (base[0] && !strcmp(unit->hash, base))\n\t\t{\n\t\t\t/* the cloud moved on",
@@ -59,19 +61,35 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
         [('\t\tstatus = unit_copy_cloud(engine, current, "swap");', "\t\tstatus = CLOUD_OK;")], RANDOM),
     "writes-after-game-start": (
         "a download is written even when the game has started",
-        [("\tif (!engine->config.local_write_begin(engine->config.context))\n\t{\n\t\tfiles_free(&files);\n\t\treturn CLOUD_RETRY;\n\t}",
-          "\t(void)engine->config.local_write_begin(engine->config.context);")], RANDOM),
+        [("\t\treceiving_drop(engine, record->unit);\n\t\treturn CLOUD_RETRY;\n\t}\n\tif (saved_game)", "\t}\n\tif (saved_game)")], RANDOM),
     "upload-without-the-tag": (
         "an upload reads the record's version again first, so it replaces whatever another device saved meanwhile",
-        [("status = unit_upload(engine, unit, cloud.tag);\n\t\t\tif (status == CLOUD_CHANGED)\n"
-          "\t\t\t{\n\t\t\t\trecord_refresh(engine, unit->name);\n\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tstore_ok(engine, status, \"uploading\", unit->name);\n"
-          "\t\t\treturn;\n\t\t}\n\t\t/* both changed",
-          "record_refresh(engine, unit->name);\n\t\t\tif (record_find(engine, unit->name))\n"
-          "\t\t\t\tcloud = *record_find(engine, unit->name);\n\t\t\tstatus = unit_upload(engine, unit, cloud.tag);\n"
-          "\t\t\tstore_ok(engine, status, \"uploading\", unit->name);\n\t\t\treturn;\n\t\t}\n\t\t/* both changed")], RANDOM),
+        [("\tstatus = unit_save(engine, unit, unit->name, expected_tag, NULL);",
+          "\tstruct cloud_record latest;\n\tuint8_t *unused = NULL;\n\tsize_t unused_size;\n"
+          "\tif (engine->store.fetch(engine->store.context, unit->name, &latest, &unused, &unused_size) == CLOUD_OK)\n"
+          "\t\texpected_tag = latest.tag;\n\tfree(unused);\n"
+          "\tstatus = unit_save(engine, unit, unit->name, expected_tag, NULL);")], RANDOM),
     "writers-files-uploaded": (
         "the save writer's moved-aside saved game is taken for part of the profile",
-        [("\t\tif (save_writer_owns_file(entry->d_name))\n\t\t\tcontinue;\n\t\tif (lstat", "\t\tif (lstat")], RANDOM),
+        [("\t\t\tlocal->writers_files = 1;\n\t\t\tcontinue;\n", "\t\t\tlocal->writers_files = 1;\n")], RANDOM),
+    "zone-not-told-apart": (
+        "a device keeps its bases when the zone was deleted and begun again",
+        [("\tif (status == CLOUD_OK)\n\t\tstatus = zone_check(engine);\n", "")], SCENARIOS),
+    "older-builds-let-in": (
+        "a zone begun again stays open to builds that cannot tell it from the one before",
+        [("engine->epoch[0] || !engine->record_count ? CLOUD_MARKED_FORMAT : CLOUD_MIN_FORMAT", "CLOUD_MIN_FORMAT")], SCENARIOS),
+    "delete-takes-unknown-saves": (
+        "a profile's deletion takes along a saved game this device never knew",
+        [("\t\tint known = saved_games_known(engine, slot);", "\t\tint known = 1;")], SCENARIOS),
+    "older-delete-trusted": (
+        "a saved game goes with its profile although an older build deleted it without looking",
+        [("\treturn by[0] && (!strcmp(by, knew) || !strcmp(by, made));", "\treturn 1;")], SCENARIOS),
+    "question-asked-once": (
+        "a question that was closed without an answer is not asked again",
+        [("\tif (engine->paused)\n\t\tquestion_ask(engine);\n", "")], SCENARIOS),
+    "download-not-noted": (
+        "an app that ended in a download takes the files for progress made here",
+        [("\treceiving_settle(engine, unit->name, unit->local ? unit->hash : \"\");\n", "")], SCENARIOS),
 }
 
 
