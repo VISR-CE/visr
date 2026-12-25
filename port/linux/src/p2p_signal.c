@@ -113,8 +113,6 @@ enum
 	MAXIMUM_LISTING_SIZE = 320,
 	/* the publishes awaiting acknowledgement on a broker */
 	MAXIMUM_IN_FLIGHT = 4,
-	/* the topics a broker is subscribed to (_topic_*) */
-	NUMBER_OF_TOPICS = 6,
 	/* a broker's publishes: at most PUBLISH_BURST at once, one more each
 	PUBLISH_INTERVAL milliseconds (EMQX drops a connection's publishes past
 	about 10 a second, without a word) */
@@ -188,6 +186,8 @@ enum
 	/* joining: the host's slot, whose listing (a public game's) tells
 	whether its game still runs, and its version (p2p_lobby_watch) */
 	_topic_join_slot,
+	/* how many topics a broker is subscribed to: the last, so that a new topic is counted */
+	NUMBER_OF_TOPICS,
 };
 
 /* MQTT 5's properties */

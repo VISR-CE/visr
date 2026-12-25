@@ -93,9 +93,9 @@ def available():
     return shutil.which("cc") is not None
 
 
-def build(sources, output, includes=(), defines=(), relaxed=(), libs=(), compiler="cc"):
+def build(sources, output, includes=(), defines=(), relaxed=(), libs=(), compiler="cc", options=()):
     command = [compiler, "-std=gnu11", "-Wall", "-Werror", *(f"-Wno-{name}" for name in relaxed),
-               *(f"-D{define}" for define in defines), *(f"-I{include}" for include in includes),
+               *options, *(f"-D{define}" for define in defines), *(f"-I{include}" for include in includes),
                *map(str, sources), "-o", str(output), *(f"-l{lib}" for lib in libs), "-lm"]
     result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if result.returncode:
