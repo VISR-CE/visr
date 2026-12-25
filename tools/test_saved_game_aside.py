@@ -149,6 +149,9 @@ def test_a_new_profiles_blank_file_is_nothing_to_keep(probe, tmp_path):
     assert load(probe, tmp_path, bytes(IMAGE_SIZE)) == (False, bytes(IMAGE_SIZE), None)
 
 
-@pytest.mark.parametrize("contents", [image(layout=1), image(damaged=True)])
-def test_a_replay_moves_nothing(probe, tmp_path, contents):
+# (the image is made in the test: as a parameter it would be the test's name, which pytest puts in the environment, and
+# Linux starts no program with a variable that long)
+@pytest.mark.parametrize("other", [{"layout": 1}, {"damaged": True}])
+def test_a_replay_moves_nothing(probe, tmp_path, other):
+    contents = image(**other)
     assert load(probe, tmp_path, contents, mode="replay") == (False, contents, None)
