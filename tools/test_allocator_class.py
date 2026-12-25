@@ -115,22 +115,66 @@ def test_a_file_on_the_c_library_allocator_leaves_the_game_allocator_whole():
 LIBTIFF = "source/bitmaps/libtiff"
 
 
-@pytest.mark.parametrize("name", ["tif_dirwrite.c", "tif_dirread.c", "tif_fax3.c", "tif_getimage.c", "tif_lzw.c"])
+LIBTIFF_USERS = sorted(path.name for path in (ROOT / LIBTIFF).glob("*.c")
+                       if re.search(r"\bdebug_(malloc|realloc|free)\b", path.read_text(errors="ignore")))
+
+
+def game_heap_prototypes():
+    """What a libtiff file that includes the game's cseries.h gets from it: the header's own prototypes."""
+    game = probe_source.read("source/cseries/cseries.h")
+    return "".join(re.search(rf"^[\w ]+\**{name}\([^;{{]*\);\n", game, re.M)[0]
+                   for name in ("debug_malloc", "debug_realloc", "debug_free"))
+
+
+def libtiff_errors(name, folder, header=None):
+    """What the compiler says about one libtiff file placed after the game's real allocator ("" when it builds).
+    `header` stands in for tiffioP.h."""
+    if header is not None:
+        (folder / "tiffioP.h").write_text(header)
+    # (a quoted include looks next to the including file first, so the file is compiled from the folder too)
+    (folder / name).write_text((ROOT / LIBTIFF / name).read_text(errors="ignore"))
+    (folder / "cseries.h").write_text(game_heap_prototypes())
+    path = folder / "libtiff_unit.c"
+    # (bcopy: a macro in macOS's <string.h>, which the library's own declaration of it would expand)
+    path.write_text(PRELUDE + heap_source() + "\n#undef csmemcpy\n#undef csmemset\n#undef TRUE\n#undef FALSE\n"
+                    # (O_BINARY: a Windows open() flag that the host's <fcntl.h> does not have)
+                    + f'#undef bcopy\n#define O_BINARY 0\n#include "{name}"\n')
+    try:
+        cc.build([path], product="syntax", std="gnu89", includes=[folder, ROOT / LIBTIFF], quiet=True)
+    except cc.BuildError as error:
+        return str(error)
+    return ""
+
+
+@pytest.mark.parametrize("name", LIBTIFF_USERS)
 def test_libtiff_declarations_agree_with_the_games_debug_malloc(name, tmp_path):
-    """libtiff does not include cseries.h: it declares `debug_malloc` and `debug_realloc` itself, or calls them
-    undeclared, so those two keep their 32-bit signatures (the 64-bit sizes go through debug_malloc_sized and
-    debug_realloc_sized). This compiles each file that declares them after the game's real definitions, so a
-    changed definition is a "conflicting types" error. The files that call them undeclared (tif_write.c, tif_open.c,
-    tif_read.c, tif_dir.c) give a compiler nothing to compare; they depend on the same two signatures."""
-    path = tmp_path / "libtiff_unit.c"
-    # (libtiff declares malloc and realloc itself, as `char *malloc()` on Linux, where it conflicts with the prototype
-    # <stdlib.h> gives: the unit includes no <stdlib.h> and reaches the C library through compiler builtins)
-    prelude = (PRELUDE.replace("#include <stdlib.h>\n", "").replace("return malloc(", "return __builtin_malloc(")
-               .replace("return realloc(", "return __builtin_realloc(").replace("{ free(", "{ __builtin_free("))
-    assert "stdlib" not in prelude and " malloc(" not in prelude.replace("__builtin_malloc(", "")
-    path.write_text(prelude + heap_source() + "\n#undef csmemcpy\n#undef csmemset\n#undef TRUE\n#undef FALSE\n"
-                    + f'#include "{ROOT / LIBTIFF / name}"\n')
-    cc.build([path], product="syntax", std="gnu89", includes=[ROOT / LIBTIFF], quiet=True)
+    """libtiff's own header does not include cseries.h: tiffioP.h declares the game's `debug_malloc`, `debug_realloc` and
+    `debug_free` for it, so those keep their 32-bit signatures (the 64-bit sizes go through debug_malloc_sized and
+    debug_realloc_sized). This compiles each file that calls them after the game's real definitions, so a
+    difference on either side is a "conflicting types" error. tif_getimage.c includes cseries.h itself, so its
+    unit has that header's prototypes as well."""
+    errors = libtiff_errors(name, tmp_path)
+    assert not errors, errors
+
+
+@pytest.mark.parametrize("function, before, after", [
+    ("debug_malloc", "debug_malloc(unsigned int size,", "debug_malloc(unsigned long size,"),
+    ("debug_malloc", "(unsigned int size, unsigned char clear, const", "(unsigned char clear, unsigned int size, const"),
+    ("debug_malloc", "unsigned char clear", "int clear"),
+    ("debug_realloc", "(void *pointer, unsigned int size, const", "(unsigned int size, void *pointer, const"),
+])
+def test_a_libtiff_declaration_that_differs_from_the_game_does_not_build(function, before, after, tmp_path):
+    header = (ROOT / LIBTIFF / "tiffioP.h").read_text(errors="ignore")
+    errors = libtiff_errors("tif_dirwrite.c", tmp_path, probe_source.mutated(header, before, after))
+    assert f"conflicting types for '{function}'" in errors.replace("\u2018", "'").replace("\u2019", "'"), errors[-2000:]
+
+
+def test_the_probes_byte_and_boolean_are_the_games():
+    """`int` for `boolean` here once hid that libtiff declared `clear` as an int, which the game never took."""
+    game = (ROOT / "source/cseries/cseries.h").read_text(errors="ignore")
+    for name in ("byte", "boolean"):
+        typedef = re.compile(rf"^\s*(typedef [\w ]+ {name};)", re.M)
+        assert typedef.findall(PRELUDE) == typedef.findall(game), name
 
 
 def test_no_unmappable_allocator_in_a_file_that_frees_with_the_games_free():
@@ -176,7 +220,7 @@ PRELUDE = r"""
 #define csmemcpy memcpy
 #define csmemset memset
 typedef unsigned char byte;
-typedef int boolean;
+typedef byte boolean;
 typedef unsigned short word;
 static unsigned short local_random(void) { static unsigned short seed = 1; return seed = (unsigned short)(seed * 25173 + 13849); }
 static char temporary[256];
