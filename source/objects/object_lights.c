@@ -905,6 +905,19 @@ long light_new_unattached(
 	return light_index;
 }
 
+/* port: how far through its duration a light an effect made is, 0 to 1. A
+light with no duration (the one the Scorpion's cannon fire makes) is through
+it at once: drawn in the tick it was made in, it divided 0 by 0, and the
+color that came of that is not a color, which halts. A light made during a
+tick is a tick old when it is drawn and is gone by then; one made between
+ticks (a console command, a host's script effect on a co-op client) is not */
+static real light_transition_progress(
+	real elapsed,
+	real duration)
+{
+	return duration > 0.0f ? elapsed / duration : 1.0f;
+}
+
 void lights_preprocess_scene(
 	void)
 {
@@ -1016,8 +1029,9 @@ void lights_preprocess_scene(
 		{
 			intensity = (1.0f - transition_function_evaluate(
 				definition->falloff_function,
-				(real)(current_time - light->parent_light_index)
-					/ definition->transition_duration))
+				light_transition_progress(
+					(real)(current_time - light->parent_light_index),
+					definition->transition_duration)))
 				* light->intensity_scale;
 			rgb_colors_interpolate(
 				&light->color,
