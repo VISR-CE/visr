@@ -364,6 +364,14 @@ def test_a_revert_waits_until_its_own_drop_can_show():
     assert soak.drive(game, scenario, game.alive, Clock(), game.stop)["reverted"] is True
 
 
+def test_a10_starts_past_its_tutorial():
+    # the level's script holds a lone player in the cryo tube on normal (and easy) until it has looked every way
+    for scenario in soak.scenarios():
+        if scenario.level == "a10":
+            assert scenario.init.index("game_difficulty_set hard") < scenario.init.index("map_name a10")
+    assert by_name("campaign-a30").init == ("map_name a30",)
+
+
 def test_drive_outlasts_a_console_that_closes():
     class Closed(Game):
         def query(self, *arguments, **options):

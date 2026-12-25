@@ -126,21 +126,28 @@ PACED = (("debug.fixed_timestep", "true"), ("debug.fixed_timestep_paced", "true"
 SKIPS = (Step(60, SKIP_CINEMATIC), Step(300, SKIP_CINEMATIC))
 
 
+def start(level):
+    """The console commands that open a level. On normal, and on easy, a10 keeps a lone player in the cryo tube until
+    he has looked every way and pressed the action button, which the scripted player does not do: it runs on hard."""
+    difficulty = ("game_difficulty_set hard",) if level == "a10" else ()
+    return difficulty + (f"map_name {level}",)
+
+
 def campaign(level, seed):
     return Scenario(f"campaign-{level}", f"{level}: the first two minutes, a scripted player fighting",
-                    settings=FAST + (bot(seed),) + proof(), init=(f"map_name {level}",), steps=SKIPS, seconds=120,
+                    settings=FAST + (bot(seed),) + proof(), init=start(level), steps=SKIPS, seconds=120,
                     level=level)
 
 
 def doubled(level, seed):
     return Scenario(f"enemies2x-{level}", f"{level} with every squad twice as large",
                     settings=FAST + (bot(seed), ("debug.enemy_multiplier", "2.0")) + proof(),
-                    init=(f"map_name {level}",), steps=SKIPS, seconds=120, level=level)
+                    init=start(level), steps=SKIPS, seconds=120, level=level)
 
 
 def checkpoint(level, seed):
     return Scenario(f"checkpoint-{level}", f"{level}: a checkpoint at 40 s, a revert to it at 70 s",
-                    settings=PACED + (bot(seed),) + proof(), init=(f"map_name {level}",), seconds=100, level=level,
+                    settings=PACED + (bot(seed),) + proof(), init=start(level), seconds=100, level=level,
                     steps=(Step(60, SKIP_CINEMATIC), Step(40 * TICKS, SAVE), Step(70 * TICKS, REVERT, reverts=True)),
                     log_needs=(r"saved game: checkpoint, ",))
 
