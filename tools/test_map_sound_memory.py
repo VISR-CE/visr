@@ -91,6 +91,25 @@ int main(int argc, char **argv) {
         printf("frames %d\n", total);
         return total > 0 ? 0 : 4;
     }
+    if (!strcmp(argv[1], "tight")) {
+        /* a buffer of each size, from none to more than enough: the stream is refused at the start or decoded whole */
+        int bytes, refused = 0, whole = 0;
+        static short samples[16 * 8192];
+        for (bytes = 1024; bytes <= 0x20000; bytes += 512) {
+            int status = 0, packets = 0;
+            stb_vorbis_alloc memory = { malloc(bytes), bytes };
+            stb_vorbis *vorbis = stb_vorbis_open_memory(data, (int)size, &status, &memory);
+            if (!vorbis) refused++;
+            else {
+                while (stb_vorbis_get_frame_short_interleaved(vorbis, 16, samples, 16 * 8192) > 0) packets++;
+                if (packets) whole++;
+                stb_vorbis_close(vorbis);
+            }
+            free(memory.alloc_buffer);
+        }
+        printf("refused %d whole %d of %d\n", refused, whole, (0x20000 - 1024) / 512 + 1);
+        return 0;
+    }
     decoded = vorbis_decode(data, size, &frames);
     for (index = 0; decoded && index < frames.count * frames.channels; index++) printf("sample %d\n", frames.samples[index]);
     frames_free(&frames);
@@ -211,6 +230,8 @@ STREAMS = {
     "ordinary_stereo": stream([CLASSES, book(2, 2, lookup=2)], [(2, 0, 256, 32, 0, [1])], channels=2),
     # one vector from an odd place, whose last entry is used at the end of the channels' buffers
     "odd_start": stream([CLASSES, book(2, 2, lookup=2)], [(2, 1, 256, 255, 0, [1])], channels=2),
+    # the most memory while decoding: a residue of all the channels together, in parts of one value
+    "small_parts": stream([CLASSES, book(2, 1, lookup=2)], [(2, 0, 256, 1, 0, [1])], channels=16),
     "large_books": stream([CLASSES] + [book(1 << 20, 16, 20, lookup=1)] * 4, [(1, 0, 128, 32, 0, [1])]),
     "refused_book": stream([book_with_a_long_code, CLASSES], [(1, 0, 128, 32, 0, [1])]),
     "empty_value_book": stream([CLASSES, book(0, 0)], [(0, 0, 128, 32, 0, [1])]),
@@ -278,3 +299,9 @@ def test_a_sound_that_needs_more_memory_is_skipped_with_a_log_line(probe, name):
 @pytest.mark.parametrize("name", ["empty_value_book", "empty_class_book"])
 def test_a_sound_with_an_empty_code_book_is_refused(probe, name):
     assert outcome(probe("game", name))[:3] == (0, 0, 0)
+
+
+@pytest.mark.parametrize("name", ["ordinary", "ordinary_stereo", "small_parts"])
+def test_a_buffer_of_any_size_refuses_a_sound_or_decodes_it(probe, name):
+    refused, whole, sizes = map(int, re.search(r"refused (\d+) whole (\d+) of (\d+)", probe("tight", name)).groups())
+    assert refused and whole and refused + whole == sizes
