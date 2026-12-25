@@ -2070,17 +2070,21 @@ static void download_place_free(
 	}
 	for (number = 1; number < MAXIMUM_ASIDE; number++)
 	{
-		boolean moved;
-
 		if (number == 1)
 			snprintf(path, sizeof(path), "%s.old", file->final_path);
 		else
 			snprintf(path, sizeof(path), "%s.old%d", file->final_path, (int)number);
 		if (GetFileAttributesA(path) != (unsigned long)-1)
 			continue;
-		moved = MoveFileA(file->final_path, path) != 0;
-		error(_error_silent, "map sharing: %s is not Custom Edition's: %s %s", file->final_path,
-			moved ? "moved aside as" : "could not be moved aside as", path);
+		if (MoveFileA(file->final_path, path))
+		{
+			error(_error_silent, "map sharing: %s is not Custom Edition's: moved aside as %s", file->final_path, path);
+		}
+		else
+		{
+			error(_error_silent, "map sharing: %s is not Custom Edition's: could not be moved aside as %s",
+				file->final_path, path);
+		}
 		return;
 	}
 }
