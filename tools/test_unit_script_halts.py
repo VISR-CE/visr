@@ -471,10 +471,21 @@ def probe():
         yield exe
 
 
-CASES = ["unload"]
+CASES = [name for _, name, _ in SCRIPT_CALLS] + ["unload"]
 
 
 @pytest.mark.parametrize("name", CASES)
 def test_no_unit_stops_the_game(probe, name):
     out = subprocess.run([str(probe), name], capture_output=True, text=True)
     assert out.returncode == 0 and out.stdout.rstrip().endswith("ok"), out.stdout[-600:] + out.stderr[-600:]
+
+
+def test_every_script_unit_function_is_called():
+    """A function a script reaches with a unit or a vehicle is in the table (or named as left out): the names come
+    from the script library's own table of evaluators."""
+    library = probe_source.read("source/hs/hs.c")
+    reached = set(re.findall(r"^HS_EVALUATE_\w+\(\w+_evaluate,[^\n]*?\b((?:units?|vehicle)_\w+)\(?", library, re.MULTILINE))
+    reached = {name for name in reached if not name.endswith("_evaluate")}
+    assert len(reached) > 30, sorted(reached)
+    called = {name for _, name, _ in SCRIPT_CALLS} | set(NOT_CALLED)
+    assert not reached - called, sorted(reached - called)

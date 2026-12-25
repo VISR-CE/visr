@@ -373,7 +373,8 @@ void vehicle_hover(
 	long vehicle_index,
 	boolean hover)
 {
-	if (vehicle_index!=NONE)
+	/* port: a vehicle a script names that is gone is left alone */
+	if (object_try_and_get_and_verify_type(vehicle_index, _object_mask_vehicle)!=NULL)
 	{
 		struct vehicle_datum *vehicle = vehicle_datum_get(vehicle_index);
 
