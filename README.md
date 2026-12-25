@@ -76,13 +76,18 @@ settings.
 
 ## Get the app
 
-Each run of the [iOS workflow](https://github.com/VISR-CE/visr/actions/workflows/ios.yml)
-uploads unsigned IPAs as artifacts: `visr-visionos-unsigned` for Apple Vision
-Pro, `visr-ios-unsigned` and `visr-tvos-unsigned` for the others. GitHub keeps
-them for 14 days. Sign one with your own Apple account
+Each [release](https://github.com/VISR-CE/visr/releases) attaches unsigned
+builds, each with a `.sha256` file: `VISR-visionOS-unsigned.ipa` for Apple
+Vision Pro, `VISR-iOS-unsigned.ipa` for iPhone and iPad,
+`VISR-tvOS-unsigned.ipa` for Apple TV, and `VISR-macOS-unsigned.zip` for Mac.
+Sign one with your own Apple account
 ([AltStore](https://faq.altstore.io/) and [Sideloadly](https://sideloadly.io/faq)
 have guides), or build from source. Keep the same bundle ID when you update,
 and your saves carry over.
+
+Each run of the [iOS workflow](https://github.com/VISR-CE/visr/actions/workflows/ios.yml)
+also uploads unsigned IPAs of that commit as artifacts: `visr-visionos-unsigned`,
+`visr-ios-unsigned`, and `visr-tvos-unsigned`. GitHub keeps them for 14 days.
 
 The app reserves a 4 GB address range for the game's 32-bit memory at launch
 and falls back to about 2.2 GB if that is refused. If a Vision Pro refuses both,
@@ -103,7 +108,9 @@ PC, Custom Edition and Master Chief Collection files do not work.
 Open VISR, tap **Choose XISO** and pick the image in Files, or copy one image
 into the VISR folder before launching. The importer checks the image's file
 system, map build and campaign maps before it copies anything, then extracts
-the maps and starts the game. Later launches go straight to the game, and you
+the maps and starts the game. Apple TV has no Files app: there VISR shows an
+address and a pairing code, and you send the image from a phone or computer on
+the same network. Later launches go straight to the game, and you
 can delete the image. Saves live in the `save` folder inside the VISR folder;
 back it up before you delete the app. A build made with `--cloud-saves` also
 copies profiles and campaign saves to your private iCloud storage, so they
@@ -166,6 +173,8 @@ See [ROADMAP.md](ROADMAP.md).
   ARM64
 - `port/ios` is the Apple app: UIKit, touch controls, audio, the loader, the
   disc importer, the Metal renderer and the visionOS scenes
+- `port/macos` is the AppKit Mac app
+- `profiles/` holds the graphics settings chosen for each device
 - `port/linux` holds the platform layer, the OpenGL renderer and the Xbox
   compatibility layer shared with the upstream desktop ports, which still
   build from this tree (see [README.upstream.md](README.upstream.md))
