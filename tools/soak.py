@@ -11,8 +11,10 @@ most a few minutes:
 - checkpoint-LEVEL: a checkpoint in the middle and a revert to it later, which must turn the game's clock back;
 - coop-split-LEVEL: two players on one machine in a hosted co-op game (debug.network_test, "coop");
 - mp16-MAP: a hosted match with four players on the host and twelve stand-in machines
-  (tools/system_link_bots.py). Each stand-in needs a loopback address of its own (127.0.0.2 and up); with fewer
-  configured the match runs smaller and its line says so (--strict fails it instead).
+  (tools/system_link_bots.py), started once the host's log says it is hosting. Players are counted from the
+  host's own roster: a stand-in that never joined fails the scenario. Each stand-in needs a loopback address
+  of its own (127.0.0.2 and up); with fewer configured the match runs smaller and its line says INCOMPLETE
+  (--strict fails it instead).
 
     python3 tools/soak.py --out soak-out                      # every scenario
     python3 tools/soak.py --out soak-out --set trial          # six of them
@@ -31,6 +33,7 @@ import argparse
 import dataclasses
 import ipaddress
 import json
+import plistlib
 import re
 import socket
 import subprocess
@@ -300,7 +303,17 @@ def backtrace(out, symbols):
     return []
 
 
-def verdict(scenario, status, out, seen, stand_ins=0, strict=False):
+ROSTER_LINE = re.compile(r"network test: tick \d+.*")
+ROSTER_PLAYER = re.compile(r"\bplayer (\d+):")
+HOSTING = "network test: hosting"
+
+
+def players_joined(log):
+    """the most players the host's own once-a-second roster line (network_test.c) ever listed; 0 without one"""
+    return max((len(set(ROSTER_PLAYER.findall(line))) for line in ROSTER_LINE.findall(log)), default=0)
+
+
+def verdict(scenario, status, out, seen, stand_ins=0, strict=False, helper_failure=None):
     """(passed, the line's text) for a finished run: mac_run.py's exit status, its result folder and what
     drive() saw"""
     log = "".join((out / name).read_text(errors="replace") for name in GAME_LOGS if (out / name).is_file())
@@ -326,14 +339,21 @@ def verdict(scenario, status, out, seen, stand_ins=0, strict=False):
             return False, f"the log has no line matching {pattern!r}"
     note = f"tick {seen['ticks']}"
     if scenario.stand_ins:
-        players = HOST_PLAYERS + stand_ins
-        note += f", {players} players"
-        if stand_ins < scenario.stand_ins:
-            short = (f"{players} of {MATCH_PLAYERS} players: this computer has {stand_ins} of the "
+        if helper_failure:
+            return False, helper_failure
+        # the host's roster says who played: a stand-in that was started and never joined is a failure, a
+        # computer without the addresses for all of them an incomplete run
+        joined, started = players_joined(log), HOST_PLAYERS + stand_ins
+        if joined < started:
+            return False, (f"{joined} of the {started} players started were in the game "
+                           f"({max(joined - HOST_PLAYERS, 0)} of {stand_ins} stand-in machines joined)")
+        note += f", {joined} players"
+        if joined < MATCH_PLAYERS:
+            short = (f"INCOMPLETE, {joined} of {MATCH_PLAYERS} players: this computer has {stand_ins} of the "
                      f"{scenario.stand_ins} loopback addresses from {FIRST_STAND_IN}")
             if strict:
                 return False, short
-            note = f"tick {seen['ticks']}, REDUCED to {short}"
+            note = f"tick {seen['ticks']}, {short}"
     return True, note
 
 
@@ -343,27 +363,54 @@ def stop_app(app, run=subprocess.run):
 
 
 class StandIns:
-    """tools/system_link_bots.py beside a hosted match: started once the host may be listening, and started
-    again while the game has not begun if it gave up (a host that is not hosting yet closes the connection)"""
+    """tools/system_link_bots.py beside a hosted match: started when the host's log says it is hosting (a
+    host that is not hosting yet closes the connection), started again a few times if it gives up, and a
+    failure with its reason when the host never hosts in time"""
 
-    def __init__(self, machines, seconds, log_path, clock, popen=subprocess.Popen, wait=4.0):
+    def __init__(self, machines, seconds, log_path, clock, hosting, popen=subprocess.Popen, cap=90.0, wait=3.0,
+                 tries=5):
         self.machines, self.seconds, self.log_path, self.clock, self.popen = machines, seconds, log_path, clock, popen
-        self.process, self.next_try, self.wait, self.starts = None, clock.now() + wait, wait, 0
+        self.hosting, self.cap, self.wait, self.tries = hosting, cap, wait, tries
+        self.process, self.starts, self.failure = None, 0, None
+        self.began, self.next_try, self.hosted = clock.now(), clock.now(), False
 
     def tend(self, ticks):
-        if not self.machines or ticks > 0 or self.clock.now() < self.next_try:
+        now = self.clock.now()
+        if not self.machines or self.failure or now < self.next_try:
             return
-        if self.process is None or self.process.poll() is not None:
+        self.next_try = now + self.wait
+        if not self.hosted:
+            self.hosted = self.hosting()
+            if not self.hosted:
+                if now - self.began >= self.cap:
+                    self.failure = (f"the host's log never said \"{HOSTING}\" in {self.cap:.0f} s: "
+                                    f"the stand-in machines were not started")
+                return
+        if (self.process is None or self.process.poll() is not None) and self.starts < self.tries:
             with open(self.log_path, "a") as log:
                 self.process = self.popen(stand_in_command(self.machines, self.seconds), stdout=log,
                                           stderr=subprocess.STDOUT)
             self.starts += 1
-        self.next_try = self.clock.now() + self.wait
 
     def end(self):
         if self.process and self.process.poll() is None:
             self.process.terminate()
             self.process.wait()
+
+
+def live_log(app, runner):
+    """the game's own log while it runs: stderr.log in the runner's data folder (mac_run.py copies it to the
+    result folder afterward)"""
+    with (app / "Contents/Info.plist").open("rb") as file:
+        bundle_id = plistlib.load(file)["CFBundleIdentifier"]
+    return mac_run.native_data_folder(bundle_id, runner=runner) / "stderr.log"
+
+
+def says(path, needle):
+    try:
+        return needle in path.read_text(errors="replace")
+    except OSError:
+        return False
 
 
 def run_scenario(scenario, out, args, clock):
@@ -372,7 +419,8 @@ def run_scenario(scenario, out, args, clock):
     out.mkdir(parents=True, exist_ok=True)
     port = free_port()
     stand_ins = loopback_addresses(scenario.stand_ins) if scenario.stand_ins else 0
-    helper = StandIns(stand_ins, scenario.wall_seconds, out / "stand-ins.log", clock)
+    hosting = (lambda: says(live_log(args.app, args.runner), HOSTING)) if stand_ins else (lambda: False)
+    helper = StandIns(stand_ins, scenario.wall_seconds, out / "stand-ins.log", clock, hosting)
     with (out / "mac_run.log").open("w") as log:
         process = subprocess.Popen(run_command(scenario, out, port, args.runner, args.maps, args.picture),
                                    stdout=log, stderr=subprocess.STDOUT)
@@ -385,7 +433,7 @@ def run_scenario(scenario, out, args, clock):
         except subprocess.TimeoutExpired:
             process.kill()
             status = process.wait()
-    passed, line = verdict(scenario, status, out, seen, stand_ins, args.strict)
+    passed, line = verdict(scenario, status, out, seen, stand_ins, args.strict, helper.failure)
     frames = [] if passed else backtrace(out, args.symbols)
     return passed, line, frames, time.monotonic() - started, seen
 

@@ -174,33 +174,70 @@ def test_drive_tends_the_helper_every_round():
     assert rounds[0] == 0 and rounds == sorted(rounds) and len(rounds) >= 6
 
 
-def test_stand_ins_start_late_and_again_until_the_game_begins(tmp_path):
-    class Process:
-        def __init__(self, *arguments, **options):
-            self.ended = True      # gave up at once: the host was not hosting yet
+class Process:
+    def __init__(self, ended):
+        self.ended = ended
 
-        def poll(self):
-            return 0 if self.ended else None
+    def poll(self):
+        return 0 if self.ended else None
 
-    clock, started = Clock(), []
-    helper = soak.StandIns(3, 100, tmp_path / "stand-ins.log", clock,
-                           popen=lambda command, **options: started.append(command) or Process())
+
+def stand_ins(tmp_path, clock, hosting, ended=False, machines=3, **options):
+    started = []
+    helper = soak.StandIns(machines, 100, tmp_path / "stand-ins.log", clock, hosting,
+                           popen=lambda command, **keywords: started.append(command) or Process(ended), **options)
+    return helper, started
+
+
+def test_stand_ins_wait_for_the_host_to_say_it_is_hosting(tmp_path):
+    clock, state = Clock(), {"hosting": False}
+    helper, started = stand_ins(tmp_path, clock, lambda: state["hosting"])
+    for _ in range(10):
+        helper.tend(450)            # the clock already runs at the menu: no reason to start
+        clock.sleep(3)
+    assert not started and helper.failure is None
+    state["hosting"] = True
+    helper.tend(450)
+    assert len(started) == 1
+    for _ in range(10):
+        clock.sleep(3)
+        helper.tend(900)
+    assert len(started) == 1        # still running: never a second copy
+
+
+def test_stand_ins_that_give_up_are_started_again_a_few_times(tmp_path):
+    clock = Clock()
+    helper, started = stand_ins(tmp_path, clock, lambda: True, ended=True, tries=3)
+    for _ in range(20):
+        helper.tend(0)
+        clock.sleep(3)
+    assert len(started) == 3
+
+
+def test_a_host_that_never_hosts_is_a_clear_failure(tmp_path):
+    clock = Clock()
+    helper, started = stand_ins(tmp_path, clock, lambda: False, cap=90.0)
+    for _ in range(40):
+        helper.tend(0)
+        clock.sleep(3)
+    assert not started and "never said" in helper.failure and "network test: hosting" in helper.failure
+    scenario = by_name("mp16-bloodgulch")
+    passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(4)), played(scenario), stand_ins=3,
+                                helper_failure=helper.failure)
+    assert not passed and line == helper.failure
+
+
+def test_no_stand_ins_wanted_starts_nothing(tmp_path):
+    clock = Clock()
+    helper, started = stand_ins(tmp_path, clock, lambda: True, machines=0)
     helper.tend(0)
-    assert not started                      # not before the host can be listening
-    clock.sleep(5)
-    helper.tend(0)
-    helper.tend(0)
-    assert len(started) == 1                # one try per wait
-    clock.sleep(5)
-    helper.tend(0)
-    assert len(started) == 2                # it gave up, so again
-    clock.sleep(5)
-    helper.tend(900)
-    assert len(started) == 2                # never once the game runs
-    none = soak.StandIns(0, 100, tmp_path / "none.log", clock, popen=lambda *a, **o: started.append(a))
-    clock.sleep(9)
-    none.tend(0)
-    assert len(started) == 2
+    assert not started and helper.failure is None
+
+
+def test_says_reads_the_live_log(tmp_path):
+    assert not soak.says(tmp_path / "stderr.log", soak.HOSTING)
+    (tmp_path / "stderr.log").write_text("halo-linux: network test: hosting bloodgulch\n")
+    assert soak.says(tmp_path / "stderr.log", soak.HOSTING)
 
 
 def test_stop_app_signals_only_the_runner_app():
@@ -273,15 +310,48 @@ def test_a_scenario_needs_its_log_lines(tmp_path):
     assert not soak.verdict(checkpoint, 0, out, played(checkpoint))[0]
 
 
-def test_a_smaller_match_says_so_and_strict_fails_it(tmp_path):
+def roster(players, tick=900):
+    return f"halo-linux: network test: tick {tick}" + "".join(f" player {n}: (1.0 2.0 3.0) s0 k0" for n in range(players))
+
+
+def match_log(folder, *rosters):
+    return write_log(folder, "network test: starting the game\n" + "\n".join(rosters) + "\n")
+
+
+def test_players_are_counted_from_the_hosts_roster():
+    assert soak.players_joined("no roster here\n") == 0
+    assert soak.players_joined(roster(4)) == 4
+    # the most at any tick: machines join after the first line
+    assert soak.players_joined(roster(4, 30) + "\n" + roster(16, 60) + "\n" + roster(15, 90)) == 16
+    # other lines that say "player" are not the roster
+    assert soak.players_joined("network test: player 0 is named Player\nnetwork test: player 1 is named P2\n") == 0
+
+
+def test_a_full_match_passes_with_its_player_count(tmp_path):
     scenario = by_name("mp16-bloodgulch")
-    out = write_log(tmp_path, "network test: starting the game\n")
-    passed, line = soak.verdict(scenario, 0, out, played(scenario), stand_ins=12)
-    assert passed and line.endswith("16 players")
+    passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(16)), played(scenario), stand_ins=12)
+    assert passed and line.endswith(", 16 players") and "INCOMPLETE" not in line
+
+
+def test_stand_ins_that_never_joined_fail_the_match(tmp_path):
+    scenario = by_name("mp16-bloodgulch")
+    # the second trial: one stand-in started, the host's roster only ever had its own four players
+    passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(4)), played(scenario), stand_ins=1)
+    assert not passed and "4 of the 5 players started" in line and "0 of 1 stand-in machines joined" in line
+    passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(9)), played(scenario), stand_ins=12)
+    assert not passed and "9 of the 16 players started" in line and "5 of 12 stand-in machines joined" in line
+    # no roster at all is no players
+    passed, line = soak.verdict(scenario, 0, match_log(tmp_path), played(scenario), stand_ins=12)
+    assert not passed and "0 of the 16 players" in line
+
+
+def test_a_match_short_of_addresses_is_incomplete_and_strict_fails_it(tmp_path):
+    scenario = by_name("mp16-bloodgulch")
+    out = match_log(tmp_path, roster(5))
     passed, line = soak.verdict(scenario, 0, out, played(scenario), stand_ins=1)
-    assert passed and "REDUCED to 5 of 16 players" in line
+    assert passed and "INCOMPLETE, 5 of 16 players" in line and "1 of the 12 loopback addresses" in line
     passed, line = soak.verdict(scenario, 0, out, played(scenario), stand_ins=1, strict=True)
-    assert not passed and "5 of 16 players" in line
+    assert not passed and "INCOMPLETE, 5 of 16 players" in line
 
 
 def test_crashed_frames_keeps_the_heading_and_the_crashed_thread():
