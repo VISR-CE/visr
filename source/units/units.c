@@ -5368,7 +5368,8 @@ short vehicle_scripting_load_magic(
 {
 	long loaded_count = 0;
 
-	if (vehicle_index!=NONE)
+	/* port: a vehicle that is gone loads nothing (unit_scripting_missing) */
+	if (!unit_scripting_missing(vehicle_index))
 	{
 		struct unit_datum *vehicle = unit_get(vehicle_index);
 		struct unit_definition *vehicle_definition = unit_definition_get(vehicle->definition_index);
@@ -5392,9 +5393,11 @@ short vehicle_scripting_load_magic(
 
 		while (unit_index!=NONE)
 		{
-			struct object_datum *object = object_get(unit_index);
+			/* port: (a list keeps the index of an object deleted since it was
+			made: such an entry is passed over, where object_get halted) */
+			struct object_datum *object = object_try_and_get(unit_index);
 
-			if (TEST_FLAG(_object_mask_unit, object->object.type) &&
+			if (object && TEST_FLAG(_object_mask_unit, object->object.type) &&
 				!TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
 			{
 				struct unit_datum *unit = (struct unit_datum *)object;
@@ -5460,7 +5463,9 @@ short vehicle_scripting_load_magic(
 			unit_index != NONE;
 			unit_index = object_list_get_next(object_list_index, &reference_index))
 		{
-			if (object_get(unit_index)->object.parent_object_index == vehicle_index)
+			struct object_datum *listed = object_try_and_get(unit_index);
+
+			if (listed && listed->object.parent_object_index == vehicle_index)
 				coop_scripts_board_followers(unit_index, vehicle_index, seat_name);
 		}
 	}

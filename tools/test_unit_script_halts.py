@@ -10,7 +10,7 @@ The probe compiles the game's own functions over a small world and calls every s
 function with every kind of unit: none, a deleted one, one attached to a vehicle without a seat, one attached to
 scenery, a rider, a vehicle, scenery and a free unit. Any failed assertion ends the program.
 
-`vehicle_load_magic` is left to `test_script_call_halts.py`.
+`test_script_call_halts.py` covers the other half of `vehicle_load_magic`: a vehicle with no collision model.
 """
 from __future__ import annotations
 
@@ -59,6 +59,7 @@ SCRIPT_CALLS = [
     (UNITS, "unit_scripting_enter_vehicle", 'unit_scripting_enter_vehicle(H, H2, "passenger")'),
     (UNITS, "unit_scripting_exit_vehicle", "unit_scripting_exit_vehicle(H)"),
     (UNITS, "vehicle_scripting_unload", 'vehicle_scripting_unload(H, "")'),
+    (UNITS, "vehicle_scripting_load_magic", 'vehicle_scripting_load_magic(H, "passenger", L)'),
     (VEHICLES, "vehicle_hover", "vehicle_hover(H, TRUE)"),
     (COMMANDS, "unit_scripting_set_maximum_vitality", "unit_scripting_set_maximum_vitality(H, 1.f, 1.f)"),
     (COMMANDS, "units_scripting_set_maximum_vitality", "units_scripting_set_maximum_vitality(L, 1.f, 1.f)"),
@@ -78,7 +79,6 @@ HELPERS = [(UNITS, "unit_seat_filled"), (UNITS, "unit_has_weapon_definition_inde
            (UNITS, "unit_add_weapon_to_inventory")]
 # Not called here, with the reason.
 NOT_CALLED = {
-    "vehicle_scripting_load_magic": "test_script_call_halts.py (another change) covers it",
     "unit_solo_player_integrated_night_vision_is_active": "takes no unit",
 }
 
@@ -287,6 +287,11 @@ static boolean unit_enter_seat(long unit_index, long vehicle_index, short seat_i
 }
 static boolean unit_set_or_test_seat_and_weapon_label(long unit_index, char const *seat, char const *weapon, boolean change)
 { (void)seat; (void)weapon; (void)change; unit_get(unit_index); return TRUE; }
+static short vehicle_scripting_find_available_seats(long vehicle_index, char const *name, long unit_index, short *seats, short maximum)
+{ (void)name; (void)unit_index; (void)maximum; unit_get(vehicle_index); seats[0] = 1; return 1; }
+static void coop_enemies_rider_seated(long v, long u) { (void)v; (void)u; }
+static boolean coop_enemies_rider_unseated(long v, long u) { (void)v; (void)u; return FALSE; }
+static void actor_erase(long a, boolean d) { (void)a; (void)d; }
 static short seat_label_to_base_seat_index(char const *label) { (void)label; return 1; }
 static long unit_inventory_get_weapon(long unit_index, short index) { return index == NONE ? NONE : unit_get(unit_index)->unit.weapon_object_indices[index]; }
 static short unit_first_free_weapon_index(long unit_index) { unit_get(unit_index); return 0; }
@@ -377,6 +382,14 @@ CALLS
 		halt_call = "vehicle_scripting_unload with an attached unit";
 		EXPECT(vehicle_scripting_unload(VEHICLE, "") == 1);
 		EXPECT(unit_scripting_vehicle_test_seat(VEHICLE, "driver", RIDER));
+	}
+	if (!strcmp(only, "") || !strcmp(only, "load"))
+	{
+		/* a list with deleted units in it still loads its first free unit */
+		world_reset();
+		halt_call = "vehicle_scripting_load_magic with deleted units listed";
+		EXPECT(vehicle_scripting_load_magic(VEHICLE, "passenger", L) == 1);
+		EXPECT(objects[ON_SCENERY].object.parent_object_index == SCENERY);
 	}
 	if (!strcmp(only, "") || !strcmp(only, "graph"))
 	{
@@ -471,7 +484,7 @@ def probe():
         yield exe
 
 
-CASES = [name for _, name, _ in SCRIPT_CALLS] + ["unload", "died", "graph", "time", "weapon"]
+CASES = [name for _, name, _ in SCRIPT_CALLS] + ["unload", "load", "died", "graph", "time", "weapon"]
 
 
 @pytest.mark.parametrize("name", CASES)
