@@ -1022,7 +1022,7 @@ int host_memory_available_megabytes(void);
 #endif
 static int texture_trim_requested = 0;
 /* how many times the textures were trimmed for memory (halo_texture_memory_trims) */
-static unsigned long texture_memory_trims;
+static unsigned long texture_trim_count;
 static unsigned long texture_trim_frames[2];
 static Uint64 texture_trim_next = 0;
 
@@ -2244,7 +2244,7 @@ static void texture_trim_if_requested(void)
 	if (!texture_trim_requested)
 		return;
 	texture_trim_requested = 0;
-	texture_memory_trims++;
+	texture_trim_count++;
 	if (texture_override_cache())
 	{
 		/* (the replacements drop what the last two frames did not draw, and
@@ -2270,7 +2270,7 @@ back when this has changed since it last looked (the menus' rendered map picture
 runs between frames, on the thread that draws. */
 unsigned long halo_texture_memory_trims(void)
 {
-	return texture_memory_trims;
+	return texture_trim_count;
 }
 
 void xgpu_texture_cache_settings_read(void)
