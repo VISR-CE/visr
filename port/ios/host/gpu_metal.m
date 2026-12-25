@@ -52,6 +52,7 @@ build with render validation; nothing otherwise */
 #include "gpu_stream_ring.h"
 #include "frame_waits.h"
 #include "host_frame_timeline.h"
+#include "metal_allocation.h"
 #include "metal_compile_async.h"
 #include "metal_compile_progress.h"
 #include "metal_compile_calls.h"
@@ -673,6 +674,33 @@ __unsafe_unretained variable or passed on is not retained, and one assigned to a
 #define table_get(table, handle) ((uint32_t)(handle) < (table)->lookup_capacity ? (table)->lookup[(uint32_t)(handle)] : nil)
 #define buffer_record(handle) ((MetalBuffer *)table_get(buffers, (handle)))
 #define texture_record(handle) ((MetalTexture *)table_get(textures, (handle)))
+
+/* ---------- buffers the device may have no memory for (metal_allocation.h): asked for again once the GPU has
+finished what is committed, and nil only then. The first request is the plain one, so nothing here runs while
+memory lasts */
+static void *shared_buffer_make(void *context, unsigned long length)
+{
+	(void)context;
+	return (__bridge_retained void *)[device newBufferWithLength:length options:MTLResourceStorageModeShared];
+}
+
+static void allocation_wait(void *context)
+{
+	(void)context;
+	[last_committed waitUntilCompleted];
+}
+
+static id<MTLBuffer> shared_buffer(unsigned long length, const char *purpose)
+{
+	unsigned waits;
+	id<MTLBuffer> made = (__bridge_transfer id<MTLBuffer>)metal_allocate_patiently(shared_buffer_make, allocation_wait,
+		NULL, length, &waits);
+
+	if (waits)
+		platform_log("Metal: no memory for %s (%lu bytes); %s after waiting for the GPU", purpose, length,
+			made ? "there was" : "still none");
+	return made;
+}
 
 /* room for size bytes at alignment in the current chunk, moving to the next
 (created as needed, never smaller than its chunk_size) when it doesn't fit; never
@@ -2419,6 +2447,21 @@ static gpu_buffer gpu_metal_buffer_create(uint32_t size)
 	}
 }
 
+/* no memory for a rename (METAL_WRITE_AFTER_WAIT): the commands that read the buffer run to their end, the open
+command buffer committed first if it holds one, and the write then goes in place */
+static void buffer_wait_unused(MetalBuffer *record)
+{
+	if (record->used >= current_serial)
+		commit(NO);
+	while (busy(record->used))
+	{
+		[last_committed waitUntilCompleted];
+		/* (a completion handler can run after waitUntilCompleted returns) */
+		if (busy(record->used))
+			usleep(100);
+	}
+}
+
 static void gpu_metal_buffer_write(gpu_buffer buffer, uint32_t offset, uint32_t size, const void *data, uint32_t flags)
 {
 	@autoreleasepool
@@ -2434,13 +2477,17 @@ static void gpu_metal_buffer_write(gpu_buffer buffer, uint32_t offset, uint32_t 
 		the commands already recorded keep the old storage */
 		if (!(flags & GPU_WRITE_UNUSED) && busy(record->used))
 		{
-			id<MTLBuffer> renamed = [device newBufferWithLength:record->buffer.length
-				options:MTLResourceStorageModeShared];
+			id<MTLBuffer> renamed = shared_buffer(record->buffer.length, "a buffer written while in use");
 
-			memcpy(renamed.contents, record->buffer.contents, record->buffer.length);
-			record->buffer = renamed;
-			record->used = 0;
-			renames++;
+			if (metal_write_plan(0, 1, renamed != nil) == METAL_WRITE_RENAMED)
+			{
+				memcpy(renamed.contents, record->buffer.contents, record->buffer.length);
+				record->buffer = renamed;
+				record->used = 0;
+				renames++;
+			}
+			else
+				buffer_wait_unused(record);
 		}
 		memcpy((unsigned char *)record->buffer.contents + offset, data, size);
 	}
