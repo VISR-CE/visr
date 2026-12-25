@@ -12,13 +12,14 @@ Unlike the other libraries here, `stb_vorbis.c` is **not** unchanged: a Custom
 Edition map is untrusted input, and the decoder reads the map's streams, so
 it carries checks upstream does not have, each marked with a `port:`
 comment. As changed, its SHA-256 is
-`16ceceac06245040d7ec5965d150a08aa53d663a4cecbe3302f447a12a03b6a3`.
+`ef9debac4b66680f37c92807e266f3e63973d7612f1e80e91ea7dd25bb8d3e7a`.
 
 - `alloca.h` included on macOS too.
 - `submap_floor` and `submap_residue` hold 16 entries, as many as the
   mapping's 4-bit submap count (plus one) allows (upstream has 15).
 - `setup_malloc` and `setup_temp_malloc` refuse a size whose rounding to 8
-  would overflow.
+  would overflow, and compare it with the room left in the caller's buffer
+  without a sum that could overflow.
 - `lookup1_values` refuses a code book of no dimensions or entries (it
   divided by the dimensions), and compares the powers as floats rather than
   casting values past an int's range to int.
@@ -27,7 +28,10 @@ comment. As changed, its SHA-256 is
 - The comment header's vendor string and comment lengths, and its comment
   count, are no larger than the stream holds; the comment list is zeroed
   when allocated, and its length 0 when it is not.
-- A code book's entries times its dimensions is at most 2^24.
+- A code book has at least one entry and one dimension, and its entries
+  times its dimensions is at most 2^24.
+- `codebook_decode_deinterleave_repeat` ends its last vector at the end of
+  the channels' buffers (upstream's sum had a sign wrong; fixed there since).
 - `do_floor` masks the table index of the flat run after a floor's last
   point to 255, as `draw_line` masks its own (upstream reads past
   `inverse_db_table` for a floor value over 255).
@@ -35,5 +39,6 @@ comment. As changed, its SHA-256 is
 `LICENSE` is a copy of that notice. The Custom Edition maps' Ogg Vorbis
 sounds are decoded with it when a map loads
 (`port/linux/game/custom_edition_sounds.c`, which includes it for its
-declarations); it is compiled as the port's game units are and builds into
+declarations), in one buffer of a fixed size that the caller gives it; it is
+compiled as the port's game units are and builds into
 the Linux, Windows, Android and web builds.
