@@ -647,7 +647,8 @@ static boolean can_touch_team(
 	}
 	else if (game_engine_get_variant()->game_engine_variant.race.race_type == _race_type_flag_rally)
 	{
-		can_touch = race_globals.rally_flag == team_index;
+		/* port: and no flag at all while the rally has none (new_rally_flag) */
+		can_touch = race_globals.rally_flag != NONE && race_globals.rally_flag == team_index;
 	}
 	else if (race_globals.lap_bit_vector[absolute_player_index] == race_globals.lap_completed_value)
 	{
@@ -698,10 +699,16 @@ static long new_rally_flag(
 
 	if (old_flag != NONE)
 		count--;
-	match_assert(
-		"c:\\halo\\SOURCE\\game\\game_engine_race.c",
-		0x2A8,
-		count > 0);
+	/* port: a map need not have track flags for a rally (a Custom Edition
+	map made for other game types has none, or one): the original asserted
+	another flag to go to here, which the retail game carried on past. With
+	none there is no flag to touch (can_touch_team), at the start or after
+	the map's one flag has been touched, and no random number is drawn */
+	if (count <= 0)
+	{
+		error(_error_silent, "### ERROR no other race track flag for the rally; there is no flag to touch");
+		return NONE;
+	}
 	random_index = random_range(0, count);
 
 	for (itr = 0; itr < scenario->netgame_flags.count; itr++)

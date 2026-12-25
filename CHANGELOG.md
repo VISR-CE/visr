@@ -121,6 +121,7 @@
 - **benchmarks**: make the sticky suite bar full-width and opaque so charts never show around it — the bar's page color and bottom line now extend past the column with `box-shadow` and `clip-path`, headings and chart blocks keep `scroll-margin-top` clear of it, and it stays non-sticky on phones.
 - **multiplayer**: start King of the Hill on a map without hill 0 or without any hill — `king_engine_initialize_for_new_map` halted the game at load when the map (a Custom Edition map made for other game types) had no hill flags numbered 0, or its first hill had no area; it now starts on the first of the map's hills that has one, and with none the game runs with no hill: nothing is drawn, there is no waypoint and nobody scores
 - **multiplayer**: start Oddball on a map without a ball spawn — the ball goes to the first starting location, as intended since the earlier fix, but an assertion before that position was returned still halted the game at load on such a map (a Custom Edition map made for other game types)
+- **multiplayer**: run a Rally race on a map with fewer than two track flags — `new_rally_flag` halted the game at load on a map with no track flags and at the first flag touched on a map with one (a Custom Edition map made for other game types); the rally now has no flag to touch when there is no other flag to go to, and the game runs to its time limit
 
 ### build
 
