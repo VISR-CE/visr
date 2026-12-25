@@ -117,6 +117,11 @@ def build_parser():
     parser.add_argument('--register-device', metavar='UDID',
                         help='signed device builds: build for this one device and let Xcode register it with the team '
                              '(-allowProvisioningDeviceRegistration). Off by default: a build never registers a device unasked')
+    parser.add_argument('--register-this-mac', action='store_true',
+                        help='--mac builds signed for the team (--cloud-saves, --benchmark-upload, --shader-upload, '
+                             '--perf-reports): let Xcode register this Mac with the team '
+                             '(-allowProvisioningDeviceRegistration). Off by default: a build never registers a device '
+                             'unasked, so on a Mac the team does not list yet the signed build stops at signing')
     parser.add_argument('--cloud-saves', action='store_true',
                         help='sync saves through the player\'s private iCloud database (docs/cloud-saves.md). The App ID '
                              'needs the iCloud capability with CloudKit and the container; a signed build with this '
@@ -241,6 +246,8 @@ def main():
         parser.error('--team is only used for signed device builds')
     if args.register_device and not args.team:
         parser.error('--register-device is for signed device builds (--team)')
+    if args.register_this_mac and not args.mac:
+        parser.error('--register-this-mac is for the Mac Catalyst test host (--mac)')
     if args.ipa and args.simulator:
         parser.error('--ipa requires a device build')
     if args.app_store_package and not args.team:
@@ -763,7 +770,9 @@ def build_mac(args, cloud, data_packs=()):
         *host_pgo_flags(args.host_pgo))
     # ad hoc, except with --cloud-saves or --benchmark-upload: iCloud entitlements need a development signature and a
     # Mac profile (and the Mac itself registered with the team, which a Mac profile lists as its device)
-    signing=(['-allowProvisioningUpdates','-allowProvisioningDeviceRegistration'] if args.cloud_saves or args.benchmark_upload or args.shader_upload or args.perf_reports else
+    # (a registered Mac is all such a build needs; registering one is an account change, made only when asked for)
+    signing=(['-allowProvisioningUpdates',*(['-allowProvisioningDeviceRegistration'] if args.register_this_mac else [])]
+             if args.cloud_saves or args.benchmark_upload or args.shader_upload or args.perf_reports else
              ['CODE_SIGN_STYLE=Manual','CODE_SIGN_IDENTITY=-','DEVELOPMENT_TEAM='])
     drop_stale_ffmpeg_license(build, args.bink)
     run('cmake','--build',build,'--config','Release','--target','VISR','--','-quiet',

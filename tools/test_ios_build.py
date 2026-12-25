@@ -569,6 +569,52 @@ def test_the_guard_test_refuses_a_switch_under_another_conditional(tmp_path):
     assert guarded == [False]
 
 
+def every_command_with(monkeypatch, tmp_path, *arguments):
+    """Every command a build would run, flattened: for rules about a flag no command may carry"""
+    commands = []
+    configure_with(monkeypatch, tmp_path, *arguments)
+    monkeypatch.setattr(ios_build, 'run', lambda *command: commands.extend(str(part) for part in command))
+    ios_build.main()
+    return commands
+
+
+REGISTRATION = '-allowProvisioningDeviceRegistration'
+SIGNED_MAC_OPTIONS = ('--cloud-saves', '--benchmark-upload', '--shader-upload', '--perf-reports')
+
+
+def options_that_sign_the_mac_build():
+    """The options `build_mac` signs for the team for, read from its source so a new one joins the test"""
+    import inspect, re
+    source = inspect.getsource(ios_build.build_mac)
+    condition = source[source.index('signing=('):source.index("['CODE_SIGN_STYLE=Manual'")]
+    return tuple('--' + name.replace('_', '-') for name in re.findall(r'args\.(\w+)', condition) if name != 'register_this_mac')
+
+
+def test_the_mac_signing_options_under_test_are_the_ones_the_build_reads():
+    assert set(options_that_sign_the_mac_build()) == set(SIGNED_MAC_OPTIONS)
+
+
+@pytest.mark.parametrize('option', SIGNED_MAC_OPTIONS)
+def test_a_signed_mac_build_registers_no_device_unless_asked(monkeypatch, tmp_path, option):
+    """Bug class: a build option that changes the developer account as a side effect. Registering a device is asked
+    for by its own option on every target"""
+    extra = ['--team', 'ABCDE12345']
+    quiet = every_command_with(monkeypatch, tmp_path, '--mac', option, *extra)
+    assert '-allowProvisioningUpdates' in quiet and REGISTRATION not in quiet
+    asked = every_command_with(monkeypatch, tmp_path, '--mac', option, *extra, '--register-this-mac')
+    assert REGISTRATION in asked
+
+
+def test_an_ad_hoc_mac_build_never_registers(monkeypatch, tmp_path):
+    assert REGISTRATION not in every_command_with(monkeypatch, tmp_path, '--mac')
+    assert REGISTRATION not in every_command_with(monkeypatch, tmp_path, '--mac', '--register-this-mac')
+
+
+def test_registering_this_mac_is_only_for_the_catalyst_build(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit):
+        configure_with(monkeypatch, tmp_path, '--unsigned', '--register-this-mac')
+
+
 def test_catalyst_mac_build_names_the_requested_data_pack_channel(monkeypatch, tmp_path):
     configure = configure_with(monkeypatch, tmp_path, '--mac', '--data-pack-channel', 'tester',
                                '--recording-feed-url', 'https://packs.example/recordings-2-x.json')
