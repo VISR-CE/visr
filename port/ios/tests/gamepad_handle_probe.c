@@ -2,12 +2,44 @@
    host_sdl_poll_event. A controller that sleeps and wakes is a new one to SDL each time. The class: an entry in a
    fixed table is given back when the thing it names goes away. Two controllers are connected, and one keeps
    reconnecting far more often than the table has room for: the other keeps its handle and its rumble, the one that
-   returns reads and rumbles again, and the table still has room. */
+   returns reads and rumbles again, and the table still has room. The game's thread may look a controller up at any
+   moment of its removal, so the probe does that too: around each close, and with the removal inside the lookup. */
 #include "test_wait.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <SDL3/SDL.h>
+
+static void gamepad_removed(SDL_JoystickID id);
+uint32_t host_sdl_gamepad_from_id(uint32_t id);
+static SDL_JoystickID pulled;   /* a controller that goes away the next time it is found */
+
+/* the other thread's lookup just before a gamepad closes, and just after */
+static void close_between_lookups(SDL_Gamepad *gamepad)
+{
+	SDL_JoystickID id = SDL_GetGamepadID(gamepad);
+
+	host_sdl_gamepad_from_id(id);
+	SDL_CloseGamepad(gamepad);
+	host_sdl_gamepad_from_id(id);
+}
+
+static SDL_Gamepad *pull(SDL_JoystickID id, SDL_Gamepad *gamepad)
+{
+	if (gamepad && id == pulled)
+	{
+		pulled = 0;
+		gamepad_removed(id);
+	}
+	return gamepad;
+}
+
+static SDL_Gamepad *found(SDL_JoystickID id) { return pull(id, SDL_GetGamepadFromID(id)); }
+static SDL_Gamepad *opened(SDL_JoystickID id) { return pull(id, SDL_OpenGamepad(id)); }
+#define SDL_CloseGamepad close_between_lookups
+#define SDL_GetGamepadFromID found
+#define SDL_OpenGamepad opened
 #include "../host/host_sdl.c"
 #include "host_gamepad_merge.h"
 
@@ -150,6 +182,12 @@ int main(void)
 		}
 		/* opened twice, as when the guest and the enumeration both do */
 		assert(host_sdl_open_gamepad(returns) == handle && handle);
+		/* every other time it goes away while another thread looks it up, or opens it again */
+		if (round % 2)
+		{
+			pulled = returns;
+			assert(!(round % 4 == 1 ? host_sdl_gamepad_from_id(returns) : host_sdl_open_gamepad(returns)) && !pulled);
+		}
 		assert(SDL_DetachVirtualJoystick(returns));
 		poll_events();
 		assert(!SDL_GetGamepadFromID(returns) && !host_sdl_gamepad_from_id(returns));
