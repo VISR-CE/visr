@@ -357,11 +357,10 @@ static int shot_read(struct json *j, int i, struct photo_shot *s)
 }
 /* The largest framing or landmark file read. */
 #define JSON_FILE_MAX 262144
-/* Reads and parses the JSON file at path into j (which it allocates, with the text it points into; free both
-with json_file_free). 1 for a whole, valid document; 0 for a missing, unreadable, oversized or malformed file. */
-static int json_file_read(const char *path, char **text, struct json **j)
+/* Reads and parses the JSON file (closed here; null for one that did not open) into j (which it allocates, with the
+text it points into; free both with json_file_free). 1 for a whole, valid document; 0 for a missing, unreadable, oversized or malformed file. */
+static int json_file_read(FILE *file, char **text, struct json **j)
 {
-	FILE *file = fopen(path,"r");
 	size_t length;
 	int ok = 0;
 	*text = malloc(JSON_FILE_MAX + 1); *j = calloc(1,sizeof(**j));
@@ -375,13 +374,13 @@ static int json_file_read(const char *path, char **text, struct json **j)
 	return ok;
 }
 static void json_file_free(char *text, struct json *j) { free(text); free(j); }
-int photo_fragment_read(const char *path, const char *key, struct photo_shot *shot, int *revision)
+static int fragment_read(FILE *file, const char *key, struct photo_shot *shot, int *revision)
 {
 	char *text;
 	struct json *j;
 	int ok = 0, schema, map, shots, i, count = 0;
 	struct photo_shot next;
-	if (!json_file_read(path,&text,&j) || !key_valid(key)) goto done;
+	if (!json_file_read(file,&text,&j) || !key_valid(key)) goto done;
 	if (!integer(j,field(j,1,"schema"),&schema) || (schema != 1 && schema != 2)) goto done;
 	map = field(j,field(j,1,"maps"),key);
 	if (!integer(j,field(j,map,"revision"),revision) || *revision < 1) goto done;
@@ -396,6 +395,10 @@ int photo_fragment_read(const char *path, const char *key, struct photo_shot *sh
  done:
 	json_file_free(text,j); return ok;
 }
+int photo_fragment_read(const char *path, const char *key, struct photo_shot *shot, int *revision)
+{
+	return fragment_read(fopen(path,"r"),key,shot,revision);
+}
 static void vector_write(FILE *f, const float *v, int count)
 {
 	int i; fputc('[',f);
@@ -408,12 +411,14 @@ int host_map_framings_feed_path(const char *key, char *path, unsigned int size);
 #else
 static int host_map_framings_feed_path(const char *key, char *path, unsigned int size)
 { (void)key; (void)path; (void)size; return 0; }
+#define halo_host_fopen fopen
 #endif
 int photo_framing_feed_lookup(const char *key, struct photo_shot *shot, int *revision)
 {
 	char path[1024];
 	if (strncmp(key,"blake2b:",8) || !host_map_framings_feed_path(key,path,sizeof path)) return 0;
-	return photo_fragment_read(path,key,shot,revision);
+	/* (the host's own path: not one the game's fopen may put the data folder before) */
+	return fragment_read(halo_host_fopen(path,"r"),key,shot,revision);
 }
 static unsigned int hash_bytes(unsigned int h, const void *data, size_t size)
 {
@@ -704,7 +709,7 @@ int photo_landmark_append(const char *path, const char *key, const float point[3
 	{
 		fclose(f);
 		result = PHOTO_LANDMARK_FOREIGN;
-		if (!json_file_read(path,&text,&j) || !integer(j,field(j,1,"schema"),&schema) || schema != 1 ||
+		if (!json_file_read(fopen(path,"r"),&text,&j) || !integer(j,field(j,1,"schema"),&schema) || schema != 1 ||
 			!string_read(j,field(j,1,"map"),map,sizeof(map)) || strcmp(map,key) ||
 			!(landmarks = field(j,1,"landmarks")) || j->t[landmarks].type != '[') goto done;
 		for (item = landmarks + 1; item < j->t[landmarks].next; item = j->t[item].next)

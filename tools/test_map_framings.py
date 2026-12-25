@@ -586,3 +586,55 @@ def test_refused_framings_record_the_attempt_once():
 
 def test_photo_mode_end_clears_the_notice():
     assert source.reach_contains('port/linux/game/photo_mode.c', 'photo_mode_end', 'notice', depth=1)
+
+
+# the game's build of photo_framing.c: its fopen puts the data folder before every path (port/linux/include/stdio.h),
+# and the host's answer is a path of the host's own
+GAME_BUILD_PROBE = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static const char *feed_file, *data_folder;
+static FILE *halo_linux_fopen(const char *path, const char *mode)
+{
+    char host_path[2048];
+    snprintf(host_path, sizeof(host_path), "%s/%s", data_folder, path);
+    return fopen(host_path, mode);
+}
+FILE *halo_host_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+int host_map_framings_feed_path(const char *key, char *path, unsigned int size) /* fake: answers with the probe's own feed file */
+{
+    (void)key;
+    return snprintf(path, size, "%s", feed_file) < (int)size;
+}
+#define HALO_ILP32
+#define fopen halo_linux_fopen
+#include "photo_framing.c"
+#undef fopen
+void photo_framing_report(const char *message) { (void)message; }
+int main(int argc, char **argv)
+{
+    struct photo_shot shot;
+    int revision = 0;
+    assert(argc == 4);
+    data_folder = argv[1]; feed_file = argv[2];
+    printf("%d %d\n", photo_framing_feed_lookup(argv[3], &shot, &revision), revision);
+    return 0;
+}
+'''
+
+
+def test_the_game_reads_a_downloaded_framing_at_the_path_the_host_gives(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    key = 'blake2b:' + 'a' * 64
+    data = good()
+    data['maps'] = {key: data['maps']['stock:example']}
+    feed = tmp_path / 'packs' / 'map-framings.json'
+    feed.parent.mkdir()
+    feed.write_text(framing.stable(data))
+    (tmp_path / 'data').mkdir()
+    probe = tmp_path / 'game_build.c'
+    probe.write_text(GAME_BUILD_PROBE)
+    executable = cc.build([probe], output=tmp_path / 'game-build', includes=[root / 'port/linux/game'])
+    result = subprocess.run([str(executable), str(tmp_path / 'data'), str(feed), key], capture_output=True, text=True, check=True)
+    assert result.stdout.split()[0] == '1' and int(result.stdout.split()[1]) >= 1

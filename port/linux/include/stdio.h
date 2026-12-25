@@ -60,6 +60,8 @@ FILE *halo_linux_fopen(const char *path, const char *mode);
 FILE *halo_linux_freopen(const char *path, const char *mode, FILE *stream);
 int halo_linux_remove(const char *path);
 int halo_linux_rename(const char *old_path, const char *new_path);
+/* a path the host gave (host_map_framings_feed_path), opened as it is: the calls above put the data folder before it */
+FILE *halo_host_fopen(const char *path, const char *mode);
 #define fopen halo_linux_fopen
 #define freopen halo_linux_freopen
 #define remove halo_linux_remove
