@@ -598,6 +598,19 @@ static short hud_multitexture_overlay_blend_function(
 	return blend_function;
 }
 
+/* port: a map's fade for an overlay's map, kept in [0, 1] as the tools keep
+it (not a number: 0). An effector's out bounds are the map's, and a Custom
+Edition map's can be outside that, which asserted below; a fade inside it is
+returned as it is */
+static real hud_overlay_fade_pin(
+	real fade)
+{
+	if (fade>=0.0f && fade<=1.0f)
+		return fade;
+
+	return fade>1.0f ? 1.0f : 0.0f;
+}
+
 static void hud_draw_multitexture_overlay(
 	struct multitexture_overlay_hud_element_definition const *overlay,
 	short local_player_index,
@@ -905,6 +918,7 @@ static void hud_draw_multitexture_overlay(
 			else if (effector->destination_type ==
 				_hud_multitexture_overlay_effector_type_alpha)
 			{
+				dest_value = hud_overlay_fade_pin(dest_value); /* port */
 				texture_fade[0] = dest_value;
 				parameters.map_fade[0] = &texture_fade[0];
 				match_assert(
@@ -934,6 +948,7 @@ static void hud_draw_multitexture_overlay(
 			else if (effector->destination_type ==
 				_hud_multitexture_overlay_effector_type_alpha)
 			{
+				dest_value = hud_overlay_fade_pin(dest_value); /* port */
 				texture_fade[1] = dest_value;
 				parameters.map_fade[1] = &texture_fade[1];
 				match_assert(
@@ -963,6 +978,7 @@ static void hud_draw_multitexture_overlay(
 			else if (effector->destination_type ==
 				_hud_multitexture_overlay_effector_type_alpha)
 			{
+				dest_value = hud_overlay_fade_pin(dest_value); /* port */
 				texture_fade[2] = dest_value;
 				parameters.map_fade[2] = &texture_fade[2];
 				match_assert(
