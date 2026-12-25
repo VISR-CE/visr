@@ -185,17 +185,19 @@ static uint64_t storage_available(NSString *folder,uint64_t *found) {
     if(!statvfs(folder.fileSystemRepresentation,&disk)){volume_read=1;volume=(uint64_t)disk.f_bavail*disk.f_frsize;}
 #ifdef HALO_DEVELOPMENT_HOOKS
     /* Development only: HALO_TEXTURE_UPSCALE_CAPACITY="opportunistic,important" (MB) replaces the two reads, so a test can
-       show a phone with little free storage, or a failed read ("-" for unread) */
+       show a phone with little free storage, or a failed read ("-" for unread). A third value replaces the volume's
+       free blocks as well: without it the answer is still capped by the free space of the Mac the test runs on. */
     /* Re-read the file on every storage check so a running retry test can free space without relaunching. */
     NSString *capacity=nil;
     const char *capacity_file=getenv("HALO_TEXTURE_UPSCALE_CAPACITY_FILE");
     if(capacity_file&&capacity_file[0]=='/')
         capacity=[NSString stringWithContentsOfFile:@(capacity_file) encoding:NSUTF8StringEncoding error:nil];
     const char *fake=capacity?capacity.UTF8String:getenv("HALO_TEXTURE_UPSCALE_CAPACITY");
-    if(fake){char o[32]="",i[32]="";sscanf(fake,"%31[^,],%31s",o,i);
+    if(fake){char o[32]="",i[32]="",v[32]="";sscanf(fake,"%31[^,],%31[^,\n ],%31s",o,i,v);
         opportunistic_read=strcmp(o,"-")!=0;opportunistic=(uint64_t)strtoull(o,NULL,10)<<20;
         important_read=strcmp(i,"-")!=0;important=(uint64_t)strtoull(i,NULL,10)<<20;
-        if(!important_read){volume_read=0;}}
+        if(!important_read){volume_read=0;}
+        if(v[0]){volume_read=strcmp(v,"-")!=0;volume=(uint64_t)strtoull(v,NULL,10)<<20;}}
 #endif
     /* Found is the base before the headroom: the smaller of important capacity and free blocks, or whichever read. */
     uint64_t base=texture_cache_storage_base(important_read,important,volume_read,volume);
@@ -1215,6 +1217,13 @@ void host_texture_upscale_paused(int paused) {
 }
 
 /* ---------- the import phase (rule 2) */
+/* The clock of the import screen's message loop and its wait between looks at the button. The retry note's 3 s are
+   counted on this pair alone, so a probe that names its own pair before importing this file steps through them
+   without a real wait, and a busy host cannot make the note shorter or longer than the loop saw it. */
+#ifndef IMPORT_MESSAGE_NOW
+#define IMPORT_MESSAGE_NOW() now()
+#define IMPORT_MESSAGE_WAIT() usleep(100000)
+#endif
 #define IMPORT_SHOWN_KEY @"VISRUpscaleImportShown"
 int host_texture_upscale_first_run_phase(const char *root) {
     host_texture_upscale_init(root);
@@ -1319,7 +1328,7 @@ resume_import:
         struct host_texture_upscale_import_status status={.fraction=shown,.tick=tick,.message=message,
             .detail=texture_upscale_import_end_detail(end),.can_retry=texture_upscale_import_retry_available(end)};
         if(end==TEXTURE_UPSCALE_END_REFUSED_STORAGE){status.found_bytes=atomic_load(&storage_found);status.needed_bytes=import_storage_needed();}
-        double note_until=0,shown_at=now();
+        double note_until=0,shown_at=IMPORT_MESSAGE_NOW();
 #ifdef HALO_DEVELOPMENT_HOOKS
         /* Development only: HALO_TEXTURE_UPSCALE_TEST_RETRY="5,20" presses Try Again that many seconds after the message
            shows, so a test can step through the retry where no mouse can reach the window (a locked screen) */
@@ -1328,10 +1337,10 @@ resume_import:
             while((item=strsep(&cursor,","))&&test_count<8)test_presses[test_count++]=atof(item);free(copy);}
 #endif
         for(;;){
-            status.retry_note=now()<note_until?texture_upscale_import_retry_note(end):NULL;
+            status.retry_note=IMPORT_MESSAGE_NOW()<note_until?texture_upscale_import_retry_note(end):NULL;
             int action=progress(context,&status);
 #ifdef HALO_DEVELOPMENT_HOOKS
-            if(action==HOST_TEXTURE_UPSCALE_WAIT&&test_next<test_count&&now()-shown_at>=test_presses[test_next]){test_next++;action=HOST_TEXTURE_UPSCALE_TRY_AGAIN;}
+            if(action==HOST_TEXTURE_UPSCALE_WAIT&&test_next<test_count&&IMPORT_MESSAGE_NOW()-shown_at>=test_presses[test_next]){test_next++;action=HOST_TEXTURE_UPSCALE_TRY_AGAIN;}
 #else
             (void)shown_at;
 #endif
@@ -1358,9 +1367,9 @@ resume_import:
                     schedule_pump();
                     goto resume_import;
                 }
-                status.can_retry=1;note_until=now()+3;
+                status.can_retry=1;note_until=IMPORT_MESSAGE_NOW()+3;
             }
-            usleep(100000);
+            IMPORT_MESSAGE_WAIT();
         }
     }
     atomic_store(&import_shown,-1);

@@ -1,5 +1,11 @@
 /* Exercise durable publication and lifecycle handoffs without a model or game process. */
 #define HALO_DEVELOPMENT_HOOKS 1
+/* The import message loop runs on this clock: each of its waits is one tenth of a second here and no time at all on
+   the host, so the retry note's 3 s are a count of the loop's own steps (bug class: a test that asserts a span of
+   real time, which a busy host stretches or, measured from the wrong end, shortens). */
+static long message_ticks;
+#define IMPORT_MESSAGE_NOW() (1000.0+(double)message_ticks/10.0)
+#define IMPORT_MESSAGE_WAIT() ((void)message_ticks++)
 #import "host_texture_upscale.m"
 #include <assert.h>
 #include <stdarg.h>
@@ -83,7 +89,7 @@ const char *texture_policy_result_name(enum texture_policy_result result) {
 struct retry_test {
     NSString *capacity_path;
     int presses,disabled,resumed,saw_note,start_after_resume;
-    double note_began;
+    long note_began;
     double fraction;
 };
 static int retry_progress(void *opaque,const struct host_texture_upscale_import_status *status) {
@@ -99,16 +105,17 @@ static int retry_progress(void *opaque,const struct host_texture_upscale_import_
     assert(status->needed_bytes>=TEXTURE_CACHE_FALLBACK_HEADROOM);
     assert(status->found_bytes==(64ull<<20));
     if(!status->can_retry){test->disabled++;return HOST_TEXTURE_UPSCALE_WAIT;}
-    /* The note's deadline starts when the host sees this press, so time the note from the press, not from when this
-       callback first happens to observe it: a slow runner can delay that observation, which only shortens the span. */
-    if(test->presses==0){test->presses++;test->note_began=now();return HOST_TEXTURE_UPSCALE_TRY_AGAIN;}
+    /* The note's deadline starts when the host sees this press. On the loop's own clock the note is then there at
+       every look for 3 s: 30 looks a tenth of a second apart (29 or 31 where a sum of tenths rounds the other way). */
+    if(test->presses==0){test->presses++;test->note_began=message_ticks;return HOST_TEXTURE_UPSCALE_TRY_AGAIN;}
     if(status->retry_note){
         assert(!strcmp(status->retry_note,"Still not enough free storage."));
-        test->saw_note=1;
+        test->saw_note++;
         return HOST_TEXTURE_UPSCALE_WAIT;
     }
-    assert(test->saw_note&&now()-test->note_began>=2.8);
-    assert([@"9000,9000" writeToFile:test->capacity_path atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    assert(test->saw_note>=29&&test->saw_note<=31&&message_ticks-test->note_began==test->saw_note+1);
+    /* (the third value is the volume's free space: the answer must not depend on this Mac's own) */
+    assert([@"9000,9000,9000" writeToFile:test->capacity_path atomically:YES encoding:NSUTF8StringEncoding error:nil]);
     test->presses++;return HOST_TEXTURE_UPSCALE_TRY_AGAIN;
 }
 int main(void) {@autoreleasepool {
@@ -225,6 +232,17 @@ int main(void) {@autoreleasepool {
     assert(continued_begins==2&&continued_ends==2&&atomic_load(&import_shown)==-1);
     assert(atomic_load(&retry_scheduled)); /* manual retry never replaces or cancels the timer */
     assert(storage_available(cache,&found)>0&&found==(9000ull<<20));
+    /* the mocked volume is the one counted: a phone's free blocks under its important capacity, an unread volume,
+       and a value far above any real disk, none of them this Mac's */
+    assert([@"9000,9000,100" writeToFile:capacity atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    assert(storage_available(cache,&found)==0&&found==(100ull<<20));
+    assert([@"9000,9000,-" writeToFile:capacity atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    assert(storage_available(cache,&found)>0&&found==(9000ull<<20));
+    assert([@"90000000,90000000,90000000" writeToFile:capacity atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    assert(storage_available(cache,&found)>0&&found==(90000000ull<<20));
+    assert([@"0,64\n" writeToFile:capacity atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+    assert(storage_available(cache,&found)==0&&found==(64ull<<20));
+    assert([@"9000,9000,9000" writeToFile:capacity atomically:YES encoding:NSUTF8StringEncoding error:nil]);
     /* Settings' delete empties the folder the texture repair keeps its records in too, so the repair is told on both
        paths (bug class: a delete that leaves another owner's in-memory copy of the folder's contents) */
     upscale_enabled=YES;assert(!host_texture_upscale_delete_cache(cache_directory().fileSystemRepresentation));
