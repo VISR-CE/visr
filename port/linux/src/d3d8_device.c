@@ -5032,6 +5032,9 @@ long halo_screen_commit(void)
 		screen_width = width;
 		screen_scale[0] = scale[0];
 		screen_scale[1] = scale[1];
+		/* (the effect targets made at the scale before are freed two seconds on, as the knob cycle's are: a size
+		changed with dynamic resolution off, as a window resized is, otherwise kept one set for every size it had) */
+		knob_release_frame = device.frame + 120;
 		if (device.created)
 		{
 			device.presentation.BackBufferWidth = (UINT)width;
