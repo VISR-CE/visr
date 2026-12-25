@@ -17,8 +17,6 @@ so the audio callback is handed to a thread that has one.
 #if TARGET_OS_VISION
 #include "host_theater.h"
 #include "host_stereo.h"
-#include "host_loop_quit.h"
-_Atomic int *host_quit_requested_flag(void); /* host_main.m */
 #endif
 #include "host_audio_session.h"
 #include "host.h"
@@ -721,9 +719,6 @@ int host_sdl_poll_event(void *event)
 	static unsigned long polls;
 
 #if TARGET_OS_VISION
-	/* the main thread asked to quit (the game's window scene closed, with the game thread): the Compositor frame is
-	ended, then the game leaves. Never set with the game on main */
-	host_loop_quit_poll(host_quit_requested_flag(), host_theater_frame_end_if_owner, host_exit);
 	/* the game thread's own latch points, before anything reads what they bring: a renderer the main thread left
 	waiting (nothing with a frame open) and the pinches it queued. Both are empty with the game on main */
 	host_theater_adopt_pending();

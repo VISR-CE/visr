@@ -149,14 +149,6 @@ void host_fatal(const char *format,...) {
     exit(1);
 }
 /* host_abort, the guest runtime's own fatal errors, is host_crash.c's */
-#if TARGET_OS_VISION
-/* With the game thread, the scene-disconnect observer (main) must not tear the app down under a Compositor frame
-   the game thread holds open: it sets quit_requested, the game's poll (host_sdl_poll_event) ends its frame and
-   leaves through host_exit, and a timer on main exits anyway when the game has not answered in a second (held in
-   the background, or stuck). exit_begun keeps that timer from starting a second exit. */
-static _Atomic int quit_requested,exit_begun;
-_Atomic int *host_quit_requested_flag(void) { return &quit_requested; }
-#endif
 void host_exit(int code) {
 #if HALO_NATIVE_MAC || TARGET_OS_TV || TARGET_OS_VISION || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST)
     if (!host_on_main_thread() && host_game_thread_enabled()) {
@@ -167,9 +159,6 @@ void host_exit(int code) {
         /* Leave guest state parked while main finishes shutdown callbacks. */
         for (;;) pause();
     }
-#endif
-#if TARGET_OS_VISION
-    atomic_store(&exit_begun,1);
 #endif
     host_logf(HOST_LOG_INFO,"game exit %d",code);
     host_spatial_rumble_hold(1);
@@ -419,14 +408,21 @@ void host_extra_scene_test(void) {
 
 #endif /* UIKit scene recovery */
 
-#if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
-/* A quit signal (host_quit_signals.c) ends the Mac app the way Command-Q does: the game's quit event, which the game
-   acts on at its next frame; and if nothing has taken it in two seconds (an import screen, a modal window), host_exit. */
-static void quit_signal(int number) {
-    host_logf(HOST_LOG_INFO,"quit: signal %d",number);
+#if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC || TARGET_OS_VISION
+/* Main asks the game to quit the way Command-Q does: the game's quit event, which the game acts on at its next
+   frame, leaving through host_exit on its own thread (which ends a Compositor frame it holds open); and if nothing
+   has taken it in two seconds (an import screen, a modal window, a game held in the background), host_exit. */
+static void quit_request(void) {
     SDL_Event event={.type=SDL_EVENT_QUIT};
     SDL_PushEvent(&event);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{host_exit(0);});
+}
+#endif
+#if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
+/* A quit signal (host_quit_signals.c) ends the Mac app the way Command-Q does. */
+static void quit_signal(int number) {
+    host_logf(HOST_LOG_INFO,"quit: signal %d",number);
+    quit_request();
 }
 #endif
 
@@ -627,10 +623,11 @@ int main(int argc,char **argv) {
                     host_logf(HOST_LOG_INFO,"a scene that isn't the game's window disconnected");
                     return;
                 }
+                /* with the game thread the app is not torn down here, under a Compositor frame that thread may
+                   hold open: the game is asked to quit, as on the Mac */
                 if(host_game_thread_enabled()){
-                    if(!atomic_exchange(&quit_requested,1))
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),
-                            ^{ if(!atomic_load(&exit_begun))host_exit(0); });
+                    host_logf(HOST_LOG_INFO,"quit: the game's window scene closed");
+                    quit_request();
                     return;
                 }
                 host_exit(0);}];
