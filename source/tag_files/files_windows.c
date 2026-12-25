@@ -162,7 +162,13 @@ static void file_error(
 
 static char drive_path[]= "?:\\";
 
-static struct find_files_state find_files_globals =
+/* port: a search's place is each thread's own. find_files_start closes the handles a
+search left open, and find_files_next keeps its handle, path and entry here between calls,
+so one copy shared by two threads let each close and read the other's handles: the
+launch's listing thread (filesystem_initialization_thread_proc in ui_widget.c) deletes a
+folder's files through a search while a menu opened during it lists files too. A thread
+that ends mid-search leaves its handles open, as a search never started again always did */
+static __thread struct find_files_state find_files_globals =
 {
 	0,
 	NONE,
