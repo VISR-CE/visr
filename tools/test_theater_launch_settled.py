@@ -2,10 +2,10 @@
 
 The class: the main thread blocked for seconds on visionOS while the immersive space is the app's only scene, which
 the system answers by killing the app for an unresponsive scene. The first map load blocks the main thread (the guest
-runs there), so opening the space or parking the launch window before it finishes kills the app at launch. Both
-actions pass one gate, `launch_unsettled_defer`, built on the pure-C `host_launch_gate`, whose behavior (defer before
-the settle, run once after it, nothing after a cancel) is proved by `port/ios/tests/launch_gate_probe.c`,
-built and run here. These checks hold the wiring around it: both actions ask the gate first, the first ready presented
+runs there unless the game has its own thread), so opening the space or parking the launch window before it finishes
+kills the app at launch. Both actions pass one gate, `launch_unsettled_defer`, built on the pure-C `host_launch_gate`,
+whose behavior (defer before the settle, run once after it, nothing after a cancel) is proved by
+`port/ios/tests/launch_gate_probe.c`, built and run here. These checks hold the wiring around it: both actions ask the gate first, the first ready presented
 frame and a render replay settle the launch, the waiting work runs on a later main-queue turn, and leaving VR drops it.
 """
 from pathlib import Path
@@ -29,7 +29,7 @@ SETTLE = "host_theater_launch_settled"
 def gate_first(text, name):
     """`name` asks the gate before it calls anything else (the main-thread hop aside)."""
     names = [called for called in probe_source.called_names(probe_source.body_in(text, name, THEATER))
-             if called != "host_main_sync"]
+             if called != "host_main_async"]
     return bool(names) and names[0] == GATE
 
 
@@ -64,7 +64,9 @@ def test_the_settle_runs_the_waiting_work_on_a_later_main_queue_turn():
     body = settle_body(probe_source.read(THEATER))
     assert settles_on_a_later_turn(body), \
         f"{SETTLE} must settle the gate inside dispatch_async on the main queue, then open the space and park"
-    assert "host_main_sync" not in body, f"{SETTLE} must never run the waiting work inline"
+    # (host_main_async runs its work at once when the caller is on the main thread)
+    for hop in ("host_main_sync", "host_main_async"):
+        assert hop not in body, f"{SETTLE} must never run the waiting work inline"
 
 
 def test_the_first_ready_presented_frame_settles_the_launch():
@@ -93,6 +95,10 @@ def test_the_guards_catch_their_mutations():
     text = probe_source.read(THEATER)
     skipped = probe_source.mutated(text, "if (launch_unsettled_defer(HOST_LAUNCH_PARK", "if (0 && (HOST_LAUNCH_PARK")
     assert not gate_first(skipped, "window_park")
+    for name in GATED:
+        body = probe_source.body_in(text, name, THEATER)
+        early = body.replace("host_main_async(^{", "host_main_async(^{ host_theater_open();", 1)
+        assert early != body and not gate_first(probe_source.mutated(text, body, early), name)
     inline = probe_source.mutated(text, "dispatch_async(dispatch_get_main_queue(), ^{\n\t\tunsigned run",
                                   "host_main_sync(^{\n\t\tunsigned run")
     assert not settles_on_a_later_turn(settle_body(inline))
