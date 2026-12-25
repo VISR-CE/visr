@@ -2369,7 +2369,8 @@
           "x-environment-style": "value",
           "x-platforms": [
             "visionos"
-          ]
+          ],
+          "x-live": false
         },
         "controller_age_log": {
           "type": "boolean",

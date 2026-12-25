@@ -2493,6 +2493,7 @@ static const char *const config_launch_only[] =
 	"debug.orientation",
 	"debug.output_height",
 	"debug.game_thread",
+	"debug.visionos_game_thread",
 	"debug.split_hud_margin",
 	"debug.split_hud_scale",
 	"debug.split_tracker_scale",
