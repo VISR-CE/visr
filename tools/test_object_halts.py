@@ -4,7 +4,8 @@ Shipped builds halt on a failed assertion. Each test compiles the game's own fun
 halted:
 
 - a light an effect made, drawn in the tick it was made in, when the light has no duration (0 divided by 0);
-- a device that got no memory for its nodes, given up before its type's new procs ran (its groups are still 0).
+- a device that got no memory for its nodes, given up before its type's new procs ran (its groups are still 0);
+- a unit whose tag gives a motion sensor blip size that is none of the three, run over by a vehicle.
 """
 from __future__ import annotations
 
@@ -171,3 +172,40 @@ def test_a_device_given_up_before_its_new_procs_ran_takes_no_device_group_with_i
     new = probe_source.mask(probe_source.function(OBJECTS, "object_new"))
     assert "object_new_abandon(object_index, type_new_called)" in new and "object_type_delete(" not in new
     assert probe_source.calls_in_order(new, "type_new_called = success", "object_type_new(object_index)")
+
+
+PHYSICS = "source/physics/physics.c"
+
+BLIP_PROBE = r"""
+#define VALID_INDEX(index, count) (index>=0 && index<count)
+PRODUCTION
+int main(void)
+{
+	/* medium, small, large: as they were */
+	EXPECT(physics_vehicle_killed_unit_damage_scale(0) == 0.5f);
+	EXPECT(physics_vehicle_killed_unit_damage_scale(1) == 0.25f);
+	EXPECT(physics_vehicle_killed_unit_damage_scale(2) == 1.0f);
+	/* a size from a map's tag that is none of them is medium */
+	EXPECT(physics_vehicle_killed_unit_damage_scale(3) == 0.5f);
+	EXPECT(physics_vehicle_killed_unit_damage_scale(-1) == 0.5f);
+	EXPECT(physics_vehicle_killed_unit_damage_scale(32767) == 0.5f);
+	puts("ok");
+	return 0;
+}
+"""
+
+RETAIL_BLIP = """static real physics_vehicle_killed_unit_damage_scale(short blip_type)
+{
+	static real scales[] = { 0.5f, 0.25f, 1.0f };
+	match_assert("physics.c", 830, blip_type>=0 && blip_type<NUMBEROF(scales));
+	return scales[blip_type];
+}"""
+
+
+def test_a_vehicle_may_run_over_a_unit_with_an_unknown_blip_size():
+    run_probe(BLIP_PROBE.replace("PRODUCTION", probe_source.function(PHYSICS, "physics_vehicle_killed_unit_damage_scale")))
+    run_probe(BLIP_PROBE.replace("PRODUCTION", RETAIL_BLIP), halts=True)
+    # the size is read only through the function (and in motion_sensor.c, which has its own check)
+    collision = probe_source.mask(probe_source.function(PHYSICS, "physics_compute_biped_collision"))
+    assert "physics_vehicle_killed_unit_damage_scale(unit_definition->unit.blip_type)" in collision
+    assert "[unit_definition->unit.blip_type]" not in probe_source.mask(probe_source.read(PHYSICS))
