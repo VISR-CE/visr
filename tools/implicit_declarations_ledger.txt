@@ -47,8 +47,6 @@ source/bitmaps/libtiff/tif_write.c debug_realloc
 source/effects/contrails.c game_time_get
 source/game/game_time.c main_menu_is_active
 source/input/input_xbox.c system_milliseconds
-source/interface/ui_widget_event_handler_functions.c network_game_client_can_initiate_join
-source/interface/ui_widget_event_handler_functions.c network_game_client_reset
 source/interface/ui_widget_event_handler_functions.c playlist_profile_get_options
 source/interface/virtual_keyboard.c tag_get_name
 source/networking/network_client_message_handler.c system_milliseconds
