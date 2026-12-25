@@ -325,7 +325,11 @@ __attribute__((weak)) void host_turn_warp_guard(float free_ticks, int cut, int c
 { }
 __attribute__((weak)) void host_turn_warp_held(int held)
 { }
+__attribute__((weak)) int host_turn_warp_held_off(void)
+{ fprintf(stderr, "host_stubs: probe called host_turn_warp_held_off without defining it\n"); abort(); }
 __attribute__((weak)) void host_turn_warp_label(char *text, size_t size)
+{ }
+__attribute__((weak)) void host_turn_warp_leaving(void)
 { }
 __attribute__((weak)) void host_turn_warp_look(const float *values, int count)
 { }

@@ -823,6 +823,52 @@ static void budget_cases(double hz)
 		}
 	}
 }
+
+/* the launch marker's rule (turn_warp_pacing_clean_stop): the next launch may start SMOOTH VIEW again only after a
+run that ended with no present out without word and no fall the compositor caused */
+static void marker_cases(void)
+{
+	static const enum turn_warp_pacing_event faults[] = { TURN_WARP_PACING_BACKOFF_SILENT, TURN_WARP_PACING_BACKOFF_WAIT,
+		TURN_WARP_PACING_BACKOFF_UNSHOWN, TURN_WARP_PACING_BACKOFF_LAYER, TURN_WARP_PACING_UNCONFIRMED,
+		TURN_WARP_PACING_GATE, TURN_WARP_PACING_BLANKED };
+	struct turn_warp_pacing p;
+	enum turn_warp_pacing_event event;
+	unsigned i;
+
+	/* a run that never started a present, and one whose presents all got their word */
+	falls_init(&p);
+	assert(turn_warp_pacing_clean_stop(&p));
+	present_one(&p, 1.0);
+	assert(!turn_warp_pacing_clean_stop(&p));
+	turn_warp_pacing_resolved(&p, 1.02, 1, p.epoch);
+	assert(turn_warp_pacing_clean_stop(&p));
+	/* stopped for leaving with a present out that never gets its word (the window server gone): not clean, however
+	long the app waits */
+	present_one(&p, 2.0);
+	turn_warp_pacing_pause(&p, 2.0, 1, &event);
+	turn_warp_pacing_decide(&p, 2.1, 1, 1, 1, &event);
+	assert(!turn_warp_pacing_clean_stop(&p));
+	/* every fall a compositor fault causes leaves the marker, with nothing out as well */
+	for (i = 0; i < sizeof faults / sizeof *faults; i++) {
+		falls_init(&p);
+		turn_warp_pacing_fall(&p, faults[i], 1.0);
+		assert(p.in_flight == 0 && !turn_warp_pacing_clean_stop(&p));
+	}
+	/* the silence fall as it really happens */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	assert(decide_at(&p, 2.0) == TURN_WARP_SKIP && p.fallen);
+	turn_warp_pacing_resolved(&p, 2.1, 1, p.epoch);
+	assert(p.in_flight == 0 && !turn_warp_pacing_clean_stop(&p));
+	/* the supervised test's fall, and the watchdog's under a window that was not visible, are no fault */
+	falls_init(&p);
+	assert(turn_warp_pacing_force(&p, 1.0) == TURN_WARP_PACING_FELL && turn_warp_pacing_clean_stop(&p));
+	falls_init(&p);
+	turn_warp_pacing_set_visible(&p, 0, 1.0);
+	assert(frames_until_fall(&p, 1.0, 9.0, 60.0) < 9.0 && p.fall_cause == TURN_WARP_PACING_BLANKED);
+	turn_warp_pacing_set_visible(&p, 1, 10.0);
+	assert(p.fall_hidden && turn_warp_pacing_clean_stop(&p));
+}
 #endif
 
 int main(void)
@@ -1339,6 +1385,7 @@ int main(void)
 	falls_cases(120.0);
 	budget_cases(60.0);
 	budget_cases(120.0);
+	marker_cases();
 #endif
 	printf("turn_warp_pacing_probe: ok\n");
 	return 0;

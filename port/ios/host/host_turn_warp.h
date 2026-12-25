@@ -18,6 +18,13 @@ int host_turn_warp_active(void);
    that; everything that draws, aims or paces for the presenter asks this. The answer changes only between frames
    (host_turn_warp_frame_end), so every site in one frame agrees */
 int host_turn_warp_presenting(void);
+/* 1 when display.turn_warp is on and SMOOTH VIEW is not running all the same: the last run with it did not end
+   cleanly (the launch marker), or the presenter has given up in this run. For a settings row to say so; the setting
+   itself is untouched */
+int host_turn_warp_held_off(void);
+/* as the app is left (host_exit, the main thread): stops the presenter and, after a clean stop, takes the launch
+   marker away. Nothing where the presenter never started */
+void host_turn_warp_leaving(void);
 /* the ticks the prediction may carry on, and whether this tick is a jump to show as it is (turn_warp.h) */
 void host_turn_warp_guard(float free_ticks, int cut, int carried);
 void host_turn_warp_bars(float fraction);

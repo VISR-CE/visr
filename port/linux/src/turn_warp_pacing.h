@@ -47,6 +47,9 @@ make it stop when that word is missing or says no, instead of presenting into a 
   TURN_WARP_PACING_UNRESOLVED_MAX and are never written off by age; TURN_WARP_PACING_UNSHOWN_MOST words in a row that
   say not shown end it, hidden and disturbed included; and a window that keeps being disturbed is excused for
   TURN_WARP_PACING_DISTURBED_MOST seconds at most in any stretch twice as long.
+- where the presenter falls, the host writes a launch marker before the presenter starts and takes it away only when
+  the app is left after a clean stop (turn_warp_pacing_clean_stop). A launch that finds the marker keeps SMOOTH VIEW
+  off for that launch, so a run that ended badly is not repeated at the next start by itself.
 - where the presenter falls, the host keeps every call it makes on the layer (asking for a drawable, presenting it)
   inside one section that a change to the layer waits out (host_turn_warp.m's layer_gate). A section that does not
   end within the host's wait ends the presenter (turn_warp_pacing_gate_lost), and nothing is presented after a fall.
@@ -160,6 +163,7 @@ struct turn_warp_pacing {
 	int drawing;
 	double frame_at, blank_since;
 	enum turn_warp_pacing_event fall_cause;
+	int fall_hidden;                /* the window was not visible when it fell */
 	int hidden;                     /* the window is not visible: nothing is asked for and nothing ends it */
 	double disarm_until;            /* see TURN_WARP_PACING_DISTURBED */
 	double disarm_from;             /* when the stretch of disturbances that set it began (TURN_WARP_PACING_DISTURBED_MOST) */
@@ -215,6 +219,7 @@ static inline void turn_warp_pacing_fall(struct turn_warp_pacing *p, enum turn_w
 {
 	p->fallen = 1;
 	p->fall_cause = why;
+	p->fall_hidden = p->hidden;
 	p->backoff = 1;
 	p->backoff_since = now;
 }
@@ -517,6 +522,20 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_force(struct turn_war
 		return TURN_WARP_PACING_SAME;
 	turn_warp_pacing_fall(p, TURN_WARP_PACING_FORCED, now);
 	return TURN_WARP_PACING_FELL;
+}
+
+/* as the app is left, after the presenter was stopped and its presents given a moment to resolve: whether the run
+ended well, so the next launch may start SMOOTH VIEW again (host_turn_warp.m's launch marker). Not with a present
+still out without word, and not after a fall that the compositor's silence or refusals caused; the supervised test's
+fall and the watchdog's fall under a window that was not visible are no fault */
+static inline int turn_warp_pacing_clean_stop(const struct turn_warp_pacing *p)
+{
+	if (p->in_flight > 0)
+		return 0;
+	if (!p->fallen)
+		return 1;
+	return p->fall_cause == TURN_WARP_PACING_FORCED ||
+		(p->fall_cause == TURN_WARP_PACING_BLANKED && p->fall_hidden);
 }
 
 /* the host waited for the presenter to leave its layer section (asking for a drawable, drawing, presenting) before a

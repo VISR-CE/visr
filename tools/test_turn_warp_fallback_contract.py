@@ -203,6 +203,36 @@ class TurnWarpFallbackContract(unittest.TestCase):
         self.assertIn('TURN_WARP_PACING_DISTURBED_MOST', disturbed)
         self.assertEqual(len(re.findall(r'disarm_until\s*=(?!=)', PACING)), 1)
 
+    def test_the_launch_marker_is_written_first_and_cleared_only_by_a_clean_stop(self):
+        # written where the presenter starts, before its display link and thread exist
+        start = probe_source.body_in(HOST, 'start')
+        self.assertLess(start.index('marker_set(YES)'), start.index('display_link('))
+        self.assertLess(start.index('marker_set(YES)'), start.index('[thread start]'))
+        self.assertEqual(HOST.count('marker_set(YES)'), 1)
+        # taken away in two places only: by the launch that found it, and by a clean stop as the app is left
+        self.assertEqual(HOST.count('marker_set(NO)'), 2)
+        self.assertIn('marker_set(NO)', probe_source.body_in(HOST, 'marker_found'))
+        leaving = probe_source.body_in(HOST, 'host_turn_warp_leaving', which='turn_warp_pacing_clean_stop')
+        self.assertRegex(leaving, r'clean = turn_warp_pacing_clean_stop\(&pacing\);[\s\S]*?if \(clean\)\s*marker_set\(NO\);')
+        # the presenter is stopped and outside its layer section before the run is judged
+        self.assertTrue(probe_source.calls_in_order(leaving, 'turn_warp_pacing_pause', 'layer_gate_wait', 'stop_clock',
+                                                    'turn_warp_pacing_clean_stop'))
+        # never from an exit handler: the quit signal's path ends in exit() too, with the window server gone
+        self.assertNotIn('atexit', HOST)
+        # the app's one exit path asks, before anything that can take seconds
+        leave = probe_source.body_in(probe_source.mask(
+            (ROOT / 'port/ios/host/host_main.m').read_text(), strings=False), 'host_exit')
+        self.assertLess(leave.index('host_turn_warp_leaving()'), leave.index('host_save_writer_wait('))
+
+    def test_a_launch_that_finds_the_marker_keeps_the_setting_and_stays_off(self):
+        active = probe_source.body_in(HOST, 'host_turn_warp_active', which='display.turn_warp')
+        self.assertRegex(active, r'on = host_config_boolean\("display\.turn_warp", 0\);\s*'
+                                 r'#if TURN_WARP_PACING_FALLS\s*if \(on && marker_found\(\)\)\s*on = 0;')
+        # nothing writes the setting
+        self.assertNotIn('host_config_set', HOST)
+        clean = probe_source.body_in(PACING, 'turn_warp_pacing_clean_stop')
+        self.assertRegex(clean, r'if \(p->in_flight > 0\)\s*return 0;')
+
     def test_the_debug_fall_takes_the_real_fall_path(self):
         wait = probe_source.body_in(HOST, 'host_turn_warp_wait')
         self.assertRegex(wait, r'word = turn_warp_pacing_force\(&pacing, now\);\s*\}\s*fell_locked\(word\);')

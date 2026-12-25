@@ -7,6 +7,8 @@
 #if !HALO_TURN_WARP_HOST
 int host_turn_warp_active(void) { return 0; }
 int host_turn_warp_presenting(void) { return 0; }
+int host_turn_warp_held_off(void) { return 0; }
+void host_turn_warp_leaving(void) {}
 void host_turn_warp_guard(float free_ticks, int cut, int carried) { (void)free_ticks, (void)cut, (void)carried; }
 void host_turn_warp_bars(float fraction) { (void)fraction; }
 float host_turn_warp_take(void) { return 0.0f; }
@@ -219,6 +221,47 @@ static int by_value(const void *a, const void *b) { return *(const float *)a < *
 
 
 
+#if TURN_WARP_PACING_FALLS
+/* the launch marker: written before the presenter starts, taken away only by host_turn_warp_leaving after a clean
+   stop, never by an exit handler. A launch that finds it had a last run that was killed, crashed, lost the window
+   server or fell for a compositor fault, and keeps SMOOTH VIEW off for itself; the setting stays as it is */
+#define TURN_WARP_MARKER @"turn_warp_run_open"
+static _Atomic int marker_held_off, marker_written;
+
+static void marker_set(BOOL open)
+{
+	if (open)
+		[NSUserDefaults.standardUserDefaults setBool:YES forKey:TURN_WARP_MARKER];
+	else
+		[NSUserDefaults.standardUserDefaults removeObjectForKey:TURN_WARP_MARKER];
+	CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
+}
+
+/* once, as the setting is first read: whether the last run left its marker. Found, it is taken away, so the launch
+   after this one may try again */
+static int marker_found(void)
+{
+	if (![NSUserDefaults.standardUserDefaults boolForKey:TURN_WARP_MARKER])
+		return 0;
+	marker_set(NO);
+	atomic_store(&marker_held_off, 1);
+	host_logf(HOST_LOG_WARN, "turn warp: off for this launch: the last run with SMOOTH VIEW did not end cleanly");
+	return 1;
+}
+#endif
+
+int host_turn_warp_held_off(void)
+{
+#if TURN_WARP_PACING_FALLS
+	/* (asks the setting first: the marker is looked at there) */
+	if (host_turn_warp_active())
+		return atomic_load(&fallen);
+	return atomic_load(&marker_held_off);
+#else
+	return 0;
+#endif
+}
+
 int host_turn_warp_active(void)
 {
 	static int on = -1;
@@ -226,6 +269,10 @@ int host_turn_warp_active(void)
 	if (on < 0)
 	{
 		on = host_config_boolean("display.turn_warp", 0);
+#if TURN_WARP_PACING_FALLS
+		if (on && marker_found())
+			on = 0;
+#endif
 		if (on)
 		{
 			/* the device profile picks the cell for its GPU; the debug setting overrides it when not negative */
@@ -914,6 +961,54 @@ void host_turn_warp_pause(void)
 		pacing_log(event);
 	}
 }
+
+#if TURN_WARP_PACING_FALLS
+/* how long the leaving app gives the presents still out to resolve */
+#define TURN_WARP_LEAVING_WAIT 0.5
+
+void host_turn_warp_leaving(void)
+{
+	double began = CACurrentMediaTime();
+	enum turn_warp_pacing_event event;
+	int out, clean;
+
+	if (!atomic_load(&marker_written))
+		return;
+	/* the presenter stops: no new drawable (paused, and never resumed), and its thread outside its layer section */
+	os_unfair_lock_lock(&lock);
+	turn_warp_pacing_pause(&pacing, began, 1, &event);
+	out = pacing.in_flight;
+	os_unfair_lock_unlock(&lock);
+	if (!layer_gate_wait())
+	{
+		host_logf(HOST_LOG_WARN, "turn warp: leaving with the presenter still in its layer section; the next launch "
+			"starts with SMOOTH VIEW off");
+		return;
+	}
+	stop_clock();
+	/* the presents already out get their word on other threads, or on this one's run loop */
+	while (out > 0 && CACurrentMediaTime() - began < TURN_WARP_LEAVING_WAIT)
+	{
+		if ([NSThread isMainThread])
+			CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.005, true);
+		else
+			usleep(TURN_WARP_PAUSE_POLL_US);
+		os_unfair_lock_lock(&lock);
+		out = pacing.in_flight;
+		os_unfair_lock_unlock(&lock);
+	}
+	os_unfair_lock_lock(&lock);
+	clean = turn_warp_pacing_clean_stop(&pacing);
+	os_unfair_lock_unlock(&lock);
+	if (clean)
+		marker_set(NO);
+	else
+		host_logf(HOST_LOG_WARN, "turn warp: this run did not end cleanly (%d presents out); the next launch starts "
+			"with SMOOTH VIEW off", out);
+}
+#else
+void host_turn_warp_leaving(void) {}
+#endif
 
 void host_turn_warp_resume(void)
 {
@@ -1676,9 +1771,15 @@ static void start(CAMetalLayer *layer)
 	static dispatch_once_t once;
 
 	dispatch_once(&once, ^{
-		CADisplayLink *link = display_link([TurnWarpClock new], @selector(refresh:));
+		CADisplayLink *link;
 		NSThread *thread;
 
+#if TURN_WARP_PACING_FALLS
+		/* before anything of the presenter's exists: a run that ends badly from here on leaves the marker behind */
+		marker_set(YES);
+		atomic_store(&marker_written, 1);
+#endif
+		link = display_link([TurnWarpClock new], @selector(refresh:));
 		window_layer = layer;
 #ifdef HALO_NATIVE_MAC
 		/* the pacing keeps one of this pool's drawables free. 3 is also the layer's default, so the ordinary presenter,

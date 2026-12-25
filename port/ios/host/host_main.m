@@ -31,6 +31,7 @@
 #include "host_external.h"
 #include "host_cloud_saves.h"
 #include "host_save_writer.h"
+#include "host_turn_warp.h"
 #include "host_shader_upload.h"
 #include "host_perf_reports.h"
 #include "host_perf_hooks.h"
@@ -161,6 +162,8 @@ void host_exit(int code) {
     }
 #endif
     host_logf(HOST_LOG_INFO,"game exit %d",code);
+    /* SMOOTH VIEW's presenter stops first, and says whether the run ended cleanly (its launch marker) */
+    host_turn_warp_leaving();
     host_spatial_rumble_hold(1);
     /* a checkpoint being written to the saved game finishes first: the game has stopped, so this wait holds nothing up */
     host_save_writer_wait(2);
