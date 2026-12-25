@@ -241,6 +241,7 @@ static int map_directory(char *directory, size_t size, const char *key)
 }
 
 static int attempt_matches(const char *directory, const struct map_pictures_request *request);
+static int starts_used_up(const char *directory, const struct map_pictures_request *request);
 
 /* 1 when the map's cached meta.json (parsed by build_request) describes the picture this request would render.
 A current picture whose meta.json holds another stamp (made before stamps, or the file was copied or restored) gets
@@ -266,7 +267,7 @@ static int cached_fresh(const char *directory, const struct map_pictures_request
 		snprintf(path, sizeof(path), "%smeta.json", directory);
 		file_write(path, text, strlen(text));
 	}
-	return fresh || attempt_matches(directory, request);
+	return fresh || attempt_matches(directory, request) || starts_used_up(directory, request);
 }
 
 /* A map whose picture could not be made as asked (the capture failed, the saved framing was refused) leaves a
@@ -310,6 +311,68 @@ static int attempt_matches(const char *directory, const struct map_pictures_requ
 	}
 	free(data);
 	return match;
+}
+
+/* A map being rendered leaves a record of how many times it was started and not finished: a map that takes the game
+down with it, or hangs it, never gets to attempt_write, and would be loaded again at every launch. Being closed in the
+middle looks the same from here, so a map is started a few times before the request counts as tried. */
+#define UNFINISHED_STARTS 3
+
+static int starts_path(char *path, size_t size, const char *directory)
+{
+	return snprintf(path, size, "%sstarted.txt", directory) < (int)size;
+}
+
+/* the starts of this request that did not finish */
+static int starts_read(const char *directory, const struct map_pictures_request *request)
+{
+	char path[1200], text[160], saved[160];
+	uint32_t size = 0;
+	uint8_t *data;
+	int starts = 0;
+
+	if (!starts_path(path, sizeof(path), directory) || !(data = file_read(path, &size)))
+		return 0;
+	if (size > 2 && size < sizeof(saved) && attempt_text(text, sizeof(text), request))
+	{
+		memcpy(saved, data, size);
+		saved[size] = 0;
+		if (saved[0] >= '1' && saved[0] <= '9' && saved[1] == ' ' && !strcmp(saved + 2, text))
+			starts = saved[0] - '0';
+	}
+	free(data);
+	return starts;
+}
+
+static int starts_used_up(const char *directory, const struct map_pictures_request *request)
+{
+	if (starts_read(directory, request) < UNFINISHED_STARTS)
+		return 0;
+	platform_log("map pictures: %s: started %d times and never finished; not started again", render.key,
+		UNFINISHED_STARTS);
+	return 1;
+}
+
+/* before the map is loaded */
+static void start_record(const struct map_pictures_request *request)
+{
+	char directory[1100], path[1200], text[160], record[170];
+
+	if (map_directory(directory, sizeof(directory), render.key) && make_directories(directory) &&
+		starts_path(path, sizeof(path), directory) && attempt_text(text, sizeof(text), request))
+	{
+		snprintf(record, sizeof(record), "%d %s", starts_read(directory, request) + 1, text);
+		file_write(path, record, strlen(record));
+	}
+}
+
+/* the map was rendered or skipped: its start is no longer open */
+static void start_finished(void)
+{
+	char directory[1100], path[1200];
+
+	if (map_directory(directory, sizeof(directory), render.key) && starts_path(path, sizeof(path), directory))
+		remove(path);
 }
 
 /* waits for the menu before the next map */
@@ -423,6 +486,7 @@ static void next_map(void)
 		platform_log("map pictures: %s: load requested at %.1f s (%s)", render.key, (render.map_start - render.run_start) / 1000.0,
 			render.direct ? "straight from the last map" : "from the menu");
 		photo_mode_prepare_variant(render.key);
+		start_record(&render.request);
 		benchmark_scenario_load(map_pictures_scenario_name(scenario), "normal");
 		render.state = STATE_LOADING;
 		return;
@@ -450,6 +514,7 @@ to the main loop, which unloads this map and loads the next with no menu between
 no upscaler resume and pause); the debug render goes back to the menu first, as before. */
 static void advance(void)
 {
+	start_finished();
 	render.index++;
 	if (render.import_mode)
 	{

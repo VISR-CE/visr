@@ -226,6 +226,45 @@ static void no_fingerprint_b30(const char *key, struct map_pictures_metadata *m)
 	if (!strcmp(key, "stock:b30")) m->framing_hash = 0; /* written without the field */
 }
 
+/* a launch that ends while a30's picture is being made, however it ends; 1 when that map was started */
+static int cut_off_at_a30(int hash)
+{
+	int updates;
+
+	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = hash;
+	for (updates = 0; updates < 2000 && render.state != STATE_DONE; updates++)
+	{
+		clock_ms += 100;
+		map_pictures_render_update();
+		if (render.state == STATE_LOADING && strstr(render.key, "a30"))
+		{
+			awake = muted = 0;
+			return 1;
+		}
+		if (render.state == STATE_FRAME_PENDING)
+			render.wants_frame = 0, render.frame_done = render.frame_ok = 1;
+	}
+	return 0;
+}
+
+/* The class: a map that ends the game or hangs it while its picture is made does not do so at every launch. A game
+closed in the middle leaves the same trace, so the map is tried again, and a finished map starts its count over. */
+static void unfinished_starts(void)
+{
+	seed_cache(8, 4243, old_renderer_a30);
+	assert(cut_off_at_a30(4243) && cut_off_at_a30(4243));
+	/* the third start finishes: the picture is made, and the count is gone (the seeded cache is still old) */
+	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = 4243; run_maps();
+	assert(render.rendered == 1);
+	assert(cut_off_at_a30(4243) && cut_off_at_a30(4243) && cut_off_at_a30(4243));
+	/* three starts and no end: left alone, and nothing brings the stage up */
+	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = 4243; run_maps();
+	assert(!refresh_calls && !render.rendered && identities == 23);
+	/* ... until the request changes */
+	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = 4244; run_maps();
+	assert(refresh_calls == 1 && render.rendered == 23);
+}
+
 static void launch_refresh(void)
 {
 	/* a cache the last run left current: scanned, nothing queued */
@@ -271,6 +310,7 @@ static void launch_refresh(void)
 	/* a new framing revision */
 	reset(0, 0, 0); refresh_ok = 1; stub_revision = 9; stub_hash = 4243; run_maps();
 	assert(refresh_calls == 1 && done_calls == 1 && render.rendered == 23);
+	unfinished_starts();
 	/* one picture from an older renderer: only that map is rendered again */
 	seed_cache(8, 4243, old_renderer_a30);
 	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = 4243; run_maps();
