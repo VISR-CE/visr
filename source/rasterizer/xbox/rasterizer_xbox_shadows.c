@@ -347,7 +347,8 @@ boolean _rasterizer_environment_shadow_begin(
 	real object_bounding_radius,
 	real *shadow_volume_bounding_radius)
 {
-	boolean success = TRUE;
+	/* port: the original returned TRUE with the radius left unset when it began no shadow (a mirror's window) */
+	boolean success = FALSE;
 	real inverse_radius;
 	real vsh_constants__screenproj[20];
 	/* port: a new atlas tile is already black: its page was cleared, gutters and all, before the frame's first
@@ -520,6 +521,7 @@ boolean _rasterizer_environment_shadow_begin(
 		{
 			rasterizer_frame_statistics.shadow_count++;
 		}
+		success = TRUE;
 	}
 
 	return success;

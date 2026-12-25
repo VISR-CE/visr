@@ -20,6 +20,7 @@ from probekit import source as probe_source
 ROOT = Path(__file__).resolve().parents[1]
 HS_RUNTIME = ROOT / "source/hs/hs_runtime.c"
 SCENARIO = ROOT / "source/scenario/scenario.c"
+SHADOWS = ROOT / "source/rasterizer/xbox/rasterizer_xbox_shadows.c"
 VEHICLES = ROOT / "source/units/vehicles.c"
 
 COMMON = r"""
@@ -218,3 +219,75 @@ def test_a_vehicle_of_no_known_type_has_no_mass_point_flags():
     program = VEHICLE.replace("VEHICLE_TYPES", probe_source.enumeration(VEHICLES, "NUMBER_OF_VEHICLE_TYPES"), 1)
     run(program.replace("SWITCH", probe_source.block(
         VEHICLES, "switch (definition->vehicle_type)\n\t\t{\n\t\tcase _vehicle_type_human_tank:\n\t\t\tupdate_human_tank_physics(")))
+
+
+SHADOW = r"""
+#define IDirect3DDevice8_SetRenderState(device, state, value) ((void)0)
+#define IDirect3DDevice8_SetVertexShaderConstant(device, first, values, count) ((void)(values))
+enum { _rasterizer_target_render_primary, _rasterizer_target_render_secondary };
+enum { _rasterizer_statistics_mode_disabled, _rasterizer_statistics_mode_enabled };
+enum { TRACED_SHADOW_NONE = -1, DEFERRED_SHADOW_ENTRIES = 4 };
+typedef struct { real i, j, k; } real_vector3d;
+typedef struct { real x, y, z; } real_point3d;
+typedef struct { real red, green, blue; } real_rgb_color;
+typedef struct { real scale; real_vector3d forward, left, up; real_point3d position; } real_matrix4x3;
+struct deferred_shadow { long object_index; real_matrix4x3 matrix; real_rgb_color color; real radius; long traced_id; };
+static struct { short rasterizer_target; } global_window_parameters;
+static struct { boolean draw_environment_shadows, shadow_debug_enabled; short statistics_mode; } rasterizer_debug_options;
+static struct { long shadow_count; } rasterizer_frame_statistics;
+static struct deferred_shadow deferred_shadows[DEFERRED_SHADOW_ENTRIES];
+static boolean deferred_shadows_generating, deferred_shadows_drawn, deferred_shadow_reused;
+static long deferred_shadow_count, deferred_shadow_current, traced_shadow_id;
+static void *global_d3d_device = &global_window_parameters;
+static real_matrix4x3 local_shadow_matrix;
+static real_rgb_color local_shadow_color;
+static real local_object_bounding_radius;
+static long local_parameters;
+static boolean shadow_setup, shadow_used, shadow_restored;
+static boolean deferred_shadow_usable_here(struct deferred_shadow const *entry) { return entry != NULL; }
+static boolean deferred_shadows_in_atlas(void) { return FALSE; }
+static long rasterizer_shadow_atlas_capacity(void) { return 0; }
+static boolean rasterizer_shadow_atlas_select(long index) { (void)index; return FALSE; }
+static long rasterizer_shadow_slot_count(void) { return 2; }
+static boolean rasterizer_shadow_slot_select(long index) { (void)index; return TRUE; }
+static void shadow_caster_pixel_shader_set(void) { }
+static real dot_product3d(real_vector3d const *a, real_vector3d const *b) { return a->i * b->i + a->j * b->j + a->k * b->k; }
+static void rasterizer_set_target(short target, short level, unsigned int color, boolean clear, boolean depth) { (void)target; (void)level; (void)color; (void)clear; (void)depth; }
+static void rasterizer_set_stencil_mode(short mode) { (void)mode; }
+static long traced_shadow_casters_begin(long object_index) { (void)object_index; return TRACED_SHADOW_NONE; }
+BEGIN
+/* render_object_shadows goes on to the shadow's surfaces, with the radius it was given, when begin returns TRUE */
+static boolean begun(short target, boolean draw, boolean generating, long object_index)
+{
+	real_matrix4x3 matrix = { 1.0f, { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+	real_rgb_color color = { 0.5f, 0.5f, 0.5f };
+	real radius = NAN;
+	boolean result;
+
+	global_window_parameters.rasterizer_target = target;
+	rasterizer_debug_options.draw_environment_shadows = draw;
+	deferred_shadows_generating = generating;
+	result = _rasterizer_environment_shadow_begin(object_index, &matrix, &color, 2.5f, &radius);
+	CHECK(!result || radius == 2.5f);
+	return result;
+}
+int main(void)
+{
+	CHECK(begun(_rasterizer_target_render_primary, TRUE, FALSE, 1));
+	/* a mirror's window */
+	CHECK(!begun(_rasterizer_target_render_secondary, TRUE, FALSE, 1));
+	CHECK(!begun(_rasterizer_target_render_primary, FALSE, FALSE, 1));
+	/* generated ahead of the windows: a new shadow, the same one again, and one with no slot left */
+	CHECK(begun(_rasterizer_target_render_primary, TRUE, TRUE, 1));
+	CHECK(!deferred_shadow_reused);
+	CHECK(begun(_rasterizer_target_render_primary, TRUE, TRUE, 1));
+	CHECK(deferred_shadow_reused);
+	CHECK(!begun(_rasterizer_target_render_primary, TRUE, TRUE, 2));
+	return failures != 0;
+}
+"""
+
+
+def test_a_shadow_that_was_begun_has_a_radius():
+    """a mirror's window begins no shadow, and the surfaces of one with an unset radius halted at structures.c #135"""
+    run(SHADOW.replace("BEGIN", probe_source.function(SHADOWS, "_rasterizer_environment_shadow_begin"), 1))
