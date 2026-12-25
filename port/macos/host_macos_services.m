@@ -17,6 +17,7 @@
 #include "host_main_thread.h"
 #include "host_modal_wait.h"
 #include "host_game_thread.h"
+#include "host_asleep_clock.h"
 #include <stdatomic.h>
 #include <math.h>
 #include <stdio.h>
@@ -226,8 +227,16 @@ void host_lifecycle_install(void) {}
 int host_lifecycle_in_background(void) { return 0; }
 int host_lifecycle_held_on_screen(void) { return 0; }
 void host_lifecycle_hold(void (*before_waiting)(void)) { (void)before_waiting; }
-/* Native Mac play keeps running outside the foreground; its guest clock never subtracts suspended time. */
-unsigned long long host_lifecycle_background_milliseconds(void) { return 0; }
+/* Native Mac play keeps running outside the foreground, so there is no stay in the background to subtract from the
+   game's clock as the devices do. It still stops while the Mac sleeps, and that time is subtracted instead. */
+unsigned long long host_lifecycle_background_milliseconds(void) {
+    static struct host_asleep_clock asleep;
+    /* Read in this order: a thread stopped between the two readings makes the difference smaller, which is dropped,
+       where the other order would add the stop to the time asleep for good. */
+    unsigned long long continuous = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+    unsigned long long awake = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    return host_asleep_clock_milliseconds(&asleep, continuous, awake);
+}
 void host_external_install(void) {}
 void host_external_attach(void *window, int metal) { (void)metal; host_macos_window_ready(window); }
 void host_external_poll(void) {
