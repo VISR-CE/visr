@@ -278,3 +278,9 @@ int main(void) {
     path.write_text(harness)
     cc.build([path], output=binary, extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
+
+
+def test_a_draws_uniform_inputs_are_counted():
+    """Class: an input of a draw's uniforms added without room for it writes past the array, or leaves the last one
+    out of the comparison that decides whether they changed: every draw checks the count it filled."""
+    probe_source.assert_reaches("port/linux/src/d3d8_device.c", "prepare_draw", "draw_uniform_inputs_counted(")

@@ -7974,6 +7974,16 @@ counts the conversions */
 #define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 4 + 1 + 7 * D3DTSS_MAXSTAGES)
 
 static DWORD draw_uniform_inputs[DRAW_UNIFORM_INPUT_COUNT];
+
+/* the inputs filled are the array's size: an input added without room for it writes past the array, or one left
+unfilled is never compared, so stop at the first draw */
+static void draw_uniform_inputs_counted(unsigned long count)
+{
+	if (count == DRAW_UNIFORM_INPUT_COUNT)
+		return;
+	platform_log("draw uniforms: %lu inputs filled for %d", count, (int)DRAW_UNIFORM_INPUT_COUNT);
+	abort();
+}
 static struct gpu_uniforms draw_uniforms;
 
 /* the layer the following draws belong to (draw_layers.h): kept at the scene's in a frame that is not tagged, so such
@@ -8250,6 +8260,7 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 			inputs[count++] = state[D3DTSS_BUMPENVLOFFSET];
 			inputs[count++] = state[D3DTSS_MIPMAPLODBIAS];
 		}
+		draw_uniform_inputs_counted(count);
 		if (!draw_uniforms.serial || !words_equal(inputs, draw_uniform_inputs, sizeof(inputs)))
 		{
 			struct gpu_uniforms *converted = &draw_uniforms;
