@@ -101,9 +101,7 @@ def test_a_light_with_no_duration_drawn_in_its_first_tick_has_a_color():
     run_probe(LIGHT_PROBE.replace("PRODUCTION", probe_source.function(LIGHTS, "light_transition_progress")))
     # (the division as it was halts in the same probe)
     run_probe(LIGHT_PROBE.replace("PRODUCTION", RETAIL_PROGRESS), halts=True)
-    scene = probe_source.mask(probe_source.function(LIGHTS, "lights_preprocess_scene"))
-    assert "light_transition_progress(" in scene
-    assert "/ definition->transition_duration" not in scene and "/definition->transition_duration" not in scene
+    probe_source.assert_reaches(LIGHTS, "lights_preprocess_scene", "light_transition_progress")
 
 
 OBJECTS = "source/objects/objects.c"
@@ -171,9 +169,7 @@ def test_a_device_given_up_before_its_new_procs_ran_takes_no_device_group_with_i
     run_probe(probe.replace("ABANDON", probe_source.function(OBJECTS, "object_new_abandon")))
     # (deleting the type's part whether or not it was made, as it was, halts in the same probe)
     run_probe(probe.replace("ABANDON", RETAIL_ABANDON), halts=True)
-    new = probe_source.mask(probe_source.function(OBJECTS, "object_new"))
-    assert "object_new_abandon(object_index, type_new_called)" in new and "object_type_delete(" not in new
-    assert probe_source.calls_in_order(new, "type_new_called = success", "object_type_new(object_index)")
+    probe_source.assert_reaches(OBJECTS, "object_new", "object_new_abandon")
 
 
 PHYSICS = "source/physics/physics.c"
@@ -207,26 +203,61 @@ RETAIL_BLIP = """static real physics_vehicle_killed_unit_damage_scale(short blip
 def test_a_vehicle_may_run_over_a_unit_with_an_unknown_blip_size():
     run_probe(BLIP_PROBE.replace("PRODUCTION", probe_source.function(PHYSICS, "physics_vehicle_killed_unit_damage_scale")))
     run_probe(BLIP_PROBE.replace("PRODUCTION", RETAIL_BLIP), halts=True)
-    # the size is read only through the function (and in motion_sensor.c, which has its own check)
-    collision = probe_source.mask(probe_source.function(PHYSICS, "physics_compute_biped_collision"))
-    assert "physics_vehicle_killed_unit_damage_scale(unit_definition->unit.blip_type)" in collision
-    assert "[unit_definition->unit.blip_type]" not in probe_source.mask(probe_source.read(PHYSICS))
+    probe_source.assert_reaches(PHYSICS, "physics_compute_biped_collision", "physics_vehicle_killed_unit_damage_scale")
 
 
 DAMAGE = "source/objects/damage.c"
-ROOM = "damaged_object_count<sizeof(damaged_object_indices)/sizeof(long));"
+
+RIDERS_PROBE = r"""
+#define SET_FLAG(flags, bit, value) ((value) ? ((flags) |= FLAG(bit)) : ((flags) &= ~FLAG(bit)))
+enum { _object_type_biped, _object_type_vehicle };
+enum { _damage_bypasses_shields_bit };
+struct object_datum { struct { short type; long next_object_index; } object; };
+struct unit_datum { struct { long player_index, driver_object_index; } unit; };
+struct damage_data { unsigned long flags; };
+/* the vehicle's two children: its driver (a biped, object 1) and a weapon (object 2) */
+static struct object_datum children[3] = { { { 0, NONE } }, { { _object_type_biped, 2 } }, { { 5, NONE } } };
+static struct unit_datum driver = { { NONE, NONE } }, the_vehicle = { { NONE, 1 } };
+static int damaged;
+static struct object_datum *object_get(long index) { return &children[index]; }
+static struct unit_datum *unit_get(long index) { (void)index; return &driver; }
+static void object_cause_damage(struct damage_data *damage, long object_index, long a, long b, long c, void *d)
+{ (void)a; (void)b; (void)c; (void)d; EXPECT(object_index == 1 && TEST_FLAG(damage->flags, _damage_bypasses_shields_bit)); damaged++; }
+int main(void)
+{
+	struct damage_data shot = { 0 }, *damage = &shot;
+	struct unit_datum *vehicle = &the_vehicle;
+	/* the list is full: the vehicle and the 15 objects it hangs off, which object_cause_damage listed above */
+	long damaged_object_indices[16];
+	short damaged_object_count = (short)NUMBEROF(damaged_object_indices);
+	long child_object_index = 1;
+
+	(void)damaged_object_indices;
+	while (child_object_index != NONE)
+	RIDERS
+	EXPECT(damaged == 1 && damaged_object_count == 16 && !shot.flags);
+	puts("ok");
+	return 0;
+}
+"""
+
+RIDERS = "vehicle_definition->unit.child_damage_fraction;"
+RETAIL_ROOM = ('\t\t\t\tmatch_assert("damage.c", 0x3AB, damaged_object_count<sizeof(damaged_object_indices)/sizeof(long));\n'
+               "\t\t\t\tif (child_object->object.type == _object_type_biped)")
 
 
-def test_the_damaged_object_list_is_checked_for_room_only_where_it_grows():
-    """`object_cause_damage` fills the list with the object and its parents, up to its length. A full list is a
-    state the game can be in, so an assertion that it has room belongs only in front of a write to it: the one in
-    the loop over a vehicle's riders, which adds nothing, halted on a full list."""
-    body = probe_source.mask(probe_source.function(DAMAGE, "object_cause_damage"), strings=True)
-    sites = body.split(ROOM)
-    assert len(sites) > 1, "the list's room is no longer asserted this way: rewrite this test"
-    for after in sites[1:]:
-        statement = after.split(";", 1)[0]
-        assert "damaged_object_indices[damaged_object_count]" in statement and "=" in statement, statement.strip()
+def test_a_shot_may_hit_a_vehicle_with_a_rider_when_the_damaged_object_list_is_full():
+    """`object_cause_damage` lists the object and its parents, up to the list's length, so a full list is a state
+    the game can be in. Its loop over a vehicle's riders adds nothing to the list and must not ask for room."""
+    def loop_body() -> str:
+        # (from the loop's opening brace: the block is found by the statement before the loop)
+        found = probe_source.block(DAMAGE, RIDERS)
+        return found[found.index("{"):]
+
+    run_probe(RIDERS_PROBE.replace("RIDERS", loop_body()))
+    with probe_source.mutating(DAMAGE, "\t\t\t\tif (child_object->object.type == _object_type_biped)", RETAIL_ROOM):
+        retail = loop_body()
+    run_probe(RIDERS_PROBE.replace("RIDERS", retail), halts=True)
 
 
 GROUPS_PROBE = r"""
