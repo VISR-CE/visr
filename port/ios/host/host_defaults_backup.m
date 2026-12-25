@@ -45,7 +45,8 @@ static size_t other_defaults_size(void) {
 static int backup_set(void *context, const unsigned char *data, size_t size) {
     (void)context;
     size_t others = other_defaults_size();
-    if (others + size > DEFAULTS_BACKUP_SYSTEM_LIMIT) {
+    size_t stored = [NSUserDefaults.standardUserDefaults dataForKey:backup_key].length;
+    if (!defaults_backup_fits(others, stored, size)) {
         host_logf(HOST_LOG_WARN, "backup: not stored, the app's other defaults take %zu bytes and the system ends the app past its limit",
             others);
         return -1;
@@ -125,7 +126,7 @@ void host_defaults_backup_start(void) {
         }];
 }
 
-/* A profile or a game type was deleted or renamed (host_save_folder_removed): the restore at the next launch puts back
+/* A profile or a game type was deleted or renamed, here or by iCloud (host_save_folder_removed): the restore at the next launch puts back
    whatever the archive has and the folder lacks, so the archive drops the old folder now rather than at the timer. */
 void host_defaults_backup_soon(void) {
     if (!atomic_load(&backup_enabled) || !backup_queue) return;

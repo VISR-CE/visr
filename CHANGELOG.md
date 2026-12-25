@@ -44,6 +44,7 @@
 
 ### fix
 
+- **saves**: a profile or game type removed on Apple TV stays removed — one that iCloud removed, or one removed while the backup had no room for a new archive, came back at the next launch
 - **saves**: tell the player once when a checkpoint, a profile, or a game type cannot be saved — a full disk said so in the log alone; a game now shows one line, "Unable to save. Check available storage.", outside cutscenes and pauses, and the main menu shows the dialog Save and Quit already has
 - **saves**: free the name of a profile or game type whose making, renaming or deleting was cut short — a folder that certainly holds nothing of the player's (its name, hidden files, a blank `savegame.bin`) is removed at the next listing or taken over by the new one, and a delete takes the profile's own file after its saved game, so what is left can still be deleted
 - **ai**: keep the game going when a script or a full level asks a swarm for something only a single character can do — infection forms share one actor that has no unit of its own, and seven places (command lists, charging, entering a vehicle, following, spawning from a unit, joining a swarm when the swarm components are used up, and a gunner's burst at a point) halted on it; each now leaves the swarm as it was, and a swarm ignores `ai_allow_charge` off

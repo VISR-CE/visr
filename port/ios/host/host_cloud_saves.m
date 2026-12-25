@@ -50,9 +50,11 @@ static int cloud_write_begin(void *context) {
     return 0;
 }
 
+/* every place the engine writes or removes a slot ends here, so this is where a removed folder is told */
 static void cloud_write_end(void *context) {
     (void)context;
     pthread_mutex_unlock(&cloud_gate);
+    host_save_folder_removed();
 }
 
 /* the Settings page's status line */

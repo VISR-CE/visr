@@ -200,7 +200,7 @@ def test_the_host_refuses_an_archive_the_system_would_end_the_app_for(probe, tmp
     """Bug class: a budget for the archive alone. tvOS counts all of the app's defaults and calls abort() inside
     setObject:forKey: past its limit, so other keys that grew made every launch crash."""
     refuse = probe_source.body(SOURCE_ROOT / HOST, "backup_set")
-    assert probe_source.calls_in_order(refuse, "other_defaults_size(", "DEFAULTS_BACKUP_SYSTEM_LIMIT", "return -1;",
+    assert probe_source.calls_in_order(refuse, "other_defaults_size(", "defaults_backup_fits(", "return -1;",
                                        "setObject:")
     # measured on an Apple TV HD: 1,024,000 bytes were stored, 1,109,264 ended the app
     assert DOCUMENTED_LIMIT < run(probe, tmp_path, "limit")[0]["system_limit"] <= 1_024_000
@@ -267,9 +267,59 @@ def test_a_deleted_or_renamed_profile_stays_gone_after_the_app_ends(probe, tmp_p
     assert (root / UDATA / "0009" / "blam.sav").exists() == rename
 
 
+@pytest.mark.parametrize("rename", [False, True])
+def test_a_removed_profile_leaves_the_archive_even_when_a_new_one_is_refused(probe, tmp_path, rename):
+    """Bug class: a restore brings back what the player removed. With the app's other defaults grown past the system's
+    limit the store refuses a larger archive, and the old one, kept whole, restored every folder removed since."""
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    files = player_files(root)
+    run(probe, root, "save", store, 393216)
+    if rename:
+        shutil.copytree(root / UDATA / "0002", root / UDATA / "0009")
+    shutil.rmtree(root / UDATA / "0002")
+    write(root, f"{UDATA}/0001/blam.sav", b"n" * 65536, 1_765_000_900_000_000_000)  # makes the new archive larger
+    before = store.stat().st_size
+    full = run(probe, root, "limit")[0]["system_limit"]
+    saved, _ = run(probe, root, "save", store, 393216, full)
+    assert saved["status"] == -1 and saved["stored"] == 0 and saved["dropped"] == 2, saved
+    assert store.stat().st_size < before
+    pruned = store.read_bytes()
+    again, _ = run(probe, root, "save", store, 393216, full)
+    assert again["dropped"] == 0 and store.read_bytes() == pruned
+    # everything that was not removed still comes back from the archive, and only that
+    shutil.rmtree(root)
+    assert run(probe, root, "restore", store)[0]["status"] == 0
+    kept = {relative for relative in files if "/0002/" not in relative}
+    assert {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()} == kept
+    assert (root / UDATA / "0001" / "blam.sav").read_bytes() == files[f"{UDATA}/0001/blam.sav"]
+
+
+def test_a_refused_archive_never_drops_a_purged_file(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root)
+    run(probe, root, "save", store, 393216)
+    good = store.read_bytes()
+    full = run(probe, root, "limit")[0]["system_limit"]
+    shutil.rmtree(root)
+    write(root, f"{UDATA}/0009/blam.sav", b"n" * 65536, 1_765_000_900_000_000_000)
+    assert run(probe, root, "save", store, 393216, full)[0]["dropped"] == 0 and store.read_bytes() == good
+
+
 def test_removing_a_folder_brings_the_backup_up_to_date_at_once():
-    """XDeleteSaveGame is the one place a profile's or game type's folder goes (a rename ends there too):
-    tools/test_saved_game_persist.py runs it. From there the host's pass is asked for, on its own queue."""
+    """XDeleteSaveGame is where the game removes a profile's or game type's folder (a rename ends there too):
+    tools/test_saved_game_persist.py runs it. iCloud removes one between local_write_begin and local_write_end. From
+    both the host's pass is asked for, on its own queue."""
+    cloud = SOURCE_ROOT / "port/runtime/cloud_saves.c"
+    text = cloud.read_text()
+    calls = {name: probe_source.called_names(probe_source.body_in(text, name))
+             for name, *_ in probe_source.definitions(text)}
+    removers = [name for name, called in calls.items() if "local_remove_slot" in called]
+    assert removers and [name for name, called in calls.items() if "rmdir" in called] == ["local_remove_slot"]
+    for name in removers:
+        assert probe_source.calls_in_order(probe_source.body_in(text, name), "config.local_write_begin(",
+                                           "local_remove_slot(", "config.local_write_end(")
+    probe_source.assert_reaches(SOURCE_ROOT / "port/ios/host/host_cloud_saves.m", "cloud_write_end",
+                                "host_save_folder_removed(", depth=0)
     probe_source.assert_reaches(SOURCE_ROOT / "port/linux/src/xbox_xapi.c", "XDeleteSaveGame",
                                 "host_save_folder_removed(", depth=0)
     probe_source.assert_reaches(SOURCE_ROOT / "port/ios/host/host_save_writer.c", "host_save_folder_removed",
