@@ -1,7 +1,8 @@
-name: Upstream desktop (manual)
+name: Upstream desktop
 
-# Debug and release builds of the native ports (Linux, Windows) for
-# manual runs, uploaded as artifacts. tools/ci_build.py does each
+# Debug and release builds of the native ports (Linux, Windows), uploaded
+# as artifacts: on a push to main that changes the code they compile, once a
+# week, and by hand. tools/ci_build.py does each
 # build; see it for the options.
 #
 # Kept cheap:
@@ -10,10 +11,20 @@ name: Upstream desktop (manual)
 # - compiles go through ccache, whose cache carries over from run to run, so
 #   a commit only recompiles what it changed; the Windows job's downloads
 #   (tools/fetch.py) are cached too;
-# - a newer push to the same branch cancels a run still going;
+# - a newer run on the same branch cancels one still going;
 # - Windows, whose minutes cost twice Linux's, builds only Windows;
 # - artifacts are kept for three days.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'port/windows/**'
+      - 'port/linux/**'
+      - 'port/runtime/**'
+      - 'source/**'
+  schedule:
+    # Mondays: catches what the paths above do not name (the tools, the runner images)
+    - cron: '23 9 * * 1'
   workflow_dispatch:
 
 concurrency:
