@@ -401,12 +401,13 @@ typedef int boolean;
 #define MAXIMUM_NUMBER_OF_LOCAL_PLAYERS 4
 static volatile boolean save_failed;
 static boolean save_failure_told;
-static int checkpoint_failed, in_game, cinematic, paused, players = 1, lines, dialogs;
+static int checkpoint_failed, cinematic, players = 1, lines, dialogs;
+/* (game_time.c's own functions read it: at the main menu a game is in progress too, with a player in it) */
+static struct { boolean initialized, active, paused; } game_time_storage = { TRUE, TRUE, FALSE }, *game_time_globals = &game_time_storage;
+#define match_assert(file, line, condition) assert(condition)
 /* fake: the probe says when the host's writer has failed */
 static int host_save_checkpoint_failed(void) { return checkpoint_failed; }
-static boolean game_in_progress(void) { return in_game; }
 static boolean cinematic_in_progress(void) { return cinematic; }
-static boolean game_time_get_paused(void) { return paused; }
 static long local_player_get_player_index(short local) { return local < players ? local : NONE; }
 static void hud_print_message(short local, const wchar_t *text) {
     assert(local < players && !wcscmp(text, L"Unable to save. Check available storage.")); lines++;
@@ -419,7 +420,9 @@ static void display_error_text_deferred(const wchar_t *text, short controller) {
 
 def failure_probe(folder, host, main, more=(), more_stubs=""):
     source = (ROOT / "port/linux/game/saved_game_persist.c").read_text()
-    functions = more_stubs + "\n".join(probe_source.function_in(source, name) for name in (
+    game_time = (ROOT / "source/game/game_time.c").read_text(encoding="latin-1")
+    functions = more_stubs + "\n".join(probe_source.function_in(game_time, name) for name in (
+        "game_in_progress", "game_time_get_paused")) + "\n" + "\n".join(probe_source.function_in(source, name) for name in (
         "saved_game_persist_note_failure", "saved_game_persist_update", *more))
     stubs = ("#define HALO_IOS 1\n" if host else "") + FAILURE_STUBS
     if not host:  # (no host function is defined here: naming one would not link)
@@ -435,20 +438,18 @@ def test_a_save_that_failed_is_told_once(tmp_path):
     run, however many checkpoints fail after it."""
     failure_probe(tmp_path, True, r"""
     int frame;
-    in_game = 1;
     saved_game_persist_update(FALSE);
     assert(!lines && !dialogs);
     checkpoint_failed = 1; cinematic = 1;
     saved_game_persist_update(FALSE);
-    cinematic = 0; paused = 1;
+    cinematic = 0; game_time_storage.paused = TRUE;
     saved_game_persist_update(FALSE);
-    paused = 0; players = 0; /* (not in the level yet) */
+    game_time_storage.paused = FALSE; players = 0; /* (not in the level yet) */
     saved_game_persist_update(FALSE);
     assert(!lines && !dialogs);
     players = 2;
     for (frame = 0; frame < 5; frame++) { saved_game_persist_update(FALSE); saved_game_persist_note_failure(); }
     assert(lines == 2 && !dialogs);
-    in_game = 0;
     saved_game_persist_update(TRUE);
     assert(lines == 2 && !dialogs);""")
 
@@ -458,8 +459,10 @@ def test_a_profile_that_could_not_be_saved_is_told_at_the_main_menu(tmp_path, ho
     failure_probe(tmp_path, host, r"""
     int frame;
     saved_game_persist_note_failure();
+    game_time_storage.active = FALSE;
     saved_game_persist_update(FALSE); /* (between a game and the menu) */
-    assert(!dialogs);
+    assert(!dialogs && !lines);
+    game_time_storage.active = TRUE; /* (main_menu_load starts the menu's own game) */
     for (frame = 0; frame < 5; frame++) saved_game_persist_update(TRUE);
     assert(dialogs == 1 && !lines);""")
 

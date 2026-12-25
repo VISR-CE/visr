@@ -236,7 +236,13 @@ void saved_game_persist_update(
 	if (!save_failed)
 		return;
 #endif
-	if (game_in_progress())
+	/* (the main menu is a game in progress too, with a player and no HUD) */
+	if (main_menu_loaded)
+	{
+		display_error_text_deferred(L"Unable to save. Check the\r\nsaved game file and\r\navailable storage.", NONE);
+		save_failure_told = TRUE;
+	}
+	else if (game_in_progress())
 	{
 		/* (a cutscene has no HUD, and a paused game's is behind the menu) */
 		if (cinematic_in_progress() || game_time_get_paused())
@@ -249,10 +255,5 @@ void saved_game_persist_update(
 				save_failure_told = TRUE;
 			}
 		}
-	}
-	else if (main_menu_loaded)
-	{
-		display_error_text_deferred(L"Unable to save. Check the\r\nsaved game file and\r\navailable storage.", NONE);
-		save_failure_told = TRUE;
 	}
 }
