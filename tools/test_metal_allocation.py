@@ -59,6 +59,25 @@ class MetalAllocationTests(unittest.TestCase):
                      "atomic_compare_exchange_weak(&completed_serial"):
             self.assertTrue(source.calls_in_order(handler, owed) and source.calls_in_order(nothing, owed), owed)
 
+    def test_every_frame_ending_commit_retires_the_constants_snapshot(self):
+        """The class: `commit(YES)` moves to the next frame slot, and the constants' snapshot is valid only for the
+        frame number it was made in. A function that ends a frame without counting it (an output change in the
+        middle of a frame) has to retire the snapshot itself, or draws bind the last slot's memory."""
+        text = source.read(BACKEND)
+        ending = []
+        for name, start, _, end in source.definitions(text, BACKEND):
+            if name == "commit":
+                continue
+            definition = text[start:end]
+            if not source.calls_in_order(definition, "commit(YES)"):
+                continue
+            ending.append(name)
+            self.assertTrue(source.calls_in_order(definition, "commit(YES)", "frames++")
+                            or source.calls_in_order(definition, "commit(YES)", "snapshot.valid = NO"),
+                            f"{name} ends a frame and neither counts it nor retires the snapshot")
+        self.assertIn("output_change", ending)
+        self.assertIn("present_frame", ending)
+
 
 if __name__ == "__main__":
     unittest.main()

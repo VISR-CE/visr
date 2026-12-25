@@ -9476,6 +9476,10 @@ static int output_change(void *new_layer, void *screen, int width, int height, i
 {
     if(!device || !new_layer || width<=0 || height<=0)return 0;
     if(frame_started)commit(YES);
+    /* (that commit moved on to the next frame slot without a present, so `frames` did not move: the constants'
+       snapshot, kept while `frames` stays, would otherwise be bound again from the slot just left, whose chunks are
+       rewritten while this frame may still be on the GPU) */
+    snapshot.valid = NO;
     __block BOOL applied=YES;
     dispatch_block_t mutation=^{
         output_link_stop(pacing_link,pacing_thread);pacing_link=nil;pacing_thread=nil;
