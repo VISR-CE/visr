@@ -33,7 +33,13 @@ EXPRESSION_ARGUMENT = {
 WINDOW_LINES = 8
 OPPOSITE = {"<": ">=", ">=": "<", ">": "<=", "<=": ">", "==": "!=", "!=": "=="}
 # (file, tested term) of the pairs left as they are, each with its reason
-LEFT_ON_PURPOSE = {}
+ACCESSOR = ("a general accessor: making every bad tag or block index non-fatal is the failed-check policy, "
+            "which is not decided")
+LEFT_ON_PURPOSE = {
+    ("source/cache/cache_files.c", "absolute_index<0"): ACCESSOR,  # cache_get_tag_instance
+    ("source/cache/cache_files.c", "!tag_instance->base_address"): ACCESSOR,  # tag_get
+    ("source/tag_files/tag_groups.c", "!block->address"): ACCESSOR,  # tag_block_get_element_with_size
+}
 COMPARISON = re.compile(r"^(.*?)(<=|>=|==|!=|<|>)(.*)$")
 VALID_INDEX = re.compile(r"^(!?)VALID_INDEX\((.*),([^,]*)\)$")
 

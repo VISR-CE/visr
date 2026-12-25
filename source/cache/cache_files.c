@@ -289,7 +289,7 @@ static struct cache_file_tag_instance *cache_get_tag_instance(
 		global_tag_instances);
 
 	absolute_index = (short)tag_index;
-	match_vwarn(
+	match_vassert(
 		"c:\\halo\\SOURCE\\cache\\cache_files.c",
 		522,
 		absolute_index >= 0 && absolute_index < global_tag_count,
@@ -1587,7 +1587,7 @@ void *tag_get(
 			tag_to_string(tag_instance->group_tag, returned_group),
 			tag_index)
 	);
-	match_vwarn(
+	match_vassert(
 		"c:\\halo\\SOURCE\\cache\\cache_files.c",
 		302,
 		tag_instance->base_address,

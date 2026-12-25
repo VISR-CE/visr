@@ -123,12 +123,12 @@ void *(tag_block_get_element_with_size)(
 	match_assert("c:\\halo\\SOURCE\\tag_files\\tag_groups.c", 3085, block->count>=0);
 	match_assert("c:\\halo\\SOURCE\\tag_files\\tag_groups.c", 3086, !block->definition || block->definition->element_size==element_size);
 
-	match_vwarn("c:\\halo\\SOURCE\\tag_files\\tag_groups.c", 3089, index>=0 && index<block->count,
+	match_vassert("c:\\halo\\SOURCE\\tag_files\\tag_groups.c", 3089, index>=0 && index<block->count,
 		csprintf(temporary,
 			"#%d is not a valid %s index in [#0,#%d)",
 			index,
 			block->definition ? block->definition->name : "<unknown>", block->count));
-	match_warn("c:\\halo\\SOURCE\\tag_files\\tag_groups.c", 3090, block->address);
+	match_assert("c:\\halo\\SOURCE\\tag_files\\tag_groups.c", 3090, block->address);
 	/* port: an element past the block (an index a map's data gave, which
 	nothing checked) is the empty data (tag_empty_data), not whatever lies
 	past the block */
