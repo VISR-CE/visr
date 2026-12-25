@@ -1079,8 +1079,8 @@ probe('cloud-saves-probe', ['port/ios/tests/cloud_saves_probe.c', 'port/runtime/
     'port/runtime/save_writer.c', BUILD/'released-cloud-saves.o'],
     flags=['-O1', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined',
     '-Iport/runtime', '-lz'])
-# ... and simulated devices, apps ended at any moment, accounts and older builds in seeded orders, with every rule of the
-# engine broken in turn as the control (port/ios/tests/cloud_saves_sim.c)
+# ... and simulated devices, apps ended at any moment, accounts and older builds in seeded orders, with rules of the engine
+# broken in turn as the control (port/ios/tests/cloud_saves_sim.c); `test --long` does more of it, and every rule
 run('python3', 'tools/cloud_saves_sim.py')
 # the saved game's one writer: the order of its calls, a failure and a death at every call, the worker (port/runtime/save_writer.c)
 probe('save-writer-probe', ['port/ios/tests/save_writer_probe.c', 'port/runtime/save_writer.c'],

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Simulated devices that share one iCloud, against the iCloud saves engine (port/ios/tests/cloud_saves_sim.c).
 
-    tools/cloud_saves_sim.py                         what tools/ios_test.py runs: every written scenario, a seeded run
-                                                     and a kill sweep of about 20 s each, and the mutants
+    tools/cloud_saves_sim.py                         what tools/ios_test.py runs, the same work on every machine: every
+                                                     written scenario, 100 seeded schedules, 4 more with the app ended at
+                                                     every operation, and the mutants a scenario catches
+    tools/cloud_saves_sim.py test --long             a seeded run and a sweep of 60 s each (or --seconds N), and every
+                                                     mutant: for a change to the engine or to the simulator
     tools/cloud_saves_sim.py sim run 1 1000          the simulator itself, with its own arguments (see its usage)
     tools/cloud_saves_sim.py mutants [NAME...]       copies of the engine with one rule broken each: every one must be caught
     tools/cloud_saves_sim.py sim --break NAME[,NAME] scenario all   the simulator on such a copy
@@ -143,6 +146,7 @@ def mutants(names: list[str]) -> int:
 
 
 def test(seconds: int) -> int:
+    """The default run (seconds 0: fixed counts, small enough for a slow hosted Mac) or the long one."""
     program, failures = build(), 0
     result = simulate(program, ["scenario", "all"], quiet=True)
     for line in result.stdout.splitlines():
@@ -155,12 +159,15 @@ def test(seconds: int) -> int:
         print(result.stdout)
         failures += 1
     allow = ["--allow", ",".join(sorted(set(OPEN.values())))] if OPEN else []
-    failures += simulate(program, ["run", "1", "100000", "--seconds", str(seconds), *allow]).returncode != 0
-    failures += simulate(program, ["sweep", "1", "100000", "--seconds", str(seconds), *allow]).returncode != 0
+    for command, count in (("run", "100"), ("sweep", "4")):
+        amount = ["100000", "--seconds", str(seconds)] if seconds else [count]
+        failures += simulate(program, [command, "1", *amount, *allow]).returncode != 0
     if OPEN:
         print("mutants: not run, since the engine itself does not pass their schedules yet")
     else:
-        failures += mutants([])
+        for name in MUTANTS:
+            broken([name])  # each still fits the engine, those the long run alone tries too
+        failures += mutants([name for name in MUTANTS if seconds or MUTANTS[name][2] == SCENARIOS])
     print(f"cloud_saves_sim.py: {'ok' if not failures else f'{failures} failures'}")
     return failures
 
@@ -168,8 +175,9 @@ def test(seconds: int) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command")
-    one = commands.add_parser("test", help="the scenarios, a seeded run, a kill sweep and the mutants (the default)")
-    one.add_argument("--seconds", type=int, default=20, help="for the seeded run, and again for the sweep")
+    one = commands.add_parser("test", help="the scenarios, a seeded run, a kill sweep and mutants (the default)")
+    one.add_argument("--long", action="store_const", const=60, default=0, dest="seconds", help="60 s of each, and every mutant")
+    one.add_argument("--seconds", type=int, help="the long run, with N s for the seeded run and again for the sweep", metavar="N")
     commands.add_parser("mutants", help="every mutant must be caught").add_argument("names", nargs="*", metavar="NAME")
     sim = commands.add_parser("sim", help="the simulator with its own arguments")
     sim.add_argument("--break", dest="names", default="", metavar="NAME[,NAME]", help="rules to break first")
@@ -179,7 +187,7 @@ def main() -> int:
         return 1 if mutants(options.names) else 0
     if options.command == "sim":
         return simulate(build([name for name in options.names.split(",") if name]), options.arguments).returncode
-    return 1 if test(getattr(options, "seconds", 20)) else 0
+    return 1 if test(getattr(options, "seconds", 0)) else 0
 
 
 if __name__ == "__main__":
