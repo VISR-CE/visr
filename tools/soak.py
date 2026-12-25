@@ -61,6 +61,10 @@ SAVE, REVERT = "game_save_totally_unsafe", "game_revert"
 FRAMES_SHOWN = 16
 GAME_LOGS = ("ios-runtime.log", "stderr.log")   # the host's lines, then the game's own
 # the game's own words for a stop: a failed assertion or halt (host_crash.c), a crash line
+# the game played, from its own once-a-second tick line. "network test: starting the game" is no proof: the lobby
+# counts down by itself, and the scripted player's A presses shorten the countdown, so a match can begin before
+# the test asks for it and the test then logs nothing
+TICK_WITH_PLAYERS = r"network test: tick \d+ player \d+:"
 HALTS = (re.compile(r"EXCEPTION halt in .*"), re.compile(r"the game halted.*"), re.compile(r"\bCRASH\b.*"))
 
 
@@ -131,7 +135,7 @@ def coop_split(level, seed):
     return Scenario(f"coop-split-{level}", f"{level}: hosted co-op, two players on one machine",
                     settings=(bot(seed), ("debug.network_test", text(f"host:levels\\{level}\\{level}:coop")),
                               ("debug.network_test_players", "2"), ("debug.network_test_start", "10.0")),
-                    seconds=120, log_needs=(r"network test: game 1, co-op", r"network test: starting the game"))
+                    seconds=120, log_needs=(r"network test: game 1, co-op", TICK_WITH_PLAYERS))
 
 
 def match(map_name, seed):
@@ -139,8 +143,7 @@ def match(map_name, seed):
                     settings=(bot(seed), ("debug.network_test", text(f"host:{map_name}")),
                               ("debug.network_test_players", str(HOST_PLAYERS)),
                               ("debug.network_test_start", "25.0"), ("debug.network_test_shoot", "5.0")),
-                    seconds=120, stand_ins=MATCH_PLAYERS - HOST_PLAYERS,
-                    log_needs=(r"network test: starting the game",))
+                    seconds=120, stand_ins=MATCH_PLAYERS - HOST_PLAYERS)
 
 
 def scenarios():
@@ -334,13 +337,13 @@ def verdict(scenario, status, out, seen, stand_ins=0, strict=False, helper_failu
         return False, f"never reached the tick to send: {'; '.join(missing)}"
     if seen["reverted"] is False:
         return False, f"{REVERT} did not turn the game's clock back"
+    if helper_failure:
+        return False, helper_failure
     for pattern in scenario.log_needs:
         if not re.search(pattern, log):
             return False, f"the log has no line matching {pattern!r}"
     note = f"tick {seen['ticks']}"
     if scenario.stand_ins:
-        if helper_failure:
-            return False, helper_failure
         # the host's roster says who played: a stand-in that was started and never joined is a failure, a
         # computer without the addresses for all of them an incomplete run
         joined, started = players_joined(log), HOST_PLAYERS + stand_ins
@@ -364,27 +367,25 @@ def stop_app(app, run=subprocess.run):
 
 class StandIns:
     """tools/system_link_bots.py beside a hosted match: started when the host's log says it is hosting (a
-    host that is not hosting yet closes the connection), started again a few times if it gives up, and a
-    failure with its reason when the host never hosts in time"""
+    host that is not hosting yet closes the connection), started again a few times if it gives up. The log is
+    watched for as long as the run lasts, because mac_run.py makes its own seeding runs before the game, and a
+    host that never hosted is a failure that names the log"""
 
-    def __init__(self, machines, seconds, log_path, clock, hosting, popen=subprocess.Popen, cap=90.0, wait=3.0,
-                 tries=5):
+    def __init__(self, machines, seconds, log_path, clock, watched=None, popen=subprocess.Popen, wait=3.0, tries=5):
         self.machines, self.seconds, self.log_path, self.clock, self.popen = machines, seconds, log_path, clock, popen
-        self.hosting, self.cap, self.wait, self.tries = hosting, cap, wait, tries
+        self.watched, self.wait, self.tries = watched, wait, tries
         self.process, self.starts, self.failure = None, 0, None
-        self.began, self.next_try, self.hosted = clock.now(), clock.now(), False
+        self.next_try, self.hosted, self.seen_log = clock.now(), False, False
 
     def tend(self, ticks):
         now = self.clock.now()
-        if not self.machines or self.failure or now < self.next_try:
+        if not self.machines or now < self.next_try:
             return
         self.next_try = now + self.wait
         if not self.hosted:
-            self.hosted = self.hosting()
+            self.seen_log = self.seen_log or self.watched.is_file()
+            self.hosted = says(self.watched, HOSTING)
             if not self.hosted:
-                if now - self.began >= self.cap:
-                    self.failure = (f"the host's log never said \"{HOSTING}\" in {self.cap:.0f} s: "
-                                    f"the stand-in machines were not started")
                 return
         if (self.process is None or self.process.poll() is not None) and self.starts < self.tries:
             with open(self.log_path, "a") as log:
@@ -396,6 +397,9 @@ class StandIns:
         if self.process and self.process.poll() is None:
             self.process.terminate()
             self.process.wait()
+        if self.machines and not self.hosted:
+            said = f"never said \"{HOSTING}\"" if self.seen_log else "never existed"
+            self.failure = f"the stand-in machines were not started: the host's log {self.watched} {said}"
 
 
 def live_log(app, runner):
@@ -419,8 +423,12 @@ def run_scenario(scenario, out, args, clock):
     out.mkdir(parents=True, exist_ok=True)
     port = free_port()
     stand_ins = loopback_addresses(scenario.stand_ins) if scenario.stand_ins else 0
-    hosting = (lambda: says(live_log(args.app, args.runner), HOSTING)) if stand_ins else (lambda: False)
-    helper = StandIns(stand_ins, scenario.wall_seconds, out / "stand-ins.log", clock, hosting)
+    watched = None
+    if stand_ins:
+        watched = live_log(args.app, args.runner)
+        watched.unlink(missing_ok=True)     # an earlier run's "hosting" line must not start them
+        print(f"{scenario.name}: the stand-in machines wait for \"{HOSTING}\" in {watched}", flush=True)
+    helper = StandIns(stand_ins, scenario.wall_seconds, out / "stand-ins.log", clock, watched)
     with (out / "mac_run.log").open("w") as log:
         process = subprocess.Popen(run_command(scenario, out, port, args.runner, args.maps, args.picture),
                                    stdout=log, stderr=subprocess.STDOUT)

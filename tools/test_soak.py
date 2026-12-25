@@ -182,32 +182,43 @@ class Process:
         return 0 if self.ended else None
 
 
-def stand_ins(tmp_path, clock, hosting, ended=False, machines=3, **options):
+def stand_ins(tmp_path, clock, ended=False, machines=3, **options):
     started = []
-    helper = soak.StandIns(machines, 100, tmp_path / "stand-ins.log", clock, hosting,
+    helper = soak.StandIns(machines, 100, tmp_path / "stand-ins.log", clock, tmp_path / "live.log",
                            popen=lambda command, **keywords: started.append(command) or Process(ended), **options)
     return helper, started
 
 
+def host(tmp_path, line="network test: hosting\n"):
+    (tmp_path / "live.log").write_text(line)
+
+
 def test_stand_ins_wait_for_the_host_to_say_it_is_hosting(tmp_path):
-    clock, state = Clock(), {"hosting": False}
-    helper, started = stand_ins(tmp_path, clock, lambda: state["hosting"])
-    for _ in range(10):
+    clock = Clock()
+    helper, started = stand_ins(tmp_path, clock)
+    for _ in range(100):
         helper.tend(450)            # the clock already runs at the menu: no reason to start
         clock.sleep(3)
+    host(tmp_path, "halo-linux: the menu\n")
+    helper.tend(450)
     assert not started and helper.failure is None
-    state["hosting"] = True
+    host(tmp_path)                  # five minutes in: mac_run.py's seeding runs come first
+    clock.sleep(3)
     helper.tend(450)
     assert len(started) == 1
     for _ in range(10):
         clock.sleep(3)
         helper.tend(900)
     assert len(started) == 1        # still running: never a second copy
+    helper.process = None
+    helper.end()
+    assert helper.failure is None
 
 
 def test_stand_ins_that_give_up_are_started_again_a_few_times(tmp_path):
     clock = Clock()
-    helper, started = stand_ins(tmp_path, clock, lambda: True, ended=True, tries=3)
+    host(tmp_path)
+    helper, started = stand_ins(tmp_path, clock, ended=True, tries=3)
     for _ in range(20):
         helper.tend(0)
         clock.sleep(3)
@@ -215,16 +226,23 @@ def test_stand_ins_that_give_up_are_started_again_a_few_times(tmp_path):
 
 
 def test_a_host_that_never_hosts_is_a_clear_failure(tmp_path):
-    clock = Clock()
-    helper, started = stand_ins(tmp_path, clock, lambda: False, cap=90.0)
-    for _ in range(40):
-        helper.tend(0)
-        clock.sleep(3)
-    assert not started and "never said" in helper.failure and "network test: hosting" in helper.failure
+    for text, said in ((None, "never existed"), ("halo-linux: the menu\n", 'never said "network test: hosting"')):
+        clock = Clock()
+        if text:
+            host(tmp_path, text)
+        helper, started = stand_ins(tmp_path, clock)
+        for _ in range(40):
+            helper.tend(0)
+            clock.sleep(3)
+        helper.end()
+        assert not started and said in helper.failure and str(tmp_path / "live.log") in helper.failure
+    # it is the line shown, ahead of whatever else the log lacks
     scenario = by_name("mp16-bloodgulch")
     passed, line = soak.verdict(scenario, 0, match_log(tmp_path, roster(4)), played(scenario), stand_ins=3,
                                 helper_failure=helper.failure)
     assert not passed and line == helper.failure
+    coop = by_name("coop-split-a30")
+    assert soak.verdict(coop, 0, match_log(tmp_path), played(coop), helper_failure="no host")[1] == "no host"
 
 
 def test_no_stand_ins_wanted_starts_nothing(tmp_path):
@@ -304,7 +322,10 @@ def test_a_scenario_needs_its_log_lines(tmp_path):
     passed, line = soak.verdict(scenario, 0, out, played(scenario))
     assert not passed and "co-op" in line
     # the game's own lines are in stderr.log, the host's in ios-runtime.log: both are read
+    # asking for the start is no proof of a game, and a game needs no such line: the tick line with players is
     (out / "stderr.log").write_text("halo-linux: network test: game 1, co-op\nhalo-linux: network test: starting the game\n")
+    assert not soak.verdict(scenario, 0, out, played(scenario))[0]
+    (out / "stderr.log").write_text("halo-linux: network test: game 1, co-op\n" + roster(2) + "\n")
     assert soak.verdict(scenario, 0, out, played(scenario))[0]
     checkpoint = by_name("checkpoint-b30")
     assert not soak.verdict(checkpoint, 0, out, played(checkpoint))[0]
@@ -315,7 +336,8 @@ def roster(players, tick=900):
 
 
 def match_log(folder, *rosters):
-    return write_log(folder, "network test: starting the game\n" + "\n".join(rosters) + "\n")
+    """a host's log without "network test: starting the game": the lobby's own countdown can start the match"""
+    return write_log(folder, "network test: hosting\n" + "\n".join(rosters) + "\n")
 
 
 def test_players_are_counted_from_the_hosts_roster():
