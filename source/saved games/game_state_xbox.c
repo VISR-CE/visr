@@ -488,9 +488,8 @@ static boolean move_persistent_storage_aside(
 
 	strcpy(old_path, path);
 	strcat(old_path, SAVED_GAME_ASIDE_SUFFIX);
-	/* MoveFileA does not replace: the slot keeps only the newest set-aside save */
-	DeleteFileA(old_path);
-	if (!MoveFileA(path, old_path))
+	/* the slot keeps only the newest set-aside save, replaced in one step: an app ended here has either */
+	if (!MoveFileExA(path, old_path, MOVEFILE_REPLACE_EXISTING))
 	{
 		error(_error_silent, "couldn't move persistent storage \"%s\" aside (#%lu)",
 			path, GetLastError());
@@ -523,7 +522,12 @@ void game_state_set_persistent_storage_aside(
 		error(_error_silent, "persistent storage \"%s\" is damaged; \"%s\" is kept in its stead", path, old_path);
 		return;
 	}
-	move_persistent_storage_aside(path);
+	/* (Save and Quit's own move, below, has its own dialog) */
+	if (!move_persistent_storage_aside(path) && GetFileAttributesA(path) != (unsigned long)-1)
+	{
+		/* the first checkpoint takes its place all the same */
+		saved_game_persist_note_failure();
+	}
 
 	return;
 }

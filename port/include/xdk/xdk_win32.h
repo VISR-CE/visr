@@ -221,6 +221,12 @@ DWORD NTAPI RtlTryEnterCriticalSection(PRTL_CRITICAL_SECTION CriticalSection);
 the rest; argument order as documented), declared as the platform layer
 defines them (port/linux/src/xbox_kernel.c). The PDB records the Xbox's
 own as __fastcall; the game never calls them. */
+/* (not on the Xbox: the port's own, xbox_files.c, for a rename that replaces) */
+#ifndef MOVEFILE_REPLACE_EXISTING
+#define MOVEFILE_REPLACE_EXISTING 1
+#endif
+BOOL WINAPI MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName, DWORD dwFlags);
+
 LONG WINAPI _InterlockedIncrement(LPLONG Addend);
 LONG WINAPI _InterlockedDecrement(LPLONG Addend);
 LONG WINAPI _InterlockedExchange(LPLONG Target, LONG Value);

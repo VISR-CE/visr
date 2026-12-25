@@ -97,11 +97,12 @@ static boolean SetEndOfFile(HANDLE h) {
     if (!strcmp(fault,"truncate")) { last_error=5; return FALSE; }
     return ftruncate(fd(h),lseek(fd(h),0,SEEK_CUR))==0;
 }
-/* the shims' meaning: DeleteFileA removes a file; MoveFileA renames and never replaces an existing target */
+/* the shims' meaning: DeleteFileA removes a file; MoveFileExA renames, and replaces an existing target when it is told to */
 static boolean DeleteFileA(const char *path) { deletes++; return unlink(path)==0; }
-static boolean MoveFileA(const char *from, const char *to) {
+#define MOVEFILE_REPLACE_EXISTING 1
+static boolean MoveFileExA(const char *from, const char *to, unsigned long flags) {
     if (!strcmp(fault,"move")) { last_error=ERROR_ACCESS_DENIED; return FALSE; }
-    FILE *existing=fopen(to,"rb"); if (existing) { fclose(existing); last_error=183; return FALSE; }
+    FILE *existing=flags&MOVEFILE_REPLACE_EXISTING?NULL:fopen(to,"rb"); if (existing) { fclose(existing); last_error=183; return FALSE; }
     return rename(from,to)==0;
 }
 static void crc_new(unsigned long *checksum) { *checksum=0; }

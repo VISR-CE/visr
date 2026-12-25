@@ -47,9 +47,12 @@ static boolean game_state_get_persistent_storage_path(char *path)
 	*(strrchr(path, '/') + 1) = 0;
 	return TRUE;
 }
-/* (the shims' meaning: a move never replaces) */
-static boolean DeleteFileA(const char *path) { return unlink(path) == 0; }
-static boolean MoveFileA(const char *from, const char *to) { return access(to, F_OK) != 0 && rename(from, to) == 0; }
+#define MOVEFILE_REPLACE_EXISTING 1
+static boolean MoveFileExA(const char *from, const char *to, unsigned long flags)
+{
+	return ((flags & MOVEFILE_REPLACE_EXISTING) || access(to, F_OK) != 0) && rename(from, to) == 0;
+}
+static void saved_game_persist_note_failure(void) { }
 static unsigned long GetFileAttributesA(const char *path) { return access(path, F_OK) == 0 ? 0 : (unsigned long)-1; }
 void game_state_set_persistent_storage_aside(boolean damaged);
 """
