@@ -4048,8 +4048,12 @@ static void biped_update_moving(
 		if (!TEST_FLAG(out_flags, _biped_physics_out_cannot_stand_bit))
 			biped_update_jumping(biped_index, animation);
 
+		/* port: (and the target still exists: nothing clears the index when
+		its object is deleted, and the swarm that set it may not run again
+		before this does) */
 		if (biped->unit.melee_attack_state == _unit_melee_attack_impact &&
-			biped->biped.impact_target_object_index != NONE)
+			biped->biped.impact_target_object_index != NONE &&
+			object_try_and_get(biped->biped.impact_target_object_index))
 		{
 			struct object_datum *target = object_get(
 				biped->biped.impact_target_object_index);

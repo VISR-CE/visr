@@ -489,3 +489,14 @@ def test_every_script_unit_function_is_called():
     assert len(reached) > 30, sorted(reached)
     called = {name for _, name, _ in SCRIPT_CALLS} | set(NOT_CALLED)
     assert not reached - called, sorted(reached - called)
+
+
+def test_a_leaping_unit_does_not_read_a_deleted_target():
+    """`biped.impact_target_object_index` is not cleared when its object is deleted, so every read of it tests
+    that the object is still there."""
+    text = probe_source.mask(probe_source.read(BIPEDS))
+    reads = [m.start() for m in re.finditer(r"\bobject_get\(\s*biped->biped\.impact_target_object_index\)", text)]
+    guard = re.search(r"object_try_and_get\(\s*biped->biped\.impact_target_object_index\)", text)
+    assert reads and guard and guard.start() < reads[0], "the target is read without object_try_and_get first"
+    between = text[guard.start():reads[0]]
+    assert between.count("{") == 1 and "}" not in between, "the test does not guard the read"
