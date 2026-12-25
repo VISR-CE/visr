@@ -2494,6 +2494,16 @@ boolean actor_action_handle_combat_selection(
 			}
 		}
 
+		/* port: a swarm cannot perform the fight action (action_fight_perform halts
+		on one), so a swarm that would be sent there charges: it goes on with the
+		charge it has, or starts one. That was reachable from a script
+		(ai_allow_charge off) and from a swarm tag that does not always charge. */
+		if (actor->meta.swarm && !desires_charge)
+		{
+			desires_charge = TRUE;
+			restart_charge = FALSE;
+		}
+
 		if (desires_charge &&
 			(restart_charge ||
 				actor->state.action != _actor_action_charge))
