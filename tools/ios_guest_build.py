@@ -24,7 +24,39 @@ from .guest_epoch import ENVIRONMENT, guest_epoch_prefix
 # in a list of six, and the warnings being off hid it. `-w` would silence the error too, so the game and the platform
 # layer turn their warnings off with `-Wno-everything`; the guest runtime keeps its warnings. musl keeps `-w`.
 OUT_OF_BOUNDS_ERROR = "-Werror=array-bounds"
-OWN_WARNING_FLAGS = ("-Wno-everything", OUT_OF_BOUNDS_ERROR)
+# `-Wno-everything` also turns off what the compiler refuses by default and `-w` left refused (a call of a function
+# nobody declared, an integer taken for a pointer), so each such group of C is named an error again. Only groups
+# whose every diagnostic is an error by default in the dialect are here, so that nothing `-w` kept quiet turns up
+# (tools/test_array_bounds.py compares the two with the compiler's own list).
+DEFAULT_ERRORS = (
+    "implicit-function-declaration", "implicit-int", "int-conversion", "incompatible-pointer-types",
+    "incompatible-function-pointer-types", "return-mismatch", "non-pod-varargs", "atomic-access",
+    "argument-outside-range", "invalid-gnu-asm-cast", "invalid-token-paste", "vec-elem-size",
+    "underlying-atomic-qualifier-ignored",
+)
+# plain warnings that `-Werror=incompatible-pointer-types` would make errors with it (a `const` dropped)
+DEFAULT_ERROR_SUBGROUPS = {
+    "incompatible-pointer-types": ("incompatible-pointer-types-discards-qualifiers",
+                                   "incompatible-pointer-types-discards-overflow-behavior"),
+}
+# what the game's sources, C of 1989 as the decompilation left it, may do (`return-type` holds `return-mismatch`)
+GAME_TOLERATED = (
+    "incompatible-pointer-types", "incompatible-function-pointer-types", "int-conversion",
+    "implicit-function-declaration", "implicit-int", "return-type",
+)
+
+
+def own_warning_flags(tolerated=()):
+    """warnings off, an index past an array an error, and the compiler's default errors kept, but for `tolerated`"""
+    kept = [group for group in DEFAULT_ERRORS
+            if group not in tolerated and not (group == "return-mismatch" and "return-type" in tolerated)]
+    quiet = [subgroup for group in kept for subgroup in DEFAULT_ERROR_SUBGROUPS.get(group, ())]
+    return ("-Wno-everything", OUT_OF_BOUNDS_ERROR, *(f"-Werror={group}" for group in kept),
+            *(f"-Wno-{subgroup}" for subgroup in quiet))
+
+
+OWN_WARNING_FLAGS = own_warning_flags()
+GAME_WARNING_FLAGS = (*own_warning_flags(GAME_TOLERATED), *(f"-Wno-error={group}" for group in GAME_TOLERATED))
 
 PORT_DIR = Path("port/runtime")
 LINUX_DIR = Path("port/linux")
@@ -376,13 +408,7 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
     # the game
     objects: List[Path] = []
     game_flags = [
-        "-std=gnu89", "-D__STRICT_ANSI__", *OWN_WARNING_FLAGS,
-        "-Wno-error=incompatible-pointer-types",
-        "-Wno-error=incompatible-function-pointer-types",
-        "-Wno-error=int-conversion",
-        "-Wno-error=implicit-function-declaration",
-        "-Wno-error=implicit-int",
-        "-Wno-error=return-type",
+        "-std=gnu89", "-D__STRICT_ANSI__", *GAME_WARNING_FLAGS,
     ]
     game_cflags = " ".join([
         guest_abi, guest_code, " ".join(game_flags), profile_flags, *auto_init_flags(sln),
