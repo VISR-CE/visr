@@ -56,6 +56,7 @@
   "tools/test_release_controller.py": 1,
   "tools/test_release_from_tag.py": 2,
   "tools/test_save_atomic.py": 2,
+  "tools/test_save_model.py": 40,
   "tools/test_sdl_data_offer.py": 180,
   "tools/test_sdl_event_callbacks.py": 2,
   "tools/test_set_check.py": 2,
