@@ -145,6 +145,8 @@ boolean game_state_write_to_persistent_storage(
 void game_state_read_from_persistent_storage(
 	void *buffer,
 	long buffer_size);
+void game_state_set_persistent_storage_aside(
+	boolean damaged);
 void game_state_create_persistent_storage(
 	const char *path);
 

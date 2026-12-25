@@ -476,17 +476,6 @@ static __inline boolean game_state_get_persistent_storage_path(
 	return result;
 }
 
-static void delete_persistent_storage(
-	void)
-{
-	char path[256];
-
-	if (game_state_get_persistent_storage_path(path))
-		DeleteFileA(path);
-
-	return;
-}
-
 /* port: Save and Quit's answer to a saved game of another size (another
 build's layout): keep it as "<path>" SAVED_GAME_ASIDE_SUFFIX, one per slot, the
 name the host's writer uses too, so the new save can
@@ -511,6 +500,32 @@ static boolean move_persistent_storage_aside(
 		path, old_path);
 
 	return TRUE;
+}
+
+/* port: the player's saved game, which this build cannot load and the level's
+first checkpoint is about to replace, kept under its other name. The slot
+keeps one: a damaged file does not take the place of one kept before it,
+which may be whole. A game that leaves the player's saved game alone (a
+replay, a scripted run, network co-op) leaves it where it is. */
+void game_state_set_persistent_storage_aside(
+	boolean damaged)
+{
+	char path[256];
+	char old_path[256 + sizeof(SAVED_GAME_ASIDE_SUFFIX)];
+
+	if (!saved_game_persist_allowed() || !game_state_get_persistent_storage_path(path))
+		return;
+	strcat(path, "savegame.bin");
+	strcpy(old_path, path);
+	strcat(old_path, SAVED_GAME_ASIDE_SUFFIX);
+	if (damaged && GetFileAttributesA(old_path) != (unsigned long)-1)
+	{
+		error(_error_silent, "persistent storage \"%s\" is damaged; \"%s\" is kept in its stead", path, old_path);
+		return;
+	}
+	move_persistent_storage_aside(path);
+
+	return;
 }
 
 /* port: an existing save can belong to a different game-state layout. Only
@@ -672,7 +687,11 @@ boolean game_state_read_header_from_persistent_storage(
 				csprintf(temporary,
 					"couldn't read header from persistent storage (#%d)",
 					GetLastError()));
-			delete_persistent_storage();
+			/* port: the game deleted it (or meant to: the path was the
+			profile's folder's); game_state_try_and_load_from_persistent_storage
+			keeps it */
+			if (corrupted)
+				*corrupted = TRUE;
 		}
 		else
 		{
@@ -756,6 +775,7 @@ void game_state_read_from_persistent_storage(
 {
 	HANDLE file;
 	unsigned long bytes_read;
+	boolean refused = FALSE;
 
 	file = game_state_open_persistent_storage(NULL);
 	if (file != INVALID_HANDLE_VALUE)
@@ -775,11 +795,14 @@ void game_state_read_from_persistent_storage(
 				FALSE,
 				csprintf(temporary, "failed to read from persistent storage (#%d)",
 					GetLastError()));
-			delete_persistent_storage();
+			refused = TRUE;
 		}
 		(void)buffer;
 		free(image);
 		CloseHandle(file);
+		/* port: kept, not deleted (its checksum was good: it is not damaged) */
+		if (refused)
+			game_state_set_persistent_storage_aside(FALSE);
 	}
 
 	return;
