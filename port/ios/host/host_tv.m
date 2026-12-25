@@ -2,13 +2,14 @@
    Apple TV has no touch screen: the Siri Remote stands in for the touch pad.
    On visionOS a game controller plays, the Mac's or a paired keyboard's
    arrows, Return and Escape work the menus as the remote's do, and a note asks
-   for a controller while none is connected. Each platform's importer is its
+   for a controller while the player has no way to play (host_play_inputs.h). Each platform's importer is its
    own file: host_tv_import.m on tvOS, host_import.m on visionOS. */
 #import <UIKit/UIKit.h>
 #include <SDL3/SDL.h>
 #include "ios_host.h"
 #include "host_main_thread.h"
 #include "host_game_thread.h"
+#include "host_play_inputs.h"
 #include <stdatomic.h>
 #include "host_config.h"
 #include "host_gamepad_merge.h"
@@ -37,8 +38,9 @@ void host_touch_replay_active(int active) { (void)active; }
 #endif
 static SDL_Joystick *remote_joystick;
 #if TARGET_OS_VISION
-/* "Connect a game controller", shown while none is (host_ios_gamepads); main only. note_hidden is
-   the last enumeration's answer (-1: none yet), for the note made after it. */
+/* "Connect a game controller", shown while the player has nothing to play with (host_play_inputs.h, asked in
+   host_ios_gamepads); main only. note_hidden is the last enumeration's answer (-1: none yet), for the note made
+   after it. */
 static UILabel *controller_note;
 static atomic_int note_hidden=-1;
 #endif
@@ -170,7 +172,7 @@ int host_ios_gamepads(uint32_t *out,int capacity) {
     int used=host_gamepad_merge_enumerate(&merge,out,capacity,aim_owned,&primary,NULL);
 #if TARGET_OS_VISION
     /* (UIKit's, so on main; only when it changes, so an enumeration off main does not queue work) */
-    int hidden=primary!=0;
+    int hidden=host_play_inputs_can_play(host_play_inputs(primary!=0,host_spatial_owns_sense_controllers()));
     if(atomic_exchange(&note_hidden,hidden)!=hidden)
         host_main_async(^{ controller_note.hidden=atomic_load(&note_hidden)!=0; });
 #endif
