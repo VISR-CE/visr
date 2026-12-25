@@ -11,6 +11,7 @@ import types
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from probekit import source
 from probekit.cc import BuildError, build, choose_compiler
 from tools import windows_build
 
@@ -137,14 +138,14 @@ def test_the_windows_posix_functions_are_all_defined():
 
 # the platform layer's functions that only the Xbox SDK has: no Windows library the game links with defines them
 XBOX_ONLY = re.compile(r"X[A-Z]|I?Direct(3D|Sound)|D3D|Bink|RAD|Dm[A-Z]|halo_linux_")
-API_DEFINITION = re.compile(r"^[A-Za-z_][\w *]*\bWINAPI\s+(\w+)\([^;{]*\)\s*\{", re.M)
 
 
 def unnamed_windows_functions(sources, names):
     """The Windows functions the sources define under Windows' own names: the linker finds each twice."""
-    renamed = set(re.findall(r"^#define (\w+) halo_xbox_\1$", names, re.M))
-    return sorted({name for text in sources for name in API_DEFINITION.findall(text)
-                   if not XBOX_ONLY.match(name)} - renamed)
+    renamed = {line.split()[1] for line in names.splitlines() if " halo_xbox_" in line}
+    found = {name for text in sources for name, start, brace, _ in source.definitions(text)
+             if "WINAPI" in (head := text[start:brace].partition("(")[0]) and "#" not in head}
+    return sorted(name for name in found - renamed if not XBOX_ONLY.match(name))
 
 
 def test_a_windows_function_the_platform_layer_defines_has_another_name_there():
