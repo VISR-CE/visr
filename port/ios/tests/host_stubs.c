@@ -1805,6 +1805,8 @@ __attribute__((weak)) void host_theater_frame_end(void)
 __attribute__((weak)) void host_theater_frame_end_empty(id<MTLCommandQueue> queue, size_t first)
 { }
 #endif
+__attribute__((weak)) void host_theater_frame_end_for_hold(void)
+{ }
 __attribute__((weak)) void host_theater_frame_end_if_owner(void)
 { }
 #if (defined(__OBJC__) && !defined(__swift__))

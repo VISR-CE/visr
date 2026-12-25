@@ -1209,6 +1209,12 @@ void host_theater_frame_end_if_owner(void)
 		frame_forget(1);
 }
 
+void host_theater_frame_end_for_hold(void)
+{
+	if (host_game_thread_enabled())
+		host_theater_frame_end_if_owner();
+}
+
 void host_theater_frame_end_empty(id<MTLCommandQueue> queue, size_t first)
 {
 	for (size_t index = first; open_frame && index < open_count; index++)

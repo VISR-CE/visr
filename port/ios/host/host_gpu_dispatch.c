@@ -163,7 +163,13 @@ static uint32_t present_frame(uint32_t (*make)(const void *frame), const void *f
 		gpu_metal_frame_deadline_end();
 	/* (with the encode thread, the frame's records so far reach the GPU before the hold waits, not while in the
 	background) */
+#if TARGET_OS_VISION
+	/* (no encode queue here. With the game thread, a Compositor frame the game holds open is ended before the hold
+	waits, so the hold does not keep it open; nothing with the game on main) */
+	host_lifecycle_hold(host_theater_frame_end_for_hold);
+#else
 	host_lifecycle_hold(encode_queue_on ? gpu_queue_drain : NULL);
+#endif
 	host_perf_hooks_context(1, metal_backend ? 1 : 2);
 	host_perf_hooks_present_begin();
 	/* (the frame's streams end before its present is written, in every queue mode, so stream handles are the same

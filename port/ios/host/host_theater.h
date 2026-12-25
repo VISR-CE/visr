@@ -172,6 +172,10 @@ thread; nothing with a frame open, or with the game on main, where nothing is ev
 void host_theater_adopt_pending(void);
 /* ends the open frame when the caller is the thread that runs the Compositor loop; nothing on any other thread */
 void host_theater_frame_end_if_owner(void);
+/* a background hold's before_waiting (host_lifecycle_hold): with the game thread, ends the frame that thread holds
+open, so the hold does not keep a Compositor frame open for as long as it lasts; nothing with the game on main, where
+the hold keeps the frame as it always did */
+void host_theater_frame_end_for_hold(void);
 /* display.foveation with display.stereo = "head": whether Theater.swift's
 makeConfiguration asks for foveation (it also needs the layer's support) */
 int host_theater_foveation(void);

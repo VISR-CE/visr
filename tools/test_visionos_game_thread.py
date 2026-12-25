@@ -13,7 +13,8 @@ reopen test's read of the ornament. At run time the open frame is a no-wait zone
 counts any wait made inside one (game_thread_visionos_probe.c).
 
 Bug class 3: with the game on main, a changed path does something it did not do before. The attach must take the
-renderer up at once there, and a dropped frame's submission is ended only with the game thread.
+renderer up at once there, a dropped frame's submission is ended only with the game thread, and so is the frame a
+background hold finds open.
 """
 from pathlib import Path
 import json
@@ -69,3 +70,6 @@ def test_game_on_main_keeps_its_paths():
     # a dropped frame's submission is ended only as the gate says, never by frame_drop itself
     drop = calls('frame_drop')
     assert {'frame_forget', 'host_game_thread_enabled'} <= drop and not drop & {'cp_frame_end_submission'}
+    # a background hold ends the open frame only with the game thread
+    hold = source.body(THEATER, 'host_theater_frame_end_for_hold')
+    assert source.calls_in_order(hold, 'host_game_thread_enabled', 'host_theater_frame_end_if_owner')
