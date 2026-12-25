@@ -2,6 +2,7 @@
 import copy
 import json
 import re
+import subprocess
 from pathlib import Path
 import sys
 
@@ -168,12 +169,41 @@ def test_full_rate_players_range():
         assert not validator.is_valid(value)
 
 
-def test_host_read_keys_are_in_the_schema():
-    """The host reads these from config.toml; a key missing here logs "unknown setting" on every run."""
+# A setting read by name: the host's `host_config_string`, `host_config_real` and the rest, and the game's
+# `config_boolean`, `config_string`, `config_scene_integer` and the rest, with the name as a literal.
+SETTING_READ = re.compile(r'\b(?:host_config_[a-z_0-9]+|config_(?:integer|string|boolean|real|text|scene_[a-z]+))\s*\(\s*"([^"]+)"')
+READ_TREES = ('port/ios', 'port/macos', 'port/runtime', 'port/linux', 'source')
+READ_SUFFIXES = {'.c', '.h', '.m', '.mm', '.cpp'}
+
+
+def undeclared_reads(path, names):
+    """(file, name) for each setting a file reads by a literal name that `config_settings` does not declare. A read of
+    the variable workload's table (`variable.display.encode_thread`) is a read of the key it holds."""
+    text = source.mask(source.read(path), strings=False)
+    return {(path, name) for name in SETTING_READ.findall(text) if name.removeprefix('variable.') not in names}
+
+
+def test_every_setting_read_by_name_is_declared():
+    """Class: a setting read in code that `config_settings` (port_config.c) never declared, so it is in no schema, no
+    document and no `set_check`, and config.toml logs "unknown setting" for it. Every literal name the host or the game
+    reads is declared."""
     names = set(schema.config_settings())
-    host = Path(__file__).resolve().parent.parent / 'port/ios/host/host_game_thread.c'
-    assert 'debug.game_thread' in host.read_text()
-    assert 'debug.game_thread' in names
+    listed = subprocess.run(['git', 'ls-files', '--', *READ_TREES], cwd=source.ROOT, capture_output=True,
+                            text=True, check=True).stdout.splitlines()
+    files = [name for name in listed if Path(name).suffix in READ_SUFFIXES and '/tests/' not in name
+             and '/third_party/' not in name]
+    # (the scan does reach the host's Objective-C and C files and the game's)
+    assert {'port/ios/host/host_touch.m', 'port/ios/host/host_game_thread.c', 'port/linux/src/d3d8_device.c'} <= set(files)
+    found = set().union(*(undeclared_reads(name, names) for name in files))
+    assert not found, f'read but not declared in config_settings (port/linux/src/port_config.c): {sorted(found)}'
+
+
+def test_an_undeclared_read_is_caught():
+    names = set(schema.config_settings())
+    path = 'port/ios/host/host_game_thread.c'
+    assert not undeclared_reads(path, names)
+    with source.mutating(path, '"debug.game_thread"', '"debug.game_thread_undeclared"'):
+        assert undeclared_reads(path, names)
 
 
 # How a setting's help says a change waits: until the app starts again, or until a level loads. One pattern for every
