@@ -108,6 +108,10 @@ static _Atomic int presenting_frame = -1;
    thread latched it: a link that has stopped firing never ends itself */
 static CADisplayLink *clock_link;
 static _Atomic(CFRunLoopRef) clock_run_loop;
+/* the presenter's layer section: held by its thread around everything it does with the layer in one refresh (the
+   pacing's yes, the drawable, the re-aim, the present). A change to the layer waits it out in host_turn_warp_pause,
+   so the two never use the layer at once. Taken before `lock`, never while holding it */
+static os_unfair_lock layer_gate = OS_UNFAIR_LOCK_INIT;
 
 /* the lock guards the statics from here to the next blank line, and every other static marked "under the lock": a
 function that touches one takes the lock or says it is called with it held (tools/test_turn_warp_lock_contract.py) */
@@ -834,21 +838,62 @@ static void pacing_log(enum turn_warp_pacing_event event)
    several refreshes even at 30 Hz */
 #define TURN_WARP_PAUSE_WAIT 0.1
 #define TURN_WARP_PAUSE_POLL_US 1000
+/* how long a change to the layer waits for the presenter to leave its layer section. The section's longest call is
+   nextDrawable, which gives up after a second by itself (allowsNextDrawableTimeout, set where the presenter starts),
+   so a wait this long only runs out when the presenter's thread is stuck; the presenter then ends for the run */
+#define TURN_WARP_GATE_WAIT 1.5
+
+#if TURN_WARP_PACING_FALLS
+/* waits until the presenter's thread is outside its layer section, on any thread, the main one included: nothing in
+   the section needs another thread of ours. Called after the pacing was paused (or has fallen), so the presenter
+   cannot enter the section again before the resume. Returns 0 when the wait ran out */
+static int layer_gate_wait(void)
+{
+	double began = CACurrentMediaTime();
+
+	while (!os_unfair_lock_trylock(&layer_gate))
+	{
+		if (CACurrentMediaTime() - began > TURN_WARP_GATE_WAIT)
+			return 0;
+		usleep(TURN_WARP_PAUSE_POLL_US);
+	}
+	os_unfair_lock_unlock(&layer_gate);
+	return 1;
+}
+#endif
 
 void host_turn_warp_pause(void)
 {
 	double began = CACurrentMediaTime(), waited = 0.0;
-	enum turn_warp_pacing_event event;
-	int out, wait;
+	enum turn_warp_pacing_event event = TURN_WARP_PACING_SAME;
+	int out = 0, wait = 0, was_fallen = atomic_load(&fallen);
 
-	if (atomic_load(&fallen))
+	/* never wait for the presents' words on the main thread: their handlers may be delivered there
+	   (turn_warp_pacing_pause) */
+	if (!was_fallen)
+	{
+		os_unfair_lock_lock(&lock);
+		wait = turn_warp_pacing_pause(&pacing, began, [NSThread isMainThread], &event);
+		out = pacing.in_flight;
+		os_unfair_lock_unlock(&lock);
+		pacing_log(event);
+	}
+#if TURN_WARP_PACING_FALLS
+	/* the layer is about to change: the presenter's thread must be outside its layer section first, after a fall as
+	   well (its last refresh may still be in there). Paused or fallen, it cannot come back in */
+	if (!layer_gate_wait())
+	{
+		os_unfair_lock_lock(&lock);
+		event = turn_warp_pacing_gate_lost(&pacing, CACurrentMediaTime());
+		fell_locked(event);
+		os_unfair_lock_unlock(&lock);
+		pacing_log(event);
+		host_logf(HOST_LOG_WARN, "turn warp: the layer changes with the presenter still in its layer section after %.0f ms",
+			(CACurrentMediaTime() - began) * 1000.0);
+	}
+#endif
+	if (was_fallen || atomic_load(&fallen))
 		return;
-	/* never wait on the main thread: the presents' handlers may be delivered there (turn_warp_pacing_pause) */
-	os_unfair_lock_lock(&lock);
-	wait = turn_warp_pacing_pause(&pacing, began, [NSThread isMainThread], &event);
-	out = pacing.in_flight;
-	os_unfair_lock_unlock(&lock);
-	pacing_log(event);
 	/* the presents already out resolve on their own threads */
 	while (wait && out > 0 && waited < TURN_WARP_PAUSE_WAIT)
 	{
@@ -1312,9 +1357,35 @@ static void present(CADisplayLink *link, double sampled)
 		}
 		os_unfair_lock_unlock(&lock);
 	}];
+#if TURN_WARP_PACING_FALLS
+	/* where the presenter can fall, the present is made here, by this thread, inside its layer section: not later by
+	   the command buffer's scheduling thread, where a change to the layer or the fall could cross it. A present the
+	   fall got ahead of is not made, and its drawable goes back to the layer unshown */
+	committed_at = CACurrentMediaTime();
+	[commands commit];
+	[commands waitUntilScheduled];
+	{
+		enum turn_warp_pacing_event word = TURN_WARP_PACING_SAME;
+		BOOL goes;
+
+		os_unfair_lock_lock(&lock);
+		goes = !atomic_load(&fallen);
+		if (!goes && !resolved)
+		{
+			resolved = YES;
+			word = turn_warp_pacing_resolved(&pacing, CACurrentMediaTime(), 0, epoch);
+			fell_locked(word);
+		}
+		os_unfair_lock_unlock(&lock);
+		pacing_log(word);
+		if (goes)
+			[drawable present];
+	}
+#else
 	[commands presentDrawable:drawable];
 	committed_at = CACurrentMediaTime();
 	[commands commit];
+#endif
 	os_unfair_lock_lock(&lock);
 	counts.presents++;
 	counts.yaw += fabs(yaw);
@@ -1502,7 +1573,10 @@ static void pin_link_rate(CADisplayLink *link, float rate)
 					turn_warp_ladder_name(ladder.rung));
 			}
 		}
+		/* the layer section: a change to the layer waits for this to end (host_turn_warp_pause) */
+		os_unfair_lock_lock(&layer_gate);
 		present(link, now);
+		os_unfair_lock_unlock(&layer_gate);
 	}
 }
 @end
@@ -1611,6 +1685,8 @@ static void start(CAMetalLayer *layer)
 		   which shares the layer, sees no change */
 		host_turn_warp_pause();
 		window_layer.maximumDrawableCount = TURN_WARP_PACING_POOL;
+		/* (the default, said here because the layer section's bound rests on it: nextDrawable gives up after a second) */
+		window_layer.allowsNextDrawableTimeout = YES;
 		host_turn_warp_resume();
 		watch_window();
 #endif

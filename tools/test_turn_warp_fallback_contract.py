@@ -146,6 +146,63 @@ class TurnWarpFallbackContract(unittest.TestCase):
         # the published run loop outlives its thread: retained, stored once and never cleared
         self.assertEqual(HOST.count('atomic_store(&clock_run_loop, '), 1)
         self.assertIn('atomic_store(&clock_run_loop, (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent()))', HOST)
+    def test_the_presenter_uses_the_layer_only_inside_its_section(self):
+        # one door into present, and the gate is held around it
+        self.assertEqual(HOST.count('present(link, '), 1)
+        self.assertRegex(HOST, r'os_unfair_lock_lock\(&layer_gate\);\s*present\(link, now\);\s*'
+                               r'os_unfair_lock_unlock\(&layer_gate\);')
+        self.assertEqual(HOST.count('os_unfair_lock_lock(&layer_gate)'), 1)
+        self.assertEqual(HOST.count('os_unfair_lock_trylock(&layer_gate)'), 1)
+        self.assertIn('os_unfair_lock_trylock(&layer_gate)', probe_source.body_in(HOST, 'layer_gate_wait'))
+        # every call on the layer or its drawables is in present, so inside the section
+        for call in ('[window_layer nextDrawable]', '[drawable present]', 'presentDrawable:'):
+            with self.subTest(call=call):
+                self.assertEqual(HOST.count(call), 1)
+                self.assertIn(call, probe_source.body_in(HOST, 'present'))
+
+    def test_a_layer_change_waits_for_the_presenter_to_leave_its_section(self):
+        body = probe_source.body_in(HOST, 'host_turn_warp_pause', which='turn_warp_pacing_pause(')
+        paused = body.index('turn_warp_pacing_pause(')
+        waited = body.index('layer_gate_wait()')
+        self.assertLess(paused, waited)
+        # nothing returns before the wait, a fallen presenter included: its last refresh may still be in the section
+        self.assertNotIn('return', body[:waited])
+        # a wait that runs out ends the presenter by the one door
+        self.assertRegex(body[waited:], r'turn_warp_pacing_gate_lost\(&pacing, [^;]*\);\s*fell_locked\(event\);')
+        self.assertIn('turn_warp_pacing_fall(p, TURN_WARP_PACING_GATE', probe_source.body_in(PACING, 'turn_warp_pacing_gate_lost'))
+        # the wait is longer than the longest call in the section, nextDrawable's own second
+        self.assertGreater(float(probe_source.macro_in(HOST, 'TURN_WARP_GATE_WAIT').split()[-1]), 1.0)
+
+    def test_next_drawable_always_gives_up(self):
+        # the section's bound rests on nextDrawable's own timeout: nothing in the hosts turns it off
+        writes = []
+        for folder in ('port/ios', 'port/macos'):
+            for path in (ROOT / folder).rglob('*'):
+                if path.suffix not in ('.m', '.mm', '.c', '.h', '.swift') or 'tests' in path.parts:
+                    continue
+                text = probe_source.mask(path.read_text(errors='replace'), strings=False)
+                writes += re.findall(r'allowsNextDrawableTimeout\s*=(?!=)\s*(\w+)', text)
+                writes += re.findall(r'setAllowsNextDrawableTimeout:\s*(\w+)', text)
+        self.assertEqual(writes, ['YES'])
+
+    def test_the_mac_present_is_made_in_the_section_and_never_after_the_fall(self):
+        self.assertRegex(HOST, r'#if TURN_WARP_PACING_FALLS\b[^#]*?\[commands commit\];\s*'
+                               r'\[commands waitUntilScheduled\];[^#]*?goes = !atomic_load\(&fallen\);[^#]*?'
+                               r'if \(goes\)\s*\[drawable present\];\s*\}\s*#else\s*'
+                               r'\[commands presentDrawable:drawable\];')
+
+    def test_no_window_state_excuses_unshown_presents_without_end(self):
+        resolved = probe_source.body_in(PACING, 'turn_warp_pacing_resolved')
+        # the count nothing excuses is taken before the hidden and disturbed excuses are looked at
+        self.assertLess(resolved.index('unshown_hard'), resolved.index('p->hidden'))
+        self.assertLess(resolved.index('unshown_hard'), resolved.index('disarm_until'))
+        self.assertIn('turn_warp_pacing_fall(p, TURN_WARP_PACING_UNCONFIRMED', resolved)
+        self.assertEqual(len(re.findall(r'unshown_hard\s*=(?!=)\s*0', PACING)), 1)
+        # disturbances are excused for a bounded time
+        disturbed = probe_source.body_in(PACING, 'turn_warp_pacing_disturbed')
+        self.assertIn('TURN_WARP_PACING_DISTURBED_MOST', disturbed)
+        self.assertEqual(len(re.findall(r'disarm_until\s*=(?!=)', PACING)), 1)
+
     def test_the_debug_fall_takes_the_real_fall_path(self):
         wait = probe_source.body_in(HOST, 'host_turn_warp_wait')
         self.assertRegex(wait, r'word = turn_warp_pacing_force\(&pacing, now\);\s*\}\s*fell_locked\(word\);')
