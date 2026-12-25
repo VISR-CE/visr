@@ -51,10 +51,14 @@ def _uncommented(text):
     return re.sub(r'"(?:[^"\\\n]|\\.)*"|/\*.*?\*/|//[^\n]*', lambda m: m[0] if m[0][0] == '"' else " ", text, flags=re.S)
 
 
-def body(path, name):
+def body_in(text, name, where="the text"):
     """A function's text from its opening brace on"""
-    text = function_in(Path(path).read_text(), name, str(path))
-    return text[text.index("{"):]
+    found = function_in(text, name, where)
+    return found[found.index("{"):]
+
+
+def body(path, name):
+    return body_in(Path(path).read_text(), name, str(path))
 
 
 def assert_reaches(path, name, needle, depth=0):
@@ -74,7 +78,7 @@ def calls_in_order(text, *calls):
 
 
 def called_names(text):
-    return re.findall(r"\b(" + _NAME + r")\s*\(", text)
+    return re.findall(r"\b(" + _NAME + r")\s*\(", _uncommented(text))
 
 
 def structure_in(text, name, where="the text"):
