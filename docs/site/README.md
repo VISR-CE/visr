@@ -11,9 +11,8 @@ Include a platform's bullets with a standalone line:
 {{ features: iphone }}
 ```
 
-The other platform names are `vision-pro`, `apple-tv` and `mac`.
-`{{ shared: every-device }}` includes the common features and the cloud-save
-conditions and exceptions from the facts file. The legal footer also reads
+The other platform names are `vision-pro`, `ipad`, `apple-tv` and `mac`.
+`{{ shared: every-device }}` includes the common features from the facts file. The legal footer also reads
 from that file. Minimum OS versions are resolved from `tools/ios_build.py` and, for the
 native AppKit Mac app, `tools/macos_build.py`. The iOS requirement in the
 feature bullets uses that version instead of a second handwritten number.
@@ -22,9 +21,7 @@ metadata without adding requirements to the site copy.
 
 README blocks use `<!-- generated: features: apple-tv -->` and
 `<!-- end generated -->` around generated content. Edit the facts file to
-change those blocks; the build preserves prose outside them. The `copy`
-section temporarily preserves existing README/site wording differences for
-review rather than resolving them during generation.
+change those blocks; the build preserves prose outside them.
 
 Add a device frame to a standalone gameplay image with `{device=iphone}`, `{device=ipad}`, `{device=tv}` or `{device=mac}`:
 
@@ -39,15 +36,16 @@ Media slots take a looping clip. Add ` video=NAME` inside the annotation (`{devi
 `{{ look-around }}` adds the panorama viewer inside a section. Its scene list is
 `LOOK_SCENES` in `tools/build_site.py`: each entry names a folder under `look/`
 and a label. Add a folder and one entry, then regenerate the page. The viewer
-uses the first entry; it does not include a scene picker.
+shows one entry chosen at random on each visit; it does not include a scene picker.
 
 `LOOK_ASSET_BASE` in `tools/build_site.py` sets the scene asset URL, currently
-`https://media.visr.gg/look/`. Each remote scene folder contains `shape.mp4`
-(HEVC), `shape-h264.mp4` (8-bit H.264), `still8k.jpg`, and `mask.png`. Both clips
+`https://media.visr.gg/look/`. Each remote scene folder contains `shape-av1.mp4`
+(AV1, tried first where the browser decodes it), `shape.mp4`
+(HEVC), `shape-h264.mp4` (8-bit H.264), `still8k.jpg`, and `mask.png`. The clips
 use the same masked upper-hemisphere geometry. The media host must allow
 anonymous CORS requests from the site so WebGL can use the textures.
 
-Keep the small `poster.jpg` and `mask.png` in the site's scene folder; keep
+Keep the small `poster.jpg` in the site's scene folder; keep
 videos and the 8K still outside git. The poster provides an immediate local
 fallback. `look.js` loads the remote still, mask, and selected clip near the
 viewport; `look.css` styles the viewer with the shared site tokens.
