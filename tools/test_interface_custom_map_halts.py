@@ -4,7 +4,8 @@ such data must be able to run (Apple builds keep assertions: a failed one ends t
 - an overlay effector's fade outside [0, 1] (a map's out bounds) is pinned before the assertion on it;
 - no assertion in `source/interface` stands just before a test of the same condition's failure, where it would halt
   first (a message's custom icon past the eighth);
-- a weapon whose first-person graph has no state animation (no idle) is not kept as the first-person weapon.
+- a weapon whose first-person graph has no state animation (no idle) is not kept as the first-person weapon;
+- a text box's text is only ever a widget pool block or NULL, never a literal (the pool resizes and frees it).
 """
 from __future__ import annotations
 
@@ -12,6 +13,8 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
+
+import pytest
 
 from probekit import cc
 from probekit import source as probe_source
@@ -145,3 +148,19 @@ def test_a_weapon_without_a_state_animation_is_not_the_first_person_weapon():
     body = probe_source.body(FIRST_PERSON, "first_person_weapon_switch_weapons")
     assert probe_source.calls_in_order(body, "first_person_weapon_set_state", "first_person_weapon_keep_animated",
                                        "first_person_weapon_set_visibility")
+
+
+LITERAL_TEXT = re.compile(r"text_box\.text\s*=\s*L?\"")
+
+
+@pytest.mark.parametrize("folder", ["source/interface", "port/linux/game"])
+def test_a_text_box_text_is_never_a_literal(folder):
+    found = []
+    for path in sorted((ROOT / folder).glob("*.c")):
+        masked = probe_source.mask(probe_source.read(path), strings=False)
+        found += [f"{path.name}:{masked.count(chr(10), 0, match.start()) + 1}" for match in LITERAL_TEXT.finditer(masked)]
+    assert not found, found
+
+
+def test_the_literal_scan_sees_one():
+    assert LITERAL_TEXT.search('widget->parameters.text_box.text = L"<out of memory>";')
