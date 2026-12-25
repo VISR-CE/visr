@@ -5135,7 +5135,22 @@ void ai_conversation_unit_died(
 
 			if (referenced)
 			{
-				break;
+				/* port: a deleted unit leaves every conversation that names it, not only the
+				first: the others kept its index as the unit their lines address, and the
+				actors that listen were turned to look at a unit that was gone (a halt in
+				actor_conversation_control). A death still ends the first and looks no further */
+				if (!deleted)
+				{
+					break;
+				}
+				if (ai_print_conversations)
+				{
+					console_printf(
+						FALSE,
+						"%s: unit deleted, aborting",
+						definition->name);
+				}
+				ai_conversation_finish(iterator.datum_index, FALSE, FALSE);
 			}
 		}
 

@@ -2,7 +2,8 @@
 
 Each probe compiles the game's own functions with getters that end the program on an index that names nothing:
 
-- the unit a player last aimed at, read when a friend hears a shot from the vehicle the player rides.
+- the unit a player last aimed at, read when a friend hears a shot from the vehicle the player rides;
+- a unit several conversations address, deleted while they run.
 """
 from __future__ import annotations
 
@@ -118,3 +119,95 @@ int main(void)
 
 def test_a_shot_is_heard_after_the_unit_the_player_aimed_at_is_deleted():
     run_probe(HEARD_SHOOTING.replace("PRODUCTION", functions(STIMULUS, "actor_stimulus_heard_shooting")))
+
+
+COMMUNICATION = "source/ai/ai_communication.c"
+
+CONVERSATIONS = r"""
+enum { CONVERSATIONS = 3, PARTICIPANTS = 2, UNIT = 7, OTHER_UNIT = 8, _ai_conversation_stop_if_anyone_dies_bit = 0,
+	_actor_action_converse = 5 };
+struct ai_conversation { char name[32]; unsigned flags; };
+struct conversation_datum { short scenario_conversation_index; long line_unit_index, line_address_unit_index,
+	triggering_player_unit_index; boolean line_advance; unsigned participant_bitmask; long actor_indices[PARTICIPANTS]; };
+struct actor_datum { struct { long unit_index; } meta;
+	struct { short action; struct { struct { long run_to_unit_index; } converse; } action_data; } state;
+	struct { long conversation_attention_unit_index; } external_orders; };
+struct data_iterator { long next, datum_index; };
+static struct ai_conversation definitions[CONVERSATIONS];
+static struct conversation_datum conversations[CONVERSATIONS];
+static boolean running[CONVERSATIONS];
+static struct actor_datum actors[CONVERSATIONS];
+static int conversation_data;
+static boolean ai_print_conversations = FALSE;
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) (&definitions[index])
+#define global_scenario_get() 0
+static void data_iterator_new(struct data_iterator *iterator, int data) { (void)data; iterator->next = 0; }
+static void *data_iterator_next(struct data_iterator *iterator)
+{
+	while (iterator->next < CONVERSATIONS)
+	{
+		iterator->datum_index = iterator->next++;
+		if (running[iterator->datum_index]) return &conversations[iterator->datum_index];
+	}
+	return NULL;
+}
+static long ai_conversation_participant_count(struct ai_conversation *definition) { (void)definition; return PARTICIPANTS; }
+static struct actor_datum *actor_get(long i) { check(i >= 0 && i < CONVERSATIONS, "an actor", (int)i); return &actors[i]; }
+static void console_printf(boolean clear, char const *format, ...) { (void)clear; (void)format; }
+static void ai_conversation_finish(long i, boolean unable_to_begin, boolean success)
+{ EXPECT(running[i] && !unable_to_begin && !success); running[i] = FALSE; }
+PRODUCTION
+static void make(unsigned flags_of_second)
+{
+	long i;
+	memset(actors, 0, sizeof(actors));
+	for (i = 0; i < CONVERSATIONS; i++)
+	{
+		definitions[i].flags = i == 1 ? flags_of_second : 0;
+		running[i] = TRUE;
+		conversations[i].scenario_conversation_index = (short)i;
+		conversations[i].line_unit_index = OTHER_UNIT;
+		conversations[i].line_address_unit_index = conversations[i].triggering_player_unit_index = UNIT;
+		conversations[i].participant_bitmask = 1;
+		conversations[i].actor_indices[0] = i;
+		conversations[i].actor_indices[1] = NONE;
+		actors[i].meta.unit_index = OTHER_UNIT;
+		actors[i].external_orders.conversation_attention_unit_index = UNIT;
+	}
+}
+/* what the update would hand to the actors that listen: the unit a running conversation still addresses */
+static boolean addressed(long i)
+{ return running[i] && (conversations[i].line_address_unit_index == UNIT || conversations[i].triggering_player_unit_index == UNIT); }
+int main(void)
+{
+	long i;
+	/* as before: a death without the flag takes the unit out of every conversation and ends none */
+	make(0);
+	ai_conversation_unit_died(UNIT, FALSE);
+	for (i = 0; i < CONVERSATIONS; i++) EXPECT(running[i] && !addressed(i));
+	/* as before: a death ends the first conversation that stops when anyone dies, and looks no further */
+	make(FLAG(_ai_conversation_stop_if_anyone_dies_bit));
+	ai_conversation_unit_died(UNIT, FALSE);
+	EXPECT(running[0] && !addressed(0) && !running[1] && running[2] && addressed(2));
+	/* the unit is deleted: no conversation that goes on may still address it, nor an actor look at it */
+	make(0);
+	ai_conversation_unit_died(UNIT, TRUE);
+	for (i = 0; i < CONVERSATIONS; i++)
+	{
+		EXPECT(!addressed(i));
+		EXPECT(actors[i].external_orders.conversation_attention_unit_index == NONE);
+	}
+	/* as before: the first that named it ends, and one that never named it goes on */
+	EXPECT(!running[0]);
+	make(0);
+	conversations[2].line_address_unit_index = conversations[2].triggering_player_unit_index = OTHER_UNIT + 1;
+	ai_conversation_unit_died(UNIT, TRUE);
+	EXPECT(!running[0] && !running[1] && running[2]);
+	puts("ok");
+	return 0;
+}
+"""
+
+
+def test_a_deleted_unit_leaves_every_conversation_that_addresses_it():
+    run_probe(CONVERSATIONS.replace("PRODUCTION", functions(COMMUNICATION, "ai_conversation_unit_died")))
