@@ -471,7 +471,7 @@ def probe():
         yield exe
 
 
-CASES = [name for _, name, _ in SCRIPT_CALLS] + ["unload", "died"]
+CASES = [name for _, name, _ in SCRIPT_CALLS] + ["unload", "died", "graph"]
 
 
 @pytest.mark.parametrize("name", CASES)
