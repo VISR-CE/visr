@@ -3732,6 +3732,14 @@ boolean actor_action_try_to_enter_vehicle(
 	short local_seat_indices[16];
 	short seat_count;
 
+	/* port: a swarm has no unit of its own to seat (action_vehicle_setup_specific
+	refuses one), and the seat animation test below halted on its missing unit
+	first: ai_go_to_vehicle reaches every actor of its encounter. */
+	if (actor->meta.swarm)
+	{
+		return FALSE;
+	}
+
 	if (!precomputed_seat_indices)
 	{
 		precomputed_seat_indices = local_seat_indices;
