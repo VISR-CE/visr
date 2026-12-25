@@ -68,7 +68,7 @@ wait for this one.
 
 On a device that makes upscaled textures (port/ios/host/host_texture_upscale.m),
 halo_loading_screen_begin then waits, drawing the screen, while the level's
-textures that are not upscaled yet are made (the same loading screen, with "Upscaling textures ..." and "Press A to Skip" under it; nothing extra when they are all ready).
+textures that are not upscaled yet are made (the same loading screen, with "Upscaling textures ..." and a skip note under it; nothing extra when they are all ready).
 A level plays upscaled only if all of them are ready when its load ends; a
 skipped wait plays it with the original textures.
 
@@ -235,6 +235,8 @@ static void loading_screen_frame(void)
 
 #ifdef HALO_IOS
 #include "../../runtime/texture_upscale_schedule.h"
+#include "../include/halo_controller_glyphs.h"
+#include "../include/halo_ui_pointer.h"
 /* port/ios/host/host_texture_upscale.m (guest_host.h); the states are texture_upscale_schedule.h's */
 int host_texture_upscale_level_begin(const char *name);
 int host_texture_upscale_level_poll(unsigned long long *done, unsigned long long *total);
@@ -263,15 +265,15 @@ static boolean upscale_skip_down(void)
 }
 
 /* Rule 5 of the on-device design: before the level, its textures not yet
-upscaled are made behind the screen; A skips, and the level then plays with
-its original textures. The menu's A that picked the level must be let go
-before a press counts. */
+upscaled are made behind the screen; A, a tap or a click skips
+(texture_upscale_level_skip_pressed), and the level then plays with its
+original textures. */
 static void loading_screen_upscale_wait(char const *map_name)
 {
 	unsigned long long done, total;
 	unsigned long began = system_milliseconds();
-	boolean held = TRUE, skipped = FALSE;
-	int state = UPSCALE_LEVEL_NONE;
+	boolean skipped = FALSE;
+	int state = UPSCALE_LEVEL_NONE, held = 1;
 
 	if (!host_texture_upscale_level_begin(map_name))
 		return;
@@ -287,12 +289,11 @@ static void loading_screen_upscale_wait(char const *map_name)
 		input_update();
 		down = upscale_skip_down();
 		input_frame_end();
-		if (down && !held)
+		if (texture_upscale_level_skip_pressed(down, halo_ui_pointer_wait_presses(), &held))
 		{
 			skipped = TRUE;
 			break;
 		}
-		held = down;
 		/* the note only once the worker is making the level's textures: not while it is still listing them (that
 		showed 0% for an instant), and never when they are all ready (the poll says NONE at once) */
 		loading_screen.upscale_waiting = texture_upscale_level_note_visible((enum texture_upscale_level_wait)state, total);
@@ -312,6 +313,17 @@ static void loading_screen_upscale_wait(char const *map_name)
 		system_milliseconds() - began, done, total);
 }
 #endif
+
+/* the words that say the wait can be skipped (render.c draws them at the lower right), for the input the menus last
+followed */
+char const *halo_loading_screen_upscale_skip_note(void)
+{
+#ifdef HALO_IOS
+	return texture_upscale_level_skip_note(halo_menu_input_kind() == HALO_INPUT_CONTROLLER);
+#else
+	return "";
+#endif
+}
 
 /* while the screen waits for upscaled textures: 1, and how much of that work is
 done (render_frame_pregame draws its line under the band) */

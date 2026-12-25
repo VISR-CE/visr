@@ -314,8 +314,9 @@ void render_frame_pregame(
 }
 
 /* port: while the loading screen waits for the level's textures to be upscaled (and only that is left), a drawn
-spinner and "Upscaling textures ..." at the lower left and "Press A to Skip" at the lower right, in the HUD message
-font and color */
+spinner and "Upscaling textures ..." at the lower left and the skip note (loading_screen.c: it names a button only for
+a controller) at the lower right, in the HUD message font and color */
+char const *halo_loading_screen_upscale_skip_note(void); /* port: loading_screen.c */
 long halo_hud_message_font_index(void); /* port: hud_messaging.c; NONE before the HUD's globals are loaded */
 boolean halo_hud_message_color(real_argb_color *color); /* port: hud_messaging.c */
 
@@ -382,7 +383,7 @@ static void render_loading_upscale_note(
 	rasterizer_draw_string(&bounds, NULL, NULL, 0, "Upscaling textures ...");
 	bounds.x0 -= 2 * UPSCALE_SPINNER_RADIUS + 14;
 	draw_string_set_draw_mode(font_tag_index, NONE, 1, 0, &color);
-	rasterizer_draw_string(&bounds, NULL, NULL, 0, "Press A to Skip");
+	rasterizer_draw_string(&bounds, NULL, NULL, 0, halo_loading_screen_upscale_skip_note());
 
 	return;
 }

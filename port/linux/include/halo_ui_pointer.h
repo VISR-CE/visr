@@ -40,6 +40,10 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer);
 /* a map load is starting: gameplay ends until the next update after it (d3d8_device.c) */
 void halo_ui_pointer_gameplay_end(void);
 
+/* A wait outside the menus that a tap or a click may end (the loading screen's upscaling wait): the host collects
+them as it does for a menu, and this returns how many came since the last call. The menus' next update puts the host
+back. 0 where the host has no pointer (Apple TV). */
+int halo_ui_pointer_wait_presses(void);
 /* the menus act on the pointer: kind 1 the focus moved, 2 something was pressed
 (halo_host_pointer.h's host_ui_pointer_feedback_kind); a no-op where there is no
 host to feel it */

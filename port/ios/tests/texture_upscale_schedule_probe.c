@@ -86,6 +86,24 @@ static void level_source(void)
 	assert(!texture_upscale_level_note_visible(TEXTURE_UPSCALE_LEVEL_WORKING, 0));
 	assert(!texture_upscale_level_note_visible(TEXTURE_UPSCALE_LEVEL_DONE, 5000));
 	assert(texture_upscale_level_note_visible(TEXTURE_UPSCALE_LEVEL_WORKING, 5000));
+	/* the wait's skip, for every input: the menu's press that picked the level does not count until it is let go, a
+	new press does, and so does a tap or a click with no button at all (a player with only the touch screen) */
+	{
+		int held = 1;
+
+		assert(!texture_upscale_level_skip_pressed(1, 0, &held) && held);
+		assert(!texture_upscale_level_skip_pressed(0, 0, &held) && !held);
+		assert(texture_upscale_level_skip_pressed(1, 0, &held) && held);
+		held = 1;
+		assert(texture_upscale_level_skip_pressed(0, 1, &held));
+		held = 1;
+		assert(texture_upscale_level_skip_pressed(1, 2, &held));
+		held = 0;
+		assert(!texture_upscale_level_skip_pressed(0, 0, &held));
+	}
+	/* its note names a button only for a controller */
+	assert(!strcmp(texture_upscale_level_skip_note(1), "Press A to Skip"));
+	assert(!strcmp(texture_upscale_level_skip_note(0), "Skip"));
 	/* the import screen's one-time bar for an already-imported game */
 	assert(texture_upscale_first_run_phase(1, 0, 0));
 	assert(!texture_upscale_first_run_phase(0, 0, 0));   /* the profile or switch has upscaling off */

@@ -245,12 +245,31 @@ static inline enum texture_upscale_level_wait texture_upscale_level_checking(dou
 	return seconds_waited >= TEXTURE_UPSCALE_LEVEL_CHECK_SECONDS ? TEXTURE_UPSCALE_LEVEL_DONE : TEXTURE_UPSCALE_LEVEL_CHECKING;
 }
 
-/* Whether the loading screen shows its "Upscaling textures ..." line and "Press A to Skip": only while the worker is
+/* Whether the loading screen shows its "Upscaling textures ..." line and its skip note: only while the worker is
    making the level's textures. Not while it is still listing them (no 0% for an instant), not when they are all ready
    or the worker is done (nothing extra appears), and not before there is work to count. */
 static inline int texture_upscale_level_note_visible(enum texture_upscale_level_wait state, unsigned long long total_units)
 {
 	return state == TEXTURE_UPSCALE_LEVEL_WORKING && total_units > 0;
+}
+
+/* The wait's skip: the button that skips (A, which the keyboard's Return and Space and the Siri Remote's press also
+   are) newly pressed, or a tap or a click made since the wait began. A button still held from the menu that picked the
+   level does not count until it is let go; `held` starts at 1 and is the caller's between calls. */
+static inline int texture_upscale_level_skip_pressed(int button_down, int pointer_presses, int *held)
+{
+	int pressed = (button_down && !*held) || pointer_presses > 0;
+
+	*held = button_down != 0;
+	return pressed;
+}
+
+/* The words at the lower right while the wait can be skipped. A controller's name its button, as the game's own
+   prompts do; every other input (a finger, a mouse, a keyboard) gets words that name none, since a tap or a click
+   anywhere skips. */
+static inline const char *texture_upscale_level_skip_note(int controller)
+{
+	return controller ? "Press A to Skip" : "Skip";
 }
 
 /* Whether the import screen's "Upscaling textures" bar shows on this launch for a game imported before it existed: only

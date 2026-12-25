@@ -4747,9 +4747,28 @@ void halo_ui_pointer_gameplay_end(void)
 	}
 }
 
+/* the last VISR_MENU_ACTIVE sent to the host; -1 before the first */
+static int menu_up = -1;
+
+int halo_ui_pointer_wait_presses(void)
+{
+	struct host_ui_pointer host;
+
+	/* (the host takes taps and clicks only while it is told a menu is up) */
+	if (menu_up != 1)
+	{
+		menu_up = 1;
+		host_sdl_set_hint("VISR_MENU_ACTIVE", "1");
+	}
+	memset(&host, 0, sizeof(host));
+	halo_host_pointer_read(&host);
+	halo_controller_glyph_pointer_activity(1, &host);
+	return host.active && host.left_clicks > 0 ? host.left_clicks : 0;
+}
+
 int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 {
-	static int pause_menu = -1, menu_up = -1;
+	static int pause_menu = -1;
 	int paused = menus_active && halo_scene_class() != CONFIG_SCENE_MENU;
 	struct host_ui_pointer host;
 
@@ -4896,6 +4915,12 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 void halo_ui_pointer_feedback(int kind)
 {
 	(void)kind;
+}
+
+/* (only the Apple builds wait for upscaled textures) */
+int halo_ui_pointer_wait_presses(void)
+{
+	return 0;
 }
 
 /* no host here to tell that gameplay ended */
