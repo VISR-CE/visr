@@ -860,8 +860,14 @@ run('xcrun', 'clang', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,
     'port/ios/tests/config_save_probe.c', 'port/ios/host/host_config.c', '-o', BUILD/'config-save-probe')
 run(BUILD/'config-save-probe')
 # cloud saves: the sync rules against a fake cloud shared by several simulated devices (port/runtime/cloud_saves.c)
+# and against the engine the visr-v0.6.25 release has, which keeps syncing with the same data
+RELEASED_CLOUD_SAVES = 'port/ios/tests/released_cloud_saves'
+run('xcrun', 'clang', '-c', '-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined',
+    '-include', f'{RELEASED_CLOUD_SAVES}/names.h', '-Iport/runtime', f'{RELEASED_CLOUD_SAVES}/cloud_saves.c',
+    '-o', BUILD/'released-cloud-saves.o')
 run('xcrun', 'clang', '-O1', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined',
-    '-Iport/runtime', 'port/ios/tests/cloud_saves_probe.c', 'port/runtime/cloud_saves.c', 'port/runtime/save_writer.c', '-lz', '-o', BUILD/'cloud-saves-probe')
+    '-Iport/runtime', 'port/ios/tests/cloud_saves_probe.c', 'port/runtime/cloud_saves.c', 'port/runtime/save_writer.c',
+    BUILD/'released-cloud-saves.o', '-lz', '-o', BUILD/'cloud-saves-probe')
 run(BUILD/'cloud-saves-probe')
 # the saved game's one writer: the order of its calls, a failure and a death at every call, the worker (port/runtime/save_writer.c)
 run('xcrun', 'clang', '-O1', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined',

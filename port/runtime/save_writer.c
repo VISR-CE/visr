@@ -509,11 +509,23 @@ void save_writer_start(const struct save_writer_io *io, void (*log)(int warning,
 	pthread_mutex_unlock(&writer.lock);
 }
 
+static int temporary_name(const char *name)
+{
+	size_t prefix = strlen(SAVE_WRITER_TEMPORARY_PREFIX), suffix = strlen(SAVE_WRITER_TEMPORARY_SUFFIX), length = strlen(name);
+
+	return length > prefix + suffix && !strncmp(name, SAVE_WRITER_TEMPORARY_PREFIX, prefix) &&
+		!strcmp(name + length - suffix, SAVE_WRITER_TEMPORARY_SUFFIX);
+}
+
+int save_writer_owns_file(const char *name)
+{
+	return !strcmp(name, SAVED_GAME_FILE SAVE_WRITER_ASIDE_SUFFIX) || temporary_name(name);
+}
+
 void save_writer_clean(const struct save_writer_io *io, const char *session_folder)
 {
 	DIR *folder = opendir(session_folder);
 	struct dirent *entry;
-	size_t prefix = strlen(SAVE_WRITER_TEMPORARY_PREFIX), suffix = strlen(SAVE_WRITER_TEMPORARY_SUFFIX);
 
 	if (!io)
 		io = &save_writer_posix_io;
@@ -521,13 +533,10 @@ void save_writer_clean(const struct save_writer_io *io, const char *session_fold
 		return;
 	while ((entry = readdir(folder)) != NULL)
 	{
-		size_t length = strlen(entry->d_name);
 		char path[PATH_SIZE];
 
 		/* (and the checkpoint file of builds before the checkpoint was kept in memory: nothing reads it now) */
-		if (strcmp(entry->d_name, SAVED_GAME_FILE) &&
-			(length <= prefix + suffix || strncmp(entry->d_name, SAVE_WRITER_TEMPORARY_PREFIX, prefix) ||
-			strcmp(entry->d_name + length - suffix, SAVE_WRITER_TEMPORARY_SUFFIX)))
+		if (strcmp(entry->d_name, SAVED_GAME_FILE) && !temporary_name(entry->d_name))
 			continue;
 		if ((size_t)snprintf(path, sizeof(path), "%s/%s", session_folder, entry->d_name) < sizeof(path))
 			io->remove(io->context, path);

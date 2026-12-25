@@ -53,6 +53,11 @@ int save_writer_temporary_path(const char *session_path, const char *target_path
 #define SAVE_WRITER_TEMPORARY_PREFIX "persist-"
 #define SAVE_WRITER_TEMPORARY_SUFFIX ".new"
 
+/* 1 when name (a file's name, without its folder) is one this writer makes for itself: a temporary file, or the
+   saved game of another size it moved aside. They are this device's housekeeping, not part of the save: whatever
+   copies, compares or clears a slot's files leaves them alone. */
+int save_writer_owns_file(const char *name);
+
 /* Any file under the save root (a profile, a game type, a saved game another device made): the same
    sequence, with no rule about what the file holds. The temporary file is in the caller's care: it must be
    a name on the target's volume that nothing reads. */
