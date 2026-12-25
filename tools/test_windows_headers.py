@@ -22,6 +22,8 @@ intsafe.h inttypes.h io.h iphlpapi.h limits.h locale.h malloc.h math.h memory.h 
 stdarg.h stdbool.h stddef.h stdint.h stdio.h stdlib.h string.h sys/stat.h sys/timeb.h sys/types.h sys/utime.h time.h
 timeapi.h wchar.h wctype.h windows.h winhttp.h winsock2.h ws2tcpip.h wspiapi.h SDL3/SDL.h SDL3/SDL_main.h
 SDL3/SDL_opengl.h SDL3/SDL_scancode.h SDL3/SDL_thread.h""".split()
+# spelled with these capitals by the game's own headers: one file to Windows and to a Mac's disk, another to Linux
+WINDOWS_HEADERS.append("StdDef.h")
 # the ones that bring in <windef.h> and <winbase.h>, which -I of the Xbox SDK answers with its own
 WINDOWS_SDK_HEADERS = {"bcrypt.h", "dbghelp.h", "iphlpapi.h", "timeapi.h", "windows.h", "winhttp.h", "winsock2.h",
                        "ws2tcpip.h"}
