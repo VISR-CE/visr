@@ -44,6 +44,7 @@
 
 ### fix
 
+- **devices**: load a map with more ungrouped devices than the device groups hold — every machine, control and light fixture without a scenario power or position group takes a group of its own from a table of 1,024, and the device after the last free one halted the game with "no more free device groups"; such a device now has no group and keeps the power and position its placement starts it with
 - **damage**: let a shot hit a vehicle that is attached as deep as the damaged-object list is long — `object_cause_damage` asserted in its loop over the vehicle's riders that the list had room, though the loop adds nothing to it, so a full list (the vehicle and 15 parents) halted the game
 - **physics**: let a vehicle run over a unit whose tag has an unknown motion sensor blip size — `physics_compute_biped_collision` scaled the vehicle's damage from a table of three by the unit's blip size and halted on any other size, which the tag check at load leaves to its readers; `physics_vehicle_killed_unit_damage_scale` takes such a size as medium
 - **objects**: give up an object that got no memory without running its type's delete procs — `object_new` deleted the type's part of an object whose new procs had never run, and a machine, control or light fixture in that state still had device groups 0 and 0 (not none), so `device_delete` gave back another device's group or halted when the map had no such group; `object_new_abandon` runs the delete procs only after the new procs

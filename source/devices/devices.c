@@ -87,6 +87,7 @@ symbols in this file:
 #include "device_controls.h"
 #include "device_definitions.h"
 #include "device_machines.h"
+#include "cseries/errors.h"
 #include "cache/cache_files.h"
 #include "effects/effect_definitions.h"
 #include "effects/effects.h"
@@ -903,9 +904,10 @@ boolean device_can_change_position(
 		struct device_group_datum *position_group = datum_get(
 			device_groups_data,
 			device->device.position_group_index);
-		struct device_group_datum *power_group = datum_get(
-			device_groups_data,
-			device->device.power_group_index);
+		/* port: (a device the groups had no room for has no power group:
+		device_group_new; its power is its own then) */
+		struct device_group_datum *power_group = device->device.power_group_index != NONE ?
+			datum_get(device_groups_data, device->device.power_group_index) : NULL;
 
 		can_change = TRUE;
 		if (TEST_FLAG(position_group->flags, _device_group_can_change_only_once_bit) &&
@@ -917,7 +919,7 @@ boolean device_can_change_position(
 		{
 			can_change = FALSE;
 		}
-		if (power_group->actual_value != 1.0f)
+		if ((power_group ? power_group->actual_value : device->device.power) != 1.0f)
 		{
 			can_change = FALSE;
 		}
@@ -1045,6 +1047,9 @@ void device_add_scenario_information(
 			(TEST_FLAG(scenario_device->flags, _scenario_device_changes_only_once_bit)
 				? FLAG(_device_group_can_change_only_once_bit) : 0));
 
+	/* port: a device the groups had no room for (device_group_new) has none,
+	and starts as its own group would have */
+	if (device->device.power_group_index != NONE)
 	{
 		struct device_group_datum *group = datum_get(
 			device_groups_data,
@@ -1052,6 +1057,12 @@ void device_add_scenario_information(
 
 		device->device.power = group->actual_value;
 	}
+	else
+	{
+		device->device.power =
+			TEST_FLAG(scenario_device->flags, _scenario_device_initially_off_bit) ? 0.0f : 1.0f;
+	}
+	if (device->device.position_group_index != NONE)
 	{
 		struct device_group_datum *group = datum_get(
 			device_groups_data,
@@ -1059,10 +1070,17 @@ void device_add_scenario_information(
 
 		device->device.position = group->actual_value;
 	}
+	else
+	{
+		device->device.position =
+			TEST_FLAG(scenario_device->flags, _scenario_device_initially_open_bit) ? 1.0f : 0.0f;
+	}
 
 	/* January revalidates both assigned groups after copying their values. */
-	datum_get(device_groups_data, device->device.power_group_index);
-	datum_get(device_groups_data, device->device.position_group_index);
+	if (device->device.power_group_index != NONE)
+		datum_get(device_groups_data, device->device.power_group_index);
+	if (device->device.position_group_index != NONE)
+		datum_get(device_groups_data, device->device.position_group_index);
 
 	if (TEST_FLAG(scenario_device->flags, _scenario_device_position_reversed_bit))
 		device->device.flags |= FLAG(_device_position_reversed_bit);
@@ -1110,11 +1128,17 @@ static short device_group_new(
 	}
 	else
 	{
-		match_vassert(
-			"c:\\halo\\SOURCE\\devices\\devices.c",
-			0x311,
-			FALSE,
-			"no more free device groups");
+		/* port: said once, not a halt: a device that gets no group of its
+		own keeps the power and position its placement starts it with
+		(device_add_scenario_information), and everything that moves a
+		device already passes one over that has no group */
+		static boolean reported = FALSE;
+
+		if (!reported)
+		{
+			reported = TRUE;
+			error(_error_silent, "### ERROR no more free device groups: a device has none and keeps its starting power and position");
+		}
 	}
 
 	return group_index;

@@ -6,7 +6,8 @@ halted:
 - a light an effect made, drawn in the tick it was made in, when the light has no duration (0 divided by 0);
 - a device that got no memory for its nodes, given up before its type's new procs ran (its groups are still 0);
 - a unit whose tag gives a motion sensor blip size that is none of the three, run over by a vehicle;
-- a vehicle with a rider, attached as deep as the list of damaged objects is long, hit by a shot.
+- a vehicle with a rider, attached as deep as the list of damaged objects is long, hit by a shot;
+- a map with more devices that need a group of their own than the device groups hold.
 """
 from __future__ import annotations
 
@@ -226,3 +227,91 @@ def test_the_damaged_object_list_is_checked_for_room_only_where_it_grows():
     for after in sites[1:]:
         statement = after.split(";", 1)[0]
         assert "damaged_object_indices[damaged_object_count]" in statement and "=" in statement, statement.strip()
+
+
+GROUPS_PROBE = r"""
+typedef unsigned short word;
+#define error(...) (reports++)
+enum { _error_silent };
+SCENARIO_FLAGS
+DEVICE_FLAGS
+DEVICE_GROUP
+struct data_array { int unused; };
+struct _device_datum { unsigned long flags; short power_group_index; real power, power_velocity;
+	short position_group_index; real position, position_velocity; };
+struct device_datum { long definition_index; struct _device_datum device; };
+struct scenario_device_datum { short power_group_index, position_group_index; unsigned long flags; };
+/* (the game's table holds 1,024) */
+static struct device_group_datum groups[3];
+static struct data_array groups_data;
+static struct data_array *device_groups_data = &groups_data;
+static struct device_datum devices[4];
+static int reports;
+static long datum_new(struct data_array *data)
+{
+	long index;
+
+	(void)data;
+	for (index = 0; index < (long)NUMBEROF(groups); index++)
+	{
+		if (!groups[index].identifier) { groups[index].identifier = 1; return index; }
+	}
+	return NONE;
+}
+static void *datum_get(struct data_array *data, long index)
+{
+	(void)data;
+	match_assert("data.c", 1, index >= 0 && index < (long)NUMBEROF(groups) && groups[index].identifier);
+	return &groups[index];
+}
+static struct device_datum *device_get(long index) { return &devices[index]; }
+static void *device_definition_get(long index) { (void)index; return NULL; }
+PRODUCTION
+int main(void)
+{
+	struct scenario_device_datum closed_door = { NONE, NONE, 0 };
+	struct scenario_device_datum open_and_off = { NONE, NONE,
+		FLAG(_scenario_device_initially_open_bit) | FLAG(_scenario_device_initially_off_bit) };
+	struct scenario_device_datum grouped = { NONE, 0, 0 };
+
+	/* the first device takes two of the three groups, as ever */
+	device_add_scenario_information(0, &closed_door);
+	EXPECT(devices[0].device.power_group_index == 0 && devices[0].device.position_group_index == 1);
+	EXPECT(devices[0].device.power == 1.0f && devices[0].device.position == 0.0f && !reports);
+	EXPECT(device_can_change_position(0));
+
+	/* the second gets the last one for its power and none for its position */
+	device_add_scenario_information(1, &open_and_off);
+	EXPECT(devices[1].device.power_group_index == 2 && devices[1].device.position_group_index == NONE);
+	EXPECT(devices[1].device.power == 0.0f && devices[1].device.position == 1.0f && reports == 1);
+	EXPECT(!device_can_change_position(1));
+
+	/* the third gets none, and starts as its own groups would have started it */
+	device_add_scenario_information(2, &closed_door);
+	EXPECT(devices[2].device.power_group_index == NONE && devices[2].device.position_group_index == NONE);
+	EXPECT(devices[2].device.power == 1.0f && devices[2].device.position == 0.0f);
+	EXPECT(!device_can_change_position(2));
+
+	/* one in a scenario position group that got no power group of its own still answers, by its own power */
+	device_add_scenario_information(3, &grouped);
+	EXPECT(devices[3].device.power_group_index == NONE && devices[3].device.position_group_index == 0);
+	EXPECT(device_can_change_position(3));
+	puts("ok");
+	return 0;
+}
+"""
+
+
+def test_a_map_may_have_more_ungrouped_devices_than_device_groups():
+    production = "\n".join(probe_source.function(DEVICES, name) for name in (
+        "device_group_new", "device_add_scenario_information", "device_can_change_position"))
+    probe = (GROUPS_PROBE
+             .replace("SCENARIO_FLAGS", probe_source.enumeration("source/devices/devices.h", "_scenario_device_initially_open_bit"))
+             .replace("DEVICE_FLAGS", probe_source.enumeration(DEVICES, "_device_group_runtime_bit"))
+             .replace("DEVICE_GROUP", probe_source.structure(DEVICES, "device_group_datum")))
+    run_probe(probe.replace("PRODUCTION", production))
+    with probe_source.mutating(DEVICES, "\t\tstatic boolean reported = FALSE;",
+                               '\t\tstatic boolean reported = FALSE;\n\t\tmatch_vassert("devices.c", 0x311, FALSE, "no more free device groups");'):
+        halting = "\n".join(probe_source.function(DEVICES, name) for name in (
+            "device_group_new", "device_add_scenario_information", "device_can_change_position"))
+    run_probe(probe.replace("PRODUCTION", halting), halts=True)
