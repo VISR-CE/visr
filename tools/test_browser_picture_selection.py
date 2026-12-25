@@ -90,6 +90,8 @@ static int map_pictures_render_picture_read(char const *name, uint8_t **data, ui
 	(void)name; picture_file_reads++; *data = malloc(16); *size = 16; return 1;
 }
 static void map_pictures_render_picture_free(uint8_t *d) { free(d); }
+static unsigned long memory_trims;
+unsigned long halo_texture_memory_trims(void) { return memory_trims; }
 static struct custom_edition_map custom_map;
 static int custom_wide_asked = -1, custom_reads;
 static struct bitmap_data custom_square, custom_wide;
@@ -184,6 +186,21 @@ int main(void)
 		assert(textures_deleted == 1 && picture_file_reads == reads_before + 1);
 		assert(rendered_picture_get("stock0", 1) && rendered_picture_get("one_more", 0));
 		assert(picture_file_reads == reads_before + 1);
+		/* Bug class: a cache that never gives its memory back. A memory warning's trim empties the table: every
+		   picture is deleted once, and one still shown is read again, once */
+		{
+			int held = 0, index, deleted_before = textures_deleted;
+
+			for (index = 0; index < rendered_picture_count; index++)
+				held += rendered_pictures[index].picture != NULL;
+			assert(held == RENDERED_PICTURES_MAXIMUM);
+			memory_trims++;
+			reads_before = picture_file_reads;
+			assert(rendered_picture_get("stock0", 1));
+			assert(textures_deleted == deleted_before + held && rendered_picture_count == 1);
+			assert(rendered_picture_get("stock0", 1));
+			assert(picture_file_reads == reads_before + 1 && textures_deleted == deleted_before + held);
+		}
 	}
 	puts("browser picture selection passed");
 	return 0;

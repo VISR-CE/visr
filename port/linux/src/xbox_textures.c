@@ -1021,6 +1021,8 @@ int host_memory_pressure_poll(void);
 int host_memory_available_megabytes(void);
 #endif
 static int texture_trim_requested = 0;
+/* how many times the textures were trimmed for memory (halo_texture_memory_trims) */
+static unsigned long texture_memory_trims;
 static unsigned long texture_trim_frames[2];
 static Uint64 texture_trim_next = 0;
 
@@ -2242,6 +2244,7 @@ static void texture_trim_if_requested(void)
 	if (!texture_trim_requested)
 		return;
 	texture_trim_requested = 0;
+	texture_memory_trims++;
 	if (texture_override_cache())
 	{
 		/* (the replacements drop what the last two frames did not draw, and
@@ -2260,6 +2263,14 @@ static void texture_trim_if_requested(void)
 #endif
 	platform_log("textures: memory pressure, dropped %lu textures not drawn in the last second or two, about %llu MB (%ld MB left before, %ld after; -1: unknown)",
 		texture_drop_serial - count, bytes >> 20, before, after);
+}
+
+/* How many times the system's memory warning trimmed the textures: a cache the game keeps itself gives its memory
+back when this has changed since it last looked (the menus' rendered map pictures, custom_edition_maps.c). The trim
+runs between frames, on the thread that draws. */
+unsigned long halo_texture_memory_trims(void)
+{
+	return texture_memory_trims;
 }
 
 void xgpu_texture_cache_settings_read(void)

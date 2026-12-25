@@ -156,6 +156,8 @@ void *halo_custom_edition_tag_cache(void);
 (xbox_textures.c; also declared for the game there) */
 void halo_custom_edition_texels_channels(const void *texels, unsigned char channel_order);
 void halo_custom_edition_texels_forget(void);
+/* how many times a memory warning trimmed the textures (xbox_textures.c) */
+unsigned long halo_texture_memory_trims(void);
 
 /* ---------- guest memory write tracking (memory_watch.c)
 

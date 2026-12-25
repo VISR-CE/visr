@@ -940,7 +940,8 @@ extern void map_pictures_render_picture_free(uint8_t *data);
 /* Room for every stock map's picture in both shapes (30 maps in stock_maps.h, the tiles' square texture and the
 browser's and lobby's wide one: 60), so a session that shows them all still reads each file once. All 60 are 22.5 MiB
 of pixels (256 KiB square, 512 KiB wide), and as much again once each is a texture: 45 MiB at the most, about 1.5%
-of a 3 GB device's memory. A table that is full gives up the picture used longest ago. */
+of a 3 GB device's memory. A table that is full gives up the picture used longest ago, and the system's memory
+warning empties it (rendered_pictures_trim): a picture still shown is read again, once. */
 #define RENDERED_PICTURES_MAXIMUM 64
 static struct
 {
@@ -952,6 +953,30 @@ static struct
 } rendered_pictures[RENDERED_PICTURES_MAXIMUM];
 static short rendered_picture_count;
 static unsigned long rendered_picture_uses;
+static unsigned long rendered_picture_trims;
+extern unsigned long halo_texture_memory_trims(void); /* port/linux/src/xbox_textures.c */
+
+/* Gives every cached picture back once the textures have been trimmed for memory since the last look. The trim
+runs between frames, so nothing drawn this frame holds one of them. */
+static void rendered_pictures_trim(
+	void)
+{
+	unsigned long trims = halo_texture_memory_trims();
+	short index;
+
+	if (trims == rendered_picture_trims)
+	{
+		return;
+	}
+	rendered_picture_trims = trims;
+	for (index = 0; index < rendered_picture_count; index++)
+	{
+		if (rendered_pictures[index].picture)
+			bitmap_delete(rendered_pictures[index].picture);
+		rendered_pictures[index].picture = NULL;
+	}
+	rendered_picture_count = 0;
+}
 
 /* The stock map's cached picture (by its base name) as a texture; NULL without
 one, so the stock frame shows. Missing pictures are checked again next time. */
@@ -967,6 +992,7 @@ static struct bitmap_data *rendered_picture_get(
 	{
 		return NULL;
 	}
+	rendered_pictures_trim();
 	for (index = 0; index < rendered_picture_count; index++)
 	{
 		if (!csstrcasecmp(rendered_pictures[index].name, name) && rendered_pictures[index].wide == wide)
