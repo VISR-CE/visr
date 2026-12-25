@@ -126,12 +126,13 @@ static boolean surface_is_walkable(
 	 * No structure BSP in the shipped 01.10.12.2276 maps has an open edge (0 of 2,066,607 edges in
 	 * 82 BSPs).
 	 */
-	/* port: (NONE still is; any other index past the pathfinding surfaces, a
-	map's, is no walkable surface. The retail bsps have as many pathfinding
-	surfaces as surfaces, and every edge's surfaces are theirs) */
-	/* (nor is NONE of a bsp with no pathfinding surfaces: there is no array
-	to read before) */
-	if (surface_index == NONE && pathfinding_surface_count <= 0)
+	/* port: NONE (an open edge's missing side) is no walkable surface: the
+	byte before the array is not a surface's, and one with both bits set
+	went on to read the bsp's surface NONE. Any other index past the
+	pathfinding surfaces, a map's, is none either. The retail bsps have as
+	many pathfinding surfaces as surfaces, and every edge's surfaces are
+	theirs */
+	if (surface_index == NONE)
 		return FALSE;
 	if (surface_index != NONE &&
 		!VALID_INDEX(surface_index, pathfinding_surface_count))

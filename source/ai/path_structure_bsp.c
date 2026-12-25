@@ -772,23 +772,21 @@ boolean structure_test_pill2d(
 /* ---------- private code */
 
 /* port: a surface's pathfinding flags, for a surface index from the map.
-NONE reads the byte before the array, as January does (the BUG notes
-above); any other index past the pathfinding surfaces has none (0: not
-walkable). The retail bsps have as many pathfinding surfaces as surfaces,
-and every edge's surfaces are theirs */
+NONE (an open edge's missing side) has none (0: not walkable): January reads
+the byte before the array (the BUG notes above), which is not a surface's.
+Any other index past the pathfinding surfaces has none either. The retail
+bsps have as many pathfinding surfaces as surfaces, and every edge's
+surfaces are theirs */
 static byte path_pathfinding_surface(
 	struct structure_bsp const *structure,
 	long surface_index)
 {
 	byte const *pathfinding_surfaces = structure->pathfinding_surfaces.address;
 
-	if ((surface_index == NONE && structure->pathfinding_surfaces.count > 0) ||
-		VALID_INDEX(surface_index, structure->pathfinding_surfaces.count))
+	if (VALID_INDEX(surface_index, structure->pathfinding_surfaces.count))
 	{
 		return pathfinding_surfaces[surface_index];
 	}
-	/* (NONE of a bsp with no pathfinding surfaces has none: there is no
-	array to read before) */
 	if (surface_index == NONE)
 		return 0;
 

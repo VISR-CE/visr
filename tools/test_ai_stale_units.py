@@ -4,12 +4,18 @@ Each probe compiles the game's own functions with getters that end the program o
 
 - the unit a player last aimed at, read when a friend hears a shot from the vehicle the player rides;
 - a unit several conversations address, deleted while they run.
+
+A map's data is covered too, where a path reads it:
+
+- a collision edge with no surface on one side (an open edge), whose surface index names no pathfinding surface.
 """
 from __future__ import annotations
 
 import subprocess
 import tempfile
 from pathlib import Path
+
+import pytest
 
 from probekit import cc
 from probekit import source as probe_source
@@ -211,3 +217,80 @@ int main(void)
 
 def test_a_deleted_unit_leaves_every_conversation_that_addresses_it():
     run_probe(CONVERSATIONS.replace("PRODUCTION", functions(COMMUNICATION, "ai_conversation_unit_died")))
+
+
+PATH = "source/ai/path.c"
+SMOOTHING = "source/ai/path_smoothing.c"
+STRUCTURE = "source/ai/path_structure_bsp.c"
+
+# a bsp of two surfaces, each a ring of three edges; edge 0 lies between them and the other edges are open
+BSP = r"""
+enum { SURFACES = 2, EDGES = 5, VERTICES = 4, MAXIMUM_PATH_EDGES_PER_COLLISION_SURFACE = 64, _error_silent = 0,
+	_pathfinding_surface_walkable_bit = 6, _pathfinding_surface_breakable_bit = 7, _collision_surface_breakable_bit = 3 };
+#define VALID_INDEX(index, count) (index>=0 && index<count)
+#define BIT_VECTOR_TEST_FLAG(bit_vector, bit) (TEST_FLAG((bit_vector)[(bit) >> 5], ((bit) & 31)))
+struct tag_block { long count; void *address; };
+struct collision_surface { long first_edge_index; byte flags, breakable_surface_index; };
+struct collision_edge { long vertex_indices[2], edge_indices[2], surface_indices[2]; };
+struct collision_vertex { real_point3d point; };
+struct collision_bsp { struct tag_block surfaces, edges, vertices; };
+struct structure_bsp { struct tag_block collision_bsp, pathfinding_surfaces; };
+struct path_edge { long adjacent_surface_index; byte adjacent_pathfinding_surface; byte pad05[3];
+	real_point3d base_point; real_vector3d edge_vector; };
+static struct collision_surface surfaces[SURFACES] = {{0, 0, 0}, {3, 0, 0}};
+static struct collision_edge edges[EDGES] = {
+	{{0, 1}, {1, 3}, {0, 1}}, {{1, 2}, {2, 0}, {0, NONE}}, {{2, 0}, {0, 0}, {0, NONE}},
+	{{1, 3}, {4, 0}, {1, NONE}}, {{3, 0}, {0, 0}, {1, NONE}}};
+static struct collision_vertex vertices[VERTICES];
+static struct collision_bsp bsp_ = {{SURFACES, surfaces}, {EDGES, edges}, {VERTICES, vertices}};
+/* the byte before the pathfinding surfaces, which an index of NONE reads: a walkable, breakable surface's */
+static byte pathfinding_bytes[1 + SURFACES] = {0xC0, 0x40, 0x40};
+static struct structure_bsp structure_ = {{1, &bsp_}, {SURFACES, pathfinding_bytes + 1}};
+static boolean warned_about_pathfinding_surface_index;
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) (&((type *)(block)->address)[index])
+static void error(int priority, char const *format, ...) { (void)priority; (void)format; }
+static boolean collision_bsp_valid_surface_index(struct collision_bsp const *bsp, long i) { return VALID_INDEX(i, bsp->surfaces.count); }
+static boolean collision_surface_edge_ring_continues(struct collision_bsp const *bsp, long edge_index, long count)
+{ return VALID_INDEX(edge_index, bsp->edges.count) && count < 8; }
+static void vector_from_points3d(real_point3d const *a, real_point3d const *b, real_vector3d *v)
+{ v->i = b->x - a->x; v->j = b->y - a->y; v->k = b->z - a->z; }
+PRODUCTION
+int main(void)
+{
+PROBE
+	puts("ok");
+	return 0;
+}
+"""
+
+OPEN_EDGES = {
+    PATH: ("build_path_edges_for_surface", r"""
+	struct path_edge path_edges[MAXIMUM_PATH_EDGES_PER_COLLISION_SURFACE];
+	short i, count = build_path_edges_for_surface(&structure_, 0, path_edges);
+	EXPECT(count == 3);
+	/* as before: the edge to the other surface leads to a walkable one */
+	EXPECT(path_edges[0].adjacent_surface_index == 1 && path_edges[0].adjacent_pathfinding_surface == 0x40);
+	/* an open edge leads nowhere, whatever lies before the bsp's pathfinding surfaces */
+	for (i = 1; i < count; i++)
+		EXPECT(path_edges[i].adjacent_surface_index == NONE && path_edges[i].adjacent_pathfinding_surface == 0);
+"""),
+    SMOOTHING: ("surface_is_walkable", r"""
+	long breakable_surface_flags[1] = {0};
+	EXPECT(surface_is_walkable(pathfinding_bytes + 1, SURFACES, &bsp_, (byte const *)breakable_surface_flags, 0, FALSE));
+	EXPECT(surface_is_walkable(pathfinding_bytes + 1, SURFACES, &bsp_, (byte const *)breakable_surface_flags, 1, TRUE));
+	EXPECT(!surface_is_walkable(pathfinding_bytes + 1, SURFACES, &bsp_, (byte const *)breakable_surface_flags, SURFACES, FALSE));
+	EXPECT(!surface_is_walkable(pathfinding_bytes + 1, SURFACES, &bsp_, (byte const *)breakable_surface_flags, NONE, TRUE));
+	EXPECT(!surface_is_walkable(pathfinding_bytes + 1, SURFACES, &bsp_, (byte const *)breakable_surface_flags, NONE, FALSE));
+"""),
+    STRUCTURE: ("path_pathfinding_surface", r"""
+	EXPECT(path_pathfinding_surface(&structure_, 0) == 0x40 && path_pathfinding_surface(&structure_, 1) == 0x40);
+	EXPECT(path_pathfinding_surface(&structure_, SURFACES) == 0);
+	EXPECT(path_pathfinding_surface(&structure_, NONE) == 0);
+"""),
+}
+
+
+@pytest.mark.parametrize("path", sorted(OPEN_EDGES))
+def test_an_open_collision_edge_leads_to_no_pathfinding_surface(path):
+    name, probe = OPEN_EDGES[path]
+    run_probe(BSP.replace("PRODUCTION", functions(path, name)).replace("PROBE", probe))

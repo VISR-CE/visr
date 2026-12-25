@@ -1279,14 +1279,14 @@ static short build_path_edges_for_surface(
 		 * search treats as walkable when bit 0x40 is set. No structure BSP in the shipped
 		 * 01.10.12.2276 maps has an open edge (0 of 2,066,607 edges in 82 BSPs).
 		 */
-		/* port: (and a neighbor, not NONE, that is no surface of the bsp's
-		or has no pathfinding surface is not walkable: a map's index; nor is
-		NONE of a bsp with no pathfinding surfaces, with no array to read
-		before) */
-		if ((edge->adjacent_surface_index != NONE &&
-			(!collision_bsp_valid_surface_index(bsp, edge->adjacent_surface_index) ||
-			!VALID_INDEX(edge->adjacent_surface_index, structure->pathfinding_surfaces.count))) ||
-			(edge->adjacent_surface_index == NONE && structure->pathfinding_surfaces.count <= 0))
+		/* port: an open edge (NONE) leads nowhere: the byte before the array
+		is not a surface's, and one with the walkable bit set made a node of
+		surface NONE, which path_state_traverse halts on. Nor is a neighbor
+		that is no surface of the bsp's or has no pathfinding surface
+		walkable: a map's index */
+		if (edge->adjacent_surface_index == NONE ||
+			!collision_bsp_valid_surface_index(bsp, edge->adjacent_surface_index) ||
+			!VALID_INDEX(edge->adjacent_surface_index, structure->pathfinding_surfaces.count))
 		{
 			edge->adjacent_pathfinding_surface = 0;
 		}
