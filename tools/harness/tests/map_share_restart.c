@@ -7,7 +7,7 @@ download's file as the offer counted them, forgotten when the download ends
 (another download's file of the same hash may be offered of another size),
 and never read or written beyond them; and the files of a download that
 cannot be played, deleted again from custom_maps (none that was there
-before). test_map_share_restart.py takes the constants and structures
+before), or that could not be written whole, never put there. test_map_share_restart.py takes the constants and structures
 (config.inc) and the code (under_test.inc).
 */
 
@@ -215,7 +215,19 @@ static void connection_close(struct connection *connection, char const *reason)
 	connection->used = FALSE;
 }
 
+/* the stream whose last bytes find no room when it is closed */
+static FILE *fake_unwritable;
+
+static int fake_fclose(FILE *stream)
+{
+	boolean full = stream == fake_unwritable;
+
+	return fclose(stream) != 0 || full ? EOF : 0;
+}
+
+#define fclose(stream) fake_fclose(stream)
 #include "under_test.inc"
+#undef fclose
 
 /* the download's file 0 of `piece_count` pieces, being fetched */
 static void download_setup(long piece_count)
@@ -420,6 +432,22 @@ int main(int argc, char **argv)
 			"a download that can be played was not left in custom_maps");
 		CHECK(!fake_exists("d:\\custom_maps\\bitmaps.map.part"), "a part file was left");
 		CHECK(fake_looked_again == 1, "the map lists looked again %d times", fake_looked_again);
+		return 0;
+	}
+	/* a file whose last bytes could not be written as it closed: nothing is
+	put in custom_maps, and the part files stay to be taken up again */
+	CASE("finish-disk-full")
+	{
+		finish_setup();
+		fake_playable = TRUE;
+		map_share_globals.download.files[0].stream = tmpfile();
+		map_share_globals.download.files[1].stream = fake_unwritable = tmpfile();
+		download_finish();
+		CHECK(fake_failed == 1, "a download whose file could not be written whole did not fail");
+		CHECK(!fake_exists("d:\\custom_maps\\bitmaps.map"), "a file cut short was put in custom_maps");
+		CHECK(!fake_exists("d:\\custom_maps\\hugeass_0e2b3ee4.map"), "the map was put in custom_maps without its files");
+		CHECK(fake_exists("d:\\custom_maps\\bitmaps.map.part") &&
+			fake_exists("d:\\custom_maps\\hugeass_0e2b3ee4.map.part"), "a part file was deleted");
 		return 0;
 	}
 	/* one that cannot is deleted again, and nothing it did not bring */
