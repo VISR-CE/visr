@@ -4099,7 +4099,9 @@ short unit_get_custom_animation_time(
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 
-		if (unit->unit.animation.state==_unit_state_user_animation)
+		/* port: (and it has an animation: none halted the lookup) */
+		if (unit->unit.animation.state==_unit_state_user_animation &&
+			unit->object.animation.state.index!=NONE)
 		{
 			struct animation_graph *animation_graph = animation_graph_definition_get(unit->object.animation.animation_graph_index);
 			struct animation *animation = TAG_BLOCK_GET_ELEMENT(&animation_graph->animations, unit->object.animation.state.index, struct animation);
