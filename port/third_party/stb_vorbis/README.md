@@ -12,7 +12,7 @@ Unlike the other libraries here, `stb_vorbis.c` is **not** unchanged: a Custom
 Edition map is untrusted input, and the decoder reads the map's streams, so
 it carries checks upstream does not have, each marked with a `port:`
 comment. As changed, its SHA-256 is
-`ef9debac4b66680f37c92807e266f3e63973d7612f1e80e91ea7dd25bb8d3e7a`.
+`ae59f34ce668d32b1d1a99906fea039576aae3b5b99a62426fa05ba13517d636`.
 
 - `alloca.h` included on macOS too.
 - `submap_floor` and `submap_residue` hold 16 entries, as many as the
@@ -32,6 +32,9 @@ comment. As changed, its SHA-256 is
   times its dimensions is at most 2^24.
 - `codebook_decode_deinterleave_repeat` ends its last vector at the end of
   the channels' buffers (upstream's sum had a sign wrong; fixed there since).
+- The memory a frame needs, which the caller's buffer must have left once the
+  headers are read, counts a residue of type 2 at the size `decode_residue`
+  reads (upstream counts half).
 - `do_floor` masks the table index of the flat run after a floor's last
   point to 255, as `draw_line` masks its own (upstream reads past
   `inverse_db_table` for a floor value over 255).
