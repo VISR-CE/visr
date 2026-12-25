@@ -41,14 +41,18 @@ static size_t other_defaults_size(void) {
                                                       error:NULL].length;
 }
 
-/* tvOS ends an app whose defaults pass its limit, inside setObject:forKey: itself: such an archive is refused */
-static int backup_set(void *context, const unsigned char *data, size_t size) {
+/* tvOS ends an app whose defaults pass its limit, inside setObject:forKey: itself: the archive is built to the room
+   there is, and a larger one is refused */
+static size_t backup_room(void *context, size_t stored) {
     (void)context;
-    size_t others = other_defaults_size();
-    size_t stored = [NSUserDefaults.standardUserDefaults dataForKey:backup_key].length;
-    if (!defaults_backup_fits(others, stored, size)) {
-        host_logf(HOST_LOG_WARN, "backup: not stored, the app's other defaults take %zu bytes and the system ends the app past its limit",
-            others);
+    return defaults_backup_room(other_defaults_size(), stored);
+}
+
+static int backup_set(void *context, const unsigned char *data, size_t size) {
+    size_t room = backup_room(context, [NSUserDefaults.standardUserDefaults dataForKey:backup_key].length);
+    if (size > room) {
+        host_logf(HOST_LOG_WARN, "backup: not stored, the app's other defaults leave %zu bytes and the system ends the app past its limit",
+            room);
         return -1;
     }
     [NSUserDefaults.standardUserDefaults setObject:[NSData dataWithBytes:data length:size] forKey:backup_key];
@@ -60,7 +64,7 @@ static void backup_log(void *context, const char *message) {
     host_logf(HOST_LOG_INFO, "%s", message);
 }
 
-static const defaults_backup_store backup_store = {NULL, backup_get, backup_set, backup_log};
+static const defaults_backup_store backup_store = {NULL, backup_get, backup_set, backup_log, backup_room};
 
 static int backup_skipped(void) {
     /* a benchmark suite's saves and profile are scratch (host_main.m), never the player's */

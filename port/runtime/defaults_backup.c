@@ -243,48 +243,9 @@ static int archive_inventory(const unsigned char *data, size_t size, int *has_se
 	return (int)count;
 }
 
-int defaults_backup_fits(size_t others, size_t stored, size_t size) {
-	return size <= stored || others + size <= DEFAULTS_BACKUP_SYSTEM_LIMIT;
-}
-
-/* The stored archive without the files that are gone from the data folder, for when the store refused the new one:
-   the player removed them, and the next launch must not bring them back. A file that cannot be asked about stays.
-   Returns how many were dropped. */
-static int drop_removed(const char *root, const defaults_backup_store *store, const unsigned char *stored, size_t size) {
-	buffer out = {0};
-	struct stat st;
-	char path[PATH_SIZE], relative[PATH_SIZE];
-	int has_settings, count = archive_inventory(stored, size, &has_settings), kept = 0;
-	size_t at = ARCHIVE_MAGIC_SIZE + 4;
-	put(&out, ARCHIVE_MAGIC, ARCHIVE_MAGIC_SIZE);
-	put_number(&out, 0, 4);
-	for (int i = 0; i < count; i++) { /* (archive_inventory checked every size) */
-		size_t length = (size_t)get_number(stored + at, 2);
-		size_t entry = ENTRY_FIXED_SIZE + length + (size_t)get_number(stored + at + ENTRY_FIXED_SIZE + length - 4, 4);
-		int removed = 0;
-		if (length < PATH_SIZE) {
-			memcpy(relative, stored + at + 2, length);
-			relative[length] = 0;
-			removed = full_path(path, sizeof(path), root, relative) && lstat(path, &st) != 0 && errno == ENOENT;
-		}
-		if (!removed) {
-			put(&out, stored + at, entry);
-			kept++;
-		}
-		at += entry;
-	}
-	int dropped = count - kept;
-	/* config.toml asked about last: a purge that ran meanwhile removed the files, not the player */
-	if (out.failed || !dropped || !full_path(path, sizeof(path), root, SETTINGS_FILES[0]) || lstat(path, &st) != 0)
-		dropped = 0;
-	if (dropped) {
-		for (int i = 0; i < 4; i++)
-			out.data[ARCHIVE_MAGIC_SIZE + i] = (unsigned char)((uint32_t)kept >> (8 * i));
-		if (store->set(store->context, out.data, out.size) != 0)
-			dropped = 0;
-	}
-	free(out.data);
-	return dropped;
+size_t defaults_backup_room(size_t others, size_t stored) {
+	size_t room = others < DEFAULTS_BACKUP_SYSTEM_LIMIT ? DEFAULTS_BACKUP_SYSTEM_LIMIT - others : 0;
+	return room < stored && others + stored <= DEFAULTS_BACKUP_SYSTEM_STORED ? stored : room;
 }
 
 int defaults_backup_save(const char *data_root, const defaults_backup_store *store, size_t limit,
@@ -296,6 +257,12 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 	size_t count_at;
 	if (!units)
 		return -1;
+	unsigned char *stored = NULL;
+	size_t stored_size = 0;
+	int has = store->get(store->context, &stored, &stored_size);
+	size_t room = store->room ? store->room(store->context, has ? stored_size : 0) : limit;
+	if (room < limit)
+		limit = room;
 	put(&out, ARCHIVE_MAGIC, ARCHIVE_MAGIC_SIZE);
 	count_at = out.size;
 	put_number(&out, 0, 4);
@@ -310,15 +277,13 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 	}
 	free(units);
 	if (out.failed) {
+		free(stored);
 		free(out.data);
 		return -1;
 	}
 	for (int i = 0; i < 4; i++)
 		out.data[count_at + i] = (unsigned char)((uint32_t)result.files >> (8 * i));
 	result.bytes = out.size;
-	unsigned char *stored = NULL;
-	size_t stored_size = 0;
-	int has = store->get(store->context, &stored, &stored_size);
 	int stored_has_settings = 0, new_has_settings = 0;
 	int stored_files = has ? archive_inventory(stored, stored_size, &stored_has_settings) : 0;
 	archive_inventory(out.data, out.size, &new_has_settings);
@@ -333,14 +298,15 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 		result.kept_previous = 1;
 		logf_store(store, "backup: the data folder lost its settings (%d files now, %d stored), keeping the stored archive",
 		           result.files, stored_files);
+	} else if (room < stored_size && result.units_left_out) {
+		/* what is stored holds more of the player's files than would fit beside the app's other defaults */
+		status = -1;
+		logf_store(store, "backup: %zu bytes of room, the stored %zu bytes stay", room, stored_size);
 	} else if (!has || stored_size != out.size || memcmp(stored, out.data, out.size)) {
 		status = store->set(store->context, out.data, out.size) == 0 ? 0 : -1;
 		result.stored = status == 0;
-		if (status) {
-			result.dropped = has ? drop_removed(data_root, store, stored, stored_size) : 0;
-			logf_store(store, "backup: the store refused %zu bytes, %d removed files left the stored archive", out.size,
-			           result.dropped);
-		}
+		if (status)
+			logf_store(store, "backup: the store refused %zu bytes", out.size);
 	}
 	free(stored);
 	free(out.data);

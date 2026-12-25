@@ -200,10 +200,12 @@ def test_the_host_refuses_an_archive_the_system_would_end_the_app_for(probe, tmp
     """Bug class: a budget for the archive alone. tvOS counts all of the app's defaults and calls abort() inside
     setObject:forKey: past its limit, so other keys that grew made every launch crash."""
     refuse = probe_source.body(SOURCE_ROOT / HOST, "backup_set")
-    assert probe_source.calls_in_order(refuse, "other_defaults_size(", "defaults_backup_fits(", "return -1;",
-                                       "setObject:")
+    assert probe_source.calls_in_order(refuse, "backup_room(", "return -1;", "setObject:")
+    for call in ("defaults_backup_room(", "other_defaults_size("):
+        probe_source.assert_reaches(SOURCE_ROOT / HOST, "backup_room", call, depth=0)
     # measured on an Apple TV HD: 1,024,000 bytes were stored, 1,109,264 ended the app
-    assert DOCUMENTED_LIMIT < run(probe, tmp_path, "limit")[0]["system_limit"] <= 1_024_000
+    limits = run(probe, tmp_path, "limit")[0]
+    assert DOCUMENTED_LIMIT < limits["system_limit"] <= limits["system_stored"] == 1_024_000
 
 
 def test_a_purge_while_suspended_never_replaces_the_stored_archive(probe, tmp_path):
@@ -268,41 +270,65 @@ def test_a_deleted_or_renamed_profile_stays_gone_after_the_app_ends(probe, tmp_p
 
 
 @pytest.mark.parametrize("rename", [False, True])
-def test_a_removed_profile_leaves_the_archive_even_when_a_new_one_is_refused(probe, tmp_path, rename):
+def test_a_removed_profile_leaves_the_archive_when_the_store_has_no_more_room(probe, tmp_path, rename):
     """Bug class: a restore brings back what the player removed. With the app's other defaults grown past the system's
-    limit the store refuses a larger archive, and the old one, kept whole, restored every folder removed since."""
+    limit the store takes no larger archive, and the old one, kept whole, restored every folder removed since. A
+    renamed profile is in the archive under its new name."""
     root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
-    files = player_files(root)
+    player_files(root)
     run(probe, root, "save", store, 393216)
+    stored = store.stat().st_size
     if rename:
         shutil.copytree(root / UDATA / "0002", root / UDATA / "0009")
     shutil.rmtree(root / UDATA / "0002")
-    write(root, f"{UDATA}/0001/blam.sav", b"n" * 65536, 1_765_000_900_000_000_000)  # makes the new archive larger
-    before = store.stat().st_size
-    full = run(probe, root, "limit")[0]["system_limit"]
-    saved, _ = run(probe, root, "save", store, 393216, full)
-    assert saved["status"] == -1 and saved["stored"] == 0 and saved["dropped"] == 2, saved
-    assert store.stat().st_size < before
-    pruned = store.read_bytes()
-    again, _ = run(probe, root, "save", store, 393216, full)
-    assert again["dropped"] == 0 and store.read_bytes() == pruned
-    # everything that was not removed still comes back from the archive, and only that
+    write(root, f"{UDATA}/0010/blam.sav", b"n" * 4096, 1_765_000_900_000_000_000)  # no room for every file
+    write(root, f"{UDATA}/0010/SaveMeta.xbx", b"n", 1_765_000_900_000_000_000)
+    others = run(probe, root, "limit")[0]["system_stored"] - stored
+    saved, _ = run(probe, root, "save", store, 393216, others)
+    assert saved["status"] == 0 and saved["stored"] == 1 and saved["left_out"] == int(rename), saved
+    assert store.stat().st_size <= stored
     shutil.rmtree(root)
     assert run(probe, root, "restore", store)[0]["status"] == 0
-    kept = {relative for relative in files if "/0002/" not in relative}
-    assert {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()} == kept
-    assert (root / UDATA / "0001" / "blam.sav").read_bytes() == files[f"{UDATA}/0001/blam.sav"]
+    back = {path.name for path in (root / UDATA).iterdir()}
+    assert "0002" not in back and "0010" in back and ("0009" in back or not rename), back
 
 
-def test_a_refused_archive_never_drops_a_purged_file(probe, tmp_path):
+def test_no_archive_is_stored_past_what_the_system_was_seen_to_take(probe, tmp_path):
+    """An archive smaller than the stored one is no exception: nothing measured says the system looks at the growth."""
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root)
+    run(probe, root, "save", store, 393216)
+    good, limits = store.read_bytes(), run(probe, root, "limit")[0]
+    shutil.rmtree(root / UDATA / "0002")
+    for others in range(limits["system_limit"] - 2 * len(good), limits["system_stored"] + 2000, 997):
+        store.write_bytes(good)
+        run(probe, root, "save", store, 393216, others)
+        assert store.read_bytes() == good or others + store.stat().st_size <= limits["system_stored"], others
+    assert run(probe, root, "save", store, 393216, limits["system_stored"])[0]["status"] == -1
+
+
+def test_a_store_with_room_for_a_few_files_keeps_the_archive_of_all(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root)
+    for index in range(8):
+        write(root, f"{UDATA}/002{index}/blam.sav", b"p" * 4096, 1_765_000_800_000_000_000)
+    run(probe, root, "save", store, 393216)
+    good, limits = store.read_bytes(), run(probe, root, "limit")[0]
+    write(root, f"{UDATA}/0010/blam.sav", b"n" * 64, 1_765_000_900_000_000_000)
+    others = limits["system_limit"] - 1000
+    assert len(good) > 1000 and others + len(good) > limits["system_stored"], "the stored archive is past the limit"
+    assert run(probe, root, "save", store, 393216, others)[0]["status"] == -1 and store.read_bytes() == good
+
+
+def test_a_purge_with_no_room_keeps_the_stored_archive(probe, tmp_path):
     root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
     player_files(root)
     run(probe, root, "save", store, 393216)
     good = store.read_bytes()
-    full = run(probe, root, "limit")[0]["system_limit"]
+    others = run(probe, root, "limit")[0]["system_stored"] - len(good)
     shutil.rmtree(root)
-    write(root, f"{UDATA}/0009/blam.sav", b"n" * 65536, 1_765_000_900_000_000_000)
-    assert run(probe, root, "save", store, 393216, full)[0]["dropped"] == 0 and store.read_bytes() == good
+    write(root, f"{UDATA}/0009/blam.sav", b"n" * 512, 1_765_000_900_000_000_000)
+    assert run(probe, root, "save", store, 393216, others)[0]["kept"] == 1 and store.read_bytes() == good
 
 
 def test_removing_a_folder_brings_the_backup_up_to_date_at_once():
