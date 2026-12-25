@@ -15,9 +15,6 @@ def generated(fault=None):
         hook = function(source, 'network_objects_coop_reverted')
     except LookupError:
         hook = 'void network_objects_coop_reverted(void) {}'
-    if fault == 'delete':
-        hook = mutated(hook, 'message.changes[count].change = _object_change_delete;',
-                       'message.changes[count].change = _object_change_create;')
     if fault == 'create':
         hook = mutated(hook, 'distributed_host_update_objects();', '')
     if fault == 'inventory':
@@ -32,7 +29,12 @@ def generated(fault=None):
         capture = mutated(capture, 'objects_host_told[absolute_index] == iterator.index &&', '')
     if fault == 'dead':
         capture = mutated(capture, '!TEST_FLAG(object_get(iterator.index)->object.damage_flags, _object_dead_bit))', 'TRUE)')
-    return (('under_test.inc', update + '\n' + capture + '\n' + hook),)
+    helpers = function(source, 'host_revert_deletes') + '\n' + function(source, 'host_revert_deletes_parent')
+    helpers += '\n' + function(source, 'host_revert_delete')
+    if fault == 'delete':
+        helpers = mutated(helpers, 'message->changes[count].change = _object_change_delete;',
+                          'message->changes[count].change = _object_change_create;')
+    return (('under_test.inc', '\n'.join((update, capture, helpers, hook))),)
 
 
 @pytest.mark.parametrize('case', ['same', 'unknown', 'changed', 'repeat', 'filter', 'empty', 'batch', 'alive', 'respawn', 'absent'])

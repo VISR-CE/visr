@@ -336,6 +336,12 @@ struct distributed_inventory_message
 static long objects_host_told[MAXIMUM_TRACKED_OBJECTS];
 /* Outside the checkpoint image: announced living IDs just before a revert. */
 static long objects_host_revert_alive[MAXIMUM_TRACKED_OBJECTS];
+/* and every object the clients had, with its parent then */
+static struct
+{
+	long object_index;
+	long parent_index;
+} objects_host_revert_told[MAXIMUM_TRACKED_OBJECTS];
 /* ... the next object at rest to send, round them all */
 static long objects_host_resting_cursor;
 /* ... past the highest of them */
@@ -1230,8 +1236,17 @@ void network_objects_coop_reverting(
 	void)
 {
 	struct object_iterator iterator;
+	long told_index;
 
 	csmemset(objects_host_revert_alive, NONE, sizeof(objects_host_revert_alive));
+	csmemset(objects_host_revert_told, NONE, sizeof(objects_host_revert_told));
+	for (told_index = 0; told_index < objects_host_told_count; told_index++)
+	{
+		struct object_datum *object = object_try_and_get(objects_host_told[told_index]);
+
+		objects_host_revert_told[told_index].object_index = objects_host_told[told_index];
+		objects_host_revert_told[told_index].parent_index = object ? object->object.parent_object_index : NONE;
+	}
 	object_iterator_new(&iterator, _object_mask_unit, 0);
 	while (object_iterator_next(&iterator))
 	{
@@ -1246,18 +1261,91 @@ void network_objects_coop_reverting(
 	}
 }
 
+/* whether the load has the clients delete an object they had */
+static boolean host_revert_deletes(
+	long object_index)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+
+	return absolute_index < MAXIMUM_TRACKED_OBJECTS &&
+		objects_host_revert_told[absolute_index].object_index == object_index &&
+		objects_host_told[absolute_index] != object_index;
+}
+
+/* A client deletes an object's children with it. Whether that takes this one,
+attached as it was before the load or as it is in the loaded game: a client
+may have either. */
+static boolean host_revert_deletes_parent(
+	long object_index)
+{
+	long parent_index = objects_host_revert_told[DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index)].parent_index;
+
+	while (parent_index != NONE)
+	{
+		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(parent_index);
+
+		if (host_revert_deletes(parent_index))
+			return TRUE;
+		if (absolute_index >= MAXIMUM_TRACKED_OBJECTS ||
+			objects_host_revert_told[absolute_index].object_index != parent_index)
+		{
+			break;
+		}
+		parent_index = objects_host_revert_told[absolute_index].parent_index;
+	}
+	for (parent_index = object_get(object_index)->object.parent_object_index; parent_index != NONE;
+		parent_index = object_get(parent_index)->object.parent_object_index)
+	{
+		if (host_revert_deletes(parent_index))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* Adds the delete of an object the clients were told of, and sends the message
+once it is full. Returns how many it then holds. */
+static short host_revert_delete(
+	struct distributed_object_change_message *message,
+	short count,
+	long absolute_index)
+{
+	csmemset(&message->changes[count], 0, sizeof(message->changes[count]));
+	message->changes[count].change = _object_change_delete;
+	message->changes[count].object_index = objects_host_told[absolute_index];
+	objects_host_told[absolute_index] = NONE;
+	objects_statistics.deletes++;
+	if (++count < MIN(MAXIMUM_ENTRIES_PER_MESSAGE, RELIABLE_ENTRIES(struct distributed_object_change)))
+		return count;
+	distributed_send(message, _distributed_message_object_changes, count,
+		(word)(sizeof(message->header) + count * sizeof(struct distributed_object_change)),
+		_distributed_to_clients_reliably);
+	return 0;
+}
+
 /* A checkpoint can revive a unit without changing its datum ID. A create
 alone reuses the client's corpse (distributed_client_create), so delete
 first, then let the ordinary diff create the restored lifetime. This also
-revives NPCs and vehicles; objects absent after the load keep the normal diff. */
+revives NPCs and vehicles. Every delete goes before the first create: a
+client's delete takes the object's children along. */
 void network_objects_coop_reverted(
 	void)
 {
 	struct distributed_object_change_message message;
 	short count = 0;
-	short limit = MIN(MAXIMUM_ENTRIES_PER_MESSAGE, RELIABLE_ENTRIES(struct distributed_object_change));
 	struct object_iterator iterator;
 	long now = game_time_get();
+	long told_index;
+
+	/* What the load took away goes first: its children go with it on a client,
+	and one the loaded game still has is made again below. */
+	for (told_index = 0; told_index < objects_host_told_count; told_index++)
+	{
+		long object_index = objects_host_told[told_index];
+
+		if (object_index == NONE || (object_try_and_get(object_index) && distributed_object_networked(object_index)))
+			continue;
+		count = host_revert_delete(&message, count, told_index);
+	}
 
 	object_iterator_new(&iterator, _object_mask_unit, 0);
 	while (object_iterator_next(&iterator))
@@ -1272,20 +1360,7 @@ void network_objects_coop_reverted(
 		}
 		/* Different or unannounced IDs already take the ordinary diff path. */
 		if (objects_host_told[absolute_index] == iterator.index)
-		{
-			csmemset(&message.changes[count], 0, sizeof(message.changes[count]));
-			message.changes[count].change = _object_change_delete;
-			message.changes[count].object_index = iterator.index;
-			objects_statistics.deletes++;
-			if (++count == limit)
-			{
-				distributed_send(&message, _distributed_message_object_changes, count,
-					(word)(sizeof(message.header) + count * sizeof(struct distributed_object_change)),
-					_distributed_to_clients_reliably);
-				count = 0;
-			}
-			objects_host_told[absolute_index] = NONE;
-		}
+			count = host_revert_delete(&message, count, absolute_index);
 		objects_host_inventories[absolute_index].checksum = 0;
 		objects_host_inventories[absolute_index].weapons_checksum = 0;
 		/* Force even an empty inventory or a zero checksum to be resent. */
@@ -1298,6 +1373,13 @@ void network_objects_coop_reverted(
 		distributed_send(&message, _distributed_message_object_changes, count,
 			(word)(sizeof(message.header) + count * sizeof(struct distributed_object_change)),
 			_distributed_to_clients_reliably);
+	}
+	/* and told of again: a client that has it still takes that as no change
+	(distributed_client_create) */
+	for (told_index = 0; told_index < objects_host_told_count; told_index++)
+	{
+		if (objects_host_told[told_index] != NONE && host_revert_deletes_parent(objects_host_told[told_index]))
+			objects_host_told[told_index] = NONE;
 	}
 	distributed_host_update_objects();
 }

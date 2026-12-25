@@ -71,7 +71,7 @@ static struct { char const *name; int fixed_on, state; } const bugs[] =
 	the same ID */
 	{ "object-lifetime", CLIENT, FIXED },
 	/* the host takes a restored unit's children for told, though the client deleted them with the unit */
-	{ "lost-child", HOST, OPEN },
+	{ "lost-child", HOST, FIXED },
 	/* a player who left is back from a load whose checkpoint is older than another change of the roster, and never quits */
 	{ "departed-slot", HOST, FIXED },
 	/* a checkpoint older than the roster puts its own players back */
@@ -475,32 +475,70 @@ static void scenario_object_lifetime(int version)
 	}
 }
 
-/* lost-child: a unit with a child object the host made (no seat) dies and is restored */
+/* lost-child: a load deletes a unit on the client and makes it again, or takes it away. A client deletes a unit's
+children with it, so each child the loaded game has must be made again there, and attached as on the host. */
+static void child_as_on_the_host(int child, int parent)
+{
+	check(H("exists", child, 0, 0) && H("parent", child, 0, 0) == parent, "setup: the host's child is not as it was");
+	check(C("exists", child, 0, 0), "the client has no copy of the child (the host still has it)");
+	check(C("parent", child, 0, 0) == parent, "the child's parent is %x on the client, %x on the host",
+		C("parent", child, 0, 0), parent);
+}
+
 static void scenario_child(int version)
 {
-	char detail[64];
-	int npc, child;
+	static char const *const cases[] = { "child of a restored unit", "grandchild of a restored unit",
+		"child of a unit made since", "child of a restored unit, its body gone" };
+	int index;
 
-	begin(version, 1, clean_link);
-	npc = H("new_biped", 1, 0, 1);
-	child = H("new_biped", 1, 1, 0);
-	H("attach", child, npc, 0);
-	check(join(), "the client never synchronized");
-	step(20);
-	check(C("exists", child, 0, 0), "setup: the client never had the child");
-	/* (a stand-in for network_coop.c's attach event, client_apply_attach: the client attaches its copy too) */
-	C("attach", child, npc, 0);
-	H("checkpoint", 0, 0, 0);
-	step(20);
-	H("kill", npc, 0, 0);
-	step(2);
-	check(H("revert", 0, 0, 0), "setup: the host did not revert");
-	step(120);
-	check(H("exists", child, 0, 0) && H("parent", child, 0, 0) == npc, "setup: the host lost the child");
-	check(C("exists", npc, 0, 0), "the client has no copy of the restored unit");
-	check(C("exists", child, 0, 0), "the client has no copy of the restored unit's child (the host still has it)");
-	snprintf(detail, sizeof(detail), "v%d child of a restored unit", version);
-	report("lost-child", detail, LOST_CHILD, version < 42);
+	for (index = 0; index < 4; index++)
+	{
+		char detail[64];
+		int npc, child, middle, parent = NONE;
+
+		begin(version, 1, clean_link);
+		/* (the child in the lower slot: told of before what is deleted) */
+		child = H("new_biped", 1, 1, 0);
+		npc = H("new_biped", 1, 0, 1);
+		middle = H("new_biped", 1, 2, 0);
+		check(join(), "the client never synchronized");
+		step(20);
+		if (index == 1)
+			H("script_attach", middle, npc, 0);
+		if (index != 2)
+			H("script_attach", child, parent = index == 1 ? middle : npc, 0);
+		step(5);
+		check(C("exists", child, 0, 0) && C("parent", child, 0, 0) == parent, "setup: the client's child is not attached");
+		H("checkpoint", 0, 0, 0);
+		step(20);
+		if (index == 2)
+		{
+			int since = H("new_biped", 1, 3, 0);
+
+			step(5);
+			H("script_attach", child, since, 0);
+			step(5);
+			check(C("parent", child, 0, 0) == since, "setup: the client did not attach the child");
+		}
+		else
+			H("kill", npc, 0, 0);
+		step(2);
+		if (index == 3)
+		{
+			H("script_detach", child, npc, 0);
+			step(65);
+			H("delete", npc, 0, 0);
+			step(65);
+			check(!C("exists", npc, 0, 0), "setup: the client still has the body");
+		}
+		check(H("revert", 0, 0, 0), "setup: the host did not revert");
+		step(120);
+		child_as_on_the_host(child, parent);
+		if (index == 1)
+			child_as_on_the_host(middle, npc);
+		snprintf(detail, sizeof(detail), "v%d %s", version, cases[index]);
+		report("lost-child", detail, LOST_CHILD, index == 3 || version < 42);
+	}
 }
 
 /* loose-rounds: the reserve of a weapon lying loose changes on the host (a player topped up from it) */

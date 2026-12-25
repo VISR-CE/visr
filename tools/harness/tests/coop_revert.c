@@ -9,12 +9,13 @@ enum { MAXIMUM_TRACKED_OBJECTS = 16, MAXIMUM_ENTRIES_PER_MESSAGE = 3, INVENTORY_
 #define MIN(a,b) ((a) < (b) ? (a) : (b))
 #define RELIABLE_ENTRIES(type) 3
 #define csmemset memset
-struct object_datum { struct { int type; unsigned damage_flags; } object; };
+struct object_datum { struct { int type; unsigned damage_flags; long parent_object_index; } object; };
 struct object_iterator { int cursor; long index; unsigned mask; };
 struct distributed_object_change { int change; long object_index; };
 struct distributed_object_change_message { int header; struct distributed_object_change changes[3]; };
 static long objects_host_told[MAXIMUM_TRACKED_OBJECTS], objects_host_told_count;
 static long objects_host_revert_alive[MAXIMUM_TRACKED_OBJECTS];
+static struct { long object_index, parent_index; } objects_host_revert_told[MAXIMUM_TRACKED_OBJECTS];
 static struct { unsigned long checksum, weapons_checksum; long time, ammunition_time, carried_time; }
 	objects_host_inventories[MAXIMUM_TRACKED_OBJECTS];
 static struct { int creates, deletes; } objects_statistics;
@@ -33,6 +34,8 @@ static void *object_iterator_next(struct object_iterator *it)
 	return NULL;
 }
 static struct object_datum *object_get(long id) { return &world[DATUM_INDEX_TO_ABSOLUTE_INDEX(id)].datum; }
+static struct object_datum *object_try_and_get(long id)
+{ return id != NONE && world[DATUM_INDEX_TO_ABSOLUTE_INDEX(id)].id == id ? object_get(id) : NULL; }
 static boolean distributed_object_networked(long id) { return world[DATUM_INDEX_TO_ABSOLUTE_INDEX(id)].networked; }
 static void distributed_change_from_object(long id, struct distributed_object_change *change)
 { change->object_index = id; change->change = _object_change_create; }
@@ -50,7 +53,7 @@ static void setup(void)
 {
 	for (int i = 0; i < MAXIMUM_TRACKED_OBJECTS; i++)
 	{
-		world[i].id = objects_host_told[i] = NONE;
+		world[i].id = objects_host_told[i] = world[i].datum.object.parent_object_index = NONE;
 		objects_host_inventories[i].checksum = objects_host_inventories[i].weapons_checksum = 7;
 		objects_host_inventories[i].time = 300; objects_host_inventories[i].carried_time = NONE;
 	}
@@ -85,7 +88,7 @@ int main(int argc, char **argv)
 		add(3, _object_type_weapon, FALSE); add(4, _object_type_biped, TRUE);
 		add(5, _object_type_biped, FALSE); world[5].networked = FALSE;
 		objects_host_told[5] = NONE;
-		objects_host_told[6] = 0x10006; /* absent after rewind: normal diff deletes it */
+		objects_host_told[6] = 0x10006; /* absent after rewind: deleted */
 	}
 	CASE("batch") for (int i = 3; i < 16; i++) add(i, _object_type_biped, FALSE);
 	/* The captured world is the pre-load state, not the saved image. */
@@ -116,7 +119,7 @@ int main(int argc, char **argv)
 	else if (strcmp(case_name, "changed") == 0 || strcmp(case_name, "respawn") == 0)
 	{
 		CHECK(sent_count == 6, "changed ID must use normal delete/create");
-		CHECK(sent[2].object_index == 0x20000 && sent[2].change == _object_change_delete &&
+		CHECK(sent[0].object_index == 0x20000 && sent[0].change == _object_change_delete &&
 			sent[3].object_index == 0x10000 && sent[3].change == _object_change_create, "replacement lifetime lost");
 	}
 	else fresh(world[0].id);
@@ -142,7 +145,7 @@ int main(int argc, char **argv)
 	CASE("filter")
 	{
 		CHECK(sent_count == 7, "only living networked units restart; absent object still deleted");
-		CHECK(sent[6].object_index == 0x10006 && sent[6].change == _object_change_delete, "normal diff lost");
+		CHECK(sent[0].object_index == 0x10006 && sent[0].change == _object_change_delete, "an absent object's delete goes first");
 		CHECK(objects_host_inventories[3].checksum == 7 && objects_host_inventories[4].checksum == 7,
 			"unaffected inventory changed");
 	}

@@ -73,7 +73,8 @@ FUNCTIONS = [
         "distributed_vector_valid", "distributed_transform_valid",
         "distributed_object_state_unpack", "distributed_state_from_object",
         "distributed_change_from_object", "distributed_host_update_objects",
-        "network_objects_coop_reverting", "network_objects_coop_reverted",
+        "network_objects_coop_reverting", "host_revert_delete", "host_revert_deletes",
+        "host_revert_deletes_parent", "network_objects_coop_reverted",
         "distributed_object_send_rank", "network_objects_client_asked",
         "distributed_host_placed_object", "distributed_host_rest_state_due", "distributed_host_send_states",
         "distributed_inventory_from_unit", "distributed_checksum", "distributed_host_send_inventories",
@@ -99,6 +100,11 @@ FUNCTIONS = [
         "checkpoint_players_match", "coop_respawn_if_no_living_players",
         "coop_seats_of_slot", "coop_reconcile_departures",
         "network_coop_reverted",
+        # its scripts' attachments, an event a client applies
+        "event_new", "send_to_clients", "host_send_events", "host_resend_update", "object_find", "send_attach",
+        "host_attachments_restore", "host_attachment_find", "host_send_attachments", "network_coop_note_attach",
+        "network_coop_note_detach", "client_apply_attach", "network_coop_handle_events",
+        "network_coop_event_entry_size",
     ]),
     (PLAYERS_C, ["machine_remove_player"]),
     (GAME_C, ["remove_quitting_players_from_game"]),
@@ -121,12 +127,13 @@ STRUCTURES = [
                  "distributed_object_change_message", "distributed_object_state_message",
                  "distributed_inventory_message", "distributed_damage_animation"]),
     (ACTORS_C, ["distributed_actor_state", "distributed_actor_state_message", "host_actor", "client_actor"]),
-    (COOP_C, ["coop_checkpoint_players"]),
+    (COOP_C, ["coop_checkpoint_players", "distributed_coop_event", "distributed_coop_events_message"]),
 ]
 
 # the enum that holds the member
 ENUMERATIONS = [
     ("source/game/player_queues_new.h", ["DISTRIBUTED_INPUT_HISTORY"]),
+    ("source/scenario/scenario.h", ["MAXIMUM_OBJECT_NAMES_PER_SCENARIO"]),
     (MESSAGE_H, ["MAXIMUM_MESSAGE_SIZE"]),
     (DISTRIBUTED_C, ["STATISTICS_INTERVAL_TICKS", "_distributed_pose_facing",
                      "DISTRIBUTED_UNIT_STATE_MINIMUM_SIZE"]),
@@ -134,6 +141,7 @@ ENUMERATIONS = [
     (OBJECTS_C, ["INVENTORY_INTERVAL_TICKS", "_object_change_create", "_distributed_object_carried_bit",
                  "_send_rank_player_unit", "_host_state_moving", "_host_inventory_to_all",
                  "MAXIMUM_QUEUED_DAMAGE_ANIMATIONS"]),
+    (COOP_C, ["MAXIMUM_QUEUED_EVENTS", "_coop_event_attach", "_coop_attach"]),
     (ACTORS_C, ["CONTROL_HELD_TICKS", "_angle_yaw", "_distributed_actor_rides_bit"]),
 ]
 
@@ -144,6 +152,7 @@ MACROS = [
                      "UNIT_WORLD_BOUND", "REMOTE_VEHICLE_BLEND_DISTANCE", "DISTRIBUTED_UNIT_SCALE",
                      "DISTRIBUTED_VELOCITY_SCALE", "DISTRIBUTED_ANGULAR_VELOCITY_SCALE"]),
     (DISTRIBUTED_C, ["DISCORD_ID_SIZE", "DISCORD_NAME_SIZE", "BATCH_MESSAGE_OVERHEAD", "BATCH_EMPTY_SIZE", "VITALITY_SCALE", "MAXIMUM_NOTICE_LENGTH"]),
+    (COOP_C, ["OBJECT_REFRESH_TICKS"]),
     (OBJECTS_C, ["AGE_SCALE", "REMOTE_OBJECT_TOLERANCE", "REMOTE_OBJECT_ANGLE_TOLERANCE", "OBJECT_WORLD_BOUND",
                  "LOCAL_VEHICLE_TOLERANCE", "CTF_FLAG_TEAMS", "ODDBALL_TEAMS"]),
 ]
@@ -159,6 +168,9 @@ RELAXED = ["unused-function", "unused-variable", "unused-but-set-variable", "unu
 # network_objects.c and network_actors.c each set this to the same value in their own enum; one translation unit
 # takes it once
 DUPLICATE_ENUMERATOR = "\tMAXIMUM_ENTRIES_PER_MESSAGE = 64,\n"
+# and network_coop.c repeats network_objects.c's list of the types it syncs
+DUPLICATE_TYPES = ("\tNETWORKED_OBJECT_TYPES = _object_mask_biped | _object_mask_vehicle | _object_mask_weapon | "
+                   "_object_mask_equipment,\n")
 
 # file-scope variables, between the sources' probe-region markers
 REGIONS = [
@@ -167,6 +179,9 @@ REGIONS = [
     (OBJECTS_C, "damage animation tables"),
     (ACTORS_C, "network actor tables"),
     (COOP_C, "checkpoint roster"),
+    (COOP_C, "coop events"),
+    (COOP_C, "coop resend"),
+    (COOP_C, "coop attachments"),
 ]
 
 # A client's tables that hold an object's ID, which network_client_object_deleted clears. tools/test_netpair.py checks
@@ -182,6 +197,12 @@ CLIENT_OBJECT_TABLES = [
 RELEASED = {
     "network_client_object_deleted": [
         ("if (object_index == NONE || !network_game_distributed_client())", "if (TRUE)"),
+    ],
+    "host_revert_deletes": [
+        ("return absolute_index < MAXIMUM_TRACKED_OBJECTS &&", "return FALSE &&"),
+    ],
+    "host_attachments_restore": [
+        ("if (checkpoint_attachment_count == NONE)", "if (TRUE)"),
     ],
     "coop_reconcile_departures": [
         ("if (!coop_seats_of_slot(NONE))", "if (!checkpoint_players_match())"),
@@ -202,6 +223,8 @@ def generate(directory, released=False):
             if path == ACTORS_C and member == "CONTROL_HELD_TICKS":
                 source.mutated(text(OBJECTS_C), DUPLICATE_ENUMERATOR, "")   # (still there, with the same value)
                 code = source.mutated(code, DUPLICATE_ENUMERATOR, "")
+            if path == COOP_C and member == "MAXIMUM_QUEUED_EVENTS":
+                code = source.mutated(code, DUPLICATE_TYPES, "")
             types.append(f"/* {path}: enum with {member} */\n" + code)
     for path, names in MACROS:
         types += [source.macro_in(text(path), name, path) for name in names]

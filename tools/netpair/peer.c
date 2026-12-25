@@ -47,6 +47,7 @@ typedef unsigned short word;
 #define DATUM_INDEX_NEW(absolute_index, identifier) (((long)(identifier) << 16) | (absolute_index))
 #define csmemset memset
 #define csmemcpy memcpy
+#define csmemmove memmove
 #define csmemcmp memcmp
 #define match_assert(file, line, condition) ((void)0)
 #define profile_scope(section, code) code
@@ -107,7 +108,6 @@ enum { STRUCTURE_BSP_INTERVAL_TICKS = 15 };
 enum { _magazine_idle, _magazine_reloading };
 enum { _player_action_result_none, _player_action_result_reload };
 enum { game_engine_none, game_engine_ctf };
-enum { _coop_event_reverted };
 enum { OBJECT_DEFINITION_TAG = 1, BIPED_DEFINITION_TAG, VEHICLE_DEFINITION_TAG, WEAPON_DEFINITION_TAG,
 	EQUIPMENT_DEFINITION_TAG, SOUND_DEFINITION_TAG };
 
@@ -128,6 +128,7 @@ struct fake_datum
 		long owner_player_index;
 		short owner_team_index;
 		short variant_number;
+		short name_index;
 		short forced_shader_permutation_index;
 		real_point3d position;
 		real_vector3d forward, up, translational_velocity, angular_velocity;
@@ -259,7 +260,7 @@ static void *peer_out_context;
 /* counters a scenario reads */
 static struct
 {
-	long respawn_at_checkpoint, stub_messages, reverts;
+	long respawn_at_checkpoint, stub_messages;
 } counters;
 
 /* ---------- the real types, then the real code's file-scope variables outside the regions build.py takes */
@@ -304,6 +305,7 @@ static struct network_game_server *global_network_game_server_get(void)
 { return peer_role == _game_connection_network_server ? &game_server : NULL; }
 static boolean network_game_server_playing(struct network_game_server *server) { return server->playing; }
 static boolean network_coop_active(void) { return TRUE; }
+static boolean coop_client(void) { return peer_role != _game_connection_network_server; }
 static boolean coop_host(void) { return peer_role == _game_connection_network_server; }
 static unsigned network_game_host_version(void) { return peer_version; }
 static boolean network_game_distributed_client(void) { return peer_role == _game_connection_network_client; }
@@ -462,6 +464,7 @@ static long object_new(struct object_placement_data *data)
 	world.object_count++;
 	object_header_array.actual_count = world.object_count;
 	object->definition_index = data->definition_index;
+	object->object.name_index = NONE;
 	object->object.type = fake_tags[data->definition_index].type;
 	object->object.flags = FLAG(_object_connected_to_map_bit);
 	object->object.parent_object_index = object->object.first_child_object_index = object->object.next_object_index = NONE;
@@ -773,7 +776,31 @@ static void game_state_port_restamp_revert_time(void) { }
 static void hs_runtime_port_shift_sleep_times(long ticks) { }
 static void coop_enemies_reset(void) { }
 static short coop_enemies_game_players(void) { return 0; }
-static void event_new(short event) { counters.reverts++; }
+/* (no object here has a name or a model with markers) */
+static long object_index_from_name_index(short name_index) { return NONE; }
+static short object_marker_index(long object_index, char const *marker_name) { return NONE; }
+static char const *object_marker_name(long object_index, short marker_index) { return ""; }
+/* (objects.c) */
+static void objects_scripting_attach(long parent_index, char const *parent_marker, long child_index, char const *child_marker)
+{
+	if (object_get(child_index)->object.parent_object_index != NONE)
+		return;
+	network_coop_note_attach(parent_index, parent_marker, child_index, child_marker);
+	fake_attach(child_index, parent_index);
+}
+static void objects_scripting_detach(long parent_index, long child_index)
+{
+	if (object_get(child_index)->object.parent_object_index != parent_index)
+		return;
+	network_coop_note_detach(parent_index, child_index);
+	fake_detach(child_index);
+}
+/* (of the events, only the attachments are run) */
+static void client_apply_event(struct distributed_coop_event const *event)
+{
+	if (event->kind == _coop_event_attach)
+		client_apply_attach(event);
+}
 static void ui_widgets_disable_pause_game(short ticks) { }
 static long global_structure_bsp_index_get(void) { return 0; }
 
@@ -832,7 +859,7 @@ static boolean network_objects_reconcile(long object_index, real_point3d const *
 #define distributed_send_pings() ((void)0)
 #define distributed_send_structure_bsp() ((void)0)
 #define distributed_host_send_players() ((void)0)
-#define network_coop_host_tick() ((void)0)
+#define network_coop_host_tick() (host_resend_update(), host_send_attachments(), host_send_events())
 #define distributed_send_pickups() ((void)0)
 #define distributed_send_game_state(...) ((void)0)
 #define distributed_note_own_positions() ((void)0)
@@ -857,7 +884,6 @@ static boolean network_objects_reconcile(long object_index, real_point3d const *
 #define distributed_handle_unit_states STUB_HANDLER
 #define distributed_handle_structure_bsp STUB_HANDLER
 #define network_coop_handle_presentation STUB_HANDLER
-#define network_coop_handle_events STUB_HANDLER
 #define network_coop_handle_skip_vote STUB_HANDLER
 #define network_coop_handle_device_groups STUB_HANDLER
 #define network_coop_handle_object_names STUB_HANDLER
@@ -876,7 +902,6 @@ static boolean network_objects_reconcile(long object_index, real_point3d const *
 #define network_player_show_pickup STUB_HANDLER
 #define p2p_discord_sanitize(...) ((void)0)
 #define network_coop_presentation_entry_size() 4
-#define network_coop_event_entry_size() 4
 #define network_coop_skip_vote_entry_size() 4
 #define network_coop_device_group_entry_size() 4
 #define network_coop_object_names_entry_size() 4
@@ -1099,6 +1124,16 @@ EXPORT long peer_op(char const *name, long a, long b, long c)
 		if (object)
 			fake_kill(a, FALSE);
 		return object != NULL;
+	}
+	if (!strcmp(name, "script_attach"))
+	{
+		objects_scripting_attach(b, "", a, "");
+		return object_get(a)->object.parent_object_index == b;
+	}
+	if (!strcmp(name, "script_detach"))
+	{
+		objects_scripting_detach(b, a);
+		return object_get(a)->object.parent_object_index == NONE;
 	}
 	if (!strcmp(name, "attach"))
 	{

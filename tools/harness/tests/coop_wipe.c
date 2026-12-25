@@ -37,6 +37,9 @@ static void unit_get(long index){(void)index;}
 static void unit_kill_no_statistics(long index){last_killed_unit=index;}
 #include "types.inc"
 static struct coop_checkpoint_players checkpoint_players;
+static struct { long child_index; } host_attachments[1], checkpoint_attachments[1];
+static short checkpoint_attachment_count;
+#define csmemcpy memcpy
 static int connection,active;
 static struct {int public,has_password,listed;} lobby;
 
@@ -186,10 +189,10 @@ int main(int argc,char **argv)
   CHECK(!reverts&&respawns==1,"DROP-IN without a checkpoint restarted");
  } else CASE("new-map") {
   CHECK(network_coop_wipe_reverts(),"valid checkpoint rejected");
-  host_attachment_count=3;host_looping_sound_count=2;
+  host_attachment_count=checkpoint_attachment_count=3;host_looping_sound_count=2;
   network_coop_new_game();
   CHECK(!network_coop_wipe_reverts(),"checkpoint metadata survived a new game/map");
-  CHECK(host_attachment_count==0&&host_looping_sound_count==0,"attachment or sound history survived a new game/map");
+  CHECK(host_attachment_count==0&&checkpoint_attachment_count==NONE&&host_looping_sound_count==0,"attachment or sound history survived a new game/map");
  } else CASE("delay") {
   main_lost_map();tick=91;main_lost_map_private();CHECK(!reverts&&!respawns,"rewound early");
   tick=92;main_lost_map_private();CHECK(reverts==1&&!main_globals.lost_map&&!main_globals.loss_timer,"wipe did not clear loss state");

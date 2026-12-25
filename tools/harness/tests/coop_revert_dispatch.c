@@ -22,6 +22,7 @@ static void coop_respawn_if_no_living_players(void)
 {
 	CHECK(tick == 300 && reconciled == refreshed + 1, "fallback preceded clock/departure repair"); fallbacks++;
 }
+static void host_attachments_restore(void) { }
 static void network_objects_coop_reverted(void)
 {
 	CHECK(tick == 300, "object state sent before clock repair");
