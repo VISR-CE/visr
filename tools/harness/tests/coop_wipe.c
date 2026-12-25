@@ -143,6 +143,8 @@ int main(int argc,char **argv)
    "incompatible scripted load cleared a replacement's live mapping");
   setup();memset(live_machine_players,0xff,sizeof(live_machine_players));
   CHECK(!checkpoint_players_match(),"empty live roster accepted");
+  coop_reconcile_departures();
+  CHECK(!player(0)->quit_out_of_game&&!player(1)->quit_out_of_game,"everybody quit with no machine seated");
  } else CASE("dead-checkpoint") {
   for(int corpse=0;corpse<2;corpse++){
    setup();

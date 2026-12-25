@@ -41,6 +41,8 @@ ACTORS_C = "port/linux/game/network_actors.c"
 COOP_C = "port/linux/game/network_coop.c"
 MAIN_C = "source/main/main.c"
 PLAYERS_C = "source/game/players.c"
+GAME_C = "source/game/game.c"
+NETWORK_GAME_C = "source/networking/network_game_manager.c"
 VERSION_H = "port/linux/include/halo_network_version.h"
 MESSAGE_H = "source/bungie_net/common/message_header.h"
 MESSAGE_C = "source/bungie_net/common/message_header.c"
@@ -94,10 +96,13 @@ FUNCTIONS = [
     ]),
     (COOP_C, [
         "coop_player_present", "coop_player_count", "coop_player_has_living_unit", "network_coop_checkpoint_saved",
-        "checkpoint_players_match", "coop_respawn_if_no_living_players", "coop_reconcile_departures",
+        "checkpoint_players_match", "coop_respawn_if_no_living_players",
+        "coop_seats_of_slot", "coop_reconcile_departures",
         "network_coop_reverted",
     ]),
     (PLAYERS_C, ["machine_remove_player"]),
+    (GAME_C, ["remove_quitting_players_from_game"]),
+    (NETWORK_GAME_C, ["network_game_player_slot_reusable", "network_game_player_slot_held"]),
     (MAIN_C, ["main_coop_host_revert"]),
 ]
 
@@ -177,6 +182,9 @@ CLIENT_OBJECT_TABLES = [
 RELEASED = {
     "network_client_object_deleted": [
         ("if (object_index == NONE || !network_game_distributed_client())", "if (TRUE)"),
+    ],
+    "coop_reconcile_departures": [
+        ("if (!coop_seats_of_slot(NONE))", "if (!checkpoint_players_match())"),
     ],
 }
 

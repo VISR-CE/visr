@@ -259,7 +259,7 @@ static void *peer_out_context;
 /* counters a scenario reads */
 static struct
 {
-	long remove_quitting, respawn_at_checkpoint, stub_messages, reverts;
+	long respawn_at_checkpoint, stub_messages, reverts;
 } counters;
 
 /* ---------- the real types, then the real code's file-scope variables outside the regions build.py takes */
@@ -296,6 +296,13 @@ static void error(int priority, char const *format, ...)
 static long game_time_get(void) { return world.game_time; }
 static short game_connection(void) { return peer_role; }
 static boolean game_in_progress(void) { return TRUE; }
+/* network co-op: no game type runs, and the host is in the game, not its lobby */
+struct network_game_server { boolean playing; };
+static struct network_game_server game_server = { TRUE };
+static boolean game_engine_running(void) { return FALSE; }
+static struct network_game_server *global_network_game_server_get(void)
+{ return peer_role == _game_connection_network_server ? &game_server : NULL; }
+static boolean network_game_server_playing(struct network_game_server *server) { return server->playing; }
 static boolean network_coop_active(void) { return TRUE; }
 static boolean coop_host(void) { return peer_role == _game_connection_network_server; }
 static unsigned network_game_host_version(void) { return peer_version; }
@@ -608,7 +615,16 @@ static void fake_kill(long unit_index, boolean silent)
 		unit->fake.blow_kills++;
 }
 static void unit_kill_silent(long unit_index) { fake_kill(unit_index, TRUE); }
-static void unit_kill_no_statistics(long unit_index) { fake_kill(unit_index, TRUE); }
+static void network_player_detach_unit(long player_index);
+/* (a player's death leaves his unit a body with no player) */
+static void unit_kill_no_statistics(long unit_index)
+{
+	long player_index = unit_get(unit_index)->unit.player_index;
+
+	fake_kill(unit_index, TRUE);
+	if (player_index != NONE)
+		network_player_detach_unit(player_index);
+}
 static void unit_port_resurrect(long unit_index) { }
 static void unit_melee_attack_begin(long unit_index, boolean a, real_vector2d *alignment) { }
 static void unit_leap_begin(long unit_index, real_vector2d *alignment) { }
@@ -740,27 +756,6 @@ static void network_player_detach_unit(long player_index)
 	if (unit)
 		unit->unit.player_index = NONE;
 	player->unit_index = NONE;
-}
-/* (players.c: a player whose quit time has come leaves the game, its record deleted; here, at once) */
-static void remove_quitting_players_from_game(void)
-{
-	short index;
-
-	counters.remove_quitting++;
-	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
-	{
-		struct player_datum *player = &world.players[index];
-
-		if (player->identifier && player->quit_out_of_game_time != NONE)
-		{
-			struct fake_datum *unit = object_try_and_get(player->unit_index);
-
-			if (unit)
-				unit->unit.player_index = NONE;
-			player->identifier = 0;
-			world.player_count--;
-		}
-	}
 }
 static void players_respawn_at_checkpoint(void) { counters.respawn_at_checkpoint++; }
 
@@ -1231,11 +1226,11 @@ EXPORT long peer_op(char const *name, long a, long b, long c)
 	if (!strcmp(name, "player_slot_identifier")) return world.players[a].identifier;
 	if (!strcmp(name, "player_unit")) return player_try_and_get(a) ? player_get(a)->unit_index : NONE;
 	if (!strcmp(name, "player_quit_flag")) return player_try_and_get(a) ? player_get(a)->quit_out_of_game : NONE;
+	if (!strcmp(name, "slot_held")) return network_game_player_slot_held(a);
 	if (!strcmp(name, "seat")) return machine_to_player_table[a][b];
 	if (!strcmp(name, "coop_player_count")) return coop_player_count();
 	if (!strcmp(name, "players_match")) return checkpoint_players_match();
 	if (!strcmp(name, "counter_respawn")) return counters.respawn_at_checkpoint;
-	if (!strcmp(name, "counter_remove_quitting")) return counters.remove_quitting;
 	if (!strcmp(name, "wire_change_size")) return sizeof(struct distributed_object_change);
 	if (!strcmp(name, "wire_state_size")) return sizeof(struct distributed_object_state);
 	if (!strcmp(name, "wire_inventory_size")) return sizeof(struct distributed_inventory);

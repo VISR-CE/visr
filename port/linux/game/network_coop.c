@@ -2233,24 +2233,52 @@ network_objects_coop_reverted sends the restored objects. Clients already
 received the reliable quit; ordinary object replication carries its death.
 Keep quit datums, as a normal departure does, for slot reuse by
 network_game_spawn_player rather than deleting players independently. */
+/* the seats, of any machine, that name this absolute player slot, whichever
+player is in it; with NONE, every seat taken */
+static short coop_seats_of_slot(
+	short slot)
+{
+	short count = 0;
+	short machine_index;
+	short local_player_index;
+
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+	{
+		long *players = machine_get_player_list(machine_index);
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		{
+			if (players[local_player_index] != NONE &&
+				(slot == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(players[local_player_index]) == slot))
+			{
+				count++;
+			}
+		}
+	}
+	return count;
+}
+
 static void coop_reconcile_departures(
 	void)
 {
 	struct data_iterator iterator;
 	struct player_datum *player;
 
-	/* A scripted load can bypass the wipe guard. If a new player reused
-	an old slot, its live mapping belongs to that new datum, not the saved
-	one: machine_remove_player compares absolute slots. */
-	if (!checkpoint_players_match())
+	/* (never everybody, should no machine have a seat yet) */
+	if (!coop_seats_of_slot(NONE))
 		return;
+	/* Each restored player is judged alone: a scripted load can bypass the
+	wipe guard, and somebody else's join since the checkpoint must not keep
+	one who left, whose slot is held until he quits
+	(network_game_player_slot_held). A slot a new player has taken is his:
+	his machine plays it by its absolute index, so the saved player there
+	stays. */
 	data_iterator_new(&iterator, player_data);
 	while ((player = data_iterator_next(&iterator)) != NULL)
 	{
-		if (!coop_player_present(iterator.datum_index) && !player->quit_out_of_game)
+		if (!player->quit_out_of_game && !coop_seats_of_slot(DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index)))
 		{
 			player->quit_out_of_game_time = game_time_get();
-			machine_remove_player(iterator.datum_index);
 			error(_error_silent, "co-op: restored departed player %lx quits", iterator.datum_index);
 		}
 	}

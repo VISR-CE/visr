@@ -16,7 +16,8 @@ from netpair import build
 from probekit import source
 
 LINE = re.compile(r"^(ok|REPRODUCED|BY-DESIGN|UNEXPECTED) +(\S+) +(v\d+) (.*)$", re.M)
-SCENARIOS = {"baseline", "npc-revert", "stale-death", "object-lifetime", "lost-child", "loose-ammo", "roster"}
+SCENARIOS = {"baseline", "npc-revert", "stale-death", "object-lifetime", "lost-child", "loose-ammo", "departed-slot",
+             "roster"}
 
 
 @pytest.fixture(scope="module")

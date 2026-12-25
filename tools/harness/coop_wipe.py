@@ -11,7 +11,7 @@ def generated():
     code = function(lobby, 'p2p_set_hosting_public')
     code += function(read('port/linux/src/p2p.c'), 'p2p_cooperative_game_start')
     code += function(read('source/game/game.c'), 'remove_quitting_players_from_game')
-    for name in ('coop_host', 'coop_player_has_living_unit', 'network_coop_checkpoint_saved', 'coop_player_present', 'checkpoint_has_living_current_player', 'checkpoint_players_match', 'coop_reconcile_departures',
+    for name in ('coop_host', 'coop_player_has_living_unit', 'network_coop_checkpoint_saved', 'coop_player_present', 'checkpoint_has_living_current_player', 'checkpoint_players_match', 'coop_seats_of_slot', 'coop_reconcile_departures',
                  'coop_respawn_if_no_living_players',
                  'network_coop_wipe_reverts', 'network_coop_new_game'):
         code += function(coop, name)

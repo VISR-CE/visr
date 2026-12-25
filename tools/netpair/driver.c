@@ -64,7 +64,7 @@ static int released[PEERS];
 
 /* the bugs the scenarios show: which machine's build the fix is in, and whether it is there yet */
 enum { OPEN, FIXED, BY_DESIGN };
-enum { OBJECT_LIFETIME, LOST_CHILD, ROSTER_WINS, LOOSE_ROUNDS, NO_BUG = NONE };
+enum { OBJECT_LIFETIME, LOST_CHILD, DEPARTED_SLOT, ROSTER_WINS, LOOSE_ROUNDS, NO_BUG = NONE };
 static struct { char const *name; int fixed_on, state; } const bugs[] =
 {
 	/* a client's tables keep what they hold of an object after it is deleted, and take it for the next object with
@@ -72,6 +72,8 @@ static struct { char const *name; int fixed_on, state; } const bugs[] =
 	{ "object-lifetime", CLIENT, FIXED },
 	/* the host takes a restored unit's children for told, though the client deleted them with the unit */
 	{ "lost-child", HOST, OPEN },
+	/* a player who left is back from a load whose checkpoint is older than another change of the roster, and never quits */
+	{ "departed-slot", HOST, FIXED },
 	/* a checkpoint older than the roster puts its own players back */
 	{ "roster-wins", HOST, OPEN },
 	/* not replicated by design: no message carries the rounds of a weapon nobody holds; a client shows the host's count
@@ -596,6 +598,61 @@ static void roster_invariants(void)
 	}
 }
 
+/* a player who left stays gone after a load, and his slot is free, whoever else came or went since the checkpoint */
+static void departed_player_stays_gone(int player, int unit)
+{
+	check(H("player_quit_flag", player, 0, 0) == 1, "the departed player %x is back and does not quit", player);
+	check(H("dead", unit, 0, 0) == 1, "the departed player's unit %x stands in the world", unit);
+	check(!H("slot_held", player & 0xFFFF, 0, 0), "slot %d is held for the departed player", player & 0xFFFF);
+}
+
+static void scenario_departed_slot(int version)
+{
+	char detail[64];
+	int host_player, leaver, leaver_unit, other, replacement;
+
+	/* one left and another joined, in a slot of his own */
+	begin(version, 1, clean_link);
+	host_player = H("player_new", 0, NONE, 0);
+	leaver = H("player_new", 1, NONE, 0);
+	leaver_unit = H("new_biped", 0, 2, 0);
+	H("player_set_unit", host_player, H("new_biped", 0, 0, 0), 0);
+	H("player_set_unit", leaver, leaver_unit, 0);
+	H("checkpoint", 0, 0, 0);
+	step(10);
+	H("player_new", 2, NONE, 0);
+	H("player_quit", leaver, 0, 0);
+	departed_player_stays_gone(leaver, leaver_unit);
+	step(10);
+	check(H("revert", 0, 0, 0), "setup: the host did not revert");
+	step(120);
+	departed_player_stays_gone(leaver, leaver_unit);
+	snprintf(detail, sizeof(detail), "v%d one left and another joined", version);
+	report("departed-slot", detail, DEPARTED_SLOT, 1);
+
+	/* two left and another took the first one's slot: his seat stays his */
+	begin(version, 1, clean_link);
+	host_player = H("player_new", 0, NONE, 0);
+	other = H("player_new", 1, NONE, 0);
+	leaver = H("player_new", 2, NONE, 0);
+	leaver_unit = H("new_biped", 0, 2, 0);
+	H("player_set_unit", host_player, H("new_biped", 0, 0, 0), 0);
+	H("player_set_unit", other, H("new_biped", 0, 4, 0), 0);
+	H("player_set_unit", leaver, leaver_unit, 0);
+	H("checkpoint", 0, 0, 0);
+	step(10);
+	H("player_quit", other, 0, 0);
+	H("player_quit", leaver, 0, 0);
+	replacement = H("player_replace", 1, other & 0xFFFF, 0);
+	step(10);
+	check(H("revert", 0, 0, 0), "setup: the host did not revert");
+	step(120);
+	departed_player_stays_gone(leaver, leaver_unit);
+	check(H("seat", 1, 0, 0) == replacement, "the player who took a slot lost his seat");
+	snprintf(detail, sizeof(detail), "v%d two left and one slot was taken", version);
+	report("departed-slot", detail, DEPARTED_SLOT, 1);
+}
+
 static void scenario_roster(int version)
 {
 	char detail[64];
@@ -627,7 +684,7 @@ static void scenario_roster(int version)
 	step(10);
 	H("player_quit", joiner, 0, 0);
 	check(H("revert", 0, 0, 0), "setup: the host did not revert");
-	check(!H("player_exists", joiner, 0, 0), "the departed player was not removed again after the load");
+	check(H("player_quit_flag", joiner, 0, 0) == 1, "the departed player did not quit again after the load");
 	roster_invariants();
 	snprintf(detail, sizeof(detail), "v%d a player left after the checkpoint", version);
 	report("roster", detail, NO_BUG, 0);
@@ -722,6 +779,7 @@ int main(int count, char **arguments)
 		if (wanted(name_count, names, "object-lifetime")) scenario_object_lifetime(version);
 		if (wanted(name_count, names, "lost-child")) scenario_child(version);
 		if (wanted(name_count, names, "loose-ammo")) { scenario_loose_ammo(version, 0); scenario_loose_ammo(version, 1); }
+		if (wanted(name_count, names, "departed-slot")) scenario_departed_slot(version);
 		if (wanted(name_count, names, "roster")) scenario_roster(version);
 		if (wanted(name_count, names, "sweep") && name_count)
 		{
