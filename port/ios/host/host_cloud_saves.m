@@ -20,6 +20,7 @@
 #include <sys/stat.h>
 #include "host.h"
 #include "host_cloud_saves.h"
+#include "host_fixed_date.h"
 #include "host_save_writer.h"
 #include "cloud_saves.h"
 #include "guest_image.h"
@@ -65,8 +66,9 @@ static void cloud_publish(NSString *status) {
 
 static void cloud_publish_state(enum cloud_state state) {
     if (!atomic_load(&cloud_active)) return;
-    NSString *time = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle
-        timeStyle:NSDateFormatterShortStyle];
+    /* The menus draw this line with the disc's fonts, which have no letter for a region's own digits or AM and PM
+       words, nor for the narrow space the system's short style puts before them: the time is in a fixed form. */
+    NSString *time = [host_fixed_date_formatter(@"h:mm a", nil) stringFromDate:NSDate.date];
     int slots = cloud_engine_synced_slots(cloud_engine);
     switch (state) {
     case CLOUD_STATE_IDLE:
