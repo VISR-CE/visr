@@ -350,7 +350,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
         // install: every cached generation goes, so none is activated without the state that admitted it.
         host_logf(HOST_LOG_INFO, "data-packs: %s state %s; starting the store over", _kind.UTF8String, stateMissing ? "is missing (cache purged, or first launch)" : "is unreadable or does not match this build");
         for (NSString *name in [manager contentsOfDirectoryAtPath:_root error:NULL]) {
-            if (([self generationName:name] && name.length) || PackStaleStage(name) || [name isEqual:@"state.json"] || [name isEqual:@"feed-validator.txt"] || [name isEqual:@"refused.txt"]) {
+            if (([self generationName:name] && name.length) || PackStaleStage(name) || [name isEqual:@"state.json"] || [name isEqual:@"feed-validator.txt"] || [name isEqual:@"refused.txt"] || [name isEqual:@"damaged.txt"]) {
                 NSError *removal = nil;
                 if (![manager removeItemAtPath:[self generationPath:name] error:&removal]) {
                     host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable (cannot remove %s: %s)", _kind.UTF8String, name.UTF8String, removal.localizedDescription.UTF8String ?: "unknown error");
@@ -529,16 +529,29 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     uint64_t sequence = [[[name componentsSeparatedByString:@"-"] firstObject] longLongValue];
     state[@"quarantined"] = @(MAX(sequence, [state[@"quarantined"] unsignedLongLongValue]));
 }
+/* Names the generation last found damaged, until a launch reads it whole. */
+- (NSString *)damagedPath { return [_root stringByAppendingPathComponent:@"damaged.txt"]; }
+- (BOOL)wasDamaged:(NSString *)name {
+    return [[NSString stringWithContentsOfFile:self.damagedPath encoding:NSUTF8StringEncoding error:NULL] isEqual:name];
+}
 /* Gives up a generation that generation: does not return: content this app refuses is quarantined; lost or damaged files
-   are forgotten, so the next check downloads the sequence again. Only the state dictionary changes; the caller saves it. */
+   are forgotten, so the next check downloads the sequence again. One found damaged a second time, with no launch between
+   that read it whole, would most likely be so after every download: it is quarantined too. One whose envelope or folder the
+   system purged does not count. Only the state dictionary changes; the caller saves it. */
 - (void)dropGeneration:(NSString *)name state:(NSMutableDictionary *)state {
     BOOL refused = NO;
     if ([self generation:name refused:&refused]) return;
-    if (refused) [self quarantine:name state:state];
-    else [self forgetGeneration:name state:state reason:[self generationIntact:name] ? "its files are damaged" : "its files are missing"];
+    BOOL damaged = !refused && [self generationIntact:name];
+    if (damaged && [self wasDamaged:name]) {
+        host_logf(HOST_LOG_WARN, "data-packs: %s snapshot %s is damaged again; it is not downloaded again", _kind.UTF8String, name.UTF8String);
+        refused = YES;
+    }
+    if (refused) { [self quarantine:name state:state]; return; }
+    if (damaged) [name writeToFile:self.damagedPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    [self forgetGeneration:name state:state reason:damaged ? "its files are damaged" : "its files are missing"];
 }
 - (void)prune {
-    NSMutableSet *keep = [NSMutableSet setWithObjects:_state[@"active"], _state[@"healthy"], _state[@"pending"], @"state.json", @"feed-validator.txt", @"refused.txt", nil];
+    NSMutableSet *keep = [NSMutableSet setWithObjects:_state[@"active"], _state[@"healthy"], _state[@"pending"], @"state.json", @"feed-validator.txt", @"refused.txt", @"damaged.txt", nil];
     [keep unionSet:_menuGenerations ?: [NSSet set]];
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:_root error:NULL]) {
         if (![keep containsObject:name] && ([self generationName:name] || PackStaleStage(name))) [NSFileManager.defaultManager removeItemAtPath:[self generationPath:name] error:NULL];
@@ -579,6 +592,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     }
     if (![self writeState:next error:NULL]) { [self selectBundled]; return [_launchFolder copy]; }
     if (activePack) [self selectGeneration:active pack:activePack]; else [self selectBundled];
+    if (activePack && [self wasDamaged:active]) [NSFileManager.defaultManager removeItemAtPath:self.damagedPath error:NULL];
     [self prune];
     return [_launchFolder copy];
 } }

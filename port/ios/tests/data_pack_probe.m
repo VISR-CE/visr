@@ -284,6 +284,31 @@ int main(int argc, const char **argv) { @autoreleasepool {
             CHECK([[store beginLaunch] hasPrefix:root] && [[store metadata][@"sequence"] intValue] == sequence, "damage: the pack fetched again is used");
             [manager removeItemAtPath:root error:NULL];
         }
+        // Bug class: a download that ends the same way each time, made again at every launch. A snapshot found damaged
+        // twice, with no launch that read it whole in between, is given up; the menu and the launch count alike.
+        for (int menu = 0; menu < 2; menu++) {
+            root = NewRoot(); int downloads = 0;
+            for (int launch = 0; launch < 6; launch++) {
+                store = Store(root);
+                if (menu) [store menuSnapshot];
+                CHECK([[store beginLaunch] isEqual:@"/bundled"], "repeat: the damaged pack is not used");
+                if (![store stageEnvelope:Envelope(4, nil, nil) error:NULL]) continue;
+                downloads++;
+                for (NSString *name in [manager contentsOfDirectoryAtPath:root error:NULL])
+                    if ([name hasPrefix:@"4-"]) [@"x" writeToFile:[[root stringByAppendingPathComponent:name] stringByAppendingPathComponent:@"files/extra.toml"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+            }
+            CHECK(downloads == 2, "repeat: a pack damaged at every launch is downloaded twice, not each time");
+            CHECK([Store(root) stageEnvelope:Envelope(5, nil, nil) error:NULL], "repeat: a newer pack is still taken");
+            // This one is damaged, comes back whole, and is damaged again: each is a new loss.
+            for (int loss = 0; loss < 3; loss++) {
+                store = Store(root); NSString *folder = [store beginLaunch]; [store markHealthy];
+                CHECK([folder hasPrefix:root], "repeat: a pack that came back whole is used");
+                [@"x" writeToFile:[folder stringByAppendingPathComponent:@"extra.toml"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+                store = Store(root); [store beginLaunch];
+                CHECK([store stageEnvelope:Envelope(5, nil, nil) error:NULL], "repeat: a pack lost after a good launch is taken again");
+            }
+            [manager removeItemAtPath:root error:NULL];
+        }
         // An app that refuses the content (its validator changed): fetching it again would give the same.
         root = NewRoot(); store = Store(root);
         CHECK([store stageEnvelope:Envelope(4, nil, nil) error:NULL], "refused: the pack stages");
