@@ -14,6 +14,10 @@ step: the plan's Task 6 compares their tables over all 24 maps. */
 #define POWER_OF_TWO 0x1u
 #define LINEAR 0x10u
 #define TABLE_SIZE (1u << 17)
+#define MAXIMUM_TAG_NAME 255   /* the longest tag path, terminator excluded */
+/* The work of adding one map: the list elements compared and bytes hashed. A map whose tags and bitmaps share their data
+could ask for any amount; the largest measured asks for 77 million. */
+#define MAXIMUM_MAP_WORK 0x40000000u
 
 struct tag_ref { char *tag; int index; };
 struct entry
@@ -42,7 +46,15 @@ struct texture_policy_catalog
 	int track_reach;
 	const char *const *not_drawn;
 	size_t not_drawn_count;
+	uint64_t map_work;        /* since the map being added began (work_done) */
 };
+
+/* counts `amount` more; 0 while the map being added is within its work */
+static int work_done(struct texture_policy_catalog *c, uint64_t amount)
+{
+	c->map_work += amount;
+	return c->map_work > MAXIMUM_MAP_WORK ? -1 : 0;
+}
 
 static const char *const hud_groups[] = { "unhi", "wphi", "grhi", "hudg", "hud#", "DeLa", "mgs2", "vcky", "mply", 0 };
 static const char *const effect_groups[] = { "part", "pctl", "cont", "lens", "rain", "elec", "glw!", "ligh", "spla", 0 };
@@ -308,7 +320,7 @@ static int push_ref(struct texture_policy_reference **refs, size_t *count, const
 	return 0;
 }
 
-int texture_policy_add_bitmap(struct texture_policy_catalog *c, const struct texture_policy_bitmap *b)
+static int bitmap_add(struct texture_policy_catalog *c, const struct texture_policy_bitmap *b)
 {
 	uint64_t key = key_of(b);
 	unsigned slot = (unsigned)(key ^ (key >> 29)) & (TABLE_SIZE - 1);
@@ -322,6 +334,8 @@ int texture_policy_add_bitmap(struct texture_policy_catalog *c, const struct tex
 			e = &c->entries[c->slots[slot] - 1];
 			break;
 		}
+		if (work_done(c, 1))
+			return -1;
 		slot = (slot + 1) & (TABLE_SIZE - 1);
 	}
 	if (!e)
@@ -345,6 +359,8 @@ int texture_policy_add_bitmap(struct texture_policy_catalog *c, const struct tex
 		e->flags = b->flags;
 		c->slots[slot] = (unsigned)c->count;
 	}
+	if (work_done(c, 1 + e->tag_count + e->ref_count))
+		return -1;
 	e->alpha_tested |= b->alpha_tested;
 	if (b->has_crc && !e->has_crc)
 		e->has_crc = 1, e->crc = b->crc;
@@ -366,6 +382,8 @@ int texture_policy_add_bitmap(struct texture_policy_catalog *c, const struct tex
 	}
 	for (j = 0; j < b->ref_count; j++)
 	{
+		if (work_done(c, 1 + e->ref_count))
+			return -1;
 		for (i = 0; i < e->ref_count; i++)
 			if (same_ref(&e->refs[i], &b->refs[j]))
 				break;
@@ -374,6 +392,12 @@ int texture_policy_add_bitmap(struct texture_policy_catalog *c, const struct tex
 	}
 	rescope(e);
 	return 0;
+}
+
+int texture_policy_add_bitmap(struct texture_policy_catalog *c, const struct texture_policy_bitmap *b)
+{
+	c->map_work = 0;
+	return bitmap_add(c, b);
 }
 
 void texture_policy_catalog_replace(struct texture_policy_catalog *c, const struct texture_policy_replacement *list,
@@ -498,10 +522,12 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 	uint32_t (*edges)[2] = NULL;   /* tag index to tag index, while tracking reach */
 	size_t edge_count = 0, edge_capacity = 0;
 	char *reached = NULL;
+	struct texture_policy_reference *refs = NULL;   /* the bitmap tag's holders */
 	int result = -1;
 
 #define OFF(p) ((size_t)tag_data + ((size_t)(uint32_t)(p) - TAG_BASE))
 #define FAIL(message) do { snprintf(error, error_size, "%s", message); goto done; } while (0)
+#define WORK(n) do { if (work_done(c, n)) FAIL("map: its tags share too much of their data"); } while (0)
 #define NEED(o, n) do { if ((size_t)(o) > size || (size_t)(n) > size - (size_t)(o)) FAIL("map: offset past the end"); } while (0)
 	if (error_size)
 		error[0] = 0;
@@ -510,6 +536,7 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 		snprintf(error, error_size, "not an Xbox map (cache version 5)");
 		return -1;
 	}
+	c->map_work = 0;
 	tag_data = u32(data, 0x10);
 	NEED(tag_data, 16);
 	instances = u32(data, tag_data);
@@ -526,8 +553,8 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 		tags[i].id = u32(data, entry + 0xC);
 		name_at = OFF(u32(data, entry + 0x10));
 		NEED(name_at, 1);
-		if (!memchr(data + name_at, 0, size - name_at))
-			FAIL("map: a tag name runs past the end");
+		if (!memchr(data + name_at, 0, size - name_at < MAXIMUM_TAG_NAME + 1 ? size - name_at : MAXIMUM_TAG_NAME + 1))
+			FAIL("map: a tag name is too long or runs past the end");
 		tags[i].name = (const char *)data + name_at;
 		tags[i].pointer = u32(data, entry + 0x14);
 		if (tags[i].pointer >= TAG_BASE && tags[i].pointer < TAG_BASE + TAG_REGION)
@@ -580,6 +607,7 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 			if (memcmp(at, "mtib", 4) || position + 16 > end - start)
 				continue;
 			target = u32(data, start + position + 12);
+			WORK(count);
 			for (j = 0; j < count; j++)
 				if (tags[j].id == target && !strcmp(tags[j].group, "bitm"))
 					break;
@@ -626,6 +654,11 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 		{
 			uint32_t from = queue[head++];
 
+			if (work_done(c, edge_count))
+			{
+				free(queue);
+				FAIL("map: its tags share too much of their data");
+			}
 			for (e = 0; e < edge_count; e++)
 				if (edges[e][0] == from && !reached[edges[e][1]])
 					reached[edges[e][1]] = 1, queue[queue_count++] = edges[e][1];
@@ -636,7 +669,6 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 	{
 		size_t at, n, index;
 		uint32_t bitmap_count, array;
-		struct texture_policy_reference *refs = NULL;
 		size_t ref_count = 0;
 		int tested = 0;
 
@@ -644,15 +676,13 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 			continue;
 		at = OFF(tags[i].pointer);
 		NEED(at, 0x68);
+		WORK(holder_count);
 		for (n = 0; n < holder_count; n++)
 		{
 			if (holders[n].bitmap != tags[i].id)
 				continue;
 			if (push_ref(&refs, &ref_count, &holders[n].ref))
-			{
-				free(refs);
 				FAIL("out of memory");
-			}
 			tested |= holders[n].alpha_tested;
 		}
 		bitmap_count = u32(data, at + 0x60);
@@ -687,20 +717,19 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 				{
 					size_t start = (size_t)pixels < size ? (size_t)pixels : size;
 
+					WORK(bytes < size - start ? bytes : size - start);
 					bitmap.has_hash = 1;
 					bitmap.hash = texture_override_hash(data + start, bytes < size - start ? bytes : size - start);
 					if (bytes <= size - start)
 						bitmap.has_crc = 1, bitmap.crc = (uint32_t)crc32(0L, data + start, (uInt)bytes);
 				}
 			}
-			if (texture_policy_add_bitmap(c, &bitmap))
-			{
-				free(refs);
-				snprintf(error, error_size, "catalog full or out of memory");
-				goto done;
-			}
+			if (bitmap_add(c, &bitmap))
+				FAIL(c->map_work > MAXIMUM_MAP_WORK ? "map: its tags share too much of their data" :
+					"catalog full or out of memory");
 		}
 		free(refs);
+		refs = NULL;
 	}
 	result = 0;
 done:
@@ -709,10 +738,12 @@ done:
 	free(holders);
 	free(edges);
 	free(reached);
+	free(refs);
 	return result;
 #undef OFF
 #undef FAIL
 #undef NEED
+#undef WORK
 }
 
 int texture_policy_add_map_file(struct texture_policy_catalog *c, const char *path, char *error, size_t error_size)

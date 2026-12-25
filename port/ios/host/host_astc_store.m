@@ -171,6 +171,38 @@ static unsigned source_texel_bytes(unsigned format) {
 static size_t source_level_bytes(unsigned format,unsigned width,unsigned height) {
     return format>=14&&format<=16?(size_t)((width+3)/4)*((height+3)/4)*(format==14?8:16):(size_t)width*height*source_texel_bytes(format);
 }
+/* The work of one walk over a map's textures, in bytes of texture read. A map
+ * may name one texture any number of times: what is done for it the first time
+ * is not done again, and a map whose textures overlap in other ways is given up
+ * past the limit. Textures that share nothing add up to no more than their
+ * files (0.74 of one at the most in the maps measured); the limit is many times that. */
+#define MAP_WORK_FILES 10
+#define MAP_WORK_FLOOR (64ull*1024*1024)
+#define MAP_WORK_ENTRY 1024
+#define MAP_WORK_SEEN_ENTRIES 65536
+struct map_work {
+    uint64_t done,limit;
+    NSMutableSet<NSData *> *seen;
+};
+static uint64_t map_work_limit(uint64_t map_size,uint64_t shared_size) {
+    return MAP_WORK_FLOOR+(map_size+shared_size)*MAP_WORK_FILES;
+}
+static BOOL map_work_exceeded(const struct map_work *work) {return work->done>work->limit;}
+/* one 48-byte bitmap entry: NO when it is one already done, which only counts as read */
+static BOOL map_work_begin(struct map_work *work,const uint8_t *b,BOOL shared,const struct astc_alpha_policy *policy) {
+    unsigned format=u16(b+12),flags=u16(b+14);
+    work->done+=MAP_WORK_ENTRY;
+    /* what decides an entry's work: the file its pixels are in, its size, type, format, flags, mips and pixels, and the use merged for its tag */
+    uint8_t identity[1+28+sizeof(*policy)]={shared?1:0};
+    memcpy(identity+1,b+4,28);if(policy)memcpy(identity+29,policy,sizeof(*policy));
+    NSData *key=[NSData dataWithBytes:identity length:policy?sizeof(identity):29];
+    if([work->seen containsObject:key])return NO;
+    if(work->seen.count<MAP_WORK_SEEN_ENTRIES)[work->seen addObject:key];
+    uint64_t bytes=source_level_bytes(format,u16(b+4),u16(b+6));
+    if(flags&1)bytes+=bytes/3;
+    work->done+=u16(b+10)==2?bytes*6:bytes;
+    return YES;
+}
 static void source_rgba(uint32_t argb,uint8_t *out) {
     out[0]=argb>>16;out[1]=argb>>8;out[2]=argb;out[3]=argb>>24;
 }
@@ -339,7 +371,7 @@ static BOOL convert_bitmap(FILE *pixels,uint64_t size,const uint8_t *b,BOOL pc,N
     if(output)munmap(output,output_size);if(output_file)fclose(output_file);munmap(mapping,mapping_size);
     return ok;
 }
-static BOOL walk_group(FILE *map,uint64_t map_size,uint64_t group,int64_t translation,FILE *resource,uint64_t resource_size,NSString *fingerprint,BOOL pc,NSString *shared,uint64_t *stored,const struct astc_alpha_policy *policy,struct source_walk *source) {
+static BOOL walk_group(FILE *map,uint64_t map_size,uint64_t group,int64_t translation,FILE *resource,uint64_t resource_size,NSString *fingerprint,BOOL pc,NSString *shared,uint64_t *stored,const struct astc_alpha_policy *policy,struct source_walk *source,struct map_work *work) {
     uint8_t block[12];if(group>map_size||map_size-group<108||!read_at(map,group+96,block,12))return NO;
     uint32_t count=u32(block);if(!count)return YES;int64_t elements=(int64_t)u32(block+4)+translation;
     if(count>65536||elements<0||(uint64_t)elements>map_size||(uint64_t)count*48>map_size-(uint64_t)elements)return NO;
@@ -347,13 +379,17 @@ static BOOL walk_group(FILE *map,uint64_t map_size,uint64_t group,int64_t transl
     for(uint32_t i=0;i<count;i++){@autoreleasepool {if(!source&&cancellation&&!cancellation(cancellation_context,progress_done,progress_total)){interrupted=YES;return NO;}uint8_t b[48];if(!read_at(map,(uint64_t)elements+i*48,b,48))return NO;
         BOOL external=(u16(b+14)&(1u<<8))!=0;
         if(external&&(!resource||(!source&&!shared))){ok=NO;continue;}
-        if(source){if(!source_bitmap(external?resource:map,external?resource_size:map_size,b,pc,source))return NO;}
+        BOOL first=map_work_begin(work,b,external||map==resource,external?NULL:policy);
+        if(map_work_exceeded(work))return NO;
+        if(!first){}
+        else if(source){if(!source_bitmap(external?resource:map,external?resource_size:map_size,b,pc,source))return NO;}
         else if(!convert_bitmap(external?resource:map,external?resource_size:map_size,b,pc,external?shared:fingerprint,stored,external?NULL:policy))ok=NO;
         if(source)continue;
         [line_lock lock];BOOL preempt=priority_path&&![priority_path isEqual:converting_path];[line_lock unlock];if(preempt||atomic_load(&playing)||(converting_path&&![converting_stamp isEqual:stamp(converting_path)])){interrupted=YES;return NO;}
     }}return ok;
 }
-static BOOL walk_map(NSString *path,NSString *fingerprint,host_astc_progress progress,void *context,struct source_walk *source) {
+/* given_up: set when the walk ended at the limit of its work, which it would do again */
+static BOOL walk_map(NSString *path,NSString *fingerprint,host_astc_progress progress,void *context,struct source_walk *source,BOOL *given_up) {
     uint8_t header[2048];uint64_t size=0,stored=0;double start=NSProcessInfo.processInfo.systemUptime;
     FILE *map=map_open(path,header,&size);if(!source)metrics.read_seconds+=NSProcessInfo.processInfo.systemUptime-start;if(!map)return NO;
     uint32_t version=u32(header+4),tag_offset=u32(header+16),tag_size=u32(header+20);BOOL ok=YES;
@@ -369,6 +405,7 @@ static BOOL walk_map(NSString *path,NSString *fingerprint,host_astc_progress pro
     FILE *resource=resource_open(resource_path);uint64_t resource_size=0;uint8_t resource_header[16]={0};
     if(resource){struct stat st;if(fstat(fileno(resource),&st)||!read_at(resource,0,resource_header,16)){fclose(resource);resource=NULL;}else resource_size=st.st_size;}
     if(resource&&!source)shared=host_map_identity_resolve(resource_path.fileSystemRepresentation)[@"fingerprint"];
+    NSMutableSet<NSData *> *seen=[NSMutableSet new];struct map_work work={0,map_work_limit(size,resource_size),seen};
     for(uint32_t i=0;ok&&i<count;i++){@autoreleasepool {
         if(!source){progress_done=i;progress_total=count;}if(progress&&!progress(context,i,count)){interrupted=YES;ok=NO;break;}
         uint8_t instance[32];if(!read_at(map,(uint64_t)instances+i*32,instance,32)){ok=NO;break;}
@@ -376,28 +413,34 @@ static BOOL walk_map(NSString *path,NSString *fingerprint,host_astc_progress pro
         if(version!=5&&u32(instance+24)) {
             uint32_t item=u32(instance+20),items=u32(resource_header+12),offset=u32(resource_header+8);uint8_t entry[12];
             if(!resource||item>=items||(uint64_t)offset+(uint64_t)item*12+12>resource_size||!read_at(resource,(uint64_t)offset+item*12,entry,12)){ok=NO;break;}
-            uint32_t group=u32(entry+8);ok=walk_group(resource,resource_size,group,group,resource,resource_size,shared,YES,shared,&stored,NULL,source);
+            uint32_t group=u32(entry+8);ok=walk_group(resource,resource_size,group,group,resource,resource_size,shared,YES,shared,&stored,NULL,source,&work);
         }else {if(!u32(instance+20))continue;int64_t group=(int64_t)u32(instance+20)+translation;
-            if(group<0){ok=NO;break;}ok=walk_group(map,size,(uint64_t)group,translation,resource,resource_size,fingerprint,version!=5,shared,&stored,policies?&policies[i]:NULL,source);}
+            if(group<0){ok=NO;break;}ok=walk_group(map,size,(uint64_t)group,translation,resource,resource_size,fingerprint,version!=5,shared,&stored,policies?&policies[i]:NULL,source,&work);}
         if(source)continue;
         [line_lock lock];BOOL preempt=priority_path&&![priority_path isEqual:path];[line_lock unlock];
         if(preempt||atomic_load(&playing)){interrupted=YES;ok=NO;break;}
     }}
     free(policies);if(resource)fclose(resource);fclose(map);
+    if(map_work_exceeded(&work)) {
+        host_logf(HOST_LOG_WARN,"Textures of %s: given up after %llu MB of work; the rest are used as they are",path.lastPathComponent.UTF8String,(unsigned long long)(work.done>>20));
+        if(given_up)*given_up=YES;
+    }
     if(!source)host_logf(HOST_LOG_INFO,"ASTC: map preparation %s, %.3f seconds, %llu bytes stored",ok?"finished":"paused",NSProcessInfo.processInfo.systemUptime-start,(unsigned long long)stored);
     return ok;
 }
-static BOOL walk_resource(NSString *path,NSString *fingerprint) {
+static BOOL walk_resource(NSString *path,NSString *fingerprint,BOOL *given_up) {
     BOOL ok;
     {
         FILE *f=resource_open(path);struct stat st;uint8_t h[16];uint64_t stored=0;ok=f&&!fstat(fileno(f),&st)&&read_at(f,0,h,16)&&u32(h)==1;
         uint32_t count=ok?u32(h+12):0,offset=ok?u32(h+8):0;
         if(count>1048576||(uint64_t)offset+(uint64_t)count*12>(uint64_t)(ok?st.st_size:0))ok=NO;
+        NSMutableSet<NSData *> *seen=[NSMutableSet new];struct map_work work={0,map_work_limit(ok?st.st_size:0,0),seen};
         for(uint32_t i=0;ok&&i<count;i++){uint8_t item[12];ok=read_at(f,(uint64_t)offset+i*12,item,12);if(!ok)break;
             /* Resource entries alternate raw pixels and tag metadata. Only a tag has a bounded bitmap block. */
             if(u32(item+4)>=108){uint8_t block[12];uint32_t group=u32(item+8);if(read_at(f,(uint64_t)group+96,block,12)&&u32(block)>0&&u32(block)<65536&&(uint64_t)u32(block+4)+(uint64_t)u32(block)*48<=u32(item+4))
-                ok=walk_group(f,st.st_size,group,group,f,st.st_size,fingerprint,YES,fingerprint,&stored,NULL,NULL);}
+                ok=walk_group(f,st.st_size,group,group,f,st.st_size,fingerprint,YES,fingerprint,&stored,NULL,NULL,&work);}
         }if(f)fclose(f);
+        if(map_work_exceeded(&work))*given_up=YES;
     }
     return ok;
 }
@@ -407,15 +450,17 @@ static BOOL prepare(NSString *path,host_astc_progress progress,void *context) {
     if(!fingerprint)return NO;
     if(astc_store_map_complete(fingerprint.UTF8String))return YES;
     converting_path=path;converting_stamp=before;cancellation=progress;cancellation_context=context;interrupted=NO;progress_done=0;progress_total=1;memset(&metrics,0,sizeof(metrics));double began=NSProcessInfo.processInfo.systemUptime;
-    BOOL ok;
+    BOOL ok,given_up=NO;
     planning=YES;projected_bytes=0;alpha_policies=[NSMutableDictionary new];
     BOOL resource=[path.lastPathComponent.lowercaseString isEqual:@"bitmaps.map"];
-    ok=resource?walk_resource(path,fingerprint):walk_map(path,fingerprint,progress,context,NULL);
+    ok=resource?walk_resource(path,fingerprint,&given_up):walk_map(path,fingerprint,progress,context,NULL,&given_up);
     planning=NO;
     if(ok&&!astc_store_has_space(projected_bytes)){host_logf(HOST_LOG_WARN,"ASTC: not enough free storage for %llu projected bytes",(unsigned long long)projected_bytes);ok=NO;}
-    if(ok)ok=resource?walk_resource(path,fingerprint):walk_map(path,fingerprint,progress,context,NULL);
+    if(ok)ok=resource?walk_resource(path,fingerprint,&given_up):walk_map(path,fingerprint,progress,context,NULL,&given_up);
     alpha_policies=nil;
     if(ok&&![before isEqual:stamp(path)]){interrupted=YES;ok=NO;}
+    /* A map given up is finished with: its textures stay as they are, and the next launch does not start it again. */
+    if(given_up&&!interrupted&&[before isEqual:stamp(path)])ok=YES;
     if(ok)ok=astc_store_mark_complete(fingerprint.UTF8String);
     host_logf(HOST_LOG_INFO,"ASTC map %s: complete=%d seconds=%.6f read=%.6f encode=%.6f write=%.6f rewritten_blocks=%llu encoded_textures=%llu encoded_texels=%llu excluded=%llu thermal=%ld",path.lastPathComponent.UTF8String,ok,NSProcessInfo.processInfo.systemUptime-began,metrics.read_seconds,metrics.encode_seconds,metrics.write_seconds,(unsigned long long)metrics.direct_blocks,(unsigned long long)metrics.encoded_textures,(unsigned long long)metrics.encoded_texels,(unsigned long long)metrics.excluded,(long)NSProcessInfo.processInfo.thermalState);
     return ok;
@@ -598,8 +643,10 @@ int host_texture_source_walk_map(const char *path,host_texture_source_callback c
         NSString *name=[@(path) stringByStandardizingPath],*before=stamp(name);
         if(!before)return -1;
         struct source_walk source={callback,context,NO};
-        BOOL complete=walk_map(name,nil,NULL,NULL,&source);
+        BOOL given_up=NO,complete=walk_map(name,nil,NULL,NULL,&source,&given_up);
         if(source.canceled)return 0;
+        /* (every texture the walk will ever give has been given) */
+        complete|=given_up;
         return complete&&[before isEqual:stamp(name)]?1:-1;
     }
 }

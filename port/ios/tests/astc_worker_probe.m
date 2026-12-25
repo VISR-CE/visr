@@ -74,6 +74,8 @@ static int source_public_check(void *context,const struct host_texture_source *s
     assert(!memcmp(source->rgba,opaque,4));assert(!memcmp(source->rgba+4,clear,4));
     return 1;
 }
+/* how many textures a walk gives, whatever they are */
+static int source_count(void *context,const struct host_texture_source *source) {(void)source;++*(unsigned *)context;return 1;}
 static int source_scan_check(void *context,const char *path) {
     unsigned *index=context;const char *names[]={"alpha.map","gamma.map","zeta.map"};
     assert(*index<3);assert(!strcmp(strrchr(path,'/')+1,names[(*index)++]));return 1;
@@ -132,6 +134,15 @@ int main(int argc,const char **argv) {@autoreleasepool {
     assert(source_public_calls==3);
     assert(host_texture_source_walk_map(fixture(@"xbox.map").fileSystemRepresentation,source_stop,NULL)==0);
     assert(host_texture_source_walk_map(fixture(@"bad-zlib.map").fileSystemRepresentation,source_public_check,NULL)==-1);
+    /* A texture named twice is given once. Textures that overlap past the limit of a map's work end the walk, as a
+     * complete one, and the map is not started again. (600: astc_worker_test.py's OVERLAPPING_TEXTURES) */
+    unsigned given=0;
+    assert(host_texture_source_walk_map(fixture(@"shared.map").fileSystemRepresentation,source_count,&given)==1&&given==1);
+    given=0;
+    assert(host_texture_source_walk_map(fixture(@"overlapping.map").fileSystemRepresentation,source_count,&given)==1);
+    assert(given>0&&given<600);
+    assert(prepare(fixture(@"overlapping.map"),NULL,NULL));
+    assert(astc_store_map_complete(identity(fixture(@"overlapping.map")).UTF8String));
     for(NSString *name in @[@"xbox.map",@"pc.map",@"external.map",@"empty.map"]) {
         assert(prepare(fixture(name),NULL,NULL));assert(astc_store_map_complete(identity(fixture(name)).UTF8String));
     }
@@ -173,20 +184,20 @@ int main(int argc,const char **argv) {@autoreleasepool {
     assert(prepare(resume,NULL,NULL));assert(metrics.encoded_textures==1);
     assert(prepare(resume,NULL,NULL));assert(astc_store_map_complete(identity(resume).UTF8String));
     NSString *before=stamp(resume);FILE *changed=fopen(resume.fileSystemRepresentation,"ab");fputc(0,changed);fclose(changed);assert(![before isEqual:stamp(resume)]);
-    converting_path=nil;priority_path=fixture(@"pc.map");assert(!walk_map(fixture(@"xbox.map"),identity(fixture(@"xbox.map")),NULL,NULL,NULL));priority_path=nil;
+    converting_path=nil;priority_path=fixture(@"pc.map");assert(!walk_map(fixture(@"xbox.map"),identity(fixture(@"xbox.map")),NULL,NULL,NULL,NULL));priority_path=nil;
     worker=dispatch_queue_create("astc.test.suspended",DISPATCH_QUEUE_SERIAL);dispatch_suspend(worker);
     NSString *stable=fixture(@"stable.map");[line addObject:stable];pump();
     assert(observations[stable]);assert(!astc_store_map_complete(identity(stable).UTF8String));
     FILE *mutated=fopen(stable.fileSystemRepresentation,"r+b");fseeko(mutated,33,SEEK_SET);fputc(74,mutated);fclose(mutated);pump();
     assert(!astc_store_map_complete(identity(stable).UTF8String));
     /* Gameplay pauses the worker on every device: no walk, and queued maps stay queued. */
-    atomic_store(&playing,true);assert(!walk_map(fixture(@"xbox.map"),identity(fixture(@"xbox.map")),NULL,NULL,NULL));
+    atomic_store(&playing,true);assert(!walk_map(fixture(@"xbox.map"),identity(fixture(@"xbox.map")),NULL,NULL,NULL,NULL));
     assert([line containsObject:stable]);
     observations[stable]=@{@"stamp":stamp(stable),@"time":@(NSProcessInfo.processInfo.systemUptime-11)};pump();
     assert([line containsObject:stable]&&!astc_store_map_complete(identity(stable).UTF8String));
     atomic_store(&playing,false);
     observations[stable]=@{@"stamp":stamp(stable),@"time":@(NSProcessInfo.processInfo.systemUptime-11)};pump();
     assert(astc_store_map_complete(identity(stable).UTF8String));
-    printf("PASS production worker: Xbox zlib, CE inline/shared, malformed offsets, resume, stable signatures, preemption, gameplay pause\n");
+    printf("PASS production worker: Xbox zlib, CE inline/shared, malformed offsets, shared and overlapping textures, resume, stable signatures, preemption, gameplay pause\n");
     astc_store_shutdown();return 0;
 }}

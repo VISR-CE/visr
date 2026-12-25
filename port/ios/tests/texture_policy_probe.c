@@ -401,6 +401,44 @@ static void replacements_and_reach(void)
 	}
 }
 
+/* Bitmaps that all name the same pixels: refused once the work of adding the map passes any real map's, and the maps
+after it are still added. A tag name longer than a path may be is refused too. */
+static void shared_pixels_and_long_names(void)
+{
+	static const unsigned char pixels[2][8] = { { 1, 2, 3, 4, 5, 6, 7, 8 }, { 8, 7, 6, 5, 4, 3, 2, 1 } };
+	const size_t base = 0x800, array = 0x1000, count = 160, start = base + array + count * 0x30;
+	const size_t bytes = 4096 / 4 * (4096 / 4) * 8, size = start + bytes;
+	struct texture_policy_catalog *c = texture_policy_catalog_new();
+	unsigned char *map = calloc(size, 1);
+	char error[256];
+	size_t i;
+
+	assert(c && map);
+	tiny_map(map, pixels);
+	put32(map, base + 0x200 + 3 * 0x100 + 0x60, (uint32_t)count);
+	put32(map, base + 0x200 + 3 * 0x100 + 0x64, MAP_BASE + (uint32_t)array);
+	for (i = 0; i < count; i++)
+	{
+		unsigned char *bitmap = map + base + array + i * 0x30;
+
+		bitmap[5] = 0x10; bitmap[7] = 0x10; bitmap[12] = 14; bitmap[14] = 1;   /* 4096x4096 DXT1 */
+		put32(map, (size_t)(bitmap - map) + 0x18, (uint32_t)start);
+	}
+	assert(texture_policy_add_map(c, map, size, error, sizeof(error)) != 0 && strstr(error, "share too much"));
+	tiny_map(map, pixels);
+	assert(texture_policy_add_map(c, map, 0x1410, error, sizeof(error)) == 0);
+	/* the last tag's name, moved past the map's data: 255 characters, then 256 */
+	put32(map, base + 0x20 + 5 * 0x20 + 0x10, MAP_BASE + 0x1000);
+	memset(map + base + 0x1000, 'a', 256);
+	map[base + 0x1000 + 255] = 0;
+	assert(texture_policy_add_map(c, map, size, error, sizeof(error)) == 0);
+	map[base + 0x1000 + 255] = 'a';
+	map[base + 0x1000 + 256] = 0;
+	assert(texture_policy_add_map(c, map, size, error, sizeof(error)) != 0 && strstr(error, "too long"));
+	free(map);
+	texture_policy_catalog_free(c);
+}
+
 int main(void)
 {
 	main_menu_art();
@@ -412,6 +450,7 @@ int main(void)
 	material_rule();
 	embedded_material_block();
 	replacements_and_reach();
+	shared_pixels_and_long_names();
 	puts("texture_policy_probe: ok");
 	return 0;
 }

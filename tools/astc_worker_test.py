@@ -13,6 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from astc_probe_build import build_metal_astc_probe  # noqa: E402
 
 
+OVERLAPPING_TEXTURES = 600  # astc_worker_probe.m's too
+
+
+def u32(data, offset):
+    return struct.unpack_from('<I', data, offset)[0]
+
+
 def put16(data, offset, value):
     struct.pack_into('<H', data, offset, value)
 
@@ -138,6 +145,23 @@ def fixtures(root):
     stable = original.copy()
     stable[32] = 73
     (root / 'stable.map').write_bytes(stable)
+    # Two tags that name one texture, which is worked on once.
+    shared = bytearray((root / 'resume.map').read_bytes())
+    put32(shared, 2560 + 100, u32(shared, 2304 + 100))
+    (root / 'shared.map').write_bytes(shared)
+    # A tag whose textures overlap: each starts a block after the one before, past the limit of a map's work.
+    entries, side = OVERLAPPING_TEXTURES, 512
+    start = 4096 + entries * 48
+    overlapping = original[:2048] + original[2048:4096] + bytes(entries * 48 + side * side // 2 + entries * 8)
+    put32(overlapping, 8, len(overlapping))
+    put32(overlapping, 2304 + 96, entries)
+    put32(overlapping, 2304 + 100, 0x40440000 + 4096 - 2048)
+    for i in range(entries):
+        bitmap(overlapping, 4096 + i * 48, start + i * 8)
+        for at, value in ((4, side), (6, side), (12, 14)):
+            put16(overlapping, 4096 + i * 48 + at, value)
+        put32(overlapping, 4096 + i * 48 + 28, side * side // 2)
+    (root / 'overlapping.map').write_bytes(overlapping)
 
 
 def inspect_stock():

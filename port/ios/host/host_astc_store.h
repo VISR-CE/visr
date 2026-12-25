@@ -34,7 +34,9 @@ struct host_texture_source {
 typedef int (*host_texture_source_callback)(void *context, const struct host_texture_source *source);
 typedef int (*host_texture_map_callback)(void *context, const char *path);
 /* Synchronous, sorted by map filename, then path. Resource-only bitmaps.map is
- * visited through its owning maps. Return 1 complete, 0 canceled, -1 on error. */
+ * visited through its owning maps. Return 1 complete, 0 canceled, -1 on error.
+ * A texture a map names more than once is visited once. A map whose textures overlap past the limit of a walk's work
+ * ends complete there: another walk would visit no more. */
 int host_texture_source_scan(const char *root, host_texture_map_callback callback, void *context);
 int host_texture_source_walk_map(const char *path, host_texture_source_callback callback, void *context);
 /* Caller owns an inflated anonymous file, ready to mmap for
