@@ -44,6 +44,8 @@
 
 ### fix
 
+- **saves**: write a new profile's name to the disk before its files — a power cut left a profile no list shows, with its name taken
+- **saves**: stop deleting a profile when a file of it cannot be deleted — its saved game stayed in a folder without a profile
 - **saves**: replace the saved game kept aside in one step, and tell the player when a saved game could not be set aside
 - **saves**: remove the file the Apple TV backup leaves when the app ends while it puts files back
 - **saves**: a profile or game type removed on Apple TV stays removed — one that iCloud removed, or one removed while the backup had no room for a new archive, came back at the next launch; with little room beside the other settings the archive is built to fit it, a renamed profile included, and no total past what an Apple TV was measured to store is ever written

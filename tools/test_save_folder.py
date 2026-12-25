@@ -17,7 +17,7 @@ from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 FUNCTIONS = ("save_name_hash", "save_directory_for", "save_read_name", "save_file_is_blank",
-             "halo_save_folder_holds_nothing", "save_write_name", "XCreateSaveGame", "save_delete_pass", "delete_tree",
+             "save_files_are_same", "save_folder_is_spare", "halo_save_folder_holds_nothing", "save_write_name", "XCreateSaveGame", "save_delete_pass", "delete_tree",
              "XDeleteSaveGame")
 
 PROBE = r"""
@@ -43,6 +43,7 @@ PROBE = r"""
 #define ERROR_SUCCESS 0
 #define ERROR_FILE_NOT_FOUND 2
 #define ERROR_PATH_NOT_FOUND 3
+#define ERROR_ACCESS_DENIED 5
 #define ERROR_DISK_FULL 112
 #define ERROR_INSUFFICIENT_BUFFER 122
 #define ERROR_ALREADY_EXISTS 183
@@ -119,7 +120,18 @@ static HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *data)
 	if (FindNextFileA((HANDLE)(intptr_t)(index + 1), data)) return (HANDLE)(intptr_t)(index + 1);
 	closedir(finds[index]); finds[index] = NULL; last_error = ERROR_FILE_NOT_FOUND; return INVALID_HANDLE_VALUE;
 }
-static void delete_tree(const char *xbox_directory);
+/* fake: the one writer of the saves' files: a temporary file elsewhere, then its name in place, or nothing */
+unsigned char saved_game_persist_replace_file(const char *path, const void *data, long size)
+{
+	int file; ssize_t written;
+	change();
+	if (disk_full) return 0;
+	file = open("temporary", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	written = write(file, data, (size_t)size); close(file);
+	change();
+	return written == size && rename("temporary", host(path)) == 0;
+}
+static BOOL delete_tree(const char *xbox_directory);
 """
 
 MAIN = r"""

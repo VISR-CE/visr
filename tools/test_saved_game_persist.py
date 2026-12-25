@@ -329,6 +329,7 @@ DELETE_SAVE_GAME_PROBE = r"""
 #define MAX_PATH 260
 #define ERROR_SUCCESS 0
 #define ERROR_PATH_NOT_FOUND 3
+#define ERROR_ACCESS_DENIED 5
 typedef unsigned long DWORD; typedef const char *LPCSTR; typedef const unsigned short *LPCWSTR;
 static char order[64], withdrawn[1024];
 static int present = 1, deletes_that_leave_the_folder;
@@ -342,9 +343,10 @@ static void platform_translate_path(const char *xbox_path, char *host_path, unsi
 void host_save_withdraw_folder(const char *folder_path) { strcat(order, "w"); strcpy(withdrawn, folder_path); }
 /* fake: records the call, after the folder is gone */
 void host_save_folder_removed(void) { assert(!present || deletes_that_leave_the_folder); strcat(order, "r"); }
-static void delete_tree(const char *directory) {
+static int delete_tree(const char *directory) {
     (void)directory; strcat(order, "d");
     if (deletes_that_leave_the_folder > 0) deletes_that_leave_the_folder--; else present = 0;
+    return !present;
 }
 static void again(int leaving) { order[0] = 0; present = 1; deletes_that_leave_the_folder = leaving; }
 """
@@ -364,8 +366,8 @@ int main(void) {
     assert(!strcmp(order, "wdr") && !strcmp(withdrawn, "host<u:\\UDATA\\C7201D882DAE\\>"));
     again(1);
     assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "wdwdr"));
-    again(5);
-    assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "wdwdr"));
+    again(5); /* (a delete that did not work says so) */
+    assert(XDeleteSaveGame("u:\\", 0) == ERROR_ACCESS_DENIED && !strcmp(order, "wdwdr"));
     order[0] = 0; present = 0;
     assert(XDeleteSaveGame("u:\\", 0) == ERROR_PATH_NOT_FOUND && !order[0]);
     return 0;
@@ -383,7 +385,7 @@ def test_a_build_without_a_host_deletes_a_profile_without_asking_one(tmp_path):
 int main(void) {
     (void)withdrawn; (void)platform_translate_path;
     again(1);
-    assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "d"));
+    assert(XDeleteSaveGame("u:\\", 0) == ERROR_ACCESS_DENIED && !strcmp(order, "d"));
     return 0;
 }
 """)

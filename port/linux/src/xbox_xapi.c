@@ -102,7 +102,7 @@ static BOOL save_read_name(const char *directory, WCHAR *name, unsigned long nam
 	return success;
 }
 
-static void delete_tree(const char *xbox_directory);
+static BOOL delete_tree(const char *xbox_directory);
 
 /* the file's every byte read, and zero */
 static BOOL save_file_is_blank(const char *path)
@@ -153,19 +153,15 @@ int halo_save_folder_holds_nothing(const char *directory)
 	return nothing;
 }
 
+/* The name is whole on the disk before anything is put beside it: a power cut that left it empty left a profile no
+listing shows, with its name taken. */
 static BOOL save_write_name(const char *directory, LPCWSTR name)
 {
+	extern unsigned char saved_game_persist_replace_file(const char *path, const void *data, long size);
 	char meta_path[MAX_PATH + 32];
-	DWORD size = (DWORD)(wcslen(name) * sizeof(WCHAR)), written = 0;
-	HANDLE file;
-	BOOL success;
 
 	snprintf(meta_path, sizeof(meta_path), "%s" SAVE_META_FILE, directory);
-	file = CreateFileA(meta_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
-	if (file == INVALID_HANDLE_VALUE)
-		return FALSE;
-	success = WriteFile(file, name, size, &written, NULL) && written == size;
-	return CloseHandle(file) && success;
+	return saved_game_persist_replace_file(meta_path, name, (long)(wcslen(name) * sizeof(WCHAR)));
 }
 
 DWORD WINAPI XCreateSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name, DWORD creation_disposition,
@@ -229,15 +225,17 @@ static int save_delete_pass(const char *name)
 	return !_stricmp(name, "blam.sav") || !_stricmp(name, "blam.lst");
 }
 
-static void delete_tree(const char *xbox_directory)
+/* (a file that stays ends it before the next pass: a saved game is never left in a folder with no profile) */
+static BOOL delete_tree(const char *xbox_directory)
 {
 	char pattern[MAX_PATH + 4];
 	WIN32_FIND_DATAA data;
 	HANDLE find;
+	BOOL deleted = TRUE;
 	int pass;
 
 	snprintf(pattern, sizeof(pattern), "%s*", xbox_directory);
-	for (pass = 0; pass < SAVE_DELETE_PASSES; pass++)
+	for (pass = 0; deleted && pass < SAVE_DELETE_PASSES; pass++)
 	{
 		find = FindFirstFileA(pattern, &data);
 		if (find == INVALID_HANDLE_VALUE)
@@ -251,22 +249,15 @@ static void delete_tree(const char *xbox_directory)
 				continue;
 			/* (a path that does not fit is left) */
 			if (snprintf(child, sizeof(child), "%s%s%s", xbox_directory, data.cFileName, directory ? "\\" : "") >=
-				(int)sizeof(child))
+				(int)sizeof(child) ||
+				!(directory ? delete_tree(child) : DeleteFileA(child)))
 			{
-				continue;
-			}
-			if (directory)
-			{
-				delete_tree(child);
-			}
-			else
-			{
-				DeleteFileA(child);
+				deleted = FALSE;
 			}
 		} while (FindNextFileA(find, &data));
 		CloseHandle(find);
 	}
-	RemoveDirectoryA(xbox_directory);
+	return RemoveDirectoryA(xbox_directory) && deleted;
 }
 
 DWORD WINAPI XDeleteSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name)
@@ -303,7 +294,7 @@ DWORD WINAPI XDeleteSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name)
 #else
 	delete_tree(directory);
 #endif
-	return ERROR_SUCCESS;
+	return GetFileAttributesA(directory) == (DWORD)-1 ? ERROR_SUCCESS : ERROR_ACCESS_DENIED;
 }
 
 struct save_game_find
