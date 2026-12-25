@@ -35,6 +35,7 @@ LOCAL_FOCUS = {
     "graphics_rows_show": "repair: a row just hidden had the list's focus, so the list holds it",
     "audio_rows_show": "repair: a row just hidden had the list's focus, so the list holds it",
     "video_rows_show": "repair: a row just hidden had the list's focus, so the list holds it",
+    "ui_widget_port_live_rows": "repair: a row its shown_when just hid had the list's focus, so the list holds it",
     "focus_off_hidden": "repair: a bar whose focused button was hidden holds the focus",
     "map_grid_update": "the strip's own child: the tile showing the map chosen, placed anew each frame; the strip takes the "
         "focus itself through focus_chain (map_grid_focus_list)",

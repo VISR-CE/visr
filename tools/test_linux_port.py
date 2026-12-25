@@ -197,7 +197,7 @@ MENU_ATTRIBUTES = {
                "width", "height", "text_x", "text_y", "auto_close", "auto_close_fade", "string_index", "platform", "visible_rows",
                "row_top", "row_pitch", "row", "id", "text_id", "description_id", "strings_ids", "help_ids", "strip",
                "picture_width", "picture_height", "chip_row", "chip", "panel", "chip_part", "edits_profile", "focus", "map_tile", "text_scale"},
-    "child": {"widget", "controller", "x", "y", "platform"},
+    "child": {"widget", "controller", "x", "y", "platform", "shown_when", "disabled_when"},
     "on": {"event", "run", "script", "open", "replace", "close", "widget", "focus", "reload", "sound", "otherwise",
            "label", "back", "branch", "platform"},
     "data": {"input", "platform"},
@@ -208,8 +208,11 @@ MENU_ATTRIBUTES = {
     # (a <patch>'s, port/assets/menus/README.md)
     "patch": {"list", "screen", "footer", "rows", "row_kind", "tall_art", "tall_top_art"},
     "row": {"after", "before", "model", "name", "text", "run", "open", "created", "description", "picture", "pitch",
-            "platform", "widget", "help", "bitmap", "id", "text_id", "description_id", "help_ids"},
+            "platform", "widget", "help", "bitmap", "id", "text_id", "description_id", "help_ids", "disabled_when",
+            "alternate"},
     "remove": {"child", "pitch", "platform"},
+    # (a row of the map disabled while a condition holds, port/linux/include/menu_live_rows.h)
+    "disable": {"child", "when", "alternate"},
     # (a screen's button bar, port/assets/menus/README.md)
     "bar": {"kind"},
     "title": {"widget", "strings"},

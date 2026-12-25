@@ -79,9 +79,9 @@ def test_the_internet_browser_grays_rows_it_cannot_join(tmp_path):
     declarations += "\n" + probe_source.function_in(source, "browser_listing_blocked")
     declarations += "\n" + probe_source.function_in(source, "browser_row_blocked")
     declarations += "\n" + probe_source.function_in(source, "list_detail_row_unavailable")
-    declarations += "static boolean menu_split_screen_needs_controller(void) { return FALSE; }\n"
-    declarations += probe_source.function_in(source, "internet_item_off")
-    declarations += "\n" + probe_source.function_in(source, "split_item_off")
+    declarations += "\n"
+    # fake: no row of the browser declares a disabled_when condition (tools/test_menu_row_conditions.py runs the real one)
+    declarations += "static boolean menu_row_disabled(struct widget_instance const *widget) { (void)widget; return FALSE; }\n"
     declarations += "\n" + probe_source.function_in(source, "list_detail_kind_row")
     declarations += "\n" + probe_source.function_in(source, "ui_widget_port_row_unavailable")
     declarations += "\n" + probe_source.function_in(source, "ui_widget_port_selection_row")
