@@ -3,7 +3,8 @@
 Shipped builds halt on a failed assertion. Each test compiles the game's own function and gives it the case that
 halted:
 
-- a light an effect made, drawn in the tick it was made in, when the light has no duration (0 divided by 0).
+- a light an effect made, drawn in the tick it was made in, when the light has no duration (0 divided by 0);
+- a device that got no memory for its nodes, given up before its type's new procs ran (its groups are still 0).
 """
 from __future__ import annotations
 
@@ -100,3 +101,73 @@ def test_a_light_with_no_duration_drawn_in_its_first_tick_has_a_color():
     scene = probe_source.mask(probe_source.function(LIGHTS, "lights_preprocess_scene"))
     assert "light_transition_progress(" in scene
     assert "/ definition->transition_duration" not in scene and "/definition->transition_duration" not in scene
+
+
+OBJECTS = "source/objects/objects.c"
+DEVICES = "source/devices/devices.c"
+
+ABANDON_PROBE = r"""
+typedef unsigned short word;
+DEVICE_FLAGS
+DEVICE_GROUP
+struct data_array { int unused; };
+struct device_datum { struct { short power_group_index, position_group_index; } device; };
+/* two runtime groups, the first device's, in slots 0 and 1 */
+static struct device_group_datum groups[4];
+static struct data_array groups_data, headers_data;
+static struct data_array *device_groups_data = &groups_data, *object_header_data = &headers_data;
+static struct device_datum new_device;
+static int headers_deleted;
+static void *datum_get(struct data_array *data, long index)
+{
+	(void)data;
+	/* (as data.c: a slot that is not in use halts) */
+	match_assert("data.c", 1, index >= 0 && index < (long)NUMBEROF(groups) && groups[index].identifier);
+	return &groups[index];
+}
+static void datum_delete(struct data_array *data, long index) { (void)data; groups[index].identifier = 0; }
+static struct device_datum *device_get(long index) { (void)index; return &new_device; }
+static void object_header_delete(struct data_array *data, long index) { (void)data; (void)index; headers_deleted++; }
+static void device_group_delete(short group_index);
+DEVICE_DELETE
+/* (a machine's delete procs: the device's is the only one that does anything) */
+static void object_type_delete(long object_index) { device_delete(object_index); }
+ABANDON
+int main(void)
+{
+	groups[0].identifier = groups[1].identifier = 1;
+	groups[0].flags = groups[1].flags = FLAG(_device_group_runtime_bit);
+
+	/* no memory for the new machine's nodes: its datum is zeros and device_new never ran */
+	memset(&new_device, 0, sizeof(new_device));
+	object_new_abandon(7, FALSE);
+	EXPECT(headers_deleted == 1);
+	EXPECT(groups[0].identifier && groups[1].identifier);
+
+	/* one whose new procs ran and failed later gives its groups back as before (none yet: device_new's NONE) */
+	new_device.device.power_group_index = NONE;
+	new_device.device.position_group_index = NONE;
+	object_new_abandon(7, TRUE);
+	EXPECT(headers_deleted == 2);
+	EXPECT(groups[0].identifier && groups[1].identifier);
+	puts("ok");
+	return 0;
+}
+"""
+
+RETAIL_ABANDON = """static void object_new_abandon(long object_index, boolean type_new_called)
+{ (void)type_new_called; object_type_delete(object_index); object_header_delete(object_header_data, object_index); }"""
+
+
+def test_a_device_given_up_before_its_new_procs_ran_takes_no_device_group_with_it():
+    probe = (ABANDON_PROBE
+             .replace("DEVICE_FLAGS", probe_source.enumeration(DEVICES, "_device_group_runtime_bit"))
+             .replace("DEVICE_GROUP", probe_source.structure(DEVICES, "device_group_datum"))
+             .replace("DEVICE_DELETE", probe_source.function(DEVICES, "device_delete") + "\n"
+                      + probe_source.function(DEVICES, "device_group_delete")))
+    run_probe(probe.replace("ABANDON", probe_source.function(OBJECTS, "object_new_abandon")))
+    # (deleting the type's part whether or not it was made, as it was, halts in the same probe)
+    run_probe(probe.replace("ABANDON", RETAIL_ABANDON), halts=True)
+    new = probe_source.mask(probe_source.function(OBJECTS, "object_new"))
+    assert "object_new_abandon(object_index, type_new_called)" in new and "object_type_delete(" not in new
+    assert probe_source.calls_in_order(new, "type_new_called = success", "object_type_new(object_index)")

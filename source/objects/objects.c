@@ -3582,6 +3582,24 @@ void object_translate(
 	return;
 }
 
+/* port: gives up an object object_new could not finish. The type's delete
+procs run only if its new procs did: an object that got no memory for its
+nodes never reached them, and its datum is still all zeros, where 0 is a
+real index and not NONE (device_delete gave back device group 0, another
+device's, or halted when there was no such group) */
+static void object_new_abandon(
+	long object_index,
+	boolean type_new_called)
+{
+	if (type_new_called)
+	{
+		object_type_delete(object_index);
+	}
+	object_header_delete(object_header_data, object_index);
+
+	return;
+}
+
 long object_new(
 	struct object_placement_data *data)
 {
@@ -3633,6 +3651,7 @@ long object_new(
 			struct object_header_datum *object_header = object_header_get(object_index);
 			struct object_datum *object = object_get(object_index);
 			boolean success = TRUE;
+			boolean type_new_called = FALSE;
 
 			SET_FLAG(object_header->flags, _object_header_being_created_bit, TRUE);
 			SET_FLAG(object_header->flags, _object_header_automatically_deactivate_bit, TRUE);
@@ -3763,6 +3782,8 @@ long object_new(
 			// Get the object, we do this so we can verify that we're able to retrieve it in the future
 			object = object_get(object_index);
 
+			/* port: (whether the type's delete procs may run: object_new_abandon) */
+			type_new_called = success;
 			if (success && object_type_new(object_index))
 			{
 				boolean original_deleted_when_deactivated = TEST_FLAG(object->object.flags, _object_deleted_when_deactivated_bit);
@@ -3811,8 +3832,7 @@ long object_new(
 
 			if (!success)
 			{
-				object_type_delete(object_index);
-				object_header_delete(object_header_data, object_index);
+				object_new_abandon(object_index, type_new_called);
 				object_index = NONE;
 			}
 			else
