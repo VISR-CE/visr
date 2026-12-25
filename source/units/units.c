@@ -2137,7 +2137,7 @@ short unit_add_grenade_type_to_inventory(
 	struct unit_datum *unit = unit_get(unit_index);
 
 	match_assert("c:\\halo\\SOURCE\\units\\units.c", 7309, grenade_count>=0);
-	match_assert("c:\\halo\\SOURCE\\units\\units.c", 7310, (grenade_type >= 0) && (grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES));
+	match_warn("c:\\halo\\SOURCE\\units\\units.c", 7310, (grenade_type >= 0) && (grenade_type < NUMBER_OF_UNIT_GRENADE_TYPES));
 
 	/* port: only the types a unit carries (an actor variant's type, map
 	data; the rest wrote past the unit). Not reported: the released maps'

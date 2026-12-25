@@ -697,7 +697,7 @@ static struct game_state_allocation *game_state_allocation_new(
 {
 	struct game_state_allocation *allocation;
 
-	match_assert("game_state.c", 0, game_state_allocation_count < MAXIMUM_GAME_STATE_ALLOCATIONS);
+	match_warn("game_state.c", 0, game_state_allocation_count < MAXIMUM_GAME_STATE_ALLOCATIONS);
 	if (game_state_allocation_count >= MAXIMUM_GAME_STATE_ALLOCATIONS)
 		return NULL;
 	allocation = &game_state_allocations[game_state_allocation_count++];

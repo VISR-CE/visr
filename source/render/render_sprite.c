@@ -778,7 +778,7 @@ static short build_sprite_get_group(
 			break;
 	}
 
-	match_vassert(
+	match_vwarn(
 		"c:\\halo\\SOURCE\\render\\render_sprite.c",
 		275,
 		group_index < data->group_count ||

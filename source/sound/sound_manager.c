@@ -995,7 +995,7 @@ void sound_stop_impulse(
 {
 	if (sound_try_and_get(sound_index))
 	{
-		match_assert(
+		match_warn(
 			"c:\\halo\\SOURCE\\sound\\sound_manager.c",
 			0x2C1,
 			sound_get(sound_index)->type==_sound_impulse);

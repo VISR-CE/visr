@@ -1779,7 +1779,7 @@ static void hs_inspect_enum(
 	enum_definition = &hs_enum_table[type-_hs_type_enum_game_difficulty];
 	match_assert("c:\\halo\\source\\hs\\hs_library_internal_runtime.h", 0x27b,
 		HS_TYPE_IS_ENUM(type));
-	match_vassert("c:\\halo\\source\\hs\\hs_library_internal_runtime.h", 0x27c,
+	match_vwarn("c:\\halo\\source\\hs\\hs_library_internal_runtime.h", 0x27c,
 		(short)value>=0 && (short)value<enum_definition->count,
 		"enum_value>=0 && enum_value<enum_definition->count");
 

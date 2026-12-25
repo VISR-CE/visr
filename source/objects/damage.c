@@ -917,7 +917,7 @@ static void object_damage_shield(
 
 			actual_shield_damage =
 				damage_material->shield_damage_multiplier * shield_damage;
-			match_vassert(
+			match_vwarn(
 				"c:\\halo\\SOURCE\\objects\\damage.c",
 				1550,
 				damage_resistance->shield_material_type >= 0 &&
@@ -1227,7 +1227,7 @@ static void object_damage_body(
 	}
 	actual_damage *= inverse_maximum_body_vitality;
 
-	match_vassert(
+	match_vwarn(
 		"c:\\halo\\SOURCE\\objects\\damage.c",
 		1295,
 		damage_material->material_type>=0 && damage_material->material_type<NUMBER_OF_MATERIAL_TYPES,

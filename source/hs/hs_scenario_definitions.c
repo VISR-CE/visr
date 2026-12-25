@@ -298,7 +298,7 @@ static void hs_syntax_data_byte_swap(
 		}
 
 		data_size= size-sizeof(struct data_array);
-		match_assert("c:\\halo\\SOURCE\\hs\\hs_scenario_definitions.c", 121,
+		match_warn("c:\\halo\\SOURCE\\hs\\hs_scenario_definitions.c", 121,
 			data_size>=0 && (data_size%sizeof(struct hs_syntax_node))==0);
 
 		if (data_size>=0 && (data_size%sizeof(struct hs_syntax_node))==0)

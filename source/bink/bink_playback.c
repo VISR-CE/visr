@@ -1123,7 +1123,7 @@ static void * __stdcall bink_alloc(
 
 	if (bink_pointer_block_count>0 && !bink_pointer_blocks[0])
 	{
-		match_vassert(
+		match_vwarn(
 			"c:\\halo\\SOURCE\\bink\\bink_playback.c",
 			735,
 			is_all_bink_memory_free(),

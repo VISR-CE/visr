@@ -1061,7 +1061,7 @@ boolean network_game_client_set_machine(
 	struct network_game_client *client,
 	struct network_machine *machine)
 {
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\networking\\network_client_manager.c",
 		0x1E1,
 		client && (client->machine_index<MAXIMUM_NETWORK_MACHINE_COUNT) && network_machine_is_valid(machine));

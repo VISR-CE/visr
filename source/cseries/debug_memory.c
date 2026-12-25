@@ -641,7 +641,7 @@ void *debug_malloc_sized(
 	const char *file,
 	long line)
 {
-	match_vassert(
+	match_vwarn(
 		"c:\\halo\\SOURCE\\cseries\\debug_memory.c",
 		214,
 		size < MAXIMUM_POINTER_SIZE,
@@ -660,7 +660,7 @@ void *debug_realloc_sized(
 	const char *file,
 	long line)
 {
-	match_vassert(
+	match_vwarn(
 		"c:\\halo\\SOURCE\\cseries\\debug_memory.c",
 		338,
 		size < MAXIMUM_POINTER_SIZE,

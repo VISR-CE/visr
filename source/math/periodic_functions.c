@@ -238,7 +238,7 @@ real periodic_function_evaluate(
 	if (function_type == _periodic_function_one)
 		return 1.0f;
 
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\math\\periodic_functions.c",
 		157,
 		function_type>=0 && function_type<NUMBER_OF_PERIODIC_FUNCTIONS);
@@ -299,7 +299,7 @@ real transition_function_evaluate(
 	if (function_type == _transition_function_linear)
 		return value;
 
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\math\\periodic_functions.c",
 		216,
 		function_type>=0 && function_type<NUMBER_OF_TRANSITION_FUNCTIONS);

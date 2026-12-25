@@ -188,6 +188,8 @@ static pthread_t main_thread;
 /* (a halt on another thread is counted and returns: longjmp may not leave a thread) */
 #define match_vassert(file, line, condition, text) do { if (!(condition)) { halts++; \
     if (!assert_returns && pthread_equal(main_thread, pthread_self())) longjmp(halted, 1); } } while (0)
+/* a failed warning is noted and the function carries on, in every build */
+#define match_vwarn(file, line, condition, text) do { if (!(condition)) halts++; } while (0)
 #define csprintf(buffer, ...) (buffer)
 /* the C library under the game's allocator, and a checksum that notices a changed header */
 static void *system_malloc(unsigned long size) { return malloc(size); }

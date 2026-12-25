@@ -261,8 +261,8 @@ static long shader_stage_color_input(
 	long register_value;
 
 #line 212 "c:\\halo\\SOURCE\\rasterizer\\xbox\\shader_transparent_generic_preprocessor.c"
-	match_assert(__FILE__, __LINE__, register_index>=0 && register_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_INPUTS);
-	match_assert(__FILE__, __LINE__, mapping_index>=0 && mapping_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_INPUT_MAPPINGS);
+	match_warn(__FILE__, __LINE__, register_index>=0 && register_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_INPUTS);
+	match_warn(__FILE__, __LINE__, mapping_index>=0 && mapping_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_INPUT_MAPPINGS);
 
 	/* port: a register or mapping the tables don't have (a map's) reads the
 	zero register */
@@ -287,7 +287,7 @@ static long shader_stage_color_output(
 	short register_index)
 {
 #line 233 "c:\\halo\\SOURCE\\rasterizer\\xbox\\shader_transparent_generic_preprocessor.c"
-	match_assert(__FILE__, __LINE__, register_index>=0 && register_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUTS);
+	match_warn(__FILE__, __LINE__, register_index>=0 && register_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUTS);
 
 	/* port: an output the table doesn't have (a map's) is discarded */
 	if (!VALID_INDEX(register_index, NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUTS))
@@ -346,8 +346,8 @@ static long shader_stage_alpha_input(
 	long register_value;
 
 #line 266 "c:\\halo\\SOURCE\\rasterizer\\xbox\\shader_transparent_generic_preprocessor.c"
-	match_assert(__FILE__, __LINE__, register_index>=0 && register_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_INPUTS);
-	match_assert(__FILE__, __LINE__, mapping_index>=0 && mapping_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_INPUT_MAPPINGS);
+	match_warn(__FILE__, __LINE__, register_index>=0 && register_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_INPUTS);
+	match_warn(__FILE__, __LINE__, mapping_index>=0 && mapping_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_INPUT_MAPPINGS);
 
 	/* port: a register or mapping the tables don't have (a map's) reads the
 	zero register */
@@ -372,7 +372,7 @@ static long shader_stage_alpha_output(
 	short register_index)
 {
 #line 287 "c:\\halo\\SOURCE\\rasterizer\\xbox\\shader_transparent_generic_preprocessor.c"
-	match_assert(__FILE__, __LINE__, register_index>=0 && register_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUTS);
+	match_warn(__FILE__, __LINE__, register_index>=0 && register_index<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUTS);
 
 	/* port: an output the table doesn't have (a map's) is discarded */
 	if (!VALID_INDEX(register_index, NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUTS))
@@ -391,7 +391,7 @@ static long shader_stage_alpha_output_flags(
 
 #line 300 "c:\\halo\\SOURCE\\rasterizer\\xbox\\shader_transparent_generic_preprocessor.c"
 	match_assert(__FILE__, __LINE__, stage);
-	match_assert(__FILE__, __LINE__, stage->alpha_output_mapping>=0 && stage->alpha_output_mapping<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUT_MAPPINGS);
+	match_warn(__FILE__, __LINE__, stage->alpha_output_mapping>=0 && stage->alpha_output_mapping<NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUT_MAPPINGS);
 
 	/* port: a mapping the table doesn't have (a map's) is the first */
 	if (!VALID_INDEX(stage->alpha_output_mapping, NUMBER_OF_SHADER_TRANSPARENT_GENERIC_STAGE_OUTPUT_MAPPINGS))

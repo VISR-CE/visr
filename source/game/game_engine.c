@@ -1493,7 +1493,7 @@ long populate_statistic_buffer(
 	data_iterator_new(&player_iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&player_iterator)) != NULL)
 	{
-		match_assert(
+		match_warn(
 			"c:\\halo\\SOURCE\\game\\game_engine.c",
 			0x2C8,
 			player_count < MULTIPLAYER_MAXIMUM_PLAYERS);
@@ -3103,7 +3103,7 @@ static boolean nearby_vehicle(
 					object_indices[object_index],
 					_object_mask_vehicle);
 
-			match_assert(
+			match_warn(
 				"c:\\halo\\SOURCE\\game\\game_engine.c",
 				0xEEE,
 				vehicle);

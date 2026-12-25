@@ -5701,7 +5701,7 @@ static boolean multiplayer_level_select(
 	level_list = widget->child->child;
 	/* port: the levels the list offers, the Xbox levels then the Custom
 	Edition maps (multiplayer_level_list_initialize) */
-	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 1298,
+	match_vwarn("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 1298,
 		level_list->data3C.selected_index >= 0 && level_list->data3C.selected_index < level_list->generated_count,
 		"invalid multiplayer level specified from 'multiplayer level list' list widget");
 	if (level_list->data3C.selected_index < 0 || level_list->data3C.selected_index >= level_list->generated_count ||

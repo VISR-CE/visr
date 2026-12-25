@@ -206,7 +206,7 @@ void collision_features_from_polygon(
 	short material_index,
 	struct collision_feature_list *features)
 {
-	match_assert("c:\\halo\\SOURCE\\physics\\collision_features.c", 241, point_count<=MAXIMUM_POINTS_PER_COLLISION_PRISM);
+	match_warn("c:\\halo\\SOURCE\\physics\\collision_features.c", 241, point_count<=MAXIMUM_POINTS_PER_COLLISION_PRISM);
 
 	/* port: a polygon (from the map) with more points than a prism holds
 	keeps the first it holds, and one with too few to bound anything (a

@@ -328,7 +328,7 @@ boolean data_encode_string(
 	short string_length = (short)strnlen(string, maximum_length);
 	char *destination = state->buffer + state->offset;
 
-	match_assert("c:\\halo\\SOURCE\\memory\\data_encoding.c", 182, state->offset+string_length+1<=state->buffer_size);
+	match_warn("c:\\halo\\SOURCE\\memory\\data_encoding.c", 182, state->offset+string_length+1<=state->buffer_size);
 
 	if (state->offset + string_length + 1 <= state->buffer_size && !state->overflow)
 	{

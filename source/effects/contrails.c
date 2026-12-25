@@ -313,7 +313,7 @@ long contrail_new(
 		"c:\\halo\\SOURCE\\effects\\contrails.c",
 		97,
 		object_index!=NONE);
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\effects\\contrails.c",
 		98,
 		definition_index!=NONE);

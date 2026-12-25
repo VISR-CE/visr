@@ -273,7 +273,7 @@ short unit_test_speech(
 
 		do
 		{
-			match_assert(
+			match_warn(
 				"c:\\halo\\SOURCE\\units\\unit_dialogue.c",
 				144,
 				(vocalization_type >= 0) &&

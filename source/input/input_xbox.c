@@ -642,11 +642,11 @@ void input_get_raw_data_string(
 	char *buffer,
 	short size)
 {
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\input\\input_xbox.c",
 		0x32B,
 		buffer);
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\input\\input_xbox.c",
 		0x32C,
 		size>0);

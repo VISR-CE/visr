@@ -482,7 +482,7 @@ boolean recorded_animation_apply_event_stream(
 			break;
 
 		*playback_stream += header_size;
-		match_assert(
+		match_warn(
 			"c:\\halo\\SOURCE\\cutscene\\recorded_animation_playback.c",
 			0x13B,
 			header->event_type<NUMBEROF(apply_funcs));

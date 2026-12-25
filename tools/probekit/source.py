@@ -165,6 +165,20 @@ def _closing(masked: str, opening: int) -> int:
     raise UnbalancedBraces("unbalanced braces")
 
 
+def block_end(masked: str, index: int = 0) -> int:
+    """The index of the brace that closes the block `index` is in, or the text's length when none does (the text
+    is a piece of a block, or `index` is at file scope). `masked` has its comments and strings masked."""
+    depth = 0
+    for at in range(index, len(masked)):
+        if masked[at] == "{":
+            depth += 1
+        elif masked[at] == "}":
+            if depth == 0:
+                return at
+            depth -= 1
+    return len(masked)
+
+
 def _depths(masked: str) -> list[int]:
     depth, depths = 0, []
     for character in masked:

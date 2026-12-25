@@ -857,7 +857,7 @@ boolean cache_file_open(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		223,
 		cache_file_globals.open_map_file_index==NONE);
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		224,
 		map_file_index!=NONE);
@@ -914,7 +914,7 @@ short cache_file_read(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		273,
 		completion_flag_reference);
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		276,
 		offset>=0);

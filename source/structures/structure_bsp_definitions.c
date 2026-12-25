@@ -214,8 +214,8 @@ byte *structure_bsp_get_cluster_encoded_sound_data(
 {
 	long offset = row_index * (structure_bsp->clusters.count-1)-row_index*(row_index+1)/2+column_index-1;
 
-	match_assert("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 1202, row_index<column_index);
-	match_assert("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 1203, offset>=0 && offset<structure_bsp->sound_cluster_data.size);
+	match_warn("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 1202, row_index<column_index);
+	match_warn("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 1203, offset>=0 && offset<structure_bsp->sound_cluster_data.size);
 
 	if (row_index < 0 ||
 		row_index >= column_index ||

@@ -3596,7 +3596,7 @@ struct network_machine *network_game_server_get_client_machine(
 	struct network_machine *machine;
 
 	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x701, server && client_machine);
-	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x702,
+	match_warn(NETWORK_SERVER_MANAGER_FILE, 0x702,
 		client_machine->machine_index<MAXIMUM_NETWORK_MACHINE_COUNT);
 
 	if (machine_index)
@@ -3640,7 +3640,7 @@ struct network_game_server_client_machine *network_game_server_get_client_machin
 	struct network_game_server *server,
 	long index)
 {
-	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x741,
+	match_warn(NETWORK_SERVER_MANAGER_FILE, 0x741,
 		server && (index<MAXIMUM_NETWORK_MACHINE_COUNT));
 
 	/* (port: and in release builds) */

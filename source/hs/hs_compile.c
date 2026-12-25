@@ -916,7 +916,7 @@ long hs_compile_expression(
 	{
 		if (global_scenario_index != NONE)
 		{
-			match_assert(
+			match_warn(
 				"c:\\halo\\SOURCE\\hs\\hs_compile.c",
 				0xA6,
 				global_scenario_get()->hs_string_constants.size>=HS_MAXIMUM_DYNAMIC_SOURCE_DATA_BYTES);

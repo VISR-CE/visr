@@ -1177,13 +1177,13 @@ void _rasterizer_environment_fog_screen_begin(
 			{
 				struct bitmap_group const *bitmap_group = bitmap_group_get(screen->map.index);
 
-				match_assert(
+				match_warn(
 					"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment_fog.c",
 					653,
 					bitmap_group && bitmap_group->bitmaps.count>0);
 				/* port: a map with no bitmaps has no frame to pick (it divided by
 				zero); the screen isn't drawn, as on a base z failure */
-				if (bitmap_group->bitmaps.count<=0)
+				if (!bitmap_group || bitmap_group->bitmaps.count<=0)
 				{
 					if (!reported_fog_screen_without_bitmaps)
 					{

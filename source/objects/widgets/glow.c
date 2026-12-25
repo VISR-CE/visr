@@ -1510,7 +1510,7 @@ static void glow_update(
 		while (glow->accumulated_trailing_particle_generation_ticks > ticks_per_particle)
 		{
 			particle = glow_trailing_particle_new(glow);
-			match_vassert("c:\\halo\\SOURCE\\objects\\widgets\\glow.c", 521, particle, "the map limit for the number of active glow particles has been reached");
+			match_vwarn("c:\\halo\\SOURCE\\objects\\widgets\\glow.c", 521, particle, "the map limit for the number of active glow particles has been reached");
 			if (!particle)
 				break;
 

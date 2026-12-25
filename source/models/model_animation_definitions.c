@@ -520,7 +520,7 @@ byte *animation_get_frame_info(struct animation const *animation, short frame_in
 	/* port: a frame's info (dx, dy, dz, dyaw) is at most four reals */
 	static real no_frame_info[4];
 
-	match_assert("c:\\halo\\SOURCE\\models\\model_animation_definitions.c", 1167, frame_index>=0 && frame_index<animation->frame_count);
+	match_warn("c:\\halo\\SOURCE\\models\\model_animation_definitions.c", 1167, frame_index>=0 && frame_index<animation->frame_count);
 	/* port: no movement for a frame past the animation's frame info (a map's
 	frame count and size) */
 	if (frame_index<0 || frame_info_size<0 || frame_info_size>(short)sizeof(no_frame_info) ||

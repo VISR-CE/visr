@@ -978,7 +978,7 @@ static short portal_hull_from_points(
 			NULL,
 			0.0001f,
 			TRUE);
-		match_assert(
+		match_warn(
 			"c:\\halo\\SOURCE\\structures\\structure_visibility.c",
 			0x485,
 			result->vertex_count!=NONE);

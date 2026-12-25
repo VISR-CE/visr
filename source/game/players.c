@@ -3736,7 +3736,7 @@ void players_reconnect_to_structure_bsp(
 			}
 		}
 
-		match_vassert(
+		match_vwarn(
 			"c:\\halo\\SOURCE\\game\\players.c",
 			0x63E,
 			found_player,

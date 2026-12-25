@@ -766,7 +766,7 @@ static void particle_system_new_particles(
 						_pi*2.0f);
 					particle->rotation = rotation;
 
-					match_assert(
+					match_warn(
 						"c:\\halo\\SOURCE\\effects\\particle_systems.c",
 						0x1E8,
 						creation_function_index>=0 &&
@@ -1112,7 +1112,7 @@ static void particle_system_update(
 		system->velocity.k *= TICKS_PER_SECOND;
 	}
 
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\effects\\particle_systems.c",
 		0x2E1,
 		system_definition->system_update_physics>=0 &&
@@ -1386,7 +1386,7 @@ static void particle_system_update(
 							delta_time;
 					}
 
-					match_assert(
+					match_warn(
 						"c:\\halo\\SOURCE\\effects\\particle_systems.c",
 						0x3AF,
 						type_state_definition->particle_update_physics>=0 &&

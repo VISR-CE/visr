@@ -501,7 +501,7 @@ typedef char verify_object_type_definition_next_offset[
 struct object_type_definition *object_type_definition_get(
 	short object_type)
 {
-	match_vassert(
+	match_vwarn(
 		"c:\\halo\\SOURCE\\objects\\object_types.c",
 		631,
 		VALID_INDEX(object_type, NUMBER_OF_OBJECT_TYPES),

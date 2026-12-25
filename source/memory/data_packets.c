@@ -348,7 +348,7 @@ static void _data_packet_encode(
 				short data_size = *(short const *)decoded_data;
 				byte const *data = decoded_data + sizeof(short);
 
-				match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 253, data_size>=0 && data_size<=field->count);
+				match_warn("c:\\halo\\SOURCE\\memory\\data_packets.c", 253, data_size>=0 && data_size<=field->count);
 				/* (a bad size fails the packet: port) */
 				if (data_size < 0 || data_size > field->count)
 				{
@@ -373,7 +373,7 @@ static void _data_packet_encode(
 					NULL,
 					field + 1,
 					&element_field_count);
-				match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 281, element_count>=0 && element_count<=field->count);
+				match_warn("c:\\halo\\SOURCE\\memory\\data_packets.c", 281, element_count>=0 && element_count<=field->count);
 				/* (a bad count fails the packet: port) */
 				if (element_count < 0 || element_count > field->count)
 				{

@@ -560,7 +560,7 @@ static void breakable_surface_effect(
 					if (adjacent->breakable_surface_index==breakable_surface_index &&
 						adjacent->material_index==collision_surface->material_index)
 					{
-						match_assert("c:\\halo\\SOURCE\\physics\\breakable_surfaces.c", 388, surface_queue_write_index<MAXIMUM_BREAKABLE_SURFACE_QUEUE_SIZE);
+						match_warn("c:\\halo\\SOURCE\\physics\\breakable_surfaces.c", 388, surface_queue_write_index<MAXIMUM_BREAKABLE_SURFACE_QUEUE_SIZE);
 						if (surface_queue_write_index < MAXIMUM_BREAKABLE_SURFACE_QUEUE_SIZE)
 						{
 							surface_queue[surface_queue_write_index++] = adjacent_surface_index;

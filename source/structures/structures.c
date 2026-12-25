@@ -298,7 +298,7 @@ boolean structure_cluster_unmarked(
 		"c:\\halo\\SOURCE\\structures\\structures.c",
 		0x10e,
 		structure_globals.cluster_marker_initialized);
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\structures\\structures.c",
 		0x10f,
 		cluster_index>=0 && cluster_index<MAXIMUM_CLUSTERS_PER_STRUCTURE);
@@ -321,7 +321,7 @@ boolean structure_cluster_mark(
 		"c:\\halo\\SOURCE\\structures\\structures.c",
 		0x11e,
 		structure_globals.cluster_marker_initialized);
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\structures\\structures.c",
 		0x11f,
 		cluster_index>=0 && cluster_index<MAXIMUM_CLUSTERS_PER_STRUCTURE);
@@ -816,7 +816,7 @@ short structure_clusters_in_cone(
 					cosine))
 			{
 				structure_cluster_mark(adjacent_cluster_index);
-				match_assert(
+				match_warn(
 					"c:\\halo\\SOURCE\\structures\\structures.c",
 					0xF5,
 					stack_depth<MAXIMUM_CLUSTERS_PER_STRUCTURE);

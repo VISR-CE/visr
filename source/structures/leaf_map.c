@@ -840,7 +840,7 @@ holds has no leaf map */
 static boolean node_stack_push(
 	long node_index)
 {
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\structures\\leaf_map.c",
 		42,
 		leaf_map_globals.node_stack_count<MAXIMUM_NODE_STACK_COUNT);

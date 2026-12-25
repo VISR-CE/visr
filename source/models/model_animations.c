@@ -609,7 +609,7 @@ void animation_graph_node_matrices_from_orientations(
 			(a map's links, which could go in a loop) */
 			if (node->next_sibling_node_index != NONE)
 			{
-				match_assert(
+				match_warn(
 					"c:\\halo\\SOURCE\\models\\model_animations.c",
 					1250,
 					write_index<MAXIMUM_NODES_PER_MODEL);
@@ -625,7 +625,7 @@ void animation_graph_node_matrices_from_orientations(
 
 			if (node->first_child_node_index != NONE)
 			{
-				match_assert(
+				match_warn(
 					"c:\\halo\\SOURCE\\models\\model_animations.c",
 					1256,
 					write_index<MAXIMUM_NODES_PER_MODEL);

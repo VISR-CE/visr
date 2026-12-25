@@ -1717,7 +1717,7 @@ static struct weapon_trigger *weapon_trigger_get(
 {
 	struct weapon_definition const *weapon_definition = weapon_definition_get(weapon->definition_index);
 
-	match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 1639, trigger_index>=0 && trigger_index<weapon_definition->weapon.triggers.count);
+	match_warn("c:\\halo\\SOURCE\\items\\weapons.c", 1639, trigger_index>=0 && trigger_index<weapon_definition->weapon.triggers.count);
 
 	/* port: no trigger past the weapon's two. The callers skip it. */
 	if (trigger_index<0 || trigger_index>=(short)NUMBEROF(weapon->weapon.triggers))
@@ -1734,7 +1734,7 @@ static struct weapon_magazine *weapon_magazine_get(
 {
 	struct weapon_definition const *weapon_definition = weapon_definition_get(weapon->definition_index);
 
-	match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 1650, magazine_index>=0 && magazine_index<weapon_definition->weapon.magazines.count);
+	match_warn("c:\\halo\\SOURCE\\items\\weapons.c", 1650, magazine_index>=0 && magazine_index<weapon_definition->weapon.magazines.count);
 
 	/* port: no magazine past the weapon's two (a trigger's magazine is the
 	map's). The callers skip it. */
@@ -2093,7 +2093,7 @@ static long weapon_effect_new(
 
 		if (group_tag!=EFFECT_DEFINITION_TAG)
 		{
-			match_vassert("c:\\halo\\SOURCE\\items\\weapons.c", 2514, group_tag==SOUND_DEFINITION_TAG, NULL);
+			match_vwarn("c:\\halo\\SOURCE\\items\\weapons.c", 2514, group_tag==SOUND_DEFINITION_TAG, NULL);
 			
 			if (group_tag==SOUND_DEFINITION_TAG)
 			{

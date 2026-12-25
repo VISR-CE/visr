@@ -1605,7 +1605,7 @@ boolean object_get_function_value(
 	}
 	else
 	{
-		match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 1654, function_index>=0 && function_index<NUMBER_OF_OUTGOING_OBJECT_FUNCTIONS);
+		match_warn("c:\\halo\\SOURCE\\objects\\objects.c", 1654, function_index>=0 && function_index<NUMBER_OF_OUTGOING_OBJECT_FUNCTIONS);
 
 		/* port: a function the object can have (a map's index, from an
 		attachment, a widget or a shader; retail's are NONE or 0-3), or
@@ -2053,7 +2053,7 @@ real_matrix4x3 *object_get_node_matrix(
 	long object_index,
 	short node_index)
 {
-	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 1060, object_has_node(object_index, node_index));
+	match_warn("c:\\halo\\SOURCE\\objects\\objects.c", 1060, object_has_node(object_index, node_index));
 	/* port: a node the object has no matrix for (an index a map's data
 	gave) is its first node, which every object has, not whatever lies
 	past its matrices */
@@ -2526,7 +2526,7 @@ void object_export_function_values(
 				break;
 			default:
 				region_index = object_definition->object.function_modes[i]-_object_function_first_region_damage;
-				match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 2630, region_index>=0 && region_index<MAXIMUM_REGIONS_PER_OBJECT);
+				match_warn("c:\\halo\\SOURCE\\objects\\objects.c", 2630, region_index>=0 && region_index<MAXIMUM_REGIONS_PER_OBJECT);
 				/* port: a region the object has, or 0 (a map's function mode;
 				retail's are 0-5, 10, 18 and 19) */
 				if (VALID_INDEX(region_index, MAXIMUM_REGIONS_PER_OBJECT))
@@ -3900,7 +3900,7 @@ void object_attach_to_node(
 		}
 	}
 
-	match_vassert(
+	match_vwarn(
 		"c:\\halo\\SOURCE\\objects\\objects.c",
 		1225,
 		valid,

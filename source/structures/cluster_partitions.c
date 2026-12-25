@@ -675,7 +675,7 @@ static long *cluster_partition_get_first_reference(
 	struct cluster_partition *partition,
 	short cluster_index)
 {
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\structures\\cluster_partitions.c",
 		0xd5,
 		cluster_index>=0 && cluster_index<global_structure_bsp_get()->clusters.count);

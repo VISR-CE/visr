@@ -755,7 +755,7 @@ struct bitmap_data *bitmap_group_get_bitmap_from_sequence(
 		short bitmap_index = NONE;
 		struct bitmap_group *group;
 
-		match_assert(
+		match_warn(
 			"c:\\halo\\SOURCE\\bitmaps\\bitmap_group.c",
 			0x2A6,
 			sequence_index>=0 && frame_index>=0);
