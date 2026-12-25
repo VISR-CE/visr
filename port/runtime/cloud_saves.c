@@ -3040,13 +3040,16 @@ static enum cloud_status zone_check(struct cloud_engine *engine)
 			record_put(engine, &made);
 		else if (status == CLOUD_QUOTA)
 		{
-			/* no room for it: this pass goes on without bases, and the next one tries again */
+			/* No room for it: the next pass tries again. A zone that lost the marker this device knew is not the one
+			   its bases are of, so this pass goes on without them; one that never had a marker is taken for the one it
+			   was in step with, as builds before the marker did, and its bases are doubted once there is one. */
 			char epoch[sizeof(engine->epoch)];
 
 			copy_text(epoch, sizeof(epoch), engine->epoch);
 			engine->quota = 1;
 			engine->zone_format = made.min_format;
-			bases_forget(engine);
+			if (epoch[0])
+				bases_forget(engine);
 			copy_text(engine->epoch, sizeof(engine->epoch), epoch);
 			return CLOUD_OK;
 		}

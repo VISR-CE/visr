@@ -62,6 +62,7 @@ static struct
 	enum cloud_status fail[OP_COUNT];
 	int fail_count[OP_COUNT];
 	int lose_reply;                    /* the next save is done but answers "retry" */
+	int full;                          /* no room for a new record or for files; a mark on a record still goes */
 	int saves, fetches;
 	void (*before_save)(void);         /* run once, before the next save is looked at */
 	/* every file the cloud was ever given: name and hash */
@@ -209,6 +210,8 @@ static enum cloud_status fake_save(void *context, const struct cloud_record *rec
 	if (!cloud.zone)
 		return CLOUD_NO_ZONE;
 	found = cloud_find(record->name);
+	if (cloud.full && (payload || !found))
+		return CLOUD_QUOTA;
 	if (expected_tag[0] ? (!found || strcmp(found->record.tag, expected_tag)) : found != NULL)
 		return CLOUD_CHANGED;
 	if (!found)
@@ -1398,6 +1401,63 @@ static void test_storage_full(void)
 	device_end(&a); device_end(&b);
 }
 
+/* iCloud was full before this build first ran, so the zone's marker cannot be saved: a deletion still takes effect,
+   and stays so at the launches that follow */
+static void test_updated_with_the_storage_full_delete(void)
+{
+	struct device a;
+	int told = 0, i;
+
+	cloud_reset();
+	device_make(&a, "iPhone");
+	put_profile(&a, SLOT, "Chief", 2, 1, 100);
+	put_saved_game(&a, SLOT, "a30", 1, 100);
+	CHECK(released_launch(&a, &told) == CLOUD_STATE_IDLE);
+	clock_now += 1000;
+	cloud.full = 1;
+	device_restart(&a);
+	CHECK(launch(&a) == CLOUD_STATE_QUOTA && has_file(&a, SLOT, "blam.sav") && has_file(&a, SLOT, "savegame.bin"));
+	game_deletes(&a, SLOT);
+	for (i = 0; i < 3; i++)
+	{
+		device_restart(&a);
+		CHECK(launch(&a) == CLOUD_STATE_QUOTA && !has_file(&a, SLOT, "blam.sav") && !has_file(&a, SLOT, "savegame.bin"));
+		CHECK(cloud_is_deleted("slot-" SLOT) && cloud_is_deleted(saved_game_unit(SLOT)) && !cloud_find(CLOUD_MARKER));
+	}
+	cloud.full = 0;
+	device_restart(&a);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud_find(CLOUD_MARKER) && !has_file(&a, SLOT, "blam.sav"));
+	CHECK(cloud_is_deleted("slot-" SLOT) && cloud_is_deleted(saved_game_unit(SLOT)));
+	device_end(&a);
+}
+
+/* the same, and another device uploaded newer progress before iCloud was full: it is downloaded */
+static void test_updated_with_the_storage_full_download(void)
+{
+	struct device a, b;
+	int told = 0, i;
+
+	cloud_reset();
+	device_make(&a, "iPhone");
+	device_make(&b, "Vision Pro");
+	put_profile(&a, SLOT, "Chief", 2, 1, 100);
+	put_saved_game(&a, SLOT, "a30", 1, 100);
+	CHECK(released_launch(&a, &told) == CLOUD_STATE_IDLE && released_launch(&b, &told) == CLOUD_STATE_IDLE);
+	clock_now += 1000;
+	put_profile(&b, SLOT, "Chief", 4, 3, 10);
+	CHECK(released_launch(&b, &told) == CLOUD_STATE_IDLE);
+	cloud.full = 1;
+	for (i = 0; i < 2; i++)
+	{
+		device_restart(&a);
+		CHECK(launch(&a) == CLOUD_STATE_QUOTA && file_variation(&a, SLOT, "blam.sav") == 3);
+	}
+	cloud.full = 0;
+	device_restart(&a);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && file_variation(&a, SLOT, "blam.sav") == 3 && !cloud_copies("slot-" SLOT));
+	device_end(&a); device_end(&b);
+}
+
 static void test_account_switched(void)
 {
 	struct device a, b;
@@ -2575,6 +2635,8 @@ int main(int argc, char **argv)
 		{ "another device saves first", test_another_device_saves_first },
 		{ "no network and no account", test_no_network_and_no_account },
 		{ "storage full", test_storage_full },
+		{ "updated with the storage full, a delete", test_updated_with_the_storage_full_delete },
+		{ "updated with the storage full, a download", test_updated_with_the_storage_full_download },
 		{ "account switched", test_account_switched },
 		{ "cloud data deleted", test_cloud_data_deleted },
 		{ "questions are asked until answered", test_questions_are_asked_until_answered },
