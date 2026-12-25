@@ -204,6 +204,21 @@ def test_an_upload_that_stops_can_be_sent_again(server):
     assert server.state() == EXTRACTING and (server.folder / "upload.iso").stat().st_size == IMAGE
 
 
+def test_a_disk_without_room_is_refused(probe, tmp_path):
+    """before any of the image is taken, with the room it needs and has"""
+    disk, mount = tmp_path / "disk.dmg", tmp_path / "disk"
+    subprocess.run(["hdiutil", "create", "-quiet", "-size", "64m", "-fs", "APFS", "-volname", "tv-upload", disk], check=True)
+    subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", mount, disk], check=True)
+    try:
+        server = Server(probe, mount)
+        status, message = server.upload(server.ask("code"))
+        assert status == 507 and re.fullmatch(r"The Apple TV needs 3\.2 GB free for this import and has 0\.[01]\.", message)
+        assert not (mount / "upload.iso").exists() and server.state() == WAITING
+        server.close()
+    finally:
+        subprocess.run(["hdiutil", "detach", "-quiet", "-force", mount], check=False)
+
+
 @pytest.mark.parametrize("name", [
     "\u5730" * 83 + ".map",          # 253 bytes, a legal file name
     "\U0001f600" * 62 + "x.map",

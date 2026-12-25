@@ -623,9 +623,7 @@ static void picture_from_executable(struct run *run, const struct entry *executa
     if (run->consume) xiso_free_range(run->image.fd, at, at + executable->size);
 }
 
-/* the bytes that can be written to the folder's disk, or UINT64_MAX when that is not known. Where the system clears
-   purgeable files to make room, they count */
-static uint64_t free_bytes(const char *folder) {
+uint64_t xiso_free_space(const char *folder) {
     struct statfs info;
     uint64_t available;
     if (statfs(folder, &info)) return UINT64_MAX;
@@ -719,7 +717,7 @@ static int extract(const char *image_path, const char *destination, xiso_progres
     qsort(kept_movies, movie_count, sizeof(*kept_movies), compare_places);
     if (copy_count > IMPORT_LIMITS_FILES) {fail(error, error_size, "The disc image has too many files."); goto done;}
     if (!files_allowed(&run, copies, copy_count, NULL, 0)) {directory_failure(DIR_DAMAGED, error, error_size); goto done;}
-    available = free_bytes(destination);
+    available = xiso_free_space(destination);
     if (room_needed(&run, copies, copy_count) > available) {
         fail(error, error_size, "Could not create the import folder. Check available storage.");
         goto done;

@@ -49,6 +49,10 @@ int xiso_plan(const char *image_path, uint64_t received, uint64_t total, struct 
 int xiso_extract_maps_consuming(const char *image_path, const char *destination,
     xiso_progress_proc progress, void *context, char *error, size_t error_size);
 
+/* The bytes an import can write to the folder's disk, or UINT64_MAX when that is not known. Files the system would clear
+   to make room count, except on tvOS, which does not say how many there are. */
+uint64_t xiso_free_space(const char *folder);
+
 /* Frees the file's storage from start to end (the whole file-system blocks
    inside it); returns 0 if it could not. */
 int xiso_free_range(int fd, uint64_t start, uint64_t end);

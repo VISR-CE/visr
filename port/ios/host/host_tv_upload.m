@@ -319,16 +319,15 @@ static void start_upload(HaloUploadRequest *request,NSArray<NSString *> *lines,N
     NSString *expect=header_value(lines,@"Expect");
     unsigned long long size=length.longLongValue>0?(unsigned long long)length.longLongValue:0;
     pthread_mutex_lock(&status_lock);enum import_state state=status.state;pthread_mutex_unlock(&status_lock);
-    NSNumber *available=nil;
-    [[NSURL fileURLWithPath:upload_path.stringByDeletingLastPathComponent] getResourceValue:&available forKey:NSURLVolumeAvailableCapacityKey error:nil];
+    uint64_t available=xiso_free_space(upload_path.stringByDeletingLastPathComponent.fileSystemRepresentation);
     /* (before the code, so that nobody guesses, or changes the code on the TV, while the player's image arrives) */
     if(state!=import_waiting && state!=import_failed) {respond_text(connection,409,@"The Apple TV is already importing a disc image.");return;}
     if(!code_accepted(connection,code))return;
     if(size<IMAGE_MINIMUM || size>IMAGE_MAXIMUM) {respond_text(connection,413,@"That file isn't the size of an Xbox disc image.");return;}
-    if(available && available.unsignedLongLongValue<IMPORT_FREE) {
-        host_logf(HOST_LOG_ERROR,"upload refused: %llu MB free, %llu needed",available.unsignedLongLongValue>>20,IMPORT_FREE>>20);
+    if(available<IMPORT_FREE) {
+        host_logf(HOST_LOG_ERROR,"upload refused: %llu MB free, %llu needed",available>>20,IMPORT_FREE>>20);
         respond_text(connection,507,[NSString stringWithFormat:@"The Apple TV needs %.1f GB free for this import and has %.1f.",
-            IMPORT_FREE/1e9,available.unsignedLongLongValue/1e9]);return;
+            IMPORT_FREE/1e9,available/1e9]);return;
     }
     request.fd=open(upload_path.fileSystemRepresentation,O_RDWR|O_CREAT|O_TRUNC,0600);
     /* (the image's full length from the start: what the plan leaves out stays a hole) */
@@ -337,7 +336,7 @@ static void start_upload(HaloUploadRequest *request,NSArray<NSString *> *lines,N
         respond_text(connection,507,@"Could not store the disc image on the Apple TV.");return;
     }
     plan_count=0;plan_tried=0;
-    host_logf(HOST_LOG_INFO,"upload: %llu MB free on the Apple TV",available.unsignedLongLongValue>>20);
+    host_logf(HOST_LOG_INFO,"upload: %llu MB free on the Apple TV",available>>20);
     request.length=size;request.received=0;request.heard=uptime();
     host_logf(HOST_LOG_INFO,"upload started: %llu bytes",size);
     host_tv_status_set(import_receiving,0,size,@"Receiving the disc image…");
