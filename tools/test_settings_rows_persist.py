@@ -149,7 +149,13 @@ static void player_ui_begin_editing_profile(long index)
     edit_index = index == unreadable ? NONE : index;
     edit_copy.progress = disk_progress[index];
 }
-static long player_ui_get_active_player_profile_index(short local_player) { return player_one; }
+/* fakes: the players here and their profiles (NONE: none chosen), who opened SETTINGS, and where the game is */
+#define MAXIMUM_LOCAL_PLAYERS 4
+static long player_profiles[MAXIMUM_LOCAL_PLAYERS] = { 2, NONE, NONE, NONE };
+static short settings_player, player_spawn_count = 1;
+static int at_main_menu;
+static boolean main_menu_is_active(void) { return (boolean)at_main_menu; }
+static long player_ui_get_active_player_profile_index(short local_player) { return player_profiles[local_player]; }
 static boolean campaign_profile(short controller, struct player_profile *profile) { return (boolean)have_profile; }
 /* fake: counts the refusals logged */
 void platform_log(const char *format, ...) { logs++; }
@@ -195,6 +201,38 @@ int main(void)
     have_profile = 1;
     CHECK(menu_settings_screen_opened(0, "pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen"));
     CHECK(prompts == 1 && edit_index == player_one);
+    /* several players here: SETTINGS edits the profile of the player who opened it, never player 1's for another */
+    {
+        short player;
+
+        player_spawn_count = 4;
+        for (player = 1; player < MAXIMUM_LOCAL_PLAYERS; player++)
+        {
+            player_profiles[player] = 3 + player; settings_player = player;
+            CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == 3 + player);
+            /* a settings screen opened next keeps it */
+            CHECK(menu_settings_screen_opened(0, "pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen"));
+            CHECK(edit_index == 3 + player);
+        }
+        /* player 1 opening it afterward gets player 1's, not the one left from the last player (even unsaved) */
+        settings_player = 0; dirty = 1;
+        CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one);
+        /* a profile left being edited by another player is not kept for the player who opens a screen now */
+        edit_index = player_one; dirty = 0; settings_player = 2;
+        CHECK(menu_settings_screen_opened(0, "pc\\xbox\\settings\\gamepad_setup\\gamepad_setup_screen"));
+        CHECK(edit_index == 5);
+        /* a player with no profile, one player here, and the main menu: player 1's, as before */
+        player_profiles[2] = NONE;
+        CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one);
+        player_profiles[2] = 5; player_spawn_count = 1;
+        CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one);
+        player_spawn_count = 4; at_main_menu = 1;
+        CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one);
+        at_main_menu = 0;
+        /* the opening player's file cannot be read: player 1's, logged */
+        unreadable = 5; logs = 0;
+        CHECK(pc_menu_profile_edit_begin(FALSE) && edit_index == player_one && logs == 1);
+    }
     return 0;
 }
 """
@@ -203,7 +241,8 @@ int main(void)
 def opened_probe(tmp_path, name='opened'):
     if not cc.available():
         pytest.skip('A C compiler is required for the settings screen probe')
-    functions = '\n'.join((source.function(MENU, 'pc_menu_profile_edit_begin'),
+    functions = '\n'.join((source.function(MENU, 'settings_player_profile'),
+                           source.function(MENU, 'pc_menu_profile_edit_begin'),
                            *(source.function(TAGS, f) for f in ('menu_screen_is_settings', 'menu_settings_screen_opened'))))
     probe, binary = tmp_path / f'{name}.c', tmp_path / name
     probe.write_text(OPENED_PROBE.replace('/* PREFIX */', source.macro(TAGS, 'PC_MENU_TAG_PREFIX'))
@@ -226,7 +265,14 @@ def test_settings_screen_negative_controls_fail(tmp_path):
     for before, after in (('player_ui_begin_editing_profile(index);\n\t\tif (player_ui_get_edit_player_profile())',
                            'if (player_ui_get_edit_player_profile())'),
                           ('if (keep_picked && ', 'if (0 && '),
-                          ('if (player_ui_get_edit_player_profile())\n\t\t\treturn TRUE;', 'return TRUE;')):
+                          ('if (player_ui_get_edit_player_profile())\n\t\t\treturn TRUE;', 'return TRUE;'),
+                          # the opening player's profile: never asked, asked for player 1 only, or a stale one kept
+                          ('long players = settings_player_profile();', 'long players = NONE;'),
+                          ('return player_ui_get_active_player_profile_index(settings_player);',
+                           'return player_ui_get_active_player_profile_index(0);'),
+                          (' && (players == NONE || players == index))', ')'),
+                          ('main_menu_is_active() ||\n\t\tplayer_spawn_count < 2)', 'main_menu_is_active())'),
+                          ('if (player_ui_get_edit_profile_index() == players)\n\t\t\treturn TRUE;', 'return TRUE;')):
         with source.mutating(MENU, before, after):
             result = run_opened(tmp_path, 'mutant')
         assert result.returncode == 1 and 'FAIL' in result.stdout, (before, result.stdout + result.stderr)

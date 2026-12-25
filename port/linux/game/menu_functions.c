@@ -624,6 +624,22 @@ static void server_browser_initialize(struct widget_instance *screen)
 	}
 }
 
+/* the local player whose SETTINGS is open: the one whose screen ran "profile set edit begin" (a pause menu belongs to
+the player who paused, ui_widget.c loads it for that player). Player 1 at the main menu and wherever nothing says. */
+static short settings_player;
+
+/* the profile the settings edit when it is not player 1's: in a game with several players on this device (split
+screen, the two displays of a folding phone), the active profile of the player who opened SETTINGS. NONE at the main
+menu, in a game of one player here, for player 1 and for a player with no profile: those take player 1's, as the
+campaign has it. */
+static long settings_player_profile(void)
+{
+	if (settings_player <= 0 || settings_player >= MAXIMUM_LOCAL_PLAYERS || main_menu_is_active() ||
+		player_spawn_count < 2)
+		return NONE;
+	return player_ui_get_active_player_profile_index(settings_player);
+}
+
 /* begins editing a profile for the settings, the one way they get one: "profile set edit begin" (the main menu's and
 the pause menu's SETTINGS), each settings screen as it opens (menu_tags.c's menu_settings_screen_opened: the main
 menu's SETTINGS opens the hub in the profile picker's place, and BACK from the hub's PROFILES picker reopens it,
@@ -631,14 +647,16 @@ neither through "profile set edit begin"), a new profile's settings and the debu
 profile already being edited stays the one edited (the PROFILES picker's choice), read again from its file: the
 copy is the whole profile, campaign progress too, and a copy kept while a level finished would write the older
 progress back with the next change. A copy with changes not yet saved is kept as it is. Otherwise, and when the
-kept profile's file cannot be read again, player 1's profile (as the campaign has it) begins. FALSE when there is
-none. */
+kept profile's file cannot be read again, the opening player's profile begins (settings_player_profile), else
+player 1's (as the campaign has it). FALSE when there is none. */
 boolean pc_menu_profile_edit_begin(boolean keep_picked)
 {
 	struct player_profile profile;
 	long index = player_ui_get_edit_profile_index();
+	long players = settings_player_profile();
 
-	if (keep_picked && player_ui_get_edit_player_profile() && index != NONE)
+	/* (in a game of several players here, a profile kept is the opening player's own or none) */
+	if (keep_picked && player_ui_get_edit_player_profile() && index != NONE && (players == NONE || players == index))
 	{
 		if (player_ui_edit_profile_is_dirty())
 			return TRUE;
@@ -646,6 +664,13 @@ boolean pc_menu_profile_edit_begin(boolean keep_picked)
 		if (player_ui_get_edit_player_profile())
 			return TRUE;
 		platform_log("menus: the profile being edited could not be read again; editing player 1's");
+	}
+	if (players != NONE)
+	{
+		player_ui_begin_editing_profile(players);
+		if (player_ui_get_edit_profile_index() == players)
+			return TRUE;
+		platform_log("menus: the opening player's profile could not be read; editing player 1's");
 	}
 	if (!campaign_profile(0, &profile))
 		return FALSE;
@@ -679,6 +704,7 @@ and only fails. */
 static boolean profile_edit_begin(struct widget_instance *widget, struct event_record *event,
 	boolean *widget_deleted)
 {
+	settings_player = widget ? controller_of(widget) : 0;
 	if (pc_menu_profile_edit_begin(FALSE))
 		return TRUE;
 	/* (a press: the profile is made on its controller) */
