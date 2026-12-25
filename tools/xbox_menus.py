@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import argparse
 import about_data
+import code_text
 import menu_back
 import menu_titles
 from copy import deepcopy
@@ -3367,6 +3368,8 @@ def build(assets=MENUS):
     disc_text = ET.SubElement(shared, 'strings', name='xbox/strings/disc_text')
     for text in DISC_TEXT:
         ET.SubElement(disc_text, 'string', text=text)
+    # Text that code shows (tools/code_text.py): here it gets catalog IDs and a translation like any menu text.
+    shared.append(code_text.strings())
     for kind in ('profile', 'gametype', 'join_big'):
         base = 'xbox/error/confirm_' + (kind if kind == 'join_big' else 'delete_' + kind)
         panel = shared.find(f"widget[@name='{base}']")

@@ -884,6 +884,30 @@ static void text_set(struct widget_instance *text_box, wchar_t const *text)
 	text_set_length(text_box, text, ROW_TEXT_LENGTH);
 }
 
+/* the string catalog's string for an entry of tools/code_text.py; NULL where the menus are not built or do not hold it */
+static wchar_t const *code_text_string(int entry)
+{
+	long tag_index = entry >= 0 ? tag_loaded('ustr', HALO_CODE_TEXT_LIST) : NONE;
+
+	return tag_index != NONE && entry < unicode_string_list_definition_get(tag_index)->strings.count ?
+		unicode_string_list_get_string(tag_index, (short)entry) : NULL;
+}
+
+/* a line that code shows (tools/code_text.py): the catalog's string for this English, so a translation reaches it; the
+English itself where there is none, or for text that is not the catalog's */
+static void code_text_show(char const *english, wchar_t *text, short size)
+{
+	wchar_t const *string = code_text_string(halo_code_text_find(english));
+
+	if (string)
+	{
+		ustrncpy(text, string, size - 1);
+		text[size - 1] = 0;
+	}
+	else
+		usnprintf(text, size - 1, L"%hs", english);
+}
+
 /* one of our string lists' strings, on one line (its line breaks spaces) */
 static void string_get(char const *list, short index, wchar_t *text)
 {
@@ -6419,7 +6443,7 @@ static void browser_join_block_text(struct p2p_listing const *game, short block,
 	switch (block)
 	{
 	case _browser_join_kind:
-		usnprintf(text, size - 1, L"%hs", halo_network_kind_reason(game->kind));
+		code_text_show(halo_network_kind_reason(game->kind), text, size);
 		break;
 	case _browser_join_version:
 		usnprintf(text, size - 1, L"Not compatible with this network version.");
@@ -7454,9 +7478,9 @@ static enum halo_direct_link_step direct_link_step(wchar_t *text, short size, st
 			char const *reason = halo_network_kind_reason(advertised_kind(game));
 
 			if (network_game_client_advertised_game_needs_enemy_vehicle_entry(global_network_game_client_get(), game))
-				usnprintf(text, size - 1, L"%hs", HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL);
+				code_text_show(HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL, text, size);
 			else if (reason)
-				usnprintf(text, size - 1, L"%hs", reason);
+				code_text_show(reason, text, size);
 			else
 				usnprintf(text, size - 1, NETWORK_VERSION_INCOMPATIBLE_FORMAT,
 					network_game_client_advertised_game_version(global_network_game_client_get(), game));

@@ -101,17 +101,17 @@ static inline char const *halo_network_rejection_message(unsigned code)
 	switch (code)
 	{
 	case HALO_NETWORK_REJECTION_LINK_REQUIRED:
-		return "This server requires a linked Discord account, which VISR does not support yet.";
+		return HALO_TEXT_JOIN_REFUSAL_LINK_REQUIRED;
 	case HALO_NETWORK_REJECTION_VPN_BLOCKED:
-		return "This server doesn't allow VPN connections.";
+		return HALO_TEXT_JOIN_REFUSAL_VPN_BLOCKED;
 	case HALO_NETWORK_REJECTION_LINK_INVALID:
-		return "This server rejected your Discord link, which VISR does not support yet.";
+		return HALO_TEXT_JOIN_REFUSAL_LINK_INVALID;
 	case 13:
-		return "Too many players from your address are in this game.";
+		return HALO_TEXT_JOIN_REFUSAL_ADDRESS_LIMIT;
 	case 7:
 	case 11:
 	case 12:
-		return "The server refused your join request.";
+		return HALO_TEXT_JOIN_REFUSAL_SERVER;
 	default:
 		return NULL;
 	}

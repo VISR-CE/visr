@@ -1430,6 +1430,25 @@ destroy_halo_before_nhalo_destro_4a25ef = "Destroy Halo before \\nHalo destroys 
 you_cannot_play_nthis_level_yet = "You cannot play\\nthis level... yet!"
 you_have_a_game_in_nprogress_on__120622 = "You have a game in\\nprogress on this\\nlevel. Select to\\ncontinue your game."
 
+[xbox.multiplayer_shared.xbox_strings_code_text]
+this_game_has_an_unknown_game_kind = "This game has an unknown game kind."
+hardcore_rules_are_not_supported_by_visr = "Hardcore rules are not supported by VISR."
+swat_rules_are_not_supported_by_visr = "SWAT rules are not supported by VISR."
+infection_is_not_supported_by_visr = "Infection is not supported by VISR."
+gun_game_is_not_supported_by_visr = "Gun Game is not supported by VISR."
+this_game_uses_options_that_visr_2b950e = "This game uses options that VISR does not support."
+this_game_uses_a_gametype_that_v_f5e334 = "This game uses a gametype that VISR does not support."
+this_game_uses_an_mcc_map_which__144cb5 = "This game uses an MCC map, which VISR does not support."
+this_game_has_vehicle_riding_on__1a78b2 = "This game has vehicle riding on, which VISR does not support yet."
+needs_enemy_vehicle_entry = "Needs Enemy Vehicle Entry"
+this_game_uses_enemy_vehicle_ent_f72cfb = "This game uses Enemy Vehicle Entry, which VISR does not support yet."
+this_game_may_need_enemy_vehicle_97778c = "This game may need Enemy Vehicle Entry or a newer version."
+this_server_requires_a_linked_di_1729a2 = "This server requires a linked Discord account, which VISR does not support yet."
+this_server_doesn_t_allow_vpn_co_93802b = "This server doesn't allow VPN connections."
+this_server_rejected_your_discor_3b7167 = "This server rejected your Discord link, which VISR does not support yet."
+too_many_players_from_your_addre_447327 = "Too many players from your address are in this game."
+the_server_refused_your_join_request = "The server refused your join request."
+
 [xbox.multiplayer_shared.xbox_strings_common_button_captions]
 back = "BACK"
 ok = "OK"

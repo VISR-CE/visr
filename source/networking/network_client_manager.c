@@ -1399,7 +1399,7 @@ boolean network_game_client_game_settings_updated(
 		Older advertisements and internet listings may not expose the mode. */
 		if (!unsupported && (message_packet->variant.game_engine_index < game_engine_none ||
 			message_packet->variant.game_engine_index > last_usable_game_engine_index))
-			unsupported = "This game uses a gametype that VISR does not support.";
+			unsupported = HALO_TEXT_JOIN_REFUSAL_GAMETYPE;
 		if (unsupported)
 		{
 			network_game_client_refuse_join(unsupported);

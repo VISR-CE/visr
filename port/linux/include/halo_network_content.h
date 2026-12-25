@@ -4,6 +4,7 @@
 #define HALO_NETWORK_CONTENT_H
 
 #include "halo_port_limits.h"
+#include "halo_code_text.h"
 
 #define HALO_NETWORK_LEGACY_OPTIONS_SIZE 28
 #define HALO_NETWORK_MODE_OPTIONS_SIZE 16
@@ -19,13 +20,13 @@ struct halo_network_kind_row
 
 static inline struct halo_network_kind_row const *halo_network_kind_row_get(unsigned kind)
 {
-	static struct halo_network_kind_row const unsupported = { "UNSUPPORTED", "Unsupported", "This game has an unknown game kind." };
-	static struct halo_network_kind_row const hardcore = { "HARDCORE", "Hardcore", "Hardcore rules are not supported by VISR." };
+	static struct halo_network_kind_row const unsupported = { "UNSUPPORTED", "Unsupported", HALO_TEXT_JOIN_REFUSAL_KIND_UNKNOWN };
+	static struct halo_network_kind_row const hardcore = { "HARDCORE", "Hardcore", HALO_TEXT_JOIN_REFUSAL_HARDCORE };
 	static struct halo_network_kind_row const kinds[] = {
 		{ "", "", 0 },
-		{ "SWAT", "SWAT", "SWAT rules are not supported by VISR." },
-		{ "INFECTION", "Infection", "Infection is not supported by VISR." },
-		{ "GUN GAME", "Gun Game", "Gun Game is not supported by VISR." },
+		{ "SWAT", "SWAT", HALO_TEXT_JOIN_REFUSAL_SWAT },
+		{ "INFECTION", "Infection", HALO_TEXT_JOIN_REFUSAL_INFECTION },
+		{ "GUN GAME", "Gun Game", HALO_TEXT_JOIN_REFUSAL_GUN_GAME },
 	};
 
 	if (kind & 0x7C || kind > 0xFF) return &unsupported;
@@ -47,21 +48,22 @@ static inline void halo_network_options_defaults(unsigned char *extension)
 
 /* Why this build cannot join a game that needs Enemy Vehicle Entry, in the three places it shows: the short label for a
 listed game, the refusal of a host that advertised the join features flag, and the refusal of a host that did not (a
-code 0 "version too old" with no advertisement to read names the cause only as a possibility). */
-#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL "Needs Enemy Vehicle Entry"
-#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE "This game uses Enemy Vehicle Entry, which VISR does not support yet."
-#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MAYBE_MESSAGE "This game may need Enemy Vehicle Entry or a newer version."
+code 0 "version too old" with no advertisement to read names the cause only as a possibility). Like every reason in
+this file, the wording is the string catalog's (halo_code_text.h). */
+#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_LABEL HALO_TEXT_JOIN_REFUSAL_ENEMY_VEHICLE_ENTRY_LABEL
+#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE HALO_TEXT_JOIN_REFUSAL_ENEMY_VEHICLE_ENTRY
+#define HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MAYBE_MESSAGE HALO_TEXT_JOIN_REFUSAL_ENEMY_VEHICLE_ENTRY_MAYBE
 
 static inline char const *halo_network_options_reason(unsigned char const *extension)
 {
 	unsigned i;
 	char const *reason = halo_network_kind_reason(extension[0]);
 	if (reason) return reason;
-	if (extension[1]) return "Hardcore rules are not supported by VISR.";
+	if (extension[1]) return HALO_TEXT_JOIN_REFUSAL_HARDCORE;
 	/* Inactive Infection and Gun Game parameters are preserved, not enabled.
 	   The six trailing bytes have no established meaning; refuse nonzero data. */
 	for (i = 10; i < HALO_NETWORK_MODE_OPTIONS_SIZE; i++)
-		if (extension[i]) return "This game uses options that VISR does not support.";
+		if (extension[i]) return HALO_TEXT_JOIN_REFUSAL_OPTIONS;
 	return 0;
 }
 
@@ -85,7 +87,7 @@ static inline char const *halo_network_settings_digests_reason(unsigned char con
 {
 	unsigned i;
 	for (i = 0; i < HALO_NETWORK_SETTINGS_DIGESTS_SIZE; i++)
-		if (digests[i]) return "This game uses an MCC map, which VISR does not support.";
+		if (digests[i]) return HALO_TEXT_JOIN_REFUSAL_MCC_MAP;
 	return 0;
 }
 
@@ -99,7 +101,7 @@ static inline char const *halo_network_settings_digests_reason(unsigned char con
 static inline char const *halo_network_settings_riding_reason(unsigned char const *settings)
 {
 	if (settings[HALO_NETWORK_SETTINGS_RIDING_OFFSET] & HALO_NETWORK_SETTINGS_RIDING_MASK)
-		return "This game has vehicle riding on, which VISR does not support yet.";
+		return HALO_TEXT_JOIN_REFUSAL_RIDING;
 	return 0;
 }
 

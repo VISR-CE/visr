@@ -2755,7 +2755,10 @@ def test_browser_preview_scrim_and_text_come_from_one_set_of_numbers():
     notices = [text.replace('\\', '') for text in re.findall(r'L"([^"%]*)"', block)]
     content = (ROOT / 'port/linux/include/halo_network_content.h').read_text()
     table = content[content.index('halo_network_kind_row_get('):]
-    notices += re.findall(r'\{ "[^"]*", "[^"]*", "([^"]+)" \}', table[:table.index('\n}\n')])
+    # (a kind's reason is the string catalog's wording, tools/code_text.py: the row names its entry)
+    import code_text
+    english = dict(code_text.ENTRIES)
+    notices += [english[name] for name in re.findall(r'\{ "[^"]*", "[^"]*", HALO_TEXT_(\w+) \}', table[:table.index('\n}\n')])]
     assert len(notices) >= 8, notices
     reasons = [text for text in notices]
     for text in reasons:

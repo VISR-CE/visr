@@ -1197,6 +1197,25 @@
 		<string text="Pit up to four people against\neach other on one screen." id="xbox.multiplayer_shared.xbox_strings_disc_text.pit_up_to_four_people_against_ne_23b036" />
 		<string text="Connect up to four devices\nfor a total of up to\nsixteen players." id="xbox.multiplayer_shared.xbox_strings_disc_text.connect_up_to_four_devices_nfor__12594c" />
 	</strings>
+	<strings name="xbox/strings/code_text">
+		<string text="This game has an unknown game kind." id="xbox.multiplayer_shared.xbox_strings_code_text.this_game_has_an_unknown_game_kind" />
+		<string text="Hardcore rules are not supported by VISR." id="xbox.multiplayer_shared.xbox_strings_code_text.hardcore_rules_are_not_supported_by_visr" />
+		<string text="SWAT rules are not supported by VISR." id="xbox.multiplayer_shared.xbox_strings_code_text.swat_rules_are_not_supported_by_visr" />
+		<string text="Infection is not supported by VISR." id="xbox.multiplayer_shared.xbox_strings_code_text.infection_is_not_supported_by_visr" />
+		<string text="Gun Game is not supported by VISR." id="xbox.multiplayer_shared.xbox_strings_code_text.gun_game_is_not_supported_by_visr" />
+		<string text="This game uses options that VISR does not support." id="xbox.multiplayer_shared.xbox_strings_code_text.this_game_uses_options_that_visr_2b950e" />
+		<string text="This game uses a gametype that VISR does not support." id="xbox.multiplayer_shared.xbox_strings_code_text.this_game_uses_a_gametype_that_v_f5e334" />
+		<string text="This game uses an MCC map, which VISR does not support." id="xbox.multiplayer_shared.xbox_strings_code_text.this_game_uses_an_mcc_map_which__144cb5" />
+		<string text="This game has vehicle riding on, which VISR does not support yet." id="xbox.multiplayer_shared.xbox_strings_code_text.this_game_has_vehicle_riding_on__1a78b2" />
+		<string text="Needs Enemy Vehicle Entry" id="xbox.multiplayer_shared.xbox_strings_code_text.needs_enemy_vehicle_entry" />
+		<string text="This game uses Enemy Vehicle Entry, which VISR does not support yet." id="xbox.multiplayer_shared.xbox_strings_code_text.this_game_uses_enemy_vehicle_ent_f72cfb" />
+		<string text="This game may need Enemy Vehicle Entry or a newer version." id="xbox.multiplayer_shared.xbox_strings_code_text.this_game_may_need_enemy_vehicle_97778c" />
+		<string text="This server requires a linked Discord account, which VISR does not support yet." id="xbox.multiplayer_shared.xbox_strings_code_text.this_server_requires_a_linked_di_1729a2" />
+		<string text="This server doesn't allow VPN connections." id="xbox.multiplayer_shared.xbox_strings_code_text.this_server_doesn_t_allow_vpn_co_93802b" />
+		<string text="This server rejected your Discord link, which VISR does not support yet." id="xbox.multiplayer_shared.xbox_strings_code_text.this_server_rejected_your_discor_3b7167" />
+		<string text="Too many players from your address are in this game." id="xbox.multiplayer_shared.xbox_strings_code_text.too_many_players_from_your_addre_447327" />
+		<string text="The server refused your join request." id="xbox.multiplayer_shared.xbox_strings_code_text.the_server_refused_your_join_request" />
+	</strings>
 	<widget name="xbox/error/confirm_delete_profile/legend/b_butn" type="container" width="112" height="53">
 		<data input="port dialog legend update" />
 		<child widget="xbox/error/confirm_delete_profile/legend/b_butn/touch_background" x="2" y="14" />

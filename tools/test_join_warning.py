@@ -21,6 +21,7 @@ def test_join_warning(tmp_path):
         'static boolean browser_client_join_under_way(void)',
         'static boolean browser_join_under_way(void)',
         'static short browser_join_block(',
+        'static void code_text_show(',
         'static void browser_join_block_text(',
         'static boolean browser_listing_blocked(struct p2p_listing const *game)\n{',
         'static long player_capacity(void)',
@@ -48,6 +49,9 @@ def test_join_warning(tmp_path):
 #include "halo_network_content.h"
 #define ROW_TEXT_LENGTH 128
 #define usnprintf(...) swprintf(__VA_ARGS__)
+#define ustrncpy wcsncpy
+/* fake: the menus are not built in this probe, so the English shows */
+static wchar_t const *code_text_string(int entry) { (void)entry; return NULL; }
 static int halo_network_joinable(int version) { return version <= 0 || version == 38; }
 static wchar_t last_error[256];
 static void display_error_text_deferred(wchar_t const *text, short player) { (void)player; wcsncpy(last_error, text, 255); }

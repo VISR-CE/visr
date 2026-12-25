@@ -24,6 +24,7 @@ def test_browser_layout_c_filters_counts_and_target(tmp_path):
         "static void browser_listing_type_text(",
         "static boolean browser_listing_cooperative(",
         "static short browser_join_block(",
+        "static void code_text_show(",
         "static void browser_join_block_text(",
         "static boolean browser_listing_can_join(",
         "static boolean browser_listing_other_filters(",
@@ -70,6 +71,12 @@ static int usnprintf(wchar_t *out, size_t size, wchar_t const *format, ...)
     fixed[n] = 0;
     va_start(arguments, format); result = vswprintf(out, size, fixed, arguments); va_end(arguments);
     return result;
+}
+/* fake: the string catalog's list as the probe sets it up (none: the menus are not built, so the English shows) */
+static wchar_t const *catalog_words[HALO_CODE_TEXT_COUNT];
+static wchar_t const *code_text_string(int entry)
+{
+    return entry >= 0 && entry < HALO_CODE_TEXT_COUNT ? catalog_words[entry] : NULL;
 }
 static wchar_t const *const engine_names[] = { L"", L"CTF", L"SLAYER", L"ODDBALL", L"KING OF THE HILL", L"RACE" };
 enum { _browser_sort_players, _browser_sort_name, _browser_sort_map, _browser_sort_game };
@@ -183,6 +190,12 @@ int main(void)
         g=listing(2,4); g.network_version=HALO_PORT_NETWORK_VERSION; g.kind=3;
         assert(browser_join_block(&g)==_browser_join_kind);
         browser_join_block_text(&g,_browser_join_kind,words,128); assert(!wcscmp(words,L"Gun Game is not supported by VISR."));
+        /* the reason is the string catalog's string where the menus hold one (a translation), cut to the box */
+        catalog_words[HALO_CODE_TEXT_JOIN_REFUSAL_GUN_GAME]=L"[Gun Game: translated]";
+        browser_join_block_text(&g,_browser_join_kind,words,128); assert(!wcscmp(words,L"[Gun Game: translated]"));
+        browser_join_block_text(&g,_browser_join_kind,words,8); assert(!wcscmp(words,L"[Gun Ga"));
+        g.kind=1; browser_join_block_text(&g,_browser_join_kind,words,128); assert(wcsstr(words,L"not supported by VISR"));
+        catalog_words[HALO_CODE_TEXT_JOIN_REFUSAL_GUN_GAME]=NULL; g.kind=3;
         for (unsigned k=1;k<=3;k++) {
             g.kind=k; assert(browser_join_block(&g)==_browser_join_kind);
             browser_join_block_text(&g,_browser_join_kind,words,128); assert(wcsstr(words,L"not supported by VISR"));
@@ -459,6 +472,7 @@ def test_detail_panel_pills_and_connect_line_follow_the_chosen_game(tmp_path):
         "static boolean browser_client_join_under_way(void)",
         "static boolean browser_join_under_way(void)",
         "static short browser_join_block(",
+        "static void code_text_show(",
         "static void browser_join_block_text(",
         "static wchar_t const *game_type_name(",
         "static void game_kind_type_text(",
@@ -523,6 +537,9 @@ enum { _client_state_searching, _client_state_joining };
 static short client_state = _client_state_searching;
 static void *global_network_game_client_get(void) { return &lobby_browser; }
 static short network_game_client_get_state(void *c, short *d) { (void)c; (void)d; return client_state; }
+#define ustrncpy wcsncpy
+/* fake: the menus are not built in this probe, so the English shows */
+static wchar_t const *code_text_string(int entry) { (void)entry; return NULL; }
 /* the engine's formatter: %s is a wide string (the host's swprintf takes %ls for that) */
 static int usnprintf(wchar_t *out, size_t size, wchar_t const *format, ...)
 {
