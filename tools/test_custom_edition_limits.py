@@ -36,10 +36,11 @@ SOUND_PRELUDE = r'''
 #define NONE (-1)
 #define TRUE 1
 typedef unsigned char byte;
+typedef int boolean;
 ''' + LIMIT_MACRO + "\n" + probe_source.macro(SOUNDS, "DECODED_GROWTH") + "\n" \
     + probe_source.macro(SOUNDS, "DECODED_MAXIMUM_BYTES") + r'''
 static struct { byte *decoded; unsigned long decoded_bytes, decoded_capacity, decoded_limit;
-    int decoded_full; } custom_edition_sounds_globals;
+    int decoded_short; } custom_edition_sounds_globals;
 static unsigned long largest_request;
 /* the game's realloc: a request of the limit or more gives NULL, and nothing is allocated for the others */
 static void *fake_realloc(void *pointer, unsigned long size) {
@@ -134,14 +135,24 @@ static void sounds_make(short compression, long size) {
     memset(&custom_edition_sounds_globals, 0, sizeof(custom_edition_sounds_globals));
 }
 int main(void) {
-    /* 64 KiB of 16-bit samples become 18,432 bytes of Xbox ADPCM: 56 permutations fit in 1 MiB, and the one that does
-       not is the last that is read */
+    int index;
+    /* 64 KiB of 16-bit samples become 18,432 bytes of Xbox ADPCM: 56 permutations fit in 1 MiB, and only the first that
+       does not is decoded to find out: the others say so by their size */
     sounds_make(SOUND_COMPRESSION_NONE, 0x10000);
     assert(custom_edition_sounds_decode(NULL, 0, 0, 0x100000));
     assert(custom_edition_sounds_globals.decoded_bytes == 56 * 18432);
     printf("room for 56: %ld read\n", reads);
     assert(reads == 57);
     assert(sounds[0].pitch_ranges.count == 0 && sounds[1].pitch_ranges.count == 0);
+
+    /* a sound that does not fit takes no other with it: a smaller one after it plays in the room left */
+    sounds_make(SOUND_COMPRESSION_NONE, 0x10000);
+    ranges[1].permutations.count = 400;
+    for (index = 0; index < 400; index++)
+        permutations[1][index].samples.size = 0x80;
+    assert(custom_edition_sounds_decode(NULL, 0, 0, 0x100000));
+    assert(sounds[0].pitch_ranges.count == 0 && sounds[1].pitch_ranges.count == 1);
+    assert(reads == 57 + 400 && custom_edition_sounds_globals.decoded_bytes == 56 * 18432 + 400 * 36);
 
     /* as many as there is room for all play */
     sounds_make(SOUND_COMPRESSION_NONE, 0x80);
@@ -210,7 +221,7 @@ def build_and_run(code, tmp_path, name, **options):
 
 
 def test_decoded_sound_buffer_stays_under_the_allocators_limit(tmp_path):
-    code = SOUND_PRELUDE + probe_source.function(SOUNDS, "decoded_reserve") + SOUND_TESTS
+    code = SOUND_PRELUDE + probe_source.function(SOUNDS, "decoded_fits") + probe_source.function(SOUNDS, "decoded_reserve") + SOUND_TESTS
     build_and_run(code, tmp_path, "decoded", sanitize=True)
 
 

@@ -77,8 +77,7 @@ uncompressed samples they hold, and no stream has more than two channels). */
 it, and the resampler scales by it) */
 #define MAXIMUM_SAMPLE_RATE 192000
 /* The most decoding done for one map, in samples decoded and bytes read:
-permutations may name the same samples, any number of times. A map's sounds
-normally end at the room for them (decoded_reserve) well before this: the most
+permutations may name the same samples, any number of times. The most
 measured, a campaign level converted for Custom Edition with 5,009
 permutations to decode, is 294 million in half that room, and the multiplayer
 maps take 4 million. */
@@ -110,10 +109,11 @@ static struct
 	unsigned long decoded_capacity;
 	/* the most the region of the combined offset space for them holds */
 	unsigned long decoded_limit;
-	/* the decoding done (of MAXIMUM_DECODE_WORK), and whether a permutation
-	did not fit in the buffer: after either no more are decoded */
+	/* the decoding done (of MAXIMUM_DECODE_WORK: then no more are decoded),
+	and whether a permutation did not fit in the buffer: from then on one
+	that says it is too long for what is left is not decoded to find out */
 	unsigned long decode_work;
-	boolean decoded_full;
+	boolean decoded_short;
 } custom_edition_sounds_globals;
 
 /* ---------- private code */
@@ -507,6 +507,16 @@ static boolean frames_conform(
 	return samples != NULL;
 }
 
+/* whether `bytes` more fit in the decoded buffer */
+static boolean decoded_fits(
+	unsigned long bytes)
+{
+	unsigned long needed = custom_edition_sounds_globals.decoded_bytes + bytes;
+
+	/* (two caps: the region of the combined offset space they decode into, and the allocator's) */
+	return needed >= bytes && needed <= custom_edition_sounds_globals.decoded_limit && needed <= DECODED_MAXIMUM_BYTES;
+}
+
 /* Room for `bytes` more in the decoded buffer: its offset, or NONE when the
 memory or the region for them runs out. */
 static long decoded_reserve(
@@ -514,10 +524,9 @@ static long decoded_reserve(
 {
 	unsigned long needed = custom_edition_sounds_globals.decoded_bytes + bytes;
 
-	/* (two caps: the region of the combined offset space they decode into, and the allocator's) */
-	if (needed < bytes || needed > custom_edition_sounds_globals.decoded_limit || needed > DECODED_MAXIMUM_BYTES)
+	if (!decoded_fits(bytes))
 	{
-		custom_edition_sounds_globals.decoded_full = TRUE;
+		custom_edition_sounds_globals.decoded_short = TRUE;
 		return NONE;
 	}
 	if (needed > custom_edition_sounds_globals.decoded_capacity)
@@ -559,8 +568,7 @@ static boolean permutation_needs_conversion(
 static boolean decode_work_left(
 	void)
 {
-	return !custom_edition_sounds_globals.decoded_full &&
-		custom_edition_sounds_globals.decode_work < MAXIMUM_DECODE_WORK;
+	return custom_edition_sounds_globals.decode_work < MAXIMUM_DECODE_WORK;
 }
 
 static void decode_work_charge(
@@ -571,6 +579,71 @@ static void decode_work_charge(
 	custom_edition_sounds_globals.decode_work += MIN(amount, left);
 
 	return;
+}
+
+/* The frames `data` says it holds and their rate, read without decoding
+them; 0 when it does not say. `data` may be NULL for the compressions whose
+size alone says it. */
+static double samples_declared_frames(
+	byte const *data,
+	long data_bytes,
+	short compression,
+	long channels,
+	long *rate)
+{
+	double frames = 0.0;
+
+	switch (compression)
+	{
+	case SOUND_COMPRESSION_OGG_VORBIS:
+		if (data)
+		{
+			int error = 0;
+			stb_vorbis *vorbis = stb_vorbis_open_memory(data, (int)data_bytes, &error, NULL);
+
+			if (vorbis)
+			{
+				*rate = (long)stb_vorbis_get_info(vorbis).sample_rate;
+				frames = (double)stb_vorbis_stream_length_in_samples(vorbis);
+				stb_vorbis_close(vorbis);
+			}
+		}
+		break;
+	case SOUND_COMPRESSION_NONE:
+		frames = (double)(data_bytes / (2 * channels));
+		break;
+	case SOUND_COMPRESSION_XBOX_ADPCM:
+		frames = (double)(data_bytes / (ADPCM_BLOCK_BYTES * channels)) * ADPCM_BLOCK_SAMPLES;
+		break;
+	}
+
+	return frames;
+}
+
+/* whether a permutation says it is too long for the room left. Asked only
+once one has not fitted, so a map whose sounds all fit does not pay for it. */
+static boolean samples_known_not_to_fit(
+	byte const *data,
+	long data_bytes,
+	short compression,
+	long channels,
+	long rate,
+	long playable)
+{
+	double frames;
+
+	if (!custom_edition_sounds_globals.decoded_short)
+	{
+		return FALSE;
+	}
+	frames = samples_declared_frames(data, data_bytes, compression, channels, &rate);
+	if (frames <= 0.0 || rate <= 0)
+	{
+		return FALSE;
+	}
+	frames = frames * playable / rate;
+
+	return frames > (double)MAXIMUM_FRAMES || !decoded_fits(adpcm_encoded_bytes((long)frames, channels));
 }
 
 /* Makes the permutation `permutation` of `sound` an Xbox ADPCM one in the
@@ -595,14 +668,27 @@ static boolean permutation_convert(
 		return FALSE;
 	}
 	/* (the loader checked the samples lie in the file; none at all is no sound) */
-	if (permutation->samples.size <= 0 || permutation->samples.size > MAXIMUM_SAMPLES_BYTES ||
-		!(data = malloc(permutation->samples.size)))
+	if (permutation->samples.size <= 0 || permutation->samples.size > MAXIMUM_SAMPLES_BYTES)
+	{
+		return FALSE;
+	}
+	if (samples_known_not_to_fit(NULL, permutation->samples.size, permutation->compression, channels, rate,
+		playable_rate(sound)))
+	{
+		decode_work_charge(PERMUTATION_DECODE_WORK);
+		return FALSE;
+	}
+	if (!(data = malloc(permutation->samples.size)))
 	{
 		return FALSE;
 	}
 	custom_edition_cache_read(NONE, permutation->samples.file_offset, permutation->samples.size, data);
-	decoded = samples_decode(data, permutation->samples.size, permutation->compression, FALSE,
-		channels, rate, &frames);
+	if (!samples_known_not_to_fit(data, permutation->samples.size, permutation->compression, channels, rate,
+		playable_rate(sound)))
+	{
+		decoded = samples_decode(data, permutation->samples.size, permutation->compression, FALSE,
+			channels, rate, &frames);
+	}
 	free(data);
 	/* (the frames count when the stream failed after them too) */
 	work = PERMUTATION_DECODE_WORK + (unsigned long)permutation->samples.size +

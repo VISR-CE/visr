@@ -565,7 +565,7 @@ every layout used was then checked against the sample maps.
   `port/third_party/stb_vorbis`) and encoded again as
   Xbox ADPCM in memory (`port/linux/game/custom_edition_sounds.c`); one that
   cannot be decoded is silenced, and still logs when played. A map gets
-  255 MB of them; once one does not fit, the rest are silenced undecoded.
+  255 MB of them; one that does not fit is silenced, and the others play.
 - **A map whose tags share most of their data** is refused: the walks before
   the validator, which allows no sharing, visit at most 67 million block
   elements and vertices (`CUSTOM_EDITION_MAXIMUM_WORK`). A map that shares
