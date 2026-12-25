@@ -122,6 +122,7 @@
 - **multiplayer**: start King of the Hill on a map without hill 0 or without any hill — `king_engine_initialize_for_new_map` halted the game at load when the map (a Custom Edition map made for other game types) had no hill flags numbered 0, or its first hill had no area; it now starts on the first of the map's hills that has one, and with none the game runs with no hill: nothing is drawn, there is no waypoint and nobody scores
 - **multiplayer**: start Oddball on a map without a ball spawn — the ball goes to the first starting location, as intended since the earlier fix, but an assertion before that position was returned still halted the game at load on such a map (a Custom Edition map made for other game types)
 - **multiplayer**: run a Rally race on a map with fewer than two track flags — `new_rally_flag` halted the game at load on a map with no track flags and at the first flag touched on a map with one (a Custom Edition map made for other game types); the rally now has no flag to touch when there is no other flag to go to, and the game runs to its time limit
+- **items**: let a map's weapon or equipment on the ground have any scale — a Custom Edition map with an item scaled below 0.5 or above 3 halted the game in its first tick (`game_engine_update_weapons`)
 
 ### build
 

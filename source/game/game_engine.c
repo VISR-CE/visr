@@ -7762,11 +7762,9 @@ static void game_engine_update_weapons(
 					? definition->item.scale
 					: 1.f;
 
-			match_assert(
-				"c:\\halo\\SOURCE\\game\\game_engine.c",
-				0x83E,
-				(item->object.scale >= 0.5f) &&
-					(item->object.scale <= 3.f));
+			/* port: a map's item may have any scale (a Custom Edition map's
+			tiny or giant weapon): the original asserted 0.5 to 3 here, which
+			the retail game carried on past with the item's scale as it is */
 		}
 
 		/*
