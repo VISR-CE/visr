@@ -1303,6 +1303,15 @@ boolean dangerous_effects_near_player(
 		struct effect_definition *definition =
 			effect_definition_get(effect->definition_index);
 
+		/* port: an effect whose object is gone is no danger. The object is
+		deleted at the end of objects_update and the effect goes at its next
+		update, and this is asked in between (game_safe_to_save), where the
+		object's node matrix halted. */
+		if (effect->object_index != NONE && !object_try_and_get(effect->object_index))
+		{
+			continue;
+		}
+
 		if (!TEST_FLAG(effect->header.flags, _effect_stopped_bit) &&
 			definition->runtime_danger_radius != 0.0f)
 		{
