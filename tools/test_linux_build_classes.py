@@ -274,6 +274,26 @@ def test_linux_build_defines_every_apple_link_function_it_calls():
     assert not missing, "functions only the Apple link defines, called by the Linux build:\n" + "\n".join(missing)
 
 
+def hand_declared(text, inline_names):
+    """(line, name) of each declaration, outside an Apple-only conditional, of a function a header defines inline"""
+    return [(number, name) for number, line, apple_only in classified_lines(text) if not apple_only
+            for name in re.findall(r"\bextern\b[^;(]*?\b(\w+)\s*\(", line) if name in inline_names]
+
+
+def test_a_function_a_header_defines_for_linux_is_not_declared_by_hand():
+    """a static inline of a header (host_development_hooks) reaches only the files that include it: a declaration of the
+    file's own compiles, and the Linux and Windows builds then have nothing to link"""
+    headers = sorted(ROOT.joinpath("port/linux/include").glob("*.h"))
+    inline_names = {definition[0] for path in headers for _, statement, apple_only in statements(path.read_text())
+                    if not apple_only and (definition := defined_name(statement)) and definition[1]}
+    assert "host_development_hooks" in inline_names
+    assert hand_declared("{\n\textern int host_development_hooks(void);\n}\n", inline_names) == [
+        (2, "host_development_hooks")]
+    bad = [f"{path.relative_to(ROOT)}:{number}: {name}" for path in linux_sources()
+           for number, name in hand_declared(path.read_text(errors="replace"), inline_names)]
+    assert not bad, "include the header that defines these instead:\n" + "\n".join(bad)
+
+
 def test_game_units_use_no_c99_math_macros():
     """the game compiles as gnu89 with __STRICT_ANSI__ (tools/linux_build.py GAME_FLAGS), where glibc's isfinite,
     isnan and the like are not macros, so a bare call links as an undefined function: `__builtin_` forms work"""
