@@ -999,10 +999,15 @@ void actor_stimulus_heard_shooting(
 				player->aim_assist_timestamp + 90 >= game_time_get())
 			{
 				struct actor_datum *actor = actor_get(actor_index);
+				/* port: nothing clears the player's index when the unit they aimed at is deleted
+				(their own shot sets it again first, but a shot from the vehicle they ride does
+				not): a unit that is gone is no one to learn of */
+				struct unit_datum *aim_assist_unit = unit_try_and_get(player->aim_assist_unit_index);
 
-				if (game_team_is_enemy(
-					(word)actor->meta.team_index,
-					(word)unit_get(player->aim_assist_unit_index)->object.owner_team_index))
+				if (aim_assist_unit &&
+					game_team_is_enemy(
+						(word)actor->meta.team_index,
+						(word)aim_assist_unit->object.owner_team_index))
 				{
 					actor_perception_create_orphan_from_friend(
 						actor_index,
