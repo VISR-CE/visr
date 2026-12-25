@@ -31,7 +31,7 @@ Planned releases and the work in each are tracked as milestones: https://github.
 
 ## Controls
 
-- [x] Any game controller, plus keyboard navigation in the menus
+- [x] Any game controller, keyboard and mouse on Mac, and keyboard navigation in the menus on the other devices
 - [x] Touch controls on iPhone and iPad, sharing player one with a connected game controller
 - [x] Aiming with tracked PlayStation VR2 Sense controllers on visionOS 27: local first-person seats aim with the hand; third-person seats and all network seats use the stick (`input.aim`, `input.aim_hand`)
 - [x] The game's rumble on the Sense controllers (`input.controller_rumble`)
@@ -49,7 +49,7 @@ Planned releases and the work in each are tracked as milestones: https://github.
 - [ ] Profile knobs still to build: a shadow budget, a level-of-detail bias outside stereo, pixel math as a setting ([#89](https://github.com/VISR-CE/visr/issues/89))
 - [x] Choose the strongest compatible measured hardware profile at or below the current device, with exact profiles taking precedence and unknown hardware retaining its class fallback
 - [x] Signed profile-data updates independent of app releases, with compatible snapshots, offline defaults, and rollback
-- [x] A benchmark testers can run from the app, with live timing and display-variant runs, whose report a profile is derived from (tester builds; `debug.benchmark_suite`)
+- [x] A benchmark that runs from the app, with live timing and display-variant runs, whose report a profile is derived from (`debug.benchmark_suite`)
 - [x] A recent render-target cache (a port of upstream's `197c1994`)
 - [x] Consecutive immediate-mode draws merged when their state matches, and collision queries reuse nearby candidates
 - [x] Undrawn textures released after a device-specific idle period and on memory pressure (`display.texture_idle_seconds`)
@@ -72,18 +72,19 @@ Planned releases and the work in each are tracked as milestones: https://github.
 ## Multiplayer
 
 - [x] Split-screen co-op, LAN play, and internet play with a server browser, from OpenCE (`network.online`)
-- [x] Delta's public games in the server browser, with joins to network versions 29 through 32; host announcements are on by default (`network.delta_browse`, `network.delta_announce`)
+- [x] Delta's public games in the server browser; host announcements are on by default (`network.delta_browse`, `network.delta_announce`)
 - [x] `halo://join` invite links on every Apple platform
 - [x] A grace period before other players drop an internet game's backgrounded app (`network.background_grace`, 60 seconds by default)
 - [x] LAN discovery over Bonjour on iPhone, iPad and Vision Pro, relaying UDP discovery broadcasts to resolved peers without the multicast networking entitlement
 - [ ] LAN discovery over Bonjour on Apple TV ([#92](https://github.com/VISR-CE/visr/issues/92))
 - [x] Sharing the host's invite through the system share sheet on iPhone, iPad and Vision Pro
-- [ ] Sharing the host's invite from Apple TV, as a QR code ([#75](https://github.com/VISR-CE/visr/issues/75))
+- [x] Sharing the host's invite from Apple TV, as a QR code
 - [ ] Internet play on by default ([#93](https://github.com/VISR-CE/visr/issues/93))
 - [x] Custom Edition maps downloaded from a game's players, from OpenCE; off by default (`network.map_download`, MAPS > DOWNLOAD MAPS in Settings > Network Setup)
 - [x] Helping send a Custom Edition map to other players is off by default (`network.map_seed`, MAPS > HELP SEND MAPS in Settings > Network Setup)
 - [ ] A question with the map's name and size before a map download starts, then downloads on by default ([#94](https://github.com/VISR-CE/visr/issues/94))
 - [x] Network version 38 compatibility: versions 33 (co-op ally friendly fire), 34 (scenery shields and tripmines) and 37 implemented; the formats of 35, 36 and 38 accepted while their new gametypes are refused and stock shield effects are drawn and hosted
+- [x] Joins to hosts on network versions 29 through 32, 34 through 36, 38 through 41, 43, and 44, and hosting on 38 or 44 (`network.host_version`, HOST VERSION in Settings > Network Setup)
 
 ## App
 
