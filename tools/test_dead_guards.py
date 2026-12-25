@@ -32,8 +32,8 @@ EXPRESSION_ARGUMENT = {
 # how many statements' worth of lines after an assertion a guard may follow
 WINDOW_LINES = 8
 OPPOSITE = {"<": ">=", ">=": "<", ">": "<=", "<=": ">", "==": "!=", "!=": "=="}
-# files whose one site another change in progress fixes (the custom HUD icon index)
-FIXED_ELSEWHERE = {"source/interface/hud_messaging.c"}
+# (file, tested term) of the pairs left as they are, each with its reason
+LEFT_ON_PURPOSE = {}
 COMPARISON = re.compile(r"^(.*?)(<=|>=|==|!=|<|>)(.*)$")
 VALID_INDEX = re.compile(r"^(!?)VALID_INDEX\((.*),([^,]*)\)$")
 
@@ -275,19 +275,18 @@ def findings():
     return found
 
 
-def test_files_fixed_elsewhere_still_need_it():
-    """An entry leaves FIXED_ELSEWHERE with the change that fixes its file."""
-    found = findings()
-    assert [name for name in sorted(FIXED_ELSEWHERE) if name not in found] == []
+def test_pairs_left_on_purpose_are_still_there():
+    """An entry leaves LEFT_ON_PURPOSE with the change that fixes its pair, and each has a reason."""
+    found = {(name, term) for name, pairs in findings().items() for _, term in pairs}
+    assert sorted(set(LEFT_ON_PURPOSE) - found) == []
+    assert all(LEFT_ON_PURPOSE.values())
 
 
 def test_no_guard_sits_behind_an_assertion_of_its_condition():
     found = []
     for name, pairs in sorted(findings().items()):
-        if name in FIXED_ELSEWHERE:
-            continue
-        path = ROOT / name
         for assertion_line, term in pairs:
-            found.append(f"{path.relative_to(ROOT)}:{assertion_line}: asserts `{term}` (or its opposite) ahead of the "
-                         f"guard that handles it")
+            if (name, term) not in LEFT_ON_PURPOSE:
+                found.append(f"{name}:{assertion_line}: asserts `{term}` (or its opposite) ahead of the guard that "
+                             f"handles it")
     assert not found, "\n".join(found)
