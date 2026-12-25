@@ -4584,6 +4584,18 @@ static boolean server_name_edit(struct widget_instance *row)
 	return TRUE;
 }
 
+#ifdef HALO_IOS
+void console_notice(const char *format, ...);
+
+/* The Mac has neither the Invite card nor a share sheet: there the link is copied, and the game's notice says so. The
+lobby goes on running under it, which a box that waits for OK would not allow. */
+static void invite_copied(void)
+{
+	if (halo_host_flag("HALO_HOST_MAC"))
+		console_notice("Invite link copied");
+}
+#endif
+
 /* "ss copy invite" */
 static boolean invite_copy(void)
 {
@@ -4596,7 +4608,8 @@ static boolean invite_copy(void)
 	{
 		platform_clipboard_set(link);
 #ifdef HALO_IOS
-		posix_share_link(link);
+		if (posix_share_link(link))
+			invite_copied();
 #endif
 	}
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
@@ -4613,8 +4626,12 @@ static boolean lobby_share(void)
 	if (!global_network_game_server_get() || !p2p_invite_link(link, sizeof(link)))
 		return campaign_fail();
 	p2p_host_code(code, sizeof(code));
-	if (!posix_show_invite(link, code) && !posix_share_link(link))
-		return campaign_fail();
+	if (!posix_show_invite(link, code))
+	{
+		if (!posix_share_link(link))
+			return campaign_fail();
+		invite_copied();
+	}
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 #endif
 	return TRUE;

@@ -2,7 +2,11 @@
 menus call the host's `posix_*` and `host_*` imports from the game thread (`tools/ios_bridges.py` bridges call them
 on the calling thread), so an import that returned early when not on main did nothing for every player: the lobby's
 invite card and share sheet never opened. An import whose work is main's hops there (`host_main_sync`,
-`host_main_async` or a dispatch to the main queue)."""
+`host_main_async` or a dispatch to the main queue).
+
+Nor may an import stop the game's thread behind a box that waits for an answer: the Mac's "Invite link copied" alert
+held a hosted lobby until OK was pressed, while the host pasted the link somewhere else. Only the guest's two message
+box bridges may show one, and the guest's own boxes are counted in a ledger so a new one is a decision."""
 import pathlib
 import re
 import sys
@@ -27,6 +31,45 @@ SOURCES = sorted(
 ASKS_THREAD = r"(?:\bisMainThread\b|\bhost_on_main_thread\s*\(|\bpthread_main_np\s*\()"
 DECLINES = re.compile(r"\bif\s*\([^;{}]*" + ASKS_THREAD + r"[^;{}]*\)\s*(?:\{[^}]*\breturn\b|return\b)")
 HOPS = re.compile(r"\bhost_main_a?sync(_f)?\s*\(|\bdispatch_a?sync(_f)?\s*\(\s*dispatch_get_main_queue\s*\(")
+# a box or panel that waits for the player, or a wait with no limit
+MODAL = re.compile(r"\bhost_alert\s*\(|\brunModal(Session)?\b|\bSDL_Show(Simple)?MessageBox\s*\(|\bDISPATCH_TIME_FOREVER\b|"
+                   r"\bhost_modal_wait\s*\(")
+# the guest's message boxes arrive through these two; what may ask for one is the ledger below
+MODAL_BRIDGES = {"host_sdl_show_simple_message_box", "host_sdl_show_message_box"}
+# The guest's boxes that wait for OK (`platform_show_message`), by file. Each stops the game's thread while it is up.
+# The three in ui_widget_event_handler_functions.c ("unsupported gametype") can be reached by a host in its lobby and
+# are recorded as open; the others refuse a join or a missing multiplayer map, with no game hosted. A new one belongs in
+# `console_notice` or the menus' dialog instead.
+GUEST_BOXES = {
+    "source/cache/cache_files.c": 1,
+    "source/interface/ui_widget_event_handler_functions.c": 3,
+    "source/networking/network_client_manager.c": 5,
+}
+GUEST_FOLDERS = ("source", "port/linux/src", "port/linux/game")
+BOX_CALL = re.compile(r"(?<![\w ])\s*platform_show_message\s*\(|[=(,;{}]\s*platform_show_message\s*\(")
+
+
+def guest_boxes():
+    """How many times each guest source calls `platform_show_message` (declarations and its definition aside)."""
+    counts = {}
+    for folder in GUEST_FOLDERS:
+        for path in sorted((ROOT / folder).rglob("*.c")):
+            text = path.read_text(errors="replace")
+            if "platform_show_message" not in text:
+                continue
+            masked = probe_source.mask(text)
+            calls = [match for match in re.finditer(r"\bplatform_show_message\s*\(", masked)
+                     if not re.search(r"\bvoid\s+$", masked[max(0, match.start() - 8):match.start()])]
+            if calls:
+                counts[str(path.relative_to(ROOT))] = len(calls)
+    return counts
+
+
+def modal_imports(text, names):
+    """The imports defined in a source whose own body shows a box that waits or waits without limit."""
+    masked = probe_source.mask(text)
+    return [name for name, _, brace, end in probe_source.definitions(text)
+            if name in names and MODAL.search(masked[brace:end])]
 
 
 def import_names():
@@ -59,6 +102,28 @@ class HostImportsMainThreadTests(unittest.TestCase):
                 failures.append(f"{path.relative_to(ROOT)}: {name}")
         self.assertEqual(failures, [], "these imports return early when off the main thread and never hop to it; "
                          "the game thread's call would do nothing")
+
+    def test_no_import_waits_behind_a_box(self):
+        names = import_names()
+        failures = []
+        for path in SOURCES:
+            for name in modal_imports(path.read_text(errors="replace"), names):
+                if name not in MODAL_BRIDGES:
+                    failures.append(f"{path.relative_to(ROOT)}: {name}")
+        self.assertEqual(failures, [], "these imports show a box that waits or wait without limit; the game's thread, "
+                         "and a hosted game with it, stops until the player answers")
+
+    def test_the_mac_copies_the_invite_without_a_box(self):
+        text = (ROOT / "port/macos/host_macos_services.m").read_text()
+        self.assertEqual(modal_imports(text, {"posix_share_link"}), [])
+        self.assertEqual(modal_imports("int posix_share_link(const char *link) {\n    host_alert(\"a\", \"b\", \"OK\", NULL);\n"
+                                       "    return 1;\n}\n", {"posix_share_link"}), ["posix_share_link"])
+        menus = (ROOT / "port/linux/game/menu_functions.c").read_text()
+        self.assertIn('console_notice("Invite link copied")', menus)
+
+    def test_the_guests_boxes_are_the_ledgers(self):
+        self.assertEqual(guest_boxes(), GUEST_BOXES, "a box that waits for OK stops the game's thread, and a hosted "
+                         "game with it: use console_notice or the menus' dialog, or record the new box here with why")
 
     def test_the_invite_imports_are_seen(self):
         """The check finds the functions it was written for, in the files that define them."""

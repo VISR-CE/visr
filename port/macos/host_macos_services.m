@@ -191,6 +191,9 @@ int host_window_up(void) { return modal_depth != 0; }
 int posix_show_invite(const char *link, const char *code) { (void)link; (void)code; return 0; }
 void posix_update_invite(const char *link, const char *code) { (void)link; (void)code; }
 void posix_invite_menu_ready(void) {}
+/* The link goes to the pasteboard and nothing else happens here: the caller is the game's thread with a lobby that
+   other players are in, and a modal alert held it (and so the hosted game) until OK was pressed. The menus say that
+   the link was copied, with the game's own notice (menu_functions.c). */
 int posix_share_link(const char *link) {
     if (!link) return 0;
     __block BOOL copied;
@@ -199,9 +202,7 @@ int posix_share_link(const char *link) {
         [NSPasteboard.generalPasteboard clearContents];
         copied = [NSPasteboard.generalPasteboard setString:@(link) forType:NSPasteboardTypeString];
     });
-    if (!copied) return 0;
-    host_alert("Invite link copied", "Paste this link to invite another player.", "OK", NULL);
-    return 1;
+    return copied ? 1 : 0;
 }
 void host_ios_touch_initialize(void) {}
 void host_ios_touch_attach(SDL_Window *window) { host_macos_window_ready(window); }
