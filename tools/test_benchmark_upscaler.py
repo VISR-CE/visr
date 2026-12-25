@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_requested_metalfx_does_not_claim_effective_metalfx_on_fallback(tmp_path):
     if sys.platform != "darwin" or not cc.available(apple=True):
         raise SkipTest("Production JSON metadata requires Foundation")
-    gpu = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    gpu = probe_source.text("port/ios/host/gpu_metal.m")
     report = (ROOT / "port/ios/host/host_benchmark.m").read_text()
     actual = "\n".join([probe_source.function_in(gpu, "scene_upscale_path", "gpu_metal.m"),
         *(probe_source.function_in(report, name, "host_benchmark.m")

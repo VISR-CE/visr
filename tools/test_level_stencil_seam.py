@@ -13,6 +13,8 @@ import re
 import unittest
 from pathlib import Path
 
+from probekit import source as probe_source
+
 ROOT = Path(__file__).resolve().parent.parent
 METAL = ROOT / "port/ios/host/gpu_metal.m"
 DEVICE = ROOT / "port/linux/src/d3d8_device.c"
@@ -90,7 +92,7 @@ class LevelStencilSeam(unittest.TestCase):
                                             f"{where}: a shader tests the level's bit as a number")
 
     def test_one_state_builder(self):
-        text = code(METAL.read_text())
+        text = code(probe_source.text(METAL))
         builder = re.search(r"static id<MTLDepthStencilState> level_stencil_state\(.*?\n\}", text, re.S)
         self.assertIsNotNone(builder)
         rest = text[:builder.start()] + text[builder.end():]

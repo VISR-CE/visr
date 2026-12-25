@@ -114,7 +114,7 @@ def test_every_reader_of_a_depth_target_uses_the_shared_decode():
         text = path.read_text(errors="ignore")
         for shape in shapes:
             assert shape not in text, (path, shape)
-    metal = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    metal = probe_source.text("port/ios/host/gpu_metal.m")
     assert metal.count("\n\tDEPTH_VIEW_DISTANCE_MSL\n") == 2  # ambient occlusion, soft particle distances
     assert "depth_view_distance(stored, p.depth_p22, p.depth_p32)" in metal
     assert "depth_view_distance(stored, p.x, p.y)" in metal

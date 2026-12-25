@@ -409,3 +409,56 @@ def test_scanning_every_function_of_a_file_masks_the_whole_file_once(tmp_path):
         source.reach_contains(path, name, "nothing", depth=0)
     # One miss per function body plus the whole file (at most twice: with and without strings).
     assert source.mask.cache_info().misses <= count + 2
+
+
+def test_a_file_cut_into_included_parts_reads_as_one_text(tmp_path):
+    """The class: a test that reads a source file by path fails, or passes on nothing, once part of the file moves
+    into an included part. `read` and `text` put each `NAME_part.inc` back where its `#include` line is."""
+    (tmp_path / "backend.m").write_text('#include "host.h"\nstatic int first;\n#include "backend_draws.inc"\n'
+                                        '  #include "backend_frames.inc"\n#include "backend_missing.inc"\n'
+                                        '#include "other_part.inc"\nstatic int last;\n')
+    (tmp_path / "backend_draws.inc").write_text("static int draw(void)\n{\n\treturn 1;\n}\n")
+    (tmp_path / "backend_frames.inc").write_text("static int frame(void)\n{\n\treturn draw();\n}")
+    (tmp_path / "other_part.inc").write_text("static int other;\n")
+    whole = ('#include "host.h"\nstatic int first;\nstatic int draw(void)\n{\n\treturn 1;\n}\n'
+             'static int frame(void)\n{\n\treturn draw();\n}\n#include "backend_missing.inc"\n'
+             '#include "other_part.inc"\nstatic int last;\n')
+    path = tmp_path / "backend.m"
+    assert source.text(path) == whole and source.read(path) == whole
+    assert source.parts(path) == [path.resolve(), (tmp_path / "backend_draws.inc").resolve(),
+                                  (tmp_path / "backend_frames.inc").resolve()]
+    # every helper that takes a path sees the parts
+    assert source.function(path, "frame").startswith("static int frame(void)")
+    assert source.reach_contains(path, "frame", "return 1;", depth=1)
+    # and a file with no parts reads as it is
+    assert source.text(tmp_path / "other_part.inc") == "static int other;\n"
+
+
+def test_no_test_reads_the_metal_backend_around_the_helper():
+    """`port/ios/host/gpu_metal.m` is to be cut into `gpu_metal_*.inc` parts. A test that reads it with
+    `Path.read_text()` or `open()` would then see only what stayed behind; `probekit.source.text` (or any helper that
+    takes the path) gives the whole. Tests that walk the host folder's files themselves are listed in FOLDER_WALKS:
+    they need `*.inc` added to what they walk when the first part is cut, and the list may only shrink."""
+    direct = re.compile(r"""gpu_metal\.m["']\s*\)?\s*\.read_text\(|open\([^)\n]*gpu_metal\.m""")
+    named = re.compile(r"""^(\w+)\s*=\s*(?:ROOT|HOST)\s*/\s*["'][\w/]*gpu_metal\.m["']""", re.M)
+    offenders = []
+    for path in sorted((source.ROOT / "tools").rglob("*.py")):
+        if path.name == Path(__file__).name:
+            continue
+        text = path.read_text(errors="replace")
+        if direct.search(text):
+            offenders.append(path.name)
+        for name in named.findall(text):
+            if re.search(rf"\b{name}\.read_text\(", text):
+                offenders.append(f"{path.name} ({name}.read_text())")
+    assert not offenders, f"read gpu_metal.m through probekit.source.text: {offenders}"
+
+
+# tests that read every file of port/ios/host (or a list of names in it) on their own; none reads `.inc` files yet
+FOLDER_WALKS = ("test_external_screen_boolean.py", "test_level_stencil_seam.py", "test_metal_compile_calls.py",
+                "test_metal_gpu_families.py", "test_render_replay.py", "test_stereo_camera_wiring.py")
+
+
+def test_the_folder_walks_still_exist():
+    for name in FOLDER_WALKS:
+        assert (source.ROOT / "tools" / name).is_file(), f"{name} is gone: take it off FOLDER_WALKS"

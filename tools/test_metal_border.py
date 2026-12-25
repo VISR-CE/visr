@@ -14,7 +14,7 @@ SOURCE = ROOT / PATH
 
 
 def test_zero_border_resource_transitions_select_and_bind_the_correct_sampler():
-    source = SOURCE.read_text()
+    source = probe_source.text(SOURCE)
     cache_start = source.index("#define FRONT_CACHE_ENTRIES")
     cache_end = source.index("/* every pipeline made", cache_start)
     stages_end = source.index("} stage_samplers[GPU_STAGE_COUNT];") + len("} stage_samplers[GPU_STAGE_COUNT];")

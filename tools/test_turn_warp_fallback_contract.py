@@ -14,7 +14,7 @@ from probekit import source as probe_source  # noqa: E402
 
 
 def read(path):
-    return probe_source.mask((ROOT / path).read_text(), strings=False)
+    return probe_source.mask(probe_source.text(ROOT / path), strings=False)
 
 
 HOST = read('port/ios/host/host_turn_warp.m')

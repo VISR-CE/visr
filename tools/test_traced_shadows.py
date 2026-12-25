@@ -52,7 +52,7 @@ def test_the_apply_draws_and_the_filter_agree_on_what_is_darkened():
         assert "0.998" not in text
     # the bounds the apply draws widen are the buffer the backend binds for them
     signature = (ROOT / "port/linux/src/nv2a_msl.c").read_text()
-    host = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    host = probe_source.text("port/ios/host/gpu_metal.m")
     index = re.search(r"device atomic_uint \*traced_bounds \[\[buffer\((\d+)\)\]\]", signature).group(1)
     assert f"setFragmentBuffer:traced_bounds_buffer offset:0 atIndex:{index}]" in host
 
@@ -345,7 +345,7 @@ def test_an_owner_family_never_blocks_its_own_light(tmp_path):
     shader = (ROOT / "port/linux/src/nv2a_psh.c").read_text()
     assert "uint caster_mask = ~%uu & ~(family >= %uu && family <= %uu ? (1u << family) : 0u);" in shader
     assert "traced_blockers, caster_mask)" in shader
-    host = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    host = probe_source.text("port/ios/host/gpu_metal.m")
     assert "instances[index].mask = index ? masks[index] : (uint32_t)TRACED_SHADOWS_MASK_LEVEL;" in host
     game = (ROOT / "port/linux/game/traced_shadow_casters.c").read_text()
     assert "record->family = (uint32_t)light_visibility_family(traced.object_index);" in game
@@ -486,7 +486,7 @@ def test_more_light_families_than_bits_never_let_an_owner_block_his_own_light(tm
 def test_the_light_instances_rebuild_when_the_caster_set_changes():
     """The class: a window reusing another window's blockers because it holds as many casters (stale families or
     shadows). The rebuild is keyed on each caster's shadow, structure and family, not on their count."""
-    host = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    host = probe_source.text("port/ios/host/gpu_metal.m")
     assert "casters = traced_light_casters();" in host
     assert "casters != traced_lights.made_with" in host
     assert "casters += traced.shadow_slot" not in host
@@ -526,7 +526,7 @@ def test_the_light_record_is_read_and_written_by_field_name():
     assert "constant traced_shadows_light &traced_light [[buffer(8)]]" in (ROOT / "port/linux/src/nv2a_msl.c").read_text()
     game = (ROOT / "port/linux/game/traced_shadow_casters.c").read_text()
     assert not re.search(r"\blight\[\d", game)
-    host = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    host = probe_source.text("port/ios/host/gpu_metal.m")
     bind = host[host.index("static void traced_light_bind(void)"):]
     assert not re.search(r"\blight\[\d", bind[:bind.index("\n}\n")])
 
@@ -627,7 +627,7 @@ def test_a_pass_without_an_attenuation_coordinate_rebuilds_its_point_from_depth(
     replay = replay[:replay.index("halo_stereo_replay_eye(HALO_STEREO_REPLAY_BOTH);")]
     assert replay.index("HALO_STEREO_REPLAY_EYE_1") < replay.index("traced_light_view(&light);")
     assert "global_window_parameters.camera.position.x" in game
-    host = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    host = probe_source.text("port/ios/host/gpu_metal.m")
     assert "light.foveated = pass_rate_map_data ? 1.0f : 0.0f;" in host
 
 
@@ -641,7 +641,7 @@ def test_every_instance_mask_bit_is_one_the_gpu_matches():
     assert values["FAMILY_FIRST"] >= 2 and values["FAMILY_LAST"] <= 7
     assert "typedef char traced_shadows_mask_check[(1u << TRACED_SHADOWS_FAMILY_LAST) < 256u" in header
     # the host takes a caster's family only within the same constants, so no record can make a wider mask
-    host = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    host = probe_source.text("port/ios/host/gpu_metal.m")
     assert ("traced.shadow_family[shadow] = caster->family >= TRACED_SHADOWS_FAMILY_FIRST && "
             "caster->family <= TRACED_SHADOWS_FAMILY_LAST") in host
     assert "masks[members.count] = traced.shadow_family[shadow] ? 1u << traced.shadow_family[shadow]" in host

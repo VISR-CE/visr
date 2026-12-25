@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 from probekit import cc
+from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,7 +15,7 @@ def test_import_offscreen_rule(tmp_path):
 
 
 def test_import_uses_same_rule_for_pacer_and_present():
-    source = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    source = probe_source.text("port/ios/host/gpu_metal.m")
     assert "if (!render_offscreen_active())\n\t\tframe_pacer_frame_start(pacing.off);" in source
     assert "BOOL offscreen = render_offscreen_active();" in source
     assert "host_render_offscreen_frame(host_benchmark_offscreen_active()," in source
@@ -26,7 +27,7 @@ def test_picture_readback_precedes_present():
     start = source.index("if (map_pictures_render_wants_frame())")
     end = source.index("gpu_present(back_buffer->target.texture)", start)
     assert "target_read(picture, pixels, picture_size)" in source[start:end]
-    metal = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    metal = probe_source.text("port/ios/host/gpu_metal.m")
     start = metal.index("static uint32_t gpu_metal_texture_read(")
     body = metal[start:metal.index("/* level 0 of source", start)]
     assert "copyFromTexture:record->texture" in body

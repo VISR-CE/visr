@@ -58,12 +58,46 @@ def _resolve(path) -> Path:
     return (path if path.is_absolute() else ROOT / path).resolve()
 
 
+_PART = re.compile(r'^[ \t]*#[ \t]*include[ \t]+"(\w+\.inc)"[ \t]*\n', re.M)
+
+
+def parts(path) -> list[Path]:
+    """The files a source is split into for reading: the file, then each `NAME_part.inc` beside it that it includes
+    by a line of its own (`#include "gpu_metal_traced.inc"` in `gpu_metal.m`), in the order included. A translation
+    unit cut into such parts is still one text to a test: `read` and `text` give it whole."""
+    resolved = _resolve(path)
+    found = [resolved]
+    for name in _PART.findall(resolved.read_text(encoding="latin-1")):
+        part = resolved.with_name(name)
+        if name.startswith(resolved.stem + "_") and part.is_file():
+            found.append(part)
+    return found
+
+
+def _whole(resolved: Path, encoding: str, errors: str) -> str:
+    def part(match):
+        name = match.group(1)
+        beside = resolved.with_name(name)
+        if not name.startswith(resolved.stem + "_") or not beside.is_file():
+            return match.group(0)
+        included = beside.read_text(encoding=encoding, errors=errors)
+        return included if included.endswith("\n") else included + "\n"
+
+    return _PART.sub(part, resolved.read_text(encoding=encoding, errors=errors))
+
+
+def text(path, errors: str = "strict") -> str:
+    """A repository source file as UTF-8 text with its parts in place (`parts`): what a test reads in place of
+    `Path.read_text()`, so that cutting a large file into included parts moves no test. No `mutating` substitution."""
+    return _whole(_resolve(path), "utf-8", errors)
+
+
 def read(path) -> str:
-    """A repository file as latin-1 text, with any `mutating` substitution applied."""
+    """A repository file as latin-1 text, its parts in place (`parts`), with any `mutating` substitution applied."""
     resolved = _resolve(path)
     if resolved in _overrides:
         return _overrides[resolved]
-    return resolved.read_text(encoding="latin-1")
+    return _whole(resolved, "latin-1", "strict")
 
 
 @functools.lru_cache(maxsize=128)

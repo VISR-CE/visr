@@ -25,7 +25,7 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     source = (tree / 'port/linux/src/xbox_textures.c').read_text()
     header = (tree / 'port/linux/src/xgpu.h').read_text()
-    backend = (tree / 'port/ios/host/gpu_metal.m').read_text()
+    backend = probe_source.text(tree / 'port/ios/host/gpu_metal.m')
     fixture = (Path(__file__).resolve().parents[1] / 'port/ios/tests/astc_upload_probe.c.in').read_text()
     description = header[header.index('struct xgpu_texture_description\n'):header.index('\nvoid xgpu_texture_describe')]
     formats = source[source.index('enum texel_kind\n'):source.index('/* ---------- geometry')]

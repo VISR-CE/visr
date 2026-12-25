@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import ios_bridges
 from probekit import cc
+from probekit import source as probe_source
 
 
 def test_compile_progress_bridge_writes_the_guest_snapshot():
@@ -251,7 +252,7 @@ int main(void) {
 
 
 def test_synchronous_warmup_counts_actual_backend_jobs():
-    source = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    source = probe_source.text("port/ios/host/gpu_metal.m")
     start = source.index("/* the descriptors, then the pipelines in parallel */")
     end = source.index("\n\t\twarm_list = nil;", start)
     template = (ROOT / "port/ios/tests/loading_warmup_probe.m").read_text()

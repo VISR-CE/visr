@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from probekit import source as probe_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-METAL = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+METAL = probe_source.text("port/ios/host/gpu_metal.m")
 DEVICE = (ROOT / "port/linux/src/d3d8_device.c").read_text()
 
 

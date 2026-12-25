@@ -9,6 +9,8 @@ format is allowed only where the target's format is fixed by design and listed h
 from pathlib import Path
 import re
 
+from probekit import source as probe_source
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "port/ios/host/gpu_metal.m"
 
@@ -33,7 +35,7 @@ def literal_assignments(text):
 
 def test_pipeline_color_formats_follow_their_targets():
     unexplained = []
-    for number, literal, context in literal_assignments(SOURCE.read_text()):
+    for number, literal, context in literal_assignments(probe_source.text(SOURCE)):
         if not any(literal == fixed and phrase in context for fixed, phrase, _ in FIXED):
             unexplained.append(f"gpu_metal.m:{number}: {literal}")
     assert not unexplained, ("a pipeline with a fixed color format: take the format from the target it draws into "
@@ -47,7 +49,7 @@ def test_the_check_finds_a_literal_format():
 
 
 def test_the_companion_picture_follows_the_phone_layer():
-    text = SOURCE.read_text()
+    text = probe_source.text(SOURCE)
     start = text.index("static void companion_present(")
     body = text[start:text.index("\n}\n", start)]
     assert "quad_pipeline(companion_function, drawable.texture.pixelFormat)" in body

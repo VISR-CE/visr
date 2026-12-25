@@ -11,7 +11,7 @@ SOURCE = ROOT / "port/ios/host/gpu_metal.m"
 
 
 def test_unsynchronized_frames_wait_for_their_drawable():
-    source = SOURCE.read_text()
+    source = probe_source.text(SOURCE)
     # the window's frame takes its drawable (the other match is iOS's system frame pacing)
     takes = re.findall(r"drawable = frame_held \|\| gave_up \? nil :\s*([^;]+);", source)
     assert takes == ["system_frame_take()", "[layer nextDrawable]"], takes

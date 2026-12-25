@@ -13,6 +13,7 @@ import subprocess
 import pytest
 
 from probekit import cc
+from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "port/ios/host"
@@ -36,7 +37,7 @@ def test_probe(tmp_path):
 
 def code_lines(path):
     """the file's lines with block comments blanked, so a name in a comment is not a call"""
-    text = re.sub(r"/\*.*?\*/", lambda found: re.sub(r"[^\n]", " ", found.group()), path.read_text(), flags=re.S)
+    text = re.sub(r"/\*.*?\*/", lambda found: re.sub(r"[^\n]", " ", found.group()), probe_source.text(path), flags=re.S)
     return text.splitlines()
 
 

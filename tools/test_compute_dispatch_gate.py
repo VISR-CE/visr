@@ -7,6 +7,8 @@ until it is listed with its gate, so its author has to say which families it run
 from pathlib import Path
 import re
 
+from probekit import source as probe_source
+
 ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "port/ios/host"
 
@@ -37,7 +39,7 @@ def test_every_compute_encoder_is_in_the_ledger():
 
 
 def test_soft_particles_and_stereo_read_the_gate():
-    assert "metal_pass(METAL_PASS_SOFT_PARTICLES)" in (HOST / "gpu_metal.m").read_text()
+    assert "metal_pass(METAL_PASS_SOFT_PARTICLES)" in probe_source.text(HOST / "gpu_metal.m")
     assert "metal_pass(METAL_PASS_STEREO_HUD_DEPTH)" in (HOST / "host_stereo.m").read_text()
 
 

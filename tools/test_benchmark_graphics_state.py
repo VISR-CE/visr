@@ -100,7 +100,7 @@ def test_reports_record_ambient_occlusion_as_drawn():
     assert "GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_DRAWN_FLAG)" in snapshot
     reports = (ROOT / "port/ios/host/host_perf_reports.m").read_text()
     assert '@"display.ambient_occlusion"' in reports
-    metal = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    metal = source.text("port/ios/host/gpu_metal.m")
     assert "capabilities->ambient_occlusion = ssao_supported() ? 1 : 0;" in metal
 
 

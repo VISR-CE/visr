@@ -12,7 +12,7 @@ KEY = "display.flashlight_shadows"
 
 
 def _read(path):
-    return (ROOT / path).read_text()
+    return probe_source.text(ROOT / path)
 
 
 def test_setting_follows_the_graphics_mode_and_profile():

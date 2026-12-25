@@ -12,6 +12,7 @@ import re
 import subprocess
 
 from probekit import cc
+from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "port/linux/game"
@@ -326,7 +327,7 @@ def test_no_present_reads_the_cpu_split_twice():
         source = (ROOT / path).read_text()
         for function in source.split("\n}\n"):
             assert function.count("host_frame_cpu_split(") <= 1, f"{path}: a function reads the CPU split twice"
-    source = (ROOT / "port/ios/host/gpu_metal.m").read_text()
+    source = probe_source.text("port/ios/host/gpu_metal.m")
     start = source.index("static void stereo_pacing_count(int view, id<MTLTexture> picture)\n{")
     body = source[start:source.index("\n}\n", start)]
     assert body.count("host_frame_cpu_split(") == 1
