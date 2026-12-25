@@ -343,7 +343,8 @@ static long object_get_ultimate_parent(long index){return index;}
 static int ray_hit(const float start[3],const float delta[3],long ignore,float hit[3]){
  (void)ignore;for(int i=0;i<3;i++)hit[i]=start[i]+delta[i]*.1f;return 1;
 }
-''' + probe_source.structure_in(glue, "hand_sightline") + "\n" + r'''
+static int ui_widgets_hold_player_input(short local){(void)local;return 0;}
+''' + probe_source.function_in(glue, "hand_sample_aims") + probe_source.structure_in(glue, "hand_sightline") + "\n" + r'''
 static int hand_sightline(long index,const struct halo_spatial_hand *h,struct hand_memory *m,
  struct controller_near *n,struct controller_range *r,struct controller_zoom_filter *z,float body,
  const float head[3],const float eye[3],float dt,float steady,struct hand_sightline *out){

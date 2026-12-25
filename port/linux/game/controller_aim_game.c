@@ -96,6 +96,7 @@ cycles by zoom, off, default and strong. */
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "interface/hud_messaging.h"
+#include "interface/ui_widget.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
 #include "physics/collisions.h"
@@ -215,6 +216,31 @@ const struct halo_spatial_sample *halo_controller_draw_sample(void)
 	return &draw_sample;
 }
 
+/* whether this sample's hand may aim: the sample is ready and no screen holds local player 0's input
+(ui_widgets_hold_player_input: the pause menu, the settings under it, a dialog, the scores after a game, the on-screen
+keyboard). Behind a screen the hand counts as lost, for the action and the drawing alike: the aim holds where it was for
+the grace, then eases to the head, and eases back to the hand when the screen closes, so a hand moving behind a menu
+never steers the gun (a network game runs on behind its menu) */
+static int hand_sample_aims(const struct halo_spatial_sample *sample)
+{
+	return sample->reason == HALO_SPATIAL_READY && !ui_widgets_hold_player_input(0);
+}
+
+/* whether the player is told of the hand's loss and recovery (the messages and the controller's buzz): not of a loss
+behind a screen (hand_sample_aims), through its recovery after the screen closes, since no hand was lost. *screened
+carries that from frame to frame; lost is the track's state after this frame's update */
+static int hand_loss_told(int *screened, int behind_screen, int lost)
+{
+	int told;
+
+	if (behind_screen)
+		*screened = 1;
+	told = !*screened;
+	if (!behind_screen && !lost)
+		*screened = 0;
+	return told;
+}
+
 /* ---------- the hand flag per player */
 
 static short player_pads[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
@@ -318,6 +344,7 @@ static struct
 	int zoom_inside;
 	short last_zoom_level;          /* the zoom level the last action saw, for the log */
 	int buzz_serial;
+	int screened;                   /* this loss began behind a screen (hand_loss_told): nothing is said of it */
 	int last_state;                 /* the aiming hand's last state, for the low accuracy log */
 	float since_low_accuracy_log;
 	unsigned can_not_start_shown;   /* 1 << enum halo_spatial_reason */
@@ -1186,9 +1213,10 @@ static int action_aim(long unit_index, float look_yaw, float look_pitch, unsigne
 	target = gate_target(unit_index, &not_why);
 
 	/* a sample that isn't READY (a controller disconnected, the permission
-	withdrawn) is a lost hand: the head takes over as from tracking loss */
-	state = sample->reason == HALO_SPATIAL_READY ? hand->state : HALO_SPATIAL_NONE;
-	held = sample->reason == HALO_SPATIAL_READY && hand->held;
+	withdrawn) is a lost hand, and so is a hand behind a screen that holds the
+	player's input (hand_sample_aims): the head takes over as from tracking loss */
+	state = hand_sample_aims(sample) ? hand->state : HALO_SPATIAL_NONE;
+	held = hand_sample_aims(sample) && hand->held;
 	aim.track.hold_seconds = loss_grace;
 	controller_track_update(&aim.track, state, held, time_delta, &track);
 	/* (unzoomed, the low-pass keeps a history only while it steadies the
@@ -1277,7 +1305,7 @@ static int action_aim(long unit_index, float look_yaw, float look_pitch, unsigne
 	}
 	/* what the player is told, while the hand has the aim (the gate's own
 	changes say nothing) */
-	if (aim.gate > 0.0f)
+	if (hand_loss_told(&aim.screened, ui_widgets_hold_player_input(0), aim.track.lost) && aim.gate > 0.0f)
 	{
 		if (track.message == 1)
 			show_message(network_controller_aim() ? "Holding gameplay aim" : "Aiming with your head");
@@ -1798,7 +1826,7 @@ static int draw_sightline(const float camera_position[3], float time_delta)
 	network_seat = network && unit_get(unit_index)->object.parent_object_index != NONE;
 	/* a sample that isn't READY is a lost hand, as the action's: the last
 	tracked location */
-	if (sample->reason != HALO_SPATIAL_READY)
+	if (!hand_sample_aims(sample))
 		hand.state = HALO_SPATIAL_NONE;
 	/* Seats use independent stick aim. Do not reuse a cached hand pose for
 	the weapon frame while the rider holds an ordinary weapon. */
