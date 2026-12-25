@@ -1102,9 +1102,12 @@ static uint64_t frame_end_serial;
 handler will run for it. What the handler owes the rest of the backend is done here, once the buffers before it have
 completed: the tests in pending are answered 0 (nothing was drawn), their ring entries go back, the serial counts as
 completed, and a frame's slot is returned. Without this the third such frame waited for a slot forever
-(frame_begin), and a fixed-timestep run for an answer. Returns the latest buffer that was committed. */
+(frame_begin), and a fixed-timestep run for an answer. The handler's two reports are made too, with no GPU time of
+this buffer's: the reserved performance token is completed as not valid (a token left open holds its frame's GPU
+sum back), and a frame end tells the pacer the frame finished, with what its earlier buffers added and no end time.
+Returns the latest buffer that was committed. */
 static id<MTLCommandBuffer> commit_nothing(uint64_t serial, NSData *pending, unsigned long ring_first,
-	unsigned long ring_count, BOOL frame_end)
+	unsigned long ring_count, BOOL frame_end, uint64_t perf_frame, unsigned long gpu_frame, double gpu_frame_waited)
 {
 	static BOOL logged;
 	const struct visibility_pending *tests = pending.bytes;
@@ -1117,6 +1120,13 @@ static id<MTLCommandBuffer> commit_nothing(uint64_t serial, NSData *pending, uns
 	logged = YES;
 	/* (completed_serial says every buffer up to it is done) */
 	[last_committed waitUntilCompleted];
+	host_perf_hooks_gpu_complete(perf_frame, 0, 0);
+	if (frame_end)
+	{
+		uint64_t nanoseconds = frame_pacer_gpu_take(&frame_gpu_nanoseconds[gpu_frame % FRAME_PACER_EXTENDED_FRAMES], gpu_frame);
+
+		frame_pacer_frame_finished(gpu_frame, 0.0, (double)nanoseconds / 1e9, gpu_frame_waited);
+	}
 	for (test = 0; test < pending.length / sizeof(*tests); test++)
 	{
 		seen = atomic_load(&visibility_answers[tests[test].slot]);
@@ -1233,7 +1243,8 @@ static void commit(BOOL frame_end)
 	}];
 	[committed commit];
 	if (!committed)
-		committed = commit_nothing(serial, pending, ring_first, ring_count, frame_end);
+		committed = commit_nothing(serial, pending, ring_first, ring_count, frame_end, perf_frame, gpu_frame,
+			gpu_frame_waited);
 	last_committed = committed;
 	commands = nil;
 	if (frame_end)
