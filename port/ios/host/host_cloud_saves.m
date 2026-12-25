@@ -67,8 +67,10 @@ static void cloud_publish(NSString *status) {
 static void cloud_publish_state(enum cloud_state state) {
     if (!atomic_load(&cloud_active)) return;
     /* The menus draw this line with the disc's fonts, which have no letter for a region's own digits or AM and PM
-       words, nor for the narrow space the system's short style puts before them: the time is in a fixed form. */
-    NSString *time = [host_fixed_date_formatter(@"h:mm a", nil) stringFromDate:NSDate.date];
+       words, nor for the narrow space the system's short style puts before them: the time is in a fixed form, on the player's
+       12- or 24-hour clock. */
+    NSString *time = [host_fixed_date_formatter(host_fixed_time_format(NSLocale.currentLocale), nil)
+        stringFromDate:NSDate.date];
     int slots = cloud_engine_synced_slots(cloud_engine);
     switch (state) {
     case CLOUD_STATE_IDLE:

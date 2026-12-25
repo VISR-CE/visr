@@ -3,7 +3,8 @@
 The class: text formatted by the system for the player's region or language (a short time with its narrow space and
 its own AM and PM words, another calendar's digits, a byte count in local words) put into a line the game draws with
 the disc's fonts, which have none of those letters and draw nothing for them. Such a line takes its dates from
-`host_fixed_date_formatter` (`port/ios/host/host_fixed_date.h`) in a fixed form, until the menus can draw any
+`host_fixed_date_formatter` (`port/ios/host/host_fixed_date.h`) in a fixed form, a time of day on the player's 12- or
+24-hour clock (`host_fixed_time_format`), until the menus can draw any
 letter (translatable text, issue 142). Text UIKit or the Settings app draws may follow the region.
 """
 import re
@@ -28,14 +29,17 @@ PROBE = r"""
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 #include "host_fixed_date.h"
-int main(void) {
+int main(int count, char **locales) {
     @autoreleasepool {
         NSTimeZone *zone = [NSTimeZone timeZoneForSecondsFromGMT:0];
         /* 15:42 and 00:05 on January 2, 2001 */
         NSDate *afternoon = [NSDate dateWithTimeIntervalSinceReferenceDate:86400 + 15 * 3600 + 42 * 60];
         NSDate *night = [NSDate dateWithTimeIntervalSinceReferenceDate:86400 + 5 * 60];
-        printf("%s|%s\n", [host_fixed_date_formatter(@"h:mm a", zone) stringFromDate:afternoon].UTF8String,
-            [host_fixed_date_formatter(@"h:mm a", zone) stringFromDate:night].UTF8String);
+        for (int i = 1; i < count; i++) {
+            NSString *format = host_fixed_time_format([NSLocale localeWithLocaleIdentifier:@(locales[i])]);
+            printf("%s|%s\n", [host_fixed_date_formatter(format, zone) stringFromDate:afternoon].UTF8String,
+                [host_fixed_date_formatter(format, zone) stringFromDate:night].UTF8String);
+        }
     }
     return 0;
 }
@@ -83,7 +87,9 @@ def test_the_fixed_time_is_plain_letters():
         probe.write_text(PROBE)
         program = cc.build([probe], output=Path(directory) / 'probe', apple=True, includes=[HOST],
                            options=['-fobjc-arc', '-framework', 'Foundation'])
-        # a region with its own digits and a 24-hour clock must not change the line
-        shown = subprocess.run([str(program), '-AppleLocale', 'ar_SA', '-AppleLanguages', '(ar)'], check=True,
-                               capture_output=True, text=True).stdout.strip()
-    assert shown == '3:42 PM|12:05 AM', shown
+        # regions with their own digits, words for AM and PM or parts of the day, and either clock
+        clocks = {'en_US': 12, 'ar_SA': 12, 'zh_TW': 12, 'hi_IN': 12, 'en_GB': 24, 'de_DE': 24, 'fr_CA': 24, 'fa_IR': 24,
+                  'ja_JP': 24, 'en_US@hours=h23': 24, 'de_DE@hours=h12': 12}
+        shown = subprocess.run([str(program), *clocks], check=True, capture_output=True, text=True).stdout.splitlines()
+    wanted = {12: '3:42 PM|12:05 AM', 24: '15:42|00:05'}
+    assert dict(zip(clocks, shown, strict=True)) == {locale: wanted[clock] for locale, clock in clocks.items()}
