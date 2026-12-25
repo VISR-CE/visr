@@ -298,6 +298,72 @@ def test_drive_reports_a_revert_that_did_nothing():
     assert not passed
 
 
+class DyingGame(Game):
+    """the scripted player dies every `life` ticks after its checkpoint, and the game goes back to it"""
+
+    def __init__(self, life, start=20, **options):
+        super().__init__(save_tick=start, **options)
+        self.life = life
+
+    def query(self, expression, clock, timeout=3.0, numeric=False):
+        if self.tick >= self.saved + self.life:
+            self.tick = self.saved
+        return super().query(expression, clock, timeout, numeric)
+
+
+@pytest.mark.parametrize("name", ["campaign-c40", "checkpoint-c40"])
+def test_drive_counts_the_ticks_played_when_deaths_keep_turning_the_clock_back(name):
+    scenario = by_name(name)
+    game = DyingGame(life=900, rate=10)
+    seen = soak.drive(game, scenario, game.alive, Clock(), game.stop)
+    assert game.sent == [step.line for step in scenario.steps]
+    assert seen["ended"] == "played" and seen["ticks"] >= scenario.least_ticks
+    assert seen["reverted"] is (True if name.startswith("checkpoint") else None)
+
+
+def test_a_death_is_not_taken_for_a_revert_that_did_nothing():
+    scenario = by_name("checkpoint-c40")
+    game = DyingGame(life=600, rate=10, reverts=False)
+    seen = soak.drive(game, scenario, game.alive, Clock(), game.stop)
+    assert soak.REVERT in seen["sent"] and seen["reverted"] is False
+
+
+def test_a_hosted_games_lobby_does_not_count_as_play():
+    scenario = by_name("mp16-bloodgulch")
+    game = DyingGame(life=10 ** 6, rate=10)
+    game.tick, lobby = 2000, []
+
+    def tend(ticks):
+        lobby.append(ticks)
+        if len(lobby) == 50:
+            game.tick = 0       # the match loads
+    soak.drive(game, scenario, game.alive, Clock(), game.stop, tend=tend)
+    assert game.tick >= scenario.least_ticks
+
+
+def test_a_revert_waits_until_its_own_drop_can_show():
+    # the player dies just before the revert is due, and the next look at the clock comes late: a revert sent at
+    # once would go back only a few ticks and be past them again when looked at
+    scenario = by_name("checkpoint-c40")
+    game = DyingGame(life=10 ** 6, rate=10)
+    due, query, send, looks = scenario.steps[-1].tick, game.query, game.send, []
+
+    def dies_when_due(*args, **options):
+        looks.append(1)
+        if len(looks) == due // game.rate:
+            game.tick = game.saved
+        value = query(*args, **options)
+        game.rate = 10
+        return value
+
+    def send_then_look_late(line):
+        send(line)
+        if line == soak.REVERT:
+            game.rate = 40
+    game.query, game.send = dies_when_due, send_then_look_late
+    assert soak.drive(game, scenario, game.alive, Clock(), game.stop)["reverted"] is True
+
+
 def test_drive_outlasts_a_console_that_closes():
     class Closed(Game):
         def query(self, *arguments, **options):
@@ -336,7 +402,7 @@ def test_failures_without_a_halt_message(tmp_path):
     assert "game exit None" in soak.verdict(scenario, 1, out, played(scenario))[1]
     assert "never gave the game's clock" in soak.verdict(scenario, 0, out, played(scenario, ticks=0))[1]
     passed, line = soak.verdict(scenario, 0, out, played(scenario, ticks=30))
-    assert not passed and "tick 30 of 3600" in line
+    assert not passed and "30 of 3600 ticks" in line
     passed, line = soak.verdict(scenario, 0, out, played(scenario, sent=[]))
     assert not passed and soak.SKIP_CINEMATIC in line
 

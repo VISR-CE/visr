@@ -73,7 +73,7 @@ HALTS = (re.compile(r"EXCEPTION halt in .*"), re.compile(r"the game halted.*"), 
 
 @dataclasses.dataclass(frozen=True)
 class Step:
-    """a console line sent once the game's clock reaches tick; `reverts` expects the clock to go back after it"""
+    """a console line sent once the game has played to tick (drive); `reverts` expects the clock to go back after it"""
     tick: int
     line: str
     reverts: bool = False
@@ -101,7 +101,7 @@ class Scenario:
 
     @property
     def least_ticks(self):
-        """the clock a run must have reached to count as having played"""
+        """the ticks a run must have played to count as having played"""
         return self.seconds * TICKS
 
 
@@ -224,15 +224,25 @@ def connect(port, alive, clock, tries=240, ready=lambda: True):
     return None
 
 
+REVERT_TICKS = 3 * TICKS    # how soon after a step that reverts the clock must go back
+
+
 def drive(console, scenario, alive, clock, stop, tend=lambda ticks: None, every=0.25):
     """Watch the game's clock through its console, sending each step at its tick, and stop the game (stop())
     once it has played the scenario's seconds or, in real time, well past them (a game drawing nothing
     can run on past debug.exit_after). tend(ticks) runs every round, for a helper
-    program. Returns what was seen: the highest tick, the steps sent, for a step that reverts whether the
-    clock went back, and whether the game played to the end or ran out of real time."""
+    program. Returns what was seen: the ticks played, the steps sent, for a step that reverts whether the
+    clock went back, and whether the game played to the end or ran out of real time.
+
+    A level's clock goes back to its checkpoint every time the player dies, so a level counts the ticks it
+    played and not the clock, or a deadly stretch would never reach its later steps. A hosted game counts its
+    clock: that goes back only when the lobby gives way to the match, and the lobby is not play.
+
+    A death turns the clock back as a revert does, so only a drop within REVERT_TICKS of the step is the step's,
+    and the step waits until the clock is far enough past the last checkpoint for its own drop to show."""
     seen = {"ticks": 0, "sent": [], "reverted": None, "ended": None}
     pending = list(scenario.steps)
-    before_revert = None
+    before_revert = last = went_back_to = None
     deadline = clock.now() + scenario.wall_seconds
     while alive():
         tend(seen["ticks"])
@@ -245,10 +255,20 @@ def drive(console, scenario, alive, clock, stop, tend=lambda ticks: None, every=
         except OSError:
             console, tick = None, None
         if tick is not None:
+            if last is not None and tick < last:
+                went_back_to = tick
             if before_revert is not None and tick < before_revert:
                 seen["reverted"], before_revert = True, None
-            seen["ticks"] = max(seen["ticks"], int(tick))
-            while pending and tick >= pending[0].tick:
+            elif before_revert is not None and tick > before_revert + REVERT_TICKS:
+                before_revert = None
+            if scenario.hosts:
+                seen["ticks"] = max(seen["ticks"], int(tick))
+            else:
+                seen["ticks"] += max(0, int(tick) - (last or 0))
+            last = int(tick)
+            while pending and seen["ticks"] >= pending[0].tick:
+                if pending[0].reverts and went_back_to is not None and tick < went_back_to + REVERT_TICKS:
+                    break
                 step = pending.pop(0)
                 try:
                     console.send(step.line)
@@ -414,7 +434,7 @@ def verdict(scenario, status, out, seen, helper_failure=None):
     if seen["ticks"] == 0:
         return False, "the script console never gave the game's clock: the level did not start, or no console"
     if seen["ticks"] < scenario.least_ticks:
-        return False, (f"the game's clock reached tick {seen['ticks']} of {scenario.least_ticks} in "
+        return False, (f"the game played {seen['ticks']} of {scenario.least_ticks} ticks in "
                        f"{scenario.wall_seconds} s of real time")
     missing = [step.line for step in scenario.steps if step.line not in seen["sent"]]
     if missing:
