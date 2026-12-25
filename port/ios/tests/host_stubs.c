@@ -973,6 +973,8 @@ __attribute__((weak)) void host_gpu_set_upscaler(int metalfx)
 { }
 __attribute__((weak)) int host_gpu_upscaler(void)
 { fprintf(stderr, "host_stubs: probe called host_gpu_upscaler without defining it\n"); abort(); }
+__attribute__((weak)) char * host_guest_environment_entry(const char *name, const char *value)
+{ fprintf(stderr, "host_stubs: probe called host_guest_environment_entry without defining it\n"); abort(); }
 __attribute__((weak)) int host_guest_environment_host_owned(const char *entry)
 { fprintf(stderr, "host_stubs: probe called host_guest_environment_host_owned without defining it\n"); abort(); }
 __attribute__((weak)) size_t host_guest_environment_pass_on(const char **env, size_t count, size_t capacity, char *const *launch, struct host_guest_environment_result *result, void (*note)(const char *entry, int passed))
