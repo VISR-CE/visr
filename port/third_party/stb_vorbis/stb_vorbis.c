@@ -4590,7 +4590,10 @@ unsigned int stb_vorbis_get_file_offset(stb_vorbis *f)
 // DATA-PULLING API
 //
 
-static uint32 vorbis_find_page(stb_vorbis *f, uint32 *end, uint32 *last)
+// port: `work`, when not NULL, is how many bytes of possible pages may still be
+// checked; no page is found once they are used. Possible pages may overlap, so
+// without it a stream could have each of its last 64K bytes checked thousands of times
+static uint32 vorbis_find_page(stb_vorbis *f, uint32 *end, uint32 *last, uint32 *work)
 {
    for(;;) {
       int n;
@@ -4629,6 +4632,10 @@ static uint32 vorbis_find_page(stb_vorbis *f, uint32 *end, uint32 *last)
                len += s;
             }
             if (len && f->eof) return 0;
+            if (work) {
+               if (*work < 27 + header[26] + len) return 0;
+               *work -= 27 + header[26] + len;
+            }
             for (i=0; i < len; ++i)
                crc = crc32_update(crc, get8(f));
             // finished parsing probable page
@@ -4716,7 +4723,7 @@ static int go_to_page_before(stb_vorbis *f, unsigned int limit_offset)
 
    set_file_offset(f, previous_safe);
 
-   while (vorbis_find_page(f, &end, NULL)) {
+   while (vorbis_find_page(f, &end, NULL, NULL)) {
       if (end >= limit_offset && stb_vorbis_get_file_offset(f) < limit_offset)
          return 1;
       set_file_offset(f, end);
@@ -4806,7 +4813,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, uint32 sample_number)
             set_file_offset(f, left.page_end + (delta / 2) - 32768);
          }
 
-         if (!vorbis_find_page(f, NULL, NULL)) goto error;
+         if (!vorbis_find_page(f, NULL, NULL, NULL)) goto error;
       }
 
       for (;;) {
@@ -4983,7 +4990,7 @@ unsigned int stb_vorbis_stream_length_in_samples(stb_vorbis *f)
    if (IS_PUSH_MODE(f)) return error(f, VORBIS_invalid_api_mixing);
    if (!f->total_samples) {
       unsigned int last;
-      uint32 lo,hi;
+      uint32 lo,hi,work;
       char header[6];
 
       // first, store the current decode position so we can restore it
@@ -4996,11 +5003,15 @@ unsigned int stb_vorbis_stream_length_in_samples(stb_vorbis *f)
       else
          previous_safe = f->first_audio_page_offset;
 
+      // port: pages that follow one another are checked once each, so this is
+      // four times what they take
+      work = 4 * (f->stream_len - previous_safe);
+
       set_file_offset(f, previous_safe);
       // previous_safe is now our candidate 'earliest known place that seeking
       // to will lead to the final page'
 
-      if (!vorbis_find_page(f, &end, &last)) {
+      if (!vorbis_find_page(f, &end, &last, &work)) {
          // if we can't find a page, we're hosed!
          f->error = VORBIS_cant_find_last_page;
          f->total_samples = 0xffffffff;
@@ -5015,7 +5026,7 @@ unsigned int stb_vorbis_stream_length_in_samples(stb_vorbis *f)
       // explicitly checking the length of the section
       while (!last) {
          set_file_offset(f, end);
-         if (!vorbis_find_page(f, &end, &last)) {
+         if (!vorbis_find_page(f, &end, &last, &work)) {
             // the last page we found didn't have the 'last page' flag
             // set. whoops!
             break;

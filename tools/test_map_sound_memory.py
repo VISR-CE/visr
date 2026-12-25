@@ -249,6 +249,8 @@ STREAMS = {
     "empty_class_book": stream([CLASSES, book(2, 2, lookup=2), book(0, 0)],
                                [(1, 0, 128, 32, 0, [1]), (0, 0, 128, 32, 2, [1])]),
 }
+# possible pages of up to 64 KB, one every seven bytes, none of them a page: more than the 64 KB searched for the last page
+STREAMS["overlapping_pages"] = STREAMS["ordinary"] + b"OggS\0\xff\xff" * 10000
 # every fourth sample of "ordinary", as the decoder gave them before it had a buffer of a fixed size
 ORDINARY_SAMPLES = (
     45, 47, 49, 51, 54, 57, 61, 66, 71, 78, 86, 96, 110, 133, 178, 320, -1785, -145, -48, -12, 6, 17, 25, 30,
@@ -325,6 +327,7 @@ def test_a_buffer_of_any_size_refuses_a_sound_or_decodes_it(probe, name):
     ("small_parts", 0xFFFFFFFE, 22050),
     ("large_books", 0, 0),
     ("refused_book", 0, 0),
+    ("overlapping_pages", 0, 22050),
 ])
 def test_the_length_of_a_sound_is_read_in_the_fixed_buffer(probe, name, frames, rate):
     found = re.search(r"length (\d+) rate (\d+) logged (\d+) held (\d+) most (\d+)", probe("length", name))

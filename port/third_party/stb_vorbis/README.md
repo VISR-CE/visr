@@ -12,7 +12,7 @@ Unlike the other libraries here, `stb_vorbis.c` is **not** unchanged: a Custom
 Edition map is untrusted input, and the decoder reads the map's streams, so
 it carries checks upstream does not have, each marked with a `port:`
 comment. As changed, its SHA-256 is
-`ae59f34ce668d32b1d1a99906fea039576aae3b5b99a62426fa05ba13517d636`.
+`9c88c1c7e66328786e9fed47aeb8522d5efcf78bf9a1bad17256928999dea2b1`.
 
 - `alloca.h` included on macOS too.
 - `submap_floor` and `submap_residue` hold 16 entries, as many as the
@@ -38,6 +38,9 @@ comment. As changed, its SHA-256 is
 - `do_floor` masks the table index of the flat run after a floor's last
   point to 255, as `draw_line` masks its own (upstream reads past
   `inverse_db_table` for a floor value over 255).
+- `stb_vorbis_stream_length_in_samples` checks at most four times the bytes
+  it searches for the last page (`vorbis_find_page`'s `work`): possible pages
+  may overlap, and upstream checks each of them whole.
 
 `LICENSE` is a copy of that notice. The Custom Edition maps' Ogg Vorbis
 sounds are decoded with it when a map loads
