@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness import CHECK_FAILED, build, constant, enum_with, function, mutated, read, run, structure  # noqa: E402
 
 CASES = ["restart-forgets", "have-of-another-size", "choose-within", "refuse-within", "finish-playable",
-         "finish-unplayable", "finish-refused", "finish-disk-full", "finish-over-another"]
+         "finish-unplayable", "finish-refused", "finish-disk-full", "finish-over-another",
+         "finish-in-use", "finish-resource-map-arrived"]
 
 # a fault in map_share.c, the function it is in, and the case that must catch it
 NEGATIVE_CONTROLS = {
@@ -28,23 +29,28 @@ NEGATIVE_CONTROLS = {
                           "choose-within"),
     "cleared-beyond-bitmap": (("else if (remote_piece_had(connection, body[0], piece))",
                                "else if (connection->remote_pieces[body[0]])"), "frame_refuse", "refuse-within"),
-    "unplayable-left": (("\t\tdownload_unfinish(download->file_count);\n", ""), "download_finish",
+    "unplayable-left": (("\t\tdownload_unfinish();\n\t\tdownload_fail(\"The map was downloaded",
+                         "\t\tdownload_fail(\"The map was downloaded"), "download_finish",
                         "finish-unplayable"),
-    "put-there-left": (("\t\t\tdownload_unfinish(index);\n", ""), "download_finish", "finish-refused"),
+    "put-there-left": (("\t\t\tdownload_unfinish();\n", ""), "download_finish", "finish-refused"),
     "close-not-checked": (("stream && fclose(stream) != 0", "stream && fclose(stream) != 0 && FALSE"),
                           "download_finish", "finish-disk-full"),
     "left-in-the-way": (("\t\tdownload_place_free(file);\n", ""), "download_finish", "finish-over-another"),
-    "players-own-moved": ((" ||\n\t\t(custom_edition_resource_map_file_path(file->kind, path) && "
-                           "!csstrcasecmp(path, file->final_path))", ""), "download_place_free", "finish-refused"),
+    "arrived-not-kept": (("if (download_place_held(file))", "if (0)"), "download_finish",
+                         "finish-resource-map-arrived"),
+    "arrived-hashed": (("if (file->placed)\n\t\t{", "if (1)\n\t\t{"), "download_finish",
+                       "finish-resource-map-arrived"),
+    "moved-in-use": (("map_share_path_in_use(file->final_path)", "FALSE"), "download_finish", "finish-in-use"),
     "a-map-moved": (("file->kind == _map_share_file_map || ", ""), "download_place_free", "finish-over-another"),
     "earlier-one-in-the-way": (("\t\tif (GetFileAttributesA(path) != (unsigned long)-1)\n\t\t\tcontinue;\n", ""),
                                "download_place_free", "finish-over-another"),
-    "deleted-what-was-there": (("index < count", "index <= count"), "download_unfinish", "finish-refused"),
+    "deleted-what-was-there": (("\t\tif (!download->files[index].placed)\n\t\t\tcontinue;\n", ""), "download_unfinish",
+                               "finish-refused"),
 }
 
 FUNCTIONS = ("get_long", "remote_piece_had", "remote_pieces_forget", "download_file_close", "request_remove",
-             "download_end", "download_unfinish", "download_place_free", "download_finish", "piece_choose", "frame_state",
-             "frame_have", "frame_refuse")
+             "download_end", "download_unfinish", "download_place_held", "download_place_free", "download_finish",
+             "piece_choose", "frame_state", "frame_have", "frame_refuse")
 
 
 def generated(fault=None, faulty_function=None):

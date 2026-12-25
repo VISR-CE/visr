@@ -135,6 +135,11 @@ boolean map_share_map_stamp(
 void map_share_map_hash_remember(
 	char const *path,
 	byte const *hash);
+
+/* whether a file is the loaded map or in the catalog of files hashed to be
+sent: it is not renamed then */
+boolean map_share_path_in_use(
+	char const *path);
 /* the version of a map of this hash, a game record's: its first 32 bits
 (the digits a file name of another version ends in), never 0 */
 unsigned long map_share_hash_version(

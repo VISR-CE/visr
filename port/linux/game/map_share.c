@@ -371,6 +371,8 @@ struct download_file
 	FILE *stream;
 	/* _sendable_* */
 	short sendable;
+	/* put in custom_maps by this download (download_finish) */
+	boolean placed;
 };
 
 /* a machine the host named */
@@ -2031,18 +2033,21 @@ static void download_piece_had(
 	}
 }
 
-/* the first `count` of the download's files, which download_finish put in
-custom_maps, deleted again: a download that cannot be played leaves none of
-its files there, for the map lists to take for present (none of them was
-there before it: MoveFileA does not replace a file) */
+/* the files download_finish put in custom_maps deleted again: a download
+that cannot be played leaves none of its files there, for the map lists to
+take for present (none of them was there before it: MoveFileA does not
+replace a file) */
 static void download_unfinish(
-	short count)
+	void)
 {
 	struct download *download = &map_share_globals.download;
 	short index;
 
-	for (index = 0; index < count; index++)
+	for (index = 0; index < download->file_count; index++)
 	{
+		if (!download->files[index].placed)
+			continue;
+		download->files[index].placed = FALSE;
 		error(_error_silent, "map sharing: deleted %s (the download cannot be played)",
 			download->files[index].final_path);
 		DeleteFileA(download->files[index].final_path);
@@ -2050,12 +2055,23 @@ static void download_unfinish(
 	custom_edition_maps_look_again();
 }
 
+/* whether the resource map itself is in custom_maps now, come there during
+the download: it stays, and the download's is not put there */
+static boolean download_place_held(
+	struct download_file const *file)
+{
+	char path[MAP_SHARE_PATH_SIZE];
+
+	return file->kind != _map_share_file_map && custom_edition_resource_map_file_path(file->kind, path) &&
+		!csstrcasecmp(path, file->final_path);
+}
+
 /* a resource map's place in custom_maps made free for the one downloaded: a
-file there that is not that resource map (the lookup passes it over, so this
-machine asked for one) is moved aside, <name>.map.old, .old2 and so on, the
-first free: it is the player's, so neither it nor one moved before is ever
-deleted. One that is that resource map (come during the download) stays, and
-the download's is not put there. */
+file there that is not that resource map (download_place_held: the lookup
+passes it over, so this machine asked for one) is moved aside,
+<name>.map.old, .old2 and so on, the first free: it is the player's, so
+neither it nor one moved before is ever deleted. download_finish does not
+come here with one that is in use. */
 static void download_place_free(
 	struct download_file const *file)
 {
@@ -2063,11 +2079,8 @@ static void download_place_free(
 	char path[MAP_SHARE_PATH_SIZE + 8];
 	short number;
 
-	if (file->kind == _map_share_file_map || GetFileAttributesA(file->final_path) == (unsigned long)-1 ||
-		(custom_edition_resource_map_file_path(file->kind, path) && !csstrcasecmp(path, file->final_path)))
-	{
+	if (file->kind == _map_share_file_map || GetFileAttributesA(file->final_path) == (unsigned long)-1)
 		return;
-	}
 	for (number = 1; number < MAXIMUM_ASIDE; number++)
 	{
 		if (number == 1)
@@ -2087,6 +2100,7 @@ static void download_place_free(
 		}
 		return;
 	}
+	error(_error_silent, "map sharing: %s is not Custom Edition's: no name is free to move it aside", file->final_path);
 }
 
 /* the download's files, all had: closed, renamed, the map checked (each
@@ -2114,17 +2128,41 @@ static void download_finish(
 			return;
 		}
 	}
+	/* (a file in a resource map's place that is loaded or being sent is not
+	moved: asked before any file is renamed, so that all the part files stay
+	for when the map is asked for again) */
+	for (index = 0; index < download->file_count; index++)
+	{
+		struct download_file const *file = &download->files[index];
+
+		if (file->kind != _map_share_file_map && !download_place_held(file) &&
+			GetFileAttributesA(file->final_path) != (unsigned long)-1 && map_share_path_in_use(file->final_path))
+		{
+			error(_error_silent, "map sharing: %s is in use: not moved aside", file->final_path);
+			download_fail("The downloaded map could not be put in custom_maps (a file of its name is there).");
+			return;
+		}
+	}
 	for (index = 0; index < download->file_count; index++)
 	{
 		struct download_file *file = &download->files[index];
 
+		if (download_place_held(file))
+		{
+			error(_error_silent, "map sharing: %s came during the download, and is kept", file->final_path);
+			DeleteFileA(file->part_path);
+			if (!csstrcasecmp(map_share_globals.kept_part, file->part_path))
+				map_share_globals.kept_part[0] = 0;
+			continue;
+		}
 		download_place_free(file);
 		if (!MoveFileA(file->part_path, file->final_path))
 		{
-			download_unfinish(index);
+			download_unfinish();
 			download_fail("The downloaded map could not be put in custom_maps (a file of its name is there).");
 			return;
 		}
+		file->placed = TRUE;
 		if (!csstrcasecmp(map_share_globals.kept_part, file->part_path))
 			map_share_globals.kept_part[0] = 0;
 		/* (its hash known: its version is not read again) */
@@ -2134,7 +2172,7 @@ static void download_finish(
 	if (!custom_edition_cache_present(download->level_name, download->version, message, sizeof(message)))
 	{
 		csstrncpy(download->message, message, sizeof(download->message) - 1);
-		download_unfinish(download->file_count);
+		download_unfinish();
 		download_fail("The map was downloaded, but cannot be played.");
 		return;
 	}
@@ -2153,8 +2191,12 @@ static void download_finish(
 	{
 		struct download_file *file = &download->files[index];
 
-		map_share_file_hashed(file->final_path, file->kind, file->size, file->piece_hashes, file->piece_count,
-			file->hash);
+		/* (one that was there already is hashed when it is asked for: it may not be the same) */
+		if (file->placed)
+		{
+			map_share_file_hashed(file->final_path, file->kind, file->size, file->piece_hashes, file->piece_count,
+				file->hash);
+		}
 	}
 	download_end(TRUE);
 	download->state = _download_done;

@@ -134,12 +134,23 @@ static void fake_create(char const *path)
 		strcpy(fake_paths[index], path);
 }
 
+/* a file that cannot be renamed, or NULL */
+static char const *fake_unmovable;
+/* a file that is loaded or being sent (map_share_files.c's), or NULL */
+static char const *fake_in_use;
+static int fake_hashed;
+
+static boolean map_share_path_in_use(char const *path)
+{
+	return fake_in_use && !strcmp(fake_in_use, path);
+}
+
 /* (MoveFileA does not replace a file: xbox_files.c) */
 static boolean MoveFileA(char const *from, char const *to)
 {
 	short index = fake_find(from);
 
-	if (index == NONE || fake_exists(to))
+	if (index == NONE || fake_exists(to) || (fake_unmovable && !strcmp(fake_unmovable, from)))
 		return FALSE;
 	strcpy(fake_paths[index], to);
 	return TRUE;
@@ -208,6 +219,7 @@ static short map_share_file_hashed(char const *path, short kind, unsigned long s
 	(void)piece_hashes;
 	(void)piece_count;
 	(void)hash;
+	fake_hashed++;
 	return NONE;
 }
 
@@ -481,7 +493,7 @@ int main(int argc, char **argv)
 	CASE("finish-refused")
 	{
 		finish_setup();
-		fake_own_resource_map = TRUE;
+		fake_unmovable = "d:\\custom_maps\\bitmaps.map";
 		fake_create("d:\\custom_maps\\bitmaps.map");
 		fake_playable = TRUE;
 		download_finish();
@@ -491,6 +503,46 @@ int main(int argc, char **argv)
 		CHECK(fake_exists("d:\\custom_maps\\bitmaps.map.part"), "the part file not put there was deleted");
 		CHECK(fake_looked_again == 1, "the map lists did not look again once the files were deleted (%d times)",
 			fake_looked_again);
+		return 0;
+	}
+	/* a file in a resource map's place that is loaded or being sent stays where it is: nothing is put in custom_maps,
+	and the part files stay to be taken up again */
+	CASE("finish-in-use")
+	{
+		finish_setup();
+		fake_create("d:\\custom_maps\\bitmaps.map");
+		fake_in_use = "d:\\custom_maps\\bitmaps.map";
+		fake_playable = TRUE;
+		download_finish();
+		CHECK(fake_exists("d:\\custom_maps\\bitmaps.map") && !fake_exists("d:\\custom_maps\\bitmaps.map.old"),
+			"a file in use was moved");
+		CHECK(fake_failed == 1, "the download did not say that it could not be put in place");
+		CHECK(fake_exists("d:\\custom_maps\\bitmaps.map.part") &&
+			fake_exists("d:\\custom_maps\\hugeass_0e2b3ee4.map.part"), "a part file was not kept");
+		return 0;
+	}
+	/* the resource map itself come into custom_maps during the download: it stays, the download's is dropped and the
+	map is there to play; a map that cannot be played takes only its own file with it */
+	CASE("finish-resource-map-arrived")
+	{
+		finish_setup();
+		fake_create("d:\\custom_maps\\bitmaps.map");
+		fake_own_resource_map = TRUE;
+		fake_in_use = "d:\\custom_maps\\bitmaps.map";
+		fake_playable = TRUE;
+		download_finish();
+		CHECK(!fake_failed, "the resource map's own arrival made the download fail");
+		CHECK(fake_exists("d:\\custom_maps\\hugeass_0e2b3ee4.map") && fake_exists("d:\\custom_maps\\bitmaps.map"),
+			"the map and its resource map are not both there");
+		CHECK(!fake_exists("d:\\custom_maps\\bitmaps.map.old") && !fake_exists("d:\\custom_maps\\bitmaps.map.part"),
+			"the resource map was moved, or the download's was left");
+		CHECK(fake_hashed == 1, "the download's hash was given to a file it did not bring");
+		finish_setup();
+		fake_create("d:\\custom_maps\\bitmaps.map");
+		fake_playable = FALSE;
+		download_finish();
+		CHECK(fake_failed == 1 && fake_exists("d:\\custom_maps\\bitmaps.map"),
+			"a resource map the download did not bring was deleted");
 		return 0;
 	}
 	/* a resource map's place held by a file that is not one: moved aside, beside those moved before, none deleted,

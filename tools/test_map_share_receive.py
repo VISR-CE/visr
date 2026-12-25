@@ -22,7 +22,7 @@ CASES = ["names", "begin", "offered", "offered-resource-map", "named-back"]
 FILES_FUNCTIONS = ("hex_digit", "map_share_name_hashed", "name_device", "map_share_name_safe",
                    "map_share_name_base_length", "map_share_name_receivable", "map_share_name_free",
                    "map_share_hash_digits", "map_share_piece_count", "map_share_hash_version", "naming_key",
-                   "naming_remember", "rename_beside", "naming_finish")
+                   "naming_remember", "map_share_path_in_use", "rename_beside", "naming_finish")
 SHARE_FUNCTIONS = ("level_name_copy", "map_share_download_begin", "download_offered")
 
 # a fault, the function it is in (None: map_share_policy.c), and the case that must catch it

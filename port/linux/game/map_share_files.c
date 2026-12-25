@@ -1123,6 +1123,22 @@ void map_share_map_found(
 	globals->naming_count++;
 }
 
+boolean map_share_path_in_use(
+	char const *path)
+{
+	char const *loaded = custom_edition_cache_loaded_path();
+	short index;
+
+	if (loaded && !csstrcasecmp(loaded, path))
+		return TRUE;
+	for (index = 0; index < MAXIMUM_SHARE_FILES; index++)
+	{
+		if (map_share_files_globals.files[index].used && !csstrcasecmp(map_share_files_globals.files[index].path, path))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* <folder><from><extension> renamed <folder><to><extension>, if it is there
 and that is not */
 static boolean rename_beside(
@@ -1155,18 +1171,11 @@ static void naming_finish(
 	char base[MAP_SHARE_PATH_SIZE];
 	char path[MAP_SHARE_PATH_SIZE];
 	short base_length = map_share_name_base_length(naming->name);
-	char const *loaded = custom_edition_cache_loaded_path();
-	short index;
 
 	csprintf(path, "%s%s.map", naming->folder, naming->name);
-	/* (in use, loaded or being sent: named another time) */
-	if (loaded && !csstrcasecmp(loaded, path))
+	/* (in use: named another time) */
+	if (map_share_path_in_use(path))
 		return;
-	for (index = 0; index < MAXIMUM_SHARE_FILES; index++)
-	{
-		if (map_share_files_globals.files[index].used && !csstrcasecmp(map_share_files_globals.files[index].path, path))
-			return;
-	}
 	naming_remember(naming_key(naming->folder, naming->name));
 	if (job->failed)
 	{
