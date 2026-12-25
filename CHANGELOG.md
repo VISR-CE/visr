@@ -120,6 +120,7 @@
 - **benchmarks**: drain the console before a hosted window reads its counts — the readiness probes' echoes were still queued, so `run_session` read `PERF_READY` fragments for the player count and game time; `Console.sync` prints a token and waits for it first
 - **benchmarks**: make the sticky suite bar full-width and opaque so charts never show around it — the bar's page color and bottom line now extend past the column with `box-shadow` and `clip-path`, headings and chart blocks keep `scroll-margin-top` clear of it, and it stays non-sticky on phones.
 - **multiplayer**: start King of the Hill on a map without hill 0 or without any hill — `king_engine_initialize_for_new_map` halted the game at load when the map (a Custom Edition map made for other game types) had no hill flags numbered 0, or its first hill had no area; it now starts on the first of the map's hills that has one, and with none the game runs with no hill: nothing is drawn, there is no waypoint and nobody scores
+- **multiplayer**: start Oddball on a map without a ball spawn — the ball goes to the first starting location, as intended since the earlier fix, but an assertion before that position was returned still halted the game at load on such a map (a Custom Edition map made for other game types)
 
 ### build
 

@@ -194,3 +194,65 @@ def test_king_halted_on_those_maps_before():
         run_probe(king_probe(), "hill0")
         for map_name in ("hills12", "none", "line"):
             run_probe(king_probe(), map_name, halts=True)
+
+
+# ---------- Oddball
+
+ODDBALL = "source/game/game_engine_oddball.c"
+
+ODDBALL_PROBE = r"""
+struct game_variant { struct { struct { boolean random_start; } oddball; } game_engine_variant; };
+static struct game_variant the_variant;
+static struct game_variant *game_engine_get_variant(void) { return &the_variant; }
+static real_point3d const the_origin, *global_origin3d = &the_origin;
+static unsigned long the_seed;
+static unsigned long *get_global_random_seed_address(void) { return &the_seed; }
+static short seed_random_range(unsigned long *seed, short lower, short upper)
+{ (void)seed; (void)upper; randoms++; return lower; }
+PRODUCTION
+int main(int argc, char **argv)
+{
+	char const *map = argc > 1 ? argv[1] : "";
+	int random_start;
+	add_flag(_netgame_flag_ctf_flag, 0, 1, 1, 1);
+	if (!strcmp(map, "spawn")) add_flag(_netgame_flag_oddball_ball_spawn, 0, 4, 5, 6);
+	for (random_start = 0; random_start < 2; random_start++)
+	{
+		real_point3d position;
+		the_variant.game_engine_variant.oddball.random_start = (boolean)random_start;
+		randoms = 0;
+		position = find_position_for_ball(0);
+		if (!strcmp(map, "spawn"))
+		{
+			/* a map with a ball spawn: its place, and the random number a random start draws, as before */
+			EXPECT(position.x == 4 && position.y == 5 && position.z == 6 && randoms == random_start);
+		}
+		else
+		{
+			/* none: the first starting location, and no random number */
+			EXPECT(position.x == 7 && position.y == 8 && position.z == 9 && randoms == 0);
+		}
+	}
+	puts("ok");
+	return 0;
+}
+"""
+
+ODDBALL_FIX = '\t\t\terror(_error_silent, "### failed to find any suitable netgame flag to create the ball");\n'
+ODDBALL_BEFORE = ODDBALL_FIX + '\t\t\tmatch_assert("", 0xAD, 0 && "this map was not correctly setup for oddball");\n'
+
+
+def oddball_probe() -> str:
+    return ODDBALL_PROBE.replace("PRODUCTION", functions(ENGINE, "find_netgame_flags", "find_netgame_flag") + "\n"
+                                 + functions(ODDBALL, "find_position_for_ball"))
+
+
+def test_oddball_puts_the_ball_at_a_start_on_a_map_without_a_ball_spawn():
+    for map_name in ("spawn", "none"):
+        run_probe(oddball_probe(), map_name)
+
+
+def test_oddball_halted_on_that_map_before():
+    with probe_source.mutating(ODDBALL, ODDBALL_FIX, ODDBALL_BEFORE):
+        run_probe(oddball_probe(), "spawn")
+        run_probe(oddball_probe(), "none", halts=True)
