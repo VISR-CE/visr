@@ -61,6 +61,7 @@ def main():
     (BUILD / 'game_thread_start.inc').write_text('\n'.join([
         definition(crash, 'int host_crash_thread_install(void)'),
         definition(source, 'void host_exit(int code)'),
+        definition(source, 'static void quit_request(void)'),
         definition(source, 'static void quit_signal(int number)'),
         source[source.index('struct game_thread_start {'):source.index('#endif /* supported game thread startup */')],
     ]))
