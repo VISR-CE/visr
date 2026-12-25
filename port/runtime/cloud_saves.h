@@ -17,6 +17,10 @@
    2. The cloud's current record is not replaced by a device that did not have it as its base,
       except by the conflict procedure, which stores one side as a copy first.
 
+   A base means something only in the zone it was made in. The record CLOUD_MARKER holds a random
+   name for the zone; a device that finds another name there (the saves were deleted from iCloud and
+   uploaded again, perhaps by another device) forgets its bases and compares everything afresh.
+
    This file is the rules only: portable C, no threads, no cloud API. The store is a table of
    functions (CloudKit in port/ios/host/cloud_store_cloudkit.m, a fake in
    port/ios/tests/cloud_saves_probe.c). An engine is used from one thread at a time. */
@@ -27,8 +31,13 @@
 #include <stdint.h>
 
 /* the layout of records and payloads this code writes, and the oldest reader that may use them */
-#define CLOUD_FORMAT 1
+#define CLOUD_FORMAT 2
 #define CLOUD_MIN_FORMAT 1
+/* the oldest reader of a zone that began with a marker. Format 1 builds cannot tell a zone that was deleted and
+   begun again from the one they knew: their "in step" would let an older save replace a newer one, so they are
+   asked to leave such a zone's records alone, which they do and tell the player. */
+#define CLOUD_MARKED_FORMAT 2
+#define CLOUD_MARKER "zone-epoch"
 
 enum
 {

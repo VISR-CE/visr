@@ -720,6 +720,7 @@ struct cloud_engine
 	/* the state file */
 	char device_id[33];
 	char account[CLOUD_HASH_SIZE], pending_account[CLOUD_HASH_SIZE];
+	char epoch[33];                    /* the name in the zone's marker, when the bases were made; "" for none seen */
 	int paused;                        /* 0, or the CLOUD_STATE_ it waits in */
 	int quota_noticed, newer_noticed;
 	/* hash: the version this device last had in common with the cloud ("" for none yet). sent: a
@@ -748,12 +749,14 @@ struct cloud_engine
 	/* one pass */
 	struct cloud_record *records;
 	int record_count;
+	long long zone_format;             /* the oldest reader of what this pass writes */
 	int launch, settle, pending, quota, newer, failed, uploaded;
 	enum cloud_state state;
 };
 
 void cloud_engine_local_delete(struct cloud_engine *engine, const char *slot);
 static void deletes_take(struct cloud_engine *engine);
+static enum cloud_state pass_state(struct cloud_engine *engine);
 
 static void engine_log(struct cloud_engine *engine, const char *format, ...) __attribute__((format(printf, 2, 3)));
 static void engine_log(struct cloud_engine *engine, const char *format, ...)
@@ -1434,6 +1437,8 @@ static void state_save(struct cloud_engine *engine)
 	fprintf(file, "%s\ndevice\t%s\n", STATE_HEADER, engine->device_id);
 	if (engine->account[0])
 		fprintf(file, "account\t%s\n", engine->account);
+	if (engine->epoch[0])
+		fprintf(file, "epoch\t%s\n", engine->epoch);
 	if (engine->paused)
 		fprintf(file, "paused\t%d\t%s\n", engine->paused, engine->pending_account);
 	if (engine->quota_noticed)
@@ -1514,6 +1519,8 @@ static void state_load(struct cloud_engine *engine)
 			copy_text(engine->device_id, sizeof(engine->device_id), fields[1]);
 		else if (!strcmp(fields[0], "account") && count == 2)
 			copy_text(engine->account, sizeof(engine->account), fields[1]);
+		else if (!strcmp(fields[0], "epoch") && count == 2 && strlen(fields[1]) == 32)
+			copy_text(engine->epoch, sizeof(engine->epoch), fields[1]);
 		else if (!strcmp(fields[0], "paused") && count == 3)
 		{
 			engine->paused = atoi(fields[1]);
@@ -1667,11 +1674,12 @@ static void base_drop(struct cloud_engine *engine, const char *unit)
 	engine->dirty = 1;
 }
 
-/* forgets what this device had in common with the cloud */
+/* forgets what this device had in common with the cloud, and which zone that was in */
 static void bases_forget(struct cloud_engine *engine)
 {
-	if (engine->base_count || engine->delete_count)
+	if (engine->base_count || engine->delete_count || engine->epoch[0])
 		engine->dirty = 1;
+	engine->epoch[0] = 0;
 	engine->base_count = 0;
 	engine->delete_count = 0;
 }
@@ -1875,6 +1883,15 @@ static int record_deleted(const struct cloud_record *record)
 	return cloud_meta_get(record->meta, "state", state, sizeof(state)) && !strcmp(state, "deleted");
 }
 
+/* every record that is written says who may read it: in a marked zone no build that does not know the marker */
+static void record_stamp(const struct cloud_engine *engine, struct cloud_record *record)
+{
+	if (record->min_format < engine->zone_format)
+		record->min_format = engine->zone_format;
+	if (record->format < record->min_format)
+		record->format = record->min_format;
+}
+
 /* a record this build may not touch: written in a layout it does not know, or not a well-formed one */
 static int record_usable(const struct cloud_record *record)
 {
@@ -1915,6 +1932,7 @@ static void record_fill(struct cloud_engine *engine, struct cloud_record *record
 	record->copy = strcmp(name, unit) != 0;
 	record->format = CLOUD_FORMAT;
 	record->min_format = CLOUD_MIN_FORMAT;
+	record_stamp(engine, record);
 	copy_text(record->hash, sizeof(record->hash), hash);
 	meta_add(record->meta, "state", "live");
 	summary_to_meta(summary, record->meta);
@@ -2049,6 +2067,7 @@ static enum cloud_status unit_copy_cloud(struct cloud_engine *engine, const stru
 	copy_name(current->unit, current->hash, copy.name, sizeof(copy.name));
 	copy.copy = 1;
 	copy.tag[0] = 0;
+	record_stamp(engine, &copy);
 	meta_set(copy.meta, "state", "live");
 	meta_set(copy.meta, "reason", reason);
 	{
@@ -2422,6 +2441,7 @@ static enum cloud_status record_mark(struct cloud_engine *engine, const struct c
 
 	meta_set(marked.meta, "state", state);
 	meta_set(marked.meta, "markedBy", engine->device_id);
+	record_stamp(engine, &marked);
 	status = engine->store.save(engine->store.context, &marked, NULL, 0, record->tag, marked.tag, sizeof(marked.tag));
 	if (status == CLOUD_OK)
 		record_put(engine, &marked);
@@ -2663,6 +2683,98 @@ static enum cloud_state pass_end(struct cloud_engine *engine, enum cloud_state s
 	return state;
 }
 
+/* Whether the bases of a device that never saw a marker (it synced with a format 1 build until now) are of this zone:
+   one of its records is still the very save the base was made of, by the store's version and the contents. */
+static int bases_are_of_this_zone(struct cloud_engine *engine)
+{
+	int i;
+
+	for (i = 0; i < engine->base_count; i++)
+	{
+		const struct cloud_record *record = record_find(engine, engine->bases[i].unit);
+
+		if (record && engine->bases[i].hash[0] && !strcmp(record->tag, engine->bases[i].tag) &&
+			(!strcmp(record->hash, engine->bases[i].hash) || !strcmp(content_of(engine, record), engine->bases[i].hash)))
+			return 1;
+	}
+	return 0;
+}
+
+/* The zone's marker: made when there is none, and this device's bases forgotten when it is not the one they were
+   made under. Bases that were made without one and cannot be shown to be of this zone are forgotten too: at worst a
+   save that is behind is settled as a conflict once, with both versions kept. */
+static enum cloud_status zone_check(struct cloud_engine *engine)
+{
+	struct cloud_record *marker, made;
+	enum cloud_status status;
+	int attempt;
+
+	for (attempt = 0; attempt < 3; attempt++)
+	{
+		uint8_t bytes[16] = { 0 };
+
+		marker = record_find(engine, CLOUD_MARKER);
+		if (marker)
+		{
+			if (marker->min_format > CLOUD_FORMAT || strlen(marker->hash) != 32)
+			{
+				engine->newer = 1;
+				return CLOUD_OK;
+			}
+			engine->zone_format = marker->min_format;
+			if (strcmp(engine->epoch, marker->hash))
+			{
+				if (engine->base_count && (engine->epoch[0] || !bases_are_of_this_zone(engine)))
+				{
+					engine_log(engine, "iCloud's saves are not known to be the ones this device was in step with; everything is compared afresh");
+					bases_forget(engine);
+				}
+				copy_text(engine->epoch, sizeof(engine->epoch), marker->hash);
+				engine->dirty = 1;
+			}
+			return CLOUD_OK;
+		}
+		/* A zone that is empty, or that lost the marker this device knew, begins here: format 1 builds stay out.
+		   One they filled and still use stays open to them. */
+		memset(&made, 0, sizeof(made));
+		copy_text(made.name, sizeof(made.name), CLOUD_MARKER);
+		copy_text(made.unit, sizeof(made.unit), CLOUD_MARKER);
+		made.format = CLOUD_FORMAT;
+		made.min_format = engine->epoch[0] || !engine->record_count ? CLOUD_MARKED_FORMAT : CLOUD_MIN_FORMAT;
+		if (engine->config.random)
+			engine->config.random(engine->config.context, bytes, sizeof(bytes));
+		hex_of(bytes, 16, made.hash);
+		status = engine->store.save(engine->store.context, &made, NULL, 0, "", made.tag, sizeof(made.tag));
+		if (status == CLOUD_OK)
+			record_put(engine, &made);
+		else if (status == CLOUD_QUOTA)
+		{
+			/* no room for it: this pass goes on without bases, and the next one tries again */
+			char epoch[sizeof(engine->epoch)];
+
+			copy_text(epoch, sizeof(epoch), engine->epoch);
+			engine->quota = 1;
+			engine->zone_format = made.min_format;
+			bases_forget(engine);
+			copy_text(engine->epoch, sizeof(engine->epoch), epoch);
+			return CLOUD_OK;
+		}
+		else if (status == CLOUD_CHANGED)
+		{
+			/* another device made it meanwhile */
+			free(engine->records);
+			engine->records = NULL;
+			engine->record_count = 0;
+			status = engine->store.list(engine->store.context, &engine->records, &engine->record_count);
+			if (status != CLOUD_OK)
+				return status;
+		}
+		else
+			return status;
+	}
+	return CLOUD_RETRY;
+}
+
 /* the account, then the cloud's records; 0 with the pass's state set when the pass cannot go on */
 static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 {
@@ -2726,10 +2838,18 @@ static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 		engine->records = NULL;
 		engine->record_count = 0;
 	}
+	if (status == CLOUD_OK)
+		status = zone_check(engine);
 	if (status != CLOUD_OK)
 	{
 		*state = status == CLOUD_NO_ACCOUNT ? CLOUD_STATE_NO_ACCOUNT : status == CLOUD_FAILED ? CLOUD_STATE_FAILED :
 			status == CLOUD_QUOTA ? CLOUD_STATE_QUOTA : CLOUD_STATE_PENDING;
+		return 0;
+	}
+	if (engine->newer)
+	{
+		/* the whole zone is a newer build's */
+		*state = pass_state(engine);
 		return 0;
 	}
 	return 1;

@@ -213,7 +213,7 @@ static enum cloud_status fake_save(void *context, const struct cloud_record *rec
 		return CLOUD_CHANGED;
 	if (!found)
 	{
-		assert(payload && cloud.count < 256);
+		assert((payload || !strcmp(record->name, CLOUD_MARKER)) && cloud.count < 256);
 		found = &cloud.records[cloud.count++];
 		memset(found, 0, sizeof(*found));
 	}
@@ -266,6 +266,12 @@ static enum cloud_status fake_delete_zone(void *context)
 
 static const struct cloud_store fake_store = { NULL, fake_account, fake_list, fake_create_zone, fake_fetch, fake_save,
 	fake_remove, fake_delete_zone };
+
+/* the records that hold saves: all but the zone's marker */
+static int cloud_saves_held(void)
+{
+	return cloud.count - (cloud_find(CLOUD_MARKER) != NULL);
+}
 
 static const char *cloud_hash(const char *name)
 {
@@ -882,7 +888,7 @@ static void test_first_upload_and_new_device(void)
 	put_saved_game(&a, SLOT, "a30", 1, 100);
 	CHECK(cloud_local_slot_count(a.save_root) == 1);
 	CHECK(launch(&a) == CLOUD_STATE_IDLE);
-	CHECK(cloud.zone && cloud.count == 2 && cloud_hash("slot-" SLOT)[0] && saved_game_records(SLOT) == 1);
+	CHECK(cloud.zone && cloud_saves_held() == 2 && cloud_hash("slot-" SLOT)[0] && saved_game_records(SLOT) == 1);
 	CHECK(cloud_engine_synced_slots(a.engine) == 1 && !notices(&a, NULL));
 	/* in step: nothing more is sent */
 	cloud.saves = 0;
@@ -1012,7 +1018,7 @@ static void test_one_device_moves_on(void)
 	/* at its next launch it has them */
 	CHECK(launch(&b) == CLOUD_STATE_IDLE);
 	CHECK(same_file(&a, &b, SLOT, "blam.sav") && same_file(&a, &b, SLOT, "savegame.bin"));
-	CHECK(!notices(&a, NULL) && !notices(&b, NULL) && cloud.count == 2);
+	CHECK(!notices(&a, NULL) && !notices(&b, NULL) && cloud_saves_held() == 2);
 	device_end(&a); device_end(&b);
 }
 
@@ -1423,7 +1429,7 @@ static void test_cloud_data_deleted(void)
 			cloud.zone_deleted = 1;
 		}
 		else
-			CHECK(cloud_engine_delete_cloud(b.engine) == CLOUD_OK && cloud.count == 0);
+			CHECK(cloud_engine_delete_cloud(b.engine) == CLOUD_OK && cloud_saves_held() == 0);
 		cloud.saves = 0;
 		CHECK(launch(&a) == CLOUD_STATE_CLOUD_DELETED);
 		CHECK(notices(&a, &notice) == 1 && notice.kind == CLOUD_NOTICE_CLOUD_DELETED);
@@ -1431,7 +1437,7 @@ static void test_cloud_data_deleted(void)
 		CHECK(has_file(&a, SLOT, "blam.sav") && has_file(&a, SLOT, "savegame.bin"));
 		CHECK(running(&a) == CLOUD_STATE_CLOUD_DELETED && launch(&a) == CLOUD_STATE_CLOUD_DELETED && cloud.saves == 0 && !cloud.zone);
 		cloud_engine_answer(a.engine, 1);
-		CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud.zone && cloud.count == 2);
+		CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud.zone && cloud_saves_held() == 2);
 		device_end(&a); device_end(&b);
 	}
 	/* a device with nothing to lose or send stays quiet and does not make the zone again */
@@ -1632,15 +1638,15 @@ static void test_unfinished_slots_stay_home(void)
 	device_make(&a, "iPhone");
 	/* a profile being made: the directory, then the name */
 	put_file(&a, SLOT, "SaveMeta.xbx", meta, 4, 100);
-	CHECK(launch(&a) == CLOUD_STATE_PENDING && cloud.count == 0);
+	CHECK(launch(&a) == CLOUD_STATE_PENDING && cloud_saves_held() == 0);
 	/* its profile file cut short by a crash */
 	put_file(&a, SLOT, "blam.sav", profile, 0, 100);
-	CHECK(launch(&a) == CLOUD_STATE_PENDING && cloud.count == 0);
+	CHECK(launch(&a) == CLOUD_STATE_PENDING && cloud_saves_held() == 0);
 	put_file(&a, SLOT, "blam.sav", profile, 300, 100);
-	CHECK(launch(&a) == CLOUD_STATE_PENDING && cloud.count == 0);
+	CHECK(launch(&a) == CLOUD_STATE_PENDING && cloud_saves_held() == 0);
 	/* whole */
 	put_file(&a, SLOT, "blam.sav", profile, 512, 100);
-	CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud.count == 1);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud_saves_held() == 1);
 	/* being deleted file by file: the profile file is gone, the directory is not yet */
 	slot_path(&a, SLOT, "blam.sav", path, sizeof(path));
 	unlink(path);
@@ -1687,7 +1693,7 @@ static void test_foreign_files_are_left_alone(void)
 	mkdir(path, 0755);
 	put_file(&b, "README", "blam.sav", profile, 512, 100);
 	put_file(&b, "README", "SaveMeta.xbx", profile, 4, 100);
-	CHECK(launch(&b) == CLOUD_STATE_IDLE && cloud.count == 2);
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && cloud_saves_held() == 2);
 	device_end(&a); device_end(&b);
 }
 
@@ -1740,8 +1746,8 @@ static void test_an_older_build_uploads_the_writers_files(void)
 	put_file(&old, SLOT, ASIDE, aside, sizeof(aside), 100);
 	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE && cloud_was_given(ASIDE));
 	/* this build takes the profile without the file, and is then in step: nothing goes back up, now or later */
-	cloud.saves = 0;
 	CHECK(launch(&new) == CLOUD_STATE_IDLE && same_file(&old, &new, SLOT, "blam.sav") && !has_file(&new, SLOT, ASIDE));
+	cloud.saves = 0;
 	CHECK(launch(&new) == CLOUD_STATE_IDLE && launch(&new) == CLOUD_STATE_IDLE && cloud.saves == 0);
 	/* played on this one: its version goes up without the file, and the older build takes it as any other */
 	put_profile(&new, SLOT, "Chief", 3, 2, 50);
@@ -1834,7 +1840,7 @@ static void test_a_deletion_waits_for_a_failed_fetch(void)
 		device_make(&old, "iPhone");
 		device_make(&new, "Vision Pro");
 		put_profile(&old, SLOT, "Chief", 2, 1, 100);
-		CHECK(launch(&new) == CLOUD_STATE_IDLE && released_launch(&old, &told) == CLOUD_STATE_IDLE && launch(&new) == CLOUD_STATE_IDLE);
+		CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE && launch(&new) == CLOUD_STATE_IDLE);
 		/* the older build's record changes by the file alone, which this device has not looked into when its player deletes */
 		put_file(&old, SLOT, ASIDE, aside, sizeof(aside), 50);
 		CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE);
@@ -1846,6 +1852,66 @@ static void test_a_deletion_waits_for_a_failed_fetch(void)
 	}
 }
 
+/* The class of bug: "in step with iCloud" remembered past the zone it was true of. The saves are deleted from iCloud and
+   a device that is behind uploads its own again: to the one ahead, that must be a difference to settle, not news. */
+static void test_saves_uploaded_again_by_a_device_behind(void)
+{
+	struct device ahead, behind;
+	struct cloud_notice notice;
+	int updated, told = 0;
+
+	/* updated 1: both synced with the older build until now, so neither ever saw a marker */
+	for (updated = 0; updated < 2; updated++)
+	{
+		cloud_reset();
+		device_make(&ahead, "iPhone");
+		device_make(&behind, "Vision Pro");
+		put_profile(&ahead, SLOT, "Chief", 2, 1, 100);
+		CHECK((updated ? released_launch(&ahead, &told) : launch(&ahead)) == CLOUD_STATE_IDLE);
+		CHECK((updated ? released_launch(&behind, &told) : launch(&behind)) == CLOUD_STATE_IDLE);
+		put_profile(&ahead, SLOT, "Chief", 5, 2, 50);
+		CHECK((updated ? released_launch(&ahead, &told) : launch(&ahead)) == CLOUD_STATE_IDLE && !told);
+		fake_delete_zone(NULL);
+		device_restart(&behind);
+		CHECK(launch(&behind) == CLOUD_STATE_CLOUD_DELETED);
+		cloud_engine_answer(behind.engine, 1);
+		CHECK(launch(&behind) == CLOUD_STATE_IDLE && cloud_saves_held() == 1 && !notices(&behind, NULL));
+		device_restart(&ahead);
+		CHECK(launch(&ahead) == CLOUD_STATE_IDLE && file_variation(&ahead, SLOT, "blam.sav") == 2);
+		CHECK(cloud_copies("slot-" SLOT) == 1 && notices(&ahead, &notice) == 1 && notice.kind == CLOUD_NOTICE_CONFLICT && notice.kept_local);
+		CHECK(launch(&behind) == CLOUD_STATE_IDLE && file_variation(&behind, SLOT, "blam.sav") == 2);
+		device_end(&ahead); device_end(&behind);
+	}
+}
+
+/* ... and an older build, which cannot tell, stays out of a zone that began with a marker, and says so */
+static void test_an_older_build_stays_out_of_a_zone_begun_again(void)
+{
+	struct device old, new;
+	int told = 0;
+
+	cloud_reset();
+	device_make(&old, "iPhone");
+	device_make(&new, "Vision Pro");
+	put_profile(&old, SLOT, "Chief", 2, 1, 100);
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE);
+	/* the zone it began stays open to it, both ways */
+	CHECK(launch(&new) == CLOUD_STATE_IDLE && cloud_find(CLOUD_MARKER)->record.min_format == 1);
+	put_profile(&old, SLOT, "Chief", 5, 2, 50);
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE && !told);
+	/* it is deleted, and the device behind uploads its saves again */
+	fake_delete_zone(NULL);
+	CHECK(launch(&new) == CLOUD_STATE_CLOUD_DELETED);
+	cloud_engine_answer(new.engine, 1);
+	CHECK(launch(&new) == CLOUD_STATE_IDLE && cloud_find(CLOUD_MARKER)->record.min_format == 2);
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_NEWER_FORMAT && told == 1 && file_variation(&old, SLOT, "blam.sav") == 2);
+	/* updated, it brings its progress back */
+	device_start(&old);
+	CHECK(launch(&old) == CLOUD_STATE_IDLE && file_variation(&old, SLOT, "blam.sav") == 2 && cloud_copies("slot-" SLOT) == 1);
+	CHECK(launch(&new) == CLOUD_STATE_IDLE && file_variation(&new, SLOT, "blam.sav") == 2);
+	device_end(&old); device_end(&new);
+}
+
 static void test_files_must_be_still(void)
 {
 	struct device a;
@@ -1854,11 +1920,11 @@ static void test_files_must_be_still(void)
 	device_make(&a, "iPhone");
 	put_profile(&a, SLOT, "Chief", 2, 1, 0);         /* written this second */
 	put_saved_game(&a, SLOT, "a30", 1, 0);
-	CHECK(running(&a) == CLOUD_STATE_PENDING && cloud.count == 0);
+	CHECK(running(&a) == CLOUD_STATE_PENDING && cloud_saves_held() == 0);
 	clock_now += 1;
-	CHECK(running(&a) == CLOUD_STATE_PENDING && cloud.count == 0);
+	CHECK(running(&a) == CLOUD_STATE_PENDING && cloud_saves_held() == 0);
 	clock_now += 2;
-	CHECK(running(&a) == CLOUD_STATE_IDLE && cloud.count == 2);
+	CHECK(running(&a) == CLOUD_STATE_IDLE && cloud_saves_held() == 2);
 	{
 		/* what tells the host that a running pass has nothing to send */
 		char before[CLOUD_HASH_SIZE], after[CLOUD_HASH_SIZE];
@@ -1879,7 +1945,7 @@ static void test_files_must_be_still(void)
 	/* as the app leaves, the game has stopped writing: no wait */
 	put_profile(&a, SLOT, "Chief", 3, 1, 0);
 	a.game_started = 1;
-	CHECK(cloud_engine_sync(a.engine, CLOUD_PASS_LEAVING) == CLOUD_STATE_IDLE && cloud.saves == 3);
+	CHECK(cloud_engine_sync(a.engine, CLOUD_PASS_LEAVING) == CLOUD_STATE_IDLE && cloud.saves == 4);
 	device_end(&a);
 }
 
@@ -1907,7 +1973,7 @@ static void test_checkpoints_are_paced(void)
 	device_make(&a, "iPhone");
 	put_profile(&a, SLOT, "Chief", 2, 1, 10);
 	put_saved_game(&a, SLOT, "a30", 1, 10);
-	CHECK(paced_pass(&a, &pacing) && cloud.count == 2);
+	CHECK(paced_pass(&a, &pacing) && cloud_saves_held() == 2);
 	CHECK(!paced_pass(&a, &pacing));
 	saves = cloud.saves;
 	/* twenty minutes of play with a checkpoint every 40 s, the host looking every 15 s */
@@ -2229,6 +2295,8 @@ int main(int argc, char **argv)
 		{ "an older build uploads the writer's files", test_an_older_build_uploads_the_writers_files },
 		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
+		{ "saves uploaded again by a device behind", test_saves_uploaded_again_by_a_device_behind },
+		{ "an older build stays out of a zone begun again", test_an_older_build_stays_out_of_a_zone_begun_again },
 		{ "files must be still", test_files_must_be_still },
 		{ "checkpoints are paced", test_checkpoints_are_paced },
 		{ "a saved game that is not one", test_saved_game_that_is_not_one },

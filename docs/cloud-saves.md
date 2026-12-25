@@ -20,6 +20,7 @@ On disk these are the folders under `save/u/UDATA`. A profile is half a kilobyte
 - **Deleting a profile** in the game deletes it on your other devices at their next launch, unless one of them has played it since. The deleted profile stays in iCloud and can be restored.
 - **Signed out of iCloud, or offline**: the game plays from the saves on the device and catches up later. Nothing on the device is deleted because iCloud is empty or unreachable.
 - **A different iCloud account** on the device, or VISR's data deleted from iCloud: VISR asks once at launch what to do and moves nothing until you answer.
+- **Uploading again after a deletion** begins a new set of saves in iCloud. Each device compares its own with it as if for the first time, so a device that was further along keeps its progress. A device with an older version of VISR leaves the new set alone and says that a newer version made it; its own saves stay where they are until it is updated.
 
 VISR never replaces or deletes a save on the device unless iCloud holds those exact bytes.
 
@@ -87,6 +88,8 @@ Record type `SaveSlot` in zone `Saves`:
 | `contentHash` | String | SHA-256 of the unit's files |
 | `meta` | String, encrypted | `key=value` lines: device, profile name, levels finished, checkpoint level, and so on |
 | `payload` | Asset | The files, deflated |
+
+The record `zone-epoch` holds no save. Its `contentHash` is a random name for the zone, made with the zone: a device that finds another name than the one in its state file forgets what it had in common with iCloud and compares everything afresh. In a zone that began with the record, every record has `minFormat` 2, because a reader of format 1 cannot tell a zone that was deleted and begun again from the one it knew. A zone that a format 1 build began, and that still holds its records, gets the record with `minFormat` 1 and stays open to that build.
 
 A checkpoint's `<key>` is a hash of what the game requires before it loads one (the disc build, the game state's layout checksum and size, the map file's checksum) and of `HALO_PORT_SAVED_GAME_VERSION` in `port/linux/include/halo_port_capacity.h`. **Raise that number when a change gives a structure in the game state another meaning without changing a size** (a field reordered, reused or reinterpreted): the game cannot tell such a checkpoint from its own, and the number is what keeps one from reaching a device on the other side of the change.
 
