@@ -1486,15 +1486,16 @@ static short hud_split_view_inset(
 	return (short)MAX(1, fast_ftol(fraction * (view->y1 - view->y0)));
 }
 
+/* (read again whenever a setting changes: the debug.knob_cycle chord steps the HUD's size live) */
 static real hud_split_scale_setting(
 	char const *name,
-	int *cache_set,
+	unsigned long *read_at,
 	real *cache)
 {
-	if (!*cache_set)
+	if (*read_at != config_changes())
 	{
+		*read_at = config_changes();
 		*cache = (real)PIN(config_real(name), 0.25, 1.0);
-		*cache_set = TRUE;
 	}
 	return local_player_count() > 2 ? *cache : 1.0f;
 }
@@ -1502,19 +1503,19 @@ static real hud_split_scale_setting(
 static real hud_split_hud_scale(
 	void)
 {
-	static int set = FALSE;
+	static unsigned long read_at = (unsigned long)-1;
 	static real scale;
 
-	return hud_split_scale_setting("debug.split_hud_scale", &set, &scale);
+	return hud_split_scale_setting("debug.split_hud_scale", &read_at, &scale);
 }
 
 static real hud_split_tracker_scale(
 	void)
 {
-	static int set = FALSE;
+	static unsigned long read_at = (unsigned long)-1;
 	static real scale;
 
-	return hud_split_scale_setting("debug.split_tracker_scale", &set, &scale);
+	return hud_split_scale_setting("debug.split_tracker_scale", &read_at, &scale);
 }
 
 /* the held view's HUD at this size against one player's: at full size its

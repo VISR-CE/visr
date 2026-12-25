@@ -69,6 +69,9 @@ static const struct knob knob_table[] = {
 	frame every refresh (90 Hz, or the uneven cadence when frames run long), every second (steady 45) or every third
 	(steady 30). Shown by letter so a comparison does not lead with the rate */
 	{ "cadence", "display.frame_repeat", KNOB_INTEGER, 3, { "0", "1", "2" }, { "A", "B", "C" } },
+	/* split screen's HUD with three or four players on one display: its size against one player's */
+	{ "HUD size", "debug.split_hud_scale", KNOB_REAL, 4, { "0.75", "0.65", "0.55", "0.5" },
+		{ "75%", "65%", "55%", "50%" } },
 };
 /* probe-region-end: knob-table */
 #define KNOB_COUNT ((int)(sizeof(knob_table) / sizeof(*knob_table)))
