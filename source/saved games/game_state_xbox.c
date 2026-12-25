@@ -488,9 +488,8 @@ static boolean move_persistent_storage_aside(
 
 	strcpy(old_path, path);
 	strcat(old_path, SAVED_GAME_ASIDE_SUFFIX);
-	/* MoveFileA does not replace: the slot keeps only the newest set-aside save */
-	DeleteFileA(old_path);
-	if (!MoveFileA(path, old_path))
+	/* the slot keeps only the newest set-aside save, replaced in one step: an app ended here has either */
+	if (!MoveFileExA(path, old_path, MOVEFILE_REPLACE_EXISTING))
 	{
 		error(_error_silent, "couldn't move persistent storage \"%s\" aside (#%lu)",
 			path, GetLastError());

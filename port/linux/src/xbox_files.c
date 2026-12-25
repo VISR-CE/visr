@@ -764,14 +764,14 @@ BOOL WINAPI DeleteFileA(LPCSTR file_name)
 	return TRUE;
 }
 
-BOOL WINAPI MoveFileA(LPCSTR existing_file_name, LPCSTR new_file_name)
+BOOL WINAPI MoveFileExA(LPCSTR existing_file_name, LPCSTR new_file_name, DWORD flags)
 {
 	char from[1024], to[1024];
 	struct posix_file_information information;
 
 	platform_translate_path(existing_file_name, from, sizeof(from));
 	platform_translate_path(new_file_name, to, sizeof(to));
-	if (posix_stat(to, &information) == 0)
+	if (!(flags & MOVEFILE_REPLACE_EXISTING) && posix_stat(to, &information) == 0)
 	{
 		SetLastError(ERROR_ALREADY_EXISTS);
 		return FALSE;
@@ -782,6 +782,11 @@ BOOL WINAPI MoveFileA(LPCSTR existing_file_name, LPCSTR new_file_name)
 		return FALSE;
 	}
 	return TRUE;
+}
+
+BOOL WINAPI MoveFileA(LPCSTR existing_file_name, LPCSTR new_file_name)
+{
+	return MoveFileExA(existing_file_name, new_file_name, 0);
 }
 
 BOOL WINAPI CopyFileA(LPCSTR existing_file_name, LPCSTR new_file_name, BOOL fail_if_exists)

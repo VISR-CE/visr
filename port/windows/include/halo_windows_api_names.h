@@ -40,6 +40,7 @@ also declares.
 #define LocalFree halo_xbox_LocalFree
 #define LocalSize halo_xbox_LocalSize
 #define MoveFileA halo_xbox_MoveFileA
+#define MoveFileExA halo_xbox_MoveFileExA
 #define OutputDebugStringA halo_xbox_OutputDebugStringA
 #define QueryPerformanceCounter halo_xbox_QueryPerformanceCounter
 #define QueryPerformanceFrequency halo_xbox_QueryPerformanceFrequency
