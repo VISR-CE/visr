@@ -57,7 +57,7 @@ PERF_REPORTS_DISCLOSURE = (
     "Sharing this data is part of testing; leaving the beta stops it."
 )
 CLOUD_SAVES_NOTE = (
-    "iCloud Saves is new and starts off. To try it, sign in to iCloud on each device, then turn on iCloud Saves "
+    "iCloud Saves starts off. To use it, sign in to iCloud on each device, then turn on iCloud Saves "
     "under Network Setup in the game's profile settings (on iPhone, iPad and Apple Vision Pro also on VISR's page "
     "in the Settings app). It takes effect at the next launch."
 )
