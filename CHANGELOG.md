@@ -44,6 +44,7 @@
 
 ### fix
 
+- **ai**: keep the game going when a script or a full level asks a swarm for something only a single character can do — infection forms share one actor that has no unit of its own, and seven places (command lists, charging, entering a vehicle, following, spawning from a unit, joining a swarm when the swarm components are used up, and a gunner's burst at a point) halted on it; each now leaves the swarm as it was, and a swarm ignores `ai_allow_charge` off
 - **devices**: load a map with more ungrouped devices than the device groups hold — every machine, control and light fixture without a scenario power or position group takes a group of its own from a table of 1,024, and the device after the last free one halted the game with "no more free device groups"; such a device now has no group and keeps the power and position its placement starts it with
 - **damage**: let a shot hit a vehicle that is attached as deep as the damaged-object list is long — `object_cause_damage` asserted in its loop over the vehicle's riders that the list had room, though the loop adds nothing to it, so a full list (the vehicle and 15 parents) halted the game
 - **physics**: let a vehicle run over a unit whose tag has an unknown motion sensor blip size — `physics_compute_biped_collision` scaled the vehicle's damage from a table of three by the unit's blip size and halted on any other size, which the tag check at load leaves to its readers; `physics_vehicle_killed_unit_damage_scale` takes such a size as medium
