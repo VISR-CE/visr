@@ -442,10 +442,28 @@ static boolean king_engine_initialize_for_new_map(
 	king_globals.hill_previous_controller = NONE;
 	king_globals.hill_state = king_hill_uncontrolled;
 	find_hill();
-	match_assert(
-		"c:\\halo\\SOURCE\\game\\game_engine_king.c",
-		0x154,
-		king_globals.hill_point_count != 0);
+	/* port: a map need not have hill 0, or any hill (a Custom Edition map
+	made for other game types): the original asserted one here, which the
+	retail game carried on past. The first of the map's hills that has an
+	area, the same one on every machine; with none the game runs with no
+	hill, which no height is inside (player_inside_hill) */
+	if (king_globals.hill_point_count == 0)
+	{
+		short hill_index;
+
+		for (hill_index = 0; hill_index < king_engine_num_hills && king_globals.hill_point_count == 0; hill_index++)
+		{
+			king_globals.hill_id = king_engine_hills[hill_index];
+			find_hill();
+		}
+		if (king_globals.hill_point_count == 0)
+		{
+			error(_error_silent, "### ERROR no king of the hill hill with an area; the game has no hill");
+			king_globals.hill_id = 0;
+			king_globals.hill_bottom = 1.0f;
+			king_globals.hill_top = 0.0f;
+		}
+	}
 
 	render_dynamic_quad_initialize();
 

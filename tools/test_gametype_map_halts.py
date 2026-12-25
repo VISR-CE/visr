@@ -1,0 +1,196 @@
+"""A map's own data must not trip the game's assertions (shipped builds halt on a failed one).
+
+Bug class: a value a map or a game type file can legally hold, which the retail game carried on past, halts the
+checked build. Each probe compiles the game's own functions with assertions that end the program, runs them on such
+data, and runs them again with the fix taken out (the negative control), where they must halt.
+
+- a game type on a map without its flags: King with no hill 0 or no hill, Oddball with no ball spawn, a Rally race
+  with fewer than two track flags.
+"""
+from __future__ import annotations
+
+import subprocess
+import tempfile
+from pathlib import Path
+
+from probekit import cc
+from probekit import source as probe_source
+
+COMMON = r"""
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef float real;
+typedef unsigned char boolean;
+typedef unsigned char byte;
+#define TRUE 1
+#define FALSE 0
+#define NONE (-1)
+#define MIN(a,b) ((a)>(b)?(b):(a))
+#define MAX(a,b) ((a)>(b)?(a):(b))
+#define CEILING(n,ceiling) ((n)>(ceiling)?(ceiling):(n))
+#define PIN(n,floor,ceiling) ((n)<(floor) ? (floor) : CEILING((n),(ceiling)))
+#define NUMBEROF(array) (sizeof(array) / sizeof(array[0]))
+#define FLAG(b) (1<<(b))
+#define TEST_FLAG(f, b) (((f)&(unsigned)FLAG(b))!=0)
+#define SET_FLAG(f, b, v) ((v) ? ((f)|=(unsigned)FLAG(b)) : ((f)&=~(unsigned)FLAG(b)))
+#define DATUM_INDEX_TO_ABSOLUTE_INDEX(index) ((index) & 0xFFFF)
+#define csmemset memset
+#define TICKS_PER_SECOND 30
+#define TICKS_PER_MINUTE (60 * TICKS_PER_SECOND)
+#define HALO_PORT_MAXIMUM_NETWORK_PLAYERS 128
+enum { _error_silent = 2 };
+static void check(int ok, char const *what, int line)
+{ if (!ok) { printf("HALT %d: %s\n", line, what); exit(3); } }
+#define match_assert(file, line, condition) check(!!(condition), #condition, line)
+#define match_vassert(file, line, condition, message) check(!!(condition), #condition, line)
+#define EXPECT(condition) do { if (!(condition)) { printf("FAIL %d: %s\n", __LINE__, #condition); exit(1); } } while (0)
+static void error(int kind, char const *format, ...) { (void)kind; (void)format; }
+typedef struct { real x, y; } real_point2d;
+typedef struct { real x, y, z; } real_point3d;
+typedef struct { real i, j; } real_vector2d;
+typedef struct { real i, j, k; } real_vector3d;
+static real distance_squared3d(real_point3d const *a, real_point3d const *b)
+{ return (a->x - b->x) * (a->x - b->x) + (a->y - b->y) * (a->y - b->y) + (a->z - b->z) * (a->z - b->z); }
+struct tag_block { long count; void *address; };
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) (&((type *)(block)->address)[index])
+@FLAG_TYPES@
+@FLAG_STRUCT@
+struct player_starting_location { real_point3d position; };
+struct scenario { struct tag_block players; struct tag_block netgame_flags; };
+static struct scenario_netgame_flag the_flags[40];
+static struct player_starting_location the_starts[1] = {{{7, 8, 9}}};
+static struct scenario the_scenario = {{1, the_starts}, {0, the_flags}};
+static struct scenario *global_scenario_get(void) { return &the_scenario; }
+static void add_flag(short type, short number, real x, real y, real z)
+{
+	struct scenario_netgame_flag *flag = &the_flags[the_scenario.netgame_flags.count++];
+	flag->type = type; flag->team_index = number;
+	flag->position.x = x; flag->position.y = y; flag->position.z = z;
+}
+static void add_square(short type, short number, real x)
+{
+	add_flag(type, number, x, 0, 0); add_flag(type, number, x + 2, 0, 0);
+	add_flag(type, number, x + 2, 2, 0); add_flag(type, number, x, 2, 0);
+}
+/* a random number the game did not ask for before would move every later one */
+static int randoms;
+static short random_range(short lower, short upper) { (void)upper; randoms++; return lower; }
+"""
+
+
+def common() -> str:
+    definitions = "source/scenario/scenario_definitions.h"
+    return COMMON.replace("@FLAG_TYPES@", probe_source.enumeration(definitions, "_netgame_flag_hill")).replace(
+        "@FLAG_STRUCT@", probe_source.structure(definitions, "scenario_netgame_flag"))
+
+
+def run_probe(code: str, *arguments: str, halts: bool = False) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        src, exe = Path(tmp) / "probe.c", Path(tmp) / "probe"
+        src.write_text(common() + code, encoding="latin-1")
+        cc.build([src], output=exe, port_stubs=True, relaxed=["unused-function", "unused-variable"])
+        out = subprocess.run([str(exe), *arguments], capture_output=True, text=True)
+    if halts:
+        assert out.returncode == 3 and "HALT" in out.stdout, out.stdout + out.stderr
+        return
+    assert out.returncode == 0 and "ok" in out.stdout, out.stdout + out.stderr
+
+
+def functions(path: str, *names: str) -> str:
+    return "\n".join(probe_source.function(path, name) for name in names)
+
+
+ENGINE = "source/game/game_engine.c"
+GEOMETRY = "source/math/geometry.c"
+
+# ---------- King of the Hill
+
+KING = "source/game/game_engine_king.c"
+
+KING_PROBE = r"""
+enum { MAXIMUM_HILL_POINTS = 12, MAXIMUM_HILLS = 64, HILL_MOVE_TIME = TICKS_PER_MINUTE };
+enum { king_hill_uncontrolled };
+KING_GLOBALS
+static struct king_globals king_globals;
+static short king_engine_num_hills;
+static short king_engine_hills[MAXIMUM_HILLS];
+struct player_datum { long unit_index; };
+struct unit_datum { struct { real_point3d bounding_sphere_center; } object; };
+static struct player_datum the_player = {1};
+static struct unit_datum the_unit;
+static struct player_datum *player_get(long index) { (void)index; return &the_player; }
+static struct unit_datum *unit_get(long index) { (void)index; return &the_unit; }
+static void render_dynamic_quad_initialize(void) {}
+static real cross_product2d(real_vector2d const *a, real_vector2d const *b) { return a->i * b->j - a->j * b->i; }
+/* (the hull of the probe's hills, squares given in order: itself; of fewer than three points: none, as the game's) */
+static short convex_hull2d(short count, real_point2d const *points, short *indices)
+{
+	short index;
+	(void)points;
+	if (count < 3) return 0;
+	for (index = 0; index < count; index++) indices[index] = index;
+	return count;
+}
+static void find_hill(void);
+PRODUCTION
+static boolean inside(real x, real y, real z)
+{
+	the_unit.object.bounding_sphere_center.x = x; the_unit.object.bounding_sphere_center.y = y;
+	the_unit.object.bounding_sphere_center.z = z;
+	return player_inside_hill(0);
+}
+int main(int argc, char **argv)
+{
+	char const *map = argc > 1 ? argv[1] : "";
+	if (!strcmp(map, "hill0")) { add_square(_netgame_flag_hill, 3, 20); add_square(_netgame_flag_hill, 0, 10); }
+	if (!strcmp(map, "hills12")) { add_square(_netgame_flag_hill, 2, 20); add_square(_netgame_flag_hill, 1, 10); }
+	if (!strcmp(map, "line")) { add_flag(_netgame_flag_hill, 0, 0, 0, 0); add_flag(_netgame_flag_hill, 0, 1, 0, 0); }
+	add_flag(_netgame_flag_ctf_flag, 0, 0, 0, 0);
+	EXPECT(king_engine_initialize_for_new_map());
+	EXPECT(randoms == 0);
+	if (!strcmp(map, "hill0"))
+	{
+		/* a map with hill 0 starts on it, as it did */
+		EXPECT(king_globals.hill_id == 0 && king_globals.hill_point_count == 4);
+		EXPECT(king_globals.hill_bottom == -0.1f && king_globals.hill_top == 0.8f && king_globals.hill_center.x == 11);
+		EXPECT(inside(11, 1, 0) && !inside(21, 1, 0) && !inside(11, 1, 2));
+	}
+	else if (!strcmp(map, "hills12"))
+	{
+		/* the first hill the map lists */
+		EXPECT(king_globals.hill_id == 2 && king_globals.hill_point_count == 4);
+		EXPECT(inside(21, 1, 0) && !inside(11, 1, 0));
+	}
+	else
+	{
+		/* no hill: nobody is ever on it, at the height a cleared hill has or any other */
+		EXPECT(king_globals.hill_id == 0 && king_globals.hill_point_count == 0);
+		EXPECT(!inside(0, 0, 0) && !inside(0, 0, 0.5f) && !inside(11, 1, 0));
+	}
+	puts("ok");
+	return 0;
+}
+"""
+
+KING_FIX = "\tif (king_globals.hill_point_count == 0)\n\t{\n\t\tshort hill_index;\n"
+KING_BEFORE = "\tmatch_assert(\"\", 0x154, king_globals.hill_point_count != 0);\n\tif (FALSE)\n\t{\n\t\tshort hill_index;\n"
+
+
+def king_probe() -> str:
+    return KING_PROBE.replace("KING_GLOBALS", probe_source.structure("source/game/game_engine_king.h", "king_globals")).replace(
+        "PRODUCTION", functions(ENGINE, "find_netgame_flags") + "\n" + functions(GEOMETRY, "convex_hull2d_test_point")
+        + "\n" + functions(KING, "point3d_to_point2d", "find_hill", "player_inside_hill", "king_engine_initialize_for_new_map"))
+
+
+def test_king_starts_on_a_map_without_hill_zero_or_any_hill():
+    for map_name in ("hill0", "hills12", "none", "line"):
+        run_probe(king_probe(), map_name)
+
+
+def test_king_halted_on_those_maps_before():
+    with probe_source.mutating(KING, KING_FIX, KING_BEFORE):
+        run_probe(king_probe(), "hill0")
+        for map_name in ("hills12", "none", "line"):
+            run_probe(king_probe(), map_name, halts=True)
