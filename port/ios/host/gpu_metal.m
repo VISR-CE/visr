@@ -11511,6 +11511,20 @@ static id<MTLTexture> upscale_into(id<MTLTexture> back_buffer, NSUInteger conten
 			output.storageMode = MTLStorageModePrivate;
 			output.usage = upscaler.outputTextureUsage | MTLTextureUsageShaderRead;
 			upscaled = [device newTextureWithDescriptor:output];
+			if (!upscaled)
+			{
+				static BOOL logged;
+
+				/* no memory for the scaler's output: the scaler goes with it, so the next frame that needs one asks
+				for both again (kept, it matched every later frame and they were scaled into nothing), and this
+				frame's picture is scaled bilinearly */
+				if (!logged)
+					platform_log("Metal: no memory for MetalFX's %ldx%ld output; the picture is scaled bilinearly until "
+						"there is (reported once)", width, height);
+				logged = YES;
+				upscaler = nil;
+				return back_buffer;
+			}
 			platform_log("Metal: MetalFX scales %lux%lu up to %ldx%ld", (unsigned long)back_buffer.width,
 				(unsigned long)back_buffer.height, width, height);
 		}
