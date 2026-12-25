@@ -477,10 +477,14 @@ boolean structure_test_line2d(
 				{
 					struct path_collision_result p0_result;
 
+					/* port: was < structure->pathfinding_surfaces.count. A map may have
+					fewer pathfinding surfaces than surfaces: such a surface has no
+					flags (path_pathfinding_surface), so the line is blocked below, as
+					when it can't get back to p0 */
 					match_assert(
 						"c:\\halo\\SOURCE\\ai\\path_structure_bsp.c",
 						316,
-						surface_index>=0 && surface_index<structure->pathfinding_surfaces.count);
+						surface_index>=0 && surface_index<bsp->surfaces.count);
 					point_in_surface.x /= edge_count;
 					point_in_surface.y /= edge_count;
 
