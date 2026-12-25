@@ -9,8 +9,12 @@ through the sleep should, and the next reading goes on from there. */
 #ifndef PLATFORM_GAME_CLOCK_H
 #define PLATFORM_GAME_CLOCK_H
 
+/* the clock's last value. Aligned by hand: 32-bit Linux aligns an unsigned long long to 4 bytes, and an atomic one there
+is a call to libatomic, which no build links. */
+typedef unsigned long long platform_game_clock_last __attribute__((aligned(8)));
+
 /* `real` (ns) read before `stopped` (ms); `last` is the clock's own, zero at first. Any thread. */
-static inline unsigned long long platform_game_clock_step(unsigned long long *last, unsigned long long real,
+static inline unsigned long long platform_game_clock_step(platform_game_clock_last *last, unsigned long long real,
 	unsigned long long stopped)
 {
 	unsigned long long stopped_ns = stopped * 1000000ULL;

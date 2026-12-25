@@ -971,7 +971,7 @@ they wait for it as long as internet play's away notice says
 (platform_real_milliseconds), by which it sees the stop. */
 static unsigned long long platform_clock_nanoseconds(void)
 {
-	static unsigned long long last;
+	static platform_game_clock_last last;
 	/* (in this order, in two statements: platform_game_clock.h) */
 	unsigned long long real = platform_real_nanoseconds();
 	unsigned long long stopped = (unsigned long long)posix_background_milliseconds();
