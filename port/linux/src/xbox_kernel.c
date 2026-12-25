@@ -8,6 +8,7 @@ threads, asynchronous procedure calls, time, memory and debug output.
 #include "platform.h"
 #include "port_config.h"
 #include "halo_virtual_clock.h"
+#include "platform_game_clock.h"
 #include "posix.h"
 
 #include <errno.h>
@@ -970,7 +971,12 @@ they wait for it as long as internet play's away notice says
 (platform_real_milliseconds), by which it sees the stop. */
 static unsigned long long platform_clock_nanoseconds(void)
 {
-	return platform_real_nanoseconds() - (unsigned long long)posix_background_milliseconds() * 1000000ULL;
+	static unsigned long long last;
+	/* (in this order, in two statements: platform_game_clock.h) */
+	unsigned long long real = platform_real_nanoseconds();
+	unsigned long long stopped = (unsigned long long)posix_background_milliseconds();
+
+	return platform_game_clock_step(&last, real, stopped);
 }
 
 /* the game's clock on real time: the real clock itself, or after
