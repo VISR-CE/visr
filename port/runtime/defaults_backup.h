@@ -24,6 +24,7 @@ extern "C" {
 /* All of the app's defaults together with the archive: measured on an Apple TV HD, 1,024,000 bytes were stored and
    1,109,264 ended the app, so this stays under what was stored. */
 #define DEFAULTS_BACKUP_SYSTEM_LIMIT (1000u * 1000u)
+#define DEFAULTS_BACKUP_SYSTEM_STORED (1000u * 1024u)
 
 typedef struct defaults_backup_store {
 	void *context;
@@ -32,6 +33,8 @@ typedef struct defaults_backup_store {
 	/* replaces the stored archive; 0 on success */
 	int (*set)(void *context, const unsigned char *data, size_t size);
 	void (*log)(void *context, const char *message);
+	/* the largest archive it would take now, given the stored one's size (defaults_backup_room); NULL: any */
+	size_t (*room)(void *context, size_t stored);
 } defaults_backup_store;
 
 typedef struct defaults_backup_summary {
@@ -40,19 +43,21 @@ typedef struct defaults_backup_summary {
 	size_t bytes;       /* save: the archive's size */
 	int stored;         /* save: 1 when the archive differed from the stored one and was written */
 	int kept_previous;  /* save: 1 when the folder had lost config.toml (a purge) and the stored archive was kept */
-	int dropped;        /* save: files taken out of the stored archive after the store refused the new one */
 	int failed;         /* restore: files that could not be written back */
 } defaults_backup_summary;
 
-/* Whether a store whose other keys take `others` bytes may replace an archive of `stored` bytes with one of `size`.
-   One no larger than the stored one always may: the total only falls, and the system already took more. */
-int defaults_backup_fits(size_t others, size_t stored, size_t size);
+/* The largest archive a store may take whose other keys take `others` bytes and whose stored archive has `stored`.
+   Past DEFAULTS_BACKUP_SYSTEM_LIMIT one as large as the stored one still may: the files the player removed leave it,
+   and no total past what was measured to be stored is ever written. */
+size_t defaults_backup_room(size_t others, size_t stored);
 
 /* Builds the archive of `data_root` (config.toml beside save/) within `limit` bytes and stores it when it differs
    from the one stored. A folder without config.toml (a purge, not a player's deletion) never replaces a stored
    archive that holds files: that archive is what the next launch restores from. A config.toml that is there but past
-   the budget is left out like any other unit, and the rest is stored. Returns 0, or -1 when the store refused it: then the files the player
-   removed still leave the stored archive, which gets smaller by it, so no restore brings them back. */
+   the budget is left out like any other unit, and the rest is stored. With less room in the store than `limit` the
+   archive is built to fit it, the newest first, so a removed file does not stay in it for want of room; with room for
+   less than is stored and for less than every file, what is stored stays. Returns 0, or -1 when nothing could be
+   stored. */
 int defaults_backup_save(const char *data_root, const defaults_backup_store *store, size_t limit,
                          defaults_backup_summary *summary);
 
