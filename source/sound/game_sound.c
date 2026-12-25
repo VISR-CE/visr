@@ -369,9 +369,12 @@ long game_looping_sound_new(
 		240,
 		marker_name);
 
+	/* port: no looping sound on an object that is gone (a script's handle
+	can outlive its object, and the marker lookup halted on it) */
 	if (definition_index != NONE
 		&& (object_index == NONE
-			|| object_get_marker_by_name(object_index, marker_name, &marker, 1)))
+			|| (object_try_and_get(object_index)
+				&& object_get_marker_by_name(object_index, marker_name, &marker, 1))))
 	{
 		looping_sound_index = datum_new(game_looping_sound_data);
 		if (looping_sound_index != NONE)
@@ -545,7 +548,14 @@ void scripted_sound_new(
 		definition->scripting_time = game_time_get()
 			+ (long)definition->longest_permutation_length * TICKS_PER_SECOND / 1000;
 		scale = PIN(scale, 0.f, 1.f);
-		if (source_object_index != NONE)
+		if (source_object_index != NONE && !object_try_and_get(source_object_index))
+		{
+			/* port: an object that is gone says nothing (a script's handle
+			can outlive its object, and the marker lookup halted on it); the
+			script's wait for the sound is set above all the same */
+			impulse_sound_index = NONE;
+		}
+		else if (source_object_index != NONE)
 		{
 			short node_index;
 
