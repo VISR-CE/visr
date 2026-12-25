@@ -152,6 +152,11 @@ static void connection_close(struct connection *connection, char const *reason)
 	connection->used = FALSE;
 }
 
+#define network_game_client_get_local_machine_index() 7
+#define NUMBEROF(array) ((short)(sizeof(array) / sizeof((array)[0])))
+static unsigned long fake_host_address;
+#define map_share_host_address() fake_host_address
+
 #include "under_test.inc"
 
 #define ADDRESS(a, b, c, d) \
@@ -268,6 +273,57 @@ int main(int argc, char **argv)
 		CHECK(source_address_allowed(ADDRESS(127, 0, 0, 2), ADDRESS(127, 0, 0, 1)),
 			"a copy beside a loopback host was refused");
 		CHECK(source_address_allowed(ADDRESS(25, 4, 5, 6), ADDRESS(25, 1, 2, 3)), "a VPN's player was refused");
+		return 0;
+	}
+	/* the players a host names by address, as the download takes them: of
+	the host's own kind; those of internet play, which are reached by their
+	key hashes, whatever address stands beside them */
+	CASE("sources-named")
+	{
+		static struct
+		{
+			char const *description;
+			unsigned long host, address;
+			byte flags;
+			boolean taken;
+		} const rows[] =
+		{
+			{ "a LAN host's player", ADDRESS(192, 168, 1, 5), ADDRESS(192, 168, 1, 9), 0, TRUE },
+			{ "a player of another private network", ADDRESS(10, 0, 0, 5), ADDRESS(172, 16, 4, 4), 0, TRUE },
+			{ "a link-local host's player", ADDRESS(169, 254, 1, 1), ADDRESS(169, 254, 7, 7), 0, TRUE },
+			{ "a copy beside a loopback host", ADDRESS(127, 0, 0, 1), ADDRESS(127, 0, 0, 1), 0, TRUE },
+			{ "a public host's public player", ADDRESS(203, 0, 113, 5), ADDRESS(198, 51, 100, 9), 0, TRUE },
+			{ "a LAN host's public player", ADDRESS(192, 168, 1, 5), ADDRESS(198, 51, 100, 9), 0, FALSE },
+			{ "a public host's 10/8", ADDRESS(203, 0, 113, 5), ADDRESS(10, 0, 0, 9), 0, FALSE },
+			{ "a public host's 172.16/12", ADDRESS(203, 0, 113, 5), ADDRESS(172, 31, 255, 9), 0, FALSE },
+			{ "a public host's 192.168/16", ADDRESS(203, 0, 113, 5), ADDRESS(192, 168, 1, 1), 0, FALSE },
+			{ "a public host's link-local", ADDRESS(203, 0, 113, 5), ADDRESS(169, 254, 1, 1), 0, FALSE },
+			{ "a public host's loopback", ADDRESS(203, 0, 113, 5), ADDRESS(127, 0, 0, 1), 0, FALSE },
+			{ "an internet play host's private address", ADDRESS(100, 64, 0, 1), ADDRESS(192, 168, 1, 1), 0, FALSE },
+			/* (a relay's or IPv6's: the host's address is internet play's own) */
+			{ "an internet play host's player", ADDRESS(100, 64, 0, 1), 0, FLAG(_source_internet_bit), TRUE },
+			{ "one with an address beside", ADDRESS(100, 64, 0, 1), ADDRESS(192, 168, 1, 9), FLAG(_source_internet_bit),
+				TRUE },
+		};
+		int index;
+
+		for (index = 0; index < (int)(sizeof(rows) / sizeof(rows[0])); index++)
+		{
+			struct distributed_map_share_sources sources = { 0 };
+			struct distributed_map_share_source entry = { 0 };
+
+			memset(&map_share_globals, 0, sizeof(map_share_globals));
+			map_share_globals.download.state = _download_transferring;
+			fake_host_address = rows[index].host;
+			sources.count = 1;
+			entry.machine_index = 3;
+			entry.flags = rows[index].flags;
+			entry.address = rows[index].address;
+			download_sources(&sources, &entry);
+			CHECK(map_share_globals.download.sources[0].host, "the host itself is not a source");
+			CHECK(map_share_globals.download.source_count == (rows[index].taken ? 2 : 1), "%s was %s",
+				rows[index].description, rows[index].taken ? "refused" : "taken");
+		}
 		return 0;
 	}
 	/* the pieces' hashes: the host's at once, the others it named a little
