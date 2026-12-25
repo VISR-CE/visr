@@ -20,6 +20,12 @@ from .linux_build import (LINUX_PROFILE, auto_init_flags, MUSL_MATH_DIR, STB_VOR
 from .ninja_syntax import Writer
 from .guest_epoch import ENVIRONMENT, guest_epoch_prefix
 
+# A constant index past the end of an array is an error in every guest unit of our own: signalling kept seven topics
+# in a list of six, and the warnings being off hid it. `-w` would silence the error too, so the game and the platform
+# layer turn their warnings off with `-Wno-everything`; the guest runtime keeps its warnings. musl keeps `-w`.
+OUT_OF_BOUNDS_ERROR = "-Werror=array-bounds"
+OWN_WARNING_FLAGS = ("-Wno-everything", OUT_OF_BOUNDS_ERROR)
+
 PORT_DIR = Path("port/runtime")
 LINUX_DIR = Path("port/linux")
 BUILD = Path("build/ios")
@@ -370,7 +376,7 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
     # the game
     objects: List[Path] = []
     game_flags = [
-        "-std=gnu89", "-D__STRICT_ANSI__", "-w",
+        "-std=gnu89", "-D__STRICT_ANSI__", *OWN_WARNING_FLAGS,
         "-Wno-error=incompatible-pointer-types",
         "-Wno-error=incompatible-function-pointer-types",
         "-Wno-error=int-conversion",
@@ -399,7 +405,7 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
 
     # the platform layer shared with Linux, and the guest runtime
     platform_cflags = " ".join([
-        guest_abi, guest_code, "-std=gnu11", "-D_GNU_SOURCE", "-DHALO_LINUX_PLATFORM_LAYER", "-w", profile_flags,
+        guest_abi, guest_code, "-std=gnu11", "-D_GNU_SOURCE", "-DHALO_LINUX_PLATFORM_LAYER", *OWN_WARNING_FLAGS, profile_flags,
         *auto_init_flags(sln),
         f"-include {prefix_header}", f"-include {platform_semantics_header}",
         f"-I{LINUX_DIR}/src", f"-I{LINUX_DIR}/include", f"-I{PORT_DIR}/guest/runtime",
@@ -438,7 +444,7 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
         objects.append(guest_object(ZLIB_DIR / name, " ".join([platform_cflags, *ZLIB_DEFINES,
                                                               "-U__ARM_FEATURE_CRC32"])))
     runtime_internal_cflags = " ".join([
-        guest_abi, "-std=c99", "-ffreestanding", "-fno-common", "-D_XOPEN_SOURCE=700", "-D_GNU_SOURCE",
+        guest_abi, "-std=c99", "-ffreestanding", "-fno-common", "-D_XOPEN_SOURCE=700", "-D_GNU_SOURCE", OUT_OF_BOUNDS_ERROR,
         # guest_host.h includes gpu.h (port/linux/src)
         f"-I{PORT_DIR}/guest/runtime", f"-I{PORT_DIR}/include", f"-I{LINUX_DIR}/src",
         f"-I{arch}", f"-I{MUSL_DIR}/arch/generic", f"-I{libc_internal}",
@@ -446,7 +452,7 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
         f"-I{MUSL_DIR}/src/internal", f"-I{libc_include}", f"-I{MUSL_DIR}/include",
     ])
     runtime_cflags = " ".join([
-        guest_abi, guest_code, "-std=gnu11", "-D_GNU_SOURCE",
+        guest_abi, guest_code, "-std=gnu11", "-D_GNU_SOURCE", OUT_OF_BOUNDS_ERROR,
         f"-I{PORT_DIR}/guest/runtime", f"-I{PORT_DIR}/include", f"-I{LINUX_DIR}/src",
         f"-I{SDL_DIR}/include", *libc_includes,
     ])
