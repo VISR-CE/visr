@@ -2469,7 +2469,10 @@ static void text_input_update(void)
 #endif
 		/* (on the main thread, like every stop and start: SDL removes a UIKit text view, and UIKit's keyboard
 		queue asserts when that comes from the game thread while the keyboard is still coming up) */
-		if (text_input_on && !text_input_touch) host_main_sync_f(window, text_input_stop_main);
+		/* (host_main_poll_hop_f: waited for, except on visionOS, where the poll runs inside the Compositor's open
+		frame and a wait would hold the head-tracked picture still while UIKit builds or removes the text view; the
+		stop and the start below reach main in the order they are made) */
+		if (text_input_on && !text_input_touch) host_main_poll_hop_f(window, text_input_stop_main);
 		text_input_on = 0;
 		text_input_applied = text_input_revision;
 	}
@@ -2492,7 +2495,7 @@ static void text_input_update(void)
 	text_input_on = text_input_wanted;
 	/* SDL builds and removes a Cocoa or UIKit text view here, so it runs on the
 	   main thread when the game thread owns this loop */
-	host_main_sync_f(window, text_input_on ? text_input_start_main : text_input_stop_main);
+	host_main_poll_hop_f(window, text_input_on ? text_input_start_main : text_input_stop_main);
 	if (text_input_on)
 		host_logf(HOST_LOG_INFO, "keyboard: up for a text field");
 #endif
