@@ -247,6 +247,23 @@ static int cut_off_at_a30(int hash)
 	return 0;
 }
 
+/* makes a30's last unfinished start `hours` older */
+static void start_age(int hours)
+{
+	char directory[1100], path[1200], text[200], aged[260];
+	long long last;
+	int count, at;
+	FILE *file;
+
+	assert(map_pictures_cache_path(directory, sizeof(directory), test_root, "stock:a30"));
+	snprintf(path, sizeof(path), "%sstarted.txt", directory);
+	assert((file = fopen(path, "r")) && fgets(text, sizeof(text), file));
+	fclose(file);
+	assert(sscanf(text, "%d %lld %n", &count, &last, &at) == 2);
+	snprintf(aged, sizeof(aged), "%d %lld %s", count, last - hours * 3600LL, text + at);
+	assert(file_write(path, aged, strlen(aged)));
+}
+
 /* The class: a map that ends the game or hangs it while its picture is made does not do so at every launch. A game
 closed in the middle leaves the same trace, so the map is tried again, and a finished map starts its count over. */
 static void unfinished_starts(void)
@@ -260,7 +277,19 @@ static void unfinished_starts(void)
 	/* three starts and no end: left alone, and nothing brings the stage up */
 	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = 4243; run_maps();
 	assert(!refresh_calls && !render.rendered && identities == 23);
-	/* ... until the request changes */
+	/* ... for a day: a game that was only closed each time gets its picture then */
+	start_age(23);
+	assert(!cut_off_at_a30(4243));
+	start_age(1);
+	/* a fourth start that does not finish either waits for two days */
+	assert(cut_off_at_a30(4243) && !cut_off_at_a30(4243));
+	start_age(25);
+	assert(!cut_off_at_a30(4243));
+	start_age(23);
+	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = 4243; run_maps();
+	assert(refresh_calls == 1 && render.rendered == 1);
+	/* a request that changes is a new one: the count starts over */
+	assert(cut_off_at_a30(4243) && cut_off_at_a30(4243) && cut_off_at_a30(4243) && !cut_off_at_a30(4243));
 	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = 4244; run_maps();
 	assert(refresh_calls == 1 && render.rendered == 23);
 }

@@ -24,6 +24,7 @@ meta.json. Then the menu comes back and the map menus show the pictures
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* port/runtime/guest/runtime/guest_host.h */
 int host_photo_mode_available(void);
@@ -313,55 +314,69 @@ static int attempt_matches(const char *directory, const struct map_pictures_requ
 	return match;
 }
 
-/* A map being rendered leaves a record of how many times it was started and not finished: a map that takes the game
-down with it, or hangs it, never gets to attempt_write, and would be loaded again at every launch. Being closed in the
-middle looks the same from here, so a map is started a few times before the request counts as tried. */
+/* A map being rendered leaves a record of how many times it was started and not finished, and when: a map that takes
+the game down with it, or hangs it, never gets to attempt_write, and would be loaded again at every launch. Being closed
+in the middle looks the same from here, so a map is started at the next launch a few times, and after that once a day,
+then after two days, four and so on: a picture that was only cut short is made a day later, not never. */
 #define UNFINISHED_STARTS 3
+#define UNFINISHED_STARTS_COUNTED 9 /* the wait stops doubling here, at 64 days */
+#define UNFINISHED_WAIT_SECONDS (24L * 60 * 60)
 
 static int starts_path(char *path, size_t size, const char *directory)
 {
 	return snprintf(path, size, "%sstarted.txt", directory) < (int)size;
 }
 
-/* the starts of this request that did not finish */
-static int starts_read(const char *directory, const struct map_pictures_request *request)
+/* the starts of this request that did not finish, and when the last was */
+static int starts_read(const char *directory, const struct map_pictures_request *request, long long *last)
 {
-	char path[1200], text[160], saved[160];
+	char path[1200], text[160], saved[200];
 	uint32_t size = 0;
 	uint8_t *data;
-	int starts = 0;
+	int starts = 0, count = 0, at = 0;
 
+	*last = 0;
 	if (!starts_path(path, sizeof(path), directory) || !(data = file_read(path, &size)))
 		return 0;
-	if (size > 2 && size < sizeof(saved) && attempt_text(text, sizeof(text), request))
+	if (size < sizeof(saved) && attempt_text(text, sizeof(text), request))
 	{
 		memcpy(saved, data, size);
 		saved[size] = 0;
-		if (saved[0] >= '1' && saved[0] <= '9' && saved[1] == ' ' && !strcmp(saved + 2, text))
-			starts = saved[0] - '0';
+		if (sscanf(saved, "%1d %19lld %n", &count, last, &at) == 2 && at && !strcmp(saved + at, text))
+			starts = count;
 	}
 	free(data);
 	return starts;
 }
 
+/* 1 while the map waits for its next start (a clock set back does not hold it) */
 static int starts_used_up(const char *directory, const struct map_pictures_request *request)
 {
-	if (starts_read(directory, request) < UNFINISHED_STARTS)
+	long long last, since;
+	int starts = starts_read(directory, request, &last);
+
+	if (starts < UNFINISHED_STARTS)
 		return 0;
-	platform_log("map pictures: %s: started %d times and never finished; not started again", render.key,
-		UNFINISHED_STARTS);
+	since = (long long)time(NULL) - last;
+	if (since < 0 || since >= (long long)UNFINISHED_WAIT_SECONDS << (starts - UNFINISHED_STARTS))
+		return 0;
+	platform_log("map pictures: %s: started %d times and never finished; not started again yet", render.key, starts);
 	return 1;
 }
 
 /* before the map is loaded */
 static void start_record(const struct map_pictures_request *request)
 {
-	char directory[1100], path[1200], text[160], record[170];
+	char directory[1100], path[1200], text[160], record[200];
+	long long last;
+	int starts;
 
 	if (map_directory(directory, sizeof(directory), render.key) && make_directories(directory) &&
 		starts_path(path, sizeof(path), directory) && attempt_text(text, sizeof(text), request))
 	{
-		snprintf(record, sizeof(record), "%d %s", starts_read(directory, request) + 1, text);
+		starts = starts_read(directory, request, &last);
+		snprintf(record, sizeof(record), "%d %lld %s",
+			starts < UNFINISHED_STARTS_COUNTED ? starts + 1 : UNFINISHED_STARTS_COUNTED, (long long)time(NULL), text);
 		file_write(path, record, strlen(record));
 	}
 }
