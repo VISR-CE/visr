@@ -1105,6 +1105,27 @@ static void transparent_geometry_camera_eye_constants(
 }
 
 
+/* port: the frame a numeric shader shows for one digit of its counter: the
+counter's digit in base frame_count, the lowest first. A map with no bitmaps
+(frame_count is the map's) has only its first frame to ask for, where the
+division by it faulted. */
+static short numeric_counter_digit(
+	short counter_value,
+	short frame_count,
+	short digit_index)
+{
+	if (frame_count <= 0)
+	{
+		return 0;
+	}
+	while (digit_index-- > 0)
+	{
+		counter_value /= frame_count;
+	}
+
+	return counter_value % frame_count;
+}
+
 void rasterizer_transparent_geometry_group_draw(
 	struct transparent_geometry_group *group,
 	boolean dirty)
@@ -2000,14 +2021,11 @@ void rasterizer_transparent_geometry_group_draw(
 								short counter_limit = shader_transparent_generic->generic.numeric_counter_limit;
 								short counter_value = PIN(fast_ftol(floor(counter_limit*
 									group->animation->values[function_index] + 0.5f)), 0, counter_limit);
-								short digit_index;
 
-								for (digit_index = 0;
-									digit_index < group->shader_permutation_index;
-									digit_index++)
-									counter_value /= frame_count;
-
-								bitmap_sequence_index = counter_value%frame_count;
+								bitmap_sequence_index = numeric_counter_digit(
+									counter_value,
+									frame_count,
+									group->shader_permutation_index);
 							}
 
 							if (shader_transparent_generic->generic.maps.count > 0)
@@ -2517,14 +2535,11 @@ void rasterizer_transparent_geometry_group_draw(
 									short counter_limit = shader_transparent_chicago->chicago.numeric_counter_limit;
 									short counter_value = PIN(fast_ftol(floor(counter_limit*
 										group->animation->values[function_index] + 0.5f)), 0, counter_limit);
-									short digit_index;
 
-									for (digit_index = 0;
-										digit_index < group->shader_permutation_index;
-										digit_index++)
-										counter_value /= frame_count;
-
-									bitmap_sequence_index = counter_value%frame_count;
+									bitmap_sequence_index = numeric_counter_digit(
+										counter_value,
+										frame_count,
+										group->shader_permutation_index);
 								}
 							}
 
