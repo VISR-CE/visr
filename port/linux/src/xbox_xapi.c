@@ -128,12 +128,36 @@ static BOOL save_file_is_blank(const char *path)
 	return blank;
 }
 
-int halo_save_folder_holds_nothing(const char *directory)
+static BOOL save_files_are_same(const char *path, const char *other_path)
 {
-	char path[MAX_PATH * 2];
+	unsigned char bytes[8 * 1024], other_bytes[8 * 1024];
+	HANDLE file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+	HANDLE other = CreateFileA(other_path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+	DWORD read = 0, other_read = 0;
+	BOOL same = file != INVALID_HANDLE_VALUE && other != INVALID_HANDLE_VALUE;
+
+	while (same)
+	{
+		same = ReadFile(file, bytes, sizeof(bytes), &read, NULL) &&
+			ReadFile(other, other_bytes, sizeof(other_bytes), &other_read, NULL) &&
+			read == other_read && !memcmp(bytes, other_bytes, read);
+		if (!read)
+			break;
+	}
+	if (file != INVALID_HANDLE_VALUE)
+		CloseHandle(file);
+	if (other != INVALID_HANDLE_VALUE)
+		CloseHandle(other);
+	return same;
+}
+
+/* every file of the player's in the folder is in `other` too; with no `other` there is none */
+static BOOL save_folder_is_spare(const char *directory, const char *other)
+{
+	char path[MAX_PATH * 2], other_path[MAX_PATH * 2];
 	WIN32_FIND_DATAA data;
 	HANDLE find;
-	BOOL nothing = TRUE;
+	BOOL spare = TRUE;
 
 	if (snprintf(path, sizeof(path), "%s*", directory) >= (int)sizeof(path))
 		return FALSE;
@@ -145,12 +169,23 @@ int halo_save_folder_holds_nothing(const char *directory)
 	{
 		if (data.cFileName[0] == '.' || !_stricmp(data.cFileName, SAVE_META_FILE))
 			continue;
-		nothing = !_stricmp(data.cFileName, "savegame.bin") &&
-			snprintf(path, sizeof(path), "%s%s", directory, data.cFileName) < (int)sizeof(path) &&
-			save_file_is_blank(path);
-	} while (nothing && FindNextFileA(find, &data));
+		spare = snprintf(path, sizeof(path), "%s%s", directory, data.cFileName) < (int)sizeof(path) &&
+			((!_stricmp(data.cFileName, "savegame.bin") && save_file_is_blank(path)) ||
+			(other && snprintf(other_path, sizeof(other_path), "%s%s", other, data.cFileName) < (int)sizeof(other_path) &&
+			save_files_are_same(path, other_path)));
+	} while (spare && FindNextFileA(find, &data));
 	CloseHandle(find);
-	return nothing;
+	return spare;
+}
+
+int halo_save_folder_holds_nothing(const char *directory)
+{
+	return save_folder_is_spare(directory, NULL);
+}
+
+int halo_save_folder_is_copied(const char *directory, const char *other)
+{
+	return save_folder_is_spare(directory, other);
 }
 
 /* The name is whole on the disk before anything is put beside it: a power cut that left it empty left a profile no

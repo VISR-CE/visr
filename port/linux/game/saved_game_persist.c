@@ -177,11 +177,12 @@ boolean saved_game_persist_copy_file(
 	char session_path[PERSIST_PATH_SIZE] = "";
 	char host_from_path[PERSIST_PATH_SIZE] = "";
 	char host_to_path[PERSIST_PATH_SIZE] = "";
+	boolean copied;
 
 	platform_translate_path("z:\\savegame.bin", session_path, PERSIST_PATH_SIZE);
 	platform_translate_path(from_path, host_from_path, PERSIST_PATH_SIZE);
 	platform_translate_path(to_path, host_to_path, PERSIST_PATH_SIZE);
-	return session_path[0] && host_from_path[0] && host_to_path[0] &&
+	copied = session_path[0] && host_from_path[0] && host_to_path[0] &&
 		host_save_copy_file(session_path, host_from_path, host_to_path) != 0;
 #else
 	/* (saved games are a few megabytes at most: the copy is read whole, then written like any other file) */
@@ -202,8 +203,10 @@ boolean saved_game_persist_copy_file(
 	platform_translate_path(to_path, host_to_path, PERSIST_PATH_SIZE);
 	copied = copied && persist_replace_host_file(host_to_path, data, (long)size);
 	free(data);
-	return copied;
 #endif
+	if (!copied)
+		save_failed = TRUE;
+	return copied;
 }
 
 void saved_game_persist_write_pending(

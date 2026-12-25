@@ -46,11 +46,13 @@ RENAMES = {
     "rename_profile": (PROFILE, "u/UDATA/renamed/blam.sav", "profile"),
     "rename_gametype": (GAME_TYPE, "u/UDATA/renamedtype/blam.lst", "gametype"),
 }
+FOLDER_LOOKS = ("save_file_is_blank", "save_files_are_same", "save_folder_is_spare", "halo_save_folder_holds_nothing",
+                "halo_save_folder_is_copied")
 PRODUCTION = (
     ("port/linux/game/saved_game_persist.c", ("saved_game_persist_replace_file", "saved_game_persist_copy_file")),
-    ("port/linux/src/xbox_xapi.c", ("save_file_is_blank", "halo_save_folder_holds_nothing")),
+    ("port/linux/src/xbox_xapi.c", FOLDER_LOOKS),
     (f"{SAVED_GAMES}/saved_game_files.c", (
-        "saved_game_file_write_block",
+        "saved_game_file_write_block", "copy_saved_game_if_any", "finish_rename_cut_short",
         "synchronize_metadata_display_name_with_profile_name", "create_enumerated_saved_game_file",
         "create_enumerated_saved_game_file_with_block", "create_enumerated_saved_game_file_locked", "enumerate_memory_units")),
     (f"{SAVED_GAMES}/player_profile.c", ("player_profile_new", "player_profile_write_thread_proc",
@@ -106,7 +108,7 @@ def options_layout(source_root=SOURCE_ROOT):
             for name in ("OFFSET", "MAGIC", "VERSION")}
 
 
-def build_probe(folder, functions, host_writer=True, source_root=SOURCE_ROOT):
+def build_probe(folder, functions, host_writer=True, source_root=SOURCE_ROOT, defines=(), includes=(), objects=()):
     """`host_writer` False is a build without the host (the desktop builds), where the file is written in place."""
     writer = source_root / "port/runtime/save_writer.c"
     host_writer = host_writer and probe_source.defined_in(writer.read_text(), "save_writer_replace_file")
@@ -114,9 +116,10 @@ def build_probe(folder, functions, host_writer=True, source_root=SOURCE_ROOT):
     source = folder / "probe.c"
     source.write_text(harness.replace("/* PRODUCTION FUNCTIONS */", functions))
     assert cc.available(), "clang is required for the save-file regression"
-    return cc.build([source, *([writer] if host_writer else [])], output=folder / "probe", std="gnu11",
-                    includes=[source_root / "port/runtime"],
-                    defines=[*(["HALO_IOS=1", "SAVE_ATOMIC_HOST_WRITER=1"] if host_writer else []),
+    return cc.build([source, *([writer] if host_writer else []), *objects], output=folder / "probe", std="gnu11",
+                    includes=[source_root / "port/runtime", source_root / "port/runtime/include",
+                              *includes],
+                    defines=[*defines, *(["HALO_IOS=1", "SAVE_ATOMIC_HOST_WRITER=1"] if host_writer else []),
                              *(f"{name}={value:#x}" for name, value in options_layout(source_root).items())],
                     # (format: the game's long is 32 bits, and it prints one with %d and a message as a format;
                     # undefined-internal: a function an older checkout does not have)

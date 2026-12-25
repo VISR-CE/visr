@@ -7,6 +7,7 @@
    the call fails ("fail"). What the files then hold is the test's to judge (tools/test_save_atomic.py). */
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE 1
+#include "halo_saved_game_names.h"
 #include <assert.h>
 #include <dirent.h>
 #include <errno.h>
@@ -45,6 +46,7 @@ typedef unsigned short word;
 #define DEFAULT_LOOK_SENSITIVITY 3
 #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
 #define MAXIMUM_EMPTY_SAVES_RECLAIMED 8
+#define MAXIMUM_RENAMES_FINISHED 8
 #define SAVED_GAME_FILES_MUTEX_TIMEOUT 1000
 #define csstrncpy strncpy
 #define csstrncat strncat
@@ -52,6 +54,8 @@ typedef unsigned short word;
 #define _stricmp strcasecmp
 #define ustrcmp wcscmp
 #define ustrlen wcslen
+#define ustrncmp wcsncmp
+#define csstrcmp strcmp
 typedef void *HANDLE;
 typedef boolean BOOL;
 typedef unsigned int DWORD;
@@ -60,6 +64,25 @@ typedef unsigned int DWORD;
 #define OPEN_EXISTING 3
 #define ERROR_ALREADY_EXISTS 183
 #define ERROR_FILE_NOT_FOUND 2
+#ifdef SAVE_MODEL
+#define WINAPI
+#define GENERIC_WRITE 2
+#define CREATE_ALWAYS 2
+#define ERROR_SUCCESS 0
+#define ERROR_PATH_NOT_FOUND 3
+#define ERROR_ACCESS_DENIED 5
+#define ERROR_NOT_ENOUGH_MEMORY 8
+#define ERROR_NO_MORE_FILES 18
+#define ERROR_DISK_FULL 112
+#define ERROR_INSUFFICIENT_BUFFER 122
+#define FILE_ATTRIBUTE_DIRECTORY 16
+#define SAVE_DATA_DIRECTORY "UDATA"
+typedef unsigned int UINT;
+typedef char *LPSTR;
+typedef const char *LPCSTR;
+typedef wchar_t WCHAR;
+typedef const wchar_t *LPCWSTR;
+#endif
 #define SAVE_META_FILE "SaveMeta.xbx"
 enum
 {
@@ -158,13 +181,13 @@ static struct
 	struct playlist_profile_write_request thread_input;
 	struct thread_reference *thread;
 } playlist_profile_globals;
-typedef struct { char cFileName[260]; } WIN32_FIND_DATAA;
+typedef struct { DWORD dwFileAttributes; char cFileName[260]; } WIN32_FIND_DATAA;
 typedef struct
 {
-	struct { char cFileName[260]; } wfd;
+	WIN32_FIND_DATAA wfd;
 	char szSaveGameDirectory[260];
 	wchar_t szSaveGameName[128];
-} XGAME_FIND_DATA;
+} XGAME_FIND_DATA, *PXGAME_FIND_DATA;
 static wchar_t *memory_unit_root_path[1] = { L"u:\\" };
 
 /* ---- the run's fault */
@@ -180,9 +203,20 @@ enum { TORN_PART = 4 };
 /* one more call that changes the disk; writes may be torn */
 static int mutex_held, steps_without_mutex;
 
+#ifdef SAVE_MODEL
+static void model_note_step(int is_write);
+static void model_power_cut(void);
+#endif
+
 static int step(int is_write)
 {
 	steps++;
+#ifdef SAVE_MODEL
+	model_note_step(is_write);
+	/* a disk that is full stays full */
+	if (!strcmp(fault_kind, "full"))
+		return is_write && steps >= fault_step ? STEP_FAIL : STEP_GO;
+#endif
 	steps_without_mutex += !mutex_held;
 	if (steps != fault_step)
 		return STEP_GO;
@@ -190,6 +224,10 @@ static int step(int is_write)
 		return STEP_FAIL;
 	if (!strcmp(fault_kind, "tear") && is_write)
 		return STEP_TEAR;
+#ifdef SAVE_MODEL
+	if (!strcmp(fault_kind, "power") || !strcmp(fault_kind, "zeros"))
+		model_power_cut();
+#endif
 	/* the app is ended here: nothing is flushed or closed for it */
 	_exit(9);
 }
@@ -422,7 +460,11 @@ static void release_mutex(struct mutex_reference *mutex) { mutex->taken--; mutex
 static short saved_game_perform_file_system_checks(void) { return _saved_game_file_system_ok; }
 static void display_error_abort_to_dashboard_deferred(short code, boolean fatal) { (void)code; (void)fatal; }
 static void display_error_deferred(short code, short controller, boolean a, boolean b) { (void)code; (void)controller; (void)a; (void)b; }
+#ifdef SAVE_MODEL
+static void game_state_create_persistent_storage(const char *directory);
+#else
 static void game_state_create_persistent_storage(const char *directory) { (void)directory; }
+#endif
 static const char *game_state_get_persistent_storage_filename(void) { return "savegame.bin"; }
 static void game_engine_variant_cleanup(struct game_variant *variant) { (void)variant; }
 static void saved_game_persist_write_pending(boolean began) { pending += began ? 1 : -1; }
@@ -551,6 +593,9 @@ static boolean saved_game_file_close(struct file_reference *file, long profile_i
 
 /* ---- saved game folders: u:\UDATA\<the display name>\, as real folders */
 
+#ifdef SAVE_MODEL
+#include "save_model.h"
+#else
 static void save_folder(const char *root_path, const wchar_t *name, char *directory, unsigned long size)
 {
 	char ascii[MAX_GAMENAME];
@@ -563,9 +608,11 @@ static unsigned long XCreateSaveGame(const char *root_path, const wchar_t *name,
 {
 	char path[1024];
 
-	(void)disposition; (void)flags;
+	(void)flags;
 	save_folder(root_path, name, directory, size);
 	host_path_of(directory, path, sizeof(path));
+	if (disposition == OPEN_EXISTING)
+		return access(path, F_OK) == 0 ? 0 : 1;
 	if (step(0) == STEP_FAIL)
 		return 1;
 	if (mkdir(path, 0755) != 0)
@@ -689,9 +736,19 @@ static HANDLE FindFirstFileA(const char *pattern, WIN32_FIND_DATAA *data)
 }
 
 /* (a folder that is there lists "." at least, so a search that fails here is an error) */
+static DWORD last_error = 5;
 static DWORD GetLastError(void)
 {
-	return 5;
+	return last_error;
+}
+
+static DWORD GetFileAttributesA(const char *xbox_path)
+{
+	char path[1024];
+
+	host_path_of(xbox_path, path, sizeof(path));
+	last_error = access(path, F_OK) == 0 ? 5 : ERROR_FILE_NOT_FOUND;
+	return last_error == 5 ? 0 : (DWORD)-1;
 }
 
 /* (a file opened to be read, by the look into a folder: its descriptor and one) */
@@ -721,6 +778,8 @@ static boolean CloseHandle(HANDLE handle)
 		return close((int)(intptr_t)handle - 1) == 0;
 	return closedir(((struct save_search *)handle)->folder) == 0;
 }
+
+#endif
 
 /* the system's copy: the new file is written where it will stay, a piece at a time, with no sync */
 static boolean CopyFileA(const char *from, const char *to, boolean fail_if_exists)
@@ -927,11 +986,28 @@ static void write_gametype(const wchar_t *name)
 	playlist_profile_write(build_saved_game_file_index(_saved_game_file_type_game_variant, 0, 1, FALSE, TRUE), &variant);
 }
 
+#ifdef SAVE_MODEL
+#include "save_model_run.h"
+#endif
+
 int main(int argc, char **argv)
 {
 	const char *run;
 	long result = 0;
 
+#ifdef SAVE_MODEL
+#ifdef SAVE_ATOMIC_HOST_WRITER
+	fault_io = save_writer_posix_io;
+	fault_io.open = model_io_open;
+	fault_io.write_at = model_io_write_at;
+	fault_io.full_sync = fault_io.sync_folder = model_io_sync;
+	fault_io.close = model_io_close;
+	fault_io.rename = model_io_rename;
+	fault_io.remove = model_io_remove;
+	save_writer_start(&fault_io, writer_log);
+#endif
+	return model(argv[1], argc > 2 ? argv[2] : NULL);
+#endif
 	assert(argc == 4 && strlen(argv[1]) < sizeof(root) - 64);
 	strcpy(root, argv[1]);
 	run = argv[2];

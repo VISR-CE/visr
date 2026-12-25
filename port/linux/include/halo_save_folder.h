@@ -8,4 +8,8 @@ a new profile's is made. That is what an app ended while it made, renamed or del
 cannot be listed, or a file that cannot be read whole, is taken to hold something. */
 int halo_save_folder_holds_nothing(const char *directory);
 
+/* Not zero: every file of the player's in the folder is in `other` too, byte for byte, so deleting the folder loses
+nothing. The files halo_save_folder_holds_nothing looks past are not the player's here either. */
+int halo_save_folder_is_copied(const char *directory, const char *other);
+
 #endif

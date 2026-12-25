@@ -324,6 +324,7 @@ symbols in this file:
 #include "text/text_group.h"
 #include "tag_files/tag_groups.h"
 #include "halo_save_folder.h" /* port */
+#include "../../port/runtime/include/halo_saved_game_names.h" /* port */
 #include "saved_game_persist.h" /* port: the one writer of a profile's or a game type's file */
 /* the saved game file checksum is an XDK content signature, and enumerated
    saved game metadata is created/deleted through the XDK save game API. */
@@ -398,6 +399,8 @@ enum
    [15..8] the memory unit and [3..0] the saved game file type. */
 /* port: saved game folders with no file in them that one listing removes (enumerate_memory_units) */
 #define MAXIMUM_EMPTY_SAVES_RECLAIMED 8
+/* port: renames that were cut short that one listing looks at (enumerate_memory_units) */
+#define MAXIMUM_RENAMES_FINISHED 8
 
 #define SAVED_GAME_FILE_INDEX_BUILD(n, memory_unit_index, type) \
 	(((((n)&0xFFF)<<8)|((memory_unit_index)&0xFF))<<8|((type)&0xF))
@@ -1060,6 +1063,52 @@ boolean saved_game_file_write_block(
 		saved_game_persist_replace_file(file.path, block, SAVED_GAME_FILE_BLOCK_SIZE);
 }
 
+/* port: a profile may have no saved game (one put back after the system purged it, or downloaded, has none) */
+static boolean copy_saved_game_if_any(
+	const char *from_path,
+	const char *to_path)
+{
+	return (GetFileAttributesA(from_path) == (DWORD)-1 && GetLastError() == ERROR_FILE_NOT_FOUND) ||
+		saved_game_persist_copy_file(from_path, to_path);
+}
+
+/* port: a rename writes the new name into the old folder's file, copies the folder's files to the new name's folder
+and deletes the old one. An app ended in between left two profiles, and the rename could not be done again: its name
+was taken. The name in the file, which is not its folder's, tells. The old folder goes when the new one has all of its
+files, which finishes the rename; else the new one goes when it has nothing the old one does not, and the next save
+renames again. Two folders that differ are two profiles (the name was taken when the player chose it): both stay.
+Nothing that is in one folder alone is ever deleted. TRUE when a folder went, so the listing is out of date. */
+static boolean finish_rename_cut_short(
+	const char *root_path,
+	const wchar_t *old_name,
+	const wchar_t *new_name)
+{
+	char old_directory[MAXIMUM_FILENAME_LENGTH+1];
+	char new_directory[MAXIMUM_FILENAME_LENGTH+1];
+	const wchar_t *spare = NULL;
+
+	if (XCreateSaveGame(root_path, old_name, OPEN_EXISTING, 0, old_directory, sizeof(old_directory)) ||
+		XCreateSaveGame(root_path, new_name, OPEN_EXISTING, 0, new_directory, sizeof(new_directory)) ||
+		!csstrcmp(old_directory, new_directory))
+	{
+		return FALSE;
+	}
+	if (halo_save_folder_is_copied(old_directory, new_directory))
+	{
+		spare = old_name;
+	}
+	else if (halo_save_folder_is_copied(new_directory, old_directory))
+	{
+		spare = new_name;
+	}
+	if (!spare)
+	{
+		return FALSE;
+	}
+	error(_error_silent, "removing the spare saved game folder of a rename that was cut short");
+	return !XDeleteSaveGame(root_path, spare);
+}
+
 boolean synchronize_metadata_display_name_with_profile_name(
 	long profile_index,
 	wchar_t *game_display_name)
@@ -1102,14 +1151,15 @@ boolean synchronize_metadata_display_name_with_profile_name(
 			{
 				char root_path[MEMORY_UNIT_ROOT_PATH_SIZE] = {0};
 				char save_game_directory[MAXIMUM_FILENAME_LENGTH+1] = {0};
+				unsigned long created = XCreateSaveGame(
+					wide_to_ascii(memory_unit_root_path[memory_unit], root_path, sizeof(root_path)),
+					game_display_name,
+					CREATE_NEW,
+					0,
+					save_game_directory,
+					sizeof(save_game_directory));
 
-				if (!XCreateSaveGame(
-						wide_to_ascii(memory_unit_root_path[memory_unit], root_path, sizeof(root_path)),
-						game_display_name,
-						CREATE_NEW,
-						0,
-						save_game_directory,
-						sizeof(save_game_directory)))
+				if (!created)
 				{
 					char new_path[MAXIMUM_FILENAME_LENGTH+1];
 
@@ -1142,8 +1192,16 @@ boolean synchronize_metadata_display_name_with_profile_name(
 									old_persistent_storage_path[MAXIMUM_FILENAME_LENGTH] = 0;
 									_snprintf(new_persistent_storage_path, MAXIMUM_FILENAME_LENGTH, "%s%s",
 										save_game_directory, game_state_get_persistent_storage_filename());
-									success = saved_game_persist_copy_file(
+									success = copy_saved_game_if_any(
 										old_persistent_storage_path, new_persistent_storage_path);
+									/* port: and the one set aside (game_state_xbox.c), which the game does not have */
+									if (success == TRUE)
+									{
+										csstrncat(old_persistent_storage_path, SAVED_GAME_ASIDE_SUFFIX, MAXIMUM_FILENAME_LENGTH);
+										csstrncat(new_persistent_storage_path, SAVED_GAME_ASIDE_SUFFIX, MAXIMUM_FILENAME_LENGTH);
+										success = copy_saved_game_if_any(
+											old_persistent_storage_path, new_persistent_storage_path);
+									}
 								}
 								else
 								{
@@ -1196,6 +1254,11 @@ boolean synchronize_metadata_display_name_with_profile_name(
 				else
 				{
 					error(_error_silent, "XCreateSaveGame() failed in synchronize_metadata_display_name_with_profile_name() (maybe the name is already in use?)");
+					/* port: a name in use is no failed save; a full disk is */
+					if (created != ERROR_ALREADY_EXISTS)
+					{
+						saved_game_persist_note_failure();
+					}
 				}
 			}
 			else
@@ -1894,6 +1957,11 @@ static void enumerate_memory_units(
 	/* port: saved game folders found with neither file in them (see below) */
 	wchar_t empty_save_names[MAXIMUM_EMPTY_SAVES_RECLAIMED][MAX_GAMENAME];
 	long number_of_empty_saves = 0;
+	/* port: files whose name is not their folder's (finish_rename_cut_short) */
+	wchar_t renamed_from[MAXIMUM_RENAMES_FINISHED][MAX_GAMENAME];
+	wchar_t renamed_to[MAXIMUM_RENAMES_FINISHED][MAX_GAMENAME];
+	long number_of_renames = 0;
+	boolean list_again = FALSE;
 
 	while (memory_unit_index <= _memory_unit_hard_drive)
 	{
@@ -2026,6 +2094,18 @@ static void enumerate_memory_units(
 										error(_error_silent, "failed to open saved game file to verify checksum");
 									}
 
+									/* port: a profile's and a game type's name (as long as each other's) are the first thing in their file */
+									if (file.valid && number_of_renames < MAXIMUM_RENAMES_FINISHED &&
+										((wchar_t *)block)[0] &&
+										ustrncmp((wchar_t *)block, file.display_name, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH-1))
+									{
+										ustrncpy(renamed_from[number_of_renames], file.display_name, MAX_GAMENAME-1);
+										renamed_from[number_of_renames][MAX_GAMENAME-1] = 0;
+										ustrncpy(renamed_to[number_of_renames], (wchar_t *)block, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH-1);
+										renamed_to[number_of_renames][MAXIMUM_PLAYER_PROFILE_NAME_LENGTH-1] = 0;
+										number_of_renames++;
+									}
+
 									if (!enumerate_saved_game_file(&file))
 									{
 										break;
@@ -2051,6 +2131,14 @@ static void enumerate_memory_units(
 								error(_error_silent, "XDeleteSaveGame() failed for a saved game folder with no file");
 							}
 						}
+						while (number_of_renames > 0)
+						{
+							number_of_renames--;
+							if (finish_rename_cut_short(root_path, renamed_from[number_of_renames], renamed_to[number_of_renames]))
+							{
+								list_again = TRUE;
+							}
+						}
 					}
 
 					number_of_enumerated_files += enumerate_default_profiles();
@@ -2063,6 +2151,13 @@ static void enumerate_memory_units(
 		}
 
 		memory_unit_index++;
+	}
+
+	/* port: (ends: each time a folder is gone) */
+	if (list_again)
+	{
+		enumerate_memory_units();
+		return;
 	}
 
 	saved_game_files_globals.memory_units_dirty = FALSE;
