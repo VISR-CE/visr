@@ -241,6 +241,8 @@ static void loading_screen_frame(void)
 int host_texture_upscale_level_begin(const char *name);
 int host_texture_upscale_level_poll(unsigned long long *done, unsigned long long *total);
 void host_texture_upscale_level_end(int skipped);
+/* port/ios/host/host_main.m (guest_host.h): 1 while a game controller, not the Siri Remote, is connected */
+int host_menu_controller(void);
 enum
 {
 	UPSCALE_LEVEL_NONE,
@@ -319,7 +321,8 @@ followed */
 char const *halo_loading_screen_upscale_skip_note(void)
 {
 #ifdef HALO_IOS
-	return texture_upscale_level_skip_note(halo_menu_input_kind() == HALO_INPUT_CONTROLLER);
+	return texture_upscale_level_skip_note(texture_upscale_level_skip_names_button(
+		halo_menu_input_kind() == HALO_INPUT_CONTROLLER, host_menu_controller()));
 #else
 	return "";
 #endif

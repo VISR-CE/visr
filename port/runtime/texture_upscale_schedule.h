@@ -264,6 +264,14 @@ static inline int texture_upscale_level_skip_pressed(int button_down, int pointe
 	return pressed;
 }
 
+/* Whether the skip note names the controller's button: the menus last followed a controller and a game controller is
+   connected (the host's host_menu_controller). An Apple TV's Siri Remote works the menus as a controller does, and
+   has no A. */
+static inline int texture_upscale_level_skip_names_button(int menus_follow_controller, int controller_connected)
+{
+	return menus_follow_controller && controller_connected;
+}
+
 /* The words at the lower right while the wait can be skipped. A controller's name its button, as the game's own
    prompts do; every other input (a finger, a mouse, a keyboard) gets words that name none, since a tap or a click
    anywhere skips. */

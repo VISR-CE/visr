@@ -101,7 +101,10 @@ static void level_source(void)
 		held = 0;
 		assert(!texture_upscale_level_skip_pressed(0, 0, &held));
 	}
-	/* its note names a button only for a controller */
+	/* its note names a button only for a controller: not for a Siri Remote alone, which the menus follow as one */
+	assert(texture_upscale_level_skip_names_button(1, 1));
+	assert(!texture_upscale_level_skip_names_button(1, 0));
+	assert(!texture_upscale_level_skip_names_button(0, 1));
 	assert(!strcmp(texture_upscale_level_skip_note(1), "Press A to Skip"));
 	assert(!strcmp(texture_upscale_level_skip_note(0), "Skip"));
 	/* the import screen's one-time bar for an already-imported game */
