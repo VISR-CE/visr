@@ -8,6 +8,16 @@ from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
+MAIN_THREAD = ROOT / "port/ios/host/host_main_thread.h"
+
+
+def poll_hop(text):
+    """The header's own choice of the event poll's main-thread hop, for a probe that defines TARGET_OS_VISION."""
+    return re.search(r"^#if TARGET_OS_VISION\n#define host_main_poll_hop .*?^#endif\n", text, re.M | re.S)[0]
+
+
+POLL_HOP = poll_hop(probe_source.read(MAIN_THREAD))
+
 
 def run_probe(tmp_path, source):
     program = tmp_path / "keyboard.c"
@@ -206,6 +216,7 @@ def test_host_retries_presentation_and_restarts_between_fields(tmp_path):
 #include <stddef.h>
 #define TARGET_OS_TV 0
 #define TARGET_OS_VISION 0
+''' + POLL_HOP + r'''
 #define HALO_NATIVE_MAC 0
 #define HOST_LOG_INFO 0
 /* host.h needs SDL; port_stubs.c defines host_logf (a no-op) from its declaration there */
@@ -259,6 +270,7 @@ def test_host_starts_and_stops_text_input_only_on_the_main_thread(tmp_path):
 #include <stddef.h>
 #define TARGET_OS_TV 0
 #define TARGET_OS_VISION 0
+''' + POLL_HOP + r'''
 #define HALO_NATIVE_MAC 0
 #define HOST_LOG_INFO 0
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
@@ -322,6 +334,7 @@ def test_name_grid_handoff_gets_a_result_for_a_finger_with_or_without_a_keyboard
 #include <string.h>
 #define TARGET_OS_TV 0
 #define TARGET_OS_VISION 0
+''' + POLL_HOP + r'''
 #define HALO_NATIVE_MAC 0
 #define HOST_LOG_INFO 0
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
@@ -375,13 +388,15 @@ int main(void) {
 
 TEXT_INPUT_CALL = re.compile(r'\bSDL_(?:\w*TextInput\w*|ClearComposition)\s*\(')
 TEXT_INPUT_WRAPPERS = ('text_input_start_main', 'text_input_stop_main')
+TEXT_INPUT_HOP = re.compile(r'\bhost_main_(?:sync|poll_hop)_f\s*\(')
 HOST_SOURCES = ('*.c', '*.m', '*.mm', '*.h', '*.swift')
 
 
 def text_input_calls_outside_wrappers(text):
     """What in a C, Objective-C or Swift text reaches SDL's text input off the main-thread hop: a function other than
     the wrappers that calls any SDL text input function (start, stop, area, active, composition), and any use of a
-    wrapper that is not an argument of host_main_sync_f (a direct call runs on the calling thread)."""
+    wrapper that is not an argument of host_main_sync_f or of the event poll's host_main_poll_hop_f (a direct call
+    runs on the calling thread, and host_main_async_f does not wait on any platform)."""
     found = []
     for name, _, brace, end in probe_source.definitions(text):
         if name not in TEXT_INPUT_WRAPPERS and TEXT_INPUT_CALL.search(text[brace:end]):
@@ -391,15 +406,15 @@ def text_input_calls_outside_wrappers(text):
         for use in re.finditer(r'\b%s\b' % wrapper, masked):
             if re.match(r'\s*\(\s*void\s*\*', masked[use.end():]):
                 continue    # its definition
-            hop = masked.rfind('host_main_sync_f', 0, use.start())
-            if hop < 0 or ';' in masked[hop:use.start()] or '{' in masked[hop:use.start()]:
+            hops = list(TEXT_INPUT_HOP.finditer(masked, 0, use.start()))
+            if not hops or re.search(r'[;{]', masked[hops[-1].start():use.start()]):
                 found.append(wrapper + ' called directly')
     return found
 
 
 def test_no_host_code_starts_or_stops_text_input_outside_the_main_thread_wrappers():
     """Every SDL text input call in the Apple hosts goes through the wrappers, and the wrappers run only as
-    host_main_sync_f's function, on the main thread."""
+    the function of host_main_sync_f or host_main_poll_hop_f, on the main thread."""
     root = Path(__file__).resolve().parents[1]
     offenders = []
     for folder in ('port/ios/host', 'port/macos'):
@@ -420,12 +435,35 @@ def test_no_host_code_starts_or_stops_text_input_outside_the_main_thread_wrapper
     ('SDL_ClearComposition(window);', ['update']),
     ('text_input_stop_main(window);', ['text_input_stop_main called directly']),
     ('host_main_sync_f(window, on ? text_input_start_main : text_input_stop_main);', []),
+    ('host_main_poll_hop_f(window, on ? text_input_start_main : text_input_stop_main);', []),
+    ('host_main_async_f(window, text_input_stop_main);', ['text_input_stop_main called directly']),
 ])
 def test_negative_control_the_text_input_scan(body, found):
     text = ('static void text_input_start_main(void *w) { SDL_StartTextInput(w); }\n'
             'static void text_input_stop_main(void *w) { SDL_StopTextInput(w); }\n'
             'static int update(void) { %s return 0; }\n' % body)
     assert text_input_calls_outside_wrappers(text) == found
+
+
+def poll_hop_names(tmp_path, text, vision):
+    """The functions the header's poll hops name, as the compiler reads it for visionOS or for another platform."""
+    source, program = tmp_path / "hop.c", tmp_path / "hop"
+    source.write_text(f"#include <stdio.h>\n#undef TARGET_OS_VISION\n#define TARGET_OS_VISION {vision}\n{poll_hop(text)}"
+                      "#define NAME(x) #x\n#define SPELL(x) NAME(x)\n"
+                      'int main(void) { puts(SPELL(host_main_poll_hop) " " SPELL(host_main_poll_hop_f)); return 0; }\n')
+    cc.build([source], output=program)
+    return subprocess.run([str(program)], capture_output=True, text=True, check=True).stdout.split()
+
+
+def test_the_poll_waits_for_its_text_input_hop_everywhere_but_visionos(tmp_path):
+    """On iPhone, iPad, Apple TV and the Mac the poll goes on only after SDL's text input has changed; only the
+    Vision Pro, whose poll runs inside the Compositor's open frame, queues it."""
+    text = probe_source.read(MAIN_THREAD)
+    waits = ["host_main_sync", "host_main_sync_f"]
+    assert poll_hop_names(tmp_path, text, 0) == waits
+    assert poll_hop_names(tmp_path, text, 1) == ["host_main_async", "host_main_async_f"]
+    queued = probe_source.mutated(text, "poll_hop_f host_main_sync_f", "poll_hop_f host_main_async_f")
+    assert poll_hop_names(tmp_path, queued, 0) != waits
 
 
 def test_touch_return_submits_once_after_field_closes(tmp_path):
