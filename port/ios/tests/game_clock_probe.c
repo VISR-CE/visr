@@ -13,7 +13,8 @@ static void sleep_an_hour(void) { real_ns += HOUR_MS * 1000000ULL; asleep_ms += 
 
 int main(void)
 {
-	unsigned long long last = 0, real, stopped, before, torn, after;
+	platform_game_clock_last last = 0;
+	unsigned long long real, stopped, before, torn, after;
 
 	before = platform_game_clock_step(&last, real_ns, asleep_ms);
 	assert(before == 100 * SECOND);
