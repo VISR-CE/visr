@@ -74,6 +74,18 @@ def parts(path) -> list[Path]:
     return found
 
 
+_ANY_PART = re.compile(r'^[ \t]*#[ \t]*include[ \t]*["<]([^">\n]*\.inc)[">]', re.M)
+
+
+def parts_passed_over(path) -> list[str]:
+    """The `.inc` files a source includes that `parts` does not put in place: one named without the file's stem
+    (`#include "traced.inc"` in `gpu_metal.m`), one in another folder, one that is missing, or an include line with
+    something after the name. A test reading the file through `read` or `text` would not see their text."""
+    resolved = _resolve(path)
+    placed = {part.name for part in parts(resolved)[1:]}
+    return [name for name in _ANY_PART.findall(resolved.read_text(encoding="latin-1")) if name not in placed]
+
+
 def _whole(resolved: Path, encoding: str, errors: str) -> str:
     def part(match):
         name = match.group(1)

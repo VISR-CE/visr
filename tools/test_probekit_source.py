@@ -427,6 +427,13 @@ def test_a_file_cut_into_included_parts_reads_as_one_text(tmp_path):
     assert source.text(path) == whole and source.read(path) == whole
     assert source.parts(path) == [path.resolve(), (tmp_path / "backend_draws.inc").resolve(),
                                   (tmp_path / "backend_frames.inc").resolve()]
+    # the includes that were left as they are can be asked for
+    assert source.parts_passed_over(path) == ["backend_missing.inc", "other_part.inc"]
+    (tmp_path / "noted.m").write_text('#include "noted_draws.inc" /* the draws */\n#include "parts/noted_frames.inc"\n'
+                                      '#include "noted_states.inc"\n')
+    for name in ("noted_draws.inc", "noted_states.inc"):
+        (tmp_path / name).write_text("static int kept;\n")
+    assert source.parts_passed_over(tmp_path / "noted.m") == ["noted_draws.inc", "parts/noted_frames.inc"]
     # every helper that takes a path sees the parts
     assert source.function(path, "frame").startswith("static int frame(void)")
     assert source.reach_contains(path, "frame", "return 1;", depth=1)
@@ -452,6 +459,16 @@ def test_no_test_reads_the_metal_backend_around_the_helper():
             if re.search(rf"\b{name}\.read_text\(", text):
                 offenders.append(f"{path.name} ({name}.read_text())")
     assert not offenders, f"read gpu_metal.m through probekit.source.text: {offenders}"
+
+
+def test_every_part_the_metal_backend_includes_is_put_in_place():
+    """The class: a part cut out of `gpu_metal.m` under a name or an include line that `source.parts` passes over
+    (not `gpu_metal_*.inc`, in another folder, a comment after the name) leaves every test reading the file without
+    that part's text, and they pass on what is left."""
+    backend = "port/ios/host/gpu_metal.m"
+    assert source.parts_passed_over(backend) == [], "name each part gpu_metal_<part>.inc, on an include line of its own"
+    for part in source.parts(backend)[1:]:
+        assert source.parts_passed_over(part) == [], f"{part.name} includes a part of its own: parts are one level"
 
 
 # tests that read every file of port/ios/host (or a list of names in it) on their own; none reads `.inc` files yet
