@@ -63,6 +63,7 @@ static struct
 	int fail_count[OP_COUNT];
 	int lose_reply;                    /* the next save is done but answers "retry" */
 	int full;                          /* no room for a new record or for files; a mark on a record still goes */
+	const char *unreadable;            /* records whose name begins so cannot be fetched now */
 	int saves, fetches;
 	void (*before_save)(void);         /* run once, before the next save is looked at */
 	/* every file the cloud was ever given: name and hash */
@@ -182,6 +183,8 @@ static enum cloud_status fake_fetch(void *context, const char *name, struct clou
 	cloud.fetches++;
 	if (cloud_fails(OP_FETCH, &status))
 		return status;
+	if (cloud.unreadable && !strncmp(name, cloud.unreadable, strlen(cloud.unreadable)))
+		return CLOUD_RETRY;
 	if (!found)
 		return CLOUD_NOT_FOUND;
 	*record = found->record;
@@ -2123,6 +2126,37 @@ static void test_a_deletion_spares_a_saved_game_it_did_not_know(void)
 	}
 }
 
+/* the same, and that saved game cannot be fetched for a while: the deletion waits, so the profile does not come back
+   without it, and nothing is marked deleted */
+static void test_a_deletion_waits_for_a_saved_game_it_did_not_know(void)
+{
+	struct device a, b;
+	int i;
+
+	two_in_step(&a, &b);
+	put_saved_game(&b, SLOT, "c10", 9, 20);
+	CHECK(running(&b) == CLOUD_STATE_IDLE);
+	cloud.unreadable = "save-";
+	game_deletes(&a, SLOT);
+	CHECK(running(&a) == CLOUD_STATE_PENDING);
+	for (i = 0; i < 3; i++)
+	{
+		device_restart(&a);
+		CHECK(launch(&a) == CLOUD_STATE_PENDING && !has_file(&a, SLOT, "blam.sav") && !has_file(&a, SLOT, "savegame.bin"));
+		CHECK(!cloud_is_deleted("slot-" SLOT) && !cloud_is_deleted(saved_game_unit(SLOT)));
+	}
+	cloud.unreadable = NULL;
+	device_restart(&a);
+	launch(&a);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && same_file(&a, &b, SLOT, "blam.sav") && same_file(&a, &b, SLOT, "savegame.bin"));
+	CHECK(!cloud_is_deleted("slot-" SLOT) && !cloud_is_deleted(saved_game_unit(SLOT)));
+	/* seen now, so the next deletion takes it along */
+	game_deletes(&a, SLOT);
+	device_restart(&a);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && !has_file(&a, SLOT, "blam.sav") && cloud_is_deleted(saved_game_unit(SLOT)));
+	device_end(&a); device_end(&b);
+}
+
 /* The class of bug: a file changed before the note that explains it is on disk. The app ends when a download's files are
    written and its base is not: the next launch must know them for iCloud's, not for progress made here. */
 static void test_the_app_ends_in_a_download(void)
@@ -2659,6 +2693,7 @@ int main(int argc, char **argv)
 		{ "the app ends in a download", test_the_app_ends_in_a_download },
 		{ "no download without the state file", test_no_download_without_the_state_file },
 		{ "a deletion spares a saved game it did not know", test_a_deletion_spares_a_saved_game_it_did_not_know },
+		{ "a deletion waits for a saved game it did not know", test_a_deletion_waits_for_a_saved_game_it_did_not_know },
 		{ "saves uploaded again by a device behind", test_saves_uploaded_again_by_a_device_behind },
 		{ "updated after iCloud began again", test_updated_after_icloud_began_again },
 		{ "an older build stays out of a zone begun again", test_an_older_build_stays_out_of_a_zone_begun_again },

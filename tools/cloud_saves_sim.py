@@ -80,7 +80,7 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
         [("engine->epoch[0] || !engine->record_count ? CLOUD_MARKED_FORMAT : CLOUD_MIN_FORMAT", "CLOUD_MIN_FORMAT")], SCENARIOS),
     "delete-takes-unknown-saves": (
         "a profile's deletion takes along a saved game this device never knew",
-        [("\t\tint known = saved_games_known(engine, slot);", "\t\tint known = 1;")], SCENARIOS),
+        [("\t\tint known = !unknown;", "\t\tint known = 1;")], SCENARIOS),
     "older-delete-trusted": (
         "a saved game goes with its profile although an older build deleted it without looking",
         [("\treturn by[0] && (!strcmp(by, knew) || !strcmp(by, made));", "\treturn 1;")], SCENARIOS),

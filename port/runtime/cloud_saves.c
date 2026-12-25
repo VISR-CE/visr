@@ -2646,9 +2646,9 @@ static enum cloud_status saved_games_mark(struct cloud_engine *engine, const cha
 	return result;
 }
 
-/* Whether this device knew every saved game its profile's deletion would take along: the version it had in step or
-   sent, or, of one it cannot load, the version iCloud held at the end of the last pass. */
-static int saved_games_known(struct cloud_engine *engine, const char *slot)
+/* The saved game a profile's deletion would take along though this device did not know it, or NULL: known is the
+   version it had in step or sent, or, of one it cannot load, the version iCloud held at the end of the last pass. */
+static const struct cloud_record *saved_game_unknown(struct cloud_engine *engine, const char *slot)
 {
 	const char *key = key_of(engine, slot);
 	int i, j;
@@ -2671,9 +2671,9 @@ static int saved_games_known(struct cloud_engine *engine, const char *slot)
 			if (j < engine->seen_count)
 				continue;
 		}
-		return 0;
+		return record;
 	}
-	return 1;
+	return NULL;
 }
 
 /* at the end of a pass: the saved games iCloud holds now; a slot whose deletion still waits keeps what was seen before it */
@@ -2742,8 +2742,22 @@ static void slot_apply_delete(struct cloud_engine *engine, const char *slot)
 	if (record && record_usable(record) && (begun || !record_deleted(record)) &&
 		(!strcmp(record->hash, engine->deletes[index].hash) || !strcmp(content_of(engine, record), engine->deletes[index].hash)))
 	{
-		int known = saved_games_known(engine, slot);
+		const struct cloud_record *unknown = saved_game_unknown(engine, slot);
+		int known = !unknown;
 
+		if (unknown && !begun)
+		{
+			struct cloud_record fetched;
+			uint8_t *payload = NULL;
+			size_t size = 0;
+
+			/* The profile comes back for that saved game, so not before it can be had: until then neither is touched
+			   and the deletion waits. */
+			status = engine->store.fetch(engine->store.context, unknown->name, &fetched, &payload, &size);
+			free(payload);
+			if (!store_ok(engine, status, "looking into", unknown->name))
+				return;
+		}
 		status = CLOUD_OK;
 		if (known && !begun)
 		{
