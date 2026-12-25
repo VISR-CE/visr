@@ -6,6 +6,7 @@
    step and what happens there: the process ends before it ("kill"), ends partway through its bytes ("tear"), or
    the call fails ("fail"). What the files then hold is the test's to judge (tools/test_save_atomic.py). */
 #define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700 /* nftw (save_model.h) */
 #define _DARWIN_C_SOURCE 1
 #include "test_wait.h"
 #include "halo_saved_game_names.h"
