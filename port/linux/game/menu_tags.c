@@ -3518,7 +3518,7 @@ static void patch_apply(struct cache_file_tag_instance *instances, struct halo_m
 		/* (the generator's tests lay every patch out and fail on this, so it means a patch table that was not
 		checked: a development build stops at it, naming the list; a release leaves the list the map's, as logged) */
 		if (host_development_hooks())
-			match_vhalt("menu_tags.c", __LINE__, patch->list);
+			match_vhalt("menu_tags.c", __LINE__, (char *)patch->list);
 		goto done;
 	}
 	/* (a row that names an alternate this patch never removed would show another row's panel) */
@@ -3529,7 +3529,7 @@ static void patch_apply(struct cache_file_tag_instance *instances, struct halo_m
 			patch_fail(work, patch->file, patch->line, "alternate names a row this patch did not remove:",
 				work->alternate_names[row]);
 			if (host_development_hooks())
-				match_vhalt("menu_tags.c", __LINE__, patch->list);
+				match_vhalt("menu_tags.c", __LINE__, (char *)patch->list);
 			goto done;
 		}
 	}

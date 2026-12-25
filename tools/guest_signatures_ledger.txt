@@ -13,7 +13,6 @@ incompatible-pointer-types	source/interface/ui_widget_event_handler_functions.c	
 incompatible-pointer-types	source/rasterizer/xbox/rasterizer_xbox_transparent_geometry.c	-	1
 incompatible-pointer-types	source/rasterizer/xbox/rasterizer_xbox_vertex_shaders_runtime.c	-	1
 incompatible-pointer-types	source/units/vehicles.c	-	7
-incompatible-pointer-types-discards-qualifiers	port/linux/game/menu_tags.c	-	1
 incompatible-pointer-types-discards-qualifiers	source/hs/hs.c	-	1
 incompatible-pointer-types-discards-qualifiers	source/hs/hs_compile.c	-	1
 incompatible-pointer-types-discards-qualifiers	source/hs/hs_library_external.c	-	1
